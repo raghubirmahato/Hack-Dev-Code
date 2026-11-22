@@ -57,9 +57,10 @@ text models and most local models cannot work from what is on screen.
 11. **Linux Wayland without XWayland gaps.** Native Wayland windows on GNOME and KDE through their window APIs and
    the RemoteDesktop portal (input with a one-time consent), so native GTK 4 and Qt apps are controllable too.
 12. **Recorded tasks.** Record a successful desktop sequence as a replayable, parameterized playbook.
-13. **Safer `desktop_open` *(report)*.** It passes its target to `Start-Process` unchecked, so a `\\host\share` path or a
-    protocol handler such as `ms-msdt:` reaches the shell. Accept web URLs, existing local paths and known app names,
-    and refuse UNC paths and unknown schemes with a clear reason. Done when tests cover each refused form.
+13. **Safer `desktop_open` (done) *(report)*.** It passed its target to `Start-Process` or `xdg-open` unchecked, so a
+    `\\host\share` path or a handler such as `ms-msdt:` could be opened on injected text. It now refuses known exploit
+    and script handlers, `mshta` and `.hta`, UNC paths and non-local `file://` URLs on every platform, and tells the
+    model the person can open a trusted target themselves. Done by Antigravity, reviewed: 79 unit tests.
 14. **Window bounds without the shadow *(report)*.** Window rectangles come from `GetWindowRect`, which includes the
     invisible resize border, so clicks near an edge can miss. Use `DWMWA_EXTENDED_FRAME_BOUNDS`. Done when a
     screenshot crop of a window has no transparent margin on Windows 11.

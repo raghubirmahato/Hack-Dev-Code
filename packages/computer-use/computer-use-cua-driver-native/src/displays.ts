@@ -17,6 +17,7 @@ import { createMcpToolDefinition } from '@hackdevcode/dsh-mcp-client'
 import { defineTool } from '@hackdevcode/dsh-tools'
 import { parseKeys } from './keys.ts'
 import type { Chord } from './keys.ts'
+import { assertSafeOpenTarget } from './open-target.ts'
 import { checkedExpectation, describeExpectation, waitForChange, waitForStable } from './verify.ts'
 import { ATSPI_HELPERS, atspiArgs, PORTAL_PROMPT } from './atspi.ts'
 import { formatSetup, LINUX_PROBE, linuxSetup, parseProbe, WINDOWS_PROBE, windowsSetup } from './setup.ts'
@@ -1136,7 +1137,8 @@ export function windowsBackend(run?: ScriptRunner, options: WindowsBackendOption
       await input([{ op: 'act', handle, action }], { handle }, signal)
     },
     async open(target) {
-      await ps(`Start-Process -FilePath ${psQuote(target)}`)
+      const safe = assertSafeOpenTarget(target)
+      await ps(`Start-Process -FilePath ${psQuote(safe)}`)
     },
     async readText(handle) {
       return ps(`${UIA_CHECK}[HackDev.Uia]::Read(${int(handle)}, 300, 8000, 4000)`)
@@ -1889,7 +1891,8 @@ export function linuxBackend(
       }
     },
     async open(target) {
-      await helper('xdg-open', [target])
+      const safe = assertSafeOpenTarget(target)
+      await helper('xdg-open', [safe])
     },
     async readText(handle) {
       return accessible(handle, 'read')
@@ -2631,8 +2634,9 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
   }
   /** Start an app by name and report the window it opened. */
   const launchApp = async (app: string, signal?: AbortSignal): Promise<string> => {
-    const name = app.trim()
-    if (name.length === 0) throw new Error('app is empty')
+    const trimmed = app.trim()
+    if (trimmed.length === 0) throw new Error('app is empty')
+    const name = assertSafeOpenTarget(trimmed)
     const before = new Set((await backend.windows()).map(window => window.handle))
     const started = await backend.launch(name)
     const words = launchWords(name)
@@ -3073,13 +3077,18 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
     description: 'Start an installed app by name (app: "Calculator", "Microsoft Word", "Visual Studio Code", "chrome") and report the window it opened; or open a file, folder, URL, or a system page (on Windows, settings pages such as ms-settings:display or ms-settings:network) with its default app, the way double-clicking it would.',
     parameters: {
       app: { type: 'string', description: 'Name of an installed app as shown in the Start menu or application menu, or its command (on Linux with arguments, such as "mousepad --disable-server").' },
-      target: { type: 'string', description: 'Instead of app: absolute path, URL, or URI such as ms-settings:bluetooth.' },
+      target: {
+        type: 'string',
+        description: 'Instead of app: local path, URL, or URI such as ms-settings:bluetooth '
+          + '(exploit/script protocol handlers, UNC paths, and non-local file:// URLs are refused).',
+      },
     },
     output: { schema: DONE_SCHEMA, render: (_args, value) => [{ type: 'text', text: value.done }] },
     async execute(args: { app?: string; target?: string }, execution) {
       if (args.app !== undefined && args.app.trim().length > 0) return { done: await launchApp(args.app, execution.signal) }
-      const opened = (args.target ?? '').trim()
-      if (opened.length === 0) throw new Error('pass app (an app name) or target (a path, URL or URI)')
+      const raw = (args.target ?? '').trim()
+      if (raw.length === 0) throw new Error('pass app (an app name) or target (a path, URL or URI)')
+      const opened = assertSafeOpenTarget(raw)
       await backend.open(opened)
       return { done: `Opened ${opened}. Use desktop_window wait or list to find its window.` }
     },
@@ -3389,8 +3398,9 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
         return moveWindow(window, step, signal)
       }
       case 'open': {
-        const opened = (step.target ?? '').trim()
-        if (opened.length === 0) throw new Error('open needs target')
+        const raw = (step.target ?? '').trim()
+        if (raw.length === 0) throw new Error('open needs target')
+        const opened = assertSafeOpenTarget(raw)
         await backend.open(opened)
         return `opened ${opened}`
       }
