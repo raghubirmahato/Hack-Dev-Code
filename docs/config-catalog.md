@@ -2548,7 +2548,7 @@ export type Config = Readonly<Record<string, never>>
 ## `@hackdevcode/dsh-llm-vision-bridge`
 
 - `inject`: `llm`
-- `source`: [`packages/llm/llm-vision-bridge/src/index.ts:24`](../packages/llm/llm-vision-bridge/src/index.ts)
+- `source`: [`packages/llm/llm-vision-bridge/src/index.ts:27`](../packages/llm/llm-vision-bridge/src/index.ts)
 
 ```ts config-catalog
 /** Which vision model describes images, and how much it may write. */
@@ -2563,6 +2563,11 @@ export interface Config {
   maxTokens: number
   /** Read the image's text on this machine with OCR when no vision model can describe it. */
   ocr: boolean
+  /**
+   * Directory that keeps vision model descriptions across restarts; empty uses `vision-descriptions` in the Hack Dev
+   * Code home, and `off` keeps them in memory only.
+   */
+  descriptionDir?: string
 }
 ```
 <!-- END GENERATED config-catalog:@hackdevcode/dsh-llm-vision-bridge -->

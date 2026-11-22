@@ -133,6 +133,7 @@ describe.runIf(hasFfmpeg)('real Loader composition', () => {
       "- name: '@hackdevcode/dsh-llm-vision-bridge'",
       '  config:',
       '    ocr: false',
+      '    descriptionDir: off',
       "- name: '@hackdevcode/dsh-tool-video'",
       "- name: '@hackdevcode/dsh-agent-loop'",
     ])

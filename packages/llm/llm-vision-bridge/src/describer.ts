@@ -6,6 +6,7 @@ import { AsyncLocalStorage } from 'node:async_hooks'
 import type { ImageAttachmentRef } from '@hackdevcode/dsh-attachment'
 import type { ImageDescriber, ImageDescriptionRequest, LlmRuntime } from '@hackdevcode/dsh-llm'
 import type { Config } from './index.ts'
+import type { DescriptionStore } from './store.ts'
 
 /**
  * What the vision model is asked. It targets what an agent acting on the screen needs: exact visible text, the
@@ -49,9 +50,16 @@ export interface VisionRoute {
   readonly model: string
 }
 
+/** A description and where it came from. */
+interface Produced {
+  text: string
+  /** A vision model wrote it; text read with OCR is not kept across restarts, so a vision route can replace it. */
+  fromVision: boolean
+}
+
 /**
- * Describes images through vision-capable models, one description per attachment for the life of the process, so a
- * conversation's later requests repeat the same text.
+ * Describes images through vision-capable models, one description per attachment, so a conversation's later requests
+ * repeat the same text. With a {@link DescriptionStore}, vision model descriptions also survive a restart.
  */
 export class VisionDescriber implements ImageDescriber {
   private readonly cache = new Map<string, Promise<string | undefined>>()
@@ -64,12 +72,14 @@ export class VisionDescriber implements ImageDescriber {
    * @param config - the configured route and limits.
    * @param warn - reports a route that failed.
    * @param local - reads an image's text on this machine when no vision route works.
+   * @param store - keeps vision model descriptions across restarts.
    */
   constructor(
     private readonly llm: Pick<LlmRuntime, 'stream' | 'listProviders' | 'listModels'>,
     private readonly config: Config,
     private readonly warn: (message: string) => void = () => {},
     private readonly local?: LocalReader,
+    private readonly store?: DescriptionStore,
   ) {}
 
   /** Forget the discovered routes after providers or models change. */
@@ -83,7 +93,12 @@ export class VisionDescriber implements ImageDescriber {
     if (this.describing.getStore()?.has(key) === true) return Promise.resolve(undefined)
     const cached = this.cache.get(key)
     if (cached !== undefined) return cached
-    const pending = this.produce(image, request)
+    const pending = this.kept(key).then(async (stored) => {
+      if (stored !== undefined) return stored
+      const produced = await this.produce(image, request)
+      if (produced?.fromVision === true) await this.keep(key, produced.text)
+      return produced?.text
+    })
     this.cache.set(key, pending)
     if (this.cache.size > MAX_CACHED_DESCRIPTIONS) {
       const oldest = this.cache.keys().next().value
@@ -94,7 +109,28 @@ export class VisionDescriber implements ImageDescriber {
     return pending
   }
 
-  private async produce(image: ImageAttachmentRef, request: ImageDescriptionRequest): Promise<string | undefined> {
+  /** The description kept from an earlier run; a store that cannot be read only costs a fresh description. */
+  private async kept(key: string): Promise<string | undefined> {
+    if (this.store === undefined) return undefined
+    try {
+      return await this.store.read(key)
+    } catch (error) {
+      this.warn(`vision bridge: a kept image description could not be read: ${error instanceof Error ? error.message : String(error)}`)
+      return undefined
+    }
+  }
+
+  /** Keep a vision model description for later runs; a failed write only loses that. */
+  private async keep(key: string, text: string): Promise<void> {
+    if (this.store === undefined) return
+    try {
+      await this.store.write(key, text)
+    } catch (error) {
+      this.warn(`vision bridge: an image description could not be kept: ${error instanceof Error ? error.message : String(error)}`)
+    }
+  }
+
+  private async produce(image: ImageAttachmentRef, request: ImageDescriptionRequest): Promise<Produced | undefined> {
     const key = String(image.attachmentId)
     const routes = (await this.candidates(request)).slice(0, MAX_ROUTES_PER_IMAGE)
     for (const route of routes) {
@@ -103,13 +139,14 @@ export class VisionDescriber implements ImageDescriber {
         const nested = new Set(this.describing.getStore() ?? [])
         nested.add(key)
         const text = await this.describing.run(nested, () => this.describeWith(route, image, request.signal))
-        if (text !== '') return text
+        if (text !== '') return { text, fromVision: true }
       } catch (error) {
         if (request.signal?.aborted === true) throw error
         this.warn(`vision bridge: ${route.provider}/${route.model} could not describe an image: ${error instanceof Error ? error.message : String(error)}`)
       }
     }
-    return this.config.ocr ? this.readLocally(image, request.signal) : undefined
+    const read = this.config.ocr ? await this.readLocally(image, request.signal) : undefined
+    return read === undefined ? undefined : { text: read, fromVision: false }
   }
 
   /** The image's text read on this machine, labelled as OCR so the model knows what it is missing. */

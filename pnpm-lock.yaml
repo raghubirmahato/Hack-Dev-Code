@@ -14664,6 +14664,9 @@ importers:
 
   packages/llm/llm-vision-bridge:
     dependencies:
+      '@hackdevcode/dsh-home-paths':
+        specifier: workspace:*
+        version: link:../../util/home-paths
       '@hackdevcode/schemastery':
         specifier: link:../../../vendor/schemastery
         version: link:../../../vendor/schemastery

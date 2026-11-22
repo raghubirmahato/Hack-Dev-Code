@@ -4,11 +4,14 @@
  * has, and the text-only model receives that description in place of the image.
  * @module @hackdevcode/dsh-llm-vision-bridge
  */
+import { join } from 'node:path'
 import type { Context } from '@hackdevcode/cordis'
 import z from '@hackdevcode/schemastery'
 import type {} from '@hackdevcode/dsh-attachment'
-import { VisionDescriber } from './describer.ts'
+import { resolveDshHome } from '@hackdevcode/dsh-home-paths'
+import { DESCRIPTION_PROMPT, VisionDescriber } from './describer.ts'
 import { recognizeText } from './ocr.ts'
+import { FileDescriptionStore } from './store.ts'
 
 declare module '@hackdevcode/dsh-llm' {
   interface LlmRequestPurposeMap {
@@ -32,6 +35,11 @@ export interface Config {
   maxTokens: number
   /** Read the image's text on this machine with OCR when no vision model can describe it. */
   ocr: boolean
+  /**
+   * Directory that keeps vision model descriptions across restarts; empty uses `vision-descriptions` in the Hack Dev
+   * Code home, and `off` keeps them in memory only.
+   */
+  descriptionDir?: string
 }
 
 export const Config: z<Config> = z.object({
@@ -42,6 +50,8 @@ export const Config: z<Config> = z.object({
   maxTokens: z.number().min(64).max(4096).default(900).description('Most tokens one image description may use.'),
   ocr: z.boolean().default(true)
     .description('Read the image\'s text on this computer with OCR (Windows OCR, or tesseract on Linux and macOS) when no vision model can describe it.'),
+  descriptionDir: z.string().default('')
+    .description('Directory that keeps image descriptions across restarts; empty uses vision-descriptions in the Hack Dev Code home, off keeps them in memory only.'),
 })
 
 /**
@@ -50,11 +60,15 @@ export const Config: z<Config> = z.object({
  * @param config - the configured route and limits.
  */
 export function apply(ctx: Context, config: Config): void {
+  const directory = config.descriptionDir ?? ''
+  const store = directory === 'off'
+    ? undefined
+    : new FileDescriptionStore(directory === '' ? join(resolveDshHome(), 'vision-descriptions') : directory, DESCRIPTION_PROMPT)
   const describer = new VisionDescriber(ctx.llm, config, (message) => { ctx.logger.warn(message) }, {
     // The attachment store is optional: without it there is no file to read and images keep their placeholder.
     imagePath: image => ctx.get('attachments')?.imageHostPath(image),
     readText: (path, signal) => recognizeText(path, signal),
-  })
+  }, store)
   ctx.effect(() => ctx.llm.registerImageDescriber(describer), 'llm-vision-bridge.describer')
   ctx.on('llm/adapters-updated', () => { describer.forgetRoutes() })
   ctx.on('llm/models-updated', () => { describer.forgetRoutes() })

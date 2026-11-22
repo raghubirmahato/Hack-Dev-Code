@@ -38,10 +38,11 @@ text models and most local models cannot work from what is on screen.
    while `llm.describesImages()` is true, and the runtime also describes images for a route that does not declare its
    input while a describer is registered. Done: each gate has a test with and without a describer, and the computer-use
    test runs a real agent loop in which a text-only model receives a screenshot as its description.
-6. **Descriptions survive a restart *(report)*.** The describer keeps at most 256 descriptions in memory, so a restart
-   describes the same images again and changes that part of the cached prompt prefix. Keep them in durable storage
-   keyed by attachment id, prompt version and describing route. Done when a resumed session sends byte-identical
-   descriptions without a vision call.
+6. **Descriptions survive a restart (done) *(report)*.** The describer kept descriptions in memory only, so a restart
+   described the same images again and changed that part of the cached prompt prefix. Vision model descriptions are
+   now kept in `vision-descriptions` in the Hack Dev Code home, keyed by the image's content id and the description
+   prompt; OCR text is not kept, so a vision route can replace it later. Done: a restarted describer sends the kept
+   text without a vision call.
 7. **Faster Windows OCR *(report)*.** Each OCR starts a new `powershell.exe` (about half a second). Run it in a
    persistent process. Done when the second OCR of a session takes well under 100 ms.
 

@@ -85,6 +85,7 @@ describe('real Loader composition', () => {
       "- name: '@hackdevcode/dsh-llm-vision-bridge'",
       '  config:',
       '    ocr: false',
+      '    descriptionDir: off',
     ])
 
     const unloaded = [...loaded.loader.entries()]
