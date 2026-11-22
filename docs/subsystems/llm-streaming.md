@@ -1029,7 +1029,7 @@ The abstract `llm` service: an adapter registry plus a streaming model-call API,
  * @param describer - the image describer.
  * @returns a disposer that unregisters it.
  */
-registerImageDescriber(describer: ImageDescriber): () => void
+registerImageDescriber(describer: ImageDescriber): () => Promise<void>
 
 /**
  * Register an adapter for the given provider routes. Throws `LlmError` with code

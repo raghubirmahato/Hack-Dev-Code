@@ -22,6 +22,21 @@ export const DESCRIPTION_PROMPT = [
   'Be factual and specific. Say "unreadable" rather than guessing. No preamble.',
 ].join('\n')
 
+/** What a text-only model is told before text read locally from an image. */
+export const OCR_INTRO = 'No vision model could describe this image, so its text was read on this computer with OCR. '
+  + 'Only the text is known, not the layout, pictures or colours:'
+
+/** What a text-only model is told when local OCR found nothing to read. */
+export const OCR_EMPTY = 'No vision model could describe this image, and OCR on this computer found no readable text in it.'
+
+/** Reads an image's text on this machine, the fallback when no vision model works. */
+export interface LocalReader {
+  /** The image file on this machine, or undefined when the attachment store keeps none. */
+  imagePath(image: ImageAttachmentRef): string | undefined
+  /** The recognized text, an empty string for none, or undefined when this machine has no OCR. */
+  readText(path: string, signal?: AbortSignal): Promise<string | undefined>
+}
+
 /** Most routes tried for one image before it is left to the placeholder. */
 const MAX_ROUTES_PER_IMAGE = 3
 
@@ -48,11 +63,13 @@ export class VisionDescriber implements ImageDescriber {
    * @param llm - the LLM runtime that serves the vision calls.
    * @param config - the configured route and limits.
    * @param warn - reports a route that failed.
+   * @param local - reads an image's text on this machine when no vision route works.
    */
   constructor(
     private readonly llm: Pick<LlmRuntime, 'stream' | 'listProviders' | 'listModels'>,
     private readonly config: Config,
     private readonly warn: (message: string) => void = () => {},
+    private readonly local?: LocalReader,
   ) {}
 
   /** Forget the discovered routes after providers or models change. */
@@ -92,7 +109,22 @@ export class VisionDescriber implements ImageDescriber {
         this.warn(`vision bridge: ${route.provider}/${route.model} could not describe an image: ${error instanceof Error ? error.message : String(error)}`)
       }
     }
-    return undefined
+    return this.config.ocr ? this.readLocally(image, request.signal) : undefined
+  }
+
+  /** The image's text read on this machine, labelled as OCR so the model knows what it is missing. */
+  private async readLocally(image: ImageAttachmentRef, signal?: AbortSignal): Promise<string | undefined> {
+    const path = this.local?.imagePath(image)
+    if (this.local === undefined || path === undefined) return undefined
+    try {
+      const text = await this.local.readText(path, signal)
+      if (text === undefined) return undefined
+      return text === '' ? OCR_EMPTY : `${OCR_INTRO}\n${text}`
+    } catch (error) {
+      if (signal?.aborted === true) throw error
+      this.warn(`vision bridge: local OCR could not read an image: ${error instanceof Error ? error.message : String(error)}`)
+      return undefined
+    }
   }
 
   /** The routes to try, configured first, then discovered ones on the text-only call's own provider, then others. */

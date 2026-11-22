@@ -2561,6 +2561,8 @@ export interface Config {
   autoSelect: boolean
   /** Most tokens one description may use. */
   maxTokens: number
+  /** Read the image's text on this machine with OCR when no vision model can describe it. */
+  ocr: boolean
 }
 ```
 <!-- END GENERATED config-catalog:@hackdevcode/dsh-llm-vision-bridge -->

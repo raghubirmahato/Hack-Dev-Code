@@ -37,8 +37,9 @@ Nothing to enable: the base bundle mounts `llm-vision-bridge`. Without configura
 | `provider`, `model` | unset | The vision route tried first. |
 | `autoSelect` | `true` | Also try discovered vision models when none is configured or it fails. |
 | `maxTokens` | `900` | Most tokens one description may use. |
+| `ocr` | `true` | Read the image's text on this computer when no vision model can describe it. |
 
-Each description asks for what an agent acting on a screen needs: what the image is, all readable text verbatim, the layout, interactive elements with their labels and state, and errors or highlights. A route that fails is reported in the log and the next one is tried, at most three per image; when none works the image keeps its placeholder and the conversation continues.
+Each description asks for what an agent acting on a screen needs: what the image is, all readable text verbatim, the layout, interactive elements with their labels and state, and errors or highlights. A route that fails is reported in the log and the next one is tried, at most three per image; when none works the plugin reads the image's text locally with OCR: the OCR engine built into Windows 10 and 11, or `tesseract` on Linux and macOS when it is installed (`sudo apt install tesseract-ocr`, `brew install tesseract`). Without OCR either, the image keeps its placeholder and the conversation continues.
 
 -----
 
@@ -48,7 +49,7 @@ Each description asks for what an agent acting on a screen needs: what the image
 <details>
 <summary>Implementation internals — click to expand</summary>
 
-The LLM runtime owns the decision: at adapter dispatch, when the exact model's `inputModalities` lacks `image`, it projects every image to text (`projectImagesForTextModel`) and, when a describer is registered through `ctx.llm.registerImageDescriber()`, uses that describer's text for each distinct attachment. This package registers the describer for the lifetime of its fiber. A description is one ordinary `ctx.llm.stream()` call to the vision route with the purpose `image-description`, so retries, keys and attribution follow the route's own settings. Descriptions are kept per attachment id (up to 256), so the same image produces the same text on every later request; a miss or failure is not kept, so the next request tries again. An `AsyncLocalStorage` marks the images being described, so a route that turns out to be text-only cannot make a description wait on itself. Discovered routes are forgotten when adapters or models change.
+The LLM runtime owns the decision: at adapter dispatch, when the exact model's `inputModalities` lacks `image`, it projects every image to text (`projectImagesForTextModel`) and, when a describer is registered through `ctx.llm.registerImageDescriber()`, uses that describer's text for each distinct attachment. This package registers the describer for the lifetime of its fiber. A description is one ordinary `ctx.llm.stream()` call to the vision route with the purpose `image-description`, so retries, keys and attribution follow the route's own settings. Descriptions are kept per attachment id (up to 256), so the same image produces the same text on every later request; a miss or failure is not kept, so the next request tries again. An `AsyncLocalStorage` marks the images being described, so a route that turns out to be text-only cannot make a description wait on itself. Discovered routes are forgotten when adapters or models change. The OCR fallback reads the image file the attachment store keeps (`imageHostPath`); on Windows it runs a fixed PowerShell script over `Windows.Media.Ocr` with the path passed in the environment, never in the script text, and elsewhere it runs `tesseract <file> -`. A missing `tesseract` means no OCR; any other OCR failure is logged and the placeholder stays. Recognized text is bounded to 8000 characters.
 
 </details>
 
@@ -58,32 +59,65 @@ The LLM runtime owns the decision: at adapter dispatch, when the exact model's `
 ## Further Exploration
 
 - [dsh-llm](../llm/README.md) — the runtime, `projectImagesForTextModel`, and the `registerImageDescriber` contract.
-- [Platform plan](../../../docs/platform-plan.md) — the vision track this package starts: local OCR fallback and video understanding come next.
+- [Platform plan](../../../docs/platform-plan.md) — the vision track this package starts: video understanding comes next.
 
 -----
 
 <a id="model-experience"></a>
 ## Model Experience
 
-A text-only model sees each image as text in place of the image:
+### Image described for a text-only model
 
-```text
+#### What the model sees
+
+Each image in a request to a text-only route becomes one text block in place of the image, holding a vision model's description. The description covers what the image is, readable text verbatim, layout, interactive elements and errors.
+
+##### Described image
+
+```markdown
 [image sha256:1a2b3c4d, 1280x800, described for this text-only model]
-A screenshot of VS Code. … (the vision model's description)
+A screenshot of VS Code with a terminal panel showing three failing tests.
 [end of image description]
 ```
 
-Without a working vision route it sees the existing placeholder, `[image omitted because this model accepts text only; attachment sha256:1a2b3c4d]`. Each description costs one call to the vision model per distinct image per process, counted on that route.
+#### Token effect
+
+One call to the vision model per distinct image per process, counted on that route and bounded by `maxTokens` (900 by default). The text-only request carries the description (usually a few hundred tokens) instead of the image.
 
 #### KV Cache effect
 
 Descriptions are kept per attachment, so later requests of a conversation repeat identical text and the text-only provider's prompt cache keeps hitting. A restart of the host can produce a different description of the same image, which changes that part of the prefix once.
 
+### Image read with local OCR
+
+#### What the model sees
+
+When no vision route works, the block holds the image's text read on this computer, labelled so the model knows only the words are known. When OCR finds no text the model is told so; with no OCR either it sees the existing placeholder, `[image omitted because this model accepts text only; attachment sha256:1a2b3c4d]`.
+
+##### OCR text
+
+```markdown
+[image sha256:1a2b3c4d, 1280x800, described for this text-only model]
+No vision model could describe this image, so its text was read on this computer with OCR. Only the text is known, not the layout, pictures or colours:
+Save changes?
+Yes No
+[end of image description]
+```
+
+#### Token effect
+
+No model call: OCR runs locally. The text is bounded to 8000 characters per image.
+
+#### KV Cache effect
+
+OCR of the same file gives the same text, and the result is kept per attachment like a description, so the prefix stays stable across the conversation.
+
 ## Known Limitations and Deferred Work
 
 <a id="known-limitations-and-deferred-work"></a>
 
-- **Needs a vision model somewhere** — with no route that accepts images, images stay placeholders; local OCR is the planned fallback.
+- **OCR is text only** — without a vision model the model learns an image's words, not its layout, pictures or colours.
+- **tesseract is optional on Linux and macOS** — without it and without a vision model, images stay placeholders.
 - **Descriptions are per process** — they are not stored across restarts.
 - **Images only** — video is planned as keyframes described one by one.
 

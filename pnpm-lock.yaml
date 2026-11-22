@@ -14665,6 +14665,12 @@ importers:
       '@hackdevcode/cordis':
         specifier: workspace:~
         version: link:../../../vendor/cordis
+      '@hackdevcode/cordis-plugin-include':
+        specifier: workspace:~
+        version: link:../../../vendor/include
+      '@hackdevcode/cordis-plugin-loader':
+        specifier: workspace:~
+        version: link:../../../vendor/loader
       '@hackdevcode/dsh-attachment':
         specifier: workspace:*
         version: link:../../attachment/attachment

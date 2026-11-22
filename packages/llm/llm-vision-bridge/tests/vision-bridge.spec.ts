@@ -27,7 +27,7 @@ const failure: StreamChunk[] = [
   { type: 'finish', reason: { kind: 'error', failure: { code: 'SERVER', message: 'vision route down' } } },
 ]
 
-const config = (overrides: Partial<Config> = {}): Config => ({ autoSelect: true, maxTokens: 900, ...overrides })
+const config = (overrides: Partial<Config> = {}): Config => ({ autoSelect: true, maxTokens: 900, ocr: false, ...overrides })
 
 /** A fake runtime: routes and their replies by `provider/model`. */
 function fakeLlm(routes: Record<string, StreamChunk[]>, models: Record<string, LlmModelInfo[]> = {}) {

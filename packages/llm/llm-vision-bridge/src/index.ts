@@ -6,7 +6,9 @@
  */
 import type { Context } from '@hackdevcode/cordis'
 import z from '@hackdevcode/schemastery'
+import type {} from '@hackdevcode/dsh-attachment'
 import { VisionDescriber } from './describer.ts'
+import { recognizeText } from './ocr.ts'
 
 declare module '@hackdevcode/dsh-llm' {
   interface LlmRequestPurposeMap {
@@ -28,6 +30,8 @@ export interface Config {
   autoSelect: boolean
   /** Most tokens one description may use. */
   maxTokens: number
+  /** Read the image's text on this machine with OCR when no vision model can describe it. */
+  ocr: boolean
 }
 
 export const Config: z<Config> = z.object({
@@ -36,6 +40,8 @@ export const Config: z<Config> = z.object({
   autoSelect: z.boolean().default(true)
     .description('Find a model that accepts images among the installed providers when none is configured or it fails.'),
   maxTokens: z.number().min(64).max(4096).default(900).description('Most tokens one image description may use.'),
+  ocr: z.boolean().default(true)
+    .description('Read the image\'s text on this computer with OCR (Windows OCR, or tesseract on Linux and macOS) when no vision model can describe it.'),
 })
 
 /**
@@ -44,7 +50,11 @@ export const Config: z<Config> = z.object({
  * @param config - the configured route and limits.
  */
 export function apply(ctx: Context, config: Config): void {
-  const describer = new VisionDescriber(ctx.llm, config, (message) => { ctx.logger.warn(message) })
+  const describer = new VisionDescriber(ctx.llm, config, (message) => { ctx.logger.warn(message) }, {
+    // The attachment store is optional: without it there is no file to read and images keep their placeholder.
+    imagePath: image => ctx.get('attachments')?.imageHostPath(image),
+    readText: (path, signal) => recognizeText(path, signal),
+  })
   ctx.effect(() => ctx.llm.registerImageDescriber(describer), 'llm-vision-bridge.describer')
   ctx.on('llm/adapters-updated', () => { describer.forgetRoutes() })
   ctx.on('llm/models-updated', () => { describer.forgetRoutes() })
