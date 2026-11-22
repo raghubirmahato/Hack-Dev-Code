@@ -188,9 +188,27 @@ function parseInlineCalls(json: string, tools: ReadonlySet<string>): InlineToolC
 /** Gemma's string delimiter in its own tool-call syntax. */
 const GEMMA_QUOTE = '<|"|>'
 
+/** Read one standard JSON string literal (`"..."`) starting at `start`, supporting escapes. */
+function readJsonString(src: string, start: number): { value: string; end: number } | undefined {
+  if (src[start] !== '"') return undefined
+  for (let i = start + 1; i < src.length; i += 1) {
+    const ch = src[i]
+    if (ch === '\\') {
+      i += 1
+      continue
+    }
+    if (ch === '"') {
+      let parsed: unknown
+      try { parsed = JSON.parse(src.slice(start, i + 1)) } catch { return undefined }
+      return typeof parsed === 'string' ? { value: parsed, end: i + 1 } : undefined
+    }
+  }
+  return undefined
+}
+
 /**
- * Read one value of Gemma's tool-call syntax: a `<|"|>`-delimited string, an object with bare keys, a list, or a bare
- * number, `true`, `false` or `null`.
+ * Read one value of Gemma's tool-call syntax: a `<|"|>`-delimited string, a standard JSON `"..."` string, an object
+ * with bare keys, a list, or a bare number, `true`, `false` or `null`.
  * @param src - the text.
  * @param start - where the value begins.
  * @returns the value and the index after it, or undefined when the text is not that syntax.
@@ -202,6 +220,7 @@ function readGemmaValue(src: string, start: number): { value: unknown; end: numb
     const close = src.indexOf(GEMMA_QUOTE, i + GEMMA_QUOTE.length)
     return close < 0 ? undefined : { value: src.slice(i + GEMMA_QUOTE.length, close), end: close + GEMMA_QUOTE.length }
   }
+  if (src[i] === '"') return readJsonString(src, i)
   if (src[i] === '{' || src[i] === '[') {
     const isObject = src[i] === '{'
     const closer = isObject ? '}' : ']'
@@ -301,6 +320,181 @@ export function recoverInlineToolCalls(text: string, tools: ReadonlySet<string>)
 /** Ollama's refusal when a model without tool support is sent tool definitions. */
 const NO_TOOL_SUPPORT = /does not support tools/iu
 
+const THINK_OPEN = '<think>'
+const THINK_CLOSE = '</think>'
+const TOOL_CALL_OPEN = '<tool_call>'
+const TOOL_CALL_CLOSE = '</tool_call>'
+
+/** Longest suffix of `text` that is a proper prefix of `tag` (0 to `tag.length - 1`). */
+function suffixPrefixLength(text: string, tag: string): number {
+  const max = Math.min(text.length, tag.length - 1)
+  for (let len = max; len > 0; len -= 1) {
+    if (text.endsWith(tag.slice(0, len))) return len
+  }
+  return 0
+}
+
+/**
+ * Incremental delta filter for one streamed text block: routes a leading `<think>...</think>` section into its own
+ * `reasoning` block and suppresses inline `<tool_call>...</tool_call>` blocks from visible `text-delta` chunks when
+ * inline tool-call recovery is enabled, handling tags split across arbitrary chunk boundaries.
+ */
+class TextBlockFilter {
+  private state: 'leading' | 'thinking' | 'after-think' | 'text' | 'in-tool-call' = 'leading'
+  private pending = ''
+  private toolCallBody = ''
+  private reasoningIndex: number | undefined
+  private reasoningText = ''
+  private textIndex: number | undefined
+  private unclosedThinking = false
+  extractedReasoning = false
+
+  constructor(
+    private readonly allocateIndex: () => number,
+    private readonly inlineTools: ReadonlySet<string> | undefined,
+  ) {}
+
+  private emitText(out: StreamChunk[], text: string): void {
+    if (text.length === 0) return
+    if (this.textIndex === undefined) {
+      this.textIndex = this.allocateIndex()
+      out.push({ type: 'block-start', index: this.textIndex, blockType: 'text' })
+    }
+    out.push({ type: 'text-delta', index: this.textIndex, text })
+  }
+
+  private emitReasoning(out: StreamChunk[], text: string): void {
+    if (text.length === 0 || this.reasoningIndex === undefined) return
+    this.reasoningText += text
+    out.push({ type: 'reasoning-delta', index: this.reasoningIndex, text })
+  }
+
+  push(delta: string): StreamChunk[] {
+    const out: StreamChunk[] = []
+    if (delta.length === 0) return out
+    this.pending += delta
+    while (this.pending.length > 0) {
+      if (this.state === 'leading') {
+        const ws = /^\s*/u.exec(this.pending)?.[0] ?? ''
+        const after = this.pending.slice(ws.length)
+        if (after.length === 0) break
+        if (after.startsWith(THINK_OPEN)) {
+          this.pending = after.slice(THINK_OPEN.length)
+          this.reasoningIndex = this.allocateIndex()
+          this.extractedReasoning = true
+          out.push({ type: 'block-start', index: this.reasoningIndex, blockType: 'reasoning' })
+          this.state = 'thinking'
+          continue
+        }
+        if (THINK_OPEN.startsWith(after)) break
+        this.state = 'text'
+        continue
+      }
+      if (this.state === 'thinking') {
+        const close = this.pending.indexOf(THINK_CLOSE)
+        if (close >= 0) {
+          this.emitReasoning(out, this.pending.slice(0, close))
+          if (this.reasoningIndex !== undefined) {
+            out.push({ type: 'block-end', index: this.reasoningIndex, block: { type: 'reasoning', text: this.reasoningText } })
+          }
+          this.pending = this.pending.slice(close + THINK_CLOSE.length)
+          this.state = 'after-think'
+          continue
+        }
+        const hold = suffixPrefixLength(this.pending, THINK_CLOSE)
+        const safeLen = this.pending.length - hold
+        if (safeLen > 0) {
+          this.emitReasoning(out, this.pending.slice(0, safeLen))
+          this.pending = this.pending.slice(safeLen)
+        }
+        break
+      }
+      if (this.state === 'after-think') {
+        this.pending = this.pending.replace(/^\s+/u, '')
+        if (this.pending.length === 0) break
+        this.state = 'text'
+        continue
+      }
+      if (this.state === 'text') {
+        if (this.inlineTools === undefined) {
+          this.emitText(out, this.pending)
+          this.pending = ''
+          break
+        }
+        const open = this.pending.indexOf(TOOL_CALL_OPEN)
+        if (open >= 0) {
+          this.emitText(out, this.pending.slice(0, open))
+          this.pending = this.pending.slice(open + TOOL_CALL_OPEN.length)
+          this.toolCallBody = ''
+          this.state = 'in-tool-call'
+          continue
+        }
+        const hold = suffixPrefixLength(this.pending, TOOL_CALL_OPEN)
+        const safeLen = this.pending.length - hold
+        if (safeLen > 0) {
+          this.emitText(out, this.pending.slice(0, safeLen))
+          this.pending = this.pending.slice(safeLen)
+        }
+        break
+      }
+      const close = this.pending.indexOf(TOOL_CALL_CLOSE)
+      if (close >= 0) {
+        const body = this.toolCallBody + this.pending.slice(0, close)
+        this.toolCallBody = ''
+        this.pending = this.pending.slice(close + TOOL_CALL_CLOSE.length)
+        if (this.inlineTools === undefined || parseInlineCalls(body, this.inlineTools) === undefined) {
+          this.emitText(out, `${TOOL_CALL_OPEN}${body}${TOOL_CALL_CLOSE}`)
+        }
+        this.state = 'text'
+        continue
+      }
+      const hold = suffixPrefixLength(this.pending, TOOL_CALL_CLOSE)
+      const safeLen = this.pending.length - hold
+      if (safeLen > 0) {
+        this.toolCallBody += this.pending.slice(0, safeLen)
+        this.pending = this.pending.slice(safeLen)
+      }
+      break
+    }
+    return out
+  }
+
+  finish(content: string): { chunks: StreamChunk[]; calls: InlineToolCall[] } {
+    const out: StreamChunk[] = []
+    if (this.state === 'thinking') {
+      this.unclosedThinking = true
+      this.emitReasoning(out, this.pending)
+      this.pending = ''
+      if (this.reasoningIndex !== undefined) {
+        out.push({ type: 'block-end', index: this.reasoningIndex, block: { type: 'reasoning', text: this.reasoningText } })
+      }
+    } else if (this.state === 'leading' || this.state === 'text') {
+      if (this.pending.length > 0) {
+        this.emitText(out, this.pending)
+        this.pending = ''
+      }
+    } else if (this.state === 'in-tool-call') {
+      const body = this.toolCallBody + this.pending
+      this.toolCallBody = ''
+      this.pending = ''
+      if (this.inlineTools === undefined || parseInlineCalls(body, this.inlineTools) === undefined) {
+        this.emitText(out, `${TOOL_CALL_OPEN}${body}`)
+      }
+    }
+    const answer = this.unclosedThinking ? '' : withoutInlineThinking(content)
+    const inline = this.inlineTools === undefined ? undefined : recoverInlineToolCalls(answer, this.inlineTools)
+    const finalText = inline === undefined ? answer : inline.text
+    if (this.textIndex !== undefined) {
+      out.push({ type: 'block-end', index: this.textIndex, block: { type: 'text', text: finalText } })
+    } else if (this.reasoningIndex === undefined || finalText.length > 0) {
+      this.textIndex = this.allocateIndex()
+      out.push({ type: 'block-start', index: this.textIndex, blockType: 'text' })
+      out.push({ type: 'block-end', index: this.textIndex, block: { type: 'text', text: finalText } })
+    }
+    return { chunks: out, calls: inline?.calls ?? [] }
+  }
+}
+
 /**
  * Translate the pi-ai event stream into StreamChunks. pi-ai never throws
  * mid-stream — failures arrive as `error` events, which become error/aborted
@@ -327,41 +521,63 @@ export async function* toStreamChunks(
   prefixDigest?: string,
   inlineTools?: ReadonlySet<string>,
 ): AsyncGenerator<StreamChunk> {
-  // pi-ai contentIndex ↔ our block index map 1:1 (both count blocks from 0
-  // in stream order), but we track ids per index for tool calls.
+  // Output block indices start at 0 and stay contiguous even when a text block splits out an inline reasoning block.
+  let nextIndex = 0
+  const allocateIndex = (): number => nextIndex++
+  const blockIndices = new Map<number, number>()
+  const indexFor = (contentIndex: number): number => {
+    let mapped = blockIndices.get(contentIndex)
+    if (mapped === undefined) {
+      mapped = allocateIndex()
+      blockIndices.set(contentIndex, mapped)
+    }
+    return mapped
+  }
+  const textFilters = new Map<number, TextBlockFilter>()
+  const filterFor = (contentIndex: number): TextBlockFilter => {
+    let filter = textFilters.get(contentIndex)
+    if (filter === undefined) {
+      filter = new TextBlockFilter(allocateIndex, inlineTools)
+      textFilters.set(contentIndex, filter)
+    }
+    return filter
+  }
   const toolIds = new Map<number, { id: string; name: string }>()
   // Argument text as streamed, kept for a call whose JSON pi-ai could not parse.
   const rawArguments = new Map<number, string>()
   // Tool calls recovered from answer text, emitted as blocks after the last block the model sent.
   const recovered: InlineToolCall[] = []
-  let lastIndex = -1
+  let extractedReasoning = false
 
   for await (const event of events) {
-    if ('contentIndex' in event) lastIndex = Math.max(lastIndex, event.contentIndex)
     switch (event.type) {
       case 'start':
         break
       case 'text_start':
-        yield { type: 'block-start', index: event.contentIndex, blockType: 'text' }
+        textFilters.set(event.contentIndex, new TextBlockFilter(allocateIndex, inlineTools))
         break
-      case 'text_delta':
-        yield { type: 'text-delta', index: event.contentIndex, text: event.delta }
+      case 'text_delta': {
+        const filter = filterFor(event.contentIndex)
+        for (const chunk of filter.push(event.delta)) yield chunk
+        if (filter.extractedReasoning) extractedReasoning = true
         break
+      }
       case 'text_end': {
-        const answer = withoutInlineThinking(event.content)
-        const inline = inlineTools === undefined ? undefined : recoverInlineToolCalls(answer, inlineTools)
-        if (inline !== undefined) recovered.push(...inline.calls)
-        yield { type: 'block-end', index: event.contentIndex, block: { type: 'text', text: inline === undefined ? answer : inline.text } }
+        const filter = filterFor(event.contentIndex)
+        const finished = filter.finish(event.content)
+        if (filter.extractedReasoning) extractedReasoning = true
+        recovered.push(...finished.calls)
+        for (const chunk of finished.chunks) yield chunk
         break
       }
       case 'thinking_start':
-        yield { type: 'block-start', index: event.contentIndex, blockType: 'reasoning' }
+        yield { type: 'block-start', index: indexFor(event.contentIndex), blockType: 'reasoning' }
         break
       case 'thinking_delta':
-        yield { type: 'reasoning-delta', index: event.contentIndex, text: event.delta }
+        yield { type: 'reasoning-delta', index: indexFor(event.contentIndex), text: event.delta }
         break
       case 'thinking_end':
-        yield { type: 'block-end', index: event.contentIndex, block: { type: 'reasoning', text: event.content } }
+        yield { type: 'block-end', index: indexFor(event.contentIndex), block: { type: 'reasoning', text: event.content } }
         break
       case 'toolcall_start': {
         // The id/name live on the partial's content at this index.
@@ -369,7 +585,7 @@ export async function* toStreamChunks(
         const id = partial?.type === 'toolCall' ? partial.id : ''
         const name = partial?.type === 'toolCall' ? partial.name : ''
         toolIds.set(event.contentIndex, { id, name })
-        yield { type: 'block-start', index: event.contentIndex, blockType: 'tool-call' }
+        yield { type: 'block-start', index: indexFor(event.contentIndex), blockType: 'tool-call' }
         break
       }
       case 'toolcall_delta': {
@@ -377,20 +593,21 @@ export async function* toStreamChunks(
         const known = toolIds.get(event.contentIndex)
         yield {
           type: 'tool-call-delta',
-          index: event.contentIndex,
+          index: indexFor(event.contentIndex),
           id: brandString<ToolCallId>(known?.id ?? ''),
           ...known?.name !== undefined && known.name.length > 0 ? { name: known.name } : {},
           argumentsDelta: event.delta,
         }
         break
       }
-      case 'toolcall_end':
+      case 'toolcall_end': {
+        const index = indexFor(event.contentIndex)
         if (event.toolCall.argumentsError !== undefined) {
           // The call keeps the text the model sent: the tool runtime repairs common damage or answers with an error
           // the model can act on, instead of the whole step failing over one malformed call.
           yield {
             type: 'block-end',
-            index: event.contentIndex,
+            index,
             block: {
               type: 'tool-call',
               id: brandString<ToolCallId>(event.toolCall.id),
@@ -403,7 +620,7 @@ export async function* toStreamChunks(
         }
         yield {
           type: 'block-end',
-          index: event.contentIndex,
+          index,
           block: {
             type: 'tool-call',
             id: brandString<ToolCallId>(event.toolCall.id),
@@ -414,11 +631,12 @@ export async function* toStreamChunks(
           },
         }
         break
+      }
       case 'done': {
         // Calls the model sent properly win; text that also looks like a call is then only text.
         const inline = event.message.stopReason === 'stop' && toolIds.size === 0 ? recovered : []
-        for (const [offset, call] of inline.entries()) {
-          const index = lastIndex + 1 + offset
+        for (const call of inline) {
+          const index = allocateIndex()
           const id = brandString<ToolCallId>(`inline_${String(index)}_${Date.now().toString(36)}`)
           yield { type: 'block-start', index, blockType: 'tool-call' }
           yield { type: 'block-end', index, block: { type: 'tool-call', id, name: call.name, arguments: call.arguments } }
@@ -427,6 +645,11 @@ export async function* toStreamChunks(
         if (inline.length > 0) {
           // No replay state: the provider message holds the calls as text, which would not match the blocks above.
           yield { type: 'finish', reason: { kind: 'tool-calls' } }
+          return
+        }
+        if (extractedReasoning) {
+          // No replay state: the provider message kept inline reasoning inside its text block, not as a separate block.
+          yield { type: 'finish', reason: mapStopReason(event.message, contextWindow) }
           return
         }
         yield {

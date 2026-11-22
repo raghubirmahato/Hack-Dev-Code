@@ -1335,7 +1335,7 @@ Source: [`packages/fs/tool-fs-search/src/index.ts`](../packages/fs/tool-fs-searc
 
 ### `glob`
 
-Find files, not directories, whose paths match a glob pattern, including hidden and ignored files. Returns up to 100 paths in modification-time order; a larger result is sampled across top-level entries and reports where the complete list was saved.
+Find files, not directories, whose paths match a glob pattern. Respects .gitignore and skips VCS metadata, node_modules, and common build output directories (dist, build, out, .next, target, coverage) by default, while still listing non-ignored hidden files; pass include_ignored: true to include ignored and skipped directories. Returns up to 100 paths in modification-time order; a larger result is sampled across top-level entries and reports where the complete list was saved.
 
 ```json
 {
@@ -1343,11 +1343,15 @@ Find files, not directories, whose paths match a glob pattern, including hidden 
   "properties": {
     "pattern": {
       "type": "string",
-      "description": "Glob pattern to match file paths against (e.g. \"**/*.ts\", \"src/**/*.test.js\"). A pattern with no \"/\" matches the basename at any depth, so \"*\" and \"*.ts\" both search the whole tree; include a separator to anchor the depth."
+      "description": "Glob pattern to match file paths against (e.g. \"**/*.ts\", \"src/**/*.test.js\"); Windows backslashes are normalized to \"/\". A pattern with no \"/\" matches the basename at any depth, so \"*\" and \"*.ts\" both search the whole tree; include a separator to anchor the depth."
     },
     "path": {
       "type": "string",
       "description": "Directory to search in. Defaults to the session workspace; a relative path resolves against it."
+    },
+    "include_ignored": {
+      "type": "boolean",
+      "description": "Include gitignored files and normally skipped dependency/build directories (node_modules, dist, build, out, .next, target, coverage). VCS metadata directories stay excluded. Defaults to false."
     }
   },
   "required": [

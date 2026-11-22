@@ -231,10 +231,22 @@ describe('tool calls written in Gemma syntax', () => {
     expect(recoverInlineToolCalls(text, OFFERED)).toEqual({ text: 'Reading it.', calls: [{ name: 'read', arguments: '{"file_path":"a.ts"}' }] })
   })
 
+  it('accepts standard JSON strings with escapes inside Gemma tool calls', () => {
+    const text = 'call:structured_output{path:"src/a \\"quoted\\"\\npath.ts",items:["one","\\u0041\\\\b"],meta:{ok:true}}'
+    expect(recoverGemmaToolCalls(text, OFFERED)).toEqual({
+      text: '',
+      calls: [{
+        name: 'structured_output',
+        arguments: JSON.stringify({ path: 'src/a "quoted"\npath.ts', items: ['one', 'A\\b'], meta: { ok: true } }),
+      }],
+    })
+  })
+
   it('leaves tools that were not offered, JSON-keyed objects and broken syntax alone', () => {
     expect(recoverGemmaToolCalls(`bash{command:${Q}ls${Q}}`, OFFERED)).toBeUndefined()
     expect(recoverGemmaToolCalls('read{"file_path": "a.ts"}', OFFERED)).toBeUndefined()
     expect(recoverGemmaToolCalls(`read{file_path:${Q}a.ts}`, OFFERED)).toBeUndefined()
+    expect(recoverGemmaToolCalls('read{file_path:"unterminated}', OFFERED)).toBeUndefined()
     expect(recoverGemmaToolCalls('function read{ return 1 }', OFFERED)).toBeUndefined()
   })
 })

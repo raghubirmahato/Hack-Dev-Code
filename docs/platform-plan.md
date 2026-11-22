@@ -80,12 +80,15 @@ text models and most local models cannot work from what is on screen.
 20. **Undo outside git (done).** Undo returned nothing outside a git repository while the chat was still rewound.
     Each recorded turn there now keeps copies of the earlier content of the files the file tools changed, and undo puts
     them back; shell edits outside git are still not covered. Done: plugin and checkpoint tests.
-21. **`glob` skips dependency and build folders.** `glob` passes `--no-ignore`, so it walks `node_modules` and build
-    output. Respect `.gitignore` and skip `node_modules`, `.git` and common build folders by default, with an option to
-    include them. Owner: Antigravity.
-22. **Local models: no tag leaks, full context.** `llm-pi-ai` strips `<think>` only when a text block ends, after the
-    raw tags were already streamed; `readGemmaValue` does not accept ordinary JSON strings; Ollama's automatic context
-    is capped at 32,768 tokens even for models that support more. Owner: Antigravity.
+21. **`glob` skips dependency and build folders (done).** `glob` passed `--no-ignore`, so it walked `node_modules` and
+    build output. It now respects `.gitignore` and skips `node_modules`, `.git` and common build folders by default;
+    `include_ignored: true` includes them. Windows backslashes in patterns are normalized. Done by Antigravity, reviewed.
+22. **Local models: no tag leaks (done).** `llm-pi-ai` stripped `<think>` only when a text block ended, after the raw
+    tags were already streamed. A leading `<think>` section now streams on the reasoning channel and inline
+    `<tool_call>` blocks of local models stay out of the visible text, also when a tag is split across chunks;
+    `readGemmaValue` accepts ordinary JSON strings. The 32,768-token Ollama default stays: Ollama reserves memory for
+    the whole window when it loads a model, so a larger window stays a per-model `contextWindow` choice. Done by
+    Antigravity, reviewed.
 23. **Large reads spill (not needed).** `spill-policy` skips the `read` tool, but `read` caps itself at 2,000 lines and
     50 KB and pages with `offset` and `limit`; spilling it would only point the model at a file to read again.
 24. **Workflows stay within the subagent limit (done).** The subagent tree refuses children past `maxActiveSubagents`
@@ -108,4 +111,4 @@ and SSH packages are not mounted in any shipped bundle.
 
 Track A items 1, 2 and 5 first, because they unlock every text-only model for screenshots and images; then Track B
 item 8, which builds on them; then the stability items, which are independent and
-can run alongside. Track D items 21 and 22 are worked in parallel by Antigravity.
+can run alongside.

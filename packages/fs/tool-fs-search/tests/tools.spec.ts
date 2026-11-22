@@ -348,8 +348,34 @@ describe('config validation', () => {
 })
 
 describe('command construction (plain argv)', () => {
-  it('glob: fixed rg --files argv with the pattern and paired VCS excludes', () => {
+  const DEFAULT_EXCLUDES = [
+    '--glob=!**/.git', '--glob=!**/.git/**',
+    '--glob=!**/.svn', '--glob=!**/.svn/**',
+    '--glob=!**/.hg', '--glob=!**/.hg/**',
+    '--glob=!**/.bzr', '--glob=!**/.bzr/**',
+    '--glob=!**/.jj', '--glob=!**/.jj/**',
+    '--glob=!**/.sl', '--glob=!**/.sl/**',
+    '--glob=!**/node_modules', '--glob=!**/node_modules/**',
+    '--glob=!**/dist', '--glob=!**/dist/**',
+    '--glob=!**/build', '--glob=!**/build/**',
+    '--glob=!**/out', '--glob=!**/out/**',
+    '--glob=!**/.next', '--glob=!**/.next/**',
+    '--glob=!**/target', '--glob=!**/target/**',
+    '--glob=!**/coverage', '--glob=!**/coverage/**',
+  ]
+
+  it('glob: fixed rg --files argv with the pattern, gitignore respected, hidden included, and VCS + build excludes', () => {
     expect(buildGlobCommand({ pattern: '**/*.ts' })).toEqual([
+      '--files',
+      '--glob=**/*.ts',
+      '--sort=modified',
+      '--hidden',
+      ...DEFAULT_EXCLUDES,
+    ])
+  })
+
+  it('glob: includeIgnored adds --no-ignore and keeps only VCS excludes', () => {
+    expect(buildGlobCommand({ pattern: '**/*.ts', includeIgnored: true })).toEqual([
       '--files',
       '--glob=**/*.ts',
       '--sort=modified',
@@ -364,15 +390,24 @@ describe('command construction (plain argv)', () => {
     ])
   })
 
+  it('glob: normalizes Windows backslashes in patterns and prunes normalized directory prefixes', () => {
+    expect(buildGlobCommand({ pattern: 'src\\components\\*.tsx' })).toEqual([
+      '--files',
+      '--glob=!**',
+      '--glob={src,components}/',
+      '--glob=src/components/*.tsx',
+      '--sort=modified',
+      '--hidden',
+      ...DEFAULT_EXCLUDES,
+    ])
+  })
+
   it('glob: the search root rides behind -- as a plain element', () => {
-    expect(buildGlobCommand({ pattern: '*.md', path: 'docs dir' })).toEqual(['--files', '--glob=*.md', '--sort=modified', '--no-ignore', '--hidden',
-      '--glob=!**/.git', '--glob=!**/.git/**',
-      '--glob=!**/.svn', '--glob=!**/.svn/**',
-      '--glob=!**/.hg', '--glob=!**/.hg/**',
-      '--glob=!**/.bzr', '--glob=!**/.bzr/**',
-      '--glob=!**/.jj', '--glob=!**/.jj/**',
-      '--glob=!**/.sl', '--glob=!**/.sl/**',
-      '--', 'docs dir'])
+    expect(buildGlobCommand({ pattern: '*.md', path: 'docs dir' })).toEqual([
+      '--files', '--glob=*.md', '--sort=modified', '--hidden',
+      ...DEFAULT_EXCLUDES,
+      '--', 'docs dir',
+    ])
   })
 
   it('grep: fixed rg --json argv with the pattern in --regexp= form', () => {
@@ -780,13 +815,20 @@ describe('glob results', () => {
     subprocess.handler = () => runResult('sub/a.ts\n')
     const result = await call(ctx, 'glob', { pattern: '*.ts', path: 'sub' })
     expect(result.isError).toBe(false)
-    expect(subprocess.spawns[0]?.argv).toEqual([rgPath, '--no-config', '--files', '--glob=*.ts', '--sort=modified', '--no-ignore', '--hidden',
+    expect(subprocess.spawns[0]?.argv).toEqual([rgPath, '--no-config', '--files', '--glob=*.ts', '--sort=modified', '--hidden',
       '--glob=!**/.git', '--glob=!**/.git/**',
       '--glob=!**/.svn', '--glob=!**/.svn/**',
       '--glob=!**/.hg', '--glob=!**/.hg/**',
       '--glob=!**/.bzr', '--glob=!**/.bzr/**',
       '--glob=!**/.jj', '--glob=!**/.jj/**',
       '--glob=!**/.sl', '--glob=!**/.sl/**',
+      '--glob=!**/node_modules', '--glob=!**/node_modules/**',
+      '--glob=!**/dist', '--glob=!**/dist/**',
+      '--glob=!**/build', '--glob=!**/build/**',
+      '--glob=!**/out', '--glob=!**/out/**',
+      '--glob=!**/.next', '--glob=!**/.next/**',
+      '--glob=!**/target', '--glob=!**/target/**',
+      '--glob=!**/coverage', '--glob=!**/coverage/**',
       '--', 'sub'])
   })
 

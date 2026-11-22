@@ -10,7 +10,8 @@
  */
 
 import type { Context } from '@hackdevcode/cordis'
-import { sep } from 'node:path'
+import { readFile } from 'node:fs/promises'
+import { isAbsolute, join, sep } from 'node:path'
 import { ToolArgsError, defineTool } from '@hackdevcode/dsh-tools'
 import type { GenericCallView, SearchResultView, ToolResult } from '@hackdevcode/dsh-tools'
 import type { SpillRef } from '@hackdevcode/dsh-spill'
@@ -26,8 +27,7 @@ export const GLOB_MAX_RESULTS = 100
 
 /**
  * Directory names ripgrep must never descend into for a discovery listing: VCS
- * metadata stores. `--no-ignore --hidden` would otherwise surface them in every
- * broad search. Each name is excluded with TWO negated `--glob`s (see
+ * metadata stores. Each name is excluded with TWO negated `--glob`s (see
  * {@link buildGlobCommand}): an any-depth directory glob that matches — and
  * prunes — the directory during traversal, and a contents glob that still
  * excludes the internals when the search root itself is at or inside the
@@ -35,6 +35,12 @@ export const GLOB_MAX_RESULTS = 100
  * alone never matches.
  */
 export const GLOB_VCS_EXCLUDES: readonly string[] = ['.git', '.svn', '.hg', '.bzr', '.jj', '.sl']
+
+/**
+ * Dependency and build output directories skipped by default alongside
+ * `.gitignore` rules; searched when `include_ignored: true` is passed.
+ */
+export const GLOB_DEFAULT_EXCLUDES: readonly string[] = ['node_modules', 'dist', 'build', 'out', '.next', 'target', 'coverage']
 
 /** Resolved glob-tool caps — plugin config after defaulting (see `Config` in index.ts). */
 export interface GlobToolCaps {
@@ -58,20 +64,27 @@ export interface GlobToolCaps {
 export interface GlobInput {
   pattern: string
   path?: string
+  /** Include `.gitignore`-d files and default dependency/build directories (`GLOB_DEFAULT_EXCLUDES`). */
+  includeIgnored?: boolean
 }
 
 /**
  * Validate value constraints the schema DSL can't express: a non-blank
- * `pattern`, and a non-blank `path` when given. Throws `ToolArgsError`
- * (`INVALID_ARGS`) otherwise.
+ * `pattern`, and a non-blank `path` when given. Normalizes Windows backslash
+ * separators in `pattern` to `/`. Throws `ToolArgsError` (`INVALID_ARGS`)
+ * otherwise.
  *
  * @param args - the schema-validated `glob` arguments.
- * @returns the accepted input, unchanged.
+ * @returns the accepted input with normalized pattern separators.
  */
-export function parseGlobArgs(args: { pattern: string; path?: string }): GlobInput {
+export function parseGlobArgs(args: { pattern: string; path?: string; include_ignored?: boolean }): GlobInput {
   if (args.pattern.trim().length === 0) throw new ToolArgsError(['pattern must be a non-empty string'])
   if (args.path !== undefined && args.path.trim().length === 0) throw new ToolArgsError(['path must be a non-empty string when given'])
-  return { pattern: args.pattern, ...args.path !== undefined ? { path: args.path } : {} }
+  return {
+    pattern: args.pattern.replaceAll('\\', '/'),
+    ...args.path !== undefined ? { path: args.path } : {},
+    ...args.include_ignored === true ? { includeIgnored: true } : {},
+  }
 }
 
 /**
@@ -79,22 +92,28 @@ export function parseGlobArgs(args: { pattern: string; path?: string }): GlobInp
  * model-controlled value ({@link GlobInput.pattern}, {@link GlobInput.path})
  * is a plain argv element — no shell layer exists, so no quoting applies; the
  * search root rides behind `--` so a leading-dash path can never be parsed as
- * a flag. `--sort=modified` orders by modification time, `--no-ignore
- * --hidden` searches ignored and hidden files, and
- * {@link GLOB_VCS_EXCLUDES} keeps VCS metadata out. Simple directory prefixes
- * prune unrelated subtrees through directory-name globs without changing the
- * search root, path separators, or symlink handling. The last matching glob
- * wins. A fixed 8 KiB budget bounds added argv bytes; larger additions retain
- * the original traversal, since even linear growth can exceed command-line limits.
+ * a flag. Backslashes in `pattern` normalize to `/`. `--sort=modified` orders
+ * by modification time and `--hidden` keeps non-ignored hidden files visible.
+ * By default `.gitignore` is respected and both {@link GLOB_VCS_EXCLUDES} and
+ * {@link GLOB_DEFAULT_EXCLUDES} are excluded; setting `includeIgnored: true`
+ * passes `--no-ignore` and excludes only {@link GLOB_VCS_EXCLUDES}. Simple
+ * directory prefixes prune unrelated subtrees through directory-name globs
+ * without changing the search root, path separators, or symlink handling. The
+ * last matching glob wins. A fixed 8 KiB budget bounds added argv bytes; larger
+ * additions retain the original traversal, since even linear growth can exceed
+ * command-line limits.
  *
  * @param input - the validated arguments.
  * @returns the complete ripgrep argument vector (excluding the binary itself).
  */
 export function buildGlobCommand(input: GlobInput): string[] {
-  const directories = input.pattern.split('/').slice(0, -1)
+  const pattern = input.pattern.replaceAll('\\', '/')
+  const includeIgnored = input.includeIgnored === true
+  const excludes = includeIgnored ? GLOB_VCS_EXCLUDES : [...GLOB_VCS_EXCLUDES, ...GLOB_DEFAULT_EXCLUDES]
+  const directories = pattern.split('/').slice(0, -1)
   const pruning: string[] = []
   if (input.path === undefined && directories.length > 0
-    && directories.every(part => /^[\w .-]+$/.test(part) && part !== '.' && part !== '..' && !GLOB_VCS_EXCLUDES.includes(part))) {
+    && directories.every(part => /^[\w .-]+$/.test(part) && part !== '.' && part !== '..' && !excludes.includes(part))) {
     // Trailing slashes admit directories only, never files with the same names.
     const directoryGlob = `--glob={${[...new Set(directories)].join(',')}}/`
     if (directoryGlob.length + '--glob=!**'.length + 2 <= 8 * 1024) {
@@ -104,15 +123,15 @@ export function buildGlobCommand(input: GlobInput): string[] {
   const parts = [
     '--files',
     ...pruning,
-    `--glob=${input.pattern}`,
+    `--glob=${pattern}`,
     '--sort=modified',
-    '--no-ignore',
+    ...includeIgnored ? ['--no-ignore'] : [],
     '--hidden',
-    // Two negated globs per VCS name: the bare form prunes the directory
-    // during traversal; the /** form still excludes the contents when the
-    // search root is AT or INSIDE the directory (where the bare form,
+    // Two negated globs per excluded directory name: the bare form prunes the
+    // directory during traversal; the /** form still excludes the contents when
+    // the search root is AT or INSIDE the directory (where the bare form,
     // matched against root-prefixed paths, never fires).
-    ...GLOB_VCS_EXCLUDES.flatMap(name => [
+    ...excludes.flatMap(name => [
       `--glob=!**/${name}`,
       `--glob=!**/${name}/**`,
     ]),
@@ -301,6 +320,121 @@ export function presentGlobResult(_args: { pattern: string; path?: string }, res
   return view
 }
 
+/** One compiled line from a `.gitignore`, `.ignore`, or `.rgignore` file. */
+interface IgnoreRule {
+  readonly negated: boolean
+  readonly pattern: RegExp
+}
+
+const IGNORE_FILES: readonly string[] = ['.gitignore', '.ignore', '.rgignore']
+
+/** Convert a single gitignore glob segment into a RegExp body (POSIX `/` paths). */
+function ignoreGlobToRegexBody(glob: string): string {
+  let out = ''
+  for (let i = 0; i < glob.length; i += 1) {
+    const ch = glob[i] ?? ''
+    if (ch === '\\' && i + 1 < glob.length) {
+      out += (glob[i + 1] ?? '').replace(/[.*+?^${}()|[\]\\]/gu, '\\$&')
+      i += 1
+    } else if (ch === '*' && glob[i + 1] === '*') {
+      if (glob[i + 2] === '/') {
+        out += '(?:.*/)?'
+        i += 2
+      } else {
+        out += '.*'
+        i += 1
+      }
+    } else if (ch === '*') {
+      out += '[^/]*'
+    } else if (ch === '?') {
+      out += '[^/]'
+    } else if (ch === '[') {
+      const close = glob.indexOf(']', i + 1)
+      if (close < 0) {
+        out += '\\['
+      } else {
+        const body = glob.slice(i + 1, close)
+        out += `[${body.startsWith('!') ? `^${body.slice(1)}` : body}]`
+        i = close
+      }
+    } else {
+      out += ch.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&')
+    }
+  }
+  return out
+}
+
+/** Compile one ignore-file line into a matcher, or `undefined` for blanks and comments. */
+function compileIgnoreRule(rawLine: string): IgnoreRule | undefined {
+  let line = rawLine.replace(/\r$/u, '').replace(/(?<!\\) +$/u, '')
+  if (line.length === 0 || line.startsWith('#')) return undefined
+  const negated = line.startsWith('!')
+  if (negated) line = line.slice(1)
+  if (line.startsWith('\\#') || line.startsWith('\\!')) line = line.slice(1)
+  if (line.length === 0) return undefined
+  const dirOnly = line.endsWith('/')
+  if (dirOnly) line = line.replace(/\/+$/u, '')
+  if (line.length === 0) return undefined
+  const anchored = line.startsWith('/') || line.includes('/')
+  if (line.startsWith('/')) line = line.slice(1)
+  const body = ignoreGlobToRegexBody(line)
+  const prefix = anchored ? '^' : '(?:^|/)'
+  const suffix = dirOnly ? '/' : '(?:/|$)'
+  return { negated, pattern: new RegExp(`${prefix}${body}${suffix}`, 'u') }
+}
+
+/**
+ * Filter matched paths against workspace `.gitignore`/`.ignore`/`.rgignore` rules.
+ * Ripgrep's positive `--glob` flag overrides file-level ignore patterns (even without
+ * `--no-ignore`), so this post-filter enforces file-level gitignore rules while
+ * letting ripgrep prune ignored directories during traversal.
+ */
+async function filterGitignoredPaths(paths: readonly string[], workdir: string): Promise<string[]> {
+  const dirCache = new Map<string, readonly IgnoreRule[]>()
+  const loadDirRules = async (relDir: string): Promise<readonly IgnoreRule[]> => {
+    const cached = dirCache.get(relDir)
+    if (cached !== undefined) return cached
+    const absDir = relDir === '' ? workdir : join(workdir, relDir)
+    const rules: IgnoreRule[] = []
+    for (const filename of IGNORE_FILES) {
+      let content: string
+      try {
+        content = await readFile(join(absDir, filename), 'utf8')
+      } catch {
+        // Ignore files are optional and virtual workdirs may not exist on disk in unit tests.
+        continue
+      }
+      for (const line of content.split('\n')) {
+        const compiled = compileIgnoreRule(line)
+        if (compiled !== undefined) rules.push(compiled)
+      }
+    }
+    dirCache.set(relDir, rules)
+    return rules
+  }
+
+  const kept: string[] = []
+  for (const displayPath of paths) {
+    if (isAbsolute(displayPath)) {
+      kept.push(displayPath)
+      continue
+    }
+    const posixPath = displayPath.replaceAll('\\', '/').replace(/^\.\//u, '')
+    const segments = posixPath.split('/')
+    let ignored = false
+    for (let depth = 0; depth < segments.length; depth += 1) {
+      const relDir = segments.slice(0, depth).join('/')
+      const target = segments.slice(depth).join('/')
+      const rules = await loadDirRules(relDir)
+      for (const rule of rules) {
+        if (rule.pattern.test(target)) ignored = !rule.negated
+      }
+    }
+    if (!ignored) kept.push(displayPath)
+  }
+  return kept
+}
+
 /**
  * Register the `glob` tool and its scope-aware system-prompt guidance.
  *
@@ -320,17 +454,23 @@ export function applyGlobTool(ctx: Context, caps: GlobToolCaps): void {
   const overCapDescription = caps.sampleOverCapGlobResults ? 'is sampled across top-level entries' : 'keeps the first paths'
   const tool = defineTool({
     name: 'glob',
-    description: 'Find files, not directories, whose paths match a glob pattern, including hidden and ignored files. '
-      + `Returns up to ${caps.maxResults} paths in modification-time order; a larger result ${overCapDescription} `
-      + 'and reports where the complete list was saved.',
+    description: 'Find files, not directories, whose paths match a glob pattern. Respects .gitignore and skips VCS '
+      + 'metadata, node_modules, and common build output directories (dist, build, out, .next, target, coverage) by '
+      + 'default, while still listing non-ignored hidden files; pass include_ignored: true to include ignored and '
+      + `skipped directories. Returns up to ${caps.maxResults} paths in modification-time order; a larger result `
+      + `${overCapDescription} and reports where the complete list was saved.`,
     parameters: {
       pattern: {
         type: 'string',
         required: true,
-        description: 'Glob pattern to match file paths against (e.g. "**/*.ts", "src/**/*.test.js"). '
+        description: 'Glob pattern to match file paths against (e.g. "**/*.ts", "src/**/*.test.js"); Windows backslashes are normalized to "/". '
           + 'A pattern with no "/" matches the basename at any depth, so "*" and "*.ts" both search the whole tree; include a separator to anchor the depth.',
       },
       path: { type: 'string', description: 'Directory to search in. Defaults to the session workspace; a relative path resolves against it.' },
+      include_ignored: {
+        type: 'boolean',
+        description: 'Include gitignored files and normally skipped dependency/build directories (node_modules, dist, build, out, .next, target, coverage). VCS metadata directories stay excluded. Defaults to false.',
+      },
     },
     timeoutMs: caps.timeoutMs,
     // Path listing records no file observation; over-cap spilling runs in model-ordered post-execute.
@@ -362,7 +502,10 @@ export function applyGlobTool(ctx: Context, caps: GlobToolCaps): void {
         const displayPath = toWorkdirRelative(line, run.workdir)
         all.push(displayPath)
       }
-      return { root, paths: all }
+      const paths = input.includeIgnored === true || all.length === 0
+        ? all
+        : await filterGitignoredPaths(all, run.workdir)
+      return { root, paths }
     },
     presentCall: presentGlobCall,
     presentResult: presentGlobResult,
