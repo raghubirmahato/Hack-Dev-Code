@@ -848,6 +848,14 @@ describe('Web session model selection', () => {
       ok: false,
       error: { code: 'session/attachment-invalid', details: { reason: 'MODEL_DOES_NOT_SUPPORT_IMAGES' } },
     })
+    // An image describer lets the text-only model take the image, which it later reads as text.
+    const stopDescribing = ctx.llm.registerImageDescriber({ describe: () => Promise.resolve('A red square.') })
+    expect(await remote.prompt(promptRequest({
+      sessionId, mode: 'queue', content: [image],
+    }))).toMatchObject({ ok: true })
+    expect(followup).toHaveBeenCalledTimes(1)
+    await stopDescribing()
+    followup.mockClear()
 
     expectValue(await remote.selectModel(request({
       sessionId, provider: 'image-capable', model: 'vision',

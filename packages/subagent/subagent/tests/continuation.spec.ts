@@ -950,6 +950,23 @@ describe('continuable image Queue prompts', () => {
     await drainManager(ctx)
   })
 
+  it('accepts an image for a text-only member while an image describer is registered', async () => {
+    const { ctx, parent } = await setup(['hang'])
+    const started = await ctx.subagents.startActivation({ ...startSpec(parent), delivery: 'caller' })
+    const sender = ctx.agents.get(started.childId)!
+    const resolve = vi.spyOn(ctx.llm, 'resolveModelInfo').mockResolvedValue({ inputModalities: ['text'] } as never)
+    const stopDescribing = ctx.llm.registerImageDescriber({ describe: () => Promise.resolve('A red square.') })
+    try {
+      await expect(ctx.subagents.sendMessage(sender, parent.id, [imageBlock], { signal: testSignal }))
+        .resolves.toEqual(expect.any(String))
+      expect(resolve).not.toHaveBeenCalled()
+    } finally {
+      await stopDescribing()
+      resolve.mockRestore()
+      await started.dispose()
+    }
+  })
+
   it('delivers an image follow-up to a resident child when its model accepts image input', async () => {
     const releaseFirst = Promise.withResolvers<undefined>()
     const adapter = new GatedAdapter([

@@ -1368,6 +1368,8 @@ export class SubagentManager {
     const llm = this.ctx.get('llm')
     /* v8 ignore next -- without an LLM registry, delivery defers to projection. */
     if (llm === undefined) return
+    // A registered image describer turns images into text for a text-only child.
+    if (llm.describesImages()) return
     const info = await llm.resolveModelInfo(provider, model, signal)
     if (info.inputModalities !== undefined && !info.inputModalities.includes('image')) {
       throw new SubagentError(

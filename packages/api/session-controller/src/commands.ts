@@ -548,7 +548,8 @@ export class SessionCommandController {
     const admit = async (): Promise<SessionPromptValue> => {
       try {
         if (this.hasPromptRequest(agent.session, request.requestId)) return { accepted: true }
-        if (hasImage) {
+        // A registered image describer turns images into text for a text-only model, so only refuse without one.
+        if (hasImage && !this.ctx.llm.describesImages()) {
           const current = agent.model.current()
           if (current !== undefined) {
             const model = await this.ctx.llm.resolveModelInfo(current.provider, current.model)

@@ -919,6 +919,7 @@ describe('sessions.prompt synchronous rejection', () => {
       resolveModelInfo: () => Promise.resolve({
         provider: 'p', id: 'm', name: 'Model', inputModalities: ['text', 'image'],
       }),
+      describesImages: () => false,
     } as never)
     const remote = await createSessionTestRemote(ctx, {
       defaultModelSelection: () => ({ provider: 'p', model: 'm' }),
