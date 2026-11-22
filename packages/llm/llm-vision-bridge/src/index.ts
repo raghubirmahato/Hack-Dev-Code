@@ -12,6 +12,7 @@ import { resolveDshHome } from '@hackdevcode/dsh-home-paths'
 import { DESCRIPTION_PROMPT, VisionDescriber } from './describer.ts'
 import { recognizeText } from './ocr.ts'
 import { FileDescriptionStore } from './store.ts'
+import { WindowsOcrWorker } from './windows-ocr.ts'
 
 declare module '@hackdevcode/dsh-llm' {
   interface LlmRequestPurposeMap {
@@ -64,10 +65,13 @@ export function apply(ctx: Context, config: Config): void {
   const store = directory === 'off'
     ? undefined
     : new FileDescriptionStore(directory === '' ? join(resolveDshHome(), 'vision-descriptions') : directory, DESCRIPTION_PROMPT)
+  // One reused OCR process on Windows, stopped with the plugin; started only when an image is first read.
+  const windows = process.platform === 'win32' && config.ocr ? new WindowsOcrWorker() : undefined
+  if (windows !== undefined) ctx.effect(() => () => { windows.dispose() }, 'llm-vision-bridge.windowsOcr')
   const describer = new VisionDescriber(ctx.llm, config, (message) => { ctx.logger.warn(message) }, {
     // The attachment store is optional: without it there is no file to read and images keep their placeholder.
     imagePath: image => ctx.get('attachments')?.imageHostPath(image),
-    readText: (path, signal) => recognizeText(path, signal),
+    readText: (path, signal) => recognizeText(path, signal, process.platform, undefined, windows),
   }, store)
   ctx.effect(() => ctx.llm.registerImageDescriber(describer), 'llm-vision-bridge.describer')
   ctx.on('llm/adapters-updated', () => { describer.forgetRoutes() })

@@ -43,8 +43,9 @@ text models and most local models cannot work from what is on screen.
    now kept in `vision-descriptions` in the Hack Dev Code home, keyed by the image's content id and the description
    prompt; OCR text is not kept, so a vision route can replace it later. Done: a restarted describer sends the kept
    text without a vision call.
-7. **Faster Windows OCR *(report)*.** Each OCR starts a new `powershell.exe` (about half a second). Run it in a
-   persistent process. Done when the second OCR of a session takes well under 100 ms.
+7. **Faster Windows OCR (done) *(report)*.** Each OCR started a new `powershell.exe` (about 380 ms here). One
+   reused PowerShell process now loads the engine once and takes paths as data; images after the first take 13 to
+   15 ms. Done: worker tests with a scripted process, and a real two-image run on Windows.
 
 ## Track B: desktop control on Windows and Linux
 
