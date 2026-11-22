@@ -14689,6 +14689,9 @@ importers:
       '@hackdevcode/dsh-llm':
         specifier: workspace:*
         version: link:../llm
+      '@hackdevcode/dsh-settings':
+        specifier: workspace:*
+        version: link:../../settings/settings
 
   packages/llm/plugin-package-inventory-deepseek:
     dependencies:

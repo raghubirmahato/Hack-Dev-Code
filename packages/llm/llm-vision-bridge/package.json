@@ -36,6 +36,7 @@
   },
   "peerDependencies": {
     "@hackdevcode/cordis": "workspace:~",
+    "@hackdevcode/dsh-settings": "workspace:*",
     "@hackdevcode/dsh-llm": "workspace:*",
     "@hackdevcode/dsh-attachment": "workspace:*"
   },
@@ -45,6 +46,7 @@
   },
   "devDependencies": {
     "@hackdevcode/cordis": "workspace:~",
+    "@hackdevcode/dsh-settings": "workspace:*",
     "@hackdevcode/cordis-plugin-include": "workspace:~",
     "@hackdevcode/cordis-plugin-loader": "workspace:~",
     "@hackdevcode/dsh-attachment": "workspace:*",

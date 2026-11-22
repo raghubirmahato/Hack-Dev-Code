@@ -198,6 +198,20 @@ export const en = {
   presetOllama: 'Ollama',
   presetLmStudio: 'LM Studio',
   presetLocalHint: 'Fills in the address of a model server running on this computer. Start the server, then list its models below; any key works, since local servers ignore it.',
+  imageDescriberTitle: 'Images for text-only models',
+  imageDescriberHint: 'Models that accept text only get a written description of each image, screenshot or video frame. Choose which model writes it.',
+  imageDescriberChoice: 'Describe images with',
+  imageDescriberAuto: 'Automatic: any configured model that accepts images',
+  imageDescriberOcr: 'OCR only: read the text on this computer',
+  imageDescriberOff: 'Off: send a placeholder instead',
+  imageDescriberModels: 'A specific model (choose one that accepts images)',
+  imageDescriberMissing: '{provider} / {model} (no longer listed)',
+  imageDescriberOcrFallback: 'Read the text with OCR when no model can describe an image',
+  imageDescriberSaving: 'Saving…',
+  imageDescriberFailed: 'The change was not saved. Try again.',
+  imageDescriberReadOnly: 'This deployment stores settings read-only.',
+  imageDescriberCatalogError: 'The model list could not be loaded.',
+  imageDescriberRetry: 'Retry',
 }
 
 /** The settings.models namespace key union. */

@@ -23,7 +23,7 @@ This plugin gives text-only models sight. When a request with images (a pasted p
 <a id="use-this-package"></a>
 ## Use this package
 
-Nothing to enable: the base bundle mounts `llm-vision-bridge`. Without configuration it looks through the installed providers for models whose catalog says they accept images, trying the text-only call's own provider first and never the text-only model itself. To choose the describing model, set it in the profile patch:
+Nothing to enable: the base bundle mounts `llm-vision-bridge`. Without configuration it looks through the installed providers for models whose catalog says they accept images, trying the text-only call's own provider first and never the text-only model itself. To choose the describing model, use **Settings → Models → Images for text-only models** (Automatic, a specific model, OCR only, or Off, plus the OCR fallback switch); the choice applies to the next image without a restart. The same fields can be set in the profile patch:
 
 ```yaml
 - id: llm-vision-bridge
@@ -34,10 +34,10 @@ Nothing to enable: the base bundle mounts `llm-vision-bridge`. Without configura
 
 | Option | Default | Meaning |
 |---|---|---|
-| `provider`, `model` | unset | The vision route tried first. |
-| `autoSelect` | `true` | Also try discovered vision models when none is configured or it fails. |
+| `provider`, `model` | `''` | The vision route tried first; empty for none. Live setting. |
+| `autoSelect` | `true` | Also try discovered vision models when none is configured or it fails. Live setting. |
 | `maxTokens` | `900` | Most tokens one description may use. |
-| `ocr` | `true` | Read the image's text on this computer when no vision model can describe it. |
+| `ocr` | `true` | Read the image's text on this computer when no vision model can describe it. Live setting. |
 | `descriptionDir` | `''` | Directory that keeps vision model descriptions across restarts; empty uses `vision-descriptions` in the Hack Dev Code home, `off` keeps them in memory only. |
 
 Each description asks for what an agent acting on a screen needs: what the image is, all readable text verbatim, the layout, interactive elements with their labels and state, and errors or highlights. A route that fails is reported in the log and the next one is tried, at most three per image; when none works the plugin reads the image's text locally with OCR: the OCR engine built into Windows 10 and 11, or `tesseract` on Linux and macOS when it is installed (`sudo apt install tesseract-ocr`, `brew install tesseract`). Without OCR either, the image keeps its placeholder and the conversation continues.

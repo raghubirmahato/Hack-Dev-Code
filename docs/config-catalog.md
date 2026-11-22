@@ -2548,26 +2548,30 @@ export type Config = Readonly<Record<string, never>>
 ## `@hackdevcode/dsh-llm-vision-bridge`
 
 - `inject`: `llm`
-- `source`: [`packages/llm/llm-vision-bridge/src/index.ts:27`](../packages/llm/llm-vision-bridge/src/index.ts)
+- `refs`: `Volatile` (`@hackdevcode/cordis`)
+- `source`: [`packages/llm/llm-vision-bridge/src/index.ts:32`](../packages/llm/llm-vision-bridge/src/index.ts)
 
 ```ts config-catalog
-/** Which vision model describes images, and how much it may write. */
+/**
+ * Which vision model describes images, and how much it may write. The route, automatic selection and OCR switches
+ * are live settings: Settings → Models changes them without a restart.
+ */
 export interface Config {
-  /** Provider route of the vision model; with `model`, it is tried first. */
-  provider?: string
-  /** Exact vision model id on `provider`. */
-  model?: string
+  /** Provider route of the vision model; with `model`, it is tried first. Empty for none. */
+  provider: Volatile<string>
+  /** Exact vision model id on `provider`. Empty for none. */
+  model: Volatile<string>
   /** Look through the installed providers for a model that accepts images when no route is configured or it fails. */
-  autoSelect: boolean
+  autoSelect: Volatile<boolean>
   /** Most tokens one description may use. */
   maxTokens: number
   /** Read the image's text on this machine with OCR when no vision model can describe it. */
-  ocr: boolean
+  ocr: Volatile<boolean>
   /**
    * Directory that keeps vision model descriptions across restarts; empty uses `vision-descriptions` in the Hack Dev
    * Code home, and `off` keeps them in memory only.
    */
-  descriptionDir?: string
+  descriptionDir: string
 }
 ```
 <!-- END GENERATED config-catalog:@hackdevcode/dsh-llm-vision-bridge -->

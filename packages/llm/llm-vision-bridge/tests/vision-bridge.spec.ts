@@ -5,8 +5,7 @@ import { brandString } from '@hackdevcode/dsh-brand'
 import LlmRuntime, { createUserMessage, LlmAdapter } from '@hackdevcode/dsh-llm'
 import type { GenerateOptions, LlmModelInfo, LlmResolvedModelInfo, StreamChunk } from '@hackdevcode/dsh-llm'
 import * as VisionBridge from '../src/index.ts'
-import type { Config } from '../src/index.ts'
-import { DESCRIPTION_PROMPT, VisionDescriber } from '../src/describer.ts'
+import { DESCRIPTION_PROMPT, VisionDescriber, type DescriberSettings } from '../src/describer.ts'
 
 const image = (letter: string): ImageAttachmentRef => ({
   attachmentId: brandString<AttachmentId>(`sha256:${letter.repeat(64)}`),
@@ -27,8 +26,9 @@ const failure: StreamChunk[] = [
   { type: 'finish', reason: { kind: 'error', failure: { code: 'SERVER', message: 'vision route down' } } },
 ]
 
-// Descriptions stay in memory unless a test gives a directory, so no test writes into the Hack Dev Code home.
-const config = (overrides: Partial<Config> = {}): Config => ({ autoSelect: true, maxTokens: 900, ocr: false, descriptionDir: 'off', ...overrides })
+const config = (overrides: Partial<DescriberSettings> = {}): DescriberSettings => ({
+  autoSelect: true, maxTokens: 900, ocr: false, ...overrides,
+})
 
 /** A fake runtime: routes and their replies by `provider/model`. */
 function fakeLlm(routes: Record<string, StreamChunk[]>, models: Record<string, LlmModelInfo[]> = {}) {
@@ -158,7 +158,8 @@ describe('vision bridge plugin', () => {
     await ctx.plugin(LlmRuntime)
     const adapter = new TwoModelAdapter()
     ctx.llm.registerAdapter(['route'], adapter)
-    const fiber = ctx.plugin(VisionBridge, config())
+    // Descriptions stay in memory, so no test writes into the Hack Dev Code home.
+    const fiber = ctx.plugin(VisionBridge, { autoSelect: true, maxTokens: 900, ocr: false, descriptionDir: 'off' })
     await fiber.await()
     const ask = async () => {
       for await (const _ of ctx.llm.stream({

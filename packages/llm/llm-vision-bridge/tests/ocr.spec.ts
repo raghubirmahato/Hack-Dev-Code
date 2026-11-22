@@ -6,8 +6,7 @@ import { describe, expect, it, onTestFinished } from 'vitest'
 import type { AttachmentId, ImageAttachmentRef } from '@hackdevcode/dsh-attachment/types'
 import { brandString } from '@hackdevcode/dsh-brand'
 import type { GenerateOptions, StreamChunk } from '@hackdevcode/dsh-llm'
-import type { Config } from '../src/index.ts'
-import { OCR_EMPTY, OCR_INTRO, VisionDescriber, type LocalReader } from '../src/describer.ts'
+import { OCR_EMPTY, OCR_INTRO, VisionDescriber, type DescriberSettings, type LocalReader } from '../src/describer.ts'
 import { formatPage, MAX_OCR_CHARS, parseTesseractTsv, recognizeText, WINDOWS_OCR_SCRIPT, type RunProgram } from '../src/ocr.ts'
 
 const image: ImageAttachmentRef = {
@@ -90,7 +89,7 @@ describe('the OCR fallback', () => {
     // No vision route is ever asked in these cases.
     async * stream(_options: GenerateOptions): AsyncIterable<StreamChunk> { throw new Error('unexpected vision call') },
   } as unknown as ConstructorParameters<typeof VisionDescriber>[0]
-  const config = (ocr: boolean): Config => ({ autoSelect: true, maxTokens: 900, ocr })
+  const config = (ocr: boolean): DescriberSettings => ({ autoSelect: true, maxTokens: 900, ocr })
   const reader = (text: string | undefined | Error): LocalReader => ({
     imagePath: () => 'C:\\attachments\\d.png',
     readText: () => text instanceof Error ? Promise.reject(text) : Promise.resolve(text),

@@ -17,6 +17,7 @@ import {
 import { ModelsSection } from '../src/client/ModelsSection.tsx'
 import { DeepSeekOnboardingDialog } from '../src/client/DeepSeekOnboardingDialog.tsx'
 import { WelcomeNotice } from '../src/client/WelcomeNotice.tsx'
+import { ImageDescriberRow } from '../src/client/ImageDescriberRow.tsx'
 import type { IndexInjection, WebServer } from '@hackdevcode/dsh-host-webserver'
 import * as hostPlugin from '../src/index.ts'
 import { ONBOARDING_CONFIG_GLOBAL } from '../src/onboarding-config.ts'
@@ -359,5 +360,36 @@ describe('pushed invalidations', () => {
       expect(injected.hooks.snapshot.getSnapshot().namespaces.get('llm-test')?.revision).toBe(2)
     })
     expect(describe).toHaveBeenCalledTimes(2)
+  })
+
+  it('adds the image-describer row to the footer while the vision bridge settings are served', async () => {
+    const mock = RemoteMock.create().load(remoteDefaultResponses)
+    const namespace = {
+      ns: 'llm-vision-bridge',
+      schema: JSON.parse(JSON.stringify(Schema.object({
+        provider: Schema.string(), model: Schema.string(), autoSelect: Schema.boolean(), ocr: Schema.boolean(),
+      }).toJSON())) as JsonValue,
+      value: { provider: '', model: '', autoSelect: true, ocr: true },
+      autoGenerate: false, applies: 'live' as const, secrets: [], revision: 0,
+    }
+    mock.remote.settings.describe.mockResolvedValue(ok({ writable: true, hasDocument: false, namespaces: [namespace] }))
+    const b = await bench(mock)
+    declare(b.slots)
+    const plugin = b.ctx.plugin({ inject: [...inject], apply })
+    await plugin.await()
+    await vi.waitFor(() => {
+      expect(b.slots.entries('settings.models.footer').map(entry => entry.options.id)).toEqual(['image-describer'])
+    })
+    const entry = b.slots.entries('settings.models.footer')[0]!
+    expect(entry.component).toBe(ImageDescriberRow)
+    const face = (entry.inject as unknown as () => import('../src/client/image-describer-controller.ts').ImageDescriberFace)()
+    // This bench serves no model catalog, so the row offers the retry; provider changes and reconnects ask again.
+    await vi.waitFor(() => { expect(face.hooks.imageDescriber.getSnapshot()).toMatchObject({ available: true, catalogStatus: 'error' }) })
+    b.remote.emit('llm/adapters-updated', [])
+    b.ctx.emit('connection/reset')
+    await vi.waitFor(() => { expect(face.hooks.imageDescriber.getSnapshot().catalogStatus).toBe('error') })
+    await plugin.dispose()
+    expect(b.slots.entries('settings.models.footer')).toEqual([])
+    await b.ctx.fiber.dispose()
   })
 })

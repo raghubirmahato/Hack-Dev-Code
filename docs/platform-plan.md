@@ -31,8 +31,10 @@ text models and most local models cannot work from what is on screen.
    regular samples, stores them as image attachments, and returns them with timestamps; on a text-only model the bridge
    describes each frame, so the model gets a timeline. Done when a
    text-only model summarizes a 1-minute screen recording with correct timestamps.
-4. **Settings row.** Settings → Models shows which model describes images for text-only models, lets the person pick
-   one, and offers "OCR only" for fully local use.
+4. **Settings row (done).** Settings → Models has an "Images for text-only models" row: Automatic, a specific model,
+   OCR only, or Off, plus the OCR fallback switch. The vision bridge's route, automatic selection and OCR settings are
+   now live, so a choice applies to the next image without a restart. Done: controller, component and registration
+   tests at full coverage, and checked in a running Web UI, where choosing OCR only wrote the profile.
 5. **Every image path admits text-only models (done) *(report)*.** Seven admission checks refused images for a route
    without declared image input before the runtime could describe them: pasted prompt images, subagent messages,
    `read_image`, `office_render`, computer-use screenshots, MCP tool images and ACP prompts. Each now accepts the image

@@ -5,8 +5,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import type { AttachmentId, ImageAttachmentRef } from '@hackdevcode/dsh-attachment/types'
 import { brandString } from '@hackdevcode/dsh-brand'
 import type { GenerateOptions, StreamChunk } from '@hackdevcode/dsh-llm'
-import type { Config } from '../src/index.ts'
-import { DESCRIPTION_PROMPT, VisionDescriber, type LocalReader } from '../src/describer.ts'
+import { DESCRIPTION_PROMPT, VisionDescriber, type DescriberSettings, type LocalReader } from '../src/describer.ts'
 import { FileDescriptionStore } from '../src/store.ts'
 
 const directories: string[] = []
@@ -24,7 +23,7 @@ const image: ImageAttachmentRef = {
   attachmentId: brandString<AttachmentId>(`sha256:${'e'.repeat(64)}`), mediaType: 'image/png', bytes: 3, width: 64, height: 64,
 }
 const textOnly = { provider: 'deepseek', model: 'deepseek-chat' }
-const config: Config = { provider: 'vision', model: 'vl', autoSelect: false, maxTokens: 900, ocr: true }
+const config: DescriberSettings = { provider: 'vision', model: 'vl', autoSelect: false, maxTokens: 900, ocr: true }
 
 /** A vision route that answers once per call, counting the calls. */
 function visionLlm(reply: string | undefined) {

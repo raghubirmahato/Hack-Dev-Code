@@ -5,7 +5,6 @@
 import { AsyncLocalStorage } from 'node:async_hooks'
 import type { ImageAttachmentRef } from '@hackdevcode/dsh-attachment'
 import type { ImageDescriber, ImageDescriptionRequest, LlmRuntime } from '@hackdevcode/dsh-llm'
-import type { Config } from './index.ts'
 import type { DescriptionStore } from './store.ts'
 
 /**
@@ -36,6 +35,20 @@ export interface LocalReader {
   imagePath(image: ImageAttachmentRef): string | undefined
   /** The recognized text, an empty string for none, or undefined when this machine has no OCR. */
   readText(path: string, signal?: AbortSignal): Promise<string | undefined>
+}
+
+/** What the describer reads from the configuration; it reads it again for every image. */
+export interface DescriberSettings {
+  /** Provider route of the vision model tried first, with `model`. */
+  readonly provider?: string | undefined
+  /** Exact vision model id on `provider`. */
+  readonly model?: string | undefined
+  /** Look through the installed providers for a model that accepts images. */
+  readonly autoSelect: boolean
+  /** Most tokens one description may use. */
+  readonly maxTokens: number
+  /** Read the image's text on this machine when no vision model can describe it. */
+  readonly ocr: boolean
 }
 
 /** Most routes tried for one image before it is left to the placeholder. */
@@ -76,7 +89,7 @@ export class VisionDescriber implements ImageDescriber {
    */
   constructor(
     private readonly llm: Pick<LlmRuntime, 'stream' | 'listProviders' | 'listModels'>,
-    private readonly config: Config,
+    private readonly config: DescriberSettings,
     private readonly warn: (message: string) => void = () => {},
     private readonly local?: LocalReader,
     private readonly store?: DescriptionStore,

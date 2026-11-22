@@ -24,6 +24,8 @@ import { WelcomeNotice } from './WelcomeNotice.tsx'
 import type { WelcomeNoticeInjected } from './WelcomeNotice.tsx'
 import { WelcomeNoticeStore } from './welcome-store.ts'
 import { ModelsSettingsStore } from './store.ts'
+import { ImageDescriberRow } from './ImageDescriberRow.tsx'
+import { IMAGE_DESCRIBER_NS, ImageDescriberController, type ImageDescriberSettings } from './image-describer-controller.ts'
 import { createModelsOperations } from './operations.ts'
 import { createSettingsSchemaOperations } from './schema-operations.ts'
 import { en, type ModelsKey } from './locales.ts'
@@ -33,6 +35,10 @@ import { Config, ONBOARDING_CONFIG_GLOBAL } from '../onboarding-config.ts'
 export type { ModelsSectionInjected, ModelsSectionProps } from './ModelsSection.tsx'
 export type { ModelsFooterOwnerProps, ProviderCardExtrasOwnerProps } from './slot-contract.ts'
 export type { ModelsKey } from './locales.ts'
+export type { ImageDescriberRowProps } from './ImageDescriberRow.tsx'
+export type {
+  ImageDescriberFace, ImageDescriberOption, ImageDescriberSettings, ImageDescriberState,
+} from './image-describer-controller.ts'
 
 declare module '@hackdevcode/dsh-client-ui-slots' {
   interface LocaleNamespaceMap {
@@ -144,6 +150,26 @@ export function apply(ctx: ClientContext): void {
       'settings.models.footer': { kind: 'list', scope: 'root' },
     },
   }, ModelsSection))
+  // The image-describer row shows only while the Host serves the vision bridge's settings.
+  const describer = new ImageDescriberController(ctx.configForms.get<ImageDescriberSettings>(IMAGE_DESCRIBER_NS), ctx)
+  const describerFace = describer.inject()
+  ctx.effect(() => {
+    const disposers = [
+      ctx.remote.$on('llm/adapters-updated', () => { describer.refreshCatalog() }),
+      ctx.on('connection/reset', () => { describer.refreshCatalog() }),
+    ]
+    return () => {
+      for (const dispose of disposers) dispose()
+      describer.dispose()
+    }
+  }, 'ui-settings-models: image describer')
+  ctx.effect(() => ctx.configForms.whileServed([IMAGE_DESCRIBER_NS], () => ctx.slots.inject('settings.models.footer', () => ctx.slots.register({
+    name: 'settings.models.footer',
+    id: 'image-describer',
+    order: 10,
+    locale: NS,
+    inject: () => describerFace,
+  }, ImageDescriberRow))), 'ui-settings-models: image describer row')
   if (!('dshDesktop' in globalThis)) ctx.slots.inject('settings.onboarding', () => ctx.slots.register({
     name: 'settings.onboarding',
     id: 'welcome-notice',
