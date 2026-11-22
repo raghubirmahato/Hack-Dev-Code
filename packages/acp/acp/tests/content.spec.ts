@@ -32,6 +32,7 @@ function admissionFixture(options: {
   llm?: boolean
   provider?: string | undefined
   model?: string | undefined
+  describesImages?: boolean
 } = {}): AdmissionFixture {
   const saveImages = vi.fn(async (inputs: readonly SaveImageAttachment[]) => inputs.map((input, index) => ({
     ...REF,
@@ -46,7 +47,8 @@ function admissionFixture(options: {
     inputModalities: ['text', 'image'] as const,
   }))
   const attachments = options.attachments === false ? undefined : { saveImages }
-  const llm = options.llm === false ? undefined : { resolveModelInfo }
+  const describesImages = (): boolean => options.describesImages === true
+  const llm = options.llm === false ? undefined : { resolveModelInfo, describesImages }
   const ctx = {
     get(name: string) {
       if (name === 'attachments') return attachments
@@ -71,10 +73,13 @@ describe('ACP rich content codec', () => {
     }) as unknown as Context
     const store = { imageLimits: { mediaTypes: ['image/png'] } }
     const noMediaStore = { imageLimits: { mediaTypes: [] } }
-    const imageLlm = { resolveModelInfo: vi.fn().mockResolvedValue({ inputModalities: ['text', 'image'] }) }
-    const textLlm = { resolveModelInfo: vi.fn().mockResolvedValue({ inputModalities: ['text'] }) }
-    const unknownLlm = { resolveModelInfo: vi.fn().mockResolvedValue({}) }
-    const brokenLlm = { resolveModelInfo: vi.fn().mockRejectedValue(new Error('catalog down')) }
+    const describes = (value: boolean) => ({ describesImages: () => value })
+    const imageLlm = { resolveModelInfo: vi.fn().mockResolvedValue({ inputModalities: ['text', 'image'] }), ...describes(false) }
+    const textLlm = { resolveModelInfo: vi.fn().mockResolvedValue({ inputModalities: ['text'] }), ...describes(false) }
+    const unknownLlm = { resolveModelInfo: vi.fn().mockResolvedValue({}), ...describes(false) }
+    const brokenLlm = { resolveModelInfo: vi.fn().mockRejectedValue(new Error('catalog down')), ...describes(false) }
+    // A registered image describer serves a text-only route, so images are advertised without asking the catalog.
+    const describedLlm = { resolveModelInfo: vi.fn().mockResolvedValue({ inputModalities: ['text'] }), ...describes(true) }
 
     await expect(supportsAcpImagePrompts(absent(undefined, imageLlm), 'p', 'm')).resolves.toBe(false)
     await expect(supportsAcpImagePrompts(absent(store, undefined), 'p', 'm')).resolves.toBe(false)
@@ -85,6 +90,9 @@ describe('ACP rich content codec', () => {
     await expect(supportsAcpImagePrompts(absent(store, unknownLlm), 'p', 'm')).resolves.toBe(false)
     await expect(supportsAcpImagePrompts(absent(store, textLlm), 'p', 'm')).resolves.toBe(false)
     await expect(supportsAcpImagePrompts(absent(store, imageLlm), 'p', 'm')).resolves.toBe(true)
+    await expect(supportsAcpImagePrompts(absent(store, describedLlm), 'p', 'm')).resolves.toBe(true)
+    expect(describedLlm.resolveModelInfo).not.toHaveBeenCalled()
+    await expect(supportsAcpImagePrompts(absent(noMediaStore, describedLlm), 'p', 'm')).resolves.toBe(false)
   })
 
   it('validates every rich wire block before any image write', async () => {
@@ -144,6 +152,12 @@ describe('ACP rich content codec', () => {
     })
     await expect(admitAcpPrompt(textOnly.ctx, textOnly.route, prompt, true, new AbortController().signal))
       .rejects.toThrow(/does not declare image input/)
+    const described = admissionFixture({ describesImages: true })
+    described.resolveModelInfo.mockResolvedValueOnce({
+      provider: 'mock', id: 'vision', name: 'vision', inputModalities: ['text'],
+    })
+    await expect(admitAcpPrompt(described.ctx, described.route, prompt, true, new AbortController().signal)).resolves.toHaveLength(1)
+    expect(described.resolveModelInfo).not.toHaveBeenCalled()
 
     const routed = admissionFixture({ provider: 'live', model: 'vision-2' })
     await expect(admitAcpPrompt(routed.ctx, routed.route, prompt, true, new AbortController().signal)).resolves.toHaveLength(1)

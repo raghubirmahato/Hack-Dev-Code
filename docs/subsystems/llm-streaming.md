@@ -1033,7 +1033,8 @@ registerImageDescriber(describer: ImageDescriber): () => Promise<void>
 
 /**
  * Whether an image describer is registered, so images sent to a text-only model arrive as text instead of a bare
- * placeholder. Tools that return images to any model use it to decide whether a text-only route can use them.
+ * placeholder. Image admission (prompts, subagent messages, image-returning tools) uses it to accept images for
+ * any route; while it is true, a route that does not declare its input modalities also receives images as text.
  * @returns true while at least one describer is registered.
  */
 describesImages(): boolean

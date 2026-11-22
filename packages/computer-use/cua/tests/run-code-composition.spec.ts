@@ -42,9 +42,11 @@ class ProgramModel extends LlmAdapter {
   readonly requests: GenerateOptions[] = []
   /** Requests a test holds back until it has finished acting between two model steps. */
   readonly gates = new Map<number, Promise<void>>()
-  constructor(private readonly programs: readonly string[]) { super() }
+  constructor(private readonly programs: readonly string[], private readonly inputModalities: readonly ('text' | 'image')[] = ['text', 'image']) {
+    super()
+  }
   override resolveModel(provider: string, model: string): Promise<LlmResolvedModelInfo> {
-    return Promise.resolve({ provider, id: model, name: model, inputModalities: ['text', 'image'] })
+    return Promise.resolve({ provider, id: model, name: model, inputModalities: [...this.inputModalities] })
   }
   async * stream(options: GenerateOptions): AsyncIterable<StreamChunk> {
     await this.gates.get(this.requests.length)
@@ -63,7 +65,10 @@ class ProgramModel extends LlmAdapter {
   }
 }
 
-async function setup(programs: readonly string[], platform = 'macos', selectorPid?: number, presetFree = false) {
+async function setup(
+  programs: readonly string[], platform = 'macos', selectorPid?: number, presetFree = false,
+  inputModalities?: readonly ('text' | 'image')[],
+) {
   const directory = await mkdtemp(join(tmpdir(), 'dsh-cua-run-code-'))
   const ctx = new Context()
   onTestFinished(async () => {
@@ -129,7 +134,7 @@ async function setup(programs: readonly string[], platform = 'macos', selectorPi
   await ctx.loader.create({ name: 'cordis:include', config: { path: pathToFileURL(configPath).href } })
   await ctx.loader.await()
   for (const entry of ctx.loader.entries()) await entry.fiber?.await()
-  const model = new ProgramModel(programs)
+  const model = new ProgramModel(programs, inputModalities)
   ctx.llm.registerAdapter(['cua-fixture'], model)
   const handle = await ctx.agents.create({ sessionId: brandString<SessionId>('cua-standard-composition'), meta: { cwd: directory },
     agentOptions: { provider: 'cua-fixture', model: 'vision' },
@@ -189,6 +194,19 @@ it('retains CUA objects, guards and logs hidden subcalls, forwards screenshots, 
   expect(native.state).toEqual({ count: 2, openedChannels: 1, closedChannels: 1 })
   expect(() => process.kill(first.pid, 0)).toThrow()
   expect(ctx.ptcRuntime.retainsState).toBe(false)
+})
+
+it('takes screenshots for a text-only model while an image describer turns them into text', async () => {
+  const { ctx, model, agent, run } = await setup(programs.slice(0, 1), 'macos', undefined, false, ['text'])
+  const stopDescribing = ctx.llm.registerImageDescriber({ describe: () => Promise.resolve('A counter window with an Increment button.') })
+  await run()
+  await stopDescribing()
+  const results = agent.session.deriveMessages().filter(message => message.role === 'tool')
+  expect(results.map(result => result.isError), JSON.stringify(results)).toEqual([false])
+  // The model never receives the image itself, only its description.
+  const sent = model.requests[1]!.messages.flatMap(message => message.content)
+  expect(sent.some(block => block.type === 'image')).toBe(false)
+  expect(JSON.stringify(sent)).toContain('A counter window with an Increment button.')
 })
 
 it('runs cua_run_code programs for an Agent in a composition without presets', async () => {

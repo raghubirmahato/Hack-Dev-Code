@@ -1391,6 +1391,42 @@ describe('LlmRuntime', () => {
     })
   })
 
+  it('describes images for a route without declared input only while a describer is registered', async () => {
+    const ctx = new Context()
+    await ctx.plugin(LlmRuntime)
+    const seen: GenerateOptions[] = []
+    const adapter = new class extends ScriptedAdapter {
+      override resolveModel(provider: string, model: string): Promise<LlmResolvedModelInfo> {
+        return Promise.resolve({ provider, id: model, name: model })
+      }
+
+      override async * stream(options: GenerateOptions): AsyncIterable<StreamChunk> {
+        seen.push(options)
+        yield * super.stream(options)
+      }
+    }(SCRIPT)
+    ctx.llm.registerAdapter(['route'], adapter)
+    const attachment = {
+      attachmentId: brandString<AttachmentId>(`sha256:${'c'.repeat(64)}`), mediaType: 'image/png' as const, bytes: 3, width: 8, height: 8,
+    }
+    const request = () => ctx.llm.stream({
+      provider: 'route', model: 'undeclared',
+      messages: [createUserMessage({ content: [{ type: 'image', attachment }], source: { kind: 'test' } })],
+    })
+
+    // Without a describer the route's undeclared input is left to the provider, as before.
+    await collect(request())
+    expect(seen[0]?.messages[0]?.content).toEqual([{ type: 'image', attachment }])
+    const dispose = ctx.llm.registerImageDescriber({ describe: () => Promise.resolve('A gray square.') })
+    expect(ctx.llm.describesImages()).toBe(true)
+    await collect(request())
+    expect(seen[1]?.messages[0]?.content).toEqual([{
+      type: 'text', text: '[image sha256:cccccccc, 8x8, described for this text-only model]\nA gray square.\n[end of image description]',
+    }])
+    await dispose()
+    expect(ctx.llm.describesImages()).toBe(false)
+  })
+
   it('passes cancellation through exact-model resolution', async () => {
     const ctx = new Context()
     await ctx.plugin(LlmRuntime)

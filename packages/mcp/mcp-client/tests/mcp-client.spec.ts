@@ -561,6 +561,19 @@ describe('tool execution', () => {
 
     expect(rich.attachments.saved).toEqual([])
     expect(textAt(result.content)).toContain('does not declare image input')
+
+    // A registered image describer turns the image into text for the same route, so the image is admitted.
+    const stopDescribing = rich.ctx.llm.registerImageDescriber({ describe: () => Promise.resolve('A red pixel.') })
+    const described = await executeToolFixture(rich.ctx, {
+      signal: testToolSignal,
+      callId: brandString<ToolCallId>('described-route'),
+      name: 'mcp__srv__img',
+      arguments: {},
+      agent: agentOn('text') as never,
+    })
+    await stopDescribing()
+    expect(rich.attachments.saved).toHaveLength(1)
+    expect(described.content.some(block => block.type === 'image')).toBe(true)
   })
 
   it('refuses images when the exact route is missing, unverifiable, or canceled', async () => {

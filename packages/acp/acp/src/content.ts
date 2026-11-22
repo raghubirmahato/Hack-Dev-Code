@@ -67,6 +67,8 @@ async function assertImageRoute(ctx: Context, route: ModelSelection | undefined,
   if (provider === undefined || model === undefined || llm === undefined) {
     throw new AcpContentError('the current model route could not be resolved for image input', 'invalid')
   }
+  // A registered image describer turns images into text for a text-only route.
+  if (llm.describesImages()) return
   let info: Awaited<ReturnType<typeof llm.resolveModelInfo>>
   try {
     info = await llm.resolveModelInfo(provider, model, signal)
@@ -95,6 +97,7 @@ export async function supportsAcpImagePrompts(
   const llm = ctx.get('llm')
   if (attachments === undefined || llm === undefined || provider === undefined || model === undefined) return false
   if (!attachments.imageLimits.mediaTypes.some(mediaType => IMAGE_MEDIA_TYPES.includes(mediaType))) return false
+  if (llm.describesImages()) return true
   try {
     const info = await llm.resolveModelInfo(provider, model)
     return info.inputModalities?.includes('image') === true

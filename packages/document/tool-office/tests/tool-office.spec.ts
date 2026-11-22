@@ -325,6 +325,14 @@ describe('render', () => {
     expect(kit.renderImages).not.toHaveBeenCalled()
   })
 
+  it('renders for a text-only model while an image describer turns the pages into text', async () => {
+    const { ctx, kit } = await setup()
+    const stopDescribing = ctx.llm.registerImageDescriber({ describe: () => Promise.resolve('A title slide.') })
+    expect((await office(ctx, { operation: 'render', input: 'deck.pptx' }, agentOn('text'))).isError).toBe(false)
+    expect(kit.renderImages).toHaveBeenCalledTimes(1)
+    await stopDescribing()
+  })
+
   it('falls back to the agent route when the Session has no request header', async () => {
     const { ctx, kit } = await setup()
     expect((await office(ctx, { operation: 'render', input: 'deck.pptx' }, agentOn(undefined, { provider: 'visual', model: 'vision' }))).isError).toBe(false)

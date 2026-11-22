@@ -316,6 +316,8 @@ async function assertRenderRoute(ctx: Context, agent: Agent, signal: AbortSignal
   if (llm === undefined || provider === undefined || model === undefined) {
     throw new ToolContextUnavailableError(`cannot render "${displayPath}": the current model route could not be resolved`)
   }
+  // A registered image describer turns rendered pages into text for a text-only route.
+  if (llm.describesImages()) return
   const { inputModalities = [] } = await llm.resolveModelInfo(provider, model, signal)
   if (!inputModalities.includes('image')) {
     throw new OfficeToolError(`cannot render "${displayPath}": model "${model}" does not accept images`, 'MODEL_DOES_NOT_SUPPORT_IMAGES')

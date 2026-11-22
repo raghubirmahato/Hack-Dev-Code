@@ -564,6 +564,19 @@ describe('strict image-modality gate', () => {
     expect(result.error?.info).toEqual({ name: 'ImageInputError', code: 'MODEL_DOES_NOT_SUPPORT_IMAGES' })
   })
 
+  it.each([
+    ['a text-only model', 'text-model'],
+    ['a model without declared modalities', 'legacy-model'],
+  ])('accepts %s while an image describer turns images into text', async (_label, model) => {
+    await writeFile(join(dir, 'red.png'), PNG_1X1)
+    const ctx = await setup()
+    const stopDescribing = ctx.llm.registerImageDescriber({ describe: () => Promise.resolve('A red pixel.') })
+    const result = await readImage(ctx, { file_path: 'red.png' }, agentOn(model))
+    expect(result.isError).toBe(false)
+    await stopDescribing()
+    expect((await readImage(ctx, { file_path: 'red.png' }, agentOn(model))).isError).toBe(true)
+  })
+
   it('refuses when the route cannot be resolved (no agent, or no header and no options)', async () => {
     await writeFile(join(dir, 'red.png'), PNG_1X1)
     const ctx = await setup()

@@ -170,7 +170,7 @@ Append-only through the owning tool result.
 These limits define when this package is a poor fit or needs special operational care. They are current package constraints, not a protocol comparison or a task backlog.
 
 - **One primary workspace** — additional directories remain unsupported.
-- **Raster prompt images only** — PNG, JPEG, WebP, and GIF require a durable attachment store and an exact image-capable route.
+- **Raster prompt images only** — PNG, JPEG, WebP, and GIF require a durable attachment store and an exact image-capable route, or a registered image describer such as [`dsh-llm-vision-bridge`](../../llm/llm-vision-bridge/README.md) that turns them into text for a text-only route.
 - **MCP tools only** — MCP resources and prompts have no DSH consumer.
 - **No transcript replay or interactive extensions** — session deletion, fork, `session/load`, modes, commands, plans, terminals, client filesystem operations, and elicitation remain outside this automation surface.
 

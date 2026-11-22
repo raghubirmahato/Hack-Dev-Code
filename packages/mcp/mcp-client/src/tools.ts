@@ -458,6 +458,11 @@ async function resolveImageAdmission(ctx: Context, exec: ToolExecution): Promise
   if (provider === undefined || model === undefined || llm === undefined) {
     throw new Error('the current model route could not be resolved')
   }
+  // A registered image describer turns images into text for a text-only route.
+  if (llm.describesImages()) {
+    if (exec.signal.aborted) throw new Error('the tool call was canceled before image storage')
+    return attachments
+  }
   let info: Awaited<ReturnType<typeof llm.resolveModelInfo>>
   try {
     info = await llm.resolveModelInfo(provider, model, exec.signal)

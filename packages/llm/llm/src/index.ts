@@ -451,7 +451,8 @@ export class LlmRuntime extends TypertRemoteService {
 
   /**
    * Whether an image describer is registered, so images sent to a text-only model arrive as text instead of a bare
-   * placeholder. Tools that return images to any model use it to decide whether a text-only route can use them.
+   * placeholder. Image admission (prompts, subagent messages, image-returning tools) uses it to accept images for
+   * any route; while it is true, a route that does not declare its input modalities also receives images as text.
    * @returns true while at least one describer is registered.
    */
   describesImages(): boolean {
@@ -1209,9 +1210,12 @@ export class LlmRuntime extends TypertRemoteService {
       if (projectedMessages.some(message => contentHasFile(message.content))) {
         projectedMessages = projectFilesToText(projectedMessages, ref => this.fileReadPath(ref))
       }
-      if (modelInfo.inputModalities !== undefined
-        && !modelInfo.inputModalities.includes('image')
-        && projectedMessages.some(message => contentHasImage(message.content))) {
+      // Image admission accepts any route while a describer is registered, so a route that does not declare its
+      // input is treated as text-only then; without a describer it keeps receiving images as before.
+      const textOnly = modelInfo.inputModalities === undefined
+        ? this.imageDescribers.length > 0
+        : !modelInfo.inputModalities.includes('image')
+      if (textOnly && projectedMessages.some(message => contentHasImage(message.content))) {
         // A registered describer turns each image into text; without one the model gets a placeholder.
         projectedMessages = projectImagesForTextModel(projectedMessages, await this.describeImages(projectedMessages, options))
       }

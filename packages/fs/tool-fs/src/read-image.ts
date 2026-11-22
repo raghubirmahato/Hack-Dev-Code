@@ -113,9 +113,10 @@ export function imageMediaTypeForPath(filePath: string): ImageMediaType | undefi
 }
 
 /**
- * Enforce the strict image-capability gate for the calling route. Resolves the
+ * Enforce the image-capability gate for the calling route. Resolves the
  * session's latest routed provider/model (request header config, then agent
- * options) and requires the exact resolved route to declare `image` input explicitly.
+ * options) and requires the exact resolved route to declare `image` input explicitly,
+ * unless a registered image describer turns images into text for any route.
  * @param ctx - the plugin context used to resolve the optional `llm` service.
  * @param exec - the tool-execution context supplying the calling agent.
  * @param requestedPath - the raw, not-yet-resolved path rendered in refusal messages.
@@ -130,6 +131,8 @@ export async function assertImageCapableRoute(ctx: Context, exec: ToolExecution,
   if (provider === undefined || model === undefined || llm === undefined) {
     throw new ToolContextUnavailableError(`cannot read "${requestedPath}" as an image: the current model route could not be resolved`)
   }
+  // A registered image describer turns images into text for a text-only route.
+  if (llm.describesImages()) return
   const active = await llm.resolveModelInfo(provider, model, exec.signal)
   if (active.inputModalities === undefined || !active.inputModalities.includes('image')) {
     throw new ImageInputError(
