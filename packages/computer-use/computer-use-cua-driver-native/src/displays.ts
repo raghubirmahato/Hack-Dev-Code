@@ -15,8 +15,11 @@ import { join } from 'node:path'
 import type { Context } from '@hackdevcode/cordis'
 import { createMcpToolDefinition } from '@hackdevcode/dsh-mcp-client'
 import { defineTool } from '@hackdevcode/dsh-tools'
+import type { ToolExecution } from '@hackdevcode/dsh-tools'
 import { parseKeys } from './keys.ts'
 import type { Chord } from './keys.ts'
+import { formatMatchNote, parseControlLines, rankControlMatches, selectControlMatch } from './match.ts'
+import type { ScoredControlMatch } from './match.ts'
 import { assertSafeOpenTarget } from './open-target.ts'
 import { checkedExpectation, describeExpectation, waitForChange, waitForStable } from './verify.ts'
 import { ATSPI_HELPERS, atspiArgs, PORTAL_PROMPT } from './atspi.ts'
@@ -2210,6 +2213,47 @@ export function findOcrLine(lines: readonly OcrLine[], label: string): OcrLine |
     ?? lines.filter(line => squash(line.text).includes(needle)).toSorted((a, b) => a.text.length - b.text.length)[0]
 }
 
+/** Maximum total characters of extra text (controls + OCR) appended to a `desktop_screenshot` result. */
+export const SCREENSHOT_EXTRA_TEXT_LIMIT = 8000
+
+/**
+ * Bound extra text (accessible controls and/or OCR lines) appended to `desktop_screenshot`, cutting cleanly
+ * at a line boundary when possible and appending a truncation notice.
+ * @param extra - combined extra text sections.
+ * @param limit - maximum total characters allowed (defaults to {@link SCREENSHOT_EXTRA_TEXT_LIMIT}).
+ * @returns original text when within `limit`, or truncated text with a notice.
+ */
+export function capScreenshotExtra(extra: string, limit = SCREENSHOT_EXTRA_TEXT_LIMIT): string {
+  if (extra.length <= limit) return extra
+  const notice = `\n... (truncated at ${String(limit)} characters; use desktop_window read or desktop_ocr on a smaller region for the rest)`
+  const budget = Math.max(0, limit - notice.length)
+  if (budget === 0) return extra.slice(0, limit)
+  const slice = extra.slice(0, budget)
+  const lastBreak = slice.lastIndexOf('\n')
+  const cut = lastBreak > Math.floor(budget / 2) ? slice.slice(0, lastBreak) : slice
+  return `${cut}${notice}`
+}
+
+/**
+ * Check whether the calling model route lacks native `image` input (even if a vision describer is registered),
+ * resolving the route through `ctx.get('llm')` and the agent's session request header. Returns `false` when the
+ * route cannot be resolved so callers keep default behavior.
+ */
+async function isTextOnlyRoute(ctx: Context, execution: ToolExecution): Promise<boolean> {
+  const routed = execution.agent?.session.requestHeader()?.config
+  const provider = routed?.provider ?? execution.agent?.options.provider
+  const model = routed?.model ?? execution.agent?.options.model
+  const llm = ctx.get('llm')
+  if (provider === undefined || model === undefined || llm === undefined) return false
+  try {
+    const active = await llm.resolveModelInfo(provider, model, execution.signal)
+    return active.inputModalities === undefined || !active.inputModalities.includes('image')
+  } catch (error) {
+    if (execution.signal.aborted) throw error
+    return false
+  }
+}
+
 /**
  * Describe a window after an action from fresh state, so the result never repeats the state before the action.
  * A close is followed until the window is gone; a window that stays open is reported with the process's other
@@ -2801,11 +2845,20 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
         width: { type: 'number', description: 'Region width.' },
         height: { type: 'number', description: 'Region height.' },
         max_dimension: { type: 'number', description: 'Longest side of the image in pixels (default 1280, 200 to 4096).' },
-        ocr: { type: 'boolean', description: 'Also return the text recognized in the captured area with the centre point of each line.' },
+        ocr: {
+          type: 'boolean',
+          description: 'Also return the text recognized in the captured area with the centre point of each line. '
+            + 'Defaults to true for window captures on text-only models; pass false to omit.',
+        },
+        controls: {
+          type: 'boolean',
+          description: 'For a window capture: also return its numbered [n] accessible controls (like desktop_window read). '
+            + 'Defaults to true on text-only models; pass false to omit.',
+        },
       },
     },
-    async call(raw) {
-      const args = raw as AreaArgs & { max_dimension?: number; ocr?: boolean }
+    async call(raw, execution) {
+      const args = raw as AreaArgs & { max_dimension?: number; ocr?: boolean; controls?: boolean }
       const maxDimension = Math.round(args.max_dimension ?? 1280)
       if (!Number.isFinite(maxDimension) || maxDimension < 200 || maxDimension > 4096) throw new Error('max_dimension must be between 200 and 4096')
       const displays = await backend.list()
@@ -2830,6 +2883,11 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
       } else {
         label = `all ${String(displays.length)} displays`
       }
+      const textOnly = captured !== undefined && (args.ocr === undefined || args.controls === undefined)
+        ? await isTextOnlyRoute(ctx, execution)
+        : false
+      const includeOcr = args.ocr ?? (captured !== undefined && textOnly)
+      const includeControls = captured !== undefined && (args.controls ?? textOnly)
       const directory = await mkdtemp(join(tmpdir(), 'hackdev-screen-'))
       const path = join(directory, 'screen.png')
       let size: CaptureResult
@@ -2859,15 +2917,30 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
       lastCapture = { originX, originY, scale: size.scale, width: size.width, height: size.height }
       let text = `${label}, image ${String(size.width)}x${String(size.height)}. To act on a point in this image: ${mapping}, `
         + 'or pass the image point as image_x and image_y to desktop_pointer and it is converted for you.'
-      if (args.ocr === true) {
+      const extraParts: string[] = []
+      if (includeControls && captured !== undefined) {
+        const controls = await backend.readText(captured.handle).then(
+          out => out.trimEnd() || '(none exposed)',
+          (error: unknown) => `(controls unavailable: ${error instanceof Error ? error.message : String(error)})`,
+        )
+        extraParts.push(`\nWindow controls (numbered for desktop_element):\n${controls}`)
+      }
+      if (includeOcr) {
         const whole = area ?? displays.reduce<CaptureArea>((all, next) => ({
           x: Math.min(all.x, next.x), y: Math.min(all.y, next.y),
           width: Math.max(all.x + all.width, next.x + next.width) - Math.min(all.x, next.x),
           height: Math.max(all.y + all.height, next.y + next.height) - Math.min(all.y, next.y),
         }), displays[0] ?? { x: 0, y: 0, width: 0, height: 0 })
-        const lines = backend.ocr === undefined ? [] : await backend.ocr(whole)
-        text += `\nText on screen (desktop centre points):\n${lines.length > 0 ? formatOcr(lines) : '(none recognized)'}`
+        const ocrText = await (async (): Promise<string> => {
+          const fromWindow = captured !== undefined && !captured.foreground && backend.ocrWindow !== undefined
+            ? await backend.ocrWindow(captured)
+            : undefined
+          const lines = fromWindow ?? (backend.ocr === undefined ? [] : await backend.ocr(whole))
+          return lines.length > 0 ? formatOcr(lines) : '(none recognized)'
+        })().catch((error: unknown) => `(text recognition unavailable: ${error instanceof Error ? error.message : String(error)})`)
+        extraParts.push(`\nText on screen (desktop centre points):\n${ocrText}`)
       }
+      if (extraParts.length > 0) text += capScreenshotExtra(extraParts.join(''))
       return { content: [{ type: 'text', text }, { type: 'image', data, mimeType: 'image/png' }] }
     },
   }), options)
@@ -3150,7 +3223,12 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
     parameters: {
       action: { type: 'string', required: true, description: 'find, click, double_click, right_click, invoke, toggle, expand, collapse, select, set_value or focus.' },
       index: { type: 'number', description: 'Element number [n] from the latest desktop_window read or find of this window.' },
-      name: { type: 'string', description: 'Visible name or text of the control, such as "Save", "OK" or "File name"; exact matches win over partial ones.' },
+      name: {
+        type: 'string',
+        description: 'Visible name or text of the control, such as "Save", "OK" or "File name"; '
+          + 'scored matching prefers exact > punctuation-close > prefix > whole-word > fuzzy (ignoring accelerator &), '
+          + 'with a role bonus, and refuses when top matches tie.',
+      },
       role: { type: 'string', description: 'Control type to narrow the search: Button, Edit, CheckBox, RadioButton, ComboBox, ListItem, MenuItem, TabItem, TreeItem, Hyperlink, Text.' },
       automation_id: { type: 'string', description: 'Automation id of the control, when known.' },
       value: { type: 'string', description: 'For set_value: the new text or number.' },
@@ -3243,20 +3321,33 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
     if (window.minimized) await backend.window(window.handle, 'restore', signal)
     const clicks = CLICK_ACTIONS[action]
     let index = args.index
+    let matchNote: string | undefined
     if (index === undefined) {
       const query = { name: args.name, role: args.role, automationId: args.automation_id }
+      const nameQuery = (query.name ?? '').trim()
       if ((query.name ?? query.role ?? query.automationId ?? '').trim().length === 0) throw new Error('pass index (from desktop_window read) or name, role or automation_id')
       const waitMs = Math.round(args.timeout_ms ?? ELEMENT_WAIT_MS)
       if (!Number.isFinite(waitMs) || waitMs < 0 || waitMs > 30_000) throw new Error('timeout_ms must be between 0 and 30000')
-      const look = async (): Promise<string[]> => {
+      const look = async (): Promise<{ lines: string[]; ranked: ScoredControlMatch[] }> => {
         const found = backend.findElements === undefined ? '' : (await backend.findElements(window.handle, query)).trim()
-        return found.split('\n').map(line => line.trim()).filter(line => line.length > 0)
+        const lines = found.split('\n').map(line => line.trim()).filter(line => line.length > 0)
+        if (nameQuery.length === 0) return { lines, ranked: [] }
+        let ranked = rankControlMatches(parseControlLines(lines), nameQuery, query.role)
+        // When substring findElements misses accelerator (&), punctuation, or small-typo matches, score the read tree.
+        if (ranked.length === 0 && lines.length === 0 && (query.automationId ?? '').trim().length === 0) {
+          const read = (await backend.readText(window.handle).catch(() => '')).trim()
+          const readLines = read.split('\n').map(line => line.trim()).filter(line => line.length > 0)
+          ranked = rankControlMatches(parseControlLines(readLines), nameQuery, query.role)
+        }
+        return { lines, ranked }
       }
       // A control often appears a moment after its window: keep looking until it does or the wait runs out.
       const deadline = Date.now() + waitMs
-      let lines = await look()
+      let result = await look()
+      const hasMatch = (r: { lines: string[]; ranked: ScoredControlMatch[] }): boolean =>
+        r.ranked.length > 0 || (nameQuery.length === 0 && r.lines.length > 0) || (r.lines.length > 0 && r.ranked.length === 0)
       for (;;) {
-        if (lines.length > 0) break
+        if (hasMatch(result)) break
         if (clicks !== undefined && args.name !== undefined && backend.ocr !== undefined) {
           const seen = findOcrLine(await windowOcr(window, signal), args.name)
           if (seen !== undefined) {
@@ -3268,22 +3359,37 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
         }
         if (backend.findElements === undefined || Date.now() >= deadline) break
         await pause(Math.min(ELEMENT_POLL_MS, Math.max(1, deadline - Date.now())), signal)
-        lines = await look()
+        result = await look()
       }
-      if (lines.length === 0) {
+      if (!hasMatch(result)) {
         throw new Error(backend.findElements === undefined
           ? 'controls are not available on this platform; use desktop_ocr to find text and desktop_pointer to click it'
           : `no control in "${window.title}" matches ${JSON.stringify(query)}${backend.ocr === undefined ? '' : ', and no such text was recognized on screen'}${waitMs > 0 ? ` after waiting ${String(waitMs)} ms` : ''}; read the window to see its controls`)
       }
-      const shown = lines.map(line => line.replace(/^[=~]/u, ''))
-      if (action === 'find') return `Controls of ${describeWindow(window)} matching ${JSON.stringify(query)}:\n${shown.join('\n')}`
-      const exact = lines.filter(line => line.startsWith('='))
-      const chosen = exact.length === 1 ? exact[0] : lines.length === 1 ? lines[0] : undefined
-      if (chosen === undefined) throw new Error(`${String(lines.length)} controls match; pass index:\n${shown.join('\n')}`)
-      index = Number(/\[(\d+)\]/u.exec(chosen)?.[1])
+      if (nameQuery.length > 0 && result.ranked.length > 0) {
+        const shown = result.ranked.map(entry => entry.candidate.rawLine)
+        if (action === 'find') return `Controls of ${describeWindow(window)} matching ${JSON.stringify(query)}:\n${shown.join('\n')}`
+        const selection = selectControlMatch(result.ranked)
+        if (selection.status === 'tied') {
+          throw new Error(
+            `${String(result.ranked.length)} controls match; pass index (top matches tied at score ${String(selection.score)}):\n${shown.join('\n')}`,
+          )
+        }
+        if (selection.status !== 'matched') throw new Error(`${String(result.ranked.length)} controls match; pass index:\n${shown.join('\n')}`)
+        index = selection.match.candidate.index
+        if (selection.match.kind !== 'exact') matchNote = formatMatchNote(selection.match, selection.runnerUp)
+      } else {
+        const shown = result.lines.map(line => line.replace(/^[=~]/u, ''))
+        if (action === 'find') return `Controls of ${describeWindow(window)} matching ${JSON.stringify(query)}:\n${shown.join('\n')}`
+        const exact = result.lines.filter(line => line.startsWith('='))
+        const chosen = exact.length === 1 ? exact[0] : result.lines.length === 1 ? result.lines[0] : undefined
+        if (chosen === undefined) throw new Error(`${String(result.lines.length)} controls match; pass index:\n${shown.join('\n')}`)
+        index = Number(/\[(\d+)\]/u.exec(chosen)?.[1])
+      }
     } else if (action === 'find') {
       throw new Error('find needs name, role or automation_id')
     }
+    const withNote = (done: string): string => matchNote === undefined ? done : `${done} (${matchNote})`
     if (backend.elementPoint === undefined || backend.elementAction === undefined) throw new Error('controls are not available on this platform')
     // Real input lands on whatever is on top at the point, so the window comes to the front first.
     const front = async (): Promise<void> => { await bringForward(window, signal) }
@@ -3298,7 +3404,7 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
       if (at === undefined) {
         const out = (await backend.elementAction(window.handle, index, 'invoke')).trim()
         if (/^(CLICK|TYPE) /u.test(out)) throw new Error(`[${String(index)}] has no screen position and no action to press; use desktop_ocr to find it on screen`)
-        return `click [${String(index)}] pressed through its accessible action (the app gives no screen position); now ${out}`
+        return withNote(`click [${String(index)}] pressed through its accessible action (the app gives no screen position); now ${out}`)
       }
       await onDisplay(at.x, at.y)
       await front()
@@ -3312,20 +3418,20 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
       if (covered) {
         const out = (await backend.elementAction(window.handle, index, 'invoke')).trim()
         if (/^(CLICK|TYPE) /u.test(out)) throw new Error(`[${String(index)}] is covered by a window these tools cannot see and has no action to press; bring its window above the others first`)
-        return `[${String(index)}] is covered by a window these tools cannot see, so it was pressed through its accessible action; now ${out}`
+        return withNote(`[${String(index)}] is covered by a window these tools cannot see, so it was pressed through its accessible action; now ${out}`)
       }
-      return `${action.replace('_', ' ')} on [${String(index)}] at (${String(at.x)}, ${String(at.y)}) in "${window.title}"`
+      return withNote(`${action.replace('_', ' ')} on [${String(index)}] at (${String(at.x)}, ${String(at.y)}) in "${window.title}"`)
     }
     if (action === 'set_value' && args.value === undefined) throw new Error('set_value needs value')
     const out = (await backend.elementAction(window.handle, index, action as ElementPatternAction, args.value)).trim()
     const fallback = /^(CLICK|TYPE) (-?\d+) (-?\d+)$/u.exec(out)
-    if (fallback === null) return `${action} [${String(index)}] done; now ${out}`
+    if (fallback === null) return withNote(`${action} [${String(index)}] done; now ${out}`)
     const x = Number(fallback[2])
     const y = Number(fallback[3])
     await front()
     if (fallback[1] === 'CLICK') {
       await backend.pointer(x, y, 'left', 1, undefined, signal)
-      return `[${String(index)}] does not support ${action}, so it was clicked at (${String(x)}, ${String(y)}) instead; check the result.`
+      return withNote(`[${String(index)}] does not support ${action}, so it was clicked at (${String(x)}, ${String(y)}) instead; check the result.`)
     }
     // Focus the field through accessibility first, which needs no pointer (a pointer can be refused where a window these
     // tools cannot see covers the field); click it only when that does not take.
@@ -3334,7 +3440,7 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
     await backend.keys(parseKeys('ctrl+a'), signal)
     await backend.type(args.value ?? '', (args.value ?? '').length > PASTE_THRESHOLD, signal)
     const how = focused ? 'focused' : `clicked at (${String(x)}, ${String(y)})`
-    return `[${String(index)}] takes no direct value, so it was ${how}, its text selected and "${(args.value ?? '').slice(0, 80)}" typed.`
+    return withNote(`[${String(index)}] takes no direct value, so it was ${how}, its text selected and "${(args.value ?? '').slice(0, 80)}" typed.`)
   }
 
   ctx.tools.register(defineTool({

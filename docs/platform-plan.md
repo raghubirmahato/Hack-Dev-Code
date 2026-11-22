@@ -52,10 +52,14 @@ text models and most local models cannot work from what is on screen.
 
 ## Track B: desktop control on Windows and Linux
 
-8. **Screen understanding for text-only models.** `desktop_screenshot` returns, beside the image, the accessible
-   control tree summary and OCR text of the window, so text-only models act from structure first and pixels second.
-9. **Target by description.** `desktop_element` accepts "the blue Save button in the dialog" style queries, resolved
-   against names, roles and OCR words with a confidence and the runner-up, instead of only exact names.
+8. **Screen understanding for text-only models (done).** `desktop_screenshot` takes `controls` and `ocr`; for a window
+   capture on a model without image input both default to on, so the result carries the numbered `[n]` controls and
+   the OCR lines beside the image (at most 8000 extra characters). Done by Antigravity, reviewed: tests for both route
+   kinds, explicit overrides and the cap.
+9. **Target by description (done for names).** `desktop_element` scores name queries: exact beats punctuation-close,
+   prefix, whole word, substring and small typos, ignoring accelerator `&`, with a role bonus; a non-exact pick names
+   its score and the runner-up, and tied top matches are refused. Colour and position words ("the blue … in the
+   dialog") are not understood yet. Done by Antigravity, reviewed: matcher and integration tests.
 10. **Self-healing actions.** When an `expect` fails, the tool re-reads the window and retries once through the other
    input route (accessibility invoke ↔ real click) before reporting, and says which route worked.
 11. **Linux Wayland without XWayland gaps.** Native Wayland windows on GNOME and KDE through their window APIs and
