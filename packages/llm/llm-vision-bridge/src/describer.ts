@@ -1,0 +1,147 @@
+/**
+ * The image describer: asks vision-capable models to describe images for text-only models.
+ * @module @hackdevcode/dsh-llm-vision-bridge/describer
+ */
+import { AsyncLocalStorage } from 'node:async_hooks'
+import type { ImageAttachmentRef } from '@hackdevcode/dsh-attachment'
+import type { ImageDescriber, ImageDescriptionRequest, LlmRuntime } from '@hackdevcode/dsh-llm'
+import type { Config } from './index.ts'
+
+/**
+ * What the vision model is asked. It targets what an agent acting on the screen needs: exact visible text, the
+ * controls and their state, and anything that signals an error, without guessing.
+ */
+export const DESCRIPTION_PROMPT = [
+  'Describe this image for an assistant that cannot see it and must act on it.',
+  '1. One line: what it is (a screenshot of which app or page, a photo, a diagram, a chart, a document).',
+  '2. All readable text, verbatim, in reading order; keep labels, numbers, code and error messages exact.',
+  '3. Layout: the main regions and where things are (top-left, centre, bottom-right).',
+  '4. Interactive elements with their labels and state: buttons, fields and their contents, checkboxes, tabs,',
+  '   selected items, dialogs and menus that are open.',
+  '5. Anything notable: errors, warnings, highlights, progress, charts and their values.',
+  'Be factual and specific. Say "unreadable" rather than guessing. No preamble.',
+].join('\n')
+
+/** Most routes tried for one image before it is left to the placeholder. */
+const MAX_ROUTES_PER_IMAGE = 3
+
+/** Most descriptions kept; the oldest is dropped beyond this. */
+const MAX_CACHED_DESCRIPTIONS = 256
+
+/** A provider route and exact model. */
+export interface VisionRoute {
+  readonly provider: string
+  readonly model: string
+}
+
+/**
+ * Describes images through vision-capable models, one description per attachment for the life of the process, so a
+ * conversation's later requests repeat the same text.
+ */
+export class VisionDescriber implements ImageDescriber {
+  private readonly cache = new Map<string, Promise<string | undefined>>()
+  private routes: Promise<VisionRoute[]> | undefined
+  /** The images whose description is being produced in this async context, so a nested request never loops. */
+  private readonly describing = new AsyncLocalStorage<ReadonlySet<string>>()
+
+  /**
+   * @param llm - the LLM runtime that serves the vision calls.
+   * @param config - the configured route and limits.
+   * @param warn - reports a route that failed.
+   */
+  constructor(
+    private readonly llm: Pick<LlmRuntime, 'stream' | 'listProviders' | 'listModels'>,
+    private readonly config: Config,
+    private readonly warn: (message: string) => void = () => {},
+  ) {}
+
+  /** Forget the discovered routes after providers or models change. */
+  forgetRoutes(): void {
+    this.routes = undefined
+  }
+
+  describe(image: ImageAttachmentRef, request: ImageDescriptionRequest): Promise<string | undefined> {
+    const key = String(image.attachmentId)
+    // A vision call that came back to the runtime as text-only must not wait on its own description.
+    if (this.describing.getStore()?.has(key) === true) return Promise.resolve(undefined)
+    const cached = this.cache.get(key)
+    if (cached !== undefined) return cached
+    const pending = this.produce(image, request)
+    this.cache.set(key, pending)
+    if (this.cache.size > MAX_CACHED_DESCRIPTIONS) {
+      const oldest = this.cache.keys().next().value
+      if (oldest !== undefined) this.cache.delete(oldest)
+    }
+    // Only a description is worth keeping: a miss or failure is retried by the next request.
+    pending.then((text) => { if (text === undefined) this.cache.delete(key) }, () => { this.cache.delete(key) })
+    return pending
+  }
+
+  private async produce(image: ImageAttachmentRef, request: ImageDescriptionRequest): Promise<string | undefined> {
+    const key = String(image.attachmentId)
+    const routes = (await this.candidates(request)).slice(0, MAX_ROUTES_PER_IMAGE)
+    for (const route of routes) {
+      request.signal?.throwIfAborted()
+      try {
+        const nested = new Set(this.describing.getStore() ?? [])
+        nested.add(key)
+        const text = await this.describing.run(nested, () => this.describeWith(route, image, request.signal))
+        if (text !== '') return text
+      } catch (error) {
+        if (request.signal?.aborted === true) throw error
+        this.warn(`vision bridge: ${route.provider}/${route.model} could not describe an image: ${error instanceof Error ? error.message : String(error)}`)
+      }
+    }
+    return undefined
+  }
+
+  /** The routes to try, configured first, then discovered ones on the text-only call's own provider, then others. */
+  private async candidates(request: ImageDescriptionRequest): Promise<VisionRoute[]> {
+    const configured: VisionRoute[] = this.config.provider !== undefined && this.config.model !== undefined
+      ? [{ provider: this.config.provider, model: this.config.model }]
+      : []
+    if (!this.config.autoSelect) return configured
+    this.routes ??= this.discover()
+    const discovered = await this.routes
+    const sameProvider = discovered.filter(route => route.provider === request.provider)
+    const others = discovered.filter(route => route.provider !== request.provider)
+    const ordered = [...configured, ...sameProvider, ...others]
+      .filter(route => !(route.provider === request.provider && route.model === request.model))
+    return ordered.filter((route, index) => ordered.findIndex(other =>
+      other.provider === route.provider && other.model === route.model) === index)
+  }
+
+  /** Every listed model that accepts images, across the installed providers. */
+  private async discover(): Promise<VisionRoute[]> {
+    const routes: VisionRoute[] = []
+    for (const provider of this.llm.listProviders()) {
+      try {
+        for (const model of await this.llm.listModels(provider.id)) {
+          if (model.inputModalities?.includes('image') === true) routes.push({ provider: provider.id, model: model.id })
+        }
+      } catch (error) {
+        // A provider that cannot list its models offers no vision route; the others still can.
+        this.warn(`vision bridge: listing models of ${provider.id} failed: ${error instanceof Error ? error.message : String(error)}`)
+      }
+    }
+    return routes
+  }
+
+  private async describeWith(route: VisionRoute, image: ImageAttachmentRef, signal?: AbortSignal): Promise<string> {
+    let text = ''
+    for await (const chunk of this.llm.stream({
+      provider: route.provider,
+      model: route.model,
+      purpose: 'image-description',
+      maxTokens: this.config.maxTokens,
+      messages: [{ role: 'user', content: [{ type: 'text', text: DESCRIPTION_PROMPT }, { type: 'image', attachment: image }] }],
+      ...signal === undefined ? {} : { signal },
+    })) {
+      if (chunk.type === 'text-delta') text += chunk.text
+      else if (chunk.type === 'finish' && (chunk.reason.kind === 'error' || chunk.reason.kind === 'aborted')) {
+        throw new Error(chunk.reason.failure.message)
+      }
+    }
+    return text.trim()
+  }
+}

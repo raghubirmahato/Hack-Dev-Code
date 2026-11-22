@@ -1333,6 +1333,64 @@ describe('LlmRuntime', () => {
     expect(Object.isFrozen(seen[1]?.messages)).toBe(true)
   })
 
+  it('sends a registered describer\'s text for each image to a text-only model', async () => {
+    const ctx = new Context()
+    await ctx.plugin(LlmRuntime)
+    const seen: GenerateOptions[] = []
+    const adapter = new class extends ScriptedAdapter {
+      override resolveModel(provider: string, model: string): Promise<LlmResolvedModelInfo> {
+        return Promise.resolve({ provider, id: model, name: model, inputModalities: ['text'] })
+      }
+
+      override async * stream(options: GenerateOptions): AsyncIterable<StreamChunk> {
+        seen.push(options)
+        yield * super.stream(options)
+      }
+    }(SCRIPT)
+    ctx.llm.registerAdapter(['route'], adapter)
+    const image = (letter: string) => ({
+      attachmentId: brandString<AttachmentId>(`sha256:${letter.repeat(64)}`),
+      mediaType: 'image/png' as const,
+      bytes: 3,
+      width: 640,
+      height: 480,
+    })
+    const calls: string[] = []
+    const dispose = ctx.llm.registerImageDescriber({
+      describe(ref, request) {
+        calls.push(`${String(ref.attachmentId).slice(7, 8)}:${request.provider}/${request.model}`)
+        if (String(ref.attachmentId).startsWith('sha256:b')) return Promise.reject(new Error('describer down'))
+        return Promise.resolve('A login form with a Sign in button.')
+      },
+    })
+    const request = () => ctx.llm.stream({
+      provider: 'route',
+      model: 'text-only',
+      messages: [createUserMessage({
+        content: [{ type: 'image', attachment: image('a') }, { type: 'image', attachment: image('b') }, { type: 'image', attachment: image('a') }],
+        source: { kind: 'test' },
+      })],
+    })
+
+    await collect(request())
+    // Each distinct image is described once per request; a failed description keeps that image's placeholder.
+    expect(calls).toEqual(['a:route/text-only', 'b:route/text-only'])
+    const described = '[image sha256:aaaaaaaa, 640x480, described for this text-only model]\n'
+      + 'A login form with a Sign in button.\n[end of image description]'
+    expect(seen[0]?.messages[0]?.content).toEqual([
+      { type: 'text', text: described },
+      { type: 'text', text: '[image omitted because this model accepts text only; attachment sha256:bbbbbbbb]' },
+      { type: 'text', text: described },
+    ])
+
+    // Disposing the registration restores the bare placeholder.
+    await dispose()
+    await collect(request())
+    expect(seen[1]?.messages[0]?.content[0]).toEqual({
+      type: 'text', text: '[image omitted because this model accepts text only; attachment sha256:aaaaaaaa]',
+    })
+  })
+
   it('passes cancellation through exact-model resolution', async () => {
     const ctx = new Context()
     await ctx.plugin(LlmRuntime)

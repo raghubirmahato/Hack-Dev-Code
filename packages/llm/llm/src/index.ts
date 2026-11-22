@@ -207,6 +207,31 @@ export interface PreparedLlmCall {
   stream(options: GenerateOptions): AsyncIterable<StreamChunk>
 }
 
+/** The text-only call an image description is for. */
+export interface ImageDescriptionRequest {
+  /** Provider route of the text-only call. */
+  readonly provider: string
+  /** Exact model of the text-only call. */
+  readonly model: string
+  /** The call's cancellation. */
+  readonly signal?: AbortSignal
+}
+
+/**
+ * Turns one image into text for a model that accepts text only. Register one with
+ * `ctx.llm.registerImageDescriber(describer)`; the runtime asks it once per distinct image in each such request.
+ */
+export interface ImageDescriber {
+  /**
+   * Describe one image. The same attachment should always produce the same text, so a conversation's later
+   * requests stay identical and provider prompt caches keep working.
+   * @param image - durable image reference from the request.
+   * @param request - the text-only call the description is for.
+   * @returns the description, or undefined to leave the bare placeholder.
+   */
+  describe(image: ImageAttachmentRef, request: ImageDescriptionRequest): Promise<string | undefined>
+}
+
 /** One adapter-owned model-resolution generation bound to its eventual stream call. */
 export interface PreparedAdapterCall {
   /** Exact model metadata from the same adapter generation as {@link stream}. */
@@ -369,6 +394,8 @@ export interface DirectoryRegistrationHandle {
  */
 export class LlmRuntime extends TypertRemoteService {
   private adapters = new Map<string, AdapterRegistration>()
+  /** Registered image describers; the most recent one serves. */
+  private imageDescribers: ImageDescriber[] = []
   private directory = new Map<string, LlmConfigurableProvider>()
   private discoveries = new Map<
     string,
@@ -404,6 +431,54 @@ export class LlmRuntime extends TypertRemoteService {
   private warnAdaptersListenerFailure(error: unknown): void {
     this.ctx.logger.warn('llm: an llm/adapters-updated listener failed')
     this.ctx.logger.warn(error)
+  }
+
+  /**
+   * Register the describer that turns images into text for text-only models. The most recent registration serves;
+   * disposal with the owning fiber restores the previous one, or the bare placeholder.
+   * @param describer - the image describer.
+   * @returns a disposer that unregisters it.
+   */
+  registerImageDescriber(describer: ImageDescriber): () => Promise<void> {
+    return this.ctx.effect(function* (this: LlmRuntime) {
+      this.imageDescribers.push(describer)
+      yield () => {
+        const index = this.imageDescribers.lastIndexOf(describer)
+        if (index >= 0) this.imageDescribers.splice(index, 1)
+      }
+    }.bind(this), 'llm.registerImageDescriber()')
+  }
+
+  /**
+   * Descriptions for the distinct images of a text-only request, keyed by attachment id. A failed or empty
+   * description leaves that image on its placeholder; the request is never blocked by the describer.
+   */
+  private async describeImages(
+    messages: readonly RequestMessage[], options: GenerateOptions,
+  ): Promise<ReadonlyMap<string, string> | undefined> {
+    const describer = this.imageDescribers.at(-1)
+    if (describer === undefined) return undefined
+    const images = new Map<string, ImageAttachmentRef>()
+    for (const message of messages) {
+      for (const block of message.content) {
+        if (block.type === 'image' && block.offloaded !== true) images.set(String(block.attachment.attachmentId), block.attachment)
+      }
+    }
+    const descriptions = new Map<string, string>()
+    for (const [id, image] of images) {
+      options.signal?.throwIfAborted()
+      try {
+        const text = await describer.describe(image, {
+          provider: options.provider, model: options.model, ...options.signal === undefined ? {} : { signal: options.signal },
+        })
+        if (text !== undefined && text.trim() !== '') descriptions.set(id, text)
+      } catch (error) {
+        if (options.signal?.aborted === true) throw error
+        this.ctx.logger.warn(`llm: describing image ${id} for text-only model ${options.provider}/${options.model} failed`)
+        this.ctx.logger.warn(error)
+      }
+    }
+    return descriptions
   }
 
   /**
@@ -1128,7 +1203,8 @@ export class LlmRuntime extends TypertRemoteService {
       if (modelInfo.inputModalities !== undefined
         && !modelInfo.inputModalities.includes('image')
         && projectedMessages.some(message => contentHasImage(message.content))) {
-        projectedMessages = projectImagesForTextModel(projectedMessages)
+        // A registered describer turns each image into text; without one the model gets a placeholder.
+        projectedMessages = projectImagesForTextModel(projectedMessages, await this.describeImages(projectedMessages, options))
       }
       // Tool changes are logged on every route; the route's declared mode selects what it receives.
       const projectedTools = projectToolUpdates(projectedMessages, resolvedOptions.tools, modelInfo.toolUpdate, resolvedOptions.toolHistory)

@@ -921,7 +921,7 @@ export interface ToolResultPruneConfig {
 ## `@hackdevcode/dsh-computer-use-cua-driver-native`
 
 - `inject`: `computerUse` · `tools` · `systemPrompt`
-- `source`: [`packages/computer-use/computer-use-cua-driver-native/src/index.ts:25`](../packages/computer-use/computer-use-cua-driver-native/src/index.ts)
+- `source`: [`packages/computer-use/computer-use-cua-driver-native/src/index.ts:29`](../packages/computer-use/computer-use-cua-driver-native/src/index.ts)
 
 ```ts config-catalog
 /** Which part of the driver catalog the model sees. */
@@ -2541,6 +2541,29 @@ export interface ReplayModelConfig {
 export type Config = Readonly<Record<string, never>>
 ```
 <!-- END GENERATED config-catalog:@hackdevcode/dsh-llm-retry -->
+
+<!-- BEGIN GENERATED config-catalog:@hackdevcode/dsh-llm-vision-bridge -->
+<a id="hackdevcodedsh-llm-vision-bridge"></a>
+
+## `@hackdevcode/dsh-llm-vision-bridge`
+
+- `inject`: `llm`
+- `source`: [`packages/llm/llm-vision-bridge/src/index.ts:24`](../packages/llm/llm-vision-bridge/src/index.ts)
+
+```ts config-catalog
+/** Which vision model describes images, and how much it may write. */
+export interface Config {
+  /** Provider route of the vision model; with `model`, it is tried first. */
+  provider?: string
+  /** Exact vision model id on `provider`. */
+  model?: string
+  /** Look through the installed providers for a model that accepts images when no route is configured or it fails. */
+  autoSelect: boolean
+  /** Most tokens one description may use. */
+  maxTokens: number
+}
+```
+<!-- END GENERATED config-catalog:@hackdevcode/dsh-llm-vision-bridge -->
 
 <!-- BEGIN GENERATED config-catalog:@hackdevcode/dsh-lsp-stdio -->
 <a id="hackdevcodedsh-lsp-stdio"></a>
@@ -4667,7 +4690,7 @@ export interface Config {
 ## `@hackdevcode/dsh-tool-hackdev`
 
 - `inject`: `tools` · `workflowEngine` · `subagents` · `systemPrompt`
-- `source`: [`packages/hackdev/tool-hackdev/src/index.ts:122`](../packages/hackdev/tool-hackdev/src/index.ts)
+- `source`: [`packages/hackdev/tool-hackdev/src/index.ts:123`](../packages/hackdev/tool-hackdev/src/index.ts)
 
 ```ts config-catalog
 /** Deployment policy for the fixed Hack Dev Code pipelines. */

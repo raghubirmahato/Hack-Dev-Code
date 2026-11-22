@@ -1,0 +1,51 @@
+/**
+ * Vision bridge: gives text-only models sight. When a request with images goes to a model that accepts text only,
+ * the LLM runtime asks this plugin to describe each image; it asks a vision-capable model the installation already
+ * has, and the text-only model receives that description in place of the image.
+ * @module @hackdevcode/dsh-llm-vision-bridge
+ */
+import type { Context } from '@hackdevcode/cordis'
+import z from '@hackdevcode/schemastery'
+import { VisionDescriber } from './describer.ts'
+
+declare module '@hackdevcode/dsh-llm' {
+  interface LlmRequestPurposeMap {
+    /** A vision model describing one image for a text-only model. */
+    'image-description': true
+  }
+}
+
+export const name = 'llm-vision-bridge'
+export const inject = ['llm']
+
+/** Which vision model describes images, and how much it may write. */
+export interface Config {
+  /** Provider route of the vision model; with `model`, it is tried first. */
+  provider?: string
+  /** Exact vision model id on `provider`. */
+  model?: string
+  /** Look through the installed providers for a model that accepts images when no route is configured or it fails. */
+  autoSelect: boolean
+  /** Most tokens one description may use. */
+  maxTokens: number
+}
+
+export const Config: z<Config> = z.object({
+  provider: z.string().description('Provider route of the vision model that describes images for text-only models.'),
+  model: z.string().description('Exact vision model id on that provider.'),
+  autoSelect: z.boolean().default(true)
+    .description('Find a model that accepts images among the installed providers when none is configured or it fails.'),
+  maxTokens: z.number().min(64).max(4096).default(900).description('Most tokens one image description may use.'),
+})
+
+/**
+ * Register the describer for as long as this plugin runs.
+ * @param ctx - plugin context with the LLM runtime.
+ * @param config - the configured route and limits.
+ */
+export function apply(ctx: Context, config: Config): void {
+  const describer = new VisionDescriber(ctx.llm, config, (message) => { ctx.logger.warn(message) })
+  ctx.effect(() => ctx.llm.registerImageDescriber(describer), 'llm-vision-bridge.describer')
+  ctx.on('llm/adapters-updated', () => { describer.forgetRoutes() })
+  ctx.on('llm/models-updated', () => { describer.forgetRoutes() })
+}

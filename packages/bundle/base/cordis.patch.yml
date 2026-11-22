@@ -101,6 +101,10 @@
     - id: llm-retry
       name: '@hackdevcode/dsh-llm-retry'
 
+    # Text-only models get a description of each image from a vision model the installation has.
+    - id: llm-vision-bridge
+      name: '@hackdevcode/dsh-llm-vision-bridge'
+
     # Live Config forms persist through the active profile patch.
 
     # Live configuration forms persist through the launcher's profile.

@@ -138,7 +138,8 @@
     "@hackdevcode/dsh-web-fetch-http": "workspace:*",
     "@hackdevcode/dsh-web-search-deepseek": "workspace:*",
     "@hackdevcode/dsh-workflow-ptc": "workspace:*",
-    "@hackdevcode/dsh-working-directory": "workspace:*"
+    "@hackdevcode/dsh-working-directory": "workspace:*",
+    "@hackdevcode/dsh-llm-vision-bridge": "workspace:*"
   },
   "peerDependencies": {
     "@hackdevcode/cordis": "workspace:~"

@@ -302,6 +302,7 @@ Every adapter MUST obey these, and every consumer may rely on them:
 - **An empty completion is a retryable error, not a silent success.** Both adapters map a terminal `stop` finish that carried no content blocks to `finish {kind:'error'}` with the canonical `EMPTY_RESPONSE` code, and `dsh-llm-retry` retries it by default.
 - **Every provider HTTP request carries the app-attribution header.** Adapters send `attributionHeaders()` (below) - the `User-Agent` baseline - and prove it with a wire-level test.
 - **Replay state is adapter-owned; its split is shared.** A successful `finish` may carry a `ReplayEnvelope`: opaque response-level metadata plus optional per-block entries aligned with the emitted block sequence. The alignment is the harness's vocabulary — when assembly drops a block it drops the entry at the same position, so stored metadata always describes stored content. The loop stores the pruned envelope with the assembled assistant message. On a later request, `LlmRuntime` passes the state only when the historical provider and target provider are currently registered to the exact same adapter instance. That adapter validates the state and owns any cross-model or cross-provider conversion; other adapters receive the provider-neutral content plus provider/model fields without the private state. Durable content stays authoritative: a stored state the reading adapter cannot use degrades that one message to provider-neutral conversion with a diagnostic instead of failing the request.
+- **Text-only models get images as text.** At dispatch, when the exact model's `inputModalities` lacks `image`, the runtime projects every image to text. A plugin can register an `ImageDescriber` with `ctx.llm.registerImageDescriber(describer)`; the runtime then asks it once per distinct image and sends its description in place of the bare `[image omitted because this model accepts text only; …]` placeholder. A failed or empty description keeps the placeholder, so the describer never blocks a request. The shipped describer is [`dsh-llm-vision-bridge`](../../packages/llm/llm-vision-bridge/README.md).
 
 ## `ResolvedRetryPolicy`
 
@@ -1022,6 +1023,14 @@ Source: [`packages/llm/deepseek-llm-api-extensions/src/index.ts`](../../packages
 The abstract `llm` service: an adapter registry plus a streaming model-call API, interceptable via the `llm/stream` waterfall.
 
 ```ts cordis-catalog
+/**
+ * Register the describer that turns images into text for text-only models. The most recent registration serves;
+ * disposal with the owning fiber restores the previous one, or the bare placeholder.
+ * @param describer - the image describer.
+ * @returns a disposer that unregisters it.
+ */
+registerImageDescriber(describer: ImageDescriber): () => void
+
 /**
  * Register an adapter for the given provider routes. Throws `LlmError` with code
  * `DUPLICATE_ADAPTER` if any provider already has an adapter (all-or-nothing).

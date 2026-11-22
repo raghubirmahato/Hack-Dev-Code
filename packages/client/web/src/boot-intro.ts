@@ -145,7 +145,10 @@ export class BootIntro {
     host.ownerDocument.addEventListener('keydown', this.skip, true)
   }
 
-  /** Whether the person asked the system for reduced motion. */
+  /**
+   * Whether the person asked the system for reduced motion.
+   * @returns true when the reduced-motion media query matches.
+   */
   static prefersReducedMotion(): boolean {
     return typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches
   }
