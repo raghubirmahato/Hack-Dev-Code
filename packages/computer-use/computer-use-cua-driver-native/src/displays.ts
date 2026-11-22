@@ -252,6 +252,40 @@ public static class Desk {
   [DllImport("kernel32.dll", SetLastError = true)] public static extern bool GetNamedPipeServerProcessId(IntPtr pipe, out uint pid);
   [DllImport("kernel32.dll", SetLastError = true)] public static extern bool GetNamedPipeClientProcessId(IntPtr pipe, out uint pid);
   [DllImport("dwmapi.dll")] static extern int DwmGetWindowAttribute(IntPtr h, int attribute, out int value, int size);
+  [DllImport("dwmapi.dll")] static extern int DwmGetWindowAttribute(IntPtr h, int attribute, out RECT value, int size);
+  /** Visible window frame without the invisible Windows 10/11 resize border; falls back to GetWindowRect when minimized or when DWM fails. */
+  static bool VisibleRect(IntPtr h, bool minimized, out RECT r) {
+    if (!minimized && DwmGetWindowAttribute(h, 9, out r, Marshal.SizeOf(typeof(RECT))) == 0 && r.Right > r.Left && r.Bottom > r.Top) return true;
+    return GetWindowRect(h, out r);
+  }
+  /** Invisible resize-border widths between GetWindowRect and the visible DWM extended frame. */
+  static void FrameInsets(IntPtr h, out int left, out int top, out int right, out int bottom) {
+    RECT raw; RECT vis;
+    if (GetWindowRect(h, out raw) && VisibleRect(h, IsIconic(h), out vis)) {
+      left = Math.Max(0, vis.Left - raw.Left);
+      top = Math.Max(0, vis.Top - raw.Top);
+      right = Math.Max(0, raw.Right - vis.Right);
+      bottom = Math.Max(0, raw.Bottom - vis.Bottom);
+      return;
+    }
+    left = 0; top = 0; right = 0; bottom = 0;
+  }
+  /** Full GetWindowRect size and visible crop [rawW, rawH, cropX, cropY, visW, visH] for PrintWindow, or null if invalid. */
+  public static int[] CaptureBounds(long handle) {
+    IntPtr h = new IntPtr(handle);
+    if (!IsWindow(h) || IsIconic(h)) return null;
+    RECT raw; RECT vis;
+    if (!GetWindowRect(h, out raw)) return null;
+    int rawW = raw.Right - raw.Left, rawH = raw.Bottom - raw.Top;
+    if (rawW <= 0 || rawH <= 0) return null;
+    if (!VisibleRect(h, false, out vis)) vis = raw;
+    int cropX = Math.Max(0, Math.Min(rawW, vis.Left - raw.Left));
+    int cropY = Math.Max(0, Math.Min(rawH, vis.Top - raw.Top));
+    int visW = Math.Max(0, Math.Min(vis.Right - vis.Left, rawW - cropX));
+    int visH = Math.Max(0, Math.Min(vis.Bottom - vis.Top, rawH - cropY));
+    if (visW <= 0 || visH <= 0) return new int[] { rawW, rawH, 0, 0, rawW, rawH };
+    return new int[] { rawW, rawH, cropX, cropY, visW, visH };
+  }
   static readonly HashSet<ushort> Extended = new HashSet<ushort> { 0x21, 0x22, 0x23, 0x24, 0x25, 0x26, 0x27, 0x28, 0x2C, 0x2D, 0x2E, 0x5B, 0x5C, 0x5D, 0x6F, 0x90 };
   public static void Init() { SetProcessDpiAwarenessContext(new IntPtr(-4)); }
   [DllImport("user32.dll", SetLastError = true)] static extern IntPtr OpenInputDesktop(uint flags, bool inherit, uint access);
@@ -402,13 +436,15 @@ public static class Desk {
       // The taskbar and the tray overflow have no title; name them so they can be read and operated like windows.
       if (title.Length == 0) title = ShellName(ClassName(h));
       if (title.Length == 0) return true;
-      RECT r; GetWindowRect(h, out r);
+      bool minimized = IsIconic(h);
+      RECT r;
+      if (!VisibleRect(h, minimized, out r)) return true;
       if (r.Right - r.Left <= 0 || r.Bottom - r.Top <= 0) return true;
       uint pid; GetWindowThreadProcessId(h, out pid);
       string name;
       if (!names.TryGetValue(pid, out name)) { try { name = Process.GetProcessById((int)pid).ProcessName; } catch { name = ""; } names[pid] = name; }
       Win w = new Win(); w.handle = h.ToInt64(); w.pid = (int)pid; w.process = name; w.title = title;
-      w.x = r.Left; w.y = r.Top; w.width = r.Right - r.Left; w.height = r.Bottom - r.Top; w.minimized = IsIconic(h); w.foreground = h == fg;
+      w.x = r.Left; w.y = r.Top; w.width = r.Right - r.Left; w.height = r.Bottom - r.Top; w.minimized = minimized; w.foreground = h == fg;
       bool high;
       if (!elevated.TryGetValue(pid, out high)) { high = Elevated(pid); elevated[pid] = high; }
       w.elevated = high;
@@ -439,11 +475,19 @@ public static class Desk {
     else if (action == "close") PostMessage(h, 0x0010, IntPtr.Zero, IntPtr.Zero);
     else throw new Exception("unknown window action " + action);
   }
-  /** Move and resize a window in physical desktop pixels; a minimized or maximized window is restored first. */
+  /** Move and resize a window so its visible frame lands at (x, y, width, height) in physical pixels; restores first if minimized or maximized. */
   public static void Place(IntPtr h, int x, int y, int width, int height) {
     if (!IsWindow(h)) throw new Exception("no window with handle " + h.ToInt64());
     if (IsIconic(h) || IsZoomed(h)) { ShowWindow(h, 9); Thread.Sleep(150); }
-    if (!SetWindowPos(h, IntPtr.Zero, x, y, width, height, 0x0014)) throw new Exception("Windows refused to move the window (error " + Marshal.GetLastWin32Error() + ")");
+    int left, top, right, bottom;
+    FrameInsets(h, out left, out top, out right, out bottom);
+    if (!SetWindowPos(h, IntPtr.Zero, x - left, y - top, width + left + right, height + top + bottom, 0x0014))
+      throw new Exception("Windows refused to move the window (error " + Marshal.GetLastWin32Error() + ")");
+    // Crossing onto a monitor with a different DPI scale changes the invisible border width; adjust once if it changed.
+    int left2, top2, right2, bottom2;
+    FrameInsets(h, out left2, out top2, out right2, out bottom2);
+    if (left2 != left || top2 != top || right2 != right || bottom2 != bottom)
+      SetWindowPos(h, IntPtr.Zero, x - left2, y - top2, width + left2 + right2, height + top2 + bottom2, 0x0014);
   }
 }
 }`
@@ -748,12 +792,17 @@ const SCREEN_CAPTURE = String.raw`$bmp = New-Object System.Drawing.Bitmap($bw, $
  * @returns the script fragment.
  */
 export function windowCapture(handle: number): string {
-  return String.raw`$bmp = New-Object System.Drawing.Bitmap($bw, $bh); $g = [System.Drawing.Graphics]::FromImage($bmp); $hdc = $g.GetHdc(); `
-    + `$ok = [HackDev.Desk]::PrintTo(${String(Math.trunc(handle))}, $hdc); `
-    + String.raw`$g.ReleaseHdc($hdc); $g.Dispose(); $first = $bmp.GetPixel(0, 0).ToArgb(); $flat = $true; `
+  const id = String(Math.trunc(handle))
+  return `$cb = [HackDev.Desk]::CaptureBounds(${id}); if ($null -eq $cb) { 'BLANK'; return }; `
+    + String.raw`$full = New-Object System.Drawing.Bitmap($cb[0], $cb[1]); $g = [System.Drawing.Graphics]::FromImage($full); $hdc = $g.GetHdc(); `
+    + `$ok = [HackDev.Desk]::PrintTo(${id}, $hdc); `
+    + String.raw`$g.ReleaseHdc($hdc); $g.Dispose(); if (-not $ok) { $full.Dispose(); 'BLANK'; return }; `
+    + String.raw`if ($cb[2] -gt 0 -or $cb[3] -gt 0 -or $cb[4] -lt $cb[0] -or $cb[5] -lt $cb[1]) { `
+    + String.raw`$bmp = $full.Clone((New-Object System.Drawing.Rectangle($cb[2], $cb[3], $cb[4], $cb[5])), $full.PixelFormat); $full.Dispose() `
+    + String.raw`} else { $bmp = $full }; $bw = $bmp.Width; $bh = $bmp.Height; $first = $bmp.GetPixel(0, 0).ToArgb(); $flat = $true; `
     + String.raw`for ($i = 1; $i -le 12 -and $flat; $i++) { for ($j = 1; $j -le 12; $j++) { `
-    + String.raw`if ($bmp.GetPixel([int]($bw * $i / 13), [int]($bh * $j / 13)).ToArgb() -ne $first) { $flat = $false; break } } }; `
-    + String.raw`if (-not $ok -or $flat) { $bmp.Dispose(); 'BLANK'; return }; `
+    + String.raw`if ($bmp.GetPixel([Math]::Min($bw - 1, [int]($bw * $i / 13)), [Math]::Min($bh - 1, [int]($bh * $j / 13))).ToArgb() -ne $first) { $flat = $false; break } } }; `
+    + String.raw`if ($flat) { $bmp.Dispose(); 'BLANK'; return }; `
 }
 
 /**

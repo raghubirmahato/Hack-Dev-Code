@@ -63,9 +63,11 @@ text models and most local models cannot work from what is on screen.
     `\\host\share` path or a handler such as `ms-msdt:` could be opened on injected text. It now refuses known exploit
     and script handlers, `mshta` and `.hta`, UNC paths and non-local `file://` URLs on every platform, and tells the
     model the person can open a trusted target themselves. Done by Antigravity, reviewed: 79 unit tests.
-14. **Window bounds without the shadow *(report)*.** Window rectangles come from `GetWindowRect`, which includes the
-    invisible resize border, so clicks near an edge can miss. Use `DWMWA_EXTENDED_FRAME_BOUNDS`. Done when a
-    screenshot crop of a window has no transparent margin on Windows 11.
+14. **Window bounds without the shadow (done) *(report)*.** Window rectangles came from `GetWindowRect`, which
+    includes the invisible resize border, so listings, crops and clicks near an edge were off by about 7 px. Listings
+    and window captures now use `DWMWA_EXTENDED_FRAME_BOUNDS` (falling back to `GetWindowRect` when minimized or when
+    DWM fails), and placing a window adds the border back so its visible frame lands where asked, re-checked after a
+    move onto a monitor with another scale. Done by Antigravity, reviewed: unit tests plus the live Windows capture test.
 
 ## Track C: smoothness and stability of web and desktop
 
