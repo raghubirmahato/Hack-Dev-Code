@@ -9,7 +9,7 @@ Today a model whose route does not accept images receives a placeholder (`[image
 text only …]`). Screenshots from desktop control, pasted images and video frames are invisible to it, so DeepSeek's
 text models and most local models cannot work from what is on screen.
 
-1. **Vision bridge (in this change).** The LLM runtime gains one registration point, an image describer. When a request
+1. **Vision bridge (done).** The LLM runtime gains one registration point, an image describer. When a request
    with images goes to a text-only model, the runtime asks the describer for each image and sends its description in
    place of the placeholder. A new plugin, `@hackdevcode/dsh-llm-vision-bridge`, provides the describer: it picks a
    vision-capable model the installation already has (a configured one first, otherwise the first model that accepts
@@ -18,13 +18,14 @@ text models and most local models cannot work from what is on screen.
    every later request in the conversation sends the same text and the provider's prompt cache keeps working.
    Done when a text-only model answers questions about a pasted image and a desktop screenshot, and the unit tests
    cover selection, caching, failure fallback and recursion safety.
-2. **Local fallback without a vision model.** When no vision route works, the describer still reads the image locally:
+2. **Local fallback without a vision model (done; verified on Windows and Kali).** When no vision route works, the describer still reads the image locally:
    Windows OCR (`Windows.Media.Ocr`, no install), `tesseract` on Linux and macOS when present, plus size and dominant
    layout facts. The model then gets the text on screen, which is most of what desktop work needs. Done when a
    text-only setup with no vision model reads a screenshot's text on Windows and on Kali.
-3. **Video understanding.** A `video_inspect` tool samples a video file into keyframes at scene changes (FFmpeg when
-   present, the browser's decoder otherwise for attached clips), stores them as image attachments, and returns them
-   with timestamps; on a text-only model the bridge describes each frame, so the model gets a timeline. Done when a
+3. **Video understanding (done with FFmpeg; the browser-decoder fallback is deferred).** A `read_video` tool
+   ([tool-video](../packages/media/tool-video/README.md)) samples a video file into keyframes at scene changes plus
+   regular samples, stores them as image attachments, and returns them with timestamps; on a text-only model the bridge
+   describes each frame, so the model gets a timeline. Done when a
    text-only model summarizes a 1-minute screen recording with correct timestamps.
 4. **Settings row.** Settings → Models shows which model describes images for text-only models, lets the person pick
    one, and offers "OCR only" for fully local use.

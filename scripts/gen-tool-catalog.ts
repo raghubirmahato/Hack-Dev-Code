@@ -77,6 +77,7 @@ import * as StagehandBrowserTools from '@hackdevcode/dsh-experimental-browser-us
 import TeamService from '@hackdevcode/dsh-agent-team'
 import * as ToolTeam from '@hackdevcode/dsh-tool-agent-team'
 import * as ToolTodo from '@hackdevcode/dsh-tool-todo'
+import * as ToolVideo from '@hackdevcode/dsh-tool-video'
 import type PluginManager from '@hackdevcode/dsh-plugin-manager'
 import * as PluginManagerTools from '@hackdevcode/dsh-plugin-manager/tools'
 import type PluginMarket from '@hackdevcode/dsh-plugin-market'
@@ -713,6 +714,20 @@ const TOOL_PACKAGES: ToolPackage[] = [
     },
     note:
       'todo_write is session-owned state; UIs render the latest todo/write event as a checklist. `allowParallelInProgress` is required with no default, so the catalog states its choice: `true`, whose description invites several `in_progress` items. A deployment choosing `false` receives the same tool with a description asking for exactly one active task.',
+  },
+  {
+    pkg: '@hackdevcode/dsh-tool-video',
+    dir: 'tool-video',
+    source: 'packages/media/tool-video/src/index.ts',
+    requires: ['ctx.workingDirectory', 'ctx.tools', 'ctx.fs', 'ctx.attachments (registration)', 'ctx.llm + an image-capable route or an image describer (execution)', 'FFmpeg on the host (execution)'],
+    writes: ['tool/call', 'fs/observed after read presence/absence', 'durable attachments (one per frame)', 'tool/result'],
+    async mount(ctx) {
+      // The catalog seam marker opts into the attachments-conditional schema without attachment I/O.
+      await ctx.plugin(CatalogAttachmentStore)
+      await ctx.plugin(ToolVideo)
+    },
+    note:
+      'Not registered without `ctx.attachments`. A text-only route may call it while an image describer is registered (`@hackdevcode/dsh-llm-vision-bridge` in the base bundle): each frame then reaches the model as a description or OCR text. Without FFmpeg on the host every call fails with `VIDEO_DECODER_UNAVAILABLE`.',
   },
   {
     pkg: '@hackdevcode/dsh-tool-working-directory',

@@ -1,4 +1,4 @@
-import { execFileSync } from 'node:child_process'
+import { execFileSync, spawnSync } from 'node:child_process'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -103,5 +103,22 @@ describe.runIf(process.platform === 'win32')('Windows OCR on this machine', () =
     ].join('; ')], { env: { ...process.env, SAMPLE_PATH: file }, windowsHide: true })
     const text = await recognizeText(file)
     expect(text).toMatch(/Invoice 4821 is overdue/u)
+  })
+})
+
+const hasTesseract = process.platform !== 'win32'
+  && spawnSync('tesseract', ['--version']).status === 0 && spawnSync('ffmpeg', ['-version']).status === 0
+
+describe.runIf(hasTesseract)('tesseract on this machine', () => {
+  it('reads the text of a real image', { timeout: 60_000 }, async () => {
+    const directory = mkdtempSync(join(tmpdir(), 'vision-ocr-'))
+    onTestFinished(() => { rmSync(directory, { recursive: true, force: true }) })
+    const file = join(directory, 'sample.png')
+    // FFmpeg draws the text with the system's default font, standing in for a screenshot of a dialog.
+    execFileSync('ffmpeg', [
+      '-hide_banner', '-loglevel', 'error', '-y', '-f', 'lavfi', '-i', 'color=white:s=900x220',
+      '-vf', 'drawtext=text=\'Invoice 4821 is overdue\':fontsize=56:fontcolor=black:x=20:y=80', '-frames:v', '1', file,
+    ])
+    expect(await recognizeText(file)).toMatch(/Invoice 4821 is overdue/u)
   })
 })

@@ -198,6 +198,7 @@
     "@hackdevcode/dsh-tool-subagent": "workspace:*",
     "@hackdevcode/dsh-tool-subagent-control": "workspace:*",
     "@hackdevcode/dsh-tool-todo": "workspace:*",
+    "@hackdevcode/dsh-tool-video": "workspace:*",
     "@hackdevcode/dsh-tool-web": "workspace:*",
     "@hackdevcode/dsh-tool-workflow": "workspace:*",
     "@hackdevcode/dsh-tool-workspace-dependencies": "workspace:*",

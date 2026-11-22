@@ -74,7 +74,7 @@ Every package below exports a Cordis plugin that a bundle patch can name in a Lo
 | `@hackdevcode/dsh-client-ui-agent-team` | no | Web shared task board for a subagent tree |
 | `@hackdevcode/dsh-client-ui-approval` | no | Approval composer takeover over the scoped Remote Event waterfall |
 | `@hackdevcode/dsh-client-ui-attachment` | no | Dynamic attachment presentation plugin for conversation input, message-image, and trajectory image slots |
-| `@hackdevcode/dsh-client-ui-brand-official` | no | Official Hack Dev Code brand artwork and click-triggered home background |
+| `@hackdevcode/dsh-client-ui-brand-official` | no | Official Hack Dev Code brand artwork |
 | `@hackdevcode/dsh-client-ui-chat` | no | Chat Conversation target, node definitions, renderers, and details surface |
 | `@hackdevcode/dsh-client-ui-commands` | no | Client command surface: global directory cache, '/' source, three command UI kinds, popupSelect registry |
 | `@hackdevcode/dsh-client-ui-context-menu` | no | Typed, plugin-extensible context menus with captured targets and shared Web presentation |
@@ -342,6 +342,7 @@ Every package below exports a Cordis plugin that a bundle patch can name in a Lo
 | `@hackdevcode/dsh-llm-deepseek-api-key` | yes | DeepSeek api-key provider authentication and discovery |
 | `@hackdevcode/dsh-llm-pi-ai` | yes | pi-ai-backed DeepSeek adapter for the Hack Dev Code LLM seam (design-verification twin of dsh-llm-deepseek) |
 | `@hackdevcode/dsh-llm-retry` | yes | Provider-routed LLM request retry policy for the Hack Dev Code |
+| `@hackdevcode/dsh-llm-vision-bridge` | yes | Describes images for text-only models through a vision model the installation has |
 | `@hackdevcode/dsh-plugin-package-inventory-deepseek` | yes | Active Loader-backed plugin package inventory for official DeepSeek LLM API requests |
 | `@hackdevcode/dsh-token-meter` | yes | Replay-aware token measurement service (ctx.tokenMeter) for the Hack Dev Code |
 
@@ -361,6 +362,12 @@ Every package below exports a Cordis plugin that a bundle patch can name in a Lo
 | `@hackdevcode/dsh-mcp-directory` | yes | Directory of MCP servers, OAuth connectors, website sessions and skills: servers, connectors and sessions mount live as mcp-client instances; built-in skills are provided from memory and directory skills install into the user skill folder |
 | `@hackdevcode/dsh-mcp-manager` | yes | MCP server manager: a settings-driven fleet of mcp-client instances with runtime status, restart, and probe |
 | `@hackdevcode/dsh-mcp-resources` | no | Scoped MCP resource discovery and reading through shared model tools |
+
+## media
+
+| Package | Config | Description |
+|---|---|---|
+| `@hackdevcode/dsh-tool-video` | yes | The read_video tool: keyframes of a video file with their timestamps |
 
 ## plan
 

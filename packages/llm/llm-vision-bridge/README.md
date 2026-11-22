@@ -59,7 +59,8 @@ The LLM runtime owns the decision: at adapter dispatch, when the exact model's `
 ## Further Exploration
 
 - [dsh-llm](../llm/README.md) — the runtime, `projectImagesForTextModel`, and the `registerImageDescriber` contract.
-- [Platform plan](../../../docs/platform-plan.md) — the vision track this package starts: video understanding comes next.
+- [Platform plan](../../../docs/platform-plan.md) — the vision track this package starts.
+- [tool-video](../../media/tool-video/README.md) — `read_video`, whose keyframes this package describes for text-only models.
 
 -----
 
@@ -119,7 +120,7 @@ OCR of the same file gives the same text, and the result is kept per attachment 
 - **OCR is text only** — without a vision model the model learns an image's words, not its layout, pictures or colours.
 - **tesseract is optional on Linux and macOS** — without it and without a vision model, images stay placeholders.
 - **Descriptions are per process** — they are not stored across restarts.
-- **Images only** — video is planned as keyframes described one by one.
+- **Images only** — video reaches it as keyframes from `read_video`, each described on its own; there is no description of motion between frames.
 
 <a id="dev-note"></a>
 ### Dev Note

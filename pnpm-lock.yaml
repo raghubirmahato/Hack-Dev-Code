@@ -2748,6 +2748,9 @@ importers:
       '@hackdevcode/dsh-tool-todo':
         specifier: workspace:*
         version: link:../../todo/tool-todo
+      '@hackdevcode/dsh-tool-video':
+        specifier: workspace:*
+        version: link:../../media/tool-video
       '@hackdevcode/dsh-tool-web':
         specifier: workspace:*
         version: link:../../web/tool-web
@@ -3492,6 +3495,9 @@ importers:
       '@hackdevcode/dsh-tool-todo':
         specifier: workspace:*
         version: link:../../todo/tool-todo
+      '@hackdevcode/dsh-tool-video':
+        specifier: workspace:*
+        version: link:../../media/tool-video
       '@hackdevcode/dsh-tool-web':
         specifier: workspace:*
         version: link:../../web/tool-web
@@ -15109,6 +15115,76 @@ importers:
         specifier: workspace:*
         version: link:../../core/tools
 
+  packages/media/tool-video:
+    dependencies:
+      '@hackdevcode/dsh-brand':
+        specifier: workspace:*
+        version: link:../../util/brand
+      '@hackdevcode/schemastery':
+        specifier: link:../../../vendor/schemastery
+        version: link:../../../vendor/schemastery
+    devDependencies:
+      '@hackdevcode/cordis':
+        specifier: workspace:~
+        version: link:../../../vendor/cordis
+      '@hackdevcode/cordis-plugin-include':
+        specifier: workspace:~
+        version: link:../../../vendor/include
+      '@hackdevcode/cordis-plugin-loader':
+        specifier: workspace:~
+        version: link:../../../vendor/loader
+      '@hackdevcode/dsh-agent':
+        specifier: workspace:*
+        version: link:../../core/agent
+      '@hackdevcode/dsh-agent-loop':
+        specifier: workspace:*
+        version: link:../../core/agent-loop
+      '@hackdevcode/dsh-agent-loop-testkit':
+        specifier: workspace:*
+        version: link:../../test-support/agent-loop-testkit
+      '@hackdevcode/dsh-attachment':
+        specifier: workspace:*
+        version: link:../../attachment/attachment
+      '@hackdevcode/dsh-attachment-local':
+        specifier: workspace:*
+        version: link:../../attachment/attachment-local
+      '@hackdevcode/dsh-error':
+        specifier: workspace:*
+        version: link:../../util/error
+      '@hackdevcode/dsh-fs':
+        specifier: workspace:*
+        version: link:../../fs/fs
+      '@hackdevcode/dsh-fs-local':
+        specifier: workspace:*
+        version: link:../../fs/fs-local
+      '@hackdevcode/dsh-llm':
+        specifier: workspace:*
+        version: link:../../llm/llm
+      '@hackdevcode/dsh-llm-vision-bridge':
+        specifier: workspace:*
+        version: link:../../llm/llm-vision-bridge
+      '@hackdevcode/dsh-session':
+        specifier: workspace:*
+        version: link:../../core/session
+      '@hackdevcode/dsh-session-projection':
+        specifier: workspace:*
+        version: link:../../session/session-projection
+      '@hackdevcode/dsh-system-prompt':
+        specifier: workspace:*
+        version: link:../../core/system-prompt
+      '@hackdevcode/dsh-tool-executor-native':
+        specifier: workspace:*
+        version: link:../../core/tool-executor-native
+      '@hackdevcode/dsh-tool-testkit':
+        specifier: workspace:*
+        version: link:../../test-support/tool-testkit
+      '@hackdevcode/dsh-tools':
+        specifier: workspace:*
+        version: link:../../core/tools
+      '@hackdevcode/dsh-working-directory':
+        specifier: workspace:*
+        version: link:../../session/working-directory
+
   packages/plan/plan-mode:
     dependencies:
       '@hackdevcode/dsh-brand':
@@ -19918,6 +19994,9 @@ importers:
       '@hackdevcode/dsh-llm-retry':
         specifier: workspace:*
         version: link:../../packages/llm/llm-retry
+      '@hackdevcode/dsh-llm-vision-bridge':
+        specifier: workspace:*
+        version: link:../../packages/llm/llm-vision-bridge
       '@hackdevcode/dsh-mcp-client':
         specifier: workspace:*
         version: link:../../packages/mcp/mcp-client
@@ -20152,6 +20231,9 @@ importers:
       '@hackdevcode/dsh-tool-todo':
         specifier: workspace:*
         version: link:../../packages/todo/tool-todo
+      '@hackdevcode/dsh-tool-video':
+        specifier: workspace:*
+        version: link:../../packages/media/tool-video
       '@hackdevcode/dsh-tool-web':
         specifier: workspace:*
         version: link:../../packages/web/tool-web

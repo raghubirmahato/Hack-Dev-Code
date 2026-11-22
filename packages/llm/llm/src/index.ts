@@ -450,6 +450,15 @@ export class LlmRuntime extends TypertRemoteService {
   }
 
   /**
+   * Whether an image describer is registered, so images sent to a text-only model arrive as text instead of a bare
+   * placeholder. Tools that return images to any model use it to decide whether a text-only route can use them.
+   * @returns true while at least one describer is registered.
+   */
+  describesImages(): boolean {
+    return this.imageDescribers.length > 0
+  }
+
+  /**
    * Descriptions for the distinct images of a text-only request, keyed by attachment id. A failed or empty
    * description leaves that image on its placeholder; the request is never blocked by the describer.
    */

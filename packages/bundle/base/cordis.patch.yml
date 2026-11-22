@@ -325,6 +325,10 @@
       config:
         sampleOverCapGlobResults: false
 
+    # read_video: keyframes of a video file through FFmpeg on this computer.
+    - id: tool-video
+      name: '@hackdevcode/dsh-tool-video'
+
     - id: agent-instructions
       name: '@hackdevcode/dsh-agent-instructions'
       config:

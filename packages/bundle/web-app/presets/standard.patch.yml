@@ -34,6 +34,8 @@
             name: '@hackdevcode/dsh-tool-fs-search'
             config:
               sampleOverCapGlobResults: false
+          - id: tool-video
+            name: '@hackdevcode/dsh-tool-video'
           - id: tool-jobs
             name: '@hackdevcode/dsh-tool-jobs'
           - id: tool-schedule

@@ -5108,6 +5108,29 @@ export interface Config {
 ```
 <!-- END GENERATED config-catalog:@hackdevcode/dsh-tool-todo -->
 
+<!-- BEGIN GENERATED config-catalog:@hackdevcode/dsh-tool-video -->
+<a id="hackdevcodedsh-tool-video"></a>
+
+## `@hackdevcode/dsh-tool-video`
+
+- `inject`: `tools` · `fs` · `workingDirectory`
+- `source`: [`packages/media/tool-video/src/index.ts:30`](../packages/media/tool-video/src/index.ts)
+
+```ts config-catalog
+/** FFmpeg location and the frame budget. */
+export interface Config {
+  /** The `ffmpeg` executable, a name on the search path or an absolute path. */
+  ffmpegPath: string
+  /** The `ffprobe` executable, a name on the search path or an absolute path. */
+  ffprobePath: string
+  /** Most frames one call returns; the deployment's per-message image limit applies too. */
+  maxFrames: number
+  /** Most seconds one probe or decoding pass may take. */
+  timeoutSeconds: number
+}
+```
+<!-- END GENERATED config-catalog:@hackdevcode/dsh-tool-video -->
+
 <!-- BEGIN GENERATED config-catalog:@hackdevcode/dsh-tool-web -->
 <a id="hackdevcodedsh-tool-web"></a>
 

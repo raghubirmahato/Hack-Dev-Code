@@ -638,6 +638,7 @@
       "@hackdevcode/dsh-tool-subagent-control": ["./packages/subagent/tool-subagent-control/src"],
       "@hackdevcode/dsh-tool-terminal": ["./packages/experimental/tool-terminal/src"],
       "@hackdevcode/dsh-tool-todo": ["./packages/todo/tool-todo/src"],
+      "@hackdevcode/dsh-tool-video": ["./packages/media/tool-video/src"],
       "@hackdevcode/dsh-tool-web": ["./packages/web/tool-web/src"],
       "@hackdevcode/dsh-tool-workflow": ["./packages/workflow/tool-workflow/src"],
       "@hackdevcode/dsh-tool-working-directory": ["./packages/session/tool-working-directory/src"],
