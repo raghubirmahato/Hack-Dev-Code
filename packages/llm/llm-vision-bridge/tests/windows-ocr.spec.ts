@@ -56,13 +56,17 @@ describe('WindowsOcrWorker', () => {
   it('reuses one process, passes each path as data and answers in order', async () => {
     const { started, start } = fakeStarter((worker, id, path) => {
       // A recognized line that looks like an end marker stays text, because every text line is prefixed.
-      worker.stdout.write(`L text of ${path}\r\nL E 9 ok\r\nE ${id} ok\r\n`)
+      worker.stdout.write(`S 800 600\r\nL 10 20 300 24 text of ${path}\r\nL 500 560 60 20 E 9 ok\r\nE ${id} ok\r\n`)
     })
     const ocr = new WindowsOcrWorker(start, 5_000, 60_000)
     onTestFinished(() => { ocr.dispose() })
     const tricky = 'C:\\pics\\a b\'; Remove-Item x.png'
-    expect(await ocr.recognize(tricky)).toEqual([`text of ${tricky}`, 'E 9 ok'])
-    expect(await ocr.recognize('C:\\pics\\second.png')).toEqual(['text of C:\\pics\\second.png', 'E 9 ok'])
+    const page = (path: string) => ({
+      width: 800, height: 600,
+      lines: [{ x: 10, y: 20, width: 300, height: 24, text: `text of ${path}` }, { x: 500, y: 560, width: 60, height: 20, text: 'E 9 ok' }],
+    })
+    expect(await ocr.recognize(tricky)).toEqual(page(tricky))
+    expect(await ocr.recognize('C:\\pics\\second.png')).toEqual(page('C:\\pics\\second.png'))
     expect(started).toHaveLength(1)
     expect(started[0]?.requests.map(request => request.path)).toEqual([tricky, 'C:\\pics\\second.png'])
     expect(WINDOWS_OCR_WORKER_SCRIPT).not.toContain('second.png')
@@ -70,12 +74,12 @@ describe('WindowsOcrWorker', () => {
 
   it('reports a failed image without stopping the worker', async () => {
     const { started, start } = fakeStarter((worker, id, path) => {
-      worker.stdout.write(path.endsWith('bad.png') ? `E ${id} fail The image format is not supported.\n` : `L ok\nE ${id} ok\n`)
+      worker.stdout.write(path.endsWith('bad.png') ? `E ${id} fail The image format is not supported.\n` : `S 10 10\nL 0 0 5 5 ok\nE ${id} ok\n`)
     })
     const ocr = new WindowsOcrWorker(start, 5_000, 60_000)
     onTestFinished(() => { ocr.dispose() })
     await expect(ocr.recognize('bad.png')).rejects.toThrow('The image format is not supported.')
-    expect(await ocr.recognize('good.png')).toEqual(['ok'])
+    expect(await ocr.recognize('good.png')).toEqual({ width: 10, height: 10, lines: [{ x: 0, y: 0, width: 5, height: 5, text: 'ok' }] })
     expect(started).toHaveLength(1)
   })
 
@@ -89,20 +93,20 @@ describe('WindowsOcrWorker', () => {
         setTimeout(() => { worker.kill() }, 5)
         return
       }
-      worker.stdout.write(`L back\nE ${id} ok\n`)
+      worker.stdout.write(`S 10 10\nL 0 0 5 5 back\nE ${id} ok\n`)
     })
     const ocr = new WindowsOcrWorker(start, 50, 60_000)
     onTestFinished(() => { ocr.dispose() })
     await expect(ocr.recognize('slow.png')).rejects.toThrow('took longer than')
     expect(started[0]?.killed).toBe(true)
     await expect(ocr.recognize('crash.png')).rejects.toThrow('the OCR worker exited')
-    expect(await ocr.recognize('again.png')).toEqual(['back'])
+    expect((await ocr.recognize('again.png')).lines.map(line => line.text)).toEqual(['back'])
     expect(started).toHaveLength(3)
   })
 
   it('stops waiting on abort, stops when idle, and refuses work once disposed', async () => {
     const release: (() => void)[] = []
-    const { started, start } = fakeStarter((worker, id) => { release.push(() => { worker.stdout.write(`L late\nE ${id} ok\n`) }) })
+    const { started, start } = fakeStarter((worker, id) => { release.push(() => { worker.stdout.write(`S 10 10\nL 0 0 5 5 late\nE ${id} ok\n`) }) })
     const ocr = new WindowsOcrWorker(start, 5_000, 20)
     const controller = new AbortController()
     const waiting = ocr.recognize('a.png', controller.signal)

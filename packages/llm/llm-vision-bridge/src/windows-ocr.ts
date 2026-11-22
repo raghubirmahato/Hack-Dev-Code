@@ -5,7 +5,7 @@
  */
 import { spawn } from 'node:child_process'
 import type { Readable, Writable } from 'node:stream'
-import { WINDOWS_OCR_SETUP, WINDOWS_OCR_RECOGNIZE } from './ocr.ts'
+import { WINDOWS_OCR_SETUP, WINDOWS_OCR_RECOGNIZE, type OcrLine, type OcrPage } from './ocr.ts'
 
 /** Longest one recognition may take before the worker is replaced. */
 const REQUEST_TIMEOUT_MS = 30_000
@@ -14,9 +14,9 @@ const REQUEST_TIMEOUT_MS = 30_000
 const IDLE_MS = 120_000
 
 /**
- * The loop the worker runs: each input line is a request number and a base64 UTF-8 path; each recognized line comes
- * back prefixed with `L `, then `E <number> ok` or `E <number> fail <reason>`. Paths are decoded as data and never
- * become script text.
+ * The loop the worker runs: each input line is a request number and a base64 UTF-8 path; the answer is the image size
+ * as `S <width> <height>`, each recognized line as `L <x> <y> <width> <height> <text>`, then `E <number> ok` or
+ * `E <number> fail <reason>`. Paths are decoded as data and never become script text.
  */
 export const WINDOWS_OCR_WORKER_SCRIPT = [
   WINDOWS_OCR_SETUP,
@@ -29,7 +29,17 @@ export const WINDOWS_OCR_WORKER_SCRIPT = [
   String.raw`  try {`,
   String.raw`    $path = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($parts[1]))`,
   WINDOWS_OCR_RECOGNIZE,
-  String.raw`    foreach ($line in $result.Lines) { [Console]::Out.WriteLine('L ' + $line.Text) }`,
+  String.raw`    [Console]::Out.WriteLine('S ' + $bitmap.PixelWidth + ' ' + $bitmap.PixelHeight)`,
+  String.raw`    foreach ($line in $result.Lines) {`,
+  String.raw`      if ($line.Words.Count -eq 0) { continue }`,
+  String.raw`      $x1 = [double]::MaxValue; $y1 = [double]::MaxValue; $x2 = 0.0; $y2 = 0.0`,
+  String.raw`      foreach ($word in $line.Words) {`,
+  String.raw`        $box = $word.BoundingRect`,
+  String.raw`        $x1 = [Math]::Min($x1, $box.X); $y1 = [Math]::Min($y1, $box.Y)`,
+  String.raw`        $x2 = [Math]::Max($x2, $box.X + $box.Width); $y2 = [Math]::Max($y2, $box.Y + $box.Height)`,
+  String.raw`      }`,
+  String.raw`      [Console]::Out.WriteLine('L ' + [int]$x1 + ' ' + [int]$y1 + ' ' + [int]($x2 - $x1) + ' ' + [int]($y2 - $y1) + ' ' + $line.Text)`,
+  String.raw`    }`,
   String.raw`    [Console]::Out.WriteLine('E ' + $id + ' ok')`,
   String.raw`  } catch {`,
   String.raw`    [Console]::Out.WriteLine('E ' + $id + ' fail ' + ($_.Exception.Message -replace '[\r\n]+', ' '))`,
@@ -59,8 +69,10 @@ const startPowerShell: StartWorker = () => spawn('powershell.exe', [
 /** One recognition waiting for its answer. */
 interface Pending {
   readonly id: number
-  readonly lines: string[]
-  resolve(text: string[]): void
+  readonly lines: OcrLine[]
+  width: number
+  height: number
+  resolve(page: OcrPage): void
   reject(error: Error): void
 }
 
@@ -99,16 +111,16 @@ export class WindowsOcrWorker {
    * Recognize the text lines of one image.
    * @param path - the image file on this machine.
    * @param signal - stops waiting for this image; the worker finishes it in the background.
-   * @returns the recognized lines in reading order.
+   * @returns the image size and the recognized lines in reading order, each with its box.
    * @throws when the image cannot be read, Windows has no OCR language, the worker fails, or the time runs out.
    */
-  recognize(path: string, signal?: AbortSignal): Promise<string[]> {
+  recognize(path: string, signal?: AbortSignal): Promise<OcrPage> {
     if (this.disposed) return Promise.reject(new Error('local OCR has stopped'))
     signal?.throwIfAborted()
     const running = this.running ?? this.launch()
     if (this.idle !== undefined) clearTimeout(this.idle)
     const id = this.nextId++
-    return new Promise<string[]>((resolve, reject) => {
+    return new Promise<OcrPage>((resolve, reject) => {
       let settled = false
       const finish = (action: () => void): void => {
         if (settled) return
@@ -125,8 +137,8 @@ export class WindowsOcrWorker {
       const onAbort = (): void => { finish(() => { reject(signal?.reason instanceof Error ? signal.reason : new Error('aborted')) }) }
       signal?.addEventListener('abort', onAbort, { once: true })
       running.queue.push({
-        id, lines: [],
-        resolve: (lines) => { finish(() => { resolve(lines) }); this.armIdle(running) },
+        id, lines: [], width: 0, height: 0,
+        resolve: (page) => { finish(() => { resolve(page) }); this.armIdle(running) },
         reject: (error) => { finish(() => { reject(error) }); this.armIdle(running) },
       })
       running.process.stdin.write(`${String(id)} ${Buffer.from(path, 'utf8').toString('base64')}\n`)
@@ -167,14 +179,23 @@ export class WindowsOcrWorker {
       newline = running.buffer.indexOf('\n')
       const current = running.queue[0]
       if (current === undefined) continue
-      if (line.startsWith('L ')) {
-        current.lines.push(line.slice(2))
+      const size = /^S (\d+) (\d+)$/u.exec(line)
+      if (size !== null) {
+        current.width = Number(size[1])
+        current.height = Number(size[2])
+        continue
+      }
+      const text = /^L (-?\d+) (-?\d+) (\d+) (\d+) (.*)$/u.exec(line)
+      if (text !== null) {
+        current.lines.push({
+          x: Number(text[1]), y: Number(text[2]), width: Number(text[3]), height: Number(text[4]), text: text[5] ?? '',
+        })
         continue
       }
       const end = /^E (\d+) (ok|fail)(?: (.*))?$/u.exec(line)
       if (end === null || Number(end[1]) !== current.id) continue
       running.queue.shift()
-      if (end[2] === 'ok') current.resolve(current.lines)
+      if (end[2] === 'ok') current.resolve({ width: current.width, height: current.height, lines: current.lines })
       else current.reject(new Error(end[3] ?? 'text recognition failed'))
     }
   }

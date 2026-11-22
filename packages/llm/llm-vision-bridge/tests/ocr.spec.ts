@@ -8,7 +8,7 @@ import { brandString } from '@hackdevcode/dsh-brand'
 import type { GenerateOptions, StreamChunk } from '@hackdevcode/dsh-llm'
 import type { Config } from '../src/index.ts'
 import { OCR_EMPTY, OCR_INTRO, VisionDescriber, type LocalReader } from '../src/describer.ts'
-import { MAX_OCR_CHARS, recognizeText, WINDOWS_OCR_SCRIPT, type RunProgram } from '../src/ocr.ts'
+import { formatPage, MAX_OCR_CHARS, parseTesseractTsv, recognizeText, WINDOWS_OCR_SCRIPT, type RunProgram } from '../src/ocr.ts'
 
 const image: ImageAttachmentRef = {
   attachmentId: brandString<AttachmentId>(`sha256:${'d'.repeat(64)}`),
@@ -30,11 +30,13 @@ describe('recognizeText', () => {
     expect(WINDOWS_OCR_SCRIPT).not.toContain('dialog.png')
   })
 
-  it('reads with tesseract elsewhere, and treats a missing tesseract as no OCR', async () => {
+  it('reads with tesseract elsewhere, with the image size and where each line is, and treats a missing tesseract as no OCR', async () => {
     const seen: string[] = []
-    const run: RunProgram = (file, args) => { seen.push([file, ...args].join(' ')); return Promise.resolve('Hello\n') }
-    expect(await recognizeText('/tmp/a.png', undefined, 'linux', run)).toBe('Hello')
-    expect(seen).toEqual(['tesseract /tmp/a.png -'])
+    const run: RunProgram = (file, args) => { seen.push([file, ...args].join(' ')); return Promise.resolve(DIALOG_TSV) }
+    expect(await recognizeText('/tmp/a.png', undefined, 'linux', run)).toBe(
+      '900x600 px; each line with the part of the image it is in:\n[top-left] Save changes?\n[bottom-right] Yes No',
+    )
+    expect(seen).toEqual(['tesseract /tmp/a.png - tsv'])
     const missing: RunProgram = () => Promise.reject(Object.assign(new Error('spawn tesseract ENOENT'), { code: 'ENOENT' }))
     expect(await recognizeText('/tmp/a.png', undefined, 'linux', missing)).toBeUndefined()
   })
@@ -42,10 +44,42 @@ describe('recognizeText', () => {
   it('reports an OCR failure and keeps the text within its bound', async () => {
     const failing: RunProgram = () => Promise.reject(new Error('Windows has no text recognition language'))
     await expect(recognizeText('C:\\a.png', undefined, 'win32', failing)).rejects.toThrow('no text recognition language')
-    const long: RunProgram = () => Promise.resolve('x'.repeat(MAX_OCR_CHARS + 50))
+    const long: RunProgram = () => Promise.resolve(tsv(900, 600, [[1, 10, 10, 'x'.repeat(MAX_OCR_CHARS + 50)]]))
     expect(await recognizeText('/a.png', undefined, 'linux', long)).toHaveLength(MAX_OCR_CHARS)
-    const empty: RunProgram = () => Promise.resolve('\n \n')
+    const empty: RunProgram = () => Promise.resolve(tsv(900, 600, []))
     expect(await recognizeText('/a.png', undefined, 'linux', empty)).toBe('')
+  })
+})
+
+/** Tesseract TSV for a page and its words: `[line, left, top, text]`, each word 80x30 px. */
+function tsv(width: number, height: number, words: readonly (readonly [number, number, number, string])[]): string {
+  const header = 'level\tpage_num\tblock_num\tpar_num\tline_num\tword_num\tleft\ttop\twidth\theight\tconf\ttext'
+  const page = `1\t1\t0\t0\t0\t0\t0\t0\t${String(width)}\t${String(height)}\t-1\t`
+  const rows = words.map(([line, left, top, text], index) =>
+    `5\t1\t1\t1\t${String(line)}\t${String(index + 1)}\t${String(left)}\t${String(top)}\t80\t30\t95\t${text}`)
+  return [header, page, ...rows, ''].join('\n')
+}
+
+const DIALOG_TSV = tsv(900, 600, [[1, 20, 20, 'Save'], [1, 110, 20, 'changes?'], [2, 700, 540, 'Yes'], [2, 790, 540, 'No']])
+
+describe('formatPage', () => {
+  it('names the part of the image each line is in, with the image size first', () => {
+    const line = (text: string, x: number, y: number) => ({ text, x, y, width: 60, height: 20 })
+    expect(formatPage({
+      width: 300, height: 300,
+      lines: [line('Title', 120, 10), line('Body', 120, 140), line('Menu', 10, 140), line('  ', 0, 0), line('OK', 230, 270)],
+    })).toBe('300x300 px; each line with the part of the image it is in:\n[top] Title\n[centre] Body\n[left] Menu\n[bottom-right] OK')
+    expect(formatPage({ width: 300, height: 300, lines: [] })).toBe('')
+  })
+
+  it('groups tesseract words into lines whose box covers their words', () => {
+    expect(parseTesseractTsv(DIALOG_TSV)).toEqual({
+      width: 900, height: 600,
+      lines: [
+        { text: 'Save changes?', x: 20, y: 20, width: 170, height: 30 },
+        { text: 'Yes No', x: 700, y: 540, width: 170, height: 30 },
+      ],
+    })
   })
 })
 

@@ -25,7 +25,7 @@ export const DESCRIPTION_PROMPT = [
 
 /** What a text-only model is told before text read locally from an image. */
 export const OCR_INTRO = 'No vision model could describe this image, so its text was read on this computer with OCR. '
-  + 'Only the text is known, not the layout, pictures or colours:'
+  + 'Only the text and roughly where it is are known, not the pictures or colours:'
 
 /** What a text-only model is told when local OCR found nothing to read. */
 export const OCR_EMPTY = 'No vision model could describe this image, and OCR on this computer found no readable text in it.'

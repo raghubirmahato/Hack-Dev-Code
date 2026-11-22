@@ -94,21 +94,24 @@ Descriptions are kept per attachment, so later requests of a conversation repeat
 
 #### What the model sees
 
-When no vision route works, the block holds the image's text read on this computer, labelled so the model knows only the words are known. When OCR finds no text the model is told so; with no OCR either it sees the existing placeholder, `[image omitted because this model accepts text only; attachment sha256:1a2b3c4d]`.
+When no vision route works, the block holds the image's text read on this computer, labelled so the model knows only the words and roughly where they are are known: the image size, then each line with the part of the image it is in (a three-by-three grid: `top-left`, `top`, `top-right`, `left`, `centre`, `right`, `bottom-left`, `bottom`, `bottom-right`). The positions come from the reused Windows OCR process and from tesseract's TSV output. When OCR finds no text the model is told so; with no OCR either it sees the existing placeholder, `[image omitted because this model accepts text only; attachment sha256:1a2b3c4d]`.
 
 ##### OCR text
 
 ```markdown
 [image sha256:1a2b3c4d, 1280x800, described for this text-only model]
-No vision model could describe this image, so its text was read on this computer with OCR. Only the text is known, not the layout, pictures or colours:
-Save changes?
-Yes No
+No vision model could describe this image, so its text was read on this computer with OCR. Only the text and roughly where it is are known, not the pictures or colours:
+1280x800 px; each line with the part of the image it is in:
+[top-left] Save changes to report.docx?
+[centre] Your changes will be lost if you do not save them.
+[bottom-right] Save
+[bottom-right] Cancel
 [end of image description]
 ```
 
 #### Token effect
 
-No model call: OCR runs locally. The text is bounded to 8000 characters per image.
+No model call: OCR runs locally. The text, with the size line and a region label of a few tokens per line, is bounded to 8000 characters per image.
 
 #### KV Cache effect
 
@@ -118,7 +121,7 @@ OCR of the same file gives the same text, and the result is kept per attachment 
 
 <a id="known-limitations-and-deferred-work"></a>
 
-- **OCR is text only** — without a vision model the model learns an image's words, not its layout, pictures or colours.
+- **OCR gives words and rough positions only** — without a vision model the model learns an image's words and which ninth of the image each line is in, not its pictures, colours, or the state of controls.
 - **tesseract is optional on Linux and macOS** — without it and without a vision model, images stay placeholders.
 - **Admission does not know whether a description will succeed** — while this plugin is mounted every image is admitted for a text-only route; when no vision route answers and OCR is off or reads nothing useful, the model receives the placeholder or the OCR note instead.
 - **Kept descriptions are never pruned** — each kept description is one small file (usually under 2 KB) in `descriptionDir`; deleting the directory only costs fresh descriptions.

@@ -20,11 +20,12 @@ text models and most local models cannot work from what is on screen.
    every later request in the conversation sends the same text and the provider's prompt cache keeps working.
    Done when a text-only model answers questions about a pasted image and a desktop screenshot, and the unit tests
    cover selection, caching, failure fallback and recursion safety.
-2. **Local fallback without a vision model (text done; verified on Windows and Kali).** When no vision route works, the
+2. **Local fallback without a vision model (done; verified on Windows and Kali).** When no vision route works, the
    describer still reads the image locally: Windows OCR (`Windows.Media.Ocr`, no install), `tesseract` on Linux and
-   macOS when present. The model then gets the text on screen, which is most of what desktop work needs. Done when a
-   text-only setup with no vision model reads a screenshot's text on Windows and on Kali. Still open *(report)*: the
-   size and dominant layout facts this item first promised are not produced; `ocr.ts` returns the recognized lines only.
+   macOS when present. The model gets the image size and each line of text with the part of the image it is in
+   (`top-left` … `bottom-right`), which is most of what desktop work needs. Done: a text-only setup with no vision
+   model reads a screenshot's text on Windows and on Kali; the layout labels were added after the report found them
+   missing.
 3. **Video understanding (done with FFmpeg; the browser-decoder fallback is deferred).** A `read_video` tool
    ([tool-video](../packages/media/tool-video/README.md)) samples a video file into keyframes at scene changes plus
    regular samples, stores them as image attachments, and returns them with timestamps; on a text-only model the bridge

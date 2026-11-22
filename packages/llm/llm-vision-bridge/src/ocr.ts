@@ -55,9 +55,91 @@ export const WINDOWS_OCR_SCRIPT = [
   String.raw`foreach ($line in $result.Lines) { $line.Text }`,
 ].join('\n')
 
+/** One recognized line and its box in image pixels. */
+export interface OcrLine {
+  readonly text: string
+  readonly x: number
+  readonly y: number
+  readonly width: number
+  readonly height: number
+}
+
+/** What OCR found in one image: its size and its lines in reading order. */
+export interface OcrPage {
+  readonly width: number
+  readonly height: number
+  readonly lines: readonly OcrLine[]
+}
+
 /** Recognizes the text lines of an image through a reused process. */
 export interface LineRecognizer {
-  recognize(path: string, signal?: AbortSignal): Promise<string[]>
+  recognize(path: string, signal?: AbortSignal): Promise<OcrPage>
+}
+
+/** Where a box's centre falls in a three-by-three grid over the image. */
+function region(line: OcrLine, page: OcrPage): string {
+  const column = ['left', '', 'right'][Math.min(2, Math.floor((line.x + line.width / 2) * 3 / Math.max(page.width, 1)))] ?? ''
+  const row = ['top', '', 'bottom'][Math.min(2, Math.floor((line.y + line.height / 2) * 3 / Math.max(page.height, 1)))] ?? ''
+  return row === '' && column === '' ? 'centre' : [row, column].filter(part => part !== '').join('-')
+}
+
+/**
+ * Render a recognized page for the model: the image size, then each line with the part of the image it is in, so a
+ * text-only model can tell a title from a button in a corner.
+ * @param page - what OCR found.
+ * @returns the text, empty when no line has text.
+ */
+export function formatPage(page: OcrPage): string {
+  const lines = page.lines
+    .map(line => ({ ...line, text: line.text.replace(/\s+/gu, ' ').trim() }))
+    .filter(line => line.text !== '')
+  if (lines.length === 0) return ''
+  const body = lines.map(line => `[${region(line, page)}] ${line.text}`).join('\n')
+  return `${String(page.width)}x${String(page.height)} px; each line with the part of the image it is in:\n${body}`
+}
+
+/**
+ * Read tesseract's TSV output into lines: words are grouped by block, paragraph and line, and each line's box covers
+ * its words. The page row gives the image size.
+ * @param tsv - the output of `tesseract <image> - tsv`.
+ * @returns the page.
+ */
+export function parseTesseractTsv(tsv: string): OcrPage {
+  let width = 0
+  let height = 0
+  const lines = new Map<string, { words: string[]; x1: number; y1: number; x2: number; y2: number }>()
+  for (const row of tsv.split(/\r?\n/u).slice(1)) {
+    const cells = row.split('\t')
+    if (cells.length < 12) continue
+    const [level, , block, paragraph, line, , left, top, w, h, , ...rest] = cells
+    const numbers = [left, top, w, h].map(Number)
+    const [x, y, boxWidth, boxHeight] = numbers as [number, number, number, number]
+    if (numbers.some(value => !Number.isFinite(value))) continue
+    if (level === '1') {
+      width = boxWidth
+      height = boxHeight
+      continue
+    }
+    const text = rest.join('\t').trim()
+    if (level !== '5' || text === '') continue
+    const key = `${String(block)}.${String(paragraph)}.${String(line)}`
+    const entry = lines.get(key)
+    if (entry === undefined) {
+      lines.set(key, { words: [text], x1: x, y1: y, x2: x + boxWidth, y2: y + boxHeight })
+      continue
+    }
+    entry.words.push(text)
+    entry.x1 = Math.min(entry.x1, x)
+    entry.y1 = Math.min(entry.y1, y)
+    entry.x2 = Math.max(entry.x2, x + boxWidth)
+    entry.y2 = Math.max(entry.y2, y + boxHeight)
+  }
+  return {
+    width, height,
+    lines: [...lines.values()].map(entry => ({
+      text: entry.words.join(' '), x: entry.x1, y: entry.y1, width: entry.x2 - entry.x1, height: entry.y2 - entry.y1,
+    })),
+  }
 }
 
 /** Run a program with a bound on its time, hidden from the desktop. */
@@ -77,26 +159,27 @@ const runProgram: RunProgram = async (file, args, options) => {
  * @param platform - the operating system, for tests.
  * @param run - runs the OCR program, for tests.
  * @param windows - a reused Windows OCR process; without it each Windows recognition starts its own PowerShell.
- * @returns the recognized lines (an empty string when there is no text), or undefined when this machine has no OCR.
+ * @returns the recognized text (with the image size and where each line is, when the engine reports positions; an
+ *   empty string when there is no text), or undefined when this machine has no OCR.
  * @throws when the OCR program fails for another reason than being absent.
  */
 export async function recognizeText(
   path: string, signal?: AbortSignal, platform: NodeJS.Platform = process.platform, run: RunProgram = runProgram,
   windows?: LineRecognizer,
 ): Promise<string | undefined> {
-  let output: string
+  let text: string
   try {
-    if (platform === 'win32' && windows !== undefined) output = (await windows.recognize(path, signal)).join('\n')
+    if (platform === 'win32' && windows !== undefined) text = formatPage(await windows.recognize(path, signal))
     else if (platform === 'win32') {
-      output = await run('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', WINDOWS_OCR_SCRIPT], {
+      const output = await run('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', WINDOWS_OCR_SCRIPT], {
         env: { ...process.env, HACKDEV_OCR_IMAGE: path }, ...signal === undefined ? {} : { signal },
       })
-    } else output = await run('tesseract', [path, '-'], signal === undefined ? {} : { signal })
+      text = output.split(/\r?\n/u).map(line => line.replace(/\s+/gu, ' ').trim()).filter(line => line !== '').join('\n')
+    } else text = formatPage(parseTesseractTsv(await run('tesseract', [path, '-', 'tsv'], signal === undefined ? {} : { signal })))
   } catch (error) {
     // tesseract is optional on Linux and macOS: its absence means no local OCR, not a failure.
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') return undefined
     throw error
   }
-  const lines = output.split(/\r?\n/u).map(line => line.replace(/\s+/gu, ' ').trim()).filter(line => line !== '')
-  return lines.join('\n').slice(0, MAX_OCR_CHARS)
+  return text.slice(0, MAX_OCR_CHARS)
 }
