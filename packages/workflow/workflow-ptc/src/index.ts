@@ -35,7 +35,7 @@ export type {
 export interface Config {
   /** The `ctx.subagents` provider children run on (default `spawn`). */
   provider?: string
-  /** Concurrent `agent()` ceiling; `0` (the default) auto-resolves to `min(16, max(1, cores - 2))`. */
+  /** Concurrent `agent()` ceiling; `0` (the default) auto-resolves to `min(16, max(1, cores - 2))`, capped at the subagent limit. */
   maxConcurrentAgents?: number
   /** Total `agent()` calls one run may start — the runaway-loop backstop (default 1000). */
   maxTotalAgents?: number
@@ -141,8 +141,10 @@ class PtcWorkflowEngine extends WorkflowEngine {
     const id = brandString<WorkflowRunId>(randomUUID())
     const info: WorkflowRunInfo = { id, meta }
     const limits: WorkerLimits = {
+      // The subagent tree refuses children past its live limit instead of queueing them, so the automatic ceiling
+      // stays within it; the workflow's own queue then holds the rest until a child finishes.
       maxConcurrentAgents: this.config.maxConcurrentAgents === 0
-        ? Math.min(16, Math.max(1, availableParallelism() - 2))
+        ? Math.min(16, Math.max(1, availableParallelism() - 2), this.ctx.subagents.maxActiveSubagents())
         : this.config.maxConcurrentAgents,
       maxTotalAgents,
       maxItemsPerCall: this.config.maxItemsPerCall,

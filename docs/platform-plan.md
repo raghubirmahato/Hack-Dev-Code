@@ -86,14 +86,19 @@ text models and most local models cannot work from what is on screen.
 22. **Local models: no tag leaks, full context.** `llm-pi-ai` strips `<think>` only when a text block ends, after the
     raw tags were already streamed; `readGemmaValue` does not accept ordinary JSON strings; Ollama's automatic context
     is capped at 32,768 tokens even for models that support more. Owner: Antigravity.
-23. **Large reads spill.** `spill-policy` skips the `read` tool, so a large file read stays inline until compaction.
-    Apply a higher threshold to `read` instead of skipping it.
-24. **Subagent queue instead of failure.** The subagent pool throws `ACTIVATION_LIMIT_REACHED` at its limit while
-    workflows allow more concurrent agents. Queue the request and start it when a slot frees.
-25. **Read-only mission roles cannot run shells.** `hackdev` read-only roles refuse `write` and `edit` only; `bash`
-    and `pwsh` can still change files. Refuse mutating shells for those roles, or run them under a read-only policy.
-26. **Cross-session search on disk.** `session-query-sqlite` runs in memory with `openAt: never` in the base bundle,
-    so past sessions are not searchable. Use a file in the Hack Dev Code home, opened on first search.
+23. **Large reads spill (not needed).** `spill-policy` skips the `read` tool, but `read` caps itself at 2,000 lines and
+    50 KB and pages with `offset` and `limit`; spilling it would only point the model at a file to read again.
+24. **Workflows stay within the subagent limit (done).** The subagent tree refuses children past `maxActiveSubagents`
+    (8) while workflows started up to 16 at once on machines with 11 or more cores, so later `agent()` calls failed
+    with `ACTIVATION_LIMIT_REACHED`. The automatic workflow concurrency is now capped at that limit and the workflow
+    queues the rest. Queueing inside the pool itself is not done: resident children hold their slots while idle, so a
+    queue there could wait forever. Done: a workflow test with a limit of 2 starts four agents two at a time.
+25. **Read-only mission roles cannot run shells (deferred).** `hackdev` read-only roles refuse `write` and `edit`
+    only; `bash` and `pwsh` can still change files. The fact-checker and the worktree manager must run commands, so a
+    real fix needs a read-only sandbox policy for those roles, and sandboxing is out of scope for now.
+26. **Cross-session search on disk (deferred).** `session-query-sqlite` runs in memory with `openAt: never` in the base
+    bundle by upstream choice, so past sessions are searched by title only. Turning content search on (a file in the
+    Hack Dev Code home, opened on first search) needs a measurement of first-search indexing time on large histories.
 
 Also confirmed but not planned here: `web_fetch` does not block private, loopback or cloud-metadata addresses (left
 open on purpose for local development and authorized testing; to become an opt-in policy), and the language-server
@@ -102,5 +107,5 @@ and SSH packages are not mounted in any shipped bundle.
 ## Order of work
 
 Track A items 1, 2 and 5 first, because they unlock every text-only model for screenshots and images; then Track B
-item 8, which builds on them, alongside Track D items 23 to 26; then the stability items, which are independent and
+item 8, which builds on them; then the stability items, which are independent and
 can run alongside. Track D items 21 and 22 are worked in parallel by Antigravity.

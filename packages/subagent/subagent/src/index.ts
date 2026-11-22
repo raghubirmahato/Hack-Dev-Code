@@ -245,6 +245,15 @@ export class SubagentRuntime extends TypertRemoteService {
   }
 
   /**
+   * The most children one subagent tree may have live at once under the current user setting; starting one more
+   * fails with `ACTIVATION_LIMIT_REACHED`. Callers that start children in parallel keep their concurrency within it.
+   * @returns the configured `maxActiveSubagents`.
+   */
+  maxActiveSubagents(): number {
+    return this.config.maxActiveSubagents.get()
+  }
+
+  /**
    * Start a local child under its reserved identity.
    * @param spec - local task, reserved child id, and result recipient.
    * @returns activation with its accepted initial message id.

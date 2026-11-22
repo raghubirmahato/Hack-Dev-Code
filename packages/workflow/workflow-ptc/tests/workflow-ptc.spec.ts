@@ -369,6 +369,26 @@ describe('dsh-workflow-ptc', { timeout: 120_000 }, () => {
       })
     })
 
+    it('keeps the automatic concurrency within the subagent live limit and queues the rest', async () => {
+      const { ctx, parent, provider } = await setup({ manual: true, config: { maxConcurrentAgents: 0 } })
+      // The subagent tree refuses children past this limit, so the workflow must not start more at once.
+      vi.spyOn(ctx.subagents, 'maxActiveSubagents').mockReturnValue(2)
+      const handle = ctx.workflowEngine.start({
+        ...scripted("return await parallel(['a', 'b', 'c', 'd'].map(name => () => agent(name)))"), parent,
+      })
+      try {
+        await waitFor(() => { expect(provider.runs.length).toBe(2) })
+        await new Promise(resolve => setTimeout(resolve, 50))
+        expect(provider.runs.length).toBe(2)
+        provider.runs[0]!.settle(text('one'))
+        await waitFor(() => { expect(provider.runs.length).toBe(3) })
+        for (const run of provider.runs.slice(1)) run.settle(text('more'))
+        await waitFor(() => { expect(provider.runs.length).toBe(4) })
+        provider.runs[3]!.settle(text('last'))
+        expect((await handle.result).stopReason).toBe('completed')
+      } finally { await handle.dispose() }
+    })
+
     it('waits for async provider start before announcing a result that settled early', async () => {
       const { ctx, parent, provider } = await setup({ manual: true, deferStart: true })
       const order: string[] = []

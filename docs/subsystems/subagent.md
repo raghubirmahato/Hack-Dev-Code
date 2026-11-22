@@ -447,6 +447,13 @@ Named provider registry with managed activations, durable discovery, and local c
 resolveMaxDepth(configured?: number | 'provider-managed'): number | undefined
 
 /**
+ * The most children one subagent tree may have live at once under the current user setting; starting one more
+ * fails with `ACTIVATION_LIMIT_REACHED`. Callers that start children in parallel keep their concurrency within it.
+ * @returns the configured `maxActiveSubagents`.
+ */
+maxActiveSubagents(): number
+
+/**
  * Start a local child under its reserved identity.
  * @param spec - local task, reserved child id, and result recipient.
  * @returns activation with its accepted initial message id.
