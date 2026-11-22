@@ -4951,10 +4951,10 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
       },
       {
         signature: 'restore(sessionId: SessionId, cwd: string, afterTurn: number, signal: AbortSignal): Promise<WorkspaceRestore>',
-        description: 'Put the workspace\'s files back to how they were right after a turn, undoing the changes of every later recorded turn: files written since are restored, files created since are removed, ignored files are left alone. Works from durable checkpoints, so it also serves a Session that has ended; it needs git and a git repository.',
+        description: 'Put the workspace\'s files back to how they were right after a turn, undoing the changes of every later recorded turn: files written since are restored, files created since are removed, ignored files are left alone. Works from durable checkpoints, so it also serves a Session that has ended. In a git repository it restores the turn-start snapshot and needs git; outside one it puts back the files the file tools changed (not files changed by shell commands) from copies of their earlier content.',
         parameters: [{ name: 'sessionId', description: 'the Session whose turns are undone.' }, { name: 'cwd', description: 'its working directory.' }, { name: 'afterTurn', description: 'the last turn to keep; 0 undoes every recorded turn.' }, { name: 'signal', description: 'cancels the git commands.' }],
         returns: 'what changed, empty when no recorded turn changed files after that point.',
-        throws: ['when git is unavailable, the directory is no longer a repository, or a git command fails.'],
+        throws: ['when a repository turn needs git that is unavailable, the directory is no longer a repository, a git command fails, or a kept file cannot be written back.'],
       },
       {
         signature: 'inherit(fromSessionId: SessionId, toSessionId: SessionId, cwd: string, throughTurn: number): Promise<void>',
@@ -11231,7 +11231,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'WorkspaceRestore',
-    declaration: 'export interface WorkspaceRestore {\n    restored: string[];\n    removed: string[];\n    backup?: string;\n}',
+    declaration: 'export interface WorkspaceRestore {\n    restored: string[];\n    removed: string[];\n    backup?: string;\n    skipped?: string[];\n}',
   },
   {
     name: 'WorkspaceUnarchiveSessionRequest',

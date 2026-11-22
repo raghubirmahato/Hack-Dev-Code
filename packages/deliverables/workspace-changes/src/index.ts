@@ -6,7 +6,8 @@
  * announced by a `workspace/changes` Session event that carries only the turn
  * number; summaries and comparisons are served through the `workspaceChanges`
  * service until the Session is disposed. Outside a git repository, or without
- * git, the summary lists file-tool edits only.
+ * git, the summary lists file-tool edits only, and undo puts those files back
+ * from copies of their earlier content.
  */
 import { homedir, tmpdir } from 'node:os'
 import type { Context } from '@hackdevcode/cordis'
@@ -18,10 +19,11 @@ import type {} from '@hackdevcode/dsh-tools'
 import type { FsTarget } from '@hackdevcode/dsh-fs'
 import { join } from 'node:path'
 import { resolveDshHome } from '@hackdevcode/dsh-home-paths'
-import { checkpointDir, copyCheckpoints, readCheckpoints, rewindTarget } from './checkpoints.ts'
+import { realpath } from 'node:fs/promises'
+import { checkpointDir, copyCheckpoints, readCheckpoints, restoreFiles, rewindFiles, rewindTarget } from './checkpoints.ts'
 import { GitRunner, locateGitWorkspace, restoreTree } from './git.ts'
 import { TurnRecorder } from './recorder.ts'
-import type { WorkspaceChanges } from './types.ts'
+import type { WorkspaceChanges, WorkspaceRestore } from './types.ts'
 
 export type {
   WorkspaceChangedFile, WorkspaceChanges, WorkspaceRestore, WorkspaceChangesSummary, WorkspaceDiffHunk, WorkspaceFileDiff,
@@ -128,14 +130,29 @@ export function apply(ctx: Context, config: Config): void {
     diff: (sessionId, seq, index, signal) => byId.get(sessionId)?.diff(seq, index, signal) ?? Promise.resolve(undefined),
     restore: async (sessionId, cwd, afterTurn, signal) => {
       const directory = await checkpointDir(storeRoot, cwd)
-      const target = rewindTarget(await readCheckpoints(directory, sessionId), afterTurn)
-      if (target === undefined) return { restored: [], removed: [] }
-      const git = await gitRunner()
-      if (git === null) throw new Error('putting files back needs git, which is not available on this Host')
-      const workspace = await locateGitWorkspace(git, cwd, () => Promise.resolve(directory), signal)
-      if (workspace === null) throw new Error(`${cwd} is no longer inside a git repository`)
-      const outcome = await restoreTree(git, workspace, target, signal)
-      return { restored: outcome.restored, removed: outcome.removed, backup: outcome.backup }
+      const checkpoints = await readCheckpoints(directory, sessionId)
+      const target = rewindTarget(checkpoints, afterTurn)
+      const files = rewindFiles(checkpoints, afterTurn)
+      const outcome: WorkspaceRestore = { restored: [], removed: [] }
+      if (target !== undefined) {
+        const git = await gitRunner()
+        if (git === null) throw new Error('putting files back needs git, which is not available on this Host')
+        const workspace = await locateGitWorkspace(git, cwd, () => Promise.resolve(directory), signal)
+        if (workspace === null) throw new Error(`${cwd} is no longer inside a git repository`)
+        const tree = await restoreTree(git, workspace, target, signal)
+        outcome.restored.push(...tree.restored)
+        outcome.removed.push(...tree.removed)
+        outcome.backup = tree.backup
+      }
+      if (files.size > 0) {
+        signal.throwIfAborted()
+        // Turns recorded outside a repository kept each changed file's earlier content instead of a snapshot.
+        const kept = await restoreFiles(directory, await realpath(cwd), files)
+        outcome.restored.push(...kept.restored)
+        outcome.removed.push(...kept.removed)
+        if (kept.skipped.length > 0) outcome.skipped = kept.skipped
+      }
+      return outcome
     },
     inherit: async (fromSessionId, toSessionId, cwd, throughTurn) => {
       await copyCheckpoints(await checkpointDir(storeRoot, cwd), fromSessionId, toSessionId, throughTurn)

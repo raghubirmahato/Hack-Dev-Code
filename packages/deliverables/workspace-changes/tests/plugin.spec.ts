@@ -578,6 +578,46 @@ describe('putting the workspace files back', () => {
     // The work tree's content now matches the commit again (the listing ignores line-ending conversion).
     expect(git(cwd, 'diff', '--stat')).toBe('')
   })
+
+  it('puts back the files the file tools changed outside a git repository', async () => {
+    const cwd = await realpath(await scratchDir('dsh-workspace-changes-plain-', cleanups))
+    await writeFile(join(cwd, 'notes.txt'), 'original\n')
+    await writeFile(join(cwd, 'big.txt'), 'b'.repeat(64))
+    const { ctx } = await boot({ maxFileBytes: 32 })
+    const session = ctx.sessions.create(SessionId('plain-rewind'), { meta: { cwd } })
+    // Turn 1 edits notes.txt; turn 2 edits it again, creates src/new.txt and rewrites the oversized big.txt.
+    startTurn(session, 1)
+    await settle(ctx, session)
+    await mutate(ctx, session, 1, 'write', { file_path: 'notes.txt', content: 'turn one\n' }, 'notes.txt', () => writeFile(join(cwd, 'notes.txt'), 'turn one\n'))
+    endTurn(session, 1)
+    await settle(ctx, session)
+    startTurn(session, 2)
+    await settle(ctx, session)
+    await mutate(ctx, session, 2, 'write', { file_path: 'notes.txt', content: 'turn two\n' }, 'notes.txt', () => writeFile(join(cwd, 'notes.txt'), 'turn two\n'))
+    await mutate(ctx, session, 2, 'write', { file_path: 'src/new.txt', content: 'new\n' }, 'src/new.txt', async () => {
+      await mkdir(join(cwd, 'src'), { recursive: true })
+      await writeFile(join(cwd, 'src', 'new.txt'), 'new\n')
+    })
+    await mutate(ctx, session, 2, 'write', { file_path: 'big.txt', content: 'c' }, 'big.txt', () => writeFile(join(cwd, 'big.txt'), 'c'.repeat(64)))
+    endTurn(session, 2)
+    await settle(ctx, session)
+    ctx.emit('session/disposed', session)
+
+    const kept = await ctx.workspaceChanges.restore(session.id, cwd, 1, signal)
+    expect(kept).toEqual({ restored: ['notes.txt'], removed: ['src/new.txt'], skipped: ['big.txt'] })
+    expect(await readText(join(cwd, 'notes.txt'))).toBe('turn one\n')
+    await expect(stat(join(cwd, 'src', 'new.txt'))).rejects.toThrow()
+    // A file too large to keep stays as it is.
+    expect(await readText(join(cwd, 'big.txt'))).toBe('c'.repeat(64))
+    // Undoing to the same point again finds nothing left to change.
+    expect(await ctx.workspaceChanges.restore(session.id, cwd, 1, signal)).toEqual({ restored: [], removed: [], skipped: ['big.txt'] })
+
+    // A continuing Session inherits the kept turn and can undo it back to the original content.
+    await ctx.workspaceChanges.inherit(session.id, SessionId('plain-rewind-child'), cwd, 1)
+    expect(await ctx.workspaceChanges.restore(SessionId('plain-rewind-child'), cwd, 0, signal)).toEqual({ restored: ['notes.txt'], removed: [] })
+    expect(await readText(join(cwd, 'notes.txt'))).toBe('original\n')
+    expect(await ctx.workspaceChanges.restore(session.id, cwd, 2, signal)).toEqual({ restored: [], removed: [] })
+  })
 })
 
 async function readText(path: string): Promise<string> {

@@ -8,7 +8,7 @@ import { compareText } from './compare.ts'
 import {
   blobText, diffTrees, gitlinkPaths, ignoredPaths, locateGitWorkspace, snapshotTree, treeBlob, type GitRunner, type GitWorkspace,
 } from './git.ts'
-import { appendCheckpoint, checkpointDir } from './checkpoints.ts'
+import { appendCheckpoint, checkpointDir, keepFileCopy, OVERSIZED_BEFORE, type FilesCheckpoint } from './checkpoints.ts'
 import { canonicalPath, compareDisplay, displayPathOf, durablePathOf, isInside, isTemporaryPath, temporaryRoots, toPosix } from './paths.ts'
 import type { WorkspaceChangedFile, WorkspaceChangesSummary, WorkspaceFileDiff } from './types.ts'
 
@@ -109,7 +109,8 @@ const OVERSIZED = Symbol('oversized')
  * with the summaries. Tool execution waits for pending work so a snapshot or
  * capture never races a mutation. A working directory outside any repository,
  * or a Host without git, gets no snapshot; its summary lists the files the file
- * tools changed.
+ * tools changed, and with durable checkpoints their earlier content is kept so
+ * an undo can put them back.
  */
 export class TurnRecorder {
   private chain: Promise<void> = Promise.resolve()
@@ -347,6 +348,8 @@ export class TurnRecorder {
     const uncoveredInWorkspace = baseline === null
       ? new Set(inWorkspace.map(workTreePath))
       : await ignoredPaths(baseline.git, baseline.workspace, inWorkspace.map(workTreePath), signal)
+    // Outside a repository, the earlier content of each changed workspace file is what an undo puts back.
+    const undoable: { absolute: string; before: Capture }[] = []
     for (const absolute of captured) {
       // Outside the workspace, scratch files under a temporary root stay out.
       const uncovered = isInside(root, absolute)
@@ -357,6 +360,7 @@ export class TurnRecorder {
       const after = await captureFile(absolute, join(await this.scratchDir(), 'captures'), this.env.maxFileBytes)
       if (after === undefined || sameCapture(before, after)) continue
       listed.set(absolute, await this.compared(paths, root, absolute, before, after))
+      if (baseline === null && isInside(paths.cwd, absolute)) undoable.push({ absolute, before })
     }
     const sorted = [...listed.values()].sort((a, b) => compareDisplay(a.file, b.file))
     // An empty list after an earlier in-turn record supersedes that record.
@@ -376,9 +380,27 @@ export class TurnRecorder {
       sources: kept.map(entry => entry.sources),
     })
     state.recordedAfterSeq = event.seq
-    if (snapshot !== undefined && this.env.storeRoot !== undefined) {
+    if (this.env.storeRoot === undefined) return
+    if (snapshot !== undefined) {
       await appendCheckpoint(await this.storeDir(), this.session.id, { seq: event.seq, turn: state.turn, ...snapshot })
+    } else if (undoable.length > 0) {
+      await this.keepFiles(paths.cwd, event.seq, state.turn, undoable)
     }
+  }
+
+  /** Keep durable copies of the earlier content of files changed outside a repository and index them for an undo. */
+  private async keepFiles(
+    cwd: string, seq: number, turn: number, undoable: readonly { absolute: string; before: Capture }[],
+  ): Promise<void> {
+    const directory = await this.storeDir()
+    const files: FilesCheckpoint['files'] = []
+    for (const { absolute, before } of undoable) {
+      const path = toPosix(relative(cwd, absolute))
+      if (before.kind === 'absent') files.push({ path, before: null })
+      else if (before.kind === 'oversized') files.push({ path, before: OVERSIZED_BEFORE })
+      else files.push({ path, before: await keepFileCopy(directory, before.file) })
+    }
+    await appendCheckpoint(directory, this.session.id, { seq, turn, kind: 'files', files })
   }
 
   /**
