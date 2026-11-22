@@ -20,6 +20,8 @@ import { parseKeys } from './keys.ts'
 import type { Chord } from './keys.ts'
 import { formatMatchNote, parseControlLines, rankControlMatches, selectControlMatch } from './match.ts'
 import type { ScoredControlMatch } from './match.ts'
+import { elementRoutePlan, reResolveFromRead } from './heal.ts'
+import type { ElementRoute } from './heal.ts'
 import { assertSafeOpenTarget } from './open-target.ts'
 import { checkedExpectation, describeExpectation, waitForChange, waitForStable } from './verify.ts'
 import { ATSPI_HELPERS, atspiArgs, PORTAL_PROMPT } from './atspi.ts'
@@ -2587,18 +2589,31 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
         throw new Error(`${error instanceof Error ? error.message : String(error)}${note}`, { cause: error })
       }
     })
+  /** Alternate-route self-healing hook tried once when every primary `expect` attempt misses. */
+  interface VerifiedFallback {
+    readonly primaryLabel: string
+    readonly alternateLabel: string
+    readonly canRun?: () => boolean
+    readonly run: () => Promise<string>
+  }
   /**
    * Run an input action, then wait until its expected outcome shows from fresh state, repeating the action up to
-   * `retries` times when it does not. Only a missed outcome is repeated; an action that fails is not.
+   * `retries` times when it does not. Only a missed outcome is repeated; an action that fails is not. When a
+   * `fallback` route is supplied and every primary attempt misses, tries that alternate route once.
    * @param expectation - the outcome, or undefined to run the action once unchecked.
    * @param buttons - mouse buttons the action presses.
    * @param signal - the call's cancellation.
    * @param run - the action; it returns its own one-line result.
+   * @param fallback - optional alternate route (e.g. click <-> accessible invoke) tried once after all misses.
    * @returns the action's result followed by what was verified.
    * @throws when the outcome never shows; the action was sent, and the error says what is in front instead.
    */
   const verified = async (
-    expectation: CheckedExpectation | undefined, buttons: readonly PointerButton[], signal: AbortSignal, run: () => Promise<string>,
+    expectation: CheckedExpectation | undefined,
+    buttons: readonly PointerButton[],
+    signal: AbortSignal,
+    run: () => Promise<string>,
+    fallback?: VerifiedFallback,
   ): Promise<string> => {
     if (expectation === undefined) return guarded(buttons, signal, run)
     // The window is chosen again at every check: the action may have opened a dialog or brought another window forward.
@@ -2613,21 +2628,53 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
         throw new Error(`expect changed needs the window's text before the action, and it could not be read: ${error instanceof Error ? error.message : String(error)}`, { cause: error })
       })
       : ''
+    const checkExpectation = (): Promise<string> => expectation.kind === 'text'
+      ? waitForText(current, expectation.text, expectation.gone, expectation.timeoutMs, signal)
+      : expectation.kind === 'window'
+        ? waitForWindow(backend, expectation.title, expectation.gone, expectation.timeoutMs, signal)
+        : waitForChange(current, before, expectation.timeoutMs, signal)
+    const aborted = (): boolean => signal.aborted
     const misses: string[] = []
     for (let attempt = 0; ; attempt++) {
       const done = await guarded(buttons, signal, run)
       try {
-        const proof = expectation.kind === 'text'
-          ? await waitForText(current, expectation.text, expectation.gone, expectation.timeoutMs, signal)
-          : expectation.kind === 'window'
-            ? await waitForWindow(backend, expectation.title, expectation.gone, expectation.timeoutMs, signal)
-            : await waitForChange(current, before, expectation.timeoutMs, signal)
+        const proof = await checkExpectation()
         const tries = attempt > 0 ? ` on attempt ${String(attempt + 1)} of ${String(expectation.retries + 1)}` : ''
         return `${done}\nVerified${tries}: ${proof}`
       } catch (miss) {
-        if (signal.aborted) throw miss
+        if (aborted()) throw miss
         misses.push(`attempt ${String(attempt + 1)}: ${miss instanceof Error ? miss.message : String(miss)}`)
         if (attempt >= expectation.retries) {
+          if (fallback !== undefined && fallback.canRun?.() !== false) {
+            let altDone: string
+            try {
+              altDone = await guarded(buttons, signal, fallback.run)
+            } catch (fallbackError) {
+              if (aborted()) throw fallbackError
+              const reason = fallbackError instanceof Error ? fallbackError.message : String(fallbackError)
+              const hint = await backend.inputHint?.().catch(() => undefined)
+              throw new Error(
+                `${done}, but ${describeExpectation(expectation)} did not show via ${fallback.primaryLabel} `
+                + `(${misses.join('; ')}); could not switch to ${fallback.alternateLabel}: ${reason}. `
+                + `Check the window before repeating it.${hint === undefined ? '' : ` ${hint}`}${await observe(true, signal)}`,
+                { cause: fallbackError },
+              )
+            }
+            try {
+              const altProof = await checkExpectation()
+              return `${altDone}\nVerified after switching to ${fallback.alternateLabel}: ${altProof}`
+            } catch (altMiss) {
+              if (aborted()) throw altMiss
+              const altMissText = altMiss instanceof Error ? altMiss.message : String(altMiss)
+              const hint = await backend.inputHint?.().catch(() => undefined)
+              throw new Error(
+                `${altDone}, but ${describeExpectation(expectation)} did not show after trying both `
+                + `${fallback.primaryLabel} (${misses.join('; ')}) and ${fallback.alternateLabel} (${altMissText}). `
+                + `Both actions were sent; check the window before repeating it.${hint === undefined ? '' : ` ${hint}`}${await observe(true, signal)}`,
+                { cause: altMiss },
+              )
+            }
+          }
           const hint = await backend.inputHint?.().catch(() => undefined)
           throw new Error(`${done}, but ${describeExpectation(expectation)} did not show (${misses.join('; ')}). The action was sent; check the window before repeating it.${hint === undefined ? '' : ` ${hint}`}${await observe(true, signal)}`, { cause: miss })
         }
@@ -3245,8 +3292,7 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
       }
       const expectation = checkedExpectation(args.expect, elementRepeatable(args.action))
       const owner = ownerOf(execution)
-      const run = (): Promise<string> => elementStep(args, execution.signal, owner)
-      const done = await verified(expectation, elementButtons(args.action), execution.signal, run)
+      const done = await verifiedElement(args, expectation, execution.signal, owner)
       return { done: `${done}${await observe(args.then_read, execution.signal)}` }
     },
   }), options)
@@ -3312,8 +3358,94 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
     return `Reserved ${describeWindow(window)} for this task for ${String(lease / 1000)} s; each action renews it. Until you release it, input that would land in another app's window is refused, and other tasks cannot act in it.`
   }
 
+  /** Route taken by one `elementStep` call, used to decide if an alternate route can self-heal a missed `expect`. */
+  type ElementAttempt = { route: ElementRoute | 'ocr'; windowHandle: number }
+
+  /**
+   * Run `elementStep` under `verified`, adding one self-healing switch to the alternate route (real click <->
+   * accessible invoke) after re-reading the window when `expect` is set and the action is safe to repeat.
+   */
+  function verifiedElement(
+    args: ElementArgs,
+    expectation: CheckedExpectation | undefined,
+    signal: AbortSignal,
+    owner: string,
+  ): Promise<string> {
+    const plan = expectation === undefined ? undefined : elementRoutePlan(args.action, elementRepeatable(args.action))
+    let lastAttempt: ElementAttempt | undefined
+    const run = (): Promise<string> => elementStep(args, signal, owner, (attempt) => { lastAttempt = attempt })
+    const fallback: VerifiedFallback | undefined = plan === undefined
+      ? undefined
+      : {
+        primaryLabel: plan.primaryLabel,
+        alternateLabel: plan.alternateLabel,
+        canRun: () => lastAttempt !== undefined && lastAttempt.route === plan.primary,
+        run: () => alternateElementStep(args, plan.alternate, lastAttempt?.windowHandle, signal, owner),
+      }
+    return verified(expectation, elementButtons(args.action), signal, run, fallback)
+  }
+
+  /** Re-read the window, re-resolve the control, and attempt the alternate route (`click` or `invoke`) once. */
+  async function alternateElementStep(
+    args: ElementArgs,
+    route: ElementRoute,
+    previousHandle: number | undefined,
+    signal: AbortSignal,
+    owner: string,
+  ): Promise<string> {
+    const windows = await backend.windows()
+    const window = (previousHandle === undefined ? undefined : windows.find(candidate => candidate.handle === previousHandle))
+      ?? (args.window !== undefined || args.title !== undefined ? selectWindow(windows, args.window, args.title) : undefined)
+    if (window === undefined) throw new Error('the target window is no longer open after re-reading')
+    await admit(owner, { handle: window.handle })
+    if (window.minimized) await backend.window(window.handle, 'restore', signal)
+    let freshIndex: number
+    const hasReadSelector = args.index !== undefined
+      || (args.name ?? '').trim().length > 0
+      || (args.role ?? '').trim().length > 0
+    if (hasReadSelector) {
+      const freshRead = await backend.readText(window.handle)
+      const resolved = reResolveFromRead(freshRead, {
+        ...(args.index === undefined ? {} : { index: args.index }),
+        ...(args.name === undefined ? {} : { name: args.name }),
+        ...(args.role === undefined ? {} : { role: args.role }),
+      })
+      if (resolved.status !== 'found') throw new Error(resolved.reason)
+      freshIndex = resolved.index
+    } else if ((args.automation_id ?? '').trim().length > 0 && backend.findElements !== undefined) {
+      const found = (await backend.findElements(window.handle, { automationId: args.automation_id })).trim()
+      const candidates = parseControlLines(found.split('\n'))
+      const only = candidates[0]
+      if (only === undefined) throw new Error(`control with automation_id "${args.automation_id ?? ''}" is no longer present`)
+      if (candidates.length > 1) throw new Error(`${String(candidates.length)} controls match after re-reading; pass index`)
+      freshIndex = only.index
+    } else {
+      throw new Error('control could not be re-resolved after re-reading the window')
+    }
+    if (backend.elementPoint === undefined || backend.elementAction === undefined) {
+      throw new Error('controls are not available on this platform')
+    }
+    if (route === 'invoke') {
+      const out = (await backend.elementAction(window.handle, freshIndex, 'invoke')).trim()
+      if (/^(CLICK|TYPE) /u.test(out)) {
+        throw new Error(`[${String(freshIndex)}] does not support an accessible invoke action`)
+      }
+      return `invoke [${String(freshIndex)}] (switched from ${args.action}); now ${out}`
+    }
+    const at = await backend.elementPoint(window.handle, freshIndex)
+    await onDisplay(at.x, at.y)
+    await bringForward(window, signal)
+    await backend.pointer(at.x, at.y, 'left', 1, undefined, signal)
+    return `click on [${String(freshIndex)}] at (${String(at.x)}, ${String(at.y)}) in "${window.title}" (switched from invoke)`
+  }
+
   /** Find, click or operate one control of a window; shared by desktop_element and the sequence step. */
-  async function elementStep(args: ElementArgs, signal: AbortSignal, owner: string): Promise<string> {
+  async function elementStep(
+    args: ElementArgs,
+    signal: AbortSignal,
+    owner: string,
+    onAttempt?: (attempt: ElementAttempt) => void,
+  ): Promise<string> {
     const action = args.action
     if (!ELEMENT_ACTIONS.has(action)) throw new Error(`action must be one of ${[...ELEMENT_ACTIONS].join(', ')}`)
     const window = await chosenWindow(args.window, args.title)
@@ -3353,6 +3485,7 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
           if (seen !== undefined) {
             const x = Math.round(seen.x + seen.width / 2)
             const y = Math.round(seen.y + seen.height / 2)
+            onAttempt?.({ route: 'ocr', windowHandle: window.handle })
             await backend.pointer(x, y, clicks.button, clicks.count, undefined, signal)
             return `No control is named "${args.name}", so the text "${seen.text}" recognized on screen was clicked at (${String(x)}, ${String(y)}) in ${describeWindow(window)}. Check the result.`
           }
@@ -3404,6 +3537,7 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
       if (at === undefined) {
         const out = (await backend.elementAction(window.handle, index, 'invoke')).trim()
         if (/^(CLICK|TYPE) /u.test(out)) throw new Error(`[${String(index)}] has no screen position and no action to press; use desktop_ocr to find it on screen`)
+        onAttempt?.({ route: 'invoke', windowHandle: window.handle })
         return withNote(`click [${String(index)}] pressed through its accessible action (the app gives no screen position); now ${out}`)
       }
       await onDisplay(at.x, at.y)
@@ -3418,19 +3552,25 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
       if (covered) {
         const out = (await backend.elementAction(window.handle, index, 'invoke')).trim()
         if (/^(CLICK|TYPE) /u.test(out)) throw new Error(`[${String(index)}] is covered by a window these tools cannot see and has no action to press; bring its window above the others first`)
+        onAttempt?.({ route: 'invoke', windowHandle: window.handle })
         return withNote(`[${String(index)}] is covered by a window these tools cannot see, so it was pressed through its accessible action; now ${out}`)
       }
+      onAttempt?.({ route: 'click', windowHandle: window.handle })
       return withNote(`${action.replace('_', ' ')} on [${String(index)}] at (${String(at.x)}, ${String(at.y)}) in "${window.title}"`)
     }
     if (action === 'set_value' && args.value === undefined) throw new Error('set_value needs value')
     const out = (await backend.elementAction(window.handle, index, action as ElementPatternAction, args.value)).trim()
     const fallback = /^(CLICK|TYPE) (-?\d+) (-?\d+)$/u.exec(out)
-    if (fallback === null) return withNote(`${action} [${String(index)}] done; now ${out}`)
+    if (fallback === null) {
+      if (action === 'invoke') onAttempt?.({ route: 'invoke', windowHandle: window.handle })
+      return withNote(`${action} [${String(index)}] done; now ${out}`)
+    }
     const x = Number(fallback[2])
     const y = Number(fallback[3])
     await front()
     if (fallback[1] === 'CLICK') {
       await backend.pointer(x, y, 'left', 1, undefined, signal)
+      onAttempt?.({ route: 'click', windowHandle: window.handle })
       return withNote(`[${String(index)}] does not support ${action}, so it was clicked at (${String(x)}, ${String(y)}) instead; check the result.`)
     }
     // Focus the field through accessibility first, which needs no pointer (a pointer can be refused where a window these
@@ -3511,9 +3651,20 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
       for (const [index, step] of args.steps.entries()) {
         execution.signal.throwIfAborted()
         try {
-          const result = INPUT_STEPS.has(step.action)
-            ? await verified(expectations[index], stepButtons(step), execution.signal, () => runStep(step, execution.signal, owner))
-            : await runStep(step, execution.signal, owner)
+          const result = step.action === 'element'
+            ? await verifiedElement({
+              action: step.element_action ?? '',
+              index: step.index,
+              name: step.name,
+              role: step.role,
+              value: step.value,
+              window: step.handle,
+              title: step.title,
+              timeout_ms: step.timeout_ms,
+            }, expectations[index], execution.signal, owner)
+            : INPUT_STEPS.has(step.action)
+              ? await verified(expectations[index], stepButtons(step), execution.signal, () => runStep(step, execution.signal, owner))
+              : await runStep(step, execution.signal, owner)
           done.push(`${String(index + 1)}. ${result}`)
         } catch (error) {
           const reason = error instanceof Error ? error.message : String(error)

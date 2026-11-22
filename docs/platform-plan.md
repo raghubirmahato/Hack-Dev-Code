@@ -60,8 +60,10 @@ text models and most local models cannot work from what is on screen.
    prefix, whole word, substring and small typos, ignoring accelerator `&`, with a role bonus; a non-exact pick names
    its score and the runner-up, and tied top matches are refused. Colour and position words ("the blue … in the
    dialog") are not understood yet. Done by Antigravity, reviewed: matcher and integration tests.
-10. **Self-healing actions.** When an `expect` fails, the tool re-reads the window and retries once through the other
-   input route (accessibility invoke ↔ real click) before reporting, and says which route worked.
+10. **Self-healing actions (done).** When every attempt of a click or invoke with `expect` misses, `desktop_element`
+   re-reads the window, finds the control again, and tries once through the other route (accessible action ↔ real
+   click), saying which route worked; toggles, values and other actions that would apply twice never switch. Done by
+   Antigravity, reviewed: route, re-resolution and no-switch tests.
 11. **Linux Wayland without XWayland gaps.** Native Wayland windows on GNOME and KDE through their window APIs and
    the RemoteDesktop portal (input with a one-time consent), so native GTK 4 and Qt apps are controllable too.
 12. **Recorded tasks.** Record a successful desktop sequence as a replayable, parameterized playbook.
