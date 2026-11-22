@@ -6,12 +6,15 @@ import { desktopErrorState } from './startup-error.ts'
 export type DesktopBackendState =
   | { readonly phase: 'starting' }
   | { readonly phase: 'ready' }
-  /** `message` is the rendered text; `failure` is the original error so a crash report keeps its stack, properties, and cause. */
-  | { readonly phase: 'error'; readonly message: string; readonly failure: unknown }
+  /**
+   * `message` is the rendered text; `failure` is the original error so a crash report keeps its stack, properties, and
+   * cause. `crashed` marks a child that failed after it was ready, as opposed to a startup that never got there.
+   */
+  | { readonly phase: 'error'; readonly message: string; readonly failure: unknown; readonly crashed?: true }
 
-/** The error state for one failure: rendered message plus the failure itself. */
-function errorState(failure: unknown): DesktopBackendState {
-  return { ...desktopErrorState(failure), failure }
+/** The error state for one failure: rendered message plus the failure itself, marked when the ready child crashed. */
+function errorState(failure: unknown, crashed = false): Extract<DesktopBackendState, { phase: 'error' }> {
+  return { ...desktopErrorState(failure), failure, ...crashed ? { crashed: true as const } : {} }
 }
 
 /** Child lifecycle owned by the desktop backend controller. */
@@ -141,7 +144,7 @@ export class DesktopBackendController<Host extends DesktopBackendHost> {
     if (this.current.phase !== 'ready') return
     attempt.cancelled = true
     const cleanup = this.cleanup(attempt)
-    this.update(errorState(error))
+    this.update(errorState(error, true))
     void cleanup.catch((cleanupError: unknown) => {
       if (this.attempt === attempt) this.update(errorState(new AggregateError([error, cleanupError], 'Desktop backend failed and could not stop')))
     })

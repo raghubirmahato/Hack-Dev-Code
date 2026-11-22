@@ -34,6 +34,7 @@ import { installDesktopFileDrag } from './file-drag.ts'
 import { installDesktopDirectoryPicker } from './directory-picker.ts'
 import { installMicrophonePermissions } from './microphone-permissions.ts'
 import { DesktopBackendController } from './backend-controller.ts'
+import { HostRestartBudget } from './host-restart.ts'
 import { DESKTOP_IPC, SCHEME, assertDesktopSender, type DesktopUpdateState } from './ipc.ts'
 import { readDeviceInfo } from './device-info.ts'
 import { desktopUpdateReadyConfirmation, formatDesktopMessage, resolveDesktopLocale, resolveDesktopStartupLocale } from './locale.ts'
@@ -544,6 +545,7 @@ async function main(): Promise<void> {
   const platformView = new DesktopPlatformView(join(app.getAppPath(), 'lib', 'preload-platform-account.cjs'),
     () => 'en_US', process.platform === 'win32' ? 'win32' : 'darwin',
     owner => isMandatory() || updateOverlays.input(owner).blocked)
+  const hostRestarts = new HostRestartBudget()
   const backend = new DesktopBackendController((onFailure) => {
     const hostInspectPort = developmentHostInspectPort(development)
     const host = new DesktopHostProcess(resources.node, resources.dsh, activeProject,
@@ -622,9 +624,31 @@ async function main(): Promise<void> {
       resolveDragResource: (address: string, signal?: AbortSignal) => host.resolveDragResource(address, signal),
     }
   }, (state) => {
-    if (state.phase === 'error') reportFatal(state.failure, 'host')
-    else if (!shuttingDown) backendReady = state.phase === 'ready'
+    if (state.phase === 'error') {
+      // A Host that stopped while serving is started again a bounded number of times; a Host that keeps failing, or
+      // never started, opens the recovery dialog.
+      if (state.crashed === true && !quitting && !shuttingDown && hostRestarts.take()) restartCrashedHost(state.failure)
+      else reportFatal(state.failure, 'host')
+    } else if (!shuttingDown) backendReady = state.phase === 'ready'
   })
+  /** Record why the Host stopped, start a new one, and point the window at it. */
+  const restartCrashedHost = (failure: unknown): void => {
+    console.error('desktop: the Host stopped while serving; starting it again', failure)
+    void persistCrashReport(failure, 'host')
+    const hostReady = backend.start(prepareHostEnvironment)
+    startup = hostReady
+    const recovery = hostReady.then(async () => {
+      if (quitting) return
+      // A replacement Host can have a new port, cookie, or boot injections even at the same URL.
+      navigation = undefined
+      await navigateMain(applicationUrl)
+    })
+    workspaceRecovery = recovery
+    void recovery.catch((error: unknown) => { reportFatal(error, 'main') }).finally(() => {
+      if (startup === hostReady) startup = undefined
+      if (workspaceRecovery === recovery) workspaceRecovery = undefined
+    })
+  }
 
   const updateErrors = new WeakMap<DesktopUpdateState, Promise<void>>()
   const showUpdateFailure = (state: DesktopUpdateState): Promise<void> => {

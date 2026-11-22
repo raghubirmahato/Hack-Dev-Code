@@ -115,7 +115,8 @@ describe('desktop backend controller', () => {
     await f.controller.start(async () => {})
     const transportFailure = new Error('transport failed')
     f.fail(transportFailure)
-    expect(f.controller.state).toEqual({ phase: 'error', message: 'transport failed', failure: transportFailure })
+    // A failure after readiness is a crash, which the app may answer with a restart.
+    expect(f.controller.state).toEqual({ phase: 'error', message: 'transport failed', failure: transportFailure, crashed: true })
     expect(f.controller.host).toBeUndefined()
     await f.stopping.promise
     const prepare = vi.fn(async () => {})

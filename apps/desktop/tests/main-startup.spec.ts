@@ -2822,7 +2822,7 @@ describe('desktop main startup', () => {
     expect((harness.dialog.showMessageBox.mock.calls[0]![0] as MessageBoxOptions).detail).toContain('profile has no cordis.yml')
   })
 
-  it('attaches the primary window\'s error-level console output to a running-phase Host crash report', async () => {
+  it('records a running-phase Host crash with the window\'s console errors and starts the Host again', async () => {
     harness.dialog.showMessageBox.mockResolvedValue({ response: 0, checkboxChecked: false })
     await import('../src/main.ts')
     await harness.preparing.promise
@@ -2850,7 +2850,12 @@ describe('desktop main startup', () => {
     expect(report.app).toMatchObject({ name: 'Desktop test', version: '1.0.0', platform: process.platform, locale: 'en' })
     expect(report.time).toBeInstanceOf(Date)
     host.exited.resolve()
-    await harness.quitCompleted.promise
+    // Within the restart budget a crash starts a replacement Host instead of the recovery dialog.
+    await vi.waitFor(() => { expect(harness.hosts).toHaveLength(2) })
+    harness.hosts[1]!.ready.resolve()
+    await vi.waitFor(() => { expect(harness.windows[0]!.urls.filter(url => url === 'dsh-app://app/')).toHaveLength(2) })
+    expect(harness.dialog.showMessageBox).not.toHaveBeenCalled()
+    expect(console.error).toHaveBeenCalledWith('desktop: the Host stopped while serving; starting it again', expect.any(Error))
   })
 
   it.each([{ rejectCleanup: false, stuck: false }, { rejectCleanup: true, stuck: false },
@@ -2919,18 +2924,32 @@ describe('desktop main startup', () => {
     { response: 0, stuck: true }])('waits for Host exit and bounds Worker cleanup for recovery $response (stuck=$stuck)', async ({ response, stuck }) => {
     let finishReport!: (result: { appended: boolean; timedOut: boolean; cancelled: boolean }) => void
     let reportSignal: AbortSignal | undefined
-    vi.mocked(runOperationReportJob).mockImplementationOnce(async (_input, _options, signal) => {
-      reportSignal = signal
-      return new Promise((resolve) => { finishReport = resolve })
-    })
+    const settled = { appended: false, timedOut: false, cancelled: false }
+    // The two crashes the restart budget answers with a new Host write their own reports first.
+    vi.mocked(runOperationReportJob).mockResolvedValueOnce(settled).mockResolvedValueOnce(settled)
+      .mockImplementationOnce(async (_input, _options, signal) => {
+        reportSignal = signal
+        return new Promise((resolve) => { finishReport = resolve })
+      })
     harness.dialog.showMessageBox.mockResolvedValue({ response, checkboxChecked: false })
     await import('../src/main.ts')
     await harness.preparing.promise
     harness.prepared.resolve()
     await harness.hostStarted.promise
-    const host = harness.hosts[0]!
-    host.ready.resolve()
+    harness.hosts[0]!.ready.resolve()
     await Promise.resolve(invoke(DESKTOP_IPC.boot))
+    // A Host that keeps failing uses up the restart budget, and the third crash opens recovery.
+    for (const index of [0, 1]) {
+      const crashed = harness.hosts[index]!
+      crashed.onFailure!(new Error('backend exited'))
+      await crashed.stopping.promise
+      crashed.exited.resolve()
+      await vi.waitFor(() => { expect(harness.hosts).toHaveLength(index + 2) })
+      harness.hosts[index + 1]!.ready.resolve()
+      await vi.waitFor(() => { expect(harness.windows[0]!.urls.filter(url => url === 'dsh-app://app/')).toHaveLength(index + 2) })
+    }
+    expect(harness.dialog.showMessageBox).not.toHaveBeenCalled()
+    const host = harness.hosts[2]!
     host.onFailure!(new Error('backend exited'))
     await host.stopping.promise
     expect(harness.app.relaunch).not.toHaveBeenCalled()
@@ -2956,7 +2975,7 @@ describe('desktop main startup', () => {
       expect(console.info).not.toHaveBeenCalled()
     }
     expect(harness.dialog.showMessageBox).toHaveBeenCalledOnce()
-    expect(harness.windows[0]!.urls).toEqual(['dsh-app://app/'])
+    expect(harness.windows[0]!.urls).toEqual(['dsh-app://app/', 'dsh-app://app/', 'dsh-app://app/'])
   })
 
   it('creates the Host only after the login-shell read and ends the read on quit', async () => {
@@ -3055,7 +3074,7 @@ describe('desktop main startup', () => {
     expect(harness.hosts).toHaveLength(1)
   })
 
-  it('keeps recovery visible when the backend fails during the welcome preference read', async () => {
+  it('starts the Host again when it fails during the welcome preference read', async () => {
     const preferences = Promise.withResolvers<Response>()
     await import('../src/main.ts')
     await harness.preparing.promise
@@ -3068,12 +3087,14 @@ describe('desktop main startup', () => {
     await vi.waitFor(() => { expect(host.fetch).toHaveBeenCalledOnce() })
     host.exited.resolve()
     host.onFailure!(new Error('backend exited during startup preferences'))
-    await harness.dialogShown.promise
+    // The Host was already serving, so the crash is recorded and a replacement Host starts instead of recovery.
+    await vi.waitFor(() => { expect(harness.hosts).toHaveLength(2) })
     preferences.resolve(Response.json({ hasApiKey: true, localePreference: null }))
     await startup
     expect(harness.windows[0]!.urls).not.toContain('http://127.0.0.1:3080/')
-    const failureDialog = harness.dialog.showMessageBox.mock.calls[0]![0] as { detail: string }
-    expect(failureDialog.detail).toContain('backend exited during startup preferences')
+    const report = vi.mocked(writeCrashReport).mock.calls[0]![1]
+    expect((report.error as Error).message).toBe('backend exited during startup preferences')
+    expect(harness.dialog.showMessageBox).not.toHaveBeenCalled()
     expect(harness.windows[0]!.show).not.toHaveBeenCalled()
   })
 
