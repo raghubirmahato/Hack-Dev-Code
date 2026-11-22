@@ -1,7 +1,9 @@
 # Platform plan: vision for every model, sharper desktop control, a steadier app
 
-This plan covers three tracks. Each item says what "done" means and how it is verified. Items inside a track are ordered
-by value; items in different tracks are independent.
+This plan covers four tracks. Each item says what "done" means and how it is verified. Items inside a track are ordered
+by value; items in different tracks are independent. Items marked *(report)* come from the November 2026 deep analysis
+report, each checked against the code before it was added. Sandboxing and the report's proposal to change the default
+permission preset are left out on purpose, so `danger-full-access` stays the default for autonomy.
 
 ## Track A: every model can see
 
@@ -18,10 +20,11 @@ text models and most local models cannot work from what is on screen.
    every later request in the conversation sends the same text and the provider's prompt cache keeps working.
    Done when a text-only model answers questions about a pasted image and a desktop screenshot, and the unit tests
    cover selection, caching, failure fallback and recursion safety.
-2. **Local fallback without a vision model (done; verified on Windows and Kali).** When no vision route works, the describer still reads the image locally:
-   Windows OCR (`Windows.Media.Ocr`, no install), `tesseract` on Linux and macOS when present, plus size and dominant
-   layout facts. The model then gets the text on screen, which is most of what desktop work needs. Done when a
-   text-only setup with no vision model reads a screenshot's text on Windows and on Kali.
+2. **Local fallback without a vision model (text done; verified on Windows and Kali).** When no vision route works, the
+   describer still reads the image locally: Windows OCR (`Windows.Media.Ocr`, no install), `tesseract` on Linux and
+   macOS when present. The model then gets the text on screen, which is most of what desktop work needs. Done when a
+   text-only setup with no vision model reads a screenshot's text on Windows and on Kali. Still open *(report)*: the
+   size and dominant layout facts this item first promised are not produced; `ocr.ts` returns the recognized lines only.
 3. **Video understanding (done with FFmpeg; the browser-decoder fallback is deferred).** A `read_video` tool
    ([tool-video](../packages/media/tool-video/README.md)) samples a video file into keyframes at scene changes plus
    regular samples, stores them as image attachments, and returns them with timestamps; on a text-only model the bridge
@@ -29,32 +32,75 @@ text models and most local models cannot work from what is on screen.
    text-only model summarizes a 1-minute screen recording with correct timestamps.
 4. **Settings row.** Settings → Models shows which model describes images for text-only models, lets the person pick
    one, and offers "OCR only" for fully local use.
+5. **Every image path admits text-only models (done) *(report)*.** Seven admission checks refused images for a route
+   without declared image input before the runtime could describe them: pasted prompt images, subagent messages,
+   `read_image`, `office_render`, computer-use screenshots, MCP tool images and ACP prompts. Each now accepts the image
+   while `llm.describesImages()` is true, and the runtime also describes images for a route that does not declare its
+   input while a describer is registered. Done: each gate has a test with and without a describer, and the computer-use
+   test runs a real agent loop in which a text-only model receives a screenshot as its description.
+6. **Descriptions survive a restart *(report)*.** The describer keeps at most 256 descriptions in memory, so a restart
+   describes the same images again and changes that part of the cached prompt prefix. Keep them in durable storage
+   keyed by attachment id, prompt version and describing route. Done when a resumed session sends byte-identical
+   descriptions without a vision call.
+7. **Faster Windows OCR *(report)*.** Each OCR starts a new `powershell.exe` (about half a second). Run it in a
+   persistent process. Done when the second OCR of a session takes well under 100 ms.
 
 ## Track B: desktop control on Windows and Linux
 
-5. **Screen understanding for text-only models.** `desktop_screenshot` returns, beside the image, the accessible
+8. **Screen understanding for text-only models.** `desktop_screenshot` returns, beside the image, the accessible
    control tree summary and OCR text of the window, so text-only models act from structure first and pixels second.
-6. **Target by description.** `desktop_element` accepts "the blue Save button in the dialog" style queries, resolved
+9. **Target by description.** `desktop_element` accepts "the blue Save button in the dialog" style queries, resolved
    against names, roles and OCR words with a confidence and the runner-up, instead of only exact names.
-7. **Self-healing actions.** When an `expect` fails, the tool re-reads the window and retries once through the other
+10. **Self-healing actions.** When an `expect` fails, the tool re-reads the window and retries once through the other
    input route (accessibility invoke ↔ real click) before reporting, and says which route worked.
-8. **Linux Wayland without XWayland gaps.** Native Wayland windows on GNOME and KDE through their window APIs and
+11. **Linux Wayland without XWayland gaps.** Native Wayland windows on GNOME and KDE through their window APIs and
    the RemoteDesktop portal (input with a one-time consent), so native GTK 4 and Qt apps are controllable too.
-9. **Recorded tasks.** Record a successful desktop sequence as a replayable, parameterized playbook.
+12. **Recorded tasks.** Record a successful desktop sequence as a replayable, parameterized playbook.
+13. **Safer `desktop_open` *(report)*.** It passes its target to `Start-Process` unchecked, so a `\\host\share` path or a
+    protocol handler such as `ms-msdt:` reaches the shell. Accept web URLs, existing local paths and known app names,
+    and refuse UNC paths and unknown schemes with a clear reason. Done when tests cover each refused form.
+14. **Window bounds without the shadow *(report)*.** Window rectangles come from `GetWindowRect`, which includes the
+    invisible resize border, so clicks near an edge can miss. Use `DWMWA_EXTENDED_FRAME_BOUNDS`. Done when a
+    screenshot crop of a window has no transparent margin on Windows 11.
 
 ## Track C: smoothness and stability of web and desktop
 
-10. **Startup.** Measure cold start to first paint and to interactive in the desktop app; lazy-load heavy client
+15. **Startup.** Measure cold start to first paint and to interactive in the desktop app; lazy-load heavy client
     plugins (diff viewer, office previews, charts) so the composer is usable first.
-11. **Long sessions.** Virtualize the transcript for very long conversations and cap retained render state, so scrolling
+16. **Long sessions.** Virtualize the transcript for very long conversations and cap retained render state, so scrolling
     stays smooth past thousands of messages.
-12. **Resilience.** Host restarts and lost connections resume the open session without a reload; provider errors are
+17. **Resilience.** Host restarts and lost connections resume the open session without a reload; provider errors are
     shown once with the action to take (key, quota, model), never as a stack trace.
-13. **Crash and hang reporting.** A local crash log viewer in Settings, and a watchdog that restarts a hung host.
-14. **Release gates.** Every installer passes the packaged smoke tests plus a live check of computer use, a plugin
+18. **Crash and hang reporting.** A local crash log viewer in Settings, and a watchdog that restarts a hung host.
+19. **Release gates.** Every installer passes the packaged smoke tests plus a live check of computer use, a plugin
     install and a model call before it is published.
+
+## Track D: the coding engine *(report)*
+
+20. **Undo outside git (done).** Undo returned nothing outside a git repository while the chat was still rewound.
+    Each recorded turn there now keeps copies of the earlier content of the files the file tools changed, and undo puts
+    them back; shell edits outside git are still not covered. Done: plugin and checkpoint tests.
+21. **`glob` skips dependency and build folders.** `glob` passes `--no-ignore`, so it walks `node_modules` and build
+    output. Respect `.gitignore` and skip `node_modules`, `.git` and common build folders by default, with an option to
+    include them. Owner: Antigravity.
+22. **Local models: no tag leaks, full context.** `llm-pi-ai` strips `<think>` only when a text block ends, after the
+    raw tags were already streamed; `readGemmaValue` does not accept ordinary JSON strings; Ollama's automatic context
+    is capped at 32,768 tokens even for models that support more. Owner: Antigravity.
+23. **Large reads spill.** `spill-policy` skips the `read` tool, so a large file read stays inline until compaction.
+    Apply a higher threshold to `read` instead of skipping it.
+24. **Subagent queue instead of failure.** The subagent pool throws `ACTIVATION_LIMIT_REACHED` at its limit while
+    workflows allow more concurrent agents. Queue the request and start it when a slot frees.
+25. **Read-only mission roles cannot run shells.** `hackdev` read-only roles refuse `write` and `edit` only; `bash`
+    and `pwsh` can still change files. Refuse mutating shells for those roles, or run them under a read-only policy.
+26. **Cross-session search on disk.** `session-query-sqlite` runs in memory with `openAt: never` in the base bundle,
+    so past sessions are not searchable. Use a file in the Hack Dev Code home, opened on first search.
+
+Also confirmed but not planned here: `web_fetch` does not block private, loopback or cloud-metadata addresses (left
+open on purpose for local development and authorized testing; to become an opt-in policy), and the language-server
+and SSH packages are not mounted in any shipped bundle.
 
 ## Order of work
 
-Track A items 1 and 2 first, because they unlock every text-only model for screenshots and images; then Track B item
-5, which builds on them; then the stability items, which are independent and can run alongside.
+Track A items 1, 2 and 5 first, because they unlock every text-only model for screenshots and images; then Track B
+item 8, which builds on them, alongside Track D items 23 to 26; then the stability items, which are independent and
+can run alongside. Track D items 21 and 22 are worked in parallel by Antigravity.
