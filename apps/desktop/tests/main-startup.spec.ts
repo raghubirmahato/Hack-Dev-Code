@@ -1767,6 +1767,25 @@ describe('desktop main startup', () => {
     expect(window.hide).not.toHaveBeenCalled()
   })
 
+  it('quits instead of hiding when the Linux window is closed, and keeps it open when the quit is cancelled', async () => {
+    const host = await readyWorkspace()
+    // The close reads the platform when it happens; Linux has no tray or Dock to bring a hidden window back.
+    vi.stubGlobal('process', { ...process, platform: 'linux', arch: 'x64', resourcesPath: 'desktop-test-resources' })
+    const window = harness.windows[0]!
+    host.inspectQuit.mockResolvedValue({ activeTasks: true, scheduledTasks: false })
+    harness.dialog.showMessageBox.mockResolvedValue({ response: 1, checkboxChecked: false })
+    window.close()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(harness.app.quit).toHaveBeenCalledOnce()
+    expect(window.hide).not.toHaveBeenCalled()
+    expect(harness.backgroundNotice.close).not.toHaveBeenCalled()
+    // Running tasks asked first; cancelling keeps the window.
+    expect(harness.dialog.showMessageBox).toHaveBeenCalledOnce()
+    expect(window.isDestroyed()).toBe(false)
+    // With nothing running any more, the teardown's own quit needs no confirmation.
+    host.inspectQuit.mockResolvedValue({ activeTasks: false, scheduledTasks: false })
+  })
+
   it('leaves macOS fullscreen before hiding on close and reopens the hidden window on activate', async () => {
     vi.stubGlobal('process', { ...process, platform: 'darwin', arch: 'arm64', resourcesPath: 'desktop-test-resources' })
     await readyWorkspace()
