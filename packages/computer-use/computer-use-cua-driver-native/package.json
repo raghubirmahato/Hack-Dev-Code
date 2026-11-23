@@ -40,6 +40,7 @@
   },
   "dependencies": {
     "@hackdevcode/dsh-brand": "workspace:*",
+    "@hackdevcode/dsh-home-paths": "workspace:*",
     "@hackdevcode/dsh-mcp-client": "workspace:*",
     "@hackdevcode/schemastery": "workspace:~",
     "@trycua/cua-driver": "0.28.0",

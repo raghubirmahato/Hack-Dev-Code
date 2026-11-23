@@ -23,6 +23,10 @@ import type { ScoredControlMatch } from './match.ts'
 import { elementRoutePlan, reResolveFromRead } from './heal.ts'
 import type { ElementRoute } from './heal.ts'
 import { assertSafeOpenTarget } from './open-target.ts'
+import {
+  defaultPlaybooksDir, deletePlaybook, listPlaybooks, loadPlaybook,
+  PLAYBOOK_MAX_STEPS, savePlaybook, substitutePlaybookSteps, validatePlaybookSteps,
+} from './playbook.ts'
 import { checkedExpectation, describeExpectation, waitForChange, waitForStable } from './verify.ts'
 import { ATSPI_HELPERS, atspiArgs, PORTAL_PROMPT } from './atspi.ts'
 import { formatSetup, LINUX_PROBE, linuxSetup, parseProbe, WINDOWS_PROBE, windowsSetup } from './setup.ts'
@@ -2324,7 +2328,8 @@ export const DISPLAY_GUIDANCE = `Whole-desktop tools use the real mouse and keyb
 - On Linux, press buttons and menu items with desktop_element invoke rather than click, and prefer keys and set_value to pointer work: they go through accessibility and the keyboard, which work even where GNOME keeps a dialog from taking focus or keeps a native window above the app. Pointer input refused because "a window these tools cannot see is on top" sent nothing; do not retry it, use the keyboard or accessibility instead.
 - If a desktop tool reports a missing helper, run desktop_setup: it lists what works here and the one command that installs the rest. Tell the person the command; installing needs their approval.
 - When something unexpected is in front (a dialog you did not open, a prompt, a different app), deal with it and continue: read it, choose the option that lets the task go on, and only stop for the person when it asks for a password, a payment or a permission that is theirs to give.
-- Things that may or may not be there (a "Don't save" prompt, a cookie banner, a first-run tip, an update dialog) should not stop the work: mark that desktop_sequence step optional and the sequence carries on when it is absent.`
+- Things that may or may not be there (a "Don't save" prompt, a cookie banner, a first-run tip, an update dialog) should not stop the work: mark that desktop_sequence step optional and the sequence carries on when it is absent.
+- Save a repeated desktop_sequence as a named, parameterized playbook with desktop_playbook (save, list, run, delete), using double-brace parameter placeholders in string fields; run substitutes values and executes through desktop_sequence with every guard and expect check active.`
 
 type Group = { name: string; description: string }
 
@@ -2371,14 +2376,63 @@ const EXPECT_SPEC = {
   },
 } as const
 
+/** Optional settings for {@link registerDisplayTools}. */
+export interface DisplayToolOptions {
+  /** Override the directory storing desktop playbooks (defaults to `<home>/desktop-playbooks`). */
+  readonly playbooksDir?: string | undefined
+}
+
+/** Schema for one step inside `desktop_sequence` and `desktop_playbook`. */
+const SEQUENCE_STEP_SPEC = {
+  type: 'object',
+  additionalProperties: false,
+  properties: {
+    action: { type: 'string', required: true, description: 'launch, open, keys, type, wait, read, ocr, element, focus, minimize, maximize, restore, close, move, click, drag, scroll, sleep, reserve or release.' },
+    seconds: { type: 'number', description: 'reserve: lease in seconds (default 120).' },
+    optional: { type: 'boolean', description: 'Carry on when this step fails, for things that may not be there (a save prompt, a cookie banner, a first-run dialog). The result says the step was skipped and why.' },
+    app: { type: 'string', description: 'launch: app name, such as "Calculator".' },
+    keys: { type: 'string', description: 'keys: chords such as "ctrl+s" or "alt+tab enter".' },
+    text: { type: 'string', description: 'type: text to type, a newline presses Enter; wait: wait until the window shows this text.' },
+    target: { type: 'string', description: 'open: path, URL or URI.' },
+    title: { type: 'string', description: 'wait, read, ocr, element, focus, minimize, maximize, restore, close, move: part of the window title or the process name; keys and type: window to bring forward first.' },
+    handle: { type: 'number', description: 'Window handle, instead of title.' },
+    gone: { type: 'boolean', description: 'wait: wait for the window (or the text) to go away.' },
+    stable: { type: 'boolean', description: 'wait: wait until the window stops changing (quiet_ms, default 1000).' },
+    quiet_ms: { type: 'number', description: 'wait with stable: how long it must stay the same.' },
+    timeout_ms: { type: 'number', description: 'wait: limit in milliseconds (default 15000); element: how long to wait for the control to appear (default 1500).' },
+    element_action: { type: 'string', description: 'element: click, double_click, right_click, invoke, toggle, expand, collapse, select, set_value or focus.' },
+    name: { type: 'string', description: 'element: visible name of the control.' },
+    role: { type: 'string', description: 'element: control type, such as Button or Edit.' },
+    index: { type: 'number', description: 'element: number [n] from an earlier read of the window.' },
+    value: { type: 'string', description: 'element set_value: the new value.' },
+    width: { type: 'number', description: 'move: new width.' },
+    height: { type: 'number', description: 'move: new height.' },
+    x: { type: 'number', description: 'click, scroll: virtual-desktop x; drag: start x; move: new left edge.' },
+    y: { type: 'number', description: 'click, scroll: virtual-desktop y; drag: start y; move: new top edge.' },
+    to_x: { type: 'number', description: 'drag: end x.' },
+    to_y: { type: 'number', description: 'drag: end y.' },
+    onto: { type: 'string', description: 'drag: title or process of the window that must be under the drop point.' },
+    button: { type: 'string', description: 'click, drag: left (default), right or middle.' },
+    count: { type: 'number', description: 'click: 1 to 3 clicks.' },
+    modifiers: { type: 'string', description: 'click: keys held while clicking, such as ctrl or shift.' },
+    paste: { type: 'boolean', description: 'type: paste through the clipboard (default above 500 characters).' },
+    direction: { type: 'string', description: 'scroll: up, down, left or right.' },
+    amount: { type: 'number', description: 'scroll: notches (default 3).' },
+    ms: { type: 'number', description: 'sleep: pause, 50 to 10000 milliseconds.' },
+    expect: EXPECT_SPEC,
+  },
+} as const
+
 /**
  * Register the whole-desktop tools.
  * @param ctx - context with the tool registry.
  * @param source - platform backend.
  * @param group - on-demand group, when the tools load on demand.
+ * @param toolOptions - optional overrides such as the playbook storage directory.
  */
-export function registerDisplayTools(ctx: Context, source: DisplayBackend, group?: Group): void {
+export function registerDisplayTools(ctx: Context, source: DisplayBackend, group?: Group, toolOptions?: DisplayToolOptions): void {
   const options = group === undefined ? {} : { group }
+  const resolvePlaybooksDir = (): string => toolOptions?.playbooksDir ?? defaultPlaybooksDir()
   /** Input calls sent so far: an action that fails before sending any has nothing to release. */
   let sent = 0
   const backend = countedInput(source, () => { sent++ })
@@ -3583,6 +3637,53 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
     return withNote(`[${String(index)}] takes no direct value, so it was ${how}, its text selected and "${(args.value ?? '').slice(0, 80)}" typed.`)
   }
 
+  /** Execute validated `desktop_sequence` steps in order, shared by `desktop_sequence` and `desktop_playbook`. */
+  async function runSequence(steps: readonly SequenceStep[], execution: ToolExecution): Promise<{ done: string }> {
+    if (steps.length === 0) throw new Error('steps is empty')
+    if (steps.length > PLAYBOOK_MAX_STEPS) throw new Error(`at most ${String(PLAYBOOK_MAX_STEPS)} steps per sequence`)
+    // Every expectation is checked before the first step, so a malformed one never leaves the sequence half done.
+    const expectations = steps.map((step, index) => {
+      try {
+        return stepExpectation(step)
+      } catch (error) {
+        throw new Error(`step ${String(index + 1)} (${step.action}): ${error instanceof Error ? error.message : String(error)}`, { cause: error })
+      }
+    })
+    const owner = ownerOf(execution)
+    const done: string[] = []
+    for (const [index, step] of steps.entries()) {
+      execution.signal.throwIfAborted()
+      try {
+        const result = step.action === 'element'
+          ? await verifiedElement({
+            action: step.element_action ?? '',
+            index: step.index,
+            name: step.name,
+            role: step.role,
+            value: step.value,
+            window: step.handle,
+            title: step.title,
+            timeout_ms: step.timeout_ms,
+          }, expectations[index], execution.signal, owner)
+          : INPUT_STEPS.has(step.action)
+            ? await verified(expectations[index], stepButtons(step), execution.signal, () => runStep(step, execution.signal, owner))
+            : await runStep(step, execution.signal, owner)
+        done.push(`${String(index + 1)}. ${result}`)
+      } catch (error) {
+        const reason = error instanceof Error ? error.message : String(error)
+        // A cancelled call stops the sequence even on an optional step.
+        if (step.optional === true && !execution.signal.aborted) {
+          done.push(`${String(index + 1)}. skipped (optional ${step.action}): ${reason.split('\n')[0] ?? reason}`)
+          continue
+        }
+        const before = done.length > 0 ? `\nCompleted before it:\n${done.join('\n')}` : ''
+        throw new Error(`step ${String(index + 1)} (${step.action}) failed: ${reason}${before}`, { cause: error })
+      }
+    }
+    const front = (await backend.windows()).find(window => window.foreground)
+    return { done: `${done.join('\n')}\nForeground now: ${front === undefined ? 'the desktop or shell' : describeWindow(front)}` }
+  }
+
   ctx.tools.register(defineTool({
     name: 'desktop_sequence',
     description: 'Run several whole-desktop actions in order in one call, stopping at the first failure: launch, open, keys, type, wait, read, ocr, element, focus, minimize, maximize, restore, close, move, click, drag, scroll, sleep, reserve, release. '
@@ -3593,92 +3694,104 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
         type: 'array',
         required: true,
         description: 'Up to 30 steps. Each takes the same fields as the single-action tool it mirrors.',
-        items: {
-          type: 'object',
-          additionalProperties: false,
-          properties: {
-            action: { type: 'string', required: true, description: 'launch, open, keys, type, wait, read, ocr, element, focus, minimize, maximize, restore, close, move, click, drag, scroll, sleep, reserve or release.' },
-            seconds: { type: 'number', description: 'reserve: lease in seconds (default 120).' },
-            optional: { type: 'boolean', description: 'Carry on when this step fails, for things that may not be there (a save prompt, a cookie banner, a first-run dialog). The result says the step was skipped and why.' },
-            app: { type: 'string', description: 'launch: app name, such as "Calculator".' },
-            keys: { type: 'string', description: 'keys: chords such as "ctrl+s" or "alt+tab enter".' },
-            text: { type: 'string', description: 'type: text to type, a newline presses Enter; wait: wait until the window shows this text.' },
-            target: { type: 'string', description: 'open: path, URL or URI.' },
-            title: { type: 'string', description: 'wait, read, ocr, element, focus, minimize, maximize, restore, close, move: part of the window title or the process name; keys and type: window to bring forward first.' },
-            handle: { type: 'number', description: 'Window handle, instead of title.' },
-            gone: { type: 'boolean', description: 'wait: wait for the window (or the text) to go away.' },
-            stable: { type: 'boolean', description: 'wait: wait until the window stops changing (quiet_ms, default 1000).' },
-            quiet_ms: { type: 'number', description: 'wait with stable: how long it must stay the same.' },
-            timeout_ms: { type: 'number', description: 'wait: limit in milliseconds (default 15000); element: how long to wait for the control to appear (default 1500).' },
-            element_action: { type: 'string', description: 'element: click, double_click, right_click, invoke, toggle, expand, collapse, select, set_value or focus.' },
-            name: { type: 'string', description: 'element: visible name of the control.' },
-            role: { type: 'string', description: 'element: control type, such as Button or Edit.' },
-            index: { type: 'number', description: 'element: number [n] from an earlier read of the window.' },
-            value: { type: 'string', description: 'element set_value: the new value.' },
-            width: { type: 'number', description: 'move: new width.' },
-            height: { type: 'number', description: 'move: new height.' },
-            x: { type: 'number', description: 'click, scroll: virtual-desktop x; drag: start x; move: new left edge.' },
-            y: { type: 'number', description: 'click, scroll: virtual-desktop y; drag: start y; move: new top edge.' },
-            to_x: { type: 'number', description: 'drag: end x.' },
-            to_y: { type: 'number', description: 'drag: end y.' },
-            onto: { type: 'string', description: 'drag: title or process of the window that must be under the drop point.' },
-            button: { type: 'string', description: 'click, drag: left (default), right or middle.' },
-            count: { type: 'number', description: 'click: 1 to 3 clicks.' },
-            modifiers: { type: 'string', description: 'click: keys held while clicking, such as ctrl or shift.' },
-            paste: { type: 'boolean', description: 'type: paste through the clipboard (default above 500 characters).' },
-            direction: { type: 'string', description: 'scroll: up, down, left or right.' },
-            amount: { type: 'number', description: 'scroll: notches (default 3).' },
-            ms: { type: 'number', description: 'sleep: pause, 50 to 10000 milliseconds.' },
-            expect: EXPECT_SPEC,
-          },
-        },
+        items: SEQUENCE_STEP_SPEC,
       },
     },
     output: { schema: DONE_SCHEMA, render: (_args, value) => [{ type: 'text', text: value.done }] },
     async execute(args: { steps: SequenceStep[] }, execution) {
-      if (!Array.isArray(args.steps) || args.steps.length === 0) throw new Error('steps is empty')
-      if (args.steps.length > 30) throw new Error('at most 30 steps per sequence')
-      // Every expectation is checked before the first step, so a malformed one never leaves the sequence half done.
-      const expectations = args.steps.map((step, index) => {
-        try {
-          return stepExpectation(step)
-        } catch (error) {
-          throw new Error(`step ${String(index + 1)} (${step.action}): ${error instanceof Error ? error.message : String(error)}`, { cause: error })
+      return runSequence(args.steps, execution)
+    },
+  }), options)
+
+  ctx.tools.register(defineTool({
+    name: 'desktop_playbook',
+    description: 'Save, list, run or delete named, parameterized desktop_sequence playbooks stored under the Hack Dev Code home. '
+      + 'Steps may use {{name}} placeholders in string fields (target, text, keys, title, name, value, app, expect fields). '
+      + 'Running a playbook substitutes values (refusing missing or unknown parameters) and executes through desktop_sequence, '
+      + 'so every expect check, window reservation, refusal and safe desktop_open check still applies.',
+    parameters: {
+      action: {
+        type: 'string',
+        required: true,
+        enum: ['save', 'list', 'run', 'delete'] as const,
+        description: 'save, list, run or delete.',
+      },
+      name: {
+        type: 'string',
+        description: 'save, run, delete: playbook name (1 to 64 letters, digits, "-" or "_").',
+      },
+      description: {
+        type: 'string',
+        description: 'save: short description of what the playbook does.',
+      },
+      params: {
+        type: 'array',
+        items: { type: 'string' },
+        description: 'save: parameter names referenced as {{name}} in step strings (inferred from placeholders when omitted).',
+      },
+      steps: {
+        type: 'array',
+        items: SEQUENCE_STEP_SPEC,
+        description: 'save: 1 to 30 desktop_sequence steps with optional {{name}} placeholders in string fields.',
+      },
+      values: {
+        type: 'object',
+        additionalProperties: true,
+        description: 'run: map of parameter names to string values for every declared parameter.',
+      },
+    },
+    output: { schema: DONE_SCHEMA, render: (_args, value) => [{ type: 'text', text: value.done }] },
+    async execute(args: PlaybookArgs, execution) {
+      const dir = resolvePlaybooksDir()
+      switch (args.action) {
+        case 'list': {
+          const { playbooks, malformed } = await listPlaybooks(dir)
+          const lines = playbooks.map((pb) => {
+            const params = pb.params.length > 0 ? pb.params.join(', ') : 'none'
+            const desc = pb.description.length > 0 ? ` - ${pb.description}` : ''
+            return `- ${pb.name} (${String(pb.stepCount)} step${pb.stepCount === 1 ? '' : 's'}; params: ${params})${desc}`
+          })
+          const body = lines.length > 0 ? lines.join('\n') : 'No saved desktop playbooks.'
+          const note = malformed.length > 0 ? `\nMalformed playbook files treated as absent: ${malformed.join(', ')}` : ''
+          return { done: `${body}${note}` }
         }
-      })
-      const owner = ownerOf(execution)
-      const done: string[] = []
-      for (const [index, step] of args.steps.entries()) {
-        execution.signal.throwIfAborted()
-        try {
-          const result = step.action === 'element'
-            ? await verifiedElement({
-              action: step.element_action ?? '',
-              index: step.index,
-              name: step.name,
-              role: step.role,
-              value: step.value,
-              window: step.handle,
-              title: step.title,
-              timeout_ms: step.timeout_ms,
-            }, expectations[index], execution.signal, owner)
-            : INPUT_STEPS.has(step.action)
-              ? await verified(expectations[index], stepButtons(step), execution.signal, () => runStep(step, execution.signal, owner))
-              : await runStep(step, execution.signal, owner)
-          done.push(`${String(index + 1)}. ${result}`)
-        } catch (error) {
-          const reason = error instanceof Error ? error.message : String(error)
-          // A cancelled call stops the sequence even on an optional step.
-          if (step.optional === true && !execution.signal.aborted) {
-            done.push(`${String(index + 1)}. skipped (optional ${step.action}): ${reason.split('\n')[0] ?? reason}`)
-            continue
+        case 'save': {
+          const validatedSteps = validatePlaybookSteps(args.steps)
+          for (const [index, step] of validatedSteps.entries()) {
+            try {
+              stepExpectation(step)
+            } catch (error) {
+              throw new Error(
+                `step ${String(index + 1)} (${step.action}): ${error instanceof Error ? error.message : String(error)}`,
+                { cause: error },
+              )
+            }
           }
-          const before = done.length > 0 ? `\nCompleted before it:\n${done.join('\n')}` : ''
-          throw new Error(`step ${String(index + 1)} (${step.action}) failed: ${reason}${before}`, { cause: error })
+          const saved = await savePlaybook(dir, {
+            name: args.name ?? '',
+            description: args.description,
+            params: args.params,
+            steps: validatedSteps,
+          })
+          const params = saved.params.length > 0 ? saved.params.join(', ') : 'none'
+          return {
+            done: `Saved playbook "${saved.name}" (${String(saved.steps.length)} step${saved.steps.length === 1 ? '' : 's'}; params: ${params}).`,
+          }
         }
+        case 'run': {
+          const playbook = await loadPlaybook(dir, args.name ?? '')
+          const substituted = substitutePlaybookSteps(playbook.steps, playbook.params, args.values)
+          const result = await runSequence(substituted, execution)
+          return { done: `Playbook "${playbook.name}":\n${result.done}` }
+        }
+        case 'delete': {
+          const name = args.name ?? ''
+          await deletePlaybook(dir, name)
+          return { done: `Deleted playbook "${name}".` }
+        }
+        default:
+          throw new Error(`unknown playbook action "${String(args.action)}"`)
       }
-      const front = (await backend.windows()).find(window => window.foreground)
-      return { done: `${done.join('\n')}\nForeground now: ${front === undefined ? 'the desktop or shell' : describeWindow(front)}` }
     },
   }), options)
 
@@ -3823,6 +3936,16 @@ interface WindowArgs extends Partial<CaptureArea> {
   timeout_ms?: number
   /** For reserve: lease length in seconds. */
   seconds?: number
+}
+
+/** Arguments of `desktop_playbook`. */
+interface PlaybookArgs {
+  action: 'save' | 'list' | 'run' | 'delete'
+  name?: string | undefined
+  description?: string | undefined
+  params?: string[] | undefined
+  steps?: SequenceStep[] | undefined
+  values?: Record<string, unknown> | undefined
 }
 
 /** Arguments of `desktop_element` and of the sequence's element step. */

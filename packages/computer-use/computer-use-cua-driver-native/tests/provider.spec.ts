@@ -59,6 +59,7 @@ describe('Cua Driver native provider', () => {
       ? [
         'desktop_setup', 'desktop_list_displays', 'desktop_screenshot', 'desktop_pointer', 'desktop_drag', 'desktop_scroll',
         'desktop_keys', 'desktop_type', 'desktop_window', 'desktop_open', 'desktop_element', 'desktop_ocr', 'desktop_sequence',
+        'desktop_playbook',
       ]
       : []
     expect(ctx.tools.schemas().map(tool => tool.name)).toEqual([...catalog.tools.map(tool => `cua_driver_native__${tool.name}`), ...displayTools])

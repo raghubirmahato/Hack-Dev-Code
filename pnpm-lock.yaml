@@ -7902,6 +7902,9 @@ importers:
       '@hackdevcode/dsh-brand':
         specifier: workspace:*
         version: link:../../util/brand
+      '@hackdevcode/dsh-home-paths':
+        specifier: workspace:*
+        version: link:../../util/home-paths
       '@hackdevcode/dsh-mcp-client':
         specifier: workspace:*
         version: link:../../mcp/mcp-client
