@@ -67,8 +67,33 @@ function hostAddonBuilt(): boolean {
     if ((error as NodeJS.ErrnoException).code !== 'MODULE_NOT_FOUND') throw error
     return false
   }
-  const manifest = JSON.parse(readFileSync(prebuilds, 'utf8')) as { readonly binaries: readonly { readonly path: string }[] }
-  return manifest.binaries.every(binary => existsSync(join(dirname(prebuilds), binary.path)))
+  const manifest = JSON.parse(readFileSync(prebuilds, 'utf8')) as { readonly binaries: readonly PrebuiltBinary[] }
+  const needed = hostAddonBinaries(manifest.binaries, platform === 'linux' ? hostLibc() : undefined)
+  return needed.length > 0 && needed.every(binary => existsSync(join(dirname(prebuilds), binary.path)))
+}
+
+/** One binary a platform package's prebuild manifest lists. */
+export interface PrebuiltBinary {
+  readonly path: string
+  readonly kind?: string
+  readonly libc?: string
+}
+
+/**
+ * The binaries this host loads: the Node-API addons for its C library. A host build (`--host-addon-only`) makes only
+ * these, so the probe must not wait for the other libc's addon or helper tools that only release builds produce.
+ * @param binaries - every binary the platform's prebuild manifest lists.
+ * @param libc - the host's C library on Linux (`glibc` or `musl`), undefined elsewhere.
+ * @returns the binaries that must exist for the host to load the addon.
+ */
+export function hostAddonBinaries(binaries: readonly PrebuiltBinary[], libc: string | undefined): PrebuiltBinary[] {
+  return binaries.filter(binary => binary.kind === 'node-api' && (libc === undefined || binary.libc === undefined || binary.libc === libc))
+}
+
+/** The C library of this Linux host: glibc reports its version in the process report, musl does not. */
+function hostLibc(): 'glibc' | 'musl' {
+  const header = (process.report.getReport() as { header?: { glibcVersionRuntime?: string } }).header
+  return header?.glibcVersionRuntime === undefined ? 'musl' : 'glibc'
 }
 
 async function buildNativeSystem(): Promise<void> {

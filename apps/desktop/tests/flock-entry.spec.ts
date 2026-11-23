@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { expect, it, vi } from 'vitest'
-import { createFlockEntryLoader } from '../scripts/flock-entry.ts'
+import { createFlockEntryLoader, hostAddonBinaries } from '../scripts/flock-entry.ts'
 
 type Entry = Awaited<ReturnType<ReturnType<typeof createFlockEntryLoader>>>
 
@@ -28,6 +28,19 @@ function quietStderr(): () => void {
   const spy = vi.spyOn(process.stderr, 'write').mockReturnValue(true)
   return () => { spy.mockRestore() }
 }
+
+it('needs only the Node-API addon for the host C library, not release-only binaries', () => {
+  // The shape of native/system/packages/linux-x64/prebuilds.json: a host build makes only the glibc addon.
+  const linux = [
+    { tool: 'landlock-run', kind: 'static-musl', path: 'bin/landlock-run' },
+    { tool: 'flock', kind: 'node-api', napi: 8, libc: 'glibc', path: 'bin/glibc/system.node' },
+    { tool: 'flock', kind: 'node-api', napi: 8, libc: 'musl', path: 'bin/musl/system.node' },
+  ]
+  expect(hostAddonBinaries(linux, 'glibc').map(binary => binary.path)).toEqual(['bin/glibc/system.node'])
+  expect(hostAddonBinaries(linux, 'musl').map(binary => binary.path)).toEqual(['bin/musl/system.node'])
+  // macOS manifests carry no libc; every Node-API addon there is the host's.
+  expect(hostAddonBinaries([{ kind: 'node-api', path: 'bin/system.node' }], undefined).map(binary => binary.path)).toEqual(['bin/system.node'])
+})
 
 it('returns the imported entry without building and memoizes it', async () => {
   const used = steps()
