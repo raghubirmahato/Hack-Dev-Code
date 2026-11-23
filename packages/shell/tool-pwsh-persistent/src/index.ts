@@ -346,6 +346,8 @@ async function executeCommand(
   let first = true
   let fallback = ''
   let fallbackTruncated = false
+  // The screen before the send: still seeing it after a stdin read means the shell has not taken the line yet.
+  const before = retainedScrollback(ctx, owner, id).text
   const sentAt = performance.now()
 
   while (true) {
@@ -413,12 +415,12 @@ async function executeCommand(
       let current = latest
       let snapshot = retainedScrollback(ctx, owner, id, current)
       let lateStart = false
-      // The echo of the wrapper is on screen but the shell has not printed START yet: a line
-      // editor is still reading the line, so watch the screen briefly for the command to run.
-      while (
-        snapshot.text.includes(marker.start) && !commandStarted(snapshot.text, marker)
-        && performance.now() - sentAt < START_GRACE_MS
-      ) {
+      // The screen has not changed since the send, or shows only the echoed wrapper without the
+      // shell's own START line: a line editor is still taking the line, so watch the screen
+      // briefly for the command to run.
+      const pending = (text: string): boolean => text.trimEnd() === before.trimEnd()
+        || (text.includes(marker.start) && !commandStarted(text, marker))
+      while (pending(snapshot.text) && performance.now() - sentAt < START_GRACE_MS) {
         await pause()
         current = ctx.terminals.read(owner, id, { offset: 0, count: SCROLLBACK_PAGE_LINES })
         snapshot = retainedScrollback(ctx, owner, id, current)
