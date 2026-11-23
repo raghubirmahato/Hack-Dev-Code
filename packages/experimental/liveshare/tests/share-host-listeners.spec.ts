@@ -403,6 +403,34 @@ describe('viewer turn confinement', () => {
     expect(guard()?.({ name: 'bash', arguments: { command: 'ls' }, agent: live })).toEqual(denial(/may not use bash/u, 'FORK_TOOL_NOT_PERMITTED'))
     await mounted.ctx.fiber.dispose()
   })
+
+  it('confines a viewer retry turn like a viewer prompt while leaving an owner retry unconfined', async () => {
+    const { mounted, live, guard } = await mountedSource()
+    vi.stubGlobal('fetch', vi.fn(async () => Response.json({
+      version: 1, accessMode: 'open', allowedSubjectIds: [], sessionMode: 'view', requests: [],
+    })))
+    const preStep = mounted.handlers.get('agent/pre-step')
+    const runRetryStep = (agent: unknown, turn: number, messages: readonly unknown[]) =>
+      preStep?.({ agent, turn, signal: new AbortController().signal, messages }, async () => ({
+        kind: 'enter', messages,
+      }))
+    const viewerRetry = {
+      source: { kind: 'retry' as const, principal: shareViewerPrincipal('share-1', { providerId: 'p', tenantId: 't', subjectId: 'alice' }) },
+    }
+    const ownerRetry = { source: { kind: 'retry' as const } }
+
+    // An empty viewer prompt becomes kind 'retry' with the viewer's principal and must still be confined.
+    await expect(runRetryStep(live, 1, [viewerRetry])).resolves.toMatchObject({ kind: 'enter' })
+    expect(guard()?.({ name: 'bash', arguments: { command: 'ls' }, agent: live })).toEqual(denial(/may not use bash/u, 'FORK_TOOL_NOT_PERMITTED'))
+
+    // An owner's retry keeps the deployment's own tools unconfined.
+    await expect(runRetryStep(live, 2, [ownerRetry])).resolves.toMatchObject({ kind: 'enter' })
+    expect(guard()?.({ name: 'bash', arguments: { command: 'ls' }, agent: live })).toBeUndefined()
+
+    // A viewer retry on an unshared Session is rejected by the pre-step admission gate.
+    await expect(runRetryStep({ session: { id: 'other-session' } }, 3, [viewerRetry])).resolves.toEqual({ kind: 'reject' })
+    await mounted.ctx.fiber.dispose()
+  })
 })
 
 describe('agent pre-step gate', () => {

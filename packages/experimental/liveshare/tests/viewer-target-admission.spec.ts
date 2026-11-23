@@ -178,6 +178,26 @@ describe('viewer target admission through the share-viewer policy and the real G
     expect(fixture.dispatch).not.toHaveBeenCalled()
   })
 
+  it('refuses a viewer fork with undoLastPrompt while the owner can still fork with undoLastPrompt', async () => {
+    const fixture = await harness()
+    fixture.ctx.provide('workspaceRegistry', { list: () => [] } as never)
+    const sourceAgent = fixture.agents[0]
+    if (sourceAgent === undefined) throw new Error('the harness created no source Agent')
+    sourceAgent.session.append('user/message', createUserMessage({
+      content: [{ type: 'text', text: 'first prompt' }], source: { kind: 'user' },
+    }), { surfaceOp: 'append' })
+
+    const viewerAnswer = await fixture.reader.answer('share', call('session/fork', {
+      sessionId: source, undoLastPrompt: true,
+    }), actor)
+    expect(viewerAnswer).toMatchObject({ status: 403, body: { error: 'fork-undo-forbidden' } })
+    expect(fixture.dispatch).not.toHaveBeenCalled()
+
+    const ownerFork = await fixture.controller.fork({ sessionId: source, undoLastPrompt: true })
+    expect(ownerFork.sessionId).toBeTruthy()
+    expect(ownerFork.undone?.prompt).toBe('first prompt')
+  })
+
   it('names the policy’s refusal for another reader’s child, and drives both Sessions of a view share', async () => {
     const write = await harness()
     const prompt = (sessionId: string) => call('session/prompt', { sessionId, requestId: 'refused', mode: 'queue',

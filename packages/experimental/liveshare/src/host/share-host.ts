@@ -507,7 +507,7 @@ export async function apply(ctx: Context, config: Config): Promise<() => Promise
     if (decision.kind !== 'enter') return decision
     const child = forks.find(agent.session.id)
     const requests = decision.messages.flatMap((message) => {
-      if (message.source.kind !== 'user' || !('principal' in message.source)) return []
+      if ((message.source.kind !== 'user' && message.source.kind !== 'retry') || !('principal' in message.source)) return []
       const viewer = shareViewerOf(message.source.principal)
       return viewer === undefined ? [] : [viewer]
     })

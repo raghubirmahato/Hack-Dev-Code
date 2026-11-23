@@ -163,6 +163,24 @@ describe('fork preparation and admission', () => {
       .resolves.toMatchObject({ status: 403, body: { error: 'fork-identity-required' } })
     expect(h.dispatch).not.toHaveBeenCalled()
   })
+
+  it('refuses a viewer fork that sets undoLastPrompt while allowing false or omitted', async () => {
+    const h = harness()
+    const refused = await h.fork.answerFork('share-1', '/api/session/fork', body({ undoLastPrompt: true }), viewer)
+    expect(refused.status).toBe(403)
+    expect(refused.body).toEqual({
+      error: 'fork-undo-forbidden',
+      message: 'viewers cannot fork with undoLastPrompt because it rolls back the owner\'s workspace files',
+    })
+    await expect(h.fork.answerFork('share-1', '/api/session/fork', { sessionId: 'session-1', undoLastPrompt: true }, viewer))
+      .resolves.toMatchObject({ status: 403, body: { error: 'fork-undo-forbidden' } })
+    expect(h.dispatch).not.toHaveBeenCalled()
+    expect(h.forks.reserveOperation).not.toHaveBeenCalled()
+
+    await expect(h.fork.answerFork('share-1', '/api/session/fork', body({ undoLastPrompt: false }), viewer))
+      .resolves.toMatchObject({ status: 200 })
+    expect(h.dispatch).toHaveBeenCalledTimes(1)
+  })
 })
 
 describe('fork identity and replay', () => {

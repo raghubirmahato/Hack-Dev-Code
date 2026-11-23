@@ -566,6 +566,74 @@ describe('dsh-tool-subagent-control', () => {
     await waitNoActivation(ctx, started.childId)
   })
 
+  it('prunes claims held by finished agents so they no longer block live agents, while keeping live claims', async () => {
+    const releaseDone = Promise.withResolvers<undefined>()
+    const releaseLive = Promise.withResolvers<undefined>()
+    const { ctx, parent, adapter } = await setupWith(new GatedAdapter([
+      { chunks: textResponse('worker-1 done'), gate: releaseDone.promise },
+      { chunks: textResponse('worker-2 done'), gate: releaseLive.promise },
+    ]))
+    const first = await ctx.subagents.startActivation({
+      delivery: 'parent',
+      provider: 'spawn',
+      label: 'worker-1',
+      prompt: [{ type: 'text', text: 'edit api' }],
+      parent,
+      signal: testToolSignal,
+    })
+    const second = await ctx.subagents.startActivation({
+      delivery: 'parent',
+      provider: 'spawn',
+      label: 'worker-2',
+      prompt: [{ type: 'text', text: 'edit ui' }],
+      parent,
+      signal: testToolSignal,
+    })
+    await vi.waitFor(() => { expect(adapter.requests).toHaveLength(2) })
+    const finishing = ctx.agents.get(first.childId)
+    const staying = ctx.agents.get(second.childId)
+    if (finishing === undefined || staying === undefined) throw new Error('expected two live children')
+
+    expect(text(await callTool(ctx, 'team_board', { action: 'claim', as: 'api', paths: ['src/api/', 'src/stale.ts'] }, finishing)))
+      .toBe('Claimed: src/api/, src/stale.ts.')
+    expect(text(await callTool(ctx, 'team_board', { action: 'claim', as: 'ui', paths: ['src/ui/'] }, staying)))
+      .toBe('Claimed: src/ui/.')
+
+    // While worker-1 is live, its claim blocks overlapping claims.
+    expect(text(await callTool(ctx, 'team_board', { action: 'claim', paths: ['src/api/routes.ts'] }, parent)))
+      .toContain('NOT claimed: src/api/routes.ts overlaps src/api/, held by @api')
+
+    // Finish worker-1 without releasing its claims; worker-2 stays live.
+    releaseDone.resolve(undefined)
+    await waitNoActivation(ctx, first.childId)
+    expect(ctx.agents.get(first.childId)).toBeUndefined()
+    expect(ctx.agents.get(second.childId)).toBeDefined()
+
+    // Claiming overlapping paths now succeeds for worker-1's stale claims, while worker-2's live claim still blocks.
+    const claimResult = text(await callTool(
+      ctx,
+      'team_board',
+      { action: 'claim', as: 'lead', paths: ['src/api/routes.ts', 'src/ui/App.tsx'] },
+      parent,
+    ))
+    expect(claimResult).toContain('Claimed: src/api/routes.ts.')
+    expect(claimResult).toContain('NOT claimed: src/ui/App.tsx overlaps src/ui/, held by @ui')
+
+    // Stale claims from worker-1 (including src/stale.ts) are removed from the board listing; live claims stay.
+    const listed = text(await callTool(ctx, 'team_board', { action: 'read' }, parent))
+    expect(listed).not.toContain('src/stale.ts')
+    expect(listed).not.toContain('@api')
+    expect(listed).toContain('- src/ui/ — @ui')
+    expect(listed).toContain('- src/api/routes.ts — @lead')
+
+    // Also verify read alone prunes stale claims when worker-2 finishes.
+    releaseLive.resolve(undefined)
+    await waitNoActivation(ctx, second.childId)
+    const afterAllDone = text(await callTool(ctx, 'team_board', { action: 'read' }, parent))
+    expect(afterAllDone).not.toContain('src/ui/')
+    expect(afterAllDone).toContain('- src/api/routes.ts — @lead')
+  })
+
   it('keeps a board, its claims and who has read what across a restart', async () => {
     const { ctx, parent, boardDir, control } = await setup([])
     await callTool(ctx, 'team_board', { action: 'post', as: 'lead', text: 'Use UTC everywhere.' }, parent)

@@ -377,10 +377,26 @@ function registerTeamBoard(ctx: Context, boardDir: string): void {
     async execute(args, exec) {
       const agent = exec.agent
       if (!agent) throw new Error('team_board requires a calling agent (exec.agent was undefined)')
+      /** Drop claims whose holder agent has already ended so finished agents never block live ones. */
+      const pruneStaleClaims = (board: Board): boolean => {
+        let pruned = false
+        for (const [key, claim] of board.claims) {
+          if (ctx.agents.get(claim.by) === undefined) {
+            board.claims.delete(key)
+            pruned = true
+          }
+        }
+        return pruned
+      }
       if (args.action === 'read') {
         const found = await boardOf(agent, false)
         const board = found?.board
-        if (found === undefined || board === undefined || (board.posts.length === 0 && board.claims.size === 0)) return 'The board is empty.'
+        if (found === undefined || board === undefined) return 'The board is empty.'
+        const pruned = pruneStaleClaims(board)
+        if (board.posts.length === 0 && board.claims.size === 0) {
+          if (pruned) await save(found.root, board)
+          return 'The board is empty.'
+        }
         board.read.set(agent.id, board.count)
         await save(found.root, board)
         const claims = [...board.claims.values()].map(claim => `- ${claim.path} — @${claim.name}`)
@@ -414,6 +430,7 @@ function registerTeamBoard(ctx: Context, boardDir: string): void {
       const paths = (args.paths ?? []).map(path => ({ path: path.trim(), key: claimKey(path) })).filter(entry => entry.key !== '')
       if (paths.length === 0) throw new Error(`${args.action} needs paths`)
       if (args.action === 'release') {
+        pruneStaleClaims(board)
         let released = 0
         for (const { key } of paths) {
           if (board.claims.get(key)?.by === agent.id && board.claims.delete(key)) released += 1
@@ -421,6 +438,7 @@ function registerTeamBoard(ctx: Context, boardDir: string): void {
         await save(root, board)
         return `Released ${String(released)} of ${String(paths.length)} path(s).`
       }
+      pruneStaleClaims(board)
       const taken: string[] = []
       const held: string[] = []
       for (const { path, key } of paths) {

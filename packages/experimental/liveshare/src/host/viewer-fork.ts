@@ -170,6 +170,20 @@ export function createViewerFork(input: ViewerForkDeps): ViewerFork {
         body: { error: 'fork-session-required', message: 'a fork request must name the session it branches from' },
       }
     }
+    // `undoLastPrompt` rewinds files in the owner's workspace (`undoFiles`), which a viewer may never trigger.
+    if (requestsUndoLastPrompt(body)) {
+      console.warn(
+        `[liveshare] fork refused share=${shareId} code=fork-undo-forbidden`
+        + ` source=${sourceSessionId} viewer=${actor.subjectId}`,
+      )
+      return {
+        status: 403,
+        body: {
+          error: 'fork-undo-forbidden',
+          message: 'viewers cannot fork with undoLastPrompt because it rolls back the owner\'s workspace files',
+        },
+      }
+    }
     const atSeq = requestedBoundary(body)
     const request: ForkRequest = {
       shareId,
@@ -331,6 +345,17 @@ export function createViewerFork(input: ViewerForkDeps): ViewerFork {
   function namesForkChildSessionId(envelope: unknown): boolean {
     const childSessionId = viewerRequestTarget(envelope)?.childSessionId
     return typeof childSessionId === 'string' && childSessionId !== ''
+  }
+
+  /**
+   * Whether a viewer fork envelope sets `undoLastPrompt`, which would roll back the owner's workspace files.
+   * @param envelope - Opaque fork body the viewer sent.
+   * @returns True when `undoLastPrompt` is set to anything other than `false` or `undefined`.
+   */
+  function requestsUndoLastPrompt(envelope: unknown): boolean {
+    const target = viewerRequestTarget(envelope)
+    if (target === undefined || !('undoLastPrompt' in target)) return false
+    return target.undoLastPrompt !== undefined && target.undoLastPrompt !== false
   }
 
   /**
