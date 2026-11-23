@@ -52,14 +52,19 @@ describe('automation-only ACP bridge', () => {
       agentInfo: { name: 'hack-dev-code-acp', version: '0.0.1' },
       agentCapabilities: {
         mcpCapabilities: { http: true },
-        promptCapabilities: { image: false, audio: false, embeddedContext: false },
+        promptCapabilities: { image: true, audio: false, embeddedContext: false },
         sessionCapabilities: { close: {}, list: {}, resume: {} },
       },
       authMethods: [],
     })
   })
 
-  it('advertises image prompts only with an exact capable route and attachment store', async () => {
+  it('advertises image prompts whenever an attachment store with an accepted image type is mounted', async () => {
+    harness = await makeBridgeHarness({ imageCapable: false })
+    const textInitial = await harness.client.initialize({ protocolVersion: PROTOCOL_VERSION, clientCapabilities: {} })
+    expect(textInitial.agentCapabilities?.promptCapabilities?.image).toBe(true)
+    await harness.dispose()
+
     harness = await makeBridgeHarness({ imageCapable: true })
     const capable = await harness.client.initialize({ protocolVersion: PROTOCOL_VERSION, clientCapabilities: {} })
     expect(capable.agentCapabilities?.promptCapabilities?.image).toBe(true)
@@ -68,6 +73,47 @@ describe('automation-only ACP bridge', () => {
     harness = await makeBridgeHarness({ imageCapable: true, attachments: false })
     const noStore = await harness.client.initialize({ protocolVersion: PROTOCOL_VERSION, clientCapabilities: {} })
     expect(noStore.agentCapabilities?.promptCapabilities?.image).toBe(false)
+  })
+
+  it('admits images after switching from a text-only initial model to a vision model, and refuses on text-only without a describer', async () => {
+    harness = await makeBridgeHarness({
+      imageCapable: true,
+      config: { provider: 'mock', model: 'plain' },
+      script: [textResponse('saw image')],
+    })
+    const init = await harness.client.initialize({ protocolVersion: PROTOCOL_VERSION, clientCapabilities: {} })
+    expect(init.agentCapabilities?.promptCapabilities?.image).toBe(true)
+    const created = await harness.client.newSession({ cwd: process.cwd(), mcpServers: [] })
+
+    // On the initial text-only route without an image describer, image prompts get a clear per-prompt refusal.
+    await expect(harness.client.prompt({
+      sessionId: created.sessionId,
+      prompt: [{ type: 'image', data: 'AQ==', mimeType: 'image/png' }],
+    })).rejects.toThrow(/model "plain" does not declare image input/)
+    expect(
+      harness.ctx.agents.get(brandString<SessionId>(created.sessionId))
+        ?.session.snapshotEvents().some(event => event.type === 'turn/start'),
+    ).toBe(false)
+
+    // After switching the session to the vision model, images succeed without re-initializing the connection.
+    const modelOption = created.configOptions?.find(option => option.id === 'model')
+    if (modelOption?.type !== 'select') throw new Error('expected a model option')
+    const vision = modelOption.options
+      .flatMap(option => 'group' in option ? option.options : [option])
+      .find(option => option.name === 'Mock Reasoner')
+    if (vision === undefined) throw new Error('expected Mock Reasoner')
+    await harness.client.setSessionConfigOption({
+      sessionId: created.sessionId,
+      configId: 'model',
+      value: vision.value,
+    })
+
+    await expect(harness.client.prompt({
+      sessionId: created.sessionId,
+      prompt: [{ type: 'image', data: 'AQ==', mimeType: 'image/png' }],
+    })).resolves.toEqual({ stopReason: 'end_turn' })
+    expect(harness.adapter.requests[0]).toMatchObject({ provider: 'mock', model: 'mock' })
+    expect(harness.adapter.requests[0]?.messages.at(-1)?.content[0]).toMatchObject({ type: 'image' })
   })
 
   it('negotiates an unsupported version and accepts the required no-op authentication call', async () => {
@@ -998,7 +1044,7 @@ describe('automation-only ACP bridge', () => {
   })
 
   it('rejects empty and unadvertised image prompts before a turn starts', async () => {
-    harness = await makeBridgeHarness()
+    harness = await makeBridgeHarness({ attachments: false })
     await harness.client.initialize({ protocolVersion: PROTOCOL_VERSION, clientCapabilities: {} })
     const { sessionId } = await harness.client.newSession({ cwd: process.cwd(), mcpServers: [] })
 

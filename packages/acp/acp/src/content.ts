@@ -82,28 +82,17 @@ async function assertImageRoute(ctx: Context, route: ModelSelection | undefined,
 
 /**
  * Determine whether initialization may truthfully advertise inline image prompts.
- * Unknown service, route, capability, or deployment media support is negative.
- * @param ctx - bridge context carrying optional attachment and model services.
- * @param provider - configured provider route used for newly created sessions.
- * @param model - configured exact model id used for newly created sessions.
- * @returns whether this bridge can admit images at initialization time.
+ * Images are advertised whenever the mounted attachment store accepts at least
+ * one supported raster format; each prompt then enforces the active route (or
+ * registered image describer) at admission time so sessions can switch from a
+ * text-only model to an image-capable model without re-initializing.
+ * @param ctx - bridge context carrying the optional attachment store.
+ * @returns whether this bridge can store inline prompt images at initialization time.
  */
-export async function supportsAcpImagePrompts(
-  ctx: Context,
-  provider: string | undefined,
-  model: string | undefined,
-): Promise<boolean> {
+export function supportsAcpImagePrompts(ctx: Context): boolean {
   const attachments = ctx.get('attachments')
-  const llm = ctx.get('llm')
-  if (attachments === undefined || llm === undefined || provider === undefined || model === undefined) return false
-  if (!attachments.imageLimits.mediaTypes.some(mediaType => IMAGE_MEDIA_TYPES.includes(mediaType))) return false
-  if (llm.describesImages()) return true
-  try {
-    const info = await llm.resolveModelInfo(provider, model)
-    return info.inputModalities?.includes('image') === true
-  } catch {
-    return false
-  }
+  if (attachments === undefined) return false
+  return attachments.imageLimits.mediaTypes.some(mediaType => IMAGE_MEDIA_TYPES.includes(mediaType))
 }
 
 /** Render one baseline resource link into the core's current text vocabulary. */

@@ -176,11 +176,11 @@ export function apply(ctx: Context, config: AcpConfig): void {
   })
 
   const implementation = {
-    async initialize(_params: InitializeRequest): Promise<InitializeResponse> {
+    initialize(_params: InitializeRequest): Promise<InitializeResponse> {
       // Single-version agent: the spec's "same version if supported, else
       // the latest supported" both resolve to this server's one version.
-      imagePromptEnabled = await supportsAcpImagePrompts(ctx, config.provider, config.model)
-      return {
+      imagePromptEnabled = supportsAcpImagePrompts(ctx)
+      return Promise.resolve({
         protocolVersion: PROTOCOL_VERSION,
         agentInfo: { name: 'hack-dev-code-acp', version: '0.0.1' },
         agentCapabilities: {
@@ -189,7 +189,7 @@ export function apply(ctx: Context, config: AcpConfig): void {
           sessionCapabilities: { close: {}, list: {}, resume: {} },
         },
         authMethods: [],
-      }
+      })
     },
 
     authenticate(_params: AuthenticateRequest): Promise<void> {
