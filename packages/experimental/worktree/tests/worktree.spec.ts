@@ -10,6 +10,10 @@ import WorktreeService from '../src/index.ts'
 import type { RestoreWorktreeRequest } from '../src/index.ts'
 import { contents, git, harness, repository, testAgent } from './harness.ts'
 
+// Each case runs dozens of git processes; Windows already allows 120 s per test (vitest.config.ts),
+// and slower Linux machines need more than the 5 s default.
+if (process.platform !== 'win32') vi.setConfig({ testTimeout: 30_000 })
+
 let ctx: Context | undefined
 const roots: string[] = []
 

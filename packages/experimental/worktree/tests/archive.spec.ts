@@ -30,6 +30,10 @@ import { mkdtemp, realpath, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { brandString } from '@hackdevcode/dsh-brand'
 
+// Each case runs dozens of git processes; Windows already allows 120 s per test (vitest.config.ts),
+// and slower Linux machines need more than the 5 s default.
+if (process.platform !== 'win32') vi.setConfig({ testTimeout: 30_000 })
+
 /** Archive tests only use the query service's listing and observation APIs. */
 class ArchiveQueries extends SessionQueryEngine {
   searchSessions(): Promise<SessionSearchPage<SessionSearchHit>> { throw new Error('search is not used') }
