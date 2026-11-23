@@ -4525,8 +4525,8 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
     description: 'Concrete tool registry and scoped executor dispatcher.',
     methods: [
       {
-        signature: 'readonly groups: ToolGroups = new ToolGroups()',
-        description: 'On-demand tool groups and which agents loaded them.',
+        signature: 'readonly groups: ToolGroups = new ToolGroups(groupsLoadedBy)',
+        description: 'On-demand tool groups and which agents loaded them. An agent of a resumed or forked session starts with the groups its conversation already loaded, so tools the model used before the resume stay available.',
         parameters: [],
       },
       {
@@ -10557,7 +10557,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'ToolGroups',
-    declaration: 'export class ToolGroups {\n    join(name: string, description: string): () => void;\n    get size(): number;\n    isLoaded(agent: object, name: string): boolean;\n    load(agent: object, name: string): boolean;\n    describe(agent?: object): string;\n}',
+    declaration: 'export class ToolGroups {\n    constructor(private readonly restore: (agent: object) => Iterable<string> = () => []);\n    join(name: string, description: string): () => void;\n    get size(): number;\n    isLoaded(agent: object, name: string): boolean;\n    load(agent: object, name: string): boolean;\n    describe(agent?: object): string;\n}',
   },
   {
     name: 'ToolGuard',

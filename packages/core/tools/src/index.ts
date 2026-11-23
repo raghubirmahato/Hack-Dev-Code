@@ -62,6 +62,12 @@ interface ToolView {
   readonly restrictableNames: ReadonlySet<string>
 }
 
+/** The groups an agent's conversation already loaded, so a resumed or forked session keeps them. */
+function groupsLoadedBy(agent: object): string[] {
+  const session = (agent as Partial<Pick<Agent, 'session'>>).session
+  return session === undefined ? [] : groupsLoadedIn(session.deriveMessages())
+}
+
 /** One scope's complete tool-registry contribution. */
 class ToolLayer implements ScopeLayer {
   readonly tools: NamedEntries<ToolRegistration>
@@ -115,10 +121,7 @@ export class ToolsService extends Service {
    * On-demand tool groups and which agents loaded them. An agent of a resumed or forked session starts with the groups
    * its conversation already loaded, so tools the model used before the resume stay available.
    */
-  readonly groups: ToolGroups = new ToolGroups((agent) => {
-    const session = (agent as Partial<Pick<Agent, 'session'>>).session
-    return session === undefined ? [] : groupsLoadedIn(session.deriveMessages())
-  })
+  readonly groups: ToolGroups = new ToolGroups(groupsLoadedBy)
 
   constructor(ctx: Context) {
     super(ctx, 'tools')
