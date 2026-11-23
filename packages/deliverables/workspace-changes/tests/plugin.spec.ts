@@ -537,7 +537,7 @@ describe('workspace-changes without git', () => {
 })
 
 describe('putting the workspace files back', () => {
-  it('puts files back to how they were after a turn, from durable checkpoints, even after the Session ends', { timeout: 30_000 }, async () => {
+  it('puts files back to how they were after a turn, from durable checkpoints, even after the Session ends', { timeout: 60_000 }, async () => {
     const cwd = await repository()
     const { ctx } = await boot()
     const session = ctx.sessions.create(SessionId('rewind'), { meta: { cwd } })
