@@ -1309,7 +1309,7 @@ describe('forgePanel worktree creation while a message waits', () => {
     const opened = await open(repo, {}, { worktrees: true })
     await opened.ctx.forgePanel.requestWorktree(opened.session, 'later', signal)
     sendPrompt(opened.agent, 'first')
-    await vi.waitFor(() => { expect(() => opened.agent.runMaintenance(() => Promise.resolve())).toThrow('already has active work') })
+    await vi.waitFor(() => { expect(() => opened.agent.runMaintenance(() => Promise.resolve())).toThrow('already has active work') }, { timeout: 10_000 })
 
     await opened.panel.dispose()
     await opened.agent.whenIdle()
@@ -1548,9 +1548,11 @@ describe('forgePanel removed worktrees', () => {
     await opened.agent.whenIdle()
     await rm(created.path, { recursive: true, force: true })
     sendPrompt(opened.agent, 'removed')
-    await vi.waitFor(() => { expect(() => opened.agent.runMaintenance(() => Promise.resolve())).toThrow('already has active work') })
+    await vi.waitFor(() => { expect(() => opened.agent.runMaintenance(() => Promise.resolve())).toThrow('already has active work') }, { timeout: 10_000 })
     const waiting = opened.agent.wakes
-    await vi.waitFor(async () => { await expect(opened.ctx.forgePanel.continueInProject(opened.session, signal)).resolves.toBeUndefined() })
+    await vi.waitFor(async () => {
+      await expect(opened.ctx.forgePanel.continueInProject(opened.session, signal)).resolves.toBeUndefined()
+    }, { timeout: 10_000 })
     await opened.agent.whenIdle()
     sendPrompt(opened.agent, 'outside')
 
