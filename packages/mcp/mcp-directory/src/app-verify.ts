@@ -168,7 +168,7 @@ export async function verifyApp(profile: AppProfile, options: VerifyOptions): Pr
         })
         let tree = ''
         const read = await check('ui_tree', async () => {
-          const result = await server.call('ui_tree', { depth: 7, max: 250 }, 90_000)
+          const result = await server.call('ui_tree', { depth: 25, max: 300 }, 90_000)
           if (result.isError) throw new Error(result.text)
           tree = result.text
           return `${String(result.text.split('\n').length - 1)} controls`
@@ -178,9 +178,24 @@ export async function verifyApp(profile: AppProfile, options: VerifyOptions): Pr
           profile = { ...profile, gui: { window: title.replace(/^Window "|":$/gu, ''), controls: controls.slice(0, 250) } }
         }
         await check('close', async () => {
+          const count = async () => {
+            const listed = await server.call('windows', {}, 45_000)
+            return listed.isError ? 0 : listed.text.split('\n').filter(line => line.startsWith('- ')).length
+          }
+          const before = await count()
           const result = await server.call('close', {}, 45_000)
           if (result.isError) throw new Error(result.text)
-          return result.text
+          // An instance the person opened themselves is left alone, so there is nothing to wait for.
+          if (/not started by launch/u.test(result.text)) return result.text
+          // The close must take effect: a reply alone does not show that the window went away.
+          const deadline = Date.now() + 10_000
+          let after = before
+          while (Date.now() < deadline) {
+            after = await count()
+            if (after < before) return result.text
+            await new Promise(resolve => setTimeout(resolve, 500))
+          }
+          throw new Error(`${result.text} The window was still open ${String(10)} seconds later.`)
         })
       }
     }

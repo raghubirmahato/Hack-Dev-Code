@@ -282,6 +282,27 @@ export function onPath(command: string, path: string, exists: (file: string) => 
   return undefined
 }
 
+/** Terminals and shells that run a command given after one of their flags, or as their first argument. */
+const WRAPPERS: Readonly<Record<string, readonly string[]>> = {
+  'exec-in-shell': [], 'x-terminal-emulator': ['-e', '-x', '--'], 'gnome-terminal': ['--', '-e', '-x'], 'xfce4-terminal': ['-x', '-e', '--command'],
+  'konsole': ['-e'], 'xterm': ['-e'], 'qterminal': ['-e'], 'sh': ['-c'], 'bash': ['-c'],
+}
+
+/**
+ * The program a wrapper runs: the first word of the command after its flag (or of its first argument).
+ * @param wrapper - the wrapper's file name.
+ * @param args - the arguments after it.
+ * @returns the program name, or undefined when this is not a wrapper or names no command.
+ */
+export function innerCommand(wrapper: string, args: readonly string[]): string | undefined {
+  const flags = WRAPPERS[wrapper]
+  if (flags === undefined) return undefined
+  const at = flags.length === 0 ? 0 : args.findIndex(arg => flags.includes(arg)) + 1
+  if (at < 0 || (flags.length > 0 && at === 0)) return undefined
+  const word = (args[at] ?? '').trim().split(/\s+/u)[0] ?? ''
+  return word === '' || word.startsWith('-') ? undefined : word
+}
+
 /**
  * Turn one desktop file into an app, or nothing when it is hidden, not an application, or its program is missing.
  * @param id - the desktop entry id, such as `org.gnome.Calculator.desktop`.
@@ -310,14 +331,18 @@ export function desktopApp(
     rest = rest.slice(at + 1)
   }
   const flatpak = entry['X-Flatpak'] ?? (posix.basename(program) === 'flatpak' && rest[0] === 'run' ? rest.slice(1).find(arg => !arg.startsWith('-')) : undefined)
-  const resolved = onPath(program, path, exists)
-  if (resolved === undefined && flatpak === undefined) return undefined
+  // A terminal or shell that runs another command (Kali's menu runs "exec-in-shell 'aircrack-ng --help'") stands
+  // for that command: it is the program to probe, while the entry still launches through the wrapper.
+  const inner = innerCommand(posix.basename(program), rest)
+  const launcher = onPath(program, path, exists)
+  const resolved = (inner === undefined ? undefined : onPath(inner, path, exists)) ?? launcher
+  if (launcher === undefined && flatpak === undefined) return undefined
   const kind: InstalledApp['kind'] = flatpak !== undefined ? 'flatpak' : (resolved ?? '').startsWith('/snap/') ? 'snap' : 'desktop'
   const list = (value: string | undefined) => value === undefined ? undefined : value.split(';').map(item => item.trim()).filter(item => item !== '')
   return {
     key: id.toLowerCase(), name, kind,
     executable: flatpak !== undefined ? undefined : resolved,
-    launch: flatpak !== undefined ? ['flatpak', 'run', flatpak] : [resolved ?? program, ...rest],
+    launch: flatpak !== undefined ? ['flatpak', 'run', flatpak] : [launcher ?? program, ...rest],
     description: entry['Comment'] || entry['GenericName'] || undefined,
     categories: list(entry['Categories']), mimeTypes: list(entry['MimeType']),
     packageId: flatpak ?? id, source: file,

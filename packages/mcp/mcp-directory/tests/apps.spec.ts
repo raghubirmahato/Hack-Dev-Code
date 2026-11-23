@@ -5,8 +5,8 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import {
   APP_SERVER_SOURCE, appClientConfig, appId, appSkillBody, appStatus, companionCandidates, dbusNamesFor, desktopApp, desktopDirs,
-  looksLikeHelp, manualSummary, mergeWindowsDiscovery, parseDesktopEntry, parseExec, parseHelp, probeApp, programKind, rankClis,
-  splitWindowsArgs, StdioMcp, verifyApp, versionLine, writeAppServer,
+  innerCommand, looksLikeHelp, manualSummary, mergeWindowsDiscovery, parseDesktopEntry, parseExec, parseHelp, probeApp, programKind,
+  rankClis, splitWindowsArgs, StdioMcp, verifyApp, versionLine, writeAppServer,
 } from '../src/index.ts'
 import type { AppCli, AppProfile, InstalledApp, ProbeRunner, WindowsDiscovery } from '../src/index.ts'
 
@@ -62,6 +62,19 @@ describe('App Control discovery', () => {
       .toMatchObject({ kind: 'flatpak', executable: undefined, launch: ['flatpak', 'run', 'org.gimp.GIMP'], packageId: 'org.gimp.GIMP' })
     expect(desktopApp('firefox.desktop', 'f', entry(['Name=Firefox', 'Exec=/snap/bin/firefox %u']), '/usr/bin', exists))
       .toMatchObject({ kind: 'snap', executable: '/snap/bin/firefox' })
+  })
+
+  it('reads the program a terminal or shell wrapper runs', () => {
+    expect(innerCommand('exec-in-shell', ['aircrack-ng --help'])).toBe('aircrack-ng')
+    expect(innerCommand('x-terminal-emulator', ['-e', 'htop'])).toBe('htop')
+    expect(innerCommand('bash', ['-c', 'nmap -h; bash'])).toBe('nmap')
+    expect(innerCommand('xterm', ['-hold'])).toBeUndefined()
+    expect(innerCommand('xterm', ['-e', '--version'])).toBeUndefined()
+    expect(innerCommand('mousepad', ['file'])).toBeUndefined()
+    const exists = (path: string) => ['/usr/share/kali-menu/exec-in-shell', '/usr/bin/aircrack-ng'].includes(path)
+    const app = desktopApp('kali-aircrack-ng.desktop', 'f', ['[Desktop Entry]', 'Type=Application', 'Name=aircrack-ng',
+      'Exec=/usr/share/kali-menu/exec-in-shell "aircrack-ng --help"', 'Terminal=true'].join('\n'), '/usr/bin', exists)
+    expect(app).toMatchObject({ executable: '/usr/bin/aircrack-ng', launch: ['/usr/share/kali-menu/exec-in-shell', 'aircrack-ng --help'] })
   })
 
   it('reads desktop entries from the XDG folders, most specific first', () => {

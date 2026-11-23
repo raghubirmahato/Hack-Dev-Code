@@ -312,6 +312,12 @@ def walk(root, max_depth, limit):
             if k is not None: kids.append(k)
         for k in reversed(kids): stack.append((k, depth + 1))
     return nodes
+# Under Wayland a window cannot know where it is on screen (GTK 4 reports 0,0), so its controls' positions are
+# relative to the window and must not be offered as screen points.
+RELATIVE = [False]
+def mark_relative(w):
+    x, y, width, height = extents(w)
+    RELATIVE[0] = bool(os.environ.get('WAYLAND_DISPLAY')) and x == 0 and y == 0
 def line(node, index, depth):
     try: role = node.get_role_name()
     except Exception: role = '?'
@@ -322,10 +328,10 @@ def line(node, index, depth):
     if value and value != name: parts.append('value="%s"' % value.replace('\n', ' ')[:60])
     parts.extend(states(node))
     x, y, width, height = extents(node)
-    if width > 0 and height > 0: parts.append('at %d,%d' % (x + width // 2, y + height // 2))
+    if width > 0 and height > 0 and not RELATIVE[0]: parts.append('at %d,%d' % (x + width // 2, y + height // 2))
     return ' '.join(parts)
 def target(w):
-    nodes = walk(w, int(req.get('depth') or 8), int(req.get('max') or 400))
+    nodes = walk(w, int(req.get('depth') or 25), int(req.get('max') or 400))
     if req.get('index') is not None:
         i = int(req['index'])
         if i < 0 or i >= len(nodes): out({'error': 'No control [%d]; read the window again with ui_tree.' % i})
@@ -353,6 +359,7 @@ def do_action(node, wanted):
 def click(node, button, count):
     x, y, width, height = extents(node)
     if width <= 0: out({'error': 'The control has no position on screen; use invoke instead.'})
+    if RELATIVE[0]: out({'error': 'This window does not know its position on screen (a Wayland window), so it cannot be clicked by position; use invoke, set_value, focus or keys.'})
     kind = {1: 'b1c', 3: 'b3c'}.get(button, 'b1c') if count == 1 else 'b1d'
     Atspi.generate_mouse_event(x + width // 2, y + height // 2, kind)
 KEYSYMS = {'enter': 0xff0d, 'return': 0xff0d, 'tab': 0xff09, 'escape': 0xff1b, 'esc': 0xff1b, 'backspace': 0xff08, 'delete': 0xffff, 'del': 0xffff, 'home': 0xff50, 'end': 0xff57, 'pageup': 0xff55, 'pagedown': 0xff56, 'left': 0xff51, 'up': 0xff52, 'right': 0xff53, 'down': 0xff54, 'space': 0x20, 'insert': 0xff63, 'ctrl': 0xffe3, 'control': 0xffe3, 'shift': 0xffe1, 'alt': 0xffe9, 'super': 0xffeb, 'win': 0xffeb, 'meta': 0xffeb}
@@ -375,10 +382,12 @@ if op == 'windows':
     out({'windows': [describe(w, a) for w, a in windows()]})
 if op == 'tree':
     w, a = pick()
-    nodes = walk(w, int(req.get('depth') or 8), int(req.get('max') or 400))
+    mark_relative(w)
+    nodes = walk(w, int(req.get('depth') or 25), int(req.get('max') or 400))
     out({'window': describe(w, a), 'lines': [line(n, i, d) for i, (n, d) in enumerate(nodes)], 'truncated': len(nodes) >= int(req.get('max') or 400)})
 if op == 'act':
     w, a = pick()
+    mark_relative(w)
     node = target(w)
     action = req.get('action'); done = action
     if action == 'invoke':
@@ -519,7 +528,7 @@ function linuxPids() {
 }
 
 async function ui(request, timeoutMs) {
-  const payload = Object.assign({ exe: EXE || '', names: exeNames(), depth: 8, max: 400 }, request)
+  const payload = Object.assign({ exe: EXE || '', names: exeNames(), depth: 25, max: 400 }, request)
   let result
   if (WIN) {
     result = await run(['powershell.exe', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', Buffer.from(UI.windows, 'utf16le').toString('base64')], {
@@ -692,10 +701,10 @@ tool('windows', 'List the open windows of ' + PROFILE.name + ' with their titles
 
 tool('ui_tree', 'Read one window of ' + PROFILE.name + ' as numbered accessible controls: [n] role "name" value, states and screen centre. Act on them with ui_act by index. Read again after anything changes the window: the numbers follow the window as it is now.', {
   window: windowParam,
-  depth: { type: 'number', description: 'How deep to read, default 8.' },
+  depth: { type: 'number', description: 'How deep to read, default 25 (the read stops at max controls).' },
   max: { type: 'number', description: 'Most controls to list, default 400.' },
 }, [], async (input) => {
-  const answer = await ui({ op: 'tree', window: input.window, depth: input.depth || 8, max: input.max || 400 })
+  const answer = await ui({ op: 'tree', window: input.window, depth: input.depth || 25, max: input.max || 400 })
   return 'Window "' + answer.window.title + '":\n' + answer.lines.join('\n') + (answer.truncated ? '\n[more controls exist; raise max or depth]' : '')
 })
 
@@ -710,7 +719,7 @@ tool('ui_act', 'Operate one control of a ' + PROFILE.name + ' window, found by i
   max: { type: 'number', description: 'The max used for ui_tree, when it was not the default.' },
 }, ['action'], async (input) => {
   if (input.index === undefined && !input.name) throw new Error('Pass index from ui_tree, or name.')
-  const answer = await ui({ op: 'act', action: input.action, index: input.index, name: input.name, role: input.role, value: input.value, window: input.window, depth: input.depth || 8, max: input.max || 400 })
+  const answer = await ui({ op: 'act', action: input.action, index: input.index, name: input.name, role: input.role, value: input.value, window: input.window, depth: input.depth || 25, max: input.max || 400 })
   return 'Done: ' + answer.done + '. The control now: ' + answer.control
 })
 
@@ -780,15 +789,38 @@ tool('close', 'Close ' + PROFILE.name + ': ask its windows to close (it may then
     for (const pid of pids) LAUNCHED.delete(pid)
     return 'Asked ' + windows.length + ' window' + (windows.length === 1 ? '' : 's') + ' of process ' + pids.join(', ') + ' to close. If the app asks to save, answer it with ui_tree and ui_act.'
   }
-  try {
-    await ui({ op: 'keys', keys: 'alt+f4' })
-    for (const pid of pids) LAUNCHED.delete(pid)
-    return 'Pressed Alt+F4 in the app\'s window. If it asks to save, answer it with ui_tree and ui_act.'
-  } catch {
-    for (const pid of pids) { try { process.kill(pid, 'SIGTERM'); LAUNCHED.delete(pid) } catch {} }
-    return 'Asked process ' + pids.join(', ') + ' to quit (no window could be closed).'
+  // Native Wayland windows are invisible to wmctrl; a GTK app quits through the quit action it exports on D-Bus.
+  for (const name of await busNamesOf(pids)) {
+    const quit = await run(['gdbus', 'call', '--session', '--dest', name, '--object-path', '/' + name.replace(/\./g, '/'), '--method', 'org.gtk.Actions.Activate', 'quit', '[]', '{}'], { timeoutMs: 10000 })
+    if (quit.code === 0) {
+      for (const pid of pids) LAUNCHED.delete(pid)
+      return 'Asked ' + PROFILE.name + ' to quit through its application interface (' + name + '). If it asks to save, answer it with ui_tree and ui_act.'
+    }
   }
+  // Synthesized keys reach X11 sessions; GNOME on Wayland holds them, so they are not sent there.
+  if (!process.env.WAYLAND_DISPLAY) {
+    try {
+      await ui({ op: 'keys', keys: 'alt+f4' })
+      for (const pid of pids) LAUNCHED.delete(pid)
+      return 'Pressed Alt+F4 in the app\'s window. If it asks to save, answer it with ui_tree and ui_act.'
+    } catch {}
+  }
+  throw new Error('No window of process ' + pids.join(', ') + ' could be asked to close on this desktop, and the app offers no quit action. Quit it from its own menu (ui_tree, then ui_act on its Quit item), or use force, which loses unsaved work.')
 })
+
+/** Session bus names owned by these processes, such as org.gnome.Calculator. */
+async function busNamesOf(pids) {
+  const bus = ['gdbus', 'call', '--session', '--dest', 'org.freedesktop.DBus', '--object-path', '/org/freedesktop/DBus', '--method']
+  const listed = await run(bus.concat(['org.freedesktop.DBus.ListNames']), { timeoutMs: 5000 })
+  const names = (listed.stdout.match(/'([^']+)'/g) || []).map(text => text.slice(1, -1)).filter(name => !name.startsWith(':') && name.includes('.') && !name.startsWith('org.freedesktop.'))
+  const owned = []
+  for (const name of names) {
+    const owner = await run(bus.concat(['org.freedesktop.DBus.GetConnectionUnixProcessID', name]), { timeoutMs: 3000 })
+    const match = /uint32 (\d+)/.exec(owner.stdout)
+    if (match && pids.includes(Number(match[1]))) owned.push(name)
+  }
+  return owned
+}
 
 if (WIN && PROFILE.com.length) {
   tool('com', 'Automate ' + PROFILE.name + ' through COM, its programming interface, when the command line cannot do the task: runs PowerShell with $app bound to a new ' + PROFILE.com[0] + ' object (or the ProgID you name), for example "$wb = $app.Workbooks.Open(\'C:\\a.xlsx\'); $wb.Sheets(1).Range(\'A1\').Value2". Whatever the script outputs is returned.', {
