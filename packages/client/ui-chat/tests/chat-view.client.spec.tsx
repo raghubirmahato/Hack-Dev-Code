@@ -2676,10 +2676,10 @@ describe('ChatView', () => {
     const view = render(<h.ChatView {...h.props} />)
     const statuses = view.getAllByRole('status')
     expect(statuses.map(status => status.textContent)).toEqual([
-      'This turn failedAPI key is invalidAUTH',
+      'This turn failedThe API key was rejected. Enter a valid key in Settings > Models.AUTH',
       'This turn failedplugin exploded',
-      'This turn failedRequest quota exhausted.QUOTA',
-      'This turn failedRequest quota exhausted.ACCOUNT_QUOTA',
+      'This turn failedRequest quota exhausted. Add balance with the provider or choose another model.QUOTA',
+      'This turn failedRequest quota exhausted. Add balance with the provider or choose another model.ACCOUNT_QUOTA',
       'Task stoppedThe DSH process exited before this turn finished (for example, it was killed, crashed, or timed out while shutting down), so the turn was closed when DSH restarted. Unfinished tool calls have unknown outcomes.',
     ])
     // The transient notice is the frame-wide host's job; the failure row keeps

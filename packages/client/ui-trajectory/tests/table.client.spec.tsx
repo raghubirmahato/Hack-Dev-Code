@@ -1085,7 +1085,7 @@ describe('TrajectoryTable', () => {
     )
 
     fireEvent.click(screen.getByRole('button', { name: 'Request #1' }))
-    expect(screen.getByText('API key is invalid')).toBeTruthy()
+    expect(screen.getByText('The API key was rejected. Enter a valid key in Settings > Models.')).toBeTruthy()
   })
 
   it('shows the custom role tooltip only from the responsive icon', () => {

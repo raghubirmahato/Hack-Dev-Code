@@ -1,3 +1,3 @@
 - status:
-  - text: This turn failedRequest quota exhausted.
+  - text: This turn failedRequest quota exhausted. Add balance with the provider or choose another model.
   - code: ACCOUNT_QUOTA

@@ -168,7 +168,7 @@ export const en = {
   'details.subtoolCalls': 'Subtool calls',
   'details.error': 'Error',
   'details.lastAttemptError': 'Last attempt error',
-  'details.failure.auth': 'API key is invalid',
+  'details.failure.auth': 'The API key was rejected. Enter a valid key in Settings > Models.',
   'details.retry': 'Retry',
   'details.retryDelay': 'Retry delay',
   'details.result': 'Result',
