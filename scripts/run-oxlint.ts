@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process'
-import { availableParallelism } from 'node:os'
+import { availableParallelism, totalmem } from 'node:os'
 import { resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { defaultParallelism } from './parallelism.ts'
@@ -7,6 +7,9 @@ import { defaultParallelism } from './parallelism.ts'
 const oxlintCli = fileURLToPath(new URL('../node_modules/oxlint/bin/oxlint', import.meta.url))
 const MAX_CAPTURED_OUTPUT_BYTES = 64 * 1024 * 1024
 const FIX_FLAGS = new Set(['--fix', '--fix-dangerously', '--fix-suggestions'])
+
+/** Memory each type-aware lint worker needs; more workers than memory allows get the process killed. */
+const BYTES_PER_WORKER = 2 * 1024 ** 3
 
 function isFixInvocation(args: readonly string[]): boolean {
   return args.some(arg => FIX_FLAGS.has(arg))
@@ -29,16 +32,19 @@ export interface OxlintInvocation {
 /**
  * Apply the repository worker bound to both Oxlint backends.
  * `DSH_OXLINT_THREADS` selects the bound; without it, CI keeps Oxlint's own default and other runs use the
- * [local worker budget](./parallelism.ts). A caller's own `--threads` without `DSH_OXLINT_THREADS` passes through.
+ * [local worker budget](./parallelism.ts), capped at one worker per 2 GiB of memory so a small machine (an 8 GiB VM)
+ * is not out of memory halfway. A caller's own `--threads` without `DSH_OXLINT_THREADS` passes through.
  * @param args - Oxlint CLI arguments requested by the caller.
  * @param env - Environment inherited by the Oxlint process.
  * @param cpus - CPU count Node reports for this process.
+ * @param memoryBytes - total memory of this machine.
  * @returns the complete CLI arguments and child environment.
  */
 export function resolveOxlintInvocation(
   args: readonly string[],
   env: NodeJS.ProcessEnv,
   cpus: number = availableParallelism(),
+  memoryBytes: number = totalmem(),
 ): OxlintInvocation {
   const resolvedArgs = [...args]
   if (env.CI === 'true' && !hasOutputFormat(args)) resolvedArgs.push('--format=default')
@@ -55,7 +61,7 @@ export function resolveOxlintInvocation(
     return { args: resolvedArgs, env: { ...env } }
   }
   if (!explicit && env.CI === 'true') return { args: resolvedArgs, env: { ...env } }
-  const threads = explicit ? raw : String(defaultParallelism(env, cpus))
+  const threads = explicit ? raw : String(Math.max(1, Math.min(defaultParallelism(env, cpus), Math.floor(memoryBytes / BYTES_PER_WORKER))))
   return {
     args: [...resolvedArgs, `--threads=${threads}`],
     env: { ...env, GOMAXPROCS: threads },

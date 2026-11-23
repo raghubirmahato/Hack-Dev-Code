@@ -1,24 +1,35 @@
 import { describe, expect, it } from 'vitest'
 import { resolveOxlintInvocation } from './run-oxlint.ts'
 
+/** Plenty of memory, so the worker count follows the CPUs. */
+const LARGE = 64 * 1024 ** 3
+
 describe('Oxlint invocation', () => {
   it('keeps Oxlint\'s own worker default in CI', () => {
-    expect(resolveOxlintInvocation(['.'], { CI: 'true', PATH: '/bin' }, 256)).toEqual({
+    expect(resolveOxlintInvocation(['.'], { CI: 'true', PATH: '/bin' }, 256, LARGE)).toEqual({
       args: ['.', '--format=default'],
       env: { CI: 'true', PATH: '/bin' },
     })
   })
 
   it('bounds local invocations by the local worker budget', () => {
-    expect(resolveOxlintInvocation(['.'], { PATH: '/bin' }, 256)).toEqual({
+    expect(resolveOxlintInvocation(['.'], { PATH: '/bin' }, 256, LARGE)).toEqual({
       args: ['.', '--threads=12'],
       env: { PATH: '/bin', GOMAXPROCS: '12' },
     })
-    expect(resolveOxlintInvocation(['.'], {}, 4).args).toEqual(['.', '--threads=4'])
+    expect(resolveOxlintInvocation(['.'], {}, 4, LARGE).args).toEqual(['.', '--threads=4'])
+  })
+
+  it('runs no more workers than memory allows, and at least one', () => {
+    // An 8-CPU VM with 7.7 GiB: eight workers were killed for memory; three fit.
+    expect(resolveOxlintInvocation(['.'], {}, 8, 7.7 * 1024 ** 3).args).toEqual(['.', '--threads=3'])
+    expect(resolveOxlintInvocation(['.'], {}, 8, 1024 ** 3).args).toEqual(['.', '--threads=1'])
+    // An explicit bound still wins.
+    expect(resolveOxlintInvocation(['.'], { DSH_OXLINT_THREADS: '6' }, 8, 1024 ** 3).args).toEqual(['.', '--threads=6'])
   })
 
   it('passes a caller\'s own worker bound through without the environment setting', () => {
-    expect(resolveOxlintInvocation(['.', '--threads=2'], { PATH: '/bin' }, 256)).toEqual({
+    expect(resolveOxlintInvocation(['.', '--threads=2'], { PATH: '/bin' }, 256, LARGE)).toEqual({
       args: ['.', '--threads=2'],
       env: { PATH: '/bin' },
     })
