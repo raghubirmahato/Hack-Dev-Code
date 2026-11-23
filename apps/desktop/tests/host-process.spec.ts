@@ -1,9 +1,17 @@
+import { EventEmitter } from 'node:events'
 import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import * as childProcess from 'node:child_process'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest'
-import { DesktopHostFatalError, DesktopHostProcess, DesktopHostUncleanExitError, QUIT_INSPECTION_DEADLINE_MS } from '../src/host-process.ts'
+import {
+  DesktopHostFatalError,
+  DesktopHostProcess,
+  DesktopHostUncleanExitError,
+  HOST_LIVENESS_DEADLINE_MS,
+  HOST_LIVENESS_INTERVAL_MS,
+  QUIT_INSPECTION_DEADLINE_MS,
+} from '../src/host-process.ts'
 import { OperationJournal } from '../src/operation-journal.ts'
 import { readOperationHistory } from '../src/operation-history.ts'
 import { renderCrashReport } from '../src/crash-report.ts'
@@ -76,6 +84,10 @@ process.on('message', message => {
     // Ids divisible by three never answer; the others report scheduled work for odd ids.
     if (message.requestId % 3 === 0) return
     process.send({ type: 'quit-inspection', requestId: message.requestId, activeTasks: false, scheduledTasks: message.requestId % 2 === 1 })
+    return
+  }
+  if (message.type === 'ping') {
+    process.send({ type: 'ping', requestId: message.requestId })
     return
   }
   if (message.type !== 'shutdown') return
@@ -466,4 +478,165 @@ it.each([undefined, '', 7])('rejects malformed Platform account identity %s on p
   await expect(host.start()).rejects.toThrow('invalid IPC event')
   expect(changed.mock.calls).toEqual([[null]])
   await host.stop()
+})
+
+describe('desktop host liveness watchdog', () => {
+  interface FakeHostChild extends EventEmitter {
+    connected: boolean
+    stderr: EventEmitter & { setEncoding: ReturnType<typeof vi.fn> }
+    stdout: null
+    exitCode: number | null
+    signalCode: NodeJS.Signals | null
+    kill: ReturnType<typeof vi.fn>
+    send: (message: unknown, callback?: (error: Error | null) => void) => boolean
+    sent: unknown[]
+    emitReady: () => void
+    emitExit: (code?: number | null) => void
+  }
+
+  function createFakeChild(options: {
+    autoReady?: boolean
+    shouldAnswerPing?: (pingNumber: number) => boolean
+    autoShutdown?: boolean
+  } = {}): FakeHostChild {
+    const emitter = new EventEmitter() as FakeHostChild
+    const stderr = Object.assign(new EventEmitter(), { setEncoding: vi.fn() })
+    let pingCount = 0
+    emitter.connected = true
+    emitter.stderr = stderr
+    emitter.stdout = null
+    emitter.exitCode = null
+    emitter.signalCode = null
+    emitter.sent = []
+    emitter.kill = vi.fn(() => true)
+    emitter.emitReady = () => {
+      emitter.emit('message', { type: 'ready', url: 'http://127.0.0.1:3080/' })
+    }
+    emitter.emitExit = (code = 0) => {
+      emitter.connected = false
+      emitter.exitCode = code
+      emitter.emit('close', code)
+    }
+    emitter.send = (message: unknown, callback?: (error: Error | null) => void) => {
+      emitter.sent.push(message)
+      callback?.(null)
+      if (typeof message === 'object' && message !== null && 'type' in message) {
+        const typed = message as { type: string; requestId?: number }
+        if (typed.type === 'desktop-auth' && options.autoReady !== false) {
+          queueMicrotask(() => { emitter.emitReady() })
+        } else if (typed.type === 'ping' && typeof typed.requestId === 'number') {
+          pingCount += 1
+          if (options.shouldAnswerPing?.(pingCount) ?? true) {
+            const requestId = typed.requestId
+            queueMicrotask(() => { emitter.emit('message', { type: 'ping', requestId }) })
+          }
+        } else if (typed.type === 'shutdown' && options.autoShutdown !== false) {
+          queueMicrotask(() => {
+            emitter.emit('message', { type: 'shutdown-complete' })
+            emitter.emitExit(0)
+          })
+        }
+      }
+      return true
+    }
+    return emitter
+  }
+
+  function spawnFakeHost(child: FakeHostChild, onFailure?: (error: Error) => void): DesktopHostProcess {
+    vi.mocked(childProcess.spawn).mockImplementationOnce(() => {
+      queueMicrotask(() => {
+        child.emit('message', { type: 'starting', runId: 'c254ab28-97c9-4382-95e6-2db9c66f98c8' })
+      })
+      return child as unknown as childProcess.ChildProcess
+    })
+    return new DesktopHostProcess(process.execPath, 'C:\\fake-runtime', 'C:\\fake-profile', undefined, process.env, onFailure)
+  }
+
+  const pingMessages = (child: FakeHostChild): unknown[] =>
+    child.sent.filter(msg => typeof msg === 'object' && msg !== null && 'type' in msg && msg.type === 'ping')
+
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  it('never pings before ready and keeps a child alive while it answers pings', async () => {
+    vi.useFakeTimers()
+    const child = createFakeChild({ autoReady: false, shouldAnswerPing: () => true })
+    const onFailure = vi.fn()
+    const host = spawnFakeHost(child, onFailure)
+
+    const starting = host.start()
+    await vi.advanceTimersByTimeAsync(HOST_LIVENESS_INTERVAL_MS * 3)
+    expect(pingMessages(child)).toHaveLength(0)
+
+    child.emitReady()
+    await starting
+
+    await vi.advanceTimersByTimeAsync(HOST_LIVENESS_INTERVAL_MS * 3)
+    expect(pingMessages(child)).toHaveLength(3)
+    expect(onFailure).not.toHaveBeenCalled()
+
+    await host.stop()
+    const countAtStop = pingMessages(child).length
+    await vi.advanceTimersByTimeAsync(HOST_LIVENESS_INTERVAL_MS * 3)
+    expect(pingMessages(child)).toHaveLength(countAtStop)
+    expect(onFailure).not.toHaveBeenCalled()
+  })
+
+  it('fails a hung child after two consecutive missed pings and resets misses on an answer', async () => {
+    vi.useFakeTimers()
+    // Miss ping 1, answer ping 2 (resets misses), then hang on pings 3 and 4.
+    const child = createFakeChild({ shouldAnswerPing: n => n === 2 })
+    const onFailure = vi.fn()
+    const host = spawnFakeHost(child, onFailure)
+
+    await host.start()
+
+    // Ping 1 sent at 30 s, times out at 40 s -> 1 miss, still alive.
+    await vi.advanceTimersByTimeAsync(HOST_LIVENESS_INTERVAL_MS + HOST_LIVENESS_DEADLINE_MS)
+    expect(pingMessages(child)).toHaveLength(1)
+    expect(onFailure).not.toHaveBeenCalled()
+
+    // Ping 2 sent at 60 s and answered -> consecutive misses reset to 0.
+    await vi.advanceTimersByTimeAsync(HOST_LIVENESS_INTERVAL_MS - HOST_LIVENESS_DEADLINE_MS)
+    expect(pingMessages(child)).toHaveLength(2)
+    expect(onFailure).not.toHaveBeenCalled()
+
+    // Ping 3 sent at 90 s, times out at 100 s -> 1 consecutive miss, still alive.
+    await vi.advanceTimersByTimeAsync(HOST_LIVENESS_INTERVAL_MS + HOST_LIVENESS_DEADLINE_MS)
+    expect(pingMessages(child)).toHaveLength(3)
+    expect(onFailure).not.toHaveBeenCalled()
+
+    // Ping 4 sent at 120 s, times out at 130 s -> 2 consecutive misses, Host fails.
+    await vi.advanceTimersByTimeAsync(HOST_LIVENESS_INTERVAL_MS)
+    expect(pingMessages(child)).toHaveLength(4)
+    expect(onFailure).toHaveBeenCalledTimes(1)
+    expect(onFailure).toHaveBeenCalledWith(expect.objectContaining({
+      message: 'desktop Host stopped responding',
+      hostRunId: 'c254ab28-97c9-4382-95e6-2db9c66f98c8',
+    }))
+
+    // Watchdog stops after failure; no further pings are sent.
+    await vi.advanceTimersByTimeAsync(HOST_LIVENESS_INTERVAL_MS * 3)
+    expect(pingMessages(child)).toHaveLength(4)
+
+    await host.stop()
+  })
+
+  it('stops pinging and suppresses failure when stop() runs during an in-flight ping', async () => {
+    vi.useFakeTimers()
+    const child = createFakeChild({ shouldAnswerPing: () => false })
+    const onFailure = vi.fn()
+    const host = spawnFakeHost(child, onFailure)
+
+    await host.start()
+    // Fire ping 1 without waiting for its deadline, then stop cleanly.
+    await vi.advanceTimersByTimeAsync(HOST_LIVENESS_INTERVAL_MS)
+    expect(pingMessages(child)).toHaveLength(1)
+
+    await host.stop()
+    await vi.advanceTimersByTimeAsync(HOST_LIVENESS_INTERVAL_MS * 3)
+    expect(pingMessages(child)).toHaveLength(1)
+    expect(onFailure).not.toHaveBeenCalled()
+  })
 })

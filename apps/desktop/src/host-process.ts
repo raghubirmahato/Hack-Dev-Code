@@ -45,6 +45,10 @@ type DesktopHostEvent = ReadyEvent | FatalEvent | PlatformSessionEvent | {
   readonly activeTasks: boolean
   readonly scheduledTasks: boolean
   readonly error?: string
+} | {
+  readonly type: 'ping'
+  readonly requestId: number
+  readonly error?: string
 }
 
 /** Correlated answer to one shell control request. */
@@ -58,6 +62,15 @@ export interface DesktopQuitInspection {
 
 /** Quit inspection deadline; a slower Host counts as unknown work and the shell asks before quitting. */
 export const QUIT_INSPECTION_DEADLINE_MS = 2_000
+
+/** Interval between liveness pings once the Host is ready. */
+export const HOST_LIVENESS_INTERVAL_MS = 30_000
+
+/** Deadline for each liveness ping answer. */
+export const HOST_LIVENESS_DEADLINE_MS = 10_000
+
+/** Consecutive missed liveness pings before treating the Host as unresponsive. */
+export const HOST_LIVENESS_MAX_MISSES = 2
 
 const MAX_HOST_DIAGNOSTIC_CHARS = 64 * 1024
 const runIdSchema = z.uuid()
@@ -118,6 +131,9 @@ function isDesktopHostEvent(message: unknown): message is DesktopHostEvent {
     case 'quit-inspection':
       return Number.isSafeInteger(candidate.requestId) && typeof candidate.activeTasks === 'boolean'
         && typeof candidate.scheduledTasks === 'boolean' && (candidate.error === undefined || typeof candidate.error === 'string')
+    case 'ping':
+      return Number.isSafeInteger(candidate.requestId)
+        && (candidate.error === undefined || typeof candidate.error === 'string')
     default:
       return false
   }
@@ -190,6 +206,9 @@ export class DesktopHostProcess {
     resolve: (response: DesktopHostControlResponse) => void
     reject: (error: Error) => void
   }>()
+  private livenessTimer: ReturnType<typeof setInterval> | undefined
+  private livenessAbort: AbortController | undefined
+  private missedPings = 0
 
   /**
    * @param node - Absolute Electron executable in Node mode.
@@ -271,6 +290,7 @@ export class DesktopHostProcess {
       else if (message.type === 'ready') {
         void this.#authentication.readyCookie().then((authenticationCookie) => {
           if (this.failureReported || this.stopping) return
+          this.startLivenessWatchdog()
           this.readyResolve({ url: message.url, injections: message.injections, authenticationCookie })
         }, (error: unknown) => {
           this.fail(error instanceof Error ? error : new Error(String(error)))
@@ -292,6 +312,7 @@ export class DesktopHostProcess {
     child.once('error', (error) => { this.fail(error) })
     this.exitPromise = new Promise<void>((resolve) => {
       child.once('close', (code) => {
+        this.stopLivenessWatchdog()
         const suffix = this.stderr.trim() === '' ? '' : `: ${this.stderr.trim()}`
         if (code !== 0 && code !== null) this.fail(new Error(`dsh desktop host exited with ${String(code)}${suffix}`))
         else this.fail(new Error(`dsh desktop host stopped${suffix}`))
@@ -338,8 +359,10 @@ export class DesktopHostProcess {
   }
 
   private async control(
-    request: { readonly type: 'update-tasks'; readonly action: 'inspect' | 'lock' | 'unlock' } | { readonly type: 'quit-inspection' }
-      | { readonly type: 'file-drag-resource'; readonly address: string },
+    request: { readonly type: 'update-tasks'; readonly action: 'inspect' | 'lock' | 'unlock' }
+      | { readonly type: 'quit-inspection' }
+      | { readonly type: 'file-drag-resource'; readonly address: string }
+      | { readonly type: 'ping' },
     deadlineMs: number, deadlineMessage: string, operation: string, signal?: AbortSignal,
   ): Promise<DesktopHostControlResponse> {
     const child = this.child
@@ -360,6 +383,7 @@ export class DesktopHostProcess {
       return await new Promise<DesktopHostControlResponse>((resolve, reject) => {
         this.controlRequests.set(requestId, { resolve, reject })
         timer = setTimeout(abort, deadlineMs)
+        timer.unref()
         signal?.addEventListener('abort', abort, { once: true })
         child.send({ ...request, requestId }, (error) => { if (error !== null) reject(error) })
       })
@@ -367,6 +391,53 @@ export class DesktopHostProcess {
       clearTimeout(timer)
       signal?.removeEventListener('abort', abort)
       this.controlRequests.delete(requestId)
+    }
+  }
+
+  private startLivenessWatchdog(): void {
+    this.stopLivenessWatchdog()
+    this.livenessTimer = setInterval(() => {
+      void this.runLivenessPing()
+    }, HOST_LIVENESS_INTERVAL_MS)
+    this.livenessTimer.unref()
+  }
+
+  private stopLivenessWatchdog(): void {
+    if (this.livenessTimer !== undefined) {
+      clearInterval(this.livenessTimer)
+      this.livenessTimer = undefined
+    }
+    this.livenessAbort?.abort()
+    this.livenessAbort = undefined
+    this.missedPings = 0
+  }
+
+  private livenessInactive(): boolean {
+    return this.stopping || this.failureReported
+  }
+
+  private async runLivenessPing(): Promise<void> {
+    if (this.livenessInactive() || this.livenessAbort !== undefined) return
+    const abort = new AbortController()
+    this.livenessAbort = abort
+    try {
+      const response = await this.control(
+        { type: 'ping' },
+        HOST_LIVENESS_DEADLINE_MS,
+        'desktop liveness: ping timed out',
+        'desktop liveness',
+        abort.signal,
+      )
+      if (response.type !== 'ping') throw new Error('desktop liveness: Host answered with a different control response')
+      if (!this.livenessInactive()) this.missedPings = 0
+    } catch {
+      if (this.livenessInactive() || abort.signal.aborted) return
+      this.missedPings += 1
+      if (this.missedPings >= HOST_LIVENESS_MAX_MISSES) {
+        this.fail(new Error('desktop Host stopped responding'))
+      }
+    } finally {
+      if (this.livenessAbort === abort) this.livenessAbort = undefined
     }
   }
 
@@ -380,6 +451,7 @@ export class DesktopHostProcess {
     const child = this.child
     if (child === undefined) return
     this.stopping = true
+    this.stopLivenessWatchdog()
     this.onPlatformSession?.(null)
     if (child.connected) child.send({ type: 'shutdown' }, (error) => { if (error !== null) this.fail(error) })
     const exited = this.exitPromise ?? Promise.resolve()
@@ -399,6 +471,7 @@ export class DesktopHostProcess {
   }
 
   private fail(error: Error): void {
+    this.stopLivenessWatchdog()
     if (this.runId !== undefined) Object.assign(error, { hostRunId: this.runId })
     this.onPlatformSession?.(null)
     this.readyReject(error)

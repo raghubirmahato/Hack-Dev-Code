@@ -85,6 +85,12 @@ async function main(): Promise<void> {
   process.on('message', (message: unknown) => {
     if (typeof message !== 'object' || message === null || !('type' in message)) return
     if (message.type === 'shutdown') { void stop(); return }
+    if (message.type === 'ping') {
+      if (!('requestId' in message) || !Number.isSafeInteger(message.requestId)) return
+      if (stopping !== undefined) return
+      void send({ type: 'ping', requestId: message.requestId }).catch((error: unknown) => { console.error(error) })
+      return
+    }
     if (message.type === 'file-drag-cancel') {
       if ('requestId' in message && typeof message.requestId === 'number') dragReads.get(message.requestId)?.abort()
       return
