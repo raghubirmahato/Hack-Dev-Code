@@ -1,7 +1,7 @@
 import vm from 'node:vm'
 import { describe, expect, it } from 'vitest'
 import { HACKDEV_REVIEW_SCRIPT, HACKDEV_SCRIPT } from '../src/script.ts'
-import { agentBudget, DELEGATION_REFUSAL, ENGINE_AGENT_CEILING, isNotesPath, namedToolNote, READ_ONLY_REFUSAL, READ_ONLY_ROLE, readOnlyRefusal, readReport, resolveCap } from '../src/index.ts'
+import { agentBudget, DELEGATION_REFUSAL, gateBudget, MAX_CUSTOM_GATES, resolveGateArgs, ENGINE_AGENT_CEILING, isNotesPath, namedToolNote, READ_ONLY_REFUSAL, READ_ONLY_ROLE, readOnlyRefusal, readReport, resolveCap } from '../src/index.ts'
 import { boundText, compactReport, PRESENTATION_VERSION, renderReport } from '../src/render.ts'
 import type { HackDevReport } from '../src/render.ts'
 
@@ -531,7 +531,8 @@ describe('HACKDEV_SCRIPT', () => {
     expect(regression.prompt).not.toContain('ignored.ts')
     expect(value.gates.length).toBe(4)
     expect(value.gates[3]!.gate).toBe('Regression verifier')
-    expect(verifierRuns).toBe(3)
+    // Its second round left the same issue open and changed nothing, so the third was not started.
+    expect(verifierRuns).toBe(2)
     // The failed first verifier is superseded by the passing regression pass.
     expect(value.status).toBe('complete')
   })
@@ -665,10 +666,11 @@ describe('HACKDEV_SCRIPT', () => {
   })
 
   it('keeps the earlier gate verdicts when a follow-up wave changed nothing', async () => {
+    let integrations = 0
     const { calls, value } = await runScript(HACKDEV_SCRIPT, ARGS, defaultImpl({
       'Builder: fix': () => { throw new Error('crash') },
       Splitter: () => null,
-      Integrator: (_call, n) => n < 12
+      Integrator: () => ++integrations === 1
         ? integrator({ criteria: [{ criterion: 'c1', met: false, evidence: '' }], followUpTasks: [{ ...task('fix'), replaces: [] }] })
         : integrator({ criteria: [{ criterion: 'c1', met: false, evidence: '' }] }),
     }))
@@ -712,6 +714,151 @@ describe('HACKDEV_REVIEW_SCRIPT', () => {
   it('stays within its own budget on the worst path', async () => {
     const { calls } = await runScript(HACKDEV_REVIEW_SCRIPT, ARGS, defaultImpl({ Gate: () => gate({ verdict: 'fail', checks: [], filesChanged: ['f.ts'] }) }))
     expect(calls.length).toBeLessThanOrEqual(agentBudget(1, ARGS.maxFixRounds, false))
+  })
+
+  it('stays within its budget with three custom gates on the worst path', async () => {
+    const customGates = [1, 2, 3].map(i => ({ name: `Custom ${String(i)}`, check: `check ${String(i)}` }))
+    const { calls } = await runScript(
+      HACKDEV_REVIEW_SCRIPT,
+      { ...ARGS, gates: ['verifier', 'quality', 'security'], customGates },
+      defaultImpl({ Gate: () => gate({ verdict: 'fail', checks: [], filesChanged: ['f.ts'] }) }),
+    )
+    expect(calls.filter(c => c.label.startsWith('Gate')).some(c => c.label.startsWith('Gate 6 Custom 3'))).toBe(true)
+    expect(calls.length).toBeLessThanOrEqual(agentBudget(1, ARGS.maxFixRounds, false))
+  })
+})
+
+describe('resolveGateArgs', () => {
+  it('passes the lead agent\'s choice on, normalized, and leaves an omitted choice to the pipeline', () => {
+    expect(resolveGateArgs({})).toEqual({})
+    expect(resolveGateArgs({ gates: ['security', 'verifier', 'security'] })).toEqual({ gates: ['security', 'verifier'] })
+    expect(resolveGateArgs({ customGates: [{ name: ' Perf ', check: ' p95 under 50 ms ' }] }))
+      .toEqual({ customGates: [{ name: 'Perf', check: 'p95 under 50 ms', visual: false }] })
+    expect(resolveGateArgs({ gates: [], customGates: [{ name: 'Migration', check: 'reversible', visual: true }] }, true))
+      .toEqual({ gates: [], customGates: [{ name: 'Migration', check: 'reversible', visual: true }] })
+  })
+
+  it('refuses unknown gates, incomplete or too many custom gates, and a review of no gate', () => {
+    expect(() => resolveGateArgs({ gates: ['lint'] })).toThrow('unknown gate lint')
+    expect(() => resolveGateArgs({ customGates: [{ name: 'Perf', check: ' ' }] })).toThrow('needs a name and a check')
+    const four = [1, 2, 3, 4].map(i => ({ name: `g${String(i)}`, check: 'c' }))
+    expect(() => resolveGateArgs({ customGates: four })).toThrow(`at most ${String(MAX_CUSTOM_GATES)} custom gates`)
+    expect(() => resolveGateArgs({ gates: [] }, true)).toThrow('name at least one gate')
+    expect(resolveGateArgs({ gates: [] })).toEqual({ gates: [] })
+  })
+})
+
+describe('Sentinel Gate choice', () => {
+  const selector = (choice: Record<string, unknown>) => ({ 'Sentinel: gate selector': () => ({ customGates: [], reason: 'checked git diff', ...choice }) })
+  const gateLabels = (calls: AgentCall[]) => calls.filter(c => c.label.startsWith('Gate')).map(c => c.label)
+
+  it('runs only the gates the planner chose, without asking the selector', async () => {
+    const { value, calls } = await runScript(HACKDEV_SCRIPT, ARGS, defaultImpl({
+      'Council: planner': () => plan([task('a')], { gates: [{ gate: 'verifier', reason: 'a CLI with no untrusted input' }] }),
+    }))
+    expect(gateLabels(calls)).toEqual(['Gate 1 Verifier round 1'])
+    expect(calls.some(c => c.label === 'Sentinel: gate selector')).toBe(false)
+    expect(value.gates.map(g => g.gate)).toEqual(['Verifier'])
+    expect(value.status).toBe('complete')
+    const report = value as unknown as HackDevReport
+    expect(report.gateSelection).toEqual({ source: 'planner', reason: 'verifier: a CLI with no untrusted input', gates: ['Verifier'] })
+    expect(renderReport(report, 16_384)).toContain('- chosen by the planner: Verifier (verifier: a CLI with no untrusted input)')
+    // The planner is told how to choose.
+    expect(calls.find(c => c.label.startsWith('Council: planner'))!.prompt).toContain('choose only the ones this work needs')
+  })
+
+  it('runs a planner-added custom gate beside a chosen built-in one, auditing both in parallel', async () => {
+    const { value, calls } = await runScript(HACKDEV_SCRIPT, ARGS, defaultImpl({
+      'Council: planner': () => plan([task('a')], {
+        gates: [{ gate: 'security', reason: 'serves HTTP' }],
+        customGates: [{ name: 'Performance budget', check: 'GET /todos answers in under 50 ms with 10k rows', visual: false }, { name: 'security', check: 'shadows a built-in gate' }],
+      }),
+    }))
+    // Both audits pass, so neither gate needs a fix round.
+    expect(gateLabels(calls)).toEqual(['Gate 1 Security audit', 'Gate 2 Performance budget audit'])
+    expect(value.gates.map(g => g.gate)).toEqual(['Security reviewer', 'Performance budget'])
+    const custom = calls.find(c => c.label === 'Gate 2 Performance budget audit')!
+    expect(custom.prompt).toContain('You are the PERFORMANCE BUDGET gate')
+    expect(custom.prompt).toContain('GET /todos answers in under 50 ms with 10k rows')
+    expect(custom.prompt).not.toContain('VISUAL VERIFICATION protocol')
+  })
+
+  it('lets the lead agent override the planner and run one gate directly, without an audit', async () => {
+    const { value, calls } = await runScript(HACKDEV_SCRIPT, { ...ARGS, gates: ['quality'] }, defaultImpl({
+      'Council: planner': () => plan([task('a')], { gates: [{ gate: 'verifier', reason: 'r' }, { gate: 'security', reason: 'r' }] }),
+    }))
+    expect(gateLabels(calls)).toEqual(['Gate 1 Quality+UX round 1'])
+    expect(value.gates.map(g => g.gate)).toEqual(['Quality and UX reviewer'])
+    expect((value as unknown as HackDevReport).gateSelection?.source).toBe('lead agent')
+  })
+
+  it('adds the lead agent\'s custom gates to the planner\'s choice', async () => {
+    const { value } = await runScript(HACKDEV_SCRIPT, { ...ARGS, customGates: [{ name: 'Accessibility', check: 'WCAG 2.2 AA on every page', visual: true }] }, defaultImpl({
+      'Council: planner': () => plan([task('a')], { gates: [{ gate: 'verifier', reason: 'r' }] }),
+      'Gate 2 Accessibility': (call) => {
+        expect(call.prompt).toContain('VISUAL VERIFICATION protocol')
+        return gate()
+      },
+    }))
+    expect(value.gates.map(g => g.gate)).toEqual(['Verifier', 'Accessibility'])
+  })
+
+  it('verifies the code again after a single later gate changed it', async () => {
+    const { value, calls } = await runScript(HACKDEV_REVIEW_SCRIPT, { ...ARGS, gates: ['verifier', 'security'] }, defaultImpl({
+      'Gate 2 Security': () => gate({ filesChanged: ['server.ts'], issues: [{ severity: 'high', title: 'xss', status: 'fixed' }] }),
+    }))
+    expect(gateLabels(calls)).toEqual(['Gate 1 Verifier round 1', 'Gate 2 Security round 1', 'Gate 3 Regression round 1'])
+    expect(value.gates.map(g => g.gate)).toEqual(['Verifier', 'Security reviewer', 'Regression verifier'])
+    expect(calls.find(c => c.label.startsWith('Gate 3'))!.prompt).toContain('server.ts')
+  })
+
+  it('asks the read-only selector when nobody chose, and runs only what it picked', async () => {
+    const { value, calls } = await runScript(HACKDEV_REVIEW_SCRIPT, { ...ARGS, focus: 'src/api.ts' }, defaultImpl(selector({
+      gates: [{ gate: 'security', reason: 'new endpoint parses JSON' }],
+    })))
+    const ask = calls.find(c => c.label === 'Sentinel: gate selector')!
+    expect(ask.prompt).toContain('Read-only')
+    expect(ask.prompt).toContain('git status --porcelain')
+    expect(ask.prompt).toContain('src/api.ts')
+    expect(gateLabels(calls)).toEqual(['Gate 1 Security round 1'])
+    expect(value.gates.map(g => g.gate)).toEqual(['Security reviewer'])
+    expect((value as unknown as HackDevReport).gateSelection).toEqual({
+      source: 'gate selector', reason: 'checked git diff; security: new endpoint parses JSON', gates: ['Security reviewer'],
+    })
+  })
+
+  it('keeps the verifier when the selector chose nothing, and runs every gate when it failed', async () => {
+    const none = await runScript(HACKDEV_REVIEW_SCRIPT, ARGS, defaultImpl(selector({ gates: [] })))
+    expect(none.value.gates.map(g => g.gate)).toEqual(['Verifier'])
+    const failed = await runScript(HACKDEV_REVIEW_SCRIPT, ARGS, defaultImpl({ 'Sentinel: gate selector': () => null }))
+    expect(failed.value.gates.map(g => g.gate)).toEqual(['Verifier', 'Quality and UX reviewer', 'Security reviewer'])
+    expect((failed.value as unknown as HackDevReport).gateSelection?.source).toBe('default')
+  })
+
+  it('stops a gate\'s fix rounds once a round fixes nothing and leaves the same issues open', async () => {
+    const stuck = gate({ verdict: 'fail', issues: [{ severity: 'high', title: 'flaky e2e test', status: 'open' }] })
+    const { value, calls } = await runScript(HACKDEV_REVIEW_SCRIPT, { ...ARGS, gates: ['verifier'] }, defaultImpl({ 'Gate 1': () => stuck }))
+    // Round 1 has nothing to compare with; round 2 repeats it, so round 3 never starts.
+    expect(gateLabels(calls)).toEqual(['Gate 1 Verifier round 1', 'Gate 1 Verifier round 2'])
+    expect(value.gates[0]!.rounds).toBe(2)
+    expect(value.gates[0]!.limitations.join(' ')).toContain('further rounds would repeat it')
+  })
+
+  it('keeps fixing while each round changes files or the open issues', async () => {
+    let round = 0
+    const { calls } = await runScript(HACKDEV_REVIEW_SCRIPT, { ...ARGS, gates: ['verifier'] }, defaultImpl({
+      'Gate 1': () => {
+        round += 1
+        return gate({ verdict: 'fail', filesChanged: round === 2 ? ['a.ts'] : [], issues: [{ severity: 'high', title: round === 3 ? 'new bug' : 'bug', status: 'open' }] })
+      },
+    }))
+    expect(gateLabels(calls)).toHaveLength(ARGS.maxFixRounds + 1)
+  })
+
+  it('runs only the lead agent\'s custom gate when it names no built-in gate', async () => {
+    const { value, calls } = await runScript(HACKDEV_REVIEW_SCRIPT, { ...ARGS, gates: [], customGates: [{ name: 'Migration', check: 'the 0042 migration is reversible' }] }, defaultImpl())
+    expect(gateLabels(calls)).toEqual(['Gate 1 Migration round 1'])
+    expect(value.gates.map(g => g.gate)).toEqual(['Migration'])
   })
 })
 
@@ -811,11 +958,14 @@ describe('helpers', () => {
   })
 
   it('computes the worst-case agent budget and clamps it to the engine ceiling', () => {
-    // Council 5 + wave(6 per task + fact-check + gates 4*3+2 + integrator) + chronicler.
-    expect(agentBudget(12, 2, true)).toBe(5 + (72 + 1 + 14 + 1) + 1)
-    expect(agentBudget(24, 2, true, 3)).toBe(5 + 160 + 2 * 64 + 1)
-    expect(agentBudget(1, 0, false)).toBe(7)
-    expect(agentBudget(12, 2, true, 1, true)).toBe(5 + (96 + 1 + 14 + 1) + 1)
+    // Gates: selector 1 + verifier and regression 3 rounds each + quality, security and 3 custom gates at 1 audit + 3 rounds.
+    expect(gateBudget(2)).toBe(1 + 2 * 3 + 5 * 4)
+    expect(gateBudget(0)).toBe(1 + 2 * 1 + 5 * 2)
+    // Council 5 + wave(6 per task + fact-check + gates + integrator) + chronicler.
+    expect(agentBudget(12, 2, true)).toBe(5 + (72 + 1 + 27 + 1) + 1)
+    expect(agentBudget(24, 2, true, 3)).toBe(5 + (144 + 1 + 27 + 1) + 2 * (48 + 1 + 27 + 1) + 1)
+    expect(agentBudget(1, 0, false)).toBe(13 + 1)
+    expect(agentBudget(12, 2, true, 1, true)).toBe(5 + (96 + 1 + 27 + 1) + 1)
     expect(agentBudget(64, 6, true, 10)).toBe(ENGINE_AGENT_CEILING)
   })
 
@@ -845,7 +995,7 @@ describe('namedToolNote', () => {
 
 describe('read-only roles', () => {
   it('lists the roles that plan, check or report, and none that build or fix', () => {
-    for (const label of ['Council: codebase scout', 'Council: planner (attempt 2)', 'Splitter: api', 'Fact-checker (wave 1)', 'Integrator (wave 1)', 'Chronicler', '@coordinator: form the swarm (attempt 1)', '@coordinator: final report', 'Worktree: api']) {
+    for (const label of ['Council: codebase scout', 'Council: planner (attempt 2)', 'Splitter: api', 'Fact-checker (wave 1)', 'Integrator (wave 1)', 'Chronicler', '@coordinator: form the swarm (attempt 1)', '@coordinator: final report', 'Worktree: api', 'Sentinel: gate selector']) {
       expect(READ_ONLY_ROLE.test(label)).toBe(true)
     }
     for (const label of ['Builder: api', 'Verifier', 'Gate 1 Verifier round 1', 'Merge: api', '@parser', 'Chronicler 2']) {

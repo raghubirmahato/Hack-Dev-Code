@@ -18,7 +18,7 @@ Council ──► [ Forge ─► Fact-check ─► Sentinel Gates ─► Integra
 | Shogun's Council | Requirements analyst, codebase scout, planner | The scout writes the project map; the planner sizes the team and returns a validated task graph. |
 | Forge | One specialist builder per task (capped parallelism), a splitter for unfinished tasks | Implement and test within owned paths; publish contracts, decisions, warnings and a handoff note. |
 | Fact-check | One fact-checker per wave | Verifies listed files exist and re-runs the cheapest decisive evidence. |
-| Sentinel Gates | Verifier, quality/UX reviewer, security reviewer, regression verifier | See below. |
+| Sentinel Gates | The gates the work needs: verifier, quality/UX reviewer, security reviewer, custom gates; a regression verifier when they changed code | See below. |
 | Integrator | One per wave | Judges every acceptance criterion against evidence; unmet ones become follow-up tasks. Writes `.hackdev/PROGRESS.md`. |
 | Chronicle | Chronicler | Writes `.hackdev/RUN_REPORT.md`, `.hackdev/PROGRESS.md` and the compacted `.hackdev/MEMORY.md`. |
 
@@ -67,7 +67,7 @@ Coordinator ──► [ Workers in parallel ─► Coordinator answers ─► Ve
 
 **Waking.** After a round, a worker runs again when a verifier found problems in its work or it did not report `done`; a worker blocked on a person is left alone. Only woken workers are run and reviewed in the next round. Everything a verifier held open against a worker is settled by its newest review of that worker, so problems it stops reporting count as fixed. Rounds end when nobody needs waking, at `maxRounds` (default 3, ceiling `maxSwarmRounds`), or when the monitor stops them.
 
-**Result.** The report has the same shape as a mission's, so the same card and renderer apply: workers appear as tasks (`verified` is the verifier's verdict), verifiers as gates, plus a `swarm` block with the members, their pinned models and the newest 200 posts. `review: true` adds the three Sentinel Gates on the merged result. The chronicler also writes `.hackdev/swarm/BOARD.md`.
+**Result.** The report has the same shape as a mission's, so the same card and renderer apply: workers appear as tasks (`verified` is the verifier's verdict), verifiers as gates, plus a `swarm` block with the members, their pinned models and the newest 200 posts. `review: true` (or naming `gates` or `customGates`) adds the Sentinel Gates the merged result needs. The chronicler also writes `.hackdev/swarm/BOARD.md`.
 
 **Budget.** `3 + rounds × (workers × (1, or 3 when isolated) + 1 + ceil(workers / 3)) + 2`, plus the gates' worst case with `review`.
 
@@ -121,7 +121,20 @@ There is no free-form chat between agents. Communication is explicit, typed and 
 
 ## Quality gates
 
-The **verifier** runs first because later gates need code that builds. Then the **quality/UX** and **security** gates *audit in parallel and read-only*: each reports issues without editing, so they cannot collide. Their fix loops then run one after the other (quality, then security, which is told which files quality changed). A gate stops at the first round whose verdict is `pass`, or after `maxFixRounds + 1` fix rounds; an audit that already passes skips the loop. If the quality or security gate changed files, one **regression verifier** pass runs and supersedes the first verifier; if nothing changed it is skipped.
+**Only the gates the work needs run.** Each gate costs several agent runs, so the choice is made once per run, in this order:
+
+1. The **lead agent** names the built-in gates in the tool's `gates` (`verifier`, `quality`, `security`), for example only `verifier` for a backend fix with no untrusted input, or an empty list for documentation.
+2. Otherwise the mission **planner** chooses them with the plan, one reason each.
+3. Otherwise a read-only **gate selector** (`Sentinel: gate selector`) inspects what actually changed (`git status`, `git diff --stat`) and chooses. This is how `hackdev_review` and a swarm's review choose when the lead agent named nothing.
+4. If the selector fails, every built-in gate runs. If the planner or selector chose nothing, the verifier still runs.
+
+The rules they follow: the verifier whenever code, build files or configuration changed; quality/UX for a user-facing interface or work about quality, UX or accessibility; security for untrusted input, network services, credentials, sessions, payments, personal data, shell commands or new dependencies.
+
+**Custom gates.** The lead agent (`customGates`) and the planner may each add up to three gates of their own for a check no built-in gate covers, such as a performance budget, accessibility conformance, a migration's correctness or API compatibility. A custom gate has a name, the exact check, and `visual` when it must look at the interface. It reviews, fixes and re-verifies like a built-in gate. The lead agent's custom gates join an automatic choice. The report's `gateSelection` and its text say which gates ran, who chose them and why.
+
+**Order.** The **verifier** runs first, when chosen, because later gates need code that builds. With two or more other gates they *audit in parallel and read-only*: each reports issues without editing, so they cannot collide. Their fix loops then run one after the other, each told which files the earlier ones changed. A single other gate skips the audit and reviews and fixes directly. Gates are numbered in the order they run (`Gate 1 Verifier`, `Gate 2 Security`, …).
+
+**Stopping.** A gate stops at the first round whose verdict is `pass`, or after `maxFixRounds + 1` fix rounds; an audit that already passes skips the loop. A fix round that changed no file and left exactly the same issues open also ends the loop, with a limitation saying so, because another round would only repeat it. If any later gate changed files, one **regression verifier** pass runs and supersedes the first verifier; if nothing changed it is skipped.
 
 **Scope discipline.** Gates fix defects in proportion to the mission and must not grow it. A fix that would need a new subsystem (authentication, TLS, a database) is recorded as a `deferred` issue with a precise remediation and a `needsHuman` entry: it does not block a pass and is printed under "Needs attention".
 

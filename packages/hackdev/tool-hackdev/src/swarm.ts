@@ -614,13 +614,16 @@ const gates = groups.filter(function (g) { return g.rounds > 0 }).map(function (
   }
 })
 
-// Optional: the three Sentinel Gates review the merged result once the swarm has settled.
+// Optional: the Sentinel Gates the merged result needs review it once the swarm has settled.
+let gateSelection = null
 if (args.review === true) {
-  const reviewed = await runGates([
+  const reviewBrief = [
     'Plan summary: ' + clip(plan.summary, 1500),
     'Acceptance criteria:\n' + plan.acceptanceCriteria.map(function (c) { return '- ' + clip(c, 300) }).join('\n'),
     'Swarm results:\n' + tasks.map(function (t) { const r = results[t.id]; return '- @' + t.id + ' [' + t.role + ', ' + (r === undefined ? 'not run' : r.status) + ']: ' + (r === undefined ? '' : clip(r.summary, 400) + '\n  files: ' + r.filesChanged.slice(0, 12).join(', ')) }).join('\n'),
-  ].join('\n\n'))
+  ].join('\n\n')
+  gateSelection = await chooseGates(reviewBrief, null)
+  const reviewed = await runGates(reviewBrief, gateSelection)
   for (const g of gateSummaries(reviewed)) gates.push(Object.assign({}, g, { verdict: g.verdict }))
   for (const h of collectNeedsHuman(reviewed)) post('monitor', ['all'], 'status', 'Needs a person: ' + h, round)
 }
@@ -653,6 +656,7 @@ const report = {
     board: board.slice(-200),
   },
 }
+if (gateSelection !== null) report.gateSelection = selectionSummary(gateSelection)
 report.recorded = await chronicle(report, '4. Write .hackdev/swarm/BOARD.md: the swarm\'s whole message board as a readable log, one post per line in order (number, round, from, to, kind, text), headed by the swarm name and its members. Use exactly these posts (JSON):\n' + clip(JSON.stringify(board), 30000))
 return report
 `
@@ -665,7 +669,7 @@ export const HACKDEV_SWARM_META = {
     { title: 'Coordinator', detail: 'Maps the project, names the swarm, briefs each worker (owns, must not touch, done) and answers their questions.' },
     { title: 'Swarm', detail: 'Named workers run in parallel, each in its own worktree when isolation is on, posting diffs, tests and questions to the board.' },
     { title: 'Verify', detail: 'One adversarial verifier per two to four workers re-runs tests, challenges diffs and sends problems back to their author.' },
-    { title: 'Sentinel Gates', detail: 'Optional: verifier, quality/UX and security gates on the merged result.' },
+    { title: 'Sentinel Gates', detail: 'Optional: the review gates the merged result needs, chosen by the lead agent or a gate selector, on the merged result.' },
     { title: 'Report', detail: 'The coordinator checks every acceptance criterion against evidence.' },
     { title: 'Chronicle', detail: 'Run report, progress ledger, long-term memory and the message board written to .hackdev/.' },
   ],

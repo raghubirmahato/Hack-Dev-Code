@@ -51,7 +51,8 @@ const MISSION_TOOL_OPTIONS = { when: ({ agent }: { agent: Agent }) => delegation
  * integrator, the chronicler, the swarm coordinator and the worktree manager (which only runs one command). Builders,
  * gates, verifiers and the merge manager change files and are not listed.
  */
-export const READ_ONLY_ROLE = /^(?:Council: |Splitter: |Fact-checker |Integrator |Chronicler$|@coordinator: |Worktree: |Roundtable: )/u
+export const READ_ONLY_ROLE
+  = /^(?:Council: |Splitter: |Fact-checker |Integrator |Chronicler$|@coordinator: |Worktree: |Roundtable: |Sentinel: )/u
 
 /** What a read-only role is told when it tries to edit a project file. */
 export const READ_ONLY_REFUSAL = 'Your role does not change the project\'s files: only notes under .hackdev may be '
@@ -223,7 +224,91 @@ interface ResolvedConfig {
   readonly maxSwarmRounds: number
 }
 
-interface SwarmArgs {
+/** A review gate the lead agent defines for one task. */
+export interface CustomGateArg {
+  /** Short name, such as "Performance budget". */
+  name: string
+  /** Exactly what the gate must check. */
+  check: string
+  /** Whether the gate must look at the interface through screenshots. */
+  visual?: boolean
+}
+
+/** The lead agent's gate choice; omitted fields leave the choice to the pipeline. */
+interface GateArgs {
+  gates?: string[]
+  customGates?: CustomGateArg[]
+}
+
+/** The built-in review gates, in the order they run. */
+export const BUILTIN_GATES = ['verifier', 'quality', 'security'] as const
+
+/** Custom gates one run may add (mirrors MAX_CUSTOM_GATES in the script). */
+export const MAX_CUSTOM_GATES = 3
+
+/** Tool parameters through which the lead agent chooses the gates and adds its own. */
+const GATE_PARAMETERS = {
+  gates: {
+    type: 'array',
+    items: { type: 'string', enum: BUILTIN_GATES },
+    description: 'Optional: the built-in gates this work needs, chosen from verifier (build, tests, runtime errors; whenever code '
+      + 'changed), quality (code quality and screenshots of a user interface) and security (untrusted input, network, credentials, '
+      + 'shell or dependencies). Omit to let the pipeline choose from what changed; list only the gates the work needs.',
+  },
+  customGates: {
+    type: 'array',
+    items: {
+      type: 'object',
+      additionalProperties: false,
+      properties: {
+        name: { type: 'string', required: true, description: 'Short name, such as Performance budget.' },
+        check: { type: 'string', required: true, description: 'Exactly what this gate must check and prove.' },
+        visual: { type: 'boolean', description: 'True when the gate must look at the interface through screenshots.' },
+      },
+    },
+    description: `Optional: up to ${String(MAX_CUSTOM_GATES)} gates of your own for checks no built-in gate covers, such as a `
+      + 'performance budget, accessibility conformance, migration correctness or API compatibility. Each reviews, fixes and re-verifies.',
+  },
+} as const
+
+/** The checked gate choice as the script receives it (plain JSON). */
+export type ResolvedGateArgs = {
+  gates?: string[]
+  customGates?: { name: string; check: string; visual: boolean }[]
+}
+
+/**
+ * Check the lead agent's gate choice and shape it for the script.
+ * @param args - the tool arguments.
+ * @param needsOne - whether an explicit choice must name at least one gate (a review that runs none does nothing).
+ * @returns the choice to pass on; absent fields leave the choice to the pipeline.
+ * @throws {TypeError} when a gate name is unknown, a custom gate lacks a name or check, or too many custom gates are given.
+ */
+export function resolveGateArgs(args: GateArgs, needsOne = false): ResolvedGateArgs {
+  const out: ResolvedGateArgs = {}
+  if (args.gates !== undefined) {
+    const unknown = args.gates.filter(gate => !(BUILTIN_GATES as readonly string[]).includes(gate))
+    if (unknown.length > 0) {
+      throw new TypeError(`unknown gate ${unknown.join(', ')}; choose from ${BUILTIN_GATES.join(', ')} or add a custom gate`)
+    }
+    out.gates = [...new Set(args.gates)]
+  }
+  if (args.customGates !== undefined) {
+    if (args.customGates.length > MAX_CUSTOM_GATES) {
+      throw new TypeError(`at most ${String(MAX_CUSTOM_GATES)} custom gates may be added, got ${String(args.customGates.length)}`)
+    }
+    for (const gate of args.customGates) {
+      if (gate.name.trim() === '' || gate.check.trim() === '') throw new TypeError('every custom gate needs a name and a check')
+    }
+    out.customGates = args.customGates.map(gate => ({ name: gate.name.trim(), check: gate.check.trim(), visual: gate.visual === true }))
+  }
+  if (needsOne && out.gates?.length === 0 && (out.customGates?.length ?? 0) === 0) {
+    throw new TypeError('gates is empty and no custom gate was given: name at least one gate, or omit gates to let the review choose')
+  }
+  return out
+}
+
+interface SwarmArgs extends GateArgs {
   mission: string
   maxWorkers?: number
   maxRounds?: number
@@ -243,14 +328,14 @@ interface RoundtableArgs {
   memberModel?: string
 }
 
-interface MissionArgs {
+interface MissionArgs extends GateArgs {
   mission: string
   maxTasks?: number
   maxFixRounds?: number
   maxWaves?: number
 }
 
-interface ReviewArgs {
+interface ReviewArgs extends GateArgs {
   mission: string
   focus?: string
   maxFixRounds?: number
@@ -258,10 +343,11 @@ interface ReviewArgs {
 
 const POLICY = [
   'Hack Dev Code operating policy.',
-  '- For any substantial build, feature, migration or multi-file bug-fix request, call the hackdev tool with the full mission instead of working alone: it sizes a team of specialist agents to the mission, builds in parallel waves with a shared blackboard and project map, fact-checks every claim, then runs three independent gates (syntax/logic/runtime verifier, quality and UI/UX reviewer with screenshots, security reviewer) that fix what they find, and keeps iterating until every acceptance criterion is met or the wave budget is spent. Relay its report faithfully, including unmet criteria, open issues, limitations and items needing human approval.',
+  '- For any substantial build, feature, migration or multi-file bug-fix request, call the hackdev tool with the full mission instead of working alone: it sizes a team of specialist agents to the mission, builds in parallel waves with a shared blackboard and project map, fact-checks every claim, then runs the independent gates the work needs (syntax/logic/runtime verifier, quality and UI/UX reviewer with screenshots, security reviewer, and any custom gate) that fix what they find, and keeps iterating until every acceptance criterion is met or the wave budget is spent. Relay its report faithfully, including unmet criteria, open issues, limitations and items needing human approval.',
+  '- Gates cost several agent runs each, so they run only when needed: you may name the built-in gates the work needs in gates, and add customGates of your own for a check no built-in gate covers (a performance budget, accessibility, a migration, API compatibility, a domain rule). Leave gates out to let the pipeline choose from what changed.',
   '- When the person asks for a swarm (or types /swarm), or wants a team of agents working in parallel that they can follow on one message board, call hackdev_swarm instead: a coordinator names the workers and briefs each one (what it owns, what it must not touch, what done means), the workers build in parallel and post diffs, tests and questions to the shared board, and adversarial verifiers send problems back to the worker that wrote the code. If the person names a model for the coordinator, the workers or the verifiers, pass it. Relay the coordinator\'s report and the unresolved problems faithfully.',
   '- When the person wants a hard question answered, a decision made, an approach reviewed or a root cause found, and several independent views checked against each other would help (or asks for a roundtable, a council or a heavy/multi-agent answer, or types /roundtable), call hackdev_roundtable: a captain and specialists for facts, logic and the contrary view share findings on one board, challenge each other over a few rounds and agree on an answer; members only investigate and never change files. Pass agents 8 to 16 for a very hard question. Relay the answer, the disputes and any dissent faithfully.',
-  '- For small edits you make yourself, finish by calling hackdev_review so the same three gates check the result before you declare it done.',
+  '- For small edits you make yourself, finish by calling hackdev_review so the gates those edits need check the result before you declare it done: name them in gates (for example only verifier for a backend fix with no untrusted input), or leave gates out and a gate selector chooses from the changes.',
   '- Never claim software is finished, secure or unhackable on your own say-so: cite gate evidence, and state residual risk honestly.',
 ].join('\n')
 
@@ -272,8 +358,9 @@ const FULL_POLICY = '- You may act on your own without asking for approval: run 
 
 const MISSION_DESCRIPTION = 'Run the full Hack Dev Code pipeline for one mission: a planning council maps the project and decomposes the mission '
   + 'into a team of specialist tasks sized to its complexity; parallel builder agents execute the dependency graph with a shared blackboard, '
-  + 'unfinished tasks are re-split, and a fact-checker re-verifies claimed files and evidence; three gate agents then verify (syntax, logic and '
-  + 'runtime errors), review quality and UI/UX visually with screenshots, and audit and harden security, fixing what they find; an integrator '
+  + 'unfinished tasks are re-split, and a fact-checker re-verifies claimed files and evidence; the gate agents the work needs then verify '
+  + '(syntax, logic and runtime errors), review quality and UI/UX visually with screenshots, audit and harden security, or run custom checks '
+  + 'you define, fixing what they find (the planner chooses them unless you pass gates); an integrator '
   + 'checks every acceptance criterion and starts follow-up waves for unmet ones. Writes .hackdev/RUN_REPORT.md, .hackdev/PROGRESS.md, '
   + '.hackdev/PROJECT_MAP.md and long-term .hackdev/MEMORY.md. Use for any substantial build, feature or multi-file fix. '
   + 'The call blocks until the whole pipeline settles and returns an evidence-based report.'
@@ -294,10 +381,11 @@ const SWARM_DESCRIPTION = 'Run a swarm for one mission: a coordinator maps the p
   + '.hackdev/RUN_REPORT.md and .hackdev/PROGRESS.md. Every worker is a full agent, so a swarm uses far more model quota than one conversation: '
   + 'use it for builds that really split into parallel pieces, or when the person asks for a swarm. The call blocks until the swarm settles.'
 
-const REVIEW_DESCRIPTION = 'Run only the three Hack Dev Code gates on the current workspace: a verifier for syntax, logic and runtime errors, '
-  + 'a quality and UI/UX reviewer that captures and views screenshots of the interface, and a security reviewer that hardens weaknesses '
-  + '(quality and security audit in parallel, then fix one after the other). Each gate fixes '
-  + 'what it finds and re-verifies. Use after small edits you made yourself, before declaring the work complete.'
+const REVIEW_DESCRIPTION = 'Run only the Hack Dev Code gates the current workspace needs: a verifier for syntax, logic and runtime errors, '
+  + 'a quality and UI/UX reviewer that captures and views screenshots of the interface, a security reviewer that hardens weaknesses, and up to '
+  + `${String(MAX_CUSTOM_GATES)} custom gates you define. Name the gates in gates, or leave it out and a gate selector inspects the changes and `
+  + 'chooses. Each gate fixes what it finds and re-verifies; several gates audit in parallel and then fix one after the other. Use after '
+  + 'small edits you made yourself, before declaring the work complete.'
 
 /** Validate defaults even when a caller invokes apply() without Loader normalization. */
 function resolveConfig(config: Config): ResolvedConfig {
@@ -385,9 +473,19 @@ export const AGENTS_PER_TASK = 6
 export const ENGINE_AGENT_CEILING = 1000
 
 /**
+ * Worst-case agents of one gate stage: the gate selector, the verifier and the regression pass with maxFixRounds + 1
+ * rounds each, and quality, security and every custom gate with an audit plus maxFixRounds + 1 fix rounds each.
+ * @param maxFixRounds - extra review-fix rounds per gate.
+ * @returns the agents one gate stage may start.
+ */
+export function gateBudget(maxFixRounds: number): number {
+  const rounds = maxFixRounds + 1
+  return 1 + 2 * rounds + (2 + MAX_CUSTOM_GATES) * (rounds + 1)
+}
+
+/**
  * Worst-case agent count. Council: analyst, scout, planner and two retries. Gates
- * per wave: verifier and regression with maxFixRounds + 1 rounds each, quality
- * and security with an audit plus maxFixRounds + 1 fix rounds each. Each wave
+ * per wave: {@link gateBudget}. Each wave
  * adds a fact-checker and an integrator; follow-up waves plan at most
  * FOLLOW_UP_TASK_CAP tasks. One chronicler at the end.
  * @param maxTasks - tasks the first wave may plan.
@@ -398,8 +496,7 @@ export const ENGINE_AGENT_CEILING = 1000
  * @returns the agent ceiling for the run, at most the engine's own.
  */
 export function agentBudget(maxTasks: number, maxFixRounds: number, withBuild: boolean, maxWaves = 1, isolated = false): number {
-  const rounds = maxFixRounds + 1
-  const gates = 4 * rounds + 2
+  const gates = gateBudget(maxFixRounds)
   const chronicle = 1
   if (!withBuild) return Math.min(ENGINE_AGENT_CEILING, gates + chronicle)
   // An isolated task adds its worktree manager and its merge manager.
@@ -419,13 +516,13 @@ export const WORKERS_PER_VERIFIER = 3
  * @param maxWorkers - workers the coordinator may add.
  * @param maxRounds - rounds the swarm may run.
  * @param isolated - whether each worker gets a worktree and a merge manager.
- * @param review - whether the three gates run on the merged result.
+ * @param review - whether the review gates run on the merged result.
  * @param maxFixRounds - extra review-fix rounds per gate, used with `review`.
  * @returns the agent ceiling for the run, at most the engine's own.
  */
 export function swarmBudget(maxWorkers: number, maxRounds: number, isolated: boolean, review = false, maxFixRounds = 0): number {
   const perRound = maxWorkers * (isolated ? 3 : 1) + 1 + Math.ceil(maxWorkers / WORKERS_PER_VERIFIER)
-  const gates = review ? 4 * (maxFixRounds + 1) + 2 : 0
+  const gates = review ? gateBudget(maxFixRounds) : 0
   return Math.min(ENGINE_AGENT_CEILING, 3 + maxRounds * perRound + gates + 1 + 1)
 }
 
@@ -664,6 +761,7 @@ export function apply(ctx: Context, config: Config): void {
         type: 'number',
         description: 'Optional cap on extra review-fix rounds per gate, bounded by the deployment ceiling.',
       },
+      ...GATE_PARAMETERS,
     },
     output: {
       schema: { type: 'object', additionalProperties: false, properties: OUTPUT_PROPERTIES },
@@ -679,12 +777,13 @@ export function apply(ctx: Context, config: Config): void {
       const maxTasks = resolveCap('maxTasks', args.maxTasks, resolved.maxTasks, 1)
       const maxFixRounds = resolveCap('maxFixRounds', args.maxFixRounds, resolved.maxFixRounds, 0)
       const maxWaves = resolveCap('maxWaves', args.maxWaves, resolved.maxWaves, 1)
+      const gateChoice = resolveGateArgs(args)
       return runPipeline(
         exec,
         HACKDEV_SCRIPT,
         HACKDEV_META,
         {
-          mission, maxTasks, maxFixRounds, maxWaves,
+          mission, maxTasks, maxFixRounds, maxWaves, ...gateChoice,
           maxParallel: resolved.maxParallel,
           maxMemoryChars: resolved.maxMemoryChars,
           visionModel: resolved.visionModel,
@@ -723,8 +822,9 @@ export function apply(ctx: Context, config: Config): void {
       },
       review: {
         type: 'boolean',
-        description: 'Also run the verifier, quality/UX and security gates on the merged result once the swarm settles (default false).',
+        description: 'Also run the review gates the merged result needs once the swarm settles (default false); gates and customGates choose them.',
       },
+      ...GATE_PARAMETERS,
       notes: {
         type: 'string',
         description: 'Optional instructions from the person posted on the board to every member, such as priorities or things to avoid.',
@@ -746,14 +846,16 @@ export function apply(ctx: Context, config: Config): void {
       if (mission.length === 0) throw new Error('Hack Dev Code swarm mission must be a non-empty string')
       const maxWorkers = resolveCap('maxWorkers', args.maxWorkers, resolved.maxWorkers, 1)
       const maxRounds = resolveCap('maxRounds', args.maxRounds, resolved.maxSwarmRounds, 1)
-      const review = args.review === true
+      const gateChoice = resolveGateArgs(args)
+      // Choosing gates asks for the review even when review was left out.
+      const review = args.review === true || gateChoice.gates !== undefined || gateChoice.customGates !== undefined
       const pick = (asked: string | undefined, configured: string): string => (asked ?? '').trim() || configured
       return runPipeline(
         exec,
         HACKDEV_SWARM_SCRIPT,
         HACKDEV_SWARM_META,
         {
-          mission, maxWorkers, maxRounds, review,
+          mission, maxWorkers, maxRounds, review, ...gateChoice,
           notes: (args.notes ?? '').trim().slice(0, 2000),
           maxFixRounds: resolved.maxFixRounds,
           maxParallel: resolved.maxParallel,
@@ -854,6 +956,7 @@ export function apply(ctx: Context, config: Config): void {
         type: 'number',
         description: 'Optional cap on extra review-fix rounds per gate, bounded by the deployment ceiling.',
       },
+      ...GATE_PARAMETERS,
     },
     output: {
       schema: { type: 'object', additionalProperties: false, properties: OUTPUT_PROPERTIES },
@@ -867,11 +970,12 @@ export function apply(ctx: Context, config: Config): void {
       const mission = args.mission.trim()
       if (mission.length === 0) throw new Error('Hack Dev Code review mission must be a non-empty string')
       const maxFixRounds = resolveCap('maxFixRounds', args.maxFixRounds, resolved.maxFixRounds, 0)
+      const gateChoice = resolveGateArgs(args, true)
       return runPipeline(
         exec,
         HACKDEV_REVIEW_SCRIPT,
         HACKDEV_REVIEW_META,
-        { mission, focus: (args.focus ?? '').trim(), maxFixRounds, maxMemoryChars: resolved.maxMemoryChars, visionModel: resolved.visionModel, customInstructions: missionInstructions(), autonomy: resolved.autonomy, host: HOST_DESCRIPTION, models: resolved.models },
+        { mission, focus: (args.focus ?? '').trim(), maxFixRounds, ...gateChoice, maxMemoryChars: resolved.maxMemoryChars, visionModel: resolved.visionModel, customInstructions: missionInstructions(), autonomy: resolved.autonomy, host: HOST_DESCRIPTION, models: resolved.models },
         agentBudget(1, maxFixRounds, false),
       )
     },

@@ -240,6 +240,7 @@ const GATES = {
   verifier: {
     key: 'verifier',
     label: 'Verifier',
+    short: 'Verifier',
     role: 'You are the VERIFIER gate: the syntax, logic and runtime-error reviewer.',
     duty: [
       '1. Use the project map for the toolchain and commands; confirm them in the workspace (package.json, pyproject, Makefile, etc.).',
@@ -252,6 +253,7 @@ const GATES = {
   quality: {
     key: 'quality',
     label: 'Quality and UX reviewer',
+    short: 'Quality+UX',
     role: 'You are the QUALITY and UI/UX gate: the code-quality reviewer and visual functional tester.',
     visual: true,
     duty: [
@@ -265,6 +267,7 @@ const GATES = {
   security: {
     key: 'security',
     label: 'Security reviewer',
+    short: 'Security',
     role: 'You are the SECURITY gate: an application-security reviewer who hardens what was built.',
     duty: [
       '1. Threat-model the software: entry points, trust boundaries, data stores, auth, third-party calls.',
@@ -274,6 +277,145 @@ const GATES = {
       '5. Anything you cannot fix safely or proportionately (needs infrastructure, a new subsystem or a human decision) is recorded as a deferred issue with a precise remediation in the title. Be honest: never claim the software cannot be hacked, report residual risk.',
     ].join('\n'),
   },
+}
+
+// ------------------------------------------------------------ Gate choice
+// Gates run only when the work needs them: the lead agent may name them, the planner chooses them with the plan, and
+// otherwise a read-only selector inspects what changed. Each may add custom gates for checks no built-in gate covers.
+const BUILTIN_GATE_KEYS = ['verifier', 'quality', 'security']
+const MAX_CUSTOM_GATES = 3
+const GATE_GUIDE = [
+  'Built-in gates (each costs several agent runs, so choose only the ones this work needs):',
+  '- verifier: builds, type-checks, lints, runs the tests and the software, and fixes syntax, logic and runtime errors. Needed whenever code, build files or configuration changed; not for documentation-only or non-code work.',
+  '- quality: reviews code quality and, for a user interface, captures and views screenshots and clicks through the flows. Needed when there is a user-facing interface (web page, app window, CLI output people read) or the work is about code quality, UX or accessibility.',
+  '- security: threat-models and hardens the code. Needed when the software takes input from users, files or the network, serves requests, handles credentials, sessions, payments or personal data, runs shell commands, parses untrusted data or adds dependencies; not for purely local, offline code with no untrusted input.',
+  'Custom gates (at most ' + MAX_CUSTOM_GATES + '): add one only for a check no built-in gate covers and the work clearly needs, such as a performance budget, accessibility conformance, a database migration\'s correctness, API backward compatibility or a domain rule. Give it a short name and say exactly what it must check; set visual when it must look at the interface.',
+].join('\n')
+
+const gateChoiceSchema = {
+  type: 'object',
+  properties: { gate: { type: 'string', enum: BUILTIN_GATE_KEYS }, reason: { type: 'string' } },
+  required: ['gate', 'reason'],
+  additionalProperties: false,
+}
+const customGateSchema = {
+  type: 'object',
+  properties: { name: { type: 'string' }, check: { type: 'string' }, visual: { type: 'boolean' } },
+  required: ['name', 'check'],
+  additionalProperties: false,
+}
+const gateSelectionSchema = {
+  type: 'object',
+  properties: {
+    gates: { type: 'array', items: gateChoiceSchema },
+    customGates: { type: 'array', items: customGateSchema },
+    reason: { type: 'string' },
+  },
+  required: ['gates', 'customGates', 'reason'],
+  additionalProperties: false,
+}
+
+/** Built-in gate keys named in a list of keys or {gate} choices, in pipeline order. */
+function builtinKeys(list) {
+  const named = []
+  for (const item of Array.isArray(list) ? list : []) {
+    const key = typeof item === 'string' ? item : item !== null && typeof item === 'object' && typeof item.gate === 'string' ? item.gate : ''
+    named.push(key.trim().toLowerCase())
+  }
+  return BUILTIN_GATE_KEYS.filter(function (k) { return named.indexOf(k) >= 0 })
+}
+
+/** Valid custom gate specs: a name and a check, unique by name, never shadowing a built-in gate. */
+function customGateSpecs(list) {
+  const out = []
+  const taken = ['verifier', 'quality', 'security', 'regression']
+  for (const item of Array.isArray(list) ? list : []) {
+    if (item === null || typeof item !== 'object' || !isText(item.name) || !isText(item.check)) continue
+    const name = clip(item.name.trim().replace(/\s+/g, ' '), 60)
+    if (taken.indexOf(name.toLowerCase()) >= 0) continue
+    taken.push(name.toLowerCase())
+    out.push({ name: name, check: clip(item.check.trim(), 1500), visual: item.visual === true })
+  }
+  return out.slice(0, MAX_CUSTOM_GATES)
+}
+
+/** A gate the lead agent or the planner defined for this work. */
+function customGate(spec, index) {
+  return {
+    key: 'custom-' + (index + 1),
+    label: spec.name,
+    short: spec.name,
+    custom: true,
+    visual: spec.visual,
+    role: 'You are the ' + spec.name.toUpperCase() + ' gate, a reviewer added for this specific work.',
+    duty: [
+      '1. What this gate checks: ' + spec.check,
+      '2. Gather concrete evidence: read the relevant code and run the commands, tests or tools that show whether the work meets that check.',
+      '3. FIX every issue you find directly in the code, then re-run the checks to prove the fix. Add tests where they protect the fix.',
+      '4. Stay within this gate\'s check; other gates cover the rest. Record what you cannot fix as a deferred issue with a precise remediation.',
+    ].join('\n'),
+  }
+}
+
+function makeSelection(keys, customs, source, reason) {
+  const gates = keys.map(function (k) { return GATES[k] }).concat(customs.slice(0, MAX_CUSTOM_GATES).map(customGate))
+  return { gates: gates, keys: keys, customs: customs, source: source, reason: clip(reason, 600) }
+}
+
+/** Custom gates the lead agent asked for join any automatic choice. */
+function withLeadCustoms(selection) {
+  const lead = customGateSpecs(args.customGates)
+  if (lead.length === 0) return selection
+  const customs = customGateSpecs(lead.concat(selection.customs))
+  return makeSelection(selection.keys, customs, selection.source, selection.reason)
+}
+
+/** The lead agent's own choice of built-in gates, or null when it left the choice to the pipeline. */
+function leadSelection() {
+  if (!Array.isArray(args.gates)) return null
+  return makeSelection(builtinKeys(args.gates), customGateSpecs(args.customGates), 'lead agent', 'chosen by the lead agent for this work')
+}
+
+/** A choice made by the planner or the selector; an empty one still keeps the verifier. */
+function chosenSelection(raw, source) {
+  if (raw === null || typeof raw !== 'object' || !Array.isArray(raw.gates)) return null
+  const keys = builtinKeys(raw.gates)
+  const customs = customGateSpecs(raw.customGates)
+  const reasons = raw.gates
+    .filter(function (g) { return g !== null && typeof g === 'object' && isText(g.reason) && keys.indexOf(g.gate) >= 0 })
+    .map(function (g) { return g.gate + ': ' + clip(g.reason.trim(), 160) })
+  const reason = [isText(raw.reason) ? clip(raw.reason.trim(), 300) : ''].concat(reasons).filter(isText).join('; ')
+  if (keys.length === 0 && customs.length === 0) {
+    return makeSelection(['verifier'], [], source, (reason === '' ? '' : reason + '; ') + 'no gate was chosen, so the verifier still checks the work')
+  }
+  return makeSelection(keys, customs, source, reason === '' ? 'chosen for this work' : reason)
+}
+
+/** A read-only selector inspects the workspace and chooses the gates this work needs. */
+async function selectGates(brief) {
+  const raw = await agent([
+    'You are the GATE SELECTOR. Read-only: do not modify any file. Decide which review gates the work below needs before it is declared done.',
+    'Mission:\n' + clip(args.mission, 3000),
+    clip(brief, 4000),
+    'Inspect the workspace to see what changed: in a Git repository run git status --porcelain and git diff --stat (and git diff on the files that matter); otherwise look at the files the brief names. Judge from the actual changes, not only the mission text.',
+    GATE_GUIDE,
+    'Return gates (each with a one-line reason tied to what changed), customGates and a one-sentence reason for the whole choice. Choose the fewest gates that still catch the real risks.',
+  ].join('\n\n'), forRole('verifier', { label: 'Sentinel: gate selector', phase: 'Sentinel Gates', schema: gateSelectionSchema }))
+  return chosenSelection(raw, 'gate selector')
+}
+
+/** The gates to run: the lead agent's choice, the planner's, the selector's, or every built-in gate as a last resort. */
+async function chooseGates(brief, planned) {
+  const lead = leadSelection()
+  if (lead !== null) return lead
+  if (planned !== null && planned !== undefined) return withLeadCustoms(planned)
+  const selected = await selectGates(brief)
+  if (selected !== null) return withLeadCustoms(selected)
+  return withLeadCustoms(makeSelection(BUILTIN_GATE_KEYS, [], 'default', 'no gate choice was available, so every built-in gate runs'))
+}
+
+function selectionSummary(selection) {
+  return { source: selection.source, reason: selection.reason, gates: selection.gates.map(function (g) { return g.label }) }
 }
 
 function validateGate(report, gate) {
@@ -385,6 +527,12 @@ async function runGate(gate, brief, label, prior) {
     addNotes(gate.label, raw.memoryNotes)
     rounds.push(report)
     if (report.verdict === 'pass') break
+    // A fix round that changed nothing and left exactly the same issues open is stuck; another would repeat it.
+    if (last !== null && report.filesChanged.length === 0 && openIssueLines(report) !== '' && openIssueLines(report) === openIssueLines(last)) {
+      log(label + ': round ' + round + ' fixed nothing and left the same issues open; stopping its fix rounds')
+      report.limitations.push('Stopped after round ' + round + ': it changed no file and the same issues stayed open, so further rounds would repeat it.')
+      break
+    }
   }
   const final = rounds[rounds.length - 1]
   return {
@@ -399,33 +547,48 @@ async function runGate(gate, brief, label, prior) {
 }
 
 /**
- * Verifier first (later gates need code that builds), then the quality/UX and
- * security audits run read-only in parallel; their fix loops run one after the
- * other so two gates never edit the same files at once. Later gates that change
- * code trigger one regression verifier pass; when nothing changed it is skipped.
+ * Run only the chosen gates. The verifier goes first when chosen (later gates need code that builds). With two or
+ * more other gates, they audit read-only in parallel and then fix one after the other, so two gates never edit the
+ * same files at once; a single other gate skips the audit and reviews and fixes directly. When those later gates
+ * change code, one regression verifier pass proves nothing broke; when nothing changed it is skipped.
  */
-async function runGates(brief) {
+async function runGates(brief, selection) {
   phase('Sentinel Gates')
   const results = []
-  const verifier = await runGate(GATES.verifier, brief, 'Gate 1 Verifier')
-  results.push(verifier)
-  const afterVerifier = brief + '\n\nGate 1 (syntax/logic/runtime) result: ' + verifier.verdict + ' — ' + verifier.final.summary
-  const audits = await parallel([
-    function () { return runAudit(GATES.quality, afterVerifier, 'Gate 2 Quality+UX') },
-    function () { return runAudit(GATES.security, afterVerifier, 'Gate 3 Security') },
-  ])
-  const qualityAudit = audits[0] === null ? crashedRound(GATES.quality, 1) : audits[0]
-  const securityAudit = audits[1] === null ? crashedRound(GATES.security, 1) : audits[1]
-  const quality = await runGate(GATES.quality, afterVerifier, 'Gate 2 Quality+UX', qualityAudit)
-  results.push(quality)
-  const securityBrief = afterVerifier + '\n\nGate 2 result: ' + quality.verdict + ' — ' + quality.final.summary
-    + (quality.changedFiles.length === 0 ? '' : '\nGate 2 changed these files after your audit snapshot; re-check them:\n' + quality.changedFiles.slice(0, 40).join('\n'))
-  const security = await runGate(GATES.security, securityBrief, 'Gate 3 Security', securityAudit)
-  results.push(security)
-  const changed = unique(quality.changedFiles.concat(security.changedFiles))
+  if (selection.gates.length === 0) {
+    log('Sentinel Gates: none needed (' + selection.source + ': ' + selection.reason + ')')
+    return results
+  }
+  log('Sentinel Gates: ' + selection.gates.map(function (g) { return g.label }).join(', ') + ' (' + selection.source + ': ' + selection.reason + ')')
+  let number = 0
+  function labelOf(gate) { number += 1; return 'Gate ' + number + ' ' + gate.short }
+  let context = brief
+  const verifierChosen = selection.gates.some(function (g) { return g.key === 'verifier' })
+  if (verifierChosen) {
+    const verifier = await runGate(GATES.verifier, brief, labelOf(GATES.verifier))
+    results.push(verifier)
+    context = brief + '\n\nVerifier (syntax/logic/runtime) result: ' + verifier.verdict + ' — ' + verifier.final.summary
+  }
+  const others = selection.gates.filter(function (g) { return g.key !== 'verifier' })
+  const labels = others.map(labelOf)
+  let audits = []
+  if (others.length > 1) {
+    const raw = await parallel(others.map(function (g, i) { return function () { return runAudit(g, context, labels[i]) } }))
+    audits = raw.map(function (a, i) { return a === null ? crashedRound(others[i], 1) : a })
+  }
+  const changed = []
+  for (let i = 0; i < others.length; i += 1) {
+    const earlier = results.filter(function (r) { return r.key !== 'verifier' })
+    const gateContext = context
+      + earlier.map(function (r) { return '\n\n' + r.gate + ' result: ' + r.verdict + ' — ' + r.final.summary }).join('')
+      + (changed.length === 0 ? '' : '\nEarlier gates changed these files after your audit snapshot; re-check them:\n' + changed.slice(0, 40).join('\n'))
+    const result = await runGate(others[i], gateContext, labels[i], others.length > 1 ? audits[i] : undefined)
+    results.push(result)
+    for (const f of result.changedFiles) if (changed.indexOf(f) < 0) changed.push(f)
+  }
   if (changed.length > 0) {
     log('Later gates changed code; running a regression verifier pass')
-    const regression = await runGate(GATES.verifier, brief + '\n\nThis is the FINAL REGRESSION pass: quality and security gates changed these files, so re-run build, typecheck, lint, tests and the smoke run to prove nothing broke:\n' + changed.slice(0, 80).join('\n'), 'Gate 4 Regression')
+    const regression = await runGate(GATES.verifier, brief + '\n\nThis is the FINAL REGRESSION pass: the other gates changed these files, so re-run build, typecheck, lint, tests and the smoke run to prove nothing broke:\n' + changed.slice(0, 80).join('\n'), 'Gate ' + (number + 1) + ' Regression')
     regression.gate = 'Regression verifier'
     regression.key = 'regression'
     results.push(regression)
@@ -730,8 +893,11 @@ const planSchema = {
     stack: { type: 'string' },
     contracts: { type: 'array', items: { type: 'string' } },
     tasks: { type: 'array', items: taskSchema },
+    gates: { type: 'array', items: gateChoiceSchema },
+    customGates: { type: 'array', items: customGateSchema },
   },
   // Summary, complexity and stack have defaults after planning; the lists are filled in as empty when left out.
+  // A plan without gates leaves the choice to the gate selector, which sees what the builders changed.
   required: ['requirements', 'acceptanceCriteria', 'contracts', 'tasks'],
   additionalProperties: false,
 }
@@ -922,6 +1088,7 @@ for (let attempt = 1; attempt <= 3 && plan === null; attempt += 1) {
     '- Give each task disjoint ownedPaths (files or directories only that task may edit) so parallel builders never collide. Shared files (package manifests, route tables, config) belong to exactly one early task whose output others depend on. Tasks whose ownedPaths overlap are forced to run one after the other, which wastes the team.',
     '- Use dependsOn only for real ordering needs (for example a data model before the API that uses it). Prefer wide, shallow graphs: maximise parallelism. The graph must be acyclic.',
     '- Include tasks for tests and for README/documentation (architecture, setup, usage, limitations). Do not include review or security-audit tasks: dedicated gate agents run after building.',
+    '- Choose those gates in gates (with a reason each) and, only when needed, customGates. ' + GATE_GUIDE,
     '- Put every shared interface (API routes, data shapes, file formats, component props, CLI flags) in contracts, one per entry, so every builder follows the same conventions.',
     '- If the project map shows prior progress, plan ONLY the remaining work and do not redo completed tasks.',
     planErrors.length === 0 ? '' : 'Your previous plan was rejected for these reasons; fix them:\n- ' + planErrors.join('\n- '),
@@ -949,6 +1116,9 @@ if (!Array.isArray(plan.acceptanceCriteria)) plan.acceptanceCriteria = []
 if (!Array.isArray(plan.requirements)) plan.requirements = []
 if (!isText(plan.summary)) plan.summary = clip(missionText, 600)
 if (!isText(plan.stack)) plan.stack = 'as found in the project'
+// The planner's gate choice, when it made one; the lead agent's own choice still wins in chooseGates.
+const plannedGates = Array.isArray(plan.gates) ? chosenSelection({ gates: plan.gates, customGates: plan.customGates, reason: '' }, 'planner') : null
+let gateSelection = null
 addNotes('planner', [{ kind: 'decision', text: 'Plan (' + (isText(plan.complexity) ? plan.complexity : 'unsized') + ', ' + plan.tasks.length + ' tasks): ' + plan.summary + ' Stack: ' + plan.stack }])
 addNotes('planner', textList(plan.contracts).slice(0, 20).map(function (c) { return { kind: 'contract', text: c } }))
 
@@ -1208,8 +1378,12 @@ for (;;) {
   for (const r of results) { allResults.push(r); resultById[r.id] = r }
   // A wave that finished nothing and changed no file leaves the gates nothing new to review.
   const produced = results.some(function (r) { return r.status === 'done' || r.filesChanged.length > 0 })
-  if (produced || gates.length === 0) gates = await runGates(gateBrief(results))
-  else log('Wave ' + wave + ' changed nothing; the gates keep their earlier verdicts')
+  if (produced || gates.length === 0) {
+    const brief = gateBrief(results)
+    // The gates are chosen once, when there is first something to review, and keep reviewing later waves.
+    if (gateSelection === null) gateSelection = await chooseGates(brief, plannedGates)
+    gates = await runGates(brief, gateSelection)
+  } else log('Wave ' + wave + ' changed nothing; the gates keep their earlier verdicts')
   const isLastWave = wave >= args.maxWaves
   integration = await integrate(gates, wave, isLastWave)
   if (integration !== null) criteria = integration.criteria
@@ -1253,14 +1427,16 @@ const report = {
   needsHuman: needsHuman,
   memoryEntries: memory.entries.length,
 }
+if (gateSelection !== null) report.gateSelection = selectionSummary(gateSelection)
 report.recorded = await chronicle(report)
 return report
 `
 
 /** Gates only: review-fix-verify the current workspace after edits made outside the pipeline. */
 export const HACKDEV_REVIEW_SCRIPT = LIBRARY + String.raw`
-const brief = args.focus === '' ? 'Review the whole workspace as it currently stands.' : 'Focus of this review: ' + clip(args.focus, 2000)
-const gates = await runGates(brief)
+const brief = !isText(args.focus) ? 'Review the whole workspace as it currently stands.' : 'Focus of this review: ' + clip(args.focus, 2000)
+const gateSelection = await chooseGates(brief, null)
+const gates = await runGates(brief, gateSelection)
 const needsHuman = collectNeedsHuman(gates)
 const report = {
   status: gatesPassed(gates) ? 'complete' : 'needs-attention',
@@ -1273,20 +1449,24 @@ const report = {
   gates: gateSummaries(gates),
   needsHuman: needsHuman,
   memoryEntries: memory.entries.length,
+  gateSelection: selectionSummary(gateSelection),
 }
 report.recorded = await chronicle(report)
 return report
 `
 
+/** The Sentinel Gates phase as the progress UI describes it. */
+const GATES_PHASE_DETAIL = 'Only the gates the work needs (verifier, quality/UX with screenshots, security, and custom gates the lead agent or planner adds); several gates audit in parallel and fix one after the other; regression pass when they changed code.'
+
 /** Meta identity blocks for the engine's validation and progress UI. */
 export const HACKDEV_META = {
   name: 'hackdev-mission',
-  description: 'Plan a specialist team, build in parallel waves, fact-check, then pass verifier, quality/UX and security gates.',
+  description: 'Plan a specialist team, build in parallel waves, fact-check, then pass the review gates the work needs.',
   phases: [
     { title: "Shogun's Council", detail: 'Requirements analyst and codebase scout (project map) feed the planner, which sizes the team.' },
     { title: 'Forge', detail: 'Specialist builders run a dependency graph behind a concurrency cap, sharing a blackboard; unfinished tasks are re-split.' },
     { title: 'Fact-check', detail: 'Claimed files and evidence are re-verified; unverifiable work is downgraded.' },
-    { title: 'Sentinel Gates', detail: 'Verifier, then parallel quality/UX (with screenshots) and security audits, serialized fixes, regression pass.' },
+    { title: 'Sentinel Gates', detail: GATES_PHASE_DETAIL },
     { title: 'Integrator', detail: 'Every acceptance criterion is checked; unmet criteria start the next wave.' },
     { title: 'Chronicle', detail: 'Run report, progress ledger and long-term memory written to .hackdev/.' },
   ],
@@ -1295,9 +1475,9 @@ export const HACKDEV_META = {
 /** Meta identity block of the gate-only review script. */
 export const HACKDEV_REVIEW_META = {
   name: 'hackdev-review',
-  description: 'Run the three Sentinel Gates (verifier, quality/UX, security) on the current workspace.',
+  description: 'Run the Sentinel Gates the current workspace needs: chosen by the lead agent or a gate selector, plus custom gates.',
   phases: [
-    { title: 'Sentinel Gates', detail: 'Verifier, then parallel quality/UX (with screenshots) and security audits, serialized fixes, regression pass.' },
+    { title: 'Sentinel Gates', detail: GATES_PHASE_DETAIL },
     { title: 'Chronicle', detail: 'Run report and long-term memory written to .hackdev/.' },
   ],
 }

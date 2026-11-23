@@ -107,6 +107,18 @@ export interface HackDevReport {
   stalled?: boolean
   /** Present for a swarm run. */
   swarm?: HackDevSwarm
+  /** Which gates ran, who chose them and why; absent when no gate stage ran. */
+  gateSelection?: HackDevGateSelection
+}
+
+/** The gates one run chose to need. */
+export interface HackDevGateSelection {
+  /** Who chose: the lead agent, the planner, the gate selector, or the default of every built-in gate. */
+  source: string
+  /** Why these gates. */
+  reason: string
+  /** The gates chosen, in the order they ran. */
+  gates: string[]
 }
 
 const TRUNCATION_NOTICE = '\n… [truncated]'
@@ -183,6 +195,11 @@ export function renderReport(report: HackDevReport, maxChars: number): string {
     for (const c of criteria) lines.push(`- ${c.met ? 'MET' : 'UNMET'} ${c.criterion}`)
   }
   lines.push('', 'Gates:')
+  const selection = report.gateSelection
+  if (selection !== undefined) {
+    const chosen = selection.gates.length === 0 ? 'none needed' : selection.gates.join(', ')
+    lines.push(`- chosen by the ${selection.source}: ${chosen}${selection.reason === '' ? '' : ` (${clipText(selection.reason, 400)})`}`)
+  }
   for (const g of report.gates) {
     const passed = g.checks.filter(c => c.outcome === 'pass').length
     lines.push(`- ${g.gate}: ${g.verdict.toUpperCase()} after ${g.rounds} round(s); ${g.fixedIssues} issue(s) fixed; ${passed}/${g.checks.length} checks passed`)

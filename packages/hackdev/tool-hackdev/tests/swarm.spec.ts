@@ -346,6 +346,17 @@ describe('HACKDEV_SWARM_SCRIPT', () => {
     expect(value.gates.map(g => g.gate)).toEqual(['Verifier @verify (@parser)', 'Verifier', 'Quality and UX reviewer', 'Security reviewer'])
   })
 
+  it('reviews the merged result with only the gates the lead agent chose', async () => {
+    const gate = { verdict: 'pass', summary: 'ok', checks: [pass], issues: [], filesChanged: [], hasUi: false, uiVerified: false, uiEvidence: [], limitations: [], needsHuman: [], memoryNotes: [] }
+    const { value, calls } = await runSwarm(
+      { ...ARGS, review: true, gates: ['verifier'], customGates: [{ name: 'Parser fuzzing', check: 'fuzz the parser for 60 s without a crash' }] },
+      impl(['parser'], { Gate: () => gate }),
+    )
+    expect(calls.filter(c => c.label.startsWith('Gate')).map(c => c.label)).toEqual(['Gate 1 Verifier round 1', 'Gate 2 Parser fuzzing round 1'])
+    expect(calls.some(c => c.label === 'Sentinel: gate selector')).toBe(false)
+    expect(value.gates.map(g => g.gate)).toEqual(['Verifier @verify (@parser)', 'Verifier', 'Parser fuzzing'])
+  })
+
   it('never exceeds the swarm budget on the worst path', async () => {
     const names = Array.from({ length: 8 }, (_, i) => `w${i}`)
     let turn = 0
@@ -364,7 +375,7 @@ describe('swarm helpers', () => {
     // Three plan attempts + rounds * (workers + answers + verifiers) + final report + chronicler.
     expect(swarmBudget(6, 3, false)).toBe(3 + 3 * (6 + 1 + 2) + 2)
     expect(swarmBudget(6, 3, true)).toBe(3 + 3 * (18 + 1 + 2) + 2)
-    expect(swarmBudget(6, 1, false, true, 2)).toBe(3 + (6 + 1 + 2) + 14 + 2)
+    expect(swarmBudget(6, 1, false, true, 2)).toBe(3 + (6 + 1 + 2) + 27 + 2)
     expect(swarmBudget(16, 6, true, true, 6) <= ENGINE_AGENT_CEILING).toBe(true)
   })
 
