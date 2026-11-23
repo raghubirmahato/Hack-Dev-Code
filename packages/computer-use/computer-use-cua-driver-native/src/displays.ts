@@ -314,7 +314,7 @@ public static class Desk {
   static string Blocked() {
     return SecureDesktop()
       ? "The lock screen or a UAC prompt is showing. Windows keeps them on the secure desktop, which no program can operate: ask the person to unlock the computer or answer the prompt, then try again."
-      : "The foreground window may belong to an app running as administrator.";
+      : "The foreground window may belong to an app running as administrator, or may hold the mouse and keyboard (a virtual machine or remote desktop window that captured input): bring another window forward, then try again.";
   }
   /** Keep the display awake and reset the idle timer with a zero-distance pointer move, so an idle lock does not interrupt work; false lets it sleep again. */
   public static void KeepAwake(bool on) {
