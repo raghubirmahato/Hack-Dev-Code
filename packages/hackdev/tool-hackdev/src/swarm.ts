@@ -493,9 +493,10 @@ async function runVerifier(group, names, round) {
   group.summary = clip(isText(raw.summary) ? raw.summary : '', 1200)
   for (const n of names) {
     const review = raw.reviews.find(function (r) { return r !== null && typeof r === 'object' && isText(r.worker) && addressee(r.worker) === n })
+    // A worker the verifier did not review keeps its open issues: skipping it says nothing about whether they are fixed.
+    if (review === undefined) { verdicts[n] = null; continue }
     // Everything this verifier held open against the worker is settled by its newest review.
     for (const i of group.issues) if (i.worker === n && i.status === 'open') i.status = 'fixed'
-    if (review === undefined) { verdicts[n] = null; continue }
     const checks = (Array.isArray(review.checks) ? review.checks : []).filter(function (c) { return c !== null && typeof c === 'object' && isText(c.name) })
       .slice(0, 12).map(function (c) { return { name: clip('@' + n + ': ' + c.name, 160), outcome: ['pass', 'fail', 'skipped'].indexOf(c.outcome) >= 0 ? c.outcome : 'skipped', detail: clip(isText(c.detail) ? c.detail : '', 300) } })
     const problems = (Array.isArray(review.problems) ? review.problems : []).filter(function (p) { return p !== null && typeof p === 'object' && isText(p.text) }).slice(0, 12)

@@ -157,6 +157,29 @@ describe('HACKDEV_SWARM_SCRIPT', () => {
     expect(value.gates[0]!.issues).toEqual([{ severity: 'high', title: '@cli: src/cli/main.ts crashes on empty input', status: 'fixed' }])
   })
 
+  it('keeps a worker\'s open problems when a later review leaves that worker out', async () => {
+    let reviews = 0
+    const { value } = await runSwarm({ ...ARGS, maxRounds: 2 }, impl(['parser', 'cli'], {
+      '@verify': () => {
+        reviews += 1
+        return reviews > 1
+          // The round-2 review omits @cli entirely instead of re-reporting or clearing its problem.
+          ? { summary: 'reviewed nothing', reviews: [], posts: [] }
+          : {
+            summary: 'cli is broken',
+            reviews: [
+              { worker: 'parser', verdict: 'pass', checks: [pass], problems: [] },
+              { worker: 'cli', verdict: 'problems', checks: [pass], problems: [{ severity: 'high', text: 'crashes on empty input' }] },
+            ],
+            posts: [],
+          }
+      },
+    }))
+    expect(value.gates[0]!.issues).toEqual([{ severity: 'high', title: '@cli: crashes on empty input', status: 'open' }])
+    expect(value.gates[0]).toMatchObject({ fixedIssues: 0 })
+    expect(value.gates[0]!.verdict).not.toBe('pass')
+  })
+
   it('continues a woken worker\'s own conversation with only what is new, in the shared workspace', async () => {
     let reviews = 0
     const { calls } = await runSwarm(ARGS, impl(['parser', 'cli'], {
