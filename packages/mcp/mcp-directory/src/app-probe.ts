@@ -10,7 +10,7 @@
 import { spawn } from 'node:child_process'
 import { existsSync, openSync, readdirSync, readFileSync, readSync, closeSync, statSync } from 'node:fs'
 import { homedir } from 'node:os'
-import { basename, dirname, extname, join } from 'node:path'
+import { basename, dirname, extname, join, resolve } from 'node:path'
 import type { InstalledApp } from './app-discovery.ts'
 
 /** One subcommand a help text lists. */
@@ -339,7 +339,12 @@ export function companionCandidates(executable: string, list: (dir: string) => s
   const dir = dirname(executable)
   const stem = basename(executable, extname(executable)).toLowerCase()
   const found: string[] = []
-  const take = (path: string) => { if (!found.includes(path) && found.length < 8) found.push(path) }
+  // A program already in a bin folder finds its own folder again through ../bin; it is never its own companion.
+  const self = resolve(executable)
+  const take = (path: string) => {
+    const full = resolve(path)
+    if (full !== self && !found.includes(full) && found.length < 8) found.push(full)
+  }
   // A program in a folder every program shares has no companions there: its neighbours are other programs.
   if (SHARED_DIRS.has(dir.replaceAll('\\', '/').replace(/\/+$/u, ''))) return found
   for (const name of list(dir)) {

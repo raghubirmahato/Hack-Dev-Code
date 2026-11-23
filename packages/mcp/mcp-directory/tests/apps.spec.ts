@@ -2,7 +2,7 @@ import { describe, expect, it, onTestFinished } from 'vitest'
 import { existsSync } from 'node:fs'
 import { mkdtemp, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { join, resolve } from 'node:path'
 import {
   APP_SERVER_SOURCE, appClientConfig, appId, appSkillBody, appStatus, companionCandidates, dbusNamesFor, desktopApp, desktopDirs,
   looksLikeHelp, manualSummary, mergeWindowsDiscovery, parseDesktopEntry, parseExec, parseHelp, probeApp, programKind, rankClis,
@@ -188,7 +188,7 @@ describe('App Control probe', () => {
     expect(companionCandidates(join('C:/App', 'app.exe'), dir => listing[dir] ?? [])).toEqual([
       join('C:/App', 'app.com'), join('C:/App', 'tool-cli.exe'), join('C:/App', 'helper-cmd.exe'), join('C:/App', 'bin', 'app.cmd'),
       join('C:/App', 'bin', 'app-tunnel.exe'),
-    ])
+    ].map(path => resolve(path)))
     // A program in a shared system folder has no companions there.
     expect(companionCandidates('/usr/bin/mousepad', () => ['mousepad-cli'])).toEqual([])
   })

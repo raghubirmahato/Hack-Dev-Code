@@ -768,8 +768,26 @@ tool('close', 'Close ' + PROFILE.name + ': ask its windows to close (it may then
     for (const pid of answer.closed) LAUNCHED.delete(pid)
     return answer.closed.length ? (input.force ? 'Stopped' : 'Asked to close') + ' process ' + answer.closed.join(', ') + '.' : 'No window of those processes could be closed.'
   }
-  for (const pid of pids) { try { process.kill(pid, input.force ? 'SIGKILL' : 'SIGTERM'); LAUNCHED.delete(pid) } catch {} }
-  return (input.force ? 'Stopped' : 'Asked to quit') + ' process ' + pids.join(', ') + '.'
+  if (input.force) {
+    for (const pid of pids) { try { process.kill(pid, 'SIGKILL'); LAUNCHED.delete(pid) } catch {} }
+    return 'Stopped process ' + pids.join(', ') + '.'
+  }
+  // Ask each window to close the way its close button does, so the app can save or ask; a signal would lose work.
+  const listed = await run(['wmctrl', '-lp'], { timeoutMs: 5000 })
+  const windows = listed.code === 0 ? listed.stdout.split('\n').map(line => line.trim().split(/\s+/)).filter(cols => cols.length > 2 && pids.includes(Number(cols[2]))) : []
+  for (const cols of windows) await run(['wmctrl', '-i', '-c', cols[0]], { timeoutMs: 5000 })
+  if (windows.length > 0) {
+    for (const pid of pids) LAUNCHED.delete(pid)
+    return 'Asked ' + windows.length + ' window' + (windows.length === 1 ? '' : 's') + ' of process ' + pids.join(', ') + ' to close. If the app asks to save, answer it with ui_tree and ui_act.'
+  }
+  try {
+    await ui({ op: 'keys', keys: 'alt+f4' })
+    for (const pid of pids) LAUNCHED.delete(pid)
+    return 'Pressed Alt+F4 in the app\'s window. If it asks to save, answer it with ui_tree and ui_act.'
+  } catch {
+    for (const pid of pids) { try { process.kill(pid, 'SIGTERM'); LAUNCHED.delete(pid) } catch {} }
+    return 'Asked process ' + pids.join(', ') + ' to quit (no window could be closed).'
+  }
 })
 
 if (WIN && PROFILE.com.length) {
