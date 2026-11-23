@@ -8,7 +8,7 @@
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
-import { afterAll, describe, expect, it, vi } from 'vitest'
+import { afterAll, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { Context } from '@hackdevcode/cordis'
 import type { CollectedOutput, ShellExecSpec, ShellExecution, ShellRunResult } from '@hackdevcode/dsh-shell'
 import SessionProjectionRegistry from '@hackdevcode/dsh-session-projection'
@@ -222,6 +222,11 @@ describe('the provider hand-off', () => {
   })
 
   it('starts a non-Bash runner before the confined inner Bash evaluates BASH_ENV', async () => {
+    // Debian's bash reads ~/.bashrc instead of BASH_ENV when SSH_CLIENT says sshd started it,
+    // so a test run inside an SSH session would never see the hook.
+    vi.stubEnv('SSH_CLIENT', undefined)
+    vi.stubEnv('SSH2_CLIENT', undefined)
+    onTestFinished(() => { vi.unstubAllEnvs() })
     const dir = mkdtempSync(join(tmpdir(), 'dsh-bash-env-order-'))
     const hook = join(dir, 'hook.sh')
     const order = join(dir, 'order.txt')
