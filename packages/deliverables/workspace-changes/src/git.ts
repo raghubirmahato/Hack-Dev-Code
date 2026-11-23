@@ -1,5 +1,5 @@
 /** Git working-tree snapshots, tree diffs, and ignore checks through the subprocess capability. */
-import { copyFile, mkdir, mkdtemp, rm } from 'node:fs/promises'
+import { copyFile, mkdir, mkdtemp, rm, stat, utimes } from 'node:fs/promises'
 import { join, relative, resolve } from 'node:path'
 import type { SubprocessRuntime } from '@hackdevcode/dsh-subprocess'
 import { parseNumstat, type NumstatEntry } from './numstat.ts'
@@ -156,9 +156,18 @@ export async function snapshotTree(git: GitRunner, workspace: GitWorkspace, sign
   try {
     const index = join(scratch, 'index')
     // A repository without an index yet (fresh `git init`) starts from scratch.
-    await copyFile(join(workspace.gitDir, 'index'), index).catch((error: unknown) => {
+    const original = join(workspace.gitDir, 'index')
+    const copied = await copyFile(original, index).then(() => true, (error: unknown) => {
       if (!isMissing(error)) throw error
+      return false
     })
+    // Git trusts an entry's recorded size and time only when they are older than the index file itself; anything
+    // as new as the index is re-read ("racily clean"). A fresh copy would look newer than every entry, so a file
+    // rewritten in the same second at the same size would be taken as unchanged. The copy keeps the index's times.
+    if (copied) {
+      const times = await stat(original)
+      await utimes(index, times.atime, times.mtime)
+    }
     const env = { ...workspace.env, GIT_INDEX_FILE: index }
     // `--ignore-errors` skips unreadable files and reports them through exit code 1; the index is still complete.
     const pathspec = workspace.excludes.length === 0 ? [] : ['--', '.', ...workspace.excludes.map(path => `:(exclude)${path}`)]

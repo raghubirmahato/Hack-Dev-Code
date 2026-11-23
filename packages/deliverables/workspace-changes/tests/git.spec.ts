@@ -1,5 +1,5 @@
 /** Git command bounds, snapshot recovery, and diff failure reporting. */
-import { chmod, mkdir, readdir, readFile, realpath, writeFile } from 'node:fs/promises'
+import { chmod, mkdir, readdir, readFile, realpath, utimes, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { Context } from '@hackdevcode/cordis'
@@ -80,6 +80,29 @@ describe('snapshots and diffs', () => {
     const tree = await snapshotTree(runnerGit, workspace!, signal)
     expect(tree).toMatch(/^[0-9a-f]{40,64}$/)
     expect(git(cwd, 'status', '--porcelain')).toContain('UU f.txt')
+  })
+
+  it('sees a same-size rewrite in the second the file was indexed', { timeout: 30_000 }, async () => {
+    const cwd = await scratchDir('dsh-git-racy-', cleanups)
+    git(cwd, 'init', '-q', '-b', 'main')
+    // Only size and time decide whether git re-reads the file, as on a filesystem without change times.
+    git(cwd, 'config', 'core.trustctime', 'false')
+    await writeFile(join(cwd, 'a.txt'), 'l1\nl2\nl3\n')
+    git(cwd, 'add', '-A'); git(cwd, 'commit', '-q', '-m', 'base')
+    // The file was indexed in the second it was written: its entry is as new as the index ("racily clean").
+    const second = new Date(Math.floor(Date.now() / 1000) * 1000 - 5_000)
+    await utimes(join(cwd, 'a.txt'), second, second)
+    git(cwd, 'update-index', '--refresh')
+    await utimes(join(cwd, '.git', 'index'), second, second)
+    // Same size, same time: only re-reading the file shows the change.
+    await writeFile(join(cwd, 'a.txt'), 'turn one\n')
+    await utimes(join(cwd, 'a.txt'), second, second)
+    const { git: runnerGit } = await runner()
+    const workspace = (await locateGitWorkspace(runnerGit, cwd, objectsIn(await scratchDir('dsh-git-store-', cleanups)), signal))!
+    const tree = await snapshotTree(runnerGit, workspace, signal)
+    const blob = await treeBlob(runnerGit, workspace, tree, 'a.txt', signal)
+    expect(blob).not.toBeNull()
+    expect(await blobText(runnerGit, workspace, blob!.oid, 1_000, signal)).toBe('turn one\n')
   })
 
   it('fails loudly when the addressed repository cannot be written or diffed', { timeout: 30_000 }, async () => {
