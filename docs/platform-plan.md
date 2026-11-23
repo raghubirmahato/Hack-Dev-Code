@@ -66,6 +66,16 @@ text models and most local models cannot work from what is on screen.
    Antigravity, reviewed: route, re-resolution and no-switch tests.
 11. **Linux Wayland without XWayland gaps.** Native Wayland windows on GNOME and KDE through their window APIs and
    the RemoteDesktop portal (input with a one-time consent), so native GTK 4 and Qt apps are controllable too.
+12a. **App Control (done).** Settings → Customize → App Control lists the installed apps (Start menu, Store and
+    uninstall registry on Windows; desktop entries, Flatpak and Snap on Linux) and connects one with a click: a probe
+    of its program, command line (help parsed into commands and options), companion command lines, file types,
+    protocols, COM classes or D-Bus names, manual and settings folders; a generated MCP server (plain Node, also usable
+    from other MCP clients) whose tools put the command line first, the automation interface next and the windows last
+    (UI Automation on Windows, AT-SPI on Linux); and a first run that checks each tool, optionally opening the app to
+    map its window. Agents get the same through `app_control`. Done: unit, server, Loader-composition and client tests
+    (100% client coverage), a real connect in the Web UI (Calculator: six checks, 54 controls), and live runs with
+    Mousepad and GNOME Calculator on Kali, where a GTK app without a D-Bus name cannot be closed gracefully under
+    Wayland and says so.
 12. **Recorded tasks (done).** `desktop_playbook` saves a `desktop_sequence` as a named playbook with `{{name}}`
     parameters in its string fields, and lists, runs and deletes saved ones (`<home>/desktop-playbooks`, at most 30
     steps). A run refuses missing or unknown parameters and goes through the sequence runner, so `expect` checks,
@@ -156,6 +166,14 @@ York, Chinese CLI messages and an old package scope, a skill script this reposit
 `BASH_ENV` under SSH, and 5-second limits for suites that run dozens of git processes. A test VM that shares its
 host's CPU runs with `DSH_COVERAGE_TEST_TIMEOUT_MS=30000`, and one whose DNS proxy drops repeated lookups of missing
 names with `RES_OPTIONS=use-vc`.
+
+A clean clone, install and build on Kali (by Antigravity, November 2026) passed every setup step and found what the
+runs above did not: a workspace snapshot could miss a file rewritten in the same second at the same size, because its
+private copy of Git's index looked newer than every entry (fixed: the copy keeps the index's times; a test reproduces
+it on Linux), `pnpm run lint` started more type-aware workers than an 8 GiB machine holds (now one per 2 GiB), the
+client type check needs the same heap setting as the host one (documented), `hackdev profile --help` printed a stack
+trace for a missing profile (now a message listing the profiles that exist), and three tests depended on a fast
+machine (fixed).
 
 ## Order of work
 
