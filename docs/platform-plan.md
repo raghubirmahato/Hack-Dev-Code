@@ -147,8 +147,8 @@ bundle.
 
 ## Full-suite status on Windows and Linux
 
-The whole Vitest inventory (about 56,500 tests) now passes on Linux (Kali 2026.4, Node 24.21, GNOME on Wayland)
-and is run the same way on Windows 11. The Linux runs found and fixed one product bug: persistent `pwsh` returned the
+The whole Vitest inventory (about 56,500 tests) now passes with no failures on Windows 11 and on Linux (Kali,
+Node 24.21, GNOME on Wayland). The Linux runs found and fixed one product bug: persistent `pwsh` returned the
 echoed wrapper instead of output, because a Linux terminal reports a stdin read while PSReadLine is still taking a long
 line and while it is still drawing a large output (now: wait for the command to start and the screen to settle).
 The rest were test assumptions that only hold on the upstream CI machines: a 022 umask, a timezone other than New
