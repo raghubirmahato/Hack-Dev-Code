@@ -119,6 +119,19 @@ text models and most local models cannot work from what is on screen.
 26. **Cross-session search on disk (deferred).** `session-query-sqlite` runs in memory with `openAt: never` in the base
     bundle by upstream choice, so past sessions are searched by title only. Turning content search on (a file in the
     Hack Dev Code home, opened on first search) needs a measurement of first-search indexing time on large histories.
+27. **Confirmed report bugs, fixed.** MCP connector sign-in could never finish, because its OAuth callback required a
+    Host session the provider's redirect cannot carry (now anonymous, admitted by the one-time state). A swarm verifier
+    that skipped a worker closed that worker's open problems. Loaded tool groups were lost on session resume (now
+    rebuilt from the conversation). A LiveShare viewer's retry ran unconfined and a viewer fork could undo the owner's
+    files. A finished agent's team-board claims blocked others forever. On Linux, closing the desktop window left the app
+    running with no tray to return to (now quits through the usual confirmation). A Host that crashed while serving
+    ended in the recovery dialog (now restarted twice before asking).
+28. **Report claims checked and left as they are.** Compaction's `MAX_TOKENS` handling and its larger-summary guard,
+    `web_fetch` redirect validation (every hop is checked), and the `cordis-host-runner` realm (documented as not a
+    security boundary) behave as designed. Skill files that link outside their folder, `hooks-claude-code` placeholder
+    quoting, the hackdev quality gate passing an unverified UI with a stated limitation, and filling omitted required
+    lists and flags in structured output are deliberate and documented; ACP keeps the image capability it advertised at
+    start, while each prompt still checks the current model.
 
 Also confirmed but not planned here: `web_fetch` does not block private, loopback or cloud-metadata addresses (left
 open on purpose for local development and authorized testing; to become an opt-in policy), and the language-server
