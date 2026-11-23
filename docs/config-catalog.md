@@ -5404,6 +5404,12 @@ export interface Config {
   maxRedirects?: number
   /** `User-Agent` header sent on every request. */
   userAgent?: string
+  /**
+   * Refuse URLs whose host is, or resolves to, a loopback, private, link-local (cloud metadata),
+   * multicast or reserved address, on every redirect hop. Off by default so local and intranet
+   * servers stay reachable.
+   */
+  blockPrivateAddresses?: boolean
 }
 ```
 <!-- END GENERATED config-catalog:@hackdevcode/dsh-web-fetch-http -->

@@ -85,10 +85,11 @@ text models and most local models cannot work from what is on screen.
     stays smooth past thousands of messages.
 17. **Resilience.** Host restarts and lost connections resume the open session without a reload; provider errors are
     shown once with the action to take (key, quota, model), never as a stack trace.
-18. **Crash and hang reporting (Host crash restart done) *(report)*.** A Host that stops while serving used to open the
-    recovery dialog at once; the desktop app now records a crash report, starts a new Host and reloads the window, up
-    to twice in ten minutes, and only then shows recovery. Still open: restarting a Host that hangs without exiting,
-    and a crash log viewer in Settings.
+18. **Crash and hang reporting (Host crash and hang restart done) *(report)*.** A Host that stops while serving used to
+    open the recovery dialog at once; the desktop app now records a crash report, starts a new Host and reloads the
+    window, up to twice in ten minutes, and only then shows recovery. A Host that hangs without exiting is caught too:
+    the desktop app pings it every 30 seconds and treats two missed answers in a row as a crash. Still open: a crash
+    log viewer in Settings.
 19. **Release gates.** Every installer passes the packaged smoke tests plus a live check of computer use, a plugin
     install and a model call before it is published.
 
@@ -134,9 +135,11 @@ text models and most local models cannot work from what is on screen.
     `DSH_DESKTOP_UPDATE_UNSIGNED=1` is a documented stopgap: without a code-signing certificate, updates are checked only
     against the release checksum; configuring a certificate and dropping the flag is the fix.
 
-Also confirmed but not planned here: `web_fetch` does not block private, loopback or cloud-metadata addresses (left
-open on purpose for local development and authorized testing; to become an opt-in policy), and the language-server
-and SSH packages are not mounted in any shipped bundle.
+`web_fetch` reaching private, loopback and cloud-metadata addresses stays the default for local development and
+authorized testing; `blockPrivateAddresses: true` on `dsh-web-fetch-http` now refuses them on every redirect hop,
+including IPv6 forms that embed such an IPv4 address (a guard against internal URLs in model input, not network
+confinement). Also confirmed but not planned here: the language-server and SSH packages are not mounted in any shipped
+bundle.
 
 ## Order of work
 

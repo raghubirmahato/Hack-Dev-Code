@@ -42,7 +42,7 @@ export function parseFetchUrl(input: string): URL {
 /**
  * Validate a request URL against the provider's complete pre-network policy:
  * bounded length plus the restrictions enforced by {@link parseFetchUrl}.
- * Public-address resolution and connection pinning run after this check.
+ * The optional private-address check (`blockPrivateAddresses`) runs after this, on every hop.
  *
  * @param input - the raw URL string from the fetch request.
  * @returns the parsed `URL`.
@@ -122,4 +122,100 @@ function isUtf8Label(label: string): boolean {
     // An unsupported label does not authorize UTF-8 recovery.
     return false
   }
+}
+
+/** IPv4 ranges that are not public internet destinations: `[first octets as a 32-bit base, prefix length]`. */
+const NON_PUBLIC_IPV4: readonly (readonly [number, number])[] = [
+  [0x00000000, 8], // "this network"
+  [0x0a000000, 8], // private
+  [0x64400000, 10], // carrier-grade NAT
+  [0x7f000000, 8], // loopback
+  [0xa9fe0000, 16], // link-local, including the 169.254.169.254 cloud metadata service
+  [0xac100000, 12], // private
+  [0xc0000000, 24], // IETF protocol assignments
+  [0xc0a80000, 16], // private
+  [0xc6120000, 15], // benchmarking
+  [0xe0000000, 4], // multicast
+  [0xf0000000, 4], // reserved and broadcast
+]
+
+/** Parse a dotted-quad IPv4 address into an unsigned 32-bit number, or `undefined` when it is not one. */
+function parseIpv4(address: string): number | undefined {
+  const parts = address.split('.')
+  if (parts.length !== 4) return undefined
+  let value = 0
+  for (const part of parts) {
+    if (!/^\d{1,3}$/.test(part)) return undefined
+    const octet = Number(part)
+    if (octet > 255) return undefined
+    value = value * 256 + octet
+  }
+  return value
+}
+
+/** Whether an unsigned 32-bit IPv4 value falls in a non-public range. */
+function isNonPublicIpv4(value: number): boolean {
+  return NON_PUBLIC_IPV4.some(([base, prefix]) => Math.floor(value / 2 ** (32 - prefix)) === Math.floor(base / 2 ** (32 - prefix)))
+}
+
+/** Expand an IPv6 address (optionally ending in a dotted quad) into eight 16-bit groups, or `undefined`. */
+function parseIpv6(address: string): number[] | undefined {
+  let text = address.replace(/%.*$/s, '')
+  const tail: number[] = []
+  const quad = /:(\d{1,3}(?:\.\d{1,3}){3})$/.exec(text)
+  if (quad !== null) {
+    const v4 = parseIpv4(quad[1] ?? '')
+    if (v4 === undefined) return undefined
+    tail.push(Math.floor(v4 / 0x10000), v4 % 0x10000)
+    // The colon before the quad belongs to the match, so a preceding "::" is left as ":"; restore it.
+    text = text.slice(0, quad.index)
+    if (text.endsWith(':')) text = `${text}:`
+  }
+  const halves = text.split('::')
+  if (halves.length > 2) return undefined
+  const read = (part: string): number[] | undefined => {
+    if (part === '') return []
+    const groups: number[] = []
+    for (const group of part.split(':')) {
+      if (!/^[0-9a-f]{1,4}$/i.test(group)) return undefined
+      groups.push(Number.parseInt(group, 16))
+    }
+    return groups
+  }
+  const head = read(halves[0] ?? '')
+  const rest = halves.length === 2 ? read(halves[1] ?? '') : []
+  if (head === undefined || rest === undefined) return undefined
+  const known = head.length + rest.length + tail.length
+  if (halves.length === 1 ? known !== 8 : known > 7) return undefined
+  return [...head, ...Array.from({ length: 8 - known }, () => 0), ...rest, ...tail]
+}
+
+/**
+ * Whether an IP address literal is not a public internet destination: loopback,
+ * private, carrier-grade NAT, link-local (which holds the cloud metadata
+ * service), multicast, reserved, unspecified, or an IPv6 form that embeds such
+ * an IPv4 address (mapped, compatible, NAT64 and 6to4). A string that is not an
+ * IP address returns `false`; resolve names before asking.
+ *
+ * @param address - an IPv4 or IPv6 literal, with or without IPv6 brackets.
+ * @returns true when the address must not be fetched under the private-address policy.
+ */
+export function isNonPublicAddress(address: string): boolean {
+  const bare = address.startsWith('[') && address.endsWith(']') ? address.slice(1, -1) : address
+  const v4 = parseIpv4(bare)
+  if (v4 !== undefined) return isNonPublicIpv4(v4)
+  const groups = parseIpv6(bare)
+  if (groups === undefined) return false
+  const [g0 = 0, g1 = 0, g2 = 0, g3 = 0, g4 = 0, g5 = 0, g6 = 0, g7 = 0] = groups
+  const embedded = (high: number, low: number): boolean => isNonPublicIpv4(high * 0x10000 + low)
+  if (g0 === 0 && g1 === 0 && g2 === 0 && g3 === 0 && g4 === 0) {
+    // Unspecified, loopback, IPv4-compatible and IPv4-mapped addresses.
+    if (g5 === 0 && g6 === 0 && (g7 === 0 || g7 === 1)) return true
+    if (g5 === 0 || g5 === 0xffff) return embedded(g6, g7)
+  }
+  if (g0 === 0x64 && g1 === 0xff9b && g2 === 0 && g3 === 0 && g4 === 0 && g5 === 0) return embedded(g6, g7)
+  if (g0 === 0x2002) return embedded(g1, g2)
+  return (g0 & 0xfe00) === 0xfc00 // unique local
+    || (g0 & 0xffc0) === 0xfe80 // link-local
+    || (g0 & 0xff00) === 0xff00 // multicast
 }

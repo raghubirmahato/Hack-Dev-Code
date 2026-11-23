@@ -11,7 +11,7 @@ import type { WebFetchBody, WebFetchProvider, WebFetchRequest, WebFetchResult } 
 import { deadline, timeoutOf } from '@hackdevcode/dsh-timeout'
 import type { Response } from 'undici'
 import { classifyTransportFailure } from './transport-failure.ts'
-import { classifyContentType, decoderForCharset, isSameOrigin, parseCharset, validateFetchUrl } from './policy.ts'
+import { classifyContentType, decoderForCharset, isNonPublicAddress, isSameOrigin, parseCharset, validateFetchUrl } from './policy.ts'
 
 /** Resolved provider limits (the plugin's schemastery Config supplies defaults). */
 export interface HttpFetchLimits {
@@ -25,6 +25,8 @@ export interface HttpFetchLimits {
   maxRedirects: number
   /** `User-Agent` header sent on every request. */
   userAgent: string
+  /** Refuse every hop whose host is, or resolves to, a loopback, private, link-local or other non-public address. */
+  blockPrivateAddresses?: boolean | undefined
 }
 
 /** Stable id this provider registers under. */
@@ -61,6 +63,7 @@ export class HttpFetchProvider implements WebFetchProvider {
     let redirectsFollowed = 0
 
     for (;;) {
+      if (this.limits.blockPrivateAddresses === true) await assertPublicDestination(currentUrl, signal)
       const response = await this.requestOnce(currentUrl, signal)
       if (isRedirectStatus(response.status)) {
         // Enforce the redirect budget before validating the next hop.
@@ -223,6 +226,37 @@ export class HttpFetchProvider implements WebFetchProvider {
 /** HTTP redirect status codes that carry a `Location`. */
 function isRedirectStatus(status: number): boolean {
   return status === 301 || status === 302 || status === 303 || status === 307 || status === 308
+}
+
+/**
+ * Refuse a destination whose host is, or resolves to, a non-public address. Every hop is
+ * checked, so a same-origin redirect cannot reach one either. The name is resolved here and
+ * again by the connection, so a host that changes its answer between the two (DNS rebinding)
+ * or a proxy that resolves names itself can still reach an internal address: this guards
+ * against internal URLs in model input, it does not confine the network.
+ */
+async function assertPublicDestination(url: URL, signal: AbortSignal): Promise<void> {
+  const host = url.hostname.startsWith('[') ? url.hostname.slice(1, -1) : url.hostname
+  const { isIP } = await import('node:net')
+  let addresses: string[]
+  if (isIP(host) !== 0) {
+    addresses = [host]
+  } else {
+    try {
+      const { lookup } = await import('node:dns/promises')
+      addresses = (await lookup(host, { all: true })).map(entry => entry.address)
+    } catch (error: unknown) {
+      throw translateAbortOrNetwork(error, signal)
+    }
+  }
+  const blocked = addresses.find(isNonPublicAddress)
+  if (blocked !== undefined) {
+    const via = blocked === host ? '' : ` (${host} resolves to ${blocked})`
+    throw new WebError(
+      `${url.origin} is a loopback, private or link-local address${via}; fetching non-public addresses is turned off here`,
+      'WEB_BLOCKED_URL',
+    )
+  }
 }
 
 /** Resolve a (possibly relative) `Location` against the current URL. */
