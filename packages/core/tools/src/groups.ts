@@ -7,6 +7,43 @@
 /** Name of the model-facing tool that loads a group. */
 export const LOAD_TOOLS_NAME = 'load_tools'
 
+/** The conversation shape {@link groupsLoadedIn} reads: assistant tool calls and the tool results answering them. */
+interface ConversationMessage {
+  readonly role: string
+  readonly content?: unknown
+  readonly callId?: unknown
+  readonly isError?: unknown
+}
+
+/**
+ * The groups a conversation loaded: each `load_tools` call answered by a result that is not an error.
+ * @param messages - the conversation in order.
+ * @returns the loaded group names.
+ */
+export function groupsLoadedIn(messages: readonly ConversationMessage[]): string[] {
+  const requested = new Map<string, string>()
+  const loaded: string[] = []
+  for (const message of messages) {
+    if (message.role === 'assistant' && Array.isArray(message.content)) {
+      for (const block of message.content as readonly { type?: unknown; id?: unknown; name?: unknown; arguments?: unknown }[]) {
+        if (block.type !== 'tool-call' || block.name !== LOAD_TOOLS_NAME || typeof block.id !== 'string' || typeof block.arguments !== 'string') continue
+        let group: unknown
+        try {
+          group = (JSON.parse(block.arguments) as { group?: unknown }).group
+        } catch {
+          // A call whose arguments are not JSON was refused, so it loaded nothing.
+          continue
+        }
+        if (typeof group === 'string' && group.trim() !== '') requested.set(block.id, group.trim())
+      }
+    } else if (message.role === 'tool' && typeof message.callId === 'string' && message.isError !== true) {
+      const group = requested.get(message.callId)
+      if (group !== undefined) loaded.push(group)
+    }
+  }
+  return loaded
+}
+
 /** One declared group. */
 interface GroupRecord {
   readonly description: string
@@ -18,6 +55,22 @@ interface GroupRecord {
 export class ToolGroups {
   private readonly groups = new Map<string, GroupRecord>()
   private readonly loaded = new WeakMap<object, Set<string>>()
+
+  /**
+   * @param restore - the groups an agent loaded earlier in its conversation, read the first time the agent is asked
+   * about; a resumed or forked session gets a new agent object, and its history still holds those loads.
+   */
+  constructor(private readonly restore: (agent: object) => Iterable<string> = () => []) {}
+
+  /** The agent's loaded set, rebuilt from its conversation the first time. */
+  private loadedBy(agent: object): Set<string> {
+    let set = this.loaded.get(agent)
+    if (set === undefined) {
+      set = new Set(this.restore(agent))
+      this.loaded.set(agent, set)
+    }
+    return set
+  }
 
   /**
    * Declare a group, or count one more member of an existing group.
@@ -52,7 +105,7 @@ export class ToolGroups {
    * @returns true once the agent loaded the group.
    */
   isLoaded(agent: object, name: string): boolean {
-    return this.loaded.get(agent)?.has(name) === true
+    return this.loadedBy(agent).has(name)
   }
 
   /**
@@ -63,12 +116,7 @@ export class ToolGroups {
    */
   load(agent: object, name: string): boolean {
     if (!this.groups.has(name)) return false
-    let set = this.loaded.get(agent)
-    if (set === undefined) {
-      set = new Set()
-      this.loaded.set(agent, set)
-    }
-    set.add(name)
+    this.loadedBy(agent).add(name)
     return true
   }
 

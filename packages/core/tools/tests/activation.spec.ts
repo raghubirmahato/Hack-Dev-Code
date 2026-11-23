@@ -191,3 +191,24 @@ it('keeps a grouped tool out until the agent loads its group, and removes the gr
   expect(h.ctx.tools.groups.size).toBe(0)
   expect(h.ctx.tools.schemas(h.agent, await h.resolve())).toEqual([])
 })
+
+it('gives the agent of a resumed session the groups its conversation loaded', async () => {
+  const h = await setup()
+  h.ctx.tools.register(h.tool, { group: { name: 'desktop', description: 'operate the desktop' } })
+  const call = (id: string, args: string) => ({ type: 'tool-call', id, name: 'load_tools', arguments: args })
+  const conversation = [
+    { role: 'assistant', content: [call('a', '{"group":"browser"}'), call('b', '{"group":" desktop "}'), call('c', 'not json')] },
+    // The browser load was refused, so only the desktop group counts.
+    { role: 'tool', callId: 'a', isError: true, content: [] },
+    { role: 'tool', callId: 'b', isError: false, content: [] },
+    { role: 'tool', callId: 'c', isError: false, content: [] },
+  ]
+  // A resumed or forked session gets a new agent object whose history already holds the earlier load.
+  const resumed = { id: SessionId('resumed'), session: { deriveMessages: () => conversation } } as unknown as Agent
+  expect(h.ctx.tools.groups.isLoaded(resumed, 'desktop')).toBe(true)
+  expect(h.ctx.tools.groups.isLoaded(resumed, 'browser')).toBe(false)
+  expect(h.ctx.tools.groups.describe(resumed)).toBe('- desktop (loaded): operate the desktop')
+  // A fresh agent with no history has loaded nothing.
+  const fresh = { id: SessionId('fresh'), session: { deriveMessages: () => [] } }
+  expect(h.ctx.tools.groups.isLoaded(fresh, 'desktop')).toBe(false)
+})

@@ -10,7 +10,8 @@ import type { ToolSchema } from '@hackdevcode/dsh-llm'
 import { projectToolSchema } from './schema.ts'
 import { assertSupportedJsonSchema } from './json-schema.ts'
 import { RUN_CODE_NAME, ToolActivationError } from './contracts.ts'
-import { LOAD_TOOLS_NAME, ToolGroups } from './groups.ts'
+import { groupsLoadedIn, LOAD_TOOLS_NAME, ToolGroups } from './groups.ts'
+import type { Agent } from '@hackdevcode/dsh-agent'
 import { defineTool } from './schema.ts'
 import type {
   ToolDefinition, ToolRestriction, ToolExecution, ToolGuard, ToolGuardDenial,
@@ -110,8 +111,14 @@ export class ToolsService extends Service {
   private root: Registration | undefined
   private readonly guards = new ScopedLayers(() => new GuardLayer(), () => {})
 
-  /** On-demand tool groups and which agents loaded them. */
-  readonly groups: ToolGroups = new ToolGroups()
+  /**
+   * On-demand tool groups and which agents loaded them. An agent of a resumed or forked session starts with the groups
+   * its conversation already loaded, so tools the model used before the resume stay available.
+   */
+  readonly groups: ToolGroups = new ToolGroups((agent) => {
+    const session = (agent as Partial<Pick<Agent, 'session'>>).session
+    return session === undefined ? [] : groupsLoadedIn(session.deriveMessages())
+  })
 
   constructor(ctx: Context) {
     super(ctx, 'tools')
