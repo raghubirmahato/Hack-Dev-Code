@@ -443,7 +443,8 @@ async function executeCommand(
         if (started && !startedAtSettle) break
         const watching = started
           ? now - changedAt < DRAIN_QUIET_MS && now - settledAt < DRAIN_LIMIT_MS
-          : notTaken(snapshot.text) && now - sentAt < START_GRACE_MS
+          // The echoed wrapper shows the START marker followed by a quote; the shell's own START line ends the line.
+          : (notTaken(snapshot.text) || snapshot.text.includes(`${marker.start}'`)) && now - sentAt < START_GRACE_MS
         if (!watching) break
         await pause()
         const next = retainedScrollback(ctx, owner, id)
