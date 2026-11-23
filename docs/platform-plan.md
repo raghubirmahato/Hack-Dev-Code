@@ -145,6 +145,18 @@ including IPv6 forms that embed such an IPv4 address (a guard against internal U
 confinement). Also confirmed but not planned here: the language-server and SSH packages are not mounted in any shipped
 bundle.
 
+## Full-suite status on Windows and Linux
+
+The whole Vitest inventory (about 56,500 tests) now passes on Linux (Kali 2026.4, Node 24.21, GNOME on Wayland)
+and is run the same way on Windows 11. The Linux runs found and fixed one product bug: persistent `pwsh` returned the
+echoed wrapper instead of output, because a Linux terminal reports a stdin read while PSReadLine is still taking a long
+line and while it is still drawing a large output (now: wait for the command to start and the screen to settle).
+The rest were test assumptions that only hold on the upstream CI machines: a 022 umask, a timezone other than New
+York, Chinese CLI messages and an old package scope, a skill script this repository does not ship, a bash that reads
+`BASH_ENV` under SSH, and 5-second limits for suites that run dozens of git processes. A test VM that shares its
+host's CPU runs with `DSH_COVERAGE_TEST_TIMEOUT_MS=30000`, and one whose DNS proxy drops repeated lookups of missing
+names with `RES_OPTIONS=use-vc`.
+
 ## Order of work
 
 Track A items 1, 2 and 5 first, because they unlock every text-only model for screenshots and images; then Track B
