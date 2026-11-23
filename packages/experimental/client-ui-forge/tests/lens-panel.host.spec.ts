@@ -11,10 +11,6 @@ import { lensVersion } from '../src/lens-version.ts'
 import { bench, follow, git, hold, pullUrl, repository, scratch, shellTurn } from './harness.ts'
 import type { Bench } from './harness.ts'
 
-// Each case runs dozens of git processes; Windows already allows 120 s per test (vitest.config.ts),
-// and slower Linux machines need more than the 5 s default.
-if (process.platform !== 'win32') vi.setConfig({ testTimeout: 30_000 })
-
 const cleanups: (() => Promise<void>)[] = []
 
 afterEach(async () => {
