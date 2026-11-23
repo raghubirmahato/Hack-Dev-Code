@@ -26,6 +26,10 @@ const POLL_INTERVAL_MS = 25
 // A line editor such as PSReadLine reads a long submitted line in pieces, so a POSIX
 // terminal can report a stdin read before the command starts; give it this long to start.
 const START_GRACE_MS = 2_000
+// A finished command whose output the terminal is still drawing: wait while the screen changes,
+// up to the limit, before treating a stdin read as an interactive stop.
+const DRAIN_QUIET_MS = 250
+const DRAIN_LIMIT_MS = 10_000
 
 const DEFAULT_DESCRIPTION = 'Run commands in a persistent PowerShell shell. State, including the current directory and exported environment variables, persists across calls for this agent.'
 
@@ -412,33 +416,41 @@ async function executeCommand(
     // shell, or an interactive child. Return what was captured instead of
     // spinning until the command deadline.
     if (result.waitReason === 'stdin_read') {
-      let current = latest
-      let snapshot = retainedScrollback(ctx, owner, id, current)
-      let lateStart = false
+      let snapshot = retainedScrollback(ctx, owner, id, latest)
       // Everything new since the send is still on the prompt line (nothing, or the line editor
-      // drawing the echo and its suggestions): the shell has not taken the line yet, so watch
-      // the screen briefly for the command to run. A started command ends that line first.
-      // Anchor on the end of the earlier output, since a full scrollback drops lines from its start.
+      // drawing the echo and its suggestions): the shell has not taken the line yet. A started
+      // command ends that line first. Anchor on the end of the earlier output, since a full
+      // scrollback drops lines from its start.
       const promptLine = before.lastIndexOf('\n') + 1
       const anchor = before.slice(Math.max(0, promptLine - 200), promptLine)
-      const pending = (text: string): boolean => {
-        if (commandStarted(text, marker)) return false
+      const notTaken = (text: string): boolean => {
         const at = anchor === '' ? 0 : text.lastIndexOf(anchor)
         return at >= 0 && !text.slice(at + anchor.length).includes('\n')
       }
-      while (pending(snapshot.text) && performance.now() - sentAt < START_GRACE_MS) {
+      // A POSIX terminal can report the read early in two ways: a line editor such as PSReadLine
+      // reads a long line in pieces before running it, and a shell that already finished a large
+      // output reads its next line while the terminal is still drawing that output. Watch the
+      // screen until the command completes, its start stops being pending, or the drawing stops.
+      const startedAtSettle = commandStarted(snapshot.text, marker)
+      const settledAt = performance.now()
+      let changedAt = settledAt
+      while (true) {
+        const complete = commandOutput(snapshot, marker, wrapped)
+        if (complete !== undefined) return renderCaptured(complete, config.maxOutputChars)
+        const now = performance.now()
+        const started = commandStarted(snapshot.text, marker)
+        // Started late and still running: wait for its next settle like any running command.
+        if (started && !startedAtSettle) break
+        const watching = started
+          ? now - changedAt < DRAIN_QUIET_MS && now - settledAt < DRAIN_LIMIT_MS
+          : notTaken(snapshot.text) && now - sentAt < START_GRACE_MS
+        if (!watching) break
         await pause()
-        current = ctx.terminals.read(owner, id, { offset: 0, count: SCROLLBACK_PAGE_LINES })
-        snapshot = retainedScrollback(ctx, owner, id, current)
-        if (commandStarted(snapshot.text, marker)) {
-          const complete = current.text.includes(marker.end) ? commandOutput(snapshot, marker, wrapped) : undefined
-          if (complete !== undefined) return renderCaptured(complete, config.maxOutputChars)
-          // Started late and still running: wait for its next settle like any running command.
-          lateStart = true
-          break
-        }
+        const next = retainedScrollback(ctx, owner, id)
+        if (next.text !== snapshot.text) changedAt = performance.now()
+        snapshot = next
       }
-      if (lateStart) {
+      if (commandStarted(snapshot.text, marker) && !startedAtSettle) {
         await pause()
         continue
       }
