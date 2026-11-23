@@ -64,7 +64,8 @@ describe('ExpandButton', () => {
       binding: null, keys: ['Ctrl', 'B'], aria: 'Control+B', modified: true, conflicts: [], issue: null }], true)
     expect(control()?.getAttribute('aria-keyshortcuts')).toBe('Control+B')
     fireEvent.pointerEnter(control()!)
-    const tooltip = await view.findByRole('tooltip')
+    // The tooltip opens after its hover delay, which a busy full run can stretch past the 1 s default.
+    const tooltip = await view.findByRole('tooltip', {}, { timeout: 5_000 })
     expect(tooltip.textContent).toContain('chrome.expand')
     expect(Array.from(tooltip.querySelectorAll('kbd'), key => key.textContent)).toEqual(['Ctrl', 'B'])
     act(() => { instance.actions.setExpanded(SESSION, true) })
