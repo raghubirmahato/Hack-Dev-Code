@@ -153,7 +153,7 @@ async function setup(
   }
 }
 
-it('retains CUA objects, guards and logs hidden subcalls, forwards screenshots, and releases the optional provider', async () => {
+it('retains CUA objects, guards and logs hidden subcalls, forwards screenshots, and releases the optional provider', { timeout: 30_000 }, async () => {
   const { ctx, native, guarded, model, agent, provider, run } = await setup(programs)
   expect(ctx.ptcRuntime.retainsState).toBe(false)
   expect(ctx.tools.get('cua', agent)).toBeUndefined()

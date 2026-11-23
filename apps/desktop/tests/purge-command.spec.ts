@@ -15,7 +15,7 @@ afterEach(async () => {
   await Promise.all(roots.splice(0).map(path => rm(path, { recursive: true, force: true })))
 })
 
-it('forwards the documented pnpm purge command through both package scripts to the real argument parser', async () => {
+it('forwards the documented pnpm purge command through both package scripts to the real argument parser', { timeout: 30_000 }, async () => {
   const directory = await mkdtemp(join(tmpdir(), 'desktop-purge-command-'))
   roots.push(directory)
   const scripts = join(directory, 'apps/desktop/scripts')

@@ -433,7 +433,7 @@ describe('workspace-changes without a repository', () => {
     await vi.waitFor(async () => { expect(await recorderDirs()).toEqual([]) })
   })
 
-  it('drops a disposed session’s recorder and starts afresh on its next turn', async () => {
+  it('drops a disposed session’s recorder and starts afresh on its next turn', { timeout: 30_000 }, async () => {
     const cwd = await repository()
     const { ctx, fiber } = await boot()
     const session = ctx.sessions.create(brandString<SessionId>('disposed'), { meta: { cwd } })

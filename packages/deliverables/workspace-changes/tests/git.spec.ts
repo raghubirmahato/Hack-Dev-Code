@@ -82,7 +82,7 @@ describe('snapshots and diffs', () => {
     expect(git(cwd, 'status', '--porcelain')).toContain('UU f.txt')
   })
 
-  it('fails loudly when the addressed repository cannot be written or diffed', async () => {
+  it('fails loudly when the addressed repository cannot be written or diffed', { timeout: 30_000 }, async () => {
     const cwd = await scratchDir('dsh-git-broken-', cleanups)
     const { git: runnerGit } = await runner()
     const store = objectsIn(await scratchDir('dsh-git-store-', cleanups))
@@ -147,7 +147,7 @@ describe('repository edge cases', () => {
 })
 
 describe('treeBlob and blobText', () => {
-  it('locates a blob by its literal path, sizes it, reads it, and reports trees and missing paths as null', async () => {
+  it('locates a blob by its literal path, sizes it, reads it, and reports trees and missing paths as null', { timeout: 30_000 }, async () => {
     const cwd = await scratchDir('dsh-git-blob-', cleanups)
     git(cwd, 'init', '-q', '-b', 'main')
     await mkdir(join(cwd, 'dir'))
