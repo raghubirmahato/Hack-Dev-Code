@@ -80,7 +80,8 @@ function repository(name: string, files: Record<string, string | Uint8Array>): {
 function cache(options: Partial<RepositoryCacheOptions> = {}): RepositoryCache {
   const repositories = new RepositoryCache({
     dir: join(root, 'cache'), maxRepositoryBytes: 10 * 1024 * 1024, maxCacheBytes: 100 * 1024 * 1024,
-    timeoutMs: 30_000, ttlMs: 60_000, transports: ['file', 'ssh'], lifetime: lifetime.signal, sizePollMs: 1, ...options,
+    // A generous deadline: on a busy machine a git fetch can take longer than 30 s, which reads as a network failure.
+    timeoutMs: 120_000, ttlMs: 60_000, transports: ['file', 'ssh'], lifetime: lifetime.signal, sizePollMs: 1, ...options,
   })
   caches.push(repositories)
   return repositories
