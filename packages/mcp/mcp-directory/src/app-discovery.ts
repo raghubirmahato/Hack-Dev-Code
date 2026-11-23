@@ -288,6 +288,9 @@ const WRAPPERS: Readonly<Record<string, readonly string[]>> = {
   'konsole': ['-e'], 'xterm': ['-e'], 'qterminal': ['-e'], 'sh': ['-c'], 'bash': ['-c'],
 }
 
+/** Commands that run the next command as another user. */
+const ELEVATORS: ReadonlySet<string> = new Set(['sudo', 'pkexec', 'doas'])
+
 /**
  * The program a wrapper runs: the first word of the command after its flag (or of its first argument).
  * @param wrapper - the wrapper's file name.
@@ -299,7 +302,14 @@ export function innerCommand(wrapper: string, args: readonly string[]): string |
   if (flags === undefined) return undefined
   const at = flags.length === 0 ? 0 : args.findIndex(arg => flags.includes(arg)) + 1
   if (at < 0 || (flags.length > 0 && at === 0)) return undefined
-  const word = (args[at] ?? '').trim().split(/\s+/u)[0] ?? ''
+  // A command run as another user (sudo arpspoof) is that command.
+  const words = (args[at] ?? '').trim().split(/\s+/u)
+  let index = 0
+  while (ELEVATORS.has(words[index] ?? '')) {
+    index++
+    while ((words[index] ?? '').startsWith('-')) index++
+  }
+  const word = words[index] ?? ''
   return word === '' || word.startsWith('-') ? undefined : word
 }
 

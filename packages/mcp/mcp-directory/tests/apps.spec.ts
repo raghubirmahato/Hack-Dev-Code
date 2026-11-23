@@ -71,6 +71,8 @@ describe('App Control discovery', () => {
     expect(innerCommand('xterm', ['-hold'])).toBeUndefined()
     expect(innerCommand('xterm', ['-e', '--version'])).toBeUndefined()
     expect(innerCommand('mousepad', ['file'])).toBeUndefined()
+    expect(innerCommand('exec-in-shell', ['sudo -E arpspoof -h'])).toBe('arpspoof')
+    expect(innerCommand('exec-in-shell', ['sudo'])).toBeUndefined()
     const exists = (path: string) => ['/usr/share/kali-menu/exec-in-shell', '/usr/bin/aircrack-ng'].includes(path)
     const app = desktopApp('kali-aircrack-ng.desktop', 'f', ['[Desktop Entry]', 'Type=Application', 'Name=aircrack-ng',
       'Exec=/usr/share/kali-menu/exec-in-shell "aircrack-ng --help"', 'Terminal=true'].join('\n'), '/usr/bin', exists)

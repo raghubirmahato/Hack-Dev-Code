@@ -184,7 +184,12 @@ export async function verifyApp(profile: AppProfile, options: VerifyOptions): Pr
           }
           const before = await count()
           const result = await server.call('close', {}, 45_000)
-          if (result.isError) throw new Error(result.text)
+          if (result.isError) {
+            // No graceful close on this desktop: the instance opened for this check holds nothing, so stop it rather
+            // than leave it open, and report the check as failed so agents know to quit it from its menu or force it.
+            await server.call('close', { force: true }, 45_000)
+            throw new Error(`${result.text} The instance opened for this check was stopped.`)
+          }
           // An instance the person opened themselves is left alone, so there is nothing to wait for.
           if (/not started by launch/u.test(result.text)) return result.text
           // The close must take effect: a reply alone does not show that the window went away.
