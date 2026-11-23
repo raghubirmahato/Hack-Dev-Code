@@ -392,16 +392,18 @@ describe.skipIf(!hasPwsh)('terminal-bash pwsh real shell', () => {
       text: '"console=" + [Console]::OutputEncoding.WebName + " out=" + $OutputEncoding.WebName',
       submit: true,
     })
-    const pinnedResult = await pinned.done
-    expect(pinnedResult.viewport).toContain('console=utf-8 out=utf-8')
+    await pinned.done
+    // A busy machine can settle a send on silence before the shell prints; the session text still receives it.
+    const read = () => ctx.terminals.read(agent, created.sessionId, { offset: 0, count: 100 }).text
+    await expect.poll(read, { timeout: 8_000 }).toContain('console=utf-8 out=utf-8')
     // Char codes keep the submitted line ASCII-only, so the assertion is a
     // pure output-decode check.
     const sent = ctx.terminals.startSend(agent, created.sessionId, {
       text: "[Console]::Write([char]0x304B + [char]0x306A + ' encoding-ok')",
       submit: true,
     })
-    const result = await sent.done
-    expect(result.viewport).toContain('\u304b\u306a encoding-ok')
+    await sent.done
+    await expect.poll(read, { timeout: 8_000 }).toContain('\u304b\u306a encoding-ok')
     await ctx.terminals.kill(agent, created.sessionId)
   }, 30_000)
 })
