@@ -155,6 +155,8 @@ describe('forgePanel lenses over local changes', () => {
     expect(lens.classify).toHaveBeenCalledTimes(1)
   })
 
+  // Five full diff and lens rounds: about 40 s alone on Windows and past the 120 s default there while a full run
+  // keeps every core busy.
   it('reads the old side at HEAD, at the index, and before the first chosen commit', async () => {
     const repo = await project()
     await writeFile(join(repo, 'tracked.txt'), 'staged\n')
@@ -181,7 +183,7 @@ describe('forgePanel lenses over local changes', () => {
       'tracked.txt old="staged\\n" new="working\\n"',
       'tracked.txt old="initial\\n" new="staged\\n"',
     ])
-  })
+  }, 300_000)
 
   it('reads a renamed file\'s old side at its previous path and a deleted file\'s new side as missing', async () => {
     const repo = await project()
