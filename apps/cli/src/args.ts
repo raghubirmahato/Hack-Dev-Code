@@ -90,7 +90,7 @@ function rejectElectronProfile(program: Command, profile: string): void {
 const HELP_EXAMPLES = `
 Examples:
   hackdev web                                   boot the web profile (same as: hackdev --profile web)
-  dsh rescue --from-default-profile web
+  hackdev rescue --from-default-profile web
                                             recreate rescue from the shipped web template, then boot it
   hackdev headless "run the tests"              answer one task, print the result, and exit
   hackdev tui --patch ./extra.yml               boot a custom profile with one extra overlay
@@ -153,7 +153,7 @@ export function parseDshArgs(argv: readonly string[], version: string, manageDes
     .name('hackdev')
     .version(version, '-V, --version', 'output the version number')
     .usage('[--profile] <name> [options] [app-args...]\n       hackdev plugin --profile <name> <pnpm-args...>')
-    .description('dsh: boot a Hack Dev Code profile — an ordered stack of plugin-bundle patch layers under your own overrides.')
+    .description('hackdev: boot a Hack Dev Code profile — an ordered stack of plugin-bundle patch layers under your own overrides.')
     .addHelpText('after', HELP_EXAMPLES)
     .exitOverride()
     // The launcher's flags come first and end at the first token it does not

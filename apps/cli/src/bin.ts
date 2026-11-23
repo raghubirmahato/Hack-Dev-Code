@@ -6,7 +6,7 @@
 
 /* v8 ignore file -- built-bin acceptance exercises this self-executing dispatch. */
 
-import { getDshRuntimeVersion, loadLayeredEnv, StartupError } from '@hackdevcode/dsh-app-boot'
+import { getDshRuntimeVersion, loadLayeredEnv, ProfileNotFoundError, StartupError } from '@hackdevcode/dsh-app-boot'
 import { resolveDshHome } from '@hackdevcode/dsh-home-paths'
 import { parseDshArgs } from './args.ts'
 import { reportStartupFailure } from './startup-diagnostics.ts'
@@ -74,5 +74,12 @@ export async function runCli(options: RunCliOptions = {}): Promise<void> {
 }
 
 if (import.meta.main) {
-  await runCli()
+  try {
+    await runCli()
+  } catch (error) {
+    // A mistyped profile name is a usage error: say what exists instead of printing a stack trace.
+    if (!(error instanceof ProfileNotFoundError)) throw error
+    console.error(error.message)
+    process.exitCode = 1
+  }
 }

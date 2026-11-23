@@ -171,6 +171,39 @@ export function resolveProfileDir(name: string, home: string = resolveDshHome())
   return join(home, PROFILES_DIR, name)
 }
 
+/** A profile that is neither created in the home nor one the installation can create from a template. */
+export class ProfileNotFoundError extends Error {
+  /**
+   * @param message - what is missing and how to create it, for the terminal.
+   * @param profile - the name asked for.
+   * @param available - the profiles that can be booted: created ones and shipped templates.
+   */
+  constructor(message: string, readonly profile: string, readonly available: readonly string[]) {
+    super(message)
+    this.name = 'ProfileNotFoundError'
+  }
+}
+
+/**
+ * The profiles that can be booted: those created under the home and the templates the installation ships.
+ * @param home - the Harness home.
+ * @returns their names, sorted.
+ */
+export function availableProfiles(home: string = resolveDshHome()): string[] {
+  const created = (() => {
+    try {
+      return readdirSync(join(home, PROFILES_DIR), { withFileTypes: true })
+        .filter(entry => entry.isDirectory() && existsSync(join(home, PROFILES_DIR, entry.name, 'package.json')))
+        .map(entry => entry.name)
+    } catch (error) {
+      // No profiles folder yet: only the templates can be booted.
+      void error
+      return []
+    }
+  })()
+  return [...new Set([...created, ...Object.keys(PROFILE_TEMPLATES)])].sort()
+}
+
 const PROFILE_PATCH_TEMPLATE = `# Your patch layer for this dsh profile, applied after every bundle layer:
 # a top-level YAML array of loader patch entries (id-targeted config
 # overrides, disables, and insert lists; \`!!js\` expressions allowed).
@@ -733,8 +766,11 @@ export function loadProfile(
   if (!existsSync(join(dir, 'package.json'))) {
     const template = PROFILE_TEMPLATES[name]
     if (template === undefined) {
-      throw new Error(
-        `${binName}: profile ${JSON.stringify(name)} does not exist; create it with 'hackdev plugin --profile ${name} add <package>'`,
+      const available = availableProfiles(home)
+      throw new ProfileNotFoundError(
+        `${binName}: profile ${JSON.stringify(name)} does not exist; create it with 'hackdev plugin --profile ${name} add <package>'`
+          + (available.length === 0 ? '' : `. Profiles you can boot: ${available.join(', ')}`),
+        name, available,
       )
     }
     initProfile(dir, template.bundles)

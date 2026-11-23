@@ -75,6 +75,8 @@ export {
   resolveBundleDir,
   resolveProfileDir,
   writeProfileManifest,
+  availableProfiles,
+  ProfileNotFoundError,
   type Profile,
   type ProfileLayer,
   type SkippedBundle,

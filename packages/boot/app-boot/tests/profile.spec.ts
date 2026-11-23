@@ -13,6 +13,7 @@ import { dirname, join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { afterAll, describe, expect, it, onTestFinished, vi } from 'vitest'
 import {
+  availableProfiles,
   composeEntries,
   createRuntimeResolution,
   getDshRuntimeVersion,
@@ -21,6 +22,7 @@ import {
   loadProfileDirectory,
   PROFILE_COMPATIBILITY_FILENAME,
   PROFILE_PATCH_FILENAME,
+  ProfileNotFoundError,
   readProfileManifest,
   readProfilePatches,
   removeLinkProjections,
@@ -359,7 +361,23 @@ describe('loadProfile', () => {
     const home = tmp()
     expect(() => loadProfile('t', 'custom', anchor, home))
       .toThrow('profile "custom" does not exist')
+    // A mistyped name (hackdev profile --help reads "profile" as one) says what can be booted instead.
+    const missing = (() => {
+      try {
+        loadProfile('t', 'profile', anchor, home)
+      } catch (error) {
+        return error
+      }
+      return undefined
+    })()
+    expect(missing).toBeInstanceOf(ProfileNotFoundError)
+    expect((missing as ProfileNotFoundError).available).toEqual(Object.keys(PROFILE_TEMPLATES).sort())
+    expect((missing as ProfileNotFoundError).message).toContain(`Profiles you can boot: ${Object.keys(PROFILE_TEMPLATES).sort().join(', ')}`)
     loadProfile('t', 'web', anchor, home)
+    // A created profile is listed beside the templates.
+    initProfile(resolveProfileDir('mine', home), [])
+    expect(availableProfiles(home)).toContain('mine')
+    expect(availableProfiles(join(home, 'nowhere'))).toEqual(Object.keys(PROFILE_TEMPLATES).sort())
     expect(readProfileManifest('t', resolveProfileDir('web', home)).dsh?.profile?.bundles)
       .toEqual([...PROFILE_TEMPLATES.web?.bundles ?? []])
   })
