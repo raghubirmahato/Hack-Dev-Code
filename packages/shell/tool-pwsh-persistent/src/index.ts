@@ -415,11 +415,12 @@ async function executeCommand(
       let current = latest
       let snapshot = retainedScrollback(ctx, owner, id, current)
       let lateStart = false
-      // The screen has not changed since the send, or shows only the echoed wrapper without the
-      // shell's own START line: a line editor is still taking the line, so watch the screen
-      // briefly for the command to run.
-      const pending = (text: string): boolean => text.trimEnd() === before.trimEnd()
-        || (text.includes(marker.start) && !commandStarted(text, marker))
+      // Everything new since the send is still on the prompt line (nothing, or the line editor
+      // drawing the echo and its suggestions): the shell has not taken the line yet, so watch
+      // the screen briefly for the command to run. A started command ends that line first.
+      const promptLine = before.lastIndexOf('\n') + 1
+      const pending = (text: string): boolean => !commandStarted(text, marker)
+        && text.startsWith(before.slice(0, promptLine)) && !text.slice(promptLine).includes('\n')
       while (pending(snapshot.text) && performance.now() - sentAt < START_GRACE_MS) {
         await pause()
         current = ctx.terminals.read(owner, id, { offset: 0, count: SCROLLBACK_PAGE_LINES })
