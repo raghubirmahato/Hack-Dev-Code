@@ -267,9 +267,9 @@ packages/core                        agent loop, tools runtime, system prompt
 packages/experimental                desktop control (computer use) and browser providers
 packages/llm                         model adapters, key pools and fallbacks
 packages/mcp, packages/skill         MCP client and directory, skills
-packages/customize                   Customize settings area (skills, connectors, MCP servers)
+packages/customize                   Customize settings area (skills, connectors, MCP servers, App Control)
 packages/hackdev                     multi-agent mission pipeline and its result card
-undefined
+packages/computer-use                desktop control on Windows, Linux and macOS
 packages/bundle                      product bundles (base, web-app, headless)
 packages/*                           sessions, sandbox, credentials, file tools, UI and more
 extensions/vscode                    VS Code extension
@@ -281,7 +281,7 @@ docs/                                design doc and generated references
 
 ## Build from source
 
-Requirements: Node.js 24.9 or newer and pnpm 11.
+Requirements: Node.js 24.9 or newer and pnpm 11 (the repository pins its version in `packageManager`; Corepack uses that one for `pnpm install` even if `pnpm -v` outside the repository reports another). On Linux, use the official Node.js build from nodejs.org: some distributions (Debian and Kali among them) ship a `nodejs` that is older or built without the TypeScript support the tests and scripts need.
 
 ```sh
 pnpm install
@@ -302,11 +302,13 @@ Pushing a `v*` tag that matches the desktop version builds the Windows installer
 Checks:
 
 ```sh
-pnpm run lint
-npx tsc -b tsconfig.host.json     # NODE_OPTIONS=--max-old-space-size=8192
-npx tsc -b tsconfig.client.json
+pnpm run lint                     # one worker per 2 GiB of memory; DSH_OXLINT_THREADS=<n> sets it
+NODE_OPTIONS=--max-old-space-size=8192 npx tsc -b tsconfig.host.json
+NODE_OPTIONS=--max-old-space-size=8192 npx tsc -b tsconfig.client.json
 npx vitest run <path>
 ```
+
+Both type checks need the larger heap: with Node's default of about 2 GiB they stop with "JavaScript heap out of memory". On a virtual machine that shares its host's CPU, run the full test set with `DSH_COVERAGE_TEST_TIMEOUT_MS=30000` (a 30-second limit per test, hook and poll); on a VMware NAT network, whose DNS proxy drops repeated lookups of missing names, add `RES_OPTIONS=use-vc` so lookups go over TCP.
 
 ---
 

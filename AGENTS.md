@@ -16,7 +16,7 @@ Hack Dev Code is a TypeScript monorepo (pnpm workspaces, Node 24.9+). The agent 
 ```sh
 pnpm install
 pnpm run build:artifacts              # set DSH_CLIENT_COMMIT_HASH=abcdef1 outside a git checkout
-npx tsc -b tsconfig.client.json       # type check the browser side
+npx tsc -b tsconfig.client.json       # type check the browser side (same NODE_OPTIONS)
 npx tsc -b tsconfig.host.json         # type check the host side (use NODE_OPTIONS=--max-old-space-size=8192)
 pnpm run lint                         # oxlint
 npx vitest run <path>                 # tests for a package or file
