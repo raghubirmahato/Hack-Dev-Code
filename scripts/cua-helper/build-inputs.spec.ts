@@ -277,7 +277,7 @@ globalThis.fetch = async (input, options) => {
     } else {
       expect(result.status, result.stderr).toBe(0)
       expect(readFileSync(output, 'utf8')).toBe(scenario === 'match' ? 'artifact-id=456\nrun-id=123\n' : 'artifact-id=\nrun-id=\n')
-      expect(readFileSync(summary, 'utf8')).toContain(scenario === 'match' ? '\u8df3\u8fc7\u4f9d\u8d56\u5b89\u88c5' : '\u672a\u627e\u5230')
+      expect(readFileSync(summary, 'utf8')).toContain(scenario === 'match' ? 'Skipping dependency installation' : 'No usable CUA helper artifact')
     }
   },
 )
