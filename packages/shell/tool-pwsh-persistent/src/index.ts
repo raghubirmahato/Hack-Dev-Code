@@ -418,9 +418,14 @@ async function executeCommand(
       // Everything new since the send is still on the prompt line (nothing, or the line editor
       // drawing the echo and its suggestions): the shell has not taken the line yet, so watch
       // the screen briefly for the command to run. A started command ends that line first.
+      // Anchor on the end of the earlier output, since a full scrollback drops lines from its start.
       const promptLine = before.lastIndexOf('\n') + 1
-      const pending = (text: string): boolean => !commandStarted(text, marker)
-        && text.startsWith(before.slice(0, promptLine)) && !text.slice(promptLine).includes('\n')
+      const anchor = before.slice(Math.max(0, promptLine - 200), promptLine)
+      const pending = (text: string): boolean => {
+        if (commandStarted(text, marker)) return false
+        const at = anchor === '' ? 0 : text.lastIndexOf(anchor)
+        return at >= 0 && !text.slice(at + anchor.length).includes('\n')
+      }
       while (pending(snapshot.text) && performance.now() - sentAt < START_GRACE_MS) {
         await pause()
         current = ctx.terminals.read(owner, id, { offset: 0, count: SCROLLBACK_PAGE_LINES })
