@@ -281,14 +281,15 @@ docs/                                design doc and generated references
 
 ## Build from source
 
-Requirements: Node.js 24.9 or newer and pnpm 11 (the repository pins its version in `packageManager`; Corepack uses that one for `pnpm install` even if `pnpm -v` outside the repository reports another). On Linux, use the official Node.js build from nodejs.org: some distributions (Debian and Kali among them) ship a `nodejs` that is older or built without the TypeScript support the tests and scripts need.
+Requirements: Node.js 24.9 or newer and pnpm 11 (the repository pins its version in `packageManager`; Corepack uses that one for `pnpm install` even if `pnpm -v` outside the repository reports another). Building on Linux also needs a C compiler and the Node.js headers (`sudo apt install build-essential`; with Debian, Ubuntu or Kali's `nodejs`, also `libnode-dev`). The build and the Web UI run on the distribution's `nodejs` too: when Node cannot strip TypeScript types itself (Debian and Kali build it without), the build loads TypeScript through tsx. For the tests, use the official Node.js build from nodejs.org.
 
 ```sh
 pnpm install
-pnpm run build:artifacts          # outside a git checkout, set DSH_CLIENT_COMMIT_HASH=abcdef1 first
 pnpm run start:web                # Web UI at http://127.0.0.1:3080
 node apps/cli/lib/bin.js "..."    # CLI
 ```
+
+`pnpm run start:web` runs `pnpm run build:artifacts` first when the artifacts are missing, incomplete, or built at another commit (after a `git pull`), so the first start takes several minutes; later starts take seconds. `--skip-build` starts without that check. Changes you have not committed are not detected: after editing sources, run `pnpm run build:artifacts` or use `pnpm run dev:web`, which rebuilds as you edit. Outside a git checkout the build is stamped as commit `0000000`; set `DSH_CLIENT_COMMIT_HASH=abcdef1` to stamp another.
 
 Package the desktop app:
 

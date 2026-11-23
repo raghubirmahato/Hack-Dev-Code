@@ -20,7 +20,7 @@ npx tsc -b tsconfig.client.json       # type check the browser side (same NODE_O
 npx tsc -b tsconfig.host.json         # type check the host side (use NODE_OPTIONS=--max-old-space-size=8192)
 pnpm run lint                         # oxlint
 npx vitest run <path>                 # tests for a package or file
-pnpm run start:web                    # Web UI at http://127.0.0.1:3080
+pnpm run start:web                    # Web UI at http://127.0.0.1:3080; builds the artifacts first when missing or stale
 ```
 
 ## Rules

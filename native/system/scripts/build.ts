@@ -56,7 +56,8 @@ for (const name of readdirSync(join(root, 'packages')).sort()) {
       flags = ['-std=c11', '-Os', '-Wall', '-Wextra', '-Werror', '-static', '-s']
     } else if (binary.kind === 'node-api' && binary.tool === 'flock' && binary.napi === 8) {
       if (!existsSync(join(headers, 'node_api.h'))) {
-        throw new Error(`build: Node-API headers missing at ${headers}; use a Node installation with development headers`)
+        throw new Error(`build: Node-API headers missing at ${headers}; use a Node installation with development headers`
+          + ' (the official Node.js build has them; with Debian, Ubuntu or Kali\'s nodejs, install libnode-dev)')
       }
       compiler = process.platform === 'linux' && binary.libc === 'musl' ? 'musl-gcc' : 'cc'
       flags = ['-std=c11', '-O2', '-Wall', '-Wextra', '-Werror', '-fPIC', '-fvisibility=hidden', '-DNAPI_VERSION=8', '-I', headers]
@@ -78,6 +79,10 @@ for (const name of readdirSync(join(root, 'packages')).sort()) {
     try {
       const pending = join(temporary, basename(output))
       const result = spawnSync(compiler, [...flags, '-o', pending, join(root, source)], { stdio: 'inherit' })
+      if ((result.error as NodeJS.ErrnoException | undefined)?.code === 'ENOENT') {
+        throw new Error(`build: the C compiler ${compiler} is not installed; install it`
+          + (compiler === 'cc' ? ' (Debian, Ubuntu or Kali: sudo apt install build-essential; Fedora: sudo dnf install gcc)' : ' (Debian, Ubuntu or Kali: sudo apt install musl-tools)'))
+      }
       if (result.error) throw result.error
       if (result.status !== 0) throw new Error(`build: ${compiler} failed for ${binary.path}`)
       // Readers never see a truncated addon when source checks build concurrently.

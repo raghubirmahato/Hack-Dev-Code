@@ -159,11 +159,27 @@ function environmentOverlay(parent: NodeJS.ProcessEnv, child: NodeJS.ProcessEnv)
   return { ...Object.fromEntries(Object.keys(parent).map(name => [name, undefined])), ...child }
 }
 
+/**
+ * The `NODE_OPTIONS` that let every build step import TypeScript. tsdown loads `tsdown.config.ts` with a plain import
+ * (`--config-loader native`), which needs Node's type stripping; a Node built without it (Debian and Kali's `nodejs`)
+ * or started with `--no-experimental-strip-types` gets tsx's loader registered instead.
+ * @param options - the inherited `NODE_OPTIONS`.
+ * @param typeStripping - whether this Node strips TypeScript types itself.
+ * @param loader - the file URL of tsx's ESM loader.
+ * @returns the options unchanged when Node strips types, otherwise with the loader added once.
+ */
+export function typeScriptNodeOptions(
+  options: string | undefined,
+  typeStripping: boolean,
+  loader: string = import.meta.resolve('tsx/esm'),
+): string | undefined {
+  if (typeStripping) return options
+  const register = `--import=${loader}`
+  if (options?.includes(register) === true) return options
+  return options === undefined || options.trim() === '' ? register : `${options} ${register}`
+}
+
 async function main(): Promise<number> {
-  // tsdown.config.ts loads only through Node type stripping (`--config-loader native`); this names the cause before tsdown fails.
-  if (!process.features.typescript) {
-    throw new Error('build: Node.js TypeScript type stripping is unavailable in this Node.js process; remove --no-experimental-strip-types from NODE_OPTIONS or use a Node.js build with TypeScript support')
-  }
   const { scope, profile, serial } = parseBuildArguments(process.argv.slice(2))
   const root = resolve(import.meta.dirname, '..')
   const name = scope === 'complete' ? 'build' : scope === 'typecheck' ? 'typecheck' : `build:${scope}`
@@ -179,7 +195,15 @@ async function main(): Promise<number> {
 
   const repositoryEnvironment = repositoryClientBuildEnvironment(root, process.env)
   const clientEnvironment = resolveClientBuildEnvironment(repositoryEnvironment, profile ?? process.env[CLIENT_BUILD_PROFILE_SELECTOR])
-  const environment = environmentOverlay(process.env, clientBuildProcessEnvironment(process.env, clientEnvironment))
+  const typeStripping = process.features.typescript !== false
+  if (!typeStripping) {
+    console.log('build: this Node.js does not strip TypeScript types itself; the build steps load TypeScript through tsx')
+  }
+  const nodeOptions = typeScriptNodeOptions(process.env['NODE_OPTIONS'], typeStripping)
+  const environment = environmentOverlay(process.env, {
+    ...clientBuildProcessEnvironment(process.env, clientEnvironment),
+    ...nodeOptions === undefined ? {} : { NODE_OPTIONS: nodeOptions },
+  })
   rmSync(resolve(root, CLIENT_BUILD_RECORD_PATH), { force: true })
   const gates = buildGates(root, scope, environment, serial)
   const exitCode = await runAggregate(name, gates, workers(gates))

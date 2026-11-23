@@ -1,7 +1,7 @@
 import { spawnSync } from 'node:child_process'
 import { resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { buildGates, parseBuildArguments } from './build.ts'
+import { buildGates, parseBuildArguments, typeScriptNodeOptions } from './build.ts'
 
 const root = resolve(import.meta.dirname, '..')
 
@@ -21,15 +21,27 @@ function graph(gates: ReturnType<typeof buildGates>): Record<string, string[] | 
 }
 
 describe('repository build CLI', () => {
-  // The sentinel makes parseArgs fail fast if the check ever stops running first.
-  it('rejects a Node process without TypeScript type stripping before any build step', () => {
+  // A Node without type stripping (Debian's nodejs) still builds: the sentinel fails argument parsing, not a Node check.
+  it('accepts a Node process without TypeScript type stripping', () => {
     const result = spawnSync(
       process.execPath,
       ['--no-experimental-strip-types', '--import', 'tsx/esm', resolve(root, 'scripts/build.ts'), '--spec-sentinel'],
       { cwd: root, encoding: 'utf8' },
     )
     expect(result.status).not.toBe(0)
-    expect(result.stderr).toContain('build: Node.js TypeScript type stripping is unavailable')
+    expect(result.stderr).toContain("Unknown option '--spec-sentinel'")
+    expect(result.stderr).not.toContain('type stripping')
+  })
+
+  it('registers tsx for the build steps only when Node does not strip types itself', () => {
+    const loader = 'file:///repo/node_modules/tsx/dist/esm/index.mjs'
+    expect(typeScriptNodeOptions('--max-old-space-size=8192', true, loader)).toBe('--max-old-space-size=8192')
+    expect(typeScriptNodeOptions(undefined, true, loader)).toBeUndefined()
+    expect(typeScriptNodeOptions(undefined, false, loader)).toBe(`--import=${loader}`)
+    expect(typeScriptNodeOptions(' ', false, loader)).toBe(`--import=${loader}`)
+    expect(typeScriptNodeOptions('--max-old-space-size=8192', false, loader)).toBe(`--max-old-space-size=8192 --import=${loader}`)
+    expect(typeScriptNodeOptions(`--import=${loader}`, false, loader)).toBe(`--import=${loader}`)
+    expect(typeScriptNodeOptions(undefined, false)).toMatch(/^--import=file:\/\/.+tsx/u)
   })
 
   it('rejects the removed artifacts-only flag before any build step', () => {
