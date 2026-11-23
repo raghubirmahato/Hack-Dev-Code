@@ -23,6 +23,9 @@ const TIMEOUT_CODE = 'PERSISTENT_PWSH_TIMEOUT'
 // scrollback is assembled only when a command settles or needs partial output.
 const SCROLLBACK_PAGE_LINES = 1_000
 const POLL_INTERVAL_MS = 25
+// A line editor such as PSReadLine reads a long submitted line in pieces, so a POSIX
+// terminal can report a stdin read before the command starts; give it this long to start.
+const START_GRACE_MS = 2_000
 
 const DEFAULT_DESCRIPTION = 'Run commands in a persistent PowerShell shell. State, including the current directory and exported environment variables, persists across calls for this agent.'
 
@@ -96,6 +99,21 @@ function wrapCommand(command: string, marker: CommandMarkers): string {
   // quote characters.
   const body = quoteForPwsh(command)
   return `Write-Output '${marker.start}'; $LASTEXITCODE = $null; $__s = 1; try { Invoke-Expression "${body}"; $__ok = $? } catch { $__ok = $false }; if ($null -ne $LASTEXITCODE) { $__s = [int]$LASTEXITCODE } else { $__s = if ($__ok) { 0 } else { 1 } }; Write-Output ('${marker.end}' + $__s)`
+}
+
+/**
+ * Whether the shell printed the command's START line itself. The echoed wrapper also
+ * carries the marker, but there a quote follows it instead of a line break.
+ * @param text - retained terminal text.
+ * @param marker - this command's markers.
+ * @returns true once the command has begun running.
+ */
+function commandStarted(text: string, marker: CommandMarkers): boolean {
+  for (let at = text.indexOf(marker.start); at >= 0; at = text.indexOf(marker.start, at + 1)) {
+    const next = text.charAt(at + marker.start.length)
+    if (next === '\n' || next === '\r') return true
+  }
+  return false
 }
 
 function trimTrailingNewline(text: string): string {
@@ -328,6 +346,7 @@ async function executeCommand(
   let first = true
   let fallback = ''
   let fallbackTruncated = false
+  const sentAt = performance.now()
 
   while (true) {
     // The shell may flip to exited between iterations (a fast `exit` can
@@ -392,6 +411,10 @@ async function executeCommand(
     // spinning until the command deadline.
     if (result.waitReason === 'stdin_read') {
       const snapshot = retainedScrollback(ctx, owner, id, latest)
+      if (!commandStarted(snapshot.text, marker) && performance.now() - sentAt < START_GRACE_MS) {
+        await pause()
+        continue
+      }
       return renderCaptured(
         partialOutput(snapshot, marker, wrapped, fallback, fallbackTruncated),
         config.maxOutputChars,
