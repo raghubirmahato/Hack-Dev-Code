@@ -3,17 +3,32 @@
 /** Dictionary keys of the Customize settings section. */
 export type CustomizeLocaleKey =
   | 'nav' | 'title' | 'intro' | 'tabs' | 'tabSkills' | 'tabConnectors' | 'tabServers' | 'tabApps'
-  | 'loading' | 'retry' | 'website' | 'badName' | 'name' | 'search' | 'noMatch'
+  | 'loading' | 'retry' | 'dismiss' | 'close' | 'cancel' | 'copy' | 'copied' | 'errorFallback'
+  | 'website' | 'badName' | 'name' | 'search' | 'noMatch'
   | 'skillsIntro' | 'skillInstall' | 'skillRemove' | 'skillInstalled' | 'skillOther' | 'skillBuiltin'
-  | 'sitesTitle' | 'sitesIntro' | 'siteUrl' | 'siteAdd' | 'siteOpened' | 'siteOpen' | 'siteRemove' | 'siteReady' | 'sitePlaybook' | 'siteTools'
+  | 'sitesTitle' | 'sitesIntro' | 'siteUrl' | 'siteAdd' | 'siteOpened' | 'siteOpen' | 'siteRemove' | 'siteReady'
+  | 'sitePlaybook' | 'siteTools'
   | 'connectorsIntro' | 'connectorConnect' | 'connectorSignIn' | 'connectorDisconnect' | 'connectorConnected'
   | 'connectorPending' | 'connectorOpened' | 'connectorAddTitle' | 'connectorUrl' | 'connectorAdd'
   | 'serversIntro' | 'serverSwitch' | 'serverCustom' | 'serverRemove' | 'serverSave' | 'serverFolders'
   | 'serverAddTitle' | 'serverCommand' | 'serverAdd' | 'pluginsNote'
-  | 'appsIntro' | 'appMap' | 'appChecking' | 'appsConnectedTitle' | 'appsInstalledTitle' | 'appReady' | 'appOff' | 'appPlaybook'
-  | 'appSwitch' | 'appRefresh' | 'appRemove' | 'appCli' | 'appNoCli' | 'appAutomation' | 'appFileTypes' | 'appControls'
-  | 'appCheckOk' | 'appCheckFailed' | 'appTools' | 'appListRefresh' | 'appLoading' | 'appNone' | 'appConnected' | 'appConnect'
-  | 'appConnectedNote'
+  | 'appsIntro' | 'appsConnectedTitle' | 'appsInstalledTitle' | 'appsCount' | 'appsCountOne' | 'appsShowingCount'
+  | 'appShowMore' | 'appReady' | 'appOff' | 'appStatusChecking' | 'appStatusLimited' | 'appStatusUnavailable'
+  | 'appPlaybook' | 'appSwitch' | 'appRefresh' | 'appReconnect' | 'appNeedsReconnect' | 'appRemove'
+  | 'appConnect' | 'appRecheckAndMap'
+  | 'appConnecting' | 'appUpdating' | 'appDisconnecting' | 'appRefreshing'
+  | 'appCli' | 'appCliOne' | 'appCliNoCommands' | 'appNoCli' | 'appAutomation' | 'appAutomationMore'
+  | 'appFileTypes' | 'appFileTypesOne' | 'appControls' | 'appControlsOne'
+  | 'appCheckOk' | 'appCheckFailed' | 'appCheckStart' | 'appCheckInfo' | 'appCheckCli' | 'appCheckLaunch'
+  | 'appCheckWindows' | 'appCheckUiTree' | 'appCheckClose'
+  | 'appKindDesktop' | 'appKindStore' | 'appKindFlatpak' | 'appKindSnap'
+  | 'appTools' | 'appServerLabel' | 'appDetailsShow' | 'appDetailsHide'
+  | 'appListRefresh' | 'appLoading' | 'appNone' | 'appNoInstalledMatch' | 'appConnected'
+  | 'appConnectedNote' | 'appRecheckedNote' | 'appDisconnectedNote'
+  | 'appModeCliTitle' | 'appModeCliHint'
+  | 'appRecheckModalTitle' | 'appReconnectModalTitle' | 'appRecheckMappedNote' | 'appRecheckMappedNoteOne'
+  | 'appRecheckMapTitle' | 'appRecheckMapHint'
+  | 'appDisconnectModalTitle' | 'appDisconnectWarning' | 'appDisconnectPlaybookWarning' | 'appDisconnectPauseHint'
 
 /** English dictionary. */
 export const en: Record<CustomizeLocaleKey, string> = {
@@ -27,6 +42,12 @@ export const en: Record<CustomizeLocaleKey, string> = {
   tabApps: 'App Control',
   loading: 'Loading…',
   retry: 'Try again',
+  dismiss: 'Dismiss',
+  close: 'Close',
+  cancel: 'Cancel',
+  copy: 'Copy',
+  copied: 'Copied',
+  errorFallback: 'The operation did not finish. Try again.',
   website: 'Website',
   badName: 'Start the name with a letter and use at most 32 letters, digits and spaces.',
   name: 'Name',
@@ -39,7 +60,9 @@ export const en: Record<CustomizeLocaleKey, string> = {
   skillOther: 'Installed separately',
   skillBuiltin: 'Built in',
   sitesTitle: 'Sign in to any website',
-  sitesIntro: 'Paste a link. A browser window opens with its own profile; sign in there and close it. The agent then uses that signed-in browser when a task needs your account. Your password is never seen or stored by Hack Dev Code.',
+  sitesIntro: 'Paste a link. A browser window opens with its own profile; sign in there and close it. '
+    + 'The agent then uses that signed-in browser when a task needs your account. '
+    + 'Your password is never seen or stored by Hack Dev Code.',
   siteUrl: 'Website, such as reddit.com',
   siteAdd: 'Open sign-in',
   siteOpened: 'Sign in to {name} in the browser window that opened, then close that window.',
@@ -48,7 +71,8 @@ export const en: Record<CustomizeLocaleKey, string> = {
   siteReady: 'Session kept',
   sitePlaybook: 'Playbook recorded',
   siteTools: 'Tools: mcp-{id} · Skill: site-{id}',
-  connectorsIntro: 'A connector signs in to a service in your browser and lets the agent use it. The sign-in is kept in the credential store.',
+  connectorsIntro: 'A connector signs in to a service in your browser and lets the agent use it. '
+    + 'The sign-in is kept in the credential store.',
   connectorConnect: 'Connect',
   connectorSignIn: 'Sign in',
   connectorDisconnect: 'Disconnect',
@@ -68,29 +92,80 @@ export const en: Record<CustomizeLocaleKey, string> = {
   serverCommand: 'Command to start it, or its https address',
   serverAdd: 'Add server',
   pluginsNote: 'Looking for plugins? Open the Plugins page and choose Discover.',
-  appsIntro: 'Connect an app installed on this computer and the agent can operate it fully. Hack Dev Code reads the app (its command line, automation interfaces, file types and windows), builds an MCP server for it and checks each tool. Agents use the command line first and the windows only when they must.',
-  appMap: 'Open each app once while connecting to map its window',
-  appChecking: 'Checking {name}. This can take a minute.',
+  appsIntro: 'Connect an app installed on this computer and the agent can operate it. '
+    + 'Hack Dev Code reads the app (its command line, automation interfaces, file types and windows), '
+    + 'builds an MCP server for it and checks each tool. Agents use the command line first and windows only when needed. '
+    + 'Connect reads the app without opening it; Check again can also open it once to map its window.',
   appsConnectedTitle: 'Connected apps',
   appsInstalledTitle: 'Installed apps',
+  appsCount: '{count} apps',
+  appsCountOne: '1 app',
+  appsShowingCount: 'Showing {shown} of {total}',
+  appShowMore: 'Show more ({remaining} remaining)',
   appReady: 'Ready',
   appOff: 'Off',
+  appStatusChecking: 'Checking…',
+  appStatusLimited: 'Limited',
+  appStatusUnavailable: 'Unavailable',
   appPlaybook: 'Playbook recorded',
   appSwitch: 'Offer {name} to agents',
   appRefresh: 'Check again',
+  appReconnect: 'Reconnect',
+  appNeedsReconnect: 'Needs reconnect',
   appRemove: 'Disconnect',
+  appConnect: 'Connect',
+  appRecheckAndMap: 'Check and map window',
+  appConnecting: 'Connecting…',
+  appUpdating: 'Updating…',
+  appDisconnecting: 'Disconnecting…',
+  appRefreshing: 'Refreshing…',
   appCli: 'Command line: {list} ({count} commands)',
+  appCliOne: 'Command line: {list} (1 command)',
+  appCliNoCommands: 'Command line: {list}',
   appNoCli: 'No command line',
   appAutomation: 'Automation: {list}',
+  appAutomationMore: 'Automation: {list} (+{more} more)',
   appFileTypes: '{count} file types',
+  appFileTypesOne: '1 file type',
   appControls: '{count} window controls mapped',
+  appControlsOne: '1 window control mapped',
   appCheckOk: '{name} works',
   appCheckFailed: '{name} failed',
+  appCheckStart: 'Server start',
+  appCheckInfo: 'App info',
+  appCheckCli: 'Command line',
+  appCheckLaunch: 'Window launch',
+  appCheckWindows: 'Window list',
+  appCheckUiTree: 'Window controls',
+  appCheckClose: 'Window close',
+  appKindDesktop: 'Desktop',
+  appKindStore: 'Store',
+  appKindFlatpak: 'Flatpak',
+  appKindSnap: 'Snap',
   appTools: 'Tools: mcp-{id} · Skill: app-{id}',
+  appServerLabel: 'MCP server',
+  appDetailsShow: 'Show details',
+  appDetailsHide: 'Hide details',
   appListRefresh: 'Read the list again',
   appLoading: 'Reading the installed apps…',
   appNone: 'No installed apps were found on this computer.',
+  appNoInstalledMatch: 'No installed apps match "{query}".',
   appConnected: 'Connected',
-  appConnect: 'Connect',
   appConnectedNote: 'Connected {name}. Agents load its tools with the group mcp-{id}.',
+  appRecheckedNote: 'Checked {name} again.',
+  appDisconnectedNote: 'Disconnected {name}.',
+  appModeCliTitle: 'Command line and interfaces only',
+  appModeCliHint: 'Reads help, file types and automation interfaces without opening the app.',
+  appRecheckModalTitle: 'Check {name} again',
+  appReconnectModalTitle: 'Reconnect {name}',
+  appRecheckMappedNote: 'This app currently has {count} mapped window controls. '
+    + 'Choose whether to check only its command line or open it once to remap its window.',
+  appRecheckMappedNoteOne: 'This app currently has 1 mapped window control. '
+    + 'Choose whether to check only its command line or open it once to remap its window.',
+  appRecheckMapTitle: 'Open once and remap main window',
+  appRecheckMapHint: 'Opens the app once on this desktop to rebuild its window map, then closes it.',
+  appDisconnectModalTitle: 'Disconnect {name}',
+  appDisconnectWarning: 'This removes the generated MCP server and profile for {name}.',
+  appDisconnectPlaybookWarning: 'This will also permanently delete its recorded playbook.',
+  appDisconnectPauseHint: 'To stop offering this app to agents without deleting its setup, turn off its switch instead.',
 }

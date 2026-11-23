@@ -13,15 +13,16 @@
  * @module @hackdevcode/dsh-mcp-directory
  */
 
+import { createHash, randomBytes } from 'node:crypto'
 import type { Context, Fiber } from '@hackdevcode/cordis'
 import type { Volatile } from '@hackdevcode/cosmokit'
 import z from '@hackdevcode/schemastery'
 import * as McpClient from '@hackdevcode/dsh-mcp-client'
-import { defineTool } from '@hackdevcode/dsh-tools'
+import { defineTool, ToolArgsError, ToolContextUnavailableError } from '@hackdevcode/dsh-tools'
 import type {} from '@hackdevcode/dsh-settings'
 import type {} from '@hackdevcode/cordis-plugin-loader'
 import { appendFile, mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises'
-import { join } from 'node:path'
+import { basename, extname, join } from 'node:path'
 import { resolveDshHome } from '@hackdevcode/dsh-home-paths'
 import { credentialRef } from '@hackdevcode/dsh-credentials'
 import { approveEscalation } from '@hackdevcode/dsh-sandbox'
@@ -46,7 +47,7 @@ import { appId, listLinuxApps, mergeWindowsDiscovery, WINDOWS_DISCOVERY } from '
 import type { InstalledApp, WindowsDiscovery } from './app-discovery.ts'
 import { probeApp, runProbe } from './app-probe.ts'
 import type { AppProfile, ProbeRunner } from './app-probe.ts'
-import { APP_FILES, writeAppServer } from './app-server.ts'
+import { APP_FILES, APP_SERVER_VERSION, writeAppServer } from './app-server.ts'
 import { verifyApp } from './app-verify.ts'
 import { appClientConfig, appSkillBody, appStatus } from './apps.ts'
 import type { AppChoice, AppEntry, AppStatus, InstalledAppRow } from './apps.ts'
@@ -64,10 +65,10 @@ export { browserCandidates, findBrowser, signInArgs, siteClientConfig, siteId, s
 export type { BrowserLauncher, SiteBrowser, SiteEntry } from './sites.ts'
 export { appId, desktopApp, desktopDirs, innerCommand, linuxApps, mergeWindowsDiscovery, parseDesktopEntry, parseExec, splitWindowsArgs } from './app-discovery.ts'
 export type { InstalledApp, WindowsDiscovery } from './app-discovery.ts'
-export { companionCandidates, dbusNamesFor, looksLikeHelp, manualSummary, parseHelp, probeApp, programKind, rankClis, runProbe, versionLine } from './app-probe.ts'
+export { companionCandidates, dbusNamesFor, elevatesPrivileges, looksLikeHelp, manualSummary, parseHelp, probeApp, programKind, rankClis, runProbe, versionLine } from './app-probe.ts'
 export type { AppBinary, AppCheck, AppCli, AppCommand, AppOption, AppProfile, ProbeOptions, ProbeRun, ProbeRunner, ProbeRunOptions } from './app-probe.ts'
 export { APP_FILES, APP_SERVER_SOURCE, APP_SERVER_VERSION, LINUX_UI, WINDOWS_UI, writeAppServer } from './app-server.ts'
-export { StdioMcp, verifyApp } from './app-verify.ts'
+export { scrubbedVerifyEnv, StdioMcp, verifyApp } from './app-verify.ts'
 export type { VerifyOptions } from './app-verify.ts'
 export { appClientConfig, appSkillBody, appStatus } from './apps.ts'
 export type { AppChoice, AppEntry, AppStatus, InstalledAppRow } from './apps.ts'
@@ -279,19 +280,36 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
   const readAppPlaybook = (id: string): Promise<string> => readFile(join(appDirOf(id), APP_FILES.playbook), 'utf8').catch(() => '')
   const appOf = (id: string): AppEntry => {
     const app = config.apps.get()[id]
-    if (app === undefined) throw new Error(`no connected app has the id "${id}"`)
+    if (app === undefined) throw new ToolArgsError([`no connected app has the id "${id}"`])
     return app
   }
+  /** Active connects by id, plus reserved ids for in-flight brand-new connects and per-id removal counters. */
+  const connecting = new Map<string, { key: string; map: boolean; promise: Promise<{ id: string; profile: AppProfile }> }>()
+  const reservedIds = new Set<string>()
+  const removedGen = new Map<string, number>()
+  /** Bumped on each connect/refresh so syncOnce restarts the live mcp-client fiber with the new profile/server. */
+  const appRevisions = new Map<string, number>()
   // Connected apps run this version's server: each one's server and window backends are written again the first time
   // it starts in this process, so an update reaches apps connected by an older Hack Dev Code.
   const upgraded = new Set<string>()
-  const upgradeServer = async (id: string): Promise<boolean> => {
-    if (upgraded.has(id)) return true
+  const upgradeServer = async (id: string): Promise<AppProfile | undefined> => {
+    if (connecting.has(id)) {
+      const exists = await stat(join(appDirOf(id), APP_FILES.server)).then(() => true, () => false)
+      return exists ? await readProfile(id) : undefined
+    }
     const profile = await readProfile(id)
-    if (profile === undefined) return false
+    if (profile === undefined) {
+      upgraded.delete(id)
+      return undefined
+    }
+    if (upgraded.has(id)) {
+      const exists = await stat(join(appDirOf(id), APP_FILES.server)).then(() => true, () => false)
+      if (exists) return profile
+      upgraded.delete(id)
+    }
     await writeAppServer(appDirOf(id), profile)
     upgraded.add(id)
-    return true
+    return profile
   }
   /** The installed apps, read once and kept for two minutes: the Windows listing takes several seconds. */
   let installed: { at: number; apps: Promise<InstalledApp[]> } | undefined
@@ -302,10 +320,17 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
       if (process.platform === 'linux') return listLinuxApps()
       if (process.platform !== 'win32') return []
       const result = await (config.probeRunner ?? runProbe)(
-        ['powershell.exe', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', Buffer.from(WINDOWS_DISCOVERY, 'utf16le').toString('base64')],
+        ['powershell.exe', '-NoProfile', '-NonInteractive', '-OutputFormat', 'Text', '-ExecutionPolicy', 'Bypass',
+          '-EncodedCommand', Buffer.from(WINDOWS_DISCOVERY, 'utf16le').toString('base64')],
         { timeoutMs: 120_000 },
       )
-      return mergeWindowsDiscovery(JSON.parse(result.stdout) as WindowsDiscovery)
+      if (result.timedOut) throw new Error('Reading the installed Windows apps timed out after 120 s; try refreshing the list.')
+      const jsonLine = result.stdout.trim().split(/\r?\n/u).filter(line => line.startsWith('{')).pop()
+      if (result.code !== 0 || jsonLine === undefined) {
+        const detail = result.stderr.trim().slice(0, 400)
+        throw new Error(`Could not read the installed Windows apps (exit code ${String(result.code)})${detail === '' ? '' : `: ${detail}`}`)
+      }
+      return mergeWindowsDiscovery(JSON.parse(jsonLine) as WindowsDiscovery)
     })()
     installed = { at: Date.now(), apps }
     // A failed listing is not kept, so the next look tries again.
@@ -351,8 +376,8 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
   ctx.provide('mcpAuth', { provider: id => Object.hasOwn(config.connectors.get(), id) ? auth.provider(id) : undefined })
 
   /** What should run: the client config of every server and connector that is on and ready, and a note for the rest. */
-  const wanted = async (): Promise<Map<string, { config: McpClient.Config } | { note: string }>> => {
-    const result = new Map<string, { config: McpClient.Config } | { note: string }>()
+  const wanted = async (): Promise<Map<string, { config: McpClient.Config; rev?: string } | { note: string }>> => {
+    const result = new Map<string, { config: McpClient.Config; rev?: string } | { note: string }>()
     const chosen = choices()
     for (const server of DIRECTORY) {
       const choice = chosen[server.id]
@@ -378,34 +403,65 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
     }
     for (const [id, app] of Object.entries(config.apps.get())) {
       if (!app.enabled || result.has(id)) continue
-      const ready = await upgradeServer(id).catch((error: unknown) => {
+      const profile = await upgradeServer(id).catch(async (error: unknown) => {
         ctx.logger.warn('mcp-directory: could not update the App Control server of %s: %s', id, error)
-        return stat(join(appDirOf(id), APP_FILES.server)).then(() => true, () => false)
+        const exists = await stat(join(appDirOf(id), APP_FILES.server)).then(() => true, () => false)
+        return exists ? await readProfile(id) : undefined
       })
-      result.set(id, ready ? { config: appClientConfig(id, app.title ?? id, appDirOf(id)) } : { note: 'needs connecting again' })
+      if (profile === undefined) {
+        result.set(id, { note: 'needs connecting again' })
+      } else {
+        const rev = `${String(appRevisions.get(id) ?? 0)}:${String(APP_SERVER_VERSION)}:${profile.probedAt}`
+        result.set(id, { config: appClientConfig(id, app.title ?? id, appDirOf(id)), rev })
+      }
     }
     return result
   }
+  const configKey = (built: { config: McpClient.Config; rev?: string }): string =>
+    `${JSON.stringify(built.config)}#${built.rev ?? ''}`
   const syncOnce = async (): Promise<void> => {
     const next = await wanted()
-    for (const [id, current] of running) {
+    for (const [id, current] of [...running.entries()]) {
       const built = next.get(id)
-      if (built === undefined || !('config' in built) || JSON.stringify(built.config) !== current.key) {
-        void current.fiber.dispose()
+      if (built === undefined || !('config' in built) || configKey(built) !== current.key) {
         running.delete(id)
+        await current.fiber.dispose()
       }
     }
     notes.clear()
     for (const [id, built] of next) {
       if ('note' in built) notes.set(id, built.note)
-      else if (!running.has(id)) running.set(id, { fiber: ctx.plugin(McpClient, built.config), key: JSON.stringify(built.config) })
+      else if (!running.has(id)) running.set(id, { fiber: ctx.plugin(McpClient, built.config), key: configKey(built) })
     }
     ctx.emit('mcp-directory/changed')
   }
-  // Changes apply one at a time, so two quick edits never start the same server twice.
+  // Coalesce concurrent sync requests so back-to-back edits apply in order without double-emitting.
+  let syncRunning = false
+  let syncPending = false
   let syncing: Promise<void> = Promise.resolve()
+  const takePendingSync = (): boolean => {
+    if (!syncPending) return false
+    syncPending = false
+    return true
+  }
   const sync = (): Promise<void> => {
-    syncing = syncing.then(syncOnce).catch((error: unknown) => { ctx.logger.warn('mcp-directory: could not apply the server choices: %s', error) })
+    if (syncRunning) {
+      syncPending = true
+      return syncing
+    }
+    syncRunning = true
+    syncing = (async () => {
+      try {
+        do {
+          syncPending = false
+          await syncOnce()
+        } while (takePendingSync())
+      } catch (error: unknown) {
+        ctx.logger.warn('mcp-directory: could not apply the server choices: %s', error)
+      } finally {
+        syncRunning = false
+      }
+    })()
     return syncing
   }
   ctx.on('loader/volatile-update', () => {
@@ -415,13 +471,13 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
   void sync()
 
   /** Changes that start code or write outside the workspace need full access or the person's approval for this call. */
-  const approve = async (exec: ToolRunContext, what: string): Promise<void> => {
+  const approve = async (exec: ToolRunContext, what: string, detail?: string): Promise<void> => {
     const policy = ctx.get('sandboxPolicy')
     if (policy === undefined) return
     const mode = policy.resolve(exec.agent === undefined ? {} : { session: exec.agent.session }).mode
     await approveEscalation({
       requestedMode: 'danger-full-access', effectiveMode: mode, subject: what,
-      justification: `${what}. It downloads and runs third-party code outside the workspace sandbox.`,
+      justification: `${what}. ${detail ?? 'It downloads and runs third-party code outside the workspace sandbox.'}`,
     }, { approver: ctx.get('approval'), agent: exec.agent, callId: exec.callId, toolName: exec.name, signal: exec.signal })
     exec.signal.throwIfAborted()
   }
@@ -514,8 +570,18 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
     Object.fromEntries(Object.entries(record).filter(([key]) => key !== id))
   const patch = async (change: Partial<Record<'servers' | 'custom' | 'connectors' | 'sites' | 'apps', object>>): Promise<void> => {
     const settings = ctx.get('settings')
-    if (settings === undefined || entryId === undefined) throw new Error('settings are not available in this profile')
+    if (settings === undefined || entryId === undefined) throw new ToolContextUnavailableError('settings are not available in this profile')
     await settings.update(entryId, change)
+  }
+  /** Serialized read-modify-write on `config.apps` so concurrent connects, toggles and removals never drop edits. */
+  let appsPatchQueue: Promise<void> = Promise.resolve()
+  const patchApps = (mutate: (current: Readonly<Record<string, AppEntry>>) => Record<string, AppEntry>): Promise<void> => {
+    const next = appsPatchQueue.then(async () => {
+      const updated = mutate(config.apps.get())
+      await patch({ apps: updated })
+    })
+    appsPatchQueue = next.catch(() => undefined)
+    return next
   }
 
   /** Open the sign-in window of one website session on its own profile. */
@@ -531,23 +597,22 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
     return site
   }
 
-  /** Connects being made, by id: a second click on Connect waits for the first instead of probing twice. */
-  const connecting = new Map<string, Promise<void>>()
   /**
-   * Probe an app, write its server, run the server once to check its tools, and save the result as the app's profile.
+   * Probe an app and run its server once inside an isolated staging folder so a failure never leaves partial files or
+   * overwrites a working profile on refresh.
    * @param id - the id it is connected under.
    * @param app - the installed app.
    * @param map - open the app once to map its main window.
    */
   const buildApp = async (id: string, app: InstalledApp, map: boolean): Promise<AppProfile> => {
-    const dir = appDirOf(id)
-    const probed = await probeApp(app, { id, run: config.probeRunner })
-    await writeAppServer(dir, probed)
-    const verified = await verifyApp(probed, { server: join(dir, APP_FILES.server), map })
-    await writeAppServer(dir, verified)
-    // A connect writes a fresh server, so it needs no upgrade.
-    upgraded.add(id)
-    return verified
+    const stage = join(appsDir, `.${id}.staging.${randomBytes(6).toString('hex')}`)
+    try {
+      const probed = await probeApp(app, { id, run: config.probeRunner })
+      await writeAppServer(stage, probed)
+      return await verifyApp(probed, { server: join(stage, APP_FILES.server), map })
+    } finally {
+      await rm(stage, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 }).catch(() => undefined)
+    }
   }
   const findInstalled = async (key: string): Promise<InstalledApp> => {
     const wanted = key.trim().toLowerCase()
@@ -556,55 +621,98 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
       const found = apps.find(app => app.key === wanted) ?? apps.find(app => app.name.toLowerCase() === wanted)
       if (found !== undefined) return found
     }
-    throw new Error(`no installed app matches "${key}"; list the installed apps and use one's key or exact name`)
+    throw new ToolArgsError([`no installed app matches "${key}"; list the installed apps and use one's key or exact name`])
   }
-  const connectApp = async (choice: AppChoice): Promise<{ id: string; profile: AppProfile }> => {
+  const allocateAppId = (app: InstalledApp, title: string | undefined, current: Readonly<Record<string, AppEntry>>): string => {
+    const exeStem = app.executable === undefined
+      ? undefined
+      : basename(app.executable.replaceAll('\\', '/'), extname(app.executable))
+    const pkgStem = app.packageId?.split('!')[0]
+    const base = appId(title ?? app.name)
+      ?? (exeStem === undefined ? undefined : appId(exeStem))
+      ?? (pkgStem === undefined ? undefined : appId(pkgStem))
+      ?? `app-${createHash('sha256').update(app.key).digest('hex').slice(0, 8)}`
+    const candidates = [
+      base,
+      `${base.slice(0, 28).replace(/-+$/u, '')}-app`,
+      ...Array.from({ length: 98 }, (_, index) => `${base.slice(0, 29).replace(/-+$/u, '')}-${String(index + 2)}`),
+    ]
+    for (const candidate of candidates) {
+      if (!Object.hasOwn(current, candidate) && !reservedIds.has(candidate) && takenBy(candidate, 'apps') === undefined) {
+        return candidate
+      }
+    }
+    throw new Error(`could not allocate a free id for "${app.name}"; disconnect an unused app or pass a different title`)
+  }
+  const connectApp = async (choice: AppChoice, preserveEnabled = false): Promise<{ id: string; profile: AppProfile }> => {
     const app = await findInstalled(choice.key)
+    const map = choice.map === true
+    // Deduplicate concurrent connects of the same app key; if a new caller needs mapping while an unmapped probe runs,
+    // wait for the first pass and then run the mapped probe instead of returning an unmapped profile.
+    const sameKey = [...connecting.values()].find(entry => entry.key === app.key)
+    if (sameKey !== undefined) {
+      if (!map || sameKey.map) return sameKey.promise
+      await sameKey.promise.catch(() => undefined)
+    }
     const current = config.apps.get()
-    // Connecting an app that is already connected probes it again under its existing id.
     const existing = Object.entries(current).find(([, entry]) => entry.key === app.key)?.[0]
-    const base = existing ?? appId(choice.title ?? app.name)
-    if (base === undefined) throw new Error(`an id cannot be made from "${app.name}"; give the app a title with letters`)
-    const id = existing ?? (takenBy(base, 'apps') === undefined && !Object.hasOwn(current, base) ? base : `${base.slice(0, 28)}-app`)
-    if (existing === undefined) {
-      const taken = Object.hasOwn(current, id) ? `"${id}" is already a connected app` : takenBy(id, 'apps')
-      if (taken !== undefined) throw new Error(taken)
+    const id = existing ?? allocateAppId(app, choice.title, current)
+    const existingPending = connecting.get(id)
+    if (existingPending !== undefined && existingPending.key === app.key) {
+      if (!map || existingPending.map) return existingPending.promise
+      await existingPending.promise.catch(() => undefined)
     }
-    const pending = connecting.get(id)
-    if (pending !== undefined) {
-      await pending
-      const profile = await readProfile(id)
-      if (profile === undefined) throw new Error(`connecting ${app.name} failed; try again`)
-      return { id, profile }
-    }
-    let built: AppProfile | undefined
-    const work = (async () => {
-      built = await buildApp(id, app, choice.map === true)
-      // A title given now wins; otherwise a reconnected app keeps the one it had.
-      const title = choice.title?.trim() || current[id]?.title
-      const entry: AppEntry = { enabled: true, ...title === undefined ? {} : { title }, key: app.key }
-      await patch({ apps: { ...config.apps.get(), [id]: entry } })
+    const isNew = existing === undefined
+    const startGen = removedGen.get(id) ?? 0
+    if (isNew) reservedIds.add(id)
+    const work = (async (): Promise<{ id: string; profile: AppProfile }> => {
+      const built = await buildApp(id, app, map)
+      if ((removedGen.get(id) ?? 0) !== startGen) {
+        throw new Error(`app "${id}" was disconnected while being checked`)
+      }
+      await writeAppServer(appDirOf(id), built)
+      upgraded.add(id)
+      appRevisions.set(id, (appRevisions.get(id) ?? 0) + 1)
+      try {
+        await patchApps((latest) => {
+          if ((removedGen.get(id) ?? 0) !== startGen) {
+            throw new Error(`app "${id}" was disconnected while being checked`)
+          }
+          const prev = latest[id]
+          const title = choice.title?.trim() || prev?.title
+          const enabled = preserveEnabled || prev !== undefined ? (prev?.enabled ?? true) : true
+          const entry: AppEntry = { enabled, ...title === undefined ? {} : { title }, key: app.key }
+          return { ...latest, [id]: entry }
+        })
+      } catch (error) {
+        if (isNew) {
+          upgraded.delete(id)
+          appRevisions.delete(id)
+          await rm(appDirOf(id), { recursive: true, force: true, maxRetries: 3, retryDelay: 100 }).catch(() => undefined)
+        }
+        throw error
+      }
+      return { id, profile: built }
     })()
-    connecting.set(id, work)
+    connecting.set(id, { key: app.key, map, promise: work })
     try {
-      await work
+      const result = await work
+      invalidateSkills()
+      await sync()
+      return result
     } finally {
-      connecting.delete(id)
+      if (connecting.get(id)?.promise === work) connecting.delete(id)
+      if (isNew) reservedIds.delete(id)
     }
-    invalidateSkills()
-    ctx.emit('mcp-directory/changed')
-    if (built === undefined) throw new Error(`connecting ${app.name} produced no profile`)
-    return { id, profile: built }
   }
 
   const control: McpDirectoryControl = {
     async servers() {
       const chosen = choices()
-      const rows: ServerStatus[] = []
-      for (const server of DIRECTORY) {
+      const directoryRows = await Promise.all(DIRECTORY.map(async (server): Promise<ServerStatus> => {
         const environment = await keyEnvironment(server)
         const choice = chosen[server.id]
-        rows.push({
+        return {
           id: server.id, title: server.title, description: server.description, homepage: server.homepage, custom: false,
           enabled: choice?.enabled === true, note: notes.get(server.id) ?? '',
           requires: server.requires.map(key => ({
@@ -613,17 +721,15 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
           opensFolders: server.roots !== undefined, roots: [...choice?.roots ?? []],
           command: server.launch.transport === 'stdio' ? [server.launch.command, ...server.launch.args].join(' ') : '',
           url: server.launch.transport === 'stdio' ? '' : server.launch.url,
-        })
-      }
-      for (const [id, server] of Object.entries(config.custom.get())) {
-        rows.push({
-          id, title: server.title ?? id, description: '', homepage: '', custom: true, enabled: server.enabled, note: notes.get(id) ?? '',
-          requires: [], opensFolders: false, roots: [],
-          command: server.url === undefined || server.url === '' ? [server.command ?? '', ...server.args ?? []].join(' ').trim() : '',
-          url: server.url ?? '',
-        })
-      }
-      return rows
+        }
+      }))
+      const customRows: ServerStatus[] = Object.entries(config.custom.get()).map(([id, server]) => ({
+        id, title: server.title ?? id, description: '', homepage: '', custom: true, enabled: server.enabled, note: notes.get(id) ?? '',
+        requires: [], opensFolders: false, roots: [],
+        command: server.url === undefined || server.url === '' ? [server.command ?? '', ...server.args ?? []].join(' ').trim() : '',
+        url: server.url ?? '',
+      }))
+      return [...directoryRows, ...customRows]
     },
     async setServer(id, change) {
       const server = DIRECTORY.find(candidate => candidate.id === id)
@@ -663,20 +769,21 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
     },
     async connectors() {
       const added = config.connectors.get()
-      const rows: ConnectorStatus[] = []
-      for (const connector of CONNECTORS) {
+      const catalogRows = await Promise.all(CONNECTORS.map(async (connector): Promise<ConnectorStatus> => {
         const own = added[connector.id]
-        rows.push({
+        return {
           id: connector.id, title: connector.title, description: connector.description, homepage: connector.homepage,
           url: own?.url ?? connector.url, custom: false, added: own !== undefined,
           signedIn: own !== undefined && await auth.signedIn(connector.id),
-        })
-      }
-      for (const [id, own] of Object.entries(added)) {
-        if (CONNECTORS.some(connector => connector.id === id)) continue
-        rows.push({ id, title: own.title ?? id, description: '', homepage: '', url: own.url, custom: true, added: true, signedIn: await auth.signedIn(id) })
-      }
-      return rows
+        }
+      }))
+      const customRows = await Promise.all(Object.entries(added)
+        .filter(([id]) => !CONNECTORS.some(connector => connector.id === id))
+        .map(async ([id, own]): Promise<ConnectorStatus> => ({
+          id, title: own.title ?? id, description: '', homepage: '', url: own.url, custom: true, added: true,
+          signedIn: await auth.signedIn(id),
+        })))
+      return [...catalogRows, ...customRows]
     },
     async connect(choice) {
       const listed = CONNECTORS.find(connector => connector.id === choice.id)
@@ -696,16 +803,14 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
     },
     async sites() {
       const browser = siteBrowser()
-      const rows: SiteStatus[] = []
-      for (const [id, site] of Object.entries(config.sites.get())) {
+      return Promise.all(Object.entries(config.sites.get()).map(async ([id, site]): Promise<SiteStatus> => {
         const url = siteUrl(site.url)
-        rows.push({
+        return {
           id, title: site.title ?? url?.hostname ?? id, url: site.url, host: url?.hostname ?? '', enabled: site.enabled,
           note: url === undefined ? 'the address is not an http or https link' : browser === undefined ? 'needs Chrome, Edge or Chromium installed' : notes.get(id) ?? '',
           playbook: (await readPlaybook(id)).trim() !== '',
-        })
-      }
-      return rows
+        }
+      }))
     },
     async addSite(choice) {
       const url = siteUrl(choice.url)
@@ -743,14 +848,13 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
       }))
     },
     async apps() {
-      const rows: AppStatus[] = []
-      for (const [id, entry] of Object.entries(config.apps.get())) {
-        const status = appStatus(id, entry, await readProfile(id), appDirOf(id), (await readAppPlaybook(id)).trim() !== '')
+      return Promise.all(Object.entries(config.apps.get()).map(async ([id, entry]): Promise<AppStatus> => {
+        const [profile, playbook] = await Promise.all([readProfile(id), readAppPlaybook(id)])
+        const status = appStatus(id, entry, profile, appDirOf(id), playbook.trim() !== '')
         if (status.note === '' && entry.enabled && notes.has(id)) status.note = notes.get(id) ?? ''
-        if (connecting.has(id)) status.note = 'being checked'
-        rows.push(status)
-      }
-      return rows
+        if (connecting.has(id)) status.checking = true
+        return status
+      }))
     },
     async connectApp(choice) {
       const { id } = await connectApp(choice)
@@ -758,18 +862,26 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
     },
     async refreshApp(id, map) {
       const entry = appOf(id)
-      await connectApp({ key: entry.key, map: map === true, title: entry.title })
+      await connectApp({ key: entry.key, map: map === true, title: entry.title }, true)
     },
     async setApp(id, enabled) {
-      const entry = appOf(id)
-      await patch({ apps: { ...config.apps.get(), [id]: { ...entry, enabled } } })
+      await patchApps((current) => {
+        const entry = current[id]
+        if (entry === undefined) throw new ToolArgsError([`no connected app has the id "${id}"`])
+        return { ...current, [id]: { ...entry, enabled } }
+      })
       invalidateSkills()
+      await sync()
     },
     async removeApp(id) {
       appOf(id)
-      await patch({ apps: without(config.apps.get(), id) })
-      // The server stops when the entry goes; its folder (profile, playbook) goes with the connection.
-      await rm(appDirOf(id), { recursive: true, force: true, maxRetries: 3, retryDelay: 200 }).catch((error: unknown) => {
+      removedGen.set(id, (removedGen.get(id) ?? 0) + 1)
+      await patchApps(current => without(current, id))
+      upgraded.delete(id)
+      appRevisions.delete(id)
+      // Wait for the running MCP server to stop before deleting its folder (required on Windows to avoid EBUSY).
+      await sync()
+      await rm(appDirOf(id), { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }).catch((error: unknown) => {
         ctx.logger.warn('mcp-directory: could not delete the folder of connected app %s: %s', id, error)
       })
       invalidateSkills()
@@ -909,16 +1021,23 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
         if (rows.length === 0) return 'No apps are connected yet. List the installed ones with action installed, then connect one.'
         return rows.map((row) => {
           const failed = row.checks.filter(check => !check.ok).map(check => check.name)
-          return `${row.id} (${row.title}${row.version === '' ? '' : ` ${row.version}`}) [${row.note === '' ? row.enabled ? 'ready' : 'off' : row.note}]: `
+          const state = row.checking === true ? 'checking' : row.note === '' ? row.enabled ? 'ready' : 'off' : row.note
+          return `${row.id} (${row.title}${row.version === '' ? '' : ` ${row.version}`}) [${state}]: `
             + `tools in group mcp-${row.id}, instructions in skill app-${row.id}; command line: ${row.clis.join(', ') || 'none'}; `
             + `automation: ${row.automation.slice(0, 3).join(', ') || 'none'}${failed.length === 0 ? '' : `; failed checks: ${failed.join(', ')}`}`
         }).join('\n')
       }
       if (args.action === 'connect') {
         const key = (args.app ?? '').trim()
-        if (key === '') throw new Error('connect needs app, the key or exact name from action installed')
-        await approve(exec, `connect ${key}: run its command line for help, generate an MCP server for it${args.map === true ? ' and open it once to map its window' : ''}`)
-        const { id, profile } = await connectApp({ key, map: args.map === true })
+        if (key === '') throw new ToolArgsError(['connect needs app, the key or exact name from action installed'])
+        const found = await findInstalled(key)
+        const target = found.executable ?? found.launch.join(' ')
+        await approve(
+          exec,
+          `connect ${found.name} (${target}): run its command line for help, generate an MCP server for it${args.map === true ? ' and open it once to map its window' : ''}`,
+          'It probes and operates an installed app on this machine outside the workspace sandbox.',
+        )
+        const { id, profile } = await connectApp({ key: found.key, map: args.map === true })
         const failed = profile.checks.filter(check => !check.ok)
         return [
           `Connected ${profile.name} as ${id}. Load its tools with the group mcp-${id} and read the skill app-${id}; call mcp__${id}__info first.`,
@@ -928,15 +1047,25 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
           ...failed.map(check => `- ${check.name}: ${check.detail}`),
         ].filter(line => line !== '').join('\n')
       }
-      if (args.action !== 'refresh' && args.action !== 'remove') throw new Error('action must be installed, connect, list, refresh or remove')
+      if (args.action !== 'refresh' && args.action !== 'remove') {
+        throw new ToolArgsError(['action must be installed, connect, list, refresh or remove'])
+      }
       const id = (args.app ?? '').trim()
       appOf(id)
       if (args.action === 'remove') {
-        await approve(exec, `disconnect the app ${id} and delete its server and playbook`)
+        await approve(
+          exec,
+          `disconnect the app ${id} and delete its server and playbook`,
+          'It updates Hack Dev Code settings and deletes this app\'s generated server and playbook outside the workspace sandbox.',
+        )
         await control.removeApp(id)
         return `Disconnected ${id}; its tools, profile and playbook are gone.`
       }
-      await approve(exec, `probe the app ${id} again`)
+      await approve(
+        exec,
+        `probe the app ${id} again${args.map === true ? ' and open it once to map its window' : ''}`,
+        'It probes and operates an installed app on this machine outside the workspace sandbox.',
+      )
       await control.refreshApp(id, args.map === true)
       const status = (await control.apps()).find(row => row.id === id)
       return `Probed ${id} again. Checks: ${status?.checks.map(check => `${check.name} ${check.ok ? 'ok' : 'failed'}`).join(', ') ?? 'none'}.`
@@ -971,12 +1100,13 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
           return skill === undefined ? undefined : { ...rest, content: skill.content }
         }
         if (where.app !== undefined) {
-          const profile = config.apps.get()[where.app] === undefined ? undefined : await readProfile(where.app)
+          const entry = config.apps.get()[where.app]
+          const profile = entry?.enabled === true ? await readProfile(where.app) : undefined
           if (profile === undefined) return undefined
           return { ...rest, content: appSkillBody(where.app, profile, await readAppPlaybook(where.app)) }
         }
         const site = where.site === undefined ? undefined : config.sites.get()[where.site]
-        if (where.site === undefined || site === undefined || siteUrl(site.url) === undefined) return undefined
+        if (where.site === undefined || site?.enabled !== true || siteUrl(site.url) === undefined) return undefined
         return { ...rest, content: siteSkillBody(where.site, site, await readPlaybook(where.site)) }
       },
     }

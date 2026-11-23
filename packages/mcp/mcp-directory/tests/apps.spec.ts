@@ -57,7 +57,7 @@ describe('App Control discovery', () => {
     expect(desktopApp('a.desktop', 'f', entry(['Exec=mousepad']), '/usr/bin', exists)).toBeUndefined()
     expect(desktopApp('a.desktop', 'f', '[Desktop Entry]\nType=Link\nName=A\nExec=mousepad', '/usr/bin', exists)).toBeUndefined()
     expect(desktopApp('calc.desktop', 'f', entry(['Name=Calculator', 'Exec=env GDK_BACKEND=x11 gnome-calculator --mode=basic']), '/usr/bin', exists))
-      .toMatchObject({ executable: '/usr/bin/gnome-calculator', launch: ['/usr/bin/gnome-calculator', '--mode=basic'], kind: 'desktop' })
+      .toMatchObject({ executable: '/usr/bin/gnome-calculator', launch: ['env', 'GDK_BACKEND=x11', '/usr/bin/gnome-calculator', '--mode=basic'], kind: 'desktop' })
     expect(desktopApp('org.gimp.GIMP.desktop', 'f', entry(['Name=GIMP', 'Exec=/usr/bin/flatpak run --branch=stable org.gimp.GIMP @@ %F @@']), '/usr/bin', exists))
       .toMatchObject({ kind: 'flatpak', executable: undefined, launch: ['flatpak', 'run', 'org.gimp.GIMP'], packageId: 'org.gimp.GIMP' })
     expect(desktopApp('firefox.desktop', 'f', entry(['Name=Firefox', 'Exec=/snap/bin/firefox %u']), '/usr/bin', exists))
@@ -94,7 +94,8 @@ describe('App Control discovery', () => {
         { name: 'Uninstall Git', target: 'C:\\Git\\unins000.exe', args: '', lnk: 'u.lnk', exists: true },
         { name: 'Excel', target: 'C:\\Office\\EXCEL.EXE', args: '', lnk: 'x.lnk', exists: true },
         { name: 'Excel copy', target: 'C:\\Office\\EXCEL.EXE', args: '', lnk: 'x2.lnk', exists: true },
-        { name: 'Error log', target: 'C:\\Windows\\notepad.exe', args: '"C:\\db\\err.log"', lnk: 'e.lnk', exists: true },
+        { name: 'Work Editor', target: 'C:\\Tools\\editor.exe', args: '--profile "Work Dir"', lnk: 'e.lnk', exists: true },
+        { name: 'Error log', target: 'C:\\Windows\\notepad.exe', args: '"C:\\db\\err.log"', lnk: 'log.lnk', exists: true },
         { name: 'Gone', target: 'C:\\gone.exe', args: '', lnk: 'g.lnk', exists: false },
         { name: 'Web page', target: 'https://example.com', args: '', lnk: 'w.lnk', exists: true },
       ],
@@ -112,10 +113,10 @@ describe('App Control discovery', () => {
       ],
     }
     const apps = mergeWindowsDiscovery(found, path => path === 'C:\\Tool\\tool.exe')
-    expect(apps.map(app => app.name)).toEqual(['Calculator', 'Error log', 'Excel', 'Git Bash', 'Tool'])
+    expect(apps.map(app => app.name)).toEqual(['Calculator', 'Excel', 'Git Bash', 'Tool', 'Work Editor'])
     expect(apps.find(app => app.name === 'Git Bash')).toMatchObject({ version: '2.56.1', publisher: 'Git Community', launch: ['C:\\Git\\git-bash.exe', '--cd-to-home'] })
     expect(apps.find(app => app.name === 'Excel')).toMatchObject({ version: '16.0', publisher: 'Microsoft Corporation', location: 'C:\\Office' })
-    expect(apps.find(app => app.name === 'Error log')?.key).toBe('c:\\windows\\notepad.exe "c:\\db\\err.log"')
+    expect(apps.find(app => app.name === 'Work Editor')?.key).toBe('c:\\tools\\editor.exe --profile "work dir"')
     expect(apps.find(app => app.name === 'Calculator')).toMatchObject({
       kind: 'store', publisher: 'Microsoft Corporation', packageId: 'Microsoft.WindowsCalculator_8wekyb3d8bbwe!App',
       launch: ['explorer.exe', 'shell:AppsFolder\\Microsoft.WindowsCalculator_8wekyb3d8bbwe!App'],
@@ -197,11 +198,11 @@ describe('App Control probe', () => {
     expect(rankClis([cli('bash.exe', 50), cli('git.exe', 24), cli('x.exe', 1), cli('y.exe', 0), cli('z.exe', 0)], app).map(entry => entry.label))
       .toEqual(['git.exe', 'bash.exe', 'x.exe', 'y.exe'])
     const listing: Record<string, string[]> = {
-      [join('C:/App')]: ['app.exe', 'app.com', 'tool-cli.exe', 'helper-cmd.exe', 'readme.txt'],
+      [join('C:/App')]: ['app.exe', 'app.com', 'tool-cli.exe', 'app-cmd.exe', 'readme.txt'],
       [join('C:/App', 'bin')]: ['app.cmd', 'app-tunnel.exe', 'unrelated.exe', 'data.json'],
     }
     expect(companionCandidates(join('C:/App', 'app.exe'), dir => listing[dir] ?? [])).toEqual([
-      join('C:/App', 'app.com'), join('C:/App', 'tool-cli.exe'), join('C:/App', 'helper-cmd.exe'), join('C:/App', 'bin', 'app.cmd'),
+      join('C:/App', 'app.com'), join('C:/App', 'tool-cli.exe'), join('C:/App', 'app-cmd.exe'), join('C:/App', 'bin', 'app.cmd'),
       join('C:/App', 'bin', 'app-tunnel.exe'),
     ].map(path => resolve(path)))
     // A program in a shared system folder has no companions there.
@@ -335,10 +336,15 @@ describe('a connected app', () => {
     const profile = nodeProfile({ com: ['App.Application'], checks: [{ name: 'cli', ok: true, detail: 'v1' }], gui: { window: 'Main', controls: ['[0] Window'] } })
     expect(appStatus('node-test', { enabled: true, key: 'node-test' }, profile, '/apps/node-test', true)).toMatchObject({
       id: 'node-test', title: 'Node Test', note: '', clis: ['node'], commands: 0, automation: ['App.Application'], fileTypes: 1, controls: 1, playbook: true,
+      accessibility: { api: process.platform === 'win32' ? 'uia' : 'atspi', ready: true, note: 'test' },
+      probeNotes: ['a note'],
     })
-    expect(appStatus('gone', { enabled: true, key: 'k', title: 'Gone' }, undefined, '/apps/gone', false)).toMatchObject({
+    const missing = appStatus('gone', { enabled: true, key: 'k', title: 'Gone' }, undefined, '/apps/gone', false)
+    expect(missing).toMatchObject({
       title: 'Gone', note: 'its profile is missing; connect it again', clis: [], controls: 0,
     })
+    expect('accessibility' in missing).toBe(false)
+    expect('probeNotes' in missing).toBe(false)
   })
 
   it('tells an agent the order to work in, its failed checks and its playbook', () => {
@@ -349,7 +355,10 @@ describe('a connected app', () => {
     expect(body).toContain('- launch: no window')
     expect(body).toContain('was mapped: 1 controls')
     expect(body).toContain('## Saved\nDo it.')
-    expect(appSkillBody('x', nodeProfile({ clis: [], dbus: ['org.x'] }), '')).toContain('None answered --help')
+    const noCliBody = appSkillBody('x', nodeProfile({ clis: [], dbus: ['org.x'] }), '')
+    expect(noCliBody).toContain('None answered --help')
+    expect(noCliBody).not.toContain('`mcp__x__cli`')
+    expect(noCliBody).not.toContain('`mcp__x__help`')
     expect(appSkillBody('x', nodeProfile({ dbus: ['org.x'] }), '')).toContain('`mcp__x__dbus`')
     expect(appSkillBody('x', nodeProfile(), '')).toContain('Nothing is recorded')
   })

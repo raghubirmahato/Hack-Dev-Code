@@ -5,7 +5,7 @@
  * @module @hackdevcode/dsh-mcp-directory/app-discovery
  */
 
-import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { basename, posix } from 'node:path'
 
@@ -40,18 +40,31 @@ export interface InstalledApp {
 }
 
 /** Names of shortcuts that are not the app itself. */
-const NOT_AN_APP = new RegExp(String.raw`\b(?:uninstall|uninstaller|remove|readme|read me|help|manual|documentation|docs|release notes|license|website|`
-  + String.raw`web site|support|changelog|what's new)\b`, 'iu')
+const NOT_AN_APP = new RegExp(
+  String.raw`\b(?:uninstall|uninstaller|remove|readme|read me|help|manual|documentation|docs|release notes|license|website|`
+  + String.raw`web site|support|changelog|what's new|error reporter|app recovery)\b`,
+  'iu',
+)
 
-/** Executables that only remove or update an app. */
-const NOT_AN_EXE = new RegExp(String.raw`^(?:unins\d*|uninstall\w*|uninst|setup|update|updater|helper|crashpad_handler|crashreporter|`
-  + String.raw`vc_?redist[\w.]*|\w*installer\w*)\.exe$`, 'iu')
+/** Executables that only remove, update, service, or install an app. */
+const NOT_AN_EXE = new RegExp(
+  String.raw`^(?:unins\d*|uninst\w*|uninstall\w*|setup|update|helper|crashpad_handler|crashreporter|`
+  + String.raw`vc_?redist[\w.]*|msiexec|hh|officeclicktorun|asus_framework)\.exe$`
+  + String.raw`|(?:^|[_.-])(?:uninst\w*|uninstall\w*|setup|maintenancetool|service)\.exe$`
+  + String.raw`|(?:installer|updater|error[_-]?reporter)[\w.-]*\.exe$`,
+  'iu',
+)
 
-/** Uninstall entries that are libraries or runtimes rather than programs a person opens. */
-const NOT_A_PROGRAM = /\b(?:redistributable|runtime|sdk|driver|update for|hotfix|language pack)\b/iu
+/** Uninstall entries that are libraries, runtimes, or background services rather than programs a person opens. */
+const NOT_A_PROGRAM = /\b(?:redistributable|runtime|sdk|driver|update for|hotfix|language pack|service)\b/iu
 
 /** Folders that keep only cached installers. */
 const INSTALLER_CACHE = /\\package cache\\/iu
+
+/** Shared Windows roots that must not match every app installed beneath them. */
+const GENERIC_WINDOWS_ROOTS: ReadonlySet<string> = new Set([
+  'windows', 'windows\\system32', 'windows\\syswow64', 'program files', 'program files (x86)', 'programdata', 'users',
+])
 
 // ---------------------------------------------------------------- Windows
 
@@ -69,28 +82,54 @@ $shortcuts = foreach ($root in $roots) {
   if (-not $root -or -not (Test-Path -LiteralPath $root)) { continue }
   foreach ($link in Get-ChildItem -LiteralPath $root -Recurse -Filter *.lnk -File) {
     $s = $shell.CreateShortcut($link.FullName)
-    [pscustomobject]@{ name = $link.BaseName; target = $s.TargetPath; args = $s.Arguments; lnk = $link.FullName; exists = [IO.File]::Exists($s.TargetPath) }
+    [pscustomobject]@{
+      name = $link.BaseName; target = $s.TargetPath; args = $s.Arguments
+      lnk = $link.FullName; exists = [IO.File]::Exists($s.TargetPath)
+    }
   }
 }
-$uninstall = foreach ($key in 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*', 'HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\*', 'HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*') {
+$uninstallKeys = @(
+  'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*'
+  'HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\*'
+  'HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*'
+)
+$uninstall = foreach ($key in $uninstallKeys) {
   foreach ($item in Get-ItemProperty -Path $key) {
     if (-not $item.DisplayName -or $item.SystemComponent -eq 1 -or $item.ParentKeyName) { continue }
-    [pscustomobject]@{ name = [string]$item.DisplayName; version = [string]$item.DisplayVersion; publisher = [string]$item.Publisher; location = [string]$item.InstallLocation; icon = [string]$item.DisplayIcon }
+    [pscustomobject]@{
+      name = [string]$item.DisplayName; version = [string]$item.DisplayVersion
+      publisher = [string]$item.Publisher; location = [string]$item.InstallLocation; icon = [string]$item.DisplayIcon
+    }
   }
 }
 $packages = @{}
 foreach ($pkg in Get-AppxPackage) { $packages[$pkg.PackageFamilyName] = $pkg }
+$manifests = @{}
 $store = foreach ($app in Get-StartApps) {
   if ($app.AppID -notlike '*!*') { continue }
   $family = $app.AppID.Split('!')[0]
   $pkg = $packages[$family]
   $exe = ''
+  $pubName = ''
   if ($pkg) {
-    $manifest = Get-AppxPackageManifest -Package $pkg.PackageFullName
-    $entry = @($manifest.Package.Applications.Application) | Where-Object { $_.Id -eq $app.AppID.Split('!')[1] } | Select-Object -First 1
-    if ($entry -and $entry.Executable) { $exe = Join-Path $pkg.InstallLocation $entry.Executable }
+    $fullName = $pkg.PackageFullName
+    if (-not $manifests.ContainsKey($fullName)) { $manifests[$fullName] = Get-AppxPackageManifest -Package $fullName }
+    $manifest = $manifests[$fullName]
+    if ($manifest) {
+      $pubName = [string]$manifest.Package.Properties.PublisherDisplayName
+      $appPart = $app.AppID.Split('!')[1]
+      $entry = @($manifest.Package.Applications.Application) | Where-Object { $_.Id -eq $appPart } | Select-Object -First 1
+      if ($entry -and $entry.Executable -and $entry.Executable -notlike '*$*' -and $pkg.InstallLocation) {
+        $exe = Join-Path $pkg.InstallLocation $entry.Executable
+      }
+    }
   }
-  [pscustomobject]@{ name = $app.Name; appId = $app.AppID; version = [string]$pkg.Version; publisher = [string]$pkg.Publisher; location = [string]$pkg.InstallLocation; executable = $exe }
+  [pscustomobject]@{
+    name = $app.Name; appId = $app.AppID; version = [string]$pkg.Version
+    publisher = [string]$pkg.Publisher; publisherDisplayName = $pubName
+    location = [string]$pkg.InstallLocation; executable = $exe
+    exists = [bool]($exe -and [IO.File]::Exists($exe))
+  }
 }
 [pscustomobject]@{ shortcuts = @($shortcuts); uninstall = @($uninstall); store = @($store) } | ConvertTo-Json -Compress -Depth 4
 `
@@ -99,18 +138,45 @@ $store = foreach ($app in Get-StartApps) {
 export interface WindowsDiscovery {
   shortcuts: { name: string; target: string; args: string; lnk: string; exists: boolean }[]
   uninstall: { name: string; version: string; publisher: string; location: string; icon: string }[]
-  store: { name: string; appId: string; version: string; publisher: string; location: string; executable: string }[]
+  store: {
+    name: string
+    appId: string
+    version: string
+    publisher: string
+    publisherDisplayName?: string | undefined
+    location: string
+    executable: string
+    exists?: boolean | undefined
+  }[]
 }
 
-/** The publisher's common name out of a Store certificate subject such as `CN=Microsoft Corporation, O=…`. */
-function storePublisher(subject: string): string | undefined {
-  const match = /(?:^|,\s*)(?:O|CN)=("?)([^",]+)\1/u.exec(subject)
-  return match?.[2]?.trim() || undefined
+/** The publisher display name from the manifest, falling back to `O=` then `CN=` of the Store certificate subject. */
+function storePublisher(subject: string, displayName?: string): string | undefined {
+  const cleanDisplay = displayName?.trim()
+  if (cleanDisplay !== undefined && cleanDisplay !== '' && !/^ms-resource:/iu.test(cleanDisplay)) return cleanDisplay
+  for (const field of ['O', 'CN']) {
+    const match = new RegExp(String.raw`(?:^|,\s*)${field}=(?:"([^"]+)"|([^,]+))`, 'u').exec(subject)
+    const value = (match?.[1] ?? match?.[2])?.trim()
+    if (value !== undefined && value !== '') return value
+  }
+  return undefined
 }
 
-/** The executable path a `DisplayIcon` value points at, without quotes or an icon index. */
-function iconPath(icon: string): string {
-  return icon.trim().replace(/^"|"$/gu, '').replace(/,\s*-?\d+$/u, '').replace(/^"|"$/gu, '').trim()
+/** Expand `%VAR%` environment placeholders case-insensitively. */
+function expandWindowsEnv(text: string, env: Readonly<Record<string, string | undefined>>): string {
+  return text.replace(/%([^%]+)%/gu, (whole, name: string) => {
+    const direct = env[name]
+    if (direct !== undefined) return direct
+    const upper = name.toUpperCase()
+    const found = Object.entries(env).find(([key]) => key.toUpperCase() === upper)?.[1]
+    return found ?? whole
+  })
+}
+
+/** The executable path a `DisplayIcon` value points at, expanded, without quotes or an icon index. */
+function iconPath(icon: string, env: Readonly<Record<string, string | undefined>> = process.env): string {
+  const cleaned = icon.trim().replace(/^"|"$/gu, '').replace(/,\s*-?\d*$/u, '').replace(/^"|"$/gu, '').trim()
+  return expandWindowsEnv(cleaned, env)
 }
 
 /** Lowercased path with one kind of separator, for comparing Windows paths. */
@@ -118,8 +184,116 @@ function windowsKey(path: string): string {
   return path.replaceAll('/', '\\').replace(/\\+$/u, '').toLowerCase()
 }
 
+/** Parent folder of a Windows path, independent of the host platform. */
+function windowsDirname(path: string): string {
+  const normalized = path.replaceAll('/', '\\').replace(/\\+$/u, '')
+  const at = normalized.lastIndexOf('\\')
+  return at <= 0 ? '' : normalized.slice(0, at)
+}
+
+/** File name of a Windows path, independent of the host platform. */
+function windowsBasename(path: string): string {
+  return basename(path.replaceAll('\\', '/'))
+}
+
+/** Whether a lowercased Windows folder is a shared OS root rather than an app's own install folder. */
+function isGenericWindowsRoot(folderKey: string): boolean {
+  if (folderKey === '' || /^[a-z]:$/u.test(folderKey)) return true
+  const withoutDrive = folderKey.replace(/^[a-z]:\\/u, '')
+  return withoutDrive === '' || GENERIC_WINDOWS_ROOTS.has(withoutDrive)
+}
+
+/** Whether a path points to a system alias or WindowsApps stub that a canonical Store entry supersedes. */
+function isWindowsStubPath(path: string | undefined): boolean {
+  if (path === undefined) return false
+  const lower = windowsKey(path)
+  return /^[a-z]:\\windows\\(?:system32|syswow64)\\/iu.test(lower) || lower.includes('\\windowsapps\\')
+}
+
+function safeListDir(dir: string): string[] {
+  try {
+    return readdirSync(dir)
+  } catch (error) {
+    // Missing or unreadable folder has no entries.
+    void error
+    return []
+  }
+}
+
+/** Compare Squirrel `app-X.Y.Z` directory names numerically so the newest version comes first. */
+function compareSquirrelDirs(a: string, b: string): number {
+  const partsA = a.slice(4).split('.').map(part => Number.parseInt(part, 10))
+  const partsB = b.slice(4).split('.').map(part => Number.parseInt(part, 10))
+  const count = Math.max(partsA.length, partsB.length)
+  for (let i = 0; i < count; i++) {
+    const left = Number.isNaN(partsA[i] ?? Number.NaN) ? 0 : (partsA[i] ?? 0)
+    const right = Number.isNaN(partsB[i] ?? Number.NaN) ? 0 : (partsB[i] ?? 0)
+    if (left !== right) return right - left
+  }
+  return b.localeCompare(a, 'en', { sensitivity: 'base' })
+}
+
+/** Extract the target executable from Squirrel.Windows `Update.exe --processStart <exe>` arguments. */
+function squirrelProcessStart(args: readonly string[]): string | undefined {
+  for (let i = 0; i < args.length; i++) {
+    const arg = args[i] ?? ''
+    const lower = arg.toLowerCase()
+    if (lower === '--processstart') {
+      const next = (args[i + 1] ?? '').trim().replace(/^"|"$/gu, '')
+      return next === '' ? undefined : next
+    }
+    if (lower.startsWith('--processstart=')) {
+      const value = arg.slice('--processstart='.length).trim().replace(/^"|"$/gu, '')
+      return value === '' ? undefined : value
+    }
+  }
+  return undefined
+}
+
+/** Resolve the newest `app-*\\<exe>` for a Squirrel.Windows `Update.exe` shortcut. */
+function resolveSquirrelExecutable(
+  updateTarget: string,
+  processExe: string,
+  exists: (path: string) => boolean,
+  listDir: (dir: string) => string[],
+): string {
+  const dir = windowsDirname(updateTarget)
+  if (dir === '') return updateTarget
+  const versionDirs = listDir(dir).filter(name => /^app-\d/iu.test(name)).sort(compareSquirrelDirs)
+  for (const versionDir of versionDirs) {
+    const candidate = `${dir}\\${versionDir}\\${processExe}`
+    if (exists(candidate)) return candidate
+  }
+  const direct = `${dir}\\${processExe}`
+  return exists(direct) ? direct : updateTarget
+}
+
+/** Whether a shortcut is a non-app helper (installer `.bat`, folder opener, or static Notepad file link). */
+function isJunkWindowsShortcut(targetBase: string, args: readonly string[]): boolean {
+  const lower = targetBase.toLowerCase()
+  if (lower === 'cmd.exe') {
+    return args.some(arg => /(?:^|[\\/\s"])[\w.-]*(?:install|setup|uninst|remove)[\w.-]*\.(?:bat|cmd)(?:["\s]|$)/iu.test(arg))
+  }
+  if (lower === 'explorer.exe') {
+    return args.length > 0 && !args.some(arg => /^shell:/iu.test(arg))
+  }
+  if (lower === 'notepad.exe') {
+    return args.some(arg => /\.(?:err|ini|log|txt|cfg|conf|md|readme)$/iu.test(arg.trim().replace(/^"|"$/gu, '')))
+  }
+  return false
+}
+
+/** Strip a single pair of outer double quotes when the whole string is one quoted token. */
+function unwrapSingleQuoted(text: string): string {
+  if (text.length >= 2 && text.startsWith('"') && text.endsWith('"') && !text.slice(1, -1).includes('"')) {
+    return text.slice(1, -1)
+  }
+  return text
+}
+
 /**
- * Split a shortcut's argument string the way Windows would hand it to the program.
+ * Split a shortcut's argument string the way Windows would hand it to the program, handling `\"` escapes,
+ * PowerShell `"""` nested quotes, and `cmd.exe /k` / `/c` command tails.
  * @param text - the shortcut's arguments.
  * @returns the arguments, quotes removed.
  */
@@ -128,17 +302,70 @@ export function splitWindowsArgs(text: string): string[] {
   let current = ''
   let quoted = false
   let any = false
-  for (const char of text) {
-    if (char === '"') { quoted = !quoted; any = true; continue }
+  let index = 0
+  const flush = (): boolean => {
+    if (!any && current === '') return false
+    args.push(current)
+    current = ''
+    any = false
+    return true
+  }
+  while (index < text.length) {
+    const char = text[index] ?? ''
+    if (char === '\\') {
+      let slashes = 0
+      while (index + slashes < text.length && text[index + slashes] === '\\') slashes++
+      if (index + slashes < text.length && text[index + slashes] === '"') {
+        current += '\\'.repeat(Math.floor(slashes / 2))
+        if (slashes % 2 === 1) {
+          current += '"'
+          any = true
+        } else {
+          quoted = !quoted
+          any = true
+        }
+        index += slashes + 1
+        continue
+      }
+      current += '\\'.repeat(slashes)
+      index += slashes
+      continue
+    }
+    if (char === '"') {
+      if (quoted && text[index + 1] === '"') {
+        // PowerShell shortcuts embed triple quotes `"""path"""` inside a double-quoted argument;
+        // MSVCRT also treats doubled `""` inside quotes as a literal quote.
+        if (text[index + 2] === '"' && index + 3 < text.length && !/\s/u.test(text[index + 3] ?? '')) {
+          current += '"'
+          index += 3
+        } else {
+          current += '"'
+          index += 2
+        }
+        any = true
+        continue
+      }
+      quoted = !quoted
+      any = true
+      index++
+      continue
+    }
     if (!quoted && /\s/u.test(char)) {
-      if (any || current !== '') args.push(current)
-      current = ''
-      any = false
+      if (flush()) {
+        const last = (args.at(-1) ?? '').toLowerCase()
+        if ((last === '/k' || last === '/c') && args.slice(0, -1).every(flag => /^\/[a-z](?::(?:on|off))?$/iu.test(flag))) {
+          const tail = text.slice(index).trim()
+          if (tail !== '') args.push(unwrapSingleQuoted(tail))
+          return args
+        }
+      }
+      index++
       continue
     }
     current += char
+    index++
   }
-  if (any || current !== '') args.push(current)
+  flush()
   return args
 }
 
@@ -148,51 +375,130 @@ export function splitWindowsArgs(text: string): string[] {
  * executable, and Store apps.
  * @param found - the parsed discovery output.
  * @param exists - whether a file exists; replaceable in tests.
+ * @param listDir - lists a folder for Squirrel version resolution; replaceable in tests.
+ * @param env - environment for expanding `%VAR%` in `DisplayIcon`; defaults to `process.env`.
  * @returns the apps, sorted by name.
  */
-export function mergeWindowsDiscovery(found: WindowsDiscovery, exists: (path: string) => boolean = existsSync): InstalledApp[] {
+export function mergeWindowsDiscovery(
+  found: WindowsDiscovery,
+  exists: (path: string) => boolean = existsSync,
+  listDir: (dir: string) => string[] = safeListDir,
+  env: Readonly<Record<string, string | undefined>> = process.env,
+): InstalledApp[] {
   const apps = new Map<string, InstalledApp>()
-  const installs = found.uninstall.map(entry => ({ ...entry, exe: iconPath(entry.icon), folder: windowsKey(entry.location) }))
+  const exeExistsByKey = new Map<string, boolean>()
+  const byName = new Map<string, string>()
+  const byExe = new Map<string, string>()
+  const installs = found.uninstall.map(entry => ({
+    ...entry,
+    exe: iconPath(entry.icon, env),
+    folder: windowsKey(entry.location),
+  }))
   const installOf = (exe: string) => {
     const key = windowsKey(exe)
-    return installs.find(entry => entry.exe !== '' && windowsKey(entry.exe) === key)
-      ?? installs.find(entry => entry.folder !== '' && key.startsWith(`${entry.folder}\\`))
+    const exact = installs.find(entry => entry.exe !== '' && windowsKey(entry.exe) === key)
+    if (exact !== undefined) return exact
+    let best: (typeof installs)[number] | undefined
+    for (const entry of installs) {
+      if (isGenericWindowsRoot(entry.folder) || !key.startsWith(`${entry.folder}\\`)) continue
+      if (best === undefined || entry.folder.length > best.folder.length) best = entry
+    }
+    return best
   }
+  const record = (app: InstalledApp, hasExe: boolean): void => {
+    apps.set(app.key, app)
+    exeExistsByKey.set(app.key, hasExe)
+    const lowerName = app.name.toLowerCase()
+    if (!byName.has(lowerName)) byName.set(lowerName, app.key)
+    if (app.executable !== undefined) {
+      const exeKey = windowsKey(app.executable)
+      if (!byExe.has(exeKey)) byExe.set(exeKey, app.key)
+    }
+  }
+  const replace = (oldKey: string, next: InstalledApp, hasExe: boolean): void => {
+    const old = apps.get(oldKey)
+    apps.delete(oldKey)
+    exeExistsByKey.delete(oldKey)
+    if (old !== undefined) {
+      if (byName.get(old.name.toLowerCase()) === oldKey) byName.delete(old.name.toLowerCase())
+      if (old.executable !== undefined && byExe.get(windowsKey(old.executable)) === oldKey) {
+        byExe.delete(windowsKey(old.executable))
+      }
+    }
+    record(next, hasExe)
+  }
+
   for (const shortcut of found.shortcuts) {
     const target = shortcut.target.trim()
-    if (!shortcut.exists || !/\.exe$/iu.test(target) || NOT_AN_APP.test(shortcut.name) || NOT_AN_EXE.test(basename(target.replaceAll('\\', '/')))) continue
+    const targetBase = windowsBasename(target)
+    if (!shortcut.exists || !/\.exe$/iu.test(target) || NOT_AN_APP.test(shortcut.name)) continue
     const args = splitWindowsArgs(shortcut.args)
-    // A shortcut that hands arguments to a shared program (a log file opened in Notepad) is its own entry.
+    const squirrelExe = targetBase.toLowerCase() === 'update.exe' ? squirrelProcessStart(args) : undefined
+    if (squirrelExe === undefined && NOT_AN_EXE.test(targetBase)) continue
+    if (isJunkWindowsShortcut(targetBase, args)) continue
+
+    let executable = target
+    if (squirrelExe !== undefined) {
+      executable = resolveSquirrelExecutable(target, squirrelExe, exists, listDir)
+    } else {
+      const launcherMatch = /^(.+)-launcher\.exe$/iu.exec(targetBase)
+      if (launcherMatch !== null) {
+        const dir = windowsDirname(target)
+        const sibling = dir === '' ? '' : `${dir}\\${launcherMatch[1] ?? ''}.exe`
+        if (sibling !== '' && exists(sibling)) executable = sibling
+      }
+    }
+
+    // A shortcut that hands arguments to a shared program is its own entry.
     const key = args.length === 0 ? windowsKey(target) : `${windowsKey(target)} ${shortcut.args.trim().toLowerCase()}`
     if (apps.has(key)) continue
-    const install = installOf(target)
-    apps.set(key, {
-      key, name: shortcut.name, kind: 'desktop', executable: target,
+    const install = installOf(executable) ?? installOf(target)
+    record({
+      key, name: shortcut.name, kind: 'desktop', executable,
       launch: [target, ...args],
       version: install?.version || undefined, publisher: install?.publisher || undefined,
       location: install?.location || undefined, source: shortcut.lnk,
-    })
+    }, true)
   }
+
   const names = new Set([...apps.values()].map(app => app.name.toLowerCase()))
   for (const install of installs) {
-    if (install.exe === '' || !/\.exe$/iu.test(install.exe) || NOT_AN_EXE.test(basename(install.exe.replaceAll('\\', '/')))) continue
+    if (install.exe === '' || !/\.exe$/iu.test(install.exe) || NOT_AN_EXE.test(windowsBasename(install.exe))) continue
     if (INSTALLER_CACHE.test(install.exe) || NOT_A_PROGRAM.test(install.name) || names.has(install.name.toLowerCase())) continue
     const key = windowsKey(install.exe)
-    if (apps.has(key) || NOT_AN_APP.test(install.name) || !exists(install.exe)) continue
-    apps.set(key, {
+    if (apps.has(key) || byExe.has(key) || NOT_AN_APP.test(install.name) || !exists(install.exe)) continue
+    names.add(install.name.toLowerCase())
+    record({
       key, name: install.name, kind: 'desktop', executable: install.exe, launch: [install.exe],
-      version: install.version || undefined, publisher: install.publisher || undefined, location: install.location || undefined, source: 'registry',
-    })
+      version: install.version || undefined, publisher: install.publisher || undefined,
+      location: install.location || undefined, source: 'registry',
+    }, true)
   }
+
   for (const store of found.store) {
     const key = store.appId.toLowerCase()
     if (apps.has(key) || NOT_AN_APP.test(store.name)) continue
-    apps.set(key, {
-      key, name: store.name, kind: 'store', executable: store.executable || undefined,
+    const storeExe = store.executable || undefined
+    const storeExeExists = store.exists ?? (storeExe !== undefined && exists(storeExe))
+    const next: InstalledApp = {
+      key, name: store.name, kind: 'store', executable: storeExe,
       launch: ['explorer.exe', `shell:AppsFolder\\${store.appId}`],
-      version: store.version || undefined, publisher: storePublisher(store.publisher), location: store.location || undefined,
+      version: store.version || undefined,
+      publisher: storePublisher(store.publisher, store.publisherDisplayName),
+      location: store.location || undefined,
       packageId: store.appId, source: 'store',
-    })
+    }
+    const existingKey = (storeExe === undefined ? undefined : byExe.get(windowsKey(storeExe))) ?? byName.get(store.name.toLowerCase())
+    if (existingKey !== undefined) {
+      const prev = apps.get(existingKey)
+      const prevExists = exeExistsByKey.get(existingKey) === true
+      if (prevExists && !storeExeExists) continue
+      if ((!prevExists && storeExeExists) || (storeExeExists && isWindowsStubPath(prev?.executable))) {
+        replace(existingKey, next, storeExeExists)
+      }
+      continue
+    }
+    record(next, storeExeExists)
   }
   return [...apps.values()].sort((a, b) => a.name.localeCompare(b.name, 'en', { sensitivity: 'base' }))
 }
@@ -226,24 +532,39 @@ export function parseDesktopEntry(text: string): Record<string, string> {
 }
 
 /**
- * Split an `Exec` value into arguments as the desktop entry specification describes: double-quoted arguments with
- * backslash escapes, field codes such as `%f` and `%U` removed, and `%%` read as a percent sign.
+ * Split an `Exec` value into arguments as the desktop entry specification describes: double-quoted and single-quoted
+ * arguments, backslash escapes, field codes such as `%f` and `%U` removed, and `%%` read as a percent sign.
  * @param exec - the Exec value.
  * @returns the command and its fixed arguments.
  */
 export function parseExec(exec: string): string[] {
   const args: string[] = []
   let current = ''
-  let quoted = false
+  let quote: '"' | "'" | '' = ''
   let any = false
   for (let index = 0; index < exec.length; index++) {
     const char = exec[index] ?? ''
-    if (quoted && char === '\\' && index + 1 < exec.length) {
-      current += exec[++index] ?? ''
+    if (quote === '"') {
+      if (char === '\\' && index + 1 < exec.length) {
+        current += exec[++index] ?? ''
+        continue
+      }
+      if (char === '"') { quote = ''; continue }
+      current += char
       continue
     }
-    if (char === '"') { quoted = !quoted; any = true; continue }
-    if (!quoted && /\s/u.test(char)) {
+    if (quote === "'") {
+      if (char === "'") { quote = ''; continue }
+      current += char
+      continue
+    }
+    if (char === '\\' && index + 1 < exec.length) {
+      current += exec[++index] ?? ''
+      any = true
+      continue
+    }
+    if (char === '"' || char === "'") { quote = char; any = true; continue }
+    if (/\s/u.test(char)) {
       if (any || current !== '') args.push(current)
       current = ''
       any = false
@@ -254,7 +575,7 @@ export function parseExec(exec: string): string[] {
   if (any || current !== '') args.push(current)
   return args
     .filter(arg => !/^%[fFuUdDnNickvm]$/u.test(arg))
-    .map(arg => arg.replace(/%[fFuUdDnNickvm]/gu, '').replaceAll('%%', '%'))
+    .map(arg => arg.replace(/%(?:%|([fFuUdDnNickvm]))/gu, (_match, code: string | undefined) => code === undefined ? '%' : ''))
     .filter(arg => arg !== '')
 }
 
@@ -282,14 +603,122 @@ export function onPath(command: string, path: string, exists: (file: string) => 
   return undefined
 }
 
+/** Find a Linux command on `PATH`, falling back to `/usr/sbin` and `/sbin` for bare names. */
+function resolveLinuxCommand(command: string, path: string, exists: (file: string) => boolean): string | undefined {
+  const direct = onPath(command, path, exists)
+  if (direct !== undefined || command.includes('/')) return direct
+  return onPath(command, '/usr/sbin:/sbin', exists)
+}
+
 /** Terminals and shells that run a command given after one of their flags, or as their first argument. */
 const WRAPPERS: Readonly<Record<string, readonly string[]>> = {
-  'exec-in-shell': [], 'x-terminal-emulator': ['-e', '-x', '--'], 'gnome-terminal': ['--', '-e', '-x'], 'xfce4-terminal': ['-x', '-e', '--command'],
-  'konsole': ['-e'], 'xterm': ['-e'], 'qterminal': ['-e'], 'sh': ['-c'], 'bash': ['-c'],
+  'exec-in-shell': [],
+  'x-terminal-emulator': ['-e', '-x', '--'],
+  'gnome-terminal': ['--', '-e', '-x'],
+  'xfce4-terminal': ['-x', '-e', '--command'],
+  'konsole': ['-e'],
+  'xterm': ['-e'],
+  'qterminal': ['-e'],
+  'kitty': ['--', '-e'],
+  'alacritty': ['-e', '--command'],
+  'mate-terminal': ['-x', '-e', '--command'],
+  'lxterminal': ['-e', '--command'],
+  'terminator': ['-x', '-e', '--command'],
+  'kgx': ['-e', '--'],
+  'sh': ['-c'],
+  'bash': ['-c'],
+  'dash': ['-c'],
+  'zsh': ['-c'],
 }
 
 /** Commands that run the next command as another user. */
 const ELEVATORS: ReadonlySet<string> = new Set(['sudo', 'pkexec', 'doas'])
+
+/** Elevator options that consume the following argument. */
+const ELEVATOR_VALUE_FLAGS: Readonly<Record<string, ReadonlySet<string>>> = {
+  sudo: new Set(['-u', '-g', '-C', '-D', '-h', '-p', '-r', '-t', '-T', '-U', '--user', '--group', '--chdir', '--prompt']),
+  pkexec: new Set(['--user']),
+  doas: new Set(['-u', '-C']),
+}
+
+/** `env` options that consume the following argument. */
+const ENV_VALUE_FLAGS: ReadonlySet<string> = new Set([
+  '-u', '--unset', '-C', '--chdir', '-S', '--split-string', '--block-signal', '--default-signal', '--ignore-signal', '--argv0',
+])
+
+/** `flatpak run` options that consume a separate following argument when not using `=`. */
+const FLATPAK_VALUE_FLAGS: ReadonlySet<string> = new Set([
+  '--branch', '--arch', '--command', '--cwd', '--env', '--filesystem', '--talk-name', '--own-name',
+  '--socket', '--device', '--share', '--unshare', '--persist', '--commit', '--runtime', '--runtime-version',
+  '--installation', '--app-path', '--usr-path',
+])
+
+/** Generic browser/URL openers that indicate a web bookmark rather than an installed app when given an HTTP(S) URL. */
+const URL_OPENERS: ReadonlySet<string> = new Set([
+  'x-www-browser', 'xdg-open', 'sensible-browser', 'gnome-www-browser', 'exo-open',
+])
+
+/** Skip leading `env` flags and `VAR=value` assignments, returning the index of the inner command. */
+function skipEnvPrefix(args: readonly string[]): number {
+  let index = 0
+  while (index < args.length) {
+    const arg = args[index] ?? ''
+    if (arg === '--') return index + 1
+    if (arg.startsWith('-')) {
+      index++
+      if (ENV_VALUE_FLAGS.has(arg) && index < args.length) index++
+      continue
+    }
+    if (/^[A-Za-z_][A-Za-z0-9_]*=/u.test(arg)) {
+      index++
+      continue
+    }
+    return index
+  }
+  return args.length
+}
+
+/** Skip leading `sudo`/`pkexec`/`doas` wrappers (with their options and env assignments). */
+function unwrapElevators(tokens: readonly string[]): { command: string | undefined; rest: string[] } {
+  let index = 0
+  while (index < tokens.length) {
+    const token = tokens[index] ?? ''
+    const base = posix.basename(token)
+    if (base === 'exec') { index++; continue }
+    if (base === 'env') {
+      const inner = skipEnvPrefix(tokens.slice(index + 1))
+      index += 1 + inner
+      continue
+    }
+    if (/^[A-Za-z_][A-Za-z0-9_]*=/u.test(token)) { index++; continue }
+    if (!ELEVATORS.has(base)) break
+    const valueFlags = ELEVATOR_VALUE_FLAGS[base]
+    index++
+    while (index < tokens.length) {
+      const arg = tokens[index] ?? ''
+      if (arg === '--') { index++; break }
+      if (arg.startsWith('-')) {
+        index++
+        if (valueFlags?.has(arg) === true && index < tokens.length) index++
+        continue
+      }
+      if (/^[A-Za-z_][A-Za-z0-9_]*=/u.test(arg)) { index++; continue }
+      break
+    }
+  }
+  const raw = tokens[index] ?? ''
+  const cleaned = raw.replace(/[;&|]+$/u, '')
+  return {
+    command: cleaned === '' || cleaned.startsWith('-') ? undefined : cleaned,
+    rest: tokens.slice(index + 1),
+  }
+}
+
+/** Split a single shell command string into words while respecting quotes and `;`/`&&`/`||`/`|` boundaries. */
+function splitShellCommand(command: string): string[] {
+  const firstSegment = command.split(/\s*(?:&&|\|\||;|\|)\s*/u)[0] ?? ''
+  return parseExec(firstSegment)
+}
 
 /**
  * The program a wrapper runs: the first word of the command after its flag (or of its first argument).
@@ -300,17 +729,59 @@ const ELEVATORS: ReadonlySet<string> = new Set(['sudo', 'pkexec', 'doas'])
 export function innerCommand(wrapper: string, args: readonly string[]): string | undefined {
   const flags = WRAPPERS[wrapper]
   if (flags === undefined) return undefined
-  const at = flags.length === 0 ? 0 : args.findIndex(arg => flags.includes(arg)) + 1
-  if (at < 0 || (flags.length > 0 && at === 0)) return undefined
-  // A command run as another user (sudo arpspoof) is that command.
-  const words = (args[at] ?? '').trim().split(/\s+/u)
-  let index = 0
-  while (ELEVATORS.has(words[index] ?? '')) {
-    index++
-    while ((words[index] ?? '').startsWith('-')) index++
+  let tail: readonly string[]
+  if (flags.length === 0) {
+    tail = args
+  } else {
+    let matched: string[] | undefined
+    for (let index = 0; index < args.length; index++) {
+      const arg = args[index] ?? ''
+      if (flags.includes(arg)) {
+        matched = args.slice(index + 1)
+        break
+      }
+      const eqFlag = flags.find(flag => flag.startsWith('--') && flag !== '--' && arg.startsWith(`${flag}=`))
+      if (eqFlag !== undefined) {
+        matched = [arg.slice(eqFlag.length + 1), ...args.slice(index + 1)]
+        break
+      }
+    }
+    if (matched === undefined) return undefined
+    tail = matched
   }
-  const word = words[index] ?? ''
-  return word === '' || word.startsWith('-') ? undefined : word
+  if (tail.length === 0) return undefined
+  const first = (tail[0] ?? '').trim()
+  if (first === '') return undefined
+  const tokens = /[\s;|&]/u.test(first) ? splitShellCommand(first) : tail
+  return unwrapElevators(tokens).command
+}
+
+/** Parse `flatpak run ... <appId> [args...]` preserving `--command` and sub-app arguments while stripping `@@` markers. */
+function parseFlatpakRun(rest: readonly string[]): { id: string; commandFlag?: string | undefined; subArgs: string[] } | undefined {
+  let commandFlag: string | undefined
+  let index = 1
+  while (index < rest.length) {
+    const arg = rest[index] ?? ''
+    if (arg === '@@' || arg === '@@u') { index++; continue }
+    if (arg === '--command' && index + 1 < rest.length) {
+      commandFlag = `--command=${rest[index + 1] ?? ''}`
+      index += 2
+      continue
+    }
+    if (arg.startsWith('--command=')) {
+      commandFlag = arg
+      index++
+      continue
+    }
+    if (arg.startsWith('-')) {
+      index++
+      if (FLATPAK_VALUE_FLAGS.has(arg) && index < rest.length) index++
+      continue
+    }
+    const subArgs = rest.slice(index + 1).filter(item => item !== '@@' && item !== '@@u')
+    return { id: arg, ...commandFlag === undefined ? {} : { commandFlag }, subArgs }
+  }
+  return undefined
 }
 
 /**
@@ -320,42 +791,106 @@ export function innerCommand(wrapper: string, args: readonly string[]): string |
  * @param text - the file's text.
  * @param path - the PATH value used to find the program.
  * @param exists - whether a file exists.
+ * @param currentDesktop - `XDG_CURRENT_DESKTOP` value used to filter `OnlyShowIn` / `NotShowIn`.
  * @returns the app, or undefined.
  */
 export function desktopApp(
-  id: string, file: string, text: string, path: string, exists: (file: string) => boolean = existsSync,
+  id: string,
+  file: string,
+  text: string,
+  path: string,
+  exists: (file: string) => boolean = existsSync,
+  currentDesktop?: string,
 ): InstalledApp | undefined {
   const entry = parseDesktopEntry(text)
   if (entry['Type'] !== 'Application' || entry['NoDisplay'] === 'true' || entry['Hidden'] === 'true') return undefined
   const name = entry['Name']
   const exec = entry['Exec']
   if (name === undefined || name === '' || exec === undefined) return undefined
-  if (entry['TryExec'] !== undefined && entry['TryExec'] !== '' && onPath(entry['TryExec'], path, exists) === undefined) return undefined
+  const list = (value: string | undefined) =>
+    value === undefined ? undefined : value.split(';').map(item => item.trim()).filter(item => item !== '')
+  if (currentDesktop !== undefined && currentDesktop.trim() !== '') {
+    const desktops = new Set(currentDesktop.split(':').map(item => item.trim().toLowerCase()).filter(item => item !== ''))
+    if (desktops.size > 0) {
+      const onlyShowIn = list(entry['OnlyShowIn'])
+      if (onlyShowIn !== undefined && onlyShowIn.length > 0 && !onlyShowIn.some(item => desktops.has(item.toLowerCase()))) return undefined
+      const notShowIn = list(entry['NotShowIn'])
+      if (notShowIn !== undefined && notShowIn.some(item => desktops.has(item.toLowerCase()))) return undefined
+    }
+  }
+  if (entry['TryExec'] !== undefined && entry['TryExec'] !== '' && resolveLinuxCommand(entry['TryExec'], path, exists) === undefined) {
+    return undefined
+  }
   const argv = parseExec(exec)
   let program = argv[0] ?? ''
   let rest = argv.slice(1)
+  let envLaunchPrefix: string[] = []
   if (posix.basename(program) === 'env') {
-    // env VAR=value program …: the program is the first word that is not an assignment.
-    const at = rest.findIndex(arg => !/^[A-Za-z_][A-Za-z0-9_]*=/u.test(arg))
+    const at = skipEnvPrefix(rest)
+    const envBin = resolveLinuxCommand(program, path, exists) ?? program
+    envLaunchPrefix = [envBin, ...rest.slice(0, at)]
     program = rest[at] ?? ''
     rest = rest.slice(at + 1)
   }
-  const flatpak = entry['X-Flatpak'] ?? (posix.basename(program) === 'flatpak' && rest[0] === 'run' ? rest.slice(1).find(arg => !arg.startsWith('-')) : undefined)
-  // A terminal or shell that runs another command (Kali's menu runs "exec-in-shell 'aircrack-ng --help'") stands
-  // for that command: it is the program to probe, while the entry still launches through the wrapper.
-  const inner = innerCommand(posix.basename(program), rest)
-  const launcher = onPath(program, path, exists)
-  const resolved = (inner === undefined ? undefined : onPath(inner, path, exists)) ?? launcher
-  if (launcher === undefined && flatpak === undefined) return undefined
-  const kind: InstalledApp['kind'] = flatpak !== undefined ? 'flatpak' : (resolved ?? '').startsWith('/snap/') ? 'snap' : 'desktop'
-  const list = (value: string | undefined) => value === undefined ? undefined : value.split(';').map(item => item.trim()).filter(item => item !== '')
+  const parsedFlatpak = posix.basename(program) === 'flatpak' && rest[0] === 'run' ? parseFlatpakRun(rest) : undefined
+  const flatpak = entry['X-Flatpak'] || parsedFlatpak?.id
+  if (flatpak !== undefined) {
+    const launch = [
+      ...envLaunchPrefix,
+      'flatpak', 'run',
+      ...parsedFlatpak?.commandFlag === undefined ? [] : [parsedFlatpak.commandFlag],
+      flatpak,
+      ...parsedFlatpak?.subArgs ?? [],
+    ]
+    return {
+      key: id.toLowerCase(), name, kind: 'flatpak',
+      executable: undefined,
+      launch,
+      description: entry['Comment'] || entry['GenericName'] || undefined,
+      categories: list(entry['Categories']), mimeTypes: list(entry['MimeType']),
+      packageId: flatpak, source: file,
+    }
+  }
+  if (URL_OPENERS.has(posix.basename(program)) && rest.some(arg => /^https?:\/\//iu.test(arg))) return undefined
+  const launcher = resolveLinuxCommand(program, path, exists)
+  if (launcher === undefined) return undefined
+
+  // Unwrap top-level privilege elevators (pkexec/sudo/doas) and terminal/shell wrappers for probing,
+  // while keeping the original launcher command intact for launching.
+  let probeProgram = program
+  let probeRest = rest
+  if (ELEVATORS.has(posix.basename(probeProgram))) {
+    const unwrapped = unwrapElevators([probeProgram, ...probeRest])
+    if (unwrapped.command !== undefined) {
+      probeProgram = unwrapped.command
+      probeRest = unwrapped.rest
+    }
+  }
+  const inner = innerCommand(posix.basename(probeProgram), probeRest)
+  let resolved = (inner === undefined ? undefined : resolveLinuxCommand(inner, path, exists))
+    ?? resolveLinuxCommand(probeProgram, path, exists)
+    ?? launcher
+  const kaliHelper = /\/kali-menu\/helper-scripts\/([^/]+)\.sh$/u.exec(resolved)
+  if (kaliHelper !== null) {
+    const real = resolveLinuxCommand(kaliHelper[1] ?? '', path, exists)
+    if (real !== undefined) resolved = real
+  }
+  // A `<command>-pkexec` or `<command>-sudo` wrapper (ettercap-pkexec) runs <command> as administrator: the command is
+  // the app, and the wrapper stays the launcher.
+  const elevating = /^(.+)-(?:pkexec|sudo)$/u.exec(posix.basename(resolved))
+  if (elevating !== null) {
+    const real = resolveLinuxCommand(elevating[1] ?? '', path, exists)
+    if (real !== undefined) resolved = real
+  }
+
+  const kind: InstalledApp['kind'] = resolved.startsWith('/snap/') ? 'snap' : 'desktop'
   return {
     key: id.toLowerCase(), name, kind,
-    executable: flatpak !== undefined ? undefined : resolved,
-    launch: flatpak !== undefined ? ['flatpak', 'run', flatpak] : [launcher ?? program, ...rest],
+    executable: resolved,
+    launch: [...envLaunchPrefix, launcher, ...rest],
     description: entry['Comment'] || entry['GenericName'] || undefined,
     categories: list(entry['Categories']), mimeTypes: list(entry['MimeType']),
-    packageId: flatpak ?? id, source: file,
+    packageId: id, source: file,
   }
 }
 
@@ -381,17 +916,29 @@ export function desktopDirs(environment: Readonly<Record<string, string | undefi
  * Read every desktop entry; an id found in an earlier folder hides the same id in later ones.
  * @param dirs - the application folders, most specific first.
  * @param path - the PATH value.
+ * @param currentDesktop - `XDG_CURRENT_DESKTOP` value used to filter `OnlyShowIn` / `NotShowIn`.
  * @returns the apps, sorted by name.
  */
-export function linuxApps(dirs: readonly string[], path: string): InstalledApp[] {
+export function linuxApps(dirs: readonly string[], path: string, currentDesktop?: string): InstalledApp[] {
   const seen = new Set<string>()
+  const visitedDirs = new Set<string>()
   const apps: InstalledApp[] = []
   const visit = (dir: string, prefix: string): void => {
+    let canonical: string
+    try {
+      canonical = realpathSync(dir)
+    } catch (error) {
+      // A folder that does not exist or is a broken symlink has no entries.
+      void error
+      return
+    }
+    if (visitedDirs.has(canonical)) return
+    visitedDirs.add(canonical)
     let names: string[]
     try {
-      names = readdirSync(dir)
+      names = readdirSync(dir).sort()
     } catch (error) {
-      // A folder that does not exist on this distribution simply has no entries.
+      // A folder that cannot be read simply has no entries.
       void error
       return
     }
@@ -399,8 +946,9 @@ export function linuxApps(dirs: readonly string[], path: string): InstalledApp[]
       const file = join(dir, name)
       if (name.endsWith('.desktop')) {
         const id = `${prefix}${name}`
-        if (seen.has(id)) continue
-        seen.add(id)
+        const lowerId = id.toLowerCase()
+        if (seen.has(lowerId)) continue
+        seen.add(lowerId)
         let text: string
         try {
           text = readFileSync(file, 'utf8')
@@ -409,7 +957,7 @@ export function linuxApps(dirs: readonly string[], path: string): InstalledApp[]
           void error
           continue
         }
-        const app = desktopApp(id, file, text, path)
+        const app = desktopApp(id, file, text, path, existsSync, currentDesktop)
         if (app !== undefined) apps.push(app)
       } else {
         // Subfolders give ids with dashes (kde4/okular.desktop is kde4-okular.desktop), per the specification.
@@ -417,6 +965,7 @@ export function linuxApps(dirs: readonly string[], path: string): InstalledApp[]
         try {
           directory = statSync(file).isDirectory()
         } catch (error) {
+          // A broken symlink or inaccessible entry is not a subfolder.
           void error
         }
         if (directory) visit(file, `${prefix}${name}-`)
@@ -427,7 +976,7 @@ export function linuxApps(dirs: readonly string[], path: string): InstalledApp[]
   // Two entries for one program (a launcher and its "new window" variant) list once.
   const byLaunch = new Map<string, InstalledApp>()
   for (const app of apps) {
-    const key = app.launch.join(' ')
+    const key = app.launch.join('\0')
     if (!byLaunch.has(key)) byLaunch.set(key, app)
   }
   return [...byLaunch.values()].sort((a, b) => a.name.localeCompare(b.name, 'en', { sensitivity: 'base' }))
@@ -438,7 +987,7 @@ export function linuxApps(dirs: readonly string[], path: string): InstalledApp[]
  * @returns the apps.
  */
 export function listLinuxApps(): InstalledApp[] {
-  return linuxApps(desktopDirs(process.env, homedir()), process.env['PATH'] ?? '/usr/bin:/bin')
+  return linuxApps(desktopDirs(process.env, homedir()), process.env['PATH'] ?? '/usr/bin:/bin', process.env['XDG_CURRENT_DESKTOP'])
 }
 
 // ---------------------------------------------------------------- ids
@@ -453,7 +1002,12 @@ export const APP_ID_PATTERN = /^[a-z][a-z0-9-]{0,31}$/u
  * @returns the id, or undefined when the name has no letters or digits.
  */
 export function appId(name: string): string | undefined {
-  const words = name.normalize('NFKD').replace(/[̀-ͯ]/gu, '').toLowerCase().replace(/[^a-z0-9]+/gu, '-').replace(/^-+|-+$/gu, '')
+  const words = name
+    .normalize('NFKD')
+    .replace(/[\u0300-\u036f]/gu, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/gu, '-')
+    .replace(/^-+|-+$/gu, '')
   if (words === '') return undefined
   const id = (/^[a-z]/u.test(words) ? words : `app-${words}`).slice(0, 32).replace(/-+$/u, '')
   return APP_ID_PATTERN.test(id) ? id : undefined

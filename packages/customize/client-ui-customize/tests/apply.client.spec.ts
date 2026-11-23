@@ -4,6 +4,7 @@ import { describe, expect, it, onTestFinished, vi } from 'vitest'
 import { LocaleRuntime } from '@hackdevcode/dsh-client-locale/client'
 import { SlotRegistry } from '@hackdevcode/dsh-client-ui-renderer/client'
 import { resolveSlotLabel } from '@hackdevcode/dsh-client-ui-slots'
+import { CustomizeRemoteError } from '../src/client/apps-store.ts'
 import { apply, inject, NS } from '../src/client/index.ts'
 import { CustomizeSection } from '../src/client/CustomizeSection.tsx'
 import type { CustomizeSectionInjected } from '../src/client/CustomizeSection.tsx'
@@ -41,7 +42,9 @@ async function bench() {
     addSite: vi.fn(async () => ok({ id: 'forum' })),
     openSite: vi.fn(async () => ok(undefined)),
     removeSite: vi.fn(async () => ok(undefined)),
-    installedApps: vi.fn(async () => ok([{ key: 'calc', name: 'Calculator' }])),
+    installedApps: vi.fn(async () => ok([{
+      key: 'calc', name: 'Calculator', kind: 'store', version: '', publisher: '', executable: '', description: '', connected: '',
+    }])),
     connectApp: vi.fn(async () => ok({ id: 'calculator' })),
     refreshApp: vi.fn(async () => ok(undefined)),
     setApp: vi.fn(async () => ok(undefined)),
@@ -100,7 +103,7 @@ describe('client-ui-customize browser plugin', () => {
     expect(b.remote.removeSite).toHaveBeenCalledWith('forum')
     expect(b.remote.installSkill).toHaveBeenCalledWith('review')
     expect(b.remote.removeSkill).toHaveBeenCalledWith('review')
-    expect(await b.face.installedApps(true)).toEqual([{ key: 'calc', name: 'Calculator' }])
+    expect(await b.face.installedApps(true)).toMatchObject([{ key: 'calc', name: 'Calculator' }])
     expect(await b.face.connectApp({ key: 'calc', map: false })).toBe('calculator')
     await b.face.refreshApp('calculator', true)
     await b.face.setApp('calculator', false)
@@ -112,10 +115,28 @@ describe('client-ui-customize browser plugin', () => {
     expect(b.remote.removeApp).toHaveBeenCalledWith('calculator')
   })
 
-  it('turns a refused call into an error carrying the Host reason', async () => {
+  it('turns a refused call into a CustomizeRemoteError carrying the Host code and reason', async () => {
     const b = await bench()
-    b.remote.read.mockResolvedValueOnce({ ok: false, error: { code: 'customize/failed', message: 'The directory could not be read.' } } as never)
-    await expect(b.face.read()).rejects.toThrow('The directory could not be read.')
+    b.remote.read.mockResolvedValueOnce({
+      ok: false,
+      error: { code: 'customize/unavailable', message: 'The directory could not be read.' },
+    } as never)
+    const error = await b.face.read().catch((reason: unknown) => reason)
+    expect(error).toBeInstanceOf(CustomizeRemoteError)
+    expect((error as CustomizeRemoteError).code).toBe('customize/unavailable')
+    expect((error as CustomizeRemoteError).message).toBe('The directory could not be read.')
+  })
+
+  it('exposes a plugin-scoped App Control store that caches installed apps and disposes cleanly', async () => {
+    const b = await bench()
+    expect(b.face.hooks.appsState.getSnapshot().installed).toBeUndefined()
+    b.face.loadInstalledApps(false, 'fallback')
+    await vi.waitFor(() => {
+      expect(b.face.hooks.appsState.getSnapshot().installed).toHaveLength(1)
+    })
+    b.face.loadInstalledApps(false, 'fallback')
+    expect(b.remote.installedApps).toHaveBeenCalledTimes(1)
+    await b.fiber.dispose()
   })
 
   it('opens links in a new window without an opener', async () => {

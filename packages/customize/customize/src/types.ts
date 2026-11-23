@@ -196,6 +196,12 @@ export interface CustomizeApp {
   /** The generated MCP server file, usable from another MCP client. */
   server: string
   probedAt: string
+  /** True while the app is being probed or checked. */
+  checking?: boolean
+  /** Window accessibility readiness from the probe, when a profile exists. */
+  accessibility?: { api: string; ready: boolean; note: string }
+  /** Notes or partial failures recorded while probing, when non-empty. */
+  probeNotes?: string[]
 }
 
 /** An installed app to connect. */

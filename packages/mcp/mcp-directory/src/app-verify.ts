@@ -9,6 +9,7 @@
 import { spawn } from 'node:child_process'
 import type { ChildProcessWithoutNullStreams } from 'node:child_process'
 import { createInterface } from 'node:readline'
+import type { Interface } from 'node:readline'
 import type { AppCheck, AppProfile } from './app-probe.ts'
 
 /** One tool result as the server returned it. */
@@ -17,9 +18,45 @@ interface ToolResult {
   isError?: boolean
 }
 
+/** Credential-shaped ambient variables that must not leak into verified child servers. */
+const SENSITIVE_ENV = /KEY|PASSWORD|SECRET|TOKEN/iu
+
+/**
+ * Scrubbed parent environment matching mcp-client's spawn base, plus `ELECTRON_RUN_AS_NODE=1` so Desktop's Electron
+ * executable runs `server.mjs` as plain Node.
+ * @param base - parent environment; `process.env` when unset.
+ * @returns child environment for {@link StdioMcp}.
+ */
+export function scrubbedVerifyEnv(base: Readonly<Record<string, string | undefined>> = process.env): Record<string, string> {
+  const env: Record<string, string> = {}
+  for (const [key, value] of Object.entries(base)) {
+    if (value === undefined) continue
+    const upper = key.toUpperCase()
+    if (upper === 'ELECTRON_RUN_AS_NODE' || upper.startsWith('DSH_') || SENSITIVE_ENV.test(key)) continue
+    env[key] = value
+  }
+  env['ELECTRON_RUN_AS_NODE'] = '1'
+  return env
+}
+
+/** Stop a child process and its descendants when graceful shutdown times out. */
+function stopChildTree(child: ChildProcessWithoutNullStreams): void {
+  const pid = child.pid
+  if (pid === undefined) {
+    child.kill()
+    return
+  }
+  if (process.platform === 'win32') {
+    spawn('taskkill', ['/T', '/F', '/PID', String(pid)], { windowsHide: true, stdio: 'ignore' }).on('error', () => {})
+    return
+  }
+  child.kill('SIGKILL')
+}
+
 /** A connection to one server over standard input and output. */
 export class StdioMcp {
   private readonly child: ChildProcessWithoutNullStreams
+  private readonly lines: Interface
   private readonly waiting = new Map<number, { resolve: (value: unknown) => void; reject: (error: Error) => void }>()
   private next = 1
   private stderr = ''
@@ -31,9 +68,16 @@ export class StdioMcp {
    * @param args - its arguments, usually the server file.
    */
   constructor(command: string, args: readonly string[]) {
-    this.child = spawn(command, [...args], { stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true })
-    this.child.stderr.setEncoding('utf8').on('data', (chunk: string) => { if (this.stderr.length < 20_000) this.stderr += chunk })
-    createInterface({ input: this.child.stdout }).on('line', (line) => {
+    this.child = spawn(command, [...args], {
+      stdio: ['pipe', 'pipe', 'pipe'],
+      windowsHide: true,
+      env: scrubbedVerifyEnv(),
+    })
+    this.child.stderr.setEncoding('utf8').on('data', (chunk: string) => {
+      if (this.stderr.length < 20_000) this.stderr += chunk
+    })
+    this.lines = createInterface({ input: this.child.stdout })
+    this.lines.on('line', (line) => {
       let message: { id?: number; result?: unknown; error?: { message: string } }
       try {
         message = JSON.parse(line) as typeof message
@@ -49,13 +93,29 @@ export class StdioMcp {
       else waiter.resolve(message.result)
     })
     const end = (why: string) => {
+      if (this.exited !== undefined) return
       this.exited = why
-      for (const waiter of this.waiting.values()) waiter.reject(new Error(`the server stopped (${why})${this.stderr === '' ? '' : `: ${this.stderr.trim().slice(0, 600)}`}`))
+      this.lines.close()
+      const tail = this.stderr.trim().slice(0, 600)
+      const detail = `the server stopped (${why})${tail === '' ? '' : `: ${tail}`}`
+      for (const waiter of this.waiting.values()) waiter.reject(new Error(detail))
       this.waiting.clear()
     }
     this.child.on('error', (error) => { end(error.message) })
-    this.child.on('exit', (code, signal) => { end(signal ?? `exit code ${String(code)}`) })
+    // Listen on 'close' rather than 'exit' so final stdout lines and stderr diagnostics finish draining first.
+    this.child.on('close', (code, signal) => { end(signal ?? `exit code ${String(code)}`) })
     this.child.stdin.on('error', () => {})
+  }
+
+  /**
+   * Send one JSON-RPC notification without expecting an answer.
+   * @param method - the MCP notification method.
+   * @param params - optional parameters.
+   */
+  notify(method: string, params?: unknown): void {
+    if (this.exited !== undefined || !this.child.stdin.writable) return
+    const payload = params === undefined ? { jsonrpc: '2.0', method } : { jsonrpc: '2.0', method, params }
+    this.child.stdin.write(`${JSON.stringify(payload)}\n`)
   }
 
   /**
@@ -67,6 +127,7 @@ export class StdioMcp {
    */
   request(method: string, params: unknown, timeoutMs: number): Promise<unknown> {
     if (this.exited !== undefined) return Promise.reject(new Error(`the server stopped (${this.exited})`))
+    if (!this.child.stdin.writable) return Promise.reject(new Error('the server input stream is closed'))
     const id = this.next++
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => {
@@ -99,8 +160,11 @@ export class StdioMcp {
 
   /** Stop the server. */
   close(): void {
+    this.lines.close()
     this.child.stdin.end()
-    setTimeout(() => { if (this.exited === undefined) this.child.kill() }, 2_000).unref()
+    setTimeout(() => {
+      if (this.exited === undefined) stopChildTree(this.child)
+    }, 2_000).unref()
   }
 }
 
@@ -112,6 +176,19 @@ export interface VerifyOptions {
   node?: string | undefined
   /** Open the app once to map its main window, and close it again. */
   map: boolean
+}
+
+/** Force-stop any instance opened for verification and return a short verified disposition suffix. */
+async function forceStopForVerify(server: StdioMcp): Promise<string> {
+  try {
+    const forced = await server.call('close', { force: true }, 45_000)
+    if (forced.isError) return ` Force-stop also failed: ${forced.text.slice(0, 120)}`
+    if (/not started by launch/u.test(forced.text)) return ' No verification-launched process remained to stop.'
+    return ' The instance opened for this check was stopped.'
+  } catch (error) {
+    const detail = error instanceof Error ? error.message : String(error)
+    return ` Force-stop could not be confirmed: ${detail.slice(0, 120)}`
+  }
 }
 
 /**
@@ -137,6 +214,7 @@ export async function verifyApp(profile: AppProfile, options: VerifyOptions): Pr
       const init = await server.request('initialize', {
         protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'hack-dev-code-app-control', version: '1' },
       }, 15_000) as { serverInfo?: { name?: string } }
+      server.notify('notifications/initialized', {})
       const tools = await server.request('tools/list', {}, 15_000) as { tools: { name: string }[] }
       return `${init.serverInfo?.name ?? 'server'} offers ${String(tools.tools.length)} tools: ${tools.tools.map(tool => tool.name).join(', ')}`
     })
@@ -148,9 +226,21 @@ export async function verifyApp(profile: AppProfile, options: VerifyOptions): Pr
     })
     if (profile.clis.length > 0) {
       await check('cli', async () => {
+        const rejectedFlag = /\b(?:unrecognized|unknown|invalid|unsupported)\s+(?:option|flag|argument|switch|command)\b/iu
         const result = await server.call('cli', { args: ['--version'], timeout_ms: 20_000 }, 40_000)
-        // Some command lines have no --version; an answer that is not a crash still shows the command line runs.
         if (/exit code: (?:null|stopped)/u.test(result.text)) throw new Error(result.text.slice(0, 300))
+        if (result.isError) {
+          // Tools such as 7z, john, aircrack-ng and arping have no --version flag; fall back to their probed help flag.
+          const helpFlag = profile.clis[0]?.helpFlag ?? '--help'
+          const fallback = await server.call('cli', { args: [helpFlag], timeout_ms: 20_000 }, 40_000)
+          const nonEmpty = fallback.text.split('\n').slice(2).filter(line => line.trim() !== '')
+          const looksLikeUsage = nonEmpty.length >= 3 && /\busage\b|\boptions?\b|\bcommands?\b|\bsyntax\b/iu.test(fallback.text)
+          if (/exit code: (?:null|stopped)/u.test(fallback.text)
+            || (fallback.isError && (rejectedFlag.test(fallback.text) || !looksLikeUsage))) {
+            throw new Error(fallback.text.slice(0, 300))
+          }
+          return fallback.text.split('\n').slice(2, 4).join(' ').trim() || 'ran'
+        }
         return result.text.split('\n').slice(2, 4).join(' ').trim() || 'ran'
       })
     }
@@ -160,7 +250,10 @@ export async function verifyApp(profile: AppProfile, options: VerifyOptions): Pr
         if (result.isError || /no window of the app appeared/u.test(result.text)) throw new Error(result.text)
         return result.text.split('\n').slice(0, 3).join(' ')
       })
-      if (launched) {
+      if (!launched) {
+        // Launch may still have spawned processes whose window never appeared (e.g. headless/XWayland browser); clean them up.
+        await server.call('close', { force: true }, 20_000).catch(() => undefined)
+      } else {
         await check('windows', async () => {
           const result = await server.call('windows', {}, 45_000)
           if (result.isError) throw new Error(result.text)
@@ -171,24 +264,26 @@ export async function verifyApp(profile: AppProfile, options: VerifyOptions): Pr
           const result = await server.call('ui_tree', { depth: 25, max: 300 }, 90_000)
           if (result.isError) throw new Error(result.text)
           tree = result.text
-          return `${String(result.text.split('\n').length - 1)} controls`
+          const controlCount = result.text.split('\n').slice(1).filter(line => !line.startsWith('[more controls exist')).length
+          return `${String(controlCount)} controls`
         })
         if (read) {
-          const [title = '', ...controls] = tree.split('\n')
+          const [title = '', ...rest] = tree.split('\n')
+          const controls = rest.filter(line => !line.startsWith('[more controls exist'))
           profile = { ...profile, gui: { window: title.replace(/^Window "|":$/gu, ''), controls: controls.slice(0, 250) } }
         }
         await check('close', async () => {
           const count = async () => {
             const listed = await server.call('windows', {}, 45_000)
-            return listed.isError ? 0 : listed.text.split('\n').filter(line => line.startsWith('- ')).length
+            if (listed.isError) throw new Error(listed.text)
+            return listed.text.split('\n').filter(line => line.startsWith('- ')).length
           }
           const before = await count()
           const result = await server.call('close', {}, 45_000)
           if (result.isError) {
-            // No graceful close on this desktop: the instance opened for this check holds nothing, so stop it rather
-            // than leave it open, and report the check as failed so agents know to quit it from its menu or force it.
-            await server.call('close', { force: true }, 45_000)
-            throw new Error(`${result.text} The instance opened for this check was stopped.`)
+            // No graceful close on this desktop: stop the instance opened for this check and report verified status.
+            const stopped = await forceStopForVerify(server)
+            throw new Error(`${result.text}${stopped}`)
           }
           // An instance the person opened themselves is left alone, so there is nothing to wait for.
           if (/not started by launch/u.test(result.text)) return result.text
@@ -200,7 +295,8 @@ export async function verifyApp(profile: AppProfile, options: VerifyOptions): Pr
             if (after < before) return result.text
             await new Promise(resolve => setTimeout(resolve, 500))
           }
-          throw new Error(`${result.text} The window was still open ${String(10)} seconds later.`)
+          const stopped = await forceStopForVerify(server)
+          throw new Error(`${result.text} The window was still open 10 seconds later.${stopped}`)
         })
       }
     }

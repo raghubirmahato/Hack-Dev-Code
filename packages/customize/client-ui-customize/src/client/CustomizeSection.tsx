@@ -1,9 +1,11 @@
 /** Customize settings section: skills, connectors, MCP servers and App Control, each on its own page. */
 
-import { useEffect, useId, useState } from 'react'
+import { useCallback, useDeferredValue, useEffect, useId, useMemo, useRef, useState } from 'react'
 import type { CustomizeInstalledApp, CustomizeSnapshot } from '@hackdevcode/dsh-api-remotes/client'
 import { Button, Input, SegmentedTabs, Switch, Tag } from '@hackdevcode/dsh-client-ui-primitives'
 import type { HostObservable, InjectFace, PropsLocale, PropsRuntime } from '@hackdevcode/dsh-client-ui-slots'
+import { describeFailure } from './apps-store.ts'
+import type { AppPendingKind, AppsStoreState } from './apps-store.ts'
 import { draftServer, folders, slug } from './forms.ts'
 import type { ConnectorRow, CustomServerDraft, ServerRow, SiteRow, SkillRow } from './forms.ts'
 import { AppsPage } from './AppsPage.tsx'
@@ -39,6 +41,20 @@ export interface CustomizeSectionInjected {
   setApp: (id: string, enabled: boolean) => Promise<void>
   /** Disconnect an app. */
   removeApp: (id: string) => Promise<void>
+  /** Load installed apps into the plugin-scoped cache, or refresh without clearing visible rows. */
+  loadInstalledApps: (refresh: boolean, fallbackError: string) => void
+  /** Run one per-app mutation guarded against concurrent re-entry on the same app. */
+  runAppAction: (
+    itemKey: string,
+    kind: AppPendingKind,
+    label: string,
+    work: () => Promise<string | undefined>,
+    fallbackError: string,
+  ) => void
+  /** Dismiss the latest App Control outcome banner or toast. */
+  dismissAppOutcome: () => void
+  /** Retry the latest failed App Control mutation. */
+  retryAppOutcome: () => void
   /** Install a directory skill. */
   installSkill: (id: string) => Promise<void>
   /** Remove a skill the directory installed. */
@@ -48,6 +64,8 @@ export interface CustomizeSectionInjected {
   hooks: {
     /** Counts the Host's change announcements; each new value asks for a fresh read. */
     revision: HostObservable<number>
+    /** Plugin-scoped App Control cache and per-item operation state. */
+    appsState: HostObservable<AppsStoreState>
   }
 }
 
@@ -62,12 +80,26 @@ type Translate = CustomizeSectionProps['t']
 /** Runs one change, then reads the page again; a refusal shows as the page's error line. */
 type Run = (change: () => Promise<void>) => void
 
-/** Shared by the pages. */
+/** Shared by the non-App-Control pages. */
 interface PageProps {
   t: Translate
   busy: boolean
   run: Run
   face: CustomizeSectionProps
+}
+
+/** Placeholder card list shown while initial Customize data loads. */
+function ListSkeleton({ label }: { readonly label: string }) {
+  return (
+    <div role="status" aria-label={label} className={css.skeletonList}>
+      {[0, 1, 2].map(index => (
+        <div key={index} className={css.skeletonCard} aria-hidden="true">
+          <span className={`${css.skeletonBar as string} ${css.skeletonShort as string}`} />
+          <span className={`${css.skeletonBar as string} ${css.skeletonWide as string}`} />
+        </div>
+      ))}
+    </div>
+  )
 }
 
 function SkillsPage({ t, busy, run, face, rows }: PageProps & { rows: readonly SkillRow[] }) {
@@ -81,7 +113,9 @@ function SkillsPage({ t, busy, run, face, rows }: PageProps & { rows: readonly S
               <span className={css.name}>{skill.title}</span>
               <Tag tone="neutral">{skill.license}</Tag>
               {skill.state !== 'no' && (
-                <Tag tone="success">{t(skill.state === 'builtin' ? 'skillBuiltin' : skill.state === 'directory' ? 'skillInstalled' : 'skillOther')}</Tag>
+                <Tag tone="success">
+                  {t(skill.state === 'builtin' ? 'skillBuiltin' : skill.state === 'directory' ? 'skillInstalled' : 'skillOther')}
+                </Tag>
               )}
               <span className={css.actions}>
                 {skill.state === 'no' && (
@@ -105,7 +139,10 @@ function SkillsPage({ t, busy, run, face, rows }: PageProps & { rows: readonly S
 }
 
 /** Website sessions: paste a link, sign in once in the window that opens, and the agent can use that account. */
-function SitesPanel({ t, busy, run, face, rows, note }: PageProps & { rows: readonly SiteRow[]; note: (message: string) => void }) {
+function SitesPanel({ t, busy, run, face, rows, note }: PageProps & {
+  rows: readonly SiteRow[]
+  note: (message: string) => void
+}) {
   const [url, setUrl] = useState('')
   const add = () => {
     const address = url.trim()
@@ -309,7 +346,10 @@ function ServerCard({ t, busy, run, face, server }: PageProps & { server: Server
   )
 }
 
-function ServersPage({ t, busy, run, face, rows, fail }: PageProps & { rows: readonly ServerRow[]; fail: (message: string) => void }) {
+function ServersPage({ t, busy, run, face, rows, fail }: PageProps & {
+  rows: readonly ServerRow[]
+  fail: (message: string) => void
+}) {
   const [name, setName] = useState('')
   const [line, setLine] = useState('')
   const add = () => {
@@ -346,36 +386,94 @@ function ServersPage({ t, busy, run, face, rows, fail }: PageProps & { rows: rea
   )
 }
 
+interface ActionError {
+  readonly message: string
+  readonly retry?: (() => void) | undefined
+}
+
 /**
  * Render the Customize page.
  * @param props - the renderer-bound face: translations, the Host calls and the change counter.
  * @returns the section with its four pages.
  */
 export function CustomizeSection(props: CustomizeSectionProps) {
-  const { t, read, connect, openLink, useRevision } = props
+  const {
+    t, read, connect, openLink, useRevision, useAppsState,
+    connectApp, refreshApp, setApp, removeApp,
+    loadInstalledApps, runAppAction, dismissAppOutcome, retryAppOutcome,
+  } = props
   const baseId = useId()
   const revision = useRevision(value => value)
+  const appsState = useAppsState(value => value)
   const [page, setPage] = useState<Page>('skills')
+  const [visited, setVisited] = useState<ReadonlySet<Page>>(() => new Set<Page>(['skills']))
   const [snapshot, setSnapshot] = useState<CustomizeSnapshot>()
-  const [error, setError] = useState('')
+  const [readError, setReadError] = useState('')
+  const [actionError, setActionError] = useState<ActionError>()
   const [notice, setNotice] = useState('')
   const [busy, setBusy] = useState(false)
-  const [attempt, setAttempt] = useState(0)
   const [query, setQuery] = useState('')
+  const deferredQuery = useDeferredValue(query.trim())
 
-  // Every Host announcement, finished change and retry reads the page again.
+  const mountedRef = useRef(true)
+  const readSeqRef = useRef(0)
+  const busyCountRef = useRef(0)
+  const fallbackRef = useRef(t('errorFallback'))
+  fallbackRef.current = t('errorFallback')
+
   useEffect(() => {
-    read().then(setSnapshot, (reason: unknown) => { setError((reason as Error).message) })
-  }, [read, revision, attempt])
+    mountedRef.current = true
+    return () => { mountedRef.current = false }
+  }, [])
+
+  const refreshSnapshot = useCallback(async (): Promise<void> => {
+    readSeqRef.current += 1
+    const seq = readSeqRef.current
+    try {
+      const next = await read()
+      if (!mountedRef.current || seq !== readSeqRef.current) return
+      setSnapshot(next)
+      setReadError('')
+    } catch (reason: unknown) {
+      if (!mountedRef.current || seq !== readSeqRef.current) return
+      setReadError(describeFailure(reason, fallbackRef.current).message)
+    }
+  }, [read])
+
+  // Every Host announcement reads the page again, discarding out-of-order answers.
+  useEffect(() => {
+    void refreshSnapshot()
+  }, [refreshSnapshot, revision])
 
   const run: Run = (change) => {
+    busyCountRef.current += 1
     setBusy(true)
-    setError('')
+    setActionError(undefined)
     setNotice('')
     void change()
-      .then(() => { setAttempt(count => count + 1) }, (reason: unknown) => { setError((reason as Error).message) })
-      .finally(() => { setBusy(false) })
+      .then(
+        async () => { await refreshSnapshot() },
+        (reason: unknown) => {
+          if (!mountedRef.current) return
+          setActionError({
+            message: describeFailure(reason, fallbackRef.current).message,
+            retry: () => { run(change) },
+          })
+        },
+      )
+      .finally(() => {
+        busyCountRef.current -= 1
+        if (mountedRef.current && busyCountRef.current === 0) setBusy(false)
+      })
   }
+
+  const selectPage = (next: Page): void => {
+    setPage(next)
+    setVisited(prev => prev.has(next) ? prev : new Set([...prev, next]))
+    setNotice('')
+    setActionError(undefined)
+  }
+
   const connectTo = (choice: { id: string; url?: string; title?: string }, name: string) => {
     run(async () => {
       const link = await connect(choice)
@@ -384,17 +482,22 @@ export function CustomizeSection(props: CustomizeSectionProps) {
       setNotice(t('connectorOpened', { name }))
     })
   }
+  const fail = (message: string): void => { setActionError({ message }) }
   const shared: PageProps = { t, busy, run, face: props }
-  // The directories are long; one box narrows whichever page is open by name, id or description.
-  const needle = query.trim().toLowerCase()
-  const matching = <T extends { id: string; title: string; description: string }>(rows: readonly T[]): readonly T[] =>
-    needle === '' ? rows : rows.filter(row => `${row.id} ${row.title} ${row.description}`.toLowerCase().includes(needle))
-  const skills = matching(snapshot?.skills ?? [])
-  const connectors = matching(snapshot?.connectors ?? [])
-  const servers = matching(snapshot?.servers ?? [])
-  // App Control filters its own list as it loads.
-  const shown = page === 'skills' ? skills.length : page === 'connectors' ? connectors.length : page === 'servers' ? servers.length : 1
-  const tab = (value: Page, label: string) => ({ value, label, id: `${baseId}-tab-${value}`, panelId: `${baseId}-panel` })
+
+  // Narrow skills, connectors and servers by id, title or description; App Control uses TextSearchIndex.
+  const needle = deferredQuery.toLowerCase()
+  const { skills, connectors, servers } = useMemo(() => {
+    const match = <T extends { id: string; title: string; description: string }>(rows: readonly T[]): readonly T[] =>
+      needle === '' ? rows : rows.filter(row => `${row.id} ${row.title} ${row.description}`.toLowerCase().includes(needle))
+    return {
+      skills: match(snapshot?.skills ?? []),
+      connectors: match(snapshot?.connectors ?? []),
+      servers: match(snapshot?.servers ?? []),
+    }
+  }, [needle, snapshot])
+  const shown = page === 'skills' ? skills.length : page === 'connectors' ? connectors.length : servers.length
+  const tab = (value: Page, label: string) => ({ value, label, id: `${baseId}-tab-${value}`, panelId: `${baseId}-panel-${value}` })
 
   return (
     <div className={css.section}>
@@ -405,8 +508,13 @@ export function CustomizeSection(props: CustomizeSectionProps) {
         className={css.tabs}
         label={t('tabs')}
         value={page}
-        onChange={setPage}
-        items={[tab('skills', t('tabSkills')), tab('connectors', t('tabConnectors')), tab('servers', t('tabServers')), tab('apps', t('tabApps'))]}
+        onChange={selectPage}
+        items={[
+          tab('skills', t('tabSkills')),
+          tab('connectors', t('tabConnectors')),
+          tab('servers', t('tabServers')),
+          tab('apps', t('tabApps')),
+        ]}
       />
       <Input
         type="search"
@@ -415,35 +523,99 @@ export function CustomizeSection(props: CustomizeSectionProps) {
         value={query}
         onChange={(event) => { setQuery(event.target.value) }}
       />
-      {error !== '' && (
-        <p role="alert" className={css.error}>
-          <span>{error}</span>
+      {readError !== '' && (
+        <div role="alert" className={css.error}>
+          <span>{readError}</span>
           <Button
             variant="ghost"
             size="sm"
             onClick={() => {
-              setError('')
-              setAttempt(count => count + 1)
+              setReadError('')
+              void refreshSnapshot()
             }}
           >
             {t('retry')}
           </Button>
-        </p>
+        </div>
+      )}
+      {actionError !== undefined && (
+        <div role="alert" className={css.error}>
+          <span>{actionError.message}</span>
+          {actionError.retry !== undefined && (
+            <Button variant="ghost" size="sm" onClick={actionError.retry}>
+              {t('retry')}
+            </Button>
+          )}
+          <Button variant="ghost" size="sm" onClick={() => { setActionError(undefined) }}>
+            {t('dismiss')}
+          </Button>
+        </div>
       )}
       {notice !== '' && <p role="status" className={css.notice}>{notice}</p>}
-      <div id={`${baseId}-panel`} role="tabpanel" aria-labelledby={`${baseId}-tab-${page}`} className={css.panel}>
-        {snapshot === undefined && error === '' && <p className={css.intro}>{t('loading')}</p>}
-        {snapshot !== undefined && needle !== '' && shown === 0 && <p className={css.intro}>{t('noMatch', { query: query.trim() })}</p>}
-        {snapshot !== undefined && page === 'skills' && <SkillsPage {...shared} rows={skills} />}
-        {snapshot !== undefined && page === 'connectors' && (
-          <>
-            <SitesPanel {...shared} rows={snapshot.sites} note={setNotice} />
-            <ConnectorsPage {...shared} rows={connectors} connectTo={connectTo} fail={setError} />
-          </>
-        )}
-        {snapshot !== undefined && page === 'servers' && <ServersPage {...shared} rows={servers} fail={setError} />}
-        {snapshot !== undefined && page === 'apps' && <AppsPage {...shared} rows={snapshot.apps} needle={needle} note={setNotice} />}
-      </div>
+      {snapshot === undefined && readError === '' && <ListSkeleton label={t('loading')} />}
+      {snapshot !== undefined && page !== 'apps' && needle !== '' && shown === 0 && (
+        <p className={css.intro}>{t('noMatch', { query: deferredQuery })}</p>
+      )}
+      {snapshot !== undefined && visited.has('skills') && (
+        <div
+          id={`${baseId}-panel-skills`}
+          role="tabpanel"
+          aria-labelledby={`${baseId}-tab-skills`}
+          className={css.panel}
+          hidden={page !== 'skills'}
+        >
+          <SkillsPage {...shared} rows={skills} />
+        </div>
+      )}
+      {snapshot !== undefined && visited.has('connectors') && (
+        <div
+          id={`${baseId}-panel-connectors`}
+          role="tabpanel"
+          aria-labelledby={`${baseId}-tab-connectors`}
+          className={css.panel}
+          hidden={page !== 'connectors'}
+        >
+          <SitesPanel {...shared} rows={snapshot.sites} note={setNotice} />
+          <ConnectorsPage {...shared} rows={connectors} connectTo={connectTo} fail={fail} />
+        </div>
+      )}
+      {snapshot !== undefined && visited.has('servers') && (
+        <div
+          id={`${baseId}-panel-servers`}
+          role="tabpanel"
+          aria-labelledby={`${baseId}-tab-servers`}
+          className={css.panel}
+          hidden={page !== 'servers'}
+        >
+          <ServersPage {...shared} rows={servers} fail={fail} />
+        </div>
+      )}
+      {snapshot !== undefined && visited.has('apps') && (
+        <div
+          id={`${baseId}-panel-apps`}
+          role="tabpanel"
+          aria-labelledby={`${baseId}-tab-apps`}
+          className={css.panel}
+          hidden={page !== 'apps'}
+        >
+          <AppsPage
+            t={t}
+            active={page === 'apps'}
+            rows={snapshot.apps}
+            needle={deferredQuery}
+            appsState={appsState}
+            loadInstalled={loadInstalledApps}
+            runAction={runAppAction}
+            dismissOutcome={dismissAppOutcome}
+            retryOutcome={retryAppOutcome}
+            connectApp={connectApp}
+            refreshApp={refreshApp}
+            setApp={setApp}
+            removeApp={removeApp}
+            refreshSnapshot={refreshSnapshot}
+          />
+        </div>
+      )}
       <p className={css.footnote}>{t('pluginsNote')}</p>
     </div>
   )

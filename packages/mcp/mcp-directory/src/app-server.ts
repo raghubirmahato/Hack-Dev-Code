@@ -8,15 +8,16 @@
  * @module @hackdevcode/dsh-mcp-directory/app-server
  */
 
-import { mkdir, rename, writeFile } from 'node:fs/promises'
+import { randomBytes } from 'node:crypto'
+import { mkdir, rename, unlink, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { AppProfile } from './app-probe.ts'
 
 /** Version of the generated server; a newer one is written over an older one when the directory starts. */
-export const APP_SERVER_VERSION = 1
+export const APP_SERVER_VERSION = 4
 
 /** File names inside an app's folder. */
-export const APP_FILES = { server: 'server.mjs', profile: 'profile.json', playbook: 'PLAYBOOK.md' } as const
+export const APP_FILES = { server: 'server.mjs', ui: 'ui.json', winUi: 'ui.ps1', profile: 'profile.json', playbook: 'PLAYBOOK.md' } as const
 
 /** The Windows window backend: UI Automation in PowerShell. The request arrives as JSON in `HDC_REQ`. */
 export const WINDOWS_UI = String.raw`
@@ -31,12 +32,43 @@ public static class HdcInput {
   [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
   [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int c);
   [DllImport("user32.dll")] public static extern bool IsIconic(IntPtr h);
+  [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h);
   [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
   [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
   [DllImport("user32.dll")] public static extern void mouse_event(uint f, uint x, uint y, uint d, UIntPtr e);
   [DllImport("user32.dll")] public static extern bool PrintWindow(IntPtr h, IntPtr dc, uint f);
   [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out RECT r);
+  [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
+  [DllImport("kernel32.dll")] public static extern uint GetCurrentThreadId();
+  [DllImport("user32.dll")] public static extern bool AttachThreadInput(uint idAttach, uint idAttachTo, bool fAttach);
+  [DllImport("user32.dll")] public static extern bool BringWindowToTop(IntPtr h);
+  [DllImport("user32.dll")] private static extern bool SetProcessDpiAwarenessContext(IntPtr value);
+  [DllImport("user32.dll")] private static extern bool SetProcessDPIAware();
   [StructLayout(LayoutKind.Sequential)] public struct RECT { public int Left, Top, Right, Bottom; }
+  public static void EnableDpi() {
+    try { if (!SetProcessDpiAwarenessContext(new IntPtr(-4))) SetProcessDPIAware(); }
+    catch (Exception) { try { SetProcessDPIAware(); } catch (Exception) { } }
+  }
+  public static bool FocusWindow(IntPtr h) {
+    if (IsIconic(h)) ShowWindow(h, 9);
+    if (SetForegroundWindow(h) && GetForegroundWindow() == h) return true;
+    uint cur = GetCurrentThreadId();
+    IntPtr fg = GetForegroundWindow();
+    uint dummy;
+    uint fgThread = fg != IntPtr.Zero ? GetWindowThreadProcessId(fg, out dummy) : 0;
+    uint targetThread = GetWindowThreadProcessId(h, out dummy);
+    bool attachedFg = fgThread != 0 && fgThread != cur && AttachThreadInput(cur, fgThread, true);
+    bool attachedTarget = targetThread != 0 && targetThread != cur && targetThread != fgThread && AttachThreadInput(cur, targetThread, true);
+    try {
+      BringWindowToTop(h);
+      ShowWindow(h, 5);
+      SetForegroundWindow(h);
+    } finally {
+      if (attachedTarget) AttachThreadInput(cur, targetThread, false);
+      if (attachedFg) AttachThreadInput(cur, fgThread, false);
+    }
+    return GetForegroundWindow() == h;
+  }
   public static void Click(int x, int y, int button, int count) {
     SetCursorPos(x, y);
     uint down = button == 2 ? 0x0008u : 0x0002u, up = button == 2 ? 0x0010u : 0x0004u;
@@ -45,69 +77,118 @@ public static class HdcInput {
 }
 '@
 }
+[HdcInput]::EnableDpi()
 $req = $env:HDC_REQ | ConvertFrom-Json
 $A = [Windows.Automation.AutomationElement]
 function Out-Json($value) { $value | ConvertTo-Json -Compress -Depth 6; exit 0 }
 function Fail($message) { [ordered]@{ error = $message } | ConvertTo-Json -Compress; exit 0 }
 function Get-AppPids {
-  $ids = @()
+  $ids = New-Object System.Collections.ArrayList
   foreach ($p in Get-Process) {
     $path = $null; try { $path = $p.Path } catch {}
-    if (($path -and $req.exe -and $path -ieq $req.exe) -or ($req.names -contains $p.ProcessName.ToLower())) { $ids += $p.Id }
+    if (($path -and $req.exe -and $path -ieq $req.exe) -or ($req.names -contains $p.ProcessName.ToLower())) { [void]$ids.Add($p.Id) }
   }
-  $ids
+  @($ids)
 }
 function Get-AppWindows {
   $pids = @(Get-AppPids)
   $root = $A::RootElement
-  $found = @()
-  foreach ($w in $root.FindAll([Windows.Automation.TreeScope]::Children, [Windows.Automation.Condition]::TrueCondition)) {
-    $owner = $w.Current.ProcessId
-    $mine = $pids -contains $owner
-    if (-not $mine -and $w.Current.ClassName -eq 'ApplicationFrameWindow') {
-      foreach ($c in $w.FindAll([Windows.Automation.TreeScope]::Children, [Windows.Automation.Condition]::TrueCondition)) { if ($pids -contains $c.Current.ProcessId) { $mine = $true; $owner = $c.Current.ProcessId } }
-    }
-    if ($mine) { $found += [pscustomobject]@{ element = $w; pid = $owner } }
+  $found = New-Object System.Collections.ArrayList
+  $children = $null
+  try { $children = $root.FindAll([Windows.Automation.TreeScope]::Children, [Windows.Automation.Condition]::TrueCondition) } catch { return @() }
+  foreach ($w in $children) {
+    try {
+      $owner = $w.Current.ProcessId
+      $mine = $pids -contains $owner
+      if (-not $mine -and $w.Current.ClassName -eq 'ApplicationFrameWindow') {
+        try {
+          foreach ($c in $w.FindAll([Windows.Automation.TreeScope]::Children, [Windows.Automation.Condition]::TrueCondition)) {
+            try {
+              if ($pids -contains $c.Current.ProcessId) { $mine = $true; $owner = $c.Current.ProcessId; break }
+            } catch {}
+          }
+        } catch {}
+      }
+      if ($mine) { [void]$found.Add([pscustomobject]@{ element = $w; pid = $owner }) }
+    } catch {}
   }
-  $found
+  @($found)
 }
 function Describe-Window($entry) {
   $w = $entry.element; $r = $w.Current.BoundingRectangle; $h = [IntPtr]$w.Current.NativeWindowHandle
-  [ordered]@{ handle = $w.Current.NativeWindowHandle; title = $w.Current.Name; pid = $entry.pid; x = [int]$r.X; y = [int]$r.Y; width = [int]$r.Width; height = [int]$r.Height; focused = ($h -eq [HdcInput]::GetForegroundWindow()); minimized = [HdcInput]::IsIconic($h) }
+  $empty = $r.IsEmpty -or [Double]::IsInfinity($r.X) -or [Double]::IsInfinity($r.Y) -or [Double]::IsInfinity($r.Width) -or [Double]::IsInfinity($r.Height)
+  $x = if ($empty) { 0 } else { [int]$r.X }
+  $y = if ($empty) { 0 } else { [int]$r.Y }
+  $wd = if ($empty) { 0 } else { [int]$r.Width }
+  $ht = if ($empty) { 0 } else { [int]$r.Height }
+  [ordered]@{ handle = $w.Current.NativeWindowHandle; title = $w.Current.Name; pid = $entry.pid; x = $x; y = $y; width = $wd; height = $ht; focused = ($h -eq [HdcInput]::GetForegroundWindow()); minimized = [HdcInput]::IsIconic($h) }
 }
 function Pick-Window {
   $all = @(Get-AppWindows)
   if ($all.Count -eq 0) { Fail 'The app has no open window. Start it with the launch tool first.' }
   if ($req.window) {
     $want = [string]$req.window
-    foreach ($e in $all) { if ([string]$e.element.Current.NativeWindowHandle -eq $want) { return $e } }
-    foreach ($e in $all) { if ($e.element.Current.Name -like "*$want*") { return $e } }
-    Fail ("No window of the app matches '" + $want + "'. Its windows: " + (($all | ForEach-Object { $_.element.Current.Name }) -join ' | '))
+    foreach ($e in $all) { try { if ([string]$e.element.Current.NativeWindowHandle -eq $want) { return $e } } catch {} }
+    foreach ($e in $all) { try { if ($e.element.Current.Name -and $e.element.Current.Name.IndexOf($want, [StringComparison]::OrdinalIgnoreCase) -ge 0) { return $e } } catch {} }
+    $titles = @($all | ForEach-Object { try { $_.element.Current.Name } catch { '' } })
+    Fail ("No window of the app matches '" + $want + "'. Its windows: " + ($titles -join ' | '))
   }
-  foreach ($e in $all) { if ([IntPtr]$e.element.Current.NativeWindowHandle -eq [HdcInput]::GetForegroundWindow()) { return $e } }
+  $fg = [HdcInput]::GetForegroundWindow()
+  foreach ($e in $all) { try { if ([IntPtr]$e.element.Current.NativeWindowHandle -eq $fg) { return $e } } catch {} }
+  foreach ($e in $all) {
+    try {
+      $h = [IntPtr]$e.element.Current.NativeWindowHandle
+      $r = $e.element.Current.BoundingRectangle
+      if ($h -ne [IntPtr]::Zero -and [HdcInput]::IsWindowVisible($h) -and -not $r.IsEmpty -and $r.Width -gt 0 -and $r.Height -gt 0) { return $e }
+    } catch {}
+  }
   $all[0]
 }
 function Front($e) {
   $h = [IntPtr]$e.element.Current.NativeWindowHandle
-  if ([HdcInput]::IsIconic($h)) { [void][HdcInput]::ShowWindow($h, 9) }
-  [void][HdcInput]::SetForegroundWindow($h); Start-Sleep -Milliseconds 150
+  [void][HdcInput]::FocusWindow($h); Start-Sleep -Milliseconds 150
+  $fg = [HdcInput]::GetForegroundWindow()
+  if ($fg -ne $h) {
+    $fgPid = [uint32]0; [void][HdcInput]::GetWindowThreadProcessId($fg, [ref]$fgPid)
+    $wPid = [uint32]0; [void][HdcInput]::GetWindowThreadProcessId($h, [ref]$wPid)
+    if ($fgPid -ne [uint32]$e.pid -and $fgPid -ne $wPid) {
+      Fail 'Could not bring the app window to the foreground, so input was not sent to avoid typing into another window.'
+    }
+  }
+}
+function Paste-Text($text) {
+  if ($text -eq '') { return }
+  $hadText = $false; $prev = $null
+  try { if ([Windows.Forms.Clipboard]::ContainsText()) { $hadText = $true; $prev = [Windows.Forms.Clipboard]::GetText() } } catch {}
+  [Windows.Forms.Clipboard]::SetText($text)
+  [Windows.Forms.SendKeys]::SendWait('^v')
+  Start-Sleep -Milliseconds 120
+  if ($hadText) { try { [Windows.Forms.Clipboard]::SetText($prev) } catch {} }
 }
 function Node-Line($el, $index, $depth) {
   $c = $el.Current
   $role = $c.ControlType.ProgrammaticName -replace '^ControlType\.', ''
-  $parts = @(('[' + $index + ']'), ('  ' * $depth) + $role)
-  if ($c.Name) { $parts += ('"' + ($c.Name -replace '\s+', ' ').Substring(0, [Math]::Min(80, $c.Name.Length)) + '"') }
-  if ($c.AutomationId) { $parts += ('id=' + $c.AutomationId) }
+  $parts = New-Object System.Collections.ArrayList
+  [void]$parts.Add('[' + $index + ']')
+  [void]$parts.Add(('  ' * $depth) + $role)
+  if ($c.Name) {
+    $n = ($c.Name -replace '\s+', ' ').Trim()
+    if ($n) { [void]$parts.Add('"' + $n.Substring(0, [Math]::Min(80, $n.Length)) + '"') }
+  }
+  if ($c.AutomationId) { [void]$parts.Add('id=' + $c.AutomationId) }
   $p = $null
-  if ($el.TryGetCurrentPattern([Windows.Automation.ValuePattern]::Pattern, [ref]$p)) { $v = [string]$p.Current.Value; if ($v) { $parts += ('value="' + $v.Substring(0, [Math]::Min(60, $v.Length)) + '"') } }
-  if ($el.TryGetCurrentPattern([Windows.Automation.TogglePattern]::Pattern, [ref]$p)) { $parts += ('toggle=' + $p.Current.ToggleState) }
-  if ($el.TryGetCurrentPattern([Windows.Automation.ExpandCollapsePattern]::Pattern, [ref]$p)) { $parts += ('expand=' + $p.Current.ExpandCollapseState) }
-  if ($el.TryGetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern, [ref]$p)) { if ($p.Current.IsSelected) { $parts += 'selected' } }
-  if (-not $c.IsEnabled) { $parts += 'disabled' }
-  if ($c.HasKeyboardFocus) { $parts += 'focused' }
+  if ($el.TryGetCurrentPattern([Windows.Automation.ValuePattern]::Pattern, [ref]$p)) {
+    $v = (([string]$p.Current.Value) -replace '\s+', ' ').Trim()
+    if ($v) { [void]$parts.Add('value="' + $v.Substring(0, [Math]::Min(60, $v.Length)) + '"') }
+  }
+  if ($el.TryGetCurrentPattern([Windows.Automation.TogglePattern]::Pattern, [ref]$p)) { [void]$parts.Add('toggle=' + $p.Current.ToggleState) }
+  if ($el.TryGetCurrentPattern([Windows.Automation.ExpandCollapsePattern]::Pattern, [ref]$p)) { [void]$parts.Add('expand=' + $p.Current.ExpandCollapseState) }
+  if ($el.TryGetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern, [ref]$p)) { if ($p.Current.IsSelected) { [void]$parts.Add('selected') } }
+  if (-not $c.IsEnabled) { [void]$parts.Add('disabled') }
+  if ($c.HasKeyboardFocus) { [void]$parts.Add('focused') }
   $r = $c.BoundingRectangle
-  if (-not $r.IsEmpty -and -not $c.IsOffscreen) { $parts += ('at ' + [int]($r.X + $r.Width / 2) + ',' + [int]($r.Y + $r.Height / 2)) } elseif ($c.IsOffscreen) { $parts += 'offscreen' }
-  $parts -join ' '
+  if (-not $r.IsEmpty -and -not $c.IsOffscreen) { [void]$parts.Add('at ' + [int]($r.X + $r.Width / 2) + ',' + [int]($r.Y + $r.Height / 2)) } elseif ($c.IsOffscreen) { [void]$parts.Add('offscreen') }
+  ($parts.ToArray()) -join ' '
 }
 function Walk($root, $maxDepth, $max) {
   $walker = [Windows.Automation.TreeWalker]::ControlViewWalker
@@ -118,8 +199,13 @@ function Walk($root, $maxDepth, $max) {
     $item = $stack.Pop(); $el = $item[0]; $d = $item[1]
     [void]$nodes.Add(@($el, $d))
     if ($d -ge $maxDepth) { continue }
-    $kids = @(); $k = $walker.GetFirstChild($el)
-    while ($k -ne $null -and $kids.Count -lt 400) { $kids += $k; $k = $walker.GetNextSibling($k) }
+    $kids = New-Object System.Collections.ArrayList
+    $k = $null; try { $k = $walker.GetFirstChild($el) } catch {}
+    while ($k -ne $null -and $kids.Count -lt 400) {
+      [void]$kids.Add($k)
+      $next = $null; try { $next = $walker.GetNextSibling($k) } catch {}
+      $k = $next
+    }
     for ($i = $kids.Count - 1; $i -ge 0; $i--) { $stack.Push(@($kids[$i], ($d + 1))) }
   }
   $nodes
@@ -129,33 +215,43 @@ function Find-Target($e) {
   if ($req.index -ne $null) {
     $i = [int]$req.index
     if ($i -lt 0 -or $i -ge $nodes.Count) { Fail ('No control [' + $i + ']; read the window again with ui_tree.') }
-    return $nodes[$i][0]
+    return @($nodes[$i][0], $i)
   }
   $name = [string]$req.name; $role = [string]$req.role
-  $best = $null; $score = 0
-  foreach ($n in $nodes) {
-    $c = $n[0].Current; $r = $c.ControlType.ProgrammaticName -replace '^ControlType\.', ''
-    if ($role -and $r -notlike "*$role*") { continue }
-    $s = 0
-    if ($c.Name -ieq $name) { $s = 3 } elseif (($c.Name -replace '&', '') -ieq $name) { $s = 2 } elseif ($name -and $c.Name -like "*$name*") { $s = 1 } elseif ($c.AutomationId -ieq $name) { $s = 2 }
-    if ($s -gt $score) { $best = $n[0]; $score = $s }
+  $best = $null; $bestIdx = 0; $score = 0
+  for ($idx = 0; $idx -lt $nodes.Count; $idx++) {
+    try {
+      $c = $nodes[$idx][0].Current; $r = $c.ControlType.ProgrammaticName -replace '^ControlType\.', ''
+      if ($role -and $r.IndexOf($role, [StringComparison]::OrdinalIgnoreCase) -lt 0) { continue }
+      $s = 0; $cn = [string]$c.Name; $aid = [string]$c.AutomationId
+      if ($cn -ieq $name) { $s = 3 } elseif (($cn -replace '&', '') -ieq $name) { $s = 2 } elseif ($aid -ieq $name) { $s = 2 } elseif ($name -and $cn.IndexOf($name, [StringComparison]::OrdinalIgnoreCase) -ge 0) { $s = 1 }
+      if ($s -gt $score) { $best = $nodes[$idx][0]; $bestIdx = $idx; $score = $s }
+    } catch {}
   }
   if (-not $best) { Fail ("No control named '" + $name + "'" + $(if ($role) { " with role " + $role } else { '' }) + ' in the window. Read it with ui_tree and pass index.') }
-  $best
+  @($best, $bestIdx)
 }
 function Center($el) { $r = $el.Current.BoundingRectangle; if ($r.IsEmpty) { Fail 'The control has no position on screen; use an accessible action such as invoke instead.' }; @([int]($r.X + $r.Width / 2), [int]($r.Y + $r.Height / 2)) }
 switch ($req.op) {
-  'windows' { Out-Json @{ windows = @(Get-AppWindows | ForEach-Object { Describe-Window $_ }) } }
+  'pids' { Out-Json @{ pids = @(Get-AppPids) } }
+  'windows' {
+    $described = New-Object System.Collections.ArrayList
+    foreach ($e in @(Get-AppWindows)) { try { [void]$described.Add((Describe-Window $e)) } catch {} }
+    Out-Json @{ windows = @($described) }
+  }
   'tree' {
     $e = Pick-Window
     $nodes = Walk $e.element ([int]$req.depth) ([int]$req.max)
     $lines = New-Object System.Collections.ArrayList
-    for ($i = 0; $i -lt $nodes.Count; $i++) { [void]$lines.Add((Node-Line $nodes[$i][0] $i $nodes[$i][1])) }
+    for ($i = 0; $i -lt $nodes.Count; $i++) {
+      try { [void]$lines.Add((Node-Line $nodes[$i][0] $i $nodes[$i][1])) } catch { [void]$lines.Add('[' + $i + '] (control gone)') }
+    }
     Out-Json @{ window = (Describe-Window $e); lines = @($lines); truncated = ($nodes.Count -ge [int]$req.max) }
   }
   'act' {
     $e = Pick-Window
-    $el = Find-Target $e
+    $found = Find-Target $e
+    $el = $found[0]; $targetIndex = $found[1]
     $action = [string]$req.action; $p = $null; $done = $action
     switch ($action) {
       'invoke' {
@@ -170,53 +266,66 @@ switch ($req.op) {
       'collapse' { if (-not $el.TryGetCurrentPattern([Windows.Automation.ExpandCollapsePattern]::Pattern, [ref]$p)) { Fail 'The control cannot be collapsed.' }; $p.Collapse() }
       'select' { if (-not $el.TryGetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern, [ref]$p)) { Fail 'The control cannot be selected.' }; $p.Select() }
       'set_value' {
-        if ($el.TryGetCurrentPattern([Windows.Automation.ValuePattern]::Pattern, [ref]$p) -and -not $p.Current.IsReadOnly) { $p.SetValue([string]$req.value) }
-        else { Front $e; $el.SetFocus(); [Windows.Forms.SendKeys]::SendWait('^a'); Set-Clipboard -Value ([string]$req.value); [Windows.Forms.SendKeys]::SendWait('^v'); $done = 'set_value (typed)' }
+        $val = if ($req.value -eq $null) { '' } else { [string]$req.value }
+        if ($el.TryGetCurrentPattern([Windows.Automation.ValuePattern]::Pattern, [ref]$p) -and -not $p.Current.IsReadOnly) { $p.SetValue($val) }
+        else {
+          Front $e; $el.SetFocus(); [Windows.Forms.SendKeys]::SendWait('^a')
+          if ($val -eq '') { [Windows.Forms.SendKeys]::SendWait('{BACKSPACE}') } else { Paste-Text $val }
+          $done = 'set_value (typed)'
+        }
       }
-      'focus' { $el.SetFocus() }
+      'focus' { Front $e; $el.SetFocus() }
       'click' { Front $e; $xy = Center $el; [HdcInput]::Click($xy[0], $xy[1], 1, 1) }
       'double_click' { Front $e; $xy = Center $el; [HdcInput]::Click($xy[0], $xy[1], 1, 2) }
       'right_click' { Front $e; $xy = Center $el; [HdcInput]::Click($xy[0], $xy[1], 2, 1) }
       default { Fail ('Unknown action ' + $action) }
     }
     Start-Sleep -Milliseconds 250
-    $line = ''; try { $line = Node-Line $el 0 0 } catch { $line = '(the control is gone)' }
+    $line = ''; try { $line = Node-Line $el $targetIndex 0 } catch { $line = '(the control is gone)' }
     Out-Json @{ done = $done; control = $line }
   }
   'keys' {
     $e = Pick-Window; Front $e
-    if ($req.paste) { Set-Clipboard -Value ([string]$req.text); [Windows.Forms.SendKeys]::SendWait('^v') } else { [Windows.Forms.SendKeys]::SendWait([string]$req.sendkeys) }
+    if ($req.paste) { Paste-Text ([string]$req.text) } elseif ([string]$req.sendkeys) { [Windows.Forms.SendKeys]::SendWait([string]$req.sendkeys) }
     Out-Json @{ done = 'sent'; window = (Describe-Window $e) }
   }
   'close' {
-    $closed = @()
+    $closed = New-Object System.Collections.ArrayList
+    $wins = @(Get-AppWindows)
     foreach ($id in @($req.pids)) {
-      $p = Get-Process -Id $id
+      $p = Get-Process -Id $id -ErrorAction SilentlyContinue
       if (-not $p) { continue }
-      if ($req.force) { Stop-Process -Id $id -Force; $closed += $id }
+      if ($req.force) { Stop-Process -Id $id -Force -ErrorAction SilentlyContinue; [void]$closed.Add($id) }
       else {
         # A packaged app's window belongs to ApplicationFrameHost; closing it through UI Automation reaches the app.
         $done = $false
-        foreach ($e in @(Get-AppWindows)) {
+        foreach ($e in $wins) {
           if ($e.pid -ne $id) { continue }
           $p2 = $null
-          if ($e.element.TryGetCurrentPattern([Windows.Automation.WindowPattern]::Pattern, [ref]$p2)) { $p2.Close(); $done = $true }
+          try { if ($e.element.TryGetCurrentPattern([Windows.Automation.WindowPattern]::Pattern, [ref]$p2)) { $p2.Close(); $done = $true } } catch {}
         }
-        if (-not $done -and $p.MainWindowHandle -ne 0) { [void]$p.CloseMainWindow(); $done = $true }
-        if ($done) { $closed += $id }
+        if ($done) {
+          Start-Sleep -Milliseconds 300
+          try { $p.Refresh(); if (-not $p.HasExited -and $p.MainWindowHandle -ne 0) { [void]$p.CloseMainWindow() } } catch {}
+        } elseif ($p.MainWindowHandle -ne 0) {
+          [void]$p.CloseMainWindow(); $done = $true
+        }
+        if ($done) { [void]$closed.Add($id) }
       }
     }
-    Out-Json @{ closed = $closed }
+    Out-Json @{ closed = @($closed) }
   }
   'screenshot' {
     $e = Pick-Window; $h = [IntPtr]$e.element.Current.NativeWindowHandle
+    if ([HdcInput]::IsIconic($h)) { Fail 'The window is minimized; restore or focus it before taking a screenshot.' }
     $rect = New-Object HdcInput+RECT; [void][HdcInput]::GetWindowRect($h, [ref]$rect)
     $w = $rect.Right - $rect.Left; $hgt = $rect.Bottom - $rect.Top
     if ($w -le 0 -or $hgt -le 0) { Fail 'The window has no size (it may be minimized).' }
     $bmp = New-Object System.Drawing.Bitmap $w, $hgt; $g = [System.Drawing.Graphics]::FromImage($bmp); $dc = $g.GetHdc()
     [void][HdcInput]::PrintWindow($h, $dc, 2); $g.ReleaseHdc($dc); $g.Dispose()
     $ms = New-Object System.IO.MemoryStream; $bmp.Save($ms, [System.Drawing.Imaging.ImageFormat]::Png); $bmp.Dispose()
-    Out-Json @{ png = [Convert]::ToBase64String($ms.ToArray()); window = (Describe-Window $e) }
+    $b64 = [Convert]::ToBase64String($ms.ToArray()); $ms.Dispose()
+    Out-Json @{ png = $b64; window = (Describe-Window $e) }
   }
   default { Fail ('Unknown operation ' + $req.op) }
 }
@@ -228,14 +337,41 @@ import json, os, sys, time
 req = json.loads(os.environ['HDC_REQ'])
 def out(value):
     print(json.dumps(value)); sys.exit(0)
+op = req.get('op')
+if op == 'bus_names':
+    want = set(int(p) for p in (req.get('pids') or []))
+    owned = []
+    try:
+        import gi
+        from gi.repository import Gio, GLib
+        bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
+        names = bus.call_sync('org.freedesktop.DBus', '/org/freedesktop/DBus', 'org.freedesktop.DBus', 'ListNames', None, None, Gio.DBusCallFlags.NONE, 3000, None).unpack()[0]
+        for name in names:
+            if name.startswith(':') or '.' not in name or name.startswith('org.freedesktop.'): continue
+            try:
+                pid = bus.call_sync('org.freedesktop.DBus', '/org/freedesktop/DBus', 'org.freedesktop.DBus', 'GetConnectionUnixProcessID', GLib.Variant('(s)', (name,)), None, Gio.DBusCallFlags.NONE, 1000, None).unpack()[0]
+                if pid in want: owned.append(name)
+            except Exception: pass
+    except Exception as error:
+        out({'error': str(error)})
+    out({'names': owned})
 try:
     import gi
     gi.require_version('Atspi', '2.0')
     from gi.repository import Atspi
 except Exception as error:
     out({'error': 'AT-SPI is not available: %s. Install python3-gi and gir1.2-atspi-2.0.' % error})
+try: Atspi.set_timeout(800, 15000)
+except Exception: pass
 pids = set(req.get('pids') or [])
+only_pids = set(int(p) for p in req['only_pids']) if req.get('only_pids') is not None else None
 names = set(n.lower() for n in (req.get('names') or []))
+flatpak_id = (req.get('flatpak') or '').lower()
+flatpak_names = set()
+if flatpak_id:
+    flatpak_names.add(flatpak_id)
+    flatpak_names.add(flatpak_id.split('.')[-1])
+    if req.get('appName'): flatpak_names.add(str(req['appName']).lower())
 WINDOW_ROLES = ('frame', 'window', 'dialog', 'alert', 'file chooser')
 def apps():
     desktop = Atspi.get_desktop(0)
@@ -243,7 +379,12 @@ def apps():
         a = desktop.get_child_at_index(i)
         if a is None: continue
         try:
-            if a.get_process_id() in pids or (a.get_name() or '').lower() in names: yield a
+            apid = a.get_process_id()
+            aname = (a.get_name() or '').lower()
+            if only_pids is not None:
+                if apid in only_pids: yield a
+                continue
+            if apid in pids or aname in names or (flatpak_names and aname in flatpak_names): yield a
         except Exception: pass
 def states(node):
     try: s = node.get_state_set()
@@ -256,14 +397,43 @@ def states(node):
     return found
 def extents(node):
     try:
-        e = node.get_extents(Atspi.CoordType.SCREEN)
+        comp = node.get_component_iface()
+        e = Atspi.Component.get_extents(comp, Atspi.CoordType.SCREEN) if comp is not None else node.get_extents(Atspi.CoordType.SCREEN)
         return e.x, e.y, e.width, e.height
     except Exception: return 0, 0, 0, 0
+def window_title(w):
+    try: t = (w.get_name() or '').strip()
+    except Exception: t = ''
+    if t: return t
+    stack = [(w, 0)]
+    seen = 0
+    while stack and seen < 40:
+        node, depth = stack.pop()
+        seen += 1
+        try:
+            role = node.get_role_name()
+            if role == 'label':
+                txt = (node.get_name() or '').strip()
+                if txt and 'hidden' not in states(node): return txt
+        except Exception: pass
+        if depth >= 5: continue
+        try: count = min(node.get_child_count(), 20)
+        except Exception: count = 0
+        kids = []
+        for i in range(count):
+            try: k = node.get_child_at_index(i)
+            except Exception: k = None
+            if k is not None: kids.append(k)
+        for k in reversed(kids): stack.append((k, depth + 1))
+    return ''
 def windows():
     found = []
     for a in apps():
-        for i in range(a.get_child_count()):
-            w = a.get_child_at_index(i)
+        try: count = a.get_child_count()
+        except Exception: count = 0
+        for i in range(count):
+            try: w = a.get_child_at_index(i)
+            except Exception: w = None
             if w is None: continue
             try: role = w.get_role_name()
             except Exception: continue
@@ -272,15 +442,15 @@ def windows():
 def describe(w, a):
     x, y, width, height = extents(w)
     st = states(w)
-    return {'title': w.get_name() or '', 'role': w.get_role_name(), 'pid': a.get_process_id(), 'x': x, 'y': y, 'width': width, 'height': height, 'focused': 'active' in st}
+    return {'title': window_title(w), 'role': w.get_role_name(), 'pid': a.get_process_id(), 'x': x, 'y': y, 'width': width, 'height': height, 'focused': 'active' in st}
 def pick():
     all_windows = windows()
     if not all_windows: out({'error': 'The app has no open window. Start it with the launch tool first.'})
     want = req.get('window')
     if want:
         for w, a in all_windows:
-            if str(want).lower() in (w.get_name() or '').lower(): return w, a
-        out({'error': "No window of the app matches '%s'. Its windows: %s" % (want, ' | '.join(w.get_name() or '' for w, _ in all_windows))})
+            if str(want).lower() in window_title(w).lower(): return w, a
+        out({'error': "No window of the app matches '%s'. Its windows: %s" % (want, ' | '.join(window_title(w) for w, _ in all_windows))})
     for w, a in all_windows:
         if 'active' in states(w): return w, a
     return all_windows[0]
@@ -288,12 +458,12 @@ def value_of(node):
     try:
         text = node.get_text_iface()
         if text is not None:
-            n = text.get_character_count()
-            if n: return text.get_text(0, min(n, 60))
+            n = Atspi.Text.get_character_count(text)
+            if n > 0: return Atspi.Text.get_text(text, 0, min(n, 60))
     except Exception: pass
     try:
         v = node.get_value_iface()
-        if v is not None: return str(v.get_current_value())
+        if v is not None: return str(Atspi.Value.get_current_value(v))
     except Exception: pass
     return ''
 def walk(root, max_depth, limit):
@@ -322,10 +492,10 @@ def line(node, index, depth):
     try: role = node.get_role_name()
     except Exception: role = '?'
     parts = ['[%d]' % index, '  ' * depth + role]
-    name = (node.get_name() or '').replace('\n', ' ')
+    name = (node.get_name() or '').replace('\n', ' ').replace('\r', ' ').strip()
     if name: parts.append('"%s"' % name[:80])
     value = value_of(node)
-    if value and value != name: parts.append('value="%s"' % value.replace('\n', ' ')[:60])
+    if value and value != name: parts.append('value="%s"' % value.replace('\n', ' ').replace('\r', ' ')[:60])
     parts.extend(states(node))
     x, y, width, height = extents(node)
     if width > 0 and height > 0 and not RELATIVE[0]: parts.append('at %d,%d' % (x + width // 2, y + height // 2))
@@ -335,26 +505,27 @@ def target(w):
     if req.get('index') is not None:
         i = int(req['index'])
         if i < 0 or i >= len(nodes): out({'error': 'No control [%d]; read the window again with ui_tree.' % i})
-        return nodes[i][0]
+        return nodes[i][0], i
     name = (req.get('name') or '').lower(); role = (req.get('role') or '').lower()
-    best, score = None, 0
-    for node, _ in nodes:
+    best, best_idx, score = None, 0, 0
+    for idx, (node, _) in enumerate(nodes):
         try: n = (node.get_name() or '').lower(); r = node.get_role_name()
         except Exception: continue
         if role and role not in r: continue
         s = 3 if n == name else (2 if n.replace('_', '') == name else (1 if name and name in n else 0))
-        if s > score: best, score = node, s
+        if s > score: best, best_idx, score = node, idx, s
     if best is None: out({'error': "No control named '%s' in the window. Read it with ui_tree and pass index." % req.get('name')})
-    return best
+    return best, best_idx
 def do_action(node, wanted):
     try: action = node.get_action_iface()
     except Exception: action = None
     if action is None: return False
-    for i in range(action.get_n_actions()):
-        if action.get_action_name(i) in wanted:
-            action.do_action(i); return True
-    if action.get_n_actions() > 0 and 'any' in wanted:
-        action.do_action(0); return True
+    n = Atspi.Action.get_n_actions(action)
+    for i in range(n):
+        if Atspi.Action.get_action_name(action, i) in wanted:
+            Atspi.Action.do_action(action, i); return True
+    if n > 0 and 'any' in wanted:
+        Atspi.Action.do_action(action, 0); return True
     return False
 def click(node, button, count):
     x, y, width, height = extents(node)
@@ -362,24 +533,49 @@ def click(node, button, count):
     if RELATIVE[0]: out({'error': 'This window does not know its position on screen (a Wayland window), so it cannot be clicked by position; use invoke, set_value, focus or keys.'})
     kind = {1: 'b1c', 3: 'b3c'}.get(button, 'b1c') if count == 1 else 'b1d'
     Atspi.generate_mouse_event(x + width // 2, y + height // 2, kind)
-KEYSYMS = {'enter': 0xff0d, 'return': 0xff0d, 'tab': 0xff09, 'escape': 0xff1b, 'esc': 0xff1b, 'backspace': 0xff08, 'delete': 0xffff, 'del': 0xffff, 'home': 0xff50, 'end': 0xff57, 'pageup': 0xff55, 'pagedown': 0xff56, 'left': 0xff51, 'up': 0xff52, 'right': 0xff53, 'down': 0xff54, 'space': 0x20, 'insert': 0xff63, 'ctrl': 0xffe3, 'control': 0xffe3, 'shift': 0xffe1, 'alt': 0xffe9, 'super': 0xffeb, 'win': 0xffeb, 'meta': 0xffeb}
+KEYSYMS = {'enter': 0xff0d, 'return': 0xff0d, 'tab': 0xff09, 'escape': 0xff1b, 'esc': 0xff1b, 'backspace': 0xff08, 'delete': 0xffff, 'del': 0xffff, 'home': 0xff50, 'end': 0xff57, 'pageup': 0xff55, 'pagedown': 0xff56, 'left': 0xff51, 'up': 0xff52, 'right': 0xff53, 'down': 0xff54, 'space': 0x20, 'insert': 0xff63, 'plus': 0x2b, 'ctrl': 0xffe3, 'control': 0xffe3, 'shift': 0xffe1, 'alt': 0xffe9, 'super': 0xffeb, 'win': 0xffeb, 'meta': 0xffeb}
 for n in range(1, 13): KEYSYMS['f%d' % n] = 0xffbd + n
+MODS = {'ctrl', 'control', 'shift', 'alt', 'super', 'win', 'meta'}
 def keysym(name):
-    name = name.lower()
-    if name in KEYSYMS: return KEYSYMS[name]
-    if len(name) == 1: return ord(name)
+    low = name.lower()
+    if low in KEYSYMS: return KEYSYMS[low]
+    if len(name) == 1:
+        cp = ord(name)
+        return cp if 0x20 <= cp <= 0x7e else (0x01000000 | cp)
     out({'error': 'Unknown key %s' % name})
+def parse_chord(chord):
+    mods = []
+    rest = chord
+    while True:
+        at = rest.find('+')
+        if at <= 0: break
+        head = rest[:at].lower()
+        if head in MODS and len(rest) > at + 1:
+            mods.append(keysym(head))
+            rest = rest[at + 1:]
+        else:
+            break
+    if not rest: out({'error': 'Empty key in chord %s' % chord})
+    return mods, keysym(rest)
 def send_keys(spec):
     for chord in spec.split():
-        parts = [keysym(p) for p in chord.split('+') if p]
-        mods, key = parts[:-1], parts[-1]
-        for m in mods: Atspi.generate_keyboard_event(m, None, Atspi.KeySynthType.SYM | Atspi.KeySynthType.PRESS)
-        Atspi.generate_keyboard_event(key, None, Atspi.KeySynthType.SYM | Atspi.KeySynthType.PRESSRELEASE)
-        for m in reversed(mods): Atspi.generate_keyboard_event(m, None, Atspi.KeySynthType.SYM | Atspi.KeySynthType.RELEASE)
+        mods, key = parse_chord(chord)
+        pressed = []
+        try:
+            for m in mods:
+                Atspi.generate_keyboard_event(m, None, Atspi.KeySynthType.SYM | Atspi.KeySynthType.PRESS)
+                pressed.append(m)
+            Atspi.generate_keyboard_event(key, None, Atspi.KeySynthType.SYM | Atspi.KeySynthType.PRESSRELEASE)
+        finally:
+            for m in reversed(pressed):
+                try: Atspi.generate_keyboard_event(m, None, Atspi.KeySynthType.SYM | Atspi.KeySynthType.RELEASE)
+                except Exception: pass
         time.sleep(0.05)
-op = req.get('op')
 if op == 'windows':
     out({'windows': [describe(w, a) for w, a in windows()]})
+if op == 'pick':
+    w, a = pick()
+    out({'window': describe(w, a)})
 if op == 'tree':
     w, a = pick()
     mark_relative(w)
@@ -388,7 +584,7 @@ if op == 'tree':
 if op == 'act':
     w, a = pick()
     mark_relative(w)
-    node = target(w)
+    node, target_index = target(w)
     action = req.get('action'); done = action
     if action == 'invoke':
         if not do_action(node, ('click', 'press', 'activate', 'jump', 'toggle', 'any')): click(node, 1, 1); done = 'click (no accessible action)'
@@ -396,33 +592,46 @@ if op == 'act':
         names_for = {'toggle': ('toggle', 'click', 'press', 'activate'), 'select': ('select', 'click', 'activate', 'press'), 'expand': ('expand or contract', 'expand', 'activate', 'click'), 'collapse': ('expand or contract', 'collapse', 'activate', 'click')}
         if not do_action(node, names_for[action]): out({'error': 'The control has no %s action.' % action})
     elif action == 'set_value':
-        value = str(req.get('value') or '')
+        value = '' if req.get('value') is None else str(req.get('value'))
         try: editable = node.get_editable_text_iface()
         except Exception: editable = None
-        if editable is not None: editable.set_text_contents(value)
+        if editable is not None: Atspi.EditableText.set_text_contents(editable, value)
         else:
-            try: node.get_value_iface().set_current_value(float(value))
+            try: Atspi.Value.set_current_value(node.get_value_iface(), float(value))
             except Exception: out({'error': 'The control takes no value.'})
     elif action == 'focus':
-        try: node.get_component_iface().grab_focus()
+        try: Atspi.Component.grab_focus(node.get_component_iface())
         except Exception: out({'error': 'The control cannot take focus.'})
     elif action == 'click': click(node, 1, 1)
     elif action == 'double_click': click(node, 1, 2)
     elif action == 'right_click': click(node, 3, 1)
     else: out({'error': 'Unknown action %s' % action})
     time.sleep(0.25)
-    try: shown = line(node, 0, 0)
+    try: shown = line(node, target_index, 0)
     except Exception: shown = '(the control is gone)'
     out({'done': done, 'control': shown})
 if op == 'keys':
     w, a = pick()
-    try: w.get_component_iface().grab_focus()
+    try: Atspi.Component.grab_focus(w.get_component_iface())
     except Exception: pass
     if req.get('text') is not None and req.get('paste') is not None:
         Atspi.generate_keyboard_event(0, req['text'], Atspi.KeySynthType.STRING)
     else:
         send_keys(req.get('keys') or '')
     out({'done': 'sent', 'window': describe(w, a)})
+if op == 'close_button':
+    closed = []
+    for w, a in windows():
+        apid = a.get_process_id()
+        for node, _ in walk(w, 25, 300):
+            try:
+                role = node.get_role_name()
+                n = (node.get_name() or '').strip().lower()
+                if role in ('button', 'push button') and n == 'close' and 'hidden' not in states(node):
+                    if do_action(node, ('click', 'press', 'activate', 'any')):
+                        closed.append(apid); break
+            except Exception: pass
+    out({'closed': closed})
 out({'error': 'Unknown operation %s' % op})
 `
 
@@ -431,9 +640,12 @@ out({'error': 'Unknown operation %s' % op})
  * message per line), and offers the tools the profile supports.
  */
 export const APP_SERVER_SOURCE = String.raw`// Hack Dev Code App Control MCP server. Generated: do not edit; reconnecting the app writes it again.
+import { AsyncLocalStorage } from 'node:async_hooks'
 import { spawn } from 'node:child_process'
-import { readFileSync, existsSync, appendFileSync, writeFileSync, readdirSync } from 'node:fs'
-import { dirname, join, basename } from 'node:path'
+import { randomBytes } from 'node:crypto'
+import { readFileSync, existsSync, appendFileSync, writeFileSync, unlinkSync, readdirSync, readlinkSync, realpathSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { dirname, join, basename, isAbsolute } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { createInterface } from 'node:readline'
 
@@ -443,18 +655,56 @@ const UI = JSON.parse(readFileSync(join(HERE, 'ui.json'), 'utf8'))
 const WIN = process.platform === 'win32'
 const APP = PROFILE.app
 const EXE = APP.executable
+const REAL_EXE = (() => { if (!EXE) return ''; try { return realpathSync(EXE) } catch { return EXE } })()
 const MAX_TEXT = 40000
 const PLAYBOOK = join(HERE, 'PLAYBOOK.md')
+let TEMP_WIN_UI = null
 /** Processes launch started in this session: the only ones close touches without a pid or all. */
 const LAUNCHED = new Set()
+/** Active helper/CLI child PIDs per JSON-RPC request id, stopped on cancellation or server shutdown. */
+const ACTIVE_BY_REQ = new Map()
+const ACTIVE_ALL = new Set()
+const REQ_STORAGE = new AsyncLocalStorage()
+let IN_FLIGHT = 0
+let CLOSING = false
+
+/** Generic shells/interpreters/wrappers that must never be matched by bare process name across the OS. */
+const GENERIC_RUNTIMES = new Set([
+  'flatpak', 'sh', 'bash', 'dash', 'zsh', 'python', 'python3', 'pythonw', 'node', 'java', 'javaw',
+  'cmd', 'powershell', 'pwsh', 'env', 'explorer', 'pkexec', 'sudo', 'doas', 'exec-in-shell',
+  'x-terminal-emulator', 'gnome-terminal', 'xfce4-terminal', 'konsole', 'xterm', 'qterminal',
+])
+
+function childEnv(extra) {
+  const env = {}
+  for (const key of Object.keys(process.env)) {
+    if (key.toUpperCase() === 'ELECTRON_RUN_AS_NODE') continue
+    if (process.env[key] !== undefined) env[key] = process.env[key]
+  }
+  if (extra) {
+    for (const key of Object.keys(extra)) {
+      if (extra[key] === undefined) delete env[key]
+      else env[key] = extra[key]
+    }
+  }
+  return env
+}
 
 function clip(text, max) {
   if (text.length <= max) return text
   return text.slice(0, max) + '\n[... ' + (text.length - max) + ' more characters cut; narrow the command to see them]'
 }
 
+function normalizeText(text) {
+  return text.replace(/\r\n/g, '\n').replace(/\r/g, '\n')
+}
+
 function quoteForCmd(arg) {
-  return /^[\w.:\\/=-]+$/.test(arg) ? arg : '"' + arg.replace(/"/g, '""') + '"'
+  const value = String(arg)
+  if (/[\r\n\0]/.test(value)) throw new Error('Arguments to Windows .cmd/.bat scripts cannot contain newlines or NUL bytes.')
+  if (value === '') return '""'
+  if (/^[\w.:\\/-]+$/.test(value)) return value
+  return '"' + value.replace(/(\\*)"/g, '$1$1""').replace(/(\\*)(%)/g, '$1$1"^%"').replace(/(\\+)$/, '$1$1') + '"'
 }
 
 function stopTree(pid) {
@@ -463,35 +713,89 @@ function stopTree(pid) {
   try { process.kill(-pid, 'SIGKILL') } catch { try { process.kill(pid, 'SIGKILL') } catch {} }
 }
 
+async function stopTreeWait(pid) {
+  if (pid === undefined) return
+  if (WIN) {
+    const killed = await run(['taskkill', '/T', '/F', '/PID', String(pid)], { timeoutMs: 10000 })
+    if (killed.code !== 0) {
+      try { process.kill(pid, 'SIGKILL') } catch {}
+    }
+    return
+  }
+  try { process.kill(-pid, 'SIGKILL') } catch { try { process.kill(pid, 'SIGKILL') } catch {} }
+}
+
+function trackChild(reqId, pid) {
+  if (pid === undefined) return () => {}
+  ACTIVE_ALL.add(pid)
+  if (reqId !== null && reqId !== undefined) {
+    let set = ACTIVE_BY_REQ.get(reqId)
+    if (!set) { set = new Set(); ACTIVE_BY_REQ.set(reqId, set) }
+    set.add(pid)
+  }
+  return () => {
+    ACTIVE_ALL.delete(pid)
+    if (reqId !== null && reqId !== undefined) {
+      const set = ACTIVE_BY_REQ.get(reqId)
+      if (set) { set.delete(pid); if (set.size === 0) ACTIVE_BY_REQ.delete(reqId) }
+    }
+  }
+}
+
 function run(argv, options) {
   options = options || {}
+  const reqId = options.requestId !== undefined ? options.requestId : REQ_STORAGE.getStore()
   return new Promise((resolve) => {
     const started = Date.now()
     const command = argv[0]
     const args = argv.slice(1)
     const script = WIN && /\.(cmd|bat)$/i.test(command)
-    const spawnOptions = { cwd: options.cwd, env: options.env || process.env, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] }
+    const maxStdout = options.maxStdout || (4 * MAX_TEXT)
+    const spawnOptions = { cwd: options.cwd, env: childEnv(options.env), windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] }
     let child
     try {
       child = script
         ? spawn(process.env.ComSpec || 'cmd.exe', ['/d', '/s', '/c', '"' + [command].concat(args).map(quoteForCmd).join(' ') + '"'], Object.assign(spawnOptions, { windowsVerbatimArguments: true }))
         : spawn(command, args, Object.assign(spawnOptions, { detached: !WIN }))
     } catch (error) {
-      resolve({ stdout: '', stderr: String(error && error.message || error), code: null, timedOut: false, ms: 0 })
+      resolve({ stdout: '', stdoutBuffer: Buffer.alloc(0), stderr: String(error && error.message || error), code: null, timedOut: false, ms: 0 })
       return
     }
+    const untrack = trackChild(reqId, child.pid)
     let stdout = ''
+    const chunks = []
+    let bytes = 0
     let stderr = ''
     let timedOut = false
     let done = false
+    let killFallback = null
     const finish = (code) => {
       if (done) return
       done = true
       clearTimeout(timer)
-      resolve({ stdout, stderr, code, timedOut, ms: Date.now() - started })
+      if (killFallback !== null) clearTimeout(killFallback)
+      untrack()
+      resolve({ stdout, stdoutBuffer: options.binary ? Buffer.concat(chunks) : Buffer.alloc(0), stderr, code, timedOut, ms: Date.now() - started })
     }
-    const timer = setTimeout(() => { timedOut = true; stopTree(child.pid); setTimeout(() => finish(null), 1000) }, options.timeoutMs || 60000)
-    child.stdout.setEncoding('utf8').on('data', (chunk) => { if (stdout.length < 4 * MAX_TEXT) stdout += chunk })
+    const timer = setTimeout(() => {
+      timedOut = true
+      stopTree(child.pid)
+      killFallback = setTimeout(() => finish(null), 1000)
+      if (killFallback.unref) killFallback.unref()
+    }, options.timeoutMs || 60000)
+    if (options.binary) {
+      child.stdout.on('data', (chunk) => {
+        if (bytes < maxStdout) {
+          const take = bytes + chunk.length <= maxStdout ? chunk : chunk.subarray(0, maxStdout - bytes)
+          chunks.push(take)
+          bytes += take.length
+        }
+      })
+    } else {
+      child.stdout.setEncoding('utf8').on('data', (chunk) => {
+        if (stdout.length < maxStdout) stdout += chunk.slice(0, maxStdout - stdout.length)
+      })
+    }
     child.stderr.setEncoding('utf8').on('data', (chunk) => { if (stderr.length < 4 * MAX_TEXT) stderr += chunk })
     child.on('error', (error) => { stderr += error.message; finish(null) })
     child.on('close', (code) => finish(code))
@@ -502,51 +806,140 @@ function run(argv, options) {
 
 function exeNames() {
   const names = []
-  if (EXE) names.push(basename(EXE).replace(/\.exe$/i, '').toLowerCase())
-  for (const cli of PROFILE.clis) names.push(basename(cli.command[0]).replace(/\.(exe|cmd|bat|com)$/i, '').toLowerCase())
+  const take = (file) => {
+    const stem = basename(file).replace(/\.(exe|cmd|bat|com)$/i, '').toLowerCase()
+    if (stem && !GENERIC_RUNTIMES.has(stem)) names.push(stem)
+  }
+  if (EXE) take(EXE)
+  for (const cli of PROFILE.clis) if (cli.command && cli.command[0]) take(cli.command[0])
   return Array.from(new Set(names))
 }
 
 function linuxPids() {
   const pids = []
   const names = exeNames()
+  const exeStem = EXE ? basename(EXE).toLowerCase() : ''
+  const exactExeMatch = EXE && !GENERIC_RUNTIMES.has(exeStem)
   for (const name of readdirSync('/proc')) {
     if (!/^\d+$/.test(name)) continue
     try {
       const argv = readFileSync('/proc/' + name + '/cmdline', 'utf8').split('\0')
       const program = argv[0] || ''
-      if ((EXE && (program === EXE || argv[1] === EXE)) || names.includes(basename(program).toLowerCase())) pids.push(Number(name))
+      const firstToken = program.split(/\s+/)[0] || ''
+      const progBase = basename(firstToken).toLowerCase()
+      let matched = false
+      if (exactExeMatch && (program === EXE || firstToken === EXE || argv[1] === EXE)) matched = true
+      if (!matched && names.includes(progBase)) matched = true
+      if (!matched) {
+        try {
+          const real = readlinkSync('/proc/' + name + '/exe')
+          const realBase = basename(real).toLowerCase()
+          if ((exactExeMatch && real === REAL_EXE) || names.includes(realBase)) matched = true
+        } catch {}
+      }
+      if (!matched) {
+        try {
+          const comm = readFileSync('/proc/' + name + '/comm', 'utf8').trim().toLowerCase()
+          if (comm && names.includes(comm)) matched = true
+        } catch {}
+      }
+      if (matched) pids.push(Number(name))
     } catch {}
   }
   if (APP.kind === 'flatpak' && APP.packageId) {
     for (const name of readdirSync('/proc')) {
       if (!/^\d+$/.test(name)) continue
-      try { if (readFileSync('/proc/' + name + '/cmdline', 'utf8').includes(APP.packageId)) pids.push(Number(name)) } catch {}
+      try {
+        const info = readFileSync('/proc/' + name + '/root/.flatpak-info', 'utf8')
+        if (info.includes('name=' + APP.packageId)) { pids.push(Number(name)); continue }
+      } catch {}
+      try {
+        const raw = readFileSync('/proc/' + name + '/cmdline', 'utf8')
+        if (raw.includes(APP.packageId) && !raw.includes('server.mjs')) pids.push(Number(name))
+      } catch {}
     }
   }
   return Array.from(new Set(pids)).filter(pid => pid !== process.pid)
 }
 
+function windowsUiScriptPath() {
+  const local = join(HERE, 'ui.ps1')
+  try {
+    if (existsSync(local) && readFileSync(local, 'utf8').replace(/^\ufeff/, '') === UI.windows) return local
+  } catch {}
+  if (TEMP_WIN_UI && existsSync(TEMP_WIN_UI)) return TEMP_WIN_UI
+  TEMP_WIN_UI = join(tmpdir(), 'hdc-ui-' + process.pid + '-' + randomBytes(6).toString('hex') + '.ps1')
+  writeFileSync(TEMP_WIN_UI, '\ufeff' + UI.windows, { encoding: 'utf8', mode: 0o600 })
+  return TEMP_WIN_UI
+}
+
+function cleanupTempFiles() {
+  if (TEMP_WIN_UI) {
+    try { unlinkSync(TEMP_WIN_UI) } catch {}
+    TEMP_WIN_UI = null
+  }
+}
+
 async function ui(request, timeoutMs) {
-  const payload = Object.assign({ exe: EXE || '', names: exeNames(), depth: 25, max: 400 }, request)
+  const payload = Object.assign({
+    exe: EXE || '', names: exeNames(), depth: 25, max: 400,
+    flatpak: APP.kind === 'flatpak' ? (APP.packageId || '') : '',
+    appName: PROFILE.name,
+  }, request)
   let result
   if (WIN) {
-    result = await run(['powershell.exe', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', Buffer.from(UI.windows, 'utf16le').toString('base64')], {
-      timeoutMs: timeoutMs || 45000, env: Object.assign({}, process.env, { HDC_REQ: JSON.stringify(payload) }),
+    // Run via -File (never -EncodedCommand) so scripts stay under CreateProcess's 32 KiB limit and stderr is plain text.
+    result = await run(['powershell.exe', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', windowsUiScriptPath()], {
+      timeoutMs: timeoutMs || 45000, maxStdout: 16 * 1024 * 1024, env: { HDC_REQ: JSON.stringify(payload) },
     })
   } else {
     payload.pids = linuxPids()
-    result = await run(['python3', '-c', UI.linux], { timeoutMs: timeoutMs || 45000, env: Object.assign({}, process.env, { HDC_REQ: JSON.stringify(payload) }) })
+    result = await run(['python3', '-c', UI.linux], {
+      timeoutMs: timeoutMs || 45000, maxStdout: 16 * 1024 * 1024, env: { HDC_REQ: JSON.stringify(payload) },
+    })
   }
-  const text = result.stdout.trim().split('\n').filter(line => line.startsWith('{')).pop()
-  if (!text) throw new Error('The window backend gave no answer' + (result.timedOut ? ' in time' : '') + ': ' + clip((result.stderr || result.stdout).trim(), 1500))
+  const text = result.stdout.trim().split(/\r?\n/).filter(line => line.startsWith('{')).pop()
+  if (!text) throw new Error('The window backend gave no answer' + (result.timedOut ? ' in time' : '') + ': ' + clip(normalizeText(result.stderr || result.stdout).trim(), 1500))
   const answer = JSON.parse(text)
   if (answer.error) throw new Error(answer.error)
   return answer
 }
 
-function cliOf(name) {
+async function wmctrlWindows(pids) {
+  if (WIN || pids.length === 0) return []
+  const listed = await run(['wmctrl', '-lp'], { timeoutMs: 5000 })
+  if (listed.code !== 0) return []
+  const found = []
+  for (const raw of listed.stdout.split('\n')) {
+    const line = raw.trim()
+    if (!line) continue
+    const cols = line.split(/\s+/)
+    if (cols.length < 4) continue
+    const pid = Number(cols[2])
+    if (!pids.includes(pid)) continue
+    found.push({ handle: cols[0], title: cols.slice(4).join(' '), pid, x: 0, y: 0, width: 0, height: 0, focused: false })
+  }
+  return found
+}
+
+async function listWindows(timeoutMs) {
+  let windows = []
+  let err = null
+  try { windows = (await ui({ op: 'windows' }, timeoutMs)).windows } catch (error) { err = error }
+  if (!WIN && windows.length === 0) {
+    const fallback = await wmctrlWindows(linuxPids())
+    if (fallback.length > 0) return fallback
+  }
+  if (err && windows.length === 0) throw err
+  return windows
+}
+
+function cliOf(name, forHelp) {
   if (PROFILE.clis.length === 0) {
+    const winGui = WIN && (!PROFILE.binary || PROFILE.binary.subsystem !== 'console') && !(EXE && /\.(cmd|bat|com)$/i.test(EXE))
+    if (forHelp || winGui || APP.kind === 'store') {
+      throw new Error(PROFILE.name + ' has no command-line interface; use launch and the window tools instead.')
+    }
     if (EXE) return { command: [EXE], label: basename(EXE) }
     if (APP.kind === 'flatpak' && APP.packageId) return { command: ['flatpak', 'run', APP.packageId], label: APP.packageId }
     throw new Error('This app has no command line; use launch and the window tools.')
@@ -558,32 +951,40 @@ function cliOf(name) {
 }
 
 function formatRun(result, argv) {
+  const out = normalizeText(result.stdout)
+  const err = normalizeText(result.stderr)
   const parts = ['$ ' + argv.join(' '), 'exit code: ' + (result.timedOut ? 'stopped at the time limit' : result.code) + ' (' + result.ms + ' ms)']
-  if (result.stdout.trim()) parts.push('stdout:\n' + clip(result.stdout.replace(/\s+$/, ''), MAX_TEXT))
-  if (result.stderr.trim()) parts.push('stderr:\n' + clip(result.stderr.replace(/\s+$/, ''), MAX_TEXT / 2))
+  if (out.trim()) parts.push('stdout:\n' + clip(out.replace(/\s+$/, ''), MAX_TEXT))
+  if (err.trim()) parts.push('stderr:\n' + clip(err.replace(/\s+$/, ''), MAX_TEXT / 2))
   return parts.join('\n')
 }
 
-async function waitForWindow(seconds) {
-  const deadline = Date.now() + seconds * 1000
-  let last = []
-  while (Date.now() < deadline) {
-    try { last = (await ui({ op: 'windows' }, 30000)).windows } catch { last = [] }
-    if (last.length > 0) return last
-    await new Promise(resolve => setTimeout(resolve, 700))
-  }
-  return last
-}
-
 function sendKeysFor(spec) {
-  const special = { enter: '{ENTER}', return: '{ENTER}', tab: '{TAB}', escape: '{ESC}', esc: '{ESC}', backspace: '{BACKSPACE}', delete: '{DELETE}', del: '{DELETE}', home: '{HOME}', end: '{END}', pageup: '{PGUP}', pagedown: '{PGDN}', left: '{LEFT}', right: '{RIGHT}', up: '{UP}', down: '{DOWN}', space: ' ', insert: '{INSERT}' }
+  const special = { enter: '{ENTER}', return: '{ENTER}', tab: '{TAB}', escape: '{ESC}', esc: '{ESC}', backspace: '{BACKSPACE}', delete: '{DELETE}', del: '{DELETE}', home: '{HOME}', end: '{END}', pageup: '{PGUP}', pagedown: '{PGDN}', left: '{LEFT}', up: '{UP}', right: '{RIGHT}', down: '{DOWN}', space: ' ', insert: '{INSERT}', plus: '{+}' }
   for (let n = 1; n <= 12; n++) special['f' + n] = '{F' + n + '}'
+  const mods = { ctrl: '^', control: '^', alt: '%', shift: '+' }
   return spec.split(/\s+/).filter(Boolean).map((chord) => {
-    const parts = chord.toLowerCase().split('+')
-    const key = parts.pop()
+    let rest = chord
     let prefix = ''
-    for (const mod of parts) prefix += mod === 'ctrl' || mod === 'control' ? '^' : mod === 'alt' ? '%' : mod === 'shift' ? '+' : ''
-    const body = special[key] || (key.length === 1 ? ('+^%~(){}[]'.includes(key) ? '{' + key + '}' : key) : '{' + key.toUpperCase() + '}')
+    while (true) {
+      const at = rest.indexOf('+')
+      if (at <= 0) break
+      const head = rest.slice(0, at).toLowerCase()
+      if (head === 'win' || head === 'super' || head === 'meta') {
+        throw new Error('Windows keys does not support the Win/Super modifier; use Ctrl/Alt/Shift shortcuts or ui_act instead.')
+      }
+      if (mods[head] && rest.length > at + 1) {
+        prefix += mods[head]
+        rest = rest.slice(at + 1)
+      } else {
+        break
+      }
+    }
+    const low = rest.toLowerCase()
+    if (low === 'win' || low === 'super' || low === 'meta') {
+      throw new Error('Windows keys does not support the Win/Super key; use Ctrl/Alt/Shift shortcuts or ui_act instead.')
+    }
+    const body = special[low] || (rest.length === 1 ? ('+^%~(){}[]'.includes(rest) ? '{' + rest + '}' : low) : '{' + low.toUpperCase() + '}')
     return prefix + body
   }).join('')
 }
@@ -636,15 +1037,15 @@ function tool(name, description, properties, required, handler) {
 
 tool('info', 'Everything known about ' + PROFILE.name + ': its command line (commands and options), automation interfaces, file types, settings folders, window map, notes and the playbook of what worked before. Read it first.', {}, [], async () => infoText())
 
-tool('cli', 'Run ' + PROFILE.name + '\'s command line with arguments (no shell: pass each argument separately) and get its output and exit code. Prefer this over the window tools whenever the task can be done from the command line. ' + (PROFILE.clis.length ? 'Available: ' + commandsList() + '.' : 'This app answered no --help; arguments go to its program.'), {
+tool('cli', 'Run ' + PROFILE.name + '\'s command line with arguments (no shell: pass each argument separately) and get its output and exit code. Prefer this over the window tools whenever the task can be done from the command line. ' + (PROFILE.clis.length ? 'Available: ' + commandsList() + '.' : 'This app answered no --help; use launch and window tools for GUI apps.'), {
   args: { type: 'array', items: { type: 'string' }, description: 'Arguments after the program, such as ["status", "--short"].' },
   cli: { type: 'string', description: 'Which command line, by label, when the app has several (see info). Default: the first.' },
   cwd: { type: 'string', description: 'Working folder.' },
   stdin: { type: 'string', description: 'Text sent to its standard input.' },
   timeout_ms: { type: 'number', description: 'Time limit, default 120000, at most 1800000.' },
 }, ['args'], async (input) => {
-  const cli = cliOf(input.cli)
-  const argv = cli.command.concat(input.args || [])
+  const cli = cliOf(input.cli, false)
+  const argv = cli.command.concat(Array.isArray(input.args) ? input.args.map(String) : [])
   const result = await run(argv, { cwd: input.cwd, input: input.stdin, timeoutMs: Math.min(Math.max(Number(input.timeout_ms) || 120000, 1000), 1800000) })
   return { text: formatRun(result, argv), isError: result.code !== 0 }
 })
@@ -653,16 +1054,20 @@ tool('help', 'Read the live help of ' + PROFILE.name + '\'s command line or of o
   command: { type: 'array', items: { type: 'string' }, description: 'Subcommand path; empty for the top level.' },
   cli: { type: 'string', description: 'Which command line, by label.' },
 }, [], async (input) => {
-  const cli = cliOf(input.cli)
-  const sub = input.command || []
+  const cli = cliOf(input.cli, true)
+  const sub = Array.isArray(input.command) ? input.command.map(String) : []
   // For a subcommand the short usage comes first: some tools (git on Windows) answer --help by opening a browser.
   const flags = sub.length > 0 ? Array.from(new Set(['-h', cli.helpFlag || '--help'])) : [cli.helpFlag || '--help']
-  let last
+  const headless = WIN ? null : { DISPLAY: undefined, WAYLAND_DISPLAY: undefined, DBUS_SESSION_BUS_ADDRESS: undefined, XDG_SESSION_TYPE: undefined, NO_AT_BRIDGE: '1' }
+  let last = { text: '', isError: true }
   for (const flag of flags) {
     const argv = cli.command.concat(sub, [flag])
-    const result = await run(argv, { timeoutMs: 20000 })
-    last = formatRun(result, argv)
-    if ((result.stdout + result.stderr).split('\n').filter(line => line.trim()).length >= 2) return last
+    const result = await run(argv, { timeoutMs: 20000, env: headless })
+    const combined = normalizeText(result.stdout + '\n' + result.stderr)
+    const lines = combined.split('\n').filter(line => line.trim())
+    const looksHelp = lines.length >= 2 && (/\busage\b|\boptions?\b|\bcommands?\b|\bsyntax\b/i.test(combined) || lines.filter(l => /^\s*(?:--?|\/)\w/.test(l)).length >= 2)
+    last = { text: formatRun(result, argv), isError: result.timedOut || (result.code !== 0 && !looksHelp) }
+    if (looksHelp || (result.code === 0 && lines.length >= 2)) return last
   }
   return last
 })
@@ -671,40 +1076,100 @@ tool('launch', 'Start ' + PROFILE.name + ', optionally with arguments or a file 
   args: { type: 'array', items: { type: 'string' }, description: 'Extra arguments, such as a file path or a switch.' },
   wait_seconds: { type: 'number', description: 'How long to wait for a window, default 20; 0 does not wait.' },
 }, [], async (input) => {
-  const argv = APP.launch.concat(input.args || [])
+  const argv = APP.launch.concat(Array.isArray(input.args) ? input.args.map(String) : [])
+  // A program that is gone fails at once, before the window listing that can take seconds.
+  if (isAbsolute(argv[0]) && !existsSync(argv[0])) {
+    throw new Error('Failed to start ' + argv[0] + ': the file does not exist. The app may have moved or been uninstalled; connect it again.')
+  }
   let before = []
-  try { before = (await ui({ op: 'windows' }, 30000)).windows.map(w => w.pid) } catch {}
-  const child = spawn(argv[0], argv.slice(1), { detached: true, stdio: 'ignore', windowsHide: false })
-  child.on('error', () => {})
+  const beforeHandles = new Set()
+  let beforeKnown = false
+  try {
+    const existing = await listWindows(30000)
+    before = existing.map(w => w.pid)
+    for (const w of existing) if (w.handle) beforeHandles.add(String(w.handle))
+    beforeKnown = true
+  } catch {}
+  let beforePids = []
+  let beforePidsKnown = false
+  if (WIN) {
+    try { beforePids = (await ui({ op: 'pids' }, 15000)).pids; beforePidsKnown = true } catch {}
+  } else {
+    beforePids = linuxPids()
+    beforePidsKnown = true
+  }
+  const env = childEnv(WIN ? null : { ACCESSIBILITY_ENABLED: '1', GNOME_ACCESSIBILITY: '1' })
+  const script = WIN && /\.(cmd|bat)$/i.test(argv[0])
+  let child
+  try {
+    child = script
+      ? spawn(process.env.ComSpec || 'cmd.exe', ['/d', '/s', '/c', '"' + argv.map(quoteForCmd).join(' ') + '"'], { detached: true, stdio: 'ignore', windowsHide: false, windowsVerbatimArguments: true, env })
+      : spawn(argv[0], argv.slice(1), { detached: true, stdio: 'ignore', windowsHide: false, env })
+  } catch (error) {
+    throw new Error('Failed to start ' + argv[0] + ': ' + String(error && error.message || error))
+  }
+  let spawnError = null
+  child.on('error', (error) => { spawnError = error })
   child.unref()
   if (child.pid !== undefined && APP.kind !== 'store') LAUNCHED.add(child.pid)
   const wait = input.wait_seconds === undefined ? 20 : Number(input.wait_seconds)
-  if (wait <= 0) return 'Started: ' + argv.join(' ')
-  const deadline = Date.now() + wait * 1000
+  if (wait <= 0) {
+    await new Promise(resolve => setTimeout(resolve, 100))
+    if (spawnError) throw new Error('Failed to start ' + argv[0] + ': ' + spawnError.message)
+    return 'Started: ' + argv.join(' ')
+  }
+  const started = Date.now()
+  const deadline = started + wait * 1000
+  const existingGrace = Math.min(wait * 1000, 3000)
+  let splashSeenAt = 0
   let windows = []
   while (Date.now() < deadline) {
-    try { windows = (await ui({ op: 'windows' }, 30000)).windows } catch { windows = [] }
-    // An app that was already open may show the new document in its existing window, so any window counts.
-    if (windows.some(w => !before.includes(w.pid)) || (windows.length > 0 && before.length > 0)) break
+    if (spawnError) throw new Error('Failed to start ' + argv[0] + ': ' + spawnError.message)
+    try { windows = await listWindows(30000) } catch { windows = [] }
+    const hasNew = windows.some(w => !before.includes(w.pid) || (w.handle && !beforeHandles.has(String(w.handle))))
+    if (hasNew) {
+      const onlySplash = windows.every(w => !w.title || /^Opening\s*[-—]/i.test(w.title))
+      if (onlySplash) {
+        if (splashSeenAt === 0) splashSeenAt = Date.now()
+        if (Date.now() - splashSeenAt < 4000 && Date.now() + 700 < deadline) {
+          await new Promise(resolve => setTimeout(resolve, 700))
+          continue
+        }
+      }
+      break
+    }
+    // If an instance was already open, wait briefly before concluding it reused the existing window.
+    if (windows.length > 0 && before.length > 0 && Date.now() - started >= existingGrace) break
     await new Promise(resolve => setTimeout(resolve, 700))
   }
-  for (const w of windows) if (!before.includes(w.pid)) LAUNCHED.add(w.pid)
+  if (spawnError) throw new Error('Failed to start ' + argv[0] + ': ' + spawnError.message)
+  if (beforeKnown) {
+    for (const w of windows) if (!before.includes(w.pid)) LAUNCHED.add(w.pid)
+  }
+  if (beforePidsKnown) {
+    try {
+      const afterPids = WIN ? (await ui({ op: 'pids' }, 15000)).pids : linuxPids()
+      for (const pid of afterPids) if (!beforePids.includes(pid)) LAUNCHED.add(pid)
+    } catch {}
+  }
   if (windows.length === 0) return 'Started ' + argv.join(' ') + ', but no window of the app appeared within ' + wait + ' s. It may still be loading (call windows), run in the background, or show its window under another process.'
   return 'Started. Windows:\n' + windows.map(w => '- "' + w.title + '" (pid ' + w.pid + (w.handle ? ', handle ' + w.handle : '') + ')' + (w.focused ? ' focused' : '') + (before.includes(w.pid) ? ' (was already open)' : '')).join('\n')
 })
 
 tool('windows', 'List the open windows of ' + PROFILE.name + ' with their titles, handles, positions and which one is focused.', {}, [], async () => {
-  const answer = await ui({ op: 'windows' })
-  if (answer.windows.length === 0) return 'No window of the app is open. Start it with launch.'
-  return answer.windows.map(w => '- "' + w.title + '" pid ' + w.pid + (w.handle ? ' handle ' + w.handle : '') + ' at ' + w.x + ',' + w.y + ' size ' + w.width + 'x' + w.height + (w.focused ? ' focused' : '') + (w.minimized ? ' minimized' : '')).join('\n')
+  const windows = await listWindows()
+  if (windows.length === 0) return 'No window of the app is open. Start it with launch.'
+  return windows.map(w => '- "' + w.title + '" pid ' + w.pid + (w.handle ? ' handle ' + w.handle : '') + ' at ' + w.x + ',' + w.y + ' size ' + w.width + 'x' + w.height + (w.focused ? ' focused' : '') + (w.minimized ? ' minimized' : '')).join('\n')
 })
 
 tool('ui_tree', 'Read one window of ' + PROFILE.name + ' as numbered accessible controls: [n] role "name" value, states and screen centre. Act on them with ui_act by index. Read again after anything changes the window: the numbers follow the window as it is now.', {
   window: windowParam,
-  depth: { type: 'number', description: 'How deep to read, default 25 (the read stops at max controls).' },
-  max: { type: 'number', description: 'Most controls to list, default 400.' },
+  depth: { type: 'number', description: 'How deep to read, default 25, at most 50 (the read stops at max controls).' },
+  max: { type: 'number', description: 'Most controls to list, default 400, at most 2000.' },
 }, [], async (input) => {
-  const answer = await ui({ op: 'tree', window: input.window, depth: input.depth || 25, max: input.max || 400 })
+  const depth = Math.min(Math.max(Math.floor(Number(input.depth) || 25), 1), 50)
+  const max = Math.min(Math.max(Math.floor(Number(input.max) || 400), 1), 2000)
+  const answer = await ui({ op: 'tree', window: input.window, depth, max })
   return 'Window "' + answer.window.title + '":\n' + answer.lines.join('\n') + (answer.truncated ? '\n[more controls exist; raise max or depth]' : '')
 })
 
@@ -712,14 +1177,16 @@ tool('ui_act', 'Operate one control of a ' + PROFILE.name + ' window, found by i
   action: { type: 'string', enum: ['invoke', 'click', 'double_click', 'right_click', 'toggle', 'expand', 'collapse', 'select', 'set_value', 'focus'], description: 'What to do.' },
   index: { type: 'number', description: 'The control number from ui_tree.' },
   name: { type: 'string', description: 'Or: the control\'s visible name.' },
-  role: { type: 'string', description: 'With name: its role, such as Button or MenuItem.' },
+  role: { type: 'string', description: 'With name: its role, such as Button or MenuItem (or lowercase AT-SPI role on Linux, such as button).' },
   value: { type: 'string', description: 'For set_value: the new text.' },
   window: windowParam,
   depth: { type: 'number', description: 'The depth used for ui_tree, when it was not the default.' },
   max: { type: 'number', description: 'The max used for ui_tree, when it was not the default.' },
 }, ['action'], async (input) => {
   if (input.index === undefined && !input.name) throw new Error('Pass index from ui_tree, or name.')
-  const answer = await ui({ op: 'act', action: input.action, index: input.index, name: input.name, role: input.role, value: input.value, window: input.window, depth: input.depth || 25, max: input.max || 400 })
+  const depth = Math.min(Math.max(Math.floor(Number(input.depth) || 25), 1), 50)
+  const max = Math.min(Math.max(Math.floor(Number(input.max) || 400), 1), 2000)
+  const answer = await ui({ op: 'act', action: input.action, index: input.index, name: input.name, role: input.role, value: input.value, window: input.window, depth, max })
   return 'Done: ' + answer.done + '. The control now: ' + answer.control
 })
 
@@ -727,7 +1194,7 @@ tool('keys', 'Press keys in a ' + PROFILE.name + ' window: chords separated by s
   keys: { type: 'string', description: 'The chords.' },
   window: windowParam,
 }, ['keys'], async (input) => {
-  const answer = WIN ? await ui({ op: 'keys', sendkeys: sendKeysFor(input.keys), window: input.window }) : await ui({ op: 'keys', keys: input.keys, window: input.window })
+  const answer = WIN ? await ui({ op: 'keys', sendkeys: sendKeysFor(String(input.keys || '')), window: input.window }) : await ui({ op: 'keys', keys: String(input.keys || ''), window: input.window })
   return 'Pressed ' + input.keys + ' in "' + answer.window.title + '".'
 })
 
@@ -736,80 +1203,155 @@ tool('type', 'Type text into the focused control of a ' + PROFILE.name + ' windo
   paste: { type: 'boolean', description: 'Paste through the clipboard instead of typing; default for text over 200 characters.' },
   window: windowParam,
 }, ['text'], async (input) => {
-  const paste = input.paste === undefined ? input.text.length > 200 : Boolean(input.paste)
+  const text = String(input.text || '')
+  const paste = input.paste === undefined ? text.length > 200 : Boolean(input.paste)
   const answer = WIN
-    ? await ui({ op: 'keys', paste, text: input.text, sendkeys: escapeSendKeys(input.text), window: input.window })
-    : await ui({ op: 'keys', paste: true, text: input.text, window: input.window })
-  return 'Typed ' + input.text.length + ' characters into "' + answer.window.title + '".'
+    ? await ui({ op: 'keys', paste, text, sendkeys: escapeSendKeys(text), window: input.window })
+    : await ui({ op: 'keys', paste: true, text, window: input.window })
+  return 'Typed ' + text.length + ' characters into "' + answer.window.title + '".'
 })
 
 tool('screenshot', 'Capture one ' + PROFILE.name + ' window as an image. Read ui_tree first: it is cheaper and gives exact controls; use the image when layout, colours or pictures matter.', {
   window: windowParam,
 }, [], async (input) => {
   if (!WIN) {
-    const windows = (await ui({ op: 'windows' })).windows
-    const pid = windows[0] && windows[0].pid
-    const ids = pid ? (await run(['xdotool', 'search', '--pid', String(pid)], { timeoutMs: 5000 })).stdout.trim().split('\n').filter(Boolean) : []
-    if (ids.length === 0) throw new Error('This desktop does not let a program capture one window (no xdotool window for it); use the desktop_screenshot tool instead.')
-    const shot = await run(['sh', '-c', 'import -window ' + ids[ids.length - 1] + ' png:- | base64 -w0'], { timeoutMs: 15000 })
-    if (!shot.stdout.trim()) throw new Error('The window could not be captured: ' + clip(shot.stderr, 500))
-    return { content: [{ type: 'image', data: shot.stdout.trim(), mimeType: 'image/png' }] }
+    let picked = null
+    try { picked = (await ui({ op: 'pick', window: input.window })).window } catch {}
+    if (!picked) {
+      const fallback = await wmctrlWindows(linuxPids())
+      if (fallback.length > 0) {
+        picked = input.window
+          ? (fallback.find(w => w.handle === input.window || w.title.toLowerCase().includes(String(input.window).toLowerCase())) || fallback[0])
+          : fallback[0]
+      }
+    }
+    if (!picked) throw new Error('The app has no open window. Start it with the launch tool first.')
+    let winId = picked.handle && /^0x[0-9a-f]+$/i.test(String(picked.handle)) ? String(picked.handle) : ''
+    if (!winId && picked.pid) {
+      let ids = (await run(['xdotool', 'search', '--onlyvisible', '--pid', String(picked.pid)], { timeoutMs: 5000 })).stdout.trim().split('\n').filter(s => /^\d+$/.test(s))
+      if (ids.length === 0) ids = (await run(['xdotool', 'search', '--pid', String(picked.pid)], { timeoutMs: 5000 })).stdout.trim().split('\n').filter(s => /^\d+$/.test(s))
+      if (ids.length > 0) winId = ids[ids.length - 1]
+    }
+    if (!winId) throw new Error('This desktop does not let a program capture one window (no xdotool window for it); use the desktop_screenshot tool instead.')
+    const shot = await run(['import', '-window', winId, 'png:-'], { binary: true, maxStdout: 16 * 1024 * 1024, timeoutMs: 15000 })
+    if (shot.code !== 0 || shot.stdoutBuffer.length === 0) throw new Error('The window could not be captured: ' + clip(normalizeText(shot.stderr).trim(), 500))
+    return { content: [{ type: 'image', data: shot.stdoutBuffer.toString('base64'), mimeType: 'image/png' }, { type: 'text', text: 'Window "' + picked.title + '".' }] }
   }
   const answer = await ui({ op: 'screenshot', window: input.window })
   return { content: [{ type: 'image', data: answer.png, mimeType: 'image/png' }, { type: 'text', text: 'Window "' + answer.window.title + '" at ' + answer.window.x + ',' + answer.window.y + ' (' + answer.window.width + 'x' + answer.window.height + ').' }] }
 })
+
+async function runningAppPids() {
+  const found = new Set()
+  if (!WIN) {
+    for (const pid of linuxPids()) found.add(pid)
+    for (const pid of Array.from(LAUNCHED)) {
+      try { process.kill(pid, 0); found.add(pid) } catch {}
+    }
+    try { for (const w of await listWindows(15000)) if (w.pid) found.add(w.pid) } catch {}
+    return Array.from(found)
+  }
+  try { for (const pid of (await ui({ op: 'pids' }, 20000)).pids) found.add(pid) } catch {}
+  try { for (const w of (await ui({ op: 'windows' }, 30000)).windows) found.add(w.pid) } catch {}
+  for (const pid of Array.from(LAUNCHED)) {
+    try { process.kill(pid, 0); found.add(pid) } catch {}
+  }
+  return Array.from(found)
+}
 
 tool('close', 'Close ' + PROFILE.name + ': ask its windows to close (it may then ask to save, which you answer with ui_tree and ui_act), or with force stop its processes without saving. By default it closes only what launch started in this session; instances the person opened themselves are closed only by pid or with all.', {
   pid: { type: 'number', description: 'Close this process (see windows).' },
   all: { type: 'boolean', description: 'Close every running instance, including ones the person opened. Only when they asked for it.' },
   force: { type: 'boolean', description: 'Stop the processes at once, losing unsaved work. Only when the person agreed or the app is stuck.' },
 }, [], async (input) => {
-  let running = []
-  if (WIN) { try { running = (await ui({ op: 'windows' }, 30000)).windows.map(w => w.pid) } catch {} } else running = linuxPids()
-  const pids = input.pid !== undefined ? [Number(input.pid)] : input.all ? Array.from(new Set(running)) : Array.from(LAUNCHED).filter(pid => running.includes(pid))
+  const running = await runningAppPids()
+  // Prune processes that have already exited; keep live launched PIDs until confirmed gone.
+  for (const pid of Array.from(LAUNCHED)) if (!running.includes(pid)) LAUNCHED.delete(pid)
+  let pids
+  if (input.pid !== undefined) {
+    const targetPid = Number(input.pid)
+    if (!Number.isInteger(targetPid) || (!running.includes(targetPid) && !LAUNCHED.has(targetPid))) {
+      throw new Error('Process ' + input.pid + ' does not belong to ' + PROFILE.name + '. Call windows to see its process ids.')
+    }
+    pids = [targetPid]
+  } else {
+    pids = input.all ? Array.from(new Set(running)) : Array.from(LAUNCHED).filter(pid => running.includes(pid))
+  }
   if (pids.length === 0) {
     return running.length === 0
       ? 'The app has no open window.'
       : 'Nothing was closed: the open instances (pid ' + Array.from(new Set(running)).join(', ') + ') were not started by launch in this session. Pass pid, or all when the person asked to close them.'
   }
-  if (WIN) {
-    const answer = await ui({ op: 'close', pids, force: Boolean(input.force) })
-    for (const pid of answer.closed) LAUNCHED.delete(pid)
-    return answer.closed.length ? (input.force ? 'Stopped' : 'Asked to close') + ' process ' + answer.closed.join(', ') + '.' : 'No window of those processes could be closed.'
-  }
   if (input.force) {
-    for (const pid of pids) { try { process.kill(pid, 'SIGKILL'); LAUNCHED.delete(pid) } catch {} }
+    for (const pid of pids) { await stopTreeWait(pid); LAUNCHED.delete(pid) }
     return 'Stopped process ' + pids.join(', ') + '.'
+  }
+  if (WIN) {
+    const answer = await ui({ op: 'close', pids, force: false })
+    return answer.closed.length ? 'Asked to close process ' + answer.closed.join(', ') + '.' : 'No window of those processes could be closed.'
   }
   // Ask each window to close the way its close button does, so the app can save or ask; a signal would lose work.
   const listed = await run(['wmctrl', '-lp'], { timeoutMs: 5000 })
   const windows = listed.code === 0 ? listed.stdout.split('\n').map(line => line.trim().split(/\s+/)).filter(cols => cols.length > 2 && pids.includes(Number(cols[2]))) : []
   for (const cols of windows) await run(['wmctrl', '-i', '-c', cols[0]], { timeoutMs: 5000 })
   if (windows.length > 0) {
-    for (const pid of pids) LAUNCHED.delete(pid)
     return 'Asked ' + windows.length + ' window' + (windows.length === 1 ? '' : 's') + ' of process ' + pids.join(', ') + ' to close. If the app asks to save, answer it with ui_tree and ui_act.'
   }
   // Native Wayland windows are invisible to wmctrl; a GTK app quits through the quit action it exports on D-Bus.
   for (const name of await busNamesOf(pids)) {
     const quit = await run(['gdbus', 'call', '--session', '--dest', name, '--object-path', '/' + name.replace(/\./g, '/'), '--method', 'org.gtk.Actions.Activate', 'quit', '[]', '{}'], { timeoutMs: 10000 })
     if (quit.code === 0) {
-      for (const pid of pids) LAUNCHED.delete(pid)
       return 'Asked ' + PROFILE.name + ' to quit through its application interface (' + name + '). If it asks to save, answer it with ui_tree and ui_act.'
     }
+  }
+  // Client-side decorated Wayland windows (e.g. GNOME Calculator, Atril) expose an invocable Close button in AT-SPI.
+  try {
+    const csd = await ui({ op: 'close_button', only_pids: pids }, 15000)
+    if (csd.closed && csd.closed.length > 0) {
+      return 'Pressed the Close button of process ' + Array.from(new Set(csd.closed)).join(', ') + '. If the app asks to save, answer it with ui_tree and ui_act.'
+    }
+  } catch {}
+  // A program that handles the stop signal itself (Chromium, Firefox) shuts down cleanly on it, as it does when the
+  // session ends; one that does not would be killed by it, so it is never sent to those.
+  const handlers = topLevelPids(pids).filter(handlesStopSignal)
+  if (handlers.length > 0) {
+    for (const pid of handlers) { try { process.kill(pid, 'SIGTERM') } catch {} }
+    return 'Asked process ' + handlers.join(', ') + ' to quit with the stop signal it handles itself, the way it quits when the session ends.'
   }
   // Synthesized keys reach X11 sessions; GNOME on Wayland holds them, so they are not sent there.
   if (!process.env.WAYLAND_DISPLAY) {
     try {
-      await ui({ op: 'keys', keys: 'alt+f4' })
-      for (const pid of pids) LAUNCHED.delete(pid)
+      await ui({ op: 'keys', keys: 'alt+f4', only_pids: pids })
       return 'Pressed Alt+F4 in the app\'s window. If it asks to save, answer it with ui_tree and ui_act.'
     } catch {}
   }
   throw new Error('No window of process ' + pids.join(', ') + ' could be asked to close on this desktop, and the app offers no quit action. Quit it from its own menu (ui_tree, then ui_act on its Quit item), or use force, which loses unsaved work.')
 })
 
+/** The processes among these whose parent is not among them: a browser's main process, not its renderers. */
+function topLevelPids(pids) {
+  return pids.filter((pid) => {
+    try {
+      const parent = /^PPid:\s*(\d+)/m.exec(readFileSync('/proc/' + pid + '/status', 'utf8'))
+      return !parent || !pids.includes(Number(parent[1]))
+    } catch { return false }
+  })
+}
+
+/** Whether a Linux process catches SIGTERM (bit 15 of SigCgt) instead of dying on it. */
+function handlesStopSignal(pid) {
+  try {
+    const caught = /^SigCgt:\s*([0-9a-f]+)/mi.exec(readFileSync('/proc/' + pid + '/status', 'utf8'))
+    return Boolean(caught) && (BigInt('0x' + caught[1]) & (BigInt(1) << BigInt(14))) !== BigInt(0)
+  } catch { return false }
+}
+
 /** Session bus names owned by these processes, such as org.gnome.Calculator. */
 async function busNamesOf(pids) {
+  try {
+    const fast = await ui({ op: 'bus_names', pids }, 10000)
+    if (Array.isArray(fast.names)) return fast.names
+  } catch {}
   const bus = ['gdbus', 'call', '--session', '--dest', 'org.freedesktop.DBus', '--object-path', '/org/freedesktop/DBus', '--method']
   const listed = await run(bus.concat(['org.freedesktop.DBus.ListNames']), { timeoutMs: 5000 })
   const names = (listed.stdout.match(/'([^']+)'/g) || []).map(text => text.slice(1, -1)).filter(name => !name.startsWith(':') && name.includes('.') && !name.startsWith('org.freedesktop.'))
@@ -826,11 +1368,74 @@ if (WIN && PROFILE.com.length) {
   tool('com', 'Automate ' + PROFILE.name + ' through COM, its programming interface, when the command line cannot do the task: runs PowerShell with $app bound to a new ' + PROFILE.com[0] + ' object (or the ProgID you name), for example "$wb = $app.Workbooks.Open(\'C:\\a.xlsx\'); $wb.Sheets(1).Range(\'A1\').Value2". Whatever the script outputs is returned.', {
     script: { type: 'string', description: 'PowerShell that uses $app.' },
     progid: { type: 'string', enum: PROFILE.com, description: 'Which COM class; default ' + PROFILE.com[0] + '.' },
-    timeout_ms: { type: 'number', description: 'Time limit, default 120000.' },
+    timeout_ms: { type: 'number', description: 'Time limit, default 120000, at most 1800000.' },
   }, ['script'], async (input) => {
     const progid = input.progid || PROFILE.com[0]
-    const body = '$ErrorActionPreference = "Stop"\n$app = New-Object -ComObject ' + progid + '\ntry {\n' + input.script + '\n} finally { }'
-    const result = await run(['powershell.exe', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', Buffer.from(body, 'utf16le').toString('base64')], { timeoutMs: Number(input.timeout_ms) || 120000 })
+    if (!PROFILE.com.includes(progid)) throw new Error('Unknown COM class ' + progid + '; allowed: ' + PROFILE.com.join(', '))
+    const body = [
+      '$ErrorActionPreference = "Stop"',
+      '$ProgressPreference = "SilentlyContinue"',
+      '[Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)',
+      '$app = New-Object -ComObject $env:HDC_PROGID',
+      // Some servers (Word) hand out the instance the person already has open; only a hidden one is this call's own.
+      '$hdcOwn = $true',
+      'try { $hdcOwn = -not [bool]$app.Visible } catch {}',
+      '$hdcFailed = $false',
+      'try {',
+      '  & {',
+      String(input.script || ''),
+      '  }',
+      '} catch { $hdcFailed = $true; throw } finally {',
+      '  if ($app -ne $null) {',
+      '    $shouldQuit = $hdcOwn -and $hdcFailed',
+      '    if ($hdcOwn -and -not $shouldQuit) { try { if ($app.Visible -eq $false) { $shouldQuit = $true } } catch {} }',
+      '    $comProc = $null',
+      '    if ($shouldQuit) {',
+      '      $comPid = [uint32]0',
+      '      $hwnd = [IntPtr]::Zero',
+      '      try { if ($app.Hwnd) { $hwnd = [IntPtr][int64]$app.Hwnd } } catch {}',
+      '      if ($hwnd -ne [IntPtr]::Zero) {',
+      '        try {',
+      '          if (-not ("Hdc.HdcComWin" -as [type])) {',
+      '            Add-Type -Namespace Hdc -Name HdcComWin -MemberDefinition \'[DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);\'',
+      '          }',
+      '          [void][Hdc.HdcComWin]::GetWindowThreadProcessId($hwnd, [ref]$comPid)',
+      '        } catch {}',
+      '      }',
+      '      if ($comPid -gt 0 -and $comPid -ne $PID) {',
+      '        $comProc = Get-Process -Id ([int]$comPid) -ErrorAction SilentlyContinue',
+      '      }',
+      '      try { $app.DisplayAlerts = $false } catch {}',
+      '      try { $app.Quit() } catch {}',
+      '    }',
+      '    try { [void][Runtime.InteropServices.Marshal]::FinalReleaseComObject($app) } catch {}',
+      '    $app = $null',
+      '    [GC]::Collect()',
+      '    [GC]::WaitForPendingFinalizers()',
+      '    [GC]::Collect()',
+      '    if ($comProc -ne $null) {',
+      '      try {',
+      '        if (-not $comProc.WaitForExit(500)) {',
+      '          try { $comProc.Kill(); [void]$comProc.WaitForExit(5000) } catch {}',
+      '        }',
+      '      } finally {',
+      '        try { $comProc.Dispose() } catch {}',
+      '      }',
+      '    }',
+      '  }',
+      '}',
+    ].join('\n')
+    const timeoutMs = Math.min(Math.max(Number(input.timeout_ms) || 120000, 1000), 1800000)
+    const scriptFile = join(tmpdir(), 'hdc-com-' + process.pid + '-' + randomBytes(6).toString('hex') + '.ps1')
+    writeFileSync(scriptFile, '\ufeff' + body, { encoding: 'utf8', mode: 0o600 })
+    let result
+    try {
+      result = await run(['powershell.exe', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', scriptFile], {
+        timeoutMs, env: { HDC_PROGID: progid },
+      })
+    } finally {
+      try { unlinkSync(scriptFile) } catch {}
+    }
     return { text: formatRun(result, ['powershell', '(com script with ' + progid + ')']), isError: result.code !== 0 }
   })
 }
@@ -844,10 +1449,15 @@ if (!WIN && PROFILE.dbus.length) {
     args: { type: 'array', items: { type: 'string' }, description: 'For call: arguments in GVariant text form, such as "[]" or "@a{sv} {}".' },
   }, ['action'], async (input) => {
     const name = input.name || PROFILE.dbus[0]
+    if (!PROFILE.dbus.includes(name)) throw new Error('Unknown D-Bus name ' + name + '; allowed: ' + PROFILE.dbus.join(', '))
     const path = input.path || '/' + name.replace(/\./g, '/')
+    if (input.action === 'call' && (!input.method || !String(input.method).trim())) {
+      throw new Error('dbus call requires method, such as org.freedesktop.Application.Activate.')
+    }
+    const callArgs = Array.isArray(input.args) ? input.args.map(String) : []
     const argv = input.action === 'introspect'
       ? ['gdbus', 'introspect', '--session', '--dest', name, '--object-path', path]
-      : ['gdbus', 'call', '--session', '--dest', name, '--object-path', path, '--method', input.method || ''].concat(input.args || [])
+      : ['gdbus', 'call', '--session', '--dest', name, '--object-path', path, '--method', String(input.method).trim()].concat(callArgs.length ? ['--'].concat(callArgs) : [])
     const result = await run(argv, { timeoutMs: 30000 })
     return { text: formatRun(result, argv), isError: result.code !== 0 }
   })
@@ -857,32 +1467,48 @@ tool('learn', 'Record in ' + PROFILE.name + '\'s playbook how a task is done (th
   notes: { type: 'string', description: 'Markdown notes.' },
   replace: { type: 'boolean', description: 'Replace the whole playbook with notes.' },
 }, ['notes'], async (input) => {
+  const trimmed = String(input.notes || '').trim()
+  if (!trimmed) throw new Error('learn needs non-empty notes.')
   const before = existsSync(PLAYBOOK) && !input.replace ? readFileSync(PLAYBOOK, 'utf8').trim() : ''
-  const next = before ? before + '\n\n' + input.notes.trim() : input.notes.trim()
+  const next = before ? before + '\n\n' + trimmed : trimmed
   if (next.length > 20000) throw new Error('The playbook would be ' + next.length + ' characters; the limit is 20000. Call learn with replace and a condensed playbook.')
   if (input.replace || !before) writeFileSync(PLAYBOOK, next + '\n')
-  else appendFileSync(PLAYBOOK, '\n' + input.notes.trim() + '\n')
+  else appendFileSync(PLAYBOOK, '\n' + trimmed + '\n')
   return 'Recorded in the playbook.'
 })
 
 const INSTRUCTIONS = [
   'Full control of ' + PROFILE.name + ' (' + APP.kind + (APP.version ? ' ' + APP.version : '') + ').',
   'Work in this order: 1) the cli tool, whenever the task can be done from its command line' + (PROFILE.clis.length ? ' (' + commandsList() + ')' : '') + '; ' +
-  '2) ' + (PROFILE.com.length ? 'the com tool (COM: ' + PROFILE.com.slice(0, 5).join(', ') + ')' : PROFILE.dbus.length ? 'the dbus tool (' + PROFILE.dbus.join(', ') + ')' : 'launch arguments and files') + '; ' +
+  '2) ' + (PROFILE.com.length ? 'the com tool (COM: ' + PROFILE.com.slice(0, 5).join(', ') + ')' : PROFILE.dbus.length ? 'the dbus tool (' + PROFILE.dbus.slice(0, 5).join(', ') + ')' : 'launch arguments and files') + '; ' +
   '3) the window tools only when neither can: launch or windows, then ui_tree, then ui_act, keys and type, reading ui_tree again after each change.',
   'Call info first: it lists every command, option, file type and the playbook. Record what worked with learn.',
-].join('\n')
+].join('\n').slice(0, 8000)
 
-function reply(id, result) { process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id, result }) + '\n') }
-function fail(id, code, message) { process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id, error: { code, message } }) + '\n') }
+function send(payload) {
+  try { process.stdout.write(JSON.stringify(payload) + '\n') } catch {}
+}
+function reply(id, result) { send({ jsonrpc: '2.0', id, result }) }
+function fail(id, code, message) { send({ jsonrpc: '2.0', id, error: { code, message } }) }
+
+const SERVER_NAME = PROFILE.id.startsWith('app-') ? PROFILE.id : 'app-' + PROFILE.id
 
 async function handle(message) {
+  if (!message || typeof message !== 'object' || Array.isArray(message)) {
+    return fail(null, -32600, 'Invalid Request')
+  }
   const { id, method, params } = message
+  if (method === 'notifications/cancelled') {
+    const reqId = params && params.requestId
+    const pids = reqId !== undefined ? ACTIVE_BY_REQ.get(reqId) : null
+    if (pids) for (const pid of Array.from(pids)) stopTree(pid)
+    return
+  }
   if (method === 'initialize') {
     return reply(id, {
       protocolVersion: (params && params.protocolVersion) || '2025-06-18',
       capabilities: { tools: { listChanged: false } },
-      serverInfo: { name: 'app-' + PROFILE.id, title: PROFILE.name + ' (App Control)', version: '1.0.0' },
+      serverInfo: { name: SERVER_NAME, title: PROFILE.name + ' (App Control)', version: '1.0.0' },
       instructions: INSTRUCTIONS,
     })
   }
@@ -892,7 +1518,7 @@ async function handle(message) {
     const handler = HANDLERS[params && params.name]
     if (!handler) return reply(id, { content: [{ type: 'text', text: 'Unknown tool ' + (params && params.name) }], isError: true })
     try {
-      const value = await handler((params && params.arguments) || {})
+      const value = await REQ_STORAGE.run(id, () => handler((params && params.arguments) || {}))
       if (typeof value === 'string') return reply(id, { content: [{ type: 'text', text: value }] })
       if (value.content) return reply(id, { content: value.content, isError: Boolean(value.isError) })
       return reply(id, { content: [{ type: 'text', text: value.text }], isError: Boolean(value.isError) })
@@ -903,32 +1529,61 @@ async function handle(message) {
   if (id !== undefined) fail(id, -32601, 'Method not found: ' + method)
 }
 
+process.stdout.on('error', () => {
+  for (const pid of Array.from(ACTIVE_ALL)) stopTree(pid)
+  cleanupTempFiles()
+  process.exit(0)
+})
+
 const lines = createInterface({ input: process.stdin })
 lines.on('line', (line) => {
   if (!line.trim()) return
   let message
   try { message = JSON.parse(line) } catch { return fail(null, -32700, 'Parse error') }
-  void handle(message)
+  IN_FLIGHT += 1
+  handle(message)
+    .catch((error) => {
+      if (message && typeof message === 'object' && message.id !== undefined) {
+        fail(message.id, -32603, String(error && error.message || error))
+      }
+    })
+    .finally(() => {
+      IN_FLIGHT -= 1
+      if (CLOSING && IN_FLIGHT <= 0) { cleanupTempFiles(); process.exit(0) }
+    })
 })
-lines.on('close', () => process.exit(0))
+lines.on('close', () => {
+  CLOSING = true
+  for (const pid of Array.from(ACTIVE_ALL)) stopTree(pid)
+  if (IN_FLIGHT <= 0) { cleanupTempFiles(); process.exit(0); return }
+  setTimeout(() => { cleanupTempFiles(); process.exit(0) }, 2000).unref()
+})
 `
 
 /**
- * Write an app's server, its window backends and its profile into its folder. Each file is written beside its final
- * name and renamed into place, so a server starting at the same moment never reads half a file.
+ * Write an app's window backends, profile and server into its folder. Each file is written beside its final name
+ * with a unique temporary suffix and renamed into place (with `server.mjs` written last), so concurrent writes never
+ * collide and a server starting at the same moment never reads half a file or mismatched backend code.
  * @param dir - the app's folder.
  * @param profile - the app's profile.
  */
 export async function writeAppServer(dir: string, profile: AppProfile): Promise<void> {
   await mkdir(dir, { recursive: true })
   const files: [string, string][] = [
-    [APP_FILES.server, APP_SERVER_SOURCE],
-    ['ui.json', JSON.stringify({ version: APP_SERVER_VERSION, windows: WINDOWS_UI, linux: LINUX_UI })],
+    [APP_FILES.winUi, `\ufeff${WINDOWS_UI}`],
+    [APP_FILES.ui, JSON.stringify({ version: APP_SERVER_VERSION, windows: WINDOWS_UI, linux: LINUX_UI })],
     [APP_FILES.profile, `${JSON.stringify(profile, null, 2)}\n`],
+    [APP_FILES.server, APP_SERVER_SOURCE],
   ]
+  const nonce = randomBytes(6).toString('hex')
   for (const [name, text] of files) {
-    const temporary = join(dir, `.${name}.${String(process.pid)}.tmp`)
-    await writeFile(temporary, text)
-    await rename(temporary, join(dir, name))
+    const temporary = join(dir, `.${name}.${String(process.pid)}.${nonce}.tmp`)
+    try {
+      await writeFile(temporary, text)
+      await rename(temporary, join(dir, name))
+    } catch (error) {
+      await unlink(temporary).catch(() => undefined)
+      throw error
+    }
   }
 }

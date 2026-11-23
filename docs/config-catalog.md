@@ -2728,7 +2728,7 @@ export interface ReconnectConfig {
 
 - `inject`: `tools`
 - `refs`: `OAuthClientProvider` (`@modelcontextprotocol/client`) · `Volatile` (`@hackdevcode/cosmokit`)
-- `source`: [`packages/mcp/mcp-directory/src/index.ts:126`](../packages/mcp/mcp-directory/src/index.ts)
+- `source`: [`packages/mcp/mcp-directory/src/index.ts:127`](../packages/mcp/mcp-directory/src/index.ts)
 
 ```ts config-catalog
 /** Plugin config. */
@@ -4974,7 +4974,7 @@ export interface Config {
 ## `@hackdevcode/dsh-tool-pwsh-persistent`
 
 - `inject`: `tools` · `terminals` · `workingDirectory`
-- `source`: [`packages/shell/tool-pwsh-persistent/src/index.ts:518`](../packages/shell/tool-pwsh-persistent/src/index.ts)
+- `source`: [`packages/shell/tool-pwsh-persistent/src/index.ts:519`](../packages/shell/tool-pwsh-persistent/src/index.ts)
 
 ```ts config-catalog
 /** Configuration for the persistent pwsh tool. */

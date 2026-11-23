@@ -1,6 +1,6 @@
 {
   "name": "@hackdevcode/dsh-client-ui-customize",
-  "description": "Customize section in Web settings: skills, connectors and MCP servers",
+  "description": "Customize section in Web settings: skills, connectors, MCP servers and App Control",
   "version": "0.2.2-rc.3",
   "publishConfig": {
     "access": "public"
@@ -56,7 +56,8 @@
     "react": "^18.2.0",
     "react-dom": "^18.2.0",
     "@hackdevcode/dsh-client-ui-renderer": "workspace:*",
-    "@hackdevcode/dsh-client-store": "workspace:*"
+    "@hackdevcode/dsh-client-store": "workspace:*",
+    "@hackdevcode/dsh-util-text-search": "workspace:*"
   },
   "files": [
     "locale/*.json",

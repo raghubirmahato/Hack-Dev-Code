@@ -6,9 +6,12 @@ import type {} from '@hackdevcode/dsh-api-remotes/client'
 import type {} from '@hackdevcode/dsh-client-ui-settings/client'
 import type {} from '@hackdevcode/dsh-client-ui-renderer/client'
 import { createSnapshotStore } from '@hackdevcode/dsh-client-store'
+import { CustomizeRemoteError, createAppsController } from './apps-store.ts'
+import type { AppOutcome, AppPendingEntry, AppPendingKind, AppsStoreState } from './apps-store.ts'
 import { CustomizeSection, type CustomizeSectionInjected } from './CustomizeSection.tsx'
 import { en, type CustomizeLocaleKey } from './locales.ts'
 
+export type { AppOutcome, AppPendingEntry, AppPendingKind, AppsStoreState }
 export type { CustomizeSectionInjected, CustomizeSectionProps } from './CustomizeSection.tsx'
 export type { CustomizeLocaleKey } from './locales.ts'
 
@@ -29,13 +32,13 @@ export const inject = ['slots', 'locale', 'remote', 'remote.customize']
 type Result<T> = { ok: true; value: T } | { ok: false; error: { code: string; message: string } }
 
 /**
- * Unwrap one Remote result.
+ * Unwrap one Remote result, preserving its machine error code when refused.
  * @param result - the result.
  * @returns its value.
- * @throws {Error} with the Host's reason when the call was refused.
+ * @throws {CustomizeRemoteError} with the Host's code and reason when the call was refused.
  */
 function unwrap<T>(result: Result<T>): T {
-  if (!result.ok) throw new Error(result.error.message)
+  if (!result.ok) throw new CustomizeRemoteError(result.error.code, result.error.message)
   return result.value
 }
 
@@ -52,6 +55,10 @@ export function apply(ctx: ClientContext): void {
     return () => { for (const dispose of disposers) dispose() }
   }, 'client-ui-customize: change announcements')
 
+  const installedApps = async (refresh: boolean) => unwrap(await remote.installedApps(refresh))
+  const apps = createAppsController(installedApps)
+  ctx.effect(() => () => { apps.dispose() }, 'client-ui-customize: apps store')
+
   const face: CustomizeSectionInjected = {
     read: async () => unwrap(await remote.read()),
     setServer: async (id, change) => { unwrap(await remote.setServer(id, change)) },
@@ -62,15 +69,19 @@ export function apply(ctx: ClientContext): void {
     addSite: async site => unwrap(await remote.addSite(site)).id,
     openSite: async (id) => { unwrap(await remote.openSite(id)) },
     removeSite: async (id) => { unwrap(await remote.removeSite(id)) },
-    installedApps: async refresh => unwrap(await remote.installedApps(refresh)),
+    installedApps,
     connectApp: async app => unwrap(await remote.connectApp(app)).id,
     refreshApp: async (id, map) => { unwrap(await remote.refreshApp(id, map)) },
     setApp: async (id, enabled) => { unwrap(await remote.setApp(id, enabled)) },
     removeApp: async (id) => { unwrap(await remote.removeApp(id)) },
+    loadInstalledApps: apps.loadInstalled,
+    runAppAction: apps.runAction,
+    dismissAppOutcome: apps.dismissOutcome,
+    retryAppOutcome: apps.retryOutcome,
     installSkill: async (id) => { unwrap(await remote.installSkill(id)) },
     removeSkill: async (id) => { unwrap(await remote.removeSkill(id)) },
     openLink: (url) => { window.open(url, '_blank', 'noopener,noreferrer') },
-    hooks: { revision },
+    hooks: { revision, appsState: apps.state },
   }
 
   ctx.slots.inject('settings.section', () => ctx.slots.register({

@@ -31,7 +31,7 @@ The Web bundle mounts the section; it appears in Settings between Tools and Mode
 
 - **Skills**: each card shows the skill's license and whether it is installed. A skill installed by hand shows as *Installed separately* and is left alone.
 - **Connectors**: **Connect** opens the service's sign-in page in a new browser window; a connector that is added but not signed in offers **Sign in** again. **Add a connector by address** takes a name and an MCP address.
-- **App Control**: the installed apps load when the page opens and follow the page's search box; **Read the list again** refreshes them. **Connect** probes the app, builds its MCP server and checks each tool, showing a line while it works; the switch above the lists also opens each app once to map its window. A connected app shows what it offers (command lines and their commands, automation interfaces, file types, mapped controls), each check as works or failed with the reason, its tool group and skill, and its server file for other MCP clients; its switch offers it to agents, **Check again** probes it afresh and **Disconnect** removes it.
+- **App Control**: the installed apps load once into a plugin-scoped cache, stay visible during refresh or failure, and follow the page's ranked search box with incremental pagination. **Connect** connects with one click, reading the app's command line and interfaces without opening it; **Check again** asks whether to read only those again or also open the app once to map its main window, and **Disconnect** confirms removal (warning when a recorded playbook would be deleted). A connected app shows its health status (Ready, Limited, Unavailable, Checking, or Off), what it offers (command lines, automation interfaces, file types, mapped controls), localized check statuses with expandable details and probe/accessibility diagnostics, its tool group and skill, and a copyable MCP server file path; in-flight work shows inline on each card.
 - **MCP servers**: the switch turns a server on or off. A server that needs keys or folders shows fields for the ones still missing; **Save** stores them. **Add your own server** reads an `https` address as a remote server and anything else as a command line, keeping quoted words together.
 
 Names become ids: lowercase letters, digits and dashes, starting with a letter, at most 32 characters.
@@ -39,7 +39,7 @@ Names become ids: lowercase letters, digits and dashes, starting with a letter, 
 <a id="understand-the-implementation"></a>
 ## Understand the implementation
 
-The plugin registers one `settings.section` contribution (id `customize`, order 12) and hands the component a face over `ctx.remote.customize`. The section reads the snapshot when it mounts, after each change it makes, and whenever the Host emits `customize/changed` or the connection resets. A refused call shows the Host's reason in an alert line with **Try again**. Typed key values stay in the component until **Save** and are cleared once stored; the Host never sends them back.
+The plugin registers one `settings.section` contribution (id `customize`, order 12) and hands the component a face over `ctx.remote.customize` plus a plugin-scoped App Control cache/activity store that survives tab switches and Settings close/reopen. Visited tabs stay mounted while hidden, requests guard against out-of-order responses with monotonic request ids, and refused calls preserve their Host error code while distinguishing read retries from mutation retries. Typed key values stay in the component until **Save** and are cleared once stored; the Host never sends them back.
 
 <a id="further-exploration"></a>
 ## Further Exploration
@@ -61,4 +61,3 @@ None; this package neither assembles nor sends a provider request.
 <a id="known-limitations-and-deferred-work"></a>
 
 - **English only**: the section ships an English dictionary; a language pack can add others.
-- **No search**: the three lists are short and are shown whole.

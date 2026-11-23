@@ -1,7 +1,10 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
-import { AppsPage } from '../src/client/AppsPage.tsx'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { useSyncExternalStore } from 'react'
+import { createAppsController } from '../src/client/apps-store.ts'
+import type { AppsController } from '../src/client/apps-store.ts'
+import { AppsPage, INSTALLED_PAGE_SIZE } from '../src/client/AppsPage.tsx'
 import type { AppRow, AppsPageProps, InstalledAppRow } from '../src/client/AppsPage.tsx'
 import { en, type CustomizeLocaleKey } from '../src/client/locales.ts'
 
@@ -10,142 +13,394 @@ afterEach(cleanup)
 const t = ((key: CustomizeLocaleKey, params: Record<string, string | number> = {}) =>
   en[key].replace(/\{(\w+)\}/gu, (_match, name: string) => String(params[name]))) as AppsPageProps['t']
 
+function deferred<T>() {
+  return Promise.withResolvers<T>()
+}
+
+function at<T>(items: readonly T[], index: number): T {
+  const item = items[index]
+  if (item === undefined) throw new Error(`Expected element at index ${String(index)}`)
+  return item
+}
+
 const INSTALLED: InstalledAppRow[] = [
-  { key: 'calc', name: 'Calculator', kind: 'store', version: '11.2607', publisher: 'Microsoft Corporation', executable: 'C:/Apps/Calc.exe', description: '', connected: '' },
-  { key: 'excel', name: 'Excel', kind: 'desktop', version: '', publisher: '', executable: 'C:/Office/EXCEL.EXE', description: '', connected: 'excel' },
+  {
+    key: 'calc', name: 'Calculator', kind: 'store', version: '11.2607', publisher: 'Microsoft Corporation',
+    executable: 'C:/Apps/Calc.exe', description: 'Desktop calculator', connected: '',
+  },
+  {
+    key: 'excel', name: 'Excel', kind: 'desktop', version: '', publisher: '',
+    executable: 'C:/Office/EXCEL.EXE', description: '', connected: 'excel',
+  },
+  {
+    key: 'bare', name: 'Bare', kind: 'flatpak', version: '1.0', publisher: '',
+    executable: '', description: '', connected: 'bare',
+  },
+  {
+    key: 'snapper', name: 'Snapper', kind: 'snap', version: '', publisher: '',
+    executable: '/snap/bin/snapper', description: '', connected: 'snapper',
+  },
+  {
+    key: 'exotic', name: 'Exotic', kind: 'appimage', version: '', publisher: '',
+    executable: '/opt/exotic', description: '', connected: '',
+  },
 ]
 
-const EXCEL: AppRow = {
-  id: 'excel', title: 'Excel', key: 'excel', enabled: true, note: '', kind: 'desktop', version: '16.0', publisher: 'Microsoft',
-  executable: 'C:/Office/EXCEL.EXE', clis: ['excel.com'], commands: 4, automation: ['Excel.Application', 'Excel.Sheet', 'Excel.Chart', 'Excel.Other'],
-  fileTypes: 26, controls: 60, checks: [{ name: 'start', ok: true, detail: '12 tools' }, { name: 'launch', ok: false, detail: 'no window appeared' }],
+const BASE_APP: AppRow = {
+  id: 'excel', title: 'Excel', key: 'EXCEL', enabled: true, note: '', kind: 'desktop', version: '16.0',
+  publisher: 'Microsoft', executable: 'C:/Office/EXCEL.EXE', clis: ['excel.com'], commands: 4,
+  automation: ['Excel.Application', 'Excel.Sheet', 'Excel.Chart', 'Excel.Other'],
+  fileTypes: 26, controls: 60,
+  checks: [
+    { name: 'start', ok: true, detail: '12 tools' },
+    { name: 'info', ok: true, detail: '' },
+    { name: 'launch', ok: false, detail: 'no window appeared' },
+    { name: 'custom_probe', ok: true, detail: 'custom ok' },
+  ],
   playbook: true, server: 'C:/home/app-control/excel/server.mjs', probedAt: '2026-11-23',
 }
 
-const BARE: AppRow = {
-  ...EXCEL, id: 'bare', title: 'Bare', key: 'bare', enabled: false, note: 'its profile is missing; connect it again', version: '', clis: [], commands: 0,
-  automation: [], fileTypes: 0, controls: 0, checks: [], playbook: false, server: 'C:/home/app-control/bare/server.mjs',
+const EXCEL: AppRow = {
+  ...BASE_APP,
+  probeNotes: ['Windows registrations read cleanly.'],
 }
 
-function mount(over: Partial<AppsPageProps> = {}) {
-  const note = vi.fn()
-  const runs: Promise<void>[] = []
-  const run = vi.fn((change: () => Promise<void>) => { runs.push(change().catch(() => {})) })
-  const face = {
-    installedApps: vi.fn(async (_refresh: boolean) => INSTALLED),
-    connectApp: vi.fn(async (_app: { key: string; map: boolean }) => 'calculator'),
-    refreshApp: vi.fn(async () => {}),
-    setApp: vi.fn(async () => {}),
-    removeApp: vi.fn(async () => {}),
+const BARE: AppRow = {
+  ...BASE_APP, id: 'bare', title: 'Bare', key: 'bare', enabled: true,
+  note: 'its profile is missing; connect it again', version: '', executable: '',
+  clis: [], commands: 0, automation: [], fileTypes: 0, controls: 0, checks: [],
+  playbook: false, server: 'C:/home/app-control/bare/server.mjs',
+}
+
+const SNAPPER: AppRow = {
+  ...BASE_APP, id: 'snapper', title: 'Snapper', key: 'snapper', enabled: false, note: '',
+  clis: ['snapper'], commands: 0, automation: ['org.example.Snapper'], fileTypes: 1, controls: 1,
+  checks: [{ name: 'cli', ok: true, detail: 'v1' }], playbook: false,
+  server: '/home/app-control/snapper/server.mjs',
+}
+
+interface HarnessOptions {
+  rows?: readonly AppRow[]
+  needle?: string
+  active?: boolean
+  installedApps?: (refresh: boolean) => Promise<InstalledAppRow[]>
+  connectApp?: (app: { key: string; map: boolean }) => Promise<string>
+  refreshApp?: (id: string, map: boolean) => Promise<void>
+  setApp?: (id: string, enabled: boolean) => Promise<void>
+  removeApp?: (id: string) => Promise<void>
+  refreshSnapshot?: () => Promise<void>
+  controller?: AppsController
+}
+
+function mount(options: HarnessOptions = {}) {
+  const installedApps = vi.fn(options.installedApps ?? (async () => INSTALLED))
+  const connectApp = vi.fn(options.connectApp ?? (async () => 'calculator'))
+  const refreshApp = vi.fn(options.refreshApp ?? (async () => {}))
+  const setApp = vi.fn(options.setApp ?? (async () => {}))
+  const removeApp = vi.fn(options.removeApp ?? (async () => {}))
+  const refreshSnapshot = vi.fn(options.refreshSnapshot ?? (async () => {}))
+  const controller = options.controller ?? createAppsController(installedApps)
+
+  function Harness({
+    rows = options.rows ?? [EXCEL, BARE, SNAPPER],
+    needle = options.needle ?? '',
+    active = options.active ?? true,
+  }: { rows?: readonly AppRow[]; needle?: string; active?: boolean }) {
+    const appsState = useSyncExternalStore(
+      listener => controller.state.subscribe(listener),
+      () => controller.state.getSnapshot(),
+    )
+    return (
+      <AppsPage
+        t={t}
+        active={active}
+        rows={rows}
+        needle={needle}
+        appsState={appsState}
+        loadInstalled={controller.loadInstalled}
+        runAction={controller.runAction}
+        dismissOutcome={controller.dismissOutcome}
+        retryOutcome={controller.retryOutcome}
+        connectApp={connectApp}
+        refreshApp={refreshApp}
+        setApp={setApp}
+        removeApp={removeApp}
+        refreshSnapshot={refreshSnapshot}
+      />
+    )
   }
-  const props: AppsPageProps = { t, busy: false, run, face, rows: [EXCEL, BARE], needle: '', note, ...over }
-  const view = render(<AppsPage {...props} />)
-  return { face, note, run, runs, view, props }
+
+  const view = render(<Harness />)
+  return {
+    installedApps, connectApp, refreshApp, setApp, removeApp, refreshSnapshot, controller,
+    rerender: (next: { rows?: readonly AppRow[]; needle?: string; active?: boolean }) => {
+      view.rerender(<Harness {...next} />)
+    },
+    unmount: view.unmount,
+  }
 }
 
 describe('AppsPage', () => {
-  it('shows a loading line, then the installed apps with what is already connected', async () => {
-    const { face } = mount()
-    expect(screen.getByText(en.appLoading)).toBeTruthy()
-    await screen.findByText('Calculator')
-    expect(face.installedApps).toHaveBeenCalledWith(false)
+  it('shows a loading skeleton, then installed apps with localized kinds and case-insensitive connection status', async () => {
+    const pending = deferred<InstalledAppRow[]>()
+    const { installedApps } = mount({ installedApps: () => pending.promise })
+    expect(screen.getByRole('status', { name: en.appLoading })).toBeTruthy()
+    expect(installedApps).toHaveBeenCalledWith(false)
+
+    await act(async () => { pending.resolve(INSTALLED) })
+    expect(await screen.findByText('Calculator')).toBeTruthy()
     expect(screen.getByText('Microsoft Corporation')).toBeTruthy()
-    expect(screen.getByText('C:/Apps/Calc.exe')).toBeTruthy()
-    // The connected one says so and offers no second connect; the other offers one.
-    expect(screen.getAllByRole('button', { name: en.appConnect })).toHaveLength(1)
-    expect(screen.getAllByText(en.appConnected).length).toBeGreaterThan(0)
+    expect(screen.getByText('Desktop calculator')).toBeTruthy()
+    expect(screen.getByText('Store')).toBeTruthy()
+    expect(screen.getByText('Desktop')).toBeTruthy()
+    expect(screen.getByText('Flatpak')).toBeTruthy()
+    expect(screen.getByText('Snap')).toBeTruthy()
+    expect(screen.getByText('appimage')).toBeTruthy()
+    expect(screen.getByText('5 apps')).toBeTruthy()
+    // Excel matched case-insensitively (`EXCEL` vs `excel`), Bare needs reconnect, Snapper is off.
+    expect(screen.getByText(en.appConnected)).toBeTruthy()
+    expect(screen.getByText(en.appNeedsReconnect)).toBeTruthy()
+    expect(screen.getAllByRole('button', { name: en.appConnect })).toHaveLength(2)
+    expect(screen.getAllByRole('button', { name: en.appReconnect })).toHaveLength(2)
   })
 
-  it('describes each connected app: what it offers, its checks and why it cannot be used', async () => {
-    mount()
+  it('derives accurate health badges, singular/plural summaries, details toggle, accessibility warnings, and server copy', async () => {
+    const writeText = vi.fn(async () => {})
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true })
+
+    const readyApp: AppRow = {
+      ...BASE_APP, id: 'ready-app', title: 'ReadyApp', key: 'ready', enabled: true, note: '',
+      clis: ['ready'], commands: 1, automation: ['Ready.App'], fileTypes: 2, controls: 2,
+      checks: [{ name: 'start', ok: true, detail: '8 tools' }],
+      accessibility: { api: 'uia', ready: true, note: '' },
+    }
+    const unavailableApp: AppRow = {
+      ...readyApp, id: 'dead', title: 'DeadApp', key: 'dead',
+      checks: [{ name: 'start', ok: false, detail: 'exited 1' }],
+    }
+    const a11yLimited: AppRow = {
+      ...readyApp, id: 'linux-app', title: 'LinuxApp', key: 'linux',
+      checks: [{ name: 'start', ok: true, detail: '10 tools' }],
+      accessibility: { api: 'atspi', ready: false, note: 'Install python3-gi for window control.' },
+    }
+    const checkingHost: AppRow = {
+      ...readyApp, id: 'checking-host', title: 'CheckingHost', key: 'chk', checking: true,
+    }
+    const legacyChecking: AppRow = {
+      ...readyApp, id: 'legacy-chk', title: 'LegacyChecking', key: 'lchk', note: 'being checked',
+    }
+    const detailsOnly: AppRow = {
+      ...BARE, id: 'notes-only', title: 'NotesOnly', key: 'no', note: '',
+      probeNotes: ['Binary could not be read.'],
+    }
+
+    mount({ rows: [EXCEL, BARE, SNAPPER, readyApp, unavailableApp, a11yLimited, checkingHost, legacyChecking, detailsOnly] })
     await screen.findByText('Calculator')
-    expect(screen.getByText('Command line: excel.com (4 commands) · Automation: Excel.Application, Excel.Sheet, Excel.Chart · 26 file types · 60 window controls mapped')).toBeTruthy()
-    expect(screen.getByText('No command line')).toBeTruthy()
-    expect(screen.getByText('start works')).toBeTruthy()
-    expect(screen.getByText('launch failed')).toBeTruthy()
-    expect(screen.getByText('launch: no window appeared')).toBeTruthy()
-    expect(screen.getByText('Tools: mcp-excel · Skill: app-excel')).toBeTruthy()
-    expect(screen.getByText('C:/home/app-control/excel/server.mjs')).toBeTruthy()
-    expect(screen.getByText(en.appReady)).toBeTruthy()
-    expect(screen.getByText(en.appOff)).toBeTruthy()
-    expect(screen.getByText(en.appPlaybook)).toBeTruthy()
-    expect(screen.getByText('its profile is missing; connect it again')).toBeTruthy()
+
+    // Summaries: plural, 0 commands omitted, 1 command/fileType/control singular, >3 automation "+1 more".
+    expect(screen.getByText(
+      'Command line: excel.com (4 commands) · Automation: Excel.Application, Excel.Sheet, Excel.Chart (+1 more)'
+      + ' · 26 file types · 60 window controls mapped',
+    )).toBeTruthy()
+    expect(screen.getAllByText('No command line')).toHaveLength(2)
+    expect(screen.getByText(
+      'Command line: snapper · Automation: org.example.Snapper · 1 file type · 1 window control mapped',
+    )).toBeTruthy()
+    expect(screen.getAllByText(
+      'Command line: ready (1 command) · Automation: Ready.App · 2 file types · 2 window controls mapped',
+    ).length).toBeGreaterThan(0)
+
+    // Accurate badges: Excel has failed launch -> Limited (not Ready!), dead has failed start -> Unavailable.
+    expect(screen.getAllByText(en.appStatusLimited)).toHaveLength(2)
+    expect(screen.getAllByText(en.appStatusUnavailable)).toHaveLength(2)
+    expect(screen.getAllByText(en.appReady)).toHaveLength(2)
+    expect(screen.getAllByText(en.appStatusChecking)).toHaveLength(2)
+    expect(screen.getByText('Install python3-gi for window control.')).toBeTruthy()
+    expect(screen.queryByText('being checked')).toBeNull()
+
+    // Localized check names + custom fallback.
+    expect(screen.getByText('Window launch failed')).toBeTruthy()
+    expect(screen.getByText('Window launch: no window appeared')).toBeTruthy()
+    expect(screen.getByText('custom_probe works')).toBeTruthy()
+
+    // Expandable details show passing check details and probe notes.
+    const excelCard = at(screen.getAllByText('Excel'), 0).closest('li') as HTMLElement
+    fireEvent.click(within(excelCard).getByRole('button', { name: en.appDetailsShow }))
+    expect(within(excelCard).getByText('Server start: 12 tools')).toBeTruthy()
+    expect(within(excelCard).getByText('Windows registrations read cleanly.')).toBeTruthy()
+    fireEvent.click(within(excelCard).getByRole('button', { name: en.appDetailsHide }))
+    expect(within(excelCard).queryByText('Windows registrations read cleanly.')).toBeNull()
+
+    // Copy MCP server path.
+    fireEvent.click(within(excelCard).getByRole('button', { name: en.copy }))
+    await waitFor(() => { expect(writeText).toHaveBeenCalledWith('C:/home/app-control/excel/server.mjs') })
+    expect(await within(excelCard).findByRole('button', { name: en.copied })).toBeTruthy()
   })
 
-  it('connects an app, showing that it is being checked, and reports where its tools are', async () => {
-    let finish: (id: string) => void = () => {}
-    const { face, note, runs } = mount()
-    face.connectApp.mockImplementation(() => new Promise<string>((resolve) => { finish = resolve }))
+  it('connects with one click without opening the app, and shows inline pending state and toast', async () => {
+    const pending = deferred<string>()
+    const { connectApp, refreshSnapshot } = mount({ connectApp: () => pending.promise })
     await screen.findByText('Calculator')
-    fireEvent.click(screen.getByRole('button', { name: en.appConnect }))
-    expect(await screen.findByText('Checking Calculator. This can take a minute.')).toBeTruthy()
-    expect(face.connectApp).toHaveBeenCalledWith({ key: 'calc', map: false })
-    await act(async () => {
-      finish('calculator')
-      await Promise.all(runs)
-    })
-    expect(note).toHaveBeenCalledWith('Connected Calculator. Agents load its tools with the group mcp-calculator.')
-    expect(screen.queryByText('Checking Calculator. This can take a minute.')).toBeNull()
+
+    const calcCard = screen.getByText('Calculator').closest('li') as HTMLElement
+    fireEvent.click(within(calcCard).getByRole('button', { name: en.appConnect }))
+
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(connectApp).toHaveBeenCalledWith({ key: 'calc', map: false })
+    expect(within(calcCard).getByText(en.appConnecting)).toBeTruthy()
+
+    await act(async () => { pending.resolve('calculator') })
+    await waitFor(() => { expect(refreshSnapshot).toHaveBeenCalledOnce() })
+    expect((await screen.findByRole('alert')).textContent).toContain(
+      'Connected Calculator. Agents load its tools with the group mcp-calculator.',
+    )
   })
 
-  it('maps windows when asked, and clears the checking line when a connect fails', async () => {
-    const { face, runs, note } = mount()
-    face.connectApp.mockRejectedValueOnce(new Error('probe failed'))
+  it('confirms Check again / Reconnect (preserving mapped-control warning) and Disconnect (playbook warning)', async () => {
+    const { refreshApp, removeApp, setApp } = mount()
     await screen.findByText('Calculator')
-    fireEvent.click(screen.getByRole('switch', { name: en.appMap }))
-    fireEvent.click(screen.getByRole('button', { name: en.appConnect }))
-    await act(async () => { await Promise.all(runs) })
-    expect(face.connectApp).toHaveBeenCalledWith({ key: 'calc', map: true })
-    expect(note).not.toHaveBeenCalled()
-    expect(screen.queryByRole('status')).toBeNull()
-    // Checking a connected app again uses the same choice.
-    fireEvent.click(screen.getAllByRole('button', { name: en.appRefresh })[0]!)
-    await act(async () => { await Promise.all(runs) })
-    expect(face.refreshApp).toHaveBeenCalledWith('excel', true)
-  })
 
-  it('clears the checking line when a recheck fails', async () => {
-    const { face, runs } = mount()
-    face.refreshApp.mockRejectedValueOnce(new Error('gone'))
-    await screen.findByText('Calculator')
-    fireEvent.click(screen.getAllByRole('button', { name: en.appRefresh })[0]!)
-    await act(async () => { await Promise.all(runs) })
-    expect(screen.queryByRole('status')).toBeNull()
-  })
+    // Recheck Excel (60 mapped controls -> plural warning).
+    const excelCard = at(screen.getAllByText('Excel'), 0).closest('li') as HTMLElement
+    fireEvent.click(within(excelCard).getByRole('button', { name: en.appRefresh }))
+    const recheckDialog = screen.getByRole('dialog', { name: 'Check Excel again' })
+    expect(within(recheckDialog).getByText(
+      en.appRecheckMappedNote.replace('{count}', '60'),
+    )).toBeTruthy()
+    const radios = within(recheckDialog).getAllByRole('radio')
+    fireEvent.click(at(radios, 1))
+    fireEvent.click(at(radios, 0))
+    fireEvent.click(within(recheckDialog).getByRole('button', { name: en.appRefresh }))
+    await waitFor(() => { expect(refreshApp).toHaveBeenCalledWith('excel', false) })
 
-  it('switches a connected app off and disconnects it', async () => {
-    const { face, runs } = mount()
-    await screen.findByText('Calculator')
+    // Recheck Snapper (1 mapped control -> singular warning) with remap checked.
+    const snapperCard = at(screen.getAllByText('Snapper'), 0).closest('li') as HTMLElement
+    fireEvent.click(within(snapperCard).getByRole('button', { name: en.appRefresh }))
+    const snapDialog = screen.getByRole('dialog', { name: 'Check Snapper again' })
+    expect(within(snapDialog).getByText(en.appRecheckMappedNoteOne)).toBeTruthy()
+    fireEvent.click(at(within(snapDialog).getAllByRole('radio'), 1))
+    fireEvent.click(within(snapDialog).getByRole('button', { name: en.appRecheckAndMap }))
+    await waitFor(() => { expect(refreshApp).toHaveBeenCalledWith('snapper', true) })
+
+    // Reconnect Bare from the installed list (missing profile).
+    const bareInstalled = at(screen.getAllByText('Bare'), 1).closest('li') as HTMLElement
+    fireEvent.click(within(bareInstalled).getByRole('button', { name: en.appReconnect }))
+    const reconnectDialog = screen.getByRole('dialog', { name: 'Reconnect Bare' })
+    fireEvent.click(within(reconnectDialog).getByRole('button', { name: en.appReconnect }))
+    await waitFor(() => { expect(refreshApp).toHaveBeenCalledWith('bare', false) })
+
+    // Toggle switch directly updates enabled state.
     fireEvent.click(screen.getByRole('switch', { name: 'Offer Excel to agents' }))
-    fireEvent.click(screen.getAllByRole('button', { name: en.appRemove })[1]!)
-    await act(async () => { await Promise.all(runs) })
-    expect(face.setApp).toHaveBeenCalledWith('excel', false)
-    expect(face.removeApp).toHaveBeenCalledWith('bare')
+    await waitFor(() => { expect(setApp).toHaveBeenCalledWith('excel', false) })
+
+    // Disconnect Excel (has playbook -> warns about permanent playbook deletion).
+    fireEvent.click(within(excelCard).getByRole('button', { name: en.appRemove }))
+    const disconnectDialog = screen.getByRole('dialog', { name: 'Disconnect Excel' })
+    expect(within(disconnectDialog).getByText(en.appDisconnectPlaybookWarning)).toBeTruthy()
+    expect(within(disconnectDialog).getByText(en.appDisconnectPauseHint)).toBeTruthy()
+    fireEvent.click(within(disconnectDialog).getByRole('button', { name: en.appRemove }))
+    await waitFor(() => { expect(removeApp).toHaveBeenCalledWith('excel') })
+
+    // Disconnect Bare (no playbook -> no playbook warning).
+    const bareCard = at(screen.getAllByText('Bare'), 0).closest('li') as HTMLElement
+    fireEvent.click(within(bareCard).getByRole('button', { name: en.appRemove }))
+    const bareDisconnect = screen.getByRole('dialog', { name: 'Disconnect Bare' })
+    expect(within(bareDisconnect).queryByText(en.appDisconnectPlaybookWarning)).toBeNull()
+    fireEvent.click(within(bareDisconnect).getByRole('button', { name: en.cancel }))
   })
 
-  it('narrows the installed list by the page search and reads it again on request', async () => {
-    const { face, view, props } = mount({ needle: 'excel' })
-    await screen.findByText('C:/Office/EXCEL.EXE')
-    expect(screen.queryByText('Calculator')).toBeNull()
-    view.rerender(<AppsPage {...props} needle="microsoft" />)
-    expect(screen.getByText('Calculator')).toBeTruthy()
-    fireEvent.click(screen.getByRole('button', { name: en.appListRefresh }))
-    expect(screen.getByText(en.appLoading)).toBeTruthy()
-    await waitFor(() => { expect(face.installedApps).toHaveBeenLastCalledWith(true) })
+  it('shows sticky mutation errors with Retry and Dismiss, and retains installed list during refresh and failure', async () => {
+    const refreshPending = deferred<InstalledAppRow[]>()
+    const connectApp = vi.fn()
+      .mockRejectedValueOnce(new Error('probe failed'))
+      .mockResolvedValueOnce('calculator')
+    const installedApps = vi.fn<(refresh: boolean) => Promise<InstalledAppRow[]>>()
+      .mockResolvedValueOnce(INSTALLED)
+      .mockReturnValueOnce(refreshPending.promise)
+      .mockResolvedValueOnce(INSTALLED)
+
+    mount({ connectApp, installedApps })
     await screen.findByText('Calculator')
+
+    // Trigger connect failure, verify sticky alert + Retry + Dismiss.
+    const calcCard = screen.getByText('Calculator').closest('li') as HTMLElement
+    fireEvent.click(within(calcCard).getByRole('button', { name: en.appConnect }))
+    const alert = await screen.findByRole('alert')
+    expect(alert.textContent).toContain('probe failed')
+
+    // Retry actually retries connectApp!
+    fireEvent.click(within(alert).getByRole('button', { name: en.retry }))
+    await waitFor(() => { expect(connectApp).toHaveBeenCalledTimes(2) })
+    await screen.findByText('Connected Calculator. Agents load its tools with the group mcp-calculator.')
+
+    // Clicking Refresh retains visible rows and shows inline Refreshing status.
+    fireEvent.click(screen.getByRole('button', { name: en.appListRefresh }))
+    expect(screen.getByText(en.appRefreshing)).toBeTruthy()
+    expect(screen.getByText('Calculator')).toBeTruthy()
+
+    // If refresh fails, visible rows stay intact alongside Retry button.
+    await act(async () => { refreshPending.reject(new Error('PowerShell timed out')) })
+    const loadErrorText = await screen.findByText('PowerShell timed out')
+    const loadAlert = loadErrorText.closest('[role="alert"]') as HTMLElement
+    expect(screen.getByText('Calculator')).toBeTruthy()
+    fireEvent.click(within(loadAlert).getByRole('button', { name: en.retry }))
+    await waitFor(() => { expect(installedApps).toHaveBeenCalledTimes(3) })
   })
 
-  it('says when no apps are installed, and shows a listing that failed', async () => {
-    const empty = mount({ rows: [] })
-    empty.face.installedApps.mockResolvedValue([])
-    fireEvent.click(await screen.findByRole('button', { name: en.appListRefresh }))
+  it('handles initial discovery failure and empty installed lists', async () => {
+    const broken = mount({ rows: [], installedApps: async () => { throw new Error('PowerShell is missing') } })
+    expect((await screen.findByRole('alert')).textContent).toContain('PowerShell is missing')
+    expect(screen.queryByRole('status', { name: en.appLoading })).toBeNull()
+    broken.unmount()
+
+    mount({ rows: [], installedApps: async () => [] })
     expect(await screen.findByText(en.appNone)).toBeTruthy()
     expect(screen.queryByText(en.appsConnectedTitle)).toBeNull()
-    cleanup()
-    const broken = mount({ rows: [] })
-    broken.face.installedApps.mockRejectedValue(new Error('PowerShell is missing'))
-    fireEvent.click(await screen.findByRole('button', { name: en.appListRefresh }))
-    expect((await screen.findByRole('alert')).textContent).toBe('PowerShell is missing')
-    expect(screen.queryByText(en.appLoading)).toBeNull()
+  })
+
+  it('filters both connected and installed apps with TextSearchIndex, paginates large lists, and shows noMatch', async () => {
+    const many: InstalledAppRow[] = Array.from({ length: INSTALLED_PAGE_SIZE + 15 }, (_, index) => ({
+      key: `app-${index}`,
+      name: `Tool ${String(index).padStart(2, '0')}`,
+      kind: 'desktop',
+      version: '1.0',
+      publisher: index === 0 ? 'Acme Corp' : 'Other',
+      executable: `/usr/bin/tool-${index}`,
+      description: index === 1 ? 'Packet analyzer' : '',
+      connected: '',
+    }))
+
+    const view = mount({ rows: [EXCEL], installedApps: async () => many })
+    await screen.findByText('Tool 00')
+    expect(screen.getByText(`Showing ${INSTALLED_PAGE_SIZE} of ${INSTALLED_PAGE_SIZE + 15}`)).toBeTruthy()
+    expect(screen.queryByText('Tool 60')).toBeNull()
+
+    // Show more reveals remaining rows.
+    fireEvent.click(screen.getByRole('button', { name: 'Show more (15 remaining)' }))
+    expect(screen.getByText('Tool 60')).toBeTruthy()
+
+    // Search filters by description and hides non-matching connected apps.
+    view.rerender({ rows: [EXCEL], needle: 'packet' })
+    expect(screen.getByText('Tool 01')).toBeTruthy()
+    expect(screen.queryByText('Tool 00')).toBeNull()
+    expect(screen.queryByText('Excel')).toBeNull()
+
+    // Search matching only connected app shows appNoInstalledMatch under Installed apps.
+    view.rerender({ rows: [EXCEL], needle: 'excel' })
+    expect(screen.getByText('Excel')).toBeTruthy()
+    expect(screen.getByText('No installed apps match "excel".')).toBeTruthy()
+
+    // Search matching neither connected nor installed shows noMatch.
+    view.rerender({ rows: [EXCEL], needle: 'zzzzzz' })
+    expect(screen.getByText('Nothing here matches "zzzzzz".')).toBeTruthy()
+
+    // Hidden tab suppresses active-only noMatch.
+    view.rerender({ rows: [EXCEL], needle: 'zzzzzz', active: false })
+    expect(screen.queryByText('Nothing here matches "zzzzzz".')).toBeNull()
+
+    // Single installed app uses singular count label.
+    view.unmount()
+    mount({ rows: [], installedApps: async () => [at(many, 0)] })
+    expect(await screen.findByText(en.appsCountOne)).toBeTruthy()
   })
 })

@@ -31,6 +31,9 @@
     },
     {
       "path": "../../client/store"
+    },
+    {
+      "path": "../../util/text-search"
     }
   ]
 }

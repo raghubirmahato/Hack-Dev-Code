@@ -64,6 +64,12 @@ export interface AppStatus {
   server: string
   /** When it was probed, as ISO time. */
   probedAt: string
+  /** True while the app is being probed or checked. */
+  checking?: boolean
+  /** Window accessibility readiness from the probe, when a profile exists. */
+  accessibility?: { api: string; ready: boolean; note: string }
+  /** Notes or partial failures recorded while probing, when non-empty. */
+  probeNotes?: string[]
 }
 
 /** What a settings page or agent asks to connect. */
@@ -128,6 +134,8 @@ export function appStatus(id: string, entry: AppEntry, profile: AppProfile | und
     controls: profile?.gui?.controls.length ?? 0,
     checks: profile?.checks ?? [],
     playbook, server: join(dir, APP_FILES.server), probedAt: profile?.probedAt ?? '',
+    ...profile === undefined ? {} : { accessibility: { ...profile.accessibility } },
+    ...profile !== undefined && profile.notes.length > 0 ? { probeNotes: [...profile.notes] } : {},
   }
 }
 
@@ -150,6 +158,16 @@ export function appSkillBody(id: string, profile: AppProfile, playbook: string):
       ? `${tool('dbus')} with D-Bus (${profile.dbus.join(', ')}): introspect, then call methods`
       : `${tool('launch')} with arguments or a file to open`
   const failed = profile.checks.filter(check => !check.ok)
+  const steps = [
+    `Call ${tool('info')} first: it lists every command, option, file type, automation interface, the window map and the playbook.`,
+    ...clis.length > 0
+      ? [`Use ${tool('cli')} whenever the task can be done from the command line; ${tool('help')} reads the help of any subcommand.`]
+      : [],
+    `${clis.length > 0 ? 'Next, ' : 'Use '}${second}.`,
+    `Use the window tools ${clis.length > 0 ? 'only when neither can do it' : 'to drive the interface'}: ${tool('launch')} or ${tool('windows')}, then ${tool('ui_tree')} to read the numbered controls, then ${tool('ui_act')} (invoke, click, set_value, toggle, expand, select, focus), ${tool('keys')} and ${tool('type')}. Read ${tool('ui_tree')} again after every change; use ${tool('screenshot')} only when layout or pictures matter.`,
+    `${tool('close')} closes only what you launched; it asks before losing work unless forced.`,
+    `When you work out how a task is done, record it with ${tool('learn')} so the next session repeats it.`,
+  ].map((step, index) => `${String(index + 1)}. ${step}`)
   return [
     `# ${profile.name} (App Control)`,
     '',
@@ -157,12 +175,7 @@ export function appSkillBody(id: string, profile: AppProfile, playbook: string):
     '',
     '## How to use it',
     '',
-    `1. Call ${tool('info')} first: it lists every command, option, file type, automation interface, the window map and the playbook.`,
-    `2. Use ${tool('cli')} whenever the task can be done from the command line; ${tool('help')} reads the help of any subcommand.`,
-    `3. Next, ${second}.`,
-    `4. Use the window tools only when neither can do it: ${tool('launch')} or ${tool('windows')}, then ${tool('ui_tree')} to read the numbered controls, then ${tool('ui_act')} (invoke, click, set_value, toggle, expand, select, focus), ${tool('keys')} and ${tool('type')}. Read ${tool('ui_tree')} again after every change; use ${tool('screenshot')} only when layout or pictures matter.`,
-    `5. ${tool('close')} closes only what you launched; it asks before losing work unless forced.`,
-    `6. When you work out how a task is done, record it with ${tool('learn')} so the next session repeats it.`,
+    ...steps,
     '',
     ...clis.length > 0 ? ['## Command line', '', ...clis, ''] : ['## Command line', '', 'None answered --help: use launch arguments, the automation interface and the windows.', ''],
     ...profile.fileTypes.length > 0 ? [`Opens: ${profile.fileTypes.slice(0, 40).join(' ')}`, ''] : [],

@@ -11,13 +11,13 @@
 .heading {
   margin: 0;
   font-size: 18px;
-  font-weight: 600;
+  font-weight: 500;
 }
 
 .subheading {
   margin: 8px 0 0;
   font-size: 14px;
-  font-weight: 600;
+  font-weight: 500;
 }
 
 .intro,
@@ -28,7 +28,8 @@
 }
 
 .tabs {
-  max-width: 420px;
+  width: 100%;
+  max-width: 560px;
 }
 
 .panel {
@@ -36,6 +37,10 @@
   flex-direction: column;
   gap: 12px;
   min-width: 0;
+}
+
+.panel[hidden] {
+  display: none;
 }
 
 .cards {
@@ -66,12 +71,13 @@
 
 .name {
   font-size: 14px;
-  font-weight: 600;
+  font-weight: 500;
 }
 
 .actions {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   gap: 6px;
   margin-left: auto;
 }
@@ -79,6 +85,11 @@
 .text {
   margin: 0;
   font-size: 13px;
+  color: var(--dsw-alias-label-tertiary);
+}
+
+.count {
+  font-size: 12px;
   color: var(--dsw-alias-label-tertiary);
 }
 
@@ -95,6 +106,12 @@
   color: var(--dsw-alias-state-error-primary);
 }
 
+.warning {
+  margin: 0;
+  font-size: 13px;
+  color: var(--dsw-alias-state-warn-label);
+}
+
 .error {
   display: flex;
   flex-wrap: wrap;
@@ -102,9 +119,50 @@
   gap: 8px;
 }
 
+.stickyError {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  padding: 8px 10px;
+  border: 0.5px solid var(--dsw-alias-border-l2);
+  border-radius: var(--dsw-radius-sm);
+  background: var(--dsw-alias-bg-base);
+}
+
 .notice {
   margin: 0;
   font-size: 13px;
+}
+
+.inlineStatus {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--dsw-alias-label-secondary);
+}
+
+.serverRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.serverLabel {
+  font-size: 12px;
+  color: var(--dsw-alias-label-secondary);
+}
+
+.detailsList {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  padding: 6px 0 0 16px;
+  font-size: 12px;
+  color: var(--dsw-alias-label-tertiary);
 }
 
 .form {
@@ -119,10 +177,95 @@
   min-width: 0;
 }
 
-/* App Control: the map-the-window choice above the lists. */
-.option {
+.pagination {
   display: flex;
-  align-items: center;
+  justify-content: center;
+}
+
+/* Modal choices for CLI-only vs map-window connect/recheck. */
+.modalBody {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.choices {
+  display: flex;
+  flex-direction: column;
   gap: 8px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.choice {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 0.5px solid var(--dsw-alias-border-l2);
+  border-radius: var(--dsw-radius-sm);
+  cursor: pointer;
+}
+
+.choiceText {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.choiceTitle {
   font-size: 13px;
+  font-weight: 500;
+  color: var(--dsw-alias-label-primary);
+}
+
+.choiceHint {
+  font-size: 12px;
+  color: var(--dsw-alias-label-tertiary);
+}
+
+/* Loading skeletons for list surfaces. */
+.skeletonList {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.skeletonCard {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 14px;
+  border: 0.5px solid var(--dsw-alias-border-l2);
+  border-radius: var(--dsw-radius-sm);
+}
+
+.skeletonBar {
+  display: block;
+  height: 12px;
+  border-radius: var(--dsw-radius-xs);
+  background: var(--dsw-alias-bg-skeleton);
+  animation: dsh-customize-skeleton 2s cubic-bezier(0.36, 0, 0.64, 1) infinite;
+}
+
+.skeletonWide {
+  width: min(360px, 80%);
+}
+
+.skeletonShort {
+  width: min(200px, 45%);
+}
+
+@keyframes dsh-customize-skeleton {
+  0% { opacity: 1; }
+  40% { opacity: 0.6; }
+  80%, 100% { opacity: 1; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .skeletonBar {
+    animation: none;
+  }
 }

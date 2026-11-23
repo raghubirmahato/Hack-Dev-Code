@@ -1,17 +1,28 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
-import type { CustomizeSnapshot } from '@hackdevcode/dsh-api-remotes/client'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import type { CustomizeInstalledApp, CustomizeSnapshot } from '@hackdevcode/dsh-api-remotes/client'
 import { createSnapshotStore } from '@hackdevcode/dsh-client-store'
 import { bindSnapshotSelector } from '@hackdevcode/dsh-client-test-runtime'
+import { createAppsController } from '../src/client/apps-store.ts'
 import { CustomizeSection } from '../src/client/CustomizeSection.tsx'
 import type { CustomizeSectionProps } from '../src/client/CustomizeSection.tsx'
 import { en, type CustomizeLocaleKey } from '../src/client/locales.ts'
 
 afterEach(cleanup)
 
-const t = (key: CustomizeLocaleKey, params: Record<string, string> = {}) =>
-  en[key].replace(/\{(\w+)\}/gu, (_match, name: string) => params[name] as string)
+const t = ((key: CustomizeLocaleKey, params: Record<string, string | number> = {}) =>
+  en[key].replace(/\{(\w+)\}/gu, (_match, name: string) => String(params[name]))) as CustomizeSectionProps['t']
+
+function deferred<T>() {
+  return Promise.withResolvers<T>()
+}
+
+function at<T>(items: readonly T[], index: number): T {
+  const item = items[index]
+  if (item === undefined) throw new Error(`Expected element at index ${String(index)}`)
+  return item
+}
 
 const SNAPSHOT: CustomizeSnapshot = {
   skills: [
@@ -21,16 +32,25 @@ const SNAPSHOT: CustomizeSnapshot = {
     { id: 'shipped', title: 'Shipped skill', description: 'Always there.', license: 'MIT', state: 'builtin' },
   ],
   sites: [
-    { id: 'forum', title: 'Forum', url: 'https://forum.example.com/login', host: 'forum.example.com', enabled: true, note: '', playbook: true },
+    {
+      id: 'forum', title: 'Forum', url: 'https://forum.example.com/login', host: 'forum.example.com',
+      enabled: true, note: '', playbook: true,
+    },
   ],
   apps: [],
   connectors: [
     {
-      id: 'tracker', title: 'Tracker', description: 'Issues.', homepage: 'https://tracker.example.com', url: 'https://tracker.example.com/mcp',
-      custom: false, added: false, signedIn: false,
+      id: 'tracker', title: 'Tracker', description: 'Issues.', homepage: 'https://tracker.example.com',
+      url: 'https://tracker.example.com/mcp', custom: false, added: false, signedIn: false,
     },
-    { id: 'wiki', title: 'Wiki', description: 'Pages.', homepage: '', url: 'https://wiki.example.com/mcp', custom: true, added: true, signedIn: false },
-    { id: 'mail', title: 'Mail', description: 'Mail.', homepage: '', url: 'https://mail.example.com/mcp', custom: false, added: true, signedIn: true },
+    {
+      id: 'wiki', title: 'Wiki', description: 'Pages.', homepage: '', url: 'https://wiki.example.com/mcp',
+      custom: true, added: true, signedIn: false,
+    },
+    {
+      id: 'mail', title: 'Mail', description: 'Mail.', homepage: '', url: 'https://mail.example.com/mcp',
+      custom: false, added: true, signedIn: true,
+    },
   ],
   servers: [
     {
@@ -53,36 +73,64 @@ const SNAPSHOT: CustomizeSnapshot = {
   ],
 }
 
-function mount(over: Partial<Record<'read' | 'connect', unknown>> = {}) {
-  // `over` swaps a method wholesale; the returned face keeps the mock types.
+const CALC_INSTALLED: CustomizeInstalledApp = {
+  key: 'calc', name: 'Calculator', kind: 'store', version: '11.0', publisher: 'Microsoft',
+  executable: 'C:/Calc.exe', description: '', connected: '',
+}
+
+interface MountOverrides {
+  read?: ReturnType<typeof vi.fn<() => Promise<CustomizeSnapshot>>>
+  connect?: ReturnType<typeof vi.fn<(choice: { id: string; url?: string; title?: string }) => Promise<string | undefined>>>
+  installedApps?: ReturnType<typeof vi.fn<(refresh: boolean) => Promise<CustomizeInstalledApp[]>>>
+}
+
+function mount(over: MountOverrides = {}) {
   const revision = createSnapshotStore(0)
+  const read = over.read ?? vi.fn(async () => SNAPSHOT)
+  const connect = over.connect ?? vi.fn(async (): Promise<string | undefined> => undefined)
+  const installedApps = over.installedApps ?? vi.fn(async (): Promise<CustomizeInstalledApp[]> => [])
+  const apps = createAppsController(installedApps)
   const face = {
     t,
-    read: vi.fn(async () => SNAPSHOT),
+    read,
     setServer: vi.fn(async () => {}),
     saveCustom: vi.fn(async () => {}),
     removeCustom: vi.fn(async () => {}),
-    connect: vi.fn(async (): Promise<string | undefined> => undefined),
+    connect,
     disconnect: vi.fn(async () => {}),
     addSite: vi.fn(async () => 'shop'),
     openSite: vi.fn(async () => {}),
     removeSite: vi.fn(async () => {}),
-    installedApps: vi.fn(async () => []),
-    connectApp: vi.fn(async () => 'x'),
+    installedApps,
+    connectApp: vi.fn(async () => 'calculator'),
     refreshApp: vi.fn(async () => {}),
     setApp: vi.fn(async () => {}),
     removeApp: vi.fn(async () => {}),
+    loadInstalledApps: apps.loadInstalled,
+    runAppAction: apps.runAction,
+    dismissAppOutcome: apps.dismissOutcome,
+    retryAppOutcome: apps.retryOutcome,
     installSkill: vi.fn(async () => {}),
     removeSkill: vi.fn(async () => {}),
     openLink: vi.fn(),
     useRevision: bindSnapshotSelector(revision),
+    useAppsState: bindSnapshotSelector(apps.state),
   }
-  render(<CustomizeSection {...{ ...face, ...over } as unknown as CustomizeSectionProps} />)
-  return { face, revision }
+  const view = render(<CustomizeSection {...face as CustomizeSectionProps} />)
+  return {
+    face,
+    revision,
+    apps,
+    unmount: view.unmount,
+    rerenderFreshProps: () => {
+      // Simulate SettingsPanel/renderSlot creating a new props object on every parent render.
+      view.rerender(<CustomizeSection {...{ ...face } as CustomizeSectionProps} />)
+    },
+  }
 }
 
 const type = (label: string, value: string) => { fireEvent.change(screen.getByLabelText(label), { target: { value } }) }
-const press = (name: string, index = 0) => { fireEvent.click(screen.getAllByRole('button', { name })[index]!) }
+const press = (name: string, index = 0) => { fireEvent.click(at(screen.getAllByRole('button', { name }), index)) }
 const open = async (tab: string) => {
   await screen.findByText('Code review')
   fireEvent.click(screen.getByRole('tab', { name: tab }))
@@ -105,15 +153,87 @@ describe('CustomizeSection', () => {
     expect(screen.queryByText('Tracker')).toBeNull()
   })
 
-  it('opens App Control, which lists installed apps under the same search box', async () => {
-    const { face } = mount()
+  it('does not re-fetch installedApps on parent re-renders or tab switches, and connects with one click', async () => {
+    const installedApps = vi.fn(async () => [CALC_INSTALLED])
+    const { face, rerenderFreshProps } = mount({ installedApps })
     await open('App Control')
-    expect(screen.getByText(en.appsIntro)).toBeTruthy()
-    await waitFor(() => { expect(face.installedApps).toHaveBeenCalledWith(false) })
-    expect(await screen.findByText(en.appNone)).toBeTruthy()
-    // The page filters its own list, so the section adds no "nothing matches" line.
+    expect(await screen.findByText('Calculator')).toBeTruthy()
+    expect(installedApps).toHaveBeenCalledTimes(1)
+    expect(installedApps).toHaveBeenCalledWith(false)
+
+    // Parent re-renders with a brand-new props object must NEVER re-trigger installedApps().
+    rerenderFreshProps()
+    rerenderFreshProps()
+    expect(installedApps).toHaveBeenCalledTimes(1)
+
+    // Explicit refresh calls installedApps(true) once; subsequent parent re-renders must NOT re-trigger it!
+    fireEvent.click(screen.getByRole('button', { name: en.appListRefresh }))
+    await waitFor(() => { expect(installedApps).toHaveBeenCalledTimes(2) })
+    expect(installedApps).toHaveBeenLastCalledWith(true)
+    rerenderFreshProps()
+    rerenderFreshProps()
+    expect(installedApps).toHaveBeenCalledTimes(2)
+
+    // Switching tabs keeps App Control mounted and avoids re-fetching installed apps.
+    fireEvent.click(screen.getByRole('tab', { name: en.tabSkills }))
+    fireEvent.click(screen.getByRole('tab', { name: en.tabApps }))
+    expect(installedApps).toHaveBeenCalledTimes(2)
+
+    // Search with no match on App Control shows noMatch once.
     fireEvent.change(screen.getByLabelText(en.search), { target: { value: 'zzz' } })
-    expect(screen.queryByText('Nothing here matches "zzz".')).toBeNull()
+    expect(screen.getByText('Nothing here matches "zzz".')).toBeTruthy()
+    fireEvent.change(screen.getByLabelText(en.search), { target: { value: '' } })
+
+    // Connect Calculator with one click inside CustomizeSection.
+    fireEvent.click(screen.getByRole('button', { name: en.appConnect }))
+    await waitFor(() => { expect(face.connectApp).toHaveBeenCalledWith({ key: 'calc', map: false }) })
+    await settled(2, face.read)
+  })
+
+  it('ignores out-of-order read() responses and late settlements after unmount', async () => {
+    const firstRead = deferred<CustomizeSnapshot>()
+    const secondRead = deferred<CustomizeSnapshot>()
+    const thirdRead = deferred<CustomizeSnapshot>()
+    const fourthRead = deferred<CustomizeSnapshot>()
+    const read = vi.fn()
+      .mockReturnValueOnce(firstRead.promise)
+      .mockReturnValueOnce(secondRead.promise)
+      .mockReturnValueOnce(thirdRead.promise)
+      .mockReturnValueOnce(fourthRead.promise)
+
+    const { revision, unmount } = mount({ read })
+    revision.set(1)
+    await waitFor(() => { expect(read).toHaveBeenCalledTimes(2) })
+
+    // Second (newer) read finishes with updated title; stale first read resolving later must not overwrite it.
+    await act(async () => {
+      secondRead.resolve({
+        ...SNAPSHOT,
+        skills: [{ id: 'fresh', title: 'Fresh skill', description: 'New.', license: 'MIT', state: 'no' }],
+      })
+    })
+    expect(await screen.findByText('Fresh skill')).toBeTruthy()
+
+    await act(async () => { firstRead.resolve(SNAPSHOT) })
+    expect(screen.getByText('Fresh skill')).toBeTruthy()
+    expect(screen.queryByText('Code review')).toBeNull()
+
+    // Stale read rejection after a newer read must not set readError.
+    revision.set(2)
+    await waitFor(() => { expect(read).toHaveBeenCalledTimes(3) })
+    revision.set(3)
+    await waitFor(() => { expect(read).toHaveBeenCalledTimes(4) })
+    await act(async () => { fourthRead.resolve(SNAPSHOT) })
+    await act(async () => { thirdRead.reject(new Error('stale read failed')) })
+    expect(screen.queryByRole('alert')).toBeNull()
+
+    // Unmounting mid-read and mid-mutation causes no errors.
+    const lateRead = deferred<CustomizeSnapshot>()
+    read.mockReturnValueOnce(lateRead.promise)
+    revision.set(4)
+    await waitFor(() => { expect(read).toHaveBeenCalledTimes(5) })
+    unmount()
+    await act(async () => { lateRead.reject(new Error('after unmount')) })
   })
 
   it('opens a website sign-in with the Enter key once an address is typed', async () => {
@@ -130,7 +250,10 @@ describe('CustomizeSection', () => {
   })
 
   it('says why a kept website session cannot be used', async () => {
-    const noted = { id: 'shop', title: 'Shop', url: 'https://shop.example.com/', host: 'shop.example.com', enabled: true, note: 'needs Chrome, Edge or Chromium installed', playbook: false }
+    const noted = {
+      id: 'shop', title: 'Shop', url: 'https://shop.example.com/', host: 'shop.example.com',
+      enabled: true, note: 'needs Chrome, Edge or Chromium installed', playbook: false,
+    }
     mount({ read: vi.fn(async () => ({ ...SNAPSHOT, sites: [noted] })) })
     await open('Connectors')
     expect(screen.getByText('needs Chrome, Edge or Chromium installed')).toBeTruthy()
@@ -164,11 +287,11 @@ describe('CustomizeSection', () => {
     await waitFor(() => { expect(face.removeSite).toHaveBeenCalledWith('forum') })
   })
 
-  it('shows a loading line, then the skills with what each one allows', async () => {
+  it('shows a loading skeleton, then the skills with what each one allows', async () => {
     const { face } = mount()
-    expect(screen.getByText('Loading…')).toBeTruthy()
+    expect(screen.getByRole('status', { name: en.loading })).toBeTruthy()
     await screen.findByText('Code review')
-    expect(screen.queryByText('Loading…')).toBeNull()
+    expect(screen.queryByRole('status', { name: en.loading })).toBeNull()
     expect(screen.getByText('Installed')).toBeTruthy()
     expect(screen.getByText('Installed separately')).toBeTruthy()
     expect(screen.getAllByRole('button', { name: 'Install' })).toHaveLength(1)
@@ -189,28 +312,51 @@ describe('CustomizeSection', () => {
     await settled(2, face.read)
   })
 
-  it('shows a failed read with a way to try again', async () => {
+  it('shows a failed read with Try again, and distinguishes mutation Retry/Dismiss and tab clearing', async () => {
     const read = vi.fn(async () => SNAPSHOT).mockRejectedValueOnce(new Error('The Host is not reachable.'))
-    mount({ read })
+    const { face } = mount({ read })
     expect((await screen.findByRole('alert')).textContent).toContain('The Host is not reachable.')
-    expect(screen.queryByText('Loading…')).toBeNull()
+    expect(screen.queryByRole('status', { name: en.loading })).toBeNull()
     press('Try again')
     await screen.findByText('Code review')
     expect(screen.queryByRole('alert')).toBeNull()
-  })
 
-  it('shows a refused change and clears it on the next one', async () => {
-    const { face } = mount()
-    await screen.findByText('Code review')
+    // Failed mutation shows Retry (re-running the mutation) and Dismiss.
     face.installSkill.mockRejectedValueOnce(new Error('The skill could not be installed.'))
     press('Install')
-    expect((await screen.findByRole('alert')).textContent).toContain('The skill could not be installed.')
-    press('Install')
-    await settled(2, face.read)
+    const alert = await screen.findByRole('alert')
+    expect(alert.textContent).toContain('The skill could not be installed.')
+    fireEvent.click(within(alert).getByRole('button', { name: en.retry }))
+    await settled(3, read)
+    expect(face.installSkill).toHaveBeenCalledTimes(2)
     expect(screen.queryByRole('alert')).toBeNull()
+
+    // Dismiss clears a failed mutation alert, and empty/non-Error rejections use errorFallback.
+    face.installSkill.mockRejectedValueOnce(new Error(''))
+    press('Install')
+    const fallbackAlert = await screen.findByRole('alert')
+    expect(fallbackAlert.textContent).toContain(en.errorFallback)
+    fireEvent.click(within(fallbackAlert).getByRole('button', { name: en.dismiss }))
+    expect(screen.queryByRole('alert')).toBeNull()
+
+    // Late mutation rejection after unmount is safely ignored.
+    const hanging = deferred<undefined>()
+    face.installSkill.mockReturnValueOnce(hanging.promise.then(() => {}))
+    press('Install')
+    await waitFor(() => { expect(face.installSkill).toHaveBeenCalledTimes(4) })
   })
 
-  it('connects, signs in to and disconnects connectors', async () => {
+  it('ignores late mutation failure after unmount', async () => {
+    const hanging = deferred<undefined>()
+    const { face, unmount } = mount()
+    await screen.findByText('Code review')
+    face.installSkill.mockReturnValueOnce(hanging.promise.then(() => {}))
+    press('Install')
+    unmount()
+    await act(async () => { hanging.reject(new Error('late error')) })
+  })
+
+  it('connects, signs in to and disconnects connectors, and clears notices on tab switch', async () => {
     const connect = vi.fn(async (): Promise<string | undefined> => undefined)
       .mockResolvedValueOnce('https://tracker.example.com/authorize')
     const { face } = mount({ connect })
@@ -225,6 +371,11 @@ describe('CustomizeSection', () => {
     expect((await screen.findByRole('status')).textContent).toBe('Finish signing in to Tracker in the browser window that opened.')
     expect(connect).toHaveBeenCalledWith({ id: 'tracker' })
     expect(face.openLink).toHaveBeenCalledWith('https://tracker.example.com/authorize')
+
+    // Switching tabs clears transient notices.
+    fireEvent.click(screen.getByRole('tab', { name: en.tabSkills }))
+    expect(screen.queryByRole('status')).toBeNull()
+    fireEvent.click(screen.getByRole('tab', { name: en.tabConnectors }))
 
     // A connector that needs no browser step opens nothing and leaves no notice.
     press('Sign in')
@@ -248,7 +399,9 @@ describe('CustomizeSection', () => {
     type('Name', '9 lives')
     type('MCP address, such as https://example.com/mcp', 'https://lives.example.com/mcp')
     press('Add connector')
-    expect((await screen.findByRole('alert')).textContent).toContain('Start the name with a letter')
+    const alert = await screen.findByRole('alert')
+    expect(alert.textContent).toContain('Start the name with a letter')
+    expect(within(alert).queryByRole('button', { name: en.retry })).toBeNull()
     expect(face.connect).not.toHaveBeenCalled()
 
     type('Name', ' Team Board ')
