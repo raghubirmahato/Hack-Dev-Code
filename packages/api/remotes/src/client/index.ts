@@ -58,7 +58,7 @@ export type {
   MarketQuery, MarketSearchResult, MarketSort, PluginDetail, PluginDetailDocumentId, PluginDetailOrigin,
 } from '@hackdevcode/dsh-plugin-market/types'
 export type { PluginInventorySnapshot } from '@hackdevcode/dsh-host-plugin-inventory/types'
-export type { CustomizeSnapshot } from '@hackdevcode/dsh-customize/types'
+export type { CustomizeInstalledApp, CustomizeSnapshot } from '@hackdevcode/dsh-customize/types'
 export type {} from '@hackdevcode/dsh-agent-preset-registry/remote'
 export type {} from '@hackdevcode/dsh-user-questions/remote'
 export type {} from '@hackdevcode/dsh-commands/remote'

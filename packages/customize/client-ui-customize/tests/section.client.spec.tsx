@@ -23,6 +23,7 @@ const SNAPSHOT: CustomizeSnapshot = {
   sites: [
     { id: 'forum', title: 'Forum', url: 'https://forum.example.com/login', host: 'forum.example.com', enabled: true, note: '', playbook: true },
   ],
+  apps: [],
   connectors: [
     {
       id: 'tracker', title: 'Tracker', description: 'Issues.', homepage: 'https://tracker.example.com', url: 'https://tracker.example.com/mcp',
@@ -66,6 +67,11 @@ function mount(over: Partial<Record<'read' | 'connect', unknown>> = {}) {
     addSite: vi.fn(async () => 'shop'),
     openSite: vi.fn(async () => {}),
     removeSite: vi.fn(async () => {}),
+    installedApps: vi.fn(async () => []),
+    connectApp: vi.fn(async () => 'x'),
+    refreshApp: vi.fn(async () => {}),
+    setApp: vi.fn(async () => {}),
+    removeApp: vi.fn(async () => {}),
     installSkill: vi.fn(async () => {}),
     removeSkill: vi.fn(async () => {}),
     openLink: vi.fn(),
@@ -97,6 +103,37 @@ describe('CustomizeSection', () => {
     fireEvent.click(screen.getByRole('tab', { name: en.tabConnectors }))
     expect(await screen.findByText('Wiki')).toBeTruthy()
     expect(screen.queryByText('Tracker')).toBeNull()
+  })
+
+  it('opens App Control, which lists installed apps under the same search box', async () => {
+    const { face } = mount()
+    await open('App Control')
+    expect(screen.getByText(en.appsIntro)).toBeTruthy()
+    await waitFor(() => { expect(face.installedApps).toHaveBeenCalledWith(false) })
+    expect(await screen.findByText(en.appNone)).toBeTruthy()
+    // The page filters its own list, so the section adds no "nothing matches" line.
+    fireEvent.change(screen.getByLabelText(en.search), { target: { value: 'zzz' } })
+    expect(screen.queryByText('Nothing here matches "zzz".')).toBeNull()
+  })
+
+  it('opens a website sign-in with the Enter key once an address is typed', async () => {
+    const { face } = mount()
+    await open('Connectors')
+    const box = screen.getByLabelText(en.siteUrl)
+    fireEvent.keyDown(box, { key: 'Enter' })
+    expect(face.addSite).not.toHaveBeenCalled()
+    type(en.siteUrl, 'shop.example.com')
+    fireEvent.keyDown(box, { key: 'a' })
+    expect(face.addSite).not.toHaveBeenCalled()
+    fireEvent.keyDown(box, { key: 'Enter' })
+    await waitFor(() => { expect(face.addSite).toHaveBeenCalledWith({ url: 'shop.example.com' }) })
+  })
+
+  it('says why a kept website session cannot be used', async () => {
+    const noted = { id: 'shop', title: 'Shop', url: 'https://shop.example.com/', host: 'shop.example.com', enabled: true, note: 'needs Chrome, Edge or Chromium installed', playbook: false }
+    mount({ read: vi.fn(async () => ({ ...SNAPSHOT, sites: [noted] })) })
+    await open('Connectors')
+    expect(screen.getByText('needs Chrome, Edge or Chromium installed')).toBeTruthy()
   })
 
   it('marks a built-in skill and offers nothing to install or remove for it', async () => {

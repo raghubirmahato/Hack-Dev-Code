@@ -1,5 +1,5 @@
 ---
-description: "Curated directory of MCP servers, OAuth connectors, website sessions and skills, turned on with one choice."
+description: "Curated directory of MCP servers, OAuth connectors, website sessions, App Control and skills, turned on with one choice."
 kind: "package-reference"
 ---
 
@@ -7,7 +7,7 @@ kind: "package-reference"
 
 ## Summary
 
-A built-in directory of well-known MCP servers (GitHub, Playwright and Chrome DevTools browsers, filesystem, Git, fetch, memory, sequential thinking, time, documentation servers and web search), OAuth connectors, and website sessions: any website the person signed in to in a browser profile kept for Hack Dev Code. A server, connector or session the person turns on runs as its own [mcp-client](../mcp-client/README.md) instance, started and stopped live, with its tools in an on-demand group so they cost nothing until an agent loads them.
+A built-in directory of well-known MCP servers (GitHub, Playwright and Chrome DevTools browsers, filesystem, Git, fetch, memory, sequential thinking, time, documentation servers and web search), OAuth connectors, website sessions (any website the person signed in to in a browser profile kept for Hack Dev Code), and App Control: any app installed on the machine, connected with one click to an MCP server generated for it. A server, connector, session or app the person turns on runs as its own [mcp-client](../mcp-client/README.md) instance, started and stopped live, with its tools in an on-demand group so they cost nothing until an agent loads them.
 
 ## Table of Contents
 
@@ -43,9 +43,20 @@ The same package offers a skill directory: open-licensed skills (MCP server buil
 
 `sites.<id>` holds `{ enabled, title?, url }`. Adding one (the Customize page, or `site_connector` with action `add`) opens the installed Chrome, Edge or Chromium on a profile of its own under `$DSH_HOME/site-sessions/<id>/profile`; the person signs in there and closes the window. The session then mounts as a Playwright MCP server on that same profile (tool group `mcp-<id>`), so an agent acts in a browser that is already signed in. No password passes through Hack Dev Code. `site_connector` action `learn` appends what an agent worked out about the website to `site-sessions/<id>/PLAYBOOK.md` (at most 20,000 characters).
 
+### App Control
+
+App Control lists the apps installed on the Host's machine and gives an agent full control of one the person connects. On Windows the list comes from the Start menu (shortcuts and Store apps) completed by the uninstall registry, without uninstallers, runtimes and cached installers; on Linux it comes from the XDG desktop entries, Flatpak and Snap exports included. Connecting an app (the **App Control** page under Customize, or `app_control` with action `connect`) does four things:
+
+1. **Probe.** It reads the program's type (a Windows window or console program, a Linux program or a script) and its version resource, asks its command line for `--help` and `--version` and parses the subcommands and options (Windows window programs are never started for help; Linux programs are asked with no display, so no window opens), and looks for companion command lines beside it (`bin\code.cmd` beside VS Code, `git.exe` beside Git CMD), skipping shells and interpreters it happens to ship. It reads the file types and link protocols the system registers for the app, its COM classes on Windows (`Excel.Application`) and its D-Bus names on Linux, its manual page, its settings folders, whether its windows can be read (UI Automation, AT-SPI) and its running instances.
+2. **Generate.** It writes the app's MCP server into `$DSH_HOME/app-control/<id>/`: `server.mjs` (plain JavaScript on Node's built-in modules, the same for every app), `ui.json` (the window backends: UI Automation in PowerShell on Windows, AT-SPI in Python on Linux) and `profile.json` (what the probe found). The server works from any MCP client: run `node server.mjs` over standard input and output.
+3. **Check.** It starts the server the way mcp-client will and calls its tools: `info`, the command line with `--version` and, when the person chose to map the window, `launch`, `windows`, `ui_tree` (whose controls become the profile's window map) and `close`. Each check is kept in the profile and shown on the page.
+4. **Offer.** `apps.<id>` holds `{ enabled, title?, key }`. An enabled app mounts as an mcp-client instance running this program with `ELECTRON_RUN_AS_NODE`, with its tools in the group `mcp-<id>`, and provides the skill `app-<id>`. A newer Hack Dev Code rewrites each app's server and window backends the first time the app starts, keeping its profile and playbook.
+
+The server's tools are `info`, `cli` (argument array, no shell, working folder, standard input and a time limit), `help` (live help of a subcommand, its short usage first), `launch`, `windows`, `ui_tree` (numbered controls with role, name, value, states and centre), `ui_act` (invoke, click, double click, right click, toggle, expand, collapse, select, set value, focus — by number or by name and role), `keys`, `type`, `screenshot`, `close` and `learn` (the app's playbook, at most 20,000 characters), plus `com` on Windows when the app serves COM and `dbus` on Linux when it has D-Bus names. The server's instructions and the skill tell the agent to work in that order: the command line first, the automation interface next, the windows last. `close` closes only what `launch` started in that session unless it is given a process id or `all`.
+
 ### Built-in skills
 
-Six skills ship in the package and are provided from memory, with nothing to install: `code-review`, `systematic-debugging`, `test-first`, `git-commit-and-pr`, `security-review` and `web-research`. Each website session also provides a skill, `site-<id>`, with how to use that session, the rules for acting as the person, and the session's playbook. They rank as bundled skills, so a skill of the same name in the person's or the project's skill folder wins.
+Six skills ship in the package and are provided from memory, with nothing to install: `code-review`, `systematic-debugging`, `test-first`, `git-commit-and-pr`, `security-review` and `web-research`. Each website session also provides a skill, `site-<id>`, with how to use that session, the rules for acting as the person, and the session's playbook, and each connected app provides `app-<id>` with its tools, the order to use them in, the checks that failed and its playbook. They rank as bundled skills, so a skill of the same name in the person's or the project's skill folder wins.
 
 <a id="understand-the-implementation"></a>
 ## Understand the implementation
@@ -59,7 +70,12 @@ Six skills ship in the package and are provided from memory, with nothing to ins
 | [src/skills.ts](src/skills.ts) | The curated skills and their Git install and removal |
 | [src/builtin-skills.ts](src/builtin-skills.ts) | The skills that ship in the package |
 | [src/sites.ts](src/sites.ts) | Website sessions: reading a link, naming the session, finding a browser, the sign-in window and the client config on the same profile, and the session's skill text |
-| [src/index.ts](src/index.ts) | Builds each chosen server's mcp-client config, mounts and remounts clients on `loader/volatile-update`, and registers `mcp_directory` |
+| [src/app-discovery.ts](src/app-discovery.ts) | App Control: the installed-app list (Start menu, Store and uninstall registry on Windows; desktop entries on Linux) and the app ids |
+| [src/app-probe.ts](src/app-probe.ts) | App Control: the probe of one app (program type, command lines and their help, companions, registrations, D-Bus, manual, folders) |
+| [src/app-server.ts](src/app-server.ts) | App Control: the generated MCP server and its window backends, written atomically into the app's folder |
+| [src/app-verify.ts](src/app-verify.ts) | App Control: a small stdio MCP client that runs a new server once and calls its tools |
+| [src/apps.ts](src/apps.ts) | App Control: the saved entry, the mcp-client config, the settings row and the app's skill text |
+| [src/index.ts](src/index.ts) | Builds each chosen server's mcp-client config, mounts and remounts clients on `loader/volatile-update`, and registers `mcp_directory`, `site_connector` and `app_control` |
 
 A choice whose required keys are missing mounts nothing and is reported as `needs <KEY>`. A changed choice disposes the running client and starts a new one; the clients are child plugins, so unloading the directory stops them. Saving goes through `settings.update` on this entry, so it persists in the profile patch like any Settings edit.
 
@@ -88,6 +104,20 @@ One small tool definition on every request; an installed skill adds its catalog 
 
 The tool definition is stable. An installed skill changes the skill catalog once.
 
+### The app_control tool
+
+#### What the model sees
+
+One tool, `app_control`, with `action` `installed` (one line per installed app with its version, publisher and key, filtered by `query`, at most 200), `connect` (by key or exact name; `map` opens the app once), `list` (each connected app with its group, skill, command lines, automation interfaces and failed checks), `refresh` and `remove`. `connect` replies with the group to load, the skill to read and each check's result. A connected app's own tools are named `mcp__<id>__<tool>` and load with its group; the server's MCP instructions repeat the order to work in.
+
+#### Token effect
+
+One small tool definition on every request. A connected app adds nothing until its group is loaded; then its 12 to 13 tool definitions cost about 2,500 tokens, and `info` returns the app's profile (a few hundred to a few thousand tokens, depending on how many commands and controls it lists).
+
+#### KV Cache effect
+
+The tool definition is stable. Loading an app's group changes the tool prefix once; connecting or refreshing an app changes its skill text, which an agent reads when it loads the skill.
+
 ### The mcp_directory tool
 
 #### What the model sees
@@ -111,5 +141,6 @@ The tool definition is stable. Loading a server's group changes the tool prefix 
 - **Keys in the profile** — a key passed through `env` is stored in the profile patch (shown redacted in Settings); setting it in the environment instead keeps it out of the file.
 - **Connector sign-in is per service** — a connector works when its service lets a new client register itself; each listed address answers as an OAuth-protected MCP server, but the sign-in of each service has not been exercised here. The callback (`/mcp/oauth/callback`) is an anonymous route, since the provider's redirect carries no Host session; a request is admitted only by the one-time random `state` of a sign-in this Host started, and the code exchange also needs that sign-in's PKCE verifier.
 - **Website sessions** — need Chrome, Edge or Chromium installed and Node.js for the browser server. A website may end a session or show a verification challenge, which the person finishes in the sign-in window; the profile can be used by one browser at a time, so the sign-in window must be closed before an agent uses the session. Whether automated use of an account is allowed is up to that website's terms.
+- **App Control** — a Windows window program is not started for `--help`, so its command-line switches are known only when it ships a console companion; `launch` still passes any arguments. Store apps may refuse to be read from their install folder, so their program type is then unknown. Linux window control needs AT-SPI (`python3-gi`, `gir1.2-atspi-2.0` and assistive technologies on); keys and typing on GNOME Wayland go through AT-SPI's keyboard synthesis, and a window screenshot needs `xdotool` and ImageMagick on X11 (use `desktop_screenshot` otherwise). The window map lists the main window as it opened; dialogs and menus are read live with `ui_tree`. Probing runs the app's command line, and the generated server can do anything the app can, so connect only apps the person wants an agent to operate.
 - **Fixed catalog** — the lists ship with the package; other servers are added as ordinary mcp-client rows, other skills as folders in the skill folder.
 - **Skills need Git and network access** — installation clones from GitHub; a skill's own scripts may need Python or Node.js packages, which its SKILL.md names.

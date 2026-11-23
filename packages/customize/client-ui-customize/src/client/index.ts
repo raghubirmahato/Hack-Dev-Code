@@ -1,4 +1,4 @@
-/** Customize section registered into Web Settings: skills, connectors and MCP servers. */
+/** Customize section registered into Web Settings: skills, connectors, MCP servers and App Control. */
 
 import type {} from '@hackdevcode/dsh-client-locale/client'
 import type { Context as ClientContext } from '@hackdevcode/cordis'
@@ -62,6 +62,11 @@ export function apply(ctx: ClientContext): void {
     addSite: async site => unwrap(await remote.addSite(site)).id,
     openSite: async (id) => { unwrap(await remote.openSite(id)) },
     removeSite: async (id) => { unwrap(await remote.removeSite(id)) },
+    installedApps: async refresh => unwrap(await remote.installedApps(refresh)),
+    connectApp: async app => unwrap(await remote.connectApp(app)).id,
+    refreshApp: async (id, map) => { unwrap(await remote.refreshApp(id, map)) },
+    setApp: async (id, enabled) => { unwrap(await remote.setApp(id, enabled)) },
+    removeApp: async (id) => { unwrap(await remote.removeApp(id)) },
     installSkill: async (id) => { unwrap(await remote.installSkill(id)) },
     removeSkill: async (id) => { unwrap(await remote.removeSkill(id)) },
     openLink: (url) => { window.open(url, '_blank', 'noopener,noreferrer') },

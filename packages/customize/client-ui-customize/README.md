@@ -1,5 +1,5 @@
 ---
-description: "Customize section of Web Settings: pages for skills, connectors and MCP servers."
+description: "Customize section of Web Settings: pages for skills, connectors, MCP servers and App Control."
 kind: "package-reference"
 ---
 
@@ -7,7 +7,7 @@ kind: "package-reference"
 
 ## Summary
 
-The **Customize** section of Settings. Three pages let a person give the agent more to work with: **Skills** shows the built-in skills and installs and removes directory skills, **Connectors** signs in to any website from a pasted link, signs in to services with a connector, or adds one by its MCP address, and **MCP servers** turns directory servers on and off, stores their keys and folders, and adds a server of your own from a command or an address. The plugin marketplace lives on the Plugins page under **Discover**.
+The **Customize** section of Settings. Four pages let a person give the agent more to work with: **Skills** shows the built-in skills and installs and removes directory skills, **Connectors** signs in to any website from a pasted link, signs in to services with a connector, or adds one by its MCP address, and **MCP servers** turns directory servers on and off, stores their keys and folders, and adds a server of your own from a command or an address, and **App Control** lists the apps installed on the computer and connects one with a click, so the agent can operate it through a generated MCP server. The plugin marketplace lives on the Plugins page under **Discover**.
 
 ## Table of Contents
 
@@ -31,6 +31,7 @@ The Web bundle mounts the section; it appears in Settings between Tools and Mode
 
 - **Skills**: each card shows the skill's license and whether it is installed. A skill installed by hand shows as *Installed separately* and is left alone.
 - **Connectors**: **Connect** opens the service's sign-in page in a new browser window; a connector that is added but not signed in offers **Sign in** again. **Add a connector by address** takes a name and an MCP address.
+- **App Control**: the installed apps load when the page opens and follow the page's search box; **Read the list again** refreshes them. **Connect** probes the app, builds its MCP server and checks each tool, showing a line while it works; the switch above the lists also opens each app once to map its window. A connected app shows what it offers (command lines and their commands, automation interfaces, file types, mapped controls), each check as works or failed with the reason, its tool group and skill, and its server file for other MCP clients; its switch offers it to agents, **Check again** probes it afresh and **Disconnect** removes it.
 - **MCP servers**: the switch turns a server on or off. A server that needs keys or folders shows fields for the ones still missing; **Save** stores them. **Add your own server** reads an `https` address as a remote server and anything else as a command line, keeping quoted words together.
 
 Names become ids: lowercase letters, digits and dashes, starting with a letter, at most 32 characters.
@@ -44,7 +45,7 @@ The plugin registers one `settings.section` contribution (id `customize`, order 
 ## Further Exploration
 
 - [Customize gateway](../customize/README.md): the Remote this page calls.
-- [MCP directory](../../mcp/mcp-directory/README.md): the catalog behind the three pages.
+- [MCP directory](../../mcp/mcp-directory/README.md): the catalog behind the four pages.
 
 <a id="model-experience"></a>
 ## Model Experience

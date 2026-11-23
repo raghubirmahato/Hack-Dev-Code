@@ -29,6 +29,22 @@ function fakeDirectory(calls: unknown[][]): McpDirectoryControl {
     },
     openSite: record('openSite'),
     removeSite: record('removeSite'),
+    installedApps: async (refresh) => {
+      calls.push(['installedApps', refresh])
+      return [{ key: 'calc', name: 'Calculator', kind: 'store', version: '11', publisher: 'Microsoft', executable: 'calc.exe', description: '', connected: '' }]
+    },
+    apps: async () => [{
+      id: 'excel', title: 'Excel', key: 'excel', enabled: true, note: '', kind: 'desktop', version: '16', publisher: 'Microsoft',
+      executable: 'EXCEL.EXE', clis: [], commands: 0, automation: ['Excel.Application'], fileTypes: 26, controls: 0,
+      checks: [{ name: 'start', ok: true, detail: '12 tools' }], playbook: false, server: '/home/app-control/excel/server.mjs', probedAt: '2026-11-23',
+    }],
+    connectApp: async (app) => {
+      calls.push(['connectApp', app])
+      return { id: 'calculator' }
+    },
+    refreshApp: record('refreshApp'),
+    setApp: record('setApp'),
+    removeApp: record('removeApp'),
     skills: async () => [{ id: 'pdf', title: 'PDF', description: 'Read PDFs', license: 'MIT', state: 'no' }],
     setServer: record('setServer'),
     saveCustom: record('saveCustom'),
@@ -64,7 +80,8 @@ describe('Customize', () => {
   it('declares the Remote methods a settings page calls', async () => {
     const customize = await harness(fakeDirectory([]))
     expect(remoteMethods(customize).map(entry => entry.method).sort()).toEqual([
-      'addSite', 'connect', 'disconnect', 'installSkill', 'openSite', 'read', 'removeCustom', 'removeSite', 'removeSkill', 'saveCustom', 'setServer',
+      'addSite', 'connect', 'connectApp', 'disconnect', 'installSkill', 'installedApps', 'openSite', 'read', 'refreshApp', 'removeApp', 'removeCustom',
+      'removeSite', 'removeSkill', 'saveCustom', 'setApp', 'setServer',
     ])
   })
 
@@ -74,6 +91,7 @@ describe('Customize', () => {
     expect(snapshot.servers.map(server => server.id)).toEqual(['time'])
     expect(snapshot.connectors.map(connector => connector.id)).toEqual(['notion'])
     expect(snapshot.sites.map(site => site.id)).toEqual(['reddit'])
+    expect(snapshot.apps.map(app => [app.id, app.automation])).toEqual([['excel', ['Excel.Application']]])
     expect(snapshot.skills.map(skill => skill.id)).toEqual(['pdf'])
   })
 
@@ -101,6 +119,20 @@ describe('Customize', () => {
     await customize.openSite('reddit')
     await customize.removeSite('reddit')
     expect(calls).toEqual([['addSite', { url: 'reddit.com' }], ['openSite', 'reddit'], ['removeSite', 'reddit']])
+  })
+
+  it('lists installed apps and connects, rechecks, switches and disconnects one', async () => {
+    const calls: unknown[][] = []
+    const customize = await harness(fakeDirectory(calls))
+    expect((await customize.installedApps(true)).map(app => app.name)).toEqual(['Calculator'])
+    expect(await customize.connectApp({ key: 'calc', map: true })).toEqual({ id: 'calculator' })
+    await customize.refreshApp('calculator', false)
+    await customize.setApp('calculator', false)
+    await customize.removeApp('calculator')
+    expect(calls).toEqual([
+      ['installedApps', true], ['connectApp', { key: 'calc', map: true }], ['refreshApp', 'calculator', false],
+      ['setApp', 'calculator', false], ['removeApp', 'calculator'],
+    ])
   })
 
   it('returns the sign-in link only when the directory gives one', async () => {

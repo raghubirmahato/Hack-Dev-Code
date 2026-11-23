@@ -1,11 +1,12 @@
-/** Customize settings section: skills, connectors and MCP servers, each on its own page. */
+/** Customize settings section: skills, connectors, MCP servers and App Control, each on its own page. */
 
 import { useEffect, useId, useState } from 'react'
-import type { CustomizeSnapshot } from '@hackdevcode/dsh-api-remotes/client'
+import type { CustomizeInstalledApp, CustomizeSnapshot } from '@hackdevcode/dsh-api-remotes/client'
 import { Button, Input, SegmentedTabs, Switch, Tag } from '@hackdevcode/dsh-client-ui-primitives'
 import type { HostObservable, InjectFace, PropsLocale, PropsRuntime } from '@hackdevcode/dsh-client-ui-slots'
 import { draftServer, folders, slug } from './forms.ts'
 import type { ConnectorRow, CustomServerDraft, ServerRow, SiteRow, SkillRow } from './forms.ts'
+import { AppsPage } from './AppsPage.tsx'
 import css from './CustomizeSection.module.css'
 
 /** Registration-side business face for the section. */
@@ -28,6 +29,16 @@ export interface CustomizeSectionInjected {
   openSite: (id: string) => Promise<void>
   /** Remove a website session with its sign-in. */
   removeSite: (id: string) => Promise<void>
+  /** List the apps installed on the Host's machine; refresh reads them again. */
+  installedApps: (refresh: boolean) => Promise<CustomizeInstalledApp[]>
+  /** Connect an installed app; resolves to the id it is connected under. */
+  connectApp: (app: { key: string; map: boolean }) => Promise<string>
+  /** Probe a connected app again. */
+  refreshApp: (id: string, map: boolean) => Promise<void>
+  /** Offer a connected app to agents, or stop offering it. */
+  setApp: (id: string, enabled: boolean) => Promise<void>
+  /** Disconnect an app. */
+  removeApp: (id: string) => Promise<void>
   /** Install a directory skill. */
   installSkill: (id: string) => Promise<void>
   /** Remove a skill the directory installed. */
@@ -46,12 +57,12 @@ export type CustomizeSectionProps =
   & PropsLocale<'settings.customize'>
   & InjectFace<CustomizeSectionInjected>
 
-type Page = 'skills' | 'connectors' | 'servers'
+type Page = 'skills' | 'connectors' | 'servers' | 'apps'
 type Translate = CustomizeSectionProps['t']
 /** Runs one change, then reads the page again; a refusal shows as the page's error line. */
 type Run = (change: () => Promise<void>) => void
 
-/** Shared by the three pages. */
+/** Shared by the pages. */
 interface PageProps {
   t: Translate
   busy: boolean
@@ -338,7 +349,7 @@ function ServersPage({ t, busy, run, face, rows, fail }: PageProps & { rows: rea
 /**
  * Render the Customize page.
  * @param props - the renderer-bound face: translations, the Host calls and the change counter.
- * @returns the section with its three pages.
+ * @returns the section with its four pages.
  */
 export function CustomizeSection(props: CustomizeSectionProps) {
   const { t, read, connect, openLink, useRevision } = props
@@ -381,7 +392,8 @@ export function CustomizeSection(props: CustomizeSectionProps) {
   const skills = matching(snapshot?.skills ?? [])
   const connectors = matching(snapshot?.connectors ?? [])
   const servers = matching(snapshot?.servers ?? [])
-  const shown = page === 'skills' ? skills.length : page === 'connectors' ? connectors.length : servers.length
+  // App Control filters its own list as it loads.
+  const shown = page === 'skills' ? skills.length : page === 'connectors' ? connectors.length : page === 'servers' ? servers.length : 1
   const tab = (value: Page, label: string) => ({ value, label, id: `${baseId}-tab-${value}`, panelId: `${baseId}-panel` })
 
   return (
@@ -394,7 +406,7 @@ export function CustomizeSection(props: CustomizeSectionProps) {
         label={t('tabs')}
         value={page}
         onChange={setPage}
-        items={[tab('skills', t('tabSkills')), tab('connectors', t('tabConnectors')), tab('servers', t('tabServers'))]}
+        items={[tab('skills', t('tabSkills')), tab('connectors', t('tabConnectors')), tab('servers', t('tabServers')), tab('apps', t('tabApps'))]}
       />
       <Input
         type="search"
@@ -430,6 +442,7 @@ export function CustomizeSection(props: CustomizeSectionProps) {
           </>
         )}
         {snapshot !== undefined && page === 'servers' && <ServersPage {...shared} rows={servers} fail={setError} />}
+        {snapshot !== undefined && page === 'apps' && <AppsPage {...shared} rows={snapshot.apps} needle={needle} note={setNotice} />}
       </div>
       <p className={css.footnote}>{t('pluginsNote')}</p>
     </div>

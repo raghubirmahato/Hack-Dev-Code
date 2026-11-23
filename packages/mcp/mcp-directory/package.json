@@ -41,22 +41,26 @@
   },
   "devDependencies": {
     "@hackdevcode/cordis": "workspace:~",
+    "@hackdevcode/cordis-plugin-include": "workspace:~",
     "@hackdevcode/cordis-plugin-loader": "workspace:~",
     "@hackdevcode/cosmokit": "workspace:~",
+    "@hackdevcode/dsh-agent": "workspace:*",
+    "@hackdevcode/dsh-brand": "workspace:*",
+    "@hackdevcode/dsh-credentials": "workspace:*",
+    "@hackdevcode/dsh-home-paths": "workspace:*",
+    "@hackdevcode/dsh-host-webserver": "workspace:*",
     "@hackdevcode/dsh-llm": "workspace:*",
     "@hackdevcode/dsh-mcp-client": "workspace:*",
+    "@hackdevcode/dsh-sandbox": "workspace:*",
+    "@hackdevcode/dsh-sandbox-policy": "workspace:*",
+    "@hackdevcode/dsh-session": "workspace:*",
     "@hackdevcode/dsh-settings": "workspace:*",
+    "@hackdevcode/dsh-skill": "workspace:*",
     "@hackdevcode/dsh-system-prompt": "workspace:*",
     "@hackdevcode/dsh-tool-executor-native": "workspace:*",
     "@hackdevcode/dsh-tool-testkit": "workspace:*",
     "@hackdevcode/dsh-tools": "workspace:*",
-    "@hackdevcode/dsh-home-paths": "workspace:*",
-    "@hackdevcode/dsh-credentials": "workspace:*",
-    "@hackdevcode/dsh-sandbox": "workspace:*",
-    "@hackdevcode/dsh-sandbox-policy": "workspace:*",
-    "@hackdevcode/dsh-user-approval": "workspace:*",
-    "@hackdevcode/dsh-host-webserver": "workspace:*",
-    "@hackdevcode/dsh-skill": "workspace:*"
+    "@hackdevcode/dsh-user-approval": "workspace:*"
   },
   "peerDependenciesMeta": {
     "@hackdevcode/dsh-skill": {

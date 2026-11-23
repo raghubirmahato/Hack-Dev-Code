@@ -10,7 +10,7 @@ import type { CustomizeSectionInjected } from '../src/client/CustomizeSection.ts
 import { apply as hostApply } from '../src/index.ts'
 
 const emit = (ctx: Context, name: string) => { (ctx as unknown as { emit(event: string): void }).emit(name) }
-const SNAPSHOT = { servers: [], connectors: [], skills: [] }
+const SNAPSHOT = { servers: [], connectors: [], skills: [], sites: [], apps: [] }
 const ok = <T>(value: T) => ({ ok: true as const, value })
 
 async function bench() {
@@ -41,6 +41,11 @@ async function bench() {
     addSite: vi.fn(async () => ok({ id: 'forum' })),
     openSite: vi.fn(async () => ok(undefined)),
     removeSite: vi.fn(async () => ok(undefined)),
+    installedApps: vi.fn(async () => ok([{ key: 'calc', name: 'Calculator' }])),
+    connectApp: vi.fn(async () => ok({ id: 'calculator' })),
+    refreshApp: vi.fn(async () => ok(undefined)),
+    setApp: vi.fn(async () => ok(undefined)),
+    removeApp: vi.fn(async () => ok(undefined)),
     installSkill: vi.fn(async () => ok(undefined)),
     removeSkill: vi.fn(async () => ok(undefined)),
   }
@@ -95,6 +100,16 @@ describe('client-ui-customize browser plugin', () => {
     expect(b.remote.removeSite).toHaveBeenCalledWith('forum')
     expect(b.remote.installSkill).toHaveBeenCalledWith('review')
     expect(b.remote.removeSkill).toHaveBeenCalledWith('review')
+    expect(await b.face.installedApps(true)).toEqual([{ key: 'calc', name: 'Calculator' }])
+    expect(await b.face.connectApp({ key: 'calc', map: false })).toBe('calculator')
+    await b.face.refreshApp('calculator', true)
+    await b.face.setApp('calculator', false)
+    await b.face.removeApp('calculator')
+    expect(b.remote.installedApps).toHaveBeenCalledWith(true)
+    expect(b.remote.connectApp).toHaveBeenCalledWith({ key: 'calc', map: false })
+    expect(b.remote.refreshApp).toHaveBeenCalledWith('calculator', true)
+    expect(b.remote.setApp).toHaveBeenCalledWith('calculator', false)
+    expect(b.remote.removeApp).toHaveBeenCalledWith('calculator')
   })
 
   it('turns a refused call into an error carrying the Host reason', async () => {

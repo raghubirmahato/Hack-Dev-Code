@@ -1,7 +1,10 @@
 /**
- * What a settings page reads from and asks of the directory: servers, connectors and skills.
+ * What a settings page reads from and asks of the directory: servers, connectors, website sessions, connected apps
+ * and skills.
  * @module
  */
+
+import type { AppChoice, AppStatus, InstalledAppRow } from './apps.ts'
 
 /** One of the person's own MCP servers: a command to start, or an address to reach. */
 export interface CustomServer {
@@ -174,6 +177,41 @@ export interface McpDirectoryControl {
    * @param id - the session id.
    */
   removeSite(id: string): Promise<void>
+  /**
+   * List the apps installed on this machine (App Control).
+   * @param refresh - read the list again instead of the one kept for two minutes.
+   * @returns the apps, each with the id it is connected under, if any.
+   */
+  installedApps(refresh?: boolean): Promise<InstalledAppRow[]>
+  /**
+   * List the connected apps.
+   * @returns the apps with what their probe and first server run found.
+   */
+  apps(): Promise<AppStatus[]>
+  /**
+   * Connect an installed app: probe it, generate its MCP server, run the server once to check its tools, and offer it
+   * to agents. Connecting an app again probes it afresh under the same id.
+   * @param app - the app's key, and whether to open it once to map its main window.
+   * @returns the id it is connected under.
+   */
+  connectApp(app: AppChoice): Promise<{ id: string }>
+  /**
+   * Probe a connected app again, for a new version or a changed setup.
+   * @param id - the app's id.
+   * @param map - open it once to map its main window.
+   */
+  refreshApp(id: string, map?: boolean): Promise<void>
+  /**
+   * Offer a connected app to agents, or stop offering it while keeping its profile and playbook.
+   * @param id - the app's id.
+   * @param enabled - the new state.
+   */
+  setApp(id: string, enabled: boolean): Promise<void>
+  /**
+   * Disconnect an app and delete its server, profile and playbook.
+   * @param id - the app's id.
+   */
+  removeApp(id: string): Promise<void>
   /**
    * List the built-in and directory skills.
    * @returns the directory skills.

@@ -83,7 +83,7 @@ describe('the mcp_directory tool', () => {
       apply: (inner: Context) => {
         Object.defineProperty(inner.fiber, 'entry', { value: { options: { id: 'mcp-directory' } } })
         const none = { get: () => ({}) }
-        return Directory.apply(inner, { servers: { get: () => servers }, custom: none, connectors: none, sites: none })
+        return Directory.apply(inner, { servers: { get: () => servers }, custom: none, connectors: none, sites: none, apps: none })
       },
     })
     const call = async (args: Record<string, unknown>) => {

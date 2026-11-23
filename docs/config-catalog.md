@@ -2728,7 +2728,7 @@ export interface ReconnectConfig {
 
 - `inject`: `tools`
 - `refs`: `OAuthClientProvider` (`@modelcontextprotocol/client`) · `Volatile` (`@hackdevcode/cosmokit`)
-- `source`: [`packages/mcp/mcp-directory/src/index.ts:107`](../packages/mcp/mcp-directory/src/index.ts)
+- `source`: [`packages/mcp/mcp-directory/src/index.ts:126`](../packages/mcp/mcp-directory/src/index.ts)
 
 ```ts config-catalog
 /** Plugin config. */
@@ -2741,6 +2741,8 @@ export interface Config {
   connectors: Volatile<Record<string, ConnectorEntry>>
   /** Websites the person signed in to, by id. */
   sites: Volatile<Record<string, SiteEntry>>
+  /** Installed apps the person connected (App Control), by id. */
+  apps: Volatile<Record<string, AppEntry>>
   /** Test seam: the OAuth flow; the MCP SDK's when unset. */
   authRunner?: AuthRunner | undefined
   /** Test seam: the Hack Dev Code home that holds skills and website profiles; resolved from the environment when unset. */
@@ -2749,6 +2751,10 @@ export interface Config {
   browserFinder?: (() => SiteBrowser | undefined) | undefined
   /** Test seam: opens the sign-in window; starts the browser when unset. */
   browserLauncher?: BrowserLauncher | undefined
+  /** Test seam: lists the installed apps; the Start menu (Windows) or desktop entries (Linux) when unset. */
+  appLister?: (() => Promise<InstalledApp[]>) | undefined
+  /** Test seam: runs the probe's commands; real processes when unset. */
+  probeRunner?: ProbeRunner | undefined
 }
 
 /** One server the person turned on. */
@@ -2802,6 +2808,16 @@ export interface SiteEntry {
   url: string
 }
 
+/** One connected app as the profile stores it. */
+export interface AppEntry {
+  /** Offer the app to agents; an app turned off keeps its profile and playbook. */
+  enabled: boolean
+  /** Name shown for the app. */
+  title?: string | undefined
+  /** The app's identity in the installed-app list. */
+  key: string
+}
+
 /** Runs one step of the authorization flow; the MCP SDK's `auth` in production. */
 export type AuthRunner = (
   provider: OAuthClientProvider, options: AuthStep,
@@ -2818,12 +2834,67 @@ export interface SiteBrowser {
 /** Starts a browser detached from Hack Dev Code; replaceable in tests. */
 export type BrowserLauncher = (path: string, args: readonly string[]) => void
 
+/** One installed app as discovery reports it. */
+export interface InstalledApp {
+  /** Stable identity across listings: a lowercased executable path, a Store app id or a desktop entry id. */
+  key: string
+  /** The name the desktop shows. */
+  name: string
+  /** How the app is packaged. */
+  kind: 'desktop' | 'store' | 'flatpak' | 'snap'
+  /** Absolute path of the main executable, when known. */
+  executable?: string | undefined
+  /** The command that starts the app, without file arguments. */
+  launch: string[]
+  /** Version from the installer, the package manager or the Store. */
+  version?: string | undefined
+  /** Publisher from the installer or the Store. */
+  publisher?: string | undefined
+  /** Install folder, when known. */
+  location?: string | undefined
+  /** Short description from the desktop entry. */
+  description?: string | undefined
+  /** Desktop categories (Linux). */
+  categories?: string[] | undefined
+  /** MIME types the app opens (Linux). */
+  mimeTypes?: string[] | undefined
+  /** Store app id (`Package!App`), Flatpak app id, or desktop entry id. */
+  packageId?: string | undefined
+  /** Where it was found: a shortcut or desktop file path, or `store` / `registry`. */
+  source: string
+}
+
+/** Runs one command for the probe; replaceable in tests. */
+export type ProbeRunner = (argv: readonly string[], options: ProbeRunOptions) => Promise<ProbeRun>
+
 /** What one step of the authorization flow needs. */
 export interface AuthStep {
   /** The connector's MCP address. */
   serverUrl: string
   /** The code the browser returned; absent when the flow is only starting. */
   authorizationCode?: string
+}
+
+/** How one probe command runs. */
+export interface ProbeRunOptions {
+  /** Deadline in milliseconds; the whole process tree is stopped at it. */
+  timeoutMs: number
+  /** Its environment; this process's when unset. An undefined value removes the variable. */
+  env?: Record<string, string | undefined> | undefined
+  /** Text sent to its standard input, which is then closed. */
+  input?: string | undefined
+}
+
+/** The result of one probe command. */
+export interface ProbeRun {
+  /** What it printed on standard output, capped. */
+  stdout: string
+  /** What it printed on standard error, capped. */
+  stderr: string
+  /** Its exit code; null when it was stopped or could not start. */
+  code: number | null
+  /** Whether it was stopped at its deadline. */
+  timedOut: boolean
 }
 ```
 <!-- END GENERATED config-catalog:@hackdevcode/dsh-mcp-directory -->
@@ -4903,7 +4974,7 @@ export interface Config {
 ## `@hackdevcode/dsh-tool-pwsh-persistent`
 
 - `inject`: `tools` · `terminals` · `workingDirectory`
-- `source`: [`packages/shell/tool-pwsh-persistent/src/index.ts:456`](../packages/shell/tool-pwsh-persistent/src/index.ts)
+- `source`: [`packages/shell/tool-pwsh-persistent/src/index.ts:518`](../packages/shell/tool-pwsh-persistent/src/index.ts)
 
 ```ts config-catalog
 /** Configuration for the persistent pwsh tool. */

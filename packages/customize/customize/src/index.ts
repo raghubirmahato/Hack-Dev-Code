@@ -1,6 +1,6 @@
 /**
  * Remote gateway of the Customize settings area. It forwards a settings page's reads and changes to the
- * directory of MCP servers, connectors, website sessions and skills, and holds no state of its own.
+ * directory of MCP servers, connectors, website sessions, connected apps and skills, and holds no state of its own.
  * @module
  */
 
@@ -11,12 +11,15 @@ import { Remote, RemoteError, TypertRemoteService } from '@hackdevcode/dsh-typer
 // Typert-generated ./typert and ./remote artifacts import Zod at runtime.
 import type {} from 'zod'
 import type {
+  CustomizeAppChoice,
+  CustomizeAppResult,
   CustomizeConnectResult,
   CustomizeConnectorChoice,
   CustomizeCustomServer,
   CustomizeServerChange,
   CustomizeSiteChoice,
   CustomizeSiteResult,
+  CustomizeInstalledApp,
   CustomizeSnapshot,
 } from './types.ts'
 
@@ -63,10 +66,10 @@ export class Customize extends TypertRemoteService {
   @Remote('read')
   async read(): Promise<CustomizeSnapshot> {
     return this.run(async (directory) => {
-      const [servers, connectors, sites, skills] = await Promise.all([
-        directory.servers(), directory.connectors(), directory.sites(), directory.skills(),
+      const [servers, connectors, sites, apps, skills] = await Promise.all([
+        directory.servers(), directory.connectors(), directory.sites(), directory.apps(), directory.skills(),
       ])
-      return { servers, connectors, sites, skills }
+      return { servers, connectors, sites, apps, skills }
     })
   }
 
@@ -153,6 +156,60 @@ export class Customize extends TypertRemoteService {
   @Remote('removeSite')
   async removeSite(id: string): Promise<void> {
     await this.run(directory => directory.removeSite(id))
+  }
+
+  /**
+   * List the apps installed on the Host's machine.
+   * @param refresh - read the list again instead of the one kept for two minutes.
+   * @returns the apps, each with the id it is connected under, if any.
+   * @throws {RemoteError} `customize/unavailable` or `customize/failed`.
+   */
+  @Remote('installedApps')
+  async installedApps(refresh: boolean): Promise<CustomizeInstalledApp[]> {
+    return this.run(directory => directory.installedApps(refresh))
+  }
+
+  /**
+   * Connect an installed app: probe it, generate its MCP server and check the server's tools.
+   * @param app - the app's key, and whether to open it once to map its main window.
+   * @returns the id it is connected under.
+   * @throws {RemoteError} `customize/unavailable` or `customize/failed`.
+   */
+  @Remote('connectApp')
+  async connectApp(app: CustomizeAppChoice): Promise<CustomizeAppResult> {
+    return this.run(directory => directory.connectApp(app))
+  }
+
+  /**
+   * Probe a connected app again.
+   * @param id - the app's id.
+   * @param map - open it once to map its main window.
+   * @throws {RemoteError} `customize/unavailable` or `customize/failed`.
+   */
+  @Remote('refreshApp')
+  async refreshApp(id: string, map: boolean): Promise<void> {
+    await this.run(directory => directory.refreshApp(id, map))
+  }
+
+  /**
+   * Offer a connected app to agents, or stop offering it.
+   * @param id - the app's id.
+   * @param enabled - the new state.
+   * @throws {RemoteError} `customize/unavailable` or `customize/failed`.
+   */
+  @Remote('setApp')
+  async setApp(id: string, enabled: boolean): Promise<void> {
+    await this.run(directory => directory.setApp(id, enabled))
+  }
+
+  /**
+   * Disconnect an app and delete its server, profile and playbook.
+   * @param id - the app's id.
+   * @throws {RemoteError} `customize/unavailable` or `customize/failed`.
+   */
+  @Remote('removeApp')
+  async removeApp(id: string): Promise<void> {
+    await this.run(directory => directory.removeApp(id))
   }
 
   /**

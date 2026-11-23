@@ -12,7 +12,7 @@ import { executeToolFixture } from '@hackdevcode/dsh-tool-testkit'
 import { ToolCallId } from '@hackdevcode/dsh-llm'
 import * as Directory from '../src/index.ts'
 import { ConnectorAuth } from '../src/oauth.ts'
-import type { AuthRunner, ConnectorGrant, CustomServer, GrantStore, ServerChoice, SiteBrowser, SiteEntry } from '../src/index.ts'
+import type { AppEntry, AuthRunner, ConnectorGrant, CustomServer, GrantStore, InstalledApp, ServerChoice, SiteBrowser, SiteEntry } from '../src/index.ts'
 
 const { CONNECTORS, DIRECTORY, OAUTH_CALLBACK_PATH, customConfig } = Directory
 
@@ -106,6 +106,9 @@ describe('the mcpDirectory service', () => {
     custom?: Record<string, CustomServer>
     connectors?: Record<string, { enabled: boolean; title?: string; url: string }>
     sites?: Record<string, SiteEntry>
+    apps?: Record<string, AppEntry>
+    /** The installed apps App Control lists. */
+    installed?: InstalledApp[]
     webServer?: boolean
     /** The browser website sessions find; none when null. */
     browser?: SiteBrowser | null
@@ -118,7 +121,10 @@ describe('the mcpDirectory service', () => {
     await ctx.plugin(SystemPrompt)
     await ctx.plugin(ToolRuntime)
     await ctx.plugin(NativeToolExecutor)
-    const state = { servers: start.servers ?? {}, custom: start.custom ?? {}, connectors: start.connectors ?? {}, sites: start.sites ?? {} }
+    const state = {
+      servers: start.servers ?? {}, custom: start.custom ?? {}, connectors: start.connectors ?? {},
+      sites: start.sites ?? {}, apps: start.apps ?? {},
+    }
     const home = await mkdtemp(join(tmpdir(), 'hackdev-directory-'))
     onTestFinished(() => rm(home, { recursive: true, force: true }))
     const launched: { path: string; args: readonly string[] }[] = []
@@ -168,6 +174,8 @@ describe('the mcpDirectory service', () => {
         return Directory.apply(inner, {
           servers: { get: () => state.servers }, custom: { get: () => state.custom }, connectors: { get: () => state.connectors },
           sites: { get: () => state.sites },
+          apps: { get: () => state.apps },
+          appLister: () => Promise.resolve(start.installed ?? []),
           authRunner: fakeRunner,
           home,
           browserFinder: () => start.browser === null ? undefined : start.browser ?? { path: '/opt/chrome', channel: 'chrome' },
@@ -370,6 +378,66 @@ describe('the mcpDirectory service', () => {
     expect((await ctx.skills.get('site-reddit'))?.content).toContain('Search lives at /search.')
     await control.removeSite('reddit')
   })
+
+  /** This Node as an installed app: it answers --help on every platform, so connecting it runs a real probe. */
+  const nodeApp: InstalledApp = { key: 'node-test', name: 'Node Test', kind: 'desktop', executable: process.execPath, launch: [process.execPath], source: 'test', version: '1.0' }
+
+  it('lists installed apps, connects one to a generated MCP server it checks, and mounts that server', async () => {
+    const { control, state, home, changes } = await mount({ installed: [nodeApp, { ...nodeApp, key: 'other', name: 'Other' }] })
+    expect((await control.installedApps()).map(row => [row.name, row.connected])).toEqual([['Node Test', ''], ['Other', '']])
+    expect(await control.apps()).toEqual([])
+    const { id } = await control.connectApp({ key: 'node-test' })
+    expect(id).toBe('node-test')
+    expect(state.apps).toEqual({ 'node-test': { enabled: true, key: 'node-test' } })
+    const dir = join(home, 'app-control', 'node-test')
+    expect((await stat(join(dir, 'server.mjs'))).isFile()).toBe(true)
+    const [row] = await control.apps()
+    expect(row).toMatchObject({ id: 'node-test', title: 'Node Test', enabled: true, note: '', clis: ['node.exe'.replace(process.platform === 'win32' ? '' : '.exe', '')] })
+    expect(row!.checks.map(check => [check.name, check.ok])).toEqual([['start', true], ['info', true], ['cli', true]])
+    expect((await control.installedApps()).find(app => app.key === 'node-test')?.connected).toBe('node-test')
+    expect(changes()).toBeGreaterThan(0)
+    // Connecting it again probes it afresh under the same id, keeping a title it was given.
+    await control.connectApp({ key: 'Node Test', title: 'My Node' })
+    await control.refreshApp('node-test')
+    expect(state.apps).toEqual({ 'node-test': { enabled: true, key: 'node-test', title: 'My Node' } })
+    await control.setApp('node-test', false)
+    expect((await control.apps())[0]).toMatchObject({ enabled: false })
+    await expect(control.connectApp({ key: 'nothing' })).rejects.toThrow('no installed app matches')
+    await expect(control.setApp('nothing', true)).rejects.toThrow('no connected app')
+    await control.removeApp('node-test')
+    expect(state.apps).toEqual({})
+    await expect(stat(dir)).rejects.toThrow()
+  }, 120_000)
+
+  it('names an app apart from a server that holds its name, and asks again for an app whose profile is gone', async () => {
+    const { control } = await mount({ installed: [{ ...nodeApp, key: 'gh', name: 'GitHub' }], apps: { lost: { enabled: true, key: 'lost-key', title: 'Lost' } } })
+    expect((await control.connectApp({ key: 'gh' })).id).toBe('github-app')
+    expect((await control.apps()).find(row => row.id === 'lost')).toMatchObject({ note: 'its profile is missing; connect it again' })
+    await expect(control.connectApp({ key: 'gh', title: '!!!' })).resolves.toEqual({ id: 'github-app' })
+  }, 120_000)
+
+  it('drives App Control through the app_control tool and gives each connected app a skill', async () => {
+    const { ctx } = await mount({ skills: true, installed: [nodeApp] })
+    const run = async (args: Record<string, unknown>) => {
+      const result = await executeToolFixture(ctx, { name: 'app_control', callId: ToolCallId('a1'), arguments: args, signal: new AbortController().signal })
+      return { isError: result.isError, text: result.content.map(block => block.type === 'text' ? block.text : '').join('') }
+    }
+    expect((await run({ action: 'installed' })).text).toBe('Node Test 1.0 [key: node-test]')
+    expect((await run({ action: 'installed', query: 'nothing' })).text).toBe('No installed app matches "nothing".')
+    expect((await run({ action: 'list' })).text).toContain('No apps are connected yet')
+    expect((await run({ action: 'connect' })).isError).toBe(true)
+    const connected = await run({ action: 'connect', app: 'node-test' })
+    expect(connected.text).toContain('Connected Node Test as node-test')
+    expect(connected.text).toContain('Checks: start ok, info ok, cli ok.')
+    expect((await run({ action: 'installed' })).text).toContain('connected as node-test')
+    expect((await run({ action: 'list' })).text).toContain('node-test (Node Test 1.0) [ready]: tools in group mcp-node-test, instructions in skill app-node-test')
+    const skill = await ctx.skills.get('app-node-test')
+    expect(skill?.content).toContain('Load its tools with the group `mcp-node-test`')
+    expect((await run({ action: 'refresh', app: 'node-test' })).text).toContain('Probed node-test again. Checks: start ok')
+    expect((await run({ action: 'jump' })).isError).toBe(true)
+    expect((await run({ action: 'remove', app: 'node-test' })).text).toContain('Disconnected node-test')
+    expect((await ctx.skills.list()).map(entry => entry.name)).not.toContain('app-node-test')
+  }, 180_000)
 
   it('removes its service, its sign-in seam and its callback route when disposed', async () => {
     const { ctx, fiber, routes, routeAuth } = await mount()

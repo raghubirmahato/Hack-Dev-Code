@@ -2,7 +2,7 @@
 
 /** Dictionary keys of the Customize settings section. */
 export type CustomizeLocaleKey =
-  | 'nav' | 'title' | 'intro' | 'tabs' | 'tabSkills' | 'tabConnectors' | 'tabServers'
+  | 'nav' | 'title' | 'intro' | 'tabs' | 'tabSkills' | 'tabConnectors' | 'tabServers' | 'tabApps'
   | 'loading' | 'retry' | 'website' | 'badName' | 'name' | 'search' | 'noMatch'
   | 'skillsIntro' | 'skillInstall' | 'skillRemove' | 'skillInstalled' | 'skillOther' | 'skillBuiltin'
   | 'sitesTitle' | 'sitesIntro' | 'siteUrl' | 'siteAdd' | 'siteOpened' | 'siteOpen' | 'siteRemove' | 'siteReady' | 'sitePlaybook' | 'siteTools'
@@ -10,6 +10,10 @@ export type CustomizeLocaleKey =
   | 'connectorPending' | 'connectorOpened' | 'connectorAddTitle' | 'connectorUrl' | 'connectorAdd'
   | 'serversIntro' | 'serverSwitch' | 'serverCustom' | 'serverRemove' | 'serverSave' | 'serverFolders'
   | 'serverAddTitle' | 'serverCommand' | 'serverAdd' | 'pluginsNote'
+  | 'appsIntro' | 'appMap' | 'appChecking' | 'appsConnectedTitle' | 'appsInstalledTitle' | 'appReady' | 'appOff' | 'appPlaybook'
+  | 'appSwitch' | 'appRefresh' | 'appRemove' | 'appCli' | 'appNoCli' | 'appAutomation' | 'appFileTypes' | 'appControls'
+  | 'appCheckOk' | 'appCheckFailed' | 'appTools' | 'appListRefresh' | 'appLoading' | 'appNone' | 'appConnected' | 'appConnect'
+  | 'appConnectedNote'
 
 /** English dictionary. */
 export const en: Record<CustomizeLocaleKey, string> = {
@@ -20,6 +24,7 @@ export const en: Record<CustomizeLocaleKey, string> = {
   tabSkills: 'Skills',
   tabConnectors: 'Connectors',
   tabServers: 'MCP servers',
+  tabApps: 'App Control',
   loading: 'Loading…',
   retry: 'Try again',
   website: 'Website',
@@ -63,4 +68,29 @@ export const en: Record<CustomizeLocaleKey, string> = {
   serverCommand: 'Command to start it, or its https address',
   serverAdd: 'Add server',
   pluginsNote: 'Looking for plugins? Open the Plugins page and choose Discover.',
+  appsIntro: 'Connect an app installed on this computer and the agent can operate it fully. Hack Dev Code reads the app (its command line, automation interfaces, file types and windows), builds an MCP server for it and checks each tool. Agents use the command line first and the windows only when they must.',
+  appMap: 'Open each app once while connecting to map its window',
+  appChecking: 'Checking {name}. This can take a minute.',
+  appsConnectedTitle: 'Connected apps',
+  appsInstalledTitle: 'Installed apps',
+  appReady: 'Ready',
+  appOff: 'Off',
+  appPlaybook: 'Playbook recorded',
+  appSwitch: 'Offer {name} to agents',
+  appRefresh: 'Check again',
+  appRemove: 'Disconnect',
+  appCli: 'Command line: {list} ({count} commands)',
+  appNoCli: 'No command line',
+  appAutomation: 'Automation: {list}',
+  appFileTypes: '{count} file types',
+  appControls: '{count} window controls mapped',
+  appCheckOk: '{name} works',
+  appCheckFailed: '{name} failed',
+  appTools: 'Tools: mcp-{id} · Skill: app-{id}',
+  appListRefresh: 'Read the list again',
+  appLoading: 'Reading the installed apps…',
+  appNone: 'No installed apps were found on this computer.',
+  appConnected: 'Connected',
+  appConnect: 'Connect',
+  appConnectedNote: 'Connected {name}. Agents load its tools with the group mcp-{id}.',
 }

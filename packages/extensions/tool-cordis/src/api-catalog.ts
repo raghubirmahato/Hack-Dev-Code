@@ -2369,6 +2369,39 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         parameters: [{ name: 'id', description: 'the session id.' }],
       },
       {
+        signature: 'installedApps(refresh?: boolean): Promise<InstalledAppRow[]>',
+        description: 'List the apps installed on this machine (App Control).',
+        parameters: [{ name: 'refresh', description: 'read the list again instead of the one kept for two minutes.' }],
+        returns: 'the apps, each with the id it is connected under, if any.',
+      },
+      {
+        signature: 'apps(): Promise<AppStatus[]>',
+        description: 'List the connected apps.',
+        parameters: [],
+        returns: 'the apps with what their probe and first server run found.',
+      },
+      {
+        signature: 'connectApp(app: AppChoice): Promise<{ id: string }>',
+        description: 'Connect an installed app: probe it, generate its MCP server, run the server once to check its tools, and offer it to agents. Connecting an app again probes it afresh under the same id.',
+        parameters: [{ name: 'app', description: 'the app\'s key, and whether to open it once to map its main window.' }],
+        returns: 'the id it is connected under.',
+      },
+      {
+        signature: 'refreshApp(id: string, map?: boolean): Promise<void>',
+        description: 'Probe a connected app again, for a new version or a changed setup.',
+        parameters: [{ name: 'id', description: 'the app\'s id.' }, { name: 'map', description: 'open it once to map its main window.' }],
+      },
+      {
+        signature: 'setApp(id: string, enabled: boolean): Promise<void>',
+        description: 'Offer a connected app to agents, or stop offering it while keeping its profile and playbook.',
+        parameters: [{ name: 'id', description: 'the app\'s id.' }, { name: 'enabled', description: 'the new state.' }],
+      },
+      {
+        signature: 'removeApp(id: string): Promise<void>',
+        description: 'Disconnect an app and delete its server, profile and playbook.',
+        parameters: [{ name: 'id', description: 'the app\'s id.' }],
+      },
+      {
         signature: 'skills(): Promise<SkillStatus[]>',
         description: 'List the built-in and directory skills.',
         parameters: [],
@@ -6208,6 +6241,14 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export type ApiSessionAgentResult = {\n    readonly agent: Agent;\n} | {\n    readonly error: ApiSessionAgentError;\n};',
   },
   {
+    name: 'AppCheck',
+    declaration: 'export interface AppCheck {\n    name: string;\n    ok: boolean;\n    detail: string;\n}',
+  },
+  {
+    name: 'AppChoice',
+    declaration: 'export interface AppChoice {\n    key: string;\n    map?: boolean | undefined;\n    title?: string | undefined;\n}',
+  },
+  {
     name: 'ApprovalOutcome',
     declaration: 'export type ApprovalOutcome = \'allowed-once\' | \'rejected\' | \'cancelled\' | \'unavailable\';',
   },
@@ -6222,6 +6263,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'ApprovalRequestEvent',
     declaration: 'export interface ApprovalRequestEvent {\n    readonly agent: Agent;\n    readonly toolName: string;\n    readonly callId?: ToolCallId;\n    readonly reason?: string;\n    readonly displayReason?: {\n        readonly en: string;\n        readonly [locale: string]: string;\n    };\n    readonly signal?: AbortSignal;\n}',
+  },
+  {
+    name: 'AppStatus',
+    declaration: 'export interface AppStatus {\n    id: string;\n    title: string;\n    key: string;\n    enabled: boolean;\n    note: string;\n    kind: string;\n    version: string;\n    publisher: string;\n    executable: string;\n    clis: string[];\n    commands: number;\n    automation: string[];\n    fileTypes: number;\n    controls: number;\n    checks: AppCheck[];\n    playbook: boolean;\n    server: string;\n    probedAt: string;\n}',
   },
   {
     name: 'ArchiveSessionOptions',
@@ -7550,6 +7595,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'InstallBundleOptions',
     declaration: 'export interface InstallBundleOptions {\n    enabled?: boolean;\n    saveExact?: boolean;\n    requestId?: PluginInstallRequestId;\n    approvedBuilds?: string[];\n    registry?: Registry;\n    expected?: {\n        readonly name: string;\n        readonly version: string;\n    };\n}',
+  },
+  {
+    name: 'InstalledAppRow',
+    declaration: 'export interface InstalledAppRow {\n    key: string;\n    name: string;\n    kind: \'desktop\' | \'store\' | \'flatpak\' | \'snap\';\n    version: string;\n    publisher: string;\n    executable: string;\n    description: string;\n    connected: string;\n}',
   },
   {
     name: 'InstallSpecKind',

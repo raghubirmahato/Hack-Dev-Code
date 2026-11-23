@@ -14980,12 +14980,21 @@ importers:
       '@hackdevcode/cordis':
         specifier: workspace:~
         version: link:../../../vendor/cordis
+      '@hackdevcode/cordis-plugin-include':
+        specifier: workspace:~
+        version: link:../../../vendor/include
       '@hackdevcode/cordis-plugin-loader':
         specifier: workspace:~
         version: link:../../../vendor/loader
       '@hackdevcode/cosmokit':
         specifier: link:../../../vendor/cosmokit
         version: link:../../../vendor/cosmokit
+      '@hackdevcode/dsh-agent':
+        specifier: workspace:*
+        version: link:../../core/agent
+      '@hackdevcode/dsh-brand':
+        specifier: workspace:*
+        version: link:../../util/brand
       '@hackdevcode/dsh-credentials':
         specifier: workspace:*
         version: link:../../credentials/credentials
@@ -15007,6 +15016,9 @@ importers:
       '@hackdevcode/dsh-sandbox-policy':
         specifier: workspace:*
         version: link:../../sandbox/sandbox-policy
+      '@hackdevcode/dsh-session':
+        specifier: workspace:*
+        version: link:../../core/session
       '@hackdevcode/dsh-settings':
         specifier: workspace:*
         version: link:../../settings/settings

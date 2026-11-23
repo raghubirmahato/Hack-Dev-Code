@@ -144,12 +144,82 @@ export interface CustomizeSiteResult {
   id: string
 }
 
+/** An app installed on the Host's machine (App Control). */
+export interface CustomizeInstalledApp {
+  /** Its identity in the list; connect it by this key. */
+  key: string
+  name: string
+  /** How it is packaged: desktop, store, flatpak or snap. */
+  kind: string
+  version: string
+  publisher: string
+  /** Its program, or the command that starts it. */
+  executable: string
+  description: string
+  /** The id it is connected under, or empty. */
+  connected: string
+}
+
+/** What one check of a connected app's server found. */
+export interface CustomizeAppCheck {
+  /** What was checked, such as start, cli or ui_tree. */
+  name: string
+  ok: boolean
+  detail: string
+}
+
+/** One connected app as the settings page shows it. */
+export interface CustomizeApp {
+  id: string
+  title: string
+  key: string
+  enabled: boolean
+  /** Why an app that is on cannot be used; empty otherwise. */
+  note: string
+  kind: string
+  version: string
+  publisher: string
+  executable: string
+  /** The command lines it answers on. */
+  clis: string[]
+  /** How many subcommands those command lines list. */
+  commands: number
+  /** COM ProgIDs or D-Bus names it can be automated through. */
+  automation: string[]
+  /** How many file types it opens. */
+  fileTypes: number
+  /** How many controls of its main window are mapped. */
+  controls: number
+  checks: CustomizeAppCheck[]
+  /** True once an agent recorded how to do something with it. */
+  playbook: boolean
+  /** The generated MCP server file, usable from another MCP client. */
+  server: string
+  probedAt: string
+}
+
+/** An installed app to connect. */
+export interface CustomizeAppChoice {
+  /** The installed app's key. */
+  key: string
+  /** Open it once to map its main window, then close it. */
+  map?: boolean
+}
+
+/** The result of connecting an app. */
+export interface CustomizeAppResult {
+  /** The id it is connected under; its tools load with the group `mcp-<id>`. */
+  id: string
+}
+
 /** Everything the Customize page shows, read in one call. */
 export interface CustomizeSnapshot {
   servers: CustomizeServer[]
   connectors: CustomizeConnector[]
   /** Websites the person signed in to. */
   sites: CustomizeSite[]
+  /** Installed apps the person connected. */
+  apps: CustomizeApp[]
   skills: CustomizeSkill[]
 }
 
