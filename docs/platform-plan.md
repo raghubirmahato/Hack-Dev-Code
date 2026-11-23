@@ -130,8 +130,9 @@ text models and most local models cannot work from what is on screen.
     `web_fetch` redirect validation (every hop is checked), and the `cordis-host-runner` realm (documented as not a
     security boundary) behave as designed. Skill files that link outside their folder, `hooks-claude-code` placeholder
     quoting, the hackdev quality gate passing an unverified UI with a stated limitation, and filling omitted required
-    lists and flags in structured output are deliberate and documented; ACP keeps the image capability it advertised at
-    start, while each prompt still checks the current model.
+    lists and flags in structured output are deliberate and documented. The release workflow's
+    `DSH_DESKTOP_UPDATE_UNSIGNED=1` is a documented stopgap: without a code-signing certificate, updates are checked only
+    against the release checksum; configuring a certificate and dropping the flag is the fix.
 
 Also confirmed but not planned here: `web_fetch` does not block private, loopback or cloud-metadata addresses (left
 open on purpose for local development and authorized testing; to become an opt-in policy), and the language-server
