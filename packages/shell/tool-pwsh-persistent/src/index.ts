@@ -410,8 +410,27 @@ async function executeCommand(
     // shell, or an interactive child. Return what was captured instead of
     // spinning until the command deadline.
     if (result.waitReason === 'stdin_read') {
-      const snapshot = retainedScrollback(ctx, owner, id, latest)
-      if (!commandStarted(snapshot.text, marker) && performance.now() - sentAt < START_GRACE_MS) {
+      let current = latest
+      let snapshot = retainedScrollback(ctx, owner, id, current)
+      let lateStart = false
+      // The echo of the wrapper is on screen but the shell has not printed START yet: a line
+      // editor is still reading the line, so watch the screen briefly for the command to run.
+      while (
+        snapshot.text.includes(marker.start) && !commandStarted(snapshot.text, marker)
+        && performance.now() - sentAt < START_GRACE_MS
+      ) {
+        await pause()
+        current = ctx.terminals.read(owner, id, { offset: 0, count: SCROLLBACK_PAGE_LINES })
+        snapshot = retainedScrollback(ctx, owner, id, current)
+        if (commandStarted(snapshot.text, marker)) {
+          const complete = current.text.includes(marker.end) ? commandOutput(snapshot, marker, wrapped) : undefined
+          if (complete !== undefined) return renderCaptured(complete, config.maxOutputChars)
+          // Started late and still running: wait for its next settle like any running command.
+          lateStart = true
+          break
+        }
+      }
+      if (lateStart) {
         await pause()
         continue
       }
