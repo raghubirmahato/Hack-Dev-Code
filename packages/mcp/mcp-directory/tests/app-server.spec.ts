@@ -108,6 +108,82 @@ describe('App Control server hardening', () => {
     expect((await plain.call('close', { force: true }, CALL_MS)).text).toContain('Stopped process')
   }, 300_000)
 
+  it('offers only the tools that fit how the app is controlled', async () => {
+    const list = async (profile: AppProfile) => {
+      const { server } = await startServer(profile)
+      await server.request('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 't', version: '1' } }, CALL_MS)
+      return ((await server.request('tools/list', {}, CALL_MS)) as { tools: { name: string }[] }).tools.map(tool => tool.name)
+    }
+    expect(await list(makeProfile({ mode: 'cli' }))).toEqual(['info', 'cli', 'help', 'learn', 'report_issue'])
+    expect(await list(makeProfile({ mode: 'gui', clis: [] }))).toEqual(['info', 'launch', 'windows', 'ui_tree', 'ui_act', 'keys', 'type', 'screenshot', 'close', 'learn', 'report_issue'])
+    expect(await list(makeProfile({ mode: 'hybrid' }))).toContain('ui_tree')
+    // A hidden tool is not callable either.
+    const { server } = await startServer(makeProfile({ mode: 'cli' }))
+    expect(await server.call('ui_tree', {}, CALL_MS)).toMatchObject({ isError: true, text: 'Unknown tool ui_tree' })
+  }, 300_000)
+
+  it('runs saved recipes: argument templates with optional and boolean parameters, and step sequences', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'hdc-recipes-'))
+    onTestFinished(() => rm(dir, { recursive: true, force: true, maxRetries: 3 }))
+    const profile = makeProfile({ mode: 'cli' })
+    await writeAppServer(dir, profile)
+    const echo = 'console.log(JSON.stringify(process.argv.slice(1)))'
+    await writeFile(join(dir, APP_FILES.recipes), JSON.stringify({
+      format: 1, builtAt: '', appVersion: '', mode: 'cli', summary: 'two operations',
+      recipes: [
+        {
+          name: 'echo_args', description: 'Echo the arguments.', params: [
+            { name: 'word', description: '', type: 'string', required: true },
+            { name: 'count', description: '', type: 'number' },
+            { name: 'loud', description: '', type: 'boolean', flag: '--loud' },
+          ],
+          cli: { args: ['-e', echo, '{word}', '--count={count}', '{loud}'], stdin: 'in {word}' },
+        },
+        { name: 'two_steps', description: 'Read help, then fail.', params: [{ name: 'code', description: '', type: 'string' }], steps: [
+          { tool: 'help', args: {} },
+          { tool: 'cli', args: { args: ['-e', '{code}'] } },
+        ] },
+        { name: 'bad_step', description: 'Uses a tool this app lacks.', params: [], steps: [{ tool: 'ui_tree', args: {} }] },
+      ],
+    }))
+    const server = new StdioMcp(process.execPath, [join(dir, APP_FILES.server)])
+    onTestFinished(() => { server.close() })
+    await server.request('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 't', version: '1' } }, CALL_MS)
+    const all = await server.call('do_echo_args', { word: 'hi', count: 3, loud: true }, CALL_MS)
+    expect(all.text).toContain('["hi","--count=3","--loud"]')
+    const some = await server.call('do_echo_args', { word: 'hi', loud: false }, CALL_MS)
+    expect(some.text).toContain('["hi"]')
+    expect((await server.call('do_echo_args', { word: 'x', count: 'many' }, CALL_MS)).text).toBe('count must be a number.')
+    const steps = await server.call('do_two_steps', { code: 'process.exit(0)' }, CALL_MS)
+    expect(steps.isError).toBe(false)
+    expect(steps.text).toContain('## 1. help')
+    expect(steps.text).toContain('## 2. cli')
+    // Without code the step's argument is left out, so node is run with a bare -e and refuses it.
+    const bare = await server.call('do_two_steps', {}, CALL_MS)
+    expect(bare.text).toContain(`$ ${process.execPath} -e\n`)
+    expect(bare.isError).toBe(true)
+    const failing = await server.call('do_two_steps', { code: 'process.exit(5)' }, CALL_MS)
+    expect(failing).toMatchObject({ isError: true })
+    expect(failing.text).toContain('Stopped: step 2 failed.')
+    expect((await server.call('do_bad_step', {}, CALL_MS)).text).toContain('Step 1 uses ui_tree, which this app does not offer.')
+    const info = (await server.call('info', {}, CALL_MS)).text
+    expect(info).toContain('- do_echo_args(word, count?, loud?): Echo the arguments.')
+    const issues = (await readFile(join(dir, APP_FILES.issues), 'utf8')).trim().split('\n').map(line => JSON.parse(line) as { tool: string; kind: string })
+    // Failed recipes are logged; refused arguments (count must be a number) are the caller's to fix, not logged.
+    expect(issues.map(issue => issue.tool)).toEqual(['do_two_steps', 'do_two_steps', 'do_bad_step'])
+  }, 300_000)
+
+  it('keeps a server without recipes, and one with a damaged recipes file, working', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'hdc-recipes-bad-'))
+    onTestFinished(() => rm(dir, { recursive: true, force: true, maxRetries: 3 }))
+    await writeAppServer(dir, makeProfile({ mode: 'cli' }))
+    await writeFile(join(dir, APP_FILES.recipes), '{ not json')
+    const server = new StdioMcp(process.execPath, [join(dir, APP_FILES.server)])
+    onTestFinished(() => { server.close() })
+    await server.request('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 't', version: '1' } }, CALL_MS)
+    expect((await server.call('info', {}, CALL_MS)).text).toContain('recipes.json could not be read')
+  }, 300_000)
+
   it('scrubs secrets and enforces ELECTRON_RUN_AS_NODE=1 in scrubbedVerifyEnv', () => {
     const scrubbed = scrubbedVerifyEnv({
       PATH: '/usr/bin',
@@ -430,6 +506,38 @@ describe('verifyApp hardening', () => {
     })
     const verified = await verifyApp(profile, { server: fakeServer, map: false })
     expect(verified.checks.find(check => check.name === 'cli')).toEqual({ name: 'cli', ok: true, detail: 'stdout: 7-Zip 26.06' })
+  }, 300_000)
+
+  it('passes the cli check of a tool that rejects --help yet prints its usage (The Sleuth Kit blkcalc)', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'hdc-verify-tsk-'))
+    onTestFinished(() => rm(dir, { recursive: true, force: true, maxRetries: 3 }))
+    const fakeServer = join(dir, 'fake-blkcalc.mjs')
+    const usage = [
+      '$ /usr/bin/blkcalc --help', 'exit code: 1 (10 ms)', 'stderr:', '/usr/bin/blkcalc: invalid option -- \'-\'', 'Invalid argument: --help',
+      'usage: /usr/bin/blkcalc [-dsu unit_addr] [-vV] [-f fstype] [-i imgtype] image [images]', '\tSlowly calculates the opposite block number',
+    ].join('\\n')
+    await writeFile(fakeServer, [
+      'import { createInterface } from "node:readline"',
+      'createInterface({ input: process.stdin }).on("line", (line) => {',
+      '  if (!line.trim()) return',
+      '  const msg = JSON.parse(line)',
+      '  const reply = (result) => process.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: msg.id, result }) + "\\n")',
+      '  if (msg.method === "initialize") return reply({ serverInfo: { name: "app-blkcalc" } })',
+      '  if (msg.method === "tools/list") return reply({ tools: [{ name: "info" }, { name: "cli" }] })',
+      '  if (msg.method !== "tools/call") return',
+      '  const { name, arguments: args } = msg.params',
+      '  if (name === "info") return reply({ content: [{ type: "text", text: "# blkcalc" }] })',
+      '  if (name === "cli" && args.args[0] === "--version") return reply({ content: [{ type: "text", text: "$ blkcalc --version\\nexit code: 1\\nstderr:\\ninvalid option -- \'-\'" }], isError: true })',
+      `  if (name === "cli") return reply({ content: [{ type: "text", text: "${usage}" }], isError: true })`,
+      '})',
+    ].join('\n'))
+    const profile = makeProfile({
+      clis: [{ command: ['/usr/bin/blkcalc'], label: 'blkcalc', helpFlag: '--help', help: 'usage: blkcalc', commands: [], options: [] }],
+    })
+    const verified = await verifyApp(profile, { server: fakeServer, map: false })
+    expect(verified.checks.find(check => check.name === 'cli')).toEqual({
+      name: 'cli', ok: true, detail: 'prints its usage: usage: /usr/bin/blkcalc [-dsu unit_addr] [-vV] [-f fstype] [-i imgtype] image [images]',
+    })
   }, 300_000)
 
   it('calls close({ force: true }) to clean up orphans when launch times out', async () => {

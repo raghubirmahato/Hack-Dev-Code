@@ -47,6 +47,7 @@ async function bench() {
     }])),
     connectApp: vi.fn(async () => ok({ id: 'calculator' })),
     refreshApp: vi.fn(async () => ok(undefined)),
+    improveApp: vi.fn(async () => ok({ sessionId: 'session-builder' })),
     setApp: vi.fn(async () => ok(undefined)),
     removeApp: vi.fn(async () => ok(undefined)),
     installSkill: vi.fn(async () => ok(undefined)),
@@ -106,6 +107,8 @@ describe('client-ui-customize browser plugin', () => {
     expect(await b.face.installedApps(true)).toMatchObject([{ key: 'calc', name: 'Calculator' }])
     expect(await b.face.connectApp({ key: 'calc', map: false })).toBe('calculator')
     await b.face.refreshApp('calculator', true)
+    expect(await b.face.improveApp('calculator')).toBe('session-builder')
+    expect(b.remote.improveApp).toHaveBeenCalledWith('calculator')
     await b.face.setApp('calculator', false)
     await b.face.removeApp('calculator')
     expect(b.remote.installedApps).toHaveBeenCalledWith(true)
@@ -161,5 +164,22 @@ describe('client-ui-customize browser plugin', () => {
     expect(b.slots.entries('settings.section')).toHaveLength(0)
     emit(b.ctx, 'connection/reset')
     expect(revision.getSnapshot()).toBe(2)
+  })
+
+  it('opens a builder session through the Workspace navigation while it is mounted', async () => {
+    const b = await bench()
+    // Without the Workspace navigation the request is dropped.
+    b.face.openSession('session-early')
+    const openSession = vi.fn()
+    b.ctx.provide('uiWorkspace', { openSession })
+    await vi.waitFor(() => {
+      b.face.openSession('session-builder')
+      expect(openSession).toHaveBeenCalledWith('session-builder')
+    })
+    expect(openSession).not.toHaveBeenCalledWith('session-early')
+    await b.fiber.dispose()
+    openSession.mockClear()
+    b.face.openSession('session-late')
+    expect(openSession).not.toHaveBeenCalled()
   })
 })

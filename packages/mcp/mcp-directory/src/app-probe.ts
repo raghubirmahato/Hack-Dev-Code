@@ -97,6 +97,27 @@ export interface AppProfile {
   checks: AppCheck[]
   /** What could not be checked and why. */
   notes: string[]
+  /** How the app is controlled: only its command line, its command line or automation plus its windows, or only its windows. */
+  mode?: AppMode | undefined
+  /** The App Control server version that made the checks; a newer server checks the app again. */
+  serverVersion?: number | undefined
+}
+
+/** How an app is controlled. */
+export type AppMode = 'cli' | 'hybrid' | 'gui'
+
+/**
+ * Decide how an app is controlled from what the probe found. A program that runs in a terminal (a Windows console
+ * program, or a Linux desktop entry started in a terminal) has no window of its own: its command line is everything.
+ * A window program is driven through its windows, and also through its command line or automation interfaces when
+ * it has them.
+ * @param profile - the probed profile.
+ * @returns `cli`, `hybrid` or `gui`.
+ */
+export function controlMode(profile: Pick<AppProfile, 'app' | 'binary' | 'clis' | 'com' | 'dbus'>): AppMode {
+  const terminal = profile.app.terminal === true || profile.binary?.subsystem === 'console'
+  if (terminal) return 'cli'
+  return profile.clis.length > 0 || profile.com.length > 0 || profile.dbus.length > 0 ? 'hybrid' : 'gui'
 }
 
 /** The result of one probe command. */
@@ -1202,6 +1223,7 @@ export async function probeApp(app: InstalledApp, options: ProbeOptions): Promis
       return false
     }
   })
+  profile.mode = controlMode(profile)
   return profile
 }
 

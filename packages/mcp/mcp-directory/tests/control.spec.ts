@@ -1,4 +1,4 @@
-import { describe, expect, it, onTestFinished } from 'vitest'
+import { describe, expect, it, onTestFinished, vi } from 'vitest'
 import { Context, Service } from '@hackdevcode/cordis'
 import * as NativeToolExecutor from '@hackdevcode/dsh-tool-executor-native'
 import ToolRuntime from '@hackdevcode/dsh-tools'
@@ -15,6 +15,18 @@ import { ConnectorAuth } from '../src/oauth.ts'
 import type { AppEntry, AuthRunner, ConnectorGrant, CustomServer, GrantStore, InstalledApp, ServerChoice, SiteBrowser, SiteEntry } from '../src/index.ts'
 
 const { CONNECTORS, DIRECTORY, OAUTH_CALLBACK_PATH, customConfig } = Directory
+
+/** The parts of a session's agent an App Control builder uses. */
+interface FakeAgent {
+  id: string
+  session: { id: string }
+  followup(message: { content: readonly { type: string; text?: string }[] }): void
+  steer(message: { content: readonly { type: string; text?: string }[] }): void
+}
+
+function textOf(message: { content: readonly { type: string; text?: string }[] }): string {
+  return message.content.map(block => block.text ?? '').join('')
+}
 
 /** An authorization flow that hands out a link first and tokens once a code arrives. */
 const fakeRunner: AuthRunner = async (provider, options) => {
@@ -110,6 +122,10 @@ describe('the mcpDirectory service', () => {
     /** The installed apps App Control lists. */
     installed?: InstalledApp[]
     webServer?: boolean
+    /** Provide the session services an App Control builder session needs. */
+    builder?: boolean
+    /** Milliseconds before connected apps are checked for updates; off when unset. */
+    checkDelay?: number
     /** The browser website sessions find; none when null. */
     browser?: SiteBrowser | null
     skills?: boolean
@@ -166,6 +182,28 @@ describe('the mcpDirectory service', () => {
     }
     let changes = 0
     ctx.on('mcp-directory/changed', () => { changes += 1 })
+    const builder = {
+      prompts: [] as string[], steers: [] as string[], titles: [] as string[], agents: [] as FakeAgent[], workspaces: [] as string[],
+    }
+    if (start.builder === true) {
+      ctx.provide('workspaceRegistry', {
+        resolveByPath: () => Promise.resolve(undefined),
+        create: (path: string) => { builder.workspaces.push(path); return Promise.resolve({ id: 'ws-apps', path }) },
+      })
+      ctx.provide('sessionController', {
+        create: () => Promise.resolve({ sessionId: `builder-${String(builder.agents.length + 1)}` }),
+        resolveAgent: (sessionId: string) => {
+          const agent: FakeAgent = {
+            id: sessionId, session: { id: sessionId },
+            followup: (message) => { builder.prompts.push(textOf(message)) },
+            steer: (message) => { builder.steers.push(textOf(message)) },
+          }
+          builder.agents.push(agent)
+          return Promise.resolve({ agent })
+        },
+      })
+      ctx.provide('sessionTitle', { rename: (_session: unknown, title: string) => { builder.titles.push(title) } })
+    }
     const fiber = ctx.plugin({
       name: 'mcp-directory-test',
       inject: Directory.inject,
@@ -176,6 +214,8 @@ describe('the mcpDirectory service', () => {
           sites: { get: () => state.sites },
           apps: { get: () => state.apps },
           appLister: () => Promise.resolve(start.installed ?? []),
+          appCheckDelayMs: start.checkDelay ?? 0,
+          appCheckIntervalMs: start.checkDelay,
           authRunner: fakeRunner,
           home,
           browserFinder: () => start.browser === null ? undefined : start.browser ?? { path: '/opt/chrome', channel: 'chrome' },
@@ -192,7 +232,7 @@ describe('the mcpDirectory service', () => {
       await routes.get(OAUTH_CALLBACK_PATH)?.({ url, method } as IncomingMessage, res)
       return { status, body }
     }
-    return { ctx, fiber, control: ctx.get('mcpDirectory')!, state, updates, stored, records, routes, routeAuth, callback, changes: () => changes, home, launched }
+    return { ctx, fiber, control: ctx.get('mcpDirectory')!, state, updates, stored, records, routes, routeAuth, callback, changes: () => changes, home, launched, builder }
   }
 
   it('lists directory servers and the person\'s own with their state', async () => {
@@ -438,6 +478,118 @@ describe('the mcpDirectory service', () => {
     expect((await run({ action: 'remove', app: 'node-test' })).text).toContain('Disconnected node-test')
     expect((await ctx.skills.list()).map(entry => entry.name)).not.toContain('app-node-test')
   }, 180_000)
+
+  describe('agent-built tools', () => {
+    const cliApp: InstalledApp = { ...nodeApp, terminal: true }
+    const recipe = { name: 'eval_js', description: 'Run JavaScript and print the result.', params: [{ name: 'code', description: 'The code', type: 'string', required: true }], cli: { args: ['-e', '{code}'] } }
+    const tool = (ctx: Context) => async (args: Record<string, unknown>) => {
+      const result = await executeToolFixture(ctx, { name: 'app_control', callId: ToolCallId('b1'), arguments: args, signal: new AbortController().signal })
+      return { isError: result.isError, text: result.content.map(block => block.type === 'text' ? block.text : '').join('') }
+    }
+
+    it('starts a builder session on connect, saves its tested operations and guide, and offers them as tools and in the skill', async () => {
+      const { ctx, control, home, builder } = await mount({ builder: true, skills: true, installed: [cliApp] })
+      const { id } = await control.connectApp({ key: 'node-test' })
+      expect(builder.workspaces).toEqual([join(home, 'app-control')])
+      expect(builder.titles).toEqual(['App Control: Build Node Test'])
+      expect(builder.prompts[0]).toContain('You are the App Control builder for Node Test 1.0.')
+      expect(builder.prompts[0]).toContain('a command-line program')
+      expect(builder.prompts[0]).toContain(`app_control action save (app ${id}`)
+      const [building] = await control.apps()
+      expect(building).toMatchObject({ mode: 'cli', build: { state: 'building', kind: 'build', sessionId: 'builder-1', note: '' } })
+      // A second start while one runs returns the running one.
+      expect(await control.improveApp(id)).toEqual({ sessionId: 'builder-1' })
+
+      const run = tool(ctx)
+      const refused = await run({ action: 'save', app: id, recipes: [{ name: 'Bad Name', description: '' }] })
+      expect(refused.isError).toBe(true)
+      expect(refused.text).toContain('nothing was saved')
+      expect(refused.text).toContain('recipe Bad Name: name must be snake_case')
+      const saved = await run({ action: 'save', app: id, recipes: [recipe], guide: '# Node\nUse do_eval_js for quick maths.', summary: 'One operation.' })
+      expect(saved.text).toContain('Saved 1 tested operation(s) and the guide for node-test')
+      const [ready] = await control.apps()
+      expect(ready).toMatchObject({ recipes: 1, guide: true })
+      expect(ready!.build).toBeUndefined()
+      const skill = await ctx.skills.get('app-node-test')
+      expect(skill?.content).toContain('`mcp__node-test__do_eval_js`(code): Run JavaScript and print the result.')
+      expect(skill?.content).toContain('Use do_eval_js for quick maths.')
+      expect(skill?.content).not.toContain('ui_tree')
+
+      // The app's server offers the operation, and records the problems agents hit.
+      const dir = join(home, 'app-control', id)
+      const server = new Directory.StdioMcp(process.execPath, [join(dir, 'server.mjs')])
+      onTestFinished(() => { server.close() })
+      await server.request('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 't', version: '1' } }, 30_000)
+      const tools = await server.request('tools/list', {}, 30_000) as { tools: { name: string }[] }
+      expect(tools.tools.map(entry => entry.name)).toEqual(['info', 'cli', 'help', 'learn', 'report_issue', 'do_eval_js'])
+      expect((await server.call('do_eval_js', { code: 'console.log(6 * 7)' }, 30_000)).text).toContain('42')
+      expect((await server.call('do_eval_js', {}, 30_000)).text).toContain('do_eval_js needs code.')
+      expect((await server.call('do_eval_js', { code: 'process.exit(3)' }, 30_000)).isError).toBe(true)
+      await server.call('report_issue', { problem: 'No operation lists files.', expected: 'a do_list tool' }, 30_000)
+      expect((await server.call('info', {}, 30_000)).text).toContain('## Guide')
+      const [withIssues] = await control.apps()
+      expect(withIssues?.issues).toBe(2)
+      expect((await run({ action: 'issues', app: id })).text).toContain('No operation lists files.')
+
+      // Update starts an agent that fixes them; saving with resolve clears them.
+      await control.improveApp(id)
+      expect(builder.prompts[1]).toContain('Fix the problems agents hit while using Node Test')
+      expect(builder.prompts[1]).toContain('[reported] (no tool)')
+      expect(builder.prompts[1]).toContain('[error] do_eval_js')
+      await run({ action: 'save', app: id, recipes: [recipe], summary: 'Fixed.', resolve: true })
+      expect((await control.apps())[0]?.issues).toBeUndefined()
+      expect(await readFile(join(dir, 'issues.resolved.jsonl'), 'utf8')).toContain('No operation lists files.')
+      expect((await run({ action: 'issues', app: id })).text).toBe('No problems are recorded for node-test.')
+    }, 180_000)
+
+    it('reminds a builder that stops without saving once, then marks the build failed', async () => {
+      const { ctx, control, builder } = await mount({ builder: true, installed: [cliApp] })
+      const { id } = await control.connectApp({ key: 'node-test' })
+      const agent = builder.agents[0]!
+      const stop = () => (ctx as unknown as { serial(name: string, payload: unknown): Promise<void> })
+        .serial('agent/turn-stopping', { agent, turn: 1, signal: new AbortController().signal })
+      // Another session ending its turn is not a builder.
+      await (ctx as unknown as { serial(name: string, payload: unknown): Promise<void> })
+        .serial('agent/turn-stopping', { agent: { session: { id: 'other' } }, turn: 1, signal: new AbortController().signal })
+      await stop()
+      expect(builder.steers).toEqual([expect.stringContaining('You have not saved the recipes and guide yet.') as string])
+      await stop()
+      expect((await control.apps())[0]?.build).toMatchObject({ state: 'failed', note: expect.stringContaining('ended without saving') as string })
+      // Update starts a new builder after a failed one.
+      expect(await control.improveApp(id)).toEqual({ sessionId: 'builder-2' })
+      await control.removeApp(id)
+    }, 180_000)
+
+    it('waits on connect until the builder saves, and does not wait inside a builder', async () => {
+      const { ctx, builder } = await mount({ builder: true, installed: [cliApp] })
+      const run = tool(ctx)
+      const connecting = run({ action: 'connect', app: 'node-test' })
+      await vi.waitFor(() => { expect(builder.prompts).toHaveLength(1) }, { timeout: 120_000 })
+      await run({ action: 'save', app: 'node-test', recipes: [recipe] })
+      const connected = await connecting
+      expect(connected.text).toContain('The builder saved 1 tested operation(s) and the guide')
+      expect(connected.text).toContain('Operations: do_eval_js.')
+      expect((await run({ action: 'build', app: 'node-test', wait: false })).text).toContain('An App Control builder (session builder-2)')
+    }, 180_000)
+
+    it('says the operations were not built when no session service runs', async () => {
+      const { ctx } = await mount({ installed: [cliApp] })
+      const connected = await tool(ctx)({ action: 'connect', app: 'node-test' })
+      expect(connected.text).toContain('Its own tested operations were not built (building an app\'s tools with an agent needs the session service')
+    }, 180_000)
+
+    it('notices an updated app, probes it again and has a builder re-check its operations', async () => {
+      const installed = [{ ...cliApp }]
+      const { ctx, control, builder } = await mount({ builder: true, installed, checkDelay: 20 })
+      const { id } = await control.connectApp({ key: 'node-test', build: false })
+      expect(builder.prompts).toHaveLength(0)
+      await tool(ctx)({ action: 'save', app: id, recipes: [recipe] })
+      installed[0]!.version = '2.0'
+      await vi.waitFor(() => { expect(builder.prompts).toHaveLength(1) }, { timeout: 120_000 })
+      expect(builder.prompts[0]).toContain('Node Test was updated from version 1.0 to 2.0.')
+      expect((await control.apps())[0]).toMatchObject({ version: '2.0', build: { kind: 'update' } })
+    }, 180_000)
+  })
 
   it('removes its service, its sign-in seam and its callback route when disposed', async () => {
     const { ctx, fiber, routes, routeAuth } = await mount()

@@ -5,6 +5,8 @@ import type { Context as ClientContext } from '@hackdevcode/cordis'
 import type {} from '@hackdevcode/dsh-api-remotes/client'
 import type {} from '@hackdevcode/dsh-client-ui-settings/client'
 import type {} from '@hackdevcode/dsh-client-ui-renderer/client'
+// Type-only: the Workspace navigation service merge (ctx.uiWorkspace) that opens an app's builder session.
+import type {} from '@hackdevcode/dsh-client-ui-workspace/client'
 import { createSnapshotStore } from '@hackdevcode/dsh-client-store'
 import { CustomizeRemoteError, createAppsController } from './apps-store.ts'
 import type { AppOutcome, AppPendingEntry, AppPendingKind, AppsStoreState } from './apps-store.ts'
@@ -59,6 +61,13 @@ export function apply(ctx: ClientContext): void {
   const apps = createAppsController(installedApps)
   ctx.effect(() => () => { apps.dispose() }, 'client-ui-customize: apps store')
 
+  // Opening an app's builder session needs the Workspace navigation, which a Settings-only shell may not mount.
+  let openSessionIn: ((sessionId: string) => void) | undefined
+  ctx.inject(['uiWorkspace'], (scope) => {
+    openSessionIn = (sessionId) => { scope.uiWorkspace.openSession(sessionId as Parameters<typeof scope.uiWorkspace.openSession>[0]) }
+    scope.effect(() => () => { openSessionIn = undefined }, 'client-ui-customize: session navigation')
+  })
+
   const face: CustomizeSectionInjected = {
     read: async () => unwrap(await remote.read()),
     setServer: async (id, change) => { unwrap(await remote.setServer(id, change)) },
@@ -72,6 +81,8 @@ export function apply(ctx: ClientContext): void {
     installedApps,
     connectApp: async app => unwrap(await remote.connectApp(app)).id,
     refreshApp: async (id, map) => { unwrap(await remote.refreshApp(id, map)) },
+    improveApp: async id => unwrap(await remote.improveApp(id)).sessionId,
+    openSession: (sessionId) => { openSessionIn?.(sessionId) },
     setApp: async (id, enabled) => { unwrap(await remote.setApp(id, enabled)) },
     removeApp: async (id) => { unwrap(await remote.removeApp(id)) },
     loadInstalledApps: apps.loadInstalled,

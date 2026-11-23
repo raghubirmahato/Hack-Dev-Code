@@ -37,6 +37,10 @@ export interface CustomizeSectionInjected {
   connectApp: (app: { key: string; map: boolean }) => Promise<string>
   /** Probe a connected app again. */
   refreshApp: (id: string, map: boolean) => Promise<void>
+  /** Start an agent session that fixes, re-checks or builds a connected app's tools; resolves to that session's id. */
+  improveApp: (id: string) => Promise<string>
+  /** Open a session in the main window, such as an app's builder. */
+  openSession: (sessionId: string) => void
   /** Offer a connected app to agents, or stop offering it. */
   setApp: (id: string, enabled: boolean) => Promise<void>
   /** Disconnect an app. */
@@ -399,7 +403,7 @@ interface ActionError {
 export function CustomizeSection(props: CustomizeSectionProps) {
   const {
     t, read, connect, openLink, useRevision, useAppsState,
-    connectApp, refreshApp, setApp, removeApp,
+    connectApp, refreshApp, improveApp, openSession, close, setApp, removeApp,
     loadInstalledApps, runAppAction, dismissAppOutcome, retryAppOutcome,
   } = props
   const baseId = useId()
@@ -610,6 +614,8 @@ export function CustomizeSection(props: CustomizeSectionProps) {
             retryOutcome={retryAppOutcome}
             connectApp={connectApp}
             refreshApp={refreshApp}
+            improveApp={improveApp}
+            openSession={(sessionId) => { openSession(sessionId); close() }}
             setApp={setApp}
             removeApp={removeApp}
             refreshSnapshot={refreshSnapshot}

@@ -202,6 +202,30 @@ export interface CustomizeApp {
   accessibility?: { api: string; ready: boolean; note: string }
   /** Notes or partial failures recorded while probing, when non-empty. */
   probeNotes?: string[]
+  /** How it is controlled: `cli` (command line only), `hybrid` (command line and windows) or `gui` (windows only). */
+  mode?: string
+  /** Tested operations an agent built for it. */
+  recipes?: number
+  /** True once an agent wrote its guide. */
+  guide?: boolean
+  /** Problems agents hit with its tools since they were last built or fixed. */
+  issues?: number
+  /** The agent session building, fixing or re-checking its tools, or the last one that failed. */
+  build?: CustomizeAppBuild
+  /** The version now installed, when it differs from the one its tools were made for. */
+  updatedTo?: string
+}
+
+/** An App Control builder session working on one app. */
+export interface CustomizeAppBuild {
+  /** `building` while it works; `failed` when it ended without saving. */
+  state: string
+  /** `build` (first build), `improve` (fix reported problems) or `update` (re-check after the app was updated). */
+  kind: string
+  /** The session, which the person can open. */
+  sessionId: string
+  /** Why it failed; empty while building. */
+  note: string
 }
 
 /** An installed app to connect. */
@@ -210,6 +234,14 @@ export interface CustomizeAppChoice {
   key: string
   /** Open it once to map its main window, then close it. */
   map?: boolean
+  /** Start an agent session that builds and tests the app's tools and skill (default true). */
+  build?: boolean
+}
+
+/** The result of starting an app's builder. */
+export interface CustomizeAppBuildResult {
+  /** The builder session. */
+  sessionId: string
 }
 
 /** The result of connecting an app. */

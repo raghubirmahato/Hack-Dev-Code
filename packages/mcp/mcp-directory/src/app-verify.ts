@@ -226,25 +226,27 @@ export async function verifyApp(profile: AppProfile, options: VerifyOptions): Pr
     })
     if (profile.clis.length > 0) {
       await check('cli', async () => {
-        const rejectedFlag = /\b(?:unrecognized|unknown|invalid|unsupported)\s+(?:option|flag|argument|switch|command)\b/iu
         const result = await server.call('cli', { args: ['--version'], timeout_ms: 20_000 }, 40_000)
         if (/exit code: (?:null|stopped)/u.test(result.text)) throw new Error(result.text.slice(0, 300))
         if (result.isError) {
-          // Tools such as 7z, john, aircrack-ng and arping have no --version flag; fall back to their probed help flag.
+          // Tools such as 7z, john, aircrack-ng, arping and The Sleuth Kit's blk* have no --version flag; fall back to
+          // their probed help flag. Many of those also reject that flag ("invalid option") yet print their usage, which
+          // still proves the command line runs; only an answer without any usage text fails the check.
           const helpFlag = profile.clis[0]?.helpFlag ?? '--help'
           const fallback = await server.call('cli', { args: [helpFlag], timeout_ms: 20_000 }, 40_000)
           const nonEmpty = fallback.text.split('\n').slice(2).filter(line => line.trim() !== '')
           const looksLikeUsage = nonEmpty.length >= 3 && /\busage\b|\boptions?\b|\bcommands?\b|\bsyntax\b/iu.test(fallback.text)
-          if (/exit code: (?:null|stopped)/u.test(fallback.text)
-            || (fallback.isError && (rejectedFlag.test(fallback.text) || !looksLikeUsage))) {
+          if (/exit code: (?:null|stopped)/u.test(fallback.text) || (fallback.isError && !looksLikeUsage)) {
             throw new Error(fallback.text.slice(0, 300))
           }
-          return fallback.text.split('\n').slice(2, 4).join(' ').trim() || 'ran'
+          const usage = nonEmpty.find(line => /\busage\b/iu.test(line))
+          return usage === undefined ? fallback.text.split('\n').slice(2, 4).join(' ').trim() || 'ran' : `prints its usage: ${usage.trim().slice(0, 160)}`
         }
         return result.text.split('\n').slice(2, 4).join(' ').trim() || 'ran'
       })
     }
-    if (options.map) {
+    // A command-line program has no window to map; its server does not offer the window tools.
+    if (options.map && profile.mode !== 'cli') {
       const launched = await check('launch', async () => {
         const result = await server.call('launch', { wait_seconds: 25 }, 60_000)
         if (result.isError || /no window of the app appeared/u.test(result.text)) throw new Error(result.text)

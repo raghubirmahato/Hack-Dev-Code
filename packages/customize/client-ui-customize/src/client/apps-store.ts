@@ -51,7 +51,7 @@ export function normalizeAppKey(key: string): string {
 export type AppRow = CustomizeSnapshot['apps'][number]
 
 /** Kind of per-app mutation currently running. */
-export type AppPendingKind = 'connect' | 'refresh' | 'toggle' | 'remove'
+export type AppPendingKind = 'connect' | 'refresh' | 'toggle' | 'remove' | 'improve'
 
 /** One in-flight App Control operation tracked per app key or id. */
 export interface AppPendingEntry {

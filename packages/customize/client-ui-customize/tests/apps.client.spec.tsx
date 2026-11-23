@@ -86,6 +86,7 @@ interface HarnessOptions {
   installedApps?: (refresh: boolean) => Promise<InstalledAppRow[]>
   connectApp?: (app: { key: string; map: boolean }) => Promise<string>
   refreshApp?: (id: string, map: boolean) => Promise<void>
+  improveApp?: (id: string) => Promise<string>
   setApp?: (id: string, enabled: boolean) => Promise<void>
   removeApp?: (id: string) => Promise<void>
   refreshSnapshot?: () => Promise<void>
@@ -96,6 +97,8 @@ function mount(options: HarnessOptions = {}) {
   const installedApps = vi.fn(options.installedApps ?? (async () => INSTALLED))
   const connectApp = vi.fn(options.connectApp ?? (async () => 'calculator'))
   const refreshApp = vi.fn(options.refreshApp ?? (async () => {}))
+  const improveApp = vi.fn(options.improveApp ?? (async () => 'session-builder'))
+  const openSession = vi.fn((_sessionId: string) => {})
   const setApp = vi.fn(options.setApp ?? (async () => {}))
   const removeApp = vi.fn(options.removeApp ?? (async () => {}))
   const refreshSnapshot = vi.fn(options.refreshSnapshot ?? (async () => {}))
@@ -123,6 +126,8 @@ function mount(options: HarnessOptions = {}) {
         retryOutcome={controller.retryOutcome}
         connectApp={connectApp}
         refreshApp={refreshApp}
+        improveApp={improveApp}
+        openSession={openSession}
         setApp={setApp}
         removeApp={removeApp}
         refreshSnapshot={refreshSnapshot}
@@ -132,7 +137,7 @@ function mount(options: HarnessOptions = {}) {
 
   const view = render(<Harness />)
   return {
-    installedApps, connectApp, refreshApp, setApp, removeApp, refreshSnapshot, controller,
+    installedApps, connectApp, refreshApp, improveApp, openSession, setApp, removeApp, refreshSnapshot, controller,
     rerender: (next: { rows?: readonly AppRow[]; needle?: string; active?: boolean }) => {
       view.rerender(<Harness {...next} />)
     },
@@ -252,7 +257,7 @@ describe('AppsPage', () => {
     await act(async () => { pending.resolve('calculator') })
     await waitFor(() => { expect(refreshSnapshot).toHaveBeenCalledOnce() })
     expect((await screen.findByRole('alert')).textContent).toContain(
-      'Connected Calculator. Agents load its tools with the group mcp-calculator.',
+      t('appConnectedNote', { name: 'Calculator', id: 'calculator' }),
     )
   })
 
@@ -331,7 +336,7 @@ describe('AppsPage', () => {
     // Retry actually retries connectApp!
     fireEvent.click(within(alert).getByRole('button', { name: en.retry }))
     await waitFor(() => { expect(connectApp).toHaveBeenCalledTimes(2) })
-    await screen.findByText('Connected Calculator. Agents load its tools with the group mcp-calculator.')
+    await screen.findByText(t('appConnectedNote', { name: 'Calculator', id: 'calculator' }))
 
     // Clicking Refresh retains visible rows and shows inline Refreshing status.
     fireEvent.click(screen.getByRole('button', { name: en.appListRefresh }))
@@ -402,5 +407,74 @@ describe('AppsPage', () => {
     view.unmount()
     mount({ rows: [], installedApps: async () => [at(many, 0)] })
     expect(await screen.findByText(en.appsCountOne)).toBeTruthy()
+  })
+})
+
+describe('App Control agent builds', () => {
+  const card = (title: string) => at(screen.getAllByText(title), 0).closest('li') as HTMLElement
+
+  it('shows how an app is controlled, its tested operations, reported problems and a newer version, and starts an agent with Update', async () => {
+    const built: AppRow = { ...SNAPPER, enabled: true, mode: 'cli', recipes: 12, guide: true, issues: 3, updatedTo: '2.0' }
+    const one: AppRow = { ...BASE_APP, id: 'one', title: 'One', key: 'one', mode: 'gui', recipes: 1, issues: 1 }
+    const hybrid: AppRow = { ...BASE_APP, id: 'hy', title: 'Hy', key: 'hy', mode: 'hybrid', recipes: 4 }
+    const odd: AppRow = { ...BASE_APP, id: 'odd', title: 'Odd', key: 'odd', mode: 'weird', recipes: 0 }
+    const pending = deferred<string>()
+    const { improveApp, refreshSnapshot } = mount({ rows: [built, one, hybrid, odd], improveApp: () => pending.promise })
+    await screen.findByText('Calculator')
+
+    const snapperCard = card('Snapper')
+    expect(within(snapperCard).getByText(en.appModeCli)).toBeTruthy()
+    expect(within(snapperCard).getByText('12 tested operations', { exact: false })).toBeTruthy()
+    expect(within(snapperCard).getByText('3 problems reported')).toBeTruthy()
+    expect(within(snapperCard).getByText('Updated to 2.0')).toBeTruthy()
+    const oneCard = card('One')
+    expect(within(oneCard).getByText(en.appModeGui)).toBeTruthy()
+    expect(within(oneCard).getByText(en.appIssuesOne)).toBeTruthy()
+    expect(within(oneCard).getByText(en.appRecipesOne, { exact: false })).toBeTruthy()
+    // Built, no problems and no newer version: nothing to update.
+    const hyCard = card('Hy')
+    expect(within(hyCard).getByText(en.appModeHybrid)).toBeTruthy()
+    expect(within(hyCard).queryByRole('button', { name: en.appUpdate })).toBeNull()
+    // An unknown mode shows no mode tag; zero recipes show no count.
+    const oddCard = card('Odd')
+    expect(within(oddCard).queryByText('weird')).toBeNull()
+    expect(within(oddCard).queryByText('0 tested operations', { exact: false })).toBeNull()
+
+    fireEvent.click(within(snapperCard).getByRole('button', { name: en.appUpdate }))
+    expect(improveApp).toHaveBeenCalledWith('snapper')
+    expect(within(snapperCard).getByText(en.appStartingAgent)).toBeTruthy()
+    await act(async () => { pending.resolve('session-builder') })
+    await waitFor(() => { expect(refreshSnapshot).toHaveBeenCalled() })
+    expect(await screen.findByText(t('appImproveNote', { name: 'Snapper' }))).toBeTruthy()
+  })
+
+  it('offers Update for an app whose tools were never built, but not for one that needs reconnecting', async () => {
+    mount({ rows: [EXCEL, BARE] })
+    await screen.findByText('Calculator')
+    expect(within(card('Excel')).getByRole('button', { name: en.appUpdate })).toBeTruthy()
+    expect(within(card('Bare')).queryByRole('button', { name: en.appUpdate })).toBeNull()
+  })
+
+  it('shows a running builder, a stopped one, and opens its session', async () => {
+    const rows: AppRow[] = [
+      { ...BASE_APP, id: 'a', title: 'Alpha', key: 'a', build: { state: 'building', kind: 'build', sessionId: 's-a', note: '' } },
+      { ...BASE_APP, id: 'b', title: 'Beta', key: 'b', recipes: 2, build: { state: 'building', kind: 'improve', sessionId: 's-b', note: '' } },
+      { ...BASE_APP, id: 'c', title: 'Gamma', key: 'c', recipes: 2, build: { state: 'building', kind: 'update', sessionId: 's-c', note: '' } },
+      { ...BASE_APP, id: 'd', title: 'Delta', key: 'd', recipes: 2, build: { state: 'building', kind: 'other', sessionId: 's-d', note: '' } },
+      { ...BASE_APP, id: 'e', title: 'Epsilon', key: 'e', recipes: 2, build: { state: 'failed', kind: 'build', sessionId: 's-e', note: 'no save' } },
+    ]
+    const { openSession } = mount({ rows })
+    await screen.findByText('Calculator')
+    expect(within(card('Alpha')).getByText(en.appBuildingBuild)).toBeTruthy()
+    // A running builder hides Update.
+    expect(within(card('Alpha')).queryByRole('button', { name: en.appUpdate })).toBeNull()
+    expect(within(card('Beta')).getByText(en.appBuildingImprove)).toBeTruthy()
+    expect(within(card('Gamma')).getByText(en.appBuildingUpdate)).toBeTruthy()
+    expect(within(card('Delta')).getByText(en.appBuildingBuild)).toBeTruthy()
+    const epsilon = card('Epsilon')
+    expect(within(epsilon).getByText(t('appBuildFailed', { note: 'no save' }))).toBeTruthy()
+    expect(within(epsilon).getByRole('button', { name: en.appUpdate })).toBeTruthy()
+    fireEvent.click(within(epsilon).getByRole('button', { name: en.appOpenSession }))
+    expect(openSession).toHaveBeenCalledWith('s-e')
   })
 })

@@ -1,4 +1,7 @@
-/** App Control page: installed apps on the Host machine, connected with explicit confirmation to generated MCP servers. */
+/**
+ * App Control page: installed apps on the Host machine, connected with one click to generated MCP servers whose own
+ * tested operations and guide an agent session then builds; Update has an agent fix reported problems or re-check them.
+ */
 
 import { useDeferredValue, useEffect, useMemo, useState } from 'react'
 import { Button, Modal, StateDot, Switch, Tag, Toast, useClipboardCopy } from '@hackdevcode/dsh-client-ui-primitives'
@@ -37,6 +40,9 @@ export interface AppsPageProps {
   retryOutcome: CustomizeSectionInjected['retryAppOutcome']
   connectApp: CustomizeSectionInjected['connectApp']
   refreshApp: CustomizeSectionInjected['refreshApp']
+  improveApp: CustomizeSectionInjected['improveApp']
+  /** Open a builder session in the main window (closing Settings). */
+  openSession: CustomizeSectionInjected['openSession']
   setApp: CustomizeSectionInjected['setApp']
   removeApp: CustomizeSectionInjected['removeApp']
   /** Read a fresh Customize snapshot after a mutation succeeds. */
@@ -65,6 +71,19 @@ const PENDING_LABELS: Readonly<Record<AppPendingKind, CustomizeLocaleKey>> = {
   refresh: 'appStatusChecking',
   toggle: 'appUpdating',
   remove: 'appDisconnecting',
+  improve: 'appStartingAgent',
+}
+
+const MODE_LABELS: Readonly<Record<string, CustomizeLocaleKey>> = {
+  cli: 'appModeCli',
+  hybrid: 'appModeHybrid',
+  gui: 'appModeGui',
+}
+
+const BUILDING_LABELS: Readonly<Record<string, CustomizeLocaleKey>> = {
+  build: 'appBuildingBuild',
+  improve: 'appBuildingImprove',
+  update: 'appBuildingUpdate',
 }
 
 type ModalState =
@@ -101,6 +120,9 @@ function summary(t: AppsPageProps['t'], app: AppRow): string {
       ? t('appCliNoCommands', { list: app.clis.join(', ') })
       : t(app.commands === 1 ? 'appCliOne' : 'appCli', { list: app.clis.join(', '), count: app.commands })
   const parts = [cliText]
+  if (app.recipes !== undefined && app.recipes > 0) {
+    parts.unshift(t(app.recipes === 1 ? 'appRecipesOne' : 'appRecipes', { count: app.recipes }))
+  }
   if (app.automation.length > 0) {
     const list = app.automation.slice(0, 3).join(', ')
     parts.push(app.automation.length > 3
@@ -144,7 +166,7 @@ function InstalledSkeleton({ label }: { readonly label: string }) {
 
 /** One connected app card with accurate health status, inline pending feedback and diagnostics. */
 function ConnectedAppCard({
-  t, app, pending, onToggle, onRecheck, onDisconnect,
+  t, app, pending, onToggle, onRecheck, onDisconnect, onImprove, onOpenSession,
 }: {
   readonly t: AppsPageProps['t']
   readonly app: AppRow
@@ -152,8 +174,17 @@ function ConnectedAppCard({
   readonly onToggle: (enabled: boolean) => void
   readonly onRecheck: (missingProfile: boolean) => void
   readonly onDisconnect: () => void
+  readonly onImprove: () => void
+  readonly onOpenSession: (sessionId: string) => void
 }) {
   const [detailsOpen, setDetailsOpen] = useState(false)
+  const build = app.build
+  const building = build?.state === 'building'
+  const modeKey = app.mode === undefined ? undefined : MODE_LABELS[app.mode]
+  const issues = app.issues ?? 0
+  // An agent should look at the app's tools: reported problems, a newer app version, a builder that stopped, or none built yet.
+  const needsUpdate = !building && (issues > 0 || app.updatedTo !== undefined || build?.state === 'failed'
+    || (app.recipes === undefined && build === undefined && app.note === ''))
   const checking = isCheckingApp(app, pending)
   const errorNote = app.note !== '' && app.note !== 'being checked' ? app.note : ''
   const missingProfile = isMissingProfileNote(errorNote)
@@ -182,13 +213,21 @@ function ConnectedAppCard({
         ) : (
           <Tag tone="success">{t('appReady')}</Tag>
         )}
+        {modeKey !== undefined && <Tag tone="neutral">{t(modeKey)}</Tag>}
         {app.playbook && <Tag tone="neutral">{t('appPlaybook')}</Tag>}
+        {issues > 0 && <Tag tone="warning">{t(issues === 1 ? 'appIssuesOne' : 'appIssues', { count: issues })}</Tag>}
+        {app.updatedTo !== undefined && <Tag tone="warning">{t('appUpdatedTo', { version: app.updatedTo })}</Tag>}
         <span className={css.actions}>
           {pending !== undefined && (
             <span role="status" className={css.inlineStatus}>
               <StateDot state="ongoing" size={12} />
               {t(PENDING_LABELS[pending.kind])}
             </span>
+          )}
+          {needsUpdate && (
+            <Button variant="primary" size="sm" disabled={busy} onClick={onImprove}>
+              {t('appUpdate')}
+            </Button>
           )}
           <Switch
             checked={app.enabled}
@@ -210,6 +249,21 @@ function ConnectedAppCard({
         </span>
       </div>
       <p className={css.text}>{summary(t, app)}</p>
+      {build !== undefined && (
+        <div className={css.head}>
+          {building ? (
+            <span role="status" className={css.inlineStatus}>
+              <StateDot state="ongoing" size={12} />
+              {t(BUILDING_LABELS[build.kind] ?? 'appBuildingBuild')}
+            </span>
+          ) : (
+            <span className={css.warning}>{t('appBuildFailed', { note: build.note })}</span>
+          )}
+          <Button variant="ghost" size="sm" onClick={() => { onOpenSession(build.sessionId) }}>
+            {t('appOpenSession')}
+          </Button>
+        </div>
+      )}
       {app.executable !== '' && <code className={css.code}>{app.executable}</code>}
       {(app.checks.length > 0 || hasDetails) && (
         <div className={css.head}>
@@ -253,7 +307,7 @@ function ConnectedAppCard({
  */
 export function AppsPage({
   t, active, rows, needle, appsState, loadInstalled, runAction, dismissOutcome, retryOutcome,
-  connectApp, refreshApp, setApp, removeApp, refreshSnapshot,
+  connectApp, refreshApp, improveApp, openSession, setApp, removeApp, refreshSnapshot,
 }: AppsPageProps) {
   const [modal, setModal] = useState<ModalState>()
   const [mapChoice, setMapChoice] = useState(false)
@@ -343,6 +397,21 @@ export function AppsPage({
     )
   }
 
+  // An agent session fixes the reported problems, re-checks the tools after an app update, or builds them.
+  const improve = (app: AppRow): void => {
+    runAction(
+      app.id,
+      'improve',
+      app.title,
+      async () => {
+        await improveApp(app.id)
+        await refreshSnapshot()
+        return t('appImproveNote', { name: app.title })
+      },
+      fallbackError,
+    )
+  }
+
   const confirmDisconnect = (app: AppRow): void => {
     closeModal()
     runAction(
@@ -416,6 +485,8 @@ export function AppsPage({
                 onToggle={(enabled) => { toggleApp(app, enabled) }}
                 onRecheck={(missingProfile) => { openRecheck(app, missingProfile) }}
                 onDisconnect={() => { openDisconnect(app) }}
+                onImprove={() => { improve(app) }}
+                onOpenSession={openSession}
               />
             ))}
           </ul>

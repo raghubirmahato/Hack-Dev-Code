@@ -36,7 +36,8 @@ A browser plugin calls it through the generated face, `ctx.remote.customize`:
 | `read()` | Returns `{ servers, connectors, sites, apps, skills }` as they stand now. |
 | `addSite(site)`, `openSite(id)`, `removeSite(id)` | Add a website session and open its sign-in window on the Host machine, open that window again, or remove the session with its browser profile. |
 | `installedApps(refresh)` | Lists the apps installed on the Host machine, each with the id it is connected under; `refresh` reads the list again instead of the copy kept for two minutes. |
-| `connectApp({ key, map? })`, `refreshApp(id, map)` | Connects an installed app (probe, generated MCP server, a first run that checks its tools; `map` opens it once to map its window), or probes a connected app again. Returns `{ id }`. |
+| `connectApp({ key, map?, build? })`, `refreshApp(id, map)` | Connects an installed app (probe, generated MCP server, a first run that checks its tools; `map` opens it once to map its window; unless `build` is false, an agent session then builds and tests its own operations and guide), or probes a connected app again. Returns `{ id }`. |
+| `improveApp(id)` | Starts an agent session that fixes the problems agents reported with an app's tools, re-checks them after the app was updated, or builds them the first time. Returns `{ sessionId }`, the session the page opens. |
 | `setApp(id, enabled)`, `removeApp(id)` | Offers a connected app to agents or stops offering it, or disconnects it and deletes its server, profile and playbook. |
 | `setServer(id, { enabled, keys?, roots? })` | Turns a server on or off and stores the keys and folders given. |
 | `saveCustom(id, server)` / `removeCustom(id)` | Adds, replaces or removes one of the person's own servers. |

@@ -16,6 +16,9 @@ export type CustomizeLocaleKey =
   | 'appShowMore' | 'appReady' | 'appOff' | 'appStatusChecking' | 'appStatusLimited' | 'appStatusUnavailable'
   | 'appPlaybook' | 'appSwitch' | 'appRefresh' | 'appReconnect' | 'appNeedsReconnect' | 'appRemove'
   | 'appConnect' | 'appRecheckAndMap'
+  | 'appModeCli' | 'appModeHybrid' | 'appModeGui' | 'appRecipes' | 'appRecipesOne' | 'appIssues' | 'appIssuesOne'
+  | 'appUpdatedTo' | 'appUpdate' | 'appStartingAgent' | 'appImproveNote' | 'appOpenSession' | 'appBuildFailed'
+  | 'appBuildingBuild' | 'appBuildingImprove' | 'appBuildingUpdate'
   | 'appConnecting' | 'appUpdating' | 'appDisconnecting' | 'appRefreshing'
   | 'appCli' | 'appCliOne' | 'appCliNoCommands' | 'appNoCli' | 'appAutomation' | 'appAutomationMore'
   | 'appFileTypes' | 'appFileTypesOne' | 'appControls' | 'appControlsOne'
@@ -92,10 +95,11 @@ export const en: Record<CustomizeLocaleKey, string> = {
   serverCommand: 'Command to start it, or its https address',
   serverAdd: 'Add server',
   pluginsNote: 'Looking for plugins? Open the Plugins page and choose Discover.',
-  appsIntro: 'Connect an app installed on this computer and the agent can operate it. '
-    + 'Hack Dev Code reads the app (its command line, automation interfaces, file types and windows), '
-    + 'builds an MCP server for it and checks each tool. Agents use the command line first and windows only when needed. '
-    + 'Connect reads the app without opening it; Check again can also open it once to map its window.',
+  appsIntro: 'Connect an app installed on this computer and agents can operate it. '
+    + 'Hack Dev Code reads the app (its command line, automation interfaces, file types and windows), works out whether '
+    + 'it is controlled through its command line, its windows or both, builds an MCP server for it and checks each tool. '
+    + 'An agent session then builds and tests the app\'s own operations and a guide, which become part of its tools and skill. '
+    + 'Problems agents hit later show on the card; Update has an agent fix them, and an app update is re-checked on its own.',
   appsConnectedTitle: 'Connected apps',
   appsInstalledTitle: 'Installed apps',
   appsCount: '{count} apps',
@@ -115,6 +119,22 @@ export const en: Record<CustomizeLocaleKey, string> = {
   appRemove: 'Disconnect',
   appConnect: 'Connect',
   appRecheckAndMap: 'Check and map window',
+  appModeCli: 'Command line',
+  appModeHybrid: 'Command line + windows',
+  appModeGui: 'Windows',
+  appRecipes: '{count} tested operations',
+  appRecipesOne: '1 tested operation',
+  appIssues: '{count} problems reported',
+  appIssuesOne: '1 problem reported',
+  appUpdatedTo: 'Updated to {version}',
+  appUpdate: 'Update',
+  appStartingAgent: 'Starting an agent…',
+  appImproveNote: 'An agent is working on the tools of {name}. Open its session from the card to follow it.',
+  appOpenSession: 'Open session',
+  appBuildFailed: 'The agent stopped before saving: {note}',
+  appBuildingBuild: 'An agent is building and testing its tools…',
+  appBuildingImprove: 'An agent is fixing reported problems and improving its tools…',
+  appBuildingUpdate: 'An agent is re-checking its tools for the new version…',
   appConnecting: 'Connecting…',
   appUpdating: 'Updating…',
   appDisconnecting: 'Disconnecting…',
@@ -151,7 +171,7 @@ export const en: Record<CustomizeLocaleKey, string> = {
   appNone: 'No installed apps were found on this computer.',
   appNoInstalledMatch: 'No installed apps match "{query}".',
   appConnected: 'Connected',
-  appConnectedNote: 'Connected {name}. Agents load its tools with the group mcp-{id}.',
+  appConnectedNote: 'Connected {name}. Agents load its tools with the group mcp-{id}; an agent is now building and testing its own operations.',
   appRecheckedNote: 'Checked {name} again.',
   appDisconnectedNote: 'Disconnected {name}.',
   appModeCliTitle: 'Command line and interfaces only',

@@ -279,7 +279,7 @@ describe('the generated App Control server', () => {
     expect(init.instructions).toContain('1) the cli tool')
     expect(await server.request('ping', {}, 10_000)).toEqual({})
     const { tools } = await server.request('tools/list', {}, 10_000) as { tools: { name: string }[] }
-    expect(tools.map(tool => tool.name)).toEqual(['info', 'cli', 'help', 'launch', 'windows', 'ui_tree', 'ui_act', 'keys', 'type', 'screenshot', 'close', 'learn'])
+    expect(tools.map(tool => tool.name)).toEqual(['info', 'cli', 'help', 'launch', 'windows', 'ui_tree', 'ui_act', 'keys', 'type', 'screenshot', 'close', 'learn', 'report_issue'])
     const ran = await server.call('cli', { args: ['-e', 'console.log(6 * 7)'] }, 20_000)
     expect(ran.isError).toBe(false)
     expect(ran.text).toContain('exit code: 0')
@@ -317,7 +317,7 @@ describe('the generated App Control server', () => {
     const { dir } = await serve(nodeProfile())
     const verified = await verifyApp(nodeProfile(), { server: join(dir, 'server.mjs'), map: false })
     expect(verified.checks.map(check => [check.name, check.ok])).toEqual([['start', true], ['info', true], ['cli', true]])
-    expect(verified.checks[0]?.detail).toContain('offers 12 tools')
+    expect(verified.checks[0]?.detail).toContain('offers 13 tools')
     const broken = await verifyApp(nodeProfile(), { server: join(dir, 'missing.mjs'), map: false })
     expect(broken.checks).toEqual([expect.objectContaining({ name: 'start', ok: false })])
   }, 60_000)

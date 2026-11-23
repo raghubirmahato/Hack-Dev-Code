@@ -11,6 +11,7 @@ import { Remote, RemoteError, TypertRemoteService } from '@hackdevcode/dsh-typer
 // Typert-generated ./typert and ./remote artifacts import Zod at runtime.
 import type {} from 'zod'
 import type {
+  CustomizeAppBuildResult,
   CustomizeAppChoice,
   CustomizeAppResult,
   CustomizeConnectResult,
@@ -178,6 +179,18 @@ export class Customize extends TypertRemoteService {
   @Remote('connectApp')
   async connectApp(app: CustomizeAppChoice): Promise<CustomizeAppResult> {
     return this.run(directory => directory.connectApp(app))
+  }
+
+  /**
+   * Start an agent session that fixes the problems agents reported with a connected app's tools, re-checks them after
+   * the app was updated, or builds them the first time.
+   * @param id - the app's id.
+   * @returns the builder session, which the person can open.
+   * @throws {RemoteError} `customize/unavailable` or `customize/failed`.
+   */
+  @Remote('improveApp')
+  async improveApp(id: string): Promise<CustomizeAppBuildResult> {
+    return this.run(directory => directory.improveApp(id))
   }
 
   /**

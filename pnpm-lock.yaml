@@ -9077,6 +9077,9 @@ importers:
       '@hackdevcode/dsh-client-ui-slots':
         specifier: workspace:*
         version: link:../../client/ui-slots
+      '@hackdevcode/dsh-client-ui-workspace':
+        specifier: workspace:*
+        version: link:../../client/ui-workspace
       '@hackdevcode/dsh-util-text-search':
         specifier: workspace:*
         version: link:../../util/text-search
@@ -14995,6 +14998,9 @@ importers:
       '@hackdevcode/dsh-agent':
         specifier: workspace:*
         version: link:../../core/agent
+      '@hackdevcode/dsh-api-session-controller':
+        specifier: workspace:*
+        version: link:../../api/session-controller
       '@hackdevcode/dsh-brand':
         specifier: workspace:*
         version: link:../../util/brand
@@ -15022,6 +15028,9 @@ importers:
       '@hackdevcode/dsh-session':
         specifier: workspace:*
         version: link:../../core/session
+      '@hackdevcode/dsh-session-title':
+        specifier: workspace:*
+        version: link:../../session/session-title
       '@hackdevcode/dsh-settings':
         specifier: workspace:*
         version: link:../../settings/settings
@@ -15043,6 +15052,9 @@ importers:
       '@hackdevcode/dsh-user-approval':
         specifier: workspace:*
         version: link:../../interaction/user-approval
+      '@hackdevcode/dsh-workspace':
+        specifier: workspace:*
+        version: link:../../workspace/workspace
 
   packages/mcp/mcp-manager:
     dependencies:

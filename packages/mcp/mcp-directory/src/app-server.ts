@@ -14,10 +14,13 @@ import { join } from 'node:path'
 import type { AppProfile } from './app-probe.ts'
 
 /** Version of the generated server; a newer one is written over an older one when the directory starts. */
-export const APP_SERVER_VERSION = 4
+export const APP_SERVER_VERSION = 5
 
 /** File names inside an app's folder. */
-export const APP_FILES = { server: 'server.mjs', ui: 'ui.json', winUi: 'ui.ps1', profile: 'profile.json', playbook: 'PLAYBOOK.md' } as const
+export const APP_FILES = {
+  server: 'server.mjs', ui: 'ui.json', winUi: 'ui.ps1', profile: 'profile.json', playbook: 'PLAYBOOK.md',
+  recipes: 'recipes.json', guide: 'GUIDE.md', issues: 'issues.jsonl',
+} as const
 
 /** The Windows window backend: UI Automation in PowerShell. The request arrives as JSON in `HDC_REQ`. */
 export const WINDOWS_UI = String.raw`
@@ -658,6 +661,21 @@ const EXE = APP.executable
 const REAL_EXE = (() => { if (!EXE) return ''; try { return realpathSync(EXE) } catch { return EXE } })()
 const MAX_TEXT = 40000
 const PLAYBOOK = join(HERE, 'PLAYBOOK.md')
+const GUIDE = join(HERE, 'GUIDE.md')
+const ISSUES = join(HERE, 'issues.jsonl')
+/** How the app is controlled: cli (no windows), gui (no command line) or hybrid. */
+const MODE = PROFILE.mode === 'cli' || PROFILE.mode === 'gui' ? PROFILE.mode : 'hybrid'
+/** Operations an App Control builder agent built and tested, offered as do_<name> tools. */
+const RECIPES = (() => {
+  const file = join(HERE, 'recipes.json')
+  if (!existsSync(file)) return { recipes: [], summary: '' }
+  try {
+    const saved = JSON.parse(readFileSync(file, 'utf8'))
+    return { recipes: Array.isArray(saved.recipes) ? saved.recipes : [], summary: typeof saved.summary === 'string' ? saved.summary : '' }
+  } catch (error) {
+    return { recipes: [], summary: '', error: 'recipes.json could not be read: ' + String(error && error.message || error) }
+  }
+})()
 let TEMP_WIN_UI = null
 /** Processes launch started in this session: the only ones close touches without a pid or all. */
 const LAUNCHED = new Set()
@@ -1023,6 +1041,12 @@ function infoText() {
   lines.push('', 'Windows: ' + PROFILE.accessibility.note)
   if (PROFILE.gui) lines.push('', '## Window map (' + PROFILE.gui.window + ')', PROFILE.gui.controls.slice(0, 120).join('\n'))
   if (PROFILE.notes.length) lines.push('', '## Notes', PROFILE.notes.map(n => '- ' + n).join('\n'))
+  if (RECIPES.recipes.length) {
+    lines.push('', '## Tested operations (do_ tools; prefer them)')
+    for (const recipe of RECIPES.recipes) lines.push('- do_' + recipe.name + '(' + (recipe.params || []).map(p => p.name + (p.required ? '' : '?')).join(', ') + '): ' + recipe.description)
+  }
+  if (RECIPES.error) lines.push('', RECIPES.error)
+  if (existsSync(GUIDE)) lines.push('', '## Guide', readFileSync(GUIDE, 'utf8').slice(0, 30000))
   if (existsSync(PLAYBOOK)) lines.push('', '## Playbook', readFileSync(PLAYBOOK, 'utf8').slice(0, 20000))
   return lines.join('\n')
 }
@@ -1030,9 +1054,46 @@ function infoText() {
 const windowParam = { type: 'string', description: 'Which window: part of its title or its handle from windows. Default: the focused window of the app, else its first one.' }
 const TOOLS = []
 const HANDLERS = {}
+/** A command-line program has no windows to drive, and a window-only app has no command line. */
+const WINDOW_TOOLS = ['launch', 'windows', 'ui_tree', 'ui_act', 'keys', 'type', 'screenshot', 'close']
+function offered(name) {
+  if (MODE === 'cli' && WINDOW_TOOLS.indexOf(name) >= 0) return false
+  if (MODE === 'gui' && (name === 'cli' || name === 'help')) return false
+  return true
+}
 function tool(name, description, properties, required, handler) {
+  if (!offered(name)) return
   TOOLS.push({ name, description, inputSchema: { type: 'object', properties, required, additionalProperties: false } })
   HANDLERS[name] = handler
+}
+
+/** Record a problem with this app's tools, so the person can have it fixed with Update in Settings. */
+function logIssue(kind, toolName, args, text) {
+  try {
+    let argsText = ''
+    try { argsText = clip(JSON.stringify(args || {}), 600) } catch { argsText = '(arguments could not be shown)' }
+    appendFileSync(ISSUES, JSON.stringify({
+      at: new Date().toISOString(), kind, tool: toolName, args: argsText, error: clip(String(text || ''), 1500),
+      appVersion: APP.version || '', mode: MODE,
+    }) + '\n')
+    // Keep the newest 200 entries.
+    const all = readFileSync(ISSUES, 'utf8').split('\n').filter(line => line.trim())
+    if (all.length > 200) writeFileSync(ISSUES, all.slice(-200).join('\n') + '\n')
+  } catch {}
+}
+
+function resultText(value) {
+  if (typeof value === 'string') return value
+  if (value && typeof value.text === 'string') return value.text
+  if (value && Array.isArray(value.content)) return value.content.filter(c => c && c.type === 'text').map(c => c.text).join('\n')
+  return ''
+}
+
+/** Whether a failed call is the tool's problem rather than the task's: a recipe that fails, or a program that will not start. */
+function isToolIssue(name, text) {
+  if (name.startsWith('do_')) return true
+  if (name === 'cli' || name === 'help') return /exit code: null/.test(text)
+  return false
 }
 
 tool('info', 'Everything known about ' + PROFILE.name + ': its command line (commands and options), automation interfaces, file types, settings folders, window map, notes and the playbook of what worked before. Read it first.', {}, [], async () => infoText())
@@ -1477,13 +1538,117 @@ tool('learn', 'Record in ' + PROFILE.name + '\'s playbook how a task is done (th
   return 'Recorded in the playbook.'
 })
 
+tool('report_issue', 'Report a problem with ' + PROFILE.name + '\'s tools or instructions: a tool that fails or gives a wrong result, a feature you needed that no tool offers, or guidance that misled you. The person sees it in Settings and can have an agent fix it with Update.', {
+  problem: { type: 'string', description: 'What went wrong, with the exact error or the wrong result.' },
+  tool: { type: 'string', description: 'The tool involved, if any.' },
+  expected: { type: 'string', description: 'What you expected or needed instead.' },
+}, ['problem'], async (input) => {
+  const problem = String(input.problem || '').trim()
+  if (!problem) throw new Error('report_issue needs the problem.')
+  logIssue('reported', String(input.tool || ''), {}, problem + (input.expected ? '\nExpected: ' + String(input.expected) : ''))
+  return 'Reported. Carry on with the best workaround you have.'
+})
+
+// ------------------------------------------------------------------ Recipes
+const PLACEHOLDER = /\{([a-z][a-z0-9_]*)\}/g
+
+function missing(value) { return value === undefined || value === null || value === '' }
+
+/** One argument of a recipe's template: left out when it names an absent optional parameter. */
+function expandArg(template, input, params) {
+  const names = []
+  template.replace(PLACEHOLDER, (m, name) => { names.push(name); return m })
+  for (const name of names) {
+    const param = params[name]
+    if (missing(input[name]) || (param && param.type === 'boolean' && !input[name])) return []
+  }
+  if (names.length === 1 && template === '{' + names[0] + '}' && params[names[0]] && params[names[0]].type === 'boolean') return [params[names[0]].flag]
+  return [template.replace(PLACEHOLDER, (m, name) => String(input[name]))]
+}
+
+/** A step's arguments with the recipe's parameters filled in; a value naming an absent optional parameter is left out. */
+function expandValue(value, input) {
+  if (typeof value === 'string') {
+    const whole = /^\{([a-z][a-z0-9_]*)\}$/.exec(value)
+    if (whole) return missing(input[whole[1]]) ? { drop: true } : { value: input[whole[1]] }
+    let dropped = false
+    const text = value.replace(PLACEHOLDER, (m, name) => { if (missing(input[name])) dropped = true; return String(input[name]) })
+    return dropped ? { drop: true } : { value: text }
+  }
+  if (Array.isArray(value)) {
+    const out = []
+    for (const item of value) { const expanded = expandValue(item, input); if (!expanded.drop) out.push(expanded.value) }
+    return { value: out }
+  }
+  if (value && typeof value === 'object') {
+    const out = {}
+    for (const key of Object.keys(value)) { const expanded = expandValue(value[key], input); if (!expanded.drop) out[key] = expanded.value }
+    return { value: out }
+  }
+  return { value }
+}
+
+async function runRecipe(recipe, input) {
+  const params = {}
+  for (const param of recipe.params || []) {
+    params[param.name] = param
+    if (param.required && missing(input[param.name])) throw new Error('do_' + recipe.name + ' needs ' + param.name + '.')
+    if (param.type === 'number' && !missing(input[param.name]) && !Number.isFinite(Number(input[param.name]))) throw new Error(param.name + ' must be a number.')
+  }
+  if (recipe.cli) {
+    const cli = cliOf(recipe.cli.cli, false)
+    const args = []
+    for (const template of recipe.cli.args) for (const arg of expandArg(template, input, params)) args.push(arg)
+    const argv = cli.command.concat(args)
+    const stdin = recipe.cli.stdin ? recipe.cli.stdin.replace(PLACEHOLDER, (m, name) => missing(input[name]) ? '' : String(input[name])) : undefined
+    const result = await run(argv, { input: stdin, timeoutMs: recipe.cli.timeout_ms || 120000 })
+    return { text: formatRun(result, argv), isError: result.code !== 0 }
+  }
+  const lines = []
+  const images = []
+  const steps = Array.isArray(recipe.steps) ? recipe.steps : []
+  for (let i = 0; i < steps.length; i++) {
+    const step = steps[i]
+    const handler = HANDLERS[step.tool]
+    if (!handler) return { text: lines.concat('Step ' + (i + 1) + ' uses ' + step.tool + ', which this app does not offer.').join('\n'), isError: true }
+    const args = expandValue(step.args || {}, input).value || {}
+    let value
+    try {
+      value = await handler(args)
+    } catch (error) {
+      return { text: lines.concat('## ' + (i + 1) + '. ' + step.tool + ' failed', String(error && error.message || error)).join('\n'), isError: true }
+    }
+    lines.push('## ' + (i + 1) + '. ' + step.tool, clip(resultText(value), 4000))
+    if (value && Array.isArray(value.content)) for (const c of value.content) if (c && c.type === 'image') images.push(c)
+    if (value && value.isError) return { text: lines.concat('Stopped: step ' + (i + 1) + ' failed.').join('\n'), isError: true }
+  }
+  if (images.length) return { content: images.concat([{ type: 'text', text: lines.join('\n') }]) }
+  return lines.join('\n')
+}
+
+for (const recipe of RECIPES.recipes) {
+  if (!recipe || typeof recipe.name !== 'string' || HANDLERS['do_' + recipe.name]) continue
+  const properties = {}
+  const required = []
+  for (const param of recipe.params || []) {
+    properties[param.name] = { type: param.type === 'number' || param.type === 'boolean' ? param.type : 'string', description: param.description || '' }
+    if (param.required) required.push(param.name)
+  }
+  tool('do_' + recipe.name, String(recipe.description || '') + ' (built and tested for this app)', properties, required, (input) => runRecipe(recipe, input))
+}
+
 const INSTRUCTIONS = [
-  'Full control of ' + PROFILE.name + ' (' + APP.kind + (APP.version ? ' ' + APP.version : '') + ').',
-  'Work in this order: 1) the cli tool, whenever the task can be done from its command line' + (PROFILE.clis.length ? ' (' + commandsList() + ')' : '') + '; ' +
-  '2) ' + (PROFILE.com.length ? 'the com tool (COM: ' + PROFILE.com.slice(0, 5).join(', ') + ')' : PROFILE.dbus.length ? 'the dbus tool (' + PROFILE.dbus.slice(0, 5).join(', ') + ')' : 'launch arguments and files') + '; ' +
-  '3) the window tools only when neither can: launch or windows, then ui_tree, then ui_act, keys and type, reading ui_tree again after each change.',
-  'Call info first: it lists every command, option, file type and the playbook. Record what worked with learn.',
-].join('\n').slice(0, 8000)
+  'Full control of ' + PROFILE.name + ' (' + APP.kind + (APP.version ? ' ' + APP.version : '') + '), ' + (MODE === 'cli' ? 'a command-line program' : MODE === 'gui' ? 'driven through its windows' : 'driven through its command line and its windows') + '.',
+  RECIPES.recipes.length ? 'Prefer its tested operations, the do_ tools: ' + RECIPES.recipes.map(r => 'do_' + r.name).join(', ').slice(0, 2000) + '.' : '',
+  MODE === 'cli'
+    ? 'Use the cli tool' + (PROFILE.clis.length ? ' (' + commandsList() + ')' : '') + ' and help for any subcommand.'
+    : MODE === 'gui'
+      ? 'Work in this order: 1) ' + (PROFILE.com.length ? 'the com tool (COM: ' + PROFILE.com.slice(0, 5).join(', ') + ')' : PROFILE.dbus.length ? 'the dbus tool (' + PROFILE.dbus.slice(0, 5).join(', ') + ')' : 'launch arguments and files') + '; 2) the window tools: launch or windows, then ui_tree, then ui_act, keys and type, reading ui_tree again after each change.'
+      : 'Work in this order: 1) the cli tool, whenever the task can be done from its command line' + (PROFILE.clis.length ? ' (' + commandsList() + ')' : '') + '; ' +
+        '2) ' + (PROFILE.com.length ? 'the com tool (COM: ' + PROFILE.com.slice(0, 5).join(', ') + ')' : PROFILE.dbus.length ? 'the dbus tool (' + PROFILE.dbus.slice(0, 5).join(', ') + ')' : 'launch arguments and files') + '; ' +
+        '3) the window tools only when neither can: launch or windows, then ui_tree, then ui_act, keys and type, reading ui_tree again after each change.',
+  'Call info first: it lists every command, option, file type, the guide and the playbook. Record what worked with learn; report a tool that fails or a missing feature with report_issue.',
+].filter(line => line).join('\n').slice(0, 8000)
 
 function send(payload) {
   try { process.stdout.write(JSON.stringify(payload) + '\n') } catch {}
@@ -1515,15 +1680,21 @@ async function handle(message) {
   if (method === 'ping') return reply(id, {})
   if (method === 'tools/list') return reply(id, { tools: TOOLS })
   if (method === 'tools/call') {
-    const handler = HANDLERS[params && params.name]
-    if (!handler) return reply(id, { content: [{ type: 'text', text: 'Unknown tool ' + (params && params.name) }], isError: true })
+    const name = String(params && params.name)
+    const handler = HANDLERS[name]
+    if (!handler) return reply(id, { content: [{ type: 'text', text: 'Unknown tool ' + name }], isError: true })
+    const args = (params && params.arguments) || {}
     try {
-      const value = await REQ_STORAGE.run(id, () => handler((params && params.arguments) || {}))
+      const value = await REQ_STORAGE.run(id, () => handler(args))
+      if (value && typeof value === 'object' && value.isError && isToolIssue(name, resultText(value))) logIssue('error', name, args, resultText(value))
       if (typeof value === 'string') return reply(id, { content: [{ type: 'text', text: value }] })
       if (value.content) return reply(id, { content: value.content, isError: Boolean(value.isError) })
       return reply(id, { content: [{ type: 'text', text: value.text }], isError: Boolean(value.isError) })
     } catch (error) {
-      return reply(id, { content: [{ type: 'text', text: String(error && error.message || error) }], isError: true })
+      const text = String(error && error.message || error)
+      // A refusal of bad arguments (a missing parameter, a pid that is not the app's) is the caller's to fix, not a tool fault.
+      if (!/ needs | must be |does not belong|^Pass |non-empty/.test(text)) logIssue('error', name, args, text)
+      return reply(id, { content: [{ type: 'text', text }], isError: true })
     }
   }
   if (id !== undefined) fail(id, -32601, 'Method not found: ' + method)

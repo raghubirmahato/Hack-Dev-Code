@@ -101,6 +101,7 @@ export const VIEWER_ENDPOINT_CLASSES = {
   'customize/installSkill': 'owner-only', // owner Customize settings: servers, keys, connectors and skills
   'customize/installedApps': 'owner-only', // owner App Control: lists the apps installed on the Host's machine
   'customize/openSite': 'owner-only', // owner Customize settings: opens a sign-in browser on the Host
+  'customize/improveApp': 'owner-only', // owner App Control: starts an agent session that fixes or re-checks an app's tools
   'customize/read': 'owner-only', // owner Customize settings: servers, keys, connectors and skills
   'customize/refreshApp': 'owner-only', // owner App Control: probes a connected app on the Host again
   'customize/removeApp': 'owner-only', // owner App Control: disconnects an app and deletes its server and playbook

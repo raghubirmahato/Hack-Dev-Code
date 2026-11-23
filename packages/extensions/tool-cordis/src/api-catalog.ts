@@ -2382,9 +2382,15 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
       },
       {
         signature: 'connectApp(app: AppChoice): Promise<{ id: string }>',
-        description: 'Connect an installed app: probe it, generate its MCP server, run the server once to check its tools, and offer it to agents. Connecting an app again probes it afresh under the same id.',
-        parameters: [{ name: 'app', description: 'the app\'s key, and whether to open it once to map its main window.' }],
+        description: 'Connect an installed app: probe it, generate its MCP server, run the server once to check its tools, offer it to agents, and (unless `build` is false) start an agent session that builds and tests its own operations and guide. Connecting an app again probes it afresh under the same id.',
+        parameters: [{ name: 'app', description: 'the app\'s key, whether to open it once to map its main window, and whether to start the builder.' }],
         returns: 'the id it is connected under.',
+      },
+      {
+        signature: 'improveApp(id: string): Promise<{ sessionId: string }>',
+        description: 'Start an agent session that builds, fixes or re-checks a connected app\'s tested operations and guide: it fixes the problems agents reported with its tools, re-checks them after the app was updated, or builds them the first time.',
+        parameters: [{ name: 'id', description: 'the app\'s id.' }],
+        returns: 'the session doing the work, which the person can open.',
       },
       {
         signature: 'refreshApp(id: string, map?: boolean): Promise<void>',
@@ -6241,12 +6247,20 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export type ApiSessionAgentResult = {\n    readonly agent: Agent;\n} | {\n    readonly error: ApiSessionAgentError;\n};',
   },
   {
+    name: 'AppBuildStatus',
+    declaration: 'export interface AppBuildStatus {\n    state: \'building\' | \'failed\';\n    kind: BuildKind;\n    sessionId: string;\n    note: string;\n}',
+  },
+  {
     name: 'AppCheck',
     declaration: 'export interface AppCheck {\n    name: string;\n    ok: boolean;\n    detail: string;\n}',
   },
   {
     name: 'AppChoice',
-    declaration: 'export interface AppChoice {\n    key: string;\n    map?: boolean | undefined;\n    title?: string | undefined;\n}',
+    declaration: 'export interface AppChoice {\n    key: string;\n    map?: boolean | undefined;\n    title?: string | undefined;\n    build?: boolean | undefined;\n}',
+  },
+  {
+    name: 'AppMode',
+    declaration: 'export type AppMode = \'cli\' | \'hybrid\' | \'gui\';',
   },
   {
     name: 'ApprovalOutcome',
@@ -6266,7 +6280,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'AppStatus',
-    declaration: 'export interface AppStatus {\n    id: string;\n    title: string;\n    key: string;\n    enabled: boolean;\n    note: string;\n    kind: string;\n    version: string;\n    publisher: string;\n    executable: string;\n    clis: string[];\n    commands: number;\n    automation: string[];\n    fileTypes: number;\n    controls: number;\n    checks: AppCheck[];\n    playbook: boolean;\n    server: string;\n    probedAt: string;\n}',
+    declaration: 'export interface AppStatus {\n    id: string;\n    title: string;\n    key: string;\n    enabled: boolean;\n    note: string;\n    kind: string;\n    version: string;\n    publisher: string;\n    executable: string;\n    clis: string[];\n    commands: number;\n    automation: string[];\n    fileTypes: number;\n    controls: number;\n    checks: AppCheck[];\n    playbook: boolean;\n    server: string;\n    probedAt: string;\n    checking?: boolean;\n    accessibility?: {\n        api: string;\n        ready: boolean;\n        note: string;\n    };\n    probeNotes?: string[];\n    mode?: AppMode;\n    recipes?: number;\n    guide?: boolean;\n    issues?: number;\n    build?: AppBuildStatus;\n    updatedTo?: string;\n}',
   },
   {
     name: 'ArchiveSessionOptions',
@@ -6451,6 +6465,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'BrowserUseProviderName',
     declaration: 'export type BrowserUseProviderName = Branded<\'BrowserUseProviderName\'>;',
+  },
+  {
+    name: 'BuildKind',
+    declaration: 'export type BuildKind = \'build\' | \'improve\' | \'update\';',
   },
   {
     name: 'BundleDetail',

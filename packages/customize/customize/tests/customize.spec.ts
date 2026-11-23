@@ -43,6 +43,10 @@ function fakeDirectory(calls: unknown[][]): McpDirectoryControl {
       return { id: 'calculator' }
     },
     refreshApp: record('refreshApp'),
+    improveApp: async (id) => {
+      calls.push(['improveApp', id])
+      return { sessionId: 'session-builder' }
+    },
     setApp: record('setApp'),
     removeApp: record('removeApp'),
     skills: async () => [{ id: 'pdf', title: 'PDF', description: 'Read PDFs', license: 'MIT', state: 'no' }],
@@ -80,7 +84,8 @@ describe('Customize', () => {
   it('declares the Remote methods a settings page calls', async () => {
     const customize = await harness(fakeDirectory([]))
     expect(remoteMethods(customize).map(entry => entry.method).sort()).toEqual([
-      'addSite', 'connect', 'connectApp', 'disconnect', 'installSkill', 'installedApps', 'openSite', 'read', 'refreshApp', 'removeApp', 'removeCustom',
+      'addSite', 'connect', 'connectApp', 'disconnect', 'improveApp', 'installSkill', 'installedApps', 'openSite', 'read', 'refreshApp', 'removeApp',
+      'removeCustom',
       'removeSite', 'removeSkill', 'saveCustom', 'setApp', 'setServer',
     ])
   })
@@ -127,11 +132,12 @@ describe('Customize', () => {
     expect((await customize.installedApps(true)).map(app => app.name)).toEqual(['Calculator'])
     expect(await customize.connectApp({ key: 'calc', map: true })).toEqual({ id: 'calculator' })
     await customize.refreshApp('calculator', false)
+    expect(await customize.improveApp('calculator')).toEqual({ sessionId: 'session-builder' })
     await customize.setApp('calculator', false)
     await customize.removeApp('calculator')
     expect(calls).toEqual([
       ['installedApps', true], ['connectApp', { key: 'calc', map: true }], ['refreshApp', 'calculator', false],
-      ['setApp', 'calculator', false], ['removeApp', 'calculator'],
+      ['improveApp', 'calculator'], ['setApp', 'calculator', false], ['removeApp', 'calculator'],
     ])
   })
 

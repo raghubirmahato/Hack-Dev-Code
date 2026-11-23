@@ -1934,7 +1934,7 @@ A fixed foreground workflow starts one fresh structured child per round; the mod
 
 ### `hackdev`
 
-Run the full Hack Dev Code pipeline for one mission: a planning council maps the project and decomposes the mission into a team of specialist tasks sized to its complexity; parallel builder agents execute the dependency graph with a shared blackboard, unfinished tasks are re-split, and a fact-checker re-verifies claimed files and evidence; three gate agents then verify (syntax, logic and runtime errors), review quality and UI/UX visually with screenshots, and audit and harden security, fixing what they find; an integrator checks every acceptance criterion and starts follow-up waves for unmet ones. Writes .hackdev/RUN_REPORT.md, .hackdev/PROGRESS.md, .hackdev/PROJECT_MAP.md and long-term .hackdev/MEMORY.md. Use for any substantial build, feature or multi-file fix. The call blocks until the whole pipeline settles and returns an evidence-based report.
+Run the full Hack Dev Code pipeline for one mission: a planning council maps the project and decomposes the mission into a team of specialist tasks sized to its complexity; parallel builder agents execute the dependency graph with a shared blackboard, unfinished tasks are re-split, and a fact-checker re-verifies claimed files and evidence; the gate agents the work needs then verify (syntax, logic and runtime errors), review quality and UI/UX visually with screenshots, audit and harden security, or run custom checks you define, fixing what they find (the planner chooses them unless you pass gates); an integrator checks every acceptance criterion and starts follow-up waves for unmet ones. Writes .hackdev/RUN_REPORT.md, .hackdev/PROGRESS.md, .hackdev/PROJECT_MAP.md and long-term .hackdev/MEMORY.md. Use for any substantial build, feature or multi-file fix. The call blocks until the whole pipeline settles and returns an evidence-based report.
 
 ```json
 {
@@ -1955,6 +1955,44 @@ Run the full Hack Dev Code pipeline for one mission: a planning council maps the
     "maxFixRounds": {
       "type": "number",
       "description": "Optional cap on extra review-fix rounds per gate, bounded by the deployment ceiling."
+    },
+    "gates": {
+      "type": "array",
+      "description": "Optional: the built-in gates this work needs, chosen from verifier (build, tests, runtime errors; whenever code changed), quality (code quality and screenshots of a user interface) and security (untrusted input, network, credentials, shell or dependencies). Omit to let the pipeline choose from what changed; list only the gates the work needs.",
+      "items": {
+        "type": "string",
+        "enum": [
+          "verifier",
+          "quality",
+          "security"
+        ]
+      }
+    },
+    "customGates": {
+      "type": "array",
+      "description": "Optional: up to 3 gates of your own for checks no built-in gate covers, such as a performance budget, accessibility conformance, migration correctness or API compatibility. Each reviews, fixes and re-verifies.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "Short name, such as Performance budget."
+          },
+          "check": {
+            "type": "string",
+            "description": "Exactly what this gate must check and prove."
+          },
+          "visual": {
+            "type": "boolean",
+            "description": "True when the gate must look at the interface through screenshots."
+          }
+        },
+        "required": [
+          "name",
+          "check"
+        ]
+      }
     }
   },
   "required": [
@@ -1967,7 +2005,7 @@ Source: [`packages/hackdev/tool-hackdev/src/index.ts`](../packages/hackdev/tool-
 
 ### `hackdev_review`
 
-Run only the three Hack Dev Code gates on the current workspace: a verifier for syntax, logic and runtime errors, a quality and UI/UX reviewer that captures and views screenshots of the interface, and a security reviewer that hardens weaknesses (quality and security audit in parallel, then fix one after the other). Each gate fixes what it finds and re-verifies. Use after small edits you made yourself, before declaring the work complete.
+Run only the Hack Dev Code gates the current workspace needs: a verifier for syntax, logic and runtime errors, a quality and UI/UX reviewer that captures and views screenshots of the interface, a security reviewer that hardens weaknesses, and up to 3 custom gates you define. Name the gates in gates, or leave it out and a gate selector inspects the changes and chooses. Each gate fixes what it finds and re-verifies; several gates audit in parallel and then fix one after the other. Use after small edits you made yourself, before declaring the work complete.
 
 ```json
 {
@@ -1984,6 +2022,44 @@ Run only the three Hack Dev Code gates on the current workspace: a verifier for 
     "maxFixRounds": {
       "type": "number",
       "description": "Optional cap on extra review-fix rounds per gate, bounded by the deployment ceiling."
+    },
+    "gates": {
+      "type": "array",
+      "description": "Optional: the built-in gates this work needs, chosen from verifier (build, tests, runtime errors; whenever code changed), quality (code quality and screenshots of a user interface) and security (untrusted input, network, credentials, shell or dependencies). Omit to let the pipeline choose from what changed; list only the gates the work needs.",
+      "items": {
+        "type": "string",
+        "enum": [
+          "verifier",
+          "quality",
+          "security"
+        ]
+      }
+    },
+    "customGates": {
+      "type": "array",
+      "description": "Optional: up to 3 gates of your own for checks no built-in gate covers, such as a performance budget, accessibility conformance, migration correctness or API compatibility. Each reviews, fixes and re-verifies.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "Short name, such as Performance budget."
+          },
+          "check": {
+            "type": "string",
+            "description": "Exactly what this gate must check and prove."
+          },
+          "visual": {
+            "type": "boolean",
+            "description": "True when the gate must look at the interface through screenshots."
+          }
+        },
+        "required": [
+          "name",
+          "check"
+        ]
+      }
     }
   },
   "required": [
@@ -2057,7 +2133,45 @@ Run a swarm for one mission: a coordinator maps the project, names a team of wor
     },
     "review": {
       "type": "boolean",
-      "description": "Also run the verifier, quality/UX and security gates on the merged result once the swarm settles (default false)."
+      "description": "Also run the review gates the merged result needs once the swarm settles (default false); gates and customGates choose them."
+    },
+    "gates": {
+      "type": "array",
+      "description": "Optional: the built-in gates this work needs, chosen from verifier (build, tests, runtime errors; whenever code changed), quality (code quality and screenshots of a user interface) and security (untrusted input, network, credentials, shell or dependencies). Omit to let the pipeline choose from what changed; list only the gates the work needs.",
+      "items": {
+        "type": "string",
+        "enum": [
+          "verifier",
+          "quality",
+          "security"
+        ]
+      }
+    },
+    "customGates": {
+      "type": "array",
+      "description": "Optional: up to 3 gates of your own for checks no built-in gate covers, such as a performance budget, accessibility conformance, migration correctness or API compatibility. Each reviews, fixes and re-verifies.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "Short name, such as Performance budget."
+          },
+          "check": {
+            "type": "string",
+            "description": "Exactly what this gate must check and prove."
+          },
+          "visual": {
+            "type": "boolean",
+            "description": "True when the gate must look at the interface through screenshots."
+          }
+        },
+        "required": [
+          "name",
+          "check"
+        ]
+      }
     },
     "notes": {
       "type": "string",

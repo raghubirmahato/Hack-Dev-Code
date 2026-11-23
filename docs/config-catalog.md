@@ -2728,7 +2728,7 @@ export interface ReconnectConfig {
 
 - `inject`: `tools`
 - `refs`: `OAuthClientProvider` (`@modelcontextprotocol/client`) · `Volatile` (`@hackdevcode/cosmokit`)
-- `source`: [`packages/mcp/mcp-directory/src/index.ts:127`](../packages/mcp/mcp-directory/src/index.ts)
+- `source`: [`packages/mcp/mcp-directory/src/index.ts:152`](../packages/mcp/mcp-directory/src/index.ts)
 
 ```ts config-catalog
 /** Plugin config. */
@@ -2755,6 +2755,15 @@ export interface Config {
   appLister?: (() => Promise<InstalledApp[]>) | undefined
   /** Test seam: runs the probe's commands; real processes when unset. */
   probeRunner?: ProbeRunner | undefined
+  /**
+   * When a connected app's installed version changes, let an agent re-check and update the operations its builder saved
+   * (each check is an agent session that uses model quota). The app is probed again either way.
+   */
+  appAutoUpdate?: boolean | undefined
+  /** Test seam: milliseconds after start before connected apps are first checked for updates; 0 turns the check off. */
+  appCheckDelayMs?: number | undefined
+  /** Test seam: milliseconds between those checks; six hours when unset. */
+  appCheckIntervalMs?: number | undefined
 }
 
 /** One server the person turned on. */
@@ -2862,6 +2871,8 @@ export interface InstalledApp {
   packageId?: string | undefined
   /** Where it was found: a shortcut or desktop file path, or `store` / `registry`. */
   source: string
+  /** True for a program that runs in a terminal (a desktop entry with `Terminal=true` or one started through a terminal). */
+  terminal?: boolean | undefined
 }
 
 /** Runs one command for the probe; replaceable in tests. */
@@ -4772,7 +4783,7 @@ export interface Config {
 ## `@hackdevcode/dsh-tool-hackdev`
 
 - `inject`: `tools` · `workflowEngine` · `subagents` · `systemPrompt`
-- `source`: [`packages/hackdev/tool-hackdev/src/index.ts:123`](../packages/hackdev/tool-hackdev/src/index.ts)
+- `source`: [`packages/hackdev/tool-hackdev/src/index.ts:124`](../packages/hackdev/tool-hackdev/src/index.ts)
 
 ```ts config-catalog
 /** Deployment policy for the fixed Hack Dev Code pipelines. */

@@ -104,6 +104,9 @@ function mount(over: MountOverrides = {}) {
     installedApps,
     connectApp: vi.fn(async () => 'calculator'),
     refreshApp: vi.fn(async () => {}),
+    improveApp: vi.fn(async () => 'session-builder'),
+    openSession: vi.fn((_sessionId: string) => {}),
+    close: vi.fn(),
     setApp: vi.fn(async () => {}),
     removeApp: vi.fn(async () => {}),
     loadInstalledApps: apps.loadInstalled,
@@ -138,6 +141,18 @@ const open = async (tab: string) => {
 const settled = (calls: number, read: { mock: { calls: unknown[] } }) => waitFor(() => { expect(read.mock.calls).toHaveLength(calls) })
 
 describe('CustomizeSection', () => {
+  it('opens an app builder session and closes Settings', async () => {
+    const app = {
+      id: 'calculator', title: 'Calculator', key: 'calc', enabled: true, note: '', kind: 'store', version: '11.0', publisher: '',
+      executable: 'C:/Calc.exe', clis: [], commands: 0, automation: [], fileTypes: 0, controls: 0, checks: [], playbook: false,
+      server: 'C:/home/app-control/calculator/server.mjs', probedAt: '', build: { state: 'building', kind: 'build', sessionId: 's-calc', note: '' },
+    }
+    const { face } = mount({ read: vi.fn(async () => ({ ...SNAPSHOT, apps: [app] })) })
+    await open('App Control')
+    fireEvent.click(await screen.findByRole('button', { name: en.appOpenSession }))
+    expect(face.openSession).toHaveBeenCalledWith('s-calc')
+    expect(face.close).toHaveBeenCalledOnce()
+  })
   it('narrows the open page with the search box and says when nothing matches', async () => {
     mount()
     await screen.findByText('Code review')

@@ -45,12 +45,21 @@ import type { AuthRunner, ConnectorGrant, GrantStore } from './oauth.ts'
 import type { ConnectorStatus, CustomServer, McpDirectoryControl, ServerStatus, SiteStatus } from './types.ts'
 import { appId, listLinuxApps, mergeWindowsDiscovery, WINDOWS_DISCOVERY } from './app-discovery.ts'
 import type { InstalledApp, WindowsDiscovery } from './app-discovery.ts'
-import { probeApp, runProbe } from './app-probe.ts'
-import type { AppProfile, ProbeRunner } from './app-probe.ts'
+import { controlMode, probeApp, runProbe } from './app-probe.ts'
+import type { AppMode, AppProfile, ProbeRunner } from './app-probe.ts'
 import { APP_FILES, APP_SERVER_VERSION, writeAppServer } from './app-server.ts'
 import { verifyApp } from './app-verify.ts'
 import { appClientConfig, appSkillBody, appStatus } from './apps.ts'
-import type { AppChoice, AppEntry, AppStatus, InstalledAppRow } from './apps.ts'
+import type { AppBuildStatus, AppChoice, AppEntry, AppStatus, InstalledAppRow } from './apps.ts'
+import { MAX_GUIDE_CHARS, validateRecipes } from './app-recipes.ts'
+import type { AppRecipes } from './app-recipes.ts'
+import { builderPrompt, builderReminder } from './app-builder.ts'
+import type { AppIssue, BuildKind } from './app-builder.ts'
+import { boundContextSummary, createUserMessage } from '@hackdevcode/dsh-llm'
+import type {} from '@hackdevcode/dsh-agent'
+import type {} from '@hackdevcode/dsh-api-session-controller'
+import type {} from '@hackdevcode/dsh-session-title'
+import type {} from '@hackdevcode/dsh-workspace'
 
 export { CONNECTORS, DIRECTORY, findServer } from './catalog.ts'
 export type { DirectoryConnector, DirectoryServer } from './catalog.ts'
@@ -65,13 +74,29 @@ export { browserCandidates, findBrowser, signInArgs, siteClientConfig, siteId, s
 export type { BrowserLauncher, SiteBrowser, SiteEntry } from './sites.ts'
 export { appId, desktopApp, desktopDirs, innerCommand, linuxApps, mergeWindowsDiscovery, parseDesktopEntry, parseExec, splitWindowsArgs } from './app-discovery.ts'
 export type { InstalledApp, WindowsDiscovery } from './app-discovery.ts'
-export { companionCandidates, dbusNamesFor, elevatesPrivileges, looksLikeHelp, manualSummary, parseHelp, probeApp, programKind, rankClis, runProbe, versionLine } from './app-probe.ts'
-export type { AppBinary, AppCheck, AppCli, AppCommand, AppOption, AppProfile, ProbeOptions, ProbeRun, ProbeRunner, ProbeRunOptions } from './app-probe.ts'
+export {
+  companionCandidates, controlMode, dbusNamesFor, elevatesPrivileges, looksLikeHelp, manualSummary, parseHelp, probeApp, programKind,
+  rankClis, runProbe, versionLine,
+} from './app-probe.ts'
+export type {
+  AppBinary, AppCheck, AppCli, AppCommand, AppMode, AppOption, AppProfile, ProbeOptions, ProbeRun, ProbeRunner, ProbeRunOptions,
+} from './app-probe.ts'
+export { MAX_GUIDE_CHARS, MAX_RECIPE_STEPS, MAX_RECIPES, recipeLines, stepTools, validateRecipes } from './app-recipes.ts'
+export type { AppRecipe, AppRecipeParam, AppRecipes, AppRecipeStep } from './app-recipes.ts'
+export { builderPrompt, builderReminder } from './app-builder.ts'
+export type { AppIssue, BuildBrief, BuildKind } from './app-builder.ts'
 export { APP_FILES, APP_SERVER_SOURCE, APP_SERVER_VERSION, LINUX_UI, WINDOWS_UI, writeAppServer } from './app-server.ts'
 export { scrubbedVerifyEnv, StdioMcp, verifyApp } from './app-verify.ts'
 export type { VerifyOptions } from './app-verify.ts'
 export { appClientConfig, appSkillBody, appStatus } from './apps.ts'
-export type { AppChoice, AppEntry, AppStatus, InstalledAppRow } from './apps.ts'
+export type { AppBuildStatus, AppChoice, AppEntry, AppStatus, InstalledAppRow } from './apps.ts'
+
+declare module '@hackdevcode/dsh-llm' {
+  interface MessageSourceMap {
+    /** The brief App Control gives the agent session that builds, improves or re-checks one app's tools and skill. */
+    'app-control': { kind: 'app-control'; app: string; build: BuildKind; form: 'notice'; summary: string }
+  }
+}
 
 declare module '@hackdevcode/cordis' {
   interface Context {
@@ -147,6 +172,15 @@ export interface Config {
   appLister?: (() => Promise<InstalledApp[]>) | undefined
   /** Test seam: runs the probe's commands; real processes when unset. */
   probeRunner?: ProbeRunner | undefined
+  /**
+   * When a connected app's installed version changes, let an agent re-check and update the operations its builder saved
+   * (each check is an agent session that uses model quota). The app is probed again either way.
+   */
+  appAutoUpdate?: boolean | undefined
+  /** Test seam: milliseconds after start before connected apps are first checked for updates; 0 turns the check off. */
+  appCheckDelayMs?: number | undefined
+  /** Test seam: milliseconds between those checks; six hours when unset. */
+  appCheckIntervalMs?: number | undefined
 }
 
 /** Rank of a skill that ships with the app (mirrors `BUNDLED_SKILL_RANK` of the skill registry): the person's own skills win. */
@@ -185,6 +219,7 @@ export const Config: z<Config> = z.object({
     title: z.string(),
     key: z.string().required(),
   })).default({}).volatile(),
+  appAutoUpdate: z.boolean().default(true).description('Re-check an app\'s agent-built operations with an agent when the app is updated.'),
 }) as z<Config>
 
 /**
@@ -278,10 +313,163 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
     }
   }
   const readAppPlaybook = (id: string): Promise<string> => readFile(join(appDirOf(id), APP_FILES.playbook), 'utf8').catch(() => '')
+  const readGuide = (id: string): Promise<string> => readFile(join(appDirOf(id), APP_FILES.guide), 'utf8').catch(() => '')
+  const readRecipes = async (id: string): Promise<AppRecipes | undefined> => {
+    try {
+      return JSON.parse(await readFile(join(appDirOf(id), APP_FILES.recipes), 'utf8')) as AppRecipes
+    } catch (error) {
+      // No builder has saved recipes yet, or the file was damaged; the app runs on its generic tools.
+      void error
+      return undefined
+    }
+  }
+  /** Problems agents hit with an app's tools since they were last built or fixed (its server appends them). */
+  const readIssues = async (id: string): Promise<AppIssue[]> => {
+    const text = await readFile(join(appDirOf(id), APP_FILES.issues), 'utf8').catch(() => '')
+    return text.split('\n').filter(line => line.trim() !== '').flatMap((line): AppIssue[] => {
+      let value: Partial<Record<keyof AppIssue, unknown>>
+      try {
+        value = JSON.parse(line) as Partial<Record<keyof AppIssue, unknown>>
+      } catch (error) {
+        // A line cut short by a crash mid-write is skipped; the others still count.
+        void error
+        return []
+      }
+      const text = (field: unknown): string => typeof field === 'string' ? field : ''
+      return [{ at: text(value.at), kind: text(value.kind) || 'error', tool: text(value.tool), args: text(value.args), error: text(value.error), appVersion: text(value.appVersion) }]
+    })
+  }
   const appOf = (id: string): AppEntry => {
     const app = config.apps.get()[id]
     if (app === undefined) throw new ToolArgsError([`no connected app has the id "${id}"`])
     return app
+  }
+
+  /** Builder sessions by app id: running, or the last that ended without saving. */
+  const builds = new Map<string, { status: AppBuildStatus; reminded: boolean; done: PromiseWithResolvers<boolean> }>()
+  /** The app each running builder session works on, by session id. */
+  const builderOf = new Map<string, string>()
+  /** Connected apps whose installed version is newer than the one their tools were made for. */
+  const updatedTo = new Map<string, string>()
+  const finishBuild = (id: string, saved: boolean, note: string): void => {
+    const run = builds.get(id)
+    if (run === undefined || run.status.state !== 'building') return
+    builderOf.delete(run.status.sessionId)
+    if (saved) builds.delete(id)
+    else run.status = { ...run.status, state: 'failed', note }
+    run.done.resolve(saved)
+    ctx.emit('mcp-directory/changed')
+  }
+  /**
+   * Start an agent session that builds, fixes or re-checks one app's tools and skill. It runs as an ordinary session
+   * in the App Control workspace, so the person can open, follow and steer it; it ends by saving with `app_control`.
+   */
+  const startBuilder = async (id: string, requested?: BuildKind): Promise<AppBuildStatus> => {
+    const running = builds.get(id)
+    if (running?.status.state === 'building') return running.status
+    const entry = appOf(id)
+    const profile = await readProfile(id)
+    if (profile === undefined) throw new ToolArgsError([`${id} has no profile; connect it again first`])
+    const controller = ctx.get('sessionController')
+    const registry = ctx.get('workspaceRegistry')
+    if (controller === undefined || registry === undefined) {
+      throw new ToolContextUnavailableError('building an app\'s tools with an agent needs the session service, which this profile does not run')
+    }
+    const [recipes, issues] = await Promise.all([readRecipes(id), readIssues(id)])
+    const version = profile.app.version ?? ''
+    const kind: BuildKind = requested
+      ?? (issues.length > 0 ? 'improve' : recipes === undefined ? 'build' : recipes.appVersion !== version ? 'update' : 'improve')
+    const title = entry.title ?? profile.name
+    const sandbox = join(appDirOf(id), 'sandbox')
+    await mkdir(sandbox, { recursive: true })
+    const workspace = await registry.resolveByPath(appsDir) ?? await registry.create(appsDir, 'App Control')
+    const { sessionId } = await controller.create({ workspaceId: workspace.id })
+    const resolved = await controller.resolveAgent(sessionId)
+    if ('error' in resolved) throw new Error(`the builder session for ${title} could not start: ${resolved.error.message}`)
+    const agent = resolved.agent
+    const verb = kind === 'build' ? 'Build' : kind === 'improve' ? 'Fix and improve' : 'Re-check'
+    try {
+      ctx.get('sessionTitle')?.rename(agent.session, `App Control: ${verb} ${title}`)
+    } catch (error) {
+      // A title is a convenience; the build runs untitled.
+      ctx.logger.warn('mcp-directory: could not title the builder session of %s: %s', id, error)
+    }
+    const status: AppBuildStatus = { state: 'building', kind, sessionId, note: '' }
+    builds.set(id, { status, reminded: false, done: Promise.withResolvers<boolean>() })
+    builderOf.set(sessionId, id)
+    const prompt = builderPrompt({
+      kind, id, title, profile, dir: appDirOf(id), sandbox, recipes, issues,
+      ...kind === 'update' && recipes !== undefined ? { previousVersion: recipes.appVersion } : {},
+    })
+    agent.followup(createUserMessage({
+      content: [{ type: 'text', text: prompt }],
+      source: { kind: 'app-control', app: id, build: kind, form: 'notice', summary: boundContextSummary(`App Control: ${verb.toLowerCase()} the tools of ${title}`) },
+    }))
+    ctx.emit('mcp-directory/changed')
+    return status
+  }
+  // A builder that ends its turn without saving is reminded once; ending again without saving fails the build.
+  ctx.on('agent/turn-stopping', ({ agent }) => {
+    const id = builderOf.get(agent.session.id)
+    const run = id === undefined ? undefined : builds.get(id)
+    if (id === undefined || run === undefined || run.status.state !== 'building') return
+    if (!run.reminded) {
+      run.reminded = true
+      agent.steer(createUserMessage({
+        content: [{ type: 'text', text: builderReminder(id) }],
+        source: { kind: 'app-control', app: id, build: run.status.kind, form: 'notice', summary: 'App Control: save the tools before finishing' },
+      }))
+      return
+    }
+    finishBuild(id, false, 'the builder session ended without saving the tools; open it to see why, or press Update to try again')
+  })
+  /**
+   * Start an app's builder and, when asked, wait for it; the answer tells an agent what it can use now.
+   * @param id - the app's id.
+   * @param kind - the kind of build, or chosen from the app's state when unset.
+   * @param wait - wait until the builder saved.
+   * @returns what happened, for the agent.
+   */
+  const buildAndWait = async (id: string, kind: BuildKind | undefined, wait: boolean): Promise<string> => {
+    let status: AppBuildStatus
+    try {
+      status = await startBuilder(id, kind)
+    } catch (error) {
+      return `Its own tested operations were not built (${error instanceof Error ? error.message : String(error)}); its generic tools work.`
+    }
+    if (!wait) {
+      return `An App Control builder (session ${status.sessionId}) is building and testing its operations and guide; its generic tools work `
+        + 'meanwhile, and its do_ tools appear when the builder saves them.'
+    }
+    const saved = await waitForBuild(id, 40 * 60_000)
+    if (saved === undefined) {
+      return `The builder (session ${status.sessionId}) is still working after 40 minutes; carry on with the generic tools, and load the group again later for its do_ tools.`
+    }
+    if (!saved) return `The builder ended without saving (${builds.get(id)?.status.note ?? 'no reason given'}); use the generic tools.`
+    const recipes = await readRecipes(id)
+    return `The builder saved ${String(recipes?.recipes.length ?? 0)} tested operation(s) and the guide: load the group mcp-${id} again and read the`
+      + ` skill app-${id}.${recipes === undefined || recipes.recipes.length === 0 ? '' : ` Operations: ${recipes.recipes.map(recipe => `do_${recipe.name}`).join(', ')}.`}`
+  }
+  /**
+   * Wait for an app's builder to finish.
+   * @param id - the app's id.
+   * @param timeoutMs - the longest wait.
+   * @returns whether it saved, or undefined when it was still working at the deadline.
+   */
+  const waitForBuild = async (id: string, timeoutMs: number): Promise<boolean | undefined> => {
+    const run = builds.get(id)
+    if (run === undefined || run.status.state !== 'building') return run === undefined ? true : false
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const deadline = new Promise<undefined>((resolve) => {
+      const handle = setTimeout(() => { resolve(undefined) }, timeoutMs)
+      handle.unref()
+      timer = handle
+    })
+    try {
+      return await Promise.race([run.done.promise, deadline])
+    } finally {
+      clearTimeout(timer)
+    }
   }
   /** Active connects by id, plus reserved ids for in-flight brand-new connects and per-id removal counters. */
   const connecting = new Map<string, { key: string; map: boolean; promise: Promise<{ id: string; profile: AppProfile }> }>()
@@ -670,7 +858,17 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
       if ((removedGen.get(id) ?? 0) !== startGen) {
         throw new Error(`app "${id}" was disconnected while being checked`)
       }
+      built.serverVersion = APP_SERVER_VERSION
+      // A builder that found the app is controlled differently than the probe judged keeps its finding.
+      const saved = await readRecipes(id)
+      if (saved?.mode !== undefined) built.mode = saved.mode
+      // A probe that did not open the app keeps the window map an earlier one made.
+      if (built.gui === undefined) {
+        const previous = await readProfile(id)
+        if (previous?.gui !== undefined) built.gui = previous.gui
+      }
       await writeAppServer(appDirOf(id), built)
+      updatedTo.delete(id)
       upgraded.add(id)
       appRevisions.set(id, (appRevisions.get(id) ?? 0) + 1)
       try {
@@ -842,22 +1040,43 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
     },
     async installedApps(refresh) {
       const connected = new Map(Object.entries(config.apps.get()).map(([id, entry]) => [entry.key, id]))
-      return (await listInstalled(refresh === true)).map((app): InstalledAppRow => ({
+      const listed = await listInstalled(refresh === true)
+      // A fresh list is the moment to notice a connected app that was updated since it was probed.
+      if (refresh === true) {
+        void checkApps(listed).catch((error: unknown) => {
+          ctx.logger.warn('mcp-directory: the connected-app check failed: %s', error)
+        })
+      }
+      return listed.map((app): InstalledAppRow => ({
         key: app.key, name: app.name, kind: app.kind, version: app.version ?? '', publisher: app.publisher ?? '',
         executable: app.executable ?? app.launch.join(' '), description: app.description ?? '', connected: connected.get(app.key) ?? '',
       }))
     },
     async apps() {
       return Promise.all(Object.entries(config.apps.get()).map(async ([id, entry]): Promise<AppStatus> => {
-        const [profile, playbook] = await Promise.all([readProfile(id), readAppPlaybook(id)])
-        const status = appStatus(id, entry, profile, appDirOf(id), playbook.trim() !== '')
+        const [profile, playbook, recipes, guide, issues] = await Promise.all([
+          readProfile(id), readAppPlaybook(id), readRecipes(id), readGuide(id), readIssues(id),
+        ])
+        const status = appStatus(id, entry, profile, appDirOf(id), playbook.trim() !== '', {
+          recipes, guide: guide.trim() !== '', issues: issues.length, build: builds.get(id)?.status, updatedTo: updatedTo.get(id),
+        })
         if (status.note === '' && entry.enabled && notes.has(id)) status.note = notes.get(id) ?? ''
         if (connecting.has(id)) status.checking = true
         return status
       }))
     },
+    async improveApp(id) {
+      const status = await startBuilder(id)
+      return { sessionId: status.sessionId }
+    },
     async connectApp(choice) {
       const { id } = await connectApp(choice)
+      // The generic tools work at once; an agent session then builds and tests the app's own operations and guide.
+      if (choice.build !== false) {
+        await startBuilder(id).catch((error: unknown) => {
+          ctx.logger.warn('mcp-directory: could not start the builder of %s: %s', id, error)
+        })
+      }
       return { id }
     },
     async refreshApp(id, map) {
@@ -879,6 +1098,9 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
       await patchApps(current => without(current, id))
       upgraded.delete(id)
       appRevisions.delete(id)
+      updatedTo.delete(id)
+      finishBuild(id, false, 'the app was disconnected')
+      builds.delete(id)
       // Wait for the running MCP server to stop before deleting its folder (required on Windows to avoid EBUSY).
       await sync()
       await rm(appDirOf(id), { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }).catch((error: unknown) => {
@@ -995,17 +1217,97 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
     },
   }))
 
+  /**
+   * Keep connected apps current. An app whose installed version changed since it was probed is probed again and, when
+   * its builder saved operations before and `appAutoUpdate` is on, a builder re-checks them against the new version.
+   * An app last checked by an older App Control server is probed and checked once more, so checks the new server
+   * passes stop showing as failed.
+   */
+  const checkApps = async (listed?: InstalledApp[]): Promise<void> => {
+    const connected = Object.entries(config.apps.get()).filter(([, entry]) => entry.enabled)
+    if (connected.length === 0) return
+    let current: InstalledApp[] = listed ?? []
+    if (listed === undefined) {
+      try {
+        current = await listInstalled(true)
+      } catch (error) {
+        ctx.logger.warn('mcp-directory: could not list the installed apps to look for updates: %s', error)
+      }
+    }
+    for (const [id, entry] of connected) {
+      if (connecting.has(id) || builds.get(id)?.status.state === 'building') continue
+      const profile = await readProfile(id)
+      if (profile === undefined) continue
+      const now = current.find(app => app.key === entry.key)?.version
+      const changed = now !== undefined && profile.app.version !== undefined && now !== profile.app.version
+      if (!changed && profile.serverVersion === APP_SERVER_VERSION) continue
+      if (changed) {
+        updatedTo.set(id, now)
+        ctx.emit('mcp-directory/changed')
+      }
+      try {
+        await connectApp({ key: entry.key, map: false, title: entry.title }, true)
+      } catch (error) {
+        ctx.logger.warn('mcp-directory: could not probe %s again: %s', id, error)
+        continue
+      }
+      if (changed && config.appAutoUpdate !== false && await readRecipes(id) !== undefined) {
+        await startBuilder(id, 'update').catch((error: unknown) => {
+          ctx.logger.warn('mcp-directory: could not start the update check of %s: %s', id, error)
+        })
+      }
+    }
+  }
+  const checkDelay = config.appCheckDelayMs ?? 60_000
+  if (checkDelay > 0) {
+    ctx.effect(() => {
+      let running = false
+      const run = (): void => {
+        if (running) return
+        running = true
+        void checkApps().catch((error: unknown) => {
+          ctx.logger.warn('mcp-directory: the connected-app check failed: %s', error)
+        }).finally(() => { running = false })
+      }
+      const first = setTimeout(run, checkDelay)
+      const every = setInterval(run, config.appCheckIntervalMs ?? 6 * 3_600_000)
+      first.unref()
+      every.unref()
+      return () => {
+        clearTimeout(first)
+        clearInterval(every)
+      }
+    }, 'mcp-directory: connected-app version check')
+  }
+
   ctx.tools.register(defineTool({
     name: 'app_control',
     description: 'Take full control of an app installed on this machine (App Control). installed lists the apps (filter with query); connect '
-      + 'probes one (its command line, automation interfaces, file types and windows), generates an MCP server for it and checks the server\'s tools; '
-      + 'its tools then load with the group mcp-<id> and its instructions are the skill app-<id>. list shows the connected apps and their checks; '
-      + 'refresh probes one again; remove disconnects it. Connect an app when the person asks you to work with it and no connected app covers it.',
+      + 'probes one (its command line, automation interfaces, file types and windows), generates an MCP server for it, checks it, and starts an '
+      + 'agent that builds and tests the app\'s own operations and guide; it waits until they are ready unless wait is false. Its tools load '
+      + 'with the group mcp-<id> and its instructions are the skill app-<id>. When your task needs an installed app that is not connected, '
+      + 'connect it yourself and carry on with its tools. list shows the connected apps; refresh probes one again; build starts an agent that '
+      + 'builds, fixes or re-checks an app\'s tools (it reads the problems agents reported); issues shows those problems; save stores the tested '
+      + 'operations and guide an App Control builder made (builders only); remove disconnects an app.',
     parameters: {
-      action: { type: 'string', required: true, description: 'installed, connect, list, refresh or remove.' },
+      action: { type: 'string', required: true, description: 'installed, connect, list, refresh, build, issues, save or remove.' },
       query: { type: 'string', description: 'For installed: part of the app\'s name, publisher or program.' },
-      app: { type: 'string', description: 'For connect: the key or exact name from installed. For refresh and remove: the id from list.' },
+      app: { type: 'string', description: 'For connect: the key or exact name from installed. For the other actions: the id from list.' },
       map: { type: 'boolean', description: 'For connect and refresh: open the app once to map its main window, then close it. Default false.' },
+      wait: {
+        type: 'boolean',
+        description: 'For connect and build: wait (up to 40 minutes) until the agent has built and tested the app\'s operations and guide. '
+          + 'Default true for connect; its generic tools already work meanwhile.',
+      },
+      recipes: {
+        type: 'array', items: { type: 'json' },
+        description: 'For save: the tested operations, each { name, description, params: [{ name, description, type, required?, flag? }], '
+          + 'and either cli: { args, cli?, stdin?, timeout_ms? } or steps: [{ tool, args }] }.',
+      },
+      guide: { type: 'string', description: 'For save: the markdown guide for agents that use the app.' },
+      summary: { type: 'string', description: 'For save: one paragraph on what the operations cover and anything that could not be made to work.' },
+      mode: { type: 'string', enum: ['cli', 'hybrid', 'gui'], description: 'For save: how the app is controlled, when the probe judged it wrongly.' },
+      resolve: { type: 'boolean', description: 'For save: the recorded problems are fixed; clear them.' },
     },
     output: { schema: { type: 'string' }, render: (_args, value) => [{ type: 'text', text: value }] },
     async execute(args, exec) {
@@ -1039,19 +1341,69 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
         )
         const { id, profile } = await connectApp({ key: found.key, map: args.map === true })
         const failed = profile.checks.filter(check => !check.ok)
-        return [
-          `Connected ${profile.name} as ${id}. Load its tools with the group mcp-${id} and read the skill app-${id}; call mcp__${id}__info first.`,
+        const lines = [
+          `Connected ${profile.name} as ${id} (${profile.mode === 'cli' ? 'command line only' : profile.mode === 'gui' ? 'windows only' : 'command line and windows'}). Load its tools with the group mcp-${id} and read the skill app-${id}; call mcp__${id}__info first.`,
           `Command line: ${profile.clis.map(cli => `${cli.label} (${String(cli.commands.length)} commands)`).join(', ') || 'none answered --help'}.`,
           profile.com.length > 0 ? `COM: ${profile.com.slice(0, 5).join(', ')}.` : profile.dbus.length > 0 ? `D-Bus: ${profile.dbus.join(', ')}.` : '',
           `Checks: ${profile.checks.map(check => `${check.name} ${check.ok ? 'ok' : 'failed'}`).join(', ')}.`,
           ...failed.map(check => `- ${check.name}: ${check.detail}`),
+        ]
+        // A builder session of this connect must not wait for itself.
+        const callerId = exec.agent?.session.id
+        if (callerId !== undefined && builderOf.has(callerId)) return lines.filter(line => line !== '').join('\n')
+        lines.push(await buildAndWait(id, undefined, args.wait !== false))
+        return lines.filter(line => line !== '').join('\n')
+      }
+      if (args.action === 'save') {
+        const id = (args.app ?? '').trim()
+        appOf(id)
+        const profile = await readProfile(id)
+        if (profile === undefined) throw new ToolArgsError([`${id} has no profile; connect it again first`])
+        const mode: AppMode = args.mode === 'cli' || args.mode === 'gui' || args.mode === 'hybrid' ? args.mode : profile.mode ?? controlMode(profile)
+        const { recipes, errors } = validateRecipes(args.recipes ?? [], mode, profile)
+        const guide = (args.guide ?? '').trim()
+        if (guide.length > MAX_GUIDE_CHARS) errors.push(`the guide is ${String(guide.length)} characters; the limit is ${String(MAX_GUIDE_CHARS)}`)
+        if (errors.length > 0) throw new ToolArgsError(['nothing was saved; fix these and save again:', ...errors])
+        await approve(exec, `save the tested operations and guide of ${id}`, 'It writes this app\'s tools and skill outside the workspace sandbox.')
+        const dir = appDirOf(id)
+        const saved: AppRecipes = {
+          format: 1, builtAt: new Date().toISOString(), appVersion: profile.app.version ?? '', mode,
+          summary: (args.summary ?? '').trim().slice(0, 2000), recipes,
+        }
+        await writeFile(join(dir, APP_FILES.recipes), `${JSON.stringify(saved, null, 2)}\n`)
+        if (guide !== '') await writeFile(join(dir, APP_FILES.guide), `${guide}\n`)
+        if (mode !== profile.mode) await writeAppServer(dir, { ...profile, mode })
+        if (args.resolve === true) {
+          const issues = await readFile(join(dir, APP_FILES.issues), 'utf8').catch(() => '')
+          if (issues.trim() !== '') await appendFile(join(dir, 'issues.resolved.jsonl'), issues)
+          await rm(join(dir, APP_FILES.issues), { force: true })
+        }
+        // The app's server starts again with the new do_ tools.
+        appRevisions.set(id, (appRevisions.get(id) ?? 0) + 1)
+        await sync()
+        invalidateSkills()
+        finishBuild(id, true, '')
+        return [
+          `Saved ${String(recipes.length)} tested operation(s)${guide === '' ? '' : ' and the guide'} for ${id}; its server restarted with them.`,
+          recipes.length === 0 ? '' : `Load the group mcp-${id} again and call each one with safe inputs: ${recipes.map(recipe => `mcp__${id}__do_${recipe.name}`).join(', ')}.`,
+          'Fix any that fail and save again.',
         ].filter(line => line !== '').join('\n')
       }
-      if (args.action !== 'refresh' && args.action !== 'remove') {
-        throw new ToolArgsError(['action must be installed, connect, list, refresh or remove'])
+      if (!['refresh', 'remove', 'build', 'issues'].includes(args.action)) {
+        throw new ToolArgsError(['action must be installed, connect, list, refresh, build, issues, save or remove'])
       }
       const id = (args.app ?? '').trim()
       appOf(id)
+      if (args.action === 'issues') {
+        const issues = await readIssues(id)
+        if (issues.length === 0) return `No problems are recorded for ${id}.`
+        return issues.slice(-30).map(issue => `- ${issue.at} [${issue.kind}] ${issue.tool === '' ? '' : `${issue.tool}: `}${issue.error.split('\n')[0] ?? ''}`).join('\n')
+          + `\n${String(issues.length)} problem(s) in all; action build starts an agent that fixes them.`
+      }
+      if (args.action === 'build') {
+        await approve(exec, `start an agent that builds and tests the tools of ${id}`, 'It operates an installed app on this machine outside the workspace sandbox.')
+        return buildAndWait(id, undefined, args.wait === true)
+      }
       if (args.action === 'remove') {
         await approve(
           exec,
@@ -1089,7 +1441,7 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
             : [summary(`site-${id}`, `Use the person's signed-in ${url.hostname} account (${site.title ?? url.hostname}) through its browser session: read pages and act as them.`, { site: id })]
         }),
         ...Object.entries(config.apps.get()).flatMap(([id, app]) => app.enabled
-          ? [summary(`app-${id}`, `Operate the installed app ${app.title ?? id} fully: its command line first, its automation interface next, its windows last.`, { app: id })]
+          ? [summary(`app-${id}`, `Operate the installed app ${app.title ?? id} fully: its tested operations, its command line, its automation interface and its windows.`, { app: id })]
           : []),
       ]),
       async get(candidate) {
@@ -1103,7 +1455,8 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
           const entry = config.apps.get()[where.app]
           const profile = entry?.enabled === true ? await readProfile(where.app) : undefined
           if (profile === undefined) return undefined
-          return { ...rest, content: appSkillBody(where.app, profile, await readAppPlaybook(where.app)) }
+          const [playbook, recipes, guide] = await Promise.all([readAppPlaybook(where.app), readRecipes(where.app), readGuide(where.app)])
+          return { ...rest, content: appSkillBody(where.app, profile, playbook, { recipes, guide }) }
         }
         const site = where.site === undefined ? undefined : config.sites.get()[where.site]
         if (where.site === undefined || site?.enabled !== true || siteUrl(site.url) === undefined) return undefined

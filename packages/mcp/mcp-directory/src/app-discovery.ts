@@ -37,6 +37,8 @@ export interface InstalledApp {
   packageId?: string | undefined
   /** Where it was found: a shortcut or desktop file path, or `store` / `registry`. */
   source: string
+  /** True for a program that runs in a terminal (a desktop entry with `Terminal=true` or one started through a terminal). */
+  terminal?: boolean | undefined
 }
 
 /** Names of shortcuts that are not the app itself. */
@@ -631,6 +633,9 @@ const WRAPPERS: Readonly<Record<string, readonly string[]>> = {
   'zsh': ['-c'],
 }
 
+/** The wrappers above that open a terminal window: what they start is a command-line program. */
+const TERMINALS: ReadonlySet<string> = new Set(Object.keys(WRAPPERS).filter(name => !['sh', 'bash', 'dash', 'zsh'].includes(name)))
+
 /** Commands that run the next command as another user. */
 const ELEVATORS: ReadonlySet<string> = new Set(['sudo', 'pkexec', 'doas'])
 
@@ -884,6 +889,7 @@ export function desktopApp(
   }
 
   const kind: InstalledApp['kind'] = resolved.startsWith('/snap/') ? 'snap' : 'desktop'
+  const terminal = entry['Terminal'] === 'true' || TERMINALS.has(posix.basename(probeProgram))
   return {
     key: id.toLowerCase(), name, kind,
     executable: resolved,
@@ -891,6 +897,7 @@ export function desktopApp(
     description: entry['Comment'] || entry['GenericName'] || undefined,
     categories: list(entry['Categories']), mimeTypes: list(entry['MimeType']),
     packageId: id, source: file,
+    ...terminal ? { terminal: true } : {},
   }
 }
 

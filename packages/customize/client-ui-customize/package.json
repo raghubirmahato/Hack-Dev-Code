@@ -31,7 +31,8 @@
       "inject": [
         "@hackdevcode/dsh-api-remotes",
         "@hackdevcode/dsh-client-ui-settings",
-        "@hackdevcode/dsh-client-locale"
+        "@hackdevcode/dsh-client-locale",
+        "@hackdevcode/dsh-client-ui-workspace"
       ],
       "platform": "web"
     }
@@ -45,19 +46,20 @@
     "@hackdevcode/cordis": "workspace:~"
   },
   "devDependencies": {
+    "@hackdevcode/cordis": "workspace:~",
     "@hackdevcode/dsh-api-remotes": "workspace:*",
     "@hackdevcode/dsh-client-locale": "workspace:*",
+    "@hackdevcode/dsh-client-store": "workspace:*",
     "@hackdevcode/dsh-client-test-runtime": "workspace:*",
     "@hackdevcode/dsh-client-ui-primitives": "workspace:*",
+    "@hackdevcode/dsh-client-ui-renderer": "workspace:*",
     "@hackdevcode/dsh-client-ui-settings": "workspace:*",
     "@hackdevcode/dsh-client-ui-slots": "workspace:*",
+    "@hackdevcode/dsh-client-ui-workspace": "workspace:*",
+    "@hackdevcode/dsh-util-text-search": "workspace:*",
     "@testing-library/react": "^16.3.3",
-    "@hackdevcode/cordis": "workspace:~",
     "react": "^18.2.0",
-    "react-dom": "^18.2.0",
-    "@hackdevcode/dsh-client-ui-renderer": "workspace:*",
-    "@hackdevcode/dsh-client-store": "workspace:*",
-    "@hackdevcode/dsh-util-text-search": "workspace:*"
+    "react-dom": "^18.2.0"
   },
   "files": [
     "locale/*.json",

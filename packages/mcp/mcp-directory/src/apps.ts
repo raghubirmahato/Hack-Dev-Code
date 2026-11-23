@@ -8,7 +8,10 @@
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import type * as McpClient from '@hackdevcode/dsh-mcp-client'
-import type { AppCheck, AppProfile } from './app-probe.ts'
+import type { AppCheck, AppMode, AppProfile } from './app-probe.ts'
+import type { BuildKind } from './app-builder.ts'
+import { recipeLines } from './app-recipes.ts'
+import type { AppRecipes } from './app-recipes.ts'
 import { APP_FILES } from './app-server.ts'
 
 /** One connected app as the profile stores it. */
@@ -70,6 +73,30 @@ export interface AppStatus {
   accessibility?: { api: string; ready: boolean; note: string }
   /** Notes or partial failures recorded while probing, when non-empty. */
   probeNotes?: string[]
+  /** How it is controlled: only its command line, its command line and its windows, or only its windows. */
+  mode?: AppMode
+  /** Tested operations an agent built for it (its `do_` tools). */
+  recipes?: number
+  /** True once an agent wrote its guide. */
+  guide?: boolean
+  /** Problems agents hit with its tools since its tools were last built or fixed. */
+  issues?: number
+  /** The agent session building, fixing or re-checking its tools, or the last one that failed. */
+  build?: AppBuildStatus
+  /** The version now installed, when it differs from the version its tools were made for. */
+  updatedTo?: string
+}
+
+/** An App Control builder session as a settings page shows it. */
+export interface AppBuildStatus {
+  /** `building` while the session works; `failed` when it ended without saving. */
+  state: 'building' | 'failed'
+  /** First build, fix of reported problems, or re-check after the app was updated. */
+  kind: BuildKind
+  /** The session, which the person can open to follow or steer the work. */
+  sessionId: string
+  /** Why it failed; empty while building. */
+  note: string
 }
 
 /** What a settings page or agent asks to connect. */
@@ -80,6 +107,8 @@ export interface AppChoice {
   map?: boolean | undefined
   /** A name to show instead of the app's own. */
   title?: string | undefined
+  /** Start an agent session that builds and tests the app's tools and skill once it is connected (default true). */
+  build?: boolean | undefined
 }
 
 /**
@@ -119,10 +148,27 @@ export function appClientConfig(id: string, title: string, dir: string, node: st
  * @param profile - its profile, or undefined when the profile is missing.
  * @param dir - its folder.
  * @param playbook - whether a playbook is recorded.
+ * @param built - what agents built and hit: saved recipes, whether a guide exists, open issues, a running or failed
+ *   builder, and a newer installed version.
  * @returns the row.
  */
-export function appStatus(id: string, entry: AppEntry, profile: AppProfile | undefined, dir: string, playbook: boolean): AppStatus {
+export function appStatus(
+  id: string, entry: AppEntry, profile: AppProfile | undefined, dir: string, playbook: boolean,
+  built: {
+    recipes?: AppRecipes | undefined
+    guide?: boolean
+    issues?: number
+    build?: AppBuildStatus | undefined
+    updatedTo?: string | undefined
+  } = {},
+): AppStatus {
   return {
+    ...profile?.mode === undefined ? {} : { mode: profile.mode },
+    ...built.recipes === undefined ? {} : { recipes: built.recipes.recipes.length },
+    ...built.guide === true ? { guide: true } : {},
+    ...built.issues === undefined || built.issues === 0 ? {} : { issues: built.issues },
+    ...built.build === undefined ? {} : { build: built.build },
+    ...built.updatedTo === undefined ? {} : { updatedTo: built.updatedTo },
     id, title: entry.title ?? profile?.name ?? id, key: entry.key, enabled: entry.enabled,
     note: profile === undefined ? 'its profile is missing; connect it again' : '',
     kind: profile?.app.kind ?? '', version: profile?.app.version ?? '', publisher: profile?.app.publisher ?? '',
@@ -144,10 +190,16 @@ export function appStatus(id: string, entry: AppEntry, profile: AppProfile | und
  * @param id - the app's id.
  * @param profile - its profile.
  * @param playbook - what agents recorded about it so far; empty when nothing was.
+ * @param built - the tested operations and the guide an App Control builder agent saved, when it did.
  * @returns the skill body.
  */
-export function appSkillBody(id: string, profile: AppProfile, playbook: string): string {
+export function appSkillBody(
+  id: string, profile: AppProfile, playbook: string,
+  built: { recipes?: AppRecipes | undefined; guide?: string | undefined } = {},
+): string {
   const tool = (name: string) => `\`mcp__${id}__${name}\``
+  const mode = profile.mode ?? 'hybrid'
+  const recipes = built.recipes?.recipes ?? []
   const clis = profile.clis.map((cli) => {
     const commands = cli.commands.slice(0, 40).map(command => command.name).join(', ')
     return `- ${cli.label}${cli.version === undefined ? '' : ` (${cli.version})`}${commands === '' ? '' : `: ${commands}`}`
@@ -156,27 +208,32 @@ export function appSkillBody(id: string, profile: AppProfile, playbook: string):
     ? `${tool('com')} with COM (${profile.com.slice(0, 4).join(', ')}): a PowerShell script with \`$app\` bound to the app's object`
     : profile.dbus.length > 0
       ? `${tool('dbus')} with D-Bus (${profile.dbus.join(', ')}): introspect, then call methods`
-      : `${tool('launch')} with arguments or a file to open`
+      : mode === 'cli' ? '' : `${tool('launch')} with arguments or a file to open`
   const failed = profile.checks.filter(check => !check.ok)
+  const windows = `${tool('launch')} or ${tool('windows')}, then ${tool('ui_tree')} to read the numbered controls, then ${tool('ui_act')} (invoke, click, set_value, toggle, expand, select, focus), ${tool('keys')} and ${tool('type')}. Read ${tool('ui_tree')} again after every change; use ${tool('screenshot')} only when layout or pictures matter. ${tool('close')} closes only what you launched; it asks before losing work unless forced.`
   const steps = [
-    `Call ${tool('info')} first: it lists every command, option, file type, automation interface, the window map and the playbook.`,
-    ...clis.length > 0
+    `Call ${tool('info')} first: it lists every command, option, file type, automation interface, the window map, the guide and the playbook.`,
+    ...recipes.length > 0 ? ['Prefer the tested operations (the `do_` tools below): they were built and checked for this app.'] : [],
+    ...mode !== 'gui' && clis.length > 0
       ? [`Use ${tool('cli')} whenever the task can be done from the command line; ${tool('help')} reads the help of any subcommand.`]
       : [],
-    `${clis.length > 0 ? 'Next, ' : 'Use '}${second}.`,
-    `Use the window tools ${clis.length > 0 ? 'only when neither can do it' : 'to drive the interface'}: ${tool('launch')} or ${tool('windows')}, then ${tool('ui_tree')} to read the numbered controls, then ${tool('ui_act')} (invoke, click, set_value, toggle, expand, select, focus), ${tool('keys')} and ${tool('type')}. Read ${tool('ui_tree')} again after every change; use ${tool('screenshot')} only when layout or pictures matter.`,
-    `${tool('close')} closes only what you launched; it asks before losing work unless forced.`,
+    ...second === '' ? [] : [`${mode !== 'gui' && clis.length > 0 ? 'Next, ' : 'Use '}${second}.`],
+    ...mode === 'cli' ? [] : [`Use the window tools ${mode === 'hybrid' ? 'only when neither can do it' : 'to drive the interface'}: ${windows}`],
     `When you work out how a task is done, record it with ${tool('learn')} so the next session repeats it.`,
+    `When a tool fails, gives a wrong result or a feature you need is missing, call ${tool('report_issue')}; the person can then have it fixed.`,
   ].map((step, index) => `${String(index + 1)}. ${step}`)
+  const modeText = mode === 'cli' ? 'a command-line program (it has no windows to drive)' : mode === 'gui' ? 'driven through its windows' : 'driven through its command line and its windows'
   return [
     `# ${profile.name} (App Control)`,
     '',
-    `The person connected ${profile.name}${profile.app.version === undefined ? '' : ` ${profile.app.version}`} so you can operate it fully. Load its tools with the group \`mcp-${id}\`.`,
+    `The person connected ${profile.name}${profile.app.version === undefined ? '' : ` ${profile.app.version}`}, ${modeText}, so you can operate it fully. Load its tools with the group \`mcp-${id}\`.`,
     '',
     '## How to use it',
     '',
     ...steps,
     '',
+    ...recipes.length > 0 ? ['## Tested operations', '', ...recipeLines(recipes, name => `\`mcp__${id}__${name}\``), ''] : [],
+    ...built.guide !== undefined && built.guide.trim() !== '' ? ['## Guide', '', built.guide.trim(), ''] : [],
     ...clis.length > 0 ? ['## Command line', '', ...clis, ''] : ['## Command line', '', 'None answered --help: use launch arguments, the automation interface and the windows.', ''],
     ...profile.fileTypes.length > 0 ? [`Opens: ${profile.fileTypes.slice(0, 40).join(' ')}`, ''] : [],
     ...profile.gui === undefined ? [] : [`The main window (${profile.gui.window}) was mapped: ${String(profile.gui.controls.length)} controls, listed by ${tool('info')}.`, ''],

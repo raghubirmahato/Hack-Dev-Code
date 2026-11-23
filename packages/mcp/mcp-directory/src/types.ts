@@ -189,12 +189,20 @@ export interface McpDirectoryControl {
    */
   apps(): Promise<AppStatus[]>
   /**
-   * Connect an installed app: probe it, generate its MCP server, run the server once to check its tools, and offer it
-   * to agents. Connecting an app again probes it afresh under the same id.
-   * @param app - the app's key, and whether to open it once to map its main window.
+   * Connect an installed app: probe it, generate its MCP server, run the server once to check its tools, offer it to
+   * agents, and (unless `build` is false) start an agent session that builds and tests its own operations and guide.
+   * Connecting an app again probes it afresh under the same id.
+   * @param app - the app's key, whether to open it once to map its main window, and whether to start the builder.
    * @returns the id it is connected under.
    */
   connectApp(app: AppChoice): Promise<{ id: string }>
+  /**
+   * Start an agent session that builds, fixes or re-checks a connected app's tested operations and guide: it fixes the
+   * problems agents reported with its tools, re-checks them after the app was updated, or builds them the first time.
+   * @param id - the app's id.
+   * @returns the session doing the work, which the person can open.
+   */
+  improveApp(id: string): Promise<{ sessionId: string }>
   /**
    * Probe a connected app again, for a new version or a changed setup.
    * @param id - the app's id.
