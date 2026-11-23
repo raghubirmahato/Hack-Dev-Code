@@ -626,7 +626,10 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
   }
   ctx.inject(['webServer'], (scope) => {
     scope.effect(
-      () => scope.webServer.register({ kind: 'exact', path: OAUTH_CALLBACK_PATH, handler: callback }),
+      // The provider redirects the person's browser here from another site, which carries no Hack Dev Code session
+      // (its cookie is SameSite=Strict), so the route is anonymous. The one-time random state of a sign-in this Host
+      // started, checked by auth.finish together with the PKCE verifier, is what admits a request.
+      () => scope.webServer.register({ kind: 'exact', path: OAUTH_CALLBACK_PATH, auth: 'anonymous', handler: callback }),
       'mcp-directory: connector sign-in callback',
     )
   })

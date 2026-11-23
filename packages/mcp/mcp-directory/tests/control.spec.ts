@@ -145,12 +145,14 @@ describe('the mcpDirectory service', () => {
     }
     await ctx.plugin(Credentials)
     const routes = new Map<string, (req: IncomingMessage, res: ServerResponse) => unknown>()
+    const routeAuth = new Map<string, string | undefined>()
     if (start.webServer !== false) {
       class WebServer extends Service {
         constructor(inner: Context) { super(inner, 'webServer') }
         getOrigin() { return 'http://127.0.0.1:3080' }
-        register(route: { path: string; handler: (req: IncomingMessage, res: ServerResponse) => unknown }) {
+        register(route: { path: string; auth?: string; handler: (req: IncomingMessage, res: ServerResponse) => unknown }) {
           routes.set(route.path, route.handler)
+          routeAuth.set(route.path, route.auth)
           return () => { routes.delete(route.path) }
         }
       }
@@ -182,7 +184,7 @@ describe('the mcpDirectory service', () => {
       await routes.get(OAUTH_CALLBACK_PATH)?.({ url, method } as IncomingMessage, res)
       return { status, body }
     }
-    return { ctx, fiber, control: ctx.get('mcpDirectory')!, state, updates, stored, records, routes, callback, changes: () => changes, home, launched }
+    return { ctx, fiber, control: ctx.get('mcpDirectory')!, state, updates, stored, records, routes, routeAuth, callback, changes: () => changes, home, launched }
   }
 
   it('lists directory servers and the person\'s own with their state', async () => {
@@ -370,8 +372,10 @@ describe('the mcpDirectory service', () => {
   })
 
   it('removes its service, its sign-in seam and its callback route when disposed', async () => {
-    const { ctx, fiber, routes } = await mount()
+    const { ctx, fiber, routes, routeAuth } = await mount()
     expect(routes.has(OAUTH_CALLBACK_PATH)).toBe(true)
+    // The provider's redirect carries no Host session, so the callback must not require one.
+    expect(routeAuth.get(OAUTH_CALLBACK_PATH)).toBe('anonymous')
     await fiber.dispose()
     expect(routes.has(OAUTH_CALLBACK_PATH)).toBe(false)
     expect(ctx.get('mcpDirectory')).toBeUndefined()
