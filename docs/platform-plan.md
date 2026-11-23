@@ -66,7 +66,11 @@ text models and most local models cannot work from what is on screen.
    Antigravity, reviewed: route, re-resolution and no-switch tests.
 11. **Linux Wayland without XWayland gaps.** Native Wayland windows on GNOME and KDE through their window APIs and
    the RemoteDesktop portal (input with a one-time consent), so native GTK 4 and Qt apps are controllable too.
-12. **Recorded tasks.** Record a successful desktop sequence as a replayable, parameterized playbook.
+12. **Recorded tasks (done).** `desktop_playbook` saves a `desktop_sequence` as a named playbook with `{{name}}`
+    parameters in its string fields, and lists, runs and deletes saved ones (`<home>/desktop-playbooks`, at most 30
+    steps). A run refuses missing or unknown parameters and goes through the sequence runner, so `expect` checks,
+    reservations and `desktop_open` refusals still apply. Done by Antigravity, reviewed: 11 playbook tests plus the
+    provider and composition tests.
 13. **Safer `desktop_open` (done) *(report)*.** It passed its target to `Start-Process` or `xdg-open` unchecked, so a
     `\\host\share` path or a handler such as `ms-msdt:` could be opened on injected text. It now refuses known exploit
     and script handlers, `mshta` and `.hta`, UNC paths and non-local `file://` URLs on every platform, and tells the
