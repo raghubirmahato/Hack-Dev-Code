@@ -1702,14 +1702,17 @@ describe('Task manager details', () => {
   })
 
   it('states the next run in the device zone even when the rule stores another one', () => {
-    const stored: Entry = { ...daily, rrule: 'DTSTART;TZID=America/New_York:20261001T230000\nRRULE:FREQ=DAILY' }
-    mount({ records: [stored] })
     const locale = en['time.locale']
-    const ruleZone = new Intl.DateTimeFormat(locale, {
-      timeZone: 'America/New_York', month: 'short', day: 'numeric', year: 'numeric',
+    const wallClock = (timeZone: string): string => new Intl.DateTimeFormat(locale, {
+      timeZone, month: 'short', day: 'numeric', year: 'numeric',
       hour: '2-digit', minute: '2-digit', hour12: false,
-    }).format(Date.parse(stored.scheduledAt))
-    const device = absoluteNextRun(stored.scheduledAt, en)
+    }).format(Date.parse(daily.scheduledAt))
+    const device = absoluteNextRun(daily.scheduledAt, en)
+    // The rule's zone must differ from the zone of the machine running the test.
+    const zone = ['America/New_York', 'Asia/Tokyo'].find(candidate => wallClock(candidate) !== device) ?? 'Asia/Tokyo'
+    const stored: Entry = { ...daily, rrule: `DTSTART;TZID=${zone}:20261001T230000\nRRULE:FREQ=DAILY` }
+    mount({ records: [stored] })
+    const ruleZone = wallClock(zone)
     // The reader compares the target with their own clock, so the stamp names the
     // device-zone instant rather than the wall clock the rule's own zone states.
     expect(device).not.toBe(ruleZone)
@@ -1719,9 +1722,9 @@ describe('Task manager details', () => {
     expect(nextRunTime(detail)?.textContent).toBe(device)
     // The rule keeps stating its own zone where the zone belongs.
     const frequency = frequencyText(stored, en)
-    expect(frequency).toContain(zoneLabel('America/New_York', makeTranslate(en)))
+    expect(frequency).toContain(zoneLabel(zone, makeTranslate(en)))
     expect(within(detail).getByRole('button', { name: new RegExp('^' + en['timing.zone'] + ' ') }).textContent)
-      .toContain(zoneLabel('America/New_York', makeTranslate(en)))
+      .toContain(zoneLabel(zone, makeTranslate(en)))
   })
 
   /**
