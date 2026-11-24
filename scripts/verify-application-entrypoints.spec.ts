@@ -104,13 +104,19 @@ describe('application entrypoints', () => {
     ])
   })
 
-  it('rejects a start:web script that bypasses the dsh launcher', () => {
+  it('rejects a start:web script that bypasses its dsh wrapper, and a wrapper that bypasses dsh', () => {
     const root = fixture()
     write(root, 'package.json', JSON.stringify({ scripts: { 'start:web': 'node packages/example/app/src/bin.ts web' } }))
 
     expect(applicationEntrypointViolations(root)).toEqual([
-      'package.json scripts.start:web: application launcher script must launch apps/cli/src/bin.ts',
-      'package.json scripts.start:web: application launcher script must not launch a package entry directly',
+      'package.json scripts.start:web: classified wrapper must be scripts/start-web.ts',
+    ])
+
+    write(root, 'package.json', JSON.stringify({ scripts: { 'start:web': 'tsx scripts/start-web.ts' } }))
+    write(root, 'scripts/start-web.ts', "spawn(process.execPath, ['packages/example/app/src/bin.ts', 'web'])\n")
+    expect(applicationEntrypointViolations(root)).toEqual([
+      'scripts/start-web.ts: application launcher wrapper must launch apps/cli/src/bin.ts',
+      'scripts/start-web.ts: application launcher wrapper must not launch a package entry directly',
     ])
   })
 

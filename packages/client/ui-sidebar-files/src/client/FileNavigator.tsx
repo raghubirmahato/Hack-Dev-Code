@@ -7,7 +7,7 @@
  * follows `PUSH_FROM`, `FILL_BELOW`, and `FULLSCREEN_QUERY`; the package
  * README describes its behavior, search included.
  */
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { CSSProperties, KeyboardEvent, ReactNode } from 'react'
 import clsx from 'clsx'
 import type { RemoteFailure } from '@hackdevcode/dsh-api-remotes/client'
@@ -55,6 +55,12 @@ declare module '@hackdevcode/dsh-client-ui-slots' {
     }
   }
 }
+
+/** The attribute a preview's navigator sets on its row: `always` while it fills the row, `narrow` otherwise. */
+const COVERING_ATTRIBUTE = 'data-files-navigator-covering'
+
+/** The attribute on the row's child that holds the navigator, which stays visible while the rest is covered. */
+const SEAT_ATTRIBUTE = 'data-files-navigator-seat'
 
 /** One keyboard resize step. */
 const RESIZE_STEP = 20
@@ -199,11 +205,32 @@ export function FileNavigator({
   const drag = useRef<{ readonly x: number; readonly width: number } | undefined>(undefined)
   const input = useRef<HTMLInputElement | null>(null)
   const trigger = useRef<HTMLButtonElement | null>(null)
+  const navigatorElement = useRef<HTMLElement | null>(null)
   // Stable, so each element registers once per drawing rather than on every render.
   const navigatorRef = useCallback(
-    (element: HTMLElement | null) => { navigatorDrawn(paneId, element, !page) },
+    (element: HTMLElement | null) => {
+      navigatorElement.current = element
+      navigatorDrawn(paneId, element, !page)
+    },
     [navigatorDrawn, paneId, page],
   )
+  // A preview's navigator covers the rest of its row when it fills it, and at every width in the fullscreen
+  // viewport. It marks the row, and the row's child it is drawn in (the slot renderer may wrap it in a box-less
+  // element), so CSS hides the covered content with plain attribute selectors. A `:has()` on the row made Chrome
+  // restyle the whole page after every element inserted anywhere, such as each streamed chunk of an answer.
+  const covering = cwd === undefined || !open || page ? undefined : mode === 'fill' ? 'always' : 'narrow'
+  useLayoutEffect(() => {
+    const navigator = navigatorElement.current
+    const row = navigator?.parentElement?.closest<HTMLElement>('[data-files-navigator-row]')
+    if (covering === undefined || navigator === null || row === null || row === undefined) return undefined
+    const seat = [...row.children].find(child => child.contains(navigator))
+    row.setAttribute(COVERING_ATTRIBUTE, covering)
+    seat?.setAttribute(SEAT_ATTRIBUTE, '')
+    return () => {
+      row.removeAttribute(COVERING_ATTRIBUTE)
+      seat?.removeAttribute(SEAT_ATTRIBUTE)
+    }
+  }, [covering])
   // Also new when the container switches between the tree and the results, so
   // the face restores that view's scroll offset once its rows are drawn.
   const resultsShown = search !== undefined

@@ -74,16 +74,18 @@
   border-left: 0;
 }
 
-/* Covered content stays laid out but cannot receive keyboard focus. The rule
-   names its row through `data-files-navigator-row`: a `:has()` without a
-   subject makes the browser restyle the whole document after any DOM change. */
-[data-files-navigator-row]:has(> .navigator.fill) > :not(.navigator) {
+/* Covered content stays laid out but cannot receive keyboard focus. The
+   navigator marks its row with `data-files-navigator-covering` and the row's
+   child it is drawn in with `data-files-navigator-seat`; no `:has()` names the
+   row, because Chrome then restyles the whole document after any element is
+   inserted anywhere, which made streaming answers lag. */
+[data-files-navigator-covering='always'] > :not([data-files-navigator-seat]) {
   visibility: hidden;
 }
 
 /* navigator-layout `FULLSCREEN_QUERY`: every layout fills the row. */
 @media (width < 768px) {
-  [data-files-navigator-row]:has(> .navigator:not(.wholePage)) > :not(.navigator) {
+  [data-files-navigator-covering] > :not([data-files-navigator-seat]) {
     visibility: hidden;
   }
 

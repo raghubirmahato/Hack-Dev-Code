@@ -105,7 +105,10 @@ export namespace Property {
   export interface Accessor {
     /** Discriminator. */
     type: 'accessor'
-    /** Compute the property value; `error` carries the caller stack for diagnostics. */
+    /**
+     * Compute the property value; `error` carries the caller stack for diagnostics. It is created only for a hook
+     * that declares the parameter, so a hook that does not use it should leave it out.
+     */
     get: (this: Context, receiver: any, error: Error) => any
     /** Optional setter; return `false` to reject the write. */
     set?: (this: Context, value: any, receiver: any, error: Error) => boolean
@@ -182,24 +185,33 @@ export class ReflectService {
         return getTraceable(ctx, Reflect.get(target, prop, ctx))
       }
 
-      const error = new Error(`cannot get property "${prop}" without inject`)
+      // Every service and mixin read passes here, so the error that carries the caller's stack is created only
+      // when something can use it: a failed lookup, an accessor that declares it, or an `internal/get` listener.
+      // Capturing a stack on every read made each one cost microseconds, which UI renders felt.
+      let error: Error | undefined
+      const fail = () => error ??= new Error(`cannot get property "${prop}" without inject`)
 
       try {
         const def = target.reflect.props[prop]
         if (def?.type === 'accessor') {
-          return def.get.call(ctx, ctx[symbols.receiver], error)
+          return def.get.length > 1
+            ? def.get.call(ctx, ctx[symbols.receiver], fail())
+            : def.get.call(ctx, ctx[symbols.receiver], undefined as never)
         }
 
         // a fiber-less def site cannot declare `inject` at all, so it keeps the unchecked root access.
         const defSite = (ctx[symbols.shadow] as Context | undefined) ?? ctx
         if (!defSite.fiber.runtime) return ctx.reflect.get(prop, false)
-        return ctx.events.waterfall('internal/get', ctx, prop, error, () => {
+        const resolve = () => {
           const result = locate(defSite, prop)
-          if (!result) throw error
+          if (!result) throw fail()
           if (result.impl) return getTraceable(ctx, result.impl.value)
-          error.message = `cannot get required service "${prop}" in inactive context`
-          throw error
-        })
+          const inactive = fail()
+          inactive.message = `cannot get required service "${prop}" in inactive context`
+          throw inactive
+        }
+        if (!ctx.events._hooks['internal/get']?.length) return resolve()
+        return ctx.events.waterfall('internal/get', ctx, prop, fail(), resolve)
       } catch (e: any) {
         throw e === error ? enhanceError(e) : e
       }
@@ -405,22 +417,23 @@ export class ReflectService {
     const self = this
     return this.ctx.fiber.effect(function* () {
       const entries = Array.isArray(mixins) ? mixins.map(key => [key, key]) : Object.entries(mixins)
-      const getTarget = (ctx: Context, error: Error) => {
+      const getTarget = (ctx: Context) => {
         // TODO enhance error message
         return ctx[source]
       }
       for (const [key, value] of entries) {
+        // The hooks leave out the error parameter they do not use, so a read does not capture a stack.
         yield self.accessor(value, {
-          get(receiver, error) {
-            const service = getTarget(this, error)
+          get(receiver) {
+            const service = getTarget(this)
             if (isNullable(service)) return service
             const mixin = receiver ? withProps(receiver, service) : service
             const value = Reflect.get(service, key, mixin)
             if (typeof value !== 'function') return value
             return value.bind(mixin ?? service)
           },
-          set(value, receiver, error) {
-            const service = getTarget(this, error)
+          set(value, receiver) {
+            const service = getTarget(this)
             const mixin = receiver ? withProps(receiver, service) : service
             return Reflect.set(service, key, value, mixin)
           },

@@ -337,6 +337,29 @@ describe('FileNavigator beside a preview', () => {
     expect(h.row.observers.size).toBe(0)
   })
 
+  it('marks its row with how it covers it, so the covered content is hidden without a :has() rule', async () => {
+    const h = mountNavigator(A)
+    const row = h.view.container.querySelector('[data-test-row]')!
+    expect(row.hasAttribute('data-files-navigator-covering')).toBe(false)
+    await revealSrc(h)
+    // The slot renderer's box-less wrapper is the row's child that holds the navigator.
+    const navigator = h.view.container.querySelector<HTMLElement>('[data-files-navigator]')!
+    const seat = navigator.parentElement!
+    expect(seat.parentElement).toBe(row)
+    act(() => { h.row.report(399) })
+    await endTask()
+    expect(row.getAttribute('data-files-navigator-covering')).toBe('always')
+    expect([...row.children].filter(child => child.hasAttribute('data-files-navigator-seat'))).toEqual([seat])
+    act(() => { h.row.report(900) })
+    await endTask()
+    // Beside or over the preview, it covers the row only in the fullscreen viewport.
+    expect(row.getAttribute('data-files-navigator-covering')).toBe('narrow')
+    act(() => { fireEvent.click(h.view.getByRole('button', { name: zh['navigator.hide'] })) })
+    await endTask()
+    expect(row.hasAttribute('data-files-navigator-covering')).toBe(false)
+    expect(seat.hasAttribute('data-files-navigator-seat')).toBe(false)
+  })
+
   it.each(['row', 'viewport'] as const)('hands covered content that the fill blurred before the %s reported it to the open tree, and nothing the reader moved since', async (source) => {
     const h = mountNavigator(A)
     await revealSrc(h)

@@ -308,7 +308,8 @@ function mount(
   const placement: Placement = { ...given, tabId: TAB, signal: controller.signal }
   const { shared, ...hands } = harness(placement, controller, book)
   const { row, viewport } = measureRows(recordObservers)
-  const element = (): ReactNode => <div data-test-row>{draw(shared)}</div>
+  // Marked like the hosts' rows, so the navigator finds the row it covers.
+  const element = (): ReactNode => <div data-test-row data-files-navigator-row>{draw(shared)}</div>
   const view = render(element())
   return {
     ...hands, shared, view, placement, row, viewport,
