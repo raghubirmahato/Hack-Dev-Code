@@ -10,10 +10,20 @@ import z from '@hackdevcode/schemastery'
 import type {} from '@hackdevcode/dsh-attachment'
 import { resolveDshHome } from '@hackdevcode/dsh-home-paths'
 import type {} from '@hackdevcode/dsh-settings'
+import type {} from '@hackdevcode/dsh-skill'
+import { formatPalette, measureImage } from './analysis.ts'
 import { DESCRIPTION_PROMPT, VisionDescriber, type DescriberSettings } from './describer.ts'
 import { recognizeText } from './ocr.ts'
+import { SKILL_CONTENT, SKILL_DESCRIPTION, SKILL_NAME, SKILL_WHEN_TO_USE } from './skill.ts'
 import { FileDescriptionStore } from './store.ts'
+import { applyVisionTools } from './tools.ts'
 import { WindowsOcrWorker } from './windows-ocr.ts'
+
+export { compareImages, formatComparison, formatMeasurement, measureImage } from './analysis.ts'
+export type { ImageComparison, ImageMeasurement } from './analysis.ts'
+export { imageHandle, VisionDescriber } from './describer.ts'
+export type { VisionAnswer, VisionQuestion, VisionRoute } from './describer.ts'
+export { COMPARE_FOCUS_VALUES, FOCUS_PROMPTS, FOCUS_VALUES } from './tools.ts'
 
 declare module '@hackdevcode/dsh-llm' {
   interface LlmRequestPurposeMap {
@@ -54,7 +64,7 @@ export const Config = z.object({
   model: z.string().default('').volatile().description('Exact vision model id on that provider; empty for none.'),
   autoSelect: z.boolean().default(true).volatile()
     .description('Find a model that accepts images among the installed providers when none is configured or it fails.'),
-  maxTokens: z.number().min(64).max(4096).default(900).description('Most tokens one image description may use.'),
+  maxTokens: z.number().min(64).max(4096).default(1200).description('Most tokens one image description may use.'),
   ocr: z.boolean().default(true).volatile()
     .description('Read the image\'s text on this computer with OCR (Windows OCR, or tesseract on Linux and macOS) when no vision model can describe it.'),
   descriptionDir: z.string().default('')
@@ -89,12 +99,21 @@ export function apply(ctx: Context, config: Config): void {
   // One reused OCR process on Windows, stopped with the plugin; started only when an image is first read.
   const windows = process.platform === 'win32' ? new WindowsOcrWorker() : undefined
   if (windows !== undefined) ctx.effect(() => () => { windows.dispose() }, 'llm-vision-bridge.windowsOcr')
+  const readText = (path: string, signal?: AbortSignal): Promise<string | undefined> =>
+    recognizeText(path, signal, process.platform, undefined, windows)
   const describer = new VisionDescriber(ctx.llm, liveSettings(config), (message) => { ctx.logger.warn(message) }, {
     // The attachment store is optional: without it there is no file to read and images keep their placeholder.
     imagePath: image => ctx.get('attachments')?.imageHostPath(image),
-    readText: (path, signal) => recognizeText(path, signal, process.platform, undefined, windows),
+    readText,
+    measure: async path => formatPalette(await measureImage(path)),
   }, store)
   ctx.effect(() => ctx.llm.registerImageDescriber(describer), 'llm-vision-bridge.describer')
+  // inspect_image and compare_images need files and stored images; they exist while both services are mounted.
+  ctx.inject(['tools', 'fs', 'attachments'], (scope) => { applyVisionTools(scope, describer, readText) })
+  // The skill's registration belongs to the scope, so it goes when the skill registry or this plugin does.
+  ctx.inject(['skills'], (scope) => {
+    scope.skills.register({ name: SKILL_NAME, description: SKILL_DESCRIPTION, whenToUse: SKILL_WHEN_TO_USE, content: SKILL_CONTENT, source: 'bundled' })
+  })
   ctx.on('llm/adapters-updated', () => { describer.forgetRoutes() })
   ctx.on('llm/models-updated', () => { describer.forgetRoutes() })
   // Settings → Models has its own row for these settings, so no generic settings page is generated.

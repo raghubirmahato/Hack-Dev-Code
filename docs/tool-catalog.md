@@ -49,6 +49,7 @@ This table connects model-visible tool names to the plugin package and service s
 | `@hackdevcode/dsh-tool-agent-team` | `team_task_create`, `team_task_get`, `team_task_list`, `team_task_update` | `ctx.tools`, `ctx.systemPrompt`, `ctx.agentTeams`, `ctx.subagents`, `an exact live Team member Agent` | `tool/call`, `team/task`, `tool/result` | - | Four task-board tools share the subagent tree’s root Session. Enabling Team mode on the root Session adds task-board guidance alongside standard subagent delegation and control tools. Standard subagent controls provide required identity independently of Team mode. |
 | `@hackdevcode/dsh-tool-todo` | `todo_write` | `ctx.tools`, `owning Agent session` | `tool/call`, `todo/write`, `tool/result` | - | todo_write is session-owned state; UIs render the latest todo/write event as a checklist. `allowParallelInProgress` is required with no default, so the catalog states its choice: `true`, whose description invites several `in_progress` items. A deployment choosing `false` receives the same tool with a description asking for exactly one active task. |
 | `@hackdevcode/dsh-tool-video` | `read_video` | `ctx.workingDirectory`, `ctx.tools`, `ctx.fs`, `ctx.attachments (registration)`, `ctx.llm + an image-capable route or an image describer (execution)`, `FFmpeg on the host (execution)` | `tool/call`, `fs/observed after read presence/absence`, `durable attachments (one per frame)`, `tool/result` | - | Not registered without `ctx.attachments`. A text-only route may call it while an image describer is registered (`@hackdevcode/dsh-llm-vision-bridge` in the base bundle): each frame then reaches the model as a description or OCR text. Without FFmpeg on the host every call fails with `VIDEO_DECODER_UNAVAILABLE`. |
+| `@hackdevcode/dsh-llm-vision-bridge` | `compare_images`, `inspect_image` | `ctx.llm`, `ctx.tools`, `ctx.fs`, `ctx.attachments (registration)`, `ctx.workingDirectory (relative paths)`, `a vision-capable route for answers (execution)` | `tool/call`, `fs/observed after read presence/absence`, `durable attachments (read files and zoomed regions)`, `tool/result` | - | Registered by the vision bridge (base bundle) while an attachment store and filesystem are mounted. Both tools work on text-only routes: the answer comes from the configured or a discovered vision route, or the calling route when it accepts images, and the colours, regions and match scores are measured from the pixels on the host, so they are returned even when no vision route answers. A `sha256:` handle names an image the vision bridge has seen since the host started. The package also registers the `visual-reproduction` skill. |
 | `@hackdevcode/dsh-tool-working-directory` | `working_directory` | `ctx.tools`, `ctx.workingDirectory` | `tool/call`, `working-directory/change`, `user context for directory changes`, `tool/result` | - | Reads or changes the calling Session directory. Existing shells and processes retain their own directories; origin metadata and permission roots stay fixed. |
 | `@hackdevcode/dsh-experimental-tool-worktree` | `create_worktree` | `ctx.tools`, `ctx.worktrees`, `a calling Agent` | `tool/call`, `Git branch and checkout`, `working-directory/change`, `tool/result` | - | Enabled through the Change requests & worktrees bundle on Web and Desktop; other profiles can select the standalone bundle. Creates a new branch and checkout from a pinned local commit under existing write permissions, then changes the Session directory. Leaving retains the branch and checkout. |
 | `@hackdevcode/dsh-tool-workflow` | `workflow` | `ctx.tools`, `ctx.workflowEngine`, `ctx.systemPrompt`, `a calling Agent (exec.agent parents the script children)` | `tool/call`, `tool/result` | - | - |
@@ -3050,6 +3051,100 @@ Read a video file (MP4, WebM, MOV, MKV, AVI, GIF and other formats FFmpeg decode
 Source: [`packages/media/tool-video/src/index.ts`](../packages/media/tool-video/src/index.ts)
 
 Not registered without `ctx.attachments`. A text-only route may call it while an image describer is registered (`@hackdevcode/dsh-llm-vision-bridge` in the base bundle): each frame then reaches the model as a description or OCR text. Without FFmpeg on the host every call fails with `VIDEO_DECODER_UNAVAILABLE`.
+
+<a id="hackdevcodedsh-llm-vision-bridge"></a>
+
+## `@hackdevcode/dsh-llm-vision-bridge`
+
+### `compare_images`
+
+Compare an attempt with a reference image: a measured match score (structure and colour, 0-100), the regions that differ, and a vision model's list of differences with the concrete fix for each. Use it in a loop when rebuilding a photo as a 3D render (focus 3d) or a design as a web page (focus design): render, compare, fix the largest difference, repeat until the score stops improving. Works for text-only models.
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "reference": {
+      "type": "string",
+      "description": "The image to match: a file path or sha256: handle."
+    },
+    "candidate": {
+      "type": "string",
+      "description": "The attempt: a file path or sha256: handle."
+    },
+    "focus": {
+      "type": "string",
+      "description": "What kind of match matters; default general.",
+      "enum": [
+        "general",
+        "3d",
+        "design",
+        "ui"
+      ]
+    },
+    "question": {
+      "type": "string",
+      "description": "Something particular to check, answered first."
+    }
+  },
+  "required": [
+    "reference",
+    "candidate"
+  ]
+}
+```
+
+Source: [`packages/llm/llm-vision-bridge/src/tools.ts`](../packages/llm/llm-vision-bridge/src/tools.ts)
+
+### `inspect_image`
+
+Ask a vision model a specific question about images and get exact colours measured from the pixels. Pass image files, or the sha256: handle of an image you were already shown (a screenshot, a pasted picture, a read_video frame). Use focus 3d for a brief to rebuild a photo or render in 3D, design to rebuild a web page, ui for clickable elements with pixel positions, text to transcribe, chart for values, and motion with several video frames in order. Use region to zoom into small details. Works for text-only models.
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "images": {
+      "type": "array",
+      "description": "1 to 8 image file paths or sha256: handles, in the order the question refers to them.",
+      "items": {
+        "type": "string"
+      }
+    },
+    "question": {
+      "type": "string",
+      "description": "What to find out; the focus instructions apply when omitted."
+    },
+    "focus": {
+      "type": "string",
+      "description": "What the answer concentrates on; default general.",
+      "enum": [
+        "general",
+        "ui",
+        "text",
+        "3d",
+        "design",
+        "chart",
+        "motion"
+      ]
+    },
+    "region": {
+      "type": "array",
+      "description": "Zoom into [x, y, width, height] in the first image's own pixels; only with one image.",
+      "items": {
+        "type": "integer"
+      }
+    }
+  },
+  "required": [
+    "images"
+  ]
+}
+```
+
+Source: [`packages/llm/llm-vision-bridge/src/tools.ts`](../packages/llm/llm-vision-bridge/src/tools.ts)
+
+Registered by the vision bridge (base bundle) while an attachment store and filesystem are mounted. Both tools work on text-only routes: the answer comes from the configured or a discovered vision route, or the calling route when it accepts images, and the colours, regions and match scores are measured from the pixels on the host, so they are returned even when no vision route answers. A `sha256:` handle names an image the vision bridge has seen since the host started. The package also registers the `visual-reproduction` skill.
 
 <a id="hackdevcodedsh-tool-working-directory"></a>
 

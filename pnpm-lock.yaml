@@ -14676,9 +14676,15 @@ importers:
       '@hackdevcode/dsh-home-paths':
         specifier: workspace:*
         version: link:../../util/home-paths
+      '@hackdevcode/dsh-lazy-require':
+        specifier: workspace:*
+        version: link:../../util/lazy-require
       '@hackdevcode/schemastery':
         specifier: link:../../../vendor/schemastery
         version: link:../../../vendor/schemastery
+      sharp:
+        specifier: 0.35.5
+        version: 0.35.5(@types/node@22.20.1)
     devDependencies:
       '@hackdevcode/cordis':
         specifier: workspace:~
@@ -14695,12 +14701,24 @@ importers:
       '@hackdevcode/dsh-brand':
         specifier: workspace:*
         version: link:../../util/brand
+      '@hackdevcode/dsh-fs':
+        specifier: workspace:*
+        version: link:../../fs/fs
       '@hackdevcode/dsh-llm':
         specifier: workspace:*
         version: link:../llm
       '@hackdevcode/dsh-settings':
         specifier: workspace:*
         version: link:../../settings/settings
+      '@hackdevcode/dsh-skill':
+        specifier: workspace:*
+        version: link:../../skill/skill
+      '@hackdevcode/dsh-tools':
+        specifier: workspace:*
+        version: link:../../core/tools
+      '@hackdevcode/dsh-working-directory':
+        specifier: workspace:*
+        version: link:../../session/working-directory
 
   packages/llm/plugin-package-inventory-deepseek:
     dependencies:

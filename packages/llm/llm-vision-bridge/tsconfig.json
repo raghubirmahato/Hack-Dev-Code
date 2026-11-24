@@ -25,6 +25,21 @@
     },
     {
       "path": "../../settings/settings"
+    },
+    {
+      "path": "../../core/tools"
+    },
+    {
+      "path": "../../fs/fs"
+    },
+    {
+      "path": "../../session/working-directory"
+    },
+    {
+      "path": "../../skill/skill"
+    },
+    {
+      "path": "../../util/lazy-require"
     }
   ]
 }

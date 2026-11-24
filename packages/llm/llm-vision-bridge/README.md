@@ -9,6 +9,8 @@ kind: "package-reference"
 
 This plugin gives text-only models sight. When a request with images (a pasted picture, a desktop or browser screenshot) goes to a model whose route accepts text only, the LLM runtime asks this plugin to describe each image. The plugin asks a vision-capable model the installation already has and the text-only model receives that description instead of a bare "image omitted" placeholder. The base bundle mounts it, so it works without setup whenever any configured provider offers a model that accepts images.
 
+It also gives every model two tools for looking closer, `inspect_image` and `compare_images`, and the `visual-reproduction` skill that uses them to rebuild what an image shows (a photo as a 3D render, a design as a web page). Colours, region colours and match scores are measured from the pixels on this computer, so they are exact and available even when no vision route answers.
+
 ## Table of Contents
 
 - [Use this package](#use-this-package)
@@ -36,11 +38,44 @@ Nothing to enable: the base bundle mounts `llm-vision-bridge`. Without configura
 |---|---|---|
 | `provider`, `model` | `''` | The vision route tried first; empty for none. Live setting. |
 | `autoSelect` | `true` | Also try discovered vision models when none is configured or it fails. Live setting. |
-| `maxTokens` | `900` | Most tokens one description may use. |
+| `maxTokens` | `1200` | Most tokens one description may use. |
 | `ocr` | `true` | Read the image's text on this computer when no vision model can describe it. Live setting. |
 | `descriptionDir` | `''` | Directory that keeps vision model descriptions across restarts; empty uses `vision-descriptions` in the Hack Dev Code home, `off` keeps them in memory only. |
 
-Each description asks for what an agent acting on a screen needs: what the image is, all readable text verbatim, the layout, interactive elements with their labels and state, and errors or highlights. A route that fails is reported in the log and the next one is tried, at most three per image; when none works the plugin reads the image's text locally with OCR: the OCR engine built into Windows 10 and 11, or `tesseract` on Linux and macOS when it is installed (`sudo apt install tesseract-ocr`, `brew install tesseract`). Without OCR either, the image keeps its placeholder and the conversation continues.
+Each description asks for what an agent acting on or recreating the image needs, with positions in that image's pixels:
+- what the image is;
+- all readable text, verbatim;
+- the layout;
+- the interactive elements, with their labels, state and approximate centre;
+- for a photo or render, the subjects, materials, lighting and camera;
+- errors and highlights.
+
+The image's main colours, measured from its pixels, are added on one line. A route that fails is reported in the log and the next one is tried, at most three per image; when none works the plugin reads the image's text locally with OCR: the OCR engine built into Windows 10 and 11, or `tesseract` on Linux and macOS when it is installed (`sudo apt install tesseract-ocr`, `brew install tesseract`). Without OCR either, the image keeps its placeholder and the conversation continues.
+
+### Look closer: `inspect_image` and `compare_images`
+
+Both tools are registered while an attachment store and a filesystem are mounted, and both work on text-only routes. An image is named by a file path, or by the `sha256:` handle shown in a description header for any image this host has described or inspected since it started: a pasted picture, a screenshot, a `read_video` frame or a zoomed region. Files in formats the attachment store does not take, such as TIFF, BMP, AVIF and SVG, are converted to PNG first.
+
+- **`inspect_image`** sends one to eight images and an optional `question` to a vision route. The calling model's own route is tried first when it accepts images, then the configured and discovered routes. `focus` chooses the instructions:
+
+  | Focus | What it asks for |
+  |---|---|
+  | `ui` | Every interactive element, with its state and its centre and size in pixels. |
+  | `text` | A verbatim transcription; tables as Markdown. |
+  | `3d` | A reproduction brief: objects as simple forms with sizes in metres, PBR materials, lights (azimuth, elevation, kelvin), camera (focal length, height, tilt) and finish. |
+  | `design` | A page spec: grid, sections in pixels, typography, `#rrggbb` colours, component styles and spacing. |
+  | `chart` | The values as a table. |
+  | `motion` | What changes across several frames in order. This is the default for several images without a question. |
+
+  `region: [x, y, width, height]` cuts that part of one image and enlarges its long side to 1280 px before sending it. The result says how to map positions back to the original. Every result ends with the measured size, main colours, brightness, saturation, edge density and the average colour of each ninth of the image. When no route answers, it gives the measurements and, for one image, its OCR text.
+- **`compare_images`** compares a `candidate` (a render or a rebuilt page) with a `reference`. Both are scaled to the same square, then three things are measured:
+  - a structure score: brightness SSIM over 8-pixel windows;
+  - a colour score: 100 minus the mean channel difference;
+  - their weighted overall score, out of 100.
+
+  It names each ninth of the image that differs: brighter or darker, more or less saturated, a hue shift (named), or a warmer or cooler tint on near-grey surfaces. It also notes a different aspect ratio. A vision route then lists the differences, the most important first, each with a concrete fix in numbers, for the `3d`, `design`, `ui` or `general` focus. The measured `score` is also returned as a structured field, so a loop can stop when it no longer improves.
+
+The `visual-reproduction` skill is registered while a skill registry is mounted. It tells a model how to analyse a website or screen visually, read a video's motion, and rebuild a photo as a photoreal 3D render (Blender's Cycles renderer, real-world sizes, Principled BSDF materials, sRGB-to-linear colour conversion) or a design as a web page. In each case it runs a loop of inspect, build, render, `compare_images` and fix until the score stops improving.
 
 -----
 
@@ -51,6 +86,8 @@ Each description asks for what an agent acting on a screen needs: what the image
 <summary>Implementation internals — click to expand</summary>
 
 The LLM runtime owns the decision: at adapter dispatch, when the exact model's `inputModalities` lacks `image` (or, while a describer is registered, does not declare its input at all), it projects every image to text (`projectImagesForTextModel`) and, when a describer is registered through `ctx.llm.registerImageDescriber()`, uses that describer's text for each distinct attachment. This package registers the describer for the lifetime of its fiber. While it is registered, `ctx.llm.describesImages()` is true and every image admission point accepts images for a text-only route: pasted prompt images, subagent messages, `read_image`, `read_video`, `office_render`, computer-use screenshots, MCP tool images and ACP prompts. A description is one ordinary `ctx.llm.stream()` call to the vision route with the purpose `image-description`, so retries, keys and attribution follow the route's own settings. Descriptions are kept per attachment id (up to 256 in memory), so the same image produces the same text on every later request; a miss or failure is not kept, so the next request tries again. A vision model description is also written to `descriptionDir`, one small JSON file per image named by a hash of its content-addressed attachment id and of the description prompt, written to a temporary file and renamed into place; a restarted host reads it before asking a vision model, and a changed prompt starts a fresh set. Text read with OCR is never written there, so a vision route that becomes available later can replace it. A store that cannot be read or written is reported and only costs a fresh description. An `AsyncLocalStorage` marks the images being described, so a route that turns out to be text-only cannot make a description wait on itself. Discovered routes are forgotten when adapters or models change. The OCR fallback reads the image file the attachment store keeps (`imageHostPath`); on Windows one PowerShell process, started with the first image and stopped after two idle minutes or with the plugin, loads `Windows.Media.Ocr` once and then takes image paths on its standard input as base64 data, never as script text (about 15 ms per image after the first instead of about 380 ms for a new process); a request that takes over 30 seconds replaces that process, and elsewhere it runs `tesseract <file> -`. A missing `tesseract` means no OCR; any other OCR failure is logged and the placeholder stays. Recognized text is bounded to 8000 characters.
+
+The measurements (`src/analysis.ts`) decode with Sharp, flattened on white. The palette works on a copy that fits 160 px: pixels are grouped into 4-bit-per-channel bins, and each bin within a colour distance of 28 of a larger group is merged into it. At most six colours are kept, each over 2% of the image. A comparison scales both images to 96x96. The describer remembers up to 512 images by handle, in memory. A question sent with `inspect_image` or `compare_images` is an `image-description` call too, and is bounded per focus: 1200 to 2400 tokens, 1600 for a comparison.
 
 </details>
 
@@ -117,15 +154,75 @@ No model call: OCR runs locally. The text, with the size line and a region label
 
 OCR of the same file gives the same text, and the result is kept per attachment like a description, so the prefix stays stable across the conversation.
 
+### Image inspected or compared on request
+
+#### What the model sees
+
+`inspect_image` returns one text result:
+- the images it sent, with their handles;
+- for a region, how its positions map to the original;
+- the vision route's answer, labelled with the route and focus;
+- the measurements.
+
+`compare_images` returns, in order:
+- the measured scores;
+- the regions that differ;
+- the vision route's list of differences and fixes;
+- both images' measurements.
+
+##### Inspected region
+
+```markdown
+Images: 1. sha256:5e6f7a8b sha256:5e6f7a8b (region of /work/reference.png)
+Zoomed into 0,0 400x300 of sha256:1a2b3c4d /work/reference.png (1600x1200), enlarged to 1280x960; a position (x, y) in the answer is (0 + x*0.313, 0 + y*0.313) in the original.
+Answer from openrouter/qwen/qwen2.5-vl-72b-instruct (focus 3d):
+1. Scene: a product shot of a ceramic mug on a wooden table, photoreal, 4:3.
+...
+Measured on this computer from the pixels (exact):
+1280x960 px; main colours #f2efe9 48%, #8b5a2b 31%, #2b2b2b 9%.
+Brightness 71%, saturation 22%, detail (edge pixels) 6%.
+Average colour by region: top-left #f3f0ea, top #f1eee8, ...
+```
+
+##### Comparison
+
+```markdown
+Reference: sha256:1a2b3c4d /work/reference.png; candidate: sha256:9c0d1e2f /work/render.png.
+Measured match: overall 82.4/100 (structure 79.0, colour 87.5).
+- bottom: differs 14% (reference #8b5a2b, candidate #a06a3a); candidate is brighter by 7%
+- top-right: differs 9% (reference #f3f0ea, candidate #dfe6f0); candidate is cooler tint
+Differences from openrouter/qwen/qwen2.5-vl-72b-instruct (focus 3d):
+1. The key light is too high: lower it from about 60 to 35 degrees elevation.
+...
+Score: 80
+Reference measured:
+...
+```
+
+#### Token effect
+
+One vision call per tool call, counted on the answering route:
+- up to 2400 tokens for the `3d`, `design` and `text` briefs;
+- 1200 to 1600 for the other focuses;
+- 1600 for a comparison.
+
+The calling model's result is that answer plus a few hundred tokens of measurements. When no route answers, there is no model call and the result holds the measurements only.
+
+#### KV Cache effect
+
+A tool result is ordinary history: it enters once and repeats unchanged in later requests. Zoomed regions are new attachments; a text-only route sees their description only through the tool result.
+
 ## Known Limitations and Deferred Work
 
 <a id="known-limitations-and-deferred-work"></a>
 
-- **OCR gives words and rough positions only** — without a vision model the model learns an image's words and which ninth of the image each line is in, not its pictures, colours, or the state of controls.
+- **Without a vision model only words, positions and colours are known.** OCR gives an image's words and which ninth of the image each line is in. The measurements add the main colours and each region's colour. The pictures themselves, and the state of controls, are not known.
 - **tesseract is optional on Linux and macOS** — without it and without a vision model, images stay placeholders.
 - **Admission does not know whether a description will succeed** — while this plugin is mounted every image is admitted for a text-only route; when no vision route answers and OCR is off or reads nothing useful, the model receives the placeholder or the OCR note instead.
 - **Kept descriptions are never pruned** — each kept description is one small file (usually under 2 KB) in `descriptionDir`; deleting the directory only costs fresh descriptions.
-- **Images only** — video reaches it as keyframes from `read_video`, each described on its own; there is no description of motion between frames.
+- **Motion only on request.** Video reaches this package as keyframes from `read_video`, and each frame is described on its own. A model reads the motion between frames by passing the frames' handles to `inspect_image` (`focus: motion`).
+- **Handles last until a restart.** The images remembered by handle are kept in memory only. After a restart, an image becomes nameable again once a later request describes it again; until then, a model passes its file path.
+- **Measured scores are coarse.** The comparison works at 96x96, so it follows overall shape, colour and light, not fine texture. Use `inspect_image` with `region` to compare small details.
 
 <a id="dev-note"></a>
 ### Dev Note

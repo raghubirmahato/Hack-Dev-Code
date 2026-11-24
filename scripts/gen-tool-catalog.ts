@@ -78,6 +78,7 @@ import TeamService from '@hackdevcode/dsh-agent-team'
 import * as ToolTeam from '@hackdevcode/dsh-tool-agent-team'
 import * as ToolTodo from '@hackdevcode/dsh-tool-todo'
 import * as ToolVideo from '@hackdevcode/dsh-tool-video'
+import * as VisionBridge from '@hackdevcode/dsh-llm-vision-bridge'
 import type PluginManager from '@hackdevcode/dsh-plugin-manager'
 import * as PluginManagerTools from '@hackdevcode/dsh-plugin-manager/tools'
 import type PluginMarket from '@hackdevcode/dsh-plugin-market'
@@ -728,6 +729,20 @@ const TOOL_PACKAGES: ToolPackage[] = [
     },
     note:
       'Not registered without `ctx.attachments`. A text-only route may call it while an image describer is registered (`@hackdevcode/dsh-llm-vision-bridge` in the base bundle): each frame then reaches the model as a description or OCR text. Without FFmpeg on the host every call fails with `VIDEO_DECODER_UNAVAILABLE`.',
+  },
+  {
+    pkg: '@hackdevcode/dsh-llm-vision-bridge',
+    dir: 'llm-vision-bridge',
+    source: 'packages/llm/llm-vision-bridge/src/tools.ts',
+    requires: ['ctx.llm', 'ctx.tools', 'ctx.fs', 'ctx.attachments (registration)', 'ctx.workingDirectory (relative paths)', 'a vision-capable route for answers (execution)'],
+    writes: ['tool/call', 'fs/observed after read presence/absence', 'durable attachments (read files and zoomed regions)', 'tool/result'],
+    async mount(ctx) {
+      await ctx.plugin(LlmRuntime)
+      await ctx.plugin(CatalogAttachmentStore)
+      await ctx.plugin(VisionBridge, { ocr: false, descriptionDir: 'off' })
+    },
+    note:
+      'Registered by the vision bridge (base bundle) while an attachment store and filesystem are mounted. Both tools work on text-only routes: the answer comes from the configured or a discovered vision route, or the calling route when it accepts images, and the colours, regions and match scores are measured from the pixels on the host, so they are returned even when no vision route answers. A `sha256:` handle names an image the vision bridge has seen since the host started. The package also registers the `visual-reproduction` skill.',
   },
   {
     pkg: '@hackdevcode/dsh-tool-working-directory',

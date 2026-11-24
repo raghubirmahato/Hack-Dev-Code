@@ -4,7 +4,7 @@
  */
 import { AsyncLocalStorage } from 'node:async_hooks'
 import type { ImageAttachmentRef } from '@hackdevcode/dsh-attachment'
-import type { ImageDescriber, ImageDescriptionRequest, LlmRuntime } from '@hackdevcode/dsh-llm'
+import type { ContentBlock, ImageDescriber, ImageDescriptionRequest, LlmRuntime } from '@hackdevcode/dsh-llm'
 import type { DescriptionStore } from './store.ts'
 
 /**
@@ -12,15 +12,36 @@ import type { DescriptionStore } from './store.ts'
  * controls and their state, and anything that signals an error, without guessing.
  */
 export const DESCRIPTION_PROMPT = [
-  'Describe this image for an assistant that cannot see it and must act on it.',
-  '1. One line: what it is (a screenshot of which app or page, a photo, a diagram, a chart, a document).',
+  'Describe this {width}x{height} px image for an assistant that cannot see it and must act on it or recreate it.',
+  '1. One line: what it is (a screenshot of which app or web page, a photo, a render, artwork, a diagram, a chart, a document).',
   '2. All readable text, verbatim, in reading order; keep labels, numbers, code and error messages exact.',
-  '3. Layout: the main regions and where things are (top-left, centre, bottom-right).',
-  '4. Interactive elements with their labels and state: buttons, fields and their contents, checkboxes, tabs,',
-  '   selected items, dialogs and menus that are open.',
-  '5. Anything notable: errors, warnings, highlights, progress, charts and their values.',
+  '3. Layout: the main regions and where things are, with approximate pixel positions (x, y from the top-left).',
+  '4. For a screen: interactive elements with their labels, state and approximate centre in pixels: buttons, fields',
+  '   and their contents, checkboxes, tabs, selected items, dialogs and menus that are open.',
+  '5. For a photo, render or artwork: each subject with its shape, size in the frame, colours, materials and textures;',
+  '   the lighting (direction, softness, colour); the camera (angle, height, distance, lens, depth of field); the background.',
+  '6. Anything notable: errors, warnings, highlights, progress, charts and their values.',
   'Be factual and specific. Say "unreadable" rather than guessing. No preamble.',
 ].join('\n')
+
+/**
+ * The description prompt for one image, with its size filled in so the positions it asks for are in that image's
+ * pixels.
+ * @param image - the image to describe.
+ * @returns the prompt.
+ */
+export function descriptionPrompt(image: Pick<ImageAttachmentRef, 'width' | 'height'>): string {
+  return DESCRIPTION_PROMPT.replace('{width}', String(image.width)).replace('{height}', String(image.height))
+}
+
+/**
+ * A short handle a model can name an image by.
+ * @param image - the image.
+ * @returns `sha256:` and the first eight hex digits of its attachment id, as text-only placeholders show it.
+ */
+export function imageHandle(image: Pick<ImageAttachmentRef, 'attachmentId'>): string {
+  return String(image.attachmentId).slice(0, 'sha256:'.length + 8)
+}
 
 /** What a text-only model is told before text read locally from an image. */
 export const OCR_INTRO = 'No vision model could describe this image, so its text was read on this computer with OCR. '
@@ -35,6 +56,8 @@ export interface LocalReader {
   imagePath(image: ImageAttachmentRef): string | undefined
   /** The recognized text, an empty string for none, or undefined when this machine has no OCR. */
   readText(path: string, signal?: AbortSignal): Promise<string | undefined>
+  /** The image's main colours measured from its pixels, as one line, or undefined when they cannot be measured. */
+  measure?(path: string): Promise<string | undefined>
 }
 
 /** What the describer reads from the configuration; it reads it again for every image. */
@@ -57,10 +80,33 @@ const MAX_ROUTES_PER_IMAGE = 3
 /** Most descriptions kept; the oldest is dropped beyond this. */
 const MAX_CACHED_DESCRIPTIONS = 256
 
+/** Most images remembered by handle for {@link VisionDescriber.lookup}. */
+const MAX_REMEMBERED_IMAGES = 512
+
 /** A provider route and exact model. */
 export interface VisionRoute {
   readonly provider: string
   readonly model: string
+}
+
+/** A vision model's answer and the route that gave it. */
+export interface VisionAnswer {
+  readonly text: string
+  readonly route: VisionRoute
+}
+
+/** One question to a vision model about one or more images. */
+export interface VisionQuestion {
+  /** The images, in the order the prompt refers to them. */
+  readonly images: readonly ImageAttachmentRef[]
+  /** The prompt sent before the images. */
+  readonly prompt: string
+  /** Most tokens the answer may use; the configured description limit by default. */
+  readonly maxTokens?: number
+  /** The calling route, so a text-only caller is not asked to look at its own images. */
+  readonly caller: ImageDescriptionRequest
+  /** A route tried first, such as the caller's own when it accepts images. */
+  readonly preferred?: VisionRoute
 }
 
 /** A description and where it came from. */
@@ -79,6 +125,8 @@ export class VisionDescriber implements ImageDescriber {
   private routes: Promise<VisionRoute[]> | undefined
   /** The images whose description is being produced in this async context, so a nested request never loops. */
   private readonly describing = new AsyncLocalStorage<ReadonlySet<string>>()
+  /** Images seen by this describer, by handle, so a text-only model can ask about one again. */
+  private readonly seen = new Map<string, ImageAttachmentRef>()
 
   /**
    * @param llm - the LLM runtime that serves the vision calls.
@@ -100,8 +148,71 @@ export class VisionDescriber implements ImageDescriber {
     this.routes = undefined
   }
 
+  /**
+   * Keep an image so it can be found again by its handle.
+   * @param image - an image a model has been shown.
+   */
+  remember(image: ImageAttachmentRef): void {
+    const handle = imageHandle(image)
+    this.seen.delete(handle)
+    this.seen.set(handle, image)
+    if (this.seen.size > MAX_REMEMBERED_IMAGES) {
+      const oldest = this.seen.keys().next().value
+      if (oldest !== undefined) this.seen.delete(oldest)
+    }
+  }
+
+  /**
+   * Find an image this describer has seen by its handle or full attachment id.
+   * @param handle - `sha256:` and at least eight hex digits.
+   * @returns the image, or undefined when it has not been seen since this host started.
+   */
+  lookup(handle: string): ImageAttachmentRef | undefined {
+    const normalized = handle.trim().toLowerCase()
+    if (!/^sha256:[0-9a-f]{8,64}$/u.test(normalized)) return undefined
+    const image = this.seen.get(normalized.slice(0, 'sha256:'.length + 8))
+    return image !== undefined && String(image.attachmentId).startsWith(normalized) ? image : undefined
+  }
+
+  /**
+   * Ask a vision model a question about images: the preferred route first, then the configured and discovered ones.
+   * @param question - the images, the prompt and the calling route.
+   * @returns the first non-empty answer, or undefined when no route answered.
+   * @throws the signal's reason when the call is cancelled.
+   */
+  async ask(question: VisionQuestion): Promise<VisionAnswer | undefined> {
+    const signal = question.caller.signal
+    for (const image of question.images) this.remember(image)
+    const { preferred } = question
+    const candidates = await this.candidates(question.caller)
+    const routes = preferred === undefined
+      ? candidates
+      : [preferred, ...candidates.filter(route => route.provider !== preferred.provider || route.model !== preferred.model)]
+    const keys = question.images.map(image => String(image.attachmentId))
+    const content: ContentBlock[] = [{ type: 'text', text: question.prompt }]
+    for (const [index, image] of question.images.entries()) {
+      if (question.images.length > 1) content.push({ type: 'text', text: `Image ${index + 1}:` })
+      content.push({ type: 'image', attachment: image })
+    }
+    for (const route of routes.slice(0, MAX_ROUTES_PER_IMAGE)) {
+      signal?.throwIfAborted()
+      try {
+        // Like a description, the question must not wait on a description of its own images.
+        const nested = new Set([...this.describing.getStore() ?? [], ...keys])
+        const text = await this.describing.run(nested, () =>
+          this.streamText(route, content, question.maxTokens ?? this.config.maxTokens, signal))
+        if (text !== '') return { text, route }
+      } catch (error) {
+        if (signal?.aborted === true) throw error
+        this.warn(`vision bridge: ${route.provider}/${route.model} could not answer about an image: ${error instanceof Error ? error.message : String(error)}`)
+      }
+    }
+    return undefined
+  }
+
   describe(image: ImageAttachmentRef, request: ImageDescriptionRequest): Promise<string | undefined> {
     const key = String(image.attachmentId)
+    this.remember(image)
     // A vision call that came back to the runtime as text-only must not wait on its own description.
     if (this.describing.getStore()?.has(key) === true) return Promise.resolve(undefined)
     const cached = this.cache.get(key)
@@ -152,7 +263,7 @@ export class VisionDescriber implements ImageDescriber {
         const nested = new Set(this.describing.getStore() ?? [])
         nested.add(key)
         const text = await this.describing.run(nested, () => this.describeWith(route, image, request.signal))
-        if (text !== '') return { text, fromVision: true }
+        if (text !== '') return { text: await this.withPalette(image, text), fromVision: true }
       } catch (error) {
         if (request.signal?.aborted === true) throw error
         this.warn(`vision bridge: ${route.provider}/${route.model} could not describe an image: ${error instanceof Error ? error.message : String(error)}`)
@@ -169,11 +280,25 @@ export class VisionDescriber implements ImageDescriber {
     try {
       const text = await this.local.readText(path, signal)
       if (text === undefined) return undefined
-      return text === '' ? OCR_EMPTY : `${OCR_INTRO}\n${text}`
+      return await this.withPalette(image, text === '' ? OCR_EMPTY : `${OCR_INTRO}\n${text}`)
     } catch (error) {
       if (signal?.aborted === true) throw error
       this.warn(`vision bridge: local OCR could not read an image: ${error instanceof Error ? error.message : String(error)}`)
       return undefined
+    }
+  }
+
+  /** The text followed by the image's measured main colours, when they can be measured. */
+  private async withPalette(image: ImageAttachmentRef, text: string): Promise<string> {
+    const path = this.local?.imagePath(image)
+    if (path === undefined || this.local?.measure === undefined) return text
+    try {
+      const line = await this.local.measure(path)
+      return line === undefined || line === '' ? text : `${text}\n${line}`
+    } catch (error) {
+      // The colours only add to the description; without them it is still complete.
+      this.warn(`vision bridge: the colours of an image could not be measured: ${error instanceof Error ? error.message : String(error)}`)
+      return text
     }
   }
 
@@ -209,14 +334,19 @@ export class VisionDescriber implements ImageDescriber {
     return routes
   }
 
-  private async describeWith(route: VisionRoute, image: ImageAttachmentRef, signal?: AbortSignal): Promise<string> {
+  private describeWith(route: VisionRoute, image: ImageAttachmentRef, signal?: AbortSignal): Promise<string> {
+    const content: ContentBlock[] = [{ type: 'text', text: descriptionPrompt(image) }, { type: 'image', attachment: image }]
+    return this.streamText(route, content, this.config.maxTokens, signal)
+  }
+
+  private async streamText(route: VisionRoute, content: ContentBlock[], maxTokens: number, signal?: AbortSignal): Promise<string> {
     let text = ''
     for await (const chunk of this.llm.stream({
       provider: route.provider,
       model: route.model,
       purpose: 'image-description',
-      maxTokens: this.config.maxTokens,
-      messages: [{ role: 'user', content: [{ type: 'text', text: DESCRIPTION_PROMPT }, { type: 'image', attachment: image }] }],
+      maxTokens,
+      messages: [{ role: 'user', content }],
       ...signal === undefined ? {} : { signal },
     })) {
       if (chunk.type === 'text-delta') text += chunk.text

@@ -2549,7 +2549,7 @@ export type Config = Readonly<Record<string, never>>
 
 - `inject`: `llm`
 - `refs`: `Volatile` (`@hackdevcode/cordis`)
-- `source`: [`packages/llm/llm-vision-bridge/src/index.ts:32`](../packages/llm/llm-vision-bridge/src/index.ts)
+- `source`: [`packages/llm/llm-vision-bridge/src/index.ts:42`](../packages/llm/llm-vision-bridge/src/index.ts)
 
 ```ts config-catalog
 /**

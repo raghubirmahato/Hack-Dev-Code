@@ -105,6 +105,15 @@ hackdev --profile headless "Review the changes on this branch"
 
 Hack Dev Code is tuned to work well with smaller and free models: tools return text that a model without vision can act on (numbered controls and OCR coordinates instead of guesses), tool groups load on demand to keep requests small, and the agent is reminded to finish open to-do items before it stops.
 
+**Images and video for models without vision.** When the chosen model accepts text only, any vision model you have configured describes each image, screenshot and video frame for it. A description covers the text, the layout with pixel positions, and the controls. For a photo or render it covers the subjects, materials, lighting and camera. It also lists the main colours, measured from the pixels. The model can look again whenever it needs more:
+
+- **`inspect_image`** asks a vision model a specific question about images. It takes files, or the `sha256:` handle of an image already shown.
+  - It can zoom into a region.
+  - Its presets give a 3D reproduction brief, a web-page design spec, clickable elements with their positions, a transcription, chart values, or what changes across several video frames.
+- **`compare_images`** scores a render or a rebuilt page against a reference and lists the fixes.
+
+Both tools also report colours and match scores measured on your computer, so they still give exact numbers when no vision model answers. The bundled `visual-reproduction` skill guides a model through the loop of inspect, build (a Blender script, HTML/CSS), render, compare and fix.
+
 ---
 
 ## Desktop and browser control

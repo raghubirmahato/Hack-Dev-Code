@@ -158,7 +158,9 @@ describe.runIf(hasFfmpeg)('real Loader composition', () => {
     expect(frameLabels).toEqual(['Frame 1 at 0:00.0', 'Frame 2 at 0:03.0', 'Frame 3 at 0:06.0'])
     const described = texts.filter(text => text.includes('described for this text-only model'))
     expect(described).toHaveLength(3)
-    const [header, description, footer] = described[0]?.split('\n') ?? []
+    const [header, description, colours, footer] = described[0]?.split('\n') ?? []
+    // The vision bridge adds the colours it measured from the frame's pixels.
+    expect(colours).toMatch(/^Measured main colours: #[0-9a-f]{6} \d+%/u)
     expect(header).toMatch(/^\[image sha256:[0-9a-f]{8}, 320x240, described for this text-only model\]$/u)
     expect(description).toMatch(/^A solid colour fills the frame \(description \d\)\.$/u)
     expect(footer).toBe('[end of image description]')

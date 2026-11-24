@@ -5,7 +5,7 @@ import { brandString } from '@hackdevcode/dsh-brand'
 import LlmRuntime, { createUserMessage, LlmAdapter } from '@hackdevcode/dsh-llm'
 import type { GenerateOptions, LlmModelInfo, LlmResolvedModelInfo, StreamChunk } from '@hackdevcode/dsh-llm'
 import * as VisionBridge from '../src/index.ts'
-import { DESCRIPTION_PROMPT, VisionDescriber, type DescriberSettings } from '../src/describer.ts'
+import { DESCRIPTION_PROMPT, descriptionPrompt, imageHandle, VisionDescriber, type DescriberSettings } from '../src/describer.ts'
 
 const image = (letter: string): ImageAttachmentRef => ({
   attachmentId: brandString<AttachmentId>(`sha256:${letter.repeat(64)}`),
@@ -55,7 +55,8 @@ describe('VisionDescriber', () => {
     expect(await describer.describe(image('a'), textOnly)).toBe('A settings dialog with an OK button.')
     expect(calls).toHaveLength(1)
     expect(calls[0]).toMatchObject({ provider: 'vision', model: 'vl-1', purpose: 'image-description', maxTokens: 900 })
-    expect(calls[0]?.messages[0]?.content).toEqual([{ type: 'text', text: DESCRIPTION_PROMPT }, { type: 'image', attachment: image('a') }])
+    expect(calls[0]?.messages[0]?.content).toEqual([{ type: 'text', text: descriptionPrompt(image('a')) }, { type: 'image', attachment: image('a') }])
+    expect(descriptionPrompt(image('a'))).toBe(DESCRIPTION_PROMPT.replace('{width}x{height}', '800x600'))
   })
 
   it('keeps one description per image, so later requests repeat the same text', async () => {
@@ -182,5 +183,54 @@ describe('vision bridge plugin', () => {
 
     await fiber.dispose()
     expect((await ask())?.[1]).toEqual({ type: 'text', text: '[image omitted because this model accepts text only; attachment sha256:cccccccc]' })
+  })
+})
+
+describe('VisionDescriber questions and handles', () => {
+  it('finds an image it described by its handle or full id, and nothing else', async () => {
+    const { llm } = fakeLlm({ 'vision/vl-1': textReply('A photo.') })
+    const describer = new VisionDescriber(llm, config({ provider: 'vision', model: 'vl-1' }))
+    await describer.describe(image('a'), textOnly)
+    expect(imageHandle(image('a'))).toBe('sha256:aaaaaaaa')
+    expect(describer.lookup('SHA256:AAAAAAAA')).toEqual(image('a'))
+    expect(describer.lookup(String(image('a').attachmentId))).toEqual(image('a'))
+    expect(describer.lookup('sha256:aaaaaaaab')).toBeUndefined()
+    expect(describer.lookup('sha256:bbbbbbbb')).toBeUndefined()
+    expect(describer.lookup('a.png')).toBeUndefined()
+  })
+
+  it('asks the preferred route first with every image labelled, then falls back', async () => {
+    const { llm, calls } = fakeLlm({ 'vision/vl-1': textReply('Frames show a ball rolling right.') })
+    const describer = new VisionDescriber(llm, config({ provider: 'vision', model: 'vl-1', autoSelect: false }))
+    const answer = await describer.ask({
+      images: [image('a'), image('b')], prompt: 'What moves?', maxTokens: 321, caller: textOnly,
+      preferred: { provider: 'caller', model: 'own-vl' },
+    })
+    expect(answer).toEqual({ text: 'Frames show a ball rolling right.', route: { provider: 'vision', model: 'vl-1' } })
+    expect(calls.map(call => `${call.provider}/${call.model}`)).toEqual(['caller/own-vl', 'vision/vl-1'])
+    expect(calls[1]?.maxTokens).toBe(321)
+    expect(calls[1]?.messages[0]?.content).toEqual([
+      { type: 'text', text: 'What moves?' },
+      { type: 'text', text: 'Image 1:' }, { type: 'image', attachment: image('a') },
+      { type: 'text', text: 'Image 2:' }, { type: 'image', attachment: image('b') },
+    ])
+    // Asked images can be named by handle afterwards.
+    expect(describer.lookup('sha256:bbbbbbbb')).toEqual(image('b'))
+    const down = new VisionDescriber(llm, config({ provider: 'down', model: 'vl-0', autoSelect: false }))
+    expect(await down.ask({ images: [image('c')], prompt: 'x', caller: textOnly })).toBeUndefined()
+  })
+
+  it('adds the measured colours to a description, and leaves them out when measuring fails', async () => {
+    const { llm } = fakeLlm({ 'vision/vl-1': textReply('A red square.') })
+    const warnings: string[] = []
+    const measure = (path: string): Promise<string | undefined> => path === 'broken'
+      ? Promise.reject(new Error('cannot decode'))
+      : Promise.resolve('Measured main colours: #ff0000 100%.')
+    const reader = (path: string) => ({ imagePath: () => path, readText: () => Promise.resolve(''), measure })
+    const measured = new VisionDescriber(llm, config({ provider: 'vision', model: 'vl-1' }), undefined, reader('a.png'))
+    expect(await measured.describe(image('a'), textOnly)).toBe('A red square.\nMeasured main colours: #ff0000 100%.')
+    const broken = new VisionDescriber(llm, config({ provider: 'vision', model: 'vl-1' }), message => warnings.push(message), reader('broken'))
+    expect(await broken.describe(image('a'), textOnly)).toBe('A red square.')
+    expect(warnings).toEqual(['vision bridge: the colours of an image could not be measured: cannot decode'])
   })
 })
