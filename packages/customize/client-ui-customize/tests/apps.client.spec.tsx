@@ -448,6 +448,26 @@ describe('App Control agent builds', () => {
     expect(await screen.findByText(t('appImproveNote', { name: 'Snapper' }))).toBeTruthy()
   })
 
+  it('shows a queued build without Update or a session, and lists recent problems under details', async () => {
+    const rows: AppRow[] = [
+      { ...BASE_APP, id: 'q', title: 'Queued', key: 'q', build: { state: 'queued', kind: 'build', sessionId: '', note: '' } },
+      {
+        ...BASE_APP, id: 'p', title: 'Problems', key: 'p', recipes: 3, issues: 2,
+        recentIssues: [{ at: 't1', tool: 'do_open', error: 'no window appeared' }, { at: 't2', tool: '', error: 'no export operation' }],
+      },
+    ]
+    mount({ rows })
+    await screen.findByText('Calculator')
+    const queued = card('Queued')
+    expect(within(queued).getByText(en.appBuildQueued)).toBeTruthy()
+    expect(within(queued).queryByRole('button', { name: en.appUpdate })).toBeNull()
+    expect(within(queued).queryByRole('button', { name: en.appOpenSession })).toBeNull()
+    const problems = card('Problems')
+    fireEvent.click(within(problems).getByRole('button', { name: en.appDetailsShow }))
+    expect(within(problems).getByText('Problem with do_open: no window appeared')).toBeTruthy()
+    expect(within(problems).getByText(`Problem with ${en.appIssueReported}: no export operation`)).toBeTruthy()
+  })
+
   it('offers Update for an app whose tools were never built, but not for one that needs reconnecting', async () => {
     mount({ rows: [EXCEL, BARE] })
     await screen.findByText('Calculator')

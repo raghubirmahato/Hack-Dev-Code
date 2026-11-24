@@ -289,7 +289,7 @@ pnpm run start:web                # Web UI at http://127.0.0.1:3080
 node apps/cli/lib/bin.js "..."    # CLI
 ```
 
-`pnpm run start:web` runs `pnpm run build:artifacts` first when the artifacts are missing, incomplete, or built at another commit (after a `git pull`), so the first start takes several minutes; later starts take seconds. `--skip-build` starts without that check. Changes you have not committed are not detected: after editing sources, run `pnpm run build:artifacts` or use `pnpm run dev:web`, which rebuilds as you edit. Outside a git checkout the build is stamped as commit `0000000`; set `DSH_CLIENT_COMMIT_HASH=abcdef1` to stamp another.
+`pnpm run start:web` runs `pnpm run build:artifacts` first when the artifacts are missing, incomplete, or built at another commit (after a `git pull` that changed more than documentation), so the first start takes several minutes; later starts take seconds. `--skip-build` starts without that check. Changes you have not committed are not detected: after editing sources, run `pnpm run build:artifacts` or use `pnpm run dev:web`, which rebuilds as you edit. Outside a git checkout the build is stamped as commit `0000000`; set `DSH_CLIENT_COMMIT_HASH=abcdef1` to stamp another.
 
 Package the desktop app:
 

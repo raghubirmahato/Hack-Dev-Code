@@ -4,7 +4,7 @@ import * as NativeToolExecutor from '@hackdevcode/dsh-tool-executor-native'
 import ToolRuntime from '@hackdevcode/dsh-tools'
 import SystemPrompt from '@hackdevcode/dsh-system-prompt'
 import type { IncomingMessage, ServerResponse } from 'node:http'
-import { mkdtemp, readFile, rm, stat } from 'node:fs/promises'
+import { mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import SkillRegistry from '@hackdevcode/dsh-skill'
@@ -126,6 +126,8 @@ describe('the mcpDirectory service', () => {
     builder?: boolean
     /** Milliseconds before connected apps are checked for updates; off when unset. */
     checkDelay?: number
+    /** Most builder sessions at once. */
+    maxBuilders?: number
     /** The browser website sessions find; none when null. */
     browser?: SiteBrowser | null
     skills?: boolean
@@ -216,6 +218,7 @@ describe('the mcpDirectory service', () => {
           appLister: () => Promise.resolve(start.installed ?? []),
           appCheckDelayMs: start.checkDelay ?? 0,
           appCheckIntervalMs: start.checkDelay,
+          appMaxBuilders: start.maxBuilders,
           authRunner: fakeRunner,
           home,
           browserFinder: () => start.browser === null ? undefined : start.browser ?? { path: '/opt/chrome', channel: 'chrome' },
@@ -542,22 +545,85 @@ describe('the mcpDirectory service', () => {
       expect((await run({ action: 'issues', app: id })).text).toBe('No problems are recorded for node-test.')
     }, 180_000)
 
-    it('reminds a builder that stops without saving once, then marks the build failed', async () => {
-      const { ctx, control, builder } = await mount({ builder: true, installed: [cliApp] })
+    it('reminds a builder once before its turn ends, and fails it when it goes idle, errors or closes without saving', async () => {
+      const { ctx, control, builder } = await mount({ builder: true, installed: [cliApp, { ...cliApp, key: 'two', name: 'Two' }, { ...cliApp, key: 'three', name: 'Three' }] })
+      const bus = ctx as unknown as { serial(name: string, payload: unknown): Promise<void>; emit(name: string, payload: unknown): void }
       const { id } = await control.connectApp({ key: 'node-test' })
       const agent = builder.agents[0]!
-      const stop = () => (ctx as unknown as { serial(name: string, payload: unknown): Promise<void> })
-        .serial('agent/turn-stopping', { agent, turn: 1, signal: new AbortController().signal })
-      // Another session ending its turn is not a builder.
-      await (ctx as unknown as { serial(name: string, payload: unknown): Promise<void> })
-        .serial('agent/turn-stopping', { agent: { session: { id: 'other' } }, turn: 1, signal: new AbortController().signal })
+      const stop = () => bus.serial('agent/turn-stopping', { agent, turn: 1, signal: new AbortController().signal })
+      // Another session ending its turn or going idle is not a builder.
+      await bus.serial('agent/turn-stopping', { agent: { session: { id: 'other' } }, turn: 1, signal: new AbortController().signal })
+      bus.emit('agent/status', { agent: { session: { id: 'other' } }, status: 'idle' })
+      await stop()
       await stop()
       expect(builder.steers).toEqual([expect.stringContaining('You have not saved the recipes and guide yet.') as string])
-      await stop()
+      // Running is not the end; idle without a save is.
+      bus.emit('agent/status', { agent, status: 'running' })
+      expect((await control.apps())[0]?.build?.state).toBe('building')
+      bus.emit('agent/status', { agent, status: 'idle' })
       expect((await control.apps())[0]?.build).toMatchObject({ state: 'failed', note: expect.stringContaining('ended without saving') as string })
-      // Update starts a new builder after a failed one.
+
+      // A model error is the reason given when the session then goes idle.
       expect(await control.improveApp(id)).toEqual({ sessionId: 'builder-2' })
+      const second = builder.agents[1]!
+      bus.emit('agent/error', { agent: second, turn: 1, step: 1, error: new Error('no API key for provider route') })
+      bus.emit('agent/status', { agent: second, status: 'idle' })
+      expect((await control.apps())[0]?.build?.note).toBe('the builder session failed: no API key for provider route')
+
+      // A closed session fails its build too.
+      const { id: two } = await control.connectApp({ key: 'two' })
+      bus.emit('agent/disposed', { agent: builder.agents[2]! })
+      expect((await control.apps()).find(row => row.id === two)?.build).toMatchObject({ state: 'failed', note: 'the builder session was closed before it saved the tools' })
       await control.removeApp(id)
+    }, 180_000)
+
+    it('queues builders beyond the limit and starts the next one when a build ends', async () => {
+      const apps = ['one', 'two', 'three'].map(key => ({ ...cliApp, key, name: key.toUpperCase() }))
+      const { ctx, control, builder } = await mount({ builder: true, installed: apps, maxBuilders: 1 })
+      const bus = ctx as unknown as { emit(name: string, payload: unknown): void }
+      const { id: one } = await control.connectApp({ key: 'one' })
+      const { id: two } = await control.connectApp({ key: 'two' })
+      const { id: three } = await control.connectApp({ key: 'three' })
+      const state = async (id: string) => (await control.apps()).find(row => row.id === id)?.build
+      expect(await state(two)).toEqual({ state: 'queued', kind: 'build', sessionId: '', note: '' })
+      expect(builder.prompts).toHaveLength(1)
+      // Asking again while queued returns the queued build.
+      expect(await control.improveApp(two)).toEqual({ sessionId: '' })
+      expect((await tool(ctx)({ action: 'build', app: three })).text).toContain('is queued behind other app builds')
+      await tool(ctx)({ action: 'save', app: one, recipes: [recipe] })
+      await vi.waitFor(() => { expect(builder.prompts).toHaveLength(2) })
+      expect(builder.prompts[1]).toContain('Build the complete set of tools and the skill for TWO')
+      expect((await state(two))?.state).toBe('building')
+      expect((await state(three))?.state).toBe('queued')
+      // A queued app that is disconnected leaves the queue.
+      await control.removeApp(three)
+      bus.emit('agent/status', { agent: builder.agents[1]!, status: 'idle' })
+      expect((await state(two))?.state).toBe('failed')
+      expect(builder.prompts).toHaveLength(2)
+    }, 180_000)
+
+    it('stops waiting on connect when the caller is cancelled', async () => {
+      const { ctx, builder } = await mount({ builder: true, installed: [cliApp] })
+      const controller = new AbortController()
+      const call = executeToolFixture(ctx, {
+        name: 'app_control', callId: ToolCallId('c1'), arguments: { action: 'connect', app: 'node-test' }, signal: controller.signal,
+      })
+      await vi.waitFor(() => { expect(builder.prompts).toHaveLength(1) }, { timeout: 120_000 })
+      controller.abort()
+      const result = await call
+      expect(result.content.map(block => block.type === 'text' ? block.text : '').join('')).not.toContain('after 40 minutes')
+    }, 180_000)
+
+    it('lists the newest problems with an app\'s tools', async () => {
+      const { control, home } = await mount({ installed: [cliApp] })
+      const { id } = await control.connectApp({ key: 'node-test', build: false })
+      const lines = Array.from({ length: 7 }, (_, index) => JSON.stringify({
+        at: `t${String(index)}`, kind: 'error', tool: 'do_x', args: '{}', error: `boom ${String(index)}\nstack`, appVersion: '',
+      }))
+      await writeFile(join(home, 'app-control', id, 'issues.jsonl'), `${lines.join('\n')}\nnot json\n`)
+      const [row] = await control.apps()
+      expect(row?.issues).toBe(7)
+      expect(row?.recentIssues).toEqual([2, 3, 4, 5, 6].map(index => ({ at: `t${String(index)}`, tool: 'do_x', error: `boom ${String(index)}` })))
     }, 180_000)
 
     it('waits on connect until the builder saves, and does not wait inside a builder', async () => {

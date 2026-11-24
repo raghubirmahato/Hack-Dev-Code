@@ -180,10 +180,12 @@ function ConnectedAppCard({
   const [detailsOpen, setDetailsOpen] = useState(false)
   const build = app.build
   const building = build?.state === 'building'
+  const queued = build?.state === 'queued'
   const modeKey = app.mode === undefined ? undefined : MODE_LABELS[app.mode]
   const issues = app.issues ?? 0
+  const recentIssues = app.recentIssues ?? []
   // An agent should look at the app's tools: reported problems, a newer app version, a builder that stopped, or none built yet.
-  const needsUpdate = !building && (issues > 0 || app.updatedTo !== undefined || build?.state === 'failed'
+  const needsUpdate = !building && !queued && (issues > 0 || app.updatedTo !== undefined || build?.state === 'failed'
     || (app.recipes === undefined && build === undefined && app.note === ''))
   const checking = isCheckingApp(app, pending)
   const errorNote = app.note !== '' && app.note !== 'being checked' ? app.note : ''
@@ -194,7 +196,7 @@ function ConnectedAppCard({
   const failedChecks = app.checks.filter(check => !check.ok)
   const passingDetails = app.checks.filter(check => check.ok && check.detail !== '')
   const probeNotes = app.probeNotes ?? []
-  const hasDetails = passingDetails.length > 0 || probeNotes.length > 0
+  const hasDetails = passingDetails.length > 0 || probeNotes.length > 0 || recentIssues.length > 0
   const busy = pending !== undefined
 
   return (
@@ -256,12 +258,19 @@ function ConnectedAppCard({
               <StateDot state="ongoing" size={12} />
               {t(BUILDING_LABELS[build.kind] ?? 'appBuildingBuild')}
             </span>
+          ) : queued ? (
+            <span role="status" className={css.inlineStatus}>
+              <StateDot state="idle" size={12} />
+              {t('appBuildQueued')}
+            </span>
           ) : (
             <span className={css.warning}>{t('appBuildFailed', { note: build.note })}</span>
           )}
-          <Button variant="ghost" size="sm" onClick={() => { onOpenSession(build.sessionId) }}>
-            {t('appOpenSession')}
-          </Button>
+          {build.sessionId !== '' && (
+            <Button variant="ghost" size="sm" onClick={() => { onOpenSession(build.sessionId) }}>
+              {t('appOpenSession')}
+            </Button>
+          )}
         </div>
       )}
       {app.executable !== '' && <code className={css.code}>{app.executable}</code>}
@@ -290,6 +299,11 @@ function ConnectedAppCard({
           ))}
           {probeNotes.map((note, index) => (
             <li key={`note-${index}`}>{note}</li>
+          ))}
+          {recentIssues.map(issue => (
+            <li key={`issue-${issue.at}-${issue.tool}`} className={css.warning}>
+              {t('appIssueLine', { tool: issue.tool === '' ? t('appIssueReported') : issue.tool, error: issue.error })}
+            </li>
           ))}
         </ul>
       )}

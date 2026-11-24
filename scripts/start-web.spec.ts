@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { ClientBuildRecord } from './client-build-environment.ts'
-import { buildReason, parseStartArguments } from './start-web.ts'
+import { buildReason, isDocumentation, parseStartArguments } from './start-web.ts'
 
 function record(commit: string | undefined): () => ClientBuildRecord {
   return () => ({
@@ -18,6 +18,17 @@ describe('start:web build check', () => {
 
   it('builds when the artifacts were built at another commit', () => {
     expect(buildReason(record('abc1234'), () => 'def5678')).toBe('the artifacts were built at commit abc1234 and this checkout is at def5678')
+  })
+
+  it('skips the build when only documentation changed since the built commit', () => {
+    const docs = () => ['README.md', 'docs/tool-catalog.md', '.github/workflows/ci.yml', '.agents/notes/a.txt']
+    expect(buildReason(record('abc1234'), () => 'def5678', docs)).toBeUndefined()
+    const source = () => ['README.md', 'packages/mcp/mcp-directory/src/index.ts']
+    expect(buildReason(record('abc1234'), () => 'def5678', source)).toContain('built at commit abc1234')
+    // When Git cannot compare the commits, the build runs.
+    expect(buildReason(record('abc1234'), () => 'def5678', () => undefined)).toContain('built at commit abc1234')
+    expect(isDocumentation('packages/x/README.md')).toBe(true)
+    expect(isDocumentation('docsite/index.ts')).toBe(false)
   })
 
   it('starts at once when the last complete build is of this commit, or no commit can be compared', () => {

@@ -210,6 +210,8 @@ export interface CustomizeApp {
   guide?: boolean
   /** Problems agents hit with its tools since they were last built or fixed. */
   issues?: number
+  /** The newest of those problems, oldest first: when, which tool, and the first line of what went wrong. */
+  recentIssues?: { at: string; tool: string; error: string }[]
   /** The agent session building, fixing or re-checking its tools, or the last one that failed. */
   build?: CustomizeAppBuild
   /** The version now installed, when it differs from the one its tools were made for. */
@@ -218,11 +220,11 @@ export interface CustomizeApp {
 
 /** An App Control builder session working on one app. */
 export interface CustomizeAppBuild {
-  /** `building` while it works; `failed` when it ended without saving. */
+  /** `queued` while other app builds use the allowed slots; `building` while it works; `failed` when it ended without saving. */
   state: string
   /** `build` (first build), `improve` (fix reported problems) or `update` (re-check after the app was updated). */
   kind: string
-  /** The session, which the person can open. */
+  /** The session, which the person can open; empty while queued. */
   sessionId: string
   /** Why it failed; empty while building. */
   note: string

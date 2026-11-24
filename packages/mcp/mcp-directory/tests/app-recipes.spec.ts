@@ -119,6 +119,10 @@ describe('builderPrompt', () => {
     expect(build).toContain('No recipes are saved yet.')
     expect(build).toContain('Start the app with launch')
     expect(build).toContain('program /usr/bin/app')
+    // On Linux the brief steers a window builder away from keys and type, which GNOME Wayland holds for a prompt.
+    expect(build).toContain('On Linux prefer ui_act')
+    expect(builderPrompt({ kind: 'build', id: 'app', title: 'App', profile: { ...profile, platform: 'win32' }, dir: '/d', sandbox: '/s' }))
+      .not.toContain('On Linux prefer ui_act')
     const improve = builderPrompt({
       kind: 'improve', id: 'app', title: 'App', profile: { ...profile, mode: 'cli', app: { ...profile.app, executable: '/usr/bin/app' } }, dir: '/d', sandbox: '/d/sandbox', recipes,
       issues: [{ at: 't', kind: 'error', tool: 'do_open', args: '{"x":1}', error: 'line 1\nline 2', appVersion: '2.0' }, { at: 't2', kind: 'reported', tool: '', args: '{}', error: 'missing export', appVersion: '' }],

@@ -177,6 +177,8 @@ export interface Config {
    * (each check is an agent session that uses model quota). The app is probed again either way.
    */
   appAutoUpdate?: boolean | undefined
+  /** Most App Control builder sessions that run at once; more wait in a queue (each is a full agent session). */
+  appMaxBuilders?: number | undefined
   /** Test seam: milliseconds after start before connected apps are first checked for updates; 0 turns the check off. */
   appCheckDelayMs?: number | undefined
   /** Test seam: milliseconds between those checks; six hours when unset. */
@@ -220,6 +222,7 @@ export const Config: z<Config> = z.object({
     key: z.string().required(),
   })).default({}).volatile(),
   appAutoUpdate: z.boolean().default(true).description('Re-check an app\'s agent-built operations with an agent when the app is updated.'),
+  appMaxBuilders: z.number().step(1).min(1).max(8).default(2).description('Most App Control builder sessions that run at once; more wait in a queue.'),
 }) as z<Config>
 
 /**
@@ -345,40 +348,51 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
     return app
   }
 
-  /** Builder sessions by app id: running, or the last that ended without saving. */
-  const builds = new Map<string, { status: AppBuildStatus; reminded: boolean; done: PromiseWithResolvers<boolean> }>()
+  /** One app's builder: queued, running in a session, or the last that ended without saving. */
+  interface BuildRun {
+    status: AppBuildStatus
+    /** Whether it was already reminded to save. */
+    reminded: boolean
+    /** The last error its session reported, kept for the reason it failed. */
+    error: string
+    /** Settles with whether it saved. */
+    done: PromiseWithResolvers<boolean>
+  }
+  /** Builders by app id. */
+  const builds = new Map<string, BuildRun>()
   /** The app each running builder session works on, by session id. */
   const builderOf = new Map<string, string>()
   /** Connected apps whose installed version is newer than the one their tools were made for. */
   const updatedTo = new Map<string, string>()
+  const maxBuilders = config.appMaxBuilders ?? 2
+  const runningBuilders = (): number => [...builds.values()].filter(run => run.status.state === 'building').length
+  /** End a queued or running builder: saved, or failed with the reason; then start the next queued one. */
   const finishBuild = (id: string, saved: boolean, note: string): void => {
     const run = builds.get(id)
-    if (run === undefined || run.status.state !== 'building') return
+    if (run === undefined || (run.status.state !== 'building' && run.status.state !== 'queued')) return
     builderOf.delete(run.status.sessionId)
     if (saved) builds.delete(id)
     else run.status = { ...run.status, state: 'failed', note }
     run.done.resolve(saved)
     ctx.emit('mcp-directory/changed')
+    startQueued()
   }
-  /**
-   * Start an agent session that builds, fixes or re-checks one app's tools and skill. It runs as an ordinary session
-   * in the App Control workspace, so the person can open, follow and steer it; it ends by saving with `app_control`.
-   */
-  const startBuilder = async (id: string, requested?: BuildKind): Promise<AppBuildStatus> => {
-    const running = builds.get(id)
-    if (running?.status.state === 'building') return running.status
-    const entry = appOf(id)
-    const profile = await readProfile(id)
-    if (profile === undefined) throw new ToolArgsError([`${id} has no profile; connect it again first`])
+  const sessionServices = () => {
     const controller = ctx.get('sessionController')
     const registry = ctx.get('workspaceRegistry')
     if (controller === undefined || registry === undefined) {
       throw new ToolContextUnavailableError('building an app\'s tools with an agent needs the session service, which this profile does not run')
     }
+    return { controller, registry }
+  }
+  /** Open the builder session of one app and give it its brief; the run is already in `builds`. */
+  const launchBuilder = async (id: string, run: BuildRun): Promise<void> => {
+    const { controller, registry } = sessionServices()
+    const entry = appOf(id)
+    const profile = await readProfile(id)
+    if (profile === undefined) throw new ToolArgsError([`${id} has no profile; connect it again first`])
     const [recipes, issues] = await Promise.all([readRecipes(id), readIssues(id)])
-    const version = profile.app.version ?? ''
-    const kind: BuildKind = requested
-      ?? (issues.length > 0 ? 'improve' : recipes === undefined ? 'build' : recipes.appVersion !== version ? 'update' : 'improve')
+    const kind = run.status.kind
     const title = entry.title ?? profile.name
     const sandbox = join(appDirOf(id), 'sandbox')
     await mkdir(sandbox, { recursive: true })
@@ -394,8 +408,7 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
       // A title is a convenience; the build runs untitled.
       ctx.logger.warn('mcp-directory: could not title the builder session of %s: %s', id, error)
     }
-    const status: AppBuildStatus = { state: 'building', kind, sessionId, note: '' }
-    builds.set(id, { status, reminded: false, done: Promise.withResolvers<boolean>() })
+    run.status = { state: 'building', kind, sessionId, note: '' }
     builderOf.set(sessionId, id)
     const prompt = builderPrompt({
       kind, id, title, profile, dir: appDirOf(id), sandbox, recipes, issues,
@@ -406,44 +419,109 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
       source: { kind: 'app-control', app: id, build: kind, form: 'notice', summary: boundContextSummary(`App Control: ${verb.toLowerCase()} the tools of ${title}`) },
     }))
     ctx.emit('mcp-directory/changed')
-    return status
   }
-  // A builder that ends its turn without saving is reminded once; ending again without saving fails the build.
-  ctx.on('agent/turn-stopping', ({ agent }) => {
+  /** Start queued builders, oldest first, while fewer than `appMaxBuilders` run. */
+  const startQueued = (): void => {
+    for (const [id, run] of builds) {
+      if (runningBuilders() >= maxBuilders) return
+      if (run.status.state !== 'queued') continue
+      // Reserve the slot before the session opens, so two finishing builders never start the same queued one.
+      run.status = { ...run.status, state: 'building' }
+      launchBuilder(id, run).catch((error: unknown) => {
+        run.status = { ...run.status, state: 'queued' }
+        finishBuild(id, false, `the builder session could not start: ${error instanceof Error ? error.message : String(error)}`)
+      })
+    }
+  }
+  /**
+   * Start an agent session that builds, fixes or re-checks one app's tools and skill, or queue it while
+   * `appMaxBuilders` already run. It runs as an ordinary session in the App Control workspace, so the person can open,
+   * follow and steer it; it ends by saving with `app_control`.
+   */
+  const startBuilder = async (id: string, requested?: BuildKind): Promise<AppBuildStatus> => {
+    const current = builds.get(id)
+    if (current?.status.state === 'building' || current?.status.state === 'queued') return current.status
+    appOf(id)
+    const profile = await readProfile(id)
+    if (profile === undefined) throw new ToolArgsError([`${id} has no profile; connect it again first`])
+    sessionServices()
+    const [recipes, issues] = await Promise.all([readRecipes(id), readIssues(id)])
+    const version = profile.app.version ?? ''
+    const kind: BuildKind = requested
+      ?? (issues.length > 0 ? 'improve' : recipes === undefined ? 'build' : recipes.appVersion !== version ? 'update' : 'improve')
+    const queued = runningBuilders() >= maxBuilders
+    const run: BuildRun = { status: { state: queued ? 'queued' : 'building', kind, sessionId: '', note: '' }, reminded: false, error: '', done: Promise.withResolvers<boolean>() }
+    builds.set(id, run)
+    if (queued) {
+      ctx.emit('mcp-directory/changed')
+      return run.status
+    }
+    try {
+      await launchBuilder(id, run)
+    } catch (error) {
+      builds.delete(id)
+      run.done.resolve(false)
+      startQueued()
+      throw error
+    }
+    return run.status
+  }
+  const runningBuilderOf = (agent: { session: { id: string } }): { id: string; run: BuildRun } | undefined => {
     const id = builderOf.get(agent.session.id)
     const run = id === undefined ? undefined : builds.get(id)
-    if (id === undefined || run === undefined || run.status.state !== 'building') return
-    if (!run.reminded) {
-      run.reminded = true
-      agent.steer(createUserMessage({
-        content: [{ type: 'text', text: builderReminder(id) }],
-        source: { kind: 'app-control', app: id, build: run.status.kind, form: 'notice', summary: 'App Control: save the tools before finishing' },
-      }))
-      return
-    }
-    finishBuild(id, false, 'the builder session ended without saving the tools; open it to see why, or press Update to try again')
+    return id === undefined || run === undefined || run.status.state !== 'building' ? undefined : { id, run }
+  }
+  // A builder about to end its turn without saving is reminded once, which continues the turn.
+  ctx.on('agent/turn-stopping', ({ agent }) => {
+    const found = runningBuilderOf(agent)
+    if (found === undefined || found.run.reminded) return
+    found.run.reminded = true
+    agent.steer(createUserMessage({
+      content: [{ type: 'text', text: builderReminder(found.id) }],
+      source: { kind: 'app-control', app: found.id, build: found.run.status.kind, form: 'notice', summary: 'App Control: save the tools before finishing' },
+    }))
+  })
+  // A builder session stops for good when it goes idle (its turn ended, its model failed or the person stopped it)
+  // or is closed; one that has not saved by then failed, with the error its session reported when there was one.
+  ctx.on('agent/error', ({ agent, error }) => {
+    const found = runningBuilderOf(agent)
+    if (found !== undefined) found.run.error = error instanceof Error ? error.message : String(error)
+  })
+  ctx.on('agent/status', ({ agent, status }) => {
+    const found = runningBuilderOf(agent)
+    if (found === undefined || status !== 'idle') return
+    finishBuild(found.id, false, found.run.error === ''
+      ? 'the builder session ended without saving the tools; open it to see why, or press Update to try again'
+      : `the builder session failed: ${found.run.error.slice(0, 300)}`)
+  })
+  ctx.on('agent/disposed', ({ agent }) => {
+    const found = runningBuilderOf(agent)
+    if (found !== undefined) finishBuild(found.id, false, 'the builder session was closed before it saved the tools')
   })
   /**
    * Start an app's builder and, when asked, wait for it; the answer tells an agent what it can use now.
    * @param id - the app's id.
    * @param kind - the kind of build, or chosen from the app's state when unset.
    * @param wait - wait until the builder saved.
+   * @param signal - the caller's cancellation; waiting stops when it aborts.
    * @returns what happened, for the agent.
    */
-  const buildAndWait = async (id: string, kind: BuildKind | undefined, wait: boolean): Promise<string> => {
+  const buildAndWait = async (id: string, kind: BuildKind | undefined, wait: boolean, signal?: AbortSignal): Promise<string> => {
     let status: AppBuildStatus
     try {
       status = await startBuilder(id, kind)
     } catch (error) {
       return `Its own tested operations were not built (${error instanceof Error ? error.message : String(error)}); its generic tools work.`
     }
+    const which = status.state === 'queued' ? 'is queued behind other app builds and will build and test' : `(session ${status.sessionId}) is building and testing`
     if (!wait) {
-      return `An App Control builder (session ${status.sessionId}) is building and testing its operations and guide; its generic tools work `
-        + 'meanwhile, and its do_ tools appear when the builder saves them.'
+      return `An App Control builder ${which} its operations and guide; its generic tools work meanwhile, and its do_ tools appear when the`
+        + ' builder saves them.'
     }
-    const saved = await waitForBuild(id, 40 * 60_000)
+    const saved = await waitForBuild(id, 40 * 60_000, signal)
     if (saved === undefined) {
-      return `The builder (session ${status.sessionId}) is still working after 40 minutes; carry on with the generic tools, and load the group again later for its do_ tools.`
+      return `The builder is still working${signal?.aborted === true ? '' : ' after 40 minutes'}; carry on with the generic tools, and load the group`
+        + ' again later for its do_ tools.'
     }
     if (!saved) return `The builder ended without saving (${builds.get(id)?.status.note ?? 'no reason given'}); use the generic tools.`
     const recipes = await readRecipes(id)
@@ -454,21 +532,28 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
    * Wait for an app's builder to finish.
    * @param id - the app's id.
    * @param timeoutMs - the longest wait.
-   * @returns whether it saved, or undefined when it was still working at the deadline.
+   * @param signal - stops the wait when it aborts.
+   * @returns whether it saved, or undefined when it was still working at the deadline or the wait was cancelled.
    */
-  const waitForBuild = async (id: string, timeoutMs: number): Promise<boolean | undefined> => {
+  const waitForBuild = async (id: string, timeoutMs: number, signal?: AbortSignal): Promise<boolean | undefined> => {
     const run = builds.get(id)
-    if (run === undefined || run.status.state !== 'building') return run === undefined ? true : false
+    if (run === undefined) return true
+    if (run.status.state === 'failed') return false
+    if (signal?.aborted === true) return undefined
     let timer: ReturnType<typeof setTimeout> | undefined
-    const deadline = new Promise<undefined>((resolve) => {
+    let onAbort: (() => void) | undefined
+    const stop = new Promise<undefined>((resolve) => {
       const handle = setTimeout(() => { resolve(undefined) }, timeoutMs)
       handle.unref()
       timer = handle
+      onAbort = () => { resolve(undefined) }
+      signal?.addEventListener('abort', onAbort, { once: true })
     })
     try {
-      return await Promise.race([run.done.promise, deadline])
+      return await Promise.race([run.done.promise, stop])
     } finally {
       clearTimeout(timer)
+      if (onAbort !== undefined) signal?.removeEventListener('abort', onAbort)
     }
   }
   /** Active connects by id, plus reserved ids for in-flight brand-new connects and per-id removal counters. */
@@ -1058,7 +1143,7 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
           readProfile(id), readAppPlaybook(id), readRecipes(id), readGuide(id), readIssues(id),
         ])
         const status = appStatus(id, entry, profile, appDirOf(id), playbook.trim() !== '', {
-          recipes, guide: guide.trim() !== '', issues: issues.length, build: builds.get(id)?.status, updatedTo: updatedTo.get(id),
+          recipes, guide: guide.trim() !== '', issues, build: builds.get(id)?.status, updatedTo: updatedTo.get(id),
         })
         if (status.note === '' && entry.enabled && notes.has(id)) status.note = notes.get(id) ?? ''
         if (connecting.has(id)) status.checking = true
@@ -1288,7 +1373,7 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
       + 'with the group mcp-<id> and its instructions are the skill app-<id>. When your task needs an installed app that is not connected, '
       + 'connect it yourself and carry on with its tools. list shows the connected apps; refresh probes one again; build starts an agent that '
       + 'builds, fixes or re-checks an app\'s tools (it reads the problems agents reported); issues shows those problems; save stores the tested '
-      + 'operations and guide an App Control builder made (builders only); remove disconnects an app.',
+      + 'operations and guide an App Control builder made (normally called by that builder); remove disconnects an app.',
     parameters: {
       action: { type: 'string', required: true, description: 'installed, connect, list, refresh, build, issues, save or remove.' },
       query: { type: 'string', description: 'For installed: part of the app\'s name, publisher or program.' },
@@ -1351,7 +1436,7 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
         // A builder session of this connect must not wait for itself.
         const callerId = exec.agent?.session.id
         if (callerId !== undefined && builderOf.has(callerId)) return lines.filter(line => line !== '').join('\n')
-        lines.push(await buildAndWait(id, undefined, args.wait !== false))
+        lines.push(await buildAndWait(id, undefined, args.wait !== false, exec.signal))
         return lines.filter(line => line !== '').join('\n')
       }
       if (args.action === 'save') {
@@ -1402,7 +1487,7 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
       }
       if (args.action === 'build') {
         await approve(exec, `start an agent that builds and tests the tools of ${id}`, 'It operates an installed app on this machine outside the workspace sandbox.')
-        return buildAndWait(id, undefined, args.wait === true)
+        return buildAndWait(id, undefined, args.wait === true, exec.signal)
       }
       if (args.action === 'remove') {
         await approve(

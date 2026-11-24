@@ -18,7 +18,7 @@ export type CustomizeLocaleKey =
   | 'appConnect' | 'appRecheckAndMap'
   | 'appModeCli' | 'appModeHybrid' | 'appModeGui' | 'appRecipes' | 'appRecipesOne' | 'appIssues' | 'appIssuesOne'
   | 'appUpdatedTo' | 'appUpdate' | 'appStartingAgent' | 'appImproveNote' | 'appOpenSession' | 'appBuildFailed'
-  | 'appBuildingBuild' | 'appBuildingImprove' | 'appBuildingUpdate'
+  | 'appBuildingBuild' | 'appBuildingImprove' | 'appBuildingUpdate' | 'appBuildQueued' | 'appIssueLine' | 'appIssueReported'
   | 'appConnecting' | 'appUpdating' | 'appDisconnecting' | 'appRefreshing'
   | 'appCli' | 'appCliOne' | 'appCliNoCommands' | 'appNoCli' | 'appAutomation' | 'appAutomationMore'
   | 'appFileTypes' | 'appFileTypesOne' | 'appControls' | 'appControlsOne'
@@ -135,6 +135,9 @@ export const en: Record<CustomizeLocaleKey, string> = {
   appBuildingBuild: 'An agent is building and testing its tools…',
   appBuildingImprove: 'An agent is fixing reported problems and improving its tools…',
   appBuildingUpdate: 'An agent is re-checking its tools for the new version…',
+  appBuildQueued: 'Waiting for other apps\' builds to finish…',
+  appIssueLine: 'Problem with {tool}: {error}',
+  appIssueReported: 'its tools (reported by an agent)',
   appConnecting: 'Connecting…',
   appUpdating: 'Updating…',
   appDisconnecting: 'Disconnecting…',

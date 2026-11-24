@@ -6248,7 +6248,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'AppBuildStatus',
-    declaration: 'export interface AppBuildStatus {\n    state: \'building\' | \'failed\';\n    kind: BuildKind;\n    sessionId: string;\n    note: string;\n}',
+    declaration: 'export interface AppBuildStatus {\n    state: \'queued\' | \'building\' | \'failed\';\n    kind: BuildKind;\n    sessionId: string;\n    note: string;\n}',
   },
   {
     name: 'AppCheck',
@@ -6280,7 +6280,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'AppStatus',
-    declaration: 'export interface AppStatus {\n    id: string;\n    title: string;\n    key: string;\n    enabled: boolean;\n    note: string;\n    kind: string;\n    version: string;\n    publisher: string;\n    executable: string;\n    clis: string[];\n    commands: number;\n    automation: string[];\n    fileTypes: number;\n    controls: number;\n    checks: AppCheck[];\n    playbook: boolean;\n    server: string;\n    probedAt: string;\n    checking?: boolean;\n    accessibility?: {\n        api: string;\n        ready: boolean;\n        note: string;\n    };\n    probeNotes?: string[];\n    mode?: AppMode;\n    recipes?: number;\n    guide?: boolean;\n    issues?: number;\n    build?: AppBuildStatus;\n    updatedTo?: string;\n}',
+    declaration: 'export interface AppStatus {\n    id: string;\n    title: string;\n    key: string;\n    enabled: boolean;\n    note: string;\n    kind: string;\n    version: string;\n    publisher: string;\n    executable: string;\n    clis: string[];\n    commands: number;\n    automation: string[];\n    fileTypes: number;\n    controls: number;\n    checks: AppCheck[];\n    playbook: boolean;\n    server: string;\n    probedAt: string;\n    checking?: boolean;\n    accessibility?: {\n        api: string;\n        ready: boolean;\n        note: string;\n    };\n    probeNotes?: string[];\n    mode?: AppMode;\n    recipes?: number;\n    guide?: boolean;\n    issues?: number;\n    recentIssues?: {\n        at: string;\n        tool: string;\n        error: string;\n    }[];\n    build?: AppBuildStatus;\n    updatedTo?: string;\n}',
   },
   {
     name: 'ArchiveSessionOptions',

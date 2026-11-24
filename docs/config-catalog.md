@@ -2760,6 +2760,8 @@ export interface Config {
    * (each check is an agent session that uses model quota). The app is probed again either way.
    */
   appAutoUpdate?: boolean | undefined
+  /** Most App Control builder sessions that run at once; more wait in a queue (each is a full agent session). */
+  appMaxBuilders?: number | undefined
   /** Test seam: milliseconds after start before connected apps are first checked for updates; 0 turns the check off. */
   appCheckDelayMs?: number | undefined
   /** Test seam: milliseconds between those checks; six hours when unset. */

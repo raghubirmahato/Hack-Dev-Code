@@ -129,6 +129,11 @@ export function builderPrompt(brief: BuildBrief): string {
     RECIPE_FORMAT,
     'The guide is markdown for other agents: what the app is for, which do_ tool to use for which task, the inputs it takes'
       + ' and the output it gives, how to check a result, pitfalls and limits, and safe practice. It is part of the app\'s skill.',
+    mode !== 'cli' && profile.platform === 'linux'
+      ? 'On Linux prefer ui_act (invoke, set_value, focus, toggle) over keys and type: on GNOME Wayland those two raise a desktop'
+        + ' permission prompt only the person can answer, and the build stalls until they do. Use keys or type only when nothing'
+        + ' else reaches the control, and say so in the guide.'
+      : '',
     'Rules: create files only in the scratch folder ' + sandbox + '. Do not change the person\'s own documents, settings or'
       + ' accounts, and do not send, publish, buy or delete anything real. Never type a password or a one-time code. Do not'
       + ' close instances of the app the person opened. When a step needs the person, say so in summary and carry on with'

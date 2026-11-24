@@ -81,6 +81,8 @@ export interface AppStatus {
   guide?: boolean
   /** Problems agents hit with its tools since its tools were last built or fixed. */
   issues?: number
+  /** The newest of those problems, oldest first: when, which tool, and the first line of what went wrong. */
+  recentIssues?: { at: string; tool: string; error: string }[]
   /** The agent session building, fixing or re-checking its tools, or the last one that failed. */
   build?: AppBuildStatus
   /** The version now installed, when it differs from the version its tools were made for. */
@@ -89,11 +91,11 @@ export interface AppStatus {
 
 /** An App Control builder session as a settings page shows it. */
 export interface AppBuildStatus {
-  /** `building` while the session works; `failed` when it ended without saving. */
-  state: 'building' | 'failed'
+  /** `queued` while other builders use the allowed slots; `building` while the session works; `failed` when it ended without saving. */
+  state: 'queued' | 'building' | 'failed'
   /** First build, fix of reported problems, or re-check after the app was updated. */
   kind: BuildKind
-  /** The session, which the person can open to follow or steer the work. */
+  /** The session, which the person can open to follow or steer the work; empty while queued. */
   sessionId: string
   /** Why it failed; empty while building. */
   note: string
@@ -157,7 +159,7 @@ export function appStatus(
   built: {
     recipes?: AppRecipes | undefined
     guide?: boolean
-    issues?: number
+    issues?: readonly { at: string; tool: string; error: string }[]
     build?: AppBuildStatus | undefined
     updatedTo?: string | undefined
   } = {},
@@ -166,7 +168,12 @@ export function appStatus(
     ...profile?.mode === undefined ? {} : { mode: profile.mode },
     ...built.recipes === undefined ? {} : { recipes: built.recipes.recipes.length },
     ...built.guide === true ? { guide: true } : {},
-    ...built.issues === undefined || built.issues === 0 ? {} : { issues: built.issues },
+    ...built.issues === undefined || built.issues.length === 0 ? {} : {
+      issues: built.issues.length,
+      recentIssues: built.issues.slice(-5).map(issue => ({
+        at: issue.at, tool: issue.tool, error: (issue.error.split('\n')[0] ?? '').slice(0, 200),
+      })),
+    },
     ...built.build === undefined ? {} : { build: built.build },
     ...built.updatedTo === undefined ? {} : { updatedTo: built.updatedTo },
     id, title: entry.title ?? profile?.name ?? id, key: entry.key, enabled: entry.enabled,
