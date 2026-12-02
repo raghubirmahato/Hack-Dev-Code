@@ -10,11 +10,6 @@ packages:
   # Runtime manifest the desktop packaging reads.
   - python/sdk-runtime
 
-# package.json pins pnpm@11.28.5. By default a different pnpm downloads that
-# release from the registry before running any command, so `pnpm run start:web`
-# fails without a network. Warn about the mismatch and keep going instead.
-pmOnFail: warn
-
 overrides:
   'extract-zip>yauzl': '3.4.0'
   '@hackdevcode/cosmokit': 'link:vendor/cosmokit'
