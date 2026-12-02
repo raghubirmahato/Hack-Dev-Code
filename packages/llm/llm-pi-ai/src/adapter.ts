@@ -107,6 +107,9 @@ const IMAGE_OMITTED_NOTE = '[An earlier image was omitted because the provider l
 /** Failure codes another stored key can cure: refused key, exhausted quota and rate limit. */
 const ROTATING_CODES: ReadonlySet<string> = new Set(['AUTH', 'QUOTA', 'RATE_LIMIT'])
 
+/** Key affinity of model listings, so checking a route's key does not move the request rotation along. */
+const LISTING_AFFINITY = ':model-listing'
+
 /** An authentication refusal is about the key itself; quota and rate refusals lift with time. */
 function refusalOf(code: string): KeyRefusal {
   return code === 'AUTH' ? 'key' : 'rate-limit'
@@ -133,7 +136,7 @@ export interface PiAiAdapterOptions {
    * credential at all, because a named reference that misses throws `LlmError`
    * `MISSING_CREDENTIAL` rather than falling back.
    */
-  resolveApiKey: (provider: string, profile: ResolvedPiAiProviderProfile) => Promise<string | undefined>
+  resolveApiKey: (provider: string, profile: ResolvedPiAiProviderProfile, affinity?: string) => Promise<string | undefined>
   /** Milliseconds a stored key still rests after a refusal; omission means keys never rest. */
   apiKeyReadyInMs?: (key: string) => number
   /**
@@ -145,6 +148,7 @@ export interface PiAiAdapterOptions {
     profile: ResolvedPiAiProviderProfile,
     refused: ReadonlySet<string>,
     refusal: KeyRefusal,
+    affinity?: string,
   ) => Promise<string | undefined>
   /**
    * How every collection this adapter builds resolves auth the request-level
@@ -403,7 +407,7 @@ export class PiAiAdapter extends LlmAdapter {
     return Promise.resolve().then(async () => {
       const snapshot = this.current()
       const profile = this.profileOf(snapshot, provider)
-      try { await this.config.resolveApiKey(provider, profile) }
+      try { await this.config.resolveApiKey(provider, profile, LISTING_AFFINITY) }
       catch (error) {
         // A route whose named key does not resolve cannot serve a request, so it offers no models until the key is stored.
         if (error instanceof LlmError && error.code === 'MISSING_CREDENTIAL') return []
@@ -497,7 +501,7 @@ export class PiAiAdapter extends LlmAdapter {
       model,
       options.reasoningEffort ?? profile.reasoning,
     )
-    let apiKey = await this.config.resolveApiKey(options.provider, profile)
+    let apiKey = await this.config.resolveApiKey(options.provider, profile, options.sessionId)
     const refusedKeys = new Set<string>()
     let switchedModel = false
 
@@ -599,7 +603,9 @@ export class PiAiAdapter extends LlmAdapter {
               if (chunk.type === 'finish' && chunk.reason.kind === 'error' && ROTATING_CODES.has(chunk.reason.failure.code)
                 && apiKey !== undefined && this.config.rotateApiKey !== undefined) {
                 refusedKeys.add(apiKey)
-                const next = await this.config.rotateApiKey(options.provider, profile, refusedKeys, refusalOf(chunk.reason.failure.code))
+                const next = await this.config.rotateApiKey(
+                  options.provider, profile, refusedKeys, refusalOf(chunk.reason.failure.code), options.sessionId,
+                )
                 if (next !== undefined) {
                   yield { ...chunk, reason: { kind: 'error', failure: { ...chunk.reason.failure, code: 'RATE_LIMIT' } } }
                   continue
@@ -642,7 +648,9 @@ export class PiAiAdapter extends LlmAdapter {
             if (chunk.type === 'finish' && chunk.reason.kind === 'error' && ROTATING_CODES.has(chunk.reason.failure.code)
               && apiKey !== undefined && this.config.rotateApiKey !== undefined) {
               refusedKeys.add(apiKey)
-              const next = await this.config.rotateApiKey(options.provider, profile, refusedKeys, refusalOf(chunk.reason.failure.code))
+              const next = await this.config.rotateApiKey(
+                options.provider, profile, refusedKeys, refusalOf(chunk.reason.failure.code), options.sessionId,
+              )
               if (next !== undefined) {
                 // The refused stream has ended; let it finish so the shared consumer stays usable.
                 await watchdog.next(iterator)

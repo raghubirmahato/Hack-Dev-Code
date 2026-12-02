@@ -210,6 +210,7 @@ export function apply(ctx: Context, config: Config): void {
   const resolveApiKey = async (
     provider: string,
     profile: ResolvedPiAiProviderProfile,
+    affinity?: string,
   ): Promise<string | undefined> => {
     const ref = profile.apiKeyEnv
     // Only a profile that names no credential at all defers to pi-ai's
@@ -223,7 +224,7 @@ export function apply(ctx: Context, config: Config): void {
       ? (await credentials.resolve(ref))?.value
       // Without the seam the environment is the whole credential plane.
       : launchEnvironmentOf(ctx).get(ref)?.value
-    if (hit !== undefined && hit.length > 0) return assertUsableApiKey(keyPool.next(ref, hit), 'llm-pi-ai', ref)
+    if (hit !== undefined && hit.length > 0) return assertUsableApiKey(keyPool.next(ref, hit, affinity), 'llm-pi-ai', ref)
     throw new LlmError(
       `llm-pi-ai: no credential for provider route "${provider}"; its profile resolves ${ref}, which is not`
       + ` set — store ${ref} through the credentials service (the web Models page writes it) or export it,`
@@ -240,7 +241,7 @@ export function apply(ctx: Context, config: Config): void {
     profiles,
     resolveApiKey,
     apiKeyReadyInMs: key => keyPool.readyInMs(key),
-    rotateApiKey: async (_provider, profile, refused, refusal) => {
+    rotateApiKey: async (_provider, profile, refused, refusal, affinity) => {
       const ref = profile.apiKeyEnv
       if (ref === undefined) return undefined
       const credentials = ctx.get('credentials')
@@ -252,7 +253,7 @@ export function apply(ctx: Context, config: Config): void {
       const newest = [...refused].at(-1)
       if (newest !== undefined) keyPool.report(newest, undefined, refusal)
       for (let attempt = 0; attempt < splitApiKeys(stored).length; attempt++) {
-        const key = assertUsableApiKey(keyPool.next(ref, stored), 'llm-pi-ai', ref)
+        const key = assertUsableApiKey(keyPool.next(ref, stored, affinity), 'llm-pi-ai', ref)
         if (!refused.has(key)) return key
       }
       return undefined

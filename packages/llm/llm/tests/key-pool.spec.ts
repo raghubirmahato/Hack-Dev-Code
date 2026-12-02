@@ -23,6 +23,41 @@ describe('ApiKeyPool', () => {
     expect(seen).toEqual(['a', 'b', 'c', 'a', 'b'])
   })
 
+  it('keeps a session on its key so the provider\'s prompt cache stays warm, and shares keys out across sessions', () => {
+    const pool = new ApiKeyPool()
+    const first = Array.from({ length: 3 }, () => pool.next('REF', 'a,b,c', 'session-1'))
+    expect(first).toEqual(['a', 'a', 'a'])
+    expect(pool.next('REF', 'a,b,c', 'session-2')).toBe('b')
+    expect(pool.next('REF', 'a,b,c', 'session-3')).toBe('c')
+    expect(pool.next('REF', 'a,b,c', 'session-1')).toBe('a')
+    // Without an affinity each request still takes the next key in turn.
+    expect(pool.next('REF', 'a,b,c')).toBe('a')
+    // The same session under another reference has its own key.
+    expect(pool.next('OTHER', 'x,y', 'session-1')).toBe('x')
+  })
+
+  it('moves a session off a resting key and keeps it on the new one', () => {
+    let now = 0
+    const pool = new ApiKeyPool(() => now, 1000)
+    expect(pool.next('REF', 'a,b,c', 's')).toBe('a')
+    pool.report('a')
+    expect(pool.next('REF', 'a,b,c', 's')).toBe('b')
+    now = 2000
+    // The old key rested its time out, but the session stays where it moved.
+    expect(pool.next('REF', 'a,b,c', 's')).toBe('b')
+    // A key removed from the credential is not kept.
+    expect(pool.next('REF', 'a,c', 's')).not.toBe('b')
+  })
+
+  it('forgets the least recently used session once it holds too many', () => {
+    const pool = new ApiKeyPool()
+    expect(pool.next('REF', 'a,b', 'oldest')).toBe('a')
+    for (let index = 0; index < 2_048; index++) pool.next('REF', 'a,b', `s${String(index)}`)
+    // 2,048 newer sessions pushed the first one out, so it rotates like a new session.
+    const cursorKey = pool.next('REF', 'a,b')
+    expect(pool.next('REF', 'a,b', 'oldest')).not.toBe(cursorKey)
+  })
+
   it('keeps a separate position per reference', () => {
     const pool = new ApiKeyPool()
     expect(pool.next('ONE', 'a,b')).toBe('a')

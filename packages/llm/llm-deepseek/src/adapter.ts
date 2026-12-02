@@ -98,7 +98,7 @@ export class DeepSeekAdapter<C extends Connection = Connection> extends LlmAdapt
     const { messages, versions } = await prepareImages(
       options.messages, connection, options.model, this.dependencies.resolveAttachments?.(), this.imageAccess, signal,
     )
-    let auth = await this.dependencies.resolveAuth(connection)
+    let auth = await this.dependencies.resolveAuth(connection, { sessionId: options.sessionId })
     try {
       const files = new RequestFiles(this.files, {
         baseURL: connection.baseURL, headers: auth.headers,

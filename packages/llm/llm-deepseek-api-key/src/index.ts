@@ -38,9 +38,9 @@ export function apply(ctx: Context, config: Config): void {
   // A credential may hold several keys; each request takes the next one so free-tier limits are shared out.
   const pool = new ApiKeyPool()
   // Listing the catalog is not a model request: it reads the first key and leaves the rotation where it was.
-  const resolveApiKey = async (connection: ResolvedDeepSeekOptions, rotate = true): Promise<string> => {
+  const resolveApiKey = async (connection: ResolvedDeepSeekOptions, rotate = true, affinity?: string): Promise<string> => {
     const ref = connection.apiKeyEnv
-    const choose = (stored: string): string => rotate ? pool.next(ref, stored) : splitApiKeys(stored)[0] ?? stored
+    const choose = (stored: string): string => rotate ? pool.next(ref, stored, affinity) : splitApiKeys(stored)[0] ?? stored
     const credentials = ctx.get('credentials')
     if (credentials !== undefined) {
       const hit = await credentials.resolve(ref)
@@ -58,7 +58,9 @@ export function apply(ctx: Context, config: Config): void {
     )
   }
   /** The next stored key this request has not yet tried, or `undefined` when every key was refused. */
-  const untriedKey = async (connection: ResolvedDeepSeekOptions, tried: ReadonlySet<string>): Promise<string | undefined> => {
+  const untriedKey = async (
+    connection: ResolvedDeepSeekOptions, tried: ReadonlySet<string>, affinity: string | undefined,
+  ): Promise<string | undefined> => {
     const ref = connection.apiKeyEnv
     const credentials = ctx.get('credentials')
     const stored = credentials !== undefined
@@ -66,13 +68,15 @@ export function apply(ctx: Context, config: Config): void {
       : launchEnvironmentOf(ctx).get(ref)?.value
     if (stored === undefined) return undefined
     for (let attempt = 0; attempt < splitApiKeys(stored).length; attempt++) {
-      const key = assertUsableApiKey(pool.next(ref, stored), 'llm-deepseek', ref)
+      const key = assertUsableApiKey(pool.next(ref, stored, affinity), 'llm-deepseek', ref)
       if (!tried.has(key)) return key
     }
     return undefined
   }
   /** Auth for one key; a refusal rests that key and offers the next one for the same request. */
-  const authWith = (connection: ResolvedDeepSeekOptions, key: string, tried: Set<string>): DeepSeekRequestAuth => ({
+  const authWith = (
+    connection: ResolvedDeepSeekOptions, key: string, tried: Set<string>, affinity: string | undefined,
+  ): DeepSeekRequestAuth => ({
     headers: { 'x-api-key': key },
     readyInMs: pool.readyInMs(key),
     rotate: async ({ status, retryAfterMs }) => {
@@ -80,8 +84,8 @@ export function apply(ctx: Context, config: Config): void {
       // 429 is a throttle that lifts; 401, 402 and 403 refuse the key itself (invalid, revoked or out of balance).
       pool.report(key, retryAfterMs, status === 429 ? 'rate-limit' : 'key')
       tried.add(key)
-      const next = await untriedKey(connection, tried)
-      return next === undefined ? undefined : authWith(connection, next, tried)
+      const next = await untriedKey(connection, tried, affinity)
+      return next === undefined ? undefined : authWith(connection, next, tried, affinity)
     },
   })
   /** The API key, or `undefined` when none is configured; other credential failures propagate. */
@@ -136,9 +140,10 @@ export function apply(ctx: Context, config: Config): void {
       }
       return connectionOf(connection, view)
     },
-    resolveAuth: async (connection) => {
-      const key = await resolveApiKey(connection)
-      return authWith(connection, key, new Set())
+    resolveAuth: async (connection, request) => {
+      // A session keeps one key while it works, so the provider's prompt cache for that conversation stays warm.
+      const key = await resolveApiKey(connection, true, request?.sessionId)
+      return authWith(connection, key, new Set(), request?.sessionId)
     },
     admit: (connection, model) => { refuseListedModel(model, connection.refusals.get(model)) },
     discoverModels: async (provider) => {

@@ -58,12 +58,24 @@ export function splitApiKeys(raw: string): string[] {
   return [...seen]
 }
 
-/** Rotates through the keys of each credential reference, resting a key that the provider throttled. */
+/** Most sessions whose key the pool remembers per process; the oldest is forgotten first. */
+const MAX_AFFINITIES = 2_048
+
+/**
+ * Rotates through the keys of each credential reference, resting a key that the provider throttled.
+ *
+ * A request may name an affinity, normally its session: that session keeps the key it was given while the key is
+ * usable, because providers cache a prompt prefix per account and a key change would send the whole conversation
+ * uncached again. New sessions still take the keys in turn, so several sessions share the keys out, and a session
+ * whose key rests moves to the next usable one and stays there.
+ */
 export class ApiKeyPool {
   private readonly cursor = new Map<string, number>()
   private readonly restingUntil = new Map<string, number>()
   /** Keys resting because the provider refused the key itself; waiting for them is pointless. */
   private readonly refusedKeys = new Set<string>()
+  /** The key each affinity was last given, by credential reference and affinity; insertion order is recency. */
+  private readonly affinities = new Map<string, string>()
 
   /**
    * @param now - clock in milliseconds; injectable for deterministic tests.
@@ -78,14 +90,43 @@ export class ApiKeyPool {
    * Choose the key for the next request.
    * @param ref - credential reference the keys were stored under.
    * @param raw - the stored credential, one key or several.
-   * @returns the next rested key; when every key is resting, the one that rests the shortest.
+   * @param affinity - what should keep one key while it is usable, normally the session id; unset rotates each request.
+   * @returns the affinity's key while it is usable, otherwise the next rested key; when every key is resting, the one
+   * that rests the shortest.
    */
-  next(ref: string, raw: string): string {
+  next(ref: string, raw: string, affinity?: string): string {
     const keys = splitApiKeys(raw)
     const [only] = keys
     if (keys.length <= 1) return only ?? raw
-    const start = (this.cursor.get(ref) ?? 0) % keys.length
     const at = this.now()
+    const slot = affinity === undefined || affinity === '' ? undefined : `${ref}\u0000${affinity}`
+    if (slot !== undefined) {
+      const kept = this.affinities.get(slot)
+      if (kept !== undefined && keys.includes(kept) && (this.restingUntil.get(kept) ?? 0) <= at) {
+        // Refresh its recency so an active session is the last to be forgotten.
+        this.affinities.delete(slot)
+        this.affinities.set(slot, kept)
+        return kept
+      }
+    }
+    const chosen = this.rotate(ref, keys, at)
+    if (slot !== undefined) {
+      this.affinities.delete(slot)
+      this.affinities.set(slot, chosen)
+      if (this.affinities.size > MAX_AFFINITIES) this.affinities.delete(this.affinities.keys().next().value ?? '')
+    }
+    return chosen
+  }
+
+  /**
+   * Take the next key in turn, skipping resting ones.
+   * @param ref - credential reference.
+   * @param keys - its keys, at least two.
+   * @param at - the current time.
+   * @returns the chosen key.
+   */
+  private rotate(ref: string, keys: readonly string[], at: number): string {
+    const start = (this.cursor.get(ref) ?? 0) % keys.length
     let chosen = start
     let soonestUntil = Number.POSITIVE_INFINITY
     for (let step = 0; step < keys.length; step++) {
@@ -101,7 +142,7 @@ export class ApiKeyPool {
       }
     }
     this.cursor.set(ref, chosen + 1)
-    return keys[chosen] ?? raw
+    return keys[chosen] ?? keys[0] ?? ''
   }
 
   /**

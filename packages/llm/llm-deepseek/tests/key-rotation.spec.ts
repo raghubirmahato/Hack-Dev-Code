@@ -41,6 +41,13 @@ describe('credential rotation', () => {
     expect(fetchImpl).toHaveBeenCalledTimes(2)
   })
 
+  it('tells the credential provider which session the request belongs to', async () => {
+    vi.stubGlobal('fetch', vi.fn<typeof fetch>(async () => ok()))
+    const resolveAuth = vi.fn(async () => authFor(['key-a']))
+    await chunks(adapter({}, { resolveAuth }).stream({ ...options(), sessionId: 'session-7' as never }))
+    expect(resolveAuth).toHaveBeenCalledWith(expect.anything(), { sessionId: 'session-7' })
+  })
+
   it('does not rotate when the provider offers no other credential', async () => {
     const fetchImpl = vi.fn<typeof fetch>(async () => refusal(429))
     vi.stubGlobal('fetch', fetchImpl)

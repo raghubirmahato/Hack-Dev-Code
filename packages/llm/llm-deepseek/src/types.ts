@@ -127,8 +127,11 @@ export interface DeepSeekAdapterOptions<Connection extends DeepSeekConnectionOpt
   connect?: (signal?: AbortSignal) => Promise<Connection>
   /** Refuse a model before any network I/O by throwing an `LlmError`; omission admits every model. */
   admit?: (connection: Connection, model: string) => void
-  /** Resolve authentication from this request's connection snapshot; never re-read the endpoint. */
-  resolveAuth: (connection: Connection) => Promise<DeepSeekRequestAuth>
+  /**
+   * Resolve authentication from this request's connection snapshot; never re-read the endpoint. `request.sessionId`
+   * names the session the request belongs to, so a provider holding several keys can keep a session on one of them.
+   */
+  resolveAuth: (connection: Connection, request?: { readonly sessionId?: string | undefined }) => Promise<DeepSeekRequestAuth>
   /** Resolve the harness-home anonymous id shared with telemetry and feedback. */
   resolveUserId: () => AnonymousUserId
   /** Resolve the current durable attachment service; absence rejects image input. */
