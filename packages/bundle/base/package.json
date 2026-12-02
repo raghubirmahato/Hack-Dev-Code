@@ -108,6 +108,7 @@
     "@hackdevcode/dsh-subagent-spawn-in-process": "workspace:*",
     "@hackdevcode/dsh-subprocess-local": "workspace:*",
     "@hackdevcode/dsh-system-prompt": "workspace:*",
+    "@hackdevcode/dsh-llm-usage-ledger": "workspace:*",
     "@hackdevcode/dsh-token-meter": "workspace:*",
     "@hackdevcode/dsh-tool-agent-team": "workspace:*",
     "@hackdevcode/dsh-tool-bash": "workspace:*",

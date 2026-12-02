@@ -518,6 +518,7 @@
       "@hackdevcode/dsh-llm-pi-ai": ["./packages/llm/llm-pi-ai/src"],
       "@hackdevcode/dsh-llm-replay": ["./packages/test-support/llm-replay/src"],
       "@hackdevcode/dsh-llm-retry": ["./packages/llm/llm-retry/src"],
+      "@hackdevcode/dsh-llm-usage-ledger": ["./packages/llm/llm-usage-ledger/src"],
       "@hackdevcode/dsh-llm-vision-bridge": ["./packages/llm/llm-vision-bridge/src"],
       "@hackdevcode/dsh-loader-smoke": ["./packages/test-support/loader-smoke/src"],
       "@hackdevcode/dsh-lsp": ["./packages/lsp/lsp/src"],

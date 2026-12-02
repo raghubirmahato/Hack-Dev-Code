@@ -1140,3 +1140,54 @@ select.input {
 .imageDescriberSelect.input {
   max-width: 480px;
 }
+
+/* Token usage: four totals side by side (two per line when narrow), then the busiest models. */
+.usageStats {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+  gap: 8px;
+}
+
+.usageStat {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 10px 12px;
+  border: 0.5px solid var(--dsw-alias-settings-card-stroke);
+  border-radius: var(--dsw-radius-lg);
+  background: var(--dsw-alias-settings-card-fill);
+}
+
+.usageValue {
+  color: var(--dsw-alias-label-primary);
+  font-size: 18px;
+  line-height: 24px;
+  font-variant-numeric: tabular-nums;
+}
+
+.usageTable {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+  line-height: 18px;
+  font-variant-numeric: tabular-nums;
+  color: var(--dsw-alias-label-secondary);
+}
+
+.usageTable th,
+.usageTable td {
+  padding: 4px 6px;
+  border-bottom: 0.5px solid var(--dsw-alias-border-l3);
+  text-align: right;
+  font-weight: normal;
+}
+
+.usageTable th:first-child {
+  text-align: left;
+  color: var(--dsw-alias-label-primary);
+  overflow-wrap: anywhere;
+}
+
+.usageTable thead th {
+  color: var(--dsw-alias-label-tertiary);
+}

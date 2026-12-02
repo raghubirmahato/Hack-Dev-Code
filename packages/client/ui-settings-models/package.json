@@ -47,6 +47,7 @@
   "devDependencies": {
     "@hackdevcode/dsh-host-webserver": "workspace:*",
     "@hackdevcode/dsh-api-remotes": "workspace:*",
+    "@hackdevcode/dsh-llm-usage-ledger": "workspace:*",
     "@hackdevcode/dsh-client-locale": "workspace:*",
     "@hackdevcode/dsh-client-store": "workspace:*",
     "@hackdevcode/dsh-client-test-runtime": "workspace:*",

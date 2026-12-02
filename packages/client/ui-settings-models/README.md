@@ -81,6 +81,10 @@ The section declares two seats for plugins distributed outside this repository, 
 
 While the Host serves the [vision bridge](../../llm/llm-vision-bridge/README.md)'s `llm-vision-bridge` settings, this package adds a row to its own footer seat that chooses how images reach models that accept text only: **Automatic** (any configured model that accepts images), a specific model from the session model catalog, **OCR only**, or **Off**, plus a switch for the OCR fallback when a vision model is asked. A choice writes `provider`, `model`, `autoSelect` and `ocr` in one revision-fenced mutation as soon as it is made; a refused or failed write says so under the row. A stored model the catalog no longer lists stays selectable, marked as no longer listed. The model list reloads when adapters change or the connection resets, and a failed load offers a retry.
 
+### Token usage
+
+While the Host serves the [usage ledger](../../llm/llm-usage-ledger/README.md)'s `llmUsage` service, the footer seat also shows **Token usage**. It lists the tokens model replies used today, over the last 7 and 30 days and in all, the date counting began, and the busiest models with their input, cached and output tokens. Counts are written compactly (`12.4K`, `3.10M`), with the exact number in a tooltip. The block loads when the page opens and again on **Refresh**, and it says so when nothing was counted yet or the Host could not answer.
+
 The Models page includes **DeepSeek Account** (`deepseek-account`). The row shows a **Signed in** status and offers no editor: the account listing supplies its models, and [model overrides](../../llm/llm-deepseek-account/README.md#use-this-package) live in `cordis.patch.yml`. The account row is hidden when its available model catalog is empty, including before sign-in and after sign-out; it returns when account models become available.
 
 -----

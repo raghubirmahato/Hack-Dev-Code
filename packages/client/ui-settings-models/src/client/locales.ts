@@ -212,6 +212,23 @@ export const en = {
   imageDescriberReadOnly: 'This deployment stores settings read-only.',
   imageDescriberCatalogError: 'The model list could not be loaded.',
   imageDescriberRetry: 'Retry',
+  usageTitle: 'Token usage',
+  usageHint: 'Tokens every model reply used, as the providers reported them, across all conversations, agents and background work on this computer.',
+  usageToday: 'Today',
+  usageWeek: 'Last 7 days',
+  usageMonth: 'Last 30 days',
+  usageAllTime: 'All time',
+  usageSince: 'Counting since {date}.',
+  usageNone: 'No model replies counted yet.',
+  usageReplies: '{count} replies',
+  usageModels: 'By model',
+  usageModelColumn: 'Model',
+  usageTotalColumn: 'Tokens',
+  usageInputColumn: 'Input',
+  usageCachedColumn: 'Cached',
+  usageOutputColumn: 'Output',
+  usageRefresh: 'Refresh',
+  usageError: 'Token usage could not be loaded.',
 }
 
 /** The settings.models namespace key union. */

@@ -43,6 +43,9 @@
     },
     {
       "path": "../product-analytics/tsconfig.client.json"
+    },
+    {
+      "path": "../../llm/llm-usage-ledger"
     }
   ]
 }

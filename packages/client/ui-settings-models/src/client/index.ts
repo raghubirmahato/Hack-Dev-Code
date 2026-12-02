@@ -25,6 +25,8 @@ import type { WelcomeNoticeInjected } from './WelcomeNotice.tsx'
 import { WelcomeNoticeStore } from './welcome-store.ts'
 import { ModelsSettingsStore } from './store.ts'
 import { ImageDescriberRow } from './ImageDescriberRow.tsx'
+import { TokenUsageRow } from './TokenUsageRow.tsx'
+import type { TokenUsageFace } from './TokenUsageRow.tsx'
 import { IMAGE_DESCRIBER_NS, ImageDescriberController, type ImageDescriberSettings } from './image-describer-controller.ts'
 import { createModelsOperations } from './operations.ts'
 import { createSettingsSchemaOperations } from './schema-operations.ts'
@@ -36,6 +38,7 @@ export type { ModelsSectionInjected, ModelsSectionProps } from './ModelsSection.
 export type { ModelsFooterOwnerProps, ProviderCardExtrasOwnerProps } from './slot-contract.ts'
 export type { ModelsKey } from './locales.ts'
 export type { ImageDescriberRowProps } from './ImageDescriberRow.tsx'
+export type { TokenUsageFace, TokenUsageRowProps } from './TokenUsageRow.tsx'
 export type {
   ImageDescriberFace, ImageDescriberOption, ImageDescriberSettings, ImageDescriberState,
 } from './image-describer-controller.ts'
@@ -170,6 +173,23 @@ export function apply(ctx: ClientContext): void {
     locale: NS,
     inject: () => describerFace,
   }, ImageDescriberRow))), 'ui-settings-models: image describer row')
+  // Token usage shows only while the Host counts it (the usage-ledger plugin serves `llmUsage`).
+  ctx.inject(['remote.llmUsage'], (scope) => {
+    const face: TokenUsageFace = {
+      loadUsage: async () => {
+        const result = await scope.remote.llmUsage.summary()
+        if (!result.ok) throw new Error(result.error.message)
+        return result.value
+      },
+    }
+    scope.slots.inject('settings.models.footer', () => scope.slots.register({
+      name: 'settings.models.footer',
+      id: 'token-usage',
+      order: 0,
+      locale: NS,
+      inject: () => face,
+    }, TokenUsageRow))
+  })
   if (!('dshDesktop' in globalThis)) ctx.slots.inject('settings.onboarding', () => ctx.slots.register({
     name: 'settings.onboarding',
     id: 'welcome-notice',

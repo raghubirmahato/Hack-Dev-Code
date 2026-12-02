@@ -187,7 +187,7 @@ export interface Config {
 ## `@hackdevcode/dsh-agent-team`
 
 - `inject`: `agents` · `sessions` · `sessionPersistence` · `sessionProjections` · `subagents`
-- `source`: [`packages/team/agent-team/src/types.ts:136`](../packages/team/agent-team/src/types.ts)
+- `source`: [`packages/team/agent-team/src/types.ts:145`](../packages/team/agent-team/src/types.ts)
 
 ```ts config-catalog
 /** Team-service defaults and deployment limits. */
@@ -2541,6 +2541,25 @@ export interface ReplayModelConfig {
 export type Config = Readonly<Record<string, never>>
 ```
 <!-- END GENERATED config-catalog:@hackdevcode/dsh-llm-retry -->
+
+<!-- BEGIN GENERATED config-catalog:@hackdevcode/dsh-llm-usage-ledger -->
+<a id="hackdevcodedsh-llm-usage-ledger"></a>
+
+## `@hackdevcode/dsh-llm-usage-ledger`
+
+- `inject`: `llm`
+- `source`: [`packages/llm/llm-usage-ledger/src/types.ts:57`](../packages/llm/llm-usage-ledger/src/types.ts)
+
+```ts config-catalog
+/** Plugin configuration; every field is a test seam. */
+export interface LlmUsageLedgerConfig {
+  /** Folder that holds `usage/llm-usage.json`; the Hack Dev Code home when unset. */
+  readonly home?: string
+  /** Milliseconds between a counted reply and the write that saves it; 1,500 when unset. */
+  readonly saveDelayMs?: number
+}
+```
+<!-- END GENERATED config-catalog:@hackdevcode/dsh-llm-usage-ledger -->
 
 <!-- BEGIN GENERATED config-catalog:@hackdevcode/dsh-llm-vision-bridge -->
 <a id="hackdevcodedsh-llm-vision-bridge"></a>

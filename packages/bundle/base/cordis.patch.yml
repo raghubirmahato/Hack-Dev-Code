@@ -377,6 +377,10 @@
     - id: token-meter
       name: '@hackdevcode/dsh-token-meter'
 
+    # Token usage of every model reply across sessions, per day and per model (Settings → Models).
+    - id: llm-usage-ledger
+      name: '@hackdevcode/dsh-llm-usage-ledger'
+
     - id: compaction-basic
       name: '@hackdevcode/dsh-compaction-basic'
 

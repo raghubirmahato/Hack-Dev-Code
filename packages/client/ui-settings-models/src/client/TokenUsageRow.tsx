@@ -1,0 +1,111 @@
+/** The Models page block that shows how many tokens the model replies used, over time and by model. */
+
+import { useCallback, useEffect, useState } from 'react'
+import type { InjectFace, PropsLocale } from '@hackdevcode/dsh-client-ui-slots'
+import type { LlmUsageCounts, LlmUsageSummary } from '@hackdevcode/dsh-llm-usage-ledger/types'
+import styles from './ModelsSection.module.css'
+
+/** What the row is given: a loader for the Host's usage summary. */
+export interface TokenUsageFace {
+  /** Read the current summary from the Host. */
+  loadUsage: () => Promise<LlmUsageSummary>
+}
+
+/** Props the renderer binds for the row. */
+export type TokenUsageRowProps = PropsLocale<'settings.models'> & InjectFace<TokenUsageFace>
+
+/** Most model rows the block lists. */
+const SHOWN_MODELS = 8
+
+/**
+ * Write a token count compactly: 950, 12.4K, 3.1M, 2.05B.
+ * @param value - the count.
+ * @returns the short form.
+ */
+export function compactTokens(value: number): string {
+  const units: readonly [number, string][] = [[1e9, 'B'], [1e6, 'M'], [1e3, 'K']]
+  for (const [size, unit] of units) {
+    if (value >= size) {
+      const scaled = value / size
+      return `${scaled >= 100 ? scaled.toFixed(0) : scaled >= 10 ? scaled.toFixed(1) : scaled.toFixed(2)}${unit}`
+    }
+  }
+  return String(value)
+}
+
+/** Full number with digit grouping, for the tooltip. */
+const exact = (value: number): string => value.toLocaleString('en-US')
+
+/**
+ * Render the totals, the busiest models and a refresh control.
+ * @param props - locale copy and the summary loader.
+ * @returns the block.
+ */
+export function TokenUsageRow(props: TokenUsageRowProps) {
+  const { t, loadUsage } = props
+  const [summary, setSummary] = useState<LlmUsageSummary | undefined>(undefined)
+  const [failed, setFailed] = useState(false)
+  const [loading, setLoading] = useState(false)
+  const load = useCallback(() => {
+    setLoading(true)
+    loadUsage().then((next) => {
+      setSummary(next)
+      setFailed(false)
+    }, () => { setFailed(true) }).finally(() => { setLoading(false) })
+  }, [loadUsage])
+  useEffect(() => { load() }, [load])
+
+  const window = (label: string, counts: LlmUsageCounts) => (
+    <div className={styles['usageStat']}>
+      <span className={styles['fieldLabel']}>{label}</span>
+      <strong className={styles['usageValue']} title={exact(counts.totalTokens)}>{compactTokens(counts.totalTokens)}</strong>
+      <span className={styles['intro']}>{t('usageReplies', { count: exact(counts.requests) })}</span>
+    </div>
+  )
+
+  return (
+    <div className={styles['addBlock']} role="group" aria-label={t('usageTitle')}>
+      <h3 className={styles['title']}>{t('usageTitle')}</h3>
+      <p className={styles['intro']}>{t('usageHint')}</p>
+      {failed ? <p className={styles['error']}>{t('usageError')}</p> : null}
+      {summary === undefined
+        ? null
+        : summary.allTime.requests === 0
+          ? <p className={styles['intro']}>{t('usageNone')}</p>
+          : (
+            <>
+              <div className={styles['usageStats']}>
+                {window(t('usageToday'), summary.today)}
+                {window(t('usageWeek'), summary.last7Days)}
+                {window(t('usageMonth'), summary.last30Days)}
+                {window(t('usageAllTime'), summary.allTime)}
+              </div>
+              {summary.since === null ? null : <p className={styles['intro']}>{t('usageSince', { date: summary.since })}</p>}
+              <table className={styles['usageTable']} aria-label={t('usageModels')}>
+                <thead>
+                  <tr>
+                    <th scope="col">{t('usageModelColumn')}</th>
+                    <th scope="col">{t('usageTotalColumn')}</th>
+                    <th scope="col">{t('usageInputColumn')}</th>
+                    <th scope="col">{t('usageCachedColumn')}</th>
+                    <th scope="col">{t('usageOutputColumn')}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {summary.models.slice(0, SHOWN_MODELS).map(row => (
+                    <tr key={`${row.provider}/${row.model}`}>
+                      <th scope="row">{`${row.provider} / ${row.model}`}</th>
+                      <td title={exact(row.totalTokens)}>{compactTokens(row.totalTokens)}</td>
+                      <td title={exact(row.inputTokens)}>{compactTokens(row.inputTokens)}</td>
+                      <td title={exact(row.cacheReadTokens)}>{compactTokens(row.cacheReadTokens)}</td>
+                      <td title={exact(row.outputTokens)}>{compactTokens(row.outputTokens)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </>
+          )}
+      <button type="button" className={styles['linkButton']} onClick={load} disabled={loading}>{t('usageRefresh')}</button>
+    </div>
+  )
+}

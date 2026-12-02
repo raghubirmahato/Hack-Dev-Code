@@ -50,6 +50,9 @@
       "path": "../../feedback/message-feedback"
     },
     {
+      "path": "../../llm/llm-usage-ledger"
+    },
+    {
       "path": "../../host/plugin-inventory"
     },
     {

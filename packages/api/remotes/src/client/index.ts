@@ -23,6 +23,8 @@ import pluginMarketRemote from '@hackdevcode/dsh-plugin-market/remote'
 import pluginInventoryRemote from '@hackdevcode/dsh-host-plugin-inventory/remote'
 import customizeRemote from '@hackdevcode/dsh-customize/remote'
 import messageFeedbackRemote from '@hackdevcode/dsh-message-feedback/remote'
+import llmUsageRemote from '@hackdevcode/dsh-llm-usage-ledger/remote'
+export type {} from '@hackdevcode/dsh-llm-usage-ledger/remote'
 import permissionPresetsRemote from '@hackdevcode/dsh-permission-presets/remote'
 import sessionFeedbackRemote from '@hackdevcode/dsh-command-feedback/remote'
 import fileUploadsRemote from '@hackdevcode/dsh-client-file-upload/remote'
@@ -203,7 +205,7 @@ export async function apply(ctx: Context): Promise<() => Promise<void>> {
   try {
     for (const contribution of [
       productAnalyticsRemote, agentPresetsRemote, commandsRemote, agentTeamsRemote, settingsControllerRemote, accountRemote,
-      goalsRemote, llmRemote, dynamicRemote, scheduleRemote,
+      goalsRemote, llmRemote, llmUsageRemote, dynamicRemote, scheduleRemote,
       customizeRemote, pluginInventoryRemote, pluginManagerRemote, mcpManagerRemote, pluginMarketRemote, pluginRegistryProbeRemote,
       toolResultsRemote,
       messageFeedbackRemote, sessionFeedbackRemote,

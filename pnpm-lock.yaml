@@ -1480,6 +1480,9 @@ importers:
       '@hackdevcode/dsh-llm':
         specifier: workspace:*
         version: link:../../llm/llm
+      '@hackdevcode/dsh-llm-usage-ledger':
+        specifier: workspace:*
+        version: link:../../llm/llm-usage-ledger
       '@hackdevcode/dsh-mcp-manager':
         specifier: workspace:*
         version: link:../../mcp/mcp-manager
@@ -2583,6 +2586,9 @@ importers:
       '@hackdevcode/dsh-llm-retry':
         specifier: workspace:*
         version: link:../../llm/llm-retry
+      '@hackdevcode/dsh-llm-usage-ledger':
+        specifier: workspace:*
+        version: link:../../llm/llm-usage-ledger
       '@hackdevcode/dsh-llm-vision-bridge':
         specifier: workspace:*
         version: link:../../llm/llm-vision-bridge
@@ -6269,6 +6275,9 @@ importers:
       '@hackdevcode/dsh-host-webserver':
         specifier: workspace:*
         version: link:../../host/webserver
+      '@hackdevcode/dsh-llm-usage-ledger':
+        specifier: workspace:*
+        version: link:../../llm/llm-usage-ledger
       '@hackdevcode/dsh-remote-mock':
         specifier: workspace:*
         version: link:../../test-support/remote-mock
@@ -14670,6 +14679,31 @@ importers:
       '@hackdevcode/dsh-tools':
         specifier: workspace:*
         version: link:../../core/tools
+
+  packages/llm/llm-usage-ledger:
+    dependencies:
+      '@hackdevcode/dsh-home-paths':
+        specifier: workspace:*
+        version: link:../../util/home-paths
+      '@hackdevcode/schemastery':
+        specifier: link:../../../vendor/schemastery
+        version: link:../../../vendor/schemastery
+    devDependencies:
+      '@hackdevcode/cordis':
+        specifier: workspace:~
+        version: link:../../../vendor/cordis
+      '@hackdevcode/cordis-plugin-include':
+        specifier: workspace:~
+        version: link:../../../vendor/include
+      '@hackdevcode/cordis-plugin-loader':
+        specifier: workspace:~
+        version: link:../../../vendor/loader
+      '@hackdevcode/dsh-llm':
+        specifier: workspace:*
+        version: link:../llm
+      '@hackdevcode/dsh-typert-protocol':
+        specifier: workspace:*
+        version: link:../../typert/protocol
 
   packages/llm/llm-vision-bridge:
     dependencies:
