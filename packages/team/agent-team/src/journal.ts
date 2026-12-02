@@ -3,17 +3,16 @@
 import type { Agent } from '@hackdevcode/dsh-agent'
 import type { ProjectionHandle } from '@hackdevcode/dsh-session-projection'
 import type { Context } from '@hackdevcode/cordis'
-import type { SessionId } from '@hackdevcode/dsh-session'
+import type { SessionEventInput, SessionId } from '@hackdevcode/dsh-session'
 import type { TeamProjectionState, TeamState } from './projection.ts'
 
 import { brandString } from '@hackdevcode/dsh-brand'
-import type { TeamId } from './types.ts'
+import type { TeamId, TeamTaskOwnershipRelease, TeamTaskSnapshot } from './types.ts'
 import { TeamError } from './error.ts'
-import type { TeamTaskSnapshot } from './types.ts'
 
 /** Owns per-Lead transaction order and committed Team event publication. */
 export class TeamJournal {
-  private readonly tails = new Map<SessionId, Promise<void>>()
+  private readonly tails = new Map<SessionId, Promise<undefined>>()
 
   /**
    * @param ctx - Team service context with the injected Session service.
@@ -38,19 +37,22 @@ export class TeamJournal {
 
   /**
    * Serialize one Lead's asynchronous mutation operation.
+   * When the queue is idle, `operation` starts synchronously up to its first await so
+   * lifecycle-triggered appends commit immediately while later operations wait behind it.
    * @param rootId - Lead Session identity selecting the transaction queue.
    * @param operation - complete read-check-append operation.
    * @returns the operation result.
    */
   async transact<T>(rootId: SessionId, operation: () => Promise<T>): Promise<T> {
-    const prior = this.tails.get(rootId) ?? Promise.resolve()
-    const run = prior.then(operation, operation)
-    const tail = run.then(() => undefined, () => undefined)
-    this.tails.set(rootId, tail)
+    const prior = this.tails.get(rootId)
+    const gate = Promise.withResolvers<undefined>()
+    this.tails.set(rootId, gate.promise)
     try {
-      return await run
+      if (prior !== undefined) await prior
+      return await operation()
     } finally {
-      if (this.tails.get(rootId) === tail) this.tails.delete(rootId)
+      if (this.tails.get(rootId) === gate.promise) this.tails.delete(rootId)
+      gate.resolve(undefined)
     }
   }
 
@@ -68,6 +70,37 @@ export class TeamJournal {
     } catch (error: unknown) {
       throw new TeamError(
         `task "${task.id}" revision ${task.revision} is visible, but persistence was not confirmed; read the task before retrying`,
+        'TEAM_TASK_PERSISTENCE_UNCONFIRMED',
+        { cause: error },
+      )
+    }
+  }
+
+  /**
+   * Append and flush automatic ownership-release revisions atomically for one ended member.
+   * @param root - live tree root whose Session stores the task board.
+   * @param tasks - complete unowned pending task revisions produced by the release.
+   * @param release - released member identity and lifecycle reason.
+   * @throws TEAM_TASK_PERSISTENCE_UNCONFIRMED after append when flush fails or has no listener; read the board before retrying.
+   */
+  async appendReleaseAndFlush(
+    root: Agent,
+    tasks: readonly TeamTaskSnapshot[],
+    release: TeamTaskOwnershipRelease,
+  ): Promise<void> {
+    if (tasks.length === 0) return
+    const teamId = brandString<TeamId>(root.id)
+    const inputs: readonly SessionEventInput[] = tasks.map(
+      task => ['team/task', { version: 2, teamId, task, release }] as const,
+    )
+    root.session.append(inputs)
+    try {
+      const participated = await this.ctx.sessions.flush(root.session)
+      if (!participated) throw new Error('No session durability listener participated')
+    } catch (error: unknown) {
+      const summary = tasks.map(task => `"${task.id}" revision ${task.revision}`).join(', ')
+      throw new TeamError(
+        `ownership release (${release.reason}) for ${summary} is visible, but persistence was not confirmed; read the board before retrying`,
         'TEAM_TASK_PERSISTENCE_UNCONFIRMED',
         { cause: error },
       )

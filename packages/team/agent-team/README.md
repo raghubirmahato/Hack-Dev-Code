@@ -33,7 +33,7 @@ Add this package when subagents need durable shared task ownership and dependenc
 
 ### When to choose it
 
-Choose it when delegated agents must divide and track shared work. Plain subagents suffice when no shared board is needed. Team does not create isolated working directories, coordinate across processes, or automatically release task owners.
+Choose it when delegated agents must divide and track shared work. Plain subagents suffice when no shared board is needed. Team does not create isolated working directories or coordinate across processes.
 
 ### Smallest working setup
 
@@ -71,6 +71,8 @@ Members use standard `list_agents` to discover the tree and `send_message` to co
 Any member can add a task with a title, details, optional dependencies on other tasks, and optional hints about which files it will touch. A task is claimable only when everything it depends on is complete.
 
 A member claims a task to start work, completes it, releases it, or reopens it. The root can reassign a task to itself or any reachable continuable descendant. Other members claim tasks themselves. Every change is compare-and-set, so stale updates cannot overwrite newer work.
+
+When a non-root member ends for good — its session or agent is disposed, its activation is released or removed from the team, or its run fails — every uncompleted, non-deleted task it owns automatically loses its owner and returns to an unowned `pending` state. Each release is recorded durably in the Lead journal with its reason (`member-ended`, `member-failed`, or `member-released`), so restarting and replaying the Lead Session restores the same board. Completed tasks keep their owner, and idle live members that finished a turn without ending retain ownership.
 
 File hints produce warnings when two in-progress tasks plan to touch overlapping paths — they never block anything. Deleted tasks remain in history but disappear from the active list.
 
@@ -135,7 +137,7 @@ Tasks are complete versioned snapshots. Mutations require `expectedRevision`; st
 
 Team requires `sessionPersistence` before activation. `Service.init` awaits registration of the `agentTeam` projection before publishing service readiness. The journal retains the returned handle and reads task state through `stateOf(session)`; callers use the Team service rather than registering another reader.
 
-Task mutations honor cancellation before appending `team/task` to the exact live root Session, then await the flush. Cancellation cannot retract an appended record. A failed flush or one with no participating listener raises `TEAM_TASK_PERSISTENCE_UNCONFIRMED` with the task id and revision: the task is already visible, but durability is unknown. Read that task before retrying. Task records remain log-only. No committed task or historical payload generation is rewritten.
+Task mutations honor cancellation before appending `team/task` to the exact live root Session, then await the flush. Cancellation cannot retract an appended record. A failed flush or one with no participating listener raises `TEAM_TASK_PERSISTENCE_UNCONFIRMED` with the task id and revision: the task is already visible, but durability is unknown. Read that task before retrying. Task records remain log-only. No committed task or historical payload generation is rewritten. Automatic ownership releases append `team/task` records carrying `release: { ownerId, reason }` (`member-ended`, `member-failed`, or `member-released`) through the same serialized Lead journal; projection replay validates that each release targets an existing uncompleted task owned by `ownerId` and leaves an unowned `pending` revision.
 
 The projection ignores historical roster and mailbox records without validating or retaining their payloads. It stores only the task board, saved mode, and recovery metadata. Version-7 checkpoints without `ownerName` remain usable; suffix replay records names from later task events without backfilling historical tasks. Incompatible projection checkpoints rebuild from the unchanged Session log; see the [upgrade guide](../../../docs/upgrade-guide/v0.2.1-rc.3/team-projection/guide.md).
 
@@ -197,7 +199,6 @@ These limits describe what a team cannot do yet or what needs special operationa
 
 - **Communication stays within one tree** — members cannot message unrelated Teams; only ancestors can interrupt descendants.
 - **Membership needs a live Team root** — members keep their Team role when an intermediate creator finishes or is released; a missing root leaves them without an active Team.
-- **No automatic ownership release** — inactivity, interruption, process exit, and failed work do not release a task owner.
 - **Historical queued messages stay undelivered** — `team/message/queued` records without a matching delivery remain readable in the Lead log, but no member receives them.
 
 <a id="dev-note"></a>
@@ -210,6 +211,6 @@ This Dev Note is working context for maintainers and is explicitly non-authorita
 
 #### Future directions
 
-Undecided directions include automatic ownership release and filesystem isolation via worktrees; neither is committed.
+Undecided directions include filesystem isolation via worktrees; it is not committed.
 
 </details>

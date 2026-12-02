@@ -6,7 +6,7 @@ import SessionProjectionRegistry from '@hackdevcode/dsh-session-projection'
 import { teamProjectionDefinition, teamProjectionView } from '../src/projection.ts'
 import type { TeamProjectionState, TeamState } from '../src/projection.ts'
 import { brandString } from '@hackdevcode/dsh-brand'
-import type { TeamId, TeamMessageId, TeamTaskId } from '../src/types.ts'
+import type { TeamId, TeamMessageId, TeamTaskId, TeamTaskReleaseReason } from '../src/types.ts'
 import type { TeamMemberSnapshot, TeamMessageSnapshot, TeamTaskSnapshot } from '../src/types.ts'
 
 const ROOT = brandString<SessionId>('team-root')
@@ -550,4 +550,116 @@ it('rejects a persisted owner name without an owner id', () => {
   }, SessionSeq(0))])
   expect(state.failure).toContain('payload is invalid')
   expect(state.tasks).toEqual([])
+})
+
+describe('automatic ownership release projection events', () => {
+  it.each<TeamTaskReleaseReason>(['member-ended', 'member-failed', 'member-released'])(
+    'replays valid %s ownership releases and restores claimable pending tasks',
+    async (reason) => {
+      const ctx = new Context()
+      onTestFinished(() => ctx.fiber.dispose())
+      await ctx.plugin(SessionProjectionRegistry)
+      await ctx.sessionProjections.register(teamProjectionDefinition)
+      const header: SessionHeader = { version: SESSION_FORMAT_VERSION, id: ROOT, createdAt: 0, isSeeded: false }
+      const records = [
+        event('team/mode', { enabled: true }, SessionSeq(0)),
+        event('team/task', { version: 2, teamId: TEAM, task: task() }, SessionSeq(1)),
+        event('team/task', {
+          version: 2,
+          teamId: TEAM,
+          task: task({ revision: 2, status: 'in_progress', ownerId: CHILD, ownerName: 'worker-a' }),
+        }, SessionSeq(2)),
+        event('team/task', {
+          version: 2,
+          teamId: TEAM,
+          task: task({ revision: 3, status: 'pending' }),
+          release: { ownerId: CHILD, reason },
+        }, SessionSeq(3)),
+      ]
+
+      const full = ctx.sessionProjections.restore({}, records, SessionLogOffset(0), header, SessionLogOffset(0))
+      const prefix = ctx.sessionProjections.restore({}, records.slice(0, 3), SessionLogOffset(0), header, SessionLogOffset(0))
+      const suffix = ctx.sessionProjections.restore(prefix.checkpoint, records.slice(3), SessionLogOffset(3), header, SessionLogOffset(0))
+      expect(suffix).toEqual(full)
+      expect(full.checkpoint['agentTeam']?.ver).toBe(7)
+      expect(full.snapshot.values.agentTeam).toEqual({
+        enabled: true,
+        tasks: [expect.objectContaining({ id: 'task-1', revision: 3, status: 'pending', ready: true })],
+      })
+      expect(full.snapshot.values.agentTeam?.tasks[0]).not.toHaveProperty('ownerId')
+      expect(full.snapshot.values.agentTeam?.tasks[0]).not.toHaveProperty('ownerName')
+    },
+  )
+
+  it('rejects malformed or inconsistent ownership release events', () => {
+    const created = event('team/task', { version: 2, teamId: TEAM, task: task() }, SessionSeq(0))
+    const claimed = event('team/task', {
+      version: 2,
+      teamId: TEAM,
+      task: task({ revision: 2, status: 'in_progress', ownerId: CHILD, ownerName: 'worker-a' }),
+    }, SessionSeq(1))
+    const completed = event('team/task', {
+      version: 2,
+      teamId: TEAM,
+      task: task({ revision: 3, status: 'completed', ownerId: CHILD, ownerName: 'worker-a' }),
+    }, SessionSeq(2))
+    const deleted = event('team/task', {
+      version: 2,
+      teamId: TEAM,
+      task: task({ revision: 3, status: 'deleted', ownerId: CHILD, ownerName: 'worker-a' }),
+    }, SessionSeq(2))
+
+    expect(project(ROOT, [event('team/task', {
+      version: 2,
+      teamId: TEAM,
+      task: task(),
+      release: { ownerId: CHILD, reason: 'member-ended' },
+    }, SessionSeq(0))]).failure).toContain('requires an existing task')
+
+    expect(project(ROOT, [created, claimed, event('team/task', {
+      version: 2,
+      teamId: TEAM,
+      task: task({ revision: 3, status: 'pending' }),
+      release: { ownerId: brandString<SessionId>('other-member'), reason: 'member-ended' },
+    }, SessionSeq(2))]).failure).toContain('does not match current owner')
+
+    expect(project(ROOT, [created, claimed, completed, event('team/task', {
+      version: 2,
+      teamId: TEAM,
+      task: task({ revision: 4, status: 'pending' }),
+      release: { ownerId: CHILD, reason: 'member-ended' },
+    }, SessionSeq(3))]).failure).toContain('cannot release ownership while completed')
+
+    expect(project(ROOT, [created, claimed, deleted, event('team/task', {
+      version: 2,
+      teamId: TEAM,
+      task: task({ revision: 4, status: 'pending' }),
+      release: { ownerId: CHILD, reason: 'member-ended' },
+    }, SessionSeq(3))]).failure).toContain('cannot release ownership while deleted')
+
+    expect(project(ROOT, [created, claimed, event('team/task', {
+      version: 2,
+      teamId: TEAM,
+      task: task({ revision: 3, status: 'pending', ownerId: CHILD }),
+      release: { ownerId: CHILD, reason: 'member-failed' },
+    }, SessionSeq(2))]).failure).toContain('must leave an unowned pending task')
+
+    expect(project(ROOT, [created, claimed, event('team/task', {
+      version: 2,
+      teamId: TEAM,
+      task: task({ revision: 3, status: 'pending' }),
+      release: { ownerId: CHILD, reason: 'unknown' as TeamTaskReleaseReason },
+    }, SessionSeq(2))]).failure).toContain('payload is invalid')
+  })
+
+  it('ignores inherited ownership release events from another Team', () => {
+    const inherited = event('team/task', {
+      version: 2,
+      teamId: brandString<TeamId>('ancestor'),
+      task: task({ revision: 3, status: 'pending' }),
+      release: { ownerId: CHILD, reason: 'member-released' },
+    }, SessionSeq(0))
+    expect(project(ROOT, [inherited]).failure).toBeUndefined()
+    expect(projectTeam(ROOT, [inherited]).tasks).toEqual([])
+  })
 })

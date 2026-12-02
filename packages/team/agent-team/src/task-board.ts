@@ -13,6 +13,8 @@ import { brandString } from '@hackdevcode/dsh-brand'
 import type { TeamTaskId } from './types.ts'
 import type {
   CreateTeamTaskRequest,
+  TeamTaskOwnershipRelease,
+  TeamTaskReleaseReason,
   TeamTaskSnapshot,
   TeamTaskView,
   UpdateTeamTaskRequest,
@@ -226,6 +228,44 @@ export class TeamTaskBoard {
       this.ctx.subagents.rootOf(caller)
       await this.journal.appendAndFlush(root, task)
       return projectTaskView(state, task)
+    })
+  }
+
+  /**
+   * Release every non-completed, non-deleted task owned by one member back to an unowned pending state.
+   * Completed tasks keep their owner; returns an empty list without writing when nothing is releasable.
+   * @param root - live subagent tree root owning the board.
+   * @param ownerId - Session identity of the ended, failed, or released member.
+   * @param reason - lifecycle reason recorded on each durable release event.
+   * @param options - mode enforcement and optional pre-append cancellation signal.
+   * @returns released task views in board order, or empty when no releasable tasks were owned.
+   */
+  async releaseOwnedBy(
+    root: Agent,
+    ownerId: SessionId,
+    reason: TeamTaskReleaseReason,
+    options: { readonly requireEnabled?: boolean; readonly signal?: AbortSignal | undefined } = {},
+  ): Promise<TeamTaskView[]> {
+    return this.journal.transact(root.id, async () => {
+      options.signal?.throwIfAborted()
+      if (this.ctx.agents.get(root.id) !== root || this.ctx.sessions.get(root.id) !== root.session) return []
+      const state = options.requireEnabled === true ? this.state(root) : this.journal.state(root)
+      if (state.enabled !== true) return []
+      const released: TeamTaskSnapshot[] = []
+      for (const task of state.tasks) {
+        if (task.ownerId !== ownerId) continue
+        if (task.status === 'completed' || task.status === 'deleted') continue
+        released.push({
+          ...this.withoutOwner(task),
+          status: 'pending',
+          revision: task.revision + 1,
+        })
+      }
+      if (released.length === 0) return []
+      const release: TeamTaskOwnershipRelease = { ownerId, reason }
+      await this.journal.appendReleaseAndFlush(root, released, release)
+      const after = this.journal.state(root)
+      return released.map(task => projectTaskView(after, task))
     })
   }
 

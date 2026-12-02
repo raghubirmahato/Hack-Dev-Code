@@ -7,6 +7,7 @@ import type { ProjectionDefinition } from '@hackdevcode/dsh-session-projection'
 import type {
   TeamId,
   TeamProjection,
+  TeamTaskOwnershipRelease,
   TeamTaskSnapshot,
   TeamTaskView,
 } from './types.ts'
@@ -42,10 +43,18 @@ const teamEventSelectorSchema = z.object({
   teamId: teamIdSchema,
 }).loose()
 
+const teamTaskReleaseReasonSchema = z.enum(['member-ended', 'member-failed', 'member-released'])
+
+const teamTaskOwnershipReleaseSchema = z.object({
+  ownerId: sessionIdSchema,
+  reason: teamTaskReleaseReasonSchema,
+}).strict() as z.ZodType<TeamTaskOwnershipRelease>
+
 const teamTaskEventSchema = z.object({
   version: z.literal(2),
   teamId: teamIdSchema,
   task: teamTaskSnapshotSchema,
+  release: teamTaskOwnershipReleaseSchema.optional(),
 }).strict() as z.ZodType<SessionEventMap['team/task']>
 
 /**
@@ -113,7 +122,8 @@ function applyProjectionEvent(state: TeamProjectionState, event: SessionEvent): 
     if (selector.version !== 2) {
       throw new Error(`unsupported Agent Teams event version ${String(selector.version)}`)
     }
-    return applyTask(state, parsePersisted(event.type, teamTaskEventSchema, event.data).task)
+    const parsed = parsePersisted(event.type, teamTaskEventSchema, event.data)
+    return applyTask(state, parsed.task, parsed.release)
   } catch (error: unknown) {
     /* v8 ignore next -- the owned Team transition throws Error instances. */
     return { ...state, failure: state.failure ?? (error instanceof Error ? error.message : String(error)) }
@@ -127,7 +137,11 @@ function replaceAt<T>(items: readonly T[], index: number, item: T): T[] {
   return next
 }
 
-function applyTask(state: TeamProjectionState, task: TeamTaskSnapshot): TeamProjectionState {
+function applyTask(
+  state: TeamProjectionState,
+  task: TeamTaskSnapshot,
+  release?: TeamTaskOwnershipRelease,
+): TeamProjectionState {
   const index = state.tasks.findIndex(candidate => candidate.id === task.id)
   const prior = state.tasks[index]
   if (prior === undefined && task.revision !== 1) {
@@ -135,6 +149,20 @@ function applyTask(state: TeamProjectionState, task: TeamTaskSnapshot): TeamProj
   }
   if (prior !== undefined && task.revision !== prior.revision + 1) {
     throw new Error(`team task "${task.id}" revision is not contiguous`)
+  }
+  if (release !== undefined) {
+    if (prior === undefined) {
+      throw new Error(`team task "${task.id}" ownership release requires an existing task`)
+    }
+    if (prior.ownerId !== release.ownerId) {
+      throw new Error(`team task "${task.id}" ownership release owner "${release.ownerId}" does not match current owner`)
+    }
+    if (prior.status === 'completed' || prior.status === 'deleted') {
+      throw new Error(`team task "${task.id}" cannot release ownership while ${prior.status}`)
+    }
+    if (task.status !== 'pending' || task.ownerId !== undefined || task.ownerName !== undefined) {
+      throw new Error(`team task "${task.id}" ownership release must leave an unowned pending task`)
+    }
   }
   assertTaskGraphCandidate(state.tasks, task)
   let nextTaskNumber = state.nextTaskNumber

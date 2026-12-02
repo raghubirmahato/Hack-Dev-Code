@@ -60,6 +60,15 @@ export interface TeamMemberSnapshot {
 /** Durable task lifecycle. */
 export type TeamTaskStatus = 'pending' | 'in_progress' | 'completed' | 'deleted'
 
+/** Lifecycle reason an Agent's uncompleted task ownership was automatically released. */
+export type TeamTaskReleaseReason = 'member-ended' | 'member-failed' | 'member-released'
+
+/** Durable attribution recorded when an ended, failed, or released member loses task ownership. */
+export interface TeamTaskOwnershipRelease {
+  readonly ownerId: SessionId
+  readonly reason: TeamTaskReleaseReason
+}
+
 /** Whole durable task snapshot; every mutation increments {@link revision}. */
 export interface TeamTaskSnapshot {
   readonly id: TeamTaskId
@@ -178,7 +187,12 @@ declare module '@hackdevcode/dsh-session/types' {
     /** Historical teammate lifecycle value; new teammates are continuable entries in the Lead's subagent catalog. */
     'team/member': { version: 2; teamId: TeamId; member: TeamMemberSnapshot }
     /** Whole shared-task value, stored only in the Team Lead Session. */
-    'team/task': { version: 2; teamId: TeamId; task: TeamTaskSnapshot }
+    'team/task': {
+      version: 2
+      teamId: TeamId
+      task: TeamTaskSnapshot
+      release?: TeamTaskOwnershipRelease
+    }
     /** Historical mailbox enqueue; new sends use the target Agent inbox. */
     'team/message/queued': { version: 2; teamId: TeamId; message: TeamMessageSnapshot }
     /** Historical acknowledgement that the target Session recorded a queued message. */
