@@ -1,6 +1,12 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { join } from 'node:path'
-import { BUILTIN_SKILLS, CONNECTORS, DIRECTORY, browserCandidates, findBrowser, signInArgs, siteClientConfig, siteId, siteSkillBody, siteUrl } from '../src/index.ts'
+import {
+  BUILTIN_SKILLS, CONNECTORS, DIRECTORY, browserCandidates, findBrowser, playwrightMcpCommand, PLAYWRIGHT_MCP_VERSION,
+  siteClientConfig, siteId, siteSkillBody, siteUrl,
+} from '../src/index.ts'
+import packageJson from '../package.json' with { type: 'json' }
+
+afterEach(() => { vi.unstubAllEnvs() })
 
 describe('website sessions', () => {
   it('reads a link the way a person types it', () => {
@@ -37,20 +43,33 @@ describe('website sessions', () => {
     expect(findBrowser('linux', {}, () => false)).toBeUndefined()
   })
 
-  it('opens the sign-in window and drives the session on the same profile and cookie store', () => {
-    const args = signInArgs('/home/me/.hackdevcode/site-sessions/reddit/profile', 'https://www.reddit.com/login')
-    expect(args[0]).toBe('--user-data-dir=/home/me/.hackdevcode/site-sessions/reddit/profile')
-    expect(args).toContain('--password-store=basic')
-    expect(args.at(-1)).toBe('https://www.reddit.com/login')
+  it('drives the session by attaching to its browser through the local address, with the pinned server', () => {
     const site = { enabled: true, title: 'Reddit', url: 'https://www.reddit.com/login' }
-    expect(siteClientConfig('reddit', site, '/p/reddit', { path: '/opt/chrome', channel: 'chrome' })).toMatchObject({
-      transport: 'stdio', serverName: 'reddit', command: 'npx',
-      args: ['-y', '@playwright/mcp@latest', '--user-data-dir', '/p/reddit', '--browser', 'chrome'],
-      toolGroup: { name: 'mcp-reddit' },
+    const endpoint = 'http://127.0.0.1:41000/0123456789abcdef0123456789abcdef/reddit'
+    const config = siteClientConfig('reddit', site, endpoint, '/s/reddit/output', { command: '/node', args: ['/pw/cli.js'] })
+    expect(config).toMatchObject({
+      transport: 'stdio', serverName: 'reddit', command: '/node',
+      args: ['/pw/cli.js', '--cdp-endpoint', endpoint, '--cdp-timeout', '90000', '--output-dir', '/s/reddit/output'],
+      toolGroup: { name: 'mcp-reddit' }, failOnStartupError: false,
     })
-    // A plain Chromium build has no channel name, so it is passed by path.
-    expect(siteClientConfig('reddit', site, '/p/reddit', { path: '/usr/bin/chromium', channel: 'chromium' }))
-      .toMatchObject({ args: ['-y', '@playwright/mcp@latest', '--user-data-dir', '/p/reddit', '--executable-path', '/usr/bin/chromium'] })
+    // It never launches a browser of its own on the profile.
+    expect(JSON.stringify(config)).not.toMatch(/user-data-dir|--browser|executable-path/u)
+  })
+
+  it('runs the installed Playwright MCP under this Node, and the same pinned release where it is missing', () => {
+    const installed = playwrightMcpCommand()
+    expect(installed.command).toBe(process.execPath)
+    expect(installed.args[0]).toMatch(/@playwright[\\/]mcp[\\/]cli\.js$/u)
+    expect(playwrightMcpCommand(() => { throw new Error('Cannot find package') }))
+      .toEqual({ command: 'npx', args: ['-y', `@playwright/mcp@${PLAYWRIGHT_MCP_VERSION}`] })
+    // The pinned release is the one the package depends on.
+    expect(packageJson.dependencies['@playwright/mcp']).toBe(PLAYWRIGHT_MCP_VERSION)
+  })
+
+  it('keeps PLAYWRIGHT_MCP_ settings of the Host from changing how the session runs', () => {
+    vi.stubEnv('PLAYWRIGHT_MCP_USER_DATA_DIR', '/elsewhere')
+    const config = siteClientConfig('reddit', { enabled: true, url: 'https://www.reddit.com/' }, 'http://127.0.0.1:1/t/reddit', '/o')
+    expect(config.transport === 'stdio' ? config.env : undefined).toEqual(expect.objectContaining({ PLAYWRIGHT_MCP_USER_DATA_DIR: '' }))
   })
 
   it('writes instructions that keep the person in charge and carry the playbook', () => {
@@ -61,6 +80,11 @@ describe('website sessions', () => {
     expect(fresh).toContain('Never type, read out or store a password')
     expect(fresh).toContain('wait for their yes')
     expect(fresh).toContain('Nothing is recorded for www.reddit.com yet')
+    // The person's window and the agent share one browser: nothing tells the agent to close it.
+    expect(fresh).toContain('Leave it open when you finish')
+    expect(fresh).toContain('`site_connector` with action check and id reddit')
+    expect(fresh).not.toContain('Snapshots, screenshots and downloads')
+    expect(siteSkillBody('reddit', site, '', '/s/reddit/output')).toContain('Snapshots, screenshots and downloads the tools save go to `/s/reddit/output`.')
     const learned = siteSkillBody('reddit', { ...site, title: 'Reddit' }, '## Post\nOpen /submit.\n')
     expect(learned).toContain('# Signed-in session for Reddit')
     expect(learned).toContain('## Post\nOpen /submit.')

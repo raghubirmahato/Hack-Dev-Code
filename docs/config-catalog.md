@@ -2728,7 +2728,7 @@ export interface ReconnectConfig {
 
 - `inject`: `tools`
 - `refs`: `OAuthClientProvider` (`@modelcontextprotocol/client`) · `Volatile` (`@hackdevcode/cosmokit`)
-- `source`: [`packages/mcp/mcp-directory/src/index.ts:152`](../packages/mcp/mcp-directory/src/index.ts)
+- `source`: [`packages/mcp/mcp-directory/src/index.ts:156`](../packages/mcp/mcp-directory/src/index.ts)
 
 ```ts config-catalog
 /** Plugin config. */
@@ -2749,8 +2749,14 @@ export interface Config {
   home?: string | undefined
   /** Test seam: finds the browser website sessions run in; the installed Chrome, Edge or Chromium when unset. */
   browserFinder?: (() => SiteBrowser | undefined) | undefined
-  /** Test seam: opens the sign-in window; starts the browser when unset. */
+  /** Test seam: starts a website session's browser; a detached process when unset. */
   browserLauncher?: BrowserLauncher | undefined
+  /** Test seam: sends DevTools commands to a website session's browser; a WebSocket client when unset. */
+  browserDevTools?: DevToolsCall | undefined
+  /** Test seam: whether no window can be shown; true on Linux without a display when unset. */
+  browserHeadless?: (() => boolean) | undefined
+  /** Test seam: how long a website session's browser has to start; 30 s when unset. */
+  browserStartTimeoutMs?: number | undefined
   /** Test seam: lists the installed apps; the Start menu (Windows) or desktop entries (Linux) when unset. */
   appLister?: (() => Promise<InstalledApp[]>) | undefined
   /** Test seam: runs the probe's commands; real processes when unset. */
@@ -2842,8 +2848,11 @@ export interface SiteBrowser {
   channel: 'chrome' | 'msedge' | 'chromium'
 }
 
-/** Starts a browser detached from Hack Dev Code; replaceable in tests. */
-export type BrowserLauncher = (path: string, args: readonly string[]) => void
+/** Starts a browser detached from Hack Dev Code, its stderr going to a log file; replaceable in tests. */
+export type BrowserLauncher = (path: string, args: readonly string[], logFile: string) => LaunchedBrowser | void
+
+/** Sends one DevTools command to the browser at a WebSocket address; replaceable in tests. */
+export type DevToolsCall = (webSocketUrl: string, method: string, params?: Record<string, unknown>) => Promise<unknown>
 
 /** One installed app as discovery reports it. */
 export interface InstalledApp {
@@ -2888,6 +2897,12 @@ export interface AuthStep {
   authorizationCode?: string
 }
 
+/** What a launched browser reports back: settles when the process ends. */
+export interface LaunchedBrowser {
+  /** Resolves when the process exits; never rejects. */
+  exited: Promise<BrowserExit>
+}
+
 /** How one probe command runs. */
 export interface ProbeRunOptions {
   /** Deadline in milliseconds; the whole process tree is stopped at it. */
@@ -2908,6 +2923,14 @@ export interface ProbeRun {
   code: number | null
   /** Whether it was stopped at its deadline. */
   timedOut: boolean
+}
+
+/** How a launched browser process ended. */
+export interface BrowserExit {
+  /** The exit code; null when the process could not start. */
+  code: number | null
+  /** Why the process could not start, when it could not. */
+  error?: string | undefined
 }
 ```
 <!-- END GENERATED config-catalog:@hackdevcode/dsh-mcp-directory -->

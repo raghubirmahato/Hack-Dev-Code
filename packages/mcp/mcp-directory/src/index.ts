@@ -35,8 +35,10 @@ import { credentialKey } from '@hackdevcode/dsh-credentials'
 // Type-only: the optional skill registry the built-in and website skills are provided to.
 import type { SkillCandidate, SkillProvider } from '@hackdevcode/dsh-skill'
 import { BUILTIN_SKILL_PROVIDER, BUILTIN_SKILLS } from './builtin-skills.ts'
-import { findBrowser, launchBrowser, signInArgs, siteClientConfig, siteId, siteSkillBody, siteUrl } from './sites.ts'
-import type { BrowserLauncher, SiteBrowser, SiteEntry } from './sites.ts'
+import { findBrowser, siteClientConfig, siteId, siteSkillBody, siteUrl } from './sites.ts'
+import type { SiteBrowser, SiteEntry } from './sites.ts'
+import { SiteBrowsers } from './site-browser.ts'
+import type { BrowserLauncher, DevToolsCall } from './site-browser.ts'
 import { CONNECTORS, DIRECTORY, findServer } from './catalog.ts'
 import { ConnectorAuth } from './oauth.ts'
 import { findSkill, installSkill, removeSkill, SKILLS, skillState } from './skills.ts'
@@ -70,8 +72,10 @@ export type {
 } from './types.ts'
 export { BUILTIN_SKILL_PROVIDER, BUILTIN_SKILLS } from './builtin-skills.ts'
 export type { BuiltinSkill } from './builtin-skills.ts'
-export { browserCandidates, findBrowser, signInArgs, siteClientConfig, siteId, siteSkillBody, siteUrl } from './sites.ts'
-export type { BrowserLauncher, SiteBrowser, SiteEntry } from './sites.ts'
+export { browserCandidates, findBrowser, playwrightMcpCommand, PLAYWRIGHT_MCP_VERSION, siteClientConfig, siteId, siteSkillBody, siteUrl } from './sites.ts'
+export type { SiteBrowser, SiteEntry } from './sites.ts'
+export { BROWSER_LOG_FILE, callDevTools, DEVTOOLS_PORT_FILE, launchBrowser, profileLocked, siteBrowserArgs, SiteBrowsers } from './site-browser.ts'
+export type { BrowserExit, BrowserLauncher, DevToolsCall, LaunchedBrowser, RunningBrowser, SiteBrowsersOptions } from './site-browser.ts'
 export { appId, desktopApp, desktopDirs, innerCommand, linuxApps, mergeWindowsDiscovery, parseDesktopEntry, parseExec, splitWindowsArgs } from './app-discovery.ts'
 export type { InstalledApp, WindowsDiscovery } from './app-discovery.ts'
 export {
@@ -166,8 +170,14 @@ export interface Config {
   home?: string | undefined
   /** Test seam: finds the browser website sessions run in; the installed Chrome, Edge or Chromium when unset. */
   browserFinder?: (() => SiteBrowser | undefined) | undefined
-  /** Test seam: opens the sign-in window; starts the browser when unset. */
+  /** Test seam: starts a website session's browser; a detached process when unset. */
   browserLauncher?: BrowserLauncher | undefined
+  /** Test seam: sends DevTools commands to a website session's browser; a WebSocket client when unset. */
+  browserDevTools?: DevToolsCall | undefined
+  /** Test seam: whether no window can be shown; true on Linux without a display when unset. */
+  browserHeadless?: (() => boolean) | undefined
+  /** Test seam: how long a website session's browser has to start; 30 s when unset. */
+  browserStartTimeoutMs?: number | undefined
   /** Test seam: lists the installed apps; the Start menu (Windows) or desktop entries (Linux) when unset. */
   appLister?: (() => Promise<InstalledApp[]>) | undefined
   /** Test seam: runs the probe's commands; real processes when unset. */
@@ -299,6 +309,21 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
   const profileOf = (id: string): string => join(sitesDir, id, 'profile')
   const playbookOf = (id: string): string => join(sitesDir, id, 'PLAYBOOK.md')
   const siteBrowser = (): SiteBrowser | undefined => (config.browserFinder ?? findBrowser)()
+  const outputOf = (id: string): string => join(sitesDir, id, 'output')
+  /** The one browser of each website session, shared by the person's sign-in window and the agents. */
+  const siteBrowsers = new SiteBrowsers({
+    browser: siteBrowser,
+    profileOf,
+    urlOf: (id) => {
+      const site = Object.hasOwn(config.sites.get(), id) ? config.sites.get()[id] : undefined
+      return site?.enabled === true ? siteUrl(site.url)?.href : undefined
+    },
+    launcher: config.browserLauncher,
+    devTools: config.browserDevTools,
+    headless: config.browserHeadless,
+    startTimeoutMs: config.browserStartTimeoutMs,
+  })
+  ctx.effect(() => () => { void siteBrowsers.dispose() }, 'mcp-directory: website session browser address')
   const readPlaybook = (id: string): Promise<string> => readFile(playbookOf(id), 'utf8').catch(() => '')
   /** Set once a skill registry is present: tells it the skills this plugin provides have changed. */
   let invalidateSkills = (): void => {}
@@ -670,9 +695,17 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
     const browser = siteBrowser()
     for (const [id, site] of Object.entries(config.sites.get())) {
       if (!site.enabled || result.has(id) || siteUrl(site.url) === undefined) continue
-      result.set(id, browser === undefined
-        ? { note: 'needs Chrome, Edge or Chromium installed' }
-        : { config: siteClientConfig(id, site, profileOf(id), browser) })
+      if (browser === undefined) {
+        result.set(id, { note: 'needs Chrome, Edge or Chromium installed' })
+        continue
+      }
+      const endpoint = await siteBrowsers.endpoint(id).catch((error: unknown) => {
+        ctx.logger.warn('mcp-directory: could not serve the browser address of website session %s: %s', id, error)
+        return undefined
+      })
+      result.set(id, endpoint === undefined
+        ? { note: 'could not open its local browser address' }
+        : { config: siteClientConfig(id, site, endpoint, outputOf(id)) })
     }
     for (const [id, app] of Object.entries(config.apps.get())) {
       if (!app.enabled || result.has(id)) continue
@@ -857,12 +890,11 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
     return next
   }
 
-  /** Open the sign-in window of one website session on its own profile. */
+  /** Show the sign-in page of one website session: a window of its running browser, or its browser started there. */
   const openSignIn = async (id: string, site: SiteEntry): Promise<void> => {
-    const browser = siteBrowser()
-    if (browser === undefined) throw new Error('no Chrome, Edge or Chromium browser was found on this machine; install one to sign in to websites')
+    if (siteBrowser() === undefined) throw new Error('no Chrome, Edge or Chromium browser was found on this machine; install one to sign in to websites')
     await mkdir(profileOf(id), { recursive: true })
-    ;(config.browserLauncher ?? launchBrowser)(browser.path, signInArgs(profileOf(id), site.url))
+    await siteBrowsers.open(id, site.url)
   }
   const siteOf = (id: string): SiteEntry => {
     const site = config.sites.get()[id]
@@ -1090,7 +1122,7 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
         const url = siteUrl(site.url)
         return {
           id, title: site.title ?? url?.hostname ?? id, url: site.url, host: url?.hostname ?? '', enabled: site.enabled,
-          note: url === undefined ? 'the address is not an http or https link' : browser === undefined ? 'needs Chrome, Edge or Chromium installed' : notes.get(id) ?? '',
+          note: url === undefined ? 'the address is not an http or https link' : browser === undefined ? 'needs Chrome, Edge or Chromium installed' : siteBrowsers.problem(id) ?? notes.get(id) ?? '',
           playbook: (await readPlaybook(id)).trim() !== '',
         }
       }))
@@ -1117,7 +1149,12 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
     async removeSite(id) {
       siteOf(id)
       await patch({ sites: without(config.sites.get(), id) })
-      // The profile is locked while its browser is open; what is left behind is removed with the next session of that name.
+      // Its browser holds the profile open; close it so the folder can go.
+      await siteBrowsers.close(id).catch((error: unknown) => {
+        ctx.logger.warn('mcp-directory: could not close the browser of website session %s: %s', id, error)
+      })
+      siteBrowsers.forget(id)
+      // A profile a browser still locks is left behind and removed with the next session of that name.
       await rm(join(sitesDir, id), { recursive: true, force: true, maxRetries: 3, retryDelay: 200 }).catch((error: unknown) => {
         ctx.logger.warn('mcp-directory: could not delete the profile of website session %s: %s', id, error)
       })
@@ -1250,13 +1287,14 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
     description: 'Use websites as the person, with their own account: they sign in once in a browser window that keeps its own profile, and you '
       + 'then drive that signed-in browser (any website works: no API key or app registration). list shows the sessions; add opens the sign-in '
       + 'window for a website on the person\'s screen and creates its session, whose tools load with the group mcp-<id> and whose instructions '
-      + 'are the skill site-<id>; open shows the sign-in window again (to sign in afresh); learn records how to do something on that website in '
-      + 'its playbook for later sessions; remove deletes the session and its profile. Never type the person\'s password yourself.',
+      + 'are the skill site-<id>; open shows the sign-in window again (to sign in afresh); check starts the session\'s browser and says what is '
+      + 'wrong when its tools cannot reach it; learn records how to do something on that website in its playbook for later sessions; remove '
+      + 'deletes the session and its profile. Never type the person\'s password yourself.',
     parameters: {
-      action: { type: 'string', required: true, description: 'list, add, open, learn or remove.' },
+      action: { type: 'string', required: true, description: 'list, add, open, check, learn or remove.' },
       url: { type: 'string', description: 'For add: the website, such as reddit.com or https://www.reddit.com/login.' },
       title: { type: 'string', description: 'For add: an optional name for the session.' },
-      id: { type: 'string', description: 'For open, learn and remove: the session id from list.' },
+      id: { type: 'string', description: 'For open, check, learn and remove: the session id from list.' },
       notes: { type: 'string', description: 'For learn: Markdown notes on how to do a task on this website (the page, the controls, what to wait for, pitfalls).' },
       replace: { type: 'boolean', description: 'For learn: replace the whole playbook with notes instead of adding to it.' },
     },
@@ -1272,14 +1310,21 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
         if (args.url === undefined || args.url.trim() === '') throw new Error('add needs url, the website to sign in to')
         await approve(exec, `open a sign-in window for ${args.url.trim()} and keep its browser session`)
         const { id } = await control.addSite({ url: args.url, title: args.title })
-        return `A browser window opened at ${siteOf(id).url} on the person's screen. Ask them to sign in there and to close that window when they are done; do not continue until they say so. Then load the tools with the group mcp-${id} and read the skill site-${id}. After you have worked out how the website's main tasks are done, record them with action learn so later sessions can repeat them.`
+        return `A browser window opened at ${siteOf(id).url} on the person's screen. Ask them to sign in there and to tell you when they are done; do not continue until they say so. They can leave the window open: you work in the same browser. Then load the tools with the group mcp-${id} and read the skill site-${id}. After you have worked out how the website's main tasks are done, record them with action learn so later sessions can repeat them.`
       }
-      if (args.action !== 'open' && args.action !== 'learn' && args.action !== 'remove') throw new Error('action must be list, add, open, learn or remove')
+      if (args.action !== 'open' && args.action !== 'check' && args.action !== 'learn' && args.action !== 'remove') throw new Error('action must be list, add, open, check, learn or remove')
       const id = (args.id ?? '').trim()
       const site = siteOf(id)
       if (args.action === 'open') {
         await control.openSite(id)
-        return `The sign-in window for ${site.url} opened on the person's screen. Ask them to finish there and close it before you use the session.`
+        return `The sign-in window for ${site.url} opened on the person's screen. Ask them to finish signing in there and to tell you when they are done; they can leave it open.`
+      }
+      if (args.action === 'check') {
+        if (!site.enabled) throw new Error(`the website session ${id} is turned off; the person turns it on in Customize`)
+        const running = await siteBrowsers.ensure(id, site.url)
+        const state = notes.get(id) ?? ''
+        return `The browser of ${id} is running (${running.product === '' ? 'Chromium' : running.product}, DevTools on 127.0.0.1:${String(running.port)}).`
+          + (state === '' ? ` Its tools are in group mcp-${id}.` : ` Its tool server reports: ${state}.`)
       }
       if (args.action === 'remove') {
         await approve(exec, `remove the website session ${id} and its sign-in`)
@@ -1545,7 +1590,7 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
         }
         const site = where.site === undefined ? undefined : config.sites.get()[where.site]
         if (where.site === undefined || site?.enabled !== true || siteUrl(site.url) === undefined) return undefined
-        return { ...rest, content: siteSkillBody(where.site, site, await readPlaybook(where.site)) }
+        return { ...rest, content: siteSkillBody(where.site, site, await readPlaybook(where.site), outputOf(where.site)) }
       },
     }
     scope.effect(() => {

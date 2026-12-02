@@ -7,9 +7,9 @@ kind: "package-reference"
 
 ## Summary
 
-This plugin gives text-only models sight. When a request with images (a pasted picture, a desktop or browser screenshot) goes to a model whose route accepts text only, the LLM runtime asks this plugin to describe each image. The plugin asks a vision-capable model the installation already has and the text-only model receives that description instead of a bare "image omitted" placeholder. The base bundle mounts it, so it works without setup whenever any configured provider offers a model that accepts images.
+This plugin gives text-only models sight. When a request with images goes to a model whose route accepts text only, the LLM runtime asks this plugin to describe each image. It asks a vision-capable model the installation already has, and the text-only model receives that description. The base bundle mounts it, so it needs no setup.
 
-It also gives every model two tools for looking closer, `inspect_image` and `compare_images`, and the `visual-reproduction` skill that uses them to rebuild what an image shows (a photo as a 3D render, a design as a web page). Colours, region colours and match scores are measured from the pixels on this computer, so they are exact and available even when no vision route answers.
+It also adds the `inspect_image` and `compare_images` tools and the `visual-reproduction` skill for rebuilding what an image shows. Colours and match scores are measured from the pixels locally, so they are exact even when no vision route answers.
 
 ## Table of Contents
 

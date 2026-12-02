@@ -7,7 +7,7 @@ kind: "package-reference"
 
 ## Summary
 
-A built-in directory of well-known MCP servers (GitHub, Playwright and Chrome DevTools browsers, filesystem, Git, fetch, memory, sequential thinking, time, documentation servers and web search), OAuth connectors, website sessions (any website the person signed in to in a browser profile kept for Hack Dev Code), and App Control: any app installed on the machine, connected with one click to an MCP server generated for it. A server, connector, session or app the person turns on runs as its own [mcp-client](../mcp-client/README.md) instance, started and stopped live, with its tools in an on-demand group so they cost nothing until an agent loads them.
+A built-in directory of well-known MCP servers (GitHub, Playwright and Chrome DevTools browsers, filesystem, Git, fetch, memory, documentation servers and web search), OAuth connectors, website sessions (any website the person signed in to in a browser profile kept for Hack Dev Code), and App Control: any app installed on the machine, connected with one click to an MCP server generated for it. A server, connector, session or app the person turns on runs as its own [mcp-client](../mcp-client/README.md) instance, started and stopped live, with its tools in an on-demand group so they cost nothing until an agent loads them.
 
 ## Table of Contents
 
@@ -41,7 +41,17 @@ The same package offers a skill directory: open-licensed skills (MCP server buil
 
 ### Website sessions
 
-`sites.<id>` holds `{ enabled, title?, url }`. Adding one (the Customize page, or `site_connector` with action `add`) opens the installed Chrome, Edge or Chromium on a profile of its own under `$DSH_HOME/site-sessions/<id>/profile`; the person signs in there and closes the window. The session then mounts as a Playwright MCP server on that same profile (tool group `mcp-<id>`), so an agent acts in a browser that is already signed in. No password passes through Hack Dev Code. `site_connector` action `learn` appends what an agent worked out about the website to `site-sessions/<id>/PLAYBOOK.md` (at most 20,000 characters).
+`sites.<id>` holds `{ enabled, title?, url }`. Each session has one browser, the installed Chrome, Edge or Chromium. It runs on a profile of its own under `$DSH_HOME/site-sessions/<id>/profile`, with DevTools on a free port of 127.0.0.1 (`--remote-debugging-port=0`). The person's sign-in window and the agent's browser are that same browser, so the window can stay open while an agent works, and the profile is never locked against either.
+
+- **Adding a session** (the Customize page, or `site_connector` with action `add`) starts that browser at the website. The person signs in there.
+- **Signing in again** (`open`) opens a new window in the running browser, or starts the browser at the page.
+- **Agent tools** come from a Playwright MCP server (tool group `mcp-<id>`), the release this package depends on, run under the Host's Node. Only where that package is missing does it fall back to the same pinned release through `npx`. The server attaches with `--cdp-endpoint` to an address the plugin serves on 127.0.0.1, which carries a random token for the Host's run and answers only a `127.0.0.1` Host header. Asking that address for the browser starts it when it is not running. A browser the person closed therefore comes back on the agent's next action.
+- **Saved files**: snapshots, screenshots and downloads go to `site-sessions/<id>/output`, and the browser's stderr goes to `site-sessions/<id>/browser.log`.
+- **`check`** starts the browser and reports why it cannot start; the same reason shows as the session's note in `list` and on the Customize page.
+- **`learn`** appends what an agent worked out about the website to `site-sessions/<id>/PLAYBOOK.md` (at most 20,000 characters).
+- **`remove`** closes the session's browser before deleting its folder.
+
+No password passes through Hack Dev Code.
 
 ### App Control
 
@@ -76,7 +86,8 @@ Six skills ship in the package and are provided from memory, with nothing to ins
 | [src/catalog.ts](src/catalog.ts) | The curated servers: launch command or URL, required keys, folder arguments |
 | [src/skills.ts](src/skills.ts) | The curated skills and their Git install and removal |
 | [src/builtin-skills.ts](src/builtin-skills.ts) | The skills that ship in the package |
-| [src/sites.ts](src/sites.ts) | Website sessions: reading a link, naming the session, finding a browser, the sign-in window and the client config on the same profile, and the session's skill text |
+| [src/sites.ts](src/sites.ts) | Website sessions: reading a link, naming the session, finding a browser, the Playwright MCP command and client config, and the session's skill text |
+| [src/site-browser.ts](src/site-browser.ts) | Website sessions: the one browser per session (start, reuse, new sign-in window, close), the profile-lock check, and the local address agents attach through |
 | [src/app-discovery.ts](src/app-discovery.ts) | App Control: the installed-app list (Start menu, Store and uninstall registry on Windows; desktop entries on Linux) and the app ids |
 | [src/app-probe.ts](src/app-probe.ts) | App Control: the probe of one app (program type, command lines and their help, companions, registrations, D-Bus, manual, folders) |
 | [src/app-server.ts](src/app-server.ts) | App Control: the generated MCP server and its window backends, written atomically into the app's folder |
@@ -147,7 +158,14 @@ The tool definition is stable. Loading a server's group changes the tool prefix 
 - **Runtimes** — `npx` servers need Node.js and `uvx` servers need Python's uv on the PATH; a missing runtime shows as a connection error in the log.
 - **Keys in the profile** — a key passed through `env` is stored in the profile patch (shown redacted in Settings); setting it in the environment instead keeps it out of the file.
 - **Connector sign-in is per service** — a connector works when its service lets a new client register itself; each listed address answers as an OAuth-protected MCP server, but the sign-in of each service has not been exercised here. The callback (`/mcp/oauth/callback`) is an anonymous route, since the provider's redirect carries no Host session; a request is admitted only by the one-time random `state` of a sign-in this Host started, and the code exchange also needs that sign-in's PKCE verifier.
-- **Website sessions** — need Chrome, Edge or Chromium installed and Node.js for the browser server. A website may end a session or show a verification challenge, which the person finishes in the sign-in window; the profile can be used by one browser at a time, so the sign-in window must be closed before an agent uses the session. Whether automated use of an account is allowed is up to that website's terms.
+- **Website sessions**
+  - They need Chrome, Edge or Chromium installed. The Snap build of Chromium cannot write to the hidden `$DSH_HOME` folder, so prefer a packaged one.
+  - A website may end a session or show a verification challenge, which the person finishes in the sign-in window.
+  - Any local process can reach the session browser's DevTools port while it runs. This is the same exposure as any Chromium started with remote debugging; the plugin's own address carries a per-run token.
+  - A window on the profile that was started without DevTools cannot be driven, for example a sign-in window from an earlier version. `check` reports it, and the person closes it.
+  - Playwright reports a failed attach without the address's explanation, so the skill sends agents to `check` for the reason.
+  - On Linux without a display the browser runs headless, and signing in needs a desktop session.
+  - Whether automated use of an account is allowed is up to that website's terms.
 - **App Control** — a Windows window program is not started for `--help`, so its command-line switches are known only when it ships a console companion; `launch` still passes arguments to desktop executables (Store apps launch through `explorer.exe shell:AppsFolder\...`, which does not forward extra arguments). Store apps may refuse to be read from their install folder, so their program type is then unknown. Linux window control needs AT-SPI (`python3-gi`, `gir1.2-atspi-2.0` and assistive technologies on); `windows` falls back to `wmctrl` for XWayland windows that do not register in AT-SPI. On GNOME Wayland a native window does not know its screen position (GTK 4 reports 0,0), so its controls are operated through accessible actions (invoke, set_value, focus) rather than clicks; keys and typing go through AT-SPI's keyboard synthesis, which GNOME may hold until the person allows remote interaction. `close` asks X11 windows to close through `wmctrl`, GTK apps that own a D-Bus name through their `quit` action, client-side decorated Wayland windows through their accessible `Close` button, and native Wayland windows of a program that handles `SIGTERM` itself (Chromium, Firefox) through that signal, sent to its main process only; an app offering none of those can only be quit from its own menu or with `force`, and its first-run close check stops the test instance and says so. Probing never starts a program that asks for administrator rights (`pkexec`, `sudo`, a `-pkexec` wrapper or a script that calls one), since that would raise a password prompt; such a wrapper is probed through the command it elevates when that command is installed. A window screenshot needs `xdotool` and ImageMagick on X11 (use `desktop_screenshot` otherwise). The window map lists the main window as it opened; dialogs and menus are read live with `ui_tree`. Probing runs the app's command line, and the generated server can do anything the app can, so connect only apps the person wants an agent to operate.
 - **Fixed catalog** — the lists ship with the package; other servers are added as ordinary mcp-client rows, other skills as folders in the skill folder.
 - **Skills need Git and network access** — installation clones from GitHub; a skill's own scripts may need Python or Node.js packages, which its SKILL.md names.

@@ -15000,6 +15000,9 @@ importers:
       '@modelcontextprotocol/client':
         specifier: 2.2.0
         version: 2.2.0
+      '@playwright/mcp':
+        specifier: 0.0.80
+        version: 0.0.80
     devDependencies:
       '@hackdevcode/cordis':
         specifier: workspace:~

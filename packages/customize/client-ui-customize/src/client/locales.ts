@@ -63,12 +63,12 @@ export const en: Record<CustomizeLocaleKey, string> = {
   skillOther: 'Installed separately',
   skillBuiltin: 'Built in',
   sitesTitle: 'Sign in to any website',
-  sitesIntro: 'Paste a link. A browser window opens with its own profile; sign in there and close it. '
-    + 'The agent then uses that signed-in browser when a task needs your account. '
+  sitesIntro: 'Paste a link. A browser window opens with its own profile; sign in there. '
+    + 'The agent then uses that same signed-in browser when a task needs your account, so you can leave the window open. '
     + 'Your password is never seen or stored by Hack Dev Code.',
   siteUrl: 'Website, such as reddit.com',
   siteAdd: 'Open sign-in',
-  siteOpened: 'Sign in to {name} in the browser window that opened, then close that window.',
+  siteOpened: 'Sign in to {name} in the browser window that opened. You can leave it open: the agent works in the same browser.',
   siteOpen: 'Sign in again',
   siteRemove: 'Remove',
   siteReady: 'Session kept',

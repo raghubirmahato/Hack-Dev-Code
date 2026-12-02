@@ -12,7 +12,8 @@ import { executeToolFixture } from '@hackdevcode/dsh-tool-testkit'
 import { ToolCallId } from '@hackdevcode/dsh-llm'
 import * as Directory from '../src/index.ts'
 import { ConnectorAuth } from '../src/oauth.ts'
-import type { AppEntry, AuthRunner, ConnectorGrant, CustomServer, GrantStore, InstalledApp, ServerChoice, SiteBrowser, SiteEntry } from '../src/index.ts'
+import type { AppEntry, AuthRunner, ConnectorGrant, CustomServer, DevToolsCall, GrantStore, InstalledApp, ServerChoice, SiteBrowser, SiteEntry } from '../src/index.ts'
+import { fakeBrowser } from './fake-browser.ts'
 
 const { CONNECTORS, DIRECTORY, OAUTH_CALLBACK_PATH, customConfig } = Directory
 
@@ -130,6 +131,8 @@ describe('the mcpDirectory service', () => {
     maxBuilders?: number
     /** The browser website sessions find; none when null. */
     browser?: SiteBrowser | null
+    /** How the fake browser behaves when started. */
+    browserBehaviour?: 'answer' | 'exit'
     skills?: boolean
   }
 
@@ -145,7 +148,13 @@ describe('the mcpDirectory service', () => {
     }
     const home = await mkdtemp(join(tmpdir(), 'hackdev-directory-'))
     onTestFinished(() => rm(home, { recursive: true, force: true }))
-    const launched: { path: string; args: readonly string[] }[] = []
+    const browser = fakeBrowser(start.browserBehaviour ?? 'answer')
+    const devToolsCalls: { method: string; params?: Record<string, unknown> }[] = []
+    const browserDevTools: DevToolsCall = (_url, method, params) => {
+      devToolsCalls.push({ method, ...params === undefined ? {} : { params } })
+      if (method === 'Browser.close') void browser.quit()
+      return Promise.resolve(method === 'Target.createTarget' ? { targetId: `T${String(devToolsCalls.length)}` } : {})
+    }
     if (start.skills === true) await ctx.plugin(SkillRegistry)
     const updates: object[] = []
     class Settings extends Service {
@@ -222,7 +231,10 @@ describe('the mcpDirectory service', () => {
           authRunner: fakeRunner,
           home,
           browserFinder: () => start.browser === null ? undefined : start.browser ?? { path: '/opt/chrome', channel: 'chrome' },
-          browserLauncher: (path, args) => { launched.push({ path, args }) },
+          browserLauncher: browser.launcher,
+          browserDevTools,
+          browserHeadless: () => false,
+          browserStartTimeoutMs: 3_000,
         })
       },
     })
@@ -235,7 +247,7 @@ describe('the mcpDirectory service', () => {
       await routes.get(OAUTH_CALLBACK_PATH)?.({ url, method } as IncomingMessage, res)
       return { status, body }
     }
-    return { ctx, fiber, control: ctx.get('mcpDirectory')!, state, updates, stored, records, routes, routeAuth, callback, changes: () => changes, home, launched, builder }
+    return { ctx, fiber, control: ctx.get('mcpDirectory')!, state, updates, stored, records, routes, routeAuth, callback, changes: () => changes, home, browser, devToolsCalls, builder }
   }
 
   it('lists directory servers and the person\'s own with their state', async () => {
@@ -345,23 +357,46 @@ describe('the mcpDirectory service', () => {
     await expect(control.removeSkill('nothing')).rejects.toThrow('no directory skill')
   })
 
-  it('adds a website session: opens the sign-in window on its own profile and mounts a browser on that profile', async () => {
-    const { control, state, launched, home, updates } = await mount()
+  it('adds a website session: starts its browser on its own profile at the sign-in page, and reuses that browser', async () => {
+    const { control, state, browser, devToolsCalls, home, updates } = await mount()
     expect(await control.sites()).toEqual([])
     const { id } = await control.addSite({ url: 'www.reddit.com/login', title: 'Reddit' })
     expect(id).toBe('reddit')
     const profile = join(home, 'site-sessions', 'reddit', 'profile')
-    expect(launched).toEqual([{ path: '/opt/chrome', args: Directory.signInArgs(profile, 'https://www.reddit.com/login') }])
+    // The browser starts in the background so the person sees the window without waiting on its DevTools.
+    await expect.poll(() => browser.launches.length).toBe(1)
+    expect(browser.launches).toEqual([{
+      path: '/opt/chrome', args: Directory.siteBrowserArgs(profile, 'https://www.reddit.com/login'), logFile: join(home, 'site-sessions', 'reddit', 'browser.log'),
+    }])
     expect((await stat(profile)).isDirectory()).toBe(true)
     expect(state.sites).toEqual({ reddit: { enabled: true, title: 'Reddit', url: 'https://www.reddit.com/login' } })
     expect(updates.at(-1)).toEqual({ sites: state.sites })
     expect(await control.sites()).toEqual([{
       id: 'reddit', title: 'Reddit', url: 'https://www.reddit.com/login', host: 'www.reddit.com', enabled: true, note: '', playbook: false,
     }])
-    // Signing in again reuses the session instead of making a second one.
+    // Signing in again reuses the session and its running browser: a new window, no second browser on the profile.
+    await expect.poll(() => browser.up()).toBe(true)
     expect((await control.addSite({ url: 'https://reddit.com' })).id).toBe('reddit')
     await control.openSite('reddit')
-    expect(launched).toHaveLength(3)
+    expect(browser.launches).toHaveLength(1)
+    expect(devToolsCalls.filter(call => call.method === 'Target.createTarget').map(call => call.params)).toEqual([
+      { url: 'https://reddit.com/', newWindow: true }, { url: 'https://reddit.com/', newWindow: true },
+    ])
+  })
+
+  it('checks a website session: starts its browser, and says why when it cannot', async () => {
+    const { ctx, browser } = await mount({ sites: { reddit: { enabled: true, url: 'https://www.reddit.com/' }, off: { enabled: false, url: 'https://off.example.com/' } } })
+    const run = async (args: Record<string, unknown>) => {
+      const result = await executeToolFixture(ctx, { name: 'site_connector', callId: ToolCallId('c3'), arguments: args, signal: new AbortController().signal })
+      return { isError: result.isError, text: result.content.map(block => block.type === 'text' ? block.text : '').join('') }
+    }
+    expect(await run({ action: 'check', id: 'reddit' })).toMatchObject({ isError: false, text: expect.stringMatching(/^The browser of reddit is running \(Chrome\/142\.0\.0\.0, DevTools on 127\.0\.0\.1:\d+\)\./u) as string })
+    expect(browser.launches[0]!.args.at(-1)).toBe('https://www.reddit.com/')
+    expect(await run({ action: 'check', id: 'off' })).toMatchObject({ isError: true, text: expect.stringContaining('turned off') as string })
+    const broken = await mount({ sites: { reddit: { enabled: true, url: 'https://www.reddit.com/' } }, browserBehaviour: 'exit' })
+    const result = await executeToolFixture(broken.ctx, { name: 'site_connector', callId: ToolCallId('c4'), arguments: { action: 'check', id: 'reddit' }, signal: new AbortController().signal })
+    expect(result.isError).toBe(true)
+    expect((await broken.control.sites())[0]!.note).toContain('before opening its DevTools port')
   })
 
   it('refuses a link that is not a website and a session without a browser', async () => {
@@ -381,7 +416,7 @@ describe('the mcpDirectory service', () => {
   })
 
   it('records a playbook through the site_connector tool and removes the session with its profile', async () => {
-    const { ctx, control, home, state } = await mount({ sites: { reddit: { enabled: true, url: 'https://www.reddit.com/' } } })
+    const { ctx, control, home, state, browser, devToolsCalls } = await mount({ sites: { reddit: { enabled: true, url: 'https://www.reddit.com/' } } })
     const run = async (args: Record<string, unknown>) => {
       const result = await executeToolFixture(ctx, { name: 'site_connector', callId: ToolCallId('c1'), arguments: args, signal: new AbortController().signal })
       return { isError: result.isError, text: result.content.map(block => block.type === 'text' ? block.text : '').join('') }
@@ -398,7 +433,11 @@ describe('the mcpDirectory service', () => {
     expect(await run({ action: 'learn', id: 'reddit', notes: 'x'.repeat(21_000) })).toMatchObject({ isError: true, text: expect.stringContaining('the limit is 20000') as string })
     expect(await run({ action: 'learn', id: 'nope', notes: 'x' })).toMatchObject({ isError: true, text: expect.stringContaining('no website session') as string })
     expect(await run({ action: 'dance' })).toMatchObject({ isError: true, text: expect.stringContaining('action must be') as string })
+    // Removing closes the session's running browser first, so its profile folder can be deleted.
+    expect((await run({ action: 'check', id: 'reddit' })).isError).toBe(false)
     await control.removeSite('reddit')
+    expect(devToolsCalls.map(call => call.method)).toContain('Browser.close')
+    expect(browser.up()).toBe(false)
     expect(state.sites).toEqual({})
     await expect(stat(join(home, 'site-sessions', 'reddit'))).rejects.toThrow()
   })
