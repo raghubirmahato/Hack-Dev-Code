@@ -1583,6 +1583,96 @@ describe('default one-shot summarizer', () => {
     expect(unanswered.lastOptions).toBeUndefined()
   })
 
+  it.each(['AUTH', 'QUOTA', 'UNKNOWN_MODEL', 'CONTEXT_WINDOW_EXCEEDED'])(
+    'summarizes on the current route when the route that last answered fails with %s',
+    async (code) => {
+      const refusal = { kind: 'error', failure: { code, message: `route refused (${code})` } } as unknown as (StreamChunk & { type: 'finish' })['reason']
+      const { ctx, adapter, compact } = await summarizerHarness([], refusal)
+      const current = new ScriptedAdapter([{ type: 'text', text: 'current summary' }])
+      ctx.llm.registerAdapter(['current'], current)
+      const session = conversation(1)
+      session.append('request/header', { header: { config: { provider: 'current', model: 'current' } }, reason: 'change' })
+
+      const output = await compact.runSummarize(promptInput('history'), agent(session, 'fallback'))
+
+      expect(adapter.lastOptions?.model).toBe(MODEL)
+      expect(output).toMatchObject({ provider: 'current', model: 'current' })
+      expect(output.summary).toEqual([{ type: 'text', text: 'current summary' }])
+    },
+  )
+
+  it('retries a summary cut off at its cap once at the least reasoning effort, and fails when that is no lower', async () => {
+    /** Reasoning fills the cap at the default effort; the least effort leaves room for the summary. */
+    class EffortAdapter extends LlmAdapter {
+      readonly efforts: (string | undefined)[] = []
+      constructor(private readonly defaultEffort: string, private readonly answersAt: string | undefined) { super() }
+      override resolveModel(provider: string, model: string): Promise<LlmResolvedModelInfo> {
+        return Promise.resolve({
+          provider, id: model, name: model,
+          reasoning: { efforts: [{ id: 'low', name: 'Low' }, { id: 'high', name: 'High' }], defaultEffort: this.defaultEffort },
+        } as unknown as LlmResolvedModelInfo)
+      }
+      override async * stream(options: GenerateOptions): AsyncIterable<StreamChunk> {
+        this.efforts.push(options.reasoningEffort)
+        if (options.reasoningEffort === this.answersAt) {
+          yield { type: 'block-start', index: 0, blockType: 'text' }
+          yield { type: 'text-delta', index: 0, text: 'short summary' }
+          yield { type: 'finish', reason: { kind: 'stop' } }
+        } else {
+          yield { type: 'block-start', index: 0, blockType: 'reasoning' }
+          yield { type: 'reasoning-delta', index: 0, text: 'thinking '.repeat(50) }
+          yield { type: 'finish', reason: { kind: 'max-tokens' } }
+        }
+      }
+    }
+    const ctx = new Context()
+    await ctx.plugin(LlmRuntime)
+    await ctx.plugin(SessionProjectionRegistry)
+    void new TokenMeter(ctx)
+    const thinking = new EffortAdapter('high', 'low')
+    ctx.llm.registerAdapter([MODEL], thinking)
+    const compact = new ExposedCompactionEngine(ctx, { auto: false })
+    const output = await compact.runSummarize(promptInput('history'), agent(conversation(1), 'fallback'))
+    // The runtime sends the model's default effort first.
+    expect(thinking.efforts).toEqual(['high', 'low'])
+    expect(output.summary).toEqual([{ type: 'text', text: 'short summary' }])
+
+    const lowest = new Context()
+    await lowest.plugin(LlmRuntime)
+    await lowest.plugin(SessionProjectionRegistry)
+    void new TokenMeter(lowest)
+    // Already at its least effort, a model that still runs out has nothing lower to try.
+    const already = new EffortAdapter('low', undefined)
+    lowest.llm.registerAdapter([MODEL], already)
+    const stuck = new ExposedCompactionEngine(lowest, { auto: false })
+    await expect(stuck.runSummarize(promptInput('history'), agent(conversation(1), 'fallback'))).rejects.toMatchObject({ code: 'MAX_TOKENS' })
+    expect(already.efforts).toEqual(['low'])
+  })
+
+  it('keeps a transient failure, a configured summary model, and an unchanged route failing without a fallback', async () => {
+    const failing = (code: string) => ({ kind: 'error', failure: { code, message: `failed (${code})` } }) as unknown as (StreamChunk & { type: 'finish' })['reason']
+    const withCurrent = async (code: string, config?: BasicCompactionConfig) => {
+      const harness = await summarizerHarness([], failing(code), MODEL, config)
+      const current = new ScriptedAdapter([{ type: 'text', text: 'current summary' }])
+      harness.ctx.llm.registerAdapter(['current'], current)
+      const session = conversation(1)
+      session.append('request/header', { header: { config: { provider: 'current', model: 'current' } }, reason: 'change' })
+      return { ...harness, current, session }
+    }
+    // A server error is about the moment, not the route: retry policy owns it.
+    const transient = await withCurrent('SERVER')
+    await expect(transient.compact.runSummarize(promptInput('history'), agent(transient.session, 'fallback'))).rejects.toMatchObject({ code: 'SERVER' })
+    expect(transient.current.lastOptions).toBeUndefined()
+    // A summary model the person configured is used as given.
+    const configured = await withCurrent('AUTH', { auto: false, summarizationProvider: MODEL, summarizationModel: MODEL })
+    await expect(configured.compact.runSummarize(promptInput('history'), agent(configured.session, 'fallback'))).rejects.toMatchObject({ code: 'AUTH' })
+    expect(configured.current.lastOptions).toBeUndefined()
+    // When the current route is the one that failed, there is nothing else to try.
+    const { compact } = await summarizerHarness([], failing('AUTH'))
+    const same = conversation(1)
+    await expect(compact.runSummarize(promptInput('history'), agent(same, 'fallback'))).rejects.toMatchObject({ code: 'AUTH' })
+  })
+
   it.each([false, true])('restores the answered route from a JSON checkpoint and folds only the suffix (answer in suffix: %s)', async (answerInSuffix) => {
     const { ctx, compact } = await summarizerHarness([{ type: 'text', text: 'summary' }])
     ctx.llm.registerAdapter(['later'], new ScriptedAdapter([{ type: 'text', text: 'later summary' }]))

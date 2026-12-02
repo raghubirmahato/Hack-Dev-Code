@@ -54,6 +54,30 @@ function completeRoute(route: { provider?: string; model?: string } | undefined)
   return { provider: route.provider, model: route.model }
 }
 
+/** Whether two routes name the same provider and model. */
+function sameRoute(left: SummaryRoute, right: SummaryRoute): boolean {
+  return left.provider === right.provider && left.model === right.model
+}
+
+/**
+ * Failure codes that mean a route cannot serve this summary at all, so another route may: its credential, account or
+ * quota is unusable, the model or adapter is gone, or the request does not fit the route's window.
+ */
+const ROUTE_UNAVAILABLE_CODES: ReadonlySet<string> = new Set([
+  'AUTH', 'INVALID_CREDENTIAL', 'MISSING_CREDENTIAL', 'QUOTA', 'ACCOUNT_QUOTA', 'ACCOUNT_SIGN_IN_REQUIRED',
+  'ACCOUNT_TOKEN_INVALID', 'CLIENT_UPGRADE_REQUIRED', 'MODEL_UNSUPPORTED', 'UNKNOWN_MODEL', 'NO_ADAPTER',
+  CONTEXT_WINDOW_EXCEEDED_CODE,
+])
+
+/**
+ * Whether a summary failure belongs to the route rather than to the request or the moment.
+ * @param error - what the summary call threw.
+ * @returns true for a coded failure in {@link ROUTE_UNAVAILABLE_CODES}.
+ */
+function routeUnavailable(error: unknown): boolean {
+  return error instanceof Error && 'code' in error && typeof error.code === 'string' && ROUTE_UNAVAILABLE_CODES.has(error.code)
+}
+
 /** Resolve the exact provider/model durably routed for the latest request. */
 function routedTarget(session: Session): SummaryRoute | undefined {
   return completeRoute(session.requestHeader()?.config)
@@ -294,7 +318,21 @@ export class BasicCompactionEngine extends CompactionEngine {
     const config = target === undefined
       ? this.config
       : resolveTargetPolicy(this.config, target)
-    return summarizeWithLlm(this.ctx, config, input, agent, target, signal)
+    try {
+      return await summarizeWithLlm(this.ctx, config, input, agent, target, signal)
+    } catch (error) {
+      // The route that answered last may no longer serve requests (a revoked key, an exhausted quota, a removed
+      // model) or may be unable to hold the summary request. The route the conversation uses now is the person's
+      // current choice, so the summary falls back to it once instead of leaving the history uncompacted.
+      const fallback = routedTarget(agent.session) ?? completeRoute(agent.options)
+      if (signal?.aborted === true || config.summarizationProvider.length > 0 || fallback === undefined
+        || target === undefined || sameRoute(fallback, target) || !routeUnavailable(error)) throw error
+      this.ctx.logger.warn(
+        'compaction-basic: summarizing on %s/%s failed (%s); summarizing on the current route %s/%s instead',
+        target.provider, target.model, error instanceof Error ? error.message : String(error), fallback.provider, fallback.model,
+      )
+      return summarizeWithLlm(this.ctx, resolveTargetPolicy(this.config, fallback), input, agent, fallback, signal)
+    }
   }
 
   /**

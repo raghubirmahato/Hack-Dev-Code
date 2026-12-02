@@ -1,12 +1,41 @@
 /** Keyless SIGTERM regression for Agent cancellation during Web teardown. */
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createInterface } from 'node:readline'
 import { fileURLToPath } from 'node:url'
+import { zstdDecompressSync } from 'node:zlib'
 import { execa } from 'execa'
 import { expect, it } from 'vitest'
 import { resolveExampleLaunch } from '@hackdevcode/dsh-loader-smoke'
+import { scanZstdFrames } from '@hackdevcode/dsh-session-persistence-jsonl/src/zstd.ts'
+
+/**
+ * The event types a session's saved log holds, in order.
+ * @param home - the DSH home the Host saved sessions under.
+ * @param sessionId - the session to read.
+ * @returns event types, or an empty list when no log was saved.
+ */
+async function persistedEventTypes(home: string, sessionId: string): Promise<string[]> {
+  const files = (await readdir(join(home, 'sessions'), { recursive: true }))
+    .map(String)
+    .filter(path => path.includes(sessionId) && /session\.v\d+\.jsonl(?:\.zstd)?$/u.test(path))
+  const types: string[] = []
+  for (const file of files) {
+    const raw = await readFile(join(home, 'sessions', file))
+    // A Zstandard log holds one frame per save; decompress them all.
+    const text = file.endsWith('.zstd')
+      ? scanZstdFrames(raw).frames.map(frame => zstdDecompressSync(raw.subarray(frame.start, frame.end)).toString('utf8')).join('')
+      : raw.toString('utf8')
+    for (const line of text.split('\n')) {
+      if (line.trim() === '') continue
+      const record = JSON.parse(line) as { type?: unknown; event?: { type?: unknown } }
+      const type = record.event?.type ?? record.type
+      if (typeof type === 'string') types.push(type)
+    }
+  }
+  return types
+}
 
 it.each([
   { state: 'idle', cancelFirst: false },
@@ -75,6 +104,9 @@ it.each([
         expect(evidence).toMatchObject({
           lastEvent: { type: 'turn/end', data: { reason: { kind: 'aborted', reason: { kind: cancelFirst ? 'parent' : 'disposed' } } } },
         })
+        // The final turn/end is saved, not only held in memory, so a resumed session starts from a closed turn.
+        expect(await persistedEventTypes(join(root, '.dsh'), 'shutdown-fixture')).toContain('turn/end')
+        expect((await persistedEventTypes(join(root, '.dsh'), 'shutdown-fixture')).at(-1)).not.toBe('turn/start')
       }
     } finally {
       lines.close()

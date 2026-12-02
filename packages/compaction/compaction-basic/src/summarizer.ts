@@ -8,7 +8,7 @@ import type { Context } from '@hackdevcode/cordis'
 import { contentHasImage, BlockAssembler, LlmError } from '@hackdevcode/dsh-llm'
 import { deepFreeze } from '@hackdevcode/dsh-util-values'
 import type {
-  ContentBlock, FinishReason, GenerateOptions, Message, RequestMessage, TokenUsage, ToolSchema,
+  ContentBlock, FinishReason, GenerateOptions, LlmModelReasoningInfo, Message, ReasoningEffortId, RequestMessage, TokenUsage, ToolSchema,
 } from '@hackdevcode/dsh-llm'
 import type { Agent } from '@hackdevcode/dsh-agent'
 
@@ -139,7 +139,6 @@ export async function summarizeWithLlm(
     )
   }
 
-  const assembler = new BlockAssembler()
   const messages: RequestMessage[] = [
     ...input.messages,
     deepFreeze({
@@ -147,7 +146,7 @@ export async function summarizeWithLlm(
       content: [{ type: 'text', text: COMPACTION_INSTRUCTION }],
     }),
   ]
-  const options: GenerateOptions = {
+  const base: GenerateOptions = {
     provider: target.provider,
     model: target.model,
     messages,
@@ -158,7 +157,22 @@ export async function summarizeWithLlm(
     purpose: 'compaction',
     ...signal === undefined ? {} : { signal },
   }
-  for await (const chunk of ctx.llm.stream(options)) assembler.push(chunk)
+  const run = async (options: GenerateOptions): Promise<BlockAssembler> => {
+    const assembler = new BlockAssembler()
+    for await (const chunk of ctx.llm.stream(options)) assembler.push(chunk)
+    return assembler
+  }
+  let options = base
+  let assembler = await run(options)
+  if (assembler.finish.kind === 'max-tokens' && signal?.aborted !== true) {
+    // Hidden reasoning shares the summary's output cap. A summary cut off at the cap is tried once more at the
+    // model's least reasoning effort, when that is less than what the first request used.
+    const least = await leastReasoningEffort(ctx, target, signal)
+    if (least !== undefined) {
+      options = { ...base, reasoningEffort: least }
+      assembler = await run(options)
+    }
+  }
   const error = finishError(assembler.finish)
   if (error !== undefined) throw error
 
@@ -176,6 +190,26 @@ export async function summarizeWithLlm(
     maxTokens: config.maxTokens,
     ...(assembler.usage === undefined ? {} : { usage: assembler.usage }),
   }
+}
+
+/**
+ * The least reasoning effort a route offers, when it is less than the effort a request without one gets.
+ * @param ctx - context providing the LLM service.
+ * @param target - the summary route.
+ * @param signal - cancellation forwarded to the model lookup.
+ * @returns the effort id, or undefined when the route has no lower effort or its metadata cannot be read.
+ */
+async function leastReasoningEffort(ctx: Context, target: SummaryRoute, signal?: AbortSignal): Promise<ReasoningEffortId | undefined> {
+  let reasoning: LlmModelReasoningInfo | undefined
+  try {
+    reasoning = (await ctx.llm.resolveModelInfo(target.provider, target.model, signal)).reasoning
+  } catch (error) {
+    // Without metadata there is no known lower effort; the truncated summary fails as before.
+    void error
+    return undefined
+  }
+  const least = reasoning?.efforts[0]?.id
+  return least === undefined || least === reasoning?.defaultEffort ? undefined : least
 }
 
 /**
