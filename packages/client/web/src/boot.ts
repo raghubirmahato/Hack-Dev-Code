@@ -10,7 +10,7 @@ import type {
   BootManifest, ClientModuleCreateOptions, ClientModuleSystem, DshWindow,
 } from '@hackdevcode/dsh-client-modules/client'
 import { bootClient } from './boot-client.ts'
-import { BootIntro } from './boot-intro.ts'
+import { BootIntro, PLAY_INTRO_EVENT } from './boot-intro.ts'
 import { BootPage } from './boot-page.ts'
 import { mountClient } from './mount.ts'
 import { getStaticModules } from './seed.ts'
@@ -26,7 +26,15 @@ export class AppWebEntry {
   private readonly seams: BootSeams | undefined
   private readonly page: BootPage
   /** The launch intro over the window; the boot never waits for it. */
-  private readonly intro: BootIntro
+  private intro: BootIntro
+  /** Plays the intro again from the start when the shell shows the window. */
+  private readonly replayIntro = (): void => {
+    if (this.failed) return
+    this.intro.dispose()
+    this.intro = new BootIntro(this.container.ownerDocument.body)
+  }
+  /** A boot failure keeps its report in view, so the intro is not replayed over it. */
+  private failed = false
   private ctx: Context | undefined
   private stopDragRecall: (() => void) | undefined
   private modules: ClientModuleSystem | undefined
@@ -42,6 +50,7 @@ export class AppWebEntry {
     this.seams = seams
     this.page = new BootPage(container)
     this.intro = new BootIntro(container.ownerDocument.body)
+    container.ownerDocument.defaultView?.addEventListener(PLAY_INTRO_EVENT, this.replayIntro)
   }
 
   /**
@@ -107,6 +116,7 @@ export class AppWebEntry {
     } catch (reason) {
       console.error(reason)
       // A failure report must not sit behind the intro.
+      this.failed = true
       this.intro.finish()
       if (onFailure !== undefined) onFailure(reason)
       else this.page.fail(reason instanceof Error ? reason.message : String(reason))
@@ -117,6 +127,7 @@ export class AppWebEntry {
   async dispose(): Promise<void> {
     this.stopDragRecall?.()
     this.stopDragRecall = undefined
+    this.container.ownerDocument.defaultView?.removeEventListener(PLAY_INTRO_EVENT, this.replayIntro)
     const ctx = this.ctx
     this.ctx = undefined
     try {

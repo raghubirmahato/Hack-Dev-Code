@@ -7,6 +7,7 @@ import type {
 } from '@hackdevcode/dsh-client-modules/client'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { AppWebEntry } from '../src/boot.ts'
+import { PLAY_INTRO_EVENT } from '../src/boot-intro.ts'
 
 // Startup tests supply their module graph explicitly; compiled seed validation belongs to built-artifact tests.
 vi.mock('../src/seed.ts', () => ({
@@ -141,6 +142,42 @@ describe('bootstrap failure rendering', () => {
       expect(report).not.toHaveBeenCalled()
       expect(warn).toHaveBeenCalledExactlyOnceWith('web boot: warning: 1 entry did not activate\nbroken: failed: Error: plugin activation failed')
       expect(container.textContent).not.toContain('Failed to load plugins')
+    } finally {
+      await entry.dispose()
+    }
+  })
+
+  it('plays the launch intro again from the start when the shell shows the window', async () => {
+    const container = document.createElement('div')
+    document.body.append(container)
+    const entry = new AppWebEntry(container)
+    try {
+      const first = document.querySelector('[data-dsh-boot-intro]')
+      expect(first).not.toBeNull()
+      window.dispatchEvent(new Event(PLAY_INTRO_EVENT))
+      const layers = document.querySelectorAll('[data-dsh-boot-intro]')
+      expect(layers).toHaveLength(1)
+      expect(layers[0]).not.toBe(first)
+      expect(layers[0]?.hasAttribute('data-dsh-boot-intro-closing')).toBe(false)
+    } finally {
+      await entry.dispose()
+    }
+    // A disposed entry no longer listens.
+    window.dispatchEvent(new Event(PLAY_INTRO_EVENT))
+    expect(document.querySelector('[data-dsh-boot-intro]')).toBeNull()
+  })
+
+  it('does not replay the intro over a boot failure', async () => {
+    delete win.__ModuleLoader__
+    const container = document.createElement('div')
+    document.body.append(container)
+    const entry = new AppWebEntry(container)
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    try {
+      await entry.run()
+      window.dispatchEvent(new Event(PLAY_INTRO_EVENT))
+      const layer = document.querySelector('[data-dsh-boot-intro]')
+      expect(layer === null || layer.hasAttribute('data-dsh-boot-intro-closing')).toBe(true)
     } finally {
       await entry.dispose()
     }

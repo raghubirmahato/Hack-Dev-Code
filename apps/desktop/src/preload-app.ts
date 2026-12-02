@@ -91,6 +91,8 @@ if (location.protocol === `${SCHEME}:` && location.hostname === 'app') {
     hasApiKey: () => ipcRenderer.invoke(DESKTOP_IPC.onboardingApiKey) as Promise<boolean>,
     setActive: (active: boolean) => { ipcRenderer.send(DESKTOP_IPC.onboardingActive, active) },
   })
+  // The page's boot code owns the intro; this window event is the whole contract (see client-web boot-intro.ts).
+  ipcRenderer.on(DESKTOP_IPC.playIntro, () => { window.dispatchEvent(new Event('dsh:play-intro')) })
   ipcRenderer.on(DESKTOP_IPC.enterWorkspace, () => {
     const body = document.body
     const previous = body.getAttribute('tabindex')

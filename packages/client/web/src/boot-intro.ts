@@ -13,6 +13,13 @@ export const INTRO_DURATION_MS = 4500
 /** Intro length when the person prefers reduced motion. */
 export const REDUCED_INTRO_DURATION_MS = 1200
 
+/**
+ * Window event that plays the intro again from the start. The desktop shell sends it when it shows a window that
+ * was hidden, because the intro began while nobody could see it, or when the person opens the app again while it
+ * keeps running in the background.
+ */
+export const PLAY_INTRO_EVENT = 'dsh:play-intro'
+
 /** Length of the closing curtain. */
 const EXIT_MS = 700
 

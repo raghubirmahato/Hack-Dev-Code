@@ -1408,8 +1408,11 @@ async function main(): Promise<void> {
     await navigateMain(applicationUrl)
     if (isQuitting() || recovery.active || window.isDestroyed()) return
     if (process.platform === 'win32') window.setBackgroundColor(chromeFallbackFill())
+    // The page began its intro while the window was still hidden; replay it from the start now that it can be seen.
+    const wasVisible = window.isVisible()
     if (activate) window.show()
     else window.showInactive()
+    if (!wasVisible) window.webContents.send(DESKTOP_IPC.playIntro)
     enteredWorkspace = true
     if (welcomeWindow !== undefined) {
       welcomeWindow.close()
@@ -1515,9 +1518,12 @@ async function main(): Promise<void> {
     }
     // Startup and sign-out select the visible window before activation may reveal the workspace.
     if (window === mainWindow && !enteredWorkspace) return
+    // Opening the app again while it runs in the background shows the launch intro, like a fresh start does.
+    const reopening = window === mainWindow && !window.isVisible()
     if (window.isMinimized()) window.restore()
     window.show()
     window.focus()
+    if (reopening) window.webContents.send(DESKTOP_IPC.playIntro)
   }
 
   if (app.isPackaged || process.env.DSH_DESKTOP_DEV_APP === '1') app.setAsDefaultProtocolClient('hackdevcode')
