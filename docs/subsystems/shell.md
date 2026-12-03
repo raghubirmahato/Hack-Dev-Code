@@ -79,4 +79,43 @@ list(): BashEnvVariableInfo[]
 Types: [DshEnvironment](subprocess.md) · [ToolExecution](tools.md)
 
 Source: [`packages/shell/shell-env/src/index.ts`](../../packages/shell/shell-env/src/index.ts)
+
+<a id="ctxshellsudo--shellsudo"></a>
+
+### `ctx.shellSudo` — `ShellSudo`
+
+Linux sudo for agent shells; see the module comment.
+
+```ts cordis-catalog
+/**
+ * Variables a model shell call needs so `sudo` gets the saved password: the wrapper's folder first on `PATH`, and
+ * `SUDO_ASKPASS`. Empty while no working password is saved.
+ * @returns the variables to merge into the shell's environment.
+ */
+async environment(): Promise<Readonly<Record<string, string>>>
+
+/**
+ * Where sudo stands, for the Settings row.
+ * @returns the state and the login name sudo authenticates.
+ */
+@Remote async status(): Promise<SudoStatus>
+
+/**
+ * Check a password with sudo and save it when sudo accepts it.
+ * @param password - the password the person typed.
+ * @returns whether sudo accepted it, and why not.
+ */
+@Remote async save(password: string): Promise<SudoCheckResult>
+
+/** Forget the saved password. */
+@Remote async forget(): Promise<void>
+
+/**
+ * Check the saved password with sudo again, for example after changing it on the machine.
+ * @returns whether sudo accepted it.
+ */
+@Remote async check(): Promise<SudoCheckResult>
+```
+
+Source: [`packages/shell/shell-sudo/src/index.ts`](../../packages/shell/shell-sudo/src/index.ts)
 <!-- END GENERATED cordis-surface -->

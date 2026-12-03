@@ -7,11 +7,11 @@
 
 import { Context } from '@hackdevcode/cordis'
 import { describe, expect, it, vi } from 'vitest'
-import { resolveSlotLabel } from '@hackdevcode/dsh-client-ui-slots'
+import { resolveSlotLabel } from '@hackdevcode/dsh-client-ui-slots/client'
 import { SlotRegistry } from '@hackdevcode/dsh-client-ui-renderer/client'
 import { LocaleRuntime } from '@hackdevcode/dsh-client-locale/client'
 import { createSnapshotStore, type ObservableSnapshot } from '@hackdevcode/dsh-client-store'
-import { RemoteError, TestRemote } from '@hackdevcode/dsh-client-test-runtime'
+import { RemoteError, StaticUiResponsive, TestRemote } from '@hackdevcode/dsh-client-test-runtime'
 import type { SessionId } from '@hackdevcode/dsh-session'
 import { apply as settingsApply, inject as settingsInject } from '@hackdevcode/dsh-client-ui-settings/client'
 import { apply, inject } from '@hackdevcode/dsh-client-ui-agent-preset/client'
@@ -85,6 +85,7 @@ async function bench(options: {
     ? ROSTER_ONE : { ok: true, value: { presets: options.presets } }
   const moveDefault = (): void => { ROSTER = ROSTER_MOVED }
   await ctx.plugin(SlotRegistry).await()
+  await ctx.plugin(StaticUiResponsive).await()
   const locale = new LocaleRuntime(ctx)
   ctx.provide('locale', locale)
   const calls: string[] = []
@@ -347,7 +348,7 @@ describe('ui-agent-preset apply', () => {
 
   it('declares the services it uses', () => {
     expect(inject).toEqual([
-      'slots', 'sessions', 'locale', 'remote', 'remote.agentPresets', 'remote.settings', 'configForms',
+      'slots', 'sessions', 'locale', 'remote', 'remote.agentPresets', 'remote.settings', 'configForms', 'uiResponsive',
     ])
   })
 

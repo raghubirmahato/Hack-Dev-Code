@@ -68,7 +68,7 @@ Members use standard `list_agents` to discover the tree and `send_message` to co
 
 ### Shared task board
 
-Any member can add a task with a title, details, optional dependencies on other tasks, and optional hints about which files it will touch. A task is claimable only when everything it depends on is complete.
+Any member can add a task with a title, details, optional dependencies on other tasks, and optional hints about which files it will touch. A task is claimable only while pending and when every dependency is complete. A rejected claim identifies a non-pending status or unfinished dependencies with `TEAM_TASK_BLOCKED`; ownership checks still run first.
 
 A member claims a task to start work, completes it, releases it, or reopens it. The root can reassign a task to itself or any reachable continuable descendant. Other members claim tasks themselves. Every change is compare-and-set, so stale updates cannot overwrite newer work.
 

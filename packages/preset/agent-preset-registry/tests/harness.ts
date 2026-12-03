@@ -1,4 +1,4 @@
-import * as NativeToolExecutor from '@hackdevcode/dsh-tool-executor-native'
+import * as NativeToolRegistry from '@hackdevcode/dsh-tool-registry-native'
 import { Context } from '@hackdevcode/cordis'
 import Loader from '@hackdevcode/cordis-plugin-loader'
 import Group from '@hackdevcode/cordis-plugin-group'
@@ -28,7 +28,7 @@ export async function harness(options: { live?: boolean } = {}): Promise<Context
   await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt, { personaPrefix: '' })
   await ctx.plugin(ToolRuntime)
-  await ctx.plugin(NativeToolExecutor)
+  await ctx.plugin(NativeToolRegistry)
   await ctx.plugin(AgentRegistry)
   await ctx.plugin(AgentLoop, { agents: [] })
   if (options.live) liveRegistries.set(ctx, await liveConfig(ctx, AgentPresets, { default: 'standard' }))

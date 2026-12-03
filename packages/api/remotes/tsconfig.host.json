@@ -93,7 +93,7 @@
       "path": "../../customize/customize"
     },
     {
-      "path": "../../credentials/deepseek-account"
+      "path": "../../account/deepseek-account"
     },
     {
       "path": "../../web/web"

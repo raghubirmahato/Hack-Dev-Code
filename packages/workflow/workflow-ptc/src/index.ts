@@ -144,7 +144,7 @@ class PtcWorkflowEngine extends WorkflowEngine {
       // The subagent tree refuses children past its live limit instead of queueing them, so the automatic ceiling
       // stays within it; the workflow's own queue then holds the rest until a child finishes.
       maxConcurrentAgents: this.config.maxConcurrentAgents === 0
-        ? Math.min(16, Math.max(1, availableParallelism() - 2), this.ctx.subagents.maxActiveSubagents())
+        ? Math.min(16, Math.max(1, availableParallelism() - 2), this.ctx.subagents.maxActiveSubagents)
         : this.config.maxConcurrentAgents,
       maxTotalAgents,
       maxItemsPerCall: this.config.maxItemsPerCall,

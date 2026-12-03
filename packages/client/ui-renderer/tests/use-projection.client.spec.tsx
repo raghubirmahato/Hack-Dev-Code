@@ -13,7 +13,7 @@ import { act, render } from '@testing-library/react'
 import { Context } from '@hackdevcode/cordis'
 import { useSyncExternalStore } from 'react'
 import type { SessionReference } from '@hackdevcode/dsh-api-session-controller/client'
-import type { SessionProviderComponent, StoredEntry } from '@hackdevcode/dsh-client-ui-slots'
+import type { SessionProviderComponent, StoredEntry } from '@hackdevcode/dsh-client-ui-slots/client'
 import type {} from '@hackdevcode/dsh-client-ui-session/client'
 import type {
   ScopedStandardSourceBinding, SlotRendererHost, SlotScopeAdapter, StandardSourceBinding,

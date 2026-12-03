@@ -9,7 +9,7 @@
  * idle→running→idle, while teardown is a registry lifecycle.
  */
 
-import * as NativeToolExecutor from '@hackdevcode/dsh-tool-executor-native'
+import * as NativeToolRegistry from '@hackdevcode/dsh-tool-registry-native'
 import { describe, expect, it } from 'vitest'
 import { Context } from '@hackdevcode/cordis'
 import LlmRuntime from '@hackdevcode/dsh-llm'
@@ -45,7 +45,7 @@ async function harness() {
   await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt)
   await ctx.plugin(ToolRuntime)
-  await ctx.plugin(NativeToolExecutor)
+  await ctx.plugin(NativeToolRegistry)
   await ctx.plugin(AgentRegistry)
   await ctx.plugin(AgentLoop, { agents: [] })
   ctx.llm.registerAdapter(['mock'], new EchoAdapter())

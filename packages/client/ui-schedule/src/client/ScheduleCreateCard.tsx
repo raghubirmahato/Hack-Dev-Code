@@ -1,5 +1,5 @@
-import { Button, IconClockOutlineRegular } from '@hackdevcode/dsh-client-ui-primitives'
-import type { InjectFace, PropsLocale } from '@hackdevcode/dsh-client-ui-slots'
+import { Button, IconClockOutlineRegular } from '@hackdevcode/dsh-client-ui-primitives/client'
+import type { InjectFace, PropsLocale } from '@hackdevcode/dsh-client-ui-slots/client'
 import type { ToolCallViewProps } from '@hackdevcode/dsh-client-ui-tool/client'
 import type { ScheduleId, ScheduleRecord } from '@hackdevcode/dsh-schedule/client'
 import { formatScheduleFrequency, taskName } from './schedule-format.ts'

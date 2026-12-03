@@ -6,9 +6,10 @@ import { fileURLToPath } from 'node:url'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { Context } from '@hackdevcode/cordis'
 import { executeToolFixture } from '@hackdevcode/dsh-tool-testkit'
-import * as NativeToolExecutor from '@hackdevcode/dsh-tool-executor-native'
+import * as NativeToolRegistry from '@hackdevcode/dsh-tool-registry-native'
 import ToolRuntime from '@hackdevcode/dsh-tools'
 import SystemPrompt from '@hackdevcode/dsh-system-prompt'
+import SessionProjectionRegistry from '@hackdevcode/dsh-session-projection'
 import { ToolCallId } from '@hackdevcode/dsh-llm'
 import { atspiArgs, PORTAL_PROMPT } from '../src/atspi.ts'
 import { linuxBackend, registerDisplayTools } from '../src/displays.ts'
@@ -201,9 +202,10 @@ describe.skipIf(PYTHON === undefined)('desktop_element on Linux', () => {
   beforeEach(async () => {
     sent.length = 0
     ctx = new Context()
+    await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
     await ctx.plugin(ToolRuntime)
-    await ctx.plugin(NativeToolExecutor)
+    await ctx.plugin(NativeToolRegistry)
     // An X11 session: wmctrl lists the settings window, xdotool records input, python3 runs the real script.
     const run: CommandRunner = async (file, args) => {
       if (file === 'python3') return python(args)
@@ -269,9 +271,10 @@ describe.skipIf(PYTHON === undefined)('desktop_element under GNOME on Wayland', 
       return ''
     }
     const ctx = new Context()
+    await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
     await ctx.plugin(ToolRuntime)
-    await ctx.plugin(NativeToolExecutor)
+    await ctx.plugin(NativeToolRegistry)
     const backend = linuxBackend(run, { XDG_SESSION_TYPE: 'wayland', XDG_CURRENT_DESKTOP: 'GNOME', WAYLAND_DISPLAY: 'wayland-0', DISPLAY: ':0' })
     await ctx.plugin({ inject: ['tools'], apply: (inner: Context) => { registerDisplayTools(inner, backend) } })
     try {

@@ -71,8 +71,8 @@
     - id: tools
       name: '@hackdevcode/dsh-tools'
 
-    - id: tool-executor-native
-      name: '@hackdevcode/dsh-tool-executor-native'
+    - id: tool-registry-native
+      name: '@hackdevcode/dsh-tool-registry-native'
 
     - id: system-prompt
       name: '@hackdevcode/dsh-system-prompt'

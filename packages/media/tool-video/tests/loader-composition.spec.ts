@@ -21,7 +21,7 @@ import * as VisionBridge from '@hackdevcode/dsh-llm-vision-bridge'
 import SessionStore, { type SessionId } from '@hackdevcode/dsh-session'
 import SessionProjectionRegistry from '@hackdevcode/dsh-session-projection'
 import SystemPrompt from '@hackdevcode/dsh-system-prompt'
-import * as NativeToolExecutor from '@hackdevcode/dsh-tool-executor-native'
+import * as NativeToolRegistry from '@hackdevcode/dsh-tool-registry-native'
 import ToolRuntime from '@hackdevcode/dsh-tools'
 import * as WorkingDirectory from '@hackdevcode/dsh-working-directory'
 import * as ToolVideo from '../src/index.ts'
@@ -92,7 +92,7 @@ async function loadYaml(lines: readonly string[]): Promise<Context> {
     ['@hackdevcode/dsh-session-projection', SessionProjectionRegistry],
     ['@hackdevcode/dsh-system-prompt', SystemPrompt],
     ['@hackdevcode/dsh-tools', ToolRuntime],
-    ['@hackdevcode/dsh-tool-executor-native', NativeToolExecutor],
+    ['@hackdevcode/dsh-tool-registry-native', NativeToolRegistry],
     ['@hackdevcode/dsh-agent', AgentRegistry],
     ['@hackdevcode/dsh-agent-loop', AgentLoop],
     ['@hackdevcode/dsh-working-directory', WorkingDirectory],
@@ -123,7 +123,7 @@ describe.runIf(hasFfmpeg)('real Loader composition', () => {
       "- name: '@hackdevcode/dsh-session-projection'",
       "- name: '@hackdevcode/dsh-system-prompt'",
       "- name: '@hackdevcode/dsh-tools'",
-      "- name: '@hackdevcode/dsh-tool-executor-native'",
+      "- name: '@hackdevcode/dsh-tool-registry-native'",
       "- name: '@hackdevcode/dsh-agent'",
       "- name: '@hackdevcode/dsh-working-directory'",
       "- name: '@hackdevcode/dsh-fs-local'",

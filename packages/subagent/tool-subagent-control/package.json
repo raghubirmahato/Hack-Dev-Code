@@ -1,7 +1,7 @@
 {
   "name": "@hackdevcode/dsh-tool-subagent-control",
   "description": "Shared messaging, interruption, and child discovery tools for subagents",
-  "version": "0.2.2-rc.3",
+  "version": "0.2.3-alpha.3",
   "publishConfig": {
     "access": "public"
   },
@@ -40,9 +40,16 @@
     "@hackdevcode/dsh-agent": "workspace:*",
     "@hackdevcode/dsh-atomic-write": "workspace:*",
     "@hackdevcode/dsh-home-paths": "workspace:*",
-    "@hackdevcode/dsh-system-prompt": "workspace:*"
+    "@hackdevcode/dsh-system-prompt": "workspace:*",
+    "@hackdevcode/dsh-agent-team": "workspace:*"
+  },
+  "peerDependenciesMeta": {
+    "@hackdevcode/dsh-agent-team": {
+      "optional": true
+    }
   },
   "devDependencies": {
+    "@hackdevcode/dsh-agent-team": "workspace:*",
     "@hackdevcode/dsh-brand": "workspace:*",
     "@hackdevcode/cordis": "workspace:~",
     "@hackdevcode/dsh-agent": "workspace:*",

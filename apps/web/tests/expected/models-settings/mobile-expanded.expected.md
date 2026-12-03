@@ -1,91 +1,66 @@
-- dialog "设置":
-  - text: 设置
+- dialog "Settings":
+  - text: Settings
   - navigation:
-    - button "通用设置"
+    - button "General"
     - button "模型"
-    - button "内置插件"
-    - button "Agent 预设"
-  - button "打开配置文件"
+    - button "Plugins"
+    - button "Agent presets"
+    - button "Remote connection"
+  - button "Open configuration file"
   - button "关闭"
   - heading "模型" [level=2]
-  - paragraph: 填入各提供商的 API 密钥即可使用其模型。
+  - paragraph: Enter your API keys to use models from the following providers.
   - list:
     - listitem:
       - text: minimax-cn
-      - img "API 密钥已配置"
-      - button "编辑 minimax-cn": 编辑
-      - button "删除 minimax-cn": 删除
+      - img "API key configured"
+      - button "Edit minimax-cn": Edit
+      - button "Delete minimax-cn": Delete
     - listitem:
-      - text: Acme 网关 自定义
-      - button "编辑 Acme 网关 (acme-gateway)": 编辑
-      - button "删除 Acme 网关 (acme-gateway)": 删除
-      - text: Acme 网关 acme-gateway API 密钥
-      - textbox "API 密钥":
-        - /placeholder: 输入 API 密钥
-      - group:
-        - text: 自定义设置 显示名称
-        - textbox "显示名称":
-          - /placeholder: acme-gateway
-          - text: Acme 网关
-        - text: API 地址
-        - textbox "API 地址":
-          - /placeholder: https://gateway.acme.example/v1
-          - text: https://gateway.acme.example/v1
-        - text: API 协议
-        - combobox "API 协议":
-          - option "OpenAI Chat Completions"
-          - option "OpenAI Responses"
-          - option "Anthropic Messages" [selected]
-          - option "Gemini API"
-        - group "重试策略":
-          - text: 重试策略
-          - combobox "重试策略":
-            - option "默认（仅临时错误）" [selected]
-            - option "仅临时错误"
-            - option "所有错误"
-        - region "模型目录":
-          - text: 模型目录 已自定义模型目录
-          - button "恢复默认模型"
-          - button "获取可用模型"
-          - button "调整模型顺序 1"
-          - textbox "模型 ID 1":
-            - /placeholder: 模型 ID
-            - text: order-second
-          - button "模型选项 1" [expanded]
-          - button "删除模型 1"
-          - text: 显示名称
-          - textbox "显示名称 1":
-            - /placeholder: 显示名称
-            - text: 手机上的完整显示名称
-          - text: 上下文窗口
-          - textbox "上下文窗口 1":
-            - /placeholder: 1M
-          - text: 最大输出 token 数
-          - textbox "最大输出 token 数 1":
-            - /placeholder: 128K
-          - group "输入类型 1":
-            - text: 输入类型
-            - checkbox "文本" [checked] [disabled]
-            - text: 文本
-            - checkbox "图片"
-            - text: 图片
-          - group "推理等级 1":
-            - text: 推理等级
-            - button "推理等级说明": "?"
-            - switch "推理等级 1"
-          - button "调整模型顺序 2"
-          - textbox "模型 ID 2":
-            - /placeholder: 模型 ID
-            - text: order-third
-          - button "模型选项 2"
-          - button "删除模型 2"
-          - button "调整模型顺序 3"
-          - textbox "模型 ID 3":
-            - /placeholder: 模型 ID
-            - text: acme-large
-          - button "模型选项 3"
-          - button "删除模型 3"
-          - button "添加模型"
+      - text: Acme 网关 acme-gateway 自定义
+      - button "Delete Acme 网关 (acme-gateway)": Delete
+      - text: API key
+      - textbox "API key":
+        - /placeholder: 输入 API key
+      - region "模型":
+        - button "模型" [expanded]
+        - text: Customized
+        - button "恢复Default"
+        - button "Fetch available models"
+        - textbox "Model ID 1":
+          - /placeholder: Model ID
+          - text: order-second
+        - text: Display name
+        - textbox "Display name 1":
+          - /placeholder: Display name
+          - text: 手机上的完整Display name
+        - button "Model options 1" [expanded]
+        - button "Delete model 1"
+        - text: Context window
+        - textbox "Context window 1":
+          - /placeholder: 1M
+        - text: Max output tokens
+        - textbox "Max output tokens 1":
+          - /placeholder: 128K
+        - group "Input types 1":
+          - text: Input types
+          - checkbox "Text" [checked] [disabled]
+          - text: Text
+          - checkbox "Image"
+          - text: Image
+        - group "Reasoning等级 1":
+          - text: Reasoning等级
+          - button "About reasoning levels": "?"
+          - switch "Reasoning等级 1"
+        - text: order-third
+        - button "Model options 2"
+        - button "Delete model 2"
+        - text: acme-large
+        - button "Model options 3"
+        - button "Delete model 3"
+        - button "Add model"
+      - region "Advanced settings":
+        - button "Advanced settings"
       - button "取消"
       - button "保存"
-  - button "添加模型提供商"
+  - button "Add model provider"

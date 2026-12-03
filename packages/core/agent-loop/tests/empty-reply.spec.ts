@@ -9,7 +9,7 @@ import type { StreamChunk } from '@hackdevcode/dsh-llm'
 import SessionStore, { SessionId } from '@hackdevcode/dsh-session'
 import SystemPrompt from '@hackdevcode/dsh-system-prompt'
 import ToolRuntime from '@hackdevcode/dsh-tools'
-import * as NativeToolExecutor from '@hackdevcode/dsh-tool-executor-native'
+import * as NativeToolRegistry from '@hackdevcode/dsh-tool-registry-native'
 import { defineContentToolFixture } from '@hackdevcode/dsh-tool-testkit'
 import AgentRegistry, { type Agent } from '@hackdevcode/dsh-agent'
 import AgentLoop from '@hackdevcode/dsh-agent-loop'
@@ -27,7 +27,7 @@ async function harness(script: StreamChunk[][]): Promise<{ ctx: Context; adapter
   await ctx.plugin(ToolRuntime)
   await ctx.plugin({
     inject: ['tools'],
-    apply(owner: Context) { owner.tools.setExecutor(new NativeToolExecutor.NativeToolExecutor(owner, () => 10)) },
+    apply(owner: Context) { owner.tools.setRoot(new NativeToolRegistry.NativeToolRegistry()) },
   })
   await ctx.plugin(AgentRegistry)
   await ctx.plugin(AgentLoop, { agents: [] })

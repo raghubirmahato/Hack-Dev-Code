@@ -1,6 +1,6 @@
 /** Welcome page with a required explicit start. */
-import type { RefObject } from 'react'
-import { Button } from '@hackdevcode/dsh-client-ui-primitives'
+import type { Ref } from 'react'
+import { Button } from '@hackdevcode/dsh-client-ui-primitives/client'
 import type { DesktopOnboardingProps } from './onboarding-contract.ts'
 import { OnboardingIllustration } from './OnboardingIllustration.tsx'
 import art from './assets/onboarding-welcome.webp'
@@ -8,8 +8,8 @@ import artDark from './assets/onboarding-welcome-dark.webp'
 import css from './DesktopOnboarding.module.css'
 
 /** @param props - localized content, focus target and navigation. @returns the welcome step. */
-export function OnboardingWelcomeStep({ t, heading, busy, onStart }: Pick<DesktopOnboardingProps, 't'> & {
-  heading: RefObject<HTMLHeadingElement>
+export function OnboardingWelcomeStep({ t, colorScheme, heading, busy, onStart }: Pick<DesktopOnboardingProps, 't' | 'colorScheme'> & {
+  heading: Ref<HTMLHeadingElement>
   busy: boolean
   onStart: () => void
 }) {
@@ -20,7 +20,7 @@ export function OnboardingWelcomeStep({ t, heading, busy, onStart }: Pick<Deskto
       <Button variant="primary" className={`${css.action} ${css.start}`} disabled={busy} onClick={onStart}>{t('onboardingStart')}</Button>
     </div>
     <div className={css.welcomeIllustration} aria-hidden="true">
-      <OnboardingIllustration className={css.welcomeArtwork} src={art} darkSrc={artDark} />
+      <OnboardingIllustration className={css.welcomeArtwork} src={art} darkSrc={artDark} colorScheme={colorScheme} />
     </div>
   </div>
 }

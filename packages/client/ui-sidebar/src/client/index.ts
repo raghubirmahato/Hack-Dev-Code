@@ -12,7 +12,7 @@ import type { SidebarPanelMetadata, SidebarRootInjected, SidebarSectionInjected 
 import { createPanelPins } from './panel-pins.ts'
 import { HeaderLeadingControls } from './HeaderLeadingControls.tsx'
 import { SidebarRoot } from './SidebarRoot.tsx'
-import { PanelIcon } from './PanelIcon.tsx'
+import { PanelIcon, PanelTrailing } from './PanelIcon.tsx'
 import { en, type SidebarKey } from './locales.ts'
 
 export type {
@@ -28,7 +28,7 @@ const SIDEBAR_SECTION_INJECT: SidebarSectionInjected = {
   hooks: { sectionScroller: (_standard, { useSectionScroller }) => useSectionScroller },
 }
 
-declare module '@hackdevcode/dsh-client-ui-slots' {
+declare module '@hackdevcode/dsh-client-ui-slots/client' {
   interface LocaleNamespaceMap {
     /** Sidebar controls and global panel copy. */
     sidebar: SidebarKey
@@ -72,9 +72,13 @@ export function apply(ctx: ClientContext): void {
   })
   ctx.slots.inject('sidebar', function* () {
     yield ctx.slots.registerFactory({
-      name: 'sidebar.panel.icon', scope: 'root',
+      name: 'sidebar.panel.icon', scope: 'root', inline: true,
       children: { 'sidebar.panellist': { kind: 'list', scope: 'root' } },
     }, PanelIcon)
+    yield ctx.slots.registerFactory({
+      name: 'sidebar.panel.trailing', scope: 'root', inline: true,
+      children: { 'sidebar.panellist.trailing': { kind: 'list', scope: 'root', inline: true } },
+    }, PanelTrailing)
     yield ctx.slots.register({
       name: 'sidebar',
       locale: NS,

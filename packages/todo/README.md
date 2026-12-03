@@ -1,5 +1,5 @@
 ---
-description: "The todo group map: the model-facing todo_write tool over the session log, for users and maintainers navigating the group."
+description: "The todo group map: the model-facing todo_write tool and opt-in stale-list reminders over the session log, for users and maintainers navigating the group."
 kind: "package-group"
 ---
 
@@ -7,7 +7,7 @@ kind: "package-group"
 
 ## Summary
 
-The todo group gives agents a session-level task list to plan with: add tasks, mark them in progress, and check them off, with the same list persisting across turns and reopened sessions. It is one product package that provides the `todo_write` tool; the list belongs to the agent session that created it, and each update replaces the whole list. Interactive hosts show the standing plan from the list, while the group itself ships no UI.
+The todo group gives agents a session-level task list to plan with: add tasks, mark them in progress, and check them off, with the same writer-authored list recoverable across turns and reopened sessions. It is one product package (`tool-todo`) that provides the `todo_write` whole-list operation, its durable event, and opt-in stale-list update reminders; the list belongs to the agent session that created it. Interactive hosts show the current-turn standing plan, while the group itself ships no UI.
 
 ## Table of Contents
 
@@ -22,7 +22,7 @@ The todo group gives agents a session-level task list to plan with: add tasks, m
 
 | Package | Role | ctx key |
 |---|---|---|
-| [`tool-todo`](tool-todo/README.md) | Lets the agent maintain a session task list: plan tasks, update status, and track progress | registers on `ctx.tools` |
+| [`tool-todo`](tool-todo/README.md) | Lets the agent maintain a session task list and optionally reminds the agent to reconcile an unchanged unfinished list | registers on `ctx.tools` and `ctx.sessionProjections` |
 
 -----
 
@@ -33,6 +33,7 @@ The todo group gives agents a session-level task list to plan with: add tasks, m
 - [Generated tool catalog](../../docs/tool-catalog.md#hackdevcodedsh-tool-todo) — the `todo_write` schema the model receives.
 - [Generated configuration catalog](../../docs/config-catalog.md#hackdevcodedsh-tool-todo) — every accepted config field.
 - [todo_write tool Agent Note](../../.agents/notes/archived/feature/2026-06-29-todo-write-tool.md) — the original design and its alternatives.
+- [Todo update reminder Agent Note](../../.agents/notes/implemented/feature/2026-08-27-todo-update-reminder.md) — reminder scheduling, opt-in default, and package ownership rationale.
 
 -----
 

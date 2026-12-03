@@ -1,7 +1,7 @@
 {
   "name": "@hackdevcode/dsh-office-kit",
   "description": "Shared Office rendering, conversion, and recalculation with bounded queues and caching",
-  "version": "0.2.2-rc.3",
+  "version": "0.2.3-alpha.3",
   "publishConfig": {
     "access": "public"
   },
@@ -58,13 +58,15 @@
     "@hackdevcode/cordis-plugin-include": "workspace:~",
     "@hackdevcode/dsh-api-workspace-files": "workspace:*",
     "@hackdevcode/dsh-fs": "workspace:*",
-    "@hackdevcode/dsh-session": "workspace:*"
+    "@hackdevcode/dsh-session": "workspace:*",
+    "@hackdevcode/dsh-subprocess-local": "workspace:*"
   },
   "dependencies": {
-    "@deepseek-ai/libreoffice-kit": "0.2.3",
+    "@deepseek-ai/libreoffice-kit": "0.2.4",
     "@hackdevcode/schemastery": "workspace:~",
     "@hackdevcode/dsh-brand": "workspace:*",
     "@hackdevcode/dsh-typert-protocol": "workspace:*",
+    "@hackdevcode/dsh-subprocess": "workspace:*",
     "zod": "4.6.6",
     "@hackdevcode/dsh-home-paths": "workspace:*"
   }

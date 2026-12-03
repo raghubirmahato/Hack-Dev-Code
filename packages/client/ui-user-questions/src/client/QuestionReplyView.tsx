@@ -1,10 +1,10 @@
 /** Settled question batches rendered with the shared user-message surface. */
 import { memo } from 'react'
 import type {} from '@hackdevcode/dsh-client-ui-chat/client'
-import type { PropsLocale, PropsRuntime } from '@hackdevcode/dsh-client-ui-slots'
+import type { PropsLocale, PropsRuntime } from '@hackdevcode/dsh-client-ui-slots/client'
 import {
   IconCheckOutlineRegular, IconCopyOutlineRegular, Tooltip, UserMessageBubble, useClipboardCopy,
-} from '@hackdevcode/dsh-client-ui-primitives'
+} from '@hackdevcode/dsh-client-ui-primitives/client'
 import type { QuestionReplyData } from './question-reply.ts'
 import { replyAnswerValues, replyClipboardText } from './question-reply.ts'
 import css from './QuestionReplyView.module.css'

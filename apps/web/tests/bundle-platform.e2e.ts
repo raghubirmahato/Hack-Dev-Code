@@ -19,7 +19,7 @@ it('disables unsupported bundles, shows the Host restriction, and refuses direct
   })
   const name = 'host-platform-only'
   await writeFile(join(root, 'package.json'), JSON.stringify({ name, version: '1.0.0', dsh: { bundle: {
-    patch: './cordis.patch.yml', platforms: [process.platform === 'darwin' ? 'win32' : 'darwin'],
+    patch: './cordis.patch.yml', platforms: ['freebsd'],
   } } }))
   await writeFile(join(root, 'cordis.patch.yml'), '- id: ptc-runtime\n  config:\n    executionMode: persistent-in-memory\n    replScoped: false\n')
   const scaffold = owned.scaffold = await launchWebScaffold({ profile: { packages: [{ dir: root }] } })
@@ -27,8 +27,9 @@ it('disables unsupported bundles, shows the Host restriction, and refuses direct
   const page = await browser.newPage({ viewport: { width: 1680, height: 1000 }, locale: ZH_BROWSER_LOCALE })
   await page.goto(scaffold.authenticatedUrl)
   await connectFreshWorkspaceZh(page, scaffold.workspaceCwd)
-  await page.getByRole('navigation', { name: '\u5168\u5c40\u9762\u677f' }).getByRole('button', { name: '\u63d2\u4ef6', exact: true }).click()
-  const reason = '\u6b64\u63d2\u4ef6\u4e0d\u652f\u6301\u8fd0\u884c DSH \u7684\u4e3b\u673a\u64cd\u4f5c\u7cfb\u7edf'
+  await page.getByRole('navigation', { name: 'Global panels' }).getByRole('button', { name: '\u63d2\u4ef6', exact: true }).click()
+  // No CI runner is FreeBSD, so one golden covers every Host; the id has no localized label and renders verbatim.
+  const reason = '\u6b64\u63d2\u4ef6\u4ec5\u652f\u6301 freebsd'
   const card = page.locator(`[data-plugin-package="${name}"]`)
   await card.getByText(reason, { exact: true }).waitFor()
   expect(await card.getByRole('switch').isEnabled()).toBe(false)
@@ -40,24 +41,24 @@ it('disables unsupported bundles, shows the Host restriction, and refuses direct
   const runtimeId = () => [...scaffold.ctx.loader.entries()].find(entry => entry.options.id === 'ptc-runtime')?.fiber?.uid
   const beforeRuntime = runtimeId()
   expect(beforeRuntime).toBeTypeOf('number')
-  expect(scaffold.ctx.ptcRuntime.programFormat).toBe('function-body')
-  const names = [name]
-  await page.locator('[data-plugin-panel]').getByRole('button', { name: '\u66f4\u591a', exact: true }).click()
+  expect(scaffold.ctx.ptcRuntime.programFormat).toBe('scoped-repl')
+  const refusals: [string, string[]][] = [[name, ['freebsd']]]
+  await page.locator('[data-plugin-panel]').getByRole('button', { name: 'More', exact: true }).click()
   const cua = page.locator('[data-plugin-package="@hackdevcode/dsh-cua-bundle"]')
   const cuaSupported = process.platform === 'darwin' || process.platform === 'win32'
   expect(await cua.count()).toBe(cuaSupported ? 1 : 0)
   if (!cuaSupported) {
     expect((await scaffold.ctx.pluginManager.listBundles()).find(bundle => bundle.name === '@hackdevcode/dsh-cua-bundle'))
-      .toMatchObject({ listedByDefault: false, enabled: false, error: { code: 'unsupported-platform' } })
-    names.push('@hackdevcode/dsh-cua-bundle')
+      .toMatchObject({ listedByDefault: false, enabled: false, error: { code: 'unsupported-platform', platforms: ['darwin', 'win32'] } })
+    refusals.push(['@hackdevcode/dsh-cua-bundle', ['darwin', 'win32']])
   }
-  for (const bundle of names) {
+  for (const [bundle, platforms] of refusals) {
     expect(await scaffold.ctx.pluginManager.setBundleEnabled(bundle, true)).toMatchObject({
-      changed: false, application: 'failed', error: { code: 'unsupported-platform' },
+      changed: false, application: 'failed', error: { code: 'unsupported-platform', platforms },
     })
   }
   expect(await readFile(manifest, 'utf8')).toBe(before)
   expect(runtimeId()).toBe(beforeRuntime)
-  expect(scaffold.ctx.ptcRuntime.programFormat).toBe('function-body')
+  expect(scaffold.ctx.ptcRuntime.programFormat).toBe('scoped-repl')
   expect(scaffold.ctx.get('computerUse')).toBeUndefined()
 })

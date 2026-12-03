@@ -8,7 +8,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, render } from '@testing-library/react'
 import { makeTranslate } from '@hackdevcode/dsh-client-test-runtime'
-import type { PropsRenderSlots } from '@hackdevcode/dsh-client-ui-slots'
+import type { PropsRenderSlots } from '@hackdevcode/dsh-client-ui-slots/client'
 
 import type {
   ChatConversationViewNode, SteeringMessageNode, UserMessageNode,

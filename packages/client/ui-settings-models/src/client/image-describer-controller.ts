@@ -6,7 +6,7 @@
 import type { Context as ClientContext } from '@hackdevcode/cordis'
 import type { ModelProviderGroup } from '@hackdevcode/dsh-api-remotes/client'
 import { createSnapshotStore, type SnapshotStore } from '@hackdevcode/dsh-client-store'
-import type { SettingsFormPathOp, SettingsFormScope } from '@hackdevcode/dsh-client-ui-primitives'
+import type { SettingsFormPathOp, SettingsFormScope } from '@hackdevcode/dsh-client-ui-primitives/client'
 
 /** Namespace of the vision bridge's settings. Spelled here: a client package must not depend on a Host package. */
 export const IMAGE_DESCRIBER_NS = 'llm-vision-bridge'

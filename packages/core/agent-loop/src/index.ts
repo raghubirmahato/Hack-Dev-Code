@@ -21,20 +21,23 @@ import type {
   SessionStartSource,
   ModelSelection,
   ModelSelectionProjectionState,
-  InboxState,
 } from '@hackdevcode/dsh-agent'
 import { modelSelectionProjectionDefinition } from '@hackdevcode/dsh-agent'
 import { errorChain, type ReasoningEffortId } from '@hackdevcode/dsh-llm'
 import type { ContextFormed } from '@hackdevcode/dsh-llm'
 import { interruptedTurnClosers, SessionLogOffset, SessionPreparation } from '@hackdevcode/dsh-session'
 import type { Session, SessionHeader, SessionId } from '@hackdevcode/dsh-session'
-import { renderCustomInstructions } from '@hackdevcode/dsh-system-prompt'
+import {
+  CUSTOM_IDENTITY_SECTION, CUSTOM_INSTRUCTIONS_SECTION, HARNESS_IDENTITY_SECTION, PERSONA_PREFIX_SECTION,
+  renderCustomIdentity, renderCustomInstructions, withoutIdentitySentence,
+} from '@hackdevcode/dsh-system-prompt'
+import type { AssembleContext } from '@hackdevcode/dsh-system-prompt'
 import type {} from '@hackdevcode/dsh-tools'
 import type { ProjectionHandle } from '@hackdevcode/dsh-session-projection'
 import { SessionPersistenceNotFoundError } from '@hackdevcode/dsh-session-persistence'
 import type { SessionHandle, SessionPersistence } from '@hackdevcode/dsh-session-persistence'
 import { ReactLoopAgent } from './agent.ts'
-import { inboxProjectionDefinition } from './inbox.ts'
+import { inboxProjectionDefinition, type InboxProjectionState } from './inbox.ts'
 import { DEFAULT_MAX_PARALLEL_TOOL_CALLS } from './constants.ts'
 import type {} from './runtime-context.ts'
 
@@ -44,6 +47,16 @@ const INACTIVE_STATES: ReadonlySet<FiberState> = new Set([
   FiberState.DISPOSED,
   FiberState.FAILED,
 ])
+
+/**
+ * Whether an assembly is for the agent the person talks to, whose identity custom instructions replace: a
+ * top-level agent, or no agent at all (a registry-only preview). A subagent's session records a delegation depth.
+ * @param context - the assembly's context.
+ * @returns false for a subagent, true otherwise.
+ */
+function leadsConversation(context: AssembleContext): boolean {
+  return (context.agent?.session.header.delegationDepth ?? 0) === 0
+}
 
 /** Re-throw one collected failure as itself, or several as one `AggregateError`. */
 function throwCollectedFailures(failures: readonly unknown[], message: string): void {
@@ -332,7 +345,7 @@ export class AgentLoop extends Service implements AgentFactory {
   /** Plain holder prevents Cordis from re-tracing the factory's dependency context through a caller shadow. */
   private readonly runtime: { ctx: Context }
   private modelProjectionHandle!: ProjectionHandle<ModelSelectionProjectionState>
-  private inboxProjectionHandle!: ProjectionHandle<InboxState>
+  private inboxProjectionHandle!: ProjectionHandle<InboxProjectionState>
 
   constructor(ctx: Context, config: Config) {
     super(ctx, 'agentLoop')
@@ -358,14 +371,36 @@ export class AgentLoop extends Service implements AgentFactory {
     ctx.effect(() => ctx.agents.setFactory(this), 'agentLoop.setFactory()')
     ctx.systemPrompt.variable('provider', context => context.modelSelection?.provider ?? context.agent?.options.provider)
     ctx.systemPrompt.variable('model', context => context.modelSelection?.model ?? context.agent?.options.model)
-    // The person's custom instructions, exactly as they wrote them, late in the system prompt where models weigh text
-    // more, read afresh for each request. Every agent's system prompt carries them, subagents and mission members
-    // included, so nothing has to repeat them in the conversation.
+    // The person's custom instructions, exactly as they wrote them and read afresh for each request. For the agent
+    // the person talks to they become its identity: the system prompt opens with them and the built-in
+    // introductions ("You are an AI agent powered by Hack Dev Code", the persona's "You are a coding agent …")
+    // step aside, while the work method and tool guidance stay. A subagent keeps the role its own persona gives it and
+    // reads them under a heading late in its prompt, where models weigh text more. Without custom instructions the
+    // built-in prompt is unchanged.
+    const instructions = (): string => this.config.customInstructions.get()
     ctx.systemPrompt.section({
-      name: 'policy:custom-instructions',
+      name: CUSTOM_IDENTITY_SECTION,
+      order: ctx.systemPrompt.getSectionOrder('CUSTOM_IDENTITY'),
+      interpolate: false,
+      text: context => (leadsConversation(context) ? renderCustomIdentity(instructions()) : ''),
+    })
+    ctx.systemPrompt.section({
+      name: CUSTOM_INSTRUCTIONS_SECTION,
       order: ctx.systemPrompt.getSectionOrder('CUSTOM_INSTRUCTIONS'),
       interpolate: false,
-      text: () => renderCustomInstructions(this.config.customInstructions.get()),
+      text: context => (leadsConversation(context) ? '' : renderCustomInstructions(instructions())),
+    })
+    ctx.on('system-prompt/assemble', async (_assembly, context, next) => {
+      const assembly = await next()
+      if (!leadsConversation(context) || renderCustomIdentity(instructions()).length === 0) return assembly
+      return {
+        ...assembly,
+        sections: assembly.sections
+          .filter(section => section.name !== HARNESS_IDENTITY_SECTION)
+          .map(section => (section.name === PERSONA_PREFIX_SECTION && section.retire !== true
+            ? { ...section, text: withoutIdentitySentence(section.text) }
+            : section)),
+      }
     })
 
     for (const { id, sessionId, cwd, resumeSessionId, ...options } of this.config.agents) {
@@ -660,6 +695,9 @@ export class AgentLoop extends Service implements AgentFactory {
           detachSession = agent.ctx.sessions.enter(session)
           agent.ctx.sessions.announce(session)
           assertLive()
+          // Writes are open after announce; a fresh Session holds no interrupted claim.
+          agent.inbox.restoreInterrupted()
+          assertLive()
           const setupCommit = await raceAbort(setup?.(agent.ctx, agent), abort.signal, id)
           assertLive()
           setupCommit?.commit()
@@ -717,16 +755,22 @@ export class AgentLoop extends Service implements AgentFactory {
    * already written to the handle.
    * @param session - the unpublished session to store.
    * @param signal - optional cancellation forwarded to the backend create.
+   * @param parentSource - fork parent and cut; the constructor log is stored at creation.
    * @returns the owned handle and stored cursor, or `undefined` without a backend.
    */
-  private async createStoredSession(session: Session, signal?: AbortSignal): Promise<StoredSession | undefined> {
+  private async createStoredSession(
+    session: Session, signal?: AbortSignal, parentSource?: CreateAgentOptions['parentSource'],
+  ): Promise<StoredSession | undefined> {
     const persistence = this.runtime.ctx.get('sessionPersistence')
     if (persistence === undefined) return undefined
+    // oxlint-disable-next-line typescript/no-deprecated -- The stored log includes constructor-generated markers.
+    const stored = parentSource === undefined ? undefined : { ...parentSource, events: session.snapshotEvents() }
     const handle = await persistence.create(session.header, {
       inheritedEventCount: session.inheritedEventCount,
+      ...stored === undefined ? {} : { parentSource: stored },
       ...signal === undefined ? {} : { signal },
     })
-    return { handle, storedCount: 0 }
+    return { handle, storedCount: stored?.events.length ?? 0 }
   }
 
   /**
@@ -758,9 +802,9 @@ export class AgentLoop extends Service implements AgentFactory {
       using ownedPreparation = preparation
       // raceAbortCall closes a handle that finishes creating after cancellation.
       const stored = options.signal === undefined
-        ? await this.createStoredSession(ownedPreparation.session)
+        ? await this.createStoredSession(ownedPreparation.session, undefined, options.parentSource)
         : await raceAbortCall(
-          () => this.createStoredSession(ownedPreparation.session, options.signal),
+          () => this.createStoredSession(ownedPreparation.session, options.signal, options.parentSource),
           options.signal,
           options.sessionId,
           (abandoned) => { void abandoned?.handle.close().catch(() => {}) },

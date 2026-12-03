@@ -34,7 +34,7 @@ import type {} from '@hackdevcode/dsh-client-ui-conversation/client'
 import type {} from '@hackdevcode/dsh-api-remotes/client'
 import type { CommandUiContract, SelectOption } from '@hackdevcode/dsh-client-ui-commands/client'
 import type { ClientSessionContext } from '@hackdevcode/dsh-client-ui-input-trigger/client'
-import type { TranslateNS } from '@hackdevcode/dsh-client-ui-slots'
+import type { TranslateNS } from '@hackdevcode/dsh-client-ui-slots/client'
 import { PermissionCatalogDirectory } from './catalog.ts'
 import { PermissionSelect } from './PermissionSelect.tsx'
 import type { PermissionSelectInjected } from './PermissionSelect.tsx'
@@ -60,7 +60,7 @@ export const inject = [
   'configForms', 'settingsSchema',
 ]
 
-declare module '@hackdevcode/dsh-client-ui-slots' {
+declare module '@hackdevcode/dsh-client-ui-slots/client' {
   interface LocaleNamespaceMap {
     /** Current-session permission picker and confirmation copy. */
     'permission.access': keyof typeof accessEn
@@ -157,10 +157,10 @@ export function apply(ctx: ClientContext): void {
 
   ctx.effect(() => () => { controller.dispose() }, 'ui-permission: settings row directory')
 
-  ctx.slots.inject('settings.general.item', () => ctx.slots.register({
-    name: 'settings.general.item',
+  ctx.slots.inject('settings.general.group.display.item', () => ctx.slots.register({
+    name: 'settings.general.group.display.item',
     id: 'permission',
-    order: -20,
+    order: 0,
     locale: 'settings.permission',
     inject: injected,
   }, PermissionRow))

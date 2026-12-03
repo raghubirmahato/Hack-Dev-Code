@@ -7,7 +7,7 @@
  */
 
 import type { SidebarRightTabDefinition } from '@hackdevcode/dsh-client-ui-sidebar-right/client'
-import type { TranslateNS } from '@hackdevcode/dsh-client-ui-slots'
+import type { TranslateNS } from '@hackdevcode/dsh-client-ui-slots/client'
 import type { SessionId } from '@hackdevcode/dsh-session/types'
 import type { NS } from './locales.ts'
 import { numberOf } from './status.ts'

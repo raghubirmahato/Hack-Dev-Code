@@ -68,6 +68,7 @@ import { DEFAULT_CONTEXT_WINDOW } from './config.ts'
 import type { ResolvedPiAiProviderProfile } from './config.ts'
 import { requestImageTarget, toPiContext } from './context.ts'
 import { adoptForeignGeminiHistory } from './gemini-history.ts'
+import { resolveImageRequestBudget } from './image-policy.ts'
 import { conversationUpdates, createModels, getSupportedThinkingLevels } from './models.ts'
 import { OllamaContext, isLocalModelServer, isOllamaRoute } from './ollama-context.ts'
 import { toStreamChunks } from './stream.ts'
@@ -348,9 +349,9 @@ export class PiAiAdapter extends LlmAdapter {
 
   override imageRequestTarget(provider: string, model: string, image: ImageAttachmentRef) {
     const snapshot = this.current()
-    this.modelOf(snapshot, provider, model)
+    const selected = this.modelOf(snapshot, provider, model)
     const profile = this.profileOf(snapshot, provider)
-    return requestImageTarget(image, { maxPixels: profile.requestImagePixelBudget, maxBytes: profile.requestImageMaxBytes })
+    return requestImageTarget(image, resolveImageRequestBudget(selected, profile))
   }
 
   /**
@@ -537,10 +538,7 @@ export class PiAiAdapter extends LlmAdapter {
             maxRequestImageBytes: profile.maxRequestImageBytes,
             maxRequestImages: profile.maxRequestImages,
             imageOffloadCountQuantum: profile.imageOffloadCountQuantum,
-            requestImagePolicy: {
-              maxPixels: profile.requestImagePixelBudget,
-              maxBytes: profile.requestImageMaxBytes,
-            },
+            requestImagePolicy: resolveImageRequestBudget(model, profile),
           }, onReplayDegrade, updates.systemPromptUpdate === 'in-history', prefixDigests)
         return bindThinkingToPrefix(converted, model.api, prefixDigests, manualThinking, (count) => {
           this.config.onThinkingOmitted?.({ provider: options.provider, model: options.model, count })

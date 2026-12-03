@@ -7,7 +7,7 @@ import type {} from '@hackdevcode/dsh-client-ui-tool/client'
 import { HackDevCard } from './HackDevCard.tsx'
 import { en, NS, type HackDevKey } from './locales.ts'
 
-declare module '@hackdevcode/dsh-client-ui-slots' {
+declare module '@hackdevcode/dsh-client-ui-slots/client' {
   interface LocaleNamespaceMap {
     /** Hack Dev Code mission, swarm and gate-review card copy. */
     hackdev: HackDevKey

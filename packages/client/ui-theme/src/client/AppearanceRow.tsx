@@ -8,8 +8,8 @@
 import clsx from 'clsx'
 import {
   IconDarkOutlineMedium, IconFollowsystemOutlineMedium, IconLightOutlineMedium,
-} from '@hackdevcode/dsh-client-ui-primitives'
-import type { PropsLocale, PropsRuntime, PropsStore } from '@hackdevcode/dsh-client-ui-slots'
+} from '@hackdevcode/dsh-client-ui-primitives/client'
+import type { PropsLocale, PropsRuntime, PropsStore } from '@hackdevcode/dsh-client-ui-slots/client'
 import type { ThemePreference } from '../theme-settings.ts'
 import type { ThemeKey } from './locales.ts'
 import type {} from '@hackdevcode/dsh-client-ui-settings/client'

@@ -5,8 +5,8 @@
  * this one.
  */
 import type { ReactNode } from 'react'
-import { FileTypeIcon } from '@hackdevcode/dsh-client-ui-primitives'
-import type { PropsRuntime } from '@hackdevcode/dsh-client-ui-slots'
+import { FileTypeIcon } from '@hackdevcode/dsh-client-ui-primitives/client'
+import type { PropsRuntime } from '@hackdevcode/dsh-client-ui-slots/client'
 import css from './FilesBody.module.css'
 
 /**

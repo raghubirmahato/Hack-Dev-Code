@@ -46,7 +46,20 @@ export const en = {
   windowsInstructions: 'Keep the Windows desktop unlocked. Some input needs the target application in front. Applications running with higher privileges can refuse access.',
   windowsDesktop: 'Interactive desktop', windowsDesktopUse: 'An unlocked desktop is required for observation and input.',
   windowsCapture: 'Window capture', available: 'Available', unavailable: 'Unavailable', locked: 'Locked or disconnected',
-  elevated: 'The native component is running with administrator privileges.', standardPrivileges: 'The native component is running with standard user privileges.',
+  elevated: 'The native component is running with administrator privileges.',
+  previewNoticeTitle: 'Experimental feature',
+  previewNotice: 'Computer use is experimental and results are not guaranteed. The agent may click the wrong button or type in the wrong window. Use caution in important or production environments.',
+  ptcRecommendation: 'We recommend using PTC mode so the agent can operate apps and call other tools in the same program. You can set it as the default in Settings → Agent presets.',
+  providerLookupFailed: 'Could not identify the computer use provider: {message}',
+  permissionsIntro: 'Computer use requires the following system permissions to run:',
+  windowsSessionUnknownTitle: 'Desktop session unavailable',
+  windowsLockedTitle: 'Desktop is locked',
+  windowsLockedBody: 'Unlock the desktop so the agent can view and operate apps.',
+  windowsCaptureUnavailableTitle: 'Window screenshots unavailable',
+  windowsCaptureUnavailableNotice: 'Window capture is unavailable in this environment. Check or update your OS version and graphics driver, then try again. Hack Dev Code can still operate apps through accessibility, with reduced capability.',
+  windowsHelperFailed: 'Could not connect to the computer use helper: {message}',
+  standardPrivileges: 'Currently running with standard user privileges. Apps running with higher privileges (such as as administrator) may not be controllable.',
+  queryFailedHint: 'Try disabling and re-enabling this plugin, or restarting Hack Dev Code. If the issue persists, check whether security software blocked the helper or reinstall Hack Dev Code.',
 }
 /** Keys shared by all supported locale dictionaries. */
 export type CuaPermissionLocaleKey = keyof typeof en

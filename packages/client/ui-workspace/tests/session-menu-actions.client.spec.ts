@@ -9,8 +9,7 @@ import { registerSessionMenus } from '../src/client/session-actions/context-menu
 import { en } from '../src/client/locales.ts'
 import { brandString } from '@hackdevcode/dsh-brand'
 import { provideSessionStatus } from './session-status.client.ts'
-
-// English is the only product language; the other dictionaries resolve to it.
+// English is the only product language; every other locale resolves to it.
 const zh = en
 
 function bench() {
@@ -136,4 +135,22 @@ it('updates reading labels and availability while retaining the captured Session
   restricted.select('session.read-state/mark')
   expect(b.actions.markSession).toHaveBeenCalledOnce()
   restricted.dispose()
+})
+
+it('offers Copy Session ID in the Session Header menu for the captured Session', async () => {
+  const b = bench()
+  await b.fiber.await()
+  const open = () => b.registry.resolve({ kind: 'sessionHeader', value: { sessionId: brandString<SessionId>('header') } })
+  const menu = open()
+  expect(menu.source.getSnapshot().map(({ id, label, separatorBefore }) => [id, label, separatorBefore]))
+    .toEqual([['session.id/copy', 'Copy Session ID', false]])
+  b.locale.setLocale('en')
+  expect(menu.source.getSnapshot()[0]?.label).toBe('Copy Session ID')
+  menu.select('session.id/copy')
+  expect(b.actions.copySessionId).toHaveBeenCalledExactlyOnceWith('header')
+  const later = open()
+  expect(later.source.getSnapshot()).toHaveLength(1)
+  await b.fiber.dispose()
+  expect(later.source.getSnapshot()).toEqual([])
+  later.dispose()
 })

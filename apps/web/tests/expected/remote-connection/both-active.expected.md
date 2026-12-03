@@ -1,0 +1,21 @@
+- region "Remote connection":
+  - heading "Remote connection" [level=2]
+  - paragraph: Passed以下方式，在Other设备上Sign in并使用 Hack Dev Code。
+  - region "Access address":
+    - heading "Access address" [level=3]
+    - code: {{access-address}}?token={{login-token}}
+    - button "Copy link"
+    - paragraph: Keep this login link private
+    - paragraph: This link contains sign-in credentials; anyone who can reach this address can use it to sign in. Send it only to your own devices; do not share it publicly. Restarting the server invalidates the link.
+  - region "QR code login":
+    - heading "QR code login" [level=3]
+    - button "Regenerate"
+    - button "取消"
+    - img "One-time login QR code"
+    - paragraph:
+      - timer: {{seconds}} 秒后过期
+    - paragraph: Keep this code private
+    - paragraph: Anyone with this code can sign in until it is used or expires. Keep it private.
+  - region "Pairing requests":
+    - heading "Pairing requests" [level=3]
+    - paragraph: Open this app on the other device and request pairing. Compare the codes before approving.

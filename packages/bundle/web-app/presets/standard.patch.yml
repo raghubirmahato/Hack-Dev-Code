@@ -27,9 +27,6 @@
             disabled: !!js process.platform !== 'win32'
           - id: tool-fs
             name: '@hackdevcode/dsh-tool-fs'
-            config:
-              # Set false to drop the apply_patch tool beside edit.
-              applyPatch: false
           - id: tool-fs-search
             name: '@hackdevcode/dsh-tool-fs-search'
             config:
@@ -137,10 +134,12 @@
             config:
               fetch: true
               searchTimeoutMs: 60000
+          - id: tool-cordis
+            name: '@hackdevcode/dsh-tool-cordis'
           - id: present
             name: '@hackdevcode/dsh-tool-present'
-          - id: tool-office
-            name: '@hackdevcode/dsh-tool-office'
+          - id: tool-document
+            name: '@hackdevcode/dsh-tool-document'
           - id: tool-plugin-manager
             name: '@hackdevcode/dsh-plugin-manager/tools'
             disabled: !!js "!ctx.get('profileContext')"

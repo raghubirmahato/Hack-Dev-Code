@@ -1,0 +1,32 @@
+- dialog "Settings":
+  - text: Settings
+  - navigation:
+    - button "General"
+    - button "模型"
+    - button "Plugins"
+    - button "Agent presets"
+  - button "Open configuration file"
+  - button "关闭"
+  - heading "模型" [level=2]
+  - paragraph: Enter your API keys to use models from the following providers.
+  - list:
+    - listitem:
+      - text: DeepSeek API deepseek-official API key
+      - button "Authentication details": "?"
+      - textbox "API key":
+        - /placeholder: 留空使用EnvironmentAuthentication（DEEPSEEK_API_KEY）
+      - paragraph: 未检测到Environment variables。请填写 API key，或SettingsEnvironment variables DEEPSEEK_API_KEY。
+      - region "模型":
+        - button "模型" [expanded]
+        - text: deepseek-flash DeepSeek-V4.1-Flash
+        - button "Model options 1"
+        - button "Delete model 1"
+        - text: deepseek-v4-pro DeepSeek-V4-Pro
+        - button "Model options 2"
+        - button "Delete model 2"
+        - button "Add model"
+      - region "Advanced settings":
+        - button "Advanced settings"
+      - button "取消"
+      - button "保存"
+  - button "Add model provider"

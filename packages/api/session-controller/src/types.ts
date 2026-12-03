@@ -8,18 +8,18 @@ import type {
 import type { Branded } from '@hackdevcode/dsh-brand'
 import type { LlmAttemptId, MessageId } from '@hackdevcode/dsh-llm/types'
 import type { LlmModelBadge, TextBlock } from '@hackdevcode/dsh-llm'
-import type { SessionId, SessionSeq, SessionSeqCursor } from '@hackdevcode/dsh-session/types'
+import type { SessionId, SessionOrigin, SessionSeq, SessionSeqCursor } from '@hackdevcode/dsh-session/types'
 import type { SessionProjectionMap, SessionProjectionSummaryExcluded, SessionProjectionSummaryValues } from '@hackdevcode/dsh-session-projection/types'
 import type { Principal } from '@hackdevcode/dsh-typert-protocol'
 import type { JsonValue } from '@hackdevcode/dsh-util-values'
 import type { WorkspaceId } from '@hackdevcode/dsh-workspace/types'
 
+export type { SessionListMetadata } from '@hackdevcode/dsh-session-query/types'
+
 declare module '@hackdevcode/dsh-session-projection/types' {
   interface SessionProjectionMap {
     /** Eligible latest failed turn/end for an empty prompt, or null. */
     conversationContinuation: SessionSeq | null
-    /** Persisted facts used to summarize a Session without activating it. */
-    sessionListMetadata: SessionListMetadata
     /**
      * Image-intake limits enforced by the Session prompt endpoint. Boot
      * constant, excluded from Session summary payloads: every Session shares
@@ -27,14 +27,6 @@ declare module '@hackdevcode/dsh-session-projection/types' {
      */
     imageLimits: SessionProjectionSummaryExcluded<ImageAttachmentLimits>
   }
-}
-
-/** Persisted hints used to summarize a cold Session. */
-export interface SessionListMetadata {
-  /** Whether the folded prefix contains no turn. */
-  readonly blank: boolean
-  /** Latest human-authored prompt time in the folded prefix. */
-  readonly lastPromptAt: number | null
 }
 
 /**
@@ -161,7 +153,7 @@ export interface SessionSummary {
   readonly running: boolean
   readonly blank: boolean
   readonly parentSessionId?: SessionId
-  readonly origin?: 'subagent'
+  readonly origin?: SessionOrigin
   readonly cwd?: string
   readonly projections?: SessionProjectionHints
 }
@@ -320,6 +312,8 @@ export interface SessionForkRequest {
    * Session. Defaults to false.
    */
   readonly undoLastPrompt?: boolean
+  /** Durable classification of the child; omission creates an ordinary Session. */
+  readonly origin?: 'side'
 }
 
 /** Identity of a newly forked Session. */
@@ -448,7 +442,7 @@ export interface SessionWireHeader {
   readonly parentSession?: SessionId
   /** Whether the Session contains a fork-inherited prefix. */
   readonly isSeeded: boolean
-  readonly origin?: 'subagent'
+  readonly origin?: SessionOrigin
   readonly delegationDepth?: number
   readonly agentPreset?: string
 }

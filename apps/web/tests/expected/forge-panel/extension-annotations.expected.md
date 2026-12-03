@@ -1,29 +1,29 @@
-- img "变更请求状态：需要处理"
+- img "Change requestsStatus：Needs attention"
 - text: "Add the pull request panel #7"
-- button "查看的提交：全部提交": 全部提交
-- button "提交评审"
-- button "在浏览器中打开"
-- radiogroup "分层透镜":
-  - radio "全部 6" [checked]
-  - radio "接口 1"
-  - radio "实现 2"
-  - radio "测试 3"
-- button "全部 6 个文件"
-- switch "隐藏测试文件"
-- button "筛选透镜": 透镜
+- button "查看的Commit：All commits": All commits
+- button "Submit review"
+- button "在 GitHub 中Open"
+- radiogroup "Review layer":
+  - radio "All 6" [checked]
+  - radio "Interface 1"
+  - radio "Implementation 2"
+  - radio "Tests 3"
+- button "All 6 个文件"
+- switch "Hide test files"
+- button "FilterLens": Lens
 - button "笔记 2" [pressed]
-- progressbar "已审阅的文件": 已审阅 0 / 6
+- progressbar "Viewed files": Viewed 0 / 6
 - text: +8 −2
-- button "刷新变更"
-- button "全部折叠"
+- button "Refresh changes"
+- button "AllHide"
 - button "左右对比" [pressed]
-- button "自动换行" [pressed]
-- button "将文件树移到右侧" [expanded]
-- region "全部 6 个文件":
+- button "Automatic换行" [pressed]
+- button "Move file tree to the right" [expanded]
+- region "All 6 个文件":
   - button "收起 panel.md" [expanded]
-  - text: docs/panel.md 新文件 +2 −0
-  - checkbox "将 panel.md 标记为已审阅"
-  - button "panel.md 的更多操作"
+  - text: docs/panel.md New file +2 −0
+  - checkbox "将 panel.md 标记为Viewed"
+  - button "panel.md 的More actions"
   - strong: 笔记
   - text: 已看过此文件
   - button "移除"
@@ -32,27 +32,27 @@
   - button "选择第 R2 行": "2"
   - text: + Shows the change requests of a Session.
   - button "收起 schema.json" [expanded]
-  - text: docs/schema.json 新文件 +1 −0
-  - checkbox "将 schema.json 标记为已审阅"
-  - button "schema.json 的更多操作"
+  - text: docs/schema.json New file +1 −0
+  - checkbox "将 schema.json 标记为Viewed"
+  - button "schema.json 的More actions"
   - button "选择第 R1 行": "1"
   - text: "+ { \"type\": \"object\" }"
   - button "收起 zh.json" [expanded]
-  - text: locale/zh.json 新文件 +1 −0
-  - checkbox "将 zh.json 标记为已审阅"
-  - button "zh.json 的更多操作"
+  - text: locale/zh.json New file +1 −0
+  - checkbox "将 zh.json 标记为Viewed"
+  - button "zh.json 的More actions"
   - button "选择第 R1 行": "1"
   - text: "+ { \"title\": \"面板\" }"
   - button "收起 panel.spec.ts" [expanded]
-  - text: src/panel.spec.ts 新文件 +1 −0
-  - checkbox "将 panel.spec.ts 标记为已审阅"
-  - button "panel.spec.ts 的更多操作"
+  - text: src/panel.spec.ts New file +1 −0
+  - checkbox "将 panel.spec.ts 标记为Viewed"
+  - button "panel.spec.ts 的More actions"
   - button "选择第 R1 行": "1"
   - text: "+ it('shows the panel', () => {})"
   - button "收起 panel.ts" [expanded]
   - text: src/panel.ts +2 −2
-  - checkbox "将 panel.ts 标记为已审阅"
-  - button "panel.ts 的更多操作"
+  - checkbox "将 panel.ts 标记为Viewed"
+  - button "panel.ts 的More actions"
   - button "选择第 L1 行": "1"
   - text: export const n1 = 1
   - button "选择第 R1 行": "1"
@@ -105,16 +105,16 @@
   - text: export const n18 = 18
   - button "选择第 R18 行": "18"
   - text: export const n18 = 18
-  - button "其余未变更的行"
+  - button "Remaining unchanged lines"
   - button "收起 package.json" [expanded]
-  - text: package.json 新文件 +1 −0
-  - checkbox "将 package.json 标记为已审阅"
-  - button "package.json 的更多操作"
+  - text: package.json New file +1 −0
+  - checkbox "将 package.json 标记为Viewed"
+  - button "package.json 的More actions"
   - button "选择第 R1 行": "1"
   - text: "+ { \"name\": \"demo\" }"
-- separator "调整文件树宽度"
-- navigation "全部 6 个文件":
-  - textbox "筛选文件…"
+- separator "Resize file tree"
+- navigation "All 6 个文件":
+  - textbox "Filter files…"
   - button "docs" [expanded]
   - button "docs/panel.md": panel.md +2 −0
   - button "docs/schema.json": schema.json +1 −0

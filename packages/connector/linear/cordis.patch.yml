@@ -1,0 +1,3 @@
+- insert:
+    - id: linear
+      name: '@hackdevcode/dsh-linear'

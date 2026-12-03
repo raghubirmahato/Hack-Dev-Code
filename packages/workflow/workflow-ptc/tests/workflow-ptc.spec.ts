@@ -372,7 +372,7 @@ describe('dsh-workflow-ptc', { timeout: 120_000 }, () => {
     it('keeps the automatic concurrency within the subagent live limit and queues the rest', async () => {
       const { ctx, parent, provider } = await setup({ manual: true, config: { maxConcurrentAgents: 0 } })
       // The subagent tree refuses children past this limit, so the workflow must not start more at once.
-      vi.spyOn(ctx.subagents, 'maxActiveSubagents').mockReturnValue(2)
+      vi.spyOn(ctx.subagents, 'maxActiveSubagents', 'get').mockReturnValue(2)
       const handle = ctx.workflowEngine.start({
         ...scripted("return await parallel(['a', 'b', 'c', 'd'].map(name => () => agent(name)))"), parent,
       })

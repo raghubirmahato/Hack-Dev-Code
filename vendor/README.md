@@ -1,6 +1,6 @@
 # Vendored Packages
 
-This directory contains source-vendored copies of the Cordis framework and its foundation libraries. They are copied into this monorepo instead of being depended on via npm, so that the harness fully owns its framework layer (auditable, patchable, pinned).
+This directory contains source-vendored copies of the Cordis framework and its foundation libraries. The IM packages derived from Satori live in [`im/`](im/README.md), which keeps its own manifest and modification log. They are copied into this monorepo instead of being depended on via npm, so that the harness fully owns its framework layer (auditable, patchable, pinned).
 
 All vendored packages use the **`@hackdevcode` scope** (`cordis` → `@hackdevcode/cordis`, `@cordisjs/plugin-<x>` → `@hackdevcode/cordis-plugin-<x>`). The manifest table records upstream versions and source commits; each package manifest carries its Harness release version and publication metadata. References to vendored packages use `workspace:~`, so local builds resolve the workspace packages and published ranges permit patch updates within the same minor version. Upstream MIT `LICENSE` files are preserved in each package directory.
 
@@ -13,16 +13,19 @@ This file covers the manifest, the local-modification log, and the procedure for
 | `cosmokit/` | `@hackdevcode/cosmokit` | `cosmokit` | 1.8.1 | https://github.com/shigma/cosmokit | `02e691c5aa7f37f6e0b1cee7ee8f4a21c2e34507` |
 | `schemastery/` | `@hackdevcode/schemastery` | `schemastery` | 3.18.0 | https://github.com/shigma/schemastery (`packages/core`) | `cf0b7e5481d0e31d10cdc30bc45c09366c332f27` |
 | `cordis/` | `@hackdevcode/cordis` | `cordis` | 4.0.0-rc.12 | https://github.com/cordiverse/cordis (`packages/core`) | `01b396240ce47cf2779c40af9bc445bb748fe112` |
-| `loader/` | `@hackdevcode/cordis-plugin-loader` | `@cordisjs/plugin-loader` | 1.0.0-rc.8 | https://github.com/cordiverse/cordis (`packages/loader`) | `0b96d9fd517b998e44e2209560c9e5f0671ce933` |
-| `include/` | `@hackdevcode/cordis-plugin-include` | `@cordisjs/plugin-include` | 1.1.1 | https://github.com/cordiverse/cordis (`packages/include`) | `0b96d9fd517b998e44e2209560c9e5f0671ce933` |
+| `loader/` | `@hackdevcode/cordis-plugin-loader` | `@cordisjs/plugin-loader` | 1.0.0-rc.9 | https://github.com/cordiverse/cordis (`packages/loader`) | `01b396240ce47cf2779c40af9bc445bb748fe112` |
+| `include/` | `@hackdevcode/cordis-plugin-include` | `@cordisjs/plugin-include` | 1.2.0 | https://github.com/cordiverse/cordis (`packages/include`) | `01b396240ce47cf2779c40af9bc445bb748fe112` |
 | `group/` | `@hackdevcode/cordis-plugin-group` | `@cordisjs/plugin-group` | 1.0.0 | https://github.com/cordiverse/cordis (`packages/group`) | `01b396240ce47cf2779c40af9bc445bb748fe112` |
 | `timer/` | `@hackdevcode/cordis-plugin-timer` | `@cordisjs/plugin-timer` | 1.1.4 | https://github.com/cordiverse/cordis (`packages/timer`) | `01b396240ce47cf2779c40af9bc445bb748fe112` |
 | `hmr/` | `@hackdevcode/cordis-plugin-hmr` | `@cordisjs/plugin-hmr` | 1.0.15 | https://github.com/cordiverse/cordis (`packages/hmr`) | `ed8a7755c26a27a72064a21dea036ad1d1d6833c` |
 | `logger-console/` | `@hackdevcode/cordis-plugin-logger-console` | `@cordisjs/plugin-logger-console` | 1.0.0 | https://github.com/cordiverse/cordis (`packages/logger-console`) | `01b396240ce47cf2779c40af9bc445bb748fe112` |
+| `element/` | `@hackdevcode/cordis-element` | `@cordisjs/element` | 0.3.0 | https://github.com/cordiverse/element | `14acf617dc60b644ff27d3ae518df86b0fe1377b` |
+| `fetch-file/` | `@hackdevcode/cordis-fetch-file` | `@cordisjs/fetch-file` | 1.0.3 | https://github.com/cordiverse/fetch-file | `d8c5985df2b3b32a842bc7e04d7f6da5a5d8c0ed` |
+| `http/` | `@hackdevcode/cordis-plugin-http` | `@cordisjs/http` | 1.6.0 | https://github.com/cordiverse/cordis (`packages/http`, tag `v4.0.0-rc.13`; see P17) | `bc9fae7a92de7f74417e54eaf3decdecf71f937a` |
 
-Third-party dependencies of the vendored packages stay on npm: `@standard-schema/spec`, `js-yaml`, `chokidar`, `picomatch`, `@babel/code-frame`, `supports-color`, `node-addon-require-builtin`.
+Third-party dependencies of the vendored packages stay on npm: `@standard-schema/spec`, `yaml`, `chokidar`, `picomatch`, `@babel/code-frame`, `supports-color`, `node-addon-require-builtin`, `undici`, `file-type` and `mime-types`.
 
-Intentionally **not** vendored (verified unused by this set): `reggol`, `@cordisjs/utils`, `@cordisjs/element`, `@cordisjs/unyaml` (dev-time YAML import hook only).
+Intentionally **not** vendored (verified unused by this set): `reggol`, `@cordisjs/utils`, `@cordisjs/unyaml` (dev-time YAML import hook only).
 
 ## Local modifications
 
@@ -66,6 +69,8 @@ To update a vendored package from upstream:
 
 1. In the upstream repository listed in the manifest, check out the release tag or commit to sync and note its full commit SHA.
 2. Copy the package's `src/` (and `bin.js`, `README.md`, `LICENSE` if changed) over the vendored directory.
-3. Re-apply the local modifications listed above (or drop them if upstream made them unnecessary — update the log either way).
+3. Re-apply the Build entries, drop each Upstream entry the new pin includes, and re-apply or retire each Patch entry; update the log either way.
 4. Update the version and commit hash in the manifest table.
 5. Run `pnpm install && pnpm run test && pnpm run build` at the repo root.
+
+The IM packages under `im/` have no copy-over sync; follow [their procedure](im/README.md#sync-procedure).

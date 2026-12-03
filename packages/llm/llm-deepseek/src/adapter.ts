@@ -5,7 +5,7 @@ import type { GenerateOptions, ImageAttachmentAccessResolver, PreparedAdapterCal
 import type { DeepSeekLlmApiExtensionRequest, DeepSeekLlmApiJson } from '@hackdevcode/dsh-deepseek-llm-api-extensions'
 import { idleWatchdog, timeoutOf } from '@hackdevcode/dsh-timeout'
 import { modelInfo } from './model-info.ts'
-import type { DeepSeekAdapterOptions, DeepSeekConnectionOptions as Connection } from './types.ts'
+import type { DeepSeekAdapterOptions, DeepSeekConnectionOptions as Connection, DeepSeekRequestAuth } from './types.ts'
 import { DeepSeekFileStore } from './file-store.ts'
 import { MESSAGES_FILES_BETA, MESSAGES_TOOL_CHANGES_BETA, messagesApiRoot } from './messages-api.ts'
 import { FileResolutionFailure, RequestFiles } from './request-files.ts'
@@ -65,6 +65,11 @@ export class DeepSeekAdapter<C extends Connection = Connection> extends LlmAdapt
     return this.dependencies.connect?.(signal) ?? Promise.resolve(this.dependencies.options())
   }
 
+  private missingCredential(connection: C, provider: string): LlmError {
+    return this.dependencies.missingCredential?.(connection, provider)
+      ?? new LlmError(`llm-deepseek: no credential for provider route "${provider}"`, 'MISSING_CREDENTIAL')
+  }
+
   private async * generate(options: GenerateOptions<string>, connection: C): AsyncGenerator<StreamChunk> {
     const consumer = new AbortController()
     const signal = options.signal === undefined ? consumer.signal : AbortSignal.any([consumer.signal, options.signal])
@@ -98,15 +103,20 @@ export class DeepSeekAdapter<C extends Connection = Connection> extends LlmAdapt
     const { messages, versions } = await prepareImages(
       options.messages, connection, options.model, this.dependencies.resolveAttachments?.(), this.imageAccess, signal,
     )
-    let auth = await this.dependencies.resolveAuth(connection, { sessionId: options.sessionId })
+    const resolved = await this.dependencies.resolveAuth(connection, connection.baseURL, { sessionId: options.sessionId })
+    if (resolved === undefined) throw this.missingCredential(connection, options.provider)
+    // A refused key may be swapped for another one stored under the same credential, for the same request.
+    let auth: DeepSeekRequestAuth = resolved
+    // The request ends with its credential: a withdrawal closes the upstream response as the caller's cancellation does.
+    const live = auth.revoked === undefined ? signal : AbortSignal.any([signal, auth.revoked])
     try {
       const files = new RequestFiles(this.files, {
         baseURL: connection.baseURL, headers: auth.headers,
       },
-      connection.filePolicy, connection.filesApiTimeoutMs, signal, activity)
+      connection.filePolicy, live, activity)
       let inline = false
       while (true) {
-        signal.throwIfAborted()
+        live.throwIfAborted()
         files.beginAttempt()
         let fileIds: Awaited<ReturnType<typeof prepareFileIds>> | undefined
         if (!inline) {
@@ -123,7 +133,7 @@ export class DeepSeekAdapter<C extends Connection = Connection> extends LlmAdapt
           this.dependencies.onReplayDegrade?.({ provider: options.provider, model: options.model, reason })
         }, fileIds)
         const requestIdentity: Omit<DeepSeekLlmApiExtensionRequest, 'body'> = {
-          signal,
+          signal: live,
           ...options.sessionId === undefined ? {} : { sessionId: String(options.sessionId) },
           ...options.purpose === undefined ? {} : { purpose: options.purpose },
         }
@@ -135,7 +145,7 @@ export class DeepSeekAdapter<C extends Connection = Connection> extends LlmAdapt
             this.dependencies.onExtensionsUnaccepted?.({ provider: options.provider, model: options.model, error })
           },
         )
-        signal.throwIfAborted()
+        live.throwIfAborted()
         const betas = [
           ...fileIds !== undefined && fileIds.size > 0 ? [MESSAGES_FILES_BETA] : [],
           ...body.messages.some(message => message.content.some(block => block.type === 'tool_addition' || block.type === 'tool_removal'))
@@ -148,15 +158,16 @@ export class DeepSeekAdapter<C extends Connection = Connection> extends LlmAdapt
           signal.throwIfAborted()
         }
         const response = await fetch(`${messagesApiRoot(connection.baseURL)}/messages`, {
-          method: 'POST', signal, body: extensions.payload, redirect: 'error',
+          method: 'POST', signal: live, body: extensions.payload, redirect: 'error',
           headers: {
             ...attributionHeaders(),
             'content-type': 'application/json', 'accept': 'text/event-stream',
-            ...auth.headers,
             'anthropic-version': '2023-06-01',
             ...betas.length === 0 ? {} : { 'anthropic-beta': betas.join(',') },
             'x-hack-dev-code-user-id': this.dependencies.resolveUserId(),
             ...options.sessionId === undefined ? {} : { 'x-hack-dev-code-session-id': String(options.sessionId) },
+            ...this.dependencies.resolveHeaders?.(requestIdentity),
+            ...auth.headers,
             ...requestIdentity.purpose === 'compaction' ? { 'x-hack-dev-code-compact': '1' } : {},
           },
         })

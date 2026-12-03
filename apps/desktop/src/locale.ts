@@ -32,6 +32,7 @@ export const en = {
   fileMenu: 'File',
   closePage: 'Close Page or Window',
   aboutMenu: 'About Hack Dev Code',
+  settingsMenu: 'Settings…',
   aboutProduct: 'Hack Dev Code',
   aboutVersion: 'Version V{version}',
   hideApplication: 'Hide Hack Dev Code',

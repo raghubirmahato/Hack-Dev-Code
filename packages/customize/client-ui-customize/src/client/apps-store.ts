@@ -2,7 +2,7 @@
 
 import type { CustomizeInstalledApp, CustomizeSnapshot } from '@hackdevcode/dsh-api-remotes/client'
 import { createSnapshotStore } from '@hackdevcode/dsh-client-store'
-import type { HostObservable } from '@hackdevcode/dsh-client-ui-slots'
+import type { HostObservable } from '@hackdevcode/dsh-client-ui-slots/client'
 
 /** Error thrown when a Customize Remote call returns a Host refusal, preserving its machine code. */
 export class CustomizeRemoteError extends Error {

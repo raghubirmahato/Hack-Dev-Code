@@ -1,6 +1,7 @@
 - banner:
   - navigation "Session hierarchy": workspace
   - text: Standard mode
+  - button "Session panel"
   - button "More actions"
   - button "Open right sidebar"
   - tablist:
@@ -10,8 +11,8 @@
 - navigation "Turn navigation":
   - button "Jump to turn 1"
   - button "Jump to turn 2"
-- group "Command input": /goal 做两个turn，每个turn输出随机一个包的文件结构。注意你做完一个turn之后，直接输出内容，停止，我们的系统会帮你再开一个turn，你看着做一个类似的
-- 'button "goal Goal created Status: active Objective: 做两个turn，每个turn输出随机一个包的文件结构。注意你做完一个turn之后，直接输出内容，停止，我们的系统会帮你再开一个turn，你看着做一个类似的 Rounds: 0/256 Activation: armed Commands: /goal edit <objective>, /goal pause, /goal clear"'
+- group "Command input": /goal 做两个turn，每个turn输出随机一个包的文件结构。注意你做完一个turn之后，直接输出Content，Stop，我们的SYSTEM会帮你再开一个turn，你看着做一个类似的
+- 'button "goal Goal created Status: active Objective: 做两个turn，每个turn输出随机一个包的文件结构。注意你做完一个turn之后，直接输出Content，Stop，我们的SYSTEM会帮你再开一个turn，你看着做一个类似的 Rounds: 0/256 Activation: armed Commands: /goal edit <objective>, /goal pause, /goal clear"'
 - button "Continuing goal {{clock}}":
   - text: Continuing goal
   - time: {{clock}}
@@ -21,9 +22,9 @@
 - button "Context injection runtime-context"
 - button "Context injection skill-catalog"
 - button "Context injection time-context"
-- 'button "Think The user''s goal is: \"做两个turn，每个turn输出随机一个包的文件结构。注意你做完一个turn之后，直接输出内容，停止，我们的系统会帮你再开一个turn，你看着做一个类似的\" — which translates to: \"Do two turns, each turn output the file structure of a random package. Note that after you finish one turn, directly output the content and stop; our system will help you open another turn, and you just do something similar.\""'
+- 'button "Think The user''s goal is: \"做两个turn，每个turn输出随机一个包的文件结构。注意你做完一个turn之后，直接输出Content，Stop，我们的SYSTEM会帮你再开一个turn，你看着做一个类似的\" — which translates to: \"Do two turns, each turn output the file structure of a random package. Note that after you finish one turn, directly output the content and stop; our system will help you open another turn, and you just do something similar.\""'
 - button "Bash List package directories deterministically"
-- button "View goal 做两个turn，每个turn输出随机一个包的文件结构。注意你做完一个turn之后，直接输出内容，停止，我们的系统会帮你再开一个turn，你看着做一个类似的"
+- button "View goal 做两个turn，每个turn输出随机一个包的文件结构。注意你做完一个turn之后，直接输出Content，Stop，我们的SYSTEM会帮你再开一个turn，你看着做一个类似的"
 - 'button "Think There''s a `packages` directory. Let me look inside to see what packages are available."'
 - button "Bash List packages directory contents"
 - button "Think There are 4 packages:"
@@ -32,7 +33,7 @@
 - button "Bash Randomly select one package with Python"
 - 'button "Think The random pick for turn 1 is `packages/context/session-reference`. Now I''ll output its file structure. Let me get the file tree."'
 - button "Bash List all files in session-reference package"
-- 'button "Think Turn 1 is done. Per the objective: \"你做完一个turn之后，直接输出内容，停止\" — after finishing a turn, directly output the content and stop. The system will open another turn."'
+- 'button "Think Turn 1 is done. Per the objective: \"你做完一个turn之后，直接输出Content，Stop\" — after finishing a turn, directly output the content and stop. The system will open another turn."'
 - paragraph:
   - strong: Turn 1 / 2
   - text: — 随机选中的包：
@@ -45,8 +46,8 @@
 - text: Code block
 - button "Wrap lines" [pressed]
 - button "Copy"
-- code: "session-reference/ ├── README.md # 包说明文档 ├── package.json # 包元数据与依赖声明 ├── src/ │ ├── index.ts # 入口，导出公共 API │ └── uri.ts # 会话引用 URI 相关实现 └── tests/ └── session-reference.spec.ts # 单元测试"
-- paragraph: 这是一个很典型的轻量 TypeScript 包结构：入口 + 实现 + 测试。这一轮到此结束，等系统开启下一个 turn。
+- code: "session-reference/ ├── README.md # 包Instructions文档 ├── package.json # 包元Data与依赖声明 ├── src/ │ ├── index.ts # 入口，导出公共 API │ └── uri.ts # Sessions引用 URI 相关Implementation └── tests/ └── session-reference.spec.ts # 单元Tests"
+- paragraph: 这是一个很典型的轻量 TypeScript 包结构：入口 + Implementation + Tests。这一轮到此结束，等SYSTEMOn下一个 turn。
 - button "Copy"
 - button "Good response"
 - button "Bad response"
@@ -76,20 +77,20 @@
 - text: Code block
 - button "Wrap lines" [pressed]
 - button "Copy"
-- code: "token-meter/ ├── README.md # 包说明文档 ├── package.json # 包元数据与依赖声明 ├── src/ │ └── index.ts # 入口，导出公共 API（token 计量逻辑） └── tests/ └── token-meter.spec.ts # 单元测试"
+- code: "token-meter/ ├── README.md # 包Instructions文档 ├── package.json # 包元Data与依赖声明 ├── src/ │ └── index.ts # 入口，导出公共 API（token 计量逻辑） └── tests/ └── token-meter.spec.ts # 单元Tests"
 - paragraph:
-  - text: 两个 turn 都完成了（turn 1：
+  - text: 两个 turn 都Done了（turn 1：
   - code: session-reference
   - text: ，turn 2：
   - code: token-meter
   - text: ）。这一轮到此结束。
 - button "Updated the plan" [expanded]
-- button "View goal 做两个turn，每个turn输出随机一个包的文件结构。注意你做完一个turn之后，直接输出内容，停止，我们的系统会帮你再开一个turn，你看着做一个类似的"
-- paragraph: 两个 turn 均已完成，目标达成，标记 goal 为完成。
+- button "View goal 做两个turn，每个turn输出随机一个包的文件结构。注意你做完一个turn之后，直接输出Content，Stop，我们的SYSTEM会帮你再开一个turn，你看着做一个类似的"
+- paragraph: 两个 turn 均已Done，Goal达成，标记 goal 为Done。
 - button "Updated the plan" [expanded]
-- button "Update goal 做两个turn，每个turn输出随机一个包的文件结构。注意你做完一个turn之后，直接输出内容，停止，我们的系统会帮你再开一个turn，你看着做一个类似的"
-- 'button "Context injection tool-goal complete: 做两个turn，每个turn输出随机一个包的文件结构。注意你做完一个turn之后，直接输出内容，停止，我们的系统会帮你再开一个turn，你看着做一个类似的"'
-- paragraph: 两个 turn 都完成了 ✅
+- button "Update goal 做两个turn，每个turn输出随机一个包的文件结构。注意你做完一个turn之后，直接输出Content，Stop，我们的SYSTEM会帮你再开一个turn，你看着做一个类似的"
+- 'button "Context injection tool-goal complete: 做两个turn，每个turn输出随机一个包的文件结构。注意你做完一个turn之后，直接输出Content，Stop，我们的SYSTEM会帮你再开一个turn，你看着做一个类似的"'
+- paragraph: 两个 turn 都Done了 ✅
 - paragraph:
   - strong: 总结：
 - list:
@@ -111,11 +112,11 @@
     - code: token-meter/ ├── README.md ├── package.json ├── src/ │ └── index.ts └── tests/ └── token-meter.spec.ts
 - paragraph:
   - strong: 验证方式：
-  - text: 两个包的随机选择都通过
+  - text: 两个包的随机选择都Passed
   - code: python3 random.choice
   - text: 从工作区的
   - code: packages/
-  - text: 目录下实际枚举的 4 个候选包中抽取（
+  - text: Directory下实际枚举的 4 个候选包中抽取（
   - code: ui-conversation
   - text: 、
   - code: session-reference
@@ -129,16 +130,16 @@
   - code: node_modules
   - text: 和
   - code: .git
-  - text: 。第二次随机抽到了与 turn 1 相同的包，为避免重复换抽了另一个。
+  - text: 。第二次随机抽到了与 turn 1 相同的包，为避免Repeat换抽了另一个。
 - paragraph:
-  - strong: 说明：
-  - text: 本轮没有产生任何文件修改或提交——任务本身就是"输出文件结构"，所有产物都在上面的消息文本里。
+  - strong: Instructions：
+  - text: 本轮没有产生任何文件修改或Commit——任务本身就是"输出文件结构"，所有产物都在上面的MessageText里。
 - paragraph:
   - text: 如果你还想看剩下两个包（
   - code: ui-conversation
   - text: 、
   - code: skill-filesystem
-  - text: ）的结构，或者其他格式的输出（比如带文件大小的树形图），随时告诉我。
+  - text: ）的结构，或者Other格式的输出（比如带文件大小的树形图），随时告诉我。
 - button "Copy"
 - button "Good response"
 - button "Bad response"

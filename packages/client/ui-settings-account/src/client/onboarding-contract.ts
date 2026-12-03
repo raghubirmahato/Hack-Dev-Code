@@ -31,5 +31,9 @@ export interface DesktopOnboardingProps {
   update(this: void, change: OnboardingChange): Promise<boolean>
   complete(this: void, reason: 'completed' | 'skipped'): Promise<boolean>
   retry(this: void): Promise<boolean>
+  /** Resolved palette of the active theme; selects the light or dark illustration artwork. */
+  colorScheme: 'light' | 'dark'
+  /** Whether the page asks for reduced motion; step changes then skip the fade-out. */
+  reducedMotion: boolean
   t: (key: AccountKey) => string
 }

@@ -6,7 +6,7 @@
  * @module
  */
 
-import type { OAuthClientProvider, Transport } from '@modelcontextprotocol/client'
+import type { AuthProvider, FetchLike, OAuthClientProvider, Transport } from '@modelcontextprotocol/client'
 import { StdioClientTransport } from '@modelcontextprotocol/client/stdio'
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/client'
 import { scrubbedParentEnv } from '@hackdevcode/dsh-subprocess'
@@ -26,10 +26,12 @@ function buildChildEnv(extra: Record<string, string>): Record<string, string> {
  * Create an MCP transport from the resolved plugin config.
  *
  * @param config - Resolved plugin config discriminated on `transport`.
- * @param authProvider - OAuth sign-in for a Streamable HTTP server that asks for one; stdio ignores it.
+ * @param fetch - optional OAuth request wrapper that binds each request to the active grant.
+ * @param authProvider - optional passive OAuth token and refresh callbacks, or an OAuth sign-in kept outside the
+ *   server's own grants (the `mcpAuth` service) for a Streamable HTTP server that asks for one; stdio ignores it.
  * @returns an unstarted MCP transport (stdio or Streamable HTTP).
  */
-export function createTransport(config: Config, authProvider?: OAuthClientProvider): Transport {
+export function createTransport(config: Config, fetch?: FetchLike, authProvider?: AuthProvider | OAuthClientProvider): Transport {
   switch (config.transport) {
     case 'stdio':
       return new StdioClientTransport({
@@ -41,7 +43,9 @@ export function createTransport(config: Config, authProvider?: OAuthClientProvid
     case 'streamable-http':
       return new StreamableHTTPClientTransport(
         new URL(config.url),
-        { requestInit: { headers: config.headers }, ...authProvider === undefined ? {} : { authProvider } },
+        { requestInit: { headers: config.headers }, ...fetch === undefined ? {} : { fetch },
+          ...authProvider === undefined ? {} : { authProvider, onInsufficientScope: 'throw' },
+        },
       )
   }
 }

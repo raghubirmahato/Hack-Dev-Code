@@ -9,6 +9,7 @@ import LocalSubprocessRuntime from '@hackdevcode/dsh-subprocess-local'
 import * as ToolBash from '@hackdevcode/dsh-tool-bash'
 import * as ToolTodo from '@hackdevcode/dsh-tool-todo'
 import * as LlmDeepSeek from '@hackdevcode/dsh-llm-deepseek-api-key'
+import DeepSeekAuth from '@hackdevcode/dsh-deepseek-auth'
 import TokenMeter from '@hackdevcode/dsh-token-meter'
 import ToolResultPruner from '@hackdevcode/dsh-compaction-tool-result-pruner'
 import * as JsonlSessionPersistence from '@hackdevcode/dsh-session-persistence-jsonl'
@@ -70,6 +71,7 @@ export async function codingHarness(workdir: string, options: CodingHarnessOptio
     systemPrompt: { personaPrefix: options.personaPrefix ?? '' },
   })
   await ctx.plugin(AgentLoop, { agents: [] })
+  await ctx.plugin(DeepSeekAuth)
   await ctx.plugin(LlmDeepSeek, {
     ...options.modelContextWindow === undefined && options.modelMaxTokens === undefined ? {} : {
       models: [{

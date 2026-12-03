@@ -1,29 +1,29 @@
-- img "变更请求状态：需要处理"
+- img "Change requestsStatus：Needs attention"
 - text: "Add the pull request panel #7"
-- button "查看的提交：全部提交": 全部提交
-- button "提交评审"
-- button "在浏览器中打开"
-- radiogroup "分层透镜":
-  - radio "全部 1" [checked]
-  - radio "接口 0"
-  - radio "实现 1"
-  - radio "测试 0"
-- button "全部 1 个文件"
-- switch "隐藏测试文件"
-- button "筛选透镜：导出": 导出 1
+- button "查看的Commit：All commits": All commits
+- button "Submit review"
+- button "在 GitHub 中Open"
+- radiogroup "Review layer":
+  - radio "All 1" [checked]
+  - radio "Interface 0"
+  - radio "Implementation 1"
+  - radio "Tests 0"
+- button "All 1 个文件"
+- switch "Hide test files"
+- button "FilterLens：导出": 导出 1
 - button "笔记 0" [pressed]
-- progressbar "已审阅的文件": 已审阅 0 / 1
+- progressbar "Viewed files": Viewed 0 / 1
 - text: +2 −2
-- button "刷新变更"
-- button "全部折叠"
+- button "Refresh changes"
+- button "AllHide"
 - button "左右对比" [pressed]
-- button "自动换行" [pressed]
-- button "将文件树移到右侧" [expanded]
-- region "全部 1 个文件":
+- button "Automatic换行" [pressed]
+- button "Move file tree to the right" [expanded]
+- region "All 1 个文件":
   - button "收起 panel.ts" [expanded]
   - text: src/panel.ts +2 −2
-  - checkbox "将 panel.ts 标记为已审阅"
-  - button "panel.ts 的更多操作"
+  - checkbox "将 panel.ts 标记为Viewed"
+  - button "panel.ts 的More actions"
   - button "选择第 L1 行": "1"
   - text: export const n1 = 1
   - button "选择第 R1 行": "1"
@@ -73,9 +73,9 @@
   - text: export const n18 = 18
   - button "选择第 R18 行": "18"
   - text: export const n18 = 18
-  - button "其余未变更的行"
-- separator "调整文件树宽度"
-- navigation "全部 1 个文件":
-  - textbox "筛选文件…"
+  - button "Remaining unchanged lines"
+- separator "Resize file tree"
+- navigation "All 1 个文件":
+  - textbox "Filter files…"
   - button "src" [expanded]
   - button "src/panel.ts": panel.ts +2 −2

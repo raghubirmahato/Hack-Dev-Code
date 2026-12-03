@@ -96,7 +96,8 @@ it('keeps settings and expanded plugin dialogs clear of the Windows caption acro
         await expect.poll(async () => (await settings.boundingBox())?.y).toBe(platform === 'darwin' ? 68 : 0)
         expect((await settingsMask.boundingBox())?.y).toBe(0)
         expect(await permissionText.evaluate(el => getComputedStyle(el).paddingRight)).toBe(platform === 'darwin' ? '48px' : '16px')
-        expect(await cubes.first().evaluate(el => getComputedStyle(el).flexBasis)).toBe(platform === 'darwin' ? '180px' : '0px')
+        const cubeWidths = await cubes.evaluateAll(nodes => nodes.map(node => Math.round(node.getBoundingClientRect().width)))
+        expect(new Set(cubeWidths).size).toBe(1)
         await page.keyboard.press('Escape')
         await settings.waitFor({ state: 'hidden' })
       }

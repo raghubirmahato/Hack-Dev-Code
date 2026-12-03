@@ -1,6 +1,6 @@
 /** `reference` dictionaries for the unified `@` source and inline file navigation. */
 
-import type {} from '@hackdevcode/dsh-client-ui-slots'
+import type {} from '@hackdevcode/dsh-client-ui-slots/client'
 
 /** Dictionary namespace owned by this plugin. */
 export const NS = 'reference'
@@ -8,7 +8,7 @@ export const NS = 'reference'
 /** The reference namespace key union. */
 export type ReferenceKey = keyof typeof en
 
-declare module '@hackdevcode/dsh-client-ui-slots' {
+declare module '@hackdevcode/dsh-client-ui-slots/client' {
   interface LocaleNamespaceMap {
     /** Reference menu and per-file navigation feedback. */
     reference: ReferenceKey
@@ -17,6 +17,8 @@ declare module '@hackdevcode/dsh-client-ui-slots' {
 
 /** English dictionary (the key-set source of truth). */
 export const en = {
+  'menu.addToChat': 'Add to chat',
+  'menu.addToChatFailed': 'Couldn’t add file. Return to the chat and try again.',
   'section.files': 'Files & folders',
   'section.subagents': 'Subagents',
   'section.sessions': 'Sessions',

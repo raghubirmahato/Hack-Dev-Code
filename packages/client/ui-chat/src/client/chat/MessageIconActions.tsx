@@ -4,7 +4,7 @@
 import { useId, type ReactNode } from 'react'
 import {
   IconBranchOutlineRegular, IconCheckOutlineRegular, IconCopyOutlineRegular, IconUndoOutlineRegular, Tooltip, useClipboardCopy,
-} from '@hackdevcode/dsh-client-ui-primitives'
+} from '@hackdevcode/dsh-client-ui-primitives/client'
 import type { ChatViewSlotProps } from '../contract/slots.ts'
 import { formatMessageClock } from './message-chrome.ts'
 import { useCalendarDay } from './use-calendar-day.ts'

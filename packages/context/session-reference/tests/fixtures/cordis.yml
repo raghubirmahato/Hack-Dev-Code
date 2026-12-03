@@ -1,7 +1,7 @@
 - name: '@hackdevcode/dsh-session'
 - name: '@hackdevcode/dsh-system-prompt'
 - name: '@hackdevcode/dsh-tools'
-- name: '@hackdevcode/dsh-tool-executor-native'
+- name: '@hackdevcode/dsh-tool-registry-native'
 - name: '@hackdevcode/dsh-fs-local'
 - name: '@hackdevcode/dsh-session-projection'
 - name: '@hackdevcode/dsh-working-directory'

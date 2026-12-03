@@ -24,6 +24,25 @@ Owns the deployment's configured permission presets, the fixed Auto integration 
 @Remote('catalog') catalog(): PermissionCatalog
 
 /**
+ * Switch one live Session to another preset, opened as a Remote call so a
+ * caller's Session access is decided before any preset is resolved or any
+ * knob is written. The call's `session` resource is the Session named by
+ * `request.sessionId`, per {@link PermissionPresetSetRequest}; the session
+ * controller's resolver names it.
+ *
+ * The switch appends `permission/preset` and the changed knob events to the
+ * Session log, so persisted-only Sessions are refused: they have no live log
+ * to append to.
+ * @param request - live target Session and the preset name to switch to.
+ * @returns the Session's current selection after the switch, read the way
+ * the client reads it: the recorded preset while its bundle still matches,
+ * otherwise the first preset whose bundle matches, otherwise `custom`.
+ * @throws {RemoteError} `gateway/bad-request` for an unknown preset name or a
+ * Session this process does not hold live; neither call writes.
+ */
+@Remote({ name: 'set' }) setPreset(request: PermissionPresetSetRequest): PermissionSelection
+
+/**
  * Publish the fixed current-session Auto preset for the calling
  * integration's effect lifetime.
  * @param admit - synchronous gate run before live Auto selection or restore.

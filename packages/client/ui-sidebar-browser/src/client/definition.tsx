@@ -1,7 +1,7 @@
 /** Static Browser tab type and guide declaration. */
 import type { ShortcutCommandId } from '@hackdevcode/dsh-client-shortcuts/client'
 import type { TranslateNS } from '@hackdevcode/dsh-client-locale/client'
-import { GuideArtworkBrowser } from '@hackdevcode/dsh-client-ui-primitives'
+import { GuideArtworkBrowser } from '@hackdevcode/dsh-client-ui-primitives/client'
 import type { SidebarRightTabDefinition } from '@hackdevcode/dsh-client-ui-sidebar-right/client'
 import type {} from './locales.ts'
 

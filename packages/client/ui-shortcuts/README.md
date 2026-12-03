@@ -41,6 +41,8 @@ Hover an application row to highlight its rounded surface and reveal the edit ic
 <details>
 <summary>Implementation internals — click to expand</summary>
 
+The search icon and empty query hint use the same foreground role; entered text keeps the primary text color.
+
 The General Settings entry and shell overlay share one declared interaction store. Catalog and configuration updates arrive through injected observable hooks; recording and persistence use injected service callbacks. The shared modal primitive owns top-layer Escape, Tab traversal, and restoration to the invoking control.
 
 All fixed actions come from the service's observable fixed catalog. Conversation and approval plugins contribute their own actions; this integration contributes shared menu actions. Rows follow locale updates and disappear when their registration is disposed.

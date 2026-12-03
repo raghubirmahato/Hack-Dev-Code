@@ -3,7 +3,7 @@
 - name: '@hackdevcode/dsh-session-projection'
 - name: '@hackdevcode/dsh-system-prompt'
 - name: '@hackdevcode/dsh-tools'
-- name: '@hackdevcode/dsh-tool-executor-native'
+- name: '@hackdevcode/dsh-tool-registry-native'
 - name: '@hackdevcode/dsh-agent'
 - name: '@hackdevcode/dsh-agent-loop'
   config:
@@ -12,6 +12,7 @@
   config:
     path: {{credentials}}
     watch: false
+- name: '@hackdevcode/dsh-deepseek-auth'
 - name: '@hackdevcode/dsh-llm-deepseek-api-key'
   config:
     apiKeyEnv: DEEPSEEK_API_KEY

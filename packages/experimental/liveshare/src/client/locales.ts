@@ -1,4 +1,4 @@
-import type { Translate } from '@hackdevcode/dsh-client-ui-slots'
+import type { Translate } from '@hackdevcode/dsh-client-ui-slots/client'
 
 /** Locale namespace owned by the Liveshare owner-side browser plugin. */
 export const NS = 'liveshare'
@@ -68,15 +68,14 @@ export const en = {
   'dialog.identity.reverify': 'Sign in again',
   'dialog.identity.verifyBlocked': 'Save the address and confirm it answers before signing in.',
   'dialog.identity.loginOpening': 'Starting sign-in…',
-  'dialog.identity.loginWaiting': 'Finish signing in in the window that opened.',
-  'dialog.identity.loginVerifying': 'Confirming the sign-in result…',
+  'dialog.identity.loginWaiting': 'Finish signing in in the browser that opened.',
   'dialog.identity.loginDone': 'Signed in; reading the account state.',
-  'dialog.identity.loginCancelled': 'Sign-in cancelled; no credential was saved.',
   'dialog.identity.loginExpired': 'This sign-in expired; start again.',
   'dialog.identity.loginMismatch': 'The sign-in answer did not belong to this request and was ignored.',
   'dialog.identity.loginReplayed': 'This sign-in was already used; start again.',
   'dialog.identity.loginUnavailable': 'Cannot start sign-in: the Relay is unavailable or this address does not support it.',
-  'dialog.identity.loginBlocked': 'Cannot open the sign-in window (the browser may have blocked it). Allow pop-ups and try again.',
+  'dialog.identity.loginLink': 'Sign-in link',
+  'dialog.identity.loginManual': 'Open the link above in any browser; the result returns to Hack Dev Code automatically.',
   'dialog.identity.loginFailed': 'Sign-in did not finish. Try again.',
   'dialog.identity.expires': 'Valid until {time}',
   'dialog.identity.renewed': 'Renewed automatically within the granted authorization.',
@@ -125,6 +124,10 @@ export const en = {
   'dialog.ownerStateHeld': 'Another DSH process holds the share state; manage shares there, or quit it first.',
   'manage.title': 'Share management',
   'manage.open': 'Manage',
+  'manage.reconnect': 'Reconnect now',
+  'manage.reconnecting': 'Reconnecting…',
+  'manage.reconnectStopped': 'Automatic reconnect stopped',
+  'manage.reconnectFailed': 'Could not reconnect. Try again.',
   'manage.cancelShare': 'Cancel share',
   'manage.description': 'View the online state and access scope of every share.',
   'manage.stop.title': 'Stop sharing?',
@@ -214,7 +217,6 @@ export const en = {
   'viewer.row.fork': 'Fork session',
   'viewer.row.forkSource': 'Forked from “{title}”',
   'viewer.row.branchRefused': 'Could not complete the branch: {reason}',
-  'viewer.sharePath.unavailable': 'This page cannot open workspace files: a share hands over file paths, not file contents.',
   'viewer.reason.fork-not-permitted': 'The owner does not allow branching this Session',
   'viewer.reason.fork-not-implemented': 'This deployment does not support branching yet',
   'viewer.reason.write-not-implemented': 'This deployment does not support writing yet',

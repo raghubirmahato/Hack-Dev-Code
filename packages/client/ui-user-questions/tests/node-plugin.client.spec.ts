@@ -1,4 +1,5 @@
-import * as NativeToolExecutor from '@hackdevcode/dsh-tool-executor-native'
+import SessionProjectionRegistry from '@hackdevcode/dsh-session-projection'
+import * as NativeToolRegistry from '@hackdevcode/dsh-tool-registry-native'
 import { Context } from '@hackdevcode/cordis'
 import { afterEach, describe, expect, it } from 'vitest'
 import ToolRuntime from '@hackdevcode/dsh-tools'
@@ -16,9 +17,10 @@ afterEach(async () => {
 describe('ui-user-questions node plugin', () => {
   it('mounts no model-facing tool', async () => {
     ctx = new Context()
+    await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
     await ctx.plugin(ToolRuntime)
-    await ctx.plugin(NativeToolExecutor)
+    await ctx.plugin(NativeToolRegistry)
     await ctx.plugin(UserQuestionService)
 
     await ctx.plugin({ apply }).await()

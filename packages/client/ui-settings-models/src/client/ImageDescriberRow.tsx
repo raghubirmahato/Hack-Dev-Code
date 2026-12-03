@@ -1,7 +1,7 @@
 /** The Models page row that chooses how images reach models that accept text only. */
 
-import { Switch } from '@hackdevcode/dsh-client-ui-primitives'
-import type { InjectFace, PropsLocale } from '@hackdevcode/dsh-client-ui-slots'
+import { Switch } from '@hackdevcode/dsh-client-ui-primitives/client'
+import type { InjectFace, PropsLocale } from '@hackdevcode/dsh-client-ui-slots/client'
 import {
   CHOICE_AUTO, CHOICE_OCR, CHOICE_OFF, type ImageDescriberFace,
 } from './image-describer-controller.ts'

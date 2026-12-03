@@ -8,6 +8,7 @@ import * as LlmDeepSeek from '@hackdevcode/dsh-llm-deepseek-api-key'
 import SubagentRuntime from '@hackdevcode/dsh-subagent'
 import * as Spawn from '@hackdevcode/dsh-subagent-spawn-in-process'
 import PtcWorkflowEngine from '../src/index.ts'
+import DeepSeekAuth from '@hackdevcode/dsh-deepseek-auth'
 import { mountPtcRuntime } from './setup.ts'
 import { brandString } from '@hackdevcode/dsh-brand'
 
@@ -23,6 +24,7 @@ async function harness(): Promise<Context> {
   await mountAgentLoopTestDependencies(built, { workingDirectory: true })
   await mountPtcRuntime(built)
   await built.plugin(AgentLoop, { agents: [] })
+  await built.plugin(DeepSeekAuth)
   await built.plugin(LlmDeepSeek)
   await built.plugin(SubagentRuntime)
   await built.plugin(Spawn, { providerName: 'spawn' })

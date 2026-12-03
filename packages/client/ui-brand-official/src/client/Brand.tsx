@@ -1,4 +1,4 @@
-import { BrandWordmark, BrandMark } from '@hackdevcode/dsh-client-ui-primitives'
+import { BrandWordmark, BrandMark } from '@hackdevcode/dsh-client-ui-primitives/client'
 import type { SidebarBrandMarkOwnerProps, SidebarBrandNameOwnerProps } from '@hackdevcode/dsh-client-ui-sidebar/client'
 
 /**

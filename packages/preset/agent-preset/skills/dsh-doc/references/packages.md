@@ -2,7 +2,14 @@
 
 This file is GENERATED from workspace manifests (`scripts/gen-plugin-packages.ts`) and verified fresh by `pnpm run verify-plugin-packages` (part of `doc-sync`); do not edit it by hand.
 
-Every package below exports a Cordis plugin that a bundle patch can name in a Loader row. `Config` marks packages whose row accepts a `config` mapping; read the mounted schema from `Config.listConfigs` through `cordis_inspect_query` (filter by `name`, then query the `entry` id) when available, otherwise from the package README. Packages under `experimental` are pre-stable.
+Every package below exports a Cordis plugin that a bundle patch can name in a Loader row. `Config` marks packages whose row accepts a `config` mapping; read the mounted schema from `Config.listConfigs` through `cordis_inspect` (filter by `name`, then query the `entry` id) when available, otherwise from the package README. Packages under `experimental` are pre-stable.
+
+## account
+
+| Package | Config | Description |
+|---|---|---|
+| `@hackdevcode/dsh-deepseek-account` | yes | Sign in to DeepSeek and manage account credentials and notifications |
+| `@hackdevcode/dsh-deepseek-auth` | no | DeepSeek request authentication (ctx.deepseekAuth): choose between the API key and the account sign-in for one DeepSeek API request and release its headers |
 
 ## acp
 
@@ -59,17 +66,20 @@ Every package below exports a Cordis plugin that a bundle patch can name in a Lo
 
 | Package | Config | Description |
 |---|---|---|
+| `@hackdevcode/dsh-client-config` | no | Types of browser-synced plugin configuration |
 | `@hackdevcode/dsh-client-connection` | yes | Authenticated RPC transport and generation lifecycle |
 | `@hackdevcode/dsh-client-file-upload` | no | Agent-scoped browser file upload, streaming intake, and staged receipt service |
-| `@hackdevcode/dsh-client-hmr` | yes | Web client graph synchronization and rebuilt-bundle reload transport |
+| `@hackdevcode/dsh-client-hmr` | yes | Web client graph and rebuilt-bundle delivery over an authenticated Remote stream |
 | `@hackdevcode/dsh-client-locale` | no | Locale plugin: Host-backed preference, extensible language catalog, browser fallback, and typed built-in dictionaries |
 | `@hackdevcode/dsh-client-modules` | no | Client module system, dual-face: node half composes the __DSH_BOOT__ entry graph (incremental dsh.client scan, bundle route, index tap, webPlugins service); browser half is the lazy-CJS module table the vendored cordis Loader consumes as its internal seam |
 | `@hackdevcode/dsh-client-product-analytics` | yes | Desktop product event collection and authenticated Host reporting |
+| `@hackdevcode/dsh-client-remote-connection` | yes | QR login, private login links, and owner-approved browser pairing |
 | `@hackdevcode/dsh-client-resources` | no | Unified client resource model: protocol-registered providers turn URL addresses into live values, consumed through the useResource global standard hook |
 | `@hackdevcode/dsh-client-script-realm` | no | Direct-reference script environments and Cordis-owned provider registration |
 | `@hackdevcode/dsh-client-script-realm-iframe` | no | Optional iframe ScriptRealm provider |
 | `@hackdevcode/dsh-client-shortcuts` | yes | Application keyboard command registry and physical-key routing |
 | `@hackdevcode/dsh-client-ui-account-notifications` | yes | Display account notifications and refresh localized content |
+| `@hackdevcode/dsh-client-ui-action-cards` | no | Action cards below completed answers: the shared card frame, kind bodies and the layer that hides the answer blocks offering them |
 | `@hackdevcode/dsh-client-ui-agent-preset` | no | Agent-preset surfaces: the default for later sessions, this session's seat, and the composition editor |
 | `@hackdevcode/dsh-client-ui-agent-team` | no | Web shared task board for a subagent tree |
 | `@hackdevcode/dsh-client-ui-approval` | no | Approval composer takeover over the scoped Remote Event waterfall |
@@ -77,17 +87,20 @@ Every package below exports a Cordis plugin that a bundle patch can name in a Lo
 | `@hackdevcode/dsh-client-ui-brand-official` | no | Official Hack Dev Code brand artwork |
 | `@hackdevcode/dsh-client-ui-chat` | no | Chat Conversation target, node definitions, renderers, and details surface |
 | `@hackdevcode/dsh-client-ui-commands` | no | Client command surface: global directory cache, '/' source, three command UI kinds, popupSelect registry |
-| `@hackdevcode/dsh-client-ui-context-menu` | no | Typed, plugin-extensible context menus with captured targets and shared Web presentation |
+| `@hackdevcode/dsh-client-ui-connector-account` | no | Connector account surfaces: the Host registry CLI app plugins and MCP connectors register their accounts with, and the Plugins page section, title tag, activation prompt, and notices it serves over one Remote |
+| `@hackdevcode/dsh-client-ui-context-menu` | yes | Typed, plugin-extensible context menus with captured targets and shared Web presentation |
 | `@hackdevcode/dsh-client-ui-conversation` | no | Target-neutral Conversation assembly, shell, composer, queue, and view navigation |
+| `@hackdevcode/dsh-client-ui-creation-recommendations` | no | Body of the personalized page card: location choice, creation progress, Undo and Restore |
 | `@hackdevcode/dsh-client-ui-deliverables` | no | Changed-files card with per-file comparison tabs, delivery cards, and clickable final-response file references for Web |
 | `@hackdevcode/dsh-client-ui-directory-picker-browse` | no | In-app directory browsing surface: the workspace directory-flow owner rendering the host's listing and creation primitives |
 | `@hackdevcode/dsh-client-ui-directory-picker-native` | no | Native directory-picker surface: the renderless workspace directory-flow occupant driving the local Desktop or Host OS chooser |
+| `@hackdevcode/dsh-client-ui-dockkit` | no | Docking layout kit: split-tree engine with invertible operations, and the React components that render and drive it (zero cordis) |
 | `@hackdevcode/dsh-client-ui-entry-customization` | no | Customize plugin entries in the left sidebar, conversation views, and right sidebar, and quickly create new plugins. |
 | `@hackdevcode/dsh-client-ui-file-actions` | no | Original-file saving and image clipboard actions for Web and Desktop |
 | `@hackdevcode/dsh-client-ui-file-drag` | no | Application-owned file drag transfers and localized failure feedback |
 | `@hackdevcode/dsh-client-ui-goal` | no | Session goal surface: GoalBar docked above the composer, read from the goal session projection |
 | `@hackdevcode/dsh-client-ui-input-trigger` | no | Input trigger pipeline: '/' and '@' detection, candidate menu, pick routing to registered sources |
-| `@hackdevcode/dsh-client-ui-jobs` | no | Session-header background-job list with on-demand streaming record panels |
+| `@hackdevcode/dsh-client-ui-jobs` | no | Session panel background-job list with on-demand streaming record panels |
 | `@hackdevcode/dsh-client-ui-layout` | no | Shell plugin: three-column AppFrame with drag handles, ctx.layout viewing-state service (navigation + panels) |
 | `@hackdevcode/dsh-client-ui-message-feedback` | no | The Web feedback surface: per-message Like/Dislike in the assistant-message action strip and the feedback dialog behind both ratings and /feedback, backed by the messageFeedback and sessionFeedback Host Remotes |
 | `@hackdevcode/dsh-client-ui-model-selection` | no | Model selection over the shared model catalog, Session projection, and session.selectModel |
@@ -98,9 +111,11 @@ Every package below exports a Cordis plugin that a bundle patch can name in a Lo
 | `@hackdevcode/dsh-client-ui-plugin-market` | no | Discover tab of the hackdev web Plugins page: browse configured plugin market indexes and install their bundles |
 | `@hackdevcode/dsh-client-ui-reference` | no | Unified Web @file and @session reference source |
 | `@hackdevcode/dsh-client-ui-renderer` | no | Browser UI renderer: React slot bindings, ctx.uiRenderer, and the assembled application root |
+| `@hackdevcode/dsh-client-ui-responsive` | no | Window media-query answers and mobile-device detection for every Web Client Slot component |
 | `@hackdevcode/dsh-client-ui-schedule` | no | Host task management page and Session reminder catalog |
 | `@hackdevcode/dsh-client-ui-secret-mask` | no | Web display masking for recognized credentials in sent user text |
 | `@hackdevcode/dsh-client-ui-session` | no | Session Controller adapter for React and session-scoped slots |
+| `@hackdevcode/dsh-client-ui-session-panel` | no | Floating Session panel opened from the Session header, composed of sections that plugins register |
 | `@hackdevcode/dsh-client-ui-session-status` | no | Client Session status table over Host reading records: running state, the effective pending interaction, and read or unread reminders shared by clients of one Host |
 | `@hackdevcode/dsh-client-ui-settings` | no | Settings domain base plugin: shared configuration forms and the canonical settings slot-type contract |
 | `@hackdevcode/dsh-client-ui-settings-account` | yes | Manage DeepSeek login and open Platform billing pages |
@@ -121,6 +136,7 @@ Every package below exports a Cordis plugin that a bundle patch can name in a Lo
 | `@hackdevcode/dsh-client-ui-sidebar-right` | no | Right Sidebar: the docking surface's session-bound state, its panel and header expand control, and the navigation service over it |
 | `@hackdevcode/dsh-client-ui-sidebar-terminal` | no | Interactive shell tabs for the right Sidebar |
 | `@hackdevcode/dsh-client-ui-skill` | no | Web skill references and the dedicated skill tool row |
+| `@hackdevcode/dsh-client-ui-slots` | no | Slot registry pure core: typed ordinary Slots and reusable Component Factories, derived props, Store seats, and renderer installation |
 | `@hackdevcode/dsh-client-ui-subagent` | no | Subagent conversation catalog, continuation routing UI, and '@' reference source |
 | `@hackdevcode/dsh-client-ui-theme` | yes | Theme plugin: Host bootstrap for the pre-plugin palette; ThemeRuntime for light/dark/system state and icon replacements; --dsw-* token styles and Appearance settings row |
 | `@hackdevcode/dsh-client-ui-tool` | no | Client Tool call-tree renderer and keyed per-tool presentation slot |
@@ -147,6 +163,20 @@ Every package below exports a Cordis plugin that a bundle patch can name in a Lo
 | `@hackdevcode/dsh-cua` | no | Shared Computer Use application objects, authorization, and logged tool execution |
 | `@hackdevcode/dsh-cua-macos` | yes | macOS native provider for shared Computer Use application and window objects |
 
+## connector
+
+| Package | Config | Description |
+|---|---|---|
+| `@hackdevcode/dsh-cli-account` | yes | Host Service of CLI app plugins: each plugin registers its third-party CLI and account, and the Service gives the model the CLI's absolute path, runs one account operation at a time, and shows the account on the Plugins page |
+| `@hackdevcode/dsh-dingtalk` | yes | DingTalk plugin: the official dws CLI with its skills, and sign-in from the Plugins page |
+| `@hackdevcode/dsh-feishu` | yes | Feishu plugin: the official lark-cli with its embedded skills, and account connection from the Plugins page |
+| `@hackdevcode/dsh-linear` | yes | Linear plugin: Linear's hosted MCP server, authorized through the shared MCP manager |
+| `@hackdevcode/dsh-notion` | yes | Notion plugin: Notion's hosted MCP server, authorized through the shared MCP manager |
+| `@hackdevcode/dsh-tencent-docs` | yes | Tencent Docs plugin: Tencent Docs' hosted MCP server, authorized through the shared MCP manager |
+| `@hackdevcode/dsh-tencent-meeting` | yes | Tencent Meeting plugin: the official tmeet with its skill, and account connection from the Plugins page |
+| `@hackdevcode/dsh-upstream-skills` | yes | Host Service of CLI app plugins: each plugin registers its entry skill and a pinned directory of the vendor's GitHub repository, and the Service downloads that directory into the DSH cache and lists the entry skill over it |
+| `@hackdevcode/dsh-wecom` | yes | WeCom plugin: the official wecom-cli with its skills, and authorization from the Plugins page |
+
 ## context
 
 | Package | Config | Description |
@@ -165,11 +195,11 @@ Every package below exports a Cordis plugin that a bundle patch can name in a Lo
 | `@hackdevcode/dsh-agent` | no | Agent interface, registry, initiator scope, and event vocabulary for the Hack Dev Code |
 | `@hackdevcode/dsh-agent-default-model` | yes | Default model selection shared by Agent entry points |
 | `@hackdevcode/dsh-agent-loop` | yes | The concrete agent loop plugin for the Hack Dev Code |
-| `@hackdevcode/dsh-agent-tool-presentation` | yes | Deprecated tool presentation selector; use dsh-tool-executor-native or dsh-tool-executor-ptc directly |
+| `@hackdevcode/dsh-agent-tool-presentation` | yes | Deprecated tool presentation selector; use dsh-tool-registry-native or dsh-tool-registry-ptc directly |
 | `@hackdevcode/dsh-session` | no | Event-sourced session store for the Hack Dev Code |
 | `@hackdevcode/dsh-system-prompt` | yes | System prompt assembly registry for the Hack Dev Code |
-| `@hackdevcode/dsh-tool-executor-native` | no | Native tool execution plugin |
-| `@hackdevcode/dsh-tool-executor-ptc` | yes | PTC program execution, tool bindings, and generated SDK prompts |
+| `@hackdevcode/dsh-tool-registry-native` | no | Native tool registry plugin |
+| `@hackdevcode/dsh-tool-registry-ptc` | yes | PTC program execution, tool bindings, and generated SDK prompts |
 | `@hackdevcode/dsh-tools` | no | Tool registry and execution pipeline for the Hack Dev Code |
 
 ## credentials
@@ -178,7 +208,6 @@ Every package below exports a Cordis plugin that a bundle patch can name in a Lo
 |---|---|---|
 | `@hackdevcode/dsh-authorization` | no | Authorization seam (ctx.authorization): plugin-owned flows that obtain a credential through a conversation with the human |
 | `@hackdevcode/dsh-credentials-local` | yes | File-backed credentials provider ($DSH_HOME/.env under the live process environment) for the Hack Dev Code |
-| `@hackdevcode/dsh-deepseek-account` | yes | Sign in to DeepSeek and manage account credentials and notifications |
 
 ## customize
 
@@ -200,7 +229,7 @@ Every package below exports a Cordis plugin that a bundle patch can name in a Lo
 | Package | Config | Description |
 |---|---|---|
 | `@hackdevcode/dsh-office-kit` | yes | Shared Office rendering, conversion, and recalculation with bounded queues and caching |
-| `@hackdevcode/dsh-tool-office` | yes | Model-facing Office tools for rendering, converting, and recalculating documents |
+| `@hackdevcode/dsh-tool-document` | yes | Model-facing Office tools for rendering, converting, and recalculating documents |
 
 ## experimental
 
@@ -214,6 +243,10 @@ Every package below exports a Cordis plugin that a bundle patch can name in a Lo
 | `@hackdevcode/dsh-cua-mcp` | yes | Computer Use as an MCP stdio server: a dsh profile bundle that exposes cua_run_code to external agent harnesses |
 | `@hackdevcode/dsh-cua-windows` | yes | Windows C# computer use through shared application and window objects |
 | `@hackdevcode/dsh-deepseek-chat-import` | yes | Import DeepSeek chat exports as stored Sessions in a chosen Workspace |
+| `@hackdevcode/dsh-environment` | yes | Runs tool-owned functions in provider-managed execution processes, with calls back to host handlers |
+| `@hackdevcode/dsh-environment-local` | yes | Local execution environment provider using a managed Node process |
+| `@hackdevcode/dsh-environment-ssh` | yes | OpenSSH transport for the execution environment, with strict host-key checking |
+| `@hackdevcode/dsh-environment-ssh-config` | yes | Execution environments contributed from OpenSSH configuration aliases |
 | `@hackdevcode/dsh-experimental-api-speech-to-text` | yes | Authenticated experimental speech transcription for browser clients |
 | `@hackdevcode/dsh-experimental-auto-review` | no | Per-tool LLM authorization review for the Hack Dev Code Auto permission preset |
 | `@hackdevcode/dsh-experimental-browser-use-playwright-mcp` | yes | Experimental per-Session Chromium browser tools through @playwright/mcp |
@@ -221,7 +254,7 @@ Every package below exports a Cordis plugin that a bundle patch can name in a Lo
 | `@hackdevcode/dsh-experimental-claude-code-mods` | yes | Experimental bridge: load Claude Code mods (hooks modules) and run their hook chains on Hack Dev Code extension points |
 | `@hackdevcode/dsh-experimental-client-ui-claude-code-mods` | no | Web band above the prompt for Claude Code mods: draws each session's mod tree and sends button presses back to the bridge |
 | `@hackdevcode/dsh-experimental-client-ui-cot-translation` | yes | Optional machine translation of expanded reasoning, preserving original Session text |
-| `@hackdevcode/dsh-experimental-client-ui-forge` | yes | Sidebar panel for a Session's change requests, with a worktree option for new Sessions and its Host Remote |
+| `@hackdevcode/dsh-experimental-client-ui-forge` | yes | Session panel entries for a Session's change requests, with a worktree option for new Sessions and its Host Remote |
 | `@hackdevcode/dsh-experimental-client-ui-stats` | no | Per-turn and per-step context, timing, cache, and tool-cost table contributed as an experimental conversation View |
 | `@hackdevcode/dsh-experimental-client-ui-voice-input` | no | Record speech and insert editable text into the conversation draft |
 | `@hackdevcode/dsh-experimental-computer-use-cua-driver-mcp` | yes | Experimental computer use through an installed Cua Driver MCP executable |
@@ -237,12 +270,21 @@ Every package below exports a Cordis plugin that a bundle patch can name in a Lo
 | `@hackdevcode/dsh-experimental-tool-worktree` | no | Model tool that creates and enters a new Git worktree |
 | `@hackdevcode/dsh-experimental-translator` | yes | Machine translation with reusable Session results |
 | `@hackdevcode/dsh-experimental-worktree` | yes | Creates a named Git worktree and changes the calling Session working directory |
+| `@hackdevcode/dsh-forge-gitlab` | yes | GitLab provider for the experimental forge registry, read and written through the GitLab CLI on the host |
+| `@hackdevcode/dsh-frame-forwarding` | yes | Experimental native frame forwarding: transferable channels whose producer processes present frames through Desktop shared textures |
 | `@hackdevcode/dsh-hooks-claude-code` | yes | Bridge plugin: run a Claude Code hooks.json / settings hook config on the Hack Dev Code interception seams |
 | `@hackdevcode/dsh-hooks-codex` | yes | Bridge plugin: run a Codex hooks.json hook config on the Hack Dev Code interception seams |
-| `@hackdevcode/dsh-plugin-recommendations` | no | Official plugin suggestions with explicit user activation and persistent conversation decisions |
+| `@hackdevcode/dsh-im` | yes | Platform-neutral IM host: intake, message store, im/message waterfall, hosted sessions, send funnel and output renderers |
+| `@hackdevcode/dsh-im-session-commands` | yes | Slash-command handling at the head of the dsh-im message waterfall |
+| `@hackdevcode/dsh-llm-mock` | yes | Keyless mock model route that answers every call with fixed text |
+| `@hackdevcode/dsh-read-aloud` | yes | Experimental paced read-aloud of assistant replies for browser clients |
+| `@hackdevcode/dsh-sandbox-policy-git` | no | Grants a Session that works in a linked Git worktree write access to its repository's Git directory |
 | `@hackdevcode/dsh-session-title-all-prompts-llm` | yes | All-user-messages LLM provider plugin for Hack Dev Code session titles |
 | `@hackdevcode/dsh-skill-badge` | no | Bundled dsh badge skill provider for Hack Dev Code |
+| `@hackdevcode/dsh-speech-to-text-deepseek` | yes | DeepSeek speech recognition through the /v1/tools/asr API, authenticated by the DeepSeek account or API key |
 | `@hackdevcode/dsh-terminal-panel` | yes | Persistent Agent terminals shown in the Web sidebar, plus read-only access to the user's terminals |
+| `@hackdevcode/dsh-text-to-speech` | yes | Experimental speech synthesis with independently registered providers |
+| `@hackdevcode/dsh-text-to-speech-deepseek` | yes | DeepSeek speech synthesis through the /v1/tools/tts API, authenticated by the DeepSeek account or API key |
 | `@hackdevcode/dsh-timeline` | yes | Replace Todo in long-running sessions with task trees, a live progress bar, and timed reports |
 | `@hackdevcode/dsh-tool-ralph` | yes | Model-facing fresh-agent Ralph loop over the workflow and subagent seams |
 | `@hackdevcode/dsh-tool-session-query` | yes | Workspace-authorized model-facing session history search, trace, and event read tools |
@@ -257,6 +299,8 @@ Every package below exports a Cordis plugin that a bundle patch can name in a Lo
 | `@hackdevcode/dsh-client-ui-cordis` | no | Cordis dynamic-plugin definition card: the keyed cordis_define tool row with its run/stop switch |
 | `@hackdevcode/dsh-cordis-client-runner` | no | Browser half of dynamic dual-half plugin packages: event subscription, closure evaluation, guard facade, and loader entries |
 | `@hackdevcode/dsh-cordis-host-runner` | yes | Dynamic package definition registry, host-half sandbox lifecycle, and invoke handler table for model-mounted dual-half packages |
+| `@hackdevcode/dsh-creation-recommendations` | no | Create persistent removable interface plugins from explicit conversation needs |
+| `@hackdevcode/dsh-plugin-recommendations` | no | Official plugin suggestions with explicit user activation and persistent conversation decisions |
 | `@hackdevcode/dsh-tool-cordis` | no | Read-only runtime API inspection for Harness plugin development |
 
 ## feedback
@@ -319,6 +363,7 @@ Every package below exports a Cordis plugin that a bundle patch can name in a Lo
 
 | Package | Config | Description |
 |---|---|---|
+| `@hackdevcode/dsh-action-cards` | yes | Optional action cards below answers: card state, user actions and status notices |
 | `@hackdevcode/dsh-commands` | no | Plugin-owned human command registry for Hack Dev Code UIs |
 | `@hackdevcode/dsh-permission-presets` | yes | User-facing permission presets (ctx.permissionPresets) for the Hack Dev Code: one product-level Permissions select bundling the sandbox-mode and approval-policy knobs, written through to their own session events |
 | `@hackdevcode/dsh-tool-ask-user` | yes | Model-facing ask_user_question tool over the ctx.userQuestions seam |
@@ -358,6 +403,7 @@ Every package below exports a Cordis plugin that a bundle patch can name in a Lo
 
 | Package | Config | Description |
 |---|---|---|
+| `@hackdevcode/dsh-mcp-account` | no | MCP connector accounts on the Plugins page: each connector's OAuth server in the connector account registry, authorized through the MCP manager |
 | `@hackdevcode/dsh-mcp-client` | yes | MCP client bridge: connects to MCP servers and registers their tools on ctx.tools |
 | `@hackdevcode/dsh-mcp-directory` | yes | Directory of MCP servers, OAuth connectors, website sessions and skills: servers, connectors and sessions mount live as mcp-client instances; built-in skills are provided from memory and directory skills install into the user skill folder |
 | `@hackdevcode/dsh-mcp-manager` | yes | MCP server manager: a settings-driven fleet of mcp-client instances with runtime status, restart, and probe |
@@ -417,6 +463,7 @@ Every package below exports a Cordis plugin that a bundle patch can name in a Lo
 | `@hackdevcode/dsh-session-checkpoint-policy` | no | Semantic session durability checkpoints before model requests and tool side effects |
 | `@hackdevcode/dsh-session-log-deepseek` | yes | Incremental lossless session-log request extension for the official DeepSeek LLM API |
 | `@hackdevcode/dsh-session-persistence-jsonl` | yes | JSONL durable session persistence backend for the Hack Dev Code |
+| `@hackdevcode/dsh-session-persistence-sqlite` | yes | SQLite Session event storage backend for the Hack Dev Code |
 | `@hackdevcode/dsh-session-projection` | no | Session-projection seam: the merge-extensible projection type table, the provider contract, and the ctx.sessionProjections registry serving whole current values of log-derived per-session state |
 | `@hackdevcode/dsh-session-projection-cache` | yes | Persisted projection cache (ctx.sessionProjectionCache): durable per-session checkpoint records on the session_projcache storage domain (per-record layout), throttled write-behind, and the cached listing read |
 | `@hackdevcode/dsh-session-stats` | no | Whole-log conversation counts and wall times projection (sessionStats) for the Hack Dev Code |
@@ -424,7 +471,7 @@ Every package below exports a Cordis plugin that a bundle patch can name in a Lo
 | `@hackdevcode/dsh-session-title` | yes | Log-backed session title service and provider registry for the Hack Dev Code |
 | `@hackdevcode/dsh-session-title-first-prompt-llm` | yes | First-message LLM provider plugin for Hack Dev Code session titles |
 | `@hackdevcode/dsh-session-turn-outline` | no | Whole-log turn outline projection (turnOutline) for the Hack Dev Code |
-| `@hackdevcode/dsh-tool-working-directory` | no | Read and change the active Session working directory |
+| `@hackdevcode/dsh-tool-session-control` | no | Send model-authored messages to ordinary Web Sessions with acceptance receipts |
 | `@hackdevcode/dsh-working-directory` | yes | Session working directories with durable changes and model context |
 
 ## session-query
@@ -433,12 +480,19 @@ Every package below exports a Cordis plugin that a bundle patch can name in a Lo
 |---|---|---|
 | `@hackdevcode/dsh-session-log-export` | yes | Web Session-log ZIP export and Session Markdown copy |
 | `@hackdevcode/dsh-session-query-sqlite` | yes | Concrete ctx.sessionQuery backend with SQLite FTS5 search |
+| `@hackdevcode/dsh-tool-session-list` | no | Read-only paginated Workspace and Session metadata tools |
 
 ## settings
 
 | Package | Config | Description |
 |---|---|---|
 | `@hackdevcode/dsh-settings` | no | Abstract user-settings seam (ctx.settings) for the Hack Dev Code |
+
+## shared-texture
+
+| Package | Config | Description |
+|---|---|---|
+| `@hackdevcode/dsh-shared-texture` | no | Host and Client shared-texture Cordis services (ctx.sharedTexture) and renderer bridge types |
 
 ## shell
 

@@ -1,6 +1,6 @@
 /** Agent controls use the same manager methods as the Web and bound inventory reads. */
 import { executeToolFixture } from '@hackdevcode/dsh-tool-testkit'
-import * as NativeToolExecutor from '@hackdevcode/dsh-tool-executor-native'
+import * as NativeToolRegistry from '@hackdevcode/dsh-tool-registry-native'
 import { setSandboxMode } from '@hackdevcode/dsh-sandbox-policy'
 import { Context } from '@hackdevcode/cordis'
 import SystemPrompt from '@hackdevcode/dsh-system-prompt'
@@ -38,10 +38,10 @@ async function fixture(mode: 'read-only' | 'workspace-write' | 'danger-full-acce
     setVersionExemption: vi.fn(async () => ({ changed: true, application: 'applied' })),
   }
   ctx.provide('pluginManager', manager as unknown as PluginManager)
+  await ctx.plugin(SessionProjections)
   await ctx.plugin(SystemPrompt)
   await ctx.plugin(ToolRuntime)
-  await ctx.plugin(NativeToolExecutor)
-  await ctx.plugin(SessionProjections)
+  await ctx.plugin(NativeToolRegistry)
   await ctx.plugin(SandboxPolicy, { mode })
   if (approval !== undefined) await ctx.plugin(ApprovalService, { policy: approval })
   const fiber = await ctx.plugin(tool)

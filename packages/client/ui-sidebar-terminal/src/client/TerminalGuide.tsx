@@ -1,10 +1,10 @@
 /** Shell launch menu owned by the terminal provider's guide entry. */
 import { useEffect, useState, type ReactNode } from 'react'
 import type { ShortcutCatalogEntry } from '@hackdevcode/dsh-client-shortcuts/client'
-import type { HostObservable } from '@hackdevcode/dsh-client-ui-slots'
-import { PluginArtworkTerminal, ShortcutKeys, Button, IconChevronDownOutlineRegular, Menu } from '@hackdevcode/dsh-client-ui-primitives'
+import type { HostObservable } from '@hackdevcode/dsh-client-ui-slots/client'
+import { PluginArtworkTerminal, ShortcutKeys, Button, IconChevronDownOutlineRegular, Menu } from '@hackdevcode/dsh-client-ui-primitives/client'
 import type { TerminalLaunchShells } from '@hackdevcode/dsh-api-terminal-controller/client'
-import type { InjectFace, PropsLocale, PropsRuntime } from '@hackdevcode/dsh-client-ui-slots'
+import type { InjectFace, PropsLocale, PropsRuntime } from '@hackdevcode/dsh-client-ui-slots/client'
 import type {} from '@hackdevcode/dsh-client-ui-sidebar-right/client'
 import type {} from './locales.ts'
 import css from './TerminalGuide.module.css'

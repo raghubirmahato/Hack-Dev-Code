@@ -1,7 +1,7 @@
 /** The Models page block that shows how many tokens the model replies used, over time and by model. */
 
 import { useCallback, useEffect, useState } from 'react'
-import type { InjectFace, PropsLocale } from '@hackdevcode/dsh-client-ui-slots'
+import type { InjectFace, PropsLocale } from '@hackdevcode/dsh-client-ui-slots/client'
 import type { LlmUsageCounts, LlmUsageSummary } from '@hackdevcode/dsh-llm-usage-ledger/types'
 import styles from './ModelsSection.module.css'
 

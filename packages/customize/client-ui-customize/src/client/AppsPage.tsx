@@ -4,7 +4,7 @@
  */
 
 import { useDeferredValue, useEffect, useMemo, useState } from 'react'
-import { Button, Modal, StateDot, Switch, Tag, Toast, useClipboardCopy } from '@hackdevcode/dsh-client-ui-primitives'
+import { Button, Modal, StateDot, Switch, Tag, Toast, useClipboardCopy } from '@hackdevcode/dsh-client-ui-primitives/client'
 import { TextSearchIndex } from '@hackdevcode/dsh-util-text-search'
 import { normalizeAppKey } from './apps-store.ts'
 import type { AppPendingEntry, AppPendingKind, AppRow, AppsStoreState } from './apps-store.ts'

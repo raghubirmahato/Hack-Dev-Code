@@ -1,10 +1,12 @@
 import { describe, expect, it } from 'vitest'
 import { Context } from '@hackdevcode/cordis'
-import { executeToolFixture } from '@hackdevcode/dsh-tool-testkit'
-import * as NativeToolExecutor from '@hackdevcode/dsh-tool-executor-native'
+import { executeModelToolFixture, executeToolFixture } from '@hackdevcode/dsh-tool-testkit'
+import * as NativeToolRegistry from '@hackdevcode/dsh-tool-registry-native'
 import SystemPrompt from '@hackdevcode/dsh-system-prompt'
+import SessionProjectionRegistry from '@hackdevcode/dsh-session-projection'
 import { ToolCallId } from '@hackdevcode/dsh-llm'
-import ToolRuntime, { argumentSignature, coerceToSchema, defineTool, parseToolArguments, similarToolNames } from '../src/index.ts'
+import ToolRuntime, { defineTool } from '../src/index.ts'
+import { argumentSignature, coerceToSchema, parseToolArguments, similarToolNames } from '../src/repair.ts'
 import type { JsonSchemaNode } from '../src/index.ts'
 
 describe('parseToolArguments', () => {
@@ -94,9 +96,10 @@ describe('error help', () => {
 describe('through the tool runtime', () => {
   async function setup(): Promise<Context> {
     const ctx = new Context()
+    await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
     await ctx.plugin(ToolRuntime)
-    await ctx.plugin(NativeToolExecutor)
+    await ctx.plugin(NativeToolRegistry)
     ctx.tools.register(defineTool({
       name: 'read_lines',
       description: 'Read lines.',
@@ -126,7 +129,7 @@ describe('through the tool runtime', () => {
 
   it('suggests the right name for a lookalike tool call', async () => {
     const ctx = await setup()
-    const result = await executeToolFixture(ctx, { name: 'Read-Lines', callId: ToolCallId('c'), arguments: {}, signal: new AbortController().signal })
+    const result = await executeModelToolFixture(ctx, { name: 'Read-Lines', callId: ToolCallId('c'), arguments: {}, signal: new AbortController().signal })
     expect(JSON.stringify(result.content)).toContain('did you mean \\"read_lines\\"? Call it with that exact name')
     await ctx.fiber.dispose()
   })

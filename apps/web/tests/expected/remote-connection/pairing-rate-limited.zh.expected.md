@@ -1,0 +1,6 @@
+- region "配对此设备":
+  - heading "配对此设备" [level=2]
+  - paragraph: 申请后，在另一台Signed in设备的“Settings → Remote connection”核对配对码并Approve，此设备将AutomaticSign in。
+  - button "正在申请配对…" [disabled]
+  - button "取消申请"
+  - status: 请求过于频繁，LaterAutomatic重试…

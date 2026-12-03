@@ -65,7 +65,10 @@ function responsesEvents(raw: string, prefix?: string, priorValid = false, prior
 
 function registerAdapter(ctx: Context, api: Api, baseURL: string): void {
   ctx.effect(() => ctx.llm.registerAdapter(['fixture'], new PiAiAdapter({
-    profiles: () => resolveProfiles({ fixture: { api, baseURL, models: [{ id: 'm' }], transport: 'sse' } }),
+    profiles: () => resolveProfiles({ fixture: {
+      api, baseURL, models: [{ id: 'm' }], transport: 'sse',
+      retryPolicy: { mode: 'normal', backoff: { initialDelayMs: 1, maxDelayMs: 1, jitterRatio: 0 } },
+    } }),
     resolveApiKey: () => Promise.resolve('fixture-key'),
     auth: memoryAuth(),
   })))
@@ -128,7 +131,7 @@ describe('completed tool-call arguments through the public runtime', () => {
     const { assembler } = await collect('openai-responses', events)
     expect(assembler.finish).toMatchObject({ kind: 'error' })
     expect(assembler.finish).toHaveProperty('failure.message', expect.stringContaining('upstream failure'))
-    expect(assembler.finish).not.toMatchObject({ failure: { code: 'MALFORMED_RESPONSE' } })
+    expect(assembler.finish).not.toMatchObject({ failure: { code: 'INVALID_TOOL_ARGUMENTS' } })
     expect(assembler.replayState).toBeUndefined()
   })
 
@@ -188,4 +191,5 @@ describe('completed tool-call arguments through the public runtime', () => {
     expect(server.requests).toHaveLength(2)
     expect(JSON.stringify(server.requests[1])).toContain('the arguments were not valid JSON')
   })
+
 })

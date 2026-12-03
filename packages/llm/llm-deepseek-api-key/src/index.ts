@@ -1,26 +1,27 @@
 /** API-key authentication, credential-gated discovery, and the official model listing for the official DeepSeek route. */
 import type { Context } from '@hackdevcode/cordis'
-import { ApiKeyPool, APP_IDENTITY, assertUsableApiKey, LlmError, splitApiKeys } from '@hackdevcode/dsh-llm'
+import { ApiKeyPool, APP_IDENTITY, INVALID_CREDENTIAL_CODE, LlmError, splitApiKeys } from '@hackdevcode/dsh-llm'
 import type { LlmModelBadge } from '@hackdevcode/dsh-llm'
 import type {} from '@hackdevcode/cordis-plugin-loader'
+import { DeepSeekAuthError } from '@hackdevcode/dsh-deepseek-auth'
 import { launchEnvironmentOf } from '@hackdevcode/dsh-launch-environment'
 import {
-  catalogModelInfo, createModelListingCache, refuseListedModel, registerDeepSeekProvider, requestModelListing, resolveListedCatalog,
+  catalogModelInfo, createModelListingCache, refuseListedModel, registerDeepSeekProvider, resolveListedCatalog,
 } from '@hackdevcode/dsh-llm-deepseek'
 import type { CatalogRefusal, DeepSeekCatalogModel, DeepSeekRequestAuth, ListingView, ModelListing } from '@hackdevcode/dsh-llm-deepseek'
 import { Config, plainOptions, resolveAdapterOptions } from './config.ts'
 import type { ResolvedDeepSeekOptions } from './config.ts'
 
-export { Config, plainOptions, resolveAdapterOptions } from './config.ts'
+export { Config } from './config.ts'
 export type { Options, ResolvedDeepSeekOptions } from './config.ts'
 export const name = 'llm-deepseek-api-key'
-export const inject = ['llm']
+export const inject = ['llm', 'deepseekAuth']
 
 const PROVIDER = 'deepseek-official'
-/** Refusals that another key can cure: invalid key, no balance, forbidden, and rate limit. */
-const ROTATING_STATUSES: ReadonlySet<number> = new Set([401, 402, 403, 429])
 /** Console tag of listing diagnostics; product profiles mount no console exporter for `ctx.logger`. */
 const LOG_TAG = '[llm-deepseek-api-key]'
+/** Refusals that another key may get past: an invalid or revoked key (401, 403), no balance (402), or a throttle (429). */
+const ROTATING_STATUSES: ReadonlySet<number> = new Set([401, 402, 403, 429])
 
 /** Connection facts of one operation: protocol settings plus the catalog resolved with them. */
 interface OfficialConnection extends ResolvedDeepSeekOptions {
@@ -33,73 +34,75 @@ interface OfficialConnection extends ResolvedDeepSeekOptions {
 }
 
 export function apply(ctx: Context, config: Config): void {
+  /** Settings namespace of this mount, which the provider directory lists and credential diagnostics name. */
+  const settingsNs = ctx.fiber.entry?.options.id ?? name
   const options = () => resolveAdapterOptions(plainOptions(config), launchEnvironmentOf(ctx))
   options()
-  // A credential may hold several keys; each request takes the next one so free-tier limits are shared out.
+  // Every other DeepSeek consumer billed by the API key sends this route's key to this route's deployment.
+  ctx.effect(() => ctx.deepseekAuth.connect('api-key', PROVIDER, () => {
+    const connection = options()
+    return { baseURL: connection.baseURL, reference: connection.apiKeyEnv, owner: settingsNs }
+  }), 'llm-deepseek-api-key: API-key deployment')
+  // A credential may hold several keys, separated by commas: a session keeps one key while it works, so the
+  // provider's prompt cache for that conversation stays warm, and a key the provider refuses rests while the same
+  // request moves on to the next one.
   const pool = new ApiKeyPool()
-  // Listing the catalog is not a model request: it reads the first key and leaves the rotation where it was.
-  const resolveApiKey = async (connection: ResolvedDeepSeekOptions, rotate = true, affinity?: string): Promise<string> => {
-    const ref = connection.apiKeyEnv
-    const choose = (stored: string): string => rotate ? pool.next(ref, stored, affinity) : splitApiKeys(stored)[0] ?? stored
-    const credentials = ctx.get('credentials')
-    if (credentials !== undefined) {
-      const hit = await credentials.resolve(ref)
-      if (hit !== undefined) return assertUsableApiKey(choose(hit.value), 'llm-deepseek', ref)
-    } else {
-      const ambient = launchEnvironmentOf(ctx).get(ref)
-      if (ambient !== undefined && ambient.value.length > 0) {
-        return assertUsableApiKey(choose(ambient.value), 'llm-deepseek', ref)
-      }
-    }
-    throw new LlmError(
-      `llm-deepseek: no API key for provider route "${PROVIDER}"; store ${ref} through the credentials`
-      + ` service (the web Models page writes it), or export ${ref} in the launching environment`,
-      'MISSING_CREDENTIAL',
-    )
-  }
-  /** The next stored key this request has not yet tried, or `undefined` when every key was refused. */
-  const untriedKey = async (
-    connection: ResolvedDeepSeekOptions, tried: ReadonlySet<string>, affinity: string | undefined,
-  ): Promise<string | undefined> => {
-    const ref = connection.apiKeyEnv
-    const credentials = ctx.get('credentials')
-    const stored = credentials !== undefined
-      ? (await credentials.resolve(ref))?.value
-      : launchEnvironmentOf(ctx).get(ref)?.value
-    if (stored === undefined) return undefined
-    for (let attempt = 0; attempt < splitApiKeys(stored).length; attempt++) {
-      const key = assertUsableApiKey(pool.next(ref, stored, affinity), 'llm-deepseek', ref)
-      if (!tried.has(key)) return key
-    }
-    return undefined
-  }
-  /** Auth for one key; a refusal rests that key and offers the next one for the same request. */
-  const authWith = (
-    connection: ResolvedDeepSeekOptions, key: string, tried: Set<string>, affinity: string | undefined,
+  /** Auth carrying one of the stored keys; a refusal rests that key and offers the next untried one. */
+  const withKey = (
+    auth: DeepSeekRequestAuth, ref: string, stored: string, key: string, tried: Set<string>, affinity: string | undefined,
   ): DeepSeekRequestAuth => ({
-    headers: { 'x-api-key': key },
+    ...auth,
+    headers: { ...auth.headers, 'x-api-key': key },
     readyInMs: pool.readyInMs(key),
-    rotate: async ({ status, retryAfterMs }) => {
-      if (!ROTATING_STATUSES.has(status)) return undefined
+    rotate: ({ status, retryAfterMs }) => {
+      if (!ROTATING_STATUSES.has(status)) return Promise.resolve(undefined)
       // 429 is a throttle that lifts; 401, 402 and 403 refuse the key itself (invalid, revoked or out of balance).
       pool.report(key, retryAfterMs, status === 429 ? 'rate-limit' : 'key')
       tried.add(key)
-      const next = await untriedKey(connection, tried, affinity)
-      return next === undefined ? undefined : authWith(connection, next, tried, affinity)
+      for (let attempt = 0; attempt < splitApiKeys(stored).length; attempt++) {
+        const next = pool.next(ref, stored, affinity)
+        if (!tried.has(next)) return Promise.resolve(withKey(auth, ref, stored, next, tried, affinity))
+      }
+      return Promise.resolve(undefined)
     },
   })
-  /** The API key, or `undefined` when none is configured; other credential failures propagate. */
-  const presentApiKey = async (connection: ResolvedDeepSeekOptions): Promise<string | undefined> => {
-    try { return await resolveApiKey(connection, false) }
-    catch (error) {
-      if (error instanceof LlmError && error.code === 'MISSING_CREDENTIAL') return undefined
+  /**
+   * The key `ctx.deepseekAuth` releases for `endpoint` from one configuration generation, in the header Messages
+   * expects; `undefined` when none is configured or `endpoint` is outside the route's deployment. An unusable key fails
+   * as this route's `INVALID_CREDENTIAL`; store failures propagate. With several stored keys, one is chosen for
+   * `request.sessionId`.
+   */
+  const resolveAuth = async (
+    connection: ResolvedDeepSeekOptions, endpoint: string, request?: { readonly sessionId?: string | undefined },
+  ): Promise<DeepSeekRequestAuth | undefined> => {
+    let auth: DeepSeekRequestAuth | undefined
+    try {
+      auth = await ctx.deepseekAuth.authorize({
+        consumer: settingsNs, accepts: ['api-key'], billing: 'api-key', destination: { url: endpoint },
+        connections: { 'api-key': { baseURL: connection.baseURL, reference: connection.apiKeyEnv } },
+        apiKeyHeaders: ['x-api-key'],
+      })
+    } catch (error) {
+      if (error instanceof DeepSeekAuthError && error.code === 'INVALID_CREDENTIAL') {
+        throw new LlmError(error.message, INVALID_CREDENTIAL_CODE, { cause: error })
+      }
       throw error
     }
+    const stored = auth?.headers['x-api-key']
+    if (auth === undefined || stored === undefined || splitApiKeys(stored).length <= 1) return auth
+    const ref = connection.apiKeyEnv
+    // Listing the catalog is not a model request: it uses its own affinity, so it never moves a session's key.
+    const affinity = request?.sessionId ?? ':model-listing'
+    return withKey(auth, ref, stored, pool.next(ref, stored, affinity), new Set(), affinity)
   }
+  const missingCredential = (connection: ResolvedDeepSeekOptions) => new LlmError(
+    `llm-deepseek: no API key for provider route "${PROVIDER}"; store ${connection.apiKeyEnv} through the credentials`
+    + ` service (the web Models page writes it), or export ${connection.apiKeyEnv} in the launching environment`,
+    'MISSING_CREDENTIAL',
+  )
   const listings = createModelListingCache(ctx, name, PROVIDER, {
     settings: () => options().listing,
-    credential: async () => presentApiKey(options()),
-    load: (url, apiKey, signal) => requestModelListing(url, { 'x-api-key': apiKey }, signal),
+    credential: async url => (await resolveAuth(options(), url))?.headers,
   })
   let reportedListing: ModelListing | undefined
   /** Resolve the catalog, reporting each listing's hidden entries and dropped badges once. */
@@ -119,10 +122,10 @@ export function apply(ctx: Context, config: Config): void {
     return { ...connection, models: catalog.resolution, offered: catalog.offered, refusals: catalog.refusals, badges: catalog.badges }
   }
   ctx.llm.registerConfigurableProviders([
-    { provider: PROVIDER, displayName: 'DeepSeek', settingsNs: ctx.fiber.entry?.options.id ?? name, settingsPath: [] },
+    { provider: PROVIDER, displayName: 'DeepSeek API', settingsNs, settingsPath: [] },
   ])
   registerDeepSeekProvider<OfficialConnection>(ctx, PROVIDER, {
-    providerName: 'DeepSeek',
+    providerName: 'DeepSeek API',
     options: () => {
       const connection = options()
       return connectionOf(connection, connection.listing === undefined ? undefined : listings.current())
@@ -140,16 +143,13 @@ export function apply(ctx: Context, config: Config): void {
       }
       return connectionOf(connection, view)
     },
-    resolveAuth: async (connection, request) => {
-      // A session keeps one key while it works, so the provider's prompt cache for that conversation stays warm.
-      const key = await resolveApiKey(connection, true, request?.sessionId)
-      return authWith(connection, key, new Set(), request?.sessionId)
-    },
+    resolveAuth,
+    missingCredential,
     admit: (connection, model) => { refuseListedModel(model, connection.refusals.get(model)) },
     discoverModels: async (provider) => {
       const connection = options()
       if (connection.listing === undefined) {
-        if (await presentApiKey(connection) === undefined) return []
+        if (await resolveAuth(connection, connection.baseURL) === undefined) return []
         return connection.models.map(model => catalogModelInfo(provider, model))
       }
       const view = await listings.view(connection.listing)

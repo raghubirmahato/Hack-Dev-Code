@@ -98,7 +98,7 @@ export const en = {
   'tab.result': 'Result',
   'tab.schema': 'Schema',
   'tab.timing': 'Timing',
-  'tab.diff': 'Diff',
+  'tab.update': 'Update',
   'tab.systemPrompt': 'System Prompt',
   'tab.tools': 'Tools',
   'tab.options': 'Options',
@@ -129,8 +129,18 @@ export const en = {
   'code.running': 'Running…',
   'record.systemPromptMissing': 'No system prompt in this request',
   'record.toolsMissing': 'No tools in this request',
-  'record.systemPrompt': 'System Prompt',
-  'record.tools': 'Tools',
+  'record.systemSection.added': 'Added',
+  'record.systemSection.updated': 'Updated',
+  'record.systemSection.cleared': 'Cleared',
+  'record.systemSection.reordered': 'Reordered',
+  'record.systemSection.removed': 'Removed',
+  'record.systemSection.unchanged': 'Unchanged',
+  'record.systemUpdateReset': 'Replaces all earlier instructions',
+  'record.systemUpdates': 'System message updates',
+  'record.toolsAdded': 'Added tools',
+  'record.toolsRemoved': 'Removed tools',
+  'record.toolOrderChanged': 'Only the order of the tools changed.',
+  'record.effectivePromptNote': 'Instructions in effect at this point, combined into one prompt. The model receives them as an initial system message followed by incremental updates.',
   'block.openSummary': 'Open Block #{index} tool call summary',
   'block.openSummaryTitle': 'Open tool call summary',
   'block.label': 'Block #{index} {type}',
@@ -209,7 +219,7 @@ export const en = {
 /** The trajectory dictionary key union. */
 export type TrajectoryKey = keyof typeof en
 
-declare module '@hackdevcode/dsh-client-ui-slots' {
+declare module '@hackdevcode/dsh-client-ui-slots/client' {
   interface LocaleNamespaceMap {
     /** The complete trajectory ledger, timeline, inspector, and toolbar copy. */
     trajectory: TrajectoryKey
@@ -218,4 +228,4 @@ declare module '@hackdevcode/dsh-client-ui-slots' {
 
 /** Namespace-bound translator threaded through trajectory presentation code. */
 export type TrajectoryTranslate =
-  import('@hackdevcode/dsh-client-ui-slots').TranslateNS<typeof NS>
+  import('@hackdevcode/dsh-client-ui-slots/client').TranslateNS<typeof NS>

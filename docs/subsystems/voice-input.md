@@ -96,8 +96,9 @@ async *follow(caller: AbortSignal): AsyncIterable<SpeechSnapshot>
 snapshot(): SpeechSnapshot
 
 /**
- * Persist changed selection fields into this plugin's profile entry; the resulting language must be accepted by the selected provider.
- * @param patch - explicit provider or language changes.
+ * Persist changed selection fields into this plugin's profile entry. The language must be listed by at least one
+ * registered provider; a provider that does not list it receives `auto` when it transcribes.
+ * @param patch - explicit provider, `auto`, or language changes.
  * @returns after the profile write and the live update it applies.
  */
 async configure(patch: SpeechSelectionPatch): Promise<void>
@@ -117,7 +118,9 @@ prepare(id: SpeechProviderId, options?: SpeechPreparationOptions): void
 async cancelPreparation(id: SpeechProviderId): Promise<void>
 
 /**
- * Apply composition defaults and capture the selected provider. Missing providers and unsupported languages fail explicitly.
+ * Apply the saved selection and capture the provider. Missing providers and requested hints no registered provider
+ * lists fail explicitly; a saved hint no registered provider lists becomes `auto`. The captured provider receives the
+ * hint when it lists it and `auto` otherwise.
  * @param request - complete recording and optional selection.
  * @returns provider-pinned input for transcribe().
  */

@@ -1,7 +1,7 @@
 {
   "name": "@hackdevcode/dsh-sdk-app",
   "description": "The dsh SDK profile bundle: stdio JSON-RPC serving and process lifecycle over dsh-base",
-  "version": "0.2.2-rc.3",
+  "version": "0.2.3-alpha.3",
   "publishConfig": {
     "access": "public"
   },
@@ -39,10 +39,14 @@
     }
   },
   "dependencies": {
+    "@hackdevcode/dsh-action-cards": "workspace:*",
+    "@hackdevcode/dsh-agent-preset": "workspace:*",
     "@hackdevcode/dsh-cmdline": "workspace:*",
+    "@hackdevcode/dsh-creation-recommendations": "workspace:*",
     "@hackdevcode/dsh-office-kit": "workspace:*",
+    "@hackdevcode/dsh-plugin-recommendations": "workspace:*",
     "@hackdevcode/dsh-sdk-jsonrpc-server": "workspace:*",
-    "@hackdevcode/dsh-tool-office": "workspace:*",
+    "@hackdevcode/dsh-tool-document": "workspace:*",
     "@hackdevcode/schemastery": "workspace:~",
     "commander": "^15.0.0",
     "@hackdevcode/dsh-skill-office": "workspace:*",
@@ -56,7 +60,10 @@
     "@hackdevcode/dsh-tool-ask-user": "workspace:*",
     "@hackdevcode/dsh-tool-present": "workspace:*",
     "@hackdevcode/dsh-file-reference-local": "workspace:*",
-    "@hackdevcode/dsh-deliverable-file-references": "workspace:*"
+    "@hackdevcode/dsh-deliverable-file-references": "workspace:*",
+    "@hackdevcode/dsh-cordis-host-runner": "workspace:*",
+    "@hackdevcode/dsh-tool-cordis": "workspace:*",
+    "@hackdevcode/dsh-mcp-manager": "workspace:*"
   },
   "peerDependencies": {
     "@hackdevcode/cordis": "workspace:~"

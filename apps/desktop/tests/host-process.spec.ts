@@ -1,17 +1,9 @@
-import { EventEmitter } from 'node:events'
 import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import * as childProcess from 'node:child_process'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest'
-import {
-  DesktopHostFatalError,
-  DesktopHostProcess,
-  DesktopHostUncleanExitError,
-  HOST_LIVENESS_DEADLINE_MS,
-  HOST_LIVENESS_INTERVAL_MS,
-  QUIT_INSPECTION_DEADLINE_MS,
-} from '../src/host-process.ts'
+import { DesktopHostFatalError, DesktopHostProcess, DesktopHostUncleanExitError, QUIT_INSPECTION_DEADLINE_MS, type DesktopHostChannel } from '../src/host-process.ts'
 import { OperationJournal } from '../src/operation-journal.ts'
 import { readOperationHistory } from '../src/operation-history.ts'
 import { renderCrashReport } from '../src/crash-report.ts'
@@ -86,10 +78,6 @@ process.on('message', message => {
     process.send({ type: 'quit-inspection', requestId: message.requestId, activeTasks: false, scheduledTasks: message.requestId % 2 === 1 })
     return
   }
-  if (message.type === 'ping') {
-    process.send({ type: 'ping', requestId: message.requestId })
-    return
-  }
   if (message.type !== 'shutdown') return
   server.close(() => {
     writeFileSync(join(process.argv[3], 'stopped'), '')
@@ -113,7 +101,7 @@ function projectWithHost(source = HTTP_HOST): string {
 function hostProcess(
   runtime: string, profile = runtime, onFailure?: (error: Error) => void, environment = process.env,
 ): DesktopHostProcess {
-  const host = new DesktopHostProcess(process.execPath, runtime, profile, undefined, environment, onFailure)
+  const host = new DesktopHostProcess(process.execPath, runtime, profile, { environment, onFailure })
   hosts.push(host)
   return host
 }
@@ -159,7 +147,7 @@ process.once('message', message => {
     const report = renderCrashReport({ source: 'host', phase: 'running', error: failure,
       rendererConsole: [], operationHistoryPlanned: true, time: new Date('2026-10-19T00:00:00Z'),
       app: { name: 'qualification', version: 'test', platform: process.platform, arch: process.arch,
-        electron: 'not-running', node: process.version, locale: 'en-US' },
+        electron: 'not-running', node: process.version, locale: 'zh-CN' },
     })
     expect(report).toContain(`qualification-${kind}`)
     expect(report).toContain('phase: running')
@@ -185,8 +173,7 @@ ${HTTP_HOST}`)
     const journal = new OperationJournal(directory, { recordBytes: 4096, segmentBytes: 8192, queuedBytes: 8192 })
     onTestFinished(async () => { await journal.close() })
     const sink = vi.fn(value => journal.enqueue(JSON.stringify(value)))
-    const first = new DesktopHostProcess(process.execPath, runtime, runtime, undefined, process.env,
-      undefined, undefined, undefined, undefined, sink)
+    const first = new DesktopHostProcess(process.execPath, runtime, runtime, { onPluginOperation: sink })
     hosts.push(first)
     await first.start()
     await first.stop()
@@ -198,8 +185,9 @@ ${HTTP_HOST}`)
     const warning = vi.spyOn(console, 'error').mockImplementation(() => {})
     try {
       const failure = vi.fn()
-      const second = new DesktopHostProcess(process.execPath, runtime, runtime, undefined, process.env,
-        failure, undefined, undefined, undefined, () => { throw new Error('sink unavailable') })
+      const second = new DesktopHostProcess(process.execPath, runtime, runtime, {
+        onFailure: failure, onPluginOperation() { throw new Error('sink unavailable') },
+      })
       hosts.push(second)
       await second.start()
       expect(await second.updateTasks('inspect')).toBe(false)
@@ -235,6 +223,46 @@ ${HTTP_HOST}`)
     await host.start()
     await expect(host.resolveDragResource('invalid')).rejects.toThrow('invalid IPC event')
   })
+
+  it('offers Host messages to attached channels before shell events and lets a channel reply or fail the Host', async () => {
+    const runtime = projectWithHost(`
+      process.send({ type: 'starting', runId: 'c254ab28-97c9-4382-95e6-2db9c66f98c8' })
+      process.on('message', message => {
+        if (message.type === 'desktop-auth') process.send({ type: 'echo', value: 1 })
+        if (message.type === 'echo') {
+          if (message.value !== 2) throw new Error('unexpected echo reply')
+          process.send({ type: 'ready', url: 'http://127.0.0.1:3080/' })
+        }
+        if (message.type === 'shutdown') process.send({ type: 'echo', value: 'late' }, () => process.send({ type: 'shutdown-complete' }, () => process.disconnect()))
+      })
+    `)
+    const received: unknown[] = []
+    const stopping: boolean[] = []
+    const channel: DesktopHostChannel = {
+      attach(child, link) {
+        return (message) => {
+          if ((message as { type?: unknown }).type !== 'echo') return false
+          received.push(message)
+          stopping.push(link.stopping())
+          if (child.connected) child.send({ type: 'echo', value: 2 })
+          return true
+        }
+      },
+    }
+    const host = new DesktopHostProcess(process.execPath, runtime, runtime, { channels: [channel] })
+    hosts.push(host)
+    expect((await host.start()).url).toBe('http://127.0.0.1:3080/')
+    await host.stop(true)
+    expect(received).toEqual([{ type: 'echo', value: 1 }, { type: 'echo', value: 'late' }])
+    expect(stopping).toEqual([false, true])
+
+    const failing: DesktopHostChannel = { attach: (_child, link) => () => { link.fail(new Error('channel refused the Host')); return true } }
+    const refused = new DesktopHostProcess(process.execPath, projectWithHost("process.send({ type: 'ready', url: 'http://127.0.0.1:3080/' })"),
+      runtime, { channels: [failing] })
+    hosts.push(refused)
+    await expect(refused.start()).rejects.toThrow('channel refused the Host')
+  })
+
   it('correlates task inspections and admission changes over private IPC', async () => {
     const host = hostProcess(projectWithHost())
     await expect(host.updateTasks('inspect')).rejects.toThrow('Host is unavailable')
@@ -370,15 +398,19 @@ process.send({ type: 'starting', runId: randomUUID() })
     expect(failure).not.toHaveBeenCalled()
   })
 
-  it('passes external dependencies and package-manager paths to the Host', async () => {
+  it('passes external dependencies, package-manager paths and the named receiver path to the Host', async () => {
     const runtime = projectWithHost(HTTP_HOST.replace('runtime: process.argv[2]',
-      'pnpm: process.argv[5], nodeBin: process.argv[6], primaryRuntime: process.argv[4], runtime: process.argv[2]'))
+      'receiverArgs: process.argv.slice(7), pnpm: process.argv[5], nodeBin: process.argv[6], primaryRuntime: process.argv[4], runtime: process.argv[2]'))
     const primaryRuntime = join(runtime, 'external-primary-runtime')
-    const host = new DesktopHostProcess(process.execPath, runtime, runtime, undefined, process.env,
-      undefined, primaryRuntime, { pnpm: join(runtime, 'pnpm.mjs'), nodeBin: join(runtime, 'bin') })
+    const receiverPath = join(runtime, 'Desktop resources', 'frame-forwarding.node')
+    const host = new DesktopHostProcess(process.execPath, runtime, runtime, {
+      primaryRuntime, frameReceiverPath: receiverPath, packageManager: { pnpm: join(runtime, 'pnpm.mjs'), nodeBin: join(runtime, 'bin') },
+    })
     hosts.push(host)
     const { url } = await host.start()
-    expect(await (await fetch(url)).json()).toMatchObject({ primaryRuntime, pnpm: join(runtime, 'pnpm.mjs'), nodeBin: join(runtime, 'bin') })
+    expect(await (await fetch(url)).json()).toMatchObject({
+      primaryRuntime, pnpm: join(runtime, 'pnpm.mjs'), nodeBin: join(runtime, 'bin'), receiverArgs: ['--frame-receiver-path', receiverPath],
+    })
   })
 
   it('reports a fatal event after readiness once', async () => {
@@ -437,6 +469,7 @@ process.send({ type: 'starting', runId: randomUUID() })
     ["process.send({ type: 'fatal', message: 'startup failed' }); process.disconnect()", 'startup failed'],
     ["process.send({ type: 'ready', url: 4 })", 'invalid IPC event'],
     ["process.send({ type: 'fatal', message: 'startup failed', diagnostic: 42 })", 'invalid IPC event'],
+    ["process.send({ type: 'shared-texture', requestId: 1, request: { op: 'probe' } })", 'invalid IPC event'],
     ['process.exit(0)', 'host stopped'],
   ])('rejects startup when the child fails before readiness: %s', async (source, message) => {
     const host = hostProcess(projectWithHost(source))
@@ -460,7 +493,7 @@ process.send({ type: 'starting', runId: randomUUID() })
 it.each([null, 'stable-account'])('carries Platform identity %s over private IPC and clears credentials on shutdown', async (userId) => {
   const runtime = projectWithHost(HTTP_HOST.replace("process.send({ type: 'ready'", "process.send({ type: 'platform-session', session: { origin: 'https://platform.deepseek.com', userId: " + JSON.stringify(userId) + ", token: 'fixture-secret', embeddedPageDist: 'feat/test' } }); process.send({ type: 'ready'"))
   const changed = vi.fn()
-  const host = new DesktopHostProcess(process.execPath, runtime, runtime, undefined, process.env, undefined, undefined, undefined, changed)
+  const host = new DesktopHostProcess(process.execPath, runtime, runtime, { onPlatformSession: changed })
   hosts.push(host)
   await host.start()
   expect(changed).toHaveBeenCalledWith({ origin: 'https://platform.deepseek.com', userId, token: 'fixture-secret', embeddedPageDist: 'feat/test' })
@@ -473,170 +506,9 @@ it.each([undefined, '', 7])('rejects malformed Platform account identity %s on p
   const runtime = projectWithHost(HTTP_HOST.replace("process.send({ type: 'ready'",
     `process.send({ type: 'platform-session', session: ${JSON.stringify(session)} }); process.send({ type: 'ready'`))
   const changed = vi.fn()
-  const host = new DesktopHostProcess(process.execPath, runtime, runtime, undefined, process.env, undefined, undefined, undefined, changed)
+  const host = new DesktopHostProcess(process.execPath, runtime, runtime, { onPlatformSession: changed })
   hosts.push(host)
   await expect(host.start()).rejects.toThrow('invalid IPC event')
   expect(changed.mock.calls).toEqual([[null]])
   await host.stop()
-})
-
-describe('desktop host liveness watchdog', () => {
-  interface FakeHostChild extends EventEmitter {
-    connected: boolean
-    stderr: EventEmitter & { setEncoding: ReturnType<typeof vi.fn> }
-    stdout: null
-    exitCode: number | null
-    signalCode: NodeJS.Signals | null
-    kill: ReturnType<typeof vi.fn>
-    send: (message: unknown, callback?: (error: Error | null) => void) => boolean
-    sent: unknown[]
-    emitReady: () => void
-    emitExit: (code?: number | null) => void
-  }
-
-  function createFakeChild(options: {
-    autoReady?: boolean
-    shouldAnswerPing?: (pingNumber: number) => boolean
-    autoShutdown?: boolean
-  } = {}): FakeHostChild {
-    const emitter = new EventEmitter() as FakeHostChild
-    const stderr = Object.assign(new EventEmitter(), { setEncoding: vi.fn() })
-    let pingCount = 0
-    emitter.connected = true
-    emitter.stderr = stderr
-    emitter.stdout = null
-    emitter.exitCode = null
-    emitter.signalCode = null
-    emitter.sent = []
-    emitter.kill = vi.fn(() => true)
-    emitter.emitReady = () => {
-      emitter.emit('message', { type: 'ready', url: 'http://127.0.0.1:3080/' })
-    }
-    emitter.emitExit = (code = 0) => {
-      emitter.connected = false
-      emitter.exitCode = code
-      emitter.emit('close', code)
-    }
-    emitter.send = (message: unknown, callback?: (error: Error | null) => void) => {
-      emitter.sent.push(message)
-      callback?.(null)
-      if (typeof message === 'object' && message !== null && 'type' in message) {
-        const typed = message as { type: string; requestId?: number }
-        if (typed.type === 'desktop-auth' && options.autoReady !== false) {
-          queueMicrotask(() => { emitter.emitReady() })
-        } else if (typed.type === 'ping' && typeof typed.requestId === 'number') {
-          pingCount += 1
-          if (options.shouldAnswerPing?.(pingCount) ?? true) {
-            const requestId = typed.requestId
-            queueMicrotask(() => { emitter.emit('message', { type: 'ping', requestId }) })
-          }
-        } else if (typed.type === 'shutdown' && options.autoShutdown !== false) {
-          queueMicrotask(() => {
-            emitter.emit('message', { type: 'shutdown-complete' })
-            emitter.emitExit(0)
-          })
-        }
-      }
-      return true
-    }
-    return emitter
-  }
-
-  function spawnFakeHost(child: FakeHostChild, onFailure?: (error: Error) => void): DesktopHostProcess {
-    vi.mocked(childProcess.spawn).mockImplementationOnce(() => {
-      queueMicrotask(() => {
-        child.emit('message', { type: 'starting', runId: 'c254ab28-97c9-4382-95e6-2db9c66f98c8' })
-      })
-      return child as unknown as childProcess.ChildProcess
-    })
-    return new DesktopHostProcess(process.execPath, 'C:\\fake-runtime', 'C:\\fake-profile', undefined, process.env, onFailure)
-  }
-
-  const pingMessages = (child: FakeHostChild): unknown[] =>
-    child.sent.filter(msg => typeof msg === 'object' && msg !== null && 'type' in msg && msg.type === 'ping')
-
-  afterEach(() => {
-    vi.useRealTimers()
-  })
-
-  it('never pings before ready and keeps a child alive while it answers pings', async () => {
-    vi.useFakeTimers()
-    const child = createFakeChild({ autoReady: false, shouldAnswerPing: () => true })
-    const onFailure = vi.fn()
-    const host = spawnFakeHost(child, onFailure)
-
-    const starting = host.start()
-    await vi.advanceTimersByTimeAsync(HOST_LIVENESS_INTERVAL_MS * 3)
-    expect(pingMessages(child)).toHaveLength(0)
-
-    child.emitReady()
-    await starting
-
-    await vi.advanceTimersByTimeAsync(HOST_LIVENESS_INTERVAL_MS * 3)
-    expect(pingMessages(child)).toHaveLength(3)
-    expect(onFailure).not.toHaveBeenCalled()
-
-    await host.stop()
-    const countAtStop = pingMessages(child).length
-    await vi.advanceTimersByTimeAsync(HOST_LIVENESS_INTERVAL_MS * 3)
-    expect(pingMessages(child)).toHaveLength(countAtStop)
-    expect(onFailure).not.toHaveBeenCalled()
-  })
-
-  it('fails a hung child after two consecutive missed pings and resets misses on an answer', async () => {
-    vi.useFakeTimers()
-    // Miss ping 1, answer ping 2 (resets misses), then hang on pings 3 and 4.
-    const child = createFakeChild({ shouldAnswerPing: n => n === 2 })
-    const onFailure = vi.fn()
-    const host = spawnFakeHost(child, onFailure)
-
-    await host.start()
-
-    // Ping 1 sent at 30 s, times out at 40 s -> 1 miss, still alive.
-    await vi.advanceTimersByTimeAsync(HOST_LIVENESS_INTERVAL_MS + HOST_LIVENESS_DEADLINE_MS)
-    expect(pingMessages(child)).toHaveLength(1)
-    expect(onFailure).not.toHaveBeenCalled()
-
-    // Ping 2 sent at 60 s and answered -> consecutive misses reset to 0.
-    await vi.advanceTimersByTimeAsync(HOST_LIVENESS_INTERVAL_MS - HOST_LIVENESS_DEADLINE_MS)
-    expect(pingMessages(child)).toHaveLength(2)
-    expect(onFailure).not.toHaveBeenCalled()
-
-    // Ping 3 sent at 90 s, times out at 100 s -> 1 consecutive miss, still alive.
-    await vi.advanceTimersByTimeAsync(HOST_LIVENESS_INTERVAL_MS + HOST_LIVENESS_DEADLINE_MS)
-    expect(pingMessages(child)).toHaveLength(3)
-    expect(onFailure).not.toHaveBeenCalled()
-
-    // Ping 4 sent at 120 s, times out at 130 s -> 2 consecutive misses, Host fails.
-    await vi.advanceTimersByTimeAsync(HOST_LIVENESS_INTERVAL_MS)
-    expect(pingMessages(child)).toHaveLength(4)
-    expect(onFailure).toHaveBeenCalledTimes(1)
-    expect(onFailure).toHaveBeenCalledWith(expect.objectContaining({
-      message: 'desktop Host stopped responding',
-      hostRunId: 'c254ab28-97c9-4382-95e6-2db9c66f98c8',
-    }))
-
-    // Watchdog stops after failure; no further pings are sent.
-    await vi.advanceTimersByTimeAsync(HOST_LIVENESS_INTERVAL_MS * 3)
-    expect(pingMessages(child)).toHaveLength(4)
-
-    await host.stop()
-  })
-
-  it('stops pinging and suppresses failure when stop() runs during an in-flight ping', async () => {
-    vi.useFakeTimers()
-    const child = createFakeChild({ shouldAnswerPing: () => false })
-    const onFailure = vi.fn()
-    const host = spawnFakeHost(child, onFailure)
-
-    await host.start()
-    // Fire ping 1 without waiting for its deadline, then stop cleanly.
-    await vi.advanceTimersByTimeAsync(HOST_LIVENESS_INTERVAL_MS)
-    expect(pingMessages(child)).toHaveLength(1)
-
-    await host.stop()
-    await vi.advanceTimersByTimeAsync(HOST_LIVENESS_INTERVAL_MS * 3)
-    expect(pingMessages(child)).toHaveLength(1)
-    expect(onFailure).not.toHaveBeenCalled()
-  })
 })

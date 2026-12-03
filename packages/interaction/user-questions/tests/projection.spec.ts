@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { SessionLogOffset, SessionSeq, TOOL_OUTCOME_UNKNOWN, type SessionEvent } from '@hackdevcode/dsh-session'
 import { brandString } from '@hackdevcode/dsh-brand'
 import { createToolResultMessage, createUserMessage, type ToolCallId, type ToolSchema } from '@hackdevcode/dsh-llm'
-import type {} from '@hackdevcode/dsh-tool-executor-ptc/types'
+import type {} from '@hackdevcode/dsh-tool-registry-ptc/types'
 import {
   applyUserQuestionEvent, foldUserQuestions, isTimedAskUserQuestionSchema, questionsOf, TIMED_WAIT_PARAMETER,
   userQuestionProjectionDefinition,

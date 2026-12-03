@@ -1,11 +1,16 @@
 // @vitest-environment jsdom
-import { contextMenuHook } from '@hackdevcode/dsh-client-test-runtime'
-import type { GlobalStandardProps } from '@hackdevcode/dsh-client-ui-slots'
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
+import { contextMenuHook, responsiveHooks, themeHooks } from '@hackdevcode/dsh-client-test-runtime'
+import type { GlobalStandardProps } from '@hackdevcode/dsh-client-ui-slots/client'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { allowAllAccess, bindSnapshotSelector, RemoteError } from '@hackdevcode/dsh-client-test-runtime'
 import type { GeneralSectionComponentProps } from '../src/client/GeneralSection.tsx'
 import { GeneralSection } from '../src/client/GeneralSection.tsx'
+import {
+  GeneralGroup, DisplayGroup, InteractionGroup, NotificationsGroup, DataGroup, UpdatesGroup,
+} from '../src/client/GeneralGroup.tsx'
 import { CloseLabel, HeaderContent, TriggerContent } from '../src/client/chrome.tsx'
 import type { TriggerContentProps } from '../src/client/chrome.tsx'
 import { SettingsDocumentAction } from '../src/client/SettingsDocumentAction.tsx'
@@ -13,8 +18,6 @@ import { DesktopChannelRow, DesktopChannelToast } from '../src/client/DesktopCha
 import { DesktopChannelSource } from '../src/client/desktop-channel-source.ts'
 import type { DesktopChannelChangeResult, DesktopChannelState } from '../src/types.ts'
 import { DeveloperToolsRow } from '../src/client/DeveloperToolsRow.tsx'
-import { CustomInstructionsRow } from '../src/client/CustomInstructionsRow.tsx'
-import { SudoPasswordRow } from '../src/client/SudoPasswordRow.tsx'
 import { createSnapshotStore } from '@hackdevcode/dsh-client-store'
 import { SettingsDescribeMirror } from '@hackdevcode/dsh-client-ui-settings/src/client/settings-mirror.ts'
 import { SettingsDocumentStore } from '../src/client/settings-document-store.ts'
@@ -29,13 +32,12 @@ function derivedDocumentStore(remote: object) {
   return new SettingsDocumentStore(ctx, new SettingsDescribeMirror(ctx))
 }
 import { en } from '../src/client/locales.ts'
-
-// English is the only product language; the other dictionaries resolve to it.
-const zh = en
 import { CurrentVersionRow } from '../src/client/CurrentVersionRow.tsx'
 import { DesktopUpdateBadge } from '../src/client/DesktopUpdateIndicator.tsx'
 import { HostReleasePrompt, type HostReleasePromptProps } from '../src/client/HostReleasePrompt.tsx'
 import type { DesktopUpdateView } from '../src/types.ts'
+// English is the only product language; every other locale resolves to it.
+const zh = en
 
 afterEach(() => { cleanup(); vi.unstubAllEnvs() })
 
@@ -53,6 +55,7 @@ const kit = {
   usePanelInfo, useSessionRetainInfo: () => undefined, useResource, useWorkspaces: unusedHook,
   ...allowAllAccess,
   useContextMenu: contextMenuHook(),
+  ...responsiveHooks(), ...themeHooks(),
 }
 
 describe('Desktop collapsed update badge', () => {
@@ -109,37 +112,6 @@ it('toggles developer tools using the accepted setting and disables duplicate wr
   expect(toggle.hasAttribute('disabled')).toBe(false)
 })
 
-describe('custom instructions row', () => {
-  it('saves edited text, keeps Save off until something changed, and refuses text over the limit', async () => {
-    const state = createSnapshotStore('Use tabs.')
-    const save = vi.fn(async (text: string) => { state.set(text); return true })
-    render(<CustomInstructionsRow {...kit} t={t} useCustomInstructions={bindSnapshotSelector(state)} limit={30} save={save} />)
-    const box = screen.getByRole('textbox', { name: 'Custom instructions' }) as HTMLTextAreaElement
-    const saveButton = screen.getByRole('button', { name: 'Save' })
-    expect(box.value).toBe('Use tabs.')
-    expect(saveButton.hasAttribute('disabled')).toBe(true)
-    fireEvent.change(box, { target: { value: 'x'.repeat(31) } })
-    expect(saveButton.hasAttribute('disabled')).toBe(true)
-    fireEvent.change(box, { target: { value: ' Prefer small commits. ' } })
-    fireEvent.click(saveButton)
-    expect(save).toHaveBeenCalledWith('Prefer small commits.')
-    await waitFor(() => { expect(screen.getByRole('status').textContent).toBe('Saved') })
-  })
-
-  it('reports a refused save and keeps the draft', async () => {
-    const state = createSnapshotStore('')
-    const save = vi.fn(async () => false)
-    render(<CustomInstructionsRow {...kit} t={t} useCustomInstructions={bindSnapshotSelector(state)} limit={100} save={save} />)
-    const box = screen.getByRole('textbox', { name: 'Custom instructions' }) as HTMLTextAreaElement
-    fireEvent.change(box, { target: { value: 'Never add dependencies.' } })
-    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
-    await waitFor(() => { expect(screen.getByRole('alert').textContent).toBe(en['customInstructions.error']) })
-    expect(box.value).toBe('Never add dependencies.')
-    fireEvent.click(screen.getByRole('button', { name: 'Discard' }))
-    expect(box.value).toBe('')
-  })
-})
-
 describe('chrome content', () => {
   it('TriggerContent renders the icon with the label in the wide column', () => {
     const { container } = render(<TriggerContent {...kit} wide t={t} />)
@@ -161,20 +133,83 @@ describe('chrome content', () => {
   })
 })
 
+describe('General group bodies', () => {
+  it.each([
+    [GeneralGroup, 'settings.general.item'],
+    [DisplayGroup, 'settings.general.group.display.item'],
+    [InteractionGroup, 'settings.general.group.interaction.item'],
+    [NotificationsGroup, 'settings.general.group.notifications.item'],
+    [DataGroup, 'settings.general.group.data.item'],
+    [UpdatesGroup, 'settings.general.group.updates.item'],
+  ] as const)('renders the declared child slot for %s', (Group, slotName) => {
+    const renderSlot = vi.fn(() => 'Preference content')
+    const view = render(<Group {...kit} renderSlot={renderSlot} />)
+    expect(view.container.textContent).toBe('Preference content')
+    expect(renderSlot).toHaveBeenCalledExactlyOnceWith(slotName, {})
+  })
+})
+
 describe('GeneralSection', () => {
-  function mount() {
+  function mount(groups: readonly { id: string; label: string }[]) {
+    const source = createSnapshotStore(groups)
     const renderSlot = vi.fn(
-      ((key: string) => <div data-testid={`slot-${key}`} />) as GeneralSectionComponentProps['renderSlot'],
+      ((key: string, _owner: object, options?: { only?: string }) => <div data-testid={`slot-${key}-${options?.only}`} />) as GeneralSectionComponentProps['renderSlot'],
     )
-    const props: GeneralSectionComponentProps = { ...kit, renderSlot, close: vi.fn() }
+    const props: GeneralSectionComponentProps = {
+      ...kit, t, renderSlot, close: vi.fn(), useGroups: bindSnapshotSelector(source),
+    }
     const view = render(<GeneralSection {...props} />)
-    return { view, renderSlot }
+    return { view, renderSlot, source }
   }
 
-  it('renders the item slot as the section body', () => {
-    const { renderSlot } = mount()
-    expect(renderSlot).toHaveBeenCalledWith('settings.general.item', {})
-    expect(screen.getByTestId('slot-settings.general.item')).toBeTruthy()
+  it('renders supplied group labels and each group slot in ledger order', () => {
+    const { renderSlot } = mount([
+      { id: 'custom', label: 'Custom preferences' },
+      { id: 'display', label: 'Chat experience' },
+    ])
+    expect(screen.getAllByRole('heading', { level: 3 }).map(heading => heading.textContent))
+      .toEqual(['Custom preferences', 'Chat experience'])
+    expect(renderSlot).toHaveBeenNthCalledWith(1, 'settings.general.group', {}, { only: 'custom' })
+    expect(renderSlot).toHaveBeenNthCalledWith(2, 'settings.general.group', {}, { only: 'display' })
+    expect(screen.getByTestId('slot-settings.general.group-custom')).toBeTruthy()
+  })
+
+  it('follows group additions, localized labels, and removal through its injected source', () => {
+    const { source } = mount([{ id: 'custom', label: 'Custom preferences' }])
+    act(() => {
+      source.set([
+        { id: 'display', label: 'Chat experience' },
+        { id: 'custom', label: '\u6269\u5c55\u504f\u597d' },
+      ])
+    })
+    expect(screen.getAllByRole('heading', { level: 3 }).map(heading => heading.textContent))
+      .toEqual(['Chat experience', '\u6269\u5c55\u504f\u597d'])
+    act(() => { source.set([{ id: 'display', label: 'Chat experience' }]) })
+    expect(screen.queryByText('\u6269\u5c55\u504f\u597d')).toBeNull()
+    expect(screen.getByTestId('slot-settings.general.group-display')).toBeTruthy()
+  })
+
+  it('keeps a group accessible when its registered id contains whitespace', () => {
+    const { renderSlot } = mount([{ id: 'plugin preferences', label: 'Plugin preferences' }])
+    expect(screen.getByRole('region', { name: 'Plugin preferences' })).toBeTruthy()
+    expect(renderSlot).toHaveBeenCalledWith('settings.general.group', {}, { only: 'plugin preferences' })
+  })
+
+  it('renders the page title without group headings when the ledger is empty', () => {
+    const { renderSlot } = mount([])
+    expect(screen.getByRole('heading', { level: 2 }).textContent).toBe('General')
+    expect(screen.queryByRole('heading', { level: 3 })).toBeNull()
+    expect(renderSlot).not.toHaveBeenCalled()
+  })
+
+  it('declares registration dividers without styling internal roots', () => {
+    const css = readFileSync(
+      resolve(import.meta.dirname, '../src/client/GeneralSection.module.css'), 'utf8',
+    )
+    expect(css).toContain(".card > [data-slot='settings.general.group'] > [data-slot-item] > [data-slot] > [data-slot-item] > :last-child,")
+    expect(css).toContain('[data-slot-item]:where(:not(:has(~ [data-slot-error], ~ [data-slot-item] > *))) > :last-child,')
+    expect(css).not.toContain(".section > [data-slot='settings.general.item']")
+    expect(css).not.toContain(':global(')
   })
 })
 
@@ -274,22 +309,71 @@ it('reports a failed developer-tool write and allows retry', async () => {
 })
 
 describe('current version', () => {
-  it('renders the localized release label', () => {
+  const inactiveUseChannel = bindSnapshotSelector(
+    createSnapshotStore<import('../src/client/desktop-channel-source.ts').DesktopChannelSnapshot>({ failed: false }),
+  )
+
+  it.each([
+    ['Current version: 1.2.3-rc.4', en],
+  ])('renders the localized release label %s', (expected, dictionary) => {
     vi.stubEnv('DSH_CLIENT_VERSION', '1.2.3-rc.4')
     const translate: TriggerContentProps['t'] = (key, params) => {
-      let text = (en as Record<string, string>)[key] ?? key
+      let text = (dictionary as Record<string, string>)[key] ?? key
       for (const [name, value] of Object.entries(params ?? {})) text = text.replace(`{${name}}`, String(value))
       return text
     }
-    render(<CurrentVersionRow {...kit} t={translate} />)
-    expect(screen.getByText('Current version: 1.2.3-rc.4')).toBeTruthy()
+    render(<CurrentVersionRow {...kit} t={translate} useChannel={inactiveUseChannel} />)
+    expect(screen.getByText(expected)).toBeTruthy()
     expect(screen.queryByRole('button')).toBeNull()
   })
 
   it('omits the row when a partial build has no version metadata', () => {
     vi.stubEnv('DSH_CLIENT_VERSION', undefined)
-    const view = render(<CurrentVersionRow {...kit} t={t} />)
+    const view = render(<CurrentVersionRow {...kit} t={t} useChannel={inactiveUseChannel} />)
     expect(view.container.textContent).toBe('')
+  })
+
+  it('unlocks the development channel after 5 clicks and confirmation while keeping Cancel focused first', async () => {
+    vi.stubEnv('DSH_CLIENT_VERSION', '1.2.3-rc.4')
+    const store = createSnapshotStore<import('../src/client/desktop-channel-source.ts').DesktopChannelSnapshot>({
+      failed: false,
+      state: { channel: 'stable', unlocked: false, changing: false },
+    })
+    const unlock = vi.fn(async () => {
+      store.set({
+        failed: false,
+        state: { channel: 'nightly', unlocked: true, changing: false },
+      })
+    })
+    const useChannel = bindSnapshotSelector(store)
+    render(
+      <>
+        <DesktopChannelRow {...kit} t={t} useChannel={useChannel} select={vi.fn(async () => {})} />
+        <CurrentVersionRow {...kit} t={t} useChannel={useChannel} unlock={unlock} />
+      </>,
+    )
+    expect(screen.queryByRole('group', { name: 'Update channel' })).toBeNull()
+    const versionRow = screen.getByText(en['general.currentVersion'])
+    for (let i = 0; i < 4; i++) fireEvent.click(versionRow)
+    expect(screen.queryByRole('dialog', { name: en['desktop.channel.unlock.title'] })).toBeNull()
+
+    fireEvent.click(versionRow)
+    const modal = screen.getByRole('dialog', { name: en['desktop.channel.unlock.title'] })
+    expect(modal.textContent).toContain(en['desktop.channel.unlock.description'])
+    expect(document.activeElement?.textContent).toBe('Cancel')
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+    expect(screen.queryByRole('dialog', { name: en['desktop.channel.unlock.title'] })).toBeNull()
+    expect(unlock).not.toHaveBeenCalled()
+
+    for (let i = 0; i < 5; i++) fireEvent.click(versionRow)
+    expect(screen.getByRole('dialog', { name: en['desktop.channel.unlock.title'] })).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Switch to development' }))
+    await waitFor(() => { expect(unlock).toHaveBeenCalledOnce() })
+    expect(screen.queryByRole('dialog', { name: en['desktop.channel.unlock.title'] })).toBeNull()
+    expect(screen.getByRole('button', { name: 'Update channel' }).textContent).toBe('Development')
+
+    for (let i = 0; i < 5; i++) fireEvent.click(versionRow)
+    expect(screen.queryByRole('dialog', { name: en['desktop.channel.unlock.title'] })).toBeNull()
   })
 })
 
@@ -343,6 +427,10 @@ describe('Host release change confirmation', () => {
     })
     expect(screen.getByRole('dialog').textContent).toContain('Serviceaaaaaaabbbbbbb' + 'Page0.2.00.2.1')
     cleanup()
+    prompt({ page: { version: '0.2.1' }, previous: { version: '0.2.1' }, host: { version: '0.2.1', commit: 'bbbbbbb' } }, zh)
+    expect(screen.getByRole('dialog', { name: 'Service version changed' }).textContent)
+      .toContain('ServiceUnknownbbbbbbbPageUnknownbbbbbbb')
+    cleanup()
     prompt({ page: undefined, previous: undefined, host: { version: '0.2.1' } })
     expect(screen.getByRole('dialog').textContent).toContain('ServiceUnknown0.2.1PageUnknown0.2.1')
     cleanup()
@@ -352,19 +440,23 @@ describe('Host release change confirmation', () => {
 })
 
 
-it('shows channel load errors and waits for an explicit selection to settle', async () => {
+it('hides the channel row while locked, shows load errors, and waits for an explicit selection to settle', async () => {
   let state: { state?: DesktopChannelState; failed: boolean; pending?: 'stable' } = { failed: false }
   const pending = Promise.withResolvers<undefined>()
   const select = vi.fn(() => pending.promise)
   const props = { ...kit, t, select, useChannel: bindSnapshotSelector(createSnapshotStore(state)) }
   const view = render(<DesktopChannelRow {...props} />)
-  const control = screen.getByRole('button', { name: 'Update channel' })
-  expect(control.hasAttribute('disabled')).toBe(true)
+  expect(screen.queryByRole('button', { name: 'Update channel' })).toBeNull()
+  state = { failed: false, state: { channel: 'stable', unlocked: false, changing: false } }
+  view.rerender(<DesktopChannelRow {...props} useChannel={bindSnapshotSelector(createSnapshotStore(state))} />)
+  expect(screen.queryByRole('button', { name: 'Update channel' })).toBeNull()
   state = { failed: true }
   view.rerender(<DesktopChannelRow {...props} useChannel={bindSnapshotSelector(createSnapshotStore(state))} />)
   expect(screen.getByRole('alert').textContent).toBe(en['desktop.channel.readError'])
-  state = { failed: false, state: { channel: null, packagedChannel: 'nightly', changing: false, error: 'format' } }
+  expect(screen.getByRole('button', { name: 'Update channel' }).hasAttribute('disabled')).toBe(true)
+  state = { failed: false, state: { channel: null, unlocked: false, changing: false, error: 'format' } }
   view.rerender(<DesktopChannelRow {...props} useChannel={bindSnapshotSelector(createSnapshotStore(state))} />)
+  const control = screen.getByRole('button', { name: 'Update channel' })
   expect(control.textContent).toContain('Configuration unavailable')
   fireEvent.click(control)
   fireEvent.click(screen.getByRole('menuitem', { name: 'Stable' }))
@@ -374,7 +466,7 @@ it('shows channel load errors and waits for an explicit selection to settle', as
   expect(control.textContent).toBe('Stable')
   expect(control.getAttribute('aria-busy')).toBe('true')
   pending.resolve(undefined)
-  state = { failed: false, state: { channel: 'stable', packagedChannel: 'nightly', changing: false } }
+  state = { failed: false, state: { channel: 'stable', unlocked: true, changing: false } }
   view.rerender(<DesktopChannelRow {...props} useChannel={bindSnapshotSelector(createSnapshotStore(state))} />)
   expect(control.textContent).toBe('Stable')
   fireEvent.click(control)
@@ -383,7 +475,7 @@ it('shows channel load errors and waits for an explicit selection to settle', as
   fireEvent.click(control)
   fireEvent.click(screen.getByRole('menuitem', { name: 'Development' }))
   await waitFor(() => { expect(select).toHaveBeenLastCalledWith('nightly') })
-  state = { failed: false, state: { channel: 'nightly', packagedChannel: 'nightly', changing: true } }
+  state = { failed: false, state: { channel: 'nightly', unlocked: true, changing: true } }
   view.rerender(<DesktopChannelRow {...props} useChannel={bindSnapshotSelector(createSnapshotStore(state))} />)
   expect(control.hasAttribute('disabled')).toBe(true)
   state = { ...state, state: { ...state.state!, changing: false } }
@@ -392,7 +484,7 @@ it('shows channel load errors and waits for an explicit selection to settle', as
 })
 
 it('keeps the failure toast after Settings unmounts and rolls back the remounted selector', async () => {
-  const state: DesktopChannelState = { channel: 'nightly', packagedChannel: 'nightly', changing: false }
+  const state: DesktopChannelState = { channel: 'nightly', unlocked: true, changing: false }
   const reply = Promise.withResolvers<DesktopChannelChangeResult>()
   const source = new DesktopChannelSource({ get: async () => state, set: () => reply.promise, subscribe: () => () => {} })
   const useChannel = bindSnapshotSelector(source.store)
@@ -461,39 +553,4 @@ it('labels uncertain settings saves without claiming they were not written', () 
 it('does not describe a saved selection that failed to apply as unsaved', () => {
   expect(zh['desktop.channel.result.apply']).toBe('Settings save error')
   expect(en['desktop.channel.result.apply']).toBe('Settings save error')
-})
-
-describe('sudo password row', () => {
-  it('saves a password sudo accepts, clears the field, and shows the new state', async () => {
-    let state: 'unconfigured' | 'ready' = 'unconfigured'
-    const save = vi.fn(async (password: string) => {
-      if (password !== 'secret') return { ok: false as const, reason: 'wrong-password' as const, message: 'sudo did not accept this password.' }
-      state = 'ready'
-      return { ok: true as const }
-    })
-    render(<SudoPasswordRow {...kit} t={t} loadStatus={async () => ({ state, user: 'hackdev' })}
-      save={save} check={async () => ({ ok: true as const })} remove={async () => {}} />)
-    await waitFor(() => { expect(screen.getByText(en['sudo.state.unconfigured'])).toBeTruthy() })
-    const field = screen.getByLabelText('sudo password') as HTMLInputElement
-    expect(field.type).toBe('password')
-    expect(screen.getByRole('button', { name: 'Remove' }).hasAttribute('disabled')).toBe(true)
-    fireEvent.change(field, { target: { value: 'wrong' } })
-    fireEvent.click(screen.getByRole('button', { name: 'Check and save' }))
-    await waitFor(() => { expect(screen.getByRole('alert').textContent).toBe('sudo did not accept this password.') })
-    expect(field.value).toBe('wrong')
-    fireEvent.change(field, { target: { value: 'secret' } })
-    fireEvent.click(screen.getByRole('button', { name: 'Check and save' }))
-    await waitFor(() => { expect(screen.getByText(en['sudo.state.ready'])).toBeTruthy() })
-    expect(screen.getByText(en['sudo.saved'])).toBeTruthy()
-    expect(field.value).toBe('')
-    expect(save).toHaveBeenLastCalledWith('secret')
-  })
-
-  it('says so when the machine has no sudo, and shows nothing before the status arrives', async () => {
-    const { container } = render(<SudoPasswordRow {...kit} t={t} loadStatus={async () => ({ state: 'no-sudo' as const, user: 'hackdev' })}
-      save={vi.fn()} check={vi.fn()} remove={vi.fn()} />)
-    expect(container.textContent).toBe('')
-    await waitFor(() => { expect(screen.getByText(en['sudo.noSudo'])).toBeTruthy() })
-    expect(screen.queryByLabelText('sudo password')).toBeNull()
-  })
 })

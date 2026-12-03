@@ -13,7 +13,7 @@ export const en = {
   retry: 'Retry',
 } satisfies Record<string, string>
 
-declare module '@hackdevcode/dsh-client-ui-slots' {
+declare module '@hackdevcode/dsh-client-ui-slots/client' {
   interface LocaleNamespaceMap {
     /** Excel preview status and third-party locale selection. */
     sidebarExcel: ExcelPreviewKey

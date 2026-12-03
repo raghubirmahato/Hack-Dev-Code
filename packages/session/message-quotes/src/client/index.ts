@@ -12,7 +12,7 @@ import { en, NS, type MessageQuotesKey } from './locales.ts'
 
 export type {} from './quote-rule.ts'
 
-declare module '@hackdevcode/dsh-client-ui-slots' {
+declare module '@hackdevcode/dsh-client-ui-slots/client' {
   interface LocaleNamespaceMap {
     /** Quote selection action copy. */
     messageQuotes: MessageQuotesKey

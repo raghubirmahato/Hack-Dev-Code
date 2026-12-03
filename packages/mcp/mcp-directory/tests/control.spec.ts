@@ -1,8 +1,9 @@
 import { describe, expect, it, onTestFinished, vi } from 'vitest'
 import { Context, Service } from '@hackdevcode/cordis'
-import * as NativeToolExecutor from '@hackdevcode/dsh-tool-executor-native'
+import * as NativeToolRegistry from '@hackdevcode/dsh-tool-registry-native'
 import ToolRuntime from '@hackdevcode/dsh-tools'
 import SystemPrompt from '@hackdevcode/dsh-system-prompt'
+import SessionProjectionRegistry from '@hackdevcode/dsh-session-projection'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -139,9 +140,10 @@ describe('the mcpDirectory service', () => {
   async function mount(start: Start = {}) {
     const ctx = new Context()
     onTestFinished(() => ctx.fiber.dispose())
+    await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
     await ctx.plugin(ToolRuntime)
-    await ctx.plugin(NativeToolExecutor)
+    await ctx.plugin(NativeToolRegistry)
     const state = {
       servers: start.servers ?? {}, custom: start.custom ?? {}, connectors: start.connectors ?? {},
       sites: start.sites ?? {}, apps: start.apps ?? {},

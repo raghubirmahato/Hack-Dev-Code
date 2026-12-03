@@ -2,9 +2,9 @@ import { memo, useMemo, useState, type ReactNode } from 'react'
 import {
   DisclosureRow, IconShieldOutlineRegular, IconUsersOutlineRegular, StateDot, Tag,
   type StateDotState,
-} from '@hackdevcode/dsh-client-ui-primitives'
-import type { TagTone } from '@hackdevcode/dsh-client-ui-primitives'
-import type { PropsLocale } from '@hackdevcode/dsh-client-ui-slots'
+} from '@hackdevcode/dsh-client-ui-primitives/client'
+import type { TagTone } from '@hackdevcode/dsh-client-ui-primitives/client'
+import type { PropsLocale } from '@hackdevcode/dsh-client-ui-slots/client'
 import type { ToolCallViewProps } from '@hackdevcode/dsh-client-ui-tool/client'
 import {
   attentionItems, headerCounts, missionFromArgs, readHackDevMeta,

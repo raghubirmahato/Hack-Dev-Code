@@ -1,7 +1,7 @@
 /** Native path and URL menu contributions, independent of their trigger components. */
 import { useState } from 'react'
-import { IconRightUpOutlineRegular } from '@hackdevcode/dsh-client-ui-primitives'
-import type { PropsRuntime } from '@hackdevcode/dsh-client-ui-slots'
+import { IconRightUpOutlineRegular } from '@hackdevcode/dsh-client-ui-primitives/client'
+import type { PropsRuntime } from '@hackdevcode/dsh-client-ui-slots/client'
 import type { Context } from '@hackdevcode/cordis'
 import type { ContextMenuTargetMap, MenuAction } from '@hackdevcode/dsh-client-ui-context-menu/client'
 import type {} from '@hackdevcode/dsh-client-ui-workspace/client'
@@ -11,6 +11,7 @@ import type {} from '@hackdevcode/dsh-client-ui-sidebar-browser/client'
 import type { SessionId } from '@hackdevcode/dsh-session/types'
 import type { SessionWorkspacePathApplication } from '@hackdevcode/dsh-api-session-controller/types'
 import type { OpenInAppController } from './controller.ts'
+import { selectSessionDirectory } from '@hackdevcode/dsh-api-session-controller/client/directories'
 import { fileAddressFor, resolveWorkspacePath } from '@hackdevcode/dsh-util-workspace-path'
 import type { OpenInAppPathController } from './open-path.ts'
 import type { OpenInAppKey } from './locales.ts'
@@ -89,7 +90,7 @@ export function registerContextMenus(
     id: 'open-in-app.directory', target: 'directory', order: 100,
     resolve: async ({ sessionId, path }, signal) => {
       await paths.load()
-      const cwd = ctx.sessions.list.getSnapshot().byId[sessionId]?.cwd
+      const cwd = selectSessionDirectory(ctx.sessions.list.getSnapshot(), sessionId)
       const absolutePath = resolveWorkspacePath(cwd, path)
       signal.throwIfAborted()
       return [
@@ -114,7 +115,7 @@ export function registerContextMenus(
         : apps === undefined ? () => open(absolutePath, 'open') : undefined
     // The menu names a host, not the pane it was raised in: a floating pane is never a docked landing place.
     const openIn = (destination: 'sidebar' | 'float') => () => {
-      const cwd = ctx.sessions.list.getSnapshot().byId[sessionId]?.cwd
+      const cwd = selectSessionDirectory(ctx.sessions.list.getSnapshot(), sessionId)
       ctx.sidebarRight.openResourceIn(sessionId, fileAddressFor(sessionId, cwd, path), {
         destination, ...(line === undefined ? {} : { params: { line } }),
       })
@@ -129,7 +130,7 @@ export function registerContextMenus(
         disabled: openApplication === undefined, ...openApplication === undefined ? {} : { run: openApplication } },
       { id: 'copyPath', icon: { key: 'open-in-app.copy' }, failureLabel: t('menu.copyFailed'), label: t('menu.copyPath'),
         run: async () => {
-          const cwd = ctx.sessions.list.getSnapshot().byId[sessionId]?.cwd
+          const cwd = selectSessionDirectory(ctx.sessions.list.getSnapshot(), sessionId)
           await navigator.clipboard.writeText(absolutePath ?? resolveWorkspacePath(cwd, path))
           ctx.contextMenus.notify(t('menu.copied'), true)
         } },

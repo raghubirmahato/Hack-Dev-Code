@@ -1,8 +1,8 @@
 /** General Settings control for the standing instructions every agent follows. */
 import { useState } from 'react'
-import { Button } from '@hackdevcode/dsh-client-ui-primitives'
+import { Button } from '@hackdevcode/dsh-client-ui-primitives/client'
 import type { ObservableSnapshot } from '@hackdevcode/dsh-client-store'
-import type { InjectFace, PropsLocale, PropsRuntime } from '@hackdevcode/dsh-client-ui-slots'
+import type { InjectFace, PropsLocale, PropsRuntime } from '@hackdevcode/dsh-client-ui-slots/client'
 import css from './CustomInstructionsRow.module.css'
 
 /** Accepted text and its writer supplied by the settings owner. */

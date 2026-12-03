@@ -1,0 +1,28 @@
+- heading "Official connectors" [level=3]
+- button "Add MCP server"
+- list:
+  - listitem:
+    - button "Open Feishu": Feishu
+    - text: Use Feishu documents, messages, and other authorized features in conversations.
+    - switch "Feishu" [checked]
+  - listitem:
+    - text: WeCom Use WeCom docs, calendar, meetings, to-dos, and messages in conversations.
+    - button "Install WeCom": Install
+  - listitem:
+    - text: DingTalk Use DingTalk calendar, to-dos, docs, AI tables, group chats, and contacts in conversations.
+    - button "Install DingTalk": Install
+  - listitem:
+    - text: Tencent Meeting Use Tencent Meeting meetings, recordings, minutes, and meeting reports in conversations.
+    - button "Install Tencent Meeting": Install
+  - listitem:
+    - text: Notion Use Notion pages, databases, and other authorized content in conversations.
+    - button "Install Notion": Install
+  - listitem:
+    - text: Tencent Docs Use the Tencent Docs content you can access in conversations.
+    - button "Install Tencent Docs": Install
+  - listitem:
+    - text: Linear Use Linear issues, projects, and comments in conversations.
+    - button "Install Linear": Install
+- heading "Custom MCP servers" [level=3]
+- paragraph: No custom servers yet.
+- list

@@ -5,6 +5,7 @@ import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { Context } from '@hackdevcode/cordis'
 import { credentialRef } from '@hackdevcode/dsh-credentials'
+import DeepSeekAuth from '@hackdevcode/dsh-deepseek-auth'
 import LocalCredentialProvider from '@hackdevcode/dsh-credentials-local'
 import { DSH_LAUNCH_ENVIRONMENT_KEY, createLaunchEnvironmentSnapshot } from '@hackdevcode/dsh-launch-environment'
 import WebRuntime from '@hackdevcode/dsh-web'
@@ -28,6 +29,7 @@ function captureAuthorization(): () => (string | null)[] {
 async function mount(ctx: Context, config: Record<string, unknown>, environment: Record<string, string>): Promise<void> {
   ctx.provide(DSH_LAUNCH_ENVIRONMENT_KEY, createLaunchEnvironmentSnapshot([{ source: 'process', values: environment }]))
   await ctx.plugin(WebRuntime, { searchProvider: 'deepseek-search-api' })
+  await ctx.plugin(DeepSeekAuth)
   await ctx.plugin(webApiPlugin, config)
 }
 

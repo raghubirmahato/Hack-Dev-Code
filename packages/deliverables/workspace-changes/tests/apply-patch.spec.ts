@@ -1,4 +1,5 @@
 /** Real file tools preserve Review baselines without depending on git or model observations. */
+import SessionProjectionRegistry from '@hackdevcode/dsh-session-projection'
 import { readFile, realpath, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -14,7 +15,7 @@ import LocalSubprocessRuntime from '@hackdevcode/dsh-subprocess-local'
 import SystemPrompt from '@hackdevcode/dsh-system-prompt'
 import * as ToolFs from '@hackdevcode/dsh-tool-fs'
 import { executeToolFixture } from '@hackdevcode/dsh-tool-testkit'
-import * as NativeToolExecutor from '@hackdevcode/dsh-tool-executor-native'
+import * as NativeToolRegistry from '@hackdevcode/dsh-tool-registry-native'
 import ToolRuntime from '@hackdevcode/dsh-tools'
 import * as captures from '../src/capture.ts'
 import * as WorkspaceChanges from '../src/index.ts'
@@ -48,9 +49,10 @@ async function boot(environment: string) {
     })
   }
   provideWorkingDirectoryFixture(ctx, cwd)
+  await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt)
   await ctx.plugin(ToolRuntime)
-  await ctx.plugin(NativeToolExecutor)
+  await ctx.plugin(NativeToolRegistry)
   await ctx.plugin(LocalFileSystem, { cwd })
   await ctx.plugin(FsPolicy)
   await ctx.plugin(ToolFs, { applyPatch: true })

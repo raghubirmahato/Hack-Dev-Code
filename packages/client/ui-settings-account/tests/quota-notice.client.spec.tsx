@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 /** Account take-over of the frame-wide quota notice, and its generic fallback. */
-import { act, cleanup, render, fireEvent, screen } from '@testing-library/react'
+import { act, cleanup, render, fireEvent, screen, waitFor } from '@testing-library/react'
 import { afterEach, expect, it, vi, type Mock } from 'vitest'
-import type { GlobalStandardProps } from '@hackdevcode/dsh-client-ui-slots'
+import type { GlobalStandardProps } from '@hackdevcode/dsh-client-ui-slots/client'
 import type { QuotaNoticeOwnerProps } from '@hackdevcode/dsh-client-ui-chat/client'
 import type { AccountView } from '@hackdevcode/dsh-deepseek-account/types'
 import type { AccountSnapshot } from '../src/client/AccountSection.tsx'
@@ -10,6 +10,8 @@ import type {} from '../src/client/index.ts'
 import { AccountQuotaNotice } from '../src/client/AccountQuotaNotice.tsx'
 import { createPlatformPages, type PlatformPages } from '../src/client/platform-pages.ts'
 import { en, type AccountKey } from '../src/client/locales.ts'
+// English is the only product language; every other locale resolves to it.
+const zh = en
 
 /** Subscriptions opened by one mounted entry, released with the entry. */
 const mountedSubscriptions: Array<() => void> = []
@@ -22,7 +24,7 @@ afterEach(() => {
 })
 
 /** Notice copy supplied by the Chat-owned host; this entry never restates it. */
-const noticeMessage = 'Request quota exhausted. Add balance with the provider or choose another model.'
+const noticeMessage = 'Request quota exhausted.'
 
 function snapshot(status?: 'signed-out' | 'credential-stored'): AccountSnapshot {
   const view: AccountView = { status: status ?? 'signed-out', attempt: null, links: { usageUrl: '', topUpUrl: '' } }
@@ -88,8 +90,7 @@ function mount(options: { account?: 'unloaded' | 'signed-out' | 'credential-stor
   }
 }
 
-it('requests the shared top-up page for the claimed account notice', async () => {
-  const copy = en
+it.each([en, zh])('requests the shared top-up page for the claimed account notice', async (copy) => {
   const spies = pageSpies()
   const { dismiss, keepOpen, releaseHold } = mount({ pages: spies.pages, copy })
   expect(screen.getByRole('dialog', { name: copy.quotaTitle }).textContent).toContain(copy.quotaDescription)
@@ -109,8 +110,7 @@ it('requests the shared top-up page for the claimed account notice', async () =>
   expect(screen.queryByRole('alert')).toBeNull()
 })
 
-it('dismisses the account notice without requesting a page', () => {
-  const copy = en
+it.each([en, zh])('dismisses the account notice without requesting a page', (copy) => {
   const spies = pageSpies()
   const { dismiss } = mount({ pages: spies.pages, copy })
   fireEvent.click(screen.getByRole('button', { name: copy.cancel }))
@@ -120,8 +120,7 @@ it('dismisses the account notice without requesting a page', () => {
   expect(screen.queryByRole('dialog')).toBeNull()
 })
 
-it('dismisses the account notice through its close button', () => {
-  const copy = en
+it.each([en, zh])('dismisses the account notice through its close button', (copy) => {
   const spies = pageSpies()
   const { dismiss } = mount({ pages: spies.pages, copy })
   fireEvent.click(screen.getByRole('button', { name: copy.close }))
@@ -130,8 +129,7 @@ it('dismisses the account notice through its close button', () => {
   expect(screen.queryByRole('dialog')).toBeNull()
 })
 
-it('defers the balance Modal while any Platform page is showing', async () => {
-  const copy = en
+it.each([en, zh])('defers the balance Modal while any Platform page is showing', async (copy) => {
   const spies = pageSpies()
   const { dismiss } = mount({ pages: spies.pages, copy })
   expect(screen.getByRole('dialog', { name: copy.quotaTitle })).toBeTruthy()
@@ -191,15 +189,15 @@ it.each(['signed-out', 'unloaded'] as const)('uses a timed Toast without the sha
   expect(screen.queryByRole('alert')).toBeNull()
 })
 
-it('takes the balance Modal down when the account signs out', () => {
-  const copy = en
+it.each([en, zh])('takes the balance Modal down when the account signs out', async (copy) => {
   const spies = pageSpies()
   const { dismiss, setStatus } = mount({ pages: spies.pages, copy })
   expect(screen.getByRole('dialog', { name: copy.quotaTitle })).toBeTruthy()
   act(() => { setStatus('signed-out') })
   expect(dismiss).toHaveBeenCalledOnce()
   expect(screen.queryByRole('dialog')).toBeNull()
-  expect(screen.queryByRole('alert')).toBeNull()
+  // dismiss() re-renders the root from the entry's effect; React 19 commits that nested render after the act.
+  await waitFor(() => { expect(screen.queryByRole('alert')).toBeNull() })
   expect(spies.open).not.toHaveBeenCalled()
 })
 

@@ -12,9 +12,10 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { Context } from '@hackdevcode/cordis'
 import Loader from '@hackdevcode/cordis-plugin-loader'
 import Include from '@hackdevcode/cordis-plugin-include'
-import * as NativeToolExecutor from '@hackdevcode/dsh-tool-executor-native'
+import * as NativeToolRegistry from '@hackdevcode/dsh-tool-registry-native'
 import ToolRuntime from '@hackdevcode/dsh-tools'
 import SystemPrompt from '@hackdevcode/dsh-system-prompt'
+import SessionProjectionRegistry from '@hackdevcode/dsh-session-projection'
 import { executeToolFixture } from '@hackdevcode/dsh-tool-testkit'
 import { ToolCallId } from '@hackdevcode/dsh-llm'
 import type { Agent } from '@hackdevcode/dsh-agent'
@@ -60,9 +61,10 @@ describe('App Control through a real Loader composition', () => {
     ].join('\n'))
 
     context = new Context()
+    await context.plugin(SessionProjectionRegistry)
     await context.plugin(SystemPrompt)
     await context.plugin(ToolRuntime)
-    await context.plugin(NativeToolExecutor)
+    await context.plugin(NativeToolRegistry)
     context.baseUrl = pathToFileURL(root).href + '/'
     await context.plugin(Loader)
     context.loader.builtins.include = Include
@@ -87,9 +89,8 @@ describe('App Control through a real Loader composition', () => {
     const agent = { id: brandString<SessionId>('app-control') } as Agent
     ctx.tools.groups.load(agent, 'mcp-node-test')
     const signal = new AbortController().signal
-    const toolSet = await ctx.tools.resolve({ agent, modelSelection: { provider: 'test', model: 'test' }, signal })
     const result = await executeToolFixture(ctx, {
-      agent, toolSet, name: 'mcp__node-test__cli', callId: ToolCallId('loader-1'), arguments: { args: ['-e', 'console.log("from the app")'] }, signal,
+      agent, name: 'mcp__node-test__cli', callId: ToolCallId('loader-1'), arguments: { args: ['-e', 'console.log("from the app")'] }, signal,
     })
     const text = result.content.map(block => block.type === 'text' ? block.text : '').join('')
     expect(result.isError, text).not.toBe(true)

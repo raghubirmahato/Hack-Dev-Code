@@ -2,8 +2,8 @@
 
 import {
   IconInspectOutlineRegular, IconStopFillRegular, IconTrashOutlineRegular,
-} from '@hackdevcode/dsh-client-ui-primitives'
-import type { PropsLocale } from '@hackdevcode/dsh-client-ui-slots'
+} from '@hackdevcode/dsh-client-ui-primitives/client'
+import type { PropsLocale } from '@hackdevcode/dsh-client-ui-slots/client'
 import type { ToolCallViewProps } from '@hackdevcode/dsh-client-ui-tool/client'
 import { cordisActionCard } from './card-model.ts'
 import css from './CordisRunRow.module.css'

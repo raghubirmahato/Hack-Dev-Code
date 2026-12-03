@@ -1,8 +1,8 @@
 /** Root overlay showing one Session export at a time in initiation order. */
 import type { ObservableSnapshot } from '@hackdevcode/dsh-client-store'
 import type { SessionId } from '@hackdevcode/dsh-session/types'
-import { Button, Modal } from '@hackdevcode/dsh-client-ui-primitives'
-import type { InjectFace, PropsLocale, PropsRuntime } from '@hackdevcode/dsh-client-ui-slots'
+import { Button, Modal } from '@hackdevcode/dsh-client-ui-primitives/client'
+import type { InjectFace, PropsLocale, PropsRuntime } from '@hackdevcode/dsh-client-ui-slots/client'
 import type {} from '@hackdevcode/dsh-client-ui-layout/client'
 import type { SessionLogDownloadState } from './controller.ts'
 import { NS } from './locales.ts'

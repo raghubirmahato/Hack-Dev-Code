@@ -1,49 +1,54 @@
-- button "返回插件": 插件
+- button "Back to plugins": 插件
 - status
-- switch "启用 变更请求与工作树"
-- heading "变更请求与工作树" [level=3]
-- text: v{{version}} 实验性
+- switch "Enable Change requests & worktrees"
+- heading "Change requests & worktrees" [level=3]
+- text: v{{version}} Experimental
 - paragraph:
   - code: "@hackdevcode/dsh-experimental-forge-bundle"
-- paragraph: 在会话侧栏集中跟踪关联的 GitHub PR：查看检查状态、评审意见与代码差异，并把修改建议交给智能体继续处理。也可查看本地改动，用独立工作树隔离任务。GitHub 功能需要本机安装 gh 并登录。
-- region "详细介绍":
+- paragraph: Keep linked change requests beside your conversation, both GitHub pull requests and GitLab merge requests: follow checks and reviews, inspect diffs, and send feedback to the agent. Review local changes and use a separate worktree to isolate each task. GitHub features require the gh CLI installed and signed in on the host. GitLab merge requests require the glab CLI signed in on the host.
+- region "Details":
   - paragraph:
-    - img "会话关联 GitHub PR，跟踪检查、评审与代码差异，并用工作树隔离任务改动"
-- heading "包含的组件" [level=4]
-- text: 共 6 个 · 6 已停用
+    - img "Sessions关联 GitHub PR，跟踪Checks、Review与Code差异，并用Worktree隔离任务改动"
+- heading "Components" [level=4]
+- text: 共 7 个 · 7 已停用
 - list:
   - listitem:
-    - text: 工作树服务 创建命名的 Git 工作树，并切换当前会话的工作目录。
+    - text: Worktree service Create named Git worktrees and change the current session's working directory.
     - code: worktree
     - code: "@hackdevcode/dsh-experimental-worktree"
     - text: 已关闭
   - listitem:
-    - text: Git 工作树 要求在新分支上工作时，智能体会创建单独的 Git 工作树并在其中继续，你当前的工作树保持原样。
+    - text: Git worktrees Ask for work on a new branch, and the agent creates a separate Git worktree and continues there, leaving your current checkout as it is.
     - code: tool-worktree
     - code: "@hackdevcode/dsh-experimental-tool-worktree"
     - text: 已关闭
   - listitem:
-    - text: 变更请求 通过一个与提供方无关的服务注册代码托管提供方，并轮询变更请求状态。
+    - text: Change requests Register code host providers and poll change request status through one provider-neutral service.
     - code: forge
     - code: "@hackdevcode/dsh-experimental-forge"
     - text: 已关闭
   - listitem:
-    - text: GitHub 变更请求 通过宿主上的 GitHub CLI 为 forge 注册表读取 GitHub 变更请求。
+    - text: GitHub change requests Read GitHub change requests for the forge registry through the GitHub CLI on the host.
     - code: forge-github
     - code: "@hackdevcode/dsh-experimental-forge-github"
     - text: 已关闭
   - listitem:
-    - text: 会话变更请求 把变更请求绑定到创建、推送或跟踪它们的会话，并监听其状态。
+    - text: GitLab change requests Read and write GitLab merge requests for the forge registry through the GitLab CLI on the host.
+    - code: forge-gitlab
+    - code: "@hackdevcode/dsh-forge-gitlab"
+    - text: 已关闭
+  - listitem:
+    - text: Session change requests Bind change requests to the Session that created, pushed, or tracked them, and watch their status.
     - code: forge-session
     - code: "@hackdevcode/dsh-experimental-forge-session"
     - text: 已关闭
   - listitem:
-    - text: 变更请求面板 在侧栏标签页中显示会话的变更请求，并让新会话可以在工作树中开始。
+    - text: Change request panel Shows a Session's change requests in the Session panel and lets a new Session start in a worktree.
     - code: forge-panel
     - code: "@hackdevcode/dsh-experimental-client-ui-forge"
     - text: 已关闭
-- heading "来源信息" [level=4]
-- term: 代码来源
-- definition: 内置
-- term: 当前版本
+- heading "Source" [level=4]
+- term: Code source
+- definition: Built in
+- term: Current version
 - definition: {{version}}

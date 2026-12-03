@@ -1,5 +1,5 @@
 import { executeToolFixture } from '@hackdevcode/dsh-tool-testkit'
-import * as NativeToolExecutor from '@hackdevcode/dsh-tool-executor-native'
+import * as NativeToolRegistry from '@hackdevcode/dsh-tool-registry-native'
 import { provideWorkingDirectoryFixture } from '@hackdevcode/dsh-agent-loop-testkit'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
@@ -8,6 +8,7 @@ import { join } from 'node:path'
 import { Context } from '@hackdevcode/cordis'
 import { ToolCallId } from '@hackdevcode/dsh-llm'
 import SystemPrompt from '@hackdevcode/dsh-system-prompt'
+import SessionProjectionRegistry from '@hackdevcode/dsh-session-projection'
 import ToolRuntime from '@hackdevcode/dsh-tools'
 import LocalSubprocessRuntime from '@hackdevcode/dsh-subprocess-local'
 import * as ToolFsSearch from '@hackdevcode/dsh-tool-fs-search'
@@ -94,9 +95,10 @@ describe('code_search over the real subprocess service and the packaged rg', () 
     await writeFile(join(dir, 'node_modules', 'dep', 'index.js'), 'export function refreshAccessToken() {}\n')
     ctx = new Context()
     provideWorkingDirectoryFixture(ctx)
+    await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
     await ctx.plugin(ToolRuntime)
-    await ctx.plugin(NativeToolExecutor)
+    await ctx.plugin(NativeToolRegistry)
     await ctx.plugin(LocalSubprocessRuntime)
     await ctx.plugin(ToolFsSearch, { sampleOverCapGlobResults: true })
   })

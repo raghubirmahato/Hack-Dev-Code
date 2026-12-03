@@ -4,7 +4,6 @@ import { RemoteError } from '@hackdevcode/dsh-typert-protocol'
 import { credentialRef } from '@hackdevcode/dsh-credentials'
 import type {} from '@hackdevcode/dsh-settings'
 import { ReasoningEffortId } from '@hackdevcode/dsh-llm'
-import type { LlmModelInfo } from '@hackdevcode/dsh-llm'
 import type { Context } from '@hackdevcode/cordis'
 import type {
   ModelCatalog,
@@ -80,15 +79,12 @@ export async function buildModelCatalog(
  * @returns whether the exact model is currently advertised as available.
  */
 export async function modelAvailable(ctx: Context, selection: ModelSelection): Promise<boolean> {
-  if (!ctx.llm.listProviders().some(provider => provider.id === selection.provider)) return false
-  let models: readonly LlmModelInfo[]
-  try { models = await ctx.llm.listModels(selection.provider) }
+  try { return await ctx.llm.isModelInCatalog(selection.provider, selection.model) }
   catch (error) {
     throw new RemoteError('session/model-unavailable',
       error instanceof Error ? error.message : String(error),
       { provider: selection.provider, model: selection.model })
   }
-  return models.some(model => model.id === selection.model)
 }
 
 /**

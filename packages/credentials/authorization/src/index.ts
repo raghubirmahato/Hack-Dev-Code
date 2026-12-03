@@ -28,7 +28,7 @@
 
 import { Context, Service } from '@hackdevcode/cordis'
 import type { CredentialKey, CredentialRecord } from '@hackdevcode/dsh-credentials'
-import { HarnessError } from '@hackdevcode/dsh-llm'
+import { HarnessError } from '@hackdevcode/dsh-error'
 
 import type {
   AuthorizationEntry, AuthorizationMethod, AuthorizationNotice, AuthorizationOutcome, AuthorizationPrompt,

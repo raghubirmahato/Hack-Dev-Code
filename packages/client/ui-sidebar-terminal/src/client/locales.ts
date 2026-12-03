@@ -1,7 +1,7 @@
 /** Copy owned by the sidebar terminal feature. */
-import type {} from '@hackdevcode/dsh-client-ui-slots'
+import type {} from '@hackdevcode/dsh-client-ui-slots/client'
 
-declare module '@hackdevcode/dsh-client-ui-slots' {
+declare module '@hackdevcode/dsh-client-ui-slots/client' {
   interface LocaleNamespaceMap {
     sidebarTerminal: keyof typeof en
   }

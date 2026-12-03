@@ -140,6 +140,9 @@ export function appClientConfig(id: string, title: string, dir: string, node: st
     closeTimeoutMs: 5_000,
     expandTemplates: false,
     failOnStartupError: false,
+    // The tools join the group above, so they are listed once as a group instead of tool by tool.
+    toolLoading: 'eager',
+    catalogDescriptionMaxLength: 160,
   }
 }
 

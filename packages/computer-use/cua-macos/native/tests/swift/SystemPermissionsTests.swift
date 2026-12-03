@@ -237,7 +237,7 @@ func explicitSettingsFailuresPreserveValidationAndLocalizeNavigation(permission:
     } catch let failure as NativeFailure {
         if permission == "accessibility" {
             #expect(failure.code == "SETTINGS_UNAVAILABLE")
-            #expect(failure.message == "请手动打开系统设置中的辅助功能")
+            #expect(failure.message == "\u{8BF7}\u{624B}\u{52A8}OpenSYSTEMSettings\u{4E2D}\u{7684}\u{8F85}\u{52A9}\u{529F}\u{80FD}")
         } else {
             #expect(failure.code == "INVALID_ARGUMENT")
         }

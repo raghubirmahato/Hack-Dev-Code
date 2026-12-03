@@ -1,7 +1,7 @@
 {
   "name": "@hackdevcode/dsh-client-ui-skill",
   "description": "Web skill references and the dedicated skill tool row",
-  "version": "0.2.2-rc.3",
+  "version": "0.2.3-alpha.3",
   "publishConfig": {
     "access": "public"
   },
@@ -65,8 +65,8 @@
     "@hackdevcode/dsh-session": "workspace:*",
     "@testing-library/react": "^16.3.3",
     "@hackdevcode/cordis": "workspace:~",
-    "react": "^18.2.0",
-    "react-dom": "^18.2.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
     "@hackdevcode/dsh-client-ui-sidebar-right": "workspace:*",
     "@hackdevcode/dsh-util-values": "workspace:*",
     "@hackdevcode/dsh-util-workspace-path": "workspace:*",

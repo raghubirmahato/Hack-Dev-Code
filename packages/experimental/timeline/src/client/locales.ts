@@ -1,6 +1,6 @@
-import type {} from '@hackdevcode/dsh-client-ui-slots'
+import type {} from '@hackdevcode/dsh-client-ui-slots/client'
 
-declare module '@hackdevcode/dsh-client-ui-slots' {
+declare module '@hackdevcode/dsh-client-ui-slots/client' {
   interface LocaleNamespaceMap {
     timeline: TimelineKey
   }
@@ -136,7 +136,8 @@ export const en = {
   settingsUnavailable: 'Timeline settings are unavailable. Enable the plugin, then reconnect.',
   settingsReadOnly: 'This profile’s configuration is read only.',
   language: 'Task and report language',
-  languageHint: 'Applies to new task text and reports. Follow app uses the Harness display language.',
+  languageHint:
+    'Applies to new task text and reports. Follow app uses the Harness display language. Follow chat lets the agent choose the language from the conversation.',
   progressDecimalsHint: 'Sets the number of decimal places shown for progress.',
   segmentedProgressHint: 'Shows completed, active, pending and blocked work as separate parts of the progress bar.',
   replaceTodoHint: 'Uses Timeline task trees in place of Todo tools in this profile.',
@@ -144,6 +145,7 @@ export const en = {
   autoOpenSidebarHint:
     'Opens the sidebar when the first task tree appears in a session and the window is wider than 768 px. You can still open it from the progress bar.',
   followAppLanguage: 'Follow app',
+  followChatLanguage: 'Follow chat',
   progressDecimals: 'Progress decimal places',
   minutes: 'min',
   underSecond: '<1s',
@@ -203,13 +205,12 @@ export const en = {
   annotationRequest:
     'At a safe checkpoint, address the user’s message. Save the outcome with timeline_reply using the reply reference, then continue ongoing work.',
   taskControls: 'Work controls',
-  taskControlsHint:
-    'Posts a request to the conversation; the agent handles it after its current step. To stop right away, use the Stop button on the composer.',
+  taskControlsHint: 'Handled after the current step.',
   pausePending: 'Pause requested',
   resumePending: 'Continue requested',
   retryPause: 'Request pause again',
   retryResume: 'Request continue again',
-  controlWaitingHint: 'Request saved. Awaiting a recorded plan update.',
+  controlWaitingHint: 'Awaiting plan update.',
   controlUnconfirmedHint:
     'State is not confirmed. Check the conversation and saved reply before sending another request.',
   controlDeliveryUnknown: 'Delivery unconfirmed',
@@ -219,7 +220,7 @@ export const en = {
   controlAnswered: 'Replied, state unchanged',
   controlSuperseded: 'Replaced by a newer request',
   controlUnavailable: 'Task no longer in the plan',
-  discussionHistory: 'Discussion history',
+  discussionHistory: 'All discussions in this session',
   taskHistory: 'Change history',
   emptyTaskHistory: 'No changes recorded.',
   controlReplyRequest:

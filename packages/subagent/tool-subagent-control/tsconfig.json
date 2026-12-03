@@ -43,6 +43,9 @@
     },
     {
       "path": "../../core/system-prompt"
+    },
+    {
+      "path": "../../team/agent-team"
     }
   ]
 }

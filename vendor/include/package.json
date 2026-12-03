@@ -1,7 +1,7 @@
 {
   "name": "@hackdevcode/cordis-plugin-include",
   "description": "Include files in cordis configurations",
-  "version": "1.1.0",
+  "version": "1.2.0-alpha.2",
   "publishConfig": {
     "access": "public"
   },
@@ -35,6 +35,6 @@
   },
   "dependencies": {
     "@hackdevcode/cosmokit": "workspace:~",
-    "js-yaml": "^4.1.0"
+    "yaml": "^2.9.0"
   }
 }

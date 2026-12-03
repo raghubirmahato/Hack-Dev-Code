@@ -1,0 +1,5 @@
+- region "Pairing requests":
+  - heading "Pairing requests" [level=3]
+  - paragraph: Open this app on the other device and request pairing. Compare the codes before approving.
+  - alert: 无法加载申请，请重试以刷新列表
+  - button "重试"

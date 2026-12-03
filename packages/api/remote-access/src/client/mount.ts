@@ -13,7 +13,7 @@ import {
   type ClientRemote,
 } from '@hackdevcode/dsh-api-gateway/client'
 import type {} from '@hackdevcode/dsh-api-remote-access/remote'
-import type { HostObservable, RootStandardSourceContribution } from '@hackdevcode/dsh-client-ui-slots'
+import type { HostObservable, RootStandardSourceContribution } from '@hackdevcode/dsh-client-ui-slots/client'
 // Type-only: the SlotRegistry (`ctx.slots`) merge.
 import type {} from '@hackdevcode/dsh-client-ui-renderer/client'
 import type { TypertRemoteContribution, TypertRemoteMap, TypertResourceKind } from '@hackdevcode/dsh-typert-protocol'
@@ -73,7 +73,7 @@ declare module '@hackdevcode/cordis' {
   }
 }
 
-declare module '@hackdevcode/dsh-client-ui-slots' {
+declare module '@hackdevcode/dsh-client-ui-slots/client' {
   interface GlobalStandardProps {
     /** Whether the current Peer may call `action` on the global resource. */
     useRemoteAccess: (action: RemoteEndpoint) => boolean

@@ -11,7 +11,7 @@ import type {
 import { MutableSessionEventSource } from '@hackdevcode/dsh-api-session-controller/client'
 import { createSnapshotStore } from '@hackdevcode/dsh-client-store'
 import { StaticRemoteAccess } from '@hackdevcode/dsh-client-test-runtime'
-import type { HostObservable, RootStandardSourceContribution } from '@hackdevcode/dsh-client-ui-slots'
+import type { HostObservable, RootStandardSourceContribution } from '@hackdevcode/dsh-client-ui-slots/client'
 import type { SessionId } from '@hackdevcode/dsh-session/types'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import {

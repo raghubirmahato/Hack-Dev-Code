@@ -1,11 +1,15 @@
 // @vitest-environment jsdom
-import type { GlobalStandardProps } from '@hackdevcode/dsh-client-ui-slots'
+import type { GlobalStandardProps } from '@hackdevcode/dsh-client-ui-slots/client'
 import { act, cleanup, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { responsiveHooks, themeHooks } from '@hackdevcode/dsh-client-test-runtime'
 import type { AccountSnapshot } from '../src/client/AccountSection.tsx'
 import { DesktopOnboardingEntry } from '../src/client/DesktopOnboardingEntry.tsx'
 import type { DesktopOnboardingState } from '../src/client/onboarding-contract.ts'
 import { type AccountKey, en } from '../src/client/locales.ts'
+import { createDocumentPortal } from '@hackdevcode/dsh-client-ui-renderer/src/client/document-portal.tsx'
+// English is the only product language; every other locale resolves to it.
+const zh = en
 
 let appRoot: HTMLDivElement
 
@@ -25,12 +29,14 @@ it.each([false, true])('resizes only after eligibility resolves (completed=%s)',
 
 beforeEach(() => {
   vi.useFakeTimers()
-  vi.stubGlobal('matchMedia', vi.fn(() => ({ matches: false })))
   appRoot = document.createElement('div')
   appRoot.id = 'root'
   appRoot.inert = false
   document.body.append(appRoot)
 })
+
+/** The renderer's portal into this test document, as a mounted Slot receives it. */
+const Portal = createDocumentPortal(document)
 
 afterEach(() => {
   cleanup()
@@ -39,7 +45,7 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
-function mount(initiallyDone = false, initiallyLoading = false) {
+function mount(initiallyDone = false, initiallyLoading = false, reducedMotion = false, colorScheme: 'light' | 'dark' = 'light') {
   let state: DesktopOnboardingState = {
     creditFunded: false,
     visible: !initiallyDone && !initiallyLoading, status: initiallyLoading ? 'loading' : 'ready', error: null,
@@ -50,13 +56,17 @@ function mount(initiallyDone = false, initiallyLoading = false) {
     view: { status: 'credential-stored', attempt: null, links: { usageUrl: 'https://example.com/usage', topUpUrl: 'https://example.com/top_up' } },
     failed: false, details: undefined, avatar: undefined,
   }
-  // This entry consumes only its injected selectors; the shell owns the global hooks.
-  const globals = {} as GlobalStandardProps
+  // This entry consumes its injected selectors, the reduced-motion media query, the theme palette, and the document portal;
+  // the shell owns the other global hooks.
+  const globals = {
+    ...responsiveHooks({ matches: query => reducedMotion && query === '(prefers-reduced-motion: reduce)', portal: Portal }),
+    ...themeHooks({ colorScheme }),
+  } as GlobalStandardProps
   const setVisible = vi.fn()
   const element = () => <DesktopOnboardingEntry {...globals}
     setVisible={setVisible} useOnboarding={select => select(state)} useAccount={select => select(account)}
     update={async () => true} complete={async () => true} retry={async () => true}
-    t={key => en[key as AccountKey]} />
+    t={key => key in zh ? zh[key as AccountKey] : key} />
   const view = render(element())
   act(() => { vi.runOnlyPendingTimers() })
   return {
@@ -82,11 +92,17 @@ function mount(initiallyDone = false, initiallyLoading = false) {
   }
 }
 
+it('shows the artwork of the theme palette it reads through useTheme', () => {
+  mount(false, false, false, 'dark')
+  const images = [...document.querySelectorAll<HTMLImageElement>('[data-desktop-onboarding] img')]
+  expect(images.map(image => image.getAttribute('src'))).toEqual([expect.stringMatching(/onboarding-welcome-zh-dark/)])
+})
+
 it('retains the last page while successful completion reveals the workspace', () => {
   const view = mount()
   expect(appRoot.style.opacity).toBe('0')
   view.finish()
-  expect(screen.getByRole('heading', { name: `${en.onboardingWelcome} ${en.onboardingBrand}` })).toBeTruthy()
+  expect(screen.getByRole('heading', { name: `${zh.onboardingWelcome} ${zh.onboardingBrand}` })).toBeTruthy()
   expect(document.querySelector('[data-exiting]')).not.toBeNull()
   expect(appRoot.style.opacity).toBe('')
   expect(appRoot.inert).toBe(true)
@@ -101,7 +117,7 @@ it('keeps a failed completion visible and the workspace hidden', () => {
   const view = mount()
   view.fail()
   act(() => { vi.advanceTimersByTime(200) })
-  expect(screen.getByRole('heading', { name: `${en.onboardingWelcome} ${en.onboardingBrand}` })).toBeTruthy()
+  expect(screen.getByRole('heading', { name: `${zh.onboardingWelcome} ${zh.onboardingBrand}` })).toBeTruthy()
   expect(document.querySelector('[data-exiting]')).toBeNull()
   expect(appRoot.inert).toBe(true)
   expect(appRoot.style.opacity).toBe('0')
@@ -111,7 +127,7 @@ it('waits for completion confirmation after the settings stream first reports do
   const view = mount()
   view.finish('saving')
   expect(screen.getByRole('heading')).toBeTruthy()
-  expect(screen.getByRole('button', { name: en.onboardingStart }).hasAttribute('disabled')).toBe(true)
+  expect(screen.getByRole('button', { name: zh.onboardingStart }).hasAttribute('disabled')).toBe(true)
   expect(document.querySelector('[data-exiting]')).toBeNull()
   expect(appRoot.style.opacity).toBe('0')
   act(() => { vi.advanceTimersByTime(200) })
@@ -124,8 +140,7 @@ it('waits for completion confirmation after the settings stream first reports do
 })
 
 it('removes the completed page immediately when motion is reduced', () => {
-  vi.stubGlobal('matchMedia', vi.fn(() => ({ matches: true })))
-  const view = mount()
+  const view = mount(false, false, true)
   view.finish()
   expect(screen.queryByRole('heading')).toBeNull()
   expect(appRoot.inert).toBe(false)
@@ -135,6 +150,7 @@ it('removes the completed page immediately when motion is reduced', () => {
 it('does not replay an exit when an already completed installation mounts', () => {
   mount(true)
   expect(screen.queryByRole('heading')).toBeNull()
+  expect(document.querySelector('body > [data-document-portal]')).toBeNull()
   expect(appRoot.inert).toBe(false)
   expect(vi.getTimerCount()).toBe(0)
 })
@@ -163,11 +179,24 @@ it.each([false, true])('covers the workspace until initial onboarding eligibilit
   const view = mount(done, true)
   expect(appRoot.inert).toBe(true)
   expect(appRoot.style.opacity).toBe('0')
-  expect(screen.getByRole('status').textContent).toBe(en.onboardingLoading)
+  expect(screen.getByRole('status').textContent).toBe(zh.onboardingLoading)
   view.resolve()
   expect(screen.queryByRole('status')).toBeNull()
   expect(appRoot.inert).toBe(!done)
-  if (!done) expect(screen.getByRole('button', { name: en.onboardingStart })).toBeTruthy()
+  if (!done) expect(screen.getByRole('button', { name: zh.onboardingStart })).toBeTruthy()
+})
+
+it('keeps one document portal from loading to the first step, whose mount effects reach its page', () => {
+  const view = mount(false, true)
+  const layer = screen.getByRole('status').closest('[data-document-portal]')
+  expect(layer?.parentElement).toBe(document.body)
+  view.resolve()
+  const heading = screen.getByRole('heading', { name: `${zh.onboardingWelcome} ${zh.onboardingBrand}` })
+  expect(heading.closest('[data-document-portal]')).toBe(layer)
+  expect(document.activeElement).toBe(heading)
+  view.finish()
+  act(() => { vi.advanceTimersByTime(180) })
+  expect(document.querySelector('body > [data-document-portal]')).toBeNull()
 })
 
 it('withholds notices through loading, completion confirmation, and the exit animation', () => {

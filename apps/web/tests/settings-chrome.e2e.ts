@@ -24,11 +24,8 @@ import { brandString } from '@hackdevcode/dsh-brand'
 
 const SNAPSHOT_DIR = fileURLToPath(new URL('./expected/settings-chrome', import.meta.url))
 const DIALOG_EXPECTED = join(SNAPSHOT_DIR, 'dialog.expected.md')
-const PLUGINS_EXPECTED = join(SNAPSHOT_DIR, 'plugins.expected.md')
-const PLUGIN_INSTANCES_EXPECTED = join(SNAPSHOT_DIR, 'plugin-instances.expected.md')
 // The English fallback surface: a browser naming no shipped language.
 const DIALOG_EN_EXPECTED = join(SNAPSHOT_DIR, 'dialog-en.expected.md')
-const PLUGIN_ROW_SELECTOR = '[data-plugin-scope="preset"] [data-plugin-entry="tool-subagent"]'
 const MODE = webSnapshotMode()
 const SCREENSHOTS = 'screenshots/collapse-timing-settings'
 const SCREENSHOT_DIR = fileURLToPath(new URL(`../../../.artifacts/${SCREENSHOTS}`, import.meta.url))
@@ -72,7 +69,7 @@ describe('web e2e: settings modal and General preferences', () => {
   it('opens the settings dialog, switches sections, and closes by every path', async () => {
     onTestFailed(() => saveSettingsFailureShot(page, 'settings-shell'))
     onTestFinished(async () => {
-      const dialog = page.getByRole('dialog', { name: '\u8bbe\u7f6e' })
+      const dialog = page.getByRole('dialog', { name: 'Settings' })
       if (await dialog.isVisible()) await page.keyboard.press('Escape')
       await dialog.waitFor({ state: 'hidden' })
     })
@@ -81,8 +78,8 @@ describe('web e2e: settings modal and General preferences', () => {
     expect(await trigger.getAttribute('aria-expanded')).toBe('false')
     await trigger.click()
     expect(await trigger.getAttribute('aria-expanded')).toBe('true')
-    await page.getByRole('menuitem', { name: '\u8bbe\u7f6e', exact: true }).click()
-    const dialog = page.getByRole('dialog', { name: '\u8bbe\u7f6e' })
+    await page.getByRole('menuitem', { name: 'Settings', exact: true }).click()
+    const dialog = page.getByRole('dialog', { name: 'Settings' })
     await dialog.waitFor({ timeout: 10_000 })
     expect(await trigger.getAttribute('aria-expanded')).toBe('false')
     const panelBox = await dialog.boundingBox()
@@ -93,19 +90,19 @@ describe('web e2e: settings modal and General preferences', () => {
     const lastSection = dialog.getByRole('navigation').getByRole('button').last()
     await lastSection.focus()
     await page.keyboard.press('Tab')
-    expect(await dialog.getByRole('button', { name: '\u6253\u5f00\u914d\u7f6e\u6587\u4ef6' }).evaluate(el => el === document.activeElement)).toBe(true)
+    expect(await dialog.getByRole('button', { name: 'Open configuration file' }).evaluate(el => el === document.activeElement)).toBe(true)
     await page.keyboard.press('Tab')
     expect(await dialog.getByRole('button', { name: '\u5173\u95ed', exact: true }).evaluate(el => el === document.activeElement)).toBe(true)
     // General is active by default; Permission, Language and Appearance are functional.
-    expect(await dialog.getByRole('button', { name: '\u901a\u7528\u8bbe\u7f6e' }).getAttribute('aria-current')).toBe('true')
+    expect(await dialog.getByRole('button', { name: 'General' }).getAttribute('aria-current')).toBe('true')
     await dialog.getByRole('button', { name: '\u5de5\u4f5c\u533a\u5185\u4fee\u6539' }).waitFor({ timeout: 10_000 })
-    await expect.poll(() => dialog.getByText('\u8bed\u8a00', { exact: true }).count(), { timeout: 5_000 }).toBe(1)
-    await expect.poll(() => dialog.getByText('\u5916\u89c2', { exact: true }).count(), { timeout: 5_000 }).toBe(1)
-    await dialog.getByText('\u5de5\u4f5c\u6b65\u9aa4\u5c55\u793a', { exact: true }).locator('../..')
-      .getByRole('button', { name: '\u8be6\u7ec6', exact: true }).waitFor({ timeout: 10_000 })
+    await expect.poll(() => dialog.getByText('Language', { exact: true }).count(), { timeout: 5_000 }).toBe(1)
+    await expect.poll(() => dialog.getByText('Appearance', { exact: true }).count(), { timeout: 5_000 }).toBe(1)
+    await dialog.getByText('Work details', { exact: true }).locator('../..')
+      .getByRole('button', { name: 'Detailed', exact: true }).waitFor({ timeout: 10_000 })
     expect(await readFile(join(scaffold.harnessHome, 'profiles', 'scaffold', 'cordis.patch.yml'), 'utf8'))
       .not.toContain('transcriptView:')
-    const openDocument = dialog.getByRole('button', { name: '\u6253\u5f00\u914d\u7f6e\u6587\u4ef6' })
+    const openDocument = dialog.getByRole('button', { name: 'Open configuration file' })
     await openDocument.waitFor({ timeout: 10_000 })
     let openRequests = 0
     await page.route('**/api/settings/openSettingsDocument', async (route) => {
@@ -132,102 +129,45 @@ describe('web e2e: settings modal and General preferences', () => {
     } finally {
       await page.unrouteAll({ behavior: 'wait' })
     }
-    await dialog.getByText(`\u5f53\u524d\u7248\u672c\uff1a${version}`, { exact: true }).waitFor()
+    await dialog.getByText(`Current version\uff1a${version}`, { exact: true }).waitFor()
     // Golden of the freshly opened dialog (default zh, General active).
     const snapshot = await captureStableAria(page, '[role="dialog"]', scaffold.workspaceCwd, versionCapture)
     await compareOrRefreshGolden(DIALOG_EXPECTED, snapshot, MODE)
     // Section switch: aria-current moves (the Models page itself has its own scenario file).
     await dialog.getByRole('button', { name: '\u6a21\u578b', exact: true }).click()
     await expect.poll(() => dialog.getByRole('button', { name: '\u6a21\u578b', exact: true }).getAttribute('aria-current'), { timeout: 5_000 }).toBe('true')
-    expect(await dialog.getByRole('button', { name: '\u901a\u7528\u8bbe\u7f6e' }).getAttribute('aria-current')).toBeNull()
-    // Built-in plugins: the read-only Plugin list, a projection of the same
-    // assembled Loader tree, shown as the section's one page; management and
-    // configuration live on the sidebar's Plugins panel (its own scenario files
-    // drive that page over a profile runtime). Capture one stable shipped row
-    // rather than the whole inventory so adding an unrelated plugin does not
-    // rewrite this surface's golden.
-    await dialog.getByRole('button', { name: '\u5185\u7f6e\u63d2\u4ef6', exact: true }).click()
-    await dialog.getByRole('heading', { name: '\u5185\u7f6e\u63d2\u4ef6', exact: true }).waitFor({ timeout: 10_000 })
-    // The preset group starts open under its display-only switcher; the global group starts folded.
-    const presetSwitcher = dialog.getByRole('button', { name: '\u9009\u62e9\u8981\u67e5\u770b\u7684 Agent \u9884\u8bbe' })
-    await presetSwitcher.waitFor({ timeout: 10_000 })
-    // The shipped default's zh display name comes from the zh dictionaries.
-    expect(await presetSwitcher.textContent()).toBe('\u6807\u51c6\u6a21\u5f0f\uff08\u9ed8\u8ba4\uff09')
-    const presetToggle = dialog.getByRole('button', { name: '\u4f1a\u8bdd\u63d2\u4ef6', exact: true })
-    expect(await presetToggle.getAttribute('aria-expanded')).toBe('true')
-    expect(await dialog.locator('[data-plugin-scope="preset"] [data-plugin-entry]').count()).toBeGreaterThan(0)
-    const globalToggle = dialog.getByRole('button', { name: /^\u5168\u5c40/ })
-    expect(await globalToggle.getAttribute('aria-expanded')).toBe('false')
-    await globalToggle.click()
-    const pluginRow = dialog.locator(PLUGIN_ROW_SELECTOR)
-    await pluginRow.waitFor({ timeout: 10_000 })
-    const expectedPluginCount = [...scaffold.ctx.loader.entries()]
-      .filter(entry => !entry.options.group)
-      .length
-    const pluginSearch = dialog.getByRole('searchbox', { name: '\u641c\u7d22\u63d2\u4ef6' })
-    expect(await pluginSearch.count()).toBe(1)
-    // Every Loader entry appears exactly once in the global group — rows the
-    // presets took over included, preset compositions excluded.
-    expect(await dialog.locator('[data-plugin-scope="global"] [data-plugin-entry]').count())
-      .toBe(expectedPluginCount)
-    // A plainly enabled row states its status only in its accessible name: it
-    // carries no tag, and an active fiber draws no dot, so no global row shows
-    // either. Guard the assertions against matching nothing because no row is enabled.
-    const enabledRows = dialog.locator('[data-plugin-scope="global"] [data-plugin-entry] button[aria-label$="\u5df2\u542f\u7528"]')
-    expect(await enabledRows.count()).toBeGreaterThan(0)
-    expect(await enabledRows.getByText('\u5df2\u542f\u7528', { exact: true }).count()).toBe(0)
-    expect(await dialog.locator('[data-plugin-scope="global"] [role="img"][aria-label="\u8fd0\u884c\u4e2d"]').count()).toBe(0)
-    expect(await dialog.getByText('\u7531 Agent \u9884\u8bbe\u6309\u4f1a\u8bdd\u7ec4\u6210', { exact: true }).count()).toBe(1)
-    expect(await dialog.getByText('\u7cfb\u7edf\u4e0e\u6240\u6709\u4f1a\u8bdd\u5171\u7528', { exact: true }).count()).toBe(1)
-    expect(await dialog.getByRole('button', { name: '\u5185\u7f6e\u63d2\u4ef6', exact: true }).getAttribute('aria-current')).toBe('true')
-    // One contribution shows as the page itself, without a tab row.
-    expect(await dialog.getByRole('tab').count()).toBe(0)
-    expect(await dialog.getByRole('button', { name: '\u6a21\u578b', exact: true }).getAttribute('aria-current')).toBeNull()
-    const pluginsSnapshot = await captureStableAria(
-      page,
-      PLUGIN_ROW_SELECTOR,
-      scaffold.workspaceCwd,
-    )
-    await compareOrRefreshGolden(PLUGINS_EXPECTED, pluginsSnapshot, MODE)
-    await pluginSearch.fill('tool-subagent')
-    const instanceRows = [
-      ['tool-subagent', '\u5df2\u542f\u7528'],
-      ['tool-subagent-fork', '\u5df2\u542f\u7528'],
-    ] as const
-    for (const [entryId, status] of instanceRows) {
-      const row = dialog.locator(`[data-plugin-scope="preset"] [data-plugin-entry="${entryId}"]`)
-      const name = `\u5b50\u667a\u80fd\u4f53\u59d4\u6d3e\u5de5\u5177, ${entryId}, ${status}`
-      const trigger = row.getByRole('button', { name, exact: true })
-      await trigger.waitFor({ timeout: 10_000 })
-      expect(await trigger.getAttribute('aria-expanded')).toBe('false')
-      const identity = row.locator('code')
-      expect(await identity.textContent()).toBe(entryId)
-      expect(await identity.getAttribute('title')).toBe(entryId)
-    }
-    expect(await dialog.locator('[data-plugin-entry="tool-subagent-codex"], [data-plugin-entry="tool-subagent-claude-code"]').count()).toBe(0)
-    const instancesSnapshot = await captureStableAria(
-      page,
-      '[data-plugin-scope="preset"] ul',
-      scaffold.workspaceCwd,
-    )
-    await compareOrRefreshGolden(PLUGIN_INSTANCES_EXPECTED, instancesSnapshot, MODE)
-    await dialog.getByRole('button', {
-      name: '\u5b50\u667a\u80fd\u4f53\u59d4\u6d3e\u5de5\u5177, tool-subagent-fork, \u5df2\u542f\u7528',
-      exact: true,
-    }).click()
-    expect(await dialog.locator('[data-plugin-entry="tool-subagent-fork"] button')
-      .getAttribute('aria-expanded')).toBe('true')
-    await pluginSearch.fill('')
+    expect(await dialog.getByRole('button', { name: 'General' }).getAttribute('aria-current')).toBeNull()
     // Close path 1: Escape.
     await page.keyboard.press('Escape')
-    await expect.poll(() => page.getByRole('dialog', { name: '\u8bbe\u7f6e' }).count(), { timeout: 5_000 }).toBe(0)
+    await expect.poll(() => page.getByRole('dialog', { name: 'Settings' }).count(), { timeout: 5_000 }).toBe(0)
     expect(await trigger.getAttribute('aria-expanded')).toBe('false')
     // Close path 2: the header close button.
     await openSettings(page, 'zh')
-    await page.getByRole('dialog', { name: '\u8bbe\u7f6e' }).getByRole('button', { name: '\u5173\u95ed' }).click()
-    await expect.poll(() => page.getByRole('dialog', { name: '\u8bbe\u7f6e' }).count(), { timeout: 5_000 }).toBe(0)
+    await page.getByRole('dialog', { name: 'Settings' }).getByRole('button', { name: '\u5173\u95ed' }).click()
+    await expect.poll(() => page.getByRole('dialog', { name: 'Settings' }).count(), { timeout: 5_000 }).toBe(0)
     expect(tripwire.pageErrors).toEqual([])
   }, 60_000)
+
+  it('leaves Settings for the sidebar Plugins page from the Plugin management entry', async () => {
+    const linkPage = await browser.newPage({ viewport: { width: 1680, height: 1000 }, locale: ZH_BROWSER_LOCALE })
+    onTestFinished(() => linkPage.close())
+    onTestFailed(() => saveSettingsFailureShot(linkPage, 'settings-plugins-link'))
+    const linkConsole = watchConsole(linkPage)
+    await linkPage.goto(scaffold.authenticatedUrl, { waitUntil: 'load' })
+    await openSettings(linkPage, 'zh')
+    const dialog = linkPage.getByRole('dialog', { name: 'Settings', exact: true })
+    const sections = await dialog.getByRole('navigation').getByRole('button').allTextContents()
+    // The entry holds the position between Models and Agent presets.
+    expect(sections.indexOf('Plugins')).toBe(sections.indexOf('\u6a21\u578b') + 1)
+    expect(sections.indexOf('Agent presets')).toBe(sections.indexOf('Plugins') + 1)
+    await dialog.getByRole('button', { name: 'Plugins', exact: true }).click()
+    await expect.poll(() => dialog.count(), { timeout: 5_000 }).toBe(0)
+    const pluginsEntry = linkPage.getByRole('navigation', { name: 'Global panels' }).getByRole('button', { name: '\u63d2\u4ef6', exact: true })
+    await expect.poll(() => pluginsEntry.getAttribute('aria-current'), { timeout: 10_000 }).toBe('page')
+    await linkPage.locator('[data-plugin-panel]').getByRole('heading', { name: '\u63d2\u4ef6', exact: true }).waitFor({ timeout: 10_000 })
+    expect(linkConsole.pageErrors).toEqual([])
+    expect(linkConsole.warnings).toEqual([])
+  })
 
   it('scrolls overflowing section navigation independently of the title and settings content', async () => {
     const overflowPage = await browser.newPage({ viewport: { width: 1280, height: 768 }, locale: ZH_BROWSER_LOCALE })
@@ -236,10 +176,10 @@ describe('web e2e: settings modal and General preferences', () => {
     const console = watchConsole(overflowPage)
     await overflowPage.goto(scaffold.authenticatedUrl, { waitUntil: 'load' })
     await openSettings(overflowPage, 'zh')
-    const dialog = overflowPage.getByRole('dialog', { name: '\u8bbe\u7f6e', exact: true })
+    const dialog = overflowPage.getByRole('dialog', { name: 'Settings', exact: true })
     const navigation = dialog.getByRole('navigation')
     const list = navigation.locator('[class*="_navList"]')
-    const title = dialog.getByText('\u8bbe\u7f6e', { exact: true })
+    const title = dialog.getByText('Settings', { exact: true })
     const options = dialog.locator('[class*="_options"]')
     const last = navigation.getByRole('button').last()
     await last.waitFor()
@@ -280,9 +220,9 @@ describe('web e2e: settings modal and General preferences', () => {
     const console = watchConsole(phone)
     await phone.goto(scaffold.authenticatedUrl, { waitUntil: 'load' })
     await openSettings(phone, 'zh')
-    const dialog = phone.getByRole('dialog', { name: '\u8bbe\u7f6e', exact: true })
+    const dialog = phone.getByRole('dialog', { name: 'Settings', exact: true })
     await dialog.waitFor({ timeout: 10_000 })
-    await dialog.getByRole('button', { name: '\u901a\u7528\u8bbe\u7f6e', exact: true }).waitFor({ timeout: 10_000 })
+    await dialog.getByRole('button', { name: 'General', exact: true }).waitFor({ timeout: 10_000 })
 
     // The panel is the viewport: no centered card, no side margins, no rail.
     await expect.poll(() => dialog.boundingBox()).toEqual({ x: 0, y: 0, width: 390, height: 844 })
@@ -315,20 +255,20 @@ describe('web e2e: settings modal and General preferences', () => {
     // control on one line rather than stacking.
     await cells.nth(1).click()
     await expect.poll(() => cells.nth(1).getAttribute('aria-current')).toBe('true')
-    await expect.poll(() => dialog.getByText('\u6743\u9650', { exact: true }).count()).toBe(0)
+    await expect.poll(() => dialog.getByText('Default session permission', { exact: true }).count()).toBe(0)
     await cells.first().click()
-    await expect.poll(() => dialog.getByText('\u6743\u9650', { exact: true }).count(), { timeout: 5_000 }).toBe(1)
-    const permissionRow = dialog.getByText('\u6743\u9650', { exact: true }).locator('..')
+    await expect.poll(() => dialog.getByText('Default session permission', { exact: true }).count(), { timeout: 5_000 }).toBe(1)
+    const permissionRow = dialog.getByText('Default session permission', { exact: true }).locator('..')
     const permissionBox = await permissionRow.boundingBox()
     const controlBox = await dialog.getByRole('button', { name: '\u5de5\u4f5c\u533a\u5185\u4fee\u6539' }).boundingBox()
     expect(controlBox).not.toBeNull()
     expect(permissionBox).not.toBeNull()
     expect(controlBox!.y).toBeLessThan(permissionBox!.y + permissionBox!.height)
 
-    // The Appearance cubes share one row instead of wrapping to two.
-    const cubes = dialog.getByRole('button', { name: /\u6d45\u8272|\u6df1\u8272|\u8ddf\u968f\u7cfb\u7edf/ })
+    // Below the 360px container width the three Appearance cubes stack.
+    const cubes = dialog.getByRole('button', { name: /Light|Dark|System/ })
     const cubeBoxes = await cubes.evaluateAll(nodes => nodes.map(node => node.getBoundingClientRect().top))
-    expect(new Set(cubeBoxes.map(top => Math.round(top))).size).toBe(1)
+    expect(new Set(cubeBoxes.map(top => Math.round(top))).size).toBe(3)
 
     await cells.first().focus()
     for (let index = 1; index < await cells.count(); index += 1) {
@@ -346,7 +286,7 @@ describe('web e2e: settings modal and General preferences', () => {
     await dialog.waitFor({ state: 'hidden' })
     await openSettings(phone, 'zh')
     const active = dialog.locator('[aria-current="true"]')
-    expect(await active.textContent()).toBe('\u901a\u7528\u8bbe\u7f6e')
+    expect(await active.textContent()).toBe('General')
     expect(await active.evaluate(el => el === document.activeElement)).toBe(true)
 
     const close = dialog.getByRole('button', { name: '\u5173\u95ed', exact: true })
@@ -377,7 +317,7 @@ describe('web e2e: settings modal and General preferences', () => {
       .toEqual({ preset: 'workspace-write' })
 
     await openSettings(page, 'zh')
-    const dialog = page.getByRole('dialog', { name: '\u8bbe\u7f6e' })
+    const dialog = page.getByRole('dialog', { name: 'Settings' })
     await dialog.waitFor({ timeout: 10_000 })
     const selector = dialog.getByRole('button', { name: '\u5de5\u4f5c\u533a\u5185\u4fee\u6539' })
     await selector.waitFor({ timeout: 10_000 })
@@ -400,13 +340,13 @@ describe('web e2e: settings modal and General preferences', () => {
     ])
 
     await dialog.getByRole('button', { name: '\u4ec5\u53ef\u67e5\u770b' }).click()
-    await page.getByRole('menuitem', { name: '\u5b8c\u5168\u6743\u9650' }).click()
-    const confirmation = page.getByRole('dialog', { name: '\u786e\u8ba4\u542f\u7528\u5b8c\u5168\u6743\u9650\uff1f' })
-    const enable = confirmation.getByRole('button', { name: '\u542f\u7528\u5b8c\u5168\u6743\u9650' })
+    await page.getByRole('menuitem', { name: 'Full access' }).click()
+    const confirmation = page.getByRole('dialog', { name: 'Enable Full access?' })
+    const enable = confirmation.getByRole('button', { name: 'Enable Full access' })
     expect(await enable.isDisabled()).toBe(true)
     await confirmation.getByRole('checkbox').click()
     await enable.click()
-    await dialog.getByRole('button', { name: '\u5b8c\u5168\u6743\u9650' }).waitFor({ timeout: 10_000 })
+    await dialog.getByRole('button', { name: 'Full access' }).waitFor({ timeout: 10_000 })
     const confirmedDocument = await readFile(join(scaffold.harnessHome, 'profiles', 'scaffold', 'cordis.patch.yml'), 'utf8')
     expect(confirmedDocument).toContain('defaultPreset: danger-full-access')
     const confirmed = await createSession('settings-permission-confirmed')
@@ -444,8 +384,8 @@ describe('web e2e: settings modal and General preferences', () => {
     onTestFailed(() => saveFailureShot(page, 'web-e2e-settings-boot-theme'))
     await page.emulateMedia({ colorScheme: 'light' })
     await openSettings(page, 'zh')
-    const initialDialog = page.getByRole('dialog', { name: '\u8bbe\u7f6e' })
-    const darkCube = initialDialog.getByRole('button', { name: '\u6df1\u8272' })
+    const initialDialog = page.getByRole('dialog', { name: 'Settings' })
+    const darkCube = initialDialog.getByRole('button', { name: 'Dark' })
     await selectTheme(darkCube, 'dark')
     await expect.poll(() => darkCube.getAttribute('aria-pressed'), { timeout: 5_000 }).toBe('true')
     await expect.poll(async () => readFile(join(scaffold.harnessHome, 'profiles', 'scaffold', 'cordis.patch.yml'), 'utf8'), { timeout: 5_000 })
@@ -490,10 +430,10 @@ describe('web e2e: settings modal and General preferences', () => {
     await page.waitForSelector('[class*="frame"]', { timeout: 30_000 })
     acknowledgeReloadConnectionLoss(tripwire, warningStart)
     await openSettings(page, 'zh')
-    const restoredDialog = page.getByRole('dialog', { name: '\u8bbe\u7f6e' })
-    const systemCube = restoredDialog.getByRole('button', { name: '\u8ddf\u968f\u7cfb\u7edf' })
+    const restoredDialog = page.getByRole('dialog', { name: 'Settings' })
+    const systemCube = restoredDialog.getByRole('button', { name: 'System' })
     // The boot palette precedes the settings mirror's saved preference.
-    const restoredDarkCube = restoredDialog.getByRole('button', { name: '\u6df1\u8272' })
+    const restoredDarkCube = restoredDialog.getByRole('button', { name: 'Dark' })
     await expect.poll(() => restoredDarkCube.getAttribute('aria-pressed'), { timeout: 5_000 }).toBe('true')
     await selectTheme(systemCube, 'system')
     await expect.poll(() => systemCube.getAttribute('aria-pressed'), { timeout: 5_000 }).toBe('true')
@@ -544,9 +484,9 @@ describe('web e2e: settings modal and General preferences', () => {
     expectThemeColorSynchronized(light)
 
     await openSettings(page, 'zh')
-    const dialog = page.getByRole('dialog', { name: '\u8bbe\u7f6e' })
+    const dialog = page.getByRole('dialog', { name: 'Settings' })
     await dialog.waitFor({ timeout: 10_000 })
-    const darkCube = dialog.getByRole('button', { name: '\u6df1\u8272' })
+    const darkCube = dialog.getByRole('button', { name: 'Dark' })
     expect(await darkCube.getAttribute('aria-pressed')).toBe('false')
     await selectTheme(darkCube, 'dark')
     // The full cascade: pressed state, Host-backed preference, body attribute,
@@ -598,7 +538,7 @@ describe('web e2e: settings modal and General preferences', () => {
 
     // `system` follows the emulated OS scheme (dark stays dark, light clears).
     await openSettings(page, 'zh')
-    const systemCube = page.getByRole('dialog', { name: '\u8bbe\u7f6e' }).getByRole('button', { name: '\u8ddf\u968f\u7cfb\u7edf' })
+    const systemCube = page.getByRole('dialog', { name: 'Settings' }).getByRole('button', { name: 'System' })
     await selectTheme(systemCube, 'system')
     await expect.poll(() => systemCube.getAttribute('aria-pressed'), { timeout: 5_000 }).toBe('true')
     await expect.poll(async () => (await readState()).attr, { timeout: 5_000 }).toBe(false)
@@ -609,7 +549,7 @@ describe('web e2e: settings modal and General preferences', () => {
     expectThemeColorSynchronized(await readState())
     // Restore for the specs that follow: light preference beats the emulated
     // dark OS scheme, leaving the shared page in the light default.
-    await selectTheme(page.getByRole('dialog', { name: '\u8bbe\u7f6e' }).getByRole('button', { name: '\u6d45\u8272' }), 'light')
+    await selectTheme(page.getByRole('dialog', { name: 'Settings' }).getByRole('button', { name: 'Light' }), 'light')
     await expect.poll(async () => (await readState()).attr, { timeout: 5_000 }).toBe(false)
     expect((await readState()).faviconPaths).toEqual(['/favicon-dark.svg'])
     await page.emulateMedia({ colorScheme: 'light' })
@@ -623,7 +563,7 @@ describe('web e2e: settings modal and General preferences', () => {
     onTestFailed(() => saveFailureShot(page, 'web-e2e-settings-font-size'))
     onTestFinished(async () => {
       await page.keyboard.press('Escape')
-      await page.getByRole('dialog', { name: '\u8bbe\u7f6e', exact: true }).waitFor({ state: 'hidden' })
+      await page.getByRole('dialog', { name: 'Settings', exact: true }).waitFor({ state: 'hidden' })
     })
     const readFontSize = async (target: Page = page): Promise<string> => await target.evaluate(
       () => document.body.style.getPropertyValue('--dsh-content-font-size'),
@@ -654,17 +594,17 @@ describe('web e2e: settings modal and General preferences', () => {
       expect(envelope.result.ok).toBe(true)
       await expect.poll(async () => readFile(join(scaffold.harnessHome, 'profiles', 'scaffold', 'cordis.patch.yml'), 'utf8'), { timeout: 5_000 })
         .toContain(`fontSize: ${px}`)
-      await page.getByRole('dialog', { name: '\u8bbe\u7f6e' }).getByText(String(px), { exact: true }).waitFor({ timeout: 5_000 })
+      await page.getByRole('dialog', { name: 'Settings' }).getByText(String(px), { exact: true }).waitFor({ timeout: 5_000 })
       await expect.poll(readFontSize, { timeout: 5_000 }).toBe(`${px}px`)
     }
     expect(await readFontSize()).toBe('14px')
     expect(await readSecondaryFontSize()).toBe('13px')
     await openSettings(page, 'zh')
-    const dialog = page.getByRole('dialog', { name: '\u8bbe\u7f6e' })
+    const dialog = page.getByRole('dialog', { name: 'Settings' })
     await dialog.waitFor({ timeout: 10_000 })
     // The stepper reveals its arrows on hover; the up arrow steps 14 → 15 → 16.
     await dialog.getByText('14', { exact: true }).hover()
-    const increase = dialog.getByRole('button', { name: '\u589e\u5927\u5b57\u53f7' })
+    const increase = dialog.getByRole('button', { name: 'Increase font size' })
     await stepFontSize(increase, 15)
     // 15 is the piecewise boundary: the secondary tier holds at 13px (−2)
     // where the ≤14 branch would have given 14px (−1).
@@ -685,10 +625,10 @@ describe('web e2e: settings modal and General preferences', () => {
 
     // Restore the default for the specs that follow (and the dialog golden).
     await openSettings(page, 'zh')
-    const restored = page.getByRole('dialog', { name: '\u8bbe\u7f6e' })
+    const restored = page.getByRole('dialog', { name: 'Settings' })
     await restored.waitFor({ timeout: 10_000 })
     await restored.getByText('16', { exact: true }).hover()
-    const decrease = restored.getByRole('button', { name: '\u51cf\u5c0f\u5b57\u53f7' })
+    const decrease = restored.getByRole('button', { name: 'Decrease font size' })
     await stepFontSize(decrease, 15)
     await stepFontSize(decrease, 14)
     await page.keyboard.press('Escape')
@@ -699,7 +639,7 @@ describe('web e2e: settings modal and General preferences', () => {
     onTestFailed(() => saveFailureShot(page, 'web-e2e-settings-font-family'))
     onTestFinished(async () => {
       await page.keyboard.press('Escape')
-      await page.getByRole('dialog', { name: '\u8bbe\u7f6e', exact: true }).waitFor({ state: 'hidden' })
+      await page.getByRole('dialog', { name: 'Settings', exact: true }).waitFor({ state: 'hidden' })
     })
     // Computed font-family lists: body text, code, and the two built-in stacks.
     const readFonts = async (): Promise<Record<'text' | 'code' | 'textStack' | 'codeStack', string>> => await page.evaluate(() => {
@@ -720,7 +660,7 @@ describe('web e2e: settings modal and General preferences', () => {
     })
     const patchFile = join(scaffold.harnessHome, 'profiles', 'scaffold', 'cordis.patch.yml')
     const commit = async (name: string, value: string): Promise<void> => {
-      const field = page.getByRole('dialog', { name: '\u8bbe\u7f6e' }).getByRole('textbox', { name, exact: true })
+      const field = page.getByRole('dialog', { name: 'Settings' }).getByRole('textbox', { name, exact: true })
       await field.fill(value)
       await field.press('Enter')
     }
@@ -729,17 +669,17 @@ describe('web e2e: settings modal and General preferences', () => {
     expect(defaults.text.startsWith(textStack)).toBe(true)
     // The font rows expand from the font-size row and start collapsed on every settings open.
     const expandFonts = async (): Promise<void> => {
-      const dialog = page.getByRole('dialog', { name: '\u8bbe\u7f6e' })
+      const dialog = page.getByRole('dialog', { name: 'Settings' })
       await dialog.waitFor({ timeout: 10_000 })
-      const toggle = dialog.getByRole('button', { name: '\u66f4\u591a\u5b57\u4f53\u8bbe\u7f6e', exact: true })
+      const toggle = dialog.getByRole('button', { name: 'More font settings', exact: true })
       expect(await toggle.getAttribute('aria-expanded')).toBe('false')
-      expect(await dialog.getByRole('textbox', { name: '\u4ee3\u7801\u5b57\u4f53', exact: true }).count()).toBe(0)
+      expect(await dialog.getByRole('textbox', { name: 'Code font', exact: true }).count()).toBe(0)
       await toggle.click()
-      await dialog.getByRole('textbox', { name: '\u4ee3\u7801\u5b57\u4f53', exact: true }).waitFor()
+      await dialog.getByRole('textbox', { name: 'Code font', exact: true }).waitFor()
     }
     await openSettings(page, 'zh')
     await expandFonts()
-    await commit('\u4ee3\u7801\u5b57\u4f53', 'Courier New, monospace')
+    await commit('Code font', 'Courier New, monospace')
     await expect.poll(async () => readFile(patchFile, 'utf8'), { timeout: 5_000 }).toContain('codeFontFamily')
     await expect.poll(readFonts, { timeout: 5_000 }).toEqual({ ...defaults, code: `"Courier New", monospace, ${codeStack}` })
     // The code size moves the code-block token independently of the content size.
@@ -752,11 +692,11 @@ describe('web e2e: settings modal and General preferences', () => {
       return size
     })
     expect(await readCodeSize()).toBe('11px')
-    const codeSize = page.getByRole('dialog', { name: '\u8bbe\u7f6e' }).getByRole('button', { name: '\u589e\u5927\u4ee3\u7801\u5b57\u53f7', exact: true })
+    const codeSize = page.getByRole('dialog', { name: 'Settings' }).getByRole('button', { name: 'Increase code font size', exact: true })
     await codeSize.click()
     await expect.poll(readCodeSize, { timeout: 5_000 }).toBe('12px')
     await expect.poll(async () => readFile(patchFile, 'utf8'), { timeout: 5_000 }).toContain('codeFontSize: 12')
-    await commit('\u6b63\u6587\u5b57\u4f53', 'Georgia')
+    await commit('Text font', 'Georgia')
     await expect.poll(readFonts, { timeout: 5_000 }).toEqual({ ...defaults, text: `Georgia, ${textStack}`, code: `"Courier New", monospace, ${codeStack}` })
     // The snapshot updates optimistically; reload only after the Host has persisted both lists.
     await expect.poll(async () => readFile(patchFile, 'utf8'), { timeout: 5_000 }).toContain('Georgia')
@@ -771,12 +711,12 @@ describe('web e2e: settings modal and General preferences', () => {
 
     // Clearing each field restores the built-in stacks for the specs that follow.
     await openSettings(page, 'zh')
-    const reloaded = page.getByRole('dialog', { name: '\u8bbe\u7f6e' })
+    const reloaded = page.getByRole('dialog', { name: 'Settings' })
     await expandFonts()
-    expect(await reloaded.getByRole('textbox', { name: '\u4ee3\u7801\u5b57\u4f53', exact: true }).inputValue()).toBe('"Courier New", monospace')
-    await commit('\u6b63\u6587\u5b57\u4f53', '')
-    await commit('\u4ee3\u7801\u5b57\u4f53', '')
-    await reloaded.getByRole('button', { name: '\u51cf\u5c0f\u4ee3\u7801\u5b57\u53f7', exact: true }).click()
+    expect(await reloaded.getByRole('textbox', { name: 'Code font', exact: true }).inputValue()).toBe('"Courier New", monospace')
+    await commit('Text font', '')
+    await commit('Code font', '')
+    await reloaded.getByRole('button', { name: 'Decrease code font size', exact: true }).click()
     await expect.poll(readFonts, { timeout: 5_000 }).toEqual(defaults)
     await expect.poll(readCodeSize, { timeout: 5_000 }).toBe('11px')
     await expect.poll(async () => readFile(patchFile, 'utf8'), { timeout: 5_000 }).toContain('codeFontSize: 11')
@@ -786,15 +726,15 @@ describe('web e2e: settings modal and General preferences', () => {
   }, 90_000)
 
   it.each([
-    ['compact', '\u7b80\u6d01'], ['standard', '\u6807\u51c6'], ['verbose', '\u5b8c\u5168\u5c55\u5f00'],
+    ['compact', 'Compact'], ['standard', 'Standard'], ['verbose', 'Verbose'],
   ] as const)('persists the %s work-details mode across reload', async (mode, label) => {
     onTestFailed(() => saveFailureShot(page, 'web-e2e-settings-transcript-view'))
     await openSettings(page, 'zh')
-    const dialog = page.getByRole('dialog', { name: '\u8bbe\u7f6e' })
+    const dialog = page.getByRole('dialog', { name: 'Settings' })
     await dialog.waitFor({ timeout: 10_000 })
-    await dialog.getByText('\u5de5\u4f5c\u6b65\u9aa4\u5c55\u793a', { exact: true }).waitFor({ timeout: 10_000 })
-    const details = dialog.getByText('\u5de5\u4f5c\u6b65\u9aa4\u5c55\u793a', { exact: true }).locator('../..')
-    await details.getByRole('button', { name: '\u8be6\u7ec6', exact: true }).click()
+    await dialog.getByText('Work details', { exact: true }).waitFor({ timeout: 10_000 })
+    const details = dialog.getByText('Work details', { exact: true }).locator('../..')
+    await details.getByRole('button', { name: 'Detailed', exact: true }).click()
     await page.getByRole('menuitem', { name: label, exact: true }).click()
     await details.getByRole('button', { name: label, exact: true }).waitFor({ timeout: 10_000 })
     await expect.poll(async () => readFile(join(scaffold.harnessHome, 'profiles', 'scaffold', 'cordis.patch.yml'), 'utf8'), { timeout: 5_000 })
@@ -806,13 +746,13 @@ describe('web e2e: settings modal and General preferences', () => {
     await page.waitForSelector('[class*="frame"]', { timeout: 30_000 })
     acknowledgeReloadConnectionLoss(tripwire, warningStart)
     await openSettings(page, 'zh')
-    const reloaded = page.getByRole('dialog', { name: '\u8bbe\u7f6e' })
-    const restoredDetails = reloaded.getByText('\u5de5\u4f5c\u6b65\u9aa4\u5c55\u793a', { exact: true }).locator('../..')
+    const reloaded = page.getByRole('dialog', { name: 'Settings' })
+    const restoredDetails = reloaded.getByText('Work details', { exact: true }).locator('../..')
     await restoredDetails.getByRole('button', { name: label, exact: true }).waitFor({ timeout: 10_000 })
 
     await restoredDetails.getByRole('button', { name: label, exact: true }).click()
-    await page.getByRole('menuitem', { name: '\u8be6\u7ec6', exact: true }).click()
-    await restoredDetails.getByRole('button', { name: '\u8be6\u7ec6', exact: true }).waitFor({ timeout: 10_000 })
+    await page.getByRole('menuitem', { name: 'Detailed', exact: true }).click()
+    await restoredDetails.getByRole('button', { name: 'Detailed', exact: true }).waitFor({ timeout: 10_000 })
     await expect.poll(async () => readFile(join(scaffold.harnessHome, 'profiles', 'scaffold', 'cordis.patch.yml'), 'utf8'), { timeout: 5_000 })
       .toContain('transcriptView: detailed')
     await page.keyboard.press('Escape')
@@ -822,7 +762,7 @@ describe('web e2e: settings modal and General preferences', () => {
   it('persists the busy-state Enter behavior across reload and a distinct port', async () => {
     onTestFailed(() => saveFailureShot(page, 'web-e2e-settings-enter-behavior'))
     await openSettings(page, 'zh')
-    const dialog = page.getByRole('dialog', { name: '\u8bbe\u7f6e' })
+    const dialog = page.getByRole('dialog', { name: 'Settings' })
     await dialog.waitFor({ timeout: 10_000 })
     await dialog.getByRole('button', { name: '\u6392\u961f\u53d1\u9001' }).click()
     await page.getByRole('menuitem', { name: '\u63d2\u8bdd\u53d1\u9001' }).click()
@@ -837,7 +777,7 @@ describe('web e2e: settings modal and General preferences', () => {
     await page.waitForSelector('[class*="frame"]', { timeout: 30_000 })
     acknowledgeReloadConnectionLoss(tripwire, warningStart)
     await openSettings(page, 'zh')
-    const reloaded = page.getByRole('dialog', { name: '\u8bbe\u7f6e' })
+    const reloaded = page.getByRole('dialog', { name: 'Settings' })
     await reloaded.getByRole('button', { name: '\u63d2\u8bdd\u53d1\u9001' }).waitFor({ timeout: 10_000 })
 
     const second = await launchWebScaffold({ developerTools: false, harnessHome: scaffold.harnessHome })
@@ -848,7 +788,7 @@ describe('web e2e: settings modal and General preferences', () => {
       await secondPage.goto(second.authenticatedUrl, { waitUntil: 'load' })
       await secondPage.waitForSelector('[class*="frame"]', { timeout: 30_000 })
       await openSettings(secondPage, 'zh')
-      await secondPage.getByRole('dialog', { name: '\u8bbe\u7f6e' })
+      await secondPage.getByRole('dialog', { name: 'Settings' })
         .getByRole('button', { name: '\u63d2\u8bdd\u53d1\u9001' }).waitFor({ timeout: 10_000 })
       expect(await secondPage.evaluate(() => localStorage.getItem('dsh.conversation.busyEnter'))).toBeNull()
       expect(secondTripwire.pageErrors).toEqual([])
@@ -871,7 +811,7 @@ describe('web e2e: settings modal and General preferences', () => {
   it('persists the settings language across reload and a distinct port', async () => {
     onTestFailed(() => saveFailureShot(page, 'web-e2e-settings-language'))
     await openSettings(page, 'zh')
-    const zhDialog = page.getByRole('dialog', { name: '\u8bbe\u7f6e' })
+    const zhDialog = page.getByRole('dialog', { name: 'Settings' })
     await zhDialog.waitFor({ timeout: 10_000 })
     // The document language follows the active locale in the assembled app, not
     // only on a directly-mounted plugin. This is a zh browser, so the served
@@ -928,7 +868,7 @@ describe('web e2e: settings modal and General preferences', () => {
     await openSettings(page, 'en')
     await page.getByRole('dialog', { name: 'Settings' }).getByRole('button', { name: 'English' }).click()
     await page.getByRole('menuitem', { name: '\u4e2d\u6587' }).click()
-    await page.getByRole('dialog', { name: '\u8bbe\u7f6e' }).waitFor({ timeout: 10_000 })
+    await page.getByRole('dialog', { name: 'Settings' }).waitFor({ timeout: 10_000 })
     expect(await page.evaluate(() => localStorage.getItem('dsh.locale'))).toBeNull()
     await expect.poll(async () => readFile(join(scaffold.harnessHome, 'profiles', 'scaffold', 'cordis.patch.yml'), 'utf8'), { timeout: 5_000 })
       .toContain('preference: zh')
@@ -953,17 +893,12 @@ describe('web e2e: settings modal and General preferences', () => {
       const dialog = enPage.getByRole('dialog', { name: 'Settings' })
       await dialog.waitFor({ timeout: 10_000 })
       await dialog.getByRole('button', { name: 'English' }).waitFor({ timeout: 10_000 })
-      // The plugin list resolves shipped preset names through the en
-      // dictionaries instead of echoing the preset declarations' Chinese metadata.
-      await dialog.getByRole('button', { name: 'Built-in plugins', exact: true }).click()
-      const presetSwitcher = dialog.getByRole('button', { name: 'Choose the agent preset to inspect' })
-      await presetSwitcher.waitFor({ timeout: 10_000 })
-      expect(await presetSwitcher.textContent()).toBe('Standard mode (default)')
-      // The plugin manager speaks the en dictionary too: its sidebar entry
-      // and the unavailable notice a scaffold without a profile runtime shows.
-      await enPage.keyboard.press('Escape')
+      // The plugin manager speaks the en dictionary too: its Settings entry
+      // leaves Settings for the Plugins page, whose header and the sidebar entry are English.
+      await dialog.getByRole('button', { name: 'Plugins', exact: true }).click()
       await expect.poll(() => enPage.getByRole('dialog', { name: 'Settings' }).count(), { timeout: 5_000 }).toBe(0)
-      await enPage.getByRole('navigation', { name: 'Global panels' }).getByRole('button', { name: 'Plugins', exact: true }).click()
+      await expect.poll(() => enPage.getByRole('navigation', { name: 'Global panels' })
+        .getByRole('button', { name: 'Plugins', exact: true }).getAttribute('aria-current'), { timeout: 10_000 }).toBe('page')
       await enPage.getByRole('button', { name: 'Add plugin', exact: true })
         .waitFor({ timeout: 10_000 })
       // This page has no closing inventory spec to sweep its console, so the
@@ -1042,8 +977,6 @@ describe('web e2e: settings modal and General preferences', () => {
       'dialog.expected.md',
       'collapse-timing-en.expected.md',
       'collapse-timing-zh.expected.md',
-      'plugin-instances.expected.md',
-      'plugins.expected.md',
     ])
   })
 })
@@ -1069,9 +1002,9 @@ describe('web e2e: Host-backed collapse timing preference', () => {
   it.each([
     {
       locale: 'zh', browserLocale: ZH_BROWSER_LOCALE, theme: 'dark',
-      settings: '\u8bbe\u7f6e', close: '\u5173\u95ed', details: '\u5de5\u4f5c\u6b65\u9aa4\u5c55\u793a', compact: '\u7b80\u6d01', detailed: '\u8be6\u7ec6',
-      title: '\u5de5\u4f5c\u6b65\u9aa4\u6536\u8d77\u65f6\u673a', completion: '\u56de\u7b54\u7ed3\u675f\u540e', nextInput: '\u4e0b\u6b21\u6709\u65b0\u6d88\u606f\u65f6',
-      description: '\u9009\u62e9\u4f55\u65f6\u81ea\u52a8\u6536\u8d77\u5de5\u4f5c\u6b65\u9aa4',
+      settings: 'Settings', close: '\u5173\u95ed', details: 'Work details', compact: 'Compact', detailed: 'Detailed',
+      title: 'When to Collapse Work Details', completion: 'On completion', nextInput: 'On next message',
+      description: 'Choose when to automatically collapse work details',
     },
     {
       locale: 'en', browserLocale: 'en-US', theme: 'light',

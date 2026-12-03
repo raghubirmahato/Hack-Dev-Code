@@ -1,7 +1,7 @@
 {
   "name": "@hackdevcode/dsh-client-locale",
   "description": "Locale plugin: Host-backed preference, extensible language catalog, browser fallback, and typed built-in dictionaries",
-  "version": "0.2.2-rc.3",
+  "version": "0.2.3-alpha.3",
   "publishConfig": {
     "access": "public"
   },
@@ -52,7 +52,7 @@
     "@hackdevcode/dsh-client-ui-settings": "workspace:*",
     "@hackdevcode/dsh-client-ui-slots": "workspace:*",
     "@hackdevcode/dsh-package-manifest": "workspace:*",
-    "react": "^18.2.0",
+    "react": "^19.3.1",
     "@hackdevcode/dsh-client-connection": "workspace:*",
     "@hackdevcode/dsh-settings": "workspace:*"
   },

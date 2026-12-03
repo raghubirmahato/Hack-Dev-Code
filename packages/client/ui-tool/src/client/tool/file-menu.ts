@@ -1,7 +1,7 @@
 /** Tool-owned path resolution supplied by the existing toolview registration. */
 import type { Context } from '@hackdevcode/cordis'
 import type { SessionId } from '@hackdevcode/dsh-session/types'
-import type {} from '@hackdevcode/dsh-api-session-controller/client'
+import { sessionDirectory } from '@hackdevcode/dsh-api-session-controller/client/directories'
 import { resolveWorkspacePath } from '@hackdevcode/dsh-util-workspace-path'
 
 /** File paths are resolved when a gesture begins, not when the Slot is mounted. */
@@ -17,10 +17,6 @@ export interface ToolFileInjected {
  */
 export function toolFileInject(ctx: Context): (sessionId: SessionId) => ToolFileInjected {
   return sessionId => ({
-    resolveFilePath: (path) => {
-      const cwd = ctx.sessions.list.getSnapshot().byId[sessionId]?.cwd
-      const current = ctx.sessions.binding(sessionId)?.session.projections.faceOf('workingDirectory').getSnapshot() as string | null | undefined
-      return resolveWorkspacePath(current ?? cwd, path)
-    },
+    resolveFilePath: path => resolveWorkspacePath(sessionDirectory(ctx.sessions, sessionId), path),
   })
 }

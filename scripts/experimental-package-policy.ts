@@ -6,9 +6,16 @@
  * experimental name only through this map.
  */
 export const EXPERIMENTAL_PACKAGE_NAME_EXCEPTIONS: Readonly<Record<string, string>> = {
+  'packages/experimental/environment-local': '@hackdevcode/dsh-environment-local',
+  'packages/experimental/environment-ssh-config': '@hackdevcode/dsh-environment-ssh-config',
+  'packages/experimental/environment': '@hackdevcode/dsh-environment',
+  'packages/experimental/environment-ssh': '@hackdevcode/dsh-environment-ssh',
   'packages/experimental/cua-mcp': '@hackdevcode/dsh-cua-mcp',
   'packages/experimental/cua-windows': '@hackdevcode/dsh-cua-windows',
   'packages/experimental/timeline': '@hackdevcode/dsh-timeline',
+  'packages/experimental/frame-forwarding': '@hackdevcode/dsh-frame-forwarding',
+  'packages/experimental/client-ui-office-frame-forwarding': '@hackdevcode/dsh-client-ui-office-frame-forwarding',
+  'packages/experimental/office-frame-forwarding-bundle': '@hackdevcode/dsh-office-frame-forwarding-bundle',
   'packages/experimental/tool-session-query': '@hackdevcode/dsh-tool-session-query',
   'packages/experimental/session-title-all-prompts-llm': '@hackdevcode/dsh-session-title-all-prompts-llm',
   'packages/experimental/tool-terminal': '@hackdevcode/dsh-tool-terminal',
@@ -20,14 +27,18 @@ export const EXPERIMENTAL_PACKAGE_NAME_EXCEPTIONS: Readonly<Record<string, strin
   'packages/experimental/hooks-codex': '@hackdevcode/dsh-hooks-codex',
   'packages/experimental/webhook': '@hackdevcode/dsh-webhook',
   'packages/experimental/webhook-github': '@hackdevcode/dsh-webhook-github',
-  'packages/experimental/action-cards': '@hackdevcode/dsh-action-cards',
-  'packages/experimental/client-ui-action-cards': '@hackdevcode/dsh-client-ui-action-cards',
-  'packages/experimental/creation-recommendations': '@hackdevcode/dsh-creation-recommendations',
-  'packages/experimental/client-ui-creation-recommendations': '@hackdevcode/dsh-client-ui-creation-recommendations',
-  'packages/experimental/plugin-recommendations': '@hackdevcode/dsh-plugin-recommendations',
-  'packages/experimental/client-ui-plugin-recommendations': '@hackdevcode/dsh-client-ui-plugin-recommendations',
-  'packages/experimental/personalized-recommendations': '@hackdevcode/dsh-personalized-recommendations',
+  'packages/experimental/forge-gitlab': '@hackdevcode/dsh-forge-gitlab',
   'packages/experimental/deepseek-chat-import': '@hackdevcode/dsh-deepseek-chat-import',
+  'packages/experimental/speech-to-text-deepseek': '@hackdevcode/dsh-speech-to-text-deepseek',
+  'packages/experimental/sandbox-policy-git': '@hackdevcode/dsh-sandbox-policy-git',
+  'packages/experimental/client-ui-connectors': '@hackdevcode/dsh-client-ui-connectors',
+  'packages/experimental/text-to-speech': '@hackdevcode/dsh-text-to-speech',
+  'packages/experimental/text-to-speech-deepseek': '@hackdevcode/dsh-text-to-speech-deepseek',
+  'packages/experimental/read-aloud': '@hackdevcode/dsh-read-aloud',
+  'packages/experimental/client-ui-read-aloud': '@hackdevcode/dsh-client-ui-read-aloud',
+  'packages/experimental/read-aloud-bundle': '@hackdevcode/dsh-read-aloud-bundle',
+  'packages/experimental/client-ui-sidechat': '@hackdevcode/dsh-client-ui-sidechat',
+  'packages/experimental/llm-mock': '@hackdevcode/dsh-llm-mock',
 } satisfies Record<`packages/experimental/${string}`, `@hackdevcode/dsh-${string}`>
 
 /** Legacy npm namespace, allowed only in `LEGACY_PREFIXED_EXPERIMENTAL_PACKAGE_DIRECTORIES`. */

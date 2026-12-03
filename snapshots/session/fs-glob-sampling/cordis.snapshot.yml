@@ -69,6 +69,10 @@
   name: '@hackdevcode/dsh-tool-skill'
   disabled: true
 
+- id: upstream-skills
+  name: '@hackdevcode/dsh-upstream-skills'
+  disabled: true
+
 - id: tool-fs-search
   name: '@hackdevcode/dsh-tool-fs-search'
   config:

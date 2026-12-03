@@ -10,6 +10,7 @@ import { createUserMessage, HarnessError } from '@hackdevcode/dsh-llm'
 import type { SessionId } from '@hackdevcode/dsh-session'
 import SubagentRuntime from '@hackdevcode/dsh-subagent'
 import { renderContextSnapshot } from '@hackdevcode/dsh-system-prompt'
+import { projectToolSchema } from '@hackdevcode/dsh-tools'
 import * as control from '../src/index.ts'
 
 const contexts: Context[] = []
@@ -60,7 +61,7 @@ describe('wait_agent', () => {
     expect(renderContextSnapshot(assembled)).toContain('You are the root agent. Your name is "lead".')
     expect(renderContextSnapshot(assembled)).not.toContain('You are a subagent delegated by agent')
     expect(ctx.tools.get('wait_agent', agent)).toBeDefined()
-    expect(JSON.stringify(ctx.tools.schemas(agent))).not.toMatch(/\b(?:Team|teammate|Lead)\b/)
+    expect(JSON.stringify(ctx.tools.getAll(agent).map(tool => projectToolSchema(tool, true)))).not.toMatch(/\b(?:Team|teammate|Lead)\b/)
   })
 
   it('is available without Team mode and leaves pending input for normal admission', async () => {

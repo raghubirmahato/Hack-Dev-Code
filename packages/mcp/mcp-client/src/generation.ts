@@ -1,6 +1,6 @@
 /** One transport lifetime, including pending work and confirmed closure. */
 
-import type { Client, OAuthClientProvider, Transport } from '@modelcontextprotocol/client'
+import type { AuthProvider, Client, FetchLike, OAuthClientProvider, Transport } from '@modelcontextprotocol/client'
 import { withDeadline } from './deadline.ts'
 import { McpLocalError } from './diagnostic.ts'
 import { createTransport } from './transport.ts'
@@ -28,12 +28,20 @@ export class McpGeneration {
    * Connect within the caller's remaining startup or probe budget.
    * @param config - resolved transport configuration.
    * @param timeoutMs - remaining operation budget; undefined leaves the SDK default.
-   * @param authProvider - OAuth sign-in for a Streamable HTTP server that asks for one.
+   * @param fetch - optional OAuth request wrapper bound to the active grant.
+   * @param authProvider - optional passive OAuth callbacks, tracked through actual settlement.
+   * @param oauthClient - an OAuth sign-in kept outside the server's own grants, used when no grant applies.
    * @returns completion of negotiation, or cancellation/deadline rejection.
    */
-  connect(config: Config, timeoutMs: number | undefined, authProvider?: OAuthClientProvider): Promise<void> {
+  connect(
+    config: Config, timeoutMs: number | undefined, fetch?: FetchLike, authProvider?: Required<AuthProvider>,
+    oauthClient?: OAuthClientProvider,
+  ): Promise<void> {
     this.lifetime.signal.throwIfAborted()
-    const transport = this.transport = createTransport(config, authProvider)
+    const transport = this.transport = createTransport(config, fetch, authProvider === undefined ? oauthClient : {
+      token: () => this.run(() => authProvider.token()),
+      onUnauthorized: context => this.run(() => authProvider.onUnauthorized(context)),
+    })
     const close = transport.close.bind(transport)
     let closing: Promise<void> | undefined
     transport.close = () => closing ??= close()
@@ -86,14 +94,15 @@ export class McpGeneration {
 
   /**
    * Cancel callers, close the transport, and await owned work within the cleanup budget.
+   * @param reason - error that cancelled callers receive; the first close decides it.
    * @returns the shared cleanup result, distinguishing transport closure from cleanup failure.
    */
-  close(): Promise<McpCloseResult> {
-    return this.closing ??= this.finish()
+  close(reason: Error = new McpLocalError('MCP connection closed', 'MCP_CONNECTION_CLOSED')): Promise<McpCloseResult> {
+    return this.closing ??= this.finish(reason)
   }
 
-  private async finish(): Promise<McpCloseResult> {
-    this.lifetime.abort(new McpLocalError('MCP connection closed', 'MCP_CONNECTION_CLOSED'))
+  private async finish(reason: Error): Promise<McpCloseResult> {
+    this.lifetime.abort(reason)
     let cleanupError: string | undefined
     const work = async (): Promise<void> => {
       try {

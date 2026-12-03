@@ -428,14 +428,20 @@ export interface FixtureViewerGrant {
  * only the write answers; the read rows keep the scripted snapshot shaped like the real one.
  */
 const FIXTURE_SESSION_READS = [
-  'commands/list', 'goals/get', 'session/attachment', 'session/control', 'session/follow', 'session/list',
-  'session/page', 'session/projections', 'skills/list', 'workspace/follow',
+  'commands/list', 'fileReferences/list', 'goals/get', 'goals/edit',
+  'goals/clear', 'goals/complete', 'goals/create', 'goals/pause', 'goals/resume', 'job/list', 'job/follow',
+  'session/attachment', 'session/control', 'session/follow', 'session/list',
+  'session/page', 'session/projections', 'sessionReferenceResolver/candidates', 'skills/list',
+  'userQuestions/answer', 'userQuestions/attachWait', 'workspace/follow',
 ] as const
 
 /** Endpoint actions the owner's share policy allows a reader on the global resource. */
 const FIXTURE_GLOBAL_READS = [
   'commands/list', 'llm/listConfigurableProviders', 'llm/listProviders',
-  'session/canOpenWorkspacePath', 'session/control', 'session/list', 'session/modelCatalog', 'workspace/follow',
+  'productAnalytics/enabled', 'productAnalytics/report', 'productAnalytics/watchPolicy',
+  'speech/cancelPreparation', 'speech/catalog', 'speech/follow', 'speech/prepare', 'speech/transcribe',
+  'session/canOpenWorkspacePath', 'session/control', 'session/list', 'session/modelCatalog', 'pluginEvents/follow',
+  'workspace/follow',
 ] as const
 
 type FixtureControlFrame =
@@ -665,7 +671,7 @@ const TERMINAL_OUTPUT_FIXTURE = [
  */
 const SEARCH_MATCHES_FIXTURE: { path: string; matches: { lineNumber: number; line: string }[] }[] = [
   {
-    path: 'packages/client/ui-primitives/src/SearchBlock.tsx',
+    path: 'packages/client/ui-primitives/src/client/SearchBlock.tsx',
     matches: [
       { lineNumber: 16, line: 'export const DEFAULT_SEARCH_MAX_LINES = 16' },
       { lineNumber: 138, line: 'export function SearchBlock(props: SearchBlockProps) {' },
@@ -700,8 +706,8 @@ const SEARCH_MATCHES_TEXT = [
 ].join('\n')
 
 const SEARCH_PATHS_FIXTURE = [
-  'packages/client/ui-primitives/src/SearchBlock.tsx',
-  'packages/client/ui-primitives/src/SearchBlock.module.css',
+  'packages/client/ui-primitives/src/client/SearchBlock.tsx',
+  'packages/client/ui-primitives/src/client/SearchBlock.module.css',
   'packages/client/ui-tool/src/client/tool/models/search-card-model.ts',
   'packages/client/ui-tool/src/client/tool/toolviews/search-row.tsx',
   'packages/client/ui-tool/tests/search-card.client.spec.tsx',
@@ -728,7 +734,7 @@ const READ_SAMPLE_SOURCE = [
   'const marker = "fixture read sample"',
 ]
 const READ_SAMPLE_LINES = READ_SAMPLE_SOURCE.map((text, index) => ({ number: READ_SAMPLE_FIRST_LINE + index, text }))
-const READ_SAMPLE_PATH = 'packages/client/ui-primitives/src/ReadBlock.tsx'
+const READ_SAMPLE_PATH = 'packages/client/ui-primitives/src/client/ReadBlock.tsx'
 const READ_SAMPLE_TOTAL = 180
 const READ_SAMPLE_LAST_LINE = READ_SAMPLE_FIRST_LINE + READ_SAMPLE_SOURCE.length - 1
 const READ_SAMPLE_TEXT = [
@@ -1951,8 +1957,6 @@ export interface FixtureOptions {
   dropSessionCreateResponse?: boolean
   /** Order of the two successful create frames. */
   createFrameOrder?: 'session-first' | 'workspace-first'
-  /** Announce one Agent write to `notes/demo.txt` shortly after a `workspaceFiles/changes` stream opens. */
-  fileChanges?: boolean
   /**
    * Present a fork as the reading viewer's own branch of the shared Session: the child carries the
    * branch facts a Host publishes for a viewer's fork, so the client exercises the deployed shape.
@@ -1971,16 +1975,6 @@ export interface FixtureOptions {
   /** Have one fixture turn declare workspace files for the Host desktop, as the `present` tool does. */
   presented?: boolean
 }
-
-/** File observation payload, mirrored so this Client fixture names no Host package. */
-type FixtureWorkspaceFileChange =
-  | { readonly absolutePath: string; readonly version: string }
-  | { readonly absolutePath: string; readonly absent: true }
-
-/** Host subscription acknowledgement followed by file observations. */
-type FixtureWorkspaceFileWatchFrame =
-  | { readonly kind: 'ready' }
-  | { readonly kind: 'change'; readonly change: FixtureWorkspaceFileChange }
 
 /** Inbox pump shared by both stream generators (FrameQueue pattern: ONE abort listener hung
  *  outside the loop — a per-iteration {once:true} listener never fires for non-final rounds and
@@ -3885,27 +3879,6 @@ function createFixtureWorld(options: FixtureOptions): FixtureWorld {
     }
   }
 
-  async function* openWorkspaceFileChanges(signal: AbortSignal): AsyncGenerator<FixtureWorkspaceFileWatchFrame> {
-    signal.throwIfAborted()
-    const conn = new FxInbox<FixtureWorkspaceFileWatchFrame>()
-    const breakNow = (): void => { conn.breakNow() }
-    streamBreakers.add(breakNow)
-    // Opt-in only: an unprompted frame would age every preview of demo.txt
-    // into its changed state on a timer the assembled snapshots cannot see.
-    const announce = options.fileChanges
-      ? setTimeout(() => {
-        conn.push({ kind: 'change', change: { absolutePath: `${WORKSPACE_FILES_ROOT}/notes/demo.txt`, version: 'fx-demo-v2' } })
-      }, 1000)
-      : undefined
-    try {
-      yield { kind: 'ready' }
-      yield* conn.drain(signal)
-    } finally {
-      if (announce !== undefined) clearTimeout(announce)
-      streamBreakers.delete(breakNow)
-    }
-  }
-
   async function* openRemoteEvents(
     signal: AbortSignal,
   ): AsyncGenerator<FixtureRemoteEventReadyFrame | FixtureRemoteEventFrame> {
@@ -4287,15 +4260,6 @@ function createFixtureWorld(options: FixtureOptions): FixtureWorld {
         case 'session/openWorkspacePath': {
           return sessionOk({ opened: true as const })
         }
-        case 'workspaceFiles/read': {
-          return Promise.resolve(workspaceFileRemotes.read(args.path ?? '', args.range ?? {}))
-        }
-        case 'workspaceFiles/stat': {
-          return Promise.resolve(workspaceFileRemotes.stat(args.path ?? ''))
-        }
-        case 'workspaceFiles/list': {
-          return Promise.resolve(workspaceFileRemotes.list(args.path ?? ''))
-        }
         case 'session/canOpenWorkspacePath': return Promise.resolve({ ok: true, value: true })
         case 'session/modelCatalog': return Promise.resolve({
           ok: true,
@@ -4403,7 +4367,6 @@ function createFixtureWorld(options: FixtureOptions): FixtureWorld {
         case 'remoteAccess/follow': return openAccess(signal)
         case 'session/follow': return openFollow(args.request as FixtureFollowRequest, signal)
         case 'workspace/follow': return openWorkspace(signal)
-        case 'workspaceFiles/changes': return openWorkspaceFileChanges(signal)
         default:
           throw new Error(`fixture connection stream endpoint ${JSON.stringify(endpoint)} is unavailable`)
       }
@@ -4457,7 +4420,6 @@ function fixtureOptionsFromLocation(): FixtureOptions {
     failWorkspaceAttach: query.get('fixtureAttach') === 'fail',
     dropSessionCreateResponse: query.get('fixtureSessionCreate') === 'drop-response',
     createFrameOrder: query.get('fixtureFrames') === 'workspace-first' ? 'workspace-first' : 'session-first',
-    fileChanges: query.get('fixtureFileChanges') === 'demo',
     presented: query.get('fixturePresented') === '1',
     viewerFork: query.get('fixtureFork') === 'viewer' || query.get('fixtureFork') === 'refused'
       || query.get('fixtureFork') === 'running',

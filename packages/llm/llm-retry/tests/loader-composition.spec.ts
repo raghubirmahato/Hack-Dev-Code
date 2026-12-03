@@ -1,4 +1,4 @@
-import * as NativeToolExecutor from '@hackdevcode/dsh-tool-executor-native'
+import * as NativeToolRegistry from '@hackdevcode/dsh-tool-registry-native'
 import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -67,7 +67,7 @@ async function loadYaml(lines: readonly string[]): Promise<Context> {
 
     ['@hackdevcode/dsh-system-prompt', SystemPrompt],
     ['@hackdevcode/dsh-tools', ToolRuntime],
-    ['@hackdevcode/dsh-tool-executor-native', NativeToolExecutor],
+    ['@hackdevcode/dsh-tool-registry-native', NativeToolRegistry],
     ['@hackdevcode/dsh-agent', AgentRegistry],
     ['@hackdevcode/dsh-llm-retry', retry],
     ['@hackdevcode/dsh-agent-loop', AgentLoop],
@@ -98,7 +98,7 @@ describe('real Loader composition', () => {
       "- name: '@hackdevcode/dsh-session-projection'",
       "- name: '@hackdevcode/dsh-system-prompt'",
       "- name: '@hackdevcode/dsh-tools'",
-      "- name: '@hackdevcode/dsh-tool-executor-native'",
+      "- name: '@hackdevcode/dsh-tool-registry-native'",
       "- name: '@hackdevcode/dsh-agent'",
       "- name: '@hackdevcode/dsh-llm-retry'",
       "- name: '@hackdevcode/dsh-agent-loop'",

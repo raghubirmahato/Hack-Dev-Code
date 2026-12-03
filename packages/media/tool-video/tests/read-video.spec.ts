@@ -15,7 +15,8 @@ import { LlmAdapter, LlmRuntime, type ToolCallId } from '@hackdevcode/dsh-llm'
 import type { GenerateOptions, LlmModelInfo, LlmResolvedModelInfo, StreamChunk } from '@hackdevcode/dsh-llm'
 import { provideWorkingDirectoryFixture } from '@hackdevcode/dsh-agent-loop-testkit'
 import SystemPrompt from '@hackdevcode/dsh-system-prompt'
-import * as NativeToolExecutor from '@hackdevcode/dsh-tool-executor-native'
+import SessionProjectionRegistry from '@hackdevcode/dsh-session-projection'
+import * as NativeToolRegistry from '@hackdevcode/dsh-tool-registry-native'
 import { executeToolFixture } from '@hackdevcode/dsh-tool-testkit'
 import ToolRuntime from '@hackdevcode/dsh-tools'
 import * as ToolVideo from '../src/index.ts'
@@ -57,9 +58,10 @@ async function setup(config: Partial<ToolVideo.Config> = {}, store: { maxImagesP
   const ctx = new Context()
   onTestFinished(async () => { await ctx.fiber.dispose() })
   provideWorkingDirectoryFixture(ctx, dir)
+  await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt)
   await ctx.plugin(ToolRuntime)
-  await ctx.plugin(NativeToolExecutor)
+  await ctx.plugin(NativeToolRegistry)
   await ctx.plugin(LocalFileSystem, { cwd: dir })
   await ctx.plugin(LocalAttachmentStore, { dshHome: home, ...store })
   await ctx.plugin(LlmRuntime)

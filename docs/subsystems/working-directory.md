@@ -14,13 +14,17 @@ Generated from source by `scripts/gen-cordis-catalog.ts` (verified fresh by `pnp
 
 ### `ctx.workingDirectory` — `WorkingDirectoryService`
 
-One owner for each Session's effective directory and its model-visible changes.
+One owner for each Session's directory and its model-visible changes.
+
+A Session works in one directory. Relative paths resolve from it, and it is the workspace root that the write boundary, file views, and discovery follow. Only Host operations move it, through set or the recovery of ensure. The `working-directory/change` events of a log written while the model could move the directory do not move it.
 
 ```ts cordis-catalog
 /**
- * Read the committed directory without filesystem I/O.
+ * Read the committed directory without filesystem I/O: where relative paths resolve, and the workspace
+ * root of everything that follows the Session's checkout.
  * @param session - Session whose directory is requested.
- * @returns its effective absolute directory.
+ * @returns the directory of the last Host move, the original project before any, or the deployment
+ * default when none is recorded.
  */
 get(session: Session): string
 
@@ -28,15 +32,17 @@ get(session: Session): string
  * Validate the current directory and restore the original project when it disappeared.
  * @param agent - live or unpublished Agent owning the Session.
  * @param signal - cancellation for filesystem inspection.
- * @returns the existing directory; recovery is committed before fulfillment.
- * A notice failure is warned without reverting the committed state.
+ * @returns the existing directory; recovery is committed before fulfillment. A notice failure is
+ * warned without reverting the committed state.
  * @throws {@link WorkingDirectoryError} `WORKING_DIRECTORY_UNAVAILABLE` when the original project is also
  *   unavailable or the service is disposed, or the rejection of a `working-directory/access` listener.
  */
 ensure(agent: Agent, signal?: AbortSignal): Promise<string>
 
 /**
- * Change one Session's directory without changing existing processes or permissions.
+ * Move one Session's directory to `path`. Existing processes keep their directories. Callers are
+ * Host operations that chose the directory; a model-supplied path would move the workspace-write
+ * boundary with it.
  * @param agent - live or unpublished Agent owning the Session.
  * @param path - absolute path or a path relative to its current directory.
  * @param signal - cancellation before the durable change.

@@ -3,6 +3,7 @@
 // TestSessions mints tagged scopes through the production createScope, so the
 // service's scopeOf/binding path runs against production resolution (no local
 // tag probe).
+import { createSnapshotStore } from '@hackdevcode/dsh-client-store'
 import type { UserMessage } from '@hackdevcode/dsh-llm/types'
 import type { MessageId } from '@hackdevcode/dsh-llm/types'
 import { Context } from '@hackdevcode/cordis'
@@ -17,6 +18,8 @@ import { InputHub } from '../src/client/input/hub.ts'
 import { reportMessageSubmission } from '../src/client/input/submission-analytics.ts'
 import { ConversationController } from '../src/client/service.ts'
 import { en } from '../src/client/locales.ts'
+// English is the only product language; every other locale resolves to it.
+const zh = en
 
 const IMAGE_REF = {
   attachmentId: 'image-stored-1' as never,
@@ -31,7 +34,7 @@ const UPLOAD_IMAGES = true
 /** `createDrafts` mode of a draft whose images travel inline, as a subagent continuation's do. */
 const INLINE_IMAGES = false
 
-async function bench(maxConcurrentFileUploads = 2) {
+async function bench(maxConcurrentFileUploads: number | 'absent' = 2) {
   const runtime = await SlotTestRuntime.create()
   runtime.fileUpload.upload = (sessionId: SessionId, ...args: unknown[]) => {
     const session = runtime.sessions.behavior(sessionId) as {
@@ -61,17 +64,18 @@ async function bench(maxConcurrentFileUploads = 2) {
   await reference.ready
   // config.input is required (the apply shares its hub with the inject
   // factories); the bench passes its own instance explicitly.
-  const hub = new InputHub(runtime.ctx, makeTranslate(en, {}))
+  const hub = new InputHub(runtime.ctx, makeTranslate(zh, {}))
+  const uploadLimit = createSnapshotStore<number | undefined>(maxConcurrentFileUploads === 'absent' ? undefined : maxConcurrentFileUploads)
   const fiber = runtime.ctx.plugin(ConversationController, {
     input: hub,
     blocks: new ComposerBlockRegistry(),
-    maxConcurrentFileUploads,
+    maxConcurrentFileUploads: uploadLimit,
   })
   await fiber.await()
   const root = runtime.ctx.get('conversation') as ConversationController
   const scoped = runtime.sessions.scope('s1')!.get('conversation') as ConversationController
   const shell = hub.shellFor(runtime.sessions.binding('s1')!)
-  return { runtime, fiber, root, scoped, hub, shell, prompt, updateQueue, cancel, loadOlder, reference }
+  return { runtime, fiber, root, scoped, hub, shell, prompt, updateQueue, cancel, loadOlder, reference, uploadLimit }
 }
 
 describe('ConversationController', () => {
@@ -138,7 +142,7 @@ describe('ConversationController', () => {
     await b.runtime.dispose()
   })
 
-  it('releases draft previews when their session scope is disposed', async () => {
+  it('keeps draft previews registered when their session scope is disposed and re-adopts them on return', async () => {
     const b = await bench()
     const created = vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:draft-1')
     const revoked = vi.spyOn(URL, 'revokeObjectURL').mockReturnValue(undefined)
@@ -150,8 +154,11 @@ describe('ConversationController', () => {
       b.root.input.for(b.runtime.sessions.scope('s1')!).addAttachments([attachment.id])
       b.reference.release()
       await b.runtime.flush()
-      expect(b.root.resolveDraftAttachments([attachment.id])).toEqual([])
-      expect(revoked).toHaveBeenCalledWith('blob:draft-1')
+      expect(b.root.resolveDraftAttachments([attachment.id])).toEqual([attachment])
+      expect(revoked).not.toHaveBeenCalled()
+      const again = b.runtime.sessions.retain('s1' as SessionId)
+      await again.ready
+      expect(b.hub.shellFor(b.runtime.sessions.binding('s1')!).snapshot.attachmentIds).toEqual([attachment.id])
     } finally {
       created.mockRestore()
       revoked.mockRestore()
@@ -317,7 +324,8 @@ describe('ConversationController', () => {
   })
 
   it('bounds upload Workers, advances on settlement, and skips a queued file removed by the user', async () => {
-    const b = await bench(2)
+    // With no limit from the Host, two uploads run at once, as before the limit moved to the Host.
+    const b = await bench('absent')
     const session = b.runtime.sessions.binding('s1')!.session
     type UploadResult = {
       ok: true
@@ -363,6 +371,21 @@ describe('ConversationController', () => {
     expect(maxActive).toBe(2)
     expect(uploadFile.mock.calls.map(call => call[1])).not.toContain('removed.txt')
     expect(b.root.fileUploads.getSnapshot()[drafts[4]!.id]).toBeUndefined()
+    await b.runtime.dispose()
+  })
+
+  it('starts a queued upload at once when the Host raises the upload limit', async () => {
+    const b = await bench(2)
+    const session = b.runtime.sessions.binding('s1')!.session
+    const uploadFile = vi.fn((_data: Uint8Array, _name?: string, signal?: AbortSignal) => new Promise<never>((_resolve, reject) => {
+      signal?.addEventListener('abort', () => { reject(new Error('upload aborted')) }, { once: true })
+    }))
+    ;(session as { uploadFile?: unknown }).uploadFile = uploadFile
+    b.root.createDrafts(session.sessionId, ['one', 'two', 'three'].map(name =>
+      new File([Uint8Array.of(1)], `${name}.txt`, { type: 'text/plain' })), UPLOAD_IMAGES)
+    await vi.waitFor(() => { expect(uploadFile).toHaveBeenCalledTimes(2) })
+    b.uploadLimit.set(3)
+    await vi.waitFor(() => { expect(uploadFile).toHaveBeenCalledTimes(3) })
     await b.runtime.dispose()
   })
 
@@ -601,9 +624,9 @@ describe('ConversationController', () => {
     // No Client Sessions service at all: a bare context lacks the assembled controller.
     const bare = new Context()
     await bare.plugin(ConversationController, {
-      input: new InputHub(bare, makeTranslate(en, {})),
+      input: new InputHub(bare, makeTranslate(zh, {})),
       blocks: new ComposerBlockRegistry(),
-      maxConcurrentFileUploads: 2,
+      maxConcurrentFileUploads: createSnapshotStore(2),
     }).await()
     const orphan = bare.get('conversation') as ConversationController
     await expect(orphan.send('x')).rejects.toThrow(/sessions service unavailable/)
@@ -641,10 +664,10 @@ describe('sendSession submission echo', () => {
         new File([Uint8Array.of(1, 2, 3)], 'a.png', { type: 'image/png' }),
       ], INLINE_IMAGES)
       const session = b.runtime.sessions.binding('s1')!.session
-      const sending = b.root.sendSession(session, 'queued text', [attachment!.id], 'queue')
+      const sending = b.root.sendSession(session, '\u5e26\u56fe', [attachment!.id], 'queue')
       const echo = await b.begun
       expect(echo?.mode).toBe('queue')
-      expect(echo?.text).toBe('queued text')
+      expect(echo?.text).toBe('\u5e26\u56fe')
       expect(echo?.attachments).toHaveLength(1)
       expect(echo?.attachments[0]?.type).toBe('image')
       expect(echo?.attachments[0]?.value).toMatchObject({ previewUrl: 'blob:echo-1', name: 'a.png' })
@@ -653,7 +676,7 @@ describe('sendSession submission echo', () => {
       expect(b.prompt).toHaveBeenCalledWith(
         [
           { type: 'image', mediaType: 'image/png', data: expect.any(String) as string, name: 'a.png' },
-          { type: 'text', text: 'queued text' },
+          { type: 'text', text: '\u5e26\u56fe' },
         ],
         'queue',
         undefined,
@@ -742,7 +765,7 @@ describe('sendSession submission echo', () => {
       const receipt = Promise.withResolvers<{ ok: true; value: { accepted: true } }>()
       b.prompt.mockImplementationOnce(() => receipt.promise)
       const accept = vi.fn()
-      const sending = b.root.sendSession(session, 'accepted text', [], 'queue', undefined, accept)
+      const sending = b.root.sendSession(session, '\u6536\u4ef6\u7bb1\u5148\u5230', [], 'queue', undefined, accept)
       const echo = await b.begun
       await vi.waitFor(() => { expect(b.prompt).toHaveBeenCalledOnce() })
       echo.onAccept?.()
@@ -797,17 +820,17 @@ describe('sendSession submission echo', () => {
     try {
       await b.runtime.sessions.updateSessionSnapshot('s1', (draft) => { draft.running = true })
       const session = b.runtime.sessions.binding('s1')!.session
-      await expect(b.root.sendSession(session, 'steer text', [], 'steer'))
+      await expect(b.root.sendSession(session, '\u7acb\u5373\u7ea0\u504f', [], 'steer'))
         .resolves.toEqual({ kind: 'success' })
       expect(b.beginSubmission).toHaveBeenLastCalledWith(expect.objectContaining({
         mode: 'steer',
-        text: 'steer text',
+        text: '\u7acb\u5373\u7ea0\u504f',
       }))
-      await expect(b.root.sendSession(session, 'queued after steer', [], 'queue'))
+      await expect(b.root.sendSession(session, 'Later\u5904\u7406', [], 'queue'))
         .resolves.toEqual({ kind: 'success' })
       expect(b.beginSubmission).toHaveBeenLastCalledWith(expect.objectContaining({
         mode: 'queue',
-        text: 'queued after steer',
+        text: 'Later\u5904\u7406',
       }))
     } finally {
       b.restore()
@@ -925,10 +948,10 @@ describe('sendSession submission echo', () => {
     vi.stubGlobal('requestAnimationFrame', vi.fn(() => 1))
     try {
       const session = b.runtime.sessions.binding('s1')!.session
-      const sending = b.root.sendSession(session, 'echo text', [], 'queue')
+      const sending = b.root.sendSession(session, '\u540e\u53f0Labels', [], 'queue')
       expect(b.prompt).not.toHaveBeenCalled()
       await expect(sending).resolves.toEqual({ kind: 'success' })
-      expect(b.prompt).toHaveBeenCalledWith([{ type: 'text', text: 'echo text' }], 'queue', undefined, 'req-echo')
+      expect(b.prompt).toHaveBeenCalledWith([{ type: 'text', text: '\u540e\u53f0Labels' }], 'queue', undefined, 'req-echo')
     } finally {
       vi.unstubAllGlobals()
       b.restore()
@@ -948,12 +971,12 @@ describe('sendSession submission echo', () => {
       },
     })
     const prompt = vi.spyOn(session, 'prompt').mockResolvedValue({ ok: true, value: { accepted: true } })
-    await expect(b.root.sendSession(session, 'Continue', [], 'queue')).resolves.toEqual({ kind: 'success' })
-    expect(beginSubmission).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ mode: 'queue', text: 'Continue' }))
+    await expect(b.root.sendSession(session, '\u7ee7\u7eed', [], 'queue')).resolves.toEqual({ kind: 'success' })
+    expect(beginSubmission).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ mode: 'queue', text: '\u7ee7\u7eed' }))
     const echo = beginSubmission.mock.results[0]
     const requestId = echo?.type === 'return' ? echo.value.requestId : undefined
     expect(requestId).toEqual(expect.any(String))
-    expect(prompt).toHaveBeenCalledWith([{ type: 'text', text: 'Continue' }], 'queue', undefined, requestId)
+    expect(prompt).toHaveBeenCalledWith([{ type: 'text', text: '\u7ee7\u7eed' }], 'queue', undefined, requestId)
     await b.runtime.dispose()
   })
 })

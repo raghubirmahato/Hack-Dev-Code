@@ -10,7 +10,7 @@
  */
 import { defineStore, type EngineStoreHandle } from '@hackdevcode/dsh-client-store'
 import type { RemoteFailure } from '@hackdevcode/dsh-api-remotes/client'
-import type { PaneId } from '@hackdevcode/dsh-client-ui-dockkit'
+import type { PaneId } from '@hackdevcode/dsh-client-ui-dockkit/client'
 import type { WorkspaceDirectoryEntry } from '@hackdevcode/dsh-api-workspace-files/types'
 import type { SessionId } from '@hackdevcode/dsh-session/types'
 import { isAbsoluteWorkspacePath, parseFileAddress } from '@hackdevcode/dsh-util-workspace-path'

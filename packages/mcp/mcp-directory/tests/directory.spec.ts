@@ -1,9 +1,10 @@
 import { describe, expect, it, onTestFinished } from 'vitest'
 import { Context, Service } from '@hackdevcode/cordis'
 import { executeToolFixture } from '@hackdevcode/dsh-tool-testkit'
-import * as NativeToolExecutor from '@hackdevcode/dsh-tool-executor-native'
+import * as NativeToolRegistry from '@hackdevcode/dsh-tool-registry-native'
 import ToolRuntime from '@hackdevcode/dsh-tools'
 import SystemPrompt from '@hackdevcode/dsh-system-prompt'
+import SessionProjectionRegistry from '@hackdevcode/dsh-session-projection'
 import { ToolCallId } from '@hackdevcode/dsh-llm'
 import * as Directory from '../src/index.ts'
 import type { ServerChoice } from '../src/index.ts'
@@ -54,9 +55,10 @@ describe('the mcp_directory tool', () => {
   async function mount(servers: Record<string, ServerChoice> = {}, sandboxMode?: string) {
     const ctx = new Context()
     onTestFinished(() => ctx.fiber.dispose())
+    await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
     await ctx.plugin(ToolRuntime)
-    await ctx.plugin(NativeToolExecutor)
+    await ctx.plugin(NativeToolRegistry)
     const updates: { ns: string; patch: object }[] = []
     class Settings extends Service {
       constructor(inner: Context) { super(inner, 'settings') }

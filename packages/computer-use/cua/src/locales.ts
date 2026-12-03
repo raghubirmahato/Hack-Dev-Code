@@ -4,6 +4,7 @@
 export const en = {
   question: 'Allow agent to control this application via computer use?',
   detail: 'Manage app permissions for all sessions on the plugin page.',
+  sessionDetail: 'Once allowed, the agent can view and operate this app for this session.',
   approve: 'Allow for this session',
 }
 
@@ -16,6 +17,12 @@ export const applicationAccessDisplay = {
   approve: {
     en: en.approve,
   },
+}
+
+/** The same messages for a request that only this session's agent asks. */
+export const sessionApplicationAccessDisplay = {
+  ...applicationAccessDisplay,
+  detail: { en: en.sessionDetail },
 }
 
 /** Window consent never grants access to sibling windows or application launch. */

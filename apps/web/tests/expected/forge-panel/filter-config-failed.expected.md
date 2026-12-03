@@ -1,14 +1,14 @@
-- text: main
-- button "基准分支：origin/main": origin/main
-- text: 包含未提交的修改
-- button "查看的提交：全部提交": 全部提交
-- button "创建变更请求"
-- button "分支"
-- button "全部 0 个文件" [disabled]
-- button "刷新变更"
-- button "全部展开" [disabled]
+- button "查看的Branch：main": main
+- button "基准Branch：origin/main": origin/main
+- text: Including uncommitted changes
+- button "查看的Commit：All commits": All commits
+- button "Create change request"
+- button "Branch"
+- button "All 0 个文件" [disabled]
+- button "Refresh changes"
+- button "All展开" [disabled]
 - button "左右对比" [pressed]
-- button "自动换行" [pressed]
+- button "Automatic换行" [pressed]
 - status:
-  - text: 无法完整读取 Git 过滤器配置，尚未执行比较。请检查 Git 配置和读取上限后重试
+  - text: No comparison was run because Git filter settings could not be read completely. Check the Git settings and output limit, then retry.
   - button "重试"

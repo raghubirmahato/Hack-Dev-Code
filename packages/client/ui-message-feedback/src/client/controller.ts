@@ -7,7 +7,7 @@
  * @module @hackdevcode/dsh-client-ui-message-feedback/client/controller
  */
 
-import type { HostObservable } from '@hackdevcode/dsh-client-ui-slots'
+import type { HostObservable } from '@hackdevcode/dsh-client-ui-slots/client'
 import type { ClientRemote, MessageId } from '@hackdevcode/dsh-api-remotes/client'
 import type { SessionId } from '@hackdevcode/dsh-session/types'
 import type { FeedbackRecord } from '@hackdevcode/dsh-command-feedback/types'

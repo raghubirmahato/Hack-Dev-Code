@@ -4,6 +4,23 @@
  * @module @hackdevcode/dsh-tools/groups
  */
 
+/** One on-demand group a tool joins. */
+export interface ToolGroup {
+  /** Group name the model passes to `load_tools`, such as `desktop`. */
+  readonly name: string
+  /** What the group's tools do, shown to the model in the list of groups. */
+  readonly description: string
+}
+
+/** Options of one tool registration. */
+export interface ToolRegistrationOptions {
+  /**
+   * Put the tool in an on-demand group: it stays out of an Agent's requests until that Agent calls `load_tools` with
+   * the group's name. Use it for large tool families an Agent needs only for some tasks.
+   */
+  readonly group?: ToolGroup
+}
+
 /** Name of the model-facing tool that loads a group. */
 export const LOAD_TOOLS_NAME = 'load_tools'
 

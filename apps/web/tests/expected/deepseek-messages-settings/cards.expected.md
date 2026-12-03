@@ -19,7 +19,7 @@
       - textbox "API key":
         - /placeholder: Leave blank to use saved credentials
         - /placeholder: sk-messa••••••••••ding
-      - paragraph: 使用已保存的 API key。
+      - paragraph: 使用Saved的 API key。
       - group:
         - text: Customized settings Base URL
         - textbox "Base URL":

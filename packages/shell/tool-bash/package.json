@@ -1,7 +1,7 @@
 {
   "name": "@hackdevcode/dsh-tool-bash",
   "description": "Model-facing bash tool with optional generic background-job and sandbox-escalation support",
-  "version": "0.2.2-rc.3",
+  "version": "0.2.3-alpha.3",
   "publishConfig": {
     "access": "public"
   },
@@ -69,8 +69,8 @@
     "@hackdevcode/dsh-system-prompt": "workspace:*",
     "@hackdevcode/dsh-jobs": "workspace:*",
     "@hackdevcode/dsh-jobs-local": "workspace:*",
-    "@hackdevcode/dsh-tool-executor-native": "workspace:*",
-    "@hackdevcode/dsh-tool-executor-ptc": "workspace:*",
+    "@hackdevcode/dsh-tool-registry-native": "workspace:*",
+    "@hackdevcode/dsh-tool-registry-ptc": "workspace:*",
     "@hackdevcode/dsh-tool-jobs": "workspace:*",
     "@hackdevcode/dsh-tool-testkit": "workspace:*",
     "@hackdevcode/dsh-tools": "workspace:*",

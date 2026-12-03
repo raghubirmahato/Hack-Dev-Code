@@ -4,7 +4,7 @@ import type {
 } from '@hackdevcode/dsh-client-ui-conversation/client'
 import type {} from '@hackdevcode/dsh-llm-retry/types'
 import type { StreamChunk } from '@hackdevcode/dsh-llm'
-import type {} from '@hackdevcode/dsh-tool-executor-ptc/client'
+import type {} from '@hackdevcode/dsh-tool-registry-ptc/client'
 import { hasAssistantReplyContent } from '../contract/assistant-content.ts'
 import type { AssistantChatData, ChatNode, FinalAssistantChatData } from '../contract/chat-nodes.ts'
 import {

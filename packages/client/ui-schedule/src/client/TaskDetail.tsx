@@ -2,14 +2,14 @@
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import clsx from 'clsx'
-import type { PropsLocale, PropsRuntime } from '@hackdevcode/dsh-client-ui-slots'
+import type { PropsLocale, PropsRuntime } from '@hackdevcode/dsh-client-ui-slots/client'
 import type { ScheduleCatalogEntry, ScheduleCreateRequest, ScheduleEditRequest, ScheduleId } from '@hackdevcode/dsh-schedule/client'
 import type { SessionId } from '@hackdevcode/dsh-session/types'
 import type { SessionSummary } from '@hackdevcode/dsh-api-session-controller/client'
 import {
   Button, IconCloseOutlineRegular, IconEllipsisOutlineRegular, IconPauseOutlineRegular, IconPlayOutlineRegular,
   IconChevronRightOutlineRegular, Menu, MenuItemButton, Modal, Tooltip,
-} from '@hackdevcode/dsh-client-ui-primitives'
+} from '@hackdevcode/dsh-client-ui-primitives/client'
 import { CatalogFeedback } from './CatalogFeedback.tsx'
 import { DeliveryHistory, type DeliveryHistoryInjected } from './DeliveryHistory.tsx'
 import type { CatalogDeleteOutcome, CatalogSnapshot } from './catalog-source.ts'

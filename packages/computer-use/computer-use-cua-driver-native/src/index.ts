@@ -208,6 +208,7 @@ export async function apply(ctx: Context, config: Config = {}): Promise<void> {
       name: 'computer-use:cua-driver-native',
       order: inner.systemPrompt.getSectionOrder('TOOL_COMPUTER_USE'),
       text: GUIDANCE,
+      retirement: 'The instructions for computer-use:cua-driver-native no longer apply.',
     })
     // Whole-screen capture and pointer input on every connected display, not only the primary one.
     const displays = displayBackend(process.platform, { elevation: config.elevation ?? 'ask' })

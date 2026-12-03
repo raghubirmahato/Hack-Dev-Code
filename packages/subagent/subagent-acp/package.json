@@ -1,7 +1,7 @@
 {
   "name": "@hackdevcode/dsh-subagent-acp",
   "description": "Out-of-process ACP subagent backend: drives a child agent in a spawned subprocess over the Agent Client Protocol",
-  "version": "0.2.2-rc.3",
+  "version": "0.2.3-alpha.3",
   "publishConfig": {
     "access": "public"
   },
@@ -43,7 +43,8 @@
   "dependencies": {
     "@agentclientprotocol/sdk": "1.4.0",
     "@hackdevcode/dsh-brand": "workspace:*",
-    "@hackdevcode/schemastery": "workspace:~"
+    "@hackdevcode/schemastery": "workspace:~",
+    "zod": "4.6.6"
   },
   "devDependencies": {
     "@hackdevcode/cordis": "workspace:~",

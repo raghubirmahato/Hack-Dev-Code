@@ -6,9 +6,9 @@
 
 import { memo, useMemo, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
-import { IconDatabaseOutlineRegular, IconGaugeOutlineRegular, Tooltip } from '@hackdevcode/dsh-client-ui-primitives'
+import { IconDatabaseOutlineRegular, IconGaugeOutlineRegular, Tooltip } from '@hackdevcode/dsh-client-ui-primitives/client'
 import type { UseProjection } from '@hackdevcode/dsh-api-session-controller/client'
-import type { InjectFace, SnapshotSelectorHook } from '@hackdevcode/dsh-client-ui-slots'
+import type { InjectFace, SnapshotSelectorHook } from '@hackdevcode/dsh-client-ui-slots/client'
 // Type-only: merges the sessionStats key into SessionProjectionMap for useProjection.
 import type {} from '@hackdevcode/dsh-session-stats/client'
 import type { TokenUsageProjection } from '@hackdevcode/dsh-token-meter/client'

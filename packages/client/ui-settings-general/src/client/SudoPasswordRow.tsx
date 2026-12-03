@@ -1,7 +1,7 @@
 /** General Settings control for the sudo password agents use on a Linux Host. */
 import { useCallback, useEffect, useState } from 'react'
-import { Button, Input } from '@hackdevcode/dsh-client-ui-primitives'
-import type { InjectFace, PropsLocale, PropsRuntime } from '@hackdevcode/dsh-client-ui-slots'
+import { Button, Input } from '@hackdevcode/dsh-client-ui-primitives/client'
+import type { InjectFace, PropsLocale, PropsRuntime } from '@hackdevcode/dsh-client-ui-slots/client'
 import type { SudoCheckResult, SudoStatus } from '@hackdevcode/dsh-shell-sudo/types'
 import css from './CustomInstructionsRow.module.css'
 

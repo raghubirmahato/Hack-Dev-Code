@@ -12,6 +12,7 @@ import * as ToolBash from '@hackdevcode/dsh-tool-bash'
 import * as LlmDeepSeek from '@hackdevcode/dsh-llm-deepseek-api-key'
 import SubagentRuntime from '@hackdevcode/dsh-subagent'
 import * as Spawn from '../src/index.ts'
+import DeepSeekAuth from '@hackdevcode/dsh-deepseek-auth'
 import * as ToolSubagent from '@hackdevcode/dsh-tool-subagent'
 
 /**
@@ -32,6 +33,7 @@ export async function spawnHarness(workdir: string): Promise<Context> {
     systemPrompt: { personaPrefix: 'You are a coding agent. Report only when the requested work is done.' },
   })
   await ctx.plugin(AgentLoop, { agents: [] })
+  await ctx.plugin(DeepSeekAuth)
   await ctx.plugin(LlmDeepSeek)
   await ctx.plugin(LocalSubprocessRuntime)
   await ctx.plugin(BashEnvPlugin)

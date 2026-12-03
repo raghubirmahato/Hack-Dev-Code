@@ -3,7 +3,7 @@
 import { beforeEach, describe, expect, it, onTestFinished } from 'vitest'
 import { SlotTestRuntime } from '@hackdevcode/dsh-client-test-runtime'
 import type { SessionId } from '@hackdevcode/dsh-session/types'
-import type { PropsRenderSlots } from '@hackdevcode/dsh-client-ui-slots'
+import type { PropsRenderSlots } from '@hackdevcode/dsh-client-ui-slots/client'
 import { createConversationStore } from '../src/client/stores.ts'
 
 const sid = (value: string): SessionId => value as SessionId

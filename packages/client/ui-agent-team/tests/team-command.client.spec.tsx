@@ -4,7 +4,7 @@ import { cleanup, fireEvent, render } from '@testing-library/react'
 import { brandString } from '@hackdevcode/dsh-brand'
 import type { CommandId } from '@hackdevcode/dsh-commands/types'
 import { makeTranslate } from '@hackdevcode/dsh-client-test-runtime'
-import { IconUsersOutlineRegular } from '@hackdevcode/dsh-client-ui-primitives'
+import { IconUsersOutlineRegular } from '@hackdevcode/dsh-client-ui-primitives/client'
 import { TeamCommandRow, type TeamCommandRowProps } from '../src/client/TeamCommandRow.tsx'
 import { en } from '../src/client/locales.ts'
 

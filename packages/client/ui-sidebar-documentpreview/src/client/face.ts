@@ -17,7 +17,7 @@
  * write to. A tab that never read has no bucket to forget.
  */
 import type { BoundActions } from '@hackdevcode/dsh-client-store'
-import type { TabId } from '@hackdevcode/dsh-client-ui-dockkit'
+import type { TabId } from '@hackdevcode/dsh-client-ui-dockkit/client'
 import type { SessionId } from '@hackdevcode/dsh-session/types'
 import type { ReadDocumentBytes, ReadWorkspaceFilePage, SessionFile } from './rpc.ts'
 import type { TextStore } from './store.ts'

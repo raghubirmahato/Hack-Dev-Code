@@ -6,7 +6,7 @@ export const NS = 'stats'
 /** The performance dictionary key union. */
 export type StatsKey = keyof typeof en
 
-declare module '@hackdevcode/dsh-client-ui-slots' {
+declare module '@hackdevcode/dsh-client-ui-slots/client' {
   interface LocaleNamespaceMap {
     /** Turn and step Statistics table copy. */
     stats: StatsKey
@@ -14,7 +14,7 @@ declare module '@hackdevcode/dsh-client-ui-slots' {
 }
 
 /** Namespace-bound translator threaded through the Statistics table. */
-export type StatsTranslate = import('@hackdevcode/dsh-client-ui-slots').TranslateNS<typeof NS>
+export type StatsTranslate = import('@hackdevcode/dsh-client-ui-slots/client').TranslateNS<typeof NS>
 
 /** English dictionary (the key-set source of truth). */
 export const en = {

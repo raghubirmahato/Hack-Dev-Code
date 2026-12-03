@@ -1,11 +1,12 @@
 /** Producer-to-UI regression for shell results bounded by the real spill policy. */
+import SessionProjectionRegistry from '@hackdevcode/dsh-session-projection'
 import { executeModelToolFixture } from '@hackdevcode/dsh-tool-testkit'
-import * as NativeToolExecutor from '@hackdevcode/dsh-tool-executor-native'
-import * as PtcToolExecutor from '@hackdevcode/dsh-tool-executor-ptc'
+import * as NativeToolRegistry from '@hackdevcode/dsh-tool-registry-native'
+import * as PtcToolRegistry from '@hackdevcode/dsh-tool-registry-ptc'
 import { Context } from '@hackdevcode/cordis'
 import type { Agent } from '@hackdevcode/dsh-agent'
 import type { ToolResultNode } from '@hackdevcode/dsh-client-ui-chat/client'
-import { PtcRuntime } from '@hackdevcode/dsh-ptc-runtime'
+import { PtcInspectableValue, PtcRuntime } from '@hackdevcode/dsh-ptc-runtime'
 import type { PtcRunRequest, PtcRunSpec, PtcRunResult } from '@hackdevcode/dsh-ptc-runtime'
 import { estimateContent } from '@hackdevcode/dsh-token-meter/estimate'
 import type { ToolCallId } from '@hackdevcode/dsh-llm'
@@ -44,9 +45,10 @@ const shellArgs = { command: 'fixture-output', description: 'Return shell output
 async function executeShell(text: string, nested: boolean, name = 'bash', maxInlineTokens = 256) {
   const ctx = new Context()
   try {
+    await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
     await ctx.plugin(ToolRuntime)
-    await ctx.plugin((nested ? 'ptc' : 'native') === 'ptc' ? PtcToolExecutor : NativeToolExecutor)
+    await ctx.plugin((nested ? 'ptc' : 'native') === 'ptc' ? PtcToolRegistry : NativeToolRegistry)
     ctx.provide('workingDirectory', { ensure: async () => process.cwd() })
     await ctx.plugin(MemorySpillStore)
     await ctx.plugin(SpillPolicy, { maxInlineTokens })
@@ -61,7 +63,8 @@ async function executeShell(text: string, nested: boolean, name = 'bash', maxInl
         async run(spec: PtcRunSpec): Promise<PtcRunResult> {
           const tool = spec.bindings.find(binding => binding.global === 'tools')?.functions[name]
           if (tool === undefined) throw new Error('missing fixture binding')
-          const blocks = await tool(shellArgs)
+          const resolved = await tool(shellArgs)
+          const blocks = resolved instanceof PtcInspectableValue ? resolved.value : resolved
           expect(blocks).toEqual([{ type: 'text', text }])
           return { output: [{ type: 'text', text: 'true' }] }
         }

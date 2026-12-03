@@ -23,6 +23,7 @@ import * as PluginPackageInventoryDeepSeek from '@hackdevcode/dsh-plugin-package
 import SessionStore, { type SessionId } from '@hackdevcode/dsh-session'
 import * as SessionLogDeepSeek from '@hackdevcode/dsh-session-log-deepseek'
 import * as Messages from '@hackdevcode/dsh-llm-deepseek-api-key'
+import DeepSeekAuth from '@hackdevcode/dsh-deepseek-auth'
 import { DeepSeekFilesClient } from '../src/files-api.ts'
 import { MESSAGES_FILES_BETA } from '../src/messages-api.ts'
 import { assemble, options, user, sourceModuleLoader } from './helpers.ts'
@@ -41,6 +42,7 @@ async function boot(models?: Messages.Options['models'], baseURL = Protocol.PUBL
   const ctx = new Context()
   cleanups.push(() => ctx.fiber.dispose())
   await ctx.plugin(LlmRuntime)
+  await ctx.plugin(DeepSeekAuth)
   await ctx.plugin(Messages, {
     baseURL,
     maxTokens: 4096,

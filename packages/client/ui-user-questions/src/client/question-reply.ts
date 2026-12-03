@@ -1,11 +1,11 @@
 /** Answered-question Chat data from in-time tool results and late human replies. */
 import type {} from '@hackdevcode/dsh-client-ui-chat/client'
 import type { ConversationLocation, ConversationNodeDefinition } from '@hackdevcode/dsh-client-ui-conversation/client'
-import type { PropsLocale } from '@hackdevcode/dsh-client-ui-slots'
+import type { PropsLocale } from '@hackdevcode/dsh-client-ui-slots/client'
 import { isAppendSurfaceEvent } from '@hackdevcode/dsh-session/surface'
 import type { SessionEvent } from '@hackdevcode/dsh-session/types'
 import type {} from '@hackdevcode/dsh-user-questions/types'
-import type {} from '@hackdevcode/dsh-tool-executor-ptc/types'
+import type {} from '@hackdevcode/dsh-tool-registry-ptc/types'
 
 /** One asked question as echoed in the reply payload. */
 export interface QuestionReplyQuestion {

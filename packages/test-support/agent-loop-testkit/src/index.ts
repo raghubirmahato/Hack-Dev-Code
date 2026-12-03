@@ -16,8 +16,8 @@ import SessionProjectionRegistry from '@hackdevcode/dsh-session-projection'
 import SystemPrompt from '@hackdevcode/dsh-system-prompt'
 import type { Config as SystemPromptConfig } from '@hackdevcode/dsh-system-prompt'
 import ToolRuntime from '@hackdevcode/dsh-tools'
-import * as NativeToolExecutor from '@hackdevcode/dsh-tool-executor-native'
-import * as PtcToolExecutor from '@hackdevcode/dsh-tool-executor-ptc'
+import * as NativeToolRegistry from '@hackdevcode/dsh-tool-registry-native'
+import * as PtcToolRegistry from '@hackdevcode/dsh-tool-registry-ptc'
 import FsLocal from '@hackdevcode/dsh-fs-local'
 import WorkingDirectory from '@hackdevcode/dsh-working-directory'
 
@@ -84,8 +84,8 @@ export async function mountAgentLoopTestDependencies(
     await ctx.plugin(WorkingDirectory)
   }
   await ctx.plugin(ToolRuntime)
-  if (options.tools?.mode === 'ptc') await ctx.plugin(PtcToolExecutor, { ...options.tools.maxParallelSubCalls !== undefined ? { maxParallelSubCalls: options.tools.maxParallelSubCalls } : {} })
-  else await ctx.plugin(NativeToolExecutor)
+  if (options.tools?.mode === 'ptc') await ctx.plugin(PtcToolRegistry, { ...options.tools.maxParallelSubCalls !== undefined ? { maxParallelSubCalls: options.tools.maxParallelSubCalls } : {} })
+  else await ctx.plugin(NativeToolRegistry)
   await ctx.plugin(AgentRegistry)
 }
 

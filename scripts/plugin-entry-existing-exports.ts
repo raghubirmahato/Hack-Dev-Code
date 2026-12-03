@@ -8,10 +8,10 @@
  */
 export const EXISTING_PLUGIN_ENTRY_EXPORTS = {
   '@hackdevcode/dsh-acp-app': ['ACP_APP_STARTUP_SERVICE'],
-  '@hackdevcode/dsh-action-cards': ['Config', 'isPluginStopping'],
+  '@hackdevcode/dsh-action-cards': ['isPluginStopping'],
   '@hackdevcode/dsh-agent': [
     'AgentModel', 'agentCarrier', 'agentEvents', 'assembleContextFor', 'emitAgentEvent', 'foldConsumedWork',
-    'installModelSelection', 'modelSelectionProjectionDefinition',
+    'foldConsumedWorkForEvent', 'installModelSelection', 'modelSelectionProjectionDefinition',
   ],
   '@hackdevcode/dsh-agent-instructions': [
     'discoverBaselineInstructionFiles', 'loadBaselineInstructions', 'renderAgentInstructions',
@@ -36,7 +36,6 @@ export const EXISTING_PLUGIN_ENTRY_EXPORTS = {
     'API_PATH', 'CONNECT_PATH', 'Peer', 'RpcId', 'clientRequestSchema', 'rpcErrorSchema', 'rpcIdSchema',
     'rpcMessageSchema', 'rpcResultSchema', 'serverResponseSchema', 'transportError',
   ],
-  '@hackdevcode/dsh-client-hmr': ['EVENTS_ENDPOINT'],
   '@hackdevcode/dsh-client-locale': ['LOCALE_IDS', 'LOCALE_PREFERENCE_FIELD', 'LOCALE_SETTINGS_NAMESPACE'],
   '@hackdevcode/dsh-client-modules': ['bootInjections', 'orderByModuleGraph', 'stripClientSuffix'],
   '@hackdevcode/dsh-client-ui-chat': [
@@ -90,19 +89,17 @@ export const EXISTING_PLUGIN_ENTRY_EXPORTS = {
     'CONTEXT_SUMMARY_MAX_CHARS', 'CONTEXT_WINDOW_EXCEEDED_CODE', 'EMPTY_RESPONSE_CODE', 'IMAGE_OFFLOAD_REQUIRED_CODE',
     'INVALID_CREDENTIAL_CODE', 'LLM_FAILURE_CODES', 'LlmAdapter', 'LlmAttemptId', 'MessageId', 'ProviderRequestId',
     'QUOTA_EXCEEDED_CODE', 'RETRY_CODE_CHOICES', 'ReasoningEffortId', 'RetryPolicySchema', 'ToolCallId',
-    'assembleAssistantStream', 'assertUsableApiKey', 'assistantStreamChunks', 'assistantStreamFirstTokenTime',
+    'assembleAssistantStream', 'assistantStreamChunks', 'assistantStreamFirstTokenTime',
     'assistantStreamHasVisibleContent', 'assistantStreamHasVisibleText', 'attributionHeaders', 'boundContextSummary',
     'callConfigEquals', 'chunkHasVisibleText', 'contentHasFile', 'contentHasImage', 'createAssistantMessage',
     'createDeveloperMessage', 'createMessage', 'createSystemMessage', 'createToolResultMessage', 'createUserMessage',
     'errorChain', 'expandAssistantStream', 'fileHandleText', 'freezeMessage', 'isAgentLoopRequest',
     'isContextWindowExceededError', 'isHarnessError', 'isQuotaExceededError', 'isTokenDelta', 'isVisibleChunk',
-    'joinAssistantStreamText', 'lastAssistantStreamChunk', 'markAgentLoopRequest', 'normalizeApiKey',
+    'joinAssistantStreamText', 'lastAssistantStreamChunk', 'markAgentLoopRequest',
     'offloadedImageText', 'projectFilesToText', 'projectImagesForTextModel', 'projectOffloadedImages',
     'projectToolUpdates', 'requestImageHandleText', 'requiredImageOffload', 'resolveImageAttachmentAccess',
     'resolveRetryPolicy', 'runFirstTokenTime', 'runFirstVisibleTime', 'textOnlyImageText', 'userAgent',
   ],
-  '@hackdevcode/dsh-llm-deepseek-account': ['plainAccountOptions', 'resolveAccountOptions'],
-  '@hackdevcode/dsh-llm-deepseek-api-key': ['plainOptions', 'resolveAdapterOptions'],
   '@hackdevcode/dsh-llm-pi-ai': ['PiAiAdapter', 'supportedProtocols'],
   '@hackdevcode/dsh-llm-replay': [
     'deriveReplayScript', 'installLlmReplay', 'loadReplayScript', 'loadSessionScripts', 'parseSessionHeader',
@@ -110,10 +107,7 @@ export const EXISTING_PLUGIN_ENTRY_EXPORTS = {
   ],
   '@hackdevcode/dsh-llm-retry': ['RetryId'],
   '@hackdevcode/dsh-lsp': ['LspProviderId', 'finalExtension'],
-  '@hackdevcode/dsh-mcp-client': [
-    'ReconnectSchema', 'SERVER_NAME_PATTERN', 'assertTemplateSyntax', 'connectionStatusOf', 'createMcpToolDefinition',
-    'probeServer', 'resolveReconnectPolicy',
-  ],
+  '@hackdevcode/dsh-mcp-client': ['createMcpToolDefinition'],
   '@hackdevcode/dsh-office-kit': ['Config', 'OfficeKitGeneration', 'OfficeKitKey', 'OfficeSourceKey'],
   '@hackdevcode/dsh-permission-presets': ['AUTO_PRESET', 'CUSTOM_PRESET'],
   '@hackdevcode/dsh-persona': ['PERSONA_PREFIX_SECTION', 'PERSONA_SUFFIX_SECTION'],
@@ -141,6 +135,8 @@ export const EXISTING_PLUGIN_ENTRY_EXPORTS = {
     'deriveEventMessage', 'encodeSeqRanges', 'foldRequestHeader', 'foldSurface', 'headerEquals',
     'interruptedTurnClosers', 'isAppendSurfaceEvent', 'isReplacementSurfaceEvent', 'isSurfaceEligibleType',
     'isSurfaceEvent', 'pluginRecordOf', 'snapshotSessionEvent',
+    // SessionData v2 transition: temporary exemption until these values move to a subpath export.
+    'buildSessionHeader', 'needsInheritedSeedMarker', 'validateSessionLog',
   ],
   '@hackdevcode/dsh-session-log-deepseek': ['acceptedThrough'],
   '@hackdevcode/dsh-session-log-export': [
@@ -197,8 +193,8 @@ export const EXISTING_PLUGIN_ENTRY_EXPORTS = {
   '@hackdevcode/dsh-terminal-bash': ['BashTerminalBackend', 'PWSH_PROMPT_SETUP'],
   '@hackdevcode/dsh-terminal-panel': ['GUIDANCE'],
   '@hackdevcode/dsh-tool-call-timeout-policy': ['TOOL_TIMEOUT'],
-  '@hackdevcode/dsh-tool-executor-native': ['NativeToolExecutor'],
-  '@hackdevcode/dsh-tool-executor-ptc': ['PtcExecutor', 'jsonSchemaToTs', 'renderToolsSdk'],
+  '@hackdevcode/dsh-tool-registry-native': ['NativeToolRegistry'],
+  '@hackdevcode/dsh-tool-registry-ptc': ['PtcToolRegistry', 'jsonSchemaToTs', 'renderToolsSdk'],
   '@hackdevcode/dsh-tool-fs-search': [
     'GLOB_MAX_RESULTS', 'GLOB_VCS_EXCLUDES', 'GREP_MAX_LINE_BYTES', 'GREP_MAX_MATCHES', 'RAW_OUTPUT_MAX_BYTES',
     'SEARCH_GRACE_MS', 'SEARCH_META_MAX_BYTES', 'SEARCH_STDERR_MAX_BYTES', 'SEARCH_TIMEOUT_MS', 'applyGlobTool',

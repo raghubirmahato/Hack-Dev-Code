@@ -1,0 +1,16 @@
+- main:
+  - region "连接到此 Host":
+    - heading "连接到此 Host" [level=1]
+    - paragraph: 请用以下任意方式验证Sign in
+    - form "输入Sign inToken或链接":
+      - heading "输入Sign inToken或链接" [level=2]
+      - paragraph: 在Signed in设备的「Settings → Remote connection」中Copy link，Paste到此处
+      - textbox "输入Sign inToken或链接" [invalid]:
+        - /placeholder: {{application-url}}?token=xxx
+        - text: {{invalid-token}}
+      - alert: 此Sign inToken无效或Outdated，请Paste新的Token后重试
+      - button "继续"
+    - region "配对此设备":
+      - heading "配对此设备" [level=2]
+      - paragraph: 申请后，在另一台Signed in设备的“Settings → Remote connection”核对配对码并Approve，此设备将AutomaticSign in。
+      - button "申请配对"

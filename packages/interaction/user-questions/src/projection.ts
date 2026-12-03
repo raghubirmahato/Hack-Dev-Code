@@ -4,7 +4,7 @@ import { SessionLogOffset, TOOL_OUTCOME_UNKNOWN } from '@hackdevcode/dsh-session
 import type { SessionEvent, SessionLogOffset as SessionLogOffsetType } from '@hackdevcode/dsh-session'
 import type { ProjectionDefinition } from '@hackdevcode/dsh-session-projection'
 import type {} from '@hackdevcode/dsh-agent/types'
-import type {} from '@hackdevcode/dsh-tool-executor-ptc/types'
+import type {} from '@hackdevcode/dsh-tool-registry-ptc/types'
 import { brandString } from '@hackdevcode/dsh-brand'
 import type { ToolCallId } from '@hackdevcode/dsh-llm'
 import type { ContentBlock, ToolSchema } from '@hackdevcode/dsh-llm'

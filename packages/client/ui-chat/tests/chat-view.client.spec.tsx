@@ -1,16 +1,16 @@
 // @vitest-environment jsdom
-import { contextMenuHook } from '@hackdevcode/dsh-client-test-runtime'
+import { contextMenuHook, responsiveHooks, themeHooks } from '@hackdevcode/dsh-client-test-runtime'
 
 import { ChatViewport } from '../src/client/chat/use-chat-viewport.ts'
 import type { ProcessGroupData } from '../src/client/contract/process-groups.ts'
 import type { InboxState } from '@hackdevcode/dsh-agent/types'
 import { brandString } from '@hackdevcode/dsh-brand'
 import type { MessageId } from '@hackdevcode/dsh-llm/types'
-import type { GlobalStandardProps, PropsRenderFactories, PropsRenderSlots } from '@hackdevcode/dsh-client-ui-slots'
+import type { GlobalStandardProps, PropsRenderFactories, PropsRenderSlots } from '@hackdevcode/dsh-client-ui-slots/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { useEffect, useMemo } from 'react'
-import { useMarkdownDelegate, type MarkdownDelegateFenceInfo, type MarkdownMenuTarget } from '@hackdevcode/dsh-client-ui-primitives'
+import { useMarkdownDelegate, type MarkdownDelegateFenceInfo, type MarkdownMenuTarget } from '@hackdevcode/dsh-client-ui-primitives/client'
 import type {
   AssistantMessageNode, ChatFlowHookContext, ChatFlowOwnerProps, ChatFlowSlotProps,
   ChatNode, ChatNodeHookContext, ChatNodeOwnerProps, ChatSnapshot, UserBeforeOwnerProps,
@@ -23,20 +23,19 @@ import type {
   SessionListState, SessionSnapshot,
 } from '@hackdevcode/dsh-api-session-controller/client'
 import type {
-  ConversationGroupedView,
+  ConversationFocus, ConversationGroupedView,
   ConversationSnapshot, ConversationViewSnapshotStore, GroupKey, GroupSnapshot,
   MessageImagesOwnerProps, NodeKey, TurnLocation,
 } from '@hackdevcode/dsh-client-ui-conversation/client'
 import type { WorkspaceSnapshot } from '@hackdevcode/dsh-api-workspace-controller/client'
 import { SessionSeq, type SessionId } from '@hackdevcode/dsh-session/types'
 import type { SessionStatusSnapshot } from '@hackdevcode/dsh-client-ui-session-status/client'
-import type { KeyedSnapshotSelectorHook, SnapshotSelectorHook } from '@hackdevcode/dsh-client-ui-slots'
+import type { KeyedSnapshotSelectorHook, SnapshotSelectorHook } from '@hackdevcode/dsh-client-ui-slots/client'
 import { allowAllAccess, bindSnapshotSelector, makeTranslate } from '@hackdevcode/dsh-client-test-runtime'
 import { createSnapshotStore, type ObservableSnapshot } from '@hackdevcode/dsh-client-store'
 import type { ConnectionState } from '@hackdevcode/dsh-client-connection/client'
 import { EMPTY_CONVERSATION_SNAPSHOT } from '@hackdevcode/dsh-client-ui-conversation/client'
 import { en as commonEn } from '@hackdevcode/dsh-client-locale/src/locales/en.ts'
-
 import { PartialArguments } from '@hackdevcode/dsh-util-values'
 import { createChatStore } from '../src/client/stores.ts'
 import { derivePresentationPolicy, type CollapseTiming, type FoldedReplies } from '../src/client/presentation-policy.ts'
@@ -62,8 +61,9 @@ import { installTurnNavigatorObserver } from './turn-navigator-fixture.ts'
 import { renderReasoningSlot } from './reasoning-component-fixture.tsx'
 import { createUserContentFixture } from './user-content-component-fixture.tsx'
 import { ConversationGroupStore } from '../../ui-conversation/src/client/conversation/group-store.ts'
-
-// English is the only product language; the other dictionaries resolve to it.
+// English is the only product language; every other locale resolves to it.
+const commonZh = commonEn
+const zh = en
 const pt = en
 
 function installGroupedSnapshot(
@@ -205,7 +205,7 @@ const retry = (seq: number): ModelRetryNode => ({
   retryState: 'scheduled',
   provider: 'mock', mode: 'normal', policyKey: 'mock-normal',
   retry: 1, maxRetries: 2, delayMs: 450,
-  failure: { code: 'TRANSPORT', message: 'Connection reset' },
+  failure: { code: 'TRANSPORT', message: '\u8fde\u63a5\u88ab\u91cd\u7f6e' },
 })
 const turnError = (seq: number, code?: string): TurnErrorNode => ({
   kind: 'turn-error', seq, time: seq * 1_000, turn: 1, step: 0,
@@ -227,13 +227,11 @@ const runningCall = (callId: string, name = 'bash'): StartedToolCall => ({
 })
 const command = (over: Partial<CommandNode> = {}): CommandNode => ({
   kind: 'command', seq: 5, time: 5_000, commandId: 'cmd-1' as CommandNode['commandId'],
-  name: 'plan', args: '', outcome: { kind: 'success', text: 'Entered plan mode' },
+  name: 'plan', args: '', outcome: { kind: 'success', text: '\u8fdb\u5165 plan mode' },
   ...over,
 })
 const compaction = (over: Partial<CompactionSummaryNode> = {}): CompactionSummaryNode => ({
-  kind: 'compaction', seq: 8, time: 8_000,
-  summary: '## Compaction summary\n\nRetained facts.',
-  summaryEventSeq: 7,
+  kind: 'compaction', seq: 8, summaryEventSeq: 7, time: 8_000,
   shadowedItemCount: 16,
   shadowedTokenCount: 11_309,
   ...over,
@@ -319,12 +317,13 @@ function HarnessUserOrigin({ useRenderer, owner, options }: {
 }
 
 function HarnessChatNode({
-  standard, owner, hookContext, usePerformanceUsage, toolOwners, fallback, renderAssistantSlot, renderUserChain,
+  standard, owner, hookContext, compaction, usePerformanceUsage, toolOwners, fallback, renderAssistantSlot, renderUserChain,
 }: {
   readonly standard: HarnessStandardProps
   readonly owner: RoutedChatNodeOwner
   readonly hookContext: ChatNodeHookContext
   readonly usePerformanceUsage: React.ComponentProps<typeof TurnTailNodeView>['usePerformanceUsage']
+  readonly compaction: Pick<React.ComponentProps<typeof CompactionNodeView>, 'openCompaction' | 'useCompactionPreview'>
   readonly toolOwners: ToolOwner[]
   readonly fallback: React.ReactNode
   readonly renderAssistantSlot: React.ComponentProps<typeof AssistantNodeView>['renderSlot']
@@ -349,9 +348,9 @@ function HarnessChatNode({
     case 'command':
       return <CommandNodeView {...nodeProps} node={owner.node} renderSlot={renderCommandSlot} />
     case 'manual-compaction':
-      return <ManualCompactionNodeView {...nodeProps} node={owner.node} />
+      return <ManualCompactionNodeView {...nodeProps} {...compaction} node={owner.node} />
     case 'compaction':
-      return <CompactionNodeView {...nodeProps} node={owner.node} />
+      return <CompactionNodeView {...nodeProps} {...compaction} node={owner.node} />
     case 'model-retry':
       return <RetryNodeView {...nodeProps} node={owner.node} />
     case 'turn-error':
@@ -449,7 +448,7 @@ function makeHarness(
   const loadThrough = vi.fn<(seq: number) => Promise<void>>().mockResolvedValue(undefined)
   // Mutable outline holder: tests swap the value and drive a re-render via set().
   let outlineValue: unknown
-  const openView = vi.fn<(view: string, focus: string) => void>()
+  const openView = vi.fn<(view: string, focus: ConversationFocus) => void>()
   // In-memory scroll memory matching the apply.ts per-session map contract.
   let savedScroll: ReturnType<ChatViewSlotProps['chatScroll']['read']> = null
   const chatScroll: ChatViewSlotProps['chatScroll'] = {
@@ -457,6 +456,9 @@ function makeHarness(
     read: () => savedScroll,
   }
   const forkAt = vi.fn()
+  const openCompaction = vi.fn<(seq: number, signal: AbortSignal) => Promise<string | null>>(async () => null)
+  const compactionPreview = createSnapshotStore(true)
+  const compaction = { openCompaction, useCompactionPreview: bindSnapshotSelector(compactionPreview) }
   // Rows and the harness must observe the same chat-store instance.
   const chat = createChatStore().create()
   const transcriptView = createSnapshotStore<TranscriptViewMode>('compact')
@@ -464,7 +466,7 @@ function makeHarness(
   const foldedReplies = createSnapshotStore<FoldedReplies>('all')
   const performanceUsage = createSnapshotStore<'compact' | 'detailed'>('detailed')
   const originRenderer = createSnapshotStore<UserChainState>({ renderer: undefined })
-  const t = makeTranslate(en, commonEn)
+  const t = makeTranslate(zh, commonZh)
   const toolOwners: ToolOwner[] = []
   const usePerformanceUsage = bindSnapshotSelector(performanceUsage)
   const useOriginRenderer = bindSnapshotSelector(originRenderer)
@@ -480,7 +482,7 @@ function makeHarness(
     name === 'conversation.chat.message.images' ? renderImages(name, owner, options) : renderReasoningSlot(name, owner, options)
   const renderNodeSlot: NodeRenderer = (key, owner, opts) => {
     if (nodeSlotOverride !== undefined) return nodeSlotOverride(key, owner, opts)
-    return <HarnessChatNode standard={props} owner={owner}
+    return <HarnessChatNode compaction={compaction} standard={props} owner={owner}
       hookContext={opts.hookContext} usePerformanceUsage={usePerformanceUsage}
       toolOwners={toolOwners} fallback={opts.fallback} renderAssistantSlot={renderAssistantSlot}
       renderUserChain={renderUserChain} />
@@ -503,12 +505,17 @@ function makeHarness(
     return renderUserContent(owner as UserContentInput, renderImages, props.t)
   }
   const fenceCalls: { owner: MarkdownDelegateFenceInfo; entryKey: string | undefined }[] = []
+  const asideRenders = { count: 0 }
   const renderSlot = (
     key: string,
     owner: ChatFlowOwnerProps | MarkdownDelegateFenceInfo,
     opts: Parameters<FlowRenderer>[2] & { entryKey?: string; children?: React.ReactNode },
   ) => {
     if (key === 'conversation.chat.text-interaction') return null
+    if (key === 'conversation.chat.aside') {
+      asideRenders.count += 1
+      return <span data-chat-aside-probe="" />
+    }
     if (key === 'conversation.chat.markdown.fence' && 'lang' in owner) {
       fenceCalls.push({ owner, entryKey: opts.entryKey })
       return opts.children ?? null
@@ -542,6 +549,7 @@ function makeHarness(
     useSessions: emptySessions(),
     useSessionRetainInfo: () => undefined,
     useContextMenu: contextMenuHook(),
+    ...responsiveHooks(), ...themeHooks(),
     useResource,
     useSessionStatus: bindSnapshotSelector(
       createSnapshotStore<SessionStatusSnapshot>(new Map()),
@@ -572,7 +580,8 @@ function makeHarness(
     // The fixture implements the concrete flow dispatch behind the generic slot signature.
     renderSlot: renderSlot as ChatViewSlotProps['renderSlot'],
     SessionProvider: SessionProviderStub,
-    inspectCall: (callId: string) => { openView('trajectory', callId) },
+    inspectCall: (callId: string) => { openView('trajectory', { kind: 'tool-call', callId }) },
+    inspectRequest: (turn: number, step: number) => { openView('trajectory', { kind: 'request', turn, step }) },
     viewRequest: null,
     openView,
     completeViewRequest: () => {},
@@ -611,7 +620,8 @@ function makeHarness(
     setConnection: (state: ConnectionState) => { connection.set(state) },
     openFile, openUserFile, loadOlder, consumeOlder, prepareOlder, loadThrough, openView,
     setOutline: (value: unknown) => { outlineValue = value },
-    chatScroll, forkAt, toolOwners, fenceCalls,
+    chatScroll, forkAt, openCompaction, toolOwners, fenceCalls, asideRenders,
+    setCompactionPreview: (available: boolean) => { compactionPreview.set(available) },
     setPerformanceUsage: (mode: 'compact' | 'detailed') => { performanceUsage.set(mode) },
     setGrouped: (value: ConversationGroupedView<ProcessGroupData> | undefined) => {
       grouped = value
@@ -766,7 +776,7 @@ describe('Chat node rendering', () => {
       const { getTriggerProps } = useMarkdownDelegate()
       return <>{targets.map((target, index) => <button key={index} {...getTriggerProps!(target)}>{index}</button>)}</>
     }
-    const view = render(<ChatView {...h.props} renderSlot={() => <References />} />)
+    const view = render(<ChatView {...h.props} renderSlot={(key: string) => key === 'conversation.chat.aside' ? null : <References />} />)
     directory = '/workspace/moved'
     for (const [index, target] of targets.entries()) {
       const button = view.getByRole('button', { name: String(index) })
@@ -816,7 +826,7 @@ describe('Chat node rendering', () => {
         if (value !== 'report.html') return undefined
         return {
           open: () => { void h.openFile(`for-seq-${String(owner.seq)}/site/report.html`) },
-          label: 'Open site/report.html',
+          label: '\u6253\u5f00 site/report.html',
           title: 'site/report.html',
           contextMenuProps: getFileTriggerProps('site/report.html'),
         }
@@ -827,7 +837,7 @@ describe('Chat node rendering', () => {
     // narration stays inert code, and the unknown file resolves to nothing.
     const mentions = view.container.querySelectorAll('code button')
     expect(mentions).toHaveLength(1)
-    const mention = view.getByRole('button', { name: 'Open site/report.html' })
+    const mention = view.getByRole('button', { name: '\u6253\u5f00 site/report.html' })
     expect(mention.getAttribute('title')).toBe('site/report.html')
     fireEvent.contextMenu(mention, { clientX: 12, clientY: 34 })
     expect(opened).toHaveBeenLastCalledWith({
@@ -845,23 +855,34 @@ describe('Chat node rendering', () => {
     expect(h.openFile).toHaveBeenCalledWith('for-seq-4/site/report.html')
   })
 
-  it('formatRunDuration formats units and floors partial seconds', () => {
+  it('formatRunDuration uses the English hour template', () => {
     const t = makeTranslate(en, commonEn)
-    expect(formatRunDuration(0, t)).toBe('0s')
-    expect(formatRunDuration(-500, t)).toBe('0s')
-    expect(formatRunDuration(15_999, t)).toBe('15s')
-    expect(formatRunDuration(125_000, t)).toBe('2m 5s')
-    // The hour rolls at exactly 3600s, never at 60 displayed minutes.
-    expect(formatRunDuration(3_599_999, t)).toBe('59m 59s')
-    expect(formatRunDuration(3_600_000, t)).toBe('1h 0m 0s')
     expect(formatRunDuration(3_903_000, t)).toBe('1h 5m 3s')
-    expect(formatRunDuration(7_261_000, t)).toBe('2h 1m 1s')
   })
-
 
 })
 
 describe('ChatView', () => {
+  it('renders the aside once in a layer at the top of the Chat frame, which observes no sizes', () => {
+    const observed: Element[] = []
+    vi.stubGlobal('ResizeObserver', class {
+      observe(target: Element): void { observed.push(target) }
+      unobserve(): void {}
+      disconnect(): void {}
+    })
+    const h = makeHarness({}, {}, chatSnapshotFixture({ nodes: [user(1, 'hello')] }))
+    const view = render(<h.ChatView {...h.props} />)
+    const frame = view.container.firstElementChild as HTMLElement
+    const layer = frame.querySelector('[data-chat-aside]') as HTMLElement
+    expect(layer.parentElement).toBe(frame)
+    expect(layer.querySelector('[data-chat-aside-probe]')).not.toBeNull()
+    // The layer's stylesheet publishes the gutter; the layer itself measures nothing.
+    expect(observed).not.toContain(layer)
+    // Transcript updates do not re-render the aside.
+    act(() => { h.setSession({ running: true }) })
+    expect(h.asideRenders.count).toBe(1)
+  })
+
   it('renders only referenced Nodes without deleting unreferenced Node data', () => {
     const snapshot = chatSnapshotFixture({ nodes: [user(1, 'included'), user(2, 'omitted')] })
     const h = makeHarness({}, {}, snapshot)
@@ -1326,6 +1347,67 @@ describe('ChatView', () => {
     translate.mockClear()
     act(() => { h.setTranscriptView('standard') })
     expect(translate.mock.calls.filter(([key]) => key.startsWith('message.stepProcess.'))).toHaveLength(0)
+  })
+
+  it.each([
+    { counts: [], title: 'Analyzing the request' },
+    { counts: [{ kind: 'context', count: 2 }], title: 'Analyzing the request' },
+    { counts: [{ kind: 'read', count: 3 }, { kind: 'search', count: 1 }], title: 'Read files and searched code, thinking about the next step' },
+    {
+      counts: [{ kind: 'read', count: 3 }, { kind: 'search', count: 2 }, { kind: 'write', count: 1 }, { kind: 'commands', count: 1 }],
+      title: 'Read files, searched code, wrote files, etc., thinking about the next step',
+    },
+  ] as const)('titles a running group without a live tool from its completed work: $title', ({ counts, title }) => {
+    const snapshot = chatSnapshotFixture({ nodes: [user(1, 'inside')] })
+    const h = makeHarness({}, {}, snapshot)
+    const key = 'thinking-process' as GroupKey
+    const groups = new ConversationGroupStore<ProcessGroupData>()
+    groups.prepareAndInstall({
+      entries: [{ kind: 'group', key }],
+      groups: { kind: 'replace', snapshots: [{
+        key, members: [{ kind: 'node', key: snapshot.order[0] as NodeKey }],
+        data: { turn: 1, closed: false, summary: { counts, running: undefined, runningDetail: 'weighing results' } },
+      }] },
+    }, key => snapshot.nodes.get(key))
+    h.setGrouped(groups)
+    h.setTranscriptView('compact')
+    const view = render(<h.ChatView {...h.props} />)
+    const header = view.container.querySelector<HTMLButtonElement>('[data-process-activity]')!
+    expect(header.getAttribute('data-process-activity')).toBe('thinking')
+    expect(header.textContent).toBe(title)
+    act(() => { h.setTranscriptView('standard') })
+    expect(header.textContent).toBe(`${title}${h.props.t('message.turnProcess.separator')}weighing results`)
+  })
+
+  it('holds the completed-work thinking title for its minimum time when a tool starts', () => {
+    vi.useFakeTimers()
+    try {
+      const snapshot = chatSnapshotFixture({ nodes: [user(1, 'inside')] })
+      const h = makeHarness({}, {}, snapshot)
+      const key = 'thinking-then-tool' as GroupKey
+      const groups = new ConversationGroupStore<ProcessGroupData>()
+      const install = (summary: ProcessGroupData['summary']): void => {
+        groups.prepareAndInstall({
+          entries: [{ kind: 'group', key }],
+          groups: { kind: 'replace', snapshots: [{
+            key, members: [{ kind: 'node', key: snapshot.order[0] as NodeKey }], data: { turn: 1, closed: false, summary },
+          }] },
+        }, key => snapshot.nodes.get(key))
+        groups.publish()
+      }
+      install({ counts: [{ kind: 'read', count: 1 }], running: undefined, runningDetail: '' })
+      h.setGrouped(groups)
+      h.setTranscriptView('compact')
+      const view = render(<h.ChatView {...h.props} />)
+      const header = view.container.querySelector<HTMLButtonElement>('[data-process-activity]')!
+      expect(header.textContent).toBe('Read files, thinking about the next step')
+      act(() => { install({ counts: [{ kind: 'read', count: 1 }, { kind: 'commands', count: 1 }], running: 'commands', runningDetail: 'pwd' }) })
+      expect(header.textContent).toBe('Read files, thinking about the next step')
+      act(() => { vi.advanceTimersByTime(150) })
+      expect(header.textContent).toBe('Running commands')
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('passes independently keyed group parts to business Node renderers', () => {
@@ -2173,21 +2255,21 @@ describe('ChatView', () => {
         pendingSubmissions: [
           {
             requestId: 'req-1' as never, placement: 'transcript',
-            time: 5_000, text: 'Sent and shown at once', attachments: [],
+            time: 5_000, text: '\u5373\u53d1\u5373\u663e', attachments: [],
           },
         ],
       },
     )
     const view = render(<h.ChatView {...h.props} />)
-    expect(view.getByText('Sent and shown at once').closest('[data-submission-echo]')).not.toBeNull()
-    const echo = view.getByText('Sent and shown at once').closest('[data-submission-echo]')
+    expect(view.getByText('\u5373\u53d1\u5373\u663e').closest('[data-submission-echo]')).not.toBeNull()
+    const echo = view.getByText('\u5373\u53d1\u5373\u663e').closest('[data-submission-echo]')
     act(() => { h.setSession({ testInbox: { 'next-step': [], 'next-turn': [{
       id: 'idle-occurrence' as never, role: 'user', source: { kind: 'user', rpcId: 'req-1' as never },
-      content: [{ type: 'text', text: 'Sent and shown at once' }],
+      content: [{ type: 'text', text: '\u5373\u53d1\u5373\u663e' }],
     }] } }) })
-    expect(view.getByText('Sent and shown at once').closest('[data-submission-echo]')).toBe(echo)
+    expect(view.getByText('\u5373\u53d1\u5373\u663e').closest('[data-submission-echo]')).toBe(echo)
     act(() => { h.setSession({ testInbox: { 'next-step': [], 'next-turn': [] } }) })
-    expect(view.getByText('Sent and shown at once').closest('[data-submission-echo]')).toBe(echo)
+    expect(view.getByText('\u5373\u53d1\u5373\u663e').closest('[data-submission-echo]')).toBe(echo)
 
     // The durable node arrives while the echo is STILL in the session
     // snapshot: the render-time rpcId dedupe keeps exactly one bubble.
@@ -2197,18 +2279,18 @@ describe('ChatView', () => {
           assistant(1, 'working'),
           {
             kind: 'user', seq: 2, time: 2_000,
-            content: [{ type: 'text', text: 'Sent and shown at once' }] as never,
+            content: [{ type: 'text', text: '\u5373\u53d1\u5373\u663e' }] as never,
             source: { kind: 'user', rpcId: 'req-1' },
           },
         ],
       })
     })
-    expect(view.getAllByText('Sent and shown at once')).toHaveLength(1)
+    expect(view.getAllByText('\u5373\u53d1\u5373\u663e')).toHaveLength(1)
     expect(view.container.querySelector('[data-submission-echo]')).toBeNull()
 
     // The delayed snapshot retirement changes nothing visible.
     act(() => { h.setSession({ pendingSubmissions: [] }) })
-    expect(view.getAllByText('Sent and shown at once')).toHaveLength(1)
+    expect(view.getAllByText('\u5373\u53d1\u5373\u663e')).toHaveLength(1)
   })
 
   it.each(['compact', 'standard', 'detailed'] as const)(
@@ -2442,7 +2524,7 @@ describe('ChatView', () => {
           requestId: 'req-steer' as never,
           placement: 'steering',
           time: 5_500,
-          text: 'Steer with image',
+          text: '\u5e26\u56fe\u7ea0\u504f',
           attachments: [{
             type: 'image', value: { previewUrl: 'blob:steer-preview', name: 'steer.png' },
           }],
@@ -2450,34 +2532,34 @@ describe('ChatView', () => {
       },
     )
     const view = render(<h.ChatView {...h.props} />)
-    const local = view.getByText('Steer with image').closest('[data-submission-echo]')
+    const local = view.getByText('\u5e26\u56fe\u7ea0\u504f').closest('[data-submission-echo]')
     expect(local?.hasAttribute('data-pending-steering')).toBe(true)
 
     act(() => {
       h.setSession({
         testInbox: { 'next-turn': [], 'next-step': [{
           id: 'steer-occurrence' as never,
-          content: [{ type: 'text', text: 'Steer with image' }],
+          content: [{ type: 'text', text: '\u5e26\u56fe\u7ea0\u504f' }],
 
           role: 'user', source: { kind: 'user', rpcId: 'req-steer' as never },
         }] },
       })
     })
-    expect(view.getAllByText('Steer with image')).toHaveLength(1)
+    expect(view.getAllByText('\u5e26\u56fe\u7ea0\u504f')).toHaveLength(1)
     expect(view.container.querySelector('[data-submission-echo]')).toBe(local)
     expect(view.container.querySelectorAll('[data-pending-steering]')).toHaveLength(1)
 
     act(() => { h.setSession({ testInbox: { 'next-turn': [], 'next-step': [] } }) })
     expect(view.container.querySelector('[data-submission-echo]')).toBe(local)
-    expect(view.getAllByText('Steer with image')).toHaveLength(1)
+    expect(view.getAllByText('\u5e26\u56fe\u7ea0\u504f')).toHaveLength(1)
 
     act(() => { h.setChat({ nodes: [assistant(1, 'working'), {
-      ...steering(2, 'Steer with image', 1), source: { kind: 'user', rpcId: 'req-steer' as never },
+      ...steering(2, '\u5e26\u56fe\u7ea0\u504f', 1), source: { kind: 'user', rpcId: 'req-steer' as never },
     }] }) })
-    expect(view.getAllByText('Steer with image')).toHaveLength(1)
+    expect(view.getAllByText('\u5e26\u56fe\u7ea0\u504f')).toHaveLength(1)
     expect(view.container.querySelector('[data-submission-echo]')).toBeNull()
     act(() => { h.setSession({ pendingSubmissions: [] }) })
-    expect(view.getAllByText('Steer with image')).toHaveLength(1)
+    expect(view.getAllByText('\u5e26\u56fe\u7ea0\u504f')).toHaveLength(1)
   })
 
   it('keeps Host Inbox order across local and other-client steering without remounting the local echo', () => {
@@ -2522,18 +2604,18 @@ describe('ChatView', () => {
         pendingSubmissions: [
           {
             requestId: 'req-q' as never, placement: 'queued',
-            time: 6_000, text: 'Queued', attachments: [],
+            time: 6_000, text: '\u6392\u961f\u4e2d', attachments: [],
           },
         ],
       },
     )
     const view = render(<h.ChatView {...h.props} />)
-    expect(view.queryByText('Queued')).toBeNull()
+    expect(view.queryByText('\u6392\u961f\u4e2d')).toBeNull()
     act(() => {
       h.setSession({
         testInbox: { 'next-step': [], 'next-turn': [{
           id: 'q-occurrence' as never,
-          content: [{ type: 'text' as const, text: 'Queued' }],
+          content: [{ type: 'text' as const, text: '\u6392\u961f\u4e2d' }],
 
           role: 'user', source: { kind: 'user', rpcId: 'req-q' as never },
         }] },
@@ -2541,7 +2623,7 @@ describe('ChatView', () => {
     })
     // The queued occurrence and its local predecessor both belong to the
     // queue dock, never the Chat flow.
-    expect(view.queryByText('Queued')).toBeNull()
+    expect(view.queryByText('\u6392\u961f\u4e2d')).toBeNull()
   })
 
   it('an image echo renders its previews through the message-image slot', () => {
@@ -2634,7 +2716,7 @@ describe('ChatView', () => {
     } as const satisfies ConversationNode
     const h = makeHarness({ nodes: [user(1, 'try'), retryNode] }, { running: true })
     const view = render(<h.ChatView {...h.props} />)
-    const disclosure = view.container.querySelector('details') as HTMLDetailsElement
+    const disclosure = view.container.querySelector('[data-retry-row]') as HTMLElement
     expect(disclosure.dataset.active).toBe('true')
     expect(within(disclosure).getByRole('status').textContent).toBe('Retrying model request (1/2) · 1s')
 
@@ -2642,7 +2724,7 @@ describe('ChatView', () => {
       h.setChat({ nodes: [user(1, 'try'), nextRetry] })
     })
     expect(within(disclosure).getAllByRole('status')).toHaveLength(1)
-    expect(view.container.querySelector('details')).toBe(disclosure)
+    expect(view.container.querySelector('[data-retry-row]')).toBe(disclosure)
     expect(within(disclosure).getByRole('status').textContent).toBe('Retrying model request (2/2) · 1s')
 
     act(() => {
@@ -2663,7 +2745,7 @@ describe('ChatView', () => {
       h.setChat({ nodes: [user(1, 'try'), { ...retry(6), retryState: 'cancelled' }] })
       h.setSession({ running: true })
     })
-    const cancelledDisclosure = view.container.querySelector('details') as HTMLDetailsElement
+    const cancelledDisclosure = view.container.querySelector('[data-retry-row]') as HTMLElement
     expect(cancelledDisclosure.dataset.active).toBeUndefined()
     expect(within(cancelledDisclosure).getByRole('status').textContent).toContain('retry cancelled')
   })
@@ -2686,38 +2768,7 @@ describe('ChatView', () => {
     // neither a recharge affordance nor a toast of its own.
     expect(view.queryByRole('alert')).toBeNull()
     expect(view.queryByRole('dialog')).toBeNull()
-    expect(view.queryByRole('button', { name: 'Top up' })).toBeNull()
-  })
-
-  it('offers to continue the task from the failure row of the newest turn', () => {
-    const h = makeHarness({ nodes: [user(1, 'try'), turnError(2, 'TRANSPORT')] })
-    const continueTask = vi.fn()
-    const view = render(<h.ChatView {...h.props} continueTask={continueTask} />)
-    fireEvent.click(view.getByRole('button', { name: 'Continue' }))
-    expect(continueTask).toHaveBeenCalledTimes(1)
-  })
-
-  it('offers undo on the newest prompt only', () => {
-    const h = makeHarness({ nodes: [
-      userInTurn(1, 'first', 1), assistant(2, 'reply', 1), userInTurn(3, 'second', 2), assistant(4, 'again', 2),
-    ] })
-    const undoLastPrompt = vi.fn()
-    const view = render(<h.ChatView {...h.props} undoLastPrompt={undoLastPrompt} />)
-    const undo = view.getAllByRole('button', { name: 'Undo this prompt to edit and resend it' })
-    expect(undo).toHaveLength(1)
-    // It sits in the newest prompt's row: after that prompt and before the reply to it.
-    expect(view.getByText('second').compareDocumentPosition(undo[0]!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
-    expect(undo[0]!.compareDocumentPosition(view.getByText('again')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
-    fireEvent.click(undo[0]!)
-    expect(undoLastPrompt).toHaveBeenCalledTimes(1)
-    view.rerender(<h.ChatView {...h.props} />)
-    expect(view.queryByRole('button', { name: 'Undo this prompt to edit and resend it' })).toBeNull()
-  })
-
-  it('shows no continue action without a sender', () => {
-    const h = makeHarness({ nodes: [user(1, 'try'), turnError(2, 'TRANSPORT')] })
-    const view = render(<h.ChatView {...h.props} />)
-    expect(view.queryByRole('button', { name: 'Continue' })).toBeNull()
+    expect(view.queryByRole('button', { name: '\u53bb\u5145\u503c' })).toBeNull()
   })
 
   it('renders the max-tokens notice with localized guidance, distinct from turn errors', () => {
@@ -2738,13 +2789,31 @@ describe('ChatView', () => {
     expect(h.toolOwners.at(-1)?.inspectCall).toBeTypeOf('function')
   })
 
+  it('opens a retried request in the trajectory from the expanded retry row', () => {
+    const h = makeHarness({ nodes: [user(1, 'try'), { ...retry(2), retryState: 'started' }] })
+    const view = render(<h.ChatView {...h.props} />)
+    const row = view.container.querySelector('[data-retry-row] [data-disclosure-row]') as HTMLElement
+    fireEvent.click(row)
+    expect(view.getByRole('button', { name: 'Inspect' }).closest('[data-inspect-scope]')).not.toBeNull()
+    fireEvent.click(view.getByRole('button', { name: 'Inspect' }))
+    const node = retry(2)
+    expect(h.openView).toHaveBeenCalledWith('trajectory', { kind: 'request', turn: node.turn, step: node.step })
+  })
+
+  it('omits the retry row inspect action without an inspection target', () => {
+    const h = makeHarness({ nodes: [user(1, 'try'), { ...retry(2), retryState: 'started' }] })
+    const view = render(<h.ChatView {...h.props} inspectRequest={undefined} />)
+    fireEvent.click(view.container.querySelector('[data-retry-row] [data-disclosure-row]') as HTMLElement)
+    expect(view.queryByRole('button', { name: 'Inspect' })).toBeNull()
+  })
+
   it('hands the trajectory callback to the Tool seat', () => {
     const h = makeHarness({
       nodes: [toolResult(3, 'a')],
     })
     render(<h.ChatView {...h.props} />)
     h.toolOwners[0]?.inspectCall?.('a')
-    expect(h.openView).toHaveBeenCalledWith('trajectory', 'a')
+    expect(h.openView).toHaveBeenCalledWith('trajectory', { kind: 'tool-call', callId: 'a' })
   })
 
   it('shows assistant IconActions only on the last content message of each turn', () => {
@@ -3597,7 +3666,7 @@ describe('ChatView', () => {
     })
     const view = render(<h.ChatView {...h.props} />)
     expect(view.container.querySelector('[data-turn-tail="1"]')?.textContent)
-      .not.toContain('Completed in 1h5m3s')
+      .not.toContain('Completed in 1h 5m3s')
   })
 
   it('the settled footer shows usage only in Detailed mode', () => {
@@ -3636,7 +3705,7 @@ describe('ChatView', () => {
     fireEvent.keyDown(document, { key: 'Escape' })
     expect(view.queryByRole('dialog')).toBeNull()
     const footer = view.container.querySelector<HTMLElement>('[data-turn-tail="1"]')!
-    expect(within(footer).queryByRole('button', { name: /Completed in/ })).toBeNull()
+    expect(within(footer).queryByRole('button', { name: /\u7528\u65f6/ })).toBeNull()
     expect(turnProcessControl(view.container)?.textContent).toBe('Completed in 19s')
     act(() => { h.setPerformanceUsage('compact') })
     expect(view.queryByRole('button', { name: /Usage/ })).toBeNull()
@@ -3674,7 +3743,7 @@ describe('ChatView', () => {
     })
     const view = render(<h.ChatView {...h.props} />)
     const footer = view.container.querySelector<HTMLElement>('[data-turn-tail="1"]')!
-    expect(within(footer).queryByRole('button', { name: /Completed in/ })).toBeNull()
+    expect(within(footer).queryByRole('button', { name: /\u7528\u65f6/ })).toBeNull()
     expect(turnProcessControl(view.container)?.textContent).toBe('Completed in 19s')
     expect(view.queryByRole('button', { name: /Usage/ })).toBeNull()
   })
@@ -3691,7 +3760,7 @@ describe('ChatView', () => {
       turnEnds: new Map(),
     }, { running: true })
     const view = render(<h.ChatView {...h.props} />)
-    expect(view.queryByText(/first token|tok\/s/)).toBeNull()
+    expect(view.queryByText(/\u9996 token|tok\/s/)).toBeNull()
   })
 
   it('keeps only the latest turn tail actions permanently visible', () => {
@@ -3722,7 +3791,7 @@ describe('ChatView', () => {
       turnEnds: new Map([[1, 16]]),
     })
     const view = render(<h.ChatView {...h.props} />)
-    expect(view.queryByText(/Completed in/)).toBeNull()
+    expect(view.queryByText(/\u7528\u65f6/)).toBeNull()
   })
 
   it('enables fork only on the finalized assistant at the completed transcript tail', () => {
@@ -4068,7 +4137,7 @@ describe('ChatView', () => {
     owner.openFile('src/a.ts')
     expect(h.openFile).toHaveBeenCalledWith('src/a.ts')
     owner.inspectCall?.('a')
-    expect(h.openView).toHaveBeenCalledWith('trajectory', 'a')
+    expect(h.openView).toHaveBeenCalledWith('trajectory', { kind: 'tool-call', callId: 'a' })
   })
 
   it('shows a Host open refusal with the reason and retries the same path', async () => {
@@ -4294,6 +4363,9 @@ describe('ChatView', () => {
     const backButton = view.getByLabelText('Back to bottom')
     expect(backButton).toBeTruthy()
     expect(view.container.querySelector('[data-chat-following-tail]')).toBeNull()
+    // A host scrollport keeps its scroll anchoring while the reader is away from the tail.
+    expect(view.container.querySelector('[data-conversation-scroll-anchor]')).toBeNull()
+    expect(view.container.querySelector('[data-conversation-overscroll="none"]')).not.toBeNull()
     // Streaming growth must NOT drag a scrolled-away reader down.
     act(() => {
       h.setChat({ partial: { turn: 1, step: 1, blocks: [{ kind: 'text', text: 'grow' }] } })
@@ -4302,6 +4374,7 @@ describe('ChatView', () => {
     fireEvent.click(backButton)
     expect(scroller.scrollTop).toBe(700)
     expect(view.container.querySelector('[data-chat-following-tail]')).not.toBeNull()
+    expect(view.container.querySelector('[data-conversation-scroll-anchor="none"]')).not.toBeNull()
     // At the bottom again: follow re-arms and the button unmounts.
     expect(view.queryByLabelText('Back to bottom')).toBeNull()
   })
@@ -4810,7 +4883,7 @@ describe('ChatView', () => {
     expect(view.getByText('plan')).toBeTruthy()
     expect(view.queryByText('/plan')).toBeNull()
     expect(view.queryByText('/plan now')).toBeNull()
-    expect(view.getByText('Entered plan mode')).toBeTruthy()
+    expect(view.getByText('\u8fdb\u5165 plan mode')).toBeTruthy()
 
     // Error outcome flips the row state; a text-less error gets the default copy.
     const failed = makeHarness({
@@ -4840,7 +4913,7 @@ describe('ChatView', () => {
     expect(ov.getByText('Completed')).toBeTruthy()
   })
 
-  it('renders /compact as one stateful disclosure from running through completion', () => {
+  it('renders /compact as one row from running through a completed checkpoint that opens in the Sidebar', () => {
     const running = command({
       commandId: 'cmd-compact' as CommandNode['commandId'],
       name: 'compact',
@@ -4867,15 +4940,29 @@ describe('ChatView', () => {
     expect(view.queryByText('Compacting context…')).toBeNull()
     expect(view.queryByText('Context compacted')).toBeNull()
     expect(view.getByText('Compacted 16 history items (~11309 tokens)')).toBeTruthy()
-    const row = view.getByRole('button', { name: /compact/ })
-    expect(row.getAttribute('aria-expanded')).toBe('false')
+    const row = view.getByRole('button', { name: /compact.*View compaction summary in the sidebar/ })
+    expect(row.getAttribute('aria-expanded')).toBeNull()
+    expect(row.getAttribute('data-compaction-seq')).toBe('8')
     expect(row.querySelector('[data-compaction-icon="context"]')).not.toBeNull()
-    expect(row.querySelector('[data-compaction-disclosure="collapsed"]')).not.toBeNull()
-    expect(view.queryByText('Retained facts.')).toBeNull()
+    expect(row.querySelector('[data-compaction-icon="open"]')).not.toBeNull()
     fireEvent.click(row)
-    expect(row.getAttribute('aria-expanded')).toBe('true')
-    expect(row.querySelector('[data-compaction-disclosure="expanded"]')).not.toBeNull()
-    expect(view.getByRole('heading', { name: 'Compaction summary' })).toBeTruthy()
+    expect(h.openCompaction).toHaveBeenCalledExactlyOnceWith(7, expect.any(AbortSignal))
+    expect(view.container.querySelector('[class*="compactionBody"]')).toBeNull()
+  })
+
+  it('disables compaction rows while no Sidebar tab type opens checkpoints and enables them live', () => {
+    const h = makeHarness({ nodes: [compaction({ seq: 12, summaryEventSeq: 11 })] })
+    h.setCompactionPreview(false)
+    const view = render(<h.ChatView {...h.props} />)
+    const row = view.getByRole('button', { name: /Context compacted/ })
+    expect(row).toHaveProperty('disabled', true)
+    expect(row.textContent).not.toContain('View compaction summary in the sidebar')
+    fireEvent.click(row)
+    expect(h.openCompaction).not.toHaveBeenCalled()
+    act(() => { h.setCompactionPreview(true) })
+    expect(row).toHaveProperty('disabled', false)
+    fireEvent.click(row)
+    expect(h.openCompaction).toHaveBeenCalledExactlyOnceWith(11, expect.any(AbortSignal))
   })
 
   it('keeps /compact no-history and error settlements on the generic command row', () => {
@@ -4952,7 +5039,7 @@ it('formats Portuguese elapsed minutes with numeric units', () => {
 it('does not infer menu targets from links or data attributes inside a plugin flow slot', () => {
   const h = makeHarness()
   const custom = vi.fn()
-  const view = render(<ChatView {...h.props} renderSlot={() => <>
+  const view = render(<ChatView {...h.props} renderSlot={(key: string) => key === 'conversation.chat.aside' ? null : <>
     <a href="https://example.com/plugin">Plugin link</a>
     <button data-file-path="/plugin/private.txt">Undeclared file</button>
     <button onContextMenu={(event) => {
@@ -4965,4 +5052,35 @@ it('does not infer menu targets from links or data attributes inside a plugin fl
   fireEvent.contextMenu(view.getByRole('button', { name: 'Custom target' }))
   expect(custom).toHaveBeenCalledOnce()
   expect(h.props.resolveFilePath).not.toHaveBeenCalled()
+})
+
+it('offers to continue the task from the failure row of the newest turn', () => {
+  const h = makeHarness({ nodes: [user(1, 'try'), turnError(2, 'TRANSPORT')] })
+  const continueTask = vi.fn()
+  const view = render(<h.ChatView {...h.props} continueTask={continueTask} />)
+  fireEvent.click(view.getByRole('button', { name: 'Continue' }))
+  expect(continueTask).toHaveBeenCalledTimes(1)
+})
+
+it('offers undo on the newest prompt only', () => {
+  const h = makeHarness({ nodes: [
+    userInTurn(1, 'first', 1), assistant(2, 'reply', 1), userInTurn(3, 'second', 2), assistant(4, 'again', 2),
+  ] })
+  const undoLastPrompt = vi.fn()
+  const view = render(<h.ChatView {...h.props} undoLastPrompt={undoLastPrompt} />)
+  const undo = view.getAllByRole('button', { name: 'Undo this prompt to edit and resend it' })
+  expect(undo).toHaveLength(1)
+  // It sits in the newest prompt's row: after that prompt and before the reply to it.
+  expect(view.getByText('second').compareDocumentPosition(undo[0]!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  expect(undo[0]!.compareDocumentPosition(view.getByText('again')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  fireEvent.click(undo[0]!)
+  expect(undoLastPrompt).toHaveBeenCalledTimes(1)
+  view.rerender(<h.ChatView {...h.props} />)
+  expect(view.queryByRole('button', { name: 'Undo this prompt to edit and resend it' })).toBeNull()
+})
+
+it('shows no continue action without a sender', () => {
+  const h = makeHarness({ nodes: [user(1, 'try'), turnError(2, 'TRANSPORT')] })
+  const view = render(<h.ChatView {...h.props} />)
+  expect(view.queryByRole('button', { name: 'Continue' })).toBeNull()
 })

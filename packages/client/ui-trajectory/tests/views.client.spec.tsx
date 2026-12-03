@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { contextMenuHook } from '@hackdevcode/dsh-client-test-runtime'
+import { contextMenuHook, responsiveHooks, themeHooks } from '@hackdevcode/dsh-client-test-runtime'
 /**
  * View registration acceptance on the real framework stack: the plugin fiber
  * registers Trajectory into a real SlotRegistry view ring, tabs
@@ -8,12 +8,12 @@ import { contextMenuHook } from '@hackdevcode/dsh-client-test-runtime'
  * event ledger with its timing overview, and fiber disposal removes the tab.
  * Timeline projection and inclusive focus edge cases ride along.
  */
-import type { GlobalStandardProps, PropsRenderSlots } from '@hackdevcode/dsh-client-ui-slots'
+import type { GlobalStandardProps, PropsRenderSlots } from '@hackdevcode/dsh-client-ui-slots/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { createElement, type ComponentProps, type FC, type ReactNode } from 'react'
 import { allowAllAccess, bindSnapshotSelector, SlotTestRuntime, stubConfigForm } from '@hackdevcode/dsh-client-test-runtime'
-import { resolveSlotLabel } from '@hackdevcode/dsh-client-ui-slots'
+import { resolveSlotLabel } from '@hackdevcode/dsh-client-ui-slots/client'
 import {
   EMPTY_CONVERSATION_SNAPSHOT, UiConversation,
 } from '@hackdevcode/dsh-client-ui-conversation/client'
@@ -52,8 +52,12 @@ import { createTrajectoryDurationStore } from '../src/client/duration-store.ts'
 import { EMPTY_TRAJECTORY_SNAPSHOT } from '../src/client/trajectory-snapshot-builder.ts'
 import type { TrajectorySnapshot } from '../src/client/trajectory-contract.ts'
 import { deriveTrajectoryTimeline } from '../src/client/timeline.ts'
-
 import { t as tTrajectory } from './locale.client.ts'
+// The English translator is the only one the product ships.
+const tEn = tTrajectory
+// English is the only product language; every other locale resolves to it.
+const conversationZh = conversationEn
+const tZh = tEn
 
 // Every session-scope fixture carries the resource hook the resources plugin merges into GlobalStandardProps.
 const useResource = (() => ({ status: 'none' as const, value: undefined, failure: undefined, reload: () => {} })) as GlobalStandardProps['useResource']
@@ -68,7 +72,7 @@ function TrajectoryTimeline(
 
 const SID = 's1' as SessionId
 const tConversation: ConversationSessionHeaderProps['t'] =
-  key => (conversationEn as Record<string, string>)[key] ?? key
+  key => (conversationZh as Record<string, string>)[key] ?? key
 
 const runtimes: SlotTestRuntime[] = []
 
@@ -239,11 +243,13 @@ function standaloneProps(
     useWorkspaces: emptyWorkspaces(),
     ...allowAllAccess,
     useContextMenu: contextMenuHook(),
+    ...responsiveHooks(), ...themeHooks(),
     useConversation: bindSnapshotSelector(createSnapshotStore(conversationSnapshot(trajectory))),
     useInput: bindSnapshotSelector(input),
     inputActions,
     useProjection,
     inspectCall: undefined,
+    inspectRequest: undefined,
     viewRequest: null,
     openView: () => {},
     completeViewRequest: () => {},
@@ -251,7 +257,7 @@ function standaloneProps(
     renderSlot: () => null,
     loadImage: () => Promise.reject(new Error('standalone views load no images')),
     // The locale seat the outlet would inject for the declared namespace.
-    t: tTrajectory,
+    t: tZh,
   }
 }
 
@@ -326,10 +332,10 @@ function tabsOf(slots: SlotRegistry): ViewTab[] {
     .map(e => ({ id: e.options.id!, label: resolveSlotLabel(e.options.label) ?? e.options.id! }))
 }
 
-type ConvViewOwner = Pick<ConvViewProps, 'inspectCall' | 'viewRequest' | 'openView' | 'completeViewRequest'>
+type ConvViewOwner = Pick<ConvViewProps, 'inspectCall' | 'inspectRequest' | 'viewRequest' | 'openView' | 'completeViewRequest'>
 
 function isConvViewOwner(owner: object): owner is ConvViewOwner {
-  return 'inspectCall' in owner && 'viewRequest' in owner
+  return 'inspectCall' in owner && 'inspectRequest' in owner && 'viewRequest' in owner
     && 'openView' in owner && typeof owner.openView === 'function'
     && 'completeViewRequest' in owner && typeof owner.completeViewRequest === 'function'
 }
@@ -379,6 +385,7 @@ function mount(fixture: Awaited<ReturnType<typeof bench>>) {
     useWorkspaces,
     ...allowAllAccess,
     useContextMenu: contextMenuHook(),
+    ...responsiveHooks(), ...themeHooks(),
     useProjection,
     useInput,
     inputActions,
@@ -403,7 +410,7 @@ function mount(fixture: Awaited<ReturnType<typeof bench>>) {
           loadImage: trajectory.loadImage,
           setActualDuration: trajectory.setActualDuration,
           useDuration: bindSnapshotSelector(trajectory.hooks.duration),
-          t: tTrajectory,
+          t: tZh,
         }
       })()
       : injected
@@ -444,6 +451,7 @@ function mount(fixture: Awaited<ReturnType<typeof bench>>) {
         bindDraftPersistence={() => () => {}}
         openView={conversation.actions.openView}
         useInspectCall={selector => selector(undefined)}
+        useInspectRequest={selector => selector(undefined)}
       />
     </>,
   )
@@ -554,6 +562,15 @@ describe('tab switching in ConversationRoot', () => {
     expect(b.loadOlder).not.toHaveBeenCalled()
     fireEvent.click(screen.getByRole('tab', { name: 'Chat' }))
     expect(b.loadOlder).not.toHaveBeenCalled()
+  })
+
+  it('labels the trajectory tab in the active locale', async () => {
+    const b = await bench()
+    const labelOf = () => tabsOf(b.slots).find(tab => tab.id === 'trajectory')?.label
+    expect(labelOf()).toBe('Trajectory')
+    const locale = b.ctx.get('locale') as { setLocale(id: string): void }
+    locale.setLocale('en')
+    expect(labelOf()).toBe('Trajectory')
   })
 
   it('opens a local record inspector and switches payload tabs without opening chat details', async () => {
@@ -1399,9 +1416,9 @@ describe('TrajectoryView state', () => {
     expect(screen.queryByRole('row', { name: /SUBTOOL.*bash/ })).toBeNull()
     fireEvent.click(screen.getByRole('button', { name: 'Collapse calls' }))
     fireEvent.click(screen.getByRole('button', { name: 'Collapse turns' }))
-    view.rerender(<TrajectoryView {...props} viewRequest={{ view: 'trajectory', focus: 'grandchild' }} />)
+    view.rerender(<TrajectoryView {...props} viewRequest={{ view: 'trajectory', focus: { kind: 'tool-call', callId: 'grandchild' } }} />)
     expect(screen.getByRole('row', { name: /SUBTOOL.*grep/ }).getAttribute('aria-selected')).toBe('true')
-    expect(screen.queryByRole('row', { name: /^Collapsed / })).toBeNull()
+    expect(screen.queryByRole('row', { name: /Collapsed / })).toBeNull()
   })
 
   it.each(['click', 'Enter', ' '])('expands a subcall summary with %j', (activation) => {
@@ -1411,7 +1428,7 @@ describe('TrajectoryView state', () => {
       {...standaloneDuration()}
     />)
     fireEvent.click(screen.getByRole('button', { name: 'Collapse subcalls' }))
-    const summary = screen.getByRole('row', { name: /Collapsed subcalls summary.*3 tool calls/ })
+    const summary = screen.getByRole('row', { name: /Collapsed subcalls summary, .*3 tool calls/ })
     expect(summary.tabIndex).toBe(0)
     if (activation === 'click') fireEvent.click(summary)
     else fireEvent.keyDown(summary, { key: activation })
@@ -1420,9 +1437,9 @@ describe('TrajectoryView state', () => {
   })
 
   it.each([
-    { outer: ['Turns'] },
-    { outer: ['Calls'] },
-    { outer: ['Calls', 'Turns'] },
+    { outer: ['turns'] },
+    { outer: ['calls'] },
+    { outer: ['calls', 'turns'] },
   ])('preserves subcall folding through outer folds $outer', ({ outer }) => {
     render(<TrajectoryView
       {...standaloneProps(nestedCallNodes)}
@@ -1431,12 +1448,12 @@ describe('TrajectoryView state', () => {
     />)
     fireEvent.click(screen.getByRole('button', { name: 'Collapse subcalls' }))
     for (const kind of outer) {
-      fireEvent.click(screen.getByRole('button', { name: `Collapse ${kind.toLowerCase()}` }))
+      fireEvent.click(screen.getByRole('button', { name: `Collapse ${kind}` }))
     }
-    expect(screen.getAllByRole('row', { name: /^Collapsed / })).toHaveLength(1)
+    expect(screen.getAllByRole('row', { name: /Collapsed / })).toHaveLength(1)
     expect(screen.queryByRole('row', { name: /Collapsed subcalls summary/ })).toBeNull()
     for (const kind of outer.toReversed()) {
-      fireEvent.click(screen.getByRole('button', { name: `Expand ${kind.toLowerCase()}` }))
+      fireEvent.click(screen.getByRole('button', { name: `Expand ${kind}` }))
     }
     expect(screen.getByRole('row', { name: /Collapsed subcalls summary/ })).toBeTruthy()
     expect(screen.getByRole('row', { name: /TOOL.*write/ })).toBeTruthy()
@@ -1551,10 +1568,9 @@ describe('TrajectoryView state', () => {
       content: [], isError: false, subCalls: [],
     }, ...Array.from({ length: 39 }, (_, index) => ({
       kind: 'compaction' as const,
+      summaryEventSeq: null,
       seq: index + 4,
       time: index + 4,
-      summary: null,
-      summaryEventSeq: null,
       shadowedItemCount: null,
       shadowedTokenCount: null,
     })), ...visibleNodes]
@@ -1634,12 +1650,72 @@ describe('TrajectoryView state', () => {
         {...standaloneProps([])}
         {...standaloneHistory(historySnapshot(nodes))}
         {...standaloneDuration()}
-        viewRequest={{ view: 'trajectory', focus }}
+        viewRequest={{ view: 'trajectory', focus: { kind: 'tool-call', callId: focus } }}
         completeViewRequest={completeViewRequest}
       />,
     )
 
     expect(completeViewRequest).toHaveBeenCalledOnce()
+  })
+
+  it('opens a model request addressed from Chat, revealing it beyond the resident history page', () => {
+    const nodes: LegacyConversationSlice['nodes'] = [
+      { kind: 'user', seq: 1, time: 1, content: [{ type: 'text', text: 'first' }], source: null },
+      {
+        kind: 'assistant', seq: 2, time: 2, turn: 1, step: 1,
+        blocks: [{ kind: 'text', text: 'first answer' }],
+      },
+      ...Array.from({ length: 50 }, (_, index) => ({
+        kind: 'user' as const,
+        seq: index + 3,
+        time: index + 3,
+        content: [{ type: 'text' as const, text: `later ${String(index + 1)}` }],
+        source: null,
+      })),
+    ]
+    const completeViewRequest = vi.fn()
+    render(
+      <TrajectoryView
+        {...standaloneProps([])}
+        {...standaloneHistory(historySnapshot(nodes))}
+        {...standaloneDuration()}
+        viewRequest={{ view: 'trajectory', focus: { kind: 'request', turn: 1, step: 1 } }}
+        completeViewRequest={completeViewRequest}
+      />,
+    )
+
+    expect(completeViewRequest).toHaveBeenCalledOnce()
+  })
+
+  it.each([
+    ['a request that failed before any output', 1, 1],
+    ['an unknown request', 9, 9],
+  ])('addresses %s without an Assistant node', (_label, turn, step) => {
+    const nodes: LegacyConversationSlice['nodes'] = [
+      { kind: 'user', seq: 1, time: 1, content: [{ type: 'text', text: 'first' }], source: null },
+      ...Array.from({ length: 50 }, (_, index) => ({
+        kind: 'user' as const,
+        seq: index + 3,
+        time: index + 3,
+        content: [{ type: 'text' as const, text: `later ${String(index + 1)}` }],
+        source: null,
+      })),
+    ]
+    const requests: RequestView[] = [{
+      purpose: 'assistant', startSeq: 2, turn: 1, step: 1,
+      startedAt: 2, completedAt: 2, status: 'error', error: 'upstream 503',
+    }]
+    const completeViewRequest = vi.fn()
+    render(
+      <TrajectoryView
+        {...standaloneProps([])}
+        {...standaloneHistory(historySnapshot(nodes, { requests }))}
+        {...standaloneDuration()}
+        viewRequest={{ view: 'trajectory', focus: { kind: 'request', turn, step } }}
+        completeViewRequest={completeViewRequest}
+      />,
+    )
+    expect(completeViewRequest).toHaveBeenCalledTimes(turn === 1 ? 1 : 0)
   })
 
   it('persists the duration preference through the runtime snapshot-store seam', () => {

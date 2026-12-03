@@ -1,6 +1,6 @@
 /** Workspace rename and removal dialogs, keyed by their captured request. */
 import { useEffect, useRef, useState } from 'react'
-import { Button, Modal } from '@hackdevcode/dsh-client-ui-primitives'
+import { Button, Modal } from '@hackdevcode/dsh-client-ui-primitives/client'
 import type { WorkspaceId, WorkspaceView } from '@hackdevcode/dsh-api-workspace-controller/client'
 import type { WorkspaceActionRequest, WorkspaceBrowserProps } from '../contract/slots.ts'
 import css from './WorkspaceBrowser.module.css'

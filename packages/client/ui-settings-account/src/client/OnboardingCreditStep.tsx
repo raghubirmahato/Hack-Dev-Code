@@ -1,6 +1,6 @@
 /** Credit introduction retains the action ordering selected on first entry. */
-import type { RefObject } from 'react'
-import { Button } from '@hackdevcode/dsh-client-ui-primitives'
+import type { Ref } from 'react'
+import { Button } from '@hackdevcode/dsh-client-ui-primitives/client'
 import type { DesktopOnboardingProps } from './onboarding-contract.ts'
 import { OnboardingIllustration } from './OnboardingIllustration.tsx'
 import art from './assets/onboarding-recharge.webp'
@@ -8,9 +8,9 @@ import artDark from './assets/onboarding-recharge-dark.webp'
 import css from './DesktopOnboarding.module.css'
 
 /** @param props - credit facts, localized content and recharge/navigation actions. @returns the credit step. */
-export function OnboardingCreditStep({ t, heading, busy, funded, canRecharge, onContinue, onRecharge, onLater }:
-  Pick<DesktopOnboardingProps, 't'> & {
-    heading: RefObject<HTMLHeadingElement>
+export function OnboardingCreditStep({ t, colorScheme, heading, busy, funded, canRecharge, onContinue, onRecharge, onLater }:
+  Pick<DesktopOnboardingProps, 't' | 'colorScheme'> & {
+    heading: Ref<HTMLHeadingElement>
     busy: boolean
     funded: boolean
     canRecharge: boolean
@@ -19,7 +19,7 @@ export function OnboardingCreditStep({ t, heading, busy, funded, canRecharge, on
     onLater: () => void
   }) {
   return <div className={`${css.content} ${css.credit}`}>
-    <OnboardingIllustration className={css.creditIllustration} src={art} darkSrc={artDark} />
+    <OnboardingIllustration className={css.creditIllustration} src={art} darkSrc={artDark} colorScheme={colorScheme} />
     <div className={css.copy}>
       <h1 id="desktop-onboarding-title" ref={heading} tabIndex={-1}>{t('onboardingCredit')}</h1>
       <p className={css.heroDescription}>{t('onboardingCreditDescription')}</p>

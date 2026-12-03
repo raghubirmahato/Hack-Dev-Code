@@ -163,7 +163,7 @@ describe('web e2e: the composer model switch is the default for later sessions',
     }
   })
 
-  it('keeps command popup search borders transparent in both palettes', async () => {
+  it('keeps command popup searches borderless in both palettes', async () => {
     const composer = page.locator('[data-composer-input]').first()
     await page.getByRole('button', { name: '\u6dfb\u52a0\u6587\u4ef6\u6216\u8c03\u7528\u6307\u4ee4', exact: true }).click()
     const commandMenuBounds = await page.locator('[data-trigger-menu]').boundingBox()
@@ -193,14 +193,15 @@ describe('web e2e: the composer model switch is the default for later sessions',
         try {
           return [false, true].map((dark) => {
             body.toggleAttribute('data-ds-dark-theme', dark)
-            return getComputedStyle(input).borderColor
+            const style = getComputedStyle(input)
+            return { width: style.borderWidth, style: style.borderStyle }
           })
         } finally {
           if (previousTheme === null) body.removeAttribute('data-ds-dark-theme')
           else body.setAttribute('data-ds-dark-theme', previousTheme)
         }
       })
-      expect(borders).toEqual(['rgba(0, 0, 0, 0)', 'rgba(0, 0, 0, 0)'])
+      expect(borders).toEqual([{ width: '0px', style: 'none' }, { width: '0px', style: 'none' }])
     } finally {
       await search.press('Escape')
       await composer.fill('')

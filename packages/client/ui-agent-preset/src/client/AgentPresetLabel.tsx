@@ -10,8 +10,8 @@
 
 import { useEffect } from 'react'
 import type { SnapshotStore } from '@hackdevcode/dsh-client-store'
-import type { InjectFace, PropsLocale, PropsRuntime } from '@hackdevcode/dsh-client-ui-slots'
-import { IconAgentPresetOutlineRegular } from '@hackdevcode/dsh-client-ui-primitives'
+import type { InjectFace, PropsLocale, PropsRuntime } from '@hackdevcode/dsh-client-ui-slots/client'
+import { IconAgentPresetOutlineRegular } from '@hackdevcode/dsh-client-ui-primitives/client'
 // Type-only: pulls the ui-conversation SlotMap merge (the header actions).
 import type {} from '@hackdevcode/dsh-client-ui-conversation/client'
 import type {} from '@hackdevcode/dsh-agent-preset-registry/types'

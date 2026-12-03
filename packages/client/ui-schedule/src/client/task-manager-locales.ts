@@ -1,4 +1,5 @@
 /** Copy for the retained-reminder task manager's `schedule.manager` namespace. */
+import { recommendationEn } from './recommendation-locales.ts'
 import { frequencyEn } from './frequency-locales.ts'
 
 /** English task-manager dictionary and key domain. */
@@ -102,6 +103,7 @@ export const en = {
   'frequency.once': 'Once',
   'frequency.every': 'Every {value} {unit}',
   ...frequencyEn,
+  ...recommendationEn,
   'timing.date': 'Date',
   'timing.time': 'Time',
   'timing.hour': 'Hour',

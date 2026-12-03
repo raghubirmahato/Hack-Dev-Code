@@ -3,7 +3,7 @@ import type {
   ConversationViewNode, MessageImagesOwnerProps, PartialAssistant, RequestPromptChange,
   RequestView, RunningToolCall, SystemPromptNode, ToolCallBlock,
 } from '@hackdevcode/dsh-client-ui-conversation/client'
-import type { SnapshotSelectorHook } from '@hackdevcode/dsh-client-ui-slots'
+import type { SnapshotSelectorHook } from '@hackdevcode/dsh-client-ui-slots/client'
 
 /** Request-header facts retained by the Trajectory target. */
 export interface TrajectoryRequestHeaderState {
@@ -87,7 +87,7 @@ declare module '@hackdevcode/dsh-client-ui-conversation/client' {
   }
 }
 
-declare module '@hackdevcode/dsh-client-ui-slots' {
+declare module '@hackdevcode/dsh-client-ui-slots/client' {
   interface SessionStandardProps {
     /** Selector hook over the current Conversation binding's Trajectory target. */
     useTrajectory: UseTrajectory

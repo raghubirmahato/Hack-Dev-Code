@@ -1,5 +1,5 @@
 /** The Tools section: opens the workspace pages that used to be listed in the sidebar. */
-import type { PropsLocale, PropsRuntime } from '@hackdevcode/dsh-client-ui-slots'
+import type { PropsLocale, PropsRuntime } from '@hackdevcode/dsh-client-ui-slots/client'
 import css from './ToolsSection.module.css'
 
 /** One workspace page offered by a feature (Plugins, Automation tasks, ...). */

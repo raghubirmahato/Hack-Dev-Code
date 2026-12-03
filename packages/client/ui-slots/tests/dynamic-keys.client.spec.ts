@@ -1,9 +1,9 @@
 // Dynamic-key escape hatches and untouched-key behavior of the terminal core.
 import { describe, expect, it } from 'vitest'
-import type { SlotComponent } from '@hackdevcode/dsh-client-ui-slots'
-import { SlotCore } from '@hackdevcode/dsh-client-ui-slots'
+import type { SlotComponent } from '@hackdevcode/dsh-client-ui-slots/client'
+import { SlotCore } from '@hackdevcode/dsh-client-ui-slots/client'
 
-declare module '@hackdevcode/dsh-client-ui-slots' {
+declare module '@hackdevcode/dsh-client-ui-slots/client' {
   interface SlotMap {
     'dynamic.a': { kind: 'single'; scope: 'root' }
     'dynamic.b': { kind: 'single'; scope: 'root' }

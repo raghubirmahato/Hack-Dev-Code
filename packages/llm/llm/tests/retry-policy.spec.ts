@@ -18,7 +18,7 @@ describe('provider retry policy', () => {
       mode: 'normal',
       maxRetries: 5,
       networkRetries: 40,
-      retryableCodes: ['EMPTY_RESPONSE', 'RATE_LIMIT', 'STREAM_CLOSED', 'SERVER', 'TIMEOUT', 'TRANSPORT'],
+      retryableCodes: ['EMPTY_RESPONSE', 'INVALID_TOOL_ARGUMENTS', 'RATE_LIMIT', 'STREAM_CLOSED', 'SERVER', 'TIMEOUT', 'TRANSPORT'],
       initialDelayMs: 500,
       maxDelayMs: 60_000,
       jitterRatio: 0.1,
@@ -115,7 +115,7 @@ describe('provider retry policy', () => {
     expect(RetryPolicySchema({ mode: 'normal', retryableCodes: ['X'], backoff: { initialDelayMs: Number.MIN_VALUE } }))
       .toMatchObject({ retryableCodes: ['X'], backoff: { initialDelayMs: Number.MIN_VALUE } })
     expect(RetryPolicySchema({ mode: 'normal' })).toMatchObject({
-      retryableCodes: ['EMPTY_RESPONSE', 'RATE_LIMIT', 'STREAM_CLOSED', 'SERVER', 'TIMEOUT', 'TRANSPORT'],
+      retryableCodes: ['EMPTY_RESPONSE', 'INVALID_TOOL_ARGUMENTS', 'RATE_LIMIT', 'STREAM_CLOSED', 'SERVER', 'TIMEOUT', 'TRANSPORT'],
     })
   })
 

@@ -3,15 +3,23 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render } from '@testing-library/react'
 import { makeTranslate } from '@hackdevcode/dsh-client-test-runtime'
+import { createDocumentPortal } from '@hackdevcode/dsh-client-ui-renderer/src/client/document-portal.tsx'
 import { en as commonEn } from '@hackdevcode/dsh-client-locale/src/locales/index.ts'
 import { ContextMeter, type ContextMeterProps } from '../src/client/skeleton/ContextMeter.tsx'
 import { contextOccupancy } from '../src/client/context-occupancy.ts'
 import css from '../src/client/skeleton/ContextMeter.module.css'
 import { en } from '../src/client/locales.ts'
+// English is the only product language; every other locale resolves to it.
+const commonZh = commonEn
+const zh = en
 
 afterEach(cleanup)
 
-const t = makeTranslate(en, commonEn) as ContextMeterProps['t']
+/** The renderer's portal into this test document, as a mounted Slot receives it. */
+const Portal = createDocumentPortal(document)
+
+const t = makeTranslate(zh, commonZh) as ContextMeterProps['t']
+const tEn = makeTranslate(en, commonEn) as ContextMeterProps['t']
 
 const BREAKDOWN = { systemTokens: 120, toolsTokens: 21_500, messageTokens: 477_000 }
 
@@ -23,7 +31,7 @@ function projections(values: Record<string, unknown>): ContextMeterProps['usePro
 }
 
 function meter(values: Record<string, unknown>, translate: ContextMeterProps['t'] = t) {
-  return render(<ContextMeter useProjection={projections(values)} t={translate} />)
+  return render(<ContextMeter useProjection={projections(values)} t={translate} Portal={Portal} />)
 }
 
 describe('ContextMeter', () => {
@@ -53,6 +61,9 @@ describe('ContextMeter', () => {
     expect(view.queryByRole('dialog')).toBeNull()
     fireEvent.click(trigger)
     const panel = view.queryByRole('dialog')!
+    // The panel leaves the composer subtree, so its overflow clips cannot crop it.
+    expect(view.container.contains(panel)).toBe(false)
+    expect(document.body.contains(panel)).toBe(true)
     expect(panel.textContent).toContain('~32K / 128K')
     expect(panel.textContent).toContain('25%')
     expect(panel.textContent).toContain('of context used')
@@ -78,6 +89,23 @@ describe('ContextMeter', () => {
     } finally {
       vi.useRealTimers()
     }
+  })
+
+  it('lets each locale own the headline word order around the reading', () => {
+    const values = {
+      contextPressure: { pressureTokens: 32_000, contextWindow: 128_000 },
+      contextBreakdown: BREAKDOWN,
+    }
+    const zhView = meter(values)
+    fireEvent.click(zhView.getByRole('button', { name: '25% of context used' }))
+    // The reading follows the label in Chinese and leads it in English; both
+    // headers read as one sentence rather than a concatenated fragment.
+    expect(zhView.queryByRole('dialog')!.textContent)
+      .toMatch(/^of context used25%/)
+    const enView = meter(values, tEn)
+    fireEvent.click(enView.getByRole('button', { name: '25% of context used' }))
+    expect(enView.queryByRole('dialog', { name: 'of context used' })!.textContent)
+      .toMatch(/^25%of context used/)
   })
 
   it('draws no bar segment at zero occupancy', () => {
@@ -121,19 +149,19 @@ describe('ContextMeter', () => {
       contextPressure: { pressureTokens: 32_000, contextWindow: 128_000 },
       contextBreakdown: BREAKDOWN,
     }
-    const view = render(<ContextMeter useProjection={(key: string) => values[key]} t={t} />)
+    const view = render(<ContextMeter useProjection={(key: string) => values[key]} t={t} Portal={Portal} />)
     fireEvent.click(view.getByRole('button', { name: '25% of context used' }))
     expect(view.queryByRole('dialog')).not.toBeNull()
 
     values = { contextPressure: { pressureTokens: 32_000 }, contextBreakdown: BREAKDOWN }
-    view.rerender(<ContextMeter useProjection={(key: string) => values[key]} t={t} />)
+    view.rerender(<ContextMeter useProjection={(key: string) => values[key]} t={t} Portal={Portal} />)
     expect(view.container.textContent).toBe('')
 
     values = {
       contextPressure: { pressureTokens: 32_000, contextWindow: 128_000 },
       contextBreakdown: BREAKDOWN,
     }
-    view.rerender(<ContextMeter useProjection={(key: string) => values[key]} t={t} />)
+    view.rerender(<ContextMeter useProjection={(key: string) => values[key]} t={t} Portal={Portal} />)
     expect(view.getByRole('button', { name: '25% of context used' }).getAttribute('aria-expanded')).toBe('false')
     expect(view.queryByRole('dialog')).toBeNull()
   })

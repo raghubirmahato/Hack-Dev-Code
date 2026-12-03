@@ -5,8 +5,8 @@ import {
 import {
   DisclosureRow, IconChevronRightOutlineRegular, StateDot,
   type DisclosureRowProps, type StateDotState,
-} from '@hackdevcode/dsh-client-ui-primitives'
-import type { PropsLocale, PropsRuntime } from '@hackdevcode/dsh-client-ui-slots'
+} from '@hackdevcode/dsh-client-ui-primitives/client'
+import type { PropsLocale, PropsRuntime } from '@hackdevcode/dsh-client-ui-slots/client'
 import type { SessionListState, SessionTarget } from '@hackdevcode/dsh-api-session-controller/client'
 import { shallowEqual } from '@hackdevcode/dsh-client-store'
 import type { SessionId } from '@hackdevcode/dsh-session/types'

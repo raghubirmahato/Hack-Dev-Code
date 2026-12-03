@@ -16,6 +16,8 @@ import { DraftEditor } from '@hackdevcode/dsh-client-ui-conversation/src/client/
 import {
   provideViewerConnection, provideViewerLocale, provideViewerRemoteAccess, type ViewerRemoteAccess,
 } from './viewer-plugin-services.client.ts'
+// English is the only product language; every other locale resolves to it.
+const zh = en
 
 const SHARED = 'fx-shared' as SessionId
 const CHILD = 'fx-child' as SessionId
@@ -157,7 +159,7 @@ describe('viewer page state lifetime', () => {
         ? Response.json({
           ownerDisplayName: 'Owner',
           dshVersion: '0.1.5-rc.2',
-          viewer: { providerId: 'oidc', subjectId: 'subject-42', displayName: 'Alex Chen' },
+          viewer: { providerId: 'oidc', subjectId: 'subject-42', displayName: '\u8bb8\u7ff0\u7fd4' },
           capabilities: { sessionMode: 'write', online: true },
         })
         : Response.json({ release_id: 'release-7' }))
@@ -170,7 +172,7 @@ describe('viewer page state lifetime', () => {
           owner: 'Owner',
           dshVersion: '0.1.5-rc.2',
           viewerSubjectId: 'subject-42',
-          viewerDisplayName: 'Alex Chen',
+          viewerDisplayName: '\u8bb8\u7ff0\u7fd4',
         })
         expect(viewerStatus.getSnapshot()).toBe('ready')
       })
@@ -245,37 +247,42 @@ describe('viewer sign-in return address', () => {
 })
 
 describe('viewer session plugin', () => {
-  it('renders localized blocked-composer copy and keeps read navigation available', async () => {
-    // The share grants writing but this page's snapshot holds no prompt for it, which is the state a
-    // blocked composer states in the reader's own language.
-    vi.stubGlobal('fetch', vi.fn((input: unknown) => Promise.resolve(
-      String(input).includes('/context')
-        ? Response.json({ capabilities: { sessionMode: 'write', online: true } })
-        : new Response('', { status: 404 }),
-    )))
-    const page = await bench()
-    try {
-      listRows(page, { ownFork: false, shared: false })
-      await vi.waitFor(() => {
-        expect(page.blocks.get(SHARED)?.reason).toBe(en['viewer.writeUnavailableNote'])
+  for (const [language, dictionary] of [['en', en]] as const) {
+    describe(`readable viewer in ${language}`, () => {
+      it('renders localized blocked-composer copy and keeps read navigation available', async () => {
+        // The share grants writing but this page's snapshot holds no prompt for it, which is the state a
+        // blocked composer states in the reader's own language.
+        vi.stubGlobal('fetch', vi.fn((input: unknown) => Promise.resolve(
+          String(input).includes('/context')
+            ? Response.json({ capabilities: { sessionMode: 'write', online: true } })
+            : new Response('', { status: 404 }),
+        )))
+        const page = await bench(undefined, language)
+        try {
+          listRows(page, { ownFork: false, shared: false })
+          await vi.waitFor(() => {
+            expect(page.blocks.get(SHARED)?.reason).toBe(dictionary['viewer.writeUnavailableNote'])
+          })
+          const reason = page.blocks.get(SHARED)!.reason
+          const editor = render(createElement(DraftEditor, {
+            classNames: {}, editor: null, scrollRef: createRef<HTMLDivElement>(), editable: false,
+            editorDisabled: true, phase: 'inert', placeholderText: reason, ariaLabel: reason,
+            placeholderSessionId: undefined, renderSlotChain: (_key, _owner, options) => options?.fallback,
+            workspaceTrigger: false, workspacePickerOpen: false, onWorkspaceKeyDown: () => {},
+            hint: null, showPlaceholder: true,
+          }))
+          expect(editor.getByRole('textbox', { name: dictionary['viewer.writeUnavailableNote'] }).getAttribute('contenteditable'))
+            .toBe('false')
+          expect(editor.container.querySelector('[data-composer-placeholder]')?.textContent)
+            .toBe(dictionary['viewer.writeUnavailableNote'])
+          expect(page.openSession).toHaveBeenCalledWith(SHARED)
+          expect(viewerStatus.getSnapshot()).toBe('ready')
+          expect(document.getElementById('liveshare-viewer-status')?.style.display).toBe('none')
+        } finally { await page.fiber.dispose() }
+        expect(document.getElementById('liveshare-viewer-status')).toBeNull()
       })
-      const reason = page.blocks.get(SHARED)!.reason
-      const editor = render(createElement(DraftEditor, {
-        classNames: {}, editor: null, scrollRef: createRef<HTMLDivElement>(), editable: false,
-        editorDisabled: true, phase: 'inert', placeholderText: reason, ariaLabel: reason,
-        workspaceTrigger: false, workspacePickerOpen: false, onWorkspaceKeyDown: () => {},
-        hint: null, showPlaceholder: true,
-      }))
-      expect(editor.getByRole('textbox', { name: en['viewer.writeUnavailableNote'] }).getAttribute('contenteditable'))
-        .toBe('false')
-      expect(editor.container.querySelector('[data-composer-placeholder]')?.textContent)
-        .toBe(en['viewer.writeUnavailableNote'])
-      expect(page.openSession).toHaveBeenCalledWith(SHARED)
-      expect(viewerStatus.getSnapshot()).toBe('ready')
-      expect(document.getElementById('liveshare-viewer-status')?.style.display).toBe('none')
-    } finally { await page.fiber.dispose() }
-    expect(document.getElementById('liveshare-viewer-status')).toBeNull()
-  })
+    })
+  }
 
   it('replaces an unconfirmed share read when the page regains it on focus', async () => {
     let admitted = false
@@ -295,7 +302,7 @@ describe('viewer session plugin', () => {
       admitted = true
       window.dispatchEvent(new Event('focus'))
       await vi.waitFor(() => { expect(viewerStatus.getSnapshot()).toBe('ready') })
-      expect(page.blocks.get(SHARED)?.reason).toBe(en['viewer.readonlyNote'])
+      expect(page.blocks.get(SHARED)?.reason).toBe(zh['viewer.readonlyNote'])
       expect(document.getElementById('liveshare-viewer-status')?.style.display).toBe('none')
     } finally { await page.fiber.dispose() }
   })
@@ -341,7 +348,7 @@ describe('viewer session plugin', () => {
       expect(page.scopesAsked).not.toContain(OTHER)
       // The share never answered, so this page states that it could not confirm the share's state
       // rather than claiming the read-only fact an answer would have stated.
-      expect(page.blocks.get(SHARED)?.reason).toContain('This share’s current state could not be confirmed; it stays read-only until it is')
+      expect(page.blocks.get(SHARED)?.reason).toContain('None\u6cd5\u786e\u8ba4\u8be5Share\u7684\u5f53\u524d\u72b6\u6001')
     } finally {
       await page.fiber.dispose()
     }
@@ -509,12 +516,12 @@ describe('viewer session plugin', () => {
       expect(injected.blocks.has(SHARED)).toBe(true)
       expect(injected.blocks.get(SHARED)).toBeUndefined()
       deliverGrants(injected.access, {})
-      await vi.waitFor(() => { expect(injected.blocks.get(SHARED)?.reason).toContain('This share’s current state could not be confirmed; it stays read-only until it is') })
+      await vi.waitFor(() => { expect(injected.blocks.get(SHARED)?.reason).toContain('None\u6cd5\u786e\u8ba4\u8be5Share\u7684\u5f53\u524d\u72b6\u6001') })
     } finally { await injected.fiber.dispose() }
     const bare = await bench()
     try {
       bare.rows.set({ byId: { [SHARED]: { id: SHARED } } })
-      await vi.waitFor(() => { expect(bare.blocks.get(SHARED)?.reason).toContain('This share’s current state could not be confirmed; it stays read-only until it is') })
+      await vi.waitFor(() => { expect(bare.blocks.get(SHARED)?.reason).toContain('None\u6cd5\u786e\u8ba4\u8be5Share\u7684\u5f53\u524d\u72b6\u6001') })
     } finally { await bare.fiber.dispose() }
   })
 
@@ -540,7 +547,7 @@ describe('viewer session plugin', () => {
       // The snapshot withdraws that Session: its composer returns to read-only at once and states the
       // page's own read-only reason, because the snapshot carries no per-Session refusal code.
       page.access.push({ type: 'remove', resource: { kind: 'session', id: OTHER } })
-      expect(page.blocks.get(OTHER)?.reason).toBe(en['viewer.readonlyNote'])
+      expect(page.blocks.get(OTHER)?.reason).toBe(zh['viewer.readonlyNote'])
       // One withdrawn Session does not narrow what the page holds for the Session it presents.
       expect(page.blocks.get(SHARED)).toBeUndefined()
     } finally {

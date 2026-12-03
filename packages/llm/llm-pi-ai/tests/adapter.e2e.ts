@@ -6,6 +6,7 @@ import type { Message, ToolSchema } from '@hackdevcode/dsh-llm'
 import * as LlmPiAi from '@hackdevcode/dsh-llm-pi-ai'
 import type { PiAiProviderProfile } from '@hackdevcode/dsh-llm-pi-ai'
 import * as LlmDeepSeek from '@hackdevcode/dsh-llm-deepseek-api-key'
+import DeepSeekAuth from '@hackdevcode/dsh-deepseek-auth'
 import { assemble, type AssembledResult } from './assemble.ts'
 
 /**
@@ -150,6 +151,7 @@ describe.skipIf(!process.env.DEEPSEEK_API_KEY)('llm-pi-ai e2e (real API)', () =>
     const deepseekCtx = new Context()
     contexts.push(deepseekCtx)
     await deepseekCtx.plugin(LlmRuntime)
+    await deepseekCtx.plugin(DeepSeekAuth)
     await deepseekCtx.plugin(LlmDeepSeek, { thinking: 'disabled' })
 
     const piCtx = await harness(FLASH)

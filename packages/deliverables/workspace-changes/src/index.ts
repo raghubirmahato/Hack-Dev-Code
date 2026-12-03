@@ -16,6 +16,7 @@ import type {} from '@hackdevcode/dsh-agent'
 import type { Session, SessionId } from '@hackdevcode/dsh-session'
 import type {} from '@hackdevcode/dsh-subprocess'
 import type {} from '@hackdevcode/dsh-tools'
+import type {} from '@hackdevcode/dsh-working-directory'
 import type { FsTarget } from '@hackdevcode/dsh-fs'
 import { join } from 'node:path'
 import { resolveDshHome } from '@hackdevcode/dsh-home-paths'
@@ -59,7 +60,7 @@ export interface Config {
 
 /** Schemastery validation for {@link Config}. */
 export const Config: z<Config> = z.object({
-  timeoutMs: z.number().default(30_000),
+  timeoutMs: z.number().default(3_000),
   outputMaxBytes: z.number().default(8 * 1024 * 1024),
   maxFiles: z.number().default(500),
   maxFileBytes: z.number().default(2 * 1024 * 1024),
@@ -67,6 +68,7 @@ export const Config: z<Config> = z.object({
   checkpointDir: z.string().default(''),
 })
 
+/** The original directory of a summarized Session: a top-level Session with a recorded directory. */
 function eligible(session: Session): string | undefined {
   const { cwd, origin, delegationDepth } = session.header
   return origin === 'subagent' || (delegationDepth ?? 0) > 0 ? undefined : cwd
@@ -170,10 +172,11 @@ export function apply(ctx: Context, config: Config): void {
     })
     return runner
   }
-  const recorderFor = (session: Session, cwd: string): TurnRecorder => {
+  const recorderFor = (session: Session, original: string): TurnRecorder => {
     let recorder = recorders.get(session)
     if (recorder === undefined) {
-      recorder = new TurnRecorder(session, cwd, {
+      // The Session's directory now; `workspace-root/change` events report later moves.
+      recorder = new TurnRecorder(session, ctx.get('workingDirectory')?.get(session) ?? original, {
         git: gitRunner(), tempRoot: tmpdir(), maxFiles: config.maxFiles,
         maxFileBytes: config.maxFileBytes, diffTimeoutMs: config.diffTimeoutMs, storeRoot,
         warn: (message) => { ctx.logger.warn(message) },
@@ -185,11 +188,12 @@ export function apply(ctx: Context, config: Config): void {
   }
   ctx.on('session/event', (session, event) => {
     if (event.type === 'turn/start') {
-      const cwd = eligible(session)
-      if (cwd !== undefined) recorderFor(session, cwd).start(event.data.turn)
+      const original = eligible(session)
+      if (original !== undefined) recorderFor(session, original).start(event.data.turn)
       return
     }
-    if (event.type === 'tool/result') recorders.get(session)?.observe(event)
+    if (event.type === 'workspace-root/change') recorders.get(session)?.moveTo(event.data.cwd)
+    else if (event.type === 'tool/result') recorders.get(session)?.observe(event)
     else if (event.type === 'turn/end') recorders.get(session)?.end(event.data.turn)
   })
   ctx.on('session/disposed', (session) => { void forget(session) })

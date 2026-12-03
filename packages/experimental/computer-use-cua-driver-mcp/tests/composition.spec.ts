@@ -1,6 +1,6 @@
 /** Loader composition with a real stdio child and a scripted external model. */
 import { executeToolFixture } from '@hackdevcode/dsh-tool-testkit'
-import * as NativeToolExecutor from '@hackdevcode/dsh-tool-executor-native'
+import * as NativeToolRegistry from '@hackdevcode/dsh-tool-registry-native'
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -66,7 +66,7 @@ async function load(mode?: string): Promise<{ ctx: Context; root: string; model:
     ['@hackdevcode/dsh-computer-use', ComputerUse],
     ['@hackdevcode/dsh-system-prompt', SystemPrompt],
     ['@hackdevcode/dsh-tools', ToolRuntime],
-    ['@hackdevcode/dsh-tool-executor-native', NativeToolExecutor],
+    ['@hackdevcode/dsh-tool-registry-native', NativeToolRegistry],
     ['@hackdevcode/dsh-llm', LlmRuntime],
     ['@hackdevcode/dsh-session', SessionStore],
     ['@hackdevcode/dsh-agent', AgentRegistry],

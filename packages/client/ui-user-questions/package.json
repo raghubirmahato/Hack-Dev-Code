@@ -1,7 +1,7 @@
 {
   "name": "@hackdevcode/dsh-client-ui-user-questions",
   "description": "Web ask_user_question composer takeover and plan-review presentation UI",
-  "version": "0.2.2-rc.3",
+  "version": "0.2.3-alpha.3",
   "publishConfig": {
     "access": "public"
   },
@@ -57,7 +57,7 @@
     "@hackdevcode/dsh-client-locale": "workspace:*",
     "@hackdevcode/dsh-client-store": "workspace:*",
     "@hackdevcode/dsh-system-prompt": "workspace:*",
-    "@hackdevcode/dsh-tool-executor-native": "workspace:*",
+    "@hackdevcode/dsh-tool-registry-native": "workspace:*",
     "@hackdevcode/dsh-tools": "workspace:*",
     "@hackdevcode/dsh-user-questions": "workspace:*",
     "@hackdevcode/dsh-client-ui-primitives": "workspace:*",
@@ -65,7 +65,7 @@
     "@hackdevcode/dsh-client-ui-renderer": "workspace:*",
     "@hackdevcode/dsh-client-ui-session": "workspace:*",
     "@hackdevcode/dsh-typert-protocol": "workspace:*",
-    "react": "^18.2.0",
+    "react": "^19.3.1",
     "@hackdevcode/dsh-client-ui-conversation": "workspace:*",
     "@hackdevcode/dsh-client-connection": "workspace:*",
     "@hackdevcode/dsh-session": "workspace:*",
@@ -73,7 +73,8 @@
     "@hackdevcode/dsh-llm": "workspace:*",
     "@hackdevcode/dsh-client-ui-chat": "workspace:*",
     "@hackdevcode/dsh-client-ui-tool": "workspace:*",
-    "@hackdevcode/dsh-tool-executor-ptc": "workspace:*"
+    "@hackdevcode/dsh-tool-registry-ptc": "workspace:*",
+    "@hackdevcode/dsh-session-projection": "workspace:*"
   },
   "files": [
     "locale/*.json",

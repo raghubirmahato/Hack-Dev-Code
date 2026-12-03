@@ -143,9 +143,7 @@ function createProfileLifecycleFixture(): ProfileLifecycleFixture {
   writeFileSync(join(profileDir, 'cordis.patch.yml'), '[]\n')
   const linkTarget = join(profileDir, 'node_modules', 'dsh-lifecycle-bundle')
   mkdirSync(join(profileDir, 'node_modules'), { recursive: true })
-  try {
-    rmSync(linkTarget, { recursive: true, force: true })
-  } catch { /* fresh dir */ }
+  rmSync(linkTarget, { recursive: true, force: true })
   // Copy-free: a package.json redirecting via a relative main is enough for require.resolve.
   mkdirSync(linkTarget, { recursive: true })
   for (const file of ['package.json', 'cordis.patch.yml', 'plugin.mjs']) {
@@ -651,6 +649,31 @@ describe.skipIf(!existsSync(dshBin))('dsh BUILT bin (node lib/bin.js, no tsx)', 
       expect(result).toEqual({ code: 0, stdout: cliVersion, stderr: '' })
     } finally {
       rmSync(project, { recursive: true, force: true })
+    }
+  })
+
+  it.each([
+    { args: ['--version'], code: 0 },
+    { args: ['--help'], code: 0 },
+    { args: ['plugin', '--help'], code: 0 },
+    { args: ['--bogus'], code: 1 },
+    { args: ['plugin', '--profile', 'web', 'version-exemptions'], code: 0 },
+    { args: ['plugin', '--profile', 'web', 'version-exemptions', 'extra'], code: 1 },
+  ])('drains the event loop through beforeExit for $args', async ({ args, code }) => {
+    const home = mkdtempSync(join(tmpdir(), 'dsh-before-exit-'))
+    const hook = `data:text/javascript,${encodeURIComponent("process.once('beforeExit', (exitCode) => { process.stderr.write(`[beforeExit:${String(exitCode)}]`) })")}`
+    try {
+      const result = await execa(process.execPath, ['--import', hook, dshBin, ...args], {
+        input: '',
+        timeout: SPAWN_TIMEOUT_MS,
+        killSignal: 'SIGKILL',
+        reject: false,
+        env: { ...process.env, DSH_HOME: home },
+      })
+      expect(result.exitCode).toBe(code)
+      expect(result.stderr).toContain(`[beforeExit:${String(code)}]`)
+    } finally {
+      rmSync(home, { recursive: true, force: true })
     }
   })
 
@@ -1265,13 +1288,13 @@ describe.skipIf(!existsSync(dshBin))('dsh BUILT bin (node lib/bin.js, no tsx)', 
         ['deepseek-llm-api-extensions', '@hackdevcode/dsh-deepseek-llm-api-extensions'],
         ['session-log-deepseek', '@hackdevcode/dsh-session-log-deepseek'],
         ['plugin-package-inventory-deepseek', '@hackdevcode/dsh-plugin-package-inventory-deepseek'],
+        ['deepseek-auth', '@hackdevcode/dsh-deepseek-auth'],
         ['llm-deepseek', '@hackdevcode/dsh-llm-deepseek-api-key'],
         ['sandbox', '@hackdevcode/dsh-sandbox-local'],
         ['filesystem', '@hackdevcode/dsh-fs-local'],
         ['attachment-local', '@hackdevcode/dsh-attachment-local'],
         ['tool-fs', '@hackdevcode/dsh-tool-fs'],
         ['working-directory', '@hackdevcode/dsh-working-directory'],
-        ['tool-working-directory', '@hackdevcode/dsh-tool-working-directory'],
         ['session-projection', '@hackdevcode/dsh-session-projection'],
         ['token-meter', '@hackdevcode/dsh-token-meter'],
         ['compaction-basic', '@hackdevcode/dsh-compaction-basic'],
@@ -1287,7 +1310,7 @@ describe.skipIf(!existsSync(dshBin))('dsh BUILT bin (node lib/bin.js, no tsx)', 
         ['session-title', '@hackdevcode/dsh-session-title'],
         ['system-prompt', '@hackdevcode/dsh-system-prompt'],
         ['tools', '@hackdevcode/dsh-tools'],
-        ['tool-executor-native', '@hackdevcode/dsh-tool-executor-native'],
+        ['tool-registry-native', '@hackdevcode/dsh-tool-registry-native'],
         ['mcp-resources', '@hackdevcode/dsh-mcp-resources'],
         ['agent', '@hackdevcode/dsh-agent'],
         ['llm-retry', '@hackdevcode/dsh-llm-retry'],

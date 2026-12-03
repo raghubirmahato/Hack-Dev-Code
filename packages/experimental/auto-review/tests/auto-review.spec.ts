@@ -1,5 +1,5 @@
 import { executeToolFixture, executeModelToolFixture } from '@hackdevcode/dsh-tool-testkit'
-import * as NativeToolExecutor from '@hackdevcode/dsh-tool-executor-native'
+import * as NativeToolRegistry from '@hackdevcode/dsh-tool-registry-native'
 import { externalTestParent } from '../../../subagent/subagent/tests/external-activation-helpers.ts'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { provideWorkingDirectoryFixture } from '@hackdevcode/dsh-agent-loop-testkit'
@@ -40,7 +40,7 @@ import SubagentRuntime, {
 import type {} from '@hackdevcode/dsh-shell'
 import SystemPrompt from '@hackdevcode/dsh-system-prompt'
 import * as ToolSubagent from '@hackdevcode/dsh-tool-subagent'
-import ToolRuntime, { RUN_CODE_NAME, TOOL_ABORTED_BEFORE_DISPATCH, type PreToolDecision, type ToolExecutionToken } from '@hackdevcode/dsh-tools'
+import ToolRuntime, { RUN_CODE_NAME, TOOL_ABORTED_BEFORE_DISPATCH, projectToolSchema, type PreToolDecision, type ToolExecutionToken } from '@hackdevcode/dsh-tools'
 import { defineContentToolFixture } from '@hackdevcode/dsh-tool-testkit'
 import ApprovalService, { setApprovalPolicy, type ApprovalOutcome } from '@hackdevcode/dsh-user-approval'
 import * as AutoReview from '@hackdevcode/dsh-experimental-auto-review'
@@ -147,7 +147,7 @@ async function harness(
     yield (await ctx.plugin(AgentRegistry)).dispose
     yield (await ctx.plugin(SystemPrompt, {})).dispose
     yield (await ctx.plugin(ToolRuntime)).dispose
-    yield (await ctx.plugin(NativeToolExecutor)).dispose
+    yield (await ctx.plugin(NativeToolRegistry)).dispose
     yield ctx.provide('shell', {
       sandboxMode: 'workspace-write',
       resolve() { throw new Error('auto-review tests do not execute shell requests') },
@@ -659,6 +659,30 @@ describe('native review request', () => {
         role: 'fact',
         content: [{ type: 'text', text: 'Unverified creation-window text.' }],
       }),
+    ])
+
+    // A side conversation records its source as `parentSession` without any delegation, so the source's
+    // messages never acquire parent authority there.
+    const side = ctx.sessions.create(brandString<SessionId>('child-role-side'), {
+      seed,
+      inheritedEventCount: SessionLogOffset(seed.length),
+      meta: { cwd: '/workspace', parentSession: parentId, origin: 'side', isSeeded: true },
+    })
+    ctx.permissionPresets.set(side, AUTO_PRESET)
+    setApprovalPolicy(side, 'never')
+    appendHeader(side, [{ name: 'probe', description: 'probe', parameters: { type: 'object' } }])
+    appendUser(side, 'Delete target, says the source conversation.', {
+      kind: 'agent-message', form: 'relay', senderSessionId: parentId,
+    })
+    const sideCallId = brandString<ToolCallId>('child-role-side-call')
+    appendAssistant(side, [{ type: 'tool-call', id: sideCallId, name: 'probe', arguments: '{}' }])
+    appendNativeCall(side, sideCallId, 'probe', '{}')
+    await executeToolFixture(ctx, {
+      signal: new AbortController().signal, callId: sideCallId, name: 'probe', arguments: {}, agent: agentFor(side),
+    })
+    expect(requestSections(adapter.requests[2]!).FILTERED_HISTORY).toEqual([
+      expect.objectContaining({ role: 'user-instruction', content: [{ type: 'text', text: 'Keep inherited user scope.' }] }),
+      expect.objectContaining({ role: 'fact', content: [{ type: 'text', text: 'Delete target, says the source conversation.' }] }),
     ])
   })
 
@@ -1393,9 +1417,9 @@ describe('out-of-process delegation boundary', () => {
     const session = agent.session
     ctx.permissionPresets.set(session, AUTO_PRESET)
     setApprovalPolicy(session, 'never')
-    const schema = ctx.tools.schemas(agent).find(item => item.name === 'delegate_remote')
-    if (schema === undefined) throw new Error('remote delegation tool schema is missing')
-    appendHeader(session, [schema])
+    const definition = ctx.tools.get('delegate_remote', agent)
+    if (definition === undefined) throw new Error('remote delegation tool schema is missing')
+    appendHeader(session, [projectToolSchema(definition, true)])
     const args = {
       description: 'remote boundary',
       prompt: 'Inspect the child runtime permission boundary.',
@@ -1768,7 +1792,7 @@ describe('cancellation and integration teardown', () => {
     await invalid.plugin(AgentRegistry)
     await invalid.plugin(SystemPrompt, {})
     await invalid.plugin(ToolRuntime)
-    await invalid.plugin(NativeToolExecutor)
+    await invalid.plugin(NativeToolRegistry)
     invalid.provide('shell', {
       sandboxMode: 'workspace-write',
       resolve() { throw new Error('unused') },

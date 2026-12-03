@@ -1,0 +1,33 @@
+- region "Remote connection":
+  - heading "Remote connection" [level=2]
+  - paragraph: Passed以下方式，在Other设备上Sign in并使用 Hack Dev Code。
+  - region "Access address":
+    - heading "Access address" [level=3]
+    - code: {{access-address}}?token={{login-token}}
+    - button "Copy link"
+  - region "QR code login":
+    - heading "QR code login" [level=3]
+    - button "Regenerate"
+    - button "取消"
+    - img "One-time login QR code"
+    - paragraph:
+      - timer: {{seconds}} 秒后过期
+    - paragraph: Keep this code private
+    - paragraph: Anyone with this code can sign in until it is used or expires. Keep it private.
+    - paragraph: HTTP sends login credentials without encryption. Use only on a trusted network.
+  - region "Pairing requests":
+    - heading "Pairing requests" [level=3]
+    - paragraph: Open this app on the other device and request pairing. Compare the codes before approving.
+- region "连接Options":
+  - heading "连接Options" [level=3]
+  - button "刷新连接Status"
+  - checkbox "显示邀请详情" [checked]
+  - text: 显示邀请详情
+  - paragraph: 在此Browser查看当前邀请的Status和编号
+  - term: 邀请Status
+  - definition:
+    - status: and more待扫码
+  - term: 邀请编号
+  - definition:
+    - code:
+      - status "附加Options中的邀请编号": {{invitation-id}}

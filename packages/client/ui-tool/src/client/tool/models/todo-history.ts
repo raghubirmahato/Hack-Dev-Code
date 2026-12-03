@@ -1,5 +1,5 @@
 /** Indexed recorded todo predecessors for root and nested Tool calls. */
-import type {} from '@hackdevcode/dsh-tool-executor-ptc/client'
+import type {} from '@hackdevcode/dsh-tool-registry-ptc/client'
 import type { Context } from '@hackdevcode/cordis'
 import type {
   ConversationNodeDefinition, ConversationViewDefinition, ConversationViewNode, TodoItem,

@@ -7,10 +7,10 @@
 // row assembly lives here once instead of being copied per tool.
 
 import type { ReactNode } from 'react'
-import { IconBrowseOutlineRegular } from '@hackdevcode/dsh-client-ui-primitives'
+import { IconBrowseOutlineRegular } from '@hackdevcode/dsh-client-ui-primitives/client'
 import type { ContextMenuBindings } from '@hackdevcode/dsh-client-ui-context-menu/client'
 import type { ToolFileInjected } from '../file-menu.ts'
-import type { PropsRenderSlots } from '@hackdevcode/dsh-client-ui-slots'
+import type { PropsRenderSlots } from '@hackdevcode/dsh-client-ui-slots/client'
 import type { ToolCallViewProps } from '../../contract/slots.ts'
 import { toolRowModel } from '../models/tool-call-model.ts'
 import { ToolRow, type ToolRowProps } from '../components/ToolRow.tsx'

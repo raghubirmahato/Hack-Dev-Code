@@ -12,6 +12,7 @@ import MessageFeedback from '@hackdevcode/dsh-message-feedback'
 import { recordFeedback } from '@hackdevcode/dsh-command-feedback'
 import LlmRuntime, { createAssistantMessage, createUserMessage } from '@hackdevcode/dsh-llm'
 import * as LlmDeepSeek from '@hackdevcode/dsh-llm-deepseek-api-key'
+import DeepSeekAuth from '@hackdevcode/dsh-deepseek-auth'
 import DeepSeekLlmApiExtensions from '@hackdevcode/dsh-deepseek-llm-api-extensions'
 import { startMockLlmServer, type MockLlmServer, type MockLlmServerOptions } from '@hackdevcode/dsh-llm-mock-server'
 import * as SessionLogDeepSeek from '../src/index.ts'
@@ -45,6 +46,7 @@ async function boot(
     ['@hackdevcode/dsh-session-persistence-jsonl', JsonlSessionPersistence],
     ['@hackdevcode/dsh-message-feedback', MessageFeedback],
     ['@hackdevcode/dsh-llm', LlmRuntime],
+    ['@hackdevcode/dsh-deepseek-auth', DeepSeekAuth],
     ['@hackdevcode/dsh-llm-deepseek-api-key', LlmDeepSeek],
     ['@hackdevcode/dsh-deepseek-llm-api-extensions', DeepSeekLlmApiExtensions],
     ['@hackdevcode/dsh-session-log-deepseek', SessionLogDeepSeek],

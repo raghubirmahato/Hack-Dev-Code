@@ -2,9 +2,10 @@ import { writeFile } from 'node:fs/promises'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { Context } from '@hackdevcode/cordis'
 import { executeToolFixture } from '@hackdevcode/dsh-tool-testkit'
-import * as NativeToolExecutor from '@hackdevcode/dsh-tool-executor-native'
+import * as NativeToolRegistry from '@hackdevcode/dsh-tool-registry-native'
 import ToolRuntime from '@hackdevcode/dsh-tools'
 import SystemPrompt from '@hackdevcode/dsh-system-prompt'
+import SessionProjectionRegistry from '@hackdevcode/dsh-session-projection'
 import { ToolCallId } from '@hackdevcode/dsh-llm'
 import {
   findOcrLine, formatOcr, launchScript, ocrScript, psQuote, parseOcrLines, parseTesseractTsv, registerDisplayTools, selectWindow,
@@ -68,9 +69,10 @@ let ctx: Context
 
 beforeEach(async () => {
   ctx = new Context()
+  await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt)
   await ctx.plugin(ToolRuntime)
-  await ctx.plugin(NativeToolExecutor)
+  await ctx.plugin(NativeToolRegistry)
 })
 
 afterEach(async () => {
@@ -198,9 +200,10 @@ describe('desktop_element', () => {
     expect(click.actions).toEqual(['act 10 [3] toggle', 'pointer 700,560 left x1'])
     await ctx.fiber.dispose()
     ctx = new Context()
+    await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
     await ctx.plugin(ToolRuntime)
-    await ctx.plugin(NativeToolExecutor)
+    await ctx.plugin(NativeToolRegistry)
     const type = fakeDesktop({ act: 'TYPE 300 400' })
     await mount(type.backend)
     expect((await call('desktop_element', { action: 'set_value', index: 2, value: 'a.txt' })).isError).toBe(false)

@@ -17,6 +17,7 @@ import type { SubagentProvider } from '@hackdevcode/dsh-subagent'
 import { delegationDepthOf } from '@hackdevcode/dsh-subagent'
 import { defineTool } from '@hackdevcode/dsh-tools'
 import type { ToolCallView, ToolResultView } from '@hackdevcode/dsh-tools'
+import { AgentToolRegistry } from '@hackdevcode/dsh-tools/pipeline'
 import type { WorkflowResult, WorkflowRun } from '@hackdevcode/dsh-workflow'
 import type { Agent } from '@hackdevcode/dsh-agent'
 import { createWorkflowRecorder } from '@hackdevcode/dsh-tool-workflow'
@@ -44,7 +45,8 @@ const HOST_DESCRIPTION = describeHost(detectHost())
  * The mission tools are offered only to an agent the person talks to. An agent inside a mission or swarm, or any other
  * delegated agent, does its own part directly: starting a mission of its own would run the whole pipeline again.
  */
-const MISSION_TOOL_OPTIONS = { when: ({ agent }: { agent: Agent }) => delegationDepthOf(agent) === 0 }
+/** The mission tools, offered only to a person's own agents: a mission member never starts another mission. */
+const MISSION_TOOL_NAMES = ['hackdev', 'hackdev_swarm', 'hackdev_roundtable', 'hackdev_review'] as const
 
 /**
  * Labels of the pipeline roles that plan, check or report: the council, the splitter, the fact-checker, the
@@ -118,7 +120,7 @@ export function namedToolNote(text: string): string | undefined {
 }
 
 export const name = 'tool-hackdev'
-export const inject = ['tools', 'workflowEngine', 'subagents', 'systemPrompt']
+export const inject = ['tools', 'workflowEngine', 'subagents', 'systemPrompt', 'agents']
 
 /** Deployment policy for the fixed Hack Dev Code pipelines. */
 export interface Config {
@@ -739,7 +741,12 @@ export function apply(ctx: Context, config: Config): void {
     }
   }
 
-  ctx.tools.register(defineTool({
+  // Each Agent sees the mission tools only when it is not itself delegated work.
+  const missionTools = new AgentToolRegistry()
+  const offerMissionTools = (agent: Agent): void => {
+    missionTools.set(agent, delegationDepthOf(agent) === 0 ? [...MISSION_TOOL_NAMES] : [])
+  }
+  ctx.effect(() => missionTools.register(defineTool({
     name: 'hackdev',
     description: MISSION_DESCRIPTION,
     parameters: {
@@ -800,9 +807,9 @@ export function apply(ctx: Context, config: Config): void {
     },
     presentCall: presentCall('hackdev'),
     presentResult,
-  }), MISSION_TOOL_OPTIONS)
+  })), 'tool-hackdev: mission tool')
 
-  ctx.tools.register(defineTool({
+  ctx.effect(() => missionTools.register(defineTool({
     name: 'hackdev_swarm',
     description: SWARM_DESCRIPTION,
     parameters: {
@@ -876,9 +883,9 @@ export function apply(ctx: Context, config: Config): void {
     },
     presentCall: presentCall('hackdev_swarm'),
     presentResult,
-  }), MISSION_TOOL_OPTIONS)
+  })), 'tool-hackdev: mission tool')
 
-  ctx.tools.register(defineTool({
+  ctx.effect(() => missionTools.register(defineTool({
     name: 'hackdev_roundtable',
     description: ROUNDTABLE_DESCRIPTION,
     parameters: {
@@ -936,9 +943,9 @@ export function apply(ctx: Context, config: Config): void {
     },
     presentCall: (args: { question: string }): ToolCallView => ({ card: 'generic', title: 'hackdev_roundtable', rawInput: args.question }),
     presentResult,
-  }), MISSION_TOOL_OPTIONS)
+  })), 'tool-hackdev: mission tool')
 
-  ctx.tools.register(defineTool({
+  ctx.effect(() => missionTools.register(defineTool({
     name: 'hackdev_review',
     description: REVIEW_DESCRIPTION,
     parameters: {
@@ -980,5 +987,8 @@ export function apply(ctx: Context, config: Config): void {
     },
     presentCall: presentCall('hackdev_review'),
     presentResult,
-  }), MISSION_TOOL_OPTIONS)
+  })), 'tool-hackdev: mission tool')
+  ctx.on('agent/created', ({ agent }) => { offerMissionTools(agent) })
+  for (const agent of ctx.agents.list()) offerMissionTools(agent)
+  ctx.tools.include(missionTools)
 }

@@ -7,9 +7,6 @@ import * as Cordis from '@hackdevcode/cordis'
 import * as Zod from 'zod'
 import * as ReactVirtual from '@tanstack/react-virtual'
 import * as ClientStore from '@hackdevcode/dsh-client-store'
-import * as UiSlots from '@hackdevcode/dsh-client-ui-slots'
-import * as UiPrimitives from '@hackdevcode/dsh-client-ui-primitives'
-import * as UiDockkit from '@hackdevcode/dsh-client-ui-dockkit'
 import type { DshClientModuleManifest } from '@hackdevcode/dsh-package-manifest'
 import { STATIC_MODULE_MANIFEST_EXPORT, type PlatformModule } from './platform.ts'
 
@@ -43,8 +40,5 @@ export function getStaticModules(): readonly DshClientModuleManifest[] {
     'zod': platform('zod', Zod),
     '@tanstack/react-virtual': platform('@tanstack/react-virtual', ReactVirtual),
     '@hackdevcode/dsh-client-store': compiledModule('@hackdevcode/dsh-client-store', ClientStore),
-    '@hackdevcode/dsh-client-ui-slots': compiledModule('@hackdevcode/dsh-client-ui-slots', UiSlots),
-    '@hackdevcode/dsh-client-ui-primitives': compiledModule('@hackdevcode/dsh-client-ui-primitives', UiPrimitives),
-    '@hackdevcode/dsh-client-ui-dockkit': compiledModule('@hackdevcode/dsh-client-ui-dockkit', UiDockkit),
-  } satisfies Record<PlatformModule, DshClientModuleManifest>)
+  } satisfies Partial<Record<PlatformModule, DshClientModuleManifest>>)
 }

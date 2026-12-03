@@ -1,5 +1,5 @@
 /** Locale-owned copy for experimental voice input. */
-import type {} from '@hackdevcode/dsh-client-ui-slots'
+import type {} from '@hackdevcode/dsh-client-ui-slots/client'
 /** Dictionary namespace for every voice control. */
 export const NS = 'voice-input'
 
@@ -102,12 +102,40 @@ export const en = {
   unavailable: 'This browser cannot record audio. Use a browser with microphone support.',
   permission: 'Microphone access is disabled. Allow it in browser and system settings.',
   tooLarge: 'The recording exceeds the service limit. Try a shorter recording.',
+  'dictateCloud': 'Dictate · cloud recognition',
+  'transcribingCloud': 'Recognizing in the cloud…',
+  'providerAuto': 'Automatic (recommended)',
+  'providerCloud': '{name} cloud recognition',
+  'providerLocal': '{name} local recognition',
+  'selection.current': 'Currently using: {name}',
+  'selection.autoHelp': 'Automatic uses cloud recognition while you are signed in to DeepSeek or have an API key configured, and local recognition otherwise.',
+  'languageFallback.host-local': 'Local recognition does not support {language}; the language will be detected automatically.',
+  'languageFallback.cloud': 'Cloud recognition detects the language automatically.',
+  'unavailable.sign-in-required': 'Sign in to DeepSeek or configure an API key to use it. No model download is needed.',
+  'signIn': 'Sign in to DeepSeek',
+  'useLocal': 'Use local recognition',
+  'signInPrompt.title': 'Cloud recognition requires a DeepSeek account or API key',
+  'signInPrompt.body': 'DeepSeek cloud recognition is selected. Sign in to DeepSeek, or configure an API key in model settings, to use it without downloading models.',
+  'choicePrompt.title': 'Prepare speech recognition',
+  'choicePrompt.body': 'Sign in to DeepSeek or configure an API key to use cloud recognition without downloading models. You can also download a local model so recordings stay on the machine running DSH.',
+  'choicePrompt.download': 'Download local model',
+  'failure.sign-in-required': 'Your DeepSeek sign-in has expired. Sign in again.',
+  'failure.rate-limited': 'Too many requests. Try again later.',
+  'failure.quota-exceeded': 'Your DeepSeek balance is insufficient for cloud recognition. Use local recognition, or top up and try again.',
+  'failure.service-unavailable': 'Cloud recognition is temporarily unavailable.',
+  'failure.invalid-audio': 'The recording format is unsupported or exceeds the service duration limit.',
+  'failure.timeout': 'Recognition timed out. Try again.',
+  'failure.service-error': 'Recognition failed. Try again.',
+  'failure.api-key-invalid': 'The DeepSeek API key is invalid. Check it in model settings.',
+  'cloudBilling': 'Cloud recognition is billed to your DeepSeek account or API key.',
+  'cloudGuide': 'Speech recognition guide',
+  'cloudGuideUrl': 'https://api-docs.deepseek.com/guides/asr',
 } satisfies Record<string, string>
 
 /** Keys accepted by the voice input translator. */
 export type VoiceKey = keyof typeof en
 
-declare module '@hackdevcode/dsh-client-ui-slots' {
+declare module '@hackdevcode/dsh-client-ui-slots/client' {
   interface LocaleNamespaceMap {
     /** Experimental microphone and transcription controls. */
     'voice-input': VoiceKey

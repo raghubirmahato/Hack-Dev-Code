@@ -3,7 +3,7 @@
  * Directory dialog's copy. English is the key-set source of truth.
  */
 
-import type { TranslateNS } from '@hackdevcode/dsh-client-ui-slots'
+import type { TranslateNS } from '@hackdevcode/dsh-client-ui-slots/client'
 
 /** Dictionary namespace owned by this plugin. */
 export const NS = 'directory-browser'
@@ -28,7 +28,7 @@ export const en = {
 /** Localized dialog copy keyed to this namespace. */
 export type DirectoryBrowserTranslate = TranslateNS<typeof NS>
 
-declare module '@hackdevcode/dsh-client-ui-slots' {
+declare module '@hackdevcode/dsh-client-ui-slots/client' {
   interface LocaleNamespaceMap {
     /** The in-app directory-picker dialog's copy. */
     'directory-browser': keyof typeof en

@@ -1,11 +1,11 @@
 /** Locale bundles for the web-search provider's settings page. */
 
-import type { SettingsFormLabels } from '@hackdevcode/dsh-client-ui-primitives'
+import type { SettingsFormLabels } from '@hackdevcode/dsh-client-ui-primitives/client'
 
 /** Locale keys the page renders. */
 export type WebSearchSettingsLocaleKey =
   | 'title' | 'description' | 'searchSection' | 'fetchSection'
-  | 'providerDeepSeek' | 'providerLocal' | 'providerDeepSeekFetch' | 'providerMissing' | 'providerAuto'
+  | 'providerDeepSeek' | 'providerLocal' | 'providerDeepSeekFetch' | 'providerMissing' | 'providerAuto' | 'searchAutoHint'
   | 'providerLegacy' | 'legacyKeyHint' | 'maxUses' | 'maxUsesHint' | 'invalidMaxUses'
   | 'providersFailed' | 'retry'
   | 'pluginProviderHint' | 'searchGuide' | 'searchGuideUrl'
@@ -24,7 +24,7 @@ export const en: Record<WebSearchSettingsLocaleKey, string> = {
   searchSection: 'Web search provider',
   fetchSection: 'Web fetch provider',
   providerDeepSeek: 'DeepSeek Search API',
-  providerLegacy: 'DeepSeek (legacy)',
+  providerLegacy: 'DeepSeek server-side search',
   legacyKeyHint: 'Uses the signed-in account on account-model requests; otherwise uses this API key ({ref}), shared with Models by default.',
   maxUses: 'Maximum searches per request',
   maxUsesHint: 'Maximum server-side searches per Messages request: a positive integer, default 5.',
@@ -33,6 +33,7 @@ export const en: Record<WebSearchSettingsLocaleKey, string> = {
   providerDeepSeekFetch: 'DeepSeek Fetch API',
   providerMissing: '{id} (not loaded)',
   providerAuto: 'Automatic',
+  searchAutoHint: "Follows the conversation's model: DeepSeek models use DeepSeek server-side search, which has no per-search charge; other models use DeepSeek Search API.",
   providersFailed: "Couldn't load the provider list, so this menu may be incomplete.",
   retry: 'Retry',
   pluginProviderHint: 'Configure this provider in its own plugin settings.',

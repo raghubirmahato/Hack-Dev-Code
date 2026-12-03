@@ -5,8 +5,8 @@ import type {} from '@hackdevcode/dsh-client-ui-sidebar/client'
 import type {} from '@hackdevcode/dsh-client-ui-conversation/client'
 import { OfficialBrandMark, OfficialBrandName } from './Brand.tsx'
 
-/** Required service: the UI slot registry. */
-export const inject = ['slots']
+/** Required services: the UI slot registry, and `theme`, whose owner publishes the `useTheme` prop the whale reads. */
+export const inject = ['slots', 'theme']
 
 /**
  * Fill official sidebar artwork.

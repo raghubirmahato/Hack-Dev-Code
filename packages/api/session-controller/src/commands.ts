@@ -96,6 +96,16 @@ interface WorkspaceRewinder {
 /** Milliseconds putting files back may take before the undo is abandoned. */
 const REWIND_TIMEOUT_MS = 120_000
 
+/** What a fork child records about its source. */
+interface ForkLink {
+  /** The source Session. */
+  readonly sessionId: SessionId
+  /** How much of the source's durable log the child inherits. */
+  readonly endSeq: ReturnType<typeof SessionLogOffset>
+  /** `side` for a side conversation; absent for an ordinary fork. */
+  readonly origin?: 'side'
+}
+
 /**
  * Cancel the input still queued at the end of a fork seed. The undone prompt was queued before its turn started, so
  * the kept history ends with it (and any later queued prompt) pending; without this it would wait to run again.
@@ -330,10 +340,11 @@ export class SessionCommandController {
   /**
    * Create a new ordinary Session from an exact event prefix. An explicit
    * `atSeq` is the inclusive cut; an omitted value selects the latest
-   * completed-turn prefix. An open cut receives synthetic fork closers.
+   * completed-turn prefix. An open cut receives synthetic fork closers. A
+   * `side` child records the source Session as its `parentSession`.
    * With `undoLastPrompt` the cut is the one {@link undoCut} finds and the
    * files go back to before the undone turn first.
-   * @param request - source Session and optional exact event boundary.
+   * @param request - source Session, optional exact event boundary, and optional child origin.
    * @returns the new Session identity, and with an undo the undone prompt.
    */
   async fork(request: SessionForkRequest): Promise<SessionForkValue> {
@@ -342,6 +353,19 @@ export class SessionCommandController {
       atSeq = request.atSeq === undefined ? undefined : SessionSeq(request.atSeq)
     } catch {
       throw new RemoteError('gateway/bad-request', 'atSeq must be a non-negative safe integer', {})
+    }
+    // The Remote request is untrusted wire input, so a value outside the declared type is rejected here.
+    const origin: string | undefined = request.origin
+    if (origin !== undefined && origin !== 'side') {
+      throw new RemoteError('gateway/bad-request', 'origin must be "side"', {})
+    }
+    if (request.allowMigration === false && this.ctx.sessions.get(request.sessionId) === undefined) {
+      const stored = await this.ctx.get('sessionPersistence')?.stat(request.sessionId)
+      if (stored?.formatStatus === 'migration-required' && this.ctx.sessions.get(request.sessionId) === undefined) {
+        throw new RemoteError('session/migration-required', 'Open the source Session to complete migration before forking', {
+          sessionId: request.sessionId,
+        })
+      }
     }
     let observed: SessionObservation
     try {
@@ -360,6 +384,10 @@ export class SessionCommandController {
       )
     }
     using source = observed
+    // A side child of a subagent would inherit the delegated approval policy and preset without the delegation.
+    if (request.origin === 'side' && source.header.origin === 'subagent') {
+      throw new RemoteError('gateway/bad-request', 'a subagent Session cannot be the source of a side conversation', {})
+    }
     const undo = request.undoLastPrompt === true ? undoCut(source.events) : undefined
     if (request.undoLastPrompt === true && undo === undefined) {
       throw new RemoteError('session/fork-unavailable', `session "${request.sessionId}" has no prompt to undo`, { sessionId: request.sessionId })
@@ -379,6 +407,7 @@ export class SessionCommandController {
       )
     }
     const files = undo === undefined ? undefined : await this.undoFiles(request.sessionId, source.header.cwd, undo.afterTurn)
+    const endSeq = SessionLogOffset(Math.min(boundary + 1, source.persistedEventCount ?? boundary + 1))
     let workspace: Workspace | undefined
     try {
       workspace = await this.forkWorkspace(source.header)
@@ -389,7 +418,8 @@ export class SessionCommandController {
         {},
       )
     }
-    const childId = blank ? await this.createBlankChild(source) : await this.createForkChild(source, boundary, undo !== undefined)
+    const link: ForkLink = { sessionId: request.sessionId, endSeq, ...request.origin === undefined ? {} : { origin: request.origin } }
+    const childId = blank ? await this.createBlankChild(source) : await this.createForkChild(source, boundary, undo !== undefined, link)
     if (workspace !== undefined) {
       try {
         await workspace.attachSession(childId)
@@ -411,10 +441,11 @@ export class SessionCommandController {
    * @param source - the observed source Session.
    * @param boundary - the last inherited event.
    * @param emptyInbox - cancel the input still queued at the cut, for an undo.
+   * @param link - the source Session, how much of its log the child inherits, and the child's origin.
    * @returns the new Session identity.
    */
   private async createForkChild(
-    source: SessionObservation, boundary: ReturnType<typeof SessionSeq>, emptyInbox: boolean,
+    source: SessionObservation, boundary: ReturnType<typeof SessionSeq>, emptyInbox: boolean, link: ForkLink,
   ): Promise<SessionId> {
     const childId = brandString<SessionId>(`session-${randomUUID()}`)
     const composition = await this.agents.composeAgent(this.agents.presetForObservation(source))
@@ -424,10 +455,13 @@ export class SessionCommandController {
       await this.ctx.agents.create({
         sessionId: childId,
         seed: emptyInbox ? cancelPendingInput(buildForkSeed(source.events, boundary)) : buildForkSeed(source.events, boundary),
+        parentSource: { sessionId: link.sessionId, endSeq: link.endSeq },
         inheritedEventCount: SessionLogOffset(boundary + 1),
         meta: {
           ...(source.header.cwd === undefined ? {} : { cwd: source.header.cwd }),
           isSeeded: true,
+          // A side conversation records its source so the source can list its side conversations.
+          ...(link.origin === 'side' ? { origin: link.origin, parentSession: link.sessionId } : {}),
           ...(composition.agentPreset === undefined
             ? {}
             : { agentPreset: composition.agentPreset }),
@@ -536,7 +570,8 @@ export class SessionCommandController {
         })
       } catch (error: unknown) {
         if (remoteErrorOf(error) !== undefined) throw error
-        throw new RemoteError('session/agent-busy', 'generation continuation was not accepted', { reason: String(error) })
+        const reason = String(error)
+        throw new RemoteError('session/agent-busy', `generation continuation was not accepted: ${reason}`, { reason })
       }
     }
     const admission = resolvePromptFileReceipts(
@@ -582,7 +617,8 @@ export class SessionCommandController {
         if (error instanceof AttachmentError) {
           throw new RemoteError('session/attachment-invalid', error.message, { reason: error.code })
         }
-        throw new RemoteError('session/agent-busy', 'prompt rejected', { reason: String(error) })
+        const reason = String(error)
+        throw new RemoteError('session/agent-busy', `prompt rejected: ${reason}`, { reason })
       }
       return { accepted: true }
     }
@@ -772,7 +808,8 @@ export class SessionCommandController {
   private async forkWorkspace(source: SessionHeader): Promise<Workspace | undefined> {
     const workspaces = this.ctx.workspaceRegistry.list()
     const direct = workspaces.find(workspace => workspace.sessionIds.includes(source.id))
-    if (direct !== undefined || source.origin !== 'subagent') return direct
+    // A subagent or side child that is not attached itself belongs with its creator's Workspace.
+    if (direct !== undefined || source.parentSession === undefined) return direct
     const lineage = await this.ctx.sessionQuery.traceSession(source.id)
     for (const ancestor of lineage.ancestors) {
       const workspace = workspaces.find(candidate => candidate.sessionIds.includes(ancestor.header.id))

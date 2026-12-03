@@ -1,11 +1,17 @@
 {
   "name": "@hackdevcode/dsh-desktop-host",
   "description": "Private Node-mode host process for the Electron desktop application",
-  "version": "0.2.2-rc.3",
+  "version": "0.2.3-alpha.3",
   "private": true,
   "license": "MIT",
   "type": "module",
   "main": "lib/index.js",
+  "exports": {
+    ".": "./lib/index.js",
+    "./types": {
+      "types": "./lib/types/types.d.ts"
+    }
+  },
   "files": [
     "lib/index.js",
     "lib/cli.js"
@@ -23,7 +29,8 @@
     "@hackdevcode/dsh-schedule": "workspace:*",
     "@hackdevcode/dsh-deepseek-account": "workspace:*",
     "@hackdevcode/dsh-workspace": "workspace:*",
-    "@hackdevcode/dsh-plugin-manager": "workspace:*"
+    "@hackdevcode/dsh-plugin-manager": "workspace:*",
+    "@hackdevcode/dsh-shared-texture": "workspace:*"
   },
   "devDependencies": {
     "ws": "^8.21.3",
@@ -37,6 +44,8 @@
     "@hackdevcode/dsh-session-persistence": "workspace:*",
     "@hackdevcode/dsh-sandbox-policy": "workspace:*",
     "@hackdevcode/dsh-util-workspace-path": "workspace:*",
-    "@hackdevcode/dsh-brand": "workspace:*"
+    "@hackdevcode/dsh-brand": "workspace:*",
+    "@hackdevcode/dsh-tool-registry-native": "workspace:*",
+    "@hackdevcode/dsh-api-workspace-files": "workspace:*"
   }
 }

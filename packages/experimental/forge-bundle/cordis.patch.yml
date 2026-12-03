@@ -7,6 +7,8 @@
       name: '@hackdevcode/dsh-experimental-forge'
     - id: forge-github
       name: '@hackdevcode/dsh-experimental-forge-github'
+    - id: forge-gitlab
+      name: '@hackdevcode/dsh-forge-gitlab'
     - id: forge-session
       name: '@hackdevcode/dsh-experimental-forge-session'
     - id: forge-panel

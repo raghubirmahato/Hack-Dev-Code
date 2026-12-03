@@ -9,7 +9,7 @@ export const PROTECTED_PLUGINS: ReadonlySet<string> = new Set([
   '@hackdevcode/dsh-plugin-manager', '@hackdevcode/cordis-plugin-loader',
   '@hackdevcode/cordis-plugin-include', '@hackdevcode/dsh-api-gateway',
   '@hackdevcode/dsh-host-webserver', '@hackdevcode/dsh-client-modules',
-  '@hackdevcode/dsh-client-ui-settings-plugin-inventory', '@hackdevcode/dsh-client-ui-plugin-manager',
+  '@hackdevcode/dsh-client-ui-plugin-manager',
   '@hackdevcode/dsh-host-plugin-inventory', '@hackdevcode/dsh-typert-registry',
   '@hackdevcode/dsh-api-remotes', '@hackdevcode/dsh-api-remote-access',
   '@hackdevcode/cordis-plugin-timer', '@hackdevcode/dsh-client-connection',
@@ -18,7 +18,7 @@ export const PROTECTED_PLUGINS: ReadonlySet<string> = new Set([
 ])
 
 /**
- * Built-in profile bundles, persistent terminals, the standalone worktree tool, and the Computer Use MCP profile
+ * Built-in profile bundles, the standalone worktree tool, and the Computer Use MCP profile
  * bundle, which have no plugin manager page.
  * Their Host availability and activation stay intact.
  */
@@ -29,9 +29,13 @@ export const HIDDEN_BUNDLES: ReadonlySet<string> = new Set([
   '@hackdevcode/dsh-sdk-app',
   '@hackdevcode/dsh-acp-app',
   '@hackdevcode/dsh-sdk-minimal',
-  '@hackdevcode/dsh-experimental-terminal-bundle',
   '@hackdevcode/dsh-experimental-tool-worktree',
   '@hackdevcode/dsh-cua-mcp',
+])
+
+/** Bundles whose plugin manager cards and details require the Desktop renderer. */
+export const DESKTOP_ONLY_BUNDLES: ReadonlySet<string> = new Set([
+  '@hackdevcode/dsh-office-frame-forwarding-bundle',
 ])
 
 /**
@@ -40,6 +44,7 @@ export const HIDDEN_BUNDLES: ReadonlySet<string> = new Set([
  */
 export const EXTENSION_BUNDLES: readonly string[] = [
   '@hackdevcode/dsh-experimental-voice-input-bundle',
+  '@hackdevcode/dsh-read-aloud-bundle',
   '@hackdevcode/dsh-experimental-plugin-market-bundle',
   '@hackdevcode/dsh-experimental-auto-review',
 ]
@@ -49,27 +54,29 @@ export const EXTENSION_BUNDLES: readonly string[] = [
  * which includes every eligible bundle, ranks them last in this order.
  */
 export const MORE_BUNDLES: readonly string[] = [
-  '@hackdevcode/dsh-personalized-recommendations',
   '@hackdevcode/dsh-experimental-inspector-profile',
   '@hackdevcode/dsh-cua-bundle',
   '@hackdevcode/dsh-timeline',
+  '@hackdevcode/dsh-experimental-terminal-bundle',
   '@hackdevcode/dsh-experimental-cot-translation-bundle',
   '@hackdevcode/dsh-experimental-session-search',
   '@hackdevcode/dsh-experimental-session-titles-bundle',
   '@hackdevcode/dsh-experimental-badge-skill-bundle',
   '@hackdevcode/dsh-experimental-ralph-bundle',
   '@hackdevcode/dsh-deepseek-chat-import',
+  '@hackdevcode/dsh-office-frame-forwarding-bundle',
   '@hackdevcode/dsh-subagent-codex',
   '@hackdevcode/dsh-subagent-claude-code',
 ]
 
 /** Official bundles the plugin manager marks with the Experimental badge. */
 export const EXPERIMENTAL_BUNDLES: ReadonlySet<string> = new Set([
-  '@hackdevcode/dsh-personalized-recommendations',
   '@hackdevcode/dsh-cua-bundle',
   '@hackdevcode/dsh-cua-mcp',
   '@hackdevcode/dsh-timeline',
+  '@hackdevcode/dsh-experimental-terminal-bundle',
   '@hackdevcode/dsh-experimental-voice-input-bundle',
+  '@hackdevcode/dsh-read-aloud-bundle',
   '@hackdevcode/dsh-experimental-auto-review',
   '@hackdevcode/dsh-experimental-inspector-profile',
   '@hackdevcode/dsh-experimental-forge-bundle',
@@ -82,4 +89,6 @@ export const EXPERIMENTAL_BUNDLES: ReadonlySet<string> = new Set([
   '@hackdevcode/dsh-experimental-plugin-market-bundle',
   '@hackdevcode/dsh-experimental-liveshare',
   '@hackdevcode/dsh-deepseek-chat-import',
+  '@hackdevcode/dsh-client-ui-connectors',
+  '@hackdevcode/dsh-office-frame-forwarding-bundle',
 ])

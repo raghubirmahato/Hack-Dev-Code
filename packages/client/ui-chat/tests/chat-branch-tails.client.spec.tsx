@@ -1,10 +1,10 @@
 // @vitest-environment jsdom
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { bindSnapshotSelector, makeTranslate } from '@hackdevcode/dsh-client-test-runtime'
-import type { PropsRenderSlots } from '@hackdevcode/dsh-client-ui-slots'
-
+import type { PropsRenderSlots } from '@hackdevcode/dsh-client-ui-slots/client'
+import { en as commonEn } from '@hackdevcode/dsh-client-locale/src/locales/en.ts'
 import type {
   ChatConversationViewNode, ConversationNode,
 } from '@hackdevcode/dsh-client-ui-chat/client'
@@ -25,7 +25,9 @@ import { useSearchableHidden } from '../src/client/chat/searchable-hidden.ts'
 import { ActivityPill, UsagePill, type StatPillProps } from '../src/client/chat/StatsPills.tsx'
 import { en } from '../src/client/locale.ts'
 import { chatSnapshotFixture } from './chat-snapshot-fixture.client.ts'
-import { en as commonEn } from '@hackdevcode/dsh-client-locale/src/locales/en.ts'
+// English is the only product language; every other locale resolves to it.
+const commonZh = commonEn
+const zh = en
 
 afterEach(() => {
   cleanup()
@@ -33,7 +35,7 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
-const t: ChatNodeViewProps['t'] = makeTranslate(en, commonEn)
+const t: ChatNodeViewProps['t'] = makeTranslate(zh, commonZh)
 const renderUserImages: Parameters<ReturnType<typeof createUserContentFixture>>[1] = () => null
 const userSlots: PropsRenderSlots<'conversation.chat.user.before'> = {
   renderSlot: () => null,
@@ -53,12 +55,22 @@ const useDetachedChat: ChatNodeViewProps['useChat'] = bindSnapshotSelector({
 interface MessageItemProps {
   readonly node: ConversationNode
   readonly t: ChatNodeViewProps['t']
+  readonly openCompaction?: React.ComponentProps<typeof CompactionNodeView>['openCompaction']
   readonly referenceLabels?: readonly string[]
   readonly skillNames?: readonly string[]
+  /** Whether the retry chain's owning turn ended with an error. */
+  readonly retryFailed?: boolean
+  /** Whether the latest retried request is still in flight. */
+  readonly retryInFlight?: boolean
+  /** Whether the Turn shows its step runs behind group headers. */
+  readonly stepRunsGrouped?: boolean
 }
 
 /** Legacy-node fixture adapter for the independently registered renderers. */
-function MessageItem({ node, t: translate, referenceLabels, skillNames }: MessageItemProps) {
+function MessageItem({
+  node, t: translate, openCompaction, referenceLabels, skillNames,
+  retryFailed = false, retryInFlight = false, stepRunsGrouped = false,
+}: MessageItemProps) {
   const kind = node.kind === 'assistant' ? 'assistant-step' : node.kind
   const viewNode: ChatConversationViewNode = {
     key: `fixture:${node.kind}:${node.seq}`,
@@ -69,7 +81,7 @@ function MessageItem({ node, t: translate, referenceLabels, skillNames }: Messag
     location: { kind: 'session' },
     visibility: 'visible',
     data: node.kind === 'model-retry'
-      ? { attempts: [node], current: node }
+      ? { attempts: [node], current: node, inFlight: retryInFlight, failed: retryFailed }
       : (node.kind === 'user' || node.kind === 'steering') && (referenceLabels !== undefined || skillNames !== undefined)
         ? {
           ...node,
@@ -84,7 +96,7 @@ function MessageItem({ node, t: translate, referenceLabels, skillNames }: Messag
   }
   const props: Partial<Omit<ChatNodeViewProps, 'node'>> & { node: ChatConversationViewNode } = {
     node: viewNode, t: translate, loadImage: unusedImageLoader, renderFactorySlot: renderUserFactory,
-    openFile: vi.fn(), useChat: useDetachedChat,
+    openFile: vi.fn(), useChat: useDetachedChat, stepRunsGrouped,
   }
   switch (node.kind) {
     case 'user':
@@ -94,7 +106,8 @@ function MessageItem({ node, t: translate, referenceLabels, skillNames }: Messag
     case 'context':
       return <ContextMessageNodeView {...props as ChatNodeViewProps<'context'>} />
     case 'compaction':
-      return <CompactionNodeView {...props as ChatNodeViewProps<'compaction'>} />
+      return <CompactionNodeView {...props as ChatNodeViewProps<'compaction'>}
+        openCompaction={openCompaction ?? vi.fn()} useCompactionPreview={select => select(openCompaction !== undefined)} />
     case 'model-retry':
       return <RetryNodeView {...props as ChatNodeViewProps<'model-retry'>} />
     case 'unknown':
@@ -109,20 +122,20 @@ describe('MessageItem arms', () => {
     const view = render(
       <MessageItem
         t={t}
-        referenceLabels={['\u3053\u3093\u306b\u3061\u306f']}
+        referenceLabels={['\u4f60\u597d']}
         node={{
           kind: 'user',
           seq: 1,
           time: 1_000,
-          content: [{ type: 'text', text: '@\u3053\u3093\u306b\u3061\u306f\u3053\u308c\u306f\u4f55\u306e\u8a71' }] as never,
+          content: [{ type: 'text', text: '@\u4f60\u597d\u8fd9\u4e2a\u5728\u8bb2\u5565' }] as never,
           source: null,
         }}
       />,
     )
-    expect(view.container.querySelector('[data-ref-chip="session"]')?.textContent).toBe('\u3053\u3093\u306b\u3061\u306f')
+    expect(view.container.querySelector('[data-ref-chip="session"]')?.textContent).toBe('\u4f60\u597d')
     expect(view.container.querySelector('[data-ref-chip="session"] svg')).not.toBeNull()
-    expect(view.getByText('\u3053\u308c\u306f\u4f55\u306e\u8a71')).toBeTruthy()
-    expect(view.getByText('Referenced session · \u3053\u3093\u306b\u3061\u306f')).toBeTruthy()
+    expect(view.getByText('\u8fd9\u4e2a\u5728\u8bb2\u5565')).toBeTruthy()
+    expect(view.getByText('Referenced session · \u4f60\u597d')).toBeTruthy()
   })
 
   it('renders the complete metadata-confirmed multi-word session label', () => {
@@ -363,7 +376,7 @@ describe('MessageItem arms', () => {
       } as never}
       />,
     )
-    expect(view.queryByText('Steer')).toBeNull()
+    expect(view.queryByText('\u63d2\u8bdd')).toBeNull()
     expect(view.getByText('steer!')).toBeTruthy()
     expect(view.getByText(/Extra content block/)).toBeTruthy()
     fireEvent.click(view.getByRole('button', { name: 'Copy' }))
@@ -847,19 +860,19 @@ describe('MessageItem arms', () => {
           form: 'recall',
           version: 1,
           references: [
-            { label: 'Refactor loader', retainedMessages: 18, omittedMessages: 42, truncated: true },
-            { label: 'Fix CI', retainedMessages: 3, omittedMessages: 0, truncated: false },
+            { label: '\u91cd\u6784 loader', retainedMessages: 18, omittedMessages: 42, truncated: true },
+            { label: '\u4fee CI', retainedMessages: 3, omittedMessages: 0, truncated: false },
           ],
         },
-        producer: { role: 'recall', label: 'Refactor loader, Fix CI' },
+        producer: { role: 'recall', label: '\u91cd\u6784 loader, \u4fee CI' },
         form: 'recall',
       } as never}
       />,
     )
     expect(view.container.querySelector('[data-context-recall-icon]')).not.toBeNull()
-    fireEvent.click(view.getByRole('button', { name: /^Session recall\s*Refactor loader, Fix CI$/ }))
+    fireEvent.click(view.getByRole('button', { name: /^Session recall\s*\u91cd\u6784 loader, \u4fee CI$/ }))
     const rows = [...view.container.querySelectorAll('[data-context-recalls] li')].map(node => node.textContent)
-    expect(rows).toEqual(['Refactor loader18 kept · 42 omittedtruncated', 'Fix CI3 kept · 0 omitted'])
+    expect(rows).toEqual(['\u91cd\u6784 loader18 kept · 42 omittedtruncated', '\u4fee CI3 kept · 0 omitted'])
     expect(view.container.querySelector('[data-context-text]')?.textContent).toBe('recalled material')
   })
 
@@ -870,57 +883,47 @@ describe('MessageItem arms', () => {
     expect(unknownView.getByText(/Unknown surface event: surface\/next/)).toBeTruthy()
   })
 
-  it('a compaction marker discloses its summary and never shows the framed checkpoint', () => {
+  it.each([
+    [{ status: 'running' }, 'running', t('message.compaction.running')],
+    [{ status: 'interrupted' }, 'error', t('message.taskStopped')],
+    [{ status: 'ended' }, 'ok', t('command.done')],
+    [{ status: 'ended', error: 'Failure\nDetails' }, 'error', 'Failure Details'],
+  ] as const)('renders automatic compaction progress %j', (progress, state, summary) => {
+    const node = { data: { kind: 'compaction-progress', ...progress } }
+    const view = render(<CompactionNodeView {...{ node, t } as ChatNodeViewProps<'compaction'>}
+      useCompactionPreview={select => select(false)} openCompaction={vi.fn()} />)
+    expect(view.container.querySelector(`[data-state="${state}"]`)).toBeTruthy()
+    expect(view.getByText(summary)).toBeTruthy()
+  })
+
+  it('a compaction marker opens its summary seq in the Sidebar and never shows the framed checkpoint', () => {
+    const openCompaction = vi.fn<(seq: number, signal: AbortSignal) => Promise<string | null>>(async () => null)
     const view = render(
-      <MessageItem t={t} node={{
-        kind: 'compaction', seq: 5, time: 1_000,
-        summary: '## Summary title\n\nRetained facts.',
-        summaryEventSeq: 4,
+      <MessageItem t={t} openCompaction={openCompaction} node={{
+        kind: 'compaction', seq: 5, summaryEventSeq: 4, time: 1_000,
         shadowedItemCount: 16,
         shadowedTokenCount: 11_309,
       }}
       />,
     )
-    const row = view.getByRole('button', { name: /Context compacted/ })
-    expect(row.getAttribute('aria-expanded')).toBe('false')
+    const row = view.getByRole('button', { name: /Context compacted.*View compaction summary in the sidebar/ })
+    expect(row).toHaveProperty('disabled', false)
+    expect(row.getAttribute('aria-expanded')).toBeNull()
     expect(view.getByText('Compacted 16 history items (~11309 tokens)')).toBeTruthy()
-    expect(view.queryByText(/Retained facts/)).toBeNull()
     fireEvent.click(row)
-    expect(row.getAttribute('aria-expanded')).toBe('true')
-    expect(view.getByRole('heading', { name: 'Summary title' })).toBeTruthy()
-    fireEvent.click(row)
-    expect(row.getAttribute('aria-expanded')).toBe('false')
+    expect(openCompaction).toHaveBeenCalledExactlyOnceWith(4, expect.any(AbortSignal))
+    expect(view.container.querySelector('[class*="compactionBody"]')).toBeNull()
   })
 
-  it('anchors the sticky-header selector: the compaction body sits under compactionRow only while open', () => {
-    const view = render(
-      <MessageItem t={t} node={{
-        kind: 'compaction', seq: 5, time: 1_000,
-        summary: '## Summary title\n\nRetained facts.',
-        summaryEventSeq: 4,
-        shadowedItemCount: 16,
-        shadowedTokenCount: 11_309,
-      }}
-      />,
-    )
-    // Collapsed there is no body sibling, so the rule's `:has(.compactionBody)`
-    // gate never matches.
-    expect(view.container.querySelector('[class*="compactionRow"] [class*="compactionBody"]')).toBeNull()
-    fireEvent.click(view.getByRole('button', { name: /Context compacted/ }))
-    expect(view.container.querySelector('[class*="compactionRow"] [class*="compactionBody"]')).not.toBeNull()
-  })
-
-  it('a marker whose cited summary event fell outside the window is not expandable', () => {
+  it('a marker without a Sidebar opener is disabled and keeps neutral copy without counts', () => {
     const view = render(<MessageItem t={t} node={{
-      kind: 'compaction', seq: 6, time: 1_000, summary: null,
-      summaryEventSeq: null, shadowedItemCount: null, shadowedTokenCount: null,
+      kind: 'compaction', seq: 6, summaryEventSeq: 5, time: 1_000, shadowedItemCount: null, shadowedTokenCount: null,
     }} />)
     const row = view.getByRole('button', { name: /Context compacted/ })
     expect(row).toHaveProperty('disabled', true)
-    expect(row.getAttribute('aria-expanded')).toBeNull()
-    expect(view.getByText('Compaction summary unavailable')).toBeTruthy()
-    fireEvent.click(row) // a disabled control stays collapsed
-    expect(row.getAttribute('aria-expanded')).toBeNull()
+    expect(view.getByText('Earlier history condensed into a summary')).toBeTruthy()
+    expect(view.queryByText('View compaction summary in the sidebar')).toBeNull()
+    fireEvent.click(row)
   })
 
   it('collapses retry details behind the durable model retry status', () => {
@@ -943,17 +946,19 @@ describe('MessageItem arms', () => {
           retry: 1,
           maxRetries: 2,
           delayMs: 2_500.4,
-          failure: { code: 'TRANSPORT', message: 'Connection reset' },
+          failure: { code: 'TRANSPORT', message: '\u8fde\u63a5\u88ab\u91cd\u7f6e' },
         }}
       />,
     )
-    const details = view.container.querySelector('details')
-    const summary = view.container.querySelector('summary')
-    expect(details?.open).toBe(false)
-    expect(details?.dataset.active).toBe('true')
+    const row = view.container.querySelector('[data-retry-row]') as HTMLElement
+    const summary = row.querySelector('[data-disclosure-row]') as HTMLElement
+    expect(summary.getAttribute('aria-expanded')).toBe('false')
+    expect(row.dataset.active).toBe('true')
+    expect(row.dataset.failed).toBeUndefined()
     expect(view.getByRole('status').textContent).toBe('Retrying model request (1/2) · 3s')
-    expect(view.getByText('Retry delay:').parentElement?.textContent).toBe('Retry delay: 2500ms')
-    expect(view.getByText('Failure reason:').parentElement?.textContent).toBe('Failure reason: Connection reset')
+    expect(within(summary).getAllByText('Retrying model request (1/2)').length).toBeGreaterThan(0)
+    expect(within(summary).getAllByText('3s').length).toBeGreaterThan(0)
+    expect(view.queryByText(/^Retry delay:/)).toBeNull()
 
     act(() => { vi.advanceTimersByTime(1_100) })
     expect(view.getByRole('status').textContent).toBe('Retrying model request (1/2) · 2s')
@@ -977,15 +982,16 @@ describe('MessageItem arms', () => {
           retry: 2,
           maxRetries: 2,
           delayMs: 3_500.4,
-          failure: { code: 'TRANSPORT', message: 'Disconnected again' },
+          failure: { code: 'TRANSPORT', message: '\u518d\u6b21\u65ad\u5f00' },
         }}
       />,
     )
     expect(view.getByRole('status').textContent).toBe('Retrying model request (2/2) · 4s')
 
-    if (summary === null) throw new Error('retry summary missing')
     fireEvent.click(summary)
-    expect(details?.open).toBe(true)
+    expect(summary.getAttribute('aria-expanded')).toBe('true')
+    expect(view.getByText(/^Retry delay:/).parentElement?.textContent).toBe('Retry delay: 3500ms')
+    expect(view.getByText(/^Failure reason:/).parentElement?.textContent).toBe('Failure reason: \u518d\u6b21\u65ad\u5f00')
 
     view.rerender(
       <MessageItem t={t} node={{
@@ -1002,11 +1008,11 @@ describe('MessageItem arms', () => {
         retry: 2,
         maxRetries: 2,
         delayMs: 3_500.4,
-        failure: { code: 'TRANSPORT', message: 'Disconnected again' },
+        failure: { code: 'TRANSPORT', message: '\u518d\u6b21\u65ad\u5f00' },
       }}
       />,
     )
-    expect(details?.dataset.active).toBeUndefined()
+    expect(row.dataset.active).toBeUndefined()
     expect(view.getByRole('status').textContent).toBe('Retried model request (2/2) · 4s')
 
     view.rerender(
@@ -1023,7 +1029,7 @@ describe('MessageItem arms', () => {
         policyKey: 'mock-always',
         retry: 3,
         delayMs: 3_500.4,
-        failure: { code: 'TRANSPORT', message: 'ContinueRetry' },
+        failure: { code: 'TRANSPORT', message: '\u7ee7\u7eedRetry' },
       }}
       />,
     )
@@ -1044,11 +1050,78 @@ describe('MessageItem arms', () => {
         retry: 1,
         maxRetries: 2,
         delayMs: 3_500.4,
-        failure: { code: 'TRANSPORT', message: 'User cancelled' },
+        failure: { code: 'TRANSPORT', message: '\u7528\u6237Cancel' },
       }}
       />,
     )
     expect(view.getByRole('status').textContent).toBe('Model request retry cancelled (1/2) · 4s')
+  })
+
+  it('keeps the retrying label while the retried request is in flight', () => {
+    const node = {
+      kind: 'model-retry', retryId: RETRY_ID, seq: 9, time: 20_000, retryState: 'started', turn: 1, step: 1,
+      provider: 'mock', mode: 'normal', policyKey: 'mock-normal', retry: 1, maxRetries: 2, delayMs: 1_000,
+      failure: { code: 'SERVER', message: 'unavailable' },
+    } as const satisfies ConversationNode
+    const view = render(<MessageItem t={t} node={node} retryInFlight />)
+    const row = view.container.querySelector('[data-retry-row]') as HTMLElement
+    expect(row.dataset.active).toBe('true')
+    expect(view.getByRole('status').textContent).toBe('Retrying model request (1/2) · 1s')
+    view.rerender(<MessageItem t={t} node={node} />)
+    expect(row.dataset.active).toBeUndefined()
+    expect(view.getByRole('status').textContent).toBe('Retried model request (1/2) · 1s')
+  })
+
+  it('marks an empty model answer with the warning glyph', () => {
+    const node = {
+      kind: 'model-retry', retryId: RETRY_ID, seq: 9, time: 20_000, retryState: 'started', turn: 1, step: 1,
+      provider: 'mock', mode: 'normal', policyKey: 'mock-normal', retry: 1, maxRetries: 1, delayMs: 1_000,
+      failure: { code: 'EMPTY_RESPONSE', message: 'empty' },
+    } as const satisfies ConversationNode
+    const view = render(<MessageItem t={t} node={node} retryFailed />)
+    expect(view.container.querySelector('[data-retry-row] svg')?.getAttribute('data-icon'))
+      .toBe('dsw-icon-warning-outline-regular')
+  })
+
+  it('marks a retry row beside step-group headers for the header type size', () => {
+    const node = {
+      kind: 'model-retry', retryId: RETRY_ID, seq: 9, time: 20_000, retryState: 'started', turn: 1, step: 1,
+      provider: 'mock', mode: 'normal', policyKey: 'mock-normal', retry: 1, maxRetries: 2, delayMs: 1_000,
+      failure: { code: 'SERVER', message: 'unavailable' },
+    } as const satisfies ConversationNode
+    const flat = render(<MessageItem t={t} node={node} />)
+    const flatClass = (flat.container.querySelector('[data-retry-row]') as HTMLElement).className
+    flat.unmount()
+    const grouped = render(<MessageItem t={t} node={node} stepRunsGrouped />)
+    expect((grouped.container.querySelector('[data-retry-row]') as HTMLElement).className).not.toBe(flatClass)
+  })
+
+  it('swaps the retry glyph for the alert variant once the chain finally fails', () => {
+    const node = {
+      kind: 'model-retry',
+      retryId: RETRY_ID,
+      seq: 9,
+      time: 20_000,
+      retryState: 'started',
+      turn: 1,
+      step: 1,
+      provider: 'mock',
+      mode: 'normal',
+      policyKey: 'mock-normal',
+      retry: 1,
+      maxRetries: 1,
+      delayMs: 1_000,
+      failure: { code: 'TRANSPORT', message: '\u8fde\u63a5\u88ab\u91cd\u7f6e' },
+    } as const satisfies ConversationNode
+    const view = render(<MessageItem t={t} node={node} />)
+    expect(view.container.querySelector('[data-retry-row] svg')?.getAttribute('data-icon'))
+      .toBe('dsw-icon-wifi-outline-regular')
+    expect((view.container.querySelector('[data-retry-row]') as HTMLElement).dataset.failed).toBeUndefined()
+
+    view.rerender(<MessageItem t={t} node={node} retryFailed />)
+    expect(view.container.querySelector('[data-retry-row] svg')?.getAttribute('data-icon'))
+      .toBe('dsw-icon-wifi-off-outline-regular')
+    expect((view.container.querySelector('[data-retry-row]') as HTMLElement).dataset.failed).toBe('true')
   })
 
 })

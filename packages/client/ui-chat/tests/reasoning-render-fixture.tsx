@@ -8,7 +8,7 @@ import { en as commonEn } from '@hackdevcode/dsh-client-locale/src/locales/en.ts
 
 import { createSnapshotStore } from '@hackdevcode/dsh-client-store'
 import type { SessionId } from '@hackdevcode/dsh-session/types'
-import type { PropsRenderFactories, PropsRenderSlots } from '@hackdevcode/dsh-client-ui-slots'
+import type { PropsRenderFactories, PropsRenderSlots } from '@hackdevcode/dsh-client-ui-slots/client'
 import { en, NS } from '../src/client/locale.ts'
 import { derivePresentationPolicy, type CollapseTiming, type FoldedReplies } from '../src/client/presentation-policy.ts'
 import { registerChatNodeRenderers } from '../src/client/chat/register-node-renderers.ts'

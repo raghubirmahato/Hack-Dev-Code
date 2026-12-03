@@ -11,7 +11,7 @@
 
 import type { Context as ClientContext } from '@hackdevcode/cordis'
 import type { ComposerBlock } from '@hackdevcode/dsh-client-ui-conversation/client'
-import type { HostObservable } from '@hackdevcode/dsh-client-ui-slots'
+import type { HostObservable } from '@hackdevcode/dsh-client-ui-slots/client'
 import type { ConnectionHandle } from '@hackdevcode/dsh-client-connection/client'
 // Type-only: pulls the `remoteAccess` Client service merge.
 import type {} from '@hackdevcode/dsh-api-remote-access/client'

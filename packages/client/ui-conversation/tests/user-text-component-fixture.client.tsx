@@ -3,7 +3,7 @@ import { Context } from '@hackdevcode/cordis'
 import { createElement, type ComponentProps, type ReactNode } from 'react'
 import { onTestFinished } from 'vitest'
 import { bindSnapshotSelector, contextMenuHook, makeTranslate } from '@hackdevcode/dsh-client-test-runtime'
-
+import { en as commonEn } from '@hackdevcode/dsh-client-locale/src/locales/en.ts'
 import type { UserTextInput, UserTextNodeOwnerProps } from '../src/client/contract/slots.ts'
 import type { UserTextNode } from '../src/client/contract/user-text.ts'
 import { UserTextRegistry } from '../src/client/conversation/user-text-registry.ts'
@@ -14,15 +14,16 @@ import { sessionReferenceRule } from '../src/client/user-text/session-reference-
 import { collapseWhitespaceRule, trimWhitespaceRule } from '../src/client/user-text/whitespace-rules.ts'
 import { skillReferenceRule } from '../../ui-skill/src/client/user-text-rules.ts'
 import { SkillReference } from '../../ui-skill/src/client/SkillReference.tsx'
-import { en as referenceEn } from '../../ui-reference/src/client/locales.ts'
-import { en as commonEn } from '@hackdevcode/dsh-client-locale/src/locales/en.ts'
 import { fileReferenceRule, folderReferenceRule } from '../../ui-reference/src/client/user-text-rules.ts'
 import { FileReference, FolderReference } from '../../ui-reference/src/client/FileReference.tsx'
-
+import { en as referenceEn } from '../../ui-reference/src/client/locales.ts'
 import { createSecretRule } from '../../ui-secret-mask/src/client/secret-rule.ts'
 import { SecretText } from '../../ui-secret-mask/src/client/SecretText.tsx'
 import { goalCommandReferenceRule } from '../../ui-goal/src/client/user-text-rules.ts'
 import { GoalCommandReference } from '../../ui-goal/src/client/GoalCommandReference.tsx'
+// English is the only product language; every other locale resolves to it.
+const commonZh = commonEn
+const referenceZh = referenceEn
 
 /** Actions supplied by the unit's business-injection fixture, not by UserText owner data. */
 interface UserTextFixtureActions {
@@ -54,7 +55,9 @@ export function createUserTextFixture(actions: UserTextFixtureActions = {}): (in
   const reportTransformFailure = (error: unknown): never => { throw error }
   const openFile = actions.openFile ?? (() => { throw new Error('This fixture has no file navigation action') })
   const openSkill = actions.openSkill ?? (() => { throw new Error('This fixture has no skill navigation action') })
-  const t = makeTranslate(referenceEn, commonEn)
+  const t = makeTranslate(referenceZh, commonZh)
+  // Composition units treat every path mention as Host-confirmed; ui-reference owns presence coverage.
+  const usePathPresence = () => 'present' as const
   const renderSlot: UserTextProps['renderSlot'] = (name: string, input: object, options?: { fallback?: ReactNode }) => {
     if (name !== 'conversation.user.text.node') throw new Error(`Unexpected UserText Slot: ${name}`)
     const owner = input as UserTextNodeOwnerProps & { node: UserTextNode }
@@ -64,8 +67,8 @@ export function createUserTextFixture(actions: UserTextFixtureActions = {}): (in
       case 'secret': return createElement(SecretText, { ...owner, t } as ComponentProps<typeof SecretText>)
       case 'text': return createElement(PlainUserText, owner as ComponentProps<typeof PlainUserText>)
       case 'session': return createElement(SessionReference, owner as ComponentProps<typeof SessionReference>)
-      case 'file': return createElement(FileReference, { ...owner, openFile, t, useContextMenu: contextMenuHook(), resolveFilePath: (path: string) => path } as ComponentProps<typeof FileReference>)
-      case 'folder': return createElement(FolderReference, owner as ComponentProps<typeof FolderReference>)
+      case 'file': return createElement(FileReference, { ...owner, openFile, usePathPresence, t, useContextMenu: contextMenuHook(), resolveFilePath: (path: string) => path } as ComponentProps<typeof FileReference>)
+      case 'folder': return createElement(FolderReference, { ...owner, usePathPresence } as ComponentProps<typeof FolderReference>)
       case 'skill': return createElement(SkillReference, { ...owner, openSkill } as ComponentProps<typeof SkillReference>)
       case 'command': return createElement(GoalCommandReference, owner as ComponentProps<typeof GoalCommandReference>)
       default: return options?.fallback ?? null

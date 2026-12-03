@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import { Context } from '@hackdevcode/cordis'
-import type { HostObservable, RootStandardSourceContribution } from '@hackdevcode/dsh-client-ui-slots'
+import type { HostObservable, RootStandardSourceContribution } from '@hackdevcode/dsh-client-ui-slots/client'
 import type { TypertRemoteContribution, TypertResource } from '@hackdevcode/dsh-typert-protocol'
 import type { RemoteAccessFrame, RemoteAccessGrant } from '../src/types.ts'
 import { ClientAccessState, parseInjectedBaseline, type Baseline } from '../src/client/state.ts'

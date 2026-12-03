@@ -15,7 +15,7 @@
 
 import { createSnapshotStore, type SnapshotStore } from '@hackdevcode/dsh-client-store'
 import type { SessionId } from '@hackdevcode/dsh-session/types'
-import { writeClipboard } from '@hackdevcode/dsh-client-ui-primitives'
+import { writeClipboard } from '@hackdevcode/dsh-client-ui-primitives/client'
 import { SESSION_MARKDOWN_EXPORT_ROUTE } from '../routes.ts'
 
 /** Whether the latest copy attempt succeeded, prepared no transcript, or could not write. */

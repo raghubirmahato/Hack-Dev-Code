@@ -8,7 +8,7 @@
   - text: 这导致了
   - strong: “Wi-Fi 下收不到推送”
   - text: 的现象，以及包含
-  - strong: （内容）
+  - strong: （Content）
   - text: 的列表都刷不出来。
 - paragraph:
   - text: 换句话说，问题出在

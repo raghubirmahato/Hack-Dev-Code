@@ -1,7 +1,7 @@
 {
   "name": "@hackdevcode/dsh-experimental-translator",
   "description": "Machine translation with reusable Session results",
-  "version": "0.2.2-rc.3",
+  "version": "0.2.3-alpha.3",
   "publishConfig": {
     "access": "public"
   },
@@ -69,6 +69,8 @@
     "@hackdevcode/dsh-deepseek-account": "workspace:*",
     "@hackdevcode/dsh-deepseek-llm-api-extensions": "workspace:*",
     "@hackdevcode/dsh-session-log-deepseek": "workspace:*",
-    "@hackdevcode/dsh-session-query-sqlite": "workspace:*"
+    "@hackdevcode/dsh-session-projection": "workspace:*",
+    "@hackdevcode/dsh-session-query-sqlite": "workspace:*",
+    "@hackdevcode/dsh-deepseek-auth": "workspace:*"
   }
 }

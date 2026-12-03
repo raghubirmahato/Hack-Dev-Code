@@ -1,7 +1,7 @@
 {
   "name": "@hackdevcode/dsh-tool-cordis",
   "description": "Read-only runtime API inspection for Harness plugin development",
-  "version": "0.2.2-rc.3",
+  "version": "0.2.3-alpha.3",
   "publishConfig": {
     "access": "public"
   },
@@ -18,20 +18,13 @@
       "types": "./lib/types/index.d.ts",
       "default": "./lib/index.js"
     },
-    "./host": {
-      "types": "./lib/types/host.d.ts",
-      "default": "./lib/types/host.js"
-    },
     "./src/*": "./src/*",
     "./package.json": "./package.json",
-    "./host/locale/*.json": "./locale/host/*.json",
     "./locale/*.json": "./locale/*.json"
   },
   "files": [
     "locale/*.json",
-    "locale/host/*.json",
     "lib/index.js",
-    "lib/types/**/*.js",
     "lib/types/**/*.d.ts",
     "lib/types/**/*.d.ts.map",
     "lib/**/*.js.map",
@@ -40,22 +33,16 @@
   "license": "MIT",
   "peerDependencies": {
     "@hackdevcode/cordis": "workspace:~",
-    "@hackdevcode/cordis-plugin-loader": "workspace:~",
     "@hackdevcode/dsh-agent": "workspace:*",
-    "@hackdevcode/dsh-app-boot": "workspace:*",
     "@hackdevcode/dsh-cordis-host-runner": "workspace:*",
     "@hackdevcode/dsh-tools": "workspace:*"
   },
   "devDependencies": {
     "@hackdevcode/cordis": "workspace:~",
-    "@hackdevcode/cordis-plugin-group": "workspace:~",
-    "@hackdevcode/cordis-plugin-loader": "workspace:~",
     "@hackdevcode/dsh-agent": "workspace:*",
-    "@hackdevcode/dsh-app-boot": "workspace:*",
     "@hackdevcode/dsh-cordis-host-runner": "workspace:*",
     "@hackdevcode/dsh-system-prompt": "workspace:*",
-    "@hackdevcode/dsh-tool-executor-native": "workspace:*",
     "@hackdevcode/dsh-tools": "workspace:*",
-    "@hackdevcode/schemastery": "workspace:~"
+    "@hackdevcode/dsh-session-projection": "workspace:*"
   }
 }

@@ -20,37 +20,39 @@ const plan: DesktopUploadPlan = {
   ],
 }
 
+const planned = [{ channel: 'stable' as const, plan }]
+
 it('shows production destinations and tag after approval with upload-byte fingerprints', async () => {
-  const summary = await desktopPublicationSummary(source, plan, 'c'.repeat(64), false)
+  const summary = await desktopPublicationSummary(source, planned, 'c'.repeat(64), false)
   await expect(summary).toMatchFileSnapshot('./expected/publication-production.md')
   expect(summary).toContain('/stable/hack-dev-code-1.0.0-win-x64.exe')
   expect(summary).toContain('https&#58;//download.example.com/dsh-desk/feeds/win-x64/stable.yml')
   expect(summary).toContain(createHash('sha256').update('version: 1.0.0\n').digest('hex'))
-  expect(summary).not.toContain('Test release ID |')
+  expect(summary).not.toContain('Tests release ID |')
   expect(summary).not.toContain('SECRET_KEY')
   expect(summary).not.toContain('/not-read/')
 })
 
 it('escapes runner display text without adding Markdown rows or HTML elements', async () => {
-  const summary = await desktopPublicationSummary({ ...source, runnerName: 'runner|\n<script>`&"__win__![x](https://example.com/x.png)' }, plan, 'c'.repeat(64), false)
+  const summary = await desktopPublicationSummary({ ...source, runnerName: 'runner|\n<script>`&"__win__![x](https://example.com/x.png)' }, planned, 'c'.repeat(64), false)
   expect(summary).toContain('runner&#124;&#10;&#60;script&#62;&#96;&#38;&#34;')
   expect(summary).not.toContain('<script>')
   expect(summary).toContain('&#95;&#95;win&#95;&#95;&#33;&#91;x&#93;&#40;https&#58;//example.com/x.png&#41;')
 })
 
 it('fails instead of rendering success when an upload file cannot be read', async () => {
-  await expect(desktopPublicationSummary(source, { ...plan,
+  await expect(desktopPublicationSummary(source, [{ channel: 'stable', plan: { ...plan,
     artifacts: [{ path: '/missing-desktop-summary-artifact/installer.exe', filename: 'installer.exe',
       key: 'installer.exe', contentType: 'application/octet-stream', channelMetadata: false }],
-  }, 'c'.repeat(64), false)).rejects.toThrow()
+  } }], 'c'.repeat(64), false)).rejects.toThrow()
 })
 
 it('shows the fixed website replacement before production approval only when selected', async () => {
-  const summary = await desktopPublicationSummary(source, plan, 'c'.repeat(64), true)
+  const summary = await desktopPublicationSummary(source, planned, 'c'.repeat(64), true)
   await expect(summary).toMatchFileSnapshot('./expected/publication-production-website.md')
   expect(summary).toContain('download.deepseek.com/desktop/dsh-latest-windows-x64.exe')
-  expect(summary).toContain('no downgrade protection')
-  expect(await desktopPublicationSummary(source, plan, 'c'.repeat(64), false)).not.toContain('Website installer')
+  expect(summary).toContain('\u65e0\u9632\u964d\u7ea7\u4fdd\u62a4')
+  expect(await desktopPublicationSummary(source, planned, 'c'.repeat(64), false)).not.toContain('\u5b98\u7f51\u56fa\u5b9aInstall\u5305')
   expect(await desktopPublicationSummary({ ...source, preset: 'test', testReleaseId: 'a'.repeat(32) },
-    { ...plan, environment: 'test' }, 'c'.repeat(64), true)).not.toContain('Website installer')
+    [{ channel: 'stable', plan: { ...plan, environment: 'test' } }], 'c'.repeat(64), true)).not.toContain('\u5b98\u7f51\u56fa\u5b9aInstall\u5305')
 })

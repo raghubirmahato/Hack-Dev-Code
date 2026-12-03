@@ -16,9 +16,9 @@
  */
 import type { RemoteFailure, RemoteResult } from '@hackdevcode/dsh-typert-protocol'
 import type { ObservableSnapshot } from '@hackdevcode/dsh-client-store'
-import type { ResourceProtocolMap } from '@hackdevcode/dsh-client-ui-slots'
+import type { ResourceProtocolMap } from '@hackdevcode/dsh-client-ui-slots/client'
 
-declare module '@hackdevcode/dsh-client-ui-slots' {
+declare module '@hackdevcode/dsh-client-ui-slots/client' {
   interface GlobalStandardProps {
     /** Live value of one address, resolved through the provider registered for its protocol. */
     useResource: UseResource

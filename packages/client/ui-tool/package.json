@@ -1,7 +1,7 @@
 {
   "name": "@hackdevcode/dsh-client-ui-tool",
   "description": "Client Tool call-tree renderer and keyed per-tool presentation slot",
-  "version": "0.2.2-rc.3",
+  "version": "0.2.3-alpha.3",
   "publishConfig": {
     "access": "public"
   },
@@ -56,8 +56,8 @@
     "@hackdevcode/dsh-system-prompt": "workspace:*",
     "@hackdevcode/dsh-tool-testkit": "workspace:*",
     "@hackdevcode/dsh-tools": "workspace:*",
-    "@hackdevcode/dsh-tool-executor-native": "workspace:*",
-    "@hackdevcode/dsh-tool-executor-ptc": "workspace:*",
+    "@hackdevcode/dsh-tool-registry-native": "workspace:*",
+    "@hackdevcode/dsh-tool-registry-ptc": "workspace:*",
     "@hackdevcode/dsh-tool-jobs": "workspace:*",
     "@hackdevcode/dsh-tool-session-query": "workspace:*",
     "@hackdevcode/dsh-tool-terminal": "workspace:*",
@@ -71,8 +71,8 @@
     "@hackdevcode/dsh-client-ui-primitives": "workspace:*",
     "@hackdevcode/dsh-client-ui-slots": "workspace:*",
     "@testing-library/react": "^16.3.3",
-    "react": "^18.2.0",
-    "react-dom": "^18.2.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
     "@hackdevcode/dsh-api-workspace-controller": "workspace:*",
     "@hackdevcode/dsh-client-ui-chat": "workspace:*",
     "@hackdevcode/dsh-client-ui-renderer": "workspace:*",
@@ -85,7 +85,8 @@
     "@hackdevcode/dsh-token-meter": "workspace:*",
     "@hackdevcode/dsh-user-questions": "workspace:*",
     "@hackdevcode/dsh-client-ui-context-menu": "workspace:*",
-    "@hackdevcode/dsh-api-session-controller": "workspace:*"
+    "@hackdevcode/dsh-api-session-controller": "workspace:*",
+    "@hackdevcode/dsh-session-projection": "workspace:*"
   },
   "files": [
     "locale/*.json",

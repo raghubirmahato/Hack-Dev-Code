@@ -31,6 +31,8 @@ interface ApiKeyInputProps extends Omit<InputHTMLAttributes<HTMLInputElement>, '
     /** Stage removing one saved key; absent when the store cannot be written. */
     readonly remove?: (index: number) => void
   }
+  /** Whether the draft fails validation. A failing draft stays in the input when focus leaves. */
+  readonly invalid?: boolean
   /** Section copy, including the same reveal labels as SecretText. */
   readonly t: (key: keyof typeof en) => string
 }
@@ -61,7 +63,7 @@ function CrossIcon(): ReactNode {
  * @returns the saved rows, the new key rows, an add button and the pool summary.
  */
 export function ApiKeyInput(props: ApiKeyInputProps): ReactNode {
-  const { value, t, saved, ...inputProps } = props
+  const { value, t, saved, invalid = false, ...inputProps } = props
   const [revealed, setRevealed] = useState<{ row: number; value: string } | undefined>()
   const rows = rowsOf(value)
   const savedCount = saved?.entries.length ?? 0
@@ -115,6 +117,8 @@ export function ApiKeyInput(props: ApiKeyInputProps): ReactNode {
               <div className={styles['keyInput']}>
                 <input
                   {...index === 0 ? inputProps : { disabled: inputProps.disabled, 'aria-label': t('keyRowLabel').replace('{n}', String(savedCount + index + 1)) }}
+                  // Validation names the field through its first row, which carries the field's label and description.
+                  {...index === 0 ? { 'aria-invalid': invalid } : {}}
                   className={`${styles['input']} ${canReveal ? styles['keyInputFilled'] : ''}`}
                   type={shown ? 'text' : 'password'}
                   autoComplete="new-password"

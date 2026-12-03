@@ -1,7 +1,7 @@
 /** Tool UI slot declarations and their composed component props. */
 import type {
   HostObservable, InjectFace, PropsLocale, PropsRenderSlots, PropsRuntime, SessionIdOf,
-} from '@hackdevcode/dsh-client-ui-slots'
+} from '@hackdevcode/dsh-client-ui-slots/client'
 import type { RemoteHostFacts } from '@hackdevcode/dsh-api-remotes/client'
 import type {
   OpenFileOptions, PreparingToolCall, StartedToolCall,
@@ -12,12 +12,9 @@ import type { AskUserQuestionAnswerItem, AskUserQuestionItem } from '@hackdevcod
 import type {} from '@hackdevcode/dsh-client-locale/client'
 import type { ToolFileInjected } from '../tool/file-menu.ts'
 
-declare module '@hackdevcode/dsh-client-ui-slots' {
+declare module '@hackdevcode/dsh-client-ui-slots/client' {
   interface SlotMap {
-    /**
-     * Key by wire name, including custom tools (`key: '<tool name>'`; a typo never renders); occupied keys replace
-     * the view, unclaimed keys use the generic row. Owner phase data has `name` and lazy, possibly incomplete `args`.
-     */
+    /** Key by tool wire name to replace its view; unclaimed keys use the generic row. Phase data has lazy `args`. */
     'tool.call.toolview': {
       kind: 'keyed'
       scope: 'session'

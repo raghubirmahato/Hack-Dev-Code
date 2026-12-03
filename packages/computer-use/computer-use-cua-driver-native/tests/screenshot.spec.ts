@@ -2,9 +2,10 @@ import { writeFile } from 'node:fs/promises'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { Context } from '@hackdevcode/cordis'
 import { executeToolFixture } from '@hackdevcode/dsh-tool-testkit'
-import * as NativeToolExecutor from '@hackdevcode/dsh-tool-executor-native'
+import * as NativeToolRegistry from '@hackdevcode/dsh-tool-registry-native'
 import ToolRuntime from '@hackdevcode/dsh-tools'
 import SystemPrompt from '@hackdevcode/dsh-system-prompt'
+import SessionProjectionRegistry from '@hackdevcode/dsh-session-projection'
 import LlmRuntime, { LlmAdapter, ToolCallId } from '@hackdevcode/dsh-llm'
 import type { GenerateOptions, LlmResolvedModelInfo, StreamChunk } from '@hackdevcode/dsh-llm'
 import { capScreenshotExtra, registerDisplayTools, SCREENSHOT_EXTRA_TEXT_LIMIT } from '../src/displays.ts'
@@ -105,9 +106,10 @@ describe('desktop_screenshot text-only route defaults and controls option', () =
 
   beforeEach(async () => {
     ctx = new Context()
+    await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
     await ctx.plugin(ToolRuntime)
-    await ctx.plugin(NativeToolExecutor)
+    await ctx.plugin(NativeToolRegistry)
     await ctx.plugin(LlmRuntime)
     ctx.llm.registerAdapter(['mock'], new RouteModalityAdapter())
   })
@@ -165,9 +167,10 @@ describe('desktop_screenshot text-only route defaults and controls option', () =
 
     await ctx.fiber.dispose()
     ctx = new Context()
+    await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
     await ctx.plugin(ToolRuntime)
-    await ctx.plugin(NativeToolExecutor)
+    await ctx.plugin(NativeToolRegistry)
     await ctx.plugin(LlmRuntime)
     ctx.llm.registerAdapter(['mock'], new RouteModalityAdapter())
 

@@ -3,7 +3,7 @@ import { createSnapshotStore } from '@hackdevcode/dsh-client-store'
 import { Context, type Fiber } from '@hackdevcode/cordis'
 import { afterEach, describe, expect, expectTypeOf, it, vi } from 'vitest'
 import { SlotRegistry } from '@hackdevcode/dsh-client-ui-renderer/client'
-import type { PropsRenderSlots } from '@hackdevcode/dsh-client-ui-slots'
+import type { PropsRenderSlots } from '@hackdevcode/dsh-client-ui-slots/client'
 import { LocaleRuntime } from '@hackdevcode/dsh-client-locale/client'
 import { apply, inject } from '@hackdevcode/dsh-client-ui-sidebar/client'
 import type { SidebarRootInjected, SidebarSectionInjected, UseSectionScroller } from '@hackdevcode/dsh-client-ui-sidebar/client'
@@ -22,7 +22,7 @@ afterEach(async () => {
 })
 
 function SidebarFrame({ renderSlot }: PropsRenderSlots<'sidebar'>) {
-  return renderSlot('sidebar', { collapsed: false, width: 300, drawer: false })
+  return renderSlot('sidebar', { collapsed: false, width: 300, drawer: false, animating: false })
 }
 
 async function bench(declare = true) {

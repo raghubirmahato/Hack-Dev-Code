@@ -2,7 +2,7 @@
 import { Context } from '@hackdevcode/cordis'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { SessionId } from '@hackdevcode/dsh-session/types'
-import type { TabId } from '@hackdevcode/dsh-client-ui-dockkit'
+import type { TabId } from '@hackdevcode/dsh-client-ui-dockkit/client'
 import { DocumentPreviewRegistry } from '../src/client/document/registry.ts'
 import { ImageBody } from '../src/client/image/ImageBody.tsx'
 import { apply, BINARY_IMAGE_EXTENSIONS, IMAGE_BODY_ID, IMAGE_EXTENSIONS, imageBodyDefinition } from '../src/client/image/index.ts'

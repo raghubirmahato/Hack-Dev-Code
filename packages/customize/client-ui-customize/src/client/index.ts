@@ -17,7 +17,7 @@ export type { AppOutcome, AppPendingEntry, AppPendingKind, AppsStoreState }
 export type { CustomizeSectionInjected, CustomizeSectionProps } from './CustomizeSection.tsx'
 export type { CustomizeLocaleKey } from './locales.ts'
 
-declare module '@hackdevcode/dsh-client-ui-slots' {
+declare module '@hackdevcode/dsh-client-ui-slots/client' {
   interface LocaleNamespaceMap {
     /** Customize settings copy. */
     'settings.customize': CustomizeLocaleKey

@@ -28,3 +28,7 @@ interface TodoItem {
 ## Durable event
 
 The package declaration-merges `todo/write: { todos: TodoItem[] }` into `SessionEventMap`. The event is log-only and carries the complete replacement list; the generated [persistence catalog](../persistence-catalog.md#todowrite--log-only) records its declaration site.
+
+## Advisory update reminders
+
+When `reminder.enabled` is set to `true` on `@hackdevcode/dsh-tool-todo` (disabled by default, including in `dsh-base`), the package registers a host-only `todoReminder` Session projection rather than reading the client-facing `todos` projection. When the latest list is unfinished and remains unchanged for `reminder.intervalSteps` later assistant messages, the next accepted model step receives a sourced snapshot containing maintenance guidance and a bounded excerpt of the current list centered on the first unfinished item. A later Todo write or delivered reminder restarts the interval; completed or empty lists disarm it. Agent-scoped `todo_write` visibility is required. See the [package reference](../../packages/todo/tool-todo/README.md) for the exact trigger, prompt, resume behavior, and limitations.

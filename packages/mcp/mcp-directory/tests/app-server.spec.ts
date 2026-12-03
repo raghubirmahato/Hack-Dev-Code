@@ -4,9 +4,10 @@ import { chmod, copyFile, mkdtemp, readFile, readlink, rm, stat, writeFile } fro
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Context, Service } from '@hackdevcode/cordis'
-import * as NativeToolExecutor from '@hackdevcode/dsh-tool-executor-native'
+import * as NativeToolRegistry from '@hackdevcode/dsh-tool-registry-native'
 import ToolRuntime from '@hackdevcode/dsh-tools'
 import SystemPrompt from '@hackdevcode/dsh-system-prompt'
+import SessionProjectionRegistry from '@hackdevcode/dsh-session-projection'
 import SkillRegistry from '@hackdevcode/dsh-skill'
 import { executeToolFixture } from '@hackdevcode/dsh-tool-testkit'
 import { ToolCallId } from '@hackdevcode/dsh-llm'
@@ -623,9 +624,10 @@ describe('App Control lifecycle, races, and typed tool errors', () => {
     onTestFinished(() => rm(home, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }))
     const ctx = new Context()
     onTestFinished(() => ctx.fiber.dispose())
+    await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
     await ctx.plugin(ToolRuntime)
-    await ctx.plugin(NativeToolExecutor)
+    await ctx.plugin(NativeToolRegistry)
     await ctx.plugin(SkillRegistry)
     const state: { apps: Record<string, AppEntry> } = { apps: { ...options.apps } }
     let failPatch = options.failPatch === true
@@ -733,8 +735,7 @@ describe('App Control lifecycle, races, and typed tool errors', () => {
       const agent = { id: brandString<SessionId>('live-reload') } as Agent
       ctx.tools.groups.load(agent, 'mcp-live-app')
       const signal = new AbortController().signal
-      const toolSet = await ctx.tools.resolve({ agent, modelSelection: { provider: 'test', model: 'test' }, signal })
-      const res = await executeToolFixture(ctx, { agent, toolSet, name: 'mcp__live-app__info', callId: ToolCallId('i1'), arguments: {}, signal })
+      const res = await executeToolFixture(ctx, { agent, name: 'mcp__live-app__info', callId: ToolCallId('i1'), arguments: {}, signal })
       return res.content.map(block => block.type === 'text' ? block.text : '').join('')
     }
     expect(await callInfo()).toContain('live 1.0.0')
@@ -831,9 +832,10 @@ describe('App Control lifecycle, races, and typed tool errors', () => {
   it.skipIf(process.platform !== 'win32')('reports actionable discovery failure instead of raw JSON SyntaxError', async () => {
     const ctx = new Context()
     onTestFinished(() => ctx.fiber.dispose())
+    await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
     await ctx.plugin(ToolRuntime)
-    await ctx.plugin(NativeToolExecutor)
+    await ctx.plugin(NativeToolRegistry)
     const home = await mkdtemp(join(tmpdir(), 'hdc-win-disc-'))
     onTestFinished(() => rm(home, { recursive: true, force: true, maxRetries: 3 }))
     const none = { get: () => ({}) }

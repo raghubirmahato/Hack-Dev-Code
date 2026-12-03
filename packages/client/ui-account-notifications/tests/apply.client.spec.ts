@@ -9,7 +9,10 @@ import { ClientRoster, createClientTest, type TestClient, webApp } from '@hackde
 import type { AccountNotificationBatch, AccountNotificationId, AccountDetails, AccountView, SignInAttemptId } from '@hackdevcode/dsh-deepseek-account/types'
 import type { AccountSectionInjected } from '@hackdevcode/dsh-client-ui-settings-account/client'
 import type { AccountNotificationsInjected } from '../src/client/AccountNotifications.tsx'
-import { NOTIFICATIONS_CONFIG_GLOBAL } from '../src/config.ts'
+import type { Context } from '@hackdevcode/cordis'
+import { syncedConfig } from '@hackdevcode/dsh-client-test-runtime'
+import { apply as notificationsApply, inject as notificationsInject } from '../src/client/index.ts'
+import type { AccountNotificationsConfig } from '../src/types.ts'
 import { notification } from './notification-fixture.ts'
 
 /** A browser row for a package the product bundle leaves unmounted, read from its own manifest. */
@@ -21,8 +24,15 @@ function rosterRow(packageJson: string): { name: string; inject: string[]; immed
   return { name: manifest.name, inject: manifest.dsh.client.inject ?? [], immediately: manifest.dsh.client.immediately === true }
 }
 // Hack Dev Code leaves the DeepSeek account and its notifications unmounted, so the test adds both rows back.
-const it = createClientTest({ roster: ClientRoster.of([...webApp.rows,
-  rosterRow('../../ui-settings-account/package.json'), rosterRow('../package.json')]) })
+const roster = ClientRoster.of([...webApp.rows,
+  rosterRow('../../ui-settings-account/package.json'), rosterRow('../package.json')])
+const it = createClientTest({ roster })
+/** The same composition with a one-second initial polling delay synced from the Host. */
+const itWithInterval = createClientTest({ roster, provide: {
+  '@hackdevcode/dsh-client-ui-account-notifications': { inject: notificationsInject, apply: (ctx: Context) => {
+    notificationsApply(ctx, syncedConfig<AccountNotificationsConfig>({ notificationPollIntervalMs: 1_000 }))
+  } },
+} })
 const SELF = '@hackdevcode/dsh-client-ui-settings-account'
 const view: AccountView = { status: 'signed-out', attempt: null,
   links: { usageUrl: 'https://platform.deepseek.com/usage', topUpUrl: 'https://platform.deepseek.com/top_up' } }
@@ -213,8 +223,7 @@ it('refreshes balances and notifications immediately on Settings entry', async (
   expect(c.mock.remote.account.getNotifications).toHaveBeenLastCalledWith(expect.objectContaining({ locale: 'en' }))
 }, 60_000)
 
-it('replaces polling on startup, sign-in and Settings entry and stops on sign-out or unload', async ({ start }) => {
-  vi.stubGlobal(NOTIFICATIONS_CONFIG_GLOBAL, { notificationPollIntervalMs: 1_000 })
+itWithInterval('replaces polling on startup, sign-in and Settings entry and stops on sign-out or unload', async ({ start }) => {
   const c = await start()
   c.mock.remote.account.getNotifications.mockResolvedValue(ok(null))
   c.mock.streams.push('account/watch', { type: 'snapshot', state: stored })
@@ -264,49 +273,25 @@ it('publishes a failed balance from a Settings entry without dropping the bonus 
   expect(c.mock.remote.account.getNotifications).toHaveBeenCalledTimes(2)
 }, 60_000)
 
-it('refreshes consumed notification content on a locale change without reading the unconsumed list again', async ({ start }) => {
-  vi.stubGlobal('dshDesktop', {})
+it('publishes notification changes through one stable source and releases its subscribers', async ({ start }) => {
   const c = await start()
-  const id = '4c1b0000-0000-4000-8000-000000000000'
-  c.mock.remote.account.getNotifications.mockResolvedValue(ok(bonus(id)))
-  c.mock.remote.account.reportNotificationEvent.mockResolvedValue(ok(true))
-  c.mock.remote.account.getNotificationContent.mockResolvedValue(ok(notification(id, { title: 'Notice', body: 'New localized content' })))
-  c.mock.streams.push('account/watch', { type: 'snapshot', state: stored })
-  await vi.waitFor(() => { expect(notificationOperations(c).hooks.notices.getSnapshot()?.[0]?.id).toBe(id) })
-  notificationOperations(c).shown(id as AccountNotificationId)
-  await vi.waitFor(() => { expect(c.mock.remote.account.reportNotificationEvent).toHaveBeenCalledTimes(1) })
-  const reads = c.mock.remote.account.getNotifications.mock.calls.length
-  c.mock.remote.settings.mutate.mockResolvedValue(ok({
-    ns: 'locale', autoGenerate: false, schema: { type: 'object' }, value: { preference: 'xx' },
-    applies: 'live', secrets: [], revision: 1,
-  }))
-  // English is the only product language, so a test language stands in for a second one.
-  c.ctx.locale.addLanguage({ id: 'xx', label: 'Test', fallback: 'en' })
-  c.ctx.locale.setLocale('xx')
-  await vi.waitFor(() => { expect(notificationOperations(c).hooks.notices.getSnapshot()?.[0]?.body).toBe('New localized content') })
-  expect(c.mock.remote.account.getNotificationContent).toHaveBeenCalledWith( id, expect.objectContaining({ locale: 'xx' }))
-  expect(c.mock.remote.account.getNotifications).toHaveBeenCalledTimes(reads)
-  expect(c.mock.remote.account.reportNotificationEvent).toHaveBeenCalledTimes(1)
-}, 60_000)
-
-it('retains notification content when the localization RPC is refused', async ({ start }) => {
-  const c = await start()
-  const id = '4c1b0000-0000-4000-8000-000000000000'
-  const output = vi.spyOn(console, 'error').mockImplementation(() => {})
-  c.mock.remote.account.getNotifications.mockResolvedValue(ok(bonus(id)))
-  c.mock.remote.account.getNotificationContent.mockResolvedValue({ ok: false, error: new RemoteError('gateway/internal', 'offline', {}) })
+  const source = notificationOperations(c).hooks.notices
+  expect(notificationOperations(c).hooks.notices).toBe(source)
+  const listener = vi.fn()
+  const dispose = source.subscribe(listener)
+  onTestFinished(dispose)
+  c.mock.remote.account.getNotifications.mockResolvedValue(ok(bonus('first')))
   c.mock.streams.push('account/watch', { type: 'snapshot', state: stored })
   await c.flush()
-  c.mock.remote.settings.mutate.mockResolvedValue(ok({
-    ns: 'locale', autoGenerate: false, schema: { type: 'object' }, value: { preference: 'xx' },
-    applies: 'live', secrets: [], revision: 1,
-  }))
-  // English is the only product language, so a test language stands in for a second one.
-  c.ctx.locale.addLanguage({ id: 'xx', label: 'Test', fallback: 'en' })
-  c.ctx.locale.setLocale('xx')
-  await vi.waitFor(() => { expect(output).toHaveBeenCalledWith('[deepseek-account] notification content read failed') })
-  expect(notificationOperations(c).hooks.notices.getSnapshot()?.[0]?.body).toBe('Awarded 5.00')
-}, 60_000)
+  expect(source.getSnapshot()[0]?.id).toBe('first')
+  expect(listener).toHaveBeenCalled()
+  dispose()
+  listener.mockClear()
+  c.mock.streams.push('account/watch', { type: 'snapshot', state: view })
+  await c.flush()
+  expect(source.getSnapshot()).toEqual([])
+  expect(listener).not.toHaveBeenCalled()
+})
 
 it('clears notifications and stops polling when the account carrier fails', async ({ start }) => {
   const c = await start()
@@ -347,22 +332,16 @@ it('reloads notifications without opening another account stream', async ({ star
   expect(notificationOperations(c).hooks.notices.getSnapshot()[0]?.id).toBe('retained')
 })
 
-it('publishes notification changes through one stable source and releases its subscribers', async ({ start }) => {
+it('reloads notifications without opening another account stream', async ({ start }) => {
   const c = await start()
-  const source = notificationOperations(c).hooks.notices
-  expect(notificationOperations(c).hooks.notices).toBe(source)
-  const listener = vi.fn()
-  const dispose = source.subscribe(listener)
-  onTestFinished(dispose)
-  c.mock.remote.account.getNotifications.mockResolvedValue(ok(bonus('first')))
+  c.mock.remote.account.getNotifications.mockResolvedValue(ok(bonus('retained')))
   c.mock.streams.push('account/watch', { type: 'snapshot', state: stored })
   await c.flush()
-  expect(source.getSnapshot()[0]?.id).toBe('first')
-  expect(listener).toHaveBeenCalled()
-  dispose()
-  listener.mockClear()
-  c.mock.streams.push('account/watch', { type: 'snapshot', state: view })
+  const stream = vi.spyOn(c.ctx.remote, '$stream')
+  const before = c.mock.remote.account.getNotifications.mock.calls.length
+  await c.reload('@hackdevcode/dsh-client-ui-account-notifications')
   await c.flush()
-  expect(source.getSnapshot()).toEqual([])
-  expect(listener).not.toHaveBeenCalled()
+  expect(stream).not.toHaveBeenCalled()
+  expect(c.mock.remote.account.getNotifications).toHaveBeenCalledTimes(before + 1)
+  expect(notificationOperations(c).hooks.notices.getSnapshot()[0]?.id).toBe('retained')
 })

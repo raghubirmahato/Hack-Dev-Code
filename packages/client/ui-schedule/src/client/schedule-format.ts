@@ -1,5 +1,5 @@
 /** Browser-safe formatting shared by Session and Host reminder catalogs. */
-import type { Translate } from '@hackdevcode/dsh-client-ui-slots'
+import type { Translate } from '@hackdevcode/dsh-client-ui-slots/client'
 import type { ScheduleRecord } from '@hackdevcode/dsh-schedule/client'
 import { hostFrequencyKind, ruleFields, taskNextRunAt } from './task-record.ts'
 import { assertNever } from '@hackdevcode/dsh-util-values'

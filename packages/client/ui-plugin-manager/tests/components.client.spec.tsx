@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
-import { contextMenuHook } from '@hackdevcode/dsh-client-test-runtime'
+import { contextMenuHook, responsiveHooks, themeHooks } from '@hackdevcode/dsh-client-test-runtime'
+import { createDocumentPortal } from '@hackdevcode/dsh-client-ui-renderer/src/client/document-portal.tsx'
 import type { ConfigPageForm } from '../src/client/slot-contract.ts'
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
@@ -7,9 +8,10 @@ import { Context } from '@hackdevcode/cordis'
 import { LocaleRuntime } from '@hackdevcode/dsh-client-locale/client'
 import type { ChangeResult, PluginEntryId, PluginInstallRequestId, PluginUpdateResult, PluginVersion, RegistryAttempt } from '@hackdevcode/dsh-api-remotes/client'
 import { allowAllAccess, bindSnapshotSelector, stubConfigForm } from '@hackdevcode/dsh-client-test-runtime'
-import type { ConfigForm, ConfigFormSnapshot, SettingsMirrorSnapshot } from '@hackdevcode/dsh-client-ui-settings/client'
+import type { ConfigForm, ConfigFormSnapshot, SettingsMirrorSnapshot, SettingsSectionOwnerProps, SettingsSectionViewProps } from '@hackdevcode/dsh-client-ui-settings/client'
 import { createSnapshotStore } from '@hackdevcode/dsh-client-store'
-import { MenuItemButton } from '@hackdevcode/dsh-client-ui-primitives'
+import type { ClientEntryState } from '@hackdevcode/dsh-client-modules/client'
+import { MenuItemButton } from '@hackdevcode/dsh-client-ui-primitives/client'
 import { StrictMode, type ReactNode } from 'react'
 import type { LocaleSnapshot } from '@hackdevcode/dsh-client-locale/client'
 import { bundleDetailKey, type BundleDetailsState } from '../src/client/detail-store.ts'
@@ -22,6 +24,11 @@ import type { ConfigLedger } from '../src/client/config-ledger.ts'
 import { rowKey, type InstallState, type PackageRow, type PackageView, type PluginManagerState, type UpdateState, type VersionCheck } from '../src/client/manager-store.ts'
 import { INSTALL_GIT_EXAMPLE, INSTALL_PATH_EXAMPLE, en, type PluginManagerLocaleKey } from '../src/client/locales.ts'
 import type { PluginActivationOwnerProps, PluginAddActionsProps, PluginDetailProps, PluginTabProps, PluginsSubject } from '../src/client/slot-contract.ts'
+// English is the only product language; every other locale resolves to it.
+const zh = en
+
+/** The renderer's portal into this test document, as a mounted Slot receives it. */
+const Portal = createDocumentPortal(document)
 
 beforeEach(() => { localStorage.clear() })
 afterEach(cleanup)
@@ -33,8 +40,6 @@ const translate = (dict: typeof en): PluginManagerPageProps['t'] => ((key: Plugi
   )) as PluginManagerPageProps['t']
 
 const t = translate(en)
-// English is the only product language; the other dictionaries resolve to it.
-const zh = en
 
 function pkg(overrides: Partial<PackageView> = {}): PackageView {
   return {
@@ -79,6 +84,7 @@ const IDLE_INSTALL: InstallState = {
 const READY: PluginManagerState = {
   status: 'ready',
   refreshStatus: 'idle',
+  refreshProgress: null,
   packages: [],
   busy: [],
   notice: null,
@@ -101,7 +107,7 @@ function subjectOf(owner: unknown): PluginsSubject | undefined {
   return typeof owner === 'object' && owner !== null && 'subject' in owner ? (owner as PluginDetailProps).subject : undefined
 }
 
-const NO_CONFIG: ConfigLedger = { items: [], bundles: new Set(), rows: new Set() }
+const NO_CONFIG: ConfigLedger = { items: [], bundles: new Set(), rows: new Set(), sections: [] }
 
 function renderTab(
   state: Partial<PluginManagerState> = {}, config: Partial<ConfigLedger> = {},
@@ -111,14 +117,13 @@ function renderTab(
   onTestFinished(async () => { await ctx.fiber.dispose() })
   const locale = new LocaleRuntime(ctx)
   locale.setLocale('en')
-  // A language pack may register at runtime; no packaged dictionary exists, so
-  // page copy falls back to English while Host metadata can carry pack entries.
-  locale.addLanguage({ id: 'xx', label: 'Test language', fallback: 'en' })
   const resolveText: PluginManagerPageProps['resolveText'] = text => locale.resolveText(text)
   const store = createSnapshotStore<PluginManagerState>({ ...READY, ...state })
   const ledger = createSnapshotStore<ConfigLedger>({ ...NO_CONFIG, ...config })
   const tabLedger = createSnapshotStore<readonly PluginTab[]>(tabs)
   const bundleDetails = createSnapshotStore<BundleDetailsState>({})
+  const clientSync = createSnapshotStore<ClientEntryState>({ syncing: false, failures: [] })
+  const retryClient = vi.fn()
   const actions = {
     ensure: vi.fn(),
     refresh: vi.fn(),
@@ -149,6 +154,7 @@ function renderTab(
     openUpdate: vi.fn(),
     openGitUpdate: vi.fn(),
     runUpdate: vi.fn(),
+    approveUpdateBuildsAndRetry: vi.fn(),
     closeUpdate: vi.fn(),
     toggleUpdateOutput: vi.fn(),
     loadDetail: vi.fn(),
@@ -166,6 +172,7 @@ function renderTab(
     useResource: unusedStandardHook,
     ...allowAllAccess,
     useContextMenu: contextMenuHook(),
+    ...responsiveHooks({ portal: Portal }), ...themeHooks(),
   }
   const navigation = createNavigationStore().create()
   const props: PluginManagerPageProps = {
@@ -175,6 +182,8 @@ function renderTab(
     t,
     resolveText,
     ...actions,
+    useClientSync: bindSnapshotSelector(clientSync),
+    retryClient,
     usePluginManager: bindSnapshotSelector(store),
     useConfigLedger: bindSnapshotSelector(ledger),
     usePluginTabs: bindSnapshotSelector(tabLedger),
@@ -191,6 +200,10 @@ function renderTab(
       stub.publish(forms[id]!.state as ConfigFormSnapshot<T>)
       return { ...stub.scope, mutate: forms[id]!.mutate }
     },
+    renderFactorySlot: ((name: string, factoryProps: SettingsSectionViewProps) => {
+      if (name !== 'settings.section.view') throw new Error(`Plugin manager fixture renders no Factory ${name}`)
+      return bodies[`settings.section:${factoryProps.id}`]?.('page', { close: factoryProps.close }) ?? null
+    }) as PluginManagerPageProps['renderFactorySlot'],
     renderSlot: (name, owner, opts) => {
       const body = bodies[`${name}:${opts?.only ?? opts?.entryKey ?? ''}`]
       if (body === undefined) return null
@@ -205,10 +218,11 @@ function renderTab(
     },
   }
   let showPage = true
+  let currentT = t
   const contents = () => (
     <>
-      {showPage ? <PluginManagerPage {...props} t={t} /> : null}
-      <PluginRefreshToast usePluginManager={props.usePluginManager} dismissNotice={actions.dismissNotice} t={t} />
+      {showPage ? <PluginManagerPage {...props} t={currentT} /> : null}
+      <PluginRefreshToast usePluginManager={props.usePluginManager} dismissNotice={actions.dismissNotice} t={currentT} />
     </>
   )
   const { rerender, unmount } = render(contents())
@@ -223,15 +237,35 @@ function renderTab(
     actions,
     set: (next: Partial<PluginManagerState>) => { act(() => { store.set({ ...store.getSnapshot(), ...next }) }) },
     setDetails: (next: BundleDetailsState) => { act(() => { bundleDetails.set(next) }) },
-    /** Switch the active language; only the test pack exists beyond English. */
-    setLanguage: (language: 'en' | 'xx') => {
-      locale.setLocale(language)
+    setClientSync: (next: ClientEntryState) => { act(() => { clientSync.set(next) }) },
+    retryClient,
+    setLanguage: (dict: typeof en) => {
+      locale.setLocale('en')
+      currentT = translate(dict)
       rerender(contents())
     },
   }
 }
 
 describe('PluginManagerPage', () => {
+  it('reports this page\'s client plugin synchronization on every view and retries it', () => {
+    const { setClientSync, retryClient } = renderTab({ status: 'unavailable', packages: [] })
+    expect(document.querySelector('[data-client-sync-failure]')).toBeNull()
+    expect(screen.queryByText(en.clientSyncing)).toBeNull()
+    setClientSync({ syncing: true, failures: [{ id: '@fixture/live', message: 'download failed' }] })
+    expect(screen.getByText(en.clientSyncing).getAttribute('role')).toBe('status')
+    const notice = document.querySelector('[data-client-sync-failure]') as HTMLElement
+    expect(within(notice).getByRole('alert').textContent).toBe(en.clientSyncFailed)
+    expect(notice.querySelector('[data-icon="dsw-icon-warning-outline-regular"]')).not.toBeNull()
+    expect([...within(notice).getByRole('listitem').children].map(part => part.textContent)).toEqual(['@fixture/live', 'download failed'])
+    const retry = within(notice).getByRole('button', { name: en.clientSyncRetry })
+    expect((retry as HTMLButtonElement).disabled).toBe(true)
+    setClientSync({ syncing: false, failures: [{ id: '@fixture/live', message: 'download failed' }] })
+    fireEvent.click(retry)
+    expect(retryClient).toHaveBeenCalledOnce()
+    expect(screen.queryByText(en.clientSyncing)).toBeNull()
+  })
+
   it('shows no tabs without contributions, and switches between Installed and a contributed tab', () => {
     const { actions, navigation, setTabs } = renderTab({ packages: [pkg()] }, {}, {
       'plugins.tab:discover': (_view, owner) => {
@@ -356,6 +390,70 @@ describe('PluginManagerPage', () => {
     fireEvent.click(screen.getByRole('button', { name: en.backToList }))
     expect(navigation.getSnapshot().tab).toBe('installed')
     expect(document.querySelector('[data-plugin-group="bundles"]')).not.toBeNull()
+  })
+
+  it('shows a contributed tab\'s own page under a crumb that names the tab, in place of the header and tabs', () => {
+    const { navigation, setTabs } = renderTab({ packages: [pkg()] }, {}, {
+      'plugins.tab:connectors': (_view, owner) => {
+        const tab = owner as PluginTabProps
+        return tab.page === undefined
+          ? <button type="button" onClick={() => { tab.openPage('new') }}>Add server</button>
+          : <button type="button" onClick={() => { tab.closePage() }}>Save {tab.page}</button>
+      },
+      'plugins.tab:discover': () => 'Discover list',
+    }, {}, [{ id: 'connectors', label: 'Connectors' }, { id: 'discover', label: 'Discover' }])
+    fireEvent.click(screen.getByRole('tab', { name: 'Connectors' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Add server' }))
+    expect(navigation.getSnapshot()).toEqual({ tab: 'connectors', view: { kind: 'tabPage', tab: 'connectors', page: 'new' } })
+    // The entry stays and receives its key; the page's title, toolbar, and tabs give way to the crumb.
+    expect(screen.getByRole('button', { name: 'Save new' })).toBeTruthy()
+    expect(document.querySelector('[data-plugin-bar]')).toBeNull()
+    expect(screen.queryByRole('heading', { level: 1 })).toBeNull()
+    expect(screen.queryByRole('tablist')).toBeNull()
+    expect(screen.queryByRole('tabpanel')).toBeNull()
+    const crumb = screen.getByRole('button', { name: en.backToPackage.replace('{name}', 'Connectors') })
+    expect(crumb.textContent).toBe('Connectors')
+    expect(crumb.parentElement?.hasAttribute('data-window-drag')).toBe(true)
+    expect(crumb.parentElement?.children).toHaveLength(1)
+    fireEvent.click(crumb)
+    expect(navigation.getSnapshot()).toEqual({ tab: 'connectors', view: { kind: 'list' } })
+    expect(screen.getByRole('heading', { name: en.title, level: 1 })).toBeTruthy()
+    expect(screen.getByRole('tab', { name: 'Connectors' }).getAttribute('aria-selected')).toBe('true')
+    expect(screen.getByRole('tabpanel', { name: 'Connectors' })).toBeTruthy()
+    // The entry closes its page itself, as after a save.
+    fireEvent.click(screen.getByRole('button', { name: 'Add server' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Save new' }))
+    expect(navigation.getSnapshot()).toEqual({ tab: 'connectors', view: { kind: 'list' } })
+    expect(screen.getByRole('tabpanel', { name: 'Connectors' })).toBeTruthy()
+    // A page shows only on the tab that opened it.
+    act(() => { navigation.actions.setView({ kind: 'tabPage', tab: 'connectors', page: 'new' }); navigation.actions.setTab('discover') })
+    expect(screen.getByRole('tabpanel', { name: 'Discover' }).textContent).toBe('Discover list')
+    expect(screen.getByRole('heading', { name: en.title, level: 1 })).toBeTruthy()
+    // A tab that leaves the ledger while its page is open falls back to Installed and its list.
+    act(() => { navigation.actions.setTab('connectors') })
+    expect(screen.getByRole('button', { name: 'Save new' })).toBeTruthy()
+    setTabs([{ id: 'discover', label: 'Discover' }])
+    expect(navigation.getSnapshot().tab).toBe('installed')
+    expect(screen.getByRole('tabpanel', { name: en.installedTab })).toBeTruthy()
+    expect(document.querySelector('[data-plugin-group="bundles"]')).not.toBeNull()
+  })
+
+  it('closes a contributed tab\'s own page when the tab opens a bundle\'s page, whose back button returns to the tab\'s main content', () => {
+    const { navigation } = renderTab({ packages: [pkg()] }, {}, {
+      'plugins.tab:connectors': (_view, owner) => {
+        const tab = owner as PluginTabProps
+        return tab.page === undefined
+          ? <button type="button" onClick={() => { tab.openPage('new') }}>Add server</button>
+          : <button type="button" onClick={() => { tab.openPackage('dsh-better-sidebar') }}>Open bundle</button>
+      },
+    }, {}, [{ id: 'connectors', label: 'Connectors' }])
+    fireEvent.click(screen.getByRole('tab', { name: 'Connectors' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Add server' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Open bundle' }))
+    expect(document.querySelector('[data-plugin-detail="dsh-better-sidebar"]')).not.toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: en.backToList }))
+    expect(navigation.getSnapshot()).toEqual({ tab: 'connectors', view: { kind: 'list' } })
+    expect(screen.getByRole('button', { name: 'Add server' })).toBeTruthy()
   })
 
   it('shows a confirmed version by name above its spec, as a check and a refusal with retry, without the spec form or another registry', () => {
@@ -581,7 +679,7 @@ describe('PluginManagerPage', () => {
     expect(screen.queryByRole('status', { name: en.loading })).toBeNull()
     expect(screen.getByRole('status').querySelector('[data-state="idle"]')).not.toBeNull()
     set({ status: 'error' })
-    expect(screen.getByRole('alert').querySelector('[data-state="error"]')).not.toBeNull()
+    expect(screen.getByRole('alert').textContent).toBe(en.error)
     fireEvent.click(screen.getByRole('button', { name: en.retry }))
     expect(actions.refresh).toHaveBeenCalledTimes(1)
     fireEvent.click(screen.getByRole('button', { name: en.refresh }))
@@ -636,39 +734,45 @@ describe('PluginManagerPage', () => {
   })
 
   it.each(['list', 'detail'] as const)('keeps cached %s content with one localized refresh toast and no inline retry', (view) => {
-    const { set } = renderTab({ packages: [pkg()] })
+    const { set, setLanguage } = renderTab({ packages: [pkg()] })
     if (view === 'detail') fireEvent.click(screen.getByRole('button', { name: en.openDetail.replace('{name}', 'dsh-better-sidebar') }))
     const content = document.querySelector(view === 'detail' ? '[data-plugin-detail]' : '[data-plugin-package]')
-    set({ status: 'ready', refreshStatus: 'idle', notice: { kind: 'refresh-failed', seq: 1 } })
-    expect(screen.getAllByRole('alert')).toHaveLength(1)
-    const toast = screen.getByRole('alert')
-    expect(toast.textContent).toBe(en.refreshError)
-    expect(toast.parentElement).toBe(document.body)
-    expect(document.querySelector('[data-plugin-panel]')?.contains(toast)).toBe(false)
-    expect(screen.queryByRole('button', { name: en.retry })).toBeNull()
-    expect(content?.isConnected).toBe(true)
-    set({ refreshStatus: 'refreshing', notice: null })
-    expect(screen.queryByRole('alert')).toBeNull()
-    expect(content?.isConnected).toBe(true)
-    set({ refreshStatus: 'idle' })
-    expect(screen.queryByRole('alert')).toBeNull()
+    for (const dict of [en, zh]) {
+      setLanguage(dict)
+      set({ status: 'ready', refreshStatus: 'idle', notice: { kind: 'refresh-failed', seq: 1 } })
+      expect(screen.getAllByRole('alert')).toHaveLength(1)
+      const toast = screen.getByRole('alert')
+      expect(toast.textContent).toBe(dict.refreshError)
+      expect(toast.parentElement).toBe(document.body)
+      expect(document.querySelector('[data-plugin-panel]')?.contains(toast)).toBe(false)
+      expect(screen.queryByRole('button', { name: dict.retry })).toBeNull()
+      expect(content?.isConnected).toBe(true)
+      set({ refreshStatus: 'refreshing', notice: null })
+      expect(screen.queryByRole('alert')).toBeNull()
+      expect(content?.isConnected).toBe(true)
+      set({ refreshStatus: 'idle' })
+      expect(screen.queryByRole('alert')).toBeNull()
+    }
   })
 
   it.each(['list', 'configuration detail'] as const)('keeps an uncached refresh failure inline in %s and hides it during retry', (view) => {
-    const { actions, set } = renderTab(
+    const { actions, set, setLanguage } = renderTab(
       { status: 'error', refreshStatus: 'failed' },
       { items: [{ id: 'bash', label: 'Shell' }] },
     )
     if (view === 'configuration detail') fireEvent.click(screen.getByRole('button', { name: en.openDetail.replace('{name}', 'Shell') }))
-    set({ status: 'error', refreshStatus: 'failed' })
-    const alert = screen.getByRole('alert')
-    expect(alert.textContent).toBe(en.refreshError)
-    expect(document.querySelector('[data-plugin-panel]')?.contains(alert)).toBe(true)
-    fireEvent.click(screen.getByRole('button', { name: en.retry }))
-    set({ refreshStatus: 'refreshing' })
-    expect(screen.queryByRole('alert')).toBeNull()
-    expect(screen.queryByRole('button', { name: en.retry })).toBeNull()
-    expect(actions.refresh).toHaveBeenCalledTimes(1)
+    for (const dict of [en, zh]) {
+      setLanguage(dict)
+      set({ status: 'error', refreshStatus: 'failed' })
+      const alert = screen.getByRole('alert')
+      expect(alert.textContent).toBe(dict.refreshError)
+      expect(document.querySelector('[data-plugin-panel]')?.contains(alert)).toBe(true)
+      fireEvent.click(screen.getByRole('button', { name: dict.retry }))
+      set({ refreshStatus: 'refreshing' })
+      expect(screen.queryByRole('alert')).toBeNull()
+      expect(screen.queryByRole('button', { name: dict.retry })).toBeNull()
+    }
+    expect(actions.refresh).toHaveBeenCalledTimes(2)
   })
 
   it.each(['before', 'after'] as const)('keeps the refresh toast when navigation leaves %s the failure arrives', (navigation) => {
@@ -696,15 +800,16 @@ describe('PluginManagerPage', () => {
     }
   })
 
-  it('gives a repeated refresh failure its own toast lifetime', () => {
+  it('gives a repeated refresh failure its own toast lifetime without extending it for locale changes', () => {
     vi.useFakeTimers()
     try {
-      const { actions, set } = renderTab({ notice: { kind: 'refresh-failed', seq: 1 } })
+      const { actions, set, setLanguage } = renderTab({ notice: { kind: 'refresh-failed', seq: 1 } })
       act(() => { vi.advanceTimersByTime(2_000) })
       set({ notice: { kind: 'refresh-failed', seq: 2 } })
       act(() => { vi.advanceTimersByTime(2_000) })
       expect(actions.dismissNotice).not.toHaveBeenCalled()
-      expect(screen.getByRole('alert').textContent).toBe(en.refreshError)
+      setLanguage(zh)
+      expect(screen.getByRole('alert').textContent).toBe(zh.refreshError)
       act(() => { vi.advanceTimersByTime(2_000) })
       expect(actions.dismissNotice).toHaveBeenCalledOnce()
     } finally {
@@ -718,7 +823,7 @@ describe('PluginManagerPage', () => {
     fireEvent.click(screen.getByRole('button', { name: en.openDetail.replace('{name}', 'dsh-better-sidebar') }))
     expect(screen.queryByRole('alert')).toBeNull()
     set({ status: 'error' })
-    expect(screen.getByRole('alert').querySelector('[data-state="error"]')).not.toBeNull()
+    expect(screen.getByRole('alert').textContent).toBe(en.error)
     fireEvent.click(screen.getByRole('button', { name: en.retry }))
     expect(actions.refresh).toHaveBeenCalledTimes(1)
     // The detail keeps showing the kept data behind the alert.
@@ -763,7 +868,7 @@ describe('PluginManagerPage', () => {
     expect(locked.getAttribute('title')).toBe(en.reasonManagementRequired)
   })
 
-  it('omits profile and persistent-terminal bundles while retaining other optional and third-party bundles', () => {
+  it('omits hidden bundles while retaining other optional and third-party bundles', () => {
     renderTab({
       packages: [
         ...[
@@ -773,7 +878,7 @@ describe('PluginManagerPage', () => {
           '@hackdevcode/dsh-sdk-app',
           '@hackdevcode/dsh-acp-app',
           '@hackdevcode/dsh-sdk-minimal',
-          '@hackdevcode/dsh-experimental-terminal-bundle',
+          '@hackdevcode/dsh-experimental-tool-worktree',
         ].map(name => pkg({ name })),
         pkg({ name: '@acme/dsh-base', readOnlyReason: 'management-required' }),
         pkg({ name: 'dsh-better-sidebar' }),
@@ -786,22 +891,49 @@ describe('PluginManagerPage', () => {
     expect(document.querySelector('[data-plugin-count]')).toBeNull()
   })
 
-  it.each([false, true])('hides persistent terminals from both lists and direct navigation without changing enabled=%s', (enabled) => {
+  it.each([false, true])('lists enabled Office preview and opens its details only in Desktop (desktop=%s)', (desktop) => {
+    if (desktop) {
+      vi.stubGlobal('dshDesktop', {})
+      onTestFinished(() => { vi.unstubAllGlobals() })
+    }
+    const name = '@hackdevcode/dsh-office-frame-forwarding-bundle'
+    const b = renderTab({ packages: [
+      pkg({ name, optional: true, enabled: true }),
+      pkg({ name: '@hackdevcode/dsh-timeline', optional: true, enabled: false }),
+    ] })
+    const card = `[data-plugin-package="${name}"]`
+    expect(document.querySelector(card) !== null).toBe(desktop)
+    fireEvent.click(screen.getByRole('button', { name: en.moreAction }))
+    expect(document.querySelector(card) !== null).toBe(desktop)
+    act(() => { b.navigation.actions.setView({ kind: 'package', name }) })
+    expect(document.querySelector(`[data-plugin-detail="${name}"]`) !== null).toBe(desktop)
+  })
+
+  it.each([false, true])('offers persistent terminals after Timeline with enabled=%s', (enabled) => {
     const name = '@hackdevcode/dsh-experimental-terminal-bundle'
     const b = renderTab({ packages: [
-      pkg({ name, official: true, enabled, rows: [row()] }),
+      pkg({ name, optional: true, installed: false, removable: false, enabled, rows: [row()] }),
+      pkg({ name: '@hackdevcode/dsh-timeline', optional: true, installed: false, removable: false, enabled: false }),
       pkg({ name: '@hackdevcode/dsh-experimental-voice-input-bundle', official: true }),
     ] })
-    expect(document.querySelector(`[data-plugin-package="${name}"]`)).toBeNull()
+    expect(document.querySelector(`[data-plugin-package="${name}"]`) !== null).toBe(enabled)
     fireEvent.click(screen.getByRole('button', { name: en.moreAction }))
     expect(screen.getByRole('heading', { name: en.moreTitle, level: 1 })).toBeTruthy()
-    expect(document.querySelector(`[data-plugin-package="${name}"]`)).toBeNull()
+    expect(Array.from(document.querySelectorAll('[data-plugin-package]'), card => card.getAttribute('data-plugin-package'))).toEqual([
+      '@hackdevcode/dsh-experimental-voice-input-bundle', '@hackdevcode/dsh-timeline', name,
+    ])
+    const card = document.querySelector(`[data-plugin-package="${name}"]`) as HTMLElement
+    expect(within(card).getByText(en.statusBeta)).toBeTruthy()
+    expect(within(card).getByRole('switch').getAttribute('aria-checked')).toBe(String(enabled))
+    fireEvent.click(within(card).getByRole('button', { name: en.openDetail.replace('{name}', name) }))
+    const detail = document.querySelector(`[data-plugin-detail="${name}"]`) as HTMLElement
+    expect(within(detail).getByText(en.statusBeta)).toBeTruthy()
+    fireEvent.click(within(detail).getByRole('switch', { name: en.enableToggle.replace('{name}', name) }))
+    expect(b.actions.setEnabled).toHaveBeenCalledExactlyOnceWith(name, !enabled)
     act(() => { b.navigation.actions.setView({ kind: 'package', name }) })
-    expect(document.querySelector('[data-plugin-detail]')).toBeNull()
+    expect(document.querySelector(`[data-plugin-detail="${name}"]`)).not.toBeNull()
     act(() => { b.navigation.actions.setView({ kind: 'row', name, rowId: 'sidebar' }) })
-    expect(document.querySelector('[data-plugin-row-detail]')).toBeNull()
-    expect(screen.queryByRole('switch', { name: en.enableToggle.replace('{name}', name) })).toBeNull()
-    expect(b.actions.setEnabled).not.toHaveBeenCalled()
+    expect(document.querySelector('[data-plugin-row-detail]')).not.toBeNull()
     expect(b.actions.setRowEnabled).not.toHaveBeenCalled()
     expect(b.actions.uninstall).not.toHaveBeenCalled()
   })
@@ -862,7 +994,7 @@ describe('PluginManagerPage', () => {
 
   it.each([false, true])('shows an empty list for hidden bundles with errors and installed=%s', (installed) => {
     renderTab({
-      packages: ['@hackdevcode/dsh-base', '@hackdevcode/dsh-web-app', '@hackdevcode/dsh-experimental-terminal-bundle'].map(name => pkg({
+      packages: ['@hackdevcode/dsh-base', '@hackdevcode/dsh-web-app', '@hackdevcode/dsh-experimental-tool-worktree'].map(name => pkg({
         name, installed, error: { code: 'operation-error', diagnostic: 'Unreadable bundle' },
       })),
     })
@@ -902,212 +1034,6 @@ describe('PluginManagerPage', () => {
     expect(screen.getByText(`${en.reasonLabel}: native preparation unavailable`)).toBeTruthy()
   })
 
-  it.each([en])('marks a selected bundle the Host skipped as not running with its reason, keeping its switch on', (dict) => {
-    const name = 'dsh-late'
-    const { actions, setLanguage } = renderTab({ packages: [pkg({ name, error: { code: 'incompatible-version', incompatible: [INCOMPATIBLE] } })] })
-    setLanguage('en')
-    const card = document.querySelector(`[data-plugin-package="${name}"]`) as HTMLElement
-    expect(card.getAttribute('data-plugin-status')).toBe('not-running')
-    expect(within(card).getByText(dict.statusNotRunning)).toBeTruthy()
-    expect(within(card).queryByText(dict.statusProblem)).toBeNull()
-    // The card names the incompatibility without the requirement list the page carries.
-    expect(within(card).getByText(`${dict.reasonIncompatibleVersionUnnamed}${dict.sentenceSeparator}${dict.reasonIncompatibleInstalled}`)).toBeTruthy()
-    const toggle = within(card).getByRole('switch', { name: dict.enableToggle.replace('{name}', name) })
-    expect(toggle.getAttribute('aria-checked')).toBe('true')
-    fireEvent.click(toggle)
-    expect(actions.setEnabled).toHaveBeenCalledExactlyOnceWith(name, false)
-  })
-
-  it('keeps a selected bundle whose rows run as a problem when the Host reports an error beside them', () => {
-    renderTab({ packages: [pkg({ error: { code: 'unsupported-platform' }, rows: [row()] })] })
-    const card = document.querySelector('[data-plugin-package="dsh-better-sidebar"]') as HTMLElement
-    expect(card.getAttribute('data-plugin-status')).toBe('problem')
-    expect(within(card).getByText(en.statusProblem)).toBeTruthy()
-  })
-
-  it('keeps a selected bundle running when only its metadata carries a diagnostic', () => {
-    const name = 'dsh-better-sidebar'
-    const error = 'dsh.bundle.listedByDefault must be a boolean'
-    renderTab({ packages: [pkg({ meta: { error }, rows: [row()] })] })
-    const card = document.querySelector(`[data-plugin-package="${name}"]`) as HTMLElement
-    expect(card.getAttribute('data-plugin-status')).toBe('running')
-    expect(within(card).queryByText(en.statusNotRunning)).toBeNull()
-    expect(within(card).getByText(en.metadataError.replace('{error}', error))).toBeTruthy()
-    fireEvent.click(screen.getByRole('button', { name: en.openDetail.replace('{name}', name) }))
-    const detail = document.querySelector(`[data-plugin-detail="${name}"]`) as HTMLElement
-    expect(detail.querySelector('[data-plugin-rows]')).not.toBeNull()
-  })
-
-  it('lists the rows of a skipped layer whose patch the Host read, none of them live', () => {
-    const name = 'dsh-late'
-    renderTab({ packages: [pkg({ name, error: { code: 'unsupported-platform' }, rows: [{ rowId: 'late', moduleName: name, enabled: false, phase: null }] })] })
-    fireEvent.click(screen.getByRole('button', { name: en.openDetail.replace('{name}', name) }))
-    const detail = document.querySelector(`[data-plugin-detail="${name}"]`) as HTMLElement
-    expect(within(detail).getByText(en.statusNotRunning)).toBeTruthy()
-    expect(within(detail).getAllByRole('listitem').filter(item => item.hasAttribute('data-plugin-row'))).toHaveLength(1)
-  })
-
-  it('shows Computer Use permission guidance on the experimental plugins page', () => {
-    const description = 'Review application access before use.'
-    const { actions } = renderTab({ packages: [pkg({
-      name: '@hackdevcode/dsh-cua-bundle', enabled: false, optional: true, installed: false,
-      meta: { title: 'Computer Use', description },
-    })] })
-    fireEvent.click(screen.getByRole('button', { name: en.moreAction }))
-    expect(screen.getByText(en.statusBeta)).toBeTruthy()
-    expect(screen.getByText(description)).toBeTruthy()
-    fireEvent.click(screen.getByRole('switch', { name: en.enableToggle.replace('{name}', 'Computer Use') }))
-    expect(actions.setEnabled).toHaveBeenCalledExactlyOnceWith('@hackdevcode/dsh-cua-bundle', true)
-  })
-
-  it.each([
-    ['@hackdevcode/dsh-experimental-voice-input-bundle', true],
-    ['@hackdevcode/dsh-experimental-auto-review', true],
-    ['@hackdevcode/dsh-experimental-fixture-input', false],
-    ['@hackdevcode/dsh-cua-bundle', true],
-    ['@acme/dsh-local-tools', false],
-  ] as const)('resolves Host metadata for %s across cards, details, switches, and uninstall confirmation', (name, experimental) => {
-    const meta = {
-      title: { en: 'Installed tools', xx: 'Installed tools (pack)' },
-      description: { en: 'Tools on this host.', xx: 'Tools on this host (pack).' },
-    }
-    const { actions, set, setLanguage } = renderTab({ packages: [pkg({ name, meta, description: 'Original metadata.' })] })
-    const assertCard = (title: string, description: string) => {
-      const card = screen.getByRole('button', { name: en.openDetail.replace('{name}', title) })
-      expect(card.textContent).toBe(title)
-      expect(screen.getByText(description)).toBeTruthy()
-      expect(document.getElementById(card.getAttribute('aria-describedby')!)?.textContent).toBe(description)
-      expect(screen.getByRole('switch', { name: en.enableToggle.replace('{name}', title) })).toBeTruthy()
-      expect(screen.queryByText('Original metadata.')).toBeNull()
-      expect(screen.queryByText(en.statusBeta) !== null).toBe(experimental)
-    }
-    assertCard(meta.title.en, meta.description.en)
-    // The active language pack's metadata entry wins over English.
-    setLanguage('xx')
-    assertCard(meta.title.xx, meta.description.xx)
-    fireEvent.click(screen.getByRole('switch', { name: en.enableToggle.replace('{name}', meta.title.xx) }))
-    expect(actions.setEnabled).toHaveBeenCalledExactlyOnceWith(name, false)
-    fireEvent.click(screen.getByRole('button', { name: en.openDetail.replace('{name}', meta.title.xx) }))
-    expect(screen.getByRole('heading', { level: 3 }).textContent).toBe(meta.title.xx)
-    expect(screen.getByText(meta.description.xx)).toBeTruthy()
-    expect(document.querySelector('[data-plugin-name]')?.textContent).toBe(name)
-    expect(screen.queryByText(en.statusBeta) !== null).toBe(experimental)
-    expect(screen.getByRole('switch', { name: en.enableToggle.replace('{name}', meta.title.xx) })).toBeTruthy()
-    expect(screen.getByRole('button', { name: en.uninstallLabel.replace('{name}', meta.title.xx) })).toBeTruthy()
-    fireEvent.click(screen.getByRole('button', { name: en.uninstallLabel.replace('{name}', meta.title.xx) }))
-    expect(actions.uninstall).toHaveBeenCalledExactlyOnceWith(name)
-    set({ confirm: { action: 'uninstall', packageName: name } })
-    expect(screen.getByRole('dialog', { name: en.confirmUninstallTitle.replace('{name}', meta.title.xx) })).toBeTruthy()
-    setLanguage('en')
-    expect(screen.getByRole('dialog', { name: en.confirmUninstallTitle.replace('{name}', meta.title.en) })).toBeTruthy()
-  })
-
-  it('renders manifest icons for arbitrary bundles and rows, with decode fallback and source recovery', () => {
-    const icon = 'data:image/svg+xml;base64,PHN2Zy8+'
-    const updatedIcon = 'data:image/png;base64,cG5n'
-    const bundle = pkg({ meta: { icon }, rows: [row({ meta: { icon } }), row({ entryId: 'plain' as PluginEntryId, rowId: 'plain', moduleName: 'plain' })] })
-    const { set } = renderTab({ packages: [bundle] }, { rows: new Set(['dsh-better-sidebar#sidebar']) })
-    const image = () => document.querySelector<HTMLImageElement>('[data-plugin-package] img, [data-plugin-detail] img')!
-    expect(image().getAttribute('src')).toBe(icon)
-    expect(image().getAttribute('alt')).toBe('')
-    expect(image().width).toBe(36)
-    fireEvent.error(image())
-    expect(document.querySelector('[data-plugin-package] img')).toBeNull()
-    expect(document.querySelector('[data-plugin-package] svg')).not.toBeNull()
-    set({ packages: [{ ...bundle, meta: { icon: updatedIcon } }] })
-    expect(image().getAttribute('src')).toBe(updatedIcon)
-    set({ packages: [bundle] })
-    expect(image().getAttribute('src')).toBe(icon)
-    fireEvent.click(screen.getByRole('button', { name: 'View dsh-better-sidebar' }))
-    expect(image().getAttribute('src')).toBe(icon)
-    const rowImage = document.querySelector<HTMLImageElement>('[data-plugin-row] img')!
-    expect(rowImage.getAttribute('src')).toBe(icon)
-    expect(rowImage.width).toBe(30)
-    expect(document.querySelector('[data-plugin-row="plain"] img')).toBeNull()
-    expect(document.querySelector('[data-plugin-row="plain"] svg')).not.toBeNull()
-    fireEvent.error(rowImage)
-    expect(document.querySelector('[data-plugin-row] img')).toBeNull()
-    expect(document.querySelector('[data-plugin-row] svg')).not.toBeNull()
-    fireEvent.click(screen.getByRole('button', { name: 'Configure dsh-better-sidebar' }))
-    const detailImage = document.querySelector<HTMLImageElement>('[data-plugin-row-detail] img')!
-    expect(detailImage.getAttribute('src')).toBe(icon)
-    expect(detailImage.width).toBe(36)
-  })
-
-  it('shows metadata diagnostics without blocking management or displaying legacy descriptions', () => {
-    const error = 'metadata: invalid title'
-    const { actions, set } = renderTab({
-      packages: [pkg({ enabled: false, description: 'Legacy description.', meta: { error } })],
-    })
-    expect(screen.getByText(en.metadataError.replace('{error}', error))).toBeTruthy()
-    expect(screen.queryByText('Legacy description.')).toBeNull()
-    const enable = screen.getByRole('switch', { name: en.enableToggle.replace('{name}', 'dsh-better-sidebar') })
-    expect(enable).toHaveProperty('disabled', false)
-    fireEvent.click(enable)
-    expect(actions.setEnabled).toHaveBeenCalledExactlyOnceWith('dsh-better-sidebar', true)
-    fireEvent.click(screen.getByRole('button', { name: en.openDetail.replace('{name}', 'dsh-better-sidebar') }))
-    expect(screen.getByText(en.metadataError.replace('{error}', error))).toBeTruthy()
-    const uninstall = screen.getByRole('button', { name: en.uninstallLabel.replace('{name}', 'dsh-better-sidebar') })
-    expect(uninstall).toHaveProperty('disabled', false)
-    fireEvent.click(uninstall)
-    expect(actions.uninstall).toHaveBeenCalledExactlyOnceWith('dsh-better-sidebar')
-
-    set({ packages: [pkg({ meta: { title: 'Literal title', description: { en: 'English fallback.' } } })] })
-    expect(screen.getByRole('heading', { level: 3 }).textContent).toBe('Literal title')
-    expect(screen.getByText('English fallback.')).toBeTruthy()
-    expect(document.querySelector('[data-package-meta-error]')).toBeNull()
-  })
-
-  it.each<{
-    field: string
-    meta: NonNullable<PackageView['meta']>
-    englishTitle: string
-    packTitle: string
-    englishDescription?: string
-    packDescription: string
-  }>([
-    {
-      field: 'title',
-      meta: { title: { en: '@acme/dsh-sidebar', xx: '@acme/dsh-sidebar (pack)' }, description: 'Package description.' },
-      englishTitle: '@acme/dsh-sidebar', packTitle: '@acme/dsh-sidebar (pack)',
-      englishDescription: 'Package description.', packDescription: 'Package description.',
-    },
-    {
-      field: 'description',
-      meta: { title: { en: 'English title' }, description: { en: '', xx: 'Pack description.' } },
-      englishTitle: 'English title', packTitle: 'English title', packDescription: 'Pack description.',
-    },
-  ])('resolves bundle $field independently and hides empty descriptions on cards and details', ({ meta, englishTitle, packTitle, englishDescription, packDescription }) => {
-    const { setLanguage } = renderTab({ packages: [pkg({ name: '@acme/dsh-sidebar', meta })] })
-    const assertCard = (title: string, description: string | undefined) => {
-      const card = screen.getByRole('button', { name: en.openDetail.replace('{name}', title) })
-      expect(card.textContent).toBe(title)
-      if (description === undefined) {
-        expect(card.getAttribute('aria-describedby')).toBeNull()
-        expect(screen.queryByText(packDescription)).toBeNull()
-      } else {
-        expect(screen.getByText(description)).toBeTruthy()
-        expect(document.getElementById(card.getAttribute('aria-describedby')!)?.textContent).toBe(description)
-      }
-    }
-    assertCard(englishTitle, englishDescription)
-    setLanguage('xx')
-    assertCard(packTitle, packDescription)
-    setLanguage('en')
-    assertCard(englishTitle, englishDescription)
-    fireEvent.click(screen.getByRole('button', { name: en.openDetail.replace('{name}', englishTitle) }))
-    expect(screen.getByRole('heading', { level: 3 }).textContent).toBe(englishTitle)
-    if (englishDescription === undefined) {
-      expect(screen.queryByText(packDescription)).toBeNull()
-      expect(screen.queryByText('No description.')).toBeNull()
-    } else {
-      expect(screen.getByText(englishDescription)).toBeTruthy()
-    }
-    setLanguage('xx')
-    expect(screen.getByRole('heading', { level: 3 }).textContent).toBe(packTitle)
-    expect(screen.getByText(packDescription)).toBeTruthy()
-  })
-
   it('resolves row fields independently from bundle metadata and preserves subpath specifiers', () => {
     const rows = [
       row({ moduleName: '@acme/dsh-sidebar/navigation', meta: { description: { en: 'Navigation description.' } } }),
@@ -1138,77 +1064,75 @@ describe('PluginManagerPage', () => {
     expect(screen.getByRole('form', { name: 'theme settings' })).toBeTruthy()
   })
 
-  it('shows a row id only once when the localized title repeats it in lists and configuration pages', () => {
-    const moduleName = '@acme/dsh-sidebar/navigation'
-    renderTab(
-      { packages: [pkg({ rows: [row({ moduleName, meta: { title: { en: 'sidebar' } } })] })] },
-      { rows: new Set(['dsh-better-sidebar#sidebar']) },
-      { 'plugins.row.config:dsh-better-sidebar#sidebar': view => view === 'page' ? <form aria-label="sidebar settings" /> : null },
-    )
-    fireEvent.click(screen.getByRole('button', { name: en.openDetail.replace('{name}', 'dsh-better-sidebar') }))
-    const listed = document.querySelector('[data-plugin-row="include:sidebar"]') as HTMLElement
-    expect(within(listed).getAllByText('sidebar')).toHaveLength(1)
-    expect(within(listed).queryByText('sidebar', { selector: 'code' })).toBeNull()
-    expect(within(listed).getByText(moduleName, { selector: 'code' })).toBeTruthy()
-
-    fireEvent.click(within(listed).getByRole('button', { name: en.configureRow.replace('{name}', 'sidebar') }))
-    const detail = document.querySelector('[data-plugin-row-detail="dsh-better-sidebar#sidebar"]') as HTMLElement
-    expect(within(detail).getByRole('heading', { level: 3 }).textContent).toBe('sidebar')
-    expect(within(detail).getAllByText('sidebar')).toHaveLength(1)
-    expect(within(detail).queryByText('sidebar', { selector: 'code' })).toBeNull()
-    expect(within(detail).getByText(moduleName, { selector: 'code' })).toBeTruthy()
-    expect(within(detail).getByRole('form', { name: 'sidebar settings' })).toBeTruthy()
-  })
-
-  it('searches current row copy and technical identities, and keeps configuration keys unchanged', () => {
-    const error = 'metadata: invalid description'
-    const localized = row({
-      moduleName: '@acme/dsh-sidebar-widget',
-      meta: {
-        title: { en: 'Sidebar component' },
-        description: { en: 'Sidebar navigation' },
-        error,
-      },
+  describe('plugin settings pages', () => {
+    it('shows a settings page on the row whose module registered it, and its close returns to the bundle', () => {
+      renderTab(
+        { packages: [pkg({ rows: [row(), row({ rowId: 'other', entryId: 'include:other' as PluginEntryId, moduleName: 'dsh-other' })] })] },
+        { sections: [{ id: 'sidebar-settings', label: 'Sidebar settings', module: 'dsh-better-sidebar' }] },
+        { 'settings.section:sidebar-settings': (_view, owner) => (
+          <button type="button" onClick={(owner as SettingsSectionOwnerProps).close}>Leave settings</button>
+        ) },
+      )
+      fireEvent.click(screen.getByRole('button', { name: en.openDetail.replace('{name}', 'dsh-better-sidebar') }))
+      expect(screen.queryByRole('button', { name: en.configureRow.replace('{name}', 'dsh-other') })).toBeNull()
+      fireEvent.click(screen.getByRole('button', { name: en.configureRow.replace('{name}', 'dsh-better-sidebar') }))
+      const detail = document.querySelector('[data-plugin-row-detail="dsh-better-sidebar#sidebar"]') as HTMLElement
+      fireEvent.click(within(detail).getByRole('button', { name: 'Leave settings' }))
+      expect(document.querySelector('[data-plugin-row-detail]')).toBeNull()
+      expect(screen.getByRole('button', { name: en.configureRow.replace('{name}', 'dsh-better-sidebar') })).toBeTruthy()
     })
-    const rows = [localized, ...Array.from({ length: 10 }, (_, index) => row({
-      rowId: `extra-${String(index)}`, entryId: `include:extra-${String(index)}` as PluginEntryId, moduleName: '@acme/other',
-    }))]
-    const { actions } = renderTab(
-      { packages: [pkg({ meta: { title: { en: 'Personal tools' } }, rows })] },
-      { rows: new Set(['dsh-better-sidebar#sidebar']) },
-      { 'plugins.row.config:dsh-better-sidebar#sidebar': view => view === 'summary' ? 'Config summary' : <form aria-label="row settings" /> },
-    )
-    fireEvent.click(screen.getByRole('button', { name: en.openDetail.replace('{name}', 'Personal tools') }))
-    const search = screen.getByRole('searchbox', { name: en.partsFilter })
-    for (const query of ['Sidebar component', 'Sidebar navigation', 'sidebar', '@acme/dsh-sidebar-widget']) {
-      fireEvent.change(search, { target: { value: query } })
-      expect(document.querySelectorAll('[data-plugin-row]')).toHaveLength(1)
-      expect(screen.getByRole('button', { name: en.configureRow.replace('{name}', 'Sidebar component') })).toBeTruthy()
-    }
-    expect(screen.getByText('sidebar')).toBeTruthy()
-    expect(screen.getByText('@acme/dsh-sidebar-widget')).toBeTruthy()
-    expect(screen.getByText('Sidebar navigation')).toBeTruthy()
-    expect(screen.getByText(en.metadataError.replace('{error}', error))).toBeTruthy()
-    const toggle = screen.getByRole('switch', { name: en.partToggle.replace('{name}', 'Sidebar component') })
-    expect(toggle).toHaveProperty('disabled', false)
-    fireEvent.click(toggle)
-    expect(actions.setRowEnabled).toHaveBeenCalledExactlyOnceWith('include:sidebar', false)
 
-    // The Chinese page still finds the row by its English title.
-    fireEvent.change(search, { target: { value: 'Sidebar component' } })
-    expect(document.querySelectorAll('[data-plugin-row]')).toHaveLength(1)
-    fireEvent.change(search, { target: { value: 'no such row' } })
-    expect(screen.getByText(zh.partsFilterEmpty)).toBeTruthy()
-    fireEvent.change(search, { target: { value: 'Sidebar component' } })
-    expect(screen.getByRole('button', { name: en.configureRow.replace('{name}', 'Sidebar component') })).toBeTruthy()
-    fireEvent.click(screen.getByRole('button', { name: en.configureRow.replace('{name}', 'Sidebar component') }))
-    expect(document.querySelector('[data-plugin-row-detail]')?.getAttribute('data-plugin-row-detail')).toBe('dsh-better-sidebar#sidebar')
-    expect(screen.getByRole('form', { name: 'row settings' })).toBeTruthy()
-    expect(screen.getByRole('heading', { level: 3 }).textContent).toBe('Sidebar component')
-    expect(screen.getByText('Sidebar navigation')).toBeTruthy()
-    expect(screen.queryByText('Config summary')).toBeNull()
-    fireEvent.click(screen.getByRole('button', { name: en.backToPackage.replace('{name}', 'Personal tools') }))
-    expect(screen.getByRole('heading', { level: 3 }).textContent).toBe('Personal tools')
+    it('keeps a row\'s own configuration instead of its settings page, and lists no unclaimed page', () => {
+      renderTab(
+        { packages: [pkg({ rows: [row()] })] },
+        {
+          rows: new Set(['dsh-better-sidebar#sidebar']),
+          sections: [
+            { id: 'sidebar-settings', label: 'Sidebar settings', module: 'dsh-better-sidebar' },
+            { id: 'loose', label: 'Loose settings', module: '@acme/loose' },
+          ],
+        },
+        {
+          'plugins.row.config:dsh-better-sidebar#sidebar': view => view === 'page' ? <form aria-label="own form" /> : null,
+          'settings.section:sidebar-settings': () => <form aria-label="mirrored form" />,
+          'settings.section:loose': () => <form aria-label="loose form" />,
+        },
+      )
+      expect(screen.queryByText('Loose settings')).toBeNull()
+      fireEvent.click(screen.getByRole('button', { name: en.openDetail.replace('{name}', 'dsh-better-sidebar') }))
+      fireEvent.click(screen.getByRole('button', { name: en.configureRow.replace('{name}', 'dsh-better-sidebar') }))
+      expect(screen.getByRole('form', { name: 'own form' })).toBeTruthy()
+      expect(screen.queryByRole('form', { name: 'mirrored form' })).toBeNull()
+      expect(screen.queryByRole('form', { name: 'loose form' })).toBeNull()
+    })
+
+    it('shows a settings page the bundle package registered on the bundle page when no row is that package', () => {
+      renderTab(
+        { packages: [pkg({ rows: [row({ moduleName: 'dsh-other' })] })] },
+        { sections: [{ id: 'bundle-settings', label: 'Bundle settings', module: 'dsh-better-sidebar' }] },
+        { 'settings.section:bundle-settings': (_view, owner) => (
+          <button type="button" onClick={(owner as SettingsSectionOwnerProps).close}>Leave bundle settings</button>
+        ) },
+      )
+      fireEvent.click(screen.getByRole('button', { name: en.openDetail.replace('{name}', 'dsh-better-sidebar') }))
+      expect(screen.queryByRole('button', { name: en.configureRow.replace('{name}', 'dsh-other') })).toBeNull()
+      fireEvent.click(screen.getByRole('button', { name: 'Leave bundle settings' }))
+      expect(screen.getByRole('button', { name: en.openDetail.replace('{name}', 'dsh-better-sidebar') })).toBeTruthy()
+    })
+
+    it('keeps a bundle\'s own configuration instead of the settings page its package registered', () => {
+      renderTab(
+        { packages: [pkg({ rows: [row({ moduleName: 'dsh-other' })] })] },
+        { bundles: new Set(['dsh-better-sidebar']), sections: [{ id: 'bundle-settings', label: 'Bundle settings', module: 'dsh-better-sidebar' }] },
+        {
+          'plugins.bundle.config:dsh-better-sidebar': () => <form aria-label="bundle form" />,
+          'settings.section:bundle-settings': () => <form aria-label="mirrored bundle form" />,
+        },
+      )
+      fireEvent.click(screen.getByRole('button', { name: en.openDetail.replace('{name}', 'dsh-better-sidebar') }))
+      expect(screen.getByRole('form', { name: 'bundle form' })).toBeTruthy()
+      expect(screen.queryByRole('form', { name: 'mirrored bundle form' })).toBeNull()
+    })
   })
 
   describe('configuration pages', () => {
@@ -1297,12 +1221,16 @@ describe('PluginManagerPage', () => {
     ])('omits %s from default lists while retaining explicit profile selections and installations', (name) => {
       const entry = pkg({ name, installed: false, optional: true, removable: false, enabled: false, listedByDefault: false })
       const other = pkg({ name: '@hackdevcode/dsh-experimental-session-titles-bundle', installed: false, optional: true, enabled: false })
-      const { actions, navigation, set } = renderTab({ packages: [other, entry] })
+      const { actions, navigation, set, setLanguage } = renderTab({ packages: [other, entry] })
       const card = () => document.querySelector(`[data-plugin-package="${name}"]`)
-      expect(card()).toBeNull()
-      fireEvent.click(screen.getByRole('button', { name: en.moreAction }))
-      expect(card()).toBeNull()
-      fireEvent.click(screen.getByRole('button', { name: en.backToList }))
+      for (const dict of [en, zh]) {
+        setLanguage(dict)
+        expect(card()).toBeNull()
+        fireEvent.click(screen.getByRole('button', { name: dict.moreAction }))
+        expect(card()).toBeNull()
+        fireEvent.click(screen.getByRole('button', { name: dict.backToList }))
+      }
+      setLanguage(en)
       set({ packages: [other, { ...entry, enabled: true }] })
       expect(card()).not.toBeNull()
       fireEvent.click(screen.getByRole('button', { name: en.openDetail.replace('{name}', name) }))
@@ -1317,13 +1245,13 @@ describe('PluginManagerPage', () => {
       expect(card()).not.toBeNull()
     })
 
-    it('hides unsupported CUA by default and retains installed or selected entries for management', () => {
-      const dict = en
+    it.each([en, zh])('hides unsupported CUA by default and retains installed or selected entries for management', (dict) => {
       const name = '@hackdevcode/dsh-cua-bundle'
       const entry = pkg({ name, installed: false, enabled: false, optional: true, listedByDefault: false,
         error: { code: 'unsupported-platform' } })
       const other = pkg({ name: '@hackdevcode/dsh-experimental-session-titles-bundle', installed: false, optional: true, enabled: false })
-      const { actions, set } = renderTab({ packages: [other, entry] })
+      const { actions, set, setLanguage } = renderTab({ packages: [other, entry] })
+      setLanguage(dict)
       const card = () => document.querySelector(`[data-plugin-package="${name}"]`)
       expect(card()).toBeNull()
       fireEvent.click(screen.getByRole('button', { name: dict.moreAction }))
@@ -1344,11 +1272,11 @@ describe('PluginManagerPage', () => {
       expect(actions.setEnabled).toHaveBeenCalledExactlyOnceWith(name, false)
     })
 
-    it('keeps disabled CUA on the secondary page with experimental labels', () => {
-      const dict = en
+    it.each([en, zh])('keeps disabled CUA on the secondary page with experimental labels', (dict) => {
       const name = '@hackdevcode/dsh-cua-bundle'
       const entry = (enabled: boolean) => pkg({ name, official: true, enabled, meta: { title: 'Computer Use' } })
       const b = renderTab({ packages: [entry(false)] })
+      b.setLanguage(dict)
       expect(document.querySelector(`[data-plugin-package="${name}"]`)).toBeNull()
       fireEvent.click(screen.getByRole('button', { name: dict.moreAction }))
       const card = document.querySelector(`[data-plugin-package="${name}"]`) as HTMLElement
@@ -1374,7 +1302,6 @@ describe('PluginManagerPage', () => {
 
     it.each([
       '@hackdevcode/dsh-experimental-session-titles-bundle',
-      '@hackdevcode/dsh-personalized-recommendations',
     ])('returns %s details to the secondary page and retains it across React remounts', (name) => {
       const b = renderTab({ packages: [pkg({ name, official: true, enabled: false })] })
       fireEvent.click(screen.getByRole('button', { name: en.moreAction }))
@@ -1392,7 +1319,6 @@ describe('PluginManagerPage', () => {
 
     it.each([
       '@hackdevcode/dsh-experimental-inspector-profile',
-      '@hackdevcode/dsh-personalized-recommendations',
     ])('pins enabled %s onto the main list and removes it when disabled', (first) => {
       const team = '@hackdevcode/dsh-experimental-voice-input-bundle'
       const second = '@hackdevcode/dsh-experimental-cot-translation-bundle'
@@ -1550,38 +1476,29 @@ describe('PluginManagerPage', () => {
 
   it('preserves the full package name and description for a third-party scope', () => {
     const name = '@acme/dsh-experimental-agent-team-profile'
-    renderTab({ packages: [pkg({ name, meta: { description: { en: 'Third-party description.' } } })] })
-    fireEvent.click(screen.getByRole('button', { name: en.openDetail.replace('{name}', name) }))
+    const { setLanguage } = renderTab({ packages: [pkg({ name, meta: { description: { en: 'Third-party description.' } } })] })
+    setLanguage(zh)
+    fireEvent.click(screen.getByRole('button', { name: zh.openDetail.replace('{name}', name) }))
     expect(screen.getByRole('heading', { level: 3 }).textContent).toBe(name)
     expect(screen.getByText('Third-party description.')).toBeTruthy()
     expect(document.querySelector('[data-plugin-name]')?.textContent).toBe(name)
   })
 
-  it('uses the package example in the install field and the install guide', () => {
-    const locale = en
-    const placeholder = 'for example dsh-plugin-example-pet'
-    const { actions } = renderTab({ install: { ...IDLE_INSTALL, open: true } })
-    expect(screen.getByPlaceholderText(placeholder)).toBeTruthy()
-    expect(screen.getByText(locale.installUpgradeNotice)).toBeTruthy()
-    fireEvent.click(screen.getByRole('button', { name: locale.installGuideToggle }))
-    expect(screen.getByText('dsh-plugin-example-pet')).toBeTruthy()
-    fireEvent.click(screen.getByRole('button', { name: locale.installGuideFillAria.replace('{example}', 'dsh-plugin-example-pet') }))
-    expect(actions.editInstallSpec).toHaveBeenCalledExactlyOnceWith('dsh-plugin-example-pet')
-  })
-
   it.each([
     { example: INSTALL_GIT_EXAMPLE, key: 'installGitTemplateHint' as const },
     { example: INSTALL_PATH_EXAMPLE, key: 'installPathTemplateHint' as const },
-  ])('asks for a real value when the field holds $example', ({ example, key }) => {
+  ])('asks for a real value when the field holds $example, including after a language change', ({ example, key }) => {
     const install = { ...IDLE_INSTALL, open: true, spec: example }
-    const { set } = renderTab({ install })
+    const { set, setLanguage } = renderTab({ install })
     const hint = screen.getByRole('status')
     expect(hint.textContent).toBe(en[key])
     expect(screen.getByRole('textbox', { name: en.installSpecLabel }).getAttribute('aria-describedby')).toBe(hint.id)
-    expect(screen.getByRole('note').textContent).toContain(en.installGuideSafety)
+    setLanguage(zh)
+    expect(screen.getByRole('status').textContent).toBe(zh[key])
+    expect(screen.getByRole('note').textContent).toContain(zh.installGuideSafety)
     set({ install: { ...install, spec: '@actual/plugin' } })
     expect(screen.queryByRole('status')).toBeNull()
-    expect(screen.getByRole('textbox', { name: en.installSpecLabel }).getAttribute('aria-describedby')).toBeNull()
+    expect(screen.getByRole('textbox', { name: zh.installSpecLabel }).getAttribute('aria-describedby')).toBeNull()
   })
 
   it('opens a guide under the field and drops an example into it', () => {
@@ -1652,8 +1569,16 @@ describe('PluginManagerPage', () => {
     set({ packages: [pkg({ enabled: false, error: { code: 'unsupported-platform' } })] })
     expect(screen.getByText(en.reasonUnsupportedPlatform)).toBeTruthy()
     expect(screen.getByRole('switch', { name: en.enableToggle.replace('{name}', 'dsh-better-sidebar') })).toHaveProperty('disabled', true)
-    set({ packages: [pkg({ enabled: true, error: { code: 'unsupported-platform' } })] })
+    set({ packages: [pkg({ enabled: true, error: { code: 'unsupported-platform', platforms: ['darwin', 'win32'] } })] })
+    expect(screen.getByText('This plugin only supports macOS and Windows.')).toBeTruthy()
     expect(screen.getByRole('switch', { name: en.enableToggle.replace('{name}', 'dsh-better-sidebar') })).toHaveProperty('disabled', false)
+    set({ packages: [pkg({ enabled: false, error: { code: 'unsupported-platform', platforms: ['freebsd'] } })] })
+    expect(screen.getByText('This plugin only supports freebsd.')).toBeTruthy()
+    set({ notice: { kind: 'failed', action: 'enable', error: { code: 'unsupported-platform', platforms: ['darwin', 'win32'] }, reason: '', packageName: 'dsh-better-sidebar', seq: 1 } })
+    expect(screen.getByRole('alert').textContent).toContain('This plugin only supports macOS and Windows.')
+    set({ notice: null, install: { ...IDLE_INSTALL, open: true, spec: 'dsh-cua', phase: 'failed', failure: { error: { code: 'unsupported-platform', platforms: ['darwin', 'win32'] }, reason: '' } } })
+    expect(screen.getByText('This plugin only supports macOS and Windows.')).toBeTruthy()
+    set({ install: IDLE_INSTALL })
     // A bundle that leaves the list drops back to the cards.
     const { version: _version, ...unversioned } = pkg()
     set({ packages: [unversioned] })
@@ -1969,13 +1894,13 @@ describe('PluginManagerPage', () => {
     expect(actions.closeInstall).toHaveBeenCalledTimes(1)
   })
 
-  it('offers an existing bundled plugin without claiming a download or installation', () => {
-    const dict = en
+  it.each([en, zh])('offers an existing bundled plugin without claiming a download or installation', (dict) => {
     const name = '@acme/shipped-exploration'
-    const { actions } = renderTab({ install: {
+    const { actions, setLanguage } = renderTab({ install: {
       ...IDLE_INSTALL, open: true, spec: name, phase: 'done', installed: name, installedVersion: '1.0.0',
       subject: { status: 'accepted', spec: name, name, kind: 'registry', registry: null, bundle: true, bundled: true, version: '1.0.0' },
     } })
+    setLanguage(dict)
     expect(screen.getByText(dict.installBundledTitle)).toBeTruthy()
     expect(screen.getByText(dict.installBundledDescription)).toBeTruthy()
     expect(screen.queryByText(dict.installedTitle)).toBeNull()
@@ -2072,15 +1997,15 @@ describe('PluginManagerPage', () => {
       expect(screen.getByText(sentence)).toBeTruthy()
     }
     // A failure without a kind reads by its code, else in the Host's words; without words, or without a failure at all, generically.
-    set({ install: { ...IDLE_INSTALL, open: true, spec: 'x', phase: 'failed', failure: { reason: '', code: 'not-bundle' } } })
+    set({ install: { ...IDLE_INSTALL, open: true, spec: 'x', phase: 'failed', failure: { reason: '', error: { code: 'not-bundle' } } } })
     expect(screen.getByText(en.reasonNotBundle)).toBeTruthy()
-    set({ install: { ...IDLE_INSTALL, open: true, spec: 'x', phase: 'failed', failure: { reason: 'ERR_PNPM_ADDING_TO_ROOT', code: 'operation-error' } } })
+    set({ install: { ...IDLE_INSTALL, open: true, spec: 'x', phase: 'failed', failure: { reason: 'ERR_PNPM_ADDING_TO_ROOT', error: { code: 'operation-error', diagnostic: 'ERR_PNPM_ADDING_TO_ROOT' } } } })
     expect(screen.getByText('ERR_PNPM_ADDING_TO_ROOT')).toBeTruthy()
     // A compatibility refusal outranks the kind pnpm's exit was classified as.
     set({ install: { ...IDLE_INSTALL, open: true, spec: 'x', phase: 'failed',
-      failure: { reason: '', code: 'incompatible-version', incompatible: [INCOMPATIBLE], kind: 'unknown' } } })
+      failure: { reason: '', error: { code: 'incompatible-version', incompatible: [INCOMPATIBLE] }, kind: 'unknown' } } })
     expect(screen.getByText(`${incompatibleText()} ${en.reasonIncompatibleInstall}`)).toBeTruthy()
-    set({ install: { ...IDLE_INSTALL, open: true, spec: 'x', phase: 'failed', failure: { reason: '', code: 'incompatible-version' } } })
+    set({ install: { ...IDLE_INSTALL, open: true, spec: 'x', phase: 'failed', failure: { reason: '', error: { code: 'incompatible-version' } } } })
     expect(screen.getByText(`${en.reasonIncompatibleVersionUnnamed} ${en.reasonIncompatibleInstall}`)).toBeTruthy()
     set({ install: { ...IDLE_INSTALL, open: true, spec: 'x', phase: 'failed', failure: { reason: 'the transport said so' } } })
     expect(screen.getByText('the transport said so')).toBeTruthy()
@@ -2128,7 +2053,7 @@ describe('PluginManagerPage', () => {
       ...IDLE_INSTALL, open: true, spec: subject.spec, registries: REGISTRIES, phase: 'failed', subject,
       failure: { reason: 'GitHub connection failed', kind, failedAt: 'spec-host' },
     }
-    const { actions, set } = renderTab({ install: { ...failed, phase: 'idle', failure: null } })
+    const { actions, set, setLanguage } = renderTab({ install: { ...failed, phase: 'idle', failure: null } })
     expect(screen.queryByText(en.installGithubFailedTitle)).toBeNull()
     set({ install: failed })
     const dialog = screen.getByRole('dialog', { name: kind === 'timeout' ? en.installGithubTimeoutTitle : en.installGithubFailedTitle })
@@ -2139,19 +2064,22 @@ describe('PluginManagerPage', () => {
     expect(actions.runInstall).not.toHaveBeenCalled()
     fireEvent.click(within(dialog).getByRole('button', { name: en.cancel }))
     expect(actions.closeInstall).toHaveBeenCalledOnce()
+    setLanguage(zh)
+    expect(screen.getByRole('dialog', { name: kind === 'timeout' ? 'GitHub connection timed out' : 'Cannot access GitHub' })).toBeTruthy()
+    expect(screen.getByText('Try another installation source.')).toBeTruthy()
     set({ install: { ...IDLE_INSTALL, open: true, mirrorRecovery: true, registries: REGISTRIES, registry: { kind: 'offered', registry: MIRROR } } })
-    const form = within(screen.getByRole('dialog', { name: en.installTitle }))
-    expect(form.queryByText(en.installDescription)).toBeNull()
-    expect(form.queryByRole('textbox', { name: en.installSpecLabel })).toBeNull()
-    const input = screen.getByRole('textbox', { name: en.installPackageLabel })
+    const form = within(screen.getByRole('dialog', { name: zh.installTitle }))
+    expect(form.queryByText(zh.installDescription)).toBeNull()
+    expect(form.queryByRole('textbox', { name: zh.installSpecLabel })).toBeNull()
+    const input = screen.getByRole('textbox', { name: zh.installPackageLabel })
     expect(input).toHaveProperty('value', '')
     expect(document.activeElement).toBe(input)
-    expect(screen.getByRole('button', { name: en.installRun })).toHaveProperty('disabled', true)
+    expect(screen.getByRole('button', { name: zh.installRun })).toHaveProperty('disabled', true)
     expect(form.getAllByRole('button')).toEqual([
-      form.getByRole('button', { name: en.close }),
-      form.getByRole('button', { name: en.installGuideToggle }),
-      form.getByRole('button', { name: `${en.registryToggle} ${en.registryNpmmirror}` }),
-      form.getByRole('button', { name: en.installRun }),
+      form.getByRole('button', { name: zh.close }),
+      form.getByRole('button', { name: zh.installGuideToggle }),
+      form.getByRole('button', { name: 'Registry Mainland China mirror' }),
+      form.getByRole('button', { name: zh.installRun }),
     ])
   })
 
@@ -2161,7 +2089,7 @@ describe('PluginManagerPage', () => {
       ...IDLE_INSTALL, open: true, spec: subject.spec, registries: REGISTRIES, registry: { kind: 'offered', registry: MIRROR },
       phase: 'failed', subject, failure: { reason: 'GitHub connection timed out', kind: 'timeout', failedAt: 'spec-host' },
     }
-    const { actions, set } = renderTab({ install: failed })
+    const { actions, set, setLanguage } = renderTab({ install: failed })
     // The mirror picked from the options, also while pnpm's own configuration is unread, typed as an address, or named
     // by pnpm's own configuration.
     for (const patch of [
@@ -2189,9 +2117,10 @@ describe('PluginManagerPage', () => {
     // A typed address other than the mirror can still switch to it.
     set({ install: { ...failed, registry: { kind: 'custom', url: 'npm.corp' } } })
     expect(screen.getByRole('button', { name: en.installUseGithubMirror })).toBeTruthy()
+    setLanguage(zh)
     set({ install: failed })
-    expect(screen.getByRole('button', { name: en.installTryAnotherWay })).toBeTruthy()
-    expect(screen.queryByRole('button', { name: en.installUseGithubMirror })).toBeNull()
+    expect(screen.getByRole('button', { name: 'Try another way' })).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Use mainland China mirror' })).toBeNull()
   })
 
   it('keeps the ordinary failure view for registry errors, other hosts, and unavailable mirrors', () => {
@@ -2537,11 +2466,11 @@ describe('PluginManagerPage', () => {
       // A failure names what was being done; a refusal is worded by its code, a silent one generically.
       set({ notice: { kind: 'failed', action: 'enable', reason: 'the tree rejected it', packageName: 'pkg-1', seq: 4 } })
       expect(screen.getByRole('alert').textContent).toContain(en.failedEnable.replace('{reason}', 'the tree rejected it'))
-      set({ notice: { kind: 'failed', action: 'uninstall', code: 'bundle-in-use', reason: '', packageName: 'pkg-1', seq: 5 } })
+      set({ notice: { kind: 'failed', action: 'uninstall', error: { code: 'bundle-in-use' }, reason: '', packageName: 'pkg-1', seq: 5 } })
       expect(screen.getByRole('alert').textContent).toContain(en.failedUninstall.replace('{reason}', en.reasonBundleInUse))
-      set({ notice: { kind: 'failed', action: 'enable', code: 'incompatible-version', incompatible: [INCOMPATIBLE], reason: '', packageName: 'pkg-1', seq: 5 } })
+      set({ notice: { kind: 'failed', action: 'enable', error: { code: 'incompatible-version', incompatible: [INCOMPATIBLE] }, reason: '', packageName: 'pkg-1', seq: 5 } })
       expect(screen.getByRole('alert').textContent).toContain(en.failedEnable.replace('{reason}', `${incompatibleText()} ${en.reasonIncompatibleInstalled}`))
-      set({ notice: { kind: 'failed', action: 'rowDisable', code: 'operation-error', reason: 'EACCES', packageName: 'pkg-1', seq: 6 } })
+      set({ notice: { kind: 'failed', action: 'rowDisable', error: { code: 'operation-error', diagnostic: 'EACCES' }, reason: 'EACCES', packageName: 'pkg-1', seq: 6 } })
       expect(screen.getByRole('alert').textContent).toContain(en.failedRowDisable.replace('{reason}', 'EACCES'))
       set({ notice: { kind: 'failed', action: 'disable', reason: '', packageName: 'pkg-1', seq: 7 } })
       expect(screen.getByRole('alert').textContent).toContain(en.failedDisable.replace('{reason}', en.reasonOperationError))
@@ -2563,26 +2492,28 @@ describe('PluginManagerPage', () => {
     }
   })
 
-  it('distinguishes lost results, pending acceptance, and unknown outcomes', () => {
-    const dict = en
-    const { actions, set } = renderTab()
-    set({ install: { ...IDLE_INSTALL, open: true, phase: 'unconfirmed', failure: { reason: 'offline', uncertainty: 'result' } } })
-    expect(screen.getByRole('alert').textContent).toBe(dict.installResultUnconfirmed.replace('{reason}', 'offline'))
-    fireEvent.click(screen.getByRole('button', { name: dict.installReconcile }))
-    expect(screen.getByRole('button', { name: dict.installCancelAndEdit }).textContent).toBe(dict.installCancelAndEdit)
-    set({ install: { ...IDLE_INSTALL, open: true, phase: 'unconfirmed', failure: { reason: '', uncertainty: 'acceptance' } } })
-    expect(screen.getByRole('alert').textContent).toBe(dict.installAwaitingAcceptance)
-    expect(screen.queryByRole('button', { name: dict.installReconcile })).toBeNull()
-    set({ install: { ...IDLE_INSTALL, open: true, phase: 'applying', failure: { reason: 'offline', uncertainty: 'cancellation' } } })
-    expect(screen.getByRole('alert').textContent).toBe(dict.installApplyingCancellationError.replace('{reason}', 'offline'))
-    expect(screen.getByRole('button', { name: dict.installCancel })).toHaveProperty('disabled', true)
-    set({ install: { ...IDLE_INSTALL, open: true, phase: 'unknown' } })
-    expect(screen.getByRole('status').textContent).toBe(dict.installUnknownTitle)
-    expect(screen.getByText(dict.installUnknownDescription)).toBeTruthy()
-    expect(screen.queryByRole('button', { name: dict.installCancel })).toBeNull()
-    fireEvent.click(screen.getByRole('button', { name: dict.installEditAria }))
-    expect(actions.reconcileInstall).toHaveBeenCalledTimes(1)
-    expect(actions.cancelInstall).toHaveBeenCalledTimes(1)
+  it('distinguishes lost results, pending acceptance, and unknown outcomes in both languages', () => {
+    const { actions, set, setLanguage } = renderTab()
+    for (const dict of [en, zh]) {
+      setLanguage(dict)
+      set({ install: { ...IDLE_INSTALL, open: true, phase: 'unconfirmed', failure: { reason: 'offline', uncertainty: 'result' } } })
+      expect(screen.getByRole('alert').textContent).toBe(dict.installResultUnconfirmed.replace('{reason}', 'offline'))
+      fireEvent.click(screen.getByRole('button', { name: dict.installReconcile }))
+      expect(screen.getByRole('button', { name: dict.installCancelAndEdit }).textContent).toBe(dict.installCancelAndEdit)
+      set({ install: { ...IDLE_INSTALL, open: true, phase: 'unconfirmed', failure: { reason: '', uncertainty: 'acceptance' } } })
+      expect(screen.getByRole('alert').textContent).toBe(dict.installAwaitingAcceptance)
+      expect(screen.queryByRole('button', { name: dict.installReconcile })).toBeNull()
+      set({ install: { ...IDLE_INSTALL, open: true, phase: 'applying', failure: { reason: 'offline', uncertainty: 'cancellation' } } })
+      expect(screen.getByRole('alert').textContent).toBe(dict.installApplyingCancellationError.replace('{reason}', 'offline'))
+      expect(screen.getByRole('button', { name: dict.installCancel })).toHaveProperty('disabled', true)
+      set({ install: { ...IDLE_INSTALL, open: true, phase: 'unknown' } })
+      expect(screen.getByRole('status').textContent).toBe(dict.installUnknownTitle)
+      expect(screen.getByText(dict.installUnknownDescription)).toBeTruthy()
+      expect(screen.queryByRole('button', { name: dict.installCancel })).toBeNull()
+      fireEvent.click(screen.getByRole('button', { name: dict.installEditAria }))
+    }
+    expect(actions.reconcileInstall).toHaveBeenCalledTimes(2)
+    expect(actions.cancelInstall).toHaveBeenCalledTimes(2)
   })
 
   it('offers the retained installation and keeps its uncertain state cancellable', () => {
@@ -2604,19 +2535,22 @@ describe('PluginManagerPage', () => {
 
 it.each([false, true])('shows progress only for the changing bundle and clears it when settled (enabled=%s)', (enabled) => {
   const name = 'dsh-better-sidebar'
-  const { set, actions } = renderTab({ packages: [pkg({ enabled }), pkg({ name: 'dsh-other' })] })
+  const { set, setLanguage, actions } = renderTab({ packages: [pkg({ enabled }), pkg({ name: 'dsh-other' })] })
   const toggle = screen.getByRole('switch', { name: `Enable ${name}` })
   const status = within(toggle.parentElement!).getByRole('status')
   expect(status.textContent).toBe('')
   fireEvent.click(toggle)
   expect(actions.setEnabled).toHaveBeenCalledExactlyOnceWith(name, !enabled)
   set({ busy: [name] })
-  expect(status.textContent).toBe(en.applyingChange.replace('{name}', name))
-  expect(status.querySelector('[data-state="ongoing"]')).not.toBeNull()
+  for (const dict of [en, zh]) {
+    setLanguage(dict)
+    expect(status.textContent).toBe(dict.applyingChange.replace('{name}', name))
+    expect(status.querySelector('[data-state="ongoing"]')).not.toBeNull()
+  }
   expect(toggle).toHaveProperty('disabled', true)
   fireEvent.click(toggle)
   expect(actions.setEnabled).toHaveBeenCalledOnce()
-  expect(screen.getByRole('switch', { name: en.enableToggle.replace('{name}', 'dsh-other') })).toHaveProperty('disabled', false)
+  expect(screen.getByRole('switch', { name: 'Enable dsh-other' })).toHaveProperty('disabled', false)
   set({ busy: [] })
   expect(within(toggle.parentElement!).getByRole('status')).toBe(status)
   expect(status.textContent).toBe('')
@@ -2843,7 +2777,7 @@ it('keeps bundle configuration mounted while its operation is pending', () => {
 
 describe('registry versions and updates', () => {
   const MIRROR = 'https://registry.npmmirror.com/'
-  const updatable = (): PackageView => pkg({ update: 'registry', version: '0.16.0', source: 'dsh-better-sidebar@0.16.0' })
+  const updatable = (more: Partial<PackageView> = {}): PackageView => pkg({ update: 'registry', version: '0.16.0', source: 'dsh-better-sidebar@0.16.0', ...more })
   const runtime = '0.8.3'
   const listed = (versions: PluginVersion[], attempts: RegistryAttempt[] = [{ registry: null }]): VersionCheck => ({
     phase: 'done', checkedAt: 0,
@@ -2978,6 +2912,23 @@ describe('registry versions and updates', () => {
     expect(screen.getByText(en.updatesFailed)).toBeTruthy()
   })
 
+  it('counts a manual refresh\'s checks on the Refresh button and announces its progress', () => {
+    const second = updatable({ name: 'dsh-second' })
+    const { set } = renderTab({ packages: [updatable(), second], refreshStatus: 'refreshing', refreshProgress: { phase: 'loading' } })
+    const toolbar = (): HTMLElement => document.querySelector<HTMLElement>('[data-plugin-toolbar]')!
+    const note = (): HTMLElement => within(toolbar()).getByRole('status')
+    const refresh = (): HTMLElement => within(toolbar()).getByRole('button', { name: en.refresh })
+    expect(note().textContent).toBe(en.loading)
+    expect(refresh().textContent).toBe(en.refresh)
+    set({ versions: { 'dsh-better-sidebar': listed([]), 'dsh-second': { phase: 'checking' } }, refreshProgress: { phase: 'checking', current: 2, total: 2 } })
+    expect(note().textContent).toBe(en.refreshChecking.replace('{current}', '2').replace('{total}', '2'))
+    expect(refresh().textContent).toBe(en.refreshCount.replace('{current}', '2').replace('{total}', '2'))
+    // The spinner's minimum hold already shows what the checks found.
+    set({ versions: { 'dsh-better-sidebar': listed([]), 'dsh-second': listed([]) }, refreshProgress: null })
+    expect(note().textContent).toBe(en.updatesNone)
+    expect(refresh().textContent).toBe(en.refresh)
+  })
+
   const base: UpdateState = {
     packageName: 'dsh-better-sidebar', from: '1.3.0', to: '1.4.0', source: { kind: 'registry', registry: MIRROR }, phase: 'confirm', steps: [], result: null, outputOpen: false,
   }
@@ -3069,6 +3020,26 @@ describe('registry versions and updates', () => {
     expect([...dialog().querySelectorAll('li')].map(item => item.getAttribute('data-state'))).toEqual(['done', 'done', 'failed', 'done'])
   })
 
+  it('offers to allow the scripts pnpm blocked for the target and names them once the update succeeds', () => {
+    const blocked = change('failed', { pendingBuilds: ['native', '@scope/other'], packageResult: { exitCode: 1, output: 'ERR_PNPM_IGNORED_BUILDS', truncated: false, logPath: '/l', kind: 'build-blocked' } })
+    const { actions, set } = renderTab({ packages: [updatable()], update: {
+      ...base, phase: 'done', result: { from: '1.3.0', to: '1.4.0', step: 'install', result: blocked, restore: change('applied') },
+    } })
+    const approval = within(dialog()).getByRole('group', { name: en.installApprovalTitle })
+    expect([...approval.querySelectorAll('code')].map(item => item.textContent)).toEqual(['native', '@scope/other'])
+    fireEvent.click(within(approval).getByRole('button', { name: en.installApproveAndRetry }))
+    expect(actions.approveUpdateBuildsAndRetry).toHaveBeenCalledOnce()
+    // A package the reinstallation left uninstalled is not updated again.
+    set({ update: { ...base, phase: 'done', result: { from: '1.3.0', to: '1.4.0', step: 'install', result: blocked, restore: change('failed') } } })
+    expect(within(dialog()).queryByRole('group', { name: en.installApprovalTitle })).toBeNull()
+    // A failure the reinstallation reports offers nothing: only the target's installation is retried with approval.
+    set({ update: { ...base, phase: 'done', result: { from: '1.3.0', to: '1.4.0', step: 'check', result: { ...blocked, changed: false } } } })
+    expect(within(dialog()).queryByRole('group', { name: en.installApprovalTitle })).toBeNull()
+    set({ update: { ...base, phase: 'done', result: { from: '1.3.0', to: '1.4.0', step: 'install', result: change('applied', { approvedBuilds: ['native'] }) } } })
+    expect(within(dialog()).getByText(en.installDoneApproved.replace('{names}', 'native'))).toBeTruthy()
+    expect(within(dialog()).queryByRole('group', { name: en.installApprovalTitle })).toBeNull()
+  })
+
   it('shows a failed run\'s output once unfolded and an unknown outcome after a lost answer', () => {
     const failedRun = change('failed', { packageResult: { exitCode: 1, output: 'ERR_PNPM_FETCH_404', truncated: false, logPath: '/l' } })
     const { set } = renderTab({ packages: [updatable()], update: {
@@ -3080,4 +3051,144 @@ describe('registry versions and updates', () => {
     expect(within(dialog()).getByText(en.updateLost)).toBeTruthy()
     expect([...dialog().querySelectorAll('li')].map(item => item.getAttribute('data-state'))).toEqual(['done', 'unknown'])
   })
+})
+
+
+it('gives a repeated refresh failure its own toast lifetime', () => {
+  vi.useFakeTimers()
+  try {
+    const { actions, set } = renderTab({ notice: { kind: 'refresh-failed', seq: 1 } })
+    act(() => { vi.advanceTimersByTime(2_000) })
+    set({ notice: { kind: 'refresh-failed', seq: 2 } })
+    act(() => { vi.advanceTimersByTime(2_000) })
+    expect(actions.dismissNotice).not.toHaveBeenCalled()
+    expect(screen.getByRole('alert').textContent).toBe(en.refreshError)
+    act(() => { vi.advanceTimersByTime(2_000) })
+    expect(actions.dismissNotice).toHaveBeenCalledOnce()
+  } finally {
+    cleanup()
+    vi.useRealTimers()
+  }
+})
+
+it('shows a row id only once when the localized title repeats it in lists and configuration pages', () => {
+  const moduleName = '@acme/dsh-sidebar/navigation'
+  renderTab(
+    { packages: [pkg({ rows: [row({ moduleName, meta: { title: { en: 'sidebar' } } })] })] },
+    { rows: new Set(['dsh-better-sidebar#sidebar']) },
+    { 'plugins.row.config:dsh-better-sidebar#sidebar': view => view === 'page' ? <form aria-label="sidebar settings" /> : null },
+  )
+  fireEvent.click(screen.getByRole('button', { name: en.openDetail.replace('{name}', 'dsh-better-sidebar') }))
+  const listed = document.querySelector('[data-plugin-row="include:sidebar"]') as HTMLElement
+  expect(within(listed).getAllByText('sidebar')).toHaveLength(1)
+  expect(within(listed).queryByText('sidebar', { selector: 'code' })).toBeNull()
+  expect(within(listed).getByText(moduleName, { selector: 'code' })).toBeTruthy()
+
+  fireEvent.click(within(listed).getByRole('button', { name: en.configureRow.replace('{name}', 'sidebar') }))
+  const detail = document.querySelector('[data-plugin-row-detail="dsh-better-sidebar#sidebar"]') as HTMLElement
+  expect(within(detail).getByRole('heading', { level: 3 }).textContent).toBe('sidebar')
+  expect(within(detail).getAllByText('sidebar')).toHaveLength(1)
+  expect(within(detail).queryByText('sidebar', { selector: 'code' })).toBeNull()
+  expect(within(detail).getByText(moduleName, { selector: 'code' })).toBeTruthy()
+  expect(within(detail).getByRole('form', { name: 'sidebar settings' })).toBeTruthy()
+})
+
+it('searches current row copy and technical identities, and keeps configuration keys unchanged', () => {
+  const error = 'metadata: invalid description'
+  const localized = row({
+    moduleName: '@acme/dsh-sidebar-widget',
+    meta: {
+      title: { en: 'Sidebar component' },
+      description: { en: 'Sidebar navigation' },
+      error,
+    },
+  })
+  const rows = [localized, ...Array.from({ length: 10 }, (_, index) => row({
+    rowId: `extra-${String(index)}`, entryId: `include:extra-${String(index)}` as PluginEntryId, moduleName: '@acme/other',
+  }))]
+  const { actions } = renderTab(
+    { packages: [pkg({ meta: { title: { en: 'Personal tools' } }, rows })] },
+    { rows: new Set(['dsh-better-sidebar#sidebar']) },
+    { 'plugins.row.config:dsh-better-sidebar#sidebar': view => view === 'summary' ? 'Config summary' : <form aria-label="row settings" /> },
+  )
+  fireEvent.click(screen.getByRole('button', { name: en.openDetail.replace('{name}', 'Personal tools') }))
+  const search = screen.getByRole('searchbox', { name: en.partsFilter })
+  for (const query of ['Sidebar component', 'Sidebar navigation', 'sidebar', '@acme/dsh-sidebar-widget']) {
+    fireEvent.change(search, { target: { value: query } })
+    expect(document.querySelectorAll('[data-plugin-row]')).toHaveLength(1)
+    expect(screen.getByRole('button', { name: en.configureRow.replace('{name}', 'Sidebar component') })).toBeTruthy()
+  }
+  expect(screen.getByText('sidebar')).toBeTruthy()
+  expect(screen.getByText('@acme/dsh-sidebar-widget')).toBeTruthy()
+  expect(screen.getByText('Sidebar navigation')).toBeTruthy()
+  expect(screen.getByText(en.metadataError.replace('{error}', error))).toBeTruthy()
+  const toggle = screen.getByRole('switch', { name: en.partToggle.replace('{name}', 'Sidebar component') })
+  expect(toggle).toHaveProperty('disabled', false)
+  fireEvent.click(toggle)
+  expect(actions.setRowEnabled).toHaveBeenCalledExactlyOnceWith('include:sidebar', false)
+
+  // The Chinese page still finds the row by its English title.
+  fireEvent.change(search, { target: { value: 'Sidebar component' } })
+  expect(document.querySelectorAll('[data-plugin-row]')).toHaveLength(1)
+  fireEvent.change(search, { target: { value: 'no such row' } })
+  expect(screen.getByText(zh.partsFilterEmpty)).toBeTruthy()
+  fireEvent.change(search, { target: { value: 'Sidebar component' } })
+  expect(screen.getByRole('button', { name: en.configureRow.replace('{name}', 'Sidebar component') })).toBeTruthy()
+  fireEvent.click(screen.getByRole('button', { name: en.configureRow.replace('{name}', 'Sidebar component') }))
+  expect(document.querySelector('[data-plugin-row-detail]')?.getAttribute('data-plugin-row-detail')).toBe('dsh-better-sidebar#sidebar')
+  expect(screen.getByRole('form', { name: 'row settings' })).toBeTruthy()
+  expect(screen.getByRole('heading', { level: 3 }).textContent).toBe('Sidebar component')
+  expect(screen.getByText('Sidebar navigation')).toBeTruthy()
+  expect(screen.queryByText('Config summary')).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: en.backToPackage.replace('{name}', 'Personal tools') }))
+  expect(screen.getByRole('heading', { level: 3 }).textContent).toBe('Personal tools')
+})
+
+it('uses the package example in the install field and the install guide', () => {
+  const locale = en
+  const placeholder = 'for example dsh-plugin-example-pet'
+  const { actions } = renderTab({ install: { ...IDLE_INSTALL, open: true } })
+  expect(screen.getByPlaceholderText(placeholder)).toBeTruthy()
+  expect(screen.getByText(locale.installUpgradeNotice)).toBeTruthy()
+  fireEvent.click(screen.getByRole('button', { name: locale.installGuideToggle }))
+  expect(screen.getByText('dsh-plugin-example-pet')).toBeTruthy()
+  fireEvent.click(screen.getByRole('button', { name: locale.installGuideFillAria.replace('{example}', 'dsh-plugin-example-pet') }))
+  expect(actions.editInstallSpec).toHaveBeenCalledExactlyOnceWith('dsh-plugin-example-pet')
+})
+
+it.each([
+  { example: INSTALL_GIT_EXAMPLE, key: 'installGitTemplateHint' as const },
+  { example: INSTALL_PATH_EXAMPLE, key: 'installPathTemplateHint' as const },
+])('asks for a real value when the field holds $example', ({ example, key }) => {
+  const install = { ...IDLE_INSTALL, open: true, spec: example }
+  const { set } = renderTab({ install })
+  const hint = screen.getByRole('status')
+  expect(hint.textContent).toBe(en[key])
+  expect(screen.getByRole('textbox', { name: en.installSpecLabel }).getAttribute('aria-describedby')).toBe(hint.id)
+  expect(screen.getByRole('note').textContent).toContain(en.installGuideSafety)
+  set({ install: { ...install, spec: '@actual/plugin' } })
+  expect(screen.queryByRole('status')).toBeNull()
+  expect(screen.getByRole('textbox', { name: en.installSpecLabel }).getAttribute('aria-describedby')).toBeNull()
+})
+
+it('distinguishes lost results, pending acceptance, and unknown outcomes', () => {
+  const dict = en
+  const { actions, set } = renderTab()
+  set({ install: { ...IDLE_INSTALL, open: true, phase: 'unconfirmed', failure: { reason: 'offline', uncertainty: 'result' } } })
+  expect(screen.getByRole('alert').textContent).toBe(dict.installResultUnconfirmed.replace('{reason}', 'offline'))
+  fireEvent.click(screen.getByRole('button', { name: dict.installReconcile }))
+  expect(screen.getByRole('button', { name: dict.installCancelAndEdit }).textContent).toBe(dict.installCancelAndEdit)
+  set({ install: { ...IDLE_INSTALL, open: true, phase: 'unconfirmed', failure: { reason: '', uncertainty: 'acceptance' } } })
+  expect(screen.getByRole('alert').textContent).toBe(dict.installAwaitingAcceptance)
+  expect(screen.queryByRole('button', { name: dict.installReconcile })).toBeNull()
+  set({ install: { ...IDLE_INSTALL, open: true, phase: 'applying', failure: { reason: 'offline', uncertainty: 'cancellation' } } })
+  expect(screen.getByRole('alert').textContent).toBe(dict.installApplyingCancellationError.replace('{reason}', 'offline'))
+  expect(screen.getByRole('button', { name: dict.installCancel })).toHaveProperty('disabled', true)
+  set({ install: { ...IDLE_INSTALL, open: true, phase: 'unknown' } })
+  expect(screen.getByRole('status').textContent).toBe(dict.installUnknownTitle)
+  expect(screen.getByText(dict.installUnknownDescription)).toBeTruthy()
+  expect(screen.queryByRole('button', { name: dict.installCancel })).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: dict.installEditAria }))
+  expect(actions.reconcileInstall).toHaveBeenCalledTimes(1)
+  expect(actions.cancelInstall).toHaveBeenCalledTimes(1)
 })

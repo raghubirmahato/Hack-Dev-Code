@@ -29,7 +29,7 @@ export const en = {
   'row.ok': 'Delivered',
   'row.error': 'Delivery failed',
   'row.stopped': 'Interrupted',
-  'row.inspect': 'Inspect call',
+  'row.inspect': 'Inspect',
   'changes.title': 'Edited {count} files',
   'changes.singleTitle': 'Edited {name}',
   'changes.added': '+{count}',

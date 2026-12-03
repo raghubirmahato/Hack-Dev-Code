@@ -9,19 +9,19 @@
 - button "Wrap lines" [pressed]
 - button "Collapse panel.ts" [expanded]
 - 'button "Copy path: src/panel.ts"': src/panel.ts
-- region "全部 2 个文件":
+- region "All 2 个文件":
   - button "收起 panel.md" [expanded]
-  - text: docs/panel.md 新文件 +2 −0
-  - checkbox "将 panel.md 标记为已审阅"
-  - button "panel.md 的更多操作"
+  - text: docs/panel.md New file +2 −0
+  - checkbox "将 panel.md 标记为Viewed"
+  - button "panel.md 的More actions"
   - button "选择第 R1 行": "1"
   - text: "+ # Panel"
   - button "选择第 R2 行": "2"
   - text: + Shows the change requests of a Session.
   - button "收起 panel.ts" [expanded]
   - text: src/panel.ts +2 −2
-  - checkbox "将 panel.ts 标记为已审阅"
-  - button "panel.ts 的更多操作"
+  - checkbox "将 panel.ts 标记为Viewed"
+  - button "panel.ts 的More actions"
   - button "选择第 L1 行": "1"
   - text: export const n1 = 1
   - button "选择第 R1 行": "1"
@@ -71,7 +71,7 @@
   - text: export const n18 = 18
   - button "选择第 R18 行": "18"
   - text: export const n18 = 18
-  - button "其余未变更的行"
+  - button "Remaining unchanged lines"
 - button "More actions for panel.ts"
 - button "6 unchanged lines"
 - button "Remaining unchanged lines"

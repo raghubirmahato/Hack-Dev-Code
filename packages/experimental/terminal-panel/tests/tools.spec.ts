@@ -12,7 +12,7 @@ import SessionProjectionRegistry from '@hackdevcode/dsh-session-projection'
 import type { SessionId } from '@hackdevcode/dsh-session'
 import SystemPrompt from '@hackdevcode/dsh-system-prompt'
 import TerminalSessionService from '@hackdevcode/dsh-terminal'
-import * as NativeToolExecutor from '@hackdevcode/dsh-tool-executor-native'
+import * as NativeToolRegistry from '@hackdevcode/dsh-tool-registry-native'
 import { executeModelToolFixture } from '@hackdevcode/dsh-tool-testkit'
 import ToolRuntime from '@hackdevcode/dsh-tools'
 import * as TerminalPanel from '../src/index.ts'
@@ -32,10 +32,10 @@ function info(id: string, change: Partial<WebTerminalInfo> = {}): WebTerminalInf
 
 async function registries(): Promise<Context> {
   const ctx = new Context()
+  await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt)
   await ctx.plugin(ToolRuntime)
-  await ctx.plugin(NativeToolExecutor)
-  await ctx.plugin(SessionProjectionRegistry)
+  await ctx.plugin(NativeToolRegistry)
   await ctx.plugin(AgentRegistry)
   return ctx
 }

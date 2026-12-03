@@ -1,5 +1,5 @@
 import { executeToolFixture } from '@hackdevcode/dsh-tool-testkit'
-import * as NativeToolExecutor from '@hackdevcode/dsh-tool-executor-native'
+import * as NativeToolRegistry from '@hackdevcode/dsh-tool-registry-native'
 import { spawnSync } from 'node:child_process'
 import { unsupportedModel, provideWorkingDirectoryFixture, unsupportedInbox } from '@hackdevcode/dsh-agent-loop-testkit'
 import { mkdtemp, realpath, rm, writeFile } from 'node:fs/promises'
@@ -114,7 +114,7 @@ describe.skipIf(!hasPwsh)('persistent pwsh through a real cordis.yml Loader comp
       "- name: '@hackdevcode/dsh-agent'",
       "- name: '@hackdevcode/dsh-system-prompt'",
       "- name: '@hackdevcode/dsh-tools'",
-      "- name: '@hackdevcode/dsh-tool-executor-native'",
+      "- name: '@hackdevcode/dsh-tool-registry-native'",
       "- name: '@hackdevcode/dsh-terminal'",
       "- name: '@hackdevcode/dsh-test-sandbox'",
       "- name: '@hackdevcode/dsh-session-projection'",
@@ -162,7 +162,7 @@ describe.skipIf(!hasPwsh)('persistent pwsh through a real cordis.yml Loader comp
       ['@hackdevcode/dsh-agent', AgentRegistry],
       ['@hackdevcode/dsh-system-prompt', SystemPrompt],
       ['@hackdevcode/dsh-tools', ToolRegistry],
-      ['@hackdevcode/dsh-tool-executor-native', NativeToolExecutor],
+      ['@hackdevcode/dsh-tool-registry-native', NativeToolRegistry],
       ['@hackdevcode/dsh-terminal', TerminalSessionService],
       ['@hackdevcode/dsh-test-sandbox', PassthroughSandbox],
       ['@hackdevcode/dsh-session-projection', SessionProjectionRegistry],
@@ -229,7 +229,7 @@ describe.skipIf(!hasPwsh)('persistent pwsh through a real cordis.yml Loader comp
       })
     }
 
-    expect(context.tools.schemas().map(schema => schema.name)).toEqual(['pwsh'])
+    expect(context.tools.getAll().map(schema => schema.name)).toEqual(['pwsh'])
     await execute('state', '$env:KEEP = "loader"; New-Item -ItemType Directory -Force -Path nested | Out-Null; Set-Location nested')
     const observed = text(await execute('observe', 'Write-Output "cwd=$PWD keep=$env:KEEP"'))
     expect(observed).toContain(`cwd=${join(root, 'nested')} keep=loader`)
