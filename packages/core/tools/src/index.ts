@@ -10,7 +10,7 @@ import type { ToolSchema } from '@hackdevcode/dsh-llm'
 import { projectToolSchema } from './schema.ts'
 import { assertSupportedJsonSchema } from './json-schema.ts'
 import { RUN_CODE_NAME, ToolActivationError } from './contracts.ts'
-import { groupsLoadedIn, LOAD_TOOLS_NAME, ToolGroups } from './groups.ts'
+import { groupsLoadedIn, LOAD_TOOLS_NAME, splitGroupNames, ToolGroups } from './groups.ts'
 import type { Agent } from '@hackdevcode/dsh-agent'
 import { defineTool } from './schema.ts'
 import type {
@@ -141,14 +141,14 @@ export class ToolsService extends Service {
       name: 'tools:groups',
       order: this.ctx.systemPrompt.getSectionOrder('TOOL_COMPUTER_USE') - 1,
       interpolate: false,
-      text: ({ scope }) => `More tools are available on demand. Call ${LOAD_TOOLS_NAME} with a group name to add that group's tools from your next step:\n`
+      text: ({ scope }) => `More tools are available on demand. Call ${LOAD_TOOLS_NAME} with one or more group names (comma-separated) to add their tools from your next step:\n`
         + this.groups.describe(scope),
     })
     const removeTool = this.register(defineTool({
       name: LOAD_TOOLS_NAME,
-      description: 'Add an on-demand tool group (listed in your instructions) to this conversation. Its tools are available from your next step.',
+      description: 'Add on-demand tool groups (listed in your instructions) to this conversation. Their tools are available from your next step; load every group the task needs in one call.',
       parameters: {
-        group: { type: 'string', required: true, description: 'Name of the tool group to load.' },
+        group: { type: 'string', required: true, description: 'Name of the tool group to load, or several names separated by commas.' },
       },
       output: {
         schema: { type: 'object', additionalProperties: false, properties: { result: { type: 'string', required: true } } },
@@ -156,11 +156,14 @@ export class ToolsService extends Service {
       },
       execute: (args: { group: string }, exec) => {
         if (exec.agent === undefined) return Promise.reject(new Error(`${LOAD_TOOLS_NAME} needs a calling agent`))
-        const name = args.group.trim()
-        if (!this.groups.load(exec.agent, name)) {
-          return Promise.reject(new Error(`no tool group "${name}"; available groups:\n${this.groups.describe(exec.agent) || '(none)'}`))
+        const names = splitGroupNames(args.group)
+        const unknown = names.filter(name => !this.groups.has(name))
+        if (names.length === 0 || unknown.length > 0) {
+          const missing = unknown.length > 0 ? unknown.map(name => `"${name}"`).join(', ') : `"${args.group}"`
+          return Promise.reject(new Error(`no tool group ${missing}; nothing was loaded. Available groups:\n${this.groups.describe(exec.agent) || '(none)'}`))
         }
-        return Promise.resolve({ result: `Loaded the ${name} tools; they are available from your next step.` })
+        for (const name of names) this.groups.load(exec.agent, name)
+        return Promise.resolve({ result: `Loaded the ${names.join(', ')} tools; they are available from your next step.` })
       },
     }))
     return () => {
@@ -202,7 +205,7 @@ export class ToolsService extends Service {
         const group = options.group
         if (group === undefined) return layer.tools.insert(name, { definition, when: options.when })
         if (this.groups.size === 0) this.unloadLoader = this.registerLoader()
-        const leave = this.groups.join(group.name, group.description)
+        const leave = this.groups.join(group.name, group.description, name)
         const own = options.when
         const remove = layer.tools.insert(name, {
           definition,
@@ -219,6 +222,15 @@ export class ToolsService extends Service {
       },
       { label: 'tools.register()' },
     )
+  }
+
+  /**
+   * The on-demand group a tool belongs to, so a call to it before the group is loaded can say which group to load.
+   * @param name - the tool name.
+   * @returns the group name, or undefined when no group holds the tool.
+   */
+  groupOf(name: string): string | undefined {
+    return this.groups.groupOf(name)
   }
 
   /**

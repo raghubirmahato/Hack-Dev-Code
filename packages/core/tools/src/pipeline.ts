@@ -12,6 +12,7 @@ import { APPROVAL_CANCELLED, APPROVAL_ERROR_NAME, APPROVAL_REJECTED, APPROVAL_UN
 import { validateJsonSchemaValue } from './json-schema.ts'
 import { similarToolNames } from './repair.ts'
 import type { ToolsService } from './index.ts'
+import { LOAD_TOOLS_NAME } from './groups.ts'
 import type { ResolvedToolSet, ToolDefinition, ToolExecutionInput, ToolExecutionMode, ToolExecution, ToolRunContext, ToolExecutionResult, ToolExecutionSuccess, ToolErrorInfo, ToolExecutionToken, PreToolDecision, PostToolDecision } from './contracts.ts'
 
 /** Executor-owned lookup and restrictions applied before extensible execution policy. */
@@ -91,7 +92,13 @@ export class ToolExecutionPipeline {
     const names = this.tools.definitions(exec.agent, exec.toolSet).map(definition => definition.name)
       .filter(name => this.source.reject?.(name, exec.parent !== undefined) === undefined)
     // A tool registered under this very name but not callable here (another scope, a nested-only tool) gets no hint.
-    if (names.length === 0 || names.includes(exec.name)) return undefined
+    if (names.includes(exec.name)) return undefined
+    // A tool of an on-demand group that is not loaded yet: say which group to load instead of listing other tools.
+    const group = this.tools.groupOf(exec.name)
+    if (group !== undefined) {
+      return `it belongs to the "${group}" tool group, which this conversation has not loaded: call ${LOAD_TOOLS_NAME} with group "${group}", then call it again from your next step`
+    }
+    if (names.length === 0) return undefined
     const similar = similarToolNames(exec.name, names)
     if (similar.length > 0) return `did you mean ${similar.map(name => `"${name}"`).join(' or ')}? Call it with that exact name`
     const listed = names.slice(0, 40).join(', ')

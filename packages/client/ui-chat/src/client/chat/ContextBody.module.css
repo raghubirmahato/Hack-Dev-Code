@@ -83,6 +83,7 @@
 
 .entry {
   display: flex;
+  align-items: baseline;
   gap: 8px;
   min-width: 0;
 }
@@ -92,13 +93,17 @@
   color: var(--dsw-alias-label-secondary);
 }
 
+/* Two lines of each description; the whole text is the row's tooltip. */
 .entryDescription {
+  display: -webkit-box;
   flex: 1 1 auto;
   min-width: 0;
   overflow: hidden;
   color: var(--dsw-alias-label-tertiary);
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  overflow-wrap: anywhere;
 }
 
 /* snapshot: one titled block per contributing subsystem. */

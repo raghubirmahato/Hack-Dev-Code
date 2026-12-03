@@ -73,7 +73,7 @@ The server's tools are `info`, `cli` (argument array, no shell, working folder, 
 
 ### Built-in skills
 
-Six skills ship in the package and are provided from memory, with nothing to install: `code-review`, `systematic-debugging`, `test-first`, `git-commit-and-pr`, `security-review` and `web-research`. Each website session also provides a skill, `site-<id>`, with how to use that session, the rules for acting as the person, and the session's playbook, and each connected app provides `app-<id>` with its tools, the order to use them in, the checks that failed and its playbook. They rank as bundled skills, so a skill of the same name in the person's or the project's skill folder wins.
+Seven skills ship in the package and are provided from memory, with nothing to install: `code-review`, `systematic-debugging`, `bug-sweep` (find and fix unreported bugs across a repository without breaking its test suite), `test-first`, `git-commit-and-pr`, `security-review` and `web-research`. Each website session also provides a skill, `site-<id>`, with how to use that session, the rules for acting as the person, and the session's playbook, and each connected app provides `app-<id>` with its tools, the order to use them in, the checks that failed and its playbook. They rank as bundled skills, so a skill of the same name in the person's or the project's skill folder wins.
 
 <a id="understand-the-implementation"></a>
 ## Understand the implementation

@@ -212,3 +212,29 @@ it('gives the agent of a resumed session the groups its conversation loaded', as
   const fresh = { id: SessionId('fresh'), session: { deriveMessages: () => [] } }
   expect(h.ctx.tools.groups.isLoaded(fresh, 'desktop')).toBe(false)
 })
+
+it('names the group to load when a grouped tool is called before its group, and loads several groups in one call', async () => {
+  const h = await setup()
+  h.ctx.tools.register(h.tool, { group: { name: 'desktop', description: 'operate the desktop' } })
+  h.ctx.tools.register(defineTool({
+    name: 'browse', description: 'Browse.', parameters: {},
+    output: { schema: { type: 'string' }, render: (_args, value) => [{ type: 'text', text: value }] },
+    async execute() { return 'browsed' },
+  }), { group: { name: 'browser', description: 'drive a browser' } })
+  expect(h.ctx.tools.groupOf('conditional')).toBe('desktop')
+  const before = await h.resolve()
+  const early = await h.execute({ toolSet: before })
+  expect(early.error?.info?.code).toBe('UNKNOWN_TOOL')
+  expect(early.error?.message).toContain('belongs to the "desktop" tool group')
+  expect(early.error?.message).toContain('call load_tools with group "desktop"')
+
+  const partly = await h.execute({ name: 'load_tools', arguments: { group: 'desktop, nope' }, toolSet: before })
+  expect(partly.isError).toBe(true)
+  expect(h.ctx.tools.groups.isLoaded(h.agent, 'desktop')).toBe(false)
+  const both = await h.execute({ name: 'load_tools', arguments: { group: 'desktop, browser' }, toolSet: before })
+  expect(both.isError).toBe(false)
+  expect(h.ctx.tools.groups.isLoaded(h.agent, 'desktop')).toBe(true)
+  expect(h.ctx.tools.groups.isLoaded(h.agent, 'browser')).toBe(true)
+  const after = await h.resolve()
+  expect(h.ctx.tools.schemas(h.agent, after).map(tool => tool.name).sort()).toEqual(['browse', 'conditional', 'load_tools'])
+})

@@ -64,6 +64,55 @@ Fix the cause, not the symptom. Do not change code until you can say why it fail
 - Report the cause, the fix, and how you verified it. Say plainly when you could not reproduce the problem.`,
   },
   {
+    name: 'bug-sweep',
+    title: 'Bug sweep',
+    description: 'Find and fix as many real bugs as possible in a codebase with no bug report or hint, without breaking existing behaviour: when asked to find bugs, audit a repository, or improve correctness broadly.',
+    content: `# Bug sweep
+
+The task: find and fix bugs nobody has reported, across a whole repository, and leave every existing test passing. A single regression in the existing suite can cost every fix, so protecting what works comes before finding more.
+
+## 1. Baseline
+
+1. Learn how the project builds and tests (README, CONTRIBUTING, CI files, package scripts, \`Makefile\`, \`tox.ini\`, \`pyproject.toml\`). Install what it needs.
+2. Run the full existing test suite once and save the result (passing, failing and skipped tests) to a file outside the repository. That list is the contract you must keep: every test passing now must still pass at the end.
+3. Commit or stash nothing of yours yet; note the base commit (\`git rev-parse HEAD\`).
+
+## 2. Find bugs by contract, not by taste
+
+A bug here is code that breaks a contract the repository itself states. Hunt module by module, most-used first, and for each public function compare the code against:
+
+- its docstring, type hints, README and docs, and the changelog;
+- what its existing tests and callers expect from it;
+- the same logic elsewhere in the codebase (a sibling function, the other branch, the sync and async versions, the inverse operation);
+- standards it claims to implement (an RFC, a file format, an API);
+- unmistakable failures: crashes on valid input, data loss, wrong results on boundary values.
+
+Look hard at edge cases the tests do not cover: empty and single-element inputs, None and missing keys, off-by-one ranges, negative and zero values, unicode and bytes, time zones, case sensitivity, copied versus shared mutable state, flags and options that are parsed but ignored, error paths that swallow or mis-wrap exceptions, and parameters passed in the wrong order. Skip style, naming and refactors: they score nothing and risk regressions.
+
+Keep a list of candidates with file, line, the contract broken and a concrete failing input.
+
+## 3. Fix one bug at a time
+
+For each candidate, most certain first:
+
+1. Prove it: write a small test or script that fails on the current code for the stated reason. A candidate you cannot make fail is dropped, not fixed.
+2. Make the smallest change that fixes the cause, in the style of the surrounding code. Do not change public behaviour beyond the bug, and do not edit existing tests to make them pass.
+3. Run the new check, then the tests of that module, then the full suite. Compare against the baseline list: any test that passed before and fails now means revert this fix (\`git checkout -- <files>\`) and move on.
+4. Commit the fix on its own (\`git commit -m "Fix <behaviour>"\`), so a later change cannot silently undo it and a bad fix can be reverted alone. Keep the new test if the project has a test folder for it.
+
+## 4. Finish
+
+1. Run the full suite one last time and compare with the baseline: nothing that passed may fail.
+2. Check \`git diff <base>\` for leftovers: debug prints, scratch files, unrelated edits. Remove them.
+3. Report each fix with the contract it restores and the test that proves it, and list candidates you suspected but could not prove.
+
+## Working well over a long run
+
+- Prefer many small, certain fixes to a few ambitious ones.
+- With subagents, give each a disjoint part of the repository to hunt in and report candidates with evidence; apply and verify the fixes yourself, one at a time, so fixes never conflict.
+- When a fix interacts with an earlier one, rerun both proofs.`,
+  },
+  {
     name: 'test-first',
     title: 'Test-first development',
     description: 'Build a feature or fix a bug test-first: write a failing test that states the behaviour, make it pass with the simplest code, then tidy up.',

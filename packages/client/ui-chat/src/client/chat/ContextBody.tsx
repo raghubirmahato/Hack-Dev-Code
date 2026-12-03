@@ -330,7 +330,7 @@ export function CatalogBody({ content, source, t }: {
           // duplicate React key would drop a row the model did see.
           <li key={index} className={css.entry}>
             <code className={css.entryName}>{entry.name}</code>
-            <span className={css.entryDescription}>{entry.description}</span>
+            <span className={css.entryDescription} title={entry.description}>{entry.description}</span>
           </li>
         ))}
       </ul>

@@ -7,6 +7,15 @@
 /** Name of the model-facing tool that loads a group. */
 export const LOAD_TOOLS_NAME = 'load_tools'
 
+/**
+ * The group names one `load_tools` call asks for: one name, or several separated by commas.
+ * @param value - the call's `group` argument.
+ * @returns the trimmed, distinct names.
+ */
+export function splitGroupNames(value: string): string[] {
+  return [...new Set(value.split(',').map(name => name.trim()).filter(name => name.length > 0))]
+}
+
 /** The conversation shape {@link groupsLoadedIn} reads: assistant tool calls and the tool results answering them. */
 interface ConversationMessage {
   readonly role: string
@@ -38,7 +47,7 @@ export function groupsLoadedIn(messages: readonly ConversationMessage[]): string
       }
     } else if (message.role === 'tool' && typeof message.callId === 'string' && message.isError !== true) {
       const group = requested.get(message.callId)
-      if (group !== undefined) loaded.push(group)
+      if (group !== undefined) loaded.push(...splitGroupNames(group))
     }
   }
   return loaded
@@ -55,6 +64,8 @@ interface GroupRecord {
 export class ToolGroups {
   private readonly groups = new Map<string, GroupRecord>()
   private readonly loaded = new WeakMap<object, Set<string>>()
+  /** The group of each grouped tool name, with how many registrations of that name the group holds. */
+  private readonly tools = new Map<string, { group: string; count: number }>()
 
   /**
    * @param restore - the groups an agent loaded earlier in its conversation, read the first time the agent is asked
@@ -76,21 +87,47 @@ export class ToolGroups {
    * Declare a group, or count one more member of an existing group.
    * @param name - group name, such as `desktop`.
    * @param description - what the group's tools do, shown to the model.
+   * @param tool - the member's tool name, when it has one.
    * @returns the disposer that removes this member, and the group when it was the last.
    */
-  join(name: string, description: string): () => void {
+  join(name: string, description: string, tool?: string): () => void {
     const record = this.groups.get(name)
     if (record === undefined) this.groups.set(name, { description, members: 1 })
     else record.members += 1
+    if (tool !== undefined) {
+      const entry = this.tools.get(tool)
+      if (entry === undefined || entry.group !== name) this.tools.set(tool, { group: name, count: 1 })
+      else entry.count += 1
+    }
     let joined = true
     return () => {
       if (!joined) return
       joined = false
+      const entry = tool === undefined ? undefined : this.tools.get(tool)
+      if (entry !== undefined && entry.group === name && --entry.count <= 0) this.tools.delete(tool as string)
       const current = this.groups.get(name)
       if (current === undefined) return
       current.members -= 1
       if (current.members <= 0) this.groups.delete(name)
     }
+  }
+
+  /**
+   * Whether a group is declared.
+   * @param name - group name.
+   * @returns true while at least one registration belongs to it.
+   */
+  has(name: string): boolean {
+    return this.groups.has(name)
+  }
+
+  /**
+   * The group a tool belongs to.
+   * @param tool - the tool name.
+   * @returns the group name, or undefined when no group holds it.
+   */
+  groupOf(tool: string): string | undefined {
+    return this.tools.get(tool)?.group
   }
 
   /** Whether any group is declared. */
