@@ -1,7 +1,7 @@
 {
   "name": "@hackdevcode/dsh-client-ui-customize",
   "description": "Customize section in Web settings: skills, connectors, MCP servers and App Control",
-  "version": "0.2.2-rc.3",
+  "version": "0.2.3-alpha.3",
   "publishConfig": {
     "access": "public"
   },

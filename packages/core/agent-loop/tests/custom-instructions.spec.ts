@@ -1,6 +1,6 @@
 /**
- * The person's custom instructions reach every request in the system prompt, exactly as written, and nothing is added
- * to the conversation for them.
+ * The person's custom instructions reach every request in the system prompt, exactly as written and in place of the
+ * built-in identity of the agent they talk to, and nothing is added to the conversation for them.
  */
 import { describe, expect, it } from 'vitest'
 import { Context } from '@hackdevcode/cordis'
@@ -61,7 +61,10 @@ describe('custom instructions in requests', () => {
     expect(adapter.requests).toHaveLength(3)
     for (const request of adapter.requests) {
       const serialized = JSON.stringify(request)
-      expect(serialized).toContain(JSON.stringify(`# Custom instructions\n\n${written}`).slice(1, -1))
+      // The top-level agent's prompt opens with the text as its identity, in place of the built-in introduction.
+      expect(serialized).toContain(JSON.stringify(written).slice(1, -1))
+      expect(serialized).not.toContain('# Custom instructions')
+      expect(serialized).not.toContain('You are an AI agent powered by Hack Dev Code.')
       const messages = JSON.stringify(request.messages.filter(message => message.role !== 'system'))
       expect(messages).not.toContain('Answer in British English.')
       expect(messages).not.toContain('Context, not a request')
@@ -72,5 +75,7 @@ describe('custom instructions in requests', () => {
     const { ctx, adapter, agent } = await harness([textResponse('done')], '  ')
     await runTurn(ctx, agent)
     expect(JSON.stringify(adapter.requests[0])).not.toContain('Custom instructions')
+    // The built-in identity stays when the person wrote nothing.
+    expect(JSON.stringify(adapter.requests[0])).toContain('You are an AI agent powered by Hack Dev Code.')
   })
 })
