@@ -5,7 +5,7 @@ import { provideWorkingDirectoryFixture } from '@hackdevcode/dsh-agent-loop-test
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, describe, expect, it, vi } from 'vitest'
-import { Context } from '@hackdevcode/cordis'
+import { Context, Service } from '@hackdevcode/cordis'
 import type { ToolCallId } from '@hackdevcode/dsh-llm'
 import { ShellExecutor } from '@hackdevcode/dsh-shell'
 import type { ShellExecRequest, ShellExecSpec, ShellExecution, ShellProcess, ShellRunResult } from '@hackdevcode/dsh-shell'
@@ -1446,6 +1446,29 @@ describe('the model-facing bash tool builds its request from named args only (no
       DSH_SESSION_ID: 'request-bg',
       DSH_SHELL: '1',
     })
+  })
+
+  it('adds the sudo plugin\'s variables while it has a working password, and nothing otherwise', async () => {
+    const { ctx, bash } = await setupRecording()
+    const agent = await registerFakeAgent(ctx, 'request-sudo', () => undefined)
+    const call = (id: string) => executeToolFixture(ctx, {
+      signal: testToolSignal,
+      callId: brandString<ToolCallId>(id),
+      name: 'bash',
+      arguments: { command: 'sudo true', description: 'run command' },
+      agent,
+    })
+    let variables: Record<string, string> = {}
+    class FakeSudo extends Service {
+      constructor(scope: Context) { super(scope, 'shellSudo') }
+      environment(): Promise<Record<string, string>> { return Promise.resolve(variables) }
+    }
+    await ctx.plugin(FakeSudo)
+    await call('sudo-none')
+    variables = { PATH: '/run/hdc-sudo:/usr/bin', SUDO_ASKPASS: '/run/hdc-sudo/askpass' }
+    await call('sudo-ready')
+    expect(bash.requests[0]?.env).toBeUndefined()
+    expect(bash.requests[1]?.env).toEqual({ PATH: '/run/hdc-sudo:/usr/bin', SUDO_ASKPASS: '/run/hdc-sudo/askpass' })
   })
 
   it('keeps parent and child agent session environments isolated', async () => {

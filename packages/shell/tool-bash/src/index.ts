@@ -22,6 +22,7 @@ import { HarnessError } from '@hackdevcode/dsh-llm'
 import type { JobId, JobRegistry, JobView } from '@hackdevcode/dsh-jobs'
 import type {} from '@hackdevcode/dsh-user-approval'
 import type {} from '@hackdevcode/dsh-shell-env'
+import type {} from '@hackdevcode/dsh-shell-sudo'
 import type { SandboxExecutionPolicy, SandboxMode } from '@hackdevcode/dsh-sandbox'
 import { ESCALATION_TARGETS, approveEscalation, sandboxPermissionsDescription, validateEscalationArgs } from '@hackdevcode/dsh-sandbox'
 import { subprocessSpawnFailure } from '@hackdevcode/dsh-subprocess'
@@ -540,9 +541,12 @@ export function apply(ctx: Context, config: Config = {}): void {
         const cwd = exec.agent === undefined ? undefined : await ctx.workingDirectory.ensure(exec.agent, exec.signal)
         const workdir = resolveWorkdir(args.workdir, cwd)
         const dshEnv = ctx.shellEnv.collect(exec)
+        // Linux sudo with the password saved in Settings, while the sudo plugin is mounted and one is saved.
+        const sudoEnv = await ctx.get('shellSudo')?.environment()
         const request: ShellExecRequest = {
           command: args.command,
           ...workdir !== undefined ? { workdir } : {},
+          ...sudoEnv !== undefined && Object.keys(sudoEnv).length > 0 ? { env: { ...sudoEnv } } : {},
           ...args.timeoutMs !== undefined ? { timeoutMs: args.timeoutMs } : {},
           dshEnv,
           ...policy !== undefined ? { sandboxPolicy: policy } : {},

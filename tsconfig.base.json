@@ -584,6 +584,7 @@
       "@hackdevcode/dsh-session-turn-outline": ["./packages/session/session-turn-outline/src"],
       "@hackdevcode/dsh-settings": ["./packages/settings/settings/src"],
       "@hackdevcode/dsh-shell": ["./packages/shell/shell/src"],
+      "@hackdevcode/dsh-shell-sudo": ["./packages/shell/shell-sudo/src"],
       "@hackdevcode/dsh-skill": ["./packages/skill/skill/src"],
       "@hackdevcode/dsh-skill-badge": ["./packages/experimental/skill-badge/src"],
       "@hackdevcode/dsh-skill-filesystem": ["./packages/skill/skill-filesystem/src"],

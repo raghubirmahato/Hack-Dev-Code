@@ -388,6 +388,7 @@
     { "path": "./packages/llm/deepseek-llm-api-extensions" },
     { "path": "./packages/llm/token-meter" },
     { "path": "./packages/llm/llm-usage-ledger" },
+    { "path": "./packages/shell/shell-sudo" },
     { "path": "./packages/core/session" },
     { "path": "./packages/core/scope" },
     { "path": "./packages/typert/protocol" },

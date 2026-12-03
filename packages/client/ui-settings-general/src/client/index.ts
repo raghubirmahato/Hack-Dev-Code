@@ -47,6 +47,7 @@ import { GeneralSection } from './GeneralSection.tsx'
 import { CurrentVersionRow } from './CurrentVersionRow.tsx'
 import { DeveloperToolsRow, type DeveloperToolsRowInjected } from './DeveloperToolsRow.tsx'
 import { CustomInstructionsRow, type CustomInstructionsRowInjected } from './CustomInstructionsRow.tsx'
+import { SudoPasswordRow, type SudoPasswordRowInjected } from './SudoPasswordRow.tsx'
 import type { ObservableSnapshot } from '@hackdevcode/dsh-client-store'
 import { SettingsDocumentAction } from './SettingsDocumentAction.tsx'
 import type { SettingsDocumentActionInjected } from './SettingsDocumentAction.tsx'
@@ -127,6 +128,23 @@ export function apply(ctx: ClientContext): void {
       ),
     }),
   }, CustomInstructionsRow))), 'ui-settings-general: custom instructions row')
+  // The sudo password row shows only on a Linux Host, where the sudo plugin serves `shellSudo`.
+  ctx.inject(['remote.shellSudo'], (scope) => {
+    const unwrap = async <T>(call: Promise<{ ok: true; value: T } | { ok: false; error: { message: string } }>): Promise<T> => {
+      const result = await call
+      if (!result.ok) throw new Error(result.error.message)
+      return result.value
+    }
+    const face: SudoPasswordRowInjected = {
+      loadStatus: () => unwrap(scope.remote.shellSudo.status()),
+      save: password => unwrap(scope.remote.shellSudo.save(password)),
+      check: () => unwrap(scope.remote.shellSudo.check()),
+      remove: () => unwrap(scope.remote.shellSudo.forget()),
+    }
+    scope.slots.inject('settings.general.item', () => scope.slots.register({
+      name: 'settings.general.item', id: 'sudo-password', order: 30, locale: NS, inject: () => face,
+    }, SudoPasswordRow))
+  })
   // Version information follows the core preferences.
   ctx.slots.inject('settings.general.item', () => ctx.slots.register({
     name: 'settings.general.item', id: 'current-version', order: 100, locale: NS,

@@ -60,6 +60,7 @@
     "@hackdevcode/cordis": "workspace:~",
     "@hackdevcode/dsh-api-remote-access": "workspace:*",
     "@hackdevcode/dsh-api-remotes": "workspace:*",
+    "@hackdevcode/dsh-shell-sudo": "workspace:*",
     "@hackdevcode/dsh-client-connection": "workspace:*",
     "@hackdevcode/dsh-client-locale": "workspace:*",
     "@hackdevcode/dsh-client-modules": "workspace:*",

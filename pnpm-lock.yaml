@@ -1516,6 +1516,9 @@ importers:
       '@hackdevcode/dsh-settings':
         specifier: workspace:*
         version: link:../../settings/settings
+      '@hackdevcode/dsh-shell-sudo':
+        specifier: workspace:*
+        version: link:../../shell/shell-sudo
       '@hackdevcode/dsh-subagent':
         specifier: workspace:*
         version: link:../../subagent/subagent
@@ -2667,6 +2670,9 @@ importers:
       '@hackdevcode/dsh-shell-env':
         specifier: workspace:*
         version: link:../../shell/shell-env
+      '@hackdevcode/dsh-shell-sudo':
+        specifier: workspace:*
+        version: link:../../shell/shell-sudo
       '@hackdevcode/dsh-skill':
         specifier: workspace:*
         version: link:../../skill/skill
@@ -6226,6 +6232,9 @@ importers:
       '@hackdevcode/dsh-settings':
         specifier: workspace:*
         version: link:../../settings/settings
+      '@hackdevcode/dsh-shell-sudo':
+        specifier: workspace:*
+        version: link:../../shell/shell-sudo
       clsx:
         specifier: ^2.0.0
         version: 2.1.1
@@ -17000,6 +17009,25 @@ importers:
         specifier: workspace:*
         version: link:../../core/tools
 
+  packages/shell/shell-sudo:
+    dependencies:
+      '@hackdevcode/schemastery':
+        specifier: link:../../../vendor/schemastery
+        version: link:../../../vendor/schemastery
+    devDependencies:
+      '@hackdevcode/cordis':
+        specifier: workspace:~
+        version: link:../../../vendor/cordis
+      '@hackdevcode/dsh-credentials':
+        specifier: workspace:*
+        version: link:../../credentials/credentials
+      '@hackdevcode/dsh-system-prompt':
+        specifier: workspace:*
+        version: link:../../core/system-prompt
+      '@hackdevcode/dsh-typert-protocol':
+        specifier: workspace:*
+        version: link:../../typert/protocol
+
   packages/shell/tool-bash:
     dependencies:
       '@hackdevcode/schemastery':
@@ -17057,6 +17085,9 @@ importers:
       '@hackdevcode/dsh-shell-env':
         specifier: workspace:*
         version: link:../shell-env
+      '@hackdevcode/dsh-shell-sudo':
+        specifier: workspace:*
+        version: link:../shell-sudo
       '@hackdevcode/dsh-subprocess':
         specifier: workspace:*
         version: link:../../subprocess/subprocess

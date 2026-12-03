@@ -39,6 +39,9 @@
       "path": "../../shell/shell-env"
     },
     {
+      "path": "../../shell/shell-sudo"
+    },
+    {
       "path": "../../interaction/user-approval"
     },
     {

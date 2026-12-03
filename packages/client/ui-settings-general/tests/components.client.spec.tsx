@@ -14,6 +14,7 @@ import { DesktopChannelSource } from '../src/client/desktop-channel-source.ts'
 import type { DesktopChannelChangeResult, DesktopChannelState } from '../src/types.ts'
 import { DeveloperToolsRow } from '../src/client/DeveloperToolsRow.tsx'
 import { CustomInstructionsRow } from '../src/client/CustomInstructionsRow.tsx'
+import { SudoPasswordRow } from '../src/client/SudoPasswordRow.tsx'
 import { createSnapshotStore } from '@hackdevcode/dsh-client-store'
 import { SettingsDescribeMirror } from '@hackdevcode/dsh-client-ui-settings/src/client/settings-mirror.ts'
 import { SettingsDocumentStore } from '../src/client/settings-document-store.ts'
@@ -460,4 +461,39 @@ it('labels uncertain settings saves without claiming they were not written', () 
 it('does not describe a saved selection that failed to apply as unsaved', () => {
   expect(zh['desktop.channel.result.apply']).toBe('Settings save error')
   expect(en['desktop.channel.result.apply']).toBe('Settings save error')
+})
+
+describe('sudo password row', () => {
+  it('saves a password sudo accepts, clears the field, and shows the new state', async () => {
+    let state: 'unconfigured' | 'ready' = 'unconfigured'
+    const save = vi.fn(async (password: string) => {
+      if (password !== 'secret') return { ok: false as const, reason: 'wrong-password' as const, message: 'sudo did not accept this password.' }
+      state = 'ready'
+      return { ok: true as const }
+    })
+    render(<SudoPasswordRow {...kit} t={t} loadStatus={async () => ({ state, user: 'hackdev' })}
+      save={save} check={async () => ({ ok: true as const })} remove={async () => {}} />)
+    await waitFor(() => { expect(screen.getByText(en['sudo.state.unconfigured'])).toBeTruthy() })
+    const field = screen.getByLabelText('sudo password') as HTMLInputElement
+    expect(field.type).toBe('password')
+    expect(screen.getByRole('button', { name: 'Remove' }).hasAttribute('disabled')).toBe(true)
+    fireEvent.change(field, { target: { value: 'wrong' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Check and save' }))
+    await waitFor(() => { expect(screen.getByRole('alert').textContent).toBe('sudo did not accept this password.') })
+    expect(field.value).toBe('wrong')
+    fireEvent.change(field, { target: { value: 'secret' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Check and save' }))
+    await waitFor(() => { expect(screen.getByText(en['sudo.state.ready'])).toBeTruthy() })
+    expect(screen.getByText(en['sudo.saved'])).toBeTruthy()
+    expect(field.value).toBe('')
+    expect(save).toHaveBeenLastCalledWith('secret')
+  })
+
+  it('says so when the machine has no sudo, and shows nothing before the status arrives', async () => {
+    const { container } = render(<SudoPasswordRow {...kit} t={t} loadStatus={async () => ({ state: 'no-sudo' as const, user: 'hackdev' })}
+      save={vi.fn()} check={vi.fn()} remove={vi.fn()} />)
+    expect(container.textContent).toBe('')
+    await waitFor(() => { expect(screen.getByText(en['sudo.noSudo'])).toBeTruthy() })
+    expect(screen.queryByLabelText('sudo password')).toBeNull()
+  })
 })

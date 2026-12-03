@@ -111,7 +111,7 @@ export interface Config {
 
 - `inject`: `agents` · `sessions` · `llm` · `tools` · `systemPrompt` · `sessionProjections`
 - `refs`: [`AgentOptions`](subsystems/core.md) · [`SessionId`](subsystems/core.md) · `Volatile` (`@hackdevcode/cosmokit`)
-- `source`: [`packages/core/agent-loop/src/index.ts:265`](../packages/core/agent-loop/src/index.ts)
+- `source`: [`packages/core/agent-loop/src/index.ts:261`](../packages/core/agent-loop/src/index.ts)
 
 ```ts config-catalog
 /** Agent-loop plugin configuration. */
@@ -3864,6 +3864,29 @@ export interface Config {
 ```
 <!-- END GENERATED config-catalog:@hackdevcode/dsh-shell-env -->
 
+<!-- BEGIN GENERATED config-catalog:@hackdevcode/dsh-shell-sudo -->
+<a id="hackdevcodedsh-shell-sudo"></a>
+
+## `@hackdevcode/dsh-shell-sudo`
+
+- `inject`: `credentials`
+- `source`: [`packages/shell/shell-sudo/src/index.ts:51`](../packages/shell/shell-sudo/src/index.ts)
+
+```ts config-catalog
+/** Plugin configuration. */
+export interface ShellSudoConfig {
+  /** Credential reference holding the password. */
+  passwordEnv?: string
+  /** Test seam: the sudo program; defaults to the first `sudo` on `PATH`. */
+  sudoPath?: string
+  /** Test seam: the folder the private runtime directory is made in; defaults to the system temporary folder. */
+  runtimeRoot?: string
+  /** Test seam: the `/proc` folder parent processes are read from. */
+  procRoot?: string
+}
+```
+<!-- END GENERATED config-catalog:@hackdevcode/dsh-shell-sudo -->
+
 <!-- BEGIN GENERATED config-catalog:@hackdevcode/dsh-skill -->
 <a id="hackdevcodedsh-skill"></a>
 
@@ -4355,7 +4378,7 @@ export interface Config {
 
 ## `@hackdevcode/dsh-system-prompt`
 
-- `source`: [`packages/core/system-prompt/src/index.ts:277`](../packages/core/system-prompt/src/index.ts)
+- `source`: [`packages/core/system-prompt/src/index.ts:275`](../packages/core/system-prompt/src/index.ts)
 
 ```ts config-catalog
 /** Plugin config: the deployment-authored fragment of the system prompt (see {@link Config.personaPrefix} for its contract). */
@@ -4667,7 +4690,7 @@ export interface Config {
 ## `@hackdevcode/dsh-tool-bash`
 
 - `inject`: `tools` · `shell` · `systemPrompt` · `shellEnv` · `workingDirectory`
-- `source`: [`packages/shell/tool-bash/src/index.ts:39`](../packages/shell/tool-bash/src/index.ts)
+- `source`: [`packages/shell/tool-bash/src/index.ts:40`](../packages/shell/tool-bash/src/index.ts)
 
 ```ts config-catalog
 /** Configuration for the bash tool. */

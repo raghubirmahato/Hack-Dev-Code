@@ -85,6 +85,10 @@ export const VIEWER_ENDPOINT_CLASSES = {
   'account/cancelSignIn': 'owner-only', // owner account and sign-in; the served page never reads it
   'account/getBalance': 'owner-only', // owner account and sign-in; the served page never reads it
   'llmUsage/summary': 'owner-only', // the owner's token usage across every Session; the served page never reads it
+  'shellSudo/status': 'owner-only', // the owner's sudo setup on the Host; a reader never sees or changes it
+  'shellSudo/save': 'owner-only', // stores the owner's sudo password
+  'shellSudo/forget': 'owner-only', // forgets the owner's sudo password
+  'shellSudo/check': 'owner-only', // runs sudo on the Host with the owner's saved password
   'account/getProfile': 'owner-only', // owner account and sign-in; the served page never reads it
   'account/getState': 'owner-only', // owner account and sign-in; the served page never reads it
   'account/getNotificationContent': 'owner-only', // owner account and sign-in; the served page never reads it

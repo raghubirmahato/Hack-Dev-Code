@@ -53,6 +53,9 @@
       "path": "../../llm/llm-usage-ledger"
     },
     {
+      "path": "../../shell/shell-sudo"
+    },
+    {
       "path": "../../host/plugin-inventory"
     },
     {

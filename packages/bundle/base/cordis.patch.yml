@@ -297,6 +297,11 @@
     - id: shell-env
       name: '@hackdevcode/dsh-shell-env'
 
+    # Linux sudo for agent shells with the password saved in Settings → General (Linux Hosts only).
+    - id: shell-sudo
+      name: '@hackdevcode/dsh-shell-sudo'
+      disabled: !!js process.platform !== 'linux'
+
     - id: tool-bash
       name: '@hackdevcode/dsh-tool-bash'
       disabled: !!js process.platform === 'win32'

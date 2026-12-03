@@ -82,6 +82,7 @@
     "@hackdevcode/dsh-host-plugin-inventory": "workspace:*",
     "@hackdevcode/dsh-llm": "workspace:*",
     "@hackdevcode/dsh-llm-usage-ledger": "workspace:*",
+    "@hackdevcode/dsh-shell-sudo": "workspace:*",
     "@hackdevcode/dsh-message-feedback": "workspace:*",
     "@hackdevcode/dsh-permission-presets": "workspace:*",
     "@hackdevcode/dsh-schedule": "workspace:*",

@@ -96,6 +96,7 @@
     "@hackdevcode/dsh-session-title-first-prompt-llm": "workspace:*",
     "@hackdevcode/dsh-settings": "workspace:*",
     "@hackdevcode/dsh-shell-env": "workspace:*",
+    "@hackdevcode/dsh-shell-sudo": "workspace:*",
     "@hackdevcode/dsh-skill": "workspace:*",
     "@hackdevcode/dsh-skill-filesystem": "workspace:*",
     "@hackdevcode/dsh-spill-local": "workspace:*",
