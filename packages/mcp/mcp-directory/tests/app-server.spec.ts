@@ -1,6 +1,6 @@
 import { describe, expect, it, onTestFinished } from 'vitest'
 import { spawn, spawnSync } from 'node:child_process'
-import { mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises'
+import { chmod, copyFile, mkdtemp, readFile, readlink, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Context, Service } from '@hackdevcode/cordis'
@@ -107,6 +107,36 @@ describe('App Control server hardening', () => {
     expect(refused.text).toContain('use force')
     expect((await plain.call('close', { force: true }, CALL_MS)).text).toContain('Stopped process')
   }, 300_000)
+
+  // Chrome's launcher script execs /opt/google/chrome/chrome, so no running process carries the launcher's name.
+  it.runIf(process.platform === 'linux')('finds the binary a launcher script execs and leaves out its --type= helpers', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'hdc-launcher-'))
+    onTestFinished(() => rm(dir, { recursive: true, force: true }))
+    const realApp = join(dir, 'real-app')
+    await copyFile('/bin/sh', realApp)
+    await chmod(realApp, 0o755)
+    const launcher = join(dir, 'launcher')
+    await writeFile(launcher, '#!/bin/sh\nHERE=$(dirname "$(readlink -f "$0")")\nexec "$HERE/real-app" "$@"\n', { mode: 0o755 })
+    const start = (extra: string[]) => {
+      const child = spawn(launcher, ['-c', 'sleep 600; :', ...extra], { detached: true, stdio: 'ignore' })
+      onTestFinished(() => { try { process.kill(-(child.pid ?? 0), 'SIGKILL') } catch { /* already gone */ } })
+      return child.pid ?? 0
+    }
+    const main = start([])
+    const helper = start(['--type=gpu-process'])
+    const execd = (pid: number) => readlink(`/proc/${String(pid)}/exe`).catch(() => '')
+    await expect.poll(async () => [await execd(main), await execd(helper)], { timeout: 10_000 }).toEqual([realApp, realApp])
+
+    const noDesktop = 'import json\nprint(json.dumps({"error": "no desktop in this test"}))\n'
+    const profile = makeProfile({
+      app: { key: 'launcher-app', name: 'Launcher App', kind: 'desktop', executable: launcher, launch: [launcher], source: 'test' },
+      clis: [],
+    })
+    const { server } = await startServer(profile, { linux: noDesktop })
+    const listed = await server.call('close', {}, CALL_MS)
+    expect(listed.text).toContain(`(pid ${String(main)})`)
+    expect(listed.text).not.toContain(String(helper))
+  }, 120_000)
 
   it('offers only the tools that fit how the app is controlled', async () => {
     const list = async (profile: AppProfile) => {

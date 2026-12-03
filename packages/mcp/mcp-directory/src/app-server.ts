@@ -14,7 +14,7 @@ import { join } from 'node:path'
 import type { AppProfile } from './app-probe.ts'
 
 /** Version of the generated server; a newer one is written over an older one when the directory starts. */
-export const APP_SERVER_VERSION = 5
+export const APP_SERVER_VERSION = 6
 
 /** File names inside an app's folder. */
 export const APP_FILES = {
@@ -646,7 +646,7 @@ export const APP_SERVER_SOURCE = String.raw`// Hack Dev Code App Control MCP ser
 import { AsyncLocalStorage } from 'node:async_hooks'
 import { spawn } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
-import { readFileSync, existsSync, appendFileSync, writeFileSync, unlinkSync, readdirSync, readlinkSync, realpathSync } from 'node:fs'
+import { readFileSync, statSync, existsSync, appendFileSync, writeFileSync, unlinkSync, readdirSync, readlinkSync, realpathSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, basename, isAbsolute } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -822,6 +822,37 @@ function run(argv, options) {
   })
 }
 
+/**
+ * A launcher that is a shell script can hand its work to another binary (exec -a "$0" "$HERE/chrome" "$@"):
+ * Google Chrome's /usr/bin/google-chrome-stable does exactly that, so the running process is
+ * /opt/google/chrome/chrome and never carries the launcher's name. Read the script for the binaries it execs
+ * from its own folder, so the process matcher looks for the binary that really runs.
+ */
+function wrapperExecTargets(file) {
+  const targets = []
+  try {
+    const stat = statSync(file)
+    if (!stat.isFile() || stat.size === 0 || stat.size > 256 * 1024) return targets
+    const text = readFileSync(file, 'utf8')
+    if (!text.startsWith('#!') || text.includes('\0')) return targets
+    const base = dirname(realpathSync(file))
+    for (const match of text.matchAll(/\bexec\b[^\n]*?"\$HERE\/([^"\s]+)"/g)) targets.push(join(base, match[1]))
+  } catch {}
+  return Array.from(new Set(targets)).filter((target) => { try { return statSync(target).isFile() } catch { return false } })
+}
+
+/** Every binary a launcher of the app execs, as written and with links resolved, the way /proc/PID/exe names it. */
+const EXE_TARGETS = (() => {
+  const targets = []
+  for (const file of [EXE, REAL_EXE, (APP.launch || [])[0]].filter(Boolean)) {
+    for (const target of wrapperExecTargets(file)) {
+      targets.push(target)
+      try { targets.push(realpathSync(target)) } catch {}
+    }
+  }
+  return Array.from(new Set(targets))
+})()
+
 function exeNames() {
   const names = []
   const take = (file) => {
@@ -830,7 +861,16 @@ function exeNames() {
   }
   if (EXE) take(EXE)
   for (const cli of PROFILE.clis) if (cli.command && cli.command[0]) take(cli.command[0])
+  for (const target of EXE_TARGETS) take(target)
   return Array.from(new Set(names))
+}
+
+/**
+ * A Chromium-family binary starts one process per renderer, GPU, utility and zygote, each marked --type=.
+ * Only the process without it owns the windows, so those helpers are left out of a launcher target's processes.
+ */
+function isHelperProcess(argv, realExe) {
+  return EXE_TARGETS.includes(realExe) && argv.some(arg => arg.startsWith('--type='))
 }
 
 function linuxPids() {
@@ -841,19 +881,19 @@ function linuxPids() {
   for (const name of readdirSync('/proc')) {
     if (!/^\d+$/.test(name)) continue
     try {
-      const argv = readFileSync('/proc/' + name + '/cmdline', 'utf8').split('\0')
+      const argv = readFileSync('/proc/' + name + '/cmdline', 'utf8').split('\0').filter(Boolean)
       const program = argv[0] || ''
       const firstToken = program.split(/\s+/)[0] || ''
       const progBase = basename(firstToken).toLowerCase()
+      let real = ''
+      try { real = readlinkSync('/proc/' + name + '/exe') } catch {}
+      if (real && isHelperProcess(argv, real)) continue
       let matched = false
       if (exactExeMatch && (program === EXE || firstToken === EXE || argv[1] === EXE)) matched = true
       if (!matched && names.includes(progBase)) matched = true
-      if (!matched) {
-        try {
-          const real = readlinkSync('/proc/' + name + '/exe')
-          const realBase = basename(real).toLowerCase()
-          if ((exactExeMatch && real === REAL_EXE) || names.includes(realBase)) matched = true
-        } catch {}
+      if (!matched && real) {
+        const realBase = basename(real).toLowerCase()
+        if ((exactExeMatch && real === REAL_EXE) || names.includes(realBase) || EXE_TARGETS.includes(real)) matched = true
       }
       if (!matched) {
         try {
