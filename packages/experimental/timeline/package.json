@@ -1,7 +1,7 @@
 {
   "name": "@hackdevcode/dsh-timeline",
   "description": "Replace Todo in long-running sessions with task trees, a live progress bar, and timed reports",
-  "version": "0.2.2-rc.3",
+  "version": "0.2.3-alpha.3",
   "icon": "./icon.svg",
   "type": "module",
   "license": "MIT",
@@ -106,12 +106,13 @@
     "@hackdevcode/dsh-session-title": "workspace:*",
     "@hackdevcode/dsh-settings": "workspace:*",
     "@hackdevcode/dsh-system-prompt": "workspace:*",
+    "@hackdevcode/dsh-tool-testkit": "workspace:*",
     "@hackdevcode/dsh-tools": "workspace:*",
     "@testing-library/react": "^16.1.0",
     "@types/d3-time": "^3.0.4",
     "d3-time": "3.1.0",
-    "react": "^18.2.0",
-    "react-dom": "^18.2.0"
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
   },
   "scripts": {
     "bundle": "tsdown",

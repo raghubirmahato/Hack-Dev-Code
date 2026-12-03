@@ -21,7 +21,7 @@ import { zh as commonZh } from '@hackdevcode/dsh-client-locale/src/locales/zh.ts
 import type { StartedToolCall, ToolResultNode } from '@hackdevcode/dsh-client-ui-chat/client'
 import type { SessionListState } from '@hackdevcode/dsh-api-session-controller/client'
 import type { SessionId } from '@hackdevcode/dsh-session/types'
-import type { PropsRenderSlots } from '@hackdevcode/dsh-client-ui-slots'
+import type { PropsRenderSlots } from '@hackdevcode/dsh-client-ui-slots/client'
 import type { MessageImageLoader } from '@hackdevcode/dsh-client-ui-conversation/client'
 import { zh } from '@hackdevcode/dsh-client-ui-conversation/src/client/locales.ts'
 import { PartialArguments } from '@hackdevcode/dsh-util-values'

@@ -1,8 +1,9 @@
 /** The changed-files card, shown only while the Host serves the turn's summary, and explicitly declared files for a closing turn. */
+import { selectSessionDirectory } from '@hackdevcode/dsh-api-session-controller/client/directories'
 import { useEffect, useState } from 'react'
 import type { TurnTailOwnerProps } from '@hackdevcode/dsh-client-ui-chat/client'
-import { Button, IconChevronDownOutlineRegular, IconChevronUpOutlineRegular } from '@hackdevcode/dsh-client-ui-primitives'
-import type { GlobalStandardProps, InjectFace, PropsLocale, PropsRenderSlots, PropsRuntime, SessionStandardProps } from '@hackdevcode/dsh-client-ui-slots'
+import { Button, IconChevronDownOutlineRegular, IconChevronUpOutlineRegular } from '@hackdevcode/dsh-client-ui-primitives/client'
+import type { GlobalStandardProps, InjectFace, PropsLocale, PropsRenderSlots, PropsRuntime, SessionStandardProps } from '@hackdevcode/dsh-client-ui-slots/client'
 import type { ObservableSnapshot } from '@hackdevcode/dsh-client-store'
 import type { PresentedOpenController } from './present-open.ts'
 import type { ChangesDiffStore } from './changes-diff.ts'
@@ -74,7 +75,7 @@ export function Deliverables({
   const { getTriggerProps } = useContextMenu()
   const [expanded, setExpanded] = useState(false)
   const showCodeDiff = useShowCodeDiff(value => value)
-  const cwd = useSessions(state => state.byId[sessionId]?.cwd)
+  const cwd = useSessions(state => selectSessionDirectory(state, sessionId))
   const states = usePresentedOpen(value => value)
   const host = usePresentedHost(value => value)
   const announced = showCodeDiff ? matched.changes : null
@@ -93,7 +94,7 @@ export function Deliverables({
     if (host === null) void reloadPresentedHost()
   }, [host, reloadPresentedHost])
   return <>
-    {changes !== null && <ChangedFiles changes={changes} cwd={cwd} t={t}
+    {changes !== null && <ChangedFiles changes={changes} t={t}
       sessionId={sessionId} useChangesDiff={useChangesDiff} loadChangesDiff={loadChangesDiff}
       openReview={(index) => { openChangesReview({ sessionId, seq: changes.seq, turn: changes.turn }, index) }} />}
     {matched.presented.length > 0 && <div

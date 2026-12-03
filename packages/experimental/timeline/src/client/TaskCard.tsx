@@ -8,9 +8,9 @@ import {
   IconClockOutlineRegular,
   IconRightUpOutlineRegular,
   Tooltip,
-} from '@hackdevcode/dsh-client-ui-primitives'
+} from '@hackdevcode/dsh-client-ui-primitives/client'
 import type { ToolCallViewProps } from '@hackdevcode/dsh-client-ui-tool/client'
-import type { InjectFace, PropsLocale } from '@hackdevcode/dsh-client-ui-slots'
+import type { InjectFace, PropsLocale } from '@hackdevcode/dsh-client-ui-slots/client'
 import type { ObservableSnapshot } from '@hackdevcode/dsh-client-store'
 import type { ConfigFormSnapshot } from '@hackdevcode/dsh-client-ui-settings/client'
 import { z } from 'zod'

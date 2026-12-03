@@ -1,5 +1,5 @@
 /** Per-invocation plans use resolved Conversation locations for final Turn artifacts. */
-import type {} from '@hackdevcode/dsh-tool-executor-ptc/client'
+import type {} from '@hackdevcode/dsh-tool-registry-ptc/client'
 import type { ChatNode } from '@hackdevcode/dsh-client-ui-chat/client'
 import type { ConversationNodeDefinition } from '@hackdevcode/dsh-client-ui-conversation/client'
 import { submittedPlan, type SubmittedPlan } from './plan.ts'

@@ -2,7 +2,7 @@
 import { afterEach, expect, it, vi } from 'vitest'
 import { SlotTestRuntime } from '@hackdevcode/dsh-client-test-runtime'
 import type { SessionId } from '@hackdevcode/dsh-session/types'
-import type { TabId } from '@hackdevcode/dsh-client-ui-dockkit'
+import type { TabId } from '@hackdevcode/dsh-client-ui-dockkit/client'
 import { SidebarSessionView } from '../src/client/session-view.ts'
 import { SidebarSessionViews } from '../src/client/session-views.ts'
 

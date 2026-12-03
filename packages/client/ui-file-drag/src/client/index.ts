@@ -2,7 +2,7 @@
 import type { Context } from '@hackdevcode/cordis'
 import { createSnapshotStore } from '@hackdevcode/dsh-client-store'
 import type { DesktopFileDrag } from '@hackdevcode/dsh-util-file-drag'
-import type { FileDragActions } from '@hackdevcode/dsh-client-ui-primitives'
+import type { FileDragActions } from '@hackdevcode/dsh-client-ui-primitives/client'
 import type {} from '@hackdevcode/dsh-client-ui-renderer/client'
 import type {} from '@hackdevcode/dsh-client-ui-layout/client'
 import type {} from '@hackdevcode/dsh-client-locale/client'

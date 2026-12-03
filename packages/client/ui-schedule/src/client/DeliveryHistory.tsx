@@ -1,11 +1,11 @@
 /** Lazy saved delivery pages owned by the selected task's mounted records view. */
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import type { RemoteResult } from '@hackdevcode/dsh-api-remotes/client'
-import type { PropsLocale } from '@hackdevcode/dsh-client-ui-slots'
+import type { PropsLocale } from '@hackdevcode/dsh-client-ui-slots/client'
 import {
   Button, IconChevronDownOutlineRegular, IconChevronUpOutlineRegular, IconClockOutlineRegular, IconInfoOutlineRegular,
   IconWarningOutlineRegular, StateDot, Tooltip,
-} from '@hackdevcode/dsh-client-ui-primitives'
+} from '@hackdevcode/dsh-client-ui-primitives/client'
 import type { ScheduleDeliveryHistoryRequest, ScheduleDeliveryHistoryResult } from '@hackdevcode/dsh-schedule/client'
 import type { SessionId } from '@hackdevcode/dsh-session/types'
 import { formatScheduleNextRun } from './schedule-format.ts'

@@ -6,7 +6,7 @@
  */
 
 import { useId, useRef, useState, type ReactNode } from 'react'
-import type { PropsLocale } from '@hackdevcode/dsh-client-ui-slots'
+import type { PropsLocale } from '@hackdevcode/dsh-client-ui-slots/client'
 import type { SessionId } from '@hackdevcode/dsh-session/types'
 import type { CreatedShare } from '../share-api-types.ts'
 import type { NS } from './locales.ts'

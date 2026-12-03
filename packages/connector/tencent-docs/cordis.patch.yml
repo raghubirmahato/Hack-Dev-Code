@@ -1,0 +1,3 @@
+- insert:
+    - id: tencent-docs
+      name: '@hackdevcode/dsh-tencent-docs'

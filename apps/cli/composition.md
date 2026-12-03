@@ -56,6 +56,8 @@ flowchart LR
   cfg --> plugin_dsh_base_authorization
   plugin_dsh_base_deepseek_account["deepseek-account<br/>@hackdevcode/dsh-deepseek-account"]
   cfg --> plugin_dsh_base_deepseek_account
+  plugin_dsh_base_deepseek_auth["deepseek-auth<br/>@hackdevcode/dsh-deepseek-auth"]
+  cfg --> plugin_dsh_base_deepseek_auth
   plugin_dsh_base_credentials["credentials<br/>@hackdevcode/dsh-credentials-local"]
   cfg --> plugin_dsh_base_credentials
   plugin_dsh_base_llm_pi_ai["llm-pi-ai<br/>@hackdevcode/dsh-llm-pi-ai"]
@@ -68,10 +70,10 @@ flowchart LR
   cfg --> plugin_dsh_base_session_query_sqlite
   plugin_dsh_base_working_directory["working-directory<br/>@hackdevcode/dsh-working-directory"]
   cfg --> plugin_dsh_base_working_directory
-  plugin_dsh_base_tool_working_directory["tool-working-directory<br/>@hackdevcode/dsh-tool-working-directory"]
-  cfg --> plugin_dsh_base_tool_working_directory
   plugin_dsh_base_session_projection["session-projection<br/>@hackdevcode/dsh-session-projection"]
   cfg --> plugin_dsh_base_session_projection
+  plugin_dsh_base_agent_preset_registry["agent-preset-registry<br/>@hackdevcode/dsh-agent-preset-registry"]
+  cfg --> plugin_dsh_base_agent_preset_registry
   plugin_dsh_base_storage["storage<br/>@hackdevcode/dsh-storage"]
   cfg --> plugin_dsh_base_storage
   plugin_dsh_base_storage_json["storage-json<br/>@hackdevcode/dsh-storage-json"]
@@ -86,6 +88,8 @@ flowchart LR
   cfg --> plugin_dsh_base_session_telemetry_otel
   plugin_dsh_base_subprocess["subprocess<br/>@hackdevcode/dsh-subprocess-local"]
   cfg --> plugin_dsh_base_subprocess
+  plugin_dsh_base_cli_account["cli-account<br/>@hackdevcode/dsh-cli-account"]
+  cfg --> plugin_dsh_base_cli_account
   plugin_dsh_base_sandbox["sandbox<br/>@hackdevcode/dsh-sandbox-local"]
   cfg --> plugin_dsh_base_sandbox
   plugin_dsh_base_sandbox_policy["sandbox-policy<br/>@hackdevcode/dsh-sandbox-policy"]
@@ -120,6 +124,8 @@ flowchart LR
   cfg --> plugin_dsh_base_skill_filesystem
   plugin_dsh_base_tool_skill["tool-skill<br/>@hackdevcode/dsh-tool-skill"]
   cfg --> plugin_dsh_base_tool_skill
+  plugin_dsh_base_upstream_skills["upstream-skills<br/>@hackdevcode/dsh-upstream-skills"]
+  cfg --> plugin_dsh_base_upstream_skills
   plugin_dsh_base_commands["commands<br/>@hackdevcode/dsh-commands"]
   cfg --> plugin_dsh_base_commands
   plugin_dsh_base_command_feedback["command-feedback<br/>@hackdevcode/dsh-command-feedback"]
@@ -192,10 +198,10 @@ flowchart LR
   cfg --> plugin_dsh_base_mcp_resources
   plugin_dsh_base_tools["tools<br/>@hackdevcode/dsh-tools"]
   cfg --> plugin_dsh_base_tools
-  plugin_dsh_base_tool_executor_native["tool-executor-native<br/>@hackdevcode/dsh-tool-executor-native"]
-  cfg --> plugin_dsh_base_tool_executor_native
-  plugin_dsh_base_tool_executor_ptc["tool-executor-ptc<br/>@hackdevcode/dsh-tool-executor-ptc"]
-  cfg --> plugin_dsh_base_tool_executor_ptc
+  plugin_dsh_base_tool_registry_native["tool-registry-native<br/>@hackdevcode/dsh-tool-registry-native"]
+  cfg --> plugin_dsh_base_tool_registry_native
+  plugin_dsh_base_tool_registry_ptc["tool-registry-ptc<br/>@hackdevcode/dsh-tool-registry-ptc"]
+  cfg --> plugin_dsh_base_tool_registry_ptc
   plugin_dsh_base_system_prompt["system-prompt<br/>@hackdevcode/dsh-system-prompt"]
   cfg --> plugin_dsh_base_system_prompt
   plugin_dsh_base_agent_loop["agent-loop<br/>@hackdevcode/dsh-agent-loop"]
@@ -234,14 +240,15 @@ flowchart LR
 | `settings` | `@hackdevcode/dsh-settings` |
 | `authorization` | `@hackdevcode/dsh-authorization` |
 | `deepseek-account` | `@hackdevcode/dsh-deepseek-account` |
+| `deepseek-auth` | `@hackdevcode/dsh-deepseek-auth` |
 | `credentials` | `@hackdevcode/dsh-credentials-local` |
 | `llm-pi-ai` | `@hackdevcode/dsh-llm-pi-ai` |
 | `session-persistence-jsonl` | `@hackdevcode/dsh-session-persistence-jsonl` |
 | `attachment-local` | `@hackdevcode/dsh-attachment-local` |
 | `session-query-sqlite` | `@hackdevcode/dsh-session-query-sqlite` |
 | `working-directory` | `@hackdevcode/dsh-working-directory` |
-| `tool-working-directory` | `@hackdevcode/dsh-tool-working-directory` |
 | `session-projection` | `@hackdevcode/dsh-session-projection` |
+| `agent-preset-registry` | `@hackdevcode/dsh-agent-preset-registry` |
 | `storage` | `@hackdevcode/dsh-storage` |
 | `storage-json` | `@hackdevcode/dsh-storage-json` |
 | `storage-domain` | `@hackdevcode/dsh-storage-domain` |
@@ -249,6 +256,7 @@ flowchart LR
 | `otel` | `@hackdevcode/dsh-otel` |
 | `session-telemetry-otel` | `@hackdevcode/dsh-session-telemetry-otel` |
 | `subprocess` | `@hackdevcode/dsh-subprocess-local` |
+| `cli-account` | `@hackdevcode/dsh-cli-account` |
 | `sandbox` | `@hackdevcode/dsh-sandbox-local` |
 | `sandbox-policy` | `@hackdevcode/dsh-sandbox-policy` |
 | `bash-sandbox` | `@hackdevcode/dsh-bash-sandbox` |
@@ -266,6 +274,7 @@ flowchart LR
 | `skill` | `@hackdevcode/dsh-skill` |
 | `skill-filesystem` | `@hackdevcode/dsh-skill-filesystem` |
 | `tool-skill` | `@hackdevcode/dsh-tool-skill` |
+| `upstream-skills` | `@hackdevcode/dsh-upstream-skills` |
 | `commands` | `@hackdevcode/dsh-commands` |
 | `command-feedback` | `@hackdevcode/dsh-command-feedback` |
 | `goal` | `@hackdevcode/dsh-goal` |
@@ -302,8 +311,8 @@ flowchart LR
 | `tool-web` | `@hackdevcode/dsh-tool-web` |
 | `mcp-resources` | `@hackdevcode/dsh-mcp-resources` |
 | `tools` | `@hackdevcode/dsh-tools` |
-| `tool-executor-native` | `@hackdevcode/dsh-tool-executor-native` |
-| `tool-executor-ptc` | `@hackdevcode/dsh-tool-executor-ptc` |
+| `tool-registry-native` | `@hackdevcode/dsh-tool-registry-native` |
+| `tool-registry-ptc` | `@hackdevcode/dsh-tool-registry-ptc` |
 | `system-prompt` | `@hackdevcode/dsh-system-prompt` |
 | `agent-loop` | `@hackdevcode/dsh-agent-loop` |
 | `fs-sandbox` | `@hackdevcode/dsh-fs-sandbox` |

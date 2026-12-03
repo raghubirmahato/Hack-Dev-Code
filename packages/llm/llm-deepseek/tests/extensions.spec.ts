@@ -9,6 +9,7 @@ import DeepSeekLlmApiExtensionRegistry from '@hackdevcode/dsh-deepseek-llm-api-e
 import type { DeepSeekLlmApiExtensionRequest } from '@hackdevcode/dsh-deepseek-llm-api-extensions'
 import type { SessionId } from '@hackdevcode/dsh-session'
 import * as DeepSeek from '@hackdevcode/dsh-llm-deepseek-api-key'
+import DeepSeekAuth from '@hackdevcode/dsh-deepseek-auth'
 import { adapter, assemble, options, sse, textEvents } from './helpers.ts'
 import { brandString } from '@hackdevcode/dsh-brand'
 
@@ -35,6 +36,7 @@ async function boot() {
   cleanup.push(() => ctx.fiber.dispose())
   await ctx.plugin(LlmRuntime)
   await ctx.plugin(DeepSeekLlmApiExtensionRegistry)
+  await ctx.plugin(DeepSeekAuth)
   await ctx.plugin(DeepSeek, { baseURL: 'https://messages.example.test/root' })
   return ctx
 }

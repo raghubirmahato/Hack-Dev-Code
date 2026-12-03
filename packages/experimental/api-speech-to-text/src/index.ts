@@ -2,7 +2,7 @@
 import { Context } from '@hackdevcode/cordis'
 import z from '@hackdevcode/schemastery'
 import { Remote, RemoteError, TypertRemoteService } from '@hackdevcode/dsh-typert-protocol'
-import type {} from '@hackdevcode/dsh-experimental-speech-to-text'
+import { SpeechTranscriptionError } from '@hackdevcode/dsh-experimental-speech-to-text'
 import type { SpeechPreparationOptions, SpeechProviderId, SpeechSelectionPatch, Transcript } from '@hackdevcode/dsh-experimental-speech-to-text/types'
 import type { SpeechCatalog, TranscriptionRequest } from './types.ts'
 import { validateWave } from '@hackdevcode/dsh-experimental-speech-to-text/wave'
@@ -105,7 +105,8 @@ export default class SpeechController extends TypertRemoteService {
     } catch (error) {
       signal.throwIfAborted()
       const reason = error instanceof Error ? error.message : String(error)
-      throw new RemoteError('speech/transcription-failed', reason, { reason })
+      throw new RemoteError('speech/transcription-failed', reason,
+        error instanceof SpeechTranscriptionError ? { reason, code: error.code } : { reason })
     }
   }
 }

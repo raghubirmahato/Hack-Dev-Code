@@ -1,10 +1,10 @@
 // @vitest-environment jsdom
-import { contextMenuHook } from '@hackdevcode/dsh-client-test-runtime'
+import { contextMenuHook, responsiveHooks, themeHooks } from '@hackdevcode/dsh-client-test-runtime'
 /**
  * QueueDock rendering and operations: authoritative rows, inline editing,
  * collapse state, removal, QueueDock Steer, failure notices, and live retirement.
  */
-import type { GlobalStandardProps } from '@hackdevcode/dsh-client-ui-slots'
+import type { GlobalStandardProps } from '@hackdevcode/dsh-client-ui-slots/client'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, waitFor } from '@testing-library/react'
 import { useSyncExternalStore } from 'react'
@@ -15,7 +15,7 @@ import type { InboxState } from '@hackdevcode/dsh-agent/types'
 import type { UserMessage } from '@hackdevcode/dsh-llm/types'
 import type { MessageId } from '@hackdevcode/dsh-llm/types'
 import type { SessionId } from '@hackdevcode/dsh-session/types'
-import type { SnapshotSelectorHook } from '@hackdevcode/dsh-client-ui-slots'
+import type { SnapshotSelectorHook } from '@hackdevcode/dsh-client-ui-slots/client'
 import { createSnapshotStore } from '@hackdevcode/dsh-client-store'
 import {
   allowAllAccess, bindSnapshotSelector, conversationSnapshot, makeTranslate,
@@ -120,6 +120,7 @@ function kitFor(snapshot: SessionSnapshot, injected: Partial<QueueDockInjected> 
     useWorkspaces: (() => { throw new Error('unused') }) as never,
     ...allowAllAccess,
     useContextMenu: contextMenuHook(),
+    ...responsiveHooks(), ...themeHooks(),
     useProjection: (() => undefined) as never,
     useConversation: bindSnapshotSelector(createSnapshotStore(conversationSnapshot())),
     useChat: (() => { throw new Error('unused') }) as QueueDockProps['useChat'],

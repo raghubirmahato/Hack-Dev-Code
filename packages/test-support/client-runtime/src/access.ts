@@ -13,7 +13,7 @@
 
 import { Service, type Context } from '@hackdevcode/cordis'
 import type { AccessEffect, ClientRemoteAccess, RemoteEndpoint, TypertResourceKind } from '@hackdevcode/dsh-api-remote-access/client'
-import type { GlobalStandardProps, HostObservable, SessionStandardProps } from '@hackdevcode/dsh-client-ui-slots'
+import type { GlobalStandardProps, HostObservable, SessionStandardProps } from '@hackdevcode/dsh-client-ui-slots/client'
 import type {} from '@hackdevcode/dsh-client-ui-renderer/client'
 import type {} from '@hackdevcode/dsh-client-ui-session/client'
 import type {} from '@hackdevcode/dsh-client-ui-workspace/client'

@@ -1,7 +1,7 @@
 {
   "name": "@hackdevcode/dsh-session-snapshot",
   "description": "Session-log snapshot core with an ACP protocol adapter, expected-output normalization, and fixture invariants",
-  "version": "0.2.2-rc.3",
+  "version": "0.2.3-alpha.3",
   "publishConfig": {
     "access": "public"
   },
@@ -36,7 +36,8 @@
     "@hackdevcode/dsh-loader-smoke": "workspace:*",
     "@hackdevcode/dsh-session-format": "workspace:*",
     "js-yaml": "^4.3.2",
-    "vitest": "^4.1.11"
+    "vitest": "^4.1.11",
+    "zod": "4.6.6"
   },
   "peerDependencies": {
     "@hackdevcode/cordis": "workspace:~",
@@ -52,6 +53,7 @@
     "@hackdevcode/dsh-compaction": "workspace:*",
     "@hackdevcode/dsh-fs": "workspace:*",
     "@hackdevcode/dsh-llm": "workspace:*",
+    "@hackdevcode/dsh-persona": "workspace:*",
     "@hackdevcode/dsh-sandbox": "workspace:*",
     "@hackdevcode/dsh-sandbox-policy": "workspace:*",
     "@hackdevcode/dsh-session": "workspace:*",

@@ -39,6 +39,9 @@ export const RETIRED_BUNDLES: ReadonlySet<string> = new Set([
   // ([upgrade guide](../../../../docs/upgrade-guide/v0.2.0-rc.2/schedule-bundle-retired/guide.md)).
   '@hackdevcode/dsh-experimental-schedule-bundle',
   '@hackdevcode/dsh-experimental-agent-team-profile',
+  // The Web composition mounts personalized recommendations itself
+  // ([upgrade guide](../../../../docs/upgrade-guide/v0.2.2-rc.5/personalized-recommendations-bundle-retired/guide.md)).
+  '@hackdevcode/dsh-personalized-recommendations',
 ])
 
 /** The bundle list a `dsh plugin` init uses for a name with no shipped template. */
@@ -48,22 +51,22 @@ export const DEFAULT_PROFILE_BUNDLES: readonly string[] = ['@hackdevcode/dsh-bas
  * The bundles the dsh installation ships for a person to switch on: each a
  * runtime dependency of the installation that declares `dsh.bundle.patch`,
  * an `icon`, and `./locale/*.json` display metadata, selected by no shipped
- * template, and offered switched off by the plugin manager except persistent
- * terminals, which have no page switch
+ * template, and offered switched off by the plugin manager when listed
  * ([rationale](../../../../.agents/notes/implemented/process/2026-09-15-shipped-optional-bundles.md),
  * [admission](../../../../.agents/notes/implemented/architecture/2026-09-21-experimental-capabilities-as-optional-bundles.md)).
  */
 export const OPTIONAL_BUNDLES: readonly string[] = [
-  '@hackdevcode/dsh-personalized-recommendations',
   '@hackdevcode/dsh-cua-bundle',
   '@hackdevcode/dsh-cua-mcp',
   '@hackdevcode/dsh-timeline',
+  '@hackdevcode/dsh-office-frame-forwarding-bundle',
   '@hackdevcode/dsh-experimental-session-search',
   '@hackdevcode/dsh-experimental-ralph-bundle',
   '@hackdevcode/dsh-experimental-terminal-bundle',
   '@hackdevcode/dsh-experimental-badge-skill-bundle',
   '@hackdevcode/dsh-experimental-session-titles-bundle',
   '@hackdevcode/dsh-experimental-voice-input-bundle',
+  '@hackdevcode/dsh-read-aloud-bundle',
   '@hackdevcode/dsh-experimental-cot-translation-bundle',
   '@hackdevcode/dsh-experimental-auto-review',
   '@hackdevcode/dsh-experimental-inspector-profile',
@@ -72,10 +75,26 @@ export const OPTIONAL_BUNDLES: readonly string[] = [
   '@hackdevcode/dsh-experimental-tool-worktree',
   '@hackdevcode/dsh-experimental-forge-bundle',
   '@hackdevcode/dsh-deepseek-chat-import',
+  '@hackdevcode/dsh-client-ui-connectors',
 ]
 
 /** Public DSH release members available through the ordinary on-demand bundle installer. */
 export const ON_DEMAND_BUNDLES: readonly string[] = [
   '@hackdevcode/dsh-subagent-claude-code',
   '@hackdevcode/dsh-subagent-codex',
+]
+
+/**
+ * The official connector bundles: public DSH release members published at the DSH version and installed separately.
+ * The installation does not ship them, and the plugin manager does not list one until a profile installs it.
+ * `OFFICIAL_CONNECTOR_CATALOG` embeds their metadata in this order.
+ */
+export const CONNECTOR_BUNDLES: readonly string[] = [
+  '@hackdevcode/dsh-feishu',
+  '@hackdevcode/dsh-wecom',
+  '@hackdevcode/dsh-dingtalk',
+  '@hackdevcode/dsh-tencent-meeting',
+  '@hackdevcode/dsh-notion',
+  '@hackdevcode/dsh-tencent-docs',
+  '@hackdevcode/dsh-linear',
 ]

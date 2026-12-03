@@ -1,7 +1,7 @@
 {
   "name": "@hackdevcode/dsh-plugin-manager",
   "description": "Current-profile plugin and bundle management shared by dsh CLI, Web and agent tools",
-  "version": "0.2.2-rc.3",
+  "version": "0.2.3-alpha.3",
   "publishConfig": {
     "access": "public"
   },
@@ -21,6 +21,14 @@
     "./types": {
       "types": "./lib/types/types.d.ts",
       "default": "./lib/types/types.js"
+    },
+    "./catalog": {
+      "types": "./lib/types/catalog.d.ts",
+      "default": "./lib/types/catalog.js"
+    },
+    "./grammar": {
+      "types": "./lib/types/grammar.d.ts",
+      "default": "./lib/types/grammar.js"
     },
     "./registry": {
       "types": "./lib/types/registry.d.ts",
@@ -85,6 +93,7 @@
     "@hackdevcode/cordis": "workspace:~",
     "@hackdevcode/cordis-plugin-loader": "workspace:~",
     "@hackdevcode/dsh-host-plugin-inventory": "workspace:*",
+    "@hackdevcode/dsh-llm": "workspace:*",
     "@hackdevcode/dsh-subprocess": "workspace:*",
     "@hackdevcode/dsh-typert-protocol": "workspace:*",
     "@hackdevcode/dsh-tools": "workspace:*",
@@ -109,9 +118,10 @@
     "@hackdevcode/cordis": "workspace:~",
     "@hackdevcode/cordis-plugin-loader": "workspace:~",
     "@hackdevcode/dsh-host-plugin-inventory": "workspace:*",
+    "@hackdevcode/dsh-llm": "workspace:*",
     "@hackdevcode/dsh-subprocess": "workspace:*",
     "@hackdevcode/dsh-typert-protocol": "workspace:*",
-    "@hackdevcode/dsh-tool-executor-native": "workspace:*",
+    "@hackdevcode/dsh-tool-registry-native": "workspace:*",
     "@hackdevcode/dsh-tool-testkit": "workspace:*",
     "@hackdevcode/dsh-tools": "workspace:*",
     "@hackdevcode/dsh-error": "workspace:*",

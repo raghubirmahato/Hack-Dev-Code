@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { Context } from '@hackdevcode/cordis'
 import LlmRuntime from '@hackdevcode/dsh-llm'
 import * as LlmDeepSeek from '@hackdevcode/dsh-llm-deepseek-api-key'
+import DeepSeekAuth from '@hackdevcode/dsh-deepseek-auth'
 import SessionStore, { type SessionId } from '@hackdevcode/dsh-session'
 import SessionTitleService from '@hackdevcode/dsh-session-title'
 import SessionProjectionRegistry from '@hackdevcode/dsh-session-projection'
@@ -21,6 +22,7 @@ describe.skipIf(!process.env.DEEPSEEK_API_KEY)('first-prompt title provider with
     const ctx = new Context()
     contexts.push(ctx)
     await ctx.plugin(LlmRuntime)
+    await ctx.plugin(DeepSeekAuth)
     await ctx.plugin(LlmDeepSeek, { thinking: 'disabled' })
     await ctx.plugin(SessionStore)
     await ctx.plugin(SessionProjectionRegistry)

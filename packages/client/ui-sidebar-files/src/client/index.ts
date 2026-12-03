@@ -14,7 +14,7 @@ import type {} from '@hackdevcode/dsh-client-ui-renderer/client'
 import type {} from '@hackdevcode/dsh-client-ui-session/client'
 import type {} from '@hackdevcode/dsh-client-ui-sidebar-right/client'
 import { createSnapshotStore, type BoundActions } from '@hackdevcode/dsh-client-store'
-import type { TabId } from '@hackdevcode/dsh-client-ui-dockkit'
+import type { TabId } from '@hackdevcode/dsh-client-ui-dockkit/client'
 import type { SessionId } from '@hackdevcode/dsh-session/types'
 import { FILES_ID, FILES_KIND, filesDefinition } from './definition.tsx'
 import { canOpenOf, createList, createWatch, filesFace, type FilesInjected } from './face.ts'
@@ -40,7 +40,7 @@ export type { TreeEntry, TreeEntryMeta, TreeEntryKind, TreeDirectoryState, FileT
 export type { FileNavigatorInput } from './FileNavigator.tsx'
 export type { NavigatorToggleInput } from './NavigatorToggle.tsx'
 
-declare module '@hackdevcode/dsh-client-ui-slots' {
+declare module '@hackdevcode/dsh-client-ui-slots/client' {
   interface SlotMap {
     /** Workspace directory actions after the `files` page's reload control. */
     'sidebar.right.tab.files.actions': {

@@ -1,7 +1,7 @@
 {
   "name": "@hackdevcode/dsh-client-ui-jobs",
-  "description": "Session-header background-job list with on-demand streaming record panels",
-  "version": "0.2.2-rc.3",
+  "description": "Session panel background-job list with on-demand streaming record panels",
+  "version": "0.2.3-alpha.3",
   "type": "module",
   "main": "lib/index.js",
   "types": "lib/types/index.d.ts",
@@ -39,16 +39,17 @@
     "@hackdevcode/dsh-api-job-controller": "workspace:*",
     "@hackdevcode/dsh-brand": "workspace:*",
     "@hackdevcode/dsh-client-locale": "workspace:*",
+    "@hackdevcode/dsh-client-store": "workspace:*",
     "@hackdevcode/dsh-client-test-runtime": "workspace:*",
-    "@hackdevcode/dsh-client-ui-conversation": "workspace:*",
     "@hackdevcode/dsh-client-ui-primitives": "workspace:*",
     "@hackdevcode/dsh-client-ui-renderer": "workspace:*",
     "@hackdevcode/dsh-client-ui-session": "workspace:*",
+    "@hackdevcode/dsh-client-ui-session-panel": "workspace:*",
     "@hackdevcode/dsh-client-ui-slots": "workspace:*",
     "@hackdevcode/dsh-jobs": "workspace:*",
     "@hackdevcode/dsh-session": "workspace:*",
-    "react": "^18.2.0",
-    "react-dom": "^18.2.0"
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
   },
   "files": [
     "locale/*.json",
@@ -64,8 +65,8 @@
       "inject": [
         "@hackdevcode/dsh-api-job-controller",
         "@hackdevcode/dsh-client-locale",
-        "@hackdevcode/dsh-client-ui-conversation",
-        "@hackdevcode/dsh-client-ui-primitives"
+        "@hackdevcode/dsh-client-ui-primitives",
+        "@hackdevcode/dsh-client-ui-session-panel"
       ],
       "platform": "web"
     }

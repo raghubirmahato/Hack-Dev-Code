@@ -11,7 +11,7 @@
 import { describe, expect, it, onTestFinished, vi } from 'vitest'
 import { Context } from '@hackdevcode/cordis'
 import { MenuRegistry } from '@hackdevcode/dsh-client-ui-context-menu/src/client/registry.ts'
-import { IconCloseOutlineRegular } from '@hackdevcode/dsh-client-ui-primitives'
+import { IconCloseOutlineRegular } from '@hackdevcode/dsh-client-ui-primitives/client'
 import { createSnapshotStore } from '@hackdevcode/dsh-client-store'
 import type { SlotRegistry } from '@hackdevcode/dsh-client-ui-renderer/client'
 import type { SessionId } from '@hackdevcode/dsh-session/types'
@@ -85,6 +85,7 @@ async function boot(shortcuts: Partial<Shortcuts> = {}) {
   ctx.provide('resources', resources as never)
   ctx.provide('sessions', { retain: vi.fn(() => ({ ready: Promise.resolve(), release: vi.fn() })) } as never)
   ctx.provide('uiSession', { adapter: { current } } as never)
+  ctx.provide('uiResponsive', {} as never)
   const fiber = ctx.plugin({ inject: [...inject], apply })
   await fiber.await()
   const seat = (name: string): Recorded => {

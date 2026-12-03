@@ -1,0 +1,24 @@
+- name: '@hackdevcode/dsh-llm'
+- name: '@hackdevcode/dsh-session'
+- name: '@hackdevcode/dsh-session-projection'
+- name: '@hackdevcode/dsh-agent'
+- name: '@hackdevcode/dsh-system-prompt'
+- name: '@hackdevcode/dsh-tools'
+- name: '@hackdevcode/dsh-tool-registry-native'
+- name: '@hackdevcode/dsh-session-persistence-jsonl'
+  config:
+    root: ./sessions
+    compression: none
+- name: '@hackdevcode/dsh-agent-loop'
+- name: '@hackdevcode/dsh-storage'
+- name: '@hackdevcode/dsh-storage-json'
+  config:
+    root: ./storage
+- name: '@hackdevcode/dsh-storage-domain'
+  config:
+    backend: json
+- id: schedule
+  name: ./schedule-provider.ts
+- name: ./world.ts
+- id: source-owner
+  name: ./source-owner.ts

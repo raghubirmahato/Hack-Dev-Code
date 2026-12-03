@@ -1,6 +1,6 @@
 /** A real Loader and AgentLoop exercise independently configured browser inference and durable screenshots. */
 
-import * as NativeToolExecutor from '@hackdevcode/dsh-tool-executor-native'
+import * as NativeToolRegistry from '@hackdevcode/dsh-tool-registry-native'
 import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -83,7 +83,7 @@ it('loads browser tools from cordis.yml, logs browser results, and admits the sc
 
     ['@hackdevcode/dsh-system-prompt', SystemPrompt],
     ['@hackdevcode/dsh-tools', ToolRuntime],
-    ['@hackdevcode/dsh-tool-executor-native', NativeToolExecutor],
+    ['@hackdevcode/dsh-tool-registry-native', NativeToolRegistry],
     ['@hackdevcode/dsh-agent', AgentRegistry],
     ['@hackdevcode/dsh-agent-loop', AgentLoop],
     ['@hackdevcode/dsh-attachment-local', LocalAttachmentStore],

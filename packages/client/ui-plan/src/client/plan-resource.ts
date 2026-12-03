@@ -16,7 +16,7 @@ declare module '@hackdevcode/dsh-typert-protocol' {
   }
 }
 
-declare module '@hackdevcode/dsh-client-ui-slots' {
+declare module '@hackdevcode/dsh-client-ui-slots/client' {
   interface ResourceProtocolMap {
     /** Immutable Markdown from a logged exit_plan_mode invocation. */
     plan: SubmittedPlan

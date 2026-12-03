@@ -1,7 +1,7 @@
 {
   "name": "@hackdevcode/dsh-mcp-client",
   "description": "MCP client bridge: connects to MCP servers and registers their tools on ctx.tools",
-  "version": "0.2.2-rc.3",
+  "version": "0.2.3-alpha.3",
   "publishConfig": {
     "access": "public"
   },
@@ -47,12 +47,19 @@
     "@hackdevcode/cordis": "workspace:~",
     "@hackdevcode/dsh-mcp-resources": "workspace:*",
     "@hackdevcode/dsh-system-prompt": "workspace:*",
-    "@hackdevcode/dsh-credentials": "workspace:*"
+    "@hackdevcode/dsh-credentials": "workspace:*",
+    "@hackdevcode/dsh-authorization": "workspace:*",
+    "@hackdevcode/dsh-host-webserver": "workspace:*",
+    "@hackdevcode/dsh-agent": "workspace:*",
+    "@hackdevcode/dsh-output-retention": "workspace:*"
   },
   "dependencies": {
     "@hackdevcode/schemastery": "workspace:~",
     "@modelcontextprotocol/client": "2.2.0",
-    "@hackdevcode/dsh-util-values": "workspace:*"
+    "@hackdevcode/dsh-util-values": "workspace:*",
+    "@hackdevcode/dsh-brand": "workspace:*",
+    "@modelcontextprotocol/core": "2.2.0",
+    "zod": "4.6.6"
   },
   "devDependencies": {
     "@hackdevcode/dsh-brand": "workspace:*",
@@ -63,7 +70,7 @@
     "@hackdevcode/dsh-scope": "workspace:*",
     "@hackdevcode/dsh-subprocess": "workspace:*",
     "@hackdevcode/dsh-timeout": "workspace:*",
-    "@hackdevcode/dsh-tool-executor-native": "workspace:*",
+    "@hackdevcode/dsh-tool-registry-native": "workspace:*",
     "@hackdevcode/dsh-tool-testkit": "workspace:*",
     "@hackdevcode/dsh-tools": "workspace:*",
     "@modelcontextprotocol/server-everything": "^2026.8.31",
@@ -72,10 +79,17 @@
     "@hackdevcode/dsh-http-proxy": "workspace:*",
     "@modelcontextprotocol/server": "2.2.0",
     "@modelcontextprotocol/node": "2.0.0",
-    "zod": "4.6.6",
     "@hackdevcode/dsh-mcp-resources": "workspace:*",
     "@hackdevcode/dsh-system-prompt": "workspace:*",
-    "@hackdevcode/dsh-credentials": "workspace:*"
+    "@hackdevcode/dsh-credentials": "workspace:*",
+    "@hackdevcode/dsh-session-projection": "workspace:*",
+    "@hackdevcode/dsh-session": "workspace:*",
+    "@hackdevcode/dsh-authorization": "workspace:*",
+    "@hackdevcode/dsh-host-webserver": "workspace:*",
+    "@hackdevcode/dsh-credentials-local": "workspace:*",
+    "@hackdevcode/dsh-client-connection": "workspace:*",
+    "@hackdevcode/dsh-agent": "workspace:*",
+    "@hackdevcode/dsh-output-retention": "workspace:*"
   },
   "peerDependenciesMeta": {
     "@hackdevcode/dsh-mcp-resources": {
@@ -84,7 +98,10 @@
     "@hackdevcode/dsh-system-prompt": {
       "optional": true
     },
-    "@hackdevcode/dsh-credentials": {
+    "@hackdevcode/dsh-authorization": {
+      "optional": true
+    },
+    "@hackdevcode/dsh-host-webserver": {
       "optional": true
     }
   }

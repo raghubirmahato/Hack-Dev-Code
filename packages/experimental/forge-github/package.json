@@ -1,7 +1,7 @@
 {
   "name": "@hackdevcode/dsh-experimental-forge-github",
   "description": "GitHub provider for the experimental forge registry, read through the GitHub CLI on the host",
-  "version": "0.2.2-rc.3",
+  "version": "0.2.3-alpha.3",
   "publishConfig": {
     "access": "public"
   },
@@ -41,12 +41,29 @@
   "peerDependencies": {
     "@hackdevcode/cordis": "workspace:~",
     "@hackdevcode/dsh-experimental-forge": "workspace:*",
-    "@hackdevcode/dsh-subprocess": "workspace:*"
+    "@hackdevcode/dsh-experimental-forge-session": "workspace:*",
+    "@hackdevcode/dsh-subprocess": "workspace:*",
+    "@hackdevcode/cordis-plugin-loader": "workspace:~",
+    "@hackdevcode/dsh-settings": "workspace:*"
   },
   "devDependencies": {
     "@hackdevcode/cordis": "workspace:~",
     "@hackdevcode/dsh-brand": "workspace:*",
     "@hackdevcode/dsh-experimental-forge": "workspace:*",
-    "@hackdevcode/dsh-subprocess": "workspace:*"
+    "@hackdevcode/dsh-experimental-forge-session": "workspace:*",
+    "@hackdevcode/dsh-subprocess": "workspace:*",
+    "@hackdevcode/cordis-plugin-loader": "workspace:~",
+    "@hackdevcode/dsh-settings": "workspace:*"
+  },
+  "peerDependenciesMeta": {
+    "@hackdevcode/dsh-experimental-forge-session": {
+      "optional": true
+    },
+    "@hackdevcode/cordis-plugin-loader": {
+      "optional": true
+    },
+    "@hackdevcode/dsh-settings": {
+      "optional": true
+    }
   }
 }

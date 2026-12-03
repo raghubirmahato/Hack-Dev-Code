@@ -1,8 +1,8 @@
 /** Session-header action that opens the Liveshare owner-side share dialog. */
 
 import { useEffect, useState, type ReactNode } from 'react'
-import { IconShareOutlineRegular } from '@hackdevcode/dsh-client-ui-primitives'
-import type { InjectFace, PropsLocale, PropsRuntime } from '@hackdevcode/dsh-client-ui-slots'
+import { IconShareOutlineRegular } from '@hackdevcode/dsh-client-ui-primitives/client'
+import type { InjectFace, PropsLocale, PropsRuntime } from '@hackdevcode/dsh-client-ui-slots/client'
 import type { SessionId } from '@hackdevcode/dsh-session/types'
 import type {} from '@hackdevcode/dsh-client-ui-conversation/client'
 import type {} from '@hackdevcode/dsh-client-ui-session/client'

@@ -1,7 +1,7 @@
 {
   "name": "@hackdevcode/dsh-client-ui-chat",
   "description": "Chat Conversation target, node definitions, renderers, and details surface",
-  "version": "0.2.2-rc.3",
+  "version": "0.2.3-alpha.3",
   "publishConfig": {
     "access": "public"
   },
@@ -92,11 +92,11 @@
     "@hackdevcode/dsh-subagent": "workspace:*",
     "@hackdevcode/dsh-token-meter": "workspace:*",
     "@hackdevcode/dsh-util-workspace-path": "workspace:*",
-    "@hackdevcode/dsh-tool-executor-ptc": "workspace:*",
+    "@hackdevcode/dsh-tool-registry-ptc": "workspace:*",
     "@hackdevcode/dsh-util-values": "workspace:*",
     "@tanstack/react-virtual": "3.14.10",
-    "react": "^18.2.0",
-    "react-dom": "^18.2.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
     "@hackdevcode/dsh-settings": "workspace:*",
     "@hackdevcode/dsh-client-product-analytics": "workspace:*",
     "@hackdevcode/dsh-client-ui-file-drag": "workspace:*",

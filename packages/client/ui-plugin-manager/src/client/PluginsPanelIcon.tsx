@@ -1,8 +1,8 @@
 /** The sidebar's Plugins entry icon; the sidebar owns the button, label, and selected state around it. */
 
 import type { ReactNode } from 'react'
-import { IconPluginPinwheelOutlineRegular } from '@hackdevcode/dsh-client-ui-primitives'
-import type { PropsRuntime } from '@hackdevcode/dsh-client-ui-slots'
+import { IconPluginPinwheelOutlineRegular } from '@hackdevcode/dsh-client-ui-primitives/client'
+import type { PropsRuntime } from '@hackdevcode/dsh-client-ui-slots/client'
 import type {} from '@hackdevcode/dsh-client-ui-sidebar/client'
 
 /**

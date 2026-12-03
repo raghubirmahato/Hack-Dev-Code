@@ -5,6 +5,7 @@ import LlmRuntime from '@hackdevcode/dsh-llm'
 import SessionStore, { type SessionId } from '@hackdevcode/dsh-session'
 import * as JsonlPersistence from '@hackdevcode/dsh-session-persistence-jsonl'
 import * as Official from '@hackdevcode/dsh-llm-deepseek-api-key'
+import DeepSeekAuth from '@hackdevcode/dsh-deepseek-auth'
 import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -25,12 +26,14 @@ it.skipIf(!enabled)('translates a small independent billed query with exact Flas
       { id: 'llm', name: '@hackdevcode/dsh-llm' },
       { id: 'sessions', name: '@hackdevcode/dsh-session' },
       { id: 'storage', name: '@hackdevcode/dsh-session-persistence-jsonl', config: { root: join(root, 'sessions'), compression: 'none' } },
+      { id: 'deepseek-auth', name: '@hackdevcode/dsh-deepseek-auth' },
       { id: 'official-live-owner', name: '@hackdevcode/dsh-llm-deepseek-api-key' },
       { id: 'translator', name: '@hackdevcode/dsh-experimental-translator', config: { deepseekMaxOutputTokens: 128 } },
     ]))
     const modules = new Map<string, unknown>([
       ['@hackdevcode/dsh-llm', LlmRuntime], ['@hackdevcode/dsh-session', SessionStore],
       ['@hackdevcode/dsh-session-persistence-jsonl', JsonlPersistence],
+      ['@hackdevcode/dsh-deepseek-auth', DeepSeekAuth],
       ['@hackdevcode/dsh-llm-deepseek-api-key', Official], ['@hackdevcode/dsh-experimental-translator', Translator],
     ])
     const ctx = await boot('paid-translation-live', configPath, [], (host) => {

@@ -1,7 +1,7 @@
 /** Real Loader composition preserves retrievable source text outside the bounded preview. */
 import { executeToolFixture } from '@hackdevcode/dsh-tool-testkit'
 
-import * as NativeToolExecutor from '@hackdevcode/dsh-tool-executor-native'
+import * as NativeToolRegistry from '@hackdevcode/dsh-tool-registry-native'
 import { mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
@@ -54,7 +54,7 @@ describe('session-reference real Loader composition', () => {
       ['@hackdevcode/dsh-working-directory', workingDirectoryPlugin],
       ['@hackdevcode/dsh-system-prompt', systemPromptPlugin],
       ['@hackdevcode/dsh-tools', toolsPlugin],
-      ['@hackdevcode/dsh-tool-executor-native', NativeToolExecutor],
+      ['@hackdevcode/dsh-tool-registry-native', NativeToolRegistry],
       ['@hackdevcode/dsh-fs-local', fsPlugin],
       ['@hackdevcode/dsh-tool-fs', toolFsPlugin],
       ['@hackdevcode/dsh-session-query-sqlite', queryPlugin],

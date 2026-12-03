@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
-import { contextMenuHook } from '@hackdevcode/dsh-client-test-runtime'
+import { contextMenuHook, responsiveHooks, themeHooks } from '@hackdevcode/dsh-client-test-runtime'
 import { createSnapshotStore } from '@hackdevcode/dsh-client-store'
-import type { GlobalStandardProps } from '@hackdevcode/dsh-client-ui-slots'
+import type { GlobalStandardProps } from '@hackdevcode/dsh-client-ui-slots/client'
 import { Context } from '@hackdevcode/cordis'
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -364,11 +364,13 @@ function panelProps(data: WorkflowRunChatData, sessions = listState(), openSessi
     useWorkspaces: selector => selector(panelWorkspace),
     ...allowAllAccess,
     useContextMenu: contextMenuHook(),
+    ...responsiveHooks(), ...themeHooks(),
     useTurnData: () => undefined,
     useDisclosure: () => { throw new Error('unused') },
     useGroupAction: () => { throw new Error('unused') },
     openFile: () => {},
     inspectCall: () => {},
+    inspectRequest: () => {},
     forkAt: () => {},
     loadImage: () => Promise.reject(new Error('not used')),
     openSession,

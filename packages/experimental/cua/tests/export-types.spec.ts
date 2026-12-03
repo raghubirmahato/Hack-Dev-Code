@@ -2,7 +2,8 @@
 import { expect, expectTypeOf, it } from 'vitest'
 import { Context } from '@hackdevcode/cordis'
 import * as Cua from '../src/index.ts'
-import type { CuaApi } from '@hackdevcode/dsh-cua/api'
+import type { CuaActionSchema, CuaApi, CuaSurface } from '@hackdevcode/dsh-cua/api'
+import type { JsonSchemaNode, ObjectJsonSchema } from '@hackdevcode/dsh-tools'
 import type { CuaApplicationState, CuaSystemPermissionState } from '@hackdevcode/dsh-cua/types'
 // @ts-expect-error Permission payloads are not part of the platform-provider root entry.
 import type { CuaSystemPermissionState as RemovedRoot } from '@hackdevcode/dsh-cua'
@@ -17,6 +18,13 @@ it('keeps application operations and the necessary Remote payload types availabl
   expectTypeOf<CuaApi>().toHaveProperty('getApp')
   expectTypeOf<CuaApplicationState>().toHaveProperty('allowedApps')
   expectTypeOf<[RemovedRoot, RemovedApi, RemovedTypes, RemovedGrant]>().toBeArray()
+})
+
+it('exposes action schemas as shared recursive JSON Schema types', () => {
+  expectTypeOf<CuaActionSchema>().toEqualTypeOf<ObjectJsonSchema>()
+  expectTypeOf<Awaited<ReturnType<CuaSurface['getActionSchema']>>>().toEqualTypeOf<ObjectJsonSchema>()
+  expectTypeOf<NonNullable<CuaActionSchema['properties']>[string]>().toEqualTypeOf<JsonSchemaNode>()
+  expectTypeOf<NonNullable<JsonSchemaNode['oneOf']>[number]>().toEqualTypeOf<JsonSchemaNode>()
 })
 
 it('requires process IDs only on macOS permission diagnostics', () => {

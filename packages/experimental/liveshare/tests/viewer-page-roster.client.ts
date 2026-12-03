@@ -30,6 +30,7 @@ import * as uiDeliverables from '@hackdevcode/dsh-client-ui-deliverables/client'
 import * as uiFileDrag from '@hackdevcode/dsh-client-ui-file-drag/client'
 import * as uiLayout from '@hackdevcode/dsh-client-ui-layout/client'
 import * as uiRenderer from '@hackdevcode/dsh-client-ui-renderer/client'
+import * as uiResponsive from '@hackdevcode/dsh-client-ui-responsive/client'
 import * as uiSession from '@hackdevcode/dsh-client-ui-session/client'
 import * as uiSessionStatus from '@hackdevcode/dsh-client-ui-session-status/client'
 import * as uiSettings from '@hackdevcode/dsh-client-ui-settings/client'
@@ -70,6 +71,7 @@ export const VIEWER_PAGE_ROSTER: readonly ViewerPageRosterRow[] = [
   { id: '@hackdevcode/dsh-client-ui-theme', exports: uiTheme },
   { id: '@hackdevcode/dsh-client-ui-settings', exports: uiSettings },
   { id: '@hackdevcode/dsh-client-ui-layout', exports: uiLayout },
+  { id: '@hackdevcode/dsh-client-ui-responsive', exports: uiResponsive },
   { id: '@hackdevcode/dsh-client-ui-session', exports: uiSession },
   { id: '@hackdevcode/dsh-client-ui-session-status', exports: uiSessionStatus },
   { id: '@hackdevcode/dsh-client-ui-sidebar', exports: uiSidebar },

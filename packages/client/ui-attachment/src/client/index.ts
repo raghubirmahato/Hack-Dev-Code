@@ -1,7 +1,7 @@
 import type {} from '@hackdevcode/dsh-client-ui-context-menu/client'
 /** Browser attachment plugin: composer entries and independently replaceable image galleries. */
 import type { Context as ClientContext } from '@hackdevcode/cordis'
-import type { SlotFactoryMap } from '@hackdevcode/dsh-client-ui-slots'
+import type { SlotFactoryMap } from '@hackdevcode/dsh-client-ui-slots/client'
 import type {} from '@hackdevcode/dsh-client-ui-chat/client'
 import type {} from '@hackdevcode/dsh-client-ui-conversation/client'
 import type {} from '@hackdevcode/dsh-client-ui-renderer/client'

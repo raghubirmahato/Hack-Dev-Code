@@ -22,7 +22,7 @@ import { SlotRegistry } from '@hackdevcode/dsh-client-ui-renderer/client'
 import { InputTriggerService } from '@hackdevcode/dsh-client-ui-input-trigger/client'
 import { RemoteError, TestRemote, TestSessions } from '@hackdevcode/dsh-client-test-runtime'
 import type { SessionFixture } from '@hackdevcode/dsh-client-test-runtime'
-import type { InjectParams } from '@hackdevcode/dsh-client-ui-slots'
+import type { InjectParams } from '@hackdevcode/dsh-client-ui-slots/client'
 import type { RemoteFailure } from '@hackdevcode/dsh-api-remotes/client'
 import type { ClientSessionContext, InputTriggerSource } from '@hackdevcode/dsh-client-ui-input-trigger/client'
 import { apply, inject } from '../src/client/index.ts'
@@ -170,7 +170,7 @@ describe('apply', () => {
           'row.failed': 'スキルの読み込みに失敗しました',
           'row.stopped': 'スキルの読み込みが停止しました',
           'row.instructions': '手順',
-          'row.inspect': '詳細を確認',
+          'row.inspect': '検査',
           'menu.userOnly': 'ユーザー専用',
         },
       },

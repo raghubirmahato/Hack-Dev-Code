@@ -13,8 +13,8 @@ import * as FsPolicy from '@hackdevcode/dsh-fs-observation-policy'
 import type { ToolCallId } from '@hackdevcode/dsh-llm'
 import SystemPrompt from '@hackdevcode/dsh-system-prompt'
 import ToolRuntime from '@hackdevcode/dsh-tools'
-import * as NativeToolExecutor from '@hackdevcode/dsh-tool-executor-native'
-import * as PtcToolExecutor from '@hackdevcode/dsh-tool-executor-ptc'
+import * as NativeToolRegistry from '@hackdevcode/dsh-tool-registry-native'
+import * as PtcToolRegistry from '@hackdevcode/dsh-tool-registry-ptc'
 import type { ToolExecution, ToolExecutionToken } from '@hackdevcode/dsh-tools'
 import SessionProjectionRegistry from '@hackdevcode/dsh-session-projection'
 import SandboxPolicyService from '@hackdevcode/dsh-sandbox-policy'
@@ -43,11 +43,11 @@ export async function setup(options: { policy?: boolean; mode?: SandboxMode; pro
   onTestFinished(() => ctx.fiber.dispose())
   onTestFinished(() => { vi.restoreAllMocks() })
   provideWorkingDirectoryFixture(ctx, workspace)
+  await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt)
   await ctx.plugin(ToolRuntime)
-  await ctx.plugin((options.toolMode ?? 'native') === 'ptc' ? PtcToolExecutor : NativeToolExecutor)
+  await ctx.plugin((options.toolMode ?? 'native') === 'ptc' ? PtcToolRegistry : NativeToolRegistry)
   if (options.mode !== undefined) {
-    await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SandboxPolicyService, { mode: options.mode })
     await ctx.plugin(SandboxedFileSystem, { cwd: providerRoot })
   } else await ctx.plugin(options.provider ?? LocalFileSystem, { cwd: providerRoot })

@@ -7,8 +7,8 @@ import {
   IconTrashOutlineRegular,
   Switch,
   Tooltip,
-} from '@hackdevcode/dsh-client-ui-primitives'
-import type { InjectFace, PropsLocale, PropsRuntime } from '@hackdevcode/dsh-client-ui-slots'
+} from '@hackdevcode/dsh-client-ui-primitives/client'
+import type { InjectFace, PropsLocale, PropsRuntime } from '@hackdevcode/dsh-client-ui-slots/client'
 import type { ObservableSnapshot, PropsStore } from '@hackdevcode/dsh-client-store'
 import type { ConfigFormSnapshot } from '@hackdevcode/dsh-client-ui-settings/client'
 import type { Config } from '../config.ts'
@@ -191,6 +191,7 @@ export function Settings({ useSettings, useLocale, useStore, actions, save, t }:
                   }}
                 >
                   <option value="ui">{t('followAppLanguage')}</option>
+                  <option value="chat">{t('followChatLanguage')}</option>
                   {outputLanguages.map(language => (
                     <option key={language} value={language}>
                       {languageText[language].label}

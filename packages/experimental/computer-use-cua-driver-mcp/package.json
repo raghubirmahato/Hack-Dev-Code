@@ -1,7 +1,7 @@
 {
   "name": "@hackdevcode/dsh-experimental-computer-use-cua-driver-mcp",
   "description": "Experimental computer use through an installed Cua Driver MCP executable",
-  "version": "0.2.2-rc.3",
+  "version": "0.2.3-alpha.3",
   "publishConfig": {
     "access": "public"
   },
@@ -46,7 +46,7 @@
     "@hackdevcode/cordis-plugin-include": "workspace:~",
     "@hackdevcode/dsh-computer-use": "workspace:*",
     "@hackdevcode/dsh-system-prompt": "workspace:*",
-    "@hackdevcode/dsh-tool-executor-native": "workspace:*",
+    "@hackdevcode/dsh-tool-registry-native": "workspace:*",
     "@hackdevcode/dsh-tool-testkit": "workspace:*",
     "@hackdevcode/dsh-tools": "workspace:*",
     "@hackdevcode/dsh-llm": "workspace:*",

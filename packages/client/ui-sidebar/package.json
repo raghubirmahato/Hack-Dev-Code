@@ -1,7 +1,7 @@
 {
   "name": "@hackdevcode/dsh-client-ui-sidebar",
   "description": "Sidebar plugin: session multi-level tree, search, grouping, state dots",
-  "version": "0.2.2-rc.3",
+  "version": "0.2.3-alpha.3",
   "publishConfig": {
     "access": "public"
   },
@@ -60,7 +60,7 @@
     "@hackdevcode/dsh-client-ui-session": "workspace:*",
     "@hackdevcode/dsh-client-ui-workspace": "workspace:*",
     "@hackdevcode/cordis": "workspace:~",
-    "react": "^18.2.0",
+    "react": "^19.3.1",
     "clsx": "^2.0.0",
     "@hackdevcode/dsh-client-shortcuts": "workspace:*",
     "@hackdevcode/dsh-client-product-analytics": "workspace:*"

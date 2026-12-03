@@ -2,7 +2,7 @@ import { executeToolFixture } from '@hackdevcode/dsh-tool-testkit'
 // Proves `allowParallelInProgress` is real configurability and not a constant:
 // the flag is set in a cordis.yml booted through the real Loader, and both faces
 // it controls — the model-facing description and the accepted input — follow it.
-import * as NativeToolExecutor from '@hackdevcode/dsh-tool-executor-native'
+import * as NativeToolRegistry from '@hackdevcode/dsh-tool-registry-native'
 import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -15,10 +15,12 @@ import { brandString } from '@hackdevcode/dsh-brand'
 import type { ToolCallId } from '@hackdevcode/dsh-llm/types'
 import { Session, type SessionId } from '@hackdevcode/dsh-session'
 import AgentRegistry from '@hackdevcode/dsh-agent'
+import { agentEvents } from '@hackdevcode/dsh-agent'
 import type { Agent } from '@hackdevcode/dsh-agent'
 import SystemPrompt from '@hackdevcode/dsh-system-prompt'
 import ToolRuntime from '@hackdevcode/dsh-tools'
 import SessionProjectionRegistry from '@hackdevcode/dsh-session-projection'
+import { createAssistantMessage } from '@hackdevcode/dsh-llm'
 import * as ToolTodo from '@hackdevcode/dsh-tool-todo'
 import { unsupportedModel, unsupportedInbox } from '@hackdevcode/dsh-agent-loop-testkit'
 
@@ -64,7 +66,7 @@ async function boot(configLines: readonly string[]): Promise<Context> {
     "- name: '@hackdevcode/dsh-agent'",
     "- name: '@hackdevcode/dsh-system-prompt'",
     "- name: '@hackdevcode/dsh-tools'",
-    "- name: '@hackdevcode/dsh-tool-executor-native'",
+    "- name: '@hackdevcode/dsh-tool-registry-native'",
     "- name: '@hackdevcode/dsh-session-projection'",
     "- name: '@hackdevcode/dsh-tool-todo'",
     ...configLines.length > 0 ? ['  config:', ...configLines] : [],
@@ -80,7 +82,7 @@ async function boot(configLines: readonly string[]): Promise<Context> {
     ['@hackdevcode/dsh-agent', AgentRegistry],
     ['@hackdevcode/dsh-system-prompt', SystemPrompt],
     ['@hackdevcode/dsh-tools', ToolRuntime],
-    ['@hackdevcode/dsh-tool-executor-native', NativeToolExecutor],
+    ['@hackdevcode/dsh-tool-registry-native', NativeToolRegistry],
     ['@hackdevcode/dsh-session-projection', SessionProjectionRegistry],
     ['@hackdevcode/dsh-tool-todo', ToolTodo],
   ])
@@ -105,7 +107,7 @@ const PARALLEL_TODOS = [
 describe('tool-todo real Loader composition through cordis.yml', () => {
   it('allowParallelInProgress: false narrows the description and rejects a parallel write', async () => {
     const ctx = await boot(['    allowParallelInProgress: false'])
-    const description = ctx.tools.schemas().find(s => s.name === 'todo_write')?.description ?? ''
+    const description = ctx.tools.getAll().find(s => s.name === 'todo_write')?.description ?? ''
     expect(description).toContain('keep exactly one todo `in_progress`')
     expect(description).not.toContain('several only')
 
@@ -125,7 +127,7 @@ describe('tool-todo real Loader composition through cordis.yml', () => {
 
   it('allowParallelInProgress: true permits a parallel write end to end', async () => {
     const ctx = await boot(['    allowParallelInProgress: true'])
-    const description = ctx.tools.schemas().find(s => s.name === 'todo_write')?.description ?? ''
+    const description = ctx.tools.getAll().find(s => s.name === 'todo_write')?.description ?? ''
     expect(description).toContain('several only when work runs in parallel')
 
     const owner = await agent(ctx)
@@ -147,5 +149,50 @@ describe('tool-todo real Loader composition through cordis.yml', () => {
     // The policy is self-contained, so misconfiguration fails at load: the
     // entry's apply rejects and boot never reaches a running tool.
     await expect(boot(configLines)).rejects.toThrow(failure)
+  }, 30_000)
+
+  it('activates stale-list reminders when reminder.enabled is true', async () => {
+    const ctx = await boot([
+      '    allowParallelInProgress: true',
+      '    reminder:',
+      '      enabled: true',
+      '      intervalSteps: 1',
+    ])
+    const owner = await agent(ctx)
+    owner.session.append('todo/write', { todos: [{ content: 'Follow up', status: 'in_progress' }] })
+    owner.session.append('assistant/message', {
+      turn: 1,
+      step: 1,
+      message: createAssistantMessage({
+        content: [{ type: 'text', text: 'working' }],
+        source: { provider: 'mock', model: 'mock' },
+      }),
+      stream: [],
+    }, { surfaceOp: 'append' })
+
+    const decision = await agentEvents(ctx, owner).waterfall(
+      'agent/pre-step',
+      {
+        modelSelection: { provider: 'mock', model: 'mock' },
+        messages: [],
+        turn: 1,
+        step: 2,
+        signal: new AbortController().signal,
+      },
+      () => Promise.resolve({ kind: 'enter' as const, messages: [] }),
+    )
+    expect(decision.kind).toBe('enter')
+    if (decision.kind !== 'enter') throw new Error('expected an entered step')
+    expect(decision.messages).toHaveLength(1)
+    expect(decision.messages[0]?.source.kind).toBe('todo-reminder')
+  }, 30_000)
+
+  it('rejects a zero reminder interval when loading tool-todo', async () => {
+    await expect(boot([
+      '    allowParallelInProgress: true',
+      '    reminder:',
+      '      enabled: true',
+      '      intervalSteps: 0',
+    ])).rejects.toThrow('$.reminder.intervalSteps')
   }, 30_000)
 })

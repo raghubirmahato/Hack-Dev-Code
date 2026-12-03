@@ -19,6 +19,7 @@ import { credentialRef } from '@hackdevcode/dsh-credentials'
 import { LocalCredentialProvider } from '@hackdevcode/dsh-credentials-local'
 import { liveConfig } from '../../../settings/settings/tests/live-config.ts'
 import * as LlmDeepSeek from '@hackdevcode/dsh-llm-deepseek-api-key'
+import DeepSeekAuth from '@hackdevcode/dsh-deepseek-auth'
 import type { ContextFormed } from '@hackdevcode/dsh-llm'
 import { assemble } from './assemble.ts'
 import { closeMockServers, mockServer, textEvents } from './mock-server.ts'
@@ -130,6 +131,7 @@ async function boot(dir: string, config: object): Promise<Harness> {
   await ctx.plugin(LlmRuntime)
   await ctx.plugin(StaticAttachmentStore)
   await ctx.plugin(LocalCredentialProvider, { path: join(dir, '.credentials.yaml'), watch: false })
+  await ctx.plugin(DeepSeekAuth)
   configurations.set(ctx, await liveConfig(ctx, LlmDeepSeek, config))
   return { ctx }
 }
@@ -272,7 +274,7 @@ describe('request-level dynamic configuration', () => {
       maxDelayMs: 100,
       jitterRatio: 0.2,
     })
-    expect(ctx.llm.listProviders()).toEqual([{ id: 'deepseek-official', name: 'DeepSeek' }])
+    expect(ctx.llm.listProviders()).toEqual([{ id: 'deepseek-official', name: 'DeepSeek API' }])
     expect(observed).toEqual([['deepseek-official']])
   })
 

@@ -1,7 +1,7 @@
 {
   "name": "@hackdevcode/dsh-client-ui-model-selection",
   "description": "Model selection over the shared model catalog, Session projection, and session.selectModel",
-  "version": "0.2.2-rc.3",
+  "version": "0.2.3-alpha.3",
   "publishConfig": {
     "access": "public"
   },
@@ -32,7 +32,8 @@
         "@hackdevcode/dsh-api-session-controller",
         "@hackdevcode/dsh-client-locale",
         "@hackdevcode/dsh-client-ui-commands",
-        "@hackdevcode/dsh-api-remotes"
+        "@hackdevcode/dsh-api-remotes",
+        "@hackdevcode/dsh-client-ui-responsive"
       ],
       "platform": "web"
     }
@@ -59,16 +60,18 @@
     "@hackdevcode/dsh-client-ui-slots": "workspace:*",
     "@hackdevcode/dsh-typert-protocol": "workspace:*",
     "@hackdevcode/cordis": "workspace:~",
-    "react": "^18.2.0",
-    "react-dom": "^18.2.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
     "@hackdevcode/dsh-client-store": "workspace:*",
     "@hackdevcode/dsh-session": "workspace:*",
+    "@hackdevcode/dsh-subagent": "workspace:*",
     "@hackdevcode/dsh-util-values": "workspace:*",
     "@hackdevcode/dsh-client-ui-renderer": "workspace:*",
     "@hackdevcode/dsh-client-ui-session": "workspace:*",
     "clsx": "^2.1.1",
     "@hackdevcode/dsh-client-product-analytics": "workspace:*",
-    "@hackdevcode/dsh-util-text-search": "workspace:*"
+    "@hackdevcode/dsh-util-text-search": "workspace:*",
+    "@hackdevcode/dsh-client-ui-responsive": "workspace:*"
   },
   "files": [
     "locale/*.json",

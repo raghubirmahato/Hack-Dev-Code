@@ -3,10 +3,10 @@
 import ShortcutsService from '../../shortcuts/src/client/index.ts'
 import { createSnapshotStore } from '@hackdevcode/dsh-client-store'
 import { Context, type Fiber } from '@hackdevcode/cordis'
-import { stubConfigForm } from '@hackdevcode/dsh-client-test-runtime'
+import { stubConfigForm, syncedConfig } from '@hackdevcode/dsh-client-test-runtime'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { SlotRegistry } from '@hackdevcode/dsh-client-ui-renderer/client'
-import type { HostObservable, SlotRendererHost } from '@hackdevcode/dsh-client-ui-slots'
+import type { HostObservable, SlotRendererHost } from '@hackdevcode/dsh-client-ui-slots/client'
 import { LocaleRuntime } from '@hackdevcode/dsh-client-locale/client'
 import { apply as themeApply, inject as themeInject, ThemeRuntime } from '@hackdevcode/dsh-client-ui-theme/client'
 import { apply, inject, LayoutController } from '@hackdevcode/dsh-client-ui-layout/client'
@@ -58,7 +58,7 @@ async function bench() {
   if (ctx === undefined) throw new Error('the fixture owner did not activate')
   const slotsFiber = ctx.plugin(SlotRegistry)
   ctx.provide('locale', new LocaleRuntime(ctx))
-  await ctx.plugin(ShortcutsService).await()
+  await ctx.plugin(ShortcutsService, syncedConfig({})).await()
   // ui-theme's Appearance row binds a durable scope through these two.
   ctx.provide('remote', { $on: () => () => {} } as never)
   ctx.provide('configForms', { developerTools: { enabled: createSnapshotStore(true) }, get: () => stubConfigForm().scope } as never)
@@ -68,7 +68,7 @@ async function bench() {
   let host: SlotRendererHost | undefined
   slots.install({ renderRoot: (value) => { host = value; return null } })
   const rendererHost = (): SlotRendererHost => {
-    slots.renderSlot('root', {})
+    void slots.renderSlot('root', {})
     if (host === undefined) throw new Error('the root renderer did not receive its host')
     return host
   }

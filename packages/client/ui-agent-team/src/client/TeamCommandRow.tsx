@@ -1,7 +1,7 @@
 /** Read-only historical /team failures and fallback output. */
 import { useState } from 'react'
-import { DisclosureRow, IconUsersOutlineRegular, TextShimmer } from '@hackdevcode/dsh-client-ui-primitives'
-import type { PropsLocale, PropsRuntime } from '@hackdevcode/dsh-client-ui-slots'
+import { DisclosureRow, IconUsersOutlineRegular, TextShimmer } from '@hackdevcode/dsh-client-ui-primitives/client'
+import type { PropsLocale, PropsRuntime } from '@hackdevcode/dsh-client-ui-slots/client'
 import type {} from '@hackdevcode/dsh-client-ui-chat/client'
 import { assertNever } from '@hackdevcode/dsh-util-values'
 import type { NS } from './locales.ts'

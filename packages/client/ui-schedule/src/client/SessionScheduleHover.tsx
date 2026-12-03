@@ -8,8 +8,8 @@
  */
 
 import { useState } from 'react'
-import { IconClockOutlineRegular } from '@hackdevcode/dsh-client-ui-primitives'
-import type { InjectFace, PropsLocale, PropsRuntime } from '@hackdevcode/dsh-client-ui-slots'
+import { IconClockOutlineRegular } from '@hackdevcode/dsh-client-ui-primitives/client'
+import type { InjectFace, PropsLocale, PropsRuntime } from '@hackdevcode/dsh-client-ui-slots/client'
 import type {} from '@hackdevcode/dsh-client-ui-workspace/client'
 import { formatScheduleFrequency, nextRunParts, orderScheduleRecords, taskName } from './schedule-format.ts'
 import { taskNextRunAt } from './task-record.ts'

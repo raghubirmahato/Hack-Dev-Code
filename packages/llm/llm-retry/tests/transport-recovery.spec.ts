@@ -12,6 +12,7 @@ import { startMockLlmServer } from '@hackdevcode/dsh-llm-mock-server'
 import type { SessionId } from '@hackdevcode/dsh-session'
 import type { SessionEvent } from '@hackdevcode/dsh-session'
 import * as Retry from '../src/index.ts'
+import DeepSeekAuth from '@hackdevcode/dsh-deepseek-auth'
 import { brandString } from '@hackdevcode/dsh-brand'
 
 let context: Context | undefined
@@ -54,6 +55,7 @@ async function harness(
   vi.stubEnv('DEEPSEEK_API_KEY', 'mock-key')
   const ctx = new Context()
   await mountAgentLoopTestDependencies(ctx)
+  await ctx.plugin(DeepSeekAuth)
   await ctx.plugin(LlmDeepSeek, {
     baseURL,
     streamIdleTimeoutMs: options.streamIdleTimeoutMs ?? 1_000,

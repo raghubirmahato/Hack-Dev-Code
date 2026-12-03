@@ -8,6 +8,7 @@ import z from '@hackdevcode/schemastery'
 import { z as zod } from 'zod'
 import type { ZodType } from 'zod'
 import type { Branded } from '@hackdevcode/dsh-brand'
+import { extractTextContent } from '@hackdevcode/dsh-llm/message'
 import { isAgentLoopRequest } from '@hackdevcode/dsh-llm'
 import type { GenerateOptions } from '@hackdevcode/dsh-llm'
 import { assertNever, deepFreeze } from '@hackdevcode/dsh-util-values'
@@ -137,10 +138,7 @@ export interface SessionTitleProvider {
 function sessionTitleUserMessageOf(event: SessionEvent): SessionTitleUserMessage | undefined {
   if (event.type !== 'user/message' || event.data.source.kind !== 'user') return undefined
   const content = event.data.content
-  const text = content
-    .filter((block): block is Extract<(typeof content)[number], { type: 'text' }> => block.type === 'text')
-    .map(block => block.text)
-    .join('\n')
+  const text = extractTextContent(content, { separator: '\n' })
   if (normalizeSessionTitle(text, Number.MAX_SAFE_INTEGER).length === 0) return undefined
   return { seq: event.seq, text }
 }

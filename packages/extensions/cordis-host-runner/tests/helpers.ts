@@ -1,5 +1,6 @@
+import SessionProjectionRegistry from '@hackdevcode/dsh-session-projection'
 import { executeToolFixture } from '@hackdevcode/dsh-tool-testkit'
-import * as NativeToolExecutor from '@hackdevcode/dsh-tool-executor-native'
+import * as NativeToolRegistry from '@hackdevcode/dsh-tool-registry-native'
 import { Context } from '@hackdevcode/cordis'
 import Timer from '@hackdevcode/cordis-plugin-timer'
 import { brandString } from '@hackdevcode/dsh-brand'
@@ -57,9 +58,10 @@ interface Harness {
 export async function setup(config?: Config): Promise<Harness> {
   const ctx = new Context()
   await ctx.plugin(Timer)
+  await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt)
   await ctx.plugin(ToolRegistry)
-  await ctx.plugin(NativeToolExecutor)
+  await ctx.plugin(NativeToolRegistry)
   const gateway: Gateway = { events: [] }
   ctx.on('cordis/request-run', (request) => {
     gateway.events.push(['cordis/request-run', request])

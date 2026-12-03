@@ -1,7 +1,7 @@
 /** Account-owned take-over of the frame-wide quota notice for account balances. */
 import { useEffect, useRef, useState } from 'react'
-import { Button, Modal, Toast, IconWarningOutlineRegular } from '@hackdevcode/dsh-client-ui-primitives'
-import type { InjectFace, HostObservable, PropsLocale, PropsRuntime } from '@hackdevcode/dsh-client-ui-slots'
+import { Button, Modal, Toast, IconWarningOutlineRegular } from '@hackdevcode/dsh-client-ui-primitives/client'
+import type { InjectFace, HostObservable, PropsLocale, PropsRuntime } from '@hackdevcode/dsh-client-ui-slots/client'
 import type { QuotaNoticeOwnerProps } from '@hackdevcode/dsh-client-ui-chat/client'
 import type { AccountSnapshot } from './AccountSection.tsx'
 import type { PlatformPageClaim, PlatformPages } from './platform-pages.ts'

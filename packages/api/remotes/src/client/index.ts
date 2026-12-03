@@ -19,7 +19,10 @@ import pluginManagerRemote from '@hackdevcode/dsh-plugin-manager/remote'
 import mcpManagerRemote from '@hackdevcode/dsh-mcp-manager/remote'
 import toolResultsRemote from '@hackdevcode/dsh-client-ui-trajectory/remote'
 import pluginRegistryProbeRemote from '@hackdevcode/dsh-client-ui-plugin-manager/remote'
+import connectorAccountsRemote from '@hackdevcode/dsh-client-ui-connector-account/remote'
 import pluginMarketRemote from '@hackdevcode/dsh-plugin-market/remote'
+import actionCardsRemote from '@hackdevcode/dsh-action-cards/remote'
+import pluginRecommendationsRemote from '@hackdevcode/dsh-plugin-recommendations/remote'
 import pluginInventoryRemote from '@hackdevcode/dsh-host-plugin-inventory/remote'
 import messageFeedbackRemote from '@hackdevcode/dsh-message-feedback/remote'
 import permissionPresetsRemote from '@hackdevcode/dsh-permission-presets/remote'
@@ -50,8 +53,11 @@ export type { McpManagedServerStatus, McpManagedServerView } from '@hackdevcode/
 export type {} from '@hackdevcode/dsh-plugin-manager/remote'
 export type {} from '@hackdevcode/dsh-mcp-manager/remote'
 export type {} from '@hackdevcode/dsh-client-ui-plugin-manager/remote'
+export type {} from '@hackdevcode/dsh-client-ui-connector-account/remote'
 export type {} from '@hackdevcode/dsh-client-ui-trajectory/remote'
 export type {} from '@hackdevcode/dsh-plugin-market/remote'
+export type {} from '@hackdevcode/dsh-action-cards/remote'
+export type {} from '@hackdevcode/dsh-plugin-recommendations/remote'
 export type {
   MarketCompatibility, MarketIndexSummary, MarketInstallation, MarketInstallationStatus, MarketListingEntry, MarketListingVersion,
   MarketQuery, MarketSearchResult, MarketSort, PluginDetail, PluginDetailDocumentId, PluginDetailOrigin,
@@ -202,12 +208,13 @@ export async function apply(ctx: Context): Promise<() => Promise<void>> {
       productAnalyticsRemote, agentPresetsRemote, commandsRemote, agentTeamsRemote, settingsControllerRemote, accountRemote,
       goalsRemote, llmRemote, dynamicRemote, scheduleRemote,
       pluginInventoryRemote, pluginManagerRemote, mcpManagerRemote, pluginMarketRemote, pluginRegistryProbeRemote,
+      connectorAccountsRemote,
       toolResultsRemote,
       messageFeedbackRemote, sessionFeedbackRemote,
       fileUploadsRemote, sessionReferencesRemote,
       permissionPresetsRemote, subagentsRemote, sessionRemote, sessionStatusRemote, jobRemote,
       workspaceRemote, workspaceFilesRemote, terminalRemote,
-      officeKitRemote, userQuestionsRemote, webRemote,
+      officeKitRemote, userQuestionsRemote, webRemote, actionCardsRemote, pluginRecommendationsRemote,
     ]) {
       disposers.push(await ctx.remote.$mount(contribution))
     }

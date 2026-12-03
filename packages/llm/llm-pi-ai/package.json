@@ -1,7 +1,7 @@
 {
   "name": "@hackdevcode/dsh-llm-pi-ai",
   "description": "pi-ai-backed DeepSeek adapter for the Hack Dev Code LLM seam (design-verification twin of dsh-llm-deepseek)",
-  "version": "0.2.2-rc.3",
+  "version": "0.2.3-alpha.3",
   "publishConfig": {
     "access": "public"
   },
@@ -18,13 +18,20 @@
       "types": "./lib/types/index.d.ts",
       "default": "./lib/index.js"
     },
+    "./provider": {
+      "types": "./lib/types/provider-row.d.ts",
+      "default": "./lib/provider-row.js"
+    },
     "./src/*": "./src/*",
     "./package.json": "./package.json",
-    "./locale/*.json": "./locale/*.json"
+    "./locale/*.json": "./locale/*.json",
+    "./provider/locale/*.json": "./locale/provider/*.json"
   },
   "files": [
     "locale/*.json",
+    "locale/provider/*.json",
     "lib/index.js",
+    "lib/provider-row.js",
     "lib/types/**/*.d.ts",
     "lib/types/**/*.d.ts.map",
     "lib/**/*.js.map",
@@ -52,6 +59,7 @@
     "@hackdevcode/cordis": "workspace:~",
     "@hackdevcode/cordis-plugin-loader": "workspace:~",
     "@hackdevcode/dsh-agent-loop-testkit": "workspace:*",
+    "@hackdevcode/dsh-app-boot": "workspace:*",
     "@hackdevcode/dsh-attachment": "workspace:*",
     "@hackdevcode/dsh-authorization": "workspace:*",
     "@hackdevcode/dsh-credentials": "workspace:*",
@@ -65,7 +73,9 @@
     "@hackdevcode/dsh-settings": "workspace:*",
     "@hackdevcode/dsh-timeout": "workspace:*",
     "@hackdevcode/dsh-tool-testkit": "workspace:*",
-    "@hackdevcode/dsh-tools": "workspace:*"
+    "@hackdevcode/dsh-tools": "workspace:*",
+    "@hackdevcode/dsh-deepseek-auth": "workspace:*",
+    "@hackdevcode/dsh-llm-retry": "workspace:*"
   },
   "peerDependenciesMeta": {
     "@hackdevcode/cordis-plugin-loader": {

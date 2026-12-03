@@ -1,8 +1,7 @@
 /** Injected terminal commands and keyed observable state. */
 import type { WebTerminalId } from '@hackdevcode/dsh-api-terminal-controller/types'
 import type { TerminalView, TerminalViewState } from '@hackdevcode/dsh-api-terminal-controller/client'
-import type { HostObservable } from '@hackdevcode/dsh-client-ui-slots'
-import type { ThemeSnapshot } from '@hackdevcode/dsh-client-ui-theme/client'
+import type { HostObservable } from '@hackdevcode/dsh-client-ui-slots/client'
 
 /** The terminal's React-free model is resolved by sidebar occurrence. */
 export interface TerminalInjected {
@@ -11,11 +10,6 @@ export interface TerminalInjected {
   readonly keyedHooks: { readonly terminal: (key: string) => HostObservable<TerminalViewState> }
 }
 
-
-/** The terminal screen follows the resolved application theme through a framework hook. */
-export interface TerminalBodyInjected extends TerminalInjected {
-  readonly hooks: { readonly theme: HostObservable<ThemeSnapshot> }
-}
 
 declare module '@hackdevcode/dsh-client-ui-sidebar-right/client' {
   interface SidebarRightTabParamsMap {

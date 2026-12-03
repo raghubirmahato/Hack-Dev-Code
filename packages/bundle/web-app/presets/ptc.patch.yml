@@ -26,9 +26,6 @@
             disabled: !!js process.platform !== 'win32'
           - id: tool-fs
             name: '@hackdevcode/dsh-tool-fs'
-            config:
-              # Set true to add the apply_patch tool beside edit.
-              applyPatch: false
           - id: tool-fs-search
             name: '@hackdevcode/dsh-tool-fs-search'
             config:
@@ -39,6 +36,9 @@
             name: '@hackdevcode/dsh-tool-schedule'
           - id: skill-filesystem
             name: '@hackdevcode/dsh-skill-filesystem'
+            config:
+              customSkillDirs:
+                - !!js process.getBuiltinModule('node:path').join(process.getBuiltinModule('node:path').dirname(process.getBuiltinModule('node:module').createRequire(baseUrl).resolve('@hackdevcode/dsh-agent-preset/package.json')), 'skills')
           - id: tool-skill
             name: '@hackdevcode/dsh-tool-skill'
           - id: command-goal
@@ -124,15 +124,15 @@
             config:
               fetch: true
               searchTimeoutMs: 60000
-          - id: tool-executor-ptc
-            name: '@hackdevcode/dsh-tool-executor-ptc'
+          - id: tool-registry-ptc
+            name: '@hackdevcode/dsh-tool-registry-ptc'
           - id: present
             name: '@hackdevcode/dsh-tool-present'
-          - id: tool-office
-            name: '@hackdevcode/dsh-tool-office'
+          - id: tool-document
+            name: '@hackdevcode/dsh-tool-document'
           - id: tool-plugin-manager
             name: '@hackdevcode/dsh-plugin-manager/tools'
-            disabled: true
+            disabled: !!js "!ctx.get('profileContext')"
           - id: tool-plugin-market
             name: '@hackdevcode/dsh-plugin-market/tools'
             disabled: true

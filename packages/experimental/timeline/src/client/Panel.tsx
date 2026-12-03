@@ -1,6 +1,6 @@
 import { useId, useLayoutEffect, useRef } from 'react'
 import type { ReactNode } from 'react'
-import type { InjectFace, PropsLocale, PropsRuntime } from '@hackdevcode/dsh-client-ui-slots'
+import type { InjectFace, PropsLocale, PropsRuntime } from '@hackdevcode/dsh-client-ui-slots/client'
 import type { PropsStore, ObservableSnapshot } from '@hackdevcode/dsh-client-store'
 import type { ConfigFormSnapshot } from '@hackdevcode/dsh-client-ui-settings/client'
 import type { Config } from '../config.ts'

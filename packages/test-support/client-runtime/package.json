@@ -1,7 +1,7 @@
 {
   "name": "@hackdevcode/dsh-client-test-runtime",
   "description": "Browser test runtimes: a jsdom slot bench with test-owned Session and Workspace doubles, and a whole-client tier that boots the web roster through the production bootClient over an endpoint-named Remote mock",
-  "version": "0.2.2-rc.3",
+  "version": "0.2.3-alpha.3",
   "publishConfig": {
     "access": "public"
   },
@@ -51,8 +51,8 @@
     "@hackdevcode/dsh-session": "workspace:*",
     "@hackdevcode/dsh-subagent": "workspace:*",
     "@hackdevcode/dsh-typert-protocol": "workspace:*",
-    "react": "^18.2.0",
-    "react-dom": "^18.2.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
     "@hackdevcode/dsh-client-ui-context-menu": "workspace:*"
   },
   "devDependencies": {
@@ -76,10 +76,12 @@
     "@hackdevcode/dsh-client-ui-conversation": "workspace:*",
     "@hackdevcode/dsh-client-ui-layout": "workspace:*",
     "@hackdevcode/dsh-client-ui-renderer": "workspace:*",
+    "@hackdevcode/dsh-client-ui-responsive": "workspace:*",
     "@hackdevcode/dsh-client-ui-session": "workspace:*",
     "@hackdevcode/dsh-client-ui-session-status": "workspace:*",
     "@hackdevcode/dsh-client-ui-settings": "workspace:*",
     "@hackdevcode/dsh-client-ui-slots": "workspace:*",
+    "@hackdevcode/dsh-client-ui-theme": "workspace:*",
     "@hackdevcode/dsh-client-ui-workspace": "workspace:*",
     "@hackdevcode/dsh-client-web": "workspace:*",
     "@hackdevcode/dsh-remote-mock": "workspace:*",
@@ -88,9 +90,10 @@
     "@hackdevcode/dsh-subagent": "workspace:*",
     "@hackdevcode/dsh-typert-protocol": "workspace:*",
     "@hackdevcode/dsh-web-app": "workspace:*",
-    "react": "^18.2.0",
-    "react-dom": "^18.2.0",
-    "@hackdevcode/dsh-client-ui-context-menu": "workspace:*"
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "@hackdevcode/dsh-client-ui-context-menu": "workspace:*",
+    "@hackdevcode/dsh-client-config": "workspace:*"
   },
   "files": [
     "lib/index.js",

@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act, cleanup, render } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import type { HostObservable } from '@hackdevcode/dsh-client-ui-slots'
+import type { HostObservable } from '@hackdevcode/dsh-client-ui-slots/client'
 import type { ScheduleId, ScheduleCatalogEntry as ScheduleCatalogEntry } from '@hackdevcode/dsh-schedule/client'
 import type { SessionId } from '@hackdevcode/dsh-session/types'
 import { bindSnapshotSelector } from '@hackdevcode/dsh-client-ui-renderer/src/client/bind.ts'

@@ -1,7 +1,7 @@
 {
   "name": "@hackdevcode/dsh-session-title-llm",
   "description": "Shared LLM generation policy for Hack Dev Code session-title providers",
-  "version": "0.2.2-rc.3",
+  "version": "0.2.3-alpha.3",
   "publishConfig": {
     "access": "public"
   },

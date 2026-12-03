@@ -1,8 +1,8 @@
 import { useCallback } from 'react'
-import { IconQuestionOutlineRegular } from '@hackdevcode/dsh-client-ui-primitives'
+import { IconQuestionOutlineRegular } from '@hackdevcode/dsh-client-ui-primitives/client'
 import type { Context } from '@hackdevcode/cordis'
 import type {} from '@hackdevcode/dsh-agent/types'
-import type { InjectFace, PropsLocale } from '@hackdevcode/dsh-client-ui-slots'
+import type { InjectFace, PropsLocale } from '@hackdevcode/dsh-client-ui-slots/client'
 // Also merges the userQuestions key into SessionProjectionMap for useProjection.
 import type {
   AskUserQuestionAnswerItem, AskUserQuestionItem, AskUserQuestionOption,

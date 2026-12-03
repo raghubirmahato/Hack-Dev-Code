@@ -1,7 +1,7 @@
 import type { ContextMenuBindings } from '@hackdevcode/dsh-client-ui-context-menu/client'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import type { ImageAttachmentRef } from '@hackdevcode/dsh-attachment'
-import { IconLoadingOutlineRegular, IconRefreshOutlineRegular, DraggableImage, ImageLightbox, type FileDragActions } from '@hackdevcode/dsh-client-ui-primitives'
+import { IconLoadingOutlineRegular, IconRefreshOutlineRegular, DraggableImage, ImageLightbox, type FileDragActions } from '@hackdevcode/dsh-client-ui-primitives/client'
 import type { MessageImageLabels } from '@hackdevcode/dsh-client-ui-conversation/client'
 import css from './MessageImage.module.css'
 

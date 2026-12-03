@@ -1,7 +1,7 @@
 {
   "name": "@hackdevcode/dsh-web",
   "description": "Abstract web access capability seam (ctx.web) for the Hack Dev Code — search/fetch provider registry, registration-order-independent selection, request/result vocabulary, and the WebError taxonomy",
-  "version": "0.2.2-rc.3",
+  "version": "0.2.3-alpha.3",
   "publishConfig": {
     "access": "public"
   },
@@ -50,8 +50,8 @@
   ],
   "license": "MIT",
   "peerDependencies": {
-    "@hackdevcode/dsh-llm": "workspace:*",
-    "@hackdevcode/cordis": "workspace:~"
+    "@hackdevcode/cordis": "workspace:~",
+    "@hackdevcode/dsh-error": "workspace:*"
   },
   "dependencies": {
     "@hackdevcode/dsh-package-manifest": "workspace:*",
@@ -59,7 +59,7 @@
     "@hackdevcode/dsh-typert-protocol": "workspace:*"
   },
   "devDependencies": {
-    "@hackdevcode/dsh-llm": "workspace:*",
-    "@hackdevcode/cordis": "workspace:~"
+    "@hackdevcode/cordis": "workspace:~",
+    "@hackdevcode/dsh-error": "workspace:*"
   }
 }

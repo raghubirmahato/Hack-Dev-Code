@@ -6,7 +6,7 @@
 import type { ComponentType } from 'react'
 import type { Context as ClientContext } from '@hackdevcode/cordis'
 import type { ClientSessionContext } from '@hackdevcode/dsh-client-ui-input-trigger/client'
-import type { IconProps } from '@hackdevcode/dsh-client-ui-primitives'
+import type { IconProps } from '@hackdevcode/dsh-client-ui-primitives/client'
 
 /** Copy for an option that must be acknowledged before onSelect can run. */
 export interface SelectConfirmation {

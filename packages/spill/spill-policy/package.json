@@ -1,7 +1,7 @@
 {
   "name": "@hackdevcode/dsh-spill-policy",
   "description": "Token-budgeted tool-result retention with recoverable text and image paths",
-  "version": "0.2.2-rc.3",
+  "version": "0.2.3-alpha.3",
   "publishConfig": {
     "access": "public"
   },
@@ -74,8 +74,8 @@
     "@hackdevcode/dsh-llm-deepseek": "workspace:*",
     "@hackdevcode/dsh-ptc-runtime": "workspace:*",
     "@hackdevcode/dsh-attachment-local": "workspace:*",
-    "@hackdevcode/dsh-tool-executor-native": "workspace:*",
-    "@hackdevcode/dsh-tool-executor-ptc": "workspace:*",
+    "@hackdevcode/dsh-tool-registry-native": "workspace:*",
+    "@hackdevcode/dsh-tool-registry-ptc": "workspace:*",
     "@hackdevcode/dsh-tool-fs": "workspace:*",
     "sharp": "0.35.5",
     "@hackdevcode/dsh-agent-loop-testkit": "workspace:*"

@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { Context } from '@hackdevcode/cordis'
 import TypertRegistry from '@hackdevcode/dsh-typert-registry'
 import type { TypertContribution } from '@hackdevcode/dsh-typert-registry/types'
-import { EVENT_API, SERVICE_API, TYPE_API } from '@hackdevcode/dsh-tool-cordis/src/api-catalog.ts'
+import { EVENT_API, SERVICE_API, TYPE_API } from '@hackdevcode/dsh-cordis-host-runner/src/api-catalog.ts'
 import { WorkspaceAnalyzer } from '../src/analyzer.ts'
 import { FaceModelEmitter } from '../src/emitter.ts'
 
@@ -21,7 +21,7 @@ describe('model-driven tool package generation', () => {
     const workspace = new WorkspaceAnalyzer({
       root: workspaceRoot,
       faces: ['host'],
-      packages: ['@hackdevcode/dsh-tools', '@hackdevcode/dsh-tool-executor-ptc'],
+      packages: ['@hackdevcode/dsh-tools', '@hackdevcode/dsh-tool-registry-ptc'],
     }).analyze()
     const host = workspace.faces.find(candidate => candidate.face === 'host')
     if (host === undefined) throw new Error('dsh-tools has no analyzed host face')
@@ -31,7 +31,7 @@ describe('model-driven tool package generation', () => {
     onTestFinished(() => ctx.fiber.dispose())
     await ctx.plugin(TypertRegistry)
     const registry = ctx.typert
-    for (const name of ['tools', 'tool-executor-ptc']) {
+    for (const name of ['tools', 'tool-registry-ptc']) {
       const artifact = new FaceModelEmitter(host).emit(`@hackdevcode/dsh-${name}`)
       const modulePath = join(root, `${name}.mjs`)
       writeFileSync(modulePath, artifact.js)
@@ -39,7 +39,7 @@ describe('model-driven tool package generation', () => {
       registry.register(generated.TYPERT)
     }
     const record = ctx.typert.getPackage('@hackdevcode/dsh-tools', 'host')
-    const executor = ctx.typert.getPackage('@hackdevcode/dsh-tool-executor-ptc', 'host')
+    const executor = ctx.typert.getPackage('@hackdevcode/dsh-tool-registry-ptc', 'host')
     expect(executor?.model.events.map(event => event.name)).toEqual(['tools/ptc-dispatch-log'])
     const service = record?.model.services.find(candidate => candidate.key === 'tools')
     expect(service).toBeDefined()
@@ -77,6 +77,6 @@ describe('model-driven tool package generation', () => {
 
     await ctx.fiber.dispose()
     expect(registry.getPackage('@hackdevcode/dsh-tools', 'host')).toBeUndefined()
-    expect(registry.getPackage('@hackdevcode/dsh-tool-executor-ptc', 'host')).toBeUndefined()
+    expect(registry.getPackage('@hackdevcode/dsh-tool-registry-ptc', 'host')).toBeUndefined()
   })
 })

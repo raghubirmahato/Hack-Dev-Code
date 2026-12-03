@@ -1,7 +1,7 @@
 {
   "name": "@hackdevcode/dsh-llm-deepseek-account",
   "description": "DeepSeek account provider authentication and discovery",
-  "version": "0.2.2-rc.3",
+  "version": "0.2.3-alpha.3",
   "publishConfig": {
     "access": "public"
   },
@@ -41,7 +41,9 @@
     "@hackdevcode/dsh-llm-deepseek": "workspace:*",
     "@hackdevcode/dsh-launch-environment": "workspace:*",
     "@hackdevcode/dsh-deepseek-account": "workspace:*",
-    "@hackdevcode/cordis-plugin-loader": "workspace:~"
+    "@hackdevcode/cordis-plugin-loader": "workspace:~",
+    "@hackdevcode/dsh-agent": "workspace:*",
+    "@hackdevcode/dsh-deepseek-auth": "workspace:*"
   },
   "devDependencies": {
     "@hackdevcode/dsh-brand": "workspace:*",
@@ -52,13 +54,18 @@
     "@hackdevcode/dsh-deepseek-account": "workspace:*",
     "@hackdevcode/cordis-plugin-loader": "workspace:~",
     "@hackdevcode/dsh-llm-deepseek-api-key": "workspace:*",
-    "@hackdevcode/dsh-timeout": "workspace:*"
+    "@hackdevcode/dsh-timeout": "workspace:*",
+    "@hackdevcode/dsh-agent": "workspace:*",
+    "@hackdevcode/dsh-deepseek-auth": "workspace:*"
   },
   "peerDependenciesMeta": {
     "@hackdevcode/dsh-deepseek-account": {
       "optional": true
     },
     "@hackdevcode/cordis-plugin-loader": {
+      "optional": true
+    },
+    "@hackdevcode/dsh-agent": {
       "optional": true
     }
   }

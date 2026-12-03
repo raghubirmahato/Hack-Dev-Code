@@ -1,5 +1,5 @@
 /** Adapt authorized delivery and changed-file routes to the shared opening control. */
-import type { InjectFace, PropsLocale, PropsRuntime } from '@hackdevcode/dsh-client-ui-slots'
+import type { InjectFace, PropsLocale, PropsRuntime } from '@hackdevcode/dsh-client-ui-slots/client'
 import type {} from '@hackdevcode/dsh-client-ui-deliverables/client'
 import { parseNativeFileApplications } from '@hackdevcode/dsh-native-command/types'
 import type { SessionWorkspacePathApplication } from '@hackdevcode/dsh-api-session-controller/types'

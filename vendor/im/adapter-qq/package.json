@@ -1,0 +1,51 @@
+{
+  "name": "@hackdevcode/cordis-plugin-im-adapter-qq",
+  "description": "QQ official bot (group + C2C) Adapter for Satorijs",
+  "version": "4.0.1-alpha.2",
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./lib/types/index.d.ts",
+      "default": "./lib/index.js"
+    },
+    "./src/*": "./src/*",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "lib/index.js",
+    "lib/types/**/*.d.ts",
+    "lib/types/**/*.d.ts.map",
+    "src"
+  ],
+  "author": "Shigma <shigma10826@gmail.com>",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/hack-dev-code/hack-dev-code.git",
+    "directory": "vendor/im/adapter-qq"
+  },
+  "bugs": {
+    "url": "https://github.com/satorijs/satori/issues"
+  },
+  "homepage": "https://satori.chat/",
+  "devDependencies": {
+    "@hackdevcode/cordis": "workspace:~",
+    "@hackdevcode/cordis-plugin-im-markdown": "workspace:~",
+    "@hackdevcode/cordis-plugin-http": "workspace:~",
+    "@hackdevcode/cordis-plugin-im-core": "workspace:~",
+    "@hackdevcode/satori-element": "workspace:~"
+  },
+  "peerDependencies": {
+    "@hackdevcode/cordis-plugin-http": "workspace:~",
+    "@hackdevcode/cordis-plugin-im-core": "workspace:~",
+    "@hackdevcode/satori-element": "workspace:~"
+  },
+  "dependencies": {
+    "@hackdevcode/schemastery": "workspace:~"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "main": "lib/index.js",
+  "types": "lib/types/index.d.ts"
+}

@@ -1,7 +1,7 @@
 {
   "name": "@hackdevcode/dsh-llm-deepseek",
   "description": "DeepSeek Messages adapter",
-  "version": "0.2.2-rc.3",
+  "version": "0.2.3-alpha.3",
   "publishConfig": {
     "access": "public"
   },
@@ -59,6 +59,7 @@
     "@hackdevcode/dsh-atomic-write": "workspace:*",
     "@hackdevcode/dsh-attachment": "workspace:*",
     "@hackdevcode/dsh-attachment-local": "workspace:*",
+    "@hackdevcode/dsh-authorization": "workspace:*",
     "@hackdevcode/dsh-credentials": "workspace:*",
     "@hackdevcode/dsh-deepseek-llm-api-extensions": "workspace:*",
     "@hackdevcode/dsh-fs": "workspace:*",
@@ -75,13 +76,14 @@
     "@hackdevcode/dsh-agent-loop": "workspace:*",
     "@hackdevcode/dsh-session-projection": "workspace:*",
     "@hackdevcode/dsh-system-prompt": "workspace:*",
-    "@hackdevcode/dsh-tool-executor-native": "workspace:*",
+    "@hackdevcode/dsh-tool-registry-native": "workspace:*",
     "@hackdevcode/dsh-tool-testkit": "workspace:*",
     "@hackdevcode/dsh-tools": "workspace:*",
     "@hackdevcode/dsh-credentials-local": "workspace:*",
     "@hackdevcode/dsh-settings": "workspace:*",
     "@hackdevcode/dsh-deepseek-account": "workspace:*",
-    "@types/semver": "^7.8.0"
+    "@types/semver": "^7.8.0",
+    "@hackdevcode/dsh-deepseek-auth": "workspace:*"
   },
   "peerDependenciesMeta": {
     "@hackdevcode/cordis-plugin-loader": {

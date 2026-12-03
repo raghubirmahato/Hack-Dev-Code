@@ -1,5 +1,5 @@
 import { executeToolFixture } from '@hackdevcode/dsh-tool-testkit'
-import * as NativeToolExecutor from '@hackdevcode/dsh-tool-executor-native'
+import * as NativeToolRegistry from '@hackdevcode/dsh-tool-registry-native'
 import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { unsupportedModel, provideWorkingDirectoryFixture, unsupportedInbox } from '@hackdevcode/dsh-agent-loop-testkit'
 import { tmpdir } from 'node:os'
@@ -81,7 +81,7 @@ suite('persistent Bash through a real cordis.yml Loader composition', () => {
       "- name: '@hackdevcode/dsh-agent'",
       "- name: '@hackdevcode/dsh-system-prompt'",
       "- name: '@hackdevcode/dsh-tools'",
-      "- name: '@hackdevcode/dsh-tool-executor-native'",
+      "- name: '@hackdevcode/dsh-tool-registry-native'",
       "- name: '@hackdevcode/dsh-terminal'",
       "- name: '@hackdevcode/dsh-test-sandbox'",
       "- name: '@hackdevcode/dsh-session-projection'",
@@ -118,7 +118,7 @@ suite('persistent Bash through a real cordis.yml Loader composition', () => {
       ['@hackdevcode/dsh-agent', AgentRegistry],
       ['@hackdevcode/dsh-system-prompt', SystemPrompt],
       ['@hackdevcode/dsh-tools', ToolRuntime],
-      ['@hackdevcode/dsh-tool-executor-native', NativeToolExecutor],
+      ['@hackdevcode/dsh-tool-registry-native', NativeToolRegistry],
       ['@hackdevcode/dsh-terminal', TerminalSessionService],
       ['@hackdevcode/dsh-test-sandbox', PassthroughSandbox],
       ['@hackdevcode/dsh-session-projection', SessionProjectionRegistry],
@@ -147,7 +147,7 @@ suite('persistent Bash through a real cordis.yml Loader composition', () => {
       agent: owner,
     })
 
-    expect(context.tools.schemas().map(schema => schema.name)).toEqual(['bash'])
+    expect(context.tools.getAll().map(schema => schema.name)).toEqual(['bash'])
     await execute('state', 'export KEEP=loader; mkdir -p nested; cd nested')
     const observed = text(await execute('observe', 'printf "cwd=%s keep=%s\\n" "$PWD" "$KEEP"'))
     expect(observed).toContain(`cwd=${join(root, 'nested')} keep=loader`)

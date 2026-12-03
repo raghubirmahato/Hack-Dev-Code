@@ -61,7 +61,7 @@ describe('tsdown client artifact', () => {
       ['@tanstack/react-virtual', await import('@tanstack/react-virtual')],
       ['@hackdevcode/dsh-client-store', await import('@hackdevcode/dsh-client-store')],
       ['@hackdevcode/dsh-client-ui-conversation/client', await import('@hackdevcode/dsh-client-ui-conversation/client')],
-      ['@hackdevcode/dsh-client-ui-primitives', await import('@hackdevcode/dsh-client-ui-primitives')],
+      ['@hackdevcode/dsh-client-ui-primitives/client', await import('@hackdevcode/dsh-client-ui-primitives/client')],
     ])
     const exports = handoff!.factory((spec) => {
       if (!modules.has(spec)) throw new Error(`unexpected require: ${spec}`)

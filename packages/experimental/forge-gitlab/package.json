@@ -1,0 +1,71 @@
+{
+  "name": "@hackdevcode/dsh-forge-gitlab",
+  "description": "GitLab provider for the experimental forge registry, read and written through the GitLab CLI on the host",
+  "version": "0.2.3-alpha.3",
+  "publishConfig": {
+    "access": "public"
+  },
+  "type": "module",
+  "main": "lib/index.js",
+  "types": "lib/types/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./lib/types/index.d.ts",
+      "default": "./lib/index.js"
+    },
+    "./locale/*.json": "./locale/*.json",
+    "./src/*": "./src/*",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "locale/*.json",
+    "lib/index.js",
+    "lib/types/**/*.d.ts",
+    "lib/types/**/*.d.ts.map",
+    "lib/**/*.js.map",
+    "src"
+  ],
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/hack-dev-code/hack-dev-code.git",
+    "directory": "packages/experimental/forge-gitlab"
+  },
+  "dependencies": {
+    "@hackdevcode/dsh-timeout": "workspace:*",
+    "@hackdevcode/dsh-util-values": "workspace:*",
+    "@hackdevcode/schemastery": "workspace:~",
+    "diff": "^9.0.0",
+    "execa": "^10.0.1",
+    "p-limit": "7.3.3",
+    "zod": "4.6.6"
+  },
+  "peerDependencies": {
+    "@hackdevcode/cordis": "workspace:~",
+    "@hackdevcode/dsh-experimental-forge": "workspace:*",
+    "@hackdevcode/dsh-experimental-forge-session": "workspace:*",
+    "@hackdevcode/dsh-subprocess": "workspace:*",
+    "@hackdevcode/cordis-plugin-loader": "workspace:~",
+    "@hackdevcode/dsh-settings": "workspace:*"
+  },
+  "devDependencies": {
+    "@hackdevcode/cordis": "workspace:~",
+    "@hackdevcode/dsh-brand": "workspace:*",
+    "@hackdevcode/dsh-experimental-forge": "workspace:*",
+    "@hackdevcode/dsh-experimental-forge-session": "workspace:*",
+    "@hackdevcode/dsh-subprocess": "workspace:*",
+    "@hackdevcode/cordis-plugin-loader": "workspace:~",
+    "@hackdevcode/dsh-settings": "workspace:*"
+  },
+  "peerDependenciesMeta": {
+    "@hackdevcode/dsh-experimental-forge-session": {
+      "optional": true
+    },
+    "@hackdevcode/cordis-plugin-loader": {
+      "optional": true
+    },
+    "@hackdevcode/dsh-settings": {
+      "optional": true
+    }
+  }
+}

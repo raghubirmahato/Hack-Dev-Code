@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
-import type { InjectFace, PropsLocale, PropsRuntime } from '@hackdevcode/dsh-client-ui-slots'
-import { IconCloseCircleFillRegular, IconPlanOutlineRegular } from '@hackdevcode/dsh-client-ui-primitives'
+import type { InjectFace, PropsLocale, PropsRuntime } from '@hackdevcode/dsh-client-ui-slots/client'
+import { IconCloseCircleFillRegular, IconPlanOutlineRegular } from '@hackdevcode/dsh-client-ui-primitives/client'
 // Type-only: pulls the ui-conversation SlotMap merge (the input.plan seat and
 // its {locked} owner share).
 import type {} from '@hackdevcode/dsh-client-ui-conversation/client'

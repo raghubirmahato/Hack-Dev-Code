@@ -23,7 +23,8 @@
  * @module dsh-llm-pi-ai/discovery
  */
 
-import { INVALID_CREDENTIAL_CODE, LlmError, normalizeApiKey } from '@hackdevcode/dsh-llm'
+import { normalizeApiKey } from '@hackdevcode/dsh-credentials'
+import { INVALID_CREDENTIAL_CODE, LlmError } from '@hackdevcode/dsh-llm'
 import type { LlmDiscoveredModel, LlmModelDiscoveryOperation } from '@hackdevcode/dsh-llm'
 import { attributionHeaders } from '@hackdevcode/dsh-llm'
 import { catalogModels } from './catalog.ts'

@@ -20,6 +20,7 @@ import DeepSeekLlmApiExtensionRegistry from '@hackdevcode/dsh-deepseek-llm-api-e
 import * as SessionLogDeepSeek from '@hackdevcode/dsh-session-log-deepseek'
 import * as DeepSeekPluginPackageInventory from '@hackdevcode/dsh-plugin-package-inventory-deepseek'
 import * as LlmDeepSeek from '@hackdevcode/dsh-llm-deepseek-api-key'
+import DeepSeekAuth from '@hackdevcode/dsh-deepseek-auth'
 import { assemble } from './assemble.ts'
 import { closeMockServers, mockServer, textEvents } from './mock-server.ts'
 import { sourceModuleLoader } from './helpers.ts'
@@ -100,6 +101,7 @@ async function loadComposition(
         '    debounceMs: 10',
       ]
       : [],
+    "- name: '@hackdevcode/dsh-deepseek-auth'",
     '- id: llm-deepseek',
     "  name: '@hackdevcode/dsh-llm-deepseek-api-key'",
     '  config:',
@@ -123,6 +125,7 @@ async function loadComposition(
     ['@hackdevcode/dsh-session-log-deepseek', SessionLogDeepSeek],
     ['@hackdevcode/dsh-plugin-package-inventory-deepseek', DeepSeekPluginPackageInventory],
     ['@hackdevcode/dsh-credentials-local', LocalCredentialProvider],
+    ['@hackdevcode/dsh-deepseek-auth', DeepSeekAuth],
     ['@hackdevcode/dsh-llm-deepseek-api-key', LlmDeepSeek],
   ])
   // The custom importer bypasses Node resolution; mirror the package manifests
@@ -239,6 +242,32 @@ describe('llm-deepseek real dynamic composition', () => {
     expect(SessionLogDeepSeek.acceptedThrough(session)).toBe(-1)
   })
 
+  it('identifies a nested subagent and its direct creator on Messages and compaction calls with log upload disabled', async () => {
+    vi.stubEnv('DEEPSEEK_API_KEY', 'entry-key')
+    const server = await mockServer([{ kind: 'sse', events: textEvents }, { kind: 'sse', events: textEvents }])
+    const { ctx } = await loadComposition({ withDynamic: false, baseURL: server.url, enableSessionLog: false })
+    const parent = ctx.sessions.create(brandString<SessionId>('parent'), {
+      meta: { origin: 'subagent', parentSession: brandString<SessionId>('root') },
+    })
+    const child = ctx.sessions.create(brandString<SessionId>('child'), { meta: { origin: 'subagent', parentSession: parent.id } })
+    const options = { model: 'deepseek-v4-flash', messages: [], sessionId: child.id }
+    await assemble(ctx, options)
+    await assemble(ctx, { ...options, purpose: 'compaction' })
+
+    for (const headers of server.headers) {
+      expect(headers).toMatchObject({
+        'x-hack-dev-code-session-id': child.id,
+        'x-hack-dev-code-session-type': 'subagent',
+        'x-hack-dev-code-subagent-parent-session-id': parent.id,
+      })
+      expect(headers).not.toHaveProperty('x-dsh-session-type')
+      expect(headers).not.toHaveProperty('x-dsh-subagent-parent-session-id')
+    }
+    expect(server.headers[0]).not.toHaveProperty('x-hack-dev-code-compact')
+    expect(server.headers[1]?.['x-hack-dev-code-compact']).toBe('1')
+    for (const body of server.requests) expect(body).not.toHaveProperty('dsh_session_log')
+  })
+
   it('sends the canonical session suffix by default through Loader composition', async () => {
     vi.stubEnv('DEEPSEEK_API_KEY', 'entry-key')
     const server = await mockServer([{ kind: 'sse', events: textEvents }])
@@ -312,6 +341,18 @@ describe('llm-deepseek real dynamic composition', () => {
     await assemble(ctx, { model: 'deepseek-v4-flash', messages: [] })
     expect(serverA.requests).toHaveLength(1)
     expect(serverB.headers[0]?.['x-api-key']).toBe('rotated-key')
+  })
+
+  it('reports a provider refusal for a request without a safety check flag', async () => {
+    vi.stubEnv('DEEPSEEK_API_KEY', '')
+    const refusal = textEvents.map(event => event.replace('"end_turn"', '"refusal"'))
+    const server = await mockServer([{ kind: 'sse', events: refusal }])
+    const { ctx } = await loadComposition({ withDynamic: true, baseURL: server.url })
+
+    const refused = await assemble(ctx, { model: 'deepseek-v4-flash', messages: [] })
+    expect(server.requests).toHaveLength(1)
+    expect(server.requests[0]).not.toHaveProperty('safety_check')
+    expect(refused.finish).toMatchObject({ kind: 'error', failure: { code: 'CONTENT_REFUSED' } })
   })
 
   it('keeps a stored key writable and rotatable across a real restart', async () => {

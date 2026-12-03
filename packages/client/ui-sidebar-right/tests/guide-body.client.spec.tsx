@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { contextMenuHook } from '@hackdevcode/dsh-client-test-runtime'
+import { contextMenuHook, responsiveHooks, themeHooks } from '@hackdevcode/dsh-client-test-runtime'
 /**
  * The guide tab's body: the chain seam, and the shipped guide behind it.
  *
@@ -10,13 +10,13 @@ import { contextMenuHook } from '@hackdevcode/dsh-client-test-runtime'
  */
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render } from '@testing-library/react'
-import type { GlobalStandardProps, RenderOpts, SessionStandardProps } from '@hackdevcode/dsh-client-ui-slots'
+import type { GlobalStandardProps, RenderOpts, SessionStandardProps } from '@hackdevcode/dsh-client-ui-slots/client'
 import type { ShortcutCatalogEntry } from '@hackdevcode/dsh-client-shortcuts/client'
 import type { SessionId } from '@hackdevcode/dsh-session/types'
-import type { PaneId, TabId } from '@hackdevcode/dsh-client-ui-dockkit'
+import type { PaneId, TabId } from '@hackdevcode/dsh-client-ui-dockkit/client'
 import type { ReactNode } from 'react'
 import { createSnapshotStore } from '@hackdevcode/dsh-client-store'
-import type { IconProps } from '@hackdevcode/dsh-client-ui-primitives'
+import type { IconProps } from '@hackdevcode/dsh-client-ui-primitives/client'
 import { GuideBody } from '../src/client/tabs/guide/GuideBody.tsx'
 import type { GuideBodyProps } from '../src/client/tabs/guide/GuideBody.tsx'
 import type { SidebarRightGuideBox } from '../src/client/tab-registry.ts'
@@ -36,6 +36,7 @@ const standard: GlobalStandardProps & SessionStandardProps = {
   useSessionRetainInfo: unused, useResource: unused, useWorkspaces: unused,
   ...allowAllAccess,
   useContextMenu: contextMenuHook(),
+  ...responsiveHooks(), ...themeHooks(),
   inputActions: { insertQuote: () => false, captureInsertion: unused, insertText: unused, setDraft: unused, persistDraft: unused,
     addAttachments: unused, removeAttachment: unused, pruneAttachments: unused, submit: unused },
 }

@@ -1,7 +1,7 @@
 {
   "name": "@hackdevcode/dsh",
   "description": "dsh CLI: profile launch, plugin management, and configuration inspection",
-  "version": "0.2.2-rc.3",
+  "version": "0.2.3-alpha.3",
   "publishConfig": {
     "access": "public"
   },
@@ -63,6 +63,7 @@
     "@hackdevcode/dsh-schedule": "workspace:*",
     "@hackdevcode/dsh-sdk-app": "workspace:*",
     "@hackdevcode/dsh-sdk-minimal": "workspace:*",
+    "@hackdevcode/dsh-session-persistence-sqlite": "workspace:*",
     "@hackdevcode/dsh-session-projection": "workspace:*",
     "@hackdevcode/dsh-session-reference": "workspace:*",
     "@hackdevcode/dsh-skill": "workspace:*",
@@ -98,13 +99,14 @@
     "@hackdevcode/schemastery": "workspace:~",
     "commander": "^15.0.0",
     "js-yaml": "^4.3.2",
-    "node-addon-require-builtin": "^0.1.9",
+    "node-addon-require-builtin": "^0.1.10",
     "@hackdevcode/dsh-http-proxy": "workspace:*",
     "@hackdevcode/dsh-mcp-resources": "workspace:*",
     "@hackdevcode/dsh-plugin-manager": "workspace:*",
     "@hackdevcode/dsh-atomic-write": "workspace:*",
     "@hackdevcode/dsh-agent-preset": "workspace:*",
     "@hackdevcode/dsh-experimental-voice-input-bundle": "workspace:*",
+    "@hackdevcode/dsh-read-aloud-bundle": "workspace:*",
     "@hackdevcode/dsh-experimental-auto-review": "workspace:*",
     "@hackdevcode/dsh-experimental-cot-translation-bundle": "workspace:*",
     "@hackdevcode/dsh-experimental-badge-skill-bundle": "workspace:*",
@@ -118,9 +120,10 @@
     "@hackdevcode/dsh-cua-mcp": "workspace:*",
     "@hackdevcode/dsh-timeline": "workspace:*",
     "@hackdevcode/dsh-experimental-plugin-market-bundle": "workspace:*",
-    "@hackdevcode/dsh-personalized-recommendations": "workspace:*",
     "@hackdevcode/dsh-experimental-forge-bundle": "workspace:*",
-    "@hackdevcode/dsh-deepseek-chat-import": "workspace:*"
+    "@hackdevcode/dsh-deepseek-chat-import": "workspace:*",
+    "@hackdevcode/dsh-client-ui-connectors": "workspace:*",
+    "@hackdevcode/dsh-office-frame-forwarding-bundle": "workspace:*"
   },
   "devDependencies": {
     "@hackdevcode/dsh-brand": "workspace:*",
@@ -176,7 +179,8 @@
     "@types/ws": "8.18.1",
     "ajv": "^8.20.0",
     "execa": "^10.0.1",
-    "ws": "8.21.3"
+    "ws": "8.21.3",
+    "@hackdevcode/dsh-deepseek-auth": "workspace:*"
   },
   "exports": {
     "./profile-boot": {
@@ -187,6 +191,6 @@
     "./package.json": "./package.json"
   },
   "engines": {
-    "node": ">=24.9.0"
+    "node": "^24.22.3 || >=26.13.1"
   }
 }

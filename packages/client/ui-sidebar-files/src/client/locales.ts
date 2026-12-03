@@ -9,9 +9,9 @@
  * `TranslateNS<'sidebarFiles'>` or `PropsLocale<'sidebarFiles'>` needs only this
  * file, whichever entry a program loads first.
  */
-import type {} from '@hackdevcode/dsh-client-ui-slots'
+import type {} from '@hackdevcode/dsh-client-ui-slots/client'
 
-declare module '@hackdevcode/dsh-client-ui-slots' {
+declare module '@hackdevcode/dsh-client-ui-slots/client' {
   interface LocaleNamespaceMap {
     /** File-tree type name, guide entry, navigator controls, row states, and failure lines. */
     sidebarFiles: SidebarFilesKey

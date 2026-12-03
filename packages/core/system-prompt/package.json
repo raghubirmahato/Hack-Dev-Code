@@ -1,7 +1,7 @@
 {
   "name": "@hackdevcode/dsh-system-prompt",
   "description": "System prompt assembly registry for the Hack Dev Code",
-  "version": "0.2.2-rc.3",
+  "version": "0.2.3-alpha.3",
   "publishConfig": {
     "access": "public"
   },
@@ -34,14 +34,20 @@
   "peerDependencies": {
     "@hackdevcode/dsh-llm": "workspace:*",
     "@hackdevcode/dsh-scope": "workspace:*",
-    "@hackdevcode/cordis": "workspace:~"
+    "@hackdevcode/cordis": "workspace:~",
+    "@hackdevcode/dsh-session": "workspace:*",
+    "@hackdevcode/dsh-session-projection": "workspace:*"
   },
   "dependencies": {
-    "@hackdevcode/schemastery": "workspace:~"
+    "@hackdevcode/schemastery": "workspace:~",
+    "zod": "4.6.6"
   },
   "devDependencies": {
     "@hackdevcode/dsh-llm": "workspace:*",
     "@hackdevcode/dsh-scope": "workspace:*",
-    "@hackdevcode/cordis": "workspace:~"
+    "@hackdevcode/cordis": "workspace:~",
+    "@hackdevcode/dsh-session": "workspace:*",
+    "@hackdevcode/dsh-session-projection": "workspace:*",
+    "@hackdevcode/dsh-compaction": "workspace:*"
   }
 }

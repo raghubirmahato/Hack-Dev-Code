@@ -4,8 +4,8 @@
  * @module @hackdevcode/dsh-experimental-liveshare/src/client/share-options
  */
 
-import type { SegmentedControlOption } from '@hackdevcode/dsh-client-ui-primitives'
-import type { PropsLocale } from '@hackdevcode/dsh-client-ui-slots'
+import type { SegmentedControlOption } from '@hackdevcode/dsh-client-ui-primitives/client'
+import type { PropsLocale } from '@hackdevcode/dsh-client-ui-slots/client'
 import type { NS } from './locales.ts'
 import { SESSION_MODES, type ViewerSessionMode } from './viewer-capabilities.ts'
 

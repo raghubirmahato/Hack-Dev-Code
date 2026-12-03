@@ -1,10 +1,10 @@
 /** Persistent transcript cards and pending-review sidebar navigation. */
 import { useEffect } from 'react'
-import { FileTypeIcon, IconChevronRightOutlineRegular } from '@hackdevcode/dsh-client-ui-primitives'
+import { FileTypeIcon, IconChevronRightOutlineRegular } from '@hackdevcode/dsh-client-ui-primitives/client'
 import type { ObservableSnapshot } from '@hackdevcode/dsh-client-store'
 import type { SubmittedPlan } from './plan.ts'
 import type {} from './plan-definition.ts'
-import type { HostObservable, InjectFace, PropsLocale, PropsRuntime, PropsStore } from '@hackdevcode/dsh-client-ui-slots'
+import type { HostObservable, InjectFace, PropsLocale, PropsRuntime, PropsStore } from '@hackdevcode/dsh-client-ui-slots/client'
 import type { ToolCallId } from '@hackdevcode/dsh-llm/types'
 import type { SessionId } from '@hackdevcode/dsh-session/types'
 import type {} from '@hackdevcode/dsh-client-ui-user-questions/client'

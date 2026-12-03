@@ -10,7 +10,7 @@
 
 import type {
   HostObservable, InjectFace, PropsLocale, PropsRuntime,
-} from '@hackdevcode/dsh-client-ui-slots'
+} from '@hackdevcode/dsh-client-ui-slots/client'
 import type {} from '@hackdevcode/dsh-client-ui-conversation/client'
 import type { MessageId } from '@hackdevcode/dsh-api-remotes/client'
 import type { MessageFeedbackItem, MessageFeedbackRating } from '@hackdevcode/dsh-message-feedback/types'

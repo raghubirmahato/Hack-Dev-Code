@@ -1,7 +1,7 @@
 {
   "name": "@hackdevcode/dsh-experimental-worktree",
   "description": "Creates a named Git worktree and changes the calling Session working directory",
-  "version": "0.2.2-rc.3",
+  "version": "0.2.3-alpha.3",
   "publishConfig": {
     "access": "public"
   },
@@ -38,6 +38,7 @@
   },
   "dependencies": {
     "@hackdevcode/schemastery": "workspace:~",
+    "@hackdevcode/dsh-sandbox-policy-git": "workspace:*",
     "@hackdevcode/dsh-timeout": "workspace:*",
     "zod": "4.6.6"
   },

@@ -1,7 +1,7 @@
 {
   "name": "@hackdevcode/dsh-mcp-manager",
   "description": "MCP server manager: a settings-driven fleet of mcp-client instances with runtime status, restart, and probe",
-  "version": "0.2.2-rc.3",
+  "version": "0.2.3-alpha.3",
   "publishConfig": {
     "access": "public"
   },
@@ -30,13 +30,20 @@
       "types": "./lib/typert.remote-client.d.ts",
       "default": "./lib/typert.remote-client.js"
     },
+    "./server": {
+      "types": "./lib/types/server-row.d.ts",
+      "default": "./lib/server-row.js"
+    },
     "./src/*": "./src/*",
     "./locale/*.json": "./locale/*.json",
+    "./server/locale/*.json": "./locale/server/*.json",
     "./package.json": "./package.json"
   },
   "files": [
     "locale/*.json",
+    "locale/server/*.json",
     "lib/index.js",
+    "lib/server-row.js",
     "lib/types/**/*.js",
     "lib/types/**/*.d.ts",
     "lib/types/**/*.d.ts.map",
@@ -55,7 +62,8 @@
     "@hackdevcode/dsh-util-values": "workspace:*",
     "@hackdevcode/cordis": "workspace:~",
     "@hackdevcode/cordis-plugin-loader": "workspace:~",
-    "@hackdevcode/dsh-typert-protocol": "workspace:*"
+    "@hackdevcode/dsh-typert-protocol": "workspace:*",
+    "@hackdevcode/dsh-credentials": "workspace:*"
   },
   "dependencies": {
     "@hackdevcode/dsh-timeout": "workspace:*",
@@ -68,6 +76,7 @@
     "@hackdevcode/dsh-mcp-client": "workspace:*",
     "@hackdevcode/dsh-settings": "workspace:*",
     "@hackdevcode/dsh-system-prompt": "workspace:*",
+    "@hackdevcode/dsh-tool-testkit": "workspace:*",
     "@hackdevcode/dsh-tools": "workspace:*",
     "@hackdevcode/dsh-util-values": "workspace:*",
     "@hackdevcode/cordis": "workspace:~",
@@ -76,6 +85,7 @@
     "@hackdevcode/dsh-hmr": "workspace:*",
     "@hackdevcode/cordis-plugin-loader": "workspace:~",
     "@hackdevcode/cordis-plugin-timer": "workspace:~",
-    "@hackdevcode/dsh-typert-protocol": "workspace:*"
+    "@hackdevcode/dsh-typert-protocol": "workspace:*",
+    "@hackdevcode/dsh-session-projection": "workspace:*"
   }
 }

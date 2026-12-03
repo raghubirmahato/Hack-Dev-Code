@@ -1,7 +1,7 @@
 /** Real Loader and AgentLoop composition with only external native/model fixtures. */
 import { executeToolFixture } from '@hackdevcode/dsh-tool-testkit'
 
-import * as NativeToolExecutor from '@hackdevcode/dsh-tool-executor-native'
+import * as NativeToolRegistry from '@hackdevcode/dsh-tool-registry-native'
 import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -69,7 +69,7 @@ it('loads from cordis.yml and logs the native screenshot before the next model r
 
     ['@hackdevcode/dsh-system-prompt', SystemPrompt],
     ['@hackdevcode/dsh-tools', ToolRuntime],
-    ['@hackdevcode/dsh-tool-executor-native', NativeToolExecutor],
+    ['@hackdevcode/dsh-tool-registry-native', NativeToolRegistry],
     ['@hackdevcode/dsh-agent', AgentRegistry],
     ['@hackdevcode/dsh-agent-loop', AgentLoop],
     ['@hackdevcode/dsh-attachment-local', LocalAttachmentStore],

@@ -1,6 +1,6 @@
 /** Real Loader composition: the bridge mounted from a cordis.yml row beside the shipped core plugins. */
 
-import * as NativeToolExecutor from '@hackdevcode/dsh-tool-executor-native'
+import * as NativeToolRegistry from '@hackdevcode/dsh-tool-registry-native'
 import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
@@ -52,7 +52,7 @@ it('loads from cordis.yml, counts the model\'s tool calls, and answers /tally th
     ['@hackdevcode/dsh-fs-local', LocalFileSystem],
     ['@hackdevcode/dsh-working-directory', WorkingDirectory],
     ['@hackdevcode/dsh-tools', ToolRuntime],
-    ['@hackdevcode/dsh-tool-executor-native', NativeToolExecutor],
+    ['@hackdevcode/dsh-tool-registry-native', NativeToolRegistry],
     ['@hackdevcode/dsh-agent', AgentRegistry],
     ['@hackdevcode/dsh-agent-loop', AgentLoop],
     ['@hackdevcode/dsh-commands', CommandRuntime],

@@ -1,0 +1,69 @@
+{
+  "name": "@hackdevcode/cordis-plugin-im-adapter-lark",
+  "description": "Lark (飞书) Adapter for Satorijs",
+  "version": "4.0.1-alpha.2",
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./lib/types/index.d.ts",
+      "default": "./lib/index.js"
+    },
+    "./src/*": "./src/*",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "lib/index.js",
+    "lib/types/**/*.d.ts",
+    "lib/types/**/*.d.ts.map",
+    "src"
+  ],
+  "author": {
+    "name": "Maiko Tan",
+    "email": "maiko.tan.coding@gmail.com"
+  },
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/hack-dev-code/hack-dev-code.git",
+    "directory": "vendor/im/adapter-lark"
+  },
+  "bugs": {
+    "url": "https://github.com/satorijs/satori/issues"
+  },
+  "homepage": "https://koishi.chat/plugins/adapter/lark.html",
+  "keywords": [
+    "bot",
+    "lark",
+    "feishu",
+    "adapter",
+    "chatbot",
+    "satori",
+    "im",
+    "chat"
+  ],
+  "devDependencies": {
+    "@hackdevcode/cordis-plugin-http": "workspace:~",
+    "@hackdevcode/cordis-plugin-im-core": "workspace:~",
+    "@hackdevcode/satori-element": "workspace:~",
+    "@hackdevcode/cordis": "workspace:~",
+    "@hackdevcode/cosmokit": "workspace:~",
+    "@types/mdast": "^4.0.4"
+  },
+  "peerDependencies": {
+    "@hackdevcode/cordis-plugin-http": "workspace:~",
+    "@hackdevcode/cordis-plugin-im-core": "workspace:~",
+    "@hackdevcode/satori-element": "workspace:~"
+  },
+  "dependencies": {
+    "protobufjs": "^8.0.0",
+    "@hackdevcode/schemastery": "workspace:~",
+    "@hackdevcode/cordis-plugin-im-markdown": "workspace:~",
+    "mdast-util-gfm": "^3.1.0",
+    "mdast-util-to-markdown": "^2.1.2"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "main": "lib/index.js",
+  "types": "lib/types/index.d.ts"
+}

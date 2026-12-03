@@ -1,0 +1,3 @@
+- insert:
+    - id: client-ui-connectors
+      name: '@hackdevcode/dsh-client-ui-connectors'

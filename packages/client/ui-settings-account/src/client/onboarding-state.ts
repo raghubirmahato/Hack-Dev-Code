@@ -2,7 +2,7 @@
 import type { TranscriptViewMode } from '@hackdevcode/dsh-client-ui-chat/client'
 import { createSnapshotStore, shallowEqual } from '@hackdevcode/dsh-client-store'
 import { hasOnboardingCredit } from './onboarding-balance.ts'
-import type { HostObservable } from '@hackdevcode/dsh-client-ui-slots'
+import type { HostObservable } from '@hackdevcode/dsh-client-ui-slots/client'
 import type { SettingsDescribeFace, ConfigForm } from '@hackdevcode/dsh-client-ui-settings/client'
 import type { OnboardingProgress, OnboardingSettings } from '../onboarding-settings.ts'
 import type { AccountSnapshot } from './AccountSection.tsx'

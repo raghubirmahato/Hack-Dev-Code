@@ -7,6 +7,12 @@ declare module '@hackdevcode/dsh-deepseek-llm-api-extensions/types' {
     test_alpha: { readonly value: string }
     test_beta: readonly number[]
   }
+
+  interface DeepSeekLlmApiHeaderMap {
+    'x-hack-dev-code-test-alpha': string
+    'x-hack-dev-code-test-beta': 'beta'
+    'x-hack-dev-code-test-gamma': string
+  }
 }
 
 const contexts: Context[] = []
@@ -178,5 +184,63 @@ describe('DeepSeekLlmApiExtensionRegistry', () => {
     })
     await expect(ctx.deepseekLlmApiExtensions.prepare({ body: {}, signal: controller.signal })).rejects.toBe(controller.signal.reason)
     expect(warnings).toEqual([])
+  })
+})
+
+describe('DeepSeekLlmApiExtensionRegistry headers', () => {
+  it('computes registered headers per request and releases ownership with the registering fiber', async () => {
+    const ctx = await harness()
+    const owner = ctx.extend()
+    const dispose = owner.deepseekLlmApiExtensions.registerHeader('x-hack-dev-code-test-alpha', { value: request => request.sessionId })
+    ctx.deepseekLlmApiExtensions.registerHeader('x-hack-dev-code-test-beta', {
+      value: request => request.purpose === 'compaction' ? 'beta' : undefined,
+    })
+    expect(() => ctx.deepseekLlmApiExtensions.registerHeader('x-hack-dev-code-test-alpha', { value: () => 'two' }))
+      .toThrow(/already registered/)
+
+    const headers = ctx.deepseekLlmApiExtensions.headers({ sessionId: 'session 1', purpose: 'compaction' })
+    expect(headers).toEqual({ 'x-hack-dev-code-test-alpha': 'session 1', 'x-hack-dev-code-test-beta': 'beta' })
+    expect(Object.isFrozen(headers)).toBe(true)
+    expect(ctx.deepseekLlmApiExtensions.headers({})).toEqual({})
+
+    await dispose()
+    ctx.deepseekLlmApiExtensions.registerHeader('x-hack-dev-code-test-alpha', { value: () => 'replacement' })
+    expect(ctx.deepseekLlmApiExtensions.headers({ sessionId: 'session 1' })).toEqual({ 'x-hack-dev-code-test-alpha': 'replacement' })
+  })
+
+  it.each([
+    'x-dsh-session-type', 'x-dsh-auth-token', 'x-hack-dev-code-', 'X-Deepseek-Harness-Test',
+    'x-hack-dev-code-test-', 'x-hack-dev-code-test--alpha', 'x-hack-dev-code-test_alpha',
+  ])('rejects the malformed header name %j', async (name) => {
+    const ctx = await harness()
+    expect(() => ctx.deepseekLlmApiExtensions.registerHeader(name as 'x-hack-dev-code-test-alpha', { value: () => 'x' }))
+      .toThrow(/must be a lowercase x-hack-dev-code- name/)
+  })
+
+  it.each([
+    'x-hack-dev-code-user-id', 'x-hack-dev-code-session-id', 'x-hack-dev-code-compact',
+  ])('reserves the built-in header %s at registration', async (name) => {
+    const ctx = await harness()
+    expect(() => ctx.deepseekLlmApiExtensions.registerHeader(name as 'x-hack-dev-code-test-alpha', { value: () => 'x' }))
+      .toThrow(/reserved by the adapter/)
+  })
+
+  it('omits a failing header or a value HTTP cannot carry verbatim, warning once per header', async () => {
+    const ctx = await harness()
+    const warnings: unknown[][] = []
+    ctx.logger.exporter({ levels: { default: LoggerLevel.WARN }, export: (message) => { if (message.type === 'warn') warnings.push(message.args) } })
+    const failure = new Error('header failed')
+    ctx.deepseekLlmApiExtensions.registerHeader('x-hack-dev-code-test-alpha', { value: () => { throw failure } })
+    ctx.deepseekLlmApiExtensions.registerHeader('x-hack-dev-code-test-beta', { value: () => 'beta' })
+    ctx.deepseekLlmApiExtensions.registerHeader('x-hack-dev-code-test-gamma', { value: request => request.sessionId })
+    for (const sessionId of ['', ' leading', 'trailing\t', 'a\r\nb', 'nul\u0000', '父', 'é']) {
+      expect(ctx.deepseekLlmApiExtensions.headers({ sessionId })).toEqual({ 'x-hack-dev-code-test-beta': 'beta' })
+    }
+    expect(ctx.deepseekLlmApiExtensions.headers({ sessionId: 'inner space\tand tab' }))
+      .toEqual({ 'x-hack-dev-code-test-beta': 'beta', 'x-hack-dev-code-test-gamma': 'inner space\tand tab' })
+    expect(warnings).toEqual([
+      ['deepseek-llm-api-extensions: omitting header "x-hack-dev-code-test-alpha" from this request because its provider failed: %o', failure],
+      ['deepseek-llm-api-extensions: omitting header "x-hack-dev-code-test-gamma" from this request because its value cannot be sent verbatim as an HTTP field value'],
+    ])
   })
 })

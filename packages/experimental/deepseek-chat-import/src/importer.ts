@@ -12,7 +12,7 @@ import { stat } from 'node:fs/promises'
 import { extname } from 'node:path'
 import type { ImageAttachmentRef, ImageMediaType, SaveImageAttachment } from '@hackdevcode/dsh-attachment'
 import { brandNumber, brandString } from '@hackdevcode/dsh-brand'
-import { Session, SESSION_FORMAT_VERSION } from '@hackdevcode/dsh-session'
+import { SESSION_FORMAT_VERSION, validateSessionLog } from '@hackdevcode/dsh-session'
 import type { SessionEvent, SessionHeader, SessionId, SessionLogOffset } from '@hackdevcode/dsh-session'
 import type { SessionHandle } from '@hackdevcode/dsh-session-persistence'
 import { convertConversation, selectBranch } from './conversation.ts'
@@ -561,8 +561,8 @@ async function writeSession(
 ): Promise<SessionId> {
   const id = brandString<SessionId>(deps.createId())
   const header: SessionHeader = { version: SESSION_FORMAT_VERSION, id, createdAt: conversion.createdAt, cwd, isSeeded: false }
-  // Construction runs the same seed validation as a live Session; the detached instance is discarded.
-  Session.create(id, conversion.events, header)
+  // Run the seed validation of a live Session before storing the log.
+  validateSessionLog(header, conversion.events)
   signal.throwIfAborted()
   const handle = await deps.persistence.create(header, { signal })
   try {

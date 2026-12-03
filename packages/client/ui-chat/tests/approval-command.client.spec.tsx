@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import type { ChatSnapshot, UseChat } from '@hackdevcode/dsh-client-ui-chat/client'
-import type { PropsRuntime } from '@hackdevcode/dsh-client-ui-slots'
+import type { PropsRuntime } from '@hackdevcode/dsh-client-ui-slots/client'
 import { PartialArguments } from '@hackdevcode/dsh-util-values'
 import { render, screen } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'

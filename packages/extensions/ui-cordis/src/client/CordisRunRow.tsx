@@ -3,8 +3,8 @@
 import { useEffect } from 'react'
 import {
   IconCodeOutlineRegular, IconInspectOutlineRegular,
-} from '@hackdevcode/dsh-client-ui-primitives'
-import type { InjectFace, PropsLocale, PropsRenderSlots } from '@hackdevcode/dsh-client-ui-slots'
+} from '@hackdevcode/dsh-client-ui-primitives/client'
+import type { InjectFace, PropsLocale, PropsRenderSlots } from '@hackdevcode/dsh-client-ui-slots/client'
 import type { ToolCallViewProps } from '@hackdevcode/dsh-client-ui-tool/client'
 import { cordisRunCard } from './card-model.ts'
 import { cordisToolViewKey } from './run-card-index.ts'

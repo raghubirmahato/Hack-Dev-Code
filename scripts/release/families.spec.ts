@@ -1,5 +1,6 @@
 /** Release family discovery, publish order, tag naming, and the bump judgements. */
 
+import { execFileSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
@@ -7,7 +8,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { officialClientBuildEnvironment, writeClientBuildRecord } from '../client-build-environment.ts'
 import { ON_DEMAND_BUNDLES } from '../../packages/util/official-bundles/src/bundles.ts'
 import { releaseFamily, type ReleaseMember } from './families.ts'
-import { compareVersions, nextVendorVersion, planShared, reachesPayload } from './bump.ts'
+import { compareVersions, nextVendorVersion, planPerPackage, planShared, reachesPayload } from './bump.ts'
 
 /**
  * A release member standing in for a manifest on disk.
@@ -49,7 +50,6 @@ describe('release families', () => {
     expect(members
       .filter(member => member.directory.startsWith('packages/experimental/'))
       .map(member => member.name)).toEqual([
-      '@hackdevcode/dsh-action-cards',
       '@hackdevcode/dsh-experimental-api-speech-to-text',
       '@hackdevcode/dsh-experimental-auto-review',
       '@hackdevcode/dsh-experimental-badge-skill-bundle',
@@ -58,49 +58,64 @@ describe('release families', () => {
       '@hackdevcode/dsh-experimental-browser-use-runtime',
       '@hackdevcode/dsh-experimental-browser-use-stagehand-native',
       '@hackdevcode/dsh-experimental-claude-code-mods',
-      '@hackdevcode/dsh-client-ui-action-cards',
       '@hackdevcode/dsh-experimental-client-ui-claude-code-mods',
+      '@hackdevcode/dsh-client-ui-connectors',
       '@hackdevcode/dsh-experimental-client-ui-cot-translation',
-      '@hackdevcode/dsh-client-ui-creation-recommendations',
       '@hackdevcode/dsh-experimental-client-ui-forge',
-      '@hackdevcode/dsh-client-ui-plugin-recommendations',
+      '@hackdevcode/dsh-client-ui-office-frame-forwarding',
+      '@hackdevcode/dsh-client-ui-read-aloud',
+      '@hackdevcode/dsh-client-ui-sidechat',
       '@hackdevcode/dsh-experimental-client-ui-stats',
       '@hackdevcode/dsh-experimental-client-ui-voice-input',
       '@hackdevcode/dsh-experimental-computer-use-cua-driver-mcp',
       '@hackdevcode/dsh-experimental-computer-use-cua-driver-native',
       '@hackdevcode/dsh-experimental-cot-translation-bundle',
-      '@hackdevcode/dsh-creation-recommendations',
       '@hackdevcode/dsh-cua-bundle',
       '@hackdevcode/dsh-cua-macos',
       '@hackdevcode/dsh-cua-mcp',
       '@hackdevcode/dsh-cua-windows',
       '@hackdevcode/dsh-cua',
       '@hackdevcode/dsh-deepseek-chat-import',
+      '@hackdevcode/dsh-environment-local',
+      '@hackdevcode/dsh-environment-ssh-config',
+      '@hackdevcode/dsh-environment-ssh',
+      '@hackdevcode/dsh-environment',
       '@hackdevcode/dsh-experimental-forge-bundle',
       '@hackdevcode/dsh-experimental-forge-github',
+      '@hackdevcode/dsh-forge-gitlab',
       '@hackdevcode/dsh-experimental-forge-session',
       '@hackdevcode/dsh-experimental-forge',
+      '@hackdevcode/dsh-frame-forwarding',
       '@hackdevcode/dsh-hook-protocol',
       '@hackdevcode/dsh-hooks-claude-code',
       '@hackdevcode/dsh-hooks-codex',
+      '@hackdevcode/dsh-im-bundle',
+      '@hackdevcode/dsh-im-session-commands',
+      '@hackdevcode/dsh-im',
       '@hackdevcode/dsh-experimental-inspector-profile',
       '@hackdevcode/dsh-experimental-inspector',
       '@hackdevcode/dsh-experimental-liveshare-protocol',
       '@hackdevcode/dsh-experimental-liveshare',
-      '@hackdevcode/dsh-personalized-recommendations',
+      '@hackdevcode/dsh-llm-mock',
+      '@hackdevcode/dsh-office-frame-forwarding-bundle',
       '@hackdevcode/dsh-experimental-plugin-market-bundle',
-      '@hackdevcode/dsh-plugin-recommendations',
       '@hackdevcode/dsh-experimental-ralph-bundle',
+      '@hackdevcode/dsh-read-aloud-bundle',
+      '@hackdevcode/dsh-read-aloud',
+      '@hackdevcode/dsh-sandbox-policy-git',
       '@hackdevcode/dsh-experimental-session-inspector',
       '@hackdevcode/dsh-experimental-session-search',
       '@hackdevcode/dsh-session-title-all-prompts-llm',
       '@hackdevcode/dsh-experimental-session-titles-bundle',
       '@hackdevcode/dsh-skill-badge',
+      '@hackdevcode/dsh-speech-to-text-deepseek',
       '@hackdevcode/dsh-experimental-speech-to-text-sensevoice',
       '@hackdevcode/dsh-experimental-speech-to-text',
       '@hackdevcode/dsh-experimental-subagent-oar',
       '@hackdevcode/dsh-experimental-terminal-bundle',
       '@hackdevcode/dsh-terminal-panel',
+      '@hackdevcode/dsh-text-to-speech-deepseek',
+      '@hackdevcode/dsh-text-to-speech',
       '@hackdevcode/dsh-timeline',
       '@hackdevcode/dsh-tool-ralph',
       '@hackdevcode/dsh-tool-session-query',
@@ -459,6 +474,35 @@ describe('vendored version baseline', () => {
     expect(nextVendorVersion('4.0.0-rc.7', '4.0.1-rc.1', 'rc.2')).toBe('4.0.1-rc.2')
     expect(nextVendorVersion('4.0.0-rc.7', '4.0.1-rc.1')).toBe('4.0.1')
     expect(nextVendorVersion('4.0.0-rc.7', '4.0.1')).toBe('4.0.2')
+  })
+
+  it('reads every member at the last Cordis release tag, not at its own tags', () => {
+    const root = mkdtempSync(join(tmpdir(), 'dsh-release-vendor-'))
+    roots.push(root)
+    const git = (...args: string[]) => execFileSync('git', ['-C', root, '-c', 'user.name=t', '-c', 'user.email=t@t', '-c', 'commit.gpgsign=false', '-c', 'tag.gpgsign=false', ...args])
+    const manifest = (directory: string, name: string, version: string) => {
+      write(join(root, directory, 'package.json'), `${JSON.stringify({ name, version })}\n`)
+    }
+    git('init', '-q')
+    manifest('vendor/cordis', '@hackdevcode/cordis', '4.2.0-alpha.1')
+    manifest('vendor/cosmokit', '@hackdevcode/cosmokit', '1.10.0-alpha.1')
+    git('add', '-A')
+    git('commit', '-q', '-m', 'release')
+    // Only the Cordis tag marks the release; cosmokit's own newest tag is older.
+    git('tag', 'vendor-cordis-v4.2.0-alpha.1')
+    git('tag', 'vendor-cosmokit-v1.8.6-alpha.2')
+    manifest('vendor/im/core', '@hackdevcode/cordis-plugin-im-core', '5.0.0-alpha.0')
+    git('add', '-A')
+    git('commit', '-q', '-m', 'add im')
+
+    const members = releaseFamily('vendor').members(root)
+    const planned = planPerPackage(releaseFamily('vendor'), root, members, 'alpha.2')
+
+    expect(planned.map(entry => [entry.label, entry.to])).toEqual([
+      ['vendor/cordis', '4.2.0-alpha.2'],
+      ['vendor/cosmokit', '1.10.0-alpha.2'],
+      ['vendor/im/core', '5.0.1-alpha.2'],
+    ])
   })
 })
 

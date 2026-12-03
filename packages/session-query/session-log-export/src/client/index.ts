@@ -9,7 +9,7 @@ import type {} from '@hackdevcode/dsh-client-ui-message-feedback/client'
 import { createSnapshotStore } from '@hackdevcode/dsh-client-store'
 import type {} from '@hackdevcode/dsh-client-ui-context-menu/client'
 import type {} from '@hackdevcode/dsh-client-ui-conversation/client'
-import { IconCopyOutlineRegular, IconDownloadOutlineRegular, IconPaperPlaneOutlineRegular } from '@hackdevcode/dsh-client-ui-primitives'
+import { IconCopyOutlineRegular, IconDownloadOutlineRegular, IconPaperPlaneOutlineRegular } from '@hackdevcode/dsh-client-ui-primitives/client'
 import { SessionLogDownloadController } from './controller.ts'
 import { SessionMarkdownCopyController } from './copy-controller.ts'
 import { SessionMarkdownCopyToast, type SessionMarkdownCopyToastInjected } from './CopyToast.tsx'
@@ -22,7 +22,7 @@ declare module '@hackdevcode/cordis' {
   }
 }
 
-declare module '@hackdevcode/dsh-client-ui-slots' {
+declare module '@hackdevcode/dsh-client-ui-slots/client' {
   interface LocaleNamespaceMap {
     'session-log-download': SessionLogDownloadKey
   }

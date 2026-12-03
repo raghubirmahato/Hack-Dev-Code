@@ -1,7 +1,7 @@
 {
   "name": "@hackdevcode/dsh-web-search-deepseek",
   "description": "DeepSeek-backed search provider (native web_search via the Anthropic-compatible API) for the Hack Dev Code web capability seam (ctx.web)",
-  "version": "0.2.2-rc.3",
+  "version": "0.2.3-alpha.3",
   "publishConfig": {
     "access": "public"
   },
@@ -32,34 +32,30 @@
   ],
   "license": "MIT",
   "peerDependencies": {
+    "@hackdevcode/cordis": "workspace:~",
     "@hackdevcode/dsh-agent": "workspace:*",
     "@hackdevcode/dsh-credentials": "workspace:*",
-    "@hackdevcode/dsh-deepseek-account": "workspace:*",
     "@hackdevcode/dsh-launch-environment": "workspace:*",
-    "@hackdevcode/dsh-llm-deepseek": "workspace:*",
     "@hackdevcode/dsh-session": "workspace:*",
     "@hackdevcode/dsh-web": "workspace:*",
-    "@hackdevcode/cordis": "workspace:~"
+    "@hackdevcode/dsh-deepseek-auth": "workspace:*"
   },
   "dependencies": {
     "@hackdevcode/schemastery": "workspace:~"
   },
   "devDependencies": {
-    "@hackdevcode/dsh-brand": "workspace:*",
+    "@hackdevcode/cordis": "workspace:~",
     "@hackdevcode/dsh-agent": "workspace:*",
+    "@hackdevcode/dsh-brand": "workspace:*",
     "@hackdevcode/dsh-credentials": "workspace:*",
     "@hackdevcode/dsh-credentials-local": "workspace:*",
     "@hackdevcode/dsh-deepseek-account": "workspace:*",
+    "@hackdevcode/dsh-http-proxy": "workspace:*",
     "@hackdevcode/dsh-launch-environment": "workspace:*",
-    "@hackdevcode/dsh-llm-deepseek": "workspace:*",
+    "@hackdevcode/dsh-llm": "workspace:*",
+    "@hackdevcode/dsh-llm-deepseek-account": "workspace:*",
     "@hackdevcode/dsh-session": "workspace:*",
     "@hackdevcode/dsh-web": "workspace:*",
-    "@hackdevcode/cordis": "workspace:~",
-    "@hackdevcode/dsh-http-proxy": "workspace:*"
-  },
-  "peerDependenciesMeta": {
-    "@hackdevcode/dsh-deepseek-account": {
-      "optional": true
-    }
+    "@hackdevcode/dsh-deepseek-auth": "workspace:*"
   }
 }

@@ -1,7 +1,7 @@
 {
   "name": "@hackdevcode/dsh-client-ui-layout",
   "description": "Shell plugin: three-column AppFrame with drag handles, ctx.layout viewing-state service (navigation + panels)",
-  "version": "0.2.2-rc.3",
+  "version": "0.2.3-alpha.3",
   "publishConfig": {
     "access": "public"
   },
@@ -55,7 +55,7 @@
     "@hackdevcode/dsh-client-ui-slots": "workspace:*",
     "@hackdevcode/dsh-client-ui-theme": "workspace:*",
     "@hackdevcode/cordis": "workspace:~",
-    "react": "^18.2.0",
+    "react": "^19.3.1",
     "@hackdevcode/dsh-client-shortcuts": "workspace:*"
   },
   "files": [

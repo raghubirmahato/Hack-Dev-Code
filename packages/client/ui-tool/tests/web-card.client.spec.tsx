@@ -5,7 +5,7 @@ import { useDisclosure } from '@hackdevcode/dsh-client-ui-chat/src/client/chat/u
 import { cleanup, fireEvent, render } from '@testing-library/react'
 import type { StartedToolCall, ToolResultNode } from '@hackdevcode/dsh-client-ui-chat/client'
 import type { ToolCallOwnerProps } from '@hackdevcode/dsh-client-ui-tool/client'
-import { IconGlobeOutlineRegular } from '@hackdevcode/dsh-client-ui-primitives'
+import { IconGlobeOutlineRegular } from '@hackdevcode/dsh-client-ui-primitives/client'
 import { webCardModel, webFetchHref } from '../src/client/tool/models/web-card-model.ts'
 import { GenericToolCard } from '../src/client/tool/toolviews/GenericToolCard.tsx'
 import { WebRow, webToolview } from '../src/client/tool/toolviews/web-row.tsx'

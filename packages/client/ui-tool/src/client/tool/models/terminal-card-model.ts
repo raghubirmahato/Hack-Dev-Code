@@ -1,6 +1,6 @@
 /** Pure terminal-card derivation from raw Tool call and result fields. @module */
-import type { TerminalBlockLabels, TerminalBlockProps } from '@hackdevcode/dsh-client-ui-primitives'
-import type { TranslateNS } from '@hackdevcode/dsh-client-ui-slots'
+import type { TerminalBlockLabels, TerminalBlockProps } from '@hackdevcode/dsh-client-ui-primitives/client'
+import type { TranslateNS } from '@hackdevcode/dsh-client-ui-slots/client'
 import { isAbsoluteWorkspacePath, resolveWorkspacePath } from '@hackdevcode/dsh-util-workspace-path'
 import { hasSpillNotice } from '@hackdevcode/dsh-spill-policy/notice'
 import type { ToolCallBlock } from './tool-call-model.ts'

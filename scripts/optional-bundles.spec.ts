@@ -180,6 +180,7 @@ describe('optional bundles', () => {
     for (const moduleName of [
       '@hackdevcode/dsh-experimental-forge',
       '@hackdevcode/dsh-experimental-forge-github',
+      '@hackdevcode/dsh-forge-gitlab',
       '@hackdevcode/dsh-experimental-forge-session',
       '@hackdevcode/dsh-experimental-client-ui-forge',
       '@hackdevcode/dsh-experimental-tool-worktree',

@@ -1,7 +1,7 @@
 {
   "name": "@hackdevcode/dsh-web-deepseek-api",
   "description": "DeepSeek Search and Fetch API providers for the Hack Dev Code web capability seam (ctx.web)",
-  "version": "0.2.2-rc.3",
+  "version": "0.2.3-alpha.3",
   "publishConfig": {
     "access": "public"
   },
@@ -32,44 +32,33 @@
   ],
   "license": "MIT",
   "peerDependencies": {
+    "@hackdevcode/cordis": "workspace:~",
     "@hackdevcode/dsh-agent": "workspace:*",
     "@hackdevcode/dsh-credentials": "workspace:*",
-    "@hackdevcode/dsh-deepseek-account": "workspace:*",
-    "@hackdevcode/dsh-launch-environment": "workspace:*",
-    "@hackdevcode/dsh-llm-deepseek": "workspace:*",
+    "@hackdevcode/dsh-llm": "workspace:*",
     "@hackdevcode/dsh-session": "workspace:*",
     "@hackdevcode/dsh-web": "workspace:*",
-    "@hackdevcode/cordis": "workspace:~",
-    "@hackdevcode/cordis-plugin-loader": "workspace:~",
-    "@hackdevcode/dsh-llm": "workspace:*",
-    "@hackdevcode/dsh-llm-deepseek-api-key": "workspace:*",
-    "@hackdevcode/dsh-llm-deepseek-account": "workspace:*"
+    "@hackdevcode/dsh-deepseek-auth": "workspace:*"
   },
   "dependencies": {
     "@hackdevcode/schemastery": "workspace:~"
   },
   "devDependencies": {
-    "@hackdevcode/dsh-brand": "workspace:*",
+    "@hackdevcode/cordis": "workspace:~",
     "@hackdevcode/dsh-agent": "workspace:*",
+    "@hackdevcode/dsh-app-boot": "workspace:*",
+    "@hackdevcode/dsh-brand": "workspace:*",
     "@hackdevcode/dsh-credentials": "workspace:*",
     "@hackdevcode/dsh-credentials-local": "workspace:*",
     "@hackdevcode/dsh-deepseek-account": "workspace:*",
+    "@hackdevcode/dsh-http-proxy": "workspace:*",
     "@hackdevcode/dsh-launch-environment": "workspace:*",
-    "@hackdevcode/dsh-llm-deepseek": "workspace:*",
+    "@hackdevcode/dsh-llm": "workspace:*",
+    "@hackdevcode/dsh-llm-deepseek-account": "workspace:*",
+    "@hackdevcode/dsh-llm-deepseek-api-key": "workspace:*",
     "@hackdevcode/dsh-session": "workspace:*",
     "@hackdevcode/dsh-session-projection": "workspace:*",
     "@hackdevcode/dsh-web": "workspace:*",
-    "@hackdevcode/cordis": "workspace:~",
-    "@hackdevcode/dsh-http-proxy": "workspace:*",
-    "@hackdevcode/cordis-plugin-loader": "workspace:~",
-    "@hackdevcode/dsh-llm": "workspace:*",
-    "@hackdevcode/dsh-llm-deepseek-api-key": "workspace:*",
-    "@hackdevcode/dsh-llm-deepseek-account": "workspace:*",
-    "@hackdevcode/dsh-app-boot": "workspace:*"
-  },
-  "peerDependenciesMeta": {
-    "@hackdevcode/dsh-deepseek-account": {
-      "optional": true
-    }
+    "@hackdevcode/dsh-deepseek-auth": "workspace:*"
   }
 }

@@ -1,5 +1,5 @@
 import type { SessionEvent } from '@hackdevcode/dsh-session/types'
-import type {} from '@hackdevcode/dsh-tool-executor-ptc/client'
+import type {} from '@hackdevcode/dsh-tool-registry-ptc/client'
 import type {
   ConversationNode, RunningToolCall, ToolCallBlock, ToolResultNode,
 } from '@hackdevcode/dsh-client-ui-conversation/client'

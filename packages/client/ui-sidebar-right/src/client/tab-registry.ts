@@ -27,7 +27,7 @@
 import type { ShortcutCommandId } from '@hackdevcode/dsh-client-shortcuts/client'
 import type { ComponentType } from 'react'
 import type { Context } from '@hackdevcode/cordis'
-import type { IconProps } from '@hackdevcode/dsh-client-ui-primitives'
+import type { IconProps } from '@hackdevcode/dsh-client-ui-primitives/client'
 import { notifySubscribers } from '@hackdevcode/dsh-client-store'
 // The POSIX build: the browser bundle must not reach for node's `path`, and
 // addresses are `/`-separated regardless of the host platform.

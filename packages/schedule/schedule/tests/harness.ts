@@ -1,5 +1,5 @@
 /** Host Schedule tests use real domain storage and an explicit Session resolver. */
-import * as NativeToolExecutor from '@hackdevcode/dsh-tool-executor-native'
+import * as NativeToolRegistry from '@hackdevcode/dsh-tool-registry-native'
 import SessionProjectionRegistry from '@hackdevcode/dsh-session-projection'
 import { Context, Service } from '@hackdevcode/cordis'
 import AgentRegistry, { type Agent } from '@hackdevcode/dsh-agent'
@@ -92,7 +92,7 @@ export async function harness(options: {
   await ctx.plugin(AgentRegistry)
   await ctx.plugin(SystemPrompt, {})
   await ctx.plugin(ToolRuntime)
-  await ctx.plugin(NativeToolExecutor)
+  await ctx.plugin(NativeToolRegistry)
   await ctx.plugin(Storage)
   const pool = options.pool ?? new MemoryMediaPool()
   const backend = options.backend ?? new MemoryStorageBackend(pool)

@@ -8,7 +8,7 @@
  * right-panel show/hide from ui-sidebar-right) — writes stay inside the
  * store's declared action set, shared with the root registration.
  */
-import type { BoundActions, HostObservable } from '@hackdevcode/dsh-client-ui-slots'
+import type { BoundActions, HostObservable } from '@hackdevcode/dsh-client-ui-slots/client'
 import type { Branded } from '@hackdevcode/dsh-brand'
 import type { createLayoutStore } from './stores.ts'
 

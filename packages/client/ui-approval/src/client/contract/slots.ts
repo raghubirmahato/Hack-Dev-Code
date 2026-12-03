@@ -3,7 +3,7 @@ import type { ToolCallId } from '@hackdevcode/dsh-llm'
 import type { SessionId } from '@hackdevcode/dsh-session/types'
 import type {
   PropsLocale, PropsRenderFactories, PropsRuntime,
-} from '@hackdevcode/dsh-client-ui-slots'
+} from '@hackdevcode/dsh-client-ui-slots/client'
 import type { ApprovalKey } from '../locales.ts'
 
 /* jscpd:ignore-start -- Approval and Question intentionally own independent pending-settlement lifecycles. */
@@ -26,7 +26,7 @@ declare module '@hackdevcode/dsh-client-ui-session/client' {
   }
 }
 
-declare module '@hackdevcode/dsh-client-ui-slots' {
+declare module '@hackdevcode/dsh-client-ui-slots/client' {
   interface LocaleNamespaceMap {
     /** Approval prompt copy. */
     approval: ApprovalKey

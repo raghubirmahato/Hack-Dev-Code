@@ -16,7 +16,7 @@ import type {} from '@hackdevcode/dsh-api-remotes/client'
 import type {} from '@hackdevcode/dsh-api-session-controller/client'
 import type {} from '@hackdevcode/dsh-client-ui-renderer/client'
 import type { SessionId } from '@hackdevcode/dsh-session/types'
-import type { PropsLocale } from '@hackdevcode/dsh-client-ui-slots'
+import type { PropsLocale } from '@hackdevcode/dsh-client-ui-slots/client'
 import { NS } from './locales.ts'
 import { ViewerSeat, VIEWER_SEAT_PRIORITY } from './viewer-seat.tsx'
 

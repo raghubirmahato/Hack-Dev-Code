@@ -9,7 +9,7 @@ import { afterAll, beforeAll, describe, expect, it, onTestFailed } from 'vitest'
 import type { ReplayOverrideDoc } from '@hackdevcode/dsh-llm-replay'
 import type { SessionId } from '@hackdevcode/dsh-session'
 import { formatSessionReferenceMention } from '@hackdevcode/dsh-session-reference'
-import { formatQuoteText } from '@hackdevcode/dsh-client-ui-primitives'
+import { formatQuoteText } from '@hackdevcode/dsh-client-ui-primitives/client'
 import {
   assertFixtureInventory, captureStableAria, compareOrRefreshGolden, launchWebScaffold,
   parseSeedFixture, renderSeedFixture, seedSession, selectedSessionFixture, watchConsole, webSnapshotMode,

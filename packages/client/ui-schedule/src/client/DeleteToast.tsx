@@ -9,8 +9,8 @@
  * it.
  */
 import type { ReactNode } from 'react'
-import { IconWarningOutlineRegular, Toast } from '@hackdevcode/dsh-client-ui-primitives'
-import type { HostObservable, InjectFace, PropsLocale, PropsRuntime } from '@hackdevcode/dsh-client-ui-slots'
+import { IconWarningOutlineRegular, Toast } from '@hackdevcode/dsh-client-ui-primitives/client'
+import type { HostObservable, InjectFace, PropsLocale, PropsRuntime } from '@hackdevcode/dsh-client-ui-slots/client'
 import type {} from '@hackdevcode/dsh-client-ui-layout/client'
 import { assertNever } from '@hackdevcode/dsh-util-values'
 import type { CatalogDeleteOutcome } from './catalog-source.ts'

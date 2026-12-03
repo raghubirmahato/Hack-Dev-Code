@@ -86,6 +86,10 @@
   name: '@hackdevcode/dsh-tool-skill'
   disabled: true
 
+- id: upstream-skills
+  name: '@hackdevcode/dsh-upstream-skills'
+  disabled: true
+
 - id: tool-bash
   name: '@hackdevcode/dsh-tool-bash'
   disabled: true

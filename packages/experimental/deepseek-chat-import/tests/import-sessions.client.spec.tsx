@@ -1,10 +1,10 @@
 // @vitest-environment jsdom
-import { allowAllAccess, contextMenuHook, makeTranslate } from '@hackdevcode/dsh-client-test-runtime'
+import { allowAllAccess, contextMenuHook, makeTranslate, responsiveHooks, themeHooks } from '@hackdevcode/dsh-client-test-runtime'
 import { act, cleanup, fireEvent, render } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { SessionListState, SessionSummary } from '@hackdevcode/dsh-api-session-controller/client'
 import type { WorkspaceId, WorkspaceSnapshot } from '@hackdevcode/dsh-api-workspace-controller/client'
-import type { GlobalStandardProps, PropsRenderFactories } from '@hackdevcode/dsh-client-ui-slots'
+import type { GlobalStandardProps, PropsRenderFactories } from '@hackdevcode/dsh-client-ui-slots/client'
 import type { SessionId } from '@hackdevcode/dsh-session/types'
 import type { WorkspacePickerInput } from '@hackdevcode/dsh-client-ui-workspace/client'
 import { ImportSessionsAction } from '../src/client/ImportSessions.tsx'
@@ -58,7 +58,7 @@ function bench(options: { allowed?: boolean; wide?: boolean; current?: string; i
   const standard: GlobalStandardProps = {
     useSessions: hook(sessions(options.current ?? 's-current')),
     useSessionStatus: unused, useSessionRetainInfo: unused, usePanelInfo: unused, useResource: unused,
-    useContextMenu: contextMenuHook(), useWorkspaces: hook(workspaces),
+    useContextMenu: contextMenuHook(), ...responsiveHooks(), ...themeHooks(), useWorkspaces: hook(workspaces),
     ...allowAllAccess, useRemoteAccess,
   }
   const importArchive = options.importArchive ?? vi.fn<ImportArchive>()

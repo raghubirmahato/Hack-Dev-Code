@@ -52,8 +52,8 @@
       config:
         outputDirectory: !!js dshHomePath('office-kit', 'outputs')
 
-    - id: tool-office
-      name: '@hackdevcode/dsh-tool-office'
+    - id: tool-document
+      name: '@hackdevcode/dsh-tool-document'
 
     - id: skill-office
       name: '@hackdevcode/dsh-skill-office'

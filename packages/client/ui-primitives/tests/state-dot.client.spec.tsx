@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 import { cleanup, render } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { StateDot } from '@hackdevcode/dsh-client-ui-primitives'
-import type { StateDotState } from '@hackdevcode/dsh-client-ui-primitives'
+import { StateDot } from '@hackdevcode/dsh-client-ui-primitives/client'
+import type { StateDotState } from '@hackdevcode/dsh-client-ui-primitives/client'
 
 afterEach(cleanup)
 

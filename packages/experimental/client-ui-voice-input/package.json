@@ -1,7 +1,7 @@
 {
   "name": "@hackdevcode/dsh-experimental-client-ui-voice-input",
   "description": "Record speech and insert editable text into the conversation draft",
-  "version": "0.2.2-rc.3",
+  "version": "0.2.3-alpha.3",
   "publishConfig": {
     "access": "public"
   },
@@ -55,12 +55,13 @@
     "@hackdevcode/dsh-experimental-api-speech-to-text": "workspace:*",
     "@hackdevcode/dsh-experimental-speech-to-text": "workspace:*",
     "@hackdevcode/dsh-client-test-runtime": "workspace:*",
-    "react": "^18.2.0",
-    "react-dom": "^18.2.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
     "@testing-library/react": "^16.3.3",
     "@hackdevcode/dsh-api-gateway": "workspace:*",
     "@hackdevcode/dsh-client-store": "workspace:*",
-    "@hackdevcode/dsh-client-ui-plugin-manager": "workspace:*"
+    "@hackdevcode/dsh-client-ui-plugin-manager": "workspace:*",
+    "@hackdevcode/dsh-client-ui-settings-account": "workspace:*"
   },
   "dsh": {
     "client": {
@@ -71,7 +72,8 @@
         "@hackdevcode/dsh-client-ui-conversation",
         "@hackdevcode/dsh-client-ui-primitives",
         "@hackdevcode/dsh-api-gateway",
-        "@hackdevcode/dsh-client-ui-plugin-manager"
+        "@hackdevcode/dsh-client-ui-plugin-manager",
+        "@hackdevcode/dsh-client-ui-settings-account"
       ],
       "platform": "web",
       "external": [

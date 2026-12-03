@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { syncedConfig } from '@hackdevcode/dsh-client-test-runtime'
 import { apply as applyMenus, inject as injectMenus } from '@hackdevcode/dsh-client-ui-context-menu/client'
 import { createSnapshotStore } from '@hackdevcode/dsh-client-store'
 /**
@@ -11,7 +12,7 @@ import { createSnapshotStore } from '@hackdevcode/dsh-client-store'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, screen } from '@testing-library/react'
 import type { WorkspaceId } from '@hackdevcode/dsh-api-workspace-controller/client'
-import type { PropsRenderSlots } from '@hackdevcode/dsh-client-ui-slots'
+import type { PropsRenderSlots } from '@hackdevcode/dsh-client-ui-slots/client'
 import { SlotTestRuntime, usePinnedBrowserLanguages } from '@hackdevcode/dsh-client-test-runtime'
 import { LocaleRuntime } from '@hackdevcode/dsh-client-locale/client'
 import { apply, inject } from '@hackdevcode/dsh-client-ui-workspace/client'
@@ -41,7 +42,7 @@ async function bench() {
   const locale = new LocaleRuntime(runtime.ctx)
   runtime.ctx.provide('locale', locale)
   runtime.slots.installLocale(locale)
-  await runtime.mount({ inject: [...injectMenus], apply: applyMenus })
+  await runtime.mount({ inject: [...injectMenus], apply: applyMenus }, syncedConfig({ resolutionTimeoutMs: 1000 }))
   await runtime.workspaces.update((draft) => {
     draft.items = [{
       workspaceId: 'w1' as WorkspaceId, title: 'Project', path: '/home/u/Documents/project',
@@ -52,7 +53,7 @@ async function bench() {
     { 'sidebar.workspaces': { kind: 'single', scope: 'root', inject: SECTION_INJECT } } as never,
     SidebarFrame as never,
   )
-  await runtime.mount({ inject: [...inject], apply })
+  await runtime.mount({ inject: [...inject], apply }, syncedConfig({ recentViewLimit: 10 }))
   return { runtime, remote }
 }
 

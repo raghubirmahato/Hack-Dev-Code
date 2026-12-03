@@ -8,7 +8,7 @@
  */
 
 import type { RemoteResult } from '@hackdevcode/dsh-api-remotes/client'
-import type { HostObservable } from '@hackdevcode/dsh-client-ui-slots'
+import type { HostObservable } from '@hackdevcode/dsh-client-ui-slots/client'
 import type { GoalActivation, GoalId } from '@hackdevcode/dsh-goal/client'
 
 /**

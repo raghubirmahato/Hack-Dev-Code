@@ -1,0 +1,74 @@
+{
+  "name": "@hackdevcode/cordis-plugin-im-core",
+  "description": "Core components of Satorijs",
+  "version": "5.0.1-alpha.2",
+  "type": "module",
+  "files": [
+    "lib/*.js",
+    "lib/types/**/*.d.ts",
+    "lib/types/**/*.d.ts.map",
+    "src"
+  ],
+  "author": "Shigma <shigma10826@gmail.com>",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/hack-dev-code/hack-dev-code.git",
+    "directory": "vendor/im/core"
+  },
+  "bugs": {
+    "url": "https://github.com/satorijs/satori/issues"
+  },
+  "homepage": "https://satori.chat/",
+  "keywords": [
+    "satori",
+    "element",
+    "message",
+    "utilities",
+    "cordis"
+  ],
+  "cordis": {
+    "ecosystem": {
+      "name": "im",
+      "pattern": [
+        "@hackdevcode/cordis-plugin-im-*"
+      ]
+    },
+    "service": {
+      "implements": [
+        "satori"
+      ]
+    }
+  },
+  "peerDependencies": {
+    "@hackdevcode/cordis": "workspace:~"
+  },
+  "devDependencies": {
+    "@hackdevcode/cordis-plugin-http": "workspace:~"
+  },
+  "dependencies": {
+    "@hackdevcode/satori-element": "workspace:~",
+    "@hackdevcode/cordis": "workspace:~",
+    "@hackdevcode/cosmokit": "workspace:~",
+    "path-to-regexp": "^8.3.0",
+    "path-to-regexp-typed": "^8.0.0",
+    "@hackdevcode/schemastery": "workspace:~"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "main": "lib/index.js",
+  "types": "lib/types/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./lib/types/index.d.ts",
+      "default": "./lib/index.js"
+    },
+    "./testing": {
+      "types": "./lib/types/testing.d.ts",
+      "default": "./lib/testing.js"
+    },
+    "./src/*": "./src/*",
+    "./package.json": "./package.json"
+  }
+}

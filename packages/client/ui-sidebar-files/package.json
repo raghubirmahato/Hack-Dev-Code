@@ -1,7 +1,7 @@
 {
   "name": "@hackdevcode/dsh-client-ui-sidebar-files",
   "description": "The workspace files page and one workspace directory tree per pane beside docked and floating file previews, listed lazily over the workspaceFiles Remote namespace",
-  "version": "0.2.2-rc.3",
+  "version": "0.2.3-alpha.3",
   "publishConfig": {
     "access": "public"
   },
@@ -50,10 +50,13 @@
   "devDependencies": {
     "@hackdevcode/cordis": "workspace:~",
     "@hackdevcode/dsh-api-remotes": "workspace:*",
+    "@hackdevcode/dsh-api-session-controller": "workspace:*",
     "@hackdevcode/dsh-api-workspace-files": "workspace:*",
     "@hackdevcode/dsh-client-locale": "workspace:*",
+    "@hackdevcode/dsh-client-shortcuts": "workspace:*",
     "@hackdevcode/dsh-client-store": "workspace:*",
     "@hackdevcode/dsh-client-test-runtime": "workspace:*",
+    "@hackdevcode/dsh-client-ui-context-menu": "workspace:*",
     "@hackdevcode/dsh-client-ui-dockkit": "workspace:*",
     "@hackdevcode/dsh-client-ui-primitives": "workspace:*",
     "@hackdevcode/dsh-client-ui-renderer": "workspace:*",
@@ -64,11 +67,9 @@
     "@hackdevcode/dsh-typert-protocol": "workspace:*",
     "@hackdevcode/dsh-util-workspace-path": "workspace:*",
     "@testing-library/react": "^16.3.3",
-    "react": "^18.2.0",
     "clsx": "^2.0.0",
-    "react-dom": "^18.2.0",
-    "@hackdevcode/dsh-client-shortcuts": "workspace:*",
-    "@hackdevcode/dsh-client-ui-context-menu": "workspace:*"
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
   },
   "files": [
     "locale/*.json",

@@ -1,7 +1,7 @@
 {
   "name": "@hackdevcode/dsh-sdk-minimal",
   "description": "The standalone minimal SDK profile bundle: JSON-RPC, one DeepSeek adapter, persistent shell, and JSONL sessions",
-  "version": "0.2.2-rc.3",
+  "version": "0.2.3-alpha.3",
   "publishConfig": {
     "access": "public"
   },
@@ -66,13 +66,13 @@
     "@hackdevcode/dsh-terminal-bash": "workspace:*",
     "@hackdevcode/dsh-token-meter": "workspace:*",
     "@hackdevcode/dsh-tool-bash-persistent": "workspace:*",
-    "@hackdevcode/dsh-tool-executor-native": "workspace:*",
+    "@hackdevcode/dsh-tool-registry-native": "workspace:*",
     "@hackdevcode/dsh-tool-fs": "workspace:*",
     "@hackdevcode/dsh-tool-pwsh-persistent": "workspace:*",
     "@hackdevcode/dsh-tools": "workspace:*",
     "@hackdevcode/dsh-working-directory": "workspace:*",
-    "@hackdevcode/dsh-tool-working-directory": "workspace:*",
-    "@hackdevcode/dsh-fs-local": "workspace:*"
+    "@hackdevcode/dsh-fs-local": "workspace:*",
+    "@hackdevcode/dsh-deepseek-auth": "workspace:*"
   },
   "peerDependencies": {
     "@hackdevcode/cordis": "workspace:~"

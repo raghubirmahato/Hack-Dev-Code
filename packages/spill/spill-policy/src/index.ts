@@ -5,7 +5,7 @@
  * content and reports the reason through the logger.
  * @module @hackdevcode/dsh-spill-policy
  */
-import type {} from '@hackdevcode/dsh-tool-executor-ptc'
+import type {} from '@hackdevcode/dsh-tool-registry-ptc'
 import type { Context } from '@hackdevcode/cordis'
 import z from '@hackdevcode/schemastery'
 import { createUserMessage, resolveImageAttachmentAccess } from '@hackdevcode/dsh-llm'

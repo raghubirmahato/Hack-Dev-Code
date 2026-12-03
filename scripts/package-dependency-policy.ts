@@ -76,33 +76,41 @@ const SAFE_HOST_DEPENDENCY_EXPORTS = {
 
 /** Runtime exports that require every consumer to resolve the provider's shared peer instance. */
 const PEER_REQUIRED_HOST_EXPORTS = {
+  // Agent notifications must use the installed Agent and scope dispatch implementation.
+  '@hackdevcode/dsh-agent': ['emitAgentEvent'],
   // Profile settings must match the installed Node provider's configuration schema.
   '@hackdevcode/dsh-ptc-runtime-node/configuration': ['resolvePersistentExecution'],
-  // CUA mounts the installed provider and shares executor error classes with PTC.
+  // CUA mounts the installed provider and shares registry error classes with PTC.
   '@hackdevcode/dsh-ptc-runtime-node': ['default'],
-  '@hackdevcode/dsh-tool-executor-ptc/run-code': ['RunCodeConfig', 'createRunCodeTool'],
+  '@hackdevcode/dsh-tool-registry-ptc': ['PtcToolRegistry'],
   // CUA checks UserQuestionError and preserves AttachmentError from image admission; longEdgeDimensions is pure
   // arithmetic that rides the same peer.
   '@hackdevcode/dsh-attachment': ['admitEncodedImages', 'longEdgeDimensions'],
   '@hackdevcode/dsh-user-questions': ['UserQuestionError'],
   // The tool registry and every subclass rely on `instanceof` against one HarnessError class.
   '@hackdevcode/dsh-error': ['HarnessError'],
+  // The Remote plugin uses the injected credential service; its key helper follows that peer.
+  '@hackdevcode/dsh-credentials': ['credentialKey'],
   // `instanceof` checks need the translator's own class instance.
   '@hackdevcode/dsh-experimental-translator': ['TranslationError'],
   // Stateless; a safe classification would turn the forge panel's forge and worktree peers into dependencies.
   '@hackdevcode/dsh-experimental-forge': ['changeRequestKey'],
   '@hackdevcode/dsh-experimental-worktree': ['generatedWorktreeName', 'CREATED_RECORD', 'createdWorktreeSchema'],
+  // Stateless; the injected WebServer remains a peer.
+  '@hackdevcode/dsh-host-webserver': ['normalizeBindAddress'],
+  // A server saved from the Connectors form must match the installed MCP manager's server row schema.
+  '@hackdevcode/dsh-mcp-manager/server': ['Config'],
   // The forge panel matches ctx.fs failures with `instanceof FsError`.
   '@hackdevcode/dsh-fs': ['FsError'],
-  '@hackdevcode/dsh-scope': ['carrierKeyOf', 'createScope', 'scopeOf', 'scopeParentOf', 'scopeTarget'],
+  '@hackdevcode/dsh-scope': ['carrierKeyOf', 'createScope', 'scopeChainOf', 'scopeOf', 'scopeTarget'],
   // appendPluginRecord writes through the Session class's private log; pluginRecordOf is stateless.
-  // The DeepSeek chat importer validates its seed with the installed Session class before storing it.
-  '@hackdevcode/dsh-session': ['SESSION_FORMAT_VERSION', 'Session', 'appendPluginRecord', 'pluginRecordOf'],
+  // The DeepSeek chat importer validates its seed with the installed Session log validation before storing it.
+  '@hackdevcode/dsh-session': ['SESSION_FORMAT_VERSION', 'appendPluginRecord', 'pluginRecordOf', 'validateSessionLog'],
   '@hackdevcode/dsh-session-persistence': ['SessionPersistenceNotFoundError'],
   // Imported titles follow the installed title service's normalization.
   '@hackdevcode/dsh-session-title': ['normalizeSessionTitle'],
   // Error classes have instance identity; CUA and Liveshare throw the registry's own copy so `instanceof` against it matches.
-  '@hackdevcode/dsh-tools': ['defineTool', 'ToolArgsError', 'ToolContextUnavailableError'],
+  '@hackdevcode/dsh-tools': ['defineTool', 'ToolArgsError', 'ToolContextUnavailableError', 'RUN_CODE_NAME'],
   // Readers recognize a deadline's TimeoutReason only by `instanceof` against their own copy.
   '@hackdevcode/dsh-timeout': ['deadline', 'timeoutOf'],
   // Imported web tool results must render exactly like the installed web tools' results and cards.

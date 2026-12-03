@@ -1,7 +1,7 @@
 /** Sidebar-owned commands resolved against the currently mounted page. */
 import type { Shortcuts, ShortcutBinding, ShortcutCommandId } from '@hackdevcode/dsh-client-shortcuts/client'
 import type { TranslateNS } from '@hackdevcode/dsh-client-locale/client'
-import { closeTopModal } from '@hackdevcode/dsh-client-ui-primitives'
+import { closeTopModal } from '@hackdevcode/dsh-client-ui-primitives/client'
 import type { SidebarRightController } from './service.ts'
 import type { SidebarRightTarget } from './focus.ts'
 import type {} from './locales.ts'

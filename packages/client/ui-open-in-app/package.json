@@ -1,7 +1,7 @@
 {
   "name": "@hackdevcode/dsh-client-ui-open-in-app",
   "description": "Session application submenus and native opening controls for directories and previewed files",
-  "version": "0.2.2-rc.3",
+  "version": "0.2.3-alpha.3",
   "publishConfig": {
     "access": "public"
   },
@@ -83,7 +83,7 @@
     "@hackdevcode/dsh-client-ui-slots": "workspace:*",
     "@hackdevcode/dsh-host-open-in-app": "workspace:*",
     "@hackdevcode/dsh-session": "workspace:*",
-    "react": "^18.2.0",
+    "react": "^19.3.1",
     "@hackdevcode/dsh-client-ui-deliverables": "workspace:*",
     "@hackdevcode/dsh-native-command": "workspace:*",
     "@hackdevcode/dsh-client-shortcuts": "workspace:*",

@@ -1,7 +1,7 @@
 {
   "name": "@hackdevcode/dsh-client-ui-conversation",
   "description": "Target-neutral Conversation assembly, shell, composer, queue, and view navigation",
-  "version": "0.2.2-rc.3",
+  "version": "0.2.3-alpha.3",
   "publishConfig": {
     "access": "public"
   },
@@ -38,7 +38,8 @@
         "@hackdevcode/dsh-client-ui-session-status",
         "@hackdevcode/dsh-client-ui-settings",
         "@hackdevcode/dsh-client-ui-workspace",
-        "@hackdevcode/dsh-client-ui-context-menu"
+        "@hackdevcode/dsh-client-ui-context-menu",
+        "@hackdevcode/dsh-client-ui-responsive"
       ],
       "platform": "web"
     }
@@ -85,9 +86,9 @@
     "@hackdevcode/dsh-workspace": "workspace:*",
     "@hackdevcode/dsh-file-reference": "workspace:*",
     "@hackdevcode/dsh-util-workspace-path": "workspace:*",
-    "react": "^18.2.0",
+    "react": "^19.3.1",
     "@lexical/headless": "^0.49.0",
-    "react-dom": "^18.2.0",
+    "react-dom": "^19.3.1",
     "lexical": "^0.49.0",
     "clsx": "^2.0.0",
     "@lexical/utils": "^0.49.0",
@@ -102,7 +103,9 @@
     "@hackdevcode/dsh-session-projection": "workspace:*",
     "@hackdevcode/dsh-brand": "workspace:*",
     "zod": "4.6.6",
-    "@hackdevcode/dsh-client-ui-context-menu": "workspace:*"
+    "@hackdevcode/dsh-client-ui-context-menu": "workspace:*",
+    "@hackdevcode/dsh-client-config": "workspace:*",
+    "@hackdevcode/dsh-client-ui-responsive": "workspace:*"
   },
   "files": [
     "locale/*.json",

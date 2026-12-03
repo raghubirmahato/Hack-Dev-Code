@@ -2,7 +2,7 @@
 
 import { Context } from '@hackdevcode/cordis'
 import { describe, expect, it, vi } from 'vitest'
-import { resolveSlotLabel } from '@hackdevcode/dsh-client-ui-slots'
+import { resolveSlotLabel } from '@hackdevcode/dsh-client-ui-slots/client'
 import { SlotRegistry } from '@hackdevcode/dsh-client-ui-renderer/client'
 import { RemoteError, TestRemote } from '@hackdevcode/dsh-client-test-runtime'
 import { LocaleRuntime } from '@hackdevcode/dsh-client-locale/client'
