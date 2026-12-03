@@ -22,7 +22,7 @@ import type { Agent } from '@hackdevcode/dsh-agent'
 import { createWorkflowRecorder } from '@hackdevcode/dsh-tool-workflow'
 import { createUserMessage } from '@hackdevcode/dsh-llm'
 import type { ContextFormed } from '@hackdevcode/dsh-llm'
-import { MAX_CUSTOM_INSTRUCTIONS_CHARS, parseCustomRules, renderCustomInstructions } from '@hackdevcode/dsh-system-prompt'
+import { MAX_CUSTOM_INSTRUCTIONS_CHARS, renderCustomInstructions } from '@hackdevcode/dsh-system-prompt'
 import { HACKDEV_META, HACKDEV_REVIEW_META, HACKDEV_REVIEW_SCRIPT, HACKDEV_SCRIPT } from './script.ts'
 import { HACKDEV_SWARM_META, HACKDEV_SWARM_SCRIPT } from './swarm.ts'
 import { HACKDEV_ROUNDTABLE_META, HACKDEV_ROUNDTABLE_SCRIPT } from './roundtable.ts'
@@ -200,11 +200,11 @@ export const Config: z<Config> = z.object({
 /** Longest custom instruction text accepted, the same cap as the person's global instructions. */
 const MAX_CUSTOM_INSTRUCTIONS = MAX_CUSTOM_INSTRUCTIONS_CHARS
 
-/** Longest numbered list repeated inside each mission agent's task prompt. */
+/** Longest instruction text repeated inside each mission agent's task prompt. */
 const MAX_INLINE_MISSION_INSTRUCTIONS = 6000
 
 /** What a mission prompt says instead of a list too long to repeat in every task. */
-const LONG_INSTRUCTIONS_POINTER = 'Every point of the <how_you_work> list in your system prompt holds on this mission, for every message, file, command and report you produce.'
+const LONG_INSTRUCTIONS_POINTER = 'The custom instructions in your system prompt hold on this mission, for every message, file, command and report you produce.'
 
 interface ResolvedConfig {
   readonly subagentProvider: string
@@ -637,22 +637,21 @@ export function apply(ctx: Context, config: Config): void {
       name: 'policy:mission-custom-instructions',
       order: ctx.systemPrompt.getSectionOrder('CUSTOM_INSTRUCTIONS'),
       interpolate: false,
-      text: renderCustomInstructions(resolved.customInstructions, { heading: 'How you work on missions' }),
+      text: renderCustomInstructions(resolved.customInstructions, { heading: 'Mission instructions' }),
     })
   }
 
   /**
-   * This tool's own instructions plus the person's global ones from Settings, read afresh for each mission, as the
-   * numbered rules every mission prompt repeats so builders and gates can check their work against each one. A list
-   * too long to repeat in every task is pointed at in the system prompt, which every mission agent carries.
+   * This tool's own instructions plus the person's global ones from Settings, read afresh for each mission, exactly
+   * as written, for every mission prompt to repeat so builders and gates can check their work against them. Text too
+   * long to repeat in every task is pointed at in the system prompt, which every mission agent carries.
    */
   const missionInstructions = (): string => {
     const loop = (ctx as unknown as { get(name: string): unknown }).get('agentLoop') as
       { config?: { customInstructions?: { get(): string } } } | undefined
     const global = (loop?.config?.customInstructions?.get() ?? '').trim()
     const text = [resolved.customInstructions, global].filter(part => part.length > 0).join('\n').slice(0, MAX_CUSTOM_INSTRUCTIONS)
-    const numbered = parseCustomRules(text).map((rule, index) => `${String(index + 1)}. ${rule}`).join('\n')
-    return numbered.length <= MAX_INLINE_MISSION_INSTRUCTIONS ? numbered : LONG_INSTRUCTIONS_POINTER
+    return text.length <= MAX_INLINE_MISSION_INSTRUCTIONS ? text : LONG_INSTRUCTIONS_POINTER
   }
 
   // A message from the person that names a mission tool gets a note before it, at the first step of its turn only.

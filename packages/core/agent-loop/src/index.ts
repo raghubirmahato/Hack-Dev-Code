@@ -22,14 +22,13 @@ import type {
   ModelSelection,
   ModelSelectionProjectionState,
   InboxState,
-  PreStepDecision,
 } from '@hackdevcode/dsh-agent'
 import { modelSelectionProjectionDefinition } from '@hackdevcode/dsh-agent'
-import { createUserMessage, errorChain, type ReasoningEffortId } from '@hackdevcode/dsh-llm'
+import { errorChain, type ReasoningEffortId } from '@hackdevcode/dsh-llm'
 import type { ContextFormed } from '@hackdevcode/dsh-llm'
 import { interruptedTurnClosers, SessionLogOffset, SessionPreparation } from '@hackdevcode/dsh-session'
 import type { Session, SessionHeader, SessionId } from '@hackdevcode/dsh-session'
-import { MAX_CUSTOM_INSTRUCTIONS_CHARS, customInstructionsReminder, parseCustomRules, renderCustomInstructions } from '@hackdevcode/dsh-system-prompt'
+import { renderCustomInstructions } from '@hackdevcode/dsh-system-prompt'
 import type {} from '@hackdevcode/dsh-tools'
 import type { ProjectionHandle } from '@hackdevcode/dsh-session-projection'
 import { SessionPersistenceNotFoundError } from '@hackdevcode/dsh-session-persistence'
@@ -250,11 +249,8 @@ function applyLauncherIdentities(
   })
 }
 
-/** Message source of the per-turn custom-instructions reminder. */
-const CUSTOM_INSTRUCTIONS_SOURCE = 'custom-instructions'
-/** Steps of one turn between custom-instruction reminders inside a long task (steps 1, 11, 21, ...). */
-const CUSTOM_INSTRUCTIONS_STEP_INTERVAL = 10
-
+// Sessions saved before custom instructions moved wholly into the system prompt still hold the old per-turn
+// reminder messages under this source kind.
 declare module '@hackdevcode/dsh-llm' {
   interface MessageSourceMap {
     'custom-instructions': { kind: 'custom-instructions' } & ContextFormed
@@ -362,32 +358,14 @@ export class AgentLoop extends Service implements AgentFactory {
     ctx.effect(() => ctx.agents.setFactory(this), 'agentLoop.setFactory()')
     ctx.systemPrompt.variable('provider', context => context.modelSelection?.provider ?? context.agent?.options.provider)
     ctx.systemPrompt.variable('model', context => context.modelSelection?.model ?? context.agent?.options.model)
-    // The person's custom instructions, late in the system prompt where models weigh text more, read afresh for
-    // each request and worded as the model's own way of working rather than as rules to consider.
+    // The person's custom instructions, exactly as they wrote them, late in the system prompt where models weigh text
+    // more, read afresh for each request. Every agent's system prompt carries them, subagents and mission members
+    // included, so nothing has to repeat them in the conversation.
     ctx.systemPrompt.section({
       name: 'policy:custom-instructions',
       order: ctx.systemPrompt.getSectionOrder('CUSTOM_INSTRUCTIONS'),
       interpolate: false,
       text: () => renderCustomInstructions(this.config.customInstructions.get()),
-    })
-    // A short note just before the newest message at the start of each turn keeps the habits in view in long
-    // conversations; it repeats them when they are short, so the model has nothing to look up or deliberate. It goes
-    // before the person's message, never after: a model answers the last message, and must answer the person. Every
-    // agent gets it, subagents and mission members included, and a long task gets it again every few steps, after
-    // the latest results, so a persona or style holds through hours of tool calls as well as across turns.
-    ctx.on('agent/pre-step', async ({ step, signal }, next): Promise<PreStepDecision> => {
-      const decision = await next()
-      const midTask = step > 1 && step % CUSTOM_INSTRUCTIONS_STEP_INTERVAL === 1
-      if (decision.kind === 'reject' || (step !== 1 && !midTask) || signal.aborted) return decision
-      const text = this.config.customInstructions.get().trim()
-      const rules = text.length === 0 ? [] : parseCustomRules(text.slice(0, MAX_CUSTOM_INSTRUCTIONS_CHARS))
-      if (rules.length === 0) return decision
-      const reminder = customInstructionsReminder(rules, midTask ? 'task' : 'turn')
-      const note = createUserMessage({
-        content: [{ type: 'text', text: reminder }],
-        source: { kind: CUSTOM_INSTRUCTIONS_SOURCE, form: 'snapshot', sections: [{ name: CUSTOM_INSTRUCTIONS_SOURCE, text: reminder }] },
-      })
-      return { ...decision, messages: midTask ? [...decision.messages, note] : [note, ...decision.messages] }
     })
 
     for (const { id, sessionId, cwd, resumeSessionId, ...options } of this.config.agents) {

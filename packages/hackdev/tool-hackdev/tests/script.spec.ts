@@ -217,9 +217,8 @@ describe('HACKDEV_SCRIPT', () => {
   it('gives the custom instructions to every builder and gate prompt', async () => {
     const { calls } = await runScript(HACKDEV_SCRIPT, { ...ARGS, customInstructions: 'Use tabs and never add dependencies.' }, defaultImpl())
     const builder = calls.find(c => c.label === 'Builder: a')!
-    expect(builder.prompt).toContain('How you work on this mission.')
-    expect(builder.prompt).toContain('<how_you_work>')
-    expect(builder.prompt).toContain('Use tabs and never add dependencies.')
+    expect(builder.prompt).toContain('Custom instructions:\nUse tabs and never add dependencies.')
+    expect(builder.prompt).not.toContain('<how_you_work>')
     expect(calls.find(c => c.label.startsWith('Gate 1'))!.prompt).toContain('Use tabs and never add dependencies.')
   })
 

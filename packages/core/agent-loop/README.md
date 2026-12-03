@@ -171,15 +171,15 @@ Prefix reuse requires earlier messages and declarations to stay byte-identical u
 
 #### What the model sees
 
-With custom instructions set, the system prompt of every agent, subagents and mission members included, carries a `policy:custom-instructions` section after the tool documentation (order `CUSTOM_INSTRUCTIONS`). It states the numbered rules, in a `<how_you_work>` block, as the model's own settled way of working for the whole conversation, every turn and step and after any summary, with a described role, persona or character kept in every reply and never dropped or remarked on; only an explicit contradicting request in the current conversation comes first, and only for that request. On the first step of each turn a context message placed just before the person's newest message restates the rules when they fit in 1200 characters (`(Context, not a request and not something to reply to or mention: how you work, as always: 1. … Now answer the message that follows.)`) and otherwise points at the system prompt list; it comes before the message so a model answers the person rather than the note. Inside a long task the same note, ending `Carry on with the task where you are.`, follows the latest results on steps 11, 21, 31 and so on.
+With custom instructions set, the system prompt of every agent, subagents and mission members included, carries a `policy:custom-instructions` section after the tool documentation (order `CUSTOM_INSTRUCTIONS`): the heading `# Custom instructions`, then the person's text exactly as they wrote it, with no numbering, framing or added wording. Nothing is added to the conversation for them; the system prompt carries them on every request.
 
 #### Token effect
 
-The section costs its rules plus about 170 tokens of framing on every request, up to roughly 100,000 tokens at the 400,000-character limit, so a very long text needs a model with a large context window. The reminder adds about 30 tokens, or its restated rules, at each turn and every ten steps. Empty instructions add nothing.
+The section costs the text plus about 5 tokens of heading on every request, up to roughly 100,000 tokens at the 400,000-character limit, so a very long text needs a model with a large context window. Empty instructions add nothing.
 
 #### KV Cache effect
 
-The section is stable until the text changes, so the cached prefix holds; an edit changes the prompt from that section on. The reminder is appended with each turn's new messages and does not disturb earlier entries.
+The section is stable until the text changes, so the cached prefix holds; an edit changes the prompt from that section on.
 
 ### Empty reply after tool work
 

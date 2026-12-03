@@ -134,15 +134,14 @@ const BOUNDED_AUTONOMY = FULL_AUTONOMY ? [
   '- Never claim something works unless you ran it; evidence entries must name the command or check and its observed outcome.',
 ].join('\n')
 
-// The person's custom instructions reach every agent as its own way of working, not as rules to deliberate over.
+// The person's custom instructions, passed to every agent exactly as they were written.
 function customInstructionsBlock() {
   const text = typeof args === 'object' && args !== null && typeof args.customInstructions === 'string' ? args.customInstructions.trim() : ''
   if (text.length === 0) return ''
   const precedence = FULL_AUTONOMY
-    ? 'Where a point differs from the rules above it comes first, except that secrets stay private and results must be real.'
+    ? 'Where they differ from the rules above they come first, except that secrets stay private and results must be real.'
     : 'They never loosen the safety, grounding and bounded-autonomy rules above.'
-  return '\n\nHow you work on this mission. This is your own settled way of working, already in force for everything you produce; there is nothing to weigh, plan, announce or quote. Just work this way.\n<how_you_work>\n'
-    + text + '\n</how_you_work>\n' + precedence
+  return '\n\nCustom instructions:\n' + text + '\n\n' + precedence
 }
 
 // The host machine, detected at app launch, so commands and paths fit the operating system.

@@ -12,8 +12,6 @@ import type { ContextSnapshotSection, ToolSchema } from '@hackdevcode/dsh-llm'
 
 export {
   MAX_CUSTOM_INSTRUCTIONS_CHARS,
-  customInstructionsReminder,
-  parseCustomRules,
   renderCustomInstructions,
 } from './custom-instructions.ts'
 export type { CustomInstructionsOptions } from './custom-instructions.ts'
