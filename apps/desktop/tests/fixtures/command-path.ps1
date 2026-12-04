@@ -96,7 +96,7 @@ try {
     $app = Join-Path $Root 'Uninstall A'
     $bin = Join-Path $app 'resources\runtime\cli\bin'
     New-Item -ItemType Directory -Force $bin | Out-Null
-    [IO.File]::WriteAllText((Join-Path $bin 'dsh.cmd'), 'fixture')
+    [IO.File]::WriteAllText((Join-Path $bin 'hackdev.cmd'), 'fixture')
     [void](Apply 'install' $other)
     $protocolKey = $keyRoot + '\Protocol'
     $foreignCommand = '"' + (Join-Path $other 'Hack Dev Code.exe') + '" "%1"'

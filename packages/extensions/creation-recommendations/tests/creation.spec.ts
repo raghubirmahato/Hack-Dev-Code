@@ -137,7 +137,7 @@ describe('interface creation', () => {
   it('retains actual task content separately from the short plan and hands it to Creator after reload', async () => {
     const f = await fixture()
     const initialContent = '| Item | Owner | Status |\n| A | Alex | Not started |\n| B | Blake | In progress |\n| C | Chen | Done |'
-    await f.propose('call-creation-1', { ...proposal, details: { ...proposal.details, initialContent } })
+    await f.propose('card-creation-1', { ...proposal, details: { ...proposal.details, initialContent } })
     expect(f.startActivation).not.toHaveBeenCalled()
     await f.fiber.dispose()
     await f.ctx.plugin(CreationRecommendations)

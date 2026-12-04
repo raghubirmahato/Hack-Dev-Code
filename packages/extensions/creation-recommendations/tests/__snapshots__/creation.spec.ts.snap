@@ -100,7 +100,7 @@ exports[`interface creation > retains actual task content separately from the sh
 | A | Alex | Not started |
 | B | Blake | In progress |
 | C | Chen | Done |",
-  "lifecycle": "Read the relevant absolute uiReference or uiReferences bundled with this plugin before implementation; they supplement the cordis-plugin-development skill. Follow their registration, persistence and teardown guidance. Unloading must remove only this plugin’s UI and tabs, preserving unrelated content. Generate and build only; the caller installs and validates the live result.",
+  "lifecycle": "Read the relevant absolute uiReference or uiReferences bundled with this plugin before implementation; they supplement the dsh-doc plugin-development guide. Follow their registration, persistence and teardown guidance. Unloading must remove only this plugin’s UI and tabs, preserving unrelated content. Generate and build only; the caller installs and validates the live result.",
   "location": "sidebar-left",
   "locationPolicy": "location and uiReference are the user’s final choice in the card. They override any earlier location described in brief; preserve the requested behavior and data scope while adapting the interface to this chosen location.",
   "packageName": Any<String>,
