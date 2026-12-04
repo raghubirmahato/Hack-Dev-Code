@@ -1,0 +1,71 @@
+# Hack Dev Code: changes to upstream and how to sync
+
+Hack Dev Code is a fork of the MIT-licensed DeepSeek Harness monorepo. This page lists what the fork changes in upstream code, so that each upstream port knows what to keep, and gives the checklist for a port. Rule 1 of the [autonomy plan](autonomy-plan.md#rules-for-every-item) applies to new work: promote by mounting, not by moving, and put new behaviour in new packages.
+
+## Upstream references
+
+| Ref | Meaning |
+|---|---|
+| `refs/upstream/base` | The fork point (dsh-v0.2.2-alpha.2), rebranded. |
+| `refs/upstream/master` | The upstream master most recently ported, rebranded. |
+| `refs/upstream/master-2026-11-28` | The upstream master 841f76d3c5 (0.2.3-alpha.3), ported in `ccc76f4945`. |
+
+To list the fork's own commits: `git log --oneline --no-merges main --not refs/upstream/master`.
+
+## Changes that touch every file
+
+These are the reason a plain `git merge` of upstream does not work; every port goes through the rebrand first.
+
+- **Names.**
+  - Package scope `@deepseek-ai/*` → `@hackdevcode/*`; only the third-party `@deepseek-ai/libreoffice-kit*` keeps its name.
+  - Product names, Python modules (`hack_dev_code`) and the desktop app id `dev.hackdevcode.app`.
+  - The home folder is `~/.hackdevcode` (`HACKDEVCODE_HOME` beats `DSH_HOME`).
+  - The CLI is `hackdev`, and the link scheme is `hackdevcode://`.
+  - Unchanged: `dsh`, `DSH_*` and the DeepSeek provider names (provider id `deepseek-official`, `deepseek-v4-*` models, `DEEPSEEK_API_KEY`).
+- **English only.**
+  - Every non-English locale, dictionary and document was removed (`LOCALE_IDS = ['en']`).
+  - Upstream tests that expect Chinese UI text are rewritten against the English dictionaries.
+  - Test samples that need wide characters use `\uXXXX` escapes.
+- **Versions.** Our packages are shipped at the upstream release version; for example, `4a452df133` set them to 0.2.3-alpha.3.
+
+## Fork-only packages
+
+These do not exist upstream; a port never conflicts in them.
+
+- `packages/hackdev/*`: the mission pipeline (`hackdev`), swarm, roundtable and review tools, and their Web card. Described in [hack-dev-code.md](hack-dev-code.md).
+- `packages/shell/shell-sudo`: sudo on Linux, with a password saved in Settings.
+- The App Control parts of `packages/mcp/mcp-directory` (`app-*.ts`): generated MCP servers for installed apps, plus the builder and verifier queue.
+- `packages/llm/llm-vision-bridge` and `packages/media/tool-video`: images and video for text-only models.
+
+## Changes inside upstream packages
+
+Keep these on every port. Each group lists the commits to read when a port conflicts there.
+
+| Area | What the fork changed | Main commits |
+|---|---|---|
+| Tools and tool groups | Per-scope grouped tools, so that two sessions can register the same browser tools. Loaded groups survive a resume. Hints for misspelled tool names. | `94c0b7e79b`, `49fcadd4f3`, `0108351382` |
+| Browser use | A session starts without browser tools when its browser fails. One browser is shared between a website's sign-in window and its agent. | `acb913404d`, `0a9af9dc15` |
+| System prompt and custom instructions | When custom instructions are set, they replace the coding-agent identity. Custom instructions are passed as written. | `ccc76f4945`, `bc1efc8500` |
+| LLM and API keys | An API key pool with failover. A session stays on one key while it works. The compaction model falls back. Image limits shed the oldest images. | `b8d84841bb`, `051beee14e`, `8de8cb0928`, `a9569b1d6c` |
+| Computer use | Real input, administrator apps, verify-and-retry, playbooks, GNOME Wayland and X11 fixes, and Windows OCR in one PowerShell process. | `6830d493b4`, `0c3cbe0e75`, `ed04237796`, `a144b7383e`, `d150b97a04` |
+| Teams and subagents | A member's tasks are released when it stops for good. Workflow concurrency stays within the subagent limit. | `d0743300cf`, `05c0c7e01b` |
+| Sessions and undo | Undo of the last prompt replaces Rewind. Undo works outside git repositories. | `6c4a429017`, `3177f793a2` |
+| Desktop app | A Host that stops responding or crashes is restarted. The Linux window closes the app. Electron is pinned to the build that upstream's frame-forwarding addon supports. | `35115074d0`, `2fdded3bf2`, `1345944e2f`, `4a452df133` |
+| Permissions | Full autonomy is the default (`danger-full-access`). | `02344bc460` |
+| Web fetch | Can be configured to refuse private addresses. | `2cb4db09aa` |
+| UI | Violet accent, black dark mode, a new boot intro, no DeepSeek account sign-in, and Plugins and Automations moved into Settings. | `d7cf59a2ab`, `38d309bcfd`, `02779eb7ea` |
+| Tests | Longer timeouts for git-heavy and process-spawning tests on slower Linux machines, and fixes for Windows-only failures. | `296e076211`, `ef9f038859`, `032b16524f` |
+
+Not ported from upstream on purpose: Chinese-service integrations, such as China-only account and search adapters.
+
+## Port checklist
+
+1. Fetch upstream into a scratch clone, and rebrand it with the same name mapping as the last port; check `refs/upstream/master` against the new tree.
+2. Import the result as the new `refs/upstream/master`, keeping the previous one under a dated name (`refs/upstream/master-<date>`).
+3. Merge on a branch. Resolve conflicts with the table above; in a conflicted test, merge the English version of main with upstream's change, then translate any new strings against the English dictionaries.
+4. Search for non-English text: `rg -l '[\p{Han}\p{Hiragana}\p{Katakana}\p{Hangul}\p{Cyrillic}]'` returns nothing outside `node_modules`, `lib` and `dist`.
+5. Hand-check CSS that was merged line by line; a value line left without `;` breaks the stylesheet.
+6. Set our packages to the new upstream version, then run `pnpm install`, `pnpm run gen-tsconfig-paths` and the catalog generators (`gen-tool-catalog`, `gen-config-catalog`, `gen-cordis-catalog`).
+7. Type check both sides, then run lint and the test suite on Windows and on Kali. Judge failures against the quarantine list.
+8. Build the Windows installer and confirm its packaged-runtime checks pass.
+9. Add the port's commit to the upstream reference table, and record any new fork change in the table above.
