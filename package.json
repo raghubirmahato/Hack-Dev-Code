@@ -152,6 +152,7 @@
     "gen-plugin-packages": "tsx scripts/gen-plugin-packages.ts",
     "verify-plugin-packages": "tsx scripts/gen-plugin-packages.ts --check",
     "verify-v3-event-vocabulary": "tsx scripts/verify-v3-event-vocabulary.ts",
+    "eval": "tsx scripts/eval.ts",
     "gen-persistence-catalog": "tsx scripts/gen-persistence-catalog.ts",
     "verify-persistence-catalog": "tsx scripts/gen-persistence-catalog.ts --check",
     "constraints": "tsx scripts/check-workspace-constraints.ts",
