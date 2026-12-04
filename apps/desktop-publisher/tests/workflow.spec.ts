@@ -13,8 +13,10 @@ const step = z.object({
 const workflowSchema = z.object({ jobs: z.record(z.string(), z.object({ steps: z.array(step) }).loose()) })
 /** Upstream's publication workflow; Hack Dev Code releases through its own release.yml and does not ship it. */
 const shipsPublish = existsSync(resolve(root, '.github/workflows/desktop-publish.yml'))
+/** Upstream's staged-rollout workflow, which Hack Dev Code does not ship either. */
+const shipsRollout = existsSync(resolve(root, '.github/workflows/desktop-rollout.yml'))
 
-it('loads every rollout entry from its own installed package and the correct job checkout', () => {
+it.skipIf(!shipsRollout)('loads every rollout entry from its own installed package and the correct job checkout', () => {
   const workflow = workflowSchema.parse(load(readFileSync(resolve(root, '.github/workflows/desktop-rollout.yml'), 'utf8')))
   for (const job of Object.values(workflow.jobs)) {
     const checkout = job.steps.find(entry => entry.uses?.startsWith('actions/checkout@'))
@@ -32,7 +34,7 @@ it('loads every rollout entry from its own installed package and the correct job
   }
 })
 
-it.each(shipsPublish ? ['desktop-rollout.yml', 'desktop-publish.yml'] : ['desktop-rollout.yml'])('keeps %s preflights executable before install', (filename) => {
+it.skipIf(!shipsRollout).each(shipsPublish ? ['desktop-rollout.yml', 'desktop-publish.yml'] : ['desktop-rollout.yml'])('keeps %s preflights executable before install', (filename) => {
   const workflow = workflowSchema.parse(load(readFileSync(resolve(root, '.github/workflows', filename), 'utf8')))
   let preflights = 0
   for (const job of Object.values(workflow.jobs)) {
@@ -50,7 +52,7 @@ it.each(shipsPublish ? ['desktop-rollout.yml', 'desktop-publish.yml'] : ['deskto
   expect(preflights).toBe(5)
 })
 
-it.skipIf(!shipsPublish)('separates rollout checkouts from full-workspace publication checkouts', () => {
+it.skipIf(!shipsPublish || !shipsRollout)('separates rollout checkouts from full-workspace publication checkouts', () => {
   const read = (filename: string) => workflowSchema.parse(load(readFileSync(resolve(root, '.github/workflows', filename), 'utf8')))
   const paths = (filename: string) => Object.values(read(filename).jobs).flatMap(job => job.steps.flatMap(entry => entry.uses?.startsWith('actions/checkout@') && entry.with?.path ? [entry.with.path] : []))
   const full = new Set(paths('desktop-publish.yml'))

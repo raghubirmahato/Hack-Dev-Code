@@ -1,0 +1,38 @@
+# Test baseline
+
+The full Vitest suite (about 62,000 tests on Windows and 64,000 on Linux) should report no failures other than the known ones below. Item 0.1 of the [autonomy plan](autonomy-plan.md) set up this baseline on 2026-12-04. A failure that is not listed here is a regression.
+
+## Run settings
+
+These settings are part of the baseline; without them, environmental failures hide real ones.
+
+**Windows**
+
+```powershell
+$env:TEMP = "$env:LOCALAPPDATA\hackdev-test-tmp"; $env:TMP = $env:TEMP
+npx vitest run --reporter=json --outputFile=vitest.json
+```
+
+- The temporary folder must be one where your account has Full control. The Windows sandbox tests set a Low integrity label on folders they create, which needs the right to change the owner. A folder under a drive root (for example `D:\tmp`) usually grants only Modify, and about 50 sandbox, PTC and workflow tests then fail with `SetNamedSecurityInfoW failed (Win32 5)`.
+- Keep the folder outside `%TEMP%` if that folder holds a stray `package.json` or `node_modules`, which breaks module resolution in child-process tests.
+
+**Linux (Kali VM)**
+
+```sh
+export PATH="$HOME/.local/node24/bin:$PATH"   # Node built with TypeScript support
+export RES_OPTIONS=use-vc                      # VMware NAT DNS drops repeated UDP lookups
+export DSH_COVERAGE_TEST_TIMEOUT_MS=60000      # git-heavy specs exceed the 5 s default on a VM
+npx vitest run --maxWorkers=4
+```
+
+Without `DSH_COVERAGE_TEST_TIMEOUT_MS`, about 150 worktree and forge tests time out under full-suite load; with it, they pass.
+
+## Known failures
+
+| Tests | Platform | Reason | Remedy |
+|---|---|---|---|
+| `packages/experimental/environment-ssh*/tests/loader-composition.spec.ts` (8) | Both | The SSH environment refuses Node older than 24.22.3 (`SshEnvironmentError: Node 24.21.0 … is unsupported`). Both test machines run an older Node. | Install Node 24.22.3 or newer. |
+| `packages/llm/llm-deepseek/tests/files-upload-cancel.spec.ts` (2) | Both | An unhandled `ReadableStream is already closed` when a Files upload is cancelled right after it starts. Seen on Node 24.18 and 24.21, both older than the 24.22.3 the repository requires. | Re-check on Node 24.22.3 or newer; if it still fails, it is a product bug. |
+| `packages/sandbox/sandbox-windows-acl/tests/runner.spec.ts`: the two `CIM: PASS` checks | Windows | The test expects CIM to be available in a confined child only when the caller is elevated. On Windows Insider build 26300 a confined, non-elevated child can still query CIM. | None in the repository; depends on the Windows build. |
+
+Upstream's `desktop-rollout.yml` and `desktop-publish.yml` workflows are not part of this fork, so the tests that read them are skipped, not failed.

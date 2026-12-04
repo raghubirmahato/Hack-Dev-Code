@@ -38,4 +38,4 @@ pnpm run start:web                    # Web UI at http://127.0.0.1:3080; builds 
 
 ## Windows notes
 
-Some repository tests need symlinks, git or a POSIX shell and fail on Windows for that reason alone (symlink `EPERM`, "not a git repository", `tar`/`pwsh` not found). Judge a change by the failures that mention the files you touched.
+Some repository tests need symlinks, git or a POSIX shell and fail on Windows for that reason alone (symlink `EPERM`, "not a git repository", `tar`/`pwsh` not found). Judge a change by the failures that mention the files you touched. Run tests with `TEMP` and `TMP` set to a folder where your account has Full control, such as `%LOCALAPPDATA%\hackdev-test-tmp`; [docs/test-baseline.md](docs/test-baseline.md) lists the run settings for each platform and the known failures.

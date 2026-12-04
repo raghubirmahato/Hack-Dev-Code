@@ -1,4 +1,5 @@
 import { execFile, spawnSync } from 'node:child_process'
+import { existsSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { promisify } from 'node:util'
 import { createHash } from 'node:crypto'
@@ -19,6 +20,9 @@ import { createDesktopPublicationRecord } from '@hackdevcode/dsh-desktop-publish
 import { readRetainedDesktopManifest, type DesktopRetainedManifest } from '@hackdevcode/dsh-desktop-publisher/desktop-release-store.ts'
 import { resolveRetainedDesktopPublication } from '@hackdevcode/dsh-desktop-publisher/resolve-retained-desktop-publish-ci.ts'
 import type { DesktopPublishEvent, DesktopRemoteObject, DesktopPublishTransport } from '@hackdevcode/dsh-desktop-publisher/desktop-publish.ts'
+
+/** Upstream's staged-rollout workflow; Hack Dev Code releases through its own release.yml and does not ship it. */
+const shipsRollout = existsSync('.github/workflows/desktop-rollout.yml')
 
 const digest = (contents: string) => ({
   size: Buffer.byteLength(contents), sha512: createHash('sha512').update(contents).digest('base64'),
@@ -190,7 +194,7 @@ it('requires initial publication evidence and prepares approval without installe
   } finally { await rm(f.root, { recursive: true, force: true }) }
 })
 
-it('keeps rollout approval and website recovery separate without tag creation or full package verification', async () => {
+it.skipIf(!shipsRollout)('keeps rollout approval and website recovery separate without tag creation or full package verification', async () => {
   const text = await readFile('.github/workflows/desktop-rollout.yml', 'utf8')
   expect(text).not.toContain('DOWNLOAD_PROD_EO_ZONE_ID')
   const workflow = load(text) as {
@@ -446,7 +450,7 @@ it.each(['missing-yaml', 'wrong-approval', 'not-uploaded', 'wrong-zone', 'not-se
     } finally { vi.restoreAllMocks(); await rm(f.root, { recursive: true, force: true }) }
   })
 
-it('executes the master guard and keeps all rollout preflights ahead of dependency installation', async () => {
+it.skipIf(!shipsRollout)('executes the master guard and keeps all rollout preflights ahead of dependency installation', async () => {
   const workflow = load(await readFile('.github/workflows/desktop-rollout.yml', 'utf8')) as {
     jobs: Record<string, { steps: Array<{ id?: string; run?: string; uses?: string; env?: Record<string, string> }> }>
   }
