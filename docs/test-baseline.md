@@ -31,8 +31,17 @@ Without `DSH_COVERAGE_TEST_TIMEOUT_MS`, about 150 worktree and forge tests time 
 
 | Tests | Platform | Reason | Remedy |
 |---|---|---|---|
-| `packages/experimental/environment-ssh*/tests/loader-composition.spec.ts` (8) | Both | The SSH environment refuses Node older than 24.22.3 (`SshEnvironmentError: Node 24.21.0 … is unsupported`). Both test machines run an older Node. | Install Node 24.22.3 or newer. |
+| `packages/experimental/environment-ssh*/tests/loader-composition.spec.ts` (6) | Linux | The SSH environment refuses Node older than 24.22.3 (`SshEnvironmentError: Node 24.21.0 … is unsupported`). Kali runs an older Node. Windows excludes these packages (`vitest.config.ts`). | Install Node 24.22.3 or newer. |
 | `packages/llm/llm-deepseek/tests/files-upload-cancel.spec.ts` (2) | Both | An unhandled `ReadableStream is already closed` when a Files upload is cancelled right after it starts. Seen on Node 24.18 and 24.21, both older than the 24.22.3 the repository requires. | Re-check on Node 24.22.3 or newer; if it still fails, it is a product bug. |
 | `packages/sandbox/sandbox-windows-acl/tests/runner.spec.ts`: the two `CIM: PASS` checks | Windows | The test expects CIM to be available in a confined child only when the caller is elevated. On Windows Insider build 26300 a confined, non-elevated child can still query CIM. | None in the repository; depends on the Windows build. |
+
+## Flaky under full-suite load
+
+These failed in a full Windows run on 2026-12-05 but passed when their files were run alone. If one fails again, run its file by itself before treating the failure as a regression.
+
+| Tests | Platform | Symptom |
+|---|---|---|
+| `packages/ptc-runtime/ptc-runtime-node/tests/runtime.spec.ts`: the cancel tests (4) | Windows | `ENOENT … workspace\entered-loop`: the child program has not reached its loop before the poll gives up. |
+| `packages/deliverables/workspace-changes/tests/plugin.spec.ts`: "lists oversized and binary captured files" | Windows | `Cannot read properties of undefined (reading 'files')`: the change list was read before the capture finished. |
 
 Upstream's `desktop-rollout.yml` and `desktop-publish.yml` workflows are not part of this fork, so the tests that read them are skipped, not failed.
