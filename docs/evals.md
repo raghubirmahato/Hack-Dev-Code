@@ -15,7 +15,7 @@ pnpm run eval -- --set coding-basic --mode single,hackdev,swarm --label baseline
 | Option | Meaning |
 |---|---|
 | `--set <name>` | Task set; today only `coding-basic`. |
-| `--mode <list>` | Comma-separated: `single`, `hackdev`, `swarm`. Default `single`. |
+| `--mode <list>` | `single`, `hackdev`, `swarm`, separated by commas or spaces. Default `single`. |
 | `--patch <file>` | A profile overlay passed to the CLI as `--patch`, usually to choose the model (repeatable). Without one, the headless profile's default model is used. |
 | `--tasks <ids>` | Run only these task ids. |
 | `--timeout-min <n>` | Limit per task; default 15. |
@@ -23,14 +23,17 @@ pnpm run eval -- --set coding-basic --mode single,hackdev,swarm --label baseline
 | `--out <file>` | Scorecard path; default `docs/evals/<label>.json`. |
 | `--keep-failed` | Keep a failed run's workspace in the system temp folder (`hackdev-eval/`) for inspection. |
 
-A model overlay is an ordinary profile patch. For example, for a local Ollama model:
+A model overlay is an ordinary profile patch. [scripts/eval/models/](../scripts/eval/models/) has two examples:
 
-```yaml
-- id: agent-default-model
-  config:
-    provider: ollama
-    model: qwen3-coder:30b
+- `token-harbor.example.yml`: DeepSeek V4.1 Flash (free tier) through the Token Harbor gateway, the model used for the recorded baselines. Put the key, or several keys separated by commas, in `TOKEN_HARBOR_API_KEYS`; the key pool rotates them and rests a throttled key.
+- `ollama.example.yml`: a local Ollama model. It is fine for checking the harness, but too weak to compare versions.
+
+```powershell
+$env:TOKEN_HARBOR_API_KEYS = '<key>,<key>'
+pnpm run eval -- --set coding-basic --mode 'single,hackdev,swarm' --patch scripts/eval/models/token-harbor.example.yml
 ```
+
+In PowerShell, quote the mode list: unquoted, `a,b` becomes an array. The harness accepts commas or spaces between modes either way.
 
 ## How a task is judged
 
@@ -63,3 +66,8 @@ The checkout must have no local changes. The agent gets the benchmark's broad in
 ## Scorecards
 
 Scorecards are JSON files under `docs/evals/`. Each records the commit, the overlays used, a per-mode summary and every task's result with its reason.
+
+| Scorecard | Model | single | hackdev | swarm |
+|---|---|---|---|---|
+| [baseline-2026-12-04-gemma4-e2b](evals/baseline-2026-12-04-gemma4-e2b.json) | gemma4:e2b (local Ollama) | 5/5, 848 s | not run | not run |
+| [baseline-2026-12-04-deepseek-v4.1-flash](evals/baseline-2026-12-04-deepseek-v4.1-flash.json) | DeepSeek V4.1 Flash free (Token Harbor) | 5/5, 905 s | 5/5, 1716 s | 5/5, 1957 s |

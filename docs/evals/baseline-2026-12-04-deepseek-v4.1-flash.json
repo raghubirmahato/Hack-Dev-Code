@@ -1,0 +1,266 @@
+{
+  "version": 1,
+  "label": "baseline-2026-12-04-deepseek-v4.1-flash",
+  "set": "coding-basic",
+  "startedAt": "2026-12-04T17:45:42.905Z",
+  "commit": "fc14d8908286761e36f2573744861ba4eba9590e",
+  "patches": [
+    "scripts/eval/models/token-harbor.example.yml"
+  ],
+  "summary": [
+    {
+      "mode": "single",
+      "passed": 5,
+      "total": 5,
+      "passRate": 1,
+      "durationMs": 904932,
+      "inputTokens": 28702,
+      "outputTokens": 6983
+    },
+    {
+      "mode": "hackdev",
+      "passed": 5,
+      "total": 5,
+      "passRate": 1,
+      "durationMs": 1716238,
+      "inputTokens": 44426,
+      "outputTokens": 23113
+    },
+    {
+      "mode": "swarm",
+      "passed": 5,
+      "total": 5,
+      "passRate": 1,
+      "durationMs": 1956549,
+      "inputTokens": 37838,
+      "outputTokens": 28196
+    }
+  ],
+  "results": [
+    {
+      "task": "fix-add",
+      "mode": "single",
+      "passed": true,
+      "reason": "passed",
+      "durationMs": 131603,
+      "usage": {
+        "inputTokens": 4374,
+        "outputTokens": 1249,
+        "cacheReadTokens": 82048,
+        "steps": 6,
+        "unreportedSteps": 0
+      },
+      "agentExit": 0
+    },
+    {
+      "task": "pagination-off-by-one",
+      "mode": "single",
+      "passed": true,
+      "reason": "passed",
+      "durationMs": 216770,
+      "usage": {
+        "inputTokens": 12334,
+        "outputTokens": 1676,
+        "cacheReadTokens": 76544,
+        "steps": 6,
+        "unreportedSteps": 0
+      },
+      "agentExit": 0
+    },
+    {
+      "task": "implement-slugify",
+      "mode": "single",
+      "passed": true,
+      "reason": "passed",
+      "durationMs": 361836,
+      "usage": {
+        "inputTokens": 3786,
+        "outputTokens": 1517,
+        "cacheReadTokens": 82688,
+        "steps": 6,
+        "unreportedSteps": 0
+      },
+      "agentExit": 0
+    },
+    {
+      "task": "rename-across-files",
+      "mode": "single",
+      "passed": true,
+      "reason": "passed",
+      "durationMs": 22804,
+      "usage": {
+        "inputTokens": 2899,
+        "outputTokens": 1136,
+        "cacheReadTokens": 84096,
+        "steps": 6,
+        "unreportedSteps": 0
+      },
+      "agentExit": 0
+    },
+    {
+      "task": "cli-flag",
+      "mode": "single",
+      "passed": true,
+      "reason": "passed",
+      "durationMs": 171919,
+      "usage": {
+        "inputTokens": 5309,
+        "outputTokens": 1405,
+        "cacheReadTokens": 80896,
+        "steps": 6,
+        "unreportedSteps": 0
+      },
+      "agentExit": 0
+    },
+    {
+      "task": "fix-add",
+      "mode": "hackdev",
+      "passed": true,
+      "reason": "passed",
+      "durationMs": 268806,
+      "usage": {
+        "inputTokens": 7170,
+        "outputTokens": 3656,
+        "cacheReadTokens": 151168,
+        "steps": 9,
+        "unreportedSteps": 0
+      },
+      "agentExit": 0
+    },
+    {
+      "task": "pagination-off-by-one",
+      "mode": "hackdev",
+      "passed": true,
+      "reason": "passed",
+      "durationMs": 321801,
+      "usage": {
+        "inputTokens": 6908,
+        "outputTokens": 2957,
+        "cacheReadTokens": 103680,
+        "steps": 7,
+        "unreportedSteps": 0
+      },
+      "agentExit": 0
+    },
+    {
+      "task": "implement-slugify",
+      "mode": "hackdev",
+      "passed": true,
+      "reason": "passed",
+      "durationMs": 478890,
+      "usage": {
+        "inputTokens": 9790,
+        "outputTokens": 6564,
+        "cacheReadTokens": 257280,
+        "steps": 13,
+        "unreportedSteps": 0
+      },
+      "agentExit": 0
+    },
+    {
+      "task": "rename-across-files",
+      "mode": "hackdev",
+      "passed": true,
+      "reason": "passed",
+      "durationMs": 376151,
+      "usage": {
+        "inputTokens": 11242,
+        "outputTokens": 6282,
+        "cacheReadTokens": 214528,
+        "steps": 11,
+        "unreportedSteps": 0
+      },
+      "agentExit": 0
+    },
+    {
+      "task": "cli-flag",
+      "mode": "hackdev",
+      "passed": true,
+      "reason": "passed",
+      "durationMs": 270590,
+      "usage": {
+        "inputTokens": 9316,
+        "outputTokens": 3654,
+        "cacheReadTokens": 142208,
+        "steps": 9,
+        "unreportedSteps": 0
+      },
+      "agentExit": 0
+    },
+    {
+      "task": "fix-add",
+      "mode": "swarm",
+      "passed": true,
+      "reason": "passed",
+      "durationMs": 322349,
+      "usage": {
+        "inputTokens": 6215,
+        "outputTokens": 4848,
+        "cacheReadTokens": 174976,
+        "steps": 10,
+        "unreportedSteps": 0
+      },
+      "agentExit": 0
+    },
+    {
+      "task": "pagination-off-by-one",
+      "mode": "swarm",
+      "passed": true,
+      "reason": "passed",
+      "durationMs": 424388,
+      "usage": {
+        "inputTokens": 8538,
+        "outputTokens": 3948,
+        "cacheReadTokens": 150016,
+        "steps": 9,
+        "unreportedSteps": 0
+      },
+      "agentExit": 0
+    },
+    {
+      "task": "implement-slugify",
+      "mode": "swarm",
+      "passed": true,
+      "reason": "passed",
+      "durationMs": 491946,
+      "usage": {
+        "inputTokens": 6989,
+        "outputTokens": 6274,
+        "cacheReadTokens": 203136,
+        "steps": 12,
+        "unreportedSteps": 0
+      },
+      "agentExit": 0
+    },
+    {
+      "task": "rename-across-files",
+      "mode": "swarm",
+      "passed": true,
+      "reason": "passed",
+      "durationMs": 422597,
+      "usage": {
+        "inputTokens": 9254,
+        "outputTokens": 7738,
+        "cacheReadTokens": 268288,
+        "steps": 14,
+        "unreportedSteps": 0
+      },
+      "agentExit": 0
+    },
+    {
+      "task": "cli-flag",
+      "mode": "swarm",
+      "passed": true,
+      "reason": "passed",
+      "durationMs": 295269,
+      "usage": {
+        "inputTokens": 6842,
+        "outputTokens": 5388,
+        "cacheReadTokens": 206080,
+        "steps": 12,
+        "unreportedSteps": 0
+      },
+      "agentExit": 0
+    }
+  ]
+}
