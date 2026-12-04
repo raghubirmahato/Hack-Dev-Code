@@ -1,0 +1,21 @@
+# Example eval model overlay: DeepSeek V4.1 Flash (free tier) through the Token Harbor gateway.
+# Use it with: pnpm run eval -- --patch scripts/eval/models/token-harbor.example.yml
+# Put the API key, or several keys separated by commas, in TOKEN_HARBOR_API_KEYS; the key pool rotates them and rests a
+# key the gateway throttles. Never write keys into this file.
+- insert:
+    - id: eval-token-harbor-route
+      name: '@hackdevcode/dsh-llm-pi-ai/provider'
+      config:
+        provider: token-harbor
+        displayName: Token Harbor
+        apiKeyEnv: TOKEN_HARBOR_API_KEYS
+        api: openai-completions
+        baseURL: https://tokenharbor.ai/v1
+        models:
+          - id: deepseek-v4.1-flash:free
+            contextWindow: 128000
+
+- id: agent-default-model
+  config:
+    provider: token-harbor
+    model: deepseek-v4.1-flash:free

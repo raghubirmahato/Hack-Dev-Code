@@ -28,7 +28,8 @@ const root = resolve(import.meta.dirname, '..')
 export const TASK_SETS: Readonly<Record<string, readonly EvalTask[]>> = { 'coding-basic': codingBasic }
 
 function parseModes(value: string): EvalMode[] {
-  const modes = value.split(',').map(mode => mode.trim()).filter(mode => mode !== '')
+  // Commas or spaces: PowerShell passes an unquoted `a,b` as the array `a b`.
+  const modes = value.split(/[,\s]+/u).filter(mode => mode !== '')
   for (const mode of modes) if (!(EVAL_MODES as readonly string[]).includes(mode)) throw new Error(`unknown mode "${mode}"; use ${EVAL_MODES.join(', ')}`)
   return modes as EvalMode[]
 }
