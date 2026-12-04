@@ -7,7 +7,8 @@ After checking the details below, click **Review deployments**, select <code>des
 | --- | --- |
 | Publication environment | <code>production</code> |
 | Version | <code>1.0.0</code> |
-| Update channel | <code>stable</code> |
+| Packaged channel marker | <code>stable</code> |
+| Target channels | <code>stable</code> |
 | Staged update rollout | Everyone (not set) |
 | Platform | <code>win-x64</code> |
 | Download URL preview | <a href="https&#58;//download.example.com/dsh-desk/bin/win-x64/stable/hack-dev-code-1.0.0-win-x64.exe">https&#58;//download.example.com/dsh-desk/bin/win-x64/stable/hack-dev-code-1.0.0-win-x64.exe</a><br>Target URLs after publication; downloads are not guaranteed before approval. |
@@ -19,8 +20,8 @@ After checking the details below, click **Review deployments**, select <code>des
 ### After approval
 
 1. Re-validate the artifacts and publication targets; stop if they differ from this approval summary.
-2. Upload missing files and skip existing files whose contents match; stop if any content conflicts.
-3. Update the update YAML above and save the publication record.
+2. Lock each selected channel separately, upload missing files and skip existing files whose contents match; stop if any content conflicts.
+3. Update the update YAML above and save a separate publication record for each channel.
 4. Create the Git tag above for the packaged commit; if creating the tag fails, record "published, tag pending".
 
 <details>

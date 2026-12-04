@@ -15,20 +15,20 @@ it('separates workflow identity, requested source, and resolved build version', 
     PACKAGE_VERSION: '0.2.2-rc.1.20261110.1.1', PACKAGE_SIGNING: 'signed',
     DSH_PACKAGING_PRESET: 'test', DSH_DESKTOP_UPDATE_CHANNEL: 'nightly',
   })
-  expect(summary).toContain('| \u6e90\u7801 ref | <code>feature/windows</code> |')
-  expect(summary).toContain('| \u68c0\u51fa\u6e90\u7801 SHA | <code>source-sha</code> |')
-  expect(summary).toContain('| \u5de5\u4f5c\u6d41 SHA | <code>workflow-sha</code> |')
-  expect(summary).toContain('| \u7248\u672c\u6a21\u5f0f | <code>default</code> |')
-  expect(summary).toContain('| \u89e3\u6790\u540e\u7684\u7248\u672c\u53f7 | <code>0.2.2-rc.1.20261110.1.1</code> |')
-  expect(summary).toContain('\u4e0d\u4ee3\u8868\u6784\u5efa\u3001\u7b7e\u540d\u6216\u53d1\u5e03\u6210\u529f')
+  expect(summary).toContain('| Source ref | <code>feature/windows</code> |')
+  expect(summary).toContain('| Checked-out source SHA | <code>source-sha</code> |')
+  expect(summary).toContain('| Workflow SHA | <code>workflow-sha</code> |')
+  expect(summary).toContain('| Version mode | <code>default</code> |')
+  expect(summary).toContain('| Resolved version | <code>0.2.2-rc.1.20261110.1.1</code> |')
+  expect(summary).toContain('does not mean the build, signing or publication succeeded')
 })
 
 it('retains unresolved and machine-default labels after an earlier failure', () => {
   const summary = windowsPackagingSummary({ PACKAGE_SOURCE_REF: 'bad-source' })
-  expect(summary).toContain('| \u68c0\u51fa\u6e90\u7801 SHA | \u5c1a\u672a\u53d6\u5f97 |')
-  expect(summary).toContain('| \u89e3\u6790\u540e\u7684\u7248\u672c\u53f7 | \u5c1aUnknown\u6210\u529f |')
-  expect(summary).toContain('\u4f7f\u7528\u673a\u5668Default\u503c\uff08\u672c\u6458\u8981\u4e0dRead\uff09')
-  expect(summary).toContain('| \u7f13\u5b58\u547d\u540d\u7a7a\u95f4 | \u5171\u4eab\u7f13\u5b58 |')
+  expect(summary).toContain('| Checked-out source SHA | Not yet available |')
+  expect(summary).toContain('| Resolved version | Not yet resolved |')
+  expect(summary).toContain('| Test release ID (input) | Machine default (not read by this summary) |')
+  expect(summary).toContain('| Cache namespace | Shared cache |')
 })
 
 it('escapes input markup and excludes unrelated environment and private configuration', () => {
@@ -54,5 +54,5 @@ it('appends a summary using the standalone workflow helper without project depen
     timeout: 20_000,
   })
   expect(await readFile(output, 'utf8')).toMatch(/^Previous summary\n/u)
-  expect(await readFile(output, 'utf8')).toContain('| \u7b7e\u540d\u65b9\u5f0f\uff08\u8bf7\u6c42\uff09 | <code>unsigned</code> |')
+  expect(await readFile(output, 'utf8')).toContain('| Signing (requested) | <code>unsigned</code> |')
 })

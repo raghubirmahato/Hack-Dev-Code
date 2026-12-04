@@ -7,21 +7,22 @@ After checking the details below, click **Review deployments**, select <code>des
 | --- | --- |
 | Publication environment | <code>production</code> |
 | Version | <code>1.0.0</code> |
-| Update channel | <code>stable</code> |
+| Packaged channel marker | <code>stable</code> |
+| Target channels | <code>stable</code> |
 | Staged update rollout | Everyone (not set) |
 | Platform | <code>win-x64</code> |
 | Download URL preview | <a href="https&#58;//download.example.com/dsh-desk/bin/win-x64/stable/hack-dev-code-1.0.0-win-x64.exe">https&#58;//download.example.com/dsh-desk/bin/win-x64/stable/hack-dev-code-1.0.0-win-x64.exe</a><br>Target URLs after publication; downloads are not guaranteed before approval. |
-| Website installer | <a href="https&#58;//download.deepseek.com/desktop/dsh-latest-windows-x64.exe">https&#58;//download.deepseek.com/desktop/dsh-latest-windows-x64.exe</a><br>Replaced with version <code>1.0.0</code>; the existing installer is overwritten with no downgrade protection; the website upload and refresh run in a later job that may need its own approval. |
 | Update YAML | <a href="https&#58;//download.example.com/dsh-desk/feeds/win-x64/stable.yml">https&#58;//download.example.com/dsh-desk/feeds/win-x64/stable.yml</a><br>This publication updates the file; before approval it may not exist yet or may still point at an older release. |
 | Packaging source | <a href="https&#58;//github.com/owner/repo/actions/runs/20/attempts/3">View packaging run #20 · attempt 3</a><br>Source: <code>dsh-v1.0.0 @ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa</code><br>Packaging machine: <code>windows-publisher</code> |
 | Signature and notarization | EXE signature verified |
+| Website installer | <a href="https&#58;//download.deepseek.com/desktop/dsh-latest-windows-x64.exe">https&#58;//download.deepseek.com/desktop/dsh-latest-windows-x64.exe</a><br>Replaced with version <code>1.0.0</code>; the existing installer is overwritten with no downgrade protection; the website upload and refresh run in a later job that may need its own approval. |
 | Git tag | <code>desktop-v1.0.0</code> |
 
 ### After approval
 
 1. Re-validate the artifacts and publication targets; stop if they differ from this approval summary.
-2. Upload missing files and skip existing files whose contents match; stop if any content conflicts.
-3. Update the update YAML above and save the publication record.
+2. Lock each selected channel separately, upload missing files and skip existing files whose contents match; stop if any content conflicts.
+3. Update the update YAML above and save a separate publication record for each channel.
 4. Create the Git tag above for the packaged commit; if creating the tag fails, record "published, tag pending".
 
 <details>

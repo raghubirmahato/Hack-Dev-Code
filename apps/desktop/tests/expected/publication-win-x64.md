@@ -7,7 +7,8 @@ After checking the details below, click **Review deployments**, select <code>des
 | --- | --- |
 | Publication environment | <code>test</code> |
 | Version | <code>1.0.0</code> |
-| Update channel | <code>nightly</code> |
+| Packaged channel marker | <code>nightly</code> |
+| Target channels | <code>nightly</code> |
 | Staged update rollout | Everyone (not set) |
 | Platform | <code>win-x64</code> |
 | Test release ID | <code>aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa</code><br>Random prefix for the test download path that makes the URL harder to guess; consecutive upgrade tests must reuse the same value. |
@@ -20,8 +21,8 @@ After checking the details below, click **Review deployments**, select <code>des
 ### After approval
 
 1. Re-validate the artifacts and publication targets; stop if they differ from this approval summary.
-2. Upload missing files and skip existing files whose contents match; stop if any content conflicts.
-3. Update the update YAML above and save the publication record.
+2. Lock each selected channel separately, upload missing files and skip existing files whose contents match; stop if any content conflicts.
+3. Update the update YAML above and save a separate publication record for each channel.
 
 **This publication targets test only and does not modify production.**
 

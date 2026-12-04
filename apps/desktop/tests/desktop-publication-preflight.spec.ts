@@ -141,9 +141,9 @@ it('verifies signatures once when publishing a stable-marked build to both chann
     const dualSummary = await desktopPublicationSummary(
       dual.manifest.source, dual.plans, dual.approval, true, dual.config.bucket,
     )
-    expect(dualSummary).toContain('<code>stable</code>\u3001<code>nightly</code>')
-    expect(dualSummary).toContain('\u66f4\u65b0\u7070\u5ea6\u6bd4\u4f8b\uff08stable\uff09')
-    expect(dualSummary).toContain('\u66f4\u65b0\u7070\u5ea6\u6bd4\u4f8b\uff08nightly\uff09')
+    expect(dualSummary).toContain('<code>stable</code>, <code>nightly</code>')
+    expect(dualSummary).toContain('Staged update rollout (stable)')
+    expect(dualSummary).toContain('Staged update rollout (nightly)')
 
     const websiteOnly = await prepareDesktopPublication({
       ...env, DESKTOP_PUBLISH_STABLE: 'false', DESKTOP_PUBLISH_NIGHTLY: 'false', DESKTOP_UPLOAD_WEBSITE: 'true',

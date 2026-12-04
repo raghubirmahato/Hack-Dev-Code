@@ -325,7 +325,7 @@ describe('client bundle package asset imports', () => {
     const context = recordingContext()
 
     expect(resolveId('./index.ts', importer)).toBeNull()
-    expect(resolveId('./assets/font.woff2', importer)).toBeNull()
+    expect(resolveId('./assets/font.eot', importer)).toBeNull()
     expect(resolveId('./assets/mark.png', undefined)).toBeNull()
     expect(await load.call(context, importer)).toBeNull()
     expect(await load.call(context, 'mark.png')).toBeNull()
@@ -534,13 +534,13 @@ describe('client bundle stylesheet url()', () => {
   })
 
   it.each([
-    ['./assets/font.woff2', 'is not a supported asset; supported extensions: .svg, .png, .webp, .jpg, .jpeg'],
+    ['./assets/font.eot', 'is not a supported asset; supported extensions: .svg, .png, .webp, .jpg, .jpeg, .woff2, .woff, .ttf, .otf'],
     ['./mark.png', 'is outside src/client/assets; move the asset there'],
     ['./assets/missing.png', 'cannot resolve asset'],
   ])('rejects url(%s)', async (url, message) => {
     const root = await assetPackage({
       'src/client/mark.png': MARK,
-      'src/client/assets/font.woff2': 'font',
+      'src/client/assets/font.eot': 'font',
       'src/client/View.module.css': `.x { background: url(${url}); }`,
     })
 

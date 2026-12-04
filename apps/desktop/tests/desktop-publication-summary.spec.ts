@@ -51,8 +51,8 @@ it('shows the fixed website replacement before production approval only when sel
   const summary = await desktopPublicationSummary(source, planned, 'c'.repeat(64), true)
   await expect(summary).toMatchFileSnapshot('./expected/publication-production-website.md')
   expect(summary).toContain('download.deepseek.com/desktop/dsh-latest-windows-x64.exe')
-  expect(summary).toContain('\u65e0\u9632\u964d\u7ea7\u4fdd\u62a4')
-  expect(await desktopPublicationSummary(source, planned, 'c'.repeat(64), false)).not.toContain('\u5b98\u7f51\u56fa\u5b9aInstall\u5305')
+  expect(summary).toContain('no downgrade protection')
+  expect(await desktopPublicationSummary(source, planned, 'c'.repeat(64), false)).not.toContain('Website installer')
   expect(await desktopPublicationSummary({ ...source, preset: 'test', testReleaseId: 'a'.repeat(32) },
-    [{ channel: 'stable', plan: { ...plan, environment: 'test' } }], 'c'.repeat(64), true)).not.toContain('\u5b98\u7f51\u56fa\u5b9aInstall\u5305')
+    [{ channel: 'stable', plan: { ...plan, environment: 'test' } }], 'c'.repeat(64), true)).not.toContain('Website installer')
 })

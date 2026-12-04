@@ -142,23 +142,23 @@ export async function publishDesktopRolloutCi(mode: 'check' | 'apply' | 'website
     }
     if (env.GITHUB_STEP_SUMMARY && !env.DESKTOP_ROLLOUT_APPROVAL) {
       const targetLine = rolloutRequested
-        ? `${target}%\uff08\u6267\u884c\u65f6\u4ece COS \u6838\u5bf9\u5f53\u524d\u6bd4\u4f8b\uff0c\u4e0d\u5141\u8bb8\u964d\u4f4e\u6bd4\u4f8b\uff09`
-        : '\u4e0d\u9002\u7528\uff08\u4ec5\u53d1\u5e03\u5b98\u7f51\u5b89\u88c5\u5305\uff09'
+        ? `${target}% (the current share is checked against COS at execution; lowering the share is not allowed)`
+        : 'not applicable (website installer only)'
       const websiteNote = website
-        ? '\u5b98\u7f51\u5b89\u88c5\u5305\u9762\u5411\u6240\u6709\u4e0b\u8f7d\u7528\u6237\uff0c\u4e0d\u53d7\u81ea\u52a8\u66f4\u65b0\u653e\u91cf\u6bd4\u4f8b\u9650\u5236\uff0c\u4e5f\u4e0d\u8981\u6c42\u5148\u884c\u53d1\u5e03\u81ea\u52a8\u66f4\u65b0\u6e20\u9053\u6216\u653e\u91cf\u8fbe\u5230 100%\u3002\u56fa\u5b9a\u4e0b\u8f7d\u5730\u5740\u65e0\u9632\u964d\u7ea7\u4fdd\u62a4\uff0c\u53d1\u5e03\u8f83\u65e9\u7248\u672c\u4f1a\u66ff\u6362\u8f83\u65b0\u5b89\u88c5\u5305\u3002'
+        ? ' The website installer serves every download, is not limited by the auto-update rollout share, and does not require the auto-update channel to be published first or rolled out to 100%. The fixed download address has no downgrade protection: publishing an older version replaces a newer installer.'
         : ''
       const checkLine = rolloutRequested
-        ? '\u5df2\u6309\u6240\u9009\u6e20\u9053\u786e\u8ba4\u9996\u6b21 COS \u53d1\u5e03\u8bb0\u5f55\uff1b\u4e0d\u91cd\u65b0\u8ba1\u7b97\u5168\u90e8\u5b89\u88c5\u5305\u54c8\u5e0c\u6216\u6821\u9a8c\u7b7e\u540d\u3002'
-        : '\u4ec5\u5b98\u7f51\u53d1\u5e03\u8df3\u8fc7\u6e20\u9053\u9996\u6b21\u53d1\u5e03\u8bb0\u5f55\u6821\u9a8c\uff1b\u6267\u884c\u4e0a\u4f20\u65f6\u6821\u9a8c\u751f\u4ea7\u5b89\u88c5\u5305\u5927\u5c0f\u4e0e SHA-512\u3002'
+        ? 'The first COS publication record was confirmed for the selected channels; installer hashes are not recomputed and signatures are not re-verified.'
+        : 'Website-only publication skips the channel first-publication record check; the upload verifies the production installer size and SHA-512.'
       await appendFile(env.GITHUB_STEP_SUMMARY, [
-        '## \u684c\u9762\u653e\u91cf\u4e0e\u5b98\u7f51\u53d1\u5e03\u786e\u8ba4',
+        '## Desktop rollout and website publication confirmation',
         '',
-        `\u6253\u5305\u8fd0\u884c\uff1a${route.runId} / \u7b2c ${route.attempt} \u6b21\uff1b\u7248\u672c\uff1a${manifest.source.version}\uff1b\u5e73\u53f0\uff1a${route.target}\uff1b\u73af\u5883\uff1a${route.preset}\uff1b`
-          + `\u5305\u5185\u6e20\u9053\u6807\u8bb0\uff1a${manifest.source.channel}\uff1b\u653e\u91cf\u76ee\u6807\u6e20\u9053\uff1a${rolloutRequested ? channels.join('\u3001') : '\u4e0d\u8c03\u6574\u6e20\u9053\uff08\u4ec5\u53d1\u5e03\u5b98\u7f51\uff09'}\u3002`,
+        `Packaging run: ${route.runId} / attempt ${route.attempt}; version: ${manifest.source.version}; platform: ${route.target}; environment: ${route.preset}; `
+          + `packaged channel marker: ${manifest.source.channel}; rollout target channels: ${rolloutRequested ? channels.join(', ') : 'unchanged (website only)'}.`,
         '',
-        `\u76ee\u6807\u653e\u91cf\u6bd4\u4f8b\uff1a${targetLine}\u3002`,
+        `Target rollout share: ${targetLine}.`,
         '',
-        `\u5b98\u7f51\uff1a${website ? `${desktopWebsiteInstallerUrl(route.target)}\uff08\u4e0a\u4f20\u5b89\u88c5\u5305\u5e76\u5237\u65b0\u7f13\u5b58\uff09` : '\u4e0d\u53d8'}\u3002${websiteNote}`,
+        `Website: ${website ? `${desktopWebsiteInstallerUrl(route.target)} (upload the installer and refresh the cache)` : 'unchanged'}.${websiteNote}`,
         '',
         checkLine,
         '',

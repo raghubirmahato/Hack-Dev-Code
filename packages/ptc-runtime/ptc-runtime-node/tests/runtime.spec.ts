@@ -146,7 +146,7 @@ describe.each(modes)('Node program process in $executionMode with scoped REPL $r
 
   it('retains raw native stdout and stderr separately from control frames', async () => {
     const { run } = await setup()
-    const result = await run({ program: 'const fs = await import("node:fs"); fs.writeSync(1,"native-out\u4f60\u597d"); fs.writeSync(2,"native-err🙂"); return 42;', bindings: [] })
+    const result = await run({ program: `const fs = await import("node:fs"); fs.writeSync(1,"native-out\\u4f60\\u597d"); fs.writeSync(2,"native-err🙂"); ${completion('42')};`, bindings: [] })
     expect(result.error).toBeUndefined()
     expect(result.value).toBe(42)
     expect(result.output.filter(block => block.type === 'text').map(block => block.text).join('')).toContain('native-out\u4f60\u597d')
