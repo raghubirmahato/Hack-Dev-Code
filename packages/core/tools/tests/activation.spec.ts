@@ -15,6 +15,7 @@ import type { Agent } from '@hackdevcode/dsh-agent'
 import { brandString } from '@hackdevcode/dsh-brand'
 import type { ToolCallId } from '@hackdevcode/dsh-llm'
 import { SessionId } from '@hackdevcode/dsh-session'
+import { createScope, type Scope } from '@hackdevcode/dsh-scope'
 
 const contexts: Context[] = []
 afterEach(async () => {
@@ -111,4 +112,32 @@ it('gives the agent of a resumed session the groups its conversation loaded', as
   expect(h.ctx.tools.groups.isLoaded(resumed, 'browser')).toBe(false)
   const fresh = { id: SessionId('fresh'), session: { deriveMessages: () => [] } }
   expect(h.ctx.tools.groups.isLoaded(fresh, 'desktop')).toBe(false)
+})
+
+it('keeps each Agent\'s grouped tools in its own scope, so two Agents can register the same names', async () => {
+  const h = await setup()
+  // A per-Session browser registers the same tool names for every Agent that opens it.
+  const firstAgent = { id: SessionId('first') } as Agent
+  const secondAgent = { id: SessionId('second') } as Agent
+  const scopes: Scope[] = []
+  await h.ctx.plugin(Object.assign((inner: Context) => {
+    scopes.push(createScope(inner, firstAgent), createScope(inner, secondAgent))
+  }, { inject: ['tools'] }))
+  const [first, second] = scopes as [Scope, Scope]
+  const browse = plainTool('browse')
+  first.ctx.tools.register(browse, { group: { name: 'browser', description: 'drive a browser' } })
+  second.ctx.tools.register(plainTool('browse'), { group: { name: 'browser', description: 'drive a browser' } })
+  h.ctx.tools.groups.load(firstAgent, 'browser')
+  h.ctx.tools.groups.load(secondAgent, 'browser')
+  // Each Agent resolves its own registration, and the unscoped view sees neither Agent's tools.
+  expect(h.ctx.tools.get('browse', firstAgent)).toBe(browse)
+  expect(h.ctx.tools.get('browse', secondAgent)).not.toBe(browse)
+  expect(h.ctx.tools.get('browse', secondAgent)?.name).toBe('browse')
+  expect(h.ctx.tools.get('browse')).toBeUndefined()
+  // Closing one Agent's scope leaves the other's tool and the group in place.
+  await first.dispose()
+  expect(h.ctx.tools.get('browse', secondAgent)?.name).toBe('browse')
+  expect(h.ctx.tools.groups.has('browser')).toBe(true)
+  await second.dispose()
+  expect(h.ctx.tools.groups.has('browser')).toBe(false)
 })

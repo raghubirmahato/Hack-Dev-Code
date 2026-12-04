@@ -160,8 +160,13 @@ export class ToolsService extends Service implements ToolRegistry {
    * definitions it never uses.
    */
   readonly groups: ToolGroups = new ToolGroups(groupsLoadedBy)
-  /** The grouped tools, offered to each Agent once it loaded their group. */
+  /** The globally registered grouped tools, offered to each Agent once it loaded their group. */
   private readonly grouped = new GroupedToolRegistry(this.groups)
+  /**
+   * Each layer's grouped registry and how to detach it from that layer; absent `detach` marks the global one, which
+   * stays for the service's lifetime.
+   */
+  private readonly groupedByLayer = new WeakMap<ToolLayer, { registry: GroupedToolRegistry; detach?: () => void }>()
   /** The service's own context, which owns the group loader while any group exists. */
   private readonly home: Context
   /** Disposer of the `load_tools` registration and its section while at least one group exists. */
@@ -171,7 +176,14 @@ export class ToolsService extends Service implements ToolRegistry {
     super(ctx, 'tools')
     this.home = ctx
     // Grouped tools reach every scope through the global layer; an Agent sees them once it loaded their group.
-    this.layers.effect(ctx, layer => layer.includes.append(this.grouped), { label: 'tools.groups' })
+    this.layers.effect(ctx, (layer) => {
+      this.groupedByLayer.set(layer, { registry: this.grouped })
+      const detach = layer.includes.append(this.grouped)
+      return () => {
+        this.groupedByLayer.delete(layer)
+        detach()
+      }
+    }, { label: 'tools.groups' })
     ctx.systemPrompt.tools(({ scope, toolStep }) => {
       const declared = toolStep !== undefined && toolStep.agent === scope
         ? toolStep.declarations
@@ -248,13 +260,34 @@ export class ToolsService extends Service implements ToolRegistry {
         this.unloadLoader = undefined
       }
       yield this.groups.join(group.name, group.description, tool.name)
-      const remove = this.grouped.register(tool)
-      this.notifyChange()
-      yield () => {
-        remove()
-        this.notifyChange()
-      }
+      // The tool lives in the calling scope, like any registration: each Agent's own grouped tools (a per-Session
+      // browser, say) stay its own, and two Agents may register the same names without colliding.
+      yield this.layers.effect(this.ctx, layer => this.insertGrouped(layer, tool), { label: 'tools.register() grouped' })
     }.bind(this), 'tools.register()')
+  }
+
+  /**
+   * Add a grouped tool to one layer's grouped registry, creating and including that registry on first use and
+   * detaching it again once its last tool leaves. The global layer keeps its registry for the service's lifetime.
+   * @param layer - the registering scope's layer.
+   * @param tool - the tool to add.
+   * @returns the undo that removes the tool.
+   */
+  private insertGrouped(layer: ToolLayer, tool: ToolDefinition): () => void {
+    let entry = this.groupedByLayer.get(layer)
+    if (entry === undefined) {
+      const registry = new GroupedToolRegistry(this.groups)
+      entry = { registry, detach: layer.includes.append(registry) }
+      this.groupedByLayer.set(layer, entry)
+    }
+    const owned = entry
+    const remove = owned.registry.register(tool)
+    return () => {
+      remove()
+      if (owned.detach === undefined || owned.registry.getAll().length > 0) return
+      this.groupedByLayer.delete(layer)
+      owned.detach()
+    }
   }
 
   /**
