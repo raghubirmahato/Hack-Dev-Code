@@ -25,7 +25,7 @@ Sizes: **S** is under 1 day, **M** is 2–5 days, **L** is 1–2 weeks.
 |---|---|---|---|
 | 0.1 | **Green baseline.** Fix the leftover Chinese-text expectations, the desktop locale and recovery tests, and the code-block Copy tests. Quarantine each environmental failure with a written reason: symlinks, git, Node ≥24.22.3 for SSH on Kali, and worktree timeouts. | L | `npx vitest run` reports 0 unexplained failures on Windows and on Kali, and the list of quarantined tests is checked in. |
 | 0.2 | **Eval harness v0.** Add `packages/eval/eval-core` and a CLI entry point, `hackdev eval`. Three task sets: a SWE-style coding set grown from `apps/cli/tests/profiles/headless/tests/coding-task.e2e.ts`, a swesweep runner script, and the local-model set (roadmap item 13). Each release writes a JSON scorecard. | L | One command reports pass rate, cost and time for a single agent, `hackdev` and `hackdev_swarm`. The baseline numbers are recorded. |
-| 0.3 | **Persistence catalog scripts.** Add `scripts/gen-persistence-catalog.ts` and a matching verify script; the comment at `packages/core/session/src/known-event-types.ts:2-4` already names them. Add a root `verify-v3-event-vocabulary` script; `scripts/verify-v3-event-vocabulary.ts` exists but has no `package.json` entry. | M | Both scripts run in CI, and the comment is accurate. |
+| 0.3 | **Persistence catalog scripts.** Restore `scripts/gen-persistence-catalog.ts` and `verify-persistence-catalog`, which the comment at `packages/core/session/src/known-event-types.ts:2-4` names, as an English-only port of upstream's generator (an early fork commit removed the bilingual originals). `verify-v3-event-vocabulary` already has a root script; it needs a `--source-ref` and runs at release time, not in `doc-sync`. | M | Done: the generator reproduces `known-event-types.ts` exactly, writes `docs/persistence-catalog.md` and `docs/experimental-persistence-catalog.md`, and its check runs in `doc-sync`. |
 | 0.4 | **A browser that fails to start degrades the session instead of failing it.** `browser-use-runtime` catches the MCP start failure in `agent/created`, hides the browser tools and logs a warning. Update the "rolls back failed discovery" expectation in `mcp.spec`. | S | A session starts with Chrome missing and without browser tools, and both tests pass. |
 | 0.5 | **Fork-delta document and upstream-sync checklist.** | S | `docs/fork-delta.md` exists. |
 
@@ -227,7 +227,7 @@ The earlier draft proposed 8 pillars, about 60 new packages and 18 weeks of work
 | SenseVoice already computes emotion and event tags | `inference.ts:83` keeps only `.text`. | Check first whether `sherpa-onnx-node` exposes the tags. |
 | Voice UIs inject `ui-settings-account` | It is a package dependency with a type-only import and an optional `accountSignIn`. | Decoupling is small (6.3). |
 | `compare_images` lives in `packages/media` | It lives in `llm/llm-vision-bridge/src/analysis.ts:92`. | Path corrected. |
-| Verification runs `pnpm run verify-v3-event-vocabulary` and `dsh eval` | Neither command exists. | Added in 0.2 and 0.3. |
+| Verification runs `pnpm run verify-v3-event-vocabulary` and `dsh eval` | `dsh eval` does not exist; `verify-v3-event-vocabulary` exists but needs a `--source-ref`, so it is a release check. | Evals are added in 0.2. |
 
 ### What the draft left out
 
