@@ -277,7 +277,7 @@ describe('JobsSection rows', () => {
     expect(items[0]?.textContent).toContain('pnpm run build')
     // A live row's second line is kind · duration; the status word only
     // appears through a detail (none while running).
-    expect(items[0]?.textContent).toMatch(/\u5c0f\u65f6|\u5206|\u79d2/)
+    expect(items[0]?.textContent).toMatch(/\d+h \d+m|\d+m \d+s|\d+s/)
     expect(items[2]?.textContent).toContain('exit code: 3')
   })
 
@@ -335,7 +335,7 @@ describe('JobsSection rows', () => {
       job({ id: 'bash-5' as JobView['id'], label: 'e', status: 'failed', finishedAt: 1_700_000_000_000 }),
     ])} />)
     fireEvent.click(screen.getByRole('button', { name: zh['section.settledCount'].replace('{count}', '3') }))
-    for (const word of ['done', 'cancelled', 'failed']) {
+    for (const word of [zh['status.completed'], zh['status.killed'], zh['status.failed']]) {
       expect(within(screen.getByRole('list')).getByText(`bash · ${word}`)).toBeDefined()
     }
     expect([...screen.getByRole('list').querySelectorAll('li [data-state]')].map(node => node.getAttribute('data-state')))
@@ -387,16 +387,16 @@ describe('JobsSection group folds', () => {
 
   it('shows six live rows in full and holds two back from seven, behind the group fold control before the settled header', () => {
     const six = render(<JobsSection {...props([...live(6), ...done(1)])} />)
-    expect(items()).toEqual(['live-5', 'live-4', 'live-3', 'live-2', 'live-1', 'live-0', '{\u5df2\u7ed3\u675f 1}'])
+    expect(items()).toEqual(['live-5', 'live-4', 'live-3', 'live-2', 'live-1', 'live-0', '{Finished 1}'])
     six.unmount()
     render(<JobsSection {...props([...live(7), ...done(1)])} />)
     // The most recently started rows stay; the control is the group's last row, an item of the list.
-    expect(items()).toEqual(['live-6', 'live-5', 'live-4', 'live-3', 'live-2', '[\u663e\u793a\u5176\u4f59 2 \u4e2arunning]', '{\u5df2\u7ed3\u675f 1}'])
+    expect(items()).toEqual(['live-6', 'live-5', 'live-4', 'live-3', 'live-2', '[Show 2 more running]', '{Finished 1}'])
     const control = folds()[0] as HTMLElement
     expect([control.getAttribute('aria-label'), control.getAttribute('aria-expanded')]).toEqual(['Show 2 more running (running background jobs)', 'false'])
     fireEvent.click(control)
-    expect(items()).toEqual(['live-6', 'live-5', 'live-4', 'live-3', 'live-2', 'live-1', 'live-0', '[Collapse]', '{\u5df2\u7ed3\u675f 1}'])
-    expect([folds()[0]?.getAttribute('aria-label'), folds()[0]?.getAttribute('aria-expanded')]).toEqual(['Collapse (running background jobs)', 'true'])
+    expect(items()).toEqual(['live-6', 'live-5', 'live-4', 'live-3', 'live-2', 'live-1', 'live-0', '[Show less]', '{Finished 1}'])
+    expect([folds()[0]?.getAttribute('aria-label'), folds()[0]?.getAttribute('aria-expanded')]).toEqual(['Show less (running background jobs)', 'true'])
     fireEvent.click(folds()[0] as HTMLElement)
     expect(items()).toHaveLength(7)
   })
@@ -406,16 +406,16 @@ describe('JobsSection group folds', () => {
     // Live work keeps the settled group closed: only the live group has a control.
     expect(folds().map(control => control.textContent)).toEqual(['Show 2 more running'])
     fireEvent.click(settledToggle(8))
-    expect(items().slice(6)).toEqual(['{\u5df2\u7ed3\u675f 8}', 'done-7', 'done-6', 'done-5', 'done-4', 'done-3', '[\u663e\u793a\u5176\u4f59 3 \u4e2a\u5df2\u7ed3\u675f]'])
+    expect(items().slice(6)).toEqual(['{Finished 8}', 'done-7', 'done-6', 'done-5', 'done-4', 'done-3', '[Show 3 more finished]'])
     const settled = folds()[1] as HTMLElement
     expect(settled.getAttribute('aria-label')).toBe('Show 3 more finished (finished background jobs)')
     fireEvent.click(settled)
     // Each control folds only its own group.
     expect(items()).toEqual([
-      'live-6', 'live-5', 'live-4', 'live-3', 'live-2', '[\u663e\u793a\u5176\u4f59 2 \u4e2arunning]',
-      '{\u5df2\u7ed3\u675f 8}', 'done-7', 'done-6', 'done-5', 'done-4', 'done-3', 'done-2', 'done-1', 'done-0', '[Collapse]',
+      'live-6', 'live-5', 'live-4', 'live-3', 'live-2', '[Show 2 more running]',
+      '{Finished 8}', 'done-7', 'done-6', 'done-5', 'done-4', 'done-3', 'done-2', 'done-1', 'done-0', '[Show less]',
     ])
-    expect(folds()[1]?.getAttribute('aria-label')).toBe('Collapse (finished background jobs)')
+    expect(folds()[1]?.getAttribute('aria-label')).toBe('Show less (finished background jobs)')
     fireEvent.click(settledToggle(8))
     expect(folds()).toHaveLength(1)
   })
@@ -437,7 +437,7 @@ describe('JobsSection group folds', () => {
       id: `later-${index}` as JobView['id'], label: `later-${index}`, status: 'completed', finishedAt: 1_700_000_200_000 + index,
     }))
     render(<JobsSection {...props([...done(9), ...later], undefined, {}, undefined, undefined, store)} />)
-    expect(items()).toEqual(['{\u5df2\u7ed3\u675f 7}', 'later-6', 'later-5', 'later-4', 'later-3', 'later-2', '[\u663e\u793a\u5176\u4f59 2 \u4e2a\u5df2\u7ed3\u675f]'])
+    expect(items()).toEqual(['{Finished 7}', 'later-6', 'later-5', 'later-4', 'later-3', 'later-2', '[Show 2 more finished]'])
   })
 
   it('keeps a group unfolded when the section mounts again for the same Session', () => {
@@ -476,7 +476,7 @@ describe('JobsSection group folds', () => {
     expect(stop).toHaveBeenCalledTimes(1)
   })
 
-  it.each(Object.entries({ zh, en }))('names each fold control with its visible text first in %s', (_locale, copy) => {
+  it.each(Object.entries({ en }))('names each fold control with its visible text first in %s', (_locale, copy) => {
     for (const group of ['live', 'settled'] as const) {
       for (const label of [copy[`${group}.more`].replace('{count}', '3'), copy['fold.less']]) {
         expect(copy[`${group}.foldName`].replace('{label}', label).startsWith(label)).toBe(true)

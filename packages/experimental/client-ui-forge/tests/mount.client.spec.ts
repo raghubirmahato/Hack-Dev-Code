@@ -786,11 +786,12 @@ describe('mountForgePanel Session stores', () => {
     const locale = f.section(S1).hooks.locale
     const changed = vi.fn()
     const unsubscribe = locale.subscribe(changed)
-    f.ctx.locale.addLanguage({ id: 'de', label: 'Deutsch', fallback: 'en' })
-    f.ctx.locale.setLocale('de')
-    expect(locale.getSnapshot()).toBe('de')
-    expect(f.ctx.locale.bind(NS)('tab.title')).toBe('Änderungsanfragen')
-    expect(f.ctx.locale.bind(NS)('change.mergeTitle', { name: '#7', base: 'main' })).toBe('#7 in main zusammenführen')
+    f.ctx.locale.addLanguage({ id: 'xx', label: 'Test language', fallback: 'en' })
+    f.ctx.locale.setLocale('xx')
+    expect(locale.getSnapshot()).toBe('xx')
+    // The panel ships only English copy, so a language pack without a forge dictionary falls back to it.
+    expect(f.ctx.locale.bind(NS)('tab.title')).toBe(en['tab.title'])
+    expect(f.ctx.locale.bind(NS)('change.mergeTitle', { name: '#7', base: 'main' })).toBe('Merge #7 into main')
     expect(changed).toHaveBeenCalled()
     unsubscribe()
     f.sessions.scope.mockReturnValue(undefined)

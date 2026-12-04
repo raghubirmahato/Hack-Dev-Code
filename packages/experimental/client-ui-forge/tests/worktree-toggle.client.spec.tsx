@@ -14,8 +14,6 @@ import type { WorktreeRequestResult } from '../src/client/WorktreeNameDialog.tsx
 import { WorktreeToggle, type WorktreeToggleInjected } from '../src/client/WorktreeToggle.tsx'
 import type { ForgeCheckoutState, ForgePanelState, ForgePanelWorktree, ForgeWorktreeBases, ForgeWorktreeBlocker } from '../src/types.ts'
 import { creation, failure, ready, worktree } from './client-fixtures.client.ts'
-// English is the only product language; every other locale resolves to it.
-const zh = en
 
 afterEach(() => {
   cleanup()
@@ -168,7 +166,6 @@ describe('WorktreeToggle checkbox', () => {
 
   it.each([
     ['en', en, 'Current branch: main', 'Not on a branch · 0a1b2c3'],
-    ['zh', zh, 'Current：main', 'Not on a branch · 0a1b2c3'],
   ] as const)('names the branch and detached checkout in an informational tooltip (%s)', (_locale, copy, branchLabel, detachedLabel) => {
     const b = option(editable(), makeTranslate(copy))
     const chip = b.view.getByRole('button', { name: branchLabel })
@@ -428,10 +425,5 @@ describe('WorktreeToggle branch name', () => {
     fireEvent.click(within(dialog).getByRole('button', { name: en['nameDialog.cancel'] }))
     expect(screen.queryByRole('dialog')).toBeNull()
     expect(b.request).toHaveBeenCalledTimes(1)
-  })
-
-  it('shows a chosen name in Chinese copy', () => {
-    const b = option(editable({ request: { from: 'refs/heads/main', name: 'fix/login' } }), makeTranslate(zh))
-    expect(b.base()?.textContent).toBe('fix/login · From main')
   })
 })

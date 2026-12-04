@@ -88,7 +88,7 @@ function props(
       }]))),
       [CHILD]: {
         id: CHILD,
-        title: '\u6b63\u5728\u626b\u63cf\u9879\u76ee\u6587\u4ef6',
+        title: 'Scanning project files',
         displayTitle: 'worker',
         running: Object.values(catalogs).some(catalog => catalog.entries.some(entry => entry.id === CHILD && entry.activity === 'running')),
         retainedBy: {},
@@ -372,14 +372,14 @@ describe('SubagentHeaderLineage', () => {
     vi.useFakeTimers()
     const beforeExpand = vi.getTimerCount()
     fireEvent.click(screen.getByRole('button', { name: 'Expand worker descendants' }))
-    expect(screen.getByRole('treeitem', { name: /indexer.*5\u79d2/ })).toBeTruthy()
+    expect(screen.getByRole('treeitem', { name: /indexer.*5s/ })).toBeTruthy()
     await act(async () => { await vi.advanceTimersByTimeAsync(1_000) })
-    expect(screen.getByRole('treeitem', { name: /indexer.*6\u79d2/ })).toBeTruthy()
+    expect(screen.getByRole('treeitem', { name: /indexer.*6s/ })).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: 'Collapse worker descendants' }))
     expect(vi.getTimerCount()).toBe(beforeExpand)
     await act(async () => { await vi.advanceTimersByTimeAsync(1_000) })
     fireEvent.click(screen.getByRole('button', { name: 'Expand worker descendants' }))
-    expect(screen.getByRole('treeitem', { name: /indexer.*7\u79d2/ })).toBeTruthy()
+    expect(screen.getByRole('treeitem', { name: /indexer.*7s/ })).toBeTruthy()
   })
 
   it('lazily expands and collapses descendant catalogs with direct-parent navigation', () => {
@@ -435,7 +435,7 @@ describe('SubagentHeaderLineage', () => {
     expect(deferred.refreshProjection).not.toHaveBeenCalled()
     expect(screen.getByRole('treeitem', { name: /worker/ }).getAttribute('aria-busy')).toBeNull()
     expect(screen.queryByText('Loading subagents…')).toBeNull()
-    expect(screen.queryByRole('treeitem', { name: '\u6b63\u5728\u52a0\u8f7dSubagents' })).toBeNull()
+    expect(screen.queryByRole('treeitem', { name: 'Loading subagents…' })).toBeNull()
     expect(screen.queryByRole('treeitem', { name: /grandchild/ })).toBeNull()
     expect(screen.queryByText(/unknown mode/)).toBeNull()
 
@@ -709,12 +709,12 @@ describe('SubagentHeaderLineage', () => {
     const input = {
       ...props(undefined, {}, {}, { parentSessionId: PARENT, childSessionId: CHILD, mode: 'continuable' }),
       lineageSessionId: CHILD,
-      displayTitle: '\u6b63\u5728\u626b\u63cf\u9879\u76ee\u6587\u4ef6',
+      displayTitle: 'Scanning project files',
       ...(openTitle === undefined ? {} : { openTitle }),
     }
     render(<HeaderCatalog {...input} />)
 
-    const switcher = screen.getByRole('button', { name: 'Switch subagent: \u6b63\u5728\u626b\u63cf\u9879\u76ee\u6587\u4ef6' })
+    const switcher = screen.getByRole('button', { name: 'Switch subagent: Scanning project files' })
     expect(input.refreshProjection).not.toHaveBeenCalled()
     hoverCatalog(switcher)
     expect(input.prepareCatalog).not.toHaveBeenCalled()
@@ -791,7 +791,7 @@ describe('SubagentsSection', () => {
     expect(primary.tagName).toBe('SPAN')
     expect(primary.getAttribute('aria-expanded')).toBeNull()
     expect(primary.querySelector('svg')).toBeNull()
-    expect(within(row).queryByRole('button', { name: /\u63cf\u8ff0/ })).toBeNull()
+    expect(within(row).queryByRole('button', { name: /description/i })).toBeNull()
     fireEvent.click(primary)
     expect(input.openChild).toHaveBeenCalledExactlyOnceWith({ parentSessionId: PARENT, childSessionId: CHILD, mode: 'continuable' })
     // Opening a subagent closes the panel overlay; the section keeps its tree.
@@ -843,7 +843,7 @@ describe('SubagentsSection', () => {
     expect(input.refreshProjection).not.toHaveBeenCalled()
     expect(screen.getAllByRole('treeitem')).toHaveLength(2)
     expect(screen.getByText('worker')).toBeTruthy()
-    expect(screen.queryByText('\u6b63\u5728\u626b\u63cf\u9879\u76ee\u6587\u4ef6')).toBeNull()
+    expect(screen.queryByText('Scanning project files')).toBeNull()
     expect(screen.getByRole('treeitem', { name: /reviewer child-2 · one-shot · not running/ })).toBeTruthy()
     expect(screen.queryByRole('button', { name: 'Expand worker descendants' })).toBeNull()
     expect(screen.queryByRole('button', { name: 'Expand reviewer descendants' })).toBeNull()
@@ -969,18 +969,18 @@ describe('SubagentsSection', () => {
     // Nine rows fold to five; this case reads every row's measures.
     fireEvent.click(document.querySelector('[data-fold]') as HTMLElement)
 
-    const runningRow = screen.getByRole('treeitem', { name: /running.*4\.6K tok · 1\u520610\u79d2/ })
+    const runningRow = screen.getByRole('treeitem', { name: /running.*4\.6K tok · 1m 10s/ })
     // The row keeps only the compact duration; the tokens and exact duration show in its hover card.
     expect(within(runningRow).queryByText('4.6K tok')).toBeNull()
     expect(within(runningRow).getByText('1m 10s')).toBeTruthy()
-    const finishedRow = screen.getByRole('treeitem', { name: /finished.*completed.*123 tok · 1\u5c0f\u65f602\u520603\u79d2/ })
+    const finishedRow = screen.getByRole('treeitem', { name: /finished.*completed.*123 tok · 1h 02m 03s/ })
     expect(finishedRow.querySelector('[data-state="done"]')).not.toBeNull()
-    const interruptedRow = screen.getByRole('treeitem', { name: /interrupted.*not running.*123M tok · 6\u79d2/ })
+    const interruptedRow = screen.getByRole('treeitem', { name: /interrupted.*not running.*123M tok · 6s/ })
     expect(interruptedRow.querySelector('[data-state="idle"]')).not.toBeNull()
     for (const row of [runningRow, finishedRow, interruptedRow]) {
       expect(row.querySelector('[data-state]')?.parentElement?.className).toContain('rowActivitySlot')
     }
-    expect(screen.getByRole('treeitem', { name: /days.*12\u592905\u5c0f\u65f606\u520607\u79d2/ })).toBeTruthy()
+    expect(screen.getByRole('treeitem', { name: /days.*12d 05h 06m 07s/ })).toBeTruthy()
     // The exact duration reaches the row's accessible name; the compact cell carries no native title.
     expect(screen.getByText('12d 5h').hasAttribute('title')).toBe(false)
     expect(screen.getByText('1d')).toBeTruthy()
@@ -990,14 +990,14 @@ describe('SubagentsSection', () => {
     expect(screen.getByText('~1y')).toBeTruthy()
 
     await act(async () => { await vi.advanceTimersByTimeAsync(1_000) })
-    expect(screen.getByRole('treeitem', { name: /running.*4\.6K tok · 1\u520611\u79d2/ })).toBeTruthy()
-    expect(screen.getByRole('treeitem', { name: /finished.*completed.*123 tok · 1\u5c0f\u65f602\u520603\u79d2/ })).toBeTruthy()
-    expect(screen.getByRole('treeitem', { name: /interrupted.*not running.*123M tok · 6\u79d2/ })).toBeTruthy()
+    expect(screen.getByRole('treeitem', { name: /running.*4\.6K tok · 1m 11s/ })).toBeTruthy()
+    expect(screen.getByRole('treeitem', { name: /finished.*completed.*123 tok · 1h 02m 03s/ })).toBeTruthy()
+    expect(screen.getByRole('treeitem', { name: /interrupted.*not running.*123M tok · 6s/ })).toBeTruthy()
     // Hovering lets the clock run, so the running row's card is read last.
     expect(await hoverDetailsOf(finishedRow)).toEqual(['finished', 'Owner: finished', 'completed · continuable', '123 tok1h 02m 03s'])
     const live = await hoverDetailsOf(screen.getByRole('treeitem', { name: /^running/ }))
     expect(live?.slice(0, 3)).toEqual(['running', 'Owner: running', 'running · continuable'])
-    expect(live?.[3]).toMatch(/^4\.6K tok1\u52061\d\u79d2$/)
+    expect(live?.[3]).toMatch(/^4\.6K tok1m 1\ds$/)
   })
 
 
@@ -1012,9 +1012,9 @@ describe('SubagentsSection', () => {
     const view = render(<HeaderCatalog {...current} />)
 
     const child = screen.getByRole('treeitem', { name: /worker/ })
-    expect(within(child).queryByText(/\u9700\u8981\u8fc1\u79fb/)).toBeNull()
-    expect(child.getAttribute('aria-label')).not.toContain('\u9700\u8981\u8fc1\u79fb')
-    expect(within(child).queryByRole('button', { name: /\u4e0b\u7ea7Subagents/ })).toBeNull()
+    expect(within(child).queryByText(/migration/i)).toBeNull()
+    expect(child.getAttribute('aria-label')).not.toMatch(/migration/i)
+    expect(within(child).queryByRole('button', { name: /descendants/ })).toBeNull()
     fireEvent.keyDown(child, { key: 'ArrowRight' })
     expect(input.refreshProjection).not.toHaveBeenCalled()
     fireEvent.click(child)
@@ -1024,7 +1024,7 @@ describe('SubagentsSection', () => {
 
     state = { ...state, byId: { ...state.byId, [CHILD]: { ...state.byId[CHILD]!, formatStatus: 'current' } } }
     view.rerender(<HeaderCatalog {...current} />)
-    expect(screen.queryByText(/\u9700\u8981\u8fc1\u79fb/)).toBeNull()
+    expect(screen.queryByText(/migration/i)).toBeNull()
     if (cached) {
       fireEvent.click(screen.getByRole('button', { name: 'Expand worker descendants' }))
       expect(input.prepareCatalog).toHaveBeenLastCalledWith(CHILD)
@@ -1069,11 +1069,11 @@ describe('SubagentsSection', () => {
     expect(screen.queryByRole('treeitem', { name: /grandchild/ })).toBeNull()
     expect(screen.queryByRole('treeitem', { name: /ordinary-fork/ })).toBeNull()
     const child = screen.getByRole('treeitem', { name: /worker/ })
-    expect(within(child).queryByText(/\u9700\u8981\u8fc1\u79fb/)).toBeNull()
-    expect(child.getAttribute('aria-label')).not.toContain('\u9700\u8981\u8fc1\u79fb')
+    expect(within(child).queryByText(/migration/i)).toBeNull()
+    expect(child.getAttribute('aria-label')).not.toMatch(/migration/i)
     expect(within(child).queryByText(/unknown mode/)).toBeNull()
     expect(child.hasAttribute('aria-expanded')).toBe(false)
-    expect(within(child).queryByRole('button', { name: /\u4e0b\u7ea7Subagents/ })).toBeNull()
+    expect(within(child).queryByRole('button', { name: /descendants/ })).toBeNull()
     expect(screen.queryByRole('group')).toBeNull()
     expect(screen.queryByText('Loading subagents…')).toBeNull()
     fireEvent.keyDown(child, { key: 'ArrowRight' })
@@ -1094,7 +1094,7 @@ describe('SubagentsSection', () => {
     state = { ...state, projectionsBySession: projected.useSessions(value => value.projectionsBySession) }
     view.rerender(<HeaderCatalog {...current} />)
     fireEvent.click(screen.getByRole('button', { name: 'Expand worker descendants' }))
-    expect(screen.queryByText(/\u9700\u8981\u8fc1\u79fb/)).toBeNull()
+    expect(screen.queryByText(/migration/i)).toBeNull()
     expect(screen.queryByText(/unknown mode/)).toBeNull()
     expect(screen.getByRole('treeitem', { name: /indexer grandchild/ })).toBeTruthy()
     fireEvent.click(screen.getByRole('treeitem', { name: /indexer/ }))
@@ -1127,11 +1127,11 @@ describe('SubagentsSection', () => {
     fireEvent.keyDown(child, { key: 'ArrowRight' })
     fireEvent.keyDown(child, { key: 'ArrowRight' })
     expect(input.refreshProjection).not.toHaveBeenCalled()
-    expect(within(child).queryByText(/\u9700\u8981\u8fc1\u79fb/)).toBeNull()
-    expect(child.getAttribute('aria-label')).not.toContain('\u9700\u8981\u8fc1\u79fb')
+    expect(within(child).queryByText(/migration/i)).toBeNull()
+    expect(child.getAttribute('aria-label')).not.toMatch(/migration/i)
     expect(within(child).queryByText(/unknown mode/)).toBeNull()
     expect(child.hasAttribute('aria-expanded')).toBe(false)
-    expect(within(child).queryByRole('button', { name: /\u4e0b\u7ea7Subagents/ })).toBeNull()
+    expect(within(child).queryByRole('button', { name: /descendants/ })).toBeNull()
     expect(screen.queryByRole('treeitem', { name: /grandchild/ })).toBeNull()
     expect(screen.queryByText('Loading subagents…')).toBeNull()
     expect(screen.queryByRole('group')).toBeNull()
@@ -1358,7 +1358,7 @@ describe('SubagentsSection', () => {
     const row = screen.getByRole('treeitem', { name: /External review.*External task/ })
     expect(row.getAttribute('aria-disabled')).toBe('true')
     expect(row.hasAttribute('aria-expanded')).toBe(false)
-    expect(row.getAttribute('aria-label')).not.toMatch(/completed|\u672a\u8fd0\u884c|\u7ed3\u679c\u5f85\u5b9a/)
+    expect(row.getAttribute('aria-label')).not.toMatch(/completed|not running|pending/)
     fireEvent.click(row)
     expect(input.openChild).not.toHaveBeenCalled()
     expect(input.openChildAside).not.toHaveBeenCalled()
@@ -1444,7 +1444,7 @@ describe('SubagentsSection', () => {
     fireEvent.click(control)
     expect(shownRows()).toEqual(['a', 'b', 'c', 'd', 'e', 'f', 'g'])
     expect([fold()?.textContent, fold()?.getAttribute('aria-label'), fold()?.getAttribute('aria-expanded')])
-      .toEqual(['Collapse', 'Collapse (subagents)', 'true'])
+      .toEqual(['Show less', 'Show less (subagents)', 'true'])
     fireEvent.click(fold() as HTMLElement)
     expect(shownRows()).toHaveLength(5)
   })
@@ -1469,7 +1469,7 @@ describe('SubagentsSection', () => {
     expect(fold()?.getAttribute('aria-expanded')).toBe('true')
   })
 
-  it.each(Object.entries({ zh, en }))('names the fold control with its visible text first in %s', (_locale, copy) => {
+  it.each(Object.entries({ en }))('names the fold control with its visible text first in %s', (_locale, copy) => {
     for (const label of [copy['list.more'].replace('{count}', '3'), copy['list.less']]) {
       expect(copy['list.foldName'].replace('{label}', label).startsWith(label)).toBe(true)
     }
@@ -1533,15 +1533,13 @@ describe('SubagentsSection', () => {
     const input = props(catalog({ entries }), {}, summaries)
     const progressProps: SubagentsProgressProps = { ...input, sessionId: PARENT }
     const view = render(<SubagentsProgress {...progressProps} />)
-    expect(view.container.textContent).toBe('1 completed\u2002·\u20021 \u8fdb\u884c\u4e2d\u2002·\u20021 \u672a\u8fd0\u884c\u2002·\u20021 external')
-    view.rerender(<SubagentsProgress {...progressProps} t={makeTranslate(en)} />)
     expect(view.container.textContent).toBe('1 completed\u2002·\u20021 in progress\u2002·\u20021 not running\u2002·\u20021 external')
     const done = props(catalog({ entries: [{ id: finished, mode: 'continuable', label: 'finished', activity: 'inactive' }] }), {}, summaries)
     view.rerender(<SubagentsProgress {...done} sessionId={PARENT} />)
     expect(view.container.textContent).toBe('1 completed')
     const running = props(catalog())
     view.rerender(<SubagentsProgress {...running} sessionId={PARENT} />)
-    expect(view.container.textContent).toBe('1 \u8fdb\u884c\u4e2d\u2002·\u20021 not running')
+    expect(view.container.textContent).toBe('1 in progress\u2002·\u20021 not running')
     const none = props(undefined)
     view.rerender(<SubagentsProgress {...none} sessionId={PARENT} />)
     expect(view.container.innerHTML).toBe('')
@@ -1624,12 +1622,12 @@ describe('breadcrumb switcher', () => {
       } },
     })
     render(<HeaderCatalog {...input} sessionId={CHILD} lineageSessionId={CHILD} />)
-    fireEvent.click(screen.getByRole('button', { name: /^\u5207\u6362Subagents\uff1a/ }))
+    fireEvent.click(screen.getByRole('button', { name: /^Switch subagent: / }))
     await act(async () => { await Promise.resolve() })
     const menu = within(screen.getByRole('dialog'))
     const worker = menu.getByRole('treeitem', { name: /^worker/ })
     expect(within(worker).getByText('worker-agent')).toBeTruthy()
-    expect(within(worker).queryByText(/tok|\u79d2/)).toBeNull()
+    expect(within(worker).queryByText(/tok|\d+s$/)).toBeNull()
     const tokens = menu.getByRole('treeitem', { name: /^tokens/ })
     expect([within(tokens).getByText('1.2K tok').nextElementSibling]).toEqual([null])
     const duration = menu.getByRole('treeitem', { name: /^duration/ })
@@ -1642,7 +1640,7 @@ describe('breadcrumb switcher', () => {
     }), sessionId: CHILD, lineageSessionId: CHILD }
     const view = render(<HeaderCatalog {...loading} />)
     // Until the catalog loads, the switcher names the Session by its own title.
-    const switcher = screen.getByRole('button', { name: /^\u5207\u6362Subagents\uff1a/ })
+    const switcher = screen.getByRole('button', { name: /^Switch subagent: / })
     switcher.focus()
     fireEvent.keyDown(switcher, { key: 'ArrowDown' })
     const menu = screen.getByRole('dialog')
@@ -1703,11 +1701,11 @@ describe('breadcrumb switcher', () => {
 describe('SubagentReadOnlyComposer', () => {
   it('keeps an unknown child read-only until its descriptor is available', () => {
     render(<SubagentReadOnlyComposer matched={{ reason: 'unknown' }} t={t} />)
-    expect(screen.getByRole('status').textContent).toContain('\u8bfb\u53d6\u5b50\u4f1a\u8bdd\u540e\u624d\u80fdOK\u662f\u5426continuable')
+    expect(screen.getByRole('status').textContent).toContain('Read the child session to determine whether it can be continued.')
   })
 
   it('explains that one-shot histories never accept follow-ups', () => {
     render(<SubagentReadOnlyComposer matched={{ reason: 'one-shot' }} t={t} />)
-    expect(screen.getByRole('status').textContent).toContain('one-shot\u4efb\u52a1\u4e0d\u652f\u6301\u540e\u7eed\u6d88\u606f')
+    expect(screen.getByRole('status').textContent).toContain('One-shot tasks do not accept follow-ups')
   })
 })

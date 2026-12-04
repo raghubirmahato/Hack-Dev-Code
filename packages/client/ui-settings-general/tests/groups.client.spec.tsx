@@ -36,7 +36,7 @@ const GROUP_OWNER = 'test-settings-group-owner'
 const ROW_OWNER = 'test-settings-group-rows'
 const CUSTOM_SLOT = 'settings.general.group.custom.item'
 const BUILTIN_IDS = ['general', 'display', 'interaction', 'notifications', 'data', 'updates']
-const ZH_LABELS = ['Preferences', 'Chat experience', 'Interaction and shortcuts', 'Notifications', 'Data management', 'Version and updates']
+// The test language has no dictionaries of its own, so built-in groups fall back to English.
 const EN_LABELS = ['Preferences', 'Chat experience', 'Interaction and shortcuts', 'Notifications', 'Data management', 'Version and updates']
 
 function CustomGroup({ renderSlot }: PropsRuntime<'settings.general.group'> & PropsRenderSlots<typeof CUSTOM_SLOT>) {
@@ -60,7 +60,7 @@ const it = createClientTest({
       apply(ctx: Context) {
         ctx.slots.inject('settings.general.group', () => ctx.slots.register({
           name: 'settings.general.group', id: 'custom', order: 15,
-          label: () => ctx.locale.getSnapshot().active === 'zh' ? '\u6269\u5c55\u504f\u597d' : 'Extension preferences',
+          label: () => ctx.locale.getSnapshot().active === 'xx' ? 'Test extension preferences' : 'Extension preferences',
           children: { [CUSTOM_SLOT]: { kind: 'list', scope: 'root' } },
         }, CustomGroup))
       },
@@ -105,14 +105,17 @@ it('assembles ordered localized groups, legacy and targeted rows, and restores c
     autoGenerate: true, applies: 'live', secrets: [], revision: 0,
   }
   mock.remote.settings.describe.mockResolvedValue(ok({
-    writable: true, hasDocument: false, namespaces: [localeView('zh'), welcome],
+    writable: true, hasDocument: false, namespaces: [localeView('xx'), welcome],
   }))
   const client = await start()
+  // A language pack adds the stored locale, so the later switch to English relabels the groups.
+  act(() => { client.ctx.locale.addLanguage({ id: 'xx', label: 'Test language', fallback: 'en' }) })
+  expect(client.ctx.locale.getSnapshot().active).toBe('xx')
   await client.ctx.configForms.describe().ensure()
   const groups = groupsOf(client)
   const product = groups.getSnapshot().filter(row => row.id !== 'custom')
   expect(product.map(row => row.id)).toEqual(BUILTIN_IDS)
-  expect(product.map(row => row.label)).toEqual(ZH_LABELS)
+  expect(product.map(row => row.label)).toEqual(EN_LABELS)
   expect(client.ctx.slots.entries('settings.general.group').map(row => row.options.order))
     .toEqual([10, 15, 20, 30, 40, 50, 60])
   // A registrant that omits both order and label still projects a first-position row.
@@ -140,14 +143,14 @@ it('assembles ordered localized groups, legacy and targeted rows, and restores c
   expect(client.ctx.slots.spec(CUSTOM_SLOT)).toEqual({ kind: 'list', scope: 'root' })
   expect(client.ctx.slots.entries(CUSTOM_SLOT).map(row => row.options.id)).toEqual(['custom-child', 'null-child'])
 
-  fireEvent.click(screen.getByRole('button', { name: '\u8d26\u53f7\u83dc\u5355' }))
-  fireEvent.click(screen.getByRole('menuitem', { name: 'Settings' }))
-  const custom = screen.getByRole('region', { name: '\u6269\u5c55\u504f\u597d' })
+  // The account launcher is unmounted in this product, so the Settings trigger stands in its place.
+  fireEvent.click(screen.getByRole('button', { name: 'Settings' }))
+  const custom = screen.getByRole('region', { name: 'Test extension preferences' })
   expect(within(custom).getByText('Custom child preference')).toBeTruthy()
   expect(within(screen.getByRole('region', { name: 'Preferences' })).getByText('Legacy general preference')).toBeTruthy()
   expect(within(screen.getByRole('region', { name: 'Chat experience' })).getByText('Targeted display preference')).toBeTruthy()
   expect(screen.getAllByRole('heading', { level: 3 }).map(row => row.textContent))
-    .toEqual(['Preferences', '\u6269\u5c55\u504f\u597d', 'Chat experience', 'Interaction and shortcuts', 'Notifications', 'Data management', 'Version and updates'])
+    .toEqual(['Preferences', 'Test extension preferences', 'Chat experience', 'Interaction and shortcuts', 'Notifications', 'Data management', 'Version and updates'])
 
   let removeShadow = () => {}
   act(() => {
@@ -158,10 +161,10 @@ it('assembles ordered localized groups, legacy and targeted rows, and restores c
   })
   try {
     expect(client.ctx.slots.entries('settings.general.group').filter(row => row.options.id === 'custom')).toHaveLength(2)
-    expect(groups.getSnapshot().filter(row => row.id === 'custom')).toEqual([{ id: 'custom', label: '\u6269\u5c55\u504f\u597d' }])
+    expect(groups.getSnapshot().filter(row => row.id === 'custom')).toEqual([{ id: 'custom', label: 'Test extension preferences' }])
     expect(groups.getSnapshot().map(row => row.id))
       .toEqual(['general', 'custom', 'display', 'interaction', 'notifications', 'data', 'updates'])
-    expect(screen.getAllByRole('region', { name: '\u6269\u5c55\u504f\u597d' })).toHaveLength(1)
+    expect(screen.getAllByRole('region', { name: 'Test extension preferences' })).toHaveLength(1)
     expect(screen.queryByRole('region', { name: 'Shadowed preferences' })).toBeNull()
     expect(screen.getAllByText('Custom child preference')).toHaveLength(1)
   } finally {

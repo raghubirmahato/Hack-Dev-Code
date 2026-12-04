@@ -276,7 +276,7 @@ function bench(over?: BenchOptions) {
       && !(over.nextStep ?? []).some(message => message.source.kind === 'user')
       ? 'Continue generating'
       : over?.running === true && steeringAvailable && !composerLocked && plainMessageDraft
-        ? (over.busyEnter === 'steer' ? 'Steer queued message' : 'Queue')
+        ? (over.busyEnter === 'steer' ? 'Steer message' : 'Queue message')
         : 'Send message'
   const button = view.container.querySelector<HTMLButtonElement>(`button[aria-label="${primaryLabel}"]`)!
   const interruptButton = view.container.querySelector<HTMLButtonElement>('button[aria-label="Stop generating"]')
@@ -685,7 +685,7 @@ describe('image draft rail', () => {
     const attachment = { kind: 'image' as const, id: 'draft-1' as DraftAttachmentId, file: held, previewUrl: 'blob:held' }
     const overTotal = bench({ ...session, addFiles: vi.fn(() => null), imageLimits: limits, attachments: [attachment] })
     intake(overTotal, [png(1024 * 1024, 'more.png')])
-    expect(overTotal.view.getByRole('alert').textContent).toContain('Image\u603b\u5927\u5c0f\u8d85\u8fc7 2MB')
+    expect(overTotal.view.getByRole('alert').textContent).toContain('Images exceed 2MB in total')
     expect(overTotal.props.addFiles).not.toHaveBeenCalled()
     cleanup()
     // Within every limit: the batch passes through to addFiles.
@@ -767,7 +767,7 @@ describe('image draft rail', () => {
     const note = new File([Uint8Array.of(1)], 'notes.md', { type: 'text/markdown' })
     act(() => { attachmentOwner(result.slotCalls).onAddFiles([folder, note], new Set([folder])) })
     expect(addFiles).toHaveBeenCalledWith([folder, note], new Set([folder]))
-    expect(result.view.getByRole('alert').textContent).toContain('\u53ea\u6709\u684c\u9762\u7aef\u652f\u6301\u6dfb\u52a0File\u5939')
+    expect(result.view.getByRole('alert').textContent).toContain('Folders can only be added in the desktop app')
   })
 
   it('announces server attachment rejections as product copy, other codes as developer text', () => {
@@ -779,7 +779,7 @@ describe('image draft rail', () => {
     expect(model.view.getByRole('alert').textContent).toContain('The current model does not support images; switch to a model that does')
     cleanup()
     const unknown = bench({ promptError: attachmentError('ATTACHMENT_NOT_REFERENCED') })
-    expect(unknown.view.getByRole('alert').textContent).toContain('Image\u53d1\u9001Failed\uff08ATTACHMENT_NOT_REFERENCED\uff09')
+    expect(unknown.view.getByRole('alert').textContent).toContain('Sending images failed (ATTACHMENT_NOT_REFERENCED)')
     cleanup()
     // A subagent refusal uses the same product copy for the same reason.
     const subagent = bench({
@@ -842,11 +842,11 @@ describe('image draft rail', () => {
     sink.mockImplementationOnce(() => new Promise<SubmitOutcome>((resolve) => { fail = resolve }))
     fireEvent.keyDown(textarea, { key: 'Enter' })
     expect(attachmentOwner(result.slotCalls).attachments).toEqual([attachments[0]])
-    await act(async () => { fail({ kind: 'error', text: 'Image\u53d1\u9001Failed' }) })
+    await act(async () => { fail({ kind: 'error', text: 'Sending images failed' }) })
     await vi.waitFor(() => {
       expect(attachmentOwner(result.slotCalls).attachments).toEqual([attachments[0]])
     })
-    expect(result.view.getByRole('alert').textContent).toContain('Image\u53d1\u9001Failed')
+    expect(result.view.getByRole('alert').textContent).toContain('Sending images failed')
   })
 
   it('announces an image-intake rejection as a fading toast, repeatable for the same reason', () => {
@@ -892,14 +892,14 @@ describe('image draft rail', () => {
   })
 
   it('announces a rejected attachment-slot intake through the same toast', () => {
-    const addFiles = vi.fn(() => 'ImageRead\u670d\u52a1Unavailable')
+    const addFiles = vi.fn(() => 'Image reading service unavailable')
     const result = bench({ addFiles })
     act(() => {
       attachmentOwner(result.slotCalls).onAddFiles([
         new File([Uint8Array.of(1)], 'x.png', { type: 'image/png' }),
       ])
     })
-    expect(result.view.getByRole('alert').textContent).toContain('ImageRead\u670d\u52a1Unavailable')
+    expect(result.view.getByRole('alert').textContent).toContain('Image reading service unavailable')
   })
 })
 
@@ -1235,11 +1235,11 @@ describe('running and lock semantics', () => {
     expect(stop).toHaveBeenCalledTimes(1)
 
     writeDraft(shell, '\u6392\u961fMessage')
-    expect(button.getAttribute('aria-label')).toBe('Queue')
+    expect(button.getAttribute('aria-label')).toBe('Queue message')
     writeDraft(shell, '   ')
     expect(button.getAttribute('aria-label')).toBe('Stop generating')
     writeDraft(shell, '\u6392\u961fMessage2')
-    expect(button.getAttribute('aria-label')).toBe('Queue')
+    expect(button.getAttribute('aria-label')).toBe('Queue message')
     fireEvent.click(button)
     expect(sink).toHaveBeenCalledWith('\u6392\u961fMessage2', [], 'queue', expect.any(AbortSignal), expect.any(Function))
     await vi.waitFor(() => { expect(button.getAttribute('aria-label')).toBe('Stop generating') })
@@ -1279,16 +1279,16 @@ describe('running and lock semantics', () => {
 
   it('running Send follows the busy-state Steer preference and labels the delivery', () => {
     const { button, sink } = bench({ running: true, busyEnter: 'steer', draft: '\u6309\u94ae\u63d2\u8bdd' })
-    expect(button.getAttribute('aria-label')).toBe('Steer queued message')
+    expect(button.getAttribute('aria-label')).toBe('Steer message')
     fireEvent.click(button)
     expect(sink).toHaveBeenCalledWith('\u6309\u94ae\u63d2\u8bdd', [], 'steer', expect.any(AbortSignal), expect.any(Function))
   })
 
   it('running Send relabels when the busy-state preference changes live', () => {
     const { button, busyEnter, sink } = bench({ running: true, draft: '\u8ddf\u968f\u8bbe\u7f6e' })
-    expect(button.getAttribute('aria-label')).toBe('Queue')
+    expect(button.getAttribute('aria-label')).toBe('Queue message')
     act(() => { busyEnter.set('steer') })
-    expect(button.getAttribute('aria-label')).toBe('Steer queued message')
+    expect(button.getAttribute('aria-label')).toBe('Steer message')
     fireEvent.click(button)
     expect(sink).toHaveBeenCalledWith('\u8ddf\u968f\u8bbe\u7f6e', [], 'steer', expect.any(AbortSignal), expect.any(Function))
   })
@@ -1311,7 +1311,7 @@ describe('running and lock semantics', () => {
     expect(claimed.shell.snapshot.phase).toBe('claimed')
     const button = claimed.view.container.querySelector<HTMLButtonElement>('button[aria-label="Send message"]')
     expect(button).not.toBeNull()
-    expect(claimed.view.container.querySelector('button[aria-label="Steer queued message"]')).toBeNull()
+    expect(claimed.view.container.querySelector('button[aria-label="Steer message"]')).toBeNull()
   })
 
   it('running Send keeps the plain label while a file upload is still pending', () => {
@@ -1335,7 +1335,7 @@ describe('running and lock semantics', () => {
       running: true, busyEnter: 'steer', draft: '\u5e26\u9644\u4ef6', attachments: [file],
       fileUploads: { [file.id]: { status: 'ready', receiptId: 'receipt-1' as never, file: { kind: 'file' } as never } },
     })
-    expect(ready.button.getAttribute('aria-label')).toBe('Steer queued message')
+    expect(ready.button.getAttribute('aria-label')).toBe('Steer message')
     expect(ready.button.disabled).toBe(false)
   })
 
@@ -1355,7 +1355,7 @@ describe('running and lock semantics', () => {
 
     // A subagent continuation's image has no upload and travels inline.
     const inline = bench({ running: true, busyEnter: 'steer', draft: '\u5e26\u56fe', attachments: [image] })
-    expect(inline.button.getAttribute('aria-label')).toBe('Steer queued message')
+    expect(inline.button.getAttribute('aria-label')).toBe('Steer message')
     expect(inline.button.disabled).toBe(false)
   })
 
@@ -1406,7 +1406,7 @@ describe('running and lock semantics', () => {
       previewUrl: 'blob:pixel',
     }
     const { button, sink } = bench({ running: true, attachments: [attachment] })
-    expect(button.getAttribute('aria-label')).toBe('Queue')
+    expect(button.getAttribute('aria-label')).toBe('Queue message')
     fireEvent.click(button)
     expect(sink).toHaveBeenCalledWith('', ['draft-1'], 'queue', expect.any(AbortSignal), expect.any(Function))
     await vi.waitFor(() => { expect(button.getAttribute('aria-label')).toBe('Stop generating') })
@@ -1454,7 +1454,7 @@ describe('running and lock semantics', () => {
     cleanup()
     // A draft would make the primary action the busy Send, which the snapshot excludes.
     const drafted = bench({ running: true, deniedEndpoints: ['session/prompt'], draft: '\u6392\u5230\u4e0b\u4e00\u8f6e' })
-    expect(drafted.view.container.querySelector('button[aria-label="Queue"]')).toBeNull()
+    expect(drafted.view.container.querySelector('button[aria-label="Queue message"]')).toBeNull()
   })
 
   it('an idle composer whose access excludes prompting offers no Send', () => {
@@ -1495,7 +1495,7 @@ describe('running and lock semantics', () => {
     expect(stop).toHaveBeenCalledTimes(1)
 
     writeDraft(shell, '\u540e\u7eedMessage')
-    expect(button.getAttribute('aria-label')).toBe('Queue')
+    expect(button.getAttribute('aria-label')).toBe('Queue message')
     expect(view.queryByRole('button', { name: 'Stop generating' })).toBeNull()
     fireEvent.click(button)
     expect(sink).toHaveBeenCalledWith('\u540e\u7eedMessage', [], 'queue', expect.any(AbortSignal), expect.any(Function))
@@ -1511,7 +1511,7 @@ describe('running and lock semantics', () => {
       },
     }
     const { button, sink } = bench({ running: true, busyEnter: 'steer', draft: '\u5b50\u4ee3\u7406\u63d2\u8bdd', subagent })
-    expect(button.getAttribute('aria-label')).toBe('Steer queued message')
+    expect(button.getAttribute('aria-label')).toBe('Steer message')
     fireEvent.click(button)
     expect(sink).toHaveBeenCalledWith('\u5b50\u4ee3\u7406\u63d2\u8bdd', [], 'steer', expect.any(AbortSignal), expect.any(Function))
 
@@ -1580,7 +1580,7 @@ describe('running and lock semantics', () => {
   it('keeps input available for a continuable child without parent availability', () => {
     const drafted = bench({ running: true, draft: 'continue', subagent: CONTINUABLE_CHILD })
     expect(drafted.textarea.getAttribute('aria-disabled')).not.toBe('true')
-    expect(drafted.button.getAttribute('aria-label')).toBe('Queue')
+    expect(drafted.button.getAttribute('aria-label')).toBe('Queue message')
     expect(drafted.button.disabled).toBe(false)
     expect(drafted.view.queryByRole('button', { name: 'Stop generating' })).toBeNull()
     fireEvent.click(drafted.button)

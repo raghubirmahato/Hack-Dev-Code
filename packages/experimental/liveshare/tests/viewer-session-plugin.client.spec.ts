@@ -159,7 +159,7 @@ describe('viewer page state lifetime', () => {
         ? Response.json({
           ownerDisplayName: 'Owner',
           dshVersion: '0.1.5-rc.2',
-          viewer: { providerId: 'oidc', subjectId: 'subject-42', displayName: '\u8bb8\u7ff0\u7fd4' },
+          viewer: { providerId: 'oidc', subjectId: 'subject-42', displayName: 'Avery Stone' },
           capabilities: { sessionMode: 'write', online: true },
         })
         : Response.json({ release_id: 'release-7' }))
@@ -172,7 +172,7 @@ describe('viewer page state lifetime', () => {
           owner: 'Owner',
           dshVersion: '0.1.5-rc.2',
           viewerSubjectId: 'subject-42',
-          viewerDisplayName: '\u8bb8\u7ff0\u7fd4',
+          viewerDisplayName: 'Avery Stone',
         })
         expect(viewerStatus.getSnapshot()).toBe('ready')
       })
@@ -348,7 +348,7 @@ describe('viewer session plugin', () => {
       expect(page.scopesAsked).not.toContain(OTHER)
       // The share never answered, so this page states that it could not confirm the share's state
       // rather than claiming the read-only fact an answer would have stated.
-      expect(page.blocks.get(SHARED)?.reason).toContain('None\u6cd5\u786e\u8ba4\u8be5Share\u7684\u5f53\u524d\u72b6\u6001')
+      expect(page.blocks.get(SHARED)?.reason).toContain('This share\u2019s current state could not be confirmed')
     } finally {
       await page.fiber.dispose()
     }
@@ -516,12 +516,12 @@ describe('viewer session plugin', () => {
       expect(injected.blocks.has(SHARED)).toBe(true)
       expect(injected.blocks.get(SHARED)).toBeUndefined()
       deliverGrants(injected.access, {})
-      await vi.waitFor(() => { expect(injected.blocks.get(SHARED)?.reason).toContain('None\u6cd5\u786e\u8ba4\u8be5Share\u7684\u5f53\u524d\u72b6\u6001') })
+      await vi.waitFor(() => { expect(injected.blocks.get(SHARED)?.reason).toContain('This share\u2019s current state could not be confirmed') })
     } finally { await injected.fiber.dispose() }
     const bare = await bench()
     try {
       bare.rows.set({ byId: { [SHARED]: { id: SHARED } } })
-      await vi.waitFor(() => { expect(bare.blocks.get(SHARED)?.reason).toContain('None\u6cd5\u786e\u8ba4\u8be5Share\u7684\u5f53\u524d\u72b6\u6001') })
+      await vi.waitFor(() => { expect(bare.blocks.get(SHARED)?.reason).toContain('This share\u2019s current state could not be confirmed') })
     } finally { await bare.fiber.dispose() }
   })
 

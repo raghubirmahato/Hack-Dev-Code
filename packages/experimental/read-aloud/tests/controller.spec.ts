@@ -226,16 +226,15 @@ it('saves the voice through the synthesis registry', async () => {
 
 it('speaks the Host\'s sample sentence in the requested voice and language', async () => {
   const { api, spoken, voices } = fixture()
-  const audio = await frames(api.sample({ voice: 'high', language: 'zh' }, never))
+  const audio = await frames(api.sample({ voice: 'high', language: 'en' }, never))
   expect(audio.map(frame => frame.byteLength)).toEqual([400, 400, 200])
-  await frames(api.sample({ voice: 'low', language: 'ja' }, never))
   // A language without a sentence of its own, and a name inherited from Object, hear the English sentence.
-  await frames(api.sample({ voice: 'low', language: 'de' }, never))
+  await frames(api.sample({ voice: 'low', language: 'ja' }, never))
   await frames(api.sample({ voice: 'low', language: 'constructor' }, never))
   expect(spoken).toEqual([
-    '\u4f60\u597d\uff0c\u8fd9\u662fRead aloud\u7684Listen\u3002', '\u3053\u3093\u306b\u3061\u306f\u3001\u8aad\u307f\u4e0a\u3052\u306e\u8a66\u8074\u3067\u3059\u3002', 'Hello, this is how read aloud sounds.', 'Hello, this is how read aloud sounds.',
+    'Hello, this is how read aloud sounds.', 'Hello, this is how read aloud sounds.', 'Hello, this is how read aloud sounds.',
   ])
-  expect(voices).toEqual(['high', 'low', 'low', 'low'])
+  expect(voices).toEqual(['high', 'low', 'low'])
 })
 
 it('reports a refused voice and a missing provider as audition failures and propagates cancellation', async () => {

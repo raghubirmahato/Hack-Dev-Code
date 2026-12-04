@@ -94,6 +94,8 @@ describe('ui-session-panel browser half', () => {
 
   it('projects the section roster in the active locale and keeps it stable between changes', async () => {
     const { ctx } = await bench()
+    // A language pack adds the second selectable locale the switch exercises.
+    ctx.locale.addLanguage({ id: 'xx', label: 'Test language', fallback: 'en' })
     const panel = faceOf(ctx, 'conversation.chat.aside', undefined) as SessionPanelInjected
     const roster = panel.hooks.sections
     const first = roster.getSnapshot()
@@ -101,8 +103,9 @@ describe('ui-session-panel browser half', () => {
     expect(roster.getSnapshot()).toBe(first)
     const listener = vi.fn()
     const off = roster.subscribe(listener)
-    ctx.locale.setLocale('en')
+    ctx.locale.setLocale('xx')
     expect(listener).toHaveBeenCalled()
+    // The test language carries no dictionary, so the label falls back to English.
     expect(roster.getSnapshot()).toEqual([{ id: 'environment', label: 'Environment' }])
 
     const error = vi.spyOn(console, 'error').mockImplementation(() => {})

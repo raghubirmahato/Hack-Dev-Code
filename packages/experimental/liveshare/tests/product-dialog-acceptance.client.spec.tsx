@@ -15,8 +15,6 @@ import type { RemoteResult } from '@hackdevcode/dsh-typert-protocol'
 import {
   accepted, ownerSharesDouble, refused, requestOf, type OwnerSharesDouble, type OwnerSharesOverrides,
 } from './owner-shares-double.client.ts'
-// English is the only product language; every other locale resolves to it.
-const zh = en
 
 afterEach(() => {
   cleanup()
@@ -341,31 +339,6 @@ describe('Liveshare dialog product acceptance', () => {
     await screen.findByText(en['dialog.identity.loginWaiting'])
     await tick()
     expect(await screen.findByText(en['dialog.identity.loginExpired'])).toBeDefined()
-  })
-
-  it('[P1] both locales define the same copy and the Chinese flow renders it', async () => {
-    expect(Object.keys(zh).sort()).toEqual(Object.keys(en).sort())
-    const zhTranslate: LiveshareShareDialogProps['t'] = (key, params) => {
-      let result: string = (zh as Readonly<Record<string, string>>)[key] ?? key
-      for (const [name, value] of Object.entries(params ?? {})) result = result.replace(`{${name}}`, String(value))
-      return result
-    }
-    const host = ownerSharesDouble()
-    await act(async () => {
-      render(<LiveshareShareDialog
-        sessionId={'session' as SessionId}
-        sessionTitle="\u9a8c\u6536Sessions"
-        defaultRelay={RELAY}
-        shares={host.shares}
-        onClose={() => {}}
-        t={zhTranslate}
-      />)
-    })
-    expect(screen.getByText('Share session')).toBeDefined()
-    // The dialog states the tier it will grant, not a fixed description of what a share shows.
-    expect(screen.getByText(/^\u4ec5\u53ef\u67e5\u770b\uff1a/u)).toBeDefined()
-    expect(document.body.textContent).not.toContain('HistoryMessage\u3001\u5de5\u5177\u8f93\u51fa\u3001\u6587\u4ef6\u8def\u5f84\u4e0eAttachments')
-    expect(screen.getByRole('button', { name: 'CreateShare' })).toBeDefined()
   })
 
   it('[P1] opens global share management as a separate owner flow', async () => {

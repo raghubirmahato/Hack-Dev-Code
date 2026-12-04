@@ -13,8 +13,6 @@ import {
 import { en } from '../src/client/locales.ts'
 import type { ConnectorAccountFace, ConnectorAccountsState } from '../src/client/types.ts'
 import type { ConnectorAccountDisplay, ConnectorAccountEntry, ConnectorOperationId } from '../src/types.ts'
-// English is the only product language; every other locale resolves to it.
-const zh = en
 
 afterEach(cleanup)
 
@@ -22,21 +20,21 @@ const KEY = '@acme/fixture'
 const OP = 'op-1' as ConnectorOperationId
 const STARTED: RemoteResult<ConnectorOperationId> = { ok: true, value: OP }
 const REFUSED: RemoteResult<never> = { ok: false, error: new RemoteError('gateway/internal', 'offline', {}) }
-const t = makeTranslate(zh)
-const resolveText = (text: LocalizedText): string => typeof text === 'string' ? text : text.zh ?? text.en
+const t = makeTranslate(en)
+const resolveText = (text: LocalizedText): string => typeof text === 'string' ? text : text.en
 const button = (name: string) => screen.getByRole('button', { name })
 const disabled = (): boolean[] => screen.getAllByRole('button').map(element => (element as HTMLButtonElement).disabled)
 const click = async (name: string) => { await act(async () => { fireEvent.click(button(name)) }) }
 
 const DISCONNECTED: ConnectorAccountDisplay = {
-  phase: 'disconnected', status: { en: 'Not connected', zh: 'Not connected' }, badge: 'Not connected',
-  buttons: [{ label: '\u8fde\u63a5\u6f14\u793a', command: { kind: 'start', operation: 'connect' }, variant: 'primary' }], notes: [],
+  phase: 'disconnected', status: { en: 'Not connected' }, badge: 'Not connected',
+  buttons: [{ label: 'Connect fixture', command: { kind: 'start', operation: 'connect' }, variant: 'primary' }], notes: [],
 }
 
 function entry(display: ConnectorAccountDisplay = DISCONNECTED, extra: Partial<ConnectorAccountEntry> = {}): ConnectorAccountEntry {
   return {
     key: KEY, packageName: KEY, display,
-    copy: { title: { en: 'Fixture account', zh: '\u6f14\u793a\u8d26\u53f7' }, hint: '\u4e0e\u7ec8\u7aef\u5171\u7528\u3002', activation: { title: '\u8fde\u63a5\u6f14\u793a', body: '\u63d2\u4ef6Enabled\u3002', connect: '\u8fde\u63a5\u6f14\u793a' } },
+    copy: { title: { en: 'Fixture account' }, hint: 'Shared with the terminal.', activation: { title: 'Connect fixture', body: 'Plugin enabled.', connect: 'Connect fixture' } },
     ...extra,
   }
 }
@@ -59,14 +57,14 @@ const prompt = (props: ReturnType<typeof face>, onDismiss = vi.fn(), onOpenDetai
 
 it('shows the registrant title, status, detail, notes, and hint, and starts each button\'s operation on the Host', async () => {
   const props = sectionOf({
-    ...DISCONNECTED, detail: '\u5148\u5173\u8054\u4e00\u4e2aApplication\u3002',
-    notes: [{ text: 'Application\uff1acli_a', button: { label: '\u66f4\u6362', command: { kind: 'start', operation: 'link-app' }, variant: 'ghost' } }, { text: '\u666e\u901aInstructions' }],
+    ...DISCONNECTED, detail: 'Link an application first.',
+    notes: [{ text: 'Application: cli_a', button: { label: 'Change', command: { kind: 'start', operation: 'link-app' }, variant: 'ghost' } }, { text: 'Plain instructions' }],
   })
   const { container } = render(<ConnectorAccountSectionEntry {...props} />)
-  for (const text of ['\u6f14\u793a\u8d26\u53f7', 'Not connected', '\u5148\u5173\u8054\u4e00\u4e2aApplication\u3002', '\u666e\u901aInstructions', '\u4e0e\u7ec8\u7aef\u5171\u7528\u3002']) expect(screen.getByText(text)).toBeTruthy()
+  for (const text of ['Fixture account', 'Not connected', 'Link an application first.', 'Plain instructions', 'Shared with the terminal.']) expect(screen.getByText(text)).toBeTruthy()
   expect(container.querySelector('[data-connector-account="disconnected"][data-connector-account-key="@acme/fixture"]')).toBeTruthy()
-  await click('\u8fde\u63a5\u6f14\u793a')
-  await click('\u66f4\u6362')
+  await click('Connect fixture')
+  await click('Change')
   expect(props.start.mock.calls).toEqual([[KEY, 'connect'], [KEY, 'link-app']])
   expect(props.follow.mock.calls).toEqual([[KEY, OP], [KEY, OP]])
 })
@@ -76,7 +74,7 @@ it('disables the buttons while a call is pending or the Host stream is down', as
   const answer = Promise.withResolvers<RemoteResult<ConnectorOperationId>>()
   props.start.mockReturnValueOnce(answer.promise)
   render(<ConnectorAccountSectionEntry {...props} />)
-  fireEvent.click(button('\u8fde\u63a5\u6f14\u793a'))
+  fireEvent.click(button('Connect fixture'))
   expect(disabled()).toEqual([true])
   await act(async () => { answer.resolve(STARTED) })
   expect(disabled()).toEqual([false])
@@ -89,16 +87,16 @@ it('disables the buttons while a call is pending or the Host stream is down', as
 it('asks before a button that changes the account outside DSH and starts it only after the user accepts', async () => {
   const props = sectionOf({
     phase: 'connected', status: 'Connected', notes: [],
-    buttons: [{ label: 'Sign out', command: { kind: 'start', operation: 'sign-out' }, confirm: { title: '\u9000\u51fa\u6f14\u793a\uff1f', body: '\u7ec8\u7aef\u4e5f\u4f1a\u9000\u51fa\u3002', label: 'Confirm\u9000\u51fa' } }],
+    buttons: [{ label: 'Sign out', command: { kind: 'start', operation: 'sign-out' }, confirm: { title: 'Sign out of fixture?', body: 'The terminal signs out too.', label: 'Confirm sign-out' } }],
   })
   render(<ConnectorAccountSectionEntry {...props} />)
   fireEvent.click(button('Sign out'))
-  expect(screen.getByRole('dialog', { name: '\u9000\u51fa\u6f14\u793a\uff1f' })).toBeTruthy()
-  expect(screen.getByText('\u7ec8\u7aef\u4e5f\u4f1a\u9000\u51fa\u3002')).toBeTruthy()
-  fireEvent.click(button(zh['action.cancel']))
+  expect(screen.getByRole('dialog', { name: 'Sign out of fixture?' })).toBeTruthy()
+  expect(screen.getByText('The terminal signs out too.')).toBeTruthy()
+  fireEvent.click(button(en['action.cancel']))
   expect(screen.queryByRole('dialog')).toBeNull()
   fireEvent.click(button('Sign out'))
-  await click('Confirm\u9000\u51fa')
+  await click('Confirm sign-out')
   expect(screen.queryByRole('dialog')).toBeNull()
   expect(props.start.mock.calls).toEqual([[KEY, 'sign-out']])
 })
@@ -106,28 +104,28 @@ it('asks before a button that changes the account outside DSH and starts it only
 it('disables an open confirmation and the activation prompt\'s Connect while the Host stream is down', () => {
   const display: ConnectorAccountDisplay = {
     phase: 'connected', status: 'Connected', notes: [],
-    buttons: [{ label: 'Sign out', command: { kind: 'start', operation: 'sign-out' }, confirm: { title: '\u9000\u51fa\u6f14\u793a\uff1f', body: '\u7ec8\u7aef\u4e5f\u4f1a\u9000\u51fa\u3002', label: 'Confirm\u9000\u51fa' } }],
+    buttons: [{ label: 'Sign out', command: { kind: 'start', operation: 'sign-out' }, confirm: { title: 'Sign out of fixture?', body: 'The terminal signs out too.', label: 'Confirm sign-out' } }],
   }
   const { rerender } = render(<ConnectorAccountSectionEntry {...sectionOf(display)} />)
   fireEvent.click(button('Sign out'))
   // The stream drops while the confirmation is open.
   const down = sectionOf(display, { linked: false })
   rerender(<ConnectorAccountSectionEntry {...down} />)
-  fireEvent.click(button('Confirm\u9000\u51fa'))
-  expect((button('Confirm\u9000\u51fa') as HTMLButtonElement).disabled).toBe(true)
+  fireEvent.click(button('Confirm sign-out'))
+  expect((button('Confirm sign-out') as HTMLButtonElement).disabled).toBe(true)
   expect(down.start).not.toHaveBeenCalled()
   cleanup()
   const offline = sectionOf({ ...DISCONNECTED, connect: { kind: 'start', operation: 'connect' } }, { linked: false })
   render(prompt(offline))
-  fireEvent.click(button('\u8fde\u63a5\u6f14\u793a'))
-  expect((button('\u8fde\u63a5\u6f14\u793a') as HTMLButtonElement).disabled).toBe(true)
+  fireEvent.click(button('Connect fixture'))
+  expect((button('Connect fixture') as HTMLButtonElement).disabled).toBe(true)
   expect(offline.start).not.toHaveBeenCalled()
 })
 
 it.each<[string, ConnectorAccountDisplay['failure'], string]>([
-  ['the guidance, then its diagnostic items', { text: 'Failed\u3002', details: ['login', 'exit 3', 'internal'] }, 'Failed\u3002 \u6392\u969c\u4fe1\u606f\uff1alogin · exit 3 · internal'],
-  ['the guidance alone without diagnostic items', { text: 'Failed\u3002' }, 'Failed\u3002'],
-  ['the guidance alone for an empty diagnostic list', { text: 'Failed\u3002', details: [] }, 'Failed\u3002'],
+  ['the guidance, then its diagnostic items', { text: 'Failed.', details: ['login', 'exit 3', 'internal'] }, 'Failed. Diagnostic: login · exit 3 · internal'],
+  ['the guidance alone without diagnostic items', { text: 'Failed.' }, 'Failed.'],
+  ['the guidance alone for an empty diagnostic list', { text: 'Failed.', details: [] }, 'Failed.'],
 ])('reports %s', (_name, failure, expected) => {
   render(<ConnectorAccountSectionEntry {...sectionOf({ ...DISCONNECTED, ...failure === undefined ? {} : { failure } })} />)
   expect(screen.getByRole('alert').textContent).toBe(expected)
@@ -137,10 +135,10 @@ it('reports a start whose result is a failure or whose call rejected, without fo
   const props = face()
   props.start.mockResolvedValueOnce(REFUSED).mockRejectedValueOnce(new Error('Remote method is no longer mounted'))
   render(<ConnectorAccountSectionEntry {...props} />)
-  await click('\u8fde\u63a5\u6f14\u793a')
+  await click('Connect fixture')
   expect(props.failed).toHaveBeenCalledOnce()
   expect(disabled()).toEqual([false])
-  await click('\u8fde\u63a5\u6f14\u793a')
+  await click('Connect fixture')
   expect(props.failed).toHaveBeenCalledTimes(2)
   expect(props.follow).not.toHaveBeenCalled()
 })
@@ -149,24 +147,24 @@ it('cancels the operation in progress and opens its authorization page again on 
   const windowOpen = vi.spyOn(window, 'open').mockReturnValue(null)
   onTestFinished(() => { windowOpen.mockRestore() })
   const display: ConnectorAccountDisplay = {
-    phase: 'connecting', status: '\u7b49\u5f85Browser', notes: [],
-    buttons: [{ label: 'Open\u6388\u6743\u9875', command: { kind: 'open' } }, { label: '\u53d6\u6d88', command: { kind: 'cancel' }, variant: 'ghost' }],
+    phase: 'connecting', status: 'Waiting for the browser', notes: [],
+    buttons: [{ label: 'Open authorization page', command: { kind: 'open' } }, { label: 'Cancel sign-in', command: { kind: 'cancel' }, variant: 'ghost' }],
   }
   const props = face({}, [entry(display, { operation: { id: OP, authorizationUrl: 'https://example.com/a' } })])
   render(<ConnectorAccountSectionEntry {...props} />)
-  fireEvent.click(button('Open\u6388\u6743\u9875'))
+  fireEvent.click(button('Open authorization page'))
   expect(windowOpen).toHaveBeenCalledWith('https://example.com/a', '_blank', 'noopener,noreferrer')
-  await click('\u53d6\u6d88')
+  await click('Cancel sign-in')
   expect(props.cancel).toHaveBeenCalledWith(KEY, OP)
   expect(props.failed).not.toHaveBeenCalled()
   props.cancel.mockResolvedValueOnce(REFUSED)
-  await click('\u53d6\u6d88')
+  await click('Cancel sign-in')
   expect(props.failed).toHaveBeenCalledOnce()
   // A cancel button with no operation in progress calls nothing.
   cleanup()
   const idle = sectionOf(display)
   render(<ConnectorAccountSectionEntry {...idle} />)
-  await click('\u53d6\u6d88')
+  await click('Cancel sign-in')
   expect(idle.cancel).not.toHaveBeenCalled()
 })
 
@@ -203,9 +201,9 @@ it('prompts to connect only while disconnected, waits while checking or connecti
   expect(screen.queryByRole('dialog')).toBeNull()
   expect(onDismiss).not.toHaveBeenCalled()
   rerender(at('disconnected'))
-  expect(screen.getByRole('dialog', { name: '\u8fde\u63a5\u6f14\u793a' })).toBeTruthy()
-  expect(screen.getByText('\u63d2\u4ef6Enabled\u3002')).toBeTruthy()
-  fireEvent.click(button(zh['activation.later']))
+  expect(screen.getByRole('dialog', { name: 'Connect fixture' })).toBeTruthy()
+  expect(screen.getByText('Plugin enabled.')).toBeTruthy()
+  fireEvent.click(button(en['activation.later']))
   expect(onDismiss).toHaveBeenCalledOnce()
   rerender(at('connected'))
   rerender(at('unavailable'))
@@ -216,12 +214,12 @@ it('connects from the prompt through the operation the display names, or only op
   const onOpenDetails = vi.fn()
   const named = sectionOf({ ...DISCONNECTED, connect: { kind: 'start', operation: 'link-app' } })
   const { rerender } = render(prompt(named, vi.fn(), onOpenDetails))
-  await click('\u8fde\u63a5\u6f14\u793a')
+  await click('Connect fixture')
   expect(onOpenDetails).toHaveBeenCalledOnce()
   expect(named.start).toHaveBeenCalledWith(KEY, 'link-app')
   const bare = face()
   rerender(prompt(bare, vi.fn(), onOpenDetails))
-  fireEvent.click(button('\u8fde\u63a5\u6f14\u793a'))
+  fireEvent.click(button('Connect fixture'))
   expect(onOpenDetails).toHaveBeenCalledTimes(2)
   expect(bare.start).not.toHaveBeenCalled()
 })
@@ -231,8 +229,8 @@ it('starts once for a second click before the first call answers', async () => {
   const answer = Promise.withResolvers<RemoteResult<ConnectorOperationId>>()
   props.start.mockReturnValueOnce(answer.promise)
   render(prompt(props))
-  fireEvent.click(button('\u8fde\u63a5\u6f14\u793a'))
-  fireEvent.click(button('\u8fde\u63a5\u6f14\u793a'))
+  fireEvent.click(button('Connect fixture'))
+  fireEvent.click(button('Connect fixture'))
   await act(async () => { answer.resolve(STARTED) })
   expect(props.start).toHaveBeenCalledOnce()
   expect(props.follow).toHaveBeenCalledOnce()
@@ -242,18 +240,18 @@ it('shows the latest notice with the registrant text or the shared failure copy'
   const toast = (notice: ConnectorAccountsState['notice']) => <ConnectorAccountToastEntry {...face({ notice })} />
   const { rerender } = render(toast(undefined))
   expect(document.body.textContent).toBe('')
-  rerender(toast({ seq: 1, kind: 'succeeded', text: { en: 'Connected', zh: '\u6f14\u793aConnected' } }))
-  expect(screen.getByText('\u6f14\u793aConnected')).toBeTruthy()
+  rerender(toast({ seq: 1, kind: 'succeeded', text: { en: 'Fixture connected' } }))
+  expect(screen.getByText('Fixture connected')).toBeTruthy()
   rerender(toast({ seq: 2, kind: 'action-failed' }))
-  expect(screen.getByText(zh['notice.action-failed'])).toBeTruthy()
+  expect(screen.getByText(en['notice.action-failed'])).toBeTruthy()
 })
 
 it('shows an account by key as its section or only its status line, and nothing before the Host lists it', () => {
   const props = face()
   const { container, rerender } = render(<ConnectorAccountFactory {...props} presentation="section" />)
-  expect(screen.getByText('\u6f14\u793a\u8d26\u53f7')).toBeTruthy()
+  expect(screen.getByText('Fixture account')).toBeTruthy()
   rerender(<ConnectorAccountFactory {...props} presentation="status" />)
-  expect(screen.queryByText('\u6f14\u793a\u8d26\u53f7')).toBeNull()
+  expect(screen.queryByText('Fixture account')).toBeNull()
   expect(container.querySelector('[data-connector-account="disconnected"][data-connector-account-key="@acme/fixture"]')?.textContent).toBe('Not connected')
   rerender(<ConnectorAccountFactory {...face({}, [])} presentation="status" />)
   expect(document.body.textContent).toBe('')

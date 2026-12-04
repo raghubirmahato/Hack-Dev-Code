@@ -9,17 +9,13 @@ import { ContextMeter, type ContextMeterProps } from '../src/client/skeleton/Con
 import { contextOccupancy } from '../src/client/context-occupancy.ts'
 import css from '../src/client/skeleton/ContextMeter.module.css'
 import { en } from '../src/client/locales.ts'
-// English is the only product language; every other locale resolves to it.
-const commonZh = commonEn
-const zh = en
 
 afterEach(cleanup)
 
 /** The renderer's portal into this test document, as a mounted Slot receives it. */
 const Portal = createDocumentPortal(document)
 
-const t = makeTranslate(zh, commonZh) as ContextMeterProps['t']
-const tEn = makeTranslate(en, commonEn) as ContextMeterProps['t']
+const t = makeTranslate(en, commonEn) as ContextMeterProps['t']
 
 const BREAKDOWN = { systemTokens: 120, toolsTokens: 21_500, messageTokens: 477_000 }
 
@@ -96,16 +92,19 @@ describe('ContextMeter', () => {
       contextPressure: { pressureTokens: 32_000, contextWindow: 128_000 },
       contextBreakdown: BREAKDOWN,
     }
-    const zhView = meter(values)
-    fireEvent.click(zhView.getByRole('button', { name: '25% of context used' }))
-    // The reading follows the label in Chinese and leads it in English; both
-    // headers read as one sentence rather than a concatenated fragment.
-    expect(zhView.queryByRole('dialog')!.textContent)
-      .toMatch(/^of context used25%/)
-    const enView = meter(values, tEn)
+    const enView = meter(values)
     fireEvent.click(enView.getByRole('button', { name: '25% of context used' }))
+    // The reading leads the label in English; a language pack whose sentence
+    // puts the label first moves the reading after it. Both headers read as
+    // one sentence rather than a concatenated fragment.
     expect(enView.queryByRole('dialog', { name: 'of context used' })!.textContent)
       .toMatch(/^25%of context used/)
+    cleanup()
+    const labelFirst = makeTranslate({ ...en, 'context.aria': 'Context used: {percent}' }, commonEn) as ContextMeterProps['t']
+    const packView = meter(values, labelFirst)
+    fireEvent.click(packView.getByRole('button', { name: 'Context used: 25%' }))
+    expect(packView.queryByRole('dialog')!.textContent)
+      .toMatch(/^Context used:25%/)
   })
 
   it('draws no bar segment at zero occupancy', () => {

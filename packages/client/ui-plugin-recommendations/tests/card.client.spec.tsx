@@ -24,7 +24,7 @@ type Describe = PluginCardProps['describe']
 const available: RecommendationDetails = {
   status: 'available', title: { en: 'Session search', zh: 'Session search' }, description: { en: 'Search past conversations', zh: 'Search past conversations' }, enabled: false,
 }
-const proposal = { cardId, turn: 1, action: ACTION, title: 'Search\u65e7\u4f1a\u8bdd', brief: '\u5e2e\u4f60\u627e\u5230\u4e0a\u5468\u8ba8\u8bba\u7684\u65b9\u6848', details: { name: 'official-search' } as ActionCardFields }
+const proposal = { cardId, turn: 1, action: ACTION, title: 'Search old sessions', brief: 'Find the plan discussed last week', details: { name: 'official-search' } as ActionCardFields }
 /** An installed official connector that is on, whose account the user connects on its page. */
 const connector: RecommendationDetails = {
   status: 'available', title: { en: 'Feishu', zh: 'Feishu' }, description: { en: 'Use Feishu documents', zh: 'Use Feishu documents' }, enabled: true, connector: true,
@@ -164,15 +164,15 @@ it.each([
   })
   await shown(value)
   expect(screen.getByRole('alert').textContent).toBe(message)
-  const details = screen.getByRole('button', { name: 'View details: Search\u65e7\u4f1a\u8bdd' })
+  const details = screen.getByRole('button', { name: 'View details: Search old sessions' })
   expect(description(details)).toBeUndefined()
   expect(screen.queryByRole('button', { name: 'Enable' })).toBeNull()
   expect(screen.getByRole('button', { name: 'Not now' }).hasAttribute('disabled')).toBe(false)
-  fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
   await waitFor(() => { expect(screen.getByRole('button', { name: 'Enable' }).hasAttribute('disabled')).toBe(false) })
   expect(value.describe).toHaveBeenCalledTimes(2)
   expect(screen.queryByRole('alert')).toBeNull()
-  expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull()
+  expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull()
   fireEvent.click(screen.getByRole('button', { name: 'Not now' }))
   await waitFor(() => { expect(value.act).toHaveBeenCalledExactlyOnceWith('dismiss') })
 })
@@ -181,8 +181,8 @@ it('keeps the recorded outcome of an enabled card whose plugin has left the cata
   await shown(props({ phase: 'enabled' }, { status: 'refused', reason: 'unavailable' }))
   expect(screen.getByRole('status').textContent).toBe(zh.enabled)
   expect(screen.queryByRole('alert')).toBeNull()
-  expect(screen.getByRole('button', { name: 'View details: Search\u65e7\u4f1a\u8bdd' })).toBeTruthy()
-  expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull()
+  expect(screen.getByRole('button', { name: 'View details: Search old sessions' })).toBeTruthy()
+  expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull()
 })
 
 it('holds the description and action lines while the first catalog lookup is pending', async () => {
@@ -192,8 +192,8 @@ it('holds the description and action lines while the first catalog lookup is pen
   const { container } = render(<PluginCardBody {...loading} />)
   const body = container.querySelector('[aria-busy="true"]')
   expect(body).not.toBeNull()
-  const details = screen.getByRole('button', { name: 'View details: Search\u65e7\u4f1a\u8bdd' })
-  expect(within(details).getByText('Search\u65e7\u4f1a\u8bdd')).toBeTruthy()
+  const details = screen.getByRole('button', { name: 'View details: Search old sessions' })
+  expect(within(details).getByText('Search old sessions')).toBeTruthy()
   expect(description(details)).toBeUndefined()
   expect(container.querySelectorAll('button span > span')).toHaveLength(1)
   expect(screen.getByText('Available in all conversations when enabled')).toBeTruthy()
@@ -240,7 +240,7 @@ it('shows only the frame fallback when the card names no plugin', () => {
   const value = { ...props(), proposal: { ...proposal, details: {} } }
   render(<PluginCardBody {...value} />)
   expect(screen.getByText('frame fallback')).toBeTruthy()
-  expect(screen.queryByText('Search\u65e7\u4f1a\u8bdd')).toBeNull()
+  expect(screen.queryByText('Search old sessions')).toBeNull()
   expect(screen.queryByRole('button')).toBeNull()
   expect(value.describe).not.toHaveBeenCalled()
 })

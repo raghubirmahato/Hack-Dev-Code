@@ -715,7 +715,7 @@ describe('the column timeline', () => {
     )
     expect(screen.getByRole('button', { name: /Open report:.*\u65e0\u6d3b\u52a8\u3002/ })).toBeTruthy()
     fireEvent.click(
-      within(screen.getByLabelText('Details')).getByRole('button', { name: '\u65e0\u6d3b\u52a8\u3002', hidden: true }),
+      within(screen.getByLabelText('Details')).getByRole('button', { name: /^\u65e0\u6d3b\u52a8\u3002/, hidden: true }),
     )
     expect(open).toHaveBeenCalledWith('base')
   })

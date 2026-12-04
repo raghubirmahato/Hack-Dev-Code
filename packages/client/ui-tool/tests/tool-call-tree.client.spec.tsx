@@ -154,7 +154,7 @@ describe('ToolCallTree', () => {
     expect(owners.map(owner => owner.callId)).toEqual(['parent'])
     const listed = [...view.container.querySelectorAll('[data-subcalls] > [data-chat-call-id]')].map(row => row.getAttribute('data-chat-call-id'))
     expect(listed).toEqual(children.slice(0, 20).map(child => child.callId))
-    expect(view.container.querySelector('[data-subcalls] > :last-child')?.textContent).toBe('Show more\uff08\u5df2Hide 7 \u9879\uff09')
+    expect(view.container.querySelector('[data-subcalls] > :last-child')?.textContent).toBe('Show more (7 hidden)')
     expect(view.getByText('Output 19')).toBeTruthy()
   })
 

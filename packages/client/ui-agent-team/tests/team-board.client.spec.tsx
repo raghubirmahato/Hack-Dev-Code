@@ -253,7 +253,7 @@ describe('TeamBoard', () => {
     expect(screen.getByRole('list').contains(control)).toBe(false)
     fireEvent.click(control)
     expect(shownTasks()).toEqual(['run-1', 'wait-1', 'wait-2', 'wait-3', 'wait-4', 'done-2', 'done-1'])
-    expect([fold()?.textContent, fold()?.getAttribute('aria-label'), fold()?.getAttribute('aria-expanded')]).toEqual(['Collapse', 'Collapse (shared tasks)', 'true'])
+    expect([fold()?.textContent, fold()?.getAttribute('aria-label'), fold()?.getAttribute('aria-expanded')]).toEqual(['Show less', 'Show less (shared tasks)', 'true'])
     fireEvent.click(fold() as HTMLElement)
     expect(shownTasks()).toHaveLength(5)
     // The progress beside the title counts every task, shown or held back.
@@ -274,7 +274,7 @@ describe('TeamBoard', () => {
     expect(fold()?.getAttribute('aria-expanded')).toBe('true')
   })
 
-  it.each(Object.entries({ zh, en }))('names the fold control with its visible text first in %s', (_locale, copy) => {
+  it.each(Object.entries({ en }))('names the fold control with its visible text first in %s', (_locale, copy) => {
     for (const label of [copy['list.more'].replace('{count}', '3'), copy['list.less']]) {
       expect(copy['list.foldName'].replace('{label}', label).startsWith(label)).toBe(true)
     }

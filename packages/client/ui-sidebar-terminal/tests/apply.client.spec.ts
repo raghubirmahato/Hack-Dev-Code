@@ -20,14 +20,6 @@ import { TerminalTitle } from '../src/client/TerminalTitle.tsx'
 import { AgentTerminalOpener, type AgentTerminalOpenerInjected } from '../src/client/AgentTerminalOpener.tsx'
 import type { TerminalInjected } from '../src/client/face.ts'
 import { en } from '../src/client/locales.ts'
-// English is the only product language; every other locale resolves to it.
-const ja = en
-const zh = en
-const es = en
-const fr = en
-const de = en
-const ru = en
-const pt = en
 
 vi.mock('@xterm/xterm', () => ({ Terminal: vi.fn() }))
 const SHORTCUT_CATALOG: readonly never[] = []
@@ -122,7 +114,7 @@ it('registers terminal views and the agent terminal opener without recovery or c
     expect(renderToStaticMarkup(createElement(Icon, { size: 22 }))).toContain('width="22"')
     expect(renderToStaticMarkup(createElement(Icon))).toContain('width="36"')
     expect(definition.multiple).toBe(true)
-    expect(h.dictionaries.get('sidebarTerminal')).toEqual({ en, zh, ja, es, fr, de, ru, pt })
+    expect(h.dictionaries.get('sidebarTerminal')).toEqual({ en })
     expect(h.entries.map(entry => [entry.name, entry.component, entry.locale])).toEqual([
       ['sidebar.right.tab.guide.entry', TerminalGuide, 'sidebarTerminal'],
       ['sidebar.right.pane.tab', LazyTerminalBody, 'sidebarTerminal'],

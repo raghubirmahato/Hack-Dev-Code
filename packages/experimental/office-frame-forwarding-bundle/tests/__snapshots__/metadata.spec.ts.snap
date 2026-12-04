@@ -2,28 +2,10 @@
 
 exports[`presents the preinstalled Desktop experiment with its document artwork 1`] = `
 {
-  "de": {
-    "meta": {
-      "description": "Experimentelle native schreibgeschützte Office-Vorschau. Standardmäßig deaktiviert; rendert nur in Desktop.",
-      "title": "Schreibgeschützte Office-Vorschau",
-    },
-  },
   "en": {
     "meta": {
       "description": "Experimental native read-only Office preview. Disabled by default; renders only in Desktop.",
       "title": "Office read-only preview",
-    },
-  },
-  "es": {
-    "meta": {
-      "description": "Vista previa nativa experimental de Office de solo lectura. Desactivada de forma predeterminada; solo se renderiza en Desktop.",
-      "title": "Vista previa de Office de solo lectura",
-    },
-  },
-  "fr": {
-    "meta": {
-      "description": "Aperçu Office natif expérimental en lecture seule. Désactivé par défaut ; le rendu n'a lieu que dans Desktop.",
-      "title": "Aperçu Office en lecture seule",
     },
   },
   "icon": "<svg width="36" height="36" viewBox="0 0 36 36" fill="none" xmlns="http://www.w3.org/2000/svg">
@@ -41,29 +23,5 @@ exports[`presents the preinstalled Desktop experiment with its document artwork 
   <rect x="21.5" y="18" width="2.5" height="9" rx="0.65" fill="#FFFFFF" />
 </svg>
 ",
-  "ja": {
-    "meta": {
-      "description": "実験的なネイティブ Office 読み取り専用プレビューです。既定では無効で、Desktop でのみ描画します。",
-      "title": "Office 読み取り専用プレビュー",
-    },
-  },
-  "pt": {
-    "meta": {
-      "description": "Visualização nativa experimental do Office somente leitura. Desativada por padrão; renderiza somente no Desktop.",
-      "title": "Visualização do Office somente leitura",
-    },
-  },
-  "ru": {
-    "meta": {
-      "description": "Экспериментальный нативный предпросмотр Office только для чтения. По умолчанию отключён; отрисовывается только в Desktop.",
-      "title": "Предпросмотр Office только для чтения",
-    },
-  },
-  "zh": {
-    "meta": {
-      "description": "Experimental native read-only Office preview. Disabled by default; renders only in Desktop.",
-      "title": "Office read-only preview",
-    },
-  },
 }
 `;

@@ -28,8 +28,8 @@ describe('compact plain-language report output', () => {
     expect(() => parseSummary(response(['x'.repeat(321)]), 'en')).toThrow()
   })
   it('selects the limit of each line by its script when no language is required', () => {
-    expect(parseSummary(response(['Mon'.repeat(160)]), undefined).progress).toHaveLength(1)
-    expect(() => parseSummary(response(['Mon'.repeat(161)]), undefined)).toThrow(
+    expect(parseSummary(response(['\u4e00'.repeat(160)]), undefined).progress).toHaveLength(1)
+    expect(() => parseSummary(response(['\u4e00'.repeat(161)]), undefined)).toThrow(
       'Use at most 160 characters for Chinese or Japanese',
     )
     expect(() => parseSummary(response(['\u3042'.repeat(161)]), undefined)).toThrow()

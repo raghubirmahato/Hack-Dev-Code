@@ -57,7 +57,7 @@ it('uses measured byte progress in both the collapsed summary and expanded activ
     steps: steps.map(step => ({ ...step, status: step.kind === 'model' ? 'running' : step.kind === 'verify' ? 'complete' : step.status })),
   }
   const b = fixture(state)
-  expect(screen.getByRole('status').textContent).toContain('638.0 / 936.0 MB\uff0c68%')
+  expect(screen.getByRole('status').textContent).toContain('638.0 / 936.0 MB, 68%')
   expect(screen.getByRole('progressbar').getAttribute('value')).toBe('638000000')
   fireEvent.click(screen.getByRole('button', { name: /Prepare recognition model/ }))
   expect(screen.getByRole('progressbar').getAttribute('max')).toBe('936000000')
@@ -101,7 +101,7 @@ it('explains download failures on the Host machine and retains an actionable ret
   } })
   const alert = screen.getByRole('alert')
   expect(alert.textContent).toContain('Cannot download model.int8.onnx: the download address could not be resolved.')
-  expect(alert.textContent).toContain('\u8fd0\u884c DSH \u7684\u673a\u5668\u7684 DNS \u548c\u4ee3\u7406\u8bbe\u7f6e')
+  expect(alert.textContent).toContain('Check DNS and proxy settings on the machine running DSH.')
   expect(alert.textContent).toContain('Download source: https://mirror.example')
   expect(alert.textContent).toContain('Error code: ENOTFOUND')
   expect(alert.textContent).not.toContain('fetch failed')
@@ -167,9 +167,9 @@ it('shows provider-specific installation estimates before preparation and remove
   } }
   b.rerender(<PreparationCard {...b.props} provider={provider} />)
   expect(screen.getByText(zh['setup.local'])).toBeTruthy()
-  expect(screen.getByText(/\u5efa\u8bae\u9884\u7559\u7ea6 5 GB/)).toBeTruthy()
-  expect(screen.getByText(/\u6a21\u578b\u52a0\u8f7d\u540e\u7ea6 2 GB/)).toBeTruthy()
-  expect(screen.getByText(/\u53c2\u8003 5–30 \u5206\u949f/)).toBeTruthy()
+  expect(screen.getByText(/Allow about 5 GB/)).toBeTruthy()
+  expect(screen.getByText(/About 2 GB with the model loaded/)).toBeTruthy()
+  expect(screen.getByText(/Allow roughly 5–30 minutes/)).toBeTruthy()
   b.rerender(<PreparationCard {...b.props} provider={{ ...provider, preparation: { phase: 'checking', startedAt: Date.now() } }} />)
   expect(screen.queryByText(zh['setup.local'])).toBeNull()
 })
