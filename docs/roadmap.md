@@ -49,7 +49,7 @@ This page compares Hack Dev Code with Claude Code, Codex, Cursor, Trae and Antig
 
 ## Plan
 
-Each item names what done means. Items in one phase are independent of each other.
+Each item names what done means. Items in one phase are independent of each other. The detailed engineering plan for unattended runs, multi-agent work, OS and media control and self-improvement is in [autonomy-plan.md](autonomy-plan.md).
 
 ### Phase 1: finish what this release started
 

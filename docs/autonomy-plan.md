@@ -1,0 +1,255 @@
+# Hack Dev Code: autonomy plan
+
+This plan takes Hack Dev Code toward long unattended runs, stronger multi-agent work, wider OS and media control, and measured self-improvement. It replaces a broader draft. That draft's findings, checked against the code on 2026-12-04 at commit `94c0b7e79b`, are in the [appendix](#appendix-review-of-the-earlier-draft). It extends [roadmap.md](roadmap.md) and does not compete with it: where an item here finishes a roadmap item, it names that item.
+
+Sizes: **S** is under 1 day, **M** is 2–5 days, **L** is 1–2 weeks.
+
+## Rules for every item
+
+1. **Promote by mounting, not by moving.** An experimental package is turned on by a row in `packages/bundle/base/cordis.patch.yml`, `packages/bundle/web-app/cordis.patch.yml` or `packages/bundle/web-app/presets/*.patch.yml`. Upstream-owned packages are never renamed or relocated. New behaviour goes into new packages under `packages/<group>/`, so DeepSeek Harness ports merge cleanly. Every change to upstream code is listed in `docs/fork-delta.md`.
+2. **One item, one commit series**, each with tests next to the package (`tests/`). Every item passes these checks on Windows and on Kali:
+   - `npx tsc -b tsconfig.host.json` and `npx tsc -b tsconfig.client.json`, with `NODE_OPTIONS=--max-old-space-size=8192`
+   - `pnpm run lint`
+   - `pnpm run verify-empty-catch`
+   - `pnpm run verify-export-jsdoc`
+   - `pnpm run verify-plugin-record-callers`
+   - `npx vitest run <package>`
+3. **Exit criteria are measured.** A behaviour change is judged against the eval scorecard from M0.
+4. **Safe defaults for anything unattended or remote.** New autonomy features are opt-in for interactive sessions.
+5. **macOS work is labelled untested.** It does not block a milestone until a Mac or a macOS CI runner is available.
+6. **Licence gate.** No model or binary with a copyleft or custom licence is bundled. Downloading one on first use, with a SHA-256 check, is allowed when its licence permits that.
+
+## M0. Baseline and measurement (do first)
+
+| # | Item | Size | Done means |
+|---|---|---|---|
+| 0.1 | **Green baseline.** Fix the leftover Chinese-text expectations, the desktop locale and recovery tests, and the code-block Copy tests. Quarantine each environmental failure with a written reason: symlinks, git, Node ≥24.22.3 for SSH on Kali, and worktree timeouts. | L | `npx vitest run` reports 0 unexplained failures on Windows and on Kali, and the list of quarantined tests is checked in. |
+| 0.2 | **Eval harness v0.** Add `packages/eval/eval-core` and a CLI entry point, `hackdev eval`. Three task sets: a SWE-style coding set grown from `apps/cli/tests/profiles/headless/tests/coding-task.e2e.ts`, a swesweep runner script, and the local-model set (roadmap item 13). Each release writes a JSON scorecard. | L | One command reports pass rate, cost and time for a single agent, `hackdev` and `hackdev_swarm`. The baseline numbers are recorded. |
+| 0.3 | **Persistence catalog scripts.** Add `scripts/gen-persistence-catalog.ts` and a matching verify script; the comment at `packages/core/session/src/known-event-types.ts:2-4` already names them. Add a root `verify-v3-event-vocabulary` script; `scripts/verify-v3-event-vocabulary.ts` exists but has no `package.json` entry. | M | Both scripts run in CI, and the comment is accurate. |
+| 0.4 | **A browser that fails to start degrades the session instead of failing it.** `browser-use-runtime` catches the MCP start failure in `agent/created`, hides the browser tools and logs a warning. Update the "rolls back failed discovery" expectation in `mcp.spec`. | S | A session starts with Chrome missing and without browser tools, and both tests pass. |
+| 0.5 | **Fork-delta document and upstream-sync checklist.** | S | `docs/fork-delta.md` exists. |
+
+## M1. Quick fixes
+
+These items are independent, low-risk, and can go in any order.
+
+| # | Item | Where | Size |
+|---|---|---|---|
+| 1.1 | Show `whenToUse` in the skill catalog. It is parsed today but never reaches the model. | `packages/skill/tool-skill/src/index.ts:56-61,341` | S |
+| 1.2 | Describe images in parallel, at most 4 at a time, and keep `VisionDescriber.seen` across restarts. | `packages/llm/llm/src/index.ts:445` | S |
+| 1.3 | Quit inspection asks the schedule service host-wide, not only the loaded agents. | `apps/desktop-host/src/quit-inspection.ts:31` | S |
+| 1.4 | The run panel opens finished, failed and cancelled children, not only running ones. | `packages/client/ui-workflow-run/src/client/WorkflowRunPanel.tsx:196` | S |
+| 1.5 | Unloading auto-review falls back to `ask`, not to `danger-full-access`. | `packages/experimental/auto-review/src/index.ts:795` | S |
+| 1.6 | MCP: after `maxAttempts`, keep probing in the background, backing off from 60 s to 15 min, and register the tools again when the server recovers. | `packages/mcp/mcp-client/src/connection.ts:263` | M |
+| 1.7 | `timeout-policy`: a configurable global default for tools that declare no `timeoutMs`, and a forced kill after a grace period. | `packages/guard/timeout-policy` | M |
+| 1.8 | Disk GC: a periodic spill sweep, plus age and size caps for attachments and checkpoints (defaults 14 days and 2 GiB, configurable). | `spill-local`, `attachment-local`, `workspace-changes` | M |
+| 1.9 | Move `mcp-manager` servers onto the core tool groups, so they survive resume and use the same `load_tools` loader. | `packages/mcp/mcp-manager/src/index.ts:641` | M |
+| 1.10 | Connector sign-in accepts a pre-registered client id and secret, reusing the support that `mcp-client` already has. | `packages/mcp/mcp-directory/src/oauth.ts` | M |
+| 1.11 | Pin installed skills to a commit SHA in a lock file. | `packages/mcp/mcp-directory/src/skills.ts:117` | S |
+| 1.12 | The site browser keeps passwords in the OS keychain instead of `--password-store=basic`. | `packages/mcp/mcp-directory/src/site-browser.ts:86` | S |
+| 1.13 | OCR keeps word boxes and gives the model coordinates, in both the CUA OCR and the vision-bridge OCR. | `computer-use-cua-driver-native/src/displays.ts:784,842`, `llm-vision-bridge/src/ocr.ts:92` | M |
+| 1.14 | `document_render` works for PDFs without loading `skill(office)`. | `packages/document/tool-document/src/index.ts:59` | S |
+| 1.15 | `compare_images` at a configurable resolution, with a diff image. | `packages/llm/llm-vision-bridge/src/analysis.ts:92` | M |
+| 1.16 | A tray icon on Linux (AppIndicator). | `apps/desktop/src/main.ts:1349` | M |
+
+Done means: each fix ships with a regression test, and the M0 scorecard does not drop.
+
+## M2. Data and search
+
+| # | Item | Size | Done means |
+|---|---|---|---|
+| 2.1 | **SQLite session persistence, opt-in for one release.** Switch `base`, `sdk-minimal` and `cua-mcp` together, so two processes never write the same sessions folder in different formats. Back up before migrating, and add `hackdev sessions export-jsonl` so the change can be undone. | L | A JSONL → SQLite → JSONL round trip on a copy of `~/.hackdevcode/sessions` loses nothing, and two processes running at once corrupt nothing. |
+| 2.2 | Keep the session index on disk (`openAt: first-search`), and mount `experimental/session-search` and `tool-session-query`. | M | Cross-session search survives a restart. |
+| 2.3 | Add a USD pricing table to `llm-usage-ledger`, with spend attributed to session, goal, schedule and subagent tree. | M | The cost of any run shows in the UI and in the eval scorecard. |
+| 2.4 | Mount LSP (`lsp`, `lsp-stdio`, `tool-lsp`) in `web-app` with server auto-detection, and append diagnostics after an edit. | L | A type error introduced by an edit appears in the `edit` result, and the eval coding pass rate holds or rises. |
+
+## M3. Multi-agent quality
+
+This milestone should move eval scores the most.
+
+| # | Item | Size | Done means |
+|---|---|---|---|
+| 3.1 | **Worktrees handled in host code.** Replace the per-worker LLM agents that create and merge worktrees (`tool-hackdev/src/script.ts:646-687`, `swarm.ts:313-343`) with a TypeScript service built from `bin/hackdev-worktree.mjs` and `git merge-tree`. A resolver agent starts only when git reports a conflict. | L | An isolated swarm costs 1 agent per worker per round instead of 3, a 4-worker swarm finishes with no file collisions, and the budget formula in [hack-dev-code.md](hack-dev-code.md) is updated. |
+| 3.2 | Worktree workers keep their branch and their conversation across rounds (the open part of roadmap item 1). | M | A woken worktree worker continues its session on the same branch. |
+| 3.3 | Mount `experimental/worktree`, after moving its `appendPluginRecord` writes to typed session events. | L | `verify-plugin-record-callers` passes, and worktree is mounted in `web-app`. |
+| 3.4 | Three swarm tools: `board_wait` parks a worker until it is addressed or a task is ready; `fork_agent` forks any warm member; `select_agent_model` gives the model access to `ctx.subagents.selectModel()`. | L | A swarm worker waits at no token cost and wakes on an `@mention`. |
+| 3.5 | Continue external subagents where their CLIs support it (Claude Code `--resume`, the Codex thread id). | M | A second message to a Claude Code worker keeps its context. |
+| 3.6 | Plan mode "run as team": the sections of an accepted plan become `agent-team` tasks with `blockedBy`. | M | An accepted plan with independent steps runs them in parallel. |
+
+## M4. Ecosystem and tools
+
+| # | Item | Size | Done means |
+|---|---|---|---|
+| 4.1 | **Hooks.** Add `updatedArguments` to `PreToolDecision` (`packages/core/tools/src/contracts.ts:392`), validated against the tool's schema and logged. Mount `hook-protocol`, `hooks-claude-code` and `hooks-codex`. | L | A Claude Code `PreToolUse` hook that rewrites tool input works, and tests cover it. |
+| 4.2 | `tool_search` over the core tool groups, using `deferLoading` with providers that support it. | M | Tool tokens drop with 30 or more MCP servers configured, and the cache-hit rate does not fall. |
+| 4.3 | Two skill manifest fields: `activation.globs`, and `requires.toolGroups` to pre-load tool groups. | M | A skill with globs activates on matching files. |
+| 4.4 | Read-only import of `.claude/skills`, `.claude/rules`, `.cursor/rules/*.mdc` and `.mcp.json`. Workspace stdio servers start only after the person confirms. | M | A repository's Cursor rules are applied. |
+
+## M5. Unattended runtime
+
+This milestone needs M0 and M2.3. Installing on Windows also needs a signed build.
+
+| # | Item | Size | Done means |
+|---|---|---|---|
+| 5.0 | **Signed Windows installer** (roadmap item 10). Needs a code-signing certificate. | — | The installer runs with Smart App Control enforcing. |
+| 5.1 | **User-session daemon.** `hackdev daemon install\|start\|stop\|status` installs it: Task Scheduler at logon on Windows, `systemd --user` with linger on Linux. Desktop and Web attach to it, so closing the window keeps runs going. A Windows Session-0 service is deferred, because GUI tools cannot run there. | L | With the app closed, a schedule still fires, and the next app launch reattaches. |
+| 5.2 | **Power manager.** Hold a reference-counted wake lock while runs are active (`SetThreadExecutionState`, `systemd-inhibit`). After sleep, drive the schedules and re-check MCP servers. | M | An overnight goal survives sleep and wake on Windows and on Kali. |
+| 5.3 | Goals get `autoResume: 'manual' \| 'on-boot'`. The default is `manual`, which keeps today's documented behaviour. | M | After the host is killed, an opted-in goal resumes with a recovery note. |
+| 5.4 | Schedule retry with capped backoff, as a config option; update `packages/schedule/schedule/AGENTS.md`, which records no-retry as deliberate. | M | A failed delivery is retried, and a dead-letter reason is shown. |
+| 5.5 | **Budget governor.** USD, token and time limits per goal or schedule, pausing with a notification. | M | A run over budget pauses and says why. |
+| 5.6 | **Loop breaker.** Extend `packages/guard/repeat-tool-reminder` to detect edit-revert cycles and repeated errors; no new package. | M | A seeded loop stops at the configured threshold. |
+| 5.7 | **`unattended-safe` permission preset for daemon-started runs.** A deterministic risk score either allows a call, sends it to auto-review (which fails closed), or denies it. A checkpoint is taken before each destructive call. A high-risk call waits for approval in the app, up to a time limit, and is denied when the limit passes. Remote approval comes in M7. | L | A red-team set (`rm -rf` outside the workspace, `git push --force`, credential reads) is denied in unattended runs. |
+| 5.8 | **Host-side secret redaction** before cloud model calls: handlers on the `session-telemetry/record` waterfall (which has none today) and on `llm/stream`. Placeholders are filled back in only for local destinations. | L | A seeded API key never appears in a provider request log. |
+| 5.9 | **Audit log.** A hash-chained log of tool calls and trust decisions, checked by `hackdev audit verify`. | M | Tampering with one row is detected. |
+| 5.10 | **Failover chain.** Move across providers, ending at local Ollama, and on a quota error sleep until the quota resets. This extends `packages/llm/llm/src/key-pool.ts`; add a separate router package only if needed. | L | A simulated 429 or quota error moves the run to the next provider or to sleep, and the goal does not disarm. |
+
+## M6. Media and voice
+
+| # | Item | Size | Done means |
+|---|---|---|---|
+| 6.1 | `read_audio`: ffmpeg, then voice-activity detection, then local Whisper or SenseVoice through the existing `sherpa-onnx-node`, with timestamps. | L | A 30-minute MP3 is transcribed offline with timestamps. |
+| 6.2 | `read_video` keeps the audio track and subtitles (today `frames.ts:212` passes `-an -sn`), and gains a `ui_change` mode with a low scene threshold. | M | A narrated screen recording yields frames with the matching transcript. |
+| 6.3 | Mount voice input and read-aloud in `web-app` without a DeepSeek account. Add local Kokoro TTS (Apache-2.0) through sherpa-onnx, downloaded on first use with a SHA-256 check. | L | Voice input and output work offline with no account. |
+| 6.4 | **Media cache** in SQLite, keyed by content hash and pipeline version, for OCR, descriptions and transcripts. | M | Re-reading the same file costs 0 model tokens. |
+
+## M7. OS control and remote access
+
+| # | Item | Size | Done means |
+|---|---|---|---|
+| 7.1 | Give `cua-windows` a WARP and `PrintWindow` capture fallback. Then decide whether it becomes the default, by comparing it with the native driver on the eval UI task set. | L | Capture works over RDP and in a VM, and the decision is recorded with numbers. |
+| 7.2 | Linux input through the `xdg-desktop-portal` RemoteDesktop portal with a restore token, and a keymap that follows the XKB layout. | L | On Kali GNOME Wayland the permission prompt does not repeat, and a non-US layout types correctly. |
+| 7.3 | App Control UI calls go through a persistent helper process instead of starting PowerShell or Python per call. | L | The median UI call takes under 100 ms, down from about 2 s. |
+| 7.4 | The browser relay gives each agent an isolated browser context over one shared connection. Today a new client replaces the old one. | L | Two sessions use the browser at once without interfering. |
+| 7.5 | `tool-terminal` gets a 2D screen (cell grid and cursor) and named keys, and `terminal-bundle` is mounted. | M | The agent can drive `vim` and `htop`. |
+| 7.6 | **Remote status and approvals,** through Web Push (installable web app) first and Telegram later. Off by default. Requires device pairing, a sender allowlist, a cap on which risk tiers can be approved remotely, rate limits and a kill switch. Remote access goes through the person's own Tailscale or Cloudflare tunnel. | L | Approving a waiting high-risk call from a phone resumes the run, and an unpaired sender is refused. |
+| 7.7 | macOS: App Control discovery, CUA parity, `launchd`. | — | Labelled untested; scheduled once a Mac is available. |
+
+## M8. Memory and self-improvement
+
+This milestone needs the M0 eval harness.
+
+| # | Item | Size | Done means |
+|---|---|---|---|
+| 8.1 | **Memory store.** Episodic memory (FTS5, with vectors optional) and procedural memory (playbooks, recipes and skills, with success statistics). The model reaches it through `memory_recall` and `memory_store` tools, plus a fixed digest added once per session so the prompt cache stays valid. A knowledge graph comes later. | L | A fact taught in session A is recalled in session B, and the eval score does not drop. |
+| 8.2 | **Feedback miner.** Thumbs-down feedback, undo forks and clusters of tool errors become proposal cards that the person approves. | L | A seeded failure becomes a proposal with evidence. |
+| 8.3 | **Limits on self-improvement.** Data changes (memory compaction, playbooks, App Control recipes, routing weights) apply automatically only after passing evals, and roll back automatically. Changes to code, prompts or `AGENTS.md` only ever become a branch or PR for review. Self-improvement runs in a worktree whose sandbox policy denies writes to the eval, sandbox, permission, credential and audit paths. | L | A red-team proposal that edits `packages/eval/**` is blocked by the sandbox, not by a label, and an injected regression rolls back. |
+| 8.4 | **Self-improving website playbooks** (roadmap item 11), built on 8.2 and 8.3. | M | Accepting a playbook change takes one click. |
+
+## Deferred
+
+These are not in this plan. Revisit them once the eval numbers exist.
+
+- **Plugin sandbox.** When third-party plugins exist, run them in a separate process confined by an OS sandbox, not under Node `--permission`.
+- **Live self-modification of running code.**
+- **Full-duplex realtime voice and live screen.**
+- **Media generation.**
+- **Inline generative UI and MCP Apps (`ui://`).**
+- **Tree-sitter and vector code index.** LSP and FTS come first.
+- **MicroVM and container environments, and a headless virtual desktop.**
+- **Merging the two MCP fleets.** Item 1.9 removes the visible difference.
+- **A Windows Session-0 service.**
+
+## Decisions
+
+- **Unattended permissions.** Runs started by the daemon use `unattended-safe`, and interactive sessions keep `danger-full-access` (5.7).
+- **SQLite persistence.** Opt-in for one release, with an export back to JSONL, then the default (2.1).
+- **Windows daemon.** A user-session daemon started at logon comes first, and the Session-0 service is deferred (5.1).
+- **Self-improvement.** Only data changes apply automatically, with evals and rollback. Code never applies automatically. The protection comes from sandbox write scopes, not from labels (8.3).
+- **Remote access and model files.** Web Push over the person's own tunnel comes first, then Telegram; there is no custom relay. Models download on first use with SHA-256 checks after a licence review, and nothing copyleft is bundled (6.3, 7.6).
+
+## Order
+
+1. M0 first.
+2. M1 and M2, in any order and in parallel.
+3. M3, which should raise eval scores the most.
+4. M4.
+5. M5, which needs a code-signing certificate on Windows.
+6. M6 and M7.
+7. M8.
+
+Before starting a milestone, re-check the cited lines with `rg`, because upstream ports move code.
+
+## Appendix: review of the earlier draft
+
+The earlier draft proposed 8 pillars, about 60 new packages and 18 weeks of work.
+
+### What the code confirmed
+
+**Unattended runs**
+
+- Goals disarm on restart; `packages/goal/src/index.ts:259` documents this as intended.
+- MCP reconnects stop for good after 10 attempts (`connection.ts:263`).
+- No global tool timeout exists (`timeout-policy:57`).
+- Spill sweeps only at startup, and attachments and checkpoints are never pruned.
+- auto-review fails open when unloaded (`auto-review:795-798`).
+- The usage ledger counts tokens, not USD.
+
+**OS control and media**
+
+- Images are described one at a time.
+- `read_video` drops audio and subtitles, and no `read_audio` exists.
+- `cua-windows` is experimental and disabled, and its capture has no WARP fallback (`WindowCapture.cs:137`).
+- The Wayland keymap is US-only (`wayland.ts:28-42`).
+- OCR merges word boxes into lines, and the vision-bridge OCR gives the model only a region label.
+- App Control starts PowerShell or Python on every call and has no macOS support.
+- The site browser uses `--password-store=basic`.
+
+**Agents**
+
+- The hackdev swarm spends two extra LLM agents per isolated worker per round, one to create the worktree and one to merge it, and worktree workers lose their conversation every round.
+- External subagents cannot be continued.
+- The run panel opens only running children.
+
+**Persistence and packaging**
+
+- Hooks, worktree, LSP, SQLite persistence and session-search are not mounted.
+- `sdk-minimal` and `cua-mcp` mount JSONL directly on the shared sessions folder.
+- The SQLite import is one-way, and undo has no redo and no GC.
+- Five experimental packages call `appendPluginRecord`.
+- `known-event-types.ts:2-4` names scripts that do not exist.
+
+**Security and extensibility**
+
+- Secret masking changes only the display, and the redaction waterfall has no handlers.
+- Skills install unpinned.
+- Plugins have no sandbox and no permission manifest.
+
+### What the draft got wrong
+
+| Draft claim | Code | Effect |
+|---|---|---|
+| Three incompatible tool loaders need a new `DeferredToolIndex` | Core `ToolGroups` and `load_tools` already survive resume (`core/tools/src/index.ts:47-55`) and serve `mcp-directory` and Chrome DevTools. Only `mcp-manager` uses the older per-server loader, whose catalog is a 160-character summary per tool. | Item 1.9 plus `tool_search` (4.2); no new index package. |
+| `deferLoading` is unused | The DeepSeek and pi-ai serializers and the system prompt handle it; no production tool declares it yet. | Turning it on is enough. |
+| Connector OAuth needs a new broker to get a `clientId` | `mcp-client`'s `McpOAuthCredentials` accepts a pre-registered client; only `mcp-directory/src/oauth.ts` is limited to dynamic registration. | A one-file fix (1.10). |
+| Schedules drop failed deliveries | Failed reminders are kept and logged, just not retried; `schedule/AGENTS.md` records that as deliberate. | Retry becomes a config option (5.4). |
+| The crash dialog is a dead end | After two automatic restarts, a recovery dialog offers Exit, Restart, Disable plugins and Diagnostics. | Lower priority. |
+| `cua-bundle` sets `exclusive: false`, and `relay.ts` holds `BROWSER_LOCKED` | `exclusive` is set in code (`index.ts:178`), and the lock lives in `browser-use-runtime`. The relay replaces its client on each new connection. | 7.4 targets the right files. |
+| SenseVoice already computes emotion and event tags | `inference.ts:83` keeps only `.text`. | Check first whether `sherpa-onnx-node` exposes the tags. |
+| Voice UIs inject `ui-settings-account` | It is a package dependency with a type-only import and an optional `accountSignIn`. | Decoupling is small (6.3). |
+| `compare_images` lives in `packages/media` | It lives in `llm/llm-vision-bridge/src/analysis.ts:92`. | Path corrected. |
+| Verification runs `pnpm run verify-v3-event-vocabulary` and `dsh eval` | Neither command exists. | Added in 0.2 and 0.3. |
+
+### What the draft left out
+
+- **[roadmap.md](roadmap.md),** which already plans background runs, automations, signed installers, macOS parity, local-model reliability and measured quality.
+- **Upstream merges.** Moving and renaming upstream packages would conflict on every port.
+- **The failing test baseline:** about 158 failures on Windows and 208 on Kali.
+- **Signed installers.** Smart App Control blocks unsigned builds on the development PC.
+- **macOS testing.** No Mac is available to test on.
+- **Early measurement.** The draft built evals last.
+- **The browser start failure** that stops session creation.
+- **Model licences.** OmniParser's icon detector is AGPL, the maintained Piper (`piper1-gpl`) is GPL-3.0, and SenseVoice weights carry a custom FunASR licence. Kokoro (Apache-2.0) and Whisper (MIT) are fine.
+- **Sizing,** and any statement of what to cut.
+
+### Design errors in the draft
+
+- **Node `--permission` worker threads as a plugin sandbox.** The permission model applies to the whole process, and Node's documentation says it does not protect against malicious code.
+- **A SHA-256 "immutable constitution" for self-improvement.** The checksum lives in the same writable repository, and the check runs in a process the self-improver can change. Its `origin: 'rsi'` tag is self-declared. Enforcement has to come from sandbox write scopes.
+- **Phase order:**
+  - Async approval came before the channels it needs.
+  - The OAuth work appeared twice.
+  - Redaction came after remote channels.
+  - The budget governor came before USD pricing.
+- **A "hotfix" phase that held features with migration risk:** merging the MCP fleets, mounting LSP everywhere, and moving the session index to disk.
+- **Remote chat commands that can approve destructive tools,** with no pairing, allowlist or kill switch.
+- **An unsourced competitor matrix.** roadmap.md keeps a sourced comparison.
