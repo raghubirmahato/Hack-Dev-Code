@@ -46,6 +46,15 @@ export interface ToolExecutionSource {
    * @returns the error the call settles with, or undefined.
    */
   reject?(exec: ToolExecutionInput): Error | undefined
+  /**
+   * Word the failure of a call that reached dispatch with no definition, after
+   * `tools/pre-execute`, approval and guards let it through; for example, a
+   * hint that names the callable tool the model probably meant. Omitted, or
+   * undefined, fails the call with a plain `ToolNotFoundError`.
+   * @param exec - the call as the caller supplied it.
+   * @returns the error the call fails with, or undefined.
+   */
+  unknown?(exec: ToolExecutionInput): ToolNotFoundError | undefined
 }
 
 /** Prepared invocation; immediate results carry their post-execute requirement. */
@@ -139,7 +148,7 @@ export class ToolExecutionPipeline {
    */
   private dispatchedDefinition(exec: ToolExecution): ToolDefinition {
     const definition = exec.definition
-    if (definition === undefined) throw new ToolNotFoundError(exec.name)
+    if (definition === undefined) throw this.source.unknown?.(exec) ?? new ToolNotFoundError(exec.name)
     return definition
   }
 

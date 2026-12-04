@@ -19,7 +19,7 @@ import { COPY } from '../src/locales.ts'
 import * as Linear from '../src/index.ts'
 
 // Verbatim pin of the model-visible guidance in src/index.ts.
-const GUIDANCE = 'Tools named `mcp__linear__*` come from the Linear plugin. In user-facing replies, call it the Linear plugin (Linear \u63d2\u4ef6 in Chinese), not MCP.'
+const GUIDANCE = 'Tools named `mcp__linear__*` come from the Linear plugin. In user-facing replies, call it the Linear plugin, not MCP.'
   + ' If no `mcp__linear__*` tool appears in your tool list, Linear is not connected yet; ask the user to connect it on the Linear plugin page in Plugins.'
 
 async function fixture(servers: Record<string, unknown> = {}) {

@@ -665,14 +665,7 @@ export class ToolsService extends Service implements ToolRegistry {
         // A grouped tool called before its group is loaded says which group to load.
         const unloaded = this.unloadedGroupTool(exec.name, exec.agent)
         if (unloaded !== undefined) return unloaded
-        // A name that resolves to nothing but looks like a callable one (other case, separators or namespace) points
-        // the model at that name; any other unknown name runs policy and fails at dispatch.
-        if (this.registered(exec.name, exec.agent) === undefined) {
-          const offered = (exec.toolStep?.declarations ?? this.callRoot(() => root.getAll(exec.agent))).map(entry => entry.name)
-          const similar = similarToolNames(exec.name, offered)
-          return similar.length === 0 ? undefined : new ToolNotFoundError(exec.name, [],
-            `did you mean ${similar.map(name => `"${name}"`).join(' or ')}? Call it with that exact name`)
-        }
+        // Any other unknown name runs policy and fails at dispatch, where `unknown` words the failure.
         if (this.registered(exec.name, exec.agent) === undefined) return undefined
         // A step's declarations count only while the batch's root still offers them,
         // so a root replaced during the step cannot name the refused tool.
@@ -680,6 +673,14 @@ export class ToolsService extends Service implements ToolRegistry {
           ? this.callRoot(() => root.getAll(exec.agent))
           : exec.toolStep.declarations.filter(entry => this.callRoot(() => root.get(entry.name, exec.agent)) === entry)
         return new ToolNotFoundError(exec.name, [...new Set(callable.map(entry => entry.name))])
+      },
+      // A name that resolves to nothing but looks like a callable one (other case, separators or namespace) points the
+      // model at that name. It runs after policy, so a guard that refuses the call still gives its own reason.
+      unknown: (exec) => {
+        const offered = (exec.toolStep?.declarations ?? this.callRoot(() => root.getAll(exec.agent))).map(entry => entry.name)
+        const similar = similarToolNames(exec.name, offered)
+        return similar.length === 0 ? undefined : new ToolNotFoundError(exec.name, [],
+          `did you mean ${similar.map(name => `"${name}"`).join(' or ')}? Call it with that exact name`)
       },
     })
     return executeToolBatch(input, pipeline)

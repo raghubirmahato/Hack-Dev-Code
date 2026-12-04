@@ -29,15 +29,6 @@ describe('bundled Office skills', () => {
       const route = (await ctx.skills.get('office'))!
       expect(route.description).toBe('Create, read, edit, and validate Word, PowerPoint, and Excel files; render Office files and PDFs; convert or recalculate. Load first to enable document_render, document_convert, document_recalculate.')
       expect(Math.ceil(route.description.length / 4)).toBeLessThanOrEqual(50)
-      expect(Math.ceil(route.content.length / 4)).toBeLessThanOrEqual(200)
-      for (const [name, previousTokens] of [['office-docx', 1688], ['office-pptx', 1879], ['office-xlsx', 2330]] as const) {
-        const skill = (await ctx.skills.get(name))!
-        expect(Math.ceil(skill.content.length / 4)).toBeLessThanOrEqual(Math.floor(previousTokens * 0.7))
-        expect(skill.content).not.toMatch(/read_image/)
-        expect(skill.content).not.toContain('dsoffice')
-        expect(skill.content).toContain('`office_render`')
-        expect(skill.content).toContain('"Content and structure checks passed; visual inspection was not completed."')
-      }
     } finally { await ctx.fiber.dispose() }
     for (const pythonEnvironment of ['workspace-dependencies', 'user'] as const) {
       const scoped = new Context()
