@@ -307,25 +307,27 @@ describe('Session MCP Loader composition', () => {
     expect(ctx.sessions.get(brandString<SessionId>('first'))).toBeUndefined()
   })
 
-  it('rolls back failed discovery and stops a child when unload interrupts discovery', async () => {
-    const failed = await load(false, 'fail', undefined, [TOOL, '<unlisted-tools>'])
-    let failedAgent!: Agent
+  it('starts a Session without browser tools when discovery fails, and stops a child when unload interrupts discovery', async () => {
+    const failed = await load(false, 'fail')
     const laterListener = vi.fn()
-    await expect(failed.ctx.agents.create({
+    const created = await failed.ctx.agents.create({
       sessionId: brandString<SessionId>('failure'), agentOptions: { provider: 'fixture', model: 'fixture' },
-      setup: (inner, agent) => {
-        failedAgent = agent
-        inner.on('agent/created', () => { agent.followup(createUserMessage({ content: [{ type: 'text', text: 'Visit the fixture.' }], source: { kind: 'user' } })) }, { prepend: true })
-        inner.on('agent/created', laterListener)
-      },
-    })).rejects.toThrow('initial connection')
-    expect(failed.model.requests).toEqual([])
-    expect(laterListener).not.toHaveBeenCalled()
-    expect(failed.ctx.agents.get(failedAgent.id)).toBeUndefined()
-    expect(failed.ctx.sessions.get(failedAgent.id)).toBeUndefined()
-    expect(failed.ctx.tools.getAll(failedAgent)).toEqual([])
+      setup: (inner) => { inner.on('agent/created', laterListener) },
+    })
+    // The browser did not start, but the Session did: later listeners ran and the Agent is live.
+    expect(laterListener).toHaveBeenCalledTimes(1)
+    expect(failed.ctx.agents.get(created.agent.id)).toBe(created.agent)
+    expect(failed.ctx.tools.getAll(created.agent).filter(tool => tool.name.startsWith('mcp__browser-fixture__'))).toEqual([])
+    created.agent.followup(createUserMessage({ content: [{ type: 'text', text: 'Visit the fixture.' }], source: { kind: 'user' } }))
+    await created.agent.whenIdle()
+    expect(failed.model.requests).toHaveLength(1)
+    expect(failed.model.requests[0]?.tools?.map(tool => tool.name) ?? []).not.toContain(TOOL)
+    expect((await execute(failed.ctx, created.agent)).error?.info).toEqual({ name: 'BrowserSessionError', code: 'BROWSER_UNAVAILABLE' })
     expect((await events(failed.root)).filter(event => event.event === 'initialize')).toHaveLength(1)
     await expectEnded(failed.root)
+    // A later Session tries the browser again.
+    await failed.ctx.agents.create({ sessionId: brandString<SessionId>('retry') })
+    expect((await events(failed.root)).filter(event => event.event === 'initialize')).toHaveLength(2)
     const held = await load(false, 'hold')
     const pendingOwner = observeActivation(held.ctx.agents.create({ sessionId: brandString<SessionId>('pending') }))
     await expect.poll(async () => (await events(held.root)).some(event => event.event === 'probe')).toBe(true)

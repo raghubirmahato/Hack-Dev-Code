@@ -9,6 +9,7 @@ import { HarnessError } from '@hackdevcode/dsh-error'
  * - `BROWSER_OWNER_NOT_LIVE` — the calling Agent is no longer the live owner, or the provider is disposing; stop using the browser.
  * - `BROWSER_CLOSED` — the Session's browser closed while the operation was admitted; a later call acquires a new browser.
  * - `BROWSER_CLEANUP_FAILED` — closing one or more browsers failed; the cause lists each failure and ownership is retained.
+ * - `BROWSER_UNAVAILABLE` — the browser did not start for this activation; a new or resumed Session tries again.
  */
 export const BROWSER_SESSION_ERROR_CODES = [
   'BROWSER_FOREIGN_SESSION',
@@ -16,6 +17,7 @@ export const BROWSER_SESSION_ERROR_CODES = [
   'BROWSER_OWNER_NOT_LIVE',
   'BROWSER_CLOSED',
   'BROWSER_CLEANUP_FAILED',
+  'BROWSER_UNAVAILABLE',
 ] as const
 
 /** One code from {@link BROWSER_SESSION_ERROR_CODES}. */

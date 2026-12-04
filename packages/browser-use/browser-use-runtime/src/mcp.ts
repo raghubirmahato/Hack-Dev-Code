@@ -92,9 +92,10 @@ export interface SessionMcpOptions {
 }
 
 interface ClientState {
-  status: 'ready' | 'blocked'
+  /** `blocked`: a busy attachment skipped startup; `unavailable`: startup failed and the Session runs without the browser. */
+  status: 'ready' | 'blocked' | 'unavailable'
   mask?: Scope
-  /** The Agent's own MCP client, which records the browser tools it registered; absent while blocked. */
+  /** The Agent's own MCP client, which records the browser tools it registered; absent unless ready. */
   client?: McpConnectionStatusHandle
 }
 
@@ -122,7 +123,8 @@ function rootEntries(ctx: Context, agent: Agent): readonly ToolDefinition[] {
 
 /**
  * Await one MCP client during each future Agent's creation.
- * A busy attachment leaves that activation without browser tools; its other turns continue.
+ * A busy attachment, or a browser that fails to start, leaves that activation without browser tools; its other
+ * turns continue. Cancellation and provider unload still reject the creation.
  * Calls are serialized per Session; unload closes every server before releasing registration.
  * @param ctx - provider context supplying browser use, Agents, tools, prompt assembly, and working directories.
  * @param options - provider identity, attachment exclusivity, and executable configuration.
@@ -143,7 +145,7 @@ export function mountSessionMcp(ctx: Context, options: SessionMcpOptions): void 
     refreshingMasks = true
     try {
       for (const [agent, state] of clients) {
-        if (state.status !== 'blocked') continue
+        if (state.status === 'ready') continue
         const inherited = rootEntries(ctx, agent).filter(tool => tool.name.startsWith(toolPrefix))
         if (inherited.length === 0) continue
         state.mask ??= createScope(ctx, agent)
@@ -224,7 +226,17 @@ export function mountSessionMcp(ctx: Context, options: SessionMcpOptions): void 
       refreshBlockedMasks()
       return
     }
-    state.client = (await resources.get(agent, signal)).client
+    try {
+      state.client = (await resources.get(agent, signal)).client
+    } catch (error) {
+      // A canceled creation or an unloading provider still rolls the creation back.
+      if (stopping || signal?.aborted === true) throw error
+      ctx.logger.warn(`${options.name}: the browser did not start, so this Session runs without browser tools: ${String(error)}`)
+      state.status = 'unavailable'
+      clients.set(agent, state)
+      refreshBlockedMasks()
+      return
+    }
     clients.set(agent, state)
   }, { prepend: true })
   ctx.on('tools/change', refreshBlockedMasks)
@@ -235,7 +247,11 @@ export function mountSessionMcp(ctx: Context, options: SessionMcpOptions): void 
     if (!exec.name.startsWith(toolPrefix) && !ownResource) return next()
     const agent = exec.agent
     if (agent === undefined) throw new ToolContextUnavailableError(`${options.name}: browser tools require a calling Agent`)
-    if (clients.get(agent)?.status !== 'ready') {
+    const status = clients.get(agent)?.status
+    if (status === 'unavailable') {
+      throw new BrowserSessionError(`${options.name}: the browser did not start for this Session; start a new Session to try again`, 'BROWSER_UNAVAILABLE')
+    }
+    if (status !== 'ready') {
       throw new BrowserSessionError(`${options.name}: browser tool belongs to another Session`, 'BROWSER_FOREIGN_SESSION')
     }
     return resources.run(agent, exec.signal, async (_scope, combined) => {
