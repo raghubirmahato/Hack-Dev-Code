@@ -1,0 +1,98 @@
+{
+  "version": 1,
+  "label": "baseline-2026-12-04-gemma4-e2b",
+  "set": "coding-basic",
+  "startedAt": "2026-12-04T17:04:46.944Z",
+  "commit": "e7962e79aa3ac1bbdd4ec780911a9e6657a235a9",
+  "patches": [
+    "scripts/eval/models/ollama.example.yml"
+  ],
+  "summary": [
+    {
+      "mode": "single",
+      "passed": 5,
+      "total": 5,
+      "passRate": 1,
+      "durationMs": 848102,
+      "inputTokens": 89674,
+      "outputTokens": 35621
+    }
+  ],
+  "results": [
+    {
+      "task": "fix-add",
+      "mode": "single",
+      "passed": true,
+      "reason": "passed",
+      "durationMs": 80411,
+      "usage": {
+        "inputTokens": 15652,
+        "outputTokens": 8371,
+        "cacheReadTokens": 199117,
+        "steps": 15,
+        "unreportedSteps": 0
+      },
+      "agentExit": 0
+    },
+    {
+      "task": "pagination-off-by-one",
+      "mode": "single",
+      "passed": true,
+      "reason": "passed",
+      "durationMs": 341802,
+      "usage": {
+        "inputTokens": 27617,
+        "outputTokens": 4740,
+        "cacheReadTokens": 64736,
+        "steps": 7,
+        "unreportedSteps": 0
+      },
+      "agentExit": 0
+    },
+    {
+      "task": "implement-slugify",
+      "mode": "single",
+      "passed": true,
+      "reason": "passed",
+      "durationMs": 267885,
+      "usage": {
+        "inputTokens": 15361,
+        "outputTokens": 3878,
+        "cacheReadTokens": 136221,
+        "steps": 11,
+        "unreportedSteps": 0
+      },
+      "agentExit": 0
+    },
+    {
+      "task": "rename-across-files",
+      "mode": "single",
+      "passed": true,
+      "reason": "passed",
+      "durationMs": 97460,
+      "usage": {
+        "inputTokens": 16033,
+        "outputTokens": 12105,
+        "cacheReadTokens": 270628,
+        "steps": 20,
+        "unreportedSteps": 0
+      },
+      "agentExit": 0
+    },
+    {
+      "task": "cli-flag",
+      "mode": "single",
+      "passed": true,
+      "reason": "passed",
+      "durationMs": 60544,
+      "usage": {
+        "inputTokens": 15011,
+        "outputTokens": 6527,
+        "cacheReadTokens": 135632,
+        "steps": 11,
+        "unreportedSteps": 0
+      },
+      "agentExit": 0
+    }
+  ]
+}
