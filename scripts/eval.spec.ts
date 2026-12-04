@@ -41,7 +41,8 @@ const line = event => process.stdout.write(JSON.stringify(event) + '\\n')
 line({ type: 'session', sessionId: 'fake', cwd: process.cwd() })
 line({ type: 'status', phase: 'step_end', turn: 1, step: 1, usage: { inputTokens: 100, outputTokens: 20, cacheReadTokens: 60 } })
 line({ type: 'status', phase: 'step_end', turn: 1, step: 2, usage: { inputTokens: 50, outputTokens: 5 } })
-line({ type: 'final', sessionId: 'fake', reason: null, text: process.argv.at(-1) })
+const failure = process.env.FAKE_ERROR ? { kind: 'error', error: { message: process.env.FAKE_ERROR, code: 'PI_AI_ERROR' } } : null
+line({ type: 'final', sessionId: 'fake', reason: failure, text: process.argv.at(-1) })
 process.exit(Number(process.env.FAKE_EXIT || 0))
 `
 
@@ -56,11 +57,11 @@ async function scratch(): Promise<string> {
   return root
 }
 
-async function options(files: Record<string, string>, exit = 0): Promise<RunOptions> {
+async function options(files: Record<string, string>, exit = 0, error = ''): Promise<RunOptions> {
   const root = await scratch()
   const cli = join(root, 'fake-cli.cjs')
   await writeFile(cli, FAKE_CLI)
-  return { cli: [process.execPath, cli], patches: [], scratch: join(root, 'runs'), timeoutMs: 30_000, env: { FAKE_FILES: JSON.stringify(files), FAKE_EXIT: String(exit) } }
+  return { cli: [process.execPath, cli], patches: [], scratch: join(root, 'runs'), timeoutMs: 30_000, env: { FAKE_FILES: JSON.stringify(files), FAKE_EXIT: String(exit), FAKE_ERROR: error } }
 }
 
 describe('coding-basic tasks', () => {
@@ -110,6 +111,11 @@ describe('runTask', () => {
     const result = await runTask(task, 'hackdev', await options({}))
     expect(result.passed).toBe(false)
     expect(result.reason).toMatch(/^the check still fails/)
+  })
+
+  it('reports the error a failed run ended with, not the untouched check', async () => {
+    const result = await runTask(task, 'single', await options({}, 1, 'No API key for provider: local'))
+    expect(result).toMatchObject({ passed: false, agentExit: 1, reason: 'the agent exited with 1: PI_AI_ERROR: No API key for provider: local' })
   })
 
   it('reports a fixture that already passes as broken instead of passing it', async () => {

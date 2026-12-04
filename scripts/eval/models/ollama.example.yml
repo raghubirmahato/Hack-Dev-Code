@@ -1,0 +1,21 @@
+# Example eval model overlay: a local Ollama model through Ollama's OpenAI-compatible endpoint.
+# Use it with: pnpm run eval -- --patch scripts/eval/models/ollama.example.yml
+# Change `id` and `model` to a model you have pulled (`ollama list`). Ollama ignores API keys, but the route needs
+# one to exist: set EVAL_OLLAMA_API_KEY to any value, for example `$env:EVAL_OLLAMA_API_KEY = 'ollama'`.
+- insert:
+    - id: eval-ollama-route
+      name: '@hackdevcode/dsh-llm-pi-ai/provider'
+      config:
+        provider: eval-ollama
+        displayName: Ollama (eval)
+        apiKeyEnv: EVAL_OLLAMA_API_KEY
+        api: openai-completions
+        baseURL: http://127.0.0.1:11434/v1
+        models:
+          - id: gemma4:e2b
+            contextWindow: 32768
+
+- id: agent-default-model
+  config:
+    provider: eval-ollama
+    model: gemma4:e2b

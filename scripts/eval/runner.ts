@@ -72,6 +72,27 @@ export function sumUsage(ndjson: string): EvalUsage {
   return usage
 }
 
+/**
+ * The error message of the run's `final` event, when the turn ended with one.
+ * @param ndjson - the CLI's stdout.
+ * @returns the message, or undefined.
+ */
+export function finalError(ndjson: string): string | undefined {
+  for (const line of ndjson.split('\n').reverse()) {
+    if (!line.startsWith('{"type":"final"')) continue
+    try {
+      const event = JSON.parse(line) as { reason?: { error?: { message?: unknown; code?: unknown } } | null }
+      const message = event.reason?.error?.message
+      if (typeof message !== 'string') return undefined
+      return typeof event.reason?.error?.code === 'string' ? `${event.reason.error.code}: ${message}` : message
+    } catch {
+      // A final line cut off by a killed process carries no readable error.
+      return undefined
+    }
+  }
+  return undefined
+}
+
 async function writeFiles(root: string, files: Record<string, string>): Promise<void> {
   for (const [path, content] of Object.entries(files)) {
     const target = join(root, ...path.split('/'))
@@ -170,9 +191,11 @@ export async function runTask(task: EvalTask, mode: EvalMode, options: RunOption
     const after = runCheck(task, workspace)
     if (after.ok) return result(true, 'passed')
     keep = options.keepFailed === true
-    const why = agent.exit === null ? 'the agent hit the time limit'
-      : agent.exit === 0 ? 'the check still fails' : `the agent exited with ${agent.exit}`
-    return result(false, `${why}: ${after.output || agent.stderr.trim().slice(-300)}`)
+    if (agent.exit === null) return result(false, `the agent hit the time limit; the check says: ${after.output}`)
+    if (agent.exit === 0) return result(false, `the check still fails: ${after.output}`)
+    // A failed run's own error explains more than the untouched check does.
+    const error = finalError(agent.stdout) ?? (agent.stderr.trim().slice(-300) || 'no diagnostics')
+    return result(false, `the agent exited with ${agent.exit}: ${error}`)
   } finally {
     if (!keep) await rm(root, { recursive: true, force: true, maxRetries: 3 })
   }
