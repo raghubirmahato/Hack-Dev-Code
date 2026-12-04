@@ -17,14 +17,6 @@ import type { OfficeStore } from '../src/client/office/store.ts'
 import type { TabId } from '@hackdevcode/dsh-client-ui-dockkit/client'
 import { en } from '../src/client/office/locales.ts'
 import { en as documentEn } from '../src/client/locales.ts'
-// English is the only product language; every other locale resolves to it.
-const ja = en
-const zh = en
-const es = en
-const fr = en
-const de = en
-const ru = en
-const pt = en
 
 vi.mock('../src/client/office/face.ts', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../src/client/office/face.ts')>()
@@ -105,7 +97,7 @@ async function harness(config: Partial<OfficeLimits> = {}, missing?: 'remote' | 
 it.each(['remote', 'render', 'files'] as const)('keeps Word and PowerPoint registration and guidance when %s is absent', async (missing) => {
   const h = await harness(undefined, missing)
   try {
-    expect(h.locale.register).toHaveBeenCalledWith('sidebarOffice', { zh, en, ja, es, fr, de, ru, pt })
+    expect(h.locale.register).toHaveBeenCalledWith('sidebarOffice', { en })
     for (const path of ['a.DOC', 'b.DOCX', 'c.PPT', 'd.pptx']) {
       expect(h.registry.candidates(path)[0]!.binaryExtensions).toEqual(['doc', 'docx', 'ppt', 'pptx', 'xlsx', 'xls'])
       expect(h.registry.candidates(path)[0]!.title()).toBe(en.title)

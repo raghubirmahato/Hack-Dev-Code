@@ -609,7 +609,7 @@ it('shows the account of each OAuth server row that is on and follows the rows u
     idle: { config: { ...OAUTH, serverName: 'idle', oauth: { credentialKey: 'mcp-client/idle' } }, off: true },
   }, { accounts: true })
   await vi.waitFor(() => { expect(b.register).toHaveBeenCalledOnce() })
-  expect(b.register.mock.calls[0]![0]).toMatchObject({ server: 'docs', copy: { title: { en: 'Account', zh: '\u8d26\u53f7' } } })
+  expect(b.register.mock.calls[0]![0]).toMatchObject({ server: 'docs', copy: { title: { en: 'Account' } } })
   expect(b.register.mock.calls[0]![0]).not.toHaveProperty('packageName')
 
   b.put('wiki', { config: WIKI_OAUTH })

@@ -447,14 +447,12 @@
 .newSession:active {
   transform: scale(0.98);
 }
-:global([data-platform='darwin']) :where(.root:not([role='dialog'])) .newSession {
-  transition: background-color var(--ds-transition-duration) var(--ds-ease-in-out);
-}
-/* macOS: the themed elevated fill reads as a foreign slab on the vibrancy
-   sidebar; a white wash sits in the glass like native macOS sidebar
-   controls; the glass tokens lower its alpha in dark mode. */
+/* macOS keeps the solid accent fill of the primary action on the vibrancy
+   sidebar, windowed or fullscreen; only the collapsed rail icon below uses
+   the glass wash. */
 :global([data-platform='darwin']) :where(.root:not([role='dialog'])) .newSession {
   background: var(--dsw-alias-brand-primary);
+  transition: background-color var(--ds-transition-duration) var(--ds-ease-in-out);
 }
 
 /* The rail stacks the occupant's controls under the New session icon. */

@@ -34,7 +34,7 @@ export const onboardingEn = {
   onboardingNoCreditTitle: 'Skip adding credits?',
   onboardingNoCreditDescription: 'Hack Dev Code can’t start new tasks without credits. You can add them later in Settings → Account.',
   onboardingUnderstood: 'Got it',
-  onboardingGoTopUp: 'Add credits',
+  onboardingGoTopUp: 'Add credits now',
   onboardingSaveFailed: 'Could not save settings. Try again.',
   onboardingRetry: 'Retry',
   onboardingLoading: 'Loading settings…',

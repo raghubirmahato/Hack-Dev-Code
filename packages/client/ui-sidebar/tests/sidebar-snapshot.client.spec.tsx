@@ -106,10 +106,9 @@ describe('sidebar shell snapshots', () => {
     const { runtime, locale } = await bench()
     const slot = runtime.renderSlot('sidebar', { collapsed: false, width: 300, drawer: false, animating: false })
     expect(slot.view.getAllByRole('button', { name: 'New session' })).toHaveLength(2)
-    // Same fiber, same registration: setLocale alone re-renders the outlet.
+    // Same fiber, same registration: setLocale alone re-renders the outlet, which keeps its copy and controls.
     act(() => { locale.setLocale('en') })
     expect(slot.view.getAllByRole('button', { name: 'New session' })).toHaveLength(2)
-    expect(slot.view.queryByRole('button', { name: 'New session' })).toBeNull()
     await runtime.dispose()
   })
 

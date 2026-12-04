@@ -28,8 +28,9 @@ it('registers CSV/TSV reads and the Office spreadsheet fallback slot', async () 
       expect(candidate.title()).toBe('Spreadsheet')
       expect(binaryDocumentPath(registry.getSnapshot(), path)).toBe(false)
     }
+    for (const path of ['budget.xlsx', 'legacy.xls']) expect(registry.candidates(path)).toEqual([])
     expect(registerLocale).toHaveBeenCalledWith('sidebarExcel', { en })
-    expect(register).toHaveBeenCalledOnce()
+    expect(register).toHaveBeenCalledTimes(2)
     expect(register.mock.calls[0]![1]).toBe(LazyExcelBody)
     const options = register.mock.calls[0]![0] as { inject: () => unknown }
     expect(options).toMatchObject({ locale: 'sidebarExcel' })

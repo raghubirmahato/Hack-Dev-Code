@@ -128,11 +128,12 @@ describe('SidebarRoot.module.css', () => {
     expect(declarations('.root.collapsed')?.get('padding')).toBe('18px 10px 6px')
   })
 
-  it('fades macOS control colors and the scroll fade between windowed and fullscreen materials', () => {
+  it('keeps the accent New session fill on macOS and fades the rail icon and scroll fade between materials', () => {
     const darwin = ":global([data-platform='darwin'])"
     const windowed = ":global([data-platform='darwin']:not([data-fullscreen]))"
     const root = ":where(.root:not([role='dialog']))"
-    expect(declarations(`${windowed} ${root} .newSession`)?.get('background')).toBe('var(--dsw-specific-sidebar-glass-fill)')
+    expect(declarations(`${darwin} ${root} .newSession`)?.get('background')).toBe('var(--dsw-alias-brand-primary)')
+    expect(declarations(`${windowed} ${root} .newSession`)).toBeUndefined()
     expect(declarations(`${windowed} ${root}.collapsed .newSession`)?.get('background')).toBe('var(--dsw-specific-sidebar-glass-collapsed-fill)')
     expect(declarations(`${darwin} ${root} .newSession`)?.get('transition')).toBe(
       'background-color var(--ds-transition-duration) var(--ds-ease-in-out)',
