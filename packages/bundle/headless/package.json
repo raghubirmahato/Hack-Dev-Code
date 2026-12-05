@@ -48,6 +48,9 @@
     "@hackdevcode/dsh-agent-preset-registry": "workspace:*",
     "@hackdevcode/dsh-brand": "workspace:*",
     "@hackdevcode/dsh-cmdline": "workspace:*",
+    "@hackdevcode/dsh-lsp": "workspace:*",
+    "@hackdevcode/dsh-lsp-stdio": "workspace:*",
+    "@hackdevcode/dsh-tool-lsp": "workspace:*",
     "@hackdevcode/dsh-util-values": "workspace:*",
     "@hackdevcode/schemastery": "workspace:~",
     "commander": "^15.0.0"

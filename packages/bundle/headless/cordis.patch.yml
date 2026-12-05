@@ -28,6 +28,17 @@
         sessionId: !!js ctx.headlessStartup.sessionId
         json: !!js ctx.headlessStartup.json
 
+    # Language servers for the `lsp` tool and for diagnostics appended to edit results. Detection looks in the
+    # task directory's node_modules/.bin (and its ancestors), then on PATH; finding none registers no provider.
+    - id: lsp
+      name: '@hackdevcode/dsh-lsp'
+    - id: lsp-stdio
+      name: '@hackdevcode/dsh-lsp-stdio'
+      config:
+        detect: true
+    - id: tool-lsp
+      name: '@hackdevcode/dsh-tool-lsp'
+
 # Replacing config retains the base mode/root defaults while adding the CLI grants.
 - id: sandbox-policy
   inject: [headlessStartup]

@@ -3025,6 +3025,15 @@ importers:
       '@hackdevcode/dsh-cmdline':
         specifier: workspace:*
         version: link:../../boot/cmdline
+      '@hackdevcode/dsh-lsp':
+        specifier: workspace:*
+        version: link:../../lsp/lsp
+      '@hackdevcode/dsh-lsp-stdio':
+        specifier: workspace:*
+        version: link:../../lsp/lsp-stdio
+      '@hackdevcode/dsh-tool-lsp':
+        specifier: workspace:*
+        version: link:../../lsp/tool-lsp
       '@hackdevcode/dsh-util-values':
         specifier: workspace:*
         version: link:../../util/values
