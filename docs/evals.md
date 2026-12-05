@@ -71,3 +71,4 @@ Scorecards are JSON files under `docs/evals/`. Each records the commit, the over
 |---|---|---|---|---|
 | [baseline-2026-12-04-gemma4-e2b](evals/baseline-2026-12-04-gemma4-e2b.json) | gemma4:e2b (local Ollama) | 5/5, 848 s | not run | not run |
 | [baseline-2026-12-04-deepseek-v4.1-flash](evals/baseline-2026-12-04-deepseek-v4.1-flash.json) | DeepSeek V4.1 Flash free (Token Harbor) | 5/5, 905 s | 5/5, 1716 s | 5/5, 1957 s |
+| [lsp-2026-12-05-deepseek-flash](evals/lsp-2026-12-05-deepseek-flash.json) | `deepseek-flash` (official DeepSeek API), LSP on (item 2.4) | 5/5, 862 s | 5/5, 1337 s | 5/5, 1408 s |
