@@ -1,0 +1,19 @@
+{
+  "extends": "../../../tsconfig.base.json",
+  "compilerOptions": {
+    "rootDir": "src",
+    "outDir": "lib/types"
+  },
+  "include": [
+    "src"
+  ],
+  "references": [
+    { "path": "../../../vendor/cordis" },
+    { "path": "../../util/error" },
+    { "path": "../../util/home-paths" },
+    { "path": "../../core/session" },
+    { "path": "../session-persistence" },
+    { "path": "../session-persistence-jsonl" },
+    { "path": "../session-persistence-sqlite" }
+  ]
+}

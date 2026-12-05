@@ -91,6 +91,7 @@
     "@hackdevcode/dsh-session-checkpoint-policy": "workspace:*",
     "@hackdevcode/dsh-session-log-deepseek": "workspace:*",
     "@hackdevcode/dsh-session-persistence-jsonl": "workspace:*",
+    "@hackdevcode/dsh-session-persistence-sqlite": "workspace:*",
     "@hackdevcode/dsh-session-projection": "workspace:*",
     "@hackdevcode/dsh-session-projection-cache": "workspace:*",
     "@hackdevcode/dsh-session-query-sqlite": "workspace:*",

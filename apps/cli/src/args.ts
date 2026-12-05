@@ -57,6 +57,25 @@ interface PluginInvocation {
   args: string[]
 }
 
+/** `hackdev sessions store [jsonl|sqlite]`: print or switch the home's Session store. */
+interface SessionsStoreInvocation {
+  mode: 'sessions'
+  action: 'store'
+  /** The store to switch to; absent prints the current one. */
+  store?: 'jsonl' | 'sqlite'
+}
+
+/** `hackdev sessions export-jsonl <dir>`: copy every SQLite Session to JSONL in a new folder. */
+interface SessionsExportInvocation {
+  mode: 'sessions'
+  action: 'export-jsonl'
+  /** The new or empty target folder, as given. */
+  target: string
+}
+
+/** A `hackdev sessions` command. */
+export type SessionsInvocation = SessionsStoreInvocation | SessionsExportInvocation
+
 /**
  * {@link parseDshArgs} has already printed help, the version, or usage
  * diagnostics. The caller sets `process.exitCode` and returns so Node drains
@@ -68,7 +87,8 @@ interface ExitInvocation {
 }
 
 /** The resolved `dsh` invocation. */
-export type DshInvocation = ProfileInvocation | DumpConfigInvocation | DumpConfigSchemaInvocation | PluginInvocation | ExitInvocation
+export type DshInvocation =
+  | ProfileInvocation | DumpConfigInvocation | DumpConfigSchemaInvocation | PluginInvocation | SessionsInvocation | ExitInvocation
 
 /** Launcher flags for profile boot and configuration dumps. */
 interface BootOptions {
@@ -107,6 +127,7 @@ Examples:
   hackdev tui --resume <session>                arguments after the launcher flags reach the app
   hackdev web --help                            the web app's own flags and help
   hackdev plugin --profile tui add <package>    install a plugin into the tui profile
+  hackdev sessions store sqlite                 keep this home's Sessions in SQLite (backs up first)
 `
 
 /**
@@ -212,8 +233,30 @@ export function parseDshArgs(argv: readonly string[], version: string, manageDes
       })
   }
 
+  if (first === 'sessions') {
+    const sessions = program.command('sessions')
+      .description('choose where this home keeps its Sessions (JSONL files or a SQLite database) and move between them')
+      .helpOption('-h, --help', 'show this help')
+      .addHelpText('after', '\nClose every Hack Dev Code window and process on this home before switching: a running one keeps its old store.')
+    sessions.command('store')
+      .description('print the Session store, or switch to another one (switching backs the Sessions up first)')
+      .helpOption('-h, --help', 'show this help')
+      .argument('[store]', 'jsonl or sqlite; omit to print the current store')
+      .action((store?: string) => {
+        if (store !== undefined && store !== 'jsonl' && store !== 'sqlite') sessions.error(`error: unknown store "${store}"; use jsonl or sqlite`)
+        resolved = { mode: 'sessions', action: 'store', ...store === undefined ? {} : { store: store as 'jsonl' | 'sqlite' } }
+      })
+    sessions.command('export-jsonl')
+      .description('copy every Session in the SQLite store to JSONL logs in a new folder, leaving the store as it is')
+      .helpOption('-h, --help', 'show this help')
+      .argument('<dir>', 'a new or empty folder for the copy')
+      .action((target: string) => {
+        resolved = { mode: 'sessions', action: 'export-jsonl', target }
+      })
+  }
+
   try {
-    const expanded = first !== undefined && !first.startsWith('-') && first !== 'plugin'
+    const expanded = first !== undefined && !first.startsWith('-') && first !== 'plugin' && first !== 'sessions'
       ? ['--profile', ...argv]
       : argv
     program.parse(expanded, { from: 'user' })

@@ -666,6 +666,7 @@
       "@hackdevcode/dsh-session-reference": ["./packages/context/session-reference/src"],
       "@hackdevcode/dsh-session-snapshot": ["./packages/test-support/session-snapshot/src"],
       "@hackdevcode/dsh-session-stats": ["./packages/session/session-stats/src"],
+      "@hackdevcode/dsh-session-store-switch": ["./packages/session/session-store-switch/src"],
       "@hackdevcode/dsh-session-telemetry": ["./packages/session/session-telemetry/src"],
       "@hackdevcode/dsh-session-telemetry-otel": ["./packages/session/session-telemetry-otel/src"],
       "@hackdevcode/dsh-session-title": ["./packages/session/session-title/src"],

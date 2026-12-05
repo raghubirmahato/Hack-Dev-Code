@@ -19,6 +19,7 @@ import Loader, {
 import Include, { applyEntryPatches, parseEntryYaml, stringifyEntryYaml, type PatchOptions } from '@hackdevcode/cordis-plugin-include'
 import Group from '@hackdevcode/cordis-plugin-group'
 import { dshHomePath, dshPath, resolveDshHome } from '@hackdevcode/dsh-home-paths'
+import { readSessionStore } from '@hackdevcode/dsh-session-store-switch'
 import { createLaunchEnvironmentSnapshot, type LaunchEnvironmentSnapshot } from '@hackdevcode/dsh-launch-environment'
 export { readBundlePatches, readProfilePatches, resolveTelemetryPatch, type ProfileContext, type ProfilePnpmInvocation } from './profile-context.ts'
 export { sanitizeProfile } from './profile-sanitize.ts'
@@ -47,6 +48,8 @@ declare module '@hackdevcode/cordis' {
     dshHomePath?: typeof dshHomePath
     /** Harness-home category path resolver available to Loader `!!js` config expressions. */
     dshPath?: typeof dshPath
+    /** The home's Session store choice (`jsonl` or `sqlite`) for Loader `!!js` config expressions. */
+    dshSessionStore?: () => ReturnType<typeof readSessionStore>
   }
 
   interface Events {
@@ -1294,6 +1297,7 @@ export async function boot(
     ctx.baseUrl = pathToFileURL(dirname(absoluteConfigPath)).href + '/'
     ctx.provide('dshHomePath', dshHomePath)
     ctx.provide('dshPath', dshPath)
+    ctx.provide('dshSessionStore', () => readSessionStore())
     await ctx.plugin(Loader)
     await prepare?.(ctx)
     stage = 'plugin tree failed to load'

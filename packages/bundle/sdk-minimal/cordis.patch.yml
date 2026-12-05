@@ -169,8 +169,17 @@
           * Please avoid commands that may produce a very large amount of output.
           * Please run long lived commands in the background, e.g. 'Start-Job' or start a server with Start-Process.
 
+    # The home's Session store choice (`hackdev sessions store`), shared with every other bundle.
     - id: sessions
       name: '@hackdevcode/dsh-session-persistence-jsonl'
+      disabled: !!js typeof dshSessionStore === 'function' && dshSessionStore() === 'sqlite'
+      config:
+        root: !!js dshHomePath('sessions')
+        compression: none
+
+    - id: sessions-sqlite
+      name: '@hackdevcode/dsh-session-persistence-sqlite'
+      disabled: !!js typeof dshSessionStore !== 'function' || dshSessionStore() !== 'sqlite'
       config:
         root: !!js dshHomePath('sessions')
         compression: none

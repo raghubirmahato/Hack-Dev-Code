@@ -68,6 +68,16 @@ describe('attachment cleanup', () => {
     expect(await referencedAttachments(sessions)).toEqual(new Set([sha('one'), sha('two'), sha('three')]))
   })
 
+  it('refuses a sessions directory that holds the SQLite store', async () => {
+    const sessions = mkdtempSync(join(tmpdir(), 'attachment-sqlite-'))
+    mkdirSync(join(sessions, '.segments'))
+    try {
+      await expect(referencedAttachments(sessions)).rejects.toThrow(/stored in SQLite/u)
+    } finally {
+      rmSync(sessions, { recursive: true, force: true })
+    }
+  })
+
   it('deletes only old attachments no Session names, and never one younger than a day', async () => {
     const { root, sessions } = home()
     const kept = store(root, 'in-a-chat', 400)

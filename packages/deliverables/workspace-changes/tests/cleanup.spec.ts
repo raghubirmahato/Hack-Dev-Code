@@ -44,6 +44,13 @@ describe('checkpoint cleanup', () => {
     expect(await existingSessions(sessions)).toEqual(new Set(['alive']))
   })
 
+  it('refuses a sessions directory that holds the SQLite store', async () => {
+    const { sessions } = home()
+    session(sessions, 'alive')
+    mkdirSync(join(sessions, '.segments'))
+    await expect(existingSessions(sessions)).rejects.toThrow(/stored in SQLite/u)
+  })
+
   it('deletes only old indexes of Sessions that no longer exist, with the copies only they named', async () => {
     const { root, sessions } = home()
     session(sessions, 'alive')

@@ -119,6 +119,15 @@ describe('parseDshArgs', () => {
       .toMatchObject({ profile: 'web', args: ['task', '--profile', 'tui'] })
   })
 
+  it('routes the sessions store commands', () => {
+    expect(parse(['sessions', 'store'])).toEqual({ mode: 'sessions', action: 'store' })
+    expect(parse(['sessions', 'store', 'sqlite'])).toEqual({ mode: 'sessions', action: 'store', store: 'sqlite' })
+    expect(parse(['sessions', 'export-jsonl', 'out'])).toEqual({ mode: 'sessions', action: 'export-jsonl', target: 'out' })
+    const stderr = vi.spyOn(process.stderr, 'write').mockReturnValue(true)
+    expect(exitCode(['sessions', 'store', 'postgres'])).toBe(1)
+    expect(stderr.mock.calls.map(([chunk]) => String(chunk)).join('')).toContain('unknown store "postgres"')
+  })
+
   it('routes the plugin pnpm forwarder', () => {
     expect(parse(['plugin', '--profile', 'tui', 'add', 'turtle-ui']))
       .toEqual({ mode: 'plugin', profile: 'tui', args: ['add', 'turtle-ui'] })

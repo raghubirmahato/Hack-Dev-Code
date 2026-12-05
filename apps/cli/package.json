@@ -64,6 +64,7 @@
     "@hackdevcode/dsh-sdk-app": "workspace:*",
     "@hackdevcode/dsh-sdk-minimal": "workspace:*",
     "@hackdevcode/dsh-session-persistence-sqlite": "workspace:*",
+    "@hackdevcode/dsh-session-store-switch": "workspace:*",
     "@hackdevcode/dsh-session-projection": "workspace:*",
     "@hackdevcode/dsh-session-reference": "workspace:*",
     "@hackdevcode/dsh-skill": "workspace:*",

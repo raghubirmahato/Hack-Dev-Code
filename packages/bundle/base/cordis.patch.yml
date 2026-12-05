@@ -153,8 +153,17 @@
     - id: llm-pi-ai
       name: '@hackdevcode/dsh-llm-pi-ai'
 
+    # The home's Session store choice (`hackdev sessions store`): JSONL unless it names SQLite. Every bundle reads
+    # the same choice, so two processes never write one sessions folder in different formats.
     - id: session-persistence-jsonl
       name: '@hackdevcode/dsh-session-persistence-jsonl'
+      disabled: !!js typeof dshSessionStore === 'function' && dshSessionStore() === 'sqlite'
+      config:
+        root: !!js dshHomePath('sessions')
+
+    - id: session-persistence-sqlite
+      name: '@hackdevcode/dsh-session-persistence-sqlite'
+      disabled: !!js typeof dshSessionStore !== 'function' || dshSessionStore() !== 'sqlite'
       config:
         root: !!js dshHomePath('sessions')
 

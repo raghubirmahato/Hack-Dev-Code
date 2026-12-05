@@ -15,8 +15,16 @@
     - id: session
       name: '@hackdevcode/dsh-session'
 
+    # The home's Session store choice (`hackdev sessions store`), shared with every other bundle.
     - id: session-persistence-jsonl
       name: '@hackdevcode/dsh-session-persistence-jsonl'
+      disabled: !!js typeof dshSessionStore === 'function' && dshSessionStore() === 'sqlite'
+      config:
+        root: !!js dshHomePath('sessions')
+
+    - id: session-persistence-sqlite
+      name: '@hackdevcode/dsh-session-persistence-sqlite'
+      disabled: !!js typeof dshSessionStore !== 'function' || dshSessionStore() !== 'sqlite'
       config:
         root: !!js dshHomePath('sessions')
 

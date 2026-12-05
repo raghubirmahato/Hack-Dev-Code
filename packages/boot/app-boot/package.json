@@ -38,6 +38,7 @@
     "@hackdevcode/dsh-atomic-write": "workspace:*",
     "@hackdevcode/dsh-official-bundles": "workspace:*",
     "@hackdevcode/dsh-package-manifest": "workspace:*",
+    "@hackdevcode/dsh-session-store-switch": "workspace:*",
     "@eslint-community/regexpp": "^4.12.2",
     "ajv": "^8.20.0",
     "node-addon-require-builtin": "^0.1.10",

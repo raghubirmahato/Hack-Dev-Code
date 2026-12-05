@@ -8,6 +8,7 @@
     "src"
   ],
   "references": [
+    { "path": "../../session/session-store-switch" },
     {
       "path": "../../../vendor/cordis"
     },

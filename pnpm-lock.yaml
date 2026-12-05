@@ -514,6 +514,9 @@ importers:
       '@hackdevcode/dsh-session-reference':
         specifier: workspace:*
         version: link:../../packages/context/session-reference
+      '@hackdevcode/dsh-session-store-switch':
+        specifier: workspace:*
+        version: link:../../packages/session/session-store-switch
       '@hackdevcode/dsh-skill':
         specifier: workspace:*
         version: link:../../packages/skill/skill
@@ -2132,6 +2135,9 @@ importers:
       '@hackdevcode/dsh-package-manifest':
         specifier: workspace:*
         version: link:../../util/package-manifest
+      '@hackdevcode/dsh-session-store-switch':
+        specifier: workspace:*
+        version: link:../../session/session-store-switch
       ajv:
         specifier: ^8.20.0
         version: 8.20.0
@@ -2815,6 +2821,9 @@ importers:
       '@hackdevcode/dsh-session-persistence-jsonl':
         specifier: workspace:*
         version: link:../../session/session-persistence-jsonl
+      '@hackdevcode/dsh-session-persistence-sqlite':
+        specifier: workspace:*
+        version: link:../../session/session-persistence-sqlite
       '@hackdevcode/dsh-session-projection':
         specifier: workspace:*
         version: link:../../session/session-projection
@@ -3243,6 +3252,9 @@ importers:
       '@hackdevcode/dsh-session-persistence-jsonl':
         specifier: workspace:*
         version: link:../../session/session-persistence-jsonl
+      '@hackdevcode/dsh-session-persistence-sqlite':
+        specifier: workspace:*
+        version: link:../../session/session-persistence-sqlite
       '@hackdevcode/dsh-session-projection':
         specifier: workspace:*
         version: link:../../session/session-projection
@@ -11424,6 +11436,9 @@ importers:
       '@hackdevcode/dsh-session-persistence-jsonl':
         specifier: workspace:*
         version: link:../../session/session-persistence-jsonl
+      '@hackdevcode/dsh-session-persistence-sqlite':
+        specifier: workspace:*
+        version: link:../../session/session-persistence-sqlite
       '@hackdevcode/dsh-session-projection':
         specifier: workspace:*
         version: link:../../session/session-projection
@@ -18252,6 +18267,37 @@ importers:
       '@hackdevcode/dsh-session-projection':
         specifier: workspace:*
         version: link:../session-projection
+
+  packages/session/session-store-switch:
+    dependencies:
+      '@hackdevcode/dsh-error':
+        specifier: workspace:*
+        version: link:../../util/error
+      '@hackdevcode/dsh-home-paths':
+        specifier: workspace:*
+        version: link:../../util/home-paths
+      '@hackdevcode/dsh-session-persistence-jsonl':
+        specifier: workspace:*
+        version: link:../session-persistence-jsonl
+      '@hackdevcode/dsh-session-persistence-sqlite':
+        specifier: workspace:*
+        version: link:../session-persistence-sqlite
+    devDependencies:
+      '@hackdevcode/cordis':
+        specifier: workspace:~
+        version: link:../../../vendor/cordis
+      '@hackdevcode/dsh-brand':
+        specifier: workspace:*
+        version: link:../../util/brand
+      '@hackdevcode/dsh-llm':
+        specifier: workspace:*
+        version: link:../../llm/llm
+      '@hackdevcode/dsh-session':
+        specifier: workspace:*
+        version: link:../../core/session
+      '@hackdevcode/dsh-session-persistence':
+        specifier: workspace:*
+        version: link:../session-persistence
 
   packages/session/session-telemetry:
     devDependencies:

@@ -74,10 +74,15 @@ async function sizeOf(path: string): Promise<number> {
  * The ids of every Session that has a log folder.
  * @param sessionsDir - the directory of Session logs.
  * @returns the folder names, which are the ids a checkpoint index is named by.
- * @throws when the directory cannot be read; a missing one may be a different configured root and proves nothing.
+ * @throws when the directory cannot be read (a missing one may be a different configured root and proves nothing),
+ *   or when it holds the SQLite store, whose Sessions have no folders.
  */
 export async function existingSessions(sessionsDir: string): Promise<Set<string>> {
   const ids = new Set<string>()
+  // The SQLite store keeps Sessions as rows in `.segments`, with no folder each: every one would read as deleted.
+  if ((await readdir(sessionsDir)).includes('.segments')) {
+    throw new Error(`Sessions under ${sessionsDir} are stored in SQLite; the checkpoint cleanup reads only JSONL Session folders, so it deletes nothing`)
+  }
   for (const project of await readdir(sessionsDir, { withFileTypes: true })) {
     if (!project.isDirectory()) continue
     for (const session of await readdir(join(sessionsDir, project.name), { withFileTypes: true })) {

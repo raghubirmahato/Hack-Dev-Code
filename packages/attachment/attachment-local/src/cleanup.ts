@@ -5,7 +5,7 @@
  * @module @hackdevcode/dsh-attachment-local/cleanup
  */
 
-import { lstat, readdir, rm } from 'node:fs/promises'
+import { lstat, readdir, rm, stat } from 'node:fs/promises'
 import { join } from 'node:path'
 import { readSessionLogText } from '@hackdevcode/dsh-session-persistence-jsonl'
 
@@ -79,6 +79,7 @@ async function* filesBelow(directory: string): AsyncGenerator<string> {
 export async function referencedAttachments(sessionsDir: string): Promise<Set<string>> {
   // A missing sessions directory may be a different configured root, not an empty one: it proves nothing.
   await readdir(sessionsDir)
+  await refuseSqliteStore(sessionsDir)
   const named = new Set<string>()
   for await (const path of filesBelow(sessionsDir)) {
     if (!/\.jsonl(?:\.zstd?)?$/u.test(path)) continue
@@ -87,6 +88,23 @@ export async function referencedAttachments(sessionsDir: string): Promise<Set<st
     for (const match of text.matchAll(ATTACHMENT_ID)) if (match[1] !== undefined) named.add(match[1])
   }
   return named
+}
+
+/**
+ * Refuse a sessions directory that holds the SQLite store: its Sessions are rows in `.segments`, not log files, so
+ * a scan of the logs would miss their references and delete attachments they still use.
+ * @param sessionsDir - the directory holding the Session logs.
+ * @throws when `.segments` exists or cannot be checked.
+ */
+async function refuseSqliteStore(sessionsDir: string): Promise<void> {
+  try {
+    await stat(join(sessionsDir, '.segments'))
+  } catch (error: unknown) {
+    // No SQLite store beside the logs: the JSONL logs are every reference there is.
+    if ((error as { code?: unknown }).code === 'ENOENT') return
+    throw error
+  }
+  throw new Error(`Sessions under ${sessionsDir} are stored in SQLite; the attachment cleanup reads only JSONL logs, so it deletes nothing`)
 }
 
 /** The stored image and file objects, each with its size and age. */
