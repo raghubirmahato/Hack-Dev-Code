@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { Context } from '@hackdevcode/cordis'
 import type { AttachmentId } from '@hackdevcode/dsh-attachment/types'
 import { brandString } from '@hackdevcode/dsh-brand'
@@ -1405,6 +1405,60 @@ describe('LlmRuntime', () => {
     expect(seen[1]?.messages[0]?.content[0]).toEqual({
       type: 'text', text: '[image omitted because this model accepts text only; attachment sha256:aaaaaaaa]',
     })
+  })
+
+  it('describes up to four images of one text-only request at the same time', async () => {
+    const ctx = new Context()
+    await ctx.plugin(LlmRuntime)
+    const seen: GenerateOptions[] = []
+    const adapter = new class extends ScriptedAdapter {
+      override resolveModel(provider: string, model: string): Promise<LlmResolvedModelInfo> {
+        return Promise.resolve({ provider, id: model, name: model, inputModalities: ['text'] })
+      }
+
+      override async * stream(options: GenerateOptions): AsyncIterable<StreamChunk> {
+        seen.push(options)
+        yield * super.stream(options)
+      }
+    }(SCRIPT)
+    ctx.llm.registerAdapter(['route'], adapter)
+    const letters = ['a', 'b', 'c', 'd', 'e', 'f']
+    const image = (letter: string) => ({
+      attachmentId: brandString<AttachmentId>(`sha256:${letter.repeat(64)}`), mediaType: 'image/png' as const, bytes: 3, width: 8, height: 8,
+    })
+    let active = 0
+    let peak = 0
+    const gates = new Map(letters.map(letter => [letter, Promise.withResolvers<undefined>()]))
+    const started: string[] = []
+    ctx.llm.registerImageDescriber({
+      async describe(ref) {
+        const letter = String(ref.attachmentId).slice(7, 8)
+        started.push(letter)
+        active += 1
+        peak = Math.max(peak, active)
+        await gates.get(letter)?.promise
+        active -= 1
+        return `Image ${letter}.`
+      },
+    })
+    const done = collect(ctx.llm.stream({
+      provider: 'route',
+      model: 'text-only',
+      messages: [createUserMessage({ content: letters.map(letter => ({ type: 'image' as const, attachment: image(letter) })), source: { kind: 'test' } })],
+    }))
+
+    await vi.waitFor(() => { expect(started).toHaveLength(4) })
+    // The fifth image waits for a free slot.
+    expect(started).toEqual(['a', 'b', 'c', 'd'])
+    gates.get('c')?.resolve(undefined)
+    await vi.waitFor(() => { expect(started).toHaveLength(5) })
+    for (const gate of gates.values()) gate.resolve(undefined)
+    await done
+
+    expect(peak).toBe(4)
+    // Descriptions land on their own images whatever order they finished in.
+    expect(seen[0]?.messages[0]?.content.map(block => block.type === 'text' ? block.text.split('\n')[1] : block.type))
+      .toEqual(letters.map(letter => `Image ${letter}.`))
   })
 
   it('describes images for a route without declared input only while a describer is registered', async () => {

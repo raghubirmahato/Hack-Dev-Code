@@ -163,9 +163,9 @@ export function applyVisionTools(
     if (attachments === undefined) throw new ToolContextUnavailableError('no attachment service is mounted, so images cannot be read')
     const trimmed = spec.trim()
     if (/^sha256:[0-9a-f]{8,64}$/iu.test(trimmed)) {
-      const ref = describer.lookup(trimmed)
+      const ref = await describer.find(trimmed)
       if (ref === undefined) {
-        throw new ToolArgsError([`no image ${trimmed} was shown since this host started; pass the image's file path instead`])
+        throw new ToolArgsError([`no image ${trimmed} is known; pass the image's file path instead`])
       }
       const stored = await attachments.readImage(ref, exec.signal)
       return { ref: stored.ref, data: stored.data, label: imageHandle(ref) }

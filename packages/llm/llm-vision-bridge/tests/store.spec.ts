@@ -1,4 +1,4 @@
-import { mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
@@ -21,6 +21,9 @@ function scratch(): string {
 
 const image: ImageAttachmentRef = {
   attachmentId: brandString<AttachmentId>(`sha256:${'e'.repeat(64)}`), mediaType: 'image/png', bytes: 3, width: 64, height: 64,
+}
+const other: ImageAttachmentRef = {
+  attachmentId: brandString<AttachmentId>(`sha256:${'f'.repeat(64)}`), mediaType: 'image/jpeg', bytes: 5, width: 32, height: 16,
 }
 const textOnly = { provider: 'deepseek', model: 'deepseek-chat' }
 const config: DescriberSettings = { provider: 'vision', model: 'vl', autoSelect: false, maxTokens: 900, ocr: true }
@@ -62,6 +65,21 @@ describe('FileDescriptionStore', () => {
     // No temporary file is left behind.
     expect(readdirSync(directory).every(name => name.endsWith('.json'))).toBe(true)
   })
+
+  it('keeps the shown images without their names, and reads a damaged or foreign list as empty or filtered', async () => {
+    const directory = scratch()
+    const store = new FileDescriptionStore(directory, DESCRIPTION_PROMPT)
+    expect(await store.readSeen()).toEqual([])
+    await store.writeSeen([{ ...image, name: 'someone-secret.png' }, other])
+    expect(await store.readSeen()).toEqual([image, other])
+    expect(readFileSync(join(directory, 'seen-images.json'), 'utf8')).not.toContain('secret')
+    writeFileSync(join(directory, 'seen-images.json'), '{not json')
+    expect(await store.readSeen()).toEqual([])
+    writeFileSync(join(directory, 'seen-images.json'), JSON.stringify([
+      image, { ...image, attachmentId: 'sha256:short' }, { ...image, mediaType: 'image/tiff' }, { ...image, width: -1 }, null, other,
+    ]))
+    expect(await store.readSeen()).toEqual([image, other])
+  })
 })
 
 describe('descriptions across restarts', () => {
@@ -84,11 +102,32 @@ describe('descriptions across restarts', () => {
     const down = visionLlm(undefined)
     const offline = new VisionDescriber(down.llm, config, undefined, ocr, new FileDescriptionStore(directory, DESCRIPTION_PROMPT))
     expect(await offline.describe(image, textOnly)).toContain('Saved')
-    expect(readdirSync(directory)).toEqual([])
+    await offline.flushSeen()
+    // Only the list of shown images is written, not the OCR text.
+    expect(readdirSync(directory)).toEqual(['seen-images.json'])
 
     const up = visionLlm('A save confirmation.')
     const online = new VisionDescriber(up.llm, config, undefined, ocr, new FileDescriptionStore(directory, DESCRIPTION_PROMPT))
     expect(await online.describe(image, textOnly)).toBe('A save confirmation.')
+  })
+
+  it('finds an image shown before a restart by its handle, behind the images shown since', async () => {
+    const directory = scratch()
+    const { llm } = visionLlm('A chart.')
+    const before = new VisionDescriber(llm, config, undefined, undefined, new FileDescriptionStore(directory, DESCRIPTION_PROMPT))
+    await before.describe(image, textOnly)
+    await before.describe(other, textOnly)
+    await before.flushSeen()
+
+    const after = new VisionDescriber(llm, config, undefined, undefined, new FileDescriptionStore(directory, DESCRIPTION_PROMPT))
+    // The kept list is read on the first lookup that may need it.
+    expect(after.lookup('sha256:eeeeeeee')).toBeUndefined()
+    after.remember(image)
+    expect(await after.find('sha256:eeeeeeee')).toEqual(image)
+    expect(await after.find('sha256:ffffffff')).toEqual(other)
+    await after.flushSeen()
+    // The image shown again since the restart is now the newest, and the restart's list was not dropped.
+    expect(await new FileDescriptionStore(directory, DESCRIPTION_PROMPT).readSeen()).toEqual([other, image])
   })
 
   it('still describes the image when the store cannot be read or written, and says so', async () => {
@@ -100,6 +139,25 @@ describe('descriptions across restarts', () => {
     expect(warnings).toEqual([
       'vision bridge: a kept image description could not be read: disk gone',
       'vision bridge: an image description could not be kept: disk full',
+    ])
+  })
+
+  it('still finds images shown in this run when the kept list cannot be read or written, and says so', async () => {
+    const warnings: string[] = []
+    const broken = {
+      read: () => Promise.resolve(undefined),
+      write: () => Promise.resolve(),
+      readSeen: () => Promise.reject(new Error('disk gone')),
+      writeSeen: () => Promise.reject(new Error('disk full')),
+    }
+    const { llm } = visionLlm('A chart.')
+    const describer = new VisionDescriber(llm, config, (message) => { warnings.push(message) }, undefined, broken)
+    describer.remember(image)
+    await describer.flushSeen()
+    expect(await describer.find('sha256:eeeeeeee')).toEqual(image)
+    expect(warnings).toEqual([
+      'vision bridge: the list of images shown before could not be read: disk gone',
+      'vision bridge: the list of images shown could not be kept: disk full',
     ])
   })
 })

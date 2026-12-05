@@ -126,7 +126,12 @@ export class VisionDescriber implements ImageDescriber {
   /** The images whose description is being produced in this async context, so a nested request never loops. */
   private readonly describing = new AsyncLocalStorage<ReadonlySet<string>>()
   /** Images seen by this describer, by handle, so a text-only model can ask about one again. */
-  private readonly seen = new Map<string, ImageAttachmentRef>()
+  private seen = new Map<string, ImageAttachmentRef>()
+  /** The kept list of seen images, read once into {@link seen}. */
+  private seenRestored: Promise<void> | undefined
+  /** A write of the seen list is running; another one follows it when {@link seenDirty} is set. */
+  private seenWriting: Promise<void> | undefined
+  private seenDirty = false
 
   /**
    * @param llm - the LLM runtime that serves the vision calls.
@@ -154,24 +159,97 @@ export class VisionDescriber implements ImageDescriber {
    */
   remember(image: ImageAttachmentRef): void {
     const handle = imageHandle(image)
+    // Showing the newest image again changes nothing worth writing.
+    const newest = [...this.seen.keys()].at(-1)
+    if (newest === handle && this.seen.get(handle)?.attachmentId === image.attachmentId) return
     this.seen.delete(handle)
     this.seen.set(handle, image)
     if (this.seen.size > MAX_REMEMBERED_IMAGES) {
       const oldest = this.seen.keys().next().value
       if (oldest !== undefined) this.seen.delete(oldest)
     }
+    this.persistSeen()
   }
 
   /**
    * Find an image this describer has seen by its handle or full attachment id.
    * @param handle - `sha256:` and at least eight hex digits.
-   * @returns the image, or undefined when it has not been seen since this host started.
+   * @returns the image, or undefined when it has not been seen in this run; {@link find} also reads the kept list.
    */
   lookup(handle: string): ImageAttachmentRef | undefined {
     const normalized = handle.trim().toLowerCase()
     if (!/^sha256:[0-9a-f]{8,64}$/u.test(normalized)) return undefined
     const image = this.seen.get(normalized.slice(0, 'sha256:'.length + 8))
     return image !== undefined && String(image.attachmentId).startsWith(normalized) ? image : undefined
+  }
+
+  /**
+   * Like {@link lookup}, but also finds images shown before a restart when a store keeps them.
+   * @param handle - `sha256:` and at least eight hex digits.
+   * @returns the image, or undefined when it was never seen or is no longer kept.
+   */
+  async find(handle: string): Promise<ImageAttachmentRef | undefined> {
+    await this.restoreSeen()
+    return this.lookup(handle)
+  }
+
+  /** Read the kept seen list once, behind the images already seen in this run; an unreadable list only loses it. */
+  private restoreSeen(): Promise<void> {
+    const readSeen = this.store?.readSeen?.bind(this.store)
+    if (readSeen === undefined) return Promise.resolve()
+    this.seenRestored ??= (async () => {
+      let kept: ImageAttachmentRef[]
+      try {
+        kept = await readSeen()
+      } catch (error) {
+        this.warn(`vision bridge: the list of images shown before could not be read: ${error instanceof Error ? error.message : String(error)}`)
+        return
+      }
+      const merged = new Map<string, ImageAttachmentRef>()
+      for (const image of kept) merged.set(imageHandle(image), image)
+      // Images seen in this run are newer than any kept one.
+      for (const [handle, image] of this.seen) {
+        merged.delete(handle)
+        merged.set(handle, image)
+      }
+      const overflow = merged.size - MAX_REMEMBERED_IMAGES
+      this.seen = new Map([...merged].slice(Math.max(0, overflow)))
+    })()
+    return this.seenRestored
+  }
+
+  /** Keep the seen list; writes never overlap, and a change made during a write is written after it. */
+  private persistSeen(): void {
+    if (this.store?.writeSeen === undefined) return
+    if (this.seenWriting !== undefined) {
+      this.seenDirty = true
+      return
+    }
+    this.seenWriting = (async () => {
+      // A restart's list is merged in before the first write, so writing never drops the images kept before.
+      await this.restoreSeen()
+      do {
+        this.seenDirty = false
+        try {
+          await this.store?.writeSeen?.([...this.seen.values()])
+        } catch (error) {
+          this.warn(`vision bridge: the list of images shown could not be kept: ${error instanceof Error ? error.message : String(error)}`)
+        }
+      } while (this.seenChangedDuringWrite())
+    })().finally(() => { this.seenWriting = undefined })
+  }
+
+  /** Whether {@link remember} changed the list while the last write ran. */
+  private seenChangedDuringWrite(): boolean {
+    return this.seenDirty
+  }
+
+  /**
+   * Wait for the seen list to be written.
+   * @returns once no write is pending.
+   */
+  async flushSeen(): Promise<void> {
+    while (this.seenWriting !== undefined) await this.seenWriting
   }
 
   /**

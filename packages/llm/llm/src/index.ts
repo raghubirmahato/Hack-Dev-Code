@@ -184,9 +184,13 @@ export interface ImageDescriptionRequest {
   readonly signal?: AbortSignal
 }
 
+/** Most images of one text-only request described at the same time. */
+const MAX_PARALLEL_IMAGE_DESCRIPTIONS = 4
+
 /**
  * Turns one image into text for a model that accepts text only. Register one with
- * `ctx.llm.registerImageDescriber(describer)`; the runtime asks it once per distinct image in each such request.
+ * `ctx.llm.registerImageDescriber(describer)`; the runtime asks it once per distinct image in each such request,
+ * for up to four images at a time.
  */
 export interface ImageDescriber {
   /**
@@ -442,19 +446,26 @@ export class LlmRuntime extends TypertRemoteService {
       }
     }
     const descriptions = new Map<string, string>()
-    for (const [id, image] of images) {
-      options.signal?.throwIfAborted()
-      try {
-        const text = await describer.describe(image, {
-          provider: options.provider, model: options.model, ...options.signal === undefined ? {} : { signal: options.signal },
-        })
-        if (text !== undefined && text.trim() !== '') descriptions.set(id, text)
-      } catch (error) {
-        if (options.signal?.aborted === true) throw error
-        this.ctx.logger.warn(`llm: describing image ${id} for text-only model ${options.provider}/${options.model} failed`)
-        this.ctx.logger.warn(error)
+    const pending = [...images]
+    // A few describers work at once: one image at a time made a screenshot-heavy turn wait on every vision call in
+    // turn, while an unbounded fan-out would hit the vision provider's rate limit.
+    const worker = async (): Promise<void> => {
+      for (let next = pending.shift(); next !== undefined; next = pending.shift()) {
+        const [id, image] = next
+        options.signal?.throwIfAborted()
+        try {
+          const text = await describer.describe(image, {
+            provider: options.provider, model: options.model, ...options.signal === undefined ? {} : { signal: options.signal },
+          })
+          if (text !== undefined && text.trim() !== '') descriptions.set(id, text)
+        } catch (error) {
+          if (options.signal?.aborted === true) throw error
+          this.ctx.logger.warn(`llm: describing image ${id} for text-only model ${options.provider}/${options.model} failed`)
+          this.ctx.logger.warn(error)
+        }
       }
     }
+    await Promise.all(Array.from({ length: Math.min(MAX_PARALLEL_IMAGE_DESCRIPTIONS, pending.length) }, worker))
     return descriptions
   }
 
