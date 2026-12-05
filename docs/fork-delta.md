@@ -69,7 +69,7 @@ Keep these on every port. Each group lists the commits to read when a port confl
 | Session store | A home can keep its Sessions in SQLite: `dsh-session-store-switch`, a `dshSessionStore()` boot accessor read by the `base`, `sdk-minimal` and `cua-mcp` persistence rows, and `hackdev sessions`. | `9dba0e1f8d` |
 | Workflow engine and Hack Dev Code worktrees | Workflow runs accept named host functions, called from scripts as `host(name, input)`; builder worktrees are created and merged by `dsh-hackdev-worktree` instead of by agents, and a swarm worker keeps its worktree, branch and conversation across rounds. | `05085f603e`, `075bd31409` |
 | Worktree tools | The worktree service records typed `worktree/created` and `worktree/entered` events; the Web profile template selects the worktree bundle, and the Forge bundle relies on it instead of inserting its own service. | `09346dcdc6` |
-| Team tools | `board_wait` and `fork_agent` in `tool-subagent-control`, `select_agent_model` in `tool-subagent`; the subagent core's start request takes a `forkSource`, and the fork provider advertises it. | M3.4 commit |
+| Team tools | `board_wait` and `fork_agent` in `tool-subagent-control`, `select_agent_model` in `tool-subagent`; the subagent core's start request takes a `forkSource`, and the fork provider advertises it. | `b262eae4a8` |
 | Gates | `verify-empty-catch` no longer requires the removed `website/` folder. | `7eafed6203` |
 | Tests | Longer timeouts for git-heavy and process-spawning tests on slower Linux machines, and fixes for Windows-only failures. | `296e076211`, `ef9f038859`, `032b16524f` |
 
