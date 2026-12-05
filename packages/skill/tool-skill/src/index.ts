@@ -41,7 +41,15 @@ export interface SkillCatalogSource {
   /** Some discovery failed; entries contain only skills found in this observation. Absence means complete. */
   readonly incomplete?: true
   /** Exactly the entries this message published, in catalog order. */
-  readonly entries: readonly { readonly name: string; readonly description: string }[]
+  readonly entries: readonly SkillCatalogEntry[]
+}
+
+/** One published catalog line: the skill's name, its description and, when the skill declares one, its routing hint. */
+export interface SkillCatalogEntry {
+  readonly name: string
+  readonly description: string
+  /** The skill's `whenToUse` guidance, normalized and truncated like the description. */
+  readonly whenToUse?: string
 }
 
 declare module '@hackdevcode/dsh-llm' {
@@ -55,10 +63,14 @@ function catalogSourceEntries(
   skills: SkillSummary[],
   descriptionMaxLength: number,
 ): SkillCatalogSource['entries'] {
-  return skills.map(skill => ({
-    name: skill.name,
-    description: catalogDescription(skill.description, descriptionMaxLength),
-  }))
+  return skills.map((skill) => {
+    const whenToUse = skill.whenToUse === undefined ? '' : catalogDescription(skill.whenToUse, descriptionMaxLength)
+    return {
+      name: skill.name,
+      description: catalogDescription(skill.description, descriptionMaxLength),
+      ...whenToUse === '' ? {} : { whenToUse },
+    }
+  })
 }
 
 /** Model-facing skill catalog configuration. */
@@ -339,7 +351,10 @@ function incompleteCatalogNotice(): string {
  * no escapable character.
  */
 function renderCatalogEntries(entries: SkillCatalogSource['entries']): string[] {
-  return entries.map(entry => `- \`${entry.name}\`: ${escapeText(entry.description)}`)
+  return entries.map((entry) => {
+    const line = `- \`${entry.name}\`: ${escapeText(entry.description)}`
+    return entry.whenToUse === undefined ? line : `${line} Use when: ${escapeText(entry.whenToUse)}`
+  })
 }
 
 /**
@@ -349,7 +364,10 @@ function renderCatalogEntries(entries: SkillCatalogSource['entries']): string[] 
 function digestCatalogEntries(entries: SkillCatalogSource['entries'], incomplete = false): string {
   // JSON per entry rather than a separator character: every separator is itself
   // a legal description character, so only quoting makes the boundary exact.
-  const canonical = entries.map(entry => JSON.stringify([entry.name, entry.description])).join('\n')
+  // A hint joins the tuple only when present, so catalogs published without hints keep their digest.
+  const canonical = entries
+    .map(entry => JSON.stringify([entry.name, entry.description, ...entry.whenToUse === undefined ? [] : [entry.whenToUse]]))
+    .join('\n')
   return createHash('sha256')
     .update(incomplete ? 'incomplete\n' : '')
     .update(canonical)
@@ -370,12 +388,13 @@ function digestCatalogEntries(entries: SkillCatalogSource['entries'], incomplete
 function readCatalogEntries(source: unknown): SkillCatalogSource['entries'] | undefined {
   const entries = (source as { entries?: unknown }).entries
   if (!Array.isArray(entries)) return undefined
-  const readable: { name: string; description: string }[] = []
+  const readable: SkillCatalogEntry[] = []
   for (const entry of entries as readonly unknown[]) {
     if (typeof entry !== 'object' || entry === null) return undefined
-    const { name, description } = entry as { name?: unknown; description?: unknown }
+    const { name, description, whenToUse } = entry as { name?: unknown; description?: unknown; whenToUse?: unknown }
     if (typeof name !== 'string' || name === '' || typeof description !== 'string') return undefined
-    readable.push({ name, description })
+    if (whenToUse !== undefined && typeof whenToUse !== 'string') return undefined
+    readable.push({ name, description, ...whenToUse === undefined ? {} : { whenToUse } })
   }
   return readable
 }

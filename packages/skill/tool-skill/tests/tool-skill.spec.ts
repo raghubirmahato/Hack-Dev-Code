@@ -158,7 +158,8 @@ function readableCatalog(event: Extract<SessionEvent, { type: 'user/message' }>)
   return Array.isArray(entries)
     && entries.every(entry => typeof entry === 'object' && entry !== null
       && typeof (entry as { name?: unknown }).name === 'string'
-      && typeof (entry as { description?: unknown }).description === 'string')
+      && typeof (entry as { description?: unknown }).description === 'string'
+      && ['string', 'undefined'].includes(typeof (entry as { whenToUse?: unknown }).whenToUse))
 }
 
 function catalogContent(entries: string[]): Message['content'] {
@@ -253,7 +254,7 @@ describe('dsh-tool-skill', () => {
     ctx.skills.register({
       name: 'z-skill',
       description: 'Long   description '.repeat(5),
-      whenToUse: 'Never render this routing hint.',
+      whenToUse: 'When   the task needs <z>.',
       source: 'secret-source',
       provider: 'runtime',
       resourceBase: { kind: 'directory', path: '/secret/path' },
@@ -313,7 +314,7 @@ describe('dsh-tool-skill', () => {
           entries: [
             { name: 'a-skill', description: 'Use {{placeholder}} <safely> & carefully.' },
             { name: 'model-only-skill', description: 'Model-only skill.' },
-            { name: 'z-skill', description: 'Long description Long description Long descript...' },
+            { name: 'z-skill', description: 'Long description Long description Long descript...', whenToUse: 'When the task needs <z>.' },
           ],
         },
         content: [{
@@ -325,7 +326,7 @@ describe('dsh-tool-skill', () => {
             '<available_skills>',
             '- `a-skill`: Use {{placeholder}} &lt;safely&gt; &amp; carefully.',
             '- `model-only-skill`: Model-only skill.',
-            '- `z-skill`: Long description Long description Long descript...',
+            '- `z-skill`: Long description Long description Long descript... Use when: When the task needs &lt;z&gt;.',
             '</available_skills>',
             '',
             "Before acting on a task, check this list. If the user names a skill, or the task clearly matches a skill's description, call the `skill` tool with the exact skill name before taking task actions. Load all applicable skills, then follow their full instructions, including loading any tool groups they name. This catalog contains summaries only; do not infer or follow a skill's instructions until it has been loaded.",
@@ -336,7 +337,6 @@ describe('dsh-tool-skill', () => {
       },
     ])
     const rendered = JSON.stringify(prefix[1])
-    expect(rendered).not.toContain('whenToUse')
     expect(rendered).not.toContain('secret-source')
     expect(rendered).not.toContain('/secret/path')
     expect(rendered).not.toContain('Secret body')
@@ -632,6 +632,48 @@ describe('dsh-tool-skill', () => {
     expect(catalogMessages(session)).toHaveLength(2)
   })
 
+  it('keeps a hint-less durable catalog and republishes when a skill gains a whenToUse hint', async () => {
+    // Catalogs written before hints were rendered carry no `whenToUse`; for a
+    // skill that still declares none, the digest must match so resume does not
+    // republish. Adding a hint is a routing change the model must see.
+    const home = await tempDir('tool-catalog-hint')
+    const ctx = await setup(home)
+    const disposePlain = ctx.skills.register({
+      name: 'plain-skill',
+      description: 'Plain skill',
+      source: 'runtime',
+      content: 'Plain body.',
+    })
+    const session = Session.create(brandString<SessionId>('catalog-hint'))
+    const agent = sessionAgent(session)
+    openMessageTurn(session)
+    session.append('user/message', createUserMessage({
+      content: catalogContent(['- `plain-skill`: Plain skill']),
+      source: { kind: 'skill-catalog', form: 'catalog', entries: [{ name: 'plain-skill', description: 'Plain skill' }] },
+    }), { surfaceOp: 'append' })
+
+    await fireStep(ctx, agent, 1, 1)
+    expect(catalogMessages(session)).toHaveLength(1)
+
+    disposePlain()
+    ctx.skills.register({
+      name: 'plain-skill',
+      description: 'Plain skill',
+      whenToUse: 'When plain output is wanted.',
+      source: 'runtime',
+      content: 'Plain body.',
+    })
+    await fireStep(ctx, agent, 1, 2)
+
+    expect(catalogMessages(session)).toHaveLength(2)
+    const latest = catalogMessages(session).at(-1)
+    expect(latest?.data.source).toMatchObject({
+      update: true,
+      entries: [{ name: 'plain-skill', description: 'Plain skill', whenToUse: 'When plain output is wanted.' }],
+    })
+    expect(JSON.stringify(latest?.data.content)).toContain('- `plain-skill`: Plain skill Use when: When plain output is wanted.')
+  })
+
   it('treats a malformed durable catalog as unrecognizable instead of failing the step', async () => {
     // Seeds reach `agent.session.snapshotEvents()` from persistence on resume or fork,
     // and seed validation only guarantees a source object with a non-empty
@@ -656,6 +698,7 @@ describe('dsh-tool-skill', () => {
       { kind: 'skill-catalog', form: 'catalog', entries: [null] },
       { kind: 'skill-catalog', form: 'catalog', entries: [{ name: 'x' }] },
       { kind: 'skill-catalog', form: 'catalog', entries: [{ description: 'no name' }] },
+      { kind: 'skill-catalog', form: 'catalog', entries: [{ name: 'x', description: 'd', whenToUse: 1 }] },
     ]) {
       session.append('user/message', createUserMessage({
         content: [{ type: 'text', text: 'unreadable catalog' }],
@@ -665,7 +708,7 @@ describe('dsh-tool-skill', () => {
 
     await expect(fireStep(ctx, agent, 1, 1)).resolves.toBeUndefined()
 
-    // None of the six counted as published, so the live catalog lands as a
+    // None of the seven counted as published, so the live catalog lands as a
     // first publication rather than a replacement.
     const published = catalogMessages(session).filter(event => readableCatalog(event))
     expect(published).toHaveLength(1)
