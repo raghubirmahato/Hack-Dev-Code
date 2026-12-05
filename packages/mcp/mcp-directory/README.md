@@ -37,7 +37,7 @@ Turn servers on in Settings (the `servers` field of this entry), or ask an agent
 
 Servers start with `npx` (Node.js) or `uvx` (Python uv), which download them on first start; GitHub uses its hosted HTTP endpoint.
 
-The same package offers a skill directory: open-licensed skills (MCP server building, web app testing, frontend design, Word, Excel, PowerPoint and PDF files, skill writing and more) that `skill_directory` installs into `$DSH_HOME/skills` with a shallow, sparse Git checkout of just the skill's folder. The skill loader watches that folder, so an installed skill is available at once. Each installed folder carries a `.hackdev-directory` marker, and removal only deletes folders that have it.
+The same package offers a skill directory: open-licensed skills (MCP server building, web app testing, frontend design, Word, Excel, PowerPoint and PDF files, skill writing and more) that `skill_directory` installs into `$DSH_HOME/skills` with a shallow, sparse Git checkout of just the skill's folder. The skill loader watches that folder, so an installed skill is available at once. Each installed folder carries a `.hackdev-directory` marker naming its repository, path and commit, and removal only deletes folders that have it. `skills-lock.json` in the same folder lists every skill the directory installed with its repository, path, full commit id and install time, so what was installed can be audited and installed again; it is written whole under a writer lock, and removal drops the entry.
 
 ### Website sessions
 

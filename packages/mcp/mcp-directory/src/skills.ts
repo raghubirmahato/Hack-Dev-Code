@@ -1,14 +1,16 @@
 /**
  * The curated skill directory: open-licensed skills from public repositories, installed with one choice into the
  * user skill folder (`$DSH_HOME/skills`), which the skill loader watches, so a new skill is available without a
- * restart. Installation fetches only the skill's folder with a shallow, sparse Git checkout.
+ * restart. Installation fetches only the skill's folder with a shallow, sparse Git checkout, and records the commit it
+ * installed in `skills-lock.json` beside the skills, so what was installed can be checked and installed again.
  * @module @hackdevcode/dsh-mcp-directory/skills
  */
 
 import { execFile } from 'node:child_process'
-import { access, cp, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { access, cp, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { withFileLock, writeFileAtomic } from '@hackdevcode/dsh-atomic-write'
 
 /** One skill the directory offers. */
 export interface DirectorySkill {
@@ -65,6 +67,68 @@ export const SKILLS: readonly DirectorySkill[] = [
 /** Marker file written into each skill this directory installed, so removal never touches skills the person added. */
 export const INSTALLED_MARKER = '.hackdev-directory'
 
+/** Lock file in the skill folder: the exact commit of each skill this directory installed. */
+export const SKILLS_LOCK = 'skills-lock.json'
+
+/** One installed skill in {@link SKILLS_LOCK}. */
+export interface LockedSkill {
+  repository: string
+  path: string
+  /** The full commit id the skill's files came from. */
+  commit: string
+  /** When it was installed, as an ISO time. */
+  installedAt: string
+}
+
+/** The content of {@link SKILLS_LOCK}. */
+export interface SkillsLock {
+  version: 1
+  /** Installed skills by folder name. */
+  skills: Record<string, LockedSkill>
+}
+
+/**
+ * Read the lock file of a skill folder.
+ * @param skillsDir - the user skill folder.
+ * @returns the lock; empty when there is none. A damaged file reads as empty and is replaced by the next change.
+ */
+export async function readSkillsLock(skillsDir: string): Promise<SkillsLock> {
+  let content: string
+  try {
+    content = await readFile(join(skillsDir, SKILLS_LOCK), 'utf8')
+  } catch (error: unknown) {
+    if ((error as { code?: unknown }).code === 'ENOENT') return { version: 1, skills: {} }
+    throw error
+  }
+  let value: unknown
+  try {
+    value = JSON.parse(content)
+  } catch (_damaged) {
+    return { version: 1, skills: {} }
+  }
+  const skills = (value as { skills?: unknown } | null)?.skills
+  if (typeof skills !== 'object' || skills === null) return { version: 1, skills: {} }
+  const kept: Record<string, LockedSkill> = {}
+  for (const [id, entry] of Object.entries(skills)) {
+    const { repository, path, commit, installedAt } = (entry ?? {}) as Partial<Record<keyof LockedSkill, unknown>>
+    if (typeof repository === 'string' && typeof path === 'string' && typeof commit === 'string' && typeof installedAt === 'string') {
+      kept[id] = { repository, path, commit, installedAt }
+    }
+  }
+  return { version: 1, skills: kept }
+}
+
+/** Change one entry of the lock file under its writer lock. */
+async function updateSkillsLock(skillsDir: string, id: string, entry: LockedSkill | undefined): Promise<void> {
+  const file = join(skillsDir, SKILLS_LOCK)
+  await withFileLock(file, async () => {
+    const others = Object.entries((await readSkillsLock(skillsDir)).skills).filter(([name]) => name !== id)
+    const entries = entry === undefined ? others : [...others, [id, entry] as const]
+    const skills = Object.fromEntries(entries.toSorted(([left], [right]) => left.localeCompare(right)))
+    await writeFileAtomic(file, `${JSON.stringify({ version: 1, skills }, null, 2)}\n`, { mode: 0o644 })
+  })
+}
+
 /**
  * Find a directory skill by id or title, ignoring case and separators.
  * @param query - id or title.
@@ -75,18 +139,18 @@ export function findSkill(query: string): DirectorySkill | undefined {
   return SKILLS.find(skill => skill.id.replace(/-/gu, '') === key || skill.title.toLowerCase().replace(/[^a-z0-9]/gu, '') === key)
 }
 
-/** Runs git with arguments in a folder; replaceable in tests. */
-export type GitRunner = (args: readonly string[], cwd: string) => Promise<void>
+/** Runs git with arguments in a folder and returns its standard output; replaceable in tests. */
+export type GitRunner = (args: readonly string[], cwd: string) => Promise<string>
 
 /**
  * Default runner: git without a shell, bounded to two minutes, never prompting for credentials.
  * @param args - git arguments.
  * @param cwd - folder to run in.
- * @returns when git exits successfully.
+ * @returns git's standard output, once it exits successfully.
  */
 export const runGit: GitRunner = (args, cwd) => new Promise((resolve, reject) => {
-  execFile('git', [...args], { cwd, timeout: 120_000, windowsHide: true, env: { ...process.env, GIT_TERMINAL_PROMPT: '0' } }, (error, _stdout, stderr) => {
-    if (error === null) resolve()
+  execFile('git', [...args], { cwd, timeout: 120_000, windowsHide: true, env: { ...process.env, GIT_TERMINAL_PROMPT: '0' } }, (error, stdout, stderr) => {
+    if (error === null) resolve(stdout)
     else reject(new Error(`git ${args[0] ?? ''} failed: ${stderr.trim().split(/\r?\n/u).at(-1) ?? error.message}`))
   })
 })
@@ -118,8 +182,12 @@ export async function installSkill(skill: DirectorySkill, skillsDir: string, git
     await git(['sparse-checkout', 'set', '--no-cone', `/${skill.path}/`], checkout)
     const source = join(checkout, ...skill.path.split('/'))
     if (!await exists(join(source, 'SKILL.md'))) throw new Error(`${skill.repository} has no ${skill.path}/SKILL.md; the directory entry is out of date`)
+    const commit = (await git(['rev-parse', 'HEAD'], checkout)).trim()
+    if (!/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/u.test(commit)) throw new Error(`git did not report the commit of ${skill.repository}`)
     await cp(source, target, { recursive: true, errorOnExist: true, force: false })
-    await writeFile(join(target, INSTALLED_MARKER), `${skill.repository} ${skill.path}\n`)
+    await writeFile(join(target, INSTALLED_MARKER), `${skill.repository} ${skill.path} ${commit}\n`)
+    const installedAt = new Date().toISOString()
+    await updateSkillsLock(skillsDir, skill.id, { repository: skill.repository, path: skill.path, commit, installedAt })
     return target
   } finally {
     await rm(scratch, { recursive: true, force: true }).catch(() => {})
@@ -136,6 +204,7 @@ export async function removeSkill(skill: DirectorySkill, skillsDir: string): Pro
   const target = join(skillsDir, skill.id)
   if (!await exists(join(target, INSTALLED_MARKER))) return false
   await rm(target, { recursive: true, force: true })
+  await updateSkillsLock(skillsDir, skill.id, undefined)
   return true
 }
 

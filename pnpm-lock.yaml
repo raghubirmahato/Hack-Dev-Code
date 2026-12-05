@@ -16542,6 +16542,9 @@ importers:
 
   packages/mcp/mcp-directory:
     dependencies:
+      '@hackdevcode/dsh-atomic-write':
+        specifier: workspace:*
+        version: link:../../util/atomic-write
       '@hackdevcode/schemastery':
         specifier: link:../../../vendor/schemastery
         version: link:../../../vendor/schemastery

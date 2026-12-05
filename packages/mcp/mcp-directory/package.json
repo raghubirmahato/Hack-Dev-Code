@@ -27,6 +27,7 @@
   ],
   "license": "MIT",
   "dependencies": {
+    "@hackdevcode/dsh-atomic-write": "workspace:*",
     "@hackdevcode/schemastery": "workspace:~",
     "@modelcontextprotocol/client": "2.2.0",
     "@playwright/mcp": "0.0.80"
