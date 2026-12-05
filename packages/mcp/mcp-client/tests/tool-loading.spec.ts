@@ -194,7 +194,7 @@ it('gives a resumed agent back the tools its Session\'s last request declared, o
 
   // A Session that declared none of this server's tools gets nothing, and an agent created later is restored at once.
   const plain = { session: Session.create(brandString<SessionId>('plain')) } as unknown as Agent
-  ctx.emit('agent/created', { agent: plain, source: 'new' })
+  ctx.emit('agent/created', { agent: plain, source: 'startup' })
   expect(ctx.tools.get('mcp__srv__search', plain)).toBeUndefined()
   const late = Session.create(brandString<SessionId>('late'))
   late.append('request/header', { reason: 'initial', header: {
