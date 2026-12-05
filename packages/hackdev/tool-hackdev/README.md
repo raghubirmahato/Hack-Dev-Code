@@ -95,7 +95,7 @@ Stable definitions and prompt text keep the prefix reusable; the report is appen
 
 <a id="known-limitations-and-deferred-work"></a>
 
-- **Worktree workers start afresh** — in the shared workspace a woken worker continues its own conversation; a worker in its own git worktree gets a new folder each round, so it starts a new conversation that reads its last report and the board.
+- **Worktree workers keep their worktree** — a swarm worker in its own git worktree keeps it, on `hackdev/swarm/<name>`, and its conversation across rounds; the mission pipeline's builders still get a new worktree per task, since each task runs once.
 - **Read-only roles can still run commands** — the guard covers `write` and `edit`; a planning role that changes files through a shell command is not stopped, only told not to in its prompt.
 - **Cost and time** — a mission runs many agents; the caps bound it, but a large mission is still long and expensive on paid models.
 - **Shared workspace** — `shared` isolation relies on disjoint owned paths; overlapping edits are caught by the gates, not prevented. Use `worktree` in a Git repository for strict isolation.

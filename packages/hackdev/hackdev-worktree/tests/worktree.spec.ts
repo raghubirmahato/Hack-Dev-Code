@@ -3,7 +3,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync, mkdirSync
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it, onTestFinished } from 'vitest'
-import { addWorktree, mergeWorktree, removeWorktree, worktreeHostFunctions } from '@hackdevcode/dsh-hackdev-worktree'
+import { addWorktree, mergeWorktree, removeWorktree, syncWorktree, worktreeHostFunctions } from '@hackdevcode/dsh-hackdev-worktree'
 
 const git = (cwd: string, ...args: string[]): string =>
   execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', '-c', 'commit.gpgsign=false', ...args], { cwd, encoding: 'utf8' }).trim()
@@ -80,6 +80,55 @@ describe('worktrees in host code', () => {
     await removeWorktree(root, '.hackdev/worktrees/w1-c')
     expect(existsSync(join(root, '.hackdev/worktrees/w1-c'))).toBe(false)
     expect(status(root)).not.toContain('.hackdev')
+  })
+
+  it('keeps a worker on its own branch across rounds, bringing in what others merged meanwhile', async () => {
+    const root = repo()
+    const parser = '.hackdev/worktrees/parser'
+    const cli = '.hackdev/worktrees/cli'
+    expect(await addWorktree(root, parser, { branch: 'hackdev/swarm/parser' })).toMatchObject({ created: true })
+    expect(await addWorktree(root, cli, { branch: 'hackdev/swarm/cli' })).toMatchObject({ created: true })
+    expect(git(join(root, parser), 'branch', '--show-current')).toBe('hackdev/swarm/parser')
+
+    // Round 1: both edit, both merge, both are kept.
+    writeFileSync(join(root, parser, 'lines.txt'), 'ONE\ntwo\nthree\nfour\nfive\n')
+    writeFileSync(join(root, cli, 'cli.txt'), 'cli v1\n')
+    expect(await mergeWorktree(root, parser, undefined, { keep: true })).toMatchObject({ merged: true, removed: false })
+    expect(await mergeWorktree(root, cli, undefined, { keep: true })).toMatchObject({ merged: true, removed: false })
+    // A kept worktree holds what the workspace held at its merge: parser merged first, so it lacks cli.txt until it syncs.
+    expect(existsSync(join(root, parser, 'cli.txt'))).toBe(false)
+    expect(read(join(root, cli), 'lines.txt')).toBe('ONE\ntwo\nthree\nfour\nfive\n')
+
+    // Between rounds the parser worker starts an edit, then syncs: it gets cli.txt and keeps its own unmerged edit.
+    writeFileSync(join(root, parser, 'lines.txt'), 'ONE\ntwo\nthree\nfour\nFIVE\n')
+    expect(await syncWorktree(root, parser)).toMatchObject({ synced: true })
+    expect(read(join(root, parser), 'cli.txt')).toBe('cli v1\n')
+    expect(read(join(root, parser), 'lines.txt')).toBe('ONE\ntwo\nthree\nfour\nFIVE\n')
+    expect(git(join(root, parser), 'branch', '--show-current')).toBe('hackdev/swarm/parser')
+
+    // Round 2 merges only the parser's own new change, not a reversal of anything.
+    const second = await mergeWorktree(root, parser, undefined, { keep: true })
+    expect(second).toMatchObject({ merged: true, files: ['lines.txt'] })
+    expect(read(root, 'lines.txt')).toBe('ONE\ntwo\nthree\nfour\nFIVE\n')
+    expect(read(root, 'cli.txt')).toBe('cli v1\n')
+
+    // Removing the worktrees deletes their hackdev branches and leaves other branches alone.
+    git(root, 'branch', 'mine')
+    await removeWorktree(root, parser)
+    await removeWorktree(root, cli)
+    expect(git(root, 'branch', '--list', 'hackdev/*')).toBe('')
+    expect(git(root, 'branch', '--list', 'mine')).toContain('mine')
+  })
+
+  it('reports a sync conflict and leaves the worktree as it was', async () => {
+    const root = repo()
+    const tree = '.hackdev/worktrees/w'
+    await addWorktree(root, tree, { branch: 'hackdev/swarm/w' })
+    writeFileSync(join(root, tree, 'lines.txt'), 'mine\ntwo\nthree\nfour\nfive\n')
+    writeFileSync(join(root, 'lines.txt'), 'theirs\ntwo\nthree\nfour\nfive\n')
+    expect(await syncWorktree(root, tree)).toMatchObject({ synced: false, conflicts: ['lines.txt'] })
+    expect(read(join(root, tree), 'lines.txt')).toBe('mine\ntwo\nthree\nfour\nfive\n')
+    await expect(addWorktree(root, '.hackdev/worktrees/v', { branch: 'main' })).rejects.toThrow(/must start with hackdev\//u)
   })
 
   it('refuses a workspace without commits and paths outside the worktrees folder', async () => {

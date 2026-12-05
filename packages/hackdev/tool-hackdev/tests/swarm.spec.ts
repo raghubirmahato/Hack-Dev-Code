@@ -30,8 +30,9 @@ async function runSwarm(
   const started = new Set<string>()
   const hooks = {
     args,
-    host: (name: string, input: { path: string }) => {
-      logs.push(`host ${name} ${input.path}`)
+    host: (name: string, input: { path: string; branch?: string; keep?: boolean }) => {
+      logs.push(`host ${name} ${input.path}${input.branch === undefined ? '' : ` ${input.branch}`}${input.keep === true ? ' keep' : ''}`)
+      if (name === 'worktree.sync') return Promise.resolve({ synced: true, conflicts: [], summary: 'synced' })
       return Promise.resolve(name === 'worktree.add' ? { created: true, path: input.path }
         : name === 'worktree.merge'
           ? merges === 'clean' ? { merged: true, conflicts: [], summary: 'merged', files: [], removed: true }
@@ -236,9 +237,30 @@ describe('HACKDEV_SWARM_SCRIPT', () => {
     expect(value.status).toBe('complete')
   })
 
-  it('starts each round afresh in its own worktree, where a conversation cannot follow it', async () => {
-    const { calls } = await runSwarm({ ...ARGS, builderIsolation: 'worktree', maxRounds: 2 }, impl(['parser', 'cli']))
-    expect(calls.filter(c => c.phase === 'Swarm' && c.label.startsWith('@')).every(c => c.session === undefined)).toBe(true)
+  it('keeps a worktree worker on its own branch and conversation across rounds, synced before each new one', async () => {
+    let parserTurns = 0
+    const { calls, logs } = await runSwarm({ ...ARGS, builderIsolation: 'worktree', maxRounds: 2 }, impl(['parser', 'cli'], {
+      '@parser': () => {
+        parserTurns += 1
+        return parserTurns === 1 ? work({ status: 'partial', evidence: [] }) : work()
+      },
+    }))
+    const parser = calls.filter(c => c.label.startsWith('@parser ('))
+    expect(parser.map(c => c.label)).toEqual(['@parser (round 1)', '@parser (round 2)'])
+    expect(parser.map(c => c.cwd)).toEqual(['.hackdev/worktrees/parser', '.hackdev/worktrees/parser'])
+    // Round 2 continues the round-1 conversation and is told only what is new.
+    expect(parser.map(c => c.session)).toEqual(['worker:parser', 'worker:parser'])
+    expect(parser[1]!.prompt).toContain('You were woken for round 2')
+    const host = logs.filter(line => line.startsWith('host '))
+    expect(host.filter(line => line.startsWith('host worktree.add'))).toEqual([
+      expect.stringMatching(/^host worktree\.add \.hackdev\/worktrees\/(parser|cli) hackdev\/swarm\/(parser|cli)$/u),
+      expect.stringMatching(/^host worktree\.add \.hackdev\/worktrees\/(parser|cli) hackdev\/swarm\/(parser|cli)$/u),
+    ])
+    // Merges keep the worktree; the woken worker syncs before its round; every worktree goes at the end.
+    expect(host.filter(line => line.startsWith('host worktree.merge')).every(line => line.endsWith(' keep'))).toBe(true)
+    const syncAt = host.indexOf('host worktree.sync .hackdev/worktrees/parser')
+    expect(syncAt).toBeGreaterThan(host.indexOf('host worktree.merge .hackdev/worktrees/parser keep'))
+    expect(host.slice(-2).sort()).toEqual(['host worktree.remove .hackdev/worktrees/cli', 'host worktree.remove .hackdev/worktrees/parser'])
   })
 
   it('does not accept a verifier pass without a passing check', async () => {
@@ -300,11 +322,11 @@ describe('HACKDEV_SWARM_SCRIPT', () => {
 
   it('gives each parallel worker its own worktree when isolation is on and merges it back', async () => {
     const { calls, logs } = await runSwarm({ ...ARGS, builderIsolation: 'worktree' }, impl(['parser', 'cli']))
-    expect(calls.find(c => c.label === '@parser (round 1)')!.cwd).toBe('.hackdev/worktrees/w1-parser')
+    expect(calls.find(c => c.label === '@parser (round 1)')!.cwd).toBe('.hackdev/worktrees/parser')
     // Host code creates and merges the worktrees: one agent per worker per round.
     expect(calls.some(c => c.label.startsWith('Merge: ') || c.label.startsWith('Worktree: '))).toBe(false)
     expect(logs.filter(line => line.startsWith('host worktree.merge')).sort())
-      .toEqual(['host worktree.merge .hackdev/worktrees/w1-cli', 'host worktree.merge .hackdev/worktrees/w1-parser'])
+      .toEqual(['host worktree.merge .hackdev/worktrees/cli keep', 'host worktree.merge .hackdev/worktrees/parser keep'])
   })
 
   it('runs a worker after the one it depends on and skips it when that one fails', async () => {

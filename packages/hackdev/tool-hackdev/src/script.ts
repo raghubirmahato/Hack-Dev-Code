@@ -652,15 +652,15 @@ async function isolate(task, wave) {
 }
 
 /**
- * Merge one worktree's changes into the main workspace, one merge at a time, and remove the worktree. Host code merges
- * three ways with git; only when git cannot finish (a conflict, or a failed merge) does a resolver agent start, in the
- * worktree git kept for it.
+ * Merge one worktree's changes into the main workspace, one merge at a time, and remove the worktree, or with keep
+ * leave it holding the merged workspace for the member's next round. Host code merges three ways with git; only when
+ * git cannot finish (a conflict, or a failed merge) does a resolver agent start, in the worktree git kept for it.
  */
-async function mergeBack(task, tree) {
+async function mergeBack(task, tree, keep) {
   return mergeLimit(async function () {
     let done = null
     try {
-      done = await host('worktree.merge', { path: tree })
+      done = await host('worktree.merge', { path: tree, keep: keep === true })
     } catch (error) {
       done = { merged: false, conflicts: [], summary: 'the merge did not run: ' + String(error && error.message ? error.message : error) }
     }
@@ -673,17 +673,19 @@ async function mergeBack(task, tree) {
     const raw = await agent([
       'You are the MERGE RESOLVER. Builder task ' + task.id + ' worked in the isolated git worktree ' + tree + ', and an automatic three-way merge of its changes into the main workspace did not finish: ' + reason + (conflicts.length > 0 ? ' Files git could not merge: ' + conflicts.join(', ') + '.' : ''),
       'Bring every change the builder made into the main workspace. Do not commit in the main workspace.',
-      '1. The worktree holds two commits of its own: HEAD~1 is the state it started from and HEAD is the builder\'s result. git -C ' + tree + ' diff --binary HEAD~1 HEAD is exactly what the builder changed.',
+      '1. In the worktree, the ref refs/worktree/hackdev-base marks the state the builder started from and HEAD is its result: git -C ' + tree + ' diff --binary refs/worktree/hackdev-base HEAD is exactly what the builder changed.',
       '2. Apply that change in the main workspace, with git apply --3way or by editing files when a hunk does not apply. Resolve every conflict by keeping both intents and never discard work of another task. List each file whose conflict you resolved in conflicts.',
       '3. Verify the merged files exist and the project still builds or its quick checks pass.',
-      'Return merged=true only when every change reached the main workspace. The worktree is removed for you afterwards.',
+      'Return merged=true only when every change reached the main workspace.' + (keep === true ? ' The worktree stays the builder\'s for its next round.' : ' The worktree is removed for you afterwards.'),
       BOUNDED_AUTONOMY,
       GROUNDING,
     ].join('\n\n'), forRole('builder', { label: 'Merge: ' + task.id, phase: BUILD_PHASE, schema: mergeSchema }))
     try {
-      await host('worktree.remove', { path: tree })
+      // A kept worktree takes in what the resolver merged, so its next round measures its changes from there.
+      if (keep === true) await host('worktree.sync', { path: tree })
+      else await host('worktree.remove', { path: tree })
     } catch (error) {
-      log('Worktree ' + tree + ' could not be removed: ' + String(error && error.message ? error.message : error))
+      log('Worktree ' + tree + ' could not be ' + (keep === true ? 'synced' : 'removed') + ': ' + String(error && error.message ? error.message : error))
     }
     if (raw === null || typeof raw !== 'object') return { merged: false, conflicts: conflicts, summary: 'the merge resolver returned no report' }
     return { merged: raw.merged === true, conflicts: textList(raw.conflicts).slice(0, 20), summary: clip(isText(raw.summary) ? raw.summary : '', 600) }

@@ -277,7 +277,7 @@ function workerPrompt(task, round, tree) {
       ? 'This is your first turn (round ' + round + ').'
       : 'You were woken for round ' + round + '. Your last report was ' + previous.status + ': ' + clip(previous.summary, 500) + '\nRead the posts addressed to you below: resolve every problem a verifier sent you, use the answers to your questions, then re-run your checks.',
     'The message board:\n' + boardFor(m),
-    tree === null ? '' : 'You work in your own isolated git worktree at ' + tree + ' (it is your current directory and holds the whole project). Edit and test only there; your changes are merged back into the main workspace automatically when you finish.',
+    tree === null ? '' : 'You work in your own git worktree at ' + tree + ' on the branch hackdev/swarm/' + task.id + ' (it is your current directory and holds the whole project). Edit and test only there; your changes are merged back into the main workspace automatically when you finish. The worktree stays yours for later rounds, and before each one the other workers\' merged changes are brought into it.',
     'Method: inspect the workspace first, implement production-quality code (input validation, error handling, no placeholders or TODO stubs), write tests for it, then VERIFY it by running it or its tests.',
     BOARD_PROTOCOL,
     BOUNDED_AUTONOMY,
@@ -310,17 +310,52 @@ function continuePrompt(task, round) {
   ].join('\n\n')
 }
 
+/**
+ * The worker's own worktree: created on its first isolated round on the branch hackdev/swarm/<name>, then kept for
+ * every later round, which first brings in what the other workers merged meanwhile. A worker that never got one (a
+ * lone worker, or a workspace that is not a git repository) shares the workspace.
+ */
+async function workerTree(task, isolated, round) {
+  const m = member(task.id)
+  if (typeof m.tree === 'string') {
+    let synced = null
+    try {
+      synced = await host('worktree.sync', { path: m.tree })
+    } catch (error) {
+      synced = { synced: false, conflicts: [], summary: String(error && error.message ? error.message : error) }
+    }
+    if (synced === null || typeof synced !== 'object' || synced.synced !== true) {
+      const conflicts = synced !== null && typeof synced === 'object' ? textList(synced.conflicts).slice(0, 12) : []
+      post('monitor', [task.id], 'problem', 'Your worktree could not take in the other workers\' merged changes' + (conflicts.length > 0 ? ' (conflicts in ' + conflicts.join(', ') + ')' : '') + ': read the main workspace\'s version of those files and keep both intents in your edits.', round)
+    }
+    return m.tree
+  }
+  if (!isolated) return null
+  const path = '.hackdev/worktrees/' + task.id
+  let made = null
+  try {
+    made = await host('worktree.add', { path: path, branch: 'hackdev/swarm/' + task.id })
+  } catch (error) {
+    made = { created: false, reason: String(error && error.message ? error.message : error) }
+  }
+  if (made === null || typeof made !== 'object' || made.created !== true) {
+    log('@' + task.id + ' shares the main workspace: ' + (made !== null && typeof made === 'object' && isText(made.reason) ? made.reason : 'isolation failed'))
+    return null
+  }
+  m.tree = path
+  return path
+}
+
 async function runWorker(task, round, isolated) {
   const m = member(task.id)
   m.state = 'active'
   m.rounds += 1
-  const tree = isolated ? await isolate(task, round) : null
+  const tree = await workerTree(task, isolated, round)
   const options = forRole('builder', { label: '@' + task.id + ' (round ' + round + ')', phase: 'Swarm', schema: swarmWorkerSchema })
   if (tree !== null) options.cwd = tree
-  // In the shared workspace a worker keeps one conversation across rounds: a woken worker continues it and is told
-  // only what is new. A worker in its own worktree gets a new folder each round, so it starts afresh there.
-  const shared = tree === null
-  const continues = shared && round > 1 && typeof m.session === 'string'
+  // A worker keeps one conversation across rounds, in the shared workspace or in its own kept worktree: a woken
+  // worker continues it and is told only what is new. A conversation started in another place is not continued.
+  const continues = round > 1 && typeof m.session === 'string' && m.sessionTree === tree
   const raw = await limit(async function () {
     if (continues) {
       try {
@@ -333,14 +368,15 @@ async function runWorker(task, round, isolated) {
     }
     const prompt = workerPrompt(task, round, tree)
     shownUpTo[task.id] = board.length
-    if (!shared) return agent(prompt, options)
     // A worker that could not continue starts a new conversation under a new name, and later rounds continue that one.
     m.session = 'worker:' + task.id + (round > 1 ? ':' + round : '')
+    m.sessionTree = tree
     return agent(prompt, Object.assign({}, options, { session: m.session }))
   })
 
   let merge = null
-  if (tree !== null) merge = await mergeBack(task, tree)
+  if (tree !== null) merge = await mergeBack(task, tree, true)
+  m.unmerged = merge !== null && !merge.merged
   m.state = 'waiting'
   const before = results[task.id]
   if (raw === null || typeof raw !== 'object') {
@@ -561,6 +597,20 @@ for (;;) {
   round += 1
 }
 for (const m of roster) if (m.kind !== 'coordinator') m.state = 'done'
+// Every worker's changes are in the main workspace now, so its worktree and branch go; one whose last merge did not
+// finish is kept for a person to look at.
+for (const m of roster) {
+  if (typeof m.tree !== 'string') continue
+  if (m.unmerged === true) {
+    post('monitor', ['all'], 'status', 'Kept ' + m.tree + ' (branch hackdev/swarm/' + m.name + '): its last merge did not finish.', round)
+    continue
+  }
+  try {
+    await host('worktree.remove', { path: m.tree })
+  } catch (error) {
+    log('Worktree ' + m.tree + ' could not be removed: ' + String(error && error.message ? error.message : error))
+  }
+}
 
 // ------------------------------------------------------------------ Report
 const finalSchema = {
