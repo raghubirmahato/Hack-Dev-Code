@@ -56,14 +56,18 @@ describe('WindowsOcrWorker', () => {
   it('reuses one process, passes each path as data and answers in order', async () => {
     const { started, start } = fakeStarter((worker, id, path) => {
       // A recognized line that looks like an end marker stays text, because every text line is prefixed.
-      worker.stdout.write(`S 800 600\r\nL 10 20 300 24 text of ${path}\r\nL 500 560 60 20 E 9 ok\r\nE ${id} ok\r\n`)
+      // Each W line is a word of the line printed before it.
+      worker.stdout.write(`S 800 600\r\nL 10 20 300 24 text of ${path}\r\nW 10 20 40 24 text\r\nL 500 560 60 20 E 9 ok\r\nE ${id} ok\r\n`)
     })
     const ocr = new WindowsOcrWorker(start, 5_000, 60_000)
     onTestFinished(() => { ocr.dispose() })
     const tricky = 'C:\\pics\\a b\'; Remove-Item x.png'
     const page = (path: string) => ({
       width: 800, height: 600,
-      lines: [{ x: 10, y: 20, width: 300, height: 24, text: `text of ${path}` }, { x: 500, y: 560, width: 60, height: 20, text: 'E 9 ok' }],
+      lines: [
+        { x: 10, y: 20, width: 300, height: 24, text: `text of ${path}`, words: [{ x: 10, y: 20, width: 40, height: 24, text: 'text' }] },
+        { x: 500, y: 560, width: 60, height: 20, text: 'E 9 ok', words: [] },
+      ],
     })
     expect(await ocr.recognize(tricky)).toEqual(page(tricky))
     expect(await ocr.recognize('C:\\pics\\second.png')).toEqual(page('C:\\pics\\second.png'))
@@ -79,7 +83,7 @@ describe('WindowsOcrWorker', () => {
     const ocr = new WindowsOcrWorker(start, 5_000, 60_000)
     onTestFinished(() => { ocr.dispose() })
     await expect(ocr.recognize('bad.png')).rejects.toThrow('The image format is not supported.')
-    expect(await ocr.recognize('good.png')).toEqual({ width: 10, height: 10, lines: [{ x: 0, y: 0, width: 5, height: 5, text: 'ok' }] })
+    expect(await ocr.recognize('good.png')).toEqual({ width: 10, height: 10, lines: [{ x: 0, y: 0, width: 5, height: 5, text: 'ok', words: [] }] })
     expect(started).toHaveLength(1)
   })
 

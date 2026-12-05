@@ -5,7 +5,7 @@
  */
 import { spawn } from 'node:child_process'
 import type { Readable, Writable } from 'node:stream'
-import { WINDOWS_OCR_SETUP, WINDOWS_OCR_RECOGNIZE, type OcrLine, type OcrPage } from './ocr.ts'
+import { WINDOWS_OCR_SETUP, WINDOWS_OCR_RECOGNIZE, type OcrLine, type OcrPage, type OcrWord } from './ocr.ts'
 
 /** Longest one recognition may take before the worker is replaced. */
 const REQUEST_TIMEOUT_MS = 30_000
@@ -39,6 +39,7 @@ export const WINDOWS_OCR_WORKER_SCRIPT = [
   String.raw`        $x2 = [Math]::Max($x2, $box.X + $box.Width); $y2 = [Math]::Max($y2, $box.Y + $box.Height)`,
   String.raw`      }`,
   String.raw`      [Console]::Out.WriteLine('L ' + [int]$x1 + ' ' + [int]$y1 + ' ' + [int]($x2 - $x1) + ' ' + [int]($y2 - $y1) + ' ' + $line.Text)`,
+  String.raw`      foreach ($word in $line.Words) { $box = $word.BoundingRect; [Console]::Out.WriteLine('W ' + [int]$box.X + ' ' + [int]$box.Y + ' ' + [int]$box.Width + ' ' + [int]$box.Height + ' ' + $word.Text) }`,
   String.raw`    }`,
   String.raw`    [Console]::Out.WriteLine('E ' + $id + ' ok')`,
   String.raw`  } catch {`,
@@ -69,7 +70,7 @@ const startPowerShell: StartWorker = () => spawn('powershell.exe', [
 /** One recognition waiting for its answer. */
 interface Pending {
   readonly id: number
-  readonly lines: OcrLine[]
+  readonly lines: Array<OcrLine & { words: OcrWord[] }>
   width: number
   height: number
   resolve(page: OcrPage): void
@@ -188,8 +189,15 @@ export class WindowsOcrWorker {
       const text = /^L (-?\d+) (-?\d+) (\d+) (\d+) (.*)$/u.exec(line)
       if (text !== null) {
         current.lines.push({
-          x: Number(text[1]), y: Number(text[2]), width: Number(text[3]), height: Number(text[4]), text: text[5] ?? '',
+          x: Number(text[1]), y: Number(text[2]), width: Number(text[3]), height: Number(text[4]), text: text[5] ?? '', words: [],
         })
+        continue
+      }
+      // A word belongs to the line printed just before it.
+      const word = /^W (-?\d+) (-?\d+) (\d+) (\d+) (.*)$/u.exec(line)
+      const owner = current.lines.at(-1)
+      if (word !== null && owner !== undefined) {
+        owner.words.push({ x: Number(word[1]), y: Number(word[2]), width: Number(word[3]), height: Number(word[4]), text: word[5] ?? '' })
         continue
       }
       const end = /^E (\d+) (ok|fail)(?: (.*))?$/u.exec(line)

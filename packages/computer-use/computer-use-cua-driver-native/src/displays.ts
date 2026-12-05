@@ -193,7 +193,21 @@ export interface OcrLine {
   y: number
   width: number
   height: number
+  /** The line's words with their own boxes, in the same desktop pixels, when the OCR engine reports them. */
+  words?: OcrWord[]
 }
+
+/** One recognized word and its box in desktop pixels. */
+export interface OcrWord {
+  text: string
+  x: number
+  y: number
+  width: number
+  height: number
+}
+
+/** Fewest and most words a line may have for {@link formatOcr} to list each word's centre point. */
+const LISTED_WORDS = [2, 8] as const
 
 /** Native helper compiled once per PowerShell session; physical pixels across mixed-DPI monitors. */
 /**
@@ -782,7 +796,8 @@ export function ocrScript(area: CaptureArea, handle?: number): string {
     + String.raw`} finally { Remove-Item -LiteralPath $path -ErrorAction SilentlyContinue }; `
     + String.raw`foreach ($line in $result.Lines) { $l = [double]::MaxValue; $t = [double]::MaxValue; $r = 0.0; $b = 0.0; `
     + String.raw`foreach ($word in $line.Words) { $wr = $word.BoundingRect; $l = [Math]::Min($l, $wr.X); $t = [Math]::Min($t, $wr.Y); $r = [Math]::Max($r, $wr.X + $wr.Width); $b = [Math]::Max($b, $wr.Y + $wr.Height) }; `
-    + String.raw`@([int]($bx + $l / $s), [int]($by + $t / $s), [int](($r - $l) / $s), [int](($b - $t) / $s), ($line.Text -replace '\s+', ' ')) -join [char]9 }`
+    + String.raw`$ws = @($line.Words | ForEach-Object { $wr = $_.BoundingRect; @([int]($bx + $wr.X / $s), [int]($by + $wr.Y / $s), [int]($wr.Width / $s), [int]($wr.Height / $s), ($_.Text -replace '\s+', '')) -join ',' }) -join [char]31; `
+    + String.raw`@([int]($bx + $l / $s), [int]($by + $t / $s), [int](($r - $l) / $s), [int](($b - $t) / $s), (($line.Text -replace '\s+', ' ') + [char]30 + $ws)) -join [char]9 }`
 }
 
 /** The last non-empty line of script output. */
@@ -814,8 +829,21 @@ export function windowCapture(handle: number): string {
     + String.raw`if ($flat) { $bmp.Dispose(); 'BLANK'; return }; `
 }
 
+/** Words after the line text: `x,y,width,height,text` records split by U+001F. */
+function parseOcrWords(field: string): OcrWord[] {
+  const words: OcrWord[] = []
+  for (const record of field.split('\u001f')) {
+    const [x, y, width, height, ...rest] = record.split(',')
+    const text = rest.join(',').trim()
+    const numbers = [x, y, width, height].map(Number)
+    if (text.length === 0 || numbers.some(value => !Number.isFinite(value))) continue
+    words.push({ text, x: numbers[0] ?? 0, y: numbers[1] ?? 0, width: numbers[2] ?? 0, height: numbers[3] ?? 0 })
+  }
+  return words
+}
+
 /**
- * Parse tab-separated OCR lines: x, y, width, height, text.
+ * Parse tab-separated OCR lines: x, y, width, height, text, and optionally the line's word boxes after a U+001E.
  * @param out - script output.
  * @returns the lines with text.
  */
@@ -823,11 +851,16 @@ export function parseOcrLines(out: string): OcrLine[] {
   const lines: OcrLine[] = []
   for (const row of out.split(/\r?\n/u)) {
     const [x, y, width, height, ...rest] = row.split('\t')
-    const text = rest.join(' ').trim()
+    const [rawText = '', wordField] = rest.join(' ').split('\u001e')
+    const text = rawText.trim()
     if (text.length === 0 || x === undefined || y === undefined || width === undefined || height === undefined) continue
     const numbers = [x, y, width, height].map(Number)
     if (numbers.some(value => !Number.isFinite(value))) continue
-    lines.push({ text, x: numbers[0] ?? 0, y: numbers[1] ?? 0, width: numbers[2] ?? 0, height: numbers[3] ?? 0 })
+    const words = wordField === undefined ? [] : parseOcrWords(wordField)
+    lines.push({
+      text, x: numbers[0] ?? 0, y: numbers[1] ?? 0, width: numbers[2] ?? 0, height: numbers[3] ?? 0,
+      ...words.length > 0 ? { words } : {},
+    })
   }
   return lines
 }
@@ -840,7 +873,7 @@ export function parseOcrLines(out: string): OcrLine[] {
  * @returns the recognized lines in reading order.
  */
 export function parseTesseractTsv(tsv: string, originX: number, originY: number): OcrLine[] {
-  const lines = new Map<string, { words: string[]; left: number; top: number; right: number; bottom: number }>()
+  const lines = new Map<string, { words: string[]; boxes: OcrWord[]; left: number; top: number; right: number; bottom: number }>()
   for (const row of tsv.split(/\r?\n/u).slice(1)) {
     const cells = row.split('\t')
     if (cells.length < 12 || cells[0] !== '5') continue
@@ -850,9 +883,11 @@ export function parseTesseractTsv(tsv: string, originX: number, originY: number)
     if (left === undefined || top === undefined || width === undefined || height === undefined) continue
     const key = cells.slice(1, 5).join('.')
     const line = lines.get(key)
-    if (line === undefined) lines.set(key, { words: [text], left, top, right: left + width, bottom: top + height })
+    const box: OcrWord = { text, x: originX + left, y: originY + top, width, height }
+    if (line === undefined) lines.set(key, { words: [text], boxes: [box], left, top, right: left + width, bottom: top + height })
     else {
       line.words.push(text)
+      line.boxes.push(box)
       line.left = Math.min(line.left, left)
       line.top = Math.min(line.top, top)
       line.right = Math.max(line.right, left + width)
@@ -861,6 +896,7 @@ export function parseTesseractTsv(tsv: string, originX: number, originY: number)
   }
   return [...lines.values()].map(line => ({
     text: line.words.join(' '), x: originX + line.left, y: originY + line.top, width: line.right - line.left, height: line.bottom - line.top,
+    words: line.boxes,
   }))
 }
 
@@ -2185,8 +2221,15 @@ export async function waitForText(
   }
 }
 
+/** The centre of a box, as `@(x,y)`. */
+function centre(box: { x: number; y: number; width: number; height: number }): string {
+  return `@(${String(Math.round(box.x + box.width / 2))},${String(Math.round(box.y + box.height / 2))})`
+}
+
 /**
- * Recognized text as numbered lines with the centre point of each, ready for a click, bounded in size.
+ * Recognized text as numbered lines with the centre point of each, ready for a click, bounded in size. A short line
+ * of two to eight words, such as a menu bar or a row of buttons, also lists each word's centre, so one word of it can
+ * be clicked.
  * @param lines - recognized lines.
  * @returns the text for the model.
  */
@@ -2194,7 +2237,10 @@ export function formatOcr(lines: readonly OcrLine[]): string {
   const out: string[] = []
   let size = 0
   for (const [index, line] of lines.entries()) {
-    const row = `[${String(index + 1)}] "${line.text.length > 200 ? `${line.text.slice(0, 200)}...` : line.text}" @(${String(Math.round(line.x + line.width / 2))},${String(Math.round(line.y + line.height / 2))})`
+    const words = line.words !== undefined && line.words.length >= LISTED_WORDS[0] && line.words.length <= LISTED_WORDS[1]
+      ? ` words: ${line.words.map(word => `${word.text}${centre(word)}`).join(' ')}`
+      : ''
+    const row = `[${String(index + 1)}] "${line.text.length > 200 ? `${line.text.slice(0, 200)}...` : line.text}" ${centre(line)}${words}`
     if (out.length >= 250 || size + row.length > 9000) {
       out.push(`... ${String(lines.length - index)} more lines; capture a smaller area to read them`)
       break
@@ -2206,7 +2252,8 @@ export function formatOcr(lines: readonly OcrLine[]): string {
 }
 
 /**
- * The recognized line that best matches a label: the exact text first, then the shortest line containing it.
+ * The recognized line that best matches a label: the exact text first, then a word that is the whole label (its own
+ * box, as a one-word line), then the shortest line containing it.
  * @param lines - recognized lines.
  * @param label - the visible text to find.
  * @returns the line, or undefined.
@@ -2215,7 +2262,10 @@ export function findOcrLine(lines: readonly OcrLine[], label: string): OcrLine |
   const squash = (value: string): string => value.replace(/\s+/gu, ' ').trim().toLowerCase()
   const needle = squash(label)
   if (needle.length === 0) return undefined
+  // A word that is the whole label, such as "Edit" in a menu bar read as one line, is found by its own box.
+  const word = lines.flatMap(line => line.words ?? []).find(candidate => squash(candidate.text) === needle)
   return lines.find(line => squash(line.text) === needle)
+    ?? (word === undefined ? undefined : { ...word })
     ?? lines.filter(line => squash(line.text).includes(needle)).toSorted((a, b) => a.text.length - b.text.length)[0]
 }
 

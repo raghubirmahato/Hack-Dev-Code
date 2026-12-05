@@ -33,7 +33,9 @@ describe('recognizeText', () => {
     const seen: string[] = []
     const run: RunProgram = (file, args) => { seen.push([file, ...args].join(' ')); return Promise.resolve(DIALOG_TSV) }
     expect(await recognizeText('/tmp/a.png', undefined, 'linux', run)).toBe(
-      '900x600 px; each line with the part of the image it is in:\n[top-left] Save changes?\n[bottom-right] Yes No',
+      '900x600 px; each line with the part of the image it is in and its centre (x, y) in pixels:\n'
+        + '[top-left @(105,35)] Save changes? (words: Save@(60,35) changes?@(150,35))\n'
+        + '[bottom-right @(785,555)] Yes No (words: Yes@(740,555) No@(830,555))',
     )
     expect(seen).toEqual(['tesseract /tmp/a.png - tsv'])
     const missing: RunProgram = () => Promise.reject(Object.assign(new Error('spawn tesseract ENOENT'), { code: 'ENOENT' }))
@@ -67,16 +69,33 @@ describe('formatPage', () => {
     expect(formatPage({
       width: 300, height: 300,
       lines: [line('Title', 120, 10), line('Body', 120, 140), line('Menu', 10, 140), line('  ', 0, 0), line('OK', 230, 270)],
-    })).toBe('300x300 px; each line with the part of the image it is in:\n[top] Title\n[centre] Body\n[left] Menu\n[bottom-right] OK')
+    })).toBe('300x300 px; each line with the part of the image it is in and its centre (x, y) in pixels:\n'
+      + '[top @(150,20)] Title\n[centre @(150,150)] Body\n[left @(40,150)] Menu\n[bottom-right @(260,280)] OK')
     expect(formatPage({ width: 300, height: 300, lines: [] })).toBe('')
+  })
+
+  it('lists word centres only for lines of two to eight words', () => {
+    const words = (count: number) => Array.from({ length: count }, (_, index) => ({ text: `w${String(index)}`, x: index * 10, y: 0, width: 8, height: 10 }))
+    const line = (count: number) => ({ text: words(count).map(word => word.text).join(' '), x: 0, y: 0, width: count * 10, height: 10, words: words(count) })
+    const page = (count: number) => formatPage({ width: 200, height: 200, lines: [line(count)] })
+    expect(page(1)).not.toContain('words:')
+    expect(page(2)).toContain('(words: w0@(4,5) w1@(14,5))')
+    expect(page(8)).toContain('w7@(74,5))')
+    expect(page(9)).not.toContain('words:')
   })
 
   it('groups tesseract words into lines whose box covers their words', () => {
     expect(parseTesseractTsv(DIALOG_TSV)).toEqual({
       width: 900, height: 600,
       lines: [
-        { text: 'Save changes?', x: 20, y: 20, width: 170, height: 30 },
-        { text: 'Yes No', x: 700, y: 540, width: 170, height: 30 },
+        {
+          text: 'Save changes?', x: 20, y: 20, width: 170, height: 30,
+          words: [{ text: 'Save', x: 20, y: 20, width: 80, height: 30 }, { text: 'changes?', x: 110, y: 20, width: 80, height: 30 }],
+        },
+        {
+          text: 'Yes No', x: 700, y: 540, width: 170, height: 30,
+          words: [{ text: 'Yes', x: 700, y: 540, width: 80, height: 30 }, { text: 'No', x: 790, y: 540, width: 80, height: 30 }],
+        },
       ],
     })
   })

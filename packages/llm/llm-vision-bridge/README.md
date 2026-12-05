@@ -131,18 +131,18 @@ Descriptions are kept per attachment, so later requests of a conversation repeat
 
 #### What the model sees
 
-When no vision route works, the block holds the image's text read on this computer, labelled so the model knows only the words and roughly where they are are known: the image size, then each line with the part of the image it is in (a three-by-three grid: `top-left`, `top`, `top-right`, `left`, `centre`, `right`, `bottom-left`, `bottom`, `bottom-right`). The positions come from the reused Windows OCR process and from tesseract's TSV output. When OCR finds no text the model is told so; with no OCR either it sees the existing placeholder, `[image omitted because this model accepts text only; attachment sha256:1a2b3c4d]`.
+When no vision route works, the block holds the image's text read on this computer, labelled so the model knows only the words and roughly where they are are known: the image size, then each line with the part of the image it is in (a three-by-three grid: `top-left`, `top`, `top-right`, `left`, `centre`, `right`, `bottom-left`, `bottom`, `bottom-right`) and its centre point in image pixels. A line of two to eight words, such as a menu bar or a row of buttons, also lists each word's centre; longer lines do not, to keep the block short. The boxes come from the reused Windows OCR process, which reports every word, and from tesseract's TSV output. When OCR finds no text the model is told so; with no OCR either it sees the existing placeholder, `[image omitted because this model accepts text only; attachment sha256:1a2b3c4d]`.
 
 ##### OCR text
 
 ```markdown
 [image sha256:1a2b3c4d, 1280x800, described for this text-only model]
 No vision model could describe this image, so its text was read on this computer with OCR. Only the text and roughly where it is are known, not the pictures or colours:
-1280x800 px; each line with the part of the image it is in:
-[top-left] Save changes to report.docx?
-[centre] Your changes will be lost if you do not save them.
-[bottom-right] Save
-[bottom-right] Cancel
+1280x800 px; each line with the part of the image it is in and its centre (x, y) in pixels:
+[top-left @(214,96)] Save changes to report.docx? (words: Save@(66,96) changes@(140,96) to@(196,96) report.docx?@(290,96))
+[centre @(640,400)] Your changes will be lost if you do not save them.
+[bottom-right @(1046,742)] Save
+[bottom-right @(1170,742)] Cancel
 [end of image description]
 ```
 

@@ -62,7 +62,21 @@ export interface OcrLine {
   readonly y: number
   readonly width: number
   readonly height: number
+  /** The line's words with their own boxes, when the OCR engine reports them. */
+  readonly words?: readonly OcrWord[]
 }
+
+/** One recognized word and its box in image pixels. */
+export interface OcrWord {
+  readonly text: string
+  readonly x: number
+  readonly y: number
+  readonly width: number
+  readonly height: number
+}
+
+/** Fewest and most words a line may have for {@link formatPage} to list each word's centre point. */
+const LISTED_WORDS = [2, 8] as const
 
 /** What OCR found in one image: its size and its lines in reading order. */
 export interface OcrPage {
@@ -83,9 +97,15 @@ function region(line: OcrLine, page: OcrPage): string {
   return row === '' && column === '' ? 'centre' : [row, column].filter(part => part !== '').join('-')
 }
 
+/** The centre of a box, as `@(x,y)`. */
+function centre(box: { readonly x: number; readonly y: number; readonly width: number; readonly height: number }): string {
+  return `@(${String(Math.round(box.x + box.width / 2))},${String(Math.round(box.y + box.height / 2))})`
+}
+
 /**
- * Render a recognized page for the model: the image size, then each line with the part of the image it is in, so a
- * text-only model can tell a title from a button in a corner.
+ * Render a recognized page for the model: the image size, then each line with the part of the image it is in and its
+ * centre point in pixels, so a text-only model can tell a title from a button in a corner and say where it is. A short
+ * line of two to eight words, such as a menu bar, also lists each word's centre.
  * @param page - what OCR found.
  * @returns the text, empty when no line has text.
  */
@@ -94,8 +114,13 @@ export function formatPage(page: OcrPage): string {
     .map(line => ({ ...line, text: line.text.replace(/\s+/gu, ' ').trim() }))
     .filter(line => line.text !== '')
   if (lines.length === 0) return ''
-  const body = lines.map(line => `[${region(line, page)}] ${line.text}`).join('\n')
-  return `${String(page.width)}x${String(page.height)} px; each line with the part of the image it is in:\n${body}`
+  const body = lines.map((line) => {
+    const words = line.words !== undefined && line.words.length >= LISTED_WORDS[0] && line.words.length <= LISTED_WORDS[1]
+      ? ` (words: ${line.words.map(word => `${word.text}${centre(word)}`).join(' ')})`
+      : ''
+    return `[${region(line, page)} ${centre(line)}] ${line.text}${words}`
+  }).join('\n')
+  return `${String(page.width)}x${String(page.height)} px; each line with the part of the image it is in and its centre (x, y) in pixels:\n${body}`
 }
 
 /**
@@ -107,7 +132,7 @@ export function formatPage(page: OcrPage): string {
 export function parseTesseractTsv(tsv: string): OcrPage {
   let width = 0
   let height = 0
-  const lines = new Map<string, { words: string[]; x1: number; y1: number; x2: number; y2: number }>()
+  const lines = new Map<string, { words: string[]; boxes: OcrWord[]; x1: number; y1: number; x2: number; y2: number }>()
   for (const row of tsv.split(/\r?\n/u).slice(1)) {
     const cells = row.split('\t')
     if (cells.length < 12) continue
@@ -124,11 +149,13 @@ export function parseTesseractTsv(tsv: string): OcrPage {
     if (level !== '5' || text === '') continue
     const key = `${String(block)}.${String(paragraph)}.${String(line)}`
     const entry = lines.get(key)
+    const box: OcrWord = { text, x, y, width: boxWidth, height: boxHeight }
     if (entry === undefined) {
-      lines.set(key, { words: [text], x1: x, y1: y, x2: x + boxWidth, y2: y + boxHeight })
+      lines.set(key, { words: [text], boxes: [box], x1: x, y1: y, x2: x + boxWidth, y2: y + boxHeight })
       continue
     }
     entry.words.push(text)
+    entry.boxes.push(box)
     entry.x1 = Math.min(entry.x1, x)
     entry.y1 = Math.min(entry.y1, y)
     entry.x2 = Math.max(entry.x2, x + boxWidth)
@@ -137,7 +164,7 @@ export function parseTesseractTsv(tsv: string): OcrPage {
   return {
     width, height,
     lines: [...lines.values()].map(entry => ({
-      text: entry.words.join(' '), x: entry.x1, y: entry.y1, width: entry.x2 - entry.x1, height: entry.y2 - entry.y1,
+      text: entry.words.join(' '), x: entry.x1, y: entry.y1, width: entry.x2 - entry.x1, height: entry.y2 - entry.y1, words: entry.boxes,
     })),
   }
 }

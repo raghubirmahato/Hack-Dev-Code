@@ -280,8 +280,37 @@ describe('reading the screen', () => {
     expect(formatOcr(many)).toContain('... 50 more lines')
   })
 
+  it('lists the words of a short line and finds one word of it by its own box', () => {
+    const menu = {
+      text: 'File Edit View', x: 0, y: 0, width: 120, height: 20,
+      words: [
+        { text: 'File', x: 0, y: 0, width: 30, height: 20 },
+        { text: 'Edit', x: 45, y: 0, width: 30, height: 20 },
+        { text: 'View', x: 90, y: 0, width: 30, height: 20 },
+      ],
+    }
+    const sentence = {
+      text: 'one two three four five six seven eight nine', x: 0, y: 40, width: 400, height: 20,
+      words: 'one two three four five six seven eight nine'.split(' ').map((text, index) => ({ text, x: index * 44, y: 40, width: 40, height: 20 })),
+    }
+    expect(formatOcr([menu, sentence])).toBe(
+      '[1] "File Edit View" @(60,10) words: File@(15,10) Edit@(60,10) View@(105,10)\n'
+      + '[2] "one two three four five six seven eight nine" @(200,50)',
+    )
+    expect(findOcrLine([menu, sentence], 'edit')).toEqual({ text: 'Edit', x: 45, y: 0, width: 30, height: 20 })
+    // A whole line that matches still wins over a word.
+    expect(findOcrLine([{ text: 'Edit', x: 300, y: 300, width: 10, height: 10 }, menu], 'Edit')?.x).toBe(300)
+    // A part of a word is not a word match; the line containing it is.
+    expect(findOcrLine([menu], 'Edi')?.text).toBe('File Edit View')
+  })
+
   it('parses Windows OCR output and tesseract TSV into desktop lines', () => {
     expect(parseOcrLines('10\t20\t30\t8\tHello world\nbad line\n1\t2\t3\t4\t\n')).toEqual([{ text: 'Hello world', x: 10, y: 20, width: 30, height: 8 }])
+    // Windows OCR appends each word's box after U+001E, records split by U+001F; a broken record is skipped.
+    expect(parseOcrLines('10\t20\t60\t8\tHello world\u001e10,20,25,8,Hello\u001f40,20,30,8,world\u001fx,1,2,3,bad')).toEqual([{
+      text: 'Hello world', x: 10, y: 20, width: 60, height: 8,
+      words: [{ text: 'Hello', x: 10, y: 20, width: 25, height: 8 }, { text: 'world', x: 40, y: 20, width: 30, height: 8 }],
+    }])
     const tsv = [
       'level\tpage_num\tblock_num\tpar_num\tline_num\tword_num\tleft\ttop\twidth\theight\tconf\ttext',
       '5\t1\t1\t1\t1\t1\t10\t5\t30\t12\t96\tSave',
@@ -290,8 +319,11 @@ describe('reading the screen', () => {
       '4\t1\t1\t1\t2\t0\t10\t30\t40\t12\t-1\t',
     ].join('\n')
     expect(parseTesseractTsv(tsv, 100, 200)).toEqual([
-      { text: 'Save file', x: 110, y: 205, width: 55, height: 12 },
-      { text: 'Cancel', x: 110, y: 230, width: 40, height: 12 },
+      {
+        text: 'Save file', x: 110, y: 205, width: 55, height: 12,
+        words: [{ text: 'Save', x: 110, y: 205, width: 30, height: 12 }, { text: 'file', x: 145, y: 206, width: 20, height: 11 }],
+      },
+      { text: 'Cancel', x: 110, y: 230, width: 40, height: 12, words: [{ text: 'Cancel', x: 110, y: 230, width: 40, height: 12 }] },
     ])
   })
 
