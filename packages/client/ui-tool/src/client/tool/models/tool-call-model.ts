@@ -128,6 +128,9 @@ const TOOL_TITLE_KEYS: Record<string, ToolTitleKey> = {
   team_task_update: 'tool.title.updateTeamTask',
   team_task_list: 'tool.title.listTeamTasks',
   wait_agent: 'tool.title.waitAgent',
+  board_wait: 'tool.title.waitBoard',
+  fork_agent: 'tool.title.forkAgent',
+  select_agent_model: 'tool.title.selectAgentModel',
 }
 
 /**

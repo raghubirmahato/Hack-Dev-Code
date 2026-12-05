@@ -185,6 +185,7 @@ describe('dsh-subagent-fork-in-process', () => {
   it('advertises every start-time capability', async () => {
     const { ctx } = await setup([])
     expect(ctx.subagents.getProvider('fork')!.capabilities).toEqual({
+      forkSource: true,
       agentOptions: true,
       agentPreset: false,
       outputSchema: true,

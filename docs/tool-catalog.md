@@ -46,8 +46,8 @@ This table connects model-visible tool names to the plugin package and service s
 | `@hackdevcode/dsh-tool-session-list` | `list_session`, `list_workspace` | `ctx.tools`, `ctx.sessions`, `ctx.sessionQuery`, `ctx.workspaceRegistry`, `ctx.sessionProjections` | `tool/call`, `tool/result` | - | Opt-in access to all Workspace and Session list metadata in the mounted runtime. Cold titles and activity use the optional projection cache; absent values become null titles and creation-time recency. No Agent is activated. |
 | `@hackdevcode/dsh-tool-session-query` | `session_event_read`, `session_event_search`, `session_event_trace`, `session_search`, `session_trace` | `ctx.tools`, `ctx.systemPrompt`, `ctx.sessionQuery`, `ctx.agents`, `a calling Agent for workspace authority` | `tool/call`, `tool/result` | - | The five read-only tools hide provider cursors and authorize every result from the immutable calling agent session. The package is opt-in; compositions that need enforced deadlines or bounded inline output also mount the generic timeout or spill policies. |
 | `@hackdevcode/dsh-experimental-tool-subagent-oar` | `subagent_oar` | `ctx.tools`, `ctx.subagents` | `tool/call`, `tool/result`, `parent subagent catalog and completion notices` | - | The subagent_oar tool selects among configured aliases for external providers. This catalog shows Codex and Claude Code aliases; each deployment chooses its providers. Native model and permission settings belong to the selected provider configuration. |
-| `@hackdevcode/dsh-tool-subagent` | `list_subagent_models`, `subagent` | `ctx.tools`, `ctx.subagents`, `ctx.systemPrompt`, `ctx.sessionProjections`, `ctx.llm for model discovery and selected-route validation` | `tool/call`, `tool/result`, `child session events through the chosen provider` | `subagent`, `subagent_fork` | The load-time `toolName` selects the delegation name (default `subagent`); `modelSelection` adds optional route fields. `modelDiscovery` defaults off and registers shared discovery on one instance per scope. Web and Desktop presets enable spawn discovery and route fields and leave `subagent_fork` route fields disabled. The Host settings service records authorization for each new top-level Session; child Sessions inherit it. Without a recorded policy, discovery and explicit selection permit only the current parent route. Every delegation returns the child's name promptly; local children accept follow-ups, while external backends report their single execution automatically. |
-| `@hackdevcode/dsh-tool-subagent-control` | `interrupt_agent`, `list_agents`, `send_message`, `team_board`, `wait_agent` | `ctx.tools`, `ctx.subagents`, `ctx.agents` | `tool/call`, `tool/result`, `child session events through ctx.subagents` | - | The shared control tools discover and contact agents in the subagent tree, interrupt owned descendants, and wait for input in the caller’s inbox. Provider-bound `tool-subagent` instances supply delegation tools. |
+| `@hackdevcode/dsh-tool-subagent` | `list_subagent_models`, `select_agent_model`, `subagent` | `ctx.tools`, `ctx.subagents`, `ctx.systemPrompt`, `ctx.sessionProjections`, `ctx.llm for model discovery and selected-route validation` | `tool/call`, `tool/result`, `child session events through the chosen provider` | `subagent`, `subagent_fork` | The load-time `toolName` selects the delegation name (default `subagent`); `modelSelection` adds optional route fields. `modelDiscovery` defaults off and registers shared discovery on one instance per scope; on an instance that also has `modelSelection` it adds `select_agent_model`, which chooses the model a subagent below the caller uses from its next step. Web and Desktop presets enable spawn discovery and route fields and leave `subagent_fork` route fields disabled. The Host settings service records authorization for each new top-level Session; child Sessions inherit it. Without a recorded policy, discovery and explicit selection permit only the current parent route. Every delegation returns the child's name promptly; local children accept follow-ups, while external backends report their single execution automatically. |
+| `@hackdevcode/dsh-tool-subagent-control` | `board_wait`, `fork_agent`, `interrupt_agent`, `list_agents`, `send_message`, `team_board`, `wait_agent` | `ctx.tools`, `ctx.subagents`, `ctx.agents` | `tool/call`, `tool/result`, `child session events through ctx.subagents` | - | The shared control tools discover and contact agents in the subagent tree, interrupt owned descendants, wait for input in the caller’s inbox, wait on the team board without spending tokens (`board_wait`), and start a child from another member’s finished conversation (`fork_agent`, while the fork provider is present). Provider-bound `tool-subagent` instances supply delegation tools. |
 | `@hackdevcode/dsh-tool-jobs` | `job_kill`, `job_list`, `job_output` | `ctx.tools`, `ctx.jobs`, `ctx.systemPrompt` | `tool/call`, `tool/result`, `user/message via agent.inject() for background completion notices` | - | The kind-agnostic background-job controller: background bash commands and PTY sends are read, listed, and killed through the same three tools. Loading the plugin attaches the controller that arms producers' `ctx.jobs.start()`. |
 | `@hackdevcode/dsh-tool-agent-team` | `team_task_create`, `team_task_get`, `team_task_list`, `team_task_update` | `ctx.tools`, `ctx.systemPrompt`, `ctx.agentTeams`, `ctx.subagents`, `an exact live Team member Agent` | `tool/call`, `team/task`, `tool/result` | - | Four task-board tools share the subagent tree’s root Session. Enabling Team mode on the root Session adds task-board guidance alongside standard subagent delegation and control tools. Standard subagent controls provide required identity independently of Team mode; their result report instruction appears only while Team mode is off. |
 | `@hackdevcode/dsh-tool-todo` | `todo_write` | `ctx.tools`, `owning Agent session` | `tool/call`, `todo/write`, `tool/result` | - | todo_write is session-owned state; UIs render the latest todo/write event as a checklist. `allowParallelInProgress` is required with no default, so the catalog states its choice: `true`, whose description invites several `in_progress` items. A deployment choosing `false` receives the same tool with a description asking for exactly one active task. |
@@ -2717,6 +2717,41 @@ Inspect the routes available for explicit subagent model selection. No arguments
 
 Source: [`packages/subagent/tool-subagent/src/list-models.ts`](../packages/subagent/tool-subagent/src/list-models.ts)
 
+### `select_agent_model`
+
+Choose the model a subagent that you started uses from its next step, for example a stronger one for a hard part or a faster one for routine work. `agent` is its name from list_agents; `provider` and `model` must be a route list_subagent_models shows. The agent keeps the step it is on; the choice applies to the next one. Omit `reasoning_effort` for the model's default.
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "agent": {
+      "type": "string",
+      "description": "The name of an agent below you in the subagent tree, as shown by list_agents."
+    },
+    "provider": {
+      "type": "string",
+      "description": "Provider id from list_subagent_models."
+    },
+    "model": {
+      "type": "string",
+      "description": "Exact model id of that provider."
+    },
+    "reasoning_effort": {
+      "type": "string",
+      "description": "A reasoning effort that model advertises; omitted selects its default."
+    }
+  },
+  "required": [
+    "agent",
+    "provider",
+    "model"
+  ]
+}
+```
+
+Source: [`packages/subagent/tool-subagent/src/select-model.ts`](../packages/subagent/tool-subagent/src/select-model.ts)
+
 ### `subagent`
 
 Delegate a self-contained task to a subagent (a separate agent that works in its own context) to offload focused, independent work — research, a scoped implementation, an analysis — so it does not consume this conversation's context. The subagent returns its result, not its intermediate steps. This tool starts an independently managed subagent and immediately returns its name. If you are still online when it finishes, the runtime automatically delivers its completion notice. The notice includes the final answer unless the child sent you a message just before finishing. Use `send_message` to steer it while running or continue its conversation after it finishes.
@@ -2736,6 +2771,18 @@ Delegate a self-contained task to a subagent (a separate agent that works in its
     "prompt": {
       "type": "string",
       "description": "The complete, self-contained task for the subagent. It does not share this conversation's context, so include everything it needs."
+    },
+    "provider": {
+      "type": "string",
+      "description": "LLM provider id for the subagent. Set it with `model` only when the task requires a specific model. Use a provider id listed by `list_subagent_models`."
+    },
+    "model": {
+      "type": "string",
+      "description": "Model id within that provider; requires `provider`."
+    },
+    "reasoning_effort": {
+      "type": "string",
+      "description": "Reasoning effort id; requires `provider` and `model`. Omit to use that model's default effort."
     }
   },
   "required": [
@@ -2747,11 +2794,64 @@ Delegate a self-contained task to a subagent (a separate agent that works in its
 
 Source: [`packages/subagent/tool-subagent/src/index.ts`](../packages/subagent/tool-subagent/src/index.ts)
 
-The load-time `toolName` selects the delegation name (default `subagent`); `modelSelection` adds optional route fields. `modelDiscovery` defaults off and registers shared discovery on one instance per scope. Web and Desktop presets enable spawn discovery and route fields and leave `subagent_fork` route fields disabled. The Host settings service records authorization for each new top-level Session; child Sessions inherit it. Without a recorded policy, discovery and explicit selection permit only the current parent route. Every delegation returns the child's name promptly; local children accept follow-ups, while external backends report their single execution automatically.
+The load-time `toolName` selects the delegation name (default `subagent`); `modelSelection` adds optional route fields. `modelDiscovery` defaults off and registers shared discovery on one instance per scope; on an instance that also has `modelSelection` it adds `select_agent_model`, which chooses the model a subagent below the caller uses from its next step. Web and Desktop presets enable spawn discovery and route fields and leave `subagent_fork` route fields disabled. The Host settings service records authorization for each new top-level Session; child Sessions inherit it. Without a recorded policy, discovery and explicit selection permit only the current parent route. Every delegation returns the child's name promptly; local children accept follow-ups, while external backends report their single execution automatically.
 
 <a id="hackdevcodedsh-tool-subagent-control"></a>
 
 ## `@hackdevcode/dsh-tool-subagent-control`
+
+### `board_wait`
+
+Wait, without spending any tokens, until the team board has something for you: a post addressed to you or to everyone, or a ready task you can start. Returns at once when something is already waiting. Use it when your work is done or blocked and you only need to hear from the others; do not poll with team_board read. Also ends when other input reaches you, which is delivered at your next step, or when the time is up.
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "timeout_ms": {
+      "type": "integer",
+      "description": "How long to wait in milliseconds, from 10000 through 3600000. Defaults to 120000."
+    }
+  }
+}
+```
+
+Source: [`packages/subagent/tool-subagent-control/src/board-wait.ts`](../packages/subagent/tool-subagent-control/src/board-wait.ts)
+
+### `fork_agent`
+
+Start a new agent that begins with the conversation of another member of your subagent tree, up to its last finished turn, and then gets your prompt. Use it to give a second agent everything a teammate already read and decided, without repeating it. The member keeps running; its current turn is not part of the copy. The new agent is yours: you are told when it finishes. The member must be live and have finished a turn; list_agents shows the names.
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "agent": {
+      "type": "string",
+      "description": "The name of the member whose conversation to start from, as shown by list_agents."
+    },
+    "prompt": {
+      "type": "string",
+      "description": "What the new agent should do. It already has the member's conversation, so say only what is new."
+    },
+    "description": {
+      "type": "string",
+      "description": "A short label for the new agent."
+    },
+    "name": {
+      "type": "string",
+      "description": "Optional name for the new agent: lower-case letters, digits or hyphens, starting with a letter."
+    }
+  },
+  "required": [
+    "agent",
+    "prompt",
+    "description"
+  ]
+}
+```
+
+Source: [`packages/subagent/tool-subagent-control/src/fork-agent.ts`](../packages/subagent/tool-subagent-control/src/fork-agent.ts)
 
 ### `interrupt_agent`
 
@@ -2888,7 +2988,7 @@ Wait for input at your next step, including agent messages, completion notificat
 
 Source: [`packages/subagent/tool-subagent-control/src/wait-agent.ts`](../packages/subagent/tool-subagent-control/src/wait-agent.ts)
 
-The shared control tools discover and contact agents in the subagent tree, interrupt owned descendants, and wait for input in the caller’s inbox. Provider-bound `tool-subagent` instances supply delegation tools.
+The shared control tools discover and contact agents in the subagent tree, interrupt owned descendants, wait for input in the caller’s inbox, wait on the team board without spending tokens (`board_wait`), and start a child from another member’s finished conversation (`fork_agent`, while the fork provider is present). Provider-bound `tool-subagent` instances supply delegation tools.
 
 <a id="hackdevcodedsh-tool-jobs"></a>
 

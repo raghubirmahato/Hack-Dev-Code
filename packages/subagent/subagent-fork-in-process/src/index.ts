@@ -53,12 +53,13 @@ function completedTurnPrefix(parent: Agent): SessionEvent[] {
 }
 
 /**
- * The fork provider. Supports `depthLimit` and `outputSchema` (via the shared
+ * The fork provider. Supports `forkSource` (a child seeded from another live tree member), `depthLimit` and `outputSchema` (via the shared
  * in-process structured runtime), `agentOptions` (merged over the parent
  * route). The child inherits its parent's preset composition.
  */
 class ForkInProcessProvider implements SubagentProvider {
   readonly capabilities: SubagentCapabilities = {
+    forkSource: true,
     agentOptions: true,
     agentPreset: false,
     outputSchema: true,
@@ -73,7 +74,8 @@ class ForkInProcessProvider implements SubagentProvider {
     // The fork prefix is captured ONCE, at creation: it becomes part of the
     // child's own durable transcript, so a later cold resume replays that
     // prefix instead of re-forking the parent's newer history.
-    const seed = completedTurnPrefix(request.parent)
+    // The child is the parent's, but it may start from the history of another member of the parent's tree.
+    const seed = completedTurnPrefix(request.forkSource ?? request.parent)
     return Promise.resolve(seed.length > 0 ? { seed } : {})
   }
 }

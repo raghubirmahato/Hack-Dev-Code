@@ -675,6 +675,7 @@ const TOOL_PACKAGES: ToolPackage[] = [
     dir: 'tool-subagent',
     source: {
       list_subagent_models: 'packages/subagent/tool-subagent/src/list-models.ts',
+      select_agent_model: 'packages/subagent/tool-subagent/src/select-model.ts',
       subagent: 'packages/subagent/tool-subagent/src/index.ts',
     },
     requires: ['ctx.tools', 'ctx.subagents', 'ctx.systemPrompt', 'ctx.sessionProjections', 'ctx.llm for model discovery and selected-route validation'],
@@ -684,15 +685,17 @@ const TOOL_PACKAGES: ToolPackage[] = [
       await ctx.plugin(SubagentRuntime)
       await ctx.plugin(LlmRuntime)
       registerCatalogSubagentProvider(ctx, 'mock')
-      await ctx.plugin(ToolSubagent, { provider: 'mock', modelDiscovery: true })
+      await ctx.plugin(ToolSubagent, { provider: 'mock', modelDiscovery: true, modelSelection: true })
     },
     note:
-      'The load-time `toolName` selects the delegation name (default `subagent`); `modelSelection` adds optional route fields. `modelDiscovery` defaults off and registers shared discovery on one instance per scope. Web and Desktop presets enable spawn discovery and route fields and leave `subagent_fork` route fields disabled. The Host settings service records authorization for each new top-level Session; child Sessions inherit it. Without a recorded policy, discovery and explicit selection permit only the current parent route. Every delegation returns the child\'s name promptly; local children accept follow-ups, while external backends report their single execution automatically.',
+      'The load-time `toolName` selects the delegation name (default `subagent`); `modelSelection` adds optional route fields. `modelDiscovery` defaults off and registers shared discovery on one instance per scope; on an instance that also has `modelSelection` it adds `select_agent_model`, which chooses the model a subagent below the caller uses from its next step. Web and Desktop presets enable spawn discovery and route fields and leave `subagent_fork` route fields disabled. The Host settings service records authorization for each new top-level Session; child Sessions inherit it. Without a recorded policy, discovery and explicit selection permit only the current parent route. Every delegation returns the child\'s name promptly; local children accept follow-ups, while external backends report their single execution automatically.',
   },
   {
     pkg: '@hackdevcode/dsh-tool-subagent-control',
     dir: 'tool-subagent-control',
     source: {
+      board_wait: 'packages/subagent/tool-subagent-control/src/board-wait.ts',
+      fork_agent: 'packages/subagent/tool-subagent-control/src/fork-agent.ts',
       interrupt_agent: 'packages/subagent/tool-subagent-control/src/index.ts',
       list_agents: 'packages/subagent/tool-subagent-control/src/list-agents.ts',
       send_message: 'packages/subagent/tool-subagent-control/src/index.ts',
@@ -706,10 +709,17 @@ const TOOL_PACKAGES: ToolPackage[] = [
       await ctx.plugin(LocalJobRegistry)
       await ctx.plugin(AgentRegistry)
       await ctx.plugin(SessionStore)
+      // `fork_agent` exists only while a fork provider that can seed from another member is present.
+      ctx.subagents.registerProvider({
+        name: 'fork',
+        capabilities: { forkSource: true, agentOptions: true, agentPreset: false, outputSchema: true, depthLimit: true },
+        inheritsParentContext: true,
+        prepareContinuable: () => Promise.reject(new Error('tool-catalog provider cannot prepare a child')),
+      })
       await ctx.plugin(ToolSubagentControl)
     },
     note:
-      'The shared control tools discover and contact agents in the subagent tree, interrupt owned descendants, and wait for input in the caller’s inbox. Provider-bound `tool-subagent` instances supply delegation tools.',
+      'The shared control tools discover and contact agents in the subagent tree, interrupt owned descendants, wait for input in the caller’s inbox, wait on the team board without spending tokens (`board_wait`), and start a child from another member’s finished conversation (`fork_agent`, while the fork provider is present). Provider-bound `tool-subagent` instances supply delegation tools.',
   },
   {
     pkg: '@hackdevcode/dsh-tool-jobs',

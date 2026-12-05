@@ -27,14 +27,14 @@ describe('gen-tool-catalog collectToolCatalog', () => {
     const catalog = await collectToolCatalog()
     const names = catalog.flatMap(entry => entry.schemas.map(s => s.name)).sort()
     expect(names).toEqual([
-      'apply_patch', 'ask_user_question', 'bash', 'bash', 'code_search', 'compare_images', 'cordis_inspect',
-      'create_goal', 'document_convert', 'document_recalculate', 'document_render', 'edit', 'enter_worktree', 'exit_plan_mode', 'exit_worktree', 'get_goal', 'glob', 'grep',
+      'apply_patch', 'ask_user_question', 'bash', 'bash', 'board_wait', 'code_search', 'compare_images', 'cordis_inspect',
+      'create_goal', 'document_convert', 'document_recalculate', 'document_render', 'edit', 'enter_worktree', 'exit_plan_mode', 'exit_worktree', 'fork_agent', 'get_goal', 'glob', 'grep',
       'hackdev', 'hackdev_review', 'hackdev_roundtable', 'hackdev_swarm', 'inspect_image',
       'interrupt_agent', 'job_kill', 'job_list', 'job_output',
       'list_agents', 'list_mcp_resource_templates', 'list_mcp_resources', 'list_session',
       'list_subagent_models', 'list_workspace', 'load_workspace_dependencies', 'lsp', 'plugin_manager', 'plugin_market', 'present', 'pwsh', 'pwsh', 'ralph',
       'read', 'read_image', 'read_mcp_resource', 'read_video', 'run_code', 'schedule_create', 'schedule_edit',
-      'schedule_list', 'schedule_view', 'send_message', 'session_event_read', 'session_event_search',
+      'schedule_list', 'schedule_view', 'select_agent_model', 'send_message', 'session_event_read', 'session_event_search',
       'session_event_trace', 'session_search', 'session_send_message', 'session_trace', 'skill',
       'stagehand_act', 'stagehand_extract', 'stagehand_navigate', 'stagehand_observe', 'stagehand_screenshot', 'stagehand_tabs',
       'str_replace_editor', 'subagent', 'subagent_oar', 'team_board', 'team_task_create',
@@ -75,6 +75,8 @@ describe('gen-tool-catalog collectToolCatalog', () => {
     expect(bash?.sources.bash).toBe('packages/shell/tool-bash/src/index.ts')
     const control = catalog.find(entry => entry.pkg === '@hackdevcode/dsh-tool-subagent-control')
     expect(control?.sources).toEqual({
+      board_wait: 'packages/subagent/tool-subagent-control/src/board-wait.ts',
+      fork_agent: 'packages/subagent/tool-subagent-control/src/fork-agent.ts',
       interrupt_agent: 'packages/subagent/tool-subagent-control/src/index.ts',
       list_agents: 'packages/subagent/tool-subagent-control/src/list-agents.ts',
       send_message: 'packages/subagent/tool-subagent-control/src/index.ts',
@@ -116,7 +118,7 @@ describe('gen-tool-catalog collectToolCatalog', () => {
     // agents surface this one package as both `subagent` and `subagent_fork`.
     const catalog = await collectToolCatalog()
     const subagent = catalog.find(entry => entry.pkg === '@hackdevcode/dsh-tool-subagent')
-    expect(subagent?.schemas.map(s => s.name)).toEqual(['list_subagent_models', 'subagent'])
+    expect(subagent?.schemas.map(s => s.name)).toEqual(['list_subagent_models', 'select_agent_model', 'subagent'])
     expect(subagent?.note).toMatch(/subagent_fork/)
   })
 })

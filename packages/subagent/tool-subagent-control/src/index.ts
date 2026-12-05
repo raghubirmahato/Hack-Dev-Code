@@ -32,6 +32,8 @@ import type {} from '@hackdevcode/dsh-system-prompt'
 import type {} from '@hackdevcode/dsh-agent-team'
 import { registerListAgents } from './list-agents.ts'
 import { registerWaitAgent } from './wait-agent.ts'
+import { registerBoardWait } from './board-wait.ts'
+import { registerForkAgent } from './fork-agent.ts'
 
 export const name = 'tool-subagent-control'
 export const inject = ['tools', 'subagents', 'agents', 'systemPrompt']
@@ -42,12 +44,15 @@ export interface Config {
   interrupt?: boolean
   /** Folder the team boards are kept in; `team-boards` under the Hack Dev Code home when unset. */
   boardDir?: string
+  /** Name of the fork provider `fork_agent` starts children with; the tool exists only while it is present. Defaults to `fork`. */
+  forkProvider?: string
 }
 
 /** Loader schema for the subagent control tools. */
 export const Config: z<Config> = z.object({
   interrupt: z.boolean().default(true),
   boardDir: z.string(),
+  forkProvider: z.string().default('fork'),
 })
 
 /** What a board post is for. */
@@ -117,6 +122,30 @@ export function claimsOverlap(a: string, b: string): boolean {
   return a === b || a.startsWith(`${b}/`) || b.startsWith(`${a}/`)
 }
 
+/** What the board gives the tools that wait on it. */
+export interface BoardAccess {
+  /**
+   * The unread posts addressed to an agent, from agents that are still live, as the board's own lines. They are marked
+   * read, so the pre-step delivery does not repeat them.
+   * @param agent - the reader.
+   * @returns the lines, or undefined when nothing new is for the reader.
+   */
+  takeUnread(agent: Agent): Promise<string | undefined>
+  /**
+   * Call a listener each time a post is added to the board of one family of agents.
+   * @param root - the board's root agent id, as {@link BoardAccess.rootOf} gives it.
+   * @param listener - called after the post is on the board.
+   * @returns a function that removes the listener.
+   */
+  onPost(root: SessionId, listener: () => void): () => void
+  /**
+   * The root of an agent's family, which names its board.
+   * @param agent - any member.
+   * @returns the root agent id.
+   */
+  rootOf(agent: Agent): SessionId
+}
+
 /**
  * Register the shared subagent control and discovery tools.
  * @param ctx - context carrying tools, subagents, live Agents, and prompt assembly.
@@ -126,7 +155,8 @@ export function apply(ctx: Context, config: Config = {}): void {
   const interrupt = config.interrupt !== false
   registerListAgents(ctx)
   registerWaitAgent(ctx)
-  registerTeamBoard(ctx, config.boardDir ?? join(resolveDshHome(), 'team-boards'))
+  registerBoardWait(ctx, registerTeamBoard(ctx, config.boardDir ?? join(resolveDshHome(), 'team-boards')))
+  registerForkAgent(ctx, config.forkProvider ?? 'fork')
   const sendMessage = defineTool({
     name: 'send_message',
     description:
@@ -299,7 +329,7 @@ export function parseStoredBoard(text: string): Board | undefined {
  * @param ctx - context carrying the tool registry and the live Agent registry.
  * @param boardDir - folder the boards are kept in.
  */
-function registerTeamBoard(ctx: Context, boardDir: string): void {
+function registerTeamBoard(ctx: Context, boardDir: string): BoardAccess {
   /** Boards by root session id, least recently used first. */
   const boards = new Map<SessionId, Board>()
   /** The pending write of each board, so writes of one board land in order. */
@@ -352,6 +382,22 @@ function registerTeamBoard(ctx: Context, boardDir: string): void {
     }
     boards.set(root, board)
     return { root, board }
+  }
+  /** Listeners waiting for a post, by board root. */
+  const postListeners = new Map<SessionId, Set<() => void>>()
+  const notifyPost = (root: SessionId): void => {
+    for (const listener of [...postListeners.get(root) ?? []]) listener()
+  }
+  /**
+   * The posts a reader has not seen that are for it: addressed to it or to everyone, from other agents that are still
+   * live. Posts from agents that have finished are not pushed: their work is over, and what they found reached their
+   * caller as their result. Delivered late, as a batch, they read like fresh instructions and a model starts the work
+   * again. They stay on the board for team_board read.
+   */
+  const freshFor = (board: Board, agent: Agent): BoardPost[] => {
+    const seen = board.read.get(agent.id) ?? 0
+    return board.posts.filter(post => post.n > seen && post.from !== agent.id && (post.to === 'all' || post.to === String(agent.id))
+      && ctx.agents.get(post.from) !== undefined)
   }
   const nameOf = (board: Board, id: SessionId): string => board.names.get(id) ?? String(id).slice(0, 12)
   const line = (post: BoardPost): string =>
@@ -426,6 +472,7 @@ function registerTeamBoard(ctx: Context, boardDir: string): void {
         board.posts.push(post)
         if (board.posts.length > MAX_BOARD_POSTS) board.posts.splice(0, board.posts.length - MAX_BOARD_POSTS)
         await save(root, board)
+        notifyPost(root)
         return `Posted #${String(post.n)} to ${to === 'all' ? 'everyone on the board' : `@${to}`}; it reaches them at their next step.`
       }
       const paths = (args.paths ?? []).map(path => ({ path: path.trim(), key: claimKey(path) })).filter(entry => entry.key !== '')
@@ -469,11 +516,7 @@ function registerTeamBoard(ctx: Context, boardDir: string): void {
     if (found === undefined) return decision
     const { root, board } = found
     const seen = board.read.get(agent.id) ?? 0
-    // Posts from agents that have finished are not pushed: their work is over, and what they found reached their caller
-    // as their result. Delivered late, as a batch, they read like fresh instructions and a model starts the work again.
-    // They stay on the board for team_board read.
-    const fresh = board.posts.filter(post => post.n > seen && post.from !== agent.id && (post.to === 'all' || post.to === String(agent.id))
-      && ctx.agents.get(post.from) !== undefined)
+    const fresh = freshFor(board, agent)
     if (seen === board.count) return decision
     board.read.set(agent.id, board.count)
     await save(root, board)
@@ -494,4 +537,26 @@ function registerTeamBoard(ctx: Context, boardDir: string): void {
       ],
     }
   })
+
+  return {
+    rootOf,
+    onPost(root, listener) {
+      const listeners = postListeners.get(root) ?? new Set<() => void>()
+      listeners.add(listener)
+      postListeners.set(root, listeners)
+      return () => {
+        listeners.delete(listener)
+        if (listeners.size === 0 && postListeners.get(root) === listeners) postListeners.delete(root)
+      }
+    },
+    async takeUnread(agent) {
+      const found = await boardOf(agent, false)
+      if (found === undefined) return undefined
+      const fresh = freshFor(found.board, agent)
+      if (fresh.length === 0) return undefined
+      found.board.read.set(agent.id, found.board.count)
+      await save(found.root, found.board)
+      return fresh.map(line).join('\n')
+    },
+  }
 }

@@ -104,6 +104,8 @@ type MaterializeInputs = MaterializeBase & (
     create?: {
       /** Live creator used only while establishing the child. */
       parent: Agent
+      /** Live tree member whose history seeded the child instead of the creator's. */
+      forkSource?: Agent
       /** Absolute initial directory captured before provider preparation. */
       cwd: string
       seed: readonly SessionEvent[] | undefined
@@ -385,6 +387,7 @@ export class SubagentManager {
         sessionId: childId,
         cwd,
         parent,
+        ...spec.forkSource === undefined ? {} : { forkSource: spec.forkSource },
         signal,
       })
       signal.throwIfAborted()
@@ -414,6 +417,7 @@ export class SubagentManager {
           path,
           create: {
             parent,
+            ...spec.forkSource === undefined ? {} : { forkSource: spec.forkSource },
             cwd,
             seed,
             meta: childSessionMeta(parent, childDepth, prepared.seed !== undefined, spec.agentPreset),
@@ -1063,7 +1067,8 @@ export class SubagentManager {
           sessionId: childId,
           meta: create.meta,
           ...(create.seed === undefined ? {} : {
-            seed: create.seed, parentSource: { sessionId: create.parent.id, endSeq: SessionLogOffset(create.seed.length) },
+            seed: create.seed,
+            parentSource: { sessionId: (create.forkSource ?? create.parent).id, endSeq: SessionLogOffset(create.seed.length) },
           }),
           inheritedEventCount: create.inheritedEventCount,
           agentOptions: inputs.agentOptions,

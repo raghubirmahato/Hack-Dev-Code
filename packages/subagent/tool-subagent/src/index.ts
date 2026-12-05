@@ -30,6 +30,7 @@ import {
 } from './model-selection.ts'
 import type { AllowedModelRoute, DelegationModelRequest } from './model-selection.ts'
 import { registerListSubagentModels } from './list-models.ts'
+import { registerSelectAgentModel } from './select-model.ts'
 import { SubagentPresetSelection, type PresetSelectionConfig, type PresetSelectionRequest } from './preset-selection.ts'
 // Retains the released Session event declaration in emitted declarations.
 import './model-selection-state.ts'
@@ -64,6 +65,8 @@ export interface Config extends PresetSelectionConfig {
    * Register the shared `list_subagent_models` tool for this scope.
    * Enable on only one instance per scope; defaults to false and does not
    * enable model selection. Discovery is removed when this instance unloads.
+   * On an instance that also sets `modelSelection`, it additionally registers `select_agent_model`, which chooses the
+   * model a subagent uses from its next step.
    */
   modelDiscovery?: boolean
   /**
@@ -195,6 +198,7 @@ export function apply(ctx: Context, config: Config): void {
   if (initialProvider !== undefined) assertSubagentProviderConfiguration(initialProvider)
 
   if (config.modelDiscovery === true) registerListSubagentModels(ctx)
+  if (config.modelDiscovery === true && modelSelectionEnabled) registerSelectAgentModel(ctx)
 
   /**
    * Read the Host default child route for a call without route fields. It

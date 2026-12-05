@@ -65,7 +65,7 @@ afterEach(async () => {
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 })
 })
 
-async function setupWith(adapter: MockAdapter | GatedAdapter, park = true) {
+async function setupWith(adapter: MockAdapter | GatedAdapter, park = true, maxDepth = 1) {
   const ctx = new Context()
   contexts.push(ctx)
   await mountAgentLoopTestDependencies(ctx)
@@ -75,7 +75,7 @@ async function setupWith(adapter: MockAdapter | GatedAdapter, park = true) {
   await ctx.plugin(TestSessionQuery)
   await ctx.plugin(AgentLoop, { agents: [] })
   await mountWorkingDirectoryFixture(ctx)
-  await ctx.plugin(SubagentRuntime)
+  await ctx.plugin(SubagentRuntime, { maxDepth })
   await ctx.plugin(SubagentSpawn, { providerName: 'spawn' })
   await ctx.plugin(SubagentFork, { providerName: 'fork' })
   // Boards go to the test's own folder, never the user's home.
@@ -746,8 +746,8 @@ describe('dsh-tool-subagent-control', () => {
   })
 
   it('defaults interruption on and rejects non-boolean configuration', () => {
-    expect(tool.Config({})).toEqual({ interrupt: true })
-    expect(tool.Config({ interrupt: false })).toEqual({ interrupt: false })
+    expect(tool.Config({})).toEqual({ interrupt: true, forkProvider: 'fork' })
+    expect(tool.Config({ interrupt: false })).toEqual({ interrupt: false, forkProvider: 'fork' })
     expect(() => tool.Config({ interrupt: 'false' } as never)).toThrow()
   })
 
@@ -938,5 +938,174 @@ describe('dsh-tool-subagent-control interrupt_agent', () => {
     expect(result.isError).toBe(true)
     expect(text(result)).toContain('requires a calling agent')
     expect(result.error?.info).toEqual({ name: 'ToolContextUnavailableError', code: 'TOOL_CONTEXT_UNAVAILABLE' })
+  })
+
+  describe('fork_agent', () => {
+    /** The lead has one finished turn, and a live worker is held mid-step below it. */
+    async function withWarmLead() {
+      const release = Promise.withResolvers<undefined>()
+      const made = await setupWith(new GatedAdapter([
+        { chunks: textResponse('worker done'), gate: release.promise },
+        { chunks: textResponse('forked reply') },
+      ]), true, 2)
+      made.parent.session.append('turn/start', { turn: 1 })
+      made.parent.session.append('turn/end', { turn: 1, reason: { kind: 'completed' } })
+      const started = await made.ctx.subagents.startActivation({
+        delivery: 'parent', provider: 'spawn', label: 'worker', name: 'worker', prompt: [{ type: 'text', text: 'build the client' }],
+        parent: made.parent, signal: testToolSignal,
+      })
+      const worker = made.ctx.agents.get(started.childId)
+      if (worker === undefined) throw new Error('expected a live worker')
+      return { ...made, worker, started, release: () => { release.resolve(undefined) } }
+    }
+
+    it('is offered while the fork provider can seed from another member', async () => {
+      const { ctx } = await setup([])
+      expect(ctx.tools.get('fork_agent')).toBeDefined()
+    })
+
+    it('starts a child of the caller from the finished conversation of another live member', async () => {
+      const { ctx, parent, worker, started, release } = await withWarmLead()
+      const created = vi.spyOn(ctx.agents, 'create')
+      const result = await callTool(ctx, 'fork_agent', { agent: 'lead', prompt: 'review what the lead decided', description: 'review' }, worker)
+      expect(result.isError).toBe(false)
+      expect(text(result)).toMatch(/^Started .+, forked from lead; you are told when it finishes\.$/u)
+      const options = created.mock.calls.at(-1)![0]
+      // Stored against the lead it was forked from, but the worker's child.
+      expect(options.parentSource).toMatchObject({ sessionId: parent.id })
+      expect(options.meta?.parentSession).toBe(worker.id)
+      expect(options.seed).toEqual(parent.session.snapshotEvents().slice(0, options.parentSource?.endSeq))
+      release()
+      await waitNoActivation(ctx, started.childId)
+    })
+
+    it('refuses a member that has not finished a turn, an agent outside the tree, and a caller-less call', async () => {
+      const { ctx, parent, started, release } = await withWarmLead()
+      try {
+        const early = await callTool(ctx, 'fork_agent', { agent: started.name, prompt: 'x', description: 'x' }, parent)
+        expect(early.isError).toBe(true)
+        expect(early.error?.info).toEqual({ name: 'SubagentError', code: 'CONTINUATION_UNAVAILABLE' })
+        expect(text(early)).toContain('has not finished a turn yet')
+        const missing = await callTool(ctx, 'fork_agent', { agent: 'nobody', prompt: 'x', description: 'x' }, parent)
+        expect(missing.isError).toBe(true)
+        expect((await callTool(ctx, 'fork_agent', { agent: 'lead', prompt: 'x', description: 'x' })).error?.info?.code).toBe('TOOL_CONTEXT_UNAVAILABLE')
+      } finally {
+        release()
+      }
+      await waitNoActivation(ctx, started.childId)
+    })
+  })
+
+  describe('board_wait', () => {
+    /** A live worker child held mid-step so it stays a member of the parent's tree. */
+    async function liveWorker() {
+      const release = Promise.withResolvers<undefined>()
+      const made = await setupWith(new GatedAdapter([{ chunks: textResponse('worker done'), gate: release.promise }]))
+      const started = await made.ctx.subagents.startActivation({
+        delivery: 'parent', provider: 'spawn', label: 'worker', prompt: [{ type: 'text', text: 'build the client' }],
+        parent: made.parent, signal: testToolSignal,
+      })
+      const worker = made.ctx.agents.get(started.childId)
+      if (worker === undefined) throw new Error('expected a live worker')
+      return { ...made, worker, childId: started.childId, release: () => { release.resolve(undefined) } }
+    }
+    const pendingFor = async (promise: Promise<unknown>, ms = 100): Promise<boolean> =>
+      await Promise.race([promise.then(() => false), new Promise<boolean>(resolve => setTimeout(() => { resolve(true) }, ms))])
+
+    it('parks at no cost and wakes on a post addressed to it, once, without a repeat at the next step', async () => {
+      const { ctx, parent, worker, childId, release } = await liveWorker()
+      const waiting = callTool(ctx, 'board_wait', {}, worker)
+      expect(await pendingFor(waiting)).toBe(true)
+      // A post for someone else does not wake it.
+      await callTool(ctx, 'team_board', { action: 'post', as: 'lead', to: 'someone-else', text: 'not for the worker' }, parent)
+      expect(await pendingFor(waiting)).toBe(true)
+      await callTool(ctx, 'team_board', { action: 'post', as: 'lead', to: String(childId), kind: 'question', text: 'Which time zone?' }, parent)
+      const woken = await waiting
+      expect(woken.isError).toBe(false)
+      expect(text(woken)).toContain('New on the team board for you:')
+      expect(text(woken)).toContain('(question): Which time zone?')
+      expect(text(woken)).not.toContain('not for the worker')
+      // It was marked read, so the next step does not deliver it again.
+      const decision = await agentEvents(ctx, worker).waterfall('agent/pre-step', {
+        modelSelection: { provider: 'mock', model: 'mock' }, messages: [], turn: 2, step: 1, signal: new AbortController().signal,
+      }, () => Promise.resolve({ kind: 'enter' as const, messages: [] }))
+      expect(JSON.stringify(decision)).not.toContain('Which time zone?')
+      release()
+      await waitNoActivation(ctx, childId)
+    })
+
+    it('returns at once for a post that is already waiting, and wakes for a post to everyone', async () => {
+      const { ctx, parent, worker, childId, release } = await liveWorker()
+      await callTool(ctx, 'team_board', { action: 'post', as: 'lead', text: 'Use UTC everywhere.' }, parent)
+      expect(text(await callTool(ctx, 'board_wait', {}, worker))).toContain('@lead -> @all (note): Use UTC everywhere.')
+      const waiting = callTool(ctx, 'board_wait', {}, worker)
+      expect(await pendingFor(waiting)).toBe(true)
+      await callTool(ctx, 'team_board', { action: 'post', as: 'lead', text: 'And ISO dates.' }, parent)
+      expect(text(await waiting)).toContain('And ISO dates.')
+      release()
+      await waitNoActivation(ctx, childId)
+    })
+
+    it('ends when the time is up, when cancelled, and rejects a timeout out of range', async () => {
+      const { ctx, worker, childId, release } = await liveWorker()
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+      const waiting = callTool(ctx, 'board_wait', { timeout_ms: 10_000 }, worker)
+      await vi.advanceTimersByTimeAsync(10_000)
+      expect(text(await waiting)).toBe('Nothing new on the board before the time was up.')
+      vi.useRealTimers()
+      const abort = new AbortController()
+      const cancelled = callTool(ctx, 'board_wait', {}, worker, abort.signal)
+      expect(await pendingFor(cancelled)).toBe(true)
+      abort.abort(new Error('stop waiting'))
+      expect((await cancelled).isError).toBe(true)
+      try {
+        for (const timeout_ms of [9_999, 3_600_001]) {
+          const bad = await callTool(ctx, 'board_wait', { timeout_ms }, worker)
+          expect(bad.isError).toBe(true)
+          expect(bad.error?.info).toEqual({ name: 'BoardWaitError', code: 'BOARD_WAIT_INVALID_TIMEOUT' })
+        }
+        // A fractional value never reaches the tool: its integer schema refuses it.
+        expect((await callTool(ctx, 'board_wait', { timeout_ms: 1.5 }, worker)).error?.info?.name).toBe('ToolArgsError')
+        expect((await callTool(ctx, 'board_wait', {})).isError).toBe(true)
+      } finally {
+        release()
+      }
+      await waitNoActivation(ctx, childId)
+    })
+
+    it('ends when other input reaches the agent', async () => {
+      const { ctx, worker, childId, release } = await liveWorker()
+      const waiting = callTool(ctx, 'board_wait', {}, worker)
+      expect(await pendingFor(waiting)).toBe(true)
+      worker.steer(createUserMessage({ content: [{ type: 'text', text: 'new direction' }], source: { kind: 'user' } }))
+      expect(text(await waiting)).toContain('Other input arrived for you')
+      release()
+      await waitNoActivation(ctx, childId)
+    })
+
+    it('wakes for a ready task it can start, and reports each task revision once', async () => {
+      const { ctx, parent, worker, childId, release } = await liveWorker()
+      await ctx.plugin(TeamService)
+      await ctx.agentTeams.setEnabled(parent, true)
+      const waiting = callTool(ctx, 'board_wait', { timeout_ms: 10_000 }, worker)
+      expect(await pendingFor(waiting)).toBe(true)
+      const blocker = await ctx.agentTeams.createTask(parent, { subject: 'schema', description: 'design the schema' })
+      await ctx.agentTeams.createTask(parent, { subject: 'client', description: 'build the client', blockedBy: [blocker.id] })
+      const woken = text(await waiting)
+      expect(woken).toContain('Ready tasks you can start')
+      expect(woken).toContain(`${String(blocker.id)}: schema`)
+      // The blocked task is not ready, and the one reported is not reported again until it changes.
+      expect(woken).not.toContain('client')
+      const again = callTool(ctx, 'board_wait', {}, worker)
+      expect(await pendingFor(again)).toBe(true)
+      try {
+        const claimed = await ctx.agentTeams.updateTask(parent, { taskId: blocker.id, expectedRevision: blocker.revision, action: 'claim' })
+        await ctx.agentTeams.updateTask(parent, { taskId: blocker.id, expectedRevision: claimed.revision, action: 'complete' })
+        expect(text(await again)).toContain(': client')
+      } finally {
+        release()
+      }
+      await waitNoActivation(ctx, childId)
+    })
   })
 })

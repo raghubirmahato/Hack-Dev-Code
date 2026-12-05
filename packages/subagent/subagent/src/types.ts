@@ -144,6 +144,11 @@ export interface SubagentRunEndInfo extends SubagentRunInfo {
  * SubagentStartRequest fields.
  */
 export interface SubagentCapabilities {
+  /**
+   * Seeds a child from another live member of the tree through {@link SubagentStartRequest.forkSource}; absent means
+   * it cannot. Only a provider that seeds children from history can.
+   */
+  readonly forkSource?: boolean
   readonly agentOptions: boolean
   /** Supports selecting a preset independently of the parent's composition. */
   readonly agentPreset: boolean
@@ -173,6 +178,12 @@ export interface SubagentStartRequest {
    * in-process children retain its origin, lineage, and delegation depth.
    */
   readonly parent: Agent
+  /**
+   * Another live member of the parent's subagent tree whose completed-turn history seeds the child instead of the
+   * parent's own. Requires a provider with {@link SubagentCapabilities.forkSource}; the child is still the parent's
+   * child. Omission seeds from the parent.
+   */
+  readonly forkSource?: Agent
   /**
    * Cancellation signal from the spawning context (the tool's `exec.signal`).
    * This is the canonical cancellation channel both before and after startup:
@@ -222,8 +233,10 @@ export interface ContinuableCreateRequest {
   readonly cwd: string
   /** The reserved durable child session id, for provider diagnostics. */
   readonly sessionId: SessionId
-  /** The delegating parent agent whose history a seeding provider reads. */
+  /** The delegating parent agent, whose history a seeding provider reads unless `forkSource` names another. */
   readonly parent: Agent
+  /** The live tree member whose history seeds the child instead of the parent's; the manager has checked its tree. */
+  readonly forkSource?: Agent
   /**
    * Caller cancellation, which owns preparation only until the manager accepts
    * the initial prompt into the child's inbox.

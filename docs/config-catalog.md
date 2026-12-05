@@ -5912,7 +5912,7 @@ export interface Config {
 
 - `inject`: `tools` · `subagents` · `systemPrompt`
 - `refs`: [`AgentOptions`](subsystems/core.md)
-- `source`: [`packages/subagent/tool-subagent/src/index.ts:49`](../packages/subagent/tool-subagent/src/index.ts)
+- `source`: [`packages/subagent/tool-subagent/src/index.ts:50`](../packages/subagent/tool-subagent/src/index.ts)
 
 ```ts config-catalog
 /** Config: which registered provider this tool delegates to, plus child defaults. */
@@ -5934,6 +5934,8 @@ export interface Config extends PresetSelectionConfig {
    * Register the shared `list_subagent_models` tool for this scope.
    * Enable on only one instance per scope; defaults to false and does not
    * enable model selection. Discovery is removed when this instance unloads.
+   * On an instance that also sets `modelSelection`, it additionally registers `select_agent_model`, which chooses the
+   * model a subagent uses from its next step.
    */
   modelDiscovery?: boolean
   /**
@@ -5969,7 +5971,7 @@ export interface PresetSelectionConfig {
 ## `@hackdevcode/dsh-tool-subagent-control`
 
 - `inject`: `tools` · `subagents` · `agents` · `systemPrompt`
-- `source`: [`packages/subagent/tool-subagent-control/src/index.ts:40`](../packages/subagent/tool-subagent-control/src/index.ts)
+- `source`: [`packages/subagent/tool-subagent-control/src/index.ts:42`](../packages/subagent/tool-subagent-control/src/index.ts)
 
 ```ts config-catalog
 /** Optional subagent control tools and where the team boards are kept. */
@@ -5978,6 +5980,8 @@ export interface Config {
   interrupt?: boolean
   /** Folder the team boards are kept in; `team-boards` under the Hack Dev Code home when unset. */
   boardDir?: string
+  /** Name of the fork provider `fork_agent` starts children with; the tool exists only while it is present. Defaults to `fork`. */
+  forkProvider?: string
 }
 ```
 <!-- END GENERATED config-catalog:@hackdevcode/dsh-tool-subagent-control -->

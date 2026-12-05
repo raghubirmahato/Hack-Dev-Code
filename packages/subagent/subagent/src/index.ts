@@ -285,6 +285,15 @@ export class SubagentRuntime extends TypertRemoteService {
       throw new SubagentError('subagent creation requires the exact live parent agent', 'UNAUTHORIZED')
     }
     if (spec.outputSchema !== undefined) assertObjectJsonSchema(spec.outputSchema)
+    if (spec.forkSource !== undefined) {
+      if (spec.resume === true) throw new SubagentError('a continued child keeps its own history; it takes no fork source', 'UNSUPPORTED_CAPABILITY')
+      // Both must be live members of one subagent tree: rootOf rejects a caller that is not the exact live agent.
+      if (manager.rootOf(spec.forkSource) !== manager.rootOf(spec.parent)) {
+        throw new SubagentError('the fork source belongs to another subagent tree', 'UNAUTHORIZED')
+      }
+      // A sibling's stored history must cover the prefix the child shares with it.
+      if (spec.forkSource !== spec.parent) await this.ctx.get('sessionPersistence')?.flush()
+    }
     if (spec.resume === true) {
       if (spec.childId === undefined || provider.prepareContinuable === undefined) {
         throw new SubagentError('continuing a child needs its childId and a local backend', 'UNSUPPORTED_CAPABILITY')
@@ -670,6 +679,7 @@ export class SubagentRuntime extends TypertRemoteService {
       )
     }
     const needs: { when: boolean; cap: keyof SubagentCapabilities }[] = [
+      { when: request.forkSource !== undefined, cap: 'forkSource' },
       { when: request.agentOptions !== undefined, cap: 'agentOptions' },
       { when: request.outputSchema !== undefined, cap: 'outputSchema' },
       { when: request.maxDepth !== undefined, cap: 'depthLimit' },
