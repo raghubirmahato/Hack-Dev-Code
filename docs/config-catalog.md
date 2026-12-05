@@ -3144,7 +3144,7 @@ export interface LspLocalServerConfig {
 ## `@hackdevcode/dsh-mcp-client`
 
 - `inject`: `tools`
-- `source`: [`packages/mcp/mcp-client/src/index.ts:169`](../packages/mcp/mcp-client/src/index.ts)
+- `source`: [`packages/mcp/mcp-client/src/index.ts:175`](../packages/mcp/mcp-client/src/index.ts)
 
 ```ts config-catalog
 /** Configuration for one stdio or Streamable HTTP MCP server. */
@@ -3182,8 +3182,11 @@ export interface StdioConfig {
   maxInstructionBytes?: number
   /** Automatic reconnect policy after a lost connection; omission uses the defaults. */
   reconnect?: ReconnectConfig
-  /** `on-demand` lists the server's tools for agents to load instead of registering them (default `eager`). */
-  toolLoading: 'eager' | 'on-demand'
+  /**
+   * `on-demand` lists the server's tools for agents to load instead of registering them; `search` lists nothing and
+   * lets `tool_search` find and add them, so many servers cost one tool and one line (default `eager`).
+   */
+  toolLoading: 'eager' | 'on-demand' | 'search'
   /** On-demand tool group for this server's tools; omission keeps them always available. */
   toolGroup?: McpToolGroup
   /** Maximum characters of each tool's summary in an on-demand server's prompt catalog (default 160). */
@@ -3220,8 +3223,11 @@ export interface StreamableHttpConfig {
   maxInstructionBytes?: number
   /** Automatic reconnect policy after a lost connection; omission uses the defaults. */
   reconnect?: ReconnectConfig
-  /** `on-demand` lists the server's tools for agents to load instead of registering them (default `eager`). */
-  toolLoading: 'eager' | 'on-demand'
+  /**
+   * `on-demand` lists the server's tools for agents to load instead of registering them; `search` lists nothing and
+   * lets `tool_search` find and add them, so many servers cost one tool and one line (default `eager`).
+   */
+  toolLoading: 'eager' | 'on-demand' | 'search'
   /** On-demand tool group for this server's tools; omission keeps them always available. */
   toolGroup?: McpToolGroup
   /** Maximum characters of each tool's summary in an on-demand server's prompt catalog (default 160). */
@@ -3532,8 +3538,11 @@ export interface McpManagedServerEntry {
   closeTimeoutMs?: number
   /** Reconnect policy; the MCP client host validates it, and omission uses the mcp-client defaults. */
   reconnect?: ReconnectConfig
-  /** `on-demand` keeps the server's tools out of every tool list until an agent loads them; default `eager`. */
-  toolLoading: 'eager' | 'on-demand'
+  /**
+   * `on-demand` keeps the server's tools out of every tool list until an agent loads them, `search` lets `tool_search`
+   * find them; default `eager`.
+   */
+  toolLoading: 'eager' | 'on-demand' | 'search'
 }
 ```
 <!-- END GENERATED config-catalog:@hackdevcode/dsh-mcp-manager -->

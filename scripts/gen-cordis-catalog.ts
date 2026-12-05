@@ -969,6 +969,8 @@ export const LINK_MAP: Readonly<Record<string, string>> = {
   PreToolDecision: 'tools.md',
   ToolDefinition: 'tools.md',
   ToolRegistrationOptions: 'tools.md',
+  ToolSearchProvider: 'tools.md',
+  ToolSearchEntry: 'tools.md',
   ToolExecution: 'tools.md',
   ToolDispatchExecution: 'tools.md',
   ToolExecutionInput: 'tools.md',

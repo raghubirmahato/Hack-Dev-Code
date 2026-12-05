@@ -10,7 +10,7 @@ import { isAbsolute, relative, resolve, sep } from 'node:path'
 import type { Context } from '@hackdevcode/cordis'
 import z from '@hackdevcode/schemastery'
 import type { Agent, PreStepDecision } from '@hackdevcode/dsh-agent'
-import { defineTool, ToolArgsError, type PostToolDecision } from '@hackdevcode/dsh-tools'
+import { defineTool, loadedGroupsLine, ToolArgsError, type PostToolDecision } from '@hackdevcode/dsh-tools'
 import { createUserMessage } from '@hackdevcode/dsh-llm'
 import { SessionSeq, type UserMessage } from '@hackdevcode/dsh-session'
 import {
@@ -174,9 +174,16 @@ export function apply(ctx: Context, config: Config = {}): void {
             ],
           },
           content: { type: 'string', required: true },
+          toolGroups: { type: 'array', items: { type: 'string' } },
         },
       },
-      render: (_args, value) => [{ type: 'text', text: renderSkillContent(value) }],
+      // The loaded-groups line lets a resumed conversation load the skill's tool groups again.
+      render: (_args, value) => [{
+        type: 'text',
+        text: value.toolGroups === undefined || value.toolGroups.length === 0
+          ? renderSkillContent(value)
+          : `${renderSkillContent(value)}\n\n${loadedGroupsLine(value.toolGroups)}`,
+      }],
     },
     async execute(args, exec) {
       if (!isSkillName(args.name)) {
@@ -201,6 +208,9 @@ export function apply(ctx: Context, config: Config = {}): void {
         throw new SkillError(`skill "${args.name}" is not available for model invocation`, 'SKILL_NOT_MODEL_INVOCABLE')
       }
       if (exec.agent !== undefined) activatedSet(exec.agent.session).add(skill.name)
+      // A skill that needs tool groups brings them, from the agent's next step.
+      const required = skill.requires?.toolGroups ?? []
+      const toolGroups = exec.agent === undefined || required.length === 0 ? [] : ctx.tools.loadGroups(exec.agent, required)
       return {
         name: skill.name,
         provider: skill.provider,
@@ -208,6 +218,7 @@ export function apply(ctx: Context, config: Config = {}): void {
           resourceBase: { ...skill.resourceBase },
         } : {},
         content: skill.content,
+        ...toolGroups.length === 0 ? {} : { toolGroups },
       }
     },
     presentCall(args) {
@@ -215,6 +226,7 @@ export function apply(ctx: Context, config: Config = {}): void {
     },
   })
   ctx.tools.register(skillTool)
+  ctx.tools.recordsGroupLoads(skillTool.name)
 
   // User-explicit skill invocation: a claimed user message whose first line
   // starts with `/<name>` naming a user-invocable skill is a deterministic
@@ -250,6 +262,7 @@ export function apply(ctx: Context, config: Config = {}): void {
       // actually injected.
       if (skill === undefined || !isUserInvocable(skill)) continue
       activatedSet(agent.session).add(skill.name)
+      if (skill.requires !== undefined) ctx.tools.loadGroups(agent, skill.requires.toolGroups)
       const source: SkillInvocationSource = { kind: 'skill-invocation', name, form: 'instructions' }
       injections.push(createUserMessage({
         content: [{ type: 'text', text: renderSkillContent(skill) }],

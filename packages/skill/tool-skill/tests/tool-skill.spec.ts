@@ -15,7 +15,7 @@ import {
   SESSION_FORMAT_VERSION, Session, type SessionId, type SessionEvent, type UserMessage,
 } from '@hackdevcode/dsh-session'
 import SystemPrompt, { renderPrompt } from '@hackdevcode/dsh-system-prompt'
-import ToolRuntime from '@hackdevcode/dsh-tools'
+import ToolRuntime, { groupsLoadedIn } from '@hackdevcode/dsh-tools'
 import { defineContentToolFixture } from '@hackdevcode/dsh-tool-testkit'
 import AgentRegistry, { agentEvents, type Agent, type PreStepDecision } from '@hackdevcode/dsh-agent'
 import SkillRegistry from '@hackdevcode/dsh-skill'
@@ -1354,6 +1354,29 @@ describe('glob-triggered skill activation', () => {
       body,
     ].join('\n'))
   }
+
+  it('loads the tool groups a skill requires, and records them for a resumed conversation', async () => {
+    const home = await tempDir('tool-skill-tool-groups')
+    const skillsRoot = join(home, '.dsh', 'skills')
+    await writeManifestSkill(skillsRoot, 'desk-helper', ['requires:', '  toolGroups:', '    - desktop', '    - missing'])
+    const ctx = await setup(home)
+    ctx.tools.register(defineContentToolFixture({
+      name: 'screen', description: 'Take a screenshot.', parameters: {},
+      execute: () => Promise.resolve([{ type: 'text', text: 'shot' }]),
+    }), { group: { name: 'desktop', description: 'operate the desktop' } })
+    const agent = agentForCwd(home)
+    expect(ctx.tools.groups.isLoaded(agent, 'desktop')).toBe(false)
+    const result = await callTool(ctx, agent, 'skill', { name: 'desk-helper' })
+    expect(result.isError).toBe(false)
+    expect(ctx.tools.groups.isLoaded(agent, 'desktop')).toBe(true)
+    const text = result.content.map(block => block.type === 'text' ? block.text : '').join('')
+    // Only the group that exists is loaded and recorded.
+    expect(text.endsWith('\n\nLoaded tool groups: desktop. Their other tools were added too.')).toBe(true)
+    expect(groupsLoadedIn([
+      { role: 'assistant', content: [{ type: 'tool-call', id: 'c1', name: 'skill', arguments: '{"name":"desk-helper"}' }] },
+      { role: 'tool', callId: 'c1', content: result.content },
+    ], new Set(['skill']))).toEqual(['desktop'])
+  })
 
   it('activates matching model-invocable skills once per session across file tools and path forms', async () => {
     const home = await tempDir('tool-skill-glob-activate')

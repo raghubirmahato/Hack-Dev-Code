@@ -11,7 +11,7 @@ import type { Context } from '@hackdevcode/cordis'
 import type { Agent } from '@hackdevcode/dsh-agent'
 import { truncateWithoutSplittingSurrogatePair } from '@hackdevcode/dsh-output-retention'
 import { createScope, type Scope } from '@hackdevcode/dsh-scope'
-import { defineTool, type ToolDefinition } from '@hackdevcode/dsh-tools'
+import { defineTool, type ToolDefinition, type ToolSearchEntry } from '@hackdevcode/dsh-tools'
 import type { McpToolRegistrar } from './status.ts'
 import { publicToolName } from './tools.ts'
 
@@ -48,12 +48,14 @@ export class McpToolLoader {
    * @param serverName - the server's tool namespace.
    * @param descriptionMaxLength - maximum characters of each tool's catalog summary.
    * @param registrar - registers the loader tool and loaded tools for the instance's status handle.
+   * @param searchOnly - offer the tools through `tool_search` instead of a loader tool and a prompt catalog.
    */
   constructor(
     private readonly ctx: Context,
     private readonly serverName: string,
     private readonly descriptionMaxLength: number,
     private readonly registrar: McpToolRegistrar,
+    private readonly searchOnly = false,
   ) {
     this.name = publicToolName(serverName, LOADER_RAW_NAME)
     this.tool = defineTool({
@@ -94,7 +96,9 @@ export class McpToolLoader {
    * @throws when the loader name is already registered; nothing is published then.
    */
   publish(tools: ReadonlyMap<string, ToolDefinition>): () => void {
-    const unregister = this.registrar.register(this.ctx, this.tool)
+    const unregister = this.searchOnly
+      ? this.ctx.tools.searchable(agent => this.searchEntries(agent))
+      : this.registrar.register(this.ctx, this.tool)
     this.offered = tools
     for (const loads of this.loads.values()) {
       for (const name of loads.names) {
@@ -129,6 +133,17 @@ export class McpToolLoader {
       `These tools are not in your tool list. Before calling one, load it with ${this.name}.`,
       tools.join('\n'),
     ].join('\n\n')
+  }
+
+  /** The offered tools the agent has not loaded, as `tool_search` entries that load one tool each. */
+  private searchEntries(agent: object): ToolSearchEntry[] {
+    const loads = this.loads.get(agent as Agent)
+    return [...this.offered].flatMap(([raw, definition]): ToolSearchEntry[] => loads?.registered.has(raw) === true ? [] : [{
+      name: definition.name,
+      description: definition.description,
+      source: `MCP server ${this.serverName}`,
+      load: (caller) => { this.load([raw], caller as Agent) },
+    }])
   }
 
   /** First description line with whitespace collapsed, capped at the configured length. */

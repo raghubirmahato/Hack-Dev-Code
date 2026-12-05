@@ -320,6 +320,10 @@ interface ToolBatchResult {
 }
 ```
 
+### Tool search
+
+`ctx.tools.searchable(provider)` adds a source of deferred tools that `tool_search` can find; the tool and a one-line `tools:search` section exist while any source does. A search ranks the entries of every source and of the core tool groups the agent has not loaded, loads the best matches, and records loaded core groups on a `Loaded tool groups:` line that `groupsLoadedIn` reads back when a conversation resumes. `ctx.tools.loadGroups(agent, names)` loads groups from another tool, which names itself with `ctx.tools.recordsGroupLoads(name)` to be read back the same way. MCP servers opt in with `toolLoading: search` ([dsh-mcp-client](../../packages/mcp/mcp-client/README.md#on-demand-tool-loading)).
+
 ## Execution: extensible waterfalls plus monotonic policy
 
 `ctx.tools.execute()` and the PTC registry's program calls pass parsed `ToolExecutionInput` values to the shared `ToolExecutionPipeline`. The pipeline owns argument snapshots, execution identities, policy waterfalls, dispatch, and final-result notification, returning one `ToolExecutionResult` per invocation. The public `ToolRegistry` has no batch execution: `ctx.tools.execute()` runs model-direct batches through the entries of the selected root, and a PTC registry runs its programs' calls through its own pipeline.
@@ -570,14 +574,25 @@ Each interception waterfall returns a typed **Decision** (the idiom shared with 
  * the canonical cancellation result without presenting a policy denial; `ask`
  * runs only after an approval service returns `allowed-once` and otherwise
  * denies; its `reason` is the audited approval reason and its optional
- * `displayReason` is the localized prompt text. Input rewriting is excluded because arguments are already logged and
- * presented.
+ * `displayReason` is the localized prompt text.
+ *
+ * `allow` and `ask` may carry `updatedArguments`, which replace the call's arguments before approval, guards and the
+ * tool body see them. The replacement must be a JSON object that the tool's parameter schema accepts; otherwise the
+ * call fails with `ToolArgsError` and the tool does not run. A replacement that would turn a call the tool reports as
+ * concurrency-safe into an unsafe one also fails, because the call may already be scheduled beside others. The
+ * model-visible arguments in history stay as the model sent them, so an accepted replacement adds a context message
+ * to the next request naming the arguments the call actually ran with, and is logged.
  */
 type PreToolDecision =
-  | { kind: 'allow' }
+  | { kind: 'allow'; updatedArguments?: Readonly<Record<string, JsonValue>> }
   | { kind: 'deny'; reason: string; info?: ToolErrorInfo }
   | { kind: 'cancel' }
-  | { kind: 'ask'; reason?: string; displayReason?: { readonly en: string; readonly [locale: string]: string } }
+  | {
+    kind: 'ask'
+    reason?: string
+    displayReason?: { readonly en: string; readonly [locale: string]: string }
+    updatedArguments?: Readonly<Record<string, JsonValue>>
+  }
 ```
 
 ```ts type-equiv
@@ -689,6 +704,32 @@ Generated from source by `scripts/gen-cordis-catalog.ts` (verified fresh by `pnp
  * @throws ToolCompositionError when the scope's inclusions already offer another definition with the name.
  */
 register(tool: ToolDefinition, options: ToolRegistrationOptions = {}): () => void
+
+/**
+ * Let `tool_search` find and add a source's deferred tools. `tool_search` and its section exist while any such
+ * source does; it then also finds the tools of the core tool groups the agent has not loaded.
+ * @param provider - returns the entries the calling agent can still add, read at each search.
+ * @returns the disposer that removes the source.
+ */
+searchable(provider: ToolSearchProvider): () => void
+
+/**
+ * Load tool groups for an agent from outside `load_tools`, such as with a skill that needs them. Their tools are
+ * available from the agent's next step. A tool that loads groups this way records them for a resumed conversation by
+ * being named with {@link ToolsService.recordsGroupLoads} and putting {@link loadedGroupsLine} in its result.
+ * @param agent - the agent to load for.
+ * @param names - group names; unknown ones are skipped.
+ * @returns the groups that exist and are now loaded.
+ */
+loadGroups(agent: object, names: readonly string[]): string[]
+
+/**
+ * Name a tool whose successful results may carry {@link loadedGroupsLine}, so the groups it loaded are loaded again
+ * when a conversation resumes.
+ * @param toolName - the recording tool's name.
+ * @returns the disposer that stops reading that tool's results.
+ */
+recordsGroupLoads(toolName: string): () => void
 
 /**
  * Include another registry's entries in the calling scope; they reach roots

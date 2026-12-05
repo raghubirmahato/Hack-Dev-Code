@@ -5407,7 +5407,7 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
     description: '`ctx.tools`: routes scoped tool contributions to the root registry each scope selects, answers lookups and dispatch from that root, and applies scoped restrictions and guards. A root receives the registrations its scope sees when it is selected; a native root offers them as model entries, and a PTC root binds them in programs.',
     methods: [
       {
-        signature: 'readonly groups: ToolGroups = new ToolGroups(groupsLoadedBy)',
+        signature: 'readonly groups: ToolGroups = new ToolGroups(agent => groupsLoadedBy(agent, this.groupRecorders))',
         description: 'On-demand tool groups and which Agents loaded them. Large tool families (desktop control, a browser, an MCP server) stay out of every request until an Agent loads their group with `load_tools`, so a step does not pay for definitions it never uses.',
         parameters: [],
       },
@@ -5417,6 +5417,24 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         parameters: [{ name: 'tool', description: 'tool schema, execution, and optional finalization, presentation, or guidance.' }, { name: 'options', description: 'registration choices: `group` defers the tool into a named group an Agent loads on demand.' }],
         returns: 'the exact disposer that unregisters the tool and its guidance.',
         throws: ['ToolCompositionError when the scope\'s inclusions already offer another definition with the name.'],
+      },
+      {
+        signature: 'searchable(provider: ToolSearchProvider): () => void',
+        description: 'Let `tool_search` find and add a source\'s deferred tools. `tool_search` and its section exist while any such source does; it then also finds the tools of the core tool groups the agent has not loaded.',
+        parameters: [{ name: 'provider', description: 'returns the entries the calling agent can still add, read at each search.' }],
+        returns: 'the disposer that removes the source.',
+      },
+      {
+        signature: 'loadGroups(agent: object, names: readonly string[]): string[]',
+        description: 'Load tool groups for an agent from outside `load_tools`, such as with a skill that needs them. Their tools are available from the agent\'s next step. A tool that loads groups this way records them for a resumed conversation by being named with ToolsService.recordsGroupLoads and putting loadedGroupsLine in its result.',
+        parameters: [{ name: 'agent', description: 'the agent to load for.' }, { name: 'names', description: 'group names; unknown ones are skipped.' }],
+        returns: 'the groups that exist and are now loaded.',
+      },
+      {
+        signature: 'recordsGroupLoads(toolName: string): () => void',
+        description: 'Name a tool whose successful results may carry loadedGroupsLine, so the groups it loaded are loaded again when a conversation resumes.',
+        parameters: [{ name: 'toolName', description: 'the recording tool\'s name.' }],
+        returns: 'the disposer that stops reading that tool\'s results.',
       },
       {
         signature: 'include(registry: Pick<ToolRegistry, \'get\' | \'getAll\'>): () => void',
@@ -11768,7 +11786,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'StreamableHttpConfig',
-    declaration: 'export interface StreamableHttpConfig {\n    oauth?: McpOAuthConfig;\n    transport: \'streamable-http\';\n    serverName: string;\n    url: string;\n    headers: Record<string, string>;\n    toolCallTimeoutMs: number;\n    startupTimeoutMs?: number;\n    closeTimeoutMs: number;\n    expandTemplates: boolean;\n    failOnStartupError: boolean;\n    maxInstructionBytes?: number;\n    reconnect?: ReconnectConfig;\n    toolLoading: \'eager\' | \'on-demand\';\n    toolGroup?: McpToolGroup;\n    catalogDescriptionMaxLength: number;\n}',
+    declaration: 'export interface StreamableHttpConfig {\n    oauth?: McpOAuthConfig;\n    transport: \'streamable-http\';\n    serverName: string;\n    url: string;\n    headers: Record<string, string>;\n    toolCallTimeoutMs: number;\n    startupTimeoutMs?: number;\n    closeTimeoutMs: number;\n    expandTemplates: boolean;\n    failOnStartupError: boolean;\n    maxInstructionBytes?: number;\n    reconnect?: ReconnectConfig;\n    toolLoading: \'eager\' | \'on-demand\' | \'search\';\n    toolGroup?: McpToolGroup;\n    catalogDescriptionMaxLength: number;\n}',
   },
   {
     name: 'StreamChunk',
@@ -12415,12 +12433,20 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface ToolSchema {\n    deferLoading?: true;\n    name: string;\n    description: string;\n    parameters: Record<string, unknown>;\n}',
   },
   {
+    name: 'ToolSearchEntry',
+    declaration: 'export interface ToolSearchEntry {\n    readonly name: string;\n    readonly description: string;\n    readonly source: string;\n    readonly group?: string;\n    load(agent: object): void;\n}',
+  },
+  {
+    name: 'ToolSearchProvider',
+    declaration: 'export type ToolSearchProvider = (agent: object) => readonly ToolSearchEntry[];',
+  },
+  {
     name: 'ToolSpec',
     declaration: 'export interface ToolSpec {\n    name: string;\n    description: string;\n    inputSchema?: Record<string, unknown>;\n}',
   },
   {
     name: 'ToolsService',
-    declaration: 'export class ToolsService extends Service implements ToolRegistry {\n    static inject;\n    static Config;\n    readonly groups: ToolGroups;\n    constructor(ctx: Context);\n    register(tool: ToolDefinition, options: ToolRegistrationOptions = {}): () => void;\n    include(registry: Pick<ToolRegistry, \'get\' | \'getAll\'>): () => void;\n    restrict(filter: ToolRestriction): () => void;\n    get(name: string, scope?: ScopeKey): ToolDefinition | undefined;\n    getAll(scope?: ScopeKey): readonly ToolDefinition[];\n    setRoot(registry: ToolRegistry): () => void;\n    async execute(input: ToolBatchInput): Promise<ToolBatchResult>;\n    guard(guard: ToolGuard): () => void;\n    checkGuards(exec: ToolExecution): ToolGuardDenial | undefined;\n}',
+    declaration: 'export class ToolsService extends Service implements ToolRegistry {\n    static inject;\n    static Config;\n    readonly groups: ToolGroups;\n    constructor(ctx: Context);\n    register(tool: ToolDefinition, options: ToolRegistrationOptions = {}): () => void;\n    searchable(provider: ToolSearchProvider): () => void;\n    loadGroups(agent: object, names: readonly string[]): string[];\n    recordsGroupLoads(toolName: string): () => void;\n    include(registry: Pick<ToolRegistry, \'get\' | \'getAll\'>): () => void;\n    restrict(filter: ToolRestriction): () => void;\n    get(name: string, scope?: ScopeKey): ToolDefinition | undefined;\n    getAll(scope?: ScopeKey): readonly ToolDefinition[];\n    setRoot(registry: ToolRegistry): () => void;\n    async execute(input: ToolBatchInput): Promise<ToolBatchResult>;\n    guard(guard: ToolGuard): () => void;\n    checkGuards(exec: ToolExecution): ToolGuardDenial | undefined;\n}',
   },
   {
     name: 'ToolStep',

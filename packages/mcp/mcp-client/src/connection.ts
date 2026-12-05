@@ -161,8 +161,8 @@ export function startConnection(
   const diagnostic = (error: unknown, operation: string): string => binding.diagnostic(error, operation)
   const lifetime = new AbortController()
   const readiness = Promise.withResolvers<ConnectionOutcome>()
-  const loader = config.toolLoading === 'on-demand'
-    ? new McpToolLoader(ctx, config.serverName, config.catalogDescriptionMaxLength, status)
+  const loader = config.toolLoading !== 'eager'
+    ? new McpToolLoader(ctx, config.serverName, config.catalogDescriptionMaxLength, status, config.toolLoading === 'search')
     : undefined
   type Generation = {
     wire: McpGeneration

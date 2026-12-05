@@ -7,7 +7,7 @@ kind: "package-reference"
 
 ## Summary
 
-`dsh-mcp-client` lets the model use tools and resources from external Model Context Protocol (MCP) servers. Configure one server per entry; its tools use names such as `mcp__github__create_issue`. No server is enabled by default. Shipped profiles already provide [shared resource discovery and reading](../mcp-resources/README.md). An empty caller scope adds no MCP tools or prompt text. Server instructions join the logged system prompt as literal text; MCP prompt templates are unsupported. With `toolLoading: on-demand`, the system prompt lists the tools and each agent loads the ones it needs. Slow or crashed servers can delay startup or fail calls until recovery.
+`dsh-mcp-client` lets the model use tools and resources from external Model Context Protocol (MCP) servers. Configure one server per entry; its tools use names such as `mcp__github__create_issue`. No server is enabled by default. Shipped profiles already provide [shared resource discovery and reading](../mcp-resources/README.md). An empty caller scope adds no MCP tools or prompt text. Server instructions join the logged system prompt as literal text; MCP prompt templates are unsupported. With `toolLoading: on-demand`, the system prompt lists the tools and each agent loads the ones it needs; with `toolLoading: search`, nothing is listed and agents find the tools with `tool_search`. Slow or crashed servers can delay startup or fail calls until recovery.
 
 ## Table of Contents
 
@@ -67,7 +67,7 @@ Add one entry per server; nothing else is required. After the harness starts, th
 | `reconnect.maxDelayMs` | `30,000` | Backoff ceiling; also the uptime after which the attempt budget resets |
 | `reconnect.maxAttempts` | `10` | Consecutive failed attempts per outage before giving up on quick retries |
 | `reconnect.probe` | `true` | After giving up, probe the server in the background, one minute apart at first and up to fifteen minutes apart, and register its tools again when it answers |
-| `toolLoading` | `eager` | `on-demand` keeps the server's tools out of every tool list until an agent loads them with `mcp__<serverName>__load_tools` |
+| `toolLoading` | `eager` | `on-demand` keeps the server's tools out of every tool list until an agent loads them with `mcp__<serverName>__load_tools`; `search` keeps them out until `tool_search` finds them |
 | `catalogDescriptionMaxLength` | `160` | Maximum characters of each tool summary in an on-demand server's prompt catalog |
 
 The generated [configuration catalog](../../../docs/config-catalog.md#hackdevcodedsh-mcp-client) is the exhaustive source for every accepted field.
@@ -106,6 +106,8 @@ When a server connection drops â€” for example a local server process crashes â€
 ### On-demand tool loading
 
 Set `toolLoading: on-demand` for a server whose tool definitions are too large to send with every request. Its tools then stay out of the tool list: the system prompt lists each tool's raw name with the first line of its description, and the model loads the tools it needs with `mcp__<serverName>__load_tools`. A loaded tool joins only the calling agent's tool list; subagents start without loaded tools. A resumed or forked agent gets back the tools of this server that its Session's last native request declared, once the server's tool list is published; in PTC mode the request records only `run_code`, so a resumed PTC agent loads its tools again. Each later sync, including one after a reconnect, re-registers the loaded tools the server still offers and removes the rest. A server tool named `load_tools` is left out of the catalog with a logged warning. Any agent that sees the loader can load every listed tool; see [Known Limitations](#known-limitations-and-deferred-work) for tool restrictions.
+
+Set `toolLoading: search` when many servers are configured. The server then registers no loader and no catalog: it becomes a source of [`tool_search`](../../core/tools/README.md), which exists while any such source does and adds the tools a keyword search finds, to the searching agent only. Loading, resume and resync work as for `on-demand`. Thirty servers of ten tools each cost a request about 47,000 characters of loader schemas and catalogs on demand and about 1,500 in search mode (one schema and one line naming the servers), measured in [`tests/tool-search.spec.ts`](tests/tool-search.spec.ts).
 
 <a id="runtime-templates-and-credentials"></a>
 ### Runtime templates and credentials

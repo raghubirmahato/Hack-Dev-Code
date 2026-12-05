@@ -24,6 +24,18 @@ export interface ToolRegistrationOptions {
 /** Name of the model-facing tool that loads a group. */
 export const LOAD_TOOLS_NAME = 'load_tools'
 
+/** The line a tool result records the groups it loaded on; `tool_search` writes it, and so may tools named as recorders. */
+const SEARCH_GROUPS_LINE = /^Loaded tool groups: (.+)\. Their other tools were added too\.$/mu
+
+/**
+ * The line a tool result uses to record the groups it loaded, so a resumed conversation loads them again.
+ * @param groups - the loaded group names.
+ * @returns the line.
+ */
+export function loadedGroupsLine(groups: readonly string[]): string {
+  return `Loaded tool groups: ${groups.join(', ')}. Their other tools were added too.`
+}
+
 /**
  * The group names one `load_tools` call asks for: one name, or several separated by commas.
  * @param value - the call's `group` argument.
@@ -42,16 +54,22 @@ interface ConversationMessage {
 }
 
 /**
- * The groups a conversation loaded: each `load_tools` call answered by a result that is not an error.
+ * The groups a conversation loaded: each `load_tools` call answered by a result that is not an error, and each group a
+ * successful result of a recorder tool (`tool_search` by default) names on its {@link loadedGroupsLine}.
  * @param messages - the conversation in order.
+ * @param recorders - names of the tools whose results record loaded groups.
  * @returns the loaded group names.
  */
-export function groupsLoadedIn(messages: readonly ConversationMessage[]): string[] {
+export function groupsLoadedIn(
+  messages: readonly ConversationMessage[], recorders: ReadonlySet<string> = new Set(['tool_search']),
+): string[] {
   const requested = new Map<string, string>()
+  const searches = new Set<string>()
   const loaded: string[] = []
   for (const message of messages) {
     if (message.role === 'assistant' && Array.isArray(message.content)) {
       for (const block of message.content as readonly { type?: unknown; id?: unknown; name?: unknown; arguments?: unknown }[]) {
+        if (block.type === 'tool-call' && typeof block.name === 'string' && recorders.has(block.name) && typeof block.id === 'string') searches.add(block.id)
         if (block.type !== 'tool-call' || block.name !== LOAD_TOOLS_NAME || typeof block.id !== 'string' || typeof block.arguments !== 'string') continue
         let group: unknown
         try {
@@ -63,6 +81,12 @@ export function groupsLoadedIn(messages: readonly ConversationMessage[]): string
         if (typeof group === 'string' && group.trim() !== '') requested.set(block.id, group.trim())
       }
     } else if (message.role === 'tool' && typeof message.callId === 'string' && message.isError !== true) {
+      if (searches.has(message.callId) && Array.isArray(message.content)) {
+        for (const block of message.content as readonly { type?: unknown; text?: unknown }[]) {
+          const match = block.type === 'text' && typeof block.text === 'string' ? SEARCH_GROUPS_LINE.exec(block.text) : null
+          if (match?.[1] !== undefined) loaded.push(...splitGroupNames(match[1]))
+        }
+      }
       const group = requested.get(message.callId)
       if (group !== undefined) loaded.push(...splitGroupNames(group))
     }

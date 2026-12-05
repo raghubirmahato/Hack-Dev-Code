@@ -119,8 +119,11 @@ export interface StdioConfig {
   maxInstructionBytes?: number
   /** Automatic reconnect policy after a lost connection; omission uses the defaults. */
   reconnect?: ReconnectConfig
-  /** `on-demand` lists the server's tools for agents to load instead of registering them (default `eager`). */
-  toolLoading: 'eager' | 'on-demand'
+  /**
+   * `on-demand` lists the server's tools for agents to load instead of registering them; `search` lists nothing and
+   * lets `tool_search` find and add them, so many servers cost one tool and one line (default `eager`).
+   */
+  toolLoading: 'eager' | 'on-demand' | 'search'
   /** On-demand tool group for this server's tools; omission keeps them always available. */
   toolGroup?: McpToolGroup
   /** Maximum characters of each tool's summary in an on-demand server's prompt catalog (default 160). */
@@ -157,8 +160,11 @@ export interface StreamableHttpConfig {
   maxInstructionBytes?: number
   /** Automatic reconnect policy after a lost connection; omission uses the defaults. */
   reconnect?: ReconnectConfig
-  /** `on-demand` lists the server's tools for agents to load instead of registering them (default `eager`). */
-  toolLoading: 'eager' | 'on-demand'
+  /**
+   * `on-demand` lists the server's tools for agents to load instead of registering them; `search` lists nothing and
+   * lets `tool_search` find and add them, so many servers cost one tool and one line (default `eager`).
+   */
+  toolLoading: 'eager' | 'on-demand' | 'search'
   /** On-demand tool group for this server's tools; omission keeps them always available. */
   toolGroup?: McpToolGroup
   /** Maximum characters of each tool's summary in an on-demand server's prompt catalog (default 160). */

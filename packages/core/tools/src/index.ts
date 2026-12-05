@@ -17,8 +17,12 @@ import type { ToolStep } from './step.ts'
 import { ToolExecutionPipeline } from './pipeline.ts'
 import { executeToolBatch } from './batch.ts'
 import { defineTool } from './schema.ts'
-import { groupsLoadedIn, LOAD_TOOLS_NAME, splitGroupNames, ToolGroups } from './groups.ts'
+import { groupsLoadedIn, loadedGroupsLine, LOAD_TOOLS_NAME, splitGroupNames, ToolGroups } from './groups.ts'
 import type { ToolGroup, ToolRegistrationOptions } from './groups.ts'
+import {
+  DEFAULT_SEARCH_RESULTS, MAX_SEARCH_RESULTS, rankToolSearch, searchSummary, TOOL_SEARCH_NAME,
+  type ToolSearchEntry, type ToolSearchProvider,
+} from './search.ts'
 import { GroupedToolRegistry } from './grouped-registry.ts'
 import { similarToolNames } from './repair.ts'
 import type { Agent } from '@hackdevcode/dsh-agent'
@@ -49,10 +53,13 @@ declare module '@hackdevcode/cordis' {
  * @param agent - the Agent asked about for the first time.
  * @returns the group names its conversation loaded.
  */
-function groupsLoadedBy(agent: object): string[] {
+function groupsLoadedBy(agent: object, recorders: ReadonlySet<string>): string[] {
   const session = (agent as Partial<Pick<Agent, 'session'>>).session
-  return session === undefined ? [] : groupsLoadedIn(session.deriveMessages())
+  return session === undefined ? [] : groupsLoadedIn(session.deriveMessages(), recorders)
 }
+
+/** An agent key that has loaded nothing, for describing what every agent can search. */
+const NOTHING_LOADED: object = Object.freeze({})
 
 /** One restriction compiled at registration for repeated lookup. */
 interface CompiledToolRestriction {
@@ -159,7 +166,9 @@ export class ToolsService extends Service implements ToolRegistry {
    * server) stay out of every request until an Agent loads their group with `load_tools`, so a step does not pay for
    * definitions it never uses.
    */
-  readonly groups: ToolGroups = new ToolGroups(groupsLoadedBy)
+  readonly groups: ToolGroups = new ToolGroups(agent => groupsLoadedBy(agent, this.groupRecorders))
+  /** Tools whose results record the groups they loaded, read back when a conversation resumes. */
+  private readonly groupRecorders = new Set<string>([TOOL_SEARCH_NAME])
   /** The globally registered grouped tools, offered to each Agent once it loaded their group. */
   private readonly grouped = new GroupedToolRegistry(this.groups)
   /**
@@ -171,6 +180,10 @@ export class ToolsService extends Service implements ToolRegistry {
   private readonly home: Context
   /** Disposer of the `load_tools` registration and its section while at least one group exists. */
   private unloadLoader: (() => void) | undefined
+  /** Sources of tools `tool_search` can find and add. */
+  private readonly searchProviders = new Set<ToolSearchProvider>()
+  /** Disposer of the `tool_search` registration and its section while at least one source exists. */
+  private unloadSearch: (() => void) | undefined
 
   constructor(ctx: Context) {
     super(ctx, 'tools')
@@ -319,6 +332,7 @@ export class ToolsService extends Service implements ToolRegistry {
       },
     })
     const removeTool = this.layers.effect(this.home, layer => layer.tools.insert(LOAD_TOOLS_NAME, loader), { label: 'tools.groups loader' })
+
     const removeSection = this.home.systemPrompt.section({
       name: 'tools:groups',
       order: this.home.systemPrompt.getSectionOrder('TOOL_COMPUTER_USE') - 1,
@@ -330,6 +344,143 @@ export class ToolsService extends Service implements ToolRegistry {
       removeTool()
       removeSection()
     }
+  }
+
+  /**
+   * Let `tool_search` find and add a source's deferred tools. `tool_search` and its section exist while any such
+   * source does; it then also finds the tools of the core tool groups the agent has not loaded.
+   * @param provider - returns the entries the calling agent can still add, read at each search.
+   * @returns the disposer that removes the source.
+   */
+  searchable(provider: ToolSearchProvider): () => void {
+    // oxlint-disable-next-line typescript/no-misused-promises -- synchronous cleanup; preserve the Cordis disposer identity
+    return this.ctx.effect(() => this.addSearchProvider(provider), 'tools.searchable()')
+  }
+
+  /**
+   * Load tool groups for an agent from outside `load_tools`, such as with a skill that needs them. Their tools are
+   * available from the agent's next step. A tool that loads groups this way records them for a resumed conversation by
+   * being named with {@link ToolsService.recordsGroupLoads} and putting {@link loadedGroupsLine} in its result.
+   * @param agent - the agent to load for.
+   * @param names - group names; unknown ones are skipped.
+   * @returns the groups that exist and are now loaded.
+   */
+  loadGroups(agent: object, names: readonly string[]): string[] {
+    const loaded = names.filter(name => this.groups.load(agent, name))
+    if (loaded.length > 0) this.notifyChange()
+    return loaded
+  }
+
+  /**
+   * Name a tool whose successful results may carry {@link loadedGroupsLine}, so the groups it loaded are loaded again
+   * when a conversation resumes.
+   * @param toolName - the recording tool's name.
+   * @returns the disposer that stops reading that tool's results.
+   */
+  recordsGroupLoads(toolName: string): () => void {
+    // oxlint-disable-next-line typescript/no-misused-promises -- synchronous cleanup; preserve the Cordis disposer identity
+    return this.ctx.effect(() => {
+      this.groupRecorders.add(toolName)
+      return () => { if (toolName !== TOOL_SEARCH_NAME) this.groupRecorders.delete(toolName) }
+    }, 'tools.recordsGroupLoads()')
+  }
+
+  /** Add one search source, registering `tool_search` with the first. */
+  private addSearchProvider(provider: ToolSearchProvider): () => void {
+    if (this.searchProviders.size === 0) this.unloadSearch = this.registerSearch()
+    this.searchProviders.add(provider)
+    let added = true
+    return () => {
+      if (!added) return
+      added = false
+      this.searchProviders.delete(provider)
+      if (this.searchProviders.size > 0) return
+      this.unloadSearch?.()
+      this.unloadSearch = undefined
+    }
+  }
+
+  /** Every entry the agent can still add, the first of each name winning; core group tools come first. */
+  private searchEntries(agent: object): ToolSearchEntry[] {
+    const byName = new Map<string, ToolSearchEntry>()
+    for (const tool of this.grouped.getAll()) {
+      const group = this.groups.groupOf(tool.name)
+      if (group === undefined || this.groups.isLoaded(agent, group) || byName.has(tool.name)) continue
+      byName.set(tool.name, {
+        name: tool.name, description: tool.description, source: `group ${group}`, group,
+        load: (caller) => { this.groups.load(caller, group) },
+      })
+    }
+    for (const provider of this.searchProviders) {
+      for (const entry of provider(agent)) if (!byName.has(entry.name)) byName.set(entry.name, entry)
+    }
+    return [...byName.values()]
+  }
+
+  /**
+   * Register `tool_search` and its system prompt section.
+   * @returns the disposer that removes both.
+   */
+  private registerSearch(): () => void {
+    const search = defineTool({
+      name: TOOL_SEARCH_NAME,
+      description: 'Find tools that are not in your tool list yet by keywords, and add the best matches. '
+        + 'They are available from your next step. Search before concluding that no tool can do something.',
+      parameters: {
+        query: { type: 'string', required: true, description: 'A few keywords for the capability you need, such as "github pull request".' },
+        limit: { type: 'integer', description: `Most tools to add, 1 to ${String(MAX_SEARCH_RESULTS)}. Defaults to ${String(DEFAULT_SEARCH_RESULTS)}.` },
+      },
+      output: {
+        schema: { type: 'object', additionalProperties: false, properties: { result: { type: 'string', required: true } } },
+        render: (_args, value) => [{ type: 'text', text: value.result }],
+      },
+      execute: (args: { query: string; limit?: number }, exec) => {
+        if (exec.agent === undefined) return Promise.reject(new Error(`${TOOL_SEARCH_NAME} needs a calling agent`))
+        const limit = args.limit ?? DEFAULT_SEARCH_RESULTS
+        if (!Number.isInteger(limit) || limit < 1 || limit > MAX_SEARCH_RESULTS) {
+          return Promise.reject(new Error(`limit must be an integer from 1 to ${String(MAX_SEARCH_RESULTS)}`))
+        }
+        const entries = this.searchEntries(exec.agent)
+        const found = rankToolSearch(entries, args.query, limit)
+        if (found.length === 0) {
+          return Promise.resolve({ result: `No tool you can add matched "${args.query}". Try other keywords; searchable: ${this.searchSources(entries)}.` })
+        }
+        for (const entry of found) entry.load(exec.agent)
+        this.notifyChange()
+        const groups = [...new Set(found.flatMap(entry => entry.group === undefined ? [] : [entry.group]))]
+        return Promise.resolve({
+          result: [
+            'Added these tools; they are available from your next step:',
+            ...found.map((entry) => {
+              const summary = searchSummary(entry.description)
+              return `- ${entry.name} (${entry.source})${summary === '' ? '' : `: ${summary}`}`
+            }),
+            ...groups.length === 0 ? [] : [loadedGroupsLine(groups)],
+          ].join('\n'),
+        })
+      },
+    })
+    const removeTool = this.layers.effect(this.home, layer => layer.tools.insert(TOOL_SEARCH_NAME, search), { label: 'tools.search' })
+    const removeSection = this.home.systemPrompt.section({
+      name: 'tools:search',
+      order: this.home.systemPrompt.getSectionOrder('TOOL_COMPUTER_USE') - 1,
+      interpolate: false,
+      // The sources as every agent starts with them, so loading tools never changes this text and the cached prefix.
+      text: () => {
+        const entries = this.searchEntries(NOTHING_LOADED)
+        return entries.length === 0 ? '' : `Some tools are not in your tool list yet. Call ${TOOL_SEARCH_NAME} with a few keywords for the capability `
+          + `you need to find and add them. Searchable: ${this.searchSources(entries)}.`
+      },
+    })
+    return () => {
+      removeTool()
+      removeSection()
+    }
+  }
+
+  /** The distinct sources of some entries, sorted, for the model. */
+  private searchSources(entries: readonly ToolSearchEntry[]): string {
+    return [...new Set(entries.map(entry => entry.source))].sort().join(', ') || '(none)'
   }
 
   /**
@@ -726,6 +877,8 @@ export * from './presentation.ts'
 export type { ToolStep } from './step.ts'
 export type { AgentToolRegistry } from './agent-tools.ts'
 export type { NativeToolRegistry } from './native-registry.ts'
-export { groupsLoadedIn, LOAD_TOOLS_NAME, splitGroupNames, ToolGroups } from './groups.ts'
+export { groupsLoadedIn, loadedGroupsLine, LOAD_TOOLS_NAME, splitGroupNames, ToolGroups } from './groups.ts'
+export { rankToolSearch, TOOL_SEARCH_NAME } from './search.ts'
+export type { ToolSearchEntry, ToolSearchProvider } from './search.ts'
 export type { ToolGroup, ToolRegistrationOptions } from './groups.ts'
 export { ToolsService as ToolRuntime }

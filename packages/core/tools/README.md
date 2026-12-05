@@ -194,6 +194,28 @@ Arguments, results, and additional context are data-dependent and resent until c
 
 Append-only; newly visible content follows the reusable request prefix and does not invalidate existing KV Cache entries.
 
+### Tool search
+
+#### What the model sees
+
+While a source registered with `ctx.tools.searchable()` exists (an MCP server with `toolLoading: search`), the model gets one `tool_search` tool (`query`, optional `limit` from 1 to 20, default 8) and one section:
+
+##### Search section
+
+```markdown
+Some tools are not in your tool list yet. Call tool_search with a few keywords for the capability you need to find and add them. Searchable: <sorted sources, such as group desktop, MCP server github>.
+```
+
+A search adds the best matches across those sources and the core tool groups the agent has not loaded (a name match counts more than a description match) and lists each as `- <name> (<source>): <summary>`. A match from a core group loads the whole group, and the result ends with `Loaded tool groups: <names>. Their other tools were added too.`, which a resumed conversation reads to load them again; `ctx.tools.recordsGroupLoads()` lets another tool (the `skill` tool) record its loads the same way, after `ctx.tools.loadGroups()`.
+
+#### Token effect
+
+One schema and one line replace a loader schema and a catalog per source; added tools cost their own schemas from the next step.
+
+#### KV Cache effect
+
+The section names the sources as every agent starts with them, so loading tools never changes it; added tools join the request through the tool-update protocol like `load_tools` additions.
+
 ### Replaced tool arguments
 
 #### What the model sees
