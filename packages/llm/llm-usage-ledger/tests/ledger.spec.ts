@@ -9,7 +9,8 @@ import Loader from '@hackdevcode/cordis-plugin-loader'
 import LlmRuntime from '@hackdevcode/dsh-llm'
 import type { GenerateOptions, StreamChunk, TokenUsage } from '@hackdevcode/dsh-llm'
 import { remoteMethods } from '@hackdevcode/dsh-typert-protocol'
-import LlmUsageLedger, { localDay } from '../src/index.ts'
+import LlmUsageLedger, { computeUsageCostUsd, localDay, roundUsd } from '../src/index.ts'
+import type { LlmPricingTable } from '../src/types.ts'
 
 const contexts: Context[] = []
 const roots: string[] = []
@@ -26,24 +27,36 @@ async function home(): Promise<string> {
   return root
 }
 
-async function mount(root: string) {
+async function mount(root: string, pricing?: LlmPricingTable) {
   const ctx = new Context()
   contexts.push(ctx)
   await ctx.plugin(LlmRuntime)
-  await ctx.plugin(LlmUsageLedger, { home: root, saveDelayMs: 0 })
+  await ctx.plugin(LlmUsageLedger, { home: root, saveDelayMs: 0, ...pricing === undefined ? {} : { pricing } })
   return ctx
 }
 
 /** Run one model reply through the runtime's stream hook, as `ctx.llm.stream` does. */
-async function reply(ctx: Context, provider: string, model: string, usages: TokenUsage[], fail = false): Promise<void> {
+async function reply(
+  ctx: Context,
+  provider: string,
+  model: string,
+  usages: TokenUsage[],
+  options: { readonly fail?: boolean; readonly sessionId?: string } = {},
+): Promise<void> {
+  const fail = options.fail === true
   async function * source(): AsyncIterable<StreamChunk> {
     yield { type: 'text-delta', index: 0, text: 'hi' }
     for (const usage of usages) yield { type: 'usage', usage }
     if (fail) throw new Error('connection lost')
     yield { type: 'finish', reason: { kind: 'stop' } }
   }
-  const options = { provider, model, messages: [] } as unknown as GenerateOptions
-  const stream = ctx.waterfall(ctx.llm, 'llm/stream', options, () => source())
+  const request = {
+    provider,
+    model,
+    messages: [],
+    ...options.sessionId === undefined ? {} : { sessionId: options.sessionId },
+  } as unknown as GenerateOptions
+  const stream = ctx.waterfall(ctx.llm, 'llm/stream', request, () => source())
   try {
     for await (const chunk of stream) void chunk
   } catch (error) {
@@ -51,10 +64,16 @@ async function reply(ctx: Context, provider: string, model: string, usages: Toke
   }
 }
 
+/** Emit an optional cross-plugin Host event without adding hard package dependencies to the test harness. */
+function emitHostEvent(ctx: Context, name: string, ...args: unknown[]): void {
+  const bus = ctx as unknown as { emit(event: string, ...params: unknown[]): void }
+  bus.emit(name, ...args)
+}
+
 const ledgerFile = (root: string) => join(root, 'usage', 'llm-usage.json')
 
 describe('the token usage ledger', () => {
-  it('counts the last usage each reply reported, per model, and sums every window', async () => {
+  it('counts the last usage each reply reported, per model, and leaves unpriced models without a cost', async () => {
     const ctx = await mount(await home())
     await reply(ctx, 'deepseek-official', 'deepseek-flash', [
       { inputTokens: 10, outputTokens: 1 },
@@ -67,22 +86,259 @@ describe('the token usage ledger', () => {
     const summary = await ctx.llmUsage.summary()
     expect(summary.since).toBe(localDay(new Date()))
     expect(summary.today).toEqual({
-      requests: 3, inputTokens: 157, outputTokens: 53, cacheReadTokens: 900, cacheWriteTokens: 5, reasoningTokens: 12, totalTokens: 1_115,
+      requests: 3,
+      inputTokens: 157,
+      outputTokens: 53,
+      cacheReadTokens: 900,
+      cacheWriteTokens: 5,
+      reasoningTokens: 12,
+      totalTokens: 1_115,
+      unpricedRequests: 3,
     })
+    expect(summary.today.costUsd).toBeUndefined()
+    expect(Object.hasOwn(summary.today, 'costUsd')).toBe(false)
     expect(summary.last7Days).toEqual(summary.today)
     expect(summary.last30Days).toEqual(summary.today)
     expect(summary.allTime).toEqual(summary.today)
-    expect(summary.models.map(row => [row.provider, row.model, row.requests, row.totalTokens])).toEqual([
-      ['deepseek-official', 'deepseek-flash', 2, 1_105],
-      ['openrouter', 'anthropic/claude-sonnet', 1, 10],
+    expect(summary.models.map(row => [row.provider, row.model, row.requests, row.totalTokens, row.costUsd])).toEqual([
+      ['deepseek-official', 'deepseek-flash', 2, 1_105, undefined],
+      ['openrouter', 'anthropic/claude-sonnet', 1, 10, undefined],
     ])
     expect(summary.days).toHaveLength(30)
-    expect(summary.days.at(-1)).toMatchObject({ date: localDay(new Date()), totalTokens: 1_115 })
+    expect(summary.days.at(-1)).toMatchObject({ date: localDay(new Date()), totalTokens: 1_115, unpricedRequests: 3 })
+    expect(summary.days.at(-1)?.costUsd).toBeUndefined()
+  })
+
+  it('ships an empty pricing table by default and treats unpriced models as undefined, never 0', () => {
+    expect(LlmUsageLedger.Config({})).toMatchObject({ pricing: {} })
+    expect(() => LlmUsageLedger.Config({
+      pricing: { p: { m: { inputPerMillionUsd: -0.5, outputPerMillionUsd: 1 } } },
+    })).toThrow()
+    expect(computeUsageCostUsd({ inputTokens: 1_000, outputTokens: 500 }, undefined)).toBeUndefined()
+    // Explicitly configured $0 rates are priced at 0 (distinct from unpriced).
+    expect(computeUsageCostUsd(
+      { inputTokens: 1_000, outputTokens: 500, cacheReadTokens: 100, cacheWriteTokens: 50 },
+      { inputPerMillionUsd: 0, outputPerMillionUsd: 0, cacheReadPerMillionUsd: 0, cacheWritePerMillionUsd: 0 },
+    )).toBe(0)
+    // Omitting cache rates still prices replies with no cache tokens, but never invents a rate when cache tokens appear.
+    const noCachePrice = { inputPerMillionUsd: 2, outputPerMillionUsd: 8 }
+    expect(computeUsageCostUsd({ inputTokens: 500_000, outputTokens: 250_000 }, noCachePrice)).toBe(3)
+    expect(computeUsageCostUsd({ inputTokens: 500_000, outputTokens: 250_000, cacheReadTokens: 1 }, noCachePrice)).toBeUndefined()
+    expect(computeUsageCostUsd({ inputTokens: 500_000, outputTokens: 250_000, cacheWriteTokens: 1 }, noCachePrice)).toBeUndefined()
+  })
+
+  it('falls back to the live agent initiator and sessions store when GenerateOptions omits sessionId', async () => {
+    const pricing: LlmPricingTable = { p: { m: { inputPerMillionUsd: 1, outputPerMillionUsd: 2 } } }
+    const ctx = await mount(await home(), pricing)
+    const provider = ctx as unknown as { provide(name: string, value: unknown): void }
+    provider.provide('agents', { currentInitiator: () => ({ id: 'agent-child', session: { id: 'child-live' } }) })
+    provider.provide('sessions', {
+      get: (id: string) => id === 'child-live'
+        ? { id: 'child-live', header: { id: 'child-live', origin: 'subagent', parentSession: 'parent-live' } }
+        : undefined,
+    })
+    // Stream call omits sessionId; ledger derives child-live from initiator and parent-live from sessions.
+    await reply(ctx, 'p', 'm', [{ inputTokens: 1_000_000, outputTokens: 0 }])
+    const parent = await ctx.llmUsage.sessionUsage('parent-live')
+    expect(parent.children).toEqual(['child-live'])
+    expect(parent.total.costUsd).toBe(1)
+  })
+
+  it('computes USD cost for a cache-read/write mix without double-counting reasoning tokens', async () => {
+    const pricing: LlmPricingTable = {
+      openrouter: {
+        'anthropic/claude-sonnet': {
+          inputPerMillionUsd: 3,
+          outputPerMillionUsd: 15,
+          cacheReadPerMillionUsd: 0.3,
+          cacheWritePerMillionUsd: 3.75,
+        },
+      },
+    }
+    const ctx = await mount(await home(), pricing)
+    // 1,000 * $3 + 500 * $15 + 10,000 * $0.30 + 2,000 * $3.75 = (3000 + 7500 + 3000 + 7500) / 1e6 = $0.021
+    // Reasoning tokens (200) are already part of outputTokens (500) and must not be billed twice.
+    const entry = ctx.llmUsage.record('openrouter', 'anthropic/claude-sonnet', {
+      inputTokens: 1_000,
+      outputTokens: 500,
+      reasoningTokens: 200,
+      cacheReadTokens: 10_000,
+      cacheWriteTokens: 2_000,
+    })
+    expect(entry.costUsd).toBe(0.021)
+    expect(entry.unpricedRequests).toBeUndefined()
+
+    // An unpriced model recorded alongside it keeps the priced cost and reports unpricedRequests.
+    const unpriced = ctx.llmUsage.record('local', 'unlisted-model', { inputTokens: 500, outputTokens: 250 })
+    expect(unpriced.costUsd).toBeUndefined()
+    expect(Object.hasOwn(unpriced, 'costUsd')).toBe(false)
+    expect(unpriced.unpricedRequests).toBe(1)
+
+    const summary = await ctx.llmUsage.summary()
+    expect(summary.today.costUsd).toBe(0.021)
+    expect(summary.today.unpricedRequests).toBe(1)
+    expect(summary.models).toEqual([
+      expect.objectContaining({
+        provider: 'openrouter',
+        model: 'anthropic/claude-sonnet',
+        totalTokens: 13_500,
+        costUsd: 0.021,
+      }),
+      expect.objectContaining({
+        provider: 'local',
+        model: 'unlisted-model',
+        totalTokens: 750,
+        unpricedRequests: 1,
+      }),
+    ])
+    expect(summary.models[1]?.costUsd).toBeUndefined()
+  })
+
+  it('rounds USD costs to micro-dollars without floating-point drift or cumulative rounding error', async () => {
+    expect(roundUsd(0.1 + 0.2)).toBe(0.3)
+    expect(roundUsd(0.0000015)).toBe(0.000002)
+    expect(roundUsd(0.0000014)).toBe(0.000001)
+    expect(Object.is(roundUsd(-0), 0)).toBe(true)
+
+    const pricing: LlmPricingTable = {
+      p: {
+        tenth: { inputPerMillionUsd: 0.1, outputPerMillionUsd: 0 },
+        fifth: { inputPerMillionUsd: 0.2, outputPerMillionUsd: 0 },
+        micro: { inputPerMillionUsd: 0.15, outputPerMillionUsd: 0 },
+        tiny: { inputPerMillionUsd: 0.4, outputPerMillionUsd: 0 },
+      },
+    }
+    const ctx = await mount(await home(), pricing)
+
+    // 0.1 + 0.2 across two replies must equal 0.3 exactly, not 0.30000000000000004.
+    const first = ctx.llmUsage.record('p', 'tenth', { inputTokens: 1_000_000, outputTokens: 0 }, new Date(), { sessionId: 's-drift' })
+    const second = ctx.llmUsage.record('p', 'fifth', { inputTokens: 1_000_000, outputTokens: 0 }, new Date(), { sessionId: 's-drift' })
+    expect(first.costUsd).toBe(0.1)
+    expect(second.costUsd).toBe(0.2)
+    expect((await ctx.llmUsage.sessionUsage('s-drift')).total.costUsd).toBe(0.3)
+
+    // 10 replies of 10 tokens at $0.15/1M = $0.0000015 each (individually rounds to $0.000002),
+    // but accumulated in nanodollars the 10-call total is exact: $0.000015 (not $0.000020).
+    for (let index = 0; index < 10; index += 1) {
+      const recorded = ctx.llmUsage.record('p', 'micro', { inputTokens: 10, outputTokens: 0 }, new Date(), { sessionId: 's-accum' })
+      expect(recorded.costUsd).toBe(0.000002)
+    }
+    expect((await ctx.llmUsage.sessionUsage('s-accum')).total.costUsd).toBe(0.000015)
+
+    // 3 sub-micro-dollar replies of 1 token at $0.40/1M ($0.0000004 each) sum to $0.0000012 -> $0.000001.
+    for (let index = 0; index < 3; index += 1) {
+      const recorded = ctx.llmUsage.record('p', 'tiny', { inputTokens: 1, outputTokens: 0 }, new Date(), { sessionId: 's-tiny' })
+      expect(recorded.costUsd).toBe(0)
+    }
+    expect((await ctx.llmUsage.sessionUsage('s-tiny')).total.costUsd).toBe(0.000001)
+  })
+
+  it('attributes cost to sessions, rolls up multi-level subagent trees, and ignores non-subagent forks', async () => {
+    const pricing: LlmPricingTable = {
+      acme: {
+        pro: { inputPerMillionUsd: 2, outputPerMillionUsd: 10, cacheReadPerMillionUsd: 0.5, cacheWritePerMillionUsd: 2.5 },
+        fast: { inputPerMillionUsd: 0.5, outputPerMillionUsd: 1 },
+      },
+    }
+    const rootDir = await home()
+    const ctx = await mount(rootDir, pricing)
+
+    // Live Host events establish subagent lineage: root -> child-a -> grandchild, and root -> child-b.
+    emitHostEvent(ctx, 'session/created', { id: 'child-a', header: { id: 'child-a', origin: 'subagent', parentSession: 'root' } })
+    emitHostEvent(ctx, 'session/created', { id: 'grandchild', header: { id: 'grandchild', origin: 'subagent', parentSession: 'child-a' } })
+    emitHostEvent(ctx, 'subagent/start', { id: 'child-b', parentSessionId: 'root' })
+    // An ordinary fork carries parentSession without origin: 'subagent' and must NOT roll into root.
+    emitHostEvent(ctx, 'session/created', { id: 'ordinary-fork', header: { id: 'ordinary-fork', parentSession: 'root' } })
+
+    // root spends $0.012 (1,000 * $2 + 1,000 * $10) / 1e6
+    await reply(ctx, 'acme', 'pro', [{ inputTokens: 1_000, outputTokens: 1_000 }], { sessionId: 'root' })
+    // child-a makes 0 direct calls; grandchild spends $0.0025 (1,000 * $0.5 + 2,000 * $1) / 1e6
+    await reply(ctx, 'acme', 'fast', [{ inputTokens: 1_000, outputTokens: 2_000 }], { sessionId: 'grandchild' })
+    // child-b makes one priced call ($0.001) and one unpriced call
+    await reply(ctx, 'acme', 'fast', [{ inputTokens: 2_000, outputTokens: 0 }], { sessionId: 'child-b' })
+    await reply(ctx, 'other', 'unpriced', [{ inputTokens: 500, outputTokens: 500 }], { sessionId: 'child-b' })
+    // ordinary-fork spends $0.010 on its own and stays separate from root
+    await reply(ctx, 'acme', 'pro', [{ inputTokens: 0, outputTokens: 1_000 }], { sessionId: 'ordinary-fork' })
+
+    const rootUsage = await ctx.llmUsage.sessionUsage('root')
+    expect(rootUsage.parentSessionId).toBeUndefined()
+    expect(rootUsage.children).toEqual(['child-a', 'child-b'])
+    expect(rootUsage.descendantCount).toBe(3)
+    expect(rootUsage.own).toMatchObject({ requests: 1, totalTokens: 2_000, costUsd: 0.012 })
+    expect(rootUsage.own.unpricedRequests).toBeUndefined()
+    // 0.012 + 0.0025 + 0.001 = 0.0155, plus 1 unpriced request in child-b
+    expect(rootUsage.total).toMatchObject({ requests: 4, totalTokens: 8_000, costUsd: 0.0155, unpricedRequests: 1 })
+    expect(rootUsage.models.map(row => [row.provider, row.model, row.totalTokens, row.costUsd])).toEqual([
+      ['acme', 'fast', 5_000, 0.0035],
+      ['acme', 'pro', 2_000, 0.012],
+      ['other', 'unpriced', 1_000, undefined],
+    ])
+
+    const childAUsage = await ctx.llmUsage.sessionUsage('child-a')
+    expect(childAUsage.parentSessionId).toBe('root')
+    expect(childAUsage.children).toEqual(['grandchild'])
+    expect(childAUsage.descendantCount).toBe(1)
+    expect(childAUsage.own).toMatchObject({ requests: 0, totalTokens: 0 })
+    expect(childAUsage.own.costUsd).toBeUndefined()
+    expect(childAUsage.total).toMatchObject({ requests: 1, totalTokens: 3_000, costUsd: 0.0025 })
+
+    const forkUsage = await ctx.llmUsage.sessionUsage('ordinary-fork')
+    expect(forkUsage.parentSessionId).toBeUndefined()
+    expect(forkUsage.total).toMatchObject({ requests: 1, totalTokens: 1_000, costUsd: 0.01 })
+
+    // Unknown session returns zero counts with costUsd omitted.
+    const unknownUsage = await ctx.llmUsage.sessionUsage('does-not-exist')
+    expect(unknownUsage).toEqual({
+      sessionId: 'does-not-exist',
+      own: { requests: 0, inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, reasoningTokens: 0, totalTokens: 0 },
+      total: { requests: 0, inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, reasoningTokens: 0, totalTokens: 0 },
+      models: [],
+      children: [],
+      descendantCount: 0,
+    })
+
+    // Persisted session spend and multi-level subagent parent links survive a restart (even with 0-call child-a).
+    await vi.waitFor(async () => { await stat(ledgerFile(rootDir)) })
+    contexts.splice(contexts.indexOf(ctx), 1)
+    await ctx.fiber.dispose()
+
+    const restarted = await mount(rootDir, pricing)
+    const afterRestart = await restarted.llmUsage.sessionUsage('root')
+    expect(afterRestart.children).toEqual(['child-a', 'child-b'])
+    expect(afterRestart.descendantCount).toBe(3)
+    expect(afterRestart.own.costUsd).toBe(0.012)
+    expect(afterRestart.total.costUsd).toBe(0.0155)
+    expect(afterRestart.total.unpricedRequests).toBe(1)
+  })
+
+  it('guards against cyclic parent links on disk and loads legacy v1 ledgers as unpriced', async () => {
+    const rootDir = await home()
+    await mkdir(join(rootDir, 'usage'), { recursive: true })
+    // Legacy v1 file without costNanoUsd, pricedRequests, or sessions — historical counts stay unpriced, never 0.
+    await writeFile(ledgerFile(rootDir), JSON.stringify({
+      version: 1,
+      since: '2026-11-01',
+      days: { '2026-11-01': { 'p/m': { requests: 2, inputTokens: 100, outputTokens: 50, cacheReadTokens: 0, cacheWriteTokens: 0, reasoningTokens: 0 } } },
+      archived: {},
+      sessions: {
+        a: { parentSessionId: 'b', lastDay: '2026-11-01', routes: { 'p/m': { requests: 1, inputTokens: 10, outputTokens: 5, cacheReadTokens: 0, cacheWriteTokens: 0, reasoningTokens: 0, costNanoUsd: 1_000_000, pricedRequests: 1 } } },
+        b: { parentSessionId: 'a', lastDay: '2026-11-01', routes: { 'p/m': { requests: 1, inputTokens: 20, outputTokens: 10, cacheReadTokens: 0, cacheWriteTokens: 0, reasoningTokens: 0, costNanoUsd: 2_000_000, pricedRequests: 1 } } },
+      },
+    }))
+    const ctx = await mount(rootDir)
+    const summary = await ctx.llmUsage.summary()
+    expect(summary.allTime.costUsd).toBeUndefined()
+    expect(summary.allTime.unpricedRequests).toBe(2)
+
+    const cycle = await ctx.llmUsage.sessionUsage('a')
+    expect(cycle.descendantCount).toBe(1)
+    expect(cycle.total.requests).toBe(2)
+    expect(cycle.total.costUsd).toBe(0.003)
   })
 
   it('counts the tokens of a reply that failed after the provider reported them', async () => {
     const ctx = await mount(await home())
-    await reply(ctx, 'p', 'm', [{ inputTokens: 20, outputTokens: 2 }], true)
+    await reply(ctx, 'p', 'm', [{ inputTokens: 20, outputTokens: 2 }], { fail: true })
     expect((await ctx.llmUsage.summary()).today).toMatchObject({ requests: 1, totalTokens: 22 })
   })
 
@@ -153,7 +409,7 @@ describe('the token usage ledger', () => {
     expect((await ledger.summary()).allTime.requests).toBe(0)
   })
 
-  it('serves its summary through the Loader and the remote service', async () => {
+  it('serves priced summaries and subagent-tree roll-ups through a real Loader cordis.yml composition', async () => {
     const root = await home()
     const configPath = join(root, 'cordis.yml')
     await writeFile(configPath, [
@@ -162,6 +418,13 @@ describe('the token usage ledger', () => {
       '  config:',
       `    home: ${JSON.stringify(root)}`,
       '    saveDelayMs: 0',
+      '    pricing:',
+      '      deepseek-official:',
+      '        deepseek-flash:',
+      '          inputPerMillionUsd: 0.5',
+      '          outputPerMillionUsd: 2',
+      '          cacheReadPerMillionUsd: 0.05',
+      '          cacheWritePerMillionUsd: 0.6',
       '',
     ].join('\n'))
     const ctx = new Context()
@@ -183,9 +446,40 @@ describe('the token usage ledger', () => {
     await ctx.loader.create({ name: 'cordis:include', config: { path: pathToFileURL(configPath).href } })
     await ctx.loader.await()
     expect([...ctx.loader.entries()].filter(entry => entry.fiber === undefined && !entry.disabled)).toEqual([])
-    await reply(ctx, 'deepseek-official', 'deepseek-flash', [{ inputTokens: 2, outputTokens: 2 }])
+
+    emitHostEvent(ctx, 'session/created', { id: 'sub-1', header: { id: 'sub-1', origin: 'subagent', parentSession: 'main-1' } })
+    // main-1: (100,000 * 0.5 + 50,000 * 2 + 200,000 * 0.05 + 10,000 * 0.6) / 1e6 = (50000 + 100000 + 10000 + 6000) / 1e6 = $0.166
+    await reply(ctx, 'deepseek-official', 'deepseek-flash', [
+      { inputTokens: 100_000, outputTokens: 50_000, cacheReadTokens: 200_000, cacheWriteTokens: 10_000, reasoningTokens: 20_000 },
+    ], { sessionId: 'main-1' })
+    // sub-1: (20,000 * 0.5 + 10,000 * 2) / 1e6 = $0.03
+    await reply(ctx, 'deepseek-official', 'deepseek-flash', [
+      { inputTokens: 20_000, outputTokens: 10_000 },
+    ], { sessionId: 'sub-1' })
+    // unpriced reply on main-1 stays unpriced
+    await reply(ctx, 'ollama', 'local-model', [{ inputTokens: 1_000, outputTokens: 500 }], { sessionId: 'main-1' })
+
     expect(remoteMethods(ctx.llmUsage).map(method => method.method)).toContain('summary')
-    expect((await ctx.llmUsage.summary()).today.totalTokens).toBe(4)
-    await vi.waitFor(async () => { expect(JSON.parse(await readFile(ledgerFile(root), 'utf8'))).toMatchObject({ version: 1 }) })
+    const summary = await ctx.llmUsage.summary()
+    expect(summary.today.totalTokens).toBe(391_500)
+    expect(summary.today.costUsd).toBe(0.196)
+    expect(summary.today.unpricedRequests).toBe(1)
+
+    const session = await ctx.llmUsage.sessionUsage('main-1')
+    expect(session.own.costUsd).toBe(0.166)
+    expect(session.own.unpricedRequests).toBe(1)
+    expect(session.total.costUsd).toBe(0.196)
+    expect(session.total.unpricedRequests).toBe(1)
+    expect(session.children).toEqual(['sub-1'])
+    expect(session.descendantCount).toBe(1)
+
+    await vi.waitFor(async () => {
+      const saved = JSON.parse(await readFile(ledgerFile(root), 'utf8')) as {
+        version: number
+        sessions: Record<string, { parentSessionId?: string }>
+      }
+      expect(saved.version).toBe(1)
+      expect(saved.sessions['sub-1']?.parentSessionId).toBe('main-1')
+    })
   })
 })

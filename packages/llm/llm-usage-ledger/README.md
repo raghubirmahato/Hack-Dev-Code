@@ -1,5 +1,5 @@
 ---
-description: "Token usage of every model reply across sessions, kept per day and per model, for the Models page's usage totals."
+description: "Token usage and optional USD cost of every model reply across sessions, kept per day, per model and per session (with subagent tree roll-ups)."
 kind: "package-reference"
 ---
 
@@ -7,7 +7,7 @@ kind: "package-reference"
 
 ## Summary
 
-This service counts the tokens every model reply used, from the usage the provider reported. That covers conversations, subagents, team members, titles and compaction. It keeps totals per day and per model in `$DSH_HOME/usage/llm-usage.json`, so they survive restarts. The Client reads a summary through the `llmUsage` remote service: today, the last 7 and 30 days, all time, the busiest models and the last 30 days one by one. The Models page shows it as **Token usage**.
+This service counts the tokens and optional USD cost every model reply used, from the usage the provider reported. That covers conversations, subagents, team members, titles and compaction. It keeps totals per day, per model and per session (with subagent parent links for tree roll-ups) in `$DSH_HOME/usage/llm-usage.json`, so they survive restarts. The Client reads a summary through the `llmUsage` remote service (`summary`): today, the last 7 and 30 days, all time, the busiest models and the last 30 days one by one. Host consumers can also query per-session and subagent-tree totals with `ctx.llmUsage.sessionUsage(sessionId)`. The Models page shows the summary as **Token usage**.
 
 ## Table of Contents
 
@@ -19,7 +19,12 @@ This service counts the tokens every model reply used, from the usage the provid
 <a id="use-this-package"></a>
 ## Use this package
 
-Mount `dsh-llm-usage-ledger` beside the LLM runtime (`llm`); the base bundle does. It needs no settings. `ctx.llmUsage.summary()` returns an `LlmUsageSummary` (see [src/types.ts](src/types.ts)), and `ctx.llmUsage.record(provider, model, usage)` adds a reply that did not pass through the runtime's stream.
+Mount `dsh-llm-usage-ledger` beside the LLM runtime (`llm`); the base bundle does. It needs no settings: the USD pricing table ships empty by default, and models without a configured price remain unpriced (`costUsd` omitted/`undefined`, never `0`).
+
+- `ctx.llmUsage.summary()` returns an `LlmUsageSummary` (see [src/types.ts](src/types.ts)) with token counts and optional `costUsd` / `unpricedRequests` across today, the last 7 and 30 days, all time, the busiest models and recent days.
+- `ctx.llmUsage.sessionUsage(sessionId)` returns an `LlmSessionUsage` with the session's direct spend (`own`), the roll-up across its transitive subagent descendants (`total`), per-model rows, direct child ids and descendant count.
+- `ctx.llmUsage.record(provider, model, usage, at?, attribution?)` counts a reply outside the runtime's stream, computes its USD cost from the pricing table, and returns the recorded `LlmUsageEntry`.
+- `computeUsageCostUsd(usage, price)` computes the rounded USD cost of one reply (or `undefined` when unpriced).
 
 ### Configuration
 
@@ -27,22 +32,47 @@ Mount `dsh-llm-usage-ledger` beside the LLM runtime (`llm`); the base bundle doe
 |---|---|---|
 | `home` | the Hack Dev Code home | Test seam: the folder that holds `usage/llm-usage.json`. |
 | `saveDelayMs` | `1500` | Test seam: how long after a counted reply the ledger is written. |
+| `pricing` | `{}` | Optional USD price table keyed by provider route, then model id. Each entry defines `inputPerMillionUsd`, `outputPerMillionUsd`, and optional `cacheReadPerMillionUsd` and `cacheWritePerMillionUsd` (all non-negative USD per 1,000,000 tokens). Models absent from the table — or replies reporting cache reads/writes without the matching cache rate — are treated as unpriced (`costUsd: undefined`). |
+
+Example `cordis.yml` configuration:
+
+```yaml
+- name: '@hackdevcode/dsh-llm-usage-ledger'
+  config:
+    pricing:
+      openrouter:
+        anthropic/claude-sonnet:
+          inputPerMillionUsd: 3
+          outputPerMillionUsd: 15
+          cacheReadPerMillionUsd: 0.3
+          cacheWritePerMillionUsd: 3.75
+```
 
 <a id="understand-the-implementation"></a>
 ## Understand the implementation
 
 - **Counting.** The plugin wraps the runtime's `llm/stream` hook. Every model call passes through it, whoever made it. It keeps the last `usage` chunk of each reply, because adapters report a running total, and counts it once the stream ends. A reply that failed after the provider reported usage is counted, since those tokens were spent; a reply without a usage chunk is not.
+- **USD pricing and rounding.**
+  - Rates are looked up by exact `(provider, model)` in the configured `pricing` table; no default prices are hard-coded or invented.
+  - Reasoning tokens are already included in `outputTokens` and are not billed separately.
+  - Each priced reply is computed at record time in nanodollars (`1e-9` USD) to prevent IEEE-754 floating-point drift and cumulative rounding loss across small replies, and exposed in `costUsd` rounded to 6 decimal places (micro-dollars, `$0.000001`).
+  - Unpriced replies leave `costUsd` undefined (never `0`) and increment `unpricedRequests`. An explicitly configured `$0` rate entry is treated as priced (`costUsd: 0`). Mixed buckets report the known priced `costUsd` alongside `unpricedRequests`.
+- **Session and subagent attribution.**
+  - Stream calls are attributed to `options.sessionId` (falling back to the optional live `agents` initiator scope when omitted).
+  - Subagent parent-child links are captured from optional `session/created` events (only when `header.origin === 'subagent'`, so ordinary forks stay separate), `subagent/start` events, live `sessions` lookups, or explicit `attribution.parentSessionId` passed to `record()`.
+  - `sessionUsage(sessionId)` returns both direct (`own`) and transitive subagent-tree (`total`) counts and costs, guarding against cyclic parent links.
 - **Storage.**
-  - Totals live per local calendar day and per `provider/model`.
+  - Totals live per local calendar day and per `provider/model`, plus per-session buckets with direct subagent parent links (retaining up to 2,000 most recent sessions while keeping referenced parents).
   - Days older than 400 fold into a per-model archive, so all-time totals stay whole while the file stays small.
   - Writes are batched, written atomically (temporary file, then rename) and saved once more when the plugin stops.
+  - Existing v1 ledger files without stored cost fields load cleanly with historical replies treated as unpriced (`costUsd: undefined`).
   - A file that is not valid JSON is kept as `llm-usage.json.bad` and a new ledger starts.
 - **Summary.** `totalTokens` is input plus cache reads plus cache writes plus output. Reasoning tokens are part of output and are also shown on their own. Model rows are sorted by tokens and capped at 50.
 
 | File | Contents |
 |---|---|
-| [src/index.ts](src/index.ts) | The `llmUsage` service: stream observer, ledger file, summary |
-| [src/types.ts](src/types.ts) | Counts, model rows, days and the summary shape |
+| [src/index.ts](src/index.ts) | The `llmUsage` service: stream observer, pricing/rounding helpers, ledger file, summary and session roll-ups |
+| [src/types.ts](src/types.ts) | Pricing, counts, entries, model rows, days, session roll-ups and summary shapes |
 
 ## Model Experience
 
@@ -50,7 +80,7 @@ Mount `dsh-llm-usage-ledger` beside the LLM runtime (`llm`); the base bundle doe
 
 #### What the model sees
 
-Nothing. The ledger adds no tool, prompt section or message; only the Client reads `llmUsage.summary`.
+Nothing. The ledger adds no tool, prompt section or message; only Host consumers and the Client read its summaries and session roll-ups.
 
 #### Token effect
 
@@ -66,4 +96,5 @@ Independent. It does not change any request.
 
 - **Provider-reported only.** Routes whose provider reports no usage are not counted, and the counts are only as exact as the provider's report.
 - **One Host.** Each Host keeps its own ledger, so the desktop app and a separately started Web UI with different homes count apart.
-- **No cost.** The ledger counts tokens, not money, since prices differ by provider and change over time.
+- **Empty default price table.** Because provider rates vary by plan and change over time, no prices are hard-coded; operators configure `pricing` for the routes and models they want costed, and unconfigured models stay unpriced (`costUsd: undefined`).
+- **No goal or schedule ids in the ledger.** `GenerateOptions` and `llm/stream` carry `sessionId` (and subagent lineage comes from `session/created` / `subagent/start`), not `goalId` or `scheduleId`. Goal and schedule cost roll-ups are therefore not recorded directly by this ledger yet; callers that map a goal or schedule to its sessions can query `sessionUsage(sessionId)` for each session.

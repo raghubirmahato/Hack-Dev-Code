@@ -1,9 +1,31 @@
 /**
- * Shapes of the token-usage ledger: counted totals, per-model rows and the summary the Client reads.
+ * Shapes of the token-usage ledger: counted totals, USD pricing, per-model rows, session/subagent roll-ups and the
+ * summary the Client reads.
  * @module @hackdevcode/dsh-llm-usage-ledger/types
  */
 
-/** Token counts the providers reported, summed over some set of model replies. */
+/** USD rates per 1,000,000 tokens for one provider route and model id. */
+export interface LlmModelPrice {
+  /** USD per 1,000,000 uncached input tokens. */
+  readonly inputPerMillionUsd: number
+  /** USD per 1,000,000 output tokens (reasoning tokens are part of output). */
+  readonly outputPerMillionUsd: number
+  /**
+   * USD per 1,000,000 prompt-cache read tokens. Optional when replies on this model report no cache reads;
+   * if omitted and a reply reports `cacheReadTokens > 0`, that reply is treated as unpriced.
+   */
+  readonly cacheReadPerMillionUsd?: number
+  /**
+   * USD per 1,000,000 prompt-cache write tokens. Optional when replies on this model report no cache writes;
+   * if omitted and a reply reports `cacheWriteTokens > 0`, that reply is treated as unpriced.
+   */
+  readonly cacheWritePerMillionUsd?: number
+}
+
+/** USD pricing table keyed by provider route, then model id. Empty by default. */
+export type LlmPricingTable = Readonly<Record<string, Readonly<Record<string, LlmModelPrice>>>>
+
+/** Token counts and optional USD cost summed over some set of model replies. */
 export interface LlmUsageCounts {
   /** Model replies that reported usage. */
   readonly requests: number
@@ -19,6 +41,30 @@ export interface LlmUsageCounts {
   readonly reasoningTokens: number
   /** Every input and output token: input, cache reads, cache writes and output. */
   readonly totalTokens: number
+  /** USD cost of priced replies, rounded to 6 decimals; absent when unpriced (`0` only for explicit `$0` rates). */
+  readonly costUsd?: number
+  /** Replies without an applicable price entry; absent when 0. */
+  readonly unpricedRequests?: number
+}
+
+/** Optional session and subagent-lineage attribution for one recorded model reply. */
+export interface LlmUsageAttribution {
+  /** Session that made the model call. */
+  readonly sessionId?: string
+  /** Direct parent session id when `sessionId` is a subagent child. */
+  readonly parentSessionId?: string
+}
+
+/** Recorded token counts and computed USD cost of one model reply. */
+export interface LlmUsageEntry extends LlmUsageCounts {
+  /** Provider route, such as `deepseek-official`. */
+  readonly provider: string
+  /** Model id on that route. */
+  readonly model: string
+  /** Session that made the model call, when known. */
+  readonly sessionId?: string
+  /** Direct parent session id when attributed to a subagent child. */
+  readonly parentSessionId?: string
 }
 
 /** All-time counts of one provider route and model. */
@@ -33,6 +79,27 @@ export interface LlmUsageModelRow extends LlmUsageCounts {
 export interface LlmUsageDay extends LlmUsageCounts {
   /** The day as `YYYY-MM-DD` in the Host's local time zone. */
   readonly date: string
+}
+
+/**
+ * Token usage and USD cost attributed to one session, including both its own direct replies
+ * and the roll-up across its transitive subagent descendants.
+ */
+export interface LlmSessionUsage {
+  /** Session id queried. */
+  readonly sessionId: string
+  /** Direct parent session id when this session is a subagent child. */
+  readonly parentSessionId?: string
+  /** Replies made directly by this session (excluding subagent children). */
+  readonly own: LlmUsageCounts
+  /** Replies made by this session plus all transitive subagent descendants. */
+  readonly total: LlmUsageCounts
+  /** Per-model breakdown of `total`, most tokens first; at most 50 rows. */
+  readonly models: readonly LlmUsageModelRow[]
+  /** Direct subagent child session ids included in `total`, sorted lexically. */
+  readonly children: readonly string[]
+  /** Number of transitive subagent descendants rolled into `total`. */
+  readonly descendantCount: number
 }
 
 /** What the Client shows: totals over the usual windows, the busiest models, and recent days. */
@@ -53,10 +120,15 @@ export interface LlmUsageSummary {
   readonly days: readonly LlmUsageDay[]
 }
 
-/** Plugin configuration; every field is a test seam. */
+/** Plugin configuration: optional USD pricing table plus test seams. */
 export interface LlmUsageLedgerConfig {
   /** Folder that holds `usage/llm-usage.json`; the Hack Dev Code home when unset. */
   readonly home?: string
   /** Milliseconds between a counted reply and the write that saves it; 1,500 when unset. */
   readonly saveDelayMs?: number
+  /**
+   * USD prices per 1,000,000 tokens, keyed by provider route then model id.
+   * Empty by default; models absent from this table stay unpriced (`costUsd: undefined`).
+   */
+  readonly pricing?: LlmPricingTable
 }

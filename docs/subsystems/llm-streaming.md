@@ -1253,21 +1253,32 @@ Source: [`packages/llm/llm/src/index.ts`](../../packages/llm/llm/src/index.ts)
 
 ### `ctx.llmUsage` — `LlmUsageLedger`
 
-Token usage across every model reply this Host made, saved per day and per model.
+Token usage and USD cost across every model reply this Host made, saved per day, per model and per session.
 
 ```ts cordis-catalog
 /**
- * Count one model reply. Normally called by the stream observer; public so a Host that meters a call outside the
- * runtime's stream can add it.
+ * Count one model reply and compute its USD cost from the configured pricing table. Normally called by the stream
+ * observer; public so a Host that meters a call outside the runtime's stream can add it.
  * @param provider - provider route.
  * @param model - model id.
  * @param usage - the usage the provider reported.
  * @param at - when the reply ended; now when unset.
+ * @param attribution - optional session and subagent parent attribution.
+ * @returns the recorded entry, including `costUsd` when priced or omitting it when unpriced.
  */
-record(provider: string, model: string, usage: TokenUsage, at: Date = new Date()): void
+record( provider: string, model: string, usage: TokenUsage, at: Date = new Date(), attribution?: LlmUsageAttribution, ): LlmUsageEntry
 
 /**
- * Token usage today, over the last 7 and 30 days and since counting began, by model and by day, on the Host's clock.
+ * Token usage and USD cost attributed to one session, including both its own direct replies and the roll-up across
+ * its transitive subagent descendants.
+ * @param sessionId - the session id to summarize.
+ * @returns direct counts (`own`), subagent-tree roll-up (`total`), per-model breakdown and child ids.
+ */
+async sessionUsage(sessionId: string): Promise<LlmSessionUsage>
+
+/**
+ * Token usage and USD cost today, over the last 7 and 30 days and since counting began, by model and by day, on the
+ * Host's clock.
  * @returns the summary.
  */
 @Remote('summary') async summary(): Promise<LlmUsageSummary>

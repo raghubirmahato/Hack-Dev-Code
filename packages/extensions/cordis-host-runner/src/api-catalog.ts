@@ -2776,17 +2776,24 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
   },
   {
     key: 'llmUsage',
-    summary: 'Token usage across every model reply this Host made, saved per day and per model.',
-    description: 'Token usage across every model reply this Host made, saved per day and per model.',
+    summary: 'Token usage and USD cost across every model reply this Host made, saved per day, per model and per session.',
+    description: 'Token usage and USD cost across every model reply this Host made, saved per day, per model and per session.',
     methods: [
       {
-        signature: 'record(provider: string, model: string, usage: TokenUsage, at: Date = new Date()): void',
-        description: 'Count one model reply. Normally called by the stream observer; public so a Host that meters a call outside the runtime\'s stream can add it.',
-        parameters: [{ name: 'provider', description: 'provider route.' }, { name: 'model', description: 'model id.' }, { name: 'usage', description: 'the usage the provider reported.' }, { name: 'at', description: 'when the reply ended; now when unset.' }],
+        signature: 'record( provider: string, model: string, usage: TokenUsage, at: Date = new Date(), attribution?: LlmUsageAttribution, ): LlmUsageEntry',
+        description: 'Count one model reply and compute its USD cost from the configured pricing table. Normally called by the stream observer; public so a Host that meters a call outside the runtime\'s stream can add it.',
+        parameters: [{ name: 'provider', description: 'provider route.' }, { name: 'model', description: 'model id.' }, { name: 'usage', description: 'the usage the provider reported.' }, { name: 'at', description: 'when the reply ended; now when unset.' }, { name: 'attribution', description: 'optional session and subagent parent attribution.' }],
+        returns: 'the recorded entry, including `costUsd` when priced or omitting it when unpriced.',
+      },
+      {
+        signature: 'async sessionUsage(sessionId: string): Promise<LlmSessionUsage>',
+        description: 'Token usage and USD cost attributed to one session, including both its own direct replies and the roll-up across its transitive subagent descendants.',
+        parameters: [{ name: 'sessionId', description: 'the session id to summarize.' }],
+        returns: 'direct counts (`own`), subagent-tree roll-up (`total`), per-model breakdown and child ids.',
       },
       {
         signature: '@Remote(\'summary\') async summary(): Promise<LlmUsageSummary>',
-        description: 'Token usage today, over the last 7 and 30 days and since counting began, by model and by day, on the Host\'s clock.',
+        description: 'Token usage and USD cost today, over the last 7 and 30 days and since counting began, by model and by day, on the Host\'s clock.',
         parameters: [],
         returns: 'the summary.',
       },
@@ -9206,12 +9213,24 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export class LlmRuntime extends TypertRemoteService {\n    constructor(ctx: Context);\n    registerImageDescriber(describer: ImageDescriber): () => Promise<void>;\n    describesImages(): boolean;\n    registerAdapter(providers: string[], adapter: LlmAdapter): AdapterRegistrationHandle;\n    @Remote\n    listProviders(): LlmProviderInfo[];\n    registerConfigurableProviders(entries: readonly LlmConfigurableProvider[]): DirectoryRegistrationHandle;\n    @Remote\n    listConfigurableProviders(): LlmConfigurableProvider[];\n    registerModelDiscovery(settingsNs: string, discover: (request: LlmModelDiscoveryRequest, signal?: AbortSignal) => Promise<readonly LlmDiscoveredModel[]>): () => void;\n    async discoverModels(settingsNs: string, request: LlmModelDiscoveryRequest, signal?: AbortSignal): Promise<LlmDiscoveredModel[]>;\n    @Remote(\'discoverModels\')\n    async remoteDiscoverModels(settingsNs: string, request: LlmModelDiscoveryRequest, signal: AbortSignal): Promise<LlmDiscoveredModel[]>;\n    providerRetryPolicy(provider: string): ResolvedRetryPolicy;\n    imageRequestPricing(provider: string, model: string): LlmImageRequestPricing | undefined;\n    imageRequestTarget(provider: string, model: string, image: ImageAttachmentRef): ImageRequestTarget;\n    fileRequestText(ref: FileAttachmentRef): string;\n    async listModels(provider: string): Promise<LlmModelInfo[]>;\n    async isModelInCatalog(provider: string, model: string): Promise<boolean>;\n    async resolveModelInfo(provider: string, model: /* …truncated — full shape in source */',
   },
   {
+    name: 'LlmSessionUsage',
+    declaration: 'export interface LlmSessionUsage {\n    readonly sessionId: string;\n    readonly parentSessionId?: string;\n    readonly own: LlmUsageCounts;\n    readonly total: LlmUsageCounts;\n    readonly models: readonly LlmUsageModelRow[];\n    readonly children: readonly string[];\n    readonly descendantCount: number;\n}',
+  },
+  {
+    name: 'LlmUsageAttribution',
+    declaration: 'export interface LlmUsageAttribution {\n    readonly sessionId?: string;\n    readonly parentSessionId?: string;\n}',
+  },
+  {
     name: 'LlmUsageCounts',
-    declaration: 'export interface LlmUsageCounts {\n    readonly requests: number;\n    readonly inputTokens: number;\n    readonly outputTokens: number;\n    readonly cacheReadTokens: number;\n    readonly cacheWriteTokens: number;\n    readonly reasoningTokens: number;\n    readonly totalTokens: number;\n}',
+    declaration: 'export interface LlmUsageCounts {\n    readonly requests: number;\n    readonly inputTokens: number;\n    readonly outputTokens: number;\n    readonly cacheReadTokens: number;\n    readonly cacheWriteTokens: number;\n    readonly reasoningTokens: number;\n    readonly totalTokens: number;\n    readonly costUsd?: number;\n    readonly unpricedRequests?: number;\n}',
   },
   {
     name: 'LlmUsageDay',
     declaration: 'export interface LlmUsageDay extends LlmUsageCounts {\n    readonly date: string;\n}',
+  },
+  {
+    name: 'LlmUsageEntry',
+    declaration: 'export interface LlmUsageEntry extends LlmUsageCounts {\n    readonly provider: string;\n    readonly model: string;\n    readonly sessionId?: string;\n    readonly parentSessionId?: string;\n}',
   },
   {
     name: 'LlmUsageModelRow',

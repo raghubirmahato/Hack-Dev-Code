@@ -3014,15 +3014,41 @@ export type Config = Readonly<Record<string, never>>
 ## `@hackdevcode/dsh-llm-usage-ledger`
 
 - `inject`: `llm`
-- `source`: [`packages/llm/llm-usage-ledger/src/types.ts:57`](../packages/llm/llm-usage-ledger/src/types.ts)
+- `source`: [`packages/llm/llm-usage-ledger/src/types.ts:124`](../packages/llm/llm-usage-ledger/src/types.ts)
 
 ```ts config-catalog
-/** Plugin configuration; every field is a test seam. */
+/** Plugin configuration: optional USD pricing table plus test seams. */
 export interface LlmUsageLedgerConfig {
   /** Folder that holds `usage/llm-usage.json`; the Hack Dev Code home when unset. */
   readonly home?: string
   /** Milliseconds between a counted reply and the write that saves it; 1,500 when unset. */
   readonly saveDelayMs?: number
+  /**
+   * USD prices per 1,000,000 tokens, keyed by provider route then model id.
+   * Empty by default; models absent from this table stay unpriced (`costUsd: undefined`).
+   */
+  readonly pricing?: LlmPricingTable
+}
+
+/** USD pricing table keyed by provider route, then model id. Empty by default. */
+export type LlmPricingTable = Readonly<Record<string, Readonly<Record<string, LlmModelPrice>>>>
+
+/** USD rates per 1,000,000 tokens for one provider route and model id. */
+export interface LlmModelPrice {
+  /** USD per 1,000,000 uncached input tokens. */
+  readonly inputPerMillionUsd: number
+  /** USD per 1,000,000 output tokens (reasoning tokens are part of output). */
+  readonly outputPerMillionUsd: number
+  /**
+   * USD per 1,000,000 prompt-cache read tokens. Optional when replies on this model report no cache reads;
+   * if omitted and a reply reports `cacheReadTokens > 0`, that reply is treated as unpriced.
+   */
+  readonly cacheReadPerMillionUsd?: number
+  /**
+   * USD per 1,000,000 prompt-cache write tokens. Optional when replies on this model report no cache writes;
+   * if omitted and a reply reports `cacheWriteTokens > 0`, that reply is treated as unpriced.
+   */
+  readonly cacheWritePerMillionUsd?: number
 }
 ```
 <!-- END GENERATED config-catalog:@hackdevcode/dsh-llm-usage-ledger -->
@@ -4277,7 +4303,7 @@ export interface Config {
 
 - `inject`: `sessions` · `sessionProjections`
 - `refs`: [`SessionQueryConfig`](../packages/session-query/session-query/src/index.ts)
-- `source`: [`packages/session-query/session-query-sqlite/src/index.ts:92`](../packages/session-query/session-query-sqlite/src/index.ts)
+- `source`: [`packages/session-query/session-query-sqlite/src/index.ts:93`](../packages/session-query/session-query-sqlite/src/index.ts)
 
 ```ts config-catalog
 /** Combined session-query configuration backed by SQLite full-text search. */
