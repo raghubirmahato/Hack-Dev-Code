@@ -21,6 +21,9 @@
  *   "configuration" | "applyEdit" | "notification" | "unknown"; the reply is logged to stderr.
  * - LSP_FAKE_ERROR: "1" answers textDocument/* requests with a JSON-RPC error response.
  * - LSP_FAKE_GARBAGE: "1" emits an unframed garbage byte before the initialize reply.
+ * - LSP_FAKE_PUBLISH: JSON array of `{ delayMs, diagnostics, uri? }` reports published after a didOpen; `uri` replaces
+ *   the opened document's URI (to test a differently encoded URI or another document).
+ * - LSP_FAKE_PULL: JSON items answered to `textDocument/diagnostic` as a full report (advertise it via LSP_FAKE_CAPS).
  *
  * Run: node fixture-server.ts (Node's erasable TypeScript syntax support).
  */
@@ -56,6 +59,7 @@ function resultFor(method: string): unknown {
     case 'textDocument/definition': return envJson('LSP_FAKE_DEF', null)
     case 'textDocument/references': return envJson('LSP_FAKE_REFS', null)
     case 'textDocument/implementation': return envJson('LSP_FAKE_IMPL', null)
+    case 'textDocument/diagnostic': return { kind: 'full', items: envJson('LSP_FAKE_PULL', []) }
     case 'textDocument/hover': {
       // LSP_FAKE_ECHO_ENV names a variable whose VALUE becomes the hover
       // contents — a test can assert exactly what env reached this process.
@@ -141,6 +145,13 @@ function handle(message: { id?: number; method?: string; params?: unknown; resul
       appendFileSync(openMarker, `${JSON.stringify(params?.textDocument?.text)}\n`)
     }
     if (onOpen !== undefined) emitServerRequest(onOpen)
+    const opened = (message.params as { textDocument?: { uri?: string } } | undefined)?.textDocument?.uri
+    const reports = envJson('LSP_FAKE_PUBLISH', []) as { delayMs: number; diagnostics: unknown[]; uri?: string }[]
+    for (const report of reports) {
+      setTimeout(() => {
+        send({ method: 'textDocument/publishDiagnostics', params: { uri: report.uri ?? opened, diagnostics: report.diagnostics } })
+      }, report.delayMs)
+    }
     return
   }
   if (method === 'initialized') {

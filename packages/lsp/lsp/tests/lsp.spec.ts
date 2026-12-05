@@ -186,3 +186,32 @@ describe('Lsp registration', () => {
     expect(brandString<LspProviderId>('ts')).toBe('ts')
   })
 })
+
+describe('Lsp.diagnostics', () => {
+  const problem = {
+    range: { start: { line: 1, character: 2 }, end: { line: 1, character: 5 } },
+    severity: 'error' as const, message: 'Type mismatch', source: 'ts', code: '2322',
+  }
+
+  it('asks the provider that handles the extension, with the derived language id and the signal', async () => {
+    const { lsp } = await mountLsp()
+    const seen: unknown[] = []
+    const signal = new AbortController().signal
+    lsp.registerProvider({
+      ...makeProvider('ts', { '.ts': 'typescript' }),
+      diagnostics(request, received) {
+        seen.push(request, received)
+        return Promise.resolve([problem])
+      },
+    })
+    expect(await lsp.diagnostics({ filePath: 'src/a.TS', workspaceRoot: '/ws' }, signal)).toEqual([problem])
+    expect(seen).toEqual([{ filePath: 'src/a.TS', workspaceRoot: '/ws', languageId: 'typescript' }, signal])
+  })
+
+  it('answers undefined, never throws, when no provider handles the file or it reports no diagnostics', async () => {
+    const { lsp } = await mountLsp()
+    expect(await lsp.diagnostics({ filePath: 'README.md', workspaceRoot: '/ws' })).toBeUndefined()
+    lsp.registerProvider(makeProvider('py', { '.py': 'python' }))
+    expect(await lsp.diagnostics({ filePath: 'main.py', workspaceRoot: '/ws' })).toBeUndefined()
+  })
+})

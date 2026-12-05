@@ -7,7 +7,8 @@
  * {@link Lsp.registerProvider} validates and conflict-checks everything before mutating, so an
  * invalid or conflicting registration publishes nothing, and its disposer releases every
  * reservation together. Selection routes a query by the file's final extension; it never depends on
- * registration order. The seam exposes exactly the four operations and no JSON-RPC escape hatch.
+ * registration order. The seam exposes exactly the four operations, a file's diagnostics from providers that report
+ * them, and no JSON-RPC escape hatch.
  * @module @hackdevcode/dsh-lsp
  */
 
@@ -15,6 +16,8 @@ import { Context, Service } from '@hackdevcode/cordis'
 import { HarnessError } from '@hackdevcode/dsh-llm'
 import type { LspProviderId } from './brand.ts'
 import type {
+  LspDiagnostic,
+  LspDiagnosticsRequest,
   LspProvider,
   LspQueryRequest,
   LspQueryResult,
@@ -23,11 +26,15 @@ import type {
 
 export { LspProviderId } from './brand.ts'
 export type {
+  LspDiagnostic,
+  LspDiagnosticSeverity,
+  LspDiagnosticsRequest,
   LspHover,
   LspLocation,
   LspOperation,
   LspPosition,
   LspProvider,
+  LspProviderDiagnosticsRequest,
   LspProviderQuery,
   LspQueryRequest,
   LspQueryResult,
@@ -157,6 +164,12 @@ export class Lsp extends Service implements LspService {
       throw new LspError(`no LSP provider handles "${request.filePath}"`, 'LSP_UNAVAILABLE')
     }
     return route.provider.query({ ...request, languageId: route.languageId }, signal)
+  }
+
+  async diagnostics(request: LspDiagnosticsRequest, signal?: AbortSignal): Promise<readonly LspDiagnostic[] | undefined> {
+    const route = this.routes.get(finalExtension(request.filePath))
+    if (route?.provider.diagnostics === undefined) return undefined
+    return route.provider.diagnostics({ ...request, languageId: route.languageId }, signal)
   }
 }
 

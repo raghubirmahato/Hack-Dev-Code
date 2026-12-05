@@ -768,6 +768,8 @@ export const LINK_MAP: Readonly<Record<string, string>> = {
   LspProvider: 'lsp.md',
   LspQueryRequest: 'lsp.md',
   LspQueryResult: 'lsp.md',
+  LspDiagnostic: 'lsp.md',
+  LspDiagnosticsRequest: 'lsp.md',
   LlmAdapter: 'llm-streaming.md',
   ImageDescriber: 'llm-streaming.md',
   PreparedLlmCall: 'llm-streaming.md',

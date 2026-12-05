@@ -461,3 +461,55 @@ async function waitForFile(path: string, timeoutMs: number, signal: AbortSignal)
     await new Promise<void>(resolve => setTimeout(resolve, 10))
   }
 }
+
+/** Read a.ts's diagnostics the way the provider does. */
+async function diagnosticsOf(instance: LspInstance): Promise<readonly unknown[] | undefined> {
+  const workspace = { target: await fs.resolve(ws), canonicalPath: ws, fileUrl: pathToFileURL(ws).href }
+  const source = await readHostSource(fs, 'a.ts', workspace, 4_000_000)
+  return instance.diagnostics({ filePath: 'a.ts', workspaceRoot: ws, languageId: 'typescript' }, source)
+}
+
+const range = (line: number) => ({ start: { line, character: 0 }, end: { line, character: 5 } })
+
+describe('LspInstance diagnostics', () => {
+  it('waits for the reports to settle and keeps the newest, normalized', async () => {
+    const instance = makeInstance({
+      LSP_FAKE_PUBLISH: JSON.stringify([
+        { delayMs: 0, diagnostics: [{ range: range(0), message: 'syntax pass', severity: 2 }] },
+        { delayMs: 100, diagnostics: [
+          { range: range(0), message: 'Type mismatch', severity: 1, code: 2322, source: 'ts' },
+          { range: range(1), message: 'unused', severity: 4 },
+          { range: range(2), message: 'no severity' },
+          { message: 'no range' },
+        ] },
+      ]),
+    })
+    expect(await diagnosticsOf(instance)).toEqual([
+      { range: range(0), message: 'Type mismatch', severity: 'error', code: '2322', source: 'ts' },
+      { range: range(1), message: 'unused', severity: 'hint' },
+      { range: range(2), message: 'no severity', severity: 'error' },
+    ])
+    // The document was closed again: a navigation query on the same instance still opens it afresh.
+    expect((await run(instance)).kind).toBe('locations')
+  })
+
+  it('matches a report whose URI encodes the drive differently, and ignores other documents', async () => {
+    const own = pathToFileURL(join(ws, 'a.ts')).href
+    const encoded = own.replace(/^file:\/\/\/([A-Za-z]):/u, (_match, drive: string) => `file:///${drive.toLowerCase()}%3A`)
+    const instance = makeInstance({
+      LSP_FAKE_PUBLISH: JSON.stringify([
+        { delayMs: 0, uri: pathToFileURL(join(ws, 'other.ts')).href, diagnostics: [{ range: range(0), message: 'other file' }] },
+        { delayMs: 20, uri: encoded, diagnostics: [{ range: range(0), message: 'this file', severity: 1 }] },
+      ]),
+    })
+    expect(await diagnosticsOf(instance)).toEqual([{ range: range(0), message: 'this file', severity: 'error' }])
+  })
+
+  it('asks a server that offers pull diagnostics instead of waiting for a report', async () => {
+    const instance = makeInstance({
+      LSP_FAKE_CAPS: JSON.stringify({ diagnosticProvider: { interFileDependencies: false, workspaceDiagnostics: false } }),
+      LSP_FAKE_PULL: JSON.stringify([{ range: range(3), message: 'pulled', severity: 2 }]),
+    })
+    expect(await diagnosticsOf(instance)).toEqual([{ range: range(3), message: 'pulled', severity: 'warning' }])
+  })
+})

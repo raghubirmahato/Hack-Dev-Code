@@ -72,4 +72,16 @@ export interface WireServerCapabilities {
   readonly referencesProvider?: WireProviderCapability
   readonly implementationProvider?: WireProviderCapability
   readonly hoverProvider?: WireProviderCapability
+  /** Present when the server answers the pull request `textDocument/diagnostic`. */
+  readonly diagnosticProvider?: WireProviderCapability
+}
+
+/** One `Diagnostic` as servers send it. */
+export interface WireDiagnostic {
+  readonly range: WireRange
+  /** `1` Error, `2` Warning, `3` Information, `4` Hint; absent means the client decides. */
+  readonly severity?: number
+  readonly code?: number | string
+  readonly source?: string
+  readonly message: string
 }

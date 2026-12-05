@@ -162,6 +162,30 @@ interface LspService {
 
 `LspProviderId` is the seam's branded id (`Branded<'LspProviderId'>` from [dsh-brand](../../packages/util/brand)); `LspError` extends `HarnessError` with the stable codes listed under [Failures](#failures), which callers route on instead of parsing `message`.
 
+<a id="diagnostics"></a>
+## Diagnostics
+
+`ctx.lsp.diagnostics({ filePath, workspaceRoot })` reads the problems a language server reports for one file as it is on disk now. It is not a fifth navigation operation and the `lsp` tool does not offer it: a consumer such as the edit hook calls it after a file changes. A provider implements the optional `diagnostics` method; when no provider handles the file's extension, or the provider has no such method or no report arrives in time, the seam answers `undefined` instead of throwing.
+
+```ts
+type LspDiagnosticSeverity = 'error' | 'warning' | 'information' | 'hint'
+
+interface LspDiagnostic {
+  readonly range: LspRange
+  readonly severity: LspDiagnosticSeverity
+  readonly message: string
+  readonly source?: string
+  readonly code?: string
+}
+
+interface LspDiagnosticsRequest {
+  readonly filePath: string
+  readonly workspaceRoot: string
+}
+```
+
+The stdio provider's freshness and settle rules are in [its README](../../packages/lsp/lsp-stdio/README.md#understand-the-implementation).
+
 <a id="failures"></a>
 ## Failures
 
@@ -218,6 +242,15 @@ registerProvider(provider: LspProvider): () => void
  * @returns the normalized, closed-union result.
  */
 query(request: LspQueryRequest, signal?: AbortSignal): Promise<LspQueryResult>
+
+/**
+ * Read a file's diagnostics from the provider that handles its extension. Unlike {@link query} it does not throw
+ * when nothing handles the file: a caller checking every edited file gets `undefined` instead.
+ * @param request - the file and its workspace.
+ * @param signal - optional cancellation forwarded to the selected provider.
+ * @returns the diagnostics, or `undefined` when no provider handles the file or it cannot report them.
+ */
+diagnostics(request: LspDiagnosticsRequest, signal?: AbortSignal): Promise<readonly LspDiagnostic[] | undefined>
 ```
 
 Source: [`packages/lsp/lsp/src/types.ts`](../../packages/lsp/lsp/src/types.ts)

@@ -6,6 +6,8 @@
  */
 
 import type {
+  LspDiagnostic,
+  LspDiagnosticSeverity,
   LspHover,
   LspLocation,
   LspOperation,
@@ -254,4 +256,79 @@ function isMarkedString(value: unknown): value is WireMarkedString {
 /** Create the stable structured error used for malformed server result payloads. */
 function malformedResponse(message: string): LspError {
   return new LspError(message, 'LSP_MALFORMED_RESPONSE')
+}
+
+/**
+ * Whether the server answers the pull request `textDocument/diagnostic`.
+ * @param capabilities - the server's `initialize` capabilities.
+ * @returns true when `diagnosticProvider` is advertised.
+ */
+export function supportsPullDiagnostics(capabilities: WireServerCapabilities): boolean {
+  return supportsCapability(capabilities.diagnosticProvider)
+}
+
+const SEVERITIES: Readonly<Record<number, LspDiagnosticSeverity>> = { 1: 'error', 2: 'warning', 3: 'information', 4: 'hint' }
+
+/**
+ * Normalize a server's diagnostics array, from a `publishDiagnostics` notification or a full pull report. Entries
+ * without a range or message are dropped rather than failing the whole report.
+ * @param value - the `diagnostics` or `items` array.
+ * @returns the normalized diagnostics.
+ */
+export function normalizeDiagnostics(value: unknown): LspDiagnostic[] {
+  if (!Array.isArray(value)) throw malformedResponse('diagnostics must be an array')
+  const diagnostics: LspDiagnostic[] = []
+  for (const item of value as unknown[]) {
+    if (item === null || typeof item !== 'object') continue
+    const entry = item as Record<string, unknown>
+    if (!isRange(entry.range) || typeof entry.message !== 'string') continue
+    const code = typeof entry.code === 'string' || typeof entry.code === 'number' ? String(entry.code) : undefined
+    diagnostics.push({
+      range: toRange(entry.range),
+      severity: typeof entry.severity === 'number' ? SEVERITIES[entry.severity] ?? 'error' : 'error',
+      message: entry.message,
+      ...typeof entry.source === 'string' ? { source: entry.source } : {},
+      ...code === undefined ? {} : { code },
+    })
+  }
+  return diagnostics
+}
+
+/**
+ * Read the diagnostics of one document out of a `textDocument/publishDiagnostics` notification.
+ * @param params - the notification params.
+ * @param uri - the document the caller waits for.
+ * @returns the diagnostics when the notification is about `uri`, otherwise `undefined`.
+ */
+export function publishedDiagnosticsFor(params: unknown, uri: string): LspDiagnostic[] | undefined {
+  if (params === null || typeof params !== 'object') return undefined
+  const published = params as Record<string, unknown>
+  if (typeof published.uri !== 'string' || !sameDocument(published.uri, uri)) return undefined
+  return normalizeDiagnostics(published.diagnostics)
+}
+
+/**
+ * Read a `textDocument/diagnostic` pull result. Only a `full` report carries items; an `unchanged` report cannot
+ * happen for a document opened just now, and is read as no answer.
+ * @param result - the request result.
+ * @returns the diagnostics, or `undefined` for a report without items.
+ */
+export function pulledDiagnostics(result: unknown): LspDiagnostic[] | undefined {
+  if (result === null || typeof result !== 'object') throw malformedResponse('a diagnostic report must be an object')
+  const report = result as Record<string, unknown>
+  return report.kind === 'full' ? normalizeDiagnostics(report.items) : undefined
+}
+
+/** Compare two `file:` URIs as servers write them: some percent-encode the drive colon or change its case. */
+function sameDocument(left: string, right: string): boolean {
+  const canonical = (uri: string): string => {
+    let decoded = uri
+    try {
+      decoded = decodeURIComponent(uri)
+    } catch (_notEncoded) {
+      // A URI with a stray percent sign is compared as written.
+    }
+    return decoded.replace(/^file:\/\/\/([a-z]):/iu, (_match, drive: string) => `file:///${drive.toLowerCase()}:`)
+  }
+  return left === right || canonical(left) === canonical(right)
 }

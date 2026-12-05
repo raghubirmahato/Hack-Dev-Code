@@ -77,6 +77,8 @@ export class LspConnection {
   private readonly stdin: Writable
   private readonly decoder: MessageDecoder
   private readonly pending = new Map<number, Pending>()
+  /** Listeners for server→client notifications such as `textDocument/publishDiagnostics`. */
+  private readonly notificationListeners = new Set<(method: string, params: unknown) => void>()
   private nextId = 1
   private closeReason: Error | undefined
   /** The subprocess provider's launch or run failure; it supersedes the stdin failure it causes. */
@@ -211,6 +213,16 @@ export class LspConnection {
   }
 
   /**
+   * Listen to server→client notifications.
+   * @param listener - receives each notification's method and params; a throwing listener is contained.
+   * @returns the disposer that stops listening.
+   */
+  onNotification(listener: (method: string, params: unknown) => void): () => void {
+    this.notificationListeners.add(listener)
+    return () => { this.notificationListeners.delete(listener) }
+  }
+
+  /**
    * Send a `$/cancelRequest` for an in-flight request id (best-effort; ignores write failure).
    * @param requestId - the numeric id of the request to cancel.
    */
@@ -269,7 +281,14 @@ export class LspConnection {
       return
     }
     if (typeof method === 'string') {
-      // A server→client notification (e.g. diagnostics, logs): ignored by this MVP host.
+      // A server→client notification (diagnostics, logs): only the listening operations read it.
+      for (const listener of this.notificationListeners) {
+        try {
+          listener(method, frame.params)
+        } catch (_listenerFailed) {
+          // A listener reads one operation's data; its failure must not stop the stream for the others.
+        }
+      }
       return
     }
     if (typeof id === 'number') this.handleResponse(id, frame)

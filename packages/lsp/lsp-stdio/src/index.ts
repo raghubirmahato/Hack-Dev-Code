@@ -16,14 +16,16 @@ import z from '@hackdevcode/schemastery'
 import { LspError, type LspProviderId } from '@hackdevcode/dsh-lsp'
 import { HarnessError } from '@hackdevcode/dsh-error'
 import type {
+  LspDiagnostic,
   LspProvider,
+  LspProviderDiagnosticsRequest,
   LspProviderQuery,
   LspQueryResult,
 } from '@hackdevcode/dsh-lsp'
 import { MAX_TIMER_DELAY_MS } from '@hackdevcode/dsh-timeout'
 import { abortable, abortError } from './abort.ts'
 import { canonicalizeWorkspace, readHostSource } from './host.ts'
-import type { HostWorkspace } from './host.ts'
+import type { HostSource, HostWorkspace } from './host.ts'
 import { LspInstance } from './instance.ts'
 import type { ConnectionSpawner } from './connection.ts'
 import type { InstanceSpec } from './instance.ts'
@@ -273,7 +275,23 @@ class LocalLspProvider implements LspProvider {
       : AbortSignal.any([signal, this.lifetime.signal])
   }
 
-  async query(request: LspProviderQuery, signal?: AbortSignal): Promise<LspQueryResult> {
+  query(request: LspProviderQuery, signal?: AbortSignal): Promise<LspQueryResult> {
+    return this.run(request, signal, (instance, source, querySignal) => instance.query(request, source, querySignal))
+  }
+
+  diagnostics(request: LspProviderDiagnosticsRequest, signal?: AbortSignal): Promise<readonly LspDiagnostic[] | undefined> {
+    return this.run(request, signal, (instance, source, querySignal) => instance.diagnostics(request, source, querySignal))
+  }
+
+  /**
+   * One complete read-only operation on a file: canonicalize the workspace, read the source inside the workspace
+   * queue, pick or start the instance, and replace a dead transport once.
+   */
+  private async run<T>(
+    request: { readonly filePath: string; readonly workspaceRoot: string },
+    signal: AbortSignal | undefined,
+    operate: (instance: LspInstance, source: HostSource, signal: AbortSignal) => Promise<T>,
+  ): Promise<T> {
     // Honor an already-aborted signal before provider I/O so a canceled request never starts a server.
     this.assertActive(signal)
     const querySignal = this.querySignal(signal)
@@ -300,7 +318,7 @@ class LocalLspProvider implements LspProvider {
       let canRetryTransport = true
       for (;;) {
         const [queryOutcome] = await Promise.allSettled([
-          instance.query(request, source, querySignal),
+          operate(instance, source, querySignal),
         ])
         let teardownOutcome: PromiseSettledResult<void> | undefined
         if (instance.dead) {

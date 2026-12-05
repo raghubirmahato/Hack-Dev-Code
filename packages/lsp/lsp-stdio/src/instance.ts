@@ -9,7 +9,9 @@
 
 import { LspError } from '@hackdevcode/dsh-lsp'
 import type {
+  LspDiagnostic,
   LspOperation,
+  LspProviderDiagnosticsRequest,
   LspProviderQuery,
   LspQueryResult,
 } from '@hackdevcode/dsh-lsp'
@@ -24,8 +26,11 @@ import {
   negotiatePositionEncoding,
   normalizeHover,
   normalizeLocations,
+  publishedDiagnosticsFor,
+  pulledDiagnostics,
   requestMethod,
   supportsOperation,
+  supportsPullDiagnostics,
   supportsTransientOpen,
 } from './translate.ts'
 
@@ -81,6 +86,27 @@ export class LspInstance {
    */
   isTransportFailure(error: unknown): boolean {
     return this.connection.failedWith(error)
+  }
+
+  /**
+   * Read one document's diagnostics through the serialized queue, so its open and close never overlap a query's.
+   * @param request - the file, workspace and language id.
+   * @param source - the pre-validated, already-read host source.
+   * @param signal - optional cancellation.
+   * @returns the diagnostics, or `undefined` when the server reports none before {@link DIAGNOSTICS_TIMEOUT_MS}.
+   */
+  diagnostics(
+    request: LspProviderDiagnosticsRequest, source: HostSource, signal?: AbortSignal,
+  ): Promise<readonly LspDiagnostic[] | undefined> {
+    const run = abortable(this.queue, signal)
+      .then(() => this.runDiagnostics(request, source, signal))
+      .catch(async (error: unknown) => {
+        if (!this.isTransportFailure(error)) throw error
+        await this.awaitTeardownAttempt()
+        throw this.connection.settledFailure(error)
+      })
+    this.queue = this.queue.then(() => run).then(() => undefined, () => undefined)
+    return run
   }
 
   /**
@@ -177,6 +203,56 @@ export class LspInstance {
         } catch (_closeFailure: unknown) {
           // A close-write failure does not replace the settled result/error, but the instance can no
           // longer be trusted. The provider re-awaits this teardown and owns failure reporting.
+          await this.awaitTeardownAttempt()
+        }
+      }
+    }
+  }
+
+  private async runDiagnostics(
+    request: LspProviderDiagnosticsRequest, source: HostSource, signal?: AbortSignal,
+  ): Promise<readonly LspDiagnostic[] | undefined> {
+    if (this.disposed) throw new LspError('LSP instance was disposed', 'LSP_DISPOSED')
+    let capabilities: WireServerCapabilities
+    try {
+      capabilities = await abortable(this.ready, signal)
+    } catch (error) {
+      if (!this.dead) await this.awaitTeardownAttempt()
+      throw error
+    }
+    if (!supportsTransientOpen(capabilities.textDocumentSync)) {
+      throw new LspError('server does not support the transient textDocument/didOpen this host requires', 'LSP_UNSUPPORTED_OPERATION')
+    }
+    const uri = source.fileUrl
+    // Listen before opening: a fast server can publish while didOpen is still being written.
+    const published = new PublishedDiagnostics(uri)
+    const stop = this.connection.onNotification((method, params) => {
+      if (method === 'textDocument/publishDiagnostics') published.receive(params)
+    })
+    let opened = false
+    try {
+      try {
+        await abortable(this.connection.notify('textDocument/didOpen', {
+          textDocument: { uri, languageId: request.languageId, version: 1, text: source.text },
+        }), signal)
+      } catch (error) {
+        await this.awaitTeardownAttempt()
+        throw error
+      }
+      opened = true
+      if (supportsPullDiagnostics(capabilities)) {
+        const result = await abortable(this.connection.request('textDocument/diagnostic', { textDocument: { uri } }), signal)
+        const pulled = pulledDiagnostics(result)
+        if (pulled !== undefined) return pulled
+      }
+      return await published.settled(DIAGNOSTICS_SETTLE_MS, DIAGNOSTICS_TIMEOUT_MS, signal)
+    } finally {
+      stop()
+      if (opened && !this.dead) {
+        try {
+          await this.connection.notify('textDocument/didClose', { textDocument: { uri } })
+        } catch (_closeFailure: unknown) {
+          // As for a query: the result stands, but the instance can no longer be trusted.
           await this.awaitTeardownAttempt()
         }
       }
@@ -345,5 +421,63 @@ const CLIENT_CAPABILITIES = {
     definition: { linkSupport: true },
     implementation: { linkSupport: true },
     references: {},
+    // Servers such as typescript-language-server publish diagnostics only to a client that declares it reads them.
+    publishDiagnostics: { relatedInformation: false },
+    diagnostic: { dynamicRegistration: false },
   },
 } as const
+
+/** Quiet time after the last published report before it is taken as the document's diagnostics. */
+export const DIAGNOSTICS_SETTLE_MS = 300
+
+/** Longest wait for a first report; a cold TypeScript server can need several seconds for its first program. */
+export const DIAGNOSTICS_TIMEOUT_MS = 10_000
+
+/**
+ * The reports a server publishes for one document. Servers often publish more than once after an open (syntax first,
+ * then types), so the newest report wins once reports stop arriving for a short while.
+ */
+class PublishedDiagnostics {
+  private latest: LspDiagnostic[] | undefined
+  private changed: (() => void) | undefined
+
+  constructor(private readonly uri: string) {}
+
+  /** Keep a notification's diagnostics when it is about this document. */
+  receive(params: unknown): void {
+    const diagnostics = publishedDiagnosticsFor(params, this.uri)
+    if (diagnostics === undefined) return
+    this.latest = diagnostics
+    this.changed?.()
+  }
+
+  /**
+   * Wait for the reports to settle.
+   * @returns the newest report, or `undefined` when none arrived before the timeout.
+   */
+  async settled(settleMs: number, timeoutMs: number, signal?: AbortSignal): Promise<LspDiagnostic[] | undefined> {
+    const deadline = Date.now() + timeoutMs
+    for (;;) {
+      signal?.throwIfAborted()
+      const remaining = deadline - Date.now()
+      if (remaining <= 0) return this.latest
+      // Before the first report, wait up to the deadline; after one, wait only for the settle window.
+      const wait = this.latest === undefined ? remaining : Math.min(settleMs, remaining)
+      const before = this.latest
+      const arrived = await new Promise<boolean>((resolve) => {
+        const timer = setTimeout(() => { done(false) }, wait)
+        const abort = (): void => { done(false) }
+        const done = (value: boolean): void => {
+          clearTimeout(timer)
+          signal?.removeEventListener('abort', abort)
+          this.changed = undefined
+          resolve(value)
+        }
+        this.changed = () => { done(true) }
+        signal?.addEventListener('abort', abort, { once: true })
+      })
+      if (!arrived && before !== undefined) return this.latest
+      if (!arrived && Date.now() >= deadline) return this.latest
+    }
+  }
+}

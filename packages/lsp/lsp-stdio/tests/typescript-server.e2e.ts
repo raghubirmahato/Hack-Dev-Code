@@ -9,18 +9,20 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { mkdtemp, mkdir, rm, writeFile, realpath } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { Context } from '@hackdevcode/cordis'
 import LocalSubprocessRuntime from '@hackdevcode/dsh-subprocess-local'
 import LocalFileSystem from '@hackdevcode/dsh-fs-local'
 import Lsp, { type LspQueryRequest, type LspQueryResult } from '@hackdevcode/dsh-lsp'
 import * as LspLocal from '@hackdevcode/dsh-lsp-stdio'
 
-// The server binary is a dev dependency of this package; resolve its pnpm-hoisted .bin path.
+// The server binary is a dev dependency of this package; resolve its pnpm-hoisted .bin path. A URL's pathname is not a
+// Windows path, and Windows runs the `.cmd` shim npm writes beside the script.
 const serverBin = join(
-  new URL('..', import.meta.url).pathname,
+  fileURLToPath(new URL('..', import.meta.url)),
   'node_modules',
   '.bin',
-  'typescript-language-server',
+  process.platform === 'win32' ? 'typescript-language-server.cmd' : 'typescript-language-server',
 )
 
 let root: string
@@ -114,5 +116,19 @@ describe('real typescript-language-server', () => {
       expect(result.hover).not.toBeNull()
       expect(result.hover?.contents).toContain('Circle')
     }
+  }, 60_000)
+
+  it('reports a type error in a file as it is on disk, and none once it is fixed', async () => {
+    await writeFile(join(ws, 'broken.ts'), "import { Circle } from './shapes.js'\nexport const radius: string = new Circle(1).area()\n")
+    const diagnostics = await ctx.lsp.diagnostics({ filePath: 'broken.ts', workspaceRoot: ws })
+    expect(diagnostics).toEqual([expect.objectContaining({
+      severity: 'error', source: 'typescript', code: '2322',
+      range: { start: { line: 1, character: 13 }, end: { line: 1, character: 19 } },
+      message: expect.stringContaining("Type 'number' is not assignable to type 'string'") as unknown,
+    })])
+    await writeFile(join(ws, 'broken.ts'), "import { Circle } from './shapes.js'\nexport const radius: number = new Circle(1).area()\n")
+    expect(await ctx.lsp.diagnostics({ filePath: 'broken.ts', workspaceRoot: ws })).toEqual([])
+    // A query after diagnostics still runs on the same server.
+    expect((await ctx.lsp.query(at('hover', 14, 15))).kind).toBe('hover')
   }, 60_000)
 })

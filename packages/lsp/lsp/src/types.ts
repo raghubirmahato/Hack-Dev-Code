@@ -3,7 +3,7 @@
  * {@link LspError} taxonomy is runtime and lives in `index.ts`. Positions and ranges are zero-based
  * UTF-16, matching the protocol; the model-facing
  * tool owns the one-based cursor convention. The seam exposes no protocol types, process or document
- * controls, or generic JSON-RPC escape hatch — only the four semantic operations.
+ * controls, or generic JSON-RPC escape hatch — only the four semantic operations and a file's diagnostics.
  * @module @hackdevcode/dsh-lsp/types
  */
 
@@ -86,6 +86,37 @@ export type LspQueryResult =
   | { readonly kind: 'locations'; readonly locations: readonly LspLocation[]; readonly resolvedWorkspaceUri: string }
   | { readonly kind: 'hover'; readonly hover: LspHover | null }
 
+/** How serious one diagnostic is, named after the protocol's numbered severities. */
+export type LspDiagnosticSeverity = 'error' | 'warning' | 'information' | 'hint'
+
+/** One problem a language server reports in a file. */
+export interface LspDiagnostic {
+  /** Where the problem is, zero-based UTF-16. */
+  readonly range: LspRange
+  /** How serious it is; a server that omits it is read as `error`. */
+  readonly severity: LspDiagnosticSeverity
+  /** The server's message. */
+  readonly message: string
+  /** The tool that produced it, such as `typescript`, when the server names one. */
+  readonly source?: string
+  /** The server's code for the problem, such as `2322`, as text. */
+  readonly code?: string
+}
+
+/** Which file's diagnostics to read, and the workspace the provider resolves it against. */
+export interface LspDiagnosticsRequest {
+  /** The source file (relative to `workspaceRoot` or absolute; the provider canonicalizes). */
+  readonly filePath: string
+  /** The workspace root; required, never defaulted. */
+  readonly workspaceRoot: string
+}
+
+/** A diagnostics request as a provider receives it, with the language id the seam derived. */
+export interface LspProviderDiagnosticsRequest extends LspDiagnosticsRequest {
+  /** The LSP language id for `filePath`, from this provider's extension mapping. */
+  readonly languageId: string
+}
+
 /**
  * A language-server backend registered on `ctx.lsp`. Each provider owns a stable {@link
  * LspProviderId} and an extension-to-language-id map (lowercase, leading-dot keys).
@@ -104,6 +135,15 @@ export interface LspProvider {
    * @returns the normalized, closed-union result.
    */
   query(request: LspProviderQuery, signal?: AbortSignal): Promise<LspQueryResult>
+  /**
+   * Read the diagnostics the server reports for the file as it is on disk now. Optional: a provider without it
+   * leaves {@link LspService.diagnostics} answering `undefined` for its files.
+   * @param request - the file, its workspace and the derived language id.
+   * @param signal - optional cancellation.
+   * @returns every diagnostic the server published for the file, or `undefined` when the server reports none in time
+   *   or cannot report them.
+   */
+  diagnostics?(request: LspProviderDiagnosticsRequest, signal?: AbortSignal): Promise<readonly LspDiagnostic[] | undefined>
 }
 
 /**
@@ -127,4 +167,12 @@ export interface LspService {
    * @returns the normalized, closed-union result.
    */
   query(request: LspQueryRequest, signal?: AbortSignal): Promise<LspQueryResult>
+  /**
+   * Read a file's diagnostics from the provider that handles its extension. Unlike {@link query} it does not throw
+   * when nothing handles the file: a caller checking every edited file gets `undefined` instead.
+   * @param request - the file and its workspace.
+   * @param signal - optional cancellation forwarded to the selected provider.
+   * @returns the diagnostics, or `undefined` when no provider handles the file or it cannot report them.
+   */
+  diagnostics(request: LspDiagnosticsRequest, signal?: AbortSignal): Promise<readonly LspDiagnostic[] | undefined>
 }

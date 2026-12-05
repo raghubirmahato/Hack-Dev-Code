@@ -2816,6 +2816,12 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         parameters: [{ name: 'request', description: 'the normalized query.' }, { name: 'signal', description: 'optional cancellation forwarded to the selected provider.' }],
         returns: 'the normalized, closed-union result.',
       },
+      {
+        signature: 'diagnostics(request: LspDiagnosticsRequest, signal?: AbortSignal): Promise<readonly LspDiagnostic[] | undefined>',
+        description: 'Read a file\'s diagnostics from the provider that handles its extension. Unlike query it does not throw when nothing handles the file: a caller checking every edited file gets `undefined` instead.',
+        parameters: [{ name: 'request', description: 'the file and its workspace.' }, { name: 'signal', description: 'optional cancellation forwarded to the selected provider.' }],
+        returns: 'the diagnostics, or `undefined` when no provider handles the file or it cannot report them.',
+      },
     ],
   },
   {
@@ -9253,6 +9259,18 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export type LogExporterOptions = Omit<OTLPExporterNodeConfigBase, \'selfObsMeterProvider\'> & {\n    url: string;\n};',
   },
   {
+    name: 'LspDiagnostic',
+    declaration: 'export interface LspDiagnostic {\n    readonly range: LspRange;\n    readonly severity: LspDiagnosticSeverity;\n    readonly message: string;\n    readonly source?: string;\n    readonly code?: string;\n}',
+  },
+  {
+    name: 'LspDiagnosticSeverity',
+    declaration: 'export type LspDiagnosticSeverity = \'error\' | \'warning\' | \'information\' | \'hint\';',
+  },
+  {
+    name: 'LspDiagnosticsRequest',
+    declaration: 'export interface LspDiagnosticsRequest {\n    readonly filePath: string;\n    readonly workspaceRoot: string;\n}',
+  },
+  {
     name: 'LspHover',
     declaration: 'export interface LspHover {\n    readonly contents: string;\n    readonly range?: LspRange;\n}',
   },
@@ -9270,7 +9288,11 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'LspProvider',
-    declaration: 'export interface LspProvider {\n    readonly id: LspProviderId;\n    readonly extensionToLanguage: Readonly<Record<string, string>>;\n    query(request: LspProviderQuery, signal?: AbortSignal): Promise<LspQueryResult>;\n}',
+    declaration: 'export interface LspProvider {\n    readonly id: LspProviderId;\n    readonly extensionToLanguage: Readonly<Record<string, string>>;\n    query(request: LspProviderQuery, signal?: AbortSignal): Promise<LspQueryResult>;\n    diagnostics?(request: LspProviderDiagnosticsRequest, signal?: AbortSignal): Promise<readonly LspDiagnostic[] | undefined>;\n}',
+  },
+  {
+    name: 'LspProviderDiagnosticsRequest',
+    declaration: 'export interface LspProviderDiagnosticsRequest extends LspDiagnosticsRequest {\n    readonly languageId: string;\n}',
   },
   {
     name: 'LspProviderId',
