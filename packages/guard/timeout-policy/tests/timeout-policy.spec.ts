@@ -24,16 +24,24 @@ import { TOOL_TIMEOUT } from '@hackdevcode/dsh-tool-call-timeout-policy'
 
 const testToolSignal = new AbortController().signal
 
-/** Mount the registry, a native root (the plugin's, or the given one), and the zero-config timeout-policy enforcer. */
-async function setup(root?: NativeToolRegistry) {
+/** Mount the registry, a native root (the plugin's, or the given one), and the timeout-policy enforcer. */
+async function setup(root?: NativeToolRegistry, config: Partial<timeoutPolicy.Config> = {}) {
   const ctx = new Context()
   await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt)
   await ctx.plugin(ToolRuntime)
   if (root === undefined) await ctx.plugin(NativeRoot)
   else ctx.tools.setRoot(root)
-  await ctx.plugin(timeoutPolicy)
+  await ctx.plugin(timeoutPolicy, config)
   return ctx
+}
+
+/** A tool that ignores its signal and settles only when the test releases it. */
+function stubbornTool(release: Promise<string>, timeoutMs?: number) {
+  return defineContentToolFixture({
+    name: 'stubborn', description: 'ignores cancellation', parameters: {}, ...timeoutMs === undefined ? {} : { timeoutMs },
+    async execute(): Promise<{ type: 'text'; text: string }[]> { return [{ type: 'text', text: await release }] },
+  })
 }
 
 /** A cooperative tool that settles ONLY when its exec.signal aborts (returns text). */
@@ -210,6 +218,88 @@ describe('timeout-policy TOOL_TIMEOUT replacement (deadline wins)', () => {
         info: { name: 'ToolTimeoutError', code: 'TOOL_TIMEOUT' },
       },
     })
+  })
+})
+
+describe('timeout-policy default deadline and stop grace', () => {
+  beforeEach(() => { vi.useFakeTimers() })
+  afterEach(() => { vi.useRealTimers() })
+
+  it('arms the configured default for a tool that declares no budget, and keeps a declared budget', async () => {
+    const ctx = await setup(undefined, { defaultTimeoutMs: 200 })
+    ctx.tools.register(defineContentToolFixture({
+      name: 'undeclared', description: 'stops when aborted', parameters: {},
+      execute(_args, exec): Promise<{ type: 'text'; text: string }[]> {
+        return new Promise((resolve) => { exec.signal.addEventListener('abort', () => { resolve([{ type: 'text', text: 'stopped' }]) }) })
+      },
+    }))
+    ctx.tools.register(cooperativeTool)
+    const undeclared = executeToolFixture(ctx, { signal: testToolSignal, callId: brandString<ToolCallId>('c1'), name: 'undeclared', arguments: {} })
+    const declared = executeToolFixture(ctx, { signal: testToolSignal, callId: brandString<ToolCallId>('c2'), name: 'slow', arguments: {} })
+    await vi.advanceTimersByTimeAsync(150)
+    expect((await declared).error?.message).toBe('tool call timed out after 100ms')
+    await vi.advanceTimersByTimeAsync(100)
+    expect((await undeclared).error?.message).toBe('tool call timed out after 200ms')
+  })
+
+  it('returns without a tool that has not stopped when the grace period after its timeout ends', async () => {
+    const ctx = await setup(undefined, { stopGraceMs: 1_000 })
+    const warnings: unknown[][] = []
+    ctx.logger.warn = ((...args: unknown[]) => { warnings.push(args) }) as typeof ctx.logger.warn
+    const release = Promise.withResolvers<string>()
+    ctx.tools.register(stubbornTool(release.promise, 100))
+    let settled = false
+    const pending = executeToolFixture(ctx, { signal: testToolSignal, callId: brandString<ToolCallId>('c1'), name: 'stubborn', arguments: {} })
+      .finally(() => { settled = true })
+    await vi.advanceTimersByTimeAsync(100 + 999)
+    expect(settled).toBe(false)
+    await vi.advanceTimersByTimeAsync(1)
+    expect(await pending).toEqual({
+      content: [{ type: 'text', text: 'Error: tool call timed out after 100ms and did not stop when cancelled; its work may still be running' }],
+      isError: true,
+      error: {
+        message: 'tool call timed out after 100ms and did not stop when cancelled; its work may still be running',
+        info: { name: 'ToolTimeoutError', code: 'TOOL_TIMEOUT' },
+      },
+    })
+    const ours = (): string[] => warnings.map(args => String(args[0])).filter(text => text.startsWith('timeout-policy:'))
+    expect(ours()).toEqual(['timeout-policy: stubborn did not stop within 1000ms of its 100ms timeout; the call returns without it'])
+    // The left-behind tool may still finish; nothing is reported for a success.
+    release.resolve('late')
+    await vi.advanceTimersByTimeAsync(0)
+    expect(ours()).toHaveLength(1)
+  })
+
+  it('waits for a tool that ignores its signal when the grace period is 0', async () => {
+    const ctx = await setup(undefined, { stopGraceMs: 0 })
+    const release = Promise.withResolvers<string>()
+    ctx.tools.register(stubbornTool(release.promise, 100))
+    let settled = false
+    const pending = executeToolFixture(ctx, { signal: testToolSignal, callId: brandString<ToolCallId>('c1'), name: 'stubborn', arguments: {} })
+      .finally(() => { settled = true })
+    await vi.advanceTimersByTimeAsync(10 * 60_000)
+    expect(settled).toBe(false)
+    release.resolve('finally')
+    expect((await pending).error?.message).toBe('tool call timed out after 100ms')
+  })
+
+  it('reports a caller cancellation as such, not as a timeout, even when the tool ignores it', async () => {
+    const ctx = await setup(undefined, { stopGraceMs: 10 })
+    const release = Promise.withResolvers<string>()
+    ctx.tools.register(stubbornTool(release.promise, 10_000))
+    const caller = new AbortController()
+    const pending = executeToolFixture(ctx, { signal: caller.signal, callId: brandString<ToolCallId>('c1'), name: 'stubborn', arguments: {} })
+    caller.abort()
+    await vi.advanceTimersByTimeAsync(1_000)
+    release.resolve('done')
+    expect((await pending).error?.info).not.toMatchObject({ code: TOOL_TIMEOUT })
+  })
+
+  it('validates its configuration', () => {
+    expect(timeoutPolicy.Config({})).toEqual({ defaultTimeoutMs: 0, stopGraceMs: 30_000 })
+    for (const bad of [{ defaultTimeoutMs: -1 }, { stopGraceMs: 1.5 }, { defaultTimeoutMs: 2 ** 31 }]) {
+      expect(() => timeoutPolicy.Config(bad)).toThrow()
+    }
   })
 })
 

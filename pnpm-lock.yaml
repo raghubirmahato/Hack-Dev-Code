@@ -15042,6 +15042,10 @@ importers:
         version: link:../../core/tools
 
   packages/guard/timeout-policy:
+    dependencies:
+      '@hackdevcode/schemastery':
+        specifier: link:../../../vendor/schemastery
+        version: link:../../../vendor/schemastery
     devDependencies:
       '@hackdevcode/cordis':
         specifier: workspace:~

@@ -5406,6 +5406,28 @@ export interface Config {
 ```
 <!-- END GENERATED config-catalog:@hackdevcode/dsh-tool-bash-persistent -->
 
+<!-- BEGIN GENERATED config-catalog:@hackdevcode/dsh-tool-call-timeout-policy -->
+<a id="hackdevcodedsh-tool-call-timeout-policy"></a>
+
+## `@hackdevcode/dsh-tool-call-timeout-policy`
+
+- `inject`: `tools`
+- `source`: [`packages/guard/timeout-policy/src/index.ts:38`](../packages/guard/timeout-policy/src/index.ts)
+
+```ts config-catalog
+/** Deadline defaults for tools and how long a timed-out tool may take to stop. */
+export interface Config {
+  /** Deadline in milliseconds for a tool that declares no `timeoutMs`; 0 leaves such tools without one. */
+  defaultTimeoutMs: number
+  /**
+   * Milliseconds a timed-out tool has to stop after its signal aborts. When it is still running then, the call
+   * returns `TOOL_TIMEOUT` without waiting for it; 0 waits for the tool however long it takes.
+   */
+  stopGraceMs: number
+}
+```
+<!-- END GENERATED config-catalog:@hackdevcode/dsh-tool-call-timeout-policy -->
+
 <!-- BEGIN GENERATED config-catalog:@hackdevcode/dsh-tool-document -->
 <a id="hackdevcodedsh-tool-document"></a>
 
@@ -6530,7 +6552,6 @@ These load from a `cordis.yml` entry with no `config:` block; they declare no co
 | `@hackdevcode/dsh-subprocess-local` | — | [`packages/subprocess/subprocess-local/src/index.ts`](../packages/subprocess/subprocess-local/src/index.ts) |
 | `@hackdevcode/dsh-subprocess-ssh` | `ssh` | [`packages/ssh/subprocess-ssh/src/index.ts`](../packages/ssh/subprocess-ssh/src/index.ts) |
 | `@hackdevcode/dsh-terminal` | — | [`packages/terminal/terminal/src/index.ts`](../packages/terminal/terminal/src/index.ts) |
-| `@hackdevcode/dsh-tool-call-timeout-policy` | `tools` | [`packages/guard/timeout-policy/src/index.ts`](../packages/guard/timeout-policy/src/index.ts) |
 | `@hackdevcode/dsh-tool-cordis` | `tools` · `cordisInspect` | [`packages/extensions/tool-cordis/src/index.ts`](../packages/extensions/tool-cordis/src/index.ts) |
 | `@hackdevcode/dsh-tool-registry-native` | `tools` | [`packages/core/tool-registry-native/src/index.ts`](../packages/core/tool-registry-native/src/index.ts) |
 | `@hackdevcode/dsh-tool-schedule` | `tools` · `systemPrompt` | [`packages/schedule/tool-schedule/src/index.ts`](../packages/schedule/tool-schedule/src/index.ts) |

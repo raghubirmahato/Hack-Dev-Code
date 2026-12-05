@@ -31,6 +31,9 @@
     "src"
   ],
   "license": "MIT",
+  "dependencies": {
+    "@hackdevcode/schemastery": "workspace:~"
+  },
   "peerDependencies": {
     "@hackdevcode/dsh-llm": "workspace:*",
     "@hackdevcode/dsh-timeout": "workspace:*",

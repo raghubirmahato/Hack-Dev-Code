@@ -366,7 +366,9 @@ export class ToolExecutionPipeline {
         : toolErrorResult(error)
     } finally {
       fused.dispose()
-      exec.signal = wrapperSignal
+      // A wrapper that stopped waiting for this body (timeout-policy's stop grace) lets the call finish first; the
+      // finished call's record is frozen and keeps its last signal.
+      if (!Object.isFrozen(exec)) exec.signal = wrapperSignal
     }
   }
 

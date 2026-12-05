@@ -7,7 +7,7 @@ kind: "package-reference"
 
 ## Summary
 
-Use this package to give tool calls their configured cooperative time limits and return a clear timeout error to the model after cancellation settles. Calls that finish in time are unchanged. A tool that ignores or slowly handles cancellation can keep the caller waiting because the package cannot hard-stop downstream work. Each tool supplies its own limit; the package has no configuration and is enabled in the `dsh` base bundle.
+Use this package to give tool calls their configured cooperative time limits and return a clear timeout error to the model after cancellation settles. Calls that finish in time are unchanged. Each tool supplies its own limit, and `defaultTimeoutMs` can give one to tools that declare none. A tool that has not stopped `stopGraceMs` (30 seconds by default) after its limit is left behind: the call returns a timeout error that says its work may still be running, because the package cannot hard-stop downstream work. The package is enabled in the `dsh` base bundle.
 
 ## Table of Contents
 
@@ -27,21 +27,26 @@ The common path is one line: add the plugin to the composition — the `dsh` bas
 
 ### When to choose it
 
-Choose it when the model calls tools that can take a long time, those tools honor `exec.signal`, and you want a predictable timed-out answer after cancellation settles. Avoid it when a tool must be hard-stopped at its limit — the plugin can only ask a tool to stop, so a tool that ignores cancellation keeps running and keeps the caller waiting — and when you want one default limit for every tool, because each tool's limit comes from that tool's own configuration.
+Choose it when the model calls tools that can take a long time, those tools honor `exec.signal`, and you want a predictable timed-out answer after cancellation settles. Avoid relying on it when a tool must be hard-stopped at its limit: the plugin can only ask a tool to stop, so a tool that ignores cancellation keeps running in the background after the grace period, even though the call has returned.
 
 ### Setting it up
 
-Mount the plugin with no configuration:
+Mount the plugin; both settings are optional:
 
 ```yaml
 - name: '@hackdevcode/dsh-tool-call-timeout-policy'
+  config:
+    defaultTimeoutMs: 0      # limit for tools that declare none; 0 leaves them without one
+    stopGraceMs: 30000       # time a timed-out tool has to stop; 0 waits for it however long it takes
 ```
 
-The limit is set where the tool is configured. For example, `dsh-tool-web`'s `fetchTimeoutMs`/`searchTimeoutMs` settings (default 30,000 ms) put the limit on `web_fetch` and `web_search`. Tools without a limit — the shipped `bash`, `read`, `write`, and `edit` — are never cut off. The generated [configuration catalog](../../../docs/config-catalog.md#hackdevcodedsh-tool-web) lists the tool settings that produce limits.
+A default limit also applies to long-running tools such as subagent and workflow calls, so choose one longer than the longest work you expect.
+
+The limit is set where the tool is configured. For example, `dsh-tool-web`'s `fetchTimeoutMs`/`searchTimeoutMs` settings (default 30,000 ms) put the limit on `web_fetch` and `web_search`. Tools without a limit — the shipped `bash`, `read`, `write`, and `edit` — are never cut off unless `defaultTimeoutMs` is set. The generated [configuration catalog](../../../docs/config-catalog.md#hackdevcodedsh-tool-web) lists the tool settings that produce limits.
 
 ### What you get
 
-When the deadline fires, the plugin aborts the derived `exec.signal`. After downstream code honors cancellation and `next()` settles, the model receives `Error: tool call timed out after <ms>ms` as an error result, so it can decide to retry, adjust, or give up. A tool that ignores or slowly handles the signal keeps the caller waiting and produces no timeout result until it settles; calls that finish in time are unchanged.
+When the deadline fires, the plugin aborts the derived `exec.signal`. After downstream code honors cancellation and `next()` settles, the model receives `Error: tool call timed out after <ms>ms` as an error result, so it can decide to retry, adjust, or give up. A tool that ignores or slowly handles the signal keeps the caller waiting until it settles or `stopGraceMs` passes; then the model receives `Error: tool call timed out after <ms>ms and did not stop when cancelled; its work may still be running`, a warning is logged, and a later failure of that tool is logged rather than left unhandled. A caller's own cancellation is never reported as a timeout. Calls that finish in time are unchanged.
 
 -----
 
@@ -116,7 +121,7 @@ Append-only; newly visible content follows the reusable request prefix and does 
 
 These limits define when the policy is a poor fit. They are current package constraints, not a task backlog.
 
-- **Cooperative, never a hard kill** — the deadline only notifies via `exec.signal`; a tool that ignores the signal does not stop on timeout, the wrapper remains inside `await next()`, and the model receives no timeout result until downstream settles.
+- **Cooperative, never a hard kill** — the deadline only notifies via `exec.signal`; a tool that ignores the signal does not stop on timeout. After `stopGraceMs` the call returns without it, but its work keeps running in the background until it ends on its own. With `stopGraceMs: 0`, the wrapper stays inside `await next()` and the model receives no timeout result until downstream settles.
 - **No blanket budget** — only tools that declare `timeoutMs` on their `ToolDefinition` get a deadline; undeclared tools (the shipped `bash`, `read`, `write`, and `edit` declare none) have no registry-wide default.
 
 <a id="dev-note"></a>
