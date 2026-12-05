@@ -128,6 +128,10 @@ Compare an attempt with a reference image: a measured match score (structure and
     "question": {
       "type": "string",
       "description": "Something particular to check, answered first."
+    },
+    "resolution": {
+      "type": "integer",
+      "description": "Side in pixels both images are scaled to for the score, 32 to 1024; default 96. Raise it to catch small details."
     }
   },
   "required": [

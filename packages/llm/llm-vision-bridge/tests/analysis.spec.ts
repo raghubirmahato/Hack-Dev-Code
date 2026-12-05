@@ -1,7 +1,7 @@
 import sharp from 'sharp'
 import { describe, expect, it } from 'vitest'
 import {
-  compareImages, convertToPng, cropRegion, formatComparison, formatMeasurement, formatPalette, measureImage,
+  compareImages, convertToPng, cropRegion, differenceImage, formatComparison, formatMeasurement, formatPalette, measureImage,
 } from '../src/analysis.ts'
 
 /** A solid PNG. */
@@ -43,6 +43,56 @@ describe('measureImage', () => {
     expect(measured.palette).toHaveLength(1)
     expect(measured.palette[0]?.share).toBeGreaterThan(0.99)
     expect(measured.saturation).toBeLessThan(0.05)
+  })
+})
+
+describe('compareImages resolution and differenceImage', () => {
+  /** A white square with a small dark mark in one corner. */
+  async function marked(size: number, mark: number): Promise<Buffer> {
+    return sharp({ create: { width: size, height: size, channels: 3, background: '#ffffff' } })
+      .composite([{ input: await solid(mark, mark, '#000000'), left: 0, top: 0 }])
+      .png().toBuffer()
+  }
+
+  /** Black and white vertical stripes `width` pixels wide, which shrink to plain grey. */
+  async function stripes(size: number, width: number): Promise<Buffer> {
+    const raw = Buffer.alloc(size * size)
+    for (let y = 0; y < size; y += 1) for (let x = 0; x < size; x += 1) raw[y * size + x] = Math.floor(x / width) % 2 === 0 ? 0 : 255
+    return sharp(raw, { raw: { width: size, height: size, channels: 1 } }).png().toBuffer()
+  }
+
+  it('sees fine texture at a higher resolution that the default side averages away', async () => {
+    const grey = await solid(800, 800, '#bcbcbc')
+    const striped = await stripes(800, 4)
+    const coarse = await compareImages(grey, striped)
+    const fine = await compareImages(grey, striped, 512)
+    expect(fine.structure).toBeLessThan(coarse.structure - 20)
+    const plain = await solid(800, 800, '#ffffff')
+    const dotted = await marked(800, 6)
+    await expect(compareImages(plain, dotted, 31)).rejects.toThrow(RangeError)
+    await expect(compareImages(plain, dotted, 1025)).rejects.toThrow('from 32 to 1024')
+    await expect(compareImages(plain, dotted, 64.5)).rejects.toThrow(RangeError)
+  })
+
+  it('draws the differing pixels in red over the reference, in the reference shape', async () => {
+    const reference = await split('#ff8800', '#003366', 200, 100)
+    const candidate = await split('#ff8800', '#6699cc', 200, 100)
+    const difference = await differenceImage(reference, candidate, 96)
+    // Never smaller than 256 on the long side, and the reference's 2:1 shape.
+    expect([difference.width, difference.height]).toEqual([256, 128])
+    expect(difference.changed).toBeCloseTo(50, 0)
+    const { data, info } = await sharp(difference.data).raw().toBuffer({ resolveWithObject: true })
+    const at = (x: number, y: number): number[] => {
+      const start = (y * info.width + x) * info.channels
+      return [...data.subarray(start, start + 3)]
+    }
+    const [topR, topG, topB] = at(128, 10)
+    expect(topR).toBe(topG)
+    expect(topG).toBe(topB)
+    const [bottomR, bottomG] = at(128, 118)
+    expect(bottomR).toBeGreaterThan(200)
+    expect(bottomG).toBeLessThan(120)
+    expect((await differenceImage(reference, reference)).changed).toBe(0)
   })
 })
 

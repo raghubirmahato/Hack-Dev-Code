@@ -205,6 +205,9 @@ describe('inspect_image and compare_images', () => {
     expect(second).toMatch(/- (top-left|left|bottom-left): differs \d+% \(reference #c00000, candidate #ff0000\)\n/u)
     expect(second).not.toMatch(/- (top-right|right|bottom-right):/u)
     expect(second).toContain('Differences from mixed/vl (focus 3d):\nVision answer 2.')
+    // The difference picture is stored and named by a handle the model can open; the vision model is not sent it.
+    expect(second).toMatch(/Compared at 96x96\. Difference image: sha256:[0-9a-f]{8} \(\d+x\d+, the reference in grey with /u)
+    expect(second).toMatch(/differing pixels in red; \d+\.\d% of pixels differ\)\. Open it with inspect_image/u)
 
     // Unloading the vision bridge removes both tools and the skill.
     expect(loaded.tools.get('inspect_image')).toBeDefined()

@@ -13,7 +13,8 @@ import type {} from '@hackdevcode/dsh-llm'
 import { defineTool, ToolArgsError, ToolContextUnavailableError, type GenericCallView, type ToolExecution } from '@hackdevcode/dsh-tools'
 import type {} from '@hackdevcode/dsh-working-directory'
 import {
-  compareImages, convertToPng, cropRegion, formatComparison, formatMeasurement, measureImage, type PixelRegion,
+  COMPARE_SIZE, compareImages, convertToPng, cropRegion, differenceImage, formatComparison, formatMeasurement, measureImage,
+  type PixelRegion,
 } from './analysis.ts'
 import { imageHandle, type VisionDescriber, type VisionRoute } from './describer.ts'
 
@@ -349,6 +350,10 @@ export function applyVisionTools(
       candidate: { type: 'string', required: true, description: 'The attempt: a file path or sha256: handle.' },
       focus: { type: 'string', enum: COMPARE_FOCUS_VALUES, description: 'What kind of match matters; default general.' },
       question: { type: 'string', description: 'Something particular to check, answered first.' },
+      resolution: {
+        type: 'integer',
+        description: 'Side in pixels both images are scaled to for the score, 32 to 1024; default 96. Raise it to catch small details.',
+      },
     },
     output: {
       schema: {
@@ -356,6 +361,7 @@ export function applyVisionTools(
         properties: {
           text: { type: 'string', required: true },
           score: { type: 'number', required: true, description: 'The measured overall match, 0 to 100.' },
+          diff: { type: 'string', description: 'Handle of an image of the reference with the differing pixels in red.' },
           route: { type: 'string', description: 'The vision route that answered; absent when none did.' },
         },
       },
@@ -368,7 +374,20 @@ export function applyVisionTools(
       const focus: CompareFocus = args.focus ?? 'general'
       const reference = await resolveImage(args.reference, exec)
       const candidate = await resolveImage(args.candidate, exec)
-      const comparison = await compareImages(reference.data, candidate.data)
+      const resolution = args.resolution ?? COMPARE_SIZE
+      let comparison: Awaited<ReturnType<typeof compareImages>>
+      try {
+        comparison = await compareImages(reference.data, candidate.data, resolution)
+      } catch (error) {
+        if (error instanceof RangeError) throw new ToolArgsError([error.message])
+        throw error
+      }
+      // Where they differ, as a picture a model can open with inspect_image by its handle.
+      const difference = await differenceImage(reference.data, candidate.data, resolution)
+      const attachments = ctx.get('attachments')
+      if (attachments === undefined) throw new ToolContextUnavailableError('no attachment service is mounted, so images cannot be read')
+      const diff = await attachments.saveImage({ data: difference.data, mediaType: 'image/png', name: 'difference.png' })
+      describer.remember(diff)
       const prompt = [
         COMPARE_PROMPTS[focus],
         ...args.question === undefined ? [] : [`Check first: ${args.question}`],
@@ -383,6 +402,8 @@ export function applyVisionTools(
       const lines = [
         `Reference: ${imageHandle(reference.ref)} ${reference.label}; candidate: ${imageHandle(candidate.ref)} ${candidate.label}.`,
         formatComparison(comparison),
+        `Compared at ${resolution}x${resolution}. Difference image: ${imageHandle(diff)} (${difference.width}x${difference.height}, the reference in grey with `
+          + `differing pixels in red; ${difference.changed.toFixed(1)}% of pixels differ). Open it with inspect_image to see where.`,
       ]
       if (answer === undefined) {
         lines.push('No vision model could look at the images; only the measured scores and regions above are known.')
@@ -394,6 +415,7 @@ export function applyVisionTools(
       return {
         text: lines.join('\n'),
         score: Math.round(comparison.overall * 10) / 10,
+        diff: imageHandle(diff),
         ...answer === undefined ? {} : { route: `${answer.route.provider}/${answer.route.model}` },
       }
     },

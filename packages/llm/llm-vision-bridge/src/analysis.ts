@@ -88,8 +88,17 @@ interface Pixels {
 /** Longest side the palette and region measurements work at. */
 const MEASURE_SIZE = 160
 
-/** Side of the square both images are scaled to for a comparison. */
-const COMPARE_SIZE = 96
+/** Side of the square both images are scaled to for a comparison, by default. */
+export const COMPARE_SIZE = 96
+
+/** Smallest and largest comparison sides a caller may choose. */
+export const COMPARE_SIZE_RANGE = [32, 1024] as const
+
+/** Longest side of a difference image, at the least; a small comparison side would make it unreadable. */
+const DIFF_MIN_SIDE = 256
+
+/** Mean channel difference (0 to 255) below which a pixel counts as matching in a difference image. */
+const DIFF_THRESHOLD = 8
 
 /** Decode an image to raw RGB, flattened on white and scaled to fit `size`, or stretched to `size` square. */
 async function pixels(
@@ -381,18 +390,25 @@ function differenceNotes(reference: [number, number, number], candidate: [number
  * is reported but does not stop the comparison.
  * @param reference - the image to match, as bytes or a file path.
  * @param candidate - the attempt, as bytes or a file path.
+ * @param size - side of the square both are scaled to, 32 to 1024; larger catches finer differences and takes longer.
  * @returns the scores and the regions that differ.
+ * @throws RangeError when `size` is outside 32 to 1024 or not a whole number.
  */
-export async function compareImages(reference: Uint8Array | string, candidate: Uint8Array | string): Promise<ImageComparison> {
-  const [left, right] = await Promise.all([pixels(reference, COMPARE_SIZE, true), pixels(candidate, COMPARE_SIZE, true)])
+export async function compareImages(
+  reference: Uint8Array | string, candidate: Uint8Array | string, size: number = COMPARE_SIZE,
+): Promise<ImageComparison> {
+  if (!Number.isInteger(size) || size < COMPARE_SIZE_RANGE[0] || size > COMPARE_SIZE_RANGE[1]) {
+    throw new RangeError(`the comparison resolution must be a whole number from ${COMPARE_SIZE_RANGE[0]} to ${COMPARE_SIZE_RANGE[1]}`)
+  }
+  const [left, right] = await Promise.all([pixels(reference, size, true), pixels(candidate, size, true)])
   let difference = 0
   for (let index = 0; index < left.pixels.data.length; index += 1) {
     difference += Math.abs((left.pixels.data[index] ?? 0) - (right.pixels.data[index] ?? 0))
   }
   const colour = 100 * (1 - difference / (left.pixels.data.length * 255))
-  const structure = Math.max(0, 100 * ssim(brightnessPlane(left.pixels), brightnessPlane(right.pixels), COMPARE_SIZE))
+  const structure = Math.max(0, 100 * ssim(brightnessPlane(left.pixels), brightnessPlane(right.pixels), size))
   const regions: RegionDifference[] = []
-  for (const [index, [x0, y0, x1, y1]] of regionBounds(COMPARE_SIZE, COMPARE_SIZE).entries()) {
+  for (const [index, [x0, y0, x1, y1]] of regionBounds(size, size).entries()) {
     const a = average(left.pixels, x0, y0, x1, y1)
     const b = average(right.pixels, x0, y0, x1, y1)
     let regionDifference = 0
@@ -400,7 +416,7 @@ export async function compareImages(reference: Uint8Array | string, candidate: U
     for (let y = y0; y < y1; y += 1) {
       for (let x = x0; x < x1; x += 1) {
         for (let channel = 0; channel < 3; channel += 1) {
-          const offset = (y * COMPARE_SIZE + x) * 3 + channel
+          const offset = (y * size + x) * 3 + channel
           regionDifference += Math.abs((left.pixels.data[offset] ?? 0) - (right.pixels.data[offset] ?? 0))
           count += 1
         }
@@ -475,6 +491,63 @@ export async function cropRegion(
     .png()
     .toBuffer()
   return { data: new Uint8Array(data.buffer, data.byteOffset, data.byteLength), region: clipped }
+}
+
+/** A picture of where two images differ, and how much of it does. */
+export interface DifferenceImage {
+  /** PNG bytes: the reference in grey, with differing pixels in red, stronger where they differ more. */
+  readonly data: Uint8Array
+  readonly width: number
+  readonly height: number
+  /** Share of pixels that differ, 0 to 100. */
+  readonly changed: number
+}
+
+/**
+ * Draw where a candidate differs from a reference. Both are scaled to the reference's shape, with its longest side at
+ * `size` (at least 256), so the picture lines up with the reference.
+ * @param reference - the image to match.
+ * @param candidate - the attempt.
+ * @param size - the comparison side; the picture is never smaller than 256 pixels on its longest side.
+ * @returns the PNG and the share of differing pixels.
+ */
+export async function differenceImage(
+  reference: Uint8Array | string, candidate: Uint8Array | string, size: number = COMPARE_SIZE,
+): Promise<DifferenceImage> {
+  const sharpen = requireSharp()
+  const meta = await sharpen(reference, { failOn: 'none' }).metadata()
+  const side = Math.min(COMPARE_SIZE_RANGE[1] * 2, Math.max(DIFF_MIN_SIDE, size))
+  const scale = side / Math.max(meta.autoOrient.width, meta.autoOrient.height, 1)
+  const width = Math.max(1, Math.round(meta.autoOrient.width * scale))
+  const height = Math.max(1, Math.round(meta.autoOrient.height * scale))
+  const raw = async (input: Uint8Array | string): Promise<Buffer> => sharpen(input, { failOn: 'none' })
+    .rotate().flatten({ background: '#ffffff' }).resize(width, height, { fit: 'fill' }).removeAlpha().toColourspace('srgb').raw().toBuffer()
+  const [left, right] = await Promise.all([raw(reference), raw(candidate)])
+  const out = Buffer.alloc(width * height * 3)
+  let changed = 0
+  for (let pixel = 0; pixel < width * height; pixel += 1) {
+    const offset = pixel * 3
+    const r = left[offset] ?? 0
+    const g = left[offset + 1] ?? 0
+    const b = left[offset + 2] ?? 0
+    const difference = (Math.abs(r - (right[offset] ?? 0)) + Math.abs(g - (right[offset + 1] ?? 0))
+      + Math.abs(b - (right[offset + 2] ?? 0))) / 3
+    // The reference, faded to light grey, so the red marks stand out and still line up with its shapes.
+    const grey = 160 + Math.round(luminance(r, g, b) * 95)
+    if (difference < DIFF_THRESHOLD) {
+      out[offset] = grey
+      out[offset + 1] = grey
+      out[offset + 2] = grey
+      continue
+    }
+    changed += 1
+    const strength = Math.min(1, 0.35 + difference / 128)
+    out[offset] = Math.round(grey + (220 - grey) * strength)
+    out[offset + 1] = Math.round(grey * (1 - strength))
+    out[offset + 2] = Math.round(grey * (1 - strength))
+  }
+  const png = await sharpen(out, { raw: { width, height, channels: 3 } }).png().toBuffer()
+  return { data: new Uint8Array(png.buffer, png.byteOffset, png.byteLength), width, height, changed: 100 * changed / (width * height) }
 }
 
 /**
