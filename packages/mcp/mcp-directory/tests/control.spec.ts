@@ -99,6 +99,26 @@ describe('ConnectorAuth', () => {
     origin = 'http://127.0.0.1:4000'
     expect(await auth.provider('sentry').clientInformation()).toBeUndefined()
   })
+
+  it('signs in with a client the person registered, without dynamic registration, at any callback address', async () => {
+    const store = memoryStore()
+    let origin = 'http://127.0.0.1:3080'
+    const auth = new ConnectorAuth(store, () => `${origin}/cb`, () => {}, fakeRunner)
+    const { authorizeUrl } = await auth.begin('acme', 'https://mcp.example.test/mcp', { clientId: ' my-app ', clientSecret: 's3cret' })
+    // fakeRunner registers client-1 only when no client is known; the pre-registered one is used instead.
+    expect(store.grants.get('acme')).toMatchObject({ client: { client_id: 'my-app', client_secret: 's3cret' }, preRegistered: true })
+    await auth.finish(new URL(authorizeUrl!).searchParams.get('state')!, 'good')
+    expect(store.grants.get('acme')).toMatchObject({ client: { client_id: 'my-app' }, preRegistered: true, tokens: { access_token: 'token-1' } })
+    origin = 'http://127.0.0.1:4000'
+    expect(await auth.provider('acme').clientInformation()).toMatchObject({ client_id: 'my-app' })
+
+    // The same client again keeps the tokens; another client drops them.
+    expect(await auth.begin('acme', 'https://mcp.example.test/mcp', { clientId: 'my-app', clientSecret: 's3cret' })).toEqual({})
+    await auth.begin('acme', 'https://mcp.example.test/mcp', { clientId: 'other-app' })
+    expect(store.grants.get('acme')?.tokens).toBeUndefined()
+    expect(store.grants.get('acme')?.client).toEqual({ client_id: 'other-app' })
+    await expect(auth.begin('acme', 'https://mcp.example.test/mcp', { clientId: '  ' })).rejects.toThrow('needs its client id')
+  })
 })
 
 describe('customConfig', () => {

@@ -1,7 +1,8 @@
 /**
  * OAuth sign-in for connectors: remote MCP servers that authorize with OAuth 2.1, PKCE and dynamic client
- * registration. The MCP SDK runs the protocol; this module keeps what it produces (the registered client and the
- * tokens) in a grant store and carries one sign-in attempt from the authorization link to the browser callback.
+ * registration, or with a client the person registered with the server beforehand. The MCP SDK runs the protocol;
+ * this module keeps what it produces (the registered client and the tokens) in a grant store and carries one sign-in
+ * attempt from the authorization link to the browser callback.
  * @module
  */
 
@@ -13,10 +14,19 @@ import type { OAuthClientInformationMixed, OAuthClientMetadata, OAuthClientProvi
 export interface ConnectorGrant {
   /** The callback address the client was registered with; a client registered for another address is not reused. */
   redirectUrl: string
-  /** The client the authorization server registered for this app. */
+  /** The client the authorization server registered for this app, or the one the person registered beforehand. */
   client?: OAuthClientInformationMixed | undefined
+  /** The client was registered by the person, for their own callback address; it is used whatever the address. */
+  preRegistered?: true | undefined
   /** The access and refresh tokens. */
   tokens?: OAuthTokens | undefined
+}
+
+/** A client the person registered with the authorization server, for servers without dynamic registration. */
+export interface PreRegisteredClient {
+  clientId: string
+  /** The client secret, for a confidential client; kept in the credential store, never in configuration files. */
+  clientSecret?: string | undefined
 }
 
 /** Where grants are kept; the plugin backs it with the credential store. */
@@ -102,7 +112,8 @@ export class ConnectorAuth {
       state: () => attempts.get(id)?.state ?? '',
       async clientInformation() {
         const grant = await store.read(id)
-        return grant?.redirectUrl === redirect() ? grant.client : undefined
+        if (grant === undefined) return undefined
+        return grant.preRegistered === true || grant.redirectUrl === redirect() ? grant.client : undefined
       },
       async saveClientInformation(client) {
         await store.write(id, () => ({ redirectUrl: redirect(), client }))
@@ -111,7 +122,10 @@ export class ConnectorAuth {
         return (await store.read(id))?.tokens
       },
       async saveTokens(tokens) {
-        await store.write(id, current => ({ redirectUrl: current?.redirectUrl ?? redirect(), client: current?.client, tokens }))
+        await store.write(id, current => ({
+          redirectUrl: current?.redirectUrl ?? redirect(), client: current?.client,
+          ...current?.preRegistered === true ? { preRegistered: true as const } : {}, tokens,
+        }))
         changed(id)
       },
       redirectToAuthorization(url) {
@@ -134,9 +148,25 @@ export class ConnectorAuth {
    * Start signing in to a connector.
    * @param id - the connector id.
    * @param serverUrl - the connector's MCP address.
+   * @param client - a client the person registered with the server, used instead of dynamic registration. A
+   *   different client than the stored one drops the stored tokens.
    * @returns the link the person opens to approve access, or nothing when stored tokens already work.
    */
-  async begin(id: string, serverUrl: string): Promise<{ authorizeUrl?: string }> {
+  async begin(id: string, serverUrl: string, client?: PreRegisteredClient): Promise<{ authorizeUrl?: string }> {
+    if (client !== undefined) {
+      const clientId = client.clientId.trim()
+      if (clientId === '') throw new Error('a pre-registered client needs its client id')
+      const secret = client.clientSecret?.trim()
+      const information: OAuthClientInformationMixed = { client_id: clientId, ...secret === undefined || secret === '' ? {} : { client_secret: secret } }
+      const redirect = this.redirectUrl()
+      if (redirect === undefined) throw new Error('signing in needs the Web UI, which is not running')
+      await this.store.write(id, (current) => {
+        const same = current?.preRegistered === true && current.client?.client_id === information.client_id
+          && (current.client as { client_secret?: string }).client_secret === information.client_secret
+        const kept = same && current.tokens !== undefined ? { tokens: current.tokens } : {}
+        return { redirectUrl: redirect, client: information, preRegistered: true, ...kept }
+      })
+    }
     const attempt: Attempt = { state: randomBytes(24).toString('base64url'), serverUrl }
     this.attempts.set(id, attempt)
     const result = await this.run(this.provider(id), { serverUrl })

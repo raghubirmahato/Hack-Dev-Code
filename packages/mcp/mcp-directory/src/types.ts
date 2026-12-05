@@ -64,6 +64,13 @@ export interface ConnectorChoice {
   url?: string | undefined
   /** The name shown for the person's own connector. */
   title?: string | undefined
+  /**
+   * A client id the person registered with the connector's authorization server, for a server that does not offer
+   * dynamic client registration. Register the callback address the Web UI shows.
+   */
+  clientId?: string | undefined
+  /** That client's secret, when it is a confidential client; kept in the credential store. */
+  clientSecret?: string | undefined
 }
 
 /** One connector as a settings page shows it. */

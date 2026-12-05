@@ -1107,7 +1107,8 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
       const url = choice.url ?? listed?.url ?? ''
       if (!URL.canParse(url) || !/^https?:$/u.test(new URL(url).protocol)) throw new Error('a connector needs an http or https address')
       const title = choice.title ?? listed?.title
-      const result = await auth.begin(choice.id, url)
+      const client = choice.clientId === undefined ? undefined : { clientId: choice.clientId, clientSecret: choice.clientSecret }
+      const result = await auth.begin(choice.id, url, client)
       const entry = { enabled: true, ...title === undefined ? {} : { title }, url }
       await patch({ connectors: { ...config.connectors.get(), [choice.id]: entry } })
       return result
