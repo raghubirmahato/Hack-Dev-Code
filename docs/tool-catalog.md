@@ -939,7 +939,7 @@ Source: [`packages/document/tool-document/src/index.ts`](../packages/document/to
 
 ### `document_render`
 
-Render document pages, slides, or worksheet areas as images you can view.
+Render PDF pages, document pages, slides, or worksheet areas as images you can view.
 
 ```json
 {

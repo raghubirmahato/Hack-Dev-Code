@@ -219,7 +219,7 @@ describe('office schema', () => {
       ['input', 'pages', 'sheet', 'range', 'dpi', 'renderer'], ['input', 'format', 'sheet'], ['input', 'format'],
     ])
     expect(schemas.map(schema => schema.parameters.required)).toEqual([['input'], ['input', 'format'], ['input', 'format']])
-    expect(schemas[0]?.description).toBe('Render document pages, slides, or worksheet areas as images you can view.')
+    expect(schemas[0]?.description).toBe('Render PDF pages, document pages, slides, or worksheet areas as images you can view.')
     expect(schemas[0]?.parameters).toMatchObject({ properties: { renderer: { type: 'string', enum: ['libreoffice', 'poppler'],
       description: 'Rendering backend; omit to use the first available for this file type. poppler renders pdf only.' } } })
     expect(schemas[1]?.parameters).toMatchObject({ properties: { format: { enum: ['pdf', 'docx', 'odt', 'txt', 'xlsx', 'ods', 'csv', 'pptx', 'odp'] } } })

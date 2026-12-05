@@ -5407,13 +5407,15 @@ export interface Config {
 ## `@hackdevcode/dsh-tool-document`
 
 - `inject`: `tools` · `fs` · `workingDirectory` · `agents`
-- `source`: [`packages/document/tool-document/src/index.ts:44`](../packages/document/tool-document/src/index.ts)
+- `source`: [`packages/document/tool-document/src/index.ts:45`](../packages/document/tool-document/src/index.ts)
 
 ```ts config-catalog
 /** Activation skills and render bounds; lower deployment attachment limits take precedence. */
 export interface Config {
   /** Skill names whose successful loading admits all three tools from the following step. */
   activationSkills: string[]
+  /** Offer `document_render` from each Agent's first step, before any activation skill loads. */
+  renderWithoutSkill: boolean
   /** Maximum images one render returns, including worksheet fragments. */
   maxImages: number
   /** Maximum pixels of each image. */

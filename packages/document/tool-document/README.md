@@ -7,7 +7,7 @@ kind: "package-reference"
 
 ## Summary
 
-After an Office skill loads, the model gains three tools. `document_render` returns document pages, slides, or worksheet areas as images for layout inspection, without temporary image files or a separate image read. `document_convert` produces a document in another format; `document_recalculate` refreshes workbook formulas. Both return a temporary file to copy to its destination with the shell. The tools do not modify inputs or write workspace files, and work in standard and PTC modes alike.
+Every agent has `document_render` from its first step, so it can look at PDF pages and Office files without loading a skill; after an Office skill loads, it also gains the other two tools. `document_render` returns document pages, slides, or worksheet areas as images for layout inspection, without temporary image files or a separate image read. `document_convert` produces a document in another format; `document_recalculate` refreshes workbook formulas. Both return a temporary file to copy to its destination with the shell. The tools do not modify inputs or write workspace files, and work in standard and PTC modes alike.
 
 ## Table of Contents
 
@@ -23,7 +23,7 @@ After an Office skill loads, the model gains three tools. `document_render` retu
 <a id="use-this-package"></a>
 ## Use this package
 
-The [Web bundle](../../bundle/web-app/README.md) and the [SDK bundle](../../bundle/sdk-app/README.md) mount this plugin with `office-kit` in Desktop, ordinary `dsh web`, and the SDK; in the Web bundle the `standard` and `ptc` agent presets include it and the `minimal` preset does not. Loading any configured [Office skill](../../skill/skill-office/README.md) activates all three tools from the next model step, whether loaded by a model `skill` call, a nested PTC call, or direct user invocation such as `/office`. Failed loads and other skills do not activate them. Calls before activation return `UNKNOWN_TOOL`.
+The [Web bundle](../../bundle/web-app/README.md) and the [SDK bundle](../../bundle/sdk-app/README.md) mount this plugin with `office-kit` in Desktop, ordinary `dsh web`, and the SDK; in the Web bundle the `standard` and `ptc` agent presets include it and the `minimal` preset does not. `document_render` is offered from each agent's first step while `renderWithoutSkill` is on (the default). Loading any configured [Office skill](../../skill/skill-office/README.md) activates all three tools from the next model step, whether loaded by a model `skill` call, a nested PTC call, or direct user invocation such as `/office`. Failed loads and other skills do not activate them. Calls to a tool the agent does not have yet return `UNKNOWN_TOOL`.
 
 Activation matches only the skill names listed in `activationSkills`, so mount [`@hackdevcode/dsh-skill-office`](../../skill/skill-office/README.md) or another provider that registers skills with those names; without one, the three tools never appear.
 
@@ -39,6 +39,7 @@ The tools read the Office kit service at each call. When Kit is missing, calls f
 | Field | Default | Meaning |
 |---|---|---|
 | `activationSkills` | `[office]` | Nonempty list of kebab-case skill names whose successful loading activates all three tools |
+| `renderWithoutSkill` | `true` | Offer `document_render` from each agent's first step, before any activation skill loads |
 | `maxImages` | `20` | Maximum images one render returns, including worksheet fragments |
 | `maxImagePixels` | `8388608` | Maximum pixels of each image |
 | `maxImageDimension` | `8192` | Maximum width and height of each image |
@@ -92,7 +93,7 @@ The three declarations are documented in the [tool catalog](../../../docs/tool-c
 
 #### Token effect
 
-No Office declarations before activation; three fixed tool schemas afterward, represented as program bindings in PTC mode. Each render adds its summary, one short label per image, and the images, bounded by the configured and attachment image limits; image tokens depend on the route's image pricing. Conversions add two lines.
+One `document_render` schema from the first step (none with `renderWithoutSkill` off); three fixed tool schemas after activation, represented as program bindings in PTC mode. Each render adds its summary, one short label per image, and the images, bounded by the configured and attachment image limits; image tokens depend on the route's image pricing. Conversions add two lines.
 
 #### KV Cache effect
 

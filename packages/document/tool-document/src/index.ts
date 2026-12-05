@@ -1,6 +1,7 @@
 /**
  * Model-facing Office tools render document pages, convert documents, and recalculate workbooks through the shared
- * `officeKit` service. Tools are added for an Agent after an Office skill loads; a missing service makes their calls fail
+ * `officeKit` service. `document_render` is offered from an Agent's first step, so PDF pages and Office files can be
+ * viewed without a skill; all three tools are added after an Office skill loads. A missing service makes their calls fail
  * as `unavailable`. Reads use the filesystem backend's read authority; each call reads
  * one source byte before the service runs, so a cached result never answers a call that cannot read the source.
  * Converted files stay in the Office kit's private output store; the model copies them into the workspace with the
@@ -44,6 +45,8 @@ export const inject = ['tools', 'fs', 'workingDirectory', 'agents']
 export interface Config {
   /** Skill names whose successful loading admits all three tools from the following step. */
   activationSkills: string[]
+  /** Offer `document_render` from each Agent's first step, before any activation skill loads. */
+  renderWithoutSkill: boolean
   /** Maximum images one render returns, including worksheet fragments. */
   maxImages: number
   /** Maximum pixels of each image. */
@@ -58,6 +61,7 @@ export interface Config {
 export const Config: z<Partial<Config>, Config> = z.object({
   activationSkills: z.array(z.string().pattern(/^[a-z0-9]+(?:-[a-z0-9]+)*$/)).min(1)
     .default(['office']),
+  renderWithoutSkill: z.boolean().default(true),
   maxImages: z.natural().min(1).max(10_000).default(20),
   maxImagePixels: z.natural().min(1).max(16_777_216).default(8_388_608),
   maxImageDimension: z.natural().min(1).max(16_777_216).default(8192),
@@ -174,15 +178,21 @@ export function apply(ctx: Context, config: Config): void {
   // Native request headers retain these declarations across resume and fork. PTC headers contain only run_code;
   // a resumed PTC agent must load an Office skill again. The header is read from the log, where a seeded or
   // malformed header may carry no schema list, as the user-questions projection also allows.
-  const restore = (agent: Agent): void => {
+  const restore = (agent: Agent): boolean => {
     const tools: unknown = agent.session.requestHeader()?.tools
-    if (Array.isArray(tools) && tools.some((tool: unknown) => typeof tool === 'object' && tool !== null
-      && 'name' in tool && typeof tool.name === 'string' && DECLARED_TOOL_NAMES.includes(tool.name))) add(agent)
+    if (!Array.isArray(tools) || !tools.some((tool: unknown) => typeof tool === 'object' && tool !== null
+      && 'name' in tool && typeof tool.name === 'string' && DECLARED_TOOL_NAMES.includes(tool.name))) return false
+    add(agent)
+    return true
   }
-  ctx.on('agent/created', ({ agent }) => { restore(agent) })
+  // Viewing a PDF needs no Office instructions, so the render tool does not wait for a skill.
+  const offerRender = (agent: Agent): void => {
+    if (!restore(agent) && config.renderWithoutSkill) tools.set(agent, ['document_render'])
+  }
+  ctx.on('agent/created', ({ agent }) => { offerRender(agent) })
   ctx.effect(() => tools.register(defineTool({
     name: 'document_render',
-    description: 'Render document pages, slides, or worksheet areas as images you can view.',
+    description: 'Render PDF pages, document pages, slides, or worksheet areas as images you can view.',
     parameters: RENDER_PARAMETERS,
     output: {
       schema: {
@@ -241,7 +251,7 @@ export function apply(ctx: Context, config: Config): void {
   // Including after registration lets a name conflict fail this plugin at load.
   ctx.tools.include(tools)
   // Agents created before this plugin loaded receive no creation event.
-  for (const agent of ctx.agents.list()) restore(agent)
+  for (const agent of ctx.agents.list()) offerRender(agent)
 }
 
 /**

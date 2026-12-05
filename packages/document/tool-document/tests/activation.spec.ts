@@ -68,6 +68,7 @@ async function harness(script: StreamChunk[][] = [], options: {
   root?: string
   skills?: string[]
   officeFirst?: boolean
+  renderWithoutSkill?: boolean
 } = {}) {
   const ctx = new Context()
   const cwd = await mkdtemp(join(tmpdir(), 'office-activation-'))
@@ -79,7 +80,11 @@ async function harness(script: StreamChunk[][] = [], options: {
   await ctx.plugin(SkillRegistry)
   for (const name of [...SKILLS, 'office-docx', 'other', 'custom-office']) ctx.skills.register({ name, source: 'runtime', description: name, content: `${name} instructions` })
   if (!options.officeFirst) await ctx.plugin(ToolSkill)
-  const fiber = await ctx.plugin(ToolDocument, options.skills === undefined ? {} : { activationSkills: options.skills })
+  // Most cases here check skill gating, so the render tool waits for a skill unless a case asks otherwise.
+  const fiber = await ctx.plugin(ToolDocument, {
+    renderWithoutSkill: options.renderWithoutSkill ?? false,
+    ...options.skills === undefined ? {} : { activationSkills: options.skills },
+  })
   if (options.officeFirst) await ctx.plugin(ToolSkill)
   const adapter = new ScriptedAdapter(script)
   ctx.llm.registerAdapter(['fixture'], adapter)
@@ -109,6 +114,23 @@ async function callable(ctx: Context, agent: Agent): Promise<string[]> {
 }
 
 describe('Office skill admission', () => {
+  it('offers document_render from the first step by default, and the rest after the skill loads', async () => {
+    const { ctx, agent, adapter } = await harness([response(), response('skill', { name: 'office' }), response()], { renderWithoutSkill: true })
+    expect(admitted(ctx, agent)).toEqual(['document_render'])
+    await turn(agent)
+    expect(names(adapter.requests[0])).toEqual(['document_render'])
+    await turn(agent)
+    expect(names(adapter.requests[2])).toEqual(NAMES)
+  })
+
+  it('offers document_render to an Agent created before the plugin loaded', async () => {
+    const { ctx, agent, fiber } = await harness([], { renderWithoutSkill: true })
+    await fiber.dispose()
+    expect(admitted(ctx, agent)).toEqual([])
+    await ctx.plugin(ToolDocument, {})
+    expect(admitted(ctx, agent)).toEqual(['document_render'])
+  })
+
   it.each(SKILLS)('admits all tools on the step after the model loads %s', async (name) => {
     const { agent, adapter } = await harness([response('skill', { name }), response()])
     await turn(agent)
@@ -217,7 +239,7 @@ describe('Office skill admission', () => {
     expect(await callable(ctx, agent)).toEqual(NAMES)
     await fiber.dispose()
     expect(await callable(ctx, agent)).toEqual([])
-    await ctx.plugin(ToolDocument)
+    await ctx.plugin(ToolDocument, { renderWithoutSkill: false })
     // A PTC header records only run_code, so the reloaded plugin cannot restore the earlier skill load.
     expect(await callable(ctx, agent)).toEqual(ptc ? [] : NAMES)
     expect(await callable(ctx, unrelated)).toEqual([])
@@ -289,7 +311,7 @@ describe('Office skill admission', () => {
     expect(agent.session.requestHeader()).toBe(header)
     // Reload the plugin so that only the retained header can restore the tools.
     await fiber.dispose()
-    await ctx.plugin(ToolDocument)
+    await ctx.plugin(ToolDocument, { renderWithoutSkill: false })
     expect(admitted(ctx, agent)).toEqual(NAMES)
   })
 
@@ -300,7 +322,7 @@ describe('Office skill admission', () => {
     expect(agent.session.requestHeader()?.tools?.map(tool => tool.name).filter(name => NAMES.includes(name))).toEqual([])
     await fiber.dispose()
     expect(admitted(ctx, agent)).toEqual([])
-    await ctx.plugin(ToolDocument)
+    await ctx.plugin(ToolDocument, { renderWithoutSkill: false })
     expect(admitted(ctx, agent)).toEqual([])
     await executeToolFixture(ctx, { name: 'skill', arguments: { name: 'office' }, agent, callId: brandString<ToolCallId>('reload'), signal })
     expect(admitted(ctx, agent)).toEqual(NAMES)
