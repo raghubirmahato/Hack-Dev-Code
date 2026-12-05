@@ -170,6 +170,41 @@ it('registers loaded tools in the calling agent\'s own scope', async () => {
   await vi.waitFor(() => { expect(server.status.registers(search)).toBe(false) })
 })
 
+it('gives a resumed agent back the tools its Session\'s last request declared, once the server offers them', async () => {
+  const ctx = await host()
+  const server = await onDemand(ctx)
+  const session = Session.create(brandString<SessionId>('resumed-loads'))
+  // The resumed Session's last native request declared one loaded tool of this server, one of another, and the loader.
+  session.append('request/header', { reason: 'initial', header: {
+    config: { provider: 'fixture', model: 'fixture' },
+    tools: [
+      { name: 'mcp__srv__search', description: '', parameters: object },
+      { name: 'mcp__other__search', description: '', parameters: object },
+      { name: 'mcp__srv__load_tools', description: '', parameters: object },
+    ],
+  } })
+  const agent = { session } as unknown as Agent
+  ctx.emit('agent/created', { agent, source: 'resume' })
+  // Before the server answers, nothing is registered; the declared tool waits for the first generation.
+  expect(ctx.tools.get('mcp__srv__search', agent)).toBeUndefined()
+  await server.sync([{ name: 'search', inputSchema: object }, { name: 'fetch', inputSchema: object }])
+  expect(ctx.tools.get('mcp__srv__search', agent)).toBeDefined()
+  expect(ctx.tools.get('mcp__srv__fetch', agent)).toBeUndefined()
+  expect(await load(ctx, agent, ['search'])).toMatchObject({ isError: false, value: 'Already loaded: mcp__srv__search.' })
+
+  // A Session that declared none of this server's tools gets nothing, and an agent created later is restored at once.
+  const plain = { session: Session.create(brandString<SessionId>('plain')) } as unknown as Agent
+  ctx.emit('agent/created', { agent: plain, source: 'new' })
+  expect(ctx.tools.get('mcp__srv__search', plain)).toBeUndefined()
+  const late = Session.create(brandString<SessionId>('late'))
+  late.append('request/header', { reason: 'initial', header: {
+    config: { provider: 'fixture', model: 'fixture' }, tools: [{ name: 'mcp__srv__fetch', description: '', parameters: object }],
+  } })
+  const lateAgent = { session: late } as unknown as Agent
+  ctx.emit('agent/created', { agent: lateAgent, source: 'resume' })
+  expect(ctx.tools.get('mcp__srv__fetch', lateAgent)).toBeDefined()
+})
+
 it('rejects a load that names no agent, no tool, or a tool the server does not offer', async () => {
   const ctx = await host()
   const server = await onDemand(ctx)

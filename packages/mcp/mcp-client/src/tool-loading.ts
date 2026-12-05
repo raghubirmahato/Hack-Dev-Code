@@ -1,7 +1,8 @@
 /**
  * On-demand tool loading for one MCP server: the server's tools stay out of the
  * tool registry, a system prompt section lists them, and the server's loader
- * tool registers the selected ones in the calling agent's own scope.
+ * tool registers the selected ones in the calling agent's own scope. A resumed or
+ * forked agent gets back the tools its Session's last native request declared.
  *
  * @module
  */
@@ -38,6 +39,8 @@ export class McpToolLoader {
   /** The published generation's tools by raw name; empty while none is published. */
   private offered: ReadonlyMap<string, ToolDefinition> = new Map()
   private readonly loads = new Map<Agent, AgentLoads>()
+  /** Public names of this server's tools an agent's recorded request header declared, until a generation offers them. */
+  private readonly declared = new Map<Agent, Set<string>>()
 
   /**
    * Define the loader and release each agent's loaded tools with the agent.
@@ -70,9 +73,13 @@ export class McpToolLoader {
     ctx.on('agent/disposed', ({ agent }) => {
       const loads = this.loads.get(agent)
       this.loads.delete(agent)
+      this.declared.delete(agent)
       // Cordis contains disposal failures, and this plugin's unload awaits a disposal still in flight.
       void loads?.scope.dispose()
     })
+    ctx.on('agent/created', ({ agent }) => { this.restore(agent) })
+    // Agents that existed before this server's plugin loaded receive no creation event.
+    for (const agent of ctx.get('agents')?.list() ?? []) this.restore(agent)
   }
 
   /** Number of tools the published generation offers. */
@@ -96,6 +103,7 @@ export class McpToolLoader {
         else this.register(loads, name, definition)
       }
     }
+    for (const agent of [...this.declared.keys()]) this.adopt(agent)
     return () => {
       unregister()
       this.offered = new Map()
@@ -131,6 +139,48 @@ export class McpToolLoader {
     return truncateWithoutSplittingSurrogatePair(line, this.descriptionMaxLength - 3) + '...'
   }
 
+  /**
+   * Read which of this server's tools the agent's Session declared in its last native request header. PTC headers
+   * record only `run_code`, so a resumed PTC agent loads its tools again.
+   */
+  private restore(agent: Agent): void {
+    const tools: unknown = agent.session.requestHeader()?.tools
+    if (!Array.isArray(tools)) return
+    // Public names keep the server's namespace as a prefix, also when a long or unusual name is shortened with a hash.
+    const prefix = `mcp__${this.serverName}__`
+    const names = new Set<string>()
+    for (const tool of tools as unknown[]) {
+      if (typeof tool !== 'object' || tool === null || !('name' in tool) || typeof tool.name !== 'string') continue
+      if (tool.name.startsWith(prefix) && tool.name !== this.name) names.add(tool.name)
+    }
+    if (names.size === 0) return
+    this.declared.set(agent, names)
+    this.adopt(agent)
+  }
+
+  /** Register an agent's declared tools that the published generation offers; nothing happens until one is published. */
+  private adopt(agent: Agent): void {
+    const wanted = this.declared.get(agent)
+    if (wanted === undefined || this.offered.size === 0) return
+    this.declared.delete(agent)
+    const loads = this.loadsOf(agent)
+    for (const [name, definition] of this.offered) {
+      if (!wanted.has(definition.name) || loads.registered.has(name)) continue
+      loads.names.add(name)
+      this.register(loads, name, definition)
+    }
+  }
+
+  /** The agent's loads, created with its own scope on first use. */
+  private loadsOf(agent: Agent): AgentLoads {
+    let loads = this.loads.get(agent)
+    if (loads === undefined) {
+      loads = { scope: createScope(this.ctx, agent), names: new Set(), registered: new Map() }
+      this.loads.set(agent, loads)
+    }
+    return loads
+  }
+
   /** Validate every requested name before registering any in the agent's own scope. */
   private load(requested: readonly string[], agent: Agent | undefined): string {
     if (agent === undefined) throw new Error(`${this.name} requires an agent`)
@@ -139,11 +189,7 @@ export class McpToolLoader {
     if (unknown.length > 0) {
       throw new Error(`MCP server ${this.serverName} does not offer ${unknown.map(name => `"${name}"`).join(', ')}; use names from its on-demand tool list`)
     }
-    let loads = this.loads.get(agent)
-    if (loads === undefined) {
-      loads = { scope: createScope(this.ctx, agent), names: new Set(), registered: new Map() }
-      this.loads.set(agent, loads)
-    }
+    const loads = this.loadsOf(agent)
     const loaded: string[] = []
     const present: string[] = []
     for (const name of new Set(requested)) {
