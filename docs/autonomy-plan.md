@@ -35,20 +35,20 @@ These items are independent, low-risk, and can go in any order.
 
 | # | Item | Where | Size |
 |---|---|---|---|
-| 1.1 | Show `whenToUse` in the skill catalog. It is parsed today but never reaches the model. | `packages/skill/tool-skill/src/index.ts:56-61,341` | S |
-| 1.2 | Describe images in parallel, at most 4 at a time, and keep `VisionDescriber.seen` across restarts. | `packages/llm/llm/src/index.ts:445` | S |
-| 1.3 | Quit inspection asks the schedule service host-wide, not only the loaded agents. | `apps/desktop-host/src/quit-inspection.ts:31` | S |
-| 1.4 | The run panel opens finished, failed and cancelled children, not only running ones. | `packages/client/ui-workflow-run/src/client/WorkflowRunPanel.tsx:196` | S |
-| 1.5 | Unloading auto-review falls back to `ask`, not to `danger-full-access`. | `packages/experimental/auto-review/src/index.ts:795` | S |
+| 1.1 | Show `whenToUse` in the skill catalog. It is parsed today but never reaches the model. Done in `af2584bdf7`: catalog entries carry the hint after the description; hint-less entries keep their old digest. | `packages/skill/tool-skill/src/index.ts:56-61,341` | S |
+| 1.2 | Describe images in parallel, at most 4 at a time, and keep `VisionDescriber.seen` across restarts. Done in `70c87946da`: four at a time; the last 512 handles are kept in `seen-images.json` beside the descriptions. | `packages/llm/llm/src/index.ts:445` | S |
+| 1.3 | Quit inspection asks the schedule service host-wide, not only the loaded agents. Done in `29f444edd6`: with the schedule service mounted, any active task counts. | `apps/desktop-host/src/quit-inspection.ts:31` | S |
+| 1.4 | The run panel opens finished, failed and cancelled children, not only running ones. Done in `62420543f0`. | `packages/client/ui-workflow-run/src/client/WorkflowRunPanel.tsx:196` | S |
+| 1.5 | Unloading auto-review falls back to `ask`, not to `danger-full-access`. Done in `739312e491`: the default preset when it asks, otherwise the asking preset with the widest sandbox. | `packages/experimental/auto-review/src/index.ts:795` | S |
 | 1.6 | MCP: after `maxAttempts`, keep probing in the background, backing off from 60 s to 15 min, and register the tools again when the server recovers. | `packages/mcp/mcp-client/src/connection.ts:263` | M |
 | 1.7 | `timeout-policy`: a configurable global default for tools that declare no `timeoutMs`, and a forced kill after a grace period. | `packages/guard/timeout-policy` | M |
 | 1.8 | Disk GC: a periodic spill sweep, plus age and size caps for attachments and checkpoints (defaults 14 days and 2 GiB, configurable). | `spill-local`, `attachment-local`, `workspace-changes` | M |
 | 1.9 | Move `mcp-manager` servers onto the core tool groups, so they survive resume and use the same `load_tools` loader. | `packages/mcp/mcp-manager/src/index.ts:641` | M |
 | 1.10 | Connector sign-in accepts a pre-registered client id and secret, reusing the support that `mcp-client` already has. | `packages/mcp/mcp-directory/src/oauth.ts` | M |
-| 1.11 | Pin installed skills to a commit SHA in a lock file. | `packages/mcp/mcp-directory/src/skills.ts:117` | S |
-| 1.12 | The site browser keeps passwords in the OS keychain instead of `--password-store=basic`. | `packages/mcp/mcp-directory/src/site-browser.ts:86` | S |
+| 1.11 | Pin installed skills to a commit SHA in a lock file. Done in `8bebb2095f`: `skills-lock.json` records the repository, path and commit of each directory install. Installing a chosen commit is not offered yet. | `packages/mcp/mcp-directory/src/skills.ts:117` | S |
+| 1.12 | The site browser keeps passwords in the OS keychain instead of `--password-store=basic`. Needs a decision. Windows is unaffected: Chrome always protects cookies with DPAPI, and both flags are ignored there. On macOS the real keychain shows a prompt that blocks unattended agents; on Linux the store Chrome picks depends on the desktop session, so a browser signed in from the desktop could not read its cookies when an agent starts it over SSH or headless. | `packages/mcp/mcp-directory/src/site-browser.ts:86` | S |
 | 1.13 | OCR keeps word boxes and gives the model coordinates, in both the CUA OCR and the vision-bridge OCR. | `computer-use-cua-driver-native/src/displays.ts:784,842`, `llm-vision-bridge/src/ocr.ts:92` | M |
-| 1.14 | `document_render` works for PDFs without loading `skill(office)`. | `packages/document/tool-document/src/index.ts:59` | S |
+| 1.14 | `document_render` works for PDFs without loading `skill(office)`. Done in `7a21f1288b`: `document_render` is offered from the first step (`renderWithoutSkill`, on by default). | `packages/document/tool-document/src/index.ts:59` | S |
 | 1.15 | `compare_images` at a configurable resolution, with a diff image. | `packages/llm/llm-vision-bridge/src/analysis.ts:92` | M |
 | 1.16 | A tray icon on Linux (AppIndicator). | `apps/desktop/src/main.ts:1349` | M |
 

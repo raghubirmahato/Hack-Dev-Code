@@ -54,6 +54,12 @@ Keep these on every port. Each group lists the commits to read when a port confl
 | Permissions | Full autonomy is the default (`danger-full-access`). | `02344bc460` |
 | Web fetch | Can be configured to refuse private addresses. | `2cb4db09aa` |
 | UI | Violet accent, black dark mode, a new boot intro, no DeepSeek account sign-in, and Plugins and Automations moved into Settings. | `d7cf59a2ab`, `38d309bcfd`, `02779eb7ea` |
+| Skills | The session skill catalog shows each skill's `whenToUse` hint. Directory-installed skills record their commit in `skills-lock.json`. | `af2584bdf7`, `8bebb2095f` |
+| Vision bridge and LLM | Up to four images are described at once, and shown image handles survive a restart. | `70c87946da` |
+| Workflow runs and schedules | Finished workflow members open from the run panel. The desktop quit prompt counts every active scheduled task. | `62420543f0`, `29f444edd6` |
+| Auto review | Unloading moves Auto sessions to an asking preset instead of Full access. | `739312e491` |
+| Documents | `document_render` is offered from the first step, without the Office skill. | `7a21f1288b` |
+| Gates | `verify-empty-catch` no longer requires the removed `website/` folder. | `7eafed6203` |
 | Tests | Longer timeouts for git-heavy and process-spawning tests on slower Linux machines, and fixes for Windows-only failures. | `296e076211`, `ef9f038859`, `032b16524f` |
 
 Not ported from upstream on purpose: Chinese-service integrations, such as China-only account and search adapters.
