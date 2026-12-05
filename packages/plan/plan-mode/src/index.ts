@@ -41,6 +41,9 @@ import type {} from '@hackdevcode/dsh-session-projection'
 import type { ProjectionDefinition, ProjectionHandle } from '@hackdevcode/dsh-session-projection'
 import type { PlanProjection, PlanUnitState } from './types.ts'
 import { PlanModeError } from './error.ts'
+import type {} from '@hackdevcode/dsh-agent-team'
+import { createPlanTasks, planSections, RUN_AS_TEAM_LABEL, runnableAsTeam, teamRunText } from './team-plan.ts'
+import type { PlannedTask } from './team-plan.ts'
 declare module '@hackdevcode/dsh-llm' {
   interface MessageSourceMap {
     'plan-mode': { kind: 'plan-mode' } & ContextFormed
@@ -321,13 +324,27 @@ export class PlanModeController extends Service {
           additionalProperties: false,
           properties: {
             approved: { type: 'boolean', required: true },
+            tasks: {
+              type: 'array',
+              items: {
+                type: 'object',
+                additionalProperties: false,
+                properties: {
+                  id: { type: 'string', required: true },
+                  subject: { type: 'string', required: true },
+                  blockedBy: { type: 'array', required: true, items: { type: 'string' } },
+                },
+              },
+            },
           },
         },
-        render: (_args, { approved }) => [{
+        render: (_args, { approved, tasks }) => [{
           type: 'text',
-          text: approved
-            ? 'Plan approved — plan mode exited; carry out the plan starting with your next step.'
-            : 'The user dismissed the plan review to reply in their own words; plan mode remains active.',
+          text: tasks !== undefined
+            ? teamRunText(tasks)
+            : approved
+              ? 'Plan approved — plan mode exited; carry out the plan starting with your next step.'
+              : 'The user dismissed the plan review to reply in their own words; plan mode remains active.',
         }],
       },
       execute: async (args, exec) => {
@@ -348,6 +365,10 @@ export class PlanModeController extends Service {
             'no user-questions channel is available to review the plan; ask the user to switch the session mode instead',
           )
         }
+        // A plan with several sections can also be carried out by a team when the Team service is mounted.
+        const team = ctx.get('agentTeams')
+        const sections = planSections(args.plan)
+        const offerTeam = team !== undefined && runnableAsTeam(sections)
         let answer: AskUserQuestionAnswer
         try {
           answer = await interaction.ask({
@@ -358,12 +379,15 @@ export class PlanModeController extends Service {
               detail: args.plan,
               options: [
                 { label: APPROVE_LABEL, description: 'Leave plan mode; the plan is carried out from the next step.' },
+                ...offerTeam
+                  ? [{ label: RUN_AS_TEAM_LABEL, description: `Leave plan mode; the plan's ${String(sections.length)} sections become Team tasks that teammates carry out in parallel.` }]
+                  : [],
                 { label: KEEP_PLANNING_LABEL, description: 'Stay in plan mode; feedback goes back to the model.' },
               ],
               // Presentation only: a capable UI renders the plan as a review
               // decision instead of a generic question, and answers with one of
               // the labels above either way.
-              intent: { kind: 'plan-review', approve: APPROVE_LABEL, callId: exec.callId },
+              intent: { kind: 'plan-review', approve: APPROVE_LABEL, ...offerTeam ? { team: RUN_AS_TEAM_LABEL } : {}, callId: exec.callId },
             }],
             agent,
             signal: exec.signal,
@@ -389,7 +413,8 @@ export class PlanModeController extends Service {
         }
         const reviewItems = answer.answers.filter(entry => entry.id === REVIEW_ID)
         const item = reviewItems.length === 1 ? reviewItems[0] : undefined
-        if (item?.selected.length !== 1 || item.selected[0] !== APPROVE_LABEL || item.custom !== undefined) {
+        const runAsTeam = offerTeam && item?.selected.length === 1 && item.selected[0] === RUN_AS_TEAM_LABEL && item.custom === undefined
+        if (!runAsTeam && (item?.selected.length !== 1 || item.selected[0] !== APPROVE_LABEL || item.custom !== undefined)) {
           const feedback = item?.custom ?? ''
           throw new PlanModeError(feedback === ''
             ? 'The user chose to keep planning; revise the plan and present it again.'
@@ -398,9 +423,25 @@ export class PlanModeController extends Service {
         // Keep plan guidance for the rest of this assistant tool batch. The
         // silent selection is appended at the next accepted in-turn pre-step,
         // before its request assembly.
+        let tasks: PlannedTask[] | undefined
+        if (runAsTeam) {
+          // Create the tasks before leaving plan mode: if Team refuses, the user is told and the plan stays under review.
+          try {
+            tasks = await createPlanTasks(team, agent, sections, exec.signal)
+          } catch (cause: unknown) {
+            exec.signal.throwIfAborted()
+            throw new PlanModeError(`the plan could not be set up as a team (${cause instanceof Error ? cause.message : String(cause)}); `
+              + 'present it again, or ask the user to approve it to carry out yourself', 'PLAN_TEAM_FAILED', { cause })
+          }
+        }
         this.pendingIntents.set(agent.session, { active: false, narrate: false })
         this.offerExit(agent)
-        return { approved: true }
+        return tasks === undefined
+          ? { approved: true }
+          : {
+            approved: true,
+            tasks: tasks.map(task => ({ id: String(task.id), subject: task.subject, blockedBy: task.blockedBy.map(String) })),
+          }
       },
       presentCall: args => ({
         card: 'generic',

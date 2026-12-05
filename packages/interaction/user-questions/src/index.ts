@@ -326,14 +326,14 @@ export class UserQuestionService extends TypertRemoteService {
       if (intent === undefined) continue
       const labels = intent.kind === 'approval'
         ? [intent.approve, intent.reject, ...intent.always === undefined ? [] : [intent.always]]
-        : [intent.approve]
+        : [intent.approve, ...intent.team === undefined ? [] : [intent.team]]
       const options = question.options ?? []
       const unoffered = labels.find(label => !options.some(option => option.label === label))
       if (unoffered !== undefined) {
         if (intent.kind === 'plan-review') {
           throw new UserQuestionError(
-            `question ${question.id} declares intent ${intent.kind} whose approve label `
-            + `${JSON.stringify(intent.approve)} names none of its options`,
+            `question ${question.id} declares intent ${intent.kind} whose ${unoffered === intent.approve ? 'approve' : 'team'} label `
+            + `${JSON.stringify(unoffered)} names none of its options`,
             'BAD_INTENT')
         }
         throw new UserQuestionError(`question ${question.id} declares intent ${intent.kind} whose action label `

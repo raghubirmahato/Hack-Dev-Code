@@ -9,6 +9,9 @@
   ],
   "references": [
     {
+      "path": "../../team/agent-team"
+    },
+    {
       "path": "../../../vendor/cosmokit"
     },
     {

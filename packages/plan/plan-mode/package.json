@@ -41,6 +41,7 @@
   ],
   "license": "MIT",
   "peerDependencies": {
+    "@hackdevcode/dsh-agent-team": "workspace:*",
     "@hackdevcode/dsh-agent": "workspace:*",
     "@hackdevcode/dsh-commands": "workspace:*",
     "@hackdevcode/dsh-error": "workspace:*",
@@ -62,6 +63,7 @@
     "zod": "4.6.6"
   },
   "devDependencies": {
+    "@hackdevcode/dsh-agent-team": "workspace:*",
     "@hackdevcode/dsh-agent": "workspace:*",
     "@hackdevcode/dsh-agent-loop": "workspace:*",
     "@hackdevcode/dsh-ptc-runtime": "workspace:*",

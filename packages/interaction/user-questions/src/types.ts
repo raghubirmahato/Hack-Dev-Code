@@ -30,6 +30,12 @@ export type AskUserQuestionIntent = {
    * An `approve` naming no option of its own question is rejected at `ask()`.
    */
   approve: string
+  /**
+   * The option label that approves the plan to be carried out by a team: its sections become shared tasks that
+   * teammates work on in parallel. Absent when the asker cannot run a plan as a team. Like `approve`, it must name one
+   * of the question's options.
+   */
+  team?: string
   /** Logged tool invocation whose arguments contain the reviewed plan. */
   callId?: ToolCallId
 } | {

@@ -58,6 +58,8 @@ You can attach images and generic files to a `/plan` message, and they are inclu
 
 When the agent has a finished plan, it calls `exit_plan_mode` with the plan written as markdown and starting with a heading. You review that exact plan and choose `Approve` to leave plan mode, or `Keep planning` to send the agent back with feedback.
 
+When the Team service (`dsh-agent-team`) is mounted and the plan has 2 to 24 `##` sections, the review also offers `Run as team`. Each `##` section becomes one shared Team task, in plan order; a `Depends on:` (or `Blocked by:`, `After:`) line in a section names the earlier sections it waits for, by number (`1`, `#2`, `step 3`) or by heading. Choosing it turns Team mode on, creates the tasks with those blockers, and leaves plan mode; the tool result lists the tasks and tells the agent to start one subagent per ready task in the same step, so independent steps run in parallel, and to start a blocked task only after its blockers complete. If the Team service refuses, the call fails with `PlanModeError` `PLAN_TEAM_FAILED` and plan mode stays on; tasks created before the refusal stay on the board.
+
 Choosing `Keep planning` (optionally with free-text feedback) sends the agent back to revise the plan; closing the review to type a message instead ends the agent's turn, and your next message starts the next request. If no interactive review is available, `exit_plan_mode` cannot run and you can still leave plan mode with `/plan off`.
 
 ### Observing plan state
@@ -102,6 +104,7 @@ The unit turns logged `/plan` command runs into a candidate target, commits the 
 |---|---|
 | [`src/index.ts`](src/index.ts) | Plugin entry: `Config` schema, the `ctx.planMode` service, `plan:policy` section, `/plan` command, `exit_plan_mode` tool |
 | [`src/types.ts`](src/types.ts) | The `plan` projection-key declaration and `PlanProjection` wire value |
+| [`src/team-plan.ts`](src/team-plan.ts) | `Run as team`: plan sections, their dependencies, and the Team tasks made from them |
 | [`src/error.ts`](src/error.ts) | `PlanModeError` and its closed code union |
 | [`src/client.ts`](src/client.ts) | Client-namespace re-export of the types outlet |
 
@@ -165,11 +168,11 @@ User content and switch notices append after the existing conversation prefix. M
 
 #### What the model sees
 
-The [`exit_plan_mode` schema](../../../docs/tool-catalog.md#hackdevcodedsh-plan-mode) is offered from the first plan-mode entry in a Session; earlier calls return `UNKNOWN_TOOL`, calls after leaving plan mode fail as unavailable outside plan mode, and an approved in-mode review returns the canonical `{ approved: true }` value and renders the existing confirmation text. Rejection remains a failed call carrying review feedback. A dismissed review returns `{ approved: false }`, renders a note that the user will reply, and concludes the turn without another model request.
+The [`exit_plan_mode` schema](../../../docs/tool-catalog.md#hackdevcodedsh-plan-mode) is offered from the first plan-mode entry in a Session; earlier calls return `UNKNOWN_TOOL`, calls after leaving plan mode fail as unavailable outside plan mode, and an approved in-mode review returns the canonical `{ approved: true }` value and renders the existing confirmation text. `Run as team` returns `{ approved: true, tasks }` with each task's id, subject and blockers, and renders the task list with the instruction to start one subagent per ready task in parallel. Rejection remains a failed call carrying review feedback. A dismissed review returns `{ approved: false }`, renders a note that the user will reply, and concludes the turn without another model request.
 
 #### Token effect
 
-The schema is paid from the first entry on, as a direct schema under a native root or an SDK binding under a PTC root, and each plan argument and review result remains in conversation history.
+The schema is paid from the first entry on (the optional `tasks` output adds a few lines to the PTC binding), as a direct schema under a native root or an SDK binding under a PTC root, and each plan argument and review result remains in conversation history.
 
 #### KV Cache effect
 

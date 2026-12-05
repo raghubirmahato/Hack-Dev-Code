@@ -184,7 +184,7 @@ function expectPlanPtcSdkBindings(sdk: string): void {
   expect(sdk).toContain('read: Record<string, JsonValue>;')
   expect(sdk).toContain('write: Record<string, JsonValue>;')
   expect(sdk).toContain('interface ToolOutputMap {')
-  expect(sdk).toContain('exit_plan_mode: {\n    approved: boolean;\n  };')
+  expect(sdk).toContain('exit_plan_mode: {\n    approved: boolean;\n    tasks?: {\n      id: string;\n      subject: string;\n      blockedBy: string[];\n    }[];\n  };')
   expect(sdk).toContain('[K in ToolName]: (args: ToolArgsMap[K]) => Promise<ToolOutputMap[K]>;')
 }
 
@@ -1182,6 +1182,70 @@ describe('exit_plan_mode', () => {
     // The named label is one this same question offers, so a UI honouring the
     // intent answers a choice this tool accepts.
     expect(question?.options?.map(option => option.label)).toContain(question?.intent?.approve)
+  })
+
+  describe('run as team', () => {
+    const TEAM_PLAN = '# Exports\n\n## 1. Schema\nwrite it\n## 2. Writer\nbuild it\n## 3. Command\nDepends on: 1, 2'
+    function fakeTeam(fail = false) {
+      let next = 0
+      const team = {
+        isEnabled: vi.fn(() => false),
+        setEnabled: vi.fn(() => Promise.resolve()),
+        createTask: vi.fn((_agent: Agent, request: { subject: string }) => fail
+          ? Promise.reject(new Error('board is full'))
+          : Promise.resolve({ id: `task-${String(++next)}`, subject: request.subject })),
+      }
+      return team
+    }
+
+    it('offers the team option only with the Team service and a plan of two or more sections', async () => {
+      const { ctx, agent, asked } = await setupWithReview({ selected: ['Approve'] })
+      await callExit(ctx, agent, TEAM_PLAN)
+      expect(asked[0]?.questions[0]?.options?.map(option => option.label)).toEqual(['Approve', 'Keep planning'])
+
+      const single = await setupWithReview({ selected: ['Approve'] })
+      single.ctx.provide('agentTeams')
+      single.ctx.set('agentTeams', fakeTeam() as never)
+      await callExit(single.ctx, single.agent, '# One step\n\n## Only\nbody')
+      expect(single.asked[0]?.questions[0]?.options?.map(option => option.label)).toEqual(['Approve', 'Keep planning'])
+
+      const teamed = await setupWithReview({ selected: ['Approve'] })
+      teamed.ctx.provide('agentTeams')
+      teamed.ctx.set('agentTeams', fakeTeam() as never)
+      await callExit(teamed.ctx, teamed.agent, TEAM_PLAN)
+      const question = teamed.asked[0]?.questions[0]
+      expect(question?.options?.map(option => option.label)).toEqual(['Approve', 'Run as team', 'Keep planning'])
+      expect(question?.intent).toMatchObject({ kind: 'plan-review', approve: 'Approve', team: 'Run as team' })
+    })
+
+    it('creates one task per section with its blockers, exits plan mode, and tells the lead to start the ready ones', async () => {
+      const { ctx, agent } = await setupWithReview({ selected: ['Run as team'] })
+      const team = fakeTeam()
+      ctx.provide('agentTeams')
+      ctx.set('agentTeams', team as never)
+      const result = await callExit(ctx, agent, TEAM_PLAN)
+      expect(result.isError).toBe(false)
+      expect(team.setEnabled).toHaveBeenCalledWith(agent, true, expect.anything())
+      expect(team.createTask.mock.calls.map(call => call[1])).toEqual([
+        { subject: '1. Schema', description: 'write it' },
+        { subject: '2. Writer', description: 'build it' },
+        { subject: '3. Command', description: '3. Command', blockedBy: ['task-1', 'task-2'] },
+      ])
+      const text = result.content.map(block => block.type === 'text' ? block.text : '').join('')
+      expect(text).toContain('Plan approved to run as a team')
+      expect(text).toContain('in parallel (task-1, task-2)')
+      expect(ctx.planMode.get(agent)).toMatchObject({ pending: false })
+    })
+
+    it('keeps the plan under review when the Team service refuses', async () => {
+      const { ctx, agent } = await setupWithReview({ selected: ['Run as team'] })
+      ctx.provide('agentTeams')
+      ctx.set('agentTeams', fakeTeam(true) as never)
+      const result = await callExit(ctx, agent, TEAM_PLAN)
+      expect(result.isError).toBe(true)
+      expect(result.error?.info).toEqual({ name: 'PlanModeError', code: 'PLAN_TEAM_FAILED' })
+      expect(ctx.planMode.get(agent)).toEqual({ active: true })
+    })
   })
 
   it('reads a dismissed review as the user taking the turn back: a turn-concluding success, not a failure', async () => {

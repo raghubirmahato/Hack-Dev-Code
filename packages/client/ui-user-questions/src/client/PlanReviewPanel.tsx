@@ -54,6 +54,8 @@ export function PlanReviewPanel({ pending, review, t, renderSlot }: PlanReviewPa
     return { title, description: description === title ? '' : description }
   }, [review.plan])
 
+  const team = review.team
+
   return (
     <div className={css.frame} data-plan-review-key={pending.key}>
       <section className={css.card} aria-label={review.question} aria-busy={busy}>
@@ -77,6 +79,14 @@ export function PlanReviewPanel({ pending, review, t, renderSlot }: PlanReviewPa
             >
               {t('plan.discuss')}
             </Button>
+            {team !== undefined && (
+              <Button
+                variant="outline" {...tooltip(team.description)}
+                disabled={busy} onClick={() => { decide(team.label) }}
+              >
+                {t('plan.runAsTeam')}
+              </Button>
+            )}
             <Button
               variant="primary" {...tooltip(review.approve.description)}
               disabled={busy} onClick={() => { decide(review.approve.label) }}

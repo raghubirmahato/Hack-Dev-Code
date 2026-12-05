@@ -325,6 +325,26 @@ describe('UserQuestionService', () => {
     expect(p.ask).not.toHaveBeenCalled()
   })
 
+  it('checks a plan-review team label against the offered options too', async () => {
+    const ctx = new Context()
+    await ctx.plugin(UserQuestionService)
+    const p = { ask: vi.fn(async () => ({ answers: [{ id: 'plan-review', selected: ['Run as team'] }] })) }
+    registerAnswerer(ctx, p)
+    const question = { id: 'plan-review', question: 'Approve?', detail: '# Plan', options: [{ label: 'Approve' }, { label: 'Keep planning' }] }
+    await expect(ctx.userQuestions.ask({
+      questions: [{ ...question, intent: { kind: 'plan-review', approve: 'Approve', team: 'Run as team' } }],
+    })).rejects.toMatchObject({ name: 'UserQuestionError', code: 'BAD_INTENT',
+      message: 'question plan-review declares intent plan-review whose team label "Run as team" names none of its options' })
+    expect(p.ask).not.toHaveBeenCalled()
+    const answer = await ctx.userQuestions.ask({
+      questions: [{
+        ...question, options: [...question.options, { label: 'Run as team' }],
+        intent: { kind: 'plan-review', approve: 'Approve', team: 'Run as team' },
+      }],
+    })
+    expect(answer.answers).toEqual([{ id: 'plan-review', selected: ['Run as team'] }])
+  })
+
   it('rejects a plan-review intent on a question carrying no plan to review', async () => {
     const ctx = new Context()
     await ctx.plugin(UserQuestionService)

@@ -164,6 +164,20 @@ const questions = (): QuestionWait['questions'] => [{
   intent: { kind: 'plan-review', approve: 'Approve' },
 }]
 
+/** The plan-mode request shape with an optional third team-execution option. */
+const teamQuestions = (): QuestionWait['questions'] => [{
+  id: 'plan-review',
+  header: 'Plan review',
+  question: 'Approve this plan and leave plan mode?',
+  detail: PLAN,
+  options: [
+    { label: 'Approve', description: 'Leave plan mode; the plan is carried out from the next step.' },
+    { label: 'Approve and run as team', description: 'Turn each plan section into shared team tasks worked on in parallel.' },
+    { label: 'Keep planning', description: 'Stay in plan mode; feedback goes back to the model.' },
+  ],
+  intent: { kind: 'plan-review', approve: 'Approve', team: 'Approve and run as team' },
+}]
+
 /** Pending waterfall fixture with observable Client response methods. */
 function wait(items: QuestionWait['questions'] = questions()) {
   const carrier = new PendingQuestion(SID, items)
@@ -205,6 +219,28 @@ describe('planReviewOf', () => {
     expect(review === undefined ? true : 'decline' in review).toBe(false)
   })
 
+  it('narrows a 3-option plan-review request when intent.team names the extra option', () => {
+    expect(planReviewOf(teamQuestions())).toEqual({
+      id: 'plan-review',
+      question: 'Approve this plan and leave plan mode?',
+      plan: PLAN,
+      approve: { label: 'Approve', description: 'Leave plan mode; the plan is carried out from the next step.' },
+      team: { label: 'Approve and run as team', description: 'Turn each plan section into shared team tasks worked on in parallel.' },
+      decline: { label: 'Keep planning', description: 'Stay in plan mode; feedback goes back to the model.' },
+    })
+  })
+
+  it('allows approve + team without a decline option', () => {
+    const [question] = teamQuestions()
+    const review = planReviewOf([{
+      ...question as object,
+      options: [{ label: 'Approve' }, { label: 'Approve and run as team' }],
+    } as never])
+    expect(review?.approve).toEqual({ label: 'Approve' })
+    expect(review?.team).toEqual({ label: 'Approve and run as team' })
+    expect(review === undefined ? true : 'decline' in review).toBe(false)
+  })
+
   it.each([
     ['a batch of more than one question', () => [...questions(), ...questions()]],
     ['no intent at all', () => [{ ...questions()[0] as object, intent: undefined }]],
@@ -213,11 +249,28 @@ describe('planReviewOf', () => {
       ...questions()[0] as object, intent: { kind: 'plan-review', approve: 'Ship it' },
     }]],
     ['an intent with no options at all', () => [{ ...questions()[0] as object, options: undefined }]],
-    // Two buttons cannot send a third label or a combination, and the generic
-    // flow can: an intent never costs the user a reachable answer.
+    // Without intent.team, a third option cannot be answered from the card;
+    // the generic flow keeps every choice reachable.
     ['a third option the card could not offer', () => [{
       ...questions()[0] as object,
       options: [{ label: 'Approve' }, { label: 'Keep planning' }, { label: 'Start over' }],
+    }]],
+    ['a fourth option even when intent.team is set', () => [{
+      ...teamQuestions()[0] as object,
+      options: [
+        { label: 'Approve' },
+        { label: 'Approve and run as team' },
+        { label: 'Keep planning' },
+        { label: 'Start over' },
+      ],
+    }]],
+    ['an intent whose team names no option', () => [{
+      ...questions()[0] as object,
+      intent: { kind: 'plan-review', approve: 'Approve', team: 'Run as team' },
+    }]],
+    ['an intent whose team duplicates approve', () => [{
+      ...questions()[0] as object,
+      intent: { kind: 'plan-review', approve: 'Approve', team: 'Approve' },
     }]],
     ['a multi-select decision', () => [{ ...questions()[0] as object, multiSelect: true }]],
   ])('declines %s, leaving the request to the generic flow', (_case, build) => {
@@ -257,6 +310,7 @@ describe('PlanReviewPanel', () => {
     expect(screen.getByRole('heading', { name: 'Ship the picker' })).toBeTruthy()
     expect(screen.getByText('read the store')).toBeTruthy()
     expect(screen.getAllByRole('button')).toHaveLength(2)
+    expect(screen.queryByRole('button', { name: en['plan.runAsTeam'] })).toBeNull()
     expect(screen.queryByText('render the rows')).toBeNull()
     expect(document.querySelector('[data-plan-review-scroll]')).toBeNull()
     // The question text stays as the card's accessible name rather than a title
@@ -384,6 +438,44 @@ describe('PlanReviewPanel', () => {
 
     fireEvent.click(screen.getByRole('button', { name: en['plan.discuss'] }))
     expect(await screen.findByText('socket gone')).toBeTruthy()
+  })
+
+  it('shows Run as team between Request changes and Approve only with a team option, and answers with its label', () => {
+    const { carrier, answer } = wait(teamQuestions())
+    render(<QuestionComposer matched={carrier} {...kit} />)
+
+    const buttons = screen.getAllByRole('button')
+    expect(buttons.map(button => button.textContent)).toEqual([
+      en['plan.discuss'],
+      en['plan.runAsTeam'],
+      en['plan.approve'],
+    ])
+    const teamButton = screen.getByRole('button', { name: en['plan.runAsTeam'] })
+    expect(teamButton.getAttribute('title')).toBe('Turn each plan section into shared team tasks worked on in parallel.')
+
+    fireEvent.click(teamButton)
+    expect(answer).toHaveBeenCalledWith(decision('Approve and run as team'))
+    expect(document.querySelector('[data-plan-review-key] [data-state="ongoing"]')).not.toBeNull()
+    expect(teamButton.hasAttribute('disabled')).toBe(true)
+    expect(screen.getByRole('button', { name: en['plan.discuss'] }).hasAttribute('disabled')).toBe(true)
+    expect(screen.getByRole('button', { name: en['plan.approve'] }).hasAttribute('disabled')).toBe(true)
+  })
+
+  it('falls back to the generic question composer for a 3-option plan review without intent.team', () => {
+    const [base] = questions()
+    const { carrier } = wait([{
+      ...base as object,
+      options: [{ label: 'Approve' }, { label: 'Keep planning' }, { label: 'Start over' }],
+    } as never])
+    const cardKit: Omit<QuestionComposerProps, 'matched'> = {
+      ...kit,
+      useQuestionCard: () => carrier.snapshot(),
+    }
+    render(<QuestionComposer matched={carrier} {...cardKit} />)
+
+    expect(document.querySelector('[data-plan-review-key]')).toBeNull()
+    expect(screen.queryByRole('button', { name: en['plan.runAsTeam'] })).toBeNull()
+    expect(screen.getAllByRole('radio')).toHaveLength(3)
   })
 
   it('carries the same decision surface in English', () => {

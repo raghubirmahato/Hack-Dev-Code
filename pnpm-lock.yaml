@@ -16889,6 +16889,9 @@ importers:
       '@hackdevcode/dsh-agent-preset-registry':
         specifier: workspace:*
         version: link:../../preset/agent-preset-registry
+      '@hackdevcode/dsh-agent-team':
+        specifier: workspace:*
+        version: link:../../team/agent-team
       '@hackdevcode/dsh-commands':
         specifier: workspace:*
         version: link:../../interaction/commands

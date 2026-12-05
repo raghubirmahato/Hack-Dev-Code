@@ -34,6 +34,7 @@ export const en = {
   'action.next': 'Next',
   'plan.header': 'Plan review',
   'plan.approve': 'Approve',
+  'plan.runAsTeam': 'Run as team',
   'plan.decline': 'Refuse',
   'plan.discuss': 'Request changes',
 } satisfies Record<string, string>

@@ -47,7 +47,7 @@ function settlePendingComposer(settle: () => void, failureMessage: string): Prom
 /**
  * A request narrowed to the `plan-review` presentation intent: everything the
  * decision card renders and answers with, so the panel never re-reads the
- * request fields. `approve` and `decline` are the asker's own options — an
+ * request fields. `approve`, `team`, and `decline` are the asker's own options — an
  * answer must carry one of those labels verbatim — and `plan` is the markdown
  * body under review.
  */
@@ -62,6 +62,8 @@ export interface PlanReview {
   callId?: ToolCallId
   /** The option that approves the plan. */
   approve: QuestionOption
+  /** Optional option that approves the plan to run as a team with parallel shared tasks. */
+  team?: QuestionOption
   /** The option that declines it; absent when the asker offered no other option. */
   decline?: QuestionOption
 }
@@ -70,10 +72,11 @@ export interface PlanReview {
  * Narrow a request to a renderable plan review, or return undefined to leave it
  * to the generic question flow.
  *
- * The card offers approval and a return to the composer for change requests.
- * It accepts one question carrying the plan as detail and the named approve
- * option, with at most one alternative and no multi-select. Larger choices
- * remain in the generic question flow.
+ * The card offers approval, an optional team-execution approval when `intent.team`
+ * names it, and a return to the composer for change requests. It accepts one
+ * question carrying the plan as detail and the named approve option, with at most
+ * one declining alternative (plus the named team option when present) and no
+ * multi-select. Larger or unrecognized option sets remain in the generic question flow.
  *
  * @param questions - the request's whole question batch.
  * @returns The narrowed review, or undefined when the generic flow owns it.
@@ -86,16 +89,24 @@ export function planReviewOf(questions: readonly QuestionItem[]): PlanReview | u
   if (intent?.kind !== 'plan-review' || question.detail === undefined) return undefined
   if (question.multiSelect === true) return undefined
   const options = question.options ?? []
-  if (options.length > 2) return undefined
+  const maxOptions = intent.team === undefined ? 2 : 3
+  if (options.length > maxOptions) return undefined
   const approve = options.find(option => option.label === intent.approve)
   if (approve === undefined) return undefined
-  const decline = options.find(option => option.label !== intent.approve)
+  let team: QuestionOption | undefined
+  if (intent.team !== undefined) {
+    if (intent.team === intent.approve) return undefined
+    team = options.find(option => option.label === intent.team)
+    if (team === undefined) return undefined
+  }
+  const decline = options.find(option => option.label !== intent.approve && option.label !== intent.team)
   return {
     id: question.id,
     question: question.question,
     plan: question.detail,
     ...(intent.callId === undefined ? {} : { callId: intent.callId }),
     approve,
+    ...(team === undefined ? {} : { team }),
     ...(decline === undefined ? {} : { decline }),
   }
 }
