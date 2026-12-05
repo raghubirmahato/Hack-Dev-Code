@@ -65,6 +65,7 @@ Keep these on every port. Each group lists the commits to read when a port confl
 | Attachments, checkpoints and session logs | Opt-in cleanup of attachments no Session names and of the checkpoints of deleted Sessions; `readSessionLogText` reads a whole compressed log. | `a7220fd76b` |
 | MCP directory and client | Connector sign-in accepts a pre-registered client, with fields on the Customize page. A resumed agent gets back its on-demand MCP tools. | `45e0debcfc`, `90d9273299`, `7d40d5dbcf` |
 | OCR | Computer-use and vision-bridge OCR keep word boxes and give centre points. | `3003372489` |
+| LSP | Providers can report a file's diagnostics, `tool-lsp` appends them to edit results, `lsp-stdio` can mount detected servers, and the Web bundle mounts LSP. | `6b21868d48`, `9b884cf2cf` |
 | Gates | `verify-empty-catch` no longer requires the removed `website/` folder. | `7eafed6203` |
 | Tests | Longer timeouts for git-heavy and process-spawning tests on slower Linux machines, and fixes for Windows-only failures. | `296e076211`, `ef9f038859`, `032b16524f` |
 
