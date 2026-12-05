@@ -8,7 +8,8 @@
         - id: optional-session-query-sqlite
           name: '@hackdevcode/dsh-session-query-sqlite'
           config:
-            path: ':memory:'
+            # On disk, so the index survives a restart; one process owns it and another searches in memory.
+            path: !!js dshHomePath('session-index.sqlite')
             openAt: first-search
         - id: optional-tool-session-query
           name: '@hackdevcode/dsh-tool-session-query'

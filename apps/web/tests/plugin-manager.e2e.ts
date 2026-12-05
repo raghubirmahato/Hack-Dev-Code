@@ -867,7 +867,7 @@ describe('web e2e: plugin manager', () => {
       .toMatchObject({ enabled: false, optional: true, availability: 'installation', ...cuaSupported ? {} : { listedByDefault: false } })
     expect(await panel.locator('[data-plugin-group="more"] [data-plugin-package="@hackdevcode/dsh-cua-bundle"]').count())
       .toBe(cuaSupported ? 1 : 0)
-    for (const name of ['@hackdevcode/dsh-experimental-session-search', '@hackdevcode/dsh-experimental-ralph-bundle']) {
+    for (const name of ['@hackdevcode/dsh-experimental-badge-skill-bundle', '@hackdevcode/dsh-experimental-ralph-bundle']) {
       expect((await scaffold.ctx.pluginManager.listBundles()).find(bundle => bundle.name === name))
         .toMatchObject({ enabled: false, optional: true, availability: 'installation', listedByDefault: false })
       expect(await panel.locator(`[data-plugin-package="${name}"]`).count()).toBe(0)
@@ -1039,7 +1039,7 @@ describe('web e2e: plugin manager', () => {
     const profileDir = join(scaffold.harnessHome, 'profiles', 'scaffold')
     const before = readProfileManifest('dsh', profileDir).dependencies
     for (const [name, title] of [
-      ['@hackdevcode/dsh-experimental-session-search', 'Session search'],
+      ['@hackdevcode/dsh-experimental-badge-skill-bundle', 'DSH badge skill'],
       ['@hackdevcode/dsh-experimental-ralph-bundle', 'Ralph loops'],
     ] as const) {
       const panel = await openPluginsPanel()

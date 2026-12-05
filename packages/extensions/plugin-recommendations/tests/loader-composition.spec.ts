@@ -35,7 +35,7 @@ class Model extends LlmAdapter {
 }
 
 /** The shipped optional plugin the cards enable; the installation provides it switched off. */
-const SEARCH = '@hackdevcode/dsh-experimental-session-search'
+const SEARCH = '@hackdevcode/dsh-timeline'
 
 /**
  * Boot a profile whose base bundle composes the real services, with {@link SEARCH} in the installation and `connector`,

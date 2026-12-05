@@ -14,7 +14,7 @@ export const PROFILE_TEMPLATES: Record<string, ProfileTemplate> = {
   web: {
     bundles: [
       '@hackdevcode/dsh-base', '@hackdevcode/dsh-web-app', '@hackdevcode/dsh-cua-bundle',
-      '@hackdevcode/dsh-experimental-plugin-market-bundle',
+      '@hackdevcode/dsh-experimental-plugin-market-bundle', '@hackdevcode/dsh-experimental-session-search',
     ],
   },
   headless: {
@@ -39,6 +39,11 @@ export const INSTALLATION_OWNED_PROFILE_TUPLES: Readonly<Record<string, readonly
     ['@hackdevcode/dsh-base', '@hackdevcode/dsh-web-app'],
     // Web profiles from before the plugin marketplace was on by default.
     ['@hackdevcode/dsh-base', '@hackdevcode/dsh-web-app', '@hackdevcode/dsh-cua-bundle'],
+    // Web profiles from before agents could search earlier sessions by default.
+    [
+      '@hackdevcode/dsh-base', '@hackdevcode/dsh-web-app', '@hackdevcode/dsh-cua-bundle',
+      '@hackdevcode/dsh-experimental-plugin-market-bundle',
+    ],
   ],
 }
 
@@ -68,7 +73,6 @@ export const OPTIONAL_BUNDLES: readonly string[] = [
   '@hackdevcode/dsh-cua-mcp',
   '@hackdevcode/dsh-timeline',
   '@hackdevcode/dsh-office-frame-forwarding-bundle',
-  '@hackdevcode/dsh-experimental-session-search',
   '@hackdevcode/dsh-experimental-ralph-bundle',
   '@hackdevcode/dsh-experimental-terminal-bundle',
   '@hackdevcode/dsh-experimental-badge-skill-bundle',
