@@ -44,8 +44,13 @@ export interface ReconnectConfig {
   initialDelayMs?: number
   /** Backoff ceiling in milliseconds; also the uptime after which the attempt budget resets (default 30000). */
   maxDelayMs?: number
-  /** Consecutive failed attempts per outage before giving up for good (default 10). */
+  /** Consecutive failed attempts per outage before giving up on quick retries (default 10). */
   maxAttempts?: number
+  /**
+   * After giving up, keep probing the server in the background, one attempt at a time from one minute apart up to
+   * fifteen minutes apart, and register its tools again when it answers (default true).
+   */
+  probe?: boolean
 }
 
 /** Defaults shared by the Config schema and {@link resolveReconnectPolicy}. */
@@ -54,7 +59,14 @@ export const RECONNECT_DEFAULTS: Required<ReconnectConfig> = Object.freeze({
   initialDelayMs: 500,
   maxDelayMs: 30_000,
   maxAttempts: 10,
+  probe: true,
 })
+
+/** First background probe delay after the attempt budget is spent. */
+const PROBE_INITIAL_DELAY_MS = 60_000
+
+/** Longest background probe delay. */
+const PROBE_MAX_DELAY_MS = 15 * 60_000
 
 /** Default UTF-8 byte limit for attributed server instructions. */
 export const DEFAULT_MAX_INSTRUCTION_BYTES = 32_768
@@ -88,6 +100,7 @@ export function resolveReconnectPolicy(config: ReconnectConfig | undefined, path
   const initialDelayMs = config?.initialDelayMs ?? RECONNECT_DEFAULTS.initialDelayMs
   const maxDelayMs = config?.maxDelayMs ?? RECONNECT_DEFAULTS.maxDelayMs
   const maxAttempts = config?.maxAttempts ?? RECONNECT_DEFAULTS.maxAttempts
+  const probe = config?.probe ?? RECONNECT_DEFAULTS.probe
   /* jscpd:ignore-start — domain-specific delay validation parallels llm retry-policy; not extractable */
   if (!Number.isFinite(initialDelayMs) || initialDelayMs <= 0 || initialDelayMs > MAX_TIMER_DELAY_MS) {
     throw new Error(`${path}.initialDelayMs must be a positive finite number no greater than ${MAX_TIMER_DELAY_MS}`)
@@ -102,7 +115,8 @@ export function resolveReconnectPolicy(config: ReconnectConfig | undefined, path
     throw new Error(`${path}.maxAttempts must be a positive integer`)
   }
   /* jscpd:ignore-end */
-  return Object.freeze({ enabled, initialDelayMs, maxDelayMs, maxAttempts })
+  if (typeof probe !== 'boolean') throw new Error(`${path}.probe must be a boolean`)
+  return Object.freeze({ enabled, initialDelayMs, maxDelayMs, maxAttempts, probe })
 }
 
 /** Result from the initial connection attempt, for startup-await semantics. */
@@ -168,6 +182,8 @@ export function startConnection(
   let syncChain: Promise<void> = Promise.resolve()
   let settling: Promise<void> = Promise.resolve()
   let reconnectTimer: NodeJS.Timeout | undefined
+  /** The next background probe once the attempt budget is spent; `reconnectTimer` may still close an expired generation. */
+  let probeTimer: NodeJS.Timeout | undefined
   let failedAttempts = 0
   let closureFailure: McpCloseResult | undefined
   let checkingCredentials: Promise<void> | undefined
@@ -199,6 +215,8 @@ export function startConnection(
   function stopTimers(): void {
     clearTimeout(reconnectTimer)
     reconnectTimer = undefined
+    clearTimeout(probeTimer)
+    probeTimer = undefined
   }
 
   function clearTools(): void {
@@ -261,9 +279,28 @@ export function startConnection(
     if (connectedAt !== undefined && Date.now() - connectedAt >= policy.maxDelayMs) failedAttempts = 0
     failedAttempts++
     if (failedAttempts > policy.maxAttempts) {
-      syncChain = syncChain.then(clearTools)
-      status.update({ state: 'failed', reason: 'gave-up', lastError: error })
-      ctx.logger.error(`${label}: giving up after ${policy.maxAttempts} consecutive failed reconnect attempts — tools unregistered; reload the plugin or restart the Host to reconnect`)
+      const probes = failedAttempts - policy.maxAttempts
+      if (probes === 1) {
+        syncChain = syncChain.then(clearTools)
+        const next = policy.probe ? 'probing the server in the background' : 'reload the plugin or restart the Host to reconnect'
+        ctx.logger.error(`${label}: giving up after ${policy.maxAttempts} consecutive failed reconnect attempts — tools unregistered; ${next}`)
+      }
+      if (!policy.probe) {
+        status.update({ state: 'failed', reason: 'gave-up', lastError: error })
+        return
+      }
+      // A server that comes back later is found again without a reload, at a pace that costs nothing while it is down.
+      const delayMs = Math.min(PROBE_MAX_DELAY_MS, PROBE_INITIAL_DELAY_MS * 2 ** Math.min(probes - 1, 16))
+      status.update({ state: 'failed', reason: 'gave-up', lastError: error, nextProbeAtMs: Date.now() + delayMs })
+      probeTimer = setTimeout(() => {
+        probeTimer = undefined
+        // An expired generation may still be closing; the probe starts after it.
+        settling = settling.then(() => {
+          const expired = current
+          return expired === undefined ? connectGeneration() : release(expired).then(connectGeneration)
+        })
+      }, delayMs)
+      probeTimer.unref()
       return
     }
     const delayMs = Math.min(policy.maxDelayMs, policy.initialDelayMs * 2 ** (failedAttempts - 1))
@@ -271,6 +308,11 @@ export function startConnection(
     ctx.logger.warn(`${label}: ${action} in ${delayMs}ms (attempt ${failedAttempts}/${policy.maxAttempts})`)
     status.update({ state: 'reconnecting', attempt: failedAttempts, maxAttempts: policy.maxAttempts,
       nextRetryAtMs: Date.now() + delayMs, lastError: error })
+    retryAfter(delayMs)
+  }
+
+  /** Start the next connection attempt after a delay. */
+  function retryAfter(delayMs: number): void {
     reconnectTimer = setTimeout(() => {
       reconnectTimer = undefined
       // Only a generation whose session expired stays current during the delay.
@@ -470,7 +512,13 @@ export function startConnection(
       record.connectedAt = Date.now()
       status.update({ state: 'connected', toolCount: loader?.size ?? disposers.size, connectedAt: record.connectedAt })
       readiness.resolve({})
-      if (failedAttempts > 0) ctx.logger.info(`${label}: reconnected and re-synced tools (attempt ${failedAttempts}/${policy.maxAttempts})`)
+      if (failedAttempts > policy.maxAttempts) {
+        ctx.logger.info(`${label}: the server answered a background probe; reconnected and re-synced tools`)
+        // A recovered server gets a fresh budget of quick retries for its next outage.
+        failedAttempts = 0
+      } else if (failedAttempts > 0) {
+        ctx.logger.info(`${label}: reconnected and re-synced tools (attempt ${failedAttempts}/${policy.maxAttempts})`)
+      }
     } catch (error) {
       if (current !== record) return
       current = undefined

@@ -754,7 +754,9 @@ describe('reconnect supervisor', () => {
       instances[1]!.transport!.sessionId = 'session-2'
       instances[1]!.onerror?.(postRejected(404, 'Session not found'))
       await vi.waitFor(() => {
-        expect(cell.current()).toEqual({ state: 'failed', reason: 'gave-up', lastError: 'server session expired' })
+        expect(cell.current()).toEqual({
+          state: 'failed', reason: 'gave-up', lastError: 'server session expired', nextProbeAtMs: expect.any(Number) as unknown,
+        })
       })
       await vi.waitFor(() => { expect(ctx.tools.get('mcp__srv__remote')).toBeUndefined() })
       await vi.waitFor(() => { expect(mockClose).toHaveBeenCalledTimes(2) })
@@ -908,6 +910,63 @@ describe('reconnect supervisor', () => {
     expect(warns.some(line => line.includes('connection failed; retrying in 4ms (attempt 2/2)'))).toBe(true)
     await sleep(30)
     expect(mockConnect).toHaveBeenCalledTimes(3)
+  })
+
+  it('probes a server it gave up on, backing off to fifteen minutes, and registers its tools when it answers', async () => {
+    const { errors, infos } = captureLogs(ctx)
+    await apply(ctx, stdioConfig({ initialDelayMs: 2, maxDelayMs: 8, maxAttempts: 1 }))
+    await vi.waitFor(() => { expect(ctx.tools.get('mcp__srv__remote')).toBeDefined() })
+    const cell = connectionStatusOf(ctx.fiber)!
+
+    vi.useFakeTimers()
+    try {
+      mockConnect.mockRejectedValue(new Error('server gone'))
+      instances[0]!.transport?.onclose?.()
+      await vi.advanceTimersByTimeAsync(2)
+      await vi.waitFor(() => { expect(cell.current()).toMatchObject({ state: 'failed', reason: 'gave-up' }) })
+      expect(errors.filter(line => line.includes('giving up after 1 consecutive failed reconnect attempts — tools unregistered; probing the server in the background'))).toHaveLength(1)
+      expect(ctx.tools.get('mcp__srv__remote')).toBeUndefined()
+      const probesAt = (): number => mockConnect.mock.calls.length
+
+      // One minute, then two, four and so on, never more than fifteen minutes apart.
+      for (const minutes of [1, 2, 4, 8, 15, 15]) {
+        const before = probesAt()
+        const status = cell.current()
+        if (status.state !== 'failed' || status.nextProbeAtMs === undefined) throw new Error('expected a scheduled probe')
+        // vi.waitFor advances fake time while it polls, so the delay is measured from now, not from the failure.
+        const remaining = status.nextProbeAtMs - Date.now()
+        expect(remaining).toBeGreaterThan(minutes * 60_000 - 1_000)
+        expect(remaining).toBeLessThanOrEqual(minutes * 60_000)
+        await vi.advanceTimersByTimeAsync(remaining - 1)
+        expect(probesAt()).toBe(before)
+        await vi.advanceTimersByTimeAsync(1)
+        await vi.waitFor(() => { expect(probesAt()).toBe(before + 1) })
+        await vi.waitFor(() => { expect(cell.current()).toMatchObject({ state: 'failed', reason: 'gave-up' }) })
+      }
+      // The log names the outage once, not every probe.
+      expect(errors.filter(line => line.includes('giving up'))).toHaveLength(1)
+
+      mockConnect.mockResolvedValue(undefined)
+      await vi.advanceTimersByTimeAsync(15 * 60_000)
+      await vi.waitFor(() => { expect(cell.current()).toMatchObject({ state: 'connected' }) })
+      expect(ctx.tools.get('mcp__srv__remote')).toBeDefined()
+      expect(infos.some(line => line.includes('the server answered a background probe'))).toBe(true)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('stops for good after the budget when background probing is off', async () => {
+    const { errors } = captureLogs(ctx)
+    await apply(ctx, stdioConfig({ initialDelayMs: 2, maxDelayMs: 8, maxAttempts: 1, probe: false }))
+    await vi.waitFor(() => { expect(ctx.tools.get('mcp__srv__remote')).toBeDefined() })
+    const cell = connectionStatusOf(ctx.fiber)!
+    mockConnect.mockRejectedValue(new Error('server gone'))
+    instances[0]!.transport?.onclose?.()
+    await vi.waitFor(() => {
+      expect(cell.current()).toEqual({ state: 'failed', reason: 'gave-up', lastError: 'Error: server gone' })
+    })
+    expect(errors.some(line => line.includes('reload the plugin or restart the Host to reconnect'))).toBe(true)
   })
 
   it('waits for an in-flight re-sync before retrying and removes its late tools', async () => {
@@ -1271,9 +1330,9 @@ describe('resolveReconnectPolicy', () => {
 
   it('keeps explicit values', () => {
     expect(resolveReconnectPolicy(
-      { enabled: false, initialDelayMs: 1, maxDelayMs: 2, maxAttempts: 7 },
+      { enabled: false, initialDelayMs: 1, maxDelayMs: 2, maxAttempts: 7, probe: false },
       path,
-    )).toEqual({ enabled: false, initialDelayMs: 1, maxDelayMs: 2, maxAttempts: 7 })
+    )).toEqual({ enabled: false, initialDelayMs: 1, maxDelayMs: 2, maxAttempts: 7, probe: false })
   })
 
   it('rejects unknown keys', () => {

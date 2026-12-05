@@ -346,7 +346,8 @@ describe('mcp-manager', () => {
         managerConfig: { servers: { remote: {
           transport: 'streamable-http', url: 'http://localhost:1',
           headers: { Authorization: '${credential:MCP_SPEC_RETRY}' },
-          reconnect: { initialDelayMs: 1_000, maxDelayMs: 1_000, maxAttempts: 1 },
+          // Background probing would keep a timer pending forever; this case is about the spent budget.
+          reconnect: { initialDelayMs: 1_000, maxDelayMs: 1_000, maxAttempts: 1, probe: false },
         } } },
       })
       await vi.waitFor(() => { expect(manager.list()[0]?.status.state).toBe('waiting-credentials') })

@@ -156,7 +156,7 @@ describe('mcp-client plugin module exports', () => {
     expect(omitted.startupTimeoutMs).toBeUndefined()
     expect(omitted.closeTimeoutMs).toBe(5_000)
     expect(omitted.expandTemplates).toBe(false)
-    expect(omitted.reconnect).toEqual({ enabled: true, initialDelayMs: 500, maxDelayMs: 30_000, maxAttempts: 10 })
+    expect(omitted.reconnect).toEqual({ enabled: true, initialDelayMs: 500, maxDelayMs: 30_000, maxAttempts: 10, probe: true })
 
     const partial = ConfigSchema({
       transport: 'stdio',
@@ -164,7 +164,7 @@ describe('mcp-client plugin module exports', () => {
       command: 'echo',
       reconnect: { initialDelayMs: 100 },
     } as never)
-    expect(partial.reconnect).toEqual({ enabled: true, initialDelayMs: 100, maxDelayMs: 30_000, maxAttempts: 10 })
+    expect(partial.reconnect).toEqual({ enabled: true, initialDelayMs: 100, maxDelayMs: 30_000, maxAttempts: 10, probe: true })
   })
 
   it('Config schema rejects an invalid reconnect block', () => {

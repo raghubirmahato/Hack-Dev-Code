@@ -70,7 +70,8 @@ export type McpConnectionStatus =
   | {
     /**
      * The supervisor stopped automatic attempts. `gave-up`
-     * exhausted the per-outage attempt budget and unregistered the tools;
+     * exhausted the per-outage attempt budget and unregistered the tools,
+     * and probes the server in the background when `nextProbeAtMs` is set;
      * `reconnect-disabled` lost (or never made) the connection with reconnect
      * off; `unclosed-generation` blocks replacement because transport closure
      * or local cleanup is incomplete.
@@ -80,6 +81,8 @@ export type McpConnectionStatus =
     reason: 'gave-up' | 'reconnect-disabled' | 'unclosed-generation'
     /** Most recent connection failure, when one was observed. */
     lastError?: string
+    /** Epoch milliseconds of the next background probe, while the reconnect policy probes after giving up. */
+    nextProbeAtMs?: number
   }
 
 /** Probe phase a failure is attributed to. */

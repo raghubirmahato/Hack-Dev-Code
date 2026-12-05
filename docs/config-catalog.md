@@ -3188,8 +3188,13 @@ export interface ReconnectConfig {
   initialDelayMs?: number
   /** Backoff ceiling in milliseconds; also the uptime after which the attempt budget resets (default 30000). */
   maxDelayMs?: number
-  /** Consecutive failed attempts per outage before giving up for good (default 10). */
+  /** Consecutive failed attempts per outage before giving up on quick retries (default 10). */
   maxAttempts?: number
+  /**
+   * After giving up, keep probing the server in the background, one attempt at a time from one minute apart up to
+   * fifteen minutes apart, and register its tools again when it answers (default true).
+   */
+  probe?: boolean
 }
 
 /** An on-demand group the server's tools join: they reach a model only after it loads the group. */
