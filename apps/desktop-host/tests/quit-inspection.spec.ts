@@ -89,6 +89,22 @@ describe('Desktop Host quit inspection', () => {
     expect(await inspect()).toEqual({ activeTasks: true, scheduledTasks: true })
   })
 
+  it('asks the schedule service for every active task on the Host when it is mounted', async () => {
+    // A task that would resume an unloaded session, or start a new one, also stops while the app is closed.
+    const requests: unknown[] = []
+    let total = 1
+    ctx.provide('schedule', {
+      list: (request: unknown) => { requests.push(request); return Promise.resolve({ items: [], shown: 0, total, limit: 1, offset: 0 }) },
+    } as never)
+    agents.push(agent('quiet'))
+    expect(await inspect()).toEqual({ activeTasks: false, scheduledTasks: true })
+    expect(requests).toEqual([{ active: true, limit: 1 }])
+    total = 0
+    // The service is the authority: a loaded session's activity no longer decides.
+    activity.set(brandString<SessionId>('quiet'), [{ kind: 'schedule', items: [{ id: 'reminder-3' }] }])
+    expect(await inspect()).toEqual({ activeTasks: false, scheduledTasks: false })
+  })
+
   it('does not classify unavailable task services as idle', async () => {
     const empty = new Context()
     try {
