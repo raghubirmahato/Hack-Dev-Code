@@ -152,6 +152,25 @@ export const name = 'experimental-auto-review'
 /** Complete host services required before Auto may be advertised. */
 export const inject = ['approval', 'llm', 'permissionPresets', 'sessions', 'tools', 'workingDirectory']
 
+/** Sandbox width, for choosing the widest preset that still asks. */
+const SANDBOX_WIDTH = { 'read-only': 0, 'workspace-write': 1, 'danger-full-access': 2 } as const
+
+/**
+ * The preset an Auto session moves to when the reviewer goes away. Without the reviewer nothing checks each call, so
+ * the session must ask the user: the default preset when it asks, otherwise the asking preset with the widest
+ * sandbox. Only when no configured preset asks does it keep the default.
+ * @param presets - the permission preset service.
+ * @returns a configured preset name.
+ */
+function unloadPreset(presets: Context['permissionPresets']): string {
+  const asking = presets.names.filter(name => name !== AUTO_PRESET && presets.resolve(name).approval === 'ask')
+  const fallback = presets.defaultPreset
+  if (asking.includes(fallback)) return fallback
+  const widest = asking.toSorted((left, right) =>
+    SANDBOX_WIDTH[presets.resolve(right).sandbox] - SANDBOX_WIDTH[presets.resolve(left).sandbox])
+  return widest[0] ?? fallback
+}
+
 /** Return JSON text for one immutable logged value. */
 function json(value: unknown): string {
   const rendered = JSON.stringify(value, null, 2) as string | undefined
@@ -793,9 +812,10 @@ export function apply(ctx: Context): void {
       try {
         // Root unload begins before child cleanup; only live plugin removal changes Session policy.
         if (ctx[Context.root].fiber.state === FiberState.ACTIVE) {
+          const fallback = unloadPreset(permissionPresets)
           for (const session of ctx.sessions.list()) {
             if (permissionPresets.current(session) !== AUTO_PRESET) continue
-            permissionPresets.set(session, 'danger-full-access')
+            permissionPresets.set(session, fallback)
           }
         }
       } finally {
