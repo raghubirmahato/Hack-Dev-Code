@@ -10,6 +10,8 @@ export type CustomizeLocaleKey =
   | 'sitePlaybook' | 'siteTools'
   | 'connectorsIntro' | 'connectorConnect' | 'connectorSignIn' | 'connectorDisconnect' | 'connectorConnected'
   | 'connectorPending' | 'connectorOpened' | 'connectorAddTitle' | 'connectorUrl' | 'connectorAdd'
+  | 'connectorOauthToggle' | 'connectorOauthHint' | 'connectorClientId' | 'connectorClientSecret'
+  | 'connectorClientIdRequired'
   | 'serversIntro' | 'serverSwitch' | 'serverCustom' | 'serverRemove' | 'serverSave' | 'serverFolders'
   | 'serverAddTitle' | 'serverCommand' | 'serverAdd' | 'pluginsNote'
   | 'appsIntro' | 'appsConnectedTitle' | 'appsInstalledTitle' | 'appsCount' | 'appsCountOne' | 'appsShowingCount'
@@ -85,6 +87,11 @@ export const en: Record<CustomizeLocaleKey, string> = {
   connectorAddTitle: 'Add a connector by address',
   connectorUrl: 'MCP address, such as https://example.com/mcp',
   connectorAdd: 'Add connector',
+  connectorOauthToggle: 'Use your own OAuth client',
+  connectorOauthHint: 'Optional. Only needed if the service does not support automatic OAuth registration; the secret is kept in the credential store and never shown again.',
+  connectorClientId: 'Client ID',
+  connectorClientSecret: 'Client secret',
+  connectorClientIdRequired: 'Enter a Client ID when providing a Client secret.',
   serversIntro: 'An MCP server adds tools to the agent. Turn on one from the directory, or add your own.',
   serverSwitch: 'Use {name}',
   serverCustom: 'Yours',

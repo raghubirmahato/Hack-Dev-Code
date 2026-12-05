@@ -7,7 +7,7 @@ import type { HostObservable, InjectFace, PropsLocale, PropsRuntime } from '@hac
 import { describeFailure } from './apps-store.ts'
 import type { AppPendingKind, AppsStoreState } from './apps-store.ts'
 import { draftServer, folders, slug } from './forms.ts'
-import type { ConnectorRow, CustomServerDraft, ServerRow, SiteRow, SkillRow } from './forms.ts'
+import type { ConnectorConnectChoice, ConnectorRow, CustomServerDraft, ServerRow, SiteRow, SkillRow } from './forms.ts'
 import { AppsPage } from './AppsPage.tsx'
 import css from './CustomizeSection.module.css'
 
@@ -22,7 +22,7 @@ export interface CustomizeSectionInjected {
   /** Remove one of the person's own servers. */
   removeCustom: (id: string) => Promise<void>
   /** Add a connector and start its sign-in; resolves to the link to open, when one is needed. */
-  connect: (choice: { id: string; url?: string; title?: string }) => Promise<string | undefined>
+  connect: (choice: ConnectorConnectChoice) => Promise<string | undefined>
   /** Sign out of a connector and remove it. */
   disconnect: (id: string) => Promise<void>
   /** Add a website session and open its sign-in window; resolves to the session id. */
@@ -212,20 +212,39 @@ function SitesPanel({ t, busy, run, face, rows, note }: PageProps & {
 function ConnectorsPage({ t, busy, run, face, rows, connectTo, fail }: PageProps & {
   rows: readonly ConnectorRow[]
   /** Starts one sign-in and opens its link. */
-  connectTo: (choice: { id: string; url?: string; title?: string }, name: string) => void
+  connectTo: (choice: ConnectorConnectChoice, name: string) => void
   fail: (message: string) => void
 }) {
+  const oauthPanelId = useId()
   const [name, setName] = useState('')
   const [url, setUrl] = useState('')
+  const [oauthOpen, setOauthOpen] = useState(false)
+  const [clientId, setClientId] = useState('')
+  const [clientSecret, setClientSecret] = useState('')
   const add = () => {
     const id = slug(name)
     if (id === undefined) {
       fail(t('badName'))
       return
     }
-    connectTo({ id, url: url.trim(), title: name.trim() }, name.trim())
+    const trimmedClientId = clientId.trim()
+    const trimmedClientSecret = clientSecret.trim()
+    if (trimmedClientId === '' && trimmedClientSecret !== '') {
+      fail(t('connectorClientIdRequired'))
+      return
+    }
+    connectTo({
+      id,
+      url: url.trim(),
+      title: name.trim(),
+      ...trimmedClientId !== '' ? { clientId: trimmedClientId } : {},
+      ...trimmedClientSecret !== '' ? { clientSecret: trimmedClientSecret } : {},
+    }, name.trim())
     setName('')
     setUrl('')
+    setClientId('')
+    setClientSecret('')
+    setOauthOpen(false)
   }
   return (
     <>
@@ -275,6 +294,41 @@ function ConnectorsPage({ t, busy, run, face, rows, connectTo, fail }: PageProps
         <Button variant="primary" size="sm" disabled={busy || name.trim() === '' || url.trim() === ''} onClick={add}>
           {t('connectorAdd')}
         </Button>
+      </div>
+      <div className={css.disclosure}>
+        <Button
+          variant="ghost"
+          size="sm"
+          aria-expanded={oauthOpen}
+          aria-controls={oauthPanelId}
+          onClick={() => { setOauthOpen(open => !open) }}
+        >
+          {t('connectorOauthToggle')}
+        </Button>
+        {oauthOpen && (
+          <div id={oauthPanelId} className={css.oauthPanel}>
+            <p className={css.text}>{t('connectorOauthHint')}</p>
+            <div className={css.form}>
+              <Input
+                className={css.wide as string}
+                autoComplete="off"
+                aria-label={t('connectorClientId')}
+                placeholder={t('connectorClientId')}
+                value={clientId}
+                onChange={(event) => { setClientId(event.target.value) }}
+              />
+              <Input
+                className={css.wide as string}
+                type="password"
+                autoComplete="off"
+                aria-label={t('connectorClientSecret')}
+                placeholder={t('connectorClientSecret')}
+                value={clientSecret}
+                onChange={(event) => { setClientSecret(event.target.value) }}
+              />
+            </div>
+          </div>
+        )}
       </div>
     </>
   )
@@ -478,7 +532,7 @@ export function CustomizeSection(props: CustomizeSectionProps) {
     setActionError(undefined)
   }
 
-  const connectTo = (choice: { id: string; url?: string; title?: string }, name: string) => {
+  const connectTo = (choice: ConnectorConnectChoice, name: string) => {
     run(async () => {
       const link = await connect(choice)
       if (link === undefined) return

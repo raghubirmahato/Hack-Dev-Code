@@ -147,6 +147,34 @@ describe('Customize', () => {
     expect(await customize.connect({ id: 'linear' })).toEqual({})
   })
 
+  it('forwards optional pre-registered OAuth client credentials on connect and omits them when absent', async () => {
+    const calls: unknown[][] = []
+    const customize = await harness(fakeDirectory(calls))
+    await customize.connect({
+      id: 'corp',
+      url: 'https://corp.example.com/mcp',
+      title: 'Corp',
+      clientId: 'pre-client-id',
+      clientSecret: 'pre-client-secret',
+    })
+    await customize.connect({ id: 'plain', url: 'https://plain.example.com/mcp', title: 'Plain' })
+
+    expect(calls).toEqual([
+      ['connect', {
+        id: 'corp',
+        url: 'https://corp.example.com/mcp',
+        title: 'Corp',
+        clientId: 'pre-client-id',
+        clientSecret: 'pre-client-secret',
+      }],
+      ['connect', { id: 'plain', url: 'https://plain.example.com/mcp', title: 'Plain' }],
+    ])
+    const plainChoice = calls[1]?.[1] as Record<string, unknown>
+    expect(Object.hasOwn(plainChoice, 'clientId')).toBe(false)
+    expect(Object.hasOwn(plainChoice, 'clientSecret')).toBe(false)
+    expect(JSON.stringify(await customize.read())).not.toContain('pre-client-secret')
+  })
+
   it('reports a refused change with the directory\'s reason', async () => {
     const customize = await harness(fakeDirectory([]))
     const error = await customize.removeCustom('nope').catch((caught: unknown) => caught)

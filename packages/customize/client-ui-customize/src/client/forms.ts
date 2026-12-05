@@ -11,6 +11,20 @@ export interface CustomServerDraft {
   url?: string
 }
 
+/** A connector sign-in request sent to the Host. */
+export interface ConnectorConnectChoice {
+  /** A catalog id, or a new id for the person's own connector. */
+  id: string
+  /** The MCP address, for a connector added by address. */
+  url?: string
+  /** The display name, for a connector added by address. */
+  title?: string
+  /** Optional pre-registered OAuth client id. */
+  clientId?: string
+  /** Optional OAuth client secret; kept in the credential store and never shown back. */
+  clientSecret?: string
+}
+
 /** One server row of the page. */
 export type ServerRow = CustomizeSnapshot['servers'][number]
 /** One connector row of the page. */

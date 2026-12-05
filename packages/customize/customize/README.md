@@ -41,7 +41,7 @@ A browser plugin calls it through the generated face, `ctx.remote.customize`:
 | `setApp(id, enabled)`, `removeApp(id)` | Offers a connected app to agents or stops offering it, or disconnects it and deletes its server, profile and playbook. |
 | `setServer(id, { enabled, keys?, roots? })` | Turns a server on or off and stores the keys and folders given. |
 | `saveCustom(id, server)` / `removeCustom(id)` | Adds, replaces or removes one of the person's own servers. |
-| `connect({ id, url?, title? })` | Adds a connector and starts its sign-in; returns `{ authorizeUrl }` when a browser step is needed. |
+| `connect({ id, url?, title?, clientId?, clientSecret? })` | Adds a connector and starts its sign-in, optionally with a pre-registered OAuth client id and secret (kept in the credential store); returns `{ authorizeUrl }` when a browser step is needed. |
 | `disconnect(id)` | Signs out of a connector and removes it. |
 | `installSkill(id)` / `removeSkill(id)` | Installs or removes a directory skill. |
 
@@ -50,7 +50,7 @@ The Host emits `customize/changed` whenever the directory changes, whoever chang
 <a id="understand-the-implementation"></a>
 ## Understand the implementation
 
-`Customize` extends `TypertRemoteService` and resolves the directory with `ctx.get('mcpDirectory')` on each call, so a deployment without the directory still mounts the gateway. A call then fails with `customize/unavailable`; a change the directory refuses fails with `customize/failed` and the directory's own reason as the message. Key values travel one way only: `read()` reports whether a key is set, never its value.
+`Customize` extends `TypertRemoteService` and resolves the directory with `ctx.get('mcpDirectory')` on each call, so a deployment without the directory still mounts the gateway. A call then fails with `customize/unavailable`; a change the directory refuses fails with `customize/failed` and the directory's own reason as the message. Key values and connector client secrets travel one way only: `read()` reports whether a key is set, never a secret value.
 
 <a id="further-exploration"></a>
 ## Further Exploration

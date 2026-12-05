@@ -7,6 +7,7 @@ import { bindSnapshotSelector } from '@hackdevcode/dsh-client-test-runtime'
 import { createAppsController } from '../src/client/apps-store.ts'
 import { CustomizeSection } from '../src/client/CustomizeSection.tsx'
 import type { CustomizeSectionProps } from '../src/client/CustomizeSection.tsx'
+import type { ConnectorConnectChoice } from '../src/client/forms.ts'
 import { en, type CustomizeLocaleKey } from '../src/client/locales.ts'
 
 afterEach(cleanup)
@@ -80,7 +81,7 @@ const CALC_INSTALLED: CustomizeInstalledApp = {
 
 interface MountOverrides {
   read?: ReturnType<typeof vi.fn<() => Promise<CustomizeSnapshot>>>
-  connect?: ReturnType<typeof vi.fn<(choice: { id: string; url?: string; title?: string }) => Promise<string | undefined>>>
+  connect?: ReturnType<typeof vi.fn<(choice: ConnectorConnectChoice) => Promise<string | undefined>>>
   installedApps?: ReturnType<typeof vi.fn<(refresh: boolean) => Promise<CustomizeInstalledApp[]>>>
 }
 
@@ -424,7 +425,90 @@ describe('CustomizeSection', () => {
     press('Add connector')
     await settled(2, face.read)
     expect(face.connect).toHaveBeenCalledWith({ id: 'team-board', url: 'https://board.example.com/mcp', title: 'Team Board' })
+    const sent = at(face.connect.mock.calls, 0)[0]
+    expect(Object.hasOwn(sent, 'clientId')).toBe(false)
+    expect(Object.hasOwn(sent, 'clientSecret')).toBe(false)
     expect(screen.getByLabelText<HTMLInputElement>('Name').value).toBe('')
+  })
+
+  it('supports an optional collapsed OAuth client section and omits blank credentials', async () => {
+    const connect = vi.fn(async (_choice: ConnectorConnectChoice): Promise<string | undefined> => 'https://oauth.example.com/authorize')
+    const { face } = mount({ connect })
+    await open('Connectors')
+
+    // Collapsed by default: toggle is closed and the OAuth fields are not rendered.
+    const toggle = screen.getByRole('button', { name: en.connectorOauthToggle })
+    expect(toggle.getAttribute('aria-expanded')).toBe('false')
+    expect(screen.queryByLabelText(en.connectorClientId)).toBeNull()
+    expect(screen.queryByLabelText(en.connectorClientSecret)).toBeNull()
+
+    // Expanding reveals Client ID and a password-masked Client secret with autocomplete disabled.
+    fireEvent.click(toggle)
+    expect(toggle.getAttribute('aria-expanded')).toBe('true')
+    const idInput = screen.getByLabelText<HTMLInputElement>(en.connectorClientId)
+    const secretInput = screen.getByLabelText<HTMLInputElement>(en.connectorClientSecret)
+    expect(idInput.autocomplete).toBe('off')
+    expect(secretInput.type).toBe('password')
+    expect(secretInput.autocomplete).toBe('off')
+
+    // Whitespace-only values are omitted from the connect() payload.
+    type(en.name, 'Blank OAuth')
+    type(en.connectorUrl, 'https://blank.example.com/mcp')
+    type(en.connectorClientId, '   ')
+    type(en.connectorClientSecret, '   ')
+    press(en.connectorAdd)
+    await settled(2, face.read)
+    const blankChoice = at(connect.mock.calls, 0)[0]
+    expect(blankChoice).toEqual({ id: 'blank-oauth', url: 'https://blank.example.com/mcp', title: 'Blank OAuth' })
+    expect(Object.hasOwn(blankChoice, 'clientId')).toBe(false)
+    expect(Object.hasOwn(blankChoice, 'clientSecret')).toBe(false)
+    expect(toggle.getAttribute('aria-expanded')).toBe('false')
+
+    // A secret without a Client ID is refused before calling connect().
+    fireEvent.click(toggle)
+    type(en.name, 'Secret Only')
+    type(en.connectorUrl, 'https://secret-only.example.com/mcp')
+    type(en.connectorClientSecret, 'orphan-secret')
+    press(en.connectorAdd)
+    expect((await screen.findByRole('alert')).textContent).toContain(en.connectorClientIdRequired)
+    expect(connect).toHaveBeenCalledTimes(1)
+
+    // Client ID alone reaches connect() while clientSecret is omitted.
+    type(en.connectorClientId, ' public-client ')
+    type(en.connectorClientSecret, '   ')
+    press(en.connectorAdd)
+    await settled(3, face.read)
+    const publicChoice = at(connect.mock.calls, 1)[0]
+    expect(publicChoice).toEqual({
+      id: 'secret-only',
+      url: 'https://secret-only.example.com/mcp',
+      title: 'Secret Only',
+      clientId: 'public-client',
+    })
+    expect(Object.hasOwn(publicChoice, 'clientSecret')).toBe(false)
+
+    // Both Client ID and Client secret reach connect() trimmed, and the secret is cleared and never shown back.
+    fireEvent.click(toggle)
+    type(en.name, 'Corp MCP')
+    type(en.connectorUrl, 'https://corp.example.com/mcp')
+    type(en.connectorClientId, ' corp-client-id ')
+    type(en.connectorClientSecret, ' super-secret-value ')
+    press(en.connectorAdd)
+    await settled(4, face.read)
+    expect(at(connect.mock.calls, 2)[0]).toEqual({
+      id: 'corp-mcp',
+      url: 'https://corp.example.com/mcp',
+      title: 'Corp MCP',
+      clientId: 'corp-client-id',
+      clientSecret: 'super-secret-value',
+    })
+    expect(toggle.getAttribute('aria-expanded')).toBe('false')
+    expect(document.body.textContent).not.toContain('super-secret-value')
+    // Re-opening confirms both inputs were cleared and the secret is not shown back.
+    fireEvent.click(toggle)
+    expect(screen.getByLabelText<HTMLInputElement>(en.connectorClientId).value).toBe('')
+    expect(screen.getByLabelText<HTMLInputElement>(en.connectorClientSecret).value).toBe('')
+    expect(document.body.textContent).not.toContain('super-secret-value')
   })
 
   it('switches servers, stores their keys and folders, and removes your own', async () => {

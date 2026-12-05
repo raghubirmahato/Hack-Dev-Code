@@ -80,6 +80,13 @@ export interface CustomizeConnectorChoice {
   url?: string
   /** The name shown for the person's own connector. */
   title?: string
+  /**
+   * A client id the person registered with the connector's authorization server, for a server that does not offer
+   * dynamic client registration.
+   */
+  clientId?: string
+  /** That client's secret, when it is a confidential client; kept in the credential store, never sent back. */
+  clientSecret?: string
 }
 
 /** One connector as the settings page shows it. */

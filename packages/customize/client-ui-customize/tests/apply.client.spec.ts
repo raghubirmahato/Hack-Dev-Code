@@ -88,13 +88,27 @@ describe('client-ui-customize browser plugin', () => {
     await b.face.saveCustom('mine', { enabled: true, title: 'Mine', command: 'node', args: [] })
     await b.face.removeCustom('mine')
     await expect(b.face.connect({ id: 'docs' })).resolves.toBe('https://example.com/authorize')
+    await expect(b.face.connect({
+      id: 'corp',
+      url: 'https://corp.example.com/mcp',
+      title: 'Corp',
+      clientId: 'cid-1',
+      clientSecret: 'csec-1',
+    })).resolves.toBe('https://example.com/authorize')
     await b.face.disconnect('docs')
     await b.face.installSkill('review')
     await b.face.removeSkill('review')
     expect(b.remote.setServer).toHaveBeenCalledWith('files', { enabled: true })
     expect(b.remote.saveCustom).toHaveBeenCalledWith('mine', { enabled: true, title: 'Mine', command: 'node', args: [] })
     expect(b.remote.removeCustom).toHaveBeenCalledWith('mine')
-    expect(b.remote.connect).toHaveBeenCalledWith({ id: 'docs' })
+    expect(b.remote.connect).toHaveBeenNthCalledWith(1, { id: 'docs' })
+    expect(b.remote.connect).toHaveBeenNthCalledWith(2, {
+      id: 'corp',
+      url: 'https://corp.example.com/mcp',
+      title: 'Corp',
+      clientId: 'cid-1',
+      clientSecret: 'csec-1',
+    })
     expect(b.remote.disconnect).toHaveBeenCalledWith('docs')
     expect(await b.face.addSite({ url: 'forum.example.com' })).toBe('forum')
     await b.face.openSite('forum')
