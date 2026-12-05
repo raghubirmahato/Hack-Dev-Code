@@ -278,6 +278,40 @@ describe('startup cleanup sweep', () => {
     expect(existsSync(boundary)).toBe(true)
   })
 
+  it('sweeps again every cleanupIntervalHours while it runs, and stops with the fiber', async () => {
+    const dir = sessionDir(root, 'sess-1')
+    mkdirSync(dir, { recursive: true, mode: 0o700 })
+    SweptStore.sweepRoots = [active(root)]
+    SweptStore.barrier = undefined
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
+    try {
+      const ctx = new Context()
+      const fiber = await ctx.plugin(SweptStore, { root, cleanupPeriodDays: 30, cleanupIntervalHours: 6 })
+      const store = ctx.spillStore as LocalSpillStore
+      expect(store.config.cleanupIntervalHours).toBe(6)
+      // A file that expires after startup is reclaimed by the next periodic sweep.
+      const later = join(dir, 'later.txt'); writeAged(later, 'x', 40)
+      await vi.advanceTimersByTimeAsync(6 * 60 * 60 * 1000 - 1)
+      expect(existsSync(later)).toBe(true)
+      await vi.advanceTimersByTimeAsync(1)
+      await vi.waitFor(() => { expect(existsSync(later)).toBe(false) })
+      await fiber.dispose()
+      // The sweep pruned the emptied session directory.
+      mkdirSync(dir, { recursive: true, mode: 0o700 })
+      const afterDispose = join(dir, 'after.txt'); writeAged(afterDispose, 'x', 40)
+      await vi.advanceTimersByTimeAsync(24 * 60 * 60 * 1000)
+      expect(existsSync(afterDispose)).toBe(true)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('defaults cleanupIntervalHours to 24 and takes 0 to mean startup only', async () => {
+    expect(LocalSpillStore.Config({}).cleanupIntervalHours).toBe(24)
+    expect(LocalSpillStore.Config({ cleanupIntervalHours: 0 }).cleanupIntervalHours).toBe(0)
+    expect(() => LocalSpillStore.Config({ cleanupIntervalHours: 1.5 })).toThrow()
+  })
+
   it('disabled (cleanupPeriodDays: 0) sweeps nothing', async () => {
     const dir = sessionDir(root, 'sess-1')
     mkdirSync(dir, { recursive: true, mode: 0o700 })

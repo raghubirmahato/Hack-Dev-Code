@@ -4606,7 +4606,7 @@ export interface Config {
 
 ## `@hackdevcode/dsh-spill-local`
 
-- `source`: [`packages/spill/spill-local/src/index.ts:32`](../packages/spill/spill-local/src/index.ts)
+- `source`: [`packages/spill/spill-local/src/index.ts:35`](../packages/spill/spill-local/src/index.ts)
 
 ```ts config-catalog
 /** Plugin config (all optional — `static Config` supplies the defaults). */
@@ -4628,6 +4628,12 @@ export interface Config {
    * ages out.
    */
   cleanupPeriodDays?: number
+  /**
+   * Hours between cleanup sweeps while the process runs, so a Host that stays up
+   * for weeks keeps reclaiming expired files. Defaults to `24`; `0` sweeps only
+   * at startup. A sweep never overlaps the previous one.
+   */
+  cleanupIntervalHours?: number
 }
 ```
 <!-- END GENERATED config-catalog:@hackdevcode/dsh-spill-local -->

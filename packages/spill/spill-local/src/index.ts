@@ -28,6 +28,9 @@ export type { SavedText, SaveTextOptions } from './store.ts'
 /** Milliseconds in one day — converts the `cleanupPeriodDays` config to the sweep cutoff. */
 const MS_PER_DAY = 24 * 60 * 60 * 1000
 
+/** Milliseconds in one hour — converts the `cleanupIntervalHours` config to the sweep interval. */
+const MS_PER_HOUR = 60 * 60 * 1000
+
 /** Plugin config (all optional — `static Config` supplies the defaults). */
 export interface Config {
   /**
@@ -47,6 +50,12 @@ export interface Config {
    * ages out.
    */
   cleanupPeriodDays?: number
+  /**
+   * Hours between cleanup sweeps while the process runs, so a Host that stays up
+   * for weeks keeps reclaiming expired files. Defaults to `24`; `0` sweeps only
+   * at startup. A sweep never overlaps the previous one.
+   */
+  cleanupIntervalHours?: number
 }
 
 /** The shape after schemastery applied the defaults. */
@@ -58,15 +67,17 @@ type ResolvedConfig = Required<Omit<Config, 'root'>> & Pick<Config, 'root'>
  * (0700) root — a spilled tool result must not be readable by other local users
  * or redirectable via a planted symlink.
  *
- * After activation it launches ONE best-effort cleanup sweep (see
+ * After activation it launches a best-effort cleanup sweep (see
  * {@link cleanupPeriodDays}) that reclaims expired spill files without delaying
- * service availability; the sweep is owned by the plugin fiber and awaited
- * during disposal, so a fiber unload never returns before it quiesces.
+ * service availability, and repeats it every {@link cleanupIntervalHours}; the
+ * sweeps are owned by the plugin fiber and awaited during disposal, so a fiber
+ * unload never returns before they quiesce.
  */
 export class LocalSpillStore extends SpillStore {
   static Config: z<Config> = z.object({
     root: z.string(),
     cleanupPeriodDays: z.number().step(1).min(0).default(30),
+    cleanupIntervalHours: z.number().step(1).min(0).max(596).default(24),
   })
 
   /** Resolved absolute spill root (config `root`, else the private default), fixed at construction. */
@@ -94,11 +105,24 @@ export class LocalSpillStore extends SpillStore {
     // never delayed yet a fiber unload reaches quiescence (no sweep I/O outlives
     // the fiber). Disabled (`cleanupPeriodDays === 0`) yields a no-op disposer.
     ctx.effect(function* (this: LocalSpillStore) {
+      let interval: NodeJS.Timeout | undefined
       if (this.config.cleanupPeriodDays > 0) {
         const warn: WarnFn = (message) => { this.ctx.logger.warn(message) }
-        this.cleanup = this.runCleanup(warn)
+        const sweep = this.runCleanup(warn)
+        this.cleanup = sweep
+        // Later sweeps queue behind the one before, so two never scan the same root at once.
+        const intervalHours = this.config.cleanupIntervalHours
+        if (intervalHours > 0) {
+          interval = setInterval(() => {
+            this.cleanup = (this.cleanup ?? sweep).then(() => this.runCleanup(warn))
+          }, intervalHours * MS_PER_HOUR)
+          interval.unref()
+        }
       }
-      yield async () => { await this.cleanup }
+      yield async () => {
+        clearInterval(interval)
+        await this.cleanup
+      }
     }.bind(this), 'spill-local cleanup sweep')
   }
 

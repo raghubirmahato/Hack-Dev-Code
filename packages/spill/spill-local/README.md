@@ -39,7 +39,8 @@ Loading the plugin with no config is safe: files land in a lazily-created privat
 | Field | Default | Meaning |
 |---|---|---|
 | `root` | private 0700 temp dir | Root directory for spill files; set to keep them under a known location |
-| `cleanupPeriodDays` | `30` | File age in days before the one-shot startup cleanup may delete it; `0` disables cleanup |
+| `cleanupPeriodDays` | `30` | File age in days before a cleanup sweep may delete it; `0` disables cleanup |
+| `cleanupIntervalHours` | `24` | Hours between cleanup sweeps while the process runs; `0` sweeps only at startup. A sweep never overlaps the previous one |
 
 The generated [configuration catalog](../../../docs/config-catalog.md#hackdevcodedsh-spill-local) is the exhaustive source for every accepted field.
 
@@ -52,9 +53,9 @@ Each `saveText` call writes the full text to a fresh file and returns three fiel
 Files are stored at `<root>/session-<hash>/<random>-<safeName>`, where `session-<hash>` is a short hash of the owning session id (so one session's files group together) and `<random>-<safeName>` pairs an unpredictable hex prefix with the caller's suggested name sanitized to one safe path segment. A relative `root` resolves from the process working directory.
 
 <a id="startup-cleanup"></a>
-### Startup cleanup
+### Cleanup sweeps
 
-One best-effort sweep starts after activation without delaying service availability. It scans the configured root and prior default `dsh-spill-*` roots under the OS temp directory, deletes regular files whose modification time is strictly older than the configured cutoff, prunes empty session directories, and removes only empty prior-default roots. A long-lived process does not sweep again until restart. Disposal waits for the sweep, and a concurrent write recreates a session directory if cleanup removes it.
+One best-effort sweep starts after activation without delaying service availability. It scans the configured root and prior default `dsh-spill-*` roots under the OS temp directory, deletes regular files whose modification time is strictly older than the configured cutoff, prunes empty session directories, and removes only empty prior-default roots. The sweep then repeats every `cleanupIntervalHours` while the process runs, each one queued behind the last. Disposal stops the interval and waits for the running sweep, and a concurrent write recreates a session directory if cleanup removes it.
 
 The sweep resolves filesystem identities, never follows or deletes symlinks, and skips unrelated entries. On POSIX it admits only roots and session directories owned by the current user, not writable by group or others, and protected from replacement through their ancestor path; writable sticky temporary directories such as `/tmp` are permitted. Unsafe paths produce a warning and remain untouched. Filesystem and warning-sink failures are contained, so cleanup cannot fail activation or a concurrent spill write.
 
@@ -81,7 +82,7 @@ The backend owns storage details only, on one principle: **a spilled artifact mu
 | File | Role |
 |---|---|
 | [`src/index.ts`](src/index.ts) | Plugin entry: `Config`, the `LocalSpillStore` service, cleanup lifecycle, locator and retrieval-hint assembly |
-| [`src/cleanup.ts`](src/cleanup.ts) | One-shot age sweep, filesystem-identity checks, symlink and ownership safeguards |
+| [`src/cleanup.ts`](src/cleanup.ts) | Age sweep, filesystem-identity checks, symlink and ownership safeguards |
 | [`src/store.ts`](src/store.ts) | Cordis-free storage mechanics: private root, session directory, safe-name encoding, exclusive write |
 
 ### File naming and write
@@ -121,7 +122,6 @@ No direct invalidation; the named consumer owns any request-prefix changes.
 
 These limits define when the local backend is a poor fit or needs operational care. They are current package constraints.
 
-- **A long-lived deployment is not swept until restart** — the one-shot sweep runs only after activation, so files that cross the age cutoff during a run are reclaimed on the next start.
 - **Locators require a co-located filesystem consumer** — a remote or virtual deployment needs another `SpillStore` backend whose locator and retrieval hint are meaningful there.
 
 <a id="dev-note"></a>

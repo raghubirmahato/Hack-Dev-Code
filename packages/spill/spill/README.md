@@ -147,6 +147,6 @@ The seam has only `saveText`; a save-file or link/copy path for existing executo
 
 #### Future: non-local backends and cleanup
 
-Remote or database backends remain open. The local backend applies its [startup-cleanup policy](../spill-local/README.md#startup-cleanup); the service defines no per-session cleanup or locator-refresh API.
+Remote or database backends remain open. The local backend applies its [cleanup policy](../spill-local/README.md#cleanup-sweeps); the service defines no per-session cleanup or locator-refresh API.
 
 </details>
