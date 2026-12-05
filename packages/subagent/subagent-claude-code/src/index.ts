@@ -54,6 +54,13 @@ export interface Config {
   permissionMode?: ClaudeCodePermissionMode
   /** Grace in milliseconds between Claude Code managed-range termination tiers. */
   disposeGraceMs?: number
+  /**
+   * Let a later `send_message` continue a finished child's Claude conversation (default false). Claude then keeps each
+   * child's session in its own configuration folder, as an interactive session does, instead of storing nothing. The
+   * subagent service remembers which session belongs to which child only in memory, so a child can be continued until
+   * its creator ends or the app restarts.
+   */
+  resumable?: boolean
 }
 
 export const Config: z<Config> = z.object({
@@ -63,6 +70,7 @@ export const Config: z<Config> = z.object({
   permissionMode: z.union([...CLAUDE_CODE_PERMISSION_MODES])
     .default(DEFAULT_CLAUDE_CODE_PERMISSION_MODE),
   disposeGraceMs: z.number().default(DEFAULT_DISPOSE_GRACE_MS),
+  resumable: z.boolean().default(false),
 })
 
 type ResolvedConfig = Omit<Required<Config>, 'model'> & Pick<Config, 'model'>
@@ -103,6 +111,8 @@ class ClaudeCodeProvider implements SubagentProvider {
       permissionMode: this.config.permissionMode,
       env: this.config.env,
       disposeGraceMs: this.config.disposeGraceMs,
+      resumable: this.config.resumable,
+      ...request.continuation === undefined ? {} : { resumeSession: request.continuation.token },
       spawn: spawnSpec => this.ctx.subprocess.spawn(spawnSpec),
       onError: (error, stopReason) => {
         this.ctx.logger.warn(
@@ -127,6 +137,7 @@ export function apply(ctx: Context, config: Config): void {
     env: config.env as Record<string, string>,
     permissionMode: config.permissionMode ?? DEFAULT_CLAUDE_CODE_PERMISSION_MODE,
     disposeGraceMs: config.disposeGraceMs as number,
+    resumable: config.resumable === true,
   }
   assertPositiveFinite(
     'subagent-claude-code',

@@ -4932,6 +4932,13 @@ export interface Config {
   permissionMode?: ClaudeCodePermissionMode
   /** Grace in milliseconds between Claude Code managed-range termination tiers. */
   disposeGraceMs?: number
+  /**
+   * Let a later `send_message` continue a finished child's Claude conversation (default false). Claude then keeps each
+   * child's session in its own configuration folder, as an interactive session does, instead of storing nothing. The
+   * subagent service remembers which session belongs to which child only in memory, so a child can be continued until
+   * its creator ends or the app restarts.
+   */
+  resumable?: boolean
 }
 
 /** Profile-selectable non-interactive Claude Code permission mode. */
@@ -4963,6 +4970,13 @@ export interface Config {
   permissionMode?: CodexPermissionMode
   /** Grace in milliseconds between app-server managed-range termination tiers. */
   disposeGraceMs?: number
+  /**
+   * Let a later `send_message` continue a finished child's Codex thread (default false). Codex then keeps each child's
+   * thread in its own home folder, as an interactive session does, instead of using a private ephemeral one. The
+   * subagent service remembers which thread belongs to which child only in memory, so a child can be continued until
+   * its creator ends or the app restarts.
+   */
+  resumable?: boolean
 }
 
 /** Profile-selectable non-interactive Codex permission mode. */

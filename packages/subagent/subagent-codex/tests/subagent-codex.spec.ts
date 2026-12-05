@@ -1534,6 +1534,87 @@ describe('CodexAppServerWire', () => {
   })
 })
 
+describe('resumable threads', () => {
+  const continuation = { id: 'codex-worker' as never, token: 'thread-1' }
+
+  /** Run one task to completion over a fake app-server whose thread answers are given. */
+  async function runToResult(
+    spec: Partial<CodexRunSpec>,
+    thread: { method: 'thread/start' | 'thread/resume'; ephemeral: boolean },
+    extra: Record<string, unknown> = {},
+  ) {
+    const child = fakeChild()
+    const starting = startCodexRun({ ...request(), cwd: process.cwd(), ...extra }, runSpec(child, spec))
+    const initialize = await child.peer.nextMethod('initialize')
+    child.peer.respond(initialize, { userAgent: 'codex-cli 0.153.4' })
+    await child.peer.nextMethod('initialized')
+    const threadRequest = await child.peer.nextMethod(thread.method)
+    child.peer.respond(threadRequest, { thread: { id: 'thread-1', ephemeral: thread.ephemeral } })
+    const run = await starting
+    const turnStart = await child.peer.nextMethod('turn/start')
+    child.peer.send(
+      { id: turnStart.id, result: { turn: { id: 'turn-1' } } },
+      agentMessage('the answer', 'final_answer'),
+      turnCompleted('completed'),
+    )
+    const result = await run.result
+    await run.dispose()
+    return { run, result, threadRequest }
+  }
+
+  it('keeps a private ephemeral thread and reports no token by default', async () => {
+    const { result, threadRequest } = await runToResult({}, { method: 'thread/start', ephemeral: true })
+    expect(threadRequest.params).toMatchObject({ ephemeral: true })
+    expect(result).toEqual({ output: [{ type: 'text', text: 'the answer' }], stopReason: 'completed' })
+  })
+
+  it('keeps the thread and reports its id as the resume token when resumable', async () => {
+    const { result, threadRequest } = await runToResult({ resumable: true }, { method: 'thread/start', ephemeral: false })
+    expect(threadRequest.params).toMatchObject({ ephemeral: false })
+    expect(result).toEqual({ output: [{ type: 'text', text: 'the answer' }], stopReason: 'completed', resume: 'thread-1' })
+  })
+
+  it('resumes the named thread, under the id of the run it continues', async () => {
+    const { run, result, threadRequest } = await runToResult(
+      { resumable: true, resumeThread: continuation.token },
+      { method: 'thread/resume', ephemeral: false },
+      { continuation },
+    )
+    expect(threadRequest.params).toMatchObject({ threadId: 'thread-1', cwd: process.cwd() })
+    expect(threadRequest.params).not.toHaveProperty('ephemeral')
+    expect(run.id).toBe(continuation.id)
+    expect(result).toMatchObject({ stopReason: 'completed', resume: 'thread-1' })
+  })
+
+  it('refuses a thread of the wrong kind, or a different thread than the one it asked to resume', async () => {
+    for (const [persist, resume, reply] of [
+      [true, undefined, { id: 'thread-1', ephemeral: true }],
+      [false, undefined, { id: 'thread-1', ephemeral: false }],
+      [true, 'thread-1', { id: 'thread-2', ephemeral: false }],
+    ] as const) {
+      const child = fakeChild()
+      const wire = defaultWire(child)
+      wire.start()
+      const initializing = wire.initialize(new AbortController().signal)
+      child.peer.respond(await child.peer.nextMethod('initialize'), { userAgent: 'codex-cli 0.153.4' })
+      await initializing
+      await child.peer.nextMethod('initialized')
+      const starting = wire.startThread('/workspace', new AbortController().signal, {
+        persist, ...resume === undefined ? {} : { resumeThreadId: resume },
+      })
+      const thread = await child.peer.nextMethod(resume === undefined ? 'thread/start' : 'thread/resume')
+      child.peer.respond(thread, { thread: reply })
+      await expect(starting).rejects.toThrow(/subagent-codex: app-server (did not create|resumed a different)/u)
+      wire.close()
+    }
+  })
+
+  it('is off unless configured', () => {
+    expect(codex.Config({ providerName: 'codex' }).resumable).toBe(false)
+    expect(codex.Config({ providerName: 'codex', resumable: true }).resumable).toBe(true)
+  })
+})
+
 describe('run lifecycle and quiescence', () => {
   it('spawns the fixed app-server, publishes after thread creation, and disposes once', async () => {
     const child = fakeChild()

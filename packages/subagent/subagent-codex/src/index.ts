@@ -47,6 +47,13 @@ export interface Config {
   permissionMode?: CodexPermissionMode
   /** Grace in milliseconds between app-server managed-range termination tiers. */
   disposeGraceMs?: number
+  /**
+   * Let a later `send_message` continue a finished child's Codex thread (default false). Codex then keeps each child's
+   * thread in its own home folder, as an interactive session does, instead of using a private ephemeral one. The
+   * subagent service remembers which thread belongs to which child only in memory, so a child can be continued until
+   * its creator ends or the app restarts.
+   */
+  resumable?: boolean
 }
 
 export const Config: z<Config> = z.object({
@@ -56,6 +63,7 @@ export const Config: z<Config> = z.object({
   permissionMode: z.union([...CODEX_PERMISSION_MODES])
     .default(DEFAULT_CODEX_PERMISSION_MODE),
   disposeGraceMs: z.number().default(DEFAULT_DISPOSE_GRACE_MS),
+  resumable: z.boolean().default(false),
 })
 
 type ResolvedConfig = Omit<Required<Config>, 'model'> & Pick<Config, 'model'>
@@ -88,6 +96,8 @@ class CodexProvider implements SubagentProvider {
       permissionMode: this.config.permissionMode,
       env: this.config.env,
       disposeGraceMs: this.config.disposeGraceMs,
+      resumable: this.config.resumable,
+      ...request.continuation === undefined ? {} : { resumeThread: request.continuation.token },
       spawn: spawnSpec => this.ctx.subprocess.spawn(spawnSpec),
       onError: (error, stopReason) => {
         this.ctx.logger.warn(
@@ -111,6 +121,7 @@ export function apply(ctx: Context, config: Config): void {
     env: config.env as Record<string, string>,
     permissionMode: config.permissionMode ?? DEFAULT_CODEX_PERMISSION_MODE,
     disposeGraceMs: config.disposeGraceMs as number,
+    resumable: config.resumable === true,
   }
   assertPositiveFinite(
     'subagent-codex',

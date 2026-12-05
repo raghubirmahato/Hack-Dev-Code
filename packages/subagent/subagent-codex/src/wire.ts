@@ -282,23 +282,51 @@ export class CodexAppServerWire {
   }
 
   /**
-   * Create the run's private ephemeral thread and retain its identity.
+   * Create the run's thread, or continue an earlier one, and retain its identity. The thread is private and ephemeral
+   * unless the run is resumable, in which case Codex keeps it so a later run can continue it.
    * @param cwd - selected child working directory.
    * @param signal - unpublished-start cancellation.
+   * @param thread - `persist` keeps the thread after the run; `resumeThreadId` continues that earlier kept thread.
    */
-  async startThread(cwd: string, signal: AbortSignal): Promise<void> {
-    const response = object(await this.guarded(this.transport.request('thread/start', {
+  async startThread(
+    cwd: string, signal: AbortSignal, thread: { readonly persist?: boolean; readonly resumeThreadId?: string } = {},
+  ): Promise<void> {
+    const common = {
       cwd,
-      ephemeral: true,
       ...this.model === undefined ? {} : { model: this.model },
       ...THREAD_PERMISSION_PARAMS[this.permissionMode],
+    }
+    if (thread.resumeThreadId !== undefined) {
+      const response = object(await this.guarded(this.transport.request('thread/resume', {
+        threadId: thread.resumeThreadId,
+        ...common,
+      }, signal), signal), 'thread/resume response')
+      const resumed = object(response.thread, 'thread/resume thread')
+      if (string(resumed.id, 'thread/resume thread id') !== thread.resumeThreadId) {
+        throw new Error('subagent-codex: app-server resumed a different thread than requested')
+      }
+      this.threadId = thread.resumeThreadId
+      return
+    }
+    const persist = thread.persist === true
+    const response = object(await this.guarded(this.transport.request('thread/start', {
+      ...common,
+      ephemeral: !persist,
     }, signal), signal), 'thread/start response')
-    const thread = object(response.thread, 'thread/start thread')
-    const id = string(thread.id, 'thread/start thread id')
-    if (thread.ephemeral !== true) {
-      throw new Error('subagent-codex: app-server did not create an ephemeral thread')
+    const started = object(response.thread, 'thread/start thread')
+    const id = string(started.id, 'thread/start thread id')
+    if (started.ephemeral !== !persist) {
+      throw new Error(`subagent-codex: app-server did not create a${persist ? ' persistent' : 'n ephemeral'} thread`)
     }
     this.threadId = id
+  }
+
+  /**
+   * The thread this run works in.
+   * @returns the thread id, or undefined before the thread exists.
+   */
+  currentThreadId(): string | undefined {
+    return this.threadId
   }
 
   /**

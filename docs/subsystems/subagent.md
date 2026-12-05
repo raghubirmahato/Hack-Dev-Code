@@ -149,8 +149,16 @@ interface SubagentStartRequest {
 interface ResolvedSubagentStartRequest extends SubagentStartRequest {
   /** Absolute child directory captured from the parent or explicit request. */
   readonly cwd: string
+  /**
+   * Set by the subagent service when this run continues an earlier run of the same provider: that run's id, which the
+   * new run keeps, and the {@link SubagentResult.resume} token it reported. `prompt` is then the next message of the
+   * same conversation. A provider that never reports a token never receives this.
+   */
+  readonly continuation?: { readonly id: SessionId; readonly token: string }
 }
 ```
+
+An external run is single-shot unless its provider reports a resume token. When a parent-delivered, named external run completes with `SubagentResult.resume`, the service remembers that token for the child, in memory only. A later `send_message` to that child (by name) then starts the same provider again with `continuation`, as the same child, so it keeps its name, its place in the tree and its product conversation; its result reaches its creator like the first one. A message to a running external child is still refused (`NOT_CONTINUABLE`), an image is refused (`UNSUPPORTED_CAPABILITY`), and a child whose creator has ended can no longer be continued (`CONTINUATION_UNAVAILABLE`). The service remembers at most 64 such children, forgets the oldest first, and keeps a token when a continuation fails to start so the message can be retried. Nothing about it is stored, so a restart ends continuation.
 
 ## Local children and activations
 
@@ -330,6 +338,12 @@ interface SubagentResult {
   readonly diagnostic?: string
   /** Why the run ended. A non-`completed` reason means `output` may be partial. */
   readonly stopReason: SubagentStopReason
+  /**
+   * An opaque provider-owned token with which a later run of the same provider can continue this run's conversation, such
+   * as a product session or thread id. Only a provider that keeps its conversation after the run and can resume it sets
+   * one; the subagent service keeps it in memory and never shows it to a model.
+   */
+  readonly resume?: string
 }
 ```
 

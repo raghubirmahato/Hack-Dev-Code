@@ -219,6 +219,12 @@ export interface SubagentStartRequest {
 export interface ResolvedSubagentStartRequest extends SubagentStartRequest {
   /** Absolute child directory captured from the parent or explicit request. */
   readonly cwd: string
+  /**
+   * Set by the subagent service when this run continues an earlier run of the same provider: that run's id, which the
+   * new run keeps, and the {@link SubagentResult.resume} token it reported. `prompt` is then the next message of the
+   * same conversation. A provider that never reports a token never receives this.
+   */
+  readonly continuation?: { readonly id: SessionId; readonly token: string }
 }
 
 /**
@@ -311,6 +317,12 @@ export interface SubagentResult {
   readonly diagnostic?: string
   /** Why the run ended. A non-`completed` reason means `output` may be partial. */
   readonly stopReason: SubagentStopReason
+  /**
+   * An opaque provider-owned token with which a later run of the same provider can continue this run's conversation, such
+   * as a product session or thread id. Only a provider that keeps its conversation after the run and can resume it sets
+   * one; the subagent service keeps it in memory and never shows it to a model.
+   */
+  readonly resume?: string
 }
 
 /**

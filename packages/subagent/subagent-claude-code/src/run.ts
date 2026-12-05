@@ -21,6 +21,7 @@ import type { SessionId } from '@hackdevcode/dsh-session'
 import {
   settleRunResult,
   subprocessRunHandle,
+  type ResolvedSubagentStartRequest,
   type SubagentResult,
   type SubagentRun,
   type SubagentStartRequest,
@@ -158,6 +159,13 @@ export interface ClaudeCodeRunSpec {
   readonly env: Record<string, string>
   /** Subprocess termination grace passed to the shared managed-range owner. */
   readonly disposeGraceMs: number
+  /**
+   * Keep the Claude session after the run, so a later message can continue it. Claude then stores the conversation under
+   * its own configuration folder, as an interactive session does; off by default, which stores nothing.
+   */
+  readonly resumable?: boolean
+  /** The Claude session to continue, from an earlier run of a resumable provider. */
+  readonly resumeSession?: string
   /** Shared subprocess service spawn operation. */
   readonly spawn: (spec: SubprocessSpawnSpec) => SubprocessHandle
   /** Host diagnostic sink for a product failure kept outside model-visible text. */
@@ -231,12 +239,14 @@ export function successfulResult(message: SDKResultMessage): string {
  * @param query - published official SDK query.
  * @param onPermissionDenied - records a safe fact when the SDK reports native denial.
  * @param onResult - records that the SDK supplied a terminal result message.
+ * @param onSession - receives the Claude session id a terminal result message names.
  * @returns the completed shared result.
  */
 export async function consumeClaudeQuery(
   query: AsyncIterable<SDKMessage>,
   onPermissionDenied?: () => void,
   onResult?: () => void,
+  onSession?: (sessionId: string) => void,
 ): Promise<SubagentResult> {
   let answer: string | undefined
   for await (const message of query) {
@@ -246,6 +256,7 @@ export async function consumeClaudeQuery(
     }
     if (message.type !== 'result') continue
     onResult?.()
+    if (typeof message.session_id === 'string' && message.session_id !== '') onSession?.(message.session_id)
     answer = successfulResult(message)
   }
   if (answer === undefined) {
@@ -327,7 +338,9 @@ export function claudeQueryOptions(
     cwd: spec.cwd,
     ...spec.model === undefined ? {} : { model: spec.model },
     env: { ...scrubbedParentEnv(), ...spec.env },
-    persistSession: false,
+    // A resumable run keeps its session so a later message can continue it; otherwise nothing is stored.
+    persistSession: spec.resumable === true,
+    ...spec.resumeSession === undefined ? {} : { resume: spec.resumeSession },
     disallowedTools: spec.permissionMode === 'plan'
       ? ['AskUserQuestion', 'ExitPlanMode']
       : ['AskUserQuestion'],
@@ -383,7 +396,7 @@ export function claudeQueryOptions(
  * @returns the published run after both Query and the real CLI handle exist.
  */
 export async function startClaudeCodeRun(
-  request: SubagentStartRequest,
+  request: SubagentStartRequest & Pick<ResolvedSubagentStartRequest, 'continuation'>,
   spec: ClaudeCodeRunSpec,
 ): Promise<SubagentRun> {
   const prompt = textTask(request.prompt)
@@ -519,10 +532,11 @@ export async function startClaudeCodeRun(
   const publishedChild = child
   const publishedProcessFailure = childProcessFailure
   let receivedResult = false
+  let claudeSession: string | undefined
   const result = settleRunResult({
     attempt: async () => {
       try {
-        return await Promise.race([
+        const completed = await Promise.race([
           consumeClaudeQuery(publishedQuery, () => {
             capturePermissionDiagnostic(unattendedDiagnostic(
               spec.permissionMode,
@@ -532,9 +546,13 @@ export async function startClaudeCodeRun(
             ))
           }, () => {
             receivedResult = true
+          }, (sessionId) => {
+            claudeSession = sessionId
           }),
           publishedProcessFailure,
         ])
+        // Only a resumable run hands its session on, and only a completed one has a conversation worth continuing.
+        return spec.resumable === true && claudeSession !== undefined ? { ...completed, resume: claudeSession } : completed
       } catch (error: unknown) {
         const processOutcome = managedProcess?.outcome
         let facts: ClaudeCodeFailureFacts
@@ -569,7 +587,8 @@ export async function startClaudeCodeRun(
   })
 
   return subprocessRunHandle({
-    id: brandString<SessionId>(randomUUID()),
+    // A continued run keeps the identity of the run it continues.
+    id: request.continuation?.id ?? brandString<SessionId>(randomUUID()),
     result,
     signal: request.signal,
     onAbort,

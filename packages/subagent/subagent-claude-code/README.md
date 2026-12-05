@@ -42,6 +42,7 @@ The layer inserts Host rows only, so any profile can select it, including the sh
 | `env` | `{}` | Explicit SDK/CLI environment layered over the credential-scrubbed parent environment |
 | `permissionMode` | `dontAsk` | Native non-interactive permission policy fixed for every run from this provider instance |
 | `disposeGraceMs` | `3000` | Grace between the shared managed-range owner's termination tiers |
+| `resumable` | `false` | Let a later `send_message` continue a finished child's Claude conversation; Claude then keeps each child's session in its own configuration folder |
 
 | `permissionMode` value | Native behavior |
 |---|---|
@@ -70,7 +71,7 @@ The bundle inserts `tool-subagent-claude-code` as a Host row, so `subagent_claud
         maxDepth: provider-managed
 ```
 
-The tool returns the child's name after accepting the task and sends its result to the parent Agent on completion. Each external activation executes once and accepts no follow-up input or resume.
+The tool returns the child's name after accepting the task and sends its result to the parent Agent on completion. By default each external activation executes once and accepts no follow-up input or resume, and Claude stores nothing (`persistSession: false`). With `resumable: true`, Claude keeps the child's session as an interactive session does, a completed run reports its Claude `session_id` as its resume token, and a later `send_message` to the child continues the same session through the SDK's `resume` option, as the same child; the reply reaches the parent like the first result. The token is remembered only in memory, so continuation ends when the child's creator ends or the app restarts, and a message to a child that is still running is refused.
 
 ### What you get
 

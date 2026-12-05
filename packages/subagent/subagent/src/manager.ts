@@ -152,8 +152,36 @@ function failureMessage(error: unknown): string {
   return error instanceof Error ? error.message : 'unknown teardown failure'
 }
 
+/** Finished external runs remembered at most; the one remembered longest ago is forgotten first. */
+const MAX_EXTERNAL_RESUMES = 64
+
+/** How to start one external run again, captured when it started. */
+interface ExternalRestart {
+  /** The provider's start bound to the checked provider. */
+  readonly start: (request: ResolvedSubagentStartRequest) => Promise<SubagentRun>
+  /** The request that started it, without its prompt, signal and directory. */
+  readonly request: Omit<SubagentStartRequest, 'prompt' | 'signal' | 'cwd'>
+  /** The directory it ran in. */
+  readonly cwd: string
+  readonly provider: string
+  readonly label: string | undefined
+}
+
+/** A finished external run that its provider can continue, remembered in memory until forgotten or the process ends. */
+interface ExternalResume extends ExternalRestart {
+  /** The provider's token for the conversation. */
+  readonly token: string
+  readonly ancestors: readonly SessionId[]
+  readonly path: string | undefined
+  readonly rootId: SessionId
+}
+
 /** Own subagent requests and the resources of every live activation. */
 export class SubagentManager {
+  /** How each live external run started, kept until it ends so its result can be remembered for continuation. */
+  private readonly externalRestarts = new WeakMap<Activation, ExternalRestart>()
+  /** Finished external runs a later message can continue, by child id; process-local, never durable. */
+  private readonly externalResumes = new Map<SessionId, ExternalResume>()
   /** Child session id → its live Activation. Process-local, never durable. */
   private readonly resident = new Map<SessionId, Activation>()
   /** Root identities retain their pool across child settlement without retaining dead roots. */
@@ -509,6 +537,8 @@ export class SubagentManager {
         if (reservation !== undefined) {
           establishExternalCatalogChild(parent.session, activation.childId, spec.label, reservation.name)
         }
+        const { prompt: _prompt, signal: _signal, ...restartable } = request
+        this.externalRestarts.set(activation, { start, request: restartable, cwd, provider, label: spec.label })
         this.accept(activation)
         return this.receipt(activation)
       } catch (error: unknown) {
@@ -1317,6 +1347,7 @@ export class SubagentManager {
     }
     this.resident.delete(childId)
     activation.releaseSlot()
+    this.rememberExternalResume(activation, result, failure === undefined)
     const terminal: SubagentResult = failure === undefined ? result : { output: [], stopReason: 'error' }
     this.notifySettlement(activation, result)
     // The sole end publication follows resource release and parent notification,
@@ -1331,6 +1362,83 @@ export class SubagentManager {
     if (resultFailure === undefined) activation.result.resolve(result)
     else activation.result.reject(resultFailure.error)
     if (failure !== undefined) throw failure
+  }
+
+  /**
+   * Remember a finished external run that reported a resume token, so a later message can continue its conversation. A
+   * run that failed teardown, or that reported no token, is forgotten instead: nothing can be continued from it.
+   */
+  private rememberExternalResume(activation: Activation, result: SubagentResult, clean: boolean): void {
+    if (activation.kind !== 'external') return
+    const restart = this.externalRestarts.get(activation)
+    this.externalRestarts.delete(activation)
+    this.externalResumes.delete(activation.childId)
+    if (!clean || restart === undefined || result.resume === undefined || result.resume === '') return
+    // The caller of a caller-delivered run owns its result; only parent-delivered, cataloged runs are addressable.
+    if (activation.delivery !== 'parent') return
+    if (this.externalResumes.size >= MAX_EXTERNAL_RESUMES) {
+      const oldest = this.externalResumes.keys().next().value
+      if (oldest !== undefined) this.externalResumes.delete(oldest)
+    }
+    this.externalResumes.set(activation.childId, {
+      ...restart, token: result.resume, ancestors: activation.ancestors, path: activation.path, rootId: activation.root.id,
+    })
+  }
+
+  /**
+   * Continue a finished external run with another message: start the provider again with the remembered token, as the
+   * same child, so it keeps its name, its place in the tree and its conversation. Its result reaches the creator like
+   * the first run's.
+   */
+  private async resumeExternal(
+    root: Agent, childId: SessionId, resume: ExternalResume, content: ContentBlock[], options: ChildDeliveryOptions,
+  ): Promise<MessageId> {
+    if (resume.rootId !== root.id) throw new SubagentError('target belongs to another subagent tree', 'UNAUTHORIZED')
+    const parentId = resume.ancestors.at(-1)
+    const parent = parentId === undefined ? undefined : this.ctx.agents.get(parentId)
+    if (parent === undefined) {
+      throw new SubagentError(`subagent "${childId}" cannot continue because the agent that started it has ended`, 'CONTINUATION_UNAVAILABLE')
+    }
+    options.authorize?.()
+    this.assertAdmitting(root)
+    if (contentHasImage(content)) {
+      throw new SubagentError(`subagent "${childId}" is an external agent and takes text only`, 'UNSUPPORTED_CAPABILITY')
+    }
+    const message = createUserMessage({ content, source: options.source })
+    const ancestry = { root, ancestors: [...resume.ancestors], path: resume.path }
+    const messageId = message.id
+    await this.trackStartup(root, options.signal, async (signal) => {
+      const activation = await this.materialize({
+        kind: 'external',
+        provider: resume.provider,
+        ...ancestry,
+        signal,
+        delivery: 'parent',
+        start: startSignal => resume.start({
+          ...resume.request, prompt: content, cwd: resume.cwd, signal: startSignal, continuation: { id: childId, token: resume.token },
+        }),
+      })
+      try {
+        this.assertAdmitting(root)
+        signal.throwIfAborted()
+        if (activation.childId !== childId) {
+          throw new SubagentError(`subagent "${childId}" could not continue: the provider started a different run`, 'DUPLICATE_CHILD')
+        }
+        const { start, request, cwd, provider, label } = resume
+        this.externalRestarts.set(activation, { start, request, cwd, provider, label })
+        this.externalResumes.delete(childId)
+        this.accept(activation)
+        options.onAccepted?.()
+      } catch (error: unknown) {
+        try {
+          await this.dispose(activation)
+        } catch (cleanupError: unknown) {
+          this.ctx.logger.warn(`subagent "${activation.childId}" continuation rollback failed: ${failureMessage(cleanupError)}`)
+        }
+        throw error
+      }
+    })
+    return messageId
   }
 
   /** Deliver the captured execution result to the durable direct parent after cleanup. */
@@ -1399,6 +1507,8 @@ export class SubagentManager {
           return { messageId: message.id }
         }
         const activation = this.resident.get(childId)
+        const resumable = activation === undefined ? this.externalResumes.get(childId) : undefined
+        if (resumable !== undefined) return { messageId: await this.resumeExternal(root, childId, resumable, content, options) }
         if (activation === undefined) {
           const restored = await this.restoreTarget(root, childId, options.signal)
           return { messageId: await this.submitMaterialized(restored, content, options, root) }

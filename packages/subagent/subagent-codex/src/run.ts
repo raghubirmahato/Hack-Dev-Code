@@ -19,6 +19,7 @@ import {
   subprocessRunHandle,
   type SubagentResult,
   type SubagentRun,
+  type ResolvedSubagentStartRequest,
   type SubagentStartRequest,
   type SubagentStopReason,
 } from '@hackdevcode/dsh-subagent'
@@ -148,6 +149,13 @@ export interface CodexRunSpec {
   readonly env: Record<string, string>
   /** Subprocess termination grace passed to the shared managed-range owner. */
   readonly disposeGraceMs: number
+  /**
+   * Keep the Codex thread after the run, so a later message can continue it. Codex then stores the thread under its
+   * own home folder, as an interactive session does; off by default, which uses a private ephemeral thread.
+   */
+  readonly resumable?: boolean
+  /** The Codex thread to continue, from an earlier run of a resumable provider. */
+  readonly resumeThread?: string
   /** Shared subprocess service spawn operation. */
   readonly spawn: (spec: SubprocessSpawnSpec) => SubprocessHandle
   /** Diagnostic sink for a post-publication error flattened into a result. */
@@ -223,7 +231,7 @@ export async function disposeCodexChild(
  * @returns the published run after initialization and ephemeral thread creation.
  */
 export async function startCodexRun(
-  request: SubagentStartRequest,
+  request: SubagentStartRequest & Pick<ResolvedSubagentStartRequest, 'continuation'>,
   spec: CodexRunSpec,
 ): Promise<SubagentRun> {
   const texts = textTask(request.prompt)
@@ -317,7 +325,13 @@ export async function startCodexRun(
     wire.start()
     await Promise.race([wire.initialize(request.signal), processFailure])
     startupStage = 'thread-start'
-    await Promise.race([wire.startThread(spec.cwd, request.signal), processFailure])
+    await Promise.race([
+      wire.startThread(spec.cwd, request.signal, {
+        ...spec.resumable === true ? { persist: true } : {},
+        ...spec.resumeThread === undefined ? {} : { resumeThreadId: spec.resumeThread },
+      }),
+      processFailure,
+    ])
   } catch (error: unknown) {
     request.signal.removeEventListener('abort', onAbort)
     const cancelledBeforeCleanup = runAbort.signal.aborted
@@ -384,7 +398,11 @@ export async function startCodexRun(
           wire.runTurn(texts, runAbort.signal),
           publishedProcessFailure,
         ])
-        if (terminal.stopReason === 'completed') return terminal
+        if (terminal.stopReason === 'completed') {
+          // Only a resumable run hands its thread on, and only a completed one has a conversation worth continuing.
+          const thread = wire.currentThreadId()
+          return spec.resumable === true && thread !== undefined ? { ...terminal, resume: thread } : terminal
+        }
         // Let stderr already queued with the terminal frame reach the Host
         // before the non-completed result settles.
         await new Promise<void>((resolve) => { setImmediate(resolve) })
@@ -426,7 +444,8 @@ export async function startCodexRun(
   })
 
   return subprocessRunHandle({
-    id: brandString<SessionId>(randomUUID()),
+    // A continued run keeps the identity of the run it continues.
+    id: request.continuation?.id ?? brandString<SessionId>(randomUUID()),
     result,
     signal: request.signal,
     onAbort,

@@ -940,6 +940,47 @@ describe('dsh-tool-subagent-control interrupt_agent', () => {
     expect(result.error?.info).toEqual({ name: 'ToolContextUnavailableError', code: 'TOOL_CONTEXT_UNAVAILABLE' })
   })
 
+  describe('send_message to a finished external child', () => {
+    it('continues the same child by name, with the token its provider reported, and keeps it addressable', async () => {
+      const { ctx, parent } = await setup([])
+      const started: { prompt: string; token: string | undefined; id: SessionId | undefined }[] = []
+      const unregister = ctx.subagents.registerProvider({
+        name: 'resumable', inheritsParentContext: false,
+        capabilities: { agentOptions: false, agentPreset: false, outputSchema: false, depthLimit: false },
+        start: (request) => {
+          const prompt = request.prompt.map(block => block.type === 'text' ? block.text : '').join('')
+          started.push({ prompt, token: request.continuation?.token, id: request.continuation?.id })
+          return Promise.resolve({
+            id: request.continuation?.id ?? brandString<SessionId>('external-worker'),
+            result: Promise.resolve({ output: [{ type: 'text', text: `done ${started.length}` }], stopReason: 'completed' as const, resume: `token-${started.length}` }),
+            dispose: () => Promise.resolve(),
+          })
+        },
+      })
+      try {
+        const first = await ctx.subagents.startActivation({
+          provider: 'resumable', label: 'external work', name: 'ext', delivery: 'parent', parent, signal: testToolSignal,
+          prompt: [{ type: 'text', text: 'first task' }],
+        })
+        await first.result
+        await vi.waitFor(() => { expect(ctx.subagents.capacityOf(parent).running).toBe(0) })
+
+        const sent = await callTool(ctx, 'send_message', { agent: 'ext', message: 'second task' }, parent)
+        expect(sent.isError).toBe(false)
+        await vi.waitFor(() => { expect(started).toHaveLength(2) })
+        expect(started[1]).toMatchObject({ token: 'token-1', id: first.childId })
+        expect(started[1]!.prompt).toContain('second task')
+
+        await vi.waitFor(() => { expect(ctx.subagents.capacityOf(parent).running).toBe(0) })
+        expect((await callTool(ctx, 'send_message', { agent: 'ext', message: 'third task' }, parent)).isError).toBe(false)
+        await vi.waitFor(() => { expect(started).toHaveLength(3) })
+        expect(started[2]).toMatchObject({ token: 'token-2', id: first.childId })
+      } finally {
+        unregister()
+      }
+    })
+  })
+
   describe('fork_agent', () => {
     /** The lead has one finished turn, and a live worker is held mid-step below it. */
     async function withWarmLead() {

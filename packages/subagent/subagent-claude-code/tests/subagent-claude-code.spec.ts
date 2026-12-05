@@ -1032,6 +1032,55 @@ describe('query options and result mapping', () => {
   })
 })
 
+describe('resumable runs', () => {
+  const sessionResult = (id: string, answer = 'done'): SDKResultMessage => ({ ...success(answer), session_id: id })
+  const continuation = { id: 'claude-worker' as never, token: 'session-1' }
+  const resolved = (prompt?: ContentBlock[]) => ({ ...request(prompt), cwd: '/workspace' })
+
+  it('stores nothing and reports no token by default, even when the SDK names a session', async () => {
+    const fixture = fakeRun([sessionResult('session-1')])
+    const run = await startClaudeCodeRun(resolved(), fixture.spec)
+    await expect(run.result).resolves.toEqual({ output: [{ type: 'text', text: 'done' }], stopReason: 'completed' })
+    expect(fixture.options[0]!.persistSession).toBe(false)
+    expect(fixture.options[0]).not.toHaveProperty('resume')
+    await run.dispose()
+  })
+
+  it('keeps the Claude session and reports its id as the resume token when resumable', async () => {
+    const fixture = fakeRun([sessionResult('session-1')])
+    const run = await startClaudeCodeRun(resolved(), { ...fixture.spec, resumable: true })
+    await expect(run.result).resolves.toEqual({ output: [{ type: 'text', text: 'done' }], stopReason: 'completed', resume: 'session-1' })
+    expect(fixture.options[0]!.persistSession).toBe(true)
+    expect(fixture.options[0]).not.toHaveProperty('resume')
+    await run.dispose()
+  })
+
+  it('continues the named Claude session under the id of the run it continues', async () => {
+    const fixture = fakeRun([sessionResult('session-1', 'second answer')])
+    const run = await startClaudeCodeRun({ ...resolved([{ type: 'text', text: 'follow up' }]), continuation }, {
+      ...fixture.spec, resumable: true, resumeSession: continuation.token,
+    })
+    expect(run.id).toBe(continuation.id)
+    await expect(run.result).resolves.toMatchObject({ output: [{ type: 'text', text: 'second answer' }], resume: 'session-1' })
+    expect(fixture.options[0]).toMatchObject({ persistSession: true, resume: 'session-1' })
+    await run.dispose()
+  })
+
+  it('reports no token for a run that did not complete', async () => {
+    const fixture = fakeRun([{ ...failure('error_during_execution'), session_id: 'session-1' }])
+    const run = await startClaudeCodeRun(resolved(), { ...fixture.spec, resumable: true })
+    const result = await run.result
+    expect(result.stopReason).toBe('error')
+    expect(result).not.toHaveProperty('resume')
+    await run.dispose()
+  })
+
+  it('is off unless configured, and reads the option from the profile', () => {
+    expect(claudeCode.Config({ providerName: 'claude-code' }).resumable).toBe(false)
+    expect(claudeCode.Config({ providerName: 'claude-code', resumable: true }).resumable).toBe(true)
+  })
+})
+
 describe('run publication, cancellation, and settlement', () => {
   it('publishes only after Query and managed child exist, then disposes once', async () => {
     const fixture = fakeRun([success('exact answer')])

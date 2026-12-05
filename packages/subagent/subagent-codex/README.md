@@ -42,6 +42,7 @@ The layer inserts Host rows only, so any profile can select it, including the sh
 | `env` | `{}` | Explicit child environment layered over the credential-scrubbed parent environment |
 | `permissionMode` | `never` | Native non-interactive approval and sandbox mode fixed for every thread from this provider instance |
 | `disposeGraceMs` | `3000` | Grace between the shared managed-range owner's termination tiers |
+| `resumable` | `false` | Let a later `send_message` continue a finished child's Codex thread; Codex then keeps each child's thread in its own home folder instead of a private ephemeral one |
 
 | `permissionMode` value | `thread/start` fields | Native behavior |
 |---|---|---|
@@ -68,7 +69,7 @@ The bundle inserts `tool-subagent-codex` as a Host row, so `subagent_codex` is a
         maxDepth: provider-managed
 ```
 
-The tool returns the child's name after accepting the task and sends its result to the parent Agent on completion. Each external activation executes once and accepts no follow-up input or resume.
+The tool returns the child's name after accepting the task and sends its result to the parent Agent on completion. By default each external activation executes once on a private ephemeral thread and accepts no follow-up input or resume. With `resumable: true`, the thread is created with `ephemeral: false`, a completed run reports the thread id as its resume token, and a later `send_message` to the child continues that thread with `thread/resume` (the same model and permission fields as `thread/start`), as the same child; the reply reaches the parent like the first result. The token is remembered only in memory, so continuation ends when the child's creator ends or the app restarts, and a message to a child that is still running is refused.
 
 ### What you get
 

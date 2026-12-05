@@ -70,6 +70,7 @@ Keep these on every port. Each group lists the commits to read when a port confl
 | Workflow engine and Hack Dev Code worktrees | Workflow runs accept named host functions, called from scripts as `host(name, input)`; builder worktrees are created and merged by `dsh-hackdev-worktree` instead of by agents, and a swarm worker keeps its worktree, branch and conversation across rounds. | `05085f603e`, `075bd31409` |
 | Worktree tools | The worktree service records typed `worktree/created` and `worktree/entered` events; the Web profile template selects the worktree bundle, and the Forge bundle relies on it instead of inserting its own service. | `09346dcdc6` |
 | Team tools | `board_wait` and `fork_agent` in `tool-subagent-control`, `select_agent_model` in `tool-subagent`; the subagent core's start request takes a `forkSource`, and the fork provider advertises it. | `b262eae4a8` |
+| External subagents | Claude Code and Codex providers gain an opt-in `resumable` option; the subagent service remembers a finished external child's resume token and `send_message` continues it as the same child. | M3.5 commit |
 | Gates | `verify-empty-catch` no longer requires the removed `website/` folder. | `7eafed6203` |
 | Tests | Longer timeouts for git-heavy and process-spawning tests on slower Linux machines, and fixes for Windows-only failures. | `296e076211`, `ef9f038859`, `032b16524f` |
 
