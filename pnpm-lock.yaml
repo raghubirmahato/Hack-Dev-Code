@@ -457,6 +457,12 @@ importers:
       '@hackdevcode/dsh-home-paths':
         specifier: workspace:*
         version: link:../../packages/util/home-paths
+      '@hackdevcode/dsh-hooks-claude-code':
+        specifier: workspace:*
+        version: link:../../packages/experimental/hooks-claude-code
+      '@hackdevcode/dsh-hooks-codex':
+        specifier: workspace:*
+        version: link:../../packages/experimental/hooks-codex
       '@hackdevcode/dsh-http-proxy':
         specifier: workspace:*
         version: link:../../packages/util/http-proxy
@@ -665,12 +671,6 @@ importers:
       '@hackdevcode/dsh-fs-sandbox':
         specifier: workspace:*
         version: link:../../packages/fs/fs-sandbox
-      '@hackdevcode/dsh-hooks-claude-code':
-        specifier: workspace:*
-        version: link:../../packages/experimental/hooks-claude-code
-      '@hackdevcode/dsh-hooks-codex':
-        specifier: workspace:*
-        version: link:../../packages/experimental/hooks-codex
       '@hackdevcode/dsh-host-frontend-static':
         specifier: workspace:*
         version: link:../../packages/host/frontend-static
@@ -12227,6 +12227,9 @@ importers:
 
   packages/experimental/hooks-claude-code:
     dependencies:
+      '@hackdevcode/dsh-util-values':
+        specifier: workspace:*
+        version: link:../../util/values
       '@hackdevcode/schemastery':
         specifier: link:../../../vendor/schemastery
         version: link:../../../vendor/schemastery

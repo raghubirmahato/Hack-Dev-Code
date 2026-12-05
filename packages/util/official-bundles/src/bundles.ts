@@ -92,6 +92,8 @@ export const OPTIONAL_BUNDLES: readonly string[] = [
   '@hackdevcode/dsh-experimental-forge-bundle',
   '@hackdevcode/dsh-deepseek-chat-import',
   '@hackdevcode/dsh-client-ui-connectors',
+  '@hackdevcode/dsh-hooks-claude-code',
+  '@hackdevcode/dsh-hooks-codex',
 ]
 
 /** Public DSH release members available through the ordinary on-demand bundle installer. */

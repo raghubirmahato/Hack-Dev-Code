@@ -673,7 +673,7 @@ Source: [`packages/interaction/permission-presets/src/index.ts:61`](../packages/
 'plan/mode': { active: boolean }
 ```
 
-Source: [`packages/plan/plan-mode/src/index.ts:59`](../packages/plan/plan-mode/src/index.ts)
+Source: [`packages/plan/plan-mode/src/index.ts:62`](../packages/plan/plan-mode/src/index.ts)
 
 ### `request/*`
 

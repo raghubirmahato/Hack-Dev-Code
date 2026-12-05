@@ -194,6 +194,28 @@ Arguments, results, and additional context are data-dependent and resent until c
 
 Append-only; newly visible content follows the reusable request prefix and does not invalidate existing KV Cache entries.
 
+### Replaced tool arguments
+
+#### What the model sees
+
+When a `tools/pre-execute` decision replaces a call's arguments, the call's own history entry keeps the model's arguments and the next request adds one user message:
+
+##### Replacement note
+
+```markdown
+Note: a hook changed the arguments of your <tool> call (<call id>) before it ran. It ran with: <arguments as JSON>
+```
+
+A replacement the tool's schema rejects fails the call with `Error: a hook replaced the arguments of <tool> with ones that cannot be used: <violations>`, and the tool does not run.
+
+#### Token effect
+
+One short message per replaced call, proportional to the replacement's JSON size.
+
+#### KV Cache effect
+
+Appended after the call's result, so existing cached prefixes stay valid.
+
 ## Known Limitations and Deferred Work
 
 <a id="known-limitations-and-deferred-work"></a>
@@ -202,7 +224,7 @@ Append-only; newly visible content follows the reusable request prefix and does 
 These limits define when the registry needs special care. They are current package constraints, not a task backlog.
 
 - **Concurrency policy is not an event gate** — `executionMode()` reads the resolved tool definition directly; plugins can only declare a classifier on definitions they own.
-- **`tools/pre-execute` deliberately cannot rewrite `exec.arguments`** — logged and rendered args would desync from what ran; the rewrite design is [a proposed Agent Note](../../../.agents/notes/proposed/feature/2026-06-30-pre-tool-input-rewrite.md).
+- **A `tools/pre-execute` rewrite leaves history as the model sent it** — an `allow` or `ask` decision may carry `updatedArguments`; the pipeline validates them against the tool's parameter schema, refuses one that would make a concurrency-safe call unsafe (the batch may already run it beside others), applies them before approval and guards, logs the replacement, and adds a `tool-arguments-replaced` context message to the next request naming the arguments the call ran with. The `tool/call` event and its card keep the model's original arguments.
 - **Caller-defined subagent and workflow structured outputs remain object-rooted** — this is a consumer-level guard; the shared schema vocabulary and tool outputs support every JSON root.
 - **`timeoutMs` on a definition is declarative only** — the registry never enforces deadlines; enforcement requires the `@hackdevcode/dsh-tool-call-timeout-policy` wrapper.
 - **Some tool prompt text stays when its tool is restricted** — only a definition's `guidance` follows the tool's availability. Sections registered apart from their tool with `systemPrompt.section()`, such as bash's, stay while their plugin is loaded. So do the sections of per-Agent providers (Web, Plan, Office, Team) and CUA, the delegation depth context, the `send_message` and `list_agents` lines of the subagent identity context, and the skill catalog message.

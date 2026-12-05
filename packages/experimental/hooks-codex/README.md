@@ -31,6 +31,10 @@ Mount this package, point `configPath` at your `hooks.json`, and the hooks you a
 
 Use it when you own a Codex `hooks.json` and its command hooks should gate prompts, tools, and turns. Skip it for behavior with no Codex equivalent: a native plugin has the full harness API, while this bridge runs only the reference tool's command-hook subset.
 
+### Switch it on
+
+The installation ships this package as an optional bundle, off by default. Switching on **Codex hooks** in the plugin manager mounts the bridge with `configPath` set to your own `~/.codex/hooks.json`. It never reads a repository's `.codex` files, so opening a repository cannot run commands it ships. A missing file is logged at info level and registers no hooks.
+
 ### Smallest working setup
 
 ```yaml

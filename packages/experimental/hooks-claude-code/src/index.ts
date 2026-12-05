@@ -3,7 +3,7 @@
  * extension points. It supports SessionStart, prompt/tool pre/post, Stop, and subagent
  * start/stop. It owns Claude payloads, environment, substitution, and decision
  * mapping; shared execution and parsing live in `dsh-hook-protocol`.
- * `updatedInput` is logged and warned but not honored. Bespoke behavior should
+ * A PreToolUse `updatedInput` replaces the tool's arguments. Bespoke behavior should
  * use typed native plugins on the same extension points.
  * @module @hackdevcode/dsh-hooks-claude-code
  */
@@ -24,6 +24,7 @@ declare module '@hackdevcode/dsh-llm' {
 
 import type { ContentBlock, MessageSource } from '@hackdevcode/dsh-llm'
 import type { UserMessage } from '@hackdevcode/dsh-session'
+import { snapshotJsonValue, type JsonValue } from '@hackdevcode/dsh-util-values'
 import type { PostToolDecision, PreToolDecision, ToolExecution, ToolExecutionResult } from '@hackdevcode/dsh-tools'
 import {
   appendHookInvoked,
@@ -123,7 +124,9 @@ export function apply(ctx: Context, config: Config): void {
       ctx.logger.warn(`hooks-claude-code: skipping unsupported "${s.type}" hook on ${s.event} (only command hooks run)`)
     }
   } catch (error: unknown) {
-    ctx.logger.warn(`hooks-claude-code: could not load hook config "${config.configPath}": ${String(error)} — no hooks registered`)
+    // A missing file is the ordinary state for a person without hooks; only an unreadable or broken one is a warning.
+    const missing = error instanceof Error && 'code' in error && error.code === 'ENOENT'
+    ctx.logger[missing ? 'info' : 'warn'](`hooks-claude-code: could not load hook config "${config.configPath}": ${String(error)} — no hooks registered`)
     return
   }
 
@@ -184,8 +187,8 @@ export function apply(ctx: Context, config: Config): void {
           expectedEventName: point,
         }, () => performance.now())
         outputs.push(output)
-        if (output.updatedInput !== undefined) {
-          ctx.logger.warn(`hooks-claude-code: ${point} hook requested updatedInput, which is not yet honored (ignored)`)
+        if (output.updatedInput !== undefined && point !== 'PreToolUse') {
+          ctx.logger.warn(`hooks-claude-code: ${point} hook requested updatedInput, which only PreToolUse supports (ignored)`)
         }
         if (output.systemMessage !== undefined) {
           ctx.logger.warn(`hooks-claude-code: ${point} hook emitted a systemMessage, which is not yet surfaced (ignored)`)
@@ -251,8 +254,16 @@ export function apply(ctx: Context, config: Config): void {
     const turn = lastTurn(ctx, exec.agent)
     const merged = await runPoint('PreToolUse', exec.name, preToolPayload(exec), { ...exec.agent ? { agent: exec.agent } : {}, turn, signal: exec.signal })
     if (merged.decision === 'deny') return { kind: 'deny', reason: merged.reason ?? 'blocked by PreToolUse hook', info: { name: HOOK_ERROR_NAME, code: HOOK_DENIED } }
-    if (merged.decision === 'ask') return { kind: 'ask', ...merged.reason !== undefined ? { reason: merged.reason } : {} }
-    return next()
+    const updated = merged.updatedInput === undefined ? undefined : jsonRecord(merged.updatedInput)
+    if (merged.updatedInput !== undefined && updated === undefined) {
+      ctx.logger.warn('hooks-claude-code: PreToolUse hook requested an updatedInput that is not a JSON object (ignored)')
+    }
+    const rewrite = updated === undefined ? {} : { updatedArguments: updated }
+    if (merged.decision === 'ask') return { kind: 'ask', ...merged.reason !== undefined ? { reason: merged.reason } : {}, ...rewrite }
+    const downstream = await next()
+    // A later listener's own rewrite or refusal wins; otherwise the hook's rewrite rides on its decision.
+    if (updated === undefined || (downstream.kind !== 'allow' && downstream.kind !== 'ask')) return downstream
+    return downstream.updatedArguments === undefined ? { ...downstream, ...rewrite } : downstream
   })
 
   // --- PostToolUse → PostToolDecision. Matcher subject is the tool name. ---
@@ -339,6 +350,13 @@ const SUBAGENT_TYPE = 'general-purpose'
 // hook input schema; this is the part a bridge owns. ---
 
 /** The last open turn number in the agent's log, or 0 without an agent. */
+/** A hook's `updatedInput` as a detached JSON object, or undefined when it is not one. */
+function jsonRecord(value: Record<string, unknown>): Record<string, JsonValue> | undefined {
+  const detached = snapshotJsonValue<JsonValue>(value as JsonValue)
+  if (detached === undefined || detached === null || typeof detached !== 'object' || Array.isArray(detached)) return undefined
+  return detached
+}
+
 function lastTurn(ctx: Context, agent: Agent | undefined): number {
   if (!agent) return 0
   return ctx.agents.turnBoundaryOf(agent.session).lastTurn

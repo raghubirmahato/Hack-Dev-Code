@@ -1,0 +1,7 @@
+# Runs the command hooks of the person's own Claude Code user settings. Repository hook files are not read,
+# so opening a repository never runs commands it ships; point configPath at one explicitly to opt in.
+- insert:
+    - id: hooks-claude-code
+      name: '@hackdevcode/dsh-hooks-claude-code'
+      config:
+        configPath: !!js "(process.env.USERPROFILE || process.env.HOME || '') + '/.claude/settings.json'"

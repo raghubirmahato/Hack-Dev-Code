@@ -29,6 +29,11 @@ export interface MergedHookOutcome {
   additionalContext: string[]
   /** Every hook's `systemMessage`, in hook order. */
   systemMessages: string[]
+  /**
+   * The tool-input rewrite of the last hook that asked for one. Matched hooks run independently and none sees
+   * another's rewrite, so a later rewrite replaces an earlier one rather than composing with it.
+   */
+  updatedInput?: Record<string, unknown>
 }
 
 /** Rank a single hook's decision for the deny>ask>allow precedence (higher = stricter). */
@@ -67,6 +72,7 @@ export function mergeHookOutputs(outputs: HookOutput[]): MergedHookOutcome {
   let stopReason: string | undefined
   const additionalContext: string[] = []
   const systemMessages: string[] = []
+  let updatedInput: Record<string, unknown> | undefined
 
   for (const out of outputs) {
     const r = rank(out.decision)
@@ -86,6 +92,7 @@ export function mergeHookOutputs(outputs: HookOutput[]): MergedHookOutcome {
     if (out.systemMessage !== undefined && out.systemMessage.length > 0) {
       systemMessages.push(out.systemMessage)
     }
+    if (out.updatedInput !== undefined) updatedInput = out.updatedInput
   }
 
   const reasons = reasonsByRank.get(maxRank) ?? []
@@ -96,5 +103,6 @@ export function mergeHookOutputs(outputs: HookOutput[]): MergedHookOutcome {
     ...stopReason !== undefined ? { stopReason } : {},
     additionalContext,
     systemMessages,
+    ...updatedInput !== undefined ? { updatedInput } : {},
   }
 }

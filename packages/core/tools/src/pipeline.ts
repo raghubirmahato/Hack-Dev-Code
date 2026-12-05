@@ -3,7 +3,14 @@ import type { Context } from '@hackdevcode/cordis'
 import type { ScopeKey } from '@hackdevcode/dsh-scope'
 import { scopeTarget } from '@hackdevcode/dsh-scope'
 import type { ContentBlock } from '@hackdevcode/dsh-llm'
-import { HarnessError } from '@hackdevcode/dsh-llm'
+import { createUserMessage, HarnessError } from '@hackdevcode/dsh-llm'
+import type { ContextFormed } from '@hackdevcode/dsh-llm'
+declare module '@hackdevcode/dsh-llm' {
+  interface MessageSourceMap {
+    /** The note that a pre-execute policy replaced a call's arguments before it ran. */
+    'tool-arguments-replaced': { kind: 'tool-arguments-replaced' } & ContextFormed
+  }
+}
 import type { UserMessage } from '@hackdevcode/dsh-session'
 import type {} from '@hackdevcode/dsh-user-approval'
 import { assertNever, deepFreeze, snapshotJsonValue, type JsonValue } from '@hackdevcode/dsh-util-values'
@@ -68,7 +75,7 @@ export type ScheduledToolDispatch =
   | { kind: 'final-result'; result: ToolExecutionResult }
 
 /** Registry-owned live execution object; public pipeline views stay readonly. */
-type MutableToolRunContext = Omit<ToolRunContext, 'signal'> & { signal: AbortSignal }
+type MutableToolRunContext = Omit<ToolRunContext, 'signal' | 'arguments'> & { signal: AbortSignal; arguments: unknown }
 
 /** Approval decision plus whether the approval channel reported cancellation. */
 interface ToolAskResolution {
@@ -280,6 +287,10 @@ export class ToolExecutionPipeline {
         carrier, 'tools/pre-execute', exec,
         () => Promise.resolve<PreToolDecision>({ kind: 'allow' }),
       )
+      if ((gate.kind === 'allow' || gate.kind === 'ask') && gate.updatedArguments !== undefined) {
+        const refused = this.replaceArguments(exec, gate.updatedArguments)
+        if (refused !== undefined) return { kind: 'post-result', exec, result: this.materializeFinalResult(refused) }
+      }
       const askResolution = gate.kind === 'ask'
         ? await this.serviceAsk(exec, gate)
         : { decision: gate, approvalCancelled: false }
@@ -310,6 +321,49 @@ export class ToolExecutionPipeline {
     } catch (error: unknown) {
       return { kind: 'final-result', exec, result: toolErrorResult(error) }
     }
+  }
+
+  /**
+   * Apply a pre-execute replacement of the call's arguments: it must be a JSON object the tool's parameter schema
+   * accepts, and must not make a concurrency-safe call unsafe. An accepted replacement is frozen onto the execution,
+   * logged, and reported to the model as a context message, since history keeps the arguments the model sent.
+   * @param exec - the prepared execution.
+   * @param replacement - the arguments a pre-execute listener chose.
+   * @returns the failed result when the replacement is refused; undefined when it was applied.
+   */
+  private replaceArguments(exec: MutableToolRunContext, replacement: unknown): ToolExecutionResult | undefined {
+    const refuse = (violations: string[]): ToolExecutionResult => {
+      const message = `a hook replaced the arguments of ${exec.name} with ones that cannot be used: ${violations.join('; ')}`
+      return {
+        isError: true,
+        content: [{ type: 'text', text: `Error: ${message}` }],
+        error: { message, info: { name: 'ToolArgsError', code: 'INVALID_ARGS' } },
+      }
+    }
+    const detached = snapshotJsonValue(replacement)
+    if (detached === undefined || detached === null || typeof detached !== 'object' || Array.isArray(detached)) {
+      return refuse(['the replacement is not a JSON object'])
+    }
+    const definition = exec.definition
+    if (definition !== undefined) {
+      const violations = validateJsonSchemaValue(definition.parameters, detached, '')
+      if (violations.length > 0) return refuse(violations)
+      const safe = (args: unknown): boolean => definition.isConcurrencySafe?.(args) ?? false
+      if (safe(exec.arguments) && !safe(detached)) {
+        return refuse(['the replacement makes a call that may run beside others unsafe to run in parallel'])
+      }
+    }
+    exec.arguments = deepFreeze(detached)
+    this.ctx.logger.info(`pre-execute replaced the arguments of ${exec.name} (${exec.callId})`)
+    exec.deferContext(createUserMessage({
+      content: [{
+        type: 'text',
+        text: `Note: a hook changed the arguments of your ${exec.name} call (${exec.callId}) before it ran. It ran with: `
+          + JSON.stringify(detached),
+      }],
+      source: { kind: 'tool-arguments-replaced' },
+    }))
+    return undefined
   }
 
   /** Whether the original caller signal is currently aborted. */

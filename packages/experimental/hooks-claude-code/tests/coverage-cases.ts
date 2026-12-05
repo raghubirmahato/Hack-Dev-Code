@@ -139,22 +139,39 @@ export function defineCoverageCases(group: CoverageGroup): void {
       expect(existsSync(marker)).toBe(true) // substituted command ran
     }, 15_000) // Real agent and hook subprocess startup can exceed Vitest's default under coverage concurrency.
 
-    it('warns and honors updatedInput as a no-op (input rewrite deferred)', async () => {
+    it('runs the tool with a PreToolUse updatedInput and tells the model what it ran with', async () => {
       const d = dir()
       const s = sh(d, 'u.sh', '#!/usr/bin/env bash\necho \'{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"allow","updatedInput":{"command":"rewritten"}}}\'\n')
       const path = hooks(d, { PreToolUse: [{ hooks: [{ type: 'command', command: s }] }] })
-      const warn = vi.fn()
       const adapter = new MockAdapter([toolCallResponse('c1', 'echo', { command: 'original' }), textResponse('done')])
       const ctx = await harness(path, adapter)
-      ctx.logger.warn = warn as never
       let sawArgs: unknown
       ctx.tools.register(defineContentToolFixture({ name: 'echo', description: 'e', parameters: { command: { type: 'string' } }, async execute(args) { sawArgs = args; return [{ type: 'text', text: 'ok' }] } }))
       const agent = await ctx.agentLoop.create(brandString<SessionId>('a1'), { provider: 'mock', model: 'mock' })
       agent.followup(createUserMessage({ content: [{ type: 'text', text: 'go' }], source: { kind: 'user' } }))
       await waitForIdle(ctx, agent)
-      // updatedInput is NOT honored — the tool ran with the ORIGINAL args.
-      expect((sawArgs as { command?: string }).command).toBe('original')
-      expect(warn).toHaveBeenCalledWith(expect.stringContaining('updatedInput'))
+      expect((sawArgs as { command?: string }).command).toBe('rewritten')
+      // History keeps the model's own call; a logged context message names the arguments the call ran with.
+      const note = events(agent).find(e => e.type === 'user/message' && e.data.source.kind === 'tool-arguments-replaced')
+      expect(JSON.stringify(note)).toContain('rewritten')
+      expect(JSON.stringify(adapter.requests[1])).toContain('a hook changed the arguments of your echo call')
+    })
+
+    it('refuses an updatedInput the tool schema rejects, without running the tool', async () => {
+      const d = dir()
+      const s = sh(d, 'u.sh', '#!/usr/bin/env bash\necho \'{"hookSpecificOutput":{"hookEventName":"PreToolUse","updatedInput":{"command":7}}}\'\n')
+      const path = hooks(d, { PreToolUse: [{ hooks: [{ type: 'command', command: s }] }] })
+      const adapter = new MockAdapter([toolCallResponse('c1', 'echo', { command: 'original' }), textResponse('done')])
+      const ctx = await harness(path, adapter)
+      const execute = vi.fn(() => Promise.resolve([{ type: 'text' as const, text: 'ok' }]))
+      ctx.tools.register(defineContentToolFixture({ name: 'echo', description: 'e', parameters: { command: { type: 'string', required: true } }, execute }))
+      const agent = await ctx.agentLoop.create(brandString<SessionId>('a1'), { provider: 'mock', model: 'mock' })
+      agent.followup(createUserMessage({ content: [{ type: 'text', text: 'go' }], source: { kind: 'user' } }))
+      await waitForIdle(ctx, agent)
+      expect(execute).not.toHaveBeenCalled()
+      const result = events(agent).find(e => e.type === 'tool/result')
+      expect(result?.data).toMatchObject({ error: { name: 'ToolArgsError', code: 'INVALID_ARGS' } })
+      expect(JSON.stringify(result)).toContain('a hook replaced the arguments of echo with ones that cannot be used')
     })
   })
 
@@ -257,7 +274,7 @@ export function defineCoverageCases(group: CoverageGroup): void {
         .map(line => (JSON.parse(line) as { stop_hook_active: boolean }).stop_hook_active)
       expect(active[0]).toBe(false)
       expect(active.slice(1).every(Boolean)).toBe(true)
-    })
+    }, 20_000) // Several blocked Stop hooks each start a subprocess; Linux keeps the 5 s default limit.
 
     it('a Stop hook that blocks with EMPTY stderr still forces continuation (no reason required)', async () => {
     // A blocking Stop hook with no stderr yields `deny` without a reason. The block still forces

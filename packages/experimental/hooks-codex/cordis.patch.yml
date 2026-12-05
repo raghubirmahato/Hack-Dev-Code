@@ -1,0 +1,7 @@
+# Runs the command hooks of the person's own Codex hooks file. Repository hook files are not read,
+# so opening a repository never runs commands it ships; point configPath at one explicitly to opt in.
+- insert:
+    - id: hooks-codex
+      name: '@hackdevcode/dsh-hooks-codex'
+      config:
+        configPath: !!js "(process.env.USERPROFILE || process.env.HOME || '') + '/.codex/hooks.json'"

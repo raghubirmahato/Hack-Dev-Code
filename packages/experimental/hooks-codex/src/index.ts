@@ -104,7 +104,9 @@ export function apply(ctx: Context, config: Config): void {
       ctx.logger.warn(`hooks-codex: skipping ${s.reason} on ${s.event} (only sync command hooks run)`)
     }
   } catch (error: unknown) {
-    ctx.logger.warn(`hooks-codex: could not load hook config "${config.configPath}": ${String(error)} — no hooks registered`)
+    // A missing file is the ordinary state for a person without hooks; only an unreadable or broken one is a warning.
+    const missing = error instanceof Error && 'code' in error && error.code === 'ENOENT'
+    ctx.logger[missing ? 'info' : 'warn'](`hooks-codex: could not load hook config "${config.configPath}": ${String(error)} — no hooks registered`)
     return
   }
 
