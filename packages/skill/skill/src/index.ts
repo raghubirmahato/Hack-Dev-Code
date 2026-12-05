@@ -56,6 +56,18 @@ export interface SkillInvocationPolicy {
   readonly userInvocable: boolean
 }
 
+/** File-glob activation criteria declaring which workspace files trigger a skill hint. */
+export interface SkillActivation {
+  /** Glob patterns matched against workspace-relative POSIX file paths. */
+  readonly globs: readonly string[]
+}
+
+/** Tool-group requirements declared by a skill manifest. */
+export interface SkillRequirements {
+  /** Names of tool groups required by the skill. */
+  readonly toolGroups: readonly string[]
+}
+
 /** Invocation-neutral skill metadata returned by `ctx.skills.list()`. */
 export interface SkillSummary {
   /** Absolute instruction file path when supplied by the provider; absent for virtual skills. */
@@ -68,6 +80,10 @@ export interface SkillSummary {
   readonly whenToUse?: string
   /** Resolved model and user invocation controls. */
   readonly invocation: SkillInvocationPolicy
+  /** Optional file-glob activation criteria for surfacing this skill on matching files. */
+  readonly activation?: SkillActivation
+  /** Optional tool-group requirements declared by this skill. */
+  readonly requires?: SkillRequirements
   /** Discovery source that produced this winning skill. */
   readonly source: SkillSource
   /** Provider that owns this skill body. */
@@ -697,6 +713,8 @@ function runtimeCandidate(skill: SkillDefinition): SkillCandidate {
     description: skill.description,
     ...skill.whenToUse !== undefined ? { whenToUse: skill.whenToUse } : {},
     invocation: skill.invocation,
+    ...skill.activation !== undefined ? { activation: skill.activation } : {},
+    ...skill.requires !== undefined ? { requires: skill.requires } : {},
     source: skill.source,
     provider: skill.provider,
     ...skill.resourceBase !== undefined ? { resourceBase: skill.resourceBase } : {},
@@ -721,6 +739,8 @@ function validateCandidate(candidate: SkillCandidate, providerName: string): voi
     throw new SkillError(`skill provider "${providerName}" returned skill "${candidate.name}" without a description`, 'SKILL_INVALID_DEFINITION')
   }
   validateInvocation(candidate.invocation, `skill provider "${providerName}" returned skill "${candidate.name}"`)
+  validateActivation(candidate.activation, `skill provider "${providerName}" returned skill "${candidate.name}"`)
+  validateRequires(candidate.requires, `skill provider "${providerName}" returned skill "${candidate.name}"`)
   if (candidate.whenToUse !== undefined && typeof candidate.whenToUse !== 'string') {
     throw new SkillError(`skill provider "${providerName}" returned skill "${candidate.name}" with a non-string whenToUse`, 'SKILL_INVALID_DEFINITION')
   }
@@ -745,6 +765,8 @@ function validateRuntimeSkill(skill: SkillRegistration): void {
   if (!SKILL_NAME.test(skill.name)) throw new SkillError(`invalid skill name "${skill.name}"`, 'SKILL_INVALID_DEFINITION')
   if (skill.description.length === 0) throw new SkillError(`skill "${skill.name}" requires a description`, 'SKILL_INVALID_DEFINITION')
   validateInvocation(skill.invocation, `runtime skill "${skill.name}"`)
+  validateActivation(skill.activation, `runtime skill "${skill.name}"`)
+  validateRequires(skill.requires, `runtime skill "${skill.name}"`)
 }
 
 /** Validate a definition loaded from a provider-controlled parser or remote source. */
@@ -762,6 +784,8 @@ function validateDefinition(skill: SkillDefinition): void {
   if (typeof description !== 'string') throw new SkillError(`loaded skill "${name}" description must be a string`, 'SKILL_INVALID_DEFINITION')
   if (description.length === 0) throw new SkillError(`loaded skill "${name}" requires a description`, 'SKILL_INVALID_DEFINITION')
   validateInvocation(invocation, `loaded skill "${name}"`)
+  validateActivation(skill.activation, `loaded skill "${name}"`)
+  validateRequires(skill.requires, `loaded skill "${name}"`)
   if (whenToUse !== undefined && typeof whenToUse !== 'string') throw new SkillError(`loaded skill "${name}" whenToUse must be a string`, 'SKILL_INVALID_DEFINITION')
   if (typeof source !== 'string') throw new SkillError(`loaded skill "${name}" source must be a string`, 'SKILL_INVALID_DEFINITION')
   if (typeof provider !== 'string') throw new SkillError(`loaded skill "${name}" provider must be a string`, 'SKILL_INVALID_DEFINITION')
@@ -770,13 +794,15 @@ function validateDefinition(skill: SkillDefinition): void {
 }
 
 function toSummary(skill: SkillDefinition | SkillCandidate): SkillSummary {
-  const { name, description, whenToUse, invocation, source, provider, resourceBase } = skill
+  const { name, description, whenToUse, invocation, activation, requires, source, provider, resourceBase } = skill
   return {
     name,
     ...skill.path === undefined ? {} : { path: skill.path },
     description,
     ...whenToUse !== undefined ? { whenToUse } : {},
     invocation,
+    ...activation !== undefined ? { activation } : {},
+    ...requires !== undefined ? { requires } : {},
     source,
     provider,
     ...resourceBase !== undefined ? { resourceBase } : {},
@@ -794,6 +820,28 @@ function validateInvocation(invocation: unknown, subject: string): void {
   }
   if (typeof policy.userInvocable !== 'boolean') {
     throw new SkillError(`${subject} with a non-boolean invocation.userInvocable`, 'SKILL_INVALID_DEFINITION')
+  }
+}
+
+function validateActivation(activation: unknown, subject: string): void {
+  if (activation === undefined) return
+  if (typeof activation !== 'object' || activation === null || Array.isArray(activation)) {
+    throw new SkillError(`${subject} with a non-object activation`, 'SKILL_INVALID_DEFINITION')
+  }
+  const value = activation as Record<string, unknown>
+  if (!Array.isArray(value.globs) || value.globs.some(entry => typeof entry !== 'string' || entry.trim().length === 0)) {
+    throw new SkillError(`${subject} with invalid activation.globs`, 'SKILL_INVALID_DEFINITION')
+  }
+}
+
+function validateRequires(requires: unknown, subject: string): void {
+  if (requires === undefined) return
+  if (typeof requires !== 'object' || requires === null || Array.isArray(requires)) {
+    throw new SkillError(`${subject} with a non-object requires`, 'SKILL_INVALID_DEFINITION')
+  }
+  const value = requires as Record<string, unknown>
+  if (!Array.isArray(value.toolGroups) || value.toolGroups.some(entry => typeof entry !== 'string' || entry.trim().length === 0)) {
+    throw new SkillError(`${subject} with invalid requires.toolGroups`, 'SKILL_INVALID_DEFINITION')
   }
 }
 

@@ -53,6 +53,7 @@ The generated [configuration catalog](../../../docs/config-catalog.md#hackdevcod
 - **A session catalog.** For every Agent in the scope where the `skill` tool is registered, when either model-invocable skills exist or discovery is incomplete, the agent receives a durable user-role message before its first request, listing each confirmed skill's name, a capped description and, when the skill declares one, its capped `whenToUse` hint; a non-empty catalog tells the model to load a skill with the tool before acting on it, and never to infer instructions from the summary alone.
 - **A loader tool.** The model calls `skill` with the exact skill name and receives the full instruction body plus resource guidance in a canonical `<skill_content>` block; the result is retained as ordinary tool history.
 - **Explicit user invocation.** A `/name` token in direct user input that names a user-invocable skill injects that skill's instructions into the step, without the model having to load it.
+- **Glob-triggered activation hints.** When a successful read, edit, write, or multi-edit file tool call targets a workspace path matching one or more model-invocable skills' `activation.globs`, one `additionalContexts` notice tells the model to load those skills via the `skill` tool — at most once per skill per session.
 - **Live catalog updates.** Later membership, description, `whenToUse`, model-invocability, or completeness changes append a replacement catalog; removing every skill appends an empty catalog that retires older names.
 
 ### Observable success and failures
@@ -77,7 +78,8 @@ The package is built on two ideas. First, the catalog is a durable projection, d
 
 | File | Role |
 |---|---|
-| [`src/index.ts`](src/index.ts) | Plugin entry: tool registration, catalog and gesture pre-step listeners, rendering and digest |
+| [`src/index.ts`](src/index.ts) | Plugin entry: tool registration, catalog and gesture pre-step listeners, glob activation post-execute listener, rendering and digest |
+| [`src/glob.ts`](src/glob.ts) | Workspace-relative POSIX glob matching for `activation.globs` |
 
 ### Catalog lifecycle
 
@@ -251,6 +253,28 @@ Each gesture adds one rendered skill body to that turn as injected context — t
 #### KV Cache effect
 
 Append-only; the injection lands after the reusable request prefix inside the step's message batch and does not invalidate existing KV-cache entries.
+
+### Glob-triggered skill activation
+
+#### What the model sees
+
+When a successful file read, edit, write, or multi-edit tool call names a path (`file_path` or `path`) inside the session working directory that matches one or more model-invocable, non-excluded skills' `activation.globs`, a `tools/post-execute` listener appends one `user`-role `additionalContexts` message (source `{ kind: 'skill-activation', form: 'notice', names, path, summary }`) reminding the model to load the skill(s) via the `skill` tool. Each skill activates at most once per session (and skills already loaded via `skill` or `/name` are skipped); failed calls, blocked calls, non-file tools, and paths outside the working directory emit nothing.
+
+```markdown
+<system-reminder>
+Skill `<name>` applies to `<relative-path>`. Call the `skill` tool with name `<name>` to load its full instructions before continuing work on this file.
+</system-reminder>
+```
+
+When multiple unactivated skills match the same tool call, their names are combined into one `<system-reminder>` message listing all matched skills.
+
+#### Token effect
+
+One short `<system-reminder>` notice per newly matched skill set per session, retained in session history until compaction. Zero tokens are added when no skill declares matching `activation.globs`, when a tool call fails or is blocked, or after a skill has already been activated or loaded in that session.
+
+#### KV Cache effect
+
+Append-only; the notice is appended after the tool result inside the step's message batch and does not invalidate existing KV-cache entries.
 
 ## Known Limitations and Deferred Work
 

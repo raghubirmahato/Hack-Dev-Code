@@ -6,10 +6,11 @@
 
 import type {} from '@hackdevcode/dsh-working-directory'
 import { createHash } from 'node:crypto'
+import { isAbsolute, relative, resolve, sep } from 'node:path'
 import type { Context } from '@hackdevcode/cordis'
 import z from '@hackdevcode/schemastery'
 import type { Agent, PreStepDecision } from '@hackdevcode/dsh-agent'
-import { defineTool, ToolArgsError } from '@hackdevcode/dsh-tools'
+import { defineTool, ToolArgsError, type PostToolDecision } from '@hackdevcode/dsh-tools'
 import { createUserMessage } from '@hackdevcode/dsh-llm'
 import { SessionSeq, type UserMessage } from '@hackdevcode/dsh-session'
 import {
@@ -22,6 +23,7 @@ import {
   type SkillInvocationSource,
   type SkillSummary,
 } from '@hackdevcode/dsh-skill'
+import { matchesSkillGlobs } from './glob.ts'
 
 export const name = 'tool-skill'
 export const inject = ['agents', 'tools', 'skills', 'workingDirectory']
@@ -52,9 +54,25 @@ export interface SkillCatalogEntry {
   readonly whenToUse?: string
 }
 
+/**
+ * Durable source for a glob-triggered skill activation notice attached to a
+ * matching file tool result.
+ */
+export interface SkillActivationSource {
+  readonly kind: 'skill-activation'
+  readonly form: 'notice'
+  /** Matched model-invocable skill names activated by this file tool call. */
+  readonly names: readonly string[]
+  /** Workspace-relative POSIX path of the matched file. */
+  readonly path: string
+  /** Compact summary for transcript consumers. */
+  readonly summary: string
+}
+
 declare module '@hackdevcode/dsh-llm' {
   interface MessageSourceMap {
     'skill-catalog': SkillCatalogSource
+    'skill-activation': SkillActivationSource
   }
 }
 
@@ -100,6 +118,18 @@ export function apply(ctx: Context, config: Config = {}): void {
   const excludedSkills = new Set(config.excludedSkills)
   for (const name of excludedSkills) {
     if (!isSkillName(name)) throw new RangeError(`invalid excluded skill name "${name}"`)
+  }
+
+  // Per-session set of skills already hinted (or loaded) so glob activation
+  // fires at most once per skill per session without module-global state.
+  const activatedBySession = new WeakMap<Agent['session'], Set<string>>()
+  function activatedSet(session: Agent['session']): Set<string> {
+    let set = activatedBySession.get(session)
+    if (set === undefined) {
+      set = new Set<string>()
+      activatedBySession.set(session, set)
+    }
+    return set
   }
 
   const skillTool = defineTool({
@@ -170,6 +200,7 @@ export function apply(ctx: Context, config: Config = {}): void {
       if (!isModelInvocable(skill)) {
         throw new SkillError(`skill "${args.name}" is not available for model invocation`, 'SKILL_NOT_MODEL_INVOCABLE')
       }
+      if (exec.agent !== undefined) activatedSet(exec.agent.session).add(skill.name)
       return {
         name: skill.name,
         provider: skill.provider,
@@ -218,6 +249,7 @@ export function apply(ctx: Context, config: Config = {}): void {
       // on the loaded definition — the single lookup that produces what is
       // actually injected.
       if (skill === undefined || !isUserInvocable(skill)) continue
+      activatedSet(agent.session).add(skill.name)
       const source: SkillInvocationSource = { kind: 'skill-invocation', name, form: 'instructions' }
       injections.push(createUserMessage({
         content: [{ type: 'text', text: renderSkillContent(skill) }],
@@ -266,6 +298,99 @@ export function apply(ctx: Context, config: Config = {}): void {
         ? [...decision.messages, catalog]
         : decision.messages.map(message => message.id === existing.message.id ? catalog : message),
     }
+  })
+
+  // Glob-triggered skill activation: when a successful file read/edit/write
+  // tool call targets a workspace file matching one or more model-invocable
+  // skills' `activation.globs`, attach one additional context notice telling
+  // the model to load them via the `skill` tool (at most once per skill per session).
+  ctx.on('tools/post-execute', async (exec, result, next): Promise<PostToolDecision> => {
+    const downstream = await next()
+    if (downstream.kind === 'block' || result.isError || exec.agent === undefined || exec.signal.aborted) {
+      return downstream
+    }
+    if (!FILE_ACTIVATION_TOOLS.has(exec.name.toLowerCase())) return downstream
+    const rawPath = extractFilePath(exec.arguments)
+    if (rawPath === undefined) return downstream
+    const cwd = await ctx.workingDirectory.ensure(exec.agent, exec.signal)
+    const relativePath = workspaceRelativePosixPath(cwd, rawPath)
+    if (relativePath === undefined) return downstream
+    const skills = await ctx.skills.list({ cwd, signal: exec.signal, scope: exec.agent })
+    const activated = activatedSet(exec.agent.session)
+    const matched: SkillSummary[] = []
+    for (const skill of skills) {
+      if (!isModelInvocable(skill) || excludedSkills.has(skill.name)) continue
+      const globs = skill.activation?.globs
+      if (globs === undefined || globs.length === 0) continue
+      if (activated.has(skill.name)) continue
+      if (matchesSkillGlobs(relativePath, globs)) matched.push(skill)
+    }
+    if (matched.length === 0) return downstream
+    for (const skill of matched) activated.add(skill.name)
+    const notice = renderActivationNotice(matched, relativePath)
+    return {
+      ...downstream,
+      additionalContexts: [...downstream.additionalContexts ?? [], notice],
+    }
+  })
+}
+
+const FILE_ACTIVATION_TOOLS = new Set([
+  'read',
+  'read_file',
+  'edit',
+  'edit_file',
+  'write',
+  'write_file',
+  'multi_edit',
+  'multiedit',
+  'multi-edit',
+  'str_replace_editor',
+])
+
+function extractFilePath(args: unknown): string | undefined {
+  if (typeof args !== 'object' || args === null || Array.isArray(args)) return undefined
+  const record = args as Record<string, unknown>
+  const raw = typeof record.file_path === 'string' ? record.file_path
+    : typeof record.path === 'string' ? record.path
+      : undefined
+  if (raw === undefined) return undefined
+  const trimmed = raw.trim()
+  return trimmed.length > 0 ? trimmed : undefined
+}
+
+function workspaceRelativePosixPath(cwd: string, rawPath: string): string | undefined {
+  const resolvedCwd = resolve(cwd)
+  const resolvedTarget = resolve(resolvedCwd, rawPath)
+  const rel = relative(resolvedCwd, resolvedTarget)
+  if (rel === '' || rel === '.' || rel === '..' || rel.startsWith(`..${sep}`) || isAbsolute(rel)) return undefined
+  return rel.split(sep).join('/')
+}
+
+function renderActivationNotice(skills: readonly SkillSummary[], relativePath: string): UserMessage {
+  const names = skills.map(skill => skill.name)
+  const safePath = escapeText(relativePath)
+  const body = skills.length === 1
+    ? `Skill \`${names[0]}\` applies to \`${safePath}\`. `
+      + `Call the \`skill\` tool with name \`${names[0]}\` to load its full instructions before continuing work on this file.`
+    : `The following skills apply to \`${safePath}\`: ${names.map(name => `\`${name}\``).join(', ')}. `
+      + 'Call the `skill` tool to load each applicable skill\'s full instructions before continuing work on this file.'
+  return createUserMessage({
+    content: [{
+      type: 'text',
+      text: [
+        '<system-reminder>',
+        body,
+        '</system-reminder>',
+      ].join('\n'),
+    }],
+    source: {
+      kind: 'skill-activation',
+      form: 'notice',
+      names,
+      path: relativePath,
+      summary: names.join(', '),
+    },
   })
 }
 

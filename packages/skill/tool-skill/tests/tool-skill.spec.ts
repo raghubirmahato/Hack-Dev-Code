@@ -1297,3 +1297,225 @@ describe('user-explicit invocation injection', () => {
     expect(invoked).toEqual(['shared-skill'])
   })
 })
+
+describe('glob-triggered skill activation', () => {
+  let nextCallSeq = 0
+
+  function callTool(
+    ctx: Context,
+    agent: Agent,
+    toolName: string,
+    args: Record<string, unknown>,
+  ) {
+    nextCallSeq += 1
+    return executeToolFixture(ctx, {
+      callId: brandString<ToolCallId>(`glob-call-${String(nextCallSeq)}`),
+      name: toolName,
+      arguments: args,
+      agent,
+      signal: testToolSignal,
+    })
+  }
+
+  function registerFileTools(ctx: Context): void {
+    const fileToolNames = ['read', 'edit', 'write', 'multi_edit', 'str_replace_editor', 'bash']
+    for (const toolName of fileToolNames) {
+      ctx.tools.register(defineContentToolFixture({
+        name: toolName,
+        description: `Test ${toolName} tool`,
+        parameters: {
+          file_path: { type: 'string' },
+          path: { type: 'string' },
+          fail: { type: 'boolean' },
+        },
+        execute(args) {
+          if (args.fail === true) return Promise.reject(new Error('simulated tool failure'))
+          return Promise.resolve([{ type: 'text', text: `${toolName} ok` }])
+        },
+      }))
+    }
+  }
+
+  async function writeManifestSkill(
+    root: string,
+    skillName: string,
+    frontmatter: string[],
+    body = `Instructions for ${skillName}.`,
+  ): Promise<void> {
+    const dir = join(root, skillName)
+    await mkdir(dir, { recursive: true })
+    await writeFile(join(dir, 'SKILL.md'), [
+      '---',
+      `name: ${skillName}`,
+      `description: Skill ${skillName}`,
+      ...frontmatter,
+      '---',
+      '',
+      body,
+    ].join('\n'))
+  }
+
+  it('activates matching model-invocable skills once per session across file tools and path forms', async () => {
+    const home = await tempDir('tool-skill-glob-activate')
+    const skillsRoot = join(home, '.dsh', 'skills')
+    await writeManifestSkill(skillsRoot, 'ts-style', [
+      'activation:',
+      '  globs:',
+      '    - "src/**/*.{ts,tsx}"',
+      '    - "!src/**/*.spec.ts"',
+    ])
+    await writeManifestSkill(skillsRoot, 'py-guide', ['globs: "*.py"'])
+    await writeManifestSkill(skillsRoot, 'ci-workflow', ['globs: ".github/workflows/*.yml"'])
+    await writeManifestSkill(skillsRoot, 'plain-skill', [])
+
+    const ctx = await setup(home)
+    registerFileTools(ctx)
+    const agent = agentForCwd(home)
+
+    // Excluded by negated glob: no activation.
+    const specRead = await callTool(ctx, agent, 'read', { file_path: 'src/app.spec.ts' })
+    expect(specRead.additionalContexts).toBeUndefined()
+
+    // Matches ts-style via relative file_path on read.
+    const tsRead = await callTool(ctx, agent, 'read', { file_path: 'src/ui/Button.tsx' })
+    expect(tsRead.additionalContexts).toHaveLength(1)
+    const tsNotice = tsRead.additionalContexts?.[0]
+    expect(tsNotice?.source).toEqual({
+      kind: 'skill-activation',
+      form: 'notice',
+      names: ['ts-style'],
+      path: 'src/ui/Button.tsx',
+      summary: 'ts-style',
+    })
+    const tsBlock = tsNotice?.content[0]
+    expect(tsBlock?.type).toBe('text')
+    const tsText = tsBlock?.type === 'text' ? tsBlock.text : ''
+    expect(tsText).toContain('`ts-style`')
+    expect(tsText).toContain('`src/ui/Button.tsx`')
+    expect(tsText).toContain('`skill` tool')
+
+    // Second matching call in the same session does not re-activate ts-style.
+    const tsEdit = await callTool(ctx, agent, 'edit', { file_path: join(home, 'src', 'index.ts') })
+    expect(tsEdit.additionalContexts).toBeUndefined()
+
+    // Basename glob (*.py) activates on write with `path` argument (absolute path).
+    const pyWrite = await callTool(ctx, agent, 'write', { path: join(home, 'scripts', 'train.py') })
+    expect(pyWrite.additionalContexts).toHaveLength(1)
+    expect(pyWrite.additionalContexts?.[0]?.source).toMatchObject({
+      kind: 'skill-activation',
+      names: ['py-guide'],
+      path: 'scripts/train.py',
+    })
+
+    // Dotfile path activates on multi_edit.
+    const ciEdit = await callTool(ctx, agent, 'multi_edit', { file_path: '.github/workflows/ci.yml' })
+    expect(ciEdit.additionalContexts).toHaveLength(1)
+    expect(ciEdit.additionalContexts?.[0]?.source).toMatchObject({
+      kind: 'skill-activation',
+      names: ['ci-workflow'],
+      path: '.github/workflows/ci.yml',
+    })
+
+    // A separate session gets its own independent once-per-session activation.
+    const secondAgent = agentForCwd(home)
+    const secondRead = await callTool(ctx, secondAgent, 'str_replace_editor', { path: 'src/app.ts' })
+    expect(secondRead.additionalContexts).toHaveLength(1)
+    expect(secondRead.additionalContexts?.[0]?.source).toMatchObject({
+      kind: 'skill-activation',
+      names: ['ts-style'],
+      path: 'src/app.ts',
+    })
+
+    await ctx.fiber.dispose()
+  })
+
+  it('skips failed, blocked, non-file, outside-cwd, non-model-invocable, excluded, and already-loaded skills', async () => {
+    const home = await tempDir('tool-skill-glob-guards')
+    const skillsRoot = join(home, '.dsh', 'skills')
+    await writeManifestSkill(skillsRoot, 'ts-active', ['globs: "**/*.ts"'])
+    await writeManifestSkill(skillsRoot, 'ts-disabled', [
+      'disable-model-invocation: true',
+      'globs: "**/*.ts"',
+    ])
+    await writeManifestSkill(skillsRoot, 'ts-excluded', ['globs: "**/*.ts"'])
+    await writeManifestSkill(skillsRoot, 'already-loaded', ['globs: "**/*.md"'])
+
+    const ctx = await setup(home, { excludedSkills: ['ts-excluded'] })
+    registerFileTools(ctx)
+    const agent = agentForCwd(home)
+
+    // Failed read does not activate (and does not consume the once-per-session slot).
+    const failedRead = await callTool(ctx, agent, 'read', { file_path: 'src/a.ts', fail: true })
+    expect(failedRead.isError).toBe(true)
+    expect(failedRead.additionalContexts).toBeUndefined()
+
+    // Non-file tool (bash) does not activate even with a matching path arg.
+    const bashCall = await callTool(ctx, agent, 'bash', { path: 'src/a.ts' })
+    expect(bashCall.additionalContexts).toBeUndefined()
+
+    // Path outside session working directory does not activate.
+    const outsideCall = await callTool(ctx, agent, 'read', { file_path: '../outside.ts' })
+    expect(outsideCall.additionalContexts).toBeUndefined()
+
+    // Loading a skill via the `skill` tool marks it active so later file reads do not re-hint.
+    const loaded = await callTool(ctx, agent, 'skill', { name: 'already-loaded' })
+    expect(loaded.isError).toBe(false)
+    const mdRead = await callTool(ctx, agent, 'read', { file_path: 'docs/guide.md' })
+    expect(mdRead.additionalContexts).toBeUndefined()
+
+    // Downstream block prevents activation and leaves the once-per-session slot unused.
+    let blockNext = true
+    const extraContext = createUserMessage({
+      content: [{ type: 'text', text: 'downstream context' }],
+      source: { kind: 'later-contribution' },
+    })
+    ctx.on('tools/post-execute', async (_exec, _result, next) => {
+      const decision = await next()
+      if (blockNext) return { kind: 'block', feedback: [{ type: 'text', text: 'blocked by policy' }] }
+      return { ...decision, additionalContexts: [...decision.additionalContexts ?? [], extraContext] }
+    })
+
+    const blockedRead = await callTool(ctx, agent, 'read', { file_path: 'src/a.ts' })
+    expect(blockedRead.isError).toBe(true)
+    expect(blockedRead.additionalContexts).toBeUndefined()
+
+    // Unblocked read now activates only `ts-active` (not disabled or excluded) and preserves downstream context.
+    blockNext = false
+    const allowedRead = await callTool(ctx, agent, 'read', { file_path: 'src/a.ts' })
+    expect(allowedRead.isError).toBe(false)
+    expect(allowedRead.additionalContexts).toHaveLength(2)
+    expect(allowedRead.additionalContexts?.[0]).toEqual(extraContext)
+    expect(allowedRead.additionalContexts?.[1]?.source).toMatchObject({
+      kind: 'skill-activation',
+      names: ['ts-active'],
+      path: 'src/a.ts',
+    })
+
+    await ctx.fiber.dispose()
+  })
+
+  it('combines multiple matching skills into one activation notice on a single tool call', async () => {
+    const home = await tempDir('tool-skill-glob-multi')
+    const skillsRoot = join(home, '.dsh', 'skills')
+    await writeManifestSkill(skillsRoot, 'alpha-ts', ['globs: "**/*.ts"'])
+    await writeManifestSkill(skillsRoot, 'beta-src', ['globs: "src/**"'])
+
+    const ctx = await setup(home)
+    registerFileTools(ctx)
+    const agent = agentForCwd(home)
+
+    const result = await callTool(ctx, agent, 'read', { file_path: 'src/index.ts' })
+    expect(result.additionalContexts).toHaveLength(1)
+    expect(result.additionalContexts?.[0]?.source).toMatchObject({
+      kind: 'skill-activation',
+      names: ['alpha-ts', 'beta-src'],
+      path: 'src/index.ts',
+      summary: 'alpha-ts, beta-src',
+    })
+    const text = (result.additionalContexts?.[0]?.content[0] as { text: string }).text
+    expect(text).toContain('`alpha-ts`')
+    expect(text).toContain('`beta-src`')
+
+    await ctx.fiber.dispose()
+  })
+})

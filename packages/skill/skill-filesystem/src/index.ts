@@ -23,6 +23,7 @@ import {
   BUNDLED_SKILL_RANK,
   isSkillName,
   SkillError,
+  type SkillActivation,
   type SkillCandidate,
   type SkillDefinition,
   type SkillInvocationPolicy,
@@ -30,6 +31,7 @@ import {
   type SkillProvider,
   type SkillProviderControl,
   type SkillProviderObservation,
+  type SkillRequirements,
   type SkillSource,
 } from '@hackdevcode/dsh-skill'
 
@@ -113,6 +115,8 @@ interface ParsedSkill extends SkillText {
   description: string
   whenToUse?: string
   invocation: SkillInvocationPolicy
+  activation?: SkillActivation
+  requires?: SkillRequirements
   metadata?: Record<string, unknown>
 }
 
@@ -223,6 +227,8 @@ export class FileSystemSkillProvider implements SkillProvider {
       description: parsed.description,
       ...parsed.whenToUse !== undefined ? { whenToUse: parsed.whenToUse } : {},
       invocation: parsed.invocation,
+      ...parsed.activation !== undefined ? { activation: parsed.activation } : {},
+      ...parsed.requires !== undefined ? { requires: parsed.requires } : {},
       source: candidate.source,
       provider: this.name,
       resourceBase: { kind: 'directory', path: locator.directory },
@@ -753,6 +759,8 @@ async function discoverRoot(root: SkillRoot, ctx: Context, provider: string): Pr
       description: parsed.description,
       ...parsed.whenToUse !== undefined ? { whenToUse: parsed.whenToUse } : {},
       invocation: parsed.invocation,
+      ...parsed.activation !== undefined ? { activation: parsed.activation } : {},
+      ...parsed.requires !== undefined ? { requires: parsed.requires } : {},
       provider,
       source: root.source,
       rank: root.rank,
@@ -843,11 +851,27 @@ async function parseSkillFile(path: string, ctx: Context, signal?: AbortSignal, 
     ctx.logger.warn(`skill file ${path} ignored: invalid invocation frontmatter: ${errorMessage(error)}`)
     return undefined
   }
+  let activation
+  try {
+    activation = parseActivation(parsed.data)
+  } catch (error) {
+    ctx.logger.warn(`skill file ${path} ignored: invalid activation frontmatter: ${errorMessage(error)}`)
+    return undefined
+  }
+  let requires
+  try {
+    requires = parseRequires(parsed.data)
+  } catch (error) {
+    ctx.logger.warn(`skill file ${path} ignored: invalid requires frontmatter: ${errorMessage(error)}`)
+    return undefined
+  }
   return {
     name,
     description,
     ...optionalString(parsed.data, 'whenToUse'),
     invocation,
+    ...activation !== undefined ? { activation } : {},
+    ...requires !== undefined ? { requires } : {},
     ...optionalMetadata(parsed.data),
     path: raw.path,
     content: parsed.body.trim(),
@@ -1049,6 +1073,62 @@ function frontmatterBoolean(data: Record<string, unknown>, key: string): boolean
     }
   }
   throw new TypeError(`frontmatter field "${key}" must be a boolean`)
+}
+
+function parseActivation(data: Record<string, unknown>): SkillActivation | undefined {
+  const hasActivation = Object.hasOwn(data, 'activation')
+  const hasTopLevelGlobs = Object.hasOwn(data, 'globs')
+  if (!hasActivation && !hasTopLevelGlobs) return undefined
+  if (hasActivation && hasTopLevelGlobs) {
+    throw new Error('frontmatter cannot specify both "activation" and top-level "globs"')
+  }
+  if (hasTopLevelGlobs) {
+    const raw = data.globs
+    if (typeof raw === 'string') {
+      const trimmed = raw.trim()
+      if (trimmed.length === 0) {
+        throw new TypeError('frontmatter field "globs" must be a non-empty string or a list of non-empty strings')
+      }
+      return { globs: [trimmed] }
+    }
+    return { globs: parseNonEmptyStringList(raw, 'globs') }
+  }
+  const raw = data.activation
+  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) {
+    throw new TypeError('frontmatter field "activation" must be an object')
+  }
+  const record = raw as Record<string, unknown>
+  if (!Object.hasOwn(record, 'globs')) {
+    throw new TypeError('frontmatter field "activation.globs" must be a list of non-empty strings')
+  }
+  return { globs: parseNonEmptyStringList(record.globs, 'activation.globs') }
+}
+
+function parseRequires(data: Record<string, unknown>): SkillRequirements | undefined {
+  if (!Object.hasOwn(data, 'requires')) return undefined
+  const raw = data.requires
+  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) {
+    throw new TypeError('frontmatter field "requires" must be an object')
+  }
+  const record = raw as Record<string, unknown>
+  if (!Object.hasOwn(record, 'toolGroups')) {
+    throw new TypeError('frontmatter field "requires.toolGroups" must be a list of non-empty strings')
+  }
+  return { toolGroups: parseNonEmptyStringList(record.toolGroups, 'requires.toolGroups') }
+}
+
+function parseNonEmptyStringList(raw: unknown, field: string): string[] {
+  if (!Array.isArray(raw)) {
+    throw new TypeError(`frontmatter field "${field}" must be a list of non-empty strings`)
+  }
+  const result: string[] = []
+  for (const entry of raw) {
+    if (typeof entry !== 'string' || entry.trim().length === 0) {
+      throw new TypeError(`frontmatter field "${field}" must contain only non-empty strings`)
+    }
+    result.push(entry.trim())
+  }
+  return result
 }
 
 function optionalMetadata(data: Record<string, unknown>): { metadata?: Record<string, unknown> } {

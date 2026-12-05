@@ -40,9 +40,11 @@
     "@hackdevcode/dsh-working-directory": "workspace:*"
   },
   "dependencies": {
-    "@hackdevcode/schemastery": "workspace:~"
+    "@hackdevcode/schemastery": "workspace:~",
+    "picomatch": "^4.0.7"
   },
   "devDependencies": {
+    "@types/picomatch": "^4.0.3",
     "@hackdevcode/dsh-brand": "workspace:*",
     "@hackdevcode/dsh-agent": "workspace:*",
     "@hackdevcode/dsh-agent-loop-testkit": "workspace:*",

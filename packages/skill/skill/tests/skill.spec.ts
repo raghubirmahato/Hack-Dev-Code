@@ -1272,4 +1272,87 @@ describe('SkillRegistry scoped layers', () => {
     expect(await ctx.skills.list({ scope })).toEqual([])
     await preset.dispose()
   })
+
+  it('carries activation and requires through runtime registrations and provider candidates', async () => {
+    const ctx = new Context()
+    await ctx.plugin(SkillRegistry)
+    ctx.skills.register({
+      name: 'runtime-manifest',
+      description: 'Runtime manifest skill',
+      source: 'runtime',
+      activation: { globs: ['src/**/*.ts', '*.tsx'] },
+      requires: { toolGroups: ['fs', 'git'] },
+      content: 'Runtime body.',
+    })
+    registerProvider(ctx, new MemoryProvider([{
+      ...memorySkill('provider-manifest', 'Provider manifest skill', 10),
+      activation: { globs: ['**/*.py'] },
+      requires: { toolGroups: ['python'] },
+    }]))
+
+    const summaries = await ctx.skills.list()
+    expect(summaries.find(skill => skill.name === 'runtime-manifest')).toMatchObject({
+      activation: { globs: ['src/**/*.ts', '*.tsx'] },
+      requires: { toolGroups: ['fs', 'git'] },
+    })
+    expect(summaries.find(skill => skill.name === 'provider-manifest')).toMatchObject({
+      activation: { globs: ['**/*.py'] },
+      requires: { toolGroups: ['python'] },
+    })
+
+    const runtimeLoaded = await ctx.skills.get('runtime-manifest')
+    expect(runtimeLoaded?.activation).toEqual({ globs: ['src/**/*.ts', '*.tsx'] })
+    expect(runtimeLoaded?.requires).toEqual({ toolGroups: ['fs', 'git'] })
+
+    const providerLoaded = await ctx.skills.get('provider-manifest')
+    expect(providerLoaded?.activation).toEqual({ globs: ['**/*.py'] })
+    expect(providerLoaded?.requires).toEqual({ toolGroups: ['python'] })
+  })
+
+  it('rejects malformed activation and requires on runtime skills, candidates, and loaded definitions', async () => {
+    const ctx = new Context()
+    await ctx.plugin(SkillRegistry)
+
+    expect(() => ctx.skills.register({
+      name: 'bad-runtime-activation',
+      description: 'Bad activation',
+      source: 'runtime',
+      activation: { globs: [''] },
+      content: 'Body.',
+    })).toThrow('activation.globs')
+
+    expect(() => ctx.skills.register({
+      name: 'bad-runtime-requires',
+      description: 'Bad requires',
+      source: 'runtime',
+      requires: { toolGroups: [123 as never] },
+      content: 'Body.',
+    })).toThrow('requires.toolGroups')
+
+    const disposeBadCandidate = registerProvider(ctx, new MemoryProvider([{
+      ...memorySkill('bad-candidate', 'Bad candidate', 10),
+      activation: 'not-an-object' as never,
+    }]))
+    await expect(ctx.skills.list()).rejects.toMatchObject({ code: 'SKILL_INVALID_DEFINITION' })
+    disposeBadCandidate()
+
+    const badLoadedProvider: SkillProvider = {
+      name: 'bad-loaded',
+      async list() {
+        return [{
+          ...memorySkill('bad-loaded', 'Bad loaded', 10),
+          provider: 'bad-loaded',
+        }]
+      },
+      async get(candidate) {
+        return {
+          ...candidate,
+          requires: { toolGroups: 'fs' as never },
+          content: 'Body.',
+        }
+      },
+    }
+    registerProvider(ctx, badLoadedProvider)
+    await expect(ctx.skills.get('bad-loaded')).rejects.toMatchObject({ code: 'SKILL_INVALID_DEFINITION' })
+  })
 })

@@ -31,9 +31,11 @@ Use this provider when skills live on disk — in the repository, a custom direc
 
 ### Skill format
 
-A skill is either a directory bundle `<name>/SKILL.md` or a flat file `<name>.md` at the top level of a scanned root; nested `**/SKILL.md` files are deliberately not discovered. The file starts with YAML frontmatter: required `name` and `description`, plus optional `whenToUse`, `metadata`, `disable-model-invocation`, and `user-invocable`.
+A skill is either a directory bundle `<name>/SKILL.md` or a flat file `<name>.md` at the top level of a scanned root; nested `**/SKILL.md` files are deliberately not discovered. The file starts with YAML frontmatter: required `name` and `description`, plus optional `whenToUse`, `metadata`, `disable-model-invocation`, `user-invocable`, `activation` (or top-level `globs`), and `requires`.
 
 `disable-model-invocation: true` keeps the skill out of model-facing catalogs and loaders; `user-invocable: false` keeps it out of human-facing commands, and omitted fields default to permitting their surface. The two keys accept YAML booleans plus the case-insensitive `true`/`false`, `yes`/`no`, `on`/`off`, and `1`/`0` forms; a rejected spelling or a non-boolean value drops the whole skill with a warning rather than silently permitting a surface.
+
+`activation: { globs: [...] }` declares workspace-relative file globs that trigger a load hint when an agent reads or edits a matching file; a top-level `globs:` string or list (as Cursor rules use) is accepted as an alias for `activation.globs`, but specifying both is rejected. `requires: { toolGroups: [...] }` declares tool groups the skill expects; it is parsed and exposed on skill summaries and definitions. Invalid `activation`, `globs`, or `requires` values drop the skill with a warning.
 
 Catalog entries and loaded skills expose the resolved instruction-file path, so symlinked directories and flat files can open as regular-file previews. Reload locators and resource bases retain the discovered paths, including symlinks.
 
@@ -80,7 +82,7 @@ Existing roots are watched, so adding, renaming, or deleting a skill (or editing
 
 ### Observable success and failures
 
-A valid skill under any scanned root appears in the session catalog sorted by name, and loading it returns the current file body. A file without valid frontmatter, an invalid name, or an invalid invocation value is skipped with a warning, so the model catalog receives no per-skill diagnostic and cannot distinguish an absent skill from an invalid one. A root whose discovery or file read fails is logged with its path and omitted; other roots remain available. The observation is incomplete and is retried on the next lookup rather than cached. The model catalog identifies incomplete discovery separately from confirmed absence. Loading a skill read directly from the host filesystem, from a bundled root or without a filesystem service, rejects when the read fails for a reason other than absence with `SkillError` `SKILL_READ_FAILED`, keeping the system error as `cause`; reads through the filesystem service keep its `FsError`.
+A valid skill under any scanned root appears in the session catalog sorted by name, and loading it returns the current file body. A file without valid frontmatter, an invalid name, or an invalid invocation, activation, or requires value is skipped with a warning, so the model catalog receives no per-skill diagnostic and cannot distinguish an absent skill from an invalid one. A root whose discovery or file read fails is logged with its path and omitted; other roots remain available. The observation is incomplete and is retried on the next lookup rather than cached. The model catalog identifies incomplete discovery separately from confirmed absence. Loading a skill read directly from the host filesystem, from a bundled root or without a filesystem service, rejects when the read fails for a reason other than absence with `SkillError` `SKILL_READ_FAILED`, keeping the system error as `cause`; reads through the filesystem service keep its `FsError`.
 
 -----
 
@@ -129,11 +131,11 @@ Read these pages when the package-level contract is not enough. They move from t
 <a id="model-experience"></a>
 ## Model Experience
 
-Indirectly, through `dsh-tool-skill`, which renders this provider's invocable names and capped descriptions into the initial or replacement catalog and a selected current instruction body plus resource-base guidance into retained tool history while paths, provider ranks, and disabled skills remain hidden.
+Indirectly, through `dsh-tool-skill`, which renders this provider's invocable names and capped descriptions into the initial or replacement catalog, matches `activation.globs` on file tool calls to emit one-time per-session activation notices, and loads a selected current instruction body plus resource-base guidance into retained tool history while paths, provider ranks, `requires.toolGroups`, and disabled skills remain hidden.
 
 #### KV Cache effect
 
-Watcher invalidation can cause the named consumer to append a replacement catalog to the existing request history. Body-only edits leave the catalog digest unchanged.
+Watcher invalidation can cause the named consumer to append a replacement catalog to the existing request history, and matching `activation.globs` can append one-time activation notices after tool results. Body-only edits leave the catalog digest unchanged.
 
 ## Known Limitations and Deferred Work
 

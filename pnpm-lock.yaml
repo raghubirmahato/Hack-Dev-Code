@@ -19246,6 +19246,9 @@ importers:
       '@hackdevcode/schemastery':
         specifier: link:../../../vendor/schemastery
         version: link:../../../vendor/schemastery
+      picomatch:
+        specifier: ^4.0.7
+        version: 4.0.7
     devDependencies:
       '@hackdevcode/cordis':
         specifier: workspace:~
@@ -19286,6 +19289,9 @@ importers:
       '@hackdevcode/dsh-working-directory':
         specifier: workspace:*
         version: link:../../session/working-directory
+      '@types/picomatch':
+        specifier: ^4.0.3
+        version: 4.0.3
 
   packages/skill/tool-workspace-dependencies:
     dependencies:

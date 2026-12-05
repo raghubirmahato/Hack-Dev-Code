@@ -1038,4 +1038,126 @@ describe('FileSystemSkillProvider', () => {
       }
     }
   })
+
+  it('parses activation.globs, top-level globs alias, and requires.toolGroups from frontmatter', async () => {
+    const dir = await tempDir('skill-manifest-fields')
+    const root = join(dir, 'skills')
+    await mkdir(join(root, 'explicit-manifest'), { recursive: true })
+    await writeFile(join(root, 'explicit-manifest', 'SKILL.md'), [
+      '---',
+      'name: explicit-manifest',
+      'description: Uses explicit activation and requires blocks',
+      'activation:',
+      '  globs:',
+      '    - src/**/*.ts',
+      '    - "*.tsx"',
+      'requires:',
+      '  toolGroups:',
+      '    - fs',
+      '    - git',
+      '---',
+      '',
+      'Explicit body.',
+    ].join('\n'))
+
+    await mkdir(join(root, 'cursor-string-glob'), { recursive: true })
+    await writeFile(join(root, 'cursor-string-glob', 'SKILL.md'), [
+      '---',
+      'name: cursor-string-glob',
+      'description: Cursor-style single globs string',
+      'globs: "*.py"',
+      '---',
+      '',
+      'Python body.',
+    ].join('\n'))
+
+    await mkdir(join(root, 'cursor-list-globs'), { recursive: true })
+    await writeFile(join(root, 'cursor-list-globs', 'SKILL.md'), [
+      '---',
+      'name: cursor-list-globs',
+      'description: Cursor-style globs list',
+      'globs:',
+      '  - packages/**/*.md',
+      '  - README.md',
+      '---',
+      '',
+      'Docs body.',
+    ].join('\n'))
+
+    const ctx = new Context()
+    await ctx.plugin(SkillRegistry)
+    await ctx.plugin(SkillFileSystem, {
+      includeDefaultRoots: false,
+      customSkillDirs: [root],
+      watch: false,
+    })
+
+    const list = await ctx.skills.list()
+    expect(list.find(skill => skill.name === 'explicit-manifest')).toMatchObject({
+      activation: { globs: ['src/**/*.ts', '*.tsx'] },
+      requires: { toolGroups: ['fs', 'git'] },
+    })
+    expect(list.find(skill => skill.name === 'cursor-string-glob')).toMatchObject({
+      activation: { globs: ['*.py'] },
+    })
+    expect(list.find(skill => skill.name === 'cursor-list-globs')).toMatchObject({
+      activation: { globs: ['packages/**/*.md', 'README.md'] },
+    })
+
+    const loaded = await ctx.skills.get('explicit-manifest')
+    expect(loaded?.activation).toEqual({ globs: ['src/**/*.ts', '*.tsx'] })
+    expect(loaded?.requires).toEqual({ toolGroups: ['fs', 'git'] })
+    expect(loaded?.content).toBe('Explicit body.')
+    await ctx.fiber.dispose()
+  })
+
+  it('ignores skills with invalid activation, globs, or requires frontmatter and logs clear warnings', async () => {
+    const dir = await tempDir('skill-manifest-invalid')
+    const root = join(dir, 'skills')
+    await writeSkill(root, 'valid-sibling', 'Valid sibling skill')
+
+    const invalidCases: Array<[string, string[]]> = [
+      ['bad-activation-type', ['activation: "*.ts"']],
+      ['missing-activation-globs', ['activation: {}']],
+      ['bad-activation-globs-entry', ['activation:', '  globs:', '    - 123']],
+      ['blank-activation-glob', ['activation:', '  globs:', '    - "   "']],
+      ['dual-globs-and-activation', ['globs: "*.ts"', 'activation:', '  globs: ["*.tsx"]']],
+      ['bad-top-globs-type', ['globs: 42']],
+      ['blank-top-glob', ['globs: ""']],
+      ['bad-requires-type', ['requires: fs']],
+      ['missing-requires-groups', ['requires: {}']],
+      ['bad-requires-groups-type', ['requires:', '  toolGroups: fs']],
+      ['bad-requires-groups-entry', ['requires:', '  toolGroups:', '    - ""']],
+    ]
+
+    for (const [skillName, extraLines] of invalidCases) {
+      await mkdir(join(root, skillName), { recursive: true })
+      await writeFile(join(root, skillName, 'SKILL.md'), [
+        '---',
+        `name: ${skillName}`,
+        `description: Invalid ${skillName}`,
+        ...extraLines,
+        '---',
+        '',
+        'Body.',
+      ].join('\n'))
+    }
+
+    const ctx = new Context()
+    const warnings: string[] = []
+    ctx.logger.warn = ((message: string) => { warnings.push(message) }) as never
+    await ctx.plugin(SkillRegistry)
+    await ctx.plugin(SkillFileSystem, {
+      includeDefaultRoots: false,
+      customSkillDirs: [root],
+      watch: false,
+    })
+
+    const list = await ctx.skills.list()
+    expect(list.map(skill => skill.name)).toEqual(['valid-sibling'])
+    expect(warnings).toHaveLength(invalidCases.length)
+    expect(warnings.some(line => line.includes('invalid activation frontmatter'))).toBe(true)
+    expect(warnings.some(line => line.includes('invalid requires frontmatter'))).toBe(true)
+    await ctx.fiber.dispose()
+  })
 })
