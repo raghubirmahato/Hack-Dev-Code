@@ -46,15 +46,28 @@ interface RunReport {
   gates: RunGate[]
 }
 
+/** A host function the fake engine runs, recorded in order. */
+type HostImpl = (name: string, input: { path: string }) => unknown
+
+/** Host worktree functions that always succeed. */
+const okHost: HostImpl = (name, input) => name === 'worktree.add' ? { created: true, path: input.path }
+  : name === 'worktree.merge' ? { merged: true, conflicts: [], summary: 'merged', files: [], removed: true } : null
+
 /** Execute a guest script with the same hook surface the workflow engine provides. */
 async function runScript(
   script: string,
   args: Record<string, unknown>,
   impl: AgentImpl,
-): Promise<{ value: RunReport; calls: AgentCall[] }> {
+  hostImpl: HostImpl = okHost,
+): Promise<{ value: RunReport; calls: AgentCall[]; hostCalls: string[] }> {
   const calls: AgentCall[] = []
+  const hostCalls: string[] = []
   const hooks = {
     args,
+    host: async (name: string, input: { path: string }) => {
+      hostCalls.push(`${name} ${input.path}`)
+      return await hostImpl(name, input)
+    },
     phase: () => {},
     log: () => {},
     agent: async (prompt: string, opts: { label?: string; phase?: string; schema?: unknown; model?: string; cwd?: string } = {}) => {
@@ -73,7 +86,7 @@ async function runScript(
   const context = vm.createContext(hooks)
   const value: unknown = await vm.runInContext(`(async () => {\n${script}\n})()`, context)
   // Materialize to plain data like the engine does.
-  return { value: JSON.parse(JSON.stringify(value)) as RunReport, calls }
+  return { value: JSON.parse(JSON.stringify(value)) as RunReport, calls, hostCalls }
 }
 
 const ARGS = { mission: 'Build a todo app', maxTasks: 8, maxFixRounds: 2, maxMemoryChars: 6000, maxParallel: 4, maxWaves: 2, visionModel: '', focus: '' }
@@ -229,45 +242,52 @@ describe('HACKDEV_SCRIPT', () => {
     expect(normal.calls.find(c => c.label.startsWith('Fact-checker'))!.prompt).toContain('at most 8 commands')
   })
 
-  it('gives each builder its own worktree when isolation is on and merges every task back one at a time', async () => {
+  it('gives each builder its own worktree in host code and merges every task back one at a time, with no agent', async () => {
     const order: string[] = []
     let merging = 0
-    const { value, calls } = await runScript(HACKDEV_SCRIPT, { ...ARGS, builderIsolation: 'worktree' }, defaultImpl({
-      'Worktree: ': (call) => {
-        const id = call.label.split(': ')[1]!
-        return { created: true, path: `.hackdev/worktrees/w1-${id}`, reason: '' }
-      },
-      'Merge: ': async (call) => {
-        merging += 1
-        expect(merging).toBe(1)
-        order.push(`merge:${call.label.split(': ')[1]!}`)
-        await delay(2)
-        merging -= 1
-        return { merged: true, conflicts: [], summary: 'merged' }
-      },
+    const { value, calls, hostCalls } = await runScript(HACKDEV_SCRIPT, { ...ARGS, builderIsolation: 'worktree' }, defaultImpl({
       Builder: (call) => {
         order.push(`build:${call.label.split(': ')[1]!}`)
         return worker()
       },
-    }))
+    }), async (name, input) => {
+      if (name !== 'worktree.merge') return okHost(name, input)
+      merging += 1
+      expect(merging).toBe(1)
+      order.push(`merge:${input.path.split('-').pop()!}`)
+      await delay(2)
+      merging -= 1
+      return okHost(name, input)
+    })
     const builders = calls.filter(c => c.label.startsWith('Builder'))
     expect(builders.map(c => c.cwd).sort()).toEqual(['.hackdev/worktrees/w1-a', '.hackdev/worktrees/w1-b', '.hackdev/worktrees/w1-c'])
     expect(builders.every(c => c.prompt.includes('isolated git worktree'))).toBe(true)
+    // No agent creates or merges a worktree any more.
+    expect(calls.some(c => c.label.startsWith('Worktree') || c.label.startsWith('Merge'))).toBe(false)
+    expect(hostCalls.filter(entry => entry.startsWith('worktree.add')).sort()).toEqual([
+      'worktree.add .hackdev/worktrees/w1-a', 'worktree.add .hackdev/worktrees/w1-b', 'worktree.add .hackdev/worktrees/w1-c',
+    ])
     // b depends on a, so a is merged before b's worktree is even created.
     expect(order.indexOf('merge:a')).toBeLessThan(order.indexOf('build:b'))
     expect(order.filter(entry => entry.startsWith('merge:'))).toHaveLength(3)
     expect(value.tasks.every(t => t.status === 'done')).toBe(true)
   })
 
-  it('falls back to the shared workspace when a worktree cannot be created, and flags a failed merge', async () => {
-    const { value, calls } = await runScript(HACKDEV_SCRIPT, { ...ARGS, builderIsolation: 'worktree' }, defaultImpl({
-      'Worktree: a': () => ({ created: false, path: '', reason: 'not a git repository' }),
-      'Worktree: ': call => ({ created: true, path: `.hackdev/worktrees/w1-${call.label.split(': ')[1]!}`, reason: '' }),
+  it('falls back to the shared workspace when a worktree cannot be created, and starts a resolver only for a conflict', async () => {
+    const { value, calls, hostCalls } = await runScript(HACKDEV_SCRIPT, { ...ARGS, builderIsolation: 'worktree' }, defaultImpl({
       'Merge: c': () => ({ merged: false, conflicts: ['src/c.ts'], summary: 'patch did not apply' }),
-      'Merge: ': () => ({ merged: true, conflicts: [], summary: 'merged' }),
-    }))
+    }), (name, input) => {
+      if (name === 'worktree.add' && input.path.endsWith('-a')) return { created: false, path: input.path, reason: 'not a git repository' }
+      if (name === 'worktree.merge' && input.path.endsWith('-c')) {
+        return { merged: false, conflicts: ['src/c.ts'], summary: 'git could not merge 1 file(s) on its own', files: [], removed: false }
+      }
+      return okHost(name, input)
+    })
     expect(calls.find(c => c.label === 'Builder: a')!.cwd).toBeUndefined()
-    expect(calls.some(c => c.label === 'Merge: a')).toBe(false)
+    expect(calls.filter(c => c.label.startsWith('Merge: ')).map(c => c.label)).toEqual(['Merge: c'])
+    expect(calls.find(c => c.label === 'Merge: c')!.prompt).toContain('Files git could not merge: src/c.ts')
+    // The resolver's worktree is removed after it reports.
+    expect(hostCalls).toContain('worktree.remove .hackdev/worktrees/w1-c')
     const c = value.tasks.find(t => t.id === 'c')!
     expect(c.status).toBe('partial')
     expect(c.summary).toContain('patch did not apply')
@@ -964,7 +984,8 @@ describe('helpers', () => {
     expect(agentBudget(12, 2, true)).toBe(5 + (72 + 1 + 27 + 1) + 1)
     expect(agentBudget(24, 2, true, 3)).toBe(5 + (144 + 1 + 27 + 1) + 2 * (48 + 1 + 27 + 1) + 1)
     expect(agentBudget(1, 0, false)).toBe(13 + 1)
-    expect(agentBudget(12, 2, true, 1, true)).toBe(5 + (96 + 1 + 27 + 1) + 1)
+    // An isolated task may add one merge resolver.
+    expect(agentBudget(12, 2, true, 1, true)).toBe(5 + (84 + 1 + 27 + 1) + 1)
     expect(agentBudget(64, 6, true, 10)).toBe(ENGINE_AGENT_CEILING)
   })
 
@@ -994,7 +1015,7 @@ describe('namedToolNote', () => {
 
 describe('read-only roles', () => {
   it('lists the roles that plan, check or report, and none that build or fix', () => {
-    for (const label of ['Council: codebase scout', 'Council: planner (attempt 2)', 'Splitter: api', 'Fact-checker (wave 1)', 'Integrator (wave 1)', 'Chronicler', '@coordinator: form the swarm (attempt 1)', '@coordinator: final report', 'Worktree: api', 'Sentinel: gate selector']) {
+    for (const label of ['Council: codebase scout', 'Council: planner (attempt 2)', 'Splitter: api', 'Fact-checker (wave 1)', 'Integrator (wave 1)', 'Chronicler', '@coordinator: form the swarm (attempt 1)', '@coordinator: final report', 'Sentinel: gate selector']) {
       expect(READ_ONLY_ROLE.test(label)).toBe(true)
     }
     for (const label of ['Builder: api', 'Verifier', 'Gate 1 Verifier round 1', 'Merge: api', '@parser', 'Chronicler 2']) {

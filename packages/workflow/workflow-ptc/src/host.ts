@@ -13,7 +13,9 @@ import { assertObjectJsonSchema } from '@hackdevcode/dsh-tools'
 import type { ObjectJsonSchema } from '@hackdevcode/dsh-tools'
 import { assertNever, snapshotJsonValue } from '@hackdevcode/dsh-util-values'
 import type { WorkflowRunId } from '@hackdevcode/dsh-workflow/types'
-import type { WorkflowAgentEndInfo, WorkflowAgentInfo, WorkflowErrorCode, WorkflowMeta, WorkflowResult, WorkflowRun } from '@hackdevcode/dsh-workflow'
+import type {
+  WorkflowAgentEndInfo, WorkflowAgentInfo, WorkflowErrorCode, WorkflowHostFunction, WorkflowMeta, WorkflowResult, WorkflowRun,
+} from '@hackdevcode/dsh-workflow'
 import { WORKFLOW_GUEST_SOURCE } from './guest-source.ts'
 import type { WorkflowProgress } from './guest-types.ts'
 import { renderThrown } from './realm.ts'
@@ -157,6 +159,7 @@ export class PtcWorkflowRun implements WorkflowRun {
     private readonly policy: SandboxExecutionPolicy,
     private readonly observer: ExecutionObserver,
     private readonly signal?: AbortSignal,
+    private readonly hostFunctions: Readonly<Record<string, WorkflowHostFunction>> = {},
   ) {
     this.externalAbort = () => { this.cancel('workflow signal aborted') }
     if (signal?.aborted) this.externalAbort()
@@ -207,7 +210,18 @@ export class PtcWorkflowRun implements WorkflowRun {
         for (const event of progressBatch(value)) this.onProgress(event)
         return Promise.resolve(null)
       },
+      hostCall: value => this.track(this.hostCall(value)),
     }
+  }
+
+  /** Run one named host function the caller started this run with, returning its result as lossless JSON. */
+  private async hostCall(value: unknown): Promise<PtcJsonValue> {
+    this.requireActive()
+    const request = object(value)
+    const name = text(request.name, 'host function name')
+    const fn = Object.hasOwn(this.hostFunctions, name) ? this.hostFunctions[name] : undefined
+    if (fn === undefined) throw new Error(`workflow host function "${name}" is not available in this run`)
+    return json(await fn(request.input ?? null, { signal: this.controller.signal }))
   }
 
   private child(value: unknown): ChildRecord {

@@ -31,8 +31,15 @@ interface WorkflowStartRequest {
   parent: Agent
   /** Cancels the run when aborted. */
   signal?: AbortSignal
+  /**
+   * Named host functions the script may call as `host(name, input)`. The caller that starts the run owns them and
+   * what they may do; a name not listed here rejects the script's call.
+   */
+  hostFunctions?: Readonly<Record<string, WorkflowHostFunction>>
 }
 ```
+
+A specialized consumer may also hand the run named **host functions**. The script calls one as `await host(name, input)`: the input is materialized as plain JSON inside the sandbox, the function runs in the host process outside it, and its JSON result (or its rejection) comes back to the script. The run's cancellation aborts the signal the function receives. The ordinary `workflow` tool passes none, so a model-written script has no host functions; Hack Dev Code's mission scripts use them to create and merge builder worktrees in host code.
 
 ## The workflow's identity: `WorkflowMeta`
 

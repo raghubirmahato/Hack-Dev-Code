@@ -15141,8 +15141,17 @@ importers:
         specifier: ^19.3.1
         version: 19.3.1(react@19.3.1)
 
+  packages/hackdev/hackdev-worktree:
+    devDependencies:
+      '@hackdevcode/dsh-workflow':
+        specifier: workspace:*
+        version: link:../../workflow/workflow
+
   packages/hackdev/tool-hackdev:
     dependencies:
+      '@hackdevcode/dsh-hackdev-worktree':
+        specifier: workspace:*
+        version: link:../hackdev-worktree
       '@hackdevcode/schemastery':
         specifier: link:../../../vendor/schemastery
         version: link:../../../vendor/schemastery
@@ -15171,6 +15180,9 @@ importers:
       '@hackdevcode/dsh-workflow':
         specifier: workspace:*
         version: link:../../workflow/workflow
+      '@hackdevcode/dsh-working-directory':
+        specifier: workspace:*
+        version: link:../../session/working-directory
 
   packages/host/authentication-desktop:
     devDependencies:

@@ -63,7 +63,8 @@ export async function runWorkflowGuest(host: WorkflowGuestHost): Promise<Workflo
       }
     },
   }
-  const execution = new WorkflowExecution(init.meta, init.body, init.args, init.limits, observer, children)
+  const hostPort = { call: (name: string, input: unknown) => host.hostCall({ name, input }) }
+  const execution = new WorkflowExecution(init.meta, init.body, init.args, init.limits, observer, children, hostPort)
   const result = await execution.drive()
   await drain()
   return progressError === undefined ? result : {

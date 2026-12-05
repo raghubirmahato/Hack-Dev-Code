@@ -38,11 +38,11 @@ Mount the tool where agents run, with the workflow engine and subagents availabl
 | `maxMemoryChars` | `6000` | Shared memory placed in any one agent prompt |
 | `maxResultChars` | `16384` | Size of the report returned to the lead agent |
 | `maxFactChecks` | `8` | Commands the fact-checker may re-run per wave |
-| `builderIsolation` | `shared` | `shared` workspace with disjoint owned paths, or `worktree` per task merged back one at a time |
+| `builderIsolation` | `shared` | `shared` workspace with disjoint owned paths, or `worktree` per task, created and merged back one at a time by host code ([`dsh-hackdev-worktree`](../hackdev-worktree/README.md)); a merge resolver agent starts only when git reports a conflict |
 | `autonomy` | `full` | `full` acts without asking; `bounded` avoids destructive or irreversible actions and defers large additions to a person |
 | `customInstructions` | `''` | Standing orders every pipeline agent follows |
 | `models.planner` | `''` | Model for the council, splitter, integrator and swarm coordinator; empty inherits the conversation's model |
-| `models.builder` | `''` | Model for builders, worktree and merge managers and swarm workers |
+| `models.builder` | `''` | Model for builders, merge resolvers and swarm workers |
 | `models.verifier` | `''` | Model for the gates, the fact-checker and swarm verifiers (`visionModel` still wins for the visual gate) |
 | `maxWorkers` | `8` | Ceiling on workers in one swarm |
 | `maxSwarmRounds` | `3` | Ceiling on swarm rounds: the first build plus the rounds that wake workers again |
@@ -64,7 +64,7 @@ Mount the tool where agents run, with the workflow engine and subagents availabl
 
 Only an agent the person talks to sees the tools: a delegated agent (a mission's council, builders and gates, a swarm worker, any subagent) does not, so a mission never starts another one inside itself. When the person's message asks for one of the tools by name ("use hackdev to …", "use a swarm (hackdev_swarm) to …"), a one-line note just before that message, at the first step of its turn, tells the agent to call that tool first with the request as the mission; small local models otherwise tend to do the work themselves.
 
-Roles that plan, check or report (the council, the splitter, the fact-checker, the integrator, the chronicler, the swarm coordinator and the worktree manager, which only runs its one helper command) may write only notes inside `.hackdev`. Their prompts say so and end with a line telling them not to carry out the mission. A tool guard also refuses their `write` and `edit` calls on any other path, and their `workflow`, `subagent` and `subagent_fork` calls, with a message telling them to finish their own part. A plan is not rejected for the shorthand weaker models write: a `dependsOn` entry of `-`, `none` or `n/a` is dropped, one written as another task's title points at that task, and a missing id, description or acceptance is derived from the title.
+Roles that plan, check or report (the council, the splitter, the fact-checker, the integrator, the chronicler, and the swarm coordinator) may write only notes inside `.hackdev`. Their prompts say so and end with a line telling them not to carry out the mission. A tool guard also refuses their `write` and `edit` calls on any other path, and their `workflow`, `subagent` and `subagent_fork` calls, with a message telling them to finish their own part. A plan is not rejected for the shorthand weaker models write: a `dependsOn` entry of `-`, `none` or `n/a` is dropped, one written as another task's title points at that task, and a missing id, description or acceptance is derived from the title.
 
 </details>
 

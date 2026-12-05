@@ -5602,8 +5602,8 @@ export interface Config {
 
 ## `@hackdevcode/dsh-tool-hackdev`
 
-- `inject`: `tools` · `workflowEngine` · `subagents` · `systemPrompt` · `agents`
-- `source`: [`packages/hackdev/tool-hackdev/src/index.ts:126`](../packages/hackdev/tool-hackdev/src/index.ts)
+- `inject`: `tools` · `workflowEngine` · `subagents` · `systemPrompt` · `agents` · `workingDirectory`
+- `source`: [`packages/hackdev/tool-hackdev/src/index.ts:121`](../packages/hackdev/tool-hackdev/src/index.ts)
 
 ```ts config-catalog
 /** Deployment policy for the fixed Hack Dev Code pipelines. */
@@ -6698,6 +6698,7 @@ Imported as libraries by other packages; a `cordis.yml` cannot load them.
 | `@hackdevcode/dsh-experimental-webworker-packer` | — | [`packages/experimental/webworker-packer/src/index.ts`](../packages/experimental/webworker-packer/src/index.ts) |
 | `@hackdevcode/dsh-experimental-webworker-runtime` | — | [`packages/experimental/webworker-runtime/src/index.ts`](../packages/experimental/webworker-runtime/src/index.ts) |
 | `@hackdevcode/dsh-fs-patch` | — | [`packages/fs/fs-patch/src/index.ts`](../packages/fs/fs-patch/src/index.ts) |
+| `@hackdevcode/dsh-hackdev-worktree` | — | [`packages/hackdev/hackdev-worktree/src/index.ts`](../packages/hackdev/hackdev-worktree/src/index.ts) |
 | `@hackdevcode/dsh-home-paths` | — | [`packages/util/home-paths/src/index.ts`](../packages/util/home-paths/src/index.ts) |
 | `@hackdevcode/dsh-hook-protocol` | — | [`packages/experimental/hook-protocol/src/index.ts`](../packages/experimental/hook-protocol/src/index.ts) |
 | `@hackdevcode/dsh-http-proxy` | — | [`packages/util/http-proxy/src/index.ts`](../packages/util/http-proxy/src/index.ts) |

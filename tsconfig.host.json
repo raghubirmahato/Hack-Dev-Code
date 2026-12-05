@@ -692,6 +692,7 @@
     { "path": "./packages/host/webserver" },
     { "path": "./packages/sdk/client" },
     { "path": "./packages/sdk/protocol" },
+    { "path": "./packages/hackdev/hackdev-worktree" },
     { "path": "./packages/lsp/lsp" },
     { "path": "./packages/lsp/lsp-detect" },
     { "path": "./packages/lsp/lsp-stdio" },

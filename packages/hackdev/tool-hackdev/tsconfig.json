@@ -9,6 +9,12 @@
   ],
   "references": [
     {
+      "path": "../../session/working-directory"
+    },
+    {
+      "path": "../hackdev-worktree"
+    },
+    {
       "path": "../../../vendor/cosmokit"
     },
     {

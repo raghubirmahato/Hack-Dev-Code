@@ -12,6 +12,13 @@ import type {
 } from './types.ts'
 
 /**
+ * One host function a script may call as `host(name, input)`. It runs in the host process, outside the script's
+ * sandbox, with JSON in and JSON out; a rejection rejects the script's call. The signal aborts when the run is
+ * cancelled.
+ */
+export type WorkflowHostFunction = (input: unknown, context: { readonly signal: AbortSignal }) => Promise<unknown>
+
+/**
  * What a caller asks for when starting a workflow run. `meta` and `args` are
  * plain JSON data by the seam contract. `parent` is required because every
  * `agent()` spawned by the script is attributed to that live Agent.
@@ -31,6 +38,11 @@ export interface WorkflowStartRequest {
   parent: Agent
   /** Cancels the run when aborted. */
   signal?: AbortSignal
+  /**
+   * Named host functions the script may call as `host(name, input)`. The caller that starts the run owns them and
+   * what they may do; a name not listed here rejects the script's call.
+   */
+  hostFunctions?: Readonly<Record<string, WorkflowHostFunction>>
 }
 
 /**

@@ -56,4 +56,10 @@ export interface WorkflowGuestHost {
    * @returns Null after the host accepts every event.
    */
   progress(events: WorkflowProgress[]): Promise<null>
+  /**
+   * Call one host function the run was started with.
+   * @param request - The function's name and its JSON input.
+   * @returns The function's JSON result; an unknown name or a failure rejects.
+   */
+  hostCall(request: { name: string; input: unknown }): Promise<unknown>
 }

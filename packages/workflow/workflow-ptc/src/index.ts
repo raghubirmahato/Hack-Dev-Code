@@ -176,6 +176,7 @@ class PtcWorkflowEngine extends WorkflowEngine {
         agentEnd: (agent) => { this.emitWorkflowEvent('workflow/agent-end', info, agent) },
       },
       request.signal,
+      request.hostFunctions,
     )
 
     this.emitWorkflowEvent('workflow/start', info)

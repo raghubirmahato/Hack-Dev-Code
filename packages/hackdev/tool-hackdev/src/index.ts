@@ -9,7 +9,6 @@
  * @module @hackdevcode/dsh-tool-hackdev
  */
 
-import { fileURLToPath } from 'node:url'
 import type { Context } from '@hackdevcode/cordis'
 import z from '@hackdevcode/schemastery'
 import type { JsonValue } from '@hackdevcode/dsh-util-values'
@@ -19,6 +18,7 @@ import { defineTool } from '@hackdevcode/dsh-tools'
 import type { ToolCallView, ToolResultView } from '@hackdevcode/dsh-tools'
 import { AgentToolRegistry } from '@hackdevcode/dsh-tools/pipeline'
 import type { WorkflowResult, WorkflowRun } from '@hackdevcode/dsh-workflow'
+import type {} from '@hackdevcode/dsh-working-directory'
 import type { Agent } from '@hackdevcode/dsh-agent'
 import { createWorkflowRecorder } from '@hackdevcode/dsh-tool-workflow'
 import { createUserMessage } from '@hackdevcode/dsh-llm'
@@ -29,14 +29,9 @@ import { HACKDEV_SWARM_META, HACKDEV_SWARM_SCRIPT } from './swarm.ts'
 import { HACKDEV_ROUNDTABLE_META, HACKDEV_ROUNDTABLE_SCRIPT } from './roundtable.ts'
 import { compactReport, renderReport, renderRoundtable } from './render.ts'
 import { describeHost, detectHost } from './host.ts'
+import { worktreeHostFunctions } from '@hackdevcode/dsh-hackdev-worktree'
 
 import type { HackDevReport, RoundtableReport } from './render.ts'
-
-/**
- * The script that gives a builder its own git worktree in one command, so the agent that isolates a task runs one
- * `node` command instead of several git steps in whatever shell it has. It ships beside this package's `lib`.
- */
-const WORKTREE_HELPER = fileURLToPath(new URL('../bin/hackdev-worktree.mjs', import.meta.url))
 
 /** The host is detected once, when the app starts, and described to every agent. */
 const HOST_DESCRIPTION = describeHost(detectHost())
@@ -54,7 +49,7 @@ const MISSION_TOOL_NAMES = ['hackdev', 'hackdev_swarm', 'hackdev_roundtable', 'h
  * gates, verifiers and the merge manager change files and are not listed.
  */
 export const READ_ONLY_ROLE
-  = /^(?:Council: |Splitter: |Fact-checker |Integrator |Chronicler$|@coordinator: |Worktree: |Roundtable: |Sentinel: )/u
+  = /^(?:Council: |Splitter: |Fact-checker |Integrator |Chronicler$|@coordinator: |Roundtable: |Sentinel: )/u
 
 /** What a read-only role is told when it tries to edit a project file. */
 export const READ_ONLY_REFUSAL = 'Your role does not change the project\'s files: only notes under .hackdev may be '
@@ -120,7 +115,7 @@ export function namedToolNote(text: string): string | undefined {
 }
 
 export const name = 'tool-hackdev'
-export const inject = ['tools', 'workflowEngine', 'subagents', 'systemPrompt', 'agents']
+export const inject = ['tools', 'workflowEngine', 'subagents', 'systemPrompt', 'agents', 'workingDirectory']
 
 /** Deployment policy for the fixed Hack Dev Code pipelines. */
 export interface Config {
@@ -494,15 +489,15 @@ export function gateBudget(maxFixRounds: number): number {
  * @param maxFixRounds - extra review-fix rounds per gate.
  * @param withBuild - false for a gate-only review.
  * @param maxWaves - build waves allowed.
- * @param isolated - whether each task gets a worktree and a merge manager.
+ * @param isolated - whether each task gets a worktree, which may need a merge resolver.
  * @returns the agent ceiling for the run, at most the engine's own.
  */
 export function agentBudget(maxTasks: number, maxFixRounds: number, withBuild: boolean, maxWaves = 1, isolated = false): number {
   const gates = gateBudget(maxFixRounds)
   const chronicle = 1
   if (!withBuild) return Math.min(ENGINE_AGENT_CEILING, gates + chronicle)
-  // An isolated task adds its worktree manager and its merge manager.
-  const perTask = AGENTS_PER_TASK + (isolated ? 2 : 0)
+  // Host code creates and merges an isolated task's worktree; only a merge git cannot finish starts a resolver.
+  const perTask = AGENTS_PER_TASK + (isolated ? 1 : 0)
   const wave = (tasks: number): number => perTask * tasks + 1 + gates + 1
   const later = Math.min(maxTasks, FOLLOW_UP_TASK_CAP)
   return Math.min(ENGINE_AGENT_CEILING, 5 + wave(maxTasks) + (maxWaves - 1) * wave(later) + chronicle)
@@ -513,17 +508,17 @@ export const WORKERS_PER_VERIFIER = 3
 
 /**
  * Worst-case agent count of a swarm. The coordinator forms the swarm in at most three attempts; every round runs
- * each worker (plus its worktree and merge managers when isolated), one coordinator answer turn and the verifiers;
+ * each worker (plus a merge resolver when isolated and git cannot merge it), one coordinator answer turn and the verifiers;
  * the coordinator's final report and the chronicler close it. `review` adds the gates' worst case.
  * @param maxWorkers - workers the coordinator may add.
  * @param maxRounds - rounds the swarm may run.
- * @param isolated - whether each worker gets a worktree and a merge manager.
+ * @param isolated - whether each worker gets a worktree, which may need a merge resolver.
  * @param review - whether the review gates run on the merged result.
  * @param maxFixRounds - extra review-fix rounds per gate, used with `review`.
  * @returns the agent ceiling for the run, at most the engine's own.
  */
 export function swarmBudget(maxWorkers: number, maxRounds: number, isolated: boolean, review = false, maxFixRounds = 0): number {
-  const perRound = maxWorkers * (isolated ? 3 : 1) + 1 + Math.ceil(maxWorkers / WORKERS_PER_VERIFIER)
+  const perRound = maxWorkers * (isolated ? 2 : 1) + 1 + Math.ceil(maxWorkers / WORKERS_PER_VERIFIER)
   const gates = review ? gateBudget(maxFixRounds) : 0
   return Math.min(ENGINE_AGENT_CEILING, 3 + maxRounds * perRound + gates + 1 + 1)
 }
@@ -713,6 +708,8 @@ export function apply(ctx: Context, config: Config): void {
       maxTotalAgents,
       parent,
       signal: exec.signal,
+      // Builder worktrees are created and merged by host code; the script calls these instead of starting agents.
+      hostFunctions: worktreeHostFunctions(() => ctx.workingDirectory.ensure(parent, exec.signal)),
     })
     readOnlyMembers.set(run.id, new Set())
     const recordsRun = exec.parent === undefined
@@ -795,7 +792,6 @@ export function apply(ctx: Context, config: Config): void {
           visionModel: resolved.visionModel,
           maxFactChecks: resolved.maxFactChecks,
           builderIsolation: resolved.builderIsolation,
-          worktreeHelper: WORKTREE_HELPER,
           autonomy: resolved.autonomy,
           host: HOST_DESCRIPTION,
           customInstructions: missionInstructions(),
@@ -868,7 +864,6 @@ export function apply(ctx: Context, config: Config): void {
           maxMemoryChars: resolved.maxMemoryChars,
           visionModel: resolved.visionModel,
           builderIsolation: resolved.builderIsolation,
-          worktreeHelper: WORKTREE_HELPER,
           autonomy: resolved.autonomy,
           host: HOST_DESCRIPTION,
           customInstructions: missionInstructions(),

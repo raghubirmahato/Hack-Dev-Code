@@ -582,6 +582,7 @@
       "@hackdevcode/dsh-fs-ssh": ["./packages/ssh/fs-ssh/src"],
       "@hackdevcode/dsh-goal": ["./packages/goal/goal/src"],
       "@hackdevcode/dsh-goal-round-driver": ["./packages/goal/goal-round-driver/src"],
+      "@hackdevcode/dsh-hackdev-worktree": ["./packages/hackdev/hackdev-worktree/src"],
       "@hackdevcode/dsh-harness-dev-context": ["./packages/context/harness-dev-context/src"],
       "@hackdevcode/dsh-headless": ["./packages/bundle/headless/src"],
       "@hackdevcode/dsh-home-paths": ["./packages/util/home-paths/src"],

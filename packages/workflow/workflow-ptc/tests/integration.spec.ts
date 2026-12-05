@@ -28,6 +28,32 @@ async function setup(script: Script) {
 }
 
 describe('dsh-workflow-ptc over the real in-process stack', () => {
+  it('runs the host functions a run was started with, outside the sandbox, and refuses others', async () => {
+    const { ctx, parent } = await setup([])
+    const seen: unknown[] = []
+    const run = ctx.workflowEngine.start({
+      meta: { name: 'host-calls', description: 'host functions' },
+      script: `const sum = await host('add', { a: 2, b: 3 })
+let refused = ''
+try { await host('rm') } catch (error) { refused = String(error.message) }
+return { sum, refused }`,
+      parent,
+      hostFunctions: {
+        add: async (input) => {
+          seen.push(input)
+          const { a, b } = input as { a: number; b: number }
+          return { total: a + b, pid: process.pid }
+        },
+      },
+    })
+    const result = await run.result
+    expect(result.stopReason, result.error?.split('\n')[0]).toBe('completed')
+    expect(result.value).toMatchObject({ sum: { total: 5, pid: process.pid } })
+    expect((result.value as { refused: string }).refused).toContain('"rm" is not available')
+    expect(seen).toEqual([{ a: 2, b: 3 }])
+    await run.dispose()
+  })
+
   it('runs a two-stage workflow: a plain child, then a schema child through the structured runtime', async () => {
     const { ctx, parent } = await setup([
       textResponse('the file list is a.ts'),

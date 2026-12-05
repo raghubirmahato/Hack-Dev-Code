@@ -83,6 +83,17 @@ export interface ChildHandle {
   dispose(): Promise<void>
 }
 
+/** Host-function calls independent of the PTC transport. */
+export interface HostPort {
+  /**
+   * Call one host function the run was started with.
+   * @param name - the function's name.
+   * @param input - lossless JSON input.
+   * @returns its JSON result; rejects when the function is unknown or fails.
+   */
+  call(name: string, input: unknown): Promise<unknown>
+}
+
 /**
  * Child callbacks independent of the PTC transport.
  */

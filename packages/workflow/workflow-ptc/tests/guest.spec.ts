@@ -26,6 +26,7 @@ function fixture(body: string, overrides: Partial<WorkflowGuestHost> = {}, limit
     childResult: async ({ callId }) => ({ output: [{ type: 'text', text: requests[callId - 1]!.prompt }], stopReason: 'completed' }),
     async disposeChild({ callId }) { disposed.push(callId); return null },
     async progress(batch) { events.push(...batch); return null },
+    hostCall: async ({ name }) => { throw new Error(`no host function ${name}`) },
     ...overrides,
   }
   return { host, init, requests, events, disposed }
@@ -56,6 +57,28 @@ describe('workflow guest callbacks', () => {
       { type: 'agent-end', info: { seq: 1, label: 'Answer', phase: 'Read', childId: 'child-1', outcome: 'completed' } },
     ])
     expect(test.disposed).toEqual([1])
+  })
+
+  it('calls host functions with plain JSON input and lets the script catch their failures', async () => {
+    const calls: { name: string; input: unknown }[] = []
+    const { host } = fixture(`
+      const made = await host('worktree.add', { path: 'w1', when: new Date(0).toISOString() })
+      let failure = ''
+      try { await host('missing') } catch (error) { failure = String(error.message) }
+      let refused = ''
+      try { await host('worktree.add', { fn() {} }) } catch (error) { refused = String(error.message) }
+      return { made, failure, refused }
+    `, {
+      async hostCall(request) {
+        calls.push(request)
+        if (request.name !== 'worktree.add') throw new Error('unknown ' + request.name)
+        return { created: true }
+      },
+    })
+    const result = await runWorkflowGuest(host)
+    expect(result).toMatchObject({ stopReason: 'completed', value: { made: { created: true }, failure: 'unknown missing' } })
+    expect((result.value as { refused: string }).refused).toMatch(/not plain JSON/u)
+    expect(calls).toEqual([{ name: 'worktree.add', input: { path: 'w1', when: '1970-01-01T00:00:00.000Z' } }, { name: 'missing', input: null }])
   })
 
   it('keeps combinator functions inside the VM and maps ordinary stage failures to null', async () => {

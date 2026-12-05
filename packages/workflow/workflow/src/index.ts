@@ -26,7 +26,7 @@ export type {
   WorkflowRunInfo,
   WorkflowStopReason,
 } from './types.ts'
-export type { WorkflowRun, WorkflowStartRequest } from './runtime-types.ts'
+export type { WorkflowHostFunction, WorkflowRun, WorkflowStartRequest } from './runtime-types.ts'
 
 declare module '@hackdevcode/cordis' {
   interface Context {

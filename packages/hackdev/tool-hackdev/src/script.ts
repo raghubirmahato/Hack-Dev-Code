@@ -620,16 +620,6 @@ function gateSummaries(gates) {
 // Phase the worktree and merge managers report under; the swarm script renames it.
 let BUILD_PHASE = 'Forge'
 
-const worktreeSchema = {
-  type: 'object',
-  properties: {
-    created: { type: 'boolean' },
-    path: { type: 'string' },
-    reason: { type: 'string' },
-  },
-  required: ['created', 'path', 'reason'],
-}
-
 const mergeSchema = {
   type: 'object',
   properties: {
@@ -642,48 +632,62 @@ const mergeSchema = {
 
 const mergeLimit = makeLimiter(1)
 
-/** Give one task its own git worktree holding the workspace as it stands now, uncommitted work included. */
+/**
+ * Give one task its own git worktree holding the workspace as it stands now, uncommitted work included. Host code
+ * does this (no agent); a workspace that is not a git repository with a commit makes the task share the workspace.
+ */
 async function isolate(task, wave) {
   const path = '.hackdev/worktrees/w' + wave + '-' + task.id
-  const steps = isText(args.worktreeHelper)
-    ? [
-      'Run exactly this one command in the workspace root: node "' + args.worktreeHelper + '" add ' + path,
-      'It prints one line of JSON with created, path and, when it failed, reason. Report exactly those values; do not run git yourself and do not retry with other commands.',
-    ]
-    : [
-      '1. If the workspace is not a git repository, or it has no commit yet, create nothing and return created=false with the reason.',
-      '2. Otherwise run: git worktree add --detach ' + path + ' HEAD',
-      '3. Bring the uncommitted state across so the builder starts from exactly what the main workspace holds now: apply the tracked changes (git diff HEAD --binary, applied inside the worktree with git apply) and copy every untracked, not ignored file (git ls-files --others --exclude-standard), except anything under .hackdev/.',
-      '4. Confirm with git -C ' + path + ' status that the worktree matches, then return created=true and path=' + path + '.',
-      'If any step fails, remove the partial worktree (git worktree remove --force ' + path + ') and return created=false with the reason.',
-    ]
-  const raw = await agent([
-    'You are the WORKSPACE ISOLATION MANAGER. Create an isolated git worktree for builder task ' + task.id + ' at ' + path + ' (relative to the workspace root). Do not change any source file in the main workspace and do not commit there.',
-  ].concat(steps, [BOUNDED_AUTONOMY, 'Your part ends with your report. Do not carry out the task: do not create or edit any project file; the builder does that in the worktree.']).join('\n\n'), forRole('builder', { label: 'Worktree: ' + task.id, phase: BUILD_PHASE, schema: worktreeSchema }))
-  if (raw === null || typeof raw !== 'object' || raw.created !== true) {
-    log('Task ' + task.id + ' shares the main workspace: ' + (raw !== null && typeof raw === 'object' && isText(raw.reason) ? raw.reason : 'isolation failed'))
+  let made = null
+  try {
+    made = await host('worktree.add', { path: path })
+  } catch (error) {
+    made = { created: false, reason: String(error && error.message ? error.message : error) }
+  }
+  if (made === null || typeof made !== 'object' || made.created !== true) {
+    log('Task ' + task.id + ' shares the main workspace: ' + (made !== null && typeof made === 'object' && isText(made.reason) ? made.reason : 'isolation failed'))
     return null
   }
-  // The path was chosen here, so a report that leaves it out or garbles it still names this worktree.
   return path
 }
 
-/** Merge one worktree's changes into the main workspace, one merge at a time, and remove the worktree. */
+/**
+ * Merge one worktree's changes into the main workspace, one merge at a time, and remove the worktree. Host code merges
+ * three ways with git; only when git cannot finish (a conflict, or a failed merge) does a resolver agent start, in the
+ * worktree git kept for it.
+ */
 async function mergeBack(task, tree) {
-  const raw = await mergeLimit(function () {
-    return agent([
-      'You are the MERGE MANAGER. Builder task ' + task.id + ' worked in the isolated git worktree ' + tree + '. Bring every change it made into the main workspace, then remove the worktree. Do not commit in the main workspace.',
-      '1. In the worktree run git add -A, then write its full change set against the worktree base: git -C ' + tree + ' diff --cached --binary HEAD.',
-      '2. Keep only what the builder changed: the worktree started from the main workspace including its uncommitted state, so leave out anything the main workspace already contains.',
-      '3. Apply the result in the main workspace with git apply --3way, or by editing files when a hunk does not apply. Resolve every conflict by keeping both intents and never discard work of another task. List each file whose conflict you resolved in conflicts.',
-      '4. Verify the merged files exist and the project still builds or its quick checks pass, then run git worktree remove --force ' + tree + '.',
-      'Return merged=true only when every change reached the main workspace.',
+  return mergeLimit(async function () {
+    let done = null
+    try {
+      done = await host('worktree.merge', { path: tree })
+    } catch (error) {
+      done = { merged: false, conflicts: [], summary: 'the merge did not run: ' + String(error && error.message ? error.message : error) }
+    }
+    if (done !== null && typeof done === 'object' && done.merged === true) {
+      return { merged: true, conflicts: [], summary: clip(isText(done.summary) ? done.summary : 'merged', 600) }
+    }
+    const conflicts = done !== null && typeof done === 'object' ? textList(done.conflicts).slice(0, 20) : []
+    const reason = done !== null && typeof done === 'object' && isText(done.summary) ? done.summary : 'the merge did not finish'
+    log('Merging task ' + task.id + ' needs a resolver: ' + reason)
+    const raw = await agent([
+      'You are the MERGE RESOLVER. Builder task ' + task.id + ' worked in the isolated git worktree ' + tree + ', and an automatic three-way merge of its changes into the main workspace did not finish: ' + reason + (conflicts.length > 0 ? ' Files git could not merge: ' + conflicts.join(', ') + '.' : ''),
+      'Bring every change the builder made into the main workspace. Do not commit in the main workspace.',
+      '1. The worktree holds two commits of its own: HEAD~1 is the state it started from and HEAD is the builder\'s result. git -C ' + tree + ' diff --binary HEAD~1 HEAD is exactly what the builder changed.',
+      '2. Apply that change in the main workspace, with git apply --3way or by editing files when a hunk does not apply. Resolve every conflict by keeping both intents and never discard work of another task. List each file whose conflict you resolved in conflicts.',
+      '3. Verify the merged files exist and the project still builds or its quick checks pass.',
+      'Return merged=true only when every change reached the main workspace. The worktree is removed for you afterwards.',
       BOUNDED_AUTONOMY,
       GROUNDING,
     ].join('\n\n'), forRole('builder', { label: 'Merge: ' + task.id, phase: BUILD_PHASE, schema: mergeSchema }))
+    try {
+      await host('worktree.remove', { path: tree })
+    } catch (error) {
+      log('Worktree ' + tree + ' could not be removed: ' + String(error && error.message ? error.message : error))
+    }
+    if (raw === null || typeof raw !== 'object') return { merged: false, conflicts: conflicts, summary: 'the merge resolver returned no report' }
+    return { merged: raw.merged === true, conflicts: textList(raw.conflicts).slice(0, 20), summary: clip(isText(raw.summary) ? raw.summary : '', 600) }
   })
-  if (raw === null || typeof raw !== 'object') return { merged: false, conflicts: [], summary: 'the merge manager returned no report' }
-  return { merged: raw.merged === true, conflicts: textList(raw.conflicts).slice(0, 20), summary: clip(isText(raw.summary) ? raw.summary : '', 600) }
 }
 
 async function chronicle(report, extra) {

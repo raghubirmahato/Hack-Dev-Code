@@ -20,15 +20,24 @@ type AgentOptions = { label?: string; phase?: string; schema?: unknown; model?: 
 /**
  * Execute the guest script with the same hook surface the workflow engine provides.
  * @param refuse - conversation names the fake engine cannot continue: like the real one, it throws for them.
+ * @param merges - whether host worktree merges come back clean or as conflicts that need a resolver.
  */
 async function runSwarm(
-  args: Record<string, unknown>, impl: AgentImpl, refuse: ReadonlySet<string> = new Set(),
+  args: Record<string, unknown>, impl: AgentImpl, refuse: ReadonlySet<string> = new Set(), merges: 'clean' | 'conflict' = 'clean',
 ): Promise<{ value: HackDevReport; calls: AgentCall[]; logs: string[] }> {
   const calls: AgentCall[] = []
   const logs: string[] = []
   const started = new Set<string>()
   const hooks = {
     args,
+    host: (name: string, input: { path: string }) => {
+      logs.push(`host ${name} ${input.path}`)
+      return Promise.resolve(name === 'worktree.add' ? { created: true, path: input.path }
+        : name === 'worktree.merge'
+          ? merges === 'clean' ? { merged: true, conflicts: [], summary: 'merged', files: [], removed: true }
+            : { merged: false, conflicts: ['src/x.ts'], summary: 'conflict', files: [], removed: false }
+          : null)
+    },
     phase: () => {},
     log: (message: string) => { logs.push(message) },
     agent: async (prompt: string, opts: AgentOptions = {}) => {
@@ -228,10 +237,7 @@ describe('HACKDEV_SWARM_SCRIPT', () => {
   })
 
   it('starts each round afresh in its own worktree, where a conversation cannot follow it', async () => {
-    const { calls } = await runSwarm({ ...ARGS, builderIsolation: 'worktree', maxRounds: 2 }, impl(['parser', 'cli'], {
-      Worktree: call => ({ created: true, path: `.hackdev/worktrees/${call.label}`, reason: '' }),
-      Merge: () => ({ merged: true, conflicts: [], summary: 'applied' }),
-    }))
+    const { calls } = await runSwarm({ ...ARGS, builderIsolation: 'worktree', maxRounds: 2 }, impl(['parser', 'cli']))
     expect(calls.filter(c => c.phase === 'Swarm' && c.label.startsWith('@')).every(c => c.session === undefined)).toBe(true)
   })
 
@@ -293,13 +299,12 @@ describe('HACKDEV_SWARM_SCRIPT', () => {
   })
 
   it('gives each parallel worker its own worktree when isolation is on and merges it back', async () => {
-    const { calls } = await runSwarm({ ...ARGS, builderIsolation: 'worktree' }, impl(['parser', 'cli'], {
-      Worktree: call => ({ created: true, path: call.label.endsWith('parser') ? '.hackdev/worktrees/w1-parser' : '.hackdev/worktrees/w1-cli', reason: '' }),
-      Merge: () => ({ merged: true, conflicts: [], summary: 'applied' }),
-    }))
+    const { calls, logs } = await runSwarm({ ...ARGS, builderIsolation: 'worktree' }, impl(['parser', 'cli']))
     expect(calls.find(c => c.label === '@parser (round 1)')!.cwd).toBe('.hackdev/worktrees/w1-parser')
-    expect(calls.filter(c => c.label.startsWith('Merge: ')).map(c => c.label).sort()).toEqual(['Merge: cli', 'Merge: parser'])
-    expect(calls.filter(c => c.label.startsWith('Worktree: ')).every(c => c.phase === 'Swarm')).toBe(true)
+    // Host code creates and merges the worktrees: one agent per worker per round.
+    expect(calls.some(c => c.label.startsWith('Merge: ') || c.label.startsWith('Worktree: '))).toBe(false)
+    expect(logs.filter(line => line.startsWith('host worktree.merge')).sort())
+      .toEqual(['host worktree.merge .hackdev/worktrees/w1-cli', 'host worktree.merge .hackdev/worktrees/w1-parser'])
   })
 
   it('runs a worker after the one it depends on and skips it when that one fails', async () => {
@@ -363,9 +368,10 @@ describe('HACKDEV_SWARM_SCRIPT', () => {
     const { calls } = await runSwarm({ ...ARGS, maxRounds: 3, builderIsolation: 'worktree' }, impl(names, {
       '@coordinator: form': (_call, n) => n < 3 ? swarm([member('coordinator')]) : swarm(names.map(name => member(name))),
       '@w': () => { turn += 1; return work({ status: 'partial', filesChanged: [`f${turn}.ts`], posts: [{ to: 'coordinator', kind: 'question', text: `q${turn}` }] }) },
-      Worktree: () => ({ created: true, path: '.hackdev/worktrees/x', reason: '' }),
       Merge: () => ({ merged: true, conflicts: [], summary: '' }),
-    }))
+    }), new Set(), 'conflict')
+    // Every merge conflicts, so every worker also starts a resolver.
+    expect(calls.filter(c => c.label.startsWith('Merge: ')).length).toBeGreaterThan(0)
     expect(calls.length).toBeLessThanOrEqual(swarmBudget(8, 3, true))
   })
 })
@@ -374,7 +380,8 @@ describe('swarm helpers', () => {
   it('computes the worst-case swarm budget', () => {
     // Three plan attempts + rounds * (workers + answers + verifiers) + final report + chronicler.
     expect(swarmBudget(6, 3, false)).toBe(3 + 3 * (6 + 1 + 2) + 2)
-    expect(swarmBudget(6, 3, true)).toBe(3 + 3 * (18 + 1 + 2) + 2)
+    // Isolated: each worker plus at most one merge resolver.
+    expect(swarmBudget(6, 3, true)).toBe(3 + 3 * (12 + 1 + 2) + 2)
     expect(swarmBudget(6, 1, false, true, 2)).toBe(3 + (6 + 1 + 2) + 27 + 2)
     expect(swarmBudget(16, 6, true, true, 6) <= ENGINE_AGENT_CEILING).toBe(true)
   })

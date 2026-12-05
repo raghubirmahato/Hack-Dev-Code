@@ -19,7 +19,7 @@ import type {
   WorkflowResult,
 } from '@hackdevcode/dsh-workflow'
 import { materializeFromRealm, MaterializeError, renderThrown } from './realm.ts'
-import type { ChildHandle, ChildPort, WorkerLimits } from './types.ts'
+import type { ChildHandle, ChildPort, HostPort, WorkerLimits } from './types.ts'
 
 /** The observers the execution reports progress through (the session posts them to the host). */
 export interface ExecutionObserver {
@@ -61,6 +61,7 @@ export class WorkflowExecution {
     private readonly limits: WorkerLimits,
     private readonly observer: ExecutionObserver,
     private readonly children: ChildPort,
+    private readonly hostPort?: HostPort,
   ) {
     // The host parses this same wrapper before publishing a run.
     try {
@@ -80,6 +81,7 @@ export class WorkflowExecution {
       pipeline: (items: unknown, ...stages: unknown[]) => this.contain(this.pipeline(items, stages)),
       phase: (title: unknown) => { this.phase(title) },
       log: (message: unknown) => { this.log(message) },
+      host: (name: unknown, input?: unknown) => this.contain(this.host(name, input)),
       // PTC has already copied these inputs through its JSON channel.
       args,
     }
@@ -359,6 +361,28 @@ export class WorkflowExecution {
     }
     this.currentPhase = title
     this.observer.phase(title)
+  }
+
+  /**
+   * The `host(name, input)` hook: call a host function the run was started with. The input is materialized as plain
+   * JSON first, so a script cannot hand the host a live realm object.
+   */
+  private async host(name: unknown, input: unknown): Promise<unknown> {
+    if (typeof name !== 'string' || name.length === 0) {
+      throw new WorkflowError('host() requires a function name string', 'INVALID_ARGUMENT')
+    }
+    if (this.hostPort === undefined) {
+      throw new WorkflowError(`host() is not available in this run, so "${name}" cannot be called`, 'INVALID_ARGUMENT')
+    }
+    let plain: unknown
+    try {
+      plain = input === undefined ? null : materializeFromRealm(input, `host(${name}) input`)
+    } catch (error: unknown) {
+      /* v8 ignore next -- defensive rethrow arm: materializeFromRealm only throws MaterializeError */
+      if (!(error instanceof MaterializeError)) throw error
+      throw new WorkflowError(`host(${name}) input is not plain JSON data — ${error.message}`, 'INVALID_ARGUMENT', { cause: error })
+    }
+    return this.hostPort.call(name, plain)
   }
 
   /** The `log(message)` hook: narration to observers. */

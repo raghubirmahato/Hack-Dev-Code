@@ -24,12 +24,12 @@
   },
   "files": [
     "locale/*.json",
-    "bin/*.mjs",
     "lib/index.js",
     "lib/types/**/*.d.ts"
   ],
   "license": "MIT",
   "peerDependencies": {
+    "@hackdevcode/dsh-working-directory": "workspace:*",
     "@hackdevcode/dsh-agent": "workspace:*",
     "@hackdevcode/dsh-llm": "workspace:*",
     "@hackdevcode/dsh-subagent": "workspace:*",
@@ -40,9 +40,11 @@
     "@hackdevcode/cordis": "workspace:~"
   },
   "dependencies": {
+    "@hackdevcode/dsh-hackdev-worktree": "workspace:*",
     "@hackdevcode/schemastery": "workspace:~"
   },
   "devDependencies": {
+    "@hackdevcode/dsh-working-directory": "workspace:*",
     "@hackdevcode/dsh-agent": "workspace:*",
     "@hackdevcode/dsh-llm": "workspace:*",
     "@hackdevcode/dsh-subagent": "workspace:*",
