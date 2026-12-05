@@ -35,6 +35,9 @@ vi.mock('../src/web-document.ts', () => ({
 // These tests cover the recovery that follows a Host failure. The automatic restarts that come first are tested in
 // host-restart.spec.ts, so here the restart budget is already spent.
 vi.mock('../src/host-restart.ts', () => ({ HostRestartBudget: class { take(): boolean { return false } } }))
+// The real check asks the session bus, which would make Linux cases depend on the machine running them.
+const linuxTray = vi.hoisted(() => ({ available: false }))
+vi.mock('../src/linux-tray-host.ts', () => ({ linuxTrayHost: vi.fn(async () => linuxTray.available) }))
 vi.mock('../src/operation-report-job.ts', () => ({ runOperationReportJob: vi.fn(async () => ({ appended: false, timedOut: false, cancelled: false })) }))
 // Report persistence has its own unit tests; here it resolves within microtasks so the fatal
 // dialog never outlives the test that triggered it.
@@ -1851,6 +1854,31 @@ describe('desktop main startup', () => {
     harness.ipcOn.mock.calls.find(call => call[0] === DESKTOP_IPC.localeChanged)![1]({ sender: window.webContents, senderFrame: window.webContents.mainFrame }, 'fr')
     expect(harness.trays[0]!.setContextMenu.mock.calls.length).toBe(relabels)
   })
+
+  it.each([[false, 'quits'], [true, 'hides behind the tray']] as const)(
+    'on Linux with a tray host %s, closing the window %s',
+    async (available, _outcome) => {
+      linuxTray.available = available
+      try {
+        vi.stubGlobal('process', { ...process, platform: 'linux', resourcesPath: 'desktop-test-resources' })
+        await readyWorkspace()
+        await vi.advanceTimersByTimeAsync(0)
+        const window = harness.windows[0]!
+        const quits = harness.app.quit.mock.calls.length
+        window.close()
+        if (available) {
+          expect(harness.trays.at(-1)!.image).toEqual({ path: join('desktop-test-resources', 'tray.png') })
+          expect(window.hide).toHaveBeenCalled()
+          expect(harness.app.quit.mock.calls.length).toBe(quits)
+        } else {
+          expect(harness.trays).toHaveLength(0)
+          expect(harness.app.quit.mock.calls.length).toBe(quits + 1)
+        }
+      } finally {
+        linuxTray.available = false
+      }
+    },
+  )
 
   it('hides a macOS owner with a mandatory view without quitting or stopping the Host', async () => {
     vi.stubGlobal('process', { ...process, platform: 'darwin' })

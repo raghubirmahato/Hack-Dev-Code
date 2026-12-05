@@ -72,6 +72,7 @@ import { installDesktopShortcuts } from './keyboard.ts'
 import { DesktopUpdateOverlays } from './update-overlay.ts'
 import { DesktopQuitConfirmation } from './quit-confirmation.ts'
 import { DesktopTray } from './tray.ts'
+import { linuxTrayHost } from './linux-tray-host.ts'
 import { DesktopBackgroundNotice } from './background-notice.ts'
 import { requestStartupElevation } from './elevation.ts'
 
@@ -1345,14 +1346,22 @@ async function main(): Promise<void> {
     tray?.relabel()
   }
   refreshApplicationMenu()
-  const trayIconPath = development ? join(app.getAppPath(), 'resources', 'tray-windows.ico') : join(process.resourcesPath, 'tray.ico')
-  if (process.platform === 'win32') {
+  // Linux trays read PNG, not ICO.
+  const linux = process.platform === 'linux'
+  const trayIconPath = development
+    ? join(app.getAppPath(), 'resources', linux ? 'tray-linux.png' : 'tray-windows.ico')
+    : join(process.resourcesPath, linux ? 'tray.png' : 'tray.ico')
+  const createTray = (): void => {
     // The tray is the way back to a hidden window; without it, relaunching the application still focuses it.
     try {
       tray = new DesktopTray({ iconPath: trayIconPath, locale: currentDesktopLocale,
         open: () => { focusPrimaryWindow() }, quit: () => { app.quit() } })
     } catch (error) { console.warn('desktop tray: unavailable', error) }
   }
+  if (process.platform === 'win32') createTray()
+  // A Linux tray icon shows only where the desktop runs a StatusNotifierItem watcher (KDE, XFCE, GNOME with the
+  // AppIndicator extension). Until one answers, closing the window still quits.
+  if (linux) void linuxTrayHost().then((available) => { if (available && !quitting) createTray() })
   const backgroundNotice = process.platform === 'win32'
     ? new DesktopBackgroundNotice({ markerPath: join(app.getPath('userData'), 'background-close-confirmed'),
       locale: () => locale, show: ordinaryMessageBox, focus: () => { updateDialog.focus() } })
@@ -1435,9 +1444,9 @@ async function main(): Promise<void> {
       if (quitting || shellInstallerOwnsQuit || sessionEnding) return
       event.preventDefault()
       if (updateDialog.isOpen) { updateDialog.focus(); return }
-      // Linux has no tray or Dock to bring a hidden window back, so closing it quits; the quit confirmation still asks
-      // when tasks are running, and a cancelled quit leaves the window open.
-      if (process.platform === 'linux') { app.quit(); return }
+      // Without a tray icon Linux has nothing to bring a hidden window back, so closing it quits; the quit confirmation
+      // still asks when tasks are running, and a cancelled quit leaves the window open. With one, it hides as on Windows.
+      if (process.platform === 'linux' && tray === undefined) { app.quit(); return }
       const hide = (): void => {
         if (!quitting && !shellInstallerOwnsQuit && !sessionEnding && !window.isDestroyed()) hideMainWindow(window)
       }

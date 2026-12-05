@@ -50,7 +50,7 @@ Keep these on every port. Each group lists the commits to read when a port confl
 | Computer use | Real input, administrator apps, verify-and-retry, playbooks, GNOME Wayland and X11 fixes, and Windows OCR in one PowerShell process. | `6830d493b4`, `0c3cbe0e75`, `ed04237796`, `a144b7383e`, `d150b97a04` |
 | Teams and subagents | A member's tasks are released when it stops for good. Workflow concurrency stays within the subagent limit. | `d0743300cf`, `05c0c7e01b` |
 | Sessions and undo | Undo of the last prompt replaces Rewind. Undo works outside git repositories. | `6c4a429017`, `3177f793a2` |
-| Desktop app | A Host that stops responding or crashes is restarted. The Linux window closes the app. Electron is pinned to the build that upstream's frame-forwarding addon supports. | `35115074d0`, `2fdded3bf2`, `1345944e2f`, `4a452df133` |
+| Desktop app | A Linux tray icon where the desktop shows one; closing then hides the window. A Host that stops responding or crashes is restarted. The Linux window closes the app. Electron is pinned to the build that upstream's frame-forwarding addon supports. | `35115074d0`, `2fdded3bf2`, `1345944e2f`, `4a452df133` |
 | Permissions | Full autonomy is the default (`danger-full-access`). | `02344bc460` |
 | Web fetch | Can be configured to refuse private addresses. | `2cb4db09aa` |
 | UI | Violet accent, black dark mode, a new boot intro, no DeepSeek account sign-in, and Plugins and Automations moved into Settings. | `d7cf59a2ab`, `38d309bcfd`, `02779eb7ea` |
@@ -63,7 +63,7 @@ Keep these on every port. Each group lists the commits to read when a port confl
 | Tool timeouts | `timeout-policy` has a default deadline and a stop grace; the tool registry skips restoring the signal of a finished call. | `74de502737` |
 | Spill | The local spill store sweeps every day, not only at startup. | `051bdde257` |
 | Attachments, checkpoints and session logs | Opt-in cleanup of attachments no Session names and of the checkpoints of deleted Sessions; `readSessionLogText` reads a whole compressed log. | `a7220fd76b` |
-| MCP directory | Connector sign-in accepts a pre-registered client. | `45e0debcfc` |
+| MCP directory and client | Connector sign-in accepts a pre-registered client, with fields on the Customize page. A resumed agent gets back its on-demand MCP tools. | `45e0debcfc`, `90d9273299`, `7d40d5dbcf` |
 | OCR | Computer-use and vision-bridge OCR keep word boxes and give centre points. | `3003372489` |
 | Gates | `verify-empty-catch` no longer requires the removed `website/` folder. | `7eafed6203` |
 | Tests | Longer timeouts for git-heavy and process-spawning tests on slower Linux machines, and fixes for Windows-only failures. | `296e076211`, `ef9f038859`, `032b16524f` |
