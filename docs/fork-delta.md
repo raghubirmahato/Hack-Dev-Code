@@ -73,6 +73,7 @@ Keep these on every port. Each group lists the commits to read when a port confl
 | External subagents | Claude Code and Codex providers gain an opt-in `resumable` option; the subagent service remembers a finished external child's resume token and `send_message` continues it as the same child. | `7e841d7961` |
 | Plan mode | `exit_plan_mode` offers `Run as team` when the Team service is mounted: plan sections become Team tasks with `blockedBy`; the plan-review intent gains an optional `team` label and the Web card a matching button. | `2f658bb8c1` |
 | Tools and hooks | `PreToolDecision` `allow`/`ask` gain `updatedArguments` (schema-checked, applied before approval and guards, reported to the model); the Claude Code hook bridge honors `updatedInput`; both hook bridges are optional bundles reading only user-level hook files. | `c428853cc3` |
+| Skills | Skill frontmatter gains `activation.globs` and `requires.toolGroups`; `tool-skill` announces a skill whose globs match a file the agent read or changed. | `aee37f986e` |
 | Gates | `verify-empty-catch` no longer requires the removed `website/` folder. | `7eafed6203` |
 | Tests | Longer timeouts for git-heavy and process-spawning tests on slower Linux machines, and fixes for Windows-only failures. | `296e076211`, `ef9f038859`, `032b16524f` |
 
