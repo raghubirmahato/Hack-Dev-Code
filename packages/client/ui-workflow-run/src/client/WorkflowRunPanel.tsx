@@ -10,7 +10,6 @@ import type { PropsLocale, PropsRuntime } from '@hackdevcode/dsh-client-ui-slots
 import type { SessionListState, SessionTarget } from '@hackdevcode/dsh-api-session-controller/client'
 import { shallowEqual } from '@hackdevcode/dsh-client-store'
 import type { SessionId } from '@hackdevcode/dsh-session/types'
-import type { SessionStatusSnapshot } from '@hackdevcode/dsh-client-ui-session-status/client'
 import type { WorkflowRunKey } from './locales.ts'
 import type {
   WorkflowRunMemberData, WorkflowRunPhaseData, WorkflowRunStatus,
@@ -182,20 +181,21 @@ function phaseStatusSummary(members: readonly WorkflowRunMemberData[], t: Workfl
 
 type ChildMode = Exclude<SessionTarget, SessionId>['mode']
 
+/**
+ * Members whose child session can be opened: the session is listed under this parent and carries its subagent
+ * identity. A finished, failed or cancelled child opens too, so its transcript can be read after the run.
+ */
 function navigableMembers(
   sessions: SessionListState,
   phases: readonly WorkflowRunPhaseData[],
   parentId: SessionId,
-  statuses: SessionStatusSnapshot,
 ): ReadonlyMap<SessionId, ChildMode> {
   const result = new Map<SessionId, ChildMode>()
   for (const phase of phases) {
     for (const member of phase.members) {
       const child = sessions.byId[member.childId]
       const identity = sessions.projectionsBySession[member.childId]?.values.subagent
-      if (member.status === 'running'
-        && child?.parentId === parentId && identity !== undefined && identity !== null
-        && (statuses.get(child.id)?.running ?? child.running)) {
+      if (child?.parentId === parentId && identity !== undefined && identity !== null) {
         result.set(member.childId, identity.mode)
       }
     }
@@ -348,7 +348,7 @@ function PhaseSection({
 }
 
 /** Render one durable workflow run with status-driven run and phase disclosure. */
-export function WorkflowRunPanel({ node, sessionId, useSessions, useSessionStatus, openSession, t }: WorkflowRunPanelProps) {
+export function WorkflowRunPanel({ node, sessionId, useSessions, openSession, t }: WorkflowRunPanelProps) {
   const phaseFacts = useMemo(() => node.data.phases.map(phase => (
     [phase.key, phaseDisclosureFacts(phase)] as const
   )), [node.data.phases])
@@ -363,9 +363,8 @@ export function WorkflowRunPanel({ node, sessionId, useSessions, useSessionStatu
   }))
   const runContentRef = useRef<HTMLDivElement>(null)
   const phaseContentRefs = useRef(new Map<string, HTMLDivElement>())
-  const statuses = useSessionStatus(value => value)
   const navigable = useSessions(
-    sessions => navigableMembers(sessions, node.data.phases, sessionId, statuses),
+    sessions => navigableMembers(sessions, node.data.phases, sessionId),
     shallowEqual,
   )
 

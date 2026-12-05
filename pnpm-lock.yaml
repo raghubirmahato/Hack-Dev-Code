@@ -8175,9 +8175,6 @@ importers:
       '@hackdevcode/dsh-client-ui-session':
         specifier: workspace:*
         version: link:../ui-session
-      '@hackdevcode/dsh-client-ui-session-status':
-        specifier: workspace:*
-        version: link:../ui-session-status
       '@hackdevcode/dsh-client-ui-slots':
         specifier: workspace:*
         version: link:../ui-slots

@@ -35,7 +35,6 @@
         "@hackdevcode/dsh-client-ui-conversation",
         "@hackdevcode/dsh-client-ui-renderer",
         "@hackdevcode/dsh-client-ui-session",
-        "@hackdevcode/dsh-client-ui-session-status",
         "@hackdevcode/dsh-client-ui-workspace"
       ],
       "platform": "web"
@@ -69,7 +68,6 @@
     "@hackdevcode/dsh-client-ui-slots": "workspace:*",
     "@hackdevcode/dsh-client-ui-renderer": "workspace:*",
     "@hackdevcode/dsh-client-ui-session": "workspace:*",
-    "@hackdevcode/dsh-client-ui-session-status": "workspace:*",
     "@hackdevcode/dsh-client-ui-workspace": "workspace:*",
     "@hackdevcode/dsh-session": "workspace:*",
     "@hackdevcode/dsh-tool-workflow": "workspace:*",
