@@ -62,7 +62,7 @@ Keep these on every port. Each group lists the commits to read when a port confl
 | MCP client | A server is probed in the background after the reconnect budget is spent. | `80567f5000` |
 | Tool timeouts | `timeout-policy` has a default deadline and a stop grace; the tool registry skips restoring the signal of a finished call. | `74de502737` |
 | Spill | The local spill store sweeps every day, not only at startup. | `051bdde257` |
-| MCP manager and directory | On-demand manager servers join the core tool groups. Connector sign-in accepts a pre-registered client. | `0fb5d3089c`, `45e0debcfc` |
+| MCP directory | Connector sign-in accepts a pre-registered client. | `45e0debcfc` |
 | OCR | Computer-use and vision-bridge OCR keep word boxes and give centre points. | `3003372489` |
 | Gates | `verify-empty-catch` no longer requires the removed `website/` folder. | `7eafed6203` |
 | Tests | Longer timeouts for git-heavy and process-spawning tests on slower Linux machines, and fixes for Windows-only failures. | `296e076211`, `ef9f038859`, `032b16524f` |

@@ -37,11 +37,13 @@ Without `DSH_COVERAGE_TEST_TIMEOUT_MS`, about 150 worktree and forge tests time 
 
 ## Flaky under full-suite load
 
-These failed in a full Windows run on 2026-12-05 but passed when their files were run alone. If one fails again, run its file by itself before treating the failure as a regression.
+These failed in a full Windows run on 2026-12-05 (some in only one of two runs) but passed when their files were run alone. If one fails again, run its file by itself before treating the failure as a regression.
 
 | Tests | Platform | Symptom |
 |---|---|---|
 | `packages/ptc-runtime/ptc-runtime-node/tests/runtime.spec.ts`: the cancel tests (4) | Windows | `ENOENT … workspace\entered-loop`: the child program has not reached its loop before the poll gives up. |
+| `packages/api/gateway/tests/operator-connect.host.spec.ts`: "does not claim or revoke an API Peer for non-mux WebSocket upgrades" | Windows | Expected 401, got 200. |
+| `packages/deliverables/workspace-changes/tests/worktree.spec.ts`: "snapshots the worktree the Session entered" | Windows | One turn's snapshot is missing from the list. |
 | `packages/deliverables/workspace-changes/tests/plugin.spec.ts`: "lists oversized and binary captured files" | Windows | `Cannot read properties of undefined (reading 'files')`: the change list was read before the capture finished. |
 
 Upstream's `desktop-rollout.yml` and `desktop-publish.yml` workflows are not part of this fork, so the tests that read them are skipped, not failed.

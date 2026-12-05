@@ -251,7 +251,7 @@ describe('empty catch source discovery', () => {
     expect(verifyEmptyCatch(root)).toBe(0)
   })
 
-  it.each(['packages', 'apps', 'scripts', 'website'])('rejects discovery missing %s', (area) => {
+  it.each(['packages', 'apps', 'scripts'])('rejects discovery missing %s', (area) => {
     const root = fixture()
     unlinkSync(join(root, `${area}/seed.ts`))
     expect(() => verifyEmptyCatch(root)).toThrow(`source discovery omitted ${area}/`)
