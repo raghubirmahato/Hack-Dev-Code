@@ -12,6 +12,7 @@ import { agentsHomeDisplay, dshHomeDisplay } from '@hackdevcode/dsh-home-paths'
 import { assertNever } from '@hackdevcode/dsh-util-values'
 import { resolveConfig, resolveDiscoveryConfig, type ResolvedConfig, type ResolvedDiscoveryConfig } from './config.ts'
 import { trimmedInstructionDigest } from './digest.ts'
+import { discoverProjectRuleFiles, extractAlwaysApplyRuleBody, type ProjectRuleKind } from './rules.ts'
 import {
   AGENTS_GLOBAL_DIRECTORY,
   decodeScopeKey,
@@ -42,6 +43,7 @@ interface DiscoveredInstructionFile extends InstructionFile {
   target?: FsTarget
   size?: number
   version?: FsVersion
+  ruleKind?: ProjectRuleKind
 }
 
 /** Provider metadata for a probed scope candidate before its content is read. */
@@ -356,10 +358,28 @@ async function discoverInstructionFiles(
   const cwd = resolve(options.cwd)
   const projectRoot = options.projectRoot
     ?? await findProjectRoot(cwd, config.projectRootMarkers, fileSystem, options.signal)
-  for (const dir of ancestorChain(projectRoot, cwd)) {
+  for (const [index, dir] of ancestorChain(projectRoot, cwd).entries()) {
     for (const candidates of [config.instructionFileCandidates, config.localInstructionFileCandidates]) {
       for (const file of await allExistingInstructionFiles(dir, projectRoot, candidates, fileSystem, options.signal)) {
         addFile(file)
+      }
+    }
+    if (index === 0) {
+      const ruleFiles = await discoverProjectRuleFiles(
+        projectRoot,
+        absolutePath => relativeDisplay(projectRoot, absolutePath),
+        fileSystem,
+        options.signal,
+      )
+      for (const ruleFile of ruleFiles) {
+        addFile({
+          absolutePath: ruleFile.absolutePath,
+          displayPath: ruleFile.displayPath,
+          ruleKind: ruleFile.kind,
+          ...ruleFile.target === undefined ? {} : { target: ruleFile.target },
+          ...ruleFile.size === undefined ? {} : { size: ruleFile.size },
+          ...ruleFile.version === undefined ? {} : { version: ruleFile.version },
+        })
       }
     }
   }
@@ -367,7 +387,7 @@ async function discoverInstructionFiles(
 }
 
 /**
- * Discover host-visible user-global and root-to-cwd instruction candidates.
+ * Discover host-visible user-global, project always-apply rules, and root-to-cwd instruction candidates.
  * All present candidates in each directory are returned; trimmed-content
  * duplicates are collapsed later, once content is read.
  * @param options - cwd, resolved harness home, root marker, and candidate configuration.
@@ -376,7 +396,17 @@ async function discoverInstructionFiles(
  * discovery cannot identify the project root.
  */
 export async function discoverBaselineInstructionFiles(options: DiscoverOptions): Promise<InstructionFile[]> {
-  return (await discoverInstructionFiles(options)).map(({ absolutePath, displayPath }) => ({ absolutePath, displayPath }))
+  const discovered = await discoverInstructionFiles(options)
+  const defaultMaxSourceBytes = resolveConfig({ maxBytes: 1 }).maxSourceBytes
+  const result: InstructionFile[] = []
+  for (const file of discovered) {
+    if (file.ruleKind !== undefined) {
+      const raw = await readBounded(file, defaultMaxSourceBytes, undefined, options.signal)
+      if (raw === undefined || extractAlwaysApplyRuleBody(raw, file.ruleKind) === undefined) continue
+    }
+    result.push({ absolutePath: file.absolutePath, displayPath: file.displayPath })
+  }
+  return result
 }
 
 async function* nodeTextChunks(path: string, signal?: AbortSignal): AsyncIterable<string> {
@@ -476,15 +506,16 @@ export async function loadBaselineInstructionSet(
   const discovered = await discoverInstructionFiles(options, fileSystem)
   const loaded: LoadedInstructionFile[] = []
   for (const file of discovered) {
-    const content = await readBounded(file, config.maxSourceBytes, fileSystem, options.signal)
-    if (content !== undefined) {
-      loaded.push({
-        absolutePath: file.absolutePath,
-        displayPath: file.displayPath,
-        content,
-        ...file.version === undefined ? {} : { version: file.version },
-      })
-    }
+    const raw = await readBounded(file, config.maxSourceBytes, fileSystem, options.signal)
+    if (raw === undefined) continue
+    const content = file.ruleKind === undefined ? raw : extractAlwaysApplyRuleBody(raw, file.ruleKind)
+    if (content === undefined) continue
+    loaded.push({
+      absolutePath: file.absolutePath,
+      displayPath: file.displayPath,
+      content,
+      ...file.version === undefined ? {} : { version: file.version },
+    })
   }
   const kept = dedupInstructionFilesByCandidateGroup(loaded)
   if (kept.length === 0) {

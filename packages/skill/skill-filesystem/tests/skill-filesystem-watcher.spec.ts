@@ -177,11 +177,12 @@ describe('skill-filesystem watcher failures', () => {
     const fiber = await ctx.plugin(SkillFileSystem, {
       dshHome: join(home, '.dsh'),
       agentsHome: join(home, '.agents'),
+      claudeHome: join(home, '.claude'),
       watch: true,
       watchPollIntervalMs: 10,
     })
     expect(await ctx.skills.snapshot()).toEqual({ skills: [], complete: true })
-    expect(watcherHarness.watchFiles).toHaveLength(2)
+    expect(watcherHarness.watchFiles).toHaveLength(3)
     let invalidations = 0
     ctx.on('skills/change', () => { invalidations += 1 })
 
@@ -191,7 +192,7 @@ describe('skill-filesystem watcher failures', () => {
     await settle()
 
     expect(invalidations).toBe(0)
-    expect(watcherHarness.watchFiles).toHaveLength(2)
+    expect(watcherHarness.watchFiles).toHaveLength(3)
     await fiber.dispose()
   })
 
@@ -485,5 +486,49 @@ describe('skill-filesystem watcher failures', () => {
       new Error("EPERM: operation not permitted, stat 'C:\\Temp\\dsh\\.credentials.yaml'"),
       { code: 'EPERM', syscall: 'stat' },
     ))).not.toThrow()
+  })
+
+  it('watches project .claude/skills and nested .cursor/rules and .claude/rules roots', async () => {
+    const dir = await tempDir('skill-watch-claude-cursor')
+    const project = join(dir, 'repo')
+    await mkdir(join(project, '.git'), { recursive: true })
+    await writeSkill(join(project, '.claude/skills'), 'claude-one')
+    await mkdir(join(project, '.cursor/rules/sub'), { recursive: true })
+    await writeFile(join(project, '.cursor/rules/sub/first.mdc'), '---\ndescription: First\n---\n\nBody.\n')
+
+    const ctx = new Context()
+    await ctx.plugin(SkillRegistry)
+    const fiber = await ctx.plugin(SkillFileSystem, {
+      dshHome: join(dir, '.dsh'),
+      agentsHome: join(dir, '.agents'),
+      claudeHome: join(dir, '.claude'),
+      watch: true,
+      watchPollIntervalMs: 10,
+      watchStabilityThresholdMs: 20,
+    })
+
+    expect((await ctx.skills.list({ cwd: project })).map(skill => skill.name)).toEqual([
+      'claude-one',
+      'cursor-rule-sub-first',
+    ])
+
+    const claudeWatcher = watcherHarness.watchers.find(w => w.path.endsWith(join('.claude', 'skills')))
+    const cursorWatcher = watcherHarness.watchers.find(w => w.path.endsWith(join('.cursor', 'rules')))
+    expect(claudeWatcher).toBeDefined()
+    expect(cursorWatcher).toBeDefined()
+
+    await writeSkill(join(project, '.claude/skills'), 'claude-two')
+    claudeWatcher?.emitter.emit('add', join(claudeWatcher.path, 'claude-two/SKILL.md'))
+    await writeFile(join(project, '.cursor/rules/sub/second.mdc'), '---\ndescription: Second\n---\n\nBody 2.\n')
+    cursorWatcher?.emitter.emit('add', join(cursorWatcher.path, 'sub/second.mdc'))
+    await settle()
+
+    expect((await ctx.skills.list({ cwd: project })).map(skill => skill.name)).toEqual([
+      'claude-one',
+      'claude-two',
+      'cursor-rule-sub-first',
+      'cursor-rule-sub-second',
+    ])
+    await fiber.dispose()
   })
 })

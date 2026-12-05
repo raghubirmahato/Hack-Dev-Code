@@ -16712,6 +16712,9 @@ importers:
       '@hackdevcode/cordis-plugin-timer':
         specifier: workspace:~
         version: link:../../../vendor/timer
+      '@hackdevcode/dsh-agent':
+        specifier: workspace:*
+        version: link:../../core/agent
       '@hackdevcode/dsh-app-boot':
         specifier: workspace:*
         version: link:../../boot/app-boot
@@ -16748,6 +16751,9 @@ importers:
       '@hackdevcode/dsh-util-values':
         specifier: workspace:*
         version: link:../../util/values
+      '@hackdevcode/dsh-working-directory':
+        specifier: workspace:*
+        version: link:../../session/working-directory
       '@modelcontextprotocol/client':
         specifier: 2.2.0
         version: 2.2.0

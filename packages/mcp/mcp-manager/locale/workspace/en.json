@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Workspace MCP servers",
+    "description": "Offer the MCP servers a repository declares in its .mcp.json, and start them only after you approve the commands."
+  }
+}

@@ -34,16 +34,23 @@
       "types": "./lib/types/server-row.d.ts",
       "default": "./lib/server-row.js"
     },
+    "./workspace": {
+      "types": "./lib/types/workspace.d.ts",
+      "default": "./lib/workspace.js"
+    },
     "./src/*": "./src/*",
     "./locale/*.json": "./locale/*.json",
     "./server/locale/*.json": "./locale/server/*.json",
+    "./workspace/locale/*.json": "./locale/workspace/*.json",
     "./package.json": "./package.json"
   },
   "files": [
     "locale/*.json",
     "locale/server/*.json",
+    "locale/workspace/*.json",
     "lib/index.js",
     "lib/server-row.js",
+    "lib/workspace.js",
     "lib/types/**/*.js",
     "lib/types/**/*.d.ts",
     "lib/types/**/*.d.ts.map",
@@ -63,7 +70,9 @@
     "@hackdevcode/cordis": "workspace:~",
     "@hackdevcode/cordis-plugin-loader": "workspace:~",
     "@hackdevcode/dsh-typert-protocol": "workspace:*",
-    "@hackdevcode/dsh-credentials": "workspace:*"
+    "@hackdevcode/dsh-credentials": "workspace:*",
+    "@hackdevcode/dsh-agent": "workspace:*",
+    "@hackdevcode/dsh-working-directory": "workspace:*"
   },
   "dependencies": {
     "@hackdevcode/dsh-timeout": "workspace:*",
@@ -86,6 +95,8 @@
     "@hackdevcode/cordis-plugin-loader": "workspace:~",
     "@hackdevcode/cordis-plugin-timer": "workspace:~",
     "@hackdevcode/dsh-typert-protocol": "workspace:*",
-    "@hackdevcode/dsh-session-projection": "workspace:*"
+    "@hackdevcode/dsh-session-projection": "workspace:*",
+    "@hackdevcode/dsh-agent": "workspace:*",
+    "@hackdevcode/dsh-working-directory": "workspace:*"
   }
 }

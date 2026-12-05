@@ -6579,6 +6579,179 @@ describe('workspace context inbox synchronization', () => {
     }
   })
 
+  it('loads always-apply Cursor and Claude rules in stable sorted order and enforces caps', async () => {
+    const root = await tempRepo()
+    const home = await tempRepo()
+    try {
+      await mkdir(join(root, '.git'), { recursive: true })
+      await write(join(root, 'AGENTS.md'), 'Root AGENTS guidance.')
+      await write(join(root, '.cursor/rules/z-always.mdc'), [
+        '---',
+        'description: Always apply Z',
+        'alwaysApply: true',
+        '---',
+        '',
+        'Cursor Z always-apply body.',
+      ].join('\n'))
+      await write(join(root, '.cursor/rules/a-always.mdc'), [
+        '---',
+        'alwaysApply: true',
+        '---',
+        '',
+        'Cursor A always-apply body.',
+      ].join('\n'))
+      await write(join(root, '.cursor/rules/scoped-only.mdc'), [
+        '---',
+        'globs: "*.ts"',
+        'alwaysApply: false',
+        '---',
+        '',
+        'Should NOT be always-applied.',
+      ].join('\n'))
+      await write(join(root, '.claude/rules/sub/b-global.md'), [
+        '---',
+        'description: Global Claude rule',
+        '---',
+        '',
+        'Claude B global body.',
+      ].join('\n'))
+      await write(join(root, '.claude/rules/a-plain.md'), 'Claude A plain body without frontmatter.\n')
+      await write(join(root, '.claude/rules/path-scoped.md'), [
+        '---',
+        'paths:',
+        '  - "src/**/*.ts"',
+        '---',
+        '',
+        'Should NOT be always-applied either.',
+      ].join('\n'))
+      await write(join(root, '.claude/rules/inline-paths.md'), [
+        '---',
+        'paths: "packages/**/*.ts"',
+        '---',
+        '',
+        'Inline paths should NOT be always-applied.',
+      ].join('\n'))
+      await write(join(root, 'pkg/AGENTS.md'), 'Nested pkg AGENTS guidance.')
+
+      pinHarnessHome(home)
+      const baseline = await loadBaselineInstructions({
+        cwd: join(root, 'pkg'),
+        maxBytes: 65536,
+      })
+      expect(baseline).toBeDefined()
+      const text = baseline?.text ?? ''
+      expect(text).toContain('Root AGENTS guidance.')
+      expect(text).toContain('Claude A plain body without frontmatter.')
+      expect(text).toContain('Claude B global body.')
+      expect(text).toContain('Cursor A always-apply body.')
+      expect(text).toContain('Cursor Z always-apply body.')
+      expect(text).toContain('Nested pkg AGENTS guidance.')
+      expect(text).not.toContain('Should NOT be always-applied')
+      expect(text).not.toContain('Inline paths should NOT be always-applied')
+      expect(text).not.toContain('alwaysApply: true')
+
+      // Verify deterministic sorted order for KV-cache prefix stability:
+      // Root AGENTS.md -> .claude/rules (sorted) -> .cursor/rules (sorted) -> nested pkg/AGENTS.md.
+      const order = [
+        text.indexOf('Instructions from: AGENTS.md'),
+        text.indexOf(`Instructions from: ${join('.claude', 'rules', 'a-plain.md')}`),
+        text.indexOf(`Instructions from: ${join('.claude', 'rules', 'sub', 'b-global.md')}`),
+        text.indexOf(`Instructions from: ${join('.cursor', 'rules', 'a-always.mdc')}`),
+        text.indexOf(`Instructions from: ${join('.cursor', 'rules', 'z-always.mdc')}`),
+        text.indexOf(`Instructions from: ${join('pkg', 'AGENTS.md')}`),
+      ]
+      for (const pos of order) expect(pos).toBeGreaterThan(-1)
+      expect(order).toEqual([...order].sort((a, b) => a - b))
+
+      // maxSourceBytes skips an oversized rule file.
+      await write(join(root, '.claude/rules/huge.md'), 'X'.repeat(500))
+      const boundedSource = await loadBaselineInstructions({
+        cwd: root,
+        maxBytes: 65536,
+        maxSourceBytes: 256,
+      })
+      expect(boundedSource?.text).not.toContain('huge.md')
+
+      // maxBytes bounds the combined rendered output including always-apply rules.
+      const boundedRender = await loadBaselineInstructions({
+        cwd: root,
+        maxBytes: 300,
+      })
+      expect(Buffer.byteLength(boundedRender?.text ?? '', 'utf8')).toBeLessThanOrEqual(300)
+    } finally {
+      vi.unstubAllEnvs()
+      await rm(root, { recursive: true, force: true })
+      await rm(home, { recursive: true, force: true })
+    }
+  })
+
+  it('reconciles always-apply rule updates and removals without duplicate baseline injections', async () => {
+    const root = await tempRepo()
+    const home = await tempRepo()
+    try {
+      await mkdir(join(root, '.git'), { recursive: true })
+      await write(join(root, '.cursor/rules/style.mdc'), [
+        '---',
+        'alwaysApply: true',
+        '---',
+        '',
+        'Initial always-apply rule.',
+      ].join('\n'))
+      await write(join(root, 'src.txt'), 'hello')
+
+      const ctx = new Context()
+      provideWorkingDirectoryFixture(ctx)
+      pinHarnessHome(home)
+      await mountFileToolsAndAgentInstructions(ctx, { maxBytes: 65536 })
+      const agent = await stubAgent(root)
+
+      // Step 1 emits the baseline including the always-apply rule.
+      const userPrompt = createUserMessage({ content: [{ type: 'text', text: 'hi' }], source: { kind: 'user' } })
+      const step1 = await agentEvents(ctx, agent).waterfall(
+        'agent/pre-step',
+        { modelSelection: { provider: 'mock', model: 'mock' }, messages: [], turn: 1, step: 1, signal: testToolSignal },
+        async () => ({ kind: 'enter' as const, messages: [userPrompt] }),
+      )
+      if (step1.kind !== 'enter') throw new Error('expected step 1 enter')
+      const baselineMsg = step1.messages.find(message => message.source.kind === 'agent-instructions')
+      expect(baselineMsg).toBeDefined()
+      expect(blocksText(baselineMsg?.content)).toContain('Initial always-apply rule.')
+      if (baselineMsg !== undefined) {
+        agent.session.append('user/message', baselineMsg, { surfaceOp: 'append' })
+      }
+
+      // Step 2 with unchanged rule produces no extra instruction message.
+      const step2 = await agentEvents(ctx, agent).waterfall(
+        'agent/pre-step',
+        { modelSelection: { provider: 'mock', model: 'mock' }, messages: [], turn: 1, step: 2, signal: testToolSignal },
+        async () => ({ kind: 'enter' as const, messages: [] }),
+      )
+      if (step2.kind !== 'enter') throw new Error('expected step 2 enter')
+      expect(step2.messages.filter(message => message.source.kind === 'agent-instructions')).toHaveLength(0)
+
+      // Toggling alwaysApply to false removes the rule cleanly on the next step.
+      await write(join(root, '.cursor/rules/style.mdc'), [
+        '---',
+        'alwaysApply: false',
+        '---',
+        '',
+        'No longer always-apply.',
+      ].join('\n'))
+      const step3 = await agentEvents(ctx, agent).waterfall(
+        'agent/pre-step',
+        { modelSelection: { provider: 'mock', model: 'mock' }, messages: [], turn: 1, step: 3, signal: testToolSignal },
+        async () => ({ kind: 'enter' as const, messages: [] }),
+      )
+      if (step3.kind !== 'enter') throw new Error('expected step 3 enter')
+      const removalMsg = step3.messages.find(message => message.source.kind === 'agent-instructions')
+      expect(blocksText(removalMsg?.content)).toContain('Instructions removed:')
+    } finally {
+      vi.unstubAllEnvs()
+      await rm(root, { recursive: true, force: true })
+      await rm(home, { recursive: true, force: true })
+    }
+  })
+
 })
 
 describe('workspace context plugin export shape', () => {

@@ -4,6 +4,7 @@
  * @module @hackdevcode/dsh-agent-instructions/state
  */
 
+import { join } from 'node:path'
 import type { Agent } from '@hackdevcode/dsh-agent'
 import { createUserMessage } from '@hackdevcode/dsh-llm'
 import type { Message } from '@hackdevcode/dsh-llm'
@@ -11,6 +12,7 @@ import type { Session, UserMessage } from '@hackdevcode/dsh-session'
 import type { FileSystem, FsVersion } from '@hackdevcode/dsh-fs'
 import type { ResolvedConfig } from './config.ts'
 import { instructionContentSha1, trimmedInstructionDigest } from './digest.ts'
+import { extractAlwaysApplyRuleBody, ruleKindForDisplayPath } from './rules.ts'
 import {
   ancestorChain,
   descendantDirsBetween,
@@ -295,8 +297,9 @@ export async function reconcileInstructionContext(
   }
   for (const scope of effective.keys()) {
     if (!options.includeBaselineScopes && baselineScopes.has(scope)) continue
-    const { directory } = decodeScopeKey(scope)
+    const { directory, candidateName } = decodeScopeKey(scope)
     if (isUserGlobalDirectory(directory)) scopes.add(candidateScopeKey(directory, USER_GLOBAL_FILE))
+    else if (ruleKindForDisplayPath(join(directory, candidateName)) !== undefined) scopes.add(scope)
     else addDirScopes(scopes, directory)
   }
   for (const touchedPath of options.touchedPaths) {
@@ -404,10 +407,21 @@ export async function reconcileInstructionContext(
           && hasKeptTrimmed(group, cached.trimmedDigest)) continue
       }
 
-      const file = await readScopeInstruction(probedFile, resolved.maxSourceBytes, fileSystem, options.signal)
-      if (file === undefined) {
+      const rawFile = await readScopeInstruction(probedFile, resolved.maxSourceBytes, fileSystem, options.signal)
+      if (rawFile === undefined) {
         rollbackGroup()
         break
+      }
+      const ruleKind = ruleKindForDisplayPath(rawFile.displayPath)
+      let file = rawFile
+      if (ruleKind !== undefined) {
+        const body = extractAlwaysApplyRuleBody(rawFile.content, ruleKind)
+        if (body === undefined) {
+          if (previous === undefined || previous.action === 'remove') versions.delete(scope)
+          else pushRemoval(scope, previous.path)
+          continue
+        }
+        file = { ...rawFile, content: body }
       }
       const currentDigest = instructionContentSha1(file.content)
       const trimmedDigest = trimmedInstructionDigest(file.content)

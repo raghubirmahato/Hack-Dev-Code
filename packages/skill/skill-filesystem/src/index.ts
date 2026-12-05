@@ -11,6 +11,7 @@
 
 import { access, lstat, readdir, readFile, realpath, stat } from 'node:fs/promises'
 import { unwatchFile, watchFile, type Stats } from 'node:fs'
+import { homedir } from 'node:os'
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import type { Context } from '@hackdevcode/cordis'
 import chokidar from 'chokidar'
@@ -18,7 +19,7 @@ import z from '@hackdevcode/schemastery'
 import type Schema from '@hackdevcode/schemastery'
 import { parse as parseYaml } from 'yaml'
 import type { FileSystem, FsDirEntry, FsTarget } from '@hackdevcode/dsh-fs'
-import { canonicalizeWatchPath, resolveAgentsHome, resolveDshHome } from '@hackdevcode/dsh-home-paths'
+import { canonicalizeWatchPath, expandHomePath, resolveAgentsHome, resolveDshHome } from '@hackdevcode/dsh-home-paths'
 import {
   BUNDLED_SKILL_RANK,
   isSkillName,
@@ -34,12 +35,24 @@ import {
   type SkillRequirements,
   type SkillSource,
 } from '@hackdevcode/dsh-skill'
+import {
+  discoverRuleCandidates,
+  isRuleLocator,
+  loadRuleDefinition,
+  PROJECT_CLAUDE_RULES_RANK,
+  PROJECT_CURSOR_RULES_RANK,
+  ruleExtension,
+  type RuleKind,
+} from './rules.ts'
 
 const PROJECT_DSH_RANK = 100
 const PROJECT_AGENTS_RANK = 200
+const PROJECT_CLAUDE_RANK = 220
 const CUSTOM_RANK = 300
 const USER_DSH_RANK = 400
 const USER_AGENTS_RANK = 500
+const USER_CLAUDE_RANK = 520
+const CLAUDE_HOME_ENV = 'DSH_CLAUDE_HOME'
 const DEFAULT_WATCH_STABILITY_THRESHOLD_MS = 200
 const DEFAULT_WATCH_POLL_INTERVAL_MS = 100
 const DEFAULT_WATCH_MAX_PROJECTS = 128
@@ -57,6 +70,8 @@ export interface Config {
   dshHome?: string
   /** Shared agent config root. Defaults to `$DSH_AGENTS_HOME` or `~/.agents`. */
   agentsHome?: string
+  /** Claude config root (read-only). Defaults to `$DSH_CLAUDE_HOME` or `~/.claude`. */
+  claudeHome?: string
   /** Additional skill roots scanned after project roots and before user roots. */
   customSkillDirs?: string[]
   /** Whether host-local skill roots are watched for catalog changes. */
@@ -80,6 +95,7 @@ export const Config: Schema<Config> = z.object({
   includeDefaultRoots: z.boolean().default(true),
   dshHome: z.string(),
   agentsHome: z.string(),
+  claudeHome: z.string(),
   customSkillDirs: z.array(z.string()).default([]),
   watch: z.boolean().default(true),
   watchUsePolling: z.boolean().default(false),
@@ -97,6 +113,7 @@ interface SkillRoot {
   skipSystem?: boolean
   projectRoot?: string
   trustedHost?: boolean
+  ruleKind?: RuleKind
 }
 
 interface SkillRootEntry {
@@ -156,6 +173,7 @@ export class FileSystemSkillProvider implements SkillProvider {
   private readonly includeDefaultRoots: boolean
   private readonly dshHome: string
   private readonly agentsHome: string
+  private readonly claudeHome: string
   private readonly customSkillDirs: string[]
   private readonly watchManager: SkillWatchManager
   private readonly bundledSkillDir: string | undefined
@@ -170,6 +188,7 @@ export class FileSystemSkillProvider implements SkillProvider {
     this.includeDefaultRoots = config.includeDefaultRoots ?? true
     this.dshHome = resolveDshHome(config.dshHome)
     this.agentsHome = resolveAgentsHome(config.agentsHome)
+    this.claudeHome = resolveClaudeHome(config.claudeHome)
     this.customSkillDirs = (config.customSkillDirs ?? []).map(root => resolve(root))
     this.watchManager = new SkillWatchManager(ctx, control.invalidate, resolveWatchConfig(config))
     control.signal.addEventListener('abort', () => { void this.dispose() }, { once: true })
@@ -200,7 +219,16 @@ export class FileSystemSkillProvider implements SkillProvider {
     for (const root of roots) {
       options.signal?.throwIfAborted()
       try {
-        const discovered = await discoverRoot(root, this.ctx, this.name)
+        const discovered = root.ruleKind !== undefined && root.projectRoot !== undefined
+          ? await discoverRuleCandidates({
+            projectRoot: root.projectRoot,
+            rulesRoot: root.path,
+            ruleKind: root.ruleKind,
+            provider: this.name,
+            ctx: this.ctx,
+            signal: options.signal,
+          })
+          : await discoverRoot(root, this.ctx, this.name)
         options.signal?.throwIfAborted()
         candidates.push(...discovered)
       } catch (error) {
@@ -219,6 +247,9 @@ export class FileSystemSkillProvider implements SkillProvider {
    * @returns the full local skill, or `undefined` if the file disappeared.
    */
   async get(candidate: SkillCandidate, options: SkillLookupOptions): Promise<SkillDefinition | undefined> {
+    if (isRuleLocator(candidate.locator)) {
+      return await loadRuleDefinition(candidate.locator, candidate, this.ctx, options.signal)
+    }
     const locator = candidate.locator as LocalLocator
     const parsed = await parseSkillFile(locator.path, this.ctx, options.signal, candidate.source === 'bundled')
     if (parsed === undefined) return undefined
@@ -262,6 +293,21 @@ export class FileSystemSkillProvider implements SkillProvider {
       roots.push(
         { path: join(projectRoot, '.dsh/skills'), source: 'project-dsh', rank: PROJECT_DSH_RANK, projectRoot },
         { path: join(projectRoot, '.agents/skills'), source: 'project-agents', rank: PROJECT_AGENTS_RANK, projectRoot },
+        { path: join(projectRoot, '.claude/skills'), source: 'project-claude', rank: PROJECT_CLAUDE_RANK, projectRoot },
+        {
+          path: join(projectRoot, '.cursor/rules'),
+          source: 'project-cursor-rules',
+          rank: PROJECT_CURSOR_RULES_RANK,
+          projectRoot,
+          ruleKind: 'cursor',
+        },
+        {
+          path: join(projectRoot, '.claude/rules'),
+          source: 'project-claude-rules',
+          rank: PROJECT_CLAUDE_RULES_RANK,
+          projectRoot,
+          ruleKind: 'claude',
+        },
       )
     }
     roots.push(...this.customSkillDirs.map(path => ({ path, source: 'custom' as const, rank: CUSTOM_RANK })))
@@ -269,6 +315,7 @@ export class FileSystemSkillProvider implements SkillProvider {
       roots.push(
         { path: join(this.dshHome, 'skills'), source: 'user-dsh', rank: USER_DSH_RANK, skipSystem: true },
         { path: join(this.agentsHome, 'skills'), source: 'user-agents', rank: USER_AGENTS_RANK },
+        { path: join(this.claudeHome, 'skills'), source: 'user-claude', rank: USER_CLAUDE_RANK },
       )
     }
     if (this.bundledSkillDir !== undefined) {
@@ -507,7 +554,7 @@ class SkillWatchManager {
       // this provider's effect explicitly closes every handle at teardown.
       persistent: true,
       ignoreInitial: true,
-      depth: 1,
+      ...state.root.ruleKind === undefined ? { depth: 1 } : {},
       followSymlinks: this.config.followSymlinks,
       atomic: true,
       awaitWriteFinish: {
@@ -688,6 +735,10 @@ function isRelevantWatchEvent(
   const segments = containedSegments(root.path, path)
   if (segments === undefined) return false
   if (segments.length === 0) return event === 'addDir' || event === 'unlinkDir'
+  if (root.ruleKind !== undefined) {
+    if (event === 'addDir' || event === 'unlinkDir') return true
+    return segments.at(-1)?.endsWith(ruleExtension(root.ruleKind)) === true
+  }
   if (root.skipSystem === true && segments[0] === '.system') return false
   if (segments.length === 1) {
     if (event === 'addDir' || event === 'unlinkDir') return true
@@ -701,11 +752,22 @@ function isRelevantWatchEvent(
 
 function isPotentialSkillPath(root: SkillRoot, path: string): boolean {
   const segments = containedSegments(root.path, path)
-  if (segments === undefined || segments.length === 0 || segments.length > 2) return false
+  if (segments === undefined || segments.length === 0) return false
+  if (root.ruleKind !== undefined) {
+    return segments.at(-1)?.endsWith(ruleExtension(root.ruleKind)) === true
+  }
+  if (segments.length > 2) return false
   if (root.skipSystem === true && segments[0] === '.system') return false
   return segments.length === 1
     ? segments[0]?.endsWith('.md') === true
     : segments[1] === 'SKILL.md'
+}
+
+function resolveClaudeHome(configured?: string): string {
+  const fromEnv = process.env[CLAUDE_HOME_ENV]
+  const selected = configured
+    ?? (fromEnv !== undefined && fromEnv.trim().length > 0 ? fromEnv : join(homedir(), '.claude'))
+  return resolve(expandHomePath(selected))
 }
 
 function containedSegments(root: string, path: string): string[] | undefined {

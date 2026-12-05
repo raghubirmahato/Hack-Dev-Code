@@ -1160,4 +1160,138 @@ describe('FileSystemSkillProvider', () => {
     expect(warnings.some(line => line.includes('invalid requires frontmatter'))).toBe(true)
     await ctx.fiber.dispose()
   })
+
+  it('discovers project and user .claude/skills roots after existing project-agents and user-agents roots', async () => {
+    const dir = await tempDir('skill-claude-roots')
+    const project = join(dir, 'repo')
+    const dshHome = join(dir, 'dsh-home')
+    const agentsHome = join(dir, 'agents-home')
+    const claudeHome = join(dir, 'claude-home')
+    await mkdir(join(project, '.git'), { recursive: true })
+
+    await writeSkill(join(project, '.agents/skills'), 'project-clash', 'From project-agents', 'Project agents body.')
+    await writeSkill(join(project, '.claude/skills'), 'project-clash', 'From project-claude', 'Project claude body.')
+    await writeSkill(join(project, '.claude/skills'), 'claude-project-only', 'Project Claude skill', 'Claude project body.')
+    await writeSkill(join(agentsHome, 'skills'), 'user-clash', 'From user-agents', 'User agents body.')
+    await writeSkill(join(claudeHome, 'skills'), 'user-clash', 'From user-claude', 'User claude body.')
+    await writeSkill(join(claudeHome, 'skills'), 'claude-user-only', 'User Claude skill', 'Claude user body.')
+
+    const ctx = new Context()
+    await ctx.plugin(SkillRegistry)
+    await ctx.plugin(SkillFileSystem, { dshHome, agentsHome, claudeHome, watch: false })
+
+    const list = await ctx.skills.list({ cwd: project })
+    expect(list.map(skill => [skill.name, skill.source])).toEqual([
+      ['claude-project-only', 'project-claude'],
+      ['claude-user-only', 'user-claude'],
+      ['project-clash', 'project-agents'],
+      ['user-clash', 'user-agents'],
+    ])
+    expect((await ctx.skills.get('claude-project-only', { cwd: project }))?.content).toBe('Claude project body.')
+    expect((await ctx.skills.get('claude-user-only', { cwd: project }))?.content).toBe('Claude user body.')
+    await ctx.fiber.dispose()
+  })
+
+  it('imports Cursor .mdc and Claude .md project rules as skill candidates with expected invocation and globs', async () => {
+    const dir = await tempDir('skill-project-rules')
+    const project = join(dir, 'repo')
+    const dshHome = join(dir, 'dsh-home')
+    const agentsHome = join(dir, 'agents-home')
+    const claudeHome = join(dir, 'claude-home')
+    await mkdir(join(project, '.git'), { recursive: true })
+
+    // Cursor rule with description and comma-separated globs including brace group.
+    await mkdir(join(project, '.cursor/rules/frontend'), { recursive: true })
+    await writeFile(join(project, '.cursor/rules/frontend/ReactHooks.mdc'), [
+      '---',
+      'description: React hooks conventions',
+      'globs: "src/**/*.{ts,tsx}, packages/*/src/*.tsx"',
+      'alwaysApply: false',
+      '---',
+      '',
+      'Follow the rules of hooks.',
+    ].join('\n'))
+
+    // Cursor always-apply rule with neither description nor globs -> user-invocable only.
+    await writeFile(join(project, '.cursor/rules/core_style.mdc'), [
+      '---',
+      'alwaysApply: true',
+      '---',
+      '',
+      'Keep modules small.',
+    ].join('\n'))
+
+    // Cursor rule with invalid derived skill name -> skipped with warning.
+    await writeFile(join(project, '.cursor/rules/---.mdc'), [
+      '---',
+      'description: Invalid slug name',
+      '---',
+      '',
+      'Ignored.',
+    ].join('\n'))
+
+    // Cursor rule with invalid alwaysApply type -> skipped with warning.
+    await writeFile(join(project, '.cursor/rules/bad-frontmatter.mdc'), [
+      '---',
+      'alwaysApply: "not-a-bool"',
+      '---',
+      '',
+      'Ignored.',
+    ].join('\n'))
+
+    // Claude rule with paths list (no description -> fallback description, model-invocable via globs).
+    await mkdir(join(project, '.claude/rules/api'), { recursive: true })
+    await writeFile(join(project, '.claude/rules/api/auth_v2.md'), [
+      '---',
+      'paths:',
+      '  - "src/api/**/*.ts"',
+      '  - "packages/auth/**/*.ts"',
+      '---',
+      '',
+      'Validate every bearer token.',
+    ].join('\n'))
+
+    // Claude rule without frontmatter -> fallback description, user-invocable only.
+    await writeFile(join(project, '.claude/rules/general.md'), 'Always write deterministic tests.\n')
+
+    const ctx = new Context()
+    const warnings: string[] = []
+    ctx.logger.warn = ((message: string) => { warnings.push(message) }) as never
+    await ctx.plugin(SkillRegistry)
+    await ctx.plugin(SkillFileSystem, { dshHome, agentsHome, claudeHome, watch: false })
+
+    const list = await ctx.skills.list({ cwd: project })
+    expect(list.find(skill => skill.name === 'cursor-rule-frontend-react-hooks')).toMatchObject({
+      description: 'React hooks conventions',
+      source: 'project-cursor-rules',
+      activation: { globs: ['src/**/*.{ts,tsx}', 'packages/*/src/*.tsx'] },
+      invocation: { modelInvocable: true, userInvocable: true },
+    })
+    expect(list.find(skill => skill.name === 'cursor-rule-core-style')).toMatchObject({
+      description: 'Project rule from .cursor/rules/core_style.mdc',
+      source: 'project-cursor-rules',
+      invocation: { modelInvocable: false, userInvocable: true },
+    })
+    expect(list.find(skill => skill.name === 'cursor-rule-core-style')?.activation).toBeUndefined()
+    expect(list.find(skill => skill.name === 'claude-rule-api-auth-v2')).toMatchObject({
+      description: 'Project rule from .claude/rules/api/auth_v2.md',
+      source: 'project-claude-rules',
+      activation: { globs: ['src/api/**/*.ts', 'packages/auth/**/*.ts'] },
+      invocation: { modelInvocable: true, userInvocable: true },
+    })
+    expect(list.find(skill => skill.name === 'claude-rule-general')).toMatchObject({
+      description: 'Project rule from .claude/rules/general.md',
+      source: 'project-claude-rules',
+      invocation: { modelInvocable: false, userInvocable: true },
+    })
+
+    const loadedCursor = await ctx.skills.get('cursor-rule-frontend-react-hooks', { cwd: project })
+    expect(loadedCursor?.content).toBe('Follow the rules of hooks.')
+    const loadedClaude = await ctx.skills.get('claude-rule-api-auth-v2', { cwd: project })
+    expect(loadedClaude?.content).toBe('Validate every bearer token.')
+
+    expect(warnings.some(line => line.includes('derived skill name'))).toBe(true)
+    expect(warnings.some(line => line.includes('invalid rule frontmatter'))).toBe(true)
+    await ctx.fiber.dispose()
+  })
 })

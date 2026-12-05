@@ -37,6 +37,10 @@ A skill is either a directory bundle `<name>/SKILL.md` or a flat file `<name>.md
 
 `activation: { globs: [...] }` declares workspace-relative file globs that trigger a load hint when an agent reads or edits a matching file; a top-level `globs:` string or list (as Cursor rules use) is accepted as an alias for `activation.globs`, but specifying both is rejected. `requires: { toolGroups: [...] }` declares tool groups the skill expects; it is parsed and exposed on skill summaries and definitions. Invalid `activation`, `globs`, or `requires` values drop the skill with a warning.
 
+### Imported project rules
+
+When default roots are included, the provider also imports external project rules read-only from `<projectRoot>/.cursor/rules/**/*.mdc` (`project-cursor-rules`) and `<projectRoot>/.claude/rules/**/*.md` (`project-claude-rules`). Each rule's skill name is the kebab-case path below its rules directory prefixed with `cursor-rule-` or `claude-rule-` (paths whose derived name fails `isSkillName` are skipped with a warning). Cursor `.mdc` frontmatter supports `description`, `globs` (comma-separated string split outside `{...}` braces, or a list), and `alwaysApply`; Claude `.md` frontmatter supports `paths` (string or list). Omitted descriptions fall back to `Project rule from <relative path>`. A rule with a frontmatter `description` or `globs`/`paths` is both model- and user-invocable (with `activation.globs` populated when globs exist); a rule with neither is user-invocable only. Always-apply rules (Cursor `alwaysApply: true`, Claude rules without `paths`) are injected into every request by `@hackdevcode/dsh-agent-instructions`.
+
 Catalog entries and loaded skills expose the resolved instruction-file path, so symlinked directories and flat files can open as regular-file previews. Reload locators and resource bases retain the discovered paths, including symlinks.
 
 The catalog and the body have separate lifecycles: discovery parses frontmatter into the catalog entry, and every load re-reads the current file, so editing a skill body needs no versioning or cache invalidation.
@@ -49,9 +53,13 @@ Default roots are scanned in this provider's rank order:
 |---|---|---|
 | 100 | `project-dsh` | `<projectRoot>/.dsh/skills` |
 | 200 | `project-agents` | `<projectRoot>/.agents/skills` |
+| 220 | `project-claude` | `<projectRoot>/.claude/skills` |
+| 230 | `project-cursor-rules` | `<projectRoot>/.cursor/rules/**/*.mdc` |
+| 240 | `project-claude-rules` | `<projectRoot>/.claude/rules/**/*.md` |
 | 300 | `custom` | `Config.customSkillDirs` |
 | 400 | `user-dsh` | `<dshHome>/skills` |
 | 500 | `user-agents` | `<agentsHome>/skills` |
+| 520 | `user-claude` | `<claudeHome>/skills` |
 
 The project root is the nearest ancestor containing `.git`; without one, the current cwd is used. The user DSH root skips its `.system` child. `includeDefaultRoots: false` omits the project and user rows plus the `$DSH_BUNDLED_SKILL_DIR` default so an isolated provider sees only its own configured roots; `bundledSkillDir` adds a bundled root at rank 600.
 
@@ -70,6 +78,7 @@ Load the plugin alongside the skill registry; it requires `ctx.skills`.
 | `includeDefaultRoots` | `true` | Include project and user roots around `customSkillDirs` |
 | `dshHome` | `$DSH_HOME` or `~/.hackdevcode` | Harness config root; its `skills` subdirectory is scanned |
 | `agentsHome` | `$DSH_AGENTS_HOME` or `~/.agents` | Shared agent config root scanned for compatible skills |
+| `claudeHome` | `$DSH_CLAUDE_HOME` or `~/.claude` | Read-only Claude config root; its `skills` subdirectory is scanned after `user-agents` |
 | `customSkillDirs` | `[]` | Additional local skill roots, after project roots and before user roots |
 | `watch` | `true` | Watch local roots and invalidate the provider when the catalog may have changed |
 | `bundledSkillDir` | — | Bundled skill root scanned at rank 600 when configured |
@@ -103,6 +112,7 @@ The provider is built on two separations. First, catalog versus body: discovery 
 | File | Role |
 |---|---|
 | [`src/index.ts`](src/index.ts) | Plugin entry, provider, root resolution, frontmatter parsing, watch manager |
+| [`src/rules.ts`](src/rules.ts) | Read-only importer for `.cursor/rules/**/*.mdc` and `.claude/rules/**/*.md` rule skills |
 
 ### Discovery flow
 
@@ -131,11 +141,15 @@ Read these pages when the package-level contract is not enough. They move from t
 <a id="model-experience"></a>
 ## Model Experience
 
-Indirectly, through `dsh-tool-skill`, which renders this provider's invocable names and capped descriptions into the initial or replacement catalog, matches `activation.globs` on file tool calls to emit one-time per-session activation notices, and loads a selected current instruction body plus resource-base guidance into retained tool history while paths, provider ranks, `requires.toolGroups`, and disabled skills remain hidden.
+Indirectly, through `dsh-tool-skill`, which renders this provider's invocable names and capped descriptions (including model-invocable imported `.claude/skills`, `.cursor/rules`, and `.claude/rules` entries) into the initial or replacement catalog, matches `activation.globs` on file tool calls to emit one-time per-session activation notices, and loads a selected current instruction body plus resource-base guidance into retained tool history while paths, provider ranks, `requires.toolGroups`, and disabled skills remain hidden.
+
+#### Token effect
+
+Catalog tokens scale with the total count of model-invocable skills and rules across the scanned roots; imported rules with neither a `description` nor `globs`/`paths` are user-invocable only and contribute zero catalog tokens.
 
 #### KV Cache effect
 
-Watcher invalidation can cause the named consumer to append a replacement catalog to the existing request history, and matching `activation.globs` can append one-time activation notices after tool results. Body-only edits leave the catalog digest unchanged.
+Watcher invalidation across skill roots and project rules roots can cause the named consumer to append a replacement catalog to the existing request history, and matching `activation.globs` can append one-time activation notices after tool results. Body-only edits leave the catalog digest unchanged.
 
 ## Known Limitations and Deferred Work
 

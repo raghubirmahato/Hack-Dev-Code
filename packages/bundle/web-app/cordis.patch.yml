@@ -186,6 +186,11 @@
       name: '@hackdevcode/dsh-mcp-manager'
       inject: [credentials]
 
+    # A repository's .mcp.json servers, offered to the model and started only
+    # after the person approves the exact commands; the file is never written.
+    - id: mcp-workspace
+      name: '@hackdevcode/dsh-mcp-manager/workspace'
+
     # MCP connector accounts on the Plugins page; connectors register their
     # OAuth server with `ctx.mcpAccounts`.
     - id: mcp-account

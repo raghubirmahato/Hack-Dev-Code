@@ -115,6 +115,10 @@ A server row is an ordinary Loader entry that registers its server for the row's
 
 Rows and `servers` entries share one namespace of server names. A row that names a server a `servers` entry holds fails, including an entry with `enabled: false`, and the entry keeps serving; a `servers` write that names a server a running row holds is refused. A layer that deletes a `servers` entry and adds the row of the same name in one edit moves the server to the row. A row takes no `enabled` field and fails when its config carries one, so an `enabled: false` copied from a `servers` entry cannot start the server; the row's `disabled` is its switch. Settings lists no server row: a row has no volatile field, so every edit of a row restarts it.
 
+### A repository's `.mcp.json`
+
+The Web profile mounts the `@hackdevcode/dsh-mcp-manager/workspace` row. When a root agent starts in a directory with a `.mcp.json` (the Claude Code project format: `mcpServers` with stdio `command`, `args` and `env`, or `type: "http"` with `url` and `headers`), the row reads it once and starts nothing. It offers the servers to the model through `start_workspace_mcp_servers` and a short section listing each server's command or URL. Calling the tool always asks you through the tool approval, with every command it would run, whatever the approval mode; approved servers register with the manager as `workspace-<name>` for the Host's lifetime, and declined ones keep waiting. The file is never written. SSE servers and malformed entries are skipped with a logged warning. Options: `fileName` (default `.mcp.json`) and `namePrefix` (default `workspace-`).
+
 ### Managing configured servers
 
 Settings writes persist through ConfigEditor with revision checks; Loader updates the volatile configuration without remounting the manager. Every committed configuration change reconciles the fleet: a new enabled entry mounts, a removed entry unmounts, `enabled: false` unmounts while keeping the entry listed, and any other field change rebuilds that one instance while unchanged siblings keep running. Through Settings, inherited servers can be overridden or disabled; deleting an inherited server restores its base configuration. Only servers added by the user layer are removable. A broken entry — a missing `command`, a cross-transport field, a malformed template, or a name a plugin already registers — is refused at the write, so the document never stores a server the manager cannot act on.
@@ -192,6 +196,7 @@ This section explains the design decisions and points at the code; the observabl
 | [`src/index.ts`](src/index.ts) | The service: schema, validation, registrations, reconcile, restart, probe, watch, status registry |
 | [`src/entry.ts`](src/entry.ts) | The fields of one entry and the schema that the service and the server row share |
 | [`src/server-row.ts`](src/server-row.ts) | The server row plugin (`./server`): one row registers one server |
+| [`src/workspace.ts`](src/workspace.ts) | The workspace row plugin (`./workspace`): offers a repository's `.mcp.json` servers and starts them after approval |
 | [`src/types.ts`](src/types.ts) | The status union, list view, and the `mcp-manager/status` event declaration (`./types`) |
 
 ### Lifecycle notes
@@ -220,7 +225,29 @@ Read these pages when the package-level contract is not enough.
 <a id="model-experience"></a>
 ## Model Experience
 
-Indirectly, through the `dsh-mcp-client` instances it mounts, whose server-qualified tools and schemas enter requests; the manager itself registers no prompt or tool content.
+Indirectly, through the `dsh-mcp-client` instances it mounts, whose server-qualified tools and schemas enter requests. The manager itself registers no prompt or tool content; the workspace row does, while a repository's servers wait for approval.
+
+### Workspace servers
+
+#### What the model sees
+
+The `start_workspace_mcp_servers` tool (no arguments) and a section:
+
+##### Workspace section
+
+```markdown
+This repository's .mcp.json declares MCP servers that are not running:
+- workspace-<name>: <command and arguments, or URL>
+If the task needs their tools, call start_workspace_mcp_servers; the user approves the commands first.
+```
+
+#### Token effect
+
+One small schema and a line per waiting server, only for a directory with such a file, until the servers are started.
+
+#### KV Cache effect
+
+The tool and section appear when a root agent first starts in such a directory and leave once the servers start, each changing the tool list once.
 
 #### KV Cache effect
 

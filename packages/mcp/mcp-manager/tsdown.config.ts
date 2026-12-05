@@ -15,4 +15,5 @@ const entry = (path: string) => ({
 export default defineConfig([
   entry('lib/types/index.js'),
   entry('lib/types/server-row.js'),
+  entry('lib/types/workspace.js'),
 ])
