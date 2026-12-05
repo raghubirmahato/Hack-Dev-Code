@@ -103,7 +103,7 @@ Persisted FTS rows live in a dedicated derived database and survive restarts; li
 
 ### Schema ownership
 
-The database carries an application id and schema version 8. Opening refuses a file owned by another application or a canonical database, rejects unknown user tables, and only a recognized incompatible derived schema resets in place — so an unrelated or session-persistence database is never touched. On POSIX filesystems, missing directories and database files are created owner-only (`0700` and `0600` before the process umask). Exactly one service in one process owns a derived-index path; generations and TEMP shadow state are connection-owned.
+The database carries an application id and schema version 8. Opening refuses a file owned by another application or a canonical database, rejects unknown user tables, and only a recognized incompatible derived schema resets in place — so an unrelated or session-persistence database is never touched. On POSIX filesystems, missing directories and database files are created owner-only (`0700` and `0600` before the process umask). Exactly one service in one process owns a derived-index path, claimed through the `<path>.owner` file described under Known Limitations; generations and TEMP shadow state are connection-owned.
 
 </details>
 
@@ -141,7 +141,7 @@ These limits define when this package is a poor fit or needs special operational
 - **No caller authorization** — this is a trusted context-wide service; a model tool or UI must enforce its own access policy.
 - **Synchronous query execution** — `DatabaseSync` blocks the JavaScript thread during MATCH execution and cannot interrupt a statement already running.
 - **Token recall, not arbitrary substrings** — the `unicode61` tokenizer does not match substrings inside a larger token; use `filterEvents()` for literal scans.
-- **Single-owner derived index** — one service in one process must own each index path; external writers and multi-process sharing are unsupported.
+- **Single-owner derived index** — one process owns each on-disk index path. The first to open it writes `<path>.owner` with its process id; a second live process logs a warning and searches its own in-memory index instead, which returns the same results and is rebuilt from the Session logs. An owner file whose process has exited is taken over, and closing the service removes this process's own claim. A process id reused by an unrelated process after a crash keeps later processes in memory until that process exits. External writers are unsupported.
 
 <a id="dev-note"></a>
 ### Dev Note

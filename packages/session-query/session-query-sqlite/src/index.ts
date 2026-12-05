@@ -41,6 +41,7 @@ import {
   type JournalMode,
   openSearchDatabase,
 } from './schema.ts'
+import { claimIndex } from './owner.ts'
 import {
   type NormalizedEventRequest,
   type NormalizedSessionRequest,
@@ -229,6 +230,8 @@ export class SqliteSessionQueryEngine extends SessionQueryEngine {
   private readonly _instance = randomUUID()
   private _ready: Promise<void> | undefined
   private _db: DatabaseSync | undefined
+  /** Gives up this process's claim on the on-disk index once the database is closed. */
+  private _releaseClaim: (() => Promise<void>) | undefined
   private _persistenceBinding: PersistenceBinding = { identity: Symbol() }
   private _lastPersistenceIdentity: symbol | undefined
   private _persistenceEpoch = 0
@@ -356,10 +359,19 @@ export class SqliteSessionQueryEngine extends SessionQueryEngine {
     }
     this._db?.close()
     this._db = undefined
+    await this._releaseClaim?.()
   }
 
   private async _open(): Promise<void> {
-    this._db = await openSearchDatabase(this.config.path, this.config.journalMode)
+    // One process owns an on-disk index; a second one searches its own in-memory index.
+    const claim = await claimIndex(this.config.path, (message) => { this.ctx.logger.warn(message) })
+    this._releaseClaim = () => claim.release()
+    try {
+      this._db = await openSearchDatabase(claim.path, this.config.journalMode)
+    } catch (error: unknown) {
+      await claim.release()
+      throw error
+    }
     const state = this._db.prepare(
       'SELECT global_generation FROM search_state WHERE singleton = 1',
     ).get() as { global_generation: number }
