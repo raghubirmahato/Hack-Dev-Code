@@ -71,6 +71,7 @@ interface PreparedLegacySession {
 }
 
 export type { JsonlCompression } from './format.ts'
+export { readSessionLogText } from './log-text.ts'
 
 /**
  * Internal handoff-reuse policy, not deployment configuration: a cold

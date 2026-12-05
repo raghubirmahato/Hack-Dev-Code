@@ -39,6 +39,10 @@ The shipped Web bundle mounts this plugin. Mount it in any composition with the 
 | `maxFileBytes` | `2097152` | Bytes a file may hold to be captured around a file-tool edit or read from a snapshot for its comparison; a larger file gets no comparison, and one captured around a file-tool edit is also listed without counts |
 | `diffTimeoutMs` | `100` | Milliseconds a line comparison may run before it degrades to whole-file replacement |
 | `checkpointDir` | `''` | Directory for durable undo checkpoints; empty uses `checkpoints` in the Hack Dev Code home |
+| `cleanupMaxAgeDays` | `0` | Delete the checkpoints of Sessions that no longer exist once they are older than this many days; `0` keeps them |
+| `cleanupMaxTotalMiB` | `0` | Delete the oldest checkpoints of Sessions that no longer exist while the store holds more than this; `0` applies no limit |
+| `cleanupIntervalHours` | `24` | Hours between cleanup sweeps while either limit is set; the first runs at startup |
+| `sessionsDir` | `''` | The Session logs that tell which Sessions exist; empty uses `sessions` in the Hack Dev Code home |
 
 ### Putting files back
 
@@ -86,7 +90,7 @@ Nothing here enters a model request, so provider cache reuse is unaffected.
 
 ## Known Limitations and Deferred Work
 
-- **Outside git, undo covers file-tool edits only** — outside a repository, or without git, an undo puts back what the file tools wrote but not what shell commands changed, and a file larger than `maxFileBytes` stays as it is. Checkpoint objects are never pruned, so `checkpointDir` grows with the turns recorded; deleting it only removes the ability to undo the file changes of older turns.
+- **Outside git, undo covers file-tool edits only** — outside a repository, or without git, an undo puts back what the file tools wrote but not what shell commands changed, and a file larger than `maxFileBytes` stays as it is. By default checkpoints are never pruned, so `checkpointDir` grows with the turns recorded; deleting it only removes the ability to undo the file changes of older turns. With a cleanup limit set, only the indexes of Sessions whose log folder is gone are deleted (never one younger than a day), with the kept copies no remaining index names; a working directory's folder goes whole, git snapshot objects included, once no index is left. Git objects of a folder that still has a live Session are not pruned, because that needs git's reachability walk.
 
 <a id="known-limitations-and-deferred-work"></a>
 

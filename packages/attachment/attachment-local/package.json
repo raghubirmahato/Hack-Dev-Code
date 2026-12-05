@@ -32,9 +32,10 @@
   ],
   "license": "MIT",
   "peerDependencies": {
+    "@hackdevcode/cordis": "workspace:~",
     "@hackdevcode/dsh-attachment": "workspace:*",
     "@hackdevcode/dsh-home-paths": "workspace:*",
-    "@hackdevcode/cordis": "workspace:~"
+    "@hackdevcode/dsh-session-persistence-jsonl": "workspace:*"
   },
   "dependencies": {
     "@hackdevcode/dsh-brand": "workspace:*",
@@ -43,8 +44,9 @@
     "sharp": "0.35.5"
   },
   "devDependencies": {
+    "@hackdevcode/cordis": "workspace:~",
     "@hackdevcode/dsh-attachment": "workspace:*",
     "@hackdevcode/dsh-home-paths": "workspace:*",
-    "@hackdevcode/cordis": "workspace:~"
+    "@hackdevcode/dsh-session-persistence-jsonl": "workspace:*"
   }
 }

@@ -47,12 +47,16 @@ Mount the plugin with no required configuration. The defaults below define what 
 | `imageCompressionConcurrency` | `2` | FIFO limit for concurrent normalization and request transforms |
 | `requestImageMinShrinkFactor` | `1.1` | Minimum divisor of the request image long edge after a hard-byte overflow; greater than one |
 | `requestImageByteHeadroom` | `0.95` | Fraction of the hard byte limit used to estimate the next size; in `(0, 1]` |
+| `cleanupMaxAgeDays` | `0` | Delete attachments no Session names once they are older than this many days; `0` keeps them |
+| `cleanupMaxTotalMiB` | `0` | Delete the oldest attachments no Session names while the store holds more than this; `0` applies no limit |
+| `cleanupIntervalHours` | `24` | Hours between cleanup sweeps while either limit is set; the first runs at startup |
+| `sessionsDir` | `<DSH_HOME>/sessions` | The Session logs the cleanup reads references from |
 
 The generated [configuration catalog](../../../docs/config-catalog.md#hackdevcodedsh-attachment-local) is the exhaustive source for every accepted field and its JSDoc.
 
 ### Where your images are stored and how long they last
 
-Attached images are kept below `<DSH_HOME>/attachments/v1` on this machine. Stored images are never deleted automatically, identical images are stored only once, and a later tightening of the limits never makes already-saved images unreadable. If your images must be readable from another machine, this package is not the right fit.
+Attached images are kept below `<DSH_HOME>/attachments/v1` on this machine. By default stored images are never deleted automatically. With `cleanupMaxAgeDays` or `cleanupMaxTotalMiB` set, a sweep at startup and then every `cleanupIntervalHours` deletes attachments that no Session log names: by age, then the oldest first while the store is over its size. An attachment any Session names is kept whatever its age, so a chat keeps its images for as long as it exists, and an attachment younger than a day is never deleted. The sweep reads every Session log, compressed ones included through the persistence backend's own reader, and deletes nothing when a log or the sessions directory cannot be read. Identical images are stored only once, and a later tightening of the limits never makes already-saved images unreadable. If your images must be readable from another machine, this package is not the right fit.
 
 ### What happens when you attach an image
 

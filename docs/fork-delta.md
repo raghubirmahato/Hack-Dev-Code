@@ -62,6 +62,7 @@ Keep these on every port. Each group lists the commits to read when a port confl
 | MCP client | A server is probed in the background after the reconnect budget is spent. | `80567f5000` |
 | Tool timeouts | `timeout-policy` has a default deadline and a stop grace; the tool registry skips restoring the signal of a finished call. | `74de502737` |
 | Spill | The local spill store sweeps every day, not only at startup. | `051bdde257` |
+| Attachments, checkpoints and session logs | Opt-in cleanup of attachments no Session names and of the checkpoints of deleted Sessions; `readSessionLogText` reads a whole compressed log. | (this commit) |
 | MCP directory | Connector sign-in accepts a pre-registered client. | `45e0debcfc` |
 | OCR | Computer-use and vision-bridge OCR keep word boxes and give centre points. | `3003372489` |
 | Gates | `verify-empty-catch` no longer requires the removed `website/` folder. | `7eafed6203` |

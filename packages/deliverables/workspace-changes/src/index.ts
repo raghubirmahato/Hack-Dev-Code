@@ -22,6 +22,7 @@ import { join } from 'node:path'
 import { resolveDshHome } from '@hackdevcode/dsh-home-paths'
 import { realpath } from 'node:fs/promises'
 import { checkpointDir, copyCheckpoints, readCheckpoints, restoreFiles, rewindFiles, rewindTarget } from './checkpoints.ts'
+import { cleanCheckpoints } from './cleanup.ts'
 import { GitRunner, locateGitWorkspace, restoreTree } from './git.ts'
 import { TurnRecorder } from './recorder.ts'
 import type { WorkspaceChanges, WorkspaceRestore } from './types.ts'
@@ -56,6 +57,17 @@ export interface Config {
    * objects and a per-Session index of each turn's snapshots. Empty uses `checkpoints` in the Hack Dev Code home.
    */
   checkpointDir: string
+  /**
+   * Delete the checkpoints of Sessions that no longer exist once they are older than this many days. Default 0,
+   * which keeps them. A Session's own checkpoints are never deleted while the Session exists.
+   */
+  cleanupMaxAgeDays: number
+  /** Delete the oldest checkpoints of Sessions that no longer exist while the store holds more than this many MiB; 0 applies no limit. */
+  cleanupMaxTotalMiB: number
+  /** Hours between cleanup sweeps while either limit is set; the first runs at startup. */
+  cleanupIntervalHours: number
+  /** The directory of Session logs that tells which Sessions exist. Empty uses `sessions` in the Hack Dev Code home. */
+  sessionsDir: string
 }
 
 /** Schemastery validation for {@link Config}. */
@@ -66,6 +78,10 @@ export const Config: z<Config> = z.object({
   maxFileBytes: z.number().default(2 * 1024 * 1024),
   diffTimeoutMs: z.number().default(100),
   checkpointDir: z.string().default(''),
+  cleanupMaxAgeDays: z.number().step(1).min(0).default(0),
+  cleanupMaxTotalMiB: z.number().step(1).min(0).default(0),
+  cleanupIntervalHours: z.number().step(1).min(1).max(596).default(24),
+  sessionsDir: z.string().default(''),
 })
 
 /** The original directory of a summarized Session: a top-level Session with a recorded directory. */
@@ -127,6 +143,34 @@ export function apply(ctx: Context, config: Config): void {
     await Promise.all([...recorders.keys()].map(forget))
   })
   const storeRoot = config.checkpointDir === '' ? join(resolveDshHome(), 'checkpoints') : config.checkpointDir
+  const maxAgeDays = config.cleanupMaxAgeDays
+  const maxTotalBytes = config.cleanupMaxTotalMiB * 1024 * 1024
+  if (maxAgeDays > 0 || maxTotalBytes > 0) {
+    const sessionsDir = config.sessionsDir === '' ? join(resolveDshHome(), 'sessions') : config.sessionsDir
+    ctx.effect(() => {
+      // Sweeps queue behind each other; disposal stops the timer and waits for the running one.
+      let sweep: Promise<void> = Promise.resolve()
+      const run = (): void => {
+        sweep = sweep.then(async () => {
+          try {
+            const result = await cleanCheckpoints({ root: storeRoot, sessionsDir, maxAgeDays, maxTotalBytes, now: Date.now() })
+            if (result.deletedIndexes > 0) {
+              ctx.logger.info(`workspace-changes: deleted the checkpoints of ${String(result.deletedIndexes)} Sessions that no longer exist, freeing ${String(result.freedBytes)} bytes`)
+            }
+          } catch (error) {
+            ctx.logger.warn('workspace-changes: checkpoint cleanup was skipped because the store or the Session logs could not be read:', error)
+          }
+        })
+      }
+      run()
+      const timer = setInterval(run, config.cleanupIntervalHours * 60 * 60 * 1000)
+      timer.unref()
+      return async () => {
+        clearInterval(timer)
+        await sweep
+      }
+    }, 'workspace-changes cleanup')
+  }
   const service: WorkspaceChanges = {
     summary: (sessionId, seq) => byId.get(sessionId)?.summary(seq),
     diff: (sessionId, seq, index, signal) => byId.get(sessionId)?.diff(seq, index, signal) ?? Promise.resolve(undefined),

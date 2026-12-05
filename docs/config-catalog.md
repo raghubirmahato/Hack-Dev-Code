@@ -433,7 +433,7 @@ export interface SearchLimits {
 
 ## `@hackdevcode/dsh-attachment-local`
 
-- `source`: [`packages/attachment/attachment-local/src/index.ts:70`](../packages/attachment/attachment-local/src/index.ts)
+- `source`: [`packages/attachment/attachment-local/src/index.ts:73`](../packages/attachment/attachment-local/src/index.ts)
 
 ```ts config-catalog
 /** Local attachment backend configuration. */
@@ -465,6 +465,20 @@ export interface Config {
   requestImageMinShrinkFactor?: number
   /** Fraction of the hard byte limit used to estimate the next request-image size; in (0, 1]. Default: 0.95. */
   requestImageByteHeadroom?: number
+  /**
+   * Delete attachments that no Session log names once they are older than this many days. Default: 0, which keeps
+   * them. An attachment a Session names is never deleted, so a chat keeps its images while it exists.
+   */
+  cleanupMaxAgeDays?: number
+  /**
+   * Delete the oldest attachments no Session names while the store holds more than this many MiB. Default: 0, which
+   * applies no limit. The store can stay above it when Sessions name more than that.
+   */
+  cleanupMaxTotalMiB?: number
+  /** Hours between cleanup sweeps while either limit is set; the first runs at startup. Default: 24. */
+  cleanupIntervalHours?: number
+  /** The directory of Session logs the cleanup reads references from. Default: `sessions` in the harness home. */
+  sessionsDir?: string
 }
 ```
 <!-- END GENERATED config-catalog:@hackdevcode/dsh-attachment-local -->
@@ -4181,7 +4195,7 @@ export type SessionLogCompressionLevel = 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9
 
 ## `@hackdevcode/dsh-session-persistence-jsonl`
 
-- `source`: [`packages/session/session-persistence-jsonl/src/index.ts:107`](../packages/session/session-persistence-jsonl/src/index.ts)
+- `source`: [`packages/session/session-persistence-jsonl/src/index.ts:108`](../packages/session/session-persistence-jsonl/src/index.ts)
 
 ```ts config-catalog
 /** Plugin config for the JSONL backend's root, physical encoding, and listing concurrency. */
@@ -6399,7 +6413,7 @@ export interface Config {
 ## `@hackdevcode/dsh-workspace-changes`
 
 - `inject`: `subprocess` · `fs`
-- `source`: [`packages/deliverables/workspace-changes/src/index.ts:40`](../packages/deliverables/workspace-changes/src/index.ts)
+- `source`: [`packages/deliverables/workspace-changes/src/index.ts:41`](../packages/deliverables/workspace-changes/src/index.ts)
 
 ```ts config-catalog
 /** Snapshot, capture, and comparison bounds. Invalid values fail plugin load. */
@@ -6422,6 +6436,17 @@ export interface Config {
    * objects and a per-Session index of each turn's snapshots. Empty uses `checkpoints` in the Hack Dev Code home.
    */
   checkpointDir: string
+  /**
+   * Delete the checkpoints of Sessions that no longer exist once they are older than this many days. Default 0,
+   * which keeps them. A Session's own checkpoints are never deleted while the Session exists.
+   */
+  cleanupMaxAgeDays: number
+  /** Delete the oldest checkpoints of Sessions that no longer exist while the store holds more than this many MiB; 0 applies no limit. */
+  cleanupMaxTotalMiB: number
+  /** Hours between cleanup sweeps while either limit is set; the first runs at startup. */
+  cleanupIntervalHours: number
+  /** The directory of Session logs that tells which Sessions exist. Empty uses `sessions` in the Hack Dev Code home. */
+  sessionsDir: string
 }
 ```
 <!-- END GENERATED config-catalog:@hackdevcode/dsh-workspace-changes -->

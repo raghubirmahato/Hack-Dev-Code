@@ -56,7 +56,8 @@ async function boot(environment: string) {
   await ctx.plugin(LocalFileSystem, { cwd })
   await ctx.plugin(FsPolicy)
   await ctx.plugin(ToolFs, { applyPatch: true })
-  await ctx.plugin(WorkspaceChanges)
+  // A scratch checkpoint store: the default is the Hack Dev Code home, which a test must not write into.
+  await ctx.plugin(WorkspaceChanges, { checkpointDir: await scratchDir('dsh-patch-review-checkpoints-', cleanups) } as WorkspaceChanges.Config)
   const session = ctx.sessions.create(brandString<SessionId>('patch-review'), { meta: { cwd } })
   const signal = new AbortController().signal
   let callNumber = 0

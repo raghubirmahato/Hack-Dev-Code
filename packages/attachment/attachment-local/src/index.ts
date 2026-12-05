@@ -24,6 +24,7 @@ import {
 } from './file-store.ts'
 import { readRequestImageFile, requestImageVariantId } from './request-image.ts'
 import type { RequestImageResizePolicy } from './request-image.ts'
+import { cleanAttachments } from './cleanup.ts'
 
 export { canPassThroughNormalization, normalizeImage } from './normalization.ts'
 export type { NormalizedImage, NormalizationPolicy } from './normalization.ts'
@@ -31,6 +32,8 @@ export { commitPreparedImageFile, prepareImageFile, readImageFile, saveImageFile
 export type { PreparedImageFile } from './store.ts'
 export { readRequestImageFile, requestImageVariantId } from './request-image.ts'
 export type { RequestImageResizePolicy } from './request-image.ts'
+export { ATTACHMENT_CLEANUP_MIN_AGE_MS, cleanAttachments, referencedAttachments } from './cleanup.ts'
+export type { AttachmentCleanupOptions, AttachmentCleanupResult } from './cleanup.ts'
 
 /** Default maximum encoded bytes for one submitted image; oversized sources are refused, not shrunk. */
 export const DEFAULT_MAX_IMAGE_BYTES = 50 * 1024 * 1024
@@ -95,6 +98,20 @@ export interface Config {
   requestImageMinShrinkFactor?: number
   /** Fraction of the hard byte limit used to estimate the next request-image size; in (0, 1]. Default: 0.95. */
   requestImageByteHeadroom?: number
+  /**
+   * Delete attachments that no Session log names once they are older than this many days. Default: 0, which keeps
+   * them. An attachment a Session names is never deleted, so a chat keeps its images while it exists.
+   */
+  cleanupMaxAgeDays?: number
+  /**
+   * Delete the oldest attachments no Session names while the store holds more than this many MiB. Default: 0, which
+   * applies no limit. The store can stay above it when Sessions name more than that.
+   */
+  cleanupMaxTotalMiB?: number
+  /** Hours between cleanup sweeps while either limit is set; the first runs at startup. Default: 24. */
+  cleanupIntervalHours?: number
+  /** The directory of Session logs the cleanup reads references from. Default: `sessions` in the harness home. */
+  sessionsDir?: string
 }
 
 function abortReason(signal: AbortSignal): Error {
@@ -172,6 +189,10 @@ export class LocalAttachmentStore extends AttachmentStore {
     requestImageByteHeadroom: z.number().min(Number.MIN_VALUE).max(1).default(DEFAULT_REQUEST_IMAGE_BYTE_HEADROOM),
     imageCompressionConcurrency: z.number().step(1).min(1).max(MAX_IMAGE_COMPRESSION_CONCURRENCY)
       .default(DEFAULT_IMAGE_COMPRESSION_CONCURRENCY),
+    cleanupMaxAgeDays: z.number().step(1).min(0).default(0),
+    cleanupMaxTotalMiB: z.number().step(1).min(0).default(0),
+    cleanupIntervalHours: z.number().step(1).min(1).max(596).default(24),
+    sessionsDir: z.string(),
   })
 
   /** Absolute versioned storage root. */
@@ -223,6 +244,35 @@ export class LocalAttachmentStore extends AttachmentStore {
     }
     this.imageCompressionConcurrency = compressionConcurrency
     this.compression = new CompressionLimiter(compressionConcurrency)
+
+    const maxAgeDays = config.cleanupMaxAgeDays ?? 0
+    const maxTotalBytes = (config.cleanupMaxTotalMiB ?? 0) * 1024 * 1024
+    if (maxAgeDays > 0 || maxTotalBytes > 0) {
+      const sessionsDir = config.sessionsDir === undefined || config.sessionsDir === '' ? join(dshHome, 'sessions') : config.sessionsDir
+      ctx.effect(() => {
+        // Sweeps queue behind each other; disposal stops the timer and waits for the running one.
+        let sweep: Promise<void> = Promise.resolve()
+        const run = (): void => {
+          sweep = sweep.then(async () => {
+            try {
+              const result = await cleanAttachments({ root: this.root, sessionsDir, maxAgeDays, maxTotalBytes, now: Date.now() })
+              if (result.deleted > 0) {
+                this.ctx.logger.info(`attachment-local: deleted ${String(result.deleted)} attachments no Session names, freeing ${String(result.freedBytes)} bytes`)
+              }
+            } catch (error) {
+              this.ctx.logger.warn('attachment-local: attachment cleanup was skipped because the store or the Session logs could not be read:', error)
+            }
+          })
+        }
+        run()
+        const timer = setInterval(run, (config.cleanupIntervalHours ?? 24) * 60 * 60 * 1000)
+        timer.unref()
+        return async () => {
+          clearInterval(timer)
+          await sweep
+        }
+      }, 'attachment-local cleanup')
+    }
   }
 
   async validateImage(input: SaveImageAttachment): Promise<void> {
