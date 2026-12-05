@@ -120,7 +120,7 @@ describe('App Control server hardening', () => {
     await writeFile(launcher, '#!/bin/sh\nHERE=$(dirname "$(readlink -f "$0")")\nexec "$HERE/real-app" "$@"\n', { mode: 0o755 })
     const start = (extra: string[]) => {
       const child = spawn(launcher, ['-c', 'sleep 600; :', ...extra], { detached: true, stdio: 'ignore' })
-      onTestFinished(() => { try { process.kill(-(child.pid ?? 0), 'SIGKILL') } catch { /* already gone */ } })
+      onTestFinished(() => { try { process.kill(-(child.pid ?? 0), 'SIGKILL') } catch (_alreadyGone) { /* the process group already exited */ } })
       return child.pid ?? 0
     }
     const main = start([])

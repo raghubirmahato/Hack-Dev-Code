@@ -125,18 +125,25 @@ export async function describeOllamaModels(
     return facts
   }
   await Promise.all(models.slice(0, 200).map(async (model) => {
+    let answer: ShowAnswer | undefined
     try {
-      const response = await fetchImpl(`${root}/api/show`, { method: 'POST', body: JSON.stringify({ model }), signal: within(10_000) })
-      if (!response.ok) return
-      const answer = await response.json() as ShowAnswer
+      answer = await showModel(fetchImpl, root, model, within(10_000))
+    } catch (_undescribed) {
+      // One model that cannot be described keeps what the listing said about it.
+    }
+    if (answer !== undefined) {
       const { trained } = contextOf(answer)
       const capabilities = Array.isArray(answer.capabilities) ? answer.capabilities.filter((entry): entry is string => typeof entry === 'string') : undefined
       facts.set(model, { ...trained === undefined ? {} : { trained }, ...capabilities === undefined ? {} : { capabilities } })
-    } catch {
-      // One model that cannot be described keeps what the listing said about it.
     }
   }))
   return facts
+}
+
+/** Ollama's `/api/show` answer for one model, or undefined when the server refused the question. */
+async function showModel(fetchImpl: OllamaFetch, root: string, model: string, signal: AbortSignal): Promise<ShowAnswer | undefined> {
+  const response = await fetchImpl(`${root}/api/show`, { method: 'POST', body: JSON.stringify({ model }), signal })
+  return response.ok ? await response.json() as ShowAnswer : undefined
 }
 
 /** The trained context length from `/api/show`, and the `num_ctx` the model already sets, if any. */

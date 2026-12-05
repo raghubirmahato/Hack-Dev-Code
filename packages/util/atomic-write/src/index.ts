@@ -113,7 +113,7 @@ async function syncDirectory(directory: string): Promise<void> {
   if (handle === undefined) return
   try {
     await handle.sync()
-  } catch {
+  } catch (_syncUnsupported) {
     // Some filesystems do not support flushing a directory.
   } finally {
     await handle.close()

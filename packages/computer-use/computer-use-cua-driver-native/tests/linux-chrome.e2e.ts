@@ -150,7 +150,7 @@ describe.runIf(process.platform === 'linux' && process.env['HACKDEV_LIVE_DESKTOP
       // The throwaway Chrome and its folder go away; the person's own Chrome is never touched.
       try {
         execFileSync('pkill', ['-f', `^/opt/google/chrome/chrome .*--user-data-dir=${DATA}`])
-      } catch {
+      } catch (_noTestChrome) {
         // pkill exits 1 when no test Chrome is left: everything already closed.
       }
       rmSync(DATA, { recursive: true, force: true })

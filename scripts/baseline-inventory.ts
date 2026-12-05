@@ -15,8 +15,8 @@ import { lstatSync, readFileSync, writeFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import ts from 'typescript'
 
-/** Source areas every inventory gate must find, so a narrowed scan cannot pass silently. */
-const AREAS = ['packages/', 'apps/', 'scripts/', 'website/'] as const
+/** Source areas every inventory gate must find, so a narrowed scan cannot pass silently. The fork ships no `website/`. */
+const AREAS = ['packages/', 'apps/', 'scripts/'] as const
 
 /** Source extensions an inventory gate scans, including tests and configuration files. */
 const SOURCE_EXTENSIONS = /\.(?:[cm]?[jt]s|[jt]sx)$/u

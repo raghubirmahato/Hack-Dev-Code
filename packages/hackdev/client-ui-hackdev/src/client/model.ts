@@ -404,13 +404,15 @@ export function headerCounts(view: HackDevView): {
  */
 export function missionFromArgs(argsRaw: string | null | undefined): string | null {
   if (argsRaw === null || argsRaw === undefined) return null
+  let parsed: unknown
   try {
-    const parsed: unknown = JSON.parse(argsRaw)
-    if (isRecord(parsed) && typeof parsed['mission'] === 'string' && parsed['mission'].trim() !== '') {
-      return parsed['mission'].trim()
-    }
-  } catch {
+    parsed = JSON.parse(argsRaw)
+  } catch (_partialArgs) {
     // Streaming or malformed arguments: no mission excerpt.
+    return null
+  }
+  if (isRecord(parsed) && typeof parsed['mission'] === 'string' && parsed['mission'].trim() !== '') {
+    return parsed['mission'].trim()
   }
   return null
 }
