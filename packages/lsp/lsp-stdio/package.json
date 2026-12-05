@@ -42,6 +42,7 @@
   },
   "dependencies": {
     "@hackdevcode/dsh-brand": "workspace:*",
+    "@hackdevcode/dsh-lsp-detect": "workspace:*",
     "@hackdevcode/dsh-util-values": "workspace:*",
     "@hackdevcode/schemastery": "workspace:~"
   },

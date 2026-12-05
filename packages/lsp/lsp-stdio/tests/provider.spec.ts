@@ -168,6 +168,34 @@ describe('lsp-stdio provider resolution', () => {
     await ctx.fiber.dispose()
   })
 
+  it('adds detected servers only where no configured server claims their id or an extension', () => {
+    const configured = { ts: { command: 'my-ts', extensionToLanguage: { '.TS': 'typescript' } } }
+    const combined = LspLocal.withDetectedServers(configured, {
+      typescript: { command: '/bin/typescript-language-server', args: ['--stdio'], extensionToLanguage: { '.ts': 'typescript', '.js': 'javascript' } },
+      ts: { command: '/bin/other', args: [], extensionToLanguage: { '.mts': 'typescript' } },
+      go: { command: '/bin/gopls', args: [], extensionToLanguage: { '.go': 'go' } },
+    })
+    expect(Object.keys(combined)).toEqual(['ts', 'go'])
+    expect(combined.ts).toBe(configured.ts)
+    expect(combined.go).toMatchObject({ command: '/bin/gopls', args: [], env: {}, extensionToLanguage: { '.go': 'go' }, maxDocumentBytes: 4_000_000 })
+  })
+
+  it('loads without failing when detection is on and PATH holds no server', async () => {
+    const ctx = new Context()
+    await ctx.plugin(Lsp)
+    await ctx.plugin(LocalSubprocessRuntime)
+    await ctx.plugin(LocalFileSystem, { cwd: process.cwd() })
+    const path = process.env.PATH
+    process.env.PATH = ''
+    try {
+      await ctx.plugin(LspLocal, { detect: true })
+    } finally {
+      process.env.PATH = path
+    }
+    expect(await ctx.lsp.diagnostics({ filePath: 'a.go', workspaceRoot: ws })).toBeUndefined()
+    await ctx.fiber.dispose()
+  })
+
   it('rejects an empty server id at load', async () => {
     const ctx = new Context()
     await ctx.plugin(Lsp)

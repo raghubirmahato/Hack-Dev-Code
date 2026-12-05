@@ -186,6 +186,8 @@ interface LspDiagnosticsRequest {
 
 The stdio provider's freshness and settle rules are in [its README](../../packages/lsp/lsp-stdio/README.md#understand-the-implementation).
 
+`dsh-tool-lsp` is the shipped consumer: after a successful `edit`, `write`, `apply_patch`, or mutating `str_replace_editor` call it reads each changed file's diagnostics and appends those at or above its `diagnosticsMinSeverity` (default `error`) to that call's result, so an introduced type error shows up in the edit result itself. The Web bundle mounts the seam with `dsh-lsp-stdio` in `detect` mode and `tool-lsp` in its standard, cordis, and ptc presets; see the [tool README](../../packages/lsp/tool-lsp/README.md#use-this-package).
+
 <a id="failures"></a>
 ## Failures
 

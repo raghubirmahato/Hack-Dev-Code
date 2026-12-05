@@ -36,6 +36,9 @@
       "path": "../lsp"
     },
     {
+      "path": "../lsp-detect"
+    },
+    {
       "path": "../../subprocess/subprocess"
     }
   ]

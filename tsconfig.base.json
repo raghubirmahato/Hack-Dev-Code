@@ -607,6 +607,7 @@
       "@hackdevcode/dsh-llm-vision-bridge": ["./packages/llm/llm-vision-bridge/src"],
       "@hackdevcode/dsh-loader-smoke": ["./packages/test-support/loader-smoke/src"],
       "@hackdevcode/dsh-lsp": ["./packages/lsp/lsp/src"],
+      "@hackdevcode/dsh-lsp-detect": ["./packages/lsp/lsp-detect/src"],
       "@hackdevcode/dsh-lsp-stdio": ["./packages/lsp/lsp-stdio/src"],
       "@hackdevcode/dsh-mcp-account": ["./packages/mcp/mcp-account/src"],
       "@hackdevcode/dsh-mcp-client": ["./packages/mcp/mcp-client/src"],

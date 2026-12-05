@@ -42,8 +42,23 @@ Navigation returns `path:line:character` locations grouped by file (one-based); 
 | `maxLocations` | `100` | Largest number of rendered locations before an omission marker |
 | `maxResultChars` | `16000` | Largest complete rendered result, including truncation metadata |
 | `timeoutMs` | `60000` | Tool-call timeout budget enforced by `dsh-tool-call-timeout-policy`; covers the complete queued open/query/close lifecycle and is not model-configurable |
+| `diagnosticsAfterEdit` | `true` | Append the language server's diagnostics for the files a successful edit tool changed to that tool's result |
+| `diagnosticsMinSeverity` | `error` | Least serious severity appended (`error`, `warning`, `information`, or `hint`) |
+| `diagnosticsTimeoutMs` | `20000` | Budget for reading diagnostics after one edit, including a cold server start |
+| `maxDiagnostics` | `20` | Largest number of appended diagnostics before an omission line |
 
 The generated [configuration catalog](../../../docs/config-catalog.md#hackdevcodedsh-tool-lsp) is the exhaustive source for every accepted field.
+
+### Diagnostics after an edit
+
+When `edit`, `write`, `apply_patch`, or a mutating `str_replace_editor` command succeeds, the tool's `tools/post-execute` listener asks `ctx.lsp.diagnostics` about each file the call left on disk (at most ten, sharing one `diagnosticsTimeoutMs` budget) and appends one text block to that call's result:
+
+```text
+Language server diagnostics after this change (error and above):
+src/use.ts:2:14 error typescript 2322: Type 'number' is not assignable to type 'string'.
+```
+
+Positions are one-based like the `lsp` tool's; paths are workspace-relative inside the session workspace. A clean file, a file no provider handles, a failed edit, a program (nested) call, and a cancelled call add nothing. A provider failure or an exhausted budget adds `Diagnostics for <path> are unavailable: <reason>` and leaves the edit successful. The listener delegates first, so a later listener can still block or replace the result, and it leaves a replaced value alone.
 
 ### Failures and recovery
 
@@ -61,7 +76,8 @@ This section explains the design decisions behind the tool and where the code re
 
 ### Design notes
 
-- **Consumer-only.** The tool runtime-injects only `tools`, `lsp`, and `systemPrompt`, imports no provider, and passes only `exec.signal` to the seam.
+- **Consumer-only.** The tool runtime-injects only `tools`, `lsp`, `systemPrompt`, and `workingDirectory`, imports no provider, and passes only `exec.signal` (plus the diagnostics budget, for the after-edit listener) to the seam.
+- **Diagnostics ride on the edit.** After-edit diagnostics are appended content on the edit tool's own result rather than a separate tool or a turn-level context message, so the model reads the error next to the change that caused it; `changedFiles` reads each edit tool's canonical value or arguments, and `formatDiagnostics` renders the block.
 - **Coordinate conversion.** `parseLspArgs` validates that `line` and `character` are positive integers and converts them to the seam's zero-based positions; rendered locations convert back to one-based form.
 - **Canonical result passthrough.** The tool returns the seam's closed union (`{ kind: 'locations', locations, resolvedWorkspaceUri }` or `{ kind: 'hover', hover }`) so native renderers can inspect every acquired location and zero-based range directly.
 - **Execution-world URI rendering.** `renderUri` resolves a `file:` URI against the provider's canonical workspace URI — workspace-relative inside it, URI-derived absolute outside it, verbatim when malformed or not `file:` — never applying host-platform path rules to the session cwd.
@@ -133,6 +149,8 @@ Prefix-stable while the visible tool definition and order are unchanged; registr
 #### What the model sees
 
 File-grouped `path:line:character` location lines or normalized hover text, capped first by `maxLocations` and then by `maxResultChars`; omission and truncation markers are included inside the complete character cap. These caps affect only Native/model presentation, not the canonical value. Empty results use distinct `No results.` / `No hover information.` lines.
+
+After a successful edit that leaves problems at or above `diagnosticsMinSeverity`, the edit tool's result gains one appended diagnostics block, at most `maxDiagnostics` entries plus an omission line.
 
 #### Token effect
 

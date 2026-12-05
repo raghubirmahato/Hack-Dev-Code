@@ -95,6 +95,17 @@
     - id: workspace
       name: '@hackdevcode/dsh-workspace'
 
+    # Language servers behind the preset `lsp` tool and its after-edit diagnostics: the seam, and one stdio
+    # provider per server detected on this machine (the process directory's node_modules/.bin, then PATH).
+    # Finding none registers no provider, so the tool answers that no server handles the file and edits get no
+    # diagnostics. A later patch layer can add `servers` entries; a configured server wins over a detected one.
+    - id: lsp
+      name: '@hackdevcode/dsh-lsp'
+    - id: lsp-stdio
+      name: '@hackdevcode/dsh-lsp-stdio'
+      config:
+        detect: true
+
     - id: session-reference
       name: '@hackdevcode/dsh-session-reference'
 

@@ -4,7 +4,9 @@
  * single-flights one server process per canonical workspace target, serves transient-open queries
  * through it, and replaces a selected transport that fails before or during the next read-only
  * query. Providers read sources through `ctx.fs` and launch servers through
- * `ctx.subprocess`, so both local and remote implementations share one host.
+ * `ctx.subprocess`, so both local and remote implementations share one host. With `detect` on, servers
+ * `dsh-lsp-detect` finds installed on this machine join the table wherever no configured server already claims
+ * their id or one of their extensions.
  *
  * Namespace plugin (named exports, no default export). Lifecycle is effect-scoped: disposal
  * unregisters from `ctx.lsp` and tears down every live server.
@@ -23,6 +25,7 @@ import type {
   LspQueryResult,
 } from '@hackdevcode/dsh-lsp'
 import { MAX_TIMER_DELAY_MS } from '@hackdevcode/dsh-timeout'
+import { detectLanguageServers, type DetectedLanguageServers } from '@hackdevcode/dsh-lsp-detect'
 import { abortable, abortError } from './abort.ts'
 import { canonicalizeWorkspace, readHostSource } from './host.ts'
 import type { HostSource, HostWorkspace } from './host.ts'
@@ -69,10 +72,18 @@ export interface LspLocalServerConfig {
   killGraceMs?: number
 }
 
-/** Plugin configuration: provider id → local language-server configuration. */
+/** Plugin configuration: provider id → local language-server configuration, plus optional detection. */
 export interface Config {
-  /** Non-empty table of stable provider ids to independent local server configurations. */
-  servers: Record<string, LspLocalServerConfig>
+  /**
+   * Table of stable provider ids to independent local server configurations. It must be non-empty unless
+   * `detect` is on; an entry here wins over a detected server with the same id or an overlapping extension.
+   */
+  servers?: Record<string, LspLocalServerConfig>
+  /**
+   * Also register the language servers `dsh-lsp-detect` finds installed, looking in the process working
+   * directory's `node_modules/.bin` and on `PATH` (default false). Finding none registers nothing.
+   */
+  detect?: boolean
 }
 
 /** One server config after schemastery fills every default. */
@@ -94,8 +105,30 @@ const LspLocalServerConfig: z<LspLocalServerConfig> = z.object({
 })
 
 export const Config: z<Config> = z.object({
-  servers: z.dict(LspLocalServerConfig).required(),
+  servers: z.dict(LspLocalServerConfig).default({}),
+  detect: z.boolean().default(false),
 })
+
+/**
+ * Add detected servers to the configured table. A detected server is skipped when a configured one has its id or
+ * maps any of its extensions, so configuration always wins and the seam sees no extension conflict.
+ * @param configured - the configured table (defaults filled).
+ * @param detected - the servers detection found.
+ * @returns the combined table, detected entries with their defaults filled.
+ */
+export function withDetectedServers(
+  configured: Record<string, LspLocalServerConfig>, detected: DetectedLanguageServers,
+): Record<string, LspLocalServerConfig> {
+  const claimed = new Set(Object.values(configured)
+    .flatMap(server => Object.keys(server.extensionToLanguage).map(ext => ext.toLowerCase())))
+  const combined = { ...configured }
+  for (const [id, server] of Object.entries(detected)) {
+    if (Object.hasOwn(configured, id)) continue
+    if (Object.keys(server.extensionToLanguage).some(ext => claimed.has(ext.toLowerCase()))) continue
+    combined[id] = LspLocalServerConfig(server)
+  }
+  return combined
+}
 
 /** Propagate teardown failures only after every sibling has settled. */
 function throwTeardownFailures(results: readonly PromiseSettledResult<void>[], message: string): void {
@@ -142,8 +175,19 @@ function messageOf(error: unknown): string {
  * @param config - the resolved plugin configuration (schemastery has filled every default).
  */
 export async function apply(ctx: Context, config: Config): Promise<void> {
-  const entries = Object.entries(config.servers)
-  if (entries.length === 0) throw new Error('lsp-stdio: servers must contain at least one server')
+  const configured = config.servers ?? {}
+  const servers = config.detect === true
+    ? withDetectedServers(configured, detectLanguageServers({ workspaceRoot: process.cwd() }))
+    : configured
+  const entries = Object.entries(servers)
+  if (entries.length === 0) {
+    if (config.detect !== true) throw new Error('lsp-stdio: servers must contain at least one server')
+    ctx.logger.info('lsp-stdio: no language servers configured or detected')
+    return
+  }
+  if (config.detect === true) {
+    ctx.logger.info('lsp-stdio: language servers %s', entries.map(([id, server]) => `${id} (${server.command})`).join(', '))
+  }
 
   const setupAbort = new AbortController()
   const stopSetupCancellation = ctx.on('internal/plugin', (fiber) => {

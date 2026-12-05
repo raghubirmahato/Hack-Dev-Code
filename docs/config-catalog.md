@@ -3093,13 +3093,21 @@ export interface Config {
 ## `@hackdevcode/dsh-lsp-stdio`
 
 - `inject`: `fs` · `lsp` · `subprocess`
-- `source`: [`packages/lsp/lsp-stdio/src/index.ts:71`](../packages/lsp/lsp-stdio/src/index.ts)
+- `source`: [`packages/lsp/lsp-stdio/src/index.ts:76`](../packages/lsp/lsp-stdio/src/index.ts)
 
 ```ts config-catalog
-/** Plugin configuration: provider id → local language-server configuration. */
+/** Plugin configuration: provider id → local language-server configuration, plus optional detection. */
 export interface Config {
-  /** Non-empty table of stable provider ids to independent local server configurations. */
-  servers: Record<string, LspLocalServerConfig>
+  /**
+   * Table of stable provider ids to independent local server configurations. It must be non-empty unless
+   * `detect` is on; an entry here wins over a detected server with the same id or an overlapping extension.
+   */
+  servers?: Record<string, LspLocalServerConfig>
+  /**
+   * Also register the language servers `dsh-lsp-detect` finds installed, looking in the process working
+   * directory's `node_modules/.bin` and on `PATH` (default false). Finding none registers nothing.
+   */
+  detect?: boolean
 }
 
 /** One configured local language server and its host bounds. */
@@ -5704,10 +5712,11 @@ export type CompletionDelivery = 'quiet' | 'wakeup'
 ## `@hackdevcode/dsh-tool-lsp`
 
 - `inject`: `tools` · `lsp` · `systemPrompt` · `workingDirectory`
-- `source`: [`packages/lsp/tool-lsp/src/index.ts:56`](../packages/lsp/tool-lsp/src/index.ts)
+- `refs`: [`LspDiagnosticSeverity`](../packages/lsp/lsp/src/index.ts)
+- `source`: [`packages/lsp/tool-lsp/src/index.ts:78`](../packages/lsp/tool-lsp/src/index.ts)
 
 ```ts config-catalog
-/** Plugin configuration: result caps and the timeout budget. */
+/** Plugin configuration: result caps, the timeout budget, and after-edit diagnostics. */
 export interface Config {
   /** Largest number of rendered locations before an omission marker (default 100). */
   maxLocations?: number
@@ -5715,6 +5724,14 @@ export interface Config {
   maxResultChars?: number
   /** Tool-call timeout budget in ms (default 60000). */
   timeoutMs?: number
+  /** Append the language server's diagnostics for the files an edit tool changed to its result (default true). */
+  diagnosticsAfterEdit?: boolean
+  /** Least serious severity appended after an edit (default `error`). */
+  diagnosticsMinSeverity?: LspDiagnosticSeverity
+  /** Budget in ms for reading diagnostics after one edit, including a cold server start (default 20000). */
+  diagnosticsTimeoutMs?: number
+  /** Largest number of diagnostics appended after one edit before an omission line (default 20). */
+  maxDiagnostics?: number
 }
 ```
 <!-- END GENERATED config-catalog:@hackdevcode/dsh-tool-lsp -->
@@ -6689,6 +6706,7 @@ Imported as libraries by other packages; a `cordis.yml` cannot load them.
 | `@hackdevcode/dsh-llm-deepseek` | — | [`packages/llm/llm-deepseek/src/index.ts`](../packages/llm/llm-deepseek/src/index.ts) |
 | `@hackdevcode/dsh-llm-mock-server` | — | [`packages/test-support/llm-mock-server/src/index.ts`](../packages/test-support/llm-mock-server/src/index.ts) |
 | `@hackdevcode/dsh-loader-smoke` | — | [`packages/test-support/loader-smoke/src/index.ts`](../packages/test-support/loader-smoke/src/index.ts) |
+| `@hackdevcode/dsh-lsp-detect` | — | [`packages/lsp/lsp-detect/src/index.ts`](../packages/lsp/lsp-detect/src/index.ts) |
 | `@hackdevcode/dsh-native-command` | — | [`packages/util/native-command/src/index.ts`](../packages/util/native-command/src/index.ts) |
 | `@hackdevcode/dsh-office-frame-forwarding-bundle` | — | [`packages/experimental/office-frame-forwarding-bundle/src/index.ts`](../packages/experimental/office-frame-forwarding-bundle/src/index.ts) |
 | `@hackdevcode/dsh-official-bundles` | — | [`packages/util/official-bundles/src/index.ts`](../packages/util/official-bundles/src/index.ts) |

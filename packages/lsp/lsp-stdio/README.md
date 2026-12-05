@@ -58,7 +58,17 @@ The `servers` record maps each stable provider id to one server command. The pro
 | `shutdownTimeoutMs` | `5000` | Graceful `shutdown`/`exit` budget before escalation |
 | `killGraceMs` | `2000` | Request-cancel and SIGTERM→SIGKILL escalation grace |
 
-`servers` must contain at least one entry with non-empty ids; timer budgets must be positive integers within Node's timer range, and byte caps must be positive. The generated [configuration catalog](../../../docs/config-catalog.md#hackdevcodedsh-lsp-stdio) is the exhaustive source for every accepted field.
+### Detected servers
+
+With `detect: true`, the provider also registers the servers [`dsh-lsp-detect`](../lsp-detect/README.md) finds installed: `typescript-language-server` (the process working directory's `node_modules/.bin` and its ancestors, then `PATH`), `pyright-langserver` or `basedpyright-langserver`, `gopls`, `rust-analyzer`, and `clangd` on `PATH`. A configured entry wins: a detected server is skipped when a configured one has its id or maps any of its extensions. Finding nothing registers no provider and logs that at info level instead of failing the load; the Web bundle mounts the provider this way.
+
+```yaml
+- name: '@hackdevcode/dsh-lsp-stdio'
+  config:
+    detect: true
+```
+
+Without `detect`, `servers` must contain at least one entry with non-empty ids; timer budgets must be positive integers within Node's timer range, and byte caps must be positive. The generated [configuration catalog](../../../docs/config-catalog.md#hackdevcodedsh-lsp-stdio) is the exhaustive source for every accepted field.
 
 ### What a query does
 

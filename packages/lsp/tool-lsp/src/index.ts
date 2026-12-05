@@ -3,8 +3,9 @@
  * (`goToDefinition`/`findReferences`/`goToImplementation`/`hover`); it converts one-based UTF-16
  * cursor coordinates to the seam's zero-based positions, requires the session workspace with no
  * fallback, caps and renders results, and attaches a configurable timeout budget for
- * `dsh-tool-call-timeout-policy` to enforce. It runtime-injects only `tools`, `lsp`, and `systemPrompt` and
- * imports no provider.
+ * `dsh-tool-call-timeout-policy` to enforce. Unless `diagnosticsAfterEdit` is off, it also appends the language
+ * server's diagnostics for the files a successful edit tool changed to that tool's result. It runtime-injects only
+ * `tools`, `lsp`, `systemPrompt`, and `workingDirectory` and imports no provider.
  *
  * Namespace plugin (named exports, no default export).
  * @module @hackdevcode/dsh-tool-lsp
@@ -27,6 +28,27 @@ import {
   parseLspArgs,
   presentLspCall,
 } from './render.ts'
+import {
+  DEFAULT_DIAGNOSTICS_TIMEOUT_MS,
+  DEFAULT_MAX_DIAGNOSTICS,
+  DIAGNOSTIC_SEVERITIES,
+  installDiagnosticsAfterEdit,
+} from './diagnostics.ts'
+import type { LspDiagnosticSeverity } from '@hackdevcode/dsh-lsp'
+
+export {
+  changedFiles,
+  collectDiagnostics,
+  DEFAULT_DIAGNOSTICS_TIMEOUT_MS,
+  DEFAULT_MAX_DIAGNOSTICS,
+  DIAGNOSTIC_SEVERITIES,
+  EDIT_TOOL_NAMES,
+  formatDiagnostics,
+  installDiagnosticsAfterEdit,
+  MAX_DIAGNOSTIC_FILES,
+  type DiagnosticsAfterEditOptions,
+  type FileDiagnostics,
+} from './diagnostics.ts'
 
 export {
   DEFAULT_MAX_LOCATIONS,
@@ -52,7 +74,7 @@ export const DEFAULT_LSP_TOOL_TIMEOUT_MS = 60_000
 export const LSP_PROMPT_TEXT =
   'Use search/read for ordinary navigation. Use lsp when textual matches are ambiguous or before a change requires precise definitions, implementations, or references. Positions are one-based line and character (UTF-16) at the cursor; an off-symbol position may return no results. findReferences always includes the declaration.'
 
-/** Plugin configuration: result caps and the timeout budget. */
+/** Plugin configuration: result caps, the timeout budget, and after-edit diagnostics. */
 export interface Config {
   /** Largest number of rendered locations before an omission marker (default 100). */
   maxLocations?: number
@@ -60,12 +82,24 @@ export interface Config {
   maxResultChars?: number
   /** Tool-call timeout budget in ms (default 60000). */
   timeoutMs?: number
+  /** Append the language server's diagnostics for the files an edit tool changed to its result (default true). */
+  diagnosticsAfterEdit?: boolean
+  /** Least serious severity appended after an edit (default `error`). */
+  diagnosticsMinSeverity?: LspDiagnosticSeverity
+  /** Budget in ms for reading diagnostics after one edit, including a cold server start (default 20000). */
+  diagnosticsTimeoutMs?: number
+  /** Largest number of diagnostics appended after one edit before an omission line (default 20). */
+  maxDiagnostics?: number
 }
 
 export const Config: z<Config> = z.object({
   maxLocations: z.number().default(DEFAULT_MAX_LOCATIONS),
   maxResultChars: z.number().default(DEFAULT_MAX_RESULT_CHARS),
   timeoutMs: z.number().max(MAX_TIMER_DELAY_MS).default(DEFAULT_LSP_TOOL_TIMEOUT_MS),
+  diagnosticsAfterEdit: z.boolean().default(true),
+  diagnosticsMinSeverity: z.union(DIAGNOSTIC_SEVERITIES.map(severity => z.const(severity))).default('error'),
+  diagnosticsTimeoutMs: z.number().max(MAX_TIMER_DELAY_MS).default(DEFAULT_DIAGNOSTICS_TIMEOUT_MS),
+  maxDiagnostics: z.number().default(DEFAULT_MAX_DIAGNOSTICS),
 })
 
 type ResolvedConfig = Required<Config>
@@ -90,7 +124,7 @@ const LSP_RANGE_OUTPUT_SCHEMA = {
 
 /**
  * Register the `lsp` tool and its system-prompt guidance.
- * @param ctx - the plugin context (must inject `tools`, `lsp`, `systemPrompt`).
+ * @param ctx - the plugin context (must inject `tools`, `lsp`, `systemPrompt`, `workingDirectory`).
  * @param config - the resolved plugin configuration.
  */
 export function apply(ctx: Context, config: Config): void {
@@ -98,6 +132,8 @@ export function apply(ctx: Context, config: Config): void {
   assertPositiveInteger('maxLocations', resolved.maxLocations)
   assertPositiveInteger('maxResultChars', resolved.maxResultChars)
   assertTimer('timeoutMs', resolved.timeoutMs)
+  assertTimer('diagnosticsTimeoutMs', resolved.diagnosticsTimeoutMs)
+  assertPositiveInteger('maxDiagnostics', resolved.maxDiagnostics)
 
   ctx.systemPrompt.section({
     name: 'tool:lsp',
@@ -229,6 +265,14 @@ export function apply(ctx: Context, config: Config): void {
     },
     presentCall: presentLspCall,
   }))
+
+  if (resolved.diagnosticsAfterEdit) {
+    installDiagnosticsAfterEdit(ctx, {
+      minSeverity: resolved.diagnosticsMinSeverity,
+      timeoutMs: resolved.diagnosticsTimeoutMs,
+      maxDiagnostics: resolved.maxDiagnostics,
+    })
+  }
 }
 
 /** Reject a non-positive-integer config value at load, so misconfiguration fails loud. */

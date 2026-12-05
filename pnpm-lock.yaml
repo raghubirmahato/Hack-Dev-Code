@@ -3625,6 +3625,12 @@ importers:
       '@hackdevcode/dsh-launch-environment':
         specifier: workspace:*
         version: link:../../util/launch-environment
+      '@hackdevcode/dsh-lsp':
+        specifier: workspace:*
+        version: link:../../lsp/lsp
+      '@hackdevcode/dsh-lsp-stdio':
+        specifier: workspace:*
+        version: link:../../lsp/lsp-stdio
       '@hackdevcode/dsh-mcp-account':
         specifier: workspace:*
         version: link:../../mcp/mcp-account
@@ -3718,6 +3724,9 @@ importers:
       '@hackdevcode/dsh-tool-jobs':
         specifier: workspace:*
         version: link:../../jobs/tool-jobs
+      '@hackdevcode/dsh-tool-lsp':
+        specifier: workspace:*
+        version: link:../../lsp/tool-lsp
       '@hackdevcode/dsh-tool-present':
         specifier: workspace:*
         version: link:../../deliverables/tool-present
@@ -16309,11 +16318,16 @@ importers:
         specifier: workspace:*
         version: link:../../llm/llm
 
+  packages/lsp/lsp-detect: {}
+
   packages/lsp/lsp-stdio:
     dependencies:
       '@hackdevcode/dsh-brand':
         specifier: workspace:*
         version: link:../../util/brand
+      '@hackdevcode/dsh-lsp-detect':
+        specifier: workspace:*
+        version: link:../lsp-detect
       '@hackdevcode/dsh-util-values':
         specifier: workspace:*
         version: link:../../util/values
