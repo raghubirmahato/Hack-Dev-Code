@@ -251,23 +251,15 @@ describe('mcp-manager', () => {
     expect(transportConfigs.at(-1)).toMatchObject({ command: 'echo', args: ['--fast'] })
   })
 
-  it('puts an on-demand server in a core tool group that agents load with load_tools', async () => {
+  it('passes on-demand tool loading to the managed instance', async () => {
     mockListTools.mockResolvedValue(listing('remote'))
     const { ctx, manager } = await mountWorld({
-      settingsDoc: { mcp: { servers: { lazy: stdioEntry({ toolLoading: 'on-demand' }), busy: stdioEntry() } } },
+      settingsDoc: { mcp: { servers: { lazy: stdioEntry({ toolLoading: 'on-demand' }) } } },
     })
     await waitForState(manager, 'lazy', 'connected')
-    await waitForState(manager, 'busy', 'connected')
 
-    // No per-server loader: the shared groups own loading, so a resumed session keeps what it loaded.
-    expect(ctx.tools.get('mcp__lazy__load_tools')).toBeUndefined()
-    expect(ctx.tools.groups.groupOf('mcp__lazy__remote')).toBe('mcp-lazy')
-    const agent = {}
-    expect(ctx.tools.groups.isLoaded(agent, 'mcp-lazy')).toBe(false)
-    expect(ctx.tools.groups.load(agent, 'mcp-lazy')).toBe(true)
-    expect(ctx.tools.groups.isLoaded(agent, 'mcp-lazy')).toBe(true)
-    // An eager server stays in no group.
-    expect(ctx.tools.groups.groupOf('mcp__busy__remote')).toBeUndefined()
+    expect(ctx.tools.get('mcp__lazy__load_tools')).toBeDefined()
+    expect(ctx.tools.get('mcp__lazy__remote')).toBeUndefined()
   })
 
   it('disable unmounts the instance and keeps the entry listed; re-enable remounts it', async () => {

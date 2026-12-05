@@ -638,12 +638,7 @@ export default class McpServerManager extends TypertRemoteService {
       ...entry.toolCallTimeoutMs === undefined ? {} : { toolCallTimeoutMs: entry.toolCallTimeoutMs },
       startupTimeoutMs: entry.startupTimeoutMs,
       ...entry.reconnect === undefined ? {} : { reconnect: entry.reconnect },
-      // An on-demand server joins the core tool groups as `mcp-<name>`, like the directory's servers: agents load it
-      // with the shared load_tools loader, and a resumed session keeps the groups it had loaded.
-      toolLoading: 'eager' as const,
-      ...entry.toolLoading === 'on-demand'
-        ? { toolGroup: { name: `mcp-${name}`, description: `${name} MCP server, from the MCP settings.` } }
-        : {},
+      toolLoading: entry.toolLoading,
     }
     const path = ['servers', name]
     if (entry.transport === 'stdio') {
