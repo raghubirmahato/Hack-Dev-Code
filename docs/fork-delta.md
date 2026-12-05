@@ -68,7 +68,7 @@ Keep these on every port. Each group lists the commits to read when a port confl
 | LSP | Providers can report a file's diagnostics, `tool-lsp` appends them to edit results, `lsp-stdio` can mount detected servers, and the Web bundle mounts LSP. | `6b21868d48`, `9b884cf2cf` |
 | Session store | A home can keep its Sessions in SQLite: `dsh-session-store-switch`, a `dshSessionStore()` boot accessor read by the `base`, `sdk-minimal` and `cua-mcp` persistence rows, and `hackdev sessions`. | `9dba0e1f8d` |
 | Workflow engine and Hack Dev Code worktrees | Workflow runs accept named host functions, called from scripts as `host(name, input)`; builder worktrees are created and merged by `dsh-hackdev-worktree` instead of by agents, and a swarm worker keeps its worktree, branch and conversation across rounds. | `05085f603e`, `075bd31409` |
-| Worktree tools | The worktree service records typed `worktree/created` and `worktree/entered` events; the Web profile template selects the worktree bundle, and the Forge bundle relies on it instead of inserting its own service. | M3.3 commit |
+| Worktree tools | The worktree service records typed `worktree/created` and `worktree/entered` events; the Web profile template selects the worktree bundle, and the Forge bundle relies on it instead of inserting its own service. | `09346dcdc6` |
 | Gates | `verify-empty-catch` no longer requires the removed `website/` folder. | `7eafed6203` |
 | Tests | Longer timeouts for git-heavy and process-spawning tests on slower Linux machines, and fixes for Windows-only failures. | `296e076211`, `ef9f038859`, `032b16524f` |
 
