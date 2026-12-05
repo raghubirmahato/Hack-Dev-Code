@@ -55,10 +55,13 @@ Keep these on every port. Each group lists the commits to read when a port confl
 | Web fetch | Can be configured to refuse private addresses. | `2cb4db09aa` |
 | UI | Violet accent, black dark mode, a new boot intro, no DeepSeek account sign-in, and Plugins and Automations moved into Settings. | `d7cf59a2ab`, `38d309bcfd`, `02779eb7ea` |
 | Skills | The session skill catalog shows each skill's `whenToUse` hint. Directory-installed skills record their commit in `skills-lock.json`. | `af2584bdf7`, `8bebb2095f` |
-| Vision bridge and LLM | Up to four images are described at once, and shown image handles survive a restart. | `70c87946da` |
+| Vision bridge and LLM | Up to four images are described at once, and shown image handles survive a restart. `compare_images` takes a resolution and stores a difference image. | `70c87946da`, `cc468d9071` |
 | Workflow runs and schedules | Finished workflow members open from the run panel. The desktop quit prompt counts every active scheduled task. | `62420543f0`, `29f444edd6` |
 | Auto review | Unloading moves Auto sessions to an asking preset instead of Full access. | `739312e491` |
 | Documents | `document_render` is offered from the first step, without the Office skill. | `7a21f1288b` |
+| MCP client | A server is probed in the background after the reconnect budget is spent. | `80567f5000` |
+| Tool timeouts | `timeout-policy` has a default deadline and a stop grace; the tool registry skips restoring the signal of a finished call. | `74de502737` |
+| Spill | The local spill store sweeps every day, not only at startup. | `051bdde257` |
 | Gates | `verify-empty-catch` no longer requires the removed `website/` folder. | `7eafed6203` |
 | Tests | Longer timeouts for git-heavy and process-spawning tests on slower Linux machines, and fixes for Windows-only failures. | `296e076211`, `ef9f038859`, `032b16524f` |
 
