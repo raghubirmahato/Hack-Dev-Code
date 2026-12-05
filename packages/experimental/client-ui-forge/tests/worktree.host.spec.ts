@@ -57,6 +57,16 @@ describe('forgeWorktree projection', () => {
     expect(state().created).toEqual({ ...created, from: 'main' })
   })
 
+  it('reads the typed creation event of the service like the record earlier services wrote', async () => {
+    const { session, state } = await folded()
+    const created = {
+      path: WORKTREE.path, branch: WORKTREE.branch, baseCommit: WORKTREE.baseCommit, repositoryRoot: WORKTREE.repositoryRoot,
+    }
+    appendPluginRecord(session, WORKTREE_RECORD, { action: 'request', from: 'main' })
+    session.append('worktree/created', created)
+    expect(state().created).toEqual({ ...created, from: 'main' })
+  })
+
   it('shows clients the created worktree in the Session summary while the Session works in it', async () => {
     const { ctx, session, state } = await folded()
     const published: unknown[] = []

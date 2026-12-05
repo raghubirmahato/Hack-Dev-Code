@@ -51,8 +51,8 @@ const stateSchema: z.ZodType<ForgeWorktreeState> = z.object({
  * The `forgeWorktree` unit. `request` and `cancel` records change the request
  * until the first `turn/start` or creation; the first creation of an open
  * request applies until the first `step/start`, read from the worktree
- * service's `plugin:worktree/created` record, or from the `created` record that
- * earlier panels wrote. Records outside those periods leave the state
+ * service's `worktree/created` event (or the `plugin:worktree/created` record
+ * earlier services wrote), or from the `created` record that earlier panels wrote. Records outside those periods leave the state
  * unchanged. The unit also follows the Session's working directory, so
  * clients, including the Session summary, see the created worktree only while
  * that directory is the worktree or lies below it. Restoration records retain
@@ -98,20 +98,25 @@ function apply(state: ForgeWorktreeState, event: SessionEvent): ForgeWorktreeSta
       return state.stepped ? state : { ...state, stepped: true }
     case 'workspace-root/change':
       return state.cwd === event.data.cwd ? state : { ...state, cwd: event.data.cwd }
+    case 'worktree/created':
+      return withCreated(state, event.data)
     // Every other event type, including plugin records, which sit outside SessionEventMap.
     default:
       return applyRecord(state, event)
   }
 }
 
+/** The service's record of the checkout it created, from its typed event or an earlier release's plugin record. */
+function withCreated(state: ForgeWorktreeState, data: unknown): ForgeWorktreeState {
+  const created = createdWorktreeSchema.safeParse(data)
+  return !created.success || state.created !== null || state.stepped || state.request === null
+    ? state
+    : { ...state, created: { ...created.data, from: state.request.from } }
+}
+
 function applyRecord(state: ForgeWorktreeState, event: SessionEvent): ForgeWorktreeState {
   const record = pluginRecordOf(event)
-  if (record?.type === CREATED_RECORD) {
-    const created = createdWorktreeSchema.safeParse(record.data)
-    return !created.success || state.created !== null || state.stepped || state.request === null
-      ? state
-      : { ...state, created: { ...created.data, from: state.request.from } }
-  }
+  if (record?.type === CREATED_RECORD) return withCreated(state, record.data)
   if (record?.type !== WORKTREE_RECORD) return state
   const parsed = recordSchema.safeParse(record.data)
   if (!parsed.success) return state
@@ -460,7 +465,7 @@ export class WorktreeCreations {
       signal.throwIfAborted()
       return created
     } finally {
-      // After the service's `plugin:worktree/created` record, so a follower never sees the creation end without its result.
+      // After the service's `worktree/created` event, so a follower never sees the creation end without its result.
       this.live.delete(session)
       this.changed(session)
     }

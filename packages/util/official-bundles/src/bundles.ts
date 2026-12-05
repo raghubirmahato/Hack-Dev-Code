@@ -15,6 +15,7 @@ export const PROFILE_TEMPLATES: Record<string, ProfileTemplate> = {
     bundles: [
       '@hackdevcode/dsh-base', '@hackdevcode/dsh-web-app', '@hackdevcode/dsh-cua-bundle',
       '@hackdevcode/dsh-experimental-plugin-market-bundle', '@hackdevcode/dsh-experimental-session-search',
+      '@hackdevcode/dsh-experimental-tool-worktree',
     ],
   },
   headless: {
@@ -43,6 +44,11 @@ export const INSTALLATION_OWNED_PROFILE_TUPLES: Readonly<Record<string, readonly
     [
       '@hackdevcode/dsh-base', '@hackdevcode/dsh-web-app', '@hackdevcode/dsh-cua-bundle',
       '@hackdevcode/dsh-experimental-plugin-market-bundle',
+    ],
+    // Web profiles from before agents could create git worktrees by default.
+    [
+      '@hackdevcode/dsh-base', '@hackdevcode/dsh-web-app', '@hackdevcode/dsh-cua-bundle',
+      '@hackdevcode/dsh-experimental-plugin-market-bundle', '@hackdevcode/dsh-experimental-session-search',
     ],
   ],
 }
@@ -83,7 +89,6 @@ export const OPTIONAL_BUNDLES: readonly string[] = [
   '@hackdevcode/dsh-experimental-auto-review',
   '@hackdevcode/dsh-experimental-inspector-profile',
   '@hackdevcode/dsh-experimental-liveshare',
-  '@hackdevcode/dsh-experimental-tool-worktree',
   '@hackdevcode/dsh-experimental-forge-bundle',
   '@hackdevcode/dsh-deepseek-chat-import',
   '@hackdevcode/dsh-client-ui-connectors',

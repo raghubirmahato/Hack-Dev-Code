@@ -49,6 +49,7 @@ describe('Shipped profile templates', () => {
         bundles: [
           '@hackdevcode/dsh-base', '@hackdevcode/dsh-web-app', '@hackdevcode/dsh-cua-bundle',
           '@hackdevcode/dsh-experimental-plugin-market-bundle', '@hackdevcode/dsh-experimental-session-search',
+          '@hackdevcode/dsh-experimental-tool-worktree',
         ],
       },
       headless: { bundles: ['@hackdevcode/dsh-base', '@hackdevcode/dsh-headless'] },

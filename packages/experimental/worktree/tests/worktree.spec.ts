@@ -41,9 +41,9 @@ describe('creating and entering retained worktrees', () => {
     expect(result).toEqual({ path: join(root, '.agents/worktrees/topic'), branch: 'topic', baseCommit, repositoryRoot: root })
     expect(ctx.workingDirectory.get(agent.session)).toBe(result.path)
     const events = agent.session.snapshotEvents()
-    const created = events.findIndex(event => pluginRecordOf(event)?.type === 'plugin:worktree/created')
+    const created = events.findIndex(event => event.type === 'worktree/created')
     expect(created).toBeGreaterThan(events.findIndex(event => event.type === 'workspace-root/change'))
-    expect(pluginRecordOf(events[created]!)?.data).toEqual(result)
+    expect(events[created]!.data).toEqual(result)
     expect(await git(result.path, 'symbolic-ref', '--short', 'HEAD')).toBe('topic')
     expect(await contents(join(result.path, 'tracked.txt'))).toBe('initial\n')
     expect(await git(root, 'show', ':tracked.txt')).toBe('staged')
@@ -102,10 +102,10 @@ describe('creating and entering retained worktrees', () => {
     expect(entered).toEqual({ path, branch: 'other', repositoryRoot: root })
     expect(ctx.workingDirectory.get(agent.session)).toBe(path)
     const events = agent.session.snapshotEvents()
-    const record = events.findIndex(event => pluginRecordOf(event)?.type === 'plugin:worktree/entered')
+    const record = events.findIndex(event => event.type === 'worktree/entered')
     expect(record).toBeGreaterThan(events.findIndex(event => event.type === 'workspace-root/change'))
-    expect(pluginRecordOf(events[record]!)?.data).toEqual(entered)
-    expect(events.some(event => pluginRecordOf(event)?.type === 'plugin:worktree/created')).toBe(false)
+    expect(events[record]!.data).toEqual(entered)
+    expect(events.some(event => event.type === 'worktree/created')).toBe(false)
     expect(await git(root, 'worktree', 'list', '--porcelain')).toBe(before)
     expect(await contents(join(path, 'local.txt'))).toBe('kept\n')
 
@@ -130,7 +130,7 @@ describe('creating and entering retained worktrees', () => {
     await ctx.worktrees.enter(other, { name: 'topic' })
     await ctx.worktrees.exit(other)
     await ctx.worktrees.enter(other, { name: 'topic' })
-    expect(other.session.snapshotEvents().filter(event => pluginRecordOf(event)?.type === 'plugin:worktree/entered')).toHaveLength(2)
+    expect(other.session.snapshotEvents().filter(event => event.type === 'worktree/entered')).toHaveLength(2)
     await expect(ctx.worktrees.exit(other)).resolves.toEqual(entered)
     expect(ctx.workingDirectory.get(other.session)).toBe(root)
   })
@@ -180,7 +180,7 @@ describe('creating and entering retained worktrees', () => {
       })
     }
     expect(ctx.workingDirectory.get(agent.session)).toBe(root)
-    expect(agent.session.snapshotEvents().some(event => event.type === 'workspace-root/change' || pluginRecordOf(event) !== undefined)).toBe(false)
+    expect(agent.session.snapshotEvents().some(event => event.type === 'workspace-root/change' || event.type.startsWith('worktree/') || pluginRecordOf(event) !== undefined)).toBe(false)
   })
 
   it('rejects an entry cancelled before it starts, and every entry after service disposal, without changing the directory', async () => {

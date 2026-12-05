@@ -86,6 +86,8 @@ export const KNOWN_SESSION_EVENT_TYPES: ReadonlySet<string> = new Set([
   'working-directory/change',
   'workspace-root/change',
   'workspace/changes',
+  'worktree/created',
+  'worktree/entered',
 ])
 
 /** Event types whose model-visible effects require an explicit pure interpreter. */

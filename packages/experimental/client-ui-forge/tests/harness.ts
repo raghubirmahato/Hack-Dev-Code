@@ -582,6 +582,7 @@ export async function runtime(cwd: string, options: BenchOptions = {}): Promise<
       if (target !== session) return
       if (record?.type === WORKTREE_RECORD) records.push(record.data)
       if (record?.type === CREATED_RECORD) created.push(record.data)
+      if (event.type === 'worktree/created') created.push(event.data)
     })
     const agent = testAgent(ctx, session)
     await ctx.agents.register(agent)

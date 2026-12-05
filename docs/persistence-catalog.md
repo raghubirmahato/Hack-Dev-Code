@@ -1322,3 +1322,27 @@ Source: [`packages/deliverables/workspace-changes/src/types.ts:142`](../packages
 ```
 
 Source: [`packages/session/working-directory/src/index.ts:67`](../packages/session/working-directory/src/index.ts)
+
+### `worktree/*`
+
+<a id="worktreecreated--log-only"></a>
+
+#### `worktree/created` — log-only
+
+```ts persistence-catalog
+/** A checkout the worktree service created for the Session, which entered it in the same operation. */
+'worktree/created': CreatedWorktree
+```
+
+Source: [`packages/experimental/worktree/src/projection.ts:34`](../packages/experimental/worktree/src/projection.ts)
+
+<a id="worktreeentered--log-only"></a>
+
+#### `worktree/entered` — log-only
+
+```ts persistence-catalog
+/** An existing checkout the Session entered, and the checkout it entered from. */
+'worktree/entered': EnteredWorktree
+```
+
+Source: [`packages/experimental/worktree/src/projection.ts:36`](../packages/experimental/worktree/src/projection.ts)

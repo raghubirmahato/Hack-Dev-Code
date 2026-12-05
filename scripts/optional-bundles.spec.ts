@@ -36,7 +36,6 @@ function bundle(name: string): { dir: string; patches: ReturnType<typeof loadOve
 const STANDALONE_PROFILE_BUNDLES: readonly string[] = ['@hackdevcode/dsh-cua-mcp']
 
 const lightweight = [
-  '@hackdevcode/dsh-experimental-session-search',
   '@hackdevcode/dsh-experimental-ralph-bundle',
   '@hackdevcode/dsh-experimental-terminal-bundle',
   '@hackdevcode/dsh-experimental-badge-skill-bundle',
@@ -161,10 +160,10 @@ describe('optional bundles', () => {
     }
   })
 
-  it('retains the standalone worktree bundle for explicit profiles', () => {
+  it('selects the worktree bundle in the Web template, which mounts the service and tool once', () => {
     const name = '@hackdevcode/dsh-experimental-tool-worktree'
-    expect(OPTIONAL_BUNDLES).toContain(name)
-    for (const template of Object.values(PROFILE_TEMPLATES)) expect(template.bundles).not.toContain(name)
+    expect(OPTIONAL_BUNDLES).not.toContain(name)
+    expect(PROFILE_TEMPLATES.web?.bundles).toContain(name)
     const rows = composeEntries([...shipped, bundle(name).patches])
     for (const moduleName of [name, '@hackdevcode/dsh-experimental-worktree']) {
       expect(composeEntries(shipped).some(row => row.name === moduleName)).toBe(false)
@@ -172,11 +171,12 @@ describe('optional bundles', () => {
     }
   })
 
-  it('offers the forge panel and model worktree tool together over one worktree service', () => {
+  it('offers the forge panel over the one worktree service and tool of the worktree bundle', () => {
     const name = '@hackdevcode/dsh-experimental-forge-bundle'
     expect(OPTIONAL_BUNDLES).toContain(name)
     for (const template of Object.values(PROFILE_TEMPLATES)) expect(template.bundles).not.toContain(name)
-    const rows = flattenRows(composeEntries([...shipped, bundle(name).patches]))
+    const withWorktree = [...shipped, bundle('@hackdevcode/dsh-experimental-tool-worktree').patches]
+    const rows = flattenRows(composeEntries([...withWorktree, bundle(name).patches]))
     for (const moduleName of [
       '@hackdevcode/dsh-experimental-forge',
       '@hackdevcode/dsh-experimental-forge-github',
@@ -188,14 +188,14 @@ describe('optional bundles', () => {
       expect(flattenRows(composeEntries(shipped)).some(row => row.name === moduleName)).toBe(false)
       expect(rows.filter(row => row.name === moduleName && row.disabled !== true)).toHaveLength(1)
     }
-    expect(composeEntries([...shipped, bundle(name).patches]).some(row => row.name === 'cordis:group' && row.id === 'optional-forge-panel')).toBe(false)
+    expect(composeEntries([...withWorktree, bundle(name).patches]).some(row => row.name === 'cordis:group' && row.id === 'optional-forge-panel')).toBe(false)
     expect(rows.filter(row => row.name === '@hackdevcode/dsh-experimental-worktree')).toHaveLength(1)
   })
 
   it('keeps the existing tool and panel row overrides addressable in the unified bundle', () => {
     const config = { directory: '.agents/custom-worktrees' }
     const warnings: string[] = []
-    const composed = composeEntries([...shipped, bundle('@hackdevcode/dsh-experimental-forge-bundle').patches, [
+    const composed = composeEntries([...shipped, bundle('@hackdevcode/dsh-experimental-tool-worktree').patches, bundle('@hackdevcode/dsh-experimental-forge-bundle').patches, [
       { id: 'worktree', config },
       { id: 'tool-worktree', disabled: true },
       { id: 'forge-panel', disabled: true },
@@ -206,7 +206,7 @@ describe('optional bundles', () => {
     expect(composed.find(row => row.id === 'forge-panel')?.disabled).toBe(true)
   })
 
-  it('ships all five lightweight bundles without selecting them in a default template', () => {
+  it('ships the lightweight bundles without selecting them in a default template', () => {
     const defaults = Object.values(PROFILE_TEMPLATES).flatMap(template => template.bundles)
     for (const name of lightweight) {
       expect(OPTIONAL_BUNDLES).toContain(name)
@@ -231,7 +231,9 @@ describe('optional bundles', () => {
   })
 
   it('contributes global tools from Host rows with independently isolated services', () => {
-    const composed = composeEntries([...shipped, ...lightweight.map(name => bundle(name).patches)])
+    // The search bundle is in the Web template now, not a lightweight optional one; it still composes the same way.
+    const selected = ['@hackdevcode/dsh-experimental-session-search', ...lightweight]
+    const composed = composeEntries([...shipped, ...selected.map(name => bundle(name).patches)])
     const names = flattenRows(composed).map(row => row.name)
     for (const name of [
       '@hackdevcode/dsh-tool-session-query',
@@ -242,7 +244,7 @@ describe('optional bundles', () => {
     const search = composed.find(row => row.id === 'optional-session-search')
     expect(search?.isolate).toEqual({ sessionQuery: true })
     expect(search?.config).toEqual([
-      { id: 'optional-session-query-sqlite', name: '@hackdevcode/dsh-session-query-sqlite', config: { path: ':memory:', openAt: 'first-search' } },
+      { id: 'optional-session-query-sqlite', name: '@hackdevcode/dsh-session-query-sqlite', config: { path: { __jsExpr: "dshHomePath('session-index.sqlite')" }, openAt: 'first-search' } },
       { id: 'optional-tool-session-query', name: '@hackdevcode/dsh-tool-session-query' },
     ])
     expect(composed.find(row => row.id === 'session-query-sqlite')?.config).toEqual({ path: ':memory:', openAt: 'never' })

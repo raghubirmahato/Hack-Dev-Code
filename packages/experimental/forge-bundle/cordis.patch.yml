@@ -1,8 +1,6 @@
+# The worktree service and the model's worktree tool come from the worktree bundle, which every shipped Web
+# profile selects; inserting them here too would mount a second worktree service.
 - insert:
-    - id: worktree
-      name: '@hackdevcode/dsh-experimental-worktree'
-    - id: tool-worktree
-      name: '@hackdevcode/dsh-experimental-tool-worktree'
     - id: forge
       name: '@hackdevcode/dsh-experimental-forge'
     - id: forge-github
