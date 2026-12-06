@@ -78,6 +78,16 @@ declare module '@hackdevcode/cordis' {
      */
     'llm/stream'(this: LlmRuntime, options: GenerateOptions, next: () => AsyncIterable<StreamChunk>): AsyncIterable<StreamChunk>
 
+    /**
+     * Transform the exact request an adapter is about to receive, after every projection (files, images, tool
+     * updates). Return `next()` unchanged, or a changed copy: the request may be deep-frozen and is never edited in
+     * place, and the session log keeps the original. Use it for what must not leave the Host, such as secrets; a
+     * listener that changes text should change it the same way every time, so the provider's prompt cache still hits.
+     * @param options - the projected request for `options.provider`.
+     * @mode waterfall
+     */
+    'llm/outbound'(this: LlmRuntime, options: GenerateOptions, next: () => GenerateOptions): GenerateOptions
+
   }
 }
 
@@ -1222,7 +1232,9 @@ export class LlmRuntime extends TypertRemoteService {
         }
         if (Object.isFrozen(resolvedOptions)) deepFreeze(projectedOptions)
       }
-      const stream = dispatch(this.forAdapter(projectedOptions, adapter))
+      // The last word on what leaves the Host: listeners may return a changed copy (redaction), never edit the request.
+      const outbound = this.ctx.waterfall(this, 'llm/outbound', projectedOptions, () => projectedOptions)
+      const stream = dispatch(this.forAdapter(outbound, adapter))
       iterator = stream[Symbol.asyncIterator]()
     } catch (error: unknown) {
       yield adapterFailureChunk(error, options.signal)

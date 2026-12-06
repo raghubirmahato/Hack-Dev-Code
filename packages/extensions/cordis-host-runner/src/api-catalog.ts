@@ -6537,6 +6537,14 @@ export const EVENT_API: readonly EventApiEntry[] = [
     parameters: [{ name: 'provider', description: 'route whose model catalog changed.' }],
   },
   {
+    name: 'llm/outbound',
+    mode: 'waterfall',
+    signature: '\'llm/outbound\'(this: LlmRuntime, options: GenerateOptions, next: () => GenerateOptions): GenerateOptions',
+    summary: 'Transform the exact request an adapter is about to receive, after every projection (files, images, tool updates).',
+    description: 'Transform the exact request an adapter is about to receive, after every projection (files, images, tool updates). Return `next()` unchanged, or a changed copy: the request may be deep-frozen and is never edited in place, and the session log keeps the original. Use it for what must not leave the Host, such as secrets; a listener that changes text should change it the same way every time, so the provider\'s prompt cache still hits.',
+    parameters: [{ name: 'options', description: 'the projected request for `options.provider`.' }],
+  },
+  {
     name: 'llm/stream',
     mode: 'waterfall',
     signature: '\'llm/stream\'(this: LlmRuntime, options: GenerateOptions, next: () => AsyncIterable<StreamChunk>): AsyncIterable<StreamChunk>',

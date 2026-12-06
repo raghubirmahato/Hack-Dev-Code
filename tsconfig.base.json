@@ -647,6 +647,7 @@
       "@hackdevcode/dsh-scope": ["./packages/core/scope/src"],
       "@hackdevcode/dsh-sdk-app": ["./packages/bundle/sdk-app/src"],
       "@hackdevcode/dsh-sdk-minimal": ["./packages/bundle/sdk-minimal/src"],
+      "@hackdevcode/dsh-secret-redaction": ["./packages/guard/secret-redaction/src"],
       "@hackdevcode/dsh-session": ["./packages/core/session/src"],
       "@hackdevcode/dsh-session-checkpoint-policy": ["./packages/session/session-checkpoint-policy/src"],
       "@hackdevcode/dsh-session-format": ["./packages/session/session-format/src"],

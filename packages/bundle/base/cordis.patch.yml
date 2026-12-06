@@ -528,6 +528,12 @@
     - id: tool-goal
       name: '@hackdevcode/dsh-tool-goal'
 
+    # Secrets (API keys, tokens, private keys, secret-named environment values)
+    # are replaced with stable placeholders in requests to cloud model
+    # providers and in telemetry; tools get the real values back.
+    - id: secret-redaction
+      name: '@hackdevcode/dsh-secret-redaction'
+
     # Consecutive-repeat reminders on the tool chain.
     - id: repeat-tool-reminder
       name: '@hackdevcode/dsh-repeat-tool-reminder'

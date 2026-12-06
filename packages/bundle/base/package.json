@@ -85,6 +85,7 @@
     "@hackdevcode/dsh-ptc-runtime-node": "workspace:*",
     "@hackdevcode/dsh-pwsh-sandbox": "workspace:*",
     "@hackdevcode/dsh-repeat-tool-reminder": "workspace:*",
+    "@hackdevcode/dsh-secret-redaction": "workspace:*",
     "@hackdevcode/dsh-sandbox-local": "workspace:*",
     "@hackdevcode/dsh-sandbox-policy": "workspace:*",
     "@hackdevcode/dsh-session": "workspace:*",

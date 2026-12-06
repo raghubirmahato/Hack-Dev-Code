@@ -1,0 +1,175 @@
+/**
+ * Host-side secret redaction. Before a request leaves for a cloud model provider, every secret in it (API keys, tokens,
+ * private keys, and the values of secret-named environment variables) is replaced with a stable placeholder such as
+ * `[secret:github-token:1a2b3c4d]`; the session log keeps the original. A tool call whose arguments carry a placeholder
+ * gets the real value back before it runs, since tools run on the Host. Telemetry records are redacted the same way.
+ * Providers named in `localProviders` receive requests unchanged.
+ * @module @hackdevcode/dsh-secret-redaction
+ */
+
+import { createHash } from 'node:crypto'
+import type { Context } from '@hackdevcode/cordis'
+import z from '@hackdevcode/schemastery'
+import type { GenerateOptions } from '@hackdevcode/dsh-llm'
+import type { PreToolDecision } from '@hackdevcode/dsh-tools'
+import type { JsonValue } from '@hackdevcode/dsh-util-values'
+import type {} from '@hackdevcode/dsh-session-telemetry'
+
+export const name = 'secret-redaction'
+export const inject = ['llm', 'tools']
+
+/** Redaction options. */
+export interface Config {
+  /** Providers on this machine (such as a local Ollama provider id) whose requests are sent unredacted. */
+  localProviders?: string[]
+  /**
+   * Environment variable name patterns (`*` wildcards) whose values are secrets wherever they appear. Defaults to
+   * `*_API_KEY`, `*_TOKEN`, `*_SECRET`, `*_PASSWORD`; values shorter than 12 characters are ignored.
+   */
+  envNames?: string[]
+  /** Fill placeholders in tool call arguments back in before the tool runs. Defaults to true. */
+  fillToolArguments?: boolean
+}
+
+export const Config: z<Config> = z.object({
+  localProviders: z.array(z.string()).default([]),
+  envNames: z.array(z.string()).default(['*_API_KEY', '*_TOKEN', '*_SECRET', '*_PASSWORD']),
+  fillToolArguments: z.boolean().default(true),
+})
+
+/** Recognised secret shapes, each with the label its placeholders use. */
+const PATTERNS: readonly { readonly label: string; readonly pattern: RegExp }[] = [
+  { label: 'private-key', pattern: /-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z ]*PRIVATE KEY-----/gu },
+  { label: 'api-key', pattern: /\bsk-(?:ant-|proj-)?[A-Za-z0-9_-]{20,}/gu },
+  { label: 'github-token', pattern: /\b(?:gh[pousr]_[A-Za-z0-9]{36,}|github_pat_[A-Za-z0-9_]{22,})/gu },
+  { label: 'gitlab-token', pattern: /\bglpat-[A-Za-z0-9_-]{20,}/gu },
+  { label: 'aws-access-key', pattern: /\b(?:AKIA|ASIA)[0-9A-Z]{16}\b/gu },
+  { label: 'slack-token', pattern: /\bxox[abprs]-[A-Za-z0-9-]{10,}/gu },
+  { label: 'google-api-key', pattern: /\bAIza[0-9A-Za-z_-]{35}/gu },
+]
+
+const PLACEHOLDER = /\[secret:[a-z-]+:[0-9a-f]{8}\]/gu
+
+/** Escape a literal for use in a RegExp. */
+function literal(text: string): string {
+  return text.replace(/[|\\{}()[\]^$+*?.]/gu, String.raw`\$&`)
+}
+
+/** Replaces secrets with placeholders and remembers each, so a placeholder can be filled back in. */
+export class SecretRedactor {
+  private readonly known = new Map<string, string>()
+  private readonly literals: { label: string; value: string }[] = []
+
+  /**
+   * @param secrets - exact secret values to redact wherever they appear, with their labels.
+   */
+  constructor(secrets: readonly { readonly label: string; readonly value: string }[] = []) {
+    // Longer values first, so one secret containing another is replaced whole.
+    this.literals = [...secrets].sort((a, b) => b.value.length - a.value.length)
+  }
+
+  /** The placeholder of one secret: its label and the start of its SHA-256, the same every time. */
+  private placeholder(label: string, value: string): string {
+    const token = `[secret:${label}:${createHash('sha256').update(value).digest('hex').slice(0, 8)}]`
+    this.known.set(token, value)
+    return token
+  }
+
+  /**
+   * Replace every secret in a text.
+   * @param text - any text.
+   * @returns the text with placeholders, or the same string when it holds no secret.
+   */
+  redactText(text: string): string {
+    let result = text
+    for (const { label, value } of this.literals) {
+      if (result.includes(value)) result = result.replace(new RegExp(literal(value), 'gu'), () => this.placeholder(label, value))
+    }
+    for (const { label, pattern } of PATTERNS) result = result.replace(pattern, match => this.placeholder(label, match))
+    return result
+  }
+
+  /**
+   * Replace every secret in the strings of a JSON-like value, copying only what changes.
+   * @param value - the value.
+   * @returns the same value when nothing changed, otherwise a redacted copy.
+   */
+  redact<T>(value: T): T {
+    if (typeof value === 'string') return this.redactText(value) as T
+    if (Array.isArray(value)) {
+      const items: unknown[] = value.map(item => this.redact<unknown>(item))
+      return items.some((item, index) => item !== value[index]) ? items as T : value
+    }
+    if (value !== null && typeof value === 'object' && Object.getPrototypeOf(value) === Object.prototype) {
+      const entries = Object.entries(value).map(([key, item]) => [key, this.redact(item)] as const)
+      const record = value as Record<string, unknown>
+      return entries.some(([key, item]) => item !== record[key]) ? Object.fromEntries(entries) as T : value
+    }
+    return value
+  }
+
+  /**
+   * Put the real values back for every placeholder this redactor made.
+   * @param value - a JSON value, such as tool call arguments.
+   * @returns the same value when it holds no known placeholder, otherwise a filled copy.
+   */
+  fill(value: JsonValue): JsonValue {
+    if (typeof value === 'string') {
+      return value.includes('[secret:') ? value.replace(PLACEHOLDER, token => this.known.get(token) ?? token) : value
+    }
+    if (Array.isArray(value)) {
+      const items = value.map(item => this.fill(item))
+      return items.some((item, index) => item !== value[index]) ? items : value
+    }
+    if (value !== null && typeof value === 'object') {
+      const entries = Object.entries(value).map(([key, item]) => [key, this.fill(item)] as const)
+      return entries.some(([key, item]) => item !== value[key]) ? Object.fromEntries(entries) : value
+    }
+    return value
+  }
+}
+
+/**
+ * The values of environment variables whose names match the patterns, as labelled secrets.
+ * @param env - the environment.
+ * @param names - name patterns with `*` wildcards.
+ * @returns each matching value of at least 12 characters, labelled by its variable name.
+ */
+export function environmentSecrets(env: NodeJS.ProcessEnv, names: readonly string[]): { label: string; value: string }[] {
+  const patterns = names.map(pattern => new RegExp(`^${pattern.split('*').map(literal).join('.*')}$`, 'u'))
+  return Object.entries(env).flatMap(([key, value]) =>
+    value !== undefined && value.length >= 12 && patterns.some(pattern => pattern.test(key))
+      ? [{ label: key.toLowerCase().replaceAll('_', '-'), value }] : [])
+}
+
+/**
+ * Redact outbound model requests and telemetry, and fill tool arguments back in.
+ * @param ctx - plugin context.
+ * @param config - redaction options.
+ */
+export function apply(ctx: Context, config: Config): void {
+  const redactor = new SecretRedactor(environmentSecrets(process.env, config.envNames ?? []))
+  const local = new Set(config.localProviders ?? [])
+
+  ctx.on('llm/outbound', (_options, next): GenerateOptions => {
+    const outbound = next()
+    if (local.has(outbound.provider)) return outbound
+    const messages = redactor.redact(outbound.messages)
+    const system = outbound.system === undefined ? undefined : redactor.redact(outbound.system)
+    if (messages === outbound.messages && system === outbound.system) return outbound
+    return { ...outbound, messages, ...system === undefined ? {} : { system } }
+  })
+
+  if (config.fillToolArguments !== false) {
+    ctx.on('tools/pre-execute', async (exec, next): Promise<PreToolDecision> => {
+      const decision = await next()
+      if (decision.kind !== 'allow' && decision.kind !== 'ask') return decision
+      const base = (decision.updatedArguments ?? exec.arguments) as JsonValue
+      const filled = redactor.fill(base)
+      if (filled === base || typeof filled !== 'object' || filled === null || Array.isArray(filled)) return decision
+      return { ...decision, updatedArguments: filled }
+    })
+  }
+
+  ctx.on('session-telemetry/record', (_record, next) => redactor.redact(next()))
+}

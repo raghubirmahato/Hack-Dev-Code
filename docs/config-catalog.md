@@ -4247,6 +4247,30 @@ export interface RuntimeProcessEvents {
 ```
 <!-- END GENERATED config-catalog:@hackdevcode/dsh-sdk-jsonrpc-server -->
 
+<!-- BEGIN GENERATED config-catalog:@hackdevcode/dsh-secret-redaction -->
+<a id="hackdevcodedsh-secret-redaction"></a>
+
+## `@hackdevcode/dsh-secret-redaction`
+
+- `inject`: `llm` · `tools`
+- `source`: [`packages/guard/secret-redaction/src/index.ts:22`](../packages/guard/secret-redaction/src/index.ts)
+
+```ts config-catalog
+/** Redaction options. */
+export interface Config {
+  /** Providers on this machine (such as a local Ollama provider id) whose requests are sent unredacted. */
+  localProviders?: string[]
+  /**
+   * Environment variable name patterns (`*` wildcards) whose values are secrets wherever they appear. Defaults to
+   * `*_API_KEY`, `*_TOKEN`, `*_SECRET`, `*_PASSWORD`; values shorter than 12 characters are ignored.
+   */
+  envNames?: string[]
+  /** Fill placeholders in tool call arguments back in before the tool runs. Defaults to true. */
+  fillToolArguments?: boolean
+}
+```
+<!-- END GENERATED config-catalog:@hackdevcode/dsh-secret-redaction -->
+
 <!-- BEGIN GENERATED config-catalog:@hackdevcode/dsh-session-log-deepseek -->
 <a id="hackdevcodedsh-session-log-deepseek"></a>
 

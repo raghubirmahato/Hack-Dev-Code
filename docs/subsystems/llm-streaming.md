@@ -1347,6 +1347,26 @@ A provider's advertised models or display metadata changed; consumers reload `li
 
 Source: [`packages/llm/llm/src/types.ts`](../../packages/llm/llm/src/types.ts)
 
+<a id="llmoutbound--waterfall"></a>
+
+#### `llm/outbound` — waterfall
+
+Transform the exact request an adapter is about to receive, after every projection (files, images, tool updates). Return `next()` unchanged, or a changed copy: the request may be deep-frozen and is never edited in place, and the session log keeps the original. Use it for what must not leave the Host, such as secrets; a listener that changes text should change it the same way every time, so the provider's prompt cache still hits.
+
+```ts cordis-catalog
+/**
+ * Transform the exact request an adapter is about to receive, after every projection (files, images, tool
+ * updates). Return `next()` unchanged, or a changed copy: the request may be deep-frozen and is never edited in
+ * place, and the session log keeps the original. Use it for what must not leave the Host, such as secrets; a
+ * listener that changes text should change it the same way every time, so the provider's prompt cache still hits.
+ * @param options - the projected request for `options.provider`.
+ * @mode waterfall
+ */
+'llm/outbound'(this: LlmRuntime, options: GenerateOptions, next: () => GenerateOptions): GenerateOptions
+```
+
+Source: [`packages/llm/llm/src/index.ts`](../../packages/llm/llm/src/index.ts)
+
 <a id="llmstream--waterfall"></a>
 
 #### `llm/stream` — waterfall

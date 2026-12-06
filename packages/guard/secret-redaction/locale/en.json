@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Secret redaction",
+    "description": "Keep API keys and private keys out of cloud model requests and telemetry."
+  }
+}
