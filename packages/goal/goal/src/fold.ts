@@ -100,9 +100,13 @@ function decodeSnapshot(value: unknown): GoalSnapshot {
     throw new Error('goal change goal.phase is invalid')
   }
   const phase = value['phase'] as GoalPhase
-  const expectedKeys = phase === 'blocked'
-    ? 'blockedReason,id,maxGoalRounds,objective,phase,revision'
-    : 'id,maxGoalRounds,objective,phase,revision'
+  const autoResume = value['autoResume']
+  if (autoResume !== undefined && autoResume !== 'on-boot') throw new Error('goal change goal.autoResume must be on-boot when present')
+  const expectedKeys = [
+    ...autoResume === undefined ? [] : ['autoResume'],
+    ...phase === 'blocked' ? ['blockedReason'] : [],
+    'id', 'maxGoalRounds', 'objective', 'phase', 'revision',
+  ].join(',')
   if (Object.keys(value).sort().join(',') !== expectedKeys) {
     throw new Error(`goal change goal for phase ${phase} must have exactly ${expectedKeys} fields`)
   }
@@ -113,6 +117,7 @@ function decodeSnapshot(value: unknown): GoalSnapshot {
     phase,
     maxGoalRounds: positiveInteger(value['maxGoalRounds'], 'goal.maxGoalRounds'),
     ...phase === 'blocked' ? { blockedReason: decodeBlockReason(value['blockedReason']) } : {},
+    ...autoResume === undefined ? {} : { autoResume },
   }
 }
 
@@ -186,8 +191,9 @@ function goalSource(source: MessageSource): GoalMessageSource | undefined {
 
 /** Require two snapshots to retain fields that only `edit` may replace. */
 function requireSameDefinition(current: GoalSnapshot, next: GoalSnapshot, operation: GoalOperation): void {
-  if (next.objective !== current.objective || next.maxGoalRounds !== current.maxGoalRounds) {
-    throw new Error(`goal ${operation} cannot change objective or maxGoalRounds`)
+  if (next.objective !== current.objective || next.maxGoalRounds !== current.maxGoalRounds
+    || next.autoResume !== current.autoResume) {
+    throw new Error(`goal ${operation} cannot change objective, maxGoalRounds or autoResume`)
   }
 }
 

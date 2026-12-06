@@ -1749,6 +1749,10 @@ Create a persisted goal that keeps this session working across automatic continu
     "max_goal_rounds": {
       "type": "number",
       "description": "Optional positive safe-integer limit on automatic continuation rounds."
+    },
+    "auto_resume_on_restart": {
+      "type": "boolean",
+      "description": "Resume this goal automatically if the app restarts while it runs. Set it only when the user asks for that."
     }
   },
   "required": [
@@ -1806,6 +1810,10 @@ Update the current goal.
     "max_goal_rounds": {
       "type": "number",
       "description": "Replacement cap; valid only with action edit."
+    },
+    "auto_resume_on_restart": {
+      "type": "boolean",
+      "description": "Turn automatic resume after an app restart on or off; valid only with action edit."
     },
     "blocked_reason": {
       "type": "string",

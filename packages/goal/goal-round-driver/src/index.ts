@@ -15,6 +15,8 @@ import type {} from '@hackdevcode/dsh-subagent'
 import { renderGoalRoundPrompt } from './prompt.ts'
 
 export { renderGoalRoundPrompt } from './prompt.ts'
+export { goalBootDomain, RECOVERY_NOTE } from './boot-resume.ts'
+import { applyBootResume, BootResumeConfig } from './boot-resume.ts'
 
 export const name = 'goal-round-driver'
 export const inject = ['agents', 'goals', 'sessions']
@@ -74,7 +76,14 @@ function renderThrown(value: unknown): string {
 }
 
 /** Install automatic same-session continuation and its race fences. */
-export function apply(ctx: Context): void {
+/** Round driver options. */
+export type Config = BootResumeConfig
+
+export const Config = BootResumeConfig
+
+export function apply(ctx: Context, config: Config = {}): void {
+  // Storage may mount after the driver; the resumer starts once it is present.
+  if (config.bootResume !== false) ctx.inject(['storageDomain'], (inner) => { void applyBootResume(inner) })
   const states = new Map<Agent, DriverState>()
   // Releases drivers still joining subagents when the plugin unloads.
   const unloading = Promise.withResolvers<void>()

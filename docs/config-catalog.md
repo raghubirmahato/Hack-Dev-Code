@@ -2197,7 +2197,7 @@ export type Config = LocalConfig
 ## `@hackdevcode/dsh-goal`
 
 - `inject`: `agents` · `sessionProjections`
-- `source`: [`packages/goal/goal/src/index.ts:169`](../packages/goal/goal/src/index.ts)
+- `source`: [`packages/goal/goal/src/index.ts:170`](../packages/goal/goal/src/index.ts)
 
 ```ts config-catalog
 /** Deployment defaults for goal creation. */
@@ -2207,6 +2207,26 @@ export interface Config {
 }
 ```
 <!-- END GENERATED config-catalog:@hackdevcode/dsh-goal -->
+
+<!-- BEGIN GENERATED config-catalog:@hackdevcode/dsh-goal-round-driver -->
+<a id="hackdevcodedsh-goal-round-driver"></a>
+
+## `@hackdevcode/dsh-goal-round-driver`
+
+- `inject`: `agents` · `goals` · `sessions`
+- `source`: [`packages/goal/goal-round-driver/src/index.ts:80`](../packages/goal/goal-round-driver/src/index.ts)
+
+```ts config-catalog
+/** Round driver options. */
+export type Config = BootResumeConfig
+
+/** Boot resume options. */
+export interface BootResumeConfig {
+  /** Resume `autoResume: 'on-boot'` goals after a Host restart. Defaults to true. */
+  bootResume?: boolean
+}
+```
+<!-- END GENERATED config-catalog:@hackdevcode/dsh-goal-round-driver -->
 
 <!-- BEGIN GENERATED config-catalog:@hackdevcode/dsh-headless -->
 <a id="hackdevcodedsh-headless"></a>
@@ -6667,7 +6687,6 @@ These load from a `cordis.yml` entry with no `config:` block; they declare no co
 | `@hackdevcode/dsh-experimental-tool-worktree` | `tools` · `worktrees` | [`packages/experimental/tool-worktree/src/index.ts`](../packages/experimental/tool-worktree/src/index.ts) |
 | `@hackdevcode/dsh-fs-observation-policy` | — | [`packages/fs/fs-observation-policy/src/index.ts`](../packages/fs/fs-observation-policy/src/index.ts) |
 | `@hackdevcode/dsh-fs-ssh` | `ssh` · `sandboxPolicy` | [`packages/ssh/fs-ssh/src/index.ts`](../packages/ssh/fs-ssh/src/index.ts) |
-| `@hackdevcode/dsh-goal-round-driver` | `agents` · `goals` · `sessions` | [`packages/goal/goal-round-driver/src/index.ts`](../packages/goal/goal-round-driver/src/index.ts) |
 | `@hackdevcode/dsh-harness-dev-context` | `systemPrompt` · `sessionProjections` · `webApp` | [`packages/context/harness-dev-context/src/index.ts`](../packages/context/harness-dev-context/src/index.ts) |
 | `@hackdevcode/dsh-host-directory-picker-auto` | `webServer` · `connection` · `loader` | [`packages/host/directory-picker-auto/src/index.ts`](../packages/host/directory-picker-auto/src/index.ts) |
 | `@hackdevcode/dsh-host-directory-picker-native` | — | [`packages/host/directory-picker-native/src/index.ts`](../packages/host/directory-picker-native/src/index.ts) |

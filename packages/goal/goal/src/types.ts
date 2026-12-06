@@ -28,6 +28,8 @@ export interface GoalRef {
 export interface CreateGoalRequest {
   readonly objective: string
   readonly maxGoalRounds?: number
+  /** `on-boot` resumes the goal after a Host restart while it was running; omitted or `manual` waits for a person. */
+  readonly autoResume?: 'manual' | 'on-boot'
 }
 
 /** Wire-safe acknowledgement of one created goal. */
@@ -39,6 +41,8 @@ export interface CreateGoalResult {
 export interface EditGoalRequest {
   readonly objective?: string
   readonly maxGoalRounds?: number
+  /** Switch resuming after a Host restart on (`on-boot`) or off (`manual`). */
+  readonly autoResume?: 'manual' | 'on-boot'
 }
 
 /** Durable continuation phase. Activation is process-local and separate. */
@@ -66,6 +70,11 @@ export interface GoalSnapshot extends GoalRef {
   readonly blockedReason?: GoalBlockReason
   /** Total admitted goal-round cap. */
   readonly maxGoalRounds: number
+  /**
+   * `on-boot` lets a consumer resume the goal after the Host restarts while it is active and armed; absent means
+   * `manual`, the default, which needs a person to resume it.
+   */
+  readonly autoResume?: 'on-boot'
 }
 
 /** Whether this live process may automatically continue an active goal. */

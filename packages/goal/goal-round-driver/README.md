@@ -52,7 +52,7 @@ A round starts only at whole-agent idle and, when the subagent service is loaded
 
 ### After resume, fork, or unload
 
-Mounting the driver over an existing agent never arms a goal, and after session resume or fork an active goal stays disarmed until an explicit human-authorized resume — the driver never revives work on its own. Unloading the plugin cancels any in-flight round and ensures no later round starts.
+Mounting the driver over an existing agent never arms a goal, and after session resume or fork an active goal stays disarmed until an explicit human-authorized resume. The one exception is a goal the person created or edited with `autoResume: 'on-boot'`: the driver keeps a small stored registry (the `goal_boot_resume` storage domain) of Sessions whose current goal is active and opted in, and when the Session controller appears after a Host restart it loads each, re-arms the goal through the ordinary `resume`, and queues a recovery note for its next step. A paused, blocked, completed, cleared or `manual` goal leaves the registry. `bootResume: false` turns this off; without a storage domain it is off. Unloading the plugin cancels any in-flight round and ensures no later round starts.
 
 -----
 
@@ -112,6 +112,26 @@ One fixed instruction block plus the objective is added per admitted round. Late
 #### KV Cache effect
 
 Append-only within an epoch: each admitted round extends the existing conversation after its reusable prefix. Compaction may replace the derived-history suffix and move the reusable boundary.
+
+### Recovery note after a restart
+
+#### What the model sees
+
+One context message before the first resumed round:
+
+##### Recovery note
+
+```markdown
+The Host restarted while this goal was running, and it has been resumed automatically. The previous round may have stopped part-way: before continuing, check the state of the work (files, commands, pending changes) against the last steps in this conversation, finish or undo anything left half done, then carry on.
+```
+
+#### Token effect
+
+About 60 tokens once per resumed Session.
+
+#### KV Cache effect
+
+Appended after the existing history.
 
 ## Known Limitations and Deferred Work
 

@@ -67,6 +67,7 @@ type GoalToolValue =
       roundsStarted: number
       maxGoalRounds: number
       blockedReason?: { code: string; message: string }
+      autoResume?: 'on-boot'
     }
     activation: GoalView['activation']
   }
@@ -95,6 +96,7 @@ const GOAL_VALUE_SCHEMA = {
             phase: { type: 'string', required: true, enum: ['active', 'paused', 'blocked', 'complete'] },
             roundsStarted: { type: 'integer', required: true },
             maxGoalRounds: { type: 'integer', required: true },
+            autoResume: { type: 'string', enum: ['on-boot'] },
             blockedReason: {
               type: 'object',
               additionalProperties: false,
@@ -164,6 +166,7 @@ function goalValue(goal: GoalView | undefined): GoalToolValue {
       phase: goal.phase,
       roundsStarted: goal.roundsStarted,
       maxGoalRounds: goal.maxGoalRounds,
+      ...goal.autoResume === undefined ? {} : { autoResume: goal.autoResume },
       ...goal.blockedReason === undefined ? {} : {
         blockedReason: { code: goal.blockedReason.code, message: goal.blockedReason.message },
       },
@@ -218,6 +221,10 @@ export function apply(ctx: Context, config: Config): void {
         type: 'number',
         description: 'Optional positive safe-integer limit on automatic continuation rounds.',
       },
+      auto_resume_on_restart: {
+        type: 'boolean',
+        description: 'Resume this goal automatically if the app restarts while it runs. Set it only when the user asks for that.',
+      },
     },
     output: GOAL_OUTPUT,
     execute(args, exec) {
@@ -226,6 +233,7 @@ export function apply(ctx: Context, config: Config): void {
       const goal = ctx.goals.create(execution.agent, {
         objective: args.objective,
         ...args.max_goal_rounds === undefined ? {} : { maxGoalRounds: args.max_goal_rounds },
+        ...args.auto_resume_on_restart === true ? { autoResume: 'on-boot' as const } : {},
       })
       return Promise.resolve(goalValue(goal))
     },
@@ -247,6 +255,9 @@ export function apply(ctx: Context, config: Config): void {
       },
       objective: { type: 'string', description: 'Replacement objective; valid only with action edit.' },
       max_goal_rounds: { type: 'number', description: 'Replacement cap; valid only with action edit.' },
+      auto_resume_on_restart: {
+        type: 'boolean', description: 'Turn automatic resume after an app restart on or off; valid only with action edit.',
+      },
       blocked_reason: {
         type: 'string',
         description: 'Required only with action blocked: the concrete condition that persisted across rounds and blocks progress.',
@@ -261,6 +272,7 @@ export function apply(ctx: Context, config: Config): void {
         const goal = ctx.goals.edit(execution.agent, ref, {
           ...hasText(args.objective) ? { objective: args.objective } : {},
           ...hasRoundCap(args.max_goal_rounds) ? { maxGoalRounds: args.max_goal_rounds } : {},
+          ...args.auto_resume_on_restart === undefined ? {} : { autoResume: args.auto_resume_on_restart ? 'on-boot' as const : 'manual' as const },
         })
         return Promise.resolve(goalValue(goal))
       }

@@ -69,6 +69,7 @@ const goalProjectionSchema: ZodType<GoalProjection | null> = zod.union([
       phase: zod.union([zod.literal('active'), zod.literal('paused'), zod.literal('blocked'), zod.literal('complete')]),
       blockedReason: zod.object({ code: zod.string(), message: zod.string() }).optional(),
       maxGoalRounds: zod.number().int().positive(),
+      autoResume: zod.literal('on-boot').optional(),
     }),
     roundsStarted: zod.number().int().nonnegative(),
     createdAt: zod.number(),
@@ -190,6 +191,15 @@ interface GoalRuntimeState {
 interface ResolvedCreateGoal {
   readonly objective: string
   readonly maxGoalRounds: number
+  readonly autoResume: 'manual' | 'on-boot'
+}
+
+/** Validate an auto-resume choice. */
+function resolveAutoResume(value: unknown): 'manual' | 'on-boot' {
+  if (value !== 'manual' && value !== 'on-boot') {
+    throw new GoalError('autoResume must be "manual" or "on-boot"', 'GOAL_INVALID_EDIT')
+  }
+  return value
 }
 
 /** Validate a caller-visible positive safe-integer round cap. */
@@ -213,6 +223,7 @@ function resolveCreateGoal(request: CreateGoalRequest, defaultMaxGoalRounds: num
   return {
     objective: resolveObjective(request.objective),
     maxGoalRounds: resolveMaxGoalRounds(request.maxGoalRounds ?? defaultMaxGoalRounds),
+    autoResume: resolveAutoResume(request.autoResume ?? 'manual'),
   }
 }
 
@@ -317,6 +328,7 @@ export class GoalService extends TypertRemoteService {
       objective: spec.objective,
       phase: 'active',
       maxGoalRounds: spec.maxGoalRounds,
+      ...spec.autoResume === 'on-boot' ? { autoResume: 'on-boot' as const } : {},
     }
     return this.commitSnapshot(agent, runtime, 'create', goal, 0, now, now, 'armed')
   }
@@ -333,14 +345,17 @@ export class GoalService extends TypertRemoteService {
     const [state, runtime] = this.prepareMutation(agent)
     const currentState = this.expectCurrent(state, ref)
     const current = currentState.goal
-    if (request.objective === undefined && request.maxGoalRounds === undefined) {
-      throw new GoalError('goal edit requires objective and/or maxGoalRounds', 'GOAL_INVALID_EDIT')
+    if (request.objective === undefined && request.maxGoalRounds === undefined && request.autoResume === undefined) {
+      throw new GoalError('goal edit requires objective, maxGoalRounds and/or autoResume', 'GOAL_INVALID_EDIT')
     }
+    const { autoResume: _previous, ...rest } = current
+    const autoResume = request.autoResume === undefined ? current.autoResume : resolveAutoResume(request.autoResume)
     const goal: GoalSnapshot = {
-      ...current,
+      ...rest,
       revision: current.revision + 1,
       ...request.objective === undefined ? {} : { objective: resolveObjective(request.objective) },
       ...request.maxGoalRounds === undefined ? {} : { maxGoalRounds: resolveMaxGoalRounds(request.maxGoalRounds) },
+      ...autoResume === 'on-boot' ? { autoResume } : {},
     }
     return this.commitCurrent(agent, currentState, runtime, 'edit', goal, runtime.activation)
   }
@@ -522,6 +537,7 @@ export class GoalService extends TypertRemoteService {
       objective: current.objective,
       phase,
       maxGoalRounds: current.maxGoalRounds,
+      ...current.autoResume === undefined ? {} : { autoResume: current.autoResume },
     }
   }
 

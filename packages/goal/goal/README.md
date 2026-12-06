@@ -56,14 +56,14 @@ A goal moves through four durable phases — `active`, `paused`, `blocked`, `com
 | Operation | What it does |
 |---|---|
 | `create` | Starts an active goal with an objective and round cap |
-| `edit` | Changes the objective and/or round cap without changing the phase |
+| `edit` | Changes the objective, round cap and/or `autoResume` without changing the phase |
 | `pause` | Stops automatic continuation and keeps the state |
 | `resume` | Restarts continuation; also rearms an active goal after session resume or fork |
 | `complete` | Marks the goal achieved and stops continuation |
 | `block` | Records a stable blocker code and explanation |
 | `clear` | Removes the current goal; its history stays in the session log |
 
-Pause, completion, blocking, and clear all disarm continuation. Blocking is the one phase that keeps a policy-owned lower-kebab-case code and a free-form explanation, so provider limits, exhausted budgets, execution errors, and requests for human input share a single durable phase instead of multiplying lifecycle states. Resume accepts a stopped goal, or an active but disarmed one, only while the round cap has remaining capacity, and it clears any former blocker reason.
+A goal may carry `autoResume: 'on-boot'` (set on create or edit; omitted means `manual`). It is durable, survives every phase change, and only create and edit may change it; the service itself still never arms a goal at startup, and `dsh-goal-round-driver` reads it to resume the goal after a Host restart. Pause, completion, blocking, and clear all disarm continuation. Blocking is the one phase that keeps a policy-owned lower-kebab-case code and a free-form explanation, so provider limits, exhausted budgets, execution errors, and requests for human input share a single durable phase instead of multiplying lifecycle states. Resume accepts a stopped goal, or an active but disarmed one, only while the round cap has remaining capacity, and it clears any former blocker reason.
 
 ### What survives and what does not
 

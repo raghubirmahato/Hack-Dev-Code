@@ -28,6 +28,15 @@
     },
     {
       "path": "../../subagent/subagent"
+    },
+    {
+      "path": "../../../vendor/schemastery"
+    },
+    {
+      "path": "../../storage/storage-domain"
+    },
+    {
+      "path": "../../api/session-controller/tsconfig.host.json"
     }
   ]
 }
