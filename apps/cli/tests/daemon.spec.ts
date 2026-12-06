@@ -18,40 +18,48 @@ const posix = (path: string | undefined): string | undefined => path?.replaceAll
 const UNIT_PATH = '/home/me/.config/systemd/user/hackdevcode.service'
 
 describe('daemonPlan', () => {
-  it('registers a hidden logon task on Windows that runs the Web Host without a browser, and runs it now', () => {
+  it('adds a hidden login entry to the user\'s Run key on Windows that runs the Web Host without a browser, and starts it now', () => {
     const plan = daemonPlan('install', 'win32', launch, 'C:\\Users\\me')
-    const create = plan?.commands[0]
-    expect(create?.command).toBe('schtasks')
-    expect(create?.args.slice(0, 9)).toEqual(['/Create', '/F', '/SC', 'ONLOGON', '/RL', 'LIMITED', '/TN', DAEMON_NAME, '/TR'])
-    expect(create?.args[9]).toBe('powershell.exe -NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy Bypass '
-      + '-File C:\\Users\\me\\.hackdevcode\\daemon-host.ps1')
     expect(plan?.write).toEqual({
       path: 'C:\\Users\\me\\.hackdevcode\\daemon-host.ps1',
       content: "& 'C:\\Program Files\\nodejs\\node.exe' 'C:\\hackdev\\bin.js' 'web' '--no-open' '--url-file' "
         + "'C:\\Users\\me\\.hackdevcode\\daemon-url.txt'; exit $LASTEXITCODE\r\n",
     })
-    expect(plan?.commands[1]).toEqual({ command: 'schtasks', args: ['/Run', '/TN', DAEMON_NAME] })
+    expect(plan?.commands[0]).toEqual({
+      command: 'reg',
+      args: ['add', 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run', '/v', DAEMON_NAME, '/t', 'REG_SZ', '/d',
+        'powershell.exe -NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy Bypass '
+        + '-File C:\\Users\\me\\.hackdevcode\\daemon-host.ps1', '/f'],
+    })
+    const startNow = plan?.commands[1]
+    expect(startNow?.command).toBe('powershell.exe')
+    expect(startNow?.args.at(-1)).toBe('Start-Process -FilePath powershell.exe -WindowStyle Hidden -ArgumentList @('
+      + "'-NoProfile', '-NonInteractive', '-WindowStyle', 'Hidden', '-ExecutionPolicy', 'Bypass', '-File', "
+      + "'C:\\Users\\me\\.hackdevcode\\daemon-host.ps1')")
+    expect(daemonPlan('start', 'win32', launch, 'C:\\Users\\me')?.commands).toEqual([startNow])
   })
 
-  it('starts the Desktop-installed command in Node mode with its own flags, within the task line limit', () => {
+  it('starts the Desktop-installed command in Node mode with its own flags', () => {
     const plan = daemonPlan('install', 'win32', desktopLaunch, 'C:\\Users\\me')
     expect(plan?.write?.content).toBe(
       "$env:ELECTRON_RUN_AS_NODE='1'; & 'C:\\Users\\me\\AppData\\Local\\Programs\\Hack Dev Code\\Hack Dev Code.exe' "
       + "'--expose-internals' 'C:\\Users\\me\\AppData\\Local\\Programs\\Hack Dev Code\\resources\\app.asar\\dsh\\cli.js' "
       + "'web' '--no-open' '--url-file' 'C:\\Users\\me\\.hackdevcode\\daemon-url.txt'; exit $LASTEXITCODE\r\n",
     )
-    // schtasks refuses a task line longer than 261 characters.
-    expect(plan?.commands[0]?.args[9]?.length).toBeLessThanOrEqual(261)
   })
 
   it('ends the Host itself when stopping or uninstalling on Windows', () => {
     const stop = daemonPlan('stop', 'win32', launch, '')?.commands
-    expect(stop?.map(step => step.command)).toEqual(['schtasks', 'powershell.exe'])
-    expect(stop?.[1]?.args.at(-1)).toContain("-like '*--url-file*C:\\Users\\me\\.hackdevcode\\daemon-url.txt*'")
-    const uninstall = daemonPlan('uninstall', 'win32', launch, '')?.commands
-    expect(uninstall?.map(step => step.args[0])).toEqual(['/End', '-NoProfile', '/Delete'])
-    expect(daemonPlan('uninstall', 'win32', launch, '')?.remove).toBe('C:\\Users\\me\\.hackdevcode\\daemon-host.ps1')
-    expect(daemonPlan('status', 'win32', launch, '')?.commands[0]?.args).toContain('/Query')
+    expect(stop?.map(step => step.command)).toEqual(['powershell.exe'])
+    expect(stop?.[0]?.args.at(-1)).toContain("-like '*--url-file*C:\\Users\\me\\.hackdevcode\\daemon-url.txt*'")
+    const uninstall = daemonPlan('uninstall', 'win32', launch, '')
+    expect(uninstall?.commands[0]).toEqual(stop?.[0])
+    expect(uninstall?.commands[1]).toEqual({
+      command: 'reg', args: ['delete', 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run', '/v', DAEMON_NAME, '/f'],
+    })
+    expect(uninstall?.remove).toBe('C:\\Users\\me\\.hackdevcode\\daemon-host.ps1')
+    const status = daemonPlan('status', 'win32', launch, '')?.commands[0]?.args.at(-1)
+    expect(status).toContain("Get-ItemProperty -Path 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Run' -Name 'HackDevCode'")
   })
 
   it('writes a systemd user unit on Linux and enables it, with the linger advice', () => {
