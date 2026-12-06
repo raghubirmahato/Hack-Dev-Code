@@ -119,6 +119,13 @@ describe('parseDshArgs', () => {
       .toMatchObject({ profile: 'web', args: ['task', '--profile', 'tui'] })
   })
 
+  it('routes the daemon commands', () => {
+    for (const action of ['install', 'uninstall', 'start', 'stop', 'status'] as const) {
+      expect(parse(['daemon', action])).toEqual({ mode: 'daemon', action })
+    }
+    expect(exitCode(['daemon', 'restart'])).toBe(1)
+  })
+
   it('routes the sessions store commands', () => {
     expect(parse(['sessions', 'store'])).toEqual({ mode: 'sessions', action: 'store' })
     expect(parse(['sessions', 'store', 'sqlite'])).toEqual({ mode: 'sessions', action: 'store', store: 'sqlite' })

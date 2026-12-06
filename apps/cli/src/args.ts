@@ -76,6 +76,12 @@ interface SessionsExportInvocation {
 /** A `hackdev sessions` command. */
 export type SessionsInvocation = SessionsStoreInvocation | SessionsExportInvocation
 
+/** `hackdev daemon <action>`: run the Web Host in the background for this user. */
+export interface DaemonInvocation {
+  mode: 'daemon'
+  action: 'install' | 'uninstall' | 'start' | 'stop' | 'status'
+}
+
 /**
  * {@link parseDshArgs} has already printed help, the version, or usage
  * diagnostics. The caller sets `process.exitCode` and returns so Node drains
@@ -88,7 +94,8 @@ interface ExitInvocation {
 
 /** The resolved `dsh` invocation. */
 export type DshInvocation =
-  | ProfileInvocation | DumpConfigInvocation | DumpConfigSchemaInvocation | PluginInvocation | SessionsInvocation | ExitInvocation
+  | ProfileInvocation | DumpConfigInvocation | DumpConfigSchemaInvocation | PluginInvocation | SessionsInvocation | DaemonInvocation
+  | ExitInvocation
 
 /** Launcher flags for profile boot and configuration dumps. */
 interface BootOptions {
@@ -255,8 +262,24 @@ export function parseDshArgs(argv: readonly string[], version: string, manageDes
       })
   }
 
+  if (first === 'daemon') {
+    const daemon = program.command('daemon')
+      .description('run the Web Host in the background for this user, so closing the window keeps runs going')
+      .helpOption('-h, --help', 'show this help')
+    for (const [action, description] of [
+      ['install', 'start the Web Host now and whenever you log in (Task Scheduler on Windows, systemd --user on Linux)'],
+      ['uninstall', 'stop it and remove the login start'],
+      ['start', 'start the installed Web Host'],
+      ['stop', 'stop the installed Web Host'],
+      ['status', 'print whether the installed Web Host runs'],
+    ] as const) {
+      daemon.command(action).description(description).helpOption('-h, --help', 'show this help')
+        .action(() => { resolved = { mode: 'daemon', action } })
+    }
+  }
+
   try {
-    const expanded = first !== undefined && !first.startsWith('-') && first !== 'plugin' && first !== 'sessions'
+    const expanded = first !== undefined && !first.startsWith('-') && first !== 'plugin' && first !== 'sessions' && first !== 'daemon'
       ? ['--profile', ...argv]
       : argv
     program.parse(expanded, { from: 'user' })

@@ -14,6 +14,8 @@ The `dsh` command is the sole supported Node application launcher: profiles are 
 | `hackdev --profile sdk-minimal` | Serve SDK clients with the standalone minimal agent tree. |
 | `hackdev web` | Boot the Web profile. |
 | `hackdev plugin --profile <name> <pnpm args>` | Manage a profile's plugins by forwarding to pnpm in the profile directory. |
+| `hackdev sessions store [jsonl\|sqlite]` / `hackdev sessions export-jsonl <dir>` | Print or switch the home's Session store, or copy SQLite Sessions to JSONL. |
+| `hackdev daemon install\|uninstall\|start\|stop\|status` | Run the Web Host in the background for this user: a Task Scheduler task at logon on Windows, a `systemd --user` unit on Linux. Closing the browser keeps agents, goals and schedules running, and `http://127.0.0.1:3080` reattaches. Nothing is installed system-wide; on Linux, `sudo loginctl enable-linger $USER` keeps it running after logout. |
 
 The invoking directory is the default workspace root. The `web`, `headless`, `sdk`, `sdk-minimal`, and `acp` profiles auto-initialize on first use from shipped templates. Create or reset another profile at a non-shipped name with `--from-default-profile`, or initialize a base-backed profile through `hackdev plugin`. The `desktop` name is reserved for the Electron-owned profile, so the CLI rejects boot and config-dump requests for it. The npm CLI also rejects its plugin-management requests; the [Desktop-installed command](../desktop/README.md#bundled-command-runtime) can manage the initialized Desktop profile using that installation’s runtime.
 
