@@ -100,6 +100,20 @@ export interface Config {
    * creates a Session at every delivery; omission defaults to 60. Timed and manual deliveries both wait for it.
    */
   newSessionIntervalSeconds?: number
+  /**
+   * Automatic retries after a failed delivery, with capped exponential backoff. `attempts` defaults to 0: a failed task
+   * then stays stored with its failure shown and waits for the next drive request (a change, a wake, a restart), as
+   * before. With retries, the failed task is delivered again after `initialDelaySeconds`, doubling up to
+   * `maxDelaySeconds`; once they are spent its failure is shown as dead-lettered.
+   */
+  retry?: {
+    /** Retries after the first failure before the task is dead-lettered; 0 (default) turns retries off. */
+    attempts?: number
+    /** Seconds before the first retry, doubled after each further failure; defaults to 60. */
+    initialDelaySeconds?: number
+    /** Longest wait between retries, in seconds; defaults to 3600. */
+    maxDelaySeconds?: number
+  }
 }
 
 /** Retained delivery-history window applied when the deployment states none. */
@@ -235,6 +249,11 @@ export class ScheduleService extends TypertRemoteService {
     deliveryHistoryRecords: z.number().step(1).min(1).max(10_000).default(DEFAULT_DELIVERY_HISTORY_RECORDS),
     newSessionIntervalSeconds: z.number().step(1).min(MIN_EVERY_INTERVAL_SECONDS).max(604_800)
       .default(DEFAULT_NEW_SESSION_INTERVAL_SECONDS),
+    retry: z.object({
+      attempts: z.number().step(1).min(0).max(100).default(0),
+      initialDelaySeconds: z.number().step(1).min(1).max(86_400).default(60),
+      maxDelaySeconds: z.number().step(1).min(1).max(604_800).default(3_600),
+    }).default({ attempts: 0, initialDelaySeconds: 60, maxDelaySeconds: 3_600 }),
   })
 
   /** Resolved retention and admission limits shared with the runtime that appends acknowledgments. */
@@ -277,6 +296,11 @@ export class ScheduleService extends TypertRemoteService {
         records: config.deliveryHistoryRecords ?? DEFAULT_DELIVERY_HISTORY_RECORDS,
       },
       newSessionIntervalMs: (config.newSessionIntervalSeconds ?? DEFAULT_NEW_SESSION_INTERVAL_SECONDS) * 1_000,
+      retry: {
+        attempts: config.retry?.attempts ?? 0,
+        initialDelayMs: (config.retry?.initialDelaySeconds ?? 60) * 1_000,
+        maxDelayMs: Math.max(config.retry?.initialDelaySeconds ?? 60, config.retry?.maxDelaySeconds ?? 3_600) * 1_000,
+      },
     }
     this.ready = ctx.storageDomain.open(scheduleDomain).then(async (domain) => {
       try {
@@ -739,6 +763,7 @@ export class ScheduleService extends TypertRemoteService {
       ...(this.runtime?.isExecutionActive(task.record.id) === true ? { executionActive: true as const } : {}),
       ...(floorEnd === undefined ? {} : { deliveryFloorEndsAt: new Date(floorEnd).toISOString() }),
       ...(task.lastDelivery === undefined ? {} : { lastDelivery: task.lastDelivery }),
+      ...(task.lastFailure === undefined ? {} : { lastFailure: task.lastFailure }),
     }
   }
 

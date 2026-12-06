@@ -4157,6 +4157,20 @@ export interface Config {
    * creates a Session at every delivery; omission defaults to 60. Timed and manual deliveries both wait for it.
    */
   newSessionIntervalSeconds?: number
+  /**
+   * Automatic retries after a failed delivery, with capped exponential backoff. `attempts` defaults to 0: a failed task
+   * then stays stored with its failure shown and waits for the next drive request (a change, a wake, a restart), as
+   * before. With retries, the failed task is delivered again after `initialDelaySeconds`, doubling up to
+   * `maxDelaySeconds`; once they are spent its failure is shown as dead-lettered.
+   */
+  retry?: {
+    /** Retries after the first failure before the task is dead-lettered; 0 (default) turns retries off. */
+    attempts?: number
+    /** Seconds before the first retry, doubled after each further failure; defaults to 60. */
+    initialDelaySeconds?: number
+    /** Longest wait between retries, in seconds; defaults to 3600. */
+    maxDelaySeconds?: number
+  }
 }
 ```
 <!-- END GENERATED config-catalog:@hackdevcode/dsh-schedule -->

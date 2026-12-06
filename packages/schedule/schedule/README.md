@@ -335,7 +335,7 @@ Notices append at the next step boundary and preserve the existing request prefi
 
 <a id="known-limitations-and-deferred-work"></a>
 
-- The Host must be running. Failed restore, creation, enqueue, or writes retain the task and warn; there is no retry loop. A later management change, wake, or restart can retry it.
+- The Host must be running. Failed restore, creation, enqueue, or writes retain the task and warn. Without `retry` (the default) there is no retry loop; a later management change, wake, or restart can retry it. With `retry: { attempts, initialDelaySeconds, maxDelaySeconds }`, the task stores `lastFailure` (reason, failures in a row, `retryAt`), is delivered again after `initialDelaySeconds` doubling up to `maxDelaySeconds`, and is marked `deadLetter` once the attempts are spent; the Web task detail and the schedule tool show the failure, and a success clears it.
 - Session flush and task acknowledgment are separate commits, so delivery is at least once. Graceful Agent disposal can discard queued input after a receipt was saved; receipts establish inbox persistence, not execution.
 - Deletion removes saved task history and stops future delivery, retaining Sessions and messages. Session-log reminders require explicit recreation; missing historical instruction snapshots and timestamps cannot be recovered.
 - Management is Host-wide, without task-level authorization. The model tool layer refuses delegated callers; Schedule refuses delegated Session targets. Reads and deletion remain available for unavailable targets.

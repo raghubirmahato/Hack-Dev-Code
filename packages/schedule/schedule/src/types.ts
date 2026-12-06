@@ -478,6 +478,25 @@ export type ScheduleCatalogEntry = ScheduleRecord & {
   readonly deliveryFloorEndsAt?: string
   /** Most recent durably acknowledged inbox delivery, when available. */
   readonly lastDelivery?: ScheduleDeliveryReceipt
+  /**
+   * Why the latest delivery failed, since the last successful one: the reason, the failures in a row, and when the next
+   * automatic retry runs, or `deadLetter` once retries are off or spent.
+   */
+  readonly lastFailure?: ScheduleDeliveryFailure
+}
+
+/** A failed delivery as the task shows it. */
+export interface ScheduleDeliveryFailure {
+  /** Canonical UTC time of the failure. */
+  readonly failedAt: string
+  /** The failure message, at most 1000 characters. */
+  readonly reason: string
+  /** Deliveries that failed in a row. */
+  readonly attempts: number
+  /** Canonical UTC time of the next automatic retry. */
+  readonly retryAt?: string
+  /** No automatic retry is left; a change, a wake or a restart tries again. */
+  readonly deadLetter?: true
 }
 
 /** Host task creation request. */

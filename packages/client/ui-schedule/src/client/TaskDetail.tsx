@@ -370,6 +370,12 @@ function TaskDetailView(props: TaskDetailProps): ReactNode {
             {linkedId !== undefined && linkedState !== 'available' && task.target.kind === 'session'
               && <p className={css.detailNotice} role="status">{t(linkedState === 'archived' ? 'detail.sessionArchived'
                 : linkedState === 'loading' ? 'detail.sessionLoading' : 'detail.sessionUnavailable')}</p>}
+            {task.lastFailure !== undefined && <p className={css.saveFailure} role="status">
+              {t(task.lastFailure.retryAt === undefined ? 'host.deliveryDeadLetter' : 'host.deliveryRetrying', {
+                attempts: task.lastFailure.attempts,
+                reason: task.lastFailure.reason,
+                time: task.lastFailure.retryAt === undefined ? '' : formatAvailableAt(Date.parse(task.lastFailure.retryAt), t('time.locale'), now),
+              })}</p>}
             {/* A refused run states the same cause, so it alone reports a queued or running execution. */}
             {executionActive && failure !== 'host.executionPending'
               && <p className={css.detailNotice} role="status">{t('host.executionActive')}</p>}

@@ -40,6 +40,8 @@ export const en = {
   'host.runError': 'Could not queue the task. Try again.',
   'host.executionPending': 'This task is queued, running, or was just delivered. Try again later.',
   'host.executionActive': 'This task is queued or running. Manage it in the session.',
+  'host.deliveryRetrying': 'Delivery failed ({attempts} in a row): {reason}. Retrying at {time}.',
+  'host.deliveryDeadLetter': 'Delivery failed ({attempts} in a row) and will not be retried automatically: {reason}. Run it now or edit it to try again.',
   'host.sessionAfterFirstRun': 'Pending creation',
   'status.paused': 'Paused',
   'status.ended': 'Ended',

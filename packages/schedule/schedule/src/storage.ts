@@ -76,6 +76,13 @@ export const scheduleTaskSchema = z.object({
   lastDelivery: deliveryReceiptSchema.optional(),
   deliveryHistory: deliveryHistorySchema.optional(),
   pendingDelivery: z.object({ targetSessionId: sessionIdSchema }).strict().optional(),
+  lastFailure: z.object({
+    failedAt: instantSchema,
+    reason: z.string(),
+    attempts: z.number().int().min(1),
+    retryAt: instantSchema.exactOptional(),
+    deadLetter: z.literal(true).exactOptional(),
+  }).strict().optional(),
 }).strict().transform(({ sessionId, target: savedTarget, lastDelivery, deliveryHistory, ...task }, context) => {
   const binding = savedTarget === undefined && sessionId !== undefined ? sessionIdSchema.safeParse(sessionId) : undefined
   if (binding?.success === false) {

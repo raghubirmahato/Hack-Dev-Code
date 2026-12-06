@@ -58,6 +58,40 @@ export interface ScheduleRuntimeLimits {
   readonly retention: DeliveryRetentionBounds
   /** Delivery floor interval of one task whose every delivery creates a Session. */
   readonly newSessionIntervalMs: number
+  /**
+   * Automatic retries after a failed delivery. Absent or `attempts: 0`, a failed task stays exactly as stored and waits
+   * for the next drive request; otherwise its failure is stored and shown, retried, and finally dead-lettered.
+   */
+  readonly retry?: ScheduleRetryLimits
+}
+
+/** Capped exponential backoff for failed deliveries. */
+export interface ScheduleRetryLimits {
+  /** Retries after the first failure before the task is dead-lettered. */
+  readonly attempts: number
+  /** Wait before the first retry, doubled after each further failure. */
+  readonly initialDelayMs: number
+  /** Longest wait between retries. */
+  readonly maxDelayMs: number
+}
+
+/**
+ * The failure record a failed delivery stores: the reason, how many deliveries failed in a row, and either when the next
+ * retry runs or that retries are spent.
+ * @param previous - the task's earlier failure, when its last delivery also failed.
+ * @param reason - why this delivery failed.
+ * @param failedAt - when it failed, in milliseconds.
+ * @param retry - the retry limits.
+ * @returns the record to store.
+ */
+export function nextFailure(
+  previous: ScheduleTask['lastFailure'], reason: string, failedAt: number, retry: ScheduleRetryLimits,
+): NonNullable<ScheduleTask['lastFailure']> {
+  const attempts = (previous?.attempts ?? 0) + 1
+  const base = { failedAt: new Date(failedAt).toISOString(), reason: reason.slice(0, 1_000), attempts }
+  if (attempts > retry.attempts) return { ...base, deadLetter: true }
+  const delay = Math.min(retry.maxDelayMs, retry.initialDelayMs * 2 ** (attempts - 1))
+  return { ...base, retryAt: new Date(failedAt + delay).toISOString() }
 }
 
 /** Target Session of one delivery and its live Agent. */
@@ -237,7 +271,8 @@ export class ScheduleRuntime {
     const scanNow = Date.now()
     const due = this.tasks().filter(task => task.status === 'active'
       && !this.executing.has(task.record.id)
-      && Date.parse(task.record.scheduledAt) <= scanNow)
+      && Date.parse(task.record.scheduledAt) <= scanNow
+      && !(task.lastFailure?.retryAt !== undefined && Date.parse(task.lastFailure.retryAt) > scanNow))
     for (const task of due) {
       if (this.stopping) return
       if (handled.has(task.record.id)) continue
@@ -247,11 +282,13 @@ export class ScheduleRuntime {
       for (const id of await this.deliverDue(group, session !== undefined)) failed.add(id)
     }
     if (this.stopping) return
+    // A failed task waits for its retry time; without one (retries off or spent) it waits for the next drive request.
     const next = this.tasks().filter(task => task.status === 'active'
-      && !failed.has(task.record.id)
+      && (!failed.has(task.record.id) || task.lastFailure?.retryAt !== undefined)
       && !this.executing.has(task.record.id))
       .reduce<number | undefined>((at, task) => {
-        const target = Math.max(Date.parse(task.record.scheduledAt), this.nextAdmissionAt(task))
+        const retryAt = task.lastFailure?.retryAt === undefined ? Number.NEGATIVE_INFINITY : Date.parse(task.lastFailure.retryAt)
+        const target = Math.max(Date.parse(task.record.scheduledAt), this.nextAdmissionAt(task), retryAt)
         return at === undefined ? target : Math.min(at, target)
       }, undefined)
     this.time.arm(next)
@@ -313,7 +350,21 @@ export class ScheduleRuntime {
       const failedAt = Date.now()
       const ids = pending.map(member => member.record.id)
       this.ctx.logger.warn(`schedule: reminders ${JSON.stringify(ids)} were not acknowledged: ${String(error)}`)
-      return pending.filter(member => Date.parse(member.record.scheduledAt) <= failedAt).map(member => member.record.id)
+      const failed = pending.filter(member => Date.parse(member.record.scheduledAt) <= failedAt)
+      const reason = error instanceof Error ? error.message : String(error)
+      // Without retries, a failed task stays exactly as stored, as it always has.
+      const retry = this.limits.retry
+      if (retry !== undefined && retry.attempts > 0) {
+        for (const member of failed) {
+          // The failure is shown with the task; a write that fails too leaves only the log line above.
+          try {
+            await this.commit({ ...member, lastFailure: nextFailure(member.lastFailure, reason, failedAt, retry) })
+          } catch (commitError: unknown) {
+            this.ctx.logger.warn(`schedule: could not record the failure of task "${member.record.id}": ${String(commitError)}`)
+          }
+        }
+      }
+      return failed.map(member => member.record.id)
     }
   }
 
@@ -433,6 +484,7 @@ export class ScheduleRuntime {
         task.updatedAt === undefined ? Date.parse(receipt.deliveredAt) : Date.parse(task.updatedAt) + 1,
       )).toISOString(),
       pendingDelivery: undefined,
+      lastFailure: undefined,
       ...appendDelivery(task, receipt, this.limits.retention),
     }
   }

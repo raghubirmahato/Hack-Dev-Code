@@ -89,6 +89,18 @@ const DELIVERY_SCHEMA = {
   },
 } as const
 
+const FAILURE_SCHEMA = {
+  type: 'object',
+  additionalProperties: false,
+  properties: {
+    failedAt: { type: 'string', required: true },
+    reason: { type: 'string', required: true },
+    attempts: { type: 'integer', required: true },
+    retryAt: { type: 'string' },
+    deadLetter: { type: 'boolean' },
+  },
+} as const
+
 const TASK_PROPERTIES = {
   type: 'object',
   additionalProperties: false,
@@ -102,6 +114,7 @@ const TASK_PROPERTIES = {
     status: { type: 'string', required: true, enum: ['active', 'paused', 'ended'] },
     updatedAt: { type: 'string' },
     lastDelivery: DELIVERY_SCHEMA,
+    lastFailure: FAILURE_SCHEMA,
   },
 } as const
 
@@ -265,7 +278,7 @@ function renderValue(_args: unknown, value: unknown): ContentBlock[] {
 }
 
 /** Authoritative timing and management fields, without Host delivery bookkeeping. */
-type ModelTask = ScheduleRecord & Pick<ScheduleCatalogEntry, 'target' | 'status' | 'updatedAt'> & {
+type ModelTask = ScheduleRecord & Pick<ScheduleCatalogEntry, 'target' | 'status' | 'updatedAt' | 'lastFailure'> & {
   readonly scheduledAtLocal: string
   readonly lastDelivery?: Pick<ScheduleDeliveryReceipt, 'scheduledAt' | 'deliveredAt' | 'targetSessionId'>
 }
