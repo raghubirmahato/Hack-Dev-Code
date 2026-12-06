@@ -50,12 +50,17 @@ When you want to change when reminders fire or which tools they cover, mount the
 | `exclude` | `[]` | These tools are never tracked; calls to them neither count nor reset |
 | `restartCountAfter` | `[]` | Successful calls to these tools end the count without counting, while failed calls count as usual; the `dsh` base bundle lists `wait_agent`, `board_wait`, `job_output`, and `ask_user_question`, so waiting for a subagent, the team board, a background job, or a user answer draws no reminder |
 | `argumentsPreviewChars` | `500` | How many characters of the repeated arguments the detailed reminder shows |
+| `stopAt` | `0` | Identical calls in a row that stop the turn; `0` never stops, otherwise above the first threshold |
+| `editRevert` | `{ remind: 2, stop: 0 }` | Edit-revert cycles on one file that add a reminder, and that stop the turn (`0` never) |
+| `repeatedErrors` | `{ remind: 3, stop: 0 }` | Consecutive failures of one tool with the same error, whatever the arguments, that add a reminder, and that stop the turn |
 
 Invalid configuration fails at startup with a clear error — an empty `thresholds` list, a repeat count below 2, or a duplicate — never a silent change of behavior. The generated [configuration catalog](../../../docs/config-catalog.md#hackdevcodedsh-repeat-tool-reminder) documents every accepted value.
 
 ### What you get
 
 With the defaults, a model that repeats the same call with identical arguments receives a short reminder on the third repeat — to analyze the previous result before calling again — and detailed reminders on the fifth and eighth, naming the tool and the repeated arguments so it can decide whether to change approach, gather more evidence, or finish. Only model-direct calls count, including `run_code`; calls inside a PTC program neither increment nor reset the count. A new user message clears the count, so a fresh instruction is never treated as a loop. The `dsh` base bundle also lists `wait_agent`, `job_output`, and `ask_user_question` in `restartCountAfter`, so waiting repeatedly for a subagent, a background job, or a user answer draws no reminder, and lists `todo_write`, `team_task_update`, and `update_goal` in `exclude`, so these updates between repeated calls do not hide a loop. Reminders appear in the conversation after the repeated call's result, attributed to the plugin, so the model reads them like any other message.
+
+The same guard breaks two other loops. An edit-revert cycle is an `edit` whose old and new text swap an earlier edit's, or a `write` that brings back content the file had before a different write. A repeated error is the same tool failing with the same message call after call, whatever its arguments; any success ends the run, and when the identical-call reminder already speaks for a call, the error reminder stays quiet. A stop count (`stopAt`, `editRevert.stop`, `repeatedErrors.stop`; all off by default) adds a `Stopped: …` note to the result of the call that reached it and refuses the next step, so the turn ends as `blocked` without another model request or tool call. A user message clears every count.
 
 -----
 
@@ -158,6 +163,38 @@ Each reminder is retained history; `argumentsPreviewChars` bounds its data-depen
 #### KV Cache effect
 
 Append-only; newly visible content follows the reusable request prefix and does not invalidate existing KV-cache entries.
+
+### Loop reminders and stops
+
+#### What the model sees
+
+Reminders arrive as context messages after the call's result; a stop note is appended to the result of the call that reached the stop count.
+
+##### Edit-revert reminder
+
+```markdown
+<path> has been changed back to an earlier state <n> times (an edit-revert cycle). You are undoing your own changes: decide which version is right and why before editing this file again.
+```
+
+##### Repeated-error reminder
+
+```markdown
+<tool> failed <n> times in a row with the same error: <message>. Repeating it will fail again: read the error, change the approach, or report what blocks you.
+```
+
+##### Stop note, appended to the result
+
+```markdown
+Stopped: <reason>. This turn ends here so the loop does not continue unattended. When the user replies, explain what you tried, why it kept failing or undoing itself, and what you need from them.
+```
+
+#### Token effect
+
+One short message per report; error messages are cut at 300 characters.
+
+#### KV Cache effect
+
+Append-only, as above.
 
 ## Known Limitations and Deferred Work
 

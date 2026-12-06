@@ -4030,6 +4030,30 @@ export interface Config {
    * always compares the FULL canonical string).
    */
   argumentsPreviewChars?: number
+  /**
+   * Consecutive identical calls at which the turn stops, after the reminder that says so; `0` (default) never stops.
+   * Must exceed the first threshold when set.
+   */
+  stopAt?: number
+  /**
+   * Edit-revert cycles on one file: an `edit` that undoes an earlier edit (its old and new text swapped), or a `write`
+   * that brings back content the file had before a different write. `remind` cycles add a reminder; `stop` cycles stop
+   * the turn (`0` never stops). Defaults `{ remind: 2, stop: 0 }`.
+   */
+  editRevert?: LoopLimits
+  /**
+   * The same tool failing with the same error, whatever its arguments, consecutive across tracked calls; a success
+   * ends the run. Defaults `{ remind: 3, stop: 0 }`.
+   */
+  repeatedErrors?: LoopLimits
+}
+
+/** When a detected loop is reported, and when it stops the turn. */
+export interface LoopLimits {
+  /** Count that adds a reminder. */
+  remind: number
+  /** Count that stops the turn at its next step; `0` never stops. */
+  stop: number
 }
 ```
 <!-- END GENERATED config-catalog:@hackdevcode/dsh-repeat-tool-reminder -->

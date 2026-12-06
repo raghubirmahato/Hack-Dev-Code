@@ -54,7 +54,36 @@ export interface Config {
    * always compares the FULL canonical string).
    */
   argumentsPreviewChars?: number
+  /**
+   * Consecutive identical calls at which the turn stops, after the reminder that says so; `0` (default) never stops.
+   * Must exceed the first threshold when set.
+   */
+  stopAt?: number
+  /**
+   * Edit-revert cycles on one file: an `edit` that undoes an earlier edit (its old and new text swapped), or a `write`
+   * that brings back content the file had before a different write. `remind` cycles add a reminder; `stop` cycles stop
+   * the turn (`0` never stops). Defaults `{ remind: 2, stop: 0 }`.
+   */
+  editRevert?: LoopLimits
+  /**
+   * The same tool failing with the same error, whatever its arguments, consecutive across tracked calls; a success
+   * ends the run. Defaults `{ remind: 3, stop: 0 }`.
+   */
+  repeatedErrors?: LoopLimits
 }
+
+/** When a detected loop is reported, and when it stops the turn. */
+export interface LoopLimits {
+  /** Count that adds a reminder. */
+  remind: number
+  /** Count that stops the turn at its next step; `0` never stops. */
+  stop: number
+}
+
+const LoopLimits = (remind: number): z<LoopLimits> => z.object({
+  remind: z.number().default(remind),
+  stop: z.number().default(0),
+})
 
 export const Config: z<Config> = z.object({
   thresholds: z.array(z.number()).default([3, 5, 8]),
@@ -62,6 +91,9 @@ export const Config: z<Config> = z.object({
   exclude: z.array(z.string()).default([]),
   restartCountAfter: z.array(z.string()).default([]),
   argumentsPreviewChars: z.number().default(500),
+  stopAt: z.number().default(0),
+  editRevert: LoopLimits(2).default({ remind: 2, stop: 0 }),
+  repeatedErrors: LoopLimits(3).default({ remind: 3, stop: 0 }),
 })
 
 /**
@@ -155,13 +187,46 @@ function validateThresholds(values: number[]): number[] {
   return [...values].sort((a, b) => a - b)
 }
 
-/**
- * Prepend the guard's reminder while preserving every downstream context's
- * source and metadata.
- */
-function prependContext(ours: UserMessage, theirs: UserMessage[] | undefined): UserMessage[] {
-  return [ours, ...theirs ?? []]
+/** The reminder that a loop stopped the turn, naming why. */
+function stoppedReminder(what: string): string {
+  return `Stopped: ${what}. This turn ends here so the loop does not continue unattended. `
+    + 'When the user replies, explain what you tried, why it kept failing or undoing itself, and what you need from them.'
 }
+
+/** Validate one loop limit pair. */
+function validateLimits(name: string, limits: LoopLimits): LoopLimits {
+  if (!Number.isInteger(limits.remind) || limits.remind < 1) {
+    throw new Error(`repeat-tool-reminder: invalid ${name}.remind ${limits.remind} — must be an integer >= 1`)
+  }
+  if (!Number.isInteger(limits.stop) || limits.stop < 0 || (limits.stop > 0 && limits.stop < limits.remind)) {
+    throw new Error(`repeat-tool-reminder: invalid ${name}.stop ${limits.stop} — must be 0 or an integer >= remind`)
+  }
+  return limits
+}
+
+/** The path a file tool call names, when it names one. */
+function filePath(args: unknown): string | undefined {
+  if (typeof args !== 'object' || args === null || Array.isArray(args)) return undefined
+  const record = args as Record<string, unknown>
+  const path = record.file_path ?? record.path
+  return typeof path === 'string' && path !== '' ? path : undefined
+}
+
+/** One agent's edit history of one file, for revert detection. */
+interface FileHistory {
+  /** `old\u0000new` of each edit not yet undone. */
+  edits: string[]
+  /** Contents of recent writes, newest last. */
+  writes: string[]
+  /** Cycles detected so far. */
+  reverts: number
+}
+
+/** Most edits and writes remembered per file. */
+const HISTORY_LIMIT = 16
+
+/** What one detector reports for a call: nothing, a reminder, or a stop with its note. */
+type LoopReport = UserMessage | { readonly stop: string } | undefined
 
 /** One agent's consecutive-repeat chain: the last tracked call's identity key and its run length. */
 interface Chain {
@@ -186,7 +251,88 @@ export function apply(ctx: Context, config: Config): void {
     throw new Error(`repeat-tool-reminder: invalid argumentsPreviewChars ${argumentsPreviewChars} — must be an integer >= 1`)
   }
 
+  const stopAt = config.stopAt as number
+  if (!Number.isInteger(stopAt) || stopAt < 0 || (stopAt > 0 && stopAt <= (thresholds[0] ?? 0))) {
+    throw new Error(`repeat-tool-reminder: invalid stopAt ${stopAt} — must be 0 or an integer above the first threshold`)
+  }
+  const editRevert = validateLimits('editRevert', config.editRevert as LoopLimits)
+  const repeatedErrors = validateLimits('repeatedErrors', config.repeatedErrors as LoopLimits)
+
   const chains = new WeakMap<Agent, Chain>()
+  const files = new WeakMap<Agent, Map<string, FileHistory>>()
+  const errors = new WeakMap<Agent, Chain>()
+  /** Agents whose next step a detected loop stops. */
+  const stopping = new WeakSet<Agent>()
+
+  const notice = (text: string, summary: string): UserMessage => createUserMessage({
+    content: [{ type: 'text', text }],
+    source: { ...REMINDER_SOURCE, form: 'notice', summary },
+  })
+
+  /** Count an edit-revert cycle for a successful `edit` or `write`; returns the cycle count when this call made one. */
+  function revertCount(agent: Agent, exec: ToolExecution): number | undefined {
+    const path = filePath(exec.arguments)
+    if (path === undefined) return undefined
+    const args = exec.arguments as Record<string, unknown>
+    const byPath = files.get(agent) ?? new Map<string, FileHistory>()
+    files.set(agent, byPath)
+    const history = byPath.get(path) ?? { edits: [], writes: [], reverts: 0 }
+    byPath.set(path, history)
+    let reverted = false
+    if (exec.name === 'edit' && typeof args.old_string === 'string' && typeof args.new_string === 'string') {
+      const undo = history.edits.indexOf(`${args.new_string}\u0000${args.old_string}`)
+      if (undo >= 0) {
+        history.edits.splice(undo, 1)
+        reverted = true
+      } else {
+        history.edits.push(`${args.old_string}\u0000${args.new_string}`)
+        if (history.edits.length > HISTORY_LIMIT) history.edits.shift()
+      }
+    } else if (exec.name === 'write' && typeof args.content === 'string') {
+      const content = args.content
+      reverted = history.writes.length > 0 && history.writes.at(-1) !== content && history.writes.includes(content)
+      history.writes.push(content)
+      if (history.writes.length > HISTORY_LIMIT) history.writes.shift()
+    } else {
+      return undefined
+    }
+    if (!reverted) return undefined
+    history.reverts += 1
+    return history.reverts
+  }
+
+  /** Detect edit-revert cycles and repeated errors for one model-direct call; returns a reminder at a limit. */
+  function observeLoops(exec: ToolExecution, result: Readonly<ToolExecutionResult>): LoopReport {
+    const agent = exec.agent
+    if (agent === undefined || exec.parent !== undefined || !tracked(exec.name)) return undefined
+    if (result.isError) {
+      const message = result.error.message.slice(0, 300)
+      const key = JSON.stringify([exec.name, message])
+      const chain = errors.get(agent)
+      const count = chain?.key === key ? chain.count + 1 : 1
+      errors.set(agent, { key, count })
+      const what = `${exec.name} failed ${String(count)} times in a row with the same error: ${message}`
+      if (repeatedErrors.stop > 0 && count >= repeatedErrors.stop) {
+        stopping.add(agent)
+        return { stop: stoppedReminder(what) }
+      }
+      if (count !== repeatedErrors.remind) return undefined
+      return notice(`${what}. Repeating it will fail again: read the error, change the approach, or report what blocks you.`,
+        `${exec.name} error × ${String(count)}`)
+    }
+    errors.delete(agent)
+    const reverts = revertCount(agent, exec)
+    if (reverts === undefined) return undefined
+    const path = filePath(exec.arguments) ?? ''
+    const what = `${path} has been changed back to an earlier state ${String(reverts)} times (an edit-revert cycle)`
+    if (editRevert.stop > 0 && reverts >= editRevert.stop) {
+      stopping.add(agent)
+      return { stop: stoppedReminder(what) }
+    }
+    if (reverts !== editRevert.remind) return undefined
+    return notice(`${what}. You are undoing your own changes: decide which version is right and why before editing this file again.`,
+      `revert × ${String(reverts)}`)
+  }
 
   /** Whether a tool participates in the chain (untracked calls are transparent: they neither count nor reset). */
   function tracked(toolName: string): boolean {
@@ -202,7 +348,7 @@ export function apply(ctx: Context, config: Config): void {
    * same pipeline), and a model hammering a denied call is exactly the loop
    * worth breaking.
    */
-  function observe(exec: ToolExecution, result: Readonly<ToolExecutionResult>): UserMessage | undefined {
+  function observe(exec: ToolExecution, result: Readonly<ToolExecutionResult>): LoopReport {
     if (!exec.agent || exec.parent !== undefined) return undefined
     if (!result.isError && restartPatterns.some(pattern => pattern.test(exec.name))) {
       chains.delete(exec.agent)
@@ -214,14 +360,15 @@ export function apply(ctx: Context, config: Config): void {
     const chain = chains.get(exec.agent)
     const count = chain !== undefined && chain.key === key ? chain.count + 1 : 1
     chains.set(exec.agent, { key, count })
+    if (stopAt > 0 && count >= stopAt) {
+      stopping.add(exec.agent)
+      return { stop: stoppedReminder(`${exec.name} was called ${String(count)} times in a row with identical arguments`) }
+    }
     if (!thresholdSet.has(count)) return undefined
     const text = count === thresholds[0]
       ? GENTLE_REMINDER
       : detailedReminder(exec.name, count, previewArguments(canonical, argumentsPreviewChars))
-    return createUserMessage({
-      content: [{ type: 'text', text }],
-      source: { ...REMINDER_SOURCE, form: 'notice', summary: `${exec.name} × ${count}` },
-    })
+    return notice(text, `${exec.name} × ${String(count)}`)
   }
 
   // Observe-and-enrich, never veto: count first (state advances regardless of
@@ -229,17 +376,39 @@ export function apply(ctx: Context, config: Config): void {
   // replace, then fold the reminder onto whatever came back — additionalContexts
   // rides both decision variants, so a blocked call still gets the nudge.
   ctx.on('tools/post-execute', async (exec, result, next): Promise<PostToolDecision> => {
-    const reminder = observe(exec, result)
+    // An identical-call report covers a repeated error of the same call, so only one of the two speaks.
+    const repeat = observe(exec, result)
+    const loop = observeLoops(exec, result)
+    const reports = [repeat, repeat === undefined || (loop !== undefined && 'stop' in loop) ? loop : undefined]
+    const stop = reports.find((report): report is { stop: string } => report !== undefined && 'stop' in report)
+    const reminders = reports.filter((report): report is UserMessage => report !== undefined && !('stop' in report))
     const downstream = await next()
-    if (!reminder) return downstream
-    return { ...downstream, additionalContexts: prependContext(reminder, downstream.additionalContexts) }
+    const withReminders = reminders.length === 0 ? downstream
+      : { ...downstream, additionalContexts: [...reminders, ...downstream.additionalContexts ?? []] }
+    if (stop === undefined) return withReminders
+    // The stop note rides in the result itself: the next step, which would carry added context, is the one refused.
+    const block = { type: 'text' as const, text: stop.stop }
+    if (withReminders.kind === 'block') return { ...withReminders, feedback: [...withReminders.feedback, block] }
+    if (withReminders.value !== undefined) return { ...withReminders, additionalContexts: [notice(stop.stop, 'stopped'), ...withReminders.additionalContexts ?? []] }
+    return { ...withReminders, content: [...withReminders.content ?? result.content, block] }
   })
 
   // A user interjection changes the context; repetition across it is not a
   // loop. Pure reset hook: always delegates (attaching nothing, vetoing
   // nothing).
+  // A stop takes effect at the step after the reminder, so the reminder is in the log the user reads.
   ctx.on('agent/pre-step', ({ agent, messages }, next): Promise<PreStepDecision> => {
-    if (messages.some(message => message.source.kind === 'user')) chains.delete(agent)
+    if (messages.some(message => message.source.kind === 'user')) {
+      chains.delete(agent)
+      errors.delete(agent)
+      files.delete(agent)
+      stopping.delete(agent)
+      return next()
+    }
+    if (stopping.has(agent)) {
+      stopping.delete(agent)
+      return Promise.resolve({ kind: 'reject' })
+    }
     return next()
   })
 }
