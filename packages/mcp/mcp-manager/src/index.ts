@@ -35,6 +35,7 @@ import type { McpManagedServerEntry, McpServerRegistration } from './entry.ts'
 import type { McpManagedServerStatus, McpManagedServerView } from './types.ts'
 // Side-effect type imports: declare the tool service and Loader's volatile events.
 import type {} from '@hackdevcode/dsh-tools'
+import type {} from '@hackdevcode/dsh-power-manager'
 import type {} from '@hackdevcode/cordis-plugin-loader'
 
 export type { McpManagedServerEntry, McpServerRegistration } from './entry.ts'
@@ -144,6 +145,16 @@ export default class McpServerManager extends TypertRemoteService {
       if (fiber === owner && fiber.uid === null) this.stop()
     }, { global: true })
     this.ctx.on('loader/volatile-update', () => { void this.entriesChanged('config reconcile') })
+    // After the machine wakes, servers waiting out a backoff or given up are tried again at once.
+    this.ctx.on('power/resumed', () => {
+      for (const server of this.list()) {
+        const state = server.status.state
+        if (state !== 'reconnecting' && !(state === 'failed' && 'reason' in server.status && server.status.reason === 'gave-up')) continue
+        this.restart(server.name).catch((error: unknown) => {
+          this.ctx.logger.warn(`mcp-manager: could not reconnect "${server.name}" after waking: ${String(error)}`)
+        })
+      }
+    })
     // The service is visible to dependents only once this fiber is ACTIVE, so
     // the first reconcile waits for activation instead of racing it.
     void this.ctx.fiber.await().then(

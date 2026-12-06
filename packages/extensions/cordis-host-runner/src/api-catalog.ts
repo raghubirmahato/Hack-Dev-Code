@@ -6625,6 +6625,14 @@ export const EVENT_API: readonly EventApiEntry[] = [
     parameters: [],
   },
   {
+    name: 'power/resumed',
+    mode: 'emit',
+    signature: '\'power/resumed\'(payload: { readonly sleptMs: number }): void',
+    summary: 'The machine woke after the Host\'s timers were held for `sleptMs` milliseconds, such as from sleep or hibernation.',
+    description: 'The machine woke after the Host\'s timers were held for `sleptMs` milliseconds, such as from sleep or hibernation. Time-driven services listen to catch up at once.',
+    parameters: [{ name: 'payload', description: 'how long the Host\'s timers were held.' }],
+  },
+  {
     name: 'schedule/changed',
     mode: 'emit',
     signature: '\'schedule/changed\'(): void',

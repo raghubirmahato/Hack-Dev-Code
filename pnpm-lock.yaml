@@ -3685,6 +3685,9 @@ importers:
       '@hackdevcode/dsh-plugin-recommendations':
         specifier: workspace:*
         version: link:../../extensions/plugin-recommendations
+      '@hackdevcode/dsh-power-manager':
+        specifier: workspace:*
+        version: link:../../host/power-manager
       '@hackdevcode/dsh-schedule':
         specifier: workspace:*
         version: link:../../schedule/schedule
@@ -15460,6 +15463,19 @@ importers:
         specifier: workspace:*
         version: link:../../typert/protocol
 
+  packages/host/power-manager:
+    dependencies:
+      '@hackdevcode/schemastery':
+        specifier: link:../../../vendor/schemastery
+        version: link:../../../vendor/schemastery
+    devDependencies:
+      '@hackdevcode/cordis':
+        specifier: workspace:~
+        version: link:../../../vendor/cordis
+      '@hackdevcode/dsh-agent':
+        specifier: workspace:*
+        version: link:../../core/agent
+
   packages/host/product-telemetry-otel:
     dependencies:
       '@hackdevcode/schemastery':
@@ -16801,6 +16817,9 @@ importers:
       '@hackdevcode/dsh-mcp-client':
         specifier: workspace:*
         version: link:../mcp-client
+      '@hackdevcode/dsh-power-manager':
+        specifier: workspace:*
+        version: link:../../host/power-manager
       '@hackdevcode/dsh-session-projection':
         specifier: workspace:*
         version: link:../../session/session-projection
@@ -17443,6 +17462,9 @@ importers:
       '@hackdevcode/dsh-loader-smoke':
         specifier: workspace:*
         version: link:../../test-support/loader-smoke
+      '@hackdevcode/dsh-power-manager':
+        specifier: workspace:*
+        version: link:../../host/power-manager
       '@hackdevcode/dsh-session':
         specifier: workspace:*
         version: link:../../core/session

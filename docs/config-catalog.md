@@ -3516,7 +3516,7 @@ export interface BrowserExit {
 
 - `inject`: `tools`
 - `refs`: [`McpOAuthConfigInput`](../packages/mcp/mcp-client/src/index.ts) · [`ReconnectConfig`](../packages/mcp/mcp-client/src/index.ts) · `Volatile` (`@hackdevcode/cordis`)
-- `source`: [`packages/mcp/mcp-manager/src/index.ts:44`](../packages/mcp/mcp-manager/src/index.ts)
+- `source`: [`packages/mcp/mcp-manager/src/index.ts:45`](../packages/mcp/mcp-manager/src/index.ts)
 
 ```ts config-catalog
 /** Manager configuration with live server entries. */
@@ -3878,6 +3878,25 @@ export interface Config {
 ```
 <!-- END GENERATED config-catalog:@hackdevcode/dsh-plugin-package-inventory-deepseek -->
 
+<!-- BEGIN GENERATED config-catalog:@hackdevcode/dsh-power-manager -->
+<a id="hackdevcodedsh-power-manager"></a>
+
+## `@hackdevcode/dsh-power-manager`
+
+- `inject`: `agents`
+- `source`: [`packages/host/power-manager/src/index.ts:31`](../packages/host/power-manager/src/index.ts)
+
+```ts config-catalog
+/** Power manager options. */
+export interface Config {
+  /** Hold a wake lock while any agent runs. Defaults to true. */
+  keepAwake?: boolean
+  /** Seconds between wake checks; a gap of more than twice this plus 60 seconds counts as a sleep. Defaults to 30. */
+  wakeCheckSeconds?: number
+}
+```
+<!-- END GENERATED config-catalog:@hackdevcode/dsh-power-manager -->
+
 <!-- BEGIN GENERATED config-catalog:@hackdevcode/dsh-ptc-runtime-node -->
 <a id="hackdevcodedsh-ptc-runtime-node"></a>
 
@@ -4157,7 +4176,7 @@ export interface Config {
 ## `@hackdevcode/dsh-schedule`
 
 - `inject`: `agents` · `sessions` · `storageDomain` · `sessionPersistence`
-- `source`: [`packages/schedule/schedule/src/index.ts:87`](../packages/schedule/schedule/src/index.ts)
+- `source`: [`packages/schedule/schedule/src/index.ts:88`](../packages/schedule/schedule/src/index.ts)
 
 ```ts config-catalog
 /** Configuration for the Host Schedule domain. */

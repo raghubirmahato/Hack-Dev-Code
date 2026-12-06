@@ -6,6 +6,7 @@
   },
   "include": ["src"],
   "references": [
+    { "path": "../../host/power-manager" },
     { "path": "../../util/timeout" },
     { "path": "../../core/agent" },
     { "path": "../../session/working-directory" },

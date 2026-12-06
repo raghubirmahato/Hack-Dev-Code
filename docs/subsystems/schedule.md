@@ -12,6 +12,9 @@ Schedule checks admission inside its mutation FIFO and acknowledges Session inbo
 The internal `TimeSource` passes actual wall-clock milliseconds to one asynchronous callback that awaits the serialized due scan. It owns a segmented timer and coalesced requests; runtime policy owns deadlines, recurrence evaluation, batching, floors, and persistence. It is not root-exported.
 
 <a id="durable-tasks"></a>
+
+When [`dsh-power-manager`](../../packages/host/power-manager/README.md) reports `power/resumed` after the machine slept, the schedule service requests a drive at once, so occurrences that fell due during sleep are delivered without waiting for the late timer.
+
 ## Durable tasks
 
 The plugin README owns the current [v2 task schema, v1 defaults, and persisted JSON example](../../packages/schedule/schedule/README.md#storage-format). The domain retains its name, routing, and whole-unit layout. All seven timing kinds remain authoritative; normalization preserves committed occurrences and does not convert Cron into RRULE.
@@ -290,6 +293,28 @@ async edit( request: ScheduleEditRequest, actorSessionId?: SessionId, signal?: A
 Types: [SessionId](core.md)
 
 Source: [`packages/schedule/schedule/src/index.ts`](../../packages/schedule/schedule/src/index.ts)
+
+<a id="power-events"></a>
+
+### `power/*` events
+
+<a id="powerresumed--emit"></a>
+
+#### `power/resumed` — emit
+
+The machine woke after the Host's timers were held for `sleptMs` milliseconds, such as from sleep or hibernation. Time-driven services listen to catch up at once.
+
+```ts cordis-catalog
+/**
+ * The machine woke after the Host's timers were held for `sleptMs` milliseconds, such as from sleep or hibernation.
+ * Time-driven services listen to catch up at once.
+ * @param payload - how long the Host's timers were held.
+ * @mode emit
+ */
+'power/resumed'(payload: { readonly sleptMs: number }): void
+```
+
+Source: [`packages/host/power-manager/src/index.ts`](../../packages/host/power-manager/src/index.ts)
 
 <a id="schedule-events"></a>
 

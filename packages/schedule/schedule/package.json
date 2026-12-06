@@ -63,7 +63,8 @@
     "@hackdevcode/dsh-typert-protocol": "workspace:*",
     "@hackdevcode/dsh-util-time": "workspace:*",
     "@hackdevcode/dsh-workspace": "workspace:*",
-    "@hackdevcode/cordis": "workspace:~"
+    "@hackdevcode/cordis": "workspace:~",
+    "@hackdevcode/dsh-power-manager": "workspace:*"
   },
   "dependencies": {
     "@hackdevcode/dsh-brand": "workspace:*",
@@ -111,6 +112,12 @@
     "@hackdevcode/dsh-workspace": "workspace:*",
     "@hackdevcode/cordis": "workspace:~",
     "@hackdevcode/dsh-goal": "workspace:*",
-    "@hackdevcode/dsh-goal-round-driver": "workspace:*"
+    "@hackdevcode/dsh-goal-round-driver": "workspace:*",
+    "@hackdevcode/dsh-power-manager": "workspace:*"
+  },
+  "peerDependenciesMeta": {
+    "@hackdevcode/dsh-power-manager": {
+      "optional": true
+    }
   }
 }

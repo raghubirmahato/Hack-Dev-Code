@@ -186,6 +186,11 @@
       name: '@hackdevcode/dsh-mcp-manager'
       inject: [credentials]
 
+    # Keeps the machine awake while agents run and reports waking from sleep,
+    # so schedules and MCP servers catch up at once.
+    - id: power-manager
+      name: '@hackdevcode/dsh-power-manager'
+
     # A repository's .mcp.json servers, offered to the model and started only
     # after the person approves the exact commands; the file is never written.
     - id: mcp-workspace

@@ -72,7 +72,8 @@
     "@hackdevcode/dsh-typert-protocol": "workspace:*",
     "@hackdevcode/dsh-credentials": "workspace:*",
     "@hackdevcode/dsh-agent": "workspace:*",
-    "@hackdevcode/dsh-working-directory": "workspace:*"
+    "@hackdevcode/dsh-working-directory": "workspace:*",
+    "@hackdevcode/dsh-power-manager": "workspace:*"
   },
   "dependencies": {
     "@hackdevcode/dsh-timeout": "workspace:*",
@@ -97,6 +98,12 @@
     "@hackdevcode/dsh-typert-protocol": "workspace:*",
     "@hackdevcode/dsh-session-projection": "workspace:*",
     "@hackdevcode/dsh-agent": "workspace:*",
-    "@hackdevcode/dsh-working-directory": "workspace:*"
+    "@hackdevcode/dsh-working-directory": "workspace:*",
+    "@hackdevcode/dsh-power-manager": "workspace:*"
+  },
+  "peerDependenciesMeta": {
+    "@hackdevcode/dsh-power-manager": {
+      "optional": true
+    }
   }
 }

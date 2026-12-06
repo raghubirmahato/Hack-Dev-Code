@@ -227,7 +227,8 @@
     "@hackdevcode/dsh-client-ui-plugin-recommendations": "workspace:*",
     "@hackdevcode/dsh-client-ui-slots": "workspace:*",
     "@hackdevcode/dsh-client-ui-primitives": "workspace:*",
-    "@hackdevcode/dsh-client-ui-dockkit": "workspace:*"
+    "@hackdevcode/dsh-client-ui-dockkit": "workspace:*",
+    "@hackdevcode/dsh-power-manager": "workspace:*"
   },
   "peerDependencies": {
     "@hackdevcode/cordis": "workspace:~",

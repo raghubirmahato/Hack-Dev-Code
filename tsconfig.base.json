@@ -630,6 +630,7 @@
       "@hackdevcode/dsh-plugin-market": ["./packages/boot/plugin-market/src"],
       "@hackdevcode/dsh-plugin-market-index": ["./packages/util/plugin-market-index/src"],
       "@hackdevcode/dsh-plugin-package-inventory-deepseek": ["./packages/llm/plugin-package-inventory-deepseek/src"],
+      "@hackdevcode/dsh-power-manager": ["./packages/host/power-manager/src"],
       "@hackdevcode/dsh-ptc-runtime": ["./packages/ptc-runtime/ptc-runtime/src"],
       "@hackdevcode/dsh-ptc-runtime-node": ["./packages/ptc-runtime/ptc-runtime-node/src"],
       "@hackdevcode/dsh-pwsh-sandbox": ["./packages/shell/pwsh-sandbox/src"],

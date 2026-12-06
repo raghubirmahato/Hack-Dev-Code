@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Power manager",
+    "description": "Keep the machine awake while agents run, and resume schedules after it wakes."
+  }
+}

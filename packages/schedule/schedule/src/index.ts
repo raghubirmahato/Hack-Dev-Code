@@ -1,4 +1,5 @@
 /** Host-wide durable reminders and shared human/model management. */
+import type {} from '@hackdevcode/dsh-power-manager'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { isDeepStrictEqual } from 'node:util'
@@ -362,6 +363,8 @@ export class ScheduleService extends TypertRemoteService {
         },
         () => this.borrowSessionController())
       runtime.requestDrive()
+      // After the machine wakes, deliver what fell due while it slept without waiting for the late timer.
+      ctx.on('power/resumed', () => { runtime.requestDrive() })
       // The composite effect owns resource teardown; this effect only joins initialization.
       return () => undefined
     })
