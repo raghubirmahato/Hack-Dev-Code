@@ -76,6 +76,10 @@ Keep these on every port. Each group lists the commits to read when a port confl
 | Skills | Skill frontmatter gains `activation.globs` and `requires.toolGroups`; `tool-skill` announces a skill whose globs match a file the agent read or changed. | `aee37f986e` |
 | Tool search | `ctx.tools.searchable`, `tool_search`, `loadGroups`/`recordsGroupLoads`; MCP `toolLoading: search`; skills load `requires.toolGroups`. | `a173fa4799` |
 | Rules and workspace MCP | Claude skills roots, Cursor and Claude rules as skills and always-apply instructions; `@hackdevcode/dsh-mcp-manager/workspace` offers `.mcp.json` servers behind approval. | `4a0a14d2ce` |
+| Loop breaker | `repeat-tool-reminder` detects edit-revert cycles and repeated errors and can stop a looping turn. | `b2c27a8e43` |
+| Schedule retry | Opt-in capped-backoff retry with a stored, shown `lastFailure` and dead letter. | `29caee044a` |
+| Goal boot resume | `autoResume: 'on-boot'` goals and the round driver's restart resumer with a recovery note. | `91b87e5450` |
+| Goal budgets | Durable token, USD and time budgets that block a goal with `budget-exceeded`. | `c24b40fd64` |
 | Gates | `verify-empty-catch` no longer requires the removed `website/` folder. | `7eafed6203` |
 | Tests | Longer timeouts for git-heavy and process-spawning tests on slower Linux machines, and fixes for Windows-only failures. | `296e076211`, `ef9f038859`, `032b16524f` |
 
