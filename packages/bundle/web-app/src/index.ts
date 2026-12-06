@@ -12,6 +12,7 @@
  * @module @hackdevcode/dsh-web-app
  */
 
+import { chmod, mkdir, writeFile } from 'node:fs/promises'
 import { spawn, type ChildProcess } from 'node:child_process'
 import { createRequire } from 'node:module'
 import { dirname, join } from 'node:path'
@@ -70,6 +71,11 @@ export interface Config {
    * Absent or YAML `null` advertises the bind-address URL.
    */
   publicUrl?: string
+  /**
+   * Write the URL lines, sign-in token included, to this file (mode 0600) once the server is ready, for a background
+   * Host whose output nobody reads; absent writes none.
+   */
+  urlFile?: string
 }
 
 export const Config: z<Config> = z.object({
@@ -77,6 +83,7 @@ export const Config: z<Config> = z.object({
   printUrl: z.boolean().default(true),
   surfaceContext: z.boolean().default(true),
   publicUrl: z.transform(z.string(), value => parsePublicUrl(value).href),
+  urlFile: z.string(),
 })
 
 /** Environment variable naming the advertised URL of this Web GUI. */
@@ -225,7 +232,7 @@ export function apply(ctx: Context, config: Config): void {
       })
     })
   }
-  if (config.printUrl || handoffBrowser) {
+  if (config.printUrl || handoffBrowser || config.urlFile !== undefined) {
     const lifetime = new AbortController()
     let opening: Promise<void> | undefined
     ctx.effect(() => async () => {
@@ -239,6 +246,16 @@ export function apply(ctx: Context, config: Config): void {
       ANNOUNCED_ROOTS.add(ctx[Context.root])
       if (config.printUrl) {
         for (const entry of entries) console.log(`${entry.label}: ${entry.url}`)
+      }
+      if (config.urlFile !== undefined) {
+        const file = config.urlFile
+        const text = entries.map(entry => `${entry.label}: ${entry.url}\n`).join('')
+        void mkdir(dirname(file), { recursive: true })
+          .then(() => writeFile(file, text, { mode: 0o600 }))
+          .then(() => chmod(file, 0o600))
+          .catch((error: unknown) => {
+            console.error(`web-app: could not write the URL file ${file}: ${error instanceof Error ? error.message : String(error)}`)
+          })
       }
       const entry = entries.find(entry => entry.open)
       if (handoffBrowser && entry !== undefined) {

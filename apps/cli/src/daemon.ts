@@ -6,7 +6,7 @@
  */
 
 import { execFile } from 'node:child_process'
-import { mkdir, rm, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { promisify } from 'node:util'
@@ -34,6 +34,23 @@ export interface DaemonPlan {
 export interface HostLaunch {
   readonly node: string
   readonly bin: string
+  /** Where the Host writes its sign-in URL lines once ready. */
+  readonly urlFile: string
+}
+
+/** The Web Host's own arguments: no browser at login, and the sign-in URL written where `daemon url` reads it. */
+function hostArgs(launch: HostLaunch): string[] {
+  return [launch.node, launch.bin, 'web', '--no-open', '--url-file', launch.urlFile]
+}
+
+/**
+ * The file the daemon's Web Host writes its sign-in URL to.
+ * @param env - the environment, for `DSH_HOME`.
+ * @param home - the user's home directory.
+ * @returns the path under the Hack Dev Code home.
+ */
+export function daemonUrlFile(env: NodeJS.ProcessEnv, home: string): string {
+  return join(env.DSH_HOME ?? join(home, '.hackdevcode'), 'daemon-url.txt')
 }
 
 /** Quote one Windows command-line argument. */
@@ -55,10 +72,10 @@ function unitQuote(value: string): string {
  * @returns what to write and run, or undefined on a platform without a supported service manager.
  */
 export function daemonPlan(
-  action: DaemonInvocation['action'], platform: NodeJS.Platform, launch: HostLaunch, home: string,
+  action: Exclude<DaemonInvocation['action'], 'url'>, platform: NodeJS.Platform, launch: HostLaunch, home: string,
 ): DaemonPlan | undefined {
   if (platform === 'win32') {
-    const run = [launch.node, launch.bin, 'web'].map(winQuote).join(' ')
+    const run = hostArgs(launch).map(winQuote).join(' ')
     switch (action) {
       case 'install': return {
         commands: [
@@ -90,7 +107,7 @@ export function daemonPlan(
             'After=network-online.target',
             '',
             '[Service]',
-            `ExecStart=${[launch.node, launch.bin, 'web'].map(unitQuote).join(' ')}`,
+            `ExecStart=${hostArgs(launch).map(unitQuote).join(' ')}`,
             'Restart=on-failure',
             'RestartSec=10',
             '',
@@ -116,13 +133,30 @@ export function daemonPlan(
 
 const run = promisify(execFile)
 
+/** Print the sign-in URL lines the daemon's Web Host wrote. */
+async function printUrl(urlFile: string): Promise<number> {
+  let text: string
+  try {
+    text = await readFile(urlFile, 'utf8')
+  } catch (error: unknown) {
+    // No file yet: the Host is not installed, not started, or still starting.
+    process.stderr.write(`hackdev daemon: no sign-in address yet (${error instanceof Error ? error.message : String(error)}); `
+      + 'install or start the daemon, then try again in a few seconds.\n')
+    return 1
+  }
+  process.stdout.write(text)
+  return 0
+}
+
 /**
  * Run one daemon action.
  * @param invocation - the parsed action.
  * @returns the process exit code.
  */
 export async function runDaemon(invocation: DaemonInvocation): Promise<number> {
-  const launch: HostLaunch = { node: process.execPath, bin: process.argv[1] ?? '' }
+  const urlFile = daemonUrlFile(process.env, homedir())
+  if (invocation.action === 'url') return await printUrl(urlFile)
+  const launch: HostLaunch = { node: process.execPath, bin: process.argv[1] ?? '', urlFile }
   const plan = daemonPlan(invocation.action, process.platform, launch, homedir())
   if (plan === undefined) {
     process.stderr.write(`hackdev daemon: ${process.platform} is not supported yet; run "hackdev web" in a terminal instead.\n`)
@@ -149,7 +183,8 @@ export async function runDaemon(invocation: DaemonInvocation): Promise<number> {
   }
   if (plan.remove !== undefined) await rm(plan.remove, { force: true })
   if (!failed && invocation.action === 'install') {
-    process.stdout.write('The Web Host now starts when you log in; open http://127.0.0.1:3080 to reattach.\n')
+    process.stdout.write('The Web Host now starts when you log in. Run "hackdev daemon url" for the sign-in address;\n'
+      + 'a browser that signed in once stays signed in across restarts.\n')
   }
   if (plan.advice !== undefined) process.stdout.write(`${plan.advice}\n`)
   return failed ? 1 : 0

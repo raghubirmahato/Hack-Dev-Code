@@ -6396,7 +6396,7 @@ export interface WebRuntimeConfig {
 ## `@hackdevcode/dsh-web-app`
 
 - `inject`: `webServer`
-- `source`: [`packages/bundle/web-app/src/index.ts:55`](../packages/bundle/web-app/src/index.ts)
+- `source`: [`packages/bundle/web-app/src/index.ts:56`](../packages/bundle/web-app/src/index.ts)
 
 ```ts config-catalog
 /** Plugin config: composed deployment settings plus per-invocation command-line values. */
@@ -6418,6 +6418,11 @@ export interface Config {
    * Absent or YAML `null` advertises the bind-address URL.
    */
   publicUrl?: string
+  /**
+   * Write the URL lines, sign-in token included, to this file (mode 0600) once the server is ready, for a background
+   * Host whose output nobody reads; absent writes none.
+   */
+  urlFile?: string
 }
 ```
 <!-- END GENERATED config-catalog:@hackdevcode/dsh-web-app -->

@@ -79,7 +79,7 @@ export type SessionsInvocation = SessionsStoreInvocation | SessionsExportInvocat
 /** `hackdev daemon <action>`: run the Web Host in the background for this user. */
 export interface DaemonInvocation {
   mode: 'daemon'
-  action: 'install' | 'uninstall' | 'start' | 'stop' | 'status'
+  action: 'install' | 'uninstall' | 'start' | 'stop' | 'status' | 'url'
 }
 
 /**
@@ -272,6 +272,7 @@ export function parseDshArgs(argv: readonly string[], version: string, manageDes
       ['start', 'start the installed Web Host'],
       ['stop', 'stop the installed Web Host'],
       ['status', 'print whether the installed Web Host runs'],
+      ['url', 'print the sign-in address of the running Web Host'],
     ] as const) {
       daemon.command(action).description(description).helpOption('-h, --help', 'show this help')
         .action(() => { resolved = { mode: 'daemon', action } })

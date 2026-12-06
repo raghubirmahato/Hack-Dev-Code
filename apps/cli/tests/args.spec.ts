@@ -120,7 +120,7 @@ describe('parseDshArgs', () => {
   })
 
   it('routes the daemon commands', () => {
-    for (const action of ['install', 'uninstall', 'start', 'stop', 'status'] as const) {
+    for (const action of ['install', 'uninstall', 'start', 'stop', 'status', 'url'] as const) {
       expect(parse(['daemon', action])).toEqual({ mode: 'daemon', action })
     }
     expect(exitCode(['daemon', 'restart'])).toBe(1)
