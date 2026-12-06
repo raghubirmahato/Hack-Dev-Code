@@ -425,6 +425,9 @@ function attachToDaemon(daemon: DaemonHost): void {
     event.preventDefault()
     if (/^https?:/u.test(url)) void shell.openExternal(url)
   })
+  // The Web UI asks before leaving a page, which in a window silently cancels closing it; the daemon keeps the
+  // Session, so closing the window loses nothing.
+  window.webContents.on('will-prevent-unload', (event) => { event.preventDefault() })
   window.once('ready-to-show', () => { window.show() })
   app.on('window-all-closed', () => { app.quit() })
   void window.loadURL(daemon.signInUrl)

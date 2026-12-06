@@ -17,34 +17,31 @@ const desktopLaunch = {
 const posix = (path: string | undefined): string | undefined => path?.replaceAll('\\', '/')
 const UNIT_PATH = '/home/me/.config/systemd/user/hackdevcode.service'
 
-/** The PowerShell script a Windows task line runs, decoded from its `-EncodedCommand`. */
-function taskScript(taskLine: string | undefined): string {
-  const encoded = taskLine?.split(' ').at(-1) ?? ''
-  return Buffer.from(encoded, 'base64').toString('utf16le')
-}
-
 describe('daemonPlan', () => {
   it('registers a hidden logon task on Windows that runs the Web Host without a browser, and runs it now', () => {
     const plan = daemonPlan('install', 'win32', launch, 'C:\\Users\\me')
     const create = plan?.commands[0]
     expect(create?.command).toBe('schtasks')
     expect(create?.args.slice(0, 9)).toEqual(['/Create', '/F', '/SC', 'ONLOGON', '/RL', 'LIMITED', '/TN', DAEMON_NAME, '/TR'])
-    const taskLine = create?.args[9]
-    expect(taskLine).toMatch(/^powershell\.exe -NoProfile -NonInteractive -WindowStyle Hidden -EncodedCommand /u)
-    expect(taskScript(taskLine)).toBe(
-      "& 'C:\\Program Files\\nodejs\\node.exe' 'C:\\hackdev\\bin.js' 'web' '--no-open' '--url-file' "
-      + "'C:\\Users\\me\\.hackdevcode\\daemon-url.txt'; exit $LASTEXITCODE",
-    )
+    expect(create?.args[9]).toBe('powershell.exe -NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy Bypass '
+      + '-File C:\\Users\\me\\.hackdevcode\\daemon-host.ps1')
+    expect(plan?.write).toEqual({
+      path: 'C:\\Users\\me\\.hackdevcode\\daemon-host.ps1',
+      content: "& 'C:\\Program Files\\nodejs\\node.exe' 'C:\\hackdev\\bin.js' 'web' '--no-open' '--url-file' "
+        + "'C:\\Users\\me\\.hackdevcode\\daemon-url.txt'; exit $LASTEXITCODE\r\n",
+    })
     expect(plan?.commands[1]).toEqual({ command: 'schtasks', args: ['/Run', '/TN', DAEMON_NAME] })
   })
 
-  it('starts the Desktop-installed command in Node mode with its own flags', () => {
-    const taskLine = daemonPlan('install', 'win32', desktopLaunch, 'C:\\Users\\me')?.commands[0]?.args[9]
-    expect(taskScript(taskLine)).toBe(
+  it('starts the Desktop-installed command in Node mode with its own flags, within the task line limit', () => {
+    const plan = daemonPlan('install', 'win32', desktopLaunch, 'C:\\Users\\me')
+    expect(plan?.write?.content).toBe(
       "$env:ELECTRON_RUN_AS_NODE='1'; & 'C:\\Users\\me\\AppData\\Local\\Programs\\Hack Dev Code\\Hack Dev Code.exe' "
       + "'--expose-internals' 'C:\\Users\\me\\AppData\\Local\\Programs\\Hack Dev Code\\resources\\app.asar\\dsh\\cli.js' "
-      + "'web' '--no-open' '--url-file' 'C:\\Users\\me\\.hackdevcode\\daemon-url.txt'; exit $LASTEXITCODE",
+      + "'web' '--no-open' '--url-file' 'C:\\Users\\me\\.hackdevcode\\daemon-url.txt'; exit $LASTEXITCODE\r\n",
     )
+    // schtasks refuses a task line longer than 261 characters.
+    expect(plan?.commands[0]?.args[9]?.length).toBeLessThanOrEqual(261)
   })
 
   it('ends the Host itself when stopping or uninstalling on Windows', () => {
@@ -53,6 +50,7 @@ describe('daemonPlan', () => {
     expect(stop?.[1]?.args.at(-1)).toContain("-like '*--url-file*C:\\Users\\me\\.hackdevcode\\daemon-url.txt*'")
     const uninstall = daemonPlan('uninstall', 'win32', launch, '')?.commands
     expect(uninstall?.map(step => step.args[0])).toEqual(['/End', '-NoProfile', '/Delete'])
+    expect(daemonPlan('uninstall', 'win32', launch, '')?.remove).toBe('C:\\Users\\me\\.hackdevcode\\daemon-host.ps1')
     expect(daemonPlan('status', 'win32', launch, '')?.commands[0]?.args).toContain('/Query')
   })
 

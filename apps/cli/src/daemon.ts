@@ -1,7 +1,8 @@
 /**
  * `hackdev daemon install|uninstall|start|stop|status`: run the Web Host in the background for this user, so closing
  * the window keeps agents, goals and schedules going and the Web UI reattaches at the same address. Windows registers a
- * Task Scheduler task that starts at logon; Linux a `systemd --user` unit. Nothing is installed system-wide.
+ * login entry in the user's own Run key (no administrator rights); Linux a `systemd --user` unit. Nothing is installed
+ * system-wide.
  * @module
  */
 
@@ -84,6 +85,10 @@ export function daemonUrlFile(env: NodeJS.ProcessEnv, home: string): string {
   return join(env.DSH_HOME ?? join(home, '.hackdevcode'), 'daemon-url.txt')
 }
 
+/** The user's own login start list, in PowerShell and `reg` spelling. */
+const RUN_KEY = 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Run'
+const RUN_KEY_REG = 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run'
+
 /** Quote one Windows command-line argument. */
 function winQuote(value: string): string {
   return /[\s"]/u.test(value) ? `"${value.replaceAll('"', '\\"')}"` : value
@@ -106,26 +111,42 @@ export function daemonPlan(
   action: Exclude<DaemonInvocation['action'], 'url'>, platform: NodeJS.Platform, launch: HostLaunch, home: string,
 ): DaemonPlan | undefined {
   if (platform === 'win32') {
-    const script = windowsHostScript(launch)
-    const run = ['powershell.exe', '-NoProfile', '-NonInteractive', '-WindowStyle', 'Hidden', '-EncodedCommand',
-      Buffer.from(script, 'utf16le').toString('base64')].map(winQuote).join(' ')
+    // A logon-triggered scheduled task needs administrator rights, so the login start is the user's own Run key, and
+    // the script lives in a file beside the sign-in file to keep that entry short.
+    const scriptPath = join(dirname(launch.urlFile), 'daemon-host.ps1')
+    const runArgs = ['-NoProfile', '-NonInteractive', '-WindowStyle', 'Hidden', '-ExecutionPolicy', 'Bypass', '-File', scriptPath]
+    const run = ['powershell.exe', ...runArgs].map(winQuote).join(' ')
+    const startNow: DaemonCommand = {
+      command: 'powershell.exe',
+      args: ['-NoProfile', '-NonInteractive', '-Command',
+        `Start-Process -FilePath powershell.exe -WindowStyle Hidden -ArgumentList @(${runArgs.map(psQuote).join(', ')})`],
+    }
+    const status: DaemonCommand = {
+      command: 'powershell.exe',
+      args: ['-NoProfile', '-NonInteractive', '-Command',
+        `$p = @(Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -like ${psQuote(`*--url-file*${launch.urlFile}*`)} }); `
+        + `$login = $null -ne (Get-ItemProperty -Path ${psQuote(RUN_KEY)} -Name ${psQuote(DAEMON_NAME)} -ErrorAction SilentlyContinue); `
+        + "'Web Host: ' + $(if ($p.Count -gt 0) { 'running (process ' + ($p.ProcessId -join ', ') + ')' } else { 'not running' }); "
+        + "'Starts at login: ' + $(if ($login) { 'yes' } else { 'no' })"],
+    }
     switch (action) {
       case 'install': return {
+        write: { path: scriptPath, content: `${windowsHostScript(launch)}\r\n` },
         commands: [
-          { command: 'schtasks', args: ['/Create', '/F', '/SC', 'ONLOGON', '/RL', 'LIMITED', '/TN', DAEMON_NAME, '/TR', run] },
-          { command: 'schtasks', args: ['/Run', '/TN', DAEMON_NAME] },
+          { command: 'reg', args: ['add', RUN_KEY_REG, '/v', DAEMON_NAME, '/t', 'REG_SZ', '/d', run, '/f'] },
+          startNow,
         ],
       }
       case 'uninstall': return {
         commands: [
-          { command: 'schtasks', args: ['/End', '/TN', DAEMON_NAME] },
           windowsStopHost(launch),
-          { command: 'schtasks', args: ['/Delete', '/F', '/TN', DAEMON_NAME] },
+          { command: 'reg', args: ['delete', RUN_KEY_REG, '/v', DAEMON_NAME, '/f'] },
         ],
+        remove: scriptPath,
       }
-      case 'start': return { commands: [{ command: 'schtasks', args: ['/Run', '/TN', DAEMON_NAME] }] }
-      case 'stop': return { commands: [{ command: 'schtasks', args: ['/End', '/TN', DAEMON_NAME] }, windowsStopHost(launch)] }
-      case 'status': return { commands: [{ command: 'schtasks', args: ['/Query', '/TN', DAEMON_NAME, '/FO', 'LIST'] }] }
+      case 'start': return { commands: [startNow] }
+      case 'stop': return { commands: [windowsStopHost(launch)] }
+      case 'status': return { commands: [status] }
     }
   }
   if (platform === 'linux') {

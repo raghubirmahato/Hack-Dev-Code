@@ -267,7 +267,7 @@ export function parseDshArgs(argv: readonly string[], version: string, manageDes
       .description('run the Web Host in the background for this user, so closing the window keeps runs going')
       .helpOption('-h, --help', 'show this help')
     for (const [action, description] of [
-      ['install', 'start the Web Host now and whenever you log in (Task Scheduler on Windows, systemd --user on Linux)'],
+      ['install', 'start the Web Host now and whenever you log in (a per-user login entry on Windows, systemd --user on Linux)'],
       ['uninstall', 'stop it and remove the login start'],
       ['start', 'start the installed Web Host'],
       ['stop', 'stop the installed Web Host'],
