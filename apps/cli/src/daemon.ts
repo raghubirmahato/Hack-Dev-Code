@@ -182,6 +182,8 @@ export async function runDaemon(invocation: DaemonInvocation): Promise<number> {
     }
   }
   if (plan.remove !== undefined) await rm(plan.remove, { force: true })
+  // The stopped Host's sign-in address is stale, and it carries a token.
+  if (invocation.action === 'uninstall') await rm(urlFile, { force: true })
   if (!failed && invocation.action === 'install') {
     process.stdout.write('The Web Host now starts when you log in. Run "hackdev daemon url" for the sign-in address;\n'
       + 'a browser that signed in once stays signed in across restarts.\n')
