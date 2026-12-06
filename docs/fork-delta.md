@@ -80,6 +80,8 @@ Keep these on every port. Each group lists the commits to read when a port confl
 | Schedule retry | Opt-in capped-backoff retry with a stored, shown `lastFailure` and dead letter. | `29caee044a` |
 | Goal boot resume | `autoResume: 'on-boot'` goals and the round driver's restart resumer with a recovery note. | `91b87e5450` |
 | Goal budgets | Durable token, USD and time budgets that block a goal with `budget-exceeded`. | `c24b40fd64` |
+| Secret redaction | `llm/outbound` waterfall in the LLM runtime; `dsh-secret-redaction` in the base bundle. | `e322a39b7f` |
+| Power manager | `dsh-power-manager` wake lock and `power/resumed`, used by schedule and the MCP manager. | `48bc0b9d79` |
 | Gates | `verify-empty-catch` no longer requires the removed `website/` folder. | `7eafed6203` |
 | Tests | Longer timeouts for git-heavy and process-spawning tests on slower Linux machines, and fixes for Windows-only failures. | `296e076211`, `ef9f038859`, `032b16524f` |
 
