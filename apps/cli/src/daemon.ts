@@ -32,7 +32,12 @@ export interface DaemonPlan {
 
 /** The program and arguments that start the Web Host. */
 export interface HostLaunch {
+  /** The runtime: `node`, or the Desktop executable that the installed command runs as Node. */
   readonly node: string
+  /** Runtime flags the command itself was started with, such as `--expose-internals`. */
+  readonly nodeArgs?: readonly string[]
+  /** Environment the runtime needs, such as `ELECTRON_RUN_AS_NODE=1` for the Desktop executable. */
+  readonly env?: Readonly<Record<string, string>>
   readonly bin: string
   /** Where the Host writes its sign-in URL lines once ready. */
   readonly urlFile: string
@@ -40,7 +45,33 @@ export interface HostLaunch {
 
 /** The Web Host's own arguments: no browser at login, and the sign-in URL written where `daemon url` reads it. */
 function hostArgs(launch: HostLaunch): string[] {
-  return [launch.node, launch.bin, 'web', '--no-open', '--url-file', launch.urlFile]
+  return [launch.node, ...launch.nodeArgs ?? [], launch.bin, 'web', '--no-open', '--url-file', launch.urlFile]
+}
+
+/** Quote one PowerShell single-quoted string. */
+function psQuote(value: string): string {
+  return `'${value.replaceAll("'", "''")}'`
+}
+
+/**
+ * The PowerShell script the logon task runs, hidden: it sets the runtime's environment and runs the Host in the
+ * foreground, so the task lives as long as the Host and no console window shows at login.
+ */
+function windowsHostScript(launch: HostLaunch): string {
+  const [program = '', ...args] = hostArgs(launch)
+  const env = Object.entries(launch.env ?? {}).map(([name, value]) => `$env:${name}=${psQuote(value)}; `).join('')
+  return `${env}& ${[program, ...args].map(psQuote).join(' ')}; exit $LASTEXITCODE`
+}
+
+/** A PowerShell command that ends the daemon's Host, which ending the task may leave running. */
+function windowsStopHost(launch: HostLaunch): DaemonCommand {
+  const match = `*--url-file*${launch.urlFile}*`
+  return {
+    command: 'powershell.exe',
+    args: ['-NoProfile', '-NonInteractive', '-Command',
+      `Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -like ${psQuote(match)} } | `
+      + 'ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }'],
+  }
 }
 
 /**
@@ -75,7 +106,9 @@ export function daemonPlan(
   action: Exclude<DaemonInvocation['action'], 'url'>, platform: NodeJS.Platform, launch: HostLaunch, home: string,
 ): DaemonPlan | undefined {
   if (platform === 'win32') {
-    const run = hostArgs(launch).map(winQuote).join(' ')
+    const script = windowsHostScript(launch)
+    const run = ['powershell.exe', '-NoProfile', '-NonInteractive', '-WindowStyle', 'Hidden', '-EncodedCommand',
+      Buffer.from(script, 'utf16le').toString('base64')].map(winQuote).join(' ')
     switch (action) {
       case 'install': return {
         commands: [
@@ -86,11 +119,12 @@ export function daemonPlan(
       case 'uninstall': return {
         commands: [
           { command: 'schtasks', args: ['/End', '/TN', DAEMON_NAME] },
+          windowsStopHost(launch),
           { command: 'schtasks', args: ['/Delete', '/F', '/TN', DAEMON_NAME] },
         ],
       }
       case 'start': return { commands: [{ command: 'schtasks', args: ['/Run', '/TN', DAEMON_NAME] }] }
-      case 'stop': return { commands: [{ command: 'schtasks', args: ['/End', '/TN', DAEMON_NAME] }] }
+      case 'stop': return { commands: [{ command: 'schtasks', args: ['/End', '/TN', DAEMON_NAME] }, windowsStopHost(launch)] }
       case 'status': return { commands: [{ command: 'schtasks', args: ['/Query', '/TN', DAEMON_NAME, '/FO', 'LIST'] }] }
     }
   }
@@ -107,6 +141,7 @@ export function daemonPlan(
             'After=network-online.target',
             '',
             '[Service]',
+            ...Object.entries(launch.env ?? {}).map(([name, value]) => `Environment=${unitQuote(`${name}=${value}`)}`),
             `ExecStart=${hostArgs(launch).map(unitQuote).join(' ')}`,
             'Restart=on-failure',
             'RestartSec=10',
@@ -156,7 +191,14 @@ async function printUrl(urlFile: string): Promise<number> {
 export async function runDaemon(invocation: DaemonInvocation): Promise<number> {
   const urlFile = daemonUrlFile(process.env, homedir())
   if (invocation.action === 'url') return await printUrl(urlFile)
-  const launch: HostLaunch = { node: process.execPath, bin: process.argv[1] ?? '', urlFile }
+  // The command installed with Desktop runs as the Desktop executable in Node mode; the Host must start the same way.
+  const launch: HostLaunch = {
+    node: process.execPath,
+    nodeArgs: process.execArgv,
+    ...process.env.ELECTRON_RUN_AS_NODE === '1' ? { env: { ELECTRON_RUN_AS_NODE: '1' } } : {},
+    bin: process.argv[1] ?? '',
+    urlFile,
+  }
   const plan = daemonPlan(invocation.action, process.platform, launch, homedir())
   if (plan === undefined) {
     process.stderr.write(`hackdev daemon: ${process.platform} is not supported yet; run "hackdev web" in a terminal instead.\n`)

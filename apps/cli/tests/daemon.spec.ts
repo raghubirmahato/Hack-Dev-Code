@@ -6,24 +6,54 @@ const launch = {
   bin: 'C:\\hackdev\\bin.js',
   urlFile: 'C:\\Users\\me\\.hackdevcode\\daemon-url.txt',
 }
+/** The command installed with Desktop: the Desktop executable in Node mode. */
+const desktopLaunch = {
+  node: 'C:\\Users\\me\\AppData\\Local\\Programs\\Hack Dev Code\\Hack Dev Code.exe',
+  nodeArgs: ['--expose-internals'],
+  env: { ELECTRON_RUN_AS_NODE: '1' },
+  bin: 'C:\\Users\\me\\AppData\\Local\\Programs\\Hack Dev Code\\resources\\app.asar\\dsh\\cli.js',
+  urlFile: 'C:\\Users\\me\\.hackdevcode\\daemon-url.txt',
+}
 const posix = (path: string | undefined): string | undefined => path?.replaceAll('\\', '/')
 const UNIT_PATH = '/home/me/.config/systemd/user/hackdevcode.service'
 
+/** The PowerShell script a Windows task line runs, decoded from its `-EncodedCommand`. */
+function taskScript(taskLine: string | undefined): string {
+  const encoded = taskLine?.split(' ').at(-1) ?? ''
+  return Buffer.from(encoded, 'base64').toString('utf16le')
+}
+
 describe('daemonPlan', () => {
-  it('registers a logon task on Windows that starts the Web Host without a browser, and runs it now', () => {
+  it('registers a hidden logon task on Windows that runs the Web Host without a browser, and runs it now', () => {
     const plan = daemonPlan('install', 'win32', launch, 'C:\\Users\\me')
-    expect(plan?.commands).toEqual([
-      {
-        command: 'schtasks',
-        args: [
-          '/Create', '/F', '/SC', 'ONLOGON', '/RL', 'LIMITED', '/TN', DAEMON_NAME, '/TR',
-          '"C:\\Program Files\\nodejs\\node.exe" C:\\hackdev\\bin.js web --no-open --url-file C:\\Users\\me\\.hackdevcode\\daemon-url.txt',
-        ],
-      },
-      { command: 'schtasks', args: ['/Run', '/TN', DAEMON_NAME] },
-    ])
+    const create = plan?.commands[0]
+    expect(create?.command).toBe('schtasks')
+    expect(create?.args.slice(0, 9)).toEqual(['/Create', '/F', '/SC', 'ONLOGON', '/RL', 'LIMITED', '/TN', DAEMON_NAME, '/TR'])
+    const taskLine = create?.args[9]
+    expect(taskLine).toMatch(/^powershell\.exe -NoProfile -NonInteractive -WindowStyle Hidden -EncodedCommand /u)
+    expect(taskScript(taskLine)).toBe(
+      "& 'C:\\Program Files\\nodejs\\node.exe' 'C:\\hackdev\\bin.js' 'web' '--no-open' '--url-file' "
+      + "'C:\\Users\\me\\.hackdevcode\\daemon-url.txt'; exit $LASTEXITCODE",
+    )
+    expect(plan?.commands[1]).toEqual({ command: 'schtasks', args: ['/Run', '/TN', DAEMON_NAME] })
+  })
+
+  it('starts the Desktop-installed command in Node mode with its own flags', () => {
+    const taskLine = daemonPlan('install', 'win32', desktopLaunch, 'C:\\Users\\me')?.commands[0]?.args[9]
+    expect(taskScript(taskLine)).toBe(
+      "$env:ELECTRON_RUN_AS_NODE='1'; & 'C:\\Users\\me\\AppData\\Local\\Programs\\Hack Dev Code\\Hack Dev Code.exe' "
+      + "'--expose-internals' 'C:\\Users\\me\\AppData\\Local\\Programs\\Hack Dev Code\\resources\\app.asar\\dsh\\cli.js' "
+      + "'web' '--no-open' '--url-file' 'C:\\Users\\me\\.hackdevcode\\daemon-url.txt'; exit $LASTEXITCODE",
+    )
+  })
+
+  it('ends the Host itself when stopping or uninstalling on Windows', () => {
+    const stop = daemonPlan('stop', 'win32', launch, '')?.commands
+    expect(stop?.map(step => step.command)).toEqual(['schtasks', 'powershell.exe'])
+    expect(stop?.[1]?.args.at(-1)).toContain("-like '*--url-file*C:\\Users\\me\\.hackdevcode\\daemon-url.txt*'")
+    const uninstall = daemonPlan('uninstall', 'win32', launch, '')?.commands
+    expect(uninstall?.map(step => step.args[0])).toEqual(['/End', '-NoProfile', '/Delete'])
     expect(daemonPlan('status', 'win32', launch, '')?.commands[0]?.args).toContain('/Query')
-    expect(daemonPlan('uninstall', 'win32', launch, '')?.commands.map(step => step.args[0])).toEqual(['/End', '/Delete'])
   })
 
   it('writes a systemd user unit on Linux and enables it, with the linger advice', () => {
@@ -32,6 +62,7 @@ describe('daemonPlan', () => {
     }, '/home/me')
     expect(posix(plan?.write?.path)).toBe(UNIT_PATH)
     expect(plan?.write?.content).toContain('ExecStart=/usr/bin/node "/opt/hack dev/bin.js" web --no-open --url-file /home/me/.hackdevcode/daemon-url.txt')
+    expect(plan?.write?.content).not.toContain('Environment=')
     expect(plan?.write?.content).toContain('WantedBy=default.target')
     expect(plan?.commands).toEqual([
       { command: 'systemctl', args: ['--user', 'daemon-reload'] },
@@ -39,6 +70,15 @@ describe('daemonPlan', () => {
     ])
     expect(plan?.advice).toContain('loginctl enable-linger')
     expect(posix(daemonPlan('uninstall', 'linux', launch, '/home/me')?.remove)).toBe(UNIT_PATH)
+  })
+
+  it('carries the runtime environment into the Linux unit', () => {
+    const unit = daemonPlan('install', 'linux', {
+      node: '/opt/hackdev/hackdev', nodeArgs: ['--expose-internals'], env: { ELECTRON_RUN_AS_NODE: '1' },
+      bin: '/opt/hackdev/cli.js', urlFile: '/home/me/.hackdevcode/daemon-url.txt',
+    }, '/home/me')?.write?.content
+    expect(unit).toContain('Environment=ELECTRON_RUN_AS_NODE=1')
+    expect(unit).toContain('ExecStart=/opt/hackdev/hackdev --expose-internals /opt/hackdev/cli.js web')
   })
 
   it('keeps the sign-in file under the Hack Dev Code home', () => {
