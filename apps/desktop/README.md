@@ -13,6 +13,7 @@ Desktop runs the Harness workspace in a native application. This reference cover
 - [Application overview](#application-overview)
 - [Terminal command](#terminal-command)
 - [Closing the window and quitting](#closing-the-window-and-quitting)
+- [Running beside `hackdev daemon`](#running-beside-hackdev-daemon)
 - [Administrator access on Windows](#administrator-access-on-windows)
 - [Key technical decisions](#key-technical-decisions)
 - [Bundled command runtime](#bundled-command-runtime)
@@ -85,6 +86,10 @@ The confirmation is skipped when the installer restart already confirmed task in
 The tray renderer enlarges the brand mark by 20% around the tile center while preserving the background and aspect ratio; application and installer icons retain their original proportions.
 
 <a id="administrator-access-on-windows"></a>
+
+## Running beside `hackdev daemon`
+
+When `hackdev daemon` runs a background Web Host on the same home, Desktop attaches to it instead of starting its own Host: two Hosts on one home would both run schedules and deliver every reminder twice, and the daemon is the one that keeps running after the window closes. At startup Desktop reads the daemon's sign-in address from `$DSH_HOME/daemon-url.txt` and checks that it answers with the sign-in redirect; a stale file or a stopped daemon is ignored and Desktop starts its own Host as before. Attached, the window shows the daemon's Web UI in a sandboxed window without the Desktop preload, kept on the daemon's address (other links open in the system browser), so Desktop-only features (native file pickers, the tray, shared textures, updates) are not available in that window. Closing it quits Desktop and leaves the daemon running. Set `DSH_DESKTOP_NO_DAEMON=1` to always start Desktop's own Host. The logic lives in [`src/daemon-attach.ts`](src/daemon-attach.ts).
 
 ## Administrator access on Windows
 

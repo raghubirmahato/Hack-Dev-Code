@@ -28,6 +28,8 @@ import {
   type MenuItemConstructorOptions,
 } from 'electron'
 import { resolveDesktopPaths } from './paths.ts'
+import { resolveDshHome } from '@hackdevcode/dsh-home-paths'
+import { findDaemonHost, staysOnDaemon, type DaemonHost } from './daemon-attach.ts'
 import { DesktopProjectManager } from './project-manager.ts'
 import { createDesktopSharedTextures } from './shared-texture/main.ts'
 import { DesktopHostFatalError, DesktopHostProcess, DesktopHostUncleanExitError } from './host-process.ts'
@@ -397,7 +399,46 @@ function createWindow(preload: string, show = false, primary = false): BrowserWi
   return window
 }
 
+/**
+ * Show a running daemon's Web UI instead of starting a Host. The window is sandboxed without the Desktop preload, so
+ * it is the same page a browser gets; it stays on the daemon's origin and opens other links in the system browser.
+ * Closing it quits Desktop and leaves the daemon running.
+ * @param daemon - the running daemon.
+ */
+function attachToDaemon(daemon: DaemonHost): void {
+  const window = new BrowserWindow({
+    width: 1280, height: 860, show: false, title: 'Hack Dev Code',
+    webPreferences: { contextIsolation: true, sandbox: true, nodeIntegration: false },
+  })
+  focusPrimaryWindow = () => {
+    if (window.isDestroyed()) return
+    if (window.isMinimized()) window.restore()
+    window.show()
+    window.focus()
+  }
+  window.webContents.setWindowOpenHandler(({ url }) => {
+    if (!staysOnDaemon(daemon, url) && /^https?:/u.test(url)) void shell.openExternal(url)
+    return { action: 'deny' }
+  })
+  window.webContents.on('will-navigate', (event, url) => {
+    if (staysOnDaemon(daemon, url)) return
+    event.preventDefault()
+    if (/^https?:/u.test(url)) void shell.openExternal(url)
+  })
+  window.once('ready-to-show', () => { window.show() })
+  app.on('window-all-closed', () => { app.quit() })
+  void window.loadURL(daemon.signInUrl)
+}
+
 async function main(): Promise<void> {
+  // A running `hackdev daemon` owns this home's Sessions and schedules; a second Host would deliver everything twice.
+  if (process.env.DSH_DESKTOP_NO_DAEMON !== '1') {
+    const daemon = await findDaemonHost(resolveDshHome())
+    if (daemon !== undefined) {
+      attachToDaemon(daemon)
+      return
+    }
+  }
   const desktopSettings = await readDesktopSettings(app.getPath('userData'))
   void pruneCrashReports(app.getPath('logs'))
   const journalDirectory = process.env.DSH_DESKTOP_UPDATE_JOURNAL_DIR
