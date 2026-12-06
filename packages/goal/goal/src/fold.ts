@@ -5,7 +5,7 @@ import type { SessionEvent } from '@hackdevcode/dsh-session'
 import { brandString } from '@hackdevcode/dsh-brand'
 import type { GoalId } from './types.ts'
 import { GOAL_CHANGE_VERSION } from './runtime.ts'
-import type { GoalBlockReason, GoalPhase, GoalRef, GoalSnapshot } from './types.ts'
+import type { GoalBlockReason, GoalBudget, GoalPhase, GoalRef, GoalSnapshot } from './types.ts'
 import type {
   FoldedGoal,
   GoalChangeMeta,
@@ -102,9 +102,11 @@ function decodeSnapshot(value: unknown): GoalSnapshot {
   const phase = value['phase'] as GoalPhase
   const autoResume = value['autoResume']
   if (autoResume !== undefined && autoResume !== 'on-boot') throw new Error('goal change goal.autoResume must be on-boot when present')
+  const budget = value['budget'] === undefined ? undefined : decodeBudget(value['budget'])
   const expectedKeys = [
     ...autoResume === undefined ? [] : ['autoResume'],
     ...phase === 'blocked' ? ['blockedReason'] : [],
+    ...budget === undefined ? [] : ['budget'],
     'id', 'maxGoalRounds', 'objective', 'phase', 'revision',
   ].join(',')
   if (Object.keys(value).sort().join(',') !== expectedKeys) {
@@ -118,7 +120,22 @@ function decodeSnapshot(value: unknown): GoalSnapshot {
     maxGoalRounds: positiveInteger(value['maxGoalRounds'], 'goal.maxGoalRounds'),
     ...phase === 'blocked' ? { blockedReason: decodeBlockReason(value['blockedReason']) } : {},
     ...autoResume === undefined ? {} : { autoResume },
+    ...budget === undefined ? {} : { budget },
   }
+}
+
+/** Decode a goal budget: at least one of `tokens`, `usd`, `minutes`, each positive. */
+function decodeBudget(value: unknown): GoalBudget {
+  if (!isRecord(value)) throw new Error('goal change goal.budget must be a record')
+  const keys = Object.keys(value)
+  if (keys.length === 0 || keys.some(key => key !== 'tokens' && key !== 'usd' && key !== 'minutes')) {
+    throw new Error('goal change goal.budget must have only tokens, usd and minutes, and at least one')
+  }
+  for (const key of keys) {
+    const limit = value[key]
+    if (typeof limit !== 'number' || !Number.isFinite(limit) || limit <= 0) throw new Error(`goal change goal.budget.${key} must be positive`)
+  }
+  return value
 }
 
 /** Decode and validate one ref. */
@@ -192,8 +209,8 @@ function goalSource(source: MessageSource): GoalMessageSource | undefined {
 /** Require two snapshots to retain fields that only `edit` may replace. */
 function requireSameDefinition(current: GoalSnapshot, next: GoalSnapshot, operation: GoalOperation): void {
   if (next.objective !== current.objective || next.maxGoalRounds !== current.maxGoalRounds
-    || next.autoResume !== current.autoResume) {
-    throw new Error(`goal ${operation} cannot change objective, maxGoalRounds or autoResume`)
+    || next.autoResume !== current.autoResume || JSON.stringify(next.budget) !== JSON.stringify(current.budget)) {
+    throw new Error(`goal ${operation} cannot change objective, maxGoalRounds, autoResume or budget`)
   }
 }
 

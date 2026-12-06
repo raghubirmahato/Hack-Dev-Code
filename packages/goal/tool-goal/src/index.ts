@@ -68,6 +68,7 @@ type GoalToolValue =
       maxGoalRounds: number
       blockedReason?: { code: string; message: string }
       autoResume?: 'on-boot'
+      budget?: { tokens?: number; usd?: number; minutes?: number }
     }
     activation: GoalView['activation']
   }
@@ -97,6 +98,11 @@ const GOAL_VALUE_SCHEMA = {
             roundsStarted: { type: 'integer', required: true },
             maxGoalRounds: { type: 'integer', required: true },
             autoResume: { type: 'string', enum: ['on-boot'] },
+            budget: {
+              type: 'object',
+              additionalProperties: false,
+              properties: { tokens: { type: 'number' }, usd: { type: 'number' }, minutes: { type: 'number' } },
+            },
             blockedReason: {
               type: 'object',
               additionalProperties: false,
@@ -155,6 +161,29 @@ function goalRef(goalId: string, revision: number): GoalRef {
   return { id: brandString<GoalId>(goalId), revision }
 }
 
+/** Budget limits the goal tools accept; a positive number sets a limit. */
+const BUDGET_PARAMETERS = {
+  budget_tokens: { type: 'number', description: 'Optional token budget; the goal is blocked once it has spent this many tokens.' },
+  budget_usd: { type: 'number', description: 'Optional cost budget in USD, for priced models.' },
+  budget_minutes: { type: 'number', description: 'Optional time budget in minutes from when the goal was created.' },
+} as const
+
+/** The budget named by the tool arguments, or undefined when they set no positive limit. */
+function budgetOf(args: { budget_tokens?: number; budget_usd?: number; budget_minutes?: number }) {
+  const budget = {
+    ...args.budget_tokens !== undefined && args.budget_tokens > 0 ? { tokens: args.budget_tokens } : {},
+    ...args.budget_usd !== undefined && args.budget_usd > 0 ? { usd: args.budget_usd } : {},
+    ...args.budget_minutes !== undefined && args.budget_minutes > 0 ? { minutes: args.budget_minutes } : {},
+  }
+  return Object.keys(budget).length === 0 ? undefined : budget
+}
+
+/** The budget field of a goal request: present only when the arguments set a limit. */
+function budgetField(args: { budget_tokens?: number; budget_usd?: number; budget_minutes?: number }) {
+  const budget = budgetOf(args)
+  return budget === undefined ? {} : { budget }
+}
+
 /** Stable compact model result; activation is an observation, not replay state. */
 function goalValue(goal: GoalView | undefined): GoalToolValue {
   if (goal === undefined) return { goal: null }
@@ -167,6 +196,7 @@ function goalValue(goal: GoalView | undefined): GoalToolValue {
       roundsStarted: goal.roundsStarted,
       maxGoalRounds: goal.maxGoalRounds,
       ...goal.autoResume === undefined ? {} : { autoResume: goal.autoResume },
+      ...goal.budget === undefined ? {} : { budget: { ...goal.budget } },
       ...goal.blockedReason === undefined ? {} : {
         blockedReason: { code: goal.blockedReason.code, message: goal.blockedReason.message },
       },
@@ -225,6 +255,7 @@ export function apply(ctx: Context, config: Config): void {
         type: 'boolean',
         description: 'Resume this goal automatically if the app restarts while it runs. Set it only when the user asks for that.',
       },
+      ...BUDGET_PARAMETERS,
     },
     output: GOAL_OUTPUT,
     execute(args, exec) {
@@ -234,6 +265,7 @@ export function apply(ctx: Context, config: Config): void {
         objective: args.objective,
         ...args.max_goal_rounds === undefined ? {} : { maxGoalRounds: args.max_goal_rounds },
         ...args.auto_resume_on_restart === true ? { autoResume: 'on-boot' as const } : {},
+        ...budgetField(args),
       })
       return Promise.resolve(goalValue(goal))
     },
@@ -258,6 +290,7 @@ export function apply(ctx: Context, config: Config): void {
       auto_resume_on_restart: {
         type: 'boolean', description: 'Turn automatic resume after an app restart on or off; valid only with action edit.',
       },
+      ...BUDGET_PARAMETERS,
       blocked_reason: {
         type: 'string',
         description: 'Required only with action blocked: the concrete condition that persisted across rounds and blocks progress.',
@@ -273,6 +306,7 @@ export function apply(ctx: Context, config: Config): void {
           ...hasText(args.objective) ? { objective: args.objective } : {},
           ...hasRoundCap(args.max_goal_rounds) ? { maxGoalRounds: args.max_goal_rounds } : {},
           ...args.auto_resume_on_restart === undefined ? {} : { autoResume: args.auto_resume_on_restart ? 'on-boot' as const : 'manual' as const },
+          ...budgetField(args),
         })
         return Promise.resolve(goalValue(goal))
       }

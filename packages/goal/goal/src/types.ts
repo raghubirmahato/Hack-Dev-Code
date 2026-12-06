@@ -30,6 +30,8 @@ export interface CreateGoalRequest {
   readonly maxGoalRounds?: number
   /** `on-boot` resumes the goal after a Host restart while it was running; omitted or `manual` waits for a person. */
   readonly autoResume?: 'manual' | 'on-boot'
+  /** Token, USD and time limits; omitted means none. */
+  readonly budget?: GoalBudget
 }
 
 /** Wire-safe acknowledgement of one created goal. */
@@ -43,6 +45,8 @@ export interface EditGoalRequest {
   readonly maxGoalRounds?: number
   /** Switch resuming after a Host restart on (`on-boot`) or off (`manual`). */
   readonly autoResume?: 'manual' | 'on-boot'
+  /** Replacement limits; `null` removes them. */
+  readonly budget?: GoalBudget | null
 }
 
 /** Durable continuation phase. Activation is process-local and separate. */
@@ -75,6 +79,21 @@ export interface GoalSnapshot extends GoalRef {
    * `manual`, the default, which needs a person to resume it.
    */
   readonly autoResume?: 'on-boot'
+  /** Limits that block the goal with `budget-exceeded` once reached; absent means none. */
+  readonly budget?: GoalBudget
+}
+
+/**
+ * Limits on one goal, counted from when the goal is first driven in a process: tokens and USD across the Session and its
+ * subagents, and wall-clock minutes since the goal was created.
+ */
+export interface GoalBudget {
+  /** Most tokens (input, cache and output) the goal may spend. */
+  readonly tokens?: number
+  /** Most USD the goal may spend, for priced models. */
+  readonly usd?: number
+  /** Most minutes the goal may run, from its creation. */
+  readonly minutes?: number
 }
 
 /** Whether this live process may automatically continue an active goal. */

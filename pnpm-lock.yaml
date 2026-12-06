@@ -14991,6 +14991,9 @@ importers:
       '@hackdevcode/dsh-llm':
         specifier: workspace:*
         version: link:../../llm/llm
+      '@hackdevcode/dsh-llm-usage-ledger':
+        specifier: workspace:*
+        version: link:../../llm/llm-usage-ledger
       '@hackdevcode/dsh-session':
         specifier: workspace:*
         version: link:../../core/session

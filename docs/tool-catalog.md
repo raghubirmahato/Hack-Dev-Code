@@ -1753,6 +1753,18 @@ Create a persisted goal that keeps this session working across automatic continu
     "auto_resume_on_restart": {
       "type": "boolean",
       "description": "Resume this goal automatically if the app restarts while it runs. Set it only when the user asks for that."
+    },
+    "budget_tokens": {
+      "type": "number",
+      "description": "Optional token budget; the goal is blocked once it has spent this many tokens."
+    },
+    "budget_usd": {
+      "type": "number",
+      "description": "Optional cost budget in USD, for priced models."
+    },
+    "budget_minutes": {
+      "type": "number",
+      "description": "Optional time budget in minutes from when the goal was created."
     }
   },
   "required": [
@@ -1814,6 +1826,18 @@ Update the current goal.
     "auto_resume_on_restart": {
       "type": "boolean",
       "description": "Turn automatic resume after an app restart on or off; valid only with action edit."
+    },
+    "budget_tokens": {
+      "type": "number",
+      "description": "Optional token budget; the goal is blocked once it has spent this many tokens."
+    },
+    "budget_usd": {
+      "type": "number",
+      "description": "Optional cost budget in USD, for priced models."
+    },
+    "budget_minutes": {
+      "type": "number",
+      "description": "Optional time budget in minutes from when the goal was created."
     },
     "blocked_reason": {
       "type": "string",

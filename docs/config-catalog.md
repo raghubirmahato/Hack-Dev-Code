@@ -2197,7 +2197,7 @@ export type Config = LocalConfig
 ## `@hackdevcode/dsh-goal`
 
 - `inject`: `agents` · `sessionProjections`
-- `source`: [`packages/goal/goal/src/index.ts:170`](../packages/goal/goal/src/index.ts)
+- `source`: [`packages/goal/goal/src/index.ts:176`](../packages/goal/goal/src/index.ts)
 
 ```ts config-catalog
 /** Deployment defaults for goal creation. */
@@ -2214,7 +2214,7 @@ export interface Config {
 ## `@hackdevcode/dsh-goal-round-driver`
 
 - `inject`: `agents` · `goals` · `sessions`
-- `source`: [`packages/goal/goal-round-driver/src/index.ts:80`](../packages/goal/goal-round-driver/src/index.ts)
+- `source`: [`packages/goal/goal-round-driver/src/index.ts:81`](../packages/goal/goal-round-driver/src/index.ts)
 
 ```ts config-catalog
 /** Round driver options. */

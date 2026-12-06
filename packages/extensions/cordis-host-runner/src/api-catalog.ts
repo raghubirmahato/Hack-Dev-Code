@@ -7922,7 +7922,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'CreateGoalRequest',
-    declaration: 'export interface CreateGoalRequest {\n    readonly objective: string;\n    readonly maxGoalRounds?: number;\n    readonly autoResume?: \'manual\' | \'on-boot\';\n}',
+    declaration: 'export interface CreateGoalRequest {\n    readonly objective: string;\n    readonly maxGoalRounds?: number;\n    readonly autoResume?: \'manual\' | \'on-boot\';\n    readonly budget?: GoalBudget;\n}',
   },
   {
     name: 'CreateGoalResult',
@@ -8214,7 +8214,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'EditGoalRequest',
-    declaration: 'export interface EditGoalRequest {\n    readonly objective?: string;\n    readonly maxGoalRounds?: number;\n    readonly autoResume?: \'manual\' | \'on-boot\';\n}',
+    declaration: 'export interface EditGoalRequest {\n    readonly objective?: string;\n    readonly maxGoalRounds?: number;\n    readonly autoResume?: \'manual\' | \'on-boot\';\n    readonly budget?: GoalBudget | null;\n}',
   },
   {
     name: 'EncodedFileAttachment',
@@ -8829,6 +8829,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface GoalBlockReason {\n    readonly code: string;\n    readonly message: string;\n}',
   },
   {
+    name: 'GoalBudget',
+    declaration: 'export interface GoalBudget {\n    readonly tokens?: number;\n    readonly usd?: number;\n    readonly minutes?: number;\n}',
+  },
+  {
     name: 'GoalChanged',
     declaration: 'export interface GoalChanged {\n    readonly operation: GoalOperation;\n    readonly ref: GoalRef;\n    readonly goal?: GoalView;\n}',
   },
@@ -8850,7 +8854,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'GoalSnapshot',
-    declaration: 'export interface GoalSnapshot extends GoalRef {\n    readonly objective: string;\n    readonly phase: GoalPhase;\n    readonly blockedReason?: GoalBlockReason;\n    readonly maxGoalRounds: number;\n    readonly autoResume?: \'on-boot\';\n}',
+    declaration: 'export interface GoalSnapshot extends GoalRef {\n    readonly objective: string;\n    readonly phase: GoalPhase;\n    readonly blockedReason?: GoalBlockReason;\n    readonly maxGoalRounds: number;\n    readonly autoResume?: \'on-boot\';\n    readonly budget?: GoalBudget;\n}',
   },
   {
     name: 'GoalView',

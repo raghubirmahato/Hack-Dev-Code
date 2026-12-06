@@ -33,6 +33,7 @@ import type {
   EditGoalRequest,
   GoalActivation,
   GoalBlockReason,
+  GoalBudget,
   GoalPhase,
   GoalProjection,
   GoalProjectionState,
@@ -70,6 +71,11 @@ const goalProjectionSchema: ZodType<GoalProjection | null> = zod.union([
       blockedReason: zod.object({ code: zod.string(), message: zod.string() }).optional(),
       maxGoalRounds: zod.number().int().positive(),
       autoResume: zod.literal('on-boot').optional(),
+      budget: zod.object({
+        tokens: zod.number().positive().optional(),
+        usd: zod.number().positive().optional(),
+        minutes: zod.number().positive().optional(),
+      }).optional(),
     }),
     roundsStarted: zod.number().int().nonnegative(),
     createdAt: zod.number(),
@@ -192,6 +198,18 @@ interface ResolvedCreateGoal {
   readonly objective: string
   readonly maxGoalRounds: number
   readonly autoResume: 'manual' | 'on-boot'
+  readonly budget?: GoalBudget
+}
+
+/** Validate a goal budget: at least one positive limit among tokens, usd and minutes. */
+function resolveBudget(value: unknown): GoalBudget {
+  const record = typeof value === 'object' && value !== null && !Array.isArray(value) ? value as Record<string, unknown> : undefined
+  const keys = record === undefined ? [] : Object.keys(record).filter(key => record[key] !== undefined)
+  if (record === undefined || keys.length === 0 || keys.some(key => key !== 'tokens' && key !== 'usd' && key !== 'minutes'
+    || typeof record[key] !== 'number' || !Number.isFinite(record[key]) || (record[key]) <= 0)) {
+    throw new GoalError('goal budget needs at least one positive limit among tokens, usd and minutes', 'GOAL_INVALID_EDIT')
+  }
+  return Object.fromEntries(keys.map(key => [key, record[key]]))
 }
 
 /** Validate an auto-resume choice. */
@@ -224,6 +242,7 @@ function resolveCreateGoal(request: CreateGoalRequest, defaultMaxGoalRounds: num
     objective: resolveObjective(request.objective),
     maxGoalRounds: resolveMaxGoalRounds(request.maxGoalRounds ?? defaultMaxGoalRounds),
     autoResume: resolveAutoResume(request.autoResume ?? 'manual'),
+    ...request.budget === undefined ? {} : { budget: resolveBudget(request.budget) },
   }
 }
 
@@ -329,6 +348,7 @@ export class GoalService extends TypertRemoteService {
       phase: 'active',
       maxGoalRounds: spec.maxGoalRounds,
       ...spec.autoResume === 'on-boot' ? { autoResume: 'on-boot' as const } : {},
+      ...spec.budget === undefined ? {} : { budget: spec.budget },
     }
     return this.commitSnapshot(agent, runtime, 'create', goal, 0, now, now, 'armed')
   }
@@ -345,17 +365,20 @@ export class GoalService extends TypertRemoteService {
     const [state, runtime] = this.prepareMutation(agent)
     const currentState = this.expectCurrent(state, ref)
     const current = currentState.goal
-    if (request.objective === undefined && request.maxGoalRounds === undefined && request.autoResume === undefined) {
-      throw new GoalError('goal edit requires objective, maxGoalRounds and/or autoResume', 'GOAL_INVALID_EDIT')
+    if (request.objective === undefined && request.maxGoalRounds === undefined && request.autoResume === undefined
+      && request.budget === undefined) {
+      throw new GoalError('goal edit requires objective, maxGoalRounds, autoResume and/or budget', 'GOAL_INVALID_EDIT')
     }
-    const { autoResume: _previous, ...rest } = current
+    const { autoResume: _previous, budget: _budget, ...rest } = current
     const autoResume = request.autoResume === undefined ? current.autoResume : resolveAutoResume(request.autoResume)
+    const budget = request.budget === undefined ? current.budget : request.budget === null ? undefined : resolveBudget(request.budget)
     const goal: GoalSnapshot = {
       ...rest,
       revision: current.revision + 1,
       ...request.objective === undefined ? {} : { objective: resolveObjective(request.objective) },
       ...request.maxGoalRounds === undefined ? {} : { maxGoalRounds: resolveMaxGoalRounds(request.maxGoalRounds) },
       ...autoResume === 'on-boot' ? { autoResume } : {},
+      ...budget === undefined ? {} : { budget },
     }
     return this.commitCurrent(agent, currentState, runtime, 'edit', goal, runtime.activation)
   }
@@ -538,6 +561,7 @@ export class GoalService extends TypertRemoteService {
       phase,
       maxGoalRounds: current.maxGoalRounds,
       ...current.autoResume === undefined ? {} : { autoResume: current.autoResume },
+      ...current.budget === undefined ? {} : { budget: current.budget },
     }
   }
 

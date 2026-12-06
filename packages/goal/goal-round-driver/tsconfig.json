@@ -37,6 +37,9 @@
     },
     {
       "path": "../../api/session-controller/tsconfig.host.json"
+    },
+    {
+      "path": "../../llm/llm-usage-ledger"
     }
   ]
 }
