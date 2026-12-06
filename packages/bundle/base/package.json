@@ -86,6 +86,7 @@
     "@hackdevcode/dsh-pwsh-sandbox": "workspace:*",
     "@hackdevcode/dsh-repeat-tool-reminder": "workspace:*",
     "@hackdevcode/dsh-secret-redaction": "workspace:*",
+    "@hackdevcode/dsh-risk-guard": "workspace:*",
     "@hackdevcode/dsh-sandbox-local": "workspace:*",
     "@hackdevcode/dsh-sandbox-policy": "workspace:*",
     "@hackdevcode/dsh-session": "workspace:*",

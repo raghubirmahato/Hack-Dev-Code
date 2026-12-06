@@ -667,6 +667,7 @@
     { "path": "./packages/preset/persona" },
     { "path": "./packages/guard/repeat-tool-reminder" },
     { "path": "./packages/guard/secret-redaction" },
+    { "path": "./packages/guard/risk-guard" },
     { "path": "./packages/host/power-manager" },
     { "path": "./packages/extensions/cordis-host-runner" },
     { "path": "./packages/extensions/tool-cordis" },

@@ -4097,6 +4097,27 @@ export interface LoopLimits {
 ```
 <!-- END GENERATED config-catalog:@hackdevcode/dsh-repeat-tool-reminder -->
 
+<!-- BEGIN GENERATED config-catalog:@hackdevcode/dsh-risk-guard -->
+<a id="hackdevcodedsh-risk-guard"></a>
+
+## `@hackdevcode/dsh-risk-guard`
+
+- `inject`: `tools`
+- `source`: [`packages/guard/risk-guard/src/index.ts:26`](../packages/guard/risk-guard/src/index.ts)
+
+```ts config-catalog
+/** Risk guard options. */
+export interface Config {
+  /** Permission presets under which the guard acts. Defaults to `['unattended-safe']`. */
+  presets?: string[]
+  /** Seconds a risky call waits for approval before it is refused. Defaults to 600. */
+  approvalTimeoutSeconds?: number
+  /** Take a git checkpoint of the workspace before a destructive call. Defaults to true. */
+  checkpoint?: boolean
+}
+```
+<!-- END GENERATED config-catalog:@hackdevcode/dsh-risk-guard -->
+
 <!-- BEGIN GENERATED config-catalog:@hackdevcode/dsh-sandbox-local -->
 <a id="hackdevcodedsh-sandbox-local"></a>
 

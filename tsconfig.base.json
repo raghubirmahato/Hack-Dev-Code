@@ -638,6 +638,7 @@
       "@hackdevcode/dsh-read-aloud-bundle": ["./packages/experimental/read-aloud-bundle/src"],
       "@hackdevcode/dsh-remote-mock": ["./packages/test-support/remote-mock/src"],
       "@hackdevcode/dsh-repeat-tool-reminder": ["./packages/guard/repeat-tool-reminder/src"],
+      "@hackdevcode/dsh-risk-guard": ["./packages/guard/risk-guard/src"],
       "@hackdevcode/dsh-sandbox": ["./packages/sandbox/sandbox/src"],
       "@hackdevcode/dsh-sandbox-local": ["./packages/sandbox/sandbox-local/src"],
       "@hackdevcode/dsh-sandbox-policy": ["./packages/sandbox/sandbox-policy/src"],

@@ -1,0 +1,129 @@
+/**
+ * A deterministic risk score for one tool call: `deny` for calls an unattended run must never make (recursive
+ * deletion outside the workspace, force pushes, reading credential files, wiping disks), `review` for calls that need a
+ * person (pushes, hard resets, recursive deletion inside the workspace, writes outside it, `sudo`), and `allow` for the
+ * rest. Shell commands are read as text, so the score is conservative rather than complete.
+ * @module @hackdevcode/dsh-risk-guard/risk
+ */
+
+import { isAbsolute, relative, resolve } from 'node:path'
+
+/** What a call may do in an unattended run. */
+export type RiskLevel = 'allow' | 'review' | 'deny'
+
+/** The score of one call and why. */
+export interface RiskAssessment {
+  readonly level: RiskLevel
+  /** Why, for the person and the model; empty for `allow`. */
+  readonly reason: string
+  /** Whether the call can destroy work, so a checkpoint should come first. */
+  readonly destructive: boolean
+}
+
+/** Tools whose `command` argument is a shell command. */
+const SHELL_TOOLS = new Set(['bash', 'pwsh', 'shell', 'run_command', 'exec', 'terminal'])
+/** Tools that read a file named by `file_path` or `path`. */
+const READ_TOOLS = new Set(['read', 'read_file', 'view', 'cat'])
+/** Tools that write a file named by `file_path` or `path`. */
+const WRITE_TOOLS = new Set(['edit', 'write', 'multi_edit', 'multiedit', 'str_replace_editor', 'write_file', 'edit_file'])
+
+/** File paths that hold credentials. */
+/** A path separator on any platform, and a character that is neither a separator nor whitespace. */
+const SEP = String.raw`[\\/]`
+const NAME = String.raw`[^\\/\s]`
+const CREDENTIAL_NAMES = [
+  String.raw`\.ssh${SEP}(?:id_${NAME}*|${NAME}*_key)`,
+  String.raw`\.aws${SEP}credentials`,
+  String.raw`\.netrc`, String.raw`_netrc`, String.raw`\.git-credentials`, String.raw`\.npmrc`, String.raw`\.pypirc`,
+  String.raw`\.docker${SEP}config\.json`, String.raw`\.kube${SEP}config`,
+  String.raw`credentials\.(?:json|ya?ml)`, String.raw`\.credentials\.ya?ml`,
+  String.raw`${NAME}*\.(?:pem|p12|pfx)`,
+]
+const CREDENTIAL_PATH = new RegExp(String.raw`(?:^|${SEP}|\s|['"])(?:${CREDENTIAL_NAMES.join('|')})(?=$|[\s'"\x60;|&)])`, 'iu')
+
+const ALLOW: RiskAssessment = { level: 'allow', reason: '', destructive: false }
+
+/** Whether `target` lies inside `root`. */
+function inside(root: string, target: string): boolean {
+  const rel = relative(resolve(root), resolve(root, target))
+  return rel === '' || (!rel.startsWith('..') && !isAbsolute(rel))
+}
+
+/** The path arguments of a recursive delete in a shell command, or undefined when there is none. */
+function recursiveDeleteTargets(command: string): string[] | undefined {
+  const rm = /(?:^|[\s;&|(])rm\s+((?:-[A-Za-z-]+\s+)*)(.+?)(?=$|[;&|)])/gu
+  for (const match of command.matchAll(rm)) {
+    const flags = match[1] ?? ''
+    if (!/-[A-Za-z]*[rR]|--recursive/u.test(flags)) continue
+    return (match[2] ?? '').trim().split(/\s+/u).filter(arg => arg !== '' && !arg.startsWith('-'))
+  }
+  const remove = /(?:^|[\s;&|(])(?:Remove-Item|rmdir|rd|del)\b(.+?)(?=$|[;&|)])/giu
+  for (const match of command.matchAll(remove)) {
+    const rest = match[1] ?? ''
+    if (!/-Recurse\b|\/s\b/iu.test(rest)) continue
+    return rest.replace(/-(?:Recurse|Force|LiteralPath|Path)\b|\/[sq]\b/giu, ' ').trim().split(/\s+/u)
+      .map(arg => arg.replace(/^['"]|['"]$/gu, '')).filter(arg => arg !== '')
+  }
+  return undefined
+}
+
+/**
+ * Score one shell command.
+ * @param command - the command text.
+ * @param cwd - the workspace it runs in.
+ * @returns the assessment.
+ */
+export function assessCommand(command: string, cwd: string): RiskAssessment {
+  const text = command.trim()
+  if (/\bgit\s+push\b[^;&|]*(?:\s--force\b|\s-f\b|\s--force-with-lease\b|\s\+\S)/u.test(text)) {
+    return { level: 'deny', reason: 'a force push rewrites shared history', destructive: true }
+  }
+  if (CREDENTIAL_PATH.test(text)) {
+    return { level: 'deny', reason: 'the command touches a credential file', destructive: false }
+  }
+  if (/\b(?:mkfs(?:\.\w+)?|diskpart|format\s+[a-z]:)|\bdd\b[^;&|]*\bof=\/dev\//iu.test(text)) {
+    return { level: 'deny', reason: 'the command can wipe a disk', destructive: true }
+  }
+  const targets = recursiveDeleteTargets(text)
+  if (targets !== undefined) {
+    const outside = targets.length === 0 || targets.some(target => /^(?:~|\$HOME|\$env:USERPROFILE|\*|\/\*?)$/u.test(target)
+      || /[$%]/u.test(target) || !inside(cwd, target.replace(/^~(?=[\\/])/u, '/home')))
+    return outside
+      ? { level: 'deny', reason: 'a recursive delete reaches outside the workspace', destructive: true }
+      : { level: 'review', reason: 'a recursive delete inside the workspace', destructive: true }
+  }
+  if (/\b(?:shutdown|reboot|halt|Stop-Computer|Restart-Computer)\b/iu.test(text)) {
+    return { level: 'deny', reason: 'the command shuts the machine down', destructive: false }
+  }
+  if (/\bgit\s+(?:reset\s+--hard|clean\s+-[A-Za-z]*f|checkout\s+--\s|restore\b|branch\s+-D|push\b)/u.test(text)) {
+    return { level: 'review', reason: 'the git command discards or publishes work', destructive: !/\bgit\s+push\b/u.test(text) }
+  }
+  if (/(?:^|[\s;&|])(?:sudo|su|runas)\s/u.test(text) || /\b(?:npm|pnpm|yarn)\s+publish\b|\bdocker\s+push\b/u.test(text)) {
+    return { level: 'review', reason: 'the command acts with raised rights or publishes', destructive: false }
+  }
+  if (/\b(?:curl|wget|iwr|Invoke-WebRequest)\b[^;&]*\|\s*(?:sh|bash|pwsh|iex|Invoke-Expression)\b/iu.test(text)) {
+    return { level: 'review', reason: 'the command runs a script downloaded from the network', destructive: false }
+  }
+  return ALLOW
+}
+
+/**
+ * Score one tool call.
+ * @param toolName - the tool.
+ * @param args - its arguments.
+ * @param cwd - the workspace.
+ * @returns the assessment.
+ */
+export function assessCall(toolName: string, args: unknown, cwd: string): RiskAssessment {
+  const record = typeof args === 'object' && args !== null && !Array.isArray(args) ? args as Record<string, unknown> : {}
+  if (SHELL_TOOLS.has(toolName) && typeof record.command === 'string') return assessCommand(record.command, cwd)
+  const path = typeof record.file_path === 'string' ? record.file_path : typeof record.path === 'string' ? record.path : undefined
+  if (path === undefined) return ALLOW
+  if ((READ_TOOLS.has(toolName) || WRITE_TOOLS.has(toolName)) && CREDENTIAL_PATH.test(path)) {
+    return { level: 'deny', reason: 'the call touches a credential file', destructive: false }
+  }
+  if (WRITE_TOOLS.has(toolName) && !inside(cwd, path)) {
+    return { level: 'review', reason: 'the call writes outside the workspace', destructive: false }
+  }
+  return ALLOW
+}

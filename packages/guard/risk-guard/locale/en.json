@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Risk guard",
+    "description": "Deny destructive and credential-reading calls in unattended runs, and ask with a time limit for risky ones."
+  }
+}

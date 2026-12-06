@@ -309,6 +309,13 @@
           danger-full-access:
             sandbox: danger-full-access
             approval: never
+          # For runs nobody watches: the workspace sandbox, plus the risk guard,
+          # which refuses destructive and credential-reading calls, asks with a
+          # time limit for risky ones, and checkpoints before destructive ones.
+          unattended-safe:
+            sandbox: workspace-write
+            approval: ask
+            description: Workspace writes only; destructive and credential-reading calls are refused, risky ones wait for approval for up to 10 minutes.
         # Full autonomy by default: no sandbox and no approval prompts. Change this to
         # workspace-write or read-only, or pick another mode in the composer, to add limits back.
         defaultPreset: danger-full-access
@@ -527,6 +534,10 @@
     # domain, driver, and `/goal` command are above.
     - id: tool-goal
       name: '@hackdevcode/dsh-tool-goal'
+
+    # Scores tool calls of Sessions under the unattended-safe preset.
+    - id: risk-guard
+      name: '@hackdevcode/dsh-risk-guard'
 
     # Secrets (API keys, tokens, private keys, secret-named environment values)
     # are replaced with stable placeholders in requests to cloud model

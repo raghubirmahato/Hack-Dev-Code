@@ -2803,6 +2803,9 @@ importers:
       '@hackdevcode/dsh-repeat-tool-reminder':
         specifier: workspace:*
         version: link:../../guard/repeat-tool-reminder
+      '@hackdevcode/dsh-risk-guard':
+        specifier: workspace:*
+        version: link:../../guard/risk-guard
       '@hackdevcode/dsh-sandbox-local':
         specifier: workspace:*
         version: link:../../sandbox/sandbox-local
@@ -15104,6 +15107,52 @@ importers:
       '@hackdevcode/dsh-tools':
         specifier: workspace:*
         version: link:../../core/tools
+
+  packages/guard/risk-guard:
+    dependencies:
+      '@hackdevcode/schemastery':
+        specifier: link:../../../vendor/schemastery
+        version: link:../../../vendor/schemastery
+    devDependencies:
+      '@hackdevcode/cordis':
+        specifier: workspace:~
+        version: link:../../../vendor/cordis
+      '@hackdevcode/dsh-agent':
+        specifier: workspace:*
+        version: link:../../core/agent
+      '@hackdevcode/dsh-brand':
+        specifier: workspace:*
+        version: link:../../util/brand
+      '@hackdevcode/dsh-llm':
+        specifier: workspace:*
+        version: link:../../llm/llm
+      '@hackdevcode/dsh-permission-presets':
+        specifier: workspace:*
+        version: link:../../interaction/permission-presets
+      '@hackdevcode/dsh-session':
+        specifier: workspace:*
+        version: link:../../core/session
+      '@hackdevcode/dsh-session-projection':
+        specifier: workspace:*
+        version: link:../../session/session-projection
+      '@hackdevcode/dsh-system-prompt':
+        specifier: workspace:*
+        version: link:../../core/system-prompt
+      '@hackdevcode/dsh-tool-registry-native':
+        specifier: workspace:*
+        version: link:../../core/tool-registry-native
+      '@hackdevcode/dsh-tool-testkit':
+        specifier: workspace:*
+        version: link:../../test-support/tool-testkit
+      '@hackdevcode/dsh-tools':
+        specifier: workspace:*
+        version: link:../../core/tools
+      '@hackdevcode/dsh-user-approval':
+        specifier: workspace:*
+        version: link:../../interaction/user-approval
+      '@hackdevcode/dsh-working-directory':
+        specifier: workspace:*
+        version: link:../../session/working-directory
 
   packages/guard/secret-redaction:
     dependencies:
