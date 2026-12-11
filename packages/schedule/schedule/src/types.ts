@@ -483,6 +483,32 @@ export type ScheduleCatalogEntry = ScheduleRecord & {
    * automatic retry runs, or `deadLetter` once retries are off or spent.
    */
   readonly lastFailure?: ScheduleDeliveryFailure
+  /** Spending limits that stop delivery with `budget-exceeded` once reached; absent means unbounded. */
+  readonly budget?: ScheduleBudget
+  /** Present when the task stopped delivering because it reached its configured `budget`. */
+  readonly budgetExceeded?: ScheduleBudgetExceeded
+}
+
+/** Spending limits enforced across a scheduled task's deliveries. */
+export interface ScheduleBudget {
+  /** Maximum total tokens across the task's deliveries. */
+  readonly tokens?: number
+  /** Maximum USD cost across the task's deliveries. */
+  readonly usd?: number
+  /** Maximum elapsed minutes since the task was created. */
+  readonly minutes?: number
+}
+
+/** Recorded budget overrun that stopped a scheduled task from delivering. */
+export interface ScheduleBudgetExceeded {
+  /** Stable stop discriminator matching Goal's `budget-exceeded`. */
+  readonly code: 'budget-exceeded'
+  /** Which configured limit was hit. */
+  readonly limit: 'tokens' | 'usd' | 'minutes'
+  /** Human-readable description naming the limit and spend. */
+  readonly reason: string
+  /** Canonical UTC time when the overrun stopped delivery. */
+  readonly exceededAt: string
 }
 
 /** A failed delivery as the task shows it. */
@@ -509,6 +535,8 @@ export interface ScheduleCreateRequest {
   readonly timing: ScheduleTiming
   /** Delivery destination; omission creates one Session at first delivery and reuses it. */
   readonly target?: ScheduleTargetRequest
+  /** Optional spending limits across this task's deliveries. */
+  readonly budget?: ScheduleBudget
 }
 
 /** Host-wide task list request. */
@@ -564,6 +592,8 @@ export interface SchedulePatch {
   readonly target?: ScheduleTargetRequest
   /** `false` pauses the task; `true` resumes a recurrence from its first future occurrence. */
   readonly active?: boolean
+  /** Replacement spending limits; `null` clears an existing budget. */
+  readonly budget?: ScheduleBudget | null
 }
 
 /** One closed edit operation. */

@@ -37,6 +37,7 @@
     "@hackdevcode/dsh-agent-instructions": "workspace:*",
     "@hackdevcode/dsh-agent-tool-presentation": "workspace:*",
     "@hackdevcode/dsh-app-boot": "workspace:*",
+    "@hackdevcode/dsh-audit-log": "workspace:*",
     "@hackdevcode/dsh-base": "workspace:*",
     "@hackdevcode/dsh-client-ui-agent-preset": "workspace:*",
     "@hackdevcode/dsh-client-ui-cordis": "workspace:*",

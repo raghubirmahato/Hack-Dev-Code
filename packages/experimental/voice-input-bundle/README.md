@@ -7,7 +7,7 @@ kind: "package-bundle"
 
 ## Summary
 
-This optional bundle composes a speech Service Definition, DeepSeek cloud and local SenseVoice providers, authenticated Remote and browser microphone control. Shipped profiles leave it disabled.
+This optional bundle composes the speech Service Definition, the local offline SenseVoice provider (`sensevoice-local`), the authenticated Remote, and the browser microphone control. Shipped profiles leave it disabled.
 
 ## Table of Contents
 
@@ -23,9 +23,7 @@ This optional bundle composes a speech Service Definition, DeepSeek cloud and lo
 <a id="use-this-package"></a>
 ## Use this package
 
-Open Plugins in the Web sidebar and enable Voice Input, marked by a blue waveform icon. With a DeepSeek account or API key, cloud recognition is ready and no prompt appears. Without either, a dialog offers Sign in to DeepSeek, Download local model, and Later when the local models need preparation; Download local model opens the bundle details. Complete caches need no setup prompt. In the details, choose Download and prepare; the collapsed current-step summary expands to the complete step list. Downloads report actual bytes; verification and loading show elapsed time. Once ready, click the microphone between the model selector and Send, then Stop to insert a transcript. Bundle details store the recognizer and language through the Settings service. Disabling the bundle cancels active work; cached assets remain on disk.
-
-Recognition defaults to Automatic: a signed-in DeepSeek account or a configured DeepSeek API key uses the DeepSeek cloud provider, otherwise the local SenseVoice provider. The cloud provider sends recordings to the DeepSeek service as its [README](../speech-to-text-deepseek/README.md) describes.
+Open Plugins in the Web sidebar and enable Voice Input, marked by a blue waveform icon. Recognition uses local offline SenseVoice (`defaultProvider: sensevoice-local`, `autoOrder: [sensevoice-local]`) with no DeepSeek account or cloud API key required. When the local models need first-use preparation, open the bundle details and choose Download and prepare; the collapsed current-step summary expands to the complete step list. Downloads report actual bytes; verification and loading show elapsed time. Complete caches need no setup prompt. Once ready, click the microphone between the model selector and Send, then Stop to insert a transcript. Bundle details store the recognizer and language through the Settings service. Disabling the bundle cancels active work; cached assets remain on disk.
 
 -----
 
@@ -35,7 +33,7 @@ Recognition defaults to Automatic: a signed-in DeepSeek account or a configured 
 <details>
 <summary>Maintainer details — click to expand</summary>
 
-The static `cordis.patch.yml` adds the five voice rows, sets `defaultProvider: auto` with `autoOrder: [deepseek-asr, sensevoice-local]`, and supplies the local provider cache directory with `dshHomePath`. Optional-bundle installation makes the package available to management without selecting it in default profiles. The browser contribution owns its generated Remote mount; stable API Remotes do not import experimental code.
+The static `cordis.patch.yml` adds the four offline voice rows, sets `defaultProvider: sensevoice-local` with `autoOrder: [sensevoice-local]`, and supplies the local provider cache directory with `dshHomePath`. The browser contribution owns its generated Remote mount; stable API Remotes do not import experimental code.
 
 </details>
 
@@ -61,7 +59,7 @@ No direct effect; ordinary submission owns the message content.
 
 <a id="known-limitations-and-deferred-work"></a>
 
-- The bundle supplies one cloud and one local recognizer. Additional providers register with the same service under distinct ids. The bundle does not add a model tool or change the agent loop.
+- The bundle supplies the local offline SenseVoice recognizer. Additional providers register with the same service under distinct ids. The bundle does not add a model tool or change the agent loop.
 - Installing dsh also installs `sherpa-onnx-node` and its platform-specific native runtime, including ONNX Runtime, even when this bundle is disabled. Runtime installation adds disk and download costs separate from the models downloaded by Download and prepare; the native package size varies by platform and version.
 
 -----

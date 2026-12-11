@@ -41,6 +41,12 @@ import {
   WAYLAND_HELPERS, WAYLAND_PASTE, WAYLAND_SCREENSHOT, isWaylandSession, parseHyprClients, parseSwayTree, parseWlrRandr,
   ydotoolClickCode, ydotoolHoldArgs, ydotoolKeyArgs, ydotoolMoveArgs,
 } from './wayland.ts'
+import {
+  WaylandPortalInput,
+  type PortalBus,
+  type PortalKeyboardMode,
+  type PortalRestoreTokenStore,
+} from './wayland-portal.ts'
 
 /** One monitor in virtual-desktop pixels; a display left of or above the primary has negative coordinates. */
 export interface DisplayInfo {
@@ -1513,18 +1519,56 @@ export const LINUX_PASTE = 'command -v xclip >/dev/null 2>&1 || exit 3; '
   + 'xdotool key --clearmodifiers ctrl+v; sleep 0.6; '
   + 'if [ "$had" = 0 ]; then printf %s "$old" | xclip -selection clipboard; fi; echo PASTED'
 
+/** Optional configuration for {@link linuxBackend}, including Wayland RemoteDesktop portal input. */
+export interface LinuxBackendOptions {
+  /** Pre-configured Wayland RemoteDesktop portal input driver. */
+  readonly portal?: WaylandPortalInput
+  /** Injectable D-Bus portal transport used to construct a {@link WaylandPortalInput}. */
+  readonly portalBus?: PortalBus
+  /** Injectable restore-token store for persisting RemoteDesktop portal authorization. */
+  readonly tokenStore?: PortalRestoreTokenStore
+  /** Override whether Wayland input should attempt the RemoteDesktop portal before ydotool/xdotool. */
+  readonly usePortal?: boolean
+  /** Keyboard dispatch mode when using the Wayland RemoteDesktop portal. */
+  readonly portalKeyboardMode?: PortalKeyboardMode
+}
+
 /**
- * Linux backend: on X11 through xrandr, ImageMagick, xdotool, wmctrl and xdg-open; on Wayland through ydotool,
- * the compositor's screenshot tool, wl-clipboard, and Sway or Hyprland (or XWayland) for windows.
+ * Linux backend: on X11 through xrandr, ImageMagick, xdotool, wmctrl and xdg-open; on Wayland through the
+ * `xdg-desktop-portal` RemoteDesktop portal when available (with persistent restore token and XKB-aware keys),
+ * falling back to ydotool/xdotool, the compositor's screenshot tool, wl-clipboard, and Sway/Hyprland/GNOME/KDE.
  * @param run - helper runner.
  * @param env - environment used to tell Wayland apart.
+ * @param options - optional Wayland portal overrides.
  * @returns the backend.
  */
 export function linuxBackend(
   run: CommandRunner = runCommand,
   env: Readonly<Record<string, string | undefined>> = process.env,
+  options: LinuxBackendOptions = {},
 ): DisplayBackend {
   const wayland = isWaylandSession(env)
+  const portalDisabled = options.usePortal === false || env['HACKDEV_WAYLAND_PORTAL'] === '0'
+  const portalCandidate: WaylandPortalInput | undefined = !wayland || portalDisabled
+    ? undefined
+    : options.portal ?? (
+      options.portalBus !== undefined || options.usePortal === true || env['HACKDEV_WAYLAND_PORTAL'] === '1' || run === runCommand
+        ? new WaylandPortalInput({
+          bus: options.portalBus,
+          tokenStore: options.tokenStore,
+          run,
+          env,
+          keyboardMode: options.portalKeyboardMode,
+        })
+        : undefined
+    )
+  let portalReady: Promise<WaylandPortalInput | undefined> | undefined
+  const activePortal = (): Promise<WaylandPortalInput | undefined> => {
+    if (portalCandidate === undefined) return Promise.resolve(undefined)
+    if (options.portal !== undefined) return Promise.resolve(portalCandidate)
+    portalReady ??= portalCandidate.isAvailable().then(ok => (ok ? portalCandidate : undefined), () => undefined)
+    return portalReady
+  }
   const helper = async (file: string, args: readonly string[], signal?: AbortSignal, timeoutMs?: number): Promise<string> => {
     // A cancelled caller stops waiting at once, but xdotool and ydotool are never killed midway: that could leave a
     // key or mouse button held down.
@@ -1832,6 +1876,11 @@ export function linuxBackend(
       return { width: Math.round((area?.width ?? 0) * scale), height: Math.round((area?.height ?? 0) * scale), scale }
     },
     async pointer(x, y, button, count, modifiers, signal) {
+      const portal = await activePortal()
+      if (portal !== undefined) {
+        await portal.pointer(x, y, button, count, modifiers, signal)
+        return
+      }
       await consented(async () => {
         if (!await useXdotool()) {
           if (button !== 'none' && modifiers !== undefined) await helper('ydotool', ydotoolHoldArgs(modifiers.x11, true), signal)
@@ -1860,6 +1909,11 @@ export function linuxBackend(
       })
     },
     async drag(fromX, fromY, toX, toY, button, signal) {
+      const portal = await activePortal()
+      if (portal !== undefined) {
+        await portal.drag(fromX, fromY, toX, toY, button, signal)
+        return
+      }
       await consented(async () => {
         if (await useXdotool()) {
           if (await throughXWayland()) {
@@ -1882,6 +1936,11 @@ export function linuxBackend(
       })
     },
     async scroll(x, y, clicks, horizontal, signal) {
+      const portal = await activePortal()
+      if (portal !== undefined) {
+        await portal.scroll(x, y, clicks, horizontal, signal)
+        return
+      }
       await consented(async () => {
         if (await useXdotool()) {
           const wheel = horizontal ? (clicks > 0 ? '7' : '6') : (clicks > 0 ? '4' : '5')
@@ -1896,12 +1955,22 @@ export function linuxBackend(
       })
     },
     async keys(chords, signal) {
+      const portal = await activePortal()
+      if (portal !== undefined) {
+        await portal.keys(chords, signal)
+        return
+      }
       await keyboardAtX11()
       await consented(async () => {
         await tool(ydotoolKeyArgs(chords.map(chord => chord.x11)), ['key', '--clearmodifiers', ...chords.map(chord => chord.x11)], signal)
       })
     },
     async pressButton(x, y, pressed, down, signal) {
+      const portal = await activePortal()
+      if (portal !== undefined) {
+        await portal.pressButton(x, y, pressed, down, signal)
+        return
+      }
       await consented(async () => {
         if (!await useXdotool()) {
           if (x !== undefined && y !== undefined) await ydoMove(x, y, signal)
@@ -1918,6 +1987,11 @@ export function linuxBackend(
       })
     },
     async holdKeys(chord, down, signal) {
+      const portal = await activePortal()
+      if (portal !== undefined) {
+        await portal.holdKeys(chord, down, signal)
+        return
+      }
       // Releasing is always sent; only pressing has to reach an X11 window.
       if (down) await keyboardAtX11()
       await consented(async () => {
@@ -1925,6 +1999,19 @@ export function linuxBackend(
       })
     },
     async type(text, paste, signal) {
+      const portal = await activePortal()
+      if (portal !== undefined) {
+        if (paste === true) {
+          const copied = await run('sh', ['-c', 'command -v wl-copy >/dev/null 2>&1 && printf %s "$1" | wl-copy && echo COPIED', 'sh', text], 10_000)
+            .then(out => out.trim() === 'COPIED', () => false)
+          if (copied) {
+            await portal.keys(parseKeys('ctrl+v'), signal)
+            return
+          }
+        }
+        await portal.type(text, signal)
+        return
+      }
       await keyboardAtX11()
       await consented(async () => {
         // Long text goes through the clipboard (wl-clipboard on Wayland, xclip on X11), putting the earlier clipboard
@@ -2082,7 +2169,9 @@ export function linuxBackend(
         await rm(join(file, '..'), { recursive: true, force: true }).catch(() => {})
       }
     },
-    close() {},
+    close() {
+      void portalCandidate?.close()
+    },
   }
 }
 

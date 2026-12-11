@@ -1,8 +1,11 @@
 /**
- * Round-robin rotation over several API keys stored under one credential reference.
+ * Round-robin rotation over several API keys stored under one credential reference,
+ * plus ordered provider/model failover routing for rate limits and quota exhaustion.
  *
  * @module @hackdevcode/dsh-llm/key-pool
  */
+
+import type { LlmFailure } from './types.ts'
 
 /** Milliseconds a key rests after the provider rejected it for rate limiting. */
 const DEFAULT_COOLDOWN_MS = 60_000
@@ -178,5 +181,229 @@ export class ApiKeyPool {
    */
   static count(raw: string): number {
     return splitApiKeys(raw).length
+  }
+}
+
+/** One provider and exact model route in an ordered failover chain. */
+export interface FailoverRoute {
+  /** Registered provider route id (for example `deepseek-api-key` or `ollama`). */
+  readonly provider: string
+  /** Exact model id served by {@link provider}. */
+  readonly model: string
+}
+
+/** Failure category that triggers failover to the next configured route. */
+export type FailoverReason = 'rate-limit' | 'quota'
+
+/** Options for {@link RouteFailoverPool}. */
+export interface RouteFailoverOptions {
+  /** Clock in milliseconds; injectable for deterministic tests. */
+  readonly now?: () => number
+  /** Rest duration after a 429 or `RATE_LIMIT` without a provider hint. */
+  readonly rateLimitCooldownMs?: number
+  /** Rest duration after `QUOTA` or `ACCOUNT_QUOTA` without a provider hint. */
+  readonly quotaCooldownMs?: number
+}
+
+/**
+ * Classify whether a normalized LLM failure should move the request to the
+ * next failover route: HTTP 429 / `RATE_LIMIT`, or `QUOTA` / `ACCOUNT_QUOTA`.
+ * @param failure - failure code and optional HTTP status from the terminal stream chunk.
+ * @returns `'rate-limit'`, `'quota'`, or `undefined` when failover does not apply.
+ */
+export function isFailoverFailure(failure: Pick<LlmFailure, 'code' | 'status'>): FailoverReason | undefined {
+  if (failure.code === 'QUOTA' || failure.code === 'ACCOUNT_QUOTA') return 'quota'
+  if (failure.code === 'RATE_LIMIT' || failure.status === 429) return 'rate-limit'
+  return undefined
+}
+
+/**
+ * Canonical map key for one provider/model route.
+ * @param route - provider and model pair.
+ * @returns deterministic composite key for {@link RouteFailoverPool} maps.
+ */
+export function failoverRouteKey(route: FailoverRoute): string {
+  return `${route.provider}\u0000${route.model}`
+}
+
+/**
+ * Tracks an ordered failover chain of provider/model routes (for example cloud
+ * providers ending at local Ollama) and rests routes hit by HTTP 429 or quota
+ * exhaustion until their cooldown or provider reset time elapses.
+ */
+export class RouteFailoverPool {
+  private chain: readonly FailoverRoute[] = Object.freeze([])
+  private readonly now: () => number
+  private readonly rateLimitCooldownMs: number
+  private readonly quotaCooldownMs: number
+  private readonly restingUntil = new Map<string, number>()
+  private readonly explicitResetUntil = new Map<string, number>()
+
+  /**
+   * @param routes - ordered fallback routes (place local Ollama last when configured).
+   * @param options - clock and default cooldown overrides.
+   */
+  constructor(routes: readonly FailoverRoute[] = [], options: RouteFailoverOptions = {}) {
+    this.now = options.now ?? Date.now
+    this.rateLimitCooldownMs = options.rateLimitCooldownMs ?? DEFAULT_COOLDOWN_MS
+    this.quotaCooldownMs = options.quotaCooldownMs ?? KEY_REFUSED_REST_MS
+    this.setRoutes(routes)
+  }
+
+  /**
+   * Replace the configured failover chain, dropping blank or duplicate routes.
+   * @param routes - ordered failover routes.
+   */
+  setRoutes(routes: readonly FailoverRoute[]): void {
+    const seen = new Set<string>()
+    const normalized: FailoverRoute[] = []
+    for (const route of routes) {
+      const provider = route.provider.trim()
+      const model = route.model.trim()
+      if (provider.length === 0 || model.length === 0) continue
+      const entry: FailoverRoute = Object.freeze({ provider, model })
+      const key = failoverRouteKey(entry)
+      if (seen.has(key)) continue
+      seen.add(key)
+      normalized.push(entry)
+    }
+    this.chain = Object.freeze(normalized)
+  }
+
+  /**
+   * Return the configured failover chain in order.
+   * @returns frozen list of failover routes.
+   */
+  routes(): readonly FailoverRoute[] {
+    return this.chain
+  }
+
+  /**
+   * Pick the initial route for a request starting at `primary`. Returns the
+   * first healthy registered route in `[primary, ...failover]` not in
+   * `exclude`; if every available route is currently resting and none have been
+   * attempted yet, returns the one whose rest ends soonest so the caller still
+   * attempts one provider or surfaces its reset time.
+   * @param primary - caller's requested provider/model route.
+   * @param isRegistered - predicate reporting whether a provider adapter is mounted.
+   * @param exclude - route keys already tried in this request.
+   * @returns the chosen route, or `undefined` if every candidate was already excluded.
+   */
+  nextRoute(
+    primary: FailoverRoute,
+    isRegistered: (provider: string) => boolean = () => true,
+    exclude: ReadonlySet<string> = new Set(),
+  ): FailoverRoute | undefined {
+    const healthy = this.nextHealthyRoute(primary, isRegistered, exclude)
+    if (healthy !== undefined) return healthy
+    const candidates = this.availableChain(primary, isRegistered, exclude)
+    const [first, ...rest] = candidates
+    if (first === undefined) return undefined
+    let soonest = first
+    let soonestUntil = this.restingUntil.get(failoverRouteKey(first)) ?? Number.POSITIVE_INFINITY
+    for (const candidate of rest) {
+      const until = this.restingUntil.get(failoverRouteKey(candidate)) ?? Number.POSITIVE_INFINITY
+      if (until < soonestUntil) {
+        soonest = candidate
+        soonestUntil = until
+      }
+    }
+    return soonest
+  }
+
+  /**
+   * Return the next unattempted, registered, non-resting route in
+   * `[primary, ...failover]`, or `undefined` when none remain healthy.
+   * @param primary - caller's requested provider/model route.
+   * @param isRegistered - predicate reporting whether a provider adapter is mounted.
+   * @param exclude - route keys already tried in this request.
+   * @returns the next healthy route, or `undefined`.
+   */
+  nextHealthyRoute(
+    primary: FailoverRoute,
+    isRegistered: (provider: string) => boolean = () => true,
+    exclude: ReadonlySet<string> = new Set(),
+  ): FailoverRoute | undefined {
+    const at = this.now()
+    for (const candidate of this.availableChain(primary, isRegistered, exclude)) {
+      if ((this.restingUntil.get(failoverRouteKey(candidate)) ?? 0) <= at) return candidate
+    }
+    return undefined
+  }
+
+  /**
+   * Mark a route as resting after a 429 or quota failure.
+   * @param route - route that failed.
+   * @param reason - whether the provider rate-limited or exhausted quota.
+   * @param retryAfterMs - optional provider reset hint in milliseconds.
+   */
+  report(route: FailoverRoute, reason: FailoverReason, retryAfterMs?: number): void {
+    const key = failoverRouteKey(route)
+    const at = this.now()
+    const hasHint = retryAfterMs !== undefined && Number.isFinite(retryAfterMs) && retryAfterMs > 0
+    const rest = hasHint
+      ? retryAfterMs
+      : reason === 'quota' ? this.quotaCooldownMs : this.rateLimitCooldownMs
+    this.restingUntil.set(key, at + rest)
+    if (hasHint) this.explicitResetUntil.set(key, at + retryAfterMs)
+    else this.explicitResetUntil.delete(key)
+  }
+
+  /**
+   * Clear any recorded rest for a route that just succeeded.
+   * @param route - route that completed normally.
+   */
+  clearRest(route: FailoverRoute): void {
+    const key = failoverRouteKey(route)
+    this.restingUntil.delete(key)
+    this.explicitResetUntil.delete(key)
+  }
+
+  /**
+   * Remaining rest time in milliseconds for a route, or zero if healthy.
+   * @param route - route to inspect.
+   * @returns remaining cooldown in milliseconds.
+   */
+  readyInMs(route: FailoverRoute): number {
+    return Math.max(0, (this.restingUntil.get(failoverRouteKey(route)) ?? 0) - this.now())
+  }
+
+  /**
+   * Earliest positive provider-reported reset delay across `routes`, or
+   * `undefined` when no route in `routes` reported a future reset time.
+   * @param routes - routes attempted or considered for a request.
+   * @returns soonest reset delay in milliseconds, or `undefined`.
+   */
+  earliestResetInMs(routes: readonly FailoverRoute[]): number | undefined {
+    const at = this.now()
+    let soonest: number | undefined
+    for (const route of routes) {
+      const until = this.explicitResetUntil.get(failoverRouteKey(route))
+      if (until === undefined) continue
+      const remaining = until - at
+      if (remaining > 0 && (soonest === undefined || remaining < soonest)) soonest = remaining
+    }
+    return soonest
+  }
+
+  private availableChain(
+    primary: FailoverRoute,
+    isRegistered: (provider: string) => boolean,
+    exclude: ReadonlySet<string>,
+  ): FailoverRoute[] {
+    const ordered: FailoverRoute[] = []
+    const seen = new Set<string>()
+    const pushIf = (route: FailoverRoute, allowUnregistered: boolean): void => {
+      const key = failoverRouteKey(route)
+      if (seen.has(key) || exclude.has(key)) return
+      if (!allowUnregistered && !isRegistered(route.provider)) return
+      seen.add(key)
+      ordered.push(route)
+    }
+    pushIf(primary, isRegistered(primary.provider))
+    for (const route of this.chain) pushIf(route, false)
+    // If no registered route exists at all, keep primary first so NO_ADAPTER surfaces cleanly.
+    if (ordered.length === 0 && !exclude.has(failoverRouteKey(primary))) ordered.push(primary)
+    return ordered
   }
 }

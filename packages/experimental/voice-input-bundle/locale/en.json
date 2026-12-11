@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "Voice input",
-    "description": "Dictate with DeepSeek cloud recognition through a DeepSeek account or API key, or download the local SenseVoice model.",
+    "description": "Dictate offline with the local SenseVoice model; no DeepSeek account or API key required.",
     "detail": "docs/DETAIL.md"
   }
 }

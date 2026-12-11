@@ -1,0 +1,258 @@
+/**
+ * Local offline Kokoro-82M (Apache-2.0) text-to-speech provider backed by `sherpa-onnx-node`.
+ * Works with zero cloud accounts or API keys configured, downloading its pinned SHA-256 model
+ * archive lazily on first synthesis.
+ * @module @hackdevcode/dsh-text-to-speech-kokoro
+ */
+
+import { createRequire } from 'node:module'
+import { join } from 'node:path'
+import type { Context } from '@hackdevcode/cordis'
+import z from '@hackdevcode/schemastery'
+import { brandString } from '@hackdevcode/dsh-brand'
+import { resolveDshHome } from '@hackdevcode/dsh-home-paths'
+import { SpeechSynthesisError } from '@hackdevcode/dsh-text-to-speech'
+import type { SynthesisInput, SynthesisProviderId } from '@hackdevcode/dsh-text-to-speech/types'
+import {
+  ensureKokoroModel,
+  type EnsureKokoroOptions,
+  type VerifiedKokoroModelPaths,
+} from './assets.ts'
+
+export {
+  ensureKokoroModel,
+  KOKORO_EN_V019_ARCHIVE,
+  sha256File,
+  validateArchiveEntries,
+  type EnsureKokoroOptions,
+  type PinnedKokoroArchive,
+  type VerifiedKokoroModelPaths,
+} from './assets.ts'
+
+/** Cordis plugin name. */
+export const name = 'text-to-speech-kokoro'
+
+/** Required Host service. */
+export const inject = ['textToSpeech']
+
+/** Output sample rate of Kokoro-82M v0.19. */
+export const KOKORO_SAMPLE_RATE = 24_000
+
+/** Longest single utterance accepted per synthesis call. */
+const MAX_CHARACTERS = 5_000
+
+/** Bytes per 200ms frame of 24 kHz mono 16-bit PCM. */
+const CHUNK_BYTES = KOKORO_SAMPLE_RATE * 2 / 5
+
+/** English speaker voices shipped in `kokoro-en-v0_19` (speaker ids 0–10). */
+export const KOKORO_EN_VOICES: readonly string[] = Object.freeze([
+  'af',
+  'af_bella',
+  'af_nicole',
+  'af_sarah',
+  'af_sky',
+  'am_adam',
+  'am_michael',
+  'bf_emma',
+  'bf_isabella',
+  'bm_george',
+  'bm_lewis',
+])
+
+/** Validated configuration for local Kokoro TTS. */
+export interface Config {
+  /** Provider id registered with `ctx.textToSpeech`. */
+  providerId: string
+  /** Directory caching the verified Kokoro model files; defaults to `<home>/text-to-speech/kokoro`. */
+  dataRoot?: string
+  /** CPU threads used by ONNX Runtime. */
+  threads: number
+  /** Speaking rate multiplier (0.5–2.0). */
+  speed: number
+}
+
+/** Configuration schema for local Kokoro TTS. */
+export const Config: z<Partial<Config>, Config> = z.object({
+  providerId: z.string().min(1).default('kokoro-local').description('Provider id registered on textToSpeech.'),
+  dataRoot: z.string().description('Cache folder storing the verified Kokoro ONNX model.'),
+  threads: z.natural().min(1).max(16).default(2).description('CPU threads for sherpa-onnx Kokoro inference.'),
+  speed: z.number().min(0.5).max(2.0).default(1.0).description('Speaking speed multiplier.'),
+})
+
+/** Injectable synthesis backend interface for deterministic Host tests. */
+export interface KokoroSynthesizer {
+  generate(request: { readonly text: string; readonly sid: number; readonly speed: number }): Promise<{
+    readonly samples: Float32Array
+    readonly sampleRate: number
+  }> | {
+    readonly samples: Float32Array
+    readonly sampleRate: number
+  }
+}
+
+/** Optional deterministic test seams accepted by {@link apply}. */
+export interface KokoroInternals extends EnsureKokoroOptions {
+  readonly synthesizer?: KokoroSynthesizer
+}
+
+interface SherpaOfflineTts {
+  generate(config: { text: string; sid: number; speed: number }): { samples: Float32Array; sampleRate: number }
+}
+
+interface SherpaTtsModule {
+  OfflineTts: new (config: object) => SherpaOfflineTts
+}
+
+/**
+ * Convert normalized `[-1, 1]` Float32 audio samples into headerless signed 16-bit
+ * little-endian PCM bytes (`pcm-s16le`), as required by `TextToSpeech`.
+ * @param samples - mono Float32 samples.
+ * @returns packed `pcm-s16le` bytes.
+ */
+export function float32ToPcm16le(samples: Float32Array): Uint8Array {
+  const out = new Uint8Array(samples.length * 2)
+  const view = new DataView(out.buffer)
+  for (let i = 0; i < samples.length; i += 1) {
+    const clamped = Math.max(-1, Math.min(1, samples[i] ?? 0))
+    view.setInt16(i * 2, clamped < 0 ? Math.round(clamped * 32_768) : Math.round(clamped * 32_767), true)
+  }
+  return out
+}
+
+function createSherpaKokoroSynthesizer(paths: VerifiedKokoroModelPaths, threads: number): KokoroSynthesizer {
+  let sherpa: SherpaTtsModule
+  try {
+    sherpa = createRequire(import.meta.url)('sherpa-onnx-node') as SherpaTtsModule
+  } catch (error: unknown) {
+    throw new SpeechSynthesisError(
+      'service-unavailable',
+      'Local Kokoro TTS requires `sherpa-onnx-node`, which is unavailable in this environment',
+      { cause: error },
+    )
+  }
+  const tts = new sherpa.OfflineTts({
+    model: {
+      kokoro: {
+        model: paths.model,
+        voices: paths.voices,
+        tokens: paths.tokens,
+        dataDir: paths.dataDir,
+      },
+      numThreads: threads,
+      provider: 'cpu',
+      debug: 0,
+    },
+    maxNumSentences: 1,
+  })
+  return {
+    generate: ({ text, sid, speed }) => tts.generate({ text, sid, speed }),
+  }
+}
+
+function raceWithAbort<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> {
+  if (signal.aborted) {
+    return Promise.reject(signal.reason instanceof Error ? signal.reason : new Error(String(signal.reason)))
+  }
+  return new Promise<T>((resolvePromise, rejectPromise) => {
+    const onAbort = (): void => {
+      rejectPromise(signal.reason instanceof Error ? signal.reason : new Error(String(signal.reason)))
+    }
+    signal.addEventListener('abort', onAbort, { once: true })
+    promise.then(
+      (value) => {
+        signal.removeEventListener('abort', onAbort)
+        resolvePromise(value)
+      },
+      (error: unknown) => {
+        signal.removeEventListener('abort', onAbort)
+        rejectPromise(error instanceof Error ? error : new Error(String(error)))
+      },
+    )
+  })
+}
+
+/**
+ * Register the offline local Kokoro TTS provider on `ctx.textToSpeech`.
+ * No DeepSeek account or cloud credentials are needed.
+ * @param ctx - Host context with `textToSpeech`.
+ * @param config - validated provider id, cache path, thread count, and speed.
+ * @param internals - optional seams for deterministic tests.
+ */
+export function apply(ctx: Context, config: Config, internals: KokoroInternals = {}): void {
+  const dataRoot = config.dataRoot ?? join(resolveDshHome(), 'text-to-speech', 'kokoro')
+  let loaded: Promise<KokoroSynthesizer> | undefined
+
+  const getSynthesizer = async (signal: AbortSignal): Promise<KokoroSynthesizer> => {
+    if (internals.synthesizer !== undefined) return internals.synthesizer
+    for (;;) {
+      signal.throwIfAborted()
+      if (loaded === undefined) {
+        const task = ensureKokoroModel(dataRoot, {
+          ...internals.archive === undefined ? {} : { archive: internals.archive },
+          ...internals.fetchFn === undefined ? {} : { fetchFn: internals.fetchFn },
+          ...internals.extractArchive === undefined ? {} : { extractArchive: internals.extractArchive },
+          signal,
+        })
+          .then(paths => createSherpaKokoroSynthesizer(paths, config.threads))
+          .catch((error: unknown) => {
+            if (loaded === task) loaded = undefined
+            throw error
+          })
+        loaded = task
+      }
+      try {
+        return await raceWithAbort(loaded, signal)
+      } catch (error: unknown) {
+        // If another concurrent caller's AbortSignal cancelled the shared download while ours did not, retry cleanly.
+        if (!signal.aborted && error instanceof Error && error.name === 'AbortError') continue
+        throw error
+      }
+    }
+  }
+
+  async function* synthesize(input: SynthesisInput, signal: AbortSignal): AsyncIterable<Uint8Array> {
+    signal.throwIfAborted()
+    if (input.text.length > MAX_CHARACTERS) {
+      throw new SpeechSynthesisError(
+        'text-rejected',
+        `Kokoro TTS accepts at most ${MAX_CHARACTERS} characters, got ${input.text.length}`,
+      )
+    }
+    const sid = KOKORO_EN_VOICES.indexOf(input.voice)
+    if (sid < 0) {
+      throw new SpeechSynthesisError(
+        'text-rejected',
+        `Unsupported Kokoro voice "${input.voice}"; available voices: ${KOKORO_EN_VOICES.join(', ')}`,
+      )
+    }
+    if (input.text.trim().length === 0) return
+    const synth = await getSynthesizer(signal)
+    signal.throwIfAborted()
+    const generated = await raceWithAbort(
+      Promise.resolve(synth.generate({ text: input.text, sid, speed: config.speed })),
+      signal,
+    )
+    signal.throwIfAborted()
+    const pcm = float32ToPcm16le(generated.samples)
+    for (let offset = 0; offset < pcm.byteLength; offset += CHUNK_BYTES) {
+      signal.throwIfAborted()
+      yield pcm.subarray(offset, Math.min(pcm.byteLength, offset + CHUNK_BYTES))
+    }
+  }
+
+  ctx.effect(() => ctx.textToSpeech.register({
+    info: {
+      id: brandString<SynthesisProviderId>(config.providerId),
+      name: 'Kokoro (local)',
+      location: 'host-local',
+      audio: { encoding: 'pcm-s16le', sampleRate: KOKORO_SAMPLE_RATE },
+      maxCharacters: MAX_CHARACTERS,
+      voices: KOKORO_EN_VOICES,
+    },
+    availability: {
+      snapshot: () => ({ phase: 'ready' }),
+      subscribe: () => () => {},
+    },
+    synthesize,
+  }), 'text-to-speech-kokoro: provider')
+}

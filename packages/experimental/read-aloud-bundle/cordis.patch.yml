@@ -2,9 +2,11 @@
     - id: text-to-speech
       name: '@hackdevcode/dsh-text-to-speech'
       config:
-        defaultProvider: deepseek-tts
-    - id: text-to-speech-deepseek
-      name: '@hackdevcode/dsh-text-to-speech-deepseek'
+        defaultProvider: kokoro-local
+    - id: text-to-speech-kokoro
+      name: '@hackdevcode/dsh-text-to-speech-kokoro'
+      config:
+        dataRoot: !!js dshHomePath('text-to-speech', 'kokoro')
     - id: read-aloud
       name: '@hackdevcode/dsh-read-aloud'
     - id: ui-read-aloud

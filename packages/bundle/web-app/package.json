@@ -207,6 +207,8 @@
     "@hackdevcode/dsh-tool-subagent": "workspace:*",
     "@hackdevcode/dsh-tool-subagent-control": "workspace:*",
     "@hackdevcode/dsh-tool-todo": "workspace:*",
+    "@hackdevcode/dsh-remote-approvals": "workspace:*",
+    "@hackdevcode/dsh-tool-audio": "workspace:*",
     "@hackdevcode/dsh-tool-video": "workspace:*",
     "@hackdevcode/dsh-tool-web": "workspace:*",
     "@hackdevcode/dsh-tool-workflow": "workspace:*",

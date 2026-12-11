@@ -554,6 +554,9 @@
     { "path": "./packages/core/agent-loop" },
     { "path": "./packages/llm/llm-retry" },
     { "path": "./packages/llm/llm-vision-bridge" },
+    { "path": "./packages/media/media-cache" },
+    { "path": "./packages/media/text-to-speech-kokoro" },
+    { "path": "./packages/media/tool-audio" },
     { "path": "./packages/media/tool-video" },
     { "path": "./packages/subprocess/subprocess" },
     { "path": "./packages/subprocess/subprocess-local" },
@@ -667,6 +670,7 @@
     { "path": "./packages/preset/persona" },
     { "path": "./packages/guard/repeat-tool-reminder" },
     { "path": "./packages/guard/secret-redaction" },
+    { "path": "./packages/guard/audit-log" },
     { "path": "./packages/guard/risk-guard" },
     { "path": "./packages/host/power-manager" },
     { "path": "./packages/extensions/cordis-host-runner" },
@@ -707,6 +711,11 @@
     { "path": "./apps/desktop/tsconfig.host.json" },
     { "path": "./packages/customize/customize" },
     { "path": "./packages/hackdev/tool-hackdev" },
-    { "path": "./packages/mcp/mcp-directory" }
+    { "path": "./packages/mcp/mcp-directory" },
+    { "path": "./packages/memory/feedback-miner" },
+    { "path": "./packages/memory/memory-store" },
+    { "path": "./packages/memory/self-improve" },
+    { "path": "./packages/memory/website-playbooks/tsconfig.host.json" },
+    { "path": "./packages/remote/remote-approvals" }
   ]
 }

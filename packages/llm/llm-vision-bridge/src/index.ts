@@ -4,6 +4,8 @@
  * has, and the text-only model receives that description in place of the image.
  * @module @hackdevcode/dsh-llm-vision-bridge
  */
+import { createHash } from 'node:crypto'
+import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { Context, Volatile } from '@hackdevcode/cordis'
 import z from '@hackdevcode/schemastery'
@@ -15,7 +17,7 @@ import { formatPalette, measureImage } from './analysis.ts'
 import { DESCRIPTION_PROMPT, VisionDescriber, type DescriberSettings } from './describer.ts'
 import { recognizeText } from './ocr.ts'
 import { SKILL_CONTENT, SKILL_DESCRIPTION, SKILL_NAME, SKILL_WHEN_TO_USE } from './skill.ts'
-import { FileDescriptionStore } from './store.ts'
+import { FileDescriptionStore, type DescriptionStore } from './store.ts'
 import { applyVisionTools } from './tools.ts'
 import { WindowsOcrWorker } from './windows-ocr.ts'
 
@@ -86,26 +88,96 @@ function liveSettings(config: Config): DescriberSettings {
   }
 }
 
+/** Structural face of `@hackdevcode/dsh-media-cache` consumed optionally without a hard dependency. */
+interface OptionalMediaCache {
+  get<T>(contentHash: string, kind: string, pipelineVersion: string): Promise<T | undefined>
+  set(contentHash: string, kind: string, pipelineVersion: string, value: unknown): Promise<void>
+  getOrComputeFile<T>(
+    filePath: string,
+    kind: string,
+    pipelineVersion: string,
+    compute: () => Promise<T>,
+  ): Promise<T>
+}
+
+/** Pipeline version key for cached image descriptions in `mediaCache`. */
+export const DESCRIPTION_PIPELINE_VERSION = `vision-desc:${createHash('sha256').update(DESCRIPTION_PROMPT).digest('hex').slice(0, 16)}`
+
+/** Pipeline version key for cached OCR results in `mediaCache`. */
+export const OCR_PIPELINE_VERSION = `ocr:${process.platform}:v1`
+
+/** Optional deterministic test seams accepted by {@link apply}. */
+export interface VisionBridgeInternals {
+  /** Override local OCR execution for deterministic cache and fallback tests. */
+  readonly recognizeText?: (path: string, signal?: AbortSignal) => Promise<string | undefined>
+}
+
 /**
  * Register the describer for as long as this plugin runs.
  * @param ctx - plugin context with the LLM runtime.
  * @param config - the configured route and limits.
+ * @param internals - optional test seams for local OCR.
  */
-export function apply(ctx: Context, config: Config): void {
+export function apply(ctx: Context, config: Config, internals: VisionBridgeInternals = {}): void {
   const directory = config.descriptionDir
-  const store = directory === 'off'
+  const fileStore = directory === 'off'
     ? undefined
     : new FileDescriptionStore(directory === '' ? join(resolveDshHome(), 'vision-descriptions') : directory, DESCRIPTION_PROMPT)
+  const mediaCache = (): OptionalMediaCache | undefined =>
+    (ctx.get as (name: string) => unknown)('mediaCache') as OptionalMediaCache | undefined
+  const store: DescriptionStore | undefined = fileStore === undefined
+    ? {
+      read: async attachmentId => mediaCache()?.get<string>(attachmentId, 'image_description', DESCRIPTION_PIPELINE_VERSION),
+      write: async (attachmentId, text) => { await mediaCache()?.set(attachmentId, 'image_description', DESCRIPTION_PIPELINE_VERSION, text) },
+    }
+    : {
+      read: async (attachmentId) => {
+        try {
+          const cached = await mediaCache()?.get<string>(attachmentId, 'image_description', DESCRIPTION_PIPELINE_VERSION)
+          if (cached !== undefined) return cached
+        } catch (error) {
+          ctx.logger.warn(`vision bridge: mediaCache read skipped: ${error instanceof Error ? error.message : String(error)}`)
+        }
+        const fromDisk = await fileStore.read(attachmentId)
+        if (fromDisk !== undefined) {
+          try {
+            await mediaCache()?.set(attachmentId, 'image_description', DESCRIPTION_PIPELINE_VERSION, fromDisk)
+          } catch (error) {
+            ctx.logger.warn(`vision bridge: mediaCache backfill skipped: ${error instanceof Error ? error.message : String(error)}`)
+          }
+        }
+        return fromDisk
+      },
+      write: async (attachmentId, text) => {
+        const results = await Promise.allSettled([
+          fileStore.write(attachmentId, text),
+          mediaCache()?.set(attachmentId, 'image_description', DESCRIPTION_PIPELINE_VERSION, text),
+        ])
+        for (const result of results) {
+          if (result.status === 'rejected') {
+            ctx.logger.warn(`vision bridge: description cache write failed: ${result.reason instanceof Error ? result.reason.message : String(result.reason)}`)
+          }
+        }
+      },
+      readSeen: () => fileStore.readSeen(),
+      writeSeen: images => fileStore.writeSeen(images),
+    }
   // One reused OCR process on Windows, stopped with the plugin; started only when an image is first read.
-  const windows = process.platform === 'win32' ? new WindowsOcrWorker() : undefined
+  const windows = internals.recognizeText === undefined && process.platform === 'win32' ? new WindowsOcrWorker() : undefined
   if (windows !== undefined) ctx.effect(() => () => { windows.dispose() }, 'llm-vision-bridge.windowsOcr')
-  const readText = (path: string, signal?: AbortSignal): Promise<string | undefined> =>
-    recognizeText(path, signal, process.platform, undefined, windows)
+  const readText = (path: string, signal?: AbortSignal): Promise<string | undefined> => {
+    signal?.throwIfAborted()
+    const cache = mediaCache()
+    const compute = (): Promise<string | undefined> => internals.recognizeText === undefined
+      ? recognizeText(path, signal, process.platform, undefined, windows)
+      : internals.recognizeText(path, signal)
+    return cache === undefined ? compute() : cache.getOrComputeFile(path, 'ocr_text', OCR_PIPELINE_VERSION, compute)
+  }
   const describer = new VisionDescriber(ctx.llm, liveSettings(config), (message) => { ctx.logger.warn(message) }, {
     // The attachment store is optional: without it there is no file to read and images keep their placeholder.
     imagePath: image => ctx.get('attachments')?.imageHostPath(image),
     readText,
-    measure: async path => formatPalette(await measureImage(path)),
+    measure: async path => formatPalette(await measureImage(await readFile(path))),
   }, store)
   ctx.effect(() => ctx.llm.registerImageDescriber(describer), 'llm-vision-bridge.describer')
   // inspect_image and compare_images need files and stored images; they exist while both services are mounted.

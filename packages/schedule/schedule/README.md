@@ -55,6 +55,7 @@ The service requires `agents`, `sessions`, `storageDomain`, and `sessionPersiste
 | `deliveryHistoryDays` | `30` | Retain 1–3650 days of receipts, measured back from each appended delivery. |
 | `deliveryHistoryRecords` | `200` | Retain the newest 1–10,000 receipts per task. |
 | `newSessionIntervalSeconds` | `60` | Delivery floor for `new` targets, from 60 through 604,800 seconds. |
+| `unattendedPreset` | — | Optional permission preset applied to Sessions receiving scheduled deliveries (for example `unattended-safe` under `hackdev daemon`). |
 
 The [configuration catalog](../../../docs/config-catalog.md#deepseek-aidsh-schedule) defines all fields. Remote `deliveryLimits()` exposes the effective new-Session interval for UI hints.
 
@@ -113,6 +114,7 @@ One current JSON task has this envelope; the table key must equal `record.id`:
 | `createdAt`, `updatedAt` | Optional known timestamps. Unknown historical values stay absent. |
 | `lastDelivery`, `deliveryHistory` | Optional receipt and history. A missing history exposes the latest receipt and marks earlier records unavailable; no stored instruction snapshot or destination is invented. [Saved deliveries](../../../docs/subsystems/schedule.md#saved-delivery-records) defines receipt fields and retention. |
 | `pendingDelivery` | Optional `{ targetSessionId }` reservation before creating a per-delivery Session. |
+| `budget`, `budgetExceeded` | Optional durable spend cap (`tokens`, `usd`, `minutes`) checked via `llm-usage-ledger` across deliveries; exceeding a limit pauses the task and records `budgetExceeded` (`code: 'budget-exceeded'`, `limit`, `reason`, `exceededAt`). |
 
 Current writers store explicit target, status, involvement, and history, omit top-level `sessionId`, and keep timestamps absent when unknown. Both versions decode into one task type using optional fields and defaults, without row-level versions. Existing timing kinds and committed occurrences are preserved. Custom text starting with `DTSTART` selects RRULE; other text selects Cron with the chosen zone, and the Host validates it. Model authoring tools expose RRULE only; user labels say Custom/Customize.
 

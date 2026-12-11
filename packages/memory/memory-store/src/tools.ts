@@ -1,0 +1,291 @@
+/**
+ * Model-facing `memory_store` and `memory_recall` tools registered on `ctx.tools`.
+ * @module @hackdevcode/dsh-memory-store/tools
+ */
+
+import type { Context } from '@hackdevcode/cordis'
+import { defineTool, ToolArgsError } from '@hackdevcode/dsh-tools'
+import type {} from '@hackdevcode/dsh-tools'
+import type { MemoryStoreService } from './index.ts'
+
+/**
+ * Register the `memory_store` and `memory_recall` tools on `ctx.tools`.
+ * @param ctx - Cordis context with `tools` available.
+ * @param service - backing {@link MemoryStoreService} instance.
+ * @returns disposer that unregisters both tools.
+ */
+export function registerMemoryTools(ctx: Context, service: MemoryStoreService): () => void {
+  const disposeStore = ctx.tools.register(defineTool({
+    name: 'memory_store',
+    description: 'Persist an episodic fact, create or update a procedural playbook, or record whether applying a playbook succeeded.',
+    parameters: {
+      kind: {
+        type: 'string',
+        required: true,
+        enum: ['episode', 'playbook', 'outcome'],
+        description: 'Operation kind: "episode" saves a fact, "playbook" creates or updates a reusable procedure, "outcome" increments a playbook success or failure count.',
+      },
+      content: {
+        type: 'string',
+        description: 'Required for kind "episode". Concise fact, user preference, or observation to remember across sessions.',
+      },
+      tags: {
+        type: 'array',
+        items: { type: 'string' },
+        description: 'Optional keyword tags for kind "episode".',
+      },
+      scope: {
+        type: 'string',
+        description: 'Optional scope or workspace identifier for kind "episode"; defaults to "global".',
+      },
+      importance: {
+        type: 'number',
+        description: 'Optional priority from 0 to 1 for kind "episode"; defaults to 0.5.',
+      },
+      name: {
+        type: 'string',
+        description: 'Required for kind "playbook" and kind "outcome". Unique playbook identifier.',
+      },
+      domain: {
+        type: 'string',
+        description: 'Optional domain or category for kind "playbook"; defaults to "general".',
+      },
+      trigger: {
+        type: 'string',
+        description: 'Required for kind "playbook". Condition describing when the playbook applies.',
+      },
+      steps: {
+        type: 'array',
+        items: { type: 'string' },
+        description: 'Required for kind "playbook". Non-empty ordered list of procedure steps.',
+      },
+      succeeded: {
+        type: 'boolean',
+        description: 'Required for kind "outcome". True if applying the playbook succeeded, false if it failed.',
+      },
+    },
+    output: {
+      schema: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          kind: { type: 'string', required: true, enum: ['episode', 'playbook', 'outcome'] },
+          id: { type: 'string', required: true },
+          name: { type: 'string' },
+          successCount: { type: 'integer' },
+          failureCount: { type: 'integer' },
+        },
+      },
+      render: (_args, record) => {
+        if (record.kind === 'episode') {
+          return [{ type: 'text', text: `Stored episodic memory ${record.id}.` }]
+        }
+        if (record.kind === 'playbook') {
+          return [{ type: 'text', text: `Saved procedural playbook "${record.name ?? record.id}" (${record.successCount ?? 0} ok / ${record.failureCount ?? 0} fail).` }]
+        }
+        return [{ type: 'text', text: `Recorded outcome for playbook "${record.name ?? record.id}" (${record.successCount ?? 0} ok / ${record.failureCount ?? 0} fail).` }]
+      },
+    },
+    async execute(args, exec) {
+      exec.signal.throwIfAborted()
+      const sessionId = typeof (exec.agent?.session as { readonly id?: unknown } | undefined)?.id === 'string'
+        ? (exec.agent?.session as { readonly id: string }).id
+        : undefined
+
+      if (args.kind === 'episode') {
+        if (args.content === undefined || args.content.trim().length === 0) {
+          throw new ToolArgsError(['content is required and must be non-empty when kind is "episode"'])
+        }
+        if (args.importance !== undefined && (!Number.isFinite(args.importance) || args.importance < 0 || args.importance > 1)) {
+          throw new ToolArgsError(['importance must be a finite number between 0 and 1'])
+        }
+        const episode = await service.storeEpisode({
+          content: args.content,
+          ...args.tags === undefined ? {} : { tags: args.tags },
+          ...args.scope === undefined ? {} : { scope: args.scope },
+          ...sessionId === undefined ? {} : { sessionId },
+          ...args.importance === undefined ? {} : { importance: args.importance },
+        })
+        return { kind: 'episode' as const, id: episode.id }
+      }
+
+      if (args.kind === 'playbook') {
+        if (args.name === undefined || args.name.trim().length === 0) {
+          throw new ToolArgsError(['name is required and must be non-empty when kind is "playbook"'])
+        }
+        if (args.trigger === undefined || args.trigger.trim().length === 0) {
+          throw new ToolArgsError(['trigger is required and must be non-empty when kind is "playbook"'])
+        }
+        if (args.steps === undefined || args.steps.length === 0 || args.steps.every(step => step.trim().length === 0)) {
+          throw new ToolArgsError(['steps must contain at least one non-empty string when kind is "playbook"'])
+        }
+        const playbook = await service.upsertPlaybook({
+          name: args.name,
+          ...args.domain === undefined ? {} : { domain: args.domain },
+          trigger: args.trigger,
+          steps: args.steps,
+        })
+        return {
+          kind: 'playbook' as const,
+          id: playbook.id,
+          name: playbook.name,
+          successCount: playbook.successCount,
+          failureCount: playbook.failureCount,
+        }
+      }
+
+      if (args.name === undefined || args.name.trim().length === 0) {
+        throw new ToolArgsError(['name is required and must be non-empty when kind is "outcome"'])
+      }
+      if (args.succeeded === undefined) {
+        throw new ToolArgsError(['succeeded is required when kind is "outcome"'])
+      }
+      const playbook = await service.recordPlaybookOutcome(args.name, args.succeeded)
+      return {
+        kind: 'outcome' as const,
+        id: playbook.id,
+        name: playbook.name,
+        successCount: playbook.successCount,
+        failureCount: playbook.failureCount,
+      }
+    },
+  }))
+
+  const disposeRecall = ctx.tools.register(defineTool({
+    name: 'memory_recall',
+    description: 'Search stored episodic facts and procedural playbooks relevant to a query.',
+    parameters: {
+      query: {
+        type: 'string',
+        required: true,
+        description: 'Keywords or phrase describing the fact or procedure to look up.',
+      },
+      kind: {
+        type: 'string',
+        enum: ['all', 'episode', 'playbook'],
+        description: 'Which memory store to search; defaults to "all".',
+      },
+      scope: {
+        type: 'string',
+        description: 'Optional scope filter for episodic facts.',
+      },
+      domain: {
+        type: 'string',
+        description: 'Optional domain filter for procedural playbooks.',
+      },
+      limit: {
+        type: 'integer',
+        description: 'Maximum results per memory kind, from 1 to 50; defaults to 10.',
+      },
+    },
+    output: {
+      schema: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          episodes: {
+            type: 'array',
+            required: true,
+            items: {
+              type: 'object',
+              additionalProperties: false,
+              properties: {
+                id: { type: 'string', required: true },
+                content: { type: 'string', required: true },
+                tags: { type: 'array', required: true, items: { type: 'string' } },
+                scope: { type: 'string', required: true },
+                importance: { type: 'number', required: true },
+                score: { type: 'number', required: true },
+              },
+            },
+          },
+          playbooks: {
+            type: 'array',
+            required: true,
+            items: {
+              type: 'object',
+              additionalProperties: false,
+              properties: {
+                id: { type: 'string', required: true },
+                name: { type: 'string', required: true },
+                domain: { type: 'string', required: true },
+                trigger: { type: 'string', required: true },
+                steps: { type: 'array', required: true, items: { type: 'string' } },
+                successCount: { type: 'integer', required: true },
+                failureCount: { type: 'integer', required: true },
+              },
+            },
+          },
+        },
+      },
+      render: (_args, result) => {
+        if (result.episodes.length === 0 && result.playbooks.length === 0) {
+          return [{ type: 'text', text: 'No matching episodic memories or procedural playbooks found.' }]
+        }
+        const lines: string[] = []
+        if (result.episodes.length > 0) {
+          lines.push('### Episodic Memories')
+          for (const item of result.episodes) {
+            const tags = item.tags.length > 0 ? ` [${item.tags.join(', ')}]` : ''
+            lines.push(`- (${item.id}, score ${item.score.toFixed(2)})${tags} ${item.content}`)
+          }
+        }
+        if (result.playbooks.length > 0) {
+          if (lines.length > 0) lines.push('')
+          lines.push('### Procedural Playbooks')
+          for (const playbook of result.playbooks) {
+            lines.push(`- **${playbook.name}** (${playbook.domain}, ${playbook.successCount} ok / ${playbook.failureCount} fail) — ${playbook.trigger}`)
+            for (let i = 0; i < playbook.steps.length; i += 1) {
+              lines.push(`  ${i + 1}. ${playbook.steps[i]}`)
+            }
+          }
+        }
+        return [{ type: 'text', text: lines.join('\n') }]
+      },
+    },
+    async execute(args, exec) {
+      exec.signal.throwIfAborted()
+      const limit = args.limit ?? 10
+      if (!Number.isInteger(limit) || limit < 1 || limit > 50) {
+        throw new ToolArgsError(['limit must be an integer between 1 and 50'])
+      }
+      const kind = args.kind ?? 'all'
+      const rawEpisodes = kind === 'playbook'
+        ? []
+        : await service.recallEpisodes(args.query, {
+          limit,
+          ...args.scope === undefined ? {} : { scope: args.scope },
+        })
+      const episodes = rawEpisodes.map(hit => ({
+        id: hit.memory.id,
+        content: hit.memory.content,
+        tags: [...hit.memory.tags],
+        scope: hit.memory.scope,
+        importance: hit.memory.importance,
+        score: Number(hit.score.toFixed(4)),
+      }))
+      const rawPlaybooks = kind === 'episode'
+        ? []
+        : await service.listPlaybooks({
+          query: args.query,
+          limit,
+          ...args.domain === undefined ? {} : { domain: args.domain },
+        })
+      const playbooks = rawPlaybooks.map(playbook => ({
+        id: playbook.id,
+        name: playbook.name,
+        domain: playbook.domain,
+        trigger: playbook.trigger,
+        steps: [...playbook.steps],
+        successCount: playbook.successCount,
+        failureCount: playbook.failureCount,
+      }))
+      return { episodes, playbooks }
+    },
+  }))
+
+  return () => {
+    disposeRecall()
+    disposeStore()
+  }
+}

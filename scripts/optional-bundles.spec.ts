@@ -37,7 +37,6 @@ const STANDALONE_PROFILE_BUNDLES: readonly string[] = ['@hackdevcode/dsh-cua-mcp
 
 const lightweight = [
   '@hackdevcode/dsh-experimental-ralph-bundle',
-  '@hackdevcode/dsh-experimental-terminal-bundle',
   '@hackdevcode/dsh-experimental-badge-skill-bundle',
   '@hackdevcode/dsh-experimental-session-titles-bundle',
 ]
@@ -230,9 +229,33 @@ describe('optional bundles', () => {
     }
   })
 
+  it('selects offline voice input, local Kokoro read-aloud, and persistent terminals in the Web template without duplicate rows', () => {
+    const promoted = [
+      '@hackdevcode/dsh-experimental-voice-input-bundle',
+      '@hackdevcode/dsh-read-aloud-bundle',
+      '@hackdevcode/dsh-experimental-terminal-bundle',
+    ]
+    for (const name of promoted) {
+      expect(OPTIONAL_BUNDLES).not.toContain(name)
+      expect(PROFILE_TEMPLATES.web?.bundles).toContain(name)
+    }
+    const warnings: string[] = []
+    const composed = composeEntries(profileLayers('web'), message => warnings.push(message))
+    expect(warnings).toEqual([])
+    const ids = flattenRows(composed).map(row => row.id)
+    expect(new Set(ids).size).toBe(ids.length)
+    expect(composed.filter(row => row.id === 'speech-to-text-sensevoice')).toHaveLength(1)
+    expect(composed.filter(row => row.id === 'text-to-speech-kokoro')).toHaveLength(1)
+    expect(composed.filter(row => row.id === 'optional-persistent-terminals')).toHaveLength(1)
+  })
+
   it('contributes global tools from Host rows with independently isolated services', () => {
-    // The search bundle is in the Web template now, not a lightweight optional one; it still composes the same way.
-    const selected = ['@hackdevcode/dsh-experimental-session-search', ...lightweight]
+    // The search and terminal bundles are in the Web template now, not lightweight optional ones; they still compose the same way.
+    const selected = [
+      '@hackdevcode/dsh-experimental-session-search',
+      '@hackdevcode/dsh-experimental-terminal-bundle',
+      ...lightweight,
+    ]
     const composed = composeEntries([...shipped, ...selected.map(name => bundle(name).patches)])
     const names = flattenRows(composed).map(row => row.name)
     for (const name of [

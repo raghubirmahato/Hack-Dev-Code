@@ -2,14 +2,12 @@
     - id: speech-to-text
       name: '@hackdevcode/dsh-experimental-speech-to-text'
       config:
-        defaultProvider: auto
-        autoOrder: [deepseek-asr, sensevoice-local]
+        defaultProvider: sensevoice-local
+        autoOrder: [sensevoice-local]
     - id: speech-to-text-sensevoice
       name: '@hackdevcode/dsh-experimental-speech-to-text-sensevoice'
       config:
         dataRoot: !!js dshHomePath('speech-to-text', 'sensevoice')
-    - id: speech-to-text-deepseek
-      name: '@hackdevcode/dsh-speech-to-text-deepseek'
     - id: api-speech-to-text
       name: '@hackdevcode/dsh-experimental-api-speech-to-text'
     - id: ui-voice-input

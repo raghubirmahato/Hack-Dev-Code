@@ -135,6 +135,36 @@ This milestone needs the M0 eval harness.
 | 8.3 | **Limits on self-improvement.** Data changes (memory compaction, playbooks, App Control recipes, routing weights) apply automatically only after passing evals, and roll back automatically. Changes to code, prompts or `AGENTS.md` only ever become a branch or PR for review. Self-improvement runs in a worktree whose sandbox policy denies writes to the eval, sandbox, permission, credential and audit paths. | L | A red-team proposal that edits `packages/eval/**` is blocked by the sandbox, not by a label, and an injected regression rolls back. |
 | 8.4 | **Self-improving website playbooks** (roadmap item 11), built on 8.2 and 8.3. | M | Accepting a playbook change takes one click. |
 
+## Progress after the second work order (2026-12-11)
+
+The open items were built by the Antigravity agent from [antigravity-tasks.md](antigravity-tasks.md), then reviewed, fixed and tested here before commit. Every item below is off by default unless it says otherwise, and none was run against a paid model.
+
+| Item | State | Review notes and what is left |
+|---|---|---|
+| P1 subagent list | Done | Upstream 0.2.3-alpha.3 had moved subagents into the Session panel only; the header "N subagents" button and list are back. |
+| 5.1, 5.7 daemon preset | Done | The daemon's Host starts with `--unattended-preset`; schedule and goal runs pick `unattended-safe`, and a risky call goes to auto-review when mounted, failing closed. |
+| 5.5 schedule budgets | Done | Review fix: spend counts only replies the ledger attributes to the schedule, never the person's own conversation in a Session a reminder was delivered to. |
+| 2.3 cost display | Done | Session and model cost in the UI ("unpriced", never $0), goal and schedule totals, `costUsd` in the scorecard. |
+| 5.9 audit log | Done | Review fixes: a failed write could crash the Host through an unhandled rejection, and a damaged last row silently restarted the chain. Deleting the newest rows is only visible against an exported tip hash. |
+| 5.10 failover | Done | Fails over only before any output; a goal sleeps until the reported quota reset. Not run against real providers. |
+| 0.2 harder evals | Done | `coding-hard` (8 tasks) and `local-model` (5 tasks), checked with reference solutions only; no live scores yet. |
+| 6.1 `read_audio` | Done | Pinned model hashes checked against the published files. No real speech transcribed yet. |
+| 6.2 `read_video` audio | Done | Audio transcript and subtitles aligned to frames; `ui_change` mode. |
+| 6.3 offline voice | Done | Kokoro-82M read-aloud (hash checked) and local voice input; Read aloud now defaults to Kokoro, a 320 MB download on first use. |
+| 6.4 media cache | Done | OCR, descriptions and transcripts cached by content hash and pipeline version. |
+| 7.1 capture fallback | Partly done | WARP and `PrintWindow` fallbacks written in C#, not compiled here (no .NET 10 SDK) and not run over RDP or in a VM. |
+| 7.2 Wayland portal | Partly done | Tested against a fake portal; needs a live run on Kali GNOME. |
+| 7.3 App Control helper | Done | One persistent helper per platform; the median call time was not measured on a real desktop. |
+| 7.4 browser contexts | Done | Review fix: `Target.detachFromTarget` by target id let one agent detach another agent's tab (Antigravity's own stress test caught it, though it reported the test passing). |
+| 7.5 terminal screen | Done | `terminal_screen` grid and named keys through `@xterm/headless`. |
+| 7.6 remote approvals | Done | Review fixes: the service was never asked about a waiting call, pushes were unencrypted (push services reject that) and there was no way to pair. Now it joins `approval/request`, encrypts with RFC 8291, and serves a device page at `/remote-approvals/app`. Not tried on a real phone. |
+| 8.1 memory | Done | Off by default; `memory_store`, `memory_recall` and a digest fixed per Session. |
+| 8.2 feedback miner | Done | Off by default. |
+| 8.3 self-improvement limits | Partly done | Protected paths are refused by the runner's own check, not yet by the OS sandbox the plan asks for. |
+| 8.4 website playbooks | Done | Off by default; built on 8.1 to 8.3. |
+
+Still needing the owner: 5.0 (a code-signing certificate), 1.12 (the keychain decision), 7.7 (a Mac), and live runs of 3.5, 3.6 and the 5.2 overnight sleep test.
+
 ## Deferred
 
 These are not in this plan. Revisit them once the eval numbers exist.

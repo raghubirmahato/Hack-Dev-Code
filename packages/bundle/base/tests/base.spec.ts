@@ -50,6 +50,24 @@ describe('dsh-base bundle', () => {
     expect(manifest.dependencies).toHaveProperty('@hackdevcode/dsh-web-fetch-http')
     expect(manifest.dependencies).toHaveProperty('@hackdevcode/dsh-web-deepseek-api')
     expect(manifest.dependencies).toHaveProperty('@hackdevcode/dsh-web-search-deepseek')
+    expect(rows.find(row => row.id === 'media-cache')).toMatchObject({
+      name: '@hackdevcode/dsh-media-cache',
+    })
+    expect(rows.find(row => row.id === 'media-cache')?.disabled).toBeUndefined()
+    expect(rows.find(row => row.id === 'tool-audio')).toMatchObject({
+      name: '@hackdevcode/dsh-tool-audio',
+    })
+    expect(rows.find(row => row.id === 'tool-audio')?.disabled).toBeUndefined()
+    for (const [id, pkgName] of [
+      ['audit-log', '@hackdevcode/dsh-audit-log'],
+      ['self-improve', '@hackdevcode/dsh-self-improve'],
+      ['memory-store', '@hackdevcode/dsh-memory-store'],
+      ['feedback-miner', '@hackdevcode/dsh-feedback-miner'],
+      ['website-playbooks', '@hackdevcode/dsh-website-playbooks'],
+    ] as const) {
+      expect(rows.find(row => row.id === id)).toMatchObject({ name: pkgName, disabled: true })
+      expect(manifest.dependencies).toHaveProperty(pkgName)
+    }
   })
 
   it('gates each shell stack by platform with a symmetric disabled expression', () => {

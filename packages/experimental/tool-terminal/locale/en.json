@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Persistent terminal tools",
-    "description": "Provide six persistent PTY tools with isolated session ownership and background task integration."
+    "description": "Provide seven persistent PTY tools with 2D screen tracking, named key encoding, isolated session ownership, and background task integration."
   }
 }

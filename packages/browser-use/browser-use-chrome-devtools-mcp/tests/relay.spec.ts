@@ -184,3 +184,440 @@ describe('Chrome relay protections', () => {
     expect(chrome.received.slice(before).map(message => message.method)).toEqual(['Runtime.runIfWaitingForDebugger', 'Target.detachFromTarget'])
   })
 })
+
+/** Fake Chrome endpoint simulating multiple browser contexts, targets, sessions, and optional context-creation errors. */
+async function fakeMultiContextChrome(options: { failCreateContext?: boolean } = {}) {
+  const server = new WebSocketServer({ host: '127.0.0.1', port: 0 })
+  await new Promise<void>((resolve) => { server.once('listening', resolve) })
+  const received: Array<{ id?: number; method?: string; sessionId?: string; params?: Record<string, unknown> }> = []
+  let connections = 0
+  let nextContext = 1
+  let nextTarget = 1
+  let nextSession = 1
+  const contexts = new Set<string>()
+  const targets = new Map<string, { targetId: string; type: string; url: string; browserContextId?: string }>([
+    ['T-USER', { targetId: 'T-USER', type: 'page', url: 'https://user.example' }],
+  ])
+  let socket: WebSocket | undefined
+  server.on('connection', (connection) => {
+    connections++
+    socket = connection
+    connection.on('message', (data: RawData) => {
+      const message = JSON.parse(textOf(data)) as { id?: number; method?: string; sessionId?: string; params?: Record<string, unknown> }
+      received.push(message)
+      if (message.method === 'Target.createBrowserContext') {
+        if (options.failCreateContext === true) {
+          connection.send(JSON.stringify({ id: message.id, error: { code: -32000, message: 'context creation failed' } }))
+          return
+        }
+        const browserContextId = `CTX-${String(nextContext++)}`
+        contexts.add(browserContextId)
+        connection.send(JSON.stringify({ id: message.id, result: { browserContextId } }))
+      } else if (message.method === 'Target.disposeBrowserContext') {
+        const ctxId = message.params?.['browserContextId']
+        if (typeof ctxId === 'string') contexts.delete(ctxId)
+        connection.send(JSON.stringify({ id: message.id, result: {} }))
+      } else if (message.method === 'Target.getBrowserContexts') {
+        connection.send(JSON.stringify({ id: message.id, result: { browserContextIds: [...contexts] } }))
+      } else if (message.method === 'Target.createTarget') {
+        const targetId = `T-${String(nextTarget++)}`
+        const url = typeof message.params?.['url'] === 'string' ? message.params['url'] : 'about:blank'
+        const browserContextId = typeof message.params?.['browserContextId'] === 'string' ? message.params['browserContextId'] : undefined
+        targets.set(targetId, { targetId, type: 'page', url, ...browserContextId === undefined ? {} : { browserContextId } })
+        connection.send(JSON.stringify({ id: message.id, result: { targetId } }))
+      } else if (message.method === 'Target.getTargets') {
+        connection.send(JSON.stringify({ id: message.id, result: { targetInfos: [...targets.values()] } }))
+      } else if (message.method === 'Target.attachToTarget') {
+        const sessionId = `S-${String(nextSession++)}`
+        connection.send(JSON.stringify({ id: message.id, result: { sessionId } }))
+      } else {
+        connection.send(JSON.stringify({
+          id: message.id,
+          result: { echo: message.method, ...message.sessionId === undefined ? {} : { sessionId: message.sessionId } },
+        }))
+      }
+    })
+  })
+  const address = server.address() as { port: number }
+  return {
+    url: `ws://127.0.0.1:${String(address.port)}/devtools/browser/multi`,
+    received,
+    connections: () => connections,
+    event: (message: object) => { socket?.send(JSON.stringify(message)) },
+    drop: () => { socket?.close() },
+    close: () => new Promise<void>((resolve) => { server.close(() => { resolve() }) }),
+  }
+}
+
+describe('Chrome relay multi-client isolation', () => {
+  it('serves two clients concurrently over one Chrome connection with isolated browser contexts, sessions, and events', async () => {
+    const chrome = await fakeMultiContextChrome()
+    cleanups.push(chrome.close)
+    const relay = new CdpRelay(async () => chrome.url)
+    const url = await relay.start()
+    cleanups.push(() => relay.close())
+
+    // Connect both clients concurrently on a cold relay; Chrome should still see only one upstream connection.
+    const [clientA, clientB] = await Promise.all([client(url), client(url)])
+    expect(relay.clientCount).toBe(2)
+
+    // Both clients use identical local CDP ids and create targets without specifying browserContextId.
+    clientA.send({ id: 1, method: 'Target.createTarget', params: { url: 'https://a.example' } })
+    clientB.send({ id: 1, method: 'Target.createTarget', params: { url: 'https://b.example' } })
+    await clientA.until(() => clientA.inbox.length === 1)
+    await clientB.until(() => clientB.inbox.length === 1)
+
+    expect(chrome.connections()).toBe(1)
+    expect(relay.connections).toBe(1)
+
+    const targetA = (clientA.inbox[0]?.['result'] as { targetId: string }).targetId
+    const targetB = (clientB.inbox[0]?.['result'] as { targetId: string }).targetId
+    expect(targetA).not.toBe(targetB)
+
+    // Each client received its own lazily created isolated browserContextId on upstream Target.createTarget.
+    const createTargets = chrome.received.filter(message => message.method === 'Target.createTarget')
+    expect(createTargets).toHaveLength(2)
+    const ctxA = createTargets.find(message => message.params?.['url'] === 'https://a.example')?.params?.['browserContextId'] as string
+    const ctxB = createTargets.find(message => message.params?.['url'] === 'https://b.example')?.params?.['browserContextId'] as string
+    expect(ctxA).toMatch(/^CTX-\d+$/u)
+    expect(ctxB).toMatch(/^CTX-\d+$/u)
+    expect(ctxA).not.toBe(ctxB)
+
+    // A second Target.createTarget from clientA reuses its isolated browserContextId without creating another context.
+    const contextCountBefore = chrome.received.filter(message => message.method === 'Target.createBrowserContext').length
+    clientA.send({ id: 2, method: 'Target.createTarget', params: { url: 'https://a2.example' } })
+    await clientA.until(() => clientA.inbox.length === 2)
+    expect(chrome.received.filter(message => message.method === 'Target.createBrowserContext')).toHaveLength(contextCountBefore)
+    const secondTargetA = chrome.received.find(message => message.params?.['url'] === 'https://a2.example')
+    expect(secondTargetA?.params?.['browserContextId']).toBe(ctxA)
+
+    // Target.getTargets and Target.getBrowserContexts are scoped to each client's own browser context.
+    clientA.send({ id: 3, method: 'Target.getTargets' })
+    clientB.send({ id: 2, method: 'Target.getTargets' })
+    clientA.send({ id: 4, method: 'Target.getBrowserContexts' })
+    clientB.send({ id: 3, method: 'Target.getBrowserContexts' })
+    await clientA.until(() => clientA.inbox.length === 4)
+    await clientB.until(() => clientB.inbox.length === 3)
+
+    const targetsSeenByA = (clientA.inbox[2]?.['result'] as { targetInfos: Array<{ targetId: string }> }).targetInfos.map(info => info.targetId)
+    const targetsSeenByB = (clientB.inbox[1]?.['result'] as { targetInfos: Array<{ targetId: string }> }).targetInfos.map(info => info.targetId)
+    expect(targetsSeenByA).toContain(targetA)
+    expect(targetsSeenByA).not.toContain(targetB)
+    expect(targetsSeenByA).not.toContain('T-USER')
+    expect(targetsSeenByB).toEqual([targetB])
+    expect(clientA.inbox[3]).toEqual({ id: 4, result: { browserContextIds: [ctxA] } })
+    expect(clientB.inbox[2]).toEqual({ id: 3, result: { browserContextIds: [ctxB] } })
+
+    // Attach sessions for each client and verify session-scoped events and target lifecycle events stay isolated.
+    clientA.send({ id: 5, method: 'Target.attachToTarget', params: { targetId: targetA, flatten: true } })
+    clientB.send({ id: 4, method: 'Target.attachToTarget', params: { targetId: targetB, flatten: true } })
+    await clientA.until(() => clientA.inbox.length === 5)
+    await clientB.until(() => clientB.inbox.length === 4)
+    const sessionA = (clientA.inbox[4]?.['result'] as { sessionId: string }).sessionId
+    const sessionB = (clientB.inbox[3]?.['result'] as { sessionId: string }).sessionId
+
+    chrome.event({ method: 'Page.loadEventFired', sessionId: sessionA, params: { timestamp: 1 } })
+    chrome.event({ method: 'Page.loadEventFired', sessionId: sessionB, params: { timestamp: 2 } })
+    chrome.event({ method: 'Target.targetCreated', params: { targetInfo: { targetId: 'T-A-POPUP', browserContextId: ctxA } } })
+    chrome.event({ method: 'Target.attachedToTarget', params: { sessionId: 'S-A-POPUP', targetInfo: { targetId: 'T-A-POPUP', browserContextId: ctxA } } })
+    chrome.event({ method: 'Target.targetCreated', params: { targetInfo: { targetId: 'T-USER-NEW' } } })
+    await clientA.until(() => clientA.inbox.length === 8)
+    await clientB.until(() => clientB.inbox.length === 5)
+
+    expect(clientA.inbox.slice(5)).toEqual([
+      { method: 'Page.loadEventFired', sessionId: sessionA, params: { timestamp: 1 } },
+      { method: 'Target.targetCreated', params: { targetInfo: { targetId: 'T-A-POPUP', browserContextId: ctxA } } },
+      { method: 'Target.attachedToTarget', params: { sessionId: 'S-A-POPUP', targetInfo: { targetId: 'T-A-POPUP', browserContextId: ctxA } } },
+    ])
+    expect(clientB.inbox.slice(4)).toEqual([
+      { method: 'Page.loadEventFired', sessionId: sessionB, params: { timestamp: 2 } },
+    ])
+
+    // Cross-client session/target/context commands are rejected locally and never forwarded to Chrome.
+    const receivedBeforeBlocked = chrome.received.length
+    clientA.send({ id: 6, method: 'Runtime.evaluate', sessionId: sessionB, params: { expression: '1' } })
+    clientA.send({ id: 7, method: 'Target.disposeBrowserContext', params: { browserContextId: ctxB } })
+    clientA.send({ id: 8, method: 'Target.closeTarget', params: { targetId: targetB } })
+    await clientA.until(() => clientA.inbox.length === 11)
+    expect(clientA.inbox.slice(8).every(message => (message['error'] as { code: number } | undefined)?.code === -32001)).toBe(true)
+    expect(chrome.received).toHaveLength(receivedBeforeBlocked)
+
+    // ClientA creates an extra context, then disconnects: only clientA's sessions and contexts are cleaned up.
+    clientA.send({ id: 9, method: 'Target.createBrowserContext' })
+    await clientA.until(() => clientA.inbox.length === 12)
+    const extraCtxA = (clientA.inbox[11]?.['result'] as { browserContextId: string }).browserContextId
+
+    const beforeCloseA = chrome.received.length
+    await clientA.close()
+    await clientB.until(() => chrome.received.length >= beforeCloseA + 4)
+
+    const cleanupA = chrome.received.slice(beforeCloseA)
+    expect(cleanupA.map(message => message.method)).toEqual([
+      'Target.detachFromTarget',
+      'Target.detachFromTarget',
+      'Target.disposeBrowserContext',
+      'Target.disposeBrowserContext',
+    ])
+    expect(cleanupA.slice(0, 2).map(message => message.params?.['sessionId'])).toEqual([sessionA, 'S-A-POPUP'])
+    expect(cleanupA.slice(2).map(message => message.params?.['browserContextId'])).toEqual([ctxA, extraCtxA])
+    // Global auto-attach and target discovery stay untouched while clientB is still connected.
+    expect(cleanupA.some(message => message.method === 'Target.setAutoAttach' || message.method === 'Target.setDiscoverTargets')).toBe(false)
+    expect(relay.clientCount).toBe(1)
+
+    // A late attach for clientA's disposed context is resumed and detached rather than leaked to clientB.
+    const beforeLateAttach = chrome.received.length
+    chrome.event({
+      method: 'Target.attachedToTarget',
+      params: { sessionId: 'S-A-LATE', targetInfo: { targetId: 'T-A-LATE', browserContextId: ctxA }, waitingForDebugger: true },
+    })
+    await clientB.until(() => chrome.received.length >= beforeLateAttach + 2)
+    expect(chrome.received.slice(beforeLateAttach).map(message => message.method)).toEqual([
+      'Runtime.runIfWaitingForDebugger',
+      'Target.detachFromTarget',
+    ])
+
+    // ClientB continues operating cleanly on the same upstream Chrome connection.
+    clientB.send({ id: 5, method: 'Runtime.evaluate', sessionId: sessionB, params: { expression: '2 + 2' } })
+    await clientB.until(() => clientB.inbox.length === 6)
+    expect(clientB.inbox[5]).toEqual({ id: 5, result: { echo: 'Runtime.evaluate', sessionId: sessionB } })
+
+    // Closing the last client disables global auto-attach/discovery and disposes clientB's session and context.
+    const beforeCloseB = chrome.received.length
+    await clientB.close()
+    await clientB.until(() => chrome.received.length >= beforeCloseB + 4)
+
+    const cleanupB = chrome.received.slice(beforeCloseB)
+    expect(cleanupB.map(message => message.method)).toEqual([
+      'Target.setAutoAttach',
+      'Target.setDiscoverTargets',
+      'Target.detachFromTarget',
+      'Target.disposeBrowserContext',
+    ])
+    expect(cleanupB[2]?.params?.['sessionId']).toBe(sessionB)
+    expect(cleanupB[3]?.params?.['browserContextId']).toBe(ctxB)
+    expect(relay.clientCount).toBe(0)
+    expect(chrome.connections()).toBe(1)
+    expect(relay.connections).toBe(1)
+  })
+
+  it('keeps global auto-attach and discovery enabled when one of two clients turns them off, and closes all clients if Chrome drops', async () => {
+    const chrome = await fakeMultiContextChrome()
+    cleanups.push(chrome.close)
+    const relay = new CdpRelay(async () => chrome.url)
+    const url = await relay.start()
+    cleanups.push(() => relay.close())
+
+    const clientA = await client(url)
+    const clientB = await client(url)
+    clientA.send({ id: 1, method: 'Target.setAutoAttach', params: { autoAttach: true, waitForDebuggerOnStart: false, flatten: true } })
+    clientB.send({ id: 1, method: 'Target.setAutoAttach', params: { autoAttach: true, waitForDebuggerOnStart: false, flatten: true } })
+    clientA.send({ id: 2, method: 'Target.setDiscoverTargets', params: { discover: true } })
+    clientB.send({ id: 2, method: 'Target.setDiscoverTargets', params: { discover: true } })
+    await clientA.until(() => clientA.inbox.length === 2)
+    await clientB.until(() => clientB.inbox.length === 2)
+
+    // ClientA turning off auto-attach/discovery is acknowledged locally without turning them off for clientB on Chrome.
+    const beforeDisable = chrome.received.length
+    clientA.send({ id: 3, method: 'Target.setAutoAttach', params: { autoAttach: false, waitForDebuggerOnStart: false, flatten: true } })
+    clientA.send({ id: 4, method: 'Target.setDiscoverTargets', params: { discover: false } })
+    await clientA.until(() => clientA.inbox.length === 4)
+    expect(clientA.inbox.slice(2)).toEqual([{ id: 3, result: {} }, { id: 4, result: {} }])
+    expect(chrome.received).toHaveLength(beforeDisable)
+
+    // Dropping upstream Chrome closes every connected client cleanly.
+    const closedA = new Promise<void>((resolve) => { clientA.socket.once('close', () => { resolve() }) })
+    const closedB = new Promise<void>((resolve) => { clientB.socket.once('close', () => { resolve() }) })
+    chrome.drop()
+    await Promise.all([closedA, closedB])
+    expect(relay.clientCount).toBe(0)
+  })
+
+  it('returns a CDP error to Target.createTarget when isolated browser context creation fails upstream', async () => {
+    const chrome = await fakeMultiContextChrome({ failCreateContext: true })
+    cleanups.push(chrome.close)
+    const relay = new CdpRelay(async () => chrome.url)
+    const url = await relay.start()
+    cleanups.push(() => relay.close())
+
+    const session = await client(url)
+    session.send({ id: 1, method: 'Target.createTarget', params: { url: 'https://fail.example' } })
+    await session.until(() => session.inbox.length === 1)
+    expect(session.inbox[0]).toEqual({ id: 1, error: { code: -32000, message: 'context creation failed' } })
+    expect(chrome.received.some(message => message.method === 'Target.createTarget')).toBe(false)
+    await session.close()
+  })
+
+  it('handles two clients connecting before upstream opens, blocks cross-client target/session commands, and refcounts autoAttach on disconnect', async () => {
+    const chrome = await fakeMultiContextChrome()
+    cleanups.push(chrome.close)
+    let resolveEndpoint: ((value: string) => void) | undefined
+    const relay = new CdpRelay(() => new Promise<string>((resolve) => { resolveEndpoint = resolve }))
+    const url = await relay.start()
+    cleanups.push(() => relay.close())
+
+    // Connect both clients while upstream Chrome handshake has not resolved yet, and queue messages immediately.
+    const [clientA, clientB] = await Promise.all([client(url), client(url)])
+    clientA.send({ id: 1, method: 'Target.setAutoAttach', params: { autoAttach: true, waitForDebuggerOnStart: false, flatten: true } })
+    clientB.send({ id: 1, method: 'Target.createTarget', params: { url: 'https://b-race.example' } })
+    resolveEndpoint?.(chrome.url)
+
+    await clientA.until(() => clientA.inbox.length === 1)
+    await clientB.until(() => clientB.inbox.length === 1)
+    expect(chrome.connections()).toBe(1)
+
+    const targetB = (clientB.inbox[0]?.['result'] as { targetId: string }).targetId
+    clientB.send({ id: 2, method: 'Target.attachToTarget', params: { targetId: targetB, flatten: true } })
+    await clientB.until(() => clientB.inbox.length === 2)
+    const sessionB = (clientB.inbox[1]?.['result'] as { sessionId: string }).sessionId
+
+    // Verify activateTarget, getTargetInfo, and sendMessageToTarget are blocked across clients.
+    const beforeBlocked = chrome.received.length
+    clientA.send({ id: 2, method: 'Target.activateTarget', params: { targetId: targetB } })
+    clientA.send({ id: 3, method: 'Target.getTargetInfo', params: { targetId: targetB } })
+    clientA.send({ id: 4, method: 'Target.sendMessageToTarget', params: { sessionId: sessionB, message: '{}' } })
+    await clientA.until(() => clientA.inbox.length === 4)
+    expect(clientA.inbox.slice(1).every(m => (m['error'] as { code: number } | undefined)?.code === -32001)).toBe(true)
+    expect(chrome.received).toHaveLength(beforeBlocked)
+
+    // ClientA was the only client with autoAttach=true: disconnecting clientA disables autoAttach even while clientB stays connected.
+    const beforeCloseA = chrome.received.length
+    await clientA.close()
+    await clientB.until(() => chrome.received.slice(beforeCloseA).some(m => m.method === 'Target.setAutoAttach' && m.params?.['autoAttach'] === false))
+    expect(relay.clientCount).toBe(1)
+    await clientB.close()
+  })
+
+  it('does not leak an upstream Chrome connection if closed while upstream open is in flight', async () => {
+    const chrome = await fakeMultiContextChrome()
+    cleanups.push(chrome.close)
+    let resolveEndpoint: ((value: string) => void) | undefined
+    const relay = new CdpRelay(() => new Promise<string>((resolve) => { resolveEndpoint = resolve }))
+    const url = await relay.start()
+
+    const c = await client(url)
+    const closed = new Promise<void>((resolve) => { c.socket.once('close', () => { resolve() }) })
+    const closeRelay = relay.close()
+    resolveEndpoint?.(chrome.url)
+    await Promise.all([closeRelay, closed])
+    expect(chrome.connections()).toBe(0)
+    expect(relay.connections).toBe(0)
+  })
+
+  it('stress-tests 3 concurrent live WebSocket clients over one upstream Chrome with full isolation, arbitrary disconnect order, and reconnect', async () => {
+    const chrome = await fakeMultiContextChrome()
+    cleanups.push(chrome.close)
+    const relay = new CdpRelay(async () => chrome.url)
+    const url = await relay.start()
+    cleanups.push(() => relay.close())
+
+    // Connect 3 clients simultaneously; upstream Chrome must see exactly 1 connection.
+    const [clientA, clientB, clientC] = await Promise.all([client(url), client(url), client(url)])
+    expect(relay.clientCount).toBe(3)
+
+    // Interleaved commands with colliding local ids (1, 2, 3) across all 3 clients.
+    clientA.send({ id: 1, method: 'Target.createTarget', params: { url: 'https://a.example' } })
+    clientB.send({ id: 1, method: 'Target.createTarget', params: { url: 'https://b.example' } })
+    clientC.send({ id: 1, method: 'Target.createTarget', params: { url: 'https://c.example' } })
+    await Promise.all([
+      clientA.until(() => clientA.inbox.length === 1),
+      clientB.until(() => clientB.inbox.length === 1),
+      clientC.until(() => clientC.inbox.length === 1),
+    ])
+    expect(chrome.connections()).toBe(1)
+
+    const targetA = (clientA.inbox[0]?.['result'] as { targetId: string }).targetId
+    const targetB = (clientB.inbox[0]?.['result'] as { targetId: string }).targetId
+    const targetC = (clientC.inbox[0]?.['result'] as { targetId: string }).targetId
+    expect(new Set([targetA, targetB, targetC]).size).toBe(3)
+
+    const createCalls = chrome.received.filter(m => m.method === 'Target.createTarget')
+    const ctxA = createCalls.find(m => m.params?.['url'] === 'https://a.example')?.params?.['browserContextId'] as string
+    const ctxB = createCalls.find(m => m.params?.['url'] === 'https://b.example')?.params?.['browserContextId'] as string
+    const ctxC = createCalls.find(m => m.params?.['url'] === 'https://c.example')?.params?.['browserContextId'] as string
+    expect(new Set([ctxA, ctxB, ctxC]).size).toBe(3)
+
+    // Attach all 3 clients to their own targets and verify scoped Target.getTargets / Target.getBrowserContexts.
+    clientA.send({ id: 2, method: 'Target.attachToTarget', params: { targetId: targetA, flatten: true } })
+    clientB.send({ id: 2, method: 'Target.attachToTarget', params: { targetId: targetB, flatten: true } })
+    clientC.send({ id: 2, method: 'Target.attachToTarget', params: { targetId: targetC, flatten: true } })
+    clientA.send({ id: 3, method: 'Target.getTargets' })
+    clientB.send({ id: 3, method: 'Target.getTargets' })
+    clientC.send({ id: 3, method: 'Target.getTargets' })
+    clientA.send({ id: 4, method: 'Target.getBrowserContexts' })
+    clientB.send({ id: 4, method: 'Target.getBrowserContexts' })
+    clientC.send({ id: 4, method: 'Target.getBrowserContexts' })
+    await Promise.all([
+      clientA.until(() => clientA.inbox.length === 4),
+      clientB.until(() => clientB.inbox.length === 4),
+      clientC.until(() => clientC.inbox.length === 4),
+    ])
+
+    const sessionA = (clientA.inbox[1]?.['result'] as { sessionId: string }).sessionId
+    const sessionB = (clientB.inbox[1]?.['result'] as { sessionId: string }).sessionId
+    const sessionC = (clientC.inbox[1]?.['result'] as { sessionId: string }).sessionId
+    expect((clientA.inbox[2]?.['result'] as { targetInfos: Array<{ targetId: string }> }).targetInfos.map(t => t.targetId)).toEqual([targetA])
+    expect((clientB.inbox[2]?.['result'] as { targetInfos: Array<{ targetId: string }> }).targetInfos.map(t => t.targetId)).toEqual([targetB])
+    expect((clientC.inbox[2]?.['result'] as { targetInfos: Array<{ targetId: string }> }).targetInfos.map(t => t.targetId)).toEqual([targetC])
+    expect(clientA.inbox[3]).toEqual({ id: 4, result: { browserContextIds: [ctxA] } })
+    expect(clientB.inbox[3]).toEqual({ id: 4, result: { browserContextIds: [ctxB] } })
+    expect(clientC.inbox[3]).toEqual({ id: 4, result: { browserContextIds: [ctxC] } })
+
+    // Cross-client isolation across ALL sensitive Target.* operations (none may reach Chrome).
+    const beforeBlocked = chrome.received.length
+    clientA.send({ id: 10, method: 'Target.activateTarget', params: { targetId: targetB } })
+    clientA.send({ id: 11, method: 'Target.attachToTarget', params: { targetId: targetC, flatten: true } })
+    clientA.send({ id: 12, method: 'Target.sendMessageToTarget', params: { sessionId: sessionB, message: '{}' } })
+    clientA.send({ id: 13, method: 'Target.sendMessageToTarget', params: { targetId: targetC, message: '{}' } })
+    clientA.send({ id: 14, method: 'Target.closeTarget', params: { targetId: targetB } })
+    clientA.send({ id: 15, method: 'Target.detachFromTarget', params: { sessionId: sessionC } })
+    clientA.send({ id: 16, method: 'Target.detachFromTarget', params: { targetId: targetB } })
+    clientA.send({ id: 17, method: 'Target.disposeBrowserContext', params: { browserContextId: ctxC } })
+    clientA.send({ id: 18, method: 'Target.createTarget', params: { url: 'https://hijack.example', browserContextId: ctxB } })
+    await clientA.until(() => clientA.inbox.length === 13)
+    expect(clientA.inbox.slice(4).every(m => (m['error'] as { code: number } | undefined)?.code === -32001)).toBe(true)
+    expect(chrome.received).toHaveLength(beforeBlocked)
+
+    // Disconnect middle client (clientB) first: only clientB's session/context are cleaned up.
+    const beforeDropB = chrome.received.length
+    await clientB.close()
+    await clientA.until(() => chrome.received.length >= beforeDropB + 2)
+    expect(chrome.received.slice(beforeDropB).map(m => [m.method, m.params?.['sessionId'] ?? m.params?.['browserContextId']])).toEqual([
+      ['Target.detachFromTarget', sessionB],
+      ['Target.disposeBrowserContext', ctxB],
+    ])
+    expect(relay.clientCount).toBe(2)
+
+    // Remaining clients A & C keep running interleaved commands cleanly.
+    clientA.send({ id: 20, method: 'Runtime.evaluate', sessionId: sessionA, params: { expression: '1+1' } })
+    clientC.send({ id: 20, method: 'Runtime.evaluate', sessionId: sessionC, params: { expression: '2+2' } })
+    await Promise.all([
+      clientA.until(() => clientA.inbox.length === 14),
+      clientC.until(() => clientC.inbox.length === 5),
+    ])
+    expect(clientA.inbox[13]).toEqual({ id: 20, result: { echo: 'Runtime.evaluate', sessionId: sessionA } })
+    expect(clientC.inbox[4]).toEqual({ id: 20, result: { echo: 'Runtime.evaluate', sessionId: sessionC } })
+
+    // Disconnect clientA next, leaving only clientC.
+    const beforeDropA = chrome.received.length
+    await clientA.close()
+    await clientC.until(() => chrome.received.length >= beforeDropA + 2)
+    expect(chrome.received.slice(beforeDropA).map(m => [m.method, m.params?.['sessionId'] ?? m.params?.['browserContextId']])).toEqual([
+      ['Target.detachFromTarget', sessionA],
+      ['Target.disposeBrowserContext', ctxA],
+    ])
+    expect(relay.clientCount).toBe(1)
+
+    // Drop upstream Chrome while clientC is active -> clientC closes, then a fresh client reconnects seamlessly.
+    const closedC = new Promise<void>((resolve) => { clientC.socket.once('close', () => { resolve() }) })
+    chrome.drop()
+    await closedC
+    expect(relay.clientCount).toBe(0)
+
+    const clientD = await client(url)
+    clientD.send({ id: 1, method: 'Target.createTarget', params: { url: 'https://reconnected.example' } })
+    await clientD.until(() => clientD.inbox.length === 1)
+    expect(chrome.connections()).toBe(2)
+    expect(relay.connections).toBe(2)
+    await clientD.close()
+  })
+})

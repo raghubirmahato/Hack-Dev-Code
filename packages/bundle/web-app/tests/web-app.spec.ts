@@ -1,5 +1,5 @@
 /** Web runtime dist ownership, advertised addresses, exposure warnings, and shell context. */
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { basename, dirname, isAbsolute, join, resolve } from 'node:path'
 import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest'
@@ -187,5 +187,23 @@ describe('web-app runtime glue', () => {
 
   it('anchors the dist index on the frontend package manifest without requiring a built dist', () => {
     expect(originalResolve()).toMatch(/dist[/\\]index\.html$/)
+  })
+
+  it('mounts ui-subagent enabled in the shared web-app bundle (Web and Desktop)', () => {
+    const patch = readFileSync(resolve(import.meta.dirname, '..', 'cordis.patch.yml'), 'utf8')
+    expect(patch).toMatch(/- id: ui-subagent\r?\n\s+name: '@hackdevcode\/dsh-client-ui-subagent'\r?\n\s*\r?\n/u)
+    expect(patch).not.toMatch(/- id: ui-subagent\r?\n\s+name: '@hackdevcode\/dsh-client-ui-subagent'\r?\n\s+disabled: true/u)
+  })
+
+  it('wires unattendedPreset, opt-in remote-approvals, and preset tool-audio in web-app', () => {
+    const rootDir = resolve(import.meta.dirname, '..')
+    const patch = readFileSync(resolve(rootDir, 'cordis.patch.yml'), 'utf8')
+    expect(patch).toMatch(/name: '@hackdevcode\/dsh-remote-approvals'\r?\n\s+disabled: true/u)
+    expect(patch).toContain('unattendedPreset: !!js ctx.webStartup.unattendedPreset')
+    expect(patch).toMatch(/- id: tool-audio\r?\n\s+disabled: true/u)
+    for (const preset of ['standard.patch.yml', 'ptc.patch.yml', 'cordis.patch.yml']) {
+      expect(readFileSync(resolve(rootDir, 'presets', preset), 'utf8')).toContain("name: '@hackdevcode/dsh-tool-audio'")
+    }
+    expect(readFileSync(resolve(rootDir, 'presets', 'minimal.patch.yml'), 'utf8')).not.toContain('@hackdevcode/dsh-tool-audio')
   })
 })

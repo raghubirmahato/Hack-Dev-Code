@@ -52,7 +52,16 @@ The approval card and permission list use the shared Computer Use presentation a
 - An element that disappears during the read, as on a web page that is still rendering, becomes an indented `[One child could not be read.]` row without an element ID; a child list that can no longer be enumerated ends with `[Child list incomplete.]`. The raw `getState` result then sets `hasUnreadableElements: true`, and the remaining rows stay usable. Use a screenshot to inspect the missing contents. Only a window root that disappears fails the read with `STALE_SNAPSHOT`.
 - Pass `showDiff: true` on successive reads to receive UI Automation structure, property and text notifications for one window. The initial read and the first read after a cancellation return the observed tree. Changing the window or read options, reaching a traversal limit, or reading a tree with unreadable elements also returns the observed tree. Set `maxDiffNotifications` in the Windows provider configuration to limit distinct (event type, RuntimeId) pairs per read interval (default 50). When the count exceeds the limit or the nonempty summary reaches the current tree’s UTF-8 byte count, the first line reads `Diff too large. Showing the current tree instead.`, followed by the current tree within the requested traversal limits. A notification names the current element when available. A removal can identify a previous element. Providers can omit changes or report a whole container. Omit the option or pass `false` to read the current tree and stop listening. The helper can acknowledge connection close while unsubscription is queued on the UIA thread. It logs one diagnostic if removal fails.
 - Use `getActionSchema(action)` to query an action's parameter JSON Schema.
-- `window.getScreenshot()` captures that explicit window and does not read or replace its accessibility tree. Screenshots can remain usable when an accessibility read fails.
+- `window.getScreenshot()` captures that explicit window and does not read or replace its accessibility tree. Screenshots can remain usable when an accessibility read fails. In RDP sessions and VMs where hardware Desktop Duplication / WGC (`D3D_DRIVER_TYPE_HARDWARE`) is unavailable, `WindowCapture.cs` automatically falls back to WARP software D3D11 (`D3D_DRIVER_TYPE_WARP`) and finally to Win32 `PrintWindow` (`PW_RENDERFULLCONTENT`, then flags `0`).
+
+### Capture fallback and comparison method
+
+The default desktop driver is unchanged (Windows native CUA stays on hardware WGC first, and the default bundle driver remains `@hackdevcode/dsh-computer-use-cua-driver-native`). To compare capture backends across console, RDP, and VM environments before promoting `cua-windows`:
+
+1. Open a representative test window (a native Win32/UWP app and a hardware-accelerated Chromium/Electron window) in both a console session and an RDP/VM session.
+2. Run `window.getScreenshot()` 10 times per window and inspect the returned `captureMethod` (`wgc-hardware`, `wgc-warp`, or `print-window`) alongside wall-clock latency (p50 / p95).
+3. Verify visual parity by comparing each fallback PNG against a console reference PNG via `compare_images` (or mean pixel delta) and confirming zero black/blank frames on DirectComposition/Chromium surfaces (`PW_RENDERFULLCONTENT` vs legacy `PrintWindow`).
+4. Verify DPI scaling invariance at 100%, 125%, and 150% scale (`pixelWidth`/`pixelHeight` match `window.Geometry().Pixels`).
 - `app.launch()` requests a new application instance and waits for the selected application's HWND set to change or the launch wait limit to expire. A single-instance program may only activate its existing instance, and a launched instance may belong to another application ID.
 - `app.activate()` explicitly requests foreground activation. `app.show()` restores a default window without requesting activation; `window.show()` restores the named window. An absent default returns `WINDOW_NOT_FOUND`; an ambiguous default returns `AMBIGUOUS_WINDOW`.
 
@@ -107,7 +116,7 @@ Inspected results append to model history. Retaining an App, Window, or returned
 - The Windows handshake requires a positive `maxClickHoldMs`. With zero, it fails with `INVALID_CONFIG` before ordinary clicks or status queries can run.
 - App-level accessibility is unavailable; select an explicit window before reading its tree.
 - If `getWindows()` is empty after launch, ask the user to open the required window.
-- Observation and input require an accessible, unlocked interactive Windows session. Screenshots require Windows Graphics Capture support; a listed window can still be unavailable for capture or input.
+- Observation and input require an accessible, unlocked interactive Windows session. Screenshots use Windows Graphics Capture (hardware, then WARP software D3D11) and fall back to Win32 `PrintWindow` in RDP/VM sessions; a listed window can still be unavailable for capture or input.
 - UI Automation enumerates children one sibling at a time. When an element disappears, Windows can refuse to step past it, so its later siblings are replaced by `[Child list incomplete.]` until a fresh read.
 
 <a id="dev-note"></a>

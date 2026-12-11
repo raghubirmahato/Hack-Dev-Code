@@ -66,6 +66,7 @@ export const apply = ctx => globalThis.__webStartupApply(ctx)
     '    publicUrl: !!js ctx.webStartup.publicUrl',
     '    trustedHosts: !!js ctx.webStartup.trustedHosts',
     '    tls: !!js ctx.webStartup.tls',
+    '    unattendedPreset: !!js ctx.webStartup.unattendedPreset',
     '- id: provider',
     `  name: ${pathToFileURL(join(dir, 'provider.mjs')).href}`,
     '',
@@ -191,5 +192,17 @@ describe('web command-line provider', () => {
     expect(values).toBeUndefined()
     expect(observed.readerConfig).toBeUndefined()
     expect(observed.exits).toEqual([1])
+  })
+
+  it('publishes --unattended-preset and rejects an empty preset name', async () => {
+    const { values, observed } = await bootProvider(['--unattended-preset', 'unattended-safe'])
+    expect(values).toEqual({ openBrowser: true, trustedHosts: [], unattendedPreset: 'unattended-safe' })
+    expect(observed.readerConfig).toMatchObject({ unattendedPreset: 'unattended-safe' })
+    expect(observed.exits).toEqual([])
+
+    const empty = await bootProvider(['--unattended-preset', '  '])
+    expect(empty.observed.out).toContain('--unattended-preset requires a non-empty preset name')
+    expect(empty.values).toBeUndefined()
+    expect(empty.observed.exits).toEqual([1])
   })
 })

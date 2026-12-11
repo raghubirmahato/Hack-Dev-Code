@@ -32,6 +32,7 @@ import {
 import { deepFreeze } from '@hackdevcode/dsh-util-values'
 import { AUTO_PRESET } from '@hackdevcode/dsh-permission-presets'
 import type { Session, SessionEvent } from '@hackdevcode/dsh-session'
+import type { RiskAutoReviewDecision, RiskAutoReviewer } from '@hackdevcode/dsh-risk-guard'
 import type {} from '@hackdevcode/dsh-subagent'
 import type {} from '@hackdevcode/dsh-user-approval'
 import {
@@ -807,6 +808,45 @@ export function apply(ctx: Context): void {
       if (!accepting) throw new Error('auto-review: integration is closing')
     })
     yield stopContribution
+    const reviewer: RiskAutoReviewer = {
+      async review(agent, exec, outerSignal): Promise<RiskAutoReviewDecision> {
+        if (!accepting || lifecycle.signal.aborted) {
+          return { decision: 'deny', reason: 'auto-review integration is closing' }
+        }
+        if (outerSignal.aborted) {
+          return { decision: 'deny', reason: 'auto-review timed out or aborted' }
+        }
+        const completed = Promise.withResolvers<void>()
+        active.add(completed.promise)
+        try {
+          const signal = AbortSignal.any([outerSignal, lifecycle.signal])
+          let shown = shownBySession.get(agent.session)
+          if (shown === undefined) {
+            shown = new Map()
+            shownBySession.set(agent.session, shown)
+          }
+          const decision = await classifyRisk(ctx, agent, exec, signal, shown)
+          if (isAborted(lifecycle.signal)) {
+            return { decision: 'deny', reason: 'auto-review integration disposed' }
+          }
+          if (decision.decision === 'allow') return { decision: 'allow' }
+          return {
+            decision: 'deny',
+            ...decision.reason === undefined ? {} : { reason: decision.reason },
+          }
+        } catch (error: unknown) {
+          const message = error instanceof Error ? error.message : String(error)
+          return { decision: 'deny', reason: `auto-review failed: ${message}` }
+        } finally {
+          active.delete(completed.promise)
+          completed.resolve()
+        }
+      },
+    }
+    ctx.provide('riskAutoReviewer', reviewer)
+    yield () => {
+      if (ctx.get('riskAutoReviewer') === reviewer) ctx.provide('riskAutoReviewer', undefined)
+    }
     yield async () => {
       accepting = false
       try {

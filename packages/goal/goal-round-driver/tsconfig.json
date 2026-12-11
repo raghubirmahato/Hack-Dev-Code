@@ -40,6 +40,9 @@
     },
     {
       "path": "../../llm/llm-usage-ledger"
+    },
+    {
+      "path": "../../interaction/permission-presets"
     }
   ]
 }

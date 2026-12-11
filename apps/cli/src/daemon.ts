@@ -44,9 +44,15 @@ export interface HostLaunch {
   readonly urlFile: string
 }
 
-/** The Web Host's own arguments: no browser at login, and the sign-in URL written where `daemon url` reads it. */
+/**
+ * The Web Host's own arguments: no browser at login, the sign-in URL written where `daemon url` reads it, and
+ * `unattended-safe` applied to runs started by the daemon (schedules and boot-resumed goals).
+ */
 function hostArgs(launch: HostLaunch): string[] {
-  return [launch.node, ...launch.nodeArgs ?? [], launch.bin, 'web', '--no-open', '--url-file', launch.urlFile]
+  return [
+    launch.node, ...launch.nodeArgs ?? [], launch.bin, 'web',
+    '--no-open', '--url-file', launch.urlFile, '--unattended-preset', 'unattended-safe',
+  ]
 }
 
 /** Quote one PowerShell single-quoted string. */

@@ -9,6 +9,12 @@ import { prepareNativeExecutable, nativeHostArchitecture } from './native-build.
 import { WindowsNativeRuntime } from './native-runtime.ts'
 import { GUIDANCE } from './guidance.ts'
 import { windowsHost, prepareWsl, retainWslHelper } from './windows-host.ts'
+export {
+  WINDOWS_CAPTURE_METHODS,
+  runCaptureFallback,
+  type WindowsCaptureMethod,
+  type CaptureFallbackOutcome,
+} from './capture-fallback.ts'
 
 const CAPABILITIES: CuaStartupCapabilities = {
   platform: 'windows',

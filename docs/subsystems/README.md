@@ -76,5 +76,9 @@ One page per subsystem of the Hack Dev Code: what it is, the data structures it 
 | [otel.md](otel.md) | Shared ordinary-event and Session-log OTLP channels |
 | [product-telemetry.md](product-telemetry.md) | Explicit product analytics submission and OTLP/HTTP transport |
 | [shared-texture.md](shared-texture.md) | Abstract Host shared-texture service, Client bridge plugin, and renderer bridge types |
+| [audit-log.md](audit-log.md) | Opt-in append-only SHA-256 hash-chained JSONL audit log for tool calls and trust decisions |
+| [media-cache.md](media-cache.md) | SQLite content-addressed cache for OCR text, image descriptions, and audio transcripts |
+| [remote-approvals.md](remote-approvals.md) | Opt-in Web Push remote status notifications and tool-call approvals over the user's own tunnel |
+| [memory.md](memory.md) | Opt-in SQLite FTS5 episodic/procedural memory store, feedback miner, sandboxed self-improvement runner, and website playbooks |
 
 > Type declarations and their JSDoc on these pages are source-equivalent and drift-checked by `pnpm run verify-type-equiv` (see [development.md](../development.md#documenting-types-verbatim-ts-type-equiv)). Ordinary blocks preserve complete declarations; `public-api` blocks preserve body-stripped public class declarations. Cordis services and events use each page's generated **Cordis API** section.

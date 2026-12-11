@@ -36,6 +36,9 @@
       "path": "../../interaction/permission-presets"
     },
     {
+      "path": "../../guard/risk-guard"
+    },
+    {
       "path": "../../core/tools"
     },
     {

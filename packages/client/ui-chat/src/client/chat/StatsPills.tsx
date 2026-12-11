@@ -4,11 +4,12 @@
 // token totals, and click-open dialogs. Settled-node identity prevents
 // stream-delta updates from rerendering the pills.
 
-import { memo, useMemo, type ReactNode } from 'react'
+import { Fragment, memo, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { IconDatabaseOutlineRegular, IconGaugeOutlineRegular, Tooltip } from '@hackdevcode/dsh-client-ui-primitives/client'
 import type { UseProjection } from '@hackdevcode/dsh-api-session-controller/client'
 import type { InjectFace, SnapshotSelectorHook } from '@hackdevcode/dsh-client-ui-slots/client'
+import type { LlmSessionUsage } from '@hackdevcode/dsh-llm-usage-ledger/types'
 // Type-only: merges the sessionStats key into SessionProjectionMap for useProjection.
 import type {} from '@hackdevcode/dsh-session-stats/client'
 import type { TokenUsageProjection } from '@hackdevcode/dsh-token-meter/client'
@@ -16,7 +17,7 @@ import type { ChatViewSlotProps, PerformanceUsageInjected } from '../contract/sl
 import type { ChatSnapshot } from '../contract/snapshot.ts'
 import { formatTokensPerSecond } from './message-chrome.ts'
 import { assistantStepReading } from '../contract/turn-metrics.ts'
-import { formatCacheHitPercent, formatExactTokens, formatTokens } from './token-format.ts'
+import { formatCacheHitPercent, formatExactTokens, formatTokens, formatUsageCost } from './token-format.ts'
 import { useStatDialog } from './stat-dialog.ts'
 import css from './StatsPills.module.css'
 import dialogCss from './stat-dialog.module.css'
@@ -125,6 +126,10 @@ type Translate = ChatViewSlotProps['t']
 export interface StatPillProps extends InjectFace<PerformanceUsageInjected> {
   useChat: SnapshotSelectorHook<ChatSnapshot>
   useProjection: UseProjection
+  /** Optional reactive revision bumped when `remote.llmUsage` mounts or unmounts. */
+  useLlmUsageRevision?: SnapshotSelectorHook<number> | undefined
+  /** Optional Host ledger lookup for the viewed Session's cost (including subagent roll-ups). */
+  loadSessionUsage?: (() => Promise<LlmSessionUsage | undefined>) | undefined
   /** The owning dock's locale seat. */
   t: Translate
 }
@@ -144,18 +149,23 @@ function exactCount(value: number, t: Translate): string {
   return t('message.turnUsage.count', { count: formatExactTokens(value, t) })
 }
 
-/** One or two reading segments, visually joined by a separator glyph. */
-function reading(first: string, second: string | null): Pick<PillContent, 'label' | 'text'> {
-  if (second === null) return { label: first, text: first }
+/** One or more reading segments, visually joined by a separator glyph. */
+function reading(...segments: (string | null)[]): Pick<PillContent, 'label' | 'text'> {
+  const parts = segments.filter((part): part is string => part !== null)
+  const first = parts[0] ?? ''
+  if (parts.length <= 1) return { label: first, text: first }
   return {
     label: (
       <>
-        {first}
-        <span className={css.sep} aria-hidden>·</span>
-        {second}
+        {parts.map((part, index) => (
+          <Fragment key={index}>
+            {index > 0 && <span className={css.sep} aria-hidden>·</span>}
+            {part}
+          </Fragment>
+        ))}
       </>
     ),
-    text: `${first} · ${second}`,
+    text: parts.join(' · '),
   }
 }
 
@@ -293,10 +303,34 @@ export const ActivityPill = memo(function ActivityPill({ useChat, useProjection,
   )
 })
 
-/** Whole-log token total and cache hit; Compact keeps only the cache hit. */
-export const UsagePill = memo(function UsagePill({ useProjection, usePerformanceUsage, t }: StatPillProps) {
+const STATIC_REVISION: SnapshotSelectorHook<number> = select => select(0)
+
+/** Whole-log token total, cache hit, and optional ledger USD cost; Compact keeps only the cache hit. */
+export const UsagePill = memo(function UsagePill({
+  useProjection, usePerformanceUsage, useLlmUsageRevision = STATIC_REVISION, loadSessionUsage, t,
+}: StatPillProps) {
   const mode = usePerformanceUsage(value => value)
+  const llmUsageRevision = useLlmUsageRevision(value => value)
   const usage = useProjection('tokenUsage')
+  const total = usage === undefined ? 0 : billedInputTokens(usage) + usage.outputTokens
+  const [sessionUsage, setSessionUsage] = useState<LlmSessionUsage | undefined>(undefined)
+
+  useEffect(() => {
+    if (loadSessionUsage === undefined || total === 0 || mode === 'compact') {
+      setSessionUsage(undefined)
+      return
+    }
+    let cancelled = false
+    void loadSessionUsage().then(
+      (result) => { if (!cancelled) setSessionUsage(result) },
+      (_loadError: unknown) => {
+        // Ledger cost lookup is best-effort; token counts remain visible when the ledger is offline.
+        if (!cancelled) setSessionUsage(undefined)
+      },
+    )
+    return () => { cancelled = true }
+  }, [loadSessionUsage, mode, total, llmUsageRevision])
+
   // Gated on actual token activity: a session whose steps all settled without
   // billing (e.g. every request failed) shows no usage pill.
   if (usage === undefined || (billedInputTokens(usage) === 0 && usage.outputTokens === 0)) return null
@@ -307,13 +341,15 @@ export const UsagePill = memo(function UsagePill({ useProjection, usePerformance
     return cacheHitText === null ? null : <PlainPill stat="usage" icon={icon} {...reading(cacheHitText, null)} />
   }
   // Same aggregate as the Turn pill's totalTokens: every prompt-side billing bucket plus output.
-  const total = billedInputTokens(usage) + usage.outputTokens
   const totalText = t('message.turnUsage.count', { count: formatTokens(total, t) })
+  const costText = sessionUsage !== undefined && sessionUsage.total.requests > 0
+    ? formatUsageCost(sessionUsage.total, t)
+    : null
   return (
     <DialogPill
       stat="usage"
       icon={icon}
-      {...reading(totalText, cacheHitText)}
+      {...reading(totalText, cacheHitText, costText)}
       title={t('stats.dialog.usageTitle')}
       titleValue={exactCount(total, t)}
     >
@@ -323,6 +359,12 @@ export const UsagePill = memo(function UsagePill({ useProjection, usePerformance
           session that never wrote cache drops the row, as the per-turn panel
           drops its absent fields. */}
       <dl className={dialogCss.details} data-session-stats-usage>
+        {costText !== null && (
+          <>
+            <dt>{t('stats.dialog.cost')}</dt>
+            <dd>{costText}</dd>
+          </>
+        )}
         {cacheHit !== null && (
           <>
             <dt>{t('message.turnUsage.cacheHit')}</dt>

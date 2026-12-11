@@ -47,12 +47,16 @@ export interface LlmUsageCounts {
   readonly unpricedRequests?: number
 }
 
-/** Optional session and subagent-lineage attribution for one recorded model reply. */
+/** Optional session, subagent-lineage, goal, and schedule attribution for one recorded model reply. */
 export interface LlmUsageAttribution {
   /** Session that made the model call. */
   readonly sessionId?: string
   /** Direct parent session id when `sessionId` is a subagent child. */
   readonly parentSessionId?: string
+  /** Active goal id attributed to this reply, when running under a goal. */
+  readonly goalId?: string
+  /** Scheduled task id attributed to this reply, when triggered by a schedule delivery. */
+  readonly scheduleId?: string
 }
 
 /** Recorded token counts and computed USD cost of one model reply. */
@@ -65,6 +69,10 @@ export interface LlmUsageEntry extends LlmUsageCounts {
   readonly sessionId?: string
   /** Direct parent session id when attributed to a subagent child. */
   readonly parentSessionId?: string
+  /** Active goal id attributed to this reply, when known. */
+  readonly goalId?: string
+  /** Scheduled task id attributed to this reply, when known. */
+  readonly scheduleId?: string
 }
 
 /** All-time counts of one provider route and model. */
@@ -100,6 +108,26 @@ export interface LlmSessionUsage {
   readonly children: readonly string[]
   /** Number of transitive subagent descendants rolled into `total`. */
   readonly descendantCount: number
+}
+
+/** Token usage and USD cost attributed to one goal across its direct and subagent replies. */
+export interface LlmGoalUsage {
+  /** Goal id queried. */
+  readonly goalId: string
+  /** Summed token counts and USD cost attributed to this goal. */
+  readonly total: LlmUsageCounts
+  /** Per-model breakdown of `total`, most tokens first; at most 50 rows. */
+  readonly models: readonly LlmUsageModelRow[]
+}
+
+/** Token usage and USD cost attributed to one scheduled task across its deliveries and subagent replies. */
+export interface LlmScheduleUsage {
+  /** Scheduled task id queried. */
+  readonly scheduleId: string
+  /** Summed token counts and USD cost attributed to this scheduled task. */
+  readonly total: LlmUsageCounts
+  /** Per-model breakdown of `total`, most tokens first; at most 50 rows. */
+  readonly models: readonly LlmUsageModelRow[]
 }
 
 /** What the Client shows: totals over the usual windows, the busiest models, and recent days. */

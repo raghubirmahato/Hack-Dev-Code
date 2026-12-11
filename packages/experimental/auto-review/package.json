@@ -41,7 +41,13 @@
     "@hackdevcode/dsh-session": "workspace:*",
     "@hackdevcode/dsh-tools": "workspace:*",
     "@hackdevcode/cordis": "workspace:~",
+    "@hackdevcode/dsh-risk-guard": "workspace:*",
     "@hackdevcode/dsh-working-directory": "workspace:*"
+  },
+  "peerDependenciesMeta": {
+    "@hackdevcode/dsh-risk-guard": {
+      "optional": true
+    }
   },
   "dependencies": {
     "@hackdevcode/dsh-util-values": "workspace:*"
@@ -61,6 +67,7 @@
     "@hackdevcode/dsh-llm-deepseek": "workspace:*",
     "@hackdevcode/dsh-llm-deepseek-api-key": "workspace:*",
     "@hackdevcode/dsh-permission-presets": "workspace:*",
+    "@hackdevcode/dsh-risk-guard": "workspace:*",
     "@hackdevcode/dsh-ptc-runtime-node": "workspace:*",
     "@hackdevcode/dsh-sandbox": "workspace:*",
     "@hackdevcode/dsh-sandbox-policy": "workspace:*",

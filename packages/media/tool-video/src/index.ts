@@ -13,12 +13,26 @@ import type { Context } from '@hackdevcode/cordis'
 import z from '@hackdevcode/schemastery'
 import { AttachmentError, type ImageAttachmentRef } from '@hackdevcode/dsh-attachment'
 import { FsError } from '@hackdevcode/dsh-fs'
+import { resolveDshHome } from '@hackdevcode/dsh-home-paths'
 import type {} from '@hackdevcode/dsh-llm'
+import {
+  transcribeAudioFile,
+  type AudioRecognizer,
+  type VoiceActivityDetector,
+} from '@hackdevcode/dsh-tool-audio'
 import { defineTool, ToolArgsError, ToolContextUnavailableError, type GenericCallView, type ToolExecution } from '@hackdevcode/dsh-tools'
 import type {} from '@hackdevcode/dsh-working-directory'
-import { FRAME_SCHEMA, videoReadContent, type VideoReadValue } from './content.ts'
+import { FRAME_SCHEMA, TIMED_TEXT_SCHEMA, videoReadContent, type TimedTextValue, type VideoReadValue } from './content.ts'
 import { VideoError } from './error.ts'
-import { formatTimestamp, probeVideo, runProgram, sampleFrames, type Decoder, type VideoProbe } from './frames.ts'
+import {
+  extractSubtitles, formatTimestamp, probeVideo, runProgram, sampleFrames,
+  type Decoder, type VideoProbe, type VideoSamplingMode,
+} from './frames.ts'
+
+export type { SubtitleCue, VideoSamplingMode } from './frames.ts'
+export { parseSrtSubtitles, UI_CHANGE_SCENE_THRESHOLD } from './frames.ts'
+export { alignTimedTextToFrames, videoReadContent } from './content.ts'
+export type { FrameValue, TimedTextValue, VideoReadValue } from './content.ts'
 
 /** Cordis plugin name used by Loader diagnostics. */
 export const name = 'tool-video'
@@ -93,25 +107,60 @@ function assertWindowInside(probe: VideoProbe, start: number, displayPath: strin
   }
 }
 
+/** Optional media-cache service shape consumed when mounted (C4). */
+interface OptionalMediaCache {
+  getOrComputeFile<T>(
+    filePath: string,
+    kind: string,
+    pipelineVersion: string,
+    compute: () => Promise<T>,
+  ): Promise<T>
+}
+
+const VIDEO_AUDIO_PIPELINE_VERSION = 'whisper-tiny-int8:v1'
+
+/** Optional test seams for audio transcription inside `read_video`. */
+export interface ToolVideoInternals {
+  readonly audioVad?: VoiceActivityDetector
+  readonly audioRecognizer?: AudioRecognizer
+  readonly audioModelDir?: string
+}
+
 /**
  * Register `read_video` while an attachment store is mounted.
  * @param ctx - registration scope; disposing it removes the tool.
  * @param config - validated FFmpeg location and frame budget.
+ * @param internals - optional audio transcription seams for deterministic tests.
  */
-export function apply(ctx: Context, config: Config): void {
+export function apply(ctx: Context, config: Config, internals: ToolVideoInternals = {}): void {
   const decoder: Decoder = {
     ffmpeg: config.ffmpegPath, ffprobe: config.ffprobePath, timeoutMs: config.timeoutSeconds * 1000, run: runProgram,
   }
+  const audioModelDir = internals.audioModelDir ?? join(resolveDshHome(), 'models', 'whisper-tiny')
   ctx.inject(['attachments'], (scope) => {
     scope.tools.register(defineTool({
       name: 'read_video',
       description: 'Read a video file (MP4, WebM, MOV, MKV, AVI, GIF and other formats FFmpeg decodes) as keyframes with '
-        + 'timestamps: taken where the picture changes, plus regular samples. Use start and end to look closer at one part.',
+        + 'timestamps plus aligned subtitle cues and transcribed audio speech. Use mode "ui_change" for screen recordings '
+        + 'to catch subtle UI updates, and start/end to look closer at one part.',
       parameters: {
         file_path: { type: 'string', required: true, description: 'Path to the video file, resolved by the filesystem backend.' },
         start: { type: 'number', description: 'Seconds from the start of the video where sampling begins; default 0.' },
         end: { type: 'number', description: 'Seconds from the start of the video where sampling ends; default the end.' },
         max_frames: { type: 'integer', description: `Most frames returned, from 1 to ${config.maxFrames}; default ${config.maxFrames}.` },
+        mode: {
+          type: 'string',
+          enum: ['default', 'ui_change'] as const,
+          description: 'Frame sampling mode: "default" for general video, or "ui_change" with a low scene-change threshold for screen recordings.',
+        },
+        include_audio: {
+          type: 'boolean',
+          description: 'Transcribe the audio track through read_audio and align segments to frames; default true when audio exists.',
+        },
+        include_subtitles: {
+          type: 'boolean',
+          description: 'Extract embedded subtitle streams and align cues to frames; default true when subtitles exist.',
+        },
       },
       output: {
         schema: {
@@ -125,7 +174,10 @@ export function apply(ctx: Context, config: Config): void {
             start: { type: 'number', required: true },
             end: { type: 'number' },
             thinned: { type: 'boolean', required: true },
+            mode: { type: 'string', enum: ['default', 'ui_change'] as const },
             frames: { type: 'array', required: true, items: FRAME_SCHEMA },
+            subtitles: { type: 'array', items: TIMED_TEXT_SCHEMA },
+            transcript: { type: 'array', items: TIMED_TEXT_SCHEMA },
           },
         },
         render: (_args, value) => videoReadContent(value),
@@ -159,14 +211,50 @@ export function apply(ctx: Context, config: Config): void {
         }
         await scope.fs.readByteRange(target, { offset: 0, length: 1 }, exec.signal)
 
+        const mode: VideoSamplingMode = args.mode ?? 'default'
         const probe = await probeVideo(path, target.displayPath, decoder, exec.signal)
         assertWindowInside(probe, window.start, target.displayPath)
         const workDirectory = await mkdtemp(join(tmpdir(), 'dsh-read-video-'))
         let sampled
+        let subtitles: TimedTextValue[] = []
+        let transcript: TimedTextValue[] = []
         try {
-          sampled = await sampleFrames(path, target.displayPath, window, probe, window.maxFrames, decoder, workDirectory, exec.signal)
+          sampled = await sampleFrames(
+            path, target.displayPath, window, probe, window.maxFrames, decoder, workDirectory, exec.signal, process.platform, mode,
+          )
+          if (probe.hasSubtitles && args.include_subtitles !== false) {
+            subtitles = (await extractSubtitles(path, window, decoder, workDirectory, exec.signal))
+              .map(cue => ({ start: cue.start, end: cue.end, text: cue.text }))
+          }
+          if (probe.hasAudio && args.include_audio !== false) {
+            try {
+              const computeAudio = () => transcribeAudioFile(path, target.displayPath, {
+                ffmpegPath: config.ffmpegPath,
+                timeoutMs: config.timeoutSeconds * 1000,
+                startSeconds: window.start,
+                ...window.end === undefined ? {} : { endSeconds: window.end },
+                modelDir: audioModelDir,
+                signal: exec.signal,
+                ...internals.audioVad === undefined ? {} : { vad: internals.audioVad },
+                ...internals.audioRecognizer === undefined ? {} : { recognizer: internals.audioRecognizer },
+              })
+              const cache = (scope.get as (name: string) => unknown)('mediaCache') as OptionalMediaCache | undefined
+              const audioCacheVersion = `${VIDEO_AUDIO_PIPELINE_VERSION}:s=${window.start}:e=${window.end ?? 'end'}:l=auto:c=25`
+              const audio = cache === undefined
+                ? await computeAudio()
+                : await cache.getOrComputeFile(path, 'audio_transcript', audioCacheVersion, computeAudio)
+              transcript = audio.segments.map(seg => ({ start: seg.start, end: seg.end, text: seg.text }))
+            } catch (error: unknown) {
+              if (exec.signal.aborted) throw error
+              scope.logger.warn(`tool-video: audio transcription skipped for "${target.displayPath}": %o`, error)
+            }
+          }
         } finally {
-          await rm(workDirectory, { recursive: true, force: true })
+          try {
+            await rm(workDirectory, { recursive: true, force: true, maxRetries: 3 })
+          } catch (_cleanupFailed) {
+            // Temporary decode directory holds no durable state and will be reclaimed by the OS.
+          }
         }
         if (sampled.frames.length === 0) {
           throw new VideoError(`cannot read "${target.displayPath}": no frame could be decoded in the selected window`, 'VIDEO_UNREADABLE')
@@ -190,6 +278,7 @@ export function apply(ctx: Context, config: Config): void {
           start: window.start,
           ...window.end === undefined ? {} : { end: window.end },
           thinned: sampled.sampled > sampled.frames.length,
+          ...mode === 'default' ? {} : { mode },
           frames: sampled.frames.map((frame, index) => {
             // saveImages returns one reference per input, in input order.
             const ref = refs[index] as ImageAttachmentRef
@@ -199,6 +288,8 @@ export function apply(ctx: Context, config: Config): void {
             const { attachmentId, mediaType, bytes, width, height } = ref
             return { time: frame.timeSeconds, attachmentId, mediaType, bytes, width, height }
           }),
+          ...subtitles.length === 0 ? {} : { subtitles },
+          ...transcript.length === 0 ? {} : { transcript },
         } satisfies VideoReadValue
       },
       presentCall(args): GenericCallView {

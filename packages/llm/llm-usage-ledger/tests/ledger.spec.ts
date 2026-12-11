@@ -459,7 +459,9 @@ describe('the token usage ledger', () => {
     // unpriced reply on main-1 stays unpriced
     await reply(ctx, 'ollama', 'local-model', [{ inputTokens: 1_000, outputTokens: 500 }], { sessionId: 'main-1' })
 
-    expect(remoteMethods(ctx.llmUsage).map(method => method.method)).toContain('summary')
+    expect(remoteMethods(ctx.llmUsage).map(method => method.method)).toEqual(
+      expect.arrayContaining(['summary', 'sessionUsage', 'goalUsage', 'scheduleUsage']),
+    )
     const summary = await ctx.llmUsage.summary()
     expect(summary.today.totalTokens).toBe(391_500)
     expect(summary.today.costUsd).toBe(0.196)
@@ -481,5 +483,108 @@ describe('the token usage ledger', () => {
       expect(saved.version).toBe(1)
       expect(saved.sessions['sub-1']?.parentSessionId).toBe('main-1')
     })
+  })
+
+  it('records goalId and scheduleId from Host events and explicit attribution, rolls subagents in, and persists totals', async () => {
+    const pricing: LlmPricingTable = {
+      acme: {
+        pro: { inputPerMillionUsd: 2, outputPerMillionUsd: 10 },
+      },
+    }
+    const rootDir = await home()
+    const ctx = await mount(rootDir, pricing)
+
+    // Subagent (and grandchild) under a goal-running session inherit the active goalId from real GoalChanged (`change.goal`).
+    emitHostEvent(ctx, 'session/created', { id: 'goal-child', header: { id: 'goal-child', origin: 'subagent', parentSession: 'goal-main' } })
+    emitHostEvent(ctx, 'session/created', { id: 'goal-grandchild', header: { id: 'goal-grandchild', origin: 'subagent', parentSession: 'goal-child' } })
+    emitHostEvent(ctx, 'goal/changed', {
+      agent: { id: 'goal-main', session: { id: 'goal-main' } },
+      change: { operation: 'create', goal: { id: 'goal-42', phase: 'active' } },
+    })
+    // goal-main spends $0.012, goal-child spends $0.002, goal-grandchild spends $0.002 -> goal-42 total = $0.016 (no double-counting).
+    await reply(ctx, 'acme', 'pro', [{ inputTokens: 1_000, outputTokens: 1_000 }], { sessionId: 'goal-main' })
+    await reply(ctx, 'acme', 'pro', [{ inputTokens: 1_000, outputTokens: 0 }], { sessionId: 'goal-child' })
+    await reply(ctx, 'acme', 'pro', [{ inputTokens: 1_000, outputTokens: 0 }], { sessionId: 'goal-grandchild' })
+    // Stopping the goal stops further replies from being attributed to goal-42.
+    emitHostEvent(ctx, 'goal/changed', {
+      agent: { id: 'goal-main', session: { id: 'goal-main' } },
+      change: { operation: 'complete', goal: { id: 'goal-42', phase: 'completed' } },
+    })
+    await reply(ctx, 'acme', 'pro', [{ inputTokens: 5_000, outputTokens: 0 }], { sessionId: 'goal-main' })
+
+    // Scheduled delivery attaches scheduleId from the reminder payload; [SCHEDULE CHANGE] leaves it intact;
+    // multi-schedule batch and human user turns clear it so stale schedules are never billed.
+    emitHostEvent(ctx, 'session/created', { id: 'sched-child', header: { id: 'sched-child', origin: 'subagent', parentSession: 'sched-main' } })
+    emitHostEvent(ctx, 'session/event', { id: 'sched-main' }, {
+      type: 'user/message',
+      data: {
+        source: { kind: 'schedule' },
+        content: [{ type: 'text', text: '[SCHEDULE REMINDER]\nschedule_id_json: "nightly-audit"\noccurrence_at: 2026-09-16T01:00:00.000Z' }],
+      },
+    })
+    // Change notice does not clear active schedule attribution.
+    emitHostEvent(ctx, 'session/event', { id: 'sched-main' }, {
+      type: 'user/message',
+      data: {
+        source: { kind: 'schedule' },
+        content: [{ type: 'text', text: '[SCHEDULE CHANGE]\nschedule_id_json: "other-task"' }],
+      },
+    })
+    // sched-main spends $0.002, sched-child spends $0.010 -> nightly-audit total = $0.012.
+    await reply(ctx, 'acme', 'pro', [{ inputTokens: 1_000, outputTokens: 0 }], { sessionId: 'sched-main' })
+    await reply(ctx, 'acme', 'pro', [{ inputTokens: 0, outputTokens: 1_000 }], { sessionId: 'sched-child' })
+    // A multi-schedule batch clears the stale single-schedule attribution instead of billing nightly-audit.
+    emitHostEvent(ctx, 'session/event', { id: 'sched-main' }, {
+      type: 'user/message',
+      data: {
+        source: { kind: 'schedule' },
+        content: [{ type: 'text', text: '[SCHEDULE REMINDERS]\nreminders_json: [{"schedule_id":"a"},{"schedule_id":"b"}]' }],
+      },
+    })
+    await reply(ctx, 'acme', 'pro', [{ inputTokens: 3_000, outputTokens: 0 }], { sessionId: 'sched-main' })
+    // A subsequent human user turn also keeps schedule attribution cleared.
+    emitHostEvent(ctx, 'session/event', { id: 'sched-main' }, {
+      type: 'user/message',
+      data: { source: { kind: 'user' }, content: [{ type: 'text', text: 'manual follow-up' }] },
+    })
+    await reply(ctx, 'acme', 'pro', [{ inputTokens: 4_000, outputTokens: 0 }], { sessionId: 'sched-main' })
+
+    // Explicit attribution via record() returns both ids on LlmUsageEntry.
+    const explicit = ctx.llmUsage.record('acme', 'pro', { inputTokens: 500, outputTokens: 0 }, new Date(), {
+      goalId: 'goal-42',
+      scheduleId: 'nightly-audit',
+    })
+    expect(explicit.goalId).toBe('goal-42')
+    expect(explicit.scheduleId).toBe('nightly-audit')
+    expect(explicit.costUsd).toBe(0.001)
+
+    const goal = await ctx.llmUsage.goalUsage('goal-42')
+    expect(goal.goalId).toBe('goal-42')
+    expect(goal.total).toMatchObject({ requests: 4, totalTokens: 4_500, costUsd: 0.017 })
+    expect(goal.models).toEqual([expect.objectContaining({ provider: 'acme', model: 'pro', totalTokens: 4_500, costUsd: 0.017 })])
+
+    const schedule = await ctx.llmUsage.scheduleUsage('nightly-audit')
+    expect(schedule.scheduleId).toBe('nightly-audit')
+    expect(schedule.total).toMatchObject({ requests: 3, totalTokens: 2_500, costUsd: 0.013 })
+
+    // Unpriced goal/schedule stays unpriced (never $0).
+    const unpriced = ctx.llmUsage.record('local', 'unlisted', { inputTokens: 200, outputTokens: 50 }, new Date(), {
+      goalId: 'goal-unpriced',
+      scheduleId: 'sched-unpriced',
+    })
+    expect(unpriced.costUsd).toBeUndefined()
+    expect((await ctx.llmUsage.goalUsage('goal-unpriced')).total.costUsd).toBeUndefined()
+    expect((await ctx.llmUsage.scheduleUsage('sched-unpriced')).total.costUsd).toBeUndefined()
+
+    // Goal and schedule totals survive a Host restart.
+    await vi.waitFor(async () => { await stat(ledgerFile(rootDir)) })
+    contexts.splice(contexts.indexOf(ctx), 1)
+    await ctx.fiber.dispose()
+
+    const restarted = await mount(rootDir, pricing)
+    expect((await restarted.llmUsage.goalUsage('goal-42')).total).toMatchObject({ requests: 4, totalTokens: 4_500, costUsd: 0.017 })
+    expect((await restarted.llmUsage.scheduleUsage('nightly-audit')).total).toMatchObject({ requests: 3, totalTokens: 2_500, costUsd: 0.013 })
+    expect((await restarted.llmUsage.goalUsage('unknown-goal')).total).toMatchObject({ requests: 0, totalTokens: 0 })
+    expect((await restarted.llmUsage.goalUsage('unknown-goal')).total.costUsd).toBeUndefined()
   })
 })

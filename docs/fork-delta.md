@@ -34,8 +34,11 @@ These do not exist upstream; a port never conflicts in them.
 
 - `packages/hackdev/*`: the mission pipeline (`hackdev`), swarm, roundtable and review tools, and their Web card. Described in [hack-dev-code.md](hack-dev-code.md).
 - `packages/shell/shell-sudo`: sudo on Linux, with a password saved in Settings.
-- The App Control parts of `packages/mcp/mcp-directory` (`app-*.ts`): generated MCP servers for installed apps, plus the builder and verifier queue.
+- The App Control parts of `packages/mcp/mcp-directory` (`app-*.ts`): generated MCP servers for installed apps, persistent JSON-lines UI helper processes (`app-ui-helper.ts`, `WINDOWS_UI`/`LINUX_UI` persistent loops with auto-restart and FIFO queueing), plus the builder and verifier queue.
 - `packages/llm/llm-vision-bridge` and `packages/media/tool-video`: images and video for text-only models.
+- `packages/guard/audit-log`: opt-in append-only SHA-256 hash-chained JSONL audit log for tool calls and trust decisions, verified by `hackdev audit verify [--file]`.
+- `packages/remote/remote-approvals`: opt-in Web Push remote status notifications and tool-call approvals through the user's own tunnel (off by default; P-256 VAPID ES256 signing via `node:crypto`, device pairing, sender allowlist, risk-tier approval cap, sliding-window rate limits, immediate persistent kill switch, zero custom relay).
+- `packages/memory/memory-store`, `packages/memory/feedback-miner`, `packages/memory/self-improve`, and `packages/memory/website-playbooks`: opt-in SQLite FTS5 episodic memory and procedural playbooks (`memory_store`/`memory_recall` tools + fixed once-per-Session prompt digest), feedback/undo/tool-error proposal miner, worktree-isolated self-improvement runner with path-denying sandbox (`scripts/eval/**`, sandbox, permission/guard, credentials, audit) + eval gating/automatic rollback + review-branch enforcement, and one-click self-improving website playbooks (`PlaybookProposalCard`).
 
 ## Changes inside upstream packages
 
@@ -44,18 +47,22 @@ Keep these on every port. Each group lists the commits to read when a port confl
 | Area | What the fork changed | Main commits |
 |---|---|---|
 | Tools and tool groups | Per-scope grouped tools, so that two sessions can register the same browser tools. Loaded groups survive a resume. Hints for misspelled tool names. | `94c0b7e79b`, `49fcadd4f3`, `0108351382` |
-| Browser use | A session starts without browser tools when its browser fails. One browser is shared between a website's sign-in window and its agent. | `acb913404d`, `0a9af9dc15` |
+| Browser use | A session starts without browser tools when its browser fails. One browser is shared between a website's sign-in window and its agent. `browser-use-chrome-devtools-mcp` (`src/relay.ts`, `src/index.ts`) multiplexes concurrent Sessions over one shared `connect`-mode `CdpRelay` with per-client lazily created isolated browser contexts, scoped session/target routing, per-client teardown, and `exclusive: false` for `mode: 'connect'`. | `acb913404d`, `0a9af9dc15`, working tree |
 | System prompt and custom instructions | When custom instructions are set, they replace the coding-agent identity. Custom instructions are passed as written. | `ccc76f4945`, `bc1efc8500` |
-| LLM and API keys | An API key pool with failover. A session stays on one key while it works. The compaction model falls back. Image limits shed the oldest images. | `b8d84841bb`, `051beee14e`, `8de8cb0928`, `a9569b1d6c` |
-| Computer use | Real input, administrator apps, verify-and-retry, playbooks, GNOME Wayland and X11 fixes, and Windows OCR in one PowerShell process. | `6830d493b4`, `0c3cbe0e75`, `ed04237796`, `a144b7383e`, `d150b97a04` |
+| LLM and API keys | An API key pool with failover, ordered provider/model failover chain (`RouteFailoverPool` + `LlmRuntime.Config.failover` ending at local Ollama), and goal-round-driver quota-reset sleep so goals stay armed until quota reset instead of disarming. A session stays on one key while it works. The compaction model falls back. Image limits shed the oldest images. | `b8d84841bb`, `051beee14e`, `8de8cb0928`, `a9569b1d6c`, working tree |
+| Computer use | Real input, administrator apps, verify-and-retry, playbooks, GNOME Wayland and X11 fixes, `xdg-desktop-portal` RemoteDesktop Wayland input with persistent `restore_token` and active XKB layout keymap (`wayland-portal.ts`), Windows OCR in one PowerShell process, and `cua-windows` WARP (software D3D11) + Win32 `PrintWindow` screenshot capture fallback for RDP/VM sessions (keeping hardware WGC as default). | `6830d493b4`, `0c3cbe0e75`, `ed04237796`, `a144b7383e`, `d150b97a04`, working tree |
 | Teams and subagents | A member's tasks are released when it stops for good. Workflow concurrency stays within the subagent limit. | `d0743300cf`, `05c0c7e01b` |
 | Sessions and undo | Undo of the last prompt replaces Rewind. Undo works outside git repositories. | `6c4a429017`, `3177f793a2` |
 | Desktop app | A Linux tray icon where the desktop shows one; closing then hides the window. A Host that stops responding or crashes is restarted. The Linux window closes the app. Electron is pinned to the build that upstream's frame-forwarding addon supports. | `35115074d0`, `2fdded3bf2`, `1345944e2f`, `4a452df133` |
 | Permissions | Full autonomy is the default (`danger-full-access`). | `02344bc460` |
 | Web fetch | Can be configured to refuse private addresses. | `2cb4db09aa` |
 | UI | Violet accent, black dark mode, a new boot intro, no DeepSeek account sign-in, and Plugins and Automations moved into Settings. | `d7cf59a2ab`, `38d309bcfd`, `02779eb7ea` |
+| Subagent header list | Restored `SubagentCatalogAction` (`conversation.session.header.actions`, `id: 'subagent-catalog'`) in `dsh-client-ui-subagent` so root chats with subagents show the `"N subagents"` header button and full child list (status dot, title, agent name, tokens, elapsed time, click to open) alongside the Session panel section. | working tree |
 | Skills | The session skill catalog shows each skill's `whenToUse` hint. Directory-installed skills record their commit in `skills-lock.json`. | `af2584bdf7`, `8bebb2095f` |
-| Vision bridge and LLM | Up to four images are described at once, and shown image handles survive a restart. `compare_images` takes a resolution and stores a difference image. | `70c87946da`, `cc468d9071` |
+| Vision bridge and LLM | Up to four images are described at once, and shown image handles survive a restart. `compare_images` takes a resolution and stores a difference image. Image descriptions and OCR results optionally read/write `@hackdevcode/dsh-media-cache` (`node:sqlite` keyed by content hash and pipeline version). | `70c87946da`, `cc468d9071`, working tree |
+| Media (`read_audio` and `read_video`) | Added `@hackdevcode/dsh-tool-audio` (FFmpeg 16 kHz mono + VAD + chunked local Whisper tiny ONNX with pinned SHA-256) mounted in Web presets; extended `read_video` to transcribe audio tracks through `tool-audio`, extract embedded subtitles aligned to frame times, and support `mode: 'ui_change'` (low `0.05` scene threshold) for screen recordings. | working tree |
+| Terminal screen & keys | Extended `@hackdevcode/dsh-tool-terminal` with `@xterm/headless` (MIT) 2D screen tracking (`terminal_screen`, optional `cols`/`rows` on `terminal_open`) and named key chords (`keys` on `terminal_send`: arrows, `Ctrl+*`, `F1`–`F12`, `Alt+*`), and promoted `@hackdevcode/dsh-experimental-terminal-bundle` (`optional-persistent-terminals`) into `PROFILE_TEMPLATES.web.bundles` (`packages/util/official-bundles`). | working tree |
+| Offline voice & Kokoro TTS | Added `@hackdevcode/dsh-text-to-speech-kokoro` (Apache-2.0 Kokoro-82M via `sherpa-onnx-node`, first-use pinned SHA-256 download); defaulted `read-aloud-bundle` to `kokoro-local` and `voice-input-bundle` to `sensevoice-local` and promoted both bundles into `PROFILE_TEMPLATES.web.bundles` (`packages/util/official-bundles`) with no DeepSeek account required and no duplicate inline rows in `packages/bundle/web-app/cordis.patch.yml`. | working tree |
 | Workflow runs and schedules | Finished workflow members open from the run panel. The desktop quit prompt counts every active scheduled task. | `62420543f0`, `29f444edd6` |
 | Auto review | Unloading moves Auto sessions to an asking preset instead of Full access. | `739312e491` |
 | Documents | `document_render` is offered from the first step, without the Office skill. | `7a21f1288b` |
@@ -80,10 +87,12 @@ Keep these on every port. Each group lists the commits to read when a port confl
 | Schedule retry | Opt-in capped-backoff retry with a stored, shown `lastFailure` and dead letter. | `29caee044a` |
 | Goal boot resume | `autoResume: 'on-boot'` goals and the round driver's restart resumer with a recovery note. | `91b87e5450` |
 | Goal budgets | Durable token, USD and time budgets that block a goal with `budget-exceeded`. | `c24b40fd64` |
+| Schedule budgets | Durable token, USD and time budgets on scheduled tasks enforced via `llm-usage-ledger`, stopping delivery with `budget-exceeded` and shown in `tool-schedule` and `ui-schedule`. | working tree |
+| Usage ledger & cost display | `llm-usage-ledger` records `goalId` and `scheduleId` (with subagent roll-ups and remote `sessionUsage`/`goalUsage`/`scheduleUsage`); `ui-chat` `UsagePill`, `ui-settings-models` `TokenUsageRow`, and `scripts/eval/` scorecards display USD cost or `"unpriced"` (never `$0`). | working tree |
 | Secret redaction | `llm/outbound` waterfall in the LLM runtime; `dsh-secret-redaction` in the base bundle. | `e322a39b7f` |
 | Power manager | `dsh-power-manager` wake lock and `power/resumed`, used by schedule and the MCP manager. | `48bc0b9d79` |
-| Unattended-safe | The `unattended-safe` preset and `dsh-risk-guard` in the base bundle. | `7a37e63d53` |
-| Daemon | `hackdev daemon` installs the Web Host as a per-user logon task or `systemd --user` unit. | `56bef7125f` |
+| Unattended-safe | The `unattended-safe` preset and `dsh-risk-guard` in the base bundle; `risk-guard` consults `auto-review` (`riskAutoReviewer`) failing closed when mounted. | `7a37e63d53` |
+| Daemon | `hackdev daemon` installs the Web Host as a per-user logon task or `systemd --user` unit and passes `--unattended-preset unattended-safe` so schedule-started and boot-resumed Sessions use `unattended-safe` while interactive Sessions keep their default. | `56bef7125f` |
 | Gates | `verify-empty-catch` no longer requires the removed `website/` folder. | `7eafed6203` |
 | Tests | Longer timeouts for git-heavy and process-spawning tests on slower Linux machines, and fixes for Windows-only failures. | `296e076211`, `ef9f038859`, `032b16524f` |
 

@@ -44,6 +44,7 @@
     "@hackdevcode/dsh-llm": "workspace:*",
     "@hackdevcode/dsh-session": "workspace:*",
     "@hackdevcode/cordis": "workspace:~",
+    "@hackdevcode/dsh-permission-presets": "workspace:*",
     "@hackdevcode/dsh-subagent": "workspace:*"
   },
   "devDependencies": {
@@ -61,6 +62,7 @@
     "@hackdevcode/dsh-subagent": "workspace:*",
     "@hackdevcode/dsh-api-session-controller": "workspace:*",
     "@hackdevcode/dsh-storage": "workspace:*",
+    "@hackdevcode/dsh-permission-presets": "workspace:*",
     "@hackdevcode/dsh-llm-usage-ledger": "workspace:*"
   },
   "peerDependenciesMeta": {
@@ -68,6 +70,9 @@
       "optional": true
     },
     "@hackdevcode/dsh-llm-usage-ledger": {
+      "optional": true
+    },
+    "@hackdevcode/dsh-permission-presets": {
       "optional": true
     },
     "@hackdevcode/dsh-subagent": {

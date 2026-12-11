@@ -353,6 +353,14 @@
       config:
         sampleOverCapGlobResults: false
 
+    # SQLite media cache keyed by content hash and pipeline version for OCR, image descriptions, and transcripts.
+    - id: media-cache
+      name: '@hackdevcode/dsh-media-cache'
+
+    # read_audio: local FFmpeg + VAD + Whisper ONNX speech transcription.
+    - id: tool-audio
+      name: '@hackdevcode/dsh-tool-audio'
+
     # read_video: keyframes of a video file through FFmpeg on this computer.
     - id: tool-video
       name: '@hackdevcode/dsh-tool-video'
@@ -538,6 +546,31 @@
     # Scores tool calls of Sessions under the unattended-safe preset.
     - id: risk-guard
       name: '@hackdevcode/dsh-risk-guard'
+
+    # Opt-in append-only SHA-256 hash-chained audit log for tool calls and trust decisions.
+    - id: audit-log
+      name: '@hackdevcode/dsh-audit-log'
+      disabled: true
+
+    # Opt-in sandboxed worktree self-improvement runner with eval gating and automatic rollback.
+    - id: self-improve
+      name: '@hackdevcode/dsh-self-improve'
+      disabled: true
+
+    # Opt-in SQLite FTS5 episodic & procedural memory store with memory_store / memory_recall tools and fixed session digest.
+    - id: memory-store
+      name: '@hackdevcode/dsh-memory-store'
+      disabled: true
+
+    # Opt-in feedback miner turning thumbs-down feedback, undo forks, and tool-error clusters into persisted proposal cards.
+    - id: feedback-miner
+      name: '@hackdevcode/dsh-feedback-miner'
+      disabled: true
+
+    # Opt-in self-improving website playbooks built on memory-store, feedback-miner, and self-improve.
+    - id: website-playbooks
+      name: '@hackdevcode/dsh-website-playbooks'
+      disabled: true
 
     # Secrets (API keys, tokens, private keys, secret-named environment values)
     # are replaced with stable placeholders in requests to cloud model

@@ -24,6 +24,9 @@
       "path": "../../packages/boot/app-boot"
     },
     {
+      "path": "../../packages/guard/audit-log"
+    },
+    {
       "path": "../../packages/util/official-bundles"
     },
     {

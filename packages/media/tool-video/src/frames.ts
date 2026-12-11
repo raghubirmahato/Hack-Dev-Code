@@ -24,6 +24,12 @@ const CANDIDATES_PER_FRAME = 8
 /** FFmpeg scene score above which a frame counts as a scene change (0 = identical, 1 = completely different). */
 const SCENE_THRESHOLD = 0.3
 
+/** Lower FFmpeg scene score threshold for screen recordings where UI elements change subtly. */
+export const UI_CHANGE_SCENE_THRESHOLD = 0.05
+
+/** Frame sampling mode: `default` for general video or `ui_change` for screen recordings. */
+export type VideoSamplingMode = 'default' | 'ui_change'
+
 /** Runs a program and resolves with its output; rejects like `execFile` (an `ENOENT` code for a missing program). */
 export type RunProgram = (
   file: string, args: readonly string[], options: { signal?: AbortSignal; timeoutMs: number },
@@ -62,6 +68,20 @@ export interface VideoProbe {
   readonly durationSeconds?: number
   readonly width: number
   readonly height: number
+  /** Present and true when the container has at least one audio stream. */
+  readonly hasAudio?: true
+  /** Present and true when the container has at least one subtitle stream. */
+  readonly hasSubtitles?: true
+}
+
+/** One timed subtitle cue extracted from a subtitle track. */
+export interface SubtitleCue {
+  /** Start time in seconds from the beginning of the video. */
+  readonly start: number
+  /** End time in seconds from the beginning of the video. */
+  readonly end: number
+  /** Cleaned subtitle cue text. */
+  readonly text: string
 }
 
 /** One sampled frame. */
@@ -86,10 +106,17 @@ function installHint(platform: NodeJS.Platform): string {
 }
 
 /** Translate a program failure into a classified video failure. */
-function decoderFailure(displayPath: string, program: string, error: unknown, platform: NodeJS.Platform): unknown {
+function decoderFailure(
+  displayPath: string,
+  program: string,
+  error: unknown,
+  platform: NodeJS.Platform,
+  signal?: AbortSignal,
+): unknown {
+  if (signal?.aborted) return error
   if (typeof error !== 'object' || error === null) return error
   const failure = error as NodeJS.ErrnoException & { killed?: boolean; signal?: string; stderr?: string }
-  if (failure.name === 'AbortError') return error
+  if (failure.name === 'AbortError' || failure.code === 'ABORT_ERR') return error
   if (failure.code === 'ENOENT') {
     return new VideoError(`cannot read "${displayPath}": ${program} (FFmpeg) is not installed; ${installHint(platform)}`, 'VIDEO_DECODER_UNAVAILABLE', { cause: error })
   }
@@ -122,25 +149,37 @@ export async function probeVideo(
   let stdout: string
   try {
     ({ stdout } = await decoder.run(decoder.ffprobe, [
-      '-v', 'error', '-select_streams', 'v:0', '-show_entries', 'format=duration:stream=width,height,duration', '-of', 'json', path,
+      '-v', 'error', '-show_entries', 'format=duration:stream=codec_type,width,height,duration', '-of', 'json', path,
     ], { timeoutMs: decoder.timeoutMs, ...signal === undefined ? {} : { signal } }))
   } catch (error) {
-    throw decoderFailure(displayPath, 'ffprobe', error, platform)
+    throw decoderFailure(displayPath, 'ffprobe', error, platform, signal)
   }
-  let parsed: { streams?: { width?: unknown; height?: unknown; duration?: unknown }[]; format?: { duration?: unknown } }
+  let parsed: {
+    streams?: { codec_type?: unknown; width?: unknown; height?: unknown; duration?: unknown }[]
+    format?: { duration?: unknown }
+  }
   try {
     parsed = JSON.parse(stdout) as typeof parsed
   } catch (error) {
     throw new VideoError(`cannot read "${displayPath}": ffprobe returned output that is not JSON`, 'VIDEO_UNREADABLE', { cause: error })
   }
-  const stream = parsed.streams?.[0]
+  const streams = parsed.streams ?? []
+  const stream = streams.find(entry => entry.codec_type === 'video' || entry.codec_type === undefined)
   const width = positive(stream?.width)
   const height = positive(stream?.height)
   if (stream === undefined || width === undefined || height === undefined) {
     throw new VideoError(`cannot read "${displayPath}": the file has no video stream`, 'VIDEO_UNREADABLE')
   }
   const durationSeconds = positive(parsed.format?.duration) ?? positive(stream.duration)
-  return { width, height, ...durationSeconds === undefined ? {} : { durationSeconds } }
+  const hasAudio = streams.some(entry => entry.codec_type === 'audio')
+  const hasSubtitles = streams.some(entry => entry.codec_type === 'subtitle')
+  return {
+    width,
+    height,
+    ...durationSeconds === undefined ? {} : { durationSeconds },
+    ...hasAudio ? { hasAudio: true } : {},
+    ...hasSubtitles ? { hasSubtitles: true } : {},
+  }
 }
 
 /**
@@ -148,15 +187,19 @@ export async function probeVideo(
  * whenever `interval` passes without one. Commas are escaped for the filter graph.
  * @param windowSeconds - length of the sampled window, or undefined when unknown.
  * @param maxFrames - the frame budget the selection is later thinned to.
+ * @param mode - `default` (0.3 threshold) or `ui_change` (0.05 threshold for screen recordings).
  * @returns the select expression.
  */
-export function selectExpression(windowSeconds: number | undefined, maxFrames: number): string {
+export function selectExpression(
+  windowSeconds: number | undefined, maxFrames: number, mode: VideoSamplingMode = 'default',
+): string {
   // Regular samples spend about half the budget. Scene changes are spaced only enough to bound the candidates to
   // CANDIDATES_PER_FRAME per frame: FFmpeg flags a change on one frame only, so a wide gap would lose it for good.
+  const threshold = mode === 'ui_change' ? UI_CHANGE_SCENE_THRESHOLD : SCENE_THRESHOLD
   const interval = windowSeconds === undefined ? UNKNOWN_DURATION_INTERVAL_SECONDS : Math.max(windowSeconds * 2 / maxFrames, 0.5)
   const minGap = windowSeconds === undefined ? 0.5 : Math.max(windowSeconds / (maxFrames * CANDIDATES_PER_FRAME), 0.1)
   const round = (value: number): string => String(Math.round(value * 1000) / 1000)
-  return `isnan(prev_selected_t)+gt(scene\\,${SCENE_THRESHOLD})*gte(t-prev_selected_t\\,${round(minGap)})`
+  return `isnan(prev_selected_t)+gt(scene\\,${threshold})*gte(t-prev_selected_t\\,${round(minGap)})`
     + `+gte(t-prev_selected_t\\,${round(interval)})`
 }
 
@@ -195,12 +238,14 @@ export function thinFrames<T extends { readonly timeSeconds: number }>(frames: r
  * @param workDirectory - an empty directory the frames are written to; the caller removes it.
  * @param signal - cancellation of the tool call.
  * @param platform - the operating system, for the install hint.
+ * @param mode - `default` (0.3 scene threshold) or `ui_change` (0.05 threshold for screen recordings).
  * @returns the frames in time order, and how many were sampled before thinning.
  * @throws VideoError when decoding fails or takes too long.
  */
 export async function sampleFrames(
   path: string, displayPath: string, window: VideoWindow, probe: VideoProbe, maxFrames: number, decoder: Decoder,
   workDirectory: string, signal?: AbortSignal, platform: NodeJS.Platform = process.platform,
+  mode: VideoSamplingMode = 'default',
 ): Promise<{ frames: SampledFrame[]; sampled: number }> {
   const end = window.end ?? probe.durationSeconds
   const windowSeconds = end === undefined ? undefined : end - window.start
@@ -209,8 +254,8 @@ export async function sampleFrames(
     '-hide_banner', '-nostdin', '-nostats',
     ...window.start > 0 ? ['-ss', String(window.start)] : [],
     ...window.end === undefined ? [] : ['-t', String(window.end - window.start)],
-    '-i', path, '-an', '-sn', '-dn',
-    '-vf', `select='${selectExpression(windowSeconds, maxFrames)}',showinfo,${scale}`,
+    '-i', path, '-map', '0:v:0',
+    '-vf', `select='${selectExpression(windowSeconds, maxFrames, mode)}',showinfo,${scale}`,
     '-fps_mode', 'vfr', '-frames:v', String(maxFrames * CANDIDATES_PER_FRAME + 2), '-q:v', '3', '-f', 'image2',
     join(workDirectory, 'frame-%05d.jpg'),
   ]
@@ -218,7 +263,7 @@ export async function sampleFrames(
   try {
     ({ stderr } = await decoder.run(decoder.ffmpeg, args, { timeoutMs: decoder.timeoutMs, ...signal === undefined ? {} : { signal } }))
   } catch (error) {
-    throw decoderFailure(displayPath, 'ffmpeg', error, platform)
+    throw decoderFailure(displayPath, 'ffmpeg', error, platform, signal)
   }
   // `showinfo` logs one line per selected frame; input seeking restarts timestamps at zero.
   const times = [...stderr.matchAll(/\bn:\s*\d+\s+pts:\s*-?\d+\s+pts_time:(-?[\d.]+)/gu)]
@@ -243,4 +288,98 @@ export function formatTimestamp(seconds: number): string {
   const minutes = Math.floor((tenths % 36_000) / 600)
   const rest = ((tenths % 600) / 10).toFixed(1).padStart(4, '0')
   return hours > 0 ? `${hours}:${String(minutes).padStart(2, '0')}:${rest}` : `${minutes}:${rest}`
+}
+
+function parseSrtTime(stamp: string): number {
+  const match = /^(\d+):(\d{2}):(\d{2})[,.](\d{1,3})$/.exec(stamp.trim())
+  if (match === null) return Number.NaN
+  const hours = Number(match[1])
+  const minutes = Number(match[2])
+  const seconds = Number(match[3])
+  const millis = Number(match[4]?.padEnd(3, '0') ?? '0')
+  return Math.round((hours * 3600 + minutes * 60 + seconds + millis / 1000) * 1000) / 1000
+}
+
+const SRT_TIMING_LINE = /^\d+:\d{2}:\d{2}[,.]\d{1,3}\s*-->\s*\d+:\d{2}:\d{2}[,.]\d{1,3}/u
+
+/**
+ * Parse an SRT subtitle string into timestamped cues, stripping UTF-8 BOM and basic HTML/ASS markup.
+ * @param srt - raw SubRip (`.srt`) text.
+ * @returns ordered subtitle cues with start/end seconds and cleaned text.
+ */
+export function parseSrtSubtitles(srt: string): SubtitleCue[] {
+  const cleaned = srt.replace(/^\uFEFF/u, '').replace(/\r\n/g, '\n').replace(/\r/g, '\n')
+  const blocks = cleaned.split(/\n[ \t]*\n+/u)
+  const cues: SubtitleCue[] = []
+  for (const block of blocks) {
+    const lines = block.split('\n').map(line => line.trim()).filter(line => line.length > 0)
+    if (lines.length < 2) continue
+    const timeIdx = lines.findIndex(line => SRT_TIMING_LINE.test(line))
+    if (timeIdx < 0) continue
+    const [rawStart = '', rawEnd = ''] = (lines[timeIdx] ?? '').split('-->')
+    const start = parseSrtTime(rawStart)
+    const end = parseSrtTime(rawEnd.trim().split(/\s+/)[0] ?? '')
+    if (!Number.isFinite(start) || !Number.isFinite(end)) continue
+    const text = lines
+      .slice(timeIdx + 1)
+      .join(' ')
+      .replace(/<br\s*\/?>/gi, ' ')
+      .replace(/<[^>]+>/g, '')
+      .replace(/\{[^}]+\}/g, '')
+      .replace(/\s+/g, ' ')
+      .trim()
+    if (text.length === 0) continue
+    cues.push({ start, end: Math.max(start, end), text })
+  }
+  cues.sort((a, b) => a.start - b.start || a.end - b.end)
+  return cues
+}
+
+/**
+ * Extract text subtitles from stream `0:s:0` via FFmpeg into SRT format and filter to `window`.
+ * Returns an empty array when the subtitle stream is absent or cannot be converted to text (for example bitmap subs).
+ * @param path - local video path.
+ * @param window - sampled time window.
+ * @param decoder - FFmpeg runner.
+ * @param workDirectory - scratch folder cleaned up by the caller.
+ * @param signal - optional cancellation signal.
+ * @returns timestamped subtitle cues intersecting `window`.
+ */
+export async function extractSubtitles(
+  path: string,
+  window: VideoWindow,
+  decoder: Decoder,
+  workDirectory: string,
+  signal?: AbortSignal,
+): Promise<SubtitleCue[]> {
+  const outPath = join(workDirectory, 'subtitles.srt')
+  const args = [
+    '-hide_banner', '-nostdin', '-v', 'error',
+    '-i', path,
+    '-map', '0:s:0',
+    '-c:s', 'srt',
+    '-y', outPath,
+  ]
+  try {
+    await decoder.run(decoder.ffmpeg, args, { timeoutMs: decoder.timeoutMs, ...signal === undefined ? {} : { signal } })
+  } catch (error: unknown) {
+    if (signal?.aborted) throw error
+    // Bitmap or unsupported subtitle codecs do not abort visual frame extraction.
+    return []
+  }
+  let raw: string
+  try {
+    raw = await readFile(outPath, 'utf8')
+  } catch (_missingSubtitleFile) {
+    // No subtitle output written when the stream produced zero cues.
+    return []
+  }
+  const all = parseSrtSubtitles(raw)
+  return all.filter((cue) => {
+    const afterStart = cue.end > window.start || (cue.start === window.start && cue.end === window.start)
+    const beforeEnd = window.end === undefined
+      || cue.start < window.end
+      || (cue.start === window.end && cue.end === window.end)
+    return afterStart && beforeEnd
+  })
 }

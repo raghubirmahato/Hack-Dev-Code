@@ -14,8 +14,10 @@ import type { GenerateOptions, StreamChunk, TokenUsage } from '@hackdevcode/dsh-
 import { resolveDshHome } from '@hackdevcode/dsh-home-paths'
 import { Remote, TypertRemoteService } from '@hackdevcode/dsh-typert-protocol'
 import type {
+  LlmGoalUsage,
   LlmModelPrice,
   LlmPricingTable,
+  LlmScheduleUsage,
   LlmSessionUsage,
   LlmUsageAttribution,
   LlmUsageCounts,
@@ -76,13 +78,21 @@ interface SessionBucket {
   lastDay: string
 }
 
-/** The file: per day, per `provider/model` route, archived older days, and per-session buckets. */
+/** Persisted per-goal or per-schedule usage bucket. */
+interface ScopedBucket {
+  routes: Record<string, Counts>
+  lastDay: string
+}
+
+/** The file: per day, per `provider/model` route, archived older days, per-session, per-goal and per-schedule buckets. */
 interface LedgerFile {
   version: 1
   since: string | null
   days: Record<string, Record<string, Counts>>
   archived: Record<string, Counts>
   sessions: Record<string, SessionBucket>
+  goals: Record<string, ScopedBucket>
+  schedules: Record<string, ScopedBucket>
 }
 
 /** Structural shape of an optional live session header when `sessions` is mounted. */
@@ -117,6 +127,52 @@ interface OptionalSubagentStart {
 /** Narrow event registration interface for optional cross-plugin Host events. */
 interface OptionalEventBus {
   on(name: string, listener: (...args: unknown[]) => void, options?: { global?: boolean }): () => void
+}
+
+/** Whether a schedule-sourced message is a `[SCHEDULE CHANGE]` notification rather than a delivery. */
+function isScheduleChangeNotice(content: unknown): boolean {
+  if (!Array.isArray(content)) return false
+  for (const block of content) {
+    if (typeof block !== 'object' || block === null) continue
+    const item = block as { type?: unknown; text?: unknown }
+    if (item.type === 'text' && typeof item.text === 'string' && item.text.startsWith('[SCHEDULE CHANGE]')) {
+      return true
+    }
+  }
+  return false
+}
+
+/** Extract a scheduled task id from a schedule delivery message's text blocks (ignoring change notices). */
+function parseScheduleIdFromContent(content: unknown): string | undefined {
+  if (!Array.isArray(content)) return undefined
+  for (const block of content) {
+    if (typeof block !== 'object' || block === null) continue
+    const item = block as { type?: unknown; text?: unknown }
+    if (item.type !== 'text' || typeof item.text !== 'string') continue
+    if (item.text.startsWith('[SCHEDULE CHANGE]')) return undefined
+    const oneShot = /^schedule_id_json:\s*(.+)$/mu.exec(item.text)
+    if (oneShot?.[1] !== undefined) {
+      try {
+        return nonEmptyString(JSON.parse(oneShot[1]))
+      } catch (_invalidScheduleJson) {
+        // Malformed reminder payload carries no usable schedule id.
+        return undefined
+      }
+    }
+    const batch = /^reminders_json:\s*(.+)$/mu.exec(item.text)
+    if (batch?.[1] !== undefined) {
+      try {
+        const parsed = JSON.parse(batch[1]) as unknown
+        if (Array.isArray(parsed) && parsed.length === 1 && typeof parsed[0] === 'object' && parsed[0] !== null) {
+          return nonEmptyString((parsed[0] as { schedule_id?: unknown }).schedule_id)
+        }
+      } catch (_invalidBatchJson) {
+        // Malformed batch payload carries no usable schedule id.
+        return undefined
+      }
+    }
+  }
+  return undefined
 }
 
 const zero = (): Counts => ({
@@ -281,7 +337,15 @@ const DAY_PATTERN = /^\d{4}-\d{2}-\d{2}$/u
  */
 function parseLedger(value: unknown): LedgerFile | undefined {
   if (typeof value !== 'object' || value === null) return undefined
-  const raw = value as { version?: unknown; since?: unknown; days?: unknown; archived?: unknown; sessions?: unknown }
+  const raw = value as {
+    version?: unknown
+    since?: unknown
+    days?: unknown
+    archived?: unknown
+    sessions?: unknown
+    goals?: unknown
+    schedules?: unknown
+  }
   if (raw.version !== 1) return undefined
   const counts = (entry: unknown): Counts | undefined => {
     if (typeof entry !== 'object' || entry === null) return undefined
@@ -305,6 +369,17 @@ function parseLedger(value: unknown): LedgerFile | undefined {
     for (const [key, item] of Object.entries(entry)) {
       const parsed = counts(item)
       if (parsed !== undefined) result[key] = parsed
+    }
+    return result
+  }
+  const scoped = (entry: unknown): Record<string, ScopedBucket> => {
+    const result: Record<string, ScopedBucket> = {}
+    if (typeof entry !== 'object' || entry === null) return result
+    for (const [id, value] of Object.entries(entry)) {
+      if (id.length === 0 || typeof value !== 'object' || value === null) continue
+      const item = value as Record<string, unknown>
+      const lastDay = typeof item['lastDay'] === 'string' && DAY_PATTERN.test(item['lastDay']) ? item['lastDay'] : '1970-01-01'
+      result[id] = { routes: routes(item['routes']), lastDay }
     }
     return result
   }
@@ -332,6 +407,8 @@ function parseLedger(value: unknown): LedgerFile | undefined {
     days,
     archived: routes(raw.archived),
     sessions,
+    goals: scoped(raw.goals),
+    schedules: scoped(raw.schedules),
   }
 }
 
@@ -368,9 +445,13 @@ export class LlmUsageLedger extends TypertRemoteService {
   private readonly file: string
   private readonly saveDelayMs: number
   private readonly pricing: ReadonlyMap<string, ReadonlyMap<string, LlmModelPrice>>
-  private ledger: LedgerFile = { version: 1, since: null, days: {}, archived: {}, sessions: {} }
+  private ledger: LedgerFile = { version: 1, since: null, days: {}, archived: {}, sessions: {}, goals: {}, schedules: {} }
   /** In-memory parent lookup cache (`undefined` marks a checked non-subagent session so `sessions.get` is not repeated). */
   private readonly knownParents = new Map<string, string | undefined>()
+  /** Process-local map of session id -> currently active goal id, kept fresh from Host events. */
+  private readonly activeGoals = new Map<string, string>()
+  /** Process-local map of session id -> currently active schedule id, kept fresh from delivery messages. */
+  private readonly activeSchedules = new Map<string, string>()
   private loaded: Promise<void> | undefined
   private saveTimer: ReturnType<typeof setTimeout> | undefined
   private saving: Promise<void> = Promise.resolve()
@@ -402,6 +483,65 @@ export class LlmUsageLedger extends TypertRemoteService {
       const parentId = nonEmptyString(info.parentSessionId)
       if (childId !== undefined && parentId !== undefined) this.rememberParent(childId, parentId)
     }, { global: true })
+    bus.on('goal/changed', (raw: unknown) => {
+      if (typeof raw !== 'object' || raw === null) return
+      const payload = raw as {
+        readonly agent?: { readonly id?: unknown; readonly session?: { readonly id?: unknown } }
+        readonly change?: {
+          readonly goal?: { readonly id?: unknown; readonly phase?: unknown }
+          readonly view?: { readonly id?: unknown; readonly phase?: unknown }
+        }
+      }
+      const sessionId = nonEmptyString(payload.agent?.session?.id) ?? nonEmptyString(payload.agent?.id)
+      if (sessionId === undefined) return
+      const goal = payload.change?.goal ?? payload.change?.view
+      const goalId = goal?.phase === 'active' ? nonEmptyString(goal.id) : undefined
+      if (goalId !== undefined) this.activeGoals.set(sessionId, goalId)
+      else this.activeGoals.delete(sessionId)
+    }, { global: true })
+    bus.on('session/event', (rawSession: unknown, rawEvent: unknown) => {
+      if (typeof rawSession !== 'object' || rawSession === null || typeof rawEvent !== 'object' || rawEvent === null) return
+      const sessionId = nonEmptyString((rawSession as { readonly id?: unknown }).id)
+      if (sessionId === undefined) return
+      const event = rawEvent as {
+        readonly type?: unknown
+        readonly data?: {
+          readonly operation?: unknown
+          readonly goal?: { readonly id?: unknown; readonly phase?: unknown }
+          readonly source?: { readonly kind?: unknown; readonly goalId?: unknown }
+          readonly content?: unknown
+        }
+      }
+      if (event.type === 'goal/change') {
+        const goal = event.data?.goal
+        const goalId = event.data?.operation !== 'clear' && goal?.phase === 'active' ? nonEmptyString(goal.id) : undefined
+        if (goalId !== undefined) this.activeGoals.set(sessionId, goalId)
+        else this.activeGoals.delete(sessionId)
+        return
+      }
+      if (event.type !== 'user/message') return
+      const source = event.data?.source
+      if (source?.kind === 'goal') {
+        const goalId = nonEmptyString(source.goalId)
+        if (goalId !== undefined) this.activeGoals.set(sessionId, goalId)
+        this.activeSchedules.delete(sessionId)
+      } else if (source?.kind === 'schedule') {
+        if (isScheduleChangeNotice(event.data?.content)) return
+        const scheduleId = parseScheduleIdFromContent(event.data?.content)
+        if (scheduleId !== undefined) this.activeSchedules.set(sessionId, scheduleId)
+        else this.activeSchedules.delete(sessionId)
+      } else if (source?.kind === 'user') {
+        this.activeSchedules.delete(sessionId)
+      }
+    }, { global: true })
+    bus.on('agent/disposed', (raw: unknown) => {
+      if (typeof raw !== 'object' || raw === null) return
+      const payload = raw as { readonly agent?: { readonly id?: unknown; readonly session?: { readonly id?: unknown } } }
+      const sessionId = nonEmptyString(payload.agent?.session?.id) ?? nonEmptyString(payload.agent?.id)
+      if (sessionId === undefined) return
+      this.activeGoals.delete(sessionId)
+      this.activeSchedules.delete(sessionId)
+    }, { global: true })
     this.ctx.effect(() => async () => {
       if (this.saveTimer !== undefined) {
         clearTimeout(this.saveTimer)
@@ -410,6 +550,8 @@ export class LlmUsageLedger extends TypertRemoteService {
       }
       await this.saving
       this.knownParents.clear()
+      this.activeGoals.clear()
+      this.activeSchedules.clear()
     }, 'llm-usage-ledger: final save')
   }
 
@@ -510,13 +652,36 @@ export class LlmUsageLedger extends TypertRemoteService {
       const target = this.ensureSessionBucket(sessionId, bucket.lastDay, bucket.parentSessionId)
       for (const [key, counts] of Object.entries(bucket.routes)) add(target.routes[key] ??= zero(), counts)
     }
+    for (const [goalId, bucket] of Object.entries(pending.goals)) {
+      const target = this.ensureScopedBucket(this.ledger.goals, goalId, bucket.lastDay)
+      for (const [key, counts] of Object.entries(bucket.routes)) add(target.routes[key] ??= zero(), counts)
+    }
+    for (const [scheduleId, bucket] of Object.entries(pending.schedules)) {
+      const target = this.ensureScopedBucket(this.ledger.schedules, scheduleId, bucket.lastDay)
+      for (const [key, counts] of Object.entries(bucket.routes)) add(target.routes[key] ??= zero(), counts)
+    }
     this.ledger.since ??= pending.since
   }
 
+  /** Walk `sessionId` and its cached subagent ancestors to inherit an active goal or schedule id. */
+  private resolveActiveScope(sessionId: string, scopeMap: ReadonlyMap<string, string>): string | undefined {
+    const visited = new Set<string>()
+    let current: string | undefined = sessionId
+    while (current !== undefined && !visited.has(current)) {
+      visited.add(current)
+      const found = scopeMap.get(current)
+      if (found !== undefined) return found
+      current = this.resolveParentSessionId(current)
+    }
+    return undefined
+  }
+
   private async * observe(options: GenerateOptions, stream: AsyncIterable<StreamChunk>): AsyncIterable<StreamChunk> {
-    // Capture session attribution at stream start, while any process-local initiator scope is still active.
+    // Capture session, subagent, goal, and schedule attribution at stream start, while scopes are live.
     const sessionId = this.resolveSessionId(options)
     const parentSessionId = sessionId === undefined ? undefined : this.resolveParentSessionId(sessionId)
+    const goalId = sessionId === undefined ? undefined : this.resolveActiveScope(sessionId, this.activeGoals)
+    const scheduleId = sessionId === undefined ? undefined : this.resolveActiveScope(sessionId, this.activeSchedules)
     let usage: TokenUsage | undefined
     try {
       for await (const chunk of stream) {
@@ -526,9 +691,14 @@ export class LlmUsageLedger extends TypertRemoteService {
       }
     } finally {
       if (usage !== undefined) {
-        const attribution: LlmUsageAttribution | undefined = sessionId === undefined
+        const attribution: LlmUsageAttribution | undefined = sessionId === undefined && goalId === undefined && scheduleId === undefined
           ? undefined
-          : { sessionId, ...parentSessionId === undefined ? {} : { parentSessionId } }
+          : {
+            ...sessionId === undefined ? {} : { sessionId },
+            ...parentSessionId === undefined ? {} : { parentSessionId },
+            ...goalId === undefined ? {} : { goalId },
+            ...scheduleId === undefined ? {} : { scheduleId },
+          }
         this.record(options.provider, options.model, usage, new Date(), attribution)
       }
     }
@@ -577,6 +747,18 @@ export class LlmUsageLedger extends TypertRemoteService {
       add(bucket.routes[key] ??= zero(), counts)
       if (parentSessionId !== undefined) this.persistAncestorLinks(sessionId, day)
     }
+    const goalId = nonEmptyString(attribution?.goalId)
+      ?? (sessionId === undefined ? undefined : this.resolveActiveScope(sessionId, this.activeGoals))
+    if (goalId !== undefined) {
+      const bucket = this.ensureScopedBucket(this.ledger.goals, goalId, day)
+      add(bucket.routes[key] ??= zero(), counts)
+    }
+    const scheduleId = nonEmptyString(attribution?.scheduleId)
+      ?? (sessionId === undefined ? undefined : this.resolveActiveScope(sessionId, this.activeSchedules))
+    if (scheduleId !== undefined) {
+      const bucket = this.ensureScopedBucket(this.ledger.schedules, scheduleId, day)
+      add(bucket.routes[key] ??= zero(), counts)
+    }
     this.ledger.since ??= day
     this.scheduleSave()
     return {
@@ -585,7 +767,20 @@ export class LlmUsageLedger extends TypertRemoteService {
       ...finish(counts),
       ...sessionId === undefined ? {} : { sessionId },
       ...parentSessionId === undefined ? {} : { parentSessionId },
+      ...goalId === undefined ? {} : { goalId },
+      ...scheduleId === undefined ? {} : { scheduleId },
     }
+  }
+
+  private ensureScopedBucket(target: Record<string, ScopedBucket>, id: string, day: string): ScopedBucket {
+    let bucket = target[id]
+    if (bucket === undefined) {
+      bucket = { routes: {}, lastDay: day }
+      target[id] = bucket
+    } else if (day > bucket.lastDay) {
+      bucket.lastDay = day
+    }
+    return bucket
   }
 
   private ensureSessionBucket(sessionId: string, day: string, parentSessionId?: string): SessionBucket {
@@ -648,6 +843,16 @@ export class LlmUsageLedger extends TypertRemoteService {
     }
   }
 
+  /** Prune oldest goal or schedule buckets when a persisted map exceeds {@link MAX_SESSIONS}. */
+  private pruneScoped(record: Record<string, ScopedBucket>): Record<string, ScopedBucket> {
+    const entries = Object.entries(record)
+    if (entries.length <= MAX_SESSIONS) return record
+    const kept = entries
+      .sort((left, right) => right[1].lastDay.localeCompare(left[1].lastDay) || left[0].localeCompare(right[0]))
+      .slice(0, MAX_SESSIONS)
+    return Object.fromEntries(kept)
+  }
+
   /** Write the ledger atomically after the previous write, folding days past the kept window into the archive. */
   private save(): Promise<void> {
     const next = this.saving.then(async () => {
@@ -661,6 +866,8 @@ export class LlmUsageLedger extends TypertRemoteService {
         this.ledger.days = Object.fromEntries(Object.entries(this.ledger.days).filter(([day]) => !folded.has(day)))
       }
       this.pruneSessions()
+      this.ledger.goals = this.pruneScoped(this.ledger.goals)
+      this.ledger.schedules = this.pruneScoped(this.ledger.schedules)
       const temporary = `${this.file}.${String(process.pid)}.tmp`
       await mkdir(dirname(this.file), { recursive: true })
       await writeFile(temporary, `${JSON.stringify(this.ledger)}\n`, { mode: 0o600 })
@@ -678,6 +885,7 @@ export class LlmUsageLedger extends TypertRemoteService {
    * @param sessionId - the session id to summarize.
    * @returns direct counts (`own`), subagent-tree roll-up (`total`), per-model breakdown and child ids.
    */
+  @Remote('sessionUsage')
   async sessionUsage(sessionId: string): Promise<LlmSessionUsage> {
     await this.loaded
     const childrenByParent = new Map<string, string[]>()
@@ -726,6 +934,43 @@ export class LlmUsageLedger extends TypertRemoteService {
       children: directChildren,
       descendantCount: visited.size - 1,
     }
+  }
+
+  /** Summarize one persisted goal or schedule bucket into totals and sorted model rows. */
+  private summarizeScoped(bucket: ScopedBucket | undefined): { readonly total: LlmUsageCounts; readonly models: LlmUsageModelRow[] } {
+    const total = zero()
+    const byModel = new Map<string, Counts>()
+    if (bucket !== undefined) {
+      for (const [key, counts] of Object.entries(bucket.routes)) {
+        add(total, counts)
+        let modelCounts = byModel.get(key)
+        if (modelCounts === undefined) byModel.set(key, modelCounts = zero())
+        add(modelCounts, counts)
+      }
+    }
+    return { total: finish(total), models: buildModelRows(byModel) }
+  }
+
+  /**
+   * Token usage and USD cost attributed to one goal across its direct and subagent replies.
+   * @param goalId - the goal id to summarize.
+   * @returns summed counts and per-model breakdown.
+   */
+  @Remote('goalUsage')
+  async goalUsage(goalId: string): Promise<LlmGoalUsage> {
+    await this.loaded
+    return { goalId, ...this.summarizeScoped(this.ledger.goals[goalId]) }
+  }
+
+  /**
+   * Token usage and USD cost attributed to one scheduled task across its deliveries and subagent replies.
+   * @param scheduleId - the scheduled task id to summarize.
+   * @returns summed counts and per-model breakdown.
+   */
+  @Remote('scheduleUsage')
+  async scheduleUsage(scheduleId: string): Promise<LlmScheduleUsage> {
+    await this.loaded
+    return { scheduleId, ...this.summarizeScoped(this.ledger.schedules[scheduleId]) }
   }
 
   /**

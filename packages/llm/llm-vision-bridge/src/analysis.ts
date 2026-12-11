@@ -4,11 +4,19 @@
  * even when no vision route works, and a model reproducing an image (a 3D render, a web page) can measure its progress.
  * @module @hackdevcode/dsh-llm-vision-bridge/analysis
  */
+import { readFile } from 'node:fs/promises'
 import type sharp from 'sharp'
 import { createLazyRequire } from '@hackdevcode/dsh-lazy-require'
 
 /** Load Sharp on the first measurement. */
 const requireSharp = createLazyRequire<typeof sharp>('sharp', import.meta.url)
+
+/** Read file bytes before passing to Sharp so libvips never keeps a Windows file handle cached. */
+async function readImageBytes(input: Uint8Array | string): Promise<Uint8Array> {
+  if (typeof input !== 'string') return input
+  const buf = await readFile(input)
+  return new Uint8Array(buf.buffer, buf.byteOffset, buf.byteLength)
+}
 
 /** Names of the nine regions, row by row, as the OCR fallback names them. */
 export const REGION_NAMES = ['top-left', 'top', 'top-right', 'left', 'centre', 'right', 'bottom-left', 'bottom', 'bottom-right'] as const
@@ -105,7 +113,8 @@ async function pixels(
   input: Uint8Array | string, size: number, square: boolean,
 ): Promise<{ pixels: Pixels; width: number; height: number }> {
   const sharpen = requireSharp()
-  const image = sharpen(input, { failOn: 'none' })
+  const bytes = await readImageBytes(input)
+  const image = sharpen(bytes, { failOn: 'none' })
   const meta = await image.metadata()
   const { data, info } = await image
     .flatten({ background: '#ffffff' })
@@ -473,7 +482,8 @@ export async function cropRegion(
   input: Uint8Array | string, region: PixelRegion, longSide = 1280,
 ): Promise<{ data: Uint8Array; region: PixelRegion }> {
   const sharpen = requireSharp()
-  const meta = await sharpen(input, { failOn: 'none' }).metadata()
+  const bytes = await readImageBytes(input)
+  const meta = await sharpen(bytes, { failOn: 'none' }).metadata()
   const width = meta.autoOrient.width
   const height = meta.autoOrient.height
   const left = Math.max(0, Math.floor(region.x))
@@ -484,7 +494,7 @@ export async function cropRegion(
     throw new RangeError(`the region ${region.x},${region.y} ${region.width}x${region.height} is outside the ${width}x${height} image`)
   }
   const clipped = { x: left, y: top, width: right - left, height: bottom - top }
-  const data = await sharpen(input, { failOn: 'none' })
+  const data = await sharpen(bytes, { failOn: 'none' })
     .rotate()
     .extract({ left, top, width: clipped.width, height: clipped.height })
     .resize(longSide, longSide, { fit: 'inside', kernel: 'lanczos3' })
@@ -515,14 +525,15 @@ export async function differenceImage(
   reference: Uint8Array | string, candidate: Uint8Array | string, size: number = COMPARE_SIZE,
 ): Promise<DifferenceImage> {
   const sharpen = requireSharp()
-  const meta = await sharpen(reference, { failOn: 'none' }).metadata()
+  const [referenceBytes, candidateBytes] = await Promise.all([readImageBytes(reference), readImageBytes(candidate)])
+  const meta = await sharpen(referenceBytes, { failOn: 'none' }).metadata()
   const side = Math.min(COMPARE_SIZE_RANGE[1] * 2, Math.max(DIFF_MIN_SIDE, size))
   const scale = side / Math.max(meta.autoOrient.width, meta.autoOrient.height, 1)
   const width = Math.max(1, Math.round(meta.autoOrient.width * scale))
   const height = Math.max(1, Math.round(meta.autoOrient.height * scale))
-  const raw = async (input: Uint8Array | string): Promise<Buffer> => sharpen(input, { failOn: 'none' })
+  const raw = async (bytes: Uint8Array): Promise<Buffer> => sharpen(bytes, { failOn: 'none' })
     .rotate().flatten({ background: '#ffffff' }).resize(width, height, { fit: 'fill' }).removeAlpha().toColourspace('srgb').raw().toBuffer()
-  const [left, right] = await Promise.all([raw(reference), raw(candidate)])
+  const [left, right] = await Promise.all([raw(referenceBytes), raw(candidateBytes)])
   const out = Buffer.alloc(width * height * 3)
   let changed = 0
   for (let pixel = 0; pixel < width * height; pixel += 1) {

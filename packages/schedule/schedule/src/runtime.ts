@@ -18,6 +18,7 @@ import { TimeSource } from './time-source.ts'
 import { SessionPersistenceNotFoundError } from '@hackdevcode/dsh-session-persistence'
 import { RemoteError } from '@hackdevcode/dsh-typert-protocol'
 import type {} from '@hackdevcode/dsh-api-session-controller'
+import type {} from '@hackdevcode/dsh-permission-presets'
 import type {} from '@hackdevcode/dsh-session-title'
 import type {} from '@hackdevcode/dsh-workspace'
 import {
@@ -26,6 +27,7 @@ import {
 } from './domain.ts'
 import { formatScheduleLocalTime } from './domain.ts'
 import { appendDelivery } from './delivery-history.ts'
+import { scheduleBudgetOverrun } from './budget.ts'
 import type { ScheduleTask } from './storage.ts'
 import type { DeliveryRetentionBounds, ScheduleDeliveryReceipt, ScheduleId, ScheduleSessionCreateSpec } from './types.ts'
 
@@ -63,6 +65,8 @@ export interface ScheduleRuntimeLimits {
    * for the next drive request; otherwise its failure is stored and shown, retried, and finally dead-lettered.
    */
   readonly retry?: ScheduleRetryLimits
+  /** Permission preset applied to Sessions started or delivered to by this runtime, when configured. */
+  readonly unattendedPreset?: string
 }
 
 /** Capped exponential backoff for failed deliveries. */
@@ -174,7 +178,7 @@ export class ScheduleRuntime {
    * @returns Admission and task state after durable Session inbox acknowledgement, or undefined when deleted first.
    */
   async runNow(id: ScheduleId, signal?: AbortSignal): Promise<
-    { readonly task: ScheduleTask; readonly admitted: boolean } | undefined
+    { readonly task: ScheduleTask; readonly admitted: boolean; readonly budgetExceeded?: boolean } | undefined
   > {
     return this.deliverNow(id, undefined, signal)
   }
@@ -198,7 +202,7 @@ export class ScheduleRuntime {
   }
 
   private async deliverNow(id: ScheduleId, source: string | undefined, signal?: AbortSignal): Promise<
-    { readonly task: ScheduleTask; readonly admitted: boolean } | undefined
+    { readonly task: ScheduleTask; readonly admitted: boolean; readonly budgetExceeded?: boolean } | undefined
   > {
     return this.ctx.agents.withoutInitiator(() => this.transact(async () => {
       signal?.throwIfAborted()
@@ -219,6 +223,15 @@ export class ScheduleRuntime {
           throw new SourceError(`Automation task "${id}" cannot accept another delivery yet.`, 'SOURCE_TASK_BUSY')
         }
         return { task, admitted: false }
+      }
+      const overrun = await scheduleBudgetOverrun(this.ctx, task, Date.now())
+      if (overrun !== undefined) {
+        const stopped = this.stoppedOverBudget(task, overrun)
+        await this.commit(stopped)
+        if (source !== undefined) {
+          throw new SourceError(`Automation task "${id}" stopped: ${overrun.reason}`, 'SOURCE_TASK_INACTIVE')
+        }
+        return { task: stopped, admitted: false, budgetExceeded: true }
       }
       const target = await this.resolveTarget(task)
       if (this.stopping) throw new SourceError('The Schedule runtime is stopping.', 'SOURCE_CLOSED')
@@ -306,7 +319,14 @@ export class ScheduleRuntime {
     try {
       const candidates: ScheduleTask[] = []
       for (const member of group) {
-        if (this.nextAdmissionAt(member) > Date.now() || await this.recoverOutstandingExecution(member)) continue
+        if (this.nextAdmissionAt(member) > Date.now()) continue
+        const overrun = await scheduleBudgetOverrun(this.ctx, member, Date.now())
+        if (overrun !== undefined) {
+          this.ctx.logger.warn(`schedule: task "${member.record.id}" stopped (${overrun.code}): ${overrun.reason}`)
+          await this.commit(this.stoppedOverBudget(member, overrun))
+          continue
+        }
+        if (await this.recoverOutstandingExecution(member)) continue
         candidates.push(member)
       }
       // The check precedes target resolution, so a target made future by clock rollback creates no Session.
@@ -404,6 +424,7 @@ export class ScheduleRuntime {
     }
     const message = [...agent.inbox.nextTurn, ...agent.inbox.nextStep].find(candidate => candidate.id === receipt.messageId)
     if (message === undefined) return false
+    this.applyUnattendedPreset(agent)
     const held = this.tasks().filter(candidate => candidate.target.kind !== 'new'
       && candidate.lastDelivery?.messageId === receipt.messageId
       && candidate.lastDelivery.targetSessionId === receipt.targetSessionId).map(candidate => candidate.record.id)
@@ -470,6 +491,24 @@ export class ScheduleRuntime {
     void execution.then(finish, finish)
   }
 
+  /** Pause a task that reached its spending budget and record the limit it hit. */
+  private stoppedOverBudget(
+    task: ScheduleTask,
+    overrun: NonNullable<ScheduleTask['budgetExceeded']>,
+  ): ScheduleTask {
+    const { pendingDelivery: _pending, ...kept } = task
+    const nowMs = Date.parse(overrun.exceededAt)
+    return {
+      ...kept,
+      status: 'paused',
+      budgetExceeded: overrun,
+      updatedAt: new Date(Math.max(
+        nowMs,
+        task.updatedAt === undefined ? nowMs : Date.parse(task.updatedAt) + 1,
+      )).toISOString(),
+    }
+  }
+
   /** Apply one receipt to the target, involved Sessions, and history while keeping the scheduled occurrence. */
   private delivered(task: ScheduleTask, receipt: ScheduleDeliveryReceipt): ScheduleTask {
     return {
@@ -515,7 +554,9 @@ export class ScheduleRuntime {
       throw new RemoteError('schedule/target-archived', `Session ${reserved} is archived`, { sessionId: reserved })
     }
     if (target.kind === 'session') {
-      return { sessionId: target.sessionId, agent: await this.activate(target.sessionId) }
+      const agent = await this.activate(target.sessionId)
+      this.applyUnattendedPreset(agent)
+      return { sessionId: target.sessionId, agent }
     }
     let sessionId: SessionIdType
     let agent: Agent | undefined
@@ -530,9 +571,19 @@ export class ScheduleRuntime {
       agent = await this.reservedAgent(sessionId)
     }
     agent ??= await this.createAgent(sessionId, target.create)
+    this.applyUnattendedPreset(agent)
     await this.joinWorkspace(sessionId, target.create.cwd)
     this.nameSession(agent, task)
     return { sessionId, agent }
+  }
+
+  /** Apply the Host's unattended permission preset to a schedule-driven Session when configured. */
+  private applyUnattendedPreset(agent: Agent): void {
+    const preset = this.limits.unattendedPreset
+    if (preset === undefined) return
+    const presets = this.ctx.get('permissionPresets')
+    if (presets === undefined) return
+    presets.set(agent.session, preset)
   }
 
   /** Resolve the live Agent of a reserved Session; `undefined` means that no Session has its id yet. */

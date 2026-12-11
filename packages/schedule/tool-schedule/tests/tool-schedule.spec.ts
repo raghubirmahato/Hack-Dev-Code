@@ -43,7 +43,7 @@ const INTERNAL_ERROR = { code: 'internal_error', message: 'The schedule operatio
 const TWO_LINES = { code: 'invalid_rule', message: 'rrule must contain one DTSTART line followed by one RRULE line.' }
 const DELETE_ONLY = { code: 'invalid_selector', message: 'delete accepts only id, action, and expectedUpdatedAt.' }
 const UPDATE_FIELD = {
-  code: 'invalid_selector', message: 'update requires at least one of title, prompt, rrule, target, or active.',
+  code: 'invalid_selector', message: 'update requires at least one of title, prompt, rrule, target, active, or budget.',
 }
 
 const tests: Awaited<ReturnType<typeof harness>>[] = []

@@ -483,6 +483,24 @@ export interface Config {
 ```
 <!-- END GENERATED config-catalog:@hackdevcode/dsh-attachment-local -->
 
+<!-- BEGIN GENERATED config-catalog:@hackdevcode/dsh-audit-log -->
+<a id="hackdevcodedsh-audit-log"></a>
+
+## `@hackdevcode/dsh-audit-log`
+
+- `source`: [`packages/guard/audit-log/src/types.ts:103`](../packages/guard/audit-log/src/types.ts)
+
+```ts config-catalog
+/** Plugin configuration for `@hackdevcode/dsh-audit-log`. */
+export interface AuditLogConfig {
+  /** Explicit JSONL output path; defaults to `<DSH_HOME>/audit/audit.jsonl`. */
+  readonly filePath?: string
+  /** Test seam: overrides the Hack Dev Code home directory when `filePath` is omitted. */
+  readonly home?: string
+}
+```
+<!-- END GENERATED config-catalog:@hackdevcode/dsh-audit-log -->
+
 <!-- BEGIN GENERATED config-catalog:@hackdevcode/dsh-bash-local -->
 <a id="hackdevcodedsh-bash-local"></a>
 
@@ -1106,7 +1124,7 @@ export interface ToolResultPruneConfig {
 ## `@hackdevcode/dsh-computer-use-cua-driver-native`
 
 - `inject`: `computerUse` · `tools` · `systemPrompt`
-- `source`: [`packages/computer-use/computer-use-cua-driver-native/src/index.ts:29`](../packages/computer-use/computer-use-cua-driver-native/src/index.ts)
+- `source`: [`packages/computer-use/computer-use-cua-driver-native/src/index.ts:41`](../packages/computer-use/computer-use-cua-driver-native/src/index.ts)
 
 ```ts config-catalog
 /** Which part of the driver catalog the model sees. */
@@ -1249,7 +1267,7 @@ export type ConsentMode = 'allow' | 'elicit'
 
 - `inject`: `computerUse` · `tools` · `systemPrompt` · `subprocess` · `agents`
 - `refs`: [`CuaConfig`](../packages/computer-use/cua/src/index.ts)
-- `source`: [`packages/experimental/cua-windows/src/index.ts:32`](../packages/experimental/cua-windows/src/index.ts)
+- `source`: [`packages/experimental/cua-windows/src/index.ts:38`](../packages/experimental/cua-windows/src/index.ts)
 
 ```ts config-catalog
 /** Windows native waiting policy, alongside shared CUA resource limits. */
@@ -2051,6 +2069,28 @@ export interface Config {
 ```
 <!-- END GENERATED config-catalog:@hackdevcode/dsh-experimental-worktree -->
 
+<!-- BEGIN GENERATED config-catalog:@hackdevcode/dsh-feedback-miner -->
+<a id="hackdevcodedsh-feedback-miner"></a>
+
+## `@hackdevcode/dsh-feedback-miner`
+
+- `source`: [`packages/memory/feedback-miner/src/types.ts:7`](../packages/memory/feedback-miner/src/types.ts)
+
+```ts config-catalog
+/** Configuration for {@link FeedbackMinerService}. */
+export interface Config {
+  /** Path to the SQLite database file; defaults to `<DSH_HOME>/memory/feedback-miner.sqlite`. */
+  dbPath?: string
+  /** Test seam: overrides the Hack Dev Code home directory when `dbPath` is omitted. */
+  home?: string
+  /** Minimum matching recurring tool errors required to raise a proposal card (default 2). */
+  minErrorClusterSize?: number
+  /** Maximum evidence records retained on a single proposal card (default 20). */
+  maxEvidencePerProposal?: number
+}
+```
+<!-- END GENERATED config-catalog:@hackdevcode/dsh-feedback-miner -->
+
 <!-- BEGIN GENERATED config-catalog:@hackdevcode/dsh-file-reference-local -->
 <a id="hackdevcodedsh-file-reference-local"></a>
 
@@ -2214,7 +2254,7 @@ export interface Config {
 ## `@hackdevcode/dsh-goal-round-driver`
 
 - `inject`: `agents` · `goals` · `sessions`
-- `source`: [`packages/goal/goal-round-driver/src/index.ts:81`](../packages/goal/goal-round-driver/src/index.ts)
+- `source`: [`packages/goal/goal-round-driver/src/index.ts:94`](../packages/goal/goal-round-driver/src/index.ts)
 
 ```ts config-catalog
 /** Round driver options. */
@@ -2224,6 +2264,8 @@ export type Config = BootResumeConfig
 export interface BootResumeConfig {
   /** Resume `autoResume: 'on-boot'` goals after a Host restart. Defaults to true. */
   bootResume?: boolean
+  /** Permission preset applied to boot-resumed Sessions (for example `unattended-safe` in a daemon Host). */
+  unattendedPreset?: string
 }
 ```
 <!-- END GENERATED config-catalog:@hackdevcode/dsh-goal-round-driver -->
@@ -2580,6 +2622,34 @@ export interface Config {
 }
 ```
 <!-- END GENERATED config-catalog:@hackdevcode/dsh-linear -->
+
+<!-- BEGIN GENERATED config-catalog:@hackdevcode/dsh-llm -->
+<a id="hackdevcodedsh-llm"></a>
+
+## `@hackdevcode/dsh-llm`
+
+- `source`: [`packages/llm/llm/src/index.ts:377`](../packages/llm/llm/src/index.ts)
+
+```ts config-catalog
+/** Configuration for {@link LlmRuntime}. */
+export interface LlmRuntimeConfig {
+  /**
+   * Ordered failover routes tried when a request hits HTTP 429 (`RATE_LIMIT`) or a
+   * quota failure (`QUOTA`, `ACCOUNT_QUOTA`). Place a local Ollama route last when
+   * configured. Empty by default.
+   */
+  failover?: FailoverRoute[]
+}
+
+/** One provider and exact model route in an ordered failover chain. */
+export interface FailoverRoute {
+  /** Registered provider route id (for example `deepseek-api-key` or `ollama`). */
+  readonly provider: string
+  /** Exact model id served by {@link provider}. */
+  readonly model: string
+}
+```
+<!-- END GENERATED config-catalog:@hackdevcode/dsh-llm -->
 
 <!-- BEGIN GENERATED config-catalog:@hackdevcode/dsh-llm-deepseek-account -->
 <a id="hackdevcodedsh-llm-deepseek-account"></a>
@@ -3034,7 +3104,7 @@ export type Config = Readonly<Record<string, never>>
 ## `@hackdevcode/dsh-llm-usage-ledger`
 
 - `inject`: `llm`
-- `source`: [`packages/llm/llm-usage-ledger/src/types.ts:124`](../packages/llm/llm-usage-ledger/src/types.ts)
+- `source`: [`packages/llm/llm-usage-ledger/src/types.ts:152`](../packages/llm/llm-usage-ledger/src/types.ts)
 
 ```ts config-catalog
 /** Plugin configuration: optional USD pricing table plus test seams. */
@@ -3080,7 +3150,7 @@ export interface LlmModelPrice {
 
 - `inject`: `llm`
 - `refs`: `Volatile` (`@hackdevcode/cordis`)
-- `source`: [`packages/llm/llm-vision-bridge/src/index.ts:42`](../packages/llm/llm-vision-bridge/src/index.ts)
+- `source`: [`packages/llm/llm-vision-bridge/src/index.ts:44`](../packages/llm/llm-vision-bridge/src/index.ts)
 
 ```ts config-catalog
 /**
@@ -3302,7 +3372,7 @@ export interface McpOAuthConfig {
 
 - `inject`: `tools`
 - `refs`: `OAuthClientProvider` (`@modelcontextprotocol/client`) · `Volatile` (`@hackdevcode/cosmokit`)
-- `source`: [`packages/mcp/mcp-directory/src/index.ts:156`](../packages/mcp/mcp-directory/src/index.ts)
+- `source`: [`packages/mcp/mcp-directory/src/index.ts:157`](../packages/mcp/mcp-directory/src/index.ts)
 
 ```ts config-catalog
 /** Plugin config. */
@@ -3566,6 +3636,52 @@ export interface McpManagedServerEntry {
 }
 ```
 <!-- END GENERATED config-catalog:@hackdevcode/dsh-mcp-manager -->
+
+<!-- BEGIN GENERATED config-catalog:@hackdevcode/dsh-media-cache -->
+<a id="hackdevcodedsh-media-cache"></a>
+
+## `@hackdevcode/dsh-media-cache`
+
+- `source`: [`packages/media/media-cache/src/index.ts:26`](../packages/media/media-cache/src/index.ts)
+
+```ts config-catalog
+/** Configuration for {@link MediaCache}. */
+export interface Config {
+  /** Path to the SQLite database file; defaults to `<home>/cache/media-cache.sqlite`. */
+  dbPath?: string
+  /** Maximum cached entries retained before least-recently-used rows are pruned. */
+  maxEntries?: number
+}
+```
+<!-- END GENERATED config-catalog:@hackdevcode/dsh-media-cache -->
+
+<!-- BEGIN GENERATED config-catalog:@hackdevcode/dsh-memory-store -->
+<a id="hackdevcodedsh-memory-store"></a>
+
+## `@hackdevcode/dsh-memory-store`
+
+- `source`: [`packages/memory/memory-store/src/types.ts:10`](../packages/memory/memory-store/src/types.ts)
+
+```ts config-catalog
+/** Configuration for {@link MemoryStoreService}. */
+export interface Config {
+  /** Path to the SQLite database file; defaults to `<DSH_HOME>/memory/memory-store.sqlite`. */
+  dbPath?: string
+  /** Test seam: overrides the Hack Dev Code home directory when `dbPath` is omitted. */
+  home?: string
+  /** Enable optional cosine vector scoring blended with FTS5 (off by default). */
+  vectors?: boolean
+  /** Blending weight for vector cosine similarity when `vectors` is enabled (0 to 1, default 0.5). */
+  vectorWeight?: number
+  /** Maximum number of episodic facts included in a Session's fixed prompt digest (default 10). */
+  digestMaxEpisodes?: number
+  /** Maximum number of procedural playbooks included in a Session's fixed prompt digest (default 8). */
+  digestMaxPlaybooks?: number
+  /** Maximum character budget for a Session's fixed prompt digest (default 2400). */
+  digestMaxChars?: number
+}
+```
+<!-- END GENERATED config-catalog:@hackdevcode/dsh-memory-store -->
 
 <!-- BEGIN GENERATED config-catalog:@hackdevcode/dsh-message-feedback -->
 <a id="hackdevcodedsh-message-feedback"></a>
@@ -4103,7 +4219,7 @@ export interface LoopLimits {
 ## `@hackdevcode/dsh-risk-guard`
 
 - `inject`: `tools`
-- `source`: [`packages/guard/risk-guard/src/index.ts:26`](../packages/guard/risk-guard/src/index.ts)
+- `source`: [`packages/guard/risk-guard/src/index.ts:44`](../packages/guard/risk-guard/src/index.ts)
 
 ```ts config-catalog
 /** Risk guard options. */
@@ -4197,7 +4313,7 @@ export interface Config {
 ## `@hackdevcode/dsh-schedule`
 
 - `inject`: `agents` · `sessions` · `storageDomain` · `sessionPersistence`
-- `source`: [`packages/schedule/schedule/src/index.ts:88`](../packages/schedule/schedule/src/index.ts)
+- `source`: [`packages/schedule/schedule/src/index.ts:90`](../packages/schedule/schedule/src/index.ts)
 
 ```ts config-catalog
 /** Configuration for the Host Schedule domain. */
@@ -4231,6 +4347,11 @@ export interface Config {
     /** Longest wait between retries, in seconds; defaults to 3600. */
     maxDelaySeconds?: number
   }
+  /**
+   * Permission preset applied to Sessions started or delivered to by this Schedule service (for example
+   * `unattended-safe` in a daemon Host). Interactive Sessions created outside Schedule keep the Host default.
+   */
+  unattendedPreset?: string
 }
 ```
 <!-- END GENERATED config-catalog:@hackdevcode/dsh-schedule -->
@@ -4310,6 +4431,26 @@ export interface Config {
 }
 ```
 <!-- END GENERATED config-catalog:@hackdevcode/dsh-secret-redaction -->
+
+<!-- BEGIN GENERATED config-catalog:@hackdevcode/dsh-self-improve -->
+<a id="hackdevcodedsh-self-improve"></a>
+
+## `@hackdevcode/dsh-self-improve`
+
+- `source`: [`packages/memory/self-improve/src/types.ts:197`](../packages/memory/self-improve/src/types.ts)
+
+```ts config-catalog
+/** Configuration schema interface for `SelfImproveService`. */
+export interface SelfImproveConfig {
+  /** Repository or target directory root; defaults to `process.cwd()`. */
+  readonly repoRoot?: string
+  /** Prefix for review branches; defaults to `self-improve/`. */
+  readonly branchPrefix?: string
+  /** Parent directory for temporary worktrees; defaults to `os.tmpdir()`. */
+  readonly worktreeBaseDir?: string
+}
+```
+<!-- END GENERATED config-catalog:@hackdevcode/dsh-self-improve -->
 
 <!-- BEGIN GENERATED config-catalog:@hackdevcode/dsh-session-log-deepseek -->
 <a id="hackdevcodedsh-session-log-deepseek"></a>
@@ -5378,6 +5519,29 @@ export interface Config {
 ```
 <!-- END GENERATED config-catalog:@hackdevcode/dsh-text-to-speech-deepseek -->
 
+<!-- BEGIN GENERATED config-catalog:@hackdevcode/dsh-text-to-speech-kokoro -->
+<a id="hackdevcodedsh-text-to-speech-kokoro"></a>
+
+## `@hackdevcode/dsh-text-to-speech-kokoro`
+
+- `inject`: `textToSpeech`
+- `source`: [`packages/media/text-to-speech-kokoro/src/index.ts:63`](../packages/media/text-to-speech-kokoro/src/index.ts)
+
+```ts config-catalog
+/** Validated configuration for local Kokoro TTS. */
+export interface Config {
+  /** Provider id registered with `ctx.textToSpeech`. */
+  providerId: string
+  /** Directory caching the verified Kokoro model files; defaults to `<home>/text-to-speech/kokoro`. */
+  dataRoot?: string
+  /** CPU threads used by ONNX Runtime. */
+  threads: number
+  /** Speaking rate multiplier (0.5–2.0). */
+  speed: number
+}
+```
+<!-- END GENERATED config-catalog:@hackdevcode/dsh-text-to-speech-kokoro -->
+
 <!-- BEGIN GENERATED config-catalog:@hackdevcode/dsh-time-context -->
 <a id="hackdevcodedsh-time-context"></a>
 
@@ -5553,6 +5717,31 @@ export interface Config {
 }
 ```
 <!-- END GENERATED config-catalog:@hackdevcode/dsh-tool-ask-user -->
+
+<!-- BEGIN GENERATED config-catalog:@hackdevcode/dsh-tool-audio -->
+<a id="hackdevcodedsh-tool-audio"></a>
+
+## `@hackdevcode/dsh-tool-audio`
+
+- `inject`: `tools` · `fs` · `workingDirectory`
+- `source`: [`packages/media/tool-audio/src/index.ts:68`](../packages/media/tool-audio/src/index.ts)
+
+```ts config-catalog
+/** Configuration for `read_audio`. */
+export interface Config {
+  /** The `ffmpeg` executable on PATH or an absolute path. */
+  ffmpegPath: string
+  /** Maximum seconds one FFmpeg decode pass may run. */
+  timeoutSeconds: number
+  /** Maximum seconds per speech chunk passed to Whisper (1–29). */
+  chunkSeconds: number
+  /** Default ISO language code (`""` for auto-detect). */
+  language: string
+  /** Optional directory for cached ONNX models; defaults to `<home>/models/whisper-tiny`. */
+  modelDir?: string
+}
+```
+<!-- END GENERATED config-catalog:@hackdevcode/dsh-tool-audio -->
 
 <!-- BEGIN GENERATED config-catalog:@hackdevcode/dsh-tool-bash -->
 <a id="hackdevcodedsh-tool-bash"></a>
@@ -6139,7 +6328,7 @@ export interface Config {
 ## `@hackdevcode/dsh-tool-terminal`
 
 - `inject`: `terminals` · `tools` · `systemPrompt` · `workingDirectory`
-- `source`: [`packages/experimental/tool-terminal/src/index.ts:38`](../packages/experimental/tool-terminal/src/index.ts)
+- `source`: [`packages/experimental/tool-terminal/src/index.ts:69`](../packages/experimental/tool-terminal/src/index.ts)
 
 ```ts config-catalog
 /** Model-facing terminal tool configuration. */
@@ -6193,7 +6382,7 @@ export interface ReminderConfig {
 ## `@hackdevcode/dsh-tool-video`
 
 - `inject`: `tools` · `fs` · `workingDirectory`
-- `source`: [`packages/media/tool-video/src/index.ts:30`](../packages/media/tool-video/src/index.ts)
+- `source`: [`packages/media/tool-video/src/index.ts:44`](../packages/media/tool-video/src/index.ts)
 
 ```ts config-catalog
 /** FFmpeg location and the frame budget. */
@@ -6564,6 +6753,23 @@ export interface Config {
 ```
 <!-- END GENERATED config-catalog:@hackdevcode/dsh-webhook-github -->
 
+<!-- BEGIN GENERATED config-catalog:@hackdevcode/dsh-website-playbooks -->
+<a id="hackdevcodedsh-website-playbooks"></a>
+
+## `@hackdevcode/dsh-website-playbooks`
+
+- `inject`: `memoryStore` · `feedbackMiner` · `selfImprove`
+- `source`: [`packages/memory/website-playbooks/src/types.ts:8`](../packages/memory/website-playbooks/src/types.ts)
+
+```ts config-catalog
+/** Configuration for {@link WebsitePlaybooksService}. */
+export interface Config {
+  /** Default tool name recorded on website failure signals when omitted by callers. */
+  defaultToolName?: string
+}
+```
+<!-- END GENERATED config-catalog:@hackdevcode/dsh-website-playbooks -->
+
 <!-- BEGIN GENERATED config-catalog:@hackdevcode/dsh-workflow-ptc -->
 <a id="hackdevcodedsh-workflow-ptc"></a>
 
@@ -6760,7 +6966,6 @@ These load from a `cordis.yml` entry with no `config:` block; they declare no co
 | `@hackdevcode/dsh-host-directory-picker-auto` | `webServer` · `connection` · `loader` | [`packages/host/directory-picker-auto/src/index.ts`](../packages/host/directory-picker-auto/src/index.ts) |
 | `@hackdevcode/dsh-host-directory-picker-native` | — | [`packages/host/directory-picker-native/src/index.ts`](../packages/host/directory-picker-native/src/index.ts) |
 | `@hackdevcode/dsh-host-plugin-inventory` | `loader` | [`packages/host/plugin-inventory/src/index.ts`](../packages/host/plugin-inventory/src/index.ts) |
-| `@hackdevcode/dsh-llm` | — | [`packages/llm/llm/src/index.ts`](../packages/llm/llm/src/index.ts) |
 | `@hackdevcode/dsh-lsp` | — | [`packages/lsp/lsp/src/index.ts`](../packages/lsp/lsp/src/index.ts) |
 | `@hackdevcode/dsh-mcp-account` | `mcpManager` · `connectorAccounts` | [`packages/mcp/mcp-account/src/index.ts`](../packages/mcp/mcp-account/src/index.ts) |
 | `@hackdevcode/dsh-mcp-resources` | `tools` | [`packages/mcp/mcp-resources/src/index.ts`](../packages/mcp/mcp-resources/src/index.ts) |
@@ -6871,6 +7076,7 @@ Imported as libraries by other packages; a `cordis.yml` cannot load them.
 | `@hackdevcode/dsh-plugin-detail` | — | [`packages/util/plugin-detail/src/index.ts`](../packages/util/plugin-detail/src/index.ts) |
 | `@hackdevcode/dsh-plugin-market-index` | — | [`packages/util/plugin-market-index/src/index.ts`](../packages/util/plugin-market-index/src/index.ts) |
 | `@hackdevcode/dsh-read-aloud-bundle` | — | [`packages/experimental/read-aloud-bundle/src/index.ts`](../packages/experimental/read-aloud-bundle/src/index.ts) |
+| `@hackdevcode/dsh-remote-approvals` | — | [`packages/remote/remote-approvals/src/index.ts`](../packages/remote/remote-approvals/src/index.ts) |
 | `@hackdevcode/dsh-remote-mock` | — | [`packages/test-support/remote-mock/src/index.ts`](../packages/test-support/remote-mock/src/index.ts) |
 | `@hackdevcode/dsh-sandbox-windows-acl` | — | [`packages/sandbox/sandbox-windows-acl/src/index.ts`](../packages/sandbox/sandbox-windows-acl/src/index.ts) |
 | `@hackdevcode/dsh-scope` | — | [`packages/core/scope/src/index.ts`](../packages/core/scope/src/index.ts) |

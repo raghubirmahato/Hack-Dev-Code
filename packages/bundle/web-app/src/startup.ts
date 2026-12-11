@@ -41,6 +41,8 @@ export interface WebStartupValues {
   tls?: TlsConfig
   /** `--url-file`, absent when not given: where to write the sign-in URL lines once the server is ready. */
   urlFile?: string
+  /** `--unattended-preset`, absent when not given: permission preset for schedule-started and boot-resumed Sessions. */
+  unattendedPreset?: string
 }
 
 /** The web flag family, as commander parsed it. */
@@ -53,6 +55,7 @@ interface WebOptions {
   tlsCert?: string
   tlsKey?: string
   urlFile?: string
+  unattendedPreset?: string
 }
 
 /**
@@ -72,6 +75,7 @@ function webCommand(): Command {
     .option('--tls-cert <file>', 'PEM server certificate chain; requires --tls-key')
     .option('--tls-key <file>', 'unencrypted PEM private key; requires --tls-cert')
     .option('--url-file <file>', 'write the sign-in URL lines to this file, readable only by you, once the server is ready')
+    .option('--unattended-preset <preset>', 'permission preset applied to schedule-started and boot-resumed Sessions')
     .addHelpText('after', `
 Examples:
   hackdev --profile web                          serve on the composed host and port
@@ -115,6 +119,9 @@ export function apply(ctx: Context): void {
         program.error(`error: ${(error as Error).message}`)
       }
     }
+    if (options.unattendedPreset !== undefined && options.unattendedPreset.trim() === '') {
+      program.error('error: --unattended-preset requires a non-empty preset name')
+    }
     ctx.provide(WEB_STARTUP_SERVICE, {
       openBrowser: options.open,
       ...options.host !== undefined && { host: options.host },
@@ -122,6 +129,7 @@ export function apply(ctx: Context): void {
       ...options.publicUrl !== undefined && { publicUrl: options.publicUrl },
       ...tls !== undefined && { tls },
       ...options.urlFile !== undefined && { urlFile: options.urlFile },
+      ...options.unattendedPreset !== undefined && { unattendedPreset: options.unattendedPreset.trim() },
       trustedHosts: options.trustedHost ?? [],
     } satisfies WebStartupValues)
   })

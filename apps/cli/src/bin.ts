@@ -65,6 +65,11 @@ export async function runCli(options: RunCliOptions = {}): Promise<void> {
       process.exitCode = await runDaemon(invocation)
       break
     }
+    case 'audit': {
+      const { runAudit } = await import('./audit.ts')
+      process.exitCode = await runAudit(invocation)
+      break
+    }
     case 'dump-config': {
       const { runDumpConfig } = await import('./dump-config.ts')
       runDumpConfig(

@@ -83,6 +83,20 @@ export const scheduleTaskSchema = z.object({
     retryAt: instantSchema.exactOptional(),
     deadLetter: z.literal(true).exactOptional(),
   }).strict().optional(),
+  budget: z.object({
+    tokens: z.number().positive().exactOptional(),
+    usd: z.number().positive().exactOptional(),
+    minutes: z.number().positive().exactOptional(),
+  }).strict().refine(
+    value => value.tokens !== undefined || value.usd !== undefined || value.minutes !== undefined,
+    { message: 'Schedule budget must include at least one positive limit' },
+  ).optional(),
+  budgetExceeded: z.object({
+    code: z.literal('budget-exceeded'),
+    limit: z.enum(['tokens', 'usd', 'minutes']),
+    reason: z.string(),
+    exceededAt: instantSchema,
+  }).strict().optional(),
 }).strict().transform(({ sessionId, target: savedTarget, lastDelivery, deliveryHistory, ...task }, context) => {
   const binding = savedTarget === undefined && sessionId !== undefined ? sessionIdSchema.safeParse(sessionId) : undefined
   if (binding?.success === false) {

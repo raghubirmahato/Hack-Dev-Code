@@ -1,0 +1,726 @@
+import { mkdtemp, readFile, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { Context } from '@hackdevcode/cordis'
+import { brandString } from '@hackdevcode/dsh-brand'
+import type { ToolCallId } from '@hackdevcode/dsh-llm'
+import SessionStore from '@hackdevcode/dsh-session'
+import type { Session } from '@hackdevcode/dsh-session'
+import SessionProjectionRegistry from '@hackdevcode/dsh-session-projection'
+import SystemPrompt from '@hackdevcode/dsh-system-prompt'
+import ToolRuntime from '@hackdevcode/dsh-tools'
+import type { ToolExecutionResult } from '@hackdevcode/dsh-tools'
+import * as NativeToolRegistryPlugin from '@hackdevcode/dsh-tool-registry-native'
+import type { Agent } from '@hackdevcode/dsh-agent'
+import MemoryStoreService, {
+  buildFts5Query,
+  formatMemoryDigest,
+  MEMORY_DIGEST_SECTION,
+  MemoryStoreError,
+  normalizedCosineSimilarity,
+} from '../src/index.ts'
+import type { Config } from '../src/index.ts'
+
+const tempDirs: string[] = []
+
+async function makeTempDbPath(filename = 'memory-store.sqlite'): Promise<string> {
+  const dir = await mkdtemp(join(tmpdir(), 'dsh-memory-store-'))
+  tempDirs.push(dir)
+  return join(dir, filename)
+}
+
+async function createRuntimeHost(dbPath: string, extraConfig: Config = {}): Promise<Context> {
+  const ctx = new Context()
+  await ctx.plugin(SessionProjectionRegistry)
+  await ctx.plugin(SessionStore)
+  await ctx.plugin(SystemPrompt)
+  await ctx.plugin(ToolRuntime)
+  await ctx.plugin(NativeToolRegistryPlugin)
+  await ctx.plugin(MemoryStoreService, { dbPath, ...extraConfig })
+  return ctx
+}
+
+function stubAgent(session: Session): Agent {
+  const holder: object = { session }
+  return holder as Agent
+}
+
+async function executeToolCall(
+  ctx: Context,
+  callId: string,
+  name: string,
+  args: Record<string, unknown>,
+  agent?: Agent,
+): Promise<ToolExecutionResult> {
+  const batch = await ctx.tools.execute({
+    calls: [{
+      type: 'tool-call',
+      id: brandString<ToolCallId>(callId),
+      name,
+      arguments: JSON.stringify(args),
+    }],
+    signal: new AbortController().signal,
+    ...agent === undefined ? {} : { agent },
+  })
+  const first = batch.results[0]
+  if (first === undefined) throw new Error(`Missing tool execution result for ${name}`)
+  return first.result
+}
+
+afterEach(async () => {
+  while (tempDirs.length > 0) {
+    const dir = tempDirs.pop()
+    if (dir !== undefined) await rm(dir, { recursive: true, force: true })
+  }
+})
+
+describe('MemoryStoreService', () => {
+  it('stores a fact via memory_store in Session A and recalls it via memory_recall (FTS5) in Session B', async () => {
+    const dbPath = await makeTempDbPath()
+    const ctx = await createRuntimeHost(dbPath)
+    try {
+      const sessionA = ctx.sessions.create()
+      const sessionB = ctx.sessions.create()
+      const agentA = stubAgent(sessionA)
+      const agentB = stubAgent(sessionB)
+
+      const storeResult = await executeToolCall(
+        ctx,
+        'call-store-a',
+        'memory_store',
+        {
+          kind: 'episode',
+          content: 'Staging deploys must target port 8443 with TLS enabled.',
+          tags: ['deploy', 'staging'],
+          importance: 0.9,
+        },
+        agentA,
+      )
+
+      expect(storeResult.isError).toBe(false)
+      if (storeResult.isError) throw new Error('expected successful memory_store')
+      if (typeof storeResult.value !== 'object' || storeResult.value === null || Array.isArray(storeResult.value)) {
+        throw new Error('expected JSON object from memory_store')
+      }
+      expect(storeResult.value['kind']).toBe('episode')
+      const storedId = storeResult.value['id']
+      expect(typeof storedId).toBe('string')
+      if (typeof storedId !== 'string') throw new Error('expected string episode id')
+      expect(storedId.length).toBeGreaterThan(0)
+
+      const recallResult = await executeToolCall(
+        ctx,
+        'call-recall-b',
+        'memory_recall',
+        {
+          query: 'staging port 8443',
+          kind: 'episode',
+        },
+        agentB,
+      )
+
+      expect(recallResult.isError).toBe(false)
+      if (recallResult.isError) throw new Error('expected successful memory_recall')
+      if (typeof recallResult.value !== 'object' || recallResult.value === null || Array.isArray(recallResult.value)) {
+        throw new Error('expected JSON object from memory_recall')
+      }
+      const episodes = recallResult.value['episodes']
+      const playbooks = recallResult.value['playbooks']
+      if (!Array.isArray(episodes) || !Array.isArray(playbooks)) {
+        throw new Error('expected episodes and playbooks arrays')
+      }
+      expect(episodes).toHaveLength(1)
+      const hit = episodes[0]
+      if (typeof hit !== 'object' || hit === null || Array.isArray(hit)) {
+        throw new Error('expected recalled episode object')
+      }
+      expect(hit['id']).toBe(storedId)
+      expect(hit['content']).toContain('port 8443')
+      expect(hit['tags']).toEqual(['deploy', 'staging'])
+      expect(typeof hit['score']).toBe('number')
+      expect(Number(hit['score'])).toBeGreaterThan(0)
+      expect(playbooks).toEqual([])
+    } finally {
+      await ctx.fiber.dispose()
+    }
+  })
+
+  it('keeps Session B fixed digest stable across mid-session writes while Session C sees new facts', async () => {
+    const dbPath = await makeTempDbPath()
+    const ctx = await createRuntimeHost(dbPath)
+    try {
+      const sessionA = ctx.sessions.create()
+      const sessionB = ctx.sessions.create()
+      const sessionC = ctx.sessions.create()
+
+      await ctx.memoryStore.storeEpisode({
+        content: 'Repository uses pnpm workspaces and Node 24.',
+        tags: ['tooling'],
+        sessionId: sessionA.id,
+        importance: 0.85,
+      })
+
+      // Turn 1 of Session B assembles the prompt and commits system updates.
+      const assemblyB1 = await ctx.systemPrompt.assemble({ session: sessionB })
+      const digestSectionB1 = assemblyB1.sections.find(section => section.name === MEMORY_DIGEST_SECTION)
+      expect(digestSectionB1).toBeDefined()
+      if (digestSectionB1 === undefined) throw new Error('expected digest section in Session B turn 1')
+      expect(digestSectionB1.text).toContain('pnpm workspaces and Node 24')
+      expect(digestSectionB1.interpolate).toBe(false)
+
+      const updatesB1 = assemblyB1.systemUpdates(false)
+      expect(updatesB1.length).toBeGreaterThan(0)
+      for (const update of updatesB1) {
+        sessionB.append('system/message', { turn: 1, step: 1, message: update.message }, update.intent)
+      }
+
+      // Mid-Session B: store a brand new fact (including template-like braces to verify interpolate: false).
+      await ctx.memoryStore.storeEpisode({
+        content: 'Release branch hotfix tag format is {{release_tag}}.',
+        tags: ['release'],
+        sessionId: sessionB.id,
+        importance: 0.95,
+      })
+
+      // Turn 2 of Session B: digest MUST stay byte-identical and produce zero system prompt updates.
+      const assemblyB2 = await ctx.systemPrompt.assemble({ session: sessionB })
+      const digestSectionB2 = assemblyB2.sections.find(section => section.name === MEMORY_DIGEST_SECTION)
+      expect(digestSectionB2).toBeDefined()
+      if (digestSectionB2 === undefined) throw new Error('expected digest section in Session B turn 2')
+      expect(digestSectionB2.text).toBe(digestSectionB1.text)
+      expect(digestSectionB2.text).not.toContain('hotfix tag format')
+      expect(assemblyB2.systemUpdates(false)).toEqual([])
+
+      // Session C starts fresh and sees BOTH facts in its initial digest.
+      const assemblyC = await ctx.systemPrompt.assemble({ session: sessionC })
+      const digestSectionC = assemblyC.sections.find(section => section.name === MEMORY_DIGEST_SECTION)
+      expect(digestSectionC).toBeDefined()
+      if (digestSectionC === undefined) throw new Error('expected digest section in Session C')
+      expect(digestSectionC.text).toContain('pnpm workspaces and Node 24')
+      expect(digestSectionC.text).toContain('{{release_tag}}')
+    } finally {
+      await ctx.fiber.dispose()
+    }
+  })
+
+  it('persists procedural playbooks and outcome counts across SQLite restarts', async () => {
+    const dbPath = await makeTempDbPath()
+
+    const ctx1 = await createRuntimeHost(dbPath)
+    try {
+      const created = await ctx1.memoryStore.upsertPlaybook({
+        name: 'clean-windows-temp',
+        domain: 'testing',
+        trigger: 'When Vitest fails with EPERM on Windows temp paths',
+        steps: ['Set TEMP and TMP to a user-owned directory', 'Re-run targeted vitest suite'],
+      })
+      expect(created.successCount).toBe(0)
+      expect(created.failureCount).toBe(0)
+
+      await ctx1.memoryStore.recordPlaybookOutcome('clean-windows-temp', true)
+      await ctx1.memoryStore.recordPlaybookOutcome('clean-windows-temp', true)
+      const afterFail = await ctx1.memoryStore.recordPlaybookOutcome('clean-windows-temp', false)
+      expect(afterFail.successCount).toBe(2)
+      expect(afterFail.failureCount).toBe(1)
+      expect(afterFail.lastUsedAt).toBeTypeOf('number')
+
+      // Updating playbook content must preserve historical outcome counts.
+      const updated = await ctx1.memoryStore.upsertPlaybook({
+        name: 'clean-windows-temp',
+        domain: 'testing',
+        trigger: 'When Vitest fails with EPERM on Windows temp directories',
+        steps: ['Create user-writable temp folder', 'Export TEMP and TMP', 'Re-run vitest'],
+      })
+      expect(updated.successCount).toBe(2)
+      expect(updated.failureCount).toBe(1)
+    } finally {
+      await ctx1.fiber.dispose()
+    }
+
+    // Re-open the same SQLite database in a fresh Cordis host.
+    const ctx2 = await createRuntimeHost(dbPath)
+    try {
+      const reloaded = await ctx2.memoryStore.getPlaybook('clean-windows-temp')
+      expect(reloaded).toBeDefined()
+      if (reloaded === undefined) throw new Error('expected persisted playbook')
+      expect(reloaded.successCount).toBe(2)
+      expect(reloaded.failureCount).toBe(1)
+      expect(reloaded.steps).toHaveLength(3)
+
+      // Increment outcome via the model-facing memory_store tool.
+      const outcomeRes = await executeToolCall(
+        ctx2,
+        'call-outcome-1',
+        'memory_store',
+        { kind: 'outcome', name: 'clean-windows-temp', succeeded: true },
+      )
+      expect(outcomeRes.isError).toBe(false)
+      if (!outcomeRes.isError) {
+        expect((outcomeRes.value as { successCount: number }).successCount).toBe(3)
+      }
+
+      const listed = await ctx2.memoryStore.listPlaybooks({ domain: 'testing', query: 'Vitest EPERM' })
+      expect(listed).toHaveLength(1)
+      expect(listed[0]?.successCount).toBe(3)
+    } finally {
+      await ctx2.fiber.dispose()
+    }
+  })
+
+  it('keeps vector mode off by default and blends cosine similarity when enabled with an embedder', async () => {
+    const dbPathDefault = await makeTempDbPath('default-vec.sqlite')
+    const ctxDefault = await createRuntimeHost(dbPathDefault)
+    try {
+      expect(ctxDefault.memoryStore.vectorsEnabled).toBe(false)
+      const spyEmbedder = vi.fn(() => [1, 0, 0])
+      ctxDefault.memoryStore.setEmbedder(spyEmbedder)
+
+      await ctxDefault.memoryStore.storeEpisode({
+        content: 'Database migrations run before server boot.',
+        tags: ['db'],
+      })
+      const hits = await ctxDefault.memoryStore.recallEpisodes('database migrations')
+      expect(spyEmbedder).not.toHaveBeenCalled()
+      expect(hits).toHaveLength(1)
+      expect(hits[0]?.vectorScore).toBeUndefined()
+    } finally {
+      await ctxDefault.fiber.dispose()
+    }
+
+    const dbPathVec = await makeTempDbPath('enabled-vec.sqlite')
+    const ctxVec = await createRuntimeHost(dbPathVec, { vectors: true, vectorWeight: 0.7 })
+    try {
+      expect(ctxVec.memoryStore.vectorsEnabled).toBe(true)
+      const embedder = vi.fn((text: string): number[] => {
+        const lower = text.toLowerCase()
+        if (lower.includes('canine') || lower.includes('dog')) return [1, 0, 0]
+        if (lower.includes('feline') || lower.includes('cat')) return [0, 1, 0]
+        return [0, 0, 1]
+      })
+      ctxVec.memoryStore.setEmbedder(embedder)
+
+      await ctxVec.memoryStore.storeEpisode({
+        content: 'The office canine loves peanut butter treats.',
+        tags: ['pets'],
+      })
+      await ctxVec.memoryStore.storeEpisode({
+        content: 'The office feline naps on the warm router.',
+        tags: ['pets'],
+      })
+
+      // Query has zero lexical overlap with "canine", so vector recall must surface it first.
+      const hits = await ctxVec.memoryStore.recallEpisodes('dog')
+      expect(embedder).toHaveBeenCalled()
+      expect(hits.length).toBeGreaterThanOrEqual(2)
+      expect(hits[0]?.memory.content).toContain('canine')
+      expect(hits[0]?.vectorScore).toBeCloseTo(1, 5)
+      expect(hits[0]?.score ?? 0).toBeGreaterThan(hits[1]?.score ?? 1)
+    } finally {
+      await ctxVec.fiber.dispose()
+    }
+  })
+
+  it('handles FTS5 punctuation safely, compacts low-importance rows, and emits typed errors', async () => {
+    const dbPath = await makeTempDbPath()
+    const ctx = await createRuntimeHost(dbPath)
+    try {
+      const ep1 = await ctx.memoryStore.storeEpisode({ content: 'Keep high-priority SLA: 99.95%', importance: 0.9 })
+      const ep2 = await ctx.memoryStore.storeEpisode({ content: 'Temporary scratch note "foo-bar/baz"', importance: 0.1 })
+      await ctx.memoryStore.storeEpisode({ content: 'Another low-priority note', importance: 0.2 })
+
+      // Punctuation / FTS5 operators in query must not throw syntax errors.
+      const hits = await ctx.memoryStore.recallEpisodes('"foo-bar/baz": (test*) ^ 99.95%')
+      expect(hits.length).toBeGreaterThanOrEqual(1)
+
+      const compacted = await ctx.memoryStore.compactEpisodes({ maxEntries: 1 })
+      expect(compacted.deletedCount).toBe(2)
+      expect(compacted.remainingCount).toBe(1)
+
+      // Highest importance entry survives compaction; deleted entry is gone from FTS5 too.
+      const remaining = await ctx.memoryStore.recallEpisodes('SLA')
+      expect(remaining.map(h => h.memory.id)).toEqual([ep1.id])
+      const gone = await ctx.memoryStore.recallEpisodes('scratch')
+      expect(gone).toEqual([])
+      expect(await ctx.memoryStore.deleteEpisode(ep2.id)).toBe(false)
+
+      // Missing playbook throws typed MemoryStoreError with MEMORY_NOT_FOUND.
+      await expect(ctx.memoryStore.recordPlaybookOutcome('nonexistent', true))
+        .rejects.toMatchObject({ name: 'MemoryStoreError', code: 'MEMORY_NOT_FOUND' })
+      try {
+        await ctx.memoryStore.storeEpisode({ content: '   ' })
+        expect.unreachable('should reject blank content')
+      } catch (error) {
+        expect(error).toBeInstanceOf(MemoryStoreError)
+        expect((error as MemoryStoreError).code).toBe('MEMORY_INVALID_ARGUMENT')
+      }
+
+      // Invalid tool args fail with ToolArgsError (INVALID_ARGS).
+      const badTool = await executeToolCall(
+        ctx,
+        'call-bad-args',
+        'memory_store',
+        { kind: 'episode' },
+      )
+      expect(badTool.isError).toBe(true)
+      if (badTool.isError) {
+        const info = badTool.error.info as { readonly name?: string; readonly code?: string } | undefined
+        expect(info?.name).toBe('ToolArgsError')
+        expect(info?.code).toBe('INVALID_ARGS')
+      }
+    } finally {
+      await ctx.fiber.dispose()
+    }
+  })
+
+  it('uses lazy node:sqlite import with zero top-level runtime import and handles FTS5 edge-case queries', async () => {
+    // Verify no top-level runtime import of node:sqlite in src/index.ts.
+    const indexSource = await readFile(join(import.meta.dirname, '..', 'src', 'index.ts'), 'utf8')
+    expect(indexSource).not.toMatch(/^\s*import\s+(?!type\b)[^;\n]*['"]node:sqlite['"]/mu)
+    expect(indexSource).toMatch(/await\s+import\(['"]node:sqlite['"]\)/u)
+
+    const dbPath = await makeTempDbPath()
+    const ctx = await createRuntimeHost(dbPath)
+    try {
+      await ctx.memoryStore.storeEpisode({
+        content: 'Caf\u00e9 deployment guide AND NOT OR NEAR (v2): alpha-beta* "quoted"',
+        tags: ['unicode', 'ops'],
+        importance: 0.8,
+      })
+      await ctx.memoryStore.storeEpisode({
+        content: 'Cjk note \u6d4b\u8bd5\u8bb0\u5fc6 for regional failover',
+        tags: ['failover'],
+        importance: 0.7,
+      })
+
+      // Special characters, FTS5 boolean keywords, empty/whitespace, punctuation-only, unicode NFD, and huge queries.
+      const specialQueries = [
+        'AND OR NOT NEAR',
+        '"unterminated quote',
+        'col:value (a) -b *c ^d',
+        '',
+        '   \t\n  ',
+        '--- *** ::: () ""',
+        'cafe\u0301 deployment',
+        '\u6d4b\u8bd5\u8bb0\u5fc6',
+        Array.from({ length: 150 }, (_, i) => `token${i}`).join(' '),
+      ]
+      for (const query of specialQueries) {
+        const hits = await ctx.memoryStore.recallEpisodes(query)
+        expect(Array.isArray(hits)).toBe(true)
+      }
+
+      // NFD "cafe\u0301" normalizes to NFC and matches stored NFC "caf\u00e9".
+      const nfdHits = await ctx.memoryStore.recallEpisodes('caf\u0065\u0301')
+      expect(nfdHits).toHaveLength(1)
+      expect(nfdHits[0]?.memory.content).toContain('Caf\u00e9')
+
+      // Excessively long queries are bounded in buildFts5Query to protect FTS5 expression depth.
+      const hugeFts = buildFts5Query(Array.from({ length: 120 }, (_, i) => `term${i}`).join(' '))
+      expect(hugeFts).toBeDefined()
+      expect((hugeFts ?? '').split(' OR ').length).toBeLessThanOrEqual(64)
+    } finally {
+      await ctx.fiber.dispose()
+    }
+  })
+
+  it('keeps FTS5 triggers synchronized across episode update, delete, and compaction', async () => {
+    const dbPath = await makeTempDbPath()
+    const ctx = await createRuntimeHost(dbPath)
+    try {
+      const created = await ctx.memoryStore.storeEpisode({
+        id: 'ep-sync-1',
+        content: 'Legacy alpha token must be rotated',
+        tags: ['legacy'],
+        importance: 0.6,
+      })
+      expect((await ctx.memoryStore.recallEpisodes('legacy alpha')).map(h => h.memory.id)).toEqual([created.id])
+
+      // Upsert with same id replaces content and tags; FTS5 trigger must remove old terms and index new terms.
+      await ctx.memoryStore.storeEpisode({
+        id: 'ep-sync-1',
+        content: 'Modern omega credential rotation policy',
+        tags: ['modern'],
+        importance: 0.9,
+      })
+      expect(await ctx.memoryStore.recallEpisodes('legacy alpha')).toEqual([])
+      expect((await ctx.memoryStore.recallEpisodes('modern omega')).map(h => h.memory.id)).toEqual([created.id])
+
+      // Delete removes from both base table and FTS5.
+      expect(await ctx.memoryStore.deleteEpisode(created.id)).toBe(true)
+      expect(await ctx.memoryStore.recallEpisodes('modern omega')).toEqual([])
+
+      // Scoped compaction removes only matching scope and syncs FTS5.
+      await ctx.memoryStore.storeEpisode({ content: 'Scope A low note zebra', scope: 'scope-a', importance: 0.1 })
+      await ctx.memoryStore.storeEpisode({ content: 'Scope A high note lion', scope: 'scope-a', importance: 0.9 })
+      await ctx.memoryStore.storeEpisode({ content: 'Scope B low note giraffe', scope: 'scope-b', importance: 0.1 })
+      const compactRes = await ctx.memoryStore.compactEpisodes({ maxEntries: 1, scope: 'scope-a' })
+      expect(compactRes).toEqual({ deletedCount: 1, remainingCount: 1 })
+      expect(await ctx.memoryStore.recallEpisodes('zebra')).toEqual([])
+      expect(await ctx.memoryStore.recallEpisodes('lion')).toHaveLength(1)
+      expect(await ctx.memoryStore.recallEpisodes('giraffe')).toHaveLength(1)
+    } finally {
+      await ctx.fiber.dispose()
+    }
+  })
+
+  it('handles vector cosine edge cases (zero magnitude, NaN/Infinity, overflow, dimension mismatch)', async () => {
+    expect(normalizedCosineSimilarity([0, 0, 0], [1, 0, 0])).toBeUndefined()
+    expect(normalizedCosineSimilarity([1, 0], [1, 0, 0])).toBeUndefined()
+    expect(normalizedCosineSimilarity([], [])).toBeUndefined()
+    expect(normalizedCosineSimilarity([Number.NaN, 1], [1, 0])).toBeUndefined()
+    expect(normalizedCosineSimilarity([Number.POSITIVE_INFINITY, 0], [1, 0])).toBeUndefined()
+    expect(normalizedCosineSimilarity([1e200, 1e200], [1e200, 1e200])).toBeUndefined()
+    expect(normalizedCosineSimilarity([1, 0], [1, 0])).toBeCloseTo(1, 6)
+    expect(normalizedCosineSimilarity([1, 0], [-1, 0])).toBeCloseTo(0, 6)
+
+    const dbPath = await makeTempDbPath()
+    const ctx = await createRuntimeHost(dbPath, { vectors: true })
+    try {
+      // Zero-magnitude and mismatched-dimension stored vectors must never break recall or produce NaN.
+      await ctx.memoryStore.storeEpisode({ content: 'Zero vector episode', embedding: [0, 0, 0] })
+      await ctx.memoryStore.storeEpisode({ content: 'Wrong dim episode', embedding: [1, 0] })
+      await ctx.memoryStore.storeEpisode({ content: 'Valid vector episode', embedding: [1, 0, 0] })
+
+      const hits = await ctx.memoryStore.recallEpisodes('episode', { embedding: [1, 0, 0] })
+      expect(hits).toHaveLength(3)
+      for (const hit of hits) {
+        expect(Number.isFinite(hit.score)).toBe(true)
+      }
+      expect(hits[0]?.memory.content).toBe('Valid vector episode')
+      expect(hits[0]?.vectorScore).toBeCloseTo(1, 5)
+
+      await expect(ctx.memoryStore.storeEpisode({ content: 'Bad NaN', embedding: [Number.NaN, 1] }))
+        .rejects.toMatchObject({ name: 'MemoryStoreError', code: 'MEMORY_VECTOR_INVALID' })
+      await expect(ctx.memoryStore.storeEpisode({ content: 'Bad Inf', embedding: [Number.POSITIVE_INFINITY] }))
+        .rejects.toMatchObject({ name: 'MemoryStoreError', code: 'MEMORY_VECTOR_INVALID' })
+      await expect(ctx.memoryStore.recallEpisodes('test', { minImportance: Number.NaN }))
+        .rejects.toMatchObject({ name: 'MemoryStoreError', code: 'MEMORY_INVALID_ARGUMENT' })
+    } finally {
+      await ctx.fiber.dispose()
+    }
+  })
+
+  it('keeps Session digest stable across concurrent calls, mid-session tool writes, and enforces tight char budgets', async () => {
+    const dbPath = await makeTempDbPath()
+    const ctx = await createRuntimeHost(dbPath, { digestMaxChars: 240 })
+    try {
+      await ctx.memoryStore.storeEpisode({ content: 'Initial stable fact for cache test', importance: 0.9 })
+      const session = ctx.sessions.create()
+      const agent = stubAgent(session)
+
+      // Concurrent initial digest calls return the exact same string.
+      const [d1, d2] = await Promise.all([
+        ctx.memoryStore.getSessionDigest(session.id),
+        ctx.memoryStore.getSessionDigest(session.id),
+      ])
+      expect(d1).toBe(d2)
+      expect(d1).toContain('Initial stable fact')
+
+      // Mid-session memory_store tool call must NOT alter the cached Session digest.
+      const storeRes = await executeToolCall(
+        ctx,
+        'call-mid-session',
+        'memory_store',
+        { kind: 'episode', content: 'Mid-session fact should not mutate prompt', importance: 1.0 },
+        agent,
+      )
+      expect(storeRes.isError).toBe(false)
+
+      const d3 = await ctx.memoryStore.getSessionDigest(session.id)
+      expect(d3).toBe(d1)
+      expect(d3).not.toContain('Mid-session fact')
+
+      // Whitespace-only steps in memory_store playbook fail with ToolArgsError (INVALID_ARGS).
+      const blankSteps = await executeToolCall(
+        ctx,
+        'call-blank-steps',
+        'memory_store',
+        { kind: 'playbook', name: 'bad-pb', trigger: 'when bad', steps: ['   ', ''] },
+      )
+      expect(blankSteps.isError).toBe(true)
+      if (blankSteps.isError) {
+        const info = blankSteps.error.info as { readonly name?: string; readonly code?: string } | undefined
+        expect(info?.name).toBe('ToolArgsError')
+        expect(info?.code).toBe('INVALID_ARGS')
+      }
+
+      // Hard character limit respected even for tiny maxChars values.
+      const ep = await ctx.memoryStore.storeEpisode({ content: 'Long content for truncation check' })
+      expect(formatMemoryDigest([ep], [], 0)).toBe('')
+      expect(formatMemoryDigest([ep], [], 20).length).toBeLessThanOrEqual(20)
+    } finally {
+      await ctx.fiber.dispose()
+    }
+  })
+
+  it('persists Session A facts and playbooks across two separate Host instances with fixed Session B digest and Session C pickup', async () => {
+    const dbPath = await makeTempDbPath('cross-host.sqlite')
+    const embedder = (text: string): number[] => {
+      const lower = text.toLowerCase()
+      if (lower.includes('kubernetes') || lower.includes('k8s') || lower.includes('pod')) return [1, 0, 0]
+      if (lower.includes('postgres') || lower.includes('database')) return [0, 1, 0]
+      return [0, 0, 1]
+    }
+
+    // Host 1: Session A stores episodic fact + procedural playbook via model tools.
+    const host1 = await createRuntimeHost(dbPath, { vectors: true, vectorWeight: 0.6 })
+    try {
+      host1.memoryStore.setEmbedder(embedder)
+      const sessionA = host1.sessions.create()
+      const agentA = stubAgent(sessionA)
+
+      const storeEp = await executeToolCall(
+        host1,
+        'host1-ep',
+        'memory_store',
+        {
+          kind: 'episode',
+          content: 'Production kubernetes pods require readinessProbe timeoutSeconds >= 10.',
+          tags: ['infra', 'k8s'],
+          importance: 0.95,
+        },
+        agentA,
+      )
+      expect(storeEp.isError).toBe(false)
+
+      const storePb = await executeToolCall(
+        host1,
+        'host1-pb',
+        'memory_store',
+        {
+          kind: 'playbook',
+          name: 'rollout-restart',
+          domain: 'ops',
+          trigger: 'When canary pod readiness checks stall',
+          steps: ['Inspect pod events', 'Verify readinessProbe timeout', 'Roll out restart'],
+        },
+        agentA,
+      )
+      expect(storePb.isError).toBe(false)
+    } finally {
+      await host1.fiber.dispose()
+    }
+
+    // Host 2: fresh Cordis host opened on the exact same on-disk SQLite DB.
+    const host2 = await createRuntimeHost(dbPath, { vectors: true, vectorWeight: 0.6 })
+    try {
+      host2.memoryStore.setEmbedder(embedder)
+      const sessionB = host2.sessions.create()
+      const sessionC = host2.sessions.create()
+      const agentB = stubAgent(sessionB)
+
+      // Session B recalls via memory_recall (FTS5 + vector blend) across Host restart.
+      const recallB = await executeToolCall(
+        host2,
+        'host2-recall-b',
+        'memory_recall',
+        { query: 'k8s readinessProbe' },
+        agentB,
+      )
+      expect(recallB.isError).toBe(false)
+      if (!recallB.isError) {
+        const val = recallB.value as { episodes: Array<{ content: string }>; playbooks: Array<{ name: string }> }
+        expect(val.episodes.some(e => e.content.includes('timeoutSeconds >= 10'))).toBe(true)
+        expect(val.playbooks.some(p => p.name === 'rollout-restart')).toBe(true)
+      }
+
+      // Session B receives fixed prompt digest containing Session A's fact AND playbook.
+      const asmB1 = await host2.systemPrompt.assemble({ session: sessionB })
+      const digestB1 = asmB1.sections.find(s => s.name === MEMORY_DIGEST_SECTION)
+      expect(digestB1).toBeDefined()
+      expect(digestB1?.text).toContain('timeoutSeconds >= 10')
+      expect(digestB1?.text).toContain('rollout-restart')
+      for (const update of asmB1.systemUpdates(false)) {
+        sessionB.append('system/message', { turn: 1, step: 1, message: update.message }, update.intent)
+      }
+
+      // Write new memory mid-Session B -> Session B digest MUST remain byte-identical (KV cache valid).
+      const midStore = await executeToolCall(
+        host2,
+        'host2-mid-b',
+        'memory_store',
+        {
+          kind: 'episode',
+          content: 'Postgres connection pool max is 32 per worker.',
+          tags: ['db'],
+          importance: 0.99,
+        },
+        agentB,
+      )
+      expect(midStore.isError).toBe(false)
+
+      const asmB2 = await host2.systemPrompt.assemble({ session: sessionB })
+      const digestB2 = asmB2.sections.find(s => s.name === MEMORY_DIGEST_SECTION)
+      expect(digestB2?.text).toBe(digestB1?.text)
+      expect(digestB2?.text).not.toContain('Postgres connection pool')
+      expect(asmB2.systemUpdates(false)).toEqual([])
+
+      // Session C starts fresh on Host 2 and picks up the newly written memory.
+      const asmC = await host2.systemPrompt.assemble({ session: sessionC })
+      const digestC = asmC.sections.find(s => s.name === MEMORY_DIGEST_SECTION)
+      expect(digestC?.text).toContain('timeoutSeconds >= 10')
+      expect(digestC?.text).toContain('Postgres connection pool max is 32')
+    } finally {
+      await host2.fiber.dispose()
+    }
+  })
+
+  it('handles 200-word queries, symmetric NFD/NFC unicode, SQL tag filtering beyond 40 rows, stale embedding invalidation, and access counts', async () => {
+    const dbPath = await makeTempDbPath('edge-cases.sqlite')
+    const ctx = await createRuntimeHost(dbPath)
+    try {
+      // Store NFD text and recall with NFC query (symmetric Unicode normalization).
+      await ctx.memoryStore.storeEpisode({
+        id: 'nfd-ep',
+        content: 'Re\u0301sume\u0301 parsing pipeline for cafe\u0301 menus',
+        tags: ['cafe\u0301'],
+        importance: 0.8,
+      })
+      const nfcHits = await ctx.memoryStore.recallEpisodes('r\u00e9sum\u00e9 caf\u00e9', { tags: ['caf\u00e9'] })
+      expect(nfcHits).toHaveLength(1)
+      expect(nfcHits[0]?.memory.id).toBe('nfd-ep')
+      expect(nfcHits[0]?.memory.accessCount).toBe(1)
+
+      // 200-word query + nasty FTS5 syntax strings never throw.
+      const twoHundredWords = Array.from({ length: 200 }, (_, i) => `word${i}`).join(' ')
+      for (const nasty of ['"unclosed', 'a:b', 'NOT OR AND', '***', '---', '(foo)', twoHundredWords]) {
+        const res = await ctx.memoryStore.recallEpisodes(nasty)
+        expect(Array.isArray(res)).toBe(true)
+      }
+
+      // SQL tag filtering finds a low-importance tagged row even behind 50 higher-importance untagged matches.
+      for (let i = 0; i < 50; i += 1) {
+        await ctx.memoryStore.storeEpisode({
+          content: `Common needle event number ${i}`,
+          tags: ['noise'],
+          importance: 0.9,
+        })
+      }
+      const target = await ctx.memoryStore.storeEpisode({
+        content: 'Common needle rare tagged row',
+        tags: ['needle-special'],
+        importance: 0.1,
+      })
+      const taggedHits = await ctx.memoryStore.recallEpisodes('common needle', {
+        tags: ['needle-special'],
+        limit: 5,
+      })
+      expect(taggedHits.map(h => h.memory.id)).toEqual([target.id])
+
+      // Updating content without a new embedding clears the stale embedding from the previous text.
+      await ctx.memoryStore.storeEpisode({
+        id: 'vec-stale',
+        content: 'Old topic alpha',
+        embedding: [1, 0, 0],
+      })
+      const updated = await ctx.memoryStore.storeEpisode({
+        id: 'vec-stale',
+        content: 'Completely different topic beta',
+      })
+      expect(updated.embedding).toBeUndefined()
+    } finally {
+      await ctx.fiber.dispose()
+    }
+  })
+})

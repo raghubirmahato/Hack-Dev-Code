@@ -15,6 +15,12 @@
       "path": "../../util/error"
     },
     {
+      "path": "../../util/home-paths"
+    },
+    {
+      "path": "../tool-audio"
+    },
+    {
       "path": "../../../vendor/cordis"
     },
     {

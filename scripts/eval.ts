@@ -19,13 +19,19 @@ import { parseArgs } from 'node:util'
 import { renderSummary, summarize } from './eval/scorecard.ts'
 import { prepareSubmission } from './eval/swesweep.ts'
 import { codingBasic } from './eval/tasks/coding-basic.ts'
+import { codingHard } from './eval/tasks/coding-hard.ts'
+import { localModel } from './eval/tasks/local-model.ts'
 import { runAgent, runTask, type RunOptions } from './eval/runner.ts'
 import { EVAL_MODES, type EvalMode, type EvalResult, type EvalScorecard, type EvalTask } from './eval/types.ts'
 
 const root = resolve(import.meta.dirname, '..')
 
 /** Task sets by name. */
-export const TASK_SETS: Readonly<Record<string, readonly EvalTask[]>> = { 'coding-basic': codingBasic }
+export const TASK_SETS: Readonly<Record<string, readonly EvalTask[]>> = {
+  'coding-basic': codingBasic,
+  'coding-hard': codingHard,
+  'local-model': localModel,
+}
 
 function parseModes(value: string): EvalMode[] {
   // Commas or spaces: PowerShell passes an unquoted `a,b` as the array `a b`.

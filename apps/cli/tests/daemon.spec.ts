@@ -23,7 +23,7 @@ describe('daemonPlan', () => {
     expect(plan?.write).toEqual({
       path: 'C:\\Users\\me\\.hackdevcode\\daemon-host.ps1',
       content: "& 'C:\\Program Files\\nodejs\\node.exe' 'C:\\hackdev\\bin.js' 'web' '--no-open' '--url-file' "
-        + "'C:\\Users\\me\\.hackdevcode\\daemon-url.txt'; exit $LASTEXITCODE\r\n",
+        + "'C:\\Users\\me\\.hackdevcode\\daemon-url.txt' '--unattended-preset' 'unattended-safe'; exit $LASTEXITCODE\r\n",
     })
     expect(plan?.commands[0]).toEqual({
       command: 'reg',
@@ -44,7 +44,7 @@ describe('daemonPlan', () => {
     expect(plan?.write?.content).toBe(
       "$env:ELECTRON_RUN_AS_NODE='1'; & 'C:\\Users\\me\\AppData\\Local\\Programs\\Hack Dev Code\\Hack Dev Code.exe' "
       + "'--expose-internals' 'C:\\Users\\me\\AppData\\Local\\Programs\\Hack Dev Code\\resources\\app.asar\\dsh\\cli.js' "
-      + "'web' '--no-open' '--url-file' 'C:\\Users\\me\\.hackdevcode\\daemon-url.txt'; exit $LASTEXITCODE\r\n",
+      + "'web' '--no-open' '--url-file' 'C:\\Users\\me\\.hackdevcode\\daemon-url.txt' '--unattended-preset' 'unattended-safe'; exit $LASTEXITCODE\r\n",
     )
   })
 
@@ -67,7 +67,9 @@ describe('daemonPlan', () => {
       node: '/usr/bin/node', bin: '/opt/hack dev/bin.js', urlFile: '/home/me/.hackdevcode/daemon-url.txt',
     }, '/home/me')
     expect(posix(plan?.write?.path)).toBe(UNIT_PATH)
-    expect(plan?.write?.content).toContain('ExecStart=/usr/bin/node "/opt/hack dev/bin.js" web --no-open --url-file /home/me/.hackdevcode/daemon-url.txt')
+    expect(plan?.write?.content).toContain(
+      'ExecStart=/usr/bin/node "/opt/hack dev/bin.js" web --no-open --url-file /home/me/.hackdevcode/daemon-url.txt --unattended-preset unattended-safe',
+    )
     expect(plan?.write?.content).not.toContain('Environment=')
     expect(plan?.write?.content).toContain('WantedBy=default.target')
     expect(plan?.commands).toEqual([

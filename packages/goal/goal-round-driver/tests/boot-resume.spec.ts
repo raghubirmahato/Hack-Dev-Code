@@ -98,4 +98,50 @@ describe('goal boot resume', () => {
     expect(edited.autoResume).toBeUndefined()
     await vi.waitFor(async () => { expect(await recorded()).toEqual([]) })
   })
+
+  it('applies unattendedPreset to boot-resumed Sessions while leaving interactive Sessions untouched', async () => {
+    const ctx = new Context()
+    contexts.push(ctx)
+    await mountAgentLoopTestDependencies(ctx)
+    await ctx.plugin(Storage)
+    const backend = new MemoryStorageBackend(new MemoryMediaPool())
+    ctx.effect(() => ctx.storage.backend.register('fixture', backend))
+    const facility = new DomainFacility(ctx, { backend: 'fixture' })
+    ctx.effect(() => {
+      const unmount = ctx.storage.mount('domain', facility)
+      ctx.provide('storageDomain', facility)
+      return async () => { await facility.closeAll(); unmount() }
+    })
+    await ctx.plugin(GoalService)
+    await ctx.plugin(AgentLoop, { agents: [] })
+    const presetsBySession = new Map<string, string>()
+    ctx.provide('permissionPresets', {
+      set: (session: { id: string }, preset: string) => { presetsBySession.set(session.id, preset) },
+    } as never)
+    let registry: ReturnType<typeof applyBootResume>
+    await ctx.plugin({
+      inject: ['storageDomain'],
+      apply: (inner: Context) => { registry = applyBootResume(inner, 'unattended-safe') },
+    })
+
+    const resumedAgent = await ctx.agentLoop.create(brandString<SessionId>('boot-unattended'), { provider: 'mock', model: 'mock' })
+    const interactiveAgent = await ctx.agentLoop.create(brandString<SessionId>('interactive-session'), { provider: 'mock', model: 'mock' })
+    presetsBySession.set(resumedAgent.session.id, 'danger-full-access')
+    presetsBySession.set(interactiveAgent.session.id, 'danger-full-access')
+
+    ctx.goals.create(resumedAgent, { objective: 'Overnight build', autoResume: 'on-boot' })
+    await vi.waitFor(async () => {
+      const domain = await registry
+      expect(domain === undefined ? [] : [...domain.table('sessions').entries()].map(([id]) => id)).toEqual([resumedAgent.session.id])
+    })
+
+    ctx.goals.disarm(resumedAgent)
+    ctx.provide('sessionController', {
+      resolveAgent: vi.fn((id: SessionId) => Promise.resolve({ agent: id === resumedAgent.session.id ? resumedAgent : interactiveAgent })),
+    } as never)
+
+    await vi.waitFor(() => { expect(ctx.goals.get(resumedAgent)?.activation).toBe('armed') })
+    expect(presetsBySession.get(resumedAgent.session.id)).toBe('unattended-safe')
+    expect(presetsBySession.get(interactiveAgent.session.id)).toBe('danger-full-access')
+  })
 })

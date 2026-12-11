@@ -150,9 +150,11 @@ export function chromeArgs(config: Config, relay?: string): string[] {
 /**
  * Expose Chrome DevTools' upstream catalog through one MCP process per live Session.
  * Attached and connected browsers remain externally owned; the server disables usage statistics. A connected Chrome
- * is reached through one relay connection shared by every Session, so Chrome asks for permission once.
+ * is reached through one relay connection shared by every Session, with each Session isolated in its own browser
+ * context, so Chrome asks for permission once.
  * @param ctx - provider context supplying browser use, Agents, and tools.
  * @param config - validated browser choice and optional tool timeout.
+ * @returns resolves when the relay is listening in `connect` mode, or void for `launch` and `attach`.
  */
 export function apply(ctx: Context, config: Config): void | Promise<void> {
   if (config.mode === 'attach') validateBrowserMcpConfig(config)
@@ -174,8 +176,8 @@ function mount(ctx: Context, config: Config, relay?: string): void {
   const cli = fileURLToPath(import.meta.resolve('chrome-devtools-mcp/build/src/bin/chrome-devtools-mcp.js'))
   mountSessionMcp(ctx, {
     name: 'chrome-devtools-mcp',
-    // One Session at a time may drive a browser the person already owns.
-    exclusive: config.mode !== 'launch',
+    // Direct attachment is exclusive to one Session; launch uses its own browser and connect isolates Sessions via the relay.
+    exclusive: config.mode === 'attach',
     command: process.execPath,
     args: [cli, ...chromeArgs(config, relay)],
     ...config.onDemand === false ? {} : { toolGroup: CHROME_GROUP },

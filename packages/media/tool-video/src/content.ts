@@ -6,10 +6,31 @@
 import type { AttachmentId, ImageAttachmentRef, ImageMediaType } from '@hackdevcode/dsh-attachment'
 import { brandString } from '@hackdevcode/dsh-brand'
 import type { ContentBlock } from '@hackdevcode/dsh-llm'
-import { formatTimestamp } from './frames.ts'
+import { formatTimestamp, type VideoSamplingMode } from './frames.ts'
 
 /** Stored encodings of a sampled JPEG after attachment normalization. */
 export const FRAME_MEDIA_TYPES = ['image/jpeg', 'image/png', 'image/webp'] as const satisfies readonly ImageMediaType[]
+
+/** One timestamped subtitle cue or audio transcript segment aligned to video time. */
+export interface TimedTextValue {
+  /** Start time in seconds from the start of the video. */
+  start: number
+  /** End time in seconds from the start of the video. */
+  end: number
+  /** Spoken or subtitled text. */
+  text: string
+}
+
+/** Output schema for one timed subtitle or transcript segment. */
+export const TIMED_TEXT_SCHEMA = {
+  type: 'object',
+  additionalProperties: false,
+  properties: {
+    start: { type: 'number', required: true },
+    end: { type: 'number', required: true },
+    text: { type: 'string', required: true },
+  },
+} as const
 
 /** One returned frame in the structured result. */
 export interface FrameValue {
@@ -35,7 +56,13 @@ export interface VideoReadValue {
   end?: number
   /** Whether more frames were selected than returned. */
   thinned: boolean
+  /** Sampling mode used (`default` or `ui_change`). */
+  mode?: VideoSamplingMode
   frames: FrameValue[]
+  /** Extracted subtitle cues intersecting the sampled window, when present. */
+  subtitles?: TimedTextValue[]
+  /** Transcribed audio segments intersecting the sampled window, when present. */
+  transcript?: TimedTextValue[]
 }
 
 /** Output schema of one returned frame. */
@@ -78,15 +105,66 @@ video, ${length}, ${value.width}x${value.height} px${window}; ${span}, taken at 
 }
 
 /**
- * Project one video read into its summary, then each frame's timestamp before its image.
+ * Assign each timed text entry to the frame whose span `[frame[i].time, frame[i+1].time)` contains its start.
+ * Entries starting before the first frame attach to frame 0; entries starting at or after the last frame attach to the last frame.
+ * @param frames - sampled frames in chronological order.
+ * @param entries - timed subtitle cues or audio transcript segments.
+ * @returns map from zero-based frame index to its aligned timed text entries.
+ */
+export function alignTimedTextToFrames(
+  frames: readonly FrameValue[],
+  entries: readonly TimedTextValue[] | undefined,
+): Map<number, TimedTextValue[]> {
+  const buckets = new Map<number, TimedTextValue[]>()
+  if (entries === undefined || entries.length === 0 || frames.length === 0) return buckets
+  for (const entry of entries) {
+    let target = 0
+    for (let i = 0; i < frames.length; i += 1) {
+      const current = frames[i]
+      const next = frames[i + 1]
+      if (current === undefined) break
+      if (entry.start >= current.time && (next === undefined || entry.start < next.time)) {
+        target = i
+        break
+      }
+      if (i === 0 && entry.start < current.time) {
+        target = 0
+        break
+      }
+    }
+    let list = buckets.get(target)
+    if (list === undefined) {
+      list = []
+      buckets.set(target, list)
+    }
+    list.push(entry)
+  }
+  return buckets
+}
+
+/**
+ * Project one video read into its summary, then each frame's timestamp, image,
+ * and aligned subtitle/transcript lines belonging to that frame's time span.
  * @param value - the video-read outcome.
  * @returns the content blocks of the tool result.
  */
 export function videoReadContent(value: VideoReadValue): ContentBlock[] {
   const blocks: ContentBlock[] = [{ type: 'text', text: formatVideoReadOutput(value) }]
+  const subsByFrame = alignTimedTextToFrames(value.frames, value.subtitles)
+  const audioByFrame = alignTimedTextToFrames(value.frames, value.transcript)
   for (const [index, frame] of value.frames.entries()) {
     blocks.push({ type: 'text', text: `Frame ${index + 1} at ${formatTimestamp(frame.time)}` })
     blocks.push({ type: 'image', attachment: frameRef(frame) })
+    const alignedLines: string[] = []
+    for (const cue of subsByFrame.get(index) ?? []) {
+      alignedLines.push(`Subtitle [${formatTimestamp(cue.start)}–${formatTimestamp(cue.end)}]: ${cue.text}`)
+    }
+    for (const seg of audioByFrame.get(index) ?? []) {
+      alignedLines.push(`Audio [${formatTimestamp(seg.start)}–${formatTimestamp(seg.end)}]: ${seg.text}`)
+    }
+    if (alignedLines.length > 0) {
+      blocks.push({ type: 'text', text: alignedLines.join('\n') })
+    }
   }
   return blocks
 }

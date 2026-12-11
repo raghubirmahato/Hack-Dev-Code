@@ -188,6 +188,7 @@
     { "path": "./packages/context/file-reference" },
     { "path": "./apps/web" },
     { "path": "./packages/customize/client-ui-customize" },
-    { "path": "./packages/hackdev/client-ui-hackdev" }
+    { "path": "./packages/hackdev/client-ui-hackdev" },
+    { "path": "./packages/memory/website-playbooks/tsconfig.client.json" }
   ]
 }

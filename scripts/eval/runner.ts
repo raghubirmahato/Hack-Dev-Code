@@ -8,7 +8,7 @@
 import { spawn, spawnSync } from 'node:child_process'
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
-import type { EvalMode, EvalResult, EvalTask, EvalUsage } from './types.ts'
+import type { EvalMemberUsage, EvalMode, EvalResult, EvalTask, EvalUsage } from './types.ts'
 
 /** Where and how to start the agent. */
 export interface RunOptions {
@@ -154,6 +154,140 @@ export function runAgent(prompt: string, cwd: string, home: string, options: Run
 }
 
 /**
+ * Extract the lead session id from the headless CLI's `--json` output stream.
+ * @param ndjson - the CLI's stdout.
+ * @returns the lead session id, or `undefined` when not present.
+ */
+export function leadSessionId(ndjson: string): string | undefined {
+  for (const line of ndjson.split('\n')) {
+    if (!line.startsWith('{')) continue
+    try {
+      const event = JSON.parse(line) as { type?: unknown; sessionId?: unknown }
+      if ((event.type === 'session' || event.type === 'final')
+        && typeof event.sessionId === 'string' && event.sessionId.length > 0) {
+        return event.sessionId
+      }
+    } catch {
+      // Non-JSON diagnostic lines are ignored when locating the lead session id.
+      continue
+    }
+  }
+  return undefined
+}
+
+/** Metrics read from the run's isolated `usage/llm-usage.json` ledger. */
+export interface LedgerEvalMetrics {
+  /** Total USD cost rounded to 6 decimals, or `undefined` when unpriced. */
+  readonly costUsd?: number
+  /** Token usage of spawned member/subagent sessions, or `undefined` when none ran. */
+  readonly memberUsage?: EvalMemberUsage
+}
+
+const nonNegInt = (value: unknown): number =>
+  typeof value === 'number' && Number.isFinite(value) && value > 0 ? Math.floor(value) : 0
+
+/**
+ * Read total priced USD cost and member/subagent token totals from the run's isolated
+ * `usage/llm-usage.json` ledger, if present.
+ * @param home - isolated Hack Dev Code home used for the eval task.
+ * @param leadId - optional lead session id excluded from member token sums.
+ * @returns cost (omitted when unpriced) and member usage (omitted when no member sessions ran).
+ */
+export async function readLedgerMetrics(home: string, leadId?: string): Promise<LedgerEvalMetrics> {
+  let raw: string
+  try {
+    raw = await readFile(join(home, 'usage', 'llm-usage.json'), 'utf8')
+  } catch (_missingLedger) {
+    // Runs without llm-usage-ledger or with zero replies produce no ledger file.
+    return {}
+  }
+  let parsed: {
+    days?: Record<string, Record<string, unknown> | null> | null
+    archived?: Record<string, unknown> | null
+    sessions?: Record<string, unknown> | null
+  }
+  try {
+    parsed = JSON.parse(raw) as typeof parsed
+  } catch (_malformedLedger) {
+    // Ignore damaged ledger output so judging still reports the task outcome.
+    return {}
+  }
+  let pricedRequests = 0
+  let costNanoUsd = 0
+  const foldCost = (routes: Record<string, unknown> | null | undefined): void => {
+    if (routes === undefined || routes === null || typeof routes !== 'object') return
+    for (const entry of Object.values(routes)) {
+      if (typeof entry !== 'object' || entry === null) continue
+      const counts = entry as { costNanoUsd?: unknown; pricedRequests?: unknown }
+      const priced = nonNegInt(counts.pricedRequests)
+      if (priced <= 0) continue
+      pricedRequests += priced
+      if (typeof counts.costNanoUsd === 'number' && Number.isFinite(counts.costNanoUsd) && counts.costNanoUsd > 0) {
+        costNanoUsd += counts.costNanoUsd
+      }
+    }
+  }
+  foldCost(parsed.archived)
+  if (parsed.days !== undefined && parsed.days !== null && typeof parsed.days === 'object') {
+    for (const routes of Object.values(parsed.days)) foldCost(routes)
+  }
+  let costUsd: number | undefined
+  if (pricedRequests > 0) {
+    const rounded = Math.round(costNanoUsd / 1_000) / 1_000_000
+    costUsd = rounded === 0 ? 0 : rounded
+  }
+
+  let memberUsage: EvalMemberUsage | undefined
+  if (parsed.sessions !== undefined && parsed.sessions !== null && typeof parsed.sessions === 'object' && !Array.isArray(parsed.sessions)) {
+    let inputTokens = 0
+    let outputTokens = 0
+    let cacheReadTokens = 0
+    let sessions = 0
+    for (const [sessionId, bucket] of Object.entries(parsed.sessions)) {
+      if (typeof bucket !== 'object' || bucket === null) continue
+      const record = bucket as { parentSessionId?: unknown; routes?: Record<string, unknown> | null }
+      const isMember = typeof record.parentSessionId === 'string' && record.parentSessionId.length > 0
+        ? true
+        : leadId !== undefined && sessionId !== leadId
+      if (!isMember || record.routes === undefined || record.routes === null || typeof record.routes !== 'object') continue
+      let sessionTokens = 0
+      for (const routeCounts of Object.values(record.routes)) {
+        if (typeof routeCounts !== 'object' || routeCounts === null) continue
+        const counts = routeCounts as {
+          inputTokens?: unknown
+          outputTokens?: unknown
+          cacheReadTokens?: unknown
+        }
+        const input = nonNegInt(counts.inputTokens)
+        const output = nonNegInt(counts.outputTokens)
+        const cacheRead = nonNegInt(counts.cacheReadTokens)
+        inputTokens += input
+        outputTokens += output
+        cacheReadTokens += cacheRead
+        sessionTokens += input + output + cacheRead
+      }
+      if (sessionTokens > 0) sessions += 1
+    }
+    if (sessions > 0) memberUsage = { inputTokens, outputTokens, cacheReadTokens, sessions }
+  }
+
+  return {
+    ...costUsd === undefined ? {} : { costUsd },
+    ...memberUsage === undefined ? {} : { memberUsage },
+  }
+}
+
+/**
+ * Read total priced USD cost from the run's isolated `usage/llm-usage.json` ledger, if present.
+ * Returns `undefined` when no replies were priced (never `0` for unpriced runs).
+ * @param home - isolated Hack Dev Code home used for the eval task.
+ * @returns USD cost rounded to 6 decimal places, or `undefined` when unpriced.
+ */
+export async function readLedgerCostUsd(home: string): Promise<number | undefined> {
+  return (await readLedgerMetrics(home)).costUsd
+}
+
+/**
  * Run one task in one mode and judge it.
  * @param task - the task.
  * @param mode - single agent, mission pipeline or swarm.
@@ -178,8 +312,18 @@ export async function runTask(task: EvalTask, mode: EvalMode, options: RunOption
     const agent = await runAgent(modePrompt(task, mode), workspace, home, options)
     const durationMs = Date.now() - started
     const usage = sumUsage(agent.stdout)
+    const { costUsd, memberUsage } = await readLedgerMetrics(home, leadSessionId(agent.stdout))
+    const includeMembers = mode === 'hackdev' || mode === 'swarm' ? memberUsage : undefined
     const result = (passed: boolean, reason: string): EvalResult => ({
-      task: task.id, mode, passed, reason, durationMs, usage, agentExit: agent.exit,
+      task: task.id,
+      mode,
+      passed,
+      reason,
+      durationMs,
+      usage,
+      ...includeMembers === undefined ? {} : { memberUsage: includeMembers },
+      ...costUsd === undefined ? {} : { costUsd },
+      agentExit: agent.exit,
     })
     for (const path of task.protectedFiles ?? []) {
       const now = await readFile(join(workspace, ...path.split('/')), 'utf8').catch(() => undefined)

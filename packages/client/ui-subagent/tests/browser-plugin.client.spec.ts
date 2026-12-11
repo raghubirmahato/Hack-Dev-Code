@@ -11,7 +11,7 @@ import { SlotRegistry } from '@hackdevcode/dsh-client-ui-renderer/client'
 import type { SessionId } from '@hackdevcode/dsh-session/types'
 import type { ComposerChainProps } from '@hackdevcode/dsh-client-ui-conversation/client'
 import { apply as applyLocale, inject as localeInject } from '@hackdevcode/dsh-client-locale/client'
-import { SubagentHeaderLineage } from '../src/client/SubagentHeaderLineage.tsx'
+import { SubagentCatalogAction, SubagentHeaderLineage } from '../src/client/SubagentHeaderLineage.tsx'
 import type { SubagentCatalogInjected } from '../src/client/SubagentCatalog.tsx'
 import { resolveSlotLabel } from '@hackdevcode/dsh-client-ui-slots/client'
 import { en } from '../src/client/locales.ts'
@@ -67,6 +67,7 @@ async function provideSlotFaces(ctx: Context): Promise<void> {
     name: 'root',
     children: {
       'conversation.session.header.lineage': { kind: 'single', scope: 'session' },
+      'conversation.session.header.actions': { kind: 'list', scope: 'session' },
       'conversation.session.panel.section': { kind: 'list', scope: 'session' },
       'conversation.session.panel.section.actions': { kind: 'keyed', scope: 'session' },
       'conversation.session.panel.indicator': { kind: 'list', scope: 'session' },
@@ -124,6 +125,9 @@ describe('apply', () => {
     await vi.waitFor(() => { expect(registerResource).toHaveBeenCalledOnce() })
     expect(registerTab).toHaveBeenCalledOnce()
     expect(ctx.slots.entries('conversation.session.panel.section').map(entry => entry.options.id)).toEqual(['subagents'])
+    expect(ctx.slots.entries('conversation.session.header.actions').map(entry => [entry.options.id, entry.component])).toEqual([
+      ['subagent-catalog', SubagentCatalogAction],
+    ])
   })
 
   it('reads direct child catalogs sequentially after reading the parent', async () => {

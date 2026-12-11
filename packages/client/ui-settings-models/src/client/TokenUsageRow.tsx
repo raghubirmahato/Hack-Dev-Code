@@ -36,6 +36,26 @@ export function compactTokens(value: number): string {
 /** Full number with digit grouping, for the tooltip. */
 const exact = (value: number): string => value.toLocaleString('en-US')
 
+/** Format a priced USD amount without scientific notation or misleading rounding to `$0`. */
+function formatUsd(costUsd: number): string {
+  if (costUsd === 0) return '$0.00'
+  if (costUsd < 0.0001) return `$${costUsd.toFixed(6).replace(/0+$/u, '')}`
+  if (costUsd < 1) return `$${costUsd.toFixed(4).replace(/(\.\d\d)0+$/u, '$1').replace(/(\.\d\d[1-9])0$/u, '$1')}`
+  return `$${costUsd.toFixed(2)}`
+}
+
+/**
+ * Format ledger cost counts for the Models page, showing `"unpriced"` (never `$0`) when unconfigured.
+ * @param counts - usage counts carrying optional `costUsd` and `unpricedRequests`.
+ * @param t - locale translator.
+ * @returns formatted USD string or unpriced label.
+ */
+export function formatUsageCost(counts: LlmUsageCounts, t: TokenUsageRowProps['t']): string {
+  if (counts.costUsd === undefined) return t('usageUnpriced')
+  const cost = formatUsd(counts.costUsd)
+  return (counts.unpricedRequests ?? 0) > 0 ? t('usagePartialCost', { cost }) : cost
+}
+
 /**
  * Render the totals, the busiest models and a refresh control.
  * @param props - locale copy and the summary loader.
@@ -59,7 +79,10 @@ export function TokenUsageRow(props: TokenUsageRowProps) {
     <div className={styles['usageStat']}>
       <span className={styles['fieldLabel']}>{label}</span>
       <strong className={styles['usageValue']} title={exact(counts.totalTokens)}>{compactTokens(counts.totalTokens)}</strong>
-      <span className={styles['intro']}>{t('usageReplies', { count: exact(counts.requests) })}</span>
+      <span className={styles['intro']}>
+        {t('usageReplies', { count: exact(counts.requests) })}
+        {counts.requests > 0 ? ` · ${formatUsageCost(counts, t)}` : null}
+      </span>
     </div>
   )
 
@@ -89,6 +112,7 @@ export function TokenUsageRow(props: TokenUsageRowProps) {
                     <th scope="col">{t('usageInputColumn')}</th>
                     <th scope="col">{t('usageCachedColumn')}</th>
                     <th scope="col">{t('usageOutputColumn')}</th>
+                    <th scope="col">{t('usageCostColumn')}</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -99,6 +123,7 @@ export function TokenUsageRow(props: TokenUsageRowProps) {
                       <td title={exact(row.inputTokens)}>{compactTokens(row.inputTokens)}</td>
                       <td title={exact(row.cacheReadTokens)}>{compactTokens(row.cacheReadTokens)}</td>
                       <td title={exact(row.outputTokens)}>{compactTokens(row.outputTokens)}</td>
+                      <td>{formatUsageCost(row, t)}</td>
                     </tr>
                   ))}
                 </tbody>

@@ -16,6 +16,9 @@ export const PROFILE_TEMPLATES: Record<string, ProfileTemplate> = {
       '@hackdevcode/dsh-base', '@hackdevcode/dsh-web-app', '@hackdevcode/dsh-cua-bundle',
       '@hackdevcode/dsh-experimental-plugin-market-bundle', '@hackdevcode/dsh-experimental-session-search',
       '@hackdevcode/dsh-experimental-tool-worktree',
+      '@hackdevcode/dsh-experimental-voice-input-bundle',
+      '@hackdevcode/dsh-read-aloud-bundle',
+      '@hackdevcode/dsh-experimental-terminal-bundle',
     ],
   },
   headless: {
@@ -50,6 +53,12 @@ export const INSTALLATION_OWNED_PROFILE_TUPLES: Readonly<Record<string, readonly
       '@hackdevcode/dsh-base', '@hackdevcode/dsh-web-app', '@hackdevcode/dsh-cua-bundle',
       '@hackdevcode/dsh-experimental-plugin-market-bundle', '@hackdevcode/dsh-experimental-session-search',
     ],
+    // Web profiles from before offline voice input, local Kokoro read-aloud, and persistent terminals were on by default.
+    [
+      '@hackdevcode/dsh-base', '@hackdevcode/dsh-web-app', '@hackdevcode/dsh-cua-bundle',
+      '@hackdevcode/dsh-experimental-plugin-market-bundle', '@hackdevcode/dsh-experimental-session-search',
+      '@hackdevcode/dsh-experimental-tool-worktree',
+    ],
   ],
 }
 
@@ -80,11 +89,8 @@ export const OPTIONAL_BUNDLES: readonly string[] = [
   '@hackdevcode/dsh-timeline',
   '@hackdevcode/dsh-office-frame-forwarding-bundle',
   '@hackdevcode/dsh-experimental-ralph-bundle',
-  '@hackdevcode/dsh-experimental-terminal-bundle',
   '@hackdevcode/dsh-experimental-badge-skill-bundle',
   '@hackdevcode/dsh-experimental-session-titles-bundle',
-  '@hackdevcode/dsh-experimental-voice-input-bundle',
-  '@hackdevcode/dsh-read-aloud-bundle',
   '@hackdevcode/dsh-experimental-cot-translation-bundle',
   '@hackdevcode/dsh-experimental-auto-review',
   '@hackdevcode/dsh-experimental-inspector-profile',

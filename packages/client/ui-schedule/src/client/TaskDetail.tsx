@@ -376,6 +376,11 @@ function TaskDetailView(props: TaskDetailProps): ReactNode {
                 reason: task.lastFailure.reason,
                 time: task.lastFailure.retryAt === undefined ? '' : formatAvailableAt(Date.parse(task.lastFailure.retryAt), t('time.locale'), now),
               })}</p>}
+            {task.budgetExceeded !== undefined && <p className={css.saveFailure} role="status">
+              {t('host.budgetExceeded', {
+                limit: task.budgetExceeded.limit,
+                reason: task.budgetExceeded.reason,
+              })}</p>}
             {/* A refused run states the same cause, so it alone reports a queued or running execution. */}
             {executionActive && failure !== 'host.executionPending'
               && <p className={css.detailNotice} role="status">{t('host.executionActive')}</p>}

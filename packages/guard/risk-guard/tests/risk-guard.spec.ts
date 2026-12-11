@@ -127,6 +127,116 @@ describe('the plugin', () => {
     expect((await h.call('git push --force origin main')).isError).toBe(false)
     expect(h.ran).toHaveLength(1)
   })
+
+  it('routes review and downstream ask calls to riskAutoReviewer when mounted and fails closed', async () => {
+    const make = async (
+      reviewer: Guard.RiskAutoReviewer,
+      downstreamAsk = false,
+    ) => {
+      const ctx = new Context()
+      cleanup.push(() => { void ctx.fiber.dispose() })
+      await ctx.plugin(SessionProjectionRegistry)
+      await ctx.plugin(SystemPrompt)
+      await ctx.plugin(ToolRuntime)
+      await ctx.plugin(NativeToolRegistry)
+      ctx.provide('permissionPresets', { current: () => 'unattended-safe' } as never)
+      ctx.provide('workingDirectory', { get: () => WORKSPACE } as never)
+      ctx.provide('riskAutoReviewer', reviewer)
+      await ctx.plugin(Guard, { approvalTimeoutSeconds: 1 })
+      if (downstreamAsk) {
+        ctx.on('tools/pre-execute', async (_exec, next) => {
+          await next()
+          return { kind: 'ask', reason: 'policy asks for confirmation' }
+        })
+      }
+      const ran: unknown[] = []
+      ctx.tools.register(defineContentToolFixture({
+        name: 'bash', description: 'b', parameters: { command: { type: 'string' } },
+        execute(args) {
+          ran.push(args)
+          return Promise.resolve([{ type: 'text', text: 'ok' }])
+        },
+      }))
+      const agent: Agent = { id: 'a', session: {} } as never
+      const call = (command: string) => executeToolFixture(ctx, {
+        agent, name: 'bash', arguments: { command }, callId: brandString<ToolCallId>('ar-1'), signal: new AbortController().signal,
+      })
+      return { call, ran }
+    }
+
+    // Allowed by auto-review: runs without prompting human approval.
+    const allow = await make({ review: () => Promise.resolve({ decision: 'allow' }) })
+    expect((await allow.call('git push origin main')).isError).toBe(false)
+    expect(allow.ran).toHaveLength(1)
+
+    // Denied by auto-review: fails closed with RISK_DENIED.
+    const denied = await make({ review: () => Promise.resolve({ decision: 'deny', reason: 'unverified push' }) })
+    const deniedRes = await denied.call('git push origin main')
+    expect(deniedRes.isError).toBe(true)
+    expect(deniedRes.error?.info).toEqual({ name: 'RiskGuardError', code: 'RISK_DENIED' })
+    expect(deniedRes.error?.message).toContain('unverified push')
+    expect(denied.ran).toEqual([])
+
+    // Reviewer error: fails closed with RISK_DENIED.
+    const broken = await make({ review: () => Promise.reject(new Error('reviewer unreachable')) })
+    const brokenRes = await broken.call('git push origin main')
+    expect(brokenRes.isError).toBe(true)
+    expect(brokenRes.error?.info).toEqual({ name: 'RiskGuardError', code: 'RISK_DENIED' })
+    expect(brokenRes.error?.message).toContain('reviewer unreachable')
+    expect(broken.ran).toEqual([])
+
+    // Downstream `ask` decision is also routed through auto-review (failing closed when rejected).
+    const askAllow = await make({ review: () => Promise.resolve({ decision: 'allow' }) }, true)
+    expect((await askAllow.call('pnpm run build')).isError).toBe(false)
+    expect(askAllow.ran).toHaveLength(1)
+
+    const askDeny = await make({ review: () => Promise.resolve({ decision: 'deny', reason: 'suspicious build' }) }, true)
+    const askDenyRes = await askDeny.call('pnpm run build')
+    expect(askDenyRes.isError).toBe(true)
+    expect(askDenyRes.error?.info).toEqual({ name: 'RiskGuardError', code: 'RISK_DENIED' })
+    expect(askDeny.ran).toEqual([])
+
+    // Reviewer stall/timeout (even if the reviewer ignores AbortSignal): fails closed with RISK_DENIED.
+    const stalled = await make({ review: () => new Promise(() => {}) })
+    const stalledRes = await stalled.call('git push origin main')
+    expect(stalledRes.isError).toBe(true)
+    expect(stalledRes.error?.info).toEqual({ name: 'RiskGuardError', code: 'RISK_DENIED' })
+    expect(stalledRes.error?.message).toContain('auto-review timed out')
+    expect(stalled.ran).toEqual([])
+  }, 10_000)
+
+  it('fails closed on downstream ask calls when riskAutoReviewer is unmounted and approval is absent', async () => {
+    const ctx = new Context()
+    cleanup.push(() => { void ctx.fiber.dispose() })
+    await ctx.plugin(SessionProjectionRegistry)
+    await ctx.plugin(SystemPrompt)
+    await ctx.plugin(ToolRuntime)
+    await ctx.plugin(NativeToolRegistry)
+    ctx.provide('permissionPresets', { current: () => 'unattended-safe' } as never)
+    ctx.provide('workingDirectory', { get: () => WORKSPACE } as never)
+    await ctx.plugin(Guard, { approvalTimeoutSeconds: 1 })
+    ctx.on('tools/pre-execute', async (_exec, next) => {
+      await next()
+      return { kind: 'ask', reason: 'policy requires approval' }
+    })
+    const ran: unknown[] = []
+    ctx.tools.register(defineContentToolFixture({
+      name: 'bash', description: 'b', parameters: { command: { type: 'string' } },
+      execute(args) {
+        ran.push(args)
+        return Promise.resolve([{ type: 'text', text: 'ok' }])
+      },
+    }))
+    const agent: Agent = { id: 'a', session: {} } as never
+    const res = await executeToolFixture(ctx, {
+      agent, name: 'bash', arguments: { command: 'pnpm run build' },
+      callId: brandString<ToolCallId>('ask-no-reviewer'), signal: new AbortController().signal,
+    })
+    expect(res.isError).toBe(true)
+    expect(res.error?.info).toEqual({ name: 'RiskGuardError', code: 'RISK_DENIED' })
+    expect(res.error?.message).toContain('no one can approve it')
+    expect(ran).toEqual([])
+  })
 })
 
 describe('gitCheckpoint', () => {

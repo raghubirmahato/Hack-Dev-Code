@@ -1,0 +1,868 @@
+/**
+ * Persistent SQLite FTS5 episodic memory, procedural playbooks with outcome counts,
+ * `memory_store` / `memory_recall` tools, and a fixed once-per-Session prompt digest.
+ * @module @hackdevcode/dsh-memory-store
+ */
+
+import { randomUUID } from 'node:crypto'
+import { mkdir } from 'node:fs/promises'
+import { dirname, join } from 'node:path'
+import type { DatabaseSync, SQLInputValue, SQLOutputValue } from 'node:sqlite'
+import { Context, Service } from '@hackdevcode/cordis'
+import s from '@hackdevcode/schemastery'
+import { resolveDshHome } from '@hackdevcode/dsh-home-paths'
+import type {} from '@hackdevcode/dsh-system-prompt'
+import type {} from '@hackdevcode/dsh-tools'
+import { formatMemoryDigest, MEMORY_DIGEST_SECTION } from './digest.ts'
+import { MemoryStoreError } from './errors.ts'
+import type { MemoryStoreErrorCode } from './errors.ts'
+import {
+  buildFts5Query,
+  MEMORY_SCHEMA_SQL,
+  normalizeBm25Score,
+  normalizedCosineSimilarity,
+  normalizeTags,
+  tokenizeSearchTerms,
+  validateEmbeddingVector,
+} from './schema.ts'
+import { registerMemoryTools } from './tools.ts'
+import type {
+  CompactEpisodesOptions,
+  CompactEpisodesResult,
+  Config,
+  EpisodicMemory,
+  EpisodicRecallHit,
+  MemoryEmbedder,
+  MemoryRecallResult,
+  PlaybookFilter,
+  ProceduralPlaybook,
+  RecallEpisodesOptions,
+  StoreEpisodeInput,
+  UpsertPlaybookInput,
+} from './types.ts'
+
+export { formatMemoryDigest, MEMORY_DIGEST_SECTION } from './digest.ts'
+export { MemoryStoreError } from './errors.ts'
+export type { MemoryStoreErrorCode }
+export { buildFts5Query, normalizeBm25Score, normalizedCosineSimilarity, normalizeTags, tokenizeSearchTerms } from './schema.ts'
+export { registerMemoryTools } from './tools.ts'
+export type * from './types.ts'
+
+declare module '@hackdevcode/cordis' {
+  interface Context {
+    memoryStore: MemoryStoreService
+  }
+}
+
+type SqlRow = Record<string, SQLOutputValue>
+
+function sqlString(row: SqlRow, key: string): string {
+  const value = row[key]
+  return typeof value === 'string' ? value : ''
+}
+
+function sqlNullableString(row: SqlRow, key: string): string | undefined {
+  const value = row[key]
+  return typeof value === 'string' ? value : undefined
+}
+
+function sqlNumber(row: SqlRow, key: string, fallback = 0): number {
+  const value = row[key]
+  return typeof value === 'number' && Number.isFinite(value) ? value : fallback
+}
+
+function sqlNullableNumber(row: SqlRow, key: string): number | undefined {
+  const value = row[key]
+  return typeof value === 'number' && Number.isFinite(value) ? value : undefined
+}
+
+function onOptionalEvent(
+  ctx: Context,
+  name: string,
+  listener: (...args: unknown[]) => void,
+): () => void {
+  const rawOn: unknown = Reflect.get(ctx, 'on')
+  if (typeof rawOn !== 'function') return () => undefined
+  const register = rawOn as (
+    this: Context,
+    event: string,
+    cb: (...args: unknown[]) => void,
+    options?: { global?: boolean },
+  ) => () => void
+  return register.call(ctx, name, listener, { global: true })
+}
+
+/**
+ * Resolve the default SQLite path for the memory store under the Hack Dev Code home directory.
+ * @param home - optional home directory override.
+ * @returns absolute path to `memory/memory-store.sqlite`.
+ */
+export function defaultMemoryStorePath(home?: string): string {
+  const base = home !== undefined && home.trim().length > 0 ? home : resolveDshHome()
+  return join(base, 'memory', 'memory-store.sqlite')
+}
+
+function parseJsonStringArray(raw: string): string[] {
+  try {
+    const parsed: unknown = JSON.parse(raw)
+    if (!Array.isArray(parsed)) return []
+    return parsed.filter((item): item is string => typeof item === 'string')
+  } catch (_corruptJson) {
+    // Damaged JSON array metadata degrades to an empty list rather than breaking recall.
+    return []
+  }
+}
+
+function parseJsonEmbedding(raw: string | undefined): number[] | undefined {
+  if (raw === undefined) return undefined
+  try {
+    const parsed: unknown = JSON.parse(raw)
+    if (!Array.isArray(parsed) || parsed.length === 0) return undefined
+    if (!parsed.every((item): item is number => typeof item === 'number' && Number.isFinite(item))) return undefined
+    return parsed
+  } catch (_corruptEmbedding) {
+    // Damaged embedding JSON is ignored so FTS5 recall continues uninterrupted.
+    return undefined
+  }
+}
+
+function rowToEpisode(row: SqlRow): EpisodicMemory {
+  const sessionId = sqlNullableString(row, 'session_id')
+  const embedding = parseJsonEmbedding(sqlNullableString(row, 'embedding_json'))
+  return {
+    id: sqlString(row, 'id'),
+    content: sqlString(row, 'content'),
+    tags: parseJsonStringArray(sqlString(row, 'tags_json')),
+    scope: sqlString(row, 'scope'),
+    ...sessionId === undefined ? {} : { sessionId },
+    importance: sqlNumber(row, 'importance', 0.5),
+    ...embedding === undefined ? {} : { embedding },
+    createdAt: sqlNumber(row, 'created_at'),
+    updatedAt: sqlNumber(row, 'updated_at'),
+    accessedAt: sqlNumber(row, 'accessed_at'),
+    accessCount: sqlNumber(row, 'access_count'),
+  }
+}
+
+function rowToPlaybook(row: SqlRow): ProceduralPlaybook {
+  const lastUsedAt = sqlNullableNumber(row, 'last_used_at')
+  return {
+    id: sqlString(row, 'id'),
+    name: sqlString(row, 'name'),
+    domain: sqlString(row, 'domain'),
+    trigger: sqlString(row, 'trigger'),
+    steps: parseJsonStringArray(sqlString(row, 'steps_json')),
+    successCount: sqlNumber(row, 'success_count'),
+    failureCount: sqlNumber(row, 'failure_count'),
+    ...lastUsedAt === undefined ? {} : { lastUsedAt },
+    createdAt: sqlNumber(row, 'created_at'),
+    updatedAt: sqlNumber(row, 'updated_at'),
+  }
+}
+
+function playbookMatchScore(playbook: ProceduralPlaybook, terms: readonly string[]): number {
+  if (terms.length === 0) return 1
+  const haystack = `${playbook.name} ${playbook.domain} ${playbook.trigger} ${playbook.steps.join(' ')}`.normalize('NFC').toLowerCase()
+  let hits = 0
+  for (const term of terms) {
+    if (haystack.includes(term)) hits += 1
+  }
+  return hits / terms.length
+}
+
+function runInTransaction<T>(db: DatabaseSync, fn: () => T): T {
+  db.exec('BEGIN IMMEDIATE;')
+  try {
+    const result = fn()
+    db.exec('COMMIT;')
+    return result
+  } catch (error) {
+    try {
+      db.exec('ROLLBACK;')
+    } catch (_rollbackFailed) {
+      // Best-effort rollback before propagating the primary database failure.
+    }
+    throw error
+  }
+}
+
+/**
+ * Cordis service owning persistent episodic memories (SQLite FTS5 + optional vectors),
+ * procedural playbooks with success/failure tracking, model-facing memory tools,
+ * and a fixed once-per-Session prompt digest that preserves LLM KV prompt caching.
+ */
+export class MemoryStoreService extends Service {
+  /** Plugin configuration schema validated by the Cordis loader. */
+  static Config: s<Config> = s.object({
+    dbPath: s.string().description('Explicit SQLite path for memory storage; defaults to <DSH_HOME>/memory/memory-store.sqlite.'),
+    home: s.string().description('Test seam: overrides the Hack Dev Code home directory when dbPath is unset.'),
+    vectors: s.boolean().default(false).description('Enable optional vector cosine similarity scoring blended with FTS5 (off by default).'),
+    vectorWeight: s.number().min(0).max(1).default(0.5).description('Weight applied to vector cosine similarity when vectors are enabled.'),
+    digestMaxEpisodes: s.natural().min(0).max(100).default(10).description('Maximum episodic facts included in each Session fixed prompt digest.'),
+    digestMaxPlaybooks: s.natural().min(0).max(100).default(8).description('Maximum procedural playbooks included in each Session fixed prompt digest.'),
+    digestMaxChars: s.natural().min(100).max(20_000).default(2_400).description('Maximum character length of each Session fixed prompt digest.'),
+  })
+
+  /** Path of the SQLite file backing this store. */
+  readonly dbPath: string
+  /** Whether vector cosine similarity scoring is enabled by default. */
+  readonly vectorsEnabled: boolean
+  private readonly vectorWeight: number
+  private readonly digestMaxEpisodes: number
+  private readonly digestMaxPlaybooks: number
+  private readonly digestMaxChars: number
+  private db: DatabaseSync | undefined
+  private opening: Promise<DatabaseSync> | undefined
+  private openEpoch = 0
+  private embedder: MemoryEmbedder | undefined
+  private readonly sessionDigests = new Map<string, string>()
+
+  /**
+   * Create the memory store service.
+   * @param ctx - Host Cordis context owning the service lifecycle.
+   * @param config - database path, vector toggle, and digest budget settings.
+   */
+  constructor(ctx: Context, config: Config = {}) {
+    super(ctx, 'memoryStore')
+    this.dbPath = config.dbPath !== undefined && config.dbPath.trim().length > 0
+      ? config.dbPath
+      : defaultMemoryStorePath(config.home)
+    this.vectorsEnabled = config.vectors ?? false
+    const rawWeight = config.vectorWeight ?? 0.5
+    this.vectorWeight = Number.isFinite(rawWeight) ? Math.max(0, Math.min(1, rawWeight)) : 0.5
+    this.digestMaxEpisodes = config.digestMaxEpisodes ?? 10
+    this.digestMaxPlaybooks = config.digestMaxPlaybooks ?? 8
+    this.digestMaxChars = config.digestMaxChars ?? 2_400
+  }
+
+  protected [Service.init](): void {
+    this.ctx.inject(['tools'], (scope) => {
+      const dispose = registerMemoryTools(scope, this)
+      scope.effect(() => dispose, 'memory-store: unregister tools')
+    })
+
+    this.ctx.inject(['systemPrompt'], (scope) => {
+      const order = scope.systemPrompt.getSectionOrder('CUSTOM_INSTRUCTIONS') + 50
+      scope.on('system-prompt/assemble', async (_assembly, context, next) => {
+        const result = await next()
+        const sessionId = context.session?.id
+        if (sessionId === undefined || sessionId.length === 0) return result
+        if (result.sections.some(section => section.name === MEMORY_DIGEST_SECTION)) return result
+        const digest = await this.getSessionDigest(sessionId)
+        if (digest.length === 0) return result
+        return {
+          ...result,
+          sections: [
+            ...result.sections,
+            {
+              name: MEMORY_DIGEST_SECTION,
+              order,
+              text: digest,
+              interpolate: false,
+            },
+          ],
+        }
+      })
+    })
+
+    const disposeSessionListener = onOptionalEvent(this.ctx, 'session/disposed', (rawSession: unknown) => {
+      if (typeof rawSession !== 'object' || rawSession === null) return
+      const sessionId = (rawSession as { readonly id?: unknown }).id
+      if (typeof sessionId === 'string') this.sessionDigests.delete(sessionId)
+    })
+
+    this.ctx.effect(() => () => {
+      disposeSessionListener()
+      this.sessionDigests.clear()
+      this.close()
+    }, 'memory-store: close sqlite and clear session digests')
+  }
+
+  /**
+   * Configure or clear the optional runtime embedder used when vector recall is enabled.
+   * @param embedder - embedding callback, or `undefined` to unset.
+   */
+  setEmbedder(embedder: MemoryEmbedder | undefined): void {
+    this.embedder = embedder
+  }
+
+  private async open(): Promise<DatabaseSync> {
+    if (this.db !== undefined) return this.db
+    if (this.opening !== undefined) return this.opening
+    const epoch = this.openEpoch
+    this.opening = (async () => {
+      let db: DatabaseSync | undefined
+      try {
+        if (this.dbPath !== ':memory:') {
+          await mkdir(dirname(this.dbPath), { recursive: true })
+        }
+        const sqlite = await import('node:sqlite')
+        if (epoch !== this.openEpoch) {
+          throw new MemoryStoreError('Memory store was closed while opening SQLite database', 'MEMORY_DB_ERROR')
+        }
+        db = new sqlite.DatabaseSync(this.dbPath)
+        db.exec('PRAGMA busy_timeout = 5000;')
+        db.exec('PRAGMA journal_mode = WAL;')
+        db.exec('PRAGMA synchronous = NORMAL;')
+        db.exec(MEMORY_SCHEMA_SQL)
+        if (epoch !== this.openEpoch) {
+          db.close()
+          throw new MemoryStoreError('Memory store was closed while initializing SQLite database', 'MEMORY_DB_ERROR')
+        }
+        this.db = db
+        return db
+      } catch (error) {
+        if (db !== undefined && this.db !== db) {
+          try {
+            db.close()
+          } catch (_closeFailed) {
+            // Closing a partially initialized handle is best-effort before surfacing the primary error.
+          }
+        }
+        if (error instanceof MemoryStoreError) throw error
+        throw new MemoryStoreError(
+          `Failed to open memory store SQLite database at "${this.dbPath}": ${error instanceof Error ? error.message : String(error)}`,
+          'MEMORY_DB_ERROR',
+          { cause: error },
+        )
+      }
+    })().finally(() => {
+      this.opening = undefined
+    })
+    return this.opening
+  }
+
+  private async runDb<T>(operation: string, fn: (db: DatabaseSync) => T): Promise<T> {
+    const db = await this.open()
+    try {
+      return fn(db)
+    } catch (error) {
+      if (error instanceof MemoryStoreError) throw error
+      throw new MemoryStoreError(
+        `Memory store SQLite failure during ${operation}: ${error instanceof Error ? error.message : String(error)}`,
+        'MEMORY_DB_ERROR',
+        { cause: error },
+      )
+    }
+  }
+
+  /**
+   * Store or update an episodic memory indexed in SQLite FTS5.
+   * When `vectors` is enabled and no explicit `embedding` is provided, calls the
+   * configured embedder if present.
+   * @param input - fact content, optional tags, scope, sessionId, importance, and embedding.
+   * @returns the persisted episodic memory record.
+   */
+  async storeEpisode(input: StoreEpisodeInput): Promise<EpisodicMemory> {
+    const content = input.content.normalize('NFC').trim()
+    if (content.length === 0) {
+      throw new MemoryStoreError('Episodic memory content must be non-empty', 'MEMORY_INVALID_ARGUMENT')
+    }
+    const importance = input.importance ?? 0.5
+    if (!Number.isFinite(importance) || importance < 0 || importance > 1) {
+      throw new MemoryStoreError('Episodic memory importance must be a finite number between 0 and 1', 'MEMORY_INVALID_ARGUMENT')
+    }
+
+    const id = input.id !== undefined && input.id.trim().length > 0 ? input.id.trim() : randomUUID()
+    const tags = normalizeTags(input.tags)
+    const tagsText = tags.join(' ')
+    const tagsJson = JSON.stringify(tags)
+    const scope = input.scope !== undefined && input.scope.trim().length > 0 ? input.scope.trim() : 'global'
+    const sessionId = input.sessionId !== undefined && input.sessionId.trim().length > 0 ? input.sessionId.trim() : null
+
+    let embedding: number[] | undefined
+    if (input.embedding !== undefined) {
+      embedding = validateEmbeddingVector(input.embedding, 'episode embedding')
+    } else if (this.vectorsEnabled && this.embedder !== undefined) {
+      const computed = await this.embedder(`${content} ${tagsText}`.trim())
+      embedding = validateEmbeddingVector(computed, 'computed episode embedding')
+    }
+    const embeddingJson = embedding === undefined ? null : JSON.stringify(embedding)
+
+    return this.runDb('storeEpisode', (db) => {
+      const now = Date.now()
+      db.prepare(
+        `INSERT INTO episodic_memories (
+           id, content, tags, tags_json, scope, session_id, importance, embedding_json,
+           created_at, updated_at, accessed_at, access_count
+         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)
+         ON CONFLICT(id) DO UPDATE SET
+           content = excluded.content,
+           tags = excluded.tags,
+           tags_json = excluded.tags_json,
+           scope = excluded.scope,
+           session_id = COALESCE(excluded.session_id, episodic_memories.session_id),
+           importance = excluded.importance,
+           embedding_json = CASE
+             WHEN excluded.embedding_json IS NOT NULL THEN excluded.embedding_json
+             WHEN excluded.content = episodic_memories.content AND excluded.tags = episodic_memories.tags
+               THEN episodic_memories.embedding_json
+             ELSE NULL
+           END,
+           updated_at = excluded.updated_at`,
+      ).run(id, content, tagsText, tagsJson, scope, sessionId, importance, embeddingJson, now, now, now)
+
+      const row = db.prepare('SELECT * FROM episodic_memories WHERE id = ?').get(id)
+      if (row === undefined) {
+        throw new MemoryStoreError(`Failed to read stored episodic memory "${id}"`, 'MEMORY_DB_ERROR')
+      }
+      return rowToEpisode(row)
+    })
+  }
+
+  /**
+   * Search episodic memories via SQLite FTS5 BM25 ranking, optionally blended with
+   * cosine similarity when vector mode is enabled.
+   * @param query - search phrase or keywords.
+   * @param options - result limit, scope/tag/importance filters, and optional vector override.
+   * @returns ranked episodic recall hits ordered by descending score.
+   */
+  async recallEpisodes(query: string, options: RecallEpisodesOptions = {}): Promise<EpisodicRecallHit[]> {
+    const limit = options.limit ?? 10
+    if (!Number.isInteger(limit) || limit < 1) {
+      throw new MemoryStoreError('recallEpisodes limit must be a positive integer', 'MEMORY_INVALID_ARGUMENT')
+    }
+    if (
+      options.minImportance !== undefined
+      && (!Number.isFinite(options.minImportance) || options.minImportance < 0 || options.minImportance > 1)
+    ) {
+      throw new MemoryStoreError('recallEpisodes minImportance must be a finite number between 0 and 1', 'MEMORY_INVALID_ARGUMENT')
+    }
+    const requiredTags = normalizeTags(options.tags)
+    const useVectors = options.useVectors ?? this.vectorsEnabled
+    let queryEmbedding: number[] | undefined
+    if (useVectors) {
+      if (options.embedding !== undefined) {
+        queryEmbedding = validateEmbeddingVector(options.embedding, 'query embedding')
+      } else if (this.embedder !== undefined && query.trim().length > 0) {
+        const computed = await this.embedder(query.trim())
+        queryEmbedding = validateEmbeddingVector(computed, 'computed query embedding')
+      }
+    }
+
+    return this.runDb('recallEpisodes', (db) => {
+      const ftsQuery = buildFts5Query(query)
+      const candidates = new Map<string, { memory: EpisodicMemory; ftsScore: number; vectorScore?: number }>()
+
+      const whereClauses: string[] = []
+      const filterParams: SQLInputValue[] = []
+      if (options.scope !== undefined && options.scope.trim().length > 0) {
+        whereClauses.push('m.scope = ?')
+        filterParams.push(options.scope.trim())
+      }
+      if (options.minImportance !== undefined) {
+        whereClauses.push('m.importance >= ?')
+        filterParams.push(options.minImportance)
+      }
+      for (const tag of requiredTags) {
+        whereClauses.push('EXISTS (SELECT 1 FROM json_each(m.tags_json) WHERE value = ?)')
+        filterParams.push(tag)
+      }
+      const filterSql = whereClauses.length > 0 ? ` AND ${whereClauses.join(' AND ')}` : ''
+
+      if (ftsQuery !== undefined) {
+        const ftsRows = db.prepare(
+          `SELECT m.*, bm25(episodic_memories_fts) AS rank
+           FROM episodic_memories_fts
+           JOIN episodic_memories AS m ON m.rowid = episodic_memories_fts.rowid
+           WHERE episodic_memories_fts MATCH ?${filterSql}
+           ORDER BY rank ASC, m.importance DESC, m.updated_at DESC
+           LIMIT ?`,
+        ).all(ftsQuery, ...filterParams, Math.max(limit * 4, 40))
+
+        for (const row of ftsRows) {
+          const memory = rowToEpisode(row)
+          if (!requiredTags.every(tag => memory.tags.includes(tag))) continue
+          candidates.set(memory.id, {
+            memory,
+            ftsScore: normalizeBm25Score(sqlNumber(row, 'rank', 0)),
+          })
+        }
+      } else if (queryEmbedding === undefined) {
+        const wherePlain = whereClauses.length > 0 ? `WHERE ${whereClauses.join(' AND ')}` : ''
+        const recentRows = db.prepare(
+          `SELECT m.* FROM episodic_memories AS m
+           ${wherePlain}
+           ORDER BY m.importance DESC, m.updated_at DESC, m.id ASC
+           LIMIT ?`,
+        ).all(...filterParams, Math.max(limit * 2, 20))
+
+        for (const row of recentRows) {
+          const memory = rowToEpisode(row)
+          if (!requiredTags.every(tag => memory.tags.includes(tag))) continue
+          candidates.set(memory.id, { memory, ftsScore: 0.5 })
+        }
+      }
+
+      if (queryEmbedding !== undefined) {
+        const vecWhere = ['m.embedding_json IS NOT NULL', ...whereClauses].join(' AND ')
+        const vecRows = db.prepare(
+          `SELECT m.* FROM episodic_memories AS m WHERE ${vecWhere}`,
+        ).all(...filterParams)
+
+        for (const row of vecRows) {
+          const memory = rowToEpisode(row)
+          if (!requiredTags.every(tag => memory.tags.includes(tag))) continue
+          if (memory.embedding === undefined) continue
+          const sim = normalizedCosineSimilarity(queryEmbedding, memory.embedding)
+          if (sim === undefined) continue
+          const existing = candidates.get(memory.id)
+          if (existing !== undefined) {
+            existing.vectorScore = sim
+          } else {
+            candidates.set(memory.id, { memory, ftsScore: 0, vectorScore: sim })
+          }
+        }
+      }
+
+      const ranked: EpisodicRecallHit[] = []
+      for (const entry of candidates.values()) {
+        const vectorScore = entry.vectorScore
+        const baseScore = vectorScore !== undefined
+          ? (1 - this.vectorWeight) * entry.ftsScore + this.vectorWeight * vectorScore
+          : entry.ftsScore
+        const importanceBoost = 1 + entry.memory.importance * 0.1
+        const score = Math.min(1, baseScore * importanceBoost)
+        ranked.push({
+          memory: entry.memory,
+          score,
+          ftsScore: entry.ftsScore,
+          ...vectorScore === undefined ? {} : { vectorScore },
+        })
+      }
+
+      ranked.sort((a, b) =>
+        b.score - a.score
+        || b.memory.importance - a.memory.importance
+        || b.memory.updatedAt - a.memory.updatedAt
+        || a.memory.id.localeCompare(b.memory.id),
+      )
+
+      const top = ranked.slice(0, limit)
+      if (top.length > 0) {
+        const now = Date.now()
+        runInTransaction(db, () => {
+          const touchStmt = db.prepare(
+            'UPDATE episodic_memories SET accessed_at = ?, access_count = access_count + 1 WHERE id = ?',
+          )
+          for (const hit of top) {
+            touchStmt.run(now, hit.memory.id)
+          }
+        })
+        return top.map(hit => ({
+          ...hit,
+          memory: {
+            ...hit.memory,
+            accessedAt: now,
+            accessCount: hit.memory.accessCount + 1,
+          },
+        }))
+      }
+      return top
+    })
+  }
+
+  /**
+   * Delete one episodic memory by identifier.
+   * @param id - episodic memory identifier.
+   * @returns `true` if a row was deleted, `false` if no matching row existed.
+   */
+  async deleteEpisode(id: string): Promise<boolean> {
+    return this.runDb('deleteEpisode', (db) => {
+      const info = db.prepare('DELETE FROM episodic_memories WHERE id = ?').run(id)
+      return Number(info.changes) > 0
+    })
+  }
+
+  /**
+   * Prune old or excess low-importance episodic memories while keeping the FTS5 index synchronized.
+   * @param options - retention limits (`maxEntries`, `olderThanMs`, `minImportance`, `scope`).
+   * @returns counts of deleted and remaining episodic records.
+   */
+  async compactEpisodes(options: CompactEpisodesOptions = {}): Promise<CompactEpisodesResult> {
+    if (options.olderThanMs !== undefined && (!Number.isFinite(options.olderThanMs) || options.olderThanMs < 0)) {
+      throw new MemoryStoreError('compactEpisodes olderThanMs must be a non-negative finite number', 'MEMORY_INVALID_ARGUMENT')
+    }
+    if (
+      options.minImportance !== undefined
+      && (!Number.isFinite(options.minImportance) || options.minImportance < 0 || options.minImportance > 1)
+    ) {
+      throw new MemoryStoreError('compactEpisodes minImportance must be a finite number between 0 and 1', 'MEMORY_INVALID_ARGUMENT')
+    }
+    if (options.maxEntries !== undefined && (!Number.isInteger(options.maxEntries) || options.maxEntries < 0)) {
+      throw new MemoryStoreError('compactEpisodes maxEntries must be a non-negative integer', 'MEMORY_INVALID_ARGUMENT')
+    }
+
+    return this.runDb('compactEpisodes', db => runInTransaction(db, () => {
+      let deletedCount = 0
+      const scope = options.scope !== undefined && options.scope.trim().length > 0 ? options.scope.trim() : undefined
+
+      if (options.olderThanMs !== undefined) {
+        const cutoff = Date.now() - options.olderThanMs
+        const clauses = ['accessed_at < ?']
+        const params: SQLInputValue[] = [cutoff]
+        if (options.minImportance !== undefined) {
+          clauses.push('importance < ?')
+          params.push(options.minImportance)
+        }
+        if (scope !== undefined) {
+          clauses.push('scope = ?')
+          params.push(scope)
+        }
+        const info = db.prepare(`DELETE FROM episodic_memories WHERE ${clauses.join(' AND ')}`).run(...params)
+        deletedCount += Number(info.changes)
+      }
+
+      if (options.maxEntries !== undefined) {
+        const countSql = scope === undefined
+          ? 'SELECT COUNT(*) AS count FROM episodic_memories'
+          : 'SELECT COUNT(*) AS count FROM episodic_memories WHERE scope = ?'
+        const countRow = (scope === undefined
+          ? db.prepare(countSql).get()
+          : db.prepare(countSql).get(scope)) as { count?: number } | undefined
+        const excess = (countRow?.count ?? 0) - options.maxEntries
+        if (excess > 0) {
+          const pruneSql = scope === undefined
+            ? `DELETE FROM episodic_memories WHERE rowid IN (
+                 SELECT rowid FROM episodic_memories
+                 ORDER BY importance ASC, accessed_at ASC, id ASC
+                 LIMIT ?
+               )`
+            : `DELETE FROM episodic_memories WHERE rowid IN (
+                 SELECT rowid FROM episodic_memories
+                 WHERE scope = ?
+                 ORDER BY importance ASC, accessed_at ASC, id ASC
+                 LIMIT ?
+               )`
+          const info = scope === undefined
+            ? db.prepare(pruneSql).run(excess)
+            : db.prepare(pruneSql).run(scope, excess)
+          deletedCount += Number(info.changes)
+        }
+      }
+
+      const remainingRow = (scope === undefined
+        ? db.prepare('SELECT COUNT(*) AS count FROM episodic_memories').get()
+        : db.prepare('SELECT COUNT(*) AS count FROM episodic_memories WHERE scope = ?').get(scope)) as { count?: number } | undefined
+      return {
+        deletedCount,
+        remainingCount: remainingRow?.count ?? 0,
+      }
+    }))
+  }
+
+  /**
+   * Create or update a procedural playbook keyed by unique `name`.
+   * Updating an existing playbook preserves its historical `successCount`, `failureCount`, and `createdAt`.
+   * @param input - playbook name, optional domain, trigger condition, and procedure steps.
+   * @returns the persisted procedural playbook.
+   */
+  async upsertPlaybook(input: UpsertPlaybookInput): Promise<ProceduralPlaybook> {
+    const name = input.name.trim()
+    if (name.length === 0) {
+      throw new MemoryStoreError('Playbook name must be non-empty', 'MEMORY_INVALID_ARGUMENT')
+    }
+    const trigger = input.trigger.trim()
+    if (trigger.length === 0) {
+      throw new MemoryStoreError('Playbook trigger must be non-empty', 'MEMORY_INVALID_ARGUMENT')
+    }
+    const steps = input.steps.map(step => step.trim()).filter(step => step.length > 0)
+    if (steps.length === 0) {
+      throw new MemoryStoreError('Playbook steps must contain at least one non-empty step', 'MEMORY_INVALID_ARGUMENT')
+    }
+    const domain = input.domain !== undefined && input.domain.trim().length > 0 ? input.domain.trim() : 'general'
+
+    return this.runDb('upsertPlaybook', (db) => {
+      const now = Date.now()
+      const id = randomUUID()
+      db.prepare(
+        `INSERT INTO procedural_playbooks (
+           id, name, domain, trigger, steps_json, success_count, failure_count, last_used_at, created_at, updated_at
+         ) VALUES (?, ?, ?, ?, ?, 0, 0, NULL, ?, ?)
+         ON CONFLICT(name) DO UPDATE SET
+           domain = excluded.domain,
+           trigger = excluded.trigger,
+           steps_json = excluded.steps_json,
+           updated_at = excluded.updated_at`,
+      ).run(id, name, domain, trigger, JSON.stringify(steps), now, now)
+
+      const row = db.prepare('SELECT * FROM procedural_playbooks WHERE name = ?').get(name)
+      if (row === undefined) {
+        throw new MemoryStoreError(`Failed to read stored playbook "${name}"`, 'MEMORY_DB_ERROR')
+      }
+      return rowToPlaybook(row)
+    })
+  }
+
+  /**
+   * Look up a single procedural playbook by unique `name`.
+   * @param name - playbook identifier.
+   * @returns the matching playbook, or `undefined` if none exists.
+   */
+  async getPlaybook(name: string): Promise<ProceduralPlaybook | undefined> {
+    return this.runDb('getPlaybook', (db) => {
+      const row = db.prepare('SELECT * FROM procedural_playbooks WHERE name = ?').get(name.trim())
+      return row === undefined ? undefined : rowToPlaybook(row)
+    })
+  }
+
+  /**
+   * List procedural playbooks filtered by domain and/or query terms, ordered by
+   * relevance and net outcome effectiveness (`successCount - failureCount`).
+   * @param filter - optional domain, query, and limit constraints.
+   * @returns matching procedural playbooks.
+   */
+  async listPlaybooks(filter: PlaybookFilter = {}): Promise<ProceduralPlaybook[]> {
+    const limit = filter.limit ?? 20
+    if (!Number.isInteger(limit) || limit < 1) {
+      throw new MemoryStoreError('listPlaybooks limit must be a positive integer', 'MEMORY_INVALID_ARGUMENT')
+    }
+    return this.runDb('listPlaybooks', (db) => {
+      const domain = filter.domain !== undefined && filter.domain.trim().length > 0 ? filter.domain.trim() : undefined
+      const rows = domain === undefined
+        ? db.prepare(
+          `SELECT * FROM procedural_playbooks
+           ORDER BY (success_count - failure_count) DESC, success_count DESC, updated_at DESC, name ASC`,
+        ).all()
+        : db.prepare(
+          `SELECT * FROM procedural_playbooks
+           WHERE domain = ?
+           ORDER BY (success_count - failure_count) DESC, success_count DESC, updated_at DESC, name ASC`,
+        ).all(domain)
+
+      const playbooks = rows.map(rowToPlaybook)
+      const terms = filter.query === undefined ? [] : tokenizeSearchTerms(filter.query)
+      if (terms.length === 0) return playbooks.slice(0, limit)
+
+      return playbooks
+        .map(playbook => ({ playbook, match: playbookMatchScore(playbook, terms) }))
+        .filter(entry => entry.match > 0)
+        .sort((a, b) =>
+          b.match - a.match
+          || (b.playbook.successCount - b.playbook.failureCount) - (a.playbook.successCount - a.playbook.failureCount)
+          || b.playbook.successCount - a.playbook.successCount
+          || a.playbook.name.localeCompare(b.playbook.name),
+        )
+        .slice(0, limit)
+        .map(entry => entry.playbook)
+    })
+  }
+
+  /**
+   * Increment `successCount` or `failureCount` for an existing procedural playbook.
+   * @param name - unique playbook name.
+   * @param succeeded - `true` to increment `successCount`, `false` to increment `failureCount`.
+   * @returns the updated procedural playbook.
+   */
+  async recordPlaybookOutcome(name: string, succeeded: boolean): Promise<ProceduralPlaybook> {
+    const trimmed = name.trim()
+    if (trimmed.length === 0) {
+      throw new MemoryStoreError('Playbook name must be non-empty', 'MEMORY_INVALID_ARGUMENT')
+    }
+    return this.runDb('recordPlaybookOutcome', (db) => {
+      const now = Date.now()
+      const sql = succeeded
+        ? 'UPDATE procedural_playbooks SET success_count = success_count + 1, last_used_at = ?, updated_at = ? WHERE name = ?'
+        : 'UPDATE procedural_playbooks SET failure_count = failure_count + 1, last_used_at = ?, updated_at = ? WHERE name = ?'
+      const info = db.prepare(sql).run(now, now, trimmed)
+      if (Number(info.changes) === 0) {
+        throw new MemoryStoreError(`Procedural playbook "${trimmed}" was not found`, 'MEMORY_NOT_FOUND')
+      }
+      const row = db.prepare('SELECT * FROM procedural_playbooks WHERE name = ?').get(trimmed)
+      if (row === undefined) {
+        throw new MemoryStoreError(`Procedural playbook "${trimmed}" was not found`, 'MEMORY_NOT_FOUND')
+      }
+      return rowToPlaybook(row)
+    })
+  }
+
+  /**
+   * Delete a procedural playbook by unique `name`.
+   * @param name - playbook identifier.
+   * @returns `true` if deleted, `false` if no matching playbook existed.
+   */
+  async deletePlaybook(name: string): Promise<boolean> {
+    return this.runDb('deletePlaybook', (db) => {
+      const info = db.prepare('DELETE FROM procedural_playbooks WHERE name = ?').run(name.trim())
+      return Number(info.changes) > 0
+    })
+  }
+
+  /**
+   * Search both episodic memories and procedural playbooks in one call.
+   * @param query - search phrase or keywords.
+   * @param options - optional limit, scope, domain, and vector settings.
+   * @returns combined episodic hits and matching procedural playbooks.
+   */
+  async recall(
+    query: string,
+    options: RecallEpisodesOptions & { readonly domain?: string } = {},
+  ): Promise<MemoryRecallResult> {
+    const [episodes, playbooks] = await Promise.all([
+      this.recallEpisodes(query, options),
+      this.listPlaybooks({
+        query,
+        ...options.domain === undefined ? {} : { domain: options.domain },
+        ...options.limit === undefined ? {} : { limit: options.limit },
+      }),
+    ])
+    return { episodes, playbooks }
+  }
+
+  /**
+   * Compute and cache a deterministic, bounded Markdown digest for `sessionId` ONCE.
+   * Subsequent calls for the same `sessionId` return the cached string verbatim so
+   * mid-session writes never mutate the system prompt or invalidate LLM KV caches.
+   * @param sessionId - Session identifier keying the cached digest.
+   * @returns fixed Markdown digest for that Session (empty string when memory is empty at Session start).
+   */
+  async getSessionDigest(sessionId: string): Promise<string> {
+    const key = sessionId.trim()
+    if (key.length === 0) {
+      throw new MemoryStoreError('sessionId must be non-empty', 'MEMORY_INVALID_ARGUMENT')
+    }
+    const cached = this.sessionDigests.get(key)
+    if (cached !== undefined) return cached
+
+    return this.runDb('getSessionDigest', (db) => {
+      const cachedAfterOpen = this.sessionDigests.get(key)
+      if (cachedAfterOpen !== undefined) return cachedAfterOpen
+
+      const episodeRows = this.digestMaxEpisodes > 0
+        ? db.prepare(
+          `SELECT * FROM episodic_memories
+           ORDER BY importance DESC, updated_at DESC, id ASC
+           LIMIT ?`,
+        ).all(this.digestMaxEpisodes)
+        : []
+
+      const playbookRows = this.digestMaxPlaybooks > 0
+        ? db.prepare(
+          `SELECT * FROM procedural_playbooks
+           ORDER BY (success_count - failure_count) DESC, success_count DESC, updated_at DESC, name ASC
+           LIMIT ?`,
+        ).all(this.digestMaxPlaybooks)
+        : []
+
+      const digest = formatMemoryDigest(
+        episodeRows.map(rowToEpisode),
+        playbookRows.map(rowToPlaybook),
+        this.digestMaxChars,
+      )
+      this.sessionDigests.set(key, digest)
+      return digest
+    })
+  }
+
+  /**
+   * Close the underlying SQLite connection, if open, and invalidate any in-flight open.
+   */
+  close(): void {
+    this.openEpoch += 1
+    if (this.db === undefined) return
+    this.db.close()
+    this.db = undefined
+  }
+}
+
+export default MemoryStoreService

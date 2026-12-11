@@ -96,3 +96,31 @@ export function formatCacheHitPercent(
   }
   return `99.${'9'.repeat(distinguishingPlaces - 1)}${10 - roundedLoss}`
 }
+
+/**
+ * Format a priced USD figure without scientific notation or misleading rounding to `$0`.
+ * @param costUsd - non-negative priced USD amount.
+ * @returns formatted USD string such as `$0.00`, `$0.0025`, `$0.15`, or `$1.25`.
+ */
+export function formatUsd(costUsd: number): string {
+  if (costUsd === 0) return '$0.00'
+  if (costUsd < 0.000001) return '<$0.000001'
+  if (costUsd < 0.0001) return `$${costUsd.toFixed(6).replace(/\.?0+$/u, '')}`
+  if (costUsd < 1) return `$${costUsd.toFixed(4).replace(/(\.\d\d)0+$/u, '$1').replace(/(\.\d\d[1-9])0$/u, '$1')}`
+  return `$${costUsd.toFixed(2)}`
+}
+
+/**
+ * Format ledger cost counts for display, showing `"unpriced"` (never `$0`) when no price is configured.
+ * @param counts - ledger counts carrying optional `costUsd` and `unpricedRequests`.
+ * @param t - Chat locale seat.
+ * @returns formatted USD string or localized unpriced label.
+ */
+export function formatUsageCost(
+  counts: { readonly costUsd?: number; readonly unpricedRequests?: number },
+  t: ChatViewSlotProps['t'],
+): string {
+  if (counts.costUsd === undefined) return t('stats.cost.unpriced')
+  const cost = formatUsd(counts.costUsd)
+  return (counts.unpricedRequests ?? 0) > 0 ? t('stats.cost.partial', { cost }) : cost
+}

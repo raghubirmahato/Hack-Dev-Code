@@ -101,6 +101,27 @@ const FAILURE_SCHEMA = {
   },
 } as const
 
+const BUDGET_SCHEMA = {
+  type: 'object',
+  additionalProperties: false,
+  properties: {
+    tokens: { type: 'number' },
+    usd: { type: 'number' },
+    minutes: { type: 'number' },
+  },
+} as const
+
+const BUDGET_EXCEEDED_SCHEMA = {
+  type: 'object',
+  additionalProperties: false,
+  properties: {
+    code: { type: 'string', required: true, const: 'budget-exceeded' },
+    limit: { type: 'string', required: true, enum: ['tokens', 'usd', 'minutes'] },
+    reason: { type: 'string', required: true },
+    exceededAt: { type: 'string', required: true },
+  },
+} as const
+
 const TASK_PROPERTIES = {
   type: 'object',
   additionalProperties: false,
@@ -115,6 +136,8 @@ const TASK_PROPERTIES = {
     updatedAt: { type: 'string' },
     lastDelivery: DELIVERY_SCHEMA,
     lastFailure: FAILURE_SCHEMA,
+    budget: BUDGET_SCHEMA,
+    budgetExceeded: BUDGET_EXCEEDED_SCHEMA,
   },
 } as const
 
@@ -268,7 +291,7 @@ function targetHelp(newSessionIntervalSeconds: number): string {
 }
 
 /** Edit parameters that only an update accepts. */
-const PATCH_FIELDS = ['title', 'prompt', 'rrule', 'target', 'active'] as const
+const PATCH_FIELDS = ['title', 'prompt', 'rrule', 'target', 'active', 'budget'] as const
 
 /** Deterministic model content for every canonical Schedule value. */
 function renderValue(_args: unknown, value: unknown): ContentBlock[] {
@@ -278,7 +301,7 @@ function renderValue(_args: unknown, value: unknown): ContentBlock[] {
 }
 
 /** Authoritative timing and management fields, without Host delivery bookkeeping. */
-type ModelTask = ScheduleRecord & Pick<ScheduleCatalogEntry, 'target' | 'status' | 'updatedAt' | 'lastFailure'> & {
+type ModelTask = ScheduleRecord & Pick<ScheduleCatalogEntry, 'target' | 'status' | 'updatedAt' | 'lastFailure' | 'budget' | 'budgetExceeded'> & {
   readonly scheduledAtLocal: string
   readonly lastDelivery?: Pick<ScheduleDeliveryReceipt, 'scheduledAt' | 'deliveredAt' | 'targetSessionId'>
 }
@@ -395,11 +418,23 @@ function registerScheduleTools(ctx: Context): void {
       prompt: { type: 'string', required: true, description: 'Instruction delivered at each occurrence.' },
       rrule: { type: 'string', required: true, description: RRULE_HELP },
       target: { type: 'string', required: true, enum: TARGET_CHOICES, description: targetDescription },
+      budget: {
+        type: 'object',
+        additionalProperties: false,
+        description: 'Optional spending limits across deliveries (positive tokens, usd, and/or minutes); '
+          + 'the task stops with budget-exceeded once any limit is reached.',
+        properties: {
+          tokens: { type: 'number', description: 'Maximum cumulative tokens across deliveries.' },
+          usd: { type: 'number', description: 'Maximum cumulative USD cost across deliveries.' },
+          minutes: { type: 'number', description: 'Maximum elapsed minutes since task creation.' },
+        },
+      },
     },
     output: { schema: CREATE_OUTPUT_SCHEMA, render: renderValue },
     execute(args, exec) {
       return runForCaller(exec, CREATE_ERRORS, agent => ctx.schedule.create({
         title: args.title, prompt: args.prompt, timing: { kind: 'rrule', rrule: args.rrule }, target: targetFor(agent, args.target),
+        ...(args.budget === undefined ? {} : { budget: args.budget }),
       }, agent.session.id, exec.signal).then(modelTask))
     },
     presentCall: args => present('Create scheduled task', 'other', args.title),
@@ -466,6 +501,16 @@ function registerScheduleTools(ctx: Context): void {
         + 'working directory and preset. Choices are the same as schedule_create.' },
       active: { type: 'boolean', description: 'false pauses the task; true resumes only if its timing has a future occurrence. '
         + 'Otherwise provide a new rrule.' },
+      budget: {
+        type: 'object',
+        additionalProperties: false,
+        description: 'Optional replacement spending limits (tokens, usd, and/or minutes); updating clears budgetExceeded.',
+        properties: {
+          tokens: { type: 'number', description: 'Maximum cumulative tokens across deliveries.' },
+          usd: { type: 'number', description: 'Maximum cumulative USD cost across deliveries.' },
+          minutes: { type: 'number', description: 'Maximum elapsed minutes since task creation.' },
+        },
+      },
       expectedUpdatedAt: {
         type: 'string',
         description: 'updatedAt from the latest result that returned this task; '
@@ -490,9 +535,13 @@ function registerScheduleTools(ctx: Context): void {
             ...(args.rrule === undefined ? {} : { timing: { kind: 'rrule' as const, rrule: args.rrule } }),
             ...(args.target === undefined ? {} : { target: targetFor(agent, args.target) }),
             ...(args.active === undefined ? {} : { active: args.active }),
+            ...(args.budget === undefined ? {} : { budget: args.budget }),
           }
           if (Object.keys(patch).length === 0) {
-            throw new ScheduleInputError('invalid_selector', 'update requires at least one of title, prompt, rrule, target, or active.')
+            throw new ScheduleInputError(
+              'invalid_selector',
+              'update requires at least one of title, prompt, rrule, target, active, or budget.',
+            )
           }
           request = { id, action: 'update', patch, ...expected }
         }

@@ -49,11 +49,11 @@ it('keeps one persistent profile with a chosen channel, size and vision tools wh
   ])
 })
 
-it('connects exclusively to the running Chrome profile through one shared relay connection', async () => {
+it('connects concurrently to the running Chrome profile through one shared relay connection', async () => {
   const ctx = new Context()
   await Provider.apply(ctx, Provider.Config({ mode: 'connect', channel: 'stable', vision: true }))
   const options = vi.mocked(mountSessionMcp).mock.calls[0]![1]
-  expect(options.exclusive).toBe(true)
+  expect(options.exclusive).toBe(false)
   expect(options.args.slice(1, 3)).toEqual(['--no-usage-statistics', '--ws-endpoint'])
   expect(options.args[3]).toMatch(/^ws:\/\/127\.0\.0\.1:\d+\/devtools\/browser\/[0-9a-f]{48}$/u)
   expect(options.args.slice(4)).toEqual(['--experimental-vision', '--category-performance=false', '--category-emulation=false'])

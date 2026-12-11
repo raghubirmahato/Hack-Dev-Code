@@ -1059,6 +1059,18 @@ The abstract `llm` service: an adapter registry plus a streaming model-call API,
 
 ```ts cordis-catalog
 /**
+ * Return the configured ordered failover chain.
+ * @returns frozen provider/model routes tried on 429 or quota errors.
+ */
+failoverRoutes(): readonly FailoverRoute[]
+
+/**
+ * Replace the runtime's ordered failover chain (for example after settings reload).
+ * @param routes - ordered provider/model routes, ending at local Ollama when configured.
+ */
+setFailover(routes: readonly FailoverRoute[]): void
+
+/**
  * Register the describer that turns images into text for text-only models. The most recent registration serves;
  * disposal with the owning fiber restores the previous one, or the bare placeholder.
  * @param describer - the image describer.
@@ -1274,7 +1286,21 @@ record( provider: string, model: string, usage: TokenUsage, at: Date = new Date(
  * @param sessionId - the session id to summarize.
  * @returns direct counts (`own`), subagent-tree roll-up (`total`), per-model breakdown and child ids.
  */
-async sessionUsage(sessionId: string): Promise<LlmSessionUsage>
+@Remote('sessionUsage') async sessionUsage(sessionId: string): Promise<LlmSessionUsage>
+
+/**
+ * Token usage and USD cost attributed to one goal across its direct and subagent replies.
+ * @param goalId - the goal id to summarize.
+ * @returns summed counts and per-model breakdown.
+ */
+@Remote('goalUsage') async goalUsage(goalId: string): Promise<LlmGoalUsage>
+
+/**
+ * Token usage and USD cost attributed to one scheduled task across its deliveries and subagent replies.
+ * @param scheduleId - the scheduled task id to summarize.
+ * @returns summed counts and per-model breakdown.
+ */
+@Remote('scheduleUsage') async scheduleUsage(scheduleId: string): Promise<LlmScheduleUsage>
 
 /**
  * Token usage and USD cost today, over the last 7 and 30 days and since counting began, by model and by day, on the

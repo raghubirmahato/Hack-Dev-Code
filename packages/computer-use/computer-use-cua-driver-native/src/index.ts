@@ -18,6 +18,18 @@ import type {} from '@hackdevcode/dsh-tools'
 import { CuaDriverError } from './error.ts'
 
 export { CuaDriverError, type CuaDriverErrorCode } from './error.ts'
+export {
+  WaylandPortalInput,
+  createFileRestoreTokenStore,
+  detectXkbLayout,
+  evdevCodesForXkbLayout,
+  resolveX11Keysym,
+  xkbKeyStrokeForChar,
+  type PortalBus,
+  type PortalRestoreTokenStore,
+  type XkbLayoutInfo,
+  type XkbKeyStroke,
+} from './wayland-portal.ts'
 
 /** Cordis plugin identity for the native Cua Driver provider. */
 export const name = 'computer-use-cua-driver-native'

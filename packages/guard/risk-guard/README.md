@@ -7,7 +7,7 @@ kind: "package-reference"
 
 ## Summary
 
-This package makes runs nobody watches safe to leave alone. While a Session uses the `unattended-safe` permission preset, every tool call gets a deterministic risk score. Calls that must never happen unattended are refused. Risky calls wait for your approval in the app up to a time limit and are refused when it passes. A destructive call is preceded by a git checkpoint of the workspace. Sessions under other presets are not affected. The `dsh` base bundle mounts it and adds the preset.
+This package makes runs nobody watches safe to leave alone. While a Session uses the `unattended-safe` permission preset, every tool call gets a deterministic risk score. Calls that must never happen unattended are refused. Risky or asking calls are routed to `@hackdevcode/dsh-experimental-auto-review` (failing closed) when mounted, or otherwise wait for your approval in the app up to a time limit and are refused when it passes. A destructive call is preceded by a git checkpoint of the workspace. Sessions under other presets are not affected. The `dsh` base bundle mounts it and adds the preset, and the `hackdev daemon` Web Host selects `unattended-safe` automatically for schedule-started and boot-resumed Sessions while leaving interactive Sessions on their default preset.
 
 ## Table of Contents
 
@@ -40,7 +40,7 @@ A checkpoint is the workspace's state, uncommitted changes included, stored as `
 <a id="understand-the-implementation"></a>
 ## Understand the implementation
 
-A `tools/pre-execute` listener runs after the other policies. For an allowed call of a Session whose current preset is in `presets`, it scores the call's final arguments (`command` for shell tools, `file_path` or `path` for file tools) against the working directory. A refusal returns `RiskGuardError` `RISK_DENIED`; an approval request goes through `ctx.approval` with a signal that ends at the time limit, so an unanswered request settles as cancelled and is refused. Without an approval service, risky calls are refused.
+A `tools/pre-execute` listener runs after the other policies. For an allowed or asking call of a Session whose current preset is in `presets`, it scores the call's final arguments (`command` for shell tools, `file_path` or `path` for file tools) against the working directory. A refusal returns `RiskGuardError` `RISK_DENIED`. For risky or asking calls, if `ctx.riskAutoReviewer` (provided by `@hackdevcode/dsh-experimental-auto-review`) is mounted, it reviews the call first and fails closed on denial, timeout, or error; otherwise a risky call goes through `ctx.approval` with a signal that ends at the time limit, so an unanswered request settles as cancelled and is refused. Without an approval service or auto-reviewer, risky calls are refused.
 
 | File | Role |
 |---|---|
@@ -75,5 +75,3 @@ Append-only, like any tool result.
 <a id="known-limitations-and-deferred-work"></a>
 
 - **Shell commands are read as text.** A command built at run time (variables, scripts written then run, aliases) can hide what it does; the score is a conservative filter, not a sandbox. The workspace-write sandbox of the preset still applies.
-- **Auto-review is not consulted.** Risky calls go to the person; routing them to `dsh-experimental-auto-review` first is deferred.
-- **Daemon-started runs do not select the preset yet.** The user-session daemon (plan item 5.1) should start its runs under `unattended-safe`.

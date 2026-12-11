@@ -64,6 +64,8 @@
     "@hackdevcode/dsh-util-time": "workspace:*",
     "@hackdevcode/dsh-workspace": "workspace:*",
     "@hackdevcode/cordis": "workspace:~",
+    "@hackdevcode/dsh-llm-usage-ledger": "workspace:*",
+    "@hackdevcode/dsh-permission-presets": "workspace:*",
     "@hackdevcode/dsh-power-manager": "workspace:*"
   },
   "dependencies": {
@@ -113,9 +115,17 @@
     "@hackdevcode/cordis": "workspace:~",
     "@hackdevcode/dsh-goal": "workspace:*",
     "@hackdevcode/dsh-goal-round-driver": "workspace:*",
+    "@hackdevcode/dsh-llm-usage-ledger": "workspace:*",
+    "@hackdevcode/dsh-permission-presets": "workspace:*",
     "@hackdevcode/dsh-power-manager": "workspace:*"
   },
   "peerDependenciesMeta": {
+    "@hackdevcode/dsh-llm-usage-ledger": {
+      "optional": true
+    },
+    "@hackdevcode/dsh-permission-presets": {
+      "optional": true
+    },
     "@hackdevcode/dsh-power-manager": {
       "optional": true
     }

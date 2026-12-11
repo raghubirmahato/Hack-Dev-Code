@@ -78,7 +78,9 @@ import * as StagehandBrowserTools from '@hackdevcode/dsh-experimental-browser-us
 import TeamService from '@hackdevcode/dsh-agent-team'
 import * as ToolTeam from '@hackdevcode/dsh-tool-agent-team'
 import * as ToolTodo from '@hackdevcode/dsh-tool-todo'
+import * as ToolAudio from '@hackdevcode/dsh-tool-audio'
 import * as ToolVideo from '@hackdevcode/dsh-tool-video'
+import MemoryStoreService from '@hackdevcode/dsh-memory-store'
 import * as VisionBridge from '@hackdevcode/dsh-llm-vision-bridge'
 import type PluginManager from '@hackdevcode/dsh-plugin-manager'
 import * as PluginManagerTools from '@hackdevcode/dsh-plugin-manager/tools'
@@ -219,6 +221,18 @@ export interface ToolPackage {
  * guard proves it is exhaustive against the on-disk glob.
  */
 const TOOL_PACKAGES: ToolPackage[] = [
+  {
+    pkg: '@hackdevcode/dsh-tool-audio',
+    dir: 'tool-audio',
+    source: 'packages/media/tool-audio/src/index.ts',
+    requires: ['ctx.workingDirectory', 'ctx.tools', 'ctx.fs', 'FFmpeg on the host (execution)', 'sherpa-onnx-node + Whisper tiny ONNX weights downloaded on first use (execution)'],
+    writes: ['tool/call', 'fs/observed after read presence/absence', 'cached model files on first use', 'tool/result'],
+    async mount(ctx) {
+      await ctx.plugin(ToolAudio)
+    },
+    note:
+      'Decodes audio to 16 kHz mono via FFmpeg, runs Silero VAD and chunked Whisper tiny ONNX locally via `sherpa-onnx-node` (MIT weights downloaded on first use with pinned SHA-256 checks).',
+  },
   {
     pkg: '@hackdevcode/dsh-tool-video',
     dir: 'tool-video',
@@ -514,7 +528,7 @@ const TOOL_PACKAGES: ToolPackage[] = [
       await ctx.plugin(ToolPty)
     },
     note:
-      'The six terminal tools are opt-in and complement one-shot shell/filesystem tools. `terminal_send(run_in_background: true)` registers with `ctx.jobs`; TUI, named key sequences, BEL, resize, auto-start, and cross-agent sharing are absent from the schema.',
+      'The seven terminal tools are mounted in Web (`terminal_open`, `terminal_send`, `terminal_read`, `terminal_screen`, `terminal_list`, `terminal_close`, `terminal_kill`) and complement one-shot shell/filesystem tools. `terminal_open` accepts optional `cols`/`rows`, `terminal_send` supports named `keys` (`Up`, `Ctrl+C`, `F10`, etc.) and `run_in_background: true` (via `ctx.jobs`), and `terminal_screen` returns the 2D headless cell grid and cursor position.',
   },
   {
     pkg: '@hackdevcode/dsh-terminal-panel',
@@ -837,6 +851,18 @@ const TOOL_PACKAGES: ToolPackage[] = [
     },
     note:
       'web_search and web_fetch keep provider selection behind ctx.web so model-visible schemas stay stable across backend swaps.',
+  },
+  {
+    pkg: '@hackdevcode/dsh-memory-store',
+    dir: 'memory-store',
+    source: 'packages/memory/memory-store/src/tools.ts',
+    requires: ['ctx.tools', 'optional ctx.systemPrompt for the fixed once-per-Session digest'],
+    writes: ['tool/call', 'tool/result', 'SQLite episodic_memories and procedural_playbooks tables'],
+    async mount(ctx) {
+      await ctx.plugin(MemoryStoreService, { dbPath: ':memory:' })
+    },
+    note:
+      'memory_store and memory_recall expose SQLite FTS5 episodic memory (optional vectors off by default) and procedural playbooks with outcome counts, alongside a fixed once-per-Session prompt digest that preserves LLM prompt-cache stability.',
   },
 ]
 

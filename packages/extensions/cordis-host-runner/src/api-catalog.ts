@@ -530,6 +530,36 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
     ],
   },
   {
+    key: 'auditLog',
+    summary: 'Append-only hash-chained audit log service recording tool executions and trust decisions.',
+    description: 'Append-only hash-chained audit log service recording tool executions and trust decisions.',
+    methods: [
+      {
+        signature: 'readonly filePath: string',
+        description: 'Path of the JSONL audit log file owned by this service.',
+        parameters: [],
+      },
+      {
+        signature: 'recordToolCall(payload: AuditToolCallPayload, at: Date = new Date()): Promise<AuditRow>',
+        description: 'Append one hash-chained `tool_call` row to the audit log.',
+        parameters: [{ name: 'payload', description: 'tool call audit attributes (with hashed arguments).' }, { name: 'at', description: 'optional timestamp override; defaults to now.' }],
+        returns: 'the sealed audit row once appended to disk.',
+      },
+      {
+        signature: 'recordTrustDecision(payload: AuditTrustDecisionPayload, at: Date = new Date()): Promise<AuditRow>',
+        description: 'Append one hash-chained `trust_decision` row to the audit log.',
+        parameters: [{ name: 'payload', description: 'trust or permission decision attributes.' }, { name: 'at', description: 'optional timestamp override; defaults to now.' }],
+        returns: 'the sealed audit row once appended to disk.',
+      },
+      {
+        signature: 'async flush(): Promise<void>',
+        description: 'Wait until all queued audit writes have settled on disk.',
+        parameters: [],
+        returns: 'resolves after the serialized append queue drains.',
+      },
+    ],
+  },
+  {
     key: 'authorization',
     summary: '`ctx.authorization`: a registry of credential-obtaining flows, one attempt at a time per key.',
     description: '`ctx.authorization`: a registry of credential-obtaining flows, one attempt at a time per key.',
@@ -1405,6 +1435,76 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         description: 'Define `fn` for execution processes; each run names its environment. Only its source text and the names of its origin handlers are sent, so `fn` must be a self-contained function or arrow expression without host closures. The type of `fn`\'s first parameter determines the arguments of each call. Arguments, results and origin values are copied by structured clone; values it cannot copy, such as functions, fail their run. The own property names of `options.handlers`, read here once, are the `env.origin` methods; names added to the object later are neither exposed nor served, while an origin call looks its handler up on the object when it arrives. The handlers\' types determine `env.origin` parameter types and awaited result types. Handlers serve every call and receive only parameters from the function, so host state that belongs to one call, such as a tool call\'s background job, needs a definition made for that call. Defining neither contacts an environment nor requires a registration.',
         parameters: [{ name: 'fn', description: 'daemon-side code receiving each call\'s arguments and the daemon environment.' }, { name: 'options', description: 'result validation and host handlers.' }],
         returns: 'a function that runs `fn` at most once per call.',
+      },
+    ],
+  },
+  {
+    key: 'feedbackMiner',
+    summary: 'Cordis service that mines thumbs-down feedback, undo forks, and clusters of recurring tool errors into persisted proposal cards with evidence for human approval or rejection.',
+    description: 'Cordis service that mines thumbs-down feedback, undo forks, and clusters of recurring tool errors into persisted proposal cards with evidence for human approval or rejection.',
+    methods: [
+      {
+        signature: 'readonly dbPath: string',
+        description: 'Path of the SQLite database file owned by this service.',
+        parameters: [],
+      },
+      {
+        signature: 'readonly minErrorClusterSize: number',
+        description: 'Minimum matching tool errors required to raise a proposal card.',
+        parameters: [],
+      },
+      {
+        signature: 'ingestThumbsDown(signal: ThumbsDownSignal): Promise<IngestSignalResult>',
+        description: 'Ingest a thumbs-down user feedback signal and create or enrich a pending proposal card.',
+        parameters: [{ name: 'signal', description: 'negative user rating details.' }],
+        returns: 'stored signal id and the created or updated proposal card.',
+      },
+      {
+        signature: 'ingestUndoFork(signal: UndoForkSignal): Promise<IngestSignalResult>',
+        description: 'Ingest an undo/fork signal and create or enrich a pending proposal card.',
+        parameters: [{ name: 'signal', description: 'undone or forked turn details.' }],
+        returns: 'stored signal id and the created or updated proposal card.',
+      },
+      {
+        signature: 'ingestToolError(signal: ToolErrorSignal): Promise<IngestSignalResult>',
+        description: 'Ingest a tool error signal and cluster matching failures by `(tool, normalizedSignature)`. A proposal card is created only once the active cluster reaches `minErrorClusterSize`, carrying every clustered failure as evidence.',
+        parameters: [{ name: 'signal', description: 'tool execution failure details.' }],
+        returns: 'stored signal id plus the proposal card once the cluster meets threshold.',
+      },
+      {
+        signature: 'async listProposals(filter: ProposalFilter = {}): Promise<ProposalCard[]>',
+        description: 'List persisted proposal cards matching optional status, kind, domain, and limit filters.',
+        parameters: [{ name: 'filter', description: 'optional filtering criteria.' }],
+        returns: 'proposal cards ordered by most recently updated first.',
+      },
+      {
+        signature: 'async getProposal(id: string): Promise<ProposalCard | undefined>',
+        description: 'Retrieve a single proposal card by identifier.',
+        parameters: [{ name: 'id', description: 'proposal card identifier.' }],
+        returns: 'the proposal card, or `undefined` if not found.',
+      },
+      {
+        signature: 'approveProposal(id: string, note?: string): Promise<ProposalCard>',
+        description: 'Approve a pending proposal card with an optional reviewer note.',
+        parameters: [{ name: 'id', description: 'proposal card identifier.' }, { name: 'note', description: 'optional approval comment recorded on the card.' }],
+        returns: 'the updated proposal card with `status: "approved"`.',
+      },
+      {
+        signature: 'rejectProposal(id: string, note?: string): Promise<ProposalCard>',
+        description: 'Reject a pending proposal card with an optional reviewer note.',
+        parameters: [{ name: 'id', description: 'proposal card identifier.' }, { name: 'note', description: 'optional rejection rationale recorded on the card.' }],
+        returns: 'the updated proposal card with `status: "rejected"`.',
+      },
+      {
+        signature: 'async flush(): Promise<void>',
+        description: 'Wait until all queued signal ingests and proposal decisions have settled in SQLite.',
+        parameters: [],
+        returns: 'resolves once the serialized write queue drains.',
+      },
+      {
+        signature: 'close(): void',
+        description: 'Close the underlying SQLite connection, if open, and invalidate any in-flight open.',
+        parameters: [],
       },
     ],
   },
@@ -2657,6 +2757,17 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
     description: 'The abstract `llm` service: an adapter registry plus a streaming model-call API, interceptable via the `llm/stream` waterfall.',
     methods: [
       {
+        signature: 'failoverRoutes(): readonly FailoverRoute[]',
+        description: 'Return the configured ordered failover chain.',
+        parameters: [],
+        returns: 'frozen provider/model routes tried on 429 or quota errors.',
+      },
+      {
+        signature: 'setFailover(routes: readonly FailoverRoute[]): void',
+        description: 'Replace the runtime\'s ordered failover chain (for example after settings reload).',
+        parameters: [{ name: 'routes', description: 'ordered provider/model routes, ending at local Ollama when configured.' }],
+      },
+      {
         signature: 'registerImageDescriber(describer: ImageDescriber): () => Promise<void>',
         description: 'Register the describer that turns images into text for text-only models. The most recent registration serves; disposal with the owning fiber restores the previous one, or the bare placeholder.',
         parameters: [{ name: 'describer', description: 'the image describer.' }],
@@ -2786,10 +2897,22 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         returns: 'the recorded entry, including `costUsd` when priced or omitting it when unpriced.',
       },
       {
-        signature: 'async sessionUsage(sessionId: string): Promise<LlmSessionUsage>',
+        signature: '@Remote(\'sessionUsage\') async sessionUsage(sessionId: string): Promise<LlmSessionUsage>',
         description: 'Token usage and USD cost attributed to one session, including both its own direct replies and the roll-up across its transitive subagent descendants.',
         parameters: [{ name: 'sessionId', description: 'the session id to summarize.' }],
         returns: 'direct counts (`own`), subagent-tree roll-up (`total`), per-model breakdown and child ids.',
+      },
+      {
+        signature: '@Remote(\'goalUsage\') async goalUsage(goalId: string): Promise<LlmGoalUsage>',
+        description: 'Token usage and USD cost attributed to one goal across its direct and subagent replies.',
+        parameters: [{ name: 'goalId', description: 'the goal id to summarize.' }],
+        returns: 'summed counts and per-model breakdown.',
+      },
+      {
+        signature: '@Remote(\'scheduleUsage\') async scheduleUsage(scheduleId: string): Promise<LlmScheduleUsage>',
+        description: 'Token usage and USD cost attributed to one scheduled task across its deliveries and subagent replies.',
+        parameters: [{ name: 'scheduleId', description: 'the scheduled task id to summarize.' }],
+        returns: 'summed counts and per-model breakdown.',
       },
       {
         signature: '@Remote(\'summary\') async summary(): Promise<LlmUsageSummary>',
@@ -3083,6 +3206,140 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         description: 'Register one server and expose resource tools while that scope has providers.',
         parameters: [{ name: 'server', description: 'configured server name, unique in this scope.' }, { name: 'provider', description: 'connection-owned resource operations.' }],
         returns: 'the effect disposer for this exact registration.',
+      },
+    ],
+  },
+  {
+    key: 'mediaCache',
+    summary: 'Persistent SQLite cache for derived media outputs (OCR text, image descriptions, and audio transcripts), keyed by `(contentHash, kind, pipelineVersion)`.',
+    description: 'Persistent SQLite cache for derived media outputs (OCR text, image descriptions, and audio transcripts), keyed by `(contentHash, kind, pipelineVersion)`.',
+    methods: [
+      {
+        signature: 'async get<T>(contentHash: string, kind: MediaCacheKind, pipelineVersion: string): Promise<T | undefined>',
+        description: 'Read one cached value by content hash, kind, and pipeline version.',
+        parameters: [{ name: 'contentHash', description: 'content digest (for example `sha256:...`).' }, { name: 'kind', description: 'entry kind (`ocr_text`, `image_description`, `audio_transcript`).' }, { name: 'pipelineVersion', description: 'version string identifying the model/prompt/settings pipeline.' }],
+        returns: 'deserialized value, or `undefined` on a cache miss.',
+      },
+      {
+        signature: 'async set(contentHash: string, kind: MediaCacheKind, pipelineVersion: string, value: unknown): Promise<void>',
+        description: 'Store one derived media output and enforce the configured LRU row limit.',
+        parameters: [{ name: 'contentHash', description: 'content digest.' }, { name: 'kind', description: 'entry kind.' }, { name: 'pipelineVersion', description: 'pipeline version string.' }, { name: 'value', description: 'JSON-serializable result to cache (`undefined` is ignored).' }],
+      },
+      {
+        signature: 'async getOrCompute<T>( contentHash: string, kind: MediaCacheKind, pipelineVersion: string, compute: () => Promise<T>, ): Promise<T>',
+        description: 'Look up `(contentHash, kind, pipelineVersion)` and compute + cache it on a miss, coalescing concurrent in-flight misses for the same key.',
+        parameters: [{ name: 'contentHash', description: 'content digest.' }, { name: 'kind', description: 'entry kind.' }, { name: 'pipelineVersion', description: 'pipeline version string.' }, { name: 'compute', description: 'producer called only on cache miss.' }],
+        returns: 'cached or freshly computed value.',
+      },
+      {
+        signature: 'async getOrComputeFile<T>( filePath: string, kind: MediaCacheKind, pipelineVersion: string, compute: () => Promise<T>, ): Promise<T>',
+        description: 'Hash `filePath` and look up or compute its cached media output.',
+        parameters: [{ name: 'filePath', description: 'local path whose SHA-256 content hash keys the cache.' }, { name: 'kind', description: 'entry kind (`ocr_text`, `image_description`, `audio_transcript`).' }, { name: 'pipelineVersion', description: 'pipeline version string.' }, { name: 'compute', description: 'producer called only on cache miss.' }],
+        returns: 'cached or freshly computed value.',
+      },
+      {
+        signature: 'async clear(): Promise<void>',
+        description: 'Delete every row in the media cache.',
+        parameters: [],
+        returns: 'resolves once cleared.',
+      },
+      {
+        signature: 'close(): void',
+        description: 'Close the underlying SQLite connection, if open.',
+        parameters: [],
+      },
+    ],
+  },
+  {
+    key: 'memoryStore',
+    summary: 'Cordis service owning persistent episodic memories (SQLite FTS5 + optional vectors), procedural playbooks with success/failure tracking, model-facing memory tools, and a fixed once-per-Session prompt digest that preserves LLM KV prompt caching.',
+    description: 'Cordis service owning persistent episodic memories (SQLite FTS5 + optional vectors), procedural playbooks with success/failure tracking, model-facing memory tools, and a fixed once-per-Session prompt digest that preserves LLM KV prompt caching.',
+    methods: [
+      {
+        signature: 'readonly dbPath: string',
+        description: 'Path of the SQLite file backing this store.',
+        parameters: [],
+      },
+      {
+        signature: 'readonly vectorsEnabled: boolean',
+        description: 'Whether vector cosine similarity scoring is enabled by default.',
+        parameters: [],
+      },
+      {
+        signature: 'setEmbedder(embedder: MemoryEmbedder | undefined): void',
+        description: 'Configure or clear the optional runtime embedder used when vector recall is enabled.',
+        parameters: [{ name: 'embedder', description: 'embedding callback, or `undefined` to unset.' }],
+      },
+      {
+        signature: 'async storeEpisode(input: StoreEpisodeInput): Promise<EpisodicMemory>',
+        description: 'Store or update an episodic memory indexed in SQLite FTS5. When `vectors` is enabled and no explicit `embedding` is provided, calls the configured embedder if present.',
+        parameters: [{ name: 'input', description: 'fact content, optional tags, scope, sessionId, importance, and embedding.' }],
+        returns: 'the persisted episodic memory record.',
+      },
+      {
+        signature: 'async recallEpisodes(query: string, options: RecallEpisodesOptions = {}): Promise<EpisodicRecallHit[]>',
+        description: 'Search episodic memories via SQLite FTS5 BM25 ranking, optionally blended with cosine similarity when vector mode is enabled.',
+        parameters: [{ name: 'query', description: 'search phrase or keywords.' }, { name: 'options', description: 'result limit, scope/tag/importance filters, and optional vector override.' }],
+        returns: 'ranked episodic recall hits ordered by descending score.',
+      },
+      {
+        signature: 'async deleteEpisode(id: string): Promise<boolean>',
+        description: 'Delete one episodic memory by identifier.',
+        parameters: [{ name: 'id', description: 'episodic memory identifier.' }],
+        returns: '`true` if a row was deleted, `false` if no matching row existed.',
+      },
+      {
+        signature: 'async compactEpisodes(options: CompactEpisodesOptions = {}): Promise<CompactEpisodesResult>',
+        description: 'Prune old or excess low-importance episodic memories while keeping the FTS5 index synchronized.',
+        parameters: [{ name: 'options', description: 'retention limits (`maxEntries`, `olderThanMs`, `minImportance`, `scope`).' }],
+        returns: 'counts of deleted and remaining episodic records.',
+      },
+      {
+        signature: 'async upsertPlaybook(input: UpsertPlaybookInput): Promise<ProceduralPlaybook>',
+        description: 'Create or update a procedural playbook keyed by unique `name`. Updating an existing playbook preserves its historical `successCount`, `failureCount`, and `createdAt`.',
+        parameters: [{ name: 'input', description: 'playbook name, optional domain, trigger condition, and procedure steps.' }],
+        returns: 'the persisted procedural playbook.',
+      },
+      {
+        signature: 'async getPlaybook(name: string): Promise<ProceduralPlaybook | undefined>',
+        description: 'Look up a single procedural playbook by unique `name`.',
+        parameters: [{ name: 'name', description: 'playbook identifier.' }],
+        returns: 'the matching playbook, or `undefined` if none exists.',
+      },
+      {
+        signature: 'async listPlaybooks(filter: PlaybookFilter = {}): Promise<ProceduralPlaybook[]>',
+        description: 'List procedural playbooks filtered by domain and/or query terms, ordered by relevance and net outcome effectiveness (`successCount - failureCount`).',
+        parameters: [{ name: 'filter', description: 'optional domain, query, and limit constraints.' }],
+        returns: 'matching procedural playbooks.',
+      },
+      {
+        signature: 'async recordPlaybookOutcome(name: string, succeeded: boolean): Promise<ProceduralPlaybook>',
+        description: 'Increment `successCount` or `failureCount` for an existing procedural playbook.',
+        parameters: [{ name: 'name', description: 'unique playbook name.' }, { name: 'succeeded', description: '`true` to increment `successCount`, `false` to increment `failureCount`.' }],
+        returns: 'the updated procedural playbook.',
+      },
+      {
+        signature: 'async deletePlaybook(name: string): Promise<boolean>',
+        description: 'Delete a procedural playbook by unique `name`.',
+        parameters: [{ name: 'name', description: 'playbook identifier.' }],
+        returns: '`true` if deleted, `false` if no matching playbook existed.',
+      },
+      {
+        signature: 'async recall( query: string, options: RecallEpisodesOptions & { readonly domain?: string } = {}, ): Promise<MemoryRecallResult>',
+        description: 'Search both episodic memories and procedural playbooks in one call.',
+        parameters: [{ name: 'query', description: 'search phrase or keywords.' }, { name: 'options', description: 'optional limit, scope, domain, and vector settings.' }],
+        returns: 'combined episodic hits and matching procedural playbooks.',
+      },
+      {
+        signature: 'async getSessionDigest(sessionId: string): Promise<string>',
+        description: 'Compute and cache a deterministic, bounded Markdown digest for `sessionId` ONCE. Subsequent calls for the same `sessionId` return the cached string verbatim so mid-session writes never mutate the system prompt or invalidate LLM KV caches.',
+        parameters: [{ name: 'sessionId', description: 'Session identifier keying the cached digest.' }],
+        returns: 'fixed Markdown digest for that Session (empty string when memory is empty at Session start).',
+      },
+      {
+        signature: 'close(): void',
+        description: 'Close the underlying SQLite connection, if open, and invalidate any in-flight open.',
+        parameters: [],
       },
     ],
   },
@@ -3639,6 +3896,155 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
     ],
   },
   {
+    key: 'remoteApprovals',
+    summary: 'Opt-in Cordis service providing remote status notifications and tool-call approvals over direct RFC 8292 Web Push through the user\'s own tunnel (never a custom relay).',
+    description: 'Opt-in Cordis service providing remote status notifications and tool-call approvals over direct RFC 8292 Web Push through the user\'s own tunnel (never a custom relay).',
+    methods: [
+      {
+        signature: 'readonly enabled: boolean',
+        description: 'Whether remote approvals are enabled by configuration.',
+        parameters: [],
+      },
+      {
+        signature: 'readonly maxRemoteRiskTier: RiskTier',
+        description: 'Highest risk tier permitted for remote approval.',
+        parameters: [],
+      },
+      {
+        signature: 'readonly allowRemoteDenyAboveCap: boolean',
+        description: 'Whether paired devices may deny waiting calls above maxRemoteRiskTier.',
+        parameters: [],
+      },
+      {
+        signature: 'readonly storageDir: string',
+        description: 'Storage directory used for devices and VAPID keys.',
+        parameters: [],
+      },
+      {
+        signature: 'setTransport(transport: WebPushTransport): void',
+        description: 'Replace the outbound Web Push transport (for testing or custom HTTP policies).',
+        parameters: [{ name: 'transport', description: 'transport function invoked with each signed {@link WebPushRequest}.' }],
+      },
+      {
+        signature: 'setClock(clock: () => number): void',
+        description: 'Override the wall-clock function used for pairing expiry, VAPID JWTs, and rate-limit windows.',
+        parameters: [{ name: 'clock', description: 'function returning current epoch time in milliseconds.' }],
+      },
+      {
+        signature: 'getVapidPublicKey(): string',
+        description: 'Return the active base64url uncompressed P-256 VAPID public key (`applicationServerKey`).',
+        parameters: [],
+        returns: 'base64url VAPID public key string.',
+        throws: ['{RemoteApprovalError} with `REMOTE_APPROVAL_DISABLED` when the service is disabled.'],
+      },
+      {
+        signature: 'getPublicBaseUrl(): string | undefined',
+        description: 'Return the validated user-managed tunnel base URL, or `undefined` when unset.',
+        parameters: [],
+        returns: 'normalized `publicBaseUrl` or `undefined`.',
+      },
+      {
+        signature: 'isKillSwitchActive(): boolean',
+        description: 'Check whether the immediate kill switch is currently active.',
+        parameters: [],
+        returns: '`true` when remote approvals and pushes are halted.',
+      },
+      {
+        signature: 'getKillSwitchState(): KillSwitchState',
+        description: 'Return a copy of the current kill-switch state.',
+        parameters: [],
+        returns: '{@link KillSwitchState}.',
+      },
+      {
+        signature: 'async activateKillSwitch(reason?: string): Promise<KillSwitchState>',
+        description: 'Immediately activate the kill switch, refusing all remote approvals, pairings, and push notifications and rejecting every currently waiting remote approval.',
+        parameters: [{ name: 'reason', description: 'optional human-readable reason persisted with the kill-switch state.' }],
+        returns: 'updated {@link KillSwitchState}.',
+      },
+      {
+        signature: 'async deactivateKillSwitch(): Promise<KillSwitchState>',
+        description: 'Deactivate the kill switch so remote approvals and status notifications may resume.',
+        parameters: [],
+        returns: 'updated {@link KillSwitchState}.',
+      },
+      {
+        signature: 'createPairingCode(ttlMs?: number): PairingCode',
+        description: 'Issue a short-lived, single-use high-entropy pairing code for attaching a remote device.',
+        parameters: [{ name: 'ttlMs', description: 'optional lifetime in milliseconds; defaults to `defaultPairingTtlMs`.' }],
+        returns: '{@link PairingCode} containing the code and ISO-8601 expiration timestamp.',
+      },
+      {
+        signature: 'async completePairing(input: CompletePairingInput, sourceKey: string = \'pairing\'): Promise<CompletePairingResult>',
+        description: 'Validate and consume a one-time pairing code, register the paired device, and return its bearer secret once.',
+        parameters: [{ name: 'input', description: 'pairing code, device name, and optional browser Web Push subscription.' }, { name: 'sourceKey', description: 'optional caller identifier for auth-failure rate limiting.' }],
+        returns: 'assigned `deviceId`, one-time `deviceToken`, and public device summary.',
+      },
+      {
+        signature: 'async updatePushSubscription(deviceId: string, subscription: PushSubscription): Promise<PairedDeviceSummary>',
+        description: 'Attach or refresh the Web Push subscription for an already paired device.',
+        parameters: [{ name: 'deviceId', description: 'paired device identifier.' }, { name: 'subscription', description: 'browser PushSubscription payload.' }],
+        returns: 'updated public device summary.',
+      },
+      {
+        signature: 'async revokeDevice(deviceId: string): Promise<boolean>',
+        description: 'Revoke a paired device so its bearer token is immediately rejected.',
+        parameters: [{ name: 'deviceId', description: 'identifier of the device to remove.' }],
+        returns: '`true` if a device was removed, or `false` if no matching device existed.',
+      },
+      {
+        signature: 'async allowDevice(deviceId: string): Promise<void>',
+        description: 'Add a paired device to the active sender allowlist.',
+        parameters: [{ name: 'deviceId', description: 'paired device identifier to allow.' }],
+      },
+      {
+        signature: 'async disallowDevice(deviceId: string): Promise<void>',
+        description: 'Remove a paired device from the active sender allowlist without deleting its pairing record.',
+        parameters: [{ name: 'deviceId', description: 'paired device identifier to disallow.' }],
+      },
+      {
+        signature: 'isDeviceAllowed(deviceId: string): boolean',
+        description: 'Determine whether a paired device is currently allowed to submit remote approval decisions.',
+        parameters: [{ name: 'deviceId', description: 'device identifier to check.' }],
+        returns: '`true` when paired and permitted by the sender allowlist.',
+      },
+      {
+        signature: 'listDevices(): PairedDeviceSummary[]',
+        description: 'List all paired devices without exposing token hashes.',
+        parameters: [],
+        returns: 'array of {@link PairedDeviceSummary}.',
+      },
+      {
+        signature: 'listPendingApprovals(): PendingApprovalSummary[]',
+        description: 'List all currently waiting approval requests.',
+        parameters: [],
+        returns: 'array of {@link PendingApprovalSummary}.',
+      },
+      {
+        signature: 'requestApproval(input: ApprovalRequestInput): Promise<ApprovalOutcome>',
+        description: 'Register a waiting tool-call approval, dispatch Web Push notifications to allowlisted paired devices, and wait until a valid remote decision arrives, the timeout elapses, the signal aborts, or the kill switch activates.',
+        parameters: [{ name: 'input', description: 'tool call metadata, risk tier, and optional timeout or abort signal.' }],
+        returns: 'promise resolving with the accepted {@link ApprovalOutcome}.',
+      },
+      {
+        signature: 'submitDecision(input: ApprovalDecisionInput, sourceKey: string = \'default\'): ApprovalOutcome',
+        description: 'Authenticate a paired device bearer token, enforce the allowlist, rate limit, kill switch, and risk-tier cap, and resume the matching waiting approval request.',
+        parameters: [{ name: 'input', description: 'approval identifier, bearer device token, decision, and optional reason.' }, { name: 'sourceKey', description: 'optional caller source key for auth-failure rate limiting.' }],
+        returns: 'settled {@link ApprovalOutcome}.',
+      },
+      {
+        signature: 'async sendStatusNotification(input: StatusNotificationInput): Promise<WebPushDeliveryResult[]>',
+        description: 'Send a signed Web Push status notification directly to every allowlisted paired device that has a registered push subscription.',
+        parameters: [{ name: 'input', description: 'status title, body, and optional session/tag/url metadata.' }],
+        returns: 'per-device {@link WebPushDeliveryResult} outcomes.',
+      },
+      {
+        signature: 'async flush(): Promise<void>',
+        description: 'Wait until all queued storage writes have flushed to disk.',
+        parameters: [],
+      },
+    ],
+  },
+  {
     key: 'remoteConnection',
     summary: 'Owner-authorized browser login through QR codes, private links, or pairing requests.',
     description: 'Owner-authorized browser login through QR codes, private links, or pairing requests.',
@@ -3825,6 +4231,42 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         description: 'Update or delete one task and record the acting Agent\'s Session as involved; the Remote form omits that Session.\n\nAn update applies every patch field in one write and recomputes the next occurrence when the rule changes or the task resumes. A supplied `expectedUpdatedAt` that differs from the stored value returns `schedule_conflict`.',
         parameters: [{ name: 'request', description: 'Task identity and one update or delete operation.' }, { name: 'actorSessionId', description: 'Session of the acting Agent, or undefined for a human caller.' }, { name: 'signal', description: 'Cancellation checked before the durable write begins, including after FIFO waits.' }],
         returns: 'The updated task, the deletion outcome, or a non-mutating miss or conflict.',
+      },
+    ],
+  },
+  {
+    key: 'selfImprove',
+    summary: 'Cordis Host service exposing the sandboxed self-improvement runner (`ctx.selfImprove`).',
+    description: 'Cordis Host service exposing the sandboxed self-improvement runner (`ctx.selfImprove`).',
+    methods: [
+      {
+        signature: 'readonly runner: SelfImproveRunner',
+        description: 'Underlying worktree runner owned by this service.',
+        parameters: [],
+      },
+      {
+        signature: 'assertAllowedPath(relativePath: string): string',
+        description: 'Validate a candidate edit path against the self-improvement sandbox policy.',
+        parameters: [{ name: 'relativePath', description: 'repository-relative path to verify.' }],
+        returns: 'canonical POSIX relative path when allowed.',
+      },
+      {
+        signature: 'classifyProposalKind(paths: readonly string[]): ChangeCategory',
+        description: 'Classify a proposal\'s touched paths into `\'data\'` or `\'review-only\'`.',
+        parameters: [{ name: 'paths', description: 'repository-relative paths touched by the proposal.' }],
+        returns: '`\'data\'` if every path is a recognized data artifact; `\'review-only\'` otherwise.',
+      },
+      {
+        signature: 'run<T = unknown>( proposal: SelfImproveProposal<T>, evalRunner: EvalRunner, ): Promise<SelfImproveResult>',
+        description: 'Run a self-improvement proposal inside an isolated worktree under sandbox and eval limits.',
+        parameters: [{ name: 'proposal', description: 'candidate file edits and/or transactional data mutation.' }, { name: 'evalRunner', description: 'injectable evaluation callback executed against the isolated worktree.' }],
+        returns: 'terminal outcome (`review-branch-created`, `applied`, or `rolled-back`).',
+      },
+      {
+        signature: 'evaluateDataMutation<T>(options: EvaluateDataMutationOptions<T>): Promise<DataMutationEvalResult>',
+        description: 'Evaluate a standalone transactional data-store mutation (such as website playbooks) with automatic snapshot rollback on failure or regression.',
+        parameters: [{ name: 'options', description: 'proposal metadata, snapshot/apply/restore hooks, and evaluation callback.' }],
+        returns: '`{ status: \'applied\', ... }` or `{ status: \'rolled-back\', ... }`.',
       },
     ],
   },
@@ -5802,6 +6244,55 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
     ],
   },
   {
+    key: 'websitePlaybooks',
+    summary: 'Cordis Host service managing self-improving per-domain website playbooks on top of `ctx.memoryStore`, `ctx.feedbackMiner`, and `ctx.selfImprove`.',
+    description: 'Cordis Host service managing self-improving per-domain website playbooks on top of `ctx.memoryStore`, `ctx.feedbackMiner`, and `ctx.selfImprove`.',
+    methods: [
+      {
+        signature: 'async savePlaybook(input: SaveWebsitePlaybookInput): Promise<WebsitePlaybook>',
+        description: 'Create or update a per-domain website playbook in `ctx.memoryStore`.',
+        parameters: [{ name: 'input', description: 'domain, title, ordered steps, and optional explicit version.' }],
+        returns: 'the persisted website playbook.',
+      },
+      {
+        signature: 'async getPlaybook(domain: string): Promise<WebsitePlaybook | undefined>',
+        description: 'Look up the active website playbook for a domain.',
+        parameters: [{ name: 'domain', description: 'website hostname or URL.' }],
+        returns: 'the active website playbook, or `undefined` if none exists.',
+      },
+      {
+        signature: 'async listPlaybooks(domain?: string): Promise<WebsitePlaybook[]>',
+        description: 'List persisted website playbooks, optionally restricted to one domain.',
+        parameters: [{ name: 'domain', description: 'optional domain filter.' }],
+        returns: 'active website playbooks ordered by effectiveness in `memoryStore`.',
+      },
+      {
+        signature: 'async recordSiteOutcome(input: RecordSiteOutcomeInput): Promise<RecordSiteOutcomeResult>',
+        description: 'Record a website interaction outcome: updates `successCount`/`failureCount` in `ctx.memoryStore` and feeds failures into `ctx.feedbackMiner` to produce a pending website playbook update proposal with evidence.',
+        parameters: [{ name: 'input', description: 'domain, outcome flag, sessionId, and failure/patch details.' }],
+        returns: 'updated playbook (if present) and any mined signal/proposal.',
+      },
+      {
+        signature: 'async listPendingProposals(domain?: string): Promise<WebsitePlaybookProposal[]>',
+        description: 'List pending website playbook proposals ready for one-click review.',
+        parameters: [{ name: 'domain', description: 'optional website domain filter.' }],
+        returns: 'pending website playbook proposals enriched with current and proposed steps.',
+      },
+      {
+        signature: 'acceptProposal( proposalId: string, evalRunner: WebsitePlaybookEvalRunner = defaultEvalRunner, ): Promise<AcceptWebsitePlaybookResult>',
+        description: 'One-click accept for a pending website playbook proposal. Deduplicates concurrent calls for the same `proposalId`, serializes updates per domain, and runs the candidate playbook update through `ctx.selfImprove.evaluateDataMutation`: keeps the update and approves the E2 proposal only on passing evals with zero regressions, or automatically rolls back to the pre-change snapshot on regression.',
+        parameters: [{ name: 'proposalId', description: 'pending `feedbackMiner` proposal card identifier.' }, { name: 'evalRunner', description: 'optional site evaluation callback; defaults to structural validation.' }],
+        returns: '`{ status: \'applied\', ... }` or `{ status: \'rolled-back\', ... }`.',
+      },
+      {
+        signature: 'async rejectProposal(proposalId: string, note?: string): Promise<WebsitePlaybookProposal>',
+        description: 'Reject a pending website playbook proposal without modifying the active playbook.',
+        parameters: [{ name: 'proposalId', description: 'pending `feedbackMiner` proposal card identifier.' }, { name: 'note', description: 'optional reviewer rejection note.' }],
+        returns: 'the rejected website playbook proposal view.',
+      },
+    ],
+  },
+  {
     key: 'workflowEngine',
     summary: 'Workflow Service Definition contract.',
     description: 'Workflow Service Definition contract. Invalid requests throw before publication; a live run is holder-owned, its result never rejects, and disposal waits for script and child cleanup. Lifecycle listener failures are contained, and `workflow/end` fires exactly once as the result settles.',
@@ -6973,6 +7464,10 @@ export const EVENT_API: readonly EventApiEntry[] = [
 /** Shapes of every exported type the Service and Event signatures reference (transitively), sorted by name. */
 export const TYPE_API: readonly TypeApiEntry[] = [
   {
+    name: 'AcceptWebsitePlaybookResult',
+    declaration: 'export type AcceptWebsitePlaybookResult = {\n    readonly status: \'applied\';\n    readonly applied: true;\n    readonly proposal: WebsitePlaybookProposal;\n    readonly playbook: WebsitePlaybook;\n    readonly evalOutcome: WebsitePlaybookEvalOutcome;\n} | {\n    readonly status: \'rolled-back\';\n    readonly applied: false;\n    readonly proposal: WebsitePlaybookProposal;\n    readonly playbook: WebsitePlaybook | undefined;\n    readonly evalOutcome: WebsitePlaybookEvalOutcome;\n    readonly reason: string;\n};',
+  },
+  {
     name: 'AccountClientMetadata',
     declaration: 'export interface AccountClientMetadata {\n    readonly version: string;\n    readonly locale: string;\n    readonly timezoneOffsetSeconds: number;\n}',
   },
@@ -7205,8 +7700,12 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export type AppMode = \'cli\' | \'hybrid\' | \'gui\';',
   },
   {
-    name: 'ApprovalOutcome',
-    declaration: 'export type ApprovalOutcome = \'allowed-once\' | \'rejected\' | \'cancelled\' | \'unavailable\';',
+    name: 'ApprovalDecisionInput',
+    declaration: 'export interface ApprovalDecisionInput {\n    readonly approvalId: string;\n    readonly deviceToken: string;\n    readonly decision: ApprovalDecisionKind;\n    readonly reason?: string;\n}',
+  },
+  {
+    name: 'ApprovalDecisionKind',
+    declaration: 'export type ApprovalDecisionKind = \'allow\' | \'deny\';',
   },
   {
     name: 'ApprovalPolicy',
@@ -7219,6 +7718,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'ApprovalRequestEvent',
     declaration: 'export interface ApprovalRequestEvent {\n    readonly agent: Agent;\n    readonly toolName: string;\n    readonly callId?: ToolCallId;\n    readonly reason?: string;\n    readonly displayReason?: {\n        readonly en: string;\n        readonly [locale: string]: string;\n    };\n    readonly signal?: AbortSignal;\n}',
+  },
+  {
+    name: 'ApprovalRequestInput',
+    declaration: 'export interface ApprovalRequestInput {\n    readonly callId: string;\n    readonly tool: string;\n    readonly summary: string;\n    readonly riskTier: RiskTier;\n    readonly sessionId?: string;\n    readonly timeoutMs?: number;\n    readonly signal?: AbortSignal;\n}',
   },
   {
     name: 'AppStatus',
@@ -7315,6 +7818,42 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'AudioFrame',
     declaration: 'export interface AudioFrame {\n    readonly pcm: string;\n}',
+  },
+  {
+    name: 'AuditRow',
+    declaration: 'export type AuditRow = AuditRowBody & {\n    readonly hash: string;\n};',
+  },
+  {
+    name: 'AuditRowBase',
+    declaration: 'export interface AuditRowBase {\n    readonly seq: number;\n    readonly timestamp: string;\n    readonly prevHash: string;\n}',
+  },
+  {
+    name: 'AuditRowBody',
+    declaration: 'export type AuditRowBody = AuditToolCallBody | AuditTrustDecisionBody;',
+  },
+  {
+    name: 'AuditToolCallBody',
+    declaration: 'export interface AuditToolCallBody extends AuditRowBase, AuditToolCallPayload {\n    readonly kind: \'tool_call\';\n}',
+  },
+  {
+    name: 'AuditToolCallPayload',
+    declaration: 'export interface AuditToolCallPayload {\n    readonly tool: string;\n    readonly argumentHash: string;\n    readonly decision: AuditToolDecision;\n    readonly approver: string;\n    readonly resultStatus: AuditToolResultStatus;\n    readonly sessionId?: string;\n    readonly callId?: string;\n    readonly reason?: string;\n}',
+  },
+  {
+    name: 'AuditToolDecision',
+    declaration: 'export type AuditToolDecision = \'allow\' | \'deny\' | \'ask\' | \'cancel\';',
+  },
+  {
+    name: 'AuditToolResultStatus',
+    declaration: 'export type AuditToolResultStatus = \'ok\' | \'error\' | \'denied\' | \'aborted\';',
+  },
+  {
+    name: 'AuditTrustDecisionBody',
+    declaration: 'export interface AuditTrustDecisionBody extends AuditRowBase, AuditTrustDecisionPayload {\n    readonly kind: \'trust_decision\';\n}',
+  },
+  {
+    name: 'AuditTrustDecisionPayload',
+    declaration: 'export interface AuditTrustDecisionPayload {\n    readonly scope: string;\n    readonly subject: string;\n    readonly decision: string;\n    readonly approver: string;\n    readonly sessionId?: string;\n    readonly reason?: string;\n}',
   },
   {
     name: 'AuthenticationProvider',
@@ -7447,6 +7986,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'ButtonProps',
     declaration: 'export interface ButtonProps {\n    readonly label: string;\n    readonly hotkey?: string | undefined;\n    readonly disabled?: boolean | undefined;\n    readonly onPress?: (() => unknown) | undefined;\n}',
+  },
+  {
+    name: 'ChangeCategory',
+    declaration: 'export type ChangeCategory = \'data\' | \'review-only\';',
   },
   {
     name: 'ChangeRequestActivity',
@@ -7665,6 +8208,14 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export type CommandSubmitAttachment = ({\n    readonly type: \'image\';\n} & EncodedImageAttachment) | {\n    readonly type: \'file\';\n    readonly receiptId: string;\n};',
   },
   {
+    name: 'CompactEpisodesOptions',
+    declaration: 'export interface CompactEpisodesOptions {\n    readonly maxEntries?: number;\n    readonly olderThanMs?: number;\n    readonly minImportance?: number;\n    readonly scope?: string;\n}',
+  },
+  {
+    name: 'CompactEpisodesResult',
+    declaration: 'export interface CompactEpisodesResult {\n    readonly deletedCount: number;\n    readonly remainingCount: number;\n}',
+  },
+  {
     name: 'CompactionAgentContext',
     declaration: 'export interface CompactionAgentContext {\n    session: Session;\n    options: {\n        provider?: string;\n        model?: string;\n    };\n}',
   },
@@ -7679,6 +8230,14 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'CompactionTrigger',
     declaration: 'export type CompactionTrigger = \'pressure\' | \'context-overflow\';',
+  },
+  {
+    name: 'CompletePairingInput',
+    declaration: 'export interface CompletePairingInput {\n    readonly code: string;\n    readonly deviceName: string;\n    readonly pushSubscription?: PushSubscription;\n}',
+  },
+  {
+    name: 'CompletePairingResult',
+    declaration: 'export interface CompletePairingResult {\n    readonly deviceId: string;\n    readonly deviceToken: string;\n    readonly device: PairedDeviceSummary;\n}',
   },
   {
     name: 'CompositionRowEnablement',
@@ -8045,6 +8604,14 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface DailyScheduleRecord {\n    readonly id: ScheduleId;\n    readonly kind: \'daily\';\n    readonly title: string;\n    readonly prompt: string;\n    readonly time: string;\n    readonly timeZone: string;\n    readonly scheduledAt: string;\n}',
   },
   {
+    name: 'DataMutation',
+    declaration: 'export interface DataMutation<T = unknown> {\n    readonly snapshot: () => Promise<T>;\n    readonly apply: () => Promise<void>;\n    readonly restore: (snapshot: T) => Promise<void>;\n}',
+  },
+  {
+    name: 'DataMutationEvalResult',
+    declaration: 'export type DataMutationEvalResult = {\n    readonly status: \'applied\';\n    readonly applied: true;\n    readonly evalOutcome: EvalOutcome;\n} | {\n    readonly status: \'rolled-back\';\n    readonly applied: false;\n    readonly evalOutcome: EvalOutcome;\n    readonly reason: string;\n};',
+  },
+  {
     name: 'DeepSeekApiKeyHeader',
     declaration: 'export type DeepSeekApiKeyHeader = \'authorization\' | \'x-api-key\';',
   },
@@ -8321,8 +8888,32 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export type EnvironmentValue = undefined | null | boolean | number | bigint | string | object;',
   },
   {
+    name: 'EpisodicMemory',
+    declaration: 'export interface EpisodicMemory {\n    readonly id: string;\n    readonly content: string;\n    readonly tags: readonly string[];\n    readonly scope: string;\n    readonly sessionId?: string;\n    readonly importance: number;\n    readonly embedding?: readonly number[];\n    readonly createdAt: number;\n    readonly updatedAt: number;\n    readonly accessedAt: number;\n    readonly accessCount: number;\n}',
+  },
+  {
+    name: 'EpisodicRecallHit',
+    declaration: 'export interface EpisodicRecallHit {\n    readonly memory: EpisodicMemory;\n    readonly score: number;\n    readonly ftsScore: number;\n    readonly vectorScore?: number;\n}',
+  },
+  {
     name: 'EpochHeader',
     declaration: 'export interface EpochHeader {\n    config: LlmCallConfig;\n    adapterDefaults?: LlmCallConfigAdapterDefaults;\n    tools?: ToolSchema[];\n    system?: never;\n}',
+  },
+  {
+    name: 'EvalContext',
+    declaration: 'export interface EvalContext {\n    readonly proposalId: string;\n    readonly title: string;\n    readonly category: ChangeCategory;\n    readonly paths: readonly string[];\n}',
+  },
+  {
+    name: 'EvalOutcome',
+    declaration: 'export interface EvalOutcome {\n    readonly passed: boolean;\n    readonly baselineScore: number;\n    readonly candidateScore: number;\n    readonly regressions: readonly string[];\n    readonly details?: string;\n}',
+  },
+  {
+    name: 'EvalRunner',
+    declaration: 'export type EvalRunner = (worktreeDir: string, context: EvalContext) => Promise<EvalOutcome>;',
+  },
+  {
+    name: 'EvaluateDataMutationOptions',
+    declaration: 'export interface EvaluateDataMutationOptions<T> {\n    readonly id: string;\n    readonly title: string;\n    readonly mutation: DataMutation<T>;\n    readonly evaluate: (context: EvalContext) => Promise<EvalOutcome>;\n    readonly verify?: () => Promise<void>;\n}',
   },
   {
     name: 'EventLogOptions',
@@ -8337,8 +8928,16 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface EveryScheduleRecord {\n    readonly id: ScheduleId;\n    readonly kind: \'every\';\n    readonly title: string;\n    readonly prompt: string;\n    readonly everySeconds: number;\n    readonly scheduledAt: string;\n}',
   },
   {
+    name: 'FailoverRoute',
+    declaration: 'export interface FailoverRoute {\n    readonly provider: string;\n    readonly model: string;\n}',
+  },
+  {
     name: 'FeedbackCategory',
     declaration: 'export type FeedbackCategory = \'task-result\' | \'instruction-following\' | \'product-interaction\' | \'service-stability\' | \'resource-cost\' | \'security-privacy-permission\' | \'other\';',
+  },
+  {
+    name: 'FeedbackSignalKind',
+    declaration: 'export type FeedbackSignalKind = \'thumbs-down\' | \'undo-fork\' | \'tool-error\';',
   },
   {
     name: 'FiberState',
@@ -8355,6 +8954,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'FileDiff',
     declaration: 'export interface FileDiff {\n    path: string;\n    oldText: string | null;\n    newText: string;\n}',
+  },
+  {
+    name: 'FileEdit',
+    declaration: 'export interface FileEdit {\n    readonly path: string;\n    readonly content?: string;\n    readonly delete?: boolean;\n}',
   },
   {
     name: 'FileLocation',
@@ -8965,6 +9568,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export type IndexInjectionPlacement = \'head\' | \'body\';',
   },
   {
+    name: 'IngestSignalResult',
+    declaration: 'export interface IngestSignalResult {\n    readonly signalId: string;\n    readonly proposal?: ProposalCard;\n    readonly created: boolean;\n}',
+  },
+  {
     name: 'InspectOptions',
     declaration: 'export interface InspectOptions {\n    readonly registry?: Registry;\n}',
   },
@@ -9141,6 +9748,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export type JsonValue = null | boolean | number | string | JsonValue[] | {\n    [key: string]: JsonValue;\n};',
   },
   {
+    name: 'KillSwitchState',
+    declaration: 'export interface KillSwitchState {\n    readonly active: boolean;\n    readonly reason?: string;\n    readonly activatedAt?: string;\n}',
+  },
+  {
     name: 'KnownSubagentCatalogFields',
     declaration: 'export type KnownSubagentCatalogFields = {\n    readonly mode: \'one-shot\';\n    readonly label?: string;\n} | {\n    readonly mode: \'external\';\n    readonly label?: string;\n    readonly name?: string;\n} | {\n    readonly mode: \'continuable\';\n    readonly label: string;\n    readonly name?: string;\n};',
   },
@@ -9195,6 +9806,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'LlmFailure',
     declaration: 'export interface LlmFailure {\n    readonly message: string;\n    readonly code: string;\n    readonly status?: number;\n    readonly providerRetryAfterMs?: number;\n    readonly requestId?: ProviderRequestId;\n    readonly offloadImages?: number;\n}',
+  },
+  {
+    name: 'LlmGoalUsage',
+    declaration: 'export interface LlmGoalUsage {\n    readonly goalId: string;\n    readonly total: LlmUsageCounts;\n    readonly models: readonly LlmUsageModelRow[];\n}',
   },
   {
     name: 'LlmImageRequestPrice',
@@ -9254,7 +9869,15 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'LlmRuntime',
-    declaration: 'export class LlmRuntime extends TypertRemoteService {\n    constructor(ctx: Context);\n    registerImageDescriber(describer: ImageDescriber): () => Promise<void>;\n    describesImages(): boolean;\n    registerAdapter(providers: string[], adapter: LlmAdapter): AdapterRegistrationHandle;\n    @Remote\n    listProviders(): LlmProviderInfo[];\n    registerConfigurableProviders(entries: readonly LlmConfigurableProvider[]): DirectoryRegistrationHandle;\n    @Remote\n    listConfigurableProviders(): LlmConfigurableProvider[];\n    registerModelDiscovery(settingsNs: string, discover: (request: LlmModelDiscoveryRequest, signal?: AbortSignal) => Promise<readonly LlmDiscoveredModel[]>): () => void;\n    async discoverModels(settingsNs: string, request: LlmModelDiscoveryRequest, signal?: AbortSignal): Promise<LlmDiscoveredModel[]>;\n    @Remote(\'discoverModels\')\n    async remoteDiscoverModels(settingsNs: string, request: LlmModelDiscoveryRequest, signal: AbortSignal): Promise<LlmDiscoveredModel[]>;\n    providerRetryPolicy(provider: string): ResolvedRetryPolicy;\n    imageRequestPricing(provider: string, model: string): LlmImageRequestPricing | undefined;\n    imageRequestTarget(provider: string, model: string, image: ImageAttachmentRef): ImageRequestTarget;\n    fileRequestText(ref: FileAttachmentRef): string;\n    async listModels(provider: string): Promise<LlmModelInfo[]>;\n    async isModelInCatalog(provider: string, model: string): Promise<boolean>;\n    async resolveModelInfo(provider: string, model: /* …truncated — full shape in source */',
+    declaration: 'export class LlmRuntime extends TypertRemoteService {\n    static Config: s<LlmRuntimeConfig>;\n    constructor(ctx: Context, config: LlmRuntimeConfig = {});\n    failoverRoutes(): readonly FailoverRoute[];\n    setFailover(routes: readonly FailoverRoute[]): void;\n    registerImageDescriber(describer: ImageDescriber): () => Promise<void>;\n    describesImages(): boolean;\n    registerAdapter(providers: string[], adapter: LlmAdapter): AdapterRegistrationHandle;\n    @Remote\n    listProviders(): LlmProviderInfo[];\n    registerConfigurableProviders(entries: readonly LlmConfigurableProvider[]): DirectoryRegistrationHandle;\n    @Remote\n    listConfigurableProviders(): LlmConfigurableProvider[];\n    registerModelDiscovery(settingsNs: string, discover: (request: LlmModelDiscoveryRequest, signal?: AbortSignal) => Promise<readonly LlmDiscoveredModel[]>): () => void;\n    async discoverModels(settingsNs: string, request: LlmModelDiscoveryRequest, signal?: AbortSignal): Promise<LlmDiscoveredModel[]>;\n    @Remote(\'discoverModels\')\n    async remoteDiscoverModels(settingsNs: string, request: LlmModelDiscoveryRequest, signal: AbortSignal): Promise<LlmDiscoveredModel[]>;\n    providerRetryPolicy(provider: string): ResolvedRetryPolicy;\n    imageRequestPricing(provider: string, model: string): LlmImageRequestPricing | undefined;\n    imageRequestTarget(provider: string, model: string, image: ImageAttachmentRef): ImageRequestTarget;\n    fileRequestText(ref: FileAttachmentRef): string;\n    async listModel /* …truncated — full shape in source */',
+  },
+  {
+    name: 'LlmRuntimeConfig',
+    declaration: 'export interface LlmRuntimeConfig {\n    failover?: FailoverRoute[];\n}',
+  },
+  {
+    name: 'LlmScheduleUsage',
+    declaration: 'export interface LlmScheduleUsage {\n    readonly scheduleId: string;\n    readonly total: LlmUsageCounts;\n    readonly models: readonly LlmUsageModelRow[];\n}',
   },
   {
     name: 'LlmSessionUsage',
@@ -9262,7 +9885,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'LlmUsageAttribution',
-    declaration: 'export interface LlmUsageAttribution {\n    readonly sessionId?: string;\n    readonly parentSessionId?: string;\n}',
+    declaration: 'export interface LlmUsageAttribution {\n    readonly sessionId?: string;\n    readonly parentSessionId?: string;\n    readonly goalId?: string;\n    readonly scheduleId?: string;\n}',
   },
   {
     name: 'LlmUsageCounts',
@@ -9274,7 +9897,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'LlmUsageEntry',
-    declaration: 'export interface LlmUsageEntry extends LlmUsageCounts {\n    readonly provider: string;\n    readonly model: string;\n    readonly sessionId?: string;\n    readonly parentSessionId?: string;\n}',
+    declaration: 'export interface LlmUsageEntry extends LlmUsageCounts {\n    readonly provider: string;\n    readonly model: string;\n    readonly sessionId?: string;\n    readonly parentSessionId?: string;\n    readonly goalId?: string;\n    readonly scheduleId?: string;\n}',
   },
   {
     name: 'LlmUsageModelRow',
@@ -9527,6 +10150,18 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'McpToolGroup',
     declaration: 'export interface McpToolGroup {\n    name: string;\n    description: string;\n}',
+  },
+  {
+    name: 'MediaCacheKind',
+    declaration: 'export type MediaCacheKind = \'ocr_text\' | \'image_description\' | \'audio_transcript\' | (string & {});',
+  },
+  {
+    name: 'MemoryEmbedder',
+    declaration: 'export type MemoryEmbedder = (text: string) => Promise<readonly number[]> | readonly number[];',
+  },
+  {
+    name: 'MemoryRecallResult',
+    declaration: 'export interface MemoryRecallResult {\n    readonly episodes: readonly EpisodicRecallHit[];\n    readonly playbooks: readonly ProceduralPlaybook[];\n}',
   },
   {
     name: 'Mergeability',
@@ -9857,6 +10492,18 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface PaidTranslationSpec extends TranslationSpecFields {\n    readonly provider: PaidTranslationProvider;\n    readonly sessionId: SessionId;\n}',
   },
   {
+    name: 'PairedDevice',
+    declaration: 'export interface PairedDevice {\n    readonly deviceId: string;\n    readonly name: string;\n    readonly tokenHash: string;\n    readonly pairedAt: string;\n    readonly allowlisted: boolean;\n    readonly pushSubscription?: PushSubscription;\n}',
+  },
+  {
+    name: 'PairedDeviceSummary',
+    declaration: 'export type PairedDeviceSummary = Omit<PairedDevice, \'tokenHash\'>;',
+  },
+  {
+    name: 'PairingCode',
+    declaration: 'export interface PairingCode {\n    readonly code: string;\n    readonly expiresAt: string;\n}',
+  },
+  {
     name: 'PairingDecision',
     declaration: 'export type PairingDecision = \'allow\' | \'deny\';',
   },
@@ -9895,6 +10542,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'PeerScope',
     declaration: 'export interface PeerScope {\n    readonly id: PeerId;\n    readonly ctx: Context;\n    readonly principal: Principal;\n    readonly signal: AbortSignal;\n    readonly interactions: \'answer\' | \'none\';\n    dispose(): Promise<void>;\n}',
+  },
+  {
+    name: 'PendingApprovalSummary',
+    declaration: 'export interface PendingApprovalSummary {\n    readonly approvalId: string;\n    readonly callId: string;\n    readonly tool: string;\n    readonly summary: string;\n    readonly riskTier: RiskTier;\n    readonly sessionId?: string;\n    readonly createdAt: string;\n    readonly expiresAt: string;\n    readonly remoteApproveAllowed: boolean;\n}',
   },
   {
     name: 'PendingModule',
@@ -9963,6 +10614,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'PlatformSession',
     declaration: 'export interface PlatformSession {\n    readonly origin: string;\n    readonly token: string;\n    readonly userId: AccountUserId | null;\n    readonly embeddedPageDist?: string;\n    readonly requestHeaders?: Readonly<Record<string, string>>;\n}',
+  },
+  {
+    name: 'PlaybookFilter',
+    declaration: 'export interface PlaybookFilter {\n    readonly domain?: string;\n    readonly query?: string;\n    readonly limit?: number;\n}',
   },
   {
     name: 'PluginChange',
@@ -10125,6 +10780,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface PrincipalMap {\n    owner: {\n        readonly kind: \'owner\';\n    };\n}',
   },
   {
+    name: 'ProceduralPlaybook',
+    declaration: 'export interface ProceduralPlaybook {\n    readonly id: string;\n    readonly name: string;\n    readonly domain: string;\n    readonly trigger: string;\n    readonly steps: readonly string[];\n    readonly successCount: number;\n    readonly failureCount: number;\n    readonly lastUsedAt?: number;\n    readonly createdAt: number;\n    readonly updatedAt: number;\n}',
+  },
+  {
     name: 'ProductEvent',
     declaration: 'export type ProductEvent = {\n    [K in keyof ProductEventMap]: {\n        eventName: K;\n        attributes: ProductEventMap[K];\n        timestamp: number;\n    };\n}[keyof ProductEventMap];',
   },
@@ -10221,6 +10880,34 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export type PromptSubmitResult = {\n    text: string;\n    context?: readonly string[];\n    drop?: undefined;\n} | {\n    drop: string;\n    text?: undefined;\n    context?: undefined;\n};',
   },
   {
+    name: 'ProposalCard',
+    declaration: 'export interface ProposalCard {\n    readonly id: string;\n    readonly kind: ProposalKind;\n    readonly title: string;\n    readonly summary: string;\n    readonly domain?: string;\n    readonly proposedChange: ProposedChange;\n    readonly evidence: readonly ProposalEvidence[];\n    readonly fingerprint: string;\n    readonly status: ProposalStatus;\n    readonly decidedAt?: number;\n    readonly decisionNote?: string;\n    readonly createdAt: number;\n    readonly updatedAt: number;\n}',
+  },
+  {
+    name: 'ProposalEvidence',
+    declaration: 'export interface ProposalEvidence {\n    readonly signalId: string;\n    readonly signalKind: FeedbackSignalKind;\n    readonly sessionId: string;\n    readonly timestamp: number;\n    readonly excerpt: string;\n    readonly metadata?: Readonly<Record<string, ProposalMetadataValue>>;\n}',
+  },
+  {
+    name: 'ProposalFilter',
+    declaration: 'export interface ProposalFilter {\n    readonly status?: ProposalStatus;\n    readonly kind?: ProposalKind;\n    readonly domain?: string;\n    readonly limit?: number;\n}',
+  },
+  {
+    name: 'ProposalKind',
+    declaration: 'export type ProposalKind = \'playbook-update\' | \'prompt-tweak\' | \'tool-guard\' | \'workflow-fix\';',
+  },
+  {
+    name: 'ProposalMetadataValue',
+    declaration: 'export type ProposalMetadataValue = string | number | boolean | readonly string[];',
+  },
+  {
+    name: 'ProposalStatus',
+    declaration: 'export type ProposalStatus = \'pending\' | \'approved\' | \'rejected\';',
+  },
+  {
+    name: 'ProposedChange',
+    declaration: 'export interface ProposedChange {\n    readonly kind: ProposalKind;\n    readonly target: string;\n    readonly action: string;\n    readonly details: Readonly<Record<string, ProposalMetadataValue>>;\n}',
+  },
+  {
     name: 'ProviderRequestId',
     declaration: 'export type ProviderRequestId = Branded<\'ProviderRequestId\'>;',
   },
@@ -10277,6 +10964,14 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface PtcRunSpec extends PtcRunRequest {\n    cwd: string;\n    timeoutMs: number | null;\n}',
   },
   {
+    name: 'PushSubscription',
+    declaration: 'export interface PushSubscription {\n    readonly endpoint: string;\n    readonly keys: PushSubscriptionKeys;\n    readonly expirationTime?: number | null;\n}',
+  },
+  {
+    name: 'PushSubscriptionKeys',
+    declaration: 'export interface PushSubscriptionKeys {\n    readonly p256dh: string;\n    readonly auth: string;\n}',
+  },
+  {
     name: 'QueueAction',
     declaration: 'export type QueueAction = {\n    readonly kind: \'edit\';\n    readonly content: readonly TextBlock[];\n} | {\n    readonly kind: \'remove\';\n} | {\n    readonly kind: \'steer\';\n};',
   },
@@ -10317,6 +11012,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export type ReasoningEffortId = Branded<\'ReasoningEffortId\'>;',
   },
   {
+    name: 'RecallEpisodesOptions',
+    declaration: 'export interface RecallEpisodesOptions {\n    readonly limit?: number;\n    readonly scope?: string;\n    readonly tags?: readonly string[];\n    readonly minImportance?: number;\n    readonly embedding?: readonly number[];\n    readonly useVectors?: boolean;\n}',
+  },
+  {
     name: 'RecommendationDetails',
     declaration: 'export type RecommendationDetails = {\n    readonly status: \'available\';\n    readonly title: LocalizedText;\n    readonly description: LocalizedText;\n    readonly enabled: boolean;\n    readonly connector?: true;\n} | {\n    readonly status: \'installable\';\n    readonly title: LocalizedText;\n    readonly description: LocalizedText;\n} | {\n    readonly status: \'refused\';\n    readonly reason: \'unknown\' | \'unavailable\' | \'not-live-root\' | \'closing\';\n};',
   },
@@ -10327,6 +11026,14 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'ReconnectShareRequest',
     declaration: 'export interface ReconnectShareRequest {\n    readonly shareId: string;\n}',
+  },
+  {
+    name: 'RecordSiteOutcomeInput',
+    declaration: 'export interface RecordSiteOutcomeInput {\n    readonly domain: string;\n    readonly succeeded: boolean;\n    readonly sessionId: string;\n    readonly tool?: string;\n    readonly action?: string;\n    readonly selector?: string;\n    readonly errorCode?: string;\n    readonly errorMessage?: string;\n    readonly userComment?: string;\n    readonly proposedTitle?: string;\n    readonly proposedSteps?: readonly WebsitePlaybookStep[];\n    readonly rationale?: string;\n}',
+  },
+  {
+    name: 'RecordSiteOutcomeResult',
+    declaration: 'export interface RecordSiteOutcomeResult {\n    readonly domain: string;\n    readonly playbook?: WebsitePlaybook;\n    readonly signalId?: string;\n    readonly proposal?: WebsitePlaybookProposal;\n}',
   },
   {
     name: 'RecurringScheduleRecord',
@@ -10553,6 +11260,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export type ReviewVerdict = \'approved\' | \'changes-requested\' | \'commented\' | \'dismissed\';',
   },
   {
+    name: 'RiskTier',
+    declaration: 'export type RiskTier = \'low\' | \'medium\' | \'high\' | \'critical\';',
+  },
+  {
     name: 'RpcId',
     declaration: 'export type RpcId = Branded<\'rpc-id\'>;',
   },
@@ -10605,8 +11316,20 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface SaveTextSpill {\n    owner: SpillOwner;\n    source: SpillSource;\n    suggestedName: string;\n    content: string;\n}',
   },
   {
+    name: 'SaveWebsitePlaybookInput',
+    declaration: 'export interface SaveWebsitePlaybookInput {\n    readonly domain: string;\n    readonly title: string;\n    readonly steps: readonly WebsitePlaybookStep[];\n    readonly version?: number;\n}',
+  },
+  {
+    name: 'ScheduleBudget',
+    declaration: 'export interface ScheduleBudget {\n    readonly tokens?: number;\n    readonly usd?: number;\n    readonly minutes?: number;\n}',
+  },
+  {
+    name: 'ScheduleBudgetExceeded',
+    declaration: 'export interface ScheduleBudgetExceeded {\n    readonly code: \'budget-exceeded\';\n    readonly limit: \'tokens\' | \'usd\' | \'minutes\';\n    readonly reason: string;\n    readonly exceededAt: string;\n}',
+  },
+  {
     name: 'ScheduleCatalogEntry',
-    declaration: 'export type ScheduleCatalogEntry = ScheduleRecord & {\n    readonly target: ScheduleTarget;\n    readonly involvedSessionIds: SessionId[];\n    readonly status: \'active\' | \'paused\' | \'ended\';\n    readonly createdAt?: string;\n    readonly updatedAt?: string;\n    readonly executionActive?: true;\n    readonly deliveryFloorEndsAt?: string;\n    readonly lastDelivery?: ScheduleDeliveryReceipt;\n    readonly lastFailure?: ScheduleDeliveryFailure;\n};',
+    declaration: 'export type ScheduleCatalogEntry = ScheduleRecord & {\n    readonly target: ScheduleTarget;\n    readonly involvedSessionIds: SessionId[];\n    readonly status: \'active\' | \'paused\' | \'ended\';\n    readonly createdAt?: string;\n    readonly updatedAt?: string;\n    readonly executionActive?: true;\n    readonly deliveryFloorEndsAt?: string;\n    readonly lastDelivery?: ScheduleDeliveryReceipt;\n    readonly lastFailure?: ScheduleDeliveryFailure;\n    readonly budget?: ScheduleBudget;\n    readonly budgetExceeded?: ScheduleBudgetExceeded;\n};',
   },
   {
     name: 'ScheduleConflictResult',
@@ -10614,7 +11337,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'ScheduleCreateRequest',
-    declaration: 'export interface ScheduleCreateRequest {\n    readonly title: string;\n    readonly prompt: string;\n    readonly timing: ScheduleTiming;\n    readonly target?: ScheduleTargetRequest;\n}',
+    declaration: 'export interface ScheduleCreateRequest {\n    readonly title: string;\n    readonly prompt: string;\n    readonly timing: ScheduleTiming;\n    readonly target?: ScheduleTargetRequest;\n    readonly budget?: ScheduleBudget;\n}',
   },
   {
     name: 'ScheduleDeleteInactiveResult',
@@ -10682,7 +11405,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'SchedulePatch',
-    declaration: 'export interface SchedulePatch {\n    readonly title?: string;\n    readonly prompt?: string;\n    readonly timing?: ScheduleTiming;\n    readonly target?: ScheduleTargetRequest;\n    readonly active?: boolean;\n}',
+    declaration: 'export interface SchedulePatch {\n    readonly title?: string;\n    readonly prompt?: string;\n    readonly timing?: ScheduleTiming;\n    readonly target?: ScheduleTargetRequest;\n    readonly active?: boolean;\n    readonly budget?: ScheduleBudget | null;\n}',
   },
   {
     name: 'ScheduleRecord',
@@ -10751,6 +11474,34 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'SegmentRequest',
     declaration: 'export interface SegmentRequest extends ReadingTarget, ReadingSegment {\n    readonly seq: number;\n    readonly voice: string;\n}',
+  },
+  {
+    name: 'SelfImproveAppliedResult',
+    declaration: 'export interface SelfImproveAppliedResult {\n    readonly status: \'applied\';\n    readonly category: \'data\';\n    readonly evalOutcome: EvalOutcome;\n    readonly applied: true;\n    readonly paths: readonly string[];\n}',
+  },
+  {
+    name: 'SelfImproveProposal',
+    declaration: 'export interface SelfImproveProposal<T = unknown> {\n    readonly id: string;\n    readonly title: string;\n    readonly category?: ChangeCategory;\n    readonly edits: readonly FileEdit[];\n    readonly dataMutation?: DataMutation<T>;\n}',
+  },
+  {
+    name: 'SelfImproveResult',
+    declaration: 'export type SelfImproveResult = SelfImproveReviewBranchResult | SelfImproveRolledBackResult | SelfImproveAppliedResult;',
+  },
+  {
+    name: 'SelfImproveReviewBranchResult',
+    declaration: 'export interface SelfImproveReviewBranchResult {\n    readonly status: \'review-branch-created\';\n    readonly branch: string;\n    readonly category: \'review-only\';\n    readonly evalOutcome: EvalOutcome;\n    readonly applied: false;\n    readonly paths: readonly string[];\n}',
+  },
+  {
+    name: 'SelfImproveRolledBackResult',
+    declaration: 'export interface SelfImproveRolledBackResult {\n    readonly status: \'rolled-back\';\n    readonly category: \'data\';\n    readonly evalOutcome: EvalOutcome;\n    readonly applied: false;\n    readonly reason: string;\n    readonly paths: readonly string[];\n}',
+  },
+  {
+    name: 'SelfImproveRunner',
+    declaration: 'export class SelfImproveRunner {\n    readonly repoRoot: string;\n    readonly branchPrefix: string;\n    readonly worktreeBaseDir: string;\n    constructor(options: SelfImproveRunnerOptions = {});\n    async run<T = unknown>(proposal: SelfImproveProposal<T>, evalRunner: EvalRunner): Promise<SelfImproveResult>;\n}',
+  },
+  {
+    name: 'SelfImproveRunnerOptions',
+    declaration: 'export interface SelfImproveRunnerOptions {\n    readonly repoRoot?: string;\n    readonly branchPrefix?: string;\n    readonly worktreeBaseDir?: string;\n    readonly gitAuthorName?: string;\n    readonly gitAuthorEmail?: string;\n    readonly postApplyVerify?: (repoRoot: string, paths: readonly string[]) => Promise<void>;\n}',
   },
   {
     name: 'SerializedElement',
@@ -11789,6 +12540,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export type StagedAttachment = {\n    readonly type: \'file\';\n    readonly attachment: FileAttachmentRef;\n} | {\n    readonly type: \'image\';\n    readonly attachment: ImageAttachmentRef;\n    readonly encodedBytes: number;\n};',
   },
   {
+    name: 'StatusNotificationInput',
+    declaration: 'export interface StatusNotificationInput {\n    readonly title: string;\n    readonly body: string;\n    readonly sessionId?: string;\n    readonly tag?: string;\n    readonly url?: string;\n}',
+  },
+  {
     name: 'StopShareRequest',
     declaration: 'export interface StopShareRequest {\n    readonly shareId: string;\n}',
   },
@@ -11807,6 +12562,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'StoredImageAttachment',
     declaration: 'export interface StoredImageAttachment {\n    ref: ImageAttachmentRef;\n    data: Uint8Array;\n}',
+  },
+  {
+    name: 'StoreEpisodeInput',
+    declaration: 'export interface StoreEpisodeInput {\n    readonly id?: string;\n    readonly content: string;\n    readonly tags?: readonly string[];\n    readonly scope?: string;\n    readonly sessionId?: string;\n    readonly importance?: number;\n    readonly embedding?: readonly number[];\n}',
   },
   {
     name: 'StreamableHttpConfig',
@@ -12281,6 +13040,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface TextProps {\n    readonly color?: string | undefined;\n    readonly bold?: boolean | undefined;\n    readonly dimColor?: boolean | undefined;\n    readonly italic?: boolean | undefined;\n    readonly underline?: boolean | undefined;\n    readonly children?: UiNode | undefined;\n}',
   },
   {
+    name: 'ThumbsDownSignal',
+    declaration: 'export interface ThumbsDownSignal {\n    readonly sessionId: string;\n    readonly messageId: string;\n    readonly comment?: string;\n    readonly category?: string;\n    readonly context?: string;\n    readonly domain?: string;\n    readonly timestamp?: number;\n}',
+  },
+  {
     name: 'TimedUserQuestionResult',
     declaration: 'export type TimedUserQuestionResult = AskUserQuestionAnswer | {\n    pending: true;\n    callId: ToolCallId;\n};',
   },
@@ -12351,6 +13114,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'ToolErrorInfo',
     declaration: 'export interface ToolErrorInfo {\n    name: string;\n    code: string;\n    reason?: string;\n}',
+  },
+  {
+    name: 'ToolErrorSignal',
+    declaration: 'export interface ToolErrorSignal {\n    readonly sessionId: string;\n    readonly tool: string;\n    readonly errorCode?: string;\n    readonly errorMessage: string;\n    readonly argsSummary?: string;\n    readonly domain?: string;\n    readonly timestamp?: number;\n}',
   },
   {
     name: 'ToolExecution',
@@ -12697,6 +13464,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export type UiRenderResult = UiNode;',
   },
   {
+    name: 'UndoForkSignal',
+    declaration: 'export interface UndoForkSignal {\n    readonly sessionId: string;\n    readonly turnId: string;\n    readonly reason?: string;\n    readonly revertedTools?: readonly string[];\n    readonly domain?: string;\n    readonly timestamp?: number;\n}',
+  },
+  {
     name: 'UpdateBundleOptions',
     declaration: 'export interface UpdateBundleOptions {\n    readonly registry?: Registry;\n    readonly spec?: string;\n    readonly requestId?: PluginInstallRequestId;\n    readonly approvedBuilds?: string[];\n}',
   },
@@ -12707,6 +13478,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'UpdateTeamTaskRequest',
     declaration: 'export interface UpdateTeamTaskRequest {\n    readonly taskId: TeamTaskId;\n    readonly expectedRevision: number;\n    readonly action: TeamTaskAction;\n    readonly subject?: string;\n    readonly description?: string;\n    readonly blockedBy?: readonly TeamTaskId[];\n    readonly writeScopes?: readonly string[];\n    readonly owner?: SessionId;\n}',
+  },
+  {
+    name: 'UpsertPlaybookInput',
+    declaration: 'export interface UpsertPlaybookInput {\n    readonly name: string;\n    readonly domain?: string;\n    readonly trigger: string;\n    readonly steps: readonly string[];\n}',
   },
   {
     name: 'UpstreamSkillSelection',
@@ -12849,6 +13624,26 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface WebProviderList {\n    readonly search: readonly WebProviderInfo[];\n    readonly fetch: readonly WebProviderInfo[];\n}',
   },
   {
+    name: 'WebPushDeliveryResult',
+    declaration: 'export interface WebPushDeliveryResult {\n    readonly deviceId: string;\n    readonly endpoint: string;\n    readonly ok: boolean;\n    readonly status?: number;\n    readonly error?: string;\n}',
+  },
+  {
+    name: 'WebPushPayload',
+    declaration: 'export type WebPushPayload = {\n    readonly kind: \'approval_request\';\n    readonly approvalId: string;\n    readonly callId: string;\n    readonly tool: string;\n    readonly summary: string;\n    readonly riskTier: RiskTier;\n    readonly remoteApproveAllowed: boolean;\n    readonly approvalUrl?: string;\n    readonly sessionId?: string;\n    readonly expiresAt: string;\n} | {\n    readonly kind: \'status\';\n    readonly title: string;\n    readonly body: string;\n    readonly sessionId?: string;\n    readonly tag?: string;\n    readonly url?: string;\n    readonly sentAt: string;\n};',
+  },
+  {
+    name: 'WebPushRequest',
+    declaration: 'export interface WebPushRequest {\n    readonly endpoint: string;\n    readonly headers: Readonly<Record<string, string>>;\n    readonly body: string;\n    readonly payload: WebPushPayload;\n}',
+  },
+  {
+    name: 'WebPushTransport',
+    declaration: 'export type WebPushTransport = (request: WebPushRequest) => Promise<WebPushTransportResponse>;',
+  },
+  {
+    name: 'WebPushTransportResponse',
+    declaration: 'export interface WebPushTransportResponse {\n    readonly ok: boolean;\n    readonly status: number;\n    readonly statusText?: string;\n}',
+  },
+  {
     name: 'WebResource',
     declaration: 'export type WebResource = (request: Request, peer?: PeerScope) => Promise<Response>;',
   },
@@ -12887,6 +13682,30 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'WebSearchSource',
     declaration: 'export interface WebSearchSource {\n    readonly url: string;\n    readonly title?: string;\n    readonly snippet?: string;\n    readonly summary?: string;\n    readonly publishedAt?: string;\n}',
+  },
+  {
+    name: 'WebsitePlaybook',
+    declaration: 'export interface WebsitePlaybook {\n    readonly domain: string;\n    readonly name: string;\n    readonly title: string;\n    readonly steps: readonly WebsitePlaybookStep[];\n    readonly version: number;\n    readonly successCount: number;\n    readonly failureCount: number;\n    readonly updatedAt: number;\n}',
+  },
+  {
+    name: 'WebsitePlaybookEvalOutcome',
+    declaration: 'export interface WebsitePlaybookEvalOutcome {\n    readonly passed: boolean;\n    readonly baselineScore: number;\n    readonly candidateScore: number;\n    readonly regressions: readonly string[];\n    readonly details?: string;\n}',
+  },
+  {
+    name: 'WebsitePlaybookEvalRunner',
+    declaration: 'export type WebsitePlaybookEvalRunner = (candidate: WebsitePlaybook, previous: WebsitePlaybook | undefined, context: EvalContext) => Promise<EvalOutcome>;',
+  },
+  {
+    name: 'WebsitePlaybookEvidenceView',
+    declaration: 'export interface WebsitePlaybookEvidenceView {\n    readonly signalId: string;\n    readonly signalKind: \'thumbs-down\' | \'undo-fork\' | \'tool-error\';\n    readonly sessionId: string;\n    readonly timestamp: number;\n    readonly excerpt: string;\n}',
+  },
+  {
+    name: 'WebsitePlaybookProposal',
+    declaration: 'export interface WebsitePlaybookProposal {\n    readonly id: string;\n    readonly domain: string;\n    readonly title: string;\n    readonly summary: string;\n    readonly proposedTitle: string;\n    readonly proposedSteps: readonly WebsitePlaybookStep[];\n    readonly currentSteps: readonly WebsitePlaybookStep[];\n    readonly rationale: string;\n    readonly evidence: readonly WebsitePlaybookEvidenceView[];\n    readonly status: \'pending\' | \'approved\' | \'rejected\';\n    readonly lastRollbackReason?: string;\n}',
+  },
+  {
+    name: 'WebsitePlaybookStep',
+    declaration: 'export interface WebsitePlaybookStep {\n    readonly action: string;\n    readonly selector?: string;\n    readonly notes: string;\n}',
   },
   {
     name: 'WebSource',

@@ -14,7 +14,7 @@ import { join } from 'node:path'
 import type { AppProfile } from './app-probe.ts'
 
 /** Version of the generated server; a newer one is written over an older one when the directory starts. */
-export const APP_SERVER_VERSION = 6
+export const APP_SERVER_VERSION = 7
 
 /** File names inside an app's folder. */
 export const APP_FILES = {
@@ -22,14 +22,18 @@ export const APP_FILES = {
   recipes: 'recipes.json', guide: 'GUIDE.md', issues: 'issues.jsonl',
 } as const
 
-/** The Windows window backend: UI Automation in PowerShell. The request arrives as JSON in `HDC_REQ`. */
+/**
+ * The Windows window backend: UI Automation in one persistent PowerShell process speaking JSON lines on stdin/stdout
+ * (or a single request from `HDC_REQ` when invoked one-shot).
+ */
 export const WINDOWS_UI = String.raw`
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
+[Console]::InputEncoding = [Text.UTF8Encoding]::new($false)
 [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
-Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, System.Windows.Forms, System.Drawing
+$null = Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, System.Windows.Forms, System.Drawing
 if (-not ('HdcInput' -as [type])) {
-Add-Type -TypeDefinition @'
+$null = Add-Type -TypeDefinition @'
 using System; using System.Runtime.InteropServices;
 public static class HdcInput {
   [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
@@ -81,10 +85,11 @@ public static class HdcInput {
 '@
 }
 [HdcInput]::EnableDpi()
-$req = $env:HDC_REQ | ConvertFrom-Json
+$script:req = $null
+$script:hdcResult = $null
 $A = [Windows.Automation.AutomationElement]
-function Out-Json($value) { $value | ConvertTo-Json -Compress -Depth 6; exit 0 }
-function Fail($message) { [ordered]@{ error = $message } | ConvertTo-Json -Compress; exit 0 }
+function Out-Json($value) { $script:hdcResult = $value }
+function Fail($message) { throw [System.InvalidOperationException]::new('HDC_FAIL:' + $message) }
 function Get-AppPids {
   $ids = New-Object System.Collections.ArrayList
   foreach ($p in Get-Process) {
@@ -235,7 +240,11 @@ function Find-Target($e) {
   @($best, $bestIdx)
 }
 function Center($el) { $r = $el.Current.BoundingRectangle; if ($r.IsEmpty) { Fail 'The control has no position on screen; use an accessible action such as invoke instead.' }; @([int]($r.X + $r.Width / 2), [int]($r.Y + $r.Height / 2)) }
+function Invoke-UiRequest($request) {
+$script:req = $request
+$script:hdcResult = $null
 switch ($req.op) {
+  'ping' { Out-Json @{ pong = $true; pid = $PID } }
   'pids' { Out-Json @{ pids = @(Get-AppPids) } }
   'windows' {
     $described = New-Object System.Collections.ArrayList
@@ -324,318 +333,411 @@ switch ($req.op) {
     $rect = New-Object HdcInput+RECT; [void][HdcInput]::GetWindowRect($h, [ref]$rect)
     $w = $rect.Right - $rect.Left; $hgt = $rect.Bottom - $rect.Top
     if ($w -le 0 -or $hgt -le 0) { Fail 'The window has no size (it may be minimized).' }
-    $bmp = New-Object System.Drawing.Bitmap $w, $hgt; $g = [System.Drawing.Graphics]::FromImage($bmp); $dc = $g.GetHdc()
-    [void][HdcInput]::PrintWindow($h, $dc, 2); $g.ReleaseHdc($dc); $g.Dispose()
-    $ms = New-Object System.IO.MemoryStream; $bmp.Save($ms, [System.Drawing.Imaging.ImageFormat]::Png); $bmp.Dispose()
-    $b64 = [Convert]::ToBase64String($ms.ToArray()); $ms.Dispose()
-    Out-Json @{ png = $b64; window = (Describe-Window $e) }
+    $bmp = $null; $g = $null; $dc = [IntPtr]::Zero; $ms = $null
+    try {
+      $bmp = New-Object System.Drawing.Bitmap $w, $hgt
+      $g = [System.Drawing.Graphics]::FromImage($bmp)
+      $dc = $g.GetHdc()
+      if (-not [HdcInput]::PrintWindow($h, $dc, 2)) { [void][HdcInput]::PrintWindow($h, $dc, 0) }
+      $g.ReleaseHdc($dc); $dc = [IntPtr]::Zero
+      $g.Dispose(); $g = $null
+      $ms = New-Object System.IO.MemoryStream
+      $bmp.Save($ms, [System.Drawing.Imaging.ImageFormat]::Png)
+      $b64 = [Convert]::ToBase64String($ms.ToArray())
+      Out-Json @{ png = $b64; window = (Describe-Window $e) }
+    } finally {
+      if ($dc -ne [IntPtr]::Zero -and $g -ne $null) { try { $g.ReleaseHdc($dc) } catch {} }
+      if ($g -ne $null) { $g.Dispose() }
+      if ($ms -ne $null) { $ms.Dispose() }
+      if ($bmp -ne $null) { $bmp.Dispose() }
+    }
   }
   default { Fail ('Unknown operation ' + $req.op) }
 }
+}
+if ($env:HDC_REQ) {
+  try {
+    $null = Invoke-UiRequest ($env:HDC_REQ | ConvertFrom-Json)
+    [Console]::Out.WriteLine(($script:hdcResult | ConvertTo-Json -Compress -Depth 6))
+  } catch {
+    $msg = $_.Exception.Message
+    if ($msg -and $msg.StartsWith('HDC_FAIL:')) { $msg = $msg.Substring(9) }
+    [Console]::Out.WriteLine(([ordered]@{ error = $msg } | ConvertTo-Json -Compress))
+  }
+  [Console]::Out.Flush()
+  exit 0
+}
+while (($hdcLine = [Console]::In.ReadLine()) -ne $null) {
+  if ([string]::IsNullOrWhiteSpace($hdcLine)) { continue }
+  $hdcId = $null
+  try {
+    $hdcFrame = $hdcLine | ConvertFrom-Json
+    if ($hdcFrame.PSObject.Properties['id']) { $hdcId = $hdcFrame.id }
+    $hdcPayload = if ($hdcFrame.PSObject.Properties['req']) { $hdcFrame.req } else { $hdcFrame }
+    $null = Invoke-UiRequest $hdcPayload
+    $hdcReply = [ordered]@{ id = $hdcId; result = $script:hdcResult }
+    [Console]::Out.WriteLine(($hdcReply | ConvertTo-Json -Compress -Depth 6))
+  } catch {
+    $msg = $_.Exception.Message
+    if ($msg -and $msg.StartsWith('HDC_FAIL:')) { $msg = $msg.Substring(9) }
+    $hdcReply = [ordered]@{ id = $hdcId; error = [string]$msg }
+    [Console]::Out.WriteLine(($hdcReply | ConvertTo-Json -Compress))
+  }
+  [Console]::Out.Flush()
+}
 `
 
-/** The Linux window backend: AT-SPI through Python's GObject bindings. The request arrives as JSON in `HDC_REQ`. */
+/**
+ * The Linux window backend: AT-SPI in one persistent Python process speaking JSON lines on stdin/stdout
+ * (or a single request from `HDC_REQ` when invoked one-shot).
+ */
 export const LINUX_UI = String.raw`
 import json, os, sys, time
-req = json.loads(os.environ['HDC_REQ'])
-def out(value):
-    print(json.dumps(value)); sys.exit(0)
-op = req.get('op')
-if op == 'bus_names':
-    want = set(int(p) for p in (req.get('pids') or []))
-    owned = []
+
+class UiFail(Exception):
+    pass
+
+def fail(message):
+    raise UiFail(message)
+
+_atspi_loaded = False
+_atspi_error = None
+Atspi = None
+
+def ensure_atspi():
+    global _atspi_loaded, _atspi_error, Atspi
+    if _atspi_loaded:
+        if _atspi_error is not None: fail(_atspi_error)
+        return
+    _atspi_loaded = True
     try:
         import gi
-        from gi.repository import Gio, GLib
-        bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
-        names = bus.call_sync('org.freedesktop.DBus', '/org/freedesktop/DBus', 'org.freedesktop.DBus', 'ListNames', None, None, Gio.DBusCallFlags.NONE, 3000, None).unpack()[0]
-        for name in names:
-            if name.startswith(':') or '.' not in name or name.startswith('org.freedesktop.'): continue
-            try:
-                pid = bus.call_sync('org.freedesktop.DBus', '/org/freedesktop/DBus', 'org.freedesktop.DBus', 'GetConnectionUnixProcessID', GLib.Variant('(s)', (name,)), None, Gio.DBusCallFlags.NONE, 1000, None).unpack()[0]
-                if pid in want: owned.append(name)
-            except Exception: pass
+        gi.require_version('Atspi', '2.0')
+        from gi.repository import Atspi as _Atspi
+        Atspi = _Atspi
+        try: Atspi.set_timeout(800, 15000)
+        except Exception: pass
     except Exception as error:
-        out({'error': str(error)})
-    out({'names': owned})
-try:
-    import gi
-    gi.require_version('Atspi', '2.0')
-    from gi.repository import Atspi
-except Exception as error:
-    out({'error': 'AT-SPI is not available: %s. Install python3-gi and gir1.2-atspi-2.0.' % error})
-try: Atspi.set_timeout(800, 15000)
-except Exception: pass
-pids = set(req.get('pids') or [])
-only_pids = set(int(p) for p in req['only_pids']) if req.get('only_pids') is not None else None
-names = set(n.lower() for n in (req.get('names') or []))
-flatpak_id = (req.get('flatpak') or '').lower()
-flatpak_names = set()
-if flatpak_id:
-    flatpak_names.add(flatpak_id)
-    flatpak_names.add(flatpak_id.split('.')[-1])
-    if req.get('appName'): flatpak_names.add(str(req['appName']).lower())
+        _atspi_error = 'AT-SPI is not available: %s. Install python3-gi and gir1.2-atspi-2.0.' % error
+        fail(_atspi_error)
+
 WINDOW_ROLES = ('frame', 'window', 'dialog', 'alert', 'file chooser')
-def apps():
-    desktop = Atspi.get_desktop(0)
-    for i in range(desktop.get_child_count()):
-        a = desktop.get_child_at_index(i)
-        if a is None: continue
-        try:
-            apid = a.get_process_id()
-            aname = (a.get_name() or '').lower()
-            if only_pids is not None:
-                if apid in only_pids: yield a
-                continue
-            if apid in pids or aname in names or (flatpak_names and aname in flatpak_names): yield a
-        except Exception: pass
-def states(node):
-    try: s = node.get_state_set()
-    except Exception: return []
-    found = []
-    for label, state in (('focused', Atspi.StateType.FOCUSED), ('checked', Atspi.StateType.CHECKED), ('expanded', Atspi.StateType.EXPANDED), ('selected', Atspi.StateType.SELECTED), ('active', Atspi.StateType.ACTIVE)):
-        if s.contains(state): found.append(label)
-    if not s.contains(Atspi.StateType.SENSITIVE) and not s.contains(Atspi.StateType.ENABLED): found.append('disabled')
-    if not s.contains(Atspi.StateType.SHOWING): found.append('hidden')
-    return found
-def extents(node):
-    try:
-        comp = node.get_component_iface()
-        e = Atspi.Component.get_extents(comp, Atspi.CoordType.SCREEN) if comp is not None else node.get_extents(Atspi.CoordType.SCREEN)
-        return e.x, e.y, e.width, e.height
-    except Exception: return 0, 0, 0, 0
-def window_title(w):
-    try: t = (w.get_name() or '').strip()
-    except Exception: t = ''
-    if t: return t
-    stack = [(w, 0)]
-    seen = 0
-    while stack and seen < 40:
-        node, depth = stack.pop()
-        seen += 1
-        try:
-            role = node.get_role_name()
-            if role == 'label':
-                txt = (node.get_name() or '').strip()
-                if txt and 'hidden' not in states(node): return txt
-        except Exception: pass
-        if depth >= 5: continue
-        try: count = min(node.get_child_count(), 20)
-        except Exception: count = 0
-        kids = []
-        for i in range(count):
-            try: k = node.get_child_at_index(i)
-            except Exception: k = None
-            if k is not None: kids.append(k)
-        for k in reversed(kids): stack.append((k, depth + 1))
-    return ''
-def windows():
-    found = []
-    for a in apps():
-        try: count = a.get_child_count()
-        except Exception: count = 0
-        for i in range(count):
-            try: w = a.get_child_at_index(i)
-            except Exception: w = None
-            if w is None: continue
-            try: role = w.get_role_name()
-            except Exception: continue
-            if role in WINDOW_ROLES: found.append((w, a))
-    return found
-def describe(w, a):
-    x, y, width, height = extents(w)
-    st = states(w)
-    return {'title': window_title(w), 'role': w.get_role_name(), 'pid': a.get_process_id(), 'x': x, 'y': y, 'width': width, 'height': height, 'focused': 'active' in st}
-def pick():
-    all_windows = windows()
-    if not all_windows: out({'error': 'The app has no open window. Start it with the launch tool first.'})
-    want = req.get('window')
-    if want:
-        for w, a in all_windows:
-            if str(want).lower() in window_title(w).lower(): return w, a
-        out({'error': "No window of the app matches '%s'. Its windows: %s" % (want, ' | '.join(window_title(w) for w, _ in all_windows))})
-    for w, a in all_windows:
-        if 'active' in states(w): return w, a
-    return all_windows[0]
-def value_of(node):
-    try:
-        text = node.get_text_iface()
-        if text is not None:
-            n = Atspi.Text.get_character_count(text)
-            if n > 0: return Atspi.Text.get_text(text, 0, min(n, 60))
-    except Exception: pass
-    try:
-        v = node.get_value_iface()
-        if v is not None: return str(Atspi.Value.get_current_value(v))
-    except Exception: pass
-    return ''
-def walk(root, max_depth, limit):
-    nodes = []
-    stack = [(root, 0)]
-    while stack and len(nodes) < limit:
-        node, depth = stack.pop()
-        nodes.append((node, depth))
-        if depth >= max_depth: continue
-        try: count = min(node.get_child_count(), 400)
-        except Exception: count = 0
-        kids = []
-        for i in range(count):
-            try: k = node.get_child_at_index(i)
-            except Exception: k = None
-            if k is not None: kids.append(k)
-        for k in reversed(kids): stack.append((k, depth + 1))
-    return nodes
-# Under Wayland a window cannot know where it is on screen (GTK 4 reports 0,0), so its controls' positions are
-# relative to the window and must not be offered as screen points.
-RELATIVE = [False]
-def mark_relative(w):
-    x, y, width, height = extents(w)
-    RELATIVE[0] = bool(os.environ.get('WAYLAND_DISPLAY')) and x == 0 and y == 0
-def line(node, index, depth):
-    try: role = node.get_role_name()
-    except Exception: role = '?'
-    parts = ['[%d]' % index, '  ' * depth + role]
-    name = (node.get_name() or '').replace('\n', ' ').replace('\r', ' ').strip()
-    if name: parts.append('"%s"' % name[:80])
-    value = value_of(node)
-    if value and value != name: parts.append('value="%s"' % value.replace('\n', ' ').replace('\r', ' ')[:60])
-    parts.extend(states(node))
-    x, y, width, height = extents(node)
-    if width > 0 and height > 0 and not RELATIVE[0]: parts.append('at %d,%d' % (x + width // 2, y + height // 2))
-    return ' '.join(parts)
-def target(w):
-    nodes = walk(w, int(req.get('depth') or 25), int(req.get('max') or 400))
-    if req.get('index') is not None:
-        i = int(req['index'])
-        if i < 0 or i >= len(nodes): out({'error': 'No control [%d]; read the window again with ui_tree.' % i})
-        return nodes[i][0], i
-    name = (req.get('name') or '').lower(); role = (req.get('role') or '').lower()
-    best, best_idx, score = None, 0, 0
-    for idx, (node, _) in enumerate(nodes):
-        try: n = (node.get_name() or '').lower(); r = node.get_role_name()
-        except Exception: continue
-        if role and role not in r: continue
-        s = 3 if n == name else (2 if n.replace('_', '') == name else (1 if name and name in n else 0))
-        if s > score: best, best_idx, score = node, idx, s
-    if best is None: out({'error': "No control named '%s' in the window. Read it with ui_tree and pass index." % req.get('name')})
-    return best, best_idx
-def do_action(node, wanted):
-    try: action = node.get_action_iface()
-    except Exception: action = None
-    if action is None: return False
-    n = Atspi.Action.get_n_actions(action)
-    for i in range(n):
-        if Atspi.Action.get_action_name(action, i) in wanted:
-            Atspi.Action.do_action(action, i); return True
-    if n > 0 and 'any' in wanted:
-        Atspi.Action.do_action(action, 0); return True
-    return False
-def click(node, button, count):
-    x, y, width, height = extents(node)
-    if width <= 0: out({'error': 'The control has no position on screen; use invoke instead.'})
-    if RELATIVE[0]: out({'error': 'This window does not know its position on screen (a Wayland window), so it cannot be clicked by position; use invoke, set_value, focus or keys.'})
-    kind = {1: 'b1c', 3: 'b3c'}.get(button, 'b1c') if count == 1 else 'b1d'
-    Atspi.generate_mouse_event(x + width // 2, y + height // 2, kind)
 KEYSYMS = {'enter': 0xff0d, 'return': 0xff0d, 'tab': 0xff09, 'escape': 0xff1b, 'esc': 0xff1b, 'backspace': 0xff08, 'delete': 0xffff, 'del': 0xffff, 'home': 0xff50, 'end': 0xff57, 'pageup': 0xff55, 'pagedown': 0xff56, 'left': 0xff51, 'up': 0xff52, 'right': 0xff53, 'down': 0xff54, 'space': 0x20, 'insert': 0xff63, 'plus': 0x2b, 'ctrl': 0xffe3, 'control': 0xffe3, 'shift': 0xffe1, 'alt': 0xffe9, 'super': 0xffeb, 'win': 0xffeb, 'meta': 0xffeb}
-for n in range(1, 13): KEYSYMS['f%d' % n] = 0xffbd + n
+for _n in range(1, 13): KEYSYMS['f%d' % _n] = 0xffbd + _n
 MODS = {'ctrl', 'control', 'shift', 'alt', 'super', 'win', 'meta'}
-def keysym(name):
-    low = name.lower()
-    if low in KEYSYMS: return KEYSYMS[low]
-    if len(name) == 1:
-        cp = ord(name)
-        return cp if 0x20 <= cp <= 0x7e else (0x01000000 | cp)
-    out({'error': 'Unknown key %s' % name})
-def parse_chord(chord):
-    mods = []
-    rest = chord
-    while True:
-        at = rest.find('+')
-        if at <= 0: break
-        head = rest[:at].lower()
-        if head in MODS and len(rest) > at + 1:
-            mods.append(keysym(head))
-            rest = rest[at + 1:]
-        else:
-            break
-    if not rest: out({'error': 'Empty key in chord %s' % chord})
-    return mods, keysym(rest)
-def send_keys(spec):
-    for chord in spec.split():
-        mods, key = parse_chord(chord)
-        pressed = []
+
+def handle_request(req):
+    op = req.get('op')
+    if op == 'ping':
+        return {'pong': True, 'pid': os.getpid()}
+    if op == 'bus_names':
+        want = set(int(p) for p in (req.get('pids') or []))
+        owned = []
         try:
-            for m in mods:
-                Atspi.generate_keyboard_event(m, None, Atspi.KeySynthType.SYM | Atspi.KeySynthType.PRESS)
-                pressed.append(m)
-            Atspi.generate_keyboard_event(key, None, Atspi.KeySynthType.SYM | Atspi.KeySynthType.PRESSRELEASE)
-        finally:
-            for m in reversed(pressed):
-                try: Atspi.generate_keyboard_event(m, None, Atspi.KeySynthType.SYM | Atspi.KeySynthType.RELEASE)
+            import gi
+            from gi.repository import Gio, GLib
+            bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
+            names = bus.call_sync('org.freedesktop.DBus', '/org/freedesktop/DBus', 'org.freedesktop.DBus', 'ListNames', None, None, Gio.DBusCallFlags.NONE, 3000, None).unpack()[0]
+            for name in names:
+                if name.startswith(':') or '.' not in name or name.startswith('org.freedesktop.'): continue
+                try:
+                    pid = bus.call_sync('org.freedesktop.DBus', '/org/freedesktop/DBus', 'org.freedesktop.DBus', 'GetConnectionUnixProcessID', GLib.Variant('(s)', (name,)), None, Gio.DBusCallFlags.NONE, 1000, None).unpack()[0]
+                    if pid in want: owned.append(name)
                 except Exception: pass
-        time.sleep(0.05)
-if op == 'windows':
-    out({'windows': [describe(w, a) for w, a in windows()]})
-if op == 'pick':
-    w, a = pick()
-    out({'window': describe(w, a)})
-if op == 'tree':
-    w, a = pick()
-    mark_relative(w)
-    nodes = walk(w, int(req.get('depth') or 25), int(req.get('max') or 400))
-    out({'window': describe(w, a), 'lines': [line(n, i, d) for i, (n, d) in enumerate(nodes)], 'truncated': len(nodes) >= int(req.get('max') or 400)})
-if op == 'act':
-    w, a = pick()
-    mark_relative(w)
-    node, target_index = target(w)
-    action = req.get('action'); done = action
-    if action == 'invoke':
-        if not do_action(node, ('click', 'press', 'activate', 'jump', 'toggle', 'any')): click(node, 1, 1); done = 'click (no accessible action)'
-    elif action in ('toggle', 'select', 'expand', 'collapse'):
-        names_for = {'toggle': ('toggle', 'click', 'press', 'activate'), 'select': ('select', 'click', 'activate', 'press'), 'expand': ('expand or contract', 'expand', 'activate', 'click'), 'collapse': ('expand or contract', 'collapse', 'activate', 'click')}
-        if not do_action(node, names_for[action]): out({'error': 'The control has no %s action.' % action})
-    elif action == 'set_value':
-        value = '' if req.get('value') is None else str(req.get('value'))
-        try: editable = node.get_editable_text_iface()
-        except Exception: editable = None
-        if editable is not None: Atspi.EditableText.set_text_contents(editable, value)
-        else:
-            try: Atspi.Value.set_current_value(node.get_value_iface(), float(value))
-            except Exception: out({'error': 'The control takes no value.'})
-    elif action == 'focus':
-        try: Atspi.Component.grab_focus(node.get_component_iface())
-        except Exception: out({'error': 'The control cannot take focus.'})
-    elif action == 'click': click(node, 1, 1)
-    elif action == 'double_click': click(node, 1, 2)
-    elif action == 'right_click': click(node, 3, 1)
-    else: out({'error': 'Unknown action %s' % action})
-    time.sleep(0.25)
-    try: shown = line(node, target_index, 0)
-    except Exception: shown = '(the control is gone)'
-    out({'done': done, 'control': shown})
-if op == 'keys':
-    w, a = pick()
-    try: Atspi.Component.grab_focus(w.get_component_iface())
-    except Exception: pass
-    if req.get('text') is not None and req.get('paste') is not None:
-        Atspi.generate_keyboard_event(0, req['text'], Atspi.KeySynthType.STRING)
-    else:
-        send_keys(req.get('keys') or '')
-    out({'done': 'sent', 'window': describe(w, a)})
-if op == 'close_button':
-    closed = []
-    for w, a in windows():
-        apid = a.get_process_id()
-        for node, _ in walk(w, 25, 300):
+        except Exception as error:
+            fail(str(error))
+        return {'names': owned}
+    ensure_atspi()
+    pids = set(req.get('pids') or [])
+    only_pids = set(int(p) for p in req['only_pids']) if req.get('only_pids') is not None else None
+    names = set(n.lower() for n in (req.get('names') or []))
+    flatpak_id = (req.get('flatpak') or '').lower()
+    flatpak_names = set()
+    if flatpak_id:
+        flatpak_names.add(flatpak_id)
+        flatpak_names.add(flatpak_id.split('.')[-1])
+        if req.get('appName'): flatpak_names.add(str(req['appName']).lower())
+    def apps():
+        desktop = Atspi.get_desktop(0)
+        for i in range(desktop.get_child_count()):
+            a = desktop.get_child_at_index(i)
+            if a is None: continue
+            try:
+                apid = a.get_process_id()
+                aname = (a.get_name() or '').lower()
+                if only_pids is not None:
+                    if apid in only_pids: yield a
+                    continue
+                if apid in pids or aname in names or (flatpak_names and aname in flatpak_names): yield a
+            except Exception: pass
+    def states(node):
+        try: s = node.get_state_set()
+        except Exception: return []
+        found = []
+        for label, state in (('focused', Atspi.StateType.FOCUSED), ('checked', Atspi.StateType.CHECKED), ('expanded', Atspi.StateType.EXPANDED), ('selected', Atspi.StateType.SELECTED), ('active', Atspi.StateType.ACTIVE)):
+            if s.contains(state): found.append(label)
+        if not s.contains(Atspi.StateType.SENSITIVE) and not s.contains(Atspi.StateType.ENABLED): found.append('disabled')
+        if not s.contains(Atspi.StateType.SHOWING): found.append('hidden')
+        return found
+    def extents(node):
+        try:
+            comp = node.get_component_iface()
+            e = Atspi.Component.get_extents(comp, Atspi.CoordType.SCREEN) if comp is not None else node.get_extents(Atspi.CoordType.SCREEN)
+            return e.x, e.y, e.width, e.height
+        except Exception: return 0, 0, 0, 0
+    def window_title(w):
+        try: t = (w.get_name() or '').strip()
+        except Exception: t = ''
+        if t: return t
+        stack = [(w, 0)]
+        seen = 0
+        while stack and seen < 40:
+            node, depth = stack.pop()
+            seen += 1
             try:
                 role = node.get_role_name()
-                n = (node.get_name() or '').strip().lower()
-                if role in ('button', 'push button') and n == 'close' and 'hidden' not in states(node):
-                    if do_action(node, ('click', 'press', 'activate', 'any')):
-                        closed.append(apid); break
+                if role == 'label':
+                    txt = (node.get_name() or '').strip()
+                    if txt and 'hidden' not in states(node): return txt
             except Exception: pass
-    out({'closed': closed})
-out({'error': 'Unknown operation %s' % op})
+            if depth >= 5: continue
+            try: count = min(node.get_child_count(), 20)
+            except Exception: count = 0
+            kids = []
+            for i in range(count):
+                try: k = node.get_child_at_index(i)
+                except Exception: k = None
+                if k is not None: kids.append(k)
+            for k in reversed(kids): stack.append((k, depth + 1))
+        return ''
+    def windows():
+        found = []
+        for a in apps():
+            try: count = a.get_child_count()
+            except Exception: count = 0
+            for i in range(count):
+                try: w = a.get_child_at_index(i)
+                except Exception: w = None
+                if w is None: continue
+                try: role = w.get_role_name()
+                except Exception: continue
+                if role in WINDOW_ROLES: found.append((w, a))
+        return found
+    def describe(w, a):
+        x, y, width, height = extents(w)
+        st = states(w)
+        return {'title': window_title(w), 'role': w.get_role_name(), 'pid': a.get_process_id(), 'x': x, 'y': y, 'width': width, 'height': height, 'focused': 'active' in st}
+    def pick():
+        all_windows = windows()
+        if not all_windows: fail('The app has no open window. Start it with the launch tool first.')
+        want = req.get('window')
+        if want:
+            for w, a in all_windows:
+                if str(want).lower() in window_title(w).lower(): return w, a
+            fail("No window of the app matches '%s'. Its windows: %s" % (want, ' | '.join(window_title(w) for w, _ in all_windows)))
+        for w, a in all_windows:
+            if 'active' in states(w): return w, a
+        return all_windows[0]
+    def value_of(node):
+        try:
+            text = node.get_text_iface()
+            if text is not None:
+                n = Atspi.Text.get_character_count(text)
+                if n > 0: return Atspi.Text.get_text(text, 0, min(n, 60))
+        except Exception: pass
+        try:
+            v = node.get_value_iface()
+            if v is not None: return str(Atspi.Value.get_current_value(v))
+        except Exception: pass
+        return ''
+    def walk(root, max_depth, limit):
+        nodes = []
+        stack = [(root, 0)]
+        while stack and len(nodes) < limit:
+            node, depth = stack.pop()
+            nodes.append((node, depth))
+            if depth >= max_depth: continue
+            try: count = min(node.get_child_count(), 400)
+            except Exception: count = 0
+            kids = []
+            for i in range(count):
+                try: k = node.get_child_at_index(i)
+                except Exception: k = None
+                if k is not None: kids.append(k)
+            for k in reversed(kids): stack.append((k, depth + 1))
+        return nodes
+    RELATIVE = [False]
+    def mark_relative(w):
+        x, y, width, height = extents(w)
+        RELATIVE[0] = bool(os.environ.get('WAYLAND_DISPLAY')) and x == 0 and y == 0
+    def line(node, index, depth):
+        try: role = node.get_role_name()
+        except Exception: role = '?'
+        parts = ['[%d]' % index, '  ' * depth + role]
+        name = (node.get_name() or '').replace('\n', ' ').replace('\r', ' ').strip()
+        if name: parts.append('"%s"' % name[:80])
+        value = value_of(node)
+        if value and value != name: parts.append('value="%s"' % value.replace('\n', ' ').replace('\r', ' ')[:60])
+        parts.extend(states(node))
+        x, y, width, height = extents(node)
+        if width > 0 and height > 0 and not RELATIVE[0]: parts.append('at %d,%d' % (x + width // 2, y + height // 2))
+        return ' '.join(parts)
+    def target(w):
+        nodes = walk(w, int(req.get('depth') or 25), int(req.get('max') or 400))
+        if req.get('index') is not None:
+            i = int(req['index'])
+            if i < 0 or i >= len(nodes): fail('No control [%d]; read the window again with ui_tree.' % i)
+            return nodes[i][0], i
+        name = (req.get('name') or '').lower(); role = (req.get('role') or '').lower()
+        best, best_idx, score = None, 0, 0
+        for idx, (node, _) in enumerate(nodes):
+            try: n = (node.get_name() or '').lower(); r = node.get_role_name()
+            except Exception: continue
+            if role and role not in r: continue
+            s = 3 if n == name else (2 if n.replace('_', '') == name else (1 if name and name in n else 0))
+            if s > score: best, best_idx, score = node, idx, s
+        if best is None: fail("No control named '%s' in the window. Read it with ui_tree and pass index." % req.get('name'))
+        return best, best_idx
+    def do_action(node, wanted):
+        try: action = node.get_action_iface()
+        except Exception: action = None
+        if action is None: return False
+        n = Atspi.Action.get_n_actions(action)
+        for i in range(n):
+            if Atspi.Action.get_action_name(action, i) in wanted:
+                Atspi.Action.do_action(action, i); return True
+        if n > 0 and 'any' in wanted:
+            Atspi.Action.do_action(action, 0); return True
+        return False
+    def click(node, button, count):
+        x, y, width, height = extents(node)
+        if width <= 0: fail('The control has no position on screen; use invoke instead.')
+        if RELATIVE[0]: fail('This window does not know its position on screen (a Wayland window), so it cannot be clicked by position; use invoke, set_value, focus or keys.')
+        kind = {1: 'b1c', 3: 'b3c'}.get(button, 'b1c') if count == 1 else 'b1d'
+        Atspi.generate_mouse_event(x + width // 2, y + height // 2, kind)
+    def keysym(name):
+        low = name.lower()
+        if low in KEYSYMS: return KEYSYMS[low]
+        if len(name) == 1:
+            cp = ord(name)
+            return cp if 0x20 <= cp <= 0x7e else (0x01000000 | cp)
+        fail('Unknown key %s' % name)
+    def parse_chord(chord):
+        mods = []
+        rest = chord
+        while True:
+            at = rest.find('+')
+            if at <= 0: break
+            head = rest[:at].lower()
+            if head in MODS and len(rest) > at + 1:
+                mods.append(keysym(head))
+                rest = rest[at + 1:]
+            else:
+                break
+        if not rest: fail('Empty key in chord %s' % chord)
+        return mods, keysym(rest)
+    def send_keys(spec):
+        for chord in spec.split():
+            mods, key = parse_chord(chord)
+            pressed = []
+            try:
+                for m in mods:
+                    Atspi.generate_keyboard_event(m, None, Atspi.KeySynthType.SYM | Atspi.KeySynthType.PRESS)
+                    pressed.append(m)
+                Atspi.generate_keyboard_event(key, None, Atspi.KeySynthType.SYM | Atspi.KeySynthType.PRESSRELEASE)
+            finally:
+                for m in reversed(pressed):
+                    try: Atspi.generate_keyboard_event(m, None, Atspi.KeySynthType.SYM | Atspi.KeySynthType.RELEASE)
+                    except Exception: pass
+            time.sleep(0.05)
+    if op == 'windows':
+        return {'windows': [describe(w, a) for w, a in windows()]}
+    if op == 'pick':
+        w, a = pick()
+        return {'window': describe(w, a)}
+    if op == 'tree':
+        w, a = pick()
+        mark_relative(w)
+        nodes = walk(w, int(req.get('depth') or 25), int(req.get('max') or 400))
+        return {'window': describe(w, a), 'lines': [line(n, i, d) for i, (n, d) in enumerate(nodes)], 'truncated': len(nodes) >= int(req.get('max') or 400)}
+    if op == 'act':
+        w, a = pick()
+        mark_relative(w)
+        node, target_index = target(w)
+        action = req.get('action'); done = action
+        if action == 'invoke':
+            if not do_action(node, ('click', 'press', 'activate', 'jump', 'toggle', 'any')): click(node, 1, 1); done = 'click (no accessible action)'
+        elif action in ('toggle', 'select', 'expand', 'collapse'):
+            names_for = {'toggle': ('toggle', 'click', 'press', 'activate'), 'select': ('select', 'click', 'activate', 'press'), 'expand': ('expand or contract', 'expand', 'activate', 'click'), 'collapse': ('expand or contract', 'collapse', 'activate', 'click')}
+            if not do_action(node, names_for[action]): fail('The control has no %s action.' % action)
+        elif action == 'set_value':
+            value = '' if req.get('value') is None else str(req.get('value'))
+            try: editable = node.get_editable_text_iface()
+            except Exception: editable = None
+            if editable is not None: Atspi.EditableText.set_text_contents(editable, value)
+            else:
+                try: Atspi.Value.set_current_value(node.get_value_iface(), float(value))
+                except Exception: fail('The control takes no value.')
+        elif action == 'focus':
+            try: Atspi.Component.grab_focus(node.get_component_iface())
+            except Exception: fail('The control cannot take focus.')
+        elif action == 'click': click(node, 1, 1)
+        elif action == 'double_click': click(node, 1, 2)
+        elif action == 'right_click': click(node, 3, 1)
+        else: fail('Unknown action %s' % action)
+        time.sleep(0.25)
+        try: shown = line(node, target_index, 0)
+        except Exception: shown = '(the control is gone)'
+        return {'done': done, 'control': shown}
+    if op == 'keys':
+        w, a = pick()
+        try: Atspi.Component.grab_focus(w.get_component_iface())
+        except Exception: pass
+        if req.get('text') is not None and req.get('paste') is not None:
+            Atspi.generate_keyboard_event(0, req['text'], Atspi.KeySynthType.STRING)
+        else:
+            send_keys(req.get('keys') or '')
+        return {'done': 'sent', 'window': describe(w, a)}
+    if op == 'close_button':
+        closed = []
+        for w, a in windows():
+            apid = a.get_process_id()
+            for node, _ in walk(w, 25, 300):
+                try:
+                    role = node.get_role_name()
+                    n = (node.get_name() or '').strip().lower()
+                    if role in ('button', 'push button') and n == 'close' and 'hidden' not in states(node):
+                        if do_action(node, ('click', 'press', 'activate', 'any')):
+                            closed.append(apid); break
+                except Exception: pass
+        return {'closed': closed}
+    fail('Unknown operation %s' % op)
+
+if os.environ.get('HDC_REQ'):
+    try:
+        print(json.dumps(handle_request(json.loads(os.environ['HDC_REQ']))))
+    except UiFail as err:
+        print(json.dumps({'error': str(err)}))
+    except Exception as err:
+        print(json.dumps({'error': str(err)}))
+    sys.stdout.flush()
+    sys.exit(0)
+
+for _raw in sys.stdin:
+    _raw = _raw.strip()
+    if not _raw: continue
+    _rid = None
+    try:
+        _frame = json.loads(_raw)
+        if isinstance(_frame, dict) and 'id' in _frame: _rid = _frame.get('id')
+        _payload = _frame.get('req', _frame) if isinstance(_frame, dict) else {}
+        _res = handle_request(_payload)
+        sys.stdout.write(json.dumps({'id': _rid, 'result': _res}) + '\n')
+    except UiFail as err:
+        sys.stdout.write(json.dumps({'id': _rid, 'error': str(err)}) + '\n')
+    except Exception as err:
+        sys.stdout.write(json.dumps({'id': _rid, 'error': str(err)}) + '\n')
+    sys.stdout.flush()
 `
 
 /**
@@ -932,26 +1034,170 @@ function windowsUiScriptPath() {
 }
 
 function cleanupTempFiles() {
+  const err = new Error('Server is shutting down')
+  if (UI_HELPER.current) {
+    const active = UI_HELPER.current
+    UI_HELPER.current = null
+    clearTimeout(active.timer)
+    active.reject(err)
+  }
+  while (UI_HELPER.queue.length > 0) {
+    UI_HELPER.queue.shift().reject(err)
+  }
+  stopUiHelper()
   if (TEMP_WIN_UI) {
     try { unlinkSync(TEMP_WIN_UI) } catch {}
     TEMP_WIN_UI = null
   }
 }
 
-async function ui(request, timeoutMs) {
-  const payload = Object.assign({
-    exe: EXE || '', names: exeNames(), depth: 25, max: 400,
-    flatpak: APP.kind === 'flatpak' ? (APP.packageId || '') : '',
-    appName: PROFILE.name,
-  }, request)
+/** One persistent UI helper process (PowerShell on Windows, Python on Linux) speaking JSON lines. */
+const UI_HELPER = {
+  proc: null,
+  rl: null,
+  pid: undefined,
+  stderr: '',
+  nextId: 1,
+  current: null,
+  queue: [],
+}
+
+function stopUiHelper() {
+  const rl = UI_HELPER.rl
+  UI_HELPER.rl = null
+  if (rl) { try { rl.close() } catch {} }
+  const proc = UI_HELPER.proc
+  const pid = UI_HELPER.pid
+  UI_HELPER.proc = null
+  UI_HELPER.pid = undefined
+  if (pid !== undefined) {
+    ACTIVE_ALL.delete(pid)
+    stopTree(pid)
+  } else if (proc) {
+    try { proc.kill() } catch {}
+  }
+}
+
+function cancelUiRequest(reqId) {
+  if (reqId === null || reqId === undefined) return
+  for (let i = UI_HELPER.queue.length - 1; i >= 0; i--) {
+    if (UI_HELPER.queue[i].reqId === reqId) {
+      const removed = UI_HELPER.queue.splice(i, 1)[0]
+      removed.reject(new Error('Cancelled'))
+    }
+  }
+  if (UI_HELPER.current && UI_HELPER.current.reqId === reqId) {
+    const active = UI_HELPER.current
+    UI_HELPER.current = null
+    clearTimeout(active.timer)
+    stopUiHelper()
+    active.reject(new Error('Cancelled'))
+    pumpUiHelper()
+  }
+}
+
+function ensureUiHelper() {
+  if (UI_HELPER.proc && UI_HELPER.proc.exitCode === null && !UI_HELPER.proc.killed) return UI_HELPER.proc
+  const argv = WIN
+    ? ['powershell.exe', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', windowsUiScriptPath()]
+    : ['python3', '-u', '-c', UI.linux]
+  UI_HELPER.stderr = ''
+  const proc = spawn(argv[0], argv.slice(1), {
+    env: childEnv({ HDC_PERSISTENT: '1' }),
+    windowsHide: true,
+    stdio: ['pipe', 'pipe', 'pipe'],
+    detached: !WIN,
+  })
+  UI_HELPER.proc = proc
+  UI_HELPER.pid = proc.pid
+  if (proc.pid !== undefined) ACTIVE_ALL.add(proc.pid)
+  proc.stderr.setEncoding('utf8').on('data', (chunk) => {
+    if (UI_HELPER.stderr.length < 16384) UI_HELPER.stderr += chunk
+  })
+  const rl = createInterface({ input: proc.stdout })
+  UI_HELPER.rl = rl
+  rl.on('line', (line) => {
+    if (UI_HELPER.proc !== proc) return
+    const trimmed = line.trim()
+    if (!trimmed.startsWith('{')) return
+    let parsed
+    try { parsed = JSON.parse(trimmed) } catch { return }
+    const active = UI_HELPER.current
+    if (!active) return
+    const hasId = typeof parsed.id === 'number'
+    if (hasId && parsed.id !== active.id) return
+    UI_HELPER.current = null
+    clearTimeout(active.timer)
+    if (parsed.error) active.reject(new Error(String(parsed.error)))
+    else if (hasId && parsed.result !== undefined) active.resolve(parsed.result)
+    else active.resolve(parsed)
+    pumpUiHelper()
+  })
+  const onDead = (reason) => {
+    if (proc.pid !== undefined) ACTIVE_ALL.delete(proc.pid)
+    if (UI_HELPER.proc !== proc) return
+    UI_HELPER.proc = null
+    UI_HELPER.pid = undefined
+    if (UI_HELPER.rl === rl) UI_HELPER.rl = null
+    try { rl.close() } catch {}
+    const active = UI_HELPER.current
+    if (active) {
+      UI_HELPER.current = null
+      clearTimeout(active.timer)
+      const diag = clip(normalizeText(UI_HELPER.stderr).trim(), 1500)
+      active.reject(new Error('The window backend gave no answer (' + reason + ')' + (diag ? ': ' + diag : '')))
+      pumpUiHelper()
+    }
+  }
+  proc.on('error', (error) => onDead(error.message))
+  proc.on('close', (code) => onDead('exit code ' + String(code)))
+  proc.stdin.on('error', () => {})
+  return proc
+}
+
+function pumpUiHelper() {
+  if (CLOSING || UI_HELPER.current !== null || UI_HELPER.queue.length === 0) return
+  const item = UI_HELPER.queue.shift()
+  UI_HELPER.current = item
+  let proc
+  try {
+    proc = ensureUiHelper()
+  } catch (error) {
+    UI_HELPER.current = null
+    item.reject(error)
+    pumpUiHelper()
+    return
+  }
+  item.timer = setTimeout(() => {
+    if (UI_HELPER.current !== item) return
+    UI_HELPER.current = null
+    stopUiHelper()
+    item.reject(new Error('The window backend gave no answer in time (timed out after ' + item.timeoutMs + ' ms)'))
+    pumpUiHelper()
+  }, item.timeoutMs)
+  const frame = JSON.stringify({ id: item.id, req: item.payload }) + '\n'
+  proc.stdin.write(frame, (error) => {
+    if (error && UI_HELPER.current === item) {
+      clearTimeout(item.timer)
+      UI_HELPER.current = null
+      stopUiHelper()
+      item.reject(new Error('The window backend write failed: ' + error.message))
+      pumpUiHelper()
+    }
+  })
+}
+
+const UI_SUPPORTS_PERSISTENT = WIN
+  ? (typeof UI.windows === 'string' && UI.windows.indexOf('ReadLine') >= 0)
+  : (typeof UI.linux === 'string' && UI.linux.indexOf('sys.stdin') >= 0)
+
+async function uiOneShot(payload, timeoutMs) {
   let result
   if (WIN) {
-    // Run via -File (never -EncodedCommand) so scripts stay under CreateProcess's 32 KiB limit and stderr is plain text.
     result = await run(['powershell.exe', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', windowsUiScriptPath()], {
       timeoutMs: timeoutMs || 45000, maxStdout: 16 * 1024 * 1024, env: { HDC_REQ: JSON.stringify(payload) },
     })
   } else {
-    payload.pids = linuxPids()
     result = await run(['python3', '-c', UI.linux], {
       timeoutMs: timeoutMs || 45000, maxStdout: 16 * 1024 * 1024, env: { HDC_REQ: JSON.stringify(payload) },
     })
@@ -961,6 +1207,30 @@ async function ui(request, timeoutMs) {
   const answer = JSON.parse(text)
   if (answer.error) throw new Error(answer.error)
   return answer
+}
+
+async function ui(request, timeoutMs) {
+  const payload = Object.assign({
+    exe: EXE || '', names: exeNames(), depth: 25, max: 400,
+    flatpak: APP.kind === 'flatpak' ? (APP.packageId || '') : '',
+    appName: PROFILE.name,
+  }, request)
+  if (!WIN) payload.pids = linuxPids()
+  if (!UI_SUPPORTS_PERSISTENT) return uiOneShot(payload, timeoutMs)
+  if (CLOSING) throw new Error('Server is shutting down')
+  const reqId = REQ_STORAGE.getStore()
+  return new Promise((resolve, reject) => {
+    UI_HELPER.queue.push({
+      id: UI_HELPER.nextId++,
+      reqId,
+      payload,
+      timeoutMs: timeoutMs || 45000,
+      resolve,
+      reject,
+      timer: null,
+    })
+    pumpUiHelper()
+  })
 }
 
 async function wmctrlWindows(pids) {
@@ -1705,6 +1975,7 @@ async function handle(message) {
   const { id, method, params } = message
   if (method === 'notifications/cancelled') {
     const reqId = params && params.requestId
+    cancelUiRequest(reqId)
     const pids = reqId !== undefined ? ACTIVE_BY_REQ.get(reqId) : null
     if (pids) for (const pid of Array.from(pids)) stopTree(pid)
     return

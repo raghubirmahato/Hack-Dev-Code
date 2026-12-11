@@ -90,6 +90,7 @@ export type { AppRecipe, AppRecipeParam, AppRecipes, AppRecipeStep } from './app
 export { builderPrompt, builderReminder } from './app-builder.ts'
 export type { AppIssue, BuildBrief, BuildKind } from './app-builder.ts'
 export { APP_FILES, APP_SERVER_SOURCE, APP_SERVER_VERSION, LINUX_UI, WINDOWS_UI, writeAppServer } from './app-server.ts'
+export { PersistentJsonLinesHelper, type PersistentHelperOptions } from './app-ui-helper.ts'
 export { scrubbedVerifyEnv, StdioMcp, verifyApp } from './app-verify.ts'
 export type { VerifyOptions } from './app-verify.ts'
 export { appClientConfig, appSkillBody, appStatus } from './apps.ts'

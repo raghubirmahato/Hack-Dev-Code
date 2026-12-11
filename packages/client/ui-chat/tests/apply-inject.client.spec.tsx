@@ -638,6 +638,54 @@ describe('Chat inject API', () => {
     expect(injected.loadImage.peek?.(ATTACHMENT)).toBe(loaded)
     await b.runtime.dispose()
   })
+
+  it('tracks lazy mount and unmount of remote.llmUsage for the composer UsagePill', async () => {
+    const b = await bench()
+    try {
+      const usageEntry = b.runtime.slots.entries('conversation.composer.dock').find(entry => entry.options.id === 'usage')!
+      const injected = (usageEntry.inject as unknown as (id: SessionId) => {
+        hooks: { llmUsageRevision: { getSnapshot(): number; subscribe(fn: () => void): () => void } }
+        loadSessionUsage: () => Promise<unknown>
+      })(ROOT)
+      expect(injected.hooks.llmUsageRevision.getSnapshot()).toBe(0)
+      expect(await injected.loadSessionUsage()).toBeUndefined()
+
+      const sessionUsage = vi.fn(() => Promise.resolve({
+        ok: true as const,
+        value: {
+          sessionId: ROOT,
+          own: {
+            requests: 1, inputTokens: 10, outputTokens: 5, cacheReadTokens: 0,
+            cacheWriteTokens: 0, reasoningTokens: 0, totalTokens: 15, costUsd: 0.01,
+          },
+          total: {
+            requests: 1, inputTokens: 10, outputTokens: 5, cacheReadTokens: 0,
+            cacheWriteTokens: 0, reasoningTokens: 0, totalTokens: 15, costUsd: 0.01,
+          },
+          models: [],
+          children: [],
+          descendantCount: 0,
+        },
+      }))
+      const provider = await b.runtime.mount({
+        apply(ctx) {
+          const remote = ctx.get('remote') as unknown as Record<string, unknown>
+          remote['llmUsage'] = { sessionUsage }
+          ctx.provide('remote.llmUsage', { sessionUsage } as never)
+          ctx.effect(() => () => { delete remote['llmUsage'] })
+        },
+      })
+      await vi.waitFor(() => { expect(injected.hooks.llmUsageRevision.getSnapshot()).toBe(1) })
+      expect(await injected.loadSessionUsage()).toMatchObject({ sessionId: ROOT, total: { costUsd: 0.01 } })
+      expect(sessionUsage).toHaveBeenCalledWith(ROOT)
+
+      await provider.dispose()
+      expect(injected.hooks.llmUsageRevision.getSnapshot()).toBe(2)
+      expect(await injected.loadSessionUsage()).toBeUndefined()
+    } finally {
+      await b.runtime.dispose()
+    }
+  })
 })
 
 const fileDrag = { prepare: vi.fn(async () => ({ start: () => true, release: () => {} })), reportFailure: vi.fn() }

@@ -3,7 +3,7 @@
  * route, the text-only gate and its describer exception, window and file failures, a missing FFmpeg, the frame
  * budget, and disposal.
  */
-import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { mkdtemp, readdir, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, onTestFinished } from 'vitest'
@@ -19,8 +19,16 @@ import SessionProjectionRegistry from '@hackdevcode/dsh-session-projection'
 import * as NativeToolRegistry from '@hackdevcode/dsh-tool-registry-native'
 import { executeToolFixture } from '@hackdevcode/dsh-tool-testkit'
 import ToolRuntime from '@hackdevcode/dsh-tools'
+import { detectEnergySpeechIntervals } from '@hackdevcode/dsh-tool-audio'
 import * as ToolVideo from '../src/index.ts'
-import { hasFfmpeg, makeThreeSceneClip } from './clip.ts'
+import {
+  hasFfmpeg,
+  makeAudioOnlyClip,
+  makeSubtitleOnlyClip,
+  makeSubtleUiChangeClip,
+  makeThreeSceneClip,
+  makeToneAndSubtitleClip,
+} from './clip.ts'
 
 /** Exact-route catalog; `stream` is unreachable in these tests. */
 class CatalogAdapter extends LlmAdapter {
@@ -167,6 +175,160 @@ video, 0:10.0 long, 320x240 px; 7 frames from 0:00.0 to 0:09.4, taken at scene c
     const result = await readVideo(ctx, { file_path: 'scenes.mp4' })
     expect(result.error?.info).toEqual({ name: 'VideoError', code: 'VIDEO_DECODER_UNAVAILABLE' })
     expect(text(result)).toContain('ffprobe (FFmpeg) is not installed; ask the user to install it')
+  })
+
+  it('extracts audio via tool-audio, extracts subtitles, aligns both to frame times, and supports ui_change mode', async () => {
+    const clipWithAudioAndSubs = makeToneAndSubtitleClip(dir)
+    const ctx = new Context()
+    onTestFinished(() => ctx.fiber.dispose())
+    provideWorkingDirectoryFixture(ctx, dir)
+    await ctx.plugin(SessionProjectionRegistry)
+    await ctx.plugin(SystemPrompt)
+    await ctx.plugin(ToolRuntime)
+    await ctx.plugin(NativeToolRegistry)
+    await ctx.plugin(LocalFileSystem, { cwd: dir })
+    await ctx.plugin(LocalAttachmentStore, { dshHome: home })
+    await ctx.plugin(LlmRuntime)
+    ctx.llm.registerAdapter(['route'], new CatalogAdapter())
+    const fiber = ctx.plugin({
+      name: 'tool-video-c2-test',
+      inject: ToolVideo.inject,
+      apply: (inner) => {
+        ToolVideo.apply(inner, { ffmpegPath: 'ffmpeg', ffprobePath: 'ffprobe', maxFrames: 12, timeoutSeconds: 60 }, {
+          audioVad: { detect: (samples, sr) => detectEnergySpeechIntervals(samples, sr) },
+          audioRecognizer: { recognize: () => 'spoken narration from tone track' },
+        })
+      },
+    })
+    await fiber.await()
+
+    const result = await readVideo(ctx, { file_path: clipWithAudioAndSubs, mode: 'ui_change', max_frames: 6 })
+    expect(result.isError, text(result)).toBe(false)
+    const value = result.value as Partial<ToolVideo.VideoReadValue>
+    expect(value.mode).toBe('ui_change')
+    expect(value.subtitles?.map(cue => cue.text)).toEqual(['Opening screen dialog', 'Button clicked confirmation'])
+    expect(value.transcript?.length).toBeGreaterThanOrEqual(1)
+    expect(value.transcript?.[0]?.text).toBe('spoken narration from tone track')
+    const rendered = text(result)
+    expect(rendered).toContain('Subtitle [0:00.2')
+    expect(rendered).toContain('Opening screen dialog')
+    expect(rendered).toContain('Button clicked confirmation')
+    expect(rendered).toContain('Audio [')
+    expect(rendered).toContain('spoken narration from tone track')
+  })
+
+  it('handles audio-only MP4, subtitle-only MP4 (mov_text), subtle ui_change detection vs default, mediaCache reuse, and zero temp dir leaks', async () => {
+    const audioOnlyClip = makeAudioOnlyClip(dir)
+    const subtitleOnlyClip = makeSubtitleOnlyClip(dir)
+    const uiChangeClip = makeSubtleUiChangeClip(dir)
+
+    const beforeVideoTmp = new Set((await readdir(tmpdir())).filter(name => name.startsWith('dsh-read-video-')))
+    const beforeAudioTmp = new Set((await readdir(tmpdir())).filter(name => name.startsWith('dsh-tool-audio-')))
+
+    const ctx = new Context()
+    onTestFinished(() => ctx.fiber.dispose())
+    provideWorkingDirectoryFixture(ctx, dir)
+    await ctx.plugin(SessionProjectionRegistry)
+    await ctx.plugin(SystemPrompt)
+    await ctx.plugin(ToolRuntime)
+    await ctx.plugin(NativeToolRegistry)
+    await ctx.plugin(LocalFileSystem, { cwd: dir })
+    await ctx.plugin(LocalAttachmentStore, { dshHome: home })
+    await ctx.plugin(LlmRuntime)
+    ctx.llm.registerAdapter(['route'], new CatalogAdapter())
+
+    // Mount a lightweight structural mediaCache service to verify read_video caches audio transcripts cleanly.
+    const cacheMap = new Map<string, unknown>()
+    ctx.provide('mediaCache' as never, {
+      getOrComputeFile: async <T>(filePath: string, kind: string, version: string, compute: () => Promise<T>): Promise<T> => {
+        const key = `${filePath}|${kind}|${version}`
+        if (cacheMap.has(key)) return cacheMap.get(key) as T
+        const fresh = await compute()
+        cacheMap.set(key, fresh)
+        return fresh
+      },
+    } as never)
+
+    let audioRecognizerCalls = 0
+    const fiber = ctx.plugin({
+      name: 'tool-video-c2-combinations',
+      inject: ToolVideo.inject,
+      apply: (inner) => {
+        ToolVideo.apply(inner, { ffmpegPath: 'ffmpeg', ffprobePath: 'ffprobe', maxFrames: 12, timeoutSeconds: 60 }, {
+          audioVad: { detect: (samples, sr) => detectEnergySpeechIntervals(samples, sr) },
+          audioRecognizer: {
+            recognize: () => {
+              audioRecognizerCalls += 1
+              return `audio-only narration #${audioRecognizerCalls}`
+            },
+          },
+        })
+      },
+    })
+    await fiber.await()
+
+    // (b) Audio-only MP4: transcript present and aligned, subtitles omitted.
+    const audioOnlyRes1 = await readVideo(ctx, { file_path: audioOnlyClip, max_frames: 4 })
+    expect(audioOnlyRes1.isError, text(audioOnlyRes1)).toBe(false)
+    const audioOnlyVal1 = audioOnlyRes1.value as unknown as ToolVideo.VideoReadValue
+    expect(audioOnlyVal1.subtitles).toBeUndefined()
+    expect(audioOnlyVal1.transcript?.length).toBeGreaterThanOrEqual(1)
+    expect(audioOnlyVal1.transcript?.[0]?.text).toBe('audio-only narration #1')
+    expect(text(audioOnlyRes1)).toContain('Audio [')
+    expect(text(audioOnlyRes1)).not.toContain('Subtitle [')
+    expect(audioRecognizerCalls).toBe(1)
+
+    // Re-reading the exact same audio-only MP4 hits mediaCache and does NOT call the recognizer a second time!
+    const audioOnlyRes2 = await readVideo(ctx, { file_path: audioOnlyClip, max_frames: 4 })
+    expect(audioOnlyRes2.isError, text(audioOnlyRes2)).toBe(false)
+    expect((audioOnlyRes2.value as unknown as ToolVideo.VideoReadValue).transcript?.[0]?.text).toBe('audio-only narration #1')
+    expect(audioRecognizerCalls).toBe(1)
+
+    // (c) Subtitle-only MP4 (`mov_text`): subtitles extracted and aligned to frames, transcript omitted.
+    const subOnlyRes = await readVideo(ctx, { file_path: subtitleOnlyClip, max_frames: 4 })
+    expect(subOnlyRes.isError, text(subOnlyRes)).toBe(false)
+    const subOnlyVal = subOnlyRes.value as unknown as ToolVideo.VideoReadValue
+    expect(subOnlyVal.transcript).toBeUndefined()
+    expect(subOnlyVal.subtitles?.map(cue => cue.text)).toEqual(['First silent slide', 'Second silent slide'])
+    const subRendered = text(subOnlyRes)
+    expect(subRendered).toContain('Subtitle [0:00.3–0:01.6]: First silent slide')
+    expect(subRendered).toContain('Subtitle [0:02.4–0:03.7]: Second silent slide')
+    expect(subRendered).not.toContain('Audio [')
+
+    // (d) Subtle UI screen transition at t=2.0s: `ui_change` (0.05) catches t=2.0s while `default` (0.30) misses it.
+    // With duration=4 and max_frames=2, regular interval is 4 * 2 / 2 = 4.0s, so ONLY a scene-change trigger samples t=2.0s!
+    const defaultUiRes = await readVideo(ctx, { file_path: uiChangeClip, mode: 'default', max_frames: 2 })
+    expect(defaultUiRes.isError, text(defaultUiRes)).toBe(false)
+    const defaultUiTimes = framesOf(defaultUiRes.value).map(frame => frame.time)
+    expect(defaultUiTimes).toEqual([0])
+
+    const uiChangeRes = await readVideo(ctx, { file_path: uiChangeClip, mode: 'ui_change', max_frames: 2 })
+    expect(uiChangeRes.isError, text(uiChangeRes)).toBe(false)
+    const uiChangeTimes = framesOf(uiChangeRes.value).map(frame => frame.time)
+    expect(uiChangeTimes).toEqual([0, 2])
+
+    // Zero leftover temp directories from either tool-video or tool-audio.
+    const afterVideoTmp = (await readdir(tmpdir())).filter(name => name.startsWith('dsh-read-video-') && !beforeVideoTmp.has(name))
+    const afterAudioTmp = (await readdir(tmpdir())).filter(name => name.startsWith('dsh-tool-audio-') && !beforeAudioTmp.has(name))
+    expect(afterVideoTmp).toEqual([])
+    expect(afterAudioTmp).toEqual([])
+  })
+
+  it('cleans up its temporary decode directory on both success and failure', async () => {
+    const { ctx } = await setup()
+    const before = new Set((await readdir(tmpdir())).filter(name => name.startsWith('dsh-read-video-')))
+    const ok = await readVideo(ctx, { file_path: 'scenes.mp4', max_frames: 2 })
+    expect(ok.isError).toBe(false)
+    const afterOk = (await readdir(tmpdir())).filter(name => name.startsWith('dsh-read-video-') && !before.has(name))
+    expect(afterOk).toEqual([])
+
+    // Force ffmpeg failure during frame sampling (probe succeeds on scenes.mp4, sampling fails with bad ffmpegPath).
+    const { ctx: badCtx } = await setup({ ffmpegPath: join(dir, 'no-such-ffmpeg') })
+    const failed = await readVideo(badCtx, { file_path: 'scenes.mp4', max_frames: 2 })
+    expect(failed.isError).toBe(true)
+    expect(failed.error?.info).toEqual({ name: 'VideoError', code: 'VIDEO_DECODER_UNAVAILABLE' })
+    const afterFail = (await readdir(tmpdir())).filter(name => name.startsWith('dsh-read-video-') && !before.has(name))
+    expect(afterFail).toEqual([])
   })
 })
 

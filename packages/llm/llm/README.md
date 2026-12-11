@@ -25,7 +25,15 @@ Use `@hackdevcode/dsh-llm` to stream model calls through configured provider ada
 
 `listModels` describes models offered by catalog-driven interfaces. Core resolution and streaming can still accept unlisted ids. The GUI requires catalog membership for selection and submission, which `isModelInCatalog(provider, model)` reports; adapters intended for GUI use must implement `listModels` and advertise their available models. The base implementation returns an empty list and therefore offers no GUI models. An entry's optional `badge` holds selector text (one literal, or translations keyed by lowercase language id that include `en`) and a `neutral`, `info`, `success`, or `warning` tone; `resolveModelInfo` omits it, and no model request carries it. Providers publish `llm/models-updated(provider)` when their advertised catalog changes; clients reload the complete catalog, including omitted badges.
 
-Any composition that calls a model provider — an agent loop, a session-title generator, a compaction summarizer — streams its requests through this service. Mount it together with at least one provider adapter; the service itself has no configuration and no provider wire code.
+Any composition that calls a model provider — an agent loop, a session-title generator, a compaction summarizer — streams its requests through this service. Mount it together with at least one provider adapter.
+
+### Configuration
+
+| Key | Type | Default | Description |
+|---|---|---|---|
+| `failover` | `Array<{ provider: string; model: string }>` | `[]` | Ordered failover routes tried when a request hits HTTP 429 (`RATE_LIMIT`) or a quota failure (`QUOTA`, `ACCOUNT_QUOTA`). Place a local Ollama route last when configured. |
+
+When `failover` is non-empty, `LlmRuntime` tracks route cooldowns in `RouteFailoverPool` (`src/key-pool.ts`), moves pre-output 429/quota failures to the next healthy registered route in order, and surfaces the soonest provider reset delay (`providerRetryAfterMs`) if every route in the chain is exhausted.
 
 Import message, tool-call, provider-request, attempt, and reasoning-effort identifier types from `@hackdevcode/dsh-llm/types` or the package root using `import type`. Brand strings with `brandString<IdentifierType>(value)` from `@hackdevcode/dsh-brand`; branding preserves the string without validation.
 

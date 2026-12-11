@@ -1,5 +1,8 @@
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import sharp from 'sharp'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, onTestFinished } from 'vitest'
 import {
   compareImages, convertToPng, cropRegion, differenceImage, formatComparison, formatMeasurement, formatPalette, measureImage,
 } from '../src/analysis.ts'
@@ -43,6 +46,16 @@ describe('measureImage', () => {
     expect(measured.palette).toHaveLength(1)
     expect(measured.palette[0]?.share).toBeGreaterThan(0.99)
     expect(measured.saturation).toBeLessThan(0.05)
+  })
+
+  it('reads image file paths without holding open OS file handles', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'dsh-analysis-handle-'))
+    onTestFinished(() => { rmSync(dir, { recursive: true, force: true }) })
+    const imgPath = join(dir, 'sample.png')
+    writeFileSync(imgPath, await solid(32, 32, '#336699'))
+    const measured = await measureImage(imgPath)
+    expect(measured.palette[0]?.hex).toBe('#336699')
+    rmSync(imgPath)
   })
 })
 

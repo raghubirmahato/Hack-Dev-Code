@@ -18,6 +18,7 @@ import type { SessionId } from '@hackdevcode/dsh-session/types'
 import type { SessionActivity } from '@hackdevcode/dsh-workspace'
 import type {} from '@hackdevcode/dsh-api-session-controller'
 import { ScheduleRuntime, type ScheduleRuntimeLimits } from './runtime.ts'
+import { resolveScheduleBudget } from './budget.ts'
 import { scheduleDomain, scheduleTaskSchema, type ScheduleTask } from './storage.ts'
 import { deliveryHistoryPage } from './delivery-history.ts'
 import { createScheduleRecord, updateScheduleRecord } from './update.ts'
@@ -37,6 +38,7 @@ export { scheduleDomain } from './storage.ts'
 export type { ScheduleTask } from './storage.ts'
 export type { RecurringOccurrence } from './domain.ts'
 export { formatScheduleLocalTime } from './domain.ts'
+export { resolveScheduleBudget, scheduleBudgetOverrun } from './budget.ts'
 export {
   MIN_EVERY_INTERVAL_SECONDS,
   MAX_TITLE_LENGTH,
@@ -115,6 +117,11 @@ export interface Config {
     /** Longest wait between retries, in seconds; defaults to 3600. */
     maxDelaySeconds?: number
   }
+  /**
+   * Permission preset applied to Sessions started or delivered to by this Schedule service (for example
+   * `unattended-safe` in a daemon Host). Interactive Sessions created outside Schedule keep the Host default.
+   */
+  unattendedPreset?: string
 }
 
 /** Retained delivery-history window applied when the deployment states none. */
@@ -227,11 +234,19 @@ function revisedTask(
   let status = current.status
   if (patch.active === false) status = 'paused'
   else if (patch.active === true || changedRule && current.status === 'ended') status = 'active'
-  const { pendingDelivery, ...kept } = current
+  const { pendingDelivery, budget: currentBudget, budgetExceeded: currentBudgetExceeded, ...kept } = current
+  const nextBudget = patch.budget === undefined
+    ? currentBudget
+    : patch.budget === null
+      ? undefined
+      : resolveScheduleBudget(patch.budget)
+  const clearBudgetExceeded = patch.budget !== undefined || patch.active === true
   return scheduleTaskSchema.parse({
     ...kept, record, target: nextTarget,
     involvedSessionIds: involved(actorSessionId, nextTarget, current.involvedSessionIds), status, updatedAt,
     ...(pendingDelivery === undefined || changedRule || retargeted ? {} : { pendingDelivery }),
+    ...(nextBudget === undefined ? {} : { budget: nextBudget }),
+    ...(!clearBudgetExceeded && currentBudgetExceeded !== undefined ? { budgetExceeded: currentBudgetExceeded } : {}),
   })
 }
 
@@ -255,6 +270,7 @@ export class ScheduleService extends TypertRemoteService {
       initialDelaySeconds: z.number().step(1).min(1).max(86_400).default(60),
       maxDelaySeconds: z.number().step(1).min(1).max(604_800).default(3_600),
     }).default({ attempts: 0, initialDelaySeconds: 60, maxDelaySeconds: 3_600 }),
+    unattendedPreset: z.string(),
   })
 
   /** Resolved retention and admission limits shared with the runtime that appends acknowledgments. */
@@ -302,6 +318,9 @@ export class ScheduleService extends TypertRemoteService {
         initialDelayMs: (config.retry?.initialDelaySeconds ?? 60) * 1_000,
         maxDelayMs: Math.max(config.retry?.initialDelaySeconds ?? 60, config.retry?.maxDelaySeconds ?? 3_600) * 1_000,
       },
+      ...config.unattendedPreset !== undefined && config.unattendedPreset.trim() !== ''
+        ? { unattendedPreset: config.unattendedPreset.trim() }
+        : {},
     }
     this.ready = ctx.storageDomain.open(scheduleDomain).then(async (domain) => {
       try {
@@ -456,6 +475,7 @@ export class ScheduleService extends TypertRemoteService {
     const id = brandString<ScheduleId>(`schedule-${randomUUID()}`)
     const now = Date.now()
     const record = createScheduleRecord(id, request.title, request.prompt, request.timing, now)
+    const budget = request.budget === undefined ? undefined : resolveScheduleBudget(request.budget)
     const target = await this.resolveTarget(request.target ?? { kind: 'new_once' }, signal)
     return this.serialize(async () => {
       const domain = await this.getDomain()
@@ -467,6 +487,7 @@ export class ScheduleService extends TypertRemoteService {
         record, target, involvedSessionIds: involved(actorSessionId, target, []), status: 'active',
         createdAt, updatedAt: createdAt,
         deliveryHistory: { records: [], earlierRecordsUnavailable: false, earlierRecordsPruned: false },
+        ...(budget === undefined ? {} : { budget }),
       })
       await domain.table('tasks').put(id, task)
       this.emitChanged()
@@ -568,7 +589,8 @@ export class ScheduleService extends TypertRemoteService {
     if (this.runtime === undefined) throw new Error('Schedule runtime is unavailable')
     const result = await this.runtime.runNow(request.id, signal)
     if (result === undefined) return { id: request.id, code: 'schedule_not_found' }
-    return result.admitted ? this.entry(result.task) : { id: request.id, code: 'schedule_execution_pending' }
+    if (result.admitted || result.budgetExceeded === true) return this.entry(result.task)
+    return { id: request.id, code: 'schedule_execution_pending' }
   }
 
   /**
@@ -767,6 +789,8 @@ export class ScheduleService extends TypertRemoteService {
       ...(floorEnd === undefined ? {} : { deliveryFloorEndsAt: new Date(floorEnd).toISOString() }),
       ...(task.lastDelivery === undefined ? {} : { lastDelivery: task.lastDelivery }),
       ...(task.lastFailure === undefined ? {} : { lastFailure: task.lastFailure }),
+      ...(task.budget === undefined ? {} : { budget: task.budget }),
+      ...(task.budgetExceeded === undefined ? {} : { budgetExceeded: task.budgetExceeded }),
     }
   }
 

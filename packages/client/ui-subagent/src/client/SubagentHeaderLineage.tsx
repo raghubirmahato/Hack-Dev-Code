@@ -1,7 +1,7 @@
-/** Breadcrumb switcher for subagent Sessions: the current title opens its siblings' tree. */
+/** Breadcrumb switcher and chat-header subagent count dropdown for subagent Sessions. */
 import { useCallback, useMemo, useEffect, useId, useRef, useState } from 'react'
 import type { SessionId } from '@hackdevcode/dsh-session/types'
-import { MenuSurface } from '@hackdevcode/dsh-client-ui-primitives/client'
+import { IconUsersOutlineRegular, MenuSurface, StateDot, Tooltip } from '@hackdevcode/dsh-client-ui-primitives/client'
 import type { GlobalStandardProps, InjectFace, PropsLocale, PropsRuntime, TranslateNS } from '@hackdevcode/dsh-client-ui-slots/client'
 import { NS } from './locales.ts'
 import type {} from '@hackdevcode/dsh-client-ui-conversation/client'
@@ -11,6 +11,10 @@ import {
 import css from './SubagentCatalog.module.css'
 
 export type { SubagentCatalogInjected } from './SubagentCatalog.tsx'
+
+/** Full props for the root-session subagent count button in the chat header actions band. */
+export type SubagentCatalogActionProps =
+  PropsRuntime<'conversation.session.header.actions'> & InjectFace<SubagentCatalogInjected> & PropsLocale<typeof NS>
 
 /** Full props for the session-header lineage renderer. */
 export type SubagentHeaderLineageProps =
@@ -39,6 +43,17 @@ function SubagentSwitcherIcon() {
   )
 }
 
+
+/** Close a hover-opened menu after the shared 120ms leave dwell. */
+function scheduleHoverDismiss(
+  open: 'closed' | 'hover' | 'pinned' | 'keyboard',
+  cancelHover: () => void,
+  timer: { current: ReturnType<typeof setTimeout> | undefined },
+  setOpen: (next: 'closed' | 'hover' | 'pinned' | 'keyboard') => void,
+): void {
+  cancelHover()
+  if (open === 'hover') timer.current = setTimeout(() => { setOpen('closed') }, 120)
+}
 
 interface SwitcherProps extends InjectFace<SubagentCatalogInjected> {
   /** Parent Session whose direct catalog roots the tree. */
@@ -74,7 +89,7 @@ function Switcher({
   const statuses = useSessionStatus(value => value)
   const catalogs = useMemo(() => deriveCatalogs(projections, summaries, statuses), [projections, summaries, statuses])
   const catalog: SubagentCatalogSnapshot = catalogs[rootSessionId] ?? { entries: [], state: 'idle', error: null }
-  const prepareLevel = levelPreparer(prepareCatalog)
+  const prepareLevel = useMemo(() => levelPreparer(prepareCatalog), [prepareCatalog])
   const [open, setOpen] = useState<'closed' | 'hover' | 'pinned' | 'keyboard'>('closed')
   const rootRef = useRef<HTMLDivElement>(null)
   const triggerRef = useRef<HTMLButtonElement>(null)
@@ -111,7 +126,10 @@ function Switcher({
       document.removeEventListener('pointerdown', closeOutside)
     }
   }, [shown, close])
-  useEffect(() => cancelHover, [])
+  useEffect(() => {
+    if (shown && open === 'pinned') menuRef.current?.focus()
+  }, [shown, open])
+  useEffect(() => cancelHover, [cancelHover])
 
   const hoverIn = (pointerType: string): void => {
     if (pointerType === 'touch') return
@@ -119,11 +137,7 @@ function Switcher({
     if (shown) return
     hoverTimer.current = setTimeout(() => { setOpen('hover') }, 150)
   }
-  const hoverOut = (): void => {
-    cancelHover()
-    if (open !== 'hover') return
-    hoverTimer.current = setTimeout(() => { setOpen('closed') }, 120)
-  }
+  const hoverOut = (): void => { scheduleHoverDismiss(open, cancelHover, hoverTimer, setOpen) }
 
   return (
     <div className={`${css.root} ${css.switcherRoot}`} ref={rootRef} data-subagent-action onPointerLeave={hoverOut}>
@@ -145,7 +159,6 @@ function Switcher({
           }
           setOpen('pinned')
           prepareLevel(rootSessionId)
-          queueMicrotask(() => { menuRef.current?.focus() })
         }}
         onKeyDown={(event) => {
           if (event.key !== 'ArrowDown') return
@@ -207,8 +220,210 @@ function Switcher({
 }
 
 /**
- * Render one breadcrumb title together with its sibling switcher. The
- * Session's own subagents are listed by the Session panel section.
+ * Chat-header count button ("8 subagents") and full child-tree popover over
+ * `rootSessionId`'s direct catalog. Each row displays the child's status dot,
+ * title, agent name, token total, and elapsed time; clicking opens that child's
+ * conversation.
+ * @param props - catalog root, Session hooks, catalog actions, copy, and document portal.
+ * @returns the header button and dropdown, or null when the Session has no subagents or errors.
+ */
+function CountDropdown({
+  rootSessionId, useSessions, useSessionStatus, openChild, openChildAside, prepareCatalog, t, Portal,
+}: Omit<SwitcherProps, 'currentSessionId' | 'displayTitle' | 'openTitle'>) {
+  const projections = useSessions(state => state.projectionsBySession)
+  const summaries = useSessions(state => state.byId)
+  const statuses = useSessionStatus(value => value)
+  const catalogs = useMemo(() => deriveCatalogs(projections, summaries, statuses), [projections, summaries, statuses])
+  const catalog = catalogs[rootSessionId]
+  const prepareLevel = useMemo(() => levelPreparer(prepareCatalog), [prepareCatalog])
+  const [open, setOpen] = useState<'closed' | 'hover' | 'pinned' | 'keyboard'>('closed')
+  const rootRef = useRef<HTMLDivElement>(null)
+  const triggerRef = useRef<HTMLButtonElement>(null)
+  const countRef = useRef<HTMLSpanElement>(null)
+  const menuRef = useRef<HTMLDivElement>(null)
+  const activityId = useId()
+  const anchorName = `--dsh-subagents-count-${activityId.replace(/[^\w-]/g, '')}`
+  const hoverTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+  const directChildren = catalog?.entries ?? []
+  const directCount = directChildren.length
+  const runningCount = directChildren.filter(entry => entry.mode !== 'external' && entry.activity === 'running').length
+  const totalCountKey = directCount === 1 ? 'count.total.one' : 'count.total.other'
+  const runningCountKey = runningCount === 1 ? 'count.running.one' : 'count.running.other'
+  const visible = catalog !== undefined && (catalog.state === 'error' || directCount > 0)
+  const shown = visible && open !== 'closed'
+
+  const cancelHover = useCallback((): void => {
+    clearTimeout(hoverTimer.current)
+    hoverTimer.current = undefined
+  }, [])
+  const close = useCallback((restoreFocus = false): void => {
+    cancelHover()
+    setOpen('closed')
+    if (restoreFocus) queueMicrotask(() => { triggerRef.current?.focus() })
+  }, [cancelHover])
+  const dismiss = useCallback((event: globalThis.KeyboardEvent): void => {
+    if (event.key !== 'Escape') return
+    event.preventDefault()
+    close(menuRef.current?.contains(document.activeElement) === true)
+  }, [close])
+
+  useEffect(() => {
+    if (!visible && open !== 'closed') setOpen('closed')
+  }, [visible, open])
+
+  useEffect(() => {
+    if (!shown) return
+    const closeOutside = (event: PointerEvent): void => {
+      const target = event.target as Node
+      if (!rootRef.current?.contains(target) && !menuRef.current?.contains(target)) close()
+    }
+    document.addEventListener('pointerdown', closeOutside)
+    return () => {
+      document.removeEventListener('pointerdown', closeOutside)
+    }
+  }, [shown, close])
+  useEffect(() => {
+    if (shown && open === 'pinned') menuRef.current?.focus()
+  }, [shown, open])
+  useEffect(() => cancelHover, [cancelHover])
+
+  if (!visible) return null
+
+  const allowsHoverOpen = (): boolean =>
+    countRef.current !== null && getComputedStyle(countRef.current).display !== 'none'
+
+  const hoverIn = (pointerType: string): void => {
+    if (pointerType === 'touch' || !allowsHoverOpen()) return
+    cancelHover()
+    if (shown) return
+    hoverTimer.current = setTimeout(() => {
+      if (allowsHoverOpen()) setOpen('hover')
+    }, 150)
+  }
+  const hoverOut = (): void => { scheduleHoverDismiss(open, cancelHover, hoverTimer, setOpen) }
+
+  return (
+    <div className={css.root} ref={rootRef} data-subagent-action="" onPointerLeave={hoverOut}>
+      <Tooltip label={t(totalCountKey, { count: directCount })} disabled={shown} delayMs={500} portal side="bottom">
+        <button
+          ref={triggerRef}
+          style={{ anchorName }}
+          type="button"
+          className={css.trigger}
+          aria-haspopup="dialog"
+          aria-expanded={shown}
+          aria-label={t(totalCountKey, { count: directCount })}
+          aria-describedby={runningCount > 0 ? activityId : undefined}
+          onPointerEnter={(event) => { hoverIn(event.pointerType) }}
+          onClick={() => {
+            cancelHover()
+            if (shown && (open === 'pinned' || open === 'keyboard' || !allowsHoverOpen())) {
+              close(true)
+              return
+            }
+            setOpen('pinned')
+            prepareLevel(rootSessionId)
+          }}
+          onKeyDown={(event) => {
+            if (event.key !== 'ArrowDown') return
+            event.preventDefault()
+            const menu = menuRef.current
+            if (shown && menu !== null) {
+              (treeItems(menu)[0] ?? menu).focus()
+              return
+            }
+            setOpen('keyboard')
+            prepareLevel(rootSessionId)
+          }}
+        >
+          <span className={css.activitySlot} aria-hidden>
+            <IconUsersOutlineRegular size={14} className={runningCount > 0 ? css.compactIcon : undefined} />
+            {runningCount > 0 && <StateDot state="ongoing" className={css.textModeActivity} />}
+          </span>
+          <span ref={countRef} className={css.count} data-subagent-count="">
+            {t(totalCountKey, { count: directCount })}
+          </span>
+        </button>
+      </Tooltip>
+      {runningCount > 0 && (
+        <span id={activityId} hidden>{t(runningCountKey, { count: runningCount })}</span>
+      )}
+      {shown && <Portal onKeyDown={dismiss}>
+        <MenuSurface
+          ref={menuRef}
+          className={css.menu}
+          style={{ positionAnchor: anchorName }}
+          role="dialog"
+          tabIndex={-1}
+          aria-label={t('tree.aria')}
+          data-subagent-panel=""
+          onKeyDown={(event) => {
+            if (event.target !== event.currentTarget) return
+            const items = treeItems(event.currentTarget)
+            const row = event.key === 'ArrowDown' || event.key === 'Home' ? items[0]
+              : event.key === 'ArrowUp' || event.key === 'End' ? items.at(-1) : undefined
+            if (row === undefined) return
+            event.preventDefault()
+            row.focus()
+          }}
+          onPointerEnter={(event) => { if (event.pointerType !== 'touch') cancelHover() }}
+          onPointerLeave={hoverOut}
+        >
+          <div className={css.menuBody}>
+            <CatalogTree
+              rootSessionId={rootSessionId}
+              catalog={catalog}
+              catalogs={catalogs}
+              summaries={summaries}
+              openChild={openChild}
+              openChildAside={openChildAside}
+              prepareLevel={prepareLevel}
+              onOpened={() => { close() }}
+              focusFirst={open === 'keyboard'}
+              t={t}
+            />
+          </div>
+        </MenuSurface>
+      </Portal>}
+    </div>
+  )
+}
+
+/**
+ * Session-header catalog action for root sessions: shows the subagent count
+ * button (for example "8 subagents") and opens the child list popover in the
+ * chat header actions band. Child sessions render nothing here because their
+ * breadcrumb lineage switcher handles navigation.
+ * @param props - Session standard props plus the catalog actions and translator.
+ * @returns the header count button and popover, or null on a child or subagent-free Session.
+ */
+export function SubagentCatalogAction({
+  sessionId, useSession, useSessions, useSessionStatus, openChild, openChildAside, refreshProjection, prepareCatalog, t,
+  useDocumentPortal,
+}: SubagentCatalogActionProps) {
+  const Portal = useDocumentPortal()
+  const addressedChild = useSession(snapshot => snapshot.subagent !== null)
+  const listedChild = useSessions(state => state.byId[sessionId]?.origin === 'subagent')
+  if (addressedChild || listedChild) return null
+  return (
+    <CountDropdown
+      key={sessionId}
+      rootSessionId={sessionId}
+      useSessions={useSessions}
+      useSessionStatus={useSessionStatus}
+      openChild={openChild}
+      openChildAside={openChildAside}
+      refreshProjection={refreshProjection}
+      prepareCatalog={prepareCatalog}
+      t={t}
+      Portal={Portal}
+    />
+  )
+}
+
+/**
+ * Render one breadcrumb title together with its sibling switcher, plus a nested
+ * count button when the viewed subagent itself has children.
  * @param props - Breadcrumb title, session standard props, and catalog actions.
  * @returns A title-and-chevron sibling switcher, or nothing on a root session.
  */
@@ -228,20 +443,36 @@ export function SubagentHeaderLineage({
   })
   if (parentId === undefined) return null
   return (
-    <Switcher
-      key={`switcher:${lineageSessionId}`}
-      rootSessionId={parentId}
-      currentSessionId={lineageSessionId}
-      displayTitle={displayTitle}
-      {...openTitle === undefined ? {} : { openTitle }}
-      useSessions={useSessions}
-      useSessionStatus={useSessionStatus}
-      openChild={openChild}
-      openChildAside={openChildAside}
-      refreshProjection={refreshProjection}
-      prepareCatalog={prepareCatalog}
-      t={t}
-      Portal={Portal}
-    />
+    <>
+      <Switcher
+        key={`switcher:${lineageSessionId}`}
+        rootSessionId={parentId}
+        currentSessionId={lineageSessionId}
+        displayTitle={displayTitle}
+        {...openTitle === undefined ? {} : { openTitle }}
+        useSessions={useSessions}
+        useSessionStatus={useSessionStatus}
+        openChild={openChild}
+        openChildAside={openChildAside}
+        refreshProjection={refreshProjection}
+        prepareCatalog={prepareCatalog}
+        t={t}
+        Portal={Portal}
+      />
+      {openTitle === undefined && (
+        <CountDropdown
+          key={`children:${lineageSessionId}`}
+          rootSessionId={lineageSessionId}
+          useSessions={useSessions}
+          useSessionStatus={useSessionStatus}
+          openChild={openChild}
+          openChildAside={openChildAside}
+          refreshProjection={refreshProjection}
+          prepareCatalog={prepareCatalog}
+          t={t}
+          Portal={Portal}
+        />
+      )}
+    </>
   )
 }

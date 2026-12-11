@@ -11,7 +11,10 @@ import type {
 import type { SubagentAddress, SubagentCatalogEntry } from '@hackdevcode/dsh-subagent/client'
 import type { SessionId } from '@hackdevcode/dsh-session/types'
 import type { SessionStatusSnapshot } from '@hackdevcode/dsh-client-ui-session-status/client'
-import { SubagentHeaderLineage, type SubagentHeaderLineageProps } from '../src/client/SubagentHeaderLineage.tsx'
+import {
+  SubagentCatalogAction, SubagentHeaderLineage,
+  type SubagentCatalogActionProps, type SubagentHeaderLineageProps,
+} from '../src/client/SubagentHeaderLineage.tsx'
 import {
   SubagentsProgress, SubagentsRunningIndicator, SubagentsSection,
   type SubagentsProgressProps, type SubagentsRunningIndicatorProps, type SubagentsSectionProps,
@@ -1707,5 +1710,138 @@ describe('SubagentReadOnlyComposer', () => {
   it('explains that one-shot histories never accept follow-ups', () => {
     render(<SubagentReadOnlyComposer matched={{ reason: 'one-shot' }} t={t} />)
     expect(screen.getByRole('status').textContent).toContain('One-shot tasks do not accept follow-ups')
+  })
+})
+
+describe('SubagentCatalogAction header button', () => {
+  it('shows the count button in the chat header, lists every child with status, name, tokens and time, and opens a clicked child', async () => {
+    const c1 = 'child-1' as SessionId
+    const c2 = 'child-2' as SessionId
+    const c3 = 'child-3' as SessionId
+    const input = props(
+      catalog({
+        entries: [
+          { id: c1, mode: 'continuable', label: 'probe-free-models child 1', name: 'agent-1', activity: 'running' },
+          { id: c2, mode: 'continuable', label: 'hackdev builder', name: 'agent-2', activity: 'inactive' },
+          { id: c3, mode: 'one-shot', label: 'team reviewer', activity: 'inactive' },
+        ],
+      }),
+      {},
+      {
+        [c1]: {
+          id: c1, displayTitle: 'probe-free-models child 1', running: true, blank: false, updatedAt: 10, retainedBy: {},
+          projectionValues: {
+            tokenUsage: { uncachedInputTokens: 1_000, outputTokens: 200, cacheReadTokens: 0, cacheWriteTokens: 0 },
+            subagentTiming: { settledMs: 3_000, lastTurnCompleted: false },
+          },
+        },
+        [c2]: {
+          id: c2, displayTitle: 'hackdev builder', running: false, blank: false, updatedAt: 9, retainedBy: {},
+          projectionValues: {
+            tokenUsage: { uncachedInputTokens: 400, outputTokens: 100, cacheReadTokens: 0, cacheWriteTokens: 0 },
+            subagentTiming: { settledMs: 12_000, lastTurnCompleted: true },
+          },
+        },
+        [c3]: {
+          id: c3, displayTitle: 'team reviewer', running: false, blank: false, updatedAt: 8, retainedBy: {},
+        },
+      },
+    )
+    render(<SubagentCatalogAction {...(input as unknown as SubagentCatalogActionProps)} />)
+    const button = screen.getByRole('button', { name: '3 subagents' })
+    expect(button.textContent).toContain('3 subagents')
+    expect(button.getAttribute('aria-describedby')).toBeTruthy()
+
+    fireEvent.click(button)
+    await act(async () => { await Promise.resolve() })
+    expect(input.prepareCatalog).toHaveBeenCalledWith(PARENT)
+
+    const dialog = within(screen.getByRole('dialog', { name: 'Subagent sessions' }))
+    const rows = dialog.getAllByRole('treeitem')
+    expect(rows).toHaveLength(3)
+
+    const firstRow = dialog.getByRole('treeitem', { name: /probe-free-models child 1/ })
+    expect(within(firstRow).getByText('probe-free-models child 1')).toBeTruthy()
+    expect(within(firstRow).getByText('agent-1')).toBeTruthy()
+    expect(within(firstRow).getByText('1.2K tok')).toBeTruthy()
+    expect(within(firstRow).getByText('3s')).toBeTruthy()
+
+    const secondRow = dialog.getByRole('treeitem', { name: /hackdev builder/ })
+    expect(within(secondRow).getByText('agent-2')).toBeTruthy()
+    expect(within(secondRow).getByText('500 tok')).toBeTruthy()
+    expect(within(secondRow).getByText('12s')).toBeTruthy()
+
+    fireEvent.click(firstRow)
+    expect(input.openChild).toHaveBeenCalledWith({
+      parentSessionId: PARENT,
+      childSessionId: c1,
+      mode: 'continuable',
+    })
+    expect(screen.queryByRole('dialog')).toBeNull()
+  })
+
+  it('uses singular wording for one subagent and renders nothing without children or inside a child session', () => {
+    const one = props(catalog({
+      entries: [{ id: CHILD, mode: 'continuable', label: 'solo worker', name: 'agent-1', activity: 'inactive' }],
+    }))
+    const view = render(<SubagentCatalogAction {...(one as unknown as SubagentCatalogActionProps)} />)
+    expect(screen.getByRole('button', { name: '1 subagent' })).toBeTruthy()
+    view.unmount()
+
+    const empty = props(catalog({ entries: [] }))
+    const emptyView = render(<SubagentCatalogAction {...(empty as unknown as SubagentCatalogActionProps)} />)
+    expect(emptyView.container.textContent).toBe('')
+    emptyView.unmount()
+
+    const child = props(
+      catalog({ entries: [{ id: GRANDCHILD, mode: 'continuable', label: 'nested', activity: 'inactive' }] }),
+      {},
+      undefined,
+      { parentSessionId: PARENT, childSessionId: CHILD, mode: 'continuable' },
+    )
+    const childView = render(<SubagentCatalogAction {...(child as unknown as SubagentCatalogActionProps)} sessionId={CHILD} />)
+    expect(childView.container.textContent).toBe('')
+  })
+
+  it('supports keyboard ArrowDown, Escape focus restore, click toggle, error retry, and unmount cleanup', async () => {
+    const input = props(
+      catalog({
+        entries: [{ id: CHILD, mode: 'continuable', label: 'worker alpha', name: 'agent-1', activity: 'inactive' }],
+      }),
+    )
+    const view = render(<SubagentCatalogAction {...(input as unknown as SubagentCatalogActionProps)} />)
+    const button = screen.getByRole('button', { name: '1 subagent' })
+
+    // ArrowDown opens via keyboard and focuses the first row; clicking the trigger closes it.
+    fireEvent.keyDown(button, { key: 'ArrowDown' })
+    expect(screen.getByRole('dialog', { name: 'Subagent sessions' })).toBeTruthy()
+    expect(document.activeElement).toBe(screen.getByRole('treeitem', { name: /worker alpha/ }))
+    fireEvent.click(button)
+    expect(screen.queryByRole('dialog')).toBeNull()
+
+    // Click opens pinned and focuses the dialog; Escape closes and restores focus to trigger.
+    fireEvent.click(button)
+    const dialog = screen.getByRole('dialog', { name: 'Subagent sessions' })
+    expect(document.activeElement).toBe(dialog)
+    fireEvent.keyDown(dialog, { key: 'Escape' })
+    expect(screen.queryByRole('dialog')).toBeNull()
+    await act(async () => { await Promise.resolve() })
+    expect(document.activeElement).toBe(button)
+    view.unmount()
+
+    // Error state stays visible so the user can retry loading the catalog.
+    const errored = props(catalog({
+      state: 'error',
+      error: new RemoteError('gateway/internal', 'catalog failed', {}),
+      entries: [],
+    }))
+    const errView = render(<SubagentCatalogAction {...(errored as unknown as SubagentCatalogActionProps)} />)
+    const errButton = screen.getByRole('button', { name: '0 subagents' })
+    fireEvent.click(errButton)
+    const errDialog = within(screen.getByRole('dialog', { name: 'Subagent sessions' }))
+    expect(errDialog.getByText('catalog failed')).toBeTruthy()
+    fireEvent.click(errDialog.getByRole('button', { name: 'Retry' }))
+    expect(errored.prepareCatalog).toHaveBeenCalledWith(PARENT)
+    errView.unmount()
   })
 })

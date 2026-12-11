@@ -1,6 +1,7 @@
 /**
- * Six model-facing persistent terminal tools. Owner identity comes from the exact
- * tool execution Agent; generic `ctx.jobs` owns background ids and collection.
+ * Seven model-facing persistent terminal tools with 2D screen emulation and named
+ * key encoding. Owner identity comes from the exact tool execution Agent;
+ * generic `ctx.jobs` owns background ids and collection.
  * @module @hackdevcode/dsh-tool-terminal
  */
 
@@ -16,7 +17,37 @@ import type {} from '@hackdevcode/dsh-jobs'
 import { defineTool, ToolArgsError, ToolContextUnavailableError } from '@hackdevcode/dsh-tools'
 import type { ToolDefinition } from '@hackdevcode/dsh-tools'
 import { sendSource } from './background.ts'
+import { encodeTerminalKey, encodeTerminalKeys } from './keys.ts'
 import { boundTerminalText, renderList, renderRead, renderSend, renderSpawn } from './render.ts'
+import {
+  DEFAULT_SCREEN_COLS,
+  DEFAULT_SCREEN_ROWS,
+  MAX_SCREEN_COLS,
+  MAX_SCREEN_ROWS,
+  MIN_SCREEN_COLS,
+  MIN_SCREEN_ROWS,
+  renderScreen,
+  resolveScreenDimensions,
+  TerminalScreen,
+  TerminalScreenTracker,
+} from './screen.ts'
+import type { TerminalCursor, TerminalScreenOptions, TerminalScreenSnapshot } from './screen.ts'
+
+export {
+  DEFAULT_SCREEN_COLS,
+  DEFAULT_SCREEN_ROWS,
+  encodeTerminalKey,
+  encodeTerminalKeys,
+  MAX_SCREEN_COLS,
+  MAX_SCREEN_ROWS,
+  MIN_SCREEN_COLS,
+  MIN_SCREEN_ROWS,
+  renderScreen,
+  resolveScreenDimensions,
+  TerminalScreen,
+  TerminalScreenTracker,
+}
+export type { TerminalCursor, TerminalScreenOptions, TerminalScreenSnapshot }
 
 declare module '@hackdevcode/dsh-jobs' {
   interface JobKindMap {
@@ -52,6 +83,8 @@ interface SpawnArgs {
   type: string
   name?: string
   cwd?: string
+  cols?: number
+  rows?: number
 }
 
 interface SessionArgs {
@@ -59,7 +92,8 @@ interface SessionArgs {
 }
 
 interface SendArgs extends SessionArgs {
-  text: string
+  text?: string
+  keys?: string[]
   submit?: boolean
   run_in_background?: boolean
 }
@@ -150,13 +184,29 @@ function sendDetail(result: TerminalSendResult): string {
     : `session exited: ${result.sessionStatus.exitCode ?? result.sessionStatus.signal ?? 'unknown'}`
 }
 
-/** Register all terminal tools and the minimal usage guidance. */
+function summarizeSendInput(args: Partial<SendArgs>): string {
+  const keysText = Array.isArray(args.keys) && args.keys.length > 0 ? args.keys.join(' ') : ''
+  if (args.text !== undefined && args.text.length > 0 && keysText.length > 0) {
+    return `${args.text} ${keysText}`
+  }
+  if (args.text !== undefined && args.text.length > 0) return args.text
+  return keysText
+}
+
+/**
+ * Register all terminal tools, the per-session 2D screen tracker, and the minimal usage guidance.
+ * @param ctx - Cordis plugin context with terminal, tool, prompt, and working-directory services.
+ * @param config - optional background-mode and result-size limits.
+ */
 export function apply(ctx: Context, config: Config = {}): void {
   const enableRunInBackground = config.enableRunInBackground ?? true
   const maxResultBytes = config.maxResultBytes ?? DEFAULT_MAX_RESULT_BYTES
   if (!Number.isSafeInteger(maxResultBytes) || maxResultBytes < MIN_MAX_RESULT_BYTES) {
     throw new Error(`tool-terminal: maxResultBytes must be a safe integer of at least ${MIN_MAX_RESULT_BYTES}`)
   }
+  const screens = new TerminalScreenTracker()
+  ctx.effect(() => () => { screens.disposeAll() }, 'tool-terminal screen teardown')
+
   const finalizeContent: NonNullable<ToolDefinition['finalizeContent']> = (_exec, result) => {
     const raw = rawContentText(result.content)
     return raw === undefined ? undefined : textResult(raw, maxResultBytes)
@@ -170,11 +220,13 @@ export function apply(ctx: Context, config: Config = {}): void {
 
   ctx.tools.register(defineTool({
     name: 'terminal_open',
-    description: 'Create a persistent, owner-isolated terminal session from a registered backend type. Use this for shell or REPL state that must survive across tool calls.',
+    description: 'Create a persistent, owner-isolated terminal session from a registered backend type. Use this for shell, REPL, or full-screen TUI state that must survive across tool calls.',
     parameters: {
       type: { type: 'string', required: true, description: 'Registered terminal backend type, usually "shell".' },
       name: { type: 'string', description: 'Optional owner-local display name such as "main" or "gdb".' },
       cwd: { type: 'string', description: 'Initial working directory, relative to the Session current directory when not absolute.' },
+      cols: { type: 'integer', description: `Initial 2D screen width in columns (default ${DEFAULT_SCREEN_COLS}).` },
+      rows: { type: 'integer', description: `Initial 2D screen height in rows (default ${DEFAULT_SCREEN_ROWS}).` },
     },
     finalizeContent,
     output: {
@@ -190,6 +242,7 @@ export function apply(ctx: Context, config: Config = {}): void {
     },
     async execute(args: SpawnArgs, exec) {
       if (args.type.length === 0) throw new ToolArgsError(['type must be a non-empty string'])
+      const dimensions = resolveScreenDimensions(args.cols, args.rows)
       const owner = requireAgent(exec.agent)
       const cwd = await ctx.workingDirectory.ensure(owner, exec.signal)
       const result = await ctx.terminals.spawn(owner, {
@@ -197,6 +250,8 @@ export function apply(ctx: Context, config: Config = {}): void {
         ...args.name !== undefined ? { name: args.name } : {},
         cwd: args.cwd === undefined ? cwd : resolve(cwd, args.cwd),
       }, exec.signal)
+      const screen = screens.open(result.sessionId, dimensions)
+      if (result.motd.length > 0) await screen.write(result.motd)
       return result
     },
     presentCall: (args) => {
@@ -207,12 +262,17 @@ export function apply(ctx: Context, config: Config = {}): void {
 
   ctx.tools.register(defineTool({
     name: 'terminal_send',
-    description: 'Send text to a persistent terminal. By default Enter is submitted and the call waits for a prompt, stdin wait, output silence, timeout, or session exit.'
+    description: 'Send text and/or named keys (such as Up, Down, Enter, F10, Ctrl+C) to a persistent terminal. By default Enter is submitted for text-only sends and omitted when keys is provided; the call waits for a prompt, stdin wait, output silence, timeout, or session exit.'
       + (enableRunInBackground ? ' Background mode returns a job id for job_output/job_kill.' : ''),
     parameters: {
       sessionId: { type: 'string', required: true, description: 'Terminal session id returned by terminal_open or terminal_list.' },
-      text: { type: 'string', required: true, description: 'UTF-8 text to write to the terminal.' },
-      submit: { type: 'boolean', description: 'Submit Enter after text (default true). Set false for control characters or incomplete REPL input.' },
+      text: { type: 'string', description: 'UTF-8 text to write to the terminal. Optional when keys is provided.' },
+      keys: {
+        type: 'array',
+        items: { type: 'string' },
+        description: 'Ordered named keys or chords to encode and send (e.g. ["Up", "Down", "F10", "Ctrl+C", "Alt+x"]). Defaults submit to false unless submit: true is explicitly set.',
+      },
+      submit: { type: 'boolean', description: 'Submit Enter after input (default true for text-only sends; default false when keys is provided). Set false for control characters or incomplete REPL input.' },
       ...enableRunInBackground
         ? { run_in_background: { type: 'boolean' as const, description: 'Return a job id immediately; collect with job_output or stop with job_kill.' } }
         : {},
@@ -257,20 +317,32 @@ export function apply(ctx: Context, config: Config = {}): void {
     async execute(args: SendArgs, exec) {
       const owner = requireAgent(exec.agent)
       const id = sessionId(args)
-      const request = { text: args.text, submit: args.submit ?? true }
+      const hasText = args.text !== undefined
+      const hasKeys = args.keys !== undefined && args.keys.length > 0
+      if (!hasText && !hasKeys) {
+        throw new ToolArgsError(['terminal_send requires text or at least one entry in keys'])
+      }
+      const encodedKeys = hasKeys ? encodeTerminalKeys(args.keys as readonly string[]) : ''
+      const payload = `${args.text ?? ''}${encodedKeys}`
+      const request = { text: payload, submit: args.submit ?? !hasKeys }
       if (args.run_in_background === true) {
         if (!enableRunInBackground) throw new ToolArgsError(['run_in_background is disabled by tool-terminal configuration (enableRunInBackground: false)'])
         const jobs = ctx.get('jobs')
         if (jobs === undefined) throw new ToolContextUnavailableError('background terminal sends require @hackdevcode/dsh-jobs and @hackdevcode/dsh-tool-jobs')
         let cancelRequested = false
+        let sawDelta = false
         let operation: TerminalSendOperation | undefined
+        const summary = summarizeSendInput(args)
         const jobId = jobs.start({
           kind: 'pty-send',
-          label: `${id}: ${args.text || '(input)'}`,
+          label: `${id}: ${summary || '(input)'}`,
           toolCall: { callId: exec.callId, rootCallId: exec.rootCallId },
           owner: owner.id,
           outputLimitBytes: maxResultBytes,
-          output: [sendSource(() => operation)],
+          output: [sendSource(() => operation, (delta) => {
+            sawDelta = true
+            void screens.feed(id, delta)
+          })],
           run: () => {
             const started = ctx.terminals.startSend(owner, id, request)
             operation = started
@@ -280,7 +352,10 @@ export function apply(ctx: Context, config: Config = {}): void {
                 started.cancel()
               },
               done: started.done.then(
-                result => ({ status: cancelRequested ? 'killed' as const : 'completed' as const, detail: sendDetail(result) }),
+                (result) => {
+                  if (!sawDelta && result.viewport.length > 0) void screens.feed(id, result.viewport)
+                  return { status: cancelRequested ? 'killed' as const : 'completed' as const, detail: sendDetail(result) }
+                },
                 (error: unknown) => ({ status: 'failed' as const, detail: String(error) }),
               ),
             }
@@ -291,22 +366,78 @@ export function apply(ctx: Context, config: Config = {}): void {
       const operation = ctx.terminals.startSend(owner, id, { ...request, signal: exec.signal })
       const result = await operation.done
       if (exec.signal.aborted) throw sendAborted()
+      if (result.viewport.length > 0) await screens.feed(id, result.viewport)
       return { kind: 'foreground' as const, ...result }
     },
     presentCall(args) {
       const parsed = args as Partial<SendArgs>
+      const summary = summarizeSendInput(parsed)
       if (parsed.run_in_background === true) {
-        return { card: 'generic', title: `Send to terminal ${parsed.sessionId as string} in background`, kind: 'execute', rawInput: parsed.text }
+        return { card: 'generic', title: `Send to terminal ${parsed.sessionId as string} in background`, kind: 'execute', rawInput: summary || parsed.text }
       }
       // Keep these Host-only fallbacks aligned with the conversation locale
       // keys `terminal.sendInput` and `terminal.session` used by Web.
-      return { card: 'terminal', title: parsed.text || '(send input)', description: `Terminal ${parsed.sessionId as string}` }
+      return { card: 'terminal', title: summary || '(send input)', description: `Terminal ${parsed.sessionId as string}` }
     },
     presentResult(args, result) {
       if ((args as Partial<SendArgs>).run_in_background === true || result.isError) return undefined
       const raw = rawContentText(result.content)
       return raw === undefined ? undefined : { card: 'terminal', output: raw }
     },
+  }))
+
+  ctx.tools.register(defineTool({
+    name: 'terminal_screen',
+    description: 'Inspect the current 2D cell grid, cursor position, and alternate-screen mode of a persistent terminal session.',
+    parameters: {
+      sessionId: { type: 'string', required: true, description: 'Terminal session id.' },
+    },
+    finalizeContent,
+    output: {
+      schema: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          cols: { type: 'integer', required: true },
+          rows: { type: 'integer', required: true },
+          cursor: {
+            type: 'object',
+            additionalProperties: false,
+            required: true,
+            properties: {
+              row: { type: 'integer', required: true },
+              col: { type: 'integer', required: true },
+            },
+          },
+          altScreen: { type: 'boolean', required: true },
+          lines: { type: 'array', required: true, items: { type: 'string' } },
+        },
+      },
+      render: (_args, value) => [{ type: 'text', text: renderScreen(value, maxResultBytes) }],
+    },
+    async execute(args: SessionArgs, exec) {
+      const owner = requireAgent(exec.agent)
+      const id = sessionId(args)
+      // Enforce session existence and exact-Agent ownership through the terminal registry.
+      let probe: ReturnType<typeof ctx.terminals.read>
+      try {
+        probe = ctx.terminals.read(owner, id, { offset: 0, count: 1 })
+      } catch (error: unknown) {
+        if (typeof error === 'object' && error !== null && 'code' in error && (error as { code?: unknown }).code === 'NO_SESSION') {
+          screens.close(id)
+        }
+        throw error
+      }
+      let screen = screens.get(id)
+      if (screen === undefined) {
+        screen = screens.open(id)
+        const initial = probe.totalLines > 1 ? ctx.terminals.read(owner, id) : probe
+        if (initial.text.length > 0) await screen.write(initial.text)
+      }
+      await screen.flush()
+      return screen.snapshot()
+    },
+    presentCall: args => ({ card: 'generic', title: `Read screen of terminal ${args.sessionId}`, kind: 'read', rawInput: args }),
   }))
 
   ctx.tools.register(defineTool({
@@ -393,6 +524,7 @@ export function apply(ctx: Context, config: Config = {}): void {
     async execute(args: SessionArgs, exec) {
       const id = sessionId(args)
       const closed = await ctx.terminals.kill(requireAgent(exec.agent), id)
+      screens.close(id)
       return { sessionId: id, outcome: closed ? 'closed' as const : 'already-closing' as const }
     },
     presentCall: args => ({ card: 'generic', title: `Close terminal ${(args).sessionId}`, kind: 'delete' }),

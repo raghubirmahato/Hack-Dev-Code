@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "Read aloud",
-    "description": "Read assistant replies aloud with DeepSeek cloud speech synthesis through a DeepSeek account or API key. Synthesis is billed per character.",
+    "description": "Read assistant replies aloud offline with local Kokoro-82M speech synthesis; no cloud account or API key required.",
     "detail": "docs/DETAIL.md"
   }
 }

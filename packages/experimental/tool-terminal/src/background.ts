@@ -17,14 +17,20 @@ import { renderSendRead } from './render.ts'
  * the job starter, after the registry admitted the job; a read before that
  * point delivers nothing.
  * @param operation - the live send, once the starter has begun it.
+ * @param onDelta - optional observer notified with each non-empty raw output delta.
  * @returns one unlabeled source over the send's bounded delta.
  */
-export function sendSource(operation: () => TerminalSendOperation | undefined): JobOutputSource {
+export function sendSource(
+  operation: () => TerminalSendOperation | undefined,
+  onDelta?: (delta: string) => void,
+): JobOutputSource {
   return {
     read: (fromByte) => {
       const live = operation()
       if (live === undefined) return { text: '', nextOffset: fromByte, lossy: false }
-      const text = renderSendRead(live.readOutput())
+      const read = live.readOutput()
+      if (read.delta.length > 0) onDelta?.(read.delta)
+      const text = renderSendRead(read)
       return { text, nextOffset: fromByte + Buffer.byteLength(text), lossy: false }
     },
   }

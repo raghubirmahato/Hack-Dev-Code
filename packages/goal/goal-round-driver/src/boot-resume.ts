@@ -15,6 +15,7 @@ import { defineDomain } from '@hackdevcode/dsh-storage-domain'
 import { z as zod } from 'zod'
 import type {} from '@hackdevcode/dsh-api-session-controller'
 import type {} from '@hackdevcode/dsh-goal'
+import type {} from '@hackdevcode/dsh-permission-presets'
 
 declare module '@hackdevcode/dsh-llm' {
   interface MessageSourceMap {
@@ -49,9 +50,10 @@ export type GoalBootRegistry = Promise<{ table(name: 'sessions'): { entries(): I
 /**
  * Track opted-in goals and resume them once at boot.
  * @param ctx - the round driver's context.
+ * @param unattendedPreset - optional permission preset applied to boot-resumed Sessions (e.g. `unattended-safe`).
  * @returns the opened registry, for reading which Sessions are recorded; undefined without a storage domain.
  */
-export function applyBootResume(ctx: Context): GoalBootRegistry | undefined {
+export function applyBootResume(ctx: Context, unattendedPreset?: string): GoalBootRegistry | undefined {
   const storage = ctx.get('storageDomain')
   if (storage === undefined) {
     ctx.logger.info('goal boot resume: no storage domain, so goals are not resumed after a restart')
@@ -86,7 +88,7 @@ export function applyBootResume(ctx: Context): GoalBootRegistry | undefined {
       const sessions = [...table.entries()].map(([sessionId]) => sessionId)
       for (const sessionId of sessions) {
         try {
-          const outcome = await resumeOne(inner, sessionId as SessionId)
+          const outcome = await resumeOne(inner, sessionId as SessionId, unattendedPreset)
           if (outcome !== 'resumed') await table.delete(sessionId)
           ctx.logger.info(`goal boot resume: Session ${sessionId}: ${outcome}`)
         } catch (error: unknown) {
@@ -99,13 +101,20 @@ export function applyBootResume(ctx: Context): GoalBootRegistry | undefined {
 }
 
 /** Load one Session and re-arm its goal when it is still active and opted in. */
-async function resumeOne(ctx: Context, sessionId: SessionId): Promise<'resumed' | 'no goal to resume' | 'Session unavailable'> {
+async function resumeOne(
+  ctx: Context,
+  sessionId: SessionId,
+  unattendedPreset?: string,
+): Promise<'resumed' | 'no goal to resume' | 'Session unavailable'> {
   const result = await ctx.sessionController.resolveAgent(sessionId)
   if ('error' in result) return 'Session unavailable'
   const agent = result.agent
   const goal = ctx.goals.get(agent)
   if (goal?.phase !== 'active' || goal.autoResume !== 'on-boot' || goal.roundsStarted >= goal.maxGoalRounds) {
     return 'no goal to resume'
+  }
+  if (unattendedPreset !== undefined && unattendedPreset.trim() !== '') {
+    ctx.get('permissionPresets')?.set(agent.session, unattendedPreset.trim())
   }
   if (goal.activation === 'disarmed') ctx.goals.resume(agent, { id: goal.id, revision: goal.revision })
   agent.inject(createUserMessage({
@@ -119,9 +128,12 @@ async function resumeOne(ctx: Context, sessionId: SessionId): Promise<'resumed' 
 export interface BootResumeConfig {
   /** Resume `autoResume: 'on-boot'` goals after a Host restart. Defaults to true. */
   bootResume?: boolean
+  /** Permission preset applied to boot-resumed Sessions (for example `unattended-safe` in a daemon Host). */
+  unattendedPreset?: string
 }
 
 /** Schema of {@link BootResumeConfig}. */
 export const BootResumeConfig: z<BootResumeConfig> = z.object({
   bootResume: z.boolean().default(true),
+  unattendedPreset: z.string(),
 })

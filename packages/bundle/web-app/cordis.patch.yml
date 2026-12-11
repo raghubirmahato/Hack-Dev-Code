@@ -29,6 +29,13 @@
     path: ':memory:'
     openAt: never
 
+# Daemon-launched Web Hosts pass `--unattended-preset unattended-safe` so
+# boot-resumed goals pick that preset while interactive Sessions keep their default.
+- id: goal-round-driver
+  inject: [webStartup]
+  config:
+    unattendedPreset: !!js ctx.webStartup.unattendedPreset
+
 # ── web-only host rows, the transport layer, and the browser roster ─────────
 
 # `dsh.client` rows are the browser roster the modules node half scans into
@@ -161,6 +168,9 @@
     # which declare them in their own scope.
     - id: schedule
       name: '@hackdevcode/dsh-schedule'
+      inject: [webStartup]
+      config:
+        unattendedPreset: !!js ctx.webStartup.unattendedPreset
 
     # Configuration-surface reads and writes over Typert Remote. Each method
     # reports an actionable error when its settings-domain provider is absent.
@@ -640,6 +650,9 @@
 - id: tool-fs-search
   disabled: true
 
+- id: tool-audio
+  disabled: true
+
 - id: tool-video
   disabled: true
 
@@ -716,6 +729,12 @@
 
 - id: tool-web
   disabled: true
+
+# Opt-in Web Push remote status and tool-call approvals over the user's own tunnel (off by default).
+- insert:
+    - id: remote-approvals
+      name: '@hackdevcode/dsh-remote-approvals'
+      disabled: true
 
 # The preset selection registry. The shipped preset declarations follow as
 # separate patch files under `presets/`, listed after this file in

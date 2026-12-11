@@ -1,6 +1,6 @@
 {
   "name": "@hackdevcode/dsh-read-aloud-bundle",
-  "description": "Experimental read-aloud of assistant replies with DeepSeek cloud speech synthesis",
+  "description": "Experimental read-aloud of assistant replies with local offline Kokoro speech synthesis",
   "version": "0.2.3-alpha.3",
   "icon": "./icon.svg",
   "publishConfig": {
@@ -38,7 +38,7 @@
   "license": "MIT",
   "dependencies": {
     "@hackdevcode/dsh-text-to-speech": "workspace:*",
-    "@hackdevcode/dsh-text-to-speech-deepseek": "workspace:*",
+    "@hackdevcode/dsh-text-to-speech-kokoro": "workspace:*",
     "@hackdevcode/dsh-read-aloud": "workspace:*",
     "@hackdevcode/dsh-client-ui-read-aloud": "workspace:*"
   },

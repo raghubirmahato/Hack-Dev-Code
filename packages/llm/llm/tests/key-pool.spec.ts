@@ -1,5 +1,17 @@
-import { describe, expect, it } from 'vitest'
-import { ApiKeyPool, splitApiKeys, waitForKey } from '../src/key-pool.ts'
+import { afterEach, describe, expect, it } from 'vitest'
+import { Context } from '@hackdevcode/cordis'
+import LlmRuntime, {
+  ApiKeyPool,
+  createUserMessage,
+  isFailoverFailure,
+  LlmAdapter,
+  LlmError,
+  RouteFailoverPool,
+  splitApiKeys,
+  waitForKey,
+  type GenerateOptions,
+  type StreamChunk,
+} from '../src/index.ts'
 
 describe('splitApiKeys', () => {
   it('splits on commas and semicolons and drops blanks and duplicates', () => {
@@ -131,5 +143,209 @@ describe('resting keys', () => {
     controller.abort()
     await waiting
     await waitForKey(-5)
+  })
+})
+
+describe('RouteFailoverPool', () => {
+  it('classifies HTTP 429, RATE_LIMIT, QUOTA, and ACCOUNT_QUOTA for failover', () => {
+    expect(isFailoverFailure({ code: 'RATE_LIMIT' })).toBe('rate-limit')
+    expect(isFailoverFailure({ code: 'HTTP_429', status: 429 })).toBe('rate-limit')
+    expect(isFailoverFailure({ code: 'QUOTA' })).toBe('quota')
+    expect(isFailoverFailure({ code: 'ACCOUNT_QUOTA' })).toBe('quota')
+    expect(isFailoverFailure({ code: 'AUTH', status: 401 })).toBeUndefined()
+  })
+
+  it('orders primary then configured failover routes ending at Ollama and skips resting routes', () => {
+    let now = 1_000
+    const pool = new RouteFailoverPool([
+      { provider: 'backup', model: 'backup-1' },
+      { provider: 'ollama', model: 'gemma4' },
+    ], { now: () => now, rateLimitCooldownMs: 10_000, quotaCooldownMs: 60_000 })
+
+    const primary = { provider: 'primary', model: 'p-1' }
+    expect(pool.nextRoute(primary)).toEqual(primary)
+
+    pool.report(primary, 'rate-limit', 5_000)
+    expect(pool.nextRoute(primary)).toEqual({ provider: 'backup', model: 'backup-1' })
+
+    pool.report({ provider: 'backup', model: 'backup-1' }, 'quota', 20_000)
+    expect(pool.nextRoute(primary)).toEqual({ provider: 'ollama', model: 'gemma4' })
+    expect(pool.earliestResetInMs([primary, { provider: 'backup', model: 'backup-1' }])).toBe(5_000)
+
+    now = 6_000
+    expect(pool.nextRoute(primary)).toEqual(primary)
+  })
+})
+
+describe('LlmRuntime failover chain', () => {
+  const contexts: Context[] = []
+  afterEach(async () => { for (const ctx of contexts.splice(0)) await ctx.fiber.dispose() })
+
+  function scriptedAdapter(
+    handler: (options: GenerateOptions) => AsyncIterable<StreamChunk>,
+  ): LlmAdapter {
+    return new (class extends LlmAdapter {
+      override stream(options: GenerateOptions): AsyncIterable<StreamChunk> {
+        return handler(options)
+      }
+    })()
+  }
+
+  async function collect(stream: AsyncIterable<StreamChunk>): Promise<StreamChunk[]> {
+    const out: StreamChunk[] = []
+    for await (const chunk of stream) out.push(chunk)
+    return out
+  }
+
+  it('moves to the next route on a simulated 429 and falls through to local Ollama on quota exhaustion', async () => {
+    const ctx = new Context()
+    contexts.push(ctx)
+    await ctx.plugin(LlmRuntime, {
+      failover: [
+        { provider: 'backup', model: 'backup-chat' },
+        { provider: 'ollama', model: 'gemma4:e2b' },
+      ],
+    })
+
+    const calls: string[] = []
+    ctx.llm.registerAdapter(['primary'], scriptedAdapter(async function* (options) {
+      calls.push(`${options.provider}/${options.model}`)
+      throw new LlmError('rate limited', 'RATE_LIMIT', { status: 429, providerRetryAfterMs: 30_000 })
+    }))
+    ctx.llm.registerAdapter(['backup'], scriptedAdapter(async function* (options) {
+      calls.push(`${options.provider}/${options.model}`)
+      throw new LlmError('quota exceeded', 'QUOTA', { providerRetryAfterMs: 120_000 })
+    }))
+    ctx.llm.registerAdapter(['ollama'], scriptedAdapter(async function* (options) {
+      calls.push(`${options.provider}/${options.model}`)
+      yield { type: 'block-start', index: 0, blockType: 'text' }
+      yield { type: 'text-delta', index: 0, text: 'served by ollama' }
+      yield { type: 'block-end', index: 0, block: { type: 'text', text: 'served by ollama' } }
+      yield { type: 'finish', reason: { kind: 'stop' } }
+    }))
+
+    const chunks = await collect(ctx.llm.stream({
+      provider: 'primary',
+      model: 'primary-chat',
+      messages: [createUserMessage({ content: [{ type: 'text', text: 'hello' }], source: { kind: 'user' } })],
+    }))
+
+    expect(calls).toEqual(['primary/primary-chat', 'backup/backup-chat', 'ollama/gemma4:e2b'])
+    expect(chunks.at(-1)).toEqual({ type: 'finish', reason: { kind: 'stop' } })
+
+    // Next call while primary & backup rest goes straight to healthy ollama.
+    calls.length = 0
+    const second = await collect(ctx.llm.stream({
+      provider: 'primary',
+      model: 'primary-chat',
+      messages: [createUserMessage({ content: [{ type: 'text', text: 'hello again' }], source: { kind: 'user' } })],
+    }))
+    expect(calls).toEqual(['ollama/gemma4:e2b'])
+    expect(second.at(-1)).toEqual({ type: 'finish', reason: { kind: 'stop' } })
+  })
+
+  it('surfaces the soonest provider reset delay when every route in the failover chain is out of quota', async () => {
+    const ctx = new Context()
+    contexts.push(ctx)
+    await ctx.plugin(LlmRuntime, {
+      failover: [{ provider: 'backup', model: 'backup-chat' }],
+    })
+
+    ctx.llm.registerAdapter(['primary'], scriptedAdapter(async function* () {
+      throw new LlmError('primary quota exhausted', 'QUOTA', { providerRetryAfterMs: 45_000 })
+    }))
+    ctx.llm.registerAdapter(['backup'], scriptedAdapter(async function* () {
+      throw new LlmError('backup quota exhausted', 'QUOTA', { providerRetryAfterMs: 90_000 })
+    }))
+
+    const chunks = await collect(ctx.llm.stream({
+      provider: 'primary',
+      model: 'primary-chat',
+      messages: [createUserMessage({ content: [{ type: 'text', text: 'hello' }], source: { kind: 'user' } })],
+    }))
+    const finish = chunks.at(-1)
+    expect(finish?.type).toBe('finish')
+    if (finish?.type === 'finish' && finish.reason.kind === 'error') {
+      expect(finish.reason.failure.code).toBe('QUOTA')
+      expect(finish.reason.failure.providerRetryAfterMs).toBeLessThanOrEqual(45_000)
+      expect(finish.reason.failure.providerRetryAfterMs).toBeGreaterThan(40_000)
+    } else {
+      throw new Error('expected error finish chunk')
+    }
+  })
+
+  it('never fails over after partial streamed output has already been emitted', async () => {
+    const ctx = new Context()
+    contexts.push(ctx)
+    await ctx.plugin(LlmRuntime, {
+      failover: [{ provider: 'backup', model: 'backup-chat' }],
+    })
+
+    const calls: string[] = []
+    ctx.llm.registerAdapter(['primary'], scriptedAdapter(async function* (options) {
+      calls.push(`${options.provider}/${options.model}`)
+      yield { type: 'block-start', index: 0, blockType: 'text' }
+      yield { type: 'text-delta', index: 0, text: 'partial' }
+      throw new LlmError('429 mid-stream', 'RATE_LIMIT', { status: 429, providerRetryAfterMs: 10_000 })
+    }))
+    ctx.llm.registerAdapter(['backup'], scriptedAdapter(async function* (options) {
+      calls.push(`${options.provider}/${options.model}`)
+      yield { type: 'finish', reason: { kind: 'stop' } }
+    }))
+
+    const chunks = await collect(ctx.llm.stream({
+      provider: 'primary',
+      model: 'primary-chat',
+      messages: [createUserMessage({ content: [{ type: 'text', text: 'hello' }], source: { kind: 'user' } })],
+    }))
+    expect(calls).toEqual(['primary/primary-chat'])
+    const finish = chunks.at(-1)
+    expect(finish?.type === 'finish' && finish.reason.kind === 'error' && finish.reason.failure.code === 'RATE_LIMIT').toBe(true)
+  })
+
+  it('surfaces an already-resting primary route reset time when the remaining route exhausts with a longer or absent reset', async () => {
+    const ctx = new Context()
+    contexts.push(ctx)
+    await ctx.plugin(LlmRuntime, {
+      failover: [{ provider: 'backup', model: 'backup-chat' }],
+    })
+
+    let backupAttempt = 0
+    ctx.llm.registerAdapter(['primary'], scriptedAdapter(async function* () {
+      throw new LlmError('primary quota', 'QUOTA', { providerRetryAfterMs: 12_000 })
+    }))
+    ctx.llm.registerAdapter(['backup'], scriptedAdapter(async function* () {
+      backupAttempt += 1
+      if (backupAttempt === 1) {
+        yield { type: 'block-start', index: 0, blockType: 'text' }
+        yield { type: 'text-delta', index: 0, text: 'ok on backup' }
+        yield { type: 'block-end', index: 0, block: { type: 'text', text: 'ok on backup' } }
+        yield { type: 'finish', reason: { kind: 'stop' } }
+        return
+      }
+      throw new LlmError('backup quota without hint', 'QUOTA')
+    }))
+
+    // First call rests primary (12s) and succeeds on backup.
+    const first = await collect(ctx.llm.stream({
+      provider: 'primary',
+      model: 'primary-chat',
+      messages: [createUserMessage({ content: [{ type: 'text', text: 'one' }], source: { kind: 'user' } })],
+    }))
+    expect(first.at(-1)).toEqual({ type: 'finish', reason: { kind: 'stop' } })
+
+    // Second call skips resting primary, hits backup quota (no reset hint), and still surfaces primary's ~12s reset.
+    const second = await collect(ctx.llm.stream({
+      provider: 'primary',
+      model: 'primary-chat',
+      messages: [createUserMessage({ content: [{ type: 'text', text: 'two' }], source: { kind: 'user' } })],
+    }))
+    const finish = second.at(-1)
+    if (finish?.type === 'finish' && finish.reason.kind === 'error') {
+      expect(finish.reason.failure.providerRetryAfterMs).toBeLessThanOrEqual(12_000)
+      expect(finish.reason.failure.providerRetryAfterMs).toBeGreaterThan(8_000)
+    } else {
+      throw new Error('expected error finish chunk with primary reset time')
+    }
   })
 })

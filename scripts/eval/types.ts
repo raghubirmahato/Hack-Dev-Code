@@ -31,6 +31,15 @@ export interface EvalUsage {
   unreportedSteps: number
 }
 
+/** Token counts used by spawned member/subagent sessions during `hackdev` or `swarm` runs. */
+export interface EvalMemberUsage {
+  inputTokens: number
+  outputTokens: number
+  cacheReadTokens: number
+  /** Distinct member/subagent sessions recorded in the run's usage ledger. */
+  sessions: number
+}
+
 /** The outcome of one task in one mode. */
 export interface EvalResult {
   task: string
@@ -40,6 +49,10 @@ export interface EvalResult {
   reason: string
   durationMs: number
   usage: EvalUsage
+  /** Member/subagent tokens recorded for multi-agent (`hackdev` / `swarm`) runs; omitted when none ran. */
+  memberUsage?: EvalMemberUsage
+  /** USD cost recorded by `llm-usage-ledger` for this task, rounded to 6 decimals; omitted when unpriced. */
+  costUsd?: number
   /** Exit code of the agent process; `null` when it was killed by the time limit. */
   agentExit: number | null
 }
@@ -54,6 +67,12 @@ export interface EvalModeSummary {
   durationMs: number
   inputTokens: number
   outputTokens: number
+  /** Summed member/subagent input tokens across tasks in this mode; omitted when no member tokens were recorded. */
+  memberInputTokens?: number
+  /** Summed member/subagent output tokens across tasks in this mode; omitted when no member tokens were recorded. */
+  memberOutputTokens?: number
+  /** Summed USD cost of priced tasks in this mode, rounded to 6 decimals; omitted when all tasks are unpriced. */
+  costUsd?: number
 }
 
 /** The JSON a run writes: what ran, against which model, and every result. */

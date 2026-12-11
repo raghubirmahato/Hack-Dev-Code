@@ -8,7 +8,7 @@ import { FiberState } from '@hackdevcode/cordis'
 import type { Context } from '@hackdevcode/cordis'
 import type { Agent, PreStepDecision } from '@hackdevcode/dsh-agent'
 import type { GoalMessageSource, GoalRef, GoalView } from '@hackdevcode/dsh-goal'
-import { createUserMessage } from '@hackdevcode/dsh-llm'
+import { createUserMessage, isFailoverFailure, LlmError } from '@hackdevcode/dsh-llm'
 import type { ContentBlock, MessageId, MessageSource } from '@hackdevcode/dsh-llm'
 import type { Session, SessionEvent, UserMessage } from '@hackdevcode/dsh-session'
 import type {} from '@hackdevcode/dsh-subagent'
@@ -47,6 +47,19 @@ interface DriverState {
   requested: boolean
   run: Promise<void> | undefined
   stopping: boolean
+  quotaSleepTimer: ReturnType<typeof setTimeout> | undefined
+  quotaSleepUntil: number | undefined
+}
+
+/**
+ * Extract a positive provider reset delay when `error` is a rate-limit or quota
+ * exhaustion failure carrying a reset hint; otherwise `undefined`.
+ */
+function quotaResetDelayMs(error: unknown): number | undefined {
+  if (!(error instanceof LlmError)) return undefined
+  if (isFailoverFailure(error.failure) === undefined) return undefined
+  const delay = error.failure.providerRetryAfterMs
+  return delay !== undefined && Number.isFinite(delay) && delay > 0 ? delay : undefined
 }
 
 /** Whether a source identifies an automatic, positive-numbered goal round. */
@@ -84,7 +97,9 @@ export const Config = BootResumeConfig
 
 export function apply(ctx: Context, config: Config = {}): void {
   // Storage may mount after the driver; the resumer starts once it is present.
-  if (config.bootResume !== false) ctx.inject(['storageDomain'], (inner) => { void applyBootResume(inner) })
+  if (config.bootResume !== false) {
+    ctx.inject(['storageDomain'], (inner) => { void applyBootResume(inner, config.unattendedPreset) })
+  }
   const states = new Map<Agent, DriverState>()
   const baselines: BudgetBaselines = new Map()
   // Releases drivers still joining subagents when the plugin unloads.
@@ -102,6 +117,8 @@ export function apply(ctx: Context, config: Config = {}): void {
       requested: false,
       run: undefined,
       stopping: false,
+      quotaSleepTimer: undefined,
+      quotaSleepUntil: undefined,
     }
     states.set(agent, state)
     return state
@@ -118,10 +135,43 @@ export function apply(ctx: Context, config: Config = {}): void {
     return goal !== undefined && goal.phase === 'active' && goal.activation === 'armed'
   }
 
-  /** Whether this exact lifecycle is quiescent with no competing prompt. */
+  /** Largest safe 32-bit signed delay accepted by Node's `setTimeout`. */
+  const MAX_TIMEOUT_MS = 2_147_483_647
+
+  /** Cancel any pending quota-reset sleep timer for this agent. */
+  function clearQuotaSleep(state: DriverState): void {
+    if (state.quotaSleepTimer === undefined) return
+    clearTimeout(state.quotaSleepTimer)
+    state.quotaSleepTimer = undefined
+    state.quotaSleepUntil = undefined
+  }
+
+  /** Arm a quota-reset sleep timer until `untilMs`, chaining safe chunks when delays exceed 32-bit timer limits. */
+  function scheduleQuotaSleep(state: DriverState, untilMs: number): void {
+    clearQuotaSleep(state)
+    state.quotaSleepUntil = untilMs
+    const remaining = Math.max(0, untilMs - Date.now())
+    const delay = Math.min(remaining, MAX_TIMEOUT_MS)
+    state.quotaSleepTimer = setTimeout(() => {
+      state.quotaSleepTimer = undefined
+      if (state.stopping) {
+        state.quotaSleepUntil = undefined
+        return
+      }
+      if (state.quotaSleepUntil !== undefined && Date.now() < state.quotaSleepUntil) {
+        scheduleQuotaSleep(state, state.quotaSleepUntil)
+        return
+      }
+      state.quotaSleepUntil = undefined
+      requestDrive(state)
+    }, delay)
+  }
+
+  /** Whether this exact lifecycle is quiescent with no competing prompt or pending quota sleep. */
   function readyToDrive(state: DriverState): boolean {
     return ctx.fiber.state === FiberState.ACTIVE
       && !state.stopping
+      && state.quotaSleepTimer === undefined
       && ctx.agents.get(state.agent.id) === state.agent
       && state.agent.status === 'idle'
       && !state.competingQueued
@@ -134,6 +184,7 @@ export function apply(ctx: Context, config: Config = {}): void {
 
   /** Remove automatic authority while preserving the durable phase. */
   function disarm(state: DriverState): void {
+    clearQuotaSleep(state)
     try {
       const goal = currentGoal(state)
       if (goal?.activation === 'armed') ctx.goals.disarm(state.agent)
@@ -277,14 +328,30 @@ export function apply(ctx: Context, config: Config = {}): void {
   // One composite effect keeps the step fence installed until this
   // plugin's own scheduling tasks settle.
   ctx.effect(function* () {
-    ctx.on('agent/error', ({ agent }) => {
+    ctx.on('agent/error', ({ agent, error }) => {
       const state = stateFor(agent)
+      const resetDelayMs = quotaResetDelayMs(error)
+      if (resetDelayMs !== undefined && !state.stopping && drivable(currentGoal(state))) {
+        state.attempt = undefined
+        ctx.logger.warn(
+          `goal-round-driver: agent "${agent.id}" hit quota/rate-limit with reset in ${resetDelayMs}ms; `
+          + 'keeping goal armed until reset',
+        )
+        scheduleQuotaSleep(state, Date.now() + resetDelayMs)
+        return
+      }
+      clearQuotaSleep(state)
       disarm(state)
     })
 
-    ctx.on('agent/disposed', ({ agent }) => { states.delete(agent) })
+    ctx.on('agent/disposed', ({ agent }) => {
+      const existing = states.get(agent)
+      if (existing !== undefined) clearQuotaSleep(existing)
+      states.delete(agent)
+    })
     ctx.on('agent/created', ({ agent }) => {
       const state = stateFor(agent)
+      clearQuotaSleep(state)
       state.attempt = undefined
       state.competingQueued = false
       state.needsCheckpoint = false
@@ -320,6 +387,7 @@ export function apply(ctx: Context, config: Config = {}): void {
     ctx.on('goal/changed', ({ agent, change }) => {
       const state = stateFor(agent)
       state.needsCheckpoint = true
+      if (!drivable(currentGoal(state))) clearQuotaSleep(state)
       // A host-initiated pause stops goal execution: abort the live turn so the
       // model cannot keep acting or resume in the same turn. A model-initiated
       // pause (update_goal inside its own turn) finishes normally.
@@ -483,6 +551,7 @@ export function apply(ctx: Context, config: Config = {}): void {
       const waits: Promise<void>[] = []
       for (const state of states.values()) {
         state.stopping = true
+        clearQuotaSleep(state)
         disarm(state)
         const attempt = state.attempt
         if (attempt !== undefined) {

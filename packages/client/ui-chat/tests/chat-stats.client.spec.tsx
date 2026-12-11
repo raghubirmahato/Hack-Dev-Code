@@ -10,7 +10,7 @@ import { en as commonEn } from '@hackdevcode/dsh-client-locale/src/locales/en.ts
 
 import { PartialArguments } from '@hackdevcode/dsh-util-values'
 import { ActivityPill, UsagePill, deriveStats, formatDuration, type StatPillProps } from '../src/client/chat/StatsPills.tsx'
-import { formatTokens } from '../src/client/chat/token-format.ts'
+import { formatTokens, formatUsd } from '../src/client/chat/token-format.ts'
 import { en } from '../src/client/locale.ts'
 import { chatSnapshotFixture } from './chat-snapshot-fixture.client.ts'
 
@@ -551,5 +551,143 @@ describe('composer stats pills', () => {
     act(() => { set({ partial: { turn: 1, step: 2, blocks: [{ kind: 'text', text: 'a' }] } }) })
     act(() => { set({ partial: { turn: 1, step: 2, blocks: [{ kind: 'text', text: 'ab' }] } }) })
     expect(renders).toBe(before)
+  })
+
+  it('displays priced Session cost and shows unpriced (never $0) when models lack pricing', async () => {
+    const { source } = makeSource({ nodes: [assistant(1, 1)] })
+    const priced = render(
+      <StatsPills
+        {...props(source)}
+        loadSessionUsage={() => Promise.resolve({
+          sessionId: 's-priced',
+          own: {
+            requests: 1, inputTokens: 10, outputTokens: 5, cacheReadTokens: 90,
+            cacheWriteTokens: 0, reasoningTokens: 0, totalTokens: 105, costUsd: 0.012,
+          },
+          total: {
+            requests: 2, inputTokens: 10, outputTokens: 5, cacheReadTokens: 90,
+            cacheWriteTokens: 0, reasoningTokens: 0, totalTokens: 105, costUsd: 0.0155,
+          },
+          models: [],
+          children: ['sub-1'],
+          descendantCount: 1,
+        })}
+      />,
+    )
+    expect(await priced.findByRole('button', { name: '105 tok · Cache hit 90% · $0.0155' })).toBeTruthy()
+    fireEvent.click(priced.getByRole('button', { name: '105 tok · Cache hit 90% · $0.0155' }))
+    expect(priced.getByRole('dialog').textContent).toContain('Cost$0.0155')
+    priced.unmount()
+
+    // Unpriced model shows "unpriced", never "$0".
+    const unpriced = render(
+      <StatsPills
+        {...props(source)}
+        loadSessionUsage={() => Promise.resolve({
+          sessionId: 's-unpriced',
+          own: {
+            requests: 1, inputTokens: 10, outputTokens: 5, cacheReadTokens: 90,
+            cacheWriteTokens: 0, reasoningTokens: 0, totalTokens: 105, unpricedRequests: 1,
+          },
+          total: {
+            requests: 1, inputTokens: 10, outputTokens: 5, cacheReadTokens: 90,
+            cacheWriteTokens: 0, reasoningTokens: 0, totalTokens: 105, unpricedRequests: 1,
+          },
+          models: [],
+          children: [],
+          descendantCount: 0,
+        })}
+      />,
+    )
+    const unpricedButton = await unpriced.findByRole('button', { name: '105 tok · Cache hit 90% · unpriced' })
+    expect(unpricedButton.textContent).not.toContain('$0')
+    fireEvent.click(unpricedButton)
+    const dialog = unpriced.getByRole('dialog')
+    expect(dialog.textContent).toContain('Costunpriced')
+    expect(dialog.textContent).not.toContain('$0')
+    unpriced.unmount()
+
+    // Compact mode does not render cost and avoids calling loadSessionUsage.
+    const loadCompact = vi.fn(() => Promise.resolve(undefined))
+    const compactView = render(
+      <StatsPills
+        {...props(source)}
+        usePerformanceUsage={selector => selector('compact')}
+        loadSessionUsage={loadCompact}
+      />,
+    )
+    expect(loadCompact).not.toHaveBeenCalled()
+    compactView.unmount()
+
+    // Mixed priced + unpriced session renders partial cost label and sub-micro-dollar amounts never render "$0.".
+    expect(formatUsd(0.0000004)).toBe('<$0.000001')
+    expect(formatUsd(0)).toBe('$0.00')
+    const mixed = render(
+      <StatsPills
+        {...props(source)}
+        loadSessionUsage={() => Promise.resolve({
+          sessionId: 's-mixed',
+          own: {
+            requests: 2, inputTokens: 10, outputTokens: 5, cacheReadTokens: 90,
+            cacheWriteTokens: 0, reasoningTokens: 0, totalTokens: 105, costUsd: 0.0155, unpricedRequests: 1,
+          },
+          total: {
+            requests: 2, inputTokens: 10, outputTokens: 5, cacheReadTokens: 90,
+            cacheWriteTokens: 0, reasoningTokens: 0, totalTokens: 105, costUsd: 0.0155, unpricedRequests: 1,
+          },
+          models: [],
+          children: [],
+          descendantCount: 0,
+        })}
+      />,
+    )
+    expect(await mixed.findByRole('button', { name: '105 tok · Cache hit 90% · $0.0155 (+ unpriced)' })).toBeTruthy()
+    mixed.unmount()
+
+    // Late arrival and unmount of remote.llmUsage re-triggers lookup and clears stale cost cleanly.
+    let remoteAvailable = false
+    let revision = 0
+    const revisionListeners = new Set<() => void>()
+    const bumpRevision = (available: boolean): void => {
+      remoteAvailable = available
+      revision += 1
+      for (const listener of [...revisionListeners]) listener()
+    }
+    const useLlmUsageRevision = bindSnapshotSelector({
+      getSnapshot: () => revision,
+      subscribe: (listener) => {
+        revisionListeners.add(listener)
+        return () => revisionListeners.delete(listener)
+      },
+    })
+    const lazyLoad = vi.fn(() => Promise.resolve(remoteAvailable
+      ? {
+        sessionId: 's-lazy',
+        own: {
+          requests: 1, inputTokens: 10, outputTokens: 5, cacheReadTokens: 90,
+          cacheWriteTokens: 0, reasoningTokens: 0, totalTokens: 105, costUsd: 0.02,
+        },
+        total: {
+          requests: 1, inputTokens: 10, outputTokens: 5, cacheReadTokens: 90,
+          cacheWriteTokens: 0, reasoningTokens: 0, totalTokens: 105, costUsd: 0.02,
+        },
+        models: [],
+        children: [],
+        descendantCount: 0,
+      }
+      : undefined))
+    const lazyView = render(
+      <StatsPills
+        {...props(source)}
+        useLlmUsageRevision={useLlmUsageRevision}
+        loadSessionUsage={lazyLoad}
+      />,
+    )
+    expect(lazyView.getByRole('button', { name: '105 tok · Cache hit 90%' })).toBeTruthy()
+    act(() => { bumpRevision(true) })
+    expect(await lazyView.findByRole('button', { name: '105 tok · Cache hit 90% · $0.02' })).toBeTruthy()
+    act(() => { bumpRevision(false) })
+    expect(await lazyView.findByRole('button', { name: '105 tok · Cache hit 90%' })).toBeTruthy()
+    lazyView.unmount()
   })
 })

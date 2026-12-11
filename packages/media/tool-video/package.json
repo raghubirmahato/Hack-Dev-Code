@@ -45,6 +45,8 @@
   },
   "dependencies": {
     "@hackdevcode/dsh-brand": "workspace:*",
+    "@hackdevcode/dsh-home-paths": "workspace:*",
+    "@hackdevcode/dsh-tool-audio": "workspace:*",
     "@hackdevcode/schemastery": "workspace:~"
   },
   "devDependencies": {

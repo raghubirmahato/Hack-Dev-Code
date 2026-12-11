@@ -9,6 +9,8 @@
   ],
   "references": [
     { "path": "../../host/power-manager" },
+    { "path": "../../interaction/permission-presets" },
+    { "path": "../../llm/llm-usage-ledger" },
     {
       "path": "../../../vendor/cosmokit"
     },

@@ -377,13 +377,32 @@ export function apply(ctx: Context): void {
   }, QuotaNoticeHost))
 
   // One dock entry per pill, so a plugin replaces or adds a single pill by id.
+  let llmUsageRemote: Context['remote']['llmUsage'] | undefined
+  const llmUsageRevision = createSnapshotStore(0)
+  ctx.inject(['remote.llmUsage'], (scope) => {
+    llmUsageRemote = scope.remote.llmUsage
+    llmUsageRevision.set(llmUsageRevision.getSnapshot() + 1)
+    scope.effect(() => () => {
+      llmUsageRemote = undefined
+      llmUsageRevision.set(llmUsageRevision.getSnapshot() + 1)
+    }, 'ui-chat: llmUsage remote')
+  })
   const statPillInject = () => ({ hooks: { performanceUsage } })
+  const usagePillInject = (sessionId: SessionId) => ({
+    hooks: { performanceUsage, llmUsageRevision },
+    loadSessionUsage: async () => {
+      const remote = llmUsageRemote
+      if (remote === undefined) return undefined
+      const result = await remote.sessionUsage(sessionId)
+      return result.ok ? result.value : undefined
+    },
+  })
   ctx.slots.inject('conversation.composer.dock', function* () {
     yield ctx.slots.register({
       name: 'conversation.composer.dock', id: 'activity', order: 0, locale: NS, inject: statPillInject,
     }, ActivityPill)
     yield ctx.slots.register({
-      name: 'conversation.composer.dock', id: 'usage', order: 1, locale: NS, inject: statPillInject,
+      name: 'conversation.composer.dock', id: 'usage', order: 1, locale: NS, inject: usagePillInject,
     }, UsagePill)
   })
 

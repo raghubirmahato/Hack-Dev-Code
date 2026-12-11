@@ -82,6 +82,14 @@ export interface DaemonInvocation {
   action: 'install' | 'uninstall' | 'start' | 'stop' | 'status' | 'url'
 }
 
+/** `hackdev audit verify [--file <path>]`: verify the hash-chained JSONL audit log. */
+export interface AuditInvocation {
+  mode: 'audit'
+  action: 'verify'
+  /** Optional explicit audit JSONL path; defaults to `<DSH_HOME>/audit/audit.jsonl`. */
+  file?: string
+}
+
 /**
  * {@link parseDshArgs} has already printed help, the version, or usage
  * diagnostics. The caller sets `process.exitCode` and returns so Node drains
@@ -95,7 +103,7 @@ interface ExitInvocation {
 /** The resolved `dsh` invocation. */
 export type DshInvocation =
   | ProfileInvocation | DumpConfigInvocation | DumpConfigSchemaInvocation | PluginInvocation | SessionsInvocation | DaemonInvocation
-  | ExitInvocation
+  | AuditInvocation | ExitInvocation
 
 /** Launcher flags for profile boot and configuration dumps. */
 interface BootOptions {
@@ -279,8 +287,23 @@ export function parseDshArgs(argv: readonly string[], version: string, manageDes
     }
   }
 
+  if (first === 'audit') {
+    const audit = program.command('audit')
+      .description('inspect and verify the hash-chained audit log')
+      .helpOption('-h, --help', 'show this help')
+    audit.command('verify')
+      .description('verify the hash-chained JSONL audit log and report the first broken row')
+      .helpOption('-h, --help', 'show this help')
+      .option('--file <path>', 'path to the audit JSONL file (defaults to <DSH_HOME>/audit/audit.jsonl)')
+      .action((options: { file?: string }) => {
+        if (options.file === '') audit.error('error: --file needs a path')
+        resolved = { mode: 'audit', action: 'verify', ...options.file === undefined ? {} : { file: options.file } }
+      })
+  }
+
   try {
-    const expanded = first !== undefined && !first.startsWith('-') && first !== 'plugin' && first !== 'sessions' && first !== 'daemon'
+    const expanded = first !== undefined && !first.startsWith('-')
+      && first !== 'plugin' && first !== 'sessions' && first !== 'daemon' && first !== 'audit'
       ? ['--profile', ...argv]
       : argv
     program.parse(expanded, { from: 'user' })

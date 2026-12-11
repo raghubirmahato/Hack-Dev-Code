@@ -15,6 +15,7 @@ This table connects model-visible tool names to the plugin package and service s
 
 | Tool package | Model-visible names | Requires | Writes / affects | Shipped aliases | Deployment note |
 | --- | --- | --- | --- | --- | --- |
+| `@hackdevcode/dsh-tool-audio` | `read_audio` | `ctx.workingDirectory`, `ctx.tools`, `ctx.fs`, `FFmpeg on the host (execution)`, `sherpa-onnx-node + Whisper tiny ONNX weights downloaded on first use (execution)` | `tool/call`, `fs/observed after read presence/absence`, `cached model files on first use`, `tool/result` | - | Decodes audio to 16 kHz mono via FFmpeg, runs Silero VAD and chunked Whisper tiny ONNX locally via `sherpa-onnx-node` (MIT weights downloaded on first use with pinned SHA-256 checks). |
 | `@hackdevcode/dsh-tool-video` | `read_video` | `ctx.workingDirectory`, `ctx.tools`, `ctx.fs`, `ctx.attachments (registration)`, `ctx.llm + an image-capable route or an image describer (execution)`, `FFmpeg on the host (execution)` | `tool/call`, `fs/observed after read presence/absence`, `durable attachments (one per frame)`, `tool/result` | - | Not registered without `ctx.attachments`. A text-only route may call it while an image describer is registered (`@hackdevcode/dsh-llm-vision-bridge` in the base bundle): each frame then reaches the model as a description or OCR text. Without FFmpeg on the host every call fails with `VIDEO_DECODER_UNAVAILABLE`. |
 | `@hackdevcode/dsh-llm-vision-bridge` | `compare_images`, `inspect_image` | `ctx.llm`, `ctx.tools`, `ctx.fs`, `ctx.attachments (registration)`, `ctx.workingDirectory (relative paths)`, `a vision-capable route for answers (execution)` | `tool/call`, `fs/observed after read presence/absence`, `durable attachments (read files and zoomed regions)`, `tool/result` | - | Registered by the vision bridge (base bundle) while an attachment store and filesystem are mounted. Both tools work on text-only routes: the answer comes from the configured or a discovered vision route, or the calling route when it accepts images, and the colours, regions and match scores are measured from the pixels on the host, so they are returned even when no vision route answers. A `sha256:` handle names an image the vision bridge has seen since the host started. The package also registers the `visual-reproduction` skill. |
 | `@hackdevcode/dsh-tool-session-control` | `session_send_message` | `ctx.tools`, `ctx.sessionController`, `ctx.workspaceRegistry`, `a calling Agent` | `tool/call`, `agent/inbox/spliced in the recipient`, `tool/result` | - | The dsh-web-app bundle mounts this package on a disabled row; the Web Session controller activates each target. |
@@ -35,7 +36,7 @@ This table connects model-visible tool names to the plugin package and service s
 | `@hackdevcode/dsh-tool-str-replace-editor` | `str_replace_editor` | `ctx.tools`, `ctx.fs` | `tool/call`, `fs/observed after view presence/absence, edit absence, or successful mutation`, `tool/result` | - | Standalone view/create/unique literal replace/line insert tool over the filesystem seam; it composes with any shell or terminal API. |
 | `@hackdevcode/dsh-tool-fs` | `apply_patch`, `edit`, `read`, `read_image`, `write` | `ctx.workingDirectory`, `ctx.tools`, `ctx.fs`, `ctx.systemPrompt`, `ctx.attachments (image-tool registration)`, `ctx.llm + an image-capable route (image-tool execution)` | `tool/call`, `fs/write-intent, fs/edit-intent, or fs/delete-intent for mutations`, `fs/observed after read presence/absence or successful file operation`, `durable attachment (read_image)`, `tool/result` | - | The read-before-write/edit policy is added by `@hackdevcode/dsh-fs-observation-policy` (an `fs/*` event-gate plugin, no schema change); the shipped compositions leave its row disabled, so mutations are unconditional unless a deployment enables it. The image tool is not registered without `ctx.attachments`; its schema is route-independent, and execution refuses unless the exact routed model declares image input. `apply_patch` registers when `applyPatch` resolves to true; unset, it follows `edit`, so every shipped composition that keeps `edit` offers it, including the Web `standard`, `ptc`, and `cordis` presets. |
 | `@hackdevcode/dsh-tool-fs-search` | `code_search`, `glob`, `grep` | `ctx.workingDirectory`, `ctx.tools`, `ctx.subprocess`, `ctx.systemPrompt` | `tool/call`, `tool/result` | - | glob and grep are unconditional discovery tools that spawn the packaged ripgrep binary (`@vscode/ripgrep`) through ctx.subprocess as ordinary foreground calls (never background jobs) — no host `rg` install and no shell layer. The catalog uses `sampleOverCapGlobResults: true`; deployments must choose that behavior explicitly. Capped results save the complete formatted list through the optional ctx.spillStore backend; returned locators are follow-up-readable/searchable when the backend exposes local paths in co-located deployments. |
-| `@hackdevcode/dsh-tool-terminal` | `terminal_close`, `terminal_list`, `terminal_open`, `terminal_read`, `terminal_send`, `terminal_signal` | `ctx.workingDirectory`, `ctx.tools`, `ctx.terminals`, `ctx.systemPrompt`, `ctx.jobs at call time for run_in_background` | `tool/call`, `tool/result` | - | The six terminal tools are opt-in and complement one-shot shell/filesystem tools. `terminal_send(run_in_background: true)` registers with `ctx.jobs`; TUI, named key sequences, BEL, resize, auto-start, and cross-agent sharing are absent from the schema. |
+| `@hackdevcode/dsh-tool-terminal` | `terminal_close`, `terminal_list`, `terminal_open`, `terminal_read`, `terminal_screen`, `terminal_send`, `terminal_signal` | `ctx.workingDirectory`, `ctx.tools`, `ctx.terminals`, `ctx.systemPrompt`, `ctx.jobs at call time for run_in_background` | `tool/call`, `tool/result` | - | The seven terminal tools are mounted in Web (`terminal_open`, `terminal_send`, `terminal_read`, `terminal_screen`, `terminal_list`, `terminal_close`, `terminal_kill`) and complement one-shot shell/filesystem tools. `terminal_open` accepts optional `cols`/`rows`, `terminal_send` supports named `keys` (`Up`, `Ctrl+C`, `F10`, etc.) and `run_in_background: true` (via `ctx.jobs`), and `terminal_screen` returns the 2D headless cell grid and cursor position. |
 | `@hackdevcode/dsh-terminal-panel` | `user_terminal_list`, `user_terminal_read` | `ctx.tools`, `ctx.systemPrompt`, `ctx.terminals`, `ctx.terminalController`, `ctx.sandboxPolicy`, `a calling Agent` | `tool/call`, `tool/result` | - | The package also serves the six `terminal_*` tools from Web sidebar terminals. `user_terminal_list` and `user_terminal_read` only read terminals the user controls; `readUserTerminals: false` removes both. |
 | `@hackdevcode/dsh-tool-goal` | `create_goal`, `get_goal`, `update_goal` | `ctx.tools`, `ctx.agents`, `ctx.goals`, `ctx.systemPrompt`, `a calling Agent in an authorized open turn` | `tool/call`, `goal/change for mutations`, `tool/result` | - | create, edit, pause, and resume require direct-human root authority; complete and blocked also accept the exact current goal round. The default blocked lower bound is three admitted rounds. |
 | `@hackdevcode/dsh-tool-schedule` | `schedule_create`, `schedule_edit`, `schedule_list`, `schedule_view` | `ctx.tools`, `ctx.schedule`, `ctx.systemPrompt` | `tool/call`, `Schedule storage domain create, update, or delete`, `tool/result` | - | A preset or Agent scope mounts this package and decides which agents receive its tools. Management reads and writes Host tasks by id across Sessions. Tasks store an RFC 5545 recurrence and an existing, first-created-and-reused, or per-run-new Session target. Delegated subagents cannot call these tools. |
@@ -55,6 +56,46 @@ This table connects model-visible tool names to the plugin package and service s
 | `@hackdevcode/dsh-tool-workflow` | `workflow` | `ctx.tools`, `ctx.workflowEngine`, `ctx.systemPrompt`, `a calling Agent (exec.agent parents the script children)` | `tool/call`, `tool/result` | - | - |
 | `@hackdevcode/dsh-tool-workspace-dependencies` | `load_workspace_dependencies` | `ctx.tools` | `tool/call`, `tool/result` | - | - |
 | `@hackdevcode/dsh-tool-web` | `web_fetch`, `web_search` | `ctx.tools`, `ctx.web`, `ctx.systemPrompt`, `ctx.agents` | `tool/call`, `tool/result` | - | web_search and web_fetch keep provider selection behind ctx.web so model-visible schemas stay stable across backend swaps. |
+| `@hackdevcode/dsh-memory-store` | `memory_recall`, `memory_store` | `ctx.tools`, `optional ctx.systemPrompt for the fixed once-per-Session digest` | `tool/call`, `tool/result`, `SQLite episodic_memories and procedural_playbooks tables` | - | memory_store and memory_recall expose SQLite FTS5 episodic memory (optional vectors off by default) and procedural playbooks with outcome counts, alongside a fixed once-per-Session prompt digest that preserves LLM prompt-cache stability. |
+
+<a id="hackdevcodedsh-tool-audio"></a>
+
+## `@hackdevcode/dsh-tool-audio`
+
+### `read_audio`
+
+Transcribe a local audio file (WAV, MP3, M4A, OGG, FLAC, WebM, Opus and other FFmpeg formats) locally using FFmpeg, voice-activity detection, and Whisper ONNX, returning timestamped speech segments. Use start and end to read one slice of a long recording.
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "file_path": {
+      "type": "string",
+      "description": "Path to the audio file, resolved by the filesystem backend."
+    },
+    "start": {
+      "type": "number",
+      "description": "Seconds from the start of the audio where transcription begins; default 0."
+    },
+    "end": {
+      "type": "number",
+      "description": "Seconds from the start of the audio where transcription ends; default the end."
+    },
+    "language": {
+      "type": "string",
+      "description": "Optional ISO language hint (for example \"en\"); omit for auto-detection."
+    }
+  },
+  "required": [
+    "file_path"
+  ]
+}
+```
+
+Source: [`packages/media/tool-audio/src/index.ts`](../packages/media/tool-audio/src/index.ts)
+
+Decodes audio to 16 kHz mono via FFmpeg, runs Silero VAD and chunked Whisper tiny ONNX locally via `sherpa-onnx-node` (MIT weights downloaded on first use with pinned SHA-256 checks).
 
 <a id="hackdevcodedsh-tool-video"></a>
 
@@ -62,7 +103,7 @@ This table connects model-visible tool names to the plugin package and service s
 
 ### `read_video`
 
-Read a video file (MP4, WebM, MOV, MKV, AVI, GIF and other formats FFmpeg decodes) as keyframes with timestamps: taken where the picture changes, plus regular samples. Use start and end to look closer at one part.
+Read a video file (MP4, WebM, MOV, MKV, AVI, GIF and other formats FFmpeg decodes) as keyframes with timestamps plus aligned subtitle cues and transcribed audio speech. Use mode "ui_change" for screen recordings to catch subtle UI updates, and start/end to look closer at one part.
 
 ```json
 {
@@ -83,6 +124,22 @@ Read a video file (MP4, WebM, MOV, MKV, AVI, GIF and other formats FFmpeg decode
     "max_frames": {
       "type": "integer",
       "description": "Most frames returned, from 1 to 12; default 12."
+    },
+    "mode": {
+      "type": "string",
+      "description": "Frame sampling mode: \"default\" for general video, or \"ui_change\" with a low scene-change threshold for screen recordings.",
+      "enum": [
+        "default",
+        "ui_change"
+      ]
+    },
+    "include_audio": {
+      "type": "boolean",
+      "description": "Transcribe the audio track through read_audio and align segments to frames; default true when audio exists."
+    },
+    "include_subtitles": {
+      "type": "boolean",
+      "description": "Extract embedded subtitle streams and align cues to frames; default true when subtitles exist."
     }
   },
   "required": [
@@ -1561,7 +1618,7 @@ Source: [`packages/experimental/tool-terminal/src/index.ts`](../packages/experim
 
 ### `terminal_open`
 
-Create a persistent, owner-isolated terminal session from a registered backend type. Use this for shell or REPL state that must survive across tool calls.
+Create a persistent, owner-isolated terminal session from a registered backend type. Use this for shell, REPL, or full-screen TUI state that must survive across tool calls.
 
 ```json
 {
@@ -1578,6 +1635,14 @@ Create a persistent, owner-isolated terminal session from a registered backend t
     "cwd": {
       "type": "string",
       "description": "Initial working directory, relative to the Session current directory when not absolute."
+    },
+    "cols": {
+      "type": "integer",
+      "description": "Initial 2D screen width in columns (default 80)."
+    },
+    "rows": {
+      "type": "integer",
+      "description": "Initial 2D screen height in rows (default 24)."
     }
   },
   "required": [
@@ -1617,9 +1682,30 @@ Read a bounded page of retained output from a persistent terminal without sendin
 
 Source: [`packages/experimental/tool-terminal/src/index.ts`](../packages/experimental/tool-terminal/src/index.ts)
 
+### `terminal_screen`
+
+Inspect the current 2D cell grid, cursor position, and alternate-screen mode of a persistent terminal session.
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "sessionId": {
+      "type": "string",
+      "description": "Terminal session id."
+    }
+  },
+  "required": [
+    "sessionId"
+  ]
+}
+```
+
+Source: [`packages/experimental/tool-terminal/src/index.ts`](../packages/experimental/tool-terminal/src/index.ts)
+
 ### `terminal_send`
 
-Send text to a persistent terminal. By default Enter is submitted and the call waits for a prompt, stdin wait, output silence, timeout, or session exit. Background mode returns a job id for job_output/job_kill.
+Send text and/or named keys (such as Up, Down, Enter, F10, Ctrl+C) to a persistent terminal. By default Enter is submitted for text-only sends and omitted when keys is provided; the call waits for a prompt, stdin wait, output silence, timeout, or session exit. Background mode returns a job id for job_output/job_kill.
 
 ```json
 {
@@ -1631,11 +1717,18 @@ Send text to a persistent terminal. By default Enter is submitted and the call w
     },
     "text": {
       "type": "string",
-      "description": "UTF-8 text to write to the terminal."
+      "description": "UTF-8 text to write to the terminal. Optional when keys is provided."
+    },
+    "keys": {
+      "type": "array",
+      "description": "Ordered named keys or chords to encode and send (e.g. [\"Up\", \"Down\", \"F10\", \"Ctrl+C\", \"Alt+x\"]). Defaults submit to false unless submit: true is explicitly set.",
+      "items": {
+        "type": "string"
+      }
     },
     "submit": {
       "type": "boolean",
-      "description": "Submit Enter after text (default true). Set false for control characters or incomplete REPL input."
+      "description": "Submit Enter after input (default true for text-only sends; default false when keys is provided). Set false for control characters or incomplete REPL input."
     },
     "run_in_background": {
       "type": "boolean",
@@ -1643,8 +1736,7 @@ Send text to a persistent terminal. By default Enter is submitted and the call w
     }
   },
   "required": [
-    "sessionId",
-    "text"
+    "sessionId"
   ]
 }
 ```
@@ -1684,7 +1776,7 @@ Send an allowed signal to the current foreground process group of a persistent t
 
 Source: [`packages/experimental/tool-terminal/src/index.ts`](../packages/experimental/tool-terminal/src/index.ts)
 
-The six terminal tools are opt-in and complement one-shot shell/filesystem tools. `terminal_send(run_in_background: true)` registers with `ctx.jobs`; TUI, named key sequences, BEL, resize, auto-start, and cross-agent sharing are absent from the schema.
+The seven terminal tools are mounted in Web (`terminal_open`, `terminal_send`, `terminal_read`, `terminal_screen`, `terminal_list`, `terminal_close`, `terminal_kill`) and complement one-shot shell/filesystem tools. `terminal_open` accepts optional `cols`/`rows`, `terminal_send` supports named `keys` (`Up`, `Ctrl+C`, `F10`, etc.) and `run_in_background: true` (via `ctx.jobs`), and `terminal_screen` returns the 2D headless cell grid and cursor position.
 
 <a id="hackdevcodedsh-terminal-panel"></a>
 
@@ -1888,6 +1980,25 @@ Create a scheduled task. At each occurrence of rrule, prompt is delivered to the
         "new_once",
         "new"
       ]
+    },
+    "budget": {
+      "type": "object",
+      "description": "Optional spending limits across deliveries (positive tokens, usd, and/or minutes); the task stops with budget-exceeded once any limit is reached.",
+      "additionalProperties": false,
+      "properties": {
+        "tokens": {
+          "type": "number",
+          "description": "Maximum cumulative tokens across deliveries."
+        },
+        "usd": {
+          "type": "number",
+          "description": "Maximum cumulative USD cost across deliveries."
+        },
+        "minutes": {
+          "type": "number",
+          "description": "Maximum elapsed minutes since task creation."
+        }
+      }
     }
   },
   "required": [
@@ -1945,6 +2056,25 @@ Update, pause, resume, or delete one scheduled task by id. Deleting does not ret
     "active": {
       "type": "boolean",
       "description": "false pauses the task; true resumes only if its timing has a future occurrence. Otherwise provide a new rrule."
+    },
+    "budget": {
+      "type": "object",
+      "description": "Optional replacement spending limits (tokens, usd, and/or minutes); updating clears budgetExceeded.",
+      "additionalProperties": false,
+      "properties": {
+        "tokens": {
+          "type": "number",
+          "description": "Maximum cumulative tokens across deliveries."
+        },
+        "usd": {
+          "type": "number",
+          "description": "Maximum cumulative USD cost across deliveries."
+        },
+        "minutes": {
+          "type": "number",
+          "description": "Maximum elapsed minutes since task creation."
+        }
+      }
     },
     "expectedUpdatedAt": {
       "type": "string",
@@ -3525,3 +3655,119 @@ Search the web for current information. Returns an optional summary answer and a
 Source: [`packages/web/tool-web/src/index.ts`](../packages/web/tool-web/src/index.ts)
 
 web_search and web_fetch keep provider selection behind ctx.web so model-visible schemas stay stable across backend swaps.
+
+<a id="hackdevcodedsh-memory-store"></a>
+
+## `@hackdevcode/dsh-memory-store`
+
+### `memory_recall`
+
+Search stored episodic facts and procedural playbooks relevant to a query.
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "query": {
+      "type": "string",
+      "description": "Keywords or phrase describing the fact or procedure to look up."
+    },
+    "kind": {
+      "type": "string",
+      "description": "Which memory store to search; defaults to \"all\".",
+      "enum": [
+        "all",
+        "episode",
+        "playbook"
+      ]
+    },
+    "scope": {
+      "type": "string",
+      "description": "Optional scope filter for episodic facts."
+    },
+    "domain": {
+      "type": "string",
+      "description": "Optional domain filter for procedural playbooks."
+    },
+    "limit": {
+      "type": "integer",
+      "description": "Maximum results per memory kind, from 1 to 50; defaults to 10."
+    }
+  },
+  "required": [
+    "query"
+  ]
+}
+```
+
+Source: [`packages/memory/memory-store/src/tools.ts`](../packages/memory/memory-store/src/tools.ts)
+
+### `memory_store`
+
+Persist an episodic fact, create or update a procedural playbook, or record whether applying a playbook succeeded.
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "kind": {
+      "type": "string",
+      "description": "Operation kind: \"episode\" saves a fact, \"playbook\" creates or updates a reusable procedure, \"outcome\" increments a playbook success or failure count.",
+      "enum": [
+        "episode",
+        "playbook",
+        "outcome"
+      ]
+    },
+    "content": {
+      "type": "string",
+      "description": "Required for kind \"episode\". Concise fact, user preference, or observation to remember across sessions."
+    },
+    "tags": {
+      "type": "array",
+      "description": "Optional keyword tags for kind \"episode\".",
+      "items": {
+        "type": "string"
+      }
+    },
+    "scope": {
+      "type": "string",
+      "description": "Optional scope or workspace identifier for kind \"episode\"; defaults to \"global\"."
+    },
+    "importance": {
+      "type": "number",
+      "description": "Optional priority from 0 to 1 for kind \"episode\"; defaults to 0.5."
+    },
+    "name": {
+      "type": "string",
+      "description": "Required for kind \"playbook\" and kind \"outcome\". Unique playbook identifier."
+    },
+    "domain": {
+      "type": "string",
+      "description": "Optional domain or category for kind \"playbook\"; defaults to \"general\"."
+    },
+    "trigger": {
+      "type": "string",
+      "description": "Required for kind \"playbook\". Condition describing when the playbook applies."
+    },
+    "steps": {
+      "type": "array",
+      "description": "Required for kind \"playbook\". Non-empty ordered list of procedure steps.",
+      "items": {
+        "type": "string"
+      }
+    },
+    "succeeded": {
+      "type": "boolean",
+      "description": "Required for kind \"outcome\". True if applying the playbook succeeded, false if it failed."
+    }
+  },
+  "required": [
+    "kind"
+  ]
+}
+```
+
+Source: [`packages/memory/memory-store/src/tools.ts`](../packages/memory/memory-store/src/tools.ts)
+
+memory_store and memory_recall expose SQLite FTS5 episodic memory (optional vectors off by default) and procedural playbooks with outcome counts, alongside a fixed once-per-Session prompt digest that preserves LLM prompt-cache stability.

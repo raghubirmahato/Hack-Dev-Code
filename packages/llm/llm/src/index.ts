@@ -7,8 +7,12 @@
  */
 
 import { Context } from '@hackdevcode/cordis'
+import s from '@hackdevcode/schemastery'
 import { Remote, RemoteError, TypertRemoteService } from '@hackdevcode/dsh-typert-protocol'
 import { deepFreeze } from '@hackdevcode/dsh-util-values'
+import {
+  failoverRouteKey, isFailoverFailure, RouteFailoverPool, type FailoverRoute,
+} from './key-pool.ts'
 import type {
   GenerateOptions,
   RequestMessage,
@@ -369,11 +373,33 @@ export interface DirectoryRegistrationHandle {
   replace(entries: readonly LlmConfigurableProvider[]): void
 }
 
+/** Configuration for {@link LlmRuntime}. */
+export interface LlmRuntimeConfig {
+  /**
+   * Ordered failover routes tried when a request hits HTTP 429 (`RATE_LIMIT`) or a
+   * quota failure (`QUOTA`, `ACCOUNT_QUOTA`). Place a local Ollama route last when
+   * configured. Empty by default.
+   */
+  failover?: FailoverRoute[]
+}
+
+const failoverRouteSchema: s<FailoverRoute> = s.object({
+  provider: s.string().required().description('Registered provider route id to try next (for example "deepseek-api-key" or "ollama").'),
+  model: s.string().required().description('Exact model id served by that provider route.'),
+})
+
 /**
  * The abstract `llm` service: an adapter registry plus a streaming model-call
  * API, interceptable via the `llm/stream` waterfall.
  */
 export class LlmRuntime extends TypertRemoteService {
+  /** Loader validation: optional ordered provider/model failover routes. */
+  static Config: s<LlmRuntimeConfig> = s.object({
+    failover: s.array(failoverRouteSchema)
+      .default([])
+      .description('Ordered provider/model failover routes tried on HTTP 429 or quota errors; place local Ollama last when configured.'),
+  })
+
   private adapters = new Map<string, AdapterRegistration>()
   /** Registered image describers; the most recent one serves. */
   private imageDescribers: ImageDescriber[] = []
@@ -382,9 +408,31 @@ export class LlmRuntime extends TypertRemoteService {
     string,
     (request: LlmModelDiscoveryRequest, signal?: AbortSignal) => Promise<readonly LlmDiscoveredModel[]>
   >()
+  private readonly failoverPool: RouteFailoverPool
 
-  constructor(ctx: Context) {
+  /**
+   * @param ctx - Host context owning the LLM runtime.
+   * @param config - optional failover route configuration.
+   */
+  constructor(ctx: Context, config: LlmRuntimeConfig = {}) {
     super(ctx, 'llm')
+    this.failoverPool = new RouteFailoverPool(config.failover ?? [])
+  }
+
+  /**
+   * Return the configured ordered failover chain.
+   * @returns frozen provider/model routes tried on 429 or quota errors.
+   */
+  failoverRoutes(): readonly FailoverRoute[] {
+    return this.failoverPool.routes()
+  }
+
+  /**
+   * Replace the runtime's ordered failover chain (for example after settings reload).
+   * @param routes - ordered provider/model routes, ending at local Ollama when configured.
+   */
+  setFailover(routes: readonly FailoverRoute[]): void {
+    this.failoverPool.setRoutes(routes)
   }
 
   /** Notify topology observers without letting one broken listener veto the commit. */
@@ -1294,9 +1342,93 @@ export class LlmRuntime extends TypertRemoteService {
       this,
       'llm/stream',
       options,
-      () => this.adapterStream(options, prepared),
+      () => this.failoverPool.routes().length > 0
+        ? this.failoverStream(options, prepared)
+        : this.adapterStream(options, prepared),
     )
   }
+
+  /**
+   * Stream through `options`'s route and, on a pre-output 429 or quota error,
+   * fail over across configured routes in order. When every route is exhausted,
+   * surface the soonest provider reset delay on the terminal failure chunk.
+   */
+  private async * failoverStream(
+    options: GenerateOptions,
+    prepared?: PreparedDispatch,
+  ): AsyncGenerator<StreamChunk> {
+    const primary: FailoverRoute = { provider: options.provider, model: options.model }
+    const isRegistered = (provider: string): boolean => this.adapters.has(provider)
+    const attempted = new Set<string>()
+    const attemptedRoutes: FailoverRoute[] = []
+    const candidateRoutes: FailoverRoute[] = [
+      ...isRegistered(primary.provider) ? [primary] : [],
+      ...this.failoverPool.routes().filter(entry => isRegistered(entry.provider)),
+    ]
+    let route = this.failoverPool.nextRoute(primary, isRegistered, attempted)
+
+    while (route !== undefined) {
+      attempted.add(failoverRouteKey(route))
+      attemptedRoutes.push(route)
+      const isPrimary = route.provider === primary.provider && route.model === primary.model
+      const attemptPrepared = isPrimary ? prepared : undefined
+      const attemptOptions = isPrimary ? options : buildFallbackOptions(options, route)
+
+      let emittedNonTerminal = false
+      let failedOver = false
+      for await (const chunk of this.adapterStream(attemptOptions, attemptPrepared)) {
+        if (chunk.type === 'finish' && chunk.reason.kind === 'error' && !emittedNonTerminal) {
+          const reason = isFailoverFailure(chunk.reason.failure)
+          if (reason !== undefined) {
+            this.failoverPool.report(route, reason, chunk.reason.failure.providerRetryAfterMs)
+            const next = options.signal?.aborted === true
+              ? undefined
+              : this.failoverPool.nextHealthyRoute(primary, isRegistered, attempted)
+            if (next !== undefined) {
+              this.ctx.logger.warn(
+                `llm: route "${route.provider}/${route.model}" hit ${chunk.reason.failure.code}; `
+                + `failing over to "${next.provider}/${next.model}"`,
+              )
+              route = next
+              failedOver = true
+              break
+            }
+            const resetMs = minPositive(
+              chunk.reason.failure.providerRetryAfterMs,
+              this.failoverPool.earliestResetInMs(candidateRoutes.length > 0 ? candidateRoutes : attemptedRoutes),
+            )
+            const failure: LlmFailure = resetMs === undefined
+              ? chunk.reason.failure
+              : Object.freeze({ ...chunk.reason.failure, providerRetryAfterMs: resetMs })
+            yield { type: 'finish', reason: { kind: 'error', failure } }
+            return
+          }
+        }
+        if (chunk.type !== 'finish') emittedNonTerminal = true
+        if (chunk.type === 'finish' && chunk.reason.kind !== 'error' && chunk.reason.kind !== 'aborted') {
+          this.failoverPool.clearRest(route)
+        }
+        yield chunk
+      }
+      if (!failedOver) return
+    }
+  }
+}
+
+/** Build a fallback request for `route`, omitting route-specific reasoning effort so fallback models apply their own defaults. */
+function buildFallbackOptions(options: GenerateOptions, route: FailoverRoute): GenerateOptions {
+  const { reasoningEffort: _omitted, ...rest } = options
+  const next: GenerateOptions = { ...rest, provider: route.provider, model: route.model }
+  return Object.isFrozen(options) ? deepFreeze(next) : next
+}
+
+/** Return the smallest positive finite millisecond delay, or `undefined`. */
+function minPositive(a: number | undefined, b: number | undefined): number | undefined {
+  const validA = a !== undefined && Number.isFinite(a) && a > 0 ? a : undefined
+  const validB = b !== undefined && Number.isFinite(b) && b > 0 ? b : undefined
+  if (validA === undefined) return validB
+  if (validB === undefined) return validA
+  return Math.min(validA, validB)
 }
 
 /** Convert one adapter throw into the stream protocol's terminal outcome. */

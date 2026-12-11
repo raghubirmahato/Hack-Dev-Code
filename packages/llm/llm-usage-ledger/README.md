@@ -22,8 +22,9 @@ This service counts the tokens and optional USD cost every model reply used, fro
 Mount `dsh-llm-usage-ledger` beside the LLM runtime (`llm`); the base bundle does. It needs no settings: the USD pricing table ships empty by default, and models without a configured price remain unpriced (`costUsd` omitted/`undefined`, never `0`).
 
 - `ctx.llmUsage.summary()` returns an `LlmUsageSummary` (see [src/types.ts](src/types.ts)) with token counts and optional `costUsd` / `unpricedRequests` across today, the last 7 and 30 days, all time, the busiest models and recent days.
-- `ctx.llmUsage.sessionUsage(sessionId)` returns an `LlmSessionUsage` with the session's direct spend (`own`), the roll-up across its transitive subagent descendants (`total`), per-model rows, direct child ids and descendant count.
-- `ctx.llmUsage.record(provider, model, usage, at?, attribution?)` counts a reply outside the runtime's stream, computes its USD cost from the pricing table, and returns the recorded `LlmUsageEntry`.
+- `ctx.llmUsage.sessionUsage(sessionId)` returns an `LlmSessionUsage` with the session's direct spend (`own`), the roll-up across its transitive subagent descendants (`total`), per-model rows, direct child ids and descendant count (also exposed remotely as `llmUsage/sessionUsage`).
+- `ctx.llmUsage.goalUsage(goalId)` and `ctx.llmUsage.scheduleUsage(scheduleId)` return per-goal (`LlmGoalUsage`) and per-schedule (`LlmScheduleUsage`) totals and model rows, including subagent replies attributed to the active goal or schedule delivery.
+- `ctx.llmUsage.record(provider, model, usage, at?, attribution?)` counts a reply outside the runtime's stream, computes its USD cost from the pricing table, records optional `sessionId`, `parentSessionId`, `goalId`, and `scheduleId` attribution, and returns the recorded `LlmUsageEntry`.
 - `computeUsageCostUsd(usage, price)` computes the rounded USD cost of one reply (or `undefined` when unpriced).
 
 ### Configuration
@@ -97,4 +98,4 @@ Independent. It does not change any request.
 - **Provider-reported only.** Routes whose provider reports no usage are not counted, and the counts are only as exact as the provider's report.
 - **One Host.** Each Host keeps its own ledger, so the desktop app and a separately started Web UI with different homes count apart.
 - **Empty default price table.** Because provider rates vary by plan and change over time, no prices are hard-coded; operators configure `pricing` for the routes and models they want costed, and unconfigured models stay unpriced (`costUsd: undefined`).
-- **No goal or schedule ids in the ledger.** `GenerateOptions` and `llm/stream` carry `sessionId` (and subagent lineage comes from `session/created` / `subagent/start`), not `goalId` or `scheduleId`. Goal and schedule cost roll-ups are therefore not recorded directly by this ledger yet; callers that map a goal or schedule to its sessions can query `sessionUsage(sessionId)` for each session.
+- **Batch schedule reminders.** Single-task reminders and single-item batches attribute replies directly to their `scheduleId`; a multi-task reminder batch shared in one message stays attributed to the receiving Session rather than splitting tokens across tasks.

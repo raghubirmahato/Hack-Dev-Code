@@ -3,7 +3,7 @@ import type { Context as ClientContext } from '@hackdevcode/cordis'
 import type { SubagentAddress } from '@hackdevcode/dsh-subagent/client'
 import type { SessionId } from '@hackdevcode/dsh-session/types'
 import type { ComposerChainProps } from '@hackdevcode/dsh-client-ui-conversation/client'
-import { SubagentHeaderLineage } from './SubagentHeaderLineage.tsx'
+import { SubagentCatalogAction, SubagentHeaderLineage } from './SubagentHeaderLineage.tsx'
 import type { SubagentCatalogInjected } from './SubagentCatalog.tsx'
 import { SubagentsProgress, SubagentsRunningIndicator, SubagentsSection } from './SubagentsSection.tsx'
 import { createSubagentsSectionStore } from './subagents-store.ts'
@@ -29,7 +29,7 @@ declare module '@hackdevcode/dsh-client-ui-slots/client' {
 }
 
 export type { SubagentCatalogInjected } from './SubagentCatalog.tsx'
-export type { SubagentHeaderLineageProps } from './SubagentHeaderLineage.tsx'
+export type { SubagentCatalogActionProps, SubagentHeaderLineageProps } from './SubagentHeaderLineage.tsx'
 export type { SubagentsProgressProps, SubagentsRunningIndicatorProps, SubagentsSectionProps } from './SubagentsSection.tsx'
 export type {
   SubagentReadOnlyComposerProps, SubagentReadOnlyMatch,
@@ -96,6 +96,17 @@ export function apply(ctx: ClientContext): void {
       locale: NS,
       inject: catalogActions,
     }, SubagentHeaderLineage),
+  )
+  ctx.slots.inject(
+    'conversation.session.header.actions',
+    () => ctx.slots.register({
+      name: 'conversation.session.header.actions',
+      id: 'subagent-catalog',
+      // Right after the preset label (-10) in the chat header actions band.
+      order: 10,
+      locale: NS,
+      inject: catalogActions,
+    }, SubagentCatalogAction),
   )
   ctx.slots.inject('conversation.session.panel.section', function* () {
     yield ctx.slots.register({

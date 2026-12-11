@@ -361,6 +361,9 @@ importers:
       '@hackdevcode/dsh-atomic-write':
         specifier: workspace:*
         version: link:../../packages/util/atomic-write
+      '@hackdevcode/dsh-audit-log':
+        specifier: workspace:*
+        version: link:../../packages/guard/audit-log
       '@hackdevcode/dsh-base':
         specifier: workspace:*
         version: link:../../packages/bundle/base
@@ -2683,6 +2686,9 @@ importers:
       '@hackdevcode/dsh-attachment-local':
         specifier: workspace:*
         version: link:../../attachment/attachment-local
+      '@hackdevcode/dsh-audit-log':
+        specifier: workspace:*
+        version: link:../../guard/audit-log
       '@hackdevcode/dsh-authorization':
         specifier: workspace:*
         version: link:../../credentials/authorization
@@ -2728,6 +2734,9 @@ importers:
       '@hackdevcode/dsh-deepseek-llm-api-extensions':
         specifier: workspace:*
         version: link:../../llm/deepseek-llm-api-extensions
+      '@hackdevcode/dsh-feedback-miner':
+        specifier: workspace:*
+        version: link:../../memory/feedback-miner
       '@hackdevcode/dsh-fs-local':
         specifier: workspace:*
         version: link:../../fs/fs-local
@@ -2779,6 +2788,12 @@ importers:
       '@hackdevcode/dsh-mcp-resources':
         specifier: workspace:*
         version: link:../../mcp/mcp-resources
+      '@hackdevcode/dsh-media-cache':
+        specifier: workspace:*
+        version: link:../../media/media-cache
+      '@hackdevcode/dsh-memory-store':
+        specifier: workspace:*
+        version: link:../../memory/memory-store
       '@hackdevcode/dsh-otel':
         specifier: workspace:*
         version: link:../../telemetry/otel
@@ -2815,6 +2830,9 @@ importers:
       '@hackdevcode/dsh-secret-redaction':
         specifier: workspace:*
         version: link:../../guard/secret-redaction
+      '@hackdevcode/dsh-self-improve':
+        specifier: workspace:*
+        version: link:../../memory/self-improve
       '@hackdevcode/dsh-session':
         specifier: workspace:*
         version: link:../../core/session
@@ -2899,6 +2917,9 @@ importers:
       '@hackdevcode/dsh-tool-agent-team':
         specifier: workspace:*
         version: link:../../team/tool-agent-team
+      '@hackdevcode/dsh-tool-audio':
+        specifier: workspace:*
+        version: link:../../media/tool-audio
       '@hackdevcode/dsh-tool-bash':
         specifier: workspace:*
         version: link:../../shell/tool-bash
@@ -2983,6 +3004,9 @@ importers:
       '@hackdevcode/dsh-web-search-deepseek':
         specifier: workspace:*
         version: link:../../web/web-search-deepseek
+      '@hackdevcode/dsh-website-playbooks':
+        specifier: workspace:*
+        version: link:../../memory/website-playbooks
       '@hackdevcode/dsh-workflow-ptc':
         specifier: workspace:*
         version: link:../../workflow/workflow-ptc
@@ -3691,6 +3715,9 @@ importers:
       '@hackdevcode/dsh-power-manager':
         specifier: workspace:*
         version: link:../../host/power-manager
+      '@hackdevcode/dsh-remote-approvals':
+        specifier: workspace:*
+        version: link:../../remote/remote-approvals
       '@hackdevcode/dsh-schedule':
         specifier: workspace:*
         version: link:../../schedule/schedule
@@ -3730,6 +3757,9 @@ importers:
       '@hackdevcode/dsh-tool-ask-user':
         specifier: workspace:*
         version: link:../../interaction/tool-ask-user
+      '@hackdevcode/dsh-tool-audio':
+        specifier: workspace:*
+        version: link:../../media/tool-audio
       '@hackdevcode/dsh-tool-bash':
         specifier: workspace:*
         version: link:../../shell/tool-bash
@@ -4796,6 +4826,9 @@ importers:
       '@hackdevcode/dsh-llm-retry':
         specifier: workspace:*
         version: link:../../llm/llm-retry
+      '@hackdevcode/dsh-llm-usage-ledger':
+        specifier: workspace:*
+        version: link:../../llm/llm-usage-ledger
       '@hackdevcode/dsh-session':
         specifier: workspace:*
         version: link:../../core/session
@@ -10274,6 +10307,9 @@ importers:
       '@hackdevcode/dsh-ptc-runtime-node':
         specifier: workspace:*
         version: link:../../ptc-runtime/ptc-runtime-node
+      '@hackdevcode/dsh-risk-guard':
+        specifier: workspace:*
+        version: link:../../guard/risk-guard
       '@hackdevcode/dsh-sandbox':
         specifier: workspace:*
         version: link:../../sandbox/sandbox
@@ -12847,9 +12883,9 @@ importers:
       '@hackdevcode/dsh-text-to-speech':
         specifier: workspace:*
         version: link:../text-to-speech
-      '@hackdevcode/dsh-text-to-speech-deepseek':
+      '@hackdevcode/dsh-text-to-speech-kokoro':
         specifier: workspace:*
-        version: link:../text-to-speech-deepseek
+        version: link:../../media/text-to-speech-kokoro
     devDependencies:
       '@hackdevcode/cordis':
         specifier: workspace:~
@@ -13637,6 +13673,9 @@ importers:
       '@hackdevcode/schemastery':
         specifier: link:../../../vendor/schemastery
         version: link:../../../vendor/schemastery
+      '@xterm/headless':
+        specifier: 6.0.0
+        version: 6.0.0
     devDependencies:
       '@hackdevcode/cordis':
         specifier: workspace:~
@@ -13859,9 +13898,6 @@ importers:
       '@hackdevcode/dsh-experimental-speech-to-text-sensevoice':
         specifier: workspace:*
         version: link:../speech-to-text-sensevoice
-      '@hackdevcode/dsh-speech-to-text-deepseek':
-        specifier: workspace:*
-        version: link:../speech-to-text-deepseek
     devDependencies:
       '@hackdevcode/cordis':
         specifier: workspace:~
@@ -15003,6 +15039,9 @@ importers:
       '@hackdevcode/dsh-llm-usage-ledger':
         specifier: workspace:*
         version: link:../../llm/llm-usage-ledger
+      '@hackdevcode/dsh-permission-presets':
+        specifier: workspace:*
+        version: link:../../interaction/permission-presets
       '@hackdevcode/dsh-session':
         specifier: workspace:*
         version: link:../../core/session
@@ -15049,6 +15088,46 @@ importers:
       '@hackdevcode/dsh-goal':
         specifier: workspace:*
         version: link:../goal
+      '@hackdevcode/dsh-llm':
+        specifier: workspace:*
+        version: link:../../llm/llm
+      '@hackdevcode/dsh-session':
+        specifier: workspace:*
+        version: link:../../core/session
+      '@hackdevcode/dsh-session-projection':
+        specifier: workspace:*
+        version: link:../../session/session-projection
+      '@hackdevcode/dsh-system-prompt':
+        specifier: workspace:*
+        version: link:../../core/system-prompt
+      '@hackdevcode/dsh-tool-registry-native':
+        specifier: workspace:*
+        version: link:../../core/tool-registry-native
+      '@hackdevcode/dsh-tool-testkit':
+        specifier: workspace:*
+        version: link:../../test-support/tool-testkit
+      '@hackdevcode/dsh-tools':
+        specifier: workspace:*
+        version: link:../../core/tools
+
+  packages/guard/audit-log:
+    dependencies:
+      '@hackdevcode/dsh-home-paths':
+        specifier: workspace:*
+        version: link:../../util/home-paths
+      '@hackdevcode/schemastery':
+        specifier: link:../../../vendor/schemastery
+        version: link:../../../vendor/schemastery
+    devDependencies:
+      '@hackdevcode/cordis':
+        specifier: workspace:~
+        version: link:../../../vendor/cordis
+      '@hackdevcode/dsh-agent':
+        specifier: workspace:*
+        version: link:../../core/agent
+      '@hackdevcode/dsh-brand':
+        specifier: workspace:*
+        version: link:../../util/brand
       '@hackdevcode/dsh-llm':
         specifier: workspace:*
         version: link:../../llm/llm
@@ -16940,11 +17019,148 @@ importers:
         specifier: workspace:*
         version: link:../../core/tools
 
+  packages/media/media-cache:
+    dependencies:
+      '@hackdevcode/dsh-home-paths':
+        specifier: workspace:*
+        version: link:../../util/home-paths
+      '@hackdevcode/schemastery':
+        specifier: link:../../../vendor/schemastery
+        version: link:../../../vendor/schemastery
+    devDependencies:
+      '@hackdevcode/cordis':
+        specifier: workspace:~
+        version: link:../../../vendor/cordis
+      '@hackdevcode/dsh-attachment':
+        specifier: workspace:*
+        version: link:../../attachment/attachment
+      '@hackdevcode/dsh-attachment-local':
+        specifier: workspace:*
+        version: link:../../attachment/attachment-local
+      '@hackdevcode/dsh-brand':
+        specifier: workspace:*
+        version: link:../../util/brand
+      '@hackdevcode/dsh-fs-local':
+        specifier: workspace:*
+        version: link:../../fs/fs-local
+      '@hackdevcode/dsh-llm':
+        specifier: workspace:*
+        version: link:../../llm/llm
+      '@hackdevcode/dsh-llm-vision-bridge':
+        specifier: workspace:*
+        version: link:../../llm/llm-vision-bridge
+      '@hackdevcode/dsh-session-projection':
+        specifier: workspace:*
+        version: link:../../session/session-projection
+      '@hackdevcode/dsh-system-prompt':
+        specifier: workspace:*
+        version: link:../../core/system-prompt
+      '@hackdevcode/dsh-tool-audio':
+        specifier: workspace:*
+        version: link:../tool-audio
+      '@hackdevcode/dsh-tool-registry-native':
+        specifier: workspace:*
+        version: link:../../core/tool-registry-native
+      '@hackdevcode/dsh-tool-testkit':
+        specifier: workspace:*
+        version: link:../../test-support/tool-testkit
+      '@hackdevcode/dsh-tools':
+        specifier: workspace:*
+        version: link:../../core/tools
+      '@hackdevcode/dsh-working-directory':
+        specifier: workspace:*
+        version: link:../../session/working-directory
+
+  packages/media/text-to-speech-kokoro:
+    dependencies:
+      '@hackdevcode/dsh-brand':
+        specifier: workspace:*
+        version: link:../../util/brand
+      '@hackdevcode/dsh-home-paths':
+        specifier: workspace:*
+        version: link:../../util/home-paths
+      '@hackdevcode/schemastery':
+        specifier: link:../../../vendor/schemastery
+        version: link:../../../vendor/schemastery
+    devDependencies:
+      '@hackdevcode/cordis':
+        specifier: workspace:~
+        version: link:../../../vendor/cordis
+      '@hackdevcode/dsh-experimental-speech-to-text':
+        specifier: workspace:*
+        version: link:../../experimental/speech-to-text
+      '@hackdevcode/dsh-text-to-speech':
+        specifier: workspace:*
+        version: link:../../experimental/text-to-speech
+    optionalDependencies:
+      sherpa-onnx-node:
+        specifier: 1.13.8
+        version: 1.13.8
+
+  packages/media/tool-audio:
+    dependencies:
+      '@hackdevcode/dsh-home-paths':
+        specifier: workspace:*
+        version: link:../../util/home-paths
+      '@hackdevcode/schemastery':
+        specifier: link:../../../vendor/schemastery
+        version: link:../../../vendor/schemastery
+    devDependencies:
+      '@hackdevcode/cordis':
+        specifier: workspace:~
+        version: link:../../../vendor/cordis
+      '@hackdevcode/dsh-brand':
+        specifier: workspace:*
+        version: link:../../util/brand
+      '@hackdevcode/dsh-error':
+        specifier: workspace:*
+        version: link:../../util/error
+      '@hackdevcode/dsh-fs':
+        specifier: workspace:*
+        version: link:../../fs/fs
+      '@hackdevcode/dsh-fs-local':
+        specifier: workspace:*
+        version: link:../../fs/fs-local
+      '@hackdevcode/dsh-llm':
+        specifier: workspace:*
+        version: link:../../llm/llm
+      '@hackdevcode/dsh-session':
+        specifier: workspace:*
+        version: link:../../core/session
+      '@hackdevcode/dsh-session-projection':
+        specifier: workspace:*
+        version: link:../../session/session-projection
+      '@hackdevcode/dsh-system-prompt':
+        specifier: workspace:*
+        version: link:../../core/system-prompt
+      '@hackdevcode/dsh-tool-registry-native':
+        specifier: workspace:*
+        version: link:../../core/tool-registry-native
+      '@hackdevcode/dsh-tool-testkit':
+        specifier: workspace:*
+        version: link:../../test-support/tool-testkit
+      '@hackdevcode/dsh-tools':
+        specifier: workspace:*
+        version: link:../../core/tools
+      '@hackdevcode/dsh-working-directory':
+        specifier: workspace:*
+        version: link:../../session/working-directory
+    optionalDependencies:
+      sherpa-onnx-node:
+        specifier: 1.13.8
+        version: 1.13.8
+
   packages/media/tool-video:
     dependencies:
       '@hackdevcode/dsh-brand':
         specifier: workspace:*
         version: link:../../util/brand
+      '@hackdevcode/dsh-home-paths':
+        specifier: workspace:*
+        version: link:../../util/home-paths
+      '@hackdevcode/dsh-tool-audio':
+        specifier: workspace:*
+        version: link:../tool-audio
       '@hackdevcode/schemastery':
         specifier: link:../../../vendor/schemastery
         version: link:../../../vendor/schemastery
@@ -17009,6 +17225,142 @@ importers:
       '@hackdevcode/dsh-working-directory':
         specifier: workspace:*
         version: link:../../session/working-directory
+
+  packages/memory/feedback-miner:
+    dependencies:
+      '@hackdevcode/dsh-error':
+        specifier: workspace:*
+        version: link:../../util/error
+      '@hackdevcode/dsh-home-paths':
+        specifier: workspace:*
+        version: link:../../util/home-paths
+      '@hackdevcode/schemastery':
+        specifier: link:../../../vendor/schemastery
+        version: link:../../../vendor/schemastery
+    devDependencies:
+      '@hackdevcode/cordis':
+        specifier: workspace:~
+        version: link:../../../vendor/cordis
+      '@hackdevcode/dsh-agent':
+        specifier: workspace:*
+        version: link:../../core/agent
+      '@hackdevcode/dsh-brand':
+        specifier: workspace:*
+        version: link:../../util/brand
+      '@hackdevcode/dsh-llm':
+        specifier: workspace:*
+        version: link:../../llm/llm
+      '@hackdevcode/dsh-session':
+        specifier: workspace:*
+        version: link:../../core/session
+      '@hackdevcode/dsh-session-projection':
+        specifier: workspace:*
+        version: link:../../session/session-projection
+      '@hackdevcode/dsh-system-prompt':
+        specifier: workspace:*
+        version: link:../../core/system-prompt
+      '@hackdevcode/dsh-tool-registry-native':
+        specifier: workspace:*
+        version: link:../../core/tool-registry-native
+      '@hackdevcode/dsh-tools':
+        specifier: workspace:*
+        version: link:../../core/tools
+
+  packages/memory/memory-store:
+    dependencies:
+      '@hackdevcode/dsh-error':
+        specifier: workspace:*
+        version: link:../../util/error
+      '@hackdevcode/dsh-home-paths':
+        specifier: workspace:*
+        version: link:../../util/home-paths
+      '@hackdevcode/schemastery':
+        specifier: link:../../../vendor/schemastery
+        version: link:../../../vendor/schemastery
+    devDependencies:
+      '@hackdevcode/cordis':
+        specifier: workspace:~
+        version: link:../../../vendor/cordis
+      '@hackdevcode/dsh-agent':
+        specifier: workspace:*
+        version: link:../../core/agent
+      '@hackdevcode/dsh-brand':
+        specifier: workspace:*
+        version: link:../../util/brand
+      '@hackdevcode/dsh-llm':
+        specifier: workspace:*
+        version: link:../../llm/llm
+      '@hackdevcode/dsh-session':
+        specifier: workspace:*
+        version: link:../../core/session
+      '@hackdevcode/dsh-session-projection':
+        specifier: workspace:*
+        version: link:../../session/session-projection
+      '@hackdevcode/dsh-system-prompt':
+        specifier: workspace:*
+        version: link:../../core/system-prompt
+      '@hackdevcode/dsh-tool-registry-native':
+        specifier: workspace:*
+        version: link:../../core/tool-registry-native
+      '@hackdevcode/dsh-tools':
+        specifier: workspace:*
+        version: link:../../core/tools
+
+  packages/memory/self-improve:
+    dependencies:
+      '@hackdevcode/dsh-error':
+        specifier: workspace:*
+        version: link:../../util/error
+      '@hackdevcode/schemastery':
+        specifier: link:../../../vendor/schemastery
+        version: link:../../../vendor/schemastery
+    devDependencies:
+      '@hackdevcode/cordis':
+        specifier: workspace:~
+        version: link:../../../vendor/cordis
+
+  packages/memory/website-playbooks:
+    dependencies:
+      '@hackdevcode/schemastery':
+        specifier: link:../../../vendor/schemastery
+        version: link:../../../vendor/schemastery
+    devDependencies:
+      '@hackdevcode/cordis':
+        specifier: workspace:~
+        version: link:../../../vendor/cordis
+      '@hackdevcode/dsh-error':
+        specifier: workspace:*
+        version: link:../../util/error
+      '@hackdevcode/dsh-feedback-miner':
+        specifier: workspace:*
+        version: link:../feedback-miner
+      '@hackdevcode/dsh-memory-store':
+        specifier: workspace:*
+        version: link:../memory-store
+      '@hackdevcode/dsh-self-improve':
+        specifier: workspace:*
+        version: link:../self-improve
+      '@hackdevcode/dsh-session':
+        specifier: workspace:*
+        version: link:../../core/session
+      '@hackdevcode/dsh-session-projection':
+        specifier: workspace:*
+        version: link:../../session/session-projection
+      '@hackdevcode/dsh-system-prompt':
+        specifier: workspace:*
+        version: link:../../core/system-prompt
+      '@hackdevcode/dsh-tool-registry-native':
+        specifier: workspace:*
+        version: link:../../core/tool-registry-native
+      '@hackdevcode/dsh-tools':
+        specifier: workspace:*
+        version: link:../../core/tools
+      '@testing-library/react':
+        specifier: ^16.3.2
+        version: 16.3.3(@testing-library/dom@10.4.2)(@types/react-dom@19.3.0(@types/react@19.3.3))(@types/react@19.3.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+      react:
+        specifier: ^19.3.1
+        version: 19.3.1
 
   packages/plan/plan-mode:
     dependencies:
@@ -17297,6 +17649,28 @@ importers:
         specifier: workspace:*
         version: link:../../util/timeout
 
+  packages/remote/remote-approvals:
+    dependencies:
+      '@hackdevcode/dsh-error':
+        specifier: workspace:*
+        version: link:../../util/error
+      '@hackdevcode/dsh-home-paths':
+        specifier: workspace:*
+        version: link:../../util/home-paths
+      '@hackdevcode/dsh-user-approval':
+        specifier: workspace:*
+        version: link:../../interaction/user-approval
+      '@hackdevcode/schemastery':
+        specifier: link:../../../vendor/schemastery
+        version: link:../../../vendor/schemastery
+    devDependencies:
+      '@hackdevcode/cordis':
+        specifier: workspace:~
+        version: link:../../../vendor/cordis
+      '@hackdevcode/dsh-host-webserver':
+        specifier: workspace:*
+        version: link:../../host/webserver
+
   packages/sandbox/sandbox:
     dependencies:
       '@hackdevcode/dsh-util-values':
@@ -17508,9 +17882,15 @@ importers:
       '@hackdevcode/dsh-llm-replay':
         specifier: workspace:*
         version: link:../../test-support/llm-replay
+      '@hackdevcode/dsh-llm-usage-ledger':
+        specifier: workspace:*
+        version: link:../../llm/llm-usage-ledger
       '@hackdevcode/dsh-loader-smoke':
         specifier: workspace:*
         version: link:../../test-support/loader-smoke
+      '@hackdevcode/dsh-permission-presets':
+        specifier: workspace:*
+        version: link:../../interaction/permission-presets
       '@hackdevcode/dsh-power-manager':
         specifier: workspace:*
         version: link:../../host/power-manager

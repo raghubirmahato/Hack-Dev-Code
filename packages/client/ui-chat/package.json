@@ -85,6 +85,7 @@
     "@hackdevcode/dsh-compaction": "workspace:*",
     "@hackdevcode/dsh-llm": "workspace:*",
     "@hackdevcode/dsh-llm-retry": "workspace:*",
+    "@hackdevcode/dsh-llm-usage-ledger": "workspace:*",
     "@hackdevcode/dsh-session": "workspace:*",
     "@hackdevcode/dsh-session-stats": "workspace:*",
     "@hackdevcode/dsh-session-turn-outline": "workspace:*",
