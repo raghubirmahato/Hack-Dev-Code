@@ -264,3 +264,64 @@ describe('ApiSession creation', () => {
       .rejects.toThrow('failed to ensure project directory')
   })
 })
+
+describe('ApiSession idle Agent release', () => {
+  it('releases an idle resumed Session after the idle time, unless it has a turn, an active goal or a live subagent', async () => {
+    const { ctx, agents } = await harness()
+    const meta = header('idle-release')
+    const resumed = unpublishedAgent(ctx, meta)
+    const dispose = vi.fn(() => Promise.resolve())
+    vi.spyOn(ctx.agents, 'resume').mockResolvedValue({ agent: resumed, dispose })
+    const observed = {
+      source: 'prepared',
+      header: meta,
+      events: [],
+      cursor: -1,
+      projections: { asOfSeq: -1, values: {} },
+      retain: vi.fn(),
+      [Symbol.dispose]: vi.fn(),
+    } as unknown as SessionObservation
+    await expect(agents.resolveObservedAgent(observed)).resolves.toEqual({ agent: resumed })
+    let live: Agent[] = [resumed]
+    vi.spyOn(ctx.agents, 'get').mockImplementation(id => live.find(agent => agent.id === id))
+    vi.spyOn(ctx.agents, 'list').mockImplementation(() => live)
+    const later = Date.now() + 31 * 60_000
+
+    // Recently used: kept.
+    expect(await agents.releaseIdle(30 * 60_000, Date.now())).toEqual([])
+    // A turn is running: kept.
+    ;(resumed as { status: string }).status = 'running'
+    expect(await agents.releaseIdle(30 * 60_000, later)).toEqual([])
+    ;(resumed as { status: string }).status = 'idle'
+    // An active goal: kept.
+    const disposeGoals = ctx.provide('goals' as never, { get: () => ({ phase: 'active' }) } as never)
+    expect(await agents.releaseIdle(30 * 60_000, later)).toEqual([])
+    disposeGoals()
+    // A live subagent: kept.
+    const child = unpublishedAgent(ctx, { ...header('idle-release-child'), parentSession: meta.id })
+    live = [resumed, child]
+    expect(await agents.releaseIdle(30 * 60_000, later)).toEqual([])
+    live = [resumed]
+    expect(dispose).not.toHaveBeenCalled()
+
+    // The list owner republishes the entry; while disposal runs, it is a release, not a removal.
+    const republished: unknown[] = []
+    let releasingDuringDispose = false
+    dispose.mockImplementation(() => {
+      releasingDuringDispose = agents.isReleasing(meta.id)
+      return Promise.resolve()
+    })
+    // A long interval: the sweep below is driven by hand.
+    agents.startIdleRelease(60 * 60_000, {
+      before: () => ({ sessionId: meta.id }) as never,
+      after: (summary) => { republished.push(summary) },
+    })
+    expect(await agents.releaseIdle(30 * 60_000, later)).toEqual([meta.id])
+    expect(dispose).toHaveBeenCalledOnce()
+    expect(releasingDuringDispose).toBe(true)
+    expect(agents.isReleasing(meta.id)).toBe(false)
+    expect(republished).toEqual([{ sessionId: meta.id }])
+    // Released once: a later sweep has nothing left to release.
+    expect(await agents.releaseIdle(30 * 60_000, later)).toEqual([])
+  })
+})

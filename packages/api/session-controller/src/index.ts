@@ -84,10 +84,15 @@ export interface Config {
   readonly nativeOpen?: boolean
   /** Positive integral milliseconds of list work before yielding between complete rows. */
   readonly listWorkSliceMs?: number
+  /**
+   * Minutes a Session may sit idle, with no turn, goal or live subagent, before its Agent is released from memory;
+   * it resumes on its next use. `0` keeps every opened Session loaded. Defaults to `30`.
+   */
+  readonly releaseIdleSessionsAfterMinutes?: number
 }
 
 /** Deployment policy after schema defaults have been applied. */
-type ResolvedConfig = Config & { readonly listWorkSliceMs: number }
+type ResolvedConfig = Config & { readonly listWorkSliceMs: number; readonly releaseIdleSessionsAfterMinutes: number }
 
 /** Host integrations replaceable by direct unit tests. */
 export interface SessionControllerInternals {
@@ -124,6 +129,7 @@ export class SessionController extends TypertRemoteService {
   static Config: z<Config, ResolvedConfig> = z.object({
     nativeOpen: z.boolean(),
     listWorkSliceMs: z.natural().min(1).default(16),
+    releaseIdleSessionsAfterMinutes: z.natural().default(30),
   })
 
   private historyController!: HistoryController
@@ -140,6 +146,7 @@ export class SessionController extends TypertRemoteService {
   private readonly revealPath: (path: string, signal: AbortSignal) => Promise<void>
   private readonly canOpenPath: () => boolean
   private readonly listWorkSliceMs: number
+  private readonly releaseIdleSessionsAfterMinutes: number
   private readonly promotions = new Set<Promise<void>>()
 
   /**
@@ -149,7 +156,9 @@ export class SessionController extends TypertRemoteService {
    */
   constructor(ctx: Context, config: Config, internals: SessionControllerInternals = {}) {
     super(ctx, 'sessionController', { namespace: 'session' })
-    this.listWorkSliceMs = SessionController.Config(config).listWorkSliceMs
+    const resolved = SessionController.Config(config)
+    this.listWorkSliceMs = resolved.listWorkSliceMs
+    this.releaseIdleSessionsAfterMinutes = resolved.releaseIdleSessionsAfterMinutes
     this.fileApplications = internals.fileApplications ?? nativeFileApplications
     this.openFileApplication = internals.openFileApplication ?? openNativeFileApplication
     this.openPath = internals.openPath ?? openNativeAssociatedPath
@@ -163,6 +172,11 @@ export class SessionController extends TypertRemoteService {
     ctx.typert.resources.register('session', { resolve: resolveSessionResource })
     this.agents = new ApiSessionAgentController(ctx)
     this.agents.initialize()
+    // A released Session stays listed: its entry is republished as a stored Session instead of being removed.
+    this.agents.startIdleRelease(this.releaseIdleSessionsAfterMinutes * 60_000, {
+      before: session => this.listState.summaryFor(session),
+      after: (summary) => { ctx.emit('api-session/added', { ...summary, agentAvailable: false, running: false }) },
+    })
     this.commands = new SessionCommandController(ctx, this.agents, process.cwd())
     ctx.effect(() => ctx.fileUploads.registerAgentResolver(async (sessionId) => {
       const result = await this.agents.resolveAgent(sessionId)
@@ -197,6 +211,8 @@ export class SessionController extends TypertRemoteService {
       ctx.emit('api-session/added', this.listState.summaryFor(session))
     })
     ctx.on('session/disposed', (session) => {
+      // Releasing an idle Session frees its memory; it is not a deletion.
+      if (this.agents.isReleasing(session.id)) return
       ctx.emit('api-session/removed', session.id)
     })
     const publishAgentAvailability = ({ agent }: { agent: Agent }): undefined => {

@@ -41,6 +41,7 @@
     "@hackdevcode/dsh-agent": "workspace:*",
     "@hackdevcode/dsh-agent-default-model": "workspace:*",
     "@hackdevcode/dsh-agent-instructions": "workspace:*",
+    "@hackdevcode/dsh-frontier-method": "workspace:*",
     "@hackdevcode/dsh-agent-loop": "workspace:*",
     "@hackdevcode/dsh-agent-preset-registry": "workspace:*",
     "@hackdevcode/dsh-agent-team": "workspace:*",

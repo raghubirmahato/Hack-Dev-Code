@@ -47,14 +47,14 @@ export async function waitForKey(ms: number, signal?: AbortSignal): Promise<void
 
 /**
  * Split one stored credential into its individual keys.
- * Keys are separated by commas or semicolons; a space or line break inside one key is left for key
- * validation to refuse. Blanks and duplicates are dropped.
+ * Keys are separated by commas, semicolons, spaces or line breaks, so a list pasted one key per line works; no API key
+ * contains whitespace. Blanks and duplicates are dropped.
  * @param raw - the credential exactly as stored.
  * @returns the distinct non-empty keys in stored order.
  */
 export function splitApiKeys(raw: string): string[] {
   const seen = new Set<string>()
-  for (const part of raw.split(/[,;]+/)) {
+  for (const part of raw.split(/[,;\s]+/u)) {
     const key = part.trim()
     if (key.length > 0) seen.add(key)
   }

@@ -4,7 +4,7 @@ import type {} from '@hackdevcode/dsh-fs'
 import { randomUUID } from 'node:crypto'
 import { mkdir } from 'node:fs/promises'
 import type { Context } from '@hackdevcode/cordis'
-import type { Agent, AgentOptions, AgentSetup } from '@hackdevcode/dsh-agent'
+import type { Agent, AgentHandle, AgentOptions, AgentSetup } from '@hackdevcode/dsh-agent'
 import type {} from '@hackdevcode/dsh-agent-default-model'
 import { installModelSelection } from '@hackdevcode/dsh-agent'
 import type {} from '@hackdevcode/dsh-agent-preset-registry'
@@ -13,6 +13,7 @@ import type { Session, SessionId } from '@hackdevcode/dsh-session'
 import { SessionQueryError, type SessionObservation } from '@hackdevcode/dsh-session-query'
 import { RemoteError, remoteErrorOf } from '@hackdevcode/dsh-typert-protocol'
 import type {} from '@hackdevcode/dsh-typert-registry'
+import type { SessionSummary } from './types.ts'
 
 /** Cold Session identity absent from persistence. */
 export class ApiSessionNotFound extends Error {}
@@ -113,14 +114,118 @@ export function apiSessionSubagentOwnershipError(sessionId: SessionId): ApiSessi
   )
 }
 
+/** The part of the optional goal service the idle release reads, without depending on the goal package. */
+interface GoalReader {
+  get(agent: Agent): { readonly phase: string } | undefined
+}
+
+/**
+ * What the owner of the Session list does around an idle release: take the Session's list entry before it goes, and
+ * publish it again as a stored Session afterwards, so a released Session stays listed instead of looking deleted.
+ */
+export interface IdleReleaseHooks {
+  /** Capture what to republish while the Session is still attached. */
+  readonly before?: (session: Session) => SessionSummary
+  /** Republish the captured entry once the Agent is released. */
+  readonly after?: (summary: SessionSummary) => void
+}
+
+/** One Agent this controller created or resumed, kept with the handle that can release it. */
+interface OwnedAgent {
+  readonly handle: AgentHandle
+  /** Epoch milliseconds of the Session's latest committed event. */
+  lastActive: number
+}
+
 /** Owns every operation that may create, resume, or configure a Web Agent. */
 export class ApiSessionAgentController {
   private readonly resumes = new Map<SessionId, Promise<Agent>>()
   private readonly claims = new Map<SessionId, Promise<void>>()
   private readonly imageAdmissionChains = new WeakMap<Agent, Promise<void>>()
+  private readonly owned = new Map<SessionId, OwnedAgent>()
+  private readonly releasing = new Set<SessionId>()
+  private releaseHooks: IdleReleaseHooks = {}
 
   /** @param ctx - Host context carrying Agent, model, persistence, and Typert services. */
   constructor(private readonly ctx: Context) {}
+
+  /**
+   * Release the Agents of Sessions nobody has used for `idleMs`, so a Host that has opened many long Sessions does
+   * not keep every one of them, and its whole event log, in memory. A released Session resumes on its next use; its
+   * viewers keep their event subscriptions, which follow the Session identity.
+   * @param idleMs - milliseconds without a committed event before an idle Agent is released; 0 turns release off.
+   * @param hooks - how the Session list keeps a released Session listed.
+   */
+  startIdleRelease(idleMs: number, hooks: IdleReleaseHooks = {}): void {
+    if (idleMs <= 0) return
+    this.releaseHooks = hooks
+    const ctx = this.ctx
+    ctx.on('session/event', (session) => {
+      const entry = this.owned.get(session.id)
+      if (entry !== undefined) entry.lastActive = Date.now()
+    })
+    ctx.effect(() => {
+      const timer = setInterval(() => {
+        void this.releaseIdle(idleMs).catch((error: unknown) => {
+          ctx.logger.warn('session-controller: idle Agent release failed: %s', error)
+        })
+      }, Math.min(idleMs, 60_000))
+      timer.unref()
+      return () => { clearInterval(timer) }
+    }, 'session-controller: release idle Agents')
+  }
+
+  /**
+   * Release every owned Agent that has been idle for `idleMs`, unless it still has work: a turn running, an active
+   * goal, a live subagent, or a resume or claim in progress.
+   * @param idleMs - minimum time since the Session's latest event.
+   * @param now - current epoch milliseconds; a test seam.
+   * @returns the released Session identities.
+   */
+  async releaseIdle(idleMs: number, now: number = Date.now()): Promise<SessionId[]> {
+    const released: SessionId[] = []
+    const goals = (this.ctx as unknown as { get(name: string): unknown }).get('goals') as GoalReader | undefined
+    for (const [id, entry] of [...this.owned]) {
+      const agent = entry.handle.agent
+      if (this.ctx.agents.get(id) !== agent) {
+        this.owned.delete(id)
+        continue
+      }
+      if (now - entry.lastActive < idleMs || agent.status !== 'idle') continue
+      if (this.resumes.has(id) || this.claims.has(id)) continue
+      if (goals?.get(agent)?.phase === 'active') continue
+      if (this.ctx.agents.list().some(other => other.session.header.parentSession === id)) continue
+      this.owned.delete(id)
+      const before = this.releaseHooks.before?.(agent.session)
+      this.releasing.add(id)
+      try {
+        await entry.handle.dispose()
+        released.push(id)
+      } catch (error: unknown) {
+        this.ctx.logger.warn('session-controller: releasing idle Session %s failed: %s', id, error)
+      } finally {
+        this.releasing.delete(id)
+      }
+      if (before !== undefined) this.releaseHooks.after?.(before)
+    }
+    if (released.length > 0) this.ctx.logger.info('session-controller: released %d idle Session(s)', released.length)
+    return released
+  }
+
+  /**
+   * Whether a Session is being released because it sat idle, rather than removed: its disposal is not a deletion.
+   * @param sessionId - the Session being disposed.
+   * @returns true while this controller releases it.
+   */
+  isReleasing(sessionId: SessionId): boolean {
+    return this.releasing.has(sessionId)
+  }
+
+  /** Keep the handle of an Agent this controller created or resumed, and return its Agent. */
+  private own(handle: AgentHandle): Agent {
+    this.owned.set(handle.agent.id, { handle, lastActive: Date.now() })
+    return handle.agent
+  }
 
   /**
    * Configure Session and Agent lookups for Typert.
@@ -312,11 +417,11 @@ export class ApiSessionAgentController {
     if (published !== undefined && hasApiSessionSubagentOwner(published)) {
       throw new ApiSessionSubagentOwnership(sessionId)
     }
-    return (await this.ctx.agents.resume({
+    return this.own(await this.ctx.agents.resume({
       resumeSessionId: sessionId,
       agentOptions: this.agentOptions(),
       setup: composition.setup,
-    })).agent
+    }))
   }
 
   private async inOrder<Value>(sessionId: SessionId, operation: () => Promise<Value>): Promise<Value> {
@@ -366,11 +471,11 @@ export class ApiSessionAgentController {
     if (!reusable) return this.createMinted(request.cwd, composition)
     this.assertPresetApplicable(sessionId, request.agentPreset)
     try {
-      return (await this.ctx.agents.resume({
+      return this.own(await this.ctx.agents.resume({
         resumeSessionId: sessionId,
         agentOptions: this.agentOptions(),
         setup: this.reuseSetup(composition),
-      })).agent
+      }))
     } catch (error: unknown) {
       if (error instanceof ApiSessionStartedSinceObserved) return this.createMinted(request.cwd, composition)
       if (!(error instanceof Error) || error.name !== 'SessionAlreadyOwnedError') throw error
@@ -441,7 +546,7 @@ export class ApiSessionAgentController {
     } catch (error: unknown) {
       throw new Error(`failed to ensure project directory "${cwd}": ${String(error)}`, { cause: error })
     }
-    return (await this.ctx.agents.create({
+    return this.own(await this.ctx.agents.create({
       sessionId,
       agentOptions: this.agentOptions(),
       meta: {
@@ -449,7 +554,7 @@ export class ApiSessionAgentController {
         ...(composition.agentPreset === undefined ? {} : { agentPreset: composition.agentPreset }),
       },
       setup: composition.setup,
-    })).agent
+    }))
   }
 
   /** The canonical spelling of a project directory, which new headers record; see SessionHeader.cwd. */

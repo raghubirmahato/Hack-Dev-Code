@@ -94,6 +94,9 @@ Keep these on every port. Each group lists the commits to read when a port confl
 | Unattended-safe | The `unattended-safe` preset and `dsh-risk-guard` in the base bundle; `risk-guard` consults `auto-review` (`riskAutoReviewer`) failing closed when mounted. | `7a37e63d53` |
 | Daemon | `hackdev daemon` installs the Web Host as a per-user logon task or `systemd --user` unit and passes `--unattended-preset unattended-safe` so schedule-started and boot-resumed Sessions use `unattended-safe` while interactive Sessions keep their default. | `56bef7125f` |
 | Gates | `verify-empty-catch` no longer requires the removed `website/` folder. | `7eafed6203` |
+| Long sessions | `session-controller` keeps the handles of the Agents it opens and releases idle ones (`releaseIdleSessionsAfterMinutes`); `compaction-basic` adds `maxThresholdTokens` and falls back to the destination model when a model-switch summary cannot reach the model that last answered. | this change |
+| Frontier method | New `dsh-frontier-method` row in the base bundle: a fixed prompt section for unprecedented tasks; the standard and headless personas no longer end on "if something truly cannot be done". | this change |
+| Key rotation | `splitApiKeys` also splits on whitespace and line breaks. | this change |
 | Tests | Longer timeouts for git-heavy and process-spawning tests on slower Linux machines, and fixes for Windows-only failures. | `296e076211`, `ef9f038859`, `032b16524f` |
 
 Not ported from upstream on purpose: Chinese-service integrations, such as China-only account and search adapters.

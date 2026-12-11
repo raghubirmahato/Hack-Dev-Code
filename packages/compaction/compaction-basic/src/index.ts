@@ -127,6 +127,7 @@ function conversationTarget(
 }
 
 const thresholdRatioSchema = z.number()
+const maxThresholdTokensSchema = z.number().step(1).min(1)
 const headroomTokensSchema = z.number().step(1).min(0)
 const retainRatioSchema = z.number()
 const retainTokensSchema = z.number().step(1).min(0)
@@ -140,6 +141,7 @@ const modelPolicy: z<ModelCompactPolicyConfig> = z.object({
   provider: z.string().required(),
   model: z.string().required(),
   thresholdRatio: thresholdRatioSchema,
+  maxThresholdTokens: maxThresholdTokensSchema,
   headroomTokens: headroomTokensSchema,
   retainRatio: retainRatioSchema,
   retainTokens: retainTokensSchema,
@@ -163,6 +165,7 @@ export class BasicCompactionEngine extends CompactionEngine {
 
   static Config: z<BasicCompactionConfig> = z.object({
     thresholdRatio: thresholdRatioSchema,
+    maxThresholdTokens: maxThresholdTokensSchema,
     headroomTokens: headroomTokensSchema,
     retainRatio: retainRatioSchema,
     retainTokens: retainTokensSchema,
@@ -181,6 +184,8 @@ export class BasicCompactionEngine extends CompactionEngine {
   private readonly warnedPressureConfigTargets = new Set<string>()
   private readonly overflowRetries = new WeakMap<Agent, number>()
   private readonly overflowAgents = new WeakMap<Session, Agent>()
+  /** The route a Session is switching to while the switch compacts its history. */
+  private readonly switchDestinations = new WeakMap<Session, SummaryRoute>()
   /** Registered at construction; `summarize()` awaits it, so no read precedes readiness. */
   private readonly answeredRoute: Promise<ProjectionHandle<AnsweredRoute>>
 
@@ -222,6 +227,10 @@ export class BasicCompactionEngine extends CompactionEngine {
         // The step's route is fixed here, and the claimed input is still
         // recoverable: a failure returns it to the queue instead of losing it
         // behind `step/start`. The previous route summarizes the history.
+        // While the switch compacts, the destination is the summary's fallback: the durable route is still the
+        // previous one, which may be the very route that can no longer answer (a removed provider, a spent quota).
+        const destination = completeRoute(switched.config)
+        if (destination !== undefined) this.switchDestinations.set(agent.session, destination)
         try {
           const result = await this.compactPressure(agent, switched, signal, true)
           if (result !== null) logResult(result, 'model switch')
@@ -234,6 +243,8 @@ export class BasicCompactionEngine extends CompactionEngine {
             'MODEL_SWITCH_COMPACTION_FAILED',
             { cause: error },
           )
+        } finally {
+          this.switchDestinations.delete(agent.session)
         }
         return next()
       }
@@ -334,16 +345,24 @@ export class BasicCompactionEngine extends CompactionEngine {
       return await summarizeWithLlm(this.ctx, config, input, agent, target, signal)
     } catch (error) {
       // The route that answered last may no longer serve requests (a revoked key, an exhausted quota, a removed
-      // model) or may be unable to hold the summary request. The route the conversation uses now is the person's
-      // current choice, so the summary falls back to it once instead of leaving the history uncompacted.
-      const fallback = routedTarget(agent.session) ?? completeRoute(agent.options)
+      // model) or may be unable to hold the summary request. The route the conversation uses now, or the one it is
+      // switching to, is the person's current choice, so the summary falls back to it once instead of leaving the
+      // history uncompacted and the switch refused.
+      const fallback = this.switchDestinations.get(agent.session) ?? routedTarget(agent.session) ?? completeRoute(agent.options)
       if (signal?.aborted === true || config.summarizationProvider.length > 0 || fallback === undefined
         || target === undefined || sameRoute(fallback, target) || !routeUnavailable(error)) throw error
       this.ctx.logger.warn(
         'compaction-basic: summarizing on %s/%s failed (%s); summarizing on the current route %s/%s instead',
         target.provider, target.model, error instanceof Error ? error.message : String(error), fallback.provider, fallback.model,
       )
-      return summarizeWithLlm(this.ctx, resolveTargetPolicy(this.config, fallback), input, agent, fallback, signal)
+      try {
+        return await summarizeWithLlm(this.ctx, resolveTargetPolicy(this.config, fallback), input, agent, fallback, signal)
+      } catch (fallbackError: unknown) {
+        // Both routes failed; the first reason is usually the one to fix, so it leads.
+        const first = error instanceof Error ? error.message : String(error)
+        const second = fallbackError instanceof Error ? fallbackError.message : String(fallbackError)
+        throw new Error(`${first}; summarizing on ${fallback.provider}/${fallback.model} also failed: ${second}`, { cause: error })
+      }
     }
   }
 

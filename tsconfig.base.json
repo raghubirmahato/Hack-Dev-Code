@@ -578,6 +578,7 @@
       "@hackdevcode/dsh-feedback-miner": ["./packages/memory/feedback-miner/src"],
       "@hackdevcode/dsh-file-reference": ["./packages/context/file-reference/src"],
       "@hackdevcode/dsh-file-reference-local": ["./packages/context/file-reference-local/src"],
+      "@hackdevcode/dsh-frontier-method": ["./packages/preset/frontier-method/src"],
       "@hackdevcode/dsh-fs": ["./packages/fs/fs/src"],
       "@hackdevcode/dsh-fs-local": ["./packages/fs/fs-local/src"],
       "@hackdevcode/dsh-fs-observation-policy": ["./packages/fs/fs-observation-policy/src"],

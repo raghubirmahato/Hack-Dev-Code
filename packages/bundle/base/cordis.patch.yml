@@ -309,13 +309,14 @@
           danger-full-access:
             sandbox: danger-full-access
             approval: never
-          # For runs nobody watches: the workspace sandbox, plus the risk guard,
-          # which refuses destructive and credential-reading calls, asks with a
-          # time limit for risky ones, and checkpoints before destructive ones.
+          # For runs nobody watches: full read and write access like Full access,
+          # guarded by the risk guard, which refuses destructive and credential-reading
+          # calls, asks with a time limit for risky ones (or lets auto-review decide),
+          # and checkpoints before destructive ones.
           unattended-safe:
-            sandbox: workspace-write
+            sandbox: danger-full-access
             approval: ask
-            description: Workspace writes only; destructive and credential-reading calls are refused, risky ones wait for approval for up to 10 minutes.
+            description: Full read and write access; destructive and credential-reading calls are refused, risky ones wait for approval for up to 10 minutes.
         # Full autonomy by default: no sandbox and no approval prompts. Change this to
         # workspace-write or read-only, or pick another mode in the composer, to add limits back.
         defaultPreset: danger-full-access
@@ -369,6 +370,10 @@
       name: '@hackdevcode/dsh-agent-instructions'
       config:
         maxBytes: 65536
+
+    # How every agent approaches a task nobody has solved before: research and prototypes, not "impossible".
+    - id: frontier-method
+      name: '@hackdevcode/dsh-frontier-method'
 
     - id: skill
       name: '@hackdevcode/dsh-skill'

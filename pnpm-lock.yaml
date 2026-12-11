@@ -2737,6 +2737,9 @@ importers:
       '@hackdevcode/dsh-feedback-miner':
         specifier: workspace:*
         version: link:../../memory/feedback-miner
+      '@hackdevcode/dsh-frontier-method':
+        specifier: workspace:*
+        version: link:../../preset/frontier-method
       '@hackdevcode/dsh-fs-local':
         specifier: workspace:*
         version: link:../../fs/fs-local
@@ -17553,6 +17556,25 @@ importers:
       '@hackdevcode/dsh-working-directory':
         specifier: workspace:*
         version: link:../../session/working-directory
+
+  packages/preset/frontier-method:
+    dependencies:
+      '@hackdevcode/schemastery':
+        specifier: link:../../../vendor/schemastery
+        version: link:../../../vendor/schemastery
+    devDependencies:
+      '@hackdevcode/cordis':
+        specifier: workspace:~
+        version: link:../../../vendor/cordis
+      '@hackdevcode/dsh-scope':
+        specifier: workspace:*
+        version: link:../../core/scope
+      '@hackdevcode/dsh-session-projection':
+        specifier: workspace:*
+        version: link:../../session/session-projection
+      '@hackdevcode/dsh-system-prompt':
+        specifier: workspace:*
+        version: link:../../core/system-prompt
 
   packages/preset/persona:
     dependencies:

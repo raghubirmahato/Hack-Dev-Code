@@ -163,6 +163,17 @@ The open items were built by the Antigravity agent from [antigravity-tasks.md](a
 | 8.3 self-improvement limits | Partly done | Protected paths are refused by the runner's own check, not yet by the OS sandbox the plan asks for. |
 | 8.4 website playbooks | Done | Off by default; built on 8.1 to 8.3. |
 
+### Long sessions, unprecedented tasks and permissions (2026-12-11)
+
+Measured on a copy of a real 430-turn Session (26,239 events, 107 MB of log): opening it renders the newest 120 items (about 4,800 DOM nodes, 0.6 s of main-thread work), scrolling back stays smooth, and the Host is idle during a turn. What grew with time was elsewhere:
+
+- **Every opened Session stayed in memory.** One long Session held about 430 MB in the Host, and nothing released it until the Host stopped. The session controller now keeps the handle of every Agent it opens and releases one after 30 idle minutes (`releaseIdleSessionsAfterMinutes`) when it has no running turn, active goal or live subagent; it resumes on next use.
+- **Requests grew to the window.** Compaction ran at 80% of the window, so on a 1M-token model a request could carry ~800K tokens. `maxThresholdTokens` (default 262,144) caps the threshold and shrinks the retained tail with it.
+- **A model switch could fail outright.** Switching models in a long Session summarized on the model that last answered; when that provider was gone, the turn failed with `MODEL_SWITCH_COMPACTION_FAILED`. The summary now falls back to the model being switched to.
+- **Unprecedented tasks.** `dsh-frontier-method` adds a fixed system-prompt section for every agent: reduce the task to first principles, research, prototype, iterate, never stop at "not possible", name a hard limit exactly and keep working on the closest achievable design, and report only verified results.
+- **Permissions.** Interactive Sessions and their subagents already run with full access and no approval prompts. `unattended-safe` now also gives full read and write; the risk guard is its only limit.
+- **Key rotation.** Several keys in one credential may now be separated by line breaks or spaces as well as commas.
+
 Still needing the owner: 5.0 (a code-signing certificate), 1.12 (the keychain decision), 7.7 (a Mac), and live runs of 3.5, 3.6 and the 5.2 overnight sleep test.
 
 ## Deferred

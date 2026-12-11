@@ -16,6 +16,12 @@ import type { LlmCallConfig } from '@hackdevcode/dsh-llm'
 export interface CompactionPolicyConfig {
   /** Window fraction for pressure; capped at context window minus reserved output and `headroomTokens`. Defaults to `0.8`. */
   thresholdRatio?: number
+  /**
+   * Ceiling on the pressure threshold in tokens, whatever the window. A long session on a 1M-token model would
+   * otherwise send up to ~800K tokens with every request before compacting, which makes each step slow. Positive
+   * integer; defaults to `262144`. The retained tail shrinks in proportion when the ceiling applies.
+   */
+  maxThresholdTokens?: number
   /** Additional pressure headroom beyond the routed output reservation. Non-negative integer; defaults to `65536`. */
   headroomTokens?: number
   /** Recent context retained as a fraction of context window minus reserved output tokens. Defaults to `0.16`. */
@@ -58,6 +64,7 @@ export type ResolvedRetention =
 /** Validated policy fields shared before and after exact-target matching. */
 interface ResolvedPolicyFields {
   readonly thresholdRatio: number
+  readonly maxThresholdTokens: number
   readonly headroomTokens: number
   readonly summarizationProvider: string
   readonly summarizationModel: string

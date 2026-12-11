@@ -18,9 +18,10 @@ describe('splitApiKeys', () => {
     expect(splitApiKeys(' a,b;c ,, a, d ')).toEqual(['a', 'b', 'c', 'd'])
   })
 
-  it('leaves a space inside one key for key validation to refuse', () => {
-    expect(splitApiKeys('has space')).toEqual(['has space'])
-    expect(splitApiKeys('bad\nkey')).toEqual(['bad\nkey'])
+  it('splits a list pasted one key per line or separated by spaces', () => {
+    expect(splitApiKeys('sk-one\nsk-two\r\nsk-three')).toEqual(['sk-one', 'sk-two', 'sk-three'])
+    expect(splitApiKeys('sk-one sk-two\tsk-one')).toEqual(['sk-one', 'sk-two'])
+    expect(splitApiKeys('  \n ')).toEqual([])
   })
 })
 

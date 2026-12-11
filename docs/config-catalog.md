@@ -293,6 +293,11 @@ export interface Config {
   readonly nativeOpen?: boolean
   /** Positive integral milliseconds of list work before yielding between complete rows. */
   readonly listWorkSliceMs?: number
+  /**
+   * Minutes a Session may sit idle, with no turn, goal or live subagent, before its Agent is released from memory;
+   * it resumes on its next use. `0` keeps every opened Session loaded. Defaults to `30`.
+   */
+  readonly releaseIdleSessionsAfterMinutes?: number
 }
 ```
 <!-- END GENERATED config-catalog:@hackdevcode/dsh-api-session-controller -->
@@ -1054,7 +1059,7 @@ export interface Config {
 ## `@hackdevcode/dsh-compaction-basic`
 
 - `inject`: `llm` · `tokenMeter` · `sessions` · `sessionProjections`
-- `source`: [`packages/compaction/compaction-basic/src/types.ts:46`](../packages/compaction/compaction-basic/src/types.ts)
+- `source`: [`packages/compaction/compaction-basic/src/types.ts:52`](../packages/compaction/compaction-basic/src/types.ts)
 
 ```ts config-catalog
 /** Basic compaction configuration with an optional exact-target policy table. */
@@ -1069,6 +1074,12 @@ export interface BasicCompactionConfig extends CompactionPolicyConfig {
 export interface CompactionPolicyConfig {
   /** Window fraction for pressure; capped at context window minus reserved output and `headroomTokens`. Defaults to `0.8`. */
   thresholdRatio?: number
+  /**
+   * Ceiling on the pressure threshold in tokens, whatever the window. A long session on a 1M-token model would
+   * otherwise send up to ~800K tokens with every request before compacting, which makes each step slow. Positive
+   * integer; defaults to `262144`. The retained tail shrinks in proportion when the ceiling applies.
+   */
+  maxThresholdTokens?: number
   /** Additional pressure headroom beyond the routed output reservation. Non-negative integer; defaults to `65536`. */
   headroomTokens?: number
   /** Recent context retained as a fraction of context window minus reserved output tokens. Defaults to `0.16`. */
@@ -2189,6 +2200,23 @@ export interface Config {
 }
 ```
 <!-- END GENERATED config-catalog:@hackdevcode/dsh-frame-forwarding -->
+
+<!-- BEGIN GENERATED config-catalog:@hackdevcode/dsh-frontier-method -->
+<a id="hackdevcodedsh-frontier-method"></a>
+
+## `@hackdevcode/dsh-frontier-method`
+
+- `inject`: `systemPrompt`
+- `source`: [`packages/preset/frontier-method/src/index.ts:22`](../packages/preset/frontier-method/src/index.ts)
+
+```ts config-catalog
+/** Plugin config. */
+export interface Config {
+  /** Replace the built-in method text; empty keeps the built-in text. */
+  text?: string
+}
+```
+<!-- END GENERATED config-catalog:@hackdevcode/dsh-frontier-method -->
 
 <!-- BEGIN GENERATED config-catalog:@hackdevcode/dsh-fs-local -->
 <a id="hackdevcodedsh-fs-local"></a>

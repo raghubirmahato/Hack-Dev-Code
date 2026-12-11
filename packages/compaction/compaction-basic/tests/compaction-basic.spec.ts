@@ -317,6 +317,7 @@ describe('compact configuration and defaults', () => {
 
     expect(resolved).toEqual({
       thresholdRatio: 0.8,
+      maxThresholdTokens: 262_144,
       headroomTokens: 65_536,
       retainRatio: 0.16,
       summarizationProvider: '',
@@ -439,7 +440,8 @@ describe('compact configuration and defaults', () => {
     [1_000_000, 134_464, 800_000, 138_485],
     [1_000_000, 256_000, 678_464, 119_040],
   ])('reserves 64K headroom in window %i with output cap %i', (window, output, threshold, retained) => {
-    const policy = resolveTargetPolicy(resolveConfig({}), { provider: MODEL, model: MODEL })
+    // Without the threshold ceiling, so the window fraction and the headroom decide alone.
+    const policy = resolveTargetPolicy(resolveConfig({ maxThresholdTokens: window }), { provider: MODEL, model: MODEL })
 
     expect(resolveCompactSpec(policy, window, output)).toMatchObject({
       contextWindow: window,
@@ -448,6 +450,20 @@ describe('compact configuration and defaults', () => {
     })
   })
 
+  it('caps the threshold of a very large window and shrinks the retained tail with it', () => {
+    const policy = resolveTargetPolicy(resolveConfig({}), { provider: MODEL, model: MODEL })
+    const spec = resolveCompactSpec(policy, 1_000_000, 0)
+    expect(spec.thresholdTokens).toBe(262_144)
+    // The tail keeps its 0.16 / 0.8 share of the threshold.
+    expect(spec.retainTokens).toBe(52_428)
+    // A small window is limited by its headroom, not the ceiling.
+    expect(resolveCompactSpec(policy, 128_000, 0).thresholdTokens).toBe(96_000)
+    const perModel = resolveTargetPolicy(resolveConfig({
+      modelPolicies: [{ provider: MODEL, model: MODEL, maxThresholdTokens: 500_000 }],
+    }), { provider: MODEL, model: MODEL })
+    expect(resolveCompactSpec(perModel, 1_000_000, 0).thresholdTokens).toBe(500_000)
+    expect(() => resolveConfig({ maxThresholdTokens: 0 })).toThrow(/maxThresholdTokens/)
+  })
   it.each([500, 501])('rejects headroom %i that exhausts the remaining capacity', (headroomTokens) => {
     const policy = resolveTargetPolicy(resolveConfig({ headroomTokens }), { provider: MODEL, model: MODEL })
     expect(() => resolveCompactSpec(policy, 1_000, 500))
@@ -2081,9 +2097,33 @@ describe('model-switch pressure', () => {
     await expect(switching).rejects.toThrow('summary credentials expired')
     expect(session.requestHeader()).toEqual(previous)
     expect(session.surface.nodes).toEqual(nodes)
-    expect(session.snapshotEvents().at(-1)).toMatchObject({
-      type: 'compaction/end', data: { error: 'summary credentials expired' },
+    // The destination is tried as the fallback; its failure is reported after the first reason.
+    const end = session.snapshotEvents().at(-1)
+    expect(end?.type).toBe('compaction/end')
+    expect(String((end?.data as { readonly error?: unknown } | undefined)?.error))
+      .toMatch(/^summary credentials expired; summarizing on small\/small also failed/u)
+  })
+
+  it('summarizes on the destination when the model that last answered can no longer be reached', async () => {
+    const { ctx } = harness({}, {
+      kind: 'error', failure: { code: 'NO_ADAPTER', message: 'no adapter registered for provider "gone"' },
     })
+    class SummarizingContextAdapter extends ContextAdapter {
+      calls = 0
+      override async * stream(): AsyncIterable<StreamChunk> {
+        this.calls++
+        yield { type: 'block-start', index: 0, blockType: 'text' }
+        yield { type: 'text-delta', index: 0, text: 'checkpoint' }
+        yield { type: 'finish', reason: { kind: 'stop' } }
+      }
+    }
+    const destination = new SummarizingContextAdapter(1_000)
+    ctx.llm.registerAdapter(['reachable'], destination)
+    const session = conversation(4, 'fixture '.repeat(80))
+    const selected = { provider: 'reachable', model: 'reachable' }
+    await expect(request(ctx, session, selected)).resolves.toEqual(selected)
+    expect(destination.calls).toBe(1)
+    expect(session.snapshotEvents().filter(event => event.type === 'compaction/summary')).toHaveLength(1)
   })
 
   it('rejects an oversized indivisible tail instead of accepting the switch', async () => {

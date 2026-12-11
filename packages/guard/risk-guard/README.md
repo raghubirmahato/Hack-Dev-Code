@@ -21,7 +21,7 @@ This package makes runs nobody watches safe to leave alone. While a Session uses
 <a id="use-this-package"></a>
 ## Use this package
 
-Pick **Unattended Safe** in the composer's permission menu, or set `defaultPreset: unattended-safe` on the `permission` row. The preset is the workspace-write sandbox with approval on ask; this guard adds the scoring.
+Pick **Unattended Safe** in the composer's permission menu, or set `defaultPreset: unattended-safe` on the `permission` row. The preset gives full read and write access with approval on ask; this guard adds the scoring and is the preset's only limit.
 
 | Field | Default | Meaning |
 |---|---|---|
@@ -74,4 +74,4 @@ Append-only, like any tool result.
 
 <a id="known-limitations-and-deferred-work"></a>
 
-- **Shell commands are read as text.** A command built at run time (variables, scripts written then run, aliases) can hide what it does; the score is a conservative filter, not a sandbox. The workspace-write sandbox of the preset still applies.
+- **Shell commands are read as text.** A command built at run time (variables, scripts written then run, aliases) can hide what it does; the score is a conservative filter, not a sandbox, and the preset runs with full access, so a command that hides what it does is not stopped. Set the preset's sandbox to `workspace-write` on the `permission` row to add a filesystem boundary back.
