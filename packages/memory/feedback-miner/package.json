@@ -36,9 +36,13 @@
   },
   "peerDependencies": {
     "@hackdevcode/cordis": "workspace:~",
+    "@hackdevcode/dsh-system-prompt": "workspace:*",
     "@hackdevcode/dsh-tools": "workspace:*"
   },
   "peerDependenciesMeta": {
+    "@hackdevcode/dsh-system-prompt": {
+      "optional": true
+    },
     "@hackdevcode/dsh-tools": {
       "optional": true
     }

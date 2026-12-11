@@ -76,21 +76,27 @@ function sqlNullableNumber(row: SqlRow, key: string): number | undefined {
   return typeof value === 'number' && Number.isFinite(value) ? value : undefined
 }
 
-function onOptionalEvent(
-  ctx: Context,
-  name: string,
-  listener: (...args: unknown[]) => void,
-): () => void {
-  const rawOn: unknown = Reflect.get(ctx, 'on')
-  if (typeof rawOn !== 'function') return () => undefined
-  const register = rawOn as (
-    this: Context,
-    event: string,
-    cb: (...args: unknown[]) => void,
-    options?: { global?: boolean },
-  ) => () => void
-  return register.call(ctx, name, listener, { global: true })
-}
+/** Most Session digests kept in memory; the oldest is dropped first. */
+const MAX_CACHED_DIGESTS = 512
+
+/** A playbook whose failures reach its successes plus this margin leaves the digest. */
+const PLAYBOOK_RETIRE_MARGIN = 2
+
+/** System prompt section name of the fixed learning guidance. */
+export const MEMORY_GUIDANCE_SECTION = 'memory:learning-guidance'
+
+/** When to recall, store and score, as the model reads it; fixed, so the prompt prefix stays cached. */
+export const MEMORY_GUIDANCE_TEXT = `# Learning from experience
+
+You keep memory across Sessions with \`memory_recall\` and \`memory_store\`. Use it so the next Session starts where
+this one learned:
+
+- Before a complex task, or one that looks like earlier work, call \`memory_recall\` with its key terms.
+- After you solve something non-obvious (a failure you had to diagnose, a workaround, a working procedure), store a
+  playbook: a precise trigger, the steps that worked, and the pitfalls to avoid.
+- After applying a playbook, record its outcome (success or failure), so lessons that stop working are retired.
+- Store durable facts the person tells you about themselves, their projects and their preferences, never secrets.
+- Keep entries short, specific and verified; do not store guesses.`
 
 /**
  * Resolve the default SQLite path for the memory store under the Hack Dev Code home directory.
@@ -242,6 +248,13 @@ export class MemoryStoreService extends Service {
     })
 
     this.ctx.inject(['systemPrompt'], (scope) => {
+      // Fixed text: when to recall, store and score, so experience carries from one Session to the next.
+      scope.systemPrompt.section({
+        name: MEMORY_GUIDANCE_SECTION,
+        order: scope.systemPrompt.getSectionOrder('TOOL_GOAL') - 50,
+        interpolate: false,
+        text: MEMORY_GUIDANCE_TEXT,
+      })
       const order = scope.systemPrompt.getSectionOrder('CUSTOM_INSTRUCTIONS') + 50
       scope.on('system-prompt/assemble', async (_assembly, context, next) => {
         const result = await next()
@@ -265,14 +278,9 @@ export class MemoryStoreService extends Service {
       })
     })
 
-    const disposeSessionListener = onOptionalEvent(this.ctx, 'session/disposed', (rawSession: unknown) => {
-      if (typeof rawSession !== 'object' || rawSession === null) return
-      const sessionId = (rawSession as { readonly id?: unknown }).id
-      if (typeof sessionId === 'string') this.sessionDigests.delete(sessionId)
-    })
-
+    // Digests outlive a Session's disposal: an idle Session released from memory and resumed later must read the same
+    // prompt prefix, or its prompt cache is lost. The cache is bounded instead (MAX_CACHED_DIGESTS).
     this.ctx.effect(() => () => {
-      disposeSessionListener()
       this.sessionDigests.clear()
       this.close()
     }, 'memory-store: close sqlite and clear session digests')
@@ -838,7 +846,10 @@ export class MemoryStoreService extends Service {
 
       const playbookRows = this.digestMaxPlaybooks > 0
         ? db.prepare(
+          // A playbook that failed at least two more times than it worked is retired from the digest, so a bad lesson
+          // stops spreading; memory_recall still finds it.
           `SELECT * FROM procedural_playbooks
+           WHERE failure_count < success_count + ${String(PLAYBOOK_RETIRE_MARGIN)}
            ORDER BY (success_count - failure_count) DESC, success_count DESC, updated_at DESC, name ASC
            LIMIT ?`,
         ).all(this.digestMaxPlaybooks)
@@ -850,6 +861,10 @@ export class MemoryStoreService extends Service {
         this.digestMaxChars,
       )
       this.sessionDigests.set(key, digest)
+      if (this.sessionDigests.size > MAX_CACHED_DIGESTS) {
+        const oldest = this.sessionDigests.keys().next().value
+        if (oldest !== undefined) this.sessionDigests.delete(oldest)
+      }
       return digest
     })
   }

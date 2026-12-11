@@ -11,6 +11,7 @@ import type { DatabaseSync, SQLInputValue, SQLOutputValue } from 'node:sqlite'
 import { Context, Service } from '@hackdevcode/cordis'
 import s from '@hackdevcode/schemastery'
 import { resolveDshHome } from '@hackdevcode/dsh-home-paths'
+import type {} from '@hackdevcode/dsh-system-prompt'
 import type {} from '@hackdevcode/dsh-tools'
 import { FeedbackMinerError } from './errors.ts'
 import type { FeedbackMinerErrorCode } from './errors.ts'
@@ -113,6 +114,21 @@ function onOptionalEvent(
     options?: { global?: boolean },
   ) => () => void
   return register.call(ctx, name, listener, { global: true })
+}
+
+/** System prompt section name of the known-pitfalls list. */
+export const PITFALLS_SECTION = 'feedback-miner:known-pitfalls'
+
+/** Most recurring failures listed per Session. */
+const MAX_PITFALLS = 3
+
+/** Most Session pitfall sections kept in memory. */
+const MAX_CACHED_PITFALLS = 512
+
+/** Collapse text to one bounded line. */
+function condense(text: string, max: number): string {
+  const line = text.replace(/\s+/gu, ' ').trim()
+  return line.length <= max ? line : `${line.slice(0, max - 3).trimEnd()}...`
 }
 
 const IGNORED_ABORT_CODES = new Set(['ABORTED', 'ABORTED_BEFORE_DISPATCH', 'TOOL_ABORTED', 'TOOL_ABORTED_BEFORE_DISPATCH'])
@@ -252,6 +268,8 @@ export class FeedbackMinerService extends Service {
   private lastTimestamp = 0
   private queue: Promise<void> = Promise.resolve()
   private readonly recentFeedbackEvents = new Set<string>()
+  /** The pitfalls section of each Session, fixed at its first request; bounded by MAX_CACHED_PITFALLS. */
+  private readonly sessionPitfalls = new Map<string, string>()
 
   /**
    * Create the feedback miner service.
@@ -291,6 +309,27 @@ export class FeedbackMinerService extends Service {
         } catch (error) {
           this.ctx.logger.warn('feedback-miner: unexpected error in tools/result listener: %s', error)
         }
+      })
+    })
+
+    // Show each new Session the most frequent open failures, fixed for that Session so its prompt prefix stays cached.
+    this.ctx.inject(['systemPrompt'], (scope) => {
+      const order = scope.systemPrompt.getSectionOrder('CUSTOM_INSTRUCTIONS') + 60
+      scope.on('system-prompt/assemble', async (_assembly, context, next) => {
+        const result = await next()
+        const sessionId = context.session?.id
+        if (sessionId === undefined || sessionId.length === 0) return result
+        if (result.sections.some(section => section.name === PITFALLS_SECTION)) return result
+        let text: string
+        try {
+          text = await this.getSessionPitfalls(sessionId)
+        } catch (error: unknown) {
+          // A store that cannot be read must not stop the request; the Session runs without the pitfalls list.
+          this.ctx.logger.warn('feedback-miner: could not read pitfalls for %s: %s', sessionId, error)
+          return result
+        }
+        if (text.length === 0) return result
+        return { ...result, sections: [...result.sections, { name: PITFALLS_SECTION, order, text, interpolate: false }] }
       })
     })
 
@@ -711,6 +750,32 @@ export class FeedbackMinerService extends Service {
         return { signalId, proposal, created }
       }))
     })
+  }
+
+  /**
+   * The known-pitfalls section for one Session: the open proposals with the most evidence, computed once per Session.
+   * @param sessionId - Session the section belongs to.
+   * @returns the fixed Markdown section, or an empty string when nothing recurs.
+   */
+  async getSessionPitfalls(sessionId: string): Promise<string> {
+    const cached = this.sessionPitfalls.get(sessionId)
+    if (cached !== undefined) return cached
+    const open = await this.listProposals({ status: 'pending', limit: 50 })
+    const top = [...open]
+      .sort((left, right) => right.evidence.length - left.evidence.length || left.id.localeCompare(right.id))
+      .slice(0, MAX_PITFALLS)
+    const text = top.length === 0 ? '' : [
+      '# Known pitfalls',
+      'Failures that recurred in earlier Sessions; avoid repeating them, and store a playbook when you find the fix.',
+      '',
+      ...top.map(card => `- ${condense(card.title, 120)} (seen ${String(card.evidence.length)} times): ${condense(card.summary, 200)}`),
+    ].join('\n')
+    this.sessionPitfalls.set(sessionId, text)
+    if (this.sessionPitfalls.size > MAX_CACHED_PITFALLS) {
+      const oldest = this.sessionPitfalls.keys().next().value
+      if (oldest !== undefined) this.sessionPitfalls.delete(oldest)
+    }
+    return text
   }
 
   /**

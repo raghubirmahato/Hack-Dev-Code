@@ -562,15 +562,15 @@
       name: '@hackdevcode/dsh-self-improve'
       disabled: true
 
-    # Opt-in SQLite FTS5 episodic & procedural memory store with memory_store / memory_recall tools and fixed session digest.
+    # Memory across Sessions (on by default): SQLite FTS5 facts and playbooks under the Hack Dev Code home, the
+    # memory_store / memory_recall tools, learning guidance, and a digest fixed per Session. Disable it to stop learning.
     - id: memory-store
       name: '@hackdevcode/dsh-memory-store'
-      disabled: true
 
-    # Opt-in feedback miner turning thumbs-down feedback, undo forks, and tool-error clusters into persisted proposal cards.
+    # Feedback miner (on by default): thumbs-down feedback, undo forks and clusters of repeated tool errors become
+    # proposals, and the most frequent open failures are shown to each new Session as known pitfalls.
     - id: feedback-miner
       name: '@hackdevcode/dsh-feedback-miner'
-      disabled: true
 
     # Opt-in self-improving website playbooks built on memory-store, feedback-miner, and self-improve.
     - id: website-playbooks

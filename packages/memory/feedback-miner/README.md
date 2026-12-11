@@ -4,6 +4,9 @@ Mines thumbs-down message feedback, undo/fork turn reversals, and clusters of re
 
 ## Key behaviors
 
+- **Known pitfalls**: each new Session's prompt gets a fixed `# Known pitfalls` section (`PITFALLS_SECTION`) listing up to three open proposals with the most evidence, so the agent avoids repeating a recurring failure; it is computed once per Session and kept in a bounded cache.
+- **On by default**: the base bundle mounts it; data stays in the Hack Dev Code home.
+
 - **Lazy `node:sqlite`**: opens SQLite on first signal ingest or proposal query.
 - **Three signal channels**: ingests `thumbs-down`, `undo-fork`, and `tool-error` both via direct `ctx.feedbackMiner` methods and via optional Cordis event listeners (`tools/result`, `feedback/committed`, and `session/event`).
 - **Noise-free error clustering**: normalizes volatile IDs/paths/numbers into `(tool, normalizedSignature)` fingerprints and waits until `minErrorClusterSize` (default `2`) matching errors occur before raising one deduplicated proposal card carrying all clustered evidence.

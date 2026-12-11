@@ -61,11 +61,19 @@ describe('dsh-base bundle', () => {
     for (const [id, pkgName] of [
       ['audit-log', '@hackdevcode/dsh-audit-log'],
       ['self-improve', '@hackdevcode/dsh-self-improve'],
-      ['memory-store', '@hackdevcode/dsh-memory-store'],
-      ['feedback-miner', '@hackdevcode/dsh-feedback-miner'],
       ['website-playbooks', '@hackdevcode/dsh-website-playbooks'],
     ] as const) {
       expect(rows.find(row => row.id === id)).toMatchObject({ name: pkgName, disabled: true })
+      expect(manifest.dependencies).toHaveProperty(pkgName)
+    }
+    // The learning loop is on by default.
+    for (const [id, pkgName] of [
+      ['memory-store', '@hackdevcode/dsh-memory-store'],
+      ['feedback-miner', '@hackdevcode/dsh-feedback-miner'],
+      ['frontier-method', '@hackdevcode/dsh-frontier-method'],
+    ] as const) {
+      expect(rows.find(row => row.id === id)).toMatchObject({ name: pkgName })
+      expect(rows.find(row => row.id === id)?.disabled).toBeUndefined()
       expect(manifest.dependencies).toHaveProperty(pkgName)
     }
   })

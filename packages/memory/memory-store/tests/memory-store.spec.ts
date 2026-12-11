@@ -17,6 +17,7 @@ import MemoryStoreService, {
   buildFts5Query,
   formatMemoryDigest,
   MEMORY_DIGEST_SECTION,
+  MEMORY_GUIDANCE_SECTION,
   MemoryStoreError,
   normalizedCosineSimilarity,
 } from '../src/index.ts'
@@ -719,6 +720,41 @@ describe('MemoryStoreService', () => {
         content: 'Completely different topic beta',
       })
       expect(updated.embedding).toBeUndefined()
+    } finally {
+      await ctx.fiber.dispose()
+    }
+  })
+})
+
+describe('memory-store learning loop', () => {
+  it('tells every agent when to recall, store and score, retires failing playbooks, and keeps a released Session digest', async () => {
+    const dbPath = await makeTempDbPath()
+    const ctx = await createRuntimeHost(dbPath)
+    try {
+      const empty = await ctx.systemPrompt.assemble({ session: ctx.sessions.create() })
+      const guidance = empty.sections.find(section => section.name === MEMORY_GUIDANCE_SECTION)
+      expect(guidance?.text).toContain('# Learning from experience')
+      expect(guidance?.text).toContain('memory_recall')
+
+      await ctx.memoryStore.upsertPlaybook({
+        name: 'pnpm-lock-conflict', trigger: 'pnpm install fails on a lock conflict', steps: ['pnpm install --no-frozen-lockfile'],
+      })
+      await ctx.memoryStore.upsertPlaybook({ name: 'flaky-retry', trigger: 'retry flaky network calls three times', steps: ['retry'] })
+      await ctx.memoryStore.recordPlaybookOutcome('pnpm-lock-conflict', true)
+      await ctx.memoryStore.recordPlaybookOutcome('flaky-retry', false)
+      await ctx.memoryStore.recordPlaybookOutcome('flaky-retry', false)
+
+      const session = ctx.sessions.create()
+      const digest = await ctx.memoryStore.getSessionDigest(session.id)
+      expect(digest).toContain('pnpm-lock-conflict')
+      // Failed twice more than it worked: retired from the digest, still recallable.
+      expect(digest).not.toContain('flaky-retry')
+      expect(JSON.stringify(await ctx.memoryStore.recall('flaky network'))).toContain('flaky-retry')
+
+      // A Session released for idleness and resumed reads the same digest, even after new memories.
+      ctx.emit('session/disposed' as never, session as never)
+      await ctx.memoryStore.storeEpisode({ content: 'A new fact stored after release.', sessionId: session.id })
+      expect(await ctx.memoryStore.getSessionDigest(session.id)).toBe(digest)
     } finally {
       await ctx.fiber.dispose()
     }

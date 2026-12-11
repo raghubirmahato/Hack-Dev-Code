@@ -13,7 +13,7 @@ import SystemPrompt from '@hackdevcode/dsh-system-prompt'
 import ToolRuntime, { defineTool } from '@hackdevcode/dsh-tools'
 import * as NativeToolRegistryPlugin from '@hackdevcode/dsh-tool-registry-native'
 import type { Agent } from '@hackdevcode/dsh-agent'
-import FeedbackMinerService, { FeedbackMinerError, normalizeErrorSignature } from '../src/index.ts'
+import FeedbackMinerService, { FeedbackMinerError, normalizeErrorSignature, PITFALLS_SECTION } from '../src/index.ts'
 import type { Config } from '../src/index.ts'
 
 const tempDirs: string[] = []
@@ -569,6 +569,35 @@ describe('FeedbackMinerService', () => {
       expect(post2.proposal?.evidence).toHaveLength(2)
     } finally {
       await ctx2.fiber.dispose()
+    }
+  })
+})
+
+describe('feedback-miner known pitfalls', () => {
+  it('shows each new Session the recurring open failures, fixed for that Session', async () => {
+    const dbPath = await makeTempDbPath()
+    const ctx = await createMinerHost(dbPath)
+    try {
+      const quiet = await ctx.systemPrompt.assemble({ session: ctx.sessions.create() })
+      expect(quiet.sections.some(section => section.name === PITFALLS_SECTION)).toBe(false)
+
+      for (const [session, port] of [['s1', 5101], ['s2', 5207], ['s3', 5333]] as const) {
+        await ctx.feedbackMiner.ingestToolError({
+          sessionId: session, tool: 'bash', errorCode: 'EADDRINUSE', errorMessage: `listen EADDRINUSE: address already in use :::${String(port)}`,
+        })
+      }
+      const session = ctx.sessions.create()
+      const first = await ctx.systemPrompt.assemble({ session })
+      const pitfalls = first.sections.find(section => section.name === PITFALLS_SECTION)
+      expect(pitfalls?.text).toContain('# Known pitfalls')
+      expect(pitfalls?.text).toContain('seen 3 times')
+
+      // Later failures do not change this Session's prompt.
+      await ctx.feedbackMiner.ingestToolError({ sessionId: 's4', tool: 'bash', errorCode: 'EADDRINUSE', errorMessage: 'listen EADDRINUSE :::5400' })
+      const second = await ctx.systemPrompt.assemble({ session })
+      expect(second.sections.find(section => section.name === PITFALLS_SECTION)?.text).toBe(pitfalls?.text)
+    } finally {
+      await ctx.fiber.dispose()
     }
   })
 })
