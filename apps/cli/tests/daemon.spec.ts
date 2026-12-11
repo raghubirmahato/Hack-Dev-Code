@@ -52,6 +52,9 @@ describe('daemonPlan', () => {
     const stop = daemonPlan('stop', 'win32', launch, '')?.commands
     expect(stop?.map(step => step.command)).toEqual(['powershell.exe'])
     expect(stop?.[0]?.args.at(-1)).toContain("-like '*--url-file*C:\\Users\\me\\.hackdevcode\\daemon-url.txt*'")
+    // The PowerShell that looks for the Host carries the same text in its own command line.
+    expect(stop?.[0]?.args.at(-1)).toContain('$_.ProcessId -ne $PID')
+    expect(daemonPlan('status', 'win32', launch, '')?.commands[0]?.args.at(-1)).toContain('$_.ProcessId -ne $PID')
     const uninstall = daemonPlan('uninstall', 'win32', launch, '')
     expect(uninstall?.commands[0]).toEqual(stop?.[0])
     expect(uninstall?.commands[1]).toEqual({

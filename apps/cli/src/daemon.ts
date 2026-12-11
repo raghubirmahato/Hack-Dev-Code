@@ -76,7 +76,7 @@ function windowsStopHost(launch: HostLaunch): DaemonCommand {
   return {
     command: 'powershell.exe',
     args: ['-NoProfile', '-NonInteractive', '-Command',
-      `Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -like ${psQuote(match)} } | `
+      `Get-CimInstance Win32_Process | Where-Object { $_.ProcessId -ne $PID -and $_.CommandLine -like ${psQuote(match)} } | `
       + 'ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }'],
   }
 }
@@ -130,7 +130,7 @@ export function daemonPlan(
     const status: DaemonCommand = {
       command: 'powershell.exe',
       args: ['-NoProfile', '-NonInteractive', '-Command',
-        `$p = @(Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -like ${psQuote(`*--url-file*${launch.urlFile}*`)} }); `
+        `$p = @(Get-CimInstance Win32_Process | Where-Object { $_.ProcessId -ne $PID -and $_.CommandLine -like ${psQuote(`*--url-file*${launch.urlFile}*`)} }); `
         + `$login = $null -ne (Get-ItemProperty -Path ${psQuote(RUN_KEY)} -Name ${psQuote(DAEMON_NAME)} -ErrorAction SilentlyContinue); `
         + "'Web Host: ' + $(if ($p.Count -gt 0) { 'running (process ' + ($p.ProcessId -join ', ') + ')' } else { 'not running' }); "
         + "'Starts at login: ' + $(if ($login) { 'yes' } else { 'no' })"],
