@@ -20,8 +20,12 @@ export function isWaylandSession(env: Readonly<Record<string, string | undefined
   const forced = (env['HACKDEV_DESKTOP_BACKEND'] ?? '').toLowerCase()
   if (forced === 'x11') return false
   if (forced === 'wayland') return true
-  if ((env['XDG_SESSION_TYPE'] ?? '').toLowerCase() === 'wayland') return true
-  return (env['WAYLAND_DISPLAY'] ?? '').length > 0 && (env['DISPLAY'] ?? '').length === 0
+  const type = (env['XDG_SESSION_TYPE'] ?? '').toLowerCase()
+  if (type === 'wayland') return true
+  if (type === 'x11') return false
+  // A process started over SSH, by systemd --user or by a scheduler sees no session type, or "tty", even on a Wayland
+  // desktop that also runs XWayland (so DISPLAY is set too); the Wayland socket decides there.
+  return (env['WAYLAND_DISPLAY'] ?? '').length > 0
 }
 
 /** Linux input event codes (linux/input-event-codes.h) for the X11 keysym names the key parser produces. */

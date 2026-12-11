@@ -29,7 +29,9 @@ it.skipIf(process.env.DSH_COMPUTER_USE_NATIVE_E2E !== '1')(
       const names = ctx.tools.getAll().map(tool => tool.name)
       expect(names).toContain('cua_driver_native__check_permissions')
       expect(names).toContain('cua_driver_native__get_window_state')
-      expect(names.every(name => name.startsWith('cua_driver_native__'))).toBe(true)
+      // Besides the native SDK's own tools, this fork adds the whole-desktop tools and the tool loader.
+      expect(names.filter(name => !name.startsWith('cua_driver_native__') && !name.startsWith('desktop_') && name !== 'load_tools')).toEqual([])
+      expect(names).toEqual(expect.arrayContaining(['desktop_screenshot', 'desktop_pointer', 'desktop_type', 'desktop_element', 'desktop_ocr']))
 
       const result = await executeToolFixture(ctx, {
         name: 'cua_driver_native__check_permissions',

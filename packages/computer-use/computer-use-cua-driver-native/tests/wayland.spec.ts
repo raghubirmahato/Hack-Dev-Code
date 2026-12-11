@@ -27,7 +27,10 @@ describe('Wayland session detection', () => {
   it('reads the session type, a display-less Wayland socket, and the override', () => {
     expect(isWaylandSession(WAYLAND)).toBe(true)
     expect(isWaylandSession({ WAYLAND_DISPLAY: 'wayland-0' })).toBe(true)
-    expect(isWaylandSession({ WAYLAND_DISPLAY: 'wayland-0', DISPLAY: ':0' })).toBe(false)
+    // Over SSH or from systemd --user a Wayland desktop with XWayland shows both displays and no session type.
+    expect(isWaylandSession({ WAYLAND_DISPLAY: 'wayland-0', DISPLAY: ':0' })).toBe(true)
+    expect(isWaylandSession({ WAYLAND_DISPLAY: 'wayland-0', DISPLAY: ':0', XDG_SESSION_TYPE: 'tty' })).toBe(true)
+    expect(isWaylandSession({ WAYLAND_DISPLAY: 'wayland-0', DISPLAY: ':0', XDG_SESSION_TYPE: 'x11' })).toBe(false)
     expect(isWaylandSession({ DISPLAY: ':0' })).toBe(false)
     expect(isWaylandSession({ ...WAYLAND, HACKDEV_DESKTOP_BACKEND: 'x11' })).toBe(false)
     expect(isWaylandSession({ DISPLAY: ':0', HACKDEV_DESKTOP_BACKEND: 'Wayland' })).toBe(true)
