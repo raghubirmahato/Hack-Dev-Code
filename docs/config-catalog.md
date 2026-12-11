@@ -4229,6 +4229,11 @@ export interface Config {
    * ends the run. Defaults `{ remind: 3, stop: 0 }`.
    */
   repeatedErrors?: LoopLimits
+  /**
+   * Permission presets in which the stops above apply, such as `unattended-safe` for runs nobody watches; empty
+   * (default) applies them everywhere. Reminders are given in every preset.
+   */
+  stopPresets?: string[]
 }
 
 /** When a detected loop is reported, and when it stops the turn. */

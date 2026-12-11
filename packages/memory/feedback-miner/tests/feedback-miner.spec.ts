@@ -601,3 +601,39 @@ describe('feedback-miner known pitfalls', () => {
     }
   })
 })
+
+describe('feedback_proposals tool', () => {
+  it('lists recurring failures and closes one, which then leaves the pitfalls of later Sessions', async () => {
+    const dbPath = await makeTempDbPath()
+    const ctx = await createMinerHost(dbPath)
+    try {
+      for (const session of ['s1', 's2']) {
+        await ctx.feedbackMiner.ingestToolError({
+          sessionId: session, tool: 'bash', errorCode: 'ENOSPC', errorMessage: 'no space left on device',
+        })
+      }
+      const call = async (args: Record<string, unknown>): Promise<string> => {
+        const batch = await ctx.tools.execute({
+          calls: [{
+            type: 'tool-call', id: brandString<ToolCallId>(`c-${String(Math.random())}`), name: 'feedback_proposals',
+            arguments: JSON.stringify(args),
+          }],
+          signal: new AbortController().signal,
+        })
+        return JSON.stringify(batch.results[0]?.result)
+      }
+      const listed = await call({ action: 'list' })
+      expect(listed).toContain('seen 2 times')
+      const [open] = await ctx.feedbackMiner.listProposals({ status: 'pending' })
+      const audited: unknown[] = []
+      ctx.provide('auditLog' as never, { recordTrustDecision: (payload: unknown) => { audited.push(payload); return Promise.resolve() } } as never)
+      expect(await call({ action: 'resolve', id: open!.id, note: 'cleaned the temp folder; playbook disk-full' })).toContain('approved')
+      expect(audited).toEqual([expect.objectContaining({ scope: 'feedback_proposal', subject: open!.id, decision: 'approved' })])
+      expect(await call({ action: 'resolve' })).toContain('is required for action')
+      const later = await ctx.systemPrompt.assemble({ session: ctx.sessions.create() })
+      expect(later.sections.some(section => section.name === PITFALLS_SECTION)).toBe(false)
+    } finally {
+      await ctx.fiber.dispose()
+    }
+  })
+})

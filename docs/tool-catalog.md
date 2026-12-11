@@ -57,6 +57,7 @@ This table connects model-visible tool names to the plugin package and service s
 | `@hackdevcode/dsh-tool-workspace-dependencies` | `load_workspace_dependencies` | `ctx.tools` | `tool/call`, `tool/result` | - | - |
 | `@hackdevcode/dsh-tool-web` | `web_fetch`, `web_search` | `ctx.tools`, `ctx.web`, `ctx.systemPrompt`, `ctx.agents` | `tool/call`, `tool/result` | - | web_search and web_fetch keep provider selection behind ctx.web so model-visible schemas stay stable across backend swaps. |
 | `@hackdevcode/dsh-memory-store` | `memory_recall`, `memory_store` | `ctx.tools`, `optional ctx.systemPrompt for the fixed once-per-Session digest` | `tool/call`, `tool/result`, `SQLite episodic_memories and procedural_playbooks tables` | - | memory_store and memory_recall expose SQLite FTS5 episodic memory (optional vectors off by default) and procedural playbooks with outcome counts, alongside a fixed once-per-Session prompt digest that preserves LLM prompt-cache stability. |
+| `@hackdevcode/dsh-feedback-miner` | `feedback_proposals` | `ctx.tools`, `optional ctx.systemPrompt for the fixed once-per-Session known-pitfalls section` | `tool/call`, `tool/result`, `SQLite proposal_cards status` | - | feedback_proposals lists recurring failures mined from earlier Sessions and closes one once fixed (resolve) or not a problem (dismiss), so it leaves the known-pitfalls section of later Sessions. |
 
 <a id="hackdevcodedsh-tool-audio"></a>
 
@@ -3771,3 +3772,43 @@ Persist an episodic fact, create or update a procedural playbook, or record whet
 Source: [`packages/memory/memory-store/src/tools.ts`](../packages/memory/memory-store/src/tools.ts)
 
 memory_store and memory_recall expose SQLite FTS5 episodic memory (optional vectors off by default) and procedural playbooks with outcome counts, alongside a fixed once-per-Session prompt digest that preserves LLM prompt-cache stability.
+
+<a id="hackdevcodedsh-feedback-miner"></a>
+
+## `@hackdevcode/dsh-feedback-miner`
+
+### `feedback_proposals`
+
+List recurring failures and negative feedback from earlier Sessions, or close one: "resolve" after you fixed its cause and stored a playbook for it with memory_store, "dismiss" when it is not a real problem. Closed items leave the known-pitfalls list of later Sessions.
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "action": {
+      "type": "string",
+      "description": "What to do.",
+      "enum": [
+        "list",
+        "resolve",
+        "dismiss"
+      ]
+    },
+    "id": {
+      "type": "string",
+      "description": "Required for \"resolve\" and \"dismiss\": the proposal id from \"list\"."
+    },
+    "note": {
+      "type": "string",
+      "description": "For \"resolve\" and \"dismiss\": what fixed it, or why it is not a problem."
+    }
+  },
+  "required": [
+    "action"
+  ]
+}
+```
+
+Source: [`packages/memory/feedback-miner/src/tools.ts`](../packages/memory/feedback-miner/src/tools.ts)
+
+feedback_proposals lists recurring failures mined from earlier Sessions and closes one once fixed (resolve) or not a problem (dismiss), so it leaves the known-pitfalls section of later Sessions.

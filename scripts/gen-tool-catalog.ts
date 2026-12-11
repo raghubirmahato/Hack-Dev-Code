@@ -80,6 +80,7 @@ import * as ToolTeam from '@hackdevcode/dsh-tool-agent-team'
 import * as ToolTodo from '@hackdevcode/dsh-tool-todo'
 import * as ToolAudio from '@hackdevcode/dsh-tool-audio'
 import * as ToolVideo from '@hackdevcode/dsh-tool-video'
+import FeedbackMinerService from '@hackdevcode/dsh-feedback-miner'
 import MemoryStoreService from '@hackdevcode/dsh-memory-store'
 import * as VisionBridge from '@hackdevcode/dsh-llm-vision-bridge'
 import type PluginManager from '@hackdevcode/dsh-plugin-manager'
@@ -863,6 +864,18 @@ const TOOL_PACKAGES: ToolPackage[] = [
     },
     note:
       'memory_store and memory_recall expose SQLite FTS5 episodic memory (optional vectors off by default) and procedural playbooks with outcome counts, alongside a fixed once-per-Session prompt digest that preserves LLM prompt-cache stability.',
+  },
+  {
+    pkg: '@hackdevcode/dsh-feedback-miner',
+    dir: 'feedback-miner',
+    source: 'packages/memory/feedback-miner/src/tools.ts',
+    requires: ['ctx.tools', 'optional ctx.systemPrompt for the fixed once-per-Session known-pitfalls section'],
+    writes: ['tool/call', 'tool/result', 'SQLite proposal_cards status'],
+    async mount(ctx) {
+      await ctx.plugin(FeedbackMinerService, { dbPath: ':memory:' })
+    },
+    note:
+      'feedback_proposals lists recurring failures mined from earlier Sessions and closes one once fixed (resolve) or not a problem (dismiss), so it leaves the known-pitfalls section of later Sessions.',
   },
 ]
 

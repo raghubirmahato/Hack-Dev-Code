@@ -70,6 +70,11 @@ export interface Config {
    * ends the run. Defaults `{ remind: 3, stop: 0 }`.
    */
   repeatedErrors?: LoopLimits
+  /**
+   * Permission presets in which the stops above apply, such as `unattended-safe` for runs nobody watches; empty
+   * (default) applies them everywhere. Reminders are given in every preset.
+   */
+  stopPresets?: string[]
 }
 
 /** When a detected loop is reported, and when it stops the turn. */
@@ -94,6 +99,7 @@ export const Config: z<Config> = z.object({
   stopAt: z.number().default(0),
   editRevert: LoopLimits(2).default({ remind: 2, stop: 0 }),
   repeatedErrors: LoopLimits(3).default({ remind: 3, stop: 0 }),
+  stopPresets: z.array(z.string()).default([]),
 })
 
 /**
@@ -263,6 +269,15 @@ export function apply(ctx: Context, config: Config): void {
   const errors = new WeakMap<Agent, Chain>()
   /** Agents whose next step a detected loop stops. */
   const stopping = new WeakSet<Agent>()
+  const stopPresets = new Set(config.stopPresets as string[])
+  /** Whether a loop may stop this agent's turn: always, or only in the listed permission presets. */
+  function mayStop(agent: Agent): boolean {
+    if (stopPresets.size === 0) return true
+    const presets = (ctx as unknown as { get(name: string): unknown }).get('permissionPresets') as
+      { current(session: Agent['session']): string | undefined } | undefined
+    const current = presets?.current(agent.session)
+    return current !== undefined && stopPresets.has(current)
+  }
 
   const notice = (text: string, summary: string): UserMessage => createUserMessage({
     content: [{ type: 'text', text }],
@@ -312,7 +327,7 @@ export function apply(ctx: Context, config: Config): void {
       const count = chain?.key === key ? chain.count + 1 : 1
       errors.set(agent, { key, count })
       const what = `${exec.name} failed ${String(count)} times in a row with the same error: ${message}`
-      if (repeatedErrors.stop > 0 && count >= repeatedErrors.stop) {
+      if (repeatedErrors.stop > 0 && count >= repeatedErrors.stop && mayStop(agent)) {
         stopping.add(agent)
         return { stop: stoppedReminder(what) }
       }
@@ -325,7 +340,7 @@ export function apply(ctx: Context, config: Config): void {
     if (reverts === undefined) return undefined
     const path = filePath(exec.arguments) ?? ''
     const what = `${path} has been changed back to an earlier state ${String(reverts)} times (an edit-revert cycle)`
-    if (editRevert.stop > 0 && reverts >= editRevert.stop) {
+    if (editRevert.stop > 0 && reverts >= editRevert.stop && mayStop(agent)) {
       stopping.add(agent)
       return { stop: stoppedReminder(what) }
     }
@@ -360,7 +375,7 @@ export function apply(ctx: Context, config: Config): void {
     const chain = chains.get(exec.agent)
     const count = chain !== undefined && chain.key === key ? chain.count + 1 : 1
     chains.set(exec.agent, { key, count })
-    if (stopAt > 0 && count >= stopAt) {
+    if (stopAt > 0 && count >= stopAt && mayStop(exec.agent)) {
       stopping.add(exec.agent)
       return { stop: stoppedReminder(`${exec.name} was called ${String(count)} times in a row with identical arguments`) }
     }

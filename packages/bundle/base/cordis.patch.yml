@@ -594,6 +594,11 @@
         # state, so a repeat after one is not a loop.
         restartCountAfter: [wait_agent, board_wait, job_output, ask_user_question]
         argumentsPreviewChars: 500
+        # Runs nobody watches stop a loop instead of burning budget; interactive Sessions only get reminders.
+        stopAt: 12
+        editRevert: { remind: 2, stop: 4 }
+        repeatedErrors: { remind: 3, stop: 6 }
+        stopPresets: [unattended-safe]
 
     # The shared base enables the stable model-facing web_search and web_fetch
     # tools. The Web app disables this host row and composes both tools per agent

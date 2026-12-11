@@ -5,6 +5,7 @@ Mines thumbs-down message feedback, undo/fork turn reversals, and clusters of re
 ## Key behaviors
 
 - **Known pitfalls**: each new Session's prompt gets a fixed `# Known pitfalls` section (`PITFALLS_SECTION`) listing up to three open proposals with the most evidence, so the agent avoids repeating a recurring failure; it is computed once per Session and kept in a bounded cache.
+- **`feedback_proposals` tool**: an agent lists the open recurring failures and closes one with `resolve` (after fixing it and storing a playbook) or `dismiss`; a closed item leaves later Sessions' pitfalls. Every decision is recorded in the audit log as a `feedback_proposal` trust decision when the audit log is mounted.
 - **On by default**: the base bundle mounts it; data stays in the Hack Dev Code home.
 
 - **Lazy `node:sqlite`**: opens SQLite on first signal ingest or proposal query.

@@ -53,6 +53,7 @@ When you want to change when reminders fire or which tools they cover, mount the
 | `stopAt` | `0` | Identical calls in a row that stop the turn; `0` never stops, otherwise above the first threshold |
 | `editRevert` | `{ remind: 2, stop: 0 }` | Edit-revert cycles on one file that add a reminder, and that stop the turn (`0` never) |
 | `repeatedErrors` | `{ remind: 3, stop: 0 }` | Consecutive failures of one tool with the same error, whatever the arguments, that add a reminder, and that stop the turn |
+| `stopPresets` | `[]` | Permission presets in which the stops apply; empty applies them everywhere. The base bundle sets `[unattended-safe]` with `stopAt: 12`, `editRevert.stop: 4` and `repeatedErrors.stop: 6`, so runs nobody watches stop a loop while interactive Sessions only get reminders. |
 
 Invalid configuration fails at startup with a clear error — an empty `thresholds` list, a repeat count below 2, or a duplicate — never a silent change of behavior. The generated [configuration catalog](../../../docs/config-catalog.md#hackdevcodedsh-repeat-tool-reminder) documents every accepted value.
 

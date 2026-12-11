@@ -14,6 +14,7 @@ import { resolveDshHome } from '@hackdevcode/dsh-home-paths'
 import type {} from '@hackdevcode/dsh-system-prompt'
 import type {} from '@hackdevcode/dsh-tools'
 import { FeedbackMinerError } from './errors.ts'
+import { registerProposalTools } from './tools.ts'
 import type { FeedbackMinerErrorCode } from './errors.ts'
 import {
   buildThumbsDownProposal,
@@ -114,6 +115,17 @@ function onOptionalEvent(
     options?: { global?: boolean },
   ) => () => void
   return register.call(ctx, name, listener, { global: true })
+}
+
+/** The part of the optional audit log a proposal decision is recorded through, without depending on its package. */
+interface TrustAudit {
+  recordTrustDecision(payload: {
+    readonly scope: string
+    readonly subject: string
+    readonly decision: string
+    readonly approver: string
+    readonly reason?: string
+  }): Promise<unknown>
 }
 
 /** System prompt section name of the known-pitfalls list. */
@@ -288,6 +300,8 @@ export class FeedbackMinerService extends Service {
   protected [Service.init](): void {
     // Observe tool execution failures whenever `tools` is mounted.
     this.ctx.inject(['tools'], (scope) => {
+      const disposeTools = registerProposalTools(scope, this)
+      scope.effect(() => disposeTools, 'feedback-miner: unregister feedback_proposals')
       scope.on('tools/result', (exec, result) => {
         try {
           if (!result.isError) return
@@ -825,7 +839,20 @@ export class FeedbackMinerService extends Service {
     })
   }
 
-  private decideProposal(id: string, status: 'approved' | 'rejected', note?: string): Promise<ProposalCard> {
+  private async decideProposal(id: string, status: 'approved' | 'rejected', note?: string): Promise<ProposalCard> {
+    const card = await this.decideProposalRow(id, status, note)
+    // Every decision about a lesson is a trust decision; the audit log records it when it is mounted.
+    const audit = (this.ctx as unknown as { get(name: string): unknown }).get('auditLog') as TrustAudit | undefined
+    audit?.recordTrustDecision({
+      scope: 'feedback_proposal', subject: card.id, decision: card.status, approver: 'reviewer',
+      ...card.decisionNote === undefined ? {} : { reason: card.decisionNote.slice(0, 500) },
+    }).catch((error: unknown) => {
+      this.ctx.logger.warn('feedback-miner: could not audit the decision on %s: %s', card.id, error)
+    })
+    return card
+  }
+
+  private decideProposalRow(id: string, status: 'approved' | 'rejected', note?: string): Promise<ProposalCard> {
     return this.enqueue(async () => {
       const trimmedId = id.trim()
       if (trimmedId.length === 0) {

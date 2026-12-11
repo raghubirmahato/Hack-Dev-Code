@@ -48,11 +48,19 @@ Done means: a fact or playbook stored in one Session is in the next Session's pr
 4. **Rendering budget.** A repeatable streaming benchmark (Playwright, window in front) on a long Session, then `content-visibility: auto` for settled chat items if it lowers frame times without breaking scroll anchoring.
 5. **Desktop memory.** Measure the Electron renderer over a day of use and release background windows' caches.
 
+**Status (2026-12-12):**
+
+- Item 3 done: `repeat-tool-reminder` takes `stopPresets`; the base bundle stops loops in `unattended-safe` runs (12 identical calls, 4 edit-revert cycles, 6 repeated errors), while interactive Sessions only get reminders.
+- Item 1 done on the agent side: the `feedback_proposals` tool lists recurring failures and closes one once it is fixed and stored as a playbook, so it leaves later Sessions' pitfalls. The Settings inbox for people is still open.
+- Items 2, 4 and 5 are open: eval-gated changes need model runs to judge, and the streaming benchmark needs the window in front (a background page is throttled to one frame per second).
+
 ## Phase 3: code self-improvement under review
 
 1. A scheduled self-review run in a worktree proposes code or prompt changes as a review branch through `SelfImproveRunner`, never applied directly.
 2. The protected paths (evals, sandbox, permissions, credentials, audit) are enforced by the OS sandbox of that run, not only by the runner's check.
 3. Every accepted change is recorded in the audit log with its eval scores.
+
+**Status (2026-12-12):** item 3 started: every proposal decision is recorded in the audit log as a `feedback_proposal` trust decision when the audit log is mounted. Items 1 and 2 are open; they change how the product edits its own code and need their own review.
 
 ## Never
 

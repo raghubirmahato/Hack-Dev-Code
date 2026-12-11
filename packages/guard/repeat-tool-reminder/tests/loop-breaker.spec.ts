@@ -15,10 +15,11 @@ import * as RepeatToolGuard from '@hackdevcode/dsh-repeat-tool-reminder'
 import type { Config } from '@hackdevcode/dsh-repeat-tool-reminder'
 import { MockAdapter, textResponse, toolCallResponse } from '../../../core/agent-loop/tests/mock-adapter.ts'
 
-async function run(config: Config, responses: ReturnType<typeof toolCallResponse>[]) {
+async function run(config: Config, responses: ReturnType<typeof toolCallResponse>[], preset?: string) {
   const ctx = new Context()
   onTestFinished(async () => { await ctx.fiber.dispose() })
   await mountAgentLoopTestDependencies(ctx)
+  if (preset !== undefined) ctx.provide('permissionPresets' as never, { current: () => preset } as never)
   await ctx.plugin(AgentLoop, { agents: [] })
   await ctx.plugin(RepeatToolGuard, config)
   const calls: string[] = []
@@ -120,6 +121,15 @@ describe('identical calls', () => {
     const { calls, agent } = await run({ stopAt: 4 }, Array.from({ length: 8 }, (_, index) => edit(String(index), 'same', 'same')))
     expect(calls).toHaveLength(4)
     expect(lastResult(agent)).toContain('Stopped: edit was called 4 times in a row with identical arguments')
+  })
+
+  it('stops only in the listed presets, and only reminds elsewhere', async () => {
+    const calls8 = Array.from({ length: 8 }, (_, index) => edit(String(index), 'same', 'same'))
+    const unattended = await run({ stopAt: 4, stopPresets: ['unattended-safe'] }, calls8, 'unattended-safe')
+    expect(unattended.calls).toHaveLength(4)
+    const interactive = await run({ stopAt: 4, stopPresets: ['unattended-safe'] }, calls8, 'danger-full-access')
+    expect(interactive.calls).toHaveLength(8)
+    expect(lastResult(interactive.agent)).not.toContain('Stopped:')
   })
 
   it('refuses a stopAt at or below the first threshold', async () => {
