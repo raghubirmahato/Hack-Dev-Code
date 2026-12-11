@@ -760,22 +760,22 @@ def handle(cmd):
         opts = cmd['options']
         return wait_request('Start', '(osa{sv})', (cmd['session'], cmd.get('parent', ''), to_variant_dict(opts)), opts.get('handle_token'))
     if op == 'pointer_abs':
-        bus.call_sync(BUS_NAME, OBJ_PATH, RD_IFACE, 'NotifyPointerMotionAbsolute', GLib.Variant('(oudda{sv})', (cmd['session'], int(cmd['stream']), float(cmd['x']), float(cmd['y']), {})), None, Gio.DBusCallFlags.NONE, 5000, None)
+        bus.call_sync(BUS_NAME, OBJ_PATH, RD_IFACE, 'NotifyPointerMotionAbsolute', GLib.Variant('(oa{sv}udd)', (cmd['session'], {}, int(cmd['stream']), float(cmd['x']), float(cmd['y']))), None, Gio.DBusCallFlags.NONE, 5000, None)
         return {}
     if op == 'pointer_rel':
-        bus.call_sync(BUS_NAME, OBJ_PATH, RD_IFACE, 'NotifyPointerMotion', GLib.Variant('(odda{sv})', (cmd['session'], float(cmd['dx']), float(cmd['dy']), {})), None, Gio.DBusCallFlags.NONE, 5000, None)
+        bus.call_sync(BUS_NAME, OBJ_PATH, RD_IFACE, 'NotifyPointerMotion', GLib.Variant('(oa{sv}dd)', (cmd['session'], {}, float(cmd['dx']), float(cmd['dy']))), None, Gio.DBusCallFlags.NONE, 5000, None)
         return {}
     if op == 'pointer_button':
-        bus.call_sync(BUS_NAME, OBJ_PATH, RD_IFACE, 'NotifyPointerButton', GLib.Variant('(oiua{sv})', (cmd['session'], int(cmd['button']), int(cmd['state']), {})), None, Gio.DBusCallFlags.NONE, 5000, None)
+        bus.call_sync(BUS_NAME, OBJ_PATH, RD_IFACE, 'NotifyPointerButton', GLib.Variant('(oa{sv}iu)', (cmd['session'], {}, int(cmd['button']), int(cmd['state']))), None, Gio.DBusCallFlags.NONE, 5000, None)
         return {}
     if op == 'pointer_axis':
-        bus.call_sync(BUS_NAME, OBJ_PATH, RD_IFACE, 'NotifyPointerAxisDiscrete', GLib.Variant('(ouia{sv})', (cmd['session'], int(cmd['axis']), int(cmd['steps']), {})), None, Gio.DBusCallFlags.NONE, 5000, None)
+        bus.call_sync(BUS_NAME, OBJ_PATH, RD_IFACE, 'NotifyPointerAxisDiscrete', GLib.Variant('(oa{sv}ui)', (cmd['session'], {}, int(cmd['axis']), int(cmd['steps']))), None, Gio.DBusCallFlags.NONE, 5000, None)
         return {}
     if op == 'key_sym':
-        bus.call_sync(BUS_NAME, OBJ_PATH, RD_IFACE, 'NotifyKeyboardKeysym', GLib.Variant('(oiua{sv})', (cmd['session'], int(cmd['keysym']), int(cmd['state']), {})), None, Gio.DBusCallFlags.NONE, 5000, None)
+        bus.call_sync(BUS_NAME, OBJ_PATH, RD_IFACE, 'NotifyKeyboardKeysym', GLib.Variant('(oa{sv}iu)', (cmd['session'], {}, int(cmd['keysym']), int(cmd['state']))), None, Gio.DBusCallFlags.NONE, 5000, None)
         return {}
     if op == 'key_code':
-        bus.call_sync(BUS_NAME, OBJ_PATH, RD_IFACE, 'NotifyKeyboardKeycode', GLib.Variant('(oiua{sv})', (cmd['session'], int(cmd['keycode']), int(cmd['state']), {})), None, Gio.DBusCallFlags.NONE, 5000, None)
+        bus.call_sync(BUS_NAME, OBJ_PATH, RD_IFACE, 'NotifyKeyboardKeycode', GLib.Variant('(oa{sv}iu)', (cmd['session'], {}, int(cmd['keycode']), int(cmd['state']))), None, Gio.DBusCallFlags.NONE, 5000, None)
         return {}
     if op == 'close_session':
         bus.call_sync(BUS_NAME, cmd['session'], SESS_IFACE, 'Close', None, None, Gio.DBusCallFlags.NONE, 3000, None)
