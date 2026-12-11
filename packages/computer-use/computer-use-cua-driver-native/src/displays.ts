@@ -1563,11 +1563,15 @@ export function linuxBackend(
         : undefined
     )
   let portalReady: Promise<WaylandPortalInput | undefined> | undefined
-  const activePortal = (): Promise<WaylandPortalInput | undefined> => {
-    if (portalCandidate === undefined) return Promise.resolve(undefined)
-    if (options.portal !== undefined) return Promise.resolve(portalCandidate)
+  const activePortal = async (): Promise<WaylandPortalInput | undefined> => {
+    if (portalCandidate === undefined) return undefined
+    if (options.portal !== undefined) return portalCandidate
+    // xdotool through XWayland is the proven route to the X11 apps these tools start; the portal is the route for a
+    // Wayland desktop without it. GNOME also refuses absolute pointer positions from a portal session that shares no
+    // screen-cast stream, which this one does not.
+    if (await useXdotool()) return undefined
     portalReady ??= portalCandidate.isAvailable().then(ok => (ok ? portalCandidate : undefined), () => undefined)
-    return portalReady
+    return await portalReady
   }
   const helper = async (file: string, args: readonly string[], signal?: AbortSignal, timeoutMs?: number): Promise<string> => {
     // A cancelled caller stops waiting at once, but xdotool and ydotool are never killed midway: that could leave a
