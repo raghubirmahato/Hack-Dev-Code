@@ -316,6 +316,64 @@ export function atspiArgs(mode: 'read' | 'find' | 'point' | 'act', pid: number, 
 }
 
 /**
+ * Python for the focused text field of a process's active window: `read <pid>` prints `TEXT <json>` with its text,
+ * `insert <pid> <text>` puts the text at its caret and prints `INSERTED <json>` with the text after; either prints
+ * `NONE` without such a field. This goes through the accessibility bus, so it needs none of the remote interaction
+ * permission GNOME asks for before it lets simulated keys through.
+ */
+export const ATSPI_FOCUSED_TEXT = String.raw`
+import gi, json, sys
+gi.require_version('Atspi', '2.0')
+from gi.repository import Atspi
+
+def focused(node, depth):
+    if node is None or depth > 30:
+        return None
+    try:
+        if node.get_state_set().contains(Atspi.StateType.FOCUSED) and node.get_editable_text_iface() is not None:
+            return node
+        for i in range(min(node.get_child_count(), 300)):
+            found = focused(node.get_child_at_index(i), depth + 1)
+            if found is not None:
+                return found
+    except Exception:
+        return None
+    return None
+
+def field(pid):
+    desktop = Atspi.get_desktop(0)
+    for i in range(desktop.get_child_count()):
+        app = desktop.get_child_at_index(i)
+        if app is None or app.get_process_id() != pid:
+            continue
+        for j in range(app.get_child_count()):
+            frame = app.get_child_at_index(j)
+            if frame is not None and frame.get_state_set().contains(Atspi.StateType.ACTIVE):
+                node = focused(frame, 0)
+                if node is not None:
+                    return node
+    return None
+
+def text_of(node):
+    t = node.get_text_iface()
+    return Atspi.Text.get_text(t, 0, Atspi.Text.get_character_count(t))
+
+mode, pid = sys.argv[1], int(sys.argv[2])
+node = field(pid)
+if node is None:
+    print('NONE')
+elif mode == 'read':
+    print('TEXT ' + json.dumps(text_of(node)))
+elif mode == 'insert':
+    value = sys.argv[3]
+    caret = max(0, Atspi.Text.get_caret_offset(node.get_text_iface()))
+    if Atspi.EditableText.insert_text(node.get_editable_text_iface(), caret, value, len(value.encode('utf-8'))):
+        print('INSERTED ' + json.dumps(text_of(node)))
+    else:
+        print('NONE')
+`
+
+/**
  * Python that prints `PROMPT <title>` for each window the desktop portal is showing (GNOME's prompt to allow remote
  * interaction among them), or `NONE`. While GNOME shows that prompt, simulated input is held, then delivered to
  * whatever window has focus once the person answers.

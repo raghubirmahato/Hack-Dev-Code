@@ -12,3 +12,9 @@ Mines thumbs-down message feedback, undo/fork turn reversals, and clusters of re
 - **Three signal channels**: ingests `thumbs-down`, `undo-fork`, and `tool-error` both via direct `ctx.feedbackMiner` methods and via optional Cordis event listeners (`tools/result`, `feedback/committed`, and `session/event`).
 - **Noise-free error clustering**: normalizes volatile IDs/paths/numbers into `(tool, normalizedSignature)` fingerprints and waits until `minErrorClusterSize` (default `2`) matching errors occur before raising one deduplicated proposal card carrying all clustered evidence.
 - **Human review lifecycle**: exposes `listProposals`, `getProposal`, `approveProposal`, and `rejectProposal`, persisting decisions and notes across restarts.
+
+## Known Limitations and Deferred Work
+
+- **No review screen** — open proposals are reviewed through the `feedback_proposals` tool and the service methods; there is no Settings page where the person approves or rejects them.
+- **Approval does not change behavior by itself** — approving a proposal records the decision; any fix still has to be made (a playbook, a code change) by an agent or the person.
+- **Heuristic clustering** — error fingerprints normalize ids, paths and numbers; two different failures whose messages normalize alike share one card.

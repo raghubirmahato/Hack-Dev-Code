@@ -15,3 +15,9 @@ kind: "package-reference"
 |---|---|---|---|
 | `dbPath` | `string` | `<home>/cache/media-cache.sqlite` | Path to the SQLite database file (`:memory:` supported for tests). |
 | `maxEntries` | `number` | `5000` | Maximum cached rows retained before least-recently-used eviction. |
+
+## Known Limitations and Deferred Work
+
+- **Stale entries after a pipeline change** — entries are keyed by content hash, kind and pipeline version; a changed recognizer or prompt that keeps its pipeline version keeps serving the old output until the version is bumped.
+- **Eviction counts rows, not bytes** — `maxEntries` bounds the number of cached outputs, so a few very long transcripts can make the file larger than the row count suggests.
+- **One host** — the database is a local SQLite file; Hosts on other machines do not share it.

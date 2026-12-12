@@ -8,3 +8,9 @@ Self-improving per-domain website playbooks built on `@hackdevcode/dsh-memory-st
 - **Failure-to-proposal mining**: `recordSiteOutcome` updates playbook success/failure counts and routes site failures into `ctx.feedbackMiner` to produce pending proposals with evidence and candidate step updates.
 - **One-click eval-gated accept & automatic rollback**: `acceptProposal` runs candidate playbook changes through `ctx.selfImprove.evaluateDataMutation`, committing the new version and approving the E2 proposal only when evals pass with zero regressions, or automatically restoring the prior snapshot on regression.
 - **One-click Client UI**: `PlaybookProposalCard` (`./client`) renders domain, evidence snippets, current vs proposed steps, and a single-click `Accept change` button with inline applied and rolled-back feedback.
+
+## Known Limitations and Deferred Work
+
+- **Card not mounted** — `PlaybookProposalCard` is exported from `./client` but no bundle mounts it yet, so proposals are accepted through the service.
+- **Default check is structural** — unless the caller passes an `evalRunner`, `acceptProposal` validates the candidate steps' structure rather than running them against the site, so a well-formed but wrong playbook passes.
+- **Domain keys** — playbooks are keyed by normalized domain, so different sites on one domain share a playbook.

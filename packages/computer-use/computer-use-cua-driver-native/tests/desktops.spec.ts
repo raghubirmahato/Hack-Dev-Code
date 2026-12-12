@@ -3,7 +3,7 @@ import { accessibleLaunch, ACCESSIBLE_APP_ENV, applyX11Geometry, LAUNCH_SCRIPT, 
 import { parseKeys } from '../src/keys.ts'
 import type { CommandRunner } from '../src/displays.ts'
 import { gvariantString, parseKdotoolGeometry, parseWindowCalls } from '../src/wayland.ts'
-import { PORTAL_PROMPT } from '../src/atspi.ts'
+import { ATSPI_FOCUSED_TEXT, PORTAL_PROMPT } from '../src/atspi.ts'
 
 describe('GNOME Shell through the Window Calls extension', () => {
   it('unwraps the GVariant string gdbus prints', () => {
@@ -99,15 +99,30 @@ describe('KWin through kdotool', () => {
 describe('GNOME on Wayland without the extension or ydotoold', () => {
   /** A GNOME Wayland session with XWayland, one X11 Mousepad window, and ydotoold stopped or running. */
   function session(
-    daemon: boolean, covered = { pointer: false, keyboard: false, popup: false }, portal = { prompt: 'NONE', afterInput: 'NONE' },
+    daemon: boolean, covered = { pointer: false, keyboard: false, popup: false },
+    portal: { prompt: string; afterInput: string; afterType?: string } = { prompt: 'NONE', afterInput: 'NONE' },
+    field?: { text: string; keysArrive: boolean },
   ): { run: CommandRunner; sent: string[] } {
     const sent: string[] = []
     const run: CommandRunner = async (file, args) => {
       if (file === 'sh' && String(args[1]).startsWith('pgrep -x ydotoold')) return daemon ? 'yes\n' : ''
       if (file === 'sh' && args[1] === 'command -v "$1" >/dev/null 2>&1 && echo yes') return args[3] === 'xdotool' ? 'yes\n' : ''
       if (file === 'gdbus') throw new Error('GDBus.Error:org.freedesktop.DBus.Error.UnknownMethod')
-      // GNOME's consent prompt: showing from the start, or appearing once input has been sent.
-      if (file === 'python3' && args[1] === PORTAL_PROMPT) return sent.some(line => line.startsWith('xdotool mousemove_relative')) ? portal.afterInput : portal.prompt
+      // GNOME's consent prompt: showing from the start, appearing once input has been sent, or once keys were typed.
+      if (file === 'python3' && args[1] === PORTAL_PROMPT) {
+        if (portal.afterType !== undefined && sent.some(line => line.startsWith('xdotool type'))) return portal.afterType
+        return sent.some(line => line.startsWith('xdotool mousemove_relative')) ? portal.afterInput : portal.prompt
+      }
+      // Mousepad's focused text field over AT-SPI: typed keys show up in it when GNOME lets them through.
+      if (file === 'python3' && args[1] === ATSPI_FOCUSED_TEXT) {
+        if (field === undefined || args[3] !== '4100') return 'NONE\n'
+        const typed = field.keysArrive ? sent.filter(line => line.startsWith('xdotool type')).map(line => line.split(' -- ')[1] ?? '').join('') : ''
+        if (args[2] === 'insert') {
+          sent.push(`atspi insert ${String(args[4])}`)
+          return `INSERTED ${JSON.stringify(field.text + typed + String(args[4]))}\n`
+        }
+        return `TEXT ${JSON.stringify(field.text + typed)}\n`
+      }
       if (file === 'sh' && String(args[1]).startsWith('ps -o args= -C Xwayland')) return 'yes\n'
       // As measured on Kali: the content at (80, 118) under a 38-pixel title bar, while wmctrl says (105, 181).
       if (file === 'sh' && args[1] === X11_GEOMETRY) return '0x2a00004 80 118 0 0 38 0\n'
@@ -192,6 +207,26 @@ describe('GNOME on Wayland without the extension or ydotoold', () => {
     await expect(now.keys(parseKeys('ctrl+s'))).rejects.toThrow('GNOME is asking the person to allow remote interaction ("Remote desktop")')
     expect(first.sent).toEqual(['xdotool mousemove_relative -- 1 0', 'xdotool mousemove_relative -- -1 0'])
     expect(await now.inputHint?.()).toContain('the input is held until they answer and then delivered to whatever window has focus')
+  })
+
+  it('types through the accessibility bus while GNOME holds keys, or when it drops them', async () => {
+    const none = { pointer: false, keyboard: false, popup: false }
+    // The prompt is showing: no key goes out, and the text goes in at the field's caret.
+    const asking = session(false, none, { prompt: 'PROMPT Remote desktop', afterInput: 'PROMPT Remote desktop' }, { text: 'ab', keysArrive: false })
+    await linuxBackend(asking.run, env).type('héllo', false)
+    expect(asking.sent).toEqual(['atspi insert héllo'])
+    // A session shared with the switch off: the keys go out, never arrive, and the text then goes in once.
+    const dropped = session(false, none, undefined, { text: '', keysArrive: false })
+    await linuxBackend(dropped.run, env).type('check', false)
+    expect(dropped.sent.filter(line => !line.startsWith('xdotool mousemove_relative'))).toEqual(['xdotool type --clearmodifiers --delay 12 -- check', 'atspi insert check'])
+    // Keys that arrive need nothing more.
+    const allowed = session(false, none, undefined, { text: '', keysArrive: true })
+    await linuxBackend(allowed.run, env).type('check', false)
+    expect(allowed.sent.at(-1)).toBe('xdotool type --clearmodifiers --delay 12 -- check')
+    // The prompt appears only after the keys went out: GNOME holds them, so the same text is not entered again.
+    const late = session(false, none, { prompt: 'NONE', afterInput: 'NONE', afterType: 'PROMPT Remote desktop' }, { text: '', keysArrive: false })
+    await expect(linuxBackend(late.run, env).type('check', false)).rejects.toThrow('GNOME is asking the person to allow remote interaction')
+    expect(late.sent.some(line => line.startsWith('atspi'))).toBe(false)
   })
 
   it('explains that GNOME may hold input back until the person allows it', async () => {

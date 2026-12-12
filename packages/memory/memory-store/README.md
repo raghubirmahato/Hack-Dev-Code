@@ -11,3 +11,9 @@ Persistent episodic memory (SQLite FTS5 with optional cosine vector blending) an
 - **Retired lessons**: a playbook whose failures reach its successes plus two leaves the digest, so a lesson that stopped working stops spreading; `memory_recall` still finds it.
 - **Learning guidance**: a fixed `# Learning from experience` section (`MEMORY_GUIDANCE_SECTION`, about 200 tokens) tells every agent to recall before complex or familiar work, store a playbook after solving something non-obvious, record outcomes, and store durable facts but never secrets.
 - **On by default**: the base bundle mounts it; data stays in `<DSH_HOME>/memory/memory-store.sqlite`.
+
+## Known Limitations and Deferred Work
+
+- **Keyword recall by default** — vector similarity is off (`vectors: false`), so recall matches words through FTS5; a memory phrased with different words can be missed.
+- **No secret scanning on store** — the guidance tells agents never to store secrets, but stored text is not checked for them.
+- **Digest fixed per Session** — memories stored during a Session reach the prompt only in later Sessions; within the Session, `memory_recall` finds them.

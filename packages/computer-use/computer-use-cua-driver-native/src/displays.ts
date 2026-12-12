@@ -28,7 +28,7 @@ import {
   PLAYBOOK_MAX_STEPS, savePlaybook, substitutePlaybookSteps, validatePlaybookSteps,
 } from './playbook.ts'
 import { checkedExpectation, describeExpectation, waitForChange, waitForStable } from './verify.ts'
-import { ATSPI_HELPERS, atspiArgs, PORTAL_PROMPT } from './atspi.ts'
+import { ATSPI_FOCUSED_TEXT, ATSPI_HELPERS, atspiArgs, PORTAL_PROMPT } from './atspi.ts'
 import { formatSetup, LINUX_PROBE, linuxSetup, parseProbe, WINDOWS_PROBE, windowsSetup } from './setup.ts'
 import type { SetupReport } from './setup.ts'
 import type { CheckedExpectation, Expectation } from './verify.ts'
@@ -1487,10 +1487,12 @@ export const LAUNCH_SCRIPT = 'app="$1"; shift; vars="$*"; set -f; set -- $app; '
 /**
  * Settings that make apps open as X11 apps under XWayland: GTK, Qt, SDL and Firefox through their own switches, and
  * Chromium-based browsers and Electron apps, which follow the session, by hiding the Wayland display from them.
+ * Without the Wayland display, GTK apps pick the IBus input method, which on GNOME drops plain keys sent through
+ * XWayland (GNOME Calculator received `*` but none of the digits of `123*45`), so they get GTK's own simple one.
  */
 export const X11_APP_ENV: readonly string[] = [
   '-u', 'WAYLAND_DISPLAY', 'XDG_SESSION_TYPE=x11', 'GDK_BACKEND=x11', 'QT_QPA_PLATFORM=xcb', 'SDL_VIDEODRIVER=x11', 'MOZ_ENABLE_WAYLAND=0',
-  'ELECTRON_OZONE_PLATFORM_HINT=x11',
+  'ELECTRON_OZONE_PLATFORM_HINT=x11', 'GTK_IM_MODULE=gtk-im-context-simple',
 ]
 
 /** Settings that make Chromium-based and Qt apps expose their controls through AT-SPI, which they skip unless asked. */
@@ -1735,6 +1737,52 @@ export function linuxBackend(
     const line = out.split(/\r?\n/u).find(row => row.startsWith('PROMPT '))
     return line?.slice('PROMPT '.length).trim()
   }
+  /** The refusal while GNOME's prompt holds simulated input; `held` marks it, so typing can go another way. */
+  const refuse = (prompt: string): Error & { held: true } => Object.assign(new Error(`GNOME is asking the person to allow remote interaction ("${prompt}"); until they answer, simulated keys and clicks are held and delivered later to whatever window has focus then, so nothing was pressed or typed. Ask them to answer it (denying discards what is held), then continue. `
+    + 'Its Allow Remote Interaction switch must be on before Share: sharing with the switch off starts a session that drops every key and click. '
+    + 'Meanwhile desktop_element still sets text fields (set_value) and presses buttons (invoke) without that permission.'), { held: true as const })
+  /** The focused text field's text in a process's active window, through AT-SPI; undefined without one. */
+  const fieldText = async (pid: number, insert?: string): Promise<string | undefined> => {
+    const out = await run('python3', ['-c', ATSPI_FOCUSED_TEXT, insert === undefined ? 'read' : 'insert', String(pid), ...insert === undefined ? [] : [insert]], 15_000)
+      .catch(() => 'NONE')
+    const match = /^(?:TEXT|INSERTED) (.*)$/mu.exec(out)
+    if (match === null || (insert !== undefined && !out.includes('INSERTED '))) return undefined
+    let text: unknown
+    try {
+      text = JSON.parse(match[1] ?? '')
+    } catch (error) {
+      // The helper printed something other than its JSON line: treat it as no readable field.
+      void error
+    }
+    return typeof text === 'string' ? text : undefined
+  }
+  /**
+   * Type on a GNOME desktop that gates simulated keys behind its remote interaction permission. While its prompt
+   * holds input, or when the keys went out but never reached the focused field (a session shared with the switch
+   * off drops them), the text goes in at the field's caret through AT-SPI instead, which needs no permission.
+   * Keys GNOME is still holding are never followed by the same text through AT-SPI, which would enter it twice.
+   */
+  const typeGated = async (pid: number | undefined, text: string, send: () => Promise<void>): Promise<void> => {
+    const fits = pid !== undefined && Buffer.byteLength(text) <= ACCESSIBLE_TYPE_LIMIT
+    const before = fits ? await fieldText(pid) : undefined
+    try {
+      await consented(send)
+    } catch (error) {
+      if (fits && before !== undefined && (error as { held?: unknown }).held === true && await fieldText(pid, text) !== undefined) return
+      throw error
+    }
+    if (!fits || before === undefined) return
+    for (let waited = 0; waited < TYPE_ARRIVAL_MS; waited += 200) {
+      if (await fieldText(pid) !== before) return
+      await new Promise(resolve => setTimeout(resolve, 200))
+    }
+    const asking = await portalPrompt()
+    if (asking !== undefined) throw refuse(asking)
+    if (await fieldText(pid, text) === undefined) {
+      throw new Error('the keys were sent but nothing reached the focused text field, and it does not take text through the accessibility bus either; '
+        + 'GNOME may be dropping simulated input (a remote desktop session shared with Allow Remote Interaction off): ask the person to stop it from the top bar')
+    }
+  }
   /** When simulated input was last sent, to tell the first input after a quiet spell. */
   let lastInput = 0
   /**
@@ -1745,8 +1793,6 @@ export function linuxBackend(
    */
   const consented = async <T>(send: () => Promise<T>): Promise<T> => {
     if (!await isGated()) return send()
-    const refuse = (prompt: string): Error => new Error(`GNOME is asking the person to allow remote interaction ("${prompt}"); until they answer, simulated keys and clicks are held and delivered later to whatever window has focus then, so nothing was pressed or typed. Ask them to answer it (denying discards what is held), then continue. `
-      + `Its Allow Remote Interaction switch must be on before Share: sharing with the switch off starts a session that drops every key and click.`)
     const asking = await portalPrompt()
     if (asking !== undefined) throw refuse(asking)
     if (Date.now() - lastInput > CONSENT_QUIET_MS) {
@@ -1782,15 +1828,16 @@ export function linuxBackend(
    * native Wayland window or the shell.
    * @throws when another window has the keyboard; nothing has been sent.
    */
-  const keyboardAtX11 = async (): Promise<void> => {
-    if (!await throughXWayland()) return
+  const keyboardAtX11 = async (): Promise<number | undefined> => {
+    if (!await throughXWayland()) return undefined
     const active = Number((await run('xdotool', ['getactivewindow']).catch(() => '')).trim())
     const listed = await windows()
-    if (listed.some(window => window.handle === active)) return
+    const own = listed.find(window => window.handle === active)
+    if (own !== undefined) return own.pid
     // An app's popups and bubbles (a browser's sign-in bubble, a menu) are X11 windows of its own that the window list
     // leaves out: they count when they belong to the process of a listed window.
     const owner = Number.isFinite(active) && active > 0 ? Number((await run('xdotool', ['getwindowpid', String(active)]).catch(() => '')).trim()) : 0
-    if (owner > 0 && listed.some(window => window.pid === owner)) return
+    if (owner > 0 && listed.some(window => window.pid === owner)) return owner
     throw new Error('the keyboard is with a window these tools cannot reach (a native Wayland app or the shell), so nothing was typed; bring one of the listed windows to the front first')
   }
   /** Run xdotool with its arguments when input goes through it, else ydotool with the other set. */
@@ -2017,8 +2064,8 @@ export function linuxBackend(
         await portal.type(text, signal)
         return
       }
-      await keyboardAtX11()
-      await consented(async () => {
+      const pid = await keyboardAtX11()
+      const send = async (): Promise<void> => {
         // Long text goes through the clipboard (wl-clipboard on Wayland, xclip on X11), putting the earlier clipboard
         // text back; without the clipboard tool it is typed.
         if (paste === true) {
@@ -2036,7 +2083,9 @@ export function linuxBackend(
           return
         }
         await helper('ydotool', ['type', '--key-delay', '12', '--', text], signal, 30_000 + text.length * 15)
-      })
+      }
+      if (await isGated()) await typeGated(pid, text, send)
+      else await send()
     },
     windows,
     async windowAt(x, y) {
@@ -4114,6 +4163,10 @@ const LAUNCH_SETTLE_MS = 1200
 
 /** How long without input before the next input is checked for having made GNOME ask for consent. */
 const CONSENT_QUIET_MS = 20_000
+/** How long typed keys get to show up in the focused field before GNOME is taken to have dropped them. */
+const TYPE_ARRIVAL_MS = 1600
+/** The most text, in UTF-8 bytes, that goes in through AT-SPI: it is one command-line argument, which Linux caps at 128 KiB. */
+const ACCESSIBLE_TYPE_LIMIT = 100_000
 
 /** How long GNOME takes to show its consent prompt after the first input. */
 const CONSENT_SETTLE_MS = 400

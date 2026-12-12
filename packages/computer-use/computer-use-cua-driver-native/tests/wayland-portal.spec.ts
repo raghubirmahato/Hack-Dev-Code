@@ -563,7 +563,8 @@ describe('linuxBackend Wayland portal integration', () => {
 describe('RemoteDesktop portal helper', () => {
   it('passes the options dictionary second in every Notify call, as the portal interface declares', async () => {
     const { WAYLAND_PORTAL_HELPER } = await import('../src/wayland-portal.ts')
-    const signatures = [...WAYLAND_PORTAL_HELPER.matchAll(/'(Notify\w+)', GLib\.Variant\('(\([^']+\))'/gu)].map(match => [match[1], match[2]])
+    const calls = WAYLAND_PORTAL_HELPER.matchAll(/'(Notify\w+)', GLib\.Variant\('(\([^']+\))'/gu)
+    const signatures = [...calls].map(match => [match[1], match[2]])
     expect(Object.fromEntries(signatures)).toEqual({
       NotifyPointerMotionAbsolute: '(oa{sv}udd)',
       NotifyPointerMotion: '(oa{sv}dd)',
