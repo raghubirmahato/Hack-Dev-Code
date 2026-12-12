@@ -7,7 +7,7 @@ kind: "package-reference"
 
 ## Summary
 
-Models tend to answer an unprecedented request ("design an aircraft" asked before 1903) with "that is not possible", because nothing in their training shows how. This row adds one fixed system-prompt section that turns such a request into work: reduce it to first principles, research, generate approaches, build the smallest prototype, simulation or calculation that tests the riskiest assumption, iterate, and keep going across turns with a goal. When a requirement truly conflicts with an established law, the agent names the law and keeps working on the closest design that serves the person's goal. It must still report exactly what it verified and never claim a result it has not demonstrated.
+Models tend to answer an unprecedented request ("design an aircraft" asked before 1903) with "that is not possible", because nothing in their training shows how. This row adds one fixed system-prompt section that turns such a request into work: reduce it to first principles, research, generate approaches, build the smallest prototype, simulation or calculation that tests the riskiest assumption, iterate, and keep going across turns. When a requirement truly conflicts with an established law, the agent names it and works on the closest design that serves the goal, and never claims a result it has not demonstrated.
 
 ## Use this package
 

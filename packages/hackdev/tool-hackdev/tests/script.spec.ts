@@ -680,7 +680,7 @@ describe('HACKDEV_SCRIPT', () => {
     }))
     // Wave 1 sets the baseline, wave 2 leaves as much undone: the run stops there instead of using all six waves.
     expect(calls.filter(c => c.label.startsWith('Integrator'))).toHaveLength(2)
-    expect((value as unknown as { stalled: boolean }).stalled).toBe(true)
+    expect(readReport(value).stalled).toBe(true)
     expect(value.status).toBe('needs-attention')
   })
 
@@ -779,7 +779,7 @@ describe('Sentinel Gate choice', () => {
     expect(calls.some(c => c.label === 'Sentinel: gate selector')).toBe(false)
     expect(value.gates.map(g => g.gate)).toEqual(['Verifier'])
     expect(value.status).toBe('complete')
-    const report = value as unknown as HackDevReport
+    const report = readReport(value)
     expect(report.gateSelection).toEqual({ source: 'planner', reason: 'verifier: a CLI with no untrusted input', gates: ['Verifier'] })
     expect(renderReport(report, 16_384)).toContain('- chosen by the planner: Verifier (verifier: a CLI with no untrusted input)')
     // The planner is told how to choose.
@@ -808,7 +808,7 @@ describe('Sentinel Gate choice', () => {
     }))
     expect(gateLabels(calls)).toEqual(['Gate 1 Quality+UX round 1'])
     expect(value.gates.map(g => g.gate)).toEqual(['Quality and UX reviewer'])
-    expect((value as unknown as HackDevReport).gateSelection?.source).toBe('lead agent')
+    expect(readReport(value).gateSelection?.source).toBe('lead agent')
   })
 
   it('adds the lead agent\'s custom gates to the planner\'s choice', async () => {
@@ -841,7 +841,7 @@ describe('Sentinel Gate choice', () => {
     expect(ask.prompt).toContain('src/api.ts')
     expect(gateLabels(calls)).toEqual(['Gate 1 Security round 1'])
     expect(value.gates.map(g => g.gate)).toEqual(['Security reviewer'])
-    expect((value as unknown as HackDevReport).gateSelection).toEqual({
+    expect(readReport(value).gateSelection).toEqual({
       source: 'gate selector', reason: 'checked git diff; security: new endpoint parses JSON', gates: ['Security reviewer'],
     })
   })
@@ -851,7 +851,7 @@ describe('Sentinel Gate choice', () => {
     expect(none.value.gates.map(g => g.gate)).toEqual(['Verifier'])
     const failed = await runScript(HACKDEV_REVIEW_SCRIPT, ARGS, defaultImpl({ 'Sentinel: gate selector': () => null }))
     expect(failed.value.gates.map(g => g.gate)).toEqual(['Verifier', 'Quality and UX reviewer', 'Security reviewer'])
-    expect((failed.value as unknown as HackDevReport).gateSelection?.source).toBe('default')
+    expect(readReport(failed.value).gateSelection?.source).toBe('default')
   })
 
   it('stops a gate\'s fix rounds once a round fixes nothing and leaves the same issues open', async () => {
@@ -961,7 +961,7 @@ describe('helpers', () => {
     expect((gates[0]!['screenshots'] as { observation: string }[]).length).toBe(4)
     expect((gates[0]!['screenshots'] as { observation: string }[])[0]!.observation.length).toBe(200)
     // Reports from before waves/criteria existed still project.
-    const old = { ...REPORT, waves: undefined, criteria: undefined } as unknown as HackDevReport
+    const { waves: _waves, criteria: _criteria, ...old } = REPORT
     const legacy = compactReport(old) as Record<string, unknown>
     expect(legacy['waves']).toBe(1)
     expect(legacy['criteria']).toEqual([])

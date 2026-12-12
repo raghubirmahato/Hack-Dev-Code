@@ -405,7 +405,8 @@ it('adds the image-describer row to the footer while the vision bridge settings 
   })
   const entry = b.slots.entries('settings.models.footer')[0]!
   expect(entry.component).toBe(ImageDescriberRow)
-  const face = (entry.inject as unknown as () => import('../src/client/image-describer-controller.ts').ImageDescriberFace)()
+  const injectFace: () => import('../src/client/image-describer-controller.ts').ImageDescriberFace = entry.inject as never
+  const face = injectFace()
   // This bench serves no model catalog, so the row offers the retry; provider changes and reconnects ask again.
   await vi.waitFor(() => { expect(face.hooks.imageDescriber.getSnapshot()).toMatchObject({ available: true, catalogStatus: 'error' }) })
   b.remote.emit('llm/adapters-updated', [])

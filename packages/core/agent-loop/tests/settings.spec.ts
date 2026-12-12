@@ -85,7 +85,7 @@ it('keeps a subagent\'s own identity and gives it the custom instructions under 
   persona(ctx, 'You are a code search specialist.')
   await live.update({ customInstructions: 'Answer in British English.' })
   // A child session records its delegation depth; only the agent the person talks to takes on the persona.
-  const child = { agent: { session: { header: { delegationDepth: 1 } }, options: {} } } as unknown as AssembleContext
+  const child: AssembleContext = { agent: { session: { header: { delegationDepth: 1 } }, options: {} } } as never
   expect(renderPrompt(await ctx.systemPrompt.assemble(child))).toBe([
     'You are an AI agent powered by Hack Dev Code.',
     'You are a code search specialist.',

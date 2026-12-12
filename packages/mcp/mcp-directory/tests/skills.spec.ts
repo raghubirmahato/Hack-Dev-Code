@@ -76,7 +76,7 @@ describe('the skill directory', () => {
     const lock = await readSkillsLock(dir)
     // Entries are kept in name order, whatever order they were installed in.
     expect(Object.keys(lock.skills)).toEqual(['docx', 'pdf'])
-    expect(lock.skills['pdf']).toEqual({ repository: pdf.repository, path: 'skills/pdf', commit: COMMIT, installedAt: expect.any(String) as unknown })
+    expect(lock.skills['pdf']).toEqual({ repository: pdf.repository, path: 'skills/pdf', commit: COMMIT, installedAt: expect.any(String) as string })
     expect(lock.skills['docx']?.commit).toBe('b'.repeat(64))
     expect(await removeSkill(pdf, dir)).toBe(true)
     expect(Object.keys((await readSkillsLock(dir)).skills)).toEqual(['docx'])

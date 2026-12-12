@@ -24,6 +24,7 @@ import WorkingDirectory from '@hackdevcode/dsh-working-directory'
 export { createInboxStub, unsupportedInbox } from './inbox.ts'
 export { unsupportedModel } from './model.ts'
 export { provideWorkingDirectoryFixture } from './working-directory-fixture.ts'
+export { moduleTableLoader } from './module-loader.ts'
 
 interface DriverInbox extends Inbox {
   claim(target: InboxTarget, turn: number): UserMessage[]

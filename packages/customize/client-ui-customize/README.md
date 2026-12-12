@@ -7,7 +7,7 @@ kind: "package-reference"
 
 ## Summary
 
-The **Customize** section of Settings. Four pages let a person give the agent more to work with: **Skills** shows the built-in skills and installs and removes directory skills, **Connectors** signs in to any website from a pasted link, signs in to services with a connector, or adds one by its MCP address, and **MCP servers** turns directory servers on and off, stores their keys and folders, and adds a server of your own from a command or an address, and **App Control** lists the apps installed on the computer and connects one with a click, so the agent can operate it through a generated MCP server. The plugin marketplace lives on the Plugins page under **Discover**.
+The **Customize** section of Settings, with four pages. **Skills** shows built-in skills and installs or removes directory skills. **Connectors** signs in to a website from a pasted link, to a service through a connector, or adds a connector by its MCP address. **MCP servers** turns directory servers on and off, stores their keys and folders, and adds your own server from a command or an address. **App Control** lists installed apps and connects one with a click, so the agent operates it through a generated MCP server. The plugin marketplace is on the Plugins page under **Discover**.
 
 ## Table of Contents
 

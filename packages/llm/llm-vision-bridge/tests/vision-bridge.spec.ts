@@ -42,7 +42,7 @@ function fakeLlm(routes: Record<string, StreamChunk[]>, models: Record<string, L
         calls.push(options)
         yield * routes[`${options.provider}/${options.model}`] ?? failure
       },
-    } as unknown as ConstructorParameters<typeof VisionDescriber>[0],
+    } as never,
   }
 }
 
@@ -107,7 +107,7 @@ describe('VisionDescriber', () => {
   it('does not wait on its own description when a vision call comes back as text-only', async () => {
     const holder: { describer?: VisionDescriber } = {}
     let nested: string | undefined = 'unset'
-    const llm = {
+    const llm: ConstructorParameters<typeof VisionDescriber>[0] = {
       listProviders: () => [],
       listModels: () => Promise.resolve([]),
       async * stream(options: GenerateOptions): AsyncIterable<StreamChunk> {
@@ -115,7 +115,7 @@ describe('VisionDescriber', () => {
         nested = await holder.describer?.describe(image('a'), options)
         yield * textReply('Described.')
       },
-    } as unknown as ConstructorParameters<typeof VisionDescriber>[0]
+    }
     const describer = new VisionDescriber(llm, config({ provider: 'vision', model: 'vl', autoSelect: false }))
     holder.describer = describer
     expect(await describer.describe(image('a'), textOnly)).toBe('Described.')

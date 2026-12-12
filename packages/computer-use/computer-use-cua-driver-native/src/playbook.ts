@@ -384,7 +384,7 @@ export function parseStoredPlaybook(raw: string, expectedName?: string): Desktop
   if (Buffer.byteLength(raw, 'utf8') > PLAYBOOK_MAX_BYTES) return undefined
   let parsed: unknown
   try {
-    parsed = JSON.parse(raw) as unknown
+    parsed = JSON.parse(raw)
   } catch (error) {
     // Malformed JSON is treated as an absent playbook by callers.
     void error

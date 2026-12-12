@@ -755,7 +755,7 @@ describe('reconnect supervisor', () => {
       instances[1]!.onerror?.(postRejected(404, 'Session not found'))
       await vi.waitFor(() => {
         expect(cell.current()).toEqual({
-          state: 'failed', reason: 'gave-up', lastError: 'server session expired', nextProbeAtMs: expect.any(Number) as unknown,
+          state: 'failed', reason: 'gave-up', lastError: 'server session expired', nextProbeAtMs: expect.any(Number) as number,
         })
       })
       await vi.waitFor(() => { expect(ctx.tools.get('mcp__srv__remote')).toBeUndefined() })

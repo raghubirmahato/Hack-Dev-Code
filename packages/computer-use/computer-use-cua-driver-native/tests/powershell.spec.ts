@@ -34,7 +34,7 @@ function fakePowerShell(answer: (script: string) => { ok: boolean; text: string 
         newline = pending.indexOf('\n')
       }
     })
-    return child as unknown as ChildProcessWithoutNullStreams
+    return child as never
   }
   return { spawn, scripts, spawned: () => spawned, killed: () => killed }
 }

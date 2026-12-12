@@ -70,7 +70,8 @@ describe('HackDevCard for a swarm', () => {
     expect(view?.stalled).toBe(false)
     expect(readHackDevMeta({ ...meta, swarm: { name: 'x' } })).toBeNull()
     // A mission payload has no swarm.
-    expect(readHackDevMeta(compactReport({ ...SWARM, swarm: undefined } as unknown as HackDevReport))?.swarm).toBeNull()
+    const { swarm: _swarm, ...mission } = SWARM
+    expect(readHackDevMeta(compactReport(mission))?.swarm).toBeNull()
   })
 
   it('shows the members with their pinned models, workers by @name and the monitor notice', () => {

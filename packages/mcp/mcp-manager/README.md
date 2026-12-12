@@ -225,8 +225,6 @@ Read these pages when the package-level contract is not enough.
 <a id="model-experience"></a>
 ## Model Experience
 
-Indirectly, through the `dsh-mcp-client` instances it mounts, whose server-qualified tools and schemas enter requests. The manager itself registers no prompt or tool content; the workspace row does, while a repository's servers wait for approval.
-
 ### Workspace servers
 
 #### What the model sees
@@ -249,9 +247,19 @@ One small schema and a line per waiting server, only for a directory with such a
 
 The tool and section appear when a root agent first starts in such a directory and leave once the servers start, each changing the tool list once.
 
+### Mounted MCP client tools
+
+#### What the model sees
+
+The server-qualified tools of the `dsh-mcp-client` instances the manager mounts, as the mcp-client README documents; the manager itself adds no request content.
+
+#### Token effect
+
+Each mounted server's tool schemas cost their own tokens; the manager adds none.
+
 #### KV Cache effect
 
-No direct invalidation; mounting, rebuilding, and unmounting instances changes tool definitions exactly as the mcp-client README documents, and the manager adds no request content of its own.
+No direct invalidation; mounting, rebuilding, and unmounting instances changes tool definitions exactly as the mcp-client README documents.
 
 ## Known Limitations and Deferred Work
 

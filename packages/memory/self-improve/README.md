@@ -7,7 +7,9 @@ kind: "package-reference"
 
 ## Summary
 
-This package enforces safety limits on automated self-improvement proposals:
+This package enforces safety limits on automated self-improvement proposals. Candidate edits to protected paths (eval harnesses, sandbox and guard packages, credentials, audit logs, `.git`) are refused. Each proposal is classified as `'data'` or `'review-only'`, and callers cannot downgrade a review-only edit. Edits are applied in an isolated worktree and evaluated first: review-only proposals only commit to a `self-improve/<id>` branch for human review, and data proposals apply only when evals pass with no regressions, rolling back otherwise.
+
+## Safety limits
 
 1. **Path-denying sandbox policy (`assertAllowedPath`, `PROTECTED_PATH_RULES`).** Every candidate edit path is normalized (converting Windows backslashes and resolving `.` / `..` segments) and checked case-insensitively before touching disk or git. Writes to eval harnesses (`scripts/eval/**`), sandbox packages (`packages/sandbox/**`), permission and guard packages (`packages/guard/**`, `**/permission*/**`, `**/risk-guard/**`), credentials (`**/.credentials*`, `**/credentials*`, `**/.env*`, `**/*.pem`, `**/*.key`), audit logs (`packages/guard/audit-log/**`, `**/audit-log/**`, `**/*audit*.jsonl`), `.git/**`, absolute paths, or path-traversal targets are unconditionally blocked with `SELF_IMPROVE_PROTECTED_PATH`.
 2. **Fail-safe change classification (`classifyProposalKind`).** Proposals are classified as `'data'` (memory compaction snapshots, playbooks, App Control recipes, routing weights, or explicit data-store mutations) or `'review-only'` (any code file, prompt file, `AGENTS.md`, or mixed proposal). Callers cannot downgrade a `'review-only'` edit to `'data'`.

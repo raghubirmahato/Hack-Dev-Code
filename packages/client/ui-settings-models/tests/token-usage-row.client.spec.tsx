@@ -38,7 +38,7 @@ const summary: LlmUsageSummary = {
 }
 
 function renderRow(loadUsage: () => Promise<LlmUsageSummary>) {
-  const props = { t, loadUsage } as unknown as TokenUsageRowProps
+  const props: TokenUsageRowProps = { t, loadUsage } as never
   return render(<TokenUsageRow {...props} />)
 }
 

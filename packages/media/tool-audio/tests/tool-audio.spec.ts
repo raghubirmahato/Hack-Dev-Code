@@ -40,6 +40,14 @@ import {
 } from '../src/index.ts'
 import * as ToolAudio from '../src/index.ts'
 
+/** The transcript value of a `read_audio` result; fails the test when the result carries none. */
+function audioValue(value: unknown): AudioReadValue {
+  const isAudio = (candidate: unknown): candidate is AudioReadValue => typeof candidate === 'object' && candidate !== null
+    && 'segments' in candidate && Array.isArray(candidate.segments) && 'duration' in candidate && typeof candidate.duration === 'number'
+  if (!isAudio(value)) throw new Error('read_audio returned no transcript value')
+  return value
+}
+
 const dirs: string[] = []
 const contexts: Context[] = []
 afterEach(async () => {
@@ -239,7 +247,7 @@ describe('WAV encoding, decoding, and FFmpeg 16 kHz mono conversion', () => {
         arguments: { file_path: filePath },
       })
       expect(outcome.isError, label).toBe(false)
-      const val = outcome.value as unknown as AudioReadValue
+      const val = audioValue(outcome.value)
       expect(val.duration, label).toBeGreaterThan(4.8)
       expect(val.duration, label).toBeLessThan(5.2)
       expect(val.segments.length, label).toBe(2)
@@ -258,7 +266,7 @@ describe('WAV encoding, decoding, and FFmpeg 16 kHz mono conversion', () => {
       arguments: { file_path: stereoWav, start: 2.5, end: 4.5 },
     })
     expect(sliced.isError).toBe(false)
-    const slicedVal = sliced.value as unknown as AudioReadValue
+    const slicedVal = audioValue(sliced.value)
     expect(slicedVal.start).toBe(2.5)
     expect(slicedVal.end).toBe(4.5)
     expect(slicedVal.duration).toBeGreaterThan(1.8)
@@ -277,7 +285,7 @@ describe('WAV encoding, decoding, and FFmpeg 16 kHz mono conversion', () => {
     })
     expect(silentOutcome.isError).toBe(false)
     expect(recognizerCalls).toBe(callsBeforeSilent)
-    expect((silentOutcome.value as unknown as AudioReadValue).segments).toEqual([])
+    expect(audioValue(silentOutcome.value).segments).toEqual([])
     expect(silentOutcome.content.map(b => b.type === 'text' ? b.text : '').join('')).toContain('(no speech detected)')
 
     // 4. Slice starting past EOF returns 0 samples cleanly without trying to download/load Whisper models.

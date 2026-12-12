@@ -12,7 +12,7 @@ const t = ((key: keyof typeof en) => en[key]) as never
 function mount(tools: { id: string; label: string }[]) {
   const close = vi.fn()
   const openTool = vi.fn()
-  const props = { t, close, listTools: () => tools, openTool } as unknown as ToolsSectionProps
+  const props: ToolsSectionProps = { t, close, listTools: () => tools, openTool } as never
   render(<ToolsSection {...props} />)
   return { close, openTool }
 }

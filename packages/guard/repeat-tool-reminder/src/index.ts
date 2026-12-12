@@ -273,9 +273,8 @@ export function apply(ctx: Context, config: Config): void {
   /** Whether a loop may stop this agent's turn: always, or only in the listed permission presets. */
   function mayStop(agent: Agent): boolean {
     if (stopPresets.size === 0) return true
-    const presets = (ctx as unknown as { get(name: string): unknown }).get('permissionPresets') as
-      { current(session: Agent['session']): string | undefined } | undefined
-    const current = presets?.current(agent.session)
+    const presets: unknown = ctx.get('permissionPresets')
+    const current = isPresetReader(presets) ? presets.current(agent.session) : undefined
     return current !== undefined && stopPresets.has(current)
   }
 
@@ -426,4 +425,9 @@ export function apply(ctx: Context, config: Config): void {
     }
     return next()
   })
+}
+
+/** Whether an optional service names the permission preset of a Session. */
+function isPresetReader(value: unknown): value is { current(session: Agent['session']): string | undefined } {
+  return typeof value === 'object' && value !== null && 'current' in value && typeof value.current === 'function'
 }

@@ -169,7 +169,7 @@ function asInlineCall(value: unknown, tools: ReadonlySet<string>): InlineToolCal
   if (typeof name !== 'string' || !tools.has(name)) return undefined
   let args: unknown = inner['arguments'] ?? inner['parameters'] ?? {}
   if (typeof args === 'string') {
-    try { args = JSON.parse(args) as unknown } catch { return undefined }
+    try { args = JSON.parse(args) } catch { return undefined }
   }
   if (typeof args !== 'object' || args === null || Array.isArray(args)) return undefined
   return { name, arguments: JSON.stringify(args) }
@@ -248,7 +248,8 @@ function readGemmaValue(src: string, start: number): { value: unknown; end: numb
   }
   const bare = /^(-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?|true|false|null)(?=[\s,}\]]|$)/u.exec(src.slice(i))
   if (bare === null) return undefined
-  return { value: JSON.parse(bare[1] ?? 'null') as unknown, end: i + (bare[1] ?? '').length }
+  const value: unknown = JSON.parse(bare[1] ?? 'null')
+  return { value, end: i + (bare[1] ?? '').length }
 }
 
 /**

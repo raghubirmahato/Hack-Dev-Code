@@ -52,6 +52,7 @@
     "@hackdevcode/dsh-session": "workspace:*",
     "@hackdevcode/dsh-session-projection": "workspace:*",
     "@hackdevcode/dsh-token-meter": "workspace:*",
-    "@hackdevcode/dsh-compaction-image-offload": "workspace:*"
+    "@hackdevcode/dsh-compaction-image-offload": "workspace:*",
+    "@hackdevcode/dsh-agent-loop-testkit": "workspace:*"
   }
 }

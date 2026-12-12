@@ -75,7 +75,7 @@ describe('Customize', () => {
   it('announces a directory change under its own event name', async () => {
     await harness(fakeDirectory([]))
     let announced = 0
-    const bus = contexts.at(-1) as unknown as { on(name: string, listener: () => void): void; emit(name: string): void }
+    const bus = contexts.at(-1)!.events
     bus.on('customize/changed', () => { announced += 1 })
     bus.emit('mcp-directory/changed')
     expect(announced).toBe(1)

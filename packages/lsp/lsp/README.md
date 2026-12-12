@@ -7,7 +7,7 @@ kind: "package-reference"
 
 ## Summary
 
-Use `dsh-lsp` to give agents language-server navigation for definitions, references, implementations, and hover documentation. Queries select the configured provider by file extension and return normalized results with structured failures, so backend changes do not alter the navigation request or model-visible response. Navigation is read-only and deliberately excludes generic JSON-RPC access, rename, formatting, and symbol lists. Separately, `ctx.lsp.diagnostics({ filePath, workspaceRoot })` reads a file's diagnostics from a provider that reports them, for a consumer such as an edit hook; it answers `undefined` instead of throwing when no provider handles the file. This package must be combined with a provider such as `dsh-lsp-stdio` and the model-facing `dsh-tool-lsp`; alone it provides no navigation.
+Use `dsh-lsp` to give agents language-server navigation: definitions, references, implementations, and hover documentation. Queries pick the configured provider by file extension and return normalized results with structured failures, so backend changes leave the request and model-visible response alone. Navigation is read-only, without generic JSON-RPC, rename, formatting, or symbol lists. Separately, `ctx.lsp.diagnostics({ filePath, workspaceRoot })` reads a file's diagnostics for consumers such as an edit hook, answering `undefined` when no provider handles the file. Combine it with a provider such as `dsh-lsp-stdio` and the model-facing `dsh-tool-lsp`.
 
 ## Table of Contents
 

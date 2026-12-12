@@ -1,5 +1,7 @@
 # `@hackdevcode/dsh-feedback-miner`
 
+## Summary
+
 Mines thumbs-down message feedback, undo/fork turn reversals, and clusters of recurring tool errors into persisted SQLite proposal cards with structured evidence for human approval or rejection.
 
 ## Key behaviors
@@ -12,6 +14,45 @@ Mines thumbs-down message feedback, undo/fork turn reversals, and clusters of re
 - **Three signal channels**: ingests `thumbs-down`, `undo-fork`, and `tool-error` both via direct `ctx.feedbackMiner` methods and via optional Cordis event listeners (`tools/result`, `feedback/committed`, and `session/event`).
 - **Noise-free error clustering**: normalizes volatile IDs/paths/numbers into `(tool, normalizedSignature)` fingerprints and waits until `minErrorClusterSize` (default `2`) matching errors occur before raising one deduplicated proposal card carrying all clustered evidence.
 - **Human review lifecycle**: exposes `listProposals`, `getProposal`, `approveProposal`, and `rejectProposal`, persisting decisions and notes across restarts.
+
+## Model Experience
+
+### Known pitfalls system prompt section
+
+#### What the model sees
+
+When open proposals exist, a `feedback-miner:known-pitfalls` system prompt section listing up to three with the most evidence:
+
+##### Known pitfalls
+
+```markdown
+# Known pitfalls
+Failures that recurred in earlier Sessions; avoid repeating them, and store a playbook when you find the fix.
+
+- <title, up to 120 characters> (seen <n> times): <summary, up to 200 characters>
+```
+
+#### Token effect
+
+Up to about 150 tokens per request; nothing when no proposal is open.
+
+#### KV Cache effect
+
+Computed once per Session and kept, so it never changes mid-Session.
+
+### feedback_proposals schema
+
+#### What the model sees
+
+The `feedback_proposals` tool (see the [generated schema](../../../docs/tool-catalog.md#hackdevcodedsh-feedback-miner)), which lists open proposals and resolves or dismisses one.
+
+#### Token effect
+
+One schema while mounted, plus a short list or confirmation per call.
+
+#### KV Cache effect
+
+The schema is fixed, and results are ordinary tool results appended to history.
 
 ## Known Limitations and Deferred Work
 

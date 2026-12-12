@@ -11,6 +11,7 @@ import { brandString } from '@hackdevcode/dsh-brand'
 import LlmRuntime, { createUserMessage, LlmAdapter } from '@hackdevcode/dsh-llm'
 import type { GenerateOptions, LlmModelInfo, LlmResolvedModelInfo, StreamChunk } from '@hackdevcode/dsh-llm'
 import * as VisionBridge from '../src/index.ts'
+import { moduleTableLoader } from '@hackdevcode/dsh-agent-loop-testkit'
 
 let root: string | undefined
 let context: Context | undefined
@@ -63,13 +64,7 @@ async function loadYaml(lines: readonly string[]): Promise<Context> {
     ['@hackdevcode/dsh-llm', LlmRuntime],
     ['@hackdevcode/dsh-llm-vision-bridge', VisionBridge],
   ])
-  context.loader.internal = {
-    version: 'v2',
-    async import(specifier: string) {
-      if (!modules.has(specifier)) throw new Error(`unexpected Loader import: ${specifier}`)
-      return modules.get(specifier)
-    },
-  } as unknown as NonNullable<typeof context.loader.internal>
+  context.loader.internal = moduleTableLoader(modules)
   await context.loader.create({
     name: 'cordis:include',
     config: { path: pathToFileURL(configPath).href },

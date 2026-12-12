@@ -70,7 +70,7 @@ describe('ACP rich content codec', () => {
   it('advertises image input whenever an attachment store with an accepted image type is mounted', () => {
     const withStore = (attachments: unknown): Context => ({
       get: (name: string) => name === 'attachments' ? attachments : undefined,
-    }) as unknown as Context
+    }) as never
     const store = { imageLimits: { mediaTypes: ['image/png'] } }
     const unsupportedStore = { imageLimits: { mediaTypes: ['image/tiff'] } }
     const noMediaStore = { imageLimits: { mediaTypes: [] } }

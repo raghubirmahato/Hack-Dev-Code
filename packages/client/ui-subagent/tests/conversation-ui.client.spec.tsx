@@ -156,6 +156,12 @@ function props(
   } satisfies HeaderCatalogProps
 }
 
+/** The fixture as the catalog action receives it: the header actions slot carries none of the breadcrumb owner fields. */
+function actionProps(input: HeaderCatalogProps): SubagentCatalogActionProps {
+  const { lineageSessionId: _session, displayTitle: _title, openTitle: _open, dismissOverlay: _dismiss, store: _store, ...action } = input
+  return action
+}
+
 function summary(id: SessionId, updatedAt: number): SessionSummary {
   return {
     id,
@@ -1747,7 +1753,7 @@ describe('SubagentCatalogAction header button', () => {
         },
       },
     )
-    render(<SubagentCatalogAction {...(input as unknown as SubagentCatalogActionProps)} />)
+    render(<SubagentCatalogAction {...actionProps(input)} />)
     const button = screen.getByRole('button', { name: '3 subagents' })
     expect(button.textContent).toContain('3 subagents')
     expect(button.getAttribute('aria-describedby')).toBeTruthy()
@@ -1784,12 +1790,12 @@ describe('SubagentCatalogAction header button', () => {
     const one = props(catalog({
       entries: [{ id: CHILD, mode: 'continuable', label: 'solo worker', name: 'agent-1', activity: 'inactive' }],
     }))
-    const view = render(<SubagentCatalogAction {...(one as unknown as SubagentCatalogActionProps)} />)
+    const view = render(<SubagentCatalogAction {...actionProps(one)} />)
     expect(screen.getByRole('button', { name: '1 subagent' })).toBeTruthy()
     view.unmount()
 
     const empty = props(catalog({ entries: [] }))
-    const emptyView = render(<SubagentCatalogAction {...(empty as unknown as SubagentCatalogActionProps)} />)
+    const emptyView = render(<SubagentCatalogAction {...actionProps(empty)} />)
     expect(emptyView.container.textContent).toBe('')
     emptyView.unmount()
 
@@ -1799,7 +1805,7 @@ describe('SubagentCatalogAction header button', () => {
       undefined,
       { parentSessionId: PARENT, childSessionId: CHILD, mode: 'continuable' },
     )
-    const childView = render(<SubagentCatalogAction {...(child as unknown as SubagentCatalogActionProps)} sessionId={CHILD} />)
+    const childView = render(<SubagentCatalogAction {...actionProps(child)} sessionId={CHILD} />)
     expect(childView.container.textContent).toBe('')
   })
 
@@ -1809,7 +1815,7 @@ describe('SubagentCatalogAction header button', () => {
         entries: [{ id: CHILD, mode: 'continuable', label: 'worker alpha', name: 'agent-1', activity: 'inactive' }],
       }),
     )
-    const view = render(<SubagentCatalogAction {...(input as unknown as SubagentCatalogActionProps)} />)
+    const view = render(<SubagentCatalogAction {...actionProps(input)} />)
     const button = screen.getByRole('button', { name: '1 subagent' })
 
     // ArrowDown opens via keyboard and focuses the first row; clicking the trigger closes it.
@@ -1835,7 +1841,7 @@ describe('SubagentCatalogAction header button', () => {
       error: new RemoteError('gateway/internal', 'catalog failed', {}),
       entries: [],
     }))
-    const errView = render(<SubagentCatalogAction {...(errored as unknown as SubagentCatalogActionProps)} />)
+    const errView = render(<SubagentCatalogAction {...actionProps(errored)} />)
     const errButton = screen.getByRole('button', { name: '0 subagents' })
     fireEvent.click(errButton)
     const errDialog = within(screen.getByRole('dialog', { name: 'Subagent sessions' }))

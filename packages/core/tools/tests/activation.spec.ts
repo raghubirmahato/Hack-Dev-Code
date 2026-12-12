@@ -107,7 +107,7 @@ it('gives the agent of a resumed session the groups its conversation loaded', as
     { role: 'tool', callId: 'b', isError: false, content: [] },
     { role: 'tool', callId: 'c', isError: false, content: [] },
   ]
-  const resumed = { id: SessionId('resumed'), session: { deriveMessages: () => conversation } } as unknown as Agent
+  const resumed: Agent = { id: SessionId('resumed'), session: { deriveMessages: () => conversation } } as never
   expect(h.ctx.tools.groups.isLoaded(resumed, 'desktop')).toBe(true)
   expect(h.ctx.tools.groups.isLoaded(resumed, 'browser')).toBe(false)
   const fresh = { id: SessionId('fresh'), session: { deriveMessages: () => [] } }

@@ -60,13 +60,7 @@ The base bundle mounts `dsh-shell-sudo` on Linux Hosts only, beside the credenti
 
 #### What the model sees
 
-A `policy:shell-sudo` system prompt section after the bash tool's, headed `# sudo`, in one of three forms:
-
-- **Saved.** `sudo` works without a prompt; run root commands with plain `sudo`. The model never sees the password and must not ask for, print or store it. Sandboxed commands cannot use sudo.
-- **Not saved.** A command that needs sudo fails; give the person the exact command, or point them to the Settings row. Never ask for the password in the chat.
-- **Refused.** sudo refused the saved password; the model tells the person to save the right one.
-
-The section is omitted when the machine has no sudo.
+A `policy:shell-sudo` system prompt section after the bash tool's, headed `# sudo`, in one of three forms, and omitted when the machine has no sudo. Saved: `sudo` works without a prompt, so root commands run with plain `sudo`; the model never sees the password, must not ask for, print or store it, and sandboxed commands cannot use sudo. Not saved: a command that needs sudo fails, so the model gives the person the exact command or points them to the Settings row, and never asks for the password in the chat. Refused: sudo refused the saved password, and the model tells the person to save the right one.
 
 #### Token effect
 

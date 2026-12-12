@@ -178,7 +178,7 @@ export class AuditLogService extends Service {
     })
 
     // Record durable permission/trust Session events without adding a hard dependency on session or presets.
-    const bus = this.ctx as unknown as OptionalEventBus
+    const bus: OptionalEventBus = this.ctx.events
     bus.on('session/event', (rawSession: unknown, rawEvent: unknown) => {
       if (typeof rawSession !== 'object' || rawSession === null || typeof rawEvent !== 'object' || rawEvent === null) return
       const sessionId = nonEmpty((rawSession as { readonly id?: unknown }).id)

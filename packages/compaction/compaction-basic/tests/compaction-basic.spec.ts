@@ -1630,7 +1630,7 @@ describe('default one-shot summarizer', () => {
   it.each(['AUTH', 'QUOTA', 'UNKNOWN_MODEL', 'CONTEXT_WINDOW_EXCEEDED'])(
     'summarizes on the current route when the route that last answered fails with %s',
     async (code) => {
-      const refusal = { kind: 'error', failure: { code, message: `route refused (${code})` } } as unknown as (StreamChunk & { type: 'finish' })['reason']
+      const refusal: (StreamChunk & { type: 'finish' })['reason'] = { kind: 'error', failure: { code, message: `route refused (${code})` } } as never
       const { ctx, adapter, compact } = await summarizerHarness([], refusal)
       const current = new ScriptedAdapter([{ type: 'text', text: 'current summary' }])
       ctx.llm.registerAdapter(['current'], current)
@@ -1651,10 +1651,10 @@ describe('default one-shot summarizer', () => {
       readonly efforts: (string | undefined)[] = []
       constructor(private readonly defaultEffort: string, private readonly answersAt: string | undefined) { super() }
       override resolveModel(provider: string, model: string): Promise<LlmResolvedModelInfo> {
-        return Promise.resolve({
+        return Promise.resolve<LlmResolvedModelInfo>({
           provider, id: model, name: model,
           reasoning: { efforts: [{ id: 'low', name: 'Low' }, { id: 'high', name: 'High' }], defaultEffort: this.defaultEffort },
-        } as unknown as LlmResolvedModelInfo)
+        } as never)
       }
       override async * stream(options: GenerateOptions): AsyncIterable<StreamChunk> {
         this.efforts.push(options.reasoningEffort)
@@ -1694,7 +1694,7 @@ describe('default one-shot summarizer', () => {
   })
 
   it('keeps a transient failure, a configured summary model, and an unchanged route failing without a fallback', async () => {
-    const failing = (code: string) => ({ kind: 'error', failure: { code, message: `failed (${code})` } }) as unknown as (StreamChunk & { type: 'finish' })['reason']
+    const failing = (code: string): (StreamChunk & { type: 'finish' })['reason'] => ({ kind: 'error', failure: { code, message: `failed (${code})` } }) as never
     const withCurrent = async (code: string, config?: BasicCompactionConfig) => {
       const harness = await summarizerHarness([], failing(code), MODEL, config)
       const current = new ScriptedAdapter([{ type: 'text', text: 'current summary' }])

@@ -11,6 +11,7 @@ import { brandString } from '@hackdevcode/dsh-brand'
 import type { OfficeSourceKey, OfficeKitRequest } from '@hackdevcode/dsh-office-kit/types'
 import * as LibreOfficeProvider from '@hackdevcode/dsh-office-kit'
 import { expect, it, onTestFinished } from 'vitest'
+import { moduleTableLoader } from '@hackdevcode/dsh-agent-loop-testkit'
 
 it('loads one shared conversion row and retains caller-owned PDFs after disposal', async () => {
   const directory = await mkdtemp(join(tmpdir(), 'dsh-conversion-loader-'))
@@ -35,13 +36,7 @@ it('loads one shared conversion row and retains caller-owned PDFs after disposal
   await ctx.plugin(Loader)
   ctx.loader.builtins.include = Include
   // The Loader resolves the same source-plane module namespace as the test.
-  ctx.loader.internal = {
-    version: 'v2',
-    async import(specifier: string) {
-      if (specifier !== '@hackdevcode/dsh-office-kit') throw new Error(`Unexpected plugin: ${specifier}`)
-      return LibreOfficeProvider
-    },
-  } as unknown as NonNullable<typeof ctx.loader.internal>
+  ctx.loader.internal = moduleTableLoader(new Map<string, unknown>([['@hackdevcode/dsh-office-kit', LibreOfficeProvider]]))
   await ctx.loader.create({ name: 'cordis:include', config: { path: pathToFileURL(configPath).href } })
   await ctx.loader.await()
   const entry = [...ctx.loader.entries()].find(candidate => candidate.options.id === 'office-kit')!

@@ -21,7 +21,11 @@ The main workspace's index, HEAD and checked-out branch are never changed; the o
 
 ## Model Experience
 
-None directly: no tool, prompt or result text. Members are told where their worktree is by the mission scripts, and a merge resolver agent starts only when a merge does not finish.
+Indirectly, through the mission scripts, which tell each member where its worktree is, and a merge resolver agent that starts only when a merge does not finish.
+
+#### KV Cache effect
+
+Independent: the package registers no prompt or tool content, so it never alters a request prefix.
 
 ## Known Limitations and Deferred Work
 

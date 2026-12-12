@@ -124,7 +124,7 @@ describe('real typescript-language-server', () => {
     expect(diagnostics).toEqual([expect.objectContaining({
       severity: 'error', source: 'typescript', code: '2322',
       range: { start: { line: 1, character: 13 }, end: { line: 1, character: 19 } },
-      message: expect.stringContaining("Type 'number' is not assignable to type 'string'") as unknown,
+      message: expect.stringContaining("Type 'number' is not assignable to type 'string'") as string,
     })])
     await writeFile(join(ws, 'broken.ts'), "import { Circle } from './shapes.js'\nexport const radius: number = new Circle(1).area()\n")
     expect(await ctx.lsp.diagnostics({ filePath: 'broken.ts', workspaceRoot: ws })).toEqual([])

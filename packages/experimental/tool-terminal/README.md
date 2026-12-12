@@ -7,7 +7,7 @@ kind: "package-reference"
 
 ## Summary
 
-Use `dsh-tool-terminal` when an agent needs persistent terminal state, interactive input, or full-screen TUI interaction across calls. It can open, send text or named keys to, inspect the 2D screen of, read scrollback from, signal, close, and list terminal sessions while preventing one agent from operating another agent's sessions. Each session maintains a headless 2D cell grid and cursor position via `@xterm/headless` (MIT). Sends may wait for bounded foreground output or return a background job id for later collection or interruption. `maxResultBytes` caps each result, which remains in session history until compaction. The model is guided to prefer one-shot tools for bounded work.
+Use `dsh-tool-terminal` when an agent needs persistent terminal state, interactive input, or full-screen TUI interaction across calls. It opens, sends text or named keys to, inspects the 2D screen of, reads scrollback from, signals, closes, and lists terminal sessions, and keeps one agent out of another agent's sessions. Each session keeps a headless cell grid and cursor through `@xterm/headless` (MIT). Sends may wait for bounded output or return a background job id. `maxResultBytes` caps each result. The model is guided to prefer one-shot tools for bounded work.
 
 ## Table of Contents
 

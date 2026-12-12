@@ -26,6 +26,7 @@ import ToolRuntime from '@hackdevcode/dsh-tools'
 import * as WorkingDirectory from '@hackdevcode/dsh-working-directory'
 import * as ToolVideo from '../src/index.ts'
 import { hasFfmpeg, makeThreeSceneClip } from './clip.ts'
+import { moduleTableLoader } from '@hackdevcode/dsh-agent-loop-testkit'
 
 let root: string | undefined
 let context: Context | undefined
@@ -101,13 +102,7 @@ async function loadYaml(lines: readonly string[]): Promise<Context> {
     ['@hackdevcode/dsh-llm-vision-bridge', VisionBridge],
     ['@hackdevcode/dsh-tool-video', ToolVideo],
   ])
-  context.loader.internal = {
-    version: 'v2',
-    async import(specifier: string) {
-      if (!modules.has(specifier)) throw new Error(`unexpected Loader import: ${specifier}`)
-      return modules.get(specifier)
-    },
-  } as unknown as NonNullable<typeof context.loader.internal>
+  context.loader.internal = moduleTableLoader(modules)
   await context.loader.create({ name: 'cordis:include', config: { path: pathToFileURL(configPath).href } })
   await context.loader.await()
   return context

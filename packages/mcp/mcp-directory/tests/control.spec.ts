@@ -265,7 +265,7 @@ describe('the mcpDirectory service', () => {
     const callback = async (url: string, method = 'GET') => {
       let status = 0
       let body = ''
-      const res = { writeHead: (code: number) => { status = code }, end: (text: string) => { body = text } } as unknown as ServerResponse
+      const res: ServerResponse = { writeHead: (code: number) => { status = code }, end: (text: string) => { body = text } } as never
       await routes.get(OAUTH_CALLBACK_PATH)?.({ url, method } as IncomingMessage, res)
       return { status, body }
     }
@@ -608,7 +608,7 @@ describe('the mcpDirectory service', () => {
 
     it('reminds a builder once before its turn ends, and fails it when it goes idle, errors or closes without saving', async () => {
       const { ctx, control, builder } = await mount({ builder: true, installed: [cliApp, { ...cliApp, key: 'two', name: 'Two' }, { ...cliApp, key: 'three', name: 'Three' }] })
-      const bus = ctx as unknown as { serial(name: string, payload: unknown): Promise<void>; emit(name: string, payload: unknown): void }
+      const bus = ctx.events
       const { id } = await control.connectApp({ key: 'node-test' })
       const agent = builder.agents[0]!
       const stop = () => bus.serial('agent/turn-stopping', { agent, turn: 1, signal: new AbortController().signal })
@@ -641,7 +641,7 @@ describe('the mcpDirectory service', () => {
     it('queues builders beyond the limit and starts the next one when a build ends', async () => {
       const apps = ['one', 'two', 'three'].map(key => ({ ...cliApp, key, name: key.toUpperCase() }))
       const { ctx, control, builder } = await mount({ builder: true, installed: apps, maxBuilders: 1 })
-      const bus = ctx as unknown as { emit(name: string, payload: unknown): void }
+      const bus = ctx.events
       const { id: one } = await control.connectApp({ key: 'one' })
       const { id: two } = await control.connectApp({ key: 'two' })
       const { id: three } = await control.connectApp({ key: 'three' })

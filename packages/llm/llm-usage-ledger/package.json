@@ -63,6 +63,7 @@
     "@hackdevcode/cordis-plugin-include": "workspace:~",
     "@hackdevcode/cordis-plugin-loader": "workspace:~",
     "@hackdevcode/dsh-llm": "workspace:*",
-    "@hackdevcode/dsh-typert-protocol": "workspace:*"
+    "@hackdevcode/dsh-typert-protocol": "workspace:*",
+    "@hackdevcode/dsh-agent-loop-testkit": "workspace:*"
   }
 }

@@ -162,7 +162,7 @@ function parseScheduleIdFromContent(content: unknown): string | undefined {
     const batch = /^reminders_json:\s*(.+)$/mu.exec(item.text)
     if (batch?.[1] !== undefined) {
       try {
-        const parsed = JSON.parse(batch[1]) as unknown
+        const parsed: unknown = JSON.parse(batch[1])
         if (Array.isArray(parsed) && parsed.length === 1 && typeof parsed[0] === 'object' && parsed[0] !== null) {
           return nonEmptyString((parsed[0] as { schedule_id?: unknown }).schedule_id)
         }
@@ -472,7 +472,7 @@ export class LlmUsageLedger extends TypertRemoteService {
     // Every model call passes here, whoever made it; the usage chunk carries what the provider billed.
     this.ctx.on('llm/stream', (options, next) => this.observe(options, next()))
     // Optional Host events: when sessions or subagents are mounted, capture direct subagent parent links for tree roll-ups.
-    const bus = this.ctx as unknown as OptionalEventBus
+    const bus: OptionalEventBus = this.ctx.events
     bus.on('session/created', (raw: unknown) => {
       this.observeSessionHeader(raw as OptionalSessionLike | undefined)
     }, { global: true })

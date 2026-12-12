@@ -7,7 +7,7 @@ kind: "package-reference"
 
 ## Summary
 
-Four tools for the lead agent. `hackdev` runs a mission end to end: a council plans a team, specialist builders work in parallel waves, a fact-checker re-runs their evidence, the gates the work needs (chosen by the lead agent, the planner or a gate selector, plus custom gates) verify, review and harden the result, and an integrator iterates until every acceptance criterion is met. `hackdev_swarm` runs a swarm: a coordinator briefs named workers that build in parallel and coordinate through one shared message board, while verifiers send problems back to the worker that wrote the code. `hackdev_roundtable` answers a question: a captain and specialists for facts, logic and the contrary view share one board, challenge each other by post number for a few rounds and agree on an answer. `hackdev_review` runs only the gates on existing work. The full design is in [docs/hack-dev-code.md](../../../docs/hack-dev-code.md).
+Four tools for the lead agent. `hackdev` runs a mission end to end: a council plans a team, builders work in parallel waves, a fact-checker re-runs their evidence, selected gates verify, review and harden the result, and an integrator iterates until every acceptance criterion is met. `hackdev_swarm` has named workers build in parallel and coordinate on one message board while verifiers send problems back. `hackdev_roundtable` has a captain and specialists debate a question on one board and agree on an answer. `hackdev_review` runs only the gates on existing work. The design is in [docs/hack-dev-code.md](../../../docs/hack-dev-code.md).
 
 ## Table of Contents
 

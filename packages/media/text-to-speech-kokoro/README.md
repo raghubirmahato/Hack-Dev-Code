@@ -26,6 +26,14 @@ Model weights are **not bundled**. On first synthesis, `ensureKokoroModel` downl
 |---|---|---|---|
 | `kokoro-en-v0_19.tar.bz2` | `k2-fsa/sherpa-onnx` release `tts-models` (Kokoro-82M v0.19) | Apache-2.0 | `912804855a04745fa77a30be545b3f9a5d15c4d66db00b88cbcd4921df605ac7` |
 
+## Model Experience
+
+None, as local synthesis returns transient audio for Read Aloud without modifying model context.
+
+#### KV Cache effect
+
+Independent: synthesis sends no model request and leaves every request prefix unchanged.
+
 ## Known Limitations and Deferred Work
 
 - **English only** — the pinned `kokoro-en-v0_19` archive has English voices (speaker ids 0–10); other languages need another model.

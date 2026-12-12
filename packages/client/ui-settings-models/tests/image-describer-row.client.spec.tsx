@@ -27,7 +27,7 @@ const ready: ImageDescriberState = {
 function renderRow(state: Partial<ImageDescriberState> = {}) {
   const store = createSnapshotStore<ImageDescriberState>({ ...ready, ...state })
   const actions = { choose: vi.fn(), setOcrFallback: vi.fn(), retryCatalog: vi.fn() }
-  const props = { ...actions, t, useImageDescriber: bindSnapshotSelector(store) } as unknown as ImageDescriberRowProps
+  const props: ImageDescriberRowProps = { ...actions, t, useImageDescriber: bindSnapshotSelector(store) } as never
   const view = render(<ImageDescriberRow {...props} />)
   return { actions, view }
 }

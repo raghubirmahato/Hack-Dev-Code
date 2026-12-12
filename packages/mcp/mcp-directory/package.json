@@ -71,7 +71,8 @@
     "@hackdevcode/dsh-tool-testkit": "workspace:*",
     "@hackdevcode/dsh-tools": "workspace:*",
     "@hackdevcode/dsh-user-approval": "workspace:*",
-    "@hackdevcode/dsh-workspace": "workspace:*"
+    "@hackdevcode/dsh-workspace": "workspace:*",
+    "@hackdevcode/dsh-agent-loop-testkit": "workspace:*"
   },
   "peerDependenciesMeta": {
     "@hackdevcode/dsh-skill": {

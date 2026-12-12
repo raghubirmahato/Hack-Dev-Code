@@ -569,6 +569,11 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
+/** Whether a configuration entry can be read with `get()`. */
+function readsSetting(value: unknown): value is { get(): unknown } {
+  return isRecord(value) && typeof value['get'] === 'function'
+}
+
 /**
  * Defensively check the fixed script's terminal value before rendering it.
  * @param value - what the script returned.
@@ -576,15 +581,18 @@ function isRecord(value: unknown): value is Record<string, unknown> {
  * @throws {Error} when the value is not a report.
  */
 export function readReport(value: unknown): HackDevReport {
-  if (!isRecord(value)
-    || (value['status'] !== 'complete' && value['status'] !== 'needs-attention')
-    || !Array.isArray(value['tasks'])
-    || !Array.isArray(value['gates'])
-    || !Array.isArray(value['needsHuman'])
-    || !isRecord(value['plan'])) {
-    throw new Error('Hack Dev Code workflow returned a malformed report')
-  }
-  return value as unknown as HackDevReport
+  if (!isReport(value)) throw new Error('Hack Dev Code workflow returned a malformed report')
+  return value
+}
+
+/** Whether a value has the fields every mission report carries. */
+function isReport(value: unknown): value is HackDevReport {
+  return isRecord(value)
+    && (value['status'] === 'complete' || value['status'] === 'needs-attention')
+    && Array.isArray(value['tasks'])
+    && Array.isArray(value['gates'])
+    && Array.isArray(value['needsHuman'])
+    && isRecord(value['plan'])
 }
 
 /**
@@ -594,10 +602,13 @@ export function readReport(value: unknown): HackDevReport {
  * @throws when the script returned something else.
  */
 export function readRoundtable(value: unknown): RoundtableReport {
-  if (!isRecord(value) || value['kind'] !== 'roundtable' || typeof value['answer'] !== 'string' || !Array.isArray(value['board'])) {
-    throw new Error('Hack Dev Code roundtable returned a malformed result')
-  }
-  return value as unknown as RoundtableReport
+  if (!isRoundtable(value)) throw new Error('Hack Dev Code roundtable returned a malformed result')
+  return value
+}
+
+/** Whether a value has the fields every roundtable result carries. */
+function isRoundtable(value: unknown): value is RoundtableReport {
+  return isRecord(value) && value['kind'] === 'roundtable' && typeof value['answer'] === 'string' && Array.isArray(value['board'])
 }
 
 const OUTPUT_PROPERTIES = {
@@ -644,9 +655,10 @@ export function apply(ctx: Context, config: Config): void {
    * long to repeat in every task is pointed at in the system prompt, which every mission agent carries.
    */
   const missionInstructions = (): string => {
-    const loop = (ctx as unknown as { get(name: string): unknown }).get('agentLoop') as
-      { config?: { customInstructions?: { get(): string } } } | undefined
-    const global = (loop?.config?.customInstructions?.get() ?? '').trim()
+    const loop: unknown = ctx.get('agentLoop')
+    const instructions = isRecord(loop) && isRecord(loop['config']) ? loop['config']['customInstructions'] : undefined
+    const configured: unknown = readsSetting(instructions) ? instructions.get() : ''
+    const global = (typeof configured === 'string' ? configured : '').trim()
     const text = [resolved.customInstructions, global].filter(part => part.length > 0).join('\n').slice(0, MAX_CUSTOM_INSTRUCTIONS)
     return text.length <= MAX_INLINE_MISSION_INSTRUCTIONS ? text : LONG_INSTRUCTIONS_POINTER
   }
@@ -770,9 +782,9 @@ export function apply(ctx: Context, config: Config): void {
       schema: { type: 'object', additionalProperties: false, properties: OUTPUT_PROPERTIES },
       render: (_args, value) => [{
         type: 'text',
-        text: renderReport(value.result as unknown as HackDevReport, resolved.maxResultChars),
+        text: renderReport(readReport(value.result), resolved.maxResultChars),
       }],
-      presentationMeta: (_args, value) => compactReport(value['result'] as unknown as HackDevReport),
+      presentationMeta: (_args, value) => compactReport(readReport(value['result'])),
     },
     async execute(args: MissionArgs, exec) {
       const mission = args.mission.trim()
@@ -839,9 +851,9 @@ export function apply(ctx: Context, config: Config): void {
       schema: { type: 'object', additionalProperties: false, properties: OUTPUT_PROPERTIES },
       render: (_args, value) => [{
         type: 'text',
-        text: renderReport(value.result as unknown as HackDevReport, resolved.maxResultChars),
+        text: renderReport(readReport(value.result), resolved.maxResultChars),
       }],
-      presentationMeta: (_args, value) => compactReport(value['result'] as unknown as HackDevReport),
+      presentationMeta: (_args, value) => compactReport(readReport(value['result'])),
     },
     async execute(args: SwarmArgs, exec) {
       const mission = args.mission.trim()
@@ -905,7 +917,7 @@ export function apply(ctx: Context, config: Config): void {
       schema: { type: 'object', additionalProperties: false, properties: OUTPUT_PROPERTIES },
       render: (_args, value) => [{
         type: 'text',
-        text: renderRoundtable(value.result as unknown as RoundtableReport, resolved.maxResultChars),
+        text: renderRoundtable(readRoundtable(value.result), resolved.maxResultChars),
       }],
     },
     async execute(args: RoundtableArgs, exec) {
@@ -963,9 +975,9 @@ export function apply(ctx: Context, config: Config): void {
       schema: { type: 'object', additionalProperties: false, properties: OUTPUT_PROPERTIES },
       render: (_args, value) => [{
         type: 'text',
-        text: renderReport(value.result as unknown as HackDevReport, resolved.maxResultChars),
+        text: renderReport(readReport(value.result), resolved.maxResultChars),
       }],
-      presentationMeta: (_args, value) => compactReport(value['result'] as unknown as HackDevReport),
+      presentationMeta: (_args, value) => compactReport(readReport(value['result'])),
     },
     async execute(args: ReviewArgs, exec) {
       const mission = args.mission.trim()

@@ -31,7 +31,7 @@ const config: DescriberSettings = { provider: 'vision', model: 'vl', autoSelect:
 /** A vision route that answers once per call, counting the calls. */
 function visionLlm(reply: string | undefined) {
   const calls: GenerateOptions[] = []
-  const llm = {
+  const llm: ConstructorParameters<typeof VisionDescriber>[0] = {
     listProviders: () => [],
     listModels: () => Promise.resolve([]),
     async * stream(options: GenerateOptions): AsyncIterable<StreamChunk> {
@@ -43,7 +43,7 @@ function visionLlm(reply: string | undefined) {
       yield { type: 'text-delta', index: 0, text: reply }
       yield { type: 'finish', reason: { kind: 'stop' } }
     },
-  } as unknown as ConstructorParameters<typeof VisionDescriber>[0]
+  }
   return { llm, calls }
 }
 

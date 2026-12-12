@@ -7,6 +7,7 @@ import { Context } from '@hackdevcode/cordis'
 import Include from '@hackdevcode/cordis-plugin-include'
 import Loader from '@hackdevcode/cordis-plugin-loader'
 import LocalJobRegistry from '@hackdevcode/dsh-jobs-local'
+import { moduleTableLoader } from '@hackdevcode/dsh-agent-loop-testkit'
 
 let root: string | undefined
 let context: Context | undefined
@@ -33,13 +34,7 @@ describe('jobs-local through a real Loader composition', () => {
     context.baseUrl = pathToFileURL(root).href + '/'
     await context.plugin(Loader)
     context.loader.builtins.include = Include
-    context.loader.internal = {
-      version: 'v2',
-      async import(specifier: string) {
-        if (specifier === '@hackdevcode/dsh-jobs-local') return LocalJobRegistry
-        throw new Error(`unexpected Loader import: ${specifier}`)
-      },
-    } as unknown as NonNullable<typeof context.loader.internal>
+    context.loader.internal = moduleTableLoader(new Map<string, unknown>([['@hackdevcode/dsh-jobs-local', LocalJobRegistry]]))
     await context.loader.create({
       name: 'cordis:include',
       config: { path: pathToFileURL(configPath).href },

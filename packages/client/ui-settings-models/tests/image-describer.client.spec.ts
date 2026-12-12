@@ -14,9 +14,9 @@ const defaults: ImageDescriberSettings = { provider: '', model: '', autoSelect: 
 function host(value: Partial<ImageDescriberSettings> = {}, writable = true): StubConfigForm<ImageDescriberSettings> {
   const form = stubConfigForm<ImageDescriberSettings>()
   form.mutate.mockImplementation((ops: readonly SettingsPathOpView[]) => {
-    const next = { ...form.scope.getSnapshot().value } as Record<string, unknown>
-    for (const op of ops) if (op.op === 'set') next[op.path[0]!] = op.value
-    form.publish({ value: next as unknown as ImageDescriberSettings })
+    const next: ImageDescriberSettings = { ...defaults, ...form.scope.getSnapshot().value }
+    for (const op of ops) if (op.op === 'set') Object.assign(next, { [op.path[0]!]: op.value })
+    form.publish({ value: next })
     return Promise.resolve(true)
   })
   form.publish({ status: 'ready', writable, value: { ...defaults, ...value } })
@@ -33,7 +33,7 @@ const catalog = {
 
 /** The plugin context down to the catalog call. */
 function context(modelCatalog: () => Promise<unknown> = () => Promise.resolve(catalog)): ClientContext {
-  return { remote: { session: { modelCatalog: vi.fn(modelCatalog) } } } as unknown as ClientContext
+  return { remote: { session: { modelCatalog: vi.fn(modelCatalog) } } } as never
 }
 
 const settle = () => new Promise(resolve => setTimeout(resolve, 0))

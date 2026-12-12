@@ -144,7 +144,7 @@ describe('audit-log hash chain and service', () => {
     const restarted = new Context()
     contexts.push(restarted)
     await restarted.plugin(AuditLogService, { home })
-    const bus = restarted as unknown as { emit(event: string, ...args: unknown[]): void }
+    const bus = restarted.events
     bus.emit('session/event', { id: 'audit-session-1' }, { type: 'permission/preset', data: { preset: 'unattended-safe' } })
     const row6 = await restarted.auditLog.recordTrustDecision({
       scope: 'approval_policy',

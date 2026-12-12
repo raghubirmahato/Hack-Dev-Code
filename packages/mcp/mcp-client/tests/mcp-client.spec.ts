@@ -1166,7 +1166,7 @@ describe('createTransport', () => {
       toolCallTimeoutMs: 60_000, failOnStartupError: false, closeTimeoutMs: 1_000, expandTemplates: false,
       toolLoading: 'eager', catalogDescriptionMaxLength: 160,
     }
-    const provider = { tokens: () => undefined } as unknown as Parameters<typeof createTransport>[2]
+    const provider: Parameters<typeof createTransport>[2] = { tokens: () => undefined } as never
     expect(createTransport(http, undefined, provider)).toHaveProperty('_authProvider', provider)
     expect(createTransport(http)).not.toHaveProperty('_authProvider', provider)
     const stdio: Config = {

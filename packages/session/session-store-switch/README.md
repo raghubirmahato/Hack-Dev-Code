@@ -28,6 +28,14 @@ Close every Hack Dev Code window and process on the home before switching: a run
 
 From code: `readSessionStore()`, `writeSessionStore()`, `switchSessionStore()`, `exportSessionsToJsonl()`, and `copySessions(from, to)`, which copies every Session between two mounted providers with its header, inherited-prefix length and events. The target must copy fork history rather than share it, as JSONL does.
 
+## Model Experience
+
+None, as the choice decides where Sessions are stored, not the events a Session holds or replays to the model.
+
+#### KV Cache effect
+
+Independent: both stores replay the same events in the same order, so a switch leaves request prefixes unchanged.
+
 ## Known Limitations and Deferred Work
 
 - The JSONL-only opt-in cleanups (attachments, and checkpoints of deleted Sessions) refuse to run on a SQLite home and delete nothing, because they find Sessions by their log files.

@@ -61,6 +61,7 @@
     "@hackdevcode/dsh-settings": "workspace:*",
     "@hackdevcode/dsh-skill": "workspace:*",
     "@hackdevcode/dsh-tools": "workspace:*",
-    "@hackdevcode/dsh-working-directory": "workspace:*"
+    "@hackdevcode/dsh-working-directory": "workspace:*",
+    "@hackdevcode/dsh-agent-loop-testkit": "workspace:*"
   }
 }

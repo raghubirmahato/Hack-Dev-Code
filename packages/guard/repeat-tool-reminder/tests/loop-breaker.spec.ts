@@ -84,7 +84,7 @@ describe('edit-revert cycles', () => {
   it('counts a write that brings back earlier content, and not a repeated identical write', async () => {
     const write = (id: string, content: string) => toolCallResponse(id, 'write', { file_path: 'a.ts', content })
     const { agent } = await run({ editRevert: { remind: 1, stop: 0 } }, [write('1', 'A'), write('2', 'A'), write('3', 'B'), write('4', 'A')])
-    expect(notices(agent)).toEqual([expect.stringContaining('changed back to an earlier state 1 times') as unknown])
+    expect(notices(agent)).toEqual([expect.stringContaining('changed back to an earlier state 1 times')])
   })
 
   it('stops the turn at the stop count, after the reminder, and runs no further call', async () => {

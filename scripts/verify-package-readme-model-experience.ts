@@ -120,7 +120,6 @@ const SENTENCE_MODEL_EXPERIENCE: Readonly<Record<string, SentenceContract>> = {
   'packages/attachment/attachment': { kind: 'indirect', reason: 'The storage seam delegates model request rendering to provider adapters.' },
   'packages/attachment/attachment-local': { kind: 'indirect', reason: 'The local backend delegates model request rendering to provider adapters.' },
   'packages/mcp/mcp-account': { kind: 'none', reason: 'Plugins page account presentation and operations over the MCP manager; the connector and the MCP client document the tools a grant exposes.' },
-  'packages/mcp/mcp-manager': { kind: 'indirect', reason: 'The manager only mounts and disposes dsh-mcp-client instances; those instances own every model-facing tool and schema.' },
   'packages/client/ui-jobs': { kind: 'none', reason: 'Browser-side presentation of host-observed output; touches no prompt, message, schema, stream, or tool result.' },
   'packages/client/ui-session-panel': { kind: 'none', reason: 'Browser-side summary of Session facts the Client already holds; touches no prompt, message, schema, stream, or tool result.' },
   'packages/shell/shell': { kind: 'indirect', reason: 'The service interface delegates all model rendering to dsh-tool-bash.' },
@@ -137,6 +136,14 @@ const SENTENCE_MODEL_EXPERIENCE: Readonly<Record<string, SentenceContract>> = {
   'packages/deliverables/workspace-changes': { kind: 'none', reason: 'The recorder appends a log-only Session event that only clients read; it registers nothing model-facing.' },
   'packages/util/chunked-list': { kind: 'none', reason: 'Immutable collection primitive; registers nothing model-facing.' },
   'packages/util/package-manifest': { kind: 'none', reason: 'Type declarations only; registers nothing model-facing.' },
+  'packages/guard/audit-log': { kind: 'none', reason: 'The audit log appends local records and adds no tools, prompts or messages to model requests.' },
+  'packages/llm/llm-usage-ledger': { kind: 'none', reason: 'The ledger reads usage the provider already reported; only Host consumers and the Client read its summaries.' },
+  'packages/remote/remote-approvals': { kind: 'none', reason: 'Phone approvals answer the same waiting approval requests the app shows and add no model input.' },
+  'packages/hackdev/hackdev-worktree': { kind: 'indirect', reason: 'Mission scripts tell members where their worktree is, and a merge resolver agent starts only when a merge does not finish.' },
+  'packages/media/media-cache': { kind: 'indirect', reason: 'OCR, image-description and read_audio consumers store and reuse their outputs; a hit returns the same text.' },
+  'packages/media/text-to-speech-kokoro': { kind: 'none', reason: 'Local synthesis returns transient audio without modifying model context.' },
+  'packages/session/session-store-switch': { kind: 'none', reason: 'The store choice decides where Sessions are kept, not the events a Session replays to the model.' },
+  'packages/memory/website-playbooks': { kind: 'indirect', reason: 'Its playbooks reach the model through the dsh-memory-store digest and memory_recall results.' },
   'packages/util/lazy-require': { kind: 'none', reason: 'Host module-loading primitive; registers nothing model-facing.' },
   'packages/util/plugin-detail': { kind: 'none', reason: 'Pure document selection for plugin detail pages; registers nothing model-facing.' },
   'packages/util/plugin-market-index': { kind: 'indirect', reason: 'Pure index validation; the plugin_market tool owns the entries it returns to the model.' },
@@ -300,7 +307,6 @@ const SENTENCE_MODEL_EXPERIENCE: Readonly<Record<string, SentenceContract>> = {
   'packages/web/web': { kind: 'indirect', reason: 'The provider registry delegates model rendering to dsh-tool-web.' },
   'packages/web/web-fetch-http': { kind: 'indirect', reason: 'The provider backend delegates model rendering to dsh-tool-web.' },
   'packages/workflow/workflow': { kind: 'indirect', reason: 'The service delegates parent and child model rendering to its consumer and engine.' },
-  'packages/experimental/im-session-commands': { kind: 'indirect', reason: 'Built-in commands answer in chat without calling a model; passthrough commands (default /compact) delegate through ctx.commands to the owning plugin.' },
 }
 
 interface Failure {

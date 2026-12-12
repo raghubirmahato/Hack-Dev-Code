@@ -8600,6 +8600,9 @@ importers:
       '@hackdevcode/cordis-plugin-loader':
         specifier: workspace:~
         version: link:../../../vendor/loader
+      '@hackdevcode/dsh-agent-loop-testkit':
+        specifier: workspace:*
+        version: link:../../test-support/agent-loop-testkit
       '@hackdevcode/dsh-brand':
         specifier: workspace:*
         version: link:../../util/brand
@@ -16430,6 +16433,9 @@ importers:
       '@hackdevcode/cordis-plugin-loader':
         specifier: workspace:~
         version: link:../../../vendor/loader
+      '@hackdevcode/dsh-agent-loop-testkit':
+        specifier: workspace:*
+        version: link:../../test-support/agent-loop-testkit
       '@hackdevcode/dsh-llm':
         specifier: workspace:*
         version: link:../llm
@@ -16461,6 +16467,9 @@ importers:
       '@hackdevcode/cordis-plugin-loader':
         specifier: workspace:~
         version: link:../../../vendor/loader
+      '@hackdevcode/dsh-agent-loop-testkit':
+        specifier: workspace:*
+        version: link:../../test-support/agent-loop-testkit
       '@hackdevcode/dsh-attachment':
         specifier: workspace:*
         version: link:../../attachment/attachment
@@ -16848,6 +16857,9 @@ importers:
       '@hackdevcode/dsh-agent':
         specifier: workspace:*
         version: link:../../core/agent
+      '@hackdevcode/dsh-agent-loop-testkit':
+        specifier: workspace:*
+        version: link:../../test-support/agent-loop-testkit
       '@hackdevcode/dsh-api-session-controller':
         specifier: workspace:*
         version: link:../../api/session-controller
@@ -19916,6 +19928,9 @@ importers:
       '@hackdevcode/cordis-plugin-loader':
         specifier: workspace:~
         version: link:../../../vendor/loader
+      '@hackdevcode/dsh-agent-loop-testkit':
+        specifier: workspace:*
+        version: link:../../test-support/agent-loop-testkit
       '@hackdevcode/dsh-llm':
         specifier: workspace:*
         version: link:../../llm/llm
@@ -21226,6 +21241,9 @@ importers:
       '@hackdevcode/cordis':
         specifier: workspace:~
         version: link:../../../vendor/cordis
+      '@hackdevcode/cordis-plugin-loader':
+        specifier: workspace:~
+        version: link:../../../vendor/loader
       '@hackdevcode/dsh-agent':
         specifier: workspace:*
         version: link:../../core/agent

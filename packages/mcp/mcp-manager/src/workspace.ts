@@ -208,7 +208,8 @@ export function apply(ctx: Context, config: Config): void {
       if (error instanceof Error && 'code' in error && error.code === 'ENOENT') return
       throw error
     }
-    const { servers, skipped } = parseWorkspaceServers(JSON.parse(text) as unknown, config.namePrefix, cwd)
+    const declared: unknown = JSON.parse(text)
+    const { servers, skipped } = parseWorkspaceServers(declared, config.namePrefix, cwd)
     for (const reason of skipped) ctx.logger.warn(`mcp workspace: ${join(cwd, config.fileName)}: skipped ${reason}`)
     offer(servers)
   }

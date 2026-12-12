@@ -10,7 +10,7 @@ import { CustomizeSection } from '../src/client/CustomizeSection.tsx'
 import type { CustomizeSectionInjected } from '../src/client/CustomizeSection.tsx'
 import { apply as hostApply } from '../src/index.ts'
 
-const emit = (ctx: Context, name: string) => { (ctx as unknown as { emit(event: string): void }).emit(name) }
+const emit = (ctx: Context, name: string) => { ctx.events.emit(name) }
 const SNAPSHOT = { servers: [], connectors: [], skills: [], sites: [], apps: [] }
 const ok = <T>(value: T) => ({ ok: true as const, value })
 
@@ -59,7 +59,8 @@ async function bench() {
   const fiber = ctx.plugin({ inject: [...inject], apply })
   await fiber.await()
   const section = slots.entries('settings.section')[0]!
-  const face = (section.inject as unknown as () => CustomizeSectionInjected)()
+  const injectFace: () => CustomizeSectionInjected = section.inject as never
+  const face = injectFace()
   return { ctx, fiber, slots, listeners, stop, remote, section, face }
 }
 

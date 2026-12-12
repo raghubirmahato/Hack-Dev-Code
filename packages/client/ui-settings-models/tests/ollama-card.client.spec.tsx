@@ -15,7 +15,7 @@ function operations(answer: ModelDiscoveryOutcome) {
   const discoverModels = vi.fn(() => Promise.resolve(answer))
   const writeSettings = vi.fn(() => Promise.resolve({ kind: 'written' as const, revision: 2 }))
   const storeCredential = vi.fn(() => Promise.resolve(undefined))
-  const ops = { discoverModels, writeSettings, storeCredential, removeCredential: vi.fn() } as unknown as ModelsOperations
+  const ops: ModelsOperations = { discoverModels, writeSettings, storeCredential, removeCredential: vi.fn() } as never
   return { ops, discoverModels, writeSettings, storeCredential }
 }
 
@@ -61,7 +61,7 @@ describe('the Ollama card', () => {
     expect(writeSettings).toHaveBeenCalledWith('llm-pi-ai', [expect.objectContaining({
       value: expect.objectContaining({
         models: [{ id: 'qwen3:8b', contextWindow: 32768, input: ['text'] }, { id: 'older:latest', contextWindow: 32768 }],
-      }) as unknown,
+      }) as Record<string, unknown>,
     })], 1)
   })
 

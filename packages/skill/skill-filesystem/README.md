@@ -141,11 +141,7 @@ Read these pages when the package-level contract is not enough. They move from t
 <a id="model-experience"></a>
 ## Model Experience
 
-Indirectly, through `dsh-tool-skill`, which renders this provider's invocable names and capped descriptions (including model-invocable imported `.claude/skills`, `.cursor/rules`, and `.claude/rules` entries) into the initial or replacement catalog, matches `activation.globs` on file tool calls to emit one-time per-session activation notices, and loads a selected current instruction body plus resource-base guidance into retained tool history while paths, provider ranks, `requires.toolGroups`, and disabled skills remain hidden.
-
-#### Token effect
-
-Catalog tokens scale with the total count of model-invocable skills and rules across the scanned roots; imported rules with neither a `description` nor `globs`/`paths` are user-invocable only and contribute zero catalog tokens.
+Indirectly, through `dsh-tool-skill`, which renders this provider's invocable names and capped descriptions (including model-invocable imported `.claude/skills`, `.cursor/rules`, and `.claude/rules` entries) into the initial or replacement catalog, matches `activation.globs` on file tool calls to emit one-time per-session activation notices, and loads a selected current instruction body plus resource-base guidance into retained tool history while paths, provider ranks, `requires.toolGroups`, and disabled skills remain hidden. Catalog tokens scale with the total count of model-invocable skills and rules across the scanned roots; imported rules with neither a `description` nor `globs`/`paths` are user-invocable only and contribute zero catalog tokens.
 
 #### KV Cache effect
 

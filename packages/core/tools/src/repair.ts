@@ -67,7 +67,8 @@ function dropTrailingCommas(text: string): string {
 /** Parse JSON, returning undefined instead of throwing. */
 function tryParse(text: string): { value: unknown } | undefined {
   try {
-    return { value: JSON.parse(text) as unknown }
+    const value: unknown = JSON.parse(text)
+    return { value }
   } catch {
     return undefined
   }

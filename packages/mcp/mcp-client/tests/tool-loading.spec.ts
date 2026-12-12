@@ -183,7 +183,7 @@ it('gives a resumed agent back the tools its Session\'s last request declared, o
       { name: 'mcp__srv__load_tools', description: '', parameters: object },
     ],
   } })
-  const agent = { session } as unknown as Agent
+  const agent: Agent = { session } as never
   ctx.emit('agent/created', { agent, source: 'resume' })
   // Before the server answers, nothing is registered; the declared tool waits for the first generation.
   expect(ctx.tools.get('mcp__srv__search', agent)).toBeUndefined()
@@ -193,14 +193,14 @@ it('gives a resumed agent back the tools its Session\'s last request declared, o
   expect(await load(ctx, agent, ['search'])).toMatchObject({ isError: false, value: 'Already loaded: mcp__srv__search.' })
 
   // A Session that declared none of this server's tools gets nothing, and an agent created later is restored at once.
-  const plain = { session: Session.create(brandString<SessionId>('plain')) } as unknown as Agent
+  const plain: Agent = { session: Session.create(brandString<SessionId>('plain')) } as never
   ctx.emit('agent/created', { agent: plain, source: 'startup' })
   expect(ctx.tools.get('mcp__srv__search', plain)).toBeUndefined()
   const late = Session.create(brandString<SessionId>('late'))
   late.append('request/header', { reason: 'initial', header: {
     config: { provider: 'fixture', model: 'fixture' }, tools: [{ name: 'mcp__srv__fetch', description: '', parameters: object }],
   } })
-  const lateAgent = { session: late } as unknown as Agent
+  const lateAgent: Agent = { session: late } as never
   ctx.emit('agent/created', { agent: lateAgent, source: 'resume' })
   expect(ctx.tools.get('mcp__srv__fetch', lateAgent)).toBeDefined()
 })

@@ -82,7 +82,7 @@ describe('Cordis service reads', () => {
     const { root, child } = await injected()
     const seen: unknown[] = []
     root.reflect.accessor('probe', { get(_receiver, error) { seen.push(error); return 'probe value' } })
-    expect((child as unknown as { probe: string }).probe).toBe('probe value')
+    expect(Reflect.get(child, 'probe')).toBe('probe value')
     expect(seen[0]).toBeInstanceOf(Error)
     const names: string[] = []
     root.on('internal/get', (_ctx, name, error, next) => {

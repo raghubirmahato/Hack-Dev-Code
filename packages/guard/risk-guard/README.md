@@ -7,7 +7,7 @@ kind: "package-reference"
 
 ## Summary
 
-This package makes runs nobody watches safe to leave alone. While a Session uses the `unattended-safe` permission preset, every tool call gets a deterministic risk score. Calls that must never happen unattended are refused. Risky or asking calls are routed to `@hackdevcode/dsh-experimental-auto-review` (failing closed) when mounted, or otherwise wait for your approval in the app up to a time limit and are refused when it passes. A destructive call is preceded by a git checkpoint of the workspace. Sessions under other presets are not affected. The `dsh` base bundle mounts it and adds the preset, and the `hackdev daemon` Web Host selects `unattended-safe` automatically for schedule-started and boot-resumed Sessions while leaving interactive Sessions on their default preset.
+This package makes runs nobody watches safe to leave alone. While a Session uses the `unattended-safe` permission preset, every tool call gets a deterministic risk score. Calls that must never happen unattended are refused. Risky calls go to `@hackdevcode/dsh-experimental-auto-review` (failing closed) when mounted, or wait for your approval in the app until a time limit, then are refused. A destructive call is preceded by a git checkpoint. Other presets are unaffected. The `dsh` base bundle mounts it, and the `hackdev daemon` selects `unattended-safe` for schedule-started and boot-resumed Sessions.
 
 ## Table of Contents
 

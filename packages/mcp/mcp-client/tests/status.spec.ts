@@ -407,7 +407,7 @@ describe('connection status surface', () => {
     handle.onChange((status) => { seen.push(status) })
     await vi.waitFor(() => {
       expect(handle.current()).toEqual({
-        state: 'failed', reason: 'gave-up', lastError: 'McpLocalError: MCP transport closed', nextProbeAtMs: expect.any(Number) as unknown,
+        state: 'failed', reason: 'gave-up', lastError: 'McpLocalError: MCP transport closed', nextProbeAtMs: expect.any(Number) as number,
       })
     })
     const reconnecting = seen.find(status => status.state === 'reconnecting')

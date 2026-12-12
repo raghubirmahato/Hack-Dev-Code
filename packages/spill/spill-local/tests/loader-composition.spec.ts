@@ -13,6 +13,7 @@ import { Context } from '@hackdevcode/cordis'
 import Loader from '@hackdevcode/cordis-plugin-loader'
 import Include from '@hackdevcode/cordis-plugin-include'
 import LocalSpillStore, { sessionDir } from '@hackdevcode/dsh-spill-local'
+import { moduleTableLoader } from '@hackdevcode/dsh-agent-loop-testkit'
 
 const DAY_MS = 24 * 60 * 60 * 1000
 
@@ -54,13 +55,7 @@ describe('spill-local real Loader composition through cordis.yml', () => {
     context.baseUrl = pathToFileURL(root).href + '/'
     await context.plugin(Loader)
     context.loader.builtins.include = Include
-    context.loader.internal = {
-      version: 'v2',
-      async import(specifier: string) {
-        if (specifier !== '@hackdevcode/dsh-spill-local') throw new Error(`unexpected Loader import: ${specifier}`)
-        return LocalSpillStore
-      },
-    } as unknown as NonNullable<typeof context.loader.internal>
+    context.loader.internal = moduleTableLoader(new Map<string, unknown>([['@hackdevcode/dsh-spill-local', LocalSpillStore]]))
     await context.loader.create({
       name: 'cordis:include',
       config: { path: pathToFileURL(configPath).href },

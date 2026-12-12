@@ -93,6 +93,11 @@ interface WorkspaceRewinder {
   inherit?(fromSessionId: SessionId, toSessionId: SessionId, cwd: string, throughTurn: number): Promise<void>
 }
 
+/** Whether an optional service restores the files of earlier turns. */
+function isWorkspaceRewinder(value: unknown): value is WorkspaceRewinder {
+  return typeof value === 'object' && value !== null && 'restore' in value && typeof value.restore === 'function'
+}
+
 /** Milliseconds putting files back may take before the undo is abandoned. */
 const REWIND_TIMEOUT_MS = 120_000
 
@@ -544,7 +549,8 @@ export class SessionCommandController {
   }
 
   private rewinder(): WorkspaceRewinder | undefined {
-    return (this.ctx as unknown as { get(name: string): unknown }).get('workspaceChanges') as WorkspaceRewinder | undefined
+    const service: unknown = this.ctx.get('workspaceChanges')
+    return isWorkspaceRewinder(service) ? service : undefined
   }
 
   /**

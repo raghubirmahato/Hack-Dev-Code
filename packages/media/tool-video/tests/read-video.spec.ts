@@ -30,6 +30,14 @@ import {
   makeToneAndSubtitleClip,
 } from './clip.ts'
 
+/** The value of a `read_video` result; fails the test when the result carries none. */
+function videoValue(value: unknown): ToolVideo.VideoReadValue {
+  const isVideo = (candidate: unknown): candidate is ToolVideo.VideoReadValue => typeof candidate === 'object' && candidate !== null
+    && 'path' in candidate && typeof candidate.path === 'string' && 'thinned' in candidate && typeof candidate.thinned === 'boolean'
+  if (!isVideo(value)) throw new Error('read_video returned no video value')
+  return value
+}
+
 /** Exact-route catalog; `stream` is unreachable in these tests. */
 class CatalogAdapter extends LlmAdapter {
   override listModels(provider: string): Promise<readonly LlmModelInfo[]> {
@@ -270,7 +278,7 @@ video, 0:10.0 long, 320x240 px; 7 frames from 0:00.0 to 0:09.4, taken at scene c
     // (b) Audio-only MP4: transcript present and aligned, subtitles omitted.
     const audioOnlyRes1 = await readVideo(ctx, { file_path: audioOnlyClip, max_frames: 4 })
     expect(audioOnlyRes1.isError, text(audioOnlyRes1)).toBe(false)
-    const audioOnlyVal1 = audioOnlyRes1.value as unknown as ToolVideo.VideoReadValue
+    const audioOnlyVal1 = videoValue(audioOnlyRes1.value)
     expect(audioOnlyVal1.subtitles).toBeUndefined()
     expect(audioOnlyVal1.transcript?.length).toBeGreaterThanOrEqual(1)
     expect(audioOnlyVal1.transcript?.[0]?.text).toBe('audio-only narration #1')
@@ -281,13 +289,13 @@ video, 0:10.0 long, 320x240 px; 7 frames from 0:00.0 to 0:09.4, taken at scene c
     // Re-reading the exact same audio-only MP4 hits mediaCache and does NOT call the recognizer a second time!
     const audioOnlyRes2 = await readVideo(ctx, { file_path: audioOnlyClip, max_frames: 4 })
     expect(audioOnlyRes2.isError, text(audioOnlyRes2)).toBe(false)
-    expect((audioOnlyRes2.value as unknown as ToolVideo.VideoReadValue).transcript?.[0]?.text).toBe('audio-only narration #1')
+    expect(videoValue(audioOnlyRes2.value).transcript?.[0]?.text).toBe('audio-only narration #1')
     expect(audioRecognizerCalls).toBe(1)
 
     // (c) Subtitle-only MP4 (`mov_text`): subtitles extracted and aligned to frames, transcript omitted.
     const subOnlyRes = await readVideo(ctx, { file_path: subtitleOnlyClip, max_frames: 4 })
     expect(subOnlyRes.isError, text(subOnlyRes)).toBe(false)
-    const subOnlyVal = subOnlyRes.value as unknown as ToolVideo.VideoReadValue
+    const subOnlyVal = videoValue(subOnlyRes.value)
     expect(subOnlyVal.transcript).toBeUndefined()
     expect(subOnlyVal.subtitles?.map(cue => cue.text)).toEqual(['First silent slide', 'Second silent slide'])
     const subRendered = text(subOnlyRes)

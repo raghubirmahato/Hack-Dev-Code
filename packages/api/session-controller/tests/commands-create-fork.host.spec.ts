@@ -3,8 +3,8 @@ import AgentRegistry from '@hackdevcode/dsh-agent'
 import SessionProjectionRegistry from '@hackdevcode/dsh-session-projection'
 import type { Agent, AgentHandle, CreateAgentOptions } from '@hackdevcode/dsh-agent'
 import type {} from '@hackdevcode/dsh-agent-preset-registry'
-import { createUserMessage } from '@hackdevcode/dsh-llm'
-import SessionStore, { SessionId, type SessionEvent } from '@hackdevcode/dsh-session'
+import { createAssistantMessage, createUserMessage } from '@hackdevcode/dsh-llm'
+import SessionStore, { SessionId, SessionSeq, type SessionEvent } from '@hackdevcode/dsh-session'
 import { RemoteError } from '@hackdevcode/dsh-typert-protocol'
 import TypertRegistry from '@hackdevcode/dsh-typert-registry'
 import type { Workspace, WorkspaceId } from '@hackdevcode/dsh-workspace'
@@ -364,12 +364,15 @@ describe('Session undo', () => {
   })
 
   it('cuts a prompt sent into a running turn on its own, keeping that turn', () => {
-    const events = [
-      { type: 'turn/start', seq: 0, data: { turn: 1 } },
-      { type: 'user/message', seq: 1, surfaceOp: 'append', data: createUserMessage({ content: [{ type: 'text', text: 'first' }], source: { kind: 'user' } }) },
-      { type: 'assistant/message', seq: 2, data: {} },
-      { type: 'user/message', seq: 3, surfaceOp: 'append', data: createUserMessage({ content: [{ type: 'text', text: 'also this' }], source: { kind: 'user' } }) },
-    ] as unknown as SessionEvent[]
+    const events: SessionEvent[] = [
+      { type: 'turn/start', seq: SessionSeq(0), time: 0, data: { turn: 1 } },
+      { type: 'user/message', seq: SessionSeq(1), time: 1, surfaceOp: 'append', data: createUserMessage({ content: [{ type: 'text', text: 'first' }], source: { kind: 'user' } }) },
+      { type: 'assistant/message', seq: SessionSeq(2), time: 2, surfaceOp: 'append', data: {
+        turn: 1, step: 1, stream: [],
+        message: createAssistantMessage({ content: [{ type: 'text', text: 'reply' }], source: { provider: 'test', model: 'test' } }),
+      } },
+      { type: 'user/message', seq: SessionSeq(3), time: 3, surfaceOp: 'append', data: createUserMessage({ content: [{ type: 'text', text: 'also this' }], source: { kind: 'user' } }) },
+    ]
     expect(undoCut(events)).toEqual({ boundary: 2, afterTurn: 1, prompt: 'also this' })
     expect(undoCut(events.slice(0, 2))).toEqual({ boundary: -1, afterTurn: 0, prompt: 'first' })
     expect(undoCut(events.slice(0, 1))).toBeUndefined()

@@ -52,7 +52,7 @@ function promptEvent(seq: SessionSeq, rpcId: SessionRequestId, refs: readonly At
       ],
       source: { kind: 'user', rpcId },
     }),
-  } as unknown as SessionEvent
+  }
 }
 
 function queuedItem(rpcId: SessionRequestId, refs: readonly AttachmentRef[] = []) {

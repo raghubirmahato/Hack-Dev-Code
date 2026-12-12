@@ -70,19 +70,11 @@ With the plugin enabled and at least one device paired and allowed, every tool c
 
 ## Model Experience
 
-### Remote approvals
-
-#### What the model sees
-
-Nothing. This service does not add tools, prompts, or messages to model requests.
-
-#### Token effect
-
-Zero.
+None, as phone approvals answer the same waiting approval requests the app shows and add no tools, prompts or messages to model requests.
 
 #### KV Cache effect
 
-Independent. It does not alter request prefixes.
+Independent: it never alters a request prefix.
 
 ## Known Limitations and Deferred Work
 

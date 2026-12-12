@@ -60,10 +60,10 @@ describe('continuing an external child', () => {
     expect(typeof accepted).toBe('string')
     await vi.waitFor(() => { expect(requests).toHaveLength(2) })
     expect(requests[1]).toMatchObject({
-      prompt: expect.arrayContaining(text('second message')) as unknown, continuation: { id: CHILD, token: 'token-1' }, cwd: requests[0]!.cwd,
+      prompt: expect.arrayContaining(text('second message')) as ResolvedSubagentStartRequest['prompt'], continuation: { id: CHILD, token: 'token-1' }, cwd: requests[0]!.cwd,
     })
     // The sender is named, as it is for a local child.
-    expect(requests[1]!.prompt[0]).toMatchObject({ text: expect.stringContaining('sent a message') as unknown })
+    expect(requests[1]!.prompt[0]).toMatchObject({ text: expect.stringContaining('sent a message') as string })
     expect(requests[1]!.parent).toBe(parent)
     // The next message continues from what the second run reported, not from the first token.
     await vi.waitFor(() => { expect(ctx.subagents.capacityOf(parent).running).toBe(0) })

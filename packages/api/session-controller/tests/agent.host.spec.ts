@@ -6,7 +6,7 @@ import { Context } from '@hackdevcode/cordis'
 import AgentRegistry from '@hackdevcode/dsh-agent'
 import type { Agent } from '@hackdevcode/dsh-agent'
 import { agentPresetProjectionDefinition } from '@hackdevcode/dsh-agent-preset-registry'
-import SessionStore, { SESSION_FORMAT_VERSION, type SessionId } from '@hackdevcode/dsh-session'
+import SessionStore, { SESSION_FORMAT_VERSION, SessionLogOffset, type SessionId } from '@hackdevcode/dsh-session'
 import type { SessionHeader } from '@hackdevcode/dsh-session'
 import { SessionAlreadyOwnedError } from '@hackdevcode/dsh-session-persistence'
 import type { SessionObservation } from '@hackdevcode/dsh-session-query'
@@ -272,15 +272,16 @@ describe('ApiSession idle Agent release', () => {
     const resumed = unpublishedAgent(ctx, meta)
     const dispose = vi.fn(() => Promise.resolve())
     vi.spyOn(ctx.agents, 'resume').mockResolvedValue({ agent: resumed, dispose })
-    const observed = {
+    const observed: SessionObservation = {
       source: 'prepared',
       header: meta,
+      inheritedEventCount: SessionLogOffset(0),
       events: [],
       cursor: -1,
       projections: { asOfSeq: -1, values: {} },
       retain: vi.fn(),
       [Symbol.dispose]: vi.fn(),
-    } as unknown as SessionObservation
+    }
     await expect(agents.resolveObservedAgent(observed)).resolves.toEqual({ agent: resumed })
     let live: Agent[] = [resumed]
     vi.spyOn(ctx.agents, 'get').mockImplementation(id => live.find(agent => agent.id === id))

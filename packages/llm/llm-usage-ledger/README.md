@@ -7,7 +7,7 @@ kind: "package-reference"
 
 ## Summary
 
-This service counts the tokens and optional USD cost every model reply used, from the usage the provider reported. That covers conversations, subagents, team members, titles and compaction. It keeps totals per day, per model and per session (with subagent parent links for tree roll-ups) in `$DSH_HOME/usage/llm-usage.json`, so they survive restarts. The Client reads a summary through the `llmUsage` remote service (`summary`): today, the last 7 and 30 days, all time, the busiest models and the last 30 days one by one. Host consumers can also query per-session and subagent-tree totals with `ctx.llmUsage.sessionUsage(sessionId)`. The Models page shows the summary as **Token usage**.
+This service counts the tokens and optional USD cost of every model reply from the usage the provider reported: conversations, subagents, team members, titles and compaction. It keeps totals per day, model and session (with subagent parent links for tree roll-ups) in `$DSH_HOME/usage/llm-usage.json`, so they survive restarts. The Client reads a summary through the `llmUsage` remote service; Host consumers query per-session and subagent-tree totals with `ctx.llmUsage.sessionUsage(sessionId)`. The Models page shows the summary as **Token usage**.
 
 ## Table of Contents
 
@@ -77,19 +77,11 @@ Example `cordis.yml` configuration:
 
 ## Model Experience
 
-### Token usage ledger
-
-#### What the model sees
-
-Nothing. The ledger adds no tool, prompt section or message; only Host consumers and the Client read its summaries and session roll-ups.
-
-#### Token effect
-
-Zero. It only reads usage the provider already reported.
+None, as the ledger only reads usage the provider already reported, and only Host consumers and the Client read its summaries and session roll-ups.
 
 #### KV Cache effect
 
-Independent. It does not change any request.
+Independent: it never changes a request.
 
 ## Known Limitations and Deferred Work
 

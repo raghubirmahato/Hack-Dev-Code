@@ -135,7 +135,7 @@ describe('worktrees in host code', () => {
     const empty = mkdtempSync(join(tmpdir(), 'hackdev-worktree-empty-'))
     onTestFinished(() => { rmSync(empty, { recursive: true, force: true }) })
     git(empty, 'init', '-q')
-    expect(await addWorktree(empty, '.hackdev/worktrees/x')).toMatchObject({ created: false, reason: expect.stringContaining('at least one commit') as unknown })
+    expect(await addWorktree(empty, '.hackdev/worktrees/x')).toMatchObject({ created: false, reason: expect.stringContaining('at least one commit') as string })
     const root = repo()
     await expect(addWorktree(root, '../escape')).rejects.toThrow(/inside \.hackdev\/worktrees/u)
     await expect(mergeWorktree(root, join(root, '.hackdev/worktrees/x'))).rejects.toThrow(/must be relative/u)

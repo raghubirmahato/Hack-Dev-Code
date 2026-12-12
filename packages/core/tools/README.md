@@ -154,7 +154,7 @@ Tool plugins call `ctx.tools.register()` and their schemas flow into prompt asse
 The package-level contract is enough for most consumers; read these when you need the surrounding domain.
 
 - [Tools subsystem](../../../docs/subsystems/tools.md) — the full pipeline types, schema DSL, and generated service API.
-- [Generated tool catalog](../../../docs/tool-catalog.md#hackdevcodedsh-tool-executor-ptc) — the shipped tools' schemas the model receives.
+- [Generated tool catalog](../../../docs/tool-catalog.md#tool-package-map) — the shipped tools' schemas the model receives.
 - [Tool execution pipeline](../../../docs/tool-execution-pipeline.md) — the pipeline visualized.
 - [Adding a tool cookbook](../../../docs/cookbook/adding-a-tool.md) — step-by-step tool authoring.
 - [Tool testkit](../../test-support/tool-testkit/README.md) — tool-definition and execution fixtures for tests and benchmarks.
@@ -170,7 +170,7 @@ The package-level contract is enough for most consumers; read these when you nee
 
 #### What the model sees
 
-In normal mode the model sees each visible definition's exact name, description, and JSON Schema; the shipped definitions are recorded in the generated [tool catalog](../../../docs/tool-catalog.md#hackdevcodedsh-tool-executor-ptc). Agent-scoped restrictions, shadows, and extension registrations change that agent's end-tool set.
+In normal mode the model sees each visible definition's exact name, description, and JSON Schema; the shipped definitions are recorded in the generated [tool catalog](../../../docs/tool-catalog.md#tool-package-map). Agent-scoped restrictions, shadows, and extension registrations change that agent's end-tool set.
 
 #### Token effect
 
@@ -198,15 +198,13 @@ Append-only; newly visible content follows the reusable request prefix and does 
 
 #### What the model sees
 
-While a source registered with `ctx.tools.searchable()` exists (an MCP server with `toolLoading: search`), the model gets one `tool_search` tool (`query`, optional `limit` from 1 to 20, default 8) and one section:
+While a source registered with `ctx.tools.searchable()` exists (an MCP server with `toolLoading: search`), the model gets one `tool_search` tool (`query`, optional `limit` from 1 to 20, default 8) and the section below. A search adds the best matches across those sources and the core tool groups the agent has not loaded (a name match counts more than a description match) and lists each as `- <name> (<source>): <summary>`. A match from a core group loads the whole group, and the result ends with `Loaded tool groups: <names>. Their other tools were added too.`, which a resumed conversation reads to load them again; `ctx.tools.recordsGroupLoads()` lets another tool (the `skill` tool) record its loads the same way, after `ctx.tools.loadGroups()`.
 
 ##### Search section
 
 ```markdown
 Some tools are not in your tool list yet. Call tool_search with a few keywords for the capability you need to find and add them. Searchable: <sorted sources, such as group desktop, MCP server github>.
 ```
-
-A search adds the best matches across those sources and the core tool groups the agent has not loaded (a name match counts more than a description match) and lists each as `- <name> (<source>): <summary>`. A match from a core group loads the whole group, and the result ends with `Loaded tool groups: <names>. Their other tools were added too.`, which a resumed conversation reads to load them again; `ctx.tools.recordsGroupLoads()` lets another tool (the `skill` tool) record its loads the same way, after `ctx.tools.loadGroups()`.
 
 #### Token effect
 
@@ -220,15 +218,13 @@ The section names the sources as every agent starts with them, so loading tools 
 
 #### What the model sees
 
-When a `tools/pre-execute` decision replaces a call's arguments, the call's own history entry keeps the model's arguments and the next request adds one user message:
+When a `tools/pre-execute` decision replaces a call's arguments, the call's own history entry keeps the model's arguments and the next request adds the user message below. A replacement the tool's schema rejects fails the call with `Error: a hook replaced the arguments of <tool> with ones that cannot be used: <violations>`, and the tool does not run.
 
 ##### Replacement note
 
 ```markdown
 Note: a hook changed the arguments of your <tool> call (<call id>) before it ran. It ran with: <arguments as JSON>
 ```
-
-A replacement the tool's schema rejects fails the call with `Error: a hook replaced the arguments of <tool> with ones that cannot be used: <violations>`, and the tool does not run.
 
 #### Token effect
 

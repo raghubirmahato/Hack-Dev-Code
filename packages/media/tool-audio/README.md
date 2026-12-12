@@ -32,7 +32,19 @@ Model weights are **not bundled** in the repository. On first use, `ensureAudioM
 
 ## Model Experience
 
-The model calls `read_audio` with `file_path` and optional `start`, `end`, and `language`, and receives a timestamped transcript (`[MM:SS.t - MM:SS.t] ...`) plus structured `segments`. Failures return typed `AudioError` codes (`AUDIO_DECODER_UNAVAILABLE`, `AUDIO_NOT_LOCAL`, `AUDIO_UNREADABLE`, `AUDIO_WINDOW_INVALID`, `AUDIO_TIMED_OUT`, `AUDIO_MODEL_DOWNLOAD_FAILED`, `AUDIO_MODEL_CHECKSUM_MISMATCH`, `AUDIO_RECOGNIZER_UNAVAILABLE`).
+### read_audio schema and transcripts
+
+#### What the model sees
+
+The model calls `read_audio` (see the [generated schema](../../../docs/tool-catalog.md#hackdevcodedsh-tool-audio)) with `file_path` and optional `start`, `end`, and `language`, and receives a timestamped transcript (`[MM:SS.t - MM:SS.t] ...`) plus structured `segments`. Failures return typed `AudioError` codes (`AUDIO_DECODER_UNAVAILABLE`, `AUDIO_NOT_LOCAL`, `AUDIO_UNREADABLE`, `AUDIO_WINDOW_INVALID`, `AUDIO_TIMED_OUT`, `AUDIO_MODEL_DOWNLOAD_FAILED`, `AUDIO_MODEL_CHECKSUM_MISMATCH`, `AUDIO_RECOGNIZER_UNAVAILABLE`).
+
+#### Token effect
+
+One schema while the tool is mounted, plus a transcript proportional to the length of speech in the requested window.
+
+#### KV Cache effect
+
+The schema is fixed, and transcripts arrive as ordinary tool results appended to history, so earlier prefixes stay cached.
 
 ## Known Limitations and Deferred Work
 

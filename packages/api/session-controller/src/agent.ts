@@ -119,6 +119,11 @@ interface GoalReader {
   get(agent: Agent): { readonly phase: string } | undefined
 }
 
+/** Whether an optional service reads the goal of an agent. */
+function isGoalReader(value: unknown): value is GoalReader {
+  return typeof value === 'object' && value !== null && 'get' in value && typeof value.get === 'function'
+}
+
 /**
  * What the owner of the Session list does around an idle release: take the Session's list entry before it goes, and
  * publish it again as a stored Session afterwards, so a released Session stays listed instead of looking deleted.
@@ -184,7 +189,8 @@ export class ApiSessionAgentController {
    */
   async releaseIdle(idleMs: number, now: number = Date.now()): Promise<SessionId[]> {
     const released: SessionId[] = []
-    const goals = (this.ctx as unknown as { get(name: string): unknown }).get('goals') as GoalReader | undefined
+    const goalService: unknown = this.ctx.get('goals')
+    const goals = isGoalReader(goalService) ? goalService : undefined
     for (const [id, entry] of [...this.owned]) {
       const agent = entry.handle.agent
       if (this.ctx.agents.get(id) !== agent) {

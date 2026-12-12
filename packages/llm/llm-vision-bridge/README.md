@@ -158,17 +158,7 @@ OCR of the same file gives the same text, and the result is kept per attachment 
 
 #### What the model sees
 
-`inspect_image` returns one text result:
-- the images it sent, with their handles;
-- for a region, how its positions map to the original;
-- the vision route's answer, labelled with the route and focus;
-- the measurements.
-
-`compare_images` returns, in order:
-- the measured scores;
-- the regions that differ;
-- the vision route's list of differences and fixes;
-- both images' measurements.
+`inspect_image` returns one text result: the images it sent, with their handles; for a region, how its positions map to the original; the vision route's answer, labelled with the route and focus; and the measurements. `compare_images` returns, in order, the measured scores, the regions that differ, the vision route's list of differences and fixes, and both images' measurements.
 
 ##### Inspected region
 
@@ -201,12 +191,7 @@ Reference measured:
 
 #### Token effect
 
-One vision call per tool call, counted on the answering route:
-- up to 2400 tokens for the `3d`, `design` and `text` briefs;
-- 1200 to 1600 for the other focuses;
-- 1600 for a comparison.
-
-The calling model's result is that answer plus a few hundred tokens of measurements. When no route answers, there is no model call and the result holds the measurements only.
+One vision call per tool call, counted on the answering route: up to 2400 tokens for the `3d`, `design` and `text` briefs, 1200 to 1600 for the other focuses, and 1600 for a comparison. The calling model's result is that answer plus a few hundred tokens of measurements. When no route answers, there is no model call and the result holds the measurements only.
 
 #### KV Cache effect
 

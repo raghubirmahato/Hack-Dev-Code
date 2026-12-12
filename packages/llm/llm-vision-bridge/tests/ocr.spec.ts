@@ -102,12 +102,12 @@ describe('formatPage', () => {
 })
 
 describe('the OCR fallback', () => {
-  const noVision = {
+  const noVision: ConstructorParameters<typeof VisionDescriber>[0] = {
     listProviders: () => [],
     listModels: () => Promise.resolve([]),
     // No vision route is ever asked in these cases.
     async * stream(_options: GenerateOptions): AsyncIterable<StreamChunk> { throw new Error('unexpected vision call') },
-  } as unknown as ConstructorParameters<typeof VisionDescriber>[0]
+  }
   const config = (ocr: boolean): DescriberSettings => ({ autoSelect: true, maxTokens: 900, ocr })
   const reader = (text: string | undefined | Error): LocalReader => ({
     imagePath: () => 'C:\\attachments\\d.png',

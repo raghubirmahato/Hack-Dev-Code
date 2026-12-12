@@ -5,9 +5,9 @@ import { describe, expect, it, vi } from 'vitest'
 import { createCordisInventory } from '../src/client/inventory.ts'
 import type { CordisDynamicPort, CordisInventoryRow } from '../src/client/dynamic-port.ts'
 
-const ROW = {
+const ROW: CordisInventoryRow = {
   id: 'dyn-1', name: 'clock', purpose: 'Top bar clock', agentId: 'sess-1', running: true,
-} as unknown as CordisInventoryRow
+} as never
 
 /** A port whose inventory answer the test controls. */
 function port(answer: () => Promise<readonly CordisInventoryRow[]>): { port: CordisDynamicPort; reads: () => number } {

@@ -643,10 +643,11 @@ describe('Chat inject API', () => {
     const b = await bench()
     try {
       const usageEntry = b.runtime.slots.entries('conversation.composer.dock').find(entry => entry.options.id === 'usage')!
-      const injected = (usageEntry.inject as unknown as (id: SessionId) => {
+      const injectUsage: (id: SessionId) => {
         hooks: { llmUsageRevision: { getSnapshot(): number; subscribe(fn: () => void): () => void } }
         loadSessionUsage: () => Promise<unknown>
-      })(ROOT)
+      } = usageEntry.inject as never
+      const injected = injectUsage(ROOT)
       expect(injected.hooks.llmUsageRevision.getSnapshot()).toBe(0)
       expect(await injected.loadSessionUsage()).toBeUndefined()
 
@@ -669,7 +670,7 @@ describe('Chat inject API', () => {
       }))
       const provider = await b.runtime.mount({
         apply(ctx) {
-          const remote = ctx.get('remote') as unknown as Record<string, unknown>
+          const remote: Record<string, unknown> = ctx.get('remote') as never
           remote['llmUsage'] = { sessionUsage }
           ctx.provide('remote.llmUsage', { sessionUsage } as never)
           ctx.effect(() => () => { delete remote['llmUsage'] })

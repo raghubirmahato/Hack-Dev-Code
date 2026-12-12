@@ -11,6 +11,7 @@ import type { GenerateOptions, StreamChunk, TokenUsage } from '@hackdevcode/dsh-
 import { remoteMethods } from '@hackdevcode/dsh-typert-protocol'
 import LlmUsageLedger, { computeUsageCostUsd, localDay, roundUsd } from '../src/index.ts'
 import type { LlmPricingTable } from '../src/types.ts'
+import { moduleTableLoader } from '@hackdevcode/dsh-agent-loop-testkit'
 
 const contexts: Context[] = []
 const roots: string[] = []
@@ -50,12 +51,12 @@ async function reply(
     if (fail) throw new Error('connection lost')
     yield { type: 'finish', reason: { kind: 'stop' } }
   }
-  const request = {
+  const request: GenerateOptions = {
     provider,
     model,
     messages: [],
     ...options.sessionId === undefined ? {} : { sessionId: options.sessionId },
-  } as unknown as GenerateOptions
+  } as never
   const stream = ctx.waterfall(ctx.llm, 'llm/stream', request, () => source())
   try {
     for await (const chunk of stream) void chunk
@@ -66,8 +67,7 @@ async function reply(
 
 /** Emit an optional cross-plugin Host event without adding hard package dependencies to the test harness. */
 function emitHostEvent(ctx: Context, name: string, ...args: unknown[]): void {
-  const bus = ctx as unknown as { emit(event: string, ...params: unknown[]): void }
-  bus.emit(name, ...args)
+  ctx.events.emit(name, ...args)
 }
 
 const ledgerFile = (root: string) => join(root, 'usage', 'llm-usage.json')
@@ -130,7 +130,7 @@ describe('the token usage ledger', () => {
   it('falls back to the live agent initiator and sessions store when GenerateOptions omits sessionId', async () => {
     const pricing: LlmPricingTable = { p: { m: { inputPerMillionUsd: 1, outputPerMillionUsd: 2 } } }
     const ctx = await mount(await home(), pricing)
-    const provider = ctx as unknown as { provide(name: string, value: unknown): void }
+    const provider = ctx
     provider.provide('agents', { currentInitiator: () => ({ id: 'agent-child', session: { id: 'child-live' } }) })
     provider.provide('sessions', {
       get: (id: string) => id === 'child-live'
@@ -436,13 +436,7 @@ describe('the token usage ledger', () => {
       ['@hackdevcode/dsh-llm', LlmRuntime],
       ['@hackdevcode/dsh-llm-usage-ledger', LlmUsageLedger],
     ])
-    ctx.loader.internal = {
-      version: 'v2',
-      import(specifier: string) {
-        if (!modules.has(specifier)) return Promise.reject(new Error(`unexpected Loader import: ${specifier}`))
-        return Promise.resolve(modules.get(specifier))
-      },
-    } as unknown as NonNullable<typeof ctx.loader.internal>
+    ctx.loader.internal = moduleTableLoader(modules)
     await ctx.loader.create({ name: 'cordis:include', config: { path: pathToFileURL(configPath).href } })
     await ctx.loader.await()
     expect([...ctx.loader.entries()].filter(entry => entry.fiber === undefined && !entry.disabled)).toEqual([])

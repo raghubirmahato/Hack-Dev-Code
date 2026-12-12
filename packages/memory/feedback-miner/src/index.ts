@@ -128,6 +128,11 @@ interface TrustAudit {
   }): Promise<unknown>
 }
 
+/** Whether an optional service records trust decisions. */
+function isTrustAudit(value: unknown): value is TrustAudit {
+  return typeof value === 'object' && value !== null && 'recordTrustDecision' in value && typeof value.recordTrustDecision === 'function'
+}
+
 /** System prompt section name of the known-pitfalls list. */
 export const PITFALLS_SECTION = 'feedback-miner:known-pitfalls'
 
@@ -842,7 +847,8 @@ export class FeedbackMinerService extends Service {
   private async decideProposal(id: string, status: 'approved' | 'rejected', note?: string): Promise<ProposalCard> {
     const card = await this.decideProposalRow(id, status, note)
     // Every decision about a lesson is a trust decision; the audit log records it when it is mounted.
-    const audit = (this.ctx as unknown as { get(name: string): unknown }).get('auditLog') as TrustAudit | undefined
+    const auditLog: unknown = this.ctx.get('auditLog')
+    const audit = isTrustAudit(auditLog) ? auditLog : undefined
     audit?.recordTrustDecision({
       scope: 'feedback_proposal', subject: card.id, decision: card.status, approver: 'reviewer',
       ...card.decisionNote === undefined ? {} : { reason: card.decisionNote.slice(0, 500) },

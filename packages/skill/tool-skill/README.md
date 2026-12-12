@@ -259,15 +259,15 @@ Append-only; the injection lands after the reusable request prefix inside the st
 
 #### What the model sees
 
-When a successful file read, edit, write, or multi-edit tool call names a path (`file_path` or `path`) inside the session working directory that matches one or more model-invocable, non-excluded skills' `activation.globs`, a `tools/post-execute` listener appends one `user`-role `additionalContexts` message (source `{ kind: 'skill-activation', form: 'notice', names, path, summary }`) reminding the model to load the skill(s) via the `skill` tool. Each skill activates at most once per session (and skills already loaded via `skill` or `/name` are skipped); failed calls, blocked calls, non-file tools, and paths outside the working directory emit nothing.
+When a successful file read, edit, write, or multi-edit tool call names a path (`file_path` or `path`) inside the session working directory that matches one or more model-invocable, non-excluded skills' `activation.globs`, a `tools/post-execute` listener appends one `user`-role `additionalContexts` message (source `{ kind: 'skill-activation', form: 'notice', names, path, summary }`) reminding the model to load the skill(s) via the `skill` tool. Each skill activates at most once per session (and skills already loaded via `skill` or `/name` are skipped); failed calls, blocked calls, non-file tools, and paths outside the working directory emit nothing. When multiple unactivated skills match the same tool call, their names are combined into one `<system-reminder>` message listing all matched skills.
+
+##### Activation notice
 
 ```markdown
 <system-reminder>
 Skill `<name>` applies to `<relative-path>`. Call the `skill` tool with name `<name>` to load its full instructions before continuing work on this file.
 </system-reminder>
 ```
-
-When multiple unactivated skills match the same tool call, their names are combined into one `<system-reminder>` message listing all matched skills.
 
 #### Token effect
 

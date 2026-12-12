@@ -9,6 +9,7 @@ import Include from '@hackdevcode/cordis-plugin-include'
 import SessionProjectionRegistry from '@hackdevcode/dsh-session-projection'
 import TokenMeter from '@hackdevcode/dsh-token-meter'
 import ToolResultPruner from '@hackdevcode/dsh-compaction-tool-result-pruner'
+import { moduleTableLoader } from '@hackdevcode/dsh-agent-loop-testkit'
 
 let root: string | undefined
 let context: Context | undefined
@@ -39,15 +40,7 @@ describe('compaction-tool-result-pruner real Loader composition', () => {
     context.baseUrl = pathToFileURL(root).href + '/'
     await context.plugin(Loader)
     context.loader.builtins.include = Include
-    context.loader.internal = {
-      version: 'v2',
-      async import(specifier: string) {
-        if (specifier === '@hackdevcode/dsh-session-projection') return SessionProjectionRegistry
-        if (specifier === '@hackdevcode/dsh-token-meter') return TokenMeter
-        if (specifier === '@hackdevcode/dsh-compaction-tool-result-pruner') return ToolResultPruner
-        throw new Error(`unexpected Loader import: ${specifier}`)
-      },
-    } as unknown as NonNullable<typeof context.loader.internal>
+    context.loader.internal = moduleTableLoader(new Map<string, unknown>([['@hackdevcode/dsh-session-projection', SessionProjectionRegistry], ['@hackdevcode/dsh-token-meter', TokenMeter], ['@hackdevcode/dsh-compaction-tool-result-pruner', ToolResultPruner]]))
     await context.loader.create({
       name: 'cordis:include',
       config: { path: pathToFileURL(configPath).href },

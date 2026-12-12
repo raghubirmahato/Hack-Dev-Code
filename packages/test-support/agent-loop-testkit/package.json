@@ -39,7 +39,8 @@
     "@hackdevcode/dsh-tools": "workspace:*",
     "@hackdevcode/cordis": "workspace:~",
     "@hackdevcode/dsh-working-directory": "workspace:*",
-    "@hackdevcode/dsh-fs-local": "workspace:*"
+    "@hackdevcode/dsh-fs-local": "workspace:*",
+    "@hackdevcode/cordis-plugin-loader": "workspace:~"
   },
   "dependencies": {
     "@hackdevcode/dsh-tool-registry-native": "workspace:*",
@@ -57,6 +58,7 @@
     "@hackdevcode/dsh-tools": "workspace:*",
     "@hackdevcode/cordis": "workspace:~",
     "@hackdevcode/dsh-working-directory": "workspace:*",
-    "@hackdevcode/dsh-fs-local": "workspace:*"
+    "@hackdevcode/dsh-fs-local": "workspace:*",
+    "@hackdevcode/cordis-plugin-loader": "workspace:~"
   }
 }

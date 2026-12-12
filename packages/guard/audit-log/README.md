@@ -34,19 +34,11 @@ hackdev audit verify --file /path/to/audit.jsonl
 
 ## Model Experience
 
-### Audit log
-
-#### What the model sees
-
-Nothing. The audit log adds no tools, prompts, or messages to model requests.
-
-#### Token effect
-
-Zero.
+None, as the audit log only appends records on this computer and adds no tools, prompts or messages to model requests.
 
 #### KV Cache effect
 
-Independent. It does not alter request prefixes.
+Independent: it never alters a request prefix.
 
 ## Known Limitations and Deferred Work
 

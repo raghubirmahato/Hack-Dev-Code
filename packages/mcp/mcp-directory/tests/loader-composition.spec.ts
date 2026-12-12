@@ -23,6 +23,7 @@ import { brandString } from '@hackdevcode/dsh-brand'
 import type { SessionId } from '@hackdevcode/dsh-session'
 import * as Directory from '@hackdevcode/dsh-mcp-directory'
 import type { AppProfile } from '@hackdevcode/dsh-mcp-directory'
+import { moduleTableLoader } from '@hackdevcode/dsh-agent-loop-testkit'
 
 let root: string | undefined
 let context: Context | undefined
@@ -68,13 +69,7 @@ describe('App Control through a real Loader composition', () => {
     context.baseUrl = pathToFileURL(root).href + '/'
     await context.plugin(Loader)
     context.loader.builtins.include = Include
-    context.loader.internal = {
-      version: 'v2',
-      async import(specifier: string) {
-        if (specifier !== '@hackdevcode/dsh-mcp-directory') throw new Error(`unexpected Loader import: ${specifier}`)
-        return Directory
-      },
-    } as unknown as NonNullable<typeof context.loader.internal>
+    context.loader.internal = moduleTableLoader(new Map<string, unknown>([['@hackdevcode/dsh-mcp-directory', Directory]]))
     await context.loader.create({ name: 'cordis:include', config: { path: pathToFileURL(configPath).href } })
     await context.loader.await()
 

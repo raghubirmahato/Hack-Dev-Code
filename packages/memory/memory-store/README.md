@@ -1,5 +1,7 @@
 # `@hackdevcode/dsh-memory-store`
 
+## Summary
+
 Persistent episodic memory (SQLite FTS5 with optional cosine vector blending) and procedural playbooks with outcome counts, exposed through `ctx.memoryStore`, `memory_store` / `memory_recall` tools, and a fixed once-per-Session system prompt digest.
 
 ## Key behaviors
@@ -11,6 +13,79 @@ Persistent episodic memory (SQLite FTS5 with optional cosine vector blending) an
 - **Retired lessons**: a playbook whose failures reach its successes plus two leaves the digest, so a lesson that stopped working stops spreading; `memory_recall` still finds it.
 - **Learning guidance**: a fixed `# Learning from experience` section (`MEMORY_GUIDANCE_SECTION`, about 200 tokens) tells every agent to recall before complex or familiar work, store a playbook after solving something non-obvious, record outcomes, and store durable facts but never secrets.
 - **On by default**: the base bundle mounts it; data stays in `<DSH_HOME>/memory/memory-store.sqlite`.
+
+## Model Experience
+
+### Learning guidance system prompt section
+
+#### What the model sees
+
+A fixed `memory:learning-guidance` system prompt section on every Session:
+
+##### Learning guidance
+
+```markdown
+# Learning from experience
+
+You keep memory across Sessions with `memory_recall` and `memory_store`. Use it so the next Session starts where
+this one learned:
+
+- Before a complex task, or one that looks like earlier work, call `memory_recall` with its key terms.
+- After you solve something non-obvious (a failure you had to diagnose, a workaround, a working procedure), store a
+  playbook: a precise trigger, the steps that worked, and the pitfalls to avoid.
+- After applying a playbook, record its outcome (success or failure), so lessons that stop working are retired.
+- Store durable facts the person tells you about themselves, their projects and their preferences, never secrets.
+- Keep entries short, specific and verified; do not store guesses.
+```
+
+#### Token effect
+
+About 200 tokens on every request.
+
+#### KV Cache effect
+
+The text is fixed, so it stays in the cached prefix.
+
+### Memory digest system prompt section
+
+#### What the model sees
+
+When memories or playbooks exist, a `## Memory Digest` system prompt section built once when the Session starts, capped at `digestMaxChars` (default 2400 characters):
+
+##### Memory digest
+
+```markdown
+## Memory Digest
+Snapshot fixed at session start; use `memory_recall` for deeper lookups and `memory_store` to save new facts or playbook outcomes.
+
+### Key Facts
+- [<tags>] <fact, up to 220 characters> (scope: <scope>)
+
+### Procedural Playbooks
+- **<name>** (<domain>, <n> ok / <n> fail): <trigger, up to 160 characters>
+```
+
+#### Token effect
+
+Up to about 600 tokens per request at the default cap; nothing when the store is empty.
+
+#### KV Cache effect
+
+Built once per Session and cached across idle release, so it never changes mid-Session; a new Session may start with a different digest.
+
+### memory_store and memory_recall schemas
+
+#### What the model sees
+
+The `memory_store` and `memory_recall` tools (see the [generated schemas](../../../docs/tool-catalog.md#hackdevcodedsh-memory-store)); recall returns the matching facts and playbooks as text.
+
+#### Token effect
+
+Two schemas while mounted, plus recall results proportional to the matches returned.
+
+#### KV Cache effect
+
+The schemas are fixed, and results are ordinary tool results appended to history.
 
 ## Known Limitations and Deferred Work
 
