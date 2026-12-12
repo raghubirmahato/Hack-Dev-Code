@@ -9,7 +9,7 @@
 import { execFile } from 'node:child_process'
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
-import { dirname, join } from 'node:path'
+import { dirname, join, win32 } from 'node:path'
 import { promisify } from 'node:util'
 import type { DaemonInvocation } from './args.ts'
 
@@ -119,7 +119,8 @@ export function daemonPlan(
   if (platform === 'win32') {
     // A logon-triggered scheduled task needs administrator rights, so the login start is the user's own Run key, and
     // the script lives in a file beside the sign-in file to keep that entry short.
-    const scriptPath = join(dirname(launch.urlFile), 'daemon-host.ps1')
+    // Windows path rules even when the plan is made elsewhere, so the script lands beside the sign-in file.
+    const scriptPath = win32.join(win32.dirname(launch.urlFile), 'daemon-host.ps1')
     const runArgs = ['-NoProfile', '-NonInteractive', '-WindowStyle', 'Hidden', '-ExecutionPolicy', 'Bypass', '-File', scriptPath]
     const run = ['powershell.exe', ...runArgs].map(winQuote).join(' ')
     const startNow: DaemonCommand = {

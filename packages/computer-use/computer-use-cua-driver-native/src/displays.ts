@@ -2135,7 +2135,9 @@ export function linuxBackend(
       const asking = await portalPrompt()
       return asking !== undefined
         ? `GNOME is asking the person to allow remote interaction ("${asking}"); the input is held until they answer and then delivered to whatever window has focus. Ask them to answer it, then check the windows.`
-        : 'This GNOME desktop holds simulated keys and clicks until the person allows remote interaction in a prompt on the screen, and asks again after a while; if nothing reacts, ask them to check the screen.'
+        : 'This GNOME desktop holds simulated keys and clicks until the person allows remote interaction in a prompt on the screen, and asks again after a while; if nothing reacts, ask them to check the screen. '
+        + 'If no prompt is showing, GNOME may have refused input from X11 apps for this login session (a prompt that was dismissed or timed out is not asked again): '
+        + 'ask the person to log out and back in, then allow the prompt when the first key is sent.'
     },
     async captureWindow(path, window, maxDimension) {
       if (!await drawsX11(window)) return undefined

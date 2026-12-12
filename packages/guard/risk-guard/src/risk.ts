@@ -6,7 +6,7 @@
  * @module @hackdevcode/dsh-risk-guard/risk
  */
 
-import { isAbsolute, relative, resolve } from 'node:path'
+import { isAbsolute, relative, resolve, sep } from 'node:path'
 
 /** What a call may do in an unattended run. */
 export type RiskLevel = 'allow' | 'review' | 'deny'
@@ -87,7 +87,8 @@ export function assessCommand(command: string, cwd: string): RiskAssessment {
   const targets = recursiveDeleteTargets(text)
   if (targets !== undefined) {
     const outside = targets.length === 0 || targets.some(target => /^(?:~|\$HOME|\$env:USERPROFILE|\*|\/\*?)$/u.test(target)
-      || /[$%]/u.test(target) || !inside(cwd, target.replace(/^~(?=[\\/])/u, '/home')))
+      // POSIX path rules read a drive or UNC path as a relative name inside the workspace; it is outside.
+      || /[$%]/u.test(target) || (sep === '/' && /^(?:[A-Za-z]:|\\\\)/u.test(target)) || !inside(cwd, target.replace(/^~(?=[\\/])/u, '/home')))
     return outside
       ? { level: 'deny', reason: 'a recursive delete reaches outside the workspace', destructive: true }
       : { level: 'review', reason: 'a recursive delete inside the workspace', destructive: true }
