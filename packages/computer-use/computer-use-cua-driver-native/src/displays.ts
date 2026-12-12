@@ -1745,7 +1745,8 @@ export function linuxBackend(
    */
   const consented = async <T>(send: () => Promise<T>): Promise<T> => {
     if (!await isGated()) return send()
-    const refuse = (prompt: string): Error => new Error(`GNOME is asking the person to allow remote interaction ("${prompt}"); until they answer, simulated keys and clicks are held and delivered later to whatever window has focus then, so nothing was pressed or typed. Ask them to answer it (denying discards what is held), then continue.`)
+    const refuse = (prompt: string): Error => new Error(`GNOME is asking the person to allow remote interaction ("${prompt}"); until they answer, simulated keys and clicks are held and delivered later to whatever window has focus then, so nothing was pressed or typed. Ask them to answer it (denying discards what is held), then continue. `
+      + `Its Allow Remote Interaction switch must be on before Share: sharing with the switch off starts a session that drops every key and click.`)
     const asking = await portalPrompt()
     if (asking !== undefined) throw refuse(asking)
     if (Date.now() - lastInput > CONSENT_QUIET_MS) {
@@ -2134,10 +2135,11 @@ export function linuxBackend(
       if (!await isGated()) return undefined
       const asking = await portalPrompt()
       return asking !== undefined
-        ? `GNOME is asking the person to allow remote interaction ("${asking}"); the input is held until they answer and then delivered to whatever window has focus. Ask them to answer it, then check the windows.`
+        ? `GNOME is asking the person to allow remote interaction ("${asking}"); the input is held until they answer and then delivered to whatever window has focus. Ask them to answer it, then check the windows. Its Allow Remote Interaction switch must be on before Share: sharing with the switch off starts a session that drops every key and click.`
         : 'This GNOME desktop holds simulated keys and clicks until the person allows remote interaction in a prompt on the screen, and asks again after a while; if nothing reacts, ask them to check the screen. '
-        + 'If no prompt is showing, GNOME may have refused input from X11 apps for this login session (a prompt that was dismissed or timed out is not asked again): '
-        + 'ask the person to log out and back in, then allow the prompt when the first key is sent.'
+        + 'The prompt can take a few seconds to appear after the first key. Its Allow Remote Interaction switch must be on before Share; '
+        + 'if no prompt shows while the top bar has a screen-sharing indicator, the session was shared with the switch off and drops all input: '
+        + 'ask the person to stop it from the top bar, then turn the switch on when the prompt returns.'
     },
     async captureWindow(path, window, maxDimension) {
       if (!await drawsX11(window)) return undefined
