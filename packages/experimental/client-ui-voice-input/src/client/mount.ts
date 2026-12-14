@@ -78,6 +78,35 @@ interface CommandUiRegistry {
   }): () => void
 }
 
+/** Browser speech-synthesis language tags for the languages Live talk detects. */
+const SYSTEM_VOICE_LANGUAGES: Readonly<Record<string, string>> = { en: 'en-US', hi: 'hi-IN', ne: 'ne-NP' }
+
+/**
+ * Speak with the operating system's voice through the browser's speech synthesis; needs no download.
+ * @param text - plain text to read.
+ * @param languageHint - detected language of the person's speech, when known.
+ * @param signal - stops speaking when aborted, as when the person talks over it.
+ * @returns when speech ends, fails or is stopped.
+ */
+async function speakWithSystemVoice(text: string, languageHint: string | undefined, signal: AbortSignal): Promise<void> {
+  const synthesis = globalThis.speechSynthesis as SpeechSynthesis | undefined
+  if (synthesis === undefined || typeof SpeechSynthesisUtterance !== 'function' || text.length === 0 || signal.aborted) return
+  const utterance = new SpeechSynthesisUtterance(text)
+  const lang = languageHint === undefined ? undefined : SYSTEM_VOICE_LANGUAGES[languageHint]
+  if (lang !== undefined) {
+    utterance.lang = lang
+    const voice = synthesis.getVoices().find(candidate => candidate.lang.toLowerCase().startsWith(lang.slice(0, 2)))
+    if (voice !== undefined) utterance.voice = voice
+  }
+  await new Promise<void>((resolve) => {
+    const stop = (): void => { synthesis.cancel(); resolve() }
+    signal.addEventListener('abort', stop, { once: true })
+    utterance.onend = () => { signal.removeEventListener('abort', stop); resolve() }
+    utterance.onerror = () => { signal.removeEventListener('abort', stop); resolve() }
+    synthesis.speak(utterance)
+  })
+}
+
 function registerUi(ctx: Context): void {
   ctx.effect(() => ctx.locale.register(NS, { en }))
   const t = ctx.locale.bind(NS)
@@ -90,6 +119,33 @@ function registerUi(ctx: Context): void {
   /** The Client Session list, when this app has one; live talk reads each Session's running state from it. */
   const sessionList = (): ISessions['list'] | undefined => ctx.get('sessions')?.list
   const sessionRunning = (sessionId: SessionId): boolean => sessionList()?.getSnapshot().byId[sessionId]?.running === true
+  // Live talk talks to three Remotes this plugin does not require; each is read only while it is mounted, because
+  // the framework refuses a service the plugin has not declared.
+  const remotes: {
+    liveTalk?: typeof ctx.remote.liveTalk
+    readAloud?: typeof ctx.remote.readAloud
+    session?: typeof ctx.remote.session
+  } = {}
+  ctx.inject(['remote.liveTalk'], (scope) => {
+    scope.effect(() => {
+      remotes.liveTalk = scope.remote.liveTalk
+      return () => { delete remotes.liveTalk }
+    }, 'voice-input: live talk Remote')
+  })
+  ctx.inject(['remote.readAloud'], (scope) => {
+    scope.effect(() => {
+      remotes.readAloud = scope.remote.readAloud
+      return () => { delete remotes.readAloud }
+    }, 'voice-input: read aloud Remote')
+  })
+  ctx.inject(['remote.session'], (scope) => {
+    scope.effect(() => {
+      remotes.session = scope.remote.session
+      return () => { delete remotes.session }
+    }, 'voice-input: session Remote')
+  })
+  // Read through a function so the check after an await sees the current value, not the one assigned before it.
+  const currentLive = (): typeof activeLive => activeLive
   let activeLive: { readonly sessionId: string; readonly controller: LiveTalkController; readonly unsubscribe: () => void } | undefined
   const stopLive = async (): Promise<void> => {
     const running = activeLive
@@ -107,9 +163,9 @@ function registerUi(ctx: Context): void {
       return
     }
     if (activeLive !== undefined) await stopLive()
-    const liveRemote = ctx.remote.liveTalk as typeof ctx.remote.liveTalk | undefined
-    const readAloudRemote = ctx.remote.readAloud as typeof ctx.remote.readAloud | undefined
-    const sessionRemote = ctx.remote.session as typeof ctx.remote.session | undefined
+    const liveRemote = remotes.liveTalk
+    const readAloudRemote = remotes.readAloud
+    const sessionRemote = remotes.session
     const controller = new LiveTalkController({
       sessionId,
       setHostActive: async (id, active) => {
@@ -155,6 +211,7 @@ function registerUi(ctx: Context): void {
         }, signal)
       },
       createPlayer: createLivePcmPlayer,
+      speakFallback: speakWithSystemVoice,
       ...(liveRemote === undefined ? {} : {
         reportOutcome: async (outcome) => { await liveRemote.reportTurnOutcome(outcome) },
       }),
@@ -188,7 +245,23 @@ function registerUi(ctx: Context): void {
     })
     const unsubscribe = (): void => { unsubscribeState(); unsubscribeReplies?.() }
     activeLive = { sessionId: rawSessionId, controller, unsubscribe }
-    await controller.start()
+    try {
+      await controller.start()
+    } catch (error) {
+      // A failed start leaves nothing running; keep its error on the button so the next click starts afresh.
+      if (currentLive()?.controller === controller) activeLive = undefined
+      unsubscribe()
+      throw error
+    }
+  }
+  /** The composer's Live toggle: every failure ends on the button as text, never as an unhandled rejection. */
+  const toggleLiveTalkSafely = async (rawSessionId: string): Promise<void> => {
+    try {
+      await toggleLiveTalk(rawSessionId)
+    } catch (error) {
+      console.warn('live talk: could not start or stop:', error)
+      liveTalkView.set({ active: false, phase: 'idle', error: error instanceof Error ? error.message : String(error) })
+    }
   }
   ctx.effect(() => () => { void stopLive() }, 'voice-input: live talk teardown')
   // Desktop-wide dictation: the Desktop shortcut starts and stops a recording here, and the finished, cleaned-up
@@ -248,7 +321,7 @@ function registerUi(ctx: Context): void {
     scope.effect(() => commands.register({
       name: 'live',
       label: () => t('live.start'),
-      ui: { kind: 'action', run: (session) => { void toggleLiveTalk(session.sessionId) } },
+      ui: { kind: 'action', run: (session) => { void toggleLiveTalkSafely(session.sessionId) } },
     }), 'voice-input: Start live talk command')
   })
   // The Plugins page provides its navigation only while the current Peer may use it.
@@ -281,7 +354,7 @@ function registerUi(ctx: Context): void {
       await ctx.remote.speech.transcribe(request, signal),
     transcribePhrase: async (request, signal) =>
       await ctx.remote.speech.transcribePhrase(request, signal),
-    toggleLiveTalk,
+    toggleLiveTalk: toggleLiveTalkSafely,
     configure: async (patch) => { const result = await ctx.remote.speech.configure(patch); if (!result.ok) throw result.error },
     prepare: async (providerId, options) => {
       const result = await ctx.remote.speech.prepare(providerId, options); if (!result.ok) throw result.error

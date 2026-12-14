@@ -49,8 +49,43 @@ export interface LiveTalkPorts {
   /** Stream synthesized speech for an assistant reply (summarized for long replies, routed by language). */
   speak(text: string, languageHint: string | undefined, signal: AbortSignal): AsyncIterable<LiveAudioFrame>
   createPlayer(): LivePcmPlayer
+  /**
+   * Speak plain text with a voice that needs no download, such as the system voice. Used when the Host voice gives
+   * no audio in time (still downloading, not set up, failed). Resolves when speech ends or `signal` aborts.
+   */
+  speakFallback?: (text: string, languageHint: string | undefined, signal: AbortSignal) => Promise<void>
   /** Optional outcome reporter for V7 self-improvement ingestion. */
   reportOutcome?: (outcome: LiveTalkOutcomeRequest) => Promise<void>
+}
+
+/** How long Live talk waits for the Host voice's first audio before speaking with the fallback voice. */
+export const FIRST_AUDIO_TIMEOUT_MS = 6_000
+
+/** How long after the system voice stops the microphone still counts what it hears as that voice. */
+const SYSTEM_VOICE_TAIL_MS = 1_500
+
+/** Longest reply text the fallback voice reads; the full reply stays on screen. */
+const FALLBACK_SPEECH_CHARS = 400
+
+/**
+ * Turn a Markdown reply into short plain text for a voice that cannot summarize: drops code, links and markup, and
+ * keeps whole sentences up to {@link FALLBACK_SPEECH_CHARS}.
+ * @param markdown - the reply as shown.
+ * @returns text to speak.
+ */
+export function speakableText(markdown: string): string {
+  const plain = markdown
+    .replace(/```[\s\S]*?```/gu, ' ')
+    .replace(/`([^`]*)`/gu, '$1')
+    .replace(/!?\[([^\]]*)\]\([^)]*\)/gu, '$1')
+    .replace(/^\s*(?:[#>*+-]|\d+\.)\s+/gmu, '')
+    .replace(/[*_~]+/gu, '')
+    .replace(/\s+/gu, ' ')
+    .trim()
+  if (plain.length <= FALLBACK_SPEECH_CHARS) return plain
+  const cut = plain.slice(0, FALLBACK_SPEECH_CHARS)
+  const end = Math.max(cut.lastIndexOf('. '), cut.lastIndexOf('! '), cut.lastIndexOf('? '))
+  return end > 40 ? cut.slice(0, end + 1) : `${cut.trimEnd()}...`
 }
 
 const STOP_PHRASES: readonly string[] = [
@@ -130,6 +165,10 @@ export class LiveTalkController {
   private stopCapture: (() => Promise<void>) | undefined
   private sessionAbort: AbortController | undefined
   private speakAbort: AbortController | undefined
+  /** True while the system voice speaks; browser echo cancellation does not cover it, so the microphone hears it. */
+  private systemVoiceSpeaking = false
+  /** Utterances ending before this time are the system voice's own tail and are dropped. */
+  private deafUntil = 0
   private activePlayer: LivePcmPlayer | undefined
   private drainTimer: ReturnType<typeof setTimeout> | undefined
   private spokenMessages = new Set<string>()
@@ -207,6 +246,8 @@ export class LiveTalkController {
   bargeIn(): void {
     const snap = this.state.getSnapshot()
     if (!snap.active) return
+    // Speech heard while the system voice talks is most likely that voice itself.
+    if (this.systemVoiceSpeaking) return
     if (this.speakAbort !== undefined || this.activePlayer !== undefined || snap.phase === 'speaking') {
       this.stopSpeaking()
       this.state.set({ ...snap, phase: 'listening' })
@@ -262,11 +303,74 @@ export class LiveTalkController {
     }
   }
 
+  /**
+   * Play Host speech frames; gives up when the first audible frame takes longer than `firstFrameMs`.
+   * @returns whether any audio played.
+   */
+  private async playFrames(frames: AsyncIterable<LiveAudioFrame>, player: LivePcmPlayer, signal: AbortSignal,
+    firstFrameMs: number): Promise<boolean> {
+    const iterator = frames[Symbol.asyncIterator]()
+    let heard = false
+    let timer: ReturnType<typeof setTimeout> | undefined
+    try {
+      for (;;) {
+        const next = iterator.next()
+        const step = heard ? await next : await Promise.race([
+          next,
+          new Promise<'timeout'>((resolve) => { timer = setTimeout(() => { resolve('timeout') }, firstFrameMs) }),
+        ])
+        if (timer !== undefined) { clearTimeout(timer); timer = undefined }
+        if (step === 'timeout') {
+          void next.catch((_lateFrameError: unknown) => undefined)
+          return false
+        }
+        if (step.done === true || signal.aborted) return heard
+        const pcm = decodeBase64(step.value.pcm)
+        if (pcm.byteLength > 0) {
+          player.enqueue(pcm, step.value.sampleRate ?? 24_000)
+          heard = true
+        }
+      }
+    } finally {
+      if (timer !== undefined) clearTimeout(timer)
+      if (!heard) void iterator.return?.().catch((_closeError: unknown) => undefined)
+    }
+  }
+
   private async streamAndDrainSpeech(markdown: string, player: LivePcmPlayer, abort: AbortController): Promise<void> {
-    for await (const frame of this.ports.speak(markdown, this.lastSpokenLanguage, abort.signal)) {
-      if (abort.signal.aborted) break
-      const pcm = decodeBase64(frame.pcm)
-      if (pcm.byteLength > 0) player.enqueue(pcm, frame.sampleRate ?? 24_000)
+    const fallback = this.ports.speakFallback
+    if (fallback === undefined) {
+      for await (const frame of this.ports.speak(markdown, this.lastSpokenLanguage, abort.signal)) {
+        if (abort.signal.aborted) break
+        const pcm = decodeBase64(frame.pcm)
+        if (pcm.byteLength > 0) player.enqueue(pcm, frame.sampleRate ?? 24_000)
+      }
+    } else {
+      // The Host voice may still be downloading on first use; a reply is never held back for it.
+      const hostSpeech = new AbortController()
+      const forward = (): void => { hostSpeech.abort(abort.signal.reason) }
+      abort.signal.addEventListener('abort', forward, { once: true })
+      let heard = false
+      try {
+        const frames = this.ports.speak(markdown, this.lastSpokenLanguage, AbortSignal.any([abort.signal, hostSpeech.signal]))
+        heard = await this.playFrames(frames, player, abort.signal, FIRST_AUDIO_TIMEOUT_MS)
+      } catch (_hostSpeechError) {
+        // A Host voice that is missing or failing is replaced by the fallback below.
+        heard = false
+      } finally {
+        abort.signal.removeEventListener('abort', forward)
+        if (!heard) hostSpeech.abort(new Error('Host voice gave no audio in time'))
+      }
+      if (!heard && !abort.signal.aborted) {
+        this.systemVoiceSpeaking = true
+        try {
+          await fallback(speakableText(markdown), this.lastSpokenLanguage, abort.signal)
+        } finally {
+          this.systemVoiceSpeaking = false
+          this.deafUntil = Date.now() + SYSTEM_VOICE_TAIL_MS
+        }
+        return
+      }
     }
     if (abort.signal.aborted) return
     const remainingMs = Math.max(0, Math.ceil(player.bufferedSeconds() * 1000))
@@ -292,6 +396,7 @@ export class LiveTalkController {
    * @returns promise settling after the utterance has been transcribed and handled.
    */
   enqueueUtterance(wav: Uint8Array): Promise<void> {
+    if (this.systemVoiceSpeaking || Date.now() < this.deafUntil) return this.utteranceQueue
     this.utteranceQueue = this.utteranceQueue.then(() => this.processUtterance(wav)).catch(() => {
       // Keep the serialized utterance queue alive after an individual transcription failure.
     })

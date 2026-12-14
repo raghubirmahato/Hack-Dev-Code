@@ -11,7 +11,7 @@ import { createMcpToolDefinition } from '@hackdevcode/dsh-mcp-client'
 import { z } from 'zod'
 import type { CuaDriver as NativeDriver } from '@trycua/cua-driver'
 import { DISPLAY_GUIDANCE, displayBackend, registerDisplayTools } from './displays.ts'
-import { withSnapshotDefaults, withSnapshotIdentity } from './snapshot.ts'
+import { SnapshotWindows, withSnapshotDefaults, withSnapshotIdentity } from './snapshot.ts'
 import type {} from '@hackdevcode/dsh-computer-use'
 import type {} from '@hackdevcode/dsh-system-prompt'
 import type {} from '@hackdevcode/dsh-tools'
@@ -169,6 +169,7 @@ export async function apply(ctx: Context, config: Config = {}): Promise<void> {
     const catalog = ToolCatalog.parse(JSON.parse(await activeDriver.listToolsJson({ signal: lifetime.signal })))
     lifetime.signal.throwIfAborted()
     const names = new Set<string>()
+    const snapshots = new SnapshotWindows()
     for (const tool of catalog.tools) {
       if (essentialOnly && NON_ESSENTIAL_TOOLS.has(tool.name)) continue
       const publicName = `cua_driver_native__${tool.name}`
@@ -186,7 +187,8 @@ export async function apply(ctx: Context, config: Config = {}): Promise<void> {
         async call(args, execution) {
           const combined = AbortSignal.any([execution.signal, lifetime.signal])
           combined.throwIfAborted()
-          const payload = JSON.stringify(withSnapshotDefaults(tool.name, args))
+          const sent = withSnapshotDefaults(tool.name, snapshots.complete(args))
+          const payload = JSON.stringify(sent)
           const result = await activeDriver.callTool(tool.name, payload, { signal: combined }).catch((error: unknown) => {
             combined.throwIfAborted()
             throw new CuaDriverError(error instanceof Error ? error.message : String(error), 'CUA_DRIVER_FAILED', { cause: error })
@@ -198,6 +200,7 @@ export async function apply(ctx: Context, config: Config = {}): Promise<void> {
           } catch (error) {
             throw new CuaDriverError(`Cua Driver tool "${tool.name}" returned a result that is not JSON`, 'CUA_DRIVER_INVALID_RESULT', { cause: error })
           }
+          snapshots.remember(tool.name, sent, parsed)
           return withSnapshotIdentity(tool.name, parsed)
         },
       })

@@ -62,6 +62,10 @@ On Windows and Linux the provider adds tools that act on the whole desktop with 
 
 Numbered controls and OCR give exact points, so a model that cannot see images (DeepSeek, most local models) never has to guess coordinates.
 
+A window named by `title` instead of its handle is chosen among the matches in this order: an exact title; the app's own windows (process name, or a title ending in ` - <title>`), so `Notepad` never picks a browser tab titled "Open Notepad and ..."; then the window in front, usually the one just launched. Only a tie that none of these breaks asks for a handle. A window read shows an editor's text as its value (`Document "Text editor" = "..."`, up to 2000 characters), taken from UI Automation's text pattern when the control has no plain value, as in Windows 11 Notepad, so typing can be checked without relying on the title, which lags behind the keys.
+
+On Windows, `desktop_type` sends one character at a time, a few milliseconds apart and longer after a space or line break; a burst of characters lost everything after the first word in WinUI editors such as Windows 11 Notepad. Text over 500 characters is pasted through the clipboard instead.
+
 #### Several tasks at once
 
 The mouse and keyboard are one resource for every task. Each input action holds them from bringing its window forward, through the reservation check, to its last key or click, so another task's focus change or input cannot land in between; waiting for an `expect` outcome and reading windows happen outside that turn. Bringing a window forward waits (up to 2 seconds) until the window manager really has it in front, and sends nothing when it does not come.
@@ -200,7 +204,7 @@ Loading the group changes the tool-definition prefix once; afterwards it stays s
 
 #### What the model sees
 
-Tools use the `cua_driver_native__` prefix followed by the upstream name and retain the upstream descriptions and input schemas. Upstream tool refusals become tool errors. Supported screenshots appear as durable image references beside result text; the canonical raw result remains available to programmatic callers.
+Tools use the `cua_driver_native__` prefix followed by the upstream name and retain the upstream descriptions and input schemas. A call that addresses an element only by `element_token` or `snapshot_id` gets the `pid` and `window_id` of the `get_window_state` call that produced it, which the driver otherwise requires. Upstream tool refusals become tool errors. Supported screenshots appear as durable image references beside result text; the canonical raw result remains available to programmatic callers.
 
 #### Token effect
 

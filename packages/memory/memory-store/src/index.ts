@@ -155,7 +155,8 @@ export function formatPlaybookCandidateOffer(raw: unknown): PlaybookCandidateOff
   const toolNote = toolNames.length > 0 ? `; tools: ${toolNames.join(', ')}` : ''
   const message = `${PLAYBOOK_OFFER_PREFIX} Your previous multi-step Live talk task ("${utterance}"${toolNote}) succeeded. `
     + 'Following your learning guidance, if this procedure is reusable, store it as a playbook with `memory_store` '
-    + '(kind: "playbook", trigger, steps, pitfalls).'
+    + '(kind: "playbook", trigger, steps, pitfalls). When it was a fixed series of desktop steps, also save them with '
+    + '`desktop_playbook` so the next request replays them in one call.'
   return { sessionId, utterance, toolNames, message }
 }
 
@@ -170,6 +171,9 @@ this one learned:
   playbook: a precise trigger, the steps that worked, and the pitfalls to avoid.
 - After applying a playbook, record its outcome (success or failure), so lessons that stop working are retired.
 - Store durable facts the person tells you about themselves, their projects and their preferences, never secrets.
+- Learn the person's choices without being asked: when they state a preference or correct how you did something
+  (another app, browser, site, music service, folder, wording), store it with importance 0.9 or more, so every new
+  Session starts knowing it, and follow it from then on.
 - Keep entries short, specific and verified; do not store guesses.`
 
 /**

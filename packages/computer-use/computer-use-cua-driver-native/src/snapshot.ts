@@ -46,3 +46,55 @@ export function withSnapshotIdentity(name: string, result: unknown): unknown {
   return { ...record, content: content.map((block, index) => index === first ? { ...block, text: note + String(block.text) } : block) }
 }
 
+
+/** Snapshots remembered per driver; older ones are forgotten first. */
+const REMEMBERED_SNAPSHOTS = 64
+
+/**
+ * Which window each recent snapshot came from, so a call that names an element only by its `element_token` (or
+ * `snapshot_id`) still reaches the right window. The driver requires `pid` with a token and refuses the call
+ * otherwise, which costs the model a whole step to repeat it.
+ */
+export class SnapshotWindows {
+  private readonly windows = new Map<string, { readonly pid: number; readonly windowId?: number }>()
+
+  /**
+   * Note the window a `get_window_state` call read.
+   * @param name - upstream tool name.
+   * @param args - the arguments sent.
+   * @param result - the driver's parsed result.
+   */
+  remember(name: string, args: unknown, result: unknown): void {
+    if (name !== 'get_window_state' || !isRecord(args) || !isRecord(result)) return
+    const id = isRecord(result['structuredContent']) ? result['structuredContent']['snapshot_id'] : undefined
+    const pid = args['pid']
+    if (typeof id !== 'string' || typeof pid !== 'number') return
+    const windowId = args['window_id']
+    this.windows.delete(id)
+    this.windows.set(id, { pid, ...typeof windowId === 'number' ? { windowId } : {} })
+    if (this.windows.size > REMEMBERED_SNAPSHOTS) {
+      const oldest = this.windows.keys().next().value
+      if (oldest !== undefined) this.windows.delete(oldest)
+    }
+  }
+
+  /**
+   * Add the snapshot's `pid` and `window_id` to a call that addresses an element only by token or snapshot id.
+   * Calls that name a `target` or a `pid` themselves are left alone.
+   * @param args - the model's arguments.
+   * @returns the arguments to send.
+   */
+  complete(args: unknown): unknown {
+    if (!isRecord(args) || args['pid'] !== undefined || args['target'] !== undefined) return args
+    const token = args['element_token']
+    const id = typeof token === 'string' ? token.split(':')[0] : args['snapshot_id']
+    if (typeof id !== 'string') return args
+    const window = this.windows.get(id)
+    if (window === undefined) return args
+    return { ...args, pid: window.pid, ...window.windowId !== undefined && args['window_id'] === undefined ? { window_id: window.windowId } : {} }
+  }
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+}

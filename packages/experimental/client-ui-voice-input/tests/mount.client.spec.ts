@@ -202,3 +202,25 @@ it('joins the same audio closure when cancellation overlaps Client plugin withdr
     }
   }
 })
+
+it('starts Live talk through the declared live-talk Remote and shows any failure on the button', async () => {
+  const b = await fixture()
+  try {
+    const setActive = vi.fn(async () => ({ ok: true, value: { sessionId: 's-live', active: true } }))
+    b.ctx.provide('remote.liveTalk', { setActive, reportTurnOutcome: vi.fn(), latestReply: vi.fn(), isActive: vi.fn() })
+    await b.ctx.plugin({ inject: [...inject], apply: ctx => mountVoiceInput(ctx, REMOTE) })
+    const actions = b.ctx.slots.entries('conversation.input.activity').find(item => item.component === VoiceInput)!.inject!()
+    assertVoiceActions(actions)
+    assert(typeof actions.toggleLiveTalk === 'function')
+    // Reading an undeclared Remote used to throw here, so a click on Live did nothing at all.
+    await expect(actions.toggleLiveTalk('s-live')).resolves.toBeUndefined()
+    expect(setActive).toHaveBeenCalledWith({ sessionId: 's-live', active: true })
+    // This test has no microphone, so the start fails; the reason lands on the button instead of vanishing.
+    const live = actions.hooks.liveTalk.getSnapshot()
+    expect(live.active).toBe(false)
+    expect(live.error ?? '').not.toContain('without inject')
+    expect((live.error ?? '').length).toBeGreaterThan(0)
+  } finally {
+    await b.ctx.fiber.dispose()
+  }
+})

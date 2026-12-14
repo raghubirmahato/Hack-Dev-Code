@@ -104,6 +104,25 @@ describe('essential tool set', () => {
   })
 })
 
+describe('snapshot windows', () => {
+  it('lets an element token or snapshot id stand for the window its snapshot read', async () => {
+    const { SnapshotWindows } = await import('../src/snapshot.ts')
+    const snapshots = new SnapshotWindows()
+    snapshots.remember('get_window_state', { pid: 25932, window_id: 723352 }, { structuredContent: { snapshot_id: 's00000001' } })
+    // The live case: type_text with only the token was refused for a missing pid.
+    expect(snapshots.complete({ element_token: 's00000001:0', text: 'first task done.' }))
+      .toEqual({ element_token: 's00000001:0', text: 'first task done.', pid: 25932, window_id: 723352 })
+    expect(snapshots.complete({ snapshot_id: 's00000001', element_index: 3 })).toMatchObject({ pid: 25932, window_id: 723352 })
+    // A call that names its own window or target, or an unknown snapshot, is sent as it is.
+    expect(snapshots.complete({ element_token: 's00000001:0', pid: 7 })).toEqual({ element_token: 's00000001:0', pid: 7 })
+    expect(snapshots.complete({ element_token: 's00000001:0', target: { app: 'Notepad' } })).not.toHaveProperty('pid')
+    expect(snapshots.complete({ element_token: 's00000009:0' })).toEqual({ element_token: 's00000009:0' })
+    // Only window snapshots are remembered.
+    snapshots.remember('click', { pid: 1 }, { structuredContent: { snapshot_id: 's00000002' } })
+    expect(snapshots.complete({ element_token: 's00000002:0' })).toEqual({ element_token: 's00000002:0' })
+  })
+})
+
 describe('snapshot identity', () => {
   it('puts the snapshot id and token format in the text the model reads', async () => {
     const { withSnapshotIdentity } = await import('../src/snapshot.ts')
@@ -207,10 +226,24 @@ describe('window selection', () => {
   })
 
   it('explains ambiguous and missing matches', () => {
-    expect(() => selectWindow(windows, undefined, 'notepad')).toThrow(/2 windows match "notepad"; pass handle:\nhandle 1/u)
+    const background = windows.map(item => ({ ...item, foreground: false }))
+    expect(() => selectWindow(background, undefined, 'notepad')).toThrow(/2 windows match "notepad"; pass handle:\nhandle 1/u)
     expect(() => selectWindow(windows, undefined, 'paint')).toThrow('no window title contains "paint"')
     expect(() => selectWindow(windows, 9)).toThrow('no visible top-level window with handle 9')
     expect(() => selectWindow(windows)).toThrow('pass handle or title')
+  })
+
+  it("prefers the app's own windows over others that mention it, and the one in front among them", () => {
+    const desktop: WindowInfo[] = [
+      { ...window(10, 'Open Notepad and type task done - Google Chrome'), process: 'chrome' },
+      { ...window(11, 'Untitled - Notepad'), process: 'Notepad' },
+      { ...window(12, 'todo.txt - Notepad', true), process: 'Notepad' },
+    ]
+    // The tab that mentions Notepad never wins; of Notepad's two windows the one just launched, in front, does.
+    expect(selectWindow(desktop, undefined, 'Notepad').handle).toBe(12)
+    expect(selectWindow(desktop.slice(0, 2), undefined, 'Notepad').handle).toBe(11)
+    // A plain title fragment that is no app name still needs the window in front to break a tie.
+    expect(selectWindow(desktop, undefined, 'task').handle).toBe(10)
   })
 
   it('reads wmctrl windows and skips sticky panels', () => {

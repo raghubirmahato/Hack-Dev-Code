@@ -11,7 +11,7 @@ kind: "package-reference"
 
 ## Speaking replies
 
-The Client follows the conversation's running state from the Session list. When a turn ends, it asks the Host for `liveTalk.latestReply({ sessionId })` and speaks the answer once; a reply already spoken is skipped. The Host notes the newest assistant message with text, and its log position, as it is appended while Live talk is on, and forgets it when Live talk stops. A new utterance while a turn runs is sent as `steer`, otherwise as `queue`.
+The Client follows the conversation's running state from the Session list. When a turn ends, it asks the Host for `liveTalk.latestReply({ sessionId })` and speaks the answer once; a reply already spoken is skipped. The Host notes the newest assistant message with text, and its log position, as it is appended while Live talk is on, and forgets it when Live talk stops. A new utterance while a turn runs is sent as `steer`, otherwise as `queue`. When the Host voice gives no audio within six seconds (for example, Kokoro still downloading on first use) or fails, the reply is spoken with the system voice instead (the browser's speech synthesis), shortened to plain text of about 400 characters.
 
 ## Model Experience
 
@@ -28,8 +28,11 @@ While Live talk is active for a Session (`liveTalk.setActive({ sessionId, active
 
 The person is speaking to you by voice and may not be looking at the screen.
 - Carry out spoken requests directly using the available desktop (`desktop_*`) and browser / Chrome tools. For example, for "open YouTube and play X", open the default browser or Chrome tools, search, and start playback.
+- Act on what you already know about the person (their preferred browser, music service, apps and folders, from memory) instead of asking. When a stored playbook covers the request, follow it rather than exploring.
+- Take the most direct route: open a known URL, app or command straight away (for example a YouTube search URL) rather than clicking through menus, and use as few steps as the task needs.
 - Confirm briefly in one short sentence before anything destructive, and before sending messages, buying, or posting publicly.
-- When finished, say in one short sentence what was done (for example: "Done, YouTube is playing the song.").
+- Your reply is read aloud automatically when the turn ends; the person never has to ask to be told. A task is finished once its effect is in place: a video or song is playing, an app or page is open, a file is saved. End the turn then; never wait for media to finish playing or keep checking it unless asked to.
+- When finished, say in one short sentence what was done (for example: "Done, YouTube is playing the song."). If something failed, say so in one short sentence and what you will try next.
 - When unsure, ask one short spoken question instead of listing many options.
 - Reply in the same language the person spoke.
 - Accept mid-turn spoken redirections immediately (such as "stop", "make it louder", or "after that open Notepad") and adapt without repeating earlier explanations.

@@ -354,13 +354,20 @@ public static class Desk {
     for (int j = keys.Length - 1; j >= 0; j--) list.Add(Key(keys[j], 0, Ext(keys[j]) | 2u));
     Send(list.ToArray());
   }
+  /**
+   * Type text one character at a time. A burst of many characters in one SendInput call loses everything after a
+   * word break in WinUI editors such as Windows 11 Notepad, whose text suggestions take input for a moment after a
+   * space; pausing briefly after each character, and longer after a space or line break, keeps every character.
+   */
   public static void Text(string text) {
     List<INPUT> list = new List<INPUT>();
     foreach (char c in text) {
       if (c == '\r') continue;
       if (c == '\n') { list.Add(Key(0x0D, 0, 0)); list.Add(Key(0x0D, 0, 2)); }
       else { list.Add(Key(0, c, 4)); list.Add(Key(0, c, 6)); }
-      if (list.Count >= 64 && !char.IsHighSurrogate(c)) { Send(list.ToArray()); list.Clear(); Thread.Sleep(10); }
+      if (char.IsHighSurrogate(c)) continue;
+      Send(list.ToArray()); list.Clear();
+      Thread.Sleep(c == ' ' || c == '\n' || c == '\t' ? 25 : 4);
     }
     if (list.Count > 0) Send(list.ToArray());
   }
@@ -596,6 +603,10 @@ public static class Uia {
       automationId = e.Current.AutomationId ?? "";
       object pattern;
       if (e.TryGetCurrentPattern(ValuePattern.Pattern, out pattern)) value = Clean(((ValuePattern)pattern).Current.Value);
+      // Rich editors such as Windows 11 Notepad expose their text only through TextPattern; without it a read cannot
+      // show what was typed, and the title (which lags behind typing) becomes the only, misleading, evidence.
+      if (value.Length == 0 && (type == "Document" || type == "Edit") && e.TryGetCurrentPattern(TextPattern.Pattern, out pattern))
+        value = Clean(((TextPattern)pattern).DocumentRange.GetText(2000));
     } catch { return ""; }
     useful = name.Length > 0 || value.Length > 0 || Controls.Contains(type);
     StringBuilder line = new StringBuilder(type);
@@ -1128,7 +1139,7 @@ export function windowsBackend(run?: ScriptRunner, options: WindowsBackendOption
     at?: { x: number; y: number } | { handle: number },
     signal?: AbortSignal,
   ): Promise<void> => {
-    // Typing sends 32 characters per batch with a short pause, so long text needs more than the default limit.
+    // Typing paces each character (a few milliseconds, longer after a word break), so long text needs more time.
     const typed = ops.reduce((sum, op) => sum + (op.op === 'text' ? op.text.length : 0), 0)
     const check = at === undefined
       ? '[HackDev.Desk]::ForegroundNeedsElevation()'
@@ -1136,7 +1147,7 @@ export function windowsBackend(run?: ScriptRunner, options: WindowsBackendOption
         ? `[HackDev.Desk]::WindowNeedsElevation(${int(at.handle)})`
         : `[HackDev.Desk]::PointNeedsElevation(${int(at.x)}, ${int(at.y)})`
     stayAwake()
-    const out = await ps(`if (${check}) { '${NEEDS_ELEVATION}' } else { ${ops.map(opScript).join('; ')} }`, 30_000 + typed * 2, signal)
+    const out = await ps(`if (${check}) { '${NEEDS_ELEVATION}' } else { ${ops.map(opScript).join('; ')} }`, 30_000 + typed * 30, signal)
     if (out.trim() !== NEEDS_ELEVATION) return
     await helper().run(ops, signal)
   }
@@ -2294,6 +2305,15 @@ export function selectWindow(windows: readonly WindowInfo[], handle?: number, ti
   if (exact.length === 1 && exact[0] !== undefined) return exact[0]
   if (matches.length === 1 && matches[0] !== undefined) return matches[0]
   if (matches.length === 0) throw new Error(`no window title contains "${title}"; open windows:\n${windowList(windows)}`)
+  // "notepad" names the app: its own windows outrank others that merely mention it, such as a browser tab titled
+  // "Open Notepad and ...". Among several of its windows, the one in front, usually the one just launched, wins.
+  const app = needle.replace(/\.exe$/u, '')
+  const own = matches.filter(window => window.process.toLowerCase().replace(/\.exe$/u, '') === app
+    || window.title.toLowerCase().endsWith(` - ${needle}`))
+  if (own.length === 1 && own[0] !== undefined) return own[0]
+  const front = (own.length > 0 ? own : matches).find(window => window.foreground)
+  if (front !== undefined) return front
+  if (own.length > 0) matches = own
   throw new Error(`${String(matches.length)} windows match "${title}"; pass handle:\n${windowList(matches)}`)
 }
 

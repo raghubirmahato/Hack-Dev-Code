@@ -31,8 +31,10 @@ import * as NativeToolRegistry from '@hackdevcode/dsh-tool-registry-native'
 import ToolRuntime from '@hackdevcode/dsh-tools'
 import LiveTalkService, { LIVE_TALK_GUIDANCE_SECTION, LIVE_TALK_GUIDANCE_TEXT } from '../src/index.ts'
 import {
+  FIRST_AUDIO_TIMEOUT_MS,
   isStopPhrase,
   LiveTalkController,
+  speakableText,
   type LiveCaptureCallbacks,
   type LivePcmPlayer,
 } from '../src/client/index.ts'
@@ -54,6 +56,111 @@ function makePlayer(): LivePcmPlayer & { closed: boolean; chunks: Array<{ bytes:
   }
   return player
 }
+
+describe('Live talk fallback voice', () => {
+  const basePorts = (sid: SessionId) => ({
+    sessionId: sid,
+    setHostActive: async () => {},
+    startCapture: async () => async () => {},
+    transcribe: async () => ({ text: '' }),
+    sendMessage: async () => {},
+    isTurnRunning: () => false,
+    createPlayer: () => makePlayer(),
+  })
+
+  it('speaks with the fallback voice when the Host voice fails or stays silent, and not when it plays', async () => {
+    const fallbackCalls: Array<{ text: string; lang: string | undefined }> = []
+    const speakFallback = async (text: string, lang: string | undefined) => { fallbackCalls.push({ text, lang }) }
+
+    const failing = new LiveTalkController({
+      ...basePorts(brandString<SessionId>('fb-1')),
+      // A Host voice that fails before any audio.
+      async* speak() { throw new Error('voice not downloaded') },
+      speakFallback,
+    })
+    await failing.start()
+    await failing.onAssistantReply('m-1', 'Done — **YouTube** is playing `River Flows in You`.')
+    expect(fallbackCalls).toEqual([{ text: 'Done — YouTube is playing River Flows in You.', lang: undefined }])
+    expect(failing.state.getSnapshot().phase).toBe('listening')
+
+    const silent = new LiveTalkController({
+      ...basePorts(brandString<SessionId>('fb-2')),
+      async* speak() { /* no audio at all */ },
+      speakFallback,
+    })
+    await silent.start()
+    await silent.onAssistantReply('m-2', 'Done, Notepad is open.')
+    expect(fallbackCalls.at(-1)?.text).toBe('Done, Notepad is open.')
+
+    const playing = new LiveTalkController({
+      ...basePorts(brandString<SessionId>('fb-3')),
+      async* speak() { yield { pcm: Buffer.from(new Uint8Array(64)).toString('base64'), sampleRate: 24_000 } },
+      speakFallback,
+    })
+    await playing.start()
+    await playing.onAssistantReply('m-3', 'Done, the file is saved.')
+    expect(fallbackCalls).toHaveLength(2)
+  })
+
+  it('gives up on a Host voice that has not produced audio in time', async () => {
+    vi.useFakeTimers()
+    try {
+      let hostAborted = false
+      const fallbackCalls: string[] = []
+      const controller = new LiveTalkController({
+        ...basePorts(brandString<SessionId>('fb-4')),
+        async* speak(_text, _lang, signal) {
+          // A first-use download that outlasts the wait.
+          await new Promise<void>((resolve) => { signal.addEventListener('abort', () => { hostAborted = true; resolve() }, { once: true }) })
+        },
+        speakFallback: async (text) => { fallbackCalls.push(text) },
+      })
+      await controller.start()
+      const speaking = controller.onAssistantReply('m-4', 'Done, YouTube is playing the song.')
+      await vi.advanceTimersByTimeAsync(FIRST_AUDIO_TIMEOUT_MS + 10)
+      await speaking
+      expect(fallbackCalls).toEqual(['Done, YouTube is playing the song.'])
+      expect(hostAborted).toBe(true)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('does not take the system voice for the person while it speaks', async () => {
+    let release: (() => void) | undefined
+    const transcribed: number[] = []
+    const controller = new LiveTalkController({
+      ...basePorts(brandString<SessionId>('fb-5')),
+      transcribe: async () => { transcribed.push(1); return { text: 'Open Notepad' } },
+      async* speak() { /* no Host voice */ },
+      speakFallback: async (_text, _lang, signal) => {
+        await new Promise<void>((resolve) => { release = resolve; signal.addEventListener('abort', () => { resolve() }, { once: true }) })
+      },
+    })
+    await controller.start()
+    const speaking = controller.onAssistantReply('m-5', 'Done, YouTube is playing the song.')
+    await vi.waitFor(() => { expect(release).toBeDefined() })
+    controller.bargeIn()
+    await controller.enqueueUtterance(new Uint8Array(48))
+    expect(controller.state.getSnapshot().phase).toBe('speaking')
+    expect(transcribed).toHaveLength(0)
+    release?.()
+    await speaking
+    // Right after it stops, its echo tail is still ignored; Live talk keeps listening for the next command.
+    await controller.enqueueUtterance(new Uint8Array(48))
+    expect(transcribed).toHaveLength(0)
+    expect(controller.state.getSnapshot()).toMatchObject({ active: true, phase: 'listening' })
+  })
+
+  it('shortens long Markdown replies to whole sentences of plain text', () => {
+    const long = `${'This sentence is part of a long reply. '.repeat(20)}\n\n\`\`\`ts\nconst x = 1\n\`\`\``
+    const text = speakableText(long)
+    expect(text.length).toBeLessThanOrEqual(400)
+    expect(text.endsWith('.')).toBe(true)
+    expect(text).not.toContain('const x')
+    expect(speakableText('# Title\n- [Open the page](https://example.com) now')).toBe('Title Open the page now')
+  })
+})
 
 describe('V5 Live talk client state machine', () => {
   it('handles listening, steering into a running turn, auto-speak, instant barge-in, and stop phrases', async () => {
