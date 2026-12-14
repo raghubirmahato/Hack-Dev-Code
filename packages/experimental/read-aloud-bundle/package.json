@@ -39,6 +39,7 @@
   "dependencies": {
     "@hackdevcode/dsh-text-to-speech": "workspace:*",
     "@hackdevcode/dsh-text-to-speech-kokoro": "workspace:*",
+    "@hackdevcode/dsh-text-to-speech-piper": "workspace:*",
     "@hackdevcode/dsh-read-aloud": "workspace:*",
     "@hackdevcode/dsh-client-ui-read-aloud": "workspace:*"
   },

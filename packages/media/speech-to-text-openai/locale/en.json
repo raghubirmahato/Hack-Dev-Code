@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Cloud OpenAI-compatible recognition",
+    "description": "Send voice recordings to an OpenAI-compatible /audio/transcriptions provider configured in Settings -> Models. Audio leaves this machine when selected."
+  }
+}

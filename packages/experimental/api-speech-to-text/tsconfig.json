@@ -18,6 +18,12 @@
       "path": "../speech-to-text"
     },
     {
+      "path": "../../core/agent-default-model"
+    },
+    {
+      "path": "../../llm/llm"
+    },
+    {
       "path": "../../typert/protocol"
     }
   ]

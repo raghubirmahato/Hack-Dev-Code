@@ -74,6 +74,15 @@ import { installDesktopShortcuts } from './keyboard.ts'
 import { DesktopUpdateOverlays } from './update-overlay.ts'
 import { DesktopQuitConfirmation } from './quit-confirmation.ts'
 import { DesktopTray } from './tray.ts'
+import {
+  createElectronClipboardAdapter,
+  createElectronGlobalShortcutAdapter,
+  createFloatingDictationIndicator,
+  DEFAULT_GLOBAL_DICTATION_SHORTCUT,
+  GlobalDictationController,
+  pasteAndRestoreClipboard,
+  sendPlatformPasteKeystroke,
+} from './global-dictation.ts'
 import { linuxTrayHost } from './linux-tray-host.ts'
 import { DesktopBackgroundNotice } from './background-notice.ts'
 import { requestStartupElevation } from './elevation.ts'
@@ -1395,11 +1404,55 @@ async function main(): Promise<void> {
   const trayIconPath = development
     ? join(app.getAppPath(), 'resources', linux ? 'tray-linux.png' : 'tray-windows.ico')
     : join(process.resourcesPath, linux ? 'tray.png' : 'tray.ico')
+  const dictationIndicator = createFloatingDictationIndicator()
+  const tellDictationWindow = (command: 'start' | 'stop' | 'cancel'): void => {
+    if (mainWindow !== undefined && !mainWindow.isDestroyed()) mainWindow.webContents.send(DESKTOP_IPC.globalDictationToggle, command)
+  }
+  const dictationClipboard = createElectronClipboardAdapter()
+  const dictationShortcuts = createElectronGlobalShortcutAdapter()
+  const globalDictation = new GlobalDictationController({
+    shortcuts: dictationShortcuts,
+    clipboard: dictationClipboard,
+    sendPaste: () => sendPlatformPasteKeystroke(process.platform),
+    // The app window records and transcribes, then pastes through the globalDictationPaste handler below; the
+    // controller here only drives the shortcut, the indicator and the window's recording.
+    capture: {
+      start: () => { tellDictationWindow('start'); return Promise.resolve() },
+      stop: () => { tellDictationWindow('stop'); return Promise.resolve(new Uint8Array(0)) },
+      cancel: () => { tellDictationWindow('cancel'); return Promise.resolve() },
+    },
+    transcribe: () => Promise.resolve(''),
+    indicator: dictationIndicator,
+  })
+  globalDictation.register(process.env.DSH_DICTATION_SHORTCUT || DEFAULT_GLOBAL_DICTATION_SHORTCUT)
+  ipcMain.handle(DESKTOP_IPC.globalDictationPaste, async (event, text: unknown) => {
+    assertDesktopSender(event, ['app'])
+    if (typeof text !== 'string' || text.trim().length === 0) return false
+    dictationIndicator.update('idle')
+    await pasteAndRestoreClipboard(text, dictationClipboard, () => sendPlatformPasteKeystroke(process.platform))
+    return true
+  })
+  ipcMain.on(DESKTOP_IPC.globalDictationStatus, (event, state: unknown, detail: unknown) => {
+    assertDesktopSender(event, ['app'])
+    if (state === 'idle' || state === 'listening' || state === 'transcribing' || state === 'error') {
+      dictationIndicator.update(state, typeof detail === 'string' ? detail : undefined)
+    }
+  })
+  ipcMain.handle(DESKTOP_IPC.globalDictationSetShortcut, (event, shortcut: unknown) => {
+    assertDesktopSender(event, ['app'])
+    if (typeof shortcut !== 'string' || shortcut.trim().length === 0) return false
+    return globalDictation.setShortcut(shortcut)
+  })
   const createTray = (): void => {
     // The tray is the way back to a hidden window; without it, relaunching the application still focuses it.
     try {
-      tray = new DesktopTray({ iconPath: trayIconPath, locale: currentDesktopLocale,
-        open: () => { focusPrimaryWindow() }, quit: () => { app.quit() } })
+      tray = new DesktopTray({
+        iconPath: trayIconPath,
+        locale: currentDesktopLocale,
+        open: () => { focusPrimaryWindow() },
+        dictate: () => { void globalDictation.toggle() },
+        quit: () => { app.quit() },
+      })
     } catch (error) { console.warn('desktop tray: unavailable', error) }
   }
   if (process.platform === 'win32') createTray()
@@ -1683,6 +1736,7 @@ async function main(): Promise<void> {
     updateJournal?.action('quit-requested')
     quitConfirmation.dispose()
     backgroundNotice?.dispose()
+    globalDictation.dispose()
     tray?.dispose()
     stopAccount?.()
     if (welcomeWindow !== undefined && !welcomeWindow.isDestroyed()) welcomeWindow.hide()
@@ -1706,6 +1760,7 @@ async function main(): Promise<void> {
       quitConfirmation.dispose()
       backgroundNotice?.dispose()
       updateJournal?.action('quit-requested')
+      globalDictation.dispose()
       tray?.dispose()
       updateDialog.dispose()
       mandatoryUI?.dispose()

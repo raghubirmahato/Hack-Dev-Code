@@ -37,11 +37,16 @@ export interface SynthesisFacts {
   readonly voice: string
   /** Samples per second of the 16-bit mono PCM that `synthesize` and `sample` stream. */
   readonly sampleRate: number
+  /** Optional per-language voice overrides persisted in settings. */
+  readonly voiceByLanguage?: Readonly<Record<string, string>>
+  /** Optional voice catalog across all registered providers (e.g. Kokoro English + Piper Hindi/Nepali). */
+  readonly allVoices?: readonly string[]
 }
 
-/** The saved voice preference; `voice` is one of `SynthesisFacts.voices`. */
+/** The saved voice preference; `voice` and/or per-language `voiceByLanguage` overrides. */
 export interface VoiceSelection {
-  readonly voice: string
+  readonly voice?: string
+  readonly voiceByLanguage?: Readonly<Record<string, string>>
 }
 
 /** One audition of a voice. */
@@ -56,6 +61,8 @@ export interface SampleRequest {
 export interface ReadingTarget {
   readonly sessionId: SessionId
   readonly messageId: MessageId
+  /** Optional conversation language or last detected ASR language hint for script-based voice routing. */
+  readonly languageHint?: string
 }
 
 /** A half-open range of UTF-16 code units in the message's read-aloud text; one synthesis request speaks it. */
@@ -90,4 +97,16 @@ export interface SegmentRequest extends ReadingTarget, ReadingSegment {
 export interface AudioFrame {
   /** Base64 of the samples. */
   readonly pcm: string
+  /** Optional sample rate in Hz when audio was routed to a secondary language provider (e.g. Piper 22050 Hz). */
+  readonly sampleRate?: number
+}
+
+/** Live-talk direct speech synthesis request for a short spoken reply summary. */
+export interface SpeakTextRequest {
+  /** Plain or markdown reply text to speak (summarized when `summarize` is true). */
+  readonly text: string
+  /** Optional conversation or last detected ASR language hint (`hi`, `ne`, `en`). */
+  readonly languageHint?: string
+  /** When true, long replies are shortened to a concise spoken summary before synthesis. */
+  readonly summarize?: boolean
 }

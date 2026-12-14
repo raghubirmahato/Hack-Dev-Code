@@ -69,6 +69,10 @@ function registerUi(ctx: Context): void {
       const result = await ctx.remote.readAloud.configure({ voice })
       if (!result.ok) throw result.error
     },
+    configureLanguageVoices: async (voiceByLanguage) => {
+      const result = await ctx.remote.readAloud.configure({ voiceByLanguage })
+      if (!result.ok) throw result.error
+    },
     toggleSample: (sample) => { reader.toggleSample(sample) },
     stopSample: () => { reader.stopSample() },
     dismissSampleNotice: (seq) => { reader.dismissSampleNotice(seq) },

@@ -54,6 +54,8 @@ import type {
   SessionProjectionFrame, SessionStateRequest, SessionState, SessionWaitRequest, SessionWaitValue,
   SessionPromptRequest,
   SessionPromptValue,
+  SessionDeleteRequest,
+  SessionDeleteValue,
   SessionRenameRequest,
   SessionRenameValue,
   SessionSearchRequest,
@@ -416,6 +418,16 @@ export class SessionController extends TypertRemoteService {
   @Remote('rename')
   rename(request: SessionRenameRequest): Promise<SessionRenameValue> {
     return this.commands.rename(request)
+  }
+
+  /**
+   * Delete one Session permanently, with the subagent Sessions it started.
+   * @param request - the Session to delete.
+   * @returns the deleted Session identities, the requested Session last.
+   */
+  @Remote('delete')
+  delete(request: SessionDeleteRequest): Promise<SessionDeleteValue> {
+    return this.commands.delete(request)
   }
 
   /**

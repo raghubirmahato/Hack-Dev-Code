@@ -55,11 +55,14 @@ export interface SynthesisSnapshot {
   readonly providers: readonly SynthesisProviderView[]
   /** Configured provider id; it may name no registered provider. */
   readonly selected: SynthesisProviderId
+  /** Optional per-language voice overrides (e.g. `{ hi: 'hi_IN-rohan-medium', ne: 'ne_NP-google-medium', en: 'af_bella' }`). */
+  readonly voiceByLanguage?: Readonly<Record<string, string>>
 }
 
-/** A saved preference change; the voice must be one the selected provider offers. */
+/** A saved preference change; any named voice must be offered by a registered provider. */
 export interface SynthesisSelectionPatch {
-  readonly voice: string
+  readonly voice?: string
+  readonly voiceByLanguage?: Readonly<Record<string, string>>
 }
 
 /**
@@ -95,7 +98,9 @@ export interface SynthesisProvider {
 /** Caller input before the configured provider and the saved voice are applied. */
 export interface SynthesisRequest {
   readonly text: string
-  /** Voice of the configured provider; absent selects that provider's `voice` in the snapshot. */
+  /** Optional explicit provider id; absent selects the configured `defaultProvider`. */
+  readonly providerId?: SynthesisProviderId
+  /** Voice of the resolved provider; absent selects that provider's `voice` in the snapshot. */
   readonly voice?: string
 }
 

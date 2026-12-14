@@ -11,14 +11,17 @@ import { SpeechSynthesisError } from '@hackdevcode/dsh-text-to-speech'
 import type { SynthesisProviderView, SynthesisSnapshot } from '@hackdevcode/dsh-text-to-speech/types'
 import { Remote, RemoteError, TypertRemoteService } from '@hackdevcode/dsh-typert-protocol'
 import { pcmFrames } from './frames.ts'
+import { selectVoiceForText, summarizeForSpeech } from './language-routing.ts'
 import { findReply, replyAt, type StoredReply } from './message.ts'
 import { segmentSpeech, type SegmentRule } from './segments.ts'
 import { speechText } from './speech-text.ts'
 import type {
-  AudioFrame, ReadAloudStatus, ReadingPlan, ReadingTarget, SampleRequest, SegmentRequest, VoiceSelection,
+  AudioFrame, ReadAloudStatus, ReadingPlan, ReadingTarget, SampleRequest, SegmentRequest, SpeakTextRequest, VoiceSelection,
 } from './types.ts'
 
 export type * from './types.ts'
+export { detectSpeechLanguage, detectSpeechScript, selectVoiceForText, summarizeForSpeech } from './language-routing.ts'
+export type { ResolvedVoiceRoute, RoutedSpeechLanguage, SpeechLanguageHint, SpeechScript } from './language-routing.ts'
 
 declare module '@hackdevcode/cordis' {
   interface Context {
@@ -42,6 +45,8 @@ const SAMPLE_BYTES = 2
 /** The sentence `sample` speaks, by language. The Host owns the text, so a Client cannot have other text spoken. */
 const SAMPLE_TEXT: ReadonlyMap<string, string> = new Map([
   ['en', 'Hello, this is how read aloud sounds.'],
+  ['hi', '\u0928\u092e\u0938\u094d\u0924\u0947, \u092f\u0939 \u0939\u093f\u0902\u0926\u0940 \u0906\u0935\u093e\u091c\u093c \u0915\u093e \u0928\u092e\u0942\u0928\u093e \u0939\u0948\u0964'],
+  ['ne', '\u0928\u092e\u0938\u094d\u0924\u0947, \u092f\u094b \u0928\u0947\u092a\u093e\u0932\u0940 \u0906\u0935\u093e\u091c\u0915\u094b \u0928\u092e\u0941\u0928\u093e \u0939\u094b\u0964'],
 ])
 /** Spoken for a language without a sentence of its own. */
 const FALLBACK_SAMPLE = 'Hello, this is how read aloud sounds.'
@@ -57,9 +62,19 @@ function stateOf(provider: SynthesisProviderView): ReadAloudStatus['state'] {
 
 function statusOf(snapshot: SynthesisSnapshot): ReadAloudStatus {
   const provider = selected(snapshot)
-  return provider === undefined ? { state: 'unavailable' } : {
+  if (provider === undefined) return { state: 'unavailable' }
+  const allVoices = snapshot.providers.length > 1
+    ? snapshot.providers.flatMap(entry => entry.voices)
+    : undefined
+  return {
     state: stateOf(provider),
-    synthesis: { voices: provider.voices, voice: provider.voice, sampleRate: provider.audio.sampleRate },
+    synthesis: {
+      voices: provider.voices,
+      voice: provider.voice,
+      sampleRate: provider.audio.sampleRate,
+      ...snapshot.voiceByLanguage === undefined ? {} : { voiceByLanguage: snapshot.voiceByLanguage },
+      ...allVoices === undefined ? {} : { allVoices },
+    },
   }
 }
 
@@ -93,31 +108,41 @@ export default class ReadAloudController extends TypertRemoteService {
   }
 
   /**
-   * Save the voice that readings started afterwards use.
-   * @param selection - one of the voices `follow()` reports.
+   * Save the voice or per-language voice overrides that readings started afterwards use.
+   * @param selection - default voice and/or per-language overrides.
    */
   @Remote
   async configure(selection: VoiceSelection): Promise<void> {
-    await this.ctx.textToSpeech.configure({ voice: selection.voice })
+    await this.ctx.textToSpeech.configure({
+      ...selection.voice === undefined ? {} : { voice: selection.voice },
+      ...selection.voiceByLanguage === undefined ? {} : { voiceByLanguage: selection.voiceByLanguage },
+    })
   }
 
   /**
-   * Locate one finalized assistant message and cut its readable text into segments.
-   * @param target - Session and message to read.
+   * Locate one finalized assistant message and cut its readable text into segments, picking the voice
+   * automatically by script/language (Devanagari -> Piper Hindi/Nepali, Latin -> Kokoro English) with overrides.
+   * @param target - Session, message, and optional language hint.
    * @param signal - Client cancellation.
    * @returns the message's log position, its segments, the voice, and the pacing and audio facts; no text leaves the Host.
    */
   @Remote({ resources: { session: target => target.sessionId } })
   async plan(target: ReadingTarget, signal: AbortSignal): Promise<ReadingPlan> {
     signal.throwIfAborted()
-    const provider = this.provider()
+    const snapshot = this.ctx.textToSpeech.snapshot()
+    const fallbackProvider = this.provider()
     const reply = await this.reply(target, undefined, signal)
+    const spoken = speechText(reply.markdown)
+    const route = selectVoiceForText(snapshot, spoken, {
+      ...target.languageHint === undefined ? {} : { conversationLanguage: target.languageHint },
+    })
+    const provider = route?.provider ?? fallbackProvider
     return {
       seq: reply.seq,
-      segments: segmentSpeech(speechText(reply.markdown), this.rule(provider)),
+      segments: segmentSpeech(spoken, this.rule(provider)),
       dispatchBelowMs: this.config.dispatchBelowSeconds * 1000,
       sampleRate: provider.audio.sampleRate,
-      voice: provider.voice,
+      voice: route?.voice ?? provider.voice,
     }
   }
 
@@ -131,7 +156,8 @@ export default class ReadAloudController extends TypertRemoteService {
   @Remote({ mode: 'stream', resources: { session: request => request.sessionId } })
   async *synthesize(request: SegmentRequest, signal: AbortSignal): AsyncIterable<AudioFrame> {
     signal.throwIfAborted()
-    const provider = this.provider()
+    const snapshot = this.ctx.textToSpeech.snapshot()
+    const provider = snapshot.providers.find(entry => entry.voices.includes(request.voice)) ?? this.provider()
     const text = speechText((await this.reply(request, request.seq, signal)).markdown)
     if (!segmentSpeech(text, this.rule(provider)).some(segment => segment.start === request.start && segment.end === request.end)) {
       throw new RemoteError('readAloud/stale-plan', 'The range is not a segment of this message', { reason: 'range-mismatch' })
@@ -146,19 +172,44 @@ export default class ReadAloudController extends TypertRemoteService {
    * Speak the Host's sample sentence in one voice, so a listener can choose between voices.
    * @param request - voice to hear and the language of the sentence.
    * @param signal - Client cancellation; it ends the provider request.
-   * @returns frames of whole PCM samples in playback order, at `SynthesisFacts.sampleRate`.
+   * @returns frames of whole PCM samples in playback order, at the provider's sample rate.
    */
   @Remote({ mode: 'stream' })
   async *sample(request: SampleRequest, signal: AbortSignal): AsyncIterable<AudioFrame> {
     signal.throwIfAborted()
-    yield* this.speak(this.provider(), SAMPLE_TEXT.get(request.language) ?? FALLBACK_SAMPLE, request.voice, signal)
+    const snapshot = this.ctx.textToSpeech.snapshot()
+    const provider = snapshot.providers.find(entry => entry.voices.includes(request.voice)) ?? this.provider()
+    yield* this.speak(provider, SAMPLE_TEXT.get(request.language) ?? FALLBACK_SAMPLE, request.voice, signal)
+  }
+
+  /**
+   * Synthesize a short spoken reply directly for Live talk using script/language-aware voice routing.
+   * @param request - reply text, optional language hint, and optional summarization flag.
+   * @param signal - Client cancellation (e.g. barge-in stops synthesis immediately).
+   * @returns PCM audio frames annotated with their provider's `sampleRate`.
+   */
+  @Remote({ mode: 'stream' })
+  async *speakText(request: SpeakTextRequest, signal: AbortSignal): AsyncIterable<AudioFrame> {
+    signal.throwIfAborted()
+    const spoken = request.summarize === true ? summarizeForSpeech(request.text) : speechText(request.text)
+    if (spoken.trim().length === 0) return
+    const snapshot = this.ctx.textToSpeech.snapshot()
+    const route = selectVoiceForText(snapshot, spoken, {
+      ...request.languageHint === undefined ? {} : { lastDetectedSpeechLanguage: request.languageHint },
+    })
+    const provider = route?.provider ?? this.provider()
+    const voice = route?.voice ?? provider.voice
+    const bounded = spoken.slice(0, provider.maxCharacters)
+    for await (const frame of this.speak(provider, bounded, voice, signal)) {
+      yield { ...frame, sampleRate: provider.audio.sampleRate }
+    }
   }
 
   /** One synthesis as frames; every failure but the caller's cancellation is reported as a synthesis failure. */
   private async *speak(provider: SynthesisProviderView, text: string, voice: string, signal: AbortSignal): AsyncIterable<AudioFrame> {
     const frameBytes = Math.round(provider.audio.sampleRate * FRAME_MS / 1000) * SAMPLE_BYTES
     try {
-      const spec = this.ctx.textToSpeech.resolve({ text, voice })
+      const spec = this.ctx.textToSpeech.resolve({ providerId: provider.id, text, voice })
       for await (const frame of pcmFrames(this.ctx.textToSpeech.synthesize(spec, signal), frameBytes)) {
         yield { pcm: Buffer.from(frame.buffer, frame.byteOffset, frame.byteLength).toString('base64') }
       }

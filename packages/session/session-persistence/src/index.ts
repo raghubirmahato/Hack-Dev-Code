@@ -10,6 +10,7 @@ import { Context, Service } from '@hackdevcode/cordis'
 import type { SessionEvent, SessionHeader, SessionId, SessionLogOffset } from '@hackdevcode/dsh-session'
 import type { SessionHandle, SessionAccess } from './handle.ts'
 import type { SessionLocation } from './errors.ts'
+import { SessionDeleteUnsupportedError } from './errors.ts'
 import type { SessionPersistenceRevision } from './revision.ts'
 
 // Re-export the metadata vocabulary so Consumers import it from the Service Definition.
@@ -26,6 +27,7 @@ export type {
 export {
   SessionAlreadyExistsError,
   SessionAlreadyOwnedError,
+  SessionDeleteUnsupportedError,
   SessionFormatUnsupportedError,
   SessionHandleClosedError,
   SessionOwnershipLostError,
@@ -122,6 +124,12 @@ export interface SessionPersistenceOpenOptions {
 /** Options for {@link SessionPersistence.stat}. */
 export interface SessionPersistenceStatOptions {
   /** Optional cancellation for backend metadata reads. */
+  readonly signal?: AbortSignal
+}
+
+/** Options for {@link SessionPersistence.delete}. */
+export interface SessionPersistenceDeleteOptions {
+  /** Optional cancellation before anything is removed. */
   readonly signal?: AbortSignal
 }
 
@@ -231,6 +239,21 @@ export abstract class SessionPersistence extends Service {
    * @returns one snapshot per stored session.
    */
   abstract list(options?: SessionPersistenceListOptions): Promise<readonly SessionPersistenceSnapshot[]>
+
+  /**
+   * Permanently remove one stored session and everything this backend keeps for it. A session with an open write
+   * handle is refused, so a running Agent never loses its log. Backends that cannot delete keep this default.
+   * @param id - the stored session to remove.
+   * @param options - optional cancellation before anything is removed.
+   * @returns once the session is gone; a later {@link stat} returns `undefined`.
+   * @throws {SessionDeleteUnsupportedError} when this backend cannot delete the session.
+   * @throws {SessionPersistenceNotFoundError} when the session does not exist.
+   * @throws {SessionAlreadyOwnedError} while a write handle holds the session.
+   */
+  delete(id: SessionId, options?: SessionPersistenceDeleteOptions): Promise<void> {
+    options?.signal?.throwIfAborted()
+    return Promise.reject(new SessionDeleteUnsupportedError(id, 'this Session store does not support deleting'))
+  }
 }
 
 export default SessionPersistence

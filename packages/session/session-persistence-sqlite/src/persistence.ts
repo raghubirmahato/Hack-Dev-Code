@@ -8,9 +8,9 @@ import pLimit, { type LimitFunction } from 'p-limit'
 import { z } from 'zod'
 import { HarnessError } from '@hackdevcode/dsh-llm'
 import { assertNever } from '@hackdevcode/dsh-util-values'
-import { SessionPersistence, SessionAlreadyExistsError, SessionPersistenceNotFoundError, materializeCreateHeader } from '@hackdevcode/dsh-session-persistence'
+import { SessionPersistence, SessionAlreadyExistsError, SessionDeleteUnsupportedError, SessionPersistenceNotFoundError, materializeCreateHeader } from '@hackdevcode/dsh-session-persistence'
 import type { SessionAccess, SessionPersistenceCreateOptions, SessionPersistenceOpenOptions,
-  SessionPersistenceStatOptions, SessionPersistenceListOptions, SessionPersistenceSnapshot } from '@hackdevcode/dsh-session-persistence'
+  SessionPersistenceStatOptions, SessionPersistenceListOptions, SessionPersistenceSnapshot, SessionPersistenceDeleteOptions } from '@hackdevcode/dsh-session-persistence'
 import { SessionId } from '@hackdevcode/dsh-session'
 import type { SessionHeader } from '@hackdevcode/dsh-session'
 import { publishNewFileWin32, ensureDurableDirectoryWin32 } from './win32.ts'
@@ -245,6 +245,23 @@ export class SqliteSessionPersistence extends SessionPersistence {
   }
 
   async flush(): Promise<void> { await this.sqlite.flush() }
+
+  /**
+   * Delete a Session that is still stored as JSONL. A Session already in the SQLite database is refused: its events
+   * share Segments with its forks, whose ancestry this store keeps immutable.
+   * @param id - the stored session to remove.
+   * @param options - optional cancellation before anything is removed.
+   * @throws {SessionDeleteUnsupportedError} when the Session is stored in the SQLite database.
+   */
+  override async delete(id: SessionId, options?: SessionPersistenceDeleteOptions): Promise<void> {
+    options?.signal?.throwIfAborted()
+    await this.start()
+    if (await this.selected(id, options?.signal) !== undefined) {
+      throw new SessionDeleteUnsupportedError(id, 'Sessions stored in the SQLite database cannot be deleted yet; archive it instead')
+    }
+    if (this.jsonl.delete === undefined) throw new SessionDeleteUnsupportedError(id, 'this Session store does not support deleting')
+    await this.jsonl.delete(id, options)
+  }
 
   /**
    * Reclaim unused SQLite pages and truncate the WAL on an isolated worker connection.

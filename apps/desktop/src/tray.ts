@@ -13,6 +13,8 @@ export interface DesktopTrayOptions {
   readonly locale: () => DesktopLocale
   /** Show and focus the primary window. */
   readonly open: () => void
+  /** Optional global push-to-talk dictation trigger exposed in the tray menu. */
+  readonly dictate?: (() => void) | undefined
   /** Request quit through the same confirmation as every other quit entry. */
   readonly quit: () => void
 }
@@ -37,6 +39,7 @@ export class DesktopTray {
     tray.setToolTip(messages.aboutProduct)
     tray.setContextMenu(Menu.buildFromTemplate([
       { label: messages.openApplication, click: () => { this.options.open() } },
+      ...(this.options.dictate === undefined ? [] : [{ label: messages.globalDictation, click: () => { this.options.dictate?.() } }]),
       { type: 'separator' },
       { label: messages.quitApplication, click: () => { this.options.quit() } },
     ]))

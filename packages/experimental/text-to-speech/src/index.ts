@@ -22,10 +22,12 @@ declare module '@hackdevcode/cordis' {
 
 /** Composition choice and the live voice preference, both read when a synthesis is resolved. */
 export interface Config {
-  /** Id of the registered provider that speaks every request. */
+  /** Id of the registered provider that speaks every request unless explicitly routed. */
   defaultProvider: string
   /** Saved voice id, written by `configure()`; absent, or a voice the provider does not offer, selects the provider's default. */
   voice: Volatile<string | undefined>
+  /** Optional per-language voice overrides (e.g. `en`, `hi`, `ne`) persisted in settings. */
+  voiceByLanguage: Volatile<Record<string, string>>
 }
 
 interface Registration {
@@ -41,6 +43,7 @@ export default class TextToSpeech extends Service {
   static Config = z.object({
     defaultProvider: z.string().min(1).required(),
     voice: z.string().min(1).volatile(),
+    voiceByLanguage: z.dict(z.string().min(1)).default({}).volatile(),
   })
 
   private readonly providers = new Map<SynthesisProviderId, Registration>()
@@ -88,15 +91,32 @@ export default class TextToSpeech extends Service {
   private notify(): void { for (const observer of this.observers) observer() }
 
   /**
+   * Read per-language voice overrides persisted in settings.
+   * @returns normalized map of lowercased language code to voice id.
+   */
+  voiceOverrides(): Readonly<Record<string, string>> {
+    const raw = this.config.voiceByLanguage.get()
+    const clean: Record<string, string> = {}
+    for (const [lang, voice] of Object.entries(raw)) {
+      const normalizedLang = lang.trim().toLowerCase()
+      const normalizedVoice = voice.trim()
+      if (normalizedLang.length > 0 && normalizedVoice.length > 0) clean[normalizedLang] = normalizedVoice
+    }
+    return clean
+  }
+
+  /**
    * Read provider availability, the configured selection, and the voice preference together.
    * @returns one detached complete observation.
    */
   snapshot(): SynthesisSnapshot {
+    const overrides = this.voiceOverrides()
     return {
       providers: [...this.providers.values()].map(({ provider }) => ({
         ...provider.info, availability: provider.availability?.snapshot() ?? { phase: 'ready' }, voice: this.voiceOf(provider),
       })),
       selected: this.config.defaultProvider as SynthesisProviderId,
+      ...Object.keys(overrides).length === 0 ? {} : { voiceByLanguage: overrides },
     }
   }
 
@@ -107,11 +127,12 @@ export default class TextToSpeech extends Service {
     return saved !== undefined && provider.info.voices.includes(saved) ? saved : provider.info.voices[0] as string
   }
 
-  /** The configured provider, or a classified failure while none is registered under that id. */
-  private selectedProvider(): SynthesisProvider {
-    const registration = this.providers.get(this.config.defaultProvider as SynthesisProviderId)
+  /** The requested or configured provider, or a classified failure while none is registered under that id. */
+  private selectedProvider(providerId?: SynthesisProviderId): SynthesisProvider {
+    const targetId = providerId ?? (this.config.defaultProvider as SynthesisProviderId)
+    const registration = this.providers.get(targetId)
     if (registration === undefined) {
-      throw new SpeechSynthesisError('service-unavailable', `Speech synthesis provider is unavailable: ${this.config.defaultProvider}`)
+      throw new SpeechSynthesisError('service-unavailable', `Speech synthesis provider is unavailable: ${targetId}`)
     }
     return registration.provider
   }
@@ -122,10 +143,17 @@ export default class TextToSpeech extends Service {
     return voice
   }
 
+  /** Check whether any registered provider offers `voice`. */
+  private offeredByAny(voice: string): string {
+    for (const { provider } of this.providers.values()) {
+      if (provider.info.voices.includes(voice)) return voice
+    }
+    throw new Error(`No registered speech synthesis provider offers voice ${voice}`)
+  }
+
   /**
-   * Persist the voice preference into this plugin's profile entry. The configured provider must be registered and
-   * offer the voice.
-   * @param patch - voice that later syntheses use when they name none.
+   * Persist the voice preference and/or per-language voice overrides into this plugin's profile entry.
+   * @param patch - default voice and/or per-language overrides.
    * @returns after the profile write and the live update it applies.
    */
   async configure(patch: SynthesisSelectionPatch): Promise<void> {
@@ -134,7 +162,22 @@ export default class TextToSpeech extends Service {
     if (settings === undefined || entry === undefined) {
       throw new Error('Speech synthesis selection requires the settings service and a profile entry')
     }
-    await settings.update(entry, { voice: this.offered(this.selectedProvider(), patch.voice) })
+    const update: Record<string, unknown> = {}
+    if (patch.voice !== undefined) {
+      update.voice = this.offered(this.selectedProvider(), patch.voice)
+    }
+    if (patch.voiceByLanguage !== undefined) {
+      const nextOverrides: Record<string, string> = {}
+      for (const [lang, voice] of Object.entries(patch.voiceByLanguage)) {
+        const normalizedLang = lang.trim().toLowerCase()
+        const trimmedVoice = voice.trim()
+        if (normalizedLang.length === 0 || trimmedVoice.length === 0) continue
+        nextOverrides[normalizedLang] = this.offeredByAny(trimmedVoice)
+      }
+      update.voiceByLanguage = nextOverrides
+    }
+    if (Object.keys(update).length === 0) return
+    await settings.update(entry, update)
   }
 
   /**
@@ -170,7 +213,7 @@ export default class TextToSpeech extends Service {
    * @returns provider-pinned input for synthesize().
    */
   resolve(request: SynthesisRequest): SynthesisSpec {
-    const provider = this.selectedProvider()
+    const provider = this.selectedProvider(request.providerId)
     const { id, maxCharacters } = provider.info
     if (request.text.length > maxCharacters) {
       throw new Error(`Speech synthesis provider ${id} accepts at most ${maxCharacters} characters, got ${request.text.length}`)

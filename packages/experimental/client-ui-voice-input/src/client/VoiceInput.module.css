@@ -53,6 +53,16 @@
 .inputLevel { display: inline-flex; align-items: center; gap: 3px; flex: none; }
 .inputLevel > span { width: 3px; height: 12px; border-radius: 1px; background: var(--dsw-alias-border-l1); }
 .inputLevel > span[data-active='true'] { background: var(--dsw-alias-state-success-primary); }
+.cleanupRow { display: flex; align-items: center; gap: 8px; }
+.vocabularyBlock { display: grid; gap: 8px; }
+.vocabularyForm { display: flex; gap: 8px; max-width: 392px; }
+.vocabularyForm input { flex: 1; min-width: 0; border: 0.5px solid var(--dsw-alias-border-l1); border-radius: 6px; padding: 6px 10px; background: transparent; color: inherit; font: inherit; }
+.vocabularyList { display: flex; flex-wrap: wrap; gap: 6px; list-style: none; padding: 0; margin: 0; }
+.vocabularyChip { display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; border-radius: 999px; border: 0.5px solid var(--dsw-alias-border-l1); font-size: 12px; }
+.vocabularyChip button { border: 0; background: transparent; color: inherit; cursor: pointer; padding: 0 2px; font-size: 12px; }
+.correctionOffer { display: inline-flex; align-items: center; gap: 6px; padding: 2px 8px; border-radius: 999px; border: 0.5px solid var(--dsw-alias-border-l1); font-size: 12px; color: var(--dsw-alias-label-secondary); }
+.liveButton { height: 28px; padding: 0 8px; flex: none; font-size: 12px; }
+.liveRow { display: flex; align-items: center; gap: 8px; flex: 1; min-width: 0; }
 @media (max-width: 480px) {
   .deviceRow, .preferences label, .sourceChoice label { grid-template-columns: minmax(0, 1fr); gap: 6px; }
 

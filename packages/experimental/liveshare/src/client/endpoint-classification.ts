@@ -15,6 +15,7 @@ import type {} from '@hackdevcode/dsh-cua/remote'
 import type {} from '@hackdevcode/dsh-experimental-api-speech-to-text/remote'
 import type {} from '@hackdevcode/dsh-experimental-claude-code-mods/remote'
 import type {} from '@hackdevcode/dsh-experimental-client-ui-cot-translation/remote'
+import type {} from '@hackdevcode/dsh-live-talk/remote'
 import type {} from '@hackdevcode/dsh-read-aloud/remote'
 import { VIEWER_ENDPOINT_CLASSES, type ViewerEndpointClass } from '../endpoint-classification.ts'
 

@@ -8,7 +8,7 @@ import { execFile } from 'node:child_process'
 import { createHash, randomUUID } from 'node:crypto'
 import { createReadStream, createWriteStream } from 'node:fs'
 import { lstat, mkdir, readdir, realpath, rename, rm, stat } from 'node:fs/promises'
-import { isAbsolute, join, resolve, sep } from 'node:path'
+import { basename, dirname, isAbsolute, join, resolve, sep } from 'node:path'
 import { Readable } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
 import type { ReadableStream as WebReadableStream } from 'node:stream/web'
@@ -178,7 +178,12 @@ function resolvePaths(dataRoot: string, directory: string): VerifiedKokoroModelP
 }
 
 async function defaultExtractArchive(archivePath: string, destinationDir: string, signal?: AbortSignal): Promise<void> {
-  const { stdout } = await execFileAsync('tar', ['-tjf', archivePath], {
+  // GNU tar, which Git for Windows puts on the PATH, reads `C:\...` after -f as a remote host; naming the archive
+  // relative to its own folder works for it and for the bsdtar Windows ships.
+  const archiveCwd = dirname(archivePath)
+  const archiveName = basename(archivePath)
+  const { stdout } = await execFileAsync('tar', ['-tjf', archiveName], {
+    cwd: archiveCwd,
     encoding: 'utf8',
     windowsHide: true,
     maxBuffer: 16 * 1024 * 1024,
@@ -186,7 +191,8 @@ async function defaultExtractArchive(archivePath: string, destinationDir: string
   })
   const entries = stdout.split(/\r?\n/u).filter(line => line.trim().length > 0)
   validateArchiveEntries(entries, destinationDir)
-  await execFileAsync('tar', ['-xjf', archivePath, '-C', destinationDir], {
+  await execFileAsync('tar', ['-xjf', archiveName, '-C', destinationDir], {
+    cwd: archiveCwd,
     windowsHide: true,
     ...signal === undefined ? {} : { signal },
   })

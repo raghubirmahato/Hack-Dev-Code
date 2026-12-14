@@ -27,6 +27,8 @@ Desktop analytics follows the [product collection policy](../../client/product-a
 
 Fork keeps the inclusive `atSeq` request field and the default completed-turn cut. The command passes the observed history as the fork source: the stored parent prefix through `persistedEventCount`, then the child's marker and cold-read repair events. A live parent's log replaces that prefix in the factory, and a sharing backend drains the parent writer before referencing it; a parent whose stored history is shorter than the cut creates no child. See the [fork upgrade guide](../../../docs/upgrade-guide/v0.2.2-rc.3/session-fork-source/guide.md) for the creation parameters.
 
+`session.delete({ sessionId })` removes a conversation permanently: its log, its subagent children (deleted first), and its undo checkpoints. It refuses with `session/agent-busy` while the conversation or a child has a running turn, an active goal or a live child, with `session/writer-held` while another process writes it, and with `session/delete-unsupported` when the storage backend cannot delete it. It deletes nothing else: files the conversation wrote stay, and so do uploaded attachments, which may be shared with other conversations. On success every Client drops the row through `api-session/removed`.
+
 Prompt retries use the request identity in the first committed inbox insertion, including after the message is claimed or removed. Admission checks again after asynchronous attachment preparation, so concurrent retries accept one input. Acceptance acknowledges insertion, not execution or completion.
 
 The controller reads a Session's recorded preset through the optional `agentPresets.presetForSession(session)` service method. A null result means no preset was recorded; an absent service means preset identity is unavailable to the controller.
@@ -136,6 +138,7 @@ No direct effect; model requests remain owned by the Agent and LLM packages.
 - Fork title increments compare candidates with the Client list before the Host normalizes them: concurrent forks of one source, or a title the Host truncates at its byte limit, can still produce duplicate titles.
 - File-reference completion uses the shared Agent lookup and can resume a cold Session; the `skills/list` catalog is the non-activating alternative for skill metadata.
 - Accepted/running display memory lives only in Client memory and is lost on page reload.
+- Deleting a conversation stored in the SQLite database is refused; it can only be archived. Uploaded attachments are not removed with it.
 - That memory is not shared between tabs: one tab can show a converted row while another still shows `New Session` for the same Session.
 
 

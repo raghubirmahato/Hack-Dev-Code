@@ -7,7 +7,7 @@ kind: "package-bundle"
 
 ## Summary
 
-This optional bundle composes the speech Service Definition, the local offline SenseVoice provider (`sensevoice-local`), the authenticated Remote, and the browser microphone control. Shipped profiles leave it disabled.
+This optional bundle composes the speech Service Definition, the local multilingual Whisper provider (`whisper-local`), the local SenseVoice provider (`sensevoice-local`), the authenticated Remote, and the browser microphone control. Shipped profiles leave it disabled.
 
 ## Table of Contents
 
@@ -23,7 +23,7 @@ This optional bundle composes the speech Service Definition, the local offline S
 <a id="use-this-package"></a>
 ## Use this package
 
-Open Plugins in the Web sidebar and enable Voice Input, marked by a blue waveform icon. Recognition uses local offline SenseVoice (`defaultProvider: sensevoice-local`, `autoOrder: [sensevoice-local]`) with no DeepSeek account or cloud API key required. When the local models need first-use preparation, open the bundle details and choose Download and prepare; the collapsed current-step summary expands to the complete step list. Downloads report actual bytes; verification and loading show elapsed time. Complete caches need no setup prompt. Once ready, click the microphone between the model selector and Send, then Stop to insert a transcript. Bundle details store the recognizer and language through the Settings service. Disabling the bundle cancels active work; cached assets remain on disk.
+Open Plugins in the Web sidebar and enable Voice Input, marked by a blue waveform icon. Recognition uses automatic local provider selection (`defaultProvider: auto`, `autoOrder: [whisper-local, sensevoice-local]`), preferring multilingual Whisper (`whisper-local`) with SenseVoice (`sensevoice-local`) available as a second local provider and no cloud account required. When the local models need first-use preparation, open the bundle details and choose Download and prepare; the collapsed current-step summary expands to the complete step list. Downloads report actual bytes; verification and loading show elapsed time. Complete caches need no setup prompt. Once ready, click the microphone between the model selector and Send, then Stop to insert a transcript. Bundle details store the recognizer and language through the Settings service. Disabling the bundle cancels active work; cached assets remain on disk.
 
 -----
 
@@ -33,7 +33,7 @@ Open Plugins in the Web sidebar and enable Voice Input, marked by a blue wavefor
 <details>
 <summary>Maintainer details — click to expand</summary>
 
-The static `cordis.patch.yml` adds the four offline voice rows, sets `defaultProvider: sensevoice-local` with `autoOrder: [sensevoice-local]`, and supplies the local provider cache directory with `dshHomePath`. The browser contribution owns its generated Remote mount; stable API Remotes do not import experimental code.
+The static `cordis.patch.yml` adds the offline voice rows, sets `defaultProvider: auto` with `autoOrder: [whisper-local, sensevoice-local]`, and supplies each local provider cache directory with `dshHomePath`. The browser contribution owns its generated Remote mount; stable API Remotes do not import experimental code.
 
 </details>
 

@@ -38,8 +38,11 @@
   "license": "MIT",
   "dependencies": {
     "@hackdevcode/dsh-experimental-speech-to-text": "workspace:*",
+    "@hackdevcode/dsh-speech-to-text-whisper": "workspace:*",
+    "@hackdevcode/dsh-speech-to-text-openai": "workspace:*",
     "@hackdevcode/dsh-experimental-speech-to-text-sensevoice": "workspace:*",
     "@hackdevcode/dsh-experimental-api-speech-to-text": "workspace:*",
+    "@hackdevcode/dsh-live-talk": "workspace:*",
     "@hackdevcode/dsh-experimental-client-ui-voice-input": "workspace:*"
   },
   "peerDependencies": {

@@ -219,6 +219,34 @@ export class ApiSessionAgentController {
   }
 
   /**
+   * Close a Session's Agent so the Session can be deleted, refusing while it still has work: a turn running, an active
+   * goal, a live subagent, a resume or claim in progress, or an Agent another part of the Host owns. Its disposal is
+   * not announced as a removal; the caller announces the deletion once the log is gone.
+   * @param sessionId - the Session about to be deleted.
+   * @throws {RemoteError} `session/agent-busy` naming why the Session cannot be closed now.
+   */
+  async closeForDeletion(sessionId: SessionId): Promise<void> {
+    const agent = this.ctx.agents.get(sessionId)
+    if (agent === undefined) return
+    const busy = (reason: string): RemoteError<'session/agent-busy'> =>
+      new RemoteError('session/agent-busy', `Session "${sessionId}" cannot be deleted while ${reason}`, { reason })
+    if (agent.status !== 'idle') throw busy('a turn is running')
+    if (this.resumes.has(sessionId) || this.claims.has(sessionId)) throw busy('it is being opened')
+    const goalService: unknown = this.ctx.get('goals')
+    if (isGoalReader(goalService) && goalService.get(agent)?.phase === 'active') throw busy('its goal is active')
+    if (this.ctx.agents.list().some(other => other.session.header.parentSession === sessionId)) throw busy('a subagent of it is running')
+    const entry = this.owned.get(sessionId)
+    if (entry === undefined || entry.handle.agent !== agent) throw busy('another part of the app has it open')
+    this.owned.delete(sessionId)
+    this.releasing.add(sessionId)
+    try {
+      await entry.handle.dispose()
+    } finally {
+      this.releasing.delete(sessionId)
+    }
+  }
+
+  /**
    * Whether a Session is being released because it sat idle, rather than removed: its disposal is not a deletion.
    * @param sessionId - the Session being disposed.
    * @returns true while this controller releases it.

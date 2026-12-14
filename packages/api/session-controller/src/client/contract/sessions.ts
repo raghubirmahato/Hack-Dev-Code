@@ -140,6 +140,13 @@ export interface ISessions {
     signal: AbortSignal,
   ): Promise<RemoteResult<{ items: SessionSearchResultItem[]; hasMore: boolean }>>
   /**
+   * Delete a Session permanently, with the subagent Sessions it started. Each removal reaches the list through the
+   * Host's removal announcement.
+   * @param sessionId - Session to delete.
+   * @returns the deleted Session identities, or a business/transport error.
+   */
+  delete?(sessionId: SessionId): Promise<RemoteResult<{ readonly deleted: readonly SessionId[] }>>
+  /**
    * Fork a session from an exact inclusive prefix of the source; on
    * resolution the child is catalogued and can be explicitly retained.
    * @param opts - source session id, the optional exact inclusive boundary

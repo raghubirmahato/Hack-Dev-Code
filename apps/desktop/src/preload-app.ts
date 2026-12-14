@@ -35,6 +35,17 @@ function createProductApi(): DshDesktopProductApi {
       }) },
     },
     deviceInfo: () => ipcRenderer.invoke(DESKTOP_IPC.deviceInfo) as Promise<string>,
+    globalDictation: {
+      subscribe: (listener) => {
+        const handle = (_event: Electron.IpcRendererEvent, command: unknown): void => {
+          if (command === 'start' || command === 'stop' || command === 'cancel') listener(command)
+        }
+        ipcRenderer.on(DESKTOP_IPC.globalDictationToggle, handle)
+        return () => { ipcRenderer.off(DESKTOP_IPC.globalDictationToggle, handle) }
+      },
+      paste: text => ipcRenderer.invoke(DESKTOP_IPC.globalDictationPaste, text) as Promise<boolean>,
+      status: (state, detail) => { ipcRenderer.send(DESKTOP_IPC.globalDictationStatus, state, detail) },
+    },
     keyboard: {
       closeWindow: revision => ipcRenderer.invoke(DESKTOP_IPC.shortcutsCloseWindow, revision) as Promise<void>,
       subscribe: (listener) => {

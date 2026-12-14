@@ -48,5 +48,6 @@ The schema is fixed, and transcripts arrive as ordinary tool results appended to
 
 ## Known Limitations and Deferred Work
 
+- `read_audio` decodes Whisper inside the Host process with `sherpa-onnx-node` 1.13.8, which drops characters whose bytes span two tokens, so Hindi, Nepali and other non-Latin speech comes back incomplete. Voice input does not have this problem: its Whisper worker runs sherpa-onnx 2.0.4 in its own process.
 - Requires FFmpeg on `PATH` (or configured via `ffmpegPath`) for decoding non-WAV formats and resampling to 16 kHz mono.
 - First-use transcription requires network access once to download the verified Whisper tiny ONNX weights unless pre-populated in `modelDir`.

@@ -134,6 +134,7 @@
     "@hackdevcode/dsh-client-web": "workspace:*",
     "@hackdevcode/dsh-cua": "workspace:*",
     "@hackdevcode/dsh-experimental-api-speech-to-text": "workspace:*",
+    "@hackdevcode/dsh-live-talk": "workspace:*",
     "@hackdevcode/dsh-read-aloud": "workspace:*",
     "@hackdevcode/dsh-experimental-claude-code-mods": "workspace:*",
     "@hackdevcode/dsh-experimental-client-ui-cot-translation": "workspace:*",

@@ -55,12 +55,24 @@
   },
   "peerDependencies": {
     "@hackdevcode/cordis": "workspace:~",
+    "@hackdevcode/dsh-agent-default-model": "workspace:*",
     "@hackdevcode/dsh-experimental-speech-to-text": "workspace:*",
+    "@hackdevcode/dsh-llm": "workspace:*",
     "@hackdevcode/dsh-typert-protocol": "workspace:*"
+  },
+  "peerDependenciesMeta": {
+    "@hackdevcode/dsh-agent-default-model": {
+      "optional": true
+    },
+    "@hackdevcode/dsh-llm": {
+      "optional": true
+    }
   },
   "devDependencies": {
     "@hackdevcode/cordis": "workspace:~",
+    "@hackdevcode/dsh-agent-default-model": "workspace:*",
     "@hackdevcode/dsh-experimental-speech-to-text": "workspace:*",
+    "@hackdevcode/dsh-llm": "workspace:*",
     "@hackdevcode/dsh-typert-protocol": "workspace:*"
   }
 }

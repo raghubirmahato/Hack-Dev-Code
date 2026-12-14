@@ -6,12 +6,51 @@ import z from '@hackdevcode/schemastery'
 import type {} from '@hackdevcode/dsh-settings'
 import type {} from '@hackdevcode/cordis-plugin-loader'
 import type {
-  SpeechPreparationOptions, SpeechProvider, SpeechProviderId, SpeechProviderInfo, SpeechSelection, SpeechSnapshot, SpeechSelectionPatch,
-  SpeechPreparationState, SpeechRequest, SpeechSpec, Transcript,
+  SpeechDictationPreferences, SpeechPreparationOptions, SpeechProvider, SpeechProviderId, SpeechProviderInfo,
+  SpeechSelection, SpeechSnapshot, SpeechSelectionPatch, SpeechPreparationState, SpeechRequest, SpeechSpec, Transcript,
 } from './types.ts'
 
 export type * from './types.ts'
 export { SpeechTranscriptionError } from './failure.ts'
+
+/** Maximum number of distinct personal vocabulary entries persisted and forwarded to recognizers. */
+const MAX_VOCABULARY_ENTRIES = 200
+
+/**
+ * Normalize a personal vocabulary list by trimming whitespace, dropping blanks, and deduplicating case-insensitively.
+ * @param entries - raw vocabulary terms from config or user edits.
+ * @returns deduplicated list capped at 200 terms in first-seen order.
+ */
+export function normalizeVocabulary(entries: readonly string[]): string[] {
+  const seen = new Set<string>()
+  const result: string[] = []
+  for (const raw of entries) {
+    const trimmed = raw.trim()
+    if (trimmed.length === 0) continue
+    const key = trimmed.toLowerCase()
+    if (seen.has(key)) continue
+    seen.add(key)
+    result.push(trimmed)
+    if (result.length >= MAX_VOCABULARY_ENTRIES) break
+  }
+  return result
+}
+
+/**
+ * Combine personal vocabulary terms with an optional caller-supplied initial prompt for speech recognizers.
+ * @param vocabulary - normalized personal vocabulary list.
+ * @param extraPrompt - optional per-request prompt from the caller.
+ * @returns combined prompt string, or undefined when both inputs are empty.
+ */
+export function formatVocabularyPrompt(vocabulary: readonly string[], extraPrompt?: string): string | undefined {
+  const cleanedExtra = extraPrompt?.trim() ?? ''
+  const terms = normalizeVocabulary(vocabulary)
+  if (terms.length === 0) return cleanedExtra.length > 0 ? cleanedExtra : undefined
+  const vocabLine = terms.join(', ')
+  if (cleanedExtra.length === 0) return vocabLine
+  if (cleanedExtra.toLowerCase().includes(vocabLine.toLowerCase())) return cleanedExtra
+  return `${vocabLine}. ${cleanedExtra}`
+}
 
 /** Preference value that follows `autoOrder`; no provider may register it as an id. */
 const AUTO = 'auto'
@@ -35,6 +74,10 @@ export interface Config {
   autoOrder: string[]
   /** Provider language hint selected when the caller omits one. */
   language: Volatile<string>
+  /** Whether optional LLM dictation clean-up runs after transcription when a chat model is configured. */
+  cleanup: Volatile<boolean>
+  /** User-curated names, product terms, and technical words fed to recognition and clean-up prompts. */
+  vocabulary: Volatile<string[]>
 }
 
 interface Registration {
@@ -50,6 +93,8 @@ export default class SpeechToText extends Service {
     defaultProvider: z.string().min(1).required().volatile(),
     autoOrder: z.array(z.string().min(1)).default([]),
     language: z.string().min(1).default('auto').volatile(),
+    cleanup: z.boolean().default(true).volatile(),
+    vocabulary: z.array(z.string().min(1)).default([]).volatile(),
   })
 
   private readonly providers = new Map<SpeechProviderId, Registration>()
@@ -137,13 +182,28 @@ export default class SpeechToText extends Service {
   }
 
   /**
+   * Read the current dictation preferences (clean-up toggle and normalized personal vocabulary).
+   * @returns detached clean-up flag and deduplicated personal vocabulary list.
+   */
+  dictationPreferences(): SpeechDictationPreferences {
+    return {
+      cleanup: this.config.cleanup.get(),
+      vocabulary: normalizeVocabulary(this.config.vocabulary.get()),
+    }
+  }
+
+  /**
    * Read provider readiness and current user preferences together.
    * @returns one detached complete observation.
    */
   snapshot(): SpeechSnapshot {
-    return { providers: [...this.providers.values()].map(({ provider }) => ({ ...provider.info,
-      preparation: provider.preparation?.snapshot() ?? { phase: 'ready' },
-    })), selection: this.selection() }
+    return {
+      providers: [...this.providers.values()].map(({ provider }) => ({ ...provider.info,
+        preparation: provider.preparation?.snapshot() ?? { phase: 'ready' },
+      })),
+      selection: this.selection(),
+      dictation: this.dictationPreferences(),
+    }
   }
 
   /**
@@ -179,15 +239,23 @@ export default class SpeechToText extends Service {
     const settings = this.ctx.get('settings')
     const entry = this.entryId
     if (settings === undefined || entry === undefined) throw new Error('Speech selection requires the settings service and a profile entry')
-    const choice = patch.providerId ?? this.config.defaultProvider.get()
-    if (choice === AUTO) {
-      if (this.config.autoOrder.length === 0) throw new Error('Automatic speech provider selection requires a non-empty autoOrder')
-    } else {
-      this.registered(choice as SpeechProviderId)
+    if (patch.providerId !== undefined || patch.language !== undefined) {
+      const choice = patch.providerId ?? this.config.defaultProvider.get()
+      if (choice === AUTO) {
+        if (this.config.autoOrder.length === 0) throw new Error('Automatic speech provider selection requires a non-empty autoOrder')
+      } else {
+        this.registered(choice as SpeechProviderId)
+      }
+      this.knownLanguage(patch.language ?? this.config.language.get())
     }
-    this.knownLanguage(patch.language ?? this.config.language.get())
-    await settings.update(entry, { ...patch.providerId === undefined ? {} : { defaultProvider: patch.providerId },
-      ...patch.language === undefined ? {} : { language: patch.language } })
+    const update: Record<string, unknown> = {
+      ...patch.providerId === undefined ? {} : { defaultProvider: patch.providerId },
+      ...patch.language === undefined ? {} : { language: patch.language },
+      ...patch.cleanup === undefined ? {} : { cleanup: patch.cleanup },
+      ...patch.vocabulary === undefined ? {} : { vocabulary: normalizeVocabulary(patch.vocabulary) },
+    }
+    if (Object.keys(update).length === 0) return
+    await settings.update(entry, update)
   }
 
   private registered(id: SpeechProviderId): SpeechProvider {
@@ -237,7 +305,13 @@ export default class SpeechToText extends Service {
     }
     const provider = this.registered(request.providerId ?? this.selection().providerId)
     const language = request.language === undefined ? this.savedLanguage() : this.knownLanguage(request.language)
-    return { provider, audio: request.audio, language: provider.info.languages.includes(language) ? language : AUTO }
+    const initialPrompt = formatVocabularyPrompt(this.config.vocabulary.get(), request.initialPrompt)
+    return {
+      provider,
+      audio: request.audio,
+      language: provider.info.languages.includes(language) ? language : AUTO,
+      ...initialPrompt === undefined ? {} : { initialPrompt },
+    }
   }
 
   /**
@@ -253,7 +327,11 @@ export default class SpeechToText extends Service {
     const combined = AbortSignal.any([signal, registration.lifetime.signal])
     const pending = Promise.resolve().then(() => {
       combined.throwIfAborted()
-      return spec.provider.transcribe({ audio: spec.audio, language: spec.language }, combined)
+      return spec.provider.transcribe({
+        audio: spec.audio,
+        language: spec.language,
+        ...spec.initialPrompt === undefined ? {} : { initialPrompt: spec.initialPrompt },
+      }, combined)
     })
     registration.pending.add(pending)
     try {

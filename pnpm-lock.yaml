@@ -10249,9 +10249,15 @@ importers:
       '@hackdevcode/cordis':
         specifier: workspace:~
         version: link:../../../vendor/cordis
+      '@hackdevcode/dsh-agent-default-model':
+        specifier: workspace:*
+        version: link:../../core/agent-default-model
       '@hackdevcode/dsh-experimental-speech-to-text':
         specifier: workspace:*
         version: link:../speech-to-text
+      '@hackdevcode/dsh-llm':
+        specifier: workspace:*
+        version: link:../../llm/llm
       '@hackdevcode/dsh-typert-protocol':
         specifier: workspace:*
         version: link:../../typert/protocol
@@ -11350,12 +11356,21 @@ importers:
       '@hackdevcode/dsh-experimental-speech-to-text':
         specifier: workspace:*
         version: link:../speech-to-text
+      '@hackdevcode/dsh-live-talk':
+        specifier: workspace:*
+        version: link:../../media/live-talk
+      '@hackdevcode/dsh-read-aloud':
+        specifier: workspace:*
+        version: link:../read-aloud
       '@hackdevcode/dsh-session':
         specifier: workspace:*
         version: link:../../core/session
       '@hackdevcode/dsh-typert-protocol':
         specifier: workspace:*
         version: link:../../typert/protocol
+      '@hackdevcode/dsh-util-crypto':
+        specifier: workspace:*
+        version: link:../../util/crypto
       '@testing-library/react':
         specifier: ^16.3.3
         version: 16.3.3(@testing-library/dom@10.4.2)(@types/react-dom@19.3.0(@types/react@19.3.3))(@types/react@19.3.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
@@ -12724,6 +12739,9 @@ importers:
       '@hackdevcode/dsh-host-webserver':
         specifier: workspace:*
         version: link:../../host/webserver
+      '@hackdevcode/dsh-live-talk':
+        specifier: workspace:*
+        version: link:../../media/live-talk
       '@hackdevcode/dsh-llm':
         specifier: workspace:*
         version: link:../../llm/llm
@@ -12892,6 +12910,9 @@ importers:
       '@hackdevcode/dsh-text-to-speech-kokoro':
         specifier: workspace:*
         version: link:../../media/text-to-speech-kokoro
+      '@hackdevcode/dsh-text-to-speech-piper':
+        specifier: workspace:*
+        version: link:../../media/text-to-speech-piper
     devDependencies:
       '@hackdevcode/cordis':
         specifier: workspace:~
@@ -13904,6 +13925,15 @@ importers:
       '@hackdevcode/dsh-experimental-speech-to-text-sensevoice':
         specifier: workspace:*
         version: link:../speech-to-text-sensevoice
+      '@hackdevcode/dsh-live-talk':
+        specifier: workspace:*
+        version: link:../../media/live-talk
+      '@hackdevcode/dsh-speech-to-text-openai':
+        specifier: workspace:*
+        version: link:../../media/speech-to-text-openai
+      '@hackdevcode/dsh-speech-to-text-whisper':
+        specifier: workspace:*
+        version: link:../../media/speech-to-text-whisper
     devDependencies:
       '@hackdevcode/cordis':
         specifier: workspace:~
@@ -17034,6 +17064,58 @@ importers:
         specifier: workspace:*
         version: link:../../core/tools
 
+  packages/media/live-talk:
+    dependencies:
+      '@hackdevcode/schemastery':
+        specifier: link:../../../vendor/schemastery
+        version: link:../../../vendor/schemastery
+    devDependencies:
+      '@hackdevcode/cordis':
+        specifier: workspace:~
+        version: link:../../../vendor/cordis
+      '@hackdevcode/dsh-agent':
+        specifier: workspace:*
+        version: link:../../core/agent
+      '@hackdevcode/dsh-agent-loop':
+        specifier: workspace:*
+        version: link:../../core/agent-loop
+      '@hackdevcode/dsh-brand':
+        specifier: workspace:*
+        version: link:../../util/brand
+      '@hackdevcode/dsh-client-store':
+        specifier: workspace:*
+        version: link:../../client/store
+      '@hackdevcode/dsh-experimental-speech-to-text':
+        specifier: workspace:*
+        version: link:../../experimental/speech-to-text
+      '@hackdevcode/dsh-llm':
+        specifier: workspace:*
+        version: link:../../llm/llm
+      '@hackdevcode/dsh-read-aloud':
+        specifier: workspace:*
+        version: link:../../experimental/read-aloud
+      '@hackdevcode/dsh-session':
+        specifier: workspace:*
+        version: link:../../core/session
+      '@hackdevcode/dsh-session-projection':
+        specifier: workspace:*
+        version: link:../../session/session-projection
+      '@hackdevcode/dsh-system-prompt':
+        specifier: workspace:*
+        version: link:../../core/system-prompt
+      '@hackdevcode/dsh-text-to-speech':
+        specifier: workspace:*
+        version: link:../../experimental/text-to-speech
+      '@hackdevcode/dsh-tool-registry-native':
+        specifier: workspace:*
+        version: link:../../core/tool-registry-native
+      '@hackdevcode/dsh-tools':
+        specifier: workspace:*
+        version: link:../../core/tools
+      '@hackdevcode/dsh-typert-protocol':
+        specifier: workspace:*
+        version: link:../../typert/protocol
+
   packages/media/media-cache:
     dependencies:
       '@hackdevcode/dsh-home-paths':
@@ -17086,6 +17168,71 @@ importers:
         specifier: workspace:*
         version: link:../../session/working-directory
 
+  packages/media/speech-to-text-openai:
+    dependencies:
+      '@hackdevcode/dsh-credentials':
+        specifier: workspace:*
+        version: link:../../credentials/credentials
+      '@hackdevcode/dsh-experimental-speech-to-text':
+        specifier: workspace:*
+        version: link:../../experimental/speech-to-text
+      '@hackdevcode/dsh-speech-to-text-whisper':
+        specifier: workspace:*
+        version: link:../speech-to-text-whisper
+      '@hackdevcode/schemastery':
+        specifier: link:../../../vendor/schemastery
+        version: link:../../../vendor/schemastery
+      zod:
+        specifier: 4.6.6
+        version: 4.6.6
+    devDependencies:
+      '@hackdevcode/cordis':
+        specifier: workspace:~
+        version: link:../../../vendor/cordis
+      '@hackdevcode/cordis-plugin-loader':
+        specifier: workspace:~
+        version: link:../../../vendor/loader
+      '@hackdevcode/dsh-llm':
+        specifier: workspace:*
+        version: link:../../llm/llm
+      '@hackdevcode/dsh-settings':
+        specifier: workspace:*
+        version: link:../../settings/settings
+
+  packages/media/speech-to-text-whisper:
+    dependencies:
+      '@hackdevcode/dsh-error':
+        specifier: workspace:*
+        version: link:../../util/error
+      '@hackdevcode/dsh-timeout':
+        specifier: workspace:*
+        version: link:../../util/timeout
+      '@hackdevcode/schemastery':
+        specifier: link:../../../vendor/schemastery
+        version: link:../../../vendor/schemastery
+      sherpa-onnx-node:
+        specifier: 2.0.4
+        version: 2.0.4
+      zod:
+        specifier: 4.6.6
+        version: 4.6.6
+    devDependencies:
+      '@hackdevcode/cordis':
+        specifier: workspace:~
+        version: link:../../../vendor/cordis
+      '@hackdevcode/dsh-experimental-speech-to-text':
+        specifier: workspace:*
+        version: link:../../experimental/speech-to-text
+      '@hackdevcode/dsh-subprocess':
+        specifier: workspace:*
+        version: link:../../subprocess/subprocess
+      '@hackdevcode/dsh-subprocess-local':
+        specifier: workspace:*
+        version: link:../../subprocess/subprocess-local
+      tsx:
+        specifier: ^4.23.13
+        version: 4.23.13
+
   packages/media/text-to-speech-kokoro:
     dependencies:
       '@hackdevcode/dsh-brand':
@@ -17104,6 +17251,29 @@ importers:
       '@hackdevcode/dsh-experimental-speech-to-text':
         specifier: workspace:*
         version: link:../../experimental/speech-to-text
+      '@hackdevcode/dsh-text-to-speech':
+        specifier: workspace:*
+        version: link:../../experimental/text-to-speech
+    optionalDependencies:
+      sherpa-onnx-node:
+        specifier: 1.13.8
+        version: 1.13.8
+
+  packages/media/text-to-speech-piper:
+    dependencies:
+      '@hackdevcode/dsh-brand':
+        specifier: workspace:*
+        version: link:../../util/brand
+      '@hackdevcode/dsh-home-paths':
+        specifier: workspace:*
+        version: link:../../util/home-paths
+      '@hackdevcode/schemastery':
+        specifier: link:../../../vendor/schemastery
+        version: link:../../../vendor/schemastery
+    devDependencies:
+      '@hackdevcode/cordis':
+        specifier: workspace:~
+        version: link:../../../vendor/cordis
       '@hackdevcode/dsh-text-to-speech':
         specifier: workspace:*
         version: link:../../experimental/text-to-speech
@@ -29326,8 +29496,18 @@ packages:
     cpu: [arm64]
     os: [darwin]
 
+  sherpa-onnx-darwin-arm64@2.0.4:
+    resolution: {integrity: sha512-s4NckU2HXB+cdWVELMnSGcTEzPUXB4lHGipESIuCWnUdsLWE68YmGuxczykgaWqci5uHFp2Szd19YRcjsSAv4Q==}
+    cpu: [arm64]
+    os: [darwin]
+
   sherpa-onnx-darwin-x64@1.13.8:
     resolution: {integrity: sha512-7BLRpjM6w4f9W46/nmkmq8lEKUayhebvcpslCVQ+6QN2uReYlZEMDZlSpXMjme+hUFrPfRz8P3UNq8ep/4d19g==}
+    cpu: [x64]
+    os: [darwin]
+
+  sherpa-onnx-darwin-x64@2.0.4:
+    resolution: {integrity: sha512-5xy7EAeHETMxumpvH9XVNCu6ObK9SuSdqgYUoU73Ov3POAh7VM0axUGjPrfenRrdfkoomcs2jaTg48NvHama1Q==}
     cpu: [x64]
     os: [darwin]
 
@@ -29336,21 +29516,49 @@ packages:
     cpu: [arm64]
     os: [linux]
 
+  sherpa-onnx-linux-arm64@2.0.4:
+    resolution: {integrity: sha512-iou2bxfwlEhQ+mx5D44dBL3RtpkZGdPmpFUrNEy2wORZRVJHZKSI4o+GyafWw/IkCpRF9eCGGZtFM0K1Nx6eMA==}
+    cpu: [arm64]
+    os: [linux]
+
   sherpa-onnx-linux-x64@1.13.8:
     resolution: {integrity: sha512-6plnhjagsSeTntCgnlag86hWbs/uZE9Crms1LgOb68/1nKsIQjMd+WG519m+aPwT6TrsBOiEMzrx41t8sL5L5g==}
+    cpu: [x64]
+    os: [linux]
+
+  sherpa-onnx-linux-x64@2.0.4:
+    resolution: {integrity: sha512-jN2ZD8zg7WNLJtE9+qBytyQ6okyppEEfnjOZYE2dRQL1fLlfCwpA94y2W1RoF99dI6KxYHanvWILIqs0jsRSBQ==}
     cpu: [x64]
     os: [linux]
 
   sherpa-onnx-node@1.13.8:
     resolution: {integrity: sha512-MsDMBdhLFTZ1GwvcGSSQhnS7g/EA8OMH6IYysCVUOM7j8Icty9KRc0E6YT1A5fWBsZwRfKOeh88QC95aRvS8ag==}
 
+  sherpa-onnx-node@2.0.4:
+    resolution: {integrity: sha512-VAwp1vsgjFH7k9OyLiAldKujzEGW7fUqXxBLgYfxIA4nQoJL5sHbpuMA+xfT0bo6XIIlOMPQUMTHaVR96++BhA==}
+
+  sherpa-onnx-win-arm64@2.0.4:
+    resolution: {integrity: sha512-kYLuNMj2Gl+smZhqwrxeVa1t+TyM4Q/flcQ05aAWgt9xZp82augzRZCOozrROZ+Ez/z4teI1d92KmNp5tB/lww==}
+    cpu: [arm64]
+    os: [win32]
+
   sherpa-onnx-win-ia32@1.13.8:
     resolution: {integrity: sha512-H0Ojln9hfvM+pxWqW0cnjB/XK8/JPq4/k0IWu2JpY5Z458M3zv+XC3Hu+wmot3AoH/K1Bgt23n/tTKtPV9x8qg==}
     cpu: [ia32]
     os: [win32]
 
+  sherpa-onnx-win-ia32@2.0.4:
+    resolution: {integrity: sha512-Iv1TkWJw1VAtI8+9mPHvzRFLJiwOnhL+qXlTfvyf/vcbx96saGWGoWD4yiQF/q4OZMg10JZXAtgZsKGFib8Wig==}
+    cpu: [ia32]
+    os: [win32]
+
   sherpa-onnx-win-x64@1.13.8:
     resolution: {integrity: sha512-oZF1c9VPOKtMwn83Bboc5XSWL+76BRoyB3eUuVnCknBKxwSULZU2Foia9VHWzU+n4I12rPsP6z6H9Rp1hD9o8g==}
+    cpu: [x64]
+    os: [win32]
+
+  sherpa-onnx-win-x64@2.0.4:
+    resolution: {integrity: sha512-Lf1A2KpglbuiGpGDZYmZmsCmo52VzpKJD/3UU2ZGbva1vx2SdrOy6regSTJEJ5+qLS+eyJTYZ6O78gwWNFPR3g==}
     cpu: [x64]
     os: [win32]
 
@@ -36824,13 +37032,25 @@ snapshots:
   sherpa-onnx-darwin-arm64@1.13.8:
     optional: true
 
+  sherpa-onnx-darwin-arm64@2.0.4:
+    optional: true
+
   sherpa-onnx-darwin-x64@1.13.8:
+    optional: true
+
+  sherpa-onnx-darwin-x64@2.0.4:
     optional: true
 
   sherpa-onnx-linux-arm64@1.13.8:
     optional: true
 
+  sherpa-onnx-linux-arm64@2.0.4:
+    optional: true
+
   sherpa-onnx-linux-x64@1.13.8:
+    optional: true
+
+  sherpa-onnx-linux-x64@2.0.4:
     optional: true
 
   sherpa-onnx-node@1.13.8:
@@ -36842,10 +37062,29 @@ snapshots:
       sherpa-onnx-win-ia32: 1.13.8
       sherpa-onnx-win-x64: 1.13.8
 
+  sherpa-onnx-node@2.0.4:
+    optionalDependencies:
+      sherpa-onnx-darwin-arm64: 2.0.4
+      sherpa-onnx-darwin-x64: 2.0.4
+      sherpa-onnx-linux-arm64: 2.0.4
+      sherpa-onnx-linux-x64: 2.0.4
+      sherpa-onnx-win-arm64: 2.0.4
+      sherpa-onnx-win-ia32: 2.0.4
+      sherpa-onnx-win-x64: 2.0.4
+
+  sherpa-onnx-win-arm64@2.0.4:
+    optional: true
+
   sherpa-onnx-win-ia32@1.13.8:
     optional: true
 
+  sherpa-onnx-win-ia32@2.0.4:
+    optional: true
+
   sherpa-onnx-win-x64@1.13.8:
+    optional: true
+
+  sherpa-onnx-win-x64@2.0.4:
     optional: true
 
   shiki@4.4.3:

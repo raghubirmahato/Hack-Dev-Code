@@ -15,7 +15,7 @@ import {
 } from '@hackdevcode/dsh-session-format-catalog'
 import { readdirSync, type Dirent } from 'node:fs'
 import { open, mkdir, readdir, realpath, link, rm, stat, truncate } from 'node:fs/promises'
-import { dirname, join, resolve } from 'node:path'
+import { basename, dirname, join, resolve } from 'node:path'
 import { performance } from 'node:perf_hooks'
 import { scheduler } from 'node:timers/promises'
 import { createHash, randomBytes } from 'node:crypto'
@@ -23,17 +23,17 @@ import pLimit, { type LimitFunction } from 'p-limit'
 import {
   SessionPersistence, SessionFormatUnsupportedError,
   SessionPersistenceCorruptionError,
-  SessionAlreadyExistsError, SessionPersistenceNotFoundError,
+  SessionAlreadyExistsError, SessionAlreadyOwnedError, SessionDeleteUnsupportedError, SessionPersistenceNotFoundError,
   assertStoredId, materializeCreateHeader, sessionFormatVersionRefusal, validateStoredEvents,
   type SessionAccess, type SessionHandle,
   type SessionHandleReadResult,
-  type SessionLocation, type SessionPersistenceCreateOptions,
+  type SessionLocation, type SessionPersistenceCreateOptions, type SessionPersistenceDeleteOptions,
   type SessionPersistenceListOptions, type SessionPersistenceOpenOptions,
   type SessionPersistenceSnapshot, type SessionPersistenceStatOptions,
   type SessionPersistenceRevision as PersistenceRevision,
 } from '@hackdevcode/dsh-session-persistence'
 import { JsonlBackendTracker, JsonlSessionHandle, type StorageHandleState } from './storage.ts'
-import { SessionWriteLease } from './lease.ts'
+import { LEASE_FILENAME, SessionWriteLease } from './lease.ts'
 import { brandString } from '@hackdevcode/dsh-brand'
 import { SESSION_FORMAT_VERSION, SessionLogOffset } from '@hackdevcode/dsh-session'
 import type { SessionEvent, SessionId, SessionHeader, SessionOrigin, SessionLogOffset as SessionLogOffsetType } from '@hackdevcode/dsh-session'
@@ -605,6 +605,42 @@ export class JsonlSessionPersistence extends SessionPersistence {
       if (isENOENT(error)) return undefined
       throw error
     }
+  }
+
+  /**
+   * Permanently remove one stored session: its directory with every log generation. The session's write lock is
+   * taken first, so a session another handle writes to is refused instead of losing its log mid-append.
+   * @param id - the stored session to remove.
+   * @param options - optional cancellation before anything is removed.
+   * @throws {SessionPersistenceNotFoundError} when the session does not exist.
+   * @throws {SessionAlreadyOwnedError} while a write handle holds the session, or while it is created but unwritten.
+   * @throws {SessionDeleteUnsupportedError} when its log is not inside its own session directory.
+   */
+  override async delete(id: SessionId, options?: SessionPersistenceDeleteOptions): Promise<void> {
+    const signal = options?.signal
+    signal?.throwIfAborted()
+    await this.ensureRootEncoding()
+    // A session created in this process but not yet written has a live handle and no directory to remove.
+    if (this.tracker.pendingOf(id) !== undefined) throw new SessionAlreadyOwnedError(id)
+    const selected = await this.findLog(id, signal)
+    if (selected === undefined) throw new SessionPersistenceNotFoundError(id)
+    const dir = dirname(selected.sourcePath)
+    if (basename(dir) !== encodeSegment(id)) {
+      throw new SessionDeleteUnsupportedError(id, `its log is not in its own session directory (${selected.sourcePath})`)
+    }
+    signal?.throwIfAborted()
+    const lease = await this.acquireLease(id, undefined, dir)
+    try {
+      for (const entry of await readdir(dir)) {
+        if (entry !== LEASE_FILENAME) await rm(join(dir, entry), { recursive: true, force: true })
+      }
+    } finally {
+      await lease.release()
+    }
+    await rm(dir, { recursive: true, force: true })
+    this.coldLogMemo.delete(id)
+    this.migrationPreparations.delete(id)
+    this.listedHeaders = new Map([...this.listedHeaders].filter(([path]) => dirname(path) !== dir))
   }
 
   /**

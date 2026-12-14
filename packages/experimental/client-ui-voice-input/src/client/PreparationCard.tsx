@@ -144,6 +144,7 @@ export function VoicePreparation({ useSpeechReadiness, useAccountSignIn, signIn,
   const readiness = useSpeechReadiness(value => value), catalog = readiness.catalog
   const signInPresent = useAccountSignIn(present => present)
   const [saving, setSaving] = useState(false), [error, setError] = useState('')
+  const [vocabInput, setVocabInput] = useState('')
   const configure = async (patch: SpeechSelectionPatch): Promise<void> => {
     setSaving(true); setError('')
     try { await props.configure(patch) } catch (failure) { setError(failure instanceof Error ? failure.message : String(failure)) }
@@ -151,12 +152,25 @@ export function VoicePreparation({ useSpeechReadiness, useAccountSignIn, signIn,
   }
   const selected = selectedProvider(catalog)
   const cloud = catalog?.providers.find(provider => provider.location === 'cloud')
+  const cleanupEnabled = catalog?.dictation?.cleanup ?? true
+  const vocabulary = catalog?.dictation?.vocabulary ?? []
+  const addVocabularyTerm = (): void => {
+    const trimmed = vocabInput.trim()
+    if (trimmed === '') return
+    setVocabInput('')
+    if (vocabulary.some(term => term.toLowerCase() === trimmed.toLowerCase())) return
+    void configure({ vocabulary: [...vocabulary, trimmed] })
+  }
+  const removeVocabularyTerm = (term: string): void => {
+    void configure({ vocabulary: vocabulary.filter(item => item !== term) })
+  }
   // Automatic can pick the cloud provider, so its cost and guide show with Automatic as with an explicit cloud choice.
   const cloudBilled = cloud !== undefined && (catalog?.selection.mode === 'auto' || selected?.location === 'cloud')
-  // Key order is the menu order: automatic detection, the UI languages, then the remaining recognition languages.
+  // Key order is the menu order: automatic detection, primary languages, then remaining recognition languages.
   const languageNames: Readonly<Record<string, string>> = {
-    auto: props.t('auto'), zh: props.t('zh'), en: props.t('en'), yue: props.t('yue'), ja: props.t('ja'), es: props.t('es'),
-    fr: props.t('fr'), de: props.t('de'), ru: props.t('ru'), pt: props.t('pt'), ko: props.t('ko'),
+    auto: props.t('auto'), zh: props.t('zh'), en: props.t('en'), ne: props.t('ne'), hi: props.t('hi'),
+    ur: props.t('ur'), bn: props.t('bn'), ta: props.t('ta'), yue: props.t('yue'), ja: props.t('ja'),
+    es: props.t('es'), fr: props.t('fr'), de: props.t('de'), ru: props.t('ru'), pt: props.t('pt'), ko: props.t('ko'),
   }
   const language = catalog?.selection.language
   const languages = offeredLanguages(catalog, Object.keys(languageNames))
@@ -190,6 +204,31 @@ export function VoicePreparation({ useSpeechReadiness, useAccountSignIn, signIn,
       </p>}
       <p>{props.t(selected?.location === 'cloud' ? 'cloud' : 'local')}</p>
       {catalog.selection.mode === 'auto' && <p className={css.metric}>{props.t('selection.autoHelp')}</p>}
+      <div className={css.cleanupRow}>
+        <input id="voice-dictation-cleanup" type="checkbox" checked={cleanupEnabled} disabled={!readiness.connected || saving}
+          onChange={(event) => { void configure({ cleanup: event.target.checked }) }} />
+        <label htmlFor="voice-dictation-cleanup">{props.t('cleanupLabel')}</label>
+      </div>
+      <p className={css.metric}>{props.t('cleanupHelp')}</p>
+      <div className={css.vocabularyBlock}>
+        <strong>{props.t('vocabularyLabel')}</strong>
+        <div className={css.vocabularyForm}>
+          <input type="text" aria-label={props.t('vocabularyLabel')} placeholder={props.t('vocabularyPlaceholder')}
+            value={vocabInput} disabled={!readiness.connected || saving}
+            onChange={(event) => { setVocabInput(event.target.value) }}
+            onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); addVocabularyTerm() } }} />
+          <Button type="button" variant="outline" size="sm" disabled={!readiness.connected || saving || vocabInput.trim() === ''}
+            onClick={addVocabularyTerm}>{props.t('vocabularyAdd')}</Button>
+        </div>
+        {vocabulary.length > 0 && <ul className={css.vocabularyList}>
+          {vocabulary.map(term => <li key={term} className={css.vocabularyChip}>
+            <span>{term}</span>
+            <button type="button" aria-label={props.t('vocabularyRemove', { term })} disabled={!readiness.connected || saving}
+              onClick={() => { removeVocabularyTerm(term) }}>x</button>
+          </li>)}
+        </ul>}
+        <p className={css.metric}>{props.t('vocabularyHelp')}</p>
+      </div>
       {error && <p role="alert">{props.t('failed', { message: error })}</p>}
     </div>}
     {cards.map(provider => <PreparationCard key={provider.id} provider={provider} connected={readiness.connected}

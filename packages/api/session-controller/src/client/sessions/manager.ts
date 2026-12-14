@@ -575,6 +575,16 @@ export class SessionManager {
   }
 
   /**
+   * Delete a Session permanently, with the subagent Sessions it started. The Host announces each removal, which drops
+   * the rows from every list.
+   * @param sessionId - Session to delete.
+   * @returns the deleted Session identities, or the Remote failure.
+   */
+  delete(sessionId: SessionId): Promise<RemoteResult<{ readonly deleted: readonly SessionId[] }>> {
+    return this.remote.session.delete({ sessionId })
+  }
+
+  /**
    * Merge a Host summary, replacing live state and filling missing metadata.
    * Local create/fork placeholders only fill metadata on an existing row.
    */

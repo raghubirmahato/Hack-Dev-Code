@@ -42,6 +42,7 @@ export const en = {
   speechMenu: 'Speech',
   quitApplication: 'Quit Hack Dev Code',
   openApplication: 'Open Hack Dev Code',
+  globalDictation: 'Dictate into focused app',
   quit: 'Quit',
   cancel: 'Cancel',
   quitTitle: 'Quit Hack Dev Code?',

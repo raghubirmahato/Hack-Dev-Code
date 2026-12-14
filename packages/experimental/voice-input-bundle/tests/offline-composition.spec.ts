@@ -1,8 +1,8 @@
 /**
  * Offline Cordis composition test for `@hackdevcode/dsh-experimental-voice-input-bundle`:
- * verifies `cordis.patch.yml` composes `SpeechToText` (`defaultProvider: sensevoice-local`,
- * `autoOrder: [sensevoice-local]`), `SenseVoice`, and `SpeechController` with ZERO DeepSeek
- * account or cloud API key.
+ * verifies `cordis.patch.yml` composes `SpeechToText` (`defaultProvider: auto`,
+ * `autoOrder: [whisper-local, sensevoice-local]`), `Whisper`, `SenseVoice`, and
+ * `SpeechController` with zero DeepSeek account or cloud API key.
  */
 import { mkdtemp, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -13,6 +13,7 @@ import { Context } from '@hackdevcode/cordis'
 import SpeechController from '@hackdevcode/dsh-experimental-api-speech-to-text'
 import SpeechToText from '@hackdevcode/dsh-experimental-speech-to-text'
 import * as SenseVoice from '@hackdevcode/dsh-experimental-speech-to-text-sensevoice'
+import * as Whisper from '@hackdevcode/dsh-speech-to-text-whisper'
 
 const contexts: Context[] = []
 const dirs: string[] = []
@@ -28,17 +29,19 @@ interface PatchEntry {
 }
 
 describe('voice-input-bundle offline Cordis composition', () => {
-  it('composes SpeechToText + SenseVoice + SpeechController offline with zero cloud accounts', async () => {
+  it('composes SpeechToText + Whisper + SenseVoice + SpeechController offline with whisper-local first', async () => {
     const rawPatch = await readFile(resolve(import.meta.dirname, '../cordis.patch.yml'), 'utf8')
-    const sanitized = rawPatch.replace(/!!js\s+[^\r\n]+/gu, '"/tmp/sensevoice-home"')
+    const sanitized = rawPatch.replace(/!!js\s+[^\r\n]+/gu, '"/tmp/voice-home"')
     const docs = yaml.load(sanitized) as { insert: PatchEntry[] }[]
     const entries = docs[0]?.insert ?? []
 
     const sttEntry = entries.find(entry => entry.name === '@hackdevcode/dsh-experimental-speech-to-text')
+    const whisperEntry = entries.find(entry => entry.name === '@hackdevcode/dsh-speech-to-text-whisper')
     const senseVoiceEntry = entries.find(entry => entry.name === '@hackdevcode/dsh-experimental-speech-to-text-sensevoice')
     const apiEntry = entries.find(entry => entry.name === '@hackdevcode/dsh-experimental-api-speech-to-text')
-    expect(sttEntry?.config?.defaultProvider).toBe('sensevoice-local')
-    expect(sttEntry?.config?.autoOrder).toEqual(['sensevoice-local'])
+    expect(sttEntry?.config?.defaultProvider).toBe('auto')
+    expect(sttEntry?.config?.autoOrder).toEqual(['whisper-local', 'sensevoice-local'])
+    expect(whisperEntry).toBeDefined()
     expect(senseVoiceEntry).toBeDefined()
     expect(apiEntry).toBeDefined()
     expect(entries.some(entry => entry.name.includes('deepseek'))).toBe(false)
@@ -56,21 +59,25 @@ describe('voice-input-bundle offline Cordis composition', () => {
       defaultProvider,
       autoOrder: (sttEntry?.config?.autoOrder as string[] | undefined) ?? [],
     })
-    await ctx.plugin(SenseVoice, { dataRoot })
+    await ctx.plugin(Whisper, { dataRoot: join(dataRoot, 'whisper') })
+    await ctx.plugin(SenseVoice, { dataRoot: join(dataRoot, 'sensevoice') })
     await ctx.plugin(SpeechController)
 
     const catalog = ctx.speechController.catalog()
     expect(catalog.selection).toEqual({
-      mode: 'explicit',
-      providerId: 'sensevoice-local',
+      mode: 'auto',
+      providerId: 'whisper-local',
       language: 'auto',
     })
-    expect(catalog.providers).toHaveLength(1)
+    expect(catalog.providers.map(provider => provider.id)).toEqual(['whisper-local', 'sensevoice-local'])
     expect(catalog.providers[0]).toMatchObject({
-      id: 'sensevoice-local',
+      id: 'whisper-local',
       location: 'host-local',
     })
-    // Local provider stays lazy on startup and never reports cloud sign-in-required (`unavailable`).
-    expect(catalog.providers[0]?.preparation.phase).not.toBe('unavailable')
+    expect(catalog.providers[0]?.languages).toContain('ne')
+    expect(catalog.providers[0]?.languages).toContain('hi')
+    expect(catalog.providers[0]?.languages).toContain('en')
+    // Local providers stay lazy on startup and never report cloud sign-in-required (`unavailable`).
+    expect(catalog.providers.every(provider => provider.preparation.phase !== 'unavailable')).toBe(true)
   })
 })

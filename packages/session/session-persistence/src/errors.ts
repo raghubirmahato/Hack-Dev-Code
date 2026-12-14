@@ -36,6 +36,18 @@ export class SessionAlreadyOwnedError extends Error {
   }
 }
 
+/** This backend cannot delete the stored session, or cannot delete it from where it is stored. */
+export class SessionDeleteUnsupportedError extends Error {
+  /**
+   * @param sessionId - the session that was asked to be deleted.
+   * @param reason - why it cannot be deleted, phrased for the person.
+   */
+  constructor(readonly sessionId: SessionId, reason: string) {
+    super(`session "${sessionId}" cannot be deleted: ${reason}`)
+    this.name = 'SessionDeleteUnsupportedError'
+  }
+}
+
 /** A mutation (`append`/`flush`) was called on a read handle. */
 export class SessionReadOnlyError extends Error {
   /**

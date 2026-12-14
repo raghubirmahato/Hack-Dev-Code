@@ -418,6 +418,15 @@ export class ClientSessions implements ISessions {
   }
 
   /**
+   * Delete a Session permanently, with the subagent Sessions it started.
+   * @param sessionId - Session to delete.
+   * @returns the deleted Session identities, or the Remote failure.
+   */
+  delete(sessionId: Parameters<SessionManager['delete']>[0]): ReturnType<SessionManager['delete']> {
+    return this.manager.delete(sessionId)
+  }
+
+  /**
    * Apply one remotely forwarded running-state change.
    * @param args - Session identity and current Agent running state.
    */

@@ -22,6 +22,7 @@ import { buildForkSeed } from '@hackdevcode/dsh-session/fork'
 import { SessionLogOffset, SessionSeq } from '@hackdevcode/dsh-session'
 import type { Session, SessionEvent, SessionHeader, SessionId, UserMessage } from '@hackdevcode/dsh-session'
 import { SessionQueryError, type SessionObservation } from '@hackdevcode/dsh-session-query'
+import { SessionAlreadyOwnedError, SessionDeleteUnsupportedError, SessionPersistenceNotFoundError } from '@hackdevcode/dsh-session-persistence'
 import { SessionTitleInvalidError } from '@hackdevcode/dsh-session-title'
 import { assertNever } from '@hackdevcode/dsh-util-values'
 import { RemoteError, remoteErrorOf } from '@hackdevcode/dsh-typert-protocol'
@@ -42,6 +43,8 @@ import type {
   SessionCancelValue,
   SessionCreateRequest,
   SessionCreateValue,
+  SessionDeleteRequest,
+  SessionDeleteValue,
   SessionForkRequest,
   SessionForkValue,
   SessionPromptRequest,
@@ -96,6 +99,52 @@ interface WorkspaceRewinder {
 /** Whether an optional service restores the files of earlier turns. */
 function isWorkspaceRewinder(value: unknown): value is WorkspaceRewinder {
   return typeof value === 'object' && value !== null && 'restore' in value && typeof value.restore === 'function'
+}
+
+/** A Workspace changes service that forgets a deleted Session's file checkpoints. */
+interface CheckpointForgetter {
+  forget(sessionId: SessionId): Promise<number>
+}
+
+/** Whether an optional service forgets a deleted Session's file checkpoints. */
+function forgetsCheckpoints(value: unknown): value is CheckpointForgetter {
+  return typeof value === 'object' && value !== null && 'forget' in value && typeof value.forget === 'function'
+}
+
+/**
+ * The Sessions one deletion removes: the requested Session and every subagent Session below it, deepest first, so no
+ * child outlives the parent whose catalog names it.
+ * @param root - the Session the person deletes.
+ * @param headers - every stored Session header.
+ * @returns Session identities in deletion order, `root` last.
+ */
+export function deletionOrder(root: SessionId, headers: readonly SessionHeader[]): SessionId[] {
+  const children = new Map<SessionId, SessionId[]>()
+  for (const header of headers) {
+    if (header.origin !== 'subagent' || header.parentSession === undefined) continue
+    children.set(header.parentSession, [...children.get(header.parentSession) ?? [], header.id])
+  }
+  const order: SessionId[] = []
+  const seen = new Set<SessionId>()
+  const visit = (id: SessionId): void => {
+    if (seen.has(id)) return
+    seen.add(id)
+    for (const child of children.get(id) ?? []) visit(child)
+    order.push(id)
+  }
+  visit(root)
+  return order
+}
+
+/** The Remote failure for a Session the store would not delete. */
+function deletionError(sessionId: SessionId, error: unknown): RemoteError {
+  if (error instanceof SessionDeleteUnsupportedError) {
+    return new RemoteError('session/delete-unsupported', error.message, { sessionId })
+  }
+  if (error instanceof SessionAlreadyOwnedError) {
+    return new RemoteError('session/writer-held', `Session "${sessionId}" is open for writing elsewhere; close it and try again`, { sessionId })
+  }
+  return new RemoteError('gateway/internal', `failed to delete session "${sessionId}": ${String(error)}`, {})
 }
 
 /** Milliseconds putting files back may take before the undo is abandoned. */
@@ -340,6 +389,45 @@ export class SessionCommandController {
         {},
       )
     }
+  }
+
+  /**
+   * Delete one Session permanently, together with the subagent Sessions it started (and theirs). Each Agent is closed
+   * first and the deletion is refused while one still has work. Then each log is removed from the Session store, its
+   * file checkpoints are forgotten, and each removal is announced, subagent descendants first.
+   * @param request - the Session to delete.
+   * @returns the deleted Session identities, the requested Session last.
+   * @throws {RemoteError} `session/not-found`, `session/agent-busy`, `session/writer-held` or `session/delete-unsupported`.
+   */
+  async delete(request: SessionDeleteRequest): Promise<SessionDeleteValue> {
+    const persistence = this.ctx.get('sessionPersistence')
+    if (persistence === undefined) {
+      throw new RemoteError('gateway/internal', 'deleting is unavailable: this deployment mounts no Session store', {})
+    }
+    const stored = await persistence.list()
+    if (!stored.some(snapshot => snapshot.header.id === request.sessionId)) {
+      throw new RemoteError('session/not-found', `Session "${request.sessionId}" does not exist`, { sessionId: request.sessionId })
+    }
+    const targets = deletionOrder(request.sessionId, stored.map(snapshot => snapshot.header))
+    for (const id of targets) await this.agents.closeForDeletion(id)
+    const deleted: SessionId[] = []
+    const checkpoints: unknown = this.ctx.get('workspaceChanges')
+    for (const id of targets) {
+      try {
+        await persistence.delete(id)
+      } catch (error: unknown) {
+        if (error instanceof SessionPersistenceNotFoundError && id !== request.sessionId) continue
+        throw deletionError(id, error)
+      }
+      deleted.push(id)
+      if (forgetsCheckpoints(checkpoints)) {
+        await checkpoints.forget(id).catch((error: unknown) => {
+          this.ctx.logger.warn('session-controller: the checkpoints of deleted Session %s were not removed: %s', id, error)
+        })
+      }
+      this.ctx.emit('api-session/removed', id)
+    }
+    return { deleted }
   }
 
   /**

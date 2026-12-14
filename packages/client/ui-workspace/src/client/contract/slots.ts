@@ -508,6 +508,33 @@ export interface RowToastActions {
   openForkSource: (sessionId: SessionId) => void
 }
 
+/** A permanent deletion the Delete menu item asked the person to confirm. */
+export interface SessionDeleteConfirmRequest {
+  /** Session to delete. */
+  sessionId: SessionId
+  /** The row's display title, named in the dialog. */
+  displayTitle: string
+}
+
+/** Delete confirmation share: the pending request, its settlement, and the deletion. */
+export interface SessionDeleteConfirmInjected {
+  hooks: {
+    /** The confirmation asked for, until the dialog consumes or cancels it. */
+    deleteRequest: HostObservable<SessionDeleteConfirmRequest | null>
+  }
+  /** Consume or cancel the pending confirmation. */
+  settleSessionDelete: () => void
+  /** Delete the Session and the subagent Sessions it started; rejects with the Host's reason. */
+  deleteSession: (sessionId: SessionId) => Promise<void>
+}
+
+/** Props of the delete confirmation dialog entry in `shell.overlay`. */
+export type SessionDeleteConfirmProps =
+  PropsRuntime<'shell.overlay'>
+  & PropsLocale<'workspace'>
+  & Omit<SessionDeleteConfirmInjected, 'hooks'>
+  & PropsHooks<SessionDeleteConfirmInjected['hooks']>
+
 /** Props of the rename dialog entry in `shell.overlay`. */
 export type SessionRenameDialogProps =
   PropsRuntime<'shell.overlay'>

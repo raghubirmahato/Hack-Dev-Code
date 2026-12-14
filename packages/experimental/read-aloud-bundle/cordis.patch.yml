@@ -7,6 +7,10 @@
       name: '@hackdevcode/dsh-text-to-speech-kokoro'
       config:
         dataRoot: !!js dshHomePath('text-to-speech', 'kokoro')
+    - id: text-to-speech-piper
+      name: '@hackdevcode/dsh-text-to-speech-piper'
+      config:
+        dataRoot: !!js dshHomePath('text-to-speech', 'piper')
     - id: read-aloud
       name: '@hackdevcode/dsh-read-aloud'
     - id: ui-read-aloud

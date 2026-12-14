@@ -9,6 +9,7 @@ import type { SqliteStore } from './sqlite.ts'
 
 /** Historical reads used by the persistence service; no JSONL writes or live handles. */
 export type JsonlBackend = Pick<JsonlSessionPersistence, 'stat' | 'hasStoredJsonl' | 'prepare' | 'list'>
+  & Partial<Pick<JsonlSessionPersistence, 'delete'>>
 
 /** Owns pending legacy opens until import, ownership handoff, and cleanup finish. */
 export class LegacySessionMigration {

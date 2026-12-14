@@ -13,7 +13,7 @@ import SystemPrompt from '@hackdevcode/dsh-system-prompt'
 import ToolRuntime, { defineTool } from '@hackdevcode/dsh-tools'
 import * as NativeToolRegistryPlugin from '@hackdevcode/dsh-tool-registry-native'
 import type { Agent } from '@hackdevcode/dsh-agent'
-import FeedbackMinerService, { FeedbackMinerError, normalizeErrorSignature, PITFALLS_SECTION } from '../src/index.ts'
+import FeedbackMinerService, { FeedbackMinerError, liveTalkFailureSignal, normalizeErrorSignature, PITFALLS_SECTION } from '../src/index.ts'
 import type { Config } from '../src/index.ts'
 
 const tempDirs: string[] = []
@@ -632,6 +632,42 @@ describe('feedback_proposals tool', () => {
       expect(await call({ action: 'resolve' })).toContain('is required for action')
       const later = await ctx.systemPrompt.assemble({ session: ctx.sessions.create() })
       expect(later.sections.some(section => section.name === PITFALLS_SECTION)).toBe(false)
+    } finally {
+      await ctx.fiber.dispose()
+    }
+  })
+})
+
+describe('Live talk failures', () => {
+  it('reads a failed turn as voice feedback keyed by the spoken request', () => {
+    const signal = liveTalkFailureSignal({
+      sessionId: 'voice-session', kind: 'failed', utterance: 'open YouTube and play a song', reason: 'user-correction',
+      detail: 'opened Spotify instead', toolNames: ['desktop_open'],
+    })
+    expect(signal).toMatchObject({
+      sessionId: 'voice-session',
+      category: 'voice-user-correction',
+      comment: 'Live talk request "open YouTube and play a song" went wrong: the person said it was wrong (opened Spotify instead)',
+      context: 'Tools used: desktop_open',
+      domain: 'voice',
+    })
+    expect(signal?.messageId).toMatch(/^live-talk:[0-9a-f]{16}$/u)
+    expect(liveTalkFailureSignal({ sessionId: 'voice-session' })).toBeUndefined()
+    expect(liveTalkFailureSignal('not an outcome')).toBeUndefined()
+  })
+
+  it('turns the same failing spoken request into one proposal with both reports as evidence', async () => {
+    const ctx = await createMinerHost(await makeTempDbPath())
+    try {
+      const outcome = { sessionId: 'voice-session', kind: 'failed', utterance: 'play the next song', reason: 'repeated-request' }
+      ctx.events.emit('live-talk/turn-failed', outcome)
+      ctx.events.emit('live-talk/turn-failed', outcome)
+      await ctx.feedbackMiner.flush()
+      const proposals = await ctx.feedbackMiner.listProposals({ status: 'pending' })
+      const voice = proposals.filter(card => card.domain === 'voice')
+      expect(voice).toHaveLength(1)
+      expect(voice[0]?.evidence).toHaveLength(2)
+      expect(voice[0]?.summary).toContain('play the next song')
     } finally {
       await ctx.fiber.dispose()
     }

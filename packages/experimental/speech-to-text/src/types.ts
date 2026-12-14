@@ -79,10 +79,20 @@ export interface SpeechSelection {
   readonly language: string
 }
 
+/** Dictation post-processing and personal vocabulary preferences persisted by the speech service. */
+export interface SpeechDictationPreferences {
+  /** Whether optional LLM clean-up runs on complete dictation transcripts when a chat model is configured. */
+  readonly cleanup: boolean
+  /** User-curated proper nouns, product names, and technical terms feeding recognition and clean-up prompts. */
+  readonly vocabulary: readonly string[]
+}
+
 /** User intent updates only the preference fields explicitly changed. */
 export interface SpeechSelectionPatch {
   readonly providerId?: SpeechProviderId | SpeechAutomaticChoice
   readonly language?: string
+  readonly cleanup?: boolean
+  readonly vocabulary?: readonly string[]
 }
 
 /**
@@ -99,6 +109,8 @@ export type SpeechFailureCode = 'sign-in-required' | 'api-key-invalid' | 'rate-l
 export interface SpeechSnapshot {
   readonly providers: readonly SpeechProviderView[]
   readonly selection: SpeechSelection
+  /** Optional dictation clean-up and personal vocabulary settings. */
+  readonly dictation?: SpeechDictationPreferences
 }
 
 /** Download choice for one preparation task; omission keeps the provider's configured selection policy. */
@@ -127,6 +139,8 @@ export interface SpeechInput {
   readonly audio: Uint8Array
   /** A hint the provider lists in `languages`. */
   readonly language: string
+  /** Optional vocabulary or spelling prompt for providers that support prompt biasing (e.g., Whisper). */
+  readonly initialPrompt?: string
 }
 
 /** Final transcription; an empty string means no speech was recognized. */
@@ -134,6 +148,8 @@ export interface Transcript {
   readonly text: string
   readonly audioSeconds: number
   readonly inferenceSeconds: number
+  /** Optional BCP-47 / ISO-639 language code detected or applied during recognition (e.g. `en`, `hi`, `ne`). */
+  readonly language?: string
 }
 
 /** One replaceable recognizer. It owns preparation, execution, and cancellation. */
@@ -154,6 +170,8 @@ export interface SpeechRequest {
   readonly audio: Uint8Array
   readonly providerId?: SpeechProviderId
   readonly language?: string
+  /** Optional vocabulary or spelling bias forwarded to providers that support it. */
+  readonly initialPrompt?: string
 }
 
 /** Resolved selection pins the exact registered provider, including its lifetime. */

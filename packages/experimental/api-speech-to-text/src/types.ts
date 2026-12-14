@@ -16,6 +16,18 @@ export interface TranscriptionRequest {
   readonly audioBase64: string
   readonly providerId?: SpeechProviderId
   readonly language?: string
+  /** Optional vocabulary or spelling prompt forwarded to providers that support prompt biasing. */
+  readonly initialPrompt?: string
+  /** Override whether optional LLM clean-up runs on this transcript (defaults to saved preference). */
+  readonly cleanup?: boolean
+}
+
+/** One VAD-segmented speech phrase submitted for fast live partial transcription while recording. */
+export interface PhraseTranscriptionRequest extends TranscriptionRequest {
+  /** Monotonic zero-based phrase index within the active recording session. */
+  readonly phraseIndex?: number
+  /** Previously recognized text in the same recording used to bias Whisper continuity. */
+  readonly previousText?: string
 }
 
 /** Current provider choices and audio intake limits. */

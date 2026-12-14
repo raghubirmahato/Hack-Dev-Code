@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Local Whisper recognition",
+    "description": "Transcribe multilingual recordings locally with Whisper ONNX and Silero VAD v5."
+  }
+}

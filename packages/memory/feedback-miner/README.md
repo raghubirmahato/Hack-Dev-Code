@@ -12,6 +12,7 @@ Mines thumbs-down message feedback, undo/fork turn reversals, and clusters of re
 
 - **Lazy `node:sqlite`**: opens SQLite on first signal ingest or proposal query.
 - **Three signal channels**: ingests `thumbs-down`, `undo-fork`, and `tool-error` both via direct `ctx.feedbackMiner` methods and via optional Cordis event listeners (`tools/result`, `feedback/committed`, and `session/event`).
+- **Voice failures**: a failed Live talk turn (`live-talk/turn-failed`) is ingested as a thumbs-down in the `voice` domain, categorized by its reason (`voice-tool-error`, `voice-user-correction`, `voice-user-stop`, `voice-repeated-request`), so a recurring voice failure becomes a known pitfall.
 - **Noise-free error clustering**: normalizes volatile IDs/paths/numbers into `(tool, normalizedSignature)` fingerprints and waits until `minErrorClusterSize` (default `2`) matching errors occur before raising one deduplicated proposal card carrying all clustered evidence.
 - **Human review lifecycle**: exposes `listProposals`, `getProposal`, `approveProposal`, and `rejectProposal`, persisting decisions and notes across restarts.
 

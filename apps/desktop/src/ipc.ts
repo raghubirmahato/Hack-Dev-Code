@@ -50,6 +50,10 @@ export const DESKTOP_IPC = {
   sharedTexture: 'dsh-desktop:shared-texture',
   sharedTextureImported: 'dsh-desktop:shared-texture-imported',
   sharedTextureReleased: 'dsh-desktop:shared-texture-released',
+  globalDictationToggle: 'dsh-desktop:global-dictation-toggle',
+  globalDictationStatus: 'dsh-desktop:global-dictation-status',
+  globalDictationPaste: 'dsh-desktop:global-dictation-paste',
+  globalDictationSetShortcut: 'dsh-desktop:global-dictation-set-shortcut',
 } as const
 
 /** Desktop release update state rendered by desktop-owned UI. */
@@ -96,7 +100,33 @@ export interface DesktopUpdatePresentation {
 }
 
 /** Product documents cannot supply update versions, package URLs, or installation authorization. */
+/** What the main process asks the app window to do for desktop-wide dictation. */
+export type DesktopDictationCommand = 'start' | 'stop' | 'cancel'
+
+/** Dictation into whatever app has focus: the window records and transcribes, the main process pastes. */
+export interface DesktopGlobalDictationApi {
+  /**
+   * Follow the shortcut's start, stop and cancel commands.
+   * @param listener - called with each command.
+   * @returns unsubscribe.
+   */
+  subscribe(listener: (command: DesktopDictationCommand) => void): () => void
+  /**
+   * Paste a finished transcript into the app that has focus, restoring the clipboard afterwards.
+   * @param text - the transcript.
+   * @returns whether anything was pasted.
+   */
+  paste(text: string): Promise<boolean>
+  /**
+   * Show the floating dictation indicator's state.
+   * @param state - the phase to show.
+   * @param detail - optional short text, such as an error.
+   */
+  status(state: 'idle' | 'listening' | 'transcribing' | 'error', detail?: string): void
+}
+
 export interface DshDesktopProductApi {
+  readonly globalDictation: DesktopGlobalDictationApi
   readonly fileActions: DesktopFileActions
   readonly protocolVersion: 1
   readonly browser: DesktopBrowserBridge

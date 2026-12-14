@@ -1,4 +1,13 @@
 /** Browser-owned microphone capture and native Web Audio resampling. */
+import { PhraseSegmenter, resampleTo16k, type PhraseSegmenterOptions } from './phrase-segmenter.ts'
+
+/** Optional live phrase-segmentation hooks attached during active recording. */
+export interface RecordingStartOptions {
+  /** Called with a 16 kHz mono PCM16 WAV whenever client-side VAD cuts a finished spoken phrase. */
+  readonly onPhrase?: (wav: Uint8Array<ArrayBuffer>) => void
+  /** Optional VAD pause and threshold tuning for phrase cuts. */
+  readonly segmenter?: PhraseSegmenterOptions
+}
 
 /** Capture failure whose message is localized by the caller. */
 export class RecordingError extends Error {
@@ -43,6 +52,9 @@ export class Recording {
   private recorder: MediaRecorder | undefined
   private context: AudioContext | undefined
   private analyser: AnalyserNode | undefined
+  private worklet: AudioWorkletNode | undefined
+  private workletUrl: string | undefined
+  private segmenter: PhraseSegmenter | undefined
   private samples = new Float32Array(256)
   private chunks: Blob[] = []
   private readonly lifetime = new AbortController()
@@ -85,18 +97,70 @@ export class Recording {
   /**
    * Acquire the selected microphone and record audio for transcription.
    * @param onError - receives failures during capture, before asynchronous resource release finishes.
+   * @param options - optional live VAD phrase-cut callback for streaming partial dictation.
    * @returns after capture starts; a cancelled permission grant immediately releases its tracks.
    */
-  async start(onError?: (error: RecordingError) => void): Promise<void> {
+  async start(onError?: (error: RecordingError) => void, options?: RecordingStartOptions): Promise<void> {
     if (typeof MediaRecorder === 'undefined') throw new RecordingError('unavailable')
     await this.preview(onError)
     if (this.lifetime.signal.aborted) throw new RecordingError('cancelled')
     try {
+      if (options?.onPhrase !== undefined && this.context !== undefined && this.stream !== undefined) {
+        await this.attachPhraseWorklet(this.context, this.stream, options)
+      }
       this.recorder = new MediaRecorder(this.stream as MediaStream)
       this.recorder.ondataavailable = (event) => { if (!this.lifetime.signal.aborted && event.data.size > 0) this.chunks.push(event.data) }
       this.recorder.onerror = () => { this.interrupted(onError) }
       this.recorder.start()
     } catch (error) { await this.dispose(); throw error }
+  }
+
+  private async attachPhraseWorklet(context: AudioContext, stream: MediaStream, options: RecordingStartOptions): Promise<void> {
+    const onPhrase = options.onPhrase
+    const workletHost = (context as Partial<AudioContext>).audioWorklet
+    if (onPhrase === undefined || workletHost === undefined
+      || typeof AudioWorkletNode !== 'function' || typeof URL.createObjectURL !== 'function') return
+    const segmenter = new PhraseSegmenter(options.segmenter)
+    this.segmenter = segmenter
+    const sampleRate = context.sampleRate || 16_000
+    const workletSource = [
+      'class DshPcmTap extends AudioWorkletProcessor {',
+      '  process(inputs) {',
+      '    const ch = inputs[0]?.[0];',
+      '    if (ch && ch.length > 0) this.port.postMessage(ch.slice());',
+      '    return true;',
+      '  }',
+      '}',
+      'registerProcessor("dsh-pcm-tap", DshPcmTap);',
+    ].join('\n')
+    const url = URL.createObjectURL(new Blob([workletSource], { type: 'application/javascript' }))
+    this.workletUrl = url
+    try {
+      await workletHost.addModule(url)
+      if (this.lifetime.signal.aborted) return
+      const source = context.createMediaStreamSource(stream)
+      const worklet = new AudioWorkletNode(context, 'dsh-pcm-tap')
+      worklet.port.onmessage = (event: MessageEvent<Float32Array>) => {
+        if (this.lifetime.signal.aborted) return
+        const resampled = resampleTo16k(event.data, sampleRate)
+        for (const phrase of segmenter.push(resampled)) onPhrase(encodeWave(phrase))
+      }
+      source.connect(worklet)
+      this.worklet = worklet
+    } catch (_workletError) {
+      // Environments without AudioWorklet support cleanly fall back to complete-recording transcription on stop.
+      this.segmenter = undefined
+    }
+  }
+
+  /**
+   * Flush any remaining spoken audio buffered in the live VAD phrase segmenter.
+   * @returns 16 kHz mono WAV for the trailing spoken phrase, or undefined when silent/inactive.
+   */
+  flushPendingPhrase(): Uint8Array<ArrayBuffer> | undefined {
+    const trailing = this.segmenter?.flush()
+    if (trailing === undefined || trailing.length === 0) return undefined
+    return encodeWave(trailing)
   }
 
   private interrupted(onError: ((error: RecordingError) => void) | undefined): void {
@@ -178,6 +242,21 @@ export class Recording {
     if (this.recorder?.state === 'recording') this.recorder.stop()
     this.stream?.getTracks().forEach((track) => { track.stop() })
     this.stream = undefined
+    if (this.worklet !== undefined) {
+      try { this.worklet.disconnect() } catch (_disconnectError) {
+        // Disconnecting an already detached audio worklet node does not affect teardown.
+      }
+      this.worklet.port.onmessage = null
+      this.worklet = undefined
+    }
+    if (this.workletUrl !== undefined) {
+      try { URL.revokeObjectURL(this.workletUrl) } catch (_revokeError) {
+        // Revoking an already released object URL does not affect teardown.
+      }
+      this.workletUrl = undefined
+    }
+    this.segmenter?.reset()
+    this.segmenter = undefined
     const context = this.context
     this.context = undefined
     this.analyser = undefined

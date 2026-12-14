@@ -29,6 +29,11 @@ export interface ReadAloudSettingsInjected {
    */
   configure: (voice: string) => Promise<void>
   /**
+   * Save per-language voice overrides (e.g. `{ hi: 'hi_IN-rohan-medium', ne: 'ne_NP-google-medium' }`).
+   * @param voiceByLanguage - updated per-language override map.
+   */
+  configureLanguageVoices?: ((voiceByLanguage: Readonly<Record<string, string>>) => Promise<void>) | undefined
+  /**
    * Start the audition of one voice, or stop it while it loads or plays.
    * @param sample - voice, sentence language, and audio rate.
    */
@@ -59,7 +64,10 @@ const HOLD_MS = 6000
  * the billing and language notes with the guide link.
  */
 export function ReadAloudSettings(props: ReadAloudSettingsProps) {
-  const { useReadAloudStatus, useReader, useAccountSignIn, signIn, configure, toggleSample, stopSample, dismissSampleNotice, t } = props
+  const {
+    useReadAloudStatus, useReader, useAccountSignIn, signIn, configure, configureLanguageVoices,
+    toggleSample, stopSample, dismissSampleNotice, t,
+  } = props
   const state = useReadAloudStatus(status => status.state)
   const synthesis = useReadAloudStatus(status => status.synthesis)
   const phase = useReader(reader => reader.sample?.phase)
@@ -68,6 +76,8 @@ export function ReadAloudSettings(props: ReadAloudSettingsProps) {
   const [saving, setSaving] = useState(false)
   const [unsaved, setUnsaved] = useState(false)
   const field = useId()
+  const hiField = useId()
+  const neField = useId()
   // Leaving the details ends the audition: no control for it remains on screen.
   useEffect(() => stopSample, [stopSample])
   const choose = async (voice: string): Promise<void> => {
@@ -82,6 +92,25 @@ export function ReadAloudSettings(props: ReadAloudSettingsProps) {
       setSaving(false)
     }
   }
+  const chooseLanguageVoice = async (language: 'hi' | 'ne', voice: string): Promise<void> => {
+    if (configureLanguageVoices === undefined) return
+    setSaving(true)
+    setUnsaved(false)
+    const entries = Object.entries(synthesis?.voiceByLanguage ?? {}).filter(([key]) => key !== language)
+    if (voice !== '') entries.push([language, voice])
+    const next: Record<string, string> = Object.fromEntries(entries)
+    try {
+      await configureLanguageVoices(next)
+    } catch (_refused) {
+      // The Host kept the earlier language override; surface the retry message.
+      setUnsaved(true)
+    } finally {
+      setSaving(false)
+    }
+  }
+  const allVoices = synthesis?.allVoices ?? []
+  const hindiVoices = allVoices.filter(voice => voice.startsWith('hi_IN-'))
+  const nepaliVoices = allVoices.filter(voice => voice.startsWith('ne_NP-'))
   return (
     <div className={css.settings}>
       {state === 'sign-in-required' && (
@@ -108,6 +137,26 @@ export function ReadAloudSettings(props: ReadAloudSettingsProps) {
             onToggle={() => { toggleSample({ voice: synthesis.voice, language: t('settings.sampleLanguage'), sampleRate: synthesis.sampleRate }) }}
           />
           {unsaved && <p className={css.voiceError} role="alert">{t('settings.voiceFailed')}</p>}
+        </div>
+      )}
+      {synthesis !== undefined && configureLanguageVoices !== undefined && hindiVoices.length > 0 && (
+        <div className={css.voice}>
+          <label htmlFor={hiField}>{t('settings.voiceHindi')}</label>
+          <select id={hiField} value={synthesis.voiceByLanguage?.hi ?? ''} disabled={saving}
+            onChange={(event) => { void chooseLanguageVoice('hi', event.target.value) }}>
+            <option value="">{t('settings.voiceAutomatic')}</option>
+            {hindiVoices.map(voice => <option key={voice} value={voice}>{voice}</option>)}
+          </select>
+        </div>
+      )}
+      {synthesis !== undefined && configureLanguageVoices !== undefined && nepaliVoices.length > 0 && (
+        <div className={css.voice}>
+          <label htmlFor={neField}>{t('settings.voiceNepali')}</label>
+          <select id={neField} value={synthesis.voiceByLanguage?.ne ?? ''} disabled={saving}
+            onChange={(event) => { void chooseLanguageVoice('ne', event.target.value) }}>
+            <option value="">{t('settings.voiceAutomatic')}</option>
+            {nepaliVoices.map(voice => <option key={voice} value={voice}>{voice}</option>)}
+          </select>
         </div>
       )}
       <p className={css.billing}>

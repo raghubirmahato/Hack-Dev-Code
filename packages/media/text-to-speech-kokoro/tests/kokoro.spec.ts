@@ -8,7 +8,7 @@ import { createHash } from 'node:crypto'
 import { execFileSync, spawnSync } from 'node:child_process'
 import { mkdir, mkdtemp, readdir, readFile, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { join, resolve } from 'node:path'
+import { basename, dirname, join, resolve } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { Context } from '@hackdevcode/cordis'
 import SpeechToText, { type SpeechProviderId } from '@hackdevcode/dsh-experimental-speech-to-text'
@@ -151,7 +151,8 @@ describe('Kokoro Apache-2.0 archive verification', () => {
     await writeFile(join(modelDir, 'espeak-ng-data', 'nested', 'phontab'), 'phoneme-table')
 
     const archivePath = join(work, 'kokoro-real.tar.bz2')
-    execFileSync('tar', ['-cjf', archivePath, '-C', srcRoot, 'kokoro-real'], { windowsHide: true })
+    // Named relative to its folder: Git for Windows' GNU tar reads `C:` in an absolute -f path as a remote host.
+    execFileSync('tar', ['-cjf', basename(archivePath), '-C', srcRoot, 'kokoro-real'], { cwd: dirname(archivePath), windowsHide: true })
     const archiveBytes = await readFile(archivePath)
     const archive: PinnedKokoroArchive = {
       name: 'kokoro-real.tar.bz2',
@@ -377,8 +378,8 @@ describe('local Kokoro TTS and offline voice with no DeepSeek account', () => {
 
     // Voice-input bundle defaults to local offline SenseVoice with zero cloud providers.
     const voiceInputPatch = await readFile(join(repoRoot, 'packages/experimental/voice-input-bundle/cordis.patch.yml'), 'utf8')
-    expect(voiceInputPatch).toContain('defaultProvider: sensevoice-local')
-    expect(voiceInputPatch).toContain('autoOrder: [sensevoice-local]')
+    expect(voiceInputPatch).toContain('defaultProvider: auto')
+    expect(voiceInputPatch).toContain('autoOrder: [whisper-local, sensevoice-local]')
     expect(voiceInputPatch).toContain('@hackdevcode/dsh-experimental-speech-to-text')
     expect(voiceInputPatch).toContain('@hackdevcode/dsh-experimental-speech-to-text-sensevoice')
     expect(voiceInputPatch).toContain('@hackdevcode/dsh-experimental-api-speech-to-text')

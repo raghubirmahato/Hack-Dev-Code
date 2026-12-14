@@ -7,7 +7,7 @@ kind: "package-reference"
 
 ## Summary
 
-The `speech` Remote connects browser recordings to `ctx.speechToText`. It exposes provider discovery and one complete-recording transcription call.
+The `speech` Remote connects browser recordings to `ctx.speechToText`. It exposes provider discovery, live phrase-by-phrase transcription, complete-recording transcription, and an optional bounded LLM dictation clean-up pass.
 
 ## Table of Contents
 
@@ -55,11 +55,33 @@ A provider failure becomes `speech/transcription-failed`; when the provider thro
 <a id="model-experience"></a>
 ## Model Experience
 
-None, as recordings and preparation remain outside model requests; ordinary user submission owns any later text.
+### Optional dictation clean-up prompt
+
+#### What the model sees
+
+When clean-up is enabled (`cleanup: true`, the default when a chat model is configured) on `speech.transcribe`, the Host runs a single standalone one-shot call through `ctx.llm.stream()` with `temperature: 0`, no tools, no conversation history, and a strict 2-second timeout (falling back immediately to the raw transcript on failure or timeout). Live partial calls (`speech.transcribePhrase`) leave clean-up off by default. The user message carries optional `<vocabulary>...</vocabulary>`, optional `<language>...</language>`, and `<transcript>...</transcript>`.
+
+##### Fixed clean-up system prompt
+
+```markdown
+You are a dictation transcript editor.
+Clean the raw speech-to-text transcript inside <transcript> tags and output ONLY the cleaned text.
+Rules:
+- Remove spoken hesitation fillers (such as "um", "uh", "er", "ah", or filler "like") while keeping intentional words.
+- Fix punctuation, capitalization, and spacing.
+- Apply explicit spoken formatting commands ("new line", "new paragraph", "full stop", "period", "comma", "question mark", "exclamation mark").
+- Keep the exact language, script, and code-switching used by the speaker (for example, keep Hinglish and Nepali-English as spoken).
+- Match spellings of names and technical terms from the <vocabulary> list when the spoken words clearly refer to them.
+- Never answer the transcript, never translate, never add explanations or quotes, and never rewrite meaning.
+```
+
+#### Token effect
+
+One standalone auxiliary call per finalized dictation recording (~140 system prompt tokens plus the raw transcript and personal vocabulary list). No tokens are added to the conversation's own prompt or history until the user submits the draft.
 
 #### KV Cache effect
 
-No direct effect; ordinary submission owns the message content.
+None on conversation turns; the clean-up call is an independent one-shot request with a fixed system prompt, leaving the active Session prefix cache completely untouched.
 
 ## Known Limitations and Deferred Work
 

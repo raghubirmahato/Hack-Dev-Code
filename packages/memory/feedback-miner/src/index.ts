@@ -4,7 +4,7 @@
  * @module @hackdevcode/dsh-feedback-miner
  */
 
-import { randomUUID } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { mkdir } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import type { DatabaseSync, SQLInputValue, SQLOutputValue } from 'node:sqlite'
@@ -260,6 +260,39 @@ function appendBoundedEvidence(
   return merged.slice(merged.length - maxItems)
 }
 
+/** What a Live talk failure kind says about the turn, as a proposal reads it. */
+const LIVE_TALK_FAILURES: Readonly<Record<string, string>> = {
+  'tool-error': 'a tool failed',
+  'user-correction': 'the person said it was wrong',
+  'user-stop': 'the person stopped it',
+  'repeated-request': 'the person had to repeat it',
+}
+
+/**
+ * Turn a `live-talk/turn-failed` outcome into a thumbs-down signal in the `voice` domain. The comment carries the
+ * spoken request, so the same request failing again joins the same proposal.
+ * @param raw - the event payload, read defensively because the Live talk package is optional.
+ * @returns the signal, or undefined when the payload names no Session or request.
+ */
+export function liveTalkFailureSignal(raw: unknown): ThumbsDownSignal | undefined {
+  if (typeof raw !== 'object' || raw === null) return undefined
+  const outcome = raw as Record<string, unknown>
+  const sessionId = nonEmpty(outcome['sessionId'])
+  const utterance = nonEmpty(outcome['utterance'])
+  if (sessionId === undefined || utterance === undefined) return undefined
+  const reason = nonEmpty(outcome['reason']) ?? 'failure'
+  const detail = nonEmpty(outcome['detail'])
+  const tools = Array.isArray(outcome['toolNames']) ? outcome['toolNames'].filter((name): name is string => typeof name === 'string') : []
+  return {
+    sessionId,
+    messageId: `live-talk:${createHash('sha256').update(`${sessionId}\0${utterance}`).digest('hex').slice(0, 16)}`,
+    category: `voice-${reason}`,
+    comment: `Live talk request "${utterance}" went wrong: ${LIVE_TALK_FAILURES[reason] ?? reason}${detail === undefined ? '' : ` (${detail})`}`,
+    ...tools.length === 0 ? {} : { context: `Tools used: ${tools.join(', ')}` },
+    domain: 'voice',
+  }
+}
+
 /**
  * Cordis service that mines thumbs-down feedback, undo forks, and clusters of
  * recurring tool errors into persisted proposal cards with evidence for human
@@ -390,9 +423,24 @@ export class FeedbackMinerService extends Service {
       }
     })
 
+    // A Live talk turn that failed (a tool error, the person correcting or stopping it, or a request repeated) is
+    // negative feedback in the `voice` domain, grouped by failure kind and request so a recurring one becomes a pitfall.
+    const disposeLiveTalk = onOptionalEvent(this.ctx, 'live-talk/turn-failed', (rawOutcome: unknown) => {
+      try {
+        const signal = liveTalkFailureSignal(rawOutcome)
+        if (signal === undefined) return
+        void this.ingestThumbsDown(signal).catch((error: unknown) => {
+          this.ctx.logger.warn('feedback-miner: failed to ingest live-talk failure: %s', error)
+        })
+      } catch (error) {
+        this.ctx.logger.warn('feedback-miner: unexpected error in live-talk/turn-failed listener: %s', error)
+      }
+    })
+
     this.ctx.effect(() => async () => {
       disposeFeedbackCommitted()
       disposeSessionEvent()
+      disposeLiveTalk()
       await this.flush()
       this.recentFeedbackEvents.clear()
       this.close()

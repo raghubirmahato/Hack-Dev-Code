@@ -284,7 +284,7 @@ export interface Config {
 ## `@hackdevcode/dsh-api-session-controller`
 
 - `inject`: `agentDefaultModel` · `agents` · `attachments` · `fileUploads` · `fs` · `llm` · `remoteAccess` · `sessions` · `sessionProjections` · `sessionQuery` · `typert` · `typertGateway` · `workspaceRegistry`
-- `source`: [`packages/api/session-controller/src/index.ts:82`](../packages/api/session-controller/src/index.ts)
+- `source`: [`packages/api/session-controller/src/index.ts:84`](../packages/api/session-controller/src/index.ts)
 
 ```ts config-catalog
 /** Session Controller deployment policy. */
@@ -1493,7 +1493,7 @@ export interface Config {
 ## `@hackdevcode/dsh-experimental-api-speech-to-text`
 
 - `inject`: `speechToText` · `typert`
-- `source`: [`packages/experimental/api-speech-to-text/src/index.ts:20`](../packages/experimental/api-speech-to-text/src/index.ts)
+- `source`: [`packages/experimental/api-speech-to-text/src/index.ts:23`](../packages/experimental/api-speech-to-text/src/index.ts)
 
 ```ts config-catalog
 /** Limits applied before decoding or calling a provider. */
@@ -1502,6 +1502,8 @@ export interface Config {
   maxAudioBytes: number
   /** Maximum PCM recording duration in seconds. */
   maxDurationSeconds: number
+  /** Maximum time in milliseconds to wait for optional LLM dictation clean-up before falling back to raw text. */
+  cleanupTimeoutMs?: number
 }
 ```
 <!-- END GENERATED config-catalog:@hackdevcode/dsh-experimental-api-speech-to-text -->
@@ -1881,7 +1883,7 @@ export interface InspectorOptions {
 ## `@hackdevcode/dsh-experimental-speech-to-text`
 
 - `refs`: `Volatile` (`@hackdevcode/cordis`)
-- `source`: [`packages/experimental/speech-to-text/src/index.ts:31`](../packages/experimental/speech-to-text/src/index.ts)
+- `source`: [`packages/experimental/speech-to-text/src/index.ts:70`](../packages/experimental/speech-to-text/src/index.ts)
 
 ```ts config-catalog
 /** Live selection read before a transcription starts; `configure()` writes it through the profile. */
@@ -1892,6 +1894,10 @@ export interface Config {
   autoOrder: string[]
   /** Provider language hint selected when the caller omits one. */
   language: Volatile<string>
+  /** Whether optional LLM dictation clean-up runs after transcription when a chat model is configured. */
+  cleanup: Volatile<boolean>
+  /** User-curated names, product terms, and technical words fed to recognition and clean-up prompts. */
+  vocabulary: Volatile<string[]>
 }
 ```
 <!-- END GENERATED config-catalog:@hackdevcode/dsh-experimental-speech-to-text -->
@@ -4161,7 +4167,7 @@ export type Config = LocalConfig
 ## `@hackdevcode/dsh-read-aloud`
 
 - `inject`: `textToSpeech` · `typert` · `sessions` · `sessionPersistence`
-- `source`: [`packages/experimental/read-aloud/src/index.ts:31`](../packages/experimental/read-aloud/src/index.ts)
+- `source`: [`packages/experimental/read-aloud/src/index.ts:34`](../packages/experimental/read-aloud/src/index.ts)
 
 ```ts config-catalog
 /** Pacing of one reading; both values trade cost after an early stop against the number of requests. */
@@ -4956,6 +4962,106 @@ export interface Config {
 ```
 <!-- END GENERATED config-catalog:@hackdevcode/dsh-speech-to-text-deepseek -->
 
+<!-- BEGIN GENERATED config-catalog:@hackdevcode/dsh-speech-to-text-openai -->
+<a id="hackdevcodedsh-speech-to-text-openai"></a>
+
+## `@hackdevcode/dsh-speech-to-text-openai`
+
+- `inject`: `speechToText`
+- `refs`: `Volatile` (`@hackdevcode/cordis`)
+- `source`: [`packages/media/speech-to-text-openai/src/config.ts:6`](../packages/media/speech-to-text-openai/src/config.ts)
+
+```ts config-catalog
+/** Live settings selecting an existing OpenAI-compatible provider, model, and request bounds. */
+export interface Config {
+  /** Registration id exposed on `ctx.speechToText`. */
+  providerId: string
+  /** Provider route configured in Settings -> Models (e.g. `openai`, `groq`, or a custom gateway). */
+  llmProvider: Volatile<string>
+  /** Transcription model id (e.g. `gpt-4o-transcribe`, `whisper-1`, `whisper-large-v3-turbo`). */
+  model: Volatile<string>
+  /** Optional explicit API base URL; omitted resolves from the chosen Settings -> Models provider. */
+  baseURL: Volatile<string | undefined>
+  /** Optional credential reference override; omitted reads the chosen provider's existing credential ref. */
+  apiKeyEnv: Volatile<string | undefined>
+  /** Request timeout in milliseconds. */
+  timeoutMs: number
+  /** Maximum accepted recording length in seconds. */
+  maxDurationSeconds: number
+  /** Maximum accepted WAV payload bytes (default 25 MiB). */
+  maxAudioBytes: number
+  /** Maximum retained HTTP response body bytes. */
+  maxResponseBytes: number
+}
+```
+<!-- END GENERATED config-catalog:@hackdevcode/dsh-speech-to-text-openai -->
+
+<!-- BEGIN GENERATED config-catalog:@hackdevcode/dsh-speech-to-text-whisper -->
+<a id="hackdevcodedsh-speech-to-text-whisper"></a>
+
+## `@hackdevcode/dsh-speech-to-text-whisper`
+
+- `inject`: `speechToText` · `subprocess`
+- `source`: [`packages/media/speech-to-text-whisper/src/config.ts:9`](../packages/media/speech-to-text-whisper/src/config.ts)
+
+```ts config-catalog
+/** Local runtime, inference, and retention settings for Whisper. */
+export interface Config {
+  /** Unique registration id; consumers select this exact id. */
+  providerId: string
+  /** Whisper model variant; `turbo` balances multilingual accuracy and CPU latency. */
+  model: WhisperModelVariant
+  /** Absolute directory for verified ONNX models. */
+  dataRoot: string
+  /** Existing directory containing encoder, decoder, and tokens files; omission downloads verified files. */
+  modelDirectory?: string | undefined
+  /** Existing Silero VAD v5 ONNX file; omission downloads the verified model. */
+  vadModelPath?: string | undefined
+  /** Explicit Hugging Face-compatible origin; bypasses automatic selection and public fallback. */
+  modelOrigin?: string | undefined
+  /** Hugging Face-compatible origins compared before downloading each missing asset. */
+  modelOrigins: string[]
+  /** Deadline for concurrent HEAD probes, including redirects to the actual asset. */
+  modelProbeTimeoutMs: number
+  /** CPU intra-operation thread count. */
+  threads: number
+  /** Maximum speech segment length passed to each Whisper call (at most 30 seconds). */
+  segmentSeconds: number
+  /** Silero v5 speech probability threshold. */
+  vadThreshold: number
+  /** Minimum speech duration retained by VAD. */
+  minSpeechSeconds: number
+  /** Silence separating two speech segments. */
+  minSilenceSeconds: number
+  /** Recording audio restored ahead of the first VAD segment; zero disables it. */
+  vadOnsetPaddingSeconds: number
+  /** Trailing padding frames passed to Whisper (`-1` lets sherpa-onnx use its default). */
+  tailPaddings: number
+  /** Maximum decoded WAV bytes accepted by the private worker. */
+  maxAudioBytes: number
+  /** Deadline for runtime preparation and cold model loading. */
+  prepareTimeoutMs: number
+  /** Deadline for one inference after the worker is ready. */
+  inferenceTimeoutMs: number
+  /** Idle period before stopping the worker; zero keeps it warm. */
+  idleTimeoutMs: number
+  /** Maximum accepted running and waiting transcriptions. */
+  maxPending: number
+  /** Managed process termination grace period. */
+  graceMs: number
+  /** Maximum retained worker diagnostic bytes. */
+  maxLogBytes: number
+  /** Maximum transcript response bytes. */
+  maxResponseBytes: number
+  /** Minimum interval between intermediate download progress notifications. */
+  progressIntervalMs: number
+}
+
+/** Supported multilingual Whisper model sizes (all INT8 ONNX exports). */
+export type WhisperModelVariant = 'turbo' | 'large-v3' | 'medium' | 'small'
+```
+<!-- END GENERATED config-catalog:@hackdevcode/dsh-speech-to-text-whisper -->
+
 <!-- BEGIN GENERATED config-catalog:@hackdevcode/dsh-spill-local -->
 <a id="hackdevcodedsh-spill-local"></a>
 
@@ -5525,10 +5631,12 @@ export interface Config {
 ```ts config-catalog
 /** Composition choice and the live voice preference, both read when a synthesis is resolved. */
 export interface Config {
-  /** Id of the registered provider that speaks every request. */
+  /** Id of the registered provider that speaks every request unless explicitly routed. */
   defaultProvider: string
   /** Saved voice id, written by `configure()`; absent, or a voice the provider does not offer, selects the provider's default. */
   voice: Volatile<string | undefined>
+  /** Optional per-language voice overrides (e.g. `en`, `hi`, `ne`) persisted in settings. */
+  voiceByLanguage: Volatile<Record<string, string>>
 }
 ```
 <!-- END GENERATED config-catalog:@hackdevcode/dsh-text-to-speech -->
@@ -5574,6 +5682,29 @@ export interface Config {
 }
 ```
 <!-- END GENERATED config-catalog:@hackdevcode/dsh-text-to-speech-kokoro -->
+
+<!-- BEGIN GENERATED config-catalog:@hackdevcode/dsh-text-to-speech-piper -->
+<a id="hackdevcodedsh-text-to-speech-piper"></a>
+
+## `@hackdevcode/dsh-text-to-speech-piper`
+
+- `inject`: `textToSpeech`
+- `source`: [`packages/media/text-to-speech-piper/src/index.ts:51`](../packages/media/text-to-speech-piper/src/index.ts)
+
+```ts config-catalog
+/** Validated configuration for local Piper TTS. */
+export interface Config {
+  /** Provider id registered with `ctx.textToSpeech`. */
+  providerId: string
+  /** Directory caching verified Piper voice archives; defaults to `<home>/text-to-speech/piper`. */
+  dataRoot?: string
+  /** CPU threads used by ONNX Runtime. */
+  threads: number
+  /** Speaking rate multiplier (0.5–2.0). */
+  speed: number
+}
+```
+<!-- END GENERATED config-catalog:@hackdevcode/dsh-text-to-speech-piper -->
 
 <!-- BEGIN GENERATED config-catalog:@hackdevcode/dsh-time-context -->
 <a id="hackdevcodedsh-time-context"></a>
@@ -6999,6 +7130,7 @@ These load from a `cordis.yml` entry with no `config:` block; they declare no co
 | `@hackdevcode/dsh-host-directory-picker-auto` | `webServer` · `connection` · `loader` | [`packages/host/directory-picker-auto/src/index.ts`](../packages/host/directory-picker-auto/src/index.ts) |
 | `@hackdevcode/dsh-host-directory-picker-native` | — | [`packages/host/directory-picker-native/src/index.ts`](../packages/host/directory-picker-native/src/index.ts) |
 | `@hackdevcode/dsh-host-plugin-inventory` | `loader` | [`packages/host/plugin-inventory/src/index.ts`](../packages/host/plugin-inventory/src/index.ts) |
+| `@hackdevcode/dsh-live-talk` | `typert` | [`packages/media/live-talk/src/index.ts`](../packages/media/live-talk/src/index.ts) |
 | `@hackdevcode/dsh-lsp` | — | [`packages/lsp/lsp/src/index.ts`](../packages/lsp/lsp/src/index.ts) |
 | `@hackdevcode/dsh-mcp-account` | `mcpManager` · `connectorAccounts` | [`packages/mcp/mcp-account/src/index.ts`](../packages/mcp/mcp-account/src/index.ts) |
 | `@hackdevcode/dsh-mcp-resources` | `tools` | [`packages/mcp/mcp-resources/src/index.ts`](../packages/mcp/mcp-resources/src/index.ts) |

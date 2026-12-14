@@ -44,6 +44,10 @@ The shipped Web bundle mounts this plugin. Mount it in any composition with the 
 | `cleanupIntervalHours` | `24` | Hours between cleanup sweeps while either limit is set; the first runs at startup |
 | `sessionsDir` | `''` | The Session logs that tell which Sessions exist; empty uses `sessions` in the Hack Dev Code home |
 
+### Forgetting a Session
+
+`ctx.workspaceChanges.forget(sessionId)` removes one Session's checkpoint index and tidies the store, returning the bytes freed. Session Controller calls it when a conversation is deleted; snapshots another Session still names are kept.
+
 ### Putting files back
 
 In a git repository the turn snapshots double as checkpoints. Their objects are kept under `checkpointDir`, one folder per working directory, with a small index per Session of each recorded turn's start and end trees, so they outlive the Session. `workspaceChanges.restore(sessionId, cwd, afterTurn, signal)` puts the work tree back to how it was right after a turn: files changed since are written back, files created since are removed, ignored files are left alone, and the state just before is snapshotted so the restore can itself be reversed. `workspaceChanges.inherit(fromSessionId, toSessionId, cwd, throughTurn)` copies a Session's index up to a turn to a Session that continues its conversation. The chat's Undo action uses both through a fork with `undoLastPrompt`: files go back to before the undone prompt, and the new Session inherits the kept turns so it can be undone further. Outside a repository, or on a Host without git, each recorded turn instead keeps a copy of the earlier content of every working-directory file the file tools changed, under `files/` in the same folder and named by its content hash, and indexes those copies; `restore` writes them back, removes files the turns created, leaves a file whose earlier content exceeded `maxFileBytes` as it is and names it in `skipped`, and refuses a path that resolves outside the working directory.

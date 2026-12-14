@@ -1,0 +1,268 @@
+/** CPU Whisper inference and Silero VAD v5 segmentation, confined to the recognition process. */
+import { createRequire } from 'node:module'
+import type { Transcript } from '@hackdevcode/dsh-experimental-speech-to-text/types'
+import type { Config } from './config.ts'
+import { validateInput } from './input.ts'
+
+/** Decode budget per second of audio, high enough for scripts that need several byte tokens per letter. */
+const MAX_TOKENS_PER_SECOND = 40
+
+/** Maximum audio window supported by one Whisper encoder pass (30 seconds at 16 kHz). */
+export const WHISPER_MAX_WINDOW_SECONDS = 30
+
+/** Verified files and validated inference settings sent by the Host. */
+export interface InferenceConfig extends Config {
+  readonly encoder: string
+  readonly decoder: string
+  readonly tokens: string
+  readonly vad: string
+}
+
+/** Minimal stream handle exposed by `sherpa-onnx-node` `OfflineRecognizer`. */
+export interface WhisperStream {
+  acceptWaveform(audio: { samples: Float32Array; sampleRate: number }): void
+  setOption?(key: string, value: string): void
+}
+
+/** Minimal recognition result returned by `sherpa-onnx-node` `OfflineRecognizer.getResult`. */
+export interface WhisperRecognitionResult {
+  readonly text: string
+  readonly lang?: string
+}
+
+/** Minimal offline Whisper recognizer interface (implemented natively by `sherpa-onnx-node` or faked in tests). */
+export interface WhisperRecognizerEngine {
+  createStream(): WhisperStream
+  setConfig(config: object): void
+  decode(stream: WhisperStream): void
+  getResult(stream: WhisperStream): WhisperRecognitionResult
+}
+
+/** Minimal Silero VAD interface (implemented natively by `sherpa-onnx-node` or faked in tests). */
+export interface VadEngine {
+  acceptWaveform(samples: Float32Array): void
+  isEmpty(): boolean
+  front(externalBuffer: false): { start: number; samples: Float32Array }
+  pop(): void
+  reset(): void
+  flush(): void
+}
+
+interface SherpaModule {
+  OfflineRecognizer: new (config: object) => WhisperRecognizerEngine
+  Vad: new (config: object, bufferSeconds: number) => VadEngine
+}
+
+/** Mutable Whisper native config updated per request when language changes. */
+export interface NativeWhisperConfig {
+  readonly featConfig: { readonly sampleRate: number; readonly featureDim: number }
+  readonly modelConfig: {
+    readonly whisper: {
+      readonly encoder: string
+      readonly decoder: string
+      language: string
+      readonly task: 'transcribe'
+      readonly tailPaddings: number
+    }
+    readonly tokens: string
+    readonly numThreads: number
+    readonly provider: 'cpu'
+    readonly debug: 0
+  }
+}
+
+/**
+ * Normalize a raw Whisper language tag (such as `en`, `<|hi|>`, or `NE`) to a lowercase ISO-639 code.
+ * @param raw - raw `lang` field from `sherpa-onnx`.
+ * @returns normalized language code, or `undefined` when absent or empty.
+ */
+export function normalizeDetectedLanguage(raw: string | undefined): string | undefined {
+  if (raw === undefined) return undefined
+  const stripped = raw.trim().replace(/^<\|/u, '').replace(/\|>$/u, '').trim().toLowerCase()
+  if (stripped.length === 0 || stripped === 'auto') return undefined
+  return stripped
+}
+
+/**
+ * Split one speech segment into contiguous chunks each at most `maxChunkSamples` long
+ * so no single Whisper call exceeds 30 seconds.
+ * @param speech - 16 kHz mono float32 speech samples.
+ * @param maxChunkSamples - upper bound in samples (at most `30 * 16000`).
+ * @returns non-empty array of bounded sample slices.
+ */
+export function splitSpeechForWhisper(speech: Float32Array, maxChunkSamples: number): Float32Array[] {
+  if (speech.length <= maxChunkSamples) return [speech]
+  const chunks: Float32Array[] = []
+  for (let offset = 0; offset < speech.length; offset += maxChunkSamples) {
+    chunks.push(speech.subarray(offset, Math.min(speech.length, offset + maxChunkSamples)))
+  }
+  return chunks
+}
+
+/**
+ * Choose the dominant detected language across decoded speech segments, falling back
+ * to the caller's explicit non-`auto` hint when the engine reports no tag.
+ */
+function pickTranscriptLanguage(detected: readonly string[], requestedLanguage: string): string | undefined {
+  if (detected.length > 0) {
+    const counts = new Map<string, number>()
+    let winner = detected[0]
+    let winnerCount = 0
+    for (const code of detected) {
+      const next = (counts.get(code) ?? 0) + 1
+      counts.set(code, next)
+      if (next > winnerCount) {
+        winner = code
+        winnerCount = next
+      }
+    }
+    return winner
+  }
+  return requestedLanguage === 'auto' ? undefined : requestedLanguage
+}
+
+/**
+ * Build a synchronous Whisper transcriber over injectable native or fake engines.
+ * Enforces the 30-second Whisper window per decode call, restores cold-VAD onset padding,
+ * passes `initialPrompt` when provided, and surfaces detected language on {@link Transcript}.
+ * @param config - validated inference settings and model paths.
+ * @param nativeConfig - mutable recognizer config updated with the active language hint.
+ * @param recognizer - offline Whisper recognizer instance.
+ * @param detector - Silero VAD v5 detector instance.
+ * @returns synchronous transcription function accepting WAV bytes, language hint, and optional prompt.
+ */
+export function buildTranscriber(
+  config: InferenceConfig,
+  nativeConfig: NativeWhisperConfig,
+  recognizer: WhisperRecognizerEngine,
+  detector: VadEngine,
+): (audio: Uint8Array, language: string, initialPrompt?: string) => Transcript {
+  const maxChunkSamples = Math.min(WHISPER_MAX_WINDOW_SECONDS, config.segmentSeconds) * 16000
+  const onsetPadding = Math.round(config.vadOnsetPaddingSeconds * 16000)
+
+  return (audio, language, initialPrompt) => {
+    const audioSeconds = validateInput(audio, language, config.maxAudioBytes)
+    const pcm = new DataView(audio.buffer, audio.byteOffset + 44, audio.byteLength - 44)
+    const samples = Float32Array.from({ length: pcm.byteLength / 2 }, (_, i) => pcm.getInt16(i * 2, true) / 32768)
+    nativeConfig.modelConfig.whisper.language = language === 'auto' ? '' : language
+    recognizer.setConfig(nativeConfig)
+    detector.reset()
+
+    const trimmedPrompt = initialPrompt?.trim()
+    const started = performance.now()
+    const texts: string[] = []
+    const detectedLanguages: string[] = []
+    let isFirstSegment = true
+
+    const decodeChunk = (chunk: Float32Array): void => {
+      if (chunk.length === 0) return
+      const stream = recognizer.createStream()
+      if (typeof stream.setOption === 'function') {
+        try {
+          // Devanagari and other non-Latin scripts take several byte-level tokens per letter; the default budget of
+          // six tokens per second cuts their sentences short.
+          stream.setOption('max_tokens_per_second', String(MAX_TOKENS_PER_SECOND))
+        } catch (_unsupportedTokenBudget) {
+          // Builds before sherpa-onnx 2.0 have no token budget option and decode until end-of-text.
+        }
+      }
+      if (trimmedPrompt && typeof stream.setOption === 'function') {
+        try {
+          stream.setOption('initial_prompt', trimmedPrompt)
+        } catch (_unsupportedStreamOption) {
+          // Some sherpa-onnx Whisper builds ignore or reject stream-level initial_prompt; recognition still runs.
+        }
+      }
+      stream.acceptWaveform({ sampleRate: 16000, samples: chunk })
+      recognizer.decode(stream)
+      const result = recognizer.getResult(stream)
+      const text = result.text.trim()
+      if (text.length > 0) texts.push(text)
+      const detected = normalizeDetectedLanguage(result.lang)
+      if (detected !== undefined) detectedLanguages.push(detected)
+    }
+
+    const drain = (): void => {
+      while (!detector.isEmpty()) {
+        // Electron's V8 memory cage requires copied native buffers, including VAD output.
+        const segment = detector.front(false)
+        let speech = segment.samples
+        if (isFirstSegment) {
+          isFirstSegment = false
+          const from = Math.max(0, segment.start - onsetPadding)
+          if (from < segment.start) {
+            const restored = new Float32Array(segment.start - from + speech.length)
+            restored.set(samples.subarray(from, segment.start))
+            restored.set(speech, segment.start - from)
+            speech = restored
+          }
+        }
+        for (const bounded of splitSpeechForWhisper(speech, maxChunkSamples)) {
+          decodeChunk(bounded)
+        }
+        detector.pop()
+      }
+    }
+
+    for (let offset = 0; offset < samples.length; offset += 512) {
+      detector.acceptWaveform(samples.subarray(offset, offset + 512))
+      drain()
+    }
+    detector.flush()
+    drain()
+
+    const resolvedLanguage = pickTranscriptLanguage(detectedLanguages, language)
+    return {
+      text: texts.join(' ').trim(),
+      audioSeconds,
+      inferenceSeconds: (performance.now() - started) / 1000,
+      ...resolvedLanguage === undefined ? {} : { language: resolvedLanguage },
+    }
+  }
+}
+
+/**
+ * Load one native Whisper + Silero VAD v5 model pair; every recording resets VAD and updates its language hint.
+ * @param config - verified ONNX paths and explicit CPU/VAD limits.
+ * @returns synchronous inference confined to its dedicated process.
+ */
+export function createTranscriber(
+  config: InferenceConfig,
+): (audio: Uint8Array, language: string, initialPrompt?: string) => Transcript {
+  // sherpa-onnx-node publishes a CommonJS Node-API binding with JSDoc but no TypeScript declarations.
+  const sherpa = createRequire(import.meta.url)('sherpa-onnx-node') as SherpaModule
+  const effectiveSegmentSeconds = Math.min(WHISPER_MAX_WINDOW_SECONDS, config.segmentSeconds)
+  const nativeConfig: NativeWhisperConfig = {
+    featConfig: { sampleRate: 16000, featureDim: 80 },
+    modelConfig: {
+      whisper: {
+        encoder: config.encoder,
+        decoder: config.decoder,
+        language: '',
+        task: 'transcribe',
+        tailPaddings: config.tailPaddings,
+      },
+      tokens: config.tokens,
+      numThreads: config.threads,
+      provider: 'cpu',
+      debug: 0,
+    },
+  }
+  const recognizer = new sherpa.OfflineRecognizer(nativeConfig)
+  const detector = new sherpa.Vad({
+    sileroVad: {
+      model: config.vad,
+      threshold: config.vadThreshold,
+      minSilenceDuration: config.minSilenceSeconds,
+      minSpeechDuration: config.minSpeechSeconds,
+      maxSpeechDuration: effectiveSegmentSeconds,
+      windowSize: 512,
+    },
+    sampleRate: 16000,
+    numThreads: config.threads,
+    provider: 'cpu',
+    debug: 0,
+  }, effectiveSegmentSeconds + config.minSilenceSeconds + 1)
+
+  return buildTranscriber(config, nativeConfig, recognizer, detector)
+}

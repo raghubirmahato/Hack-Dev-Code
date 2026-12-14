@@ -22,7 +22,7 @@ import { join } from 'node:path'
 import { resolveDshHome } from '@hackdevcode/dsh-home-paths'
 import { realpath } from 'node:fs/promises'
 import { checkpointDir, copyCheckpoints, readCheckpoints, restoreFiles, rewindFiles, rewindTarget } from './checkpoints.ts'
-import { cleanCheckpoints } from './cleanup.ts'
+import { cleanCheckpoints, forgetSessionCheckpoints } from './cleanup.ts'
 import { GitRunner, locateGitWorkspace, restoreTree } from './git.ts'
 import { TurnRecorder } from './recorder.ts'
 import type { WorkspaceChanges, WorkspaceRestore } from './types.ts'
@@ -203,6 +203,7 @@ export function apply(ctx: Context, config: Config): void {
     inherit: async (fromSessionId, toSessionId, cwd, throughTurn) => {
       await copyCheckpoints(await checkpointDir(storeRoot, cwd), fromSessionId, toSessionId, throughTurn)
     },
+    forget: sessionId => forgetSessionCheckpoints(storeRoot, sessionId),
   }
   ctx.provide('workspaceChanges', service)
   let runner: Promise<GitRunner | null> | undefined

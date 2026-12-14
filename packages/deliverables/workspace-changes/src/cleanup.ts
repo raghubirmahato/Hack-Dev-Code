@@ -150,6 +150,31 @@ export async function cleanCheckpoints(options: CheckpointCleanupOptions): Promi
   return { deletedIndexes, deletedStores, freedBytes: before - totalBytes, totalBytes }
 }
 
+/**
+ * Remove one deleted Session's checkpoint index from every store under the checkpoint root, then tidy each store it
+ * was in: a store with no index left goes whole, and kept copies no remaining index names are removed.
+ * @param root - the checkpoint root, `checkpoints` in the Hack Dev Code home.
+ * @param sessionId - the deleted Session.
+ * @returns the bytes freed.
+ */
+export async function forgetSessionCheckpoints(root: string, sessionId: string): Promise<number> {
+  let freedBytes = 0
+  for (const store of (await entries(root)).filter(entry => entry.isDirectory()).map(entry => join(root, entry.name))) {
+    const index = join(store, 'sessions', `${sessionId}.jsonl`)
+    let bytes: number
+    try {
+      bytes = (await lstat(index)).size
+    } catch (error: unknown) {
+      // This store never recorded the Session.
+      if ((error as { code?: unknown }).code === 'ENOENT') continue
+      throw error
+    }
+    await rm(index, { force: true })
+    freedBytes += bytes + (await tidyStore(store)).freedBytes
+  }
+  return freedBytes
+}
+
 /** Remove a store with no index left, or else the kept copies no remaining index names. */
 async function tidyStore(store: string): Promise<{ removed: boolean; freedBytes: number }> {
   const remaining = (await entries(join(store, 'sessions'))).some(entry => entry.isFile() && entry.name.endsWith('.jsonl'))

@@ -48,6 +48,12 @@
       "path": "../speech-to-text"
     },
     {
+      "path": "../../media/live-talk"
+    },
+    {
+      "path": "../read-aloud"
+    },
+    {
       "path": "../../api/gateway/tsconfig.client.json"
     },
     {

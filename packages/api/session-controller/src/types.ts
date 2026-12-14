@@ -199,6 +199,8 @@ declare module '@hackdevcode/dsh-typert-protocol' {
     'session/title-invalid': { readonly sessionId: SessionId }
     'session/fork-unavailable': { readonly sessionId: SessionId }
     'session/undo-failed': { readonly sessionId: SessionId }
+    'session/not-found': { readonly sessionId: SessionId }
+    'session/delete-unsupported': { readonly sessionId: SessionId }
     'session/migration-required': { readonly sessionId: SessionId }
     'subagent/not-found': {
       readonly parentSessionId: SessionId
@@ -285,6 +287,16 @@ export interface SessionSelectModelRequest extends ModelSelection {
 /** Accepted model selection after Host resolution. */
 export interface SessionSelectModelValue {
   readonly selected: ModelSelection
+}
+
+/** Request to delete one Session permanently, with the subagent Sessions it started. */
+export interface SessionDeleteRequest {
+  readonly sessionId: SessionId
+}
+
+/** The Sessions removed, subagent descendants first and the requested Session last. */
+export interface SessionDeleteValue {
+  readonly deleted: readonly SessionId[]
 }
 
 /** Session rename request. */

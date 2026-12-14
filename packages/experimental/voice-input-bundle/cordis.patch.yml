@@ -2,13 +2,21 @@
     - id: speech-to-text
       name: '@hackdevcode/dsh-experimental-speech-to-text'
       config:
-        defaultProvider: sensevoice-local
-        autoOrder: [sensevoice-local]
+        defaultProvider: auto
+        autoOrder: [whisper-local, sensevoice-local]
+    - id: speech-to-text-whisper
+      name: '@hackdevcode/dsh-speech-to-text-whisper'
+      config:
+        dataRoot: !!js dshHomePath('speech-to-text', 'whisper')
     - id: speech-to-text-sensevoice
       name: '@hackdevcode/dsh-experimental-speech-to-text-sensevoice'
       config:
         dataRoot: !!js dshHomePath('speech-to-text', 'sensevoice')
+    - id: speech-to-text-openai
+      name: '@hackdevcode/dsh-speech-to-text-openai'
     - id: api-speech-to-text
       name: '@hackdevcode/dsh-experimental-api-speech-to-text'
+    - id: live-talk
+      name: '@hackdevcode/dsh-live-talk'
     - id: ui-voice-input
       name: '@hackdevcode/dsh-experimental-client-ui-voice-input'

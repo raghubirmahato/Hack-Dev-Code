@@ -40,7 +40,10 @@ const reader = await ctx.sessionPersistence.open(id, 'read')   // observe withou
 const snap = await ctx.sessionPersistence.stat(id)             // header + revision (+ eventCount / sizeBytes) without a log read
 const all = await ctx.sessionPersistence.list()                // one snapshot per visible stored session
 await ctx.sessionPersistence.flush()                           // backend-wide durability barrier over every active write handle
+await ctx.sessionPersistence.delete(id)                        // permanently remove one stored session
 ```
+
+`delete(id)` removes one stored session for good. It needs write ownership, so it fails with `SessionAlreadyOwnedError` while any handle writes the session, and with `SessionNotFoundError` for an unknown id. A backend that cannot delete a session fails with `SessionDeleteUnsupportedError`, which is also what the base class does for a backend that does not implement deletion. It deletes only the one session: the caller removes child sessions first.
 
 Service-level `flush()` drains every active write handle's routed events and materializes its session, exactly as each handle's own `flush` would; failures aggregate per session as an `AggregateError` without abandoning the sweep, and a handle closed mid-sweep counts as flushed because close itself drains durably.
 
