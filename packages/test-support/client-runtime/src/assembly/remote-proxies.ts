@@ -27,6 +27,7 @@ const PREFIX = 'remote.'
 const SELF_MOUNTED_NAMESPACES: Readonly<Record<string, string>> = {
   pluginEvents: '@hackdevcode/dsh-client-hmr',
   remoteConnection: '@hackdevcode/dsh-client-remote-connection',
+  deviceHub: '@hackdevcode/dsh-device-hub',
 }
 
 /**

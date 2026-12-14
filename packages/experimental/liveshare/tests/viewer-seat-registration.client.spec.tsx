@@ -58,13 +58,13 @@ async function bench(options: { readonly catalogReadable?: boolean } = {}) {
   onTestFinished(() => runtime.dispose())
   let catalogReads = 0
   const locale = new LocaleRuntime(runtime.ctx)
-  locale.register(NS, { en, zh })
+  locale.register(NS, { en })
   locale.setLocale('zh')
   runtime.ctx.provide('locale', locale)
   runtime.slots.installLocale(locale)
   runtime.remote.provideNamespaces({
-    session: {
-      modelCatalog: () => {
+    models: {
+      catalog: () => {
         catalogReads += 1
         return Promise.resolve(options.catalogReadable === false
           ? { ok: false, value: {} }

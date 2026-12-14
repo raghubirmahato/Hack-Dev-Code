@@ -1,7 +1,7 @@
 {
   "name": "@hackdevcode/dsh-tool-terminal",
   "description": "Six model-facing persistent PTY tools with owner isolation and generic background-job integration",
-  "version": "0.2.3-alpha.3",
+  "version": "0.3.0-rc.2",
   "publishConfig": {
     "access": "public"
   },
@@ -58,6 +58,7 @@
     "@hackdevcode/dsh-sandbox": "workspace:*",
     "@hackdevcode/dsh-sandbox-policy": "workspace:*",
     "@hackdevcode/dsh-session": "workspace:*",
+    "@hackdevcode/dsh-session-store": "workspace:*",
     "@hackdevcode/dsh-subprocess-local": "workspace:*",
     "@hackdevcode/dsh-system-prompt": "workspace:*",
     "@hackdevcode/dsh-jobs": "workspace:*",
@@ -69,6 +70,7 @@
     "@hackdevcode/dsh-tools": "workspace:*",
     "@hackdevcode/cordis": "workspace:~",
     "@hackdevcode/dsh-session-projection": "workspace:*",
-    "@hackdevcode/dsh-working-directory": "workspace:*"
+    "@hackdevcode/dsh-working-directory": "workspace:*",
+    "@hackdevcode/dsh-session-data-persisted": "workspace:*"
   }
 }

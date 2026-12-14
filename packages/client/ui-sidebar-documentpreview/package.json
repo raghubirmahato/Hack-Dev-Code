@@ -1,7 +1,7 @@
 {
   "name": "@hackdevcode/dsh-client-ui-sidebar-documentpreview",
   "description": "Extensible Sidebar previews for Office documents, spreadsheets, Markdown, code, images, PDF, HTML, and plain text",
-  "version": "0.2.3-alpha.3",
+  "version": "0.3.0-rc.2",
   "publishConfig": {
     "access": "public"
   },
@@ -38,7 +38,8 @@
         "@hackdevcode/dsh-client-locale",
         "@hackdevcode/dsh-client-ui-settings",
         "@hackdevcode/dsh-client-ui-file-drag",
-        "@hackdevcode/dsh-client-ui-context-menu"
+        "@hackdevcode/dsh-client-ui-context-menu",
+        "@hackdevcode/dsh-client-shortcuts"
       ],
       "platform": "web"
     }
@@ -52,14 +53,21 @@
     "@hackdevcode/cordis": "workspace:~"
   },
   "devDependencies": {
-    "@hackdevcode/dsh-brand": "workspace:*",
+    "@codemirror/commands": "^6.11.1",
+    "@codemirror/language": "^6.13.1",
+    "@codemirror/language-data": "^6.5.2",
+    "@codemirror/search": "^6.7.2",
+    "@codemirror/state": "^6.7.6",
+    "@codemirror/view": "^6.43.15",
     "@hackdevcode/cordis": "workspace:~",
     "@hackdevcode/dsh-api-gateway": "workspace:*",
     "@hackdevcode/dsh-api-remotes": "workspace:*",
     "@hackdevcode/dsh-api-workspace-files": "workspace:*",
+    "@hackdevcode/dsh-brand": "workspace:*",
     "@hackdevcode/dsh-client-connection": "workspace:*",
     "@hackdevcode/dsh-client-locale": "workspace:*",
     "@hackdevcode/dsh-client-resources": "workspace:*",
+    "@hackdevcode/dsh-client-shortcuts": "workspace:*",
     "@hackdevcode/dsh-client-store": "workspace:*",
     "@hackdevcode/dsh-client-test-runtime": "workspace:*",
     "@hackdevcode/dsh-client-ui-dockkit": "workspace:*",
@@ -70,12 +78,14 @@
     "@hackdevcode/dsh-client-ui-sidebar-files": "workspace:*",
     "@hackdevcode/dsh-client-ui-sidebar-right": "workspace:*",
     "@hackdevcode/dsh-client-ui-slots": "workspace:*",
-    "@hackdevcode/dsh-office-kit": "workspace:*",
     "@hackdevcode/dsh-host-webserver": "workspace:*",
+    "@hackdevcode/dsh-office-kit": "workspace:*",
     "@hackdevcode/dsh-session": "workspace:*",
+    "@hackdevcode/dsh-util-code-language": "workspace:*",
     "@hackdevcode/dsh-util-workspace-path": "workspace:*",
     "@fortune-sheet/core": "1.0.4",
     "@fortune-sheet/react": "1.0.4",
+    "@lezer/highlight": "^1.2.5",
     "@testing-library/react": "^16.3.3",
     "@types/papaparse": "^5.3.16",
     "clsx": "^2.0.0",
@@ -91,7 +101,8 @@
     "yaml": "^2.9.0",
     "@hackdevcode/dsh-client-ui-file-drag": "workspace:*",
     "@hackdevcode/dsh-client-ui-context-menu": "workspace:*",
-    "@hackdevcode/dsh-client-config": "workspace:*"
+    "@hackdevcode/dsh-client-config": "workspace:*",
+    "@hackdevcode/dsh-api-session-controller": "workspace:*"
   },
   "files": [
     "locale/*.json",

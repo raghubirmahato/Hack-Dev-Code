@@ -1,7 +1,7 @@
 {
   "name": "@hackdevcode/dsh-subagent-fork-in-process",
   "description": "In-process fork subagent backend: runs a child agent seeded with a prefix of the parent's log",
-  "version": "0.2.3-alpha.3",
+  "version": "0.3.0-rc.2",
   "publishConfig": {
     "access": "public"
   },
@@ -32,8 +32,6 @@
   ],
   "license": "MIT",
   "peerDependencies": {
-    "@hackdevcode/dsh-agent": "workspace:*",
-    "@hackdevcode/dsh-session": "workspace:*",
     "@hackdevcode/dsh-subagent": "workspace:*",
     "@hackdevcode/cordis": "workspace:~"
   },
@@ -51,6 +49,7 @@
     "@hackdevcode/dsh-subagent": "workspace:*",
     "@hackdevcode/dsh-subagent-spawn-in-process": "workspace:*",
     "@hackdevcode/cordis": "workspace:~",
-    "@hackdevcode/dsh-session-projection": "workspace:*"
+    "@hackdevcode/dsh-session-projection": "workspace:*",
+    "@hackdevcode/dsh-session-data-persisted": "workspace:*"
   }
 }

@@ -1,7 +1,7 @@
 {
   "name": "@hackdevcode/dsh-ptc-runtime-node",
   "description": "Node PTC execution with async function, REPL, scoped REPL and VM Script evaluators and optional retained state",
-  "version": "0.2.3-alpha.3",
+  "version": "0.3.0-rc.2",
   "publishConfig": {
     "access": "public"
   },
@@ -63,6 +63,7 @@
     "@hackdevcode/cordis": "workspace:~",
     "@hackdevcode/dsh-ptc-runtime": "workspace:*",
     "@hackdevcode/dsh-session": "workspace:*",
+    "@hackdevcode/dsh-session-store": "workspace:*",
     "@hackdevcode/dsh-timeout": "workspace:*",
     "@hackdevcode/dsh-fs": "workspace:*",
     "@hackdevcode/dsh-subprocess": "workspace:*",
@@ -72,6 +73,8 @@
     "@hackdevcode/dsh-subprocess-local": "workspace:*",
     "@hackdevcode/dsh-session-projection": "workspace:*",
     "@hackdevcode/dsh-sandbox-local": "workspace:*",
-    "@hackdevcode/dsh-attachment": "workspace:*"
+    "@hackdevcode/dsh-attachment": "workspace:*",
+    "@hackdevcode/dsh-session-data-persisted": "workspace:*",
+    "@hackdevcode/dsh-agent-loop-testkit": "workspace:*"
   }
 }

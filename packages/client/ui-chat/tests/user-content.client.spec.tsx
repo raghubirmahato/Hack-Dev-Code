@@ -48,9 +48,9 @@ async function bench() {
   onTestFinished(() => runtime.dispose())
   const locale = new LocaleRuntime(runtime.ctx)
   runtime.ctx.provide('locale', locale)
-  locale.register('common', { en: commonEn, zh: commonZh })
-  locale.register(NS, { en, zh })
-  locale.register('reference', { en: referenceEn, zh: referenceZh })
+  locale.register('common', { en: commonEn })
+  locale.register(NS, { en })
+  locale.register('reference', { en: referenceEn })
   locale.setLocale('en')
   runtime.slots.installLocale(locale)
   const imageCalls: PropsRuntime<'conversation.chat.user.images'>[] = []

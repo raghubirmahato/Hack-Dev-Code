@@ -1,7 +1,7 @@
 {
   "name": "@hackdevcode/dsh-session-telemetry-otel",
   "description": "Feedback-authorized Session logs over byte-bounded OpenTelemetry HTTP requests",
-  "version": "0.2.3-alpha.3",
+  "version": "0.3.0-rc.2",
   "publishConfig": {
     "access": "public"
   },
@@ -33,13 +33,15 @@
   "license": "MIT",
   "dependencies": {
     "@opentelemetry/api-logs": "0.222.0",
-    "@hackdevcode/schemastery": "workspace:~"
+    "@hackdevcode/schemastery": "workspace:~",
+    "@hackdevcode/dsh-host-environment": "workspace:*"
   },
   "peerDependencies": {
     "@hackdevcode/dsh-command-feedback": "workspace:*",
     "@hackdevcode/dsh-message-feedback": "workspace:*",
     "@hackdevcode/dsh-llm": "workspace:*",
     "@hackdevcode/dsh-session": "workspace:*",
+    "@hackdevcode/dsh-session-store": "workspace:*",
     "@hackdevcode/dsh-session-telemetry": "workspace:*",
     "@hackdevcode/dsh-anonymous-user-id": "workspace:*",
     "@hackdevcode/cordis": "workspace:~",
@@ -53,9 +55,11 @@
     "@hackdevcode/dsh-bash-local": "workspace:*",
     "@hackdevcode/dsh-command-feedback": "workspace:*",
     "@hackdevcode/dsh-message-feedback": "workspace:*",
+    "@hackdevcode/dsh-session-projection": "workspace:*",
     "@hackdevcode/dsh-llm": "workspace:*",
     "@hackdevcode/dsh-loader-smoke": "workspace:*",
     "@hackdevcode/dsh-session": "workspace:*",
+    "@hackdevcode/dsh-session-store": "workspace:*",
     "@hackdevcode/dsh-session-checkpoint-policy": "workspace:*",
     "@hackdevcode/dsh-session-persistence-jsonl": "workspace:*",
     "@hackdevcode/dsh-session-telemetry": "workspace:*",
@@ -63,6 +67,7 @@
     "@hackdevcode/dsh-anonymous-user-id": "workspace:*",
     "@hackdevcode/cordis": "workspace:~",
     "@hackdevcode/dsh-http-proxy": "workspace:*",
-    "@hackdevcode/dsh-otel": "workspace:*"
+    "@hackdevcode/dsh-otel": "workspace:*",
+    "@hackdevcode/dsh-agent-loop-testkit": "workspace:*"
   }
 }

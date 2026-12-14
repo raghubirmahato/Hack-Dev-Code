@@ -1,54 +1,6 @@
-/** The Feishu text the Plugins page shows; the browser resolves it in its active language. */
-
-/** Chinese dictionary and key source. */
-export const zh = {
-  'section.title': '飞书账号',
-  'status.checking': '正在检查连接',
-  'status.disconnected': '未连接',
-  'status.unavailable': '暂时无法确认登录状态',
-  'status.connected': '已连接',
-  'step.downloading': '正在下载飞书 CLI',
-  'step.configuring': '第 1 步：关联飞书应用',
-  'step.authorizing': '第 2 步：登录飞书账号',
-  'step.connecting': '正在连接',
-  'step.signing-out': '正在退出登录',
-  'detail.no-app': '先关联一个飞书应用（可以新建，也可以选择已有应用），再登录飞书账号。连接后，可以在对话中使用飞书文档、消息及其他你授权的功能。',
-  'detail.signed-out': '已关联飞书应用。登录飞书账号后，就可以在对话中使用飞书。',
-  'detail.unavailable': '已保留现有配置和登录，可以稍后重试。',
-  'detail.missing': '没能下载飞书 CLI，请检查网络或代理后重试。',
-  'detail.connected': '可以在对话中直接请 Agent 使用飞书。',
-  'detail.connectedAs': '已登录为 {name}。可以在对话中直接请 Agent 使用飞书。',
-  'detail.configuring': '在打开的飞书页面中新建或选择应用，完成后回到这里登录。页面没有打开时，点击“打开飞书页面”。',
-  'detail.authorizing': '在打开的飞书页面中确认授权，完成后回到这里查看结果。页面没有打开时，点击“打开飞书页面”。',
-  hint: '飞书账号与这台电脑终端里的飞书 CLI 共用。',
-  'app.linked': '飞书应用：{id}',
-  failed: '操作未完成，请重试',
-  'failed.linkApp': '飞书应用关联未完成。若飞书页面已显示成功，请检查 DSH 对本机配置与系统凭据的访问权限，再次关联时请选择已有应用',
-  'action.connect': '连接飞书',
-  'action.linkApp': '关联飞书应用',
-  'action.signIn': '登录飞书账号',
-  'action.open': '打开飞书页面',
-  'action.cancel': '取消',
-  'action.signOut': '退出登录',
-  'action.replaceApp': '更换应用',
-  'action.retry': '重试',
-  'badge.connected': '已连接',
-  'badge.disconnected': '未连接',
-  'badge.connecting': '连接中',
-  'badge.unavailable': '待确认',
-  'signOut.title': '退出飞书登录？',
-  'signOut.body': '将退出飞书 CLI 的默认账号，这台电脑终端里的 lark-cli 也会一起退出。已关联的飞书应用会保留。',
-  'replaceApp.title': '更换飞书应用？',
-  'replaceApp.body': '将打开飞书页面，新建或选择一个应用。这台电脑上飞书 CLI 的配置会替换为这个应用，终端里的 lark-cli 也一样；更换后需要重新登录飞书账号。',
-  'activation.title': '连接飞书账号',
-  'activation.body': '飞书插件已开启。连接你的飞书账号后，就可以在对话中使用它。',
-  'notice.app-linked': '飞书应用已关联，下一步登录飞书账号',
-  'notice.connected': '飞书已连接',
-  'notice.signed-out': '已退出飞书登录',
-}
 
 /** Every key of the Feishu text. */
-export type FeishuTextKey = keyof typeof zh
+export type FeishuTextKey = keyof typeof en
 
 /** English dictionary. */
 export const en: Record<FeishuTextKey, string> = {

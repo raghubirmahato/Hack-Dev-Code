@@ -50,7 +50,7 @@ import { SettingsDocumentAction } from './SettingsDocumentAction.tsx'
 import type { SettingsDocumentActionInjected } from './SettingsDocumentAction.tsx'
 import { SettingsDocumentStore } from './settings-document-store.ts'
 import { HostReleasePrompt, type HostReleasePromptInjected } from './HostReleasePrompt.tsx'
-import { en, ja, es, fr, de, ru, pt, zh, type SettingsKey } from './locales.ts'
+import { en, ja, es, fr, de, ru, pt, type SettingsKey } from './locales.ts'
 
 export type {
   CloseLabelProps, HeaderContentProps, TriggerContentProps,
@@ -113,11 +113,11 @@ export function apply(ctx: ClientContext): void {
       const desktopChannel = channel
       return {
         hooks: { channel: desktopChannel?.store ?? inactiveChannel },
-        ...(desktopChannel === undefined ? {} : { unlock: () => desktopChannel.select('nightly') }),
+        ...(desktopChannel === undefined ? {} : { unlock: () => desktopChannel.unlockNightly() }),
       }
     },
   }, CurrentVersionRow))
-  ctx.effect(() => ctx.locale.register(NS, { zh, en, ja, es, fr, de, ru, pt }), 'ui-settings-general: dictionaries')
+  ctx.effect(() => ctx.locale.register(NS, { en, ja, es, fr, de, ru, pt }), 'ui-settings-general: dictionaries')
   const connection = ctx.get('connection') as ConnectionHandle
   const carrier = (globalThis as typeof globalThis & { dshDesktop?: { protocolVersion: number; updates?: DesktopUpdateBridge } }).dshDesktop
   const desktopUpdate = new DesktopUpdateSource(carrier?.protocolVersion === 1 ? carrier.updates : undefined)
@@ -129,7 +129,7 @@ export function apply(ctx: ClientContext): void {
     ctx.effect(() => () => { desktopChannel.dispose() }, 'ui-settings-general: desktop channel')
     ctx.slots.inject('settings.general.group.updates.item', () => ctx.slots.register({
       name: 'settings.general.group.updates.item', id: 'desktop-update-channel', order: 100, locale: NS,
-      inject: () => ({ hooks: { channel: desktopChannel.store }, select: (value: 'nightly' | 'stable') => desktopChannel.select(value) }),
+      inject: () => ({ hooks: { channel: desktopChannel.store }, select: (value: 'nightly' | 'stable' | 'develop') => desktopChannel.select(value) }),
     }, DesktopChannelRow))
     ctx.slots.inject('shell.overlay', () => ctx.slots.register({
       name: 'shell.overlay', id: 'desktop-channel-toast', locale: NS,

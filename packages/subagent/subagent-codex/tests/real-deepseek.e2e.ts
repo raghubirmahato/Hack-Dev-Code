@@ -17,6 +17,7 @@ import { Context } from '@hackdevcode/cordis'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { Agent } from '@hackdevcode/dsh-agent'
 import SubagentRuntime from '@hackdevcode/dsh-subagent'
+import PersistedSessionDataService from '@hackdevcode/dsh-session-data-persisted'
 import SessionProjectionRegistry from '@hackdevcode/dsh-session-projection'
 import type { SubprocessHandle } from '@hackdevcode/dsh-subprocess'
 import LocalSubprocessRuntime from '@hackdevcode/dsh-subprocess-local'
@@ -99,6 +100,7 @@ describe.skipIf(!process.env.DEEPSEEK_API_KEY)(
       }
       const ctx = new Context()
       contexts.push(ctx)
+      await ctx.plugin(PersistedSessionDataService)
       await ctx.plugin(SessionProjectionRegistry)
       await mountWorkingDirectoryFixture(ctx)
       await ctx.plugin(SubagentRuntime)

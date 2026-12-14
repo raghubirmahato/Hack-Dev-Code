@@ -15,7 +15,9 @@ import CommandRuntime from '@hackdevcode/dsh-commands'
 import LocalFileSystem from '@hackdevcode/dsh-fs-local'
 import WorkingDirectory from '@hackdevcode/dsh-working-directory'
 import LlmRuntime, { createUserMessage } from '@hackdevcode/dsh-llm'
-import SessionStore, { type SessionId } from '@hackdevcode/dsh-session'
+import { type SessionId } from '@hackdevcode/dsh-session'
+import SessionStore from '@hackdevcode/dsh-session-store'
+import PersistedSessionDataService from '@hackdevcode/dsh-session-data-persisted'
 import SessionProjectionRegistry from '@hackdevcode/dsh-session-projection'
 import SystemPrompt from '@hackdevcode/dsh-system-prompt'
 import ToolRuntime from '@hackdevcode/dsh-tools'
@@ -45,7 +47,8 @@ it('loads from cordis.yml, counts the model\'s tool calls, and answers /tally th
   const configPath = join(root, 'cordis.yml')
   const modules = new Map<string, unknown>([
     ['@hackdevcode/dsh-llm', LlmRuntime],
-    ['@hackdevcode/dsh-session', SessionStore],
+    ['@hackdevcode/dsh-session-store', SessionStore],
+    ['@hackdevcode/dsh-session-data-persisted', PersistedSessionDataService],
     ['@hackdevcode/dsh-session-projection', SessionProjectionRegistry],
 
     ['@hackdevcode/dsh-system-prompt', SystemPrompt],

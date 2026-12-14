@@ -103,13 +103,13 @@ async function bench() {
     openWorkspace: async (_workspaceId: WorkspaceId, beforeOpen: (id: SessionId) => void) => { beforeOpen(SID) },
     openSession: () => {},
   } as never)
-  runtime.remote.provideNamespaces({ session: { openWorkspacePath: async () => ({ ok: true, value: { opened: true } }) } })
+  runtime.remote.provideNamespaces({ session: {} })
   const locale = new LocaleRuntime(runtime.ctx)
   runtime.ctx.provide('locale', locale)
   runtime.ctx.provide('shortcuts', { catalog: createSnapshotStore([]) })
   await runtime.mount({ apply: applyMenus, inject: injectMenus }, syncedConfig({ resolutionTimeoutMs: 1000 }))
   runtime.slots.installLocale(locale)
-  runtime.ctx.effect(() => locale.register('settings.account', { en, zh }), 'spec: account dictionaries')
+  runtime.ctx.effect(() => locale.register('settings.account', { en }), 'spec: account dictionaries')
   await runtime.declare({
     'shell.overlay': { kind: 'list', scope: 'root' },
     'settings.section': { kind: 'list', scope: 'root' },

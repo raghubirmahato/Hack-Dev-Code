@@ -8,3 +8,5 @@
       name: '@hackdevcode/dsh-experimental-session-inspector'
     - id: client-ui-stats
       name: '@hackdevcode/dsh-experimental-client-ui-stats'
+    - id: slot-inspector
+      name: '@hackdevcode/dsh-client-ui-slot-inspector'

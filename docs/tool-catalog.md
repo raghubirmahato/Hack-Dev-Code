@@ -34,9 +34,10 @@ This table connects model-visible tool names to the plugin package and service s
 | `@hackdevcode/dsh-tool-str-replace-editor` | `str_replace_editor` | `ctx.tools`, `ctx.fs` | `tool/call`, `fs/observed after view presence/absence, edit absence, or successful mutation`, `tool/result` | - | Standalone view/create/unique literal replace/line insert tool over the filesystem seam; it composes with any shell or terminal API. |
 | `@hackdevcode/dsh-tool-fs` | `apply_patch`, `edit`, `read`, `read_image`, `write` | `ctx.workingDirectory`, `ctx.tools`, `ctx.fs`, `ctx.systemPrompt`, `ctx.attachments (image-tool registration)`, `ctx.llm + an image-capable route (image-tool execution)` | `tool/call`, `fs/write-intent, fs/edit-intent, or fs/delete-intent for mutations`, `fs/observed after read presence/absence or successful file operation`, `durable attachment (read_image)`, `tool/result` | - | The read-before-write/edit policy is added by `@hackdevcode/dsh-fs-observation-policy` (an `fs/*` event-gate plugin, no schema change); the shipped compositions leave its row disabled, so mutations are unconditional unless a deployment enables it. The image tool is not registered without `ctx.attachments`; its schema is route-independent, and execution refuses unless the exact routed model declares image input. `apply_patch` registers when `applyPatch` resolves to true; unset, it follows `edit`, so every shipped composition that keeps `edit` offers it, including the Web `standard`, `ptc`, and `cordis` presets. |
 | `@hackdevcode/dsh-tool-fs-search` | `glob`, `grep` | `ctx.workingDirectory`, `ctx.tools`, `ctx.subprocess`, `ctx.systemPrompt` | `tool/call`, `tool/result` | - | glob and grep are unconditional discovery tools that spawn the packaged ripgrep binary (`@vscode/ripgrep`) through ctx.subprocess as ordinary foreground calls (never background jobs) — no host `rg` install and no shell layer. The catalog uses `sampleOverCapGlobResults: true`; deployments must choose that behavior explicitly. Capped results save the complete formatted list through the optional ctx.spillStore backend; returned locators are follow-up-readable/searchable when the backend exposes local paths in co-located deployments. |
+| `@hackdevcode/dsh-tool-exec-host` | `change_host`, `list_host` | `ctx.tools`, `ctx.execHosts`, `ctx.sessionProjections`, `ctx.systemPrompt`, `ctx.workingDirectory`, `a calling Agent (change_host)` | `tool/call`, `workspace-root/change`, `tool/result` | - | In the switch style, `allowHostSwitch: true` registers `list_host` and `change_host`; the catalog opts in. With the flag off, the switch-style mount registers neither tool, but Host plugins can still select a host through `ctx.toolExecHosts`. The `parameter` and `prefix` styles register neither tool and add a host parameter or prefixed copies to the tools that support execution hosts. |
 | `@hackdevcode/dsh-tool-terminal` | `terminal_close`, `terminal_list`, `terminal_open`, `terminal_read`, `terminal_send`, `terminal_signal` | `ctx.workingDirectory`, `ctx.tools`, `ctx.terminals`, `ctx.systemPrompt`, `ctx.jobs at call time for run_in_background` | `tool/call`, `tool/result` | - | The six terminal tools are opt-in and complement one-shot shell/filesystem tools. `terminal_send(run_in_background: true)` registers with `ctx.jobs`; TUI, named key sequences, BEL, resize, auto-start, and cross-agent sharing are absent from the schema. |
 | `@hackdevcode/dsh-terminal-panel` | `user_terminal_list`, `user_terminal_read` | `ctx.tools`, `ctx.systemPrompt`, `ctx.terminals`, `ctx.terminalController`, `ctx.sandboxPolicy`, `a calling Agent` | `tool/call`, `tool/result` | - | The package also serves the six `terminal_*` tools from Web sidebar terminals. `user_terminal_list` and `user_terminal_read` only read terminals the user controls; `readUserTerminals: false` removes both. |
-| `@hackdevcode/dsh-tool-goal` | `create_goal`, `get_goal`, `update_goal` | `ctx.tools`, `ctx.agents`, `ctx.goals`, `ctx.systemPrompt`, `a calling Agent in an authorized open turn` | `tool/call`, `goal/change for mutations`, `tool/result` | - | create, edit, pause, and resume require direct-human root authority; complete and blocked also accept the exact current goal round. The default blocked lower bound is three admitted rounds. |
+| `@hackdevcode/dsh-tool-goal` | `create_goal`, `get_goal`, `update_goal` | `ctx.tools`, `ctx.agents`, `ctx.goals`, `ctx.systemPrompt`, `ctx.sessionProjections`, `a calling Agent in an authorized open turn` | `tool/call`, `goal/change for mutations`, `tool/result` | - | create, edit, pause, and resume require direct-human root authority; complete and blocked also accept the exact current goal round. The default blocked lower bound is three admitted rounds. |
 | `@hackdevcode/dsh-tool-schedule` | `schedule_create`, `schedule_edit`, `schedule_list`, `schedule_view` | `ctx.tools`, `ctx.schedule`, `ctx.systemPrompt` | `tool/call`, `Schedule storage domain create, update, or delete`, `tool/result` | - | A preset or Agent scope mounts this package and decides which agents receive its tools. Management reads and writes Host tasks by id across Sessions. Tasks store an RFC 5545 recurrence and an existing, first-created-and-reused, or per-run-new Session target. Delegated subagents cannot call these tools. |
 | `@hackdevcode/dsh-tool-lsp` | `lsp` | `ctx.workingDirectory`, `ctx.tools`, `ctx.lsp`, `ctx.systemPrompt` | `tool/call`, `tool/result` | - | The lsp tool keeps provider selection and language-server subprocesses behind ctx.lsp, so its model-visible schema stays stable across providers. Requires a registered provider (e.g. `@hackdevcode/dsh-lsp-stdio`) at runtime; without one, a query returns the structured `LSP_UNAVAILABLE` error rather than changing the schema. |
 | `@hackdevcode/dsh-tool-ralph` | `ralph` | `ctx.tools`, `ctx.workflowEngine`, `ctx.subagents`, `ctx.systemPrompt`, `a calling Agent (exec.agent parents every fresh round)` | `tool/call`, `tool/result`, `workflow and child session events during execution` | - | A fixed foreground workflow starts one fresh structured child per round; the model selects only the immutable objective and an optional round cap. |
@@ -54,7 +55,7 @@ This table connects model-visible tool names to the plugin package and service s
 | `@hackdevcode/dsh-tool-workspace-dependencies` | `load_workspace_dependencies` | `ctx.tools` | `tool/call`, `tool/result` | - | - |
 | `@hackdevcode/dsh-tool-web` | `web_fetch`, `web_search` | `ctx.tools`, `ctx.web`, `ctx.systemPrompt`, `ctx.agents` | `tool/call`, `tool/result` | - | web_search and web_fetch keep provider selection behind ctx.web so model-visible schemas stay stable across backend swaps. |
 
-<a id="deepseek-aidsh-im"></a>
+<a id="hackdevcodedsh-im"></a>
 
 ## `@hackdevcode/dsh-im`
 
@@ -279,7 +280,7 @@ Source: [`packages/experimental/im/src/tools.ts`](../packages/experimental/im/sr
 
 Read messages, history pages, and the media of the chats the caller may use, explicitly publish markdown messages, replies, or files, and read one image or one file of a message. `tools.readOnly` registers only the reads. Assistant output remains private unless the session streams replies; uncertain sends are never automatically repeated.
 
-<a id="deepseek-aidsh-tool-session-control"></a>
+<a id="hackdevcodedsh-tool-session-control"></a>
 
 ## `@hackdevcode/dsh-tool-session-control`
 
@@ -311,7 +312,7 @@ Source: [`packages/session/tool-session-control/src/index.ts`](../packages/sessi
 
 The dsh-web-app bundle mounts this package on a disabled row; the Web Session controller activates each target.
 
-<a id="deepseek-aidsh-plugin-manager"></a>
+<a id="hackdevcodedsh-plugin-manager"></a>
 
 ## `@hackdevcode/dsh-plugin-manager`
 
@@ -381,7 +382,7 @@ List plugins or bundles in the current profile, enable or disable them, install 
 
 Source: [`packages/boot/plugin-manager/src/tools.ts`](../packages/boot/plugin-manager/src/tools.ts)
 
-<a id="deepseek-aidsh-plugin-market"></a>
+<a id="hackdevcodedsh-plugin-market"></a>
 
 ## `@hackdevcode/dsh-plugin-market`
 
@@ -431,7 +432,7 @@ List the plugin market indexes the user configured, the installable bundles one 
 
 Source: [`packages/boot/plugin-market/src/tools.ts`](../packages/boot/plugin-market/src/tools.ts)
 
-<a id="deepseek-aidsh-mcp-resources"></a>
+<a id="hackdevcodedsh-mcp-resources"></a>
 
 ## `@hackdevcode/dsh-mcp-resources`
 
@@ -511,7 +512,7 @@ Read an MCP resource by URI from the named server. Use a listed URI or an expand
 
 Source: [`packages/mcp/mcp-resources/src/tools.ts`](../packages/mcp/mcp-resources/src/tools.ts)
 
-<a id="deepseek-aidsh-experimental-browser-use-stagehand-native"></a>
+<a id="hackdevcodedsh-experimental-browser-use-stagehand-native"></a>
 
 ## `@hackdevcode/dsh-experimental-browser-use-stagehand-native`
 
@@ -758,7 +759,7 @@ List, create, select, or close a Stagehand browser tab.
 
 Source: [`packages/experimental/browser-use-stagehand-native/src/index.ts`](../packages/experimental/browser-use-stagehand-native/src/index.ts)
 
-<a id="deepseek-aidsh-tool-ask-user"></a>
+<a id="hackdevcodedsh-tool-ask-user"></a>
 
 ## `@hackdevcode/dsh-tool-ask-user`
 
@@ -832,7 +833,7 @@ Source: [`packages/interaction/tool-ask-user/src/index.ts`](../packages/interact
 
 ask_user_question keeps the original blocking behavior by default; set `mode: timed` to opt into a foreground timeout and pending result while the question remains answerable. In timed mode, `timeout: -1` keeps that call blocking indefinitely.
 
-<a id="deepseek-aidsh-tool-registry-ptc"></a>
+<a id="hackdevcodedsh-tool-registry-ptc"></a>
 
 ## `@hackdevcode/dsh-tool-registry-ptc`
 
@@ -880,7 +881,7 @@ Source: [`packages/core/tool-registry-ptc/src/ptc.ts`](../packages/core/tool-reg
 
 A PTC root registry exposes only run_code to the model and declares the other tools its scope offers in a generated TypeScript SDK. Program bindings enter the shared guarded tool pipeline in submission order; concurrency-safe bodies overlap up to maxParallelSubCalls, and nested results remain linked to the outer program. The resolved timeout and maxSubCallsPerMinute set the total call allowance; exceeding it terminates the program.
 
-<a id="deepseek-aidsh-plan-mode"></a>
+<a id="hackdevcodedsh-plan-mode"></a>
 
 ## `@hackdevcode/dsh-plan-mode`
 
@@ -907,7 +908,7 @@ Source: [`packages/plan/plan-mode/src/index.ts`](../packages/plan/plan-mode/src/
 
 exit_plan_mode stays in the model-facing schema while planning is inactive so transitions add no tool-catalog churn on top of the plan-policy change. Its execute path rejects calls outside plan mode; in plan mode it presents the plan over the user-questions seam (approve / keep planning with feedback), and approval logs plan mode inactive at the step boundary.
 
-<a id="deepseek-aidsh-tool-bash"></a>
+<a id="hackdevcodedsh-tool-bash"></a>
 
 ## `@hackdevcode/dsh-tool-bash`
 
@@ -951,7 +952,7 @@ Source: [`packages/shell/tool-bash/src/index.ts`](../packages/shell/tool-bash/sr
 
 The bash tool is the model-facing consumer of the bash executor seam. With a job registry composed every call registers with the generic `ctx.jobs` runtime as it starts, collected/stopped through the `job_*` tools from `@hackdevcode/dsh-tool-jobs`; without one, or with `enableRunInBackground: false`, the tool registers a foreground-only schema without the `run_in_background` parameter.
 
-<a id="deepseek-aidsh-tool-document"></a>
+<a id="hackdevcodedsh-tool-document"></a>
 
 ## `@hackdevcode/dsh-tool-document`
 
@@ -1076,7 +1077,7 @@ Source: [`packages/document/tool-document/src/index.ts`](../packages/document/to
 
 Declared to an Agent from the step after it successfully loads an Office skill, and kept while the previous request header declares an Office tool. Admitted calls fail with the Office service's unavailable error when LibreOffice Kit is not installed.
 
-<a id="deepseek-aidsh-tool-present"></a>
+<a id="hackdevcodedsh-tool-present"></a>
 
 ## `@hackdevcode/dsh-tool-present`
 
@@ -1120,7 +1121,7 @@ Source: [`packages/deliverables/tool-present/src/index.ts`](../packages/delivera
 
 Deliveries belong to the calling Session; Web ui-deliverables supplies source-file opening and cards.
 
-<a id="deepseek-aidsh-tool-pwsh"></a>
+<a id="hackdevcodedsh-tool-pwsh"></a>
 
 ## `@hackdevcode/dsh-tool-pwsh`
 
@@ -1164,7 +1165,7 @@ Source: [`packages/shell/tool-pwsh/src/index.ts`](../packages/shell/tool-pwsh/sr
 
 The pwsh tool is the PowerShell-dialect consumer of the bash executor seam for Windows compositions (a PowerShell executor such as `@hackdevcode/dsh-pwsh-local` backs `ctx.shell`); it mirrors the bash tool call-for-call minus sandbox controls — `run_in_background` runs register with the generic `ctx.jobs` runtime and are collected/stopped through the `job_*` tools, and the managed `DSH_*` environment comes from `@hackdevcode/dsh-shell-env`. Each call runs in a fresh process (no persistent PTY session), with native `C:\...` paths and `$env:NAME` variables.
 
-<a id="deepseek-aidsh-tool-cordis"></a>
+<a id="hackdevcodedsh-tool-cordis"></a>
 
 ## `@hackdevcode/dsh-tool-cordis`
 
@@ -1214,7 +1215,7 @@ Source: [`packages/extensions/tool-cordis/src/index.ts`](../packages/extensions/
 
 The Desktop Standard and Creator modes and the SDK profile provide one read-only runtime inspection tool. Omit query for the provider directory; pass query to inspect a declared method. The Cordis host runner supplies the inspection registry; Client queries require a connected page. Author persistent changes as bundles and install them with plugin_manager.
 
-<a id="deepseek-aidsh-tool-bash-persistent"></a>
+<a id="hackdevcodedsh-tool-bash-persistent"></a>
 
 ## `@hackdevcode/dsh-tool-bash-persistent`
 
@@ -1241,7 +1242,7 @@ Source: [`packages/shell/tool-bash-persistent/src/index.ts`](../packages/shell/t
 
 One owner-isolated persistent bash tool; deployment composition supplies the PTY backend and may override the model-facing environment description.
 
-<a id="deepseek-aidsh-tool-pwsh-persistent"></a>
+<a id="hackdevcodedsh-tool-pwsh-persistent"></a>
 
 ## `@hackdevcode/dsh-tool-pwsh-persistent`
 
@@ -1268,7 +1269,7 @@ Source: [`packages/shell/tool-pwsh-persistent/src/index.ts`](../packages/shell/t
 
 One owner-isolated persistent pwsh tool, the Windows counterpart of the persistent bash tool; deployment composition supplies a pwsh-dialect PTY backend and may override the model-facing environment description.
 
-<a id="deepseek-aidsh-tool-str-replace-editor"></a>
+<a id="hackdevcodedsh-tool-str-replace-editor"></a>
 
 ## `@hackdevcode/dsh-tool-str-replace-editor`
 
@@ -1374,7 +1375,7 @@ Source: [`packages/fs/tool-str-replace-editor/src/index.ts`](../packages/fs/tool
 
 Standalone view/create/unique literal replace/line insert tool over the filesystem seam; it composes with any shell or terminal API.
 
-<a id="deepseek-aidsh-tool-fs"></a>
+<a id="hackdevcodedsh-tool-fs"></a>
 
 ## `@hackdevcode/dsh-tool-fs`
 
@@ -1512,7 +1513,7 @@ Source: [`packages/fs/tool-fs/src/index.ts`](../packages/fs/tool-fs/src/index.ts
 
 The read-before-write/edit policy is added by `@hackdevcode/dsh-fs-observation-policy` (an `fs/*` event-gate plugin, no schema change); the shipped compositions leave its row disabled, so mutations are unconditional unless a deployment enables it. The image tool is not registered without `ctx.attachments`; its schema is route-independent, and execution refuses unless the exact routed model declares image input. `apply_patch` registers when `applyPatch` resolves to true; unset, it follows `edit`, so every shipped composition that keeps `edit` offers it, including the Web `standard`, `ptc`, and `cordis` presets.
 
-<a id="deepseek-aidsh-tool-fs-search"></a>
+<a id="hackdevcodedsh-tool-fs-search"></a>
 
 ## `@hackdevcode/dsh-tool-fs-search`
 
@@ -1572,7 +1573,51 @@ Source: [`packages/fs/tool-fs-search/src/index.ts`](../packages/fs/tool-fs-searc
 
 glob and grep are unconditional discovery tools that spawn the packaged ripgrep binary (`@vscode/ripgrep`) through ctx.subprocess as ordinary foreground calls (never background jobs) — no host `rg` install and no shell layer. The catalog uses `sampleOverCapGlobResults: true`; deployments must choose that behavior explicitly. Capped results save the complete formatted list through the optional ctx.spillStore backend; returned locators are follow-up-readable/searchable when the backend exposes local paths in co-located deployments.
 
-<a id="deepseek-aidsh-tool-terminal"></a>
+<a id="hackdevcodedsh-tool-exec-host"></a>
+
+## `@hackdevcode/dsh-tool-exec-host`
+
+### `change_host`
+
+Select the host that your following tool calls run on; tool names and parameters stay the same. Tools that do not support the selected host fail; select the local host to use them again. Called from a run_code program, the selection applies from the next run_code call, and the program keeps running on its current host.
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "host": {
+      "type": "string",
+      "description": "Host to run the following tool calls on. Use list_host to find host names."
+    },
+    "cwd": {
+      "type": "string",
+      "description": "Directory on the host that relative paths resolve against; relative to the host's last directory. Defaults to the last directory used on that host, else the host's default directory. Not accepted for the local host."
+    }
+  },
+  "required": [
+    "host"
+  ]
+}
+```
+
+Source: [`packages/experimental/tool-exec-host/src/change-host.ts`](../packages/experimental/tool-exec-host/src/change-host.ts)
+
+### `list_host`
+
+List the configured hosts and their display names.
+
+```json
+{
+  "type": "object",
+  "properties": {}
+}
+```
+
+Source: [`packages/experimental/tool-exec-host/src/list-host.ts`](../packages/experimental/tool-exec-host/src/list-host.ts)
+
+In the switch style, `allowHostSwitch: true` registers `list_host` and `change_host`; the catalog opts in. With the flag off, the switch-style mount registers neither tool, but Host plugins can still select a host through `ctx.toolExecHosts`. The `parameter` and `prefix` styles register neither tool and add a host parameter or prefixed copies to the tools that support execution hosts.
+
+<a id="hackdevcodedsh-tool-terminal"></a>
 
 ## `@hackdevcode/dsh-tool-terminal`
 
@@ -1737,13 +1782,13 @@ Source: [`packages/experimental/tool-terminal/src/index.ts`](../packages/experim
 
 The six terminal tools are opt-in and complement one-shot shell/filesystem tools. `terminal_send(run_in_background: true)` registers with `ctx.jobs`; TUI, named key sequences, BEL, resize, auto-start, and cross-agent sharing are absent from the schema.
 
-<a id="deepseek-aidsh-terminal-panel"></a>
+<a id="hackdevcodedsh-terminal-panel"></a>
 
 ## `@hackdevcode/dsh-terminal-panel`
 
 ### `user_terminal_list`
 
-List the terminals the user controls in the side panel beside this conversation, including terminals the user took over from you: id, title, start directory, and whether a command is running (yes | no | unknown). Runs nothing. You cannot type into these terminals; open your own with terminal_open.
+List the terminals the user controls in the side panel beside this conversation, including terminals the user took over from you: id, title, start directory, and whether a command is running (yes | no | unknown). A terminal the user hands back to you leaves this list. Runs nothing. You cannot type into these terminals; open your own with terminal_open.
 
 ```json
 {
@@ -1781,7 +1826,7 @@ Source: [`packages/experimental/terminal-panel/src/tools.ts`](../packages/experi
 
 The package also serves the six `terminal_*` tools from Web sidebar terminals. `user_terminal_list` and `user_terminal_read` only read terminals the user controls; `readUserTerminals: false` removes both.
 
-<a id="deepseek-aidsh-tool-goal"></a>
+<a id="hackdevcodedsh-tool-goal"></a>
 
 ## `@hackdevcode/dsh-tool-goal`
 
@@ -1875,7 +1920,7 @@ Source: [`packages/goal/tool-goal/src/index.ts`](../packages/goal/tool-goal/src/
 
 create, edit, pause, and resume require direct-human root authority; complete and blocked also accept the exact current goal round. The default blocked lower bound is three admitted rounds.
 
-<a id="deepseek-aidsh-tool-schedule"></a>
+<a id="hackdevcodedsh-tool-schedule"></a>
 
 ## `@hackdevcode/dsh-tool-schedule`
 
@@ -2028,7 +2073,7 @@ Source: [`packages/schedule/tool-schedule/src/index.ts`](../packages/schedule/to
 
 A preset or Agent scope mounts this package and decides which agents receive its tools. Management reads and writes Host tasks by id across Sessions. Tasks store an RFC 5545 recurrence and an existing, first-created-and-reused, or per-run-new Session target. Delegated subagents cannot call these tools.
 
-<a id="deepseek-aidsh-tool-lsp"></a>
+<a id="hackdevcodedsh-tool-lsp"></a>
 
 ## `@hackdevcode/dsh-tool-lsp`
 
@@ -2076,7 +2121,7 @@ Source: [`packages/lsp/tool-lsp/src/index.ts`](../packages/lsp/tool-lsp/src/inde
 
 The lsp tool keeps provider selection and language-server subprocesses behind ctx.lsp, so its model-visible schema stays stable across providers. Requires a registered provider (e.g. `@hackdevcode/dsh-lsp-stdio`) at runtime; without one, a query returns the structured `LSP_UNAVAILABLE` error rather than changing the schema.
 
-<a id="deepseek-aidsh-tool-ralph"></a>
+<a id="hackdevcodedsh-tool-ralph"></a>
 
 ## `@hackdevcode/dsh-tool-ralph`
 
@@ -2107,7 +2152,7 @@ Source: [`packages/experimental/tool-ralph/src/index.ts`](../packages/experiment
 
 A fixed foreground workflow starts one fresh structured child per round; the model selects only the immutable objective and an optional round cap.
 
-<a id="deepseek-aidsh-tool-skill"></a>
+<a id="hackdevcodedsh-tool-skill"></a>
 
 ## `@hackdevcode/dsh-tool-skill`
 
@@ -2132,7 +2177,7 @@ Load the full instructions for a skill. Call it before acting on a task that nam
 
 Source: [`packages/skill/tool-skill/src/index.ts`](../packages/skill/tool-skill/src/index.ts)
 
-<a id="deepseek-aidsh-tool-session-list"></a>
+<a id="hackdevcodedsh-tool-session-list"></a>
 
 ## `@hackdevcode/dsh-tool-session-list`
 
@@ -2190,7 +2235,7 @@ Source: [`packages/session-query/tool-session-list/src/index.ts`](../packages/se
 
 Opt-in access to all Workspace and Session list metadata in the mounted runtime. Cold titles and activity use the optional projection cache; absent values become null titles and creation-time recency. No Agent is activated.
 
-<a id="deepseek-aidsh-tool-session-query"></a>
+<a id="hackdevcodedsh-tool-session-query"></a>
 
 ## `@hackdevcode/dsh-tool-session-query`
 
@@ -2425,7 +2470,7 @@ Source: [`packages/experimental/tool-session-query/src/index.ts`](../packages/ex
 
 The five read-only tools hide provider cursors and authorize every result from the immutable calling agent session. The package is opt-in; compositions that need enforced deadlines or bounded inline output also mount the generic timeout or spill policies.
 
-<a id="deepseek-aidsh-experimental-tool-subagent-oar"></a>
+<a id="hackdevcodedsh-experimental-tool-subagent-oar"></a>
 
 ## `@hackdevcode/dsh-experimental-tool-subagent-oar`
 
@@ -2470,7 +2515,7 @@ Source: [`packages/experimental/tool-subagent-oar/src/index.ts`](../packages/exp
 
 The subagent_oar tool selects among configured aliases for external providers. This catalog shows Codex and Claude Code aliases; each deployment chooses its providers. Native model and permission settings belong to the selected provider configuration.
 
-<a id="deepseek-aidsh-tool-subagent"></a>
+<a id="hackdevcodedsh-tool-subagent"></a>
 
 ## `@hackdevcode/dsh-tool-subagent`
 
@@ -2528,7 +2573,7 @@ Source: [`packages/subagent/tool-subagent/src/index.ts`](../packages/subagent/to
 
 The load-time `toolName` selects the delegation name (default `subagent`); `modelSelection` adds optional route fields. `modelDiscovery` defaults off and registers shared discovery on one instance per scope. Web and Desktop presets enable spawn discovery and route fields and leave `subagent_fork` route fields disabled. The Host settings service records authorization for each new top-level Session; child Sessions inherit it. Without a recorded policy, discovery and explicit selection permit only the current parent route. Every delegation returns the child's name promptly; local children accept follow-ups, while external backends report their single execution automatically.
 
-<a id="deepseek-aidsh-tool-subagent-control"></a>
+<a id="hackdevcodedsh-tool-subagent-control"></a>
 
 ## `@hackdevcode/dsh-tool-subagent-control`
 
@@ -2612,7 +2657,7 @@ Source: [`packages/subagent/tool-subagent-control/src/wait-agent.ts`](../package
 
 The shared control tools discover and contact agents in the subagent tree, interrupt owned descendants, and wait for input in the caller’s inbox. Provider-bound `tool-subagent` instances supply delegation tools.
 
-<a id="deepseek-aidsh-tool-jobs"></a>
+<a id="hackdevcodedsh-tool-jobs"></a>
 
 ## `@hackdevcode/dsh-tool-jobs`
 
@@ -2685,7 +2730,7 @@ Source: [`packages/jobs/tool-jobs/src/index.ts`](../packages/jobs/tool-jobs/src/
 
 The kind-agnostic background-job controller: background bash commands and PTY sends are read, listed, and killed through the same three tools. Loading the plugin attaches the controller that arms producers' `ctx.jobs.start()`.
 
-<a id="deepseek-aidsh-tool-agent-team"></a>
+<a id="hackdevcodedsh-tool-agent-team"></a>
 
 ## `@hackdevcode/dsh-tool-agent-team`
 
@@ -2862,7 +2907,7 @@ Source: [`packages/team/tool-agent-team/src/index.ts`](../packages/team/tool-age
 
 Four task-board tools share the subagent tree’s root Session. Enabling Team mode on the root Session adds task-board guidance alongside standard subagent delegation and control tools. Standard subagent controls provide required identity independently of Team mode; their result report instruction appears only while Team mode is off.
 
-<a id="deepseek-aidsh-tool-todo"></a>
+<a id="hackdevcodedsh-tool-todo"></a>
 
 ## `@hackdevcode/dsh-tool-todo`
 
@@ -2912,7 +2957,7 @@ Source: [`packages/todo/tool-todo/src/index.ts`](../packages/todo/tool-todo/src/
 
 todo_write is session-owned state; UIs render the latest todo/write event as a checklist. `allowParallelInProgress` is required with no default, so the catalog states its choice: `true`, whose description invites several `in_progress` items. A deployment choosing `false` receives the same tool with a description asking for exactly one active task.
 
-<a id="deepseek-aidsh-experimental-tool-worktree"></a>
+<a id="hackdevcodedsh-experimental-tool-worktree"></a>
 
 ## `@hackdevcode/dsh-experimental-tool-worktree`
 
@@ -2953,7 +2998,7 @@ Source: [`packages/experimental/tool-worktree/src/index.ts`](../packages/experim
 
 Enabled through the Change requests & worktrees bundle on Web and Desktop; other profiles can select the standalone bundle. `enter_worktree` moves the Session into the worktree a name selects in the pool of the checkout it works in, creating a new branch and checkout from a pinned local commit under existing write permissions when none has that name. `exit_worktree` returns the Session to the checkout it came from; the branch and checkout remain.
 
-<a id="deepseek-aidsh-tool-workflow"></a>
+<a id="hackdevcodedsh-tool-workflow"></a>
 
 ## `@hackdevcode/dsh-tool-workflow`
 
@@ -3048,7 +3093,7 @@ Misused hooks (bad arguments, unknown options, unsupported schemas, tripped caps
 
 Source: [`packages/workflow/tool-workflow/src/index.ts`](../packages/workflow/tool-workflow/src/index.ts)
 
-<a id="deepseek-aidsh-tool-workspace-dependencies"></a>
+<a id="hackdevcodedsh-tool-workspace-dependencies"></a>
 
 ## `@hackdevcode/dsh-tool-workspace-dependencies`
 
@@ -3065,7 +3110,7 @@ Get absolute paths to bundled Python and library directories, plus bundled Pytho
 
 Source: [`packages/skill/tool-workspace-dependencies/src/index.ts`](../packages/skill/tool-workspace-dependencies/src/index.ts)
 
-<a id="deepseek-aidsh-tool-web"></a>
+<a id="hackdevcodedsh-tool-web"></a>
 
 ## `@hackdevcode/dsh-tool-web`
 

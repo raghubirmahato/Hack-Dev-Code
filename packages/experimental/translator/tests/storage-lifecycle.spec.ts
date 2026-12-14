@@ -1,5 +1,6 @@
 /** Queued cancellation, native storage ownership, and quiescent translator disposal. */
-import { pluginRecordOf, type SessionId } from '@hackdevcode/dsh-session'
+import { type SessionId } from '@hackdevcode/dsh-session'
+import { pluginRecordOf } from '@hackdevcode/dsh-session-store'
 import { rm } from 'node:fs/promises'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { storageFixture, storageReply } from './storage-fixture.ts'

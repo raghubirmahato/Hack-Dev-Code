@@ -1,7 +1,7 @@
 {
   "name": "@hackdevcode/dsh-terminal",
   "description": "Persistent PTY session seam for the Hack Dev Code — owner-scoped ids, backend registry, interactive sends, reads, signals, and awaited cleanup",
-  "version": "0.2.3-alpha.3",
+  "version": "0.3.0-rc.2",
   "publishConfig": {
     "access": "public"
   },
@@ -44,6 +44,8 @@
     "@hackdevcode/dsh-agent-loop-testkit": "workspace:*",
     "@hackdevcode/dsh-error": "workspace:*",
     "@hackdevcode/dsh-session": "workspace:*",
-    "@hackdevcode/cordis": "workspace:~"
+    "@hackdevcode/dsh-session-store": "workspace:*",
+    "@hackdevcode/cordis": "workspace:~",
+    "@hackdevcode/dsh-session-data-persisted": "workspace:*"
   }
 }

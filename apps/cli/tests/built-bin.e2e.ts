@@ -1232,7 +1232,6 @@ describe.skipIf(!existsSync(dshBin))('dsh BUILT bin (node lib/bin.js, no tsx)', 
       expect(code).toBe(0)
       expect(stderr).toBe('')
       expect(stdout).toContain("name: '@hackdevcode/dsh-agent-loop'")
-      expect(stdout).toContain('agents: []')
       expect(stdout).toContain('# == @hackdevcode/dsh-base')
       expect(stdout).toContain("name: '@hackdevcode/dsh-host-webserver'")
       expect(existsSync(join(home, 'profiles', 'node_modules'))).toBe(false)
@@ -1295,6 +1294,7 @@ describe.skipIf(!existsSync(dshBin))('dsh BUILT bin (node lib/bin.js, no tsx)', 
         ['attachment-local', '@hackdevcode/dsh-attachment-local'],
         ['tool-fs', '@hackdevcode/dsh-tool-fs'],
         ['working-directory', '@hackdevcode/dsh-working-directory'],
+        ['working-directory-context', '@hackdevcode/dsh-working-directory-context'],
         ['session-projection', '@hackdevcode/dsh-session-projection'],
         ['token-meter', '@hackdevcode/dsh-token-meter'],
         ['compaction-basic', '@hackdevcode/dsh-compaction-basic'],
@@ -1306,7 +1306,7 @@ describe.skipIf(!existsSync(dshBin))('dsh BUILT bin (node lib/bin.js, no tsx)', 
         ['terminal-pwsh', '@hackdevcode/dsh-terminal-bash'],
         ['timer', '@hackdevcode/cordis-plugin-timer'],
         ['llm', '@hackdevcode/dsh-llm'],
-        ['session', '@hackdevcode/dsh-session'],
+        ['session', '@hackdevcode/dsh-session-store'],
         ['session-title', '@hackdevcode/dsh-session-title'],
         ['system-prompt', '@hackdevcode/dsh-system-prompt'],
         ['tools', '@hackdevcode/dsh-tools'],
@@ -1319,6 +1319,7 @@ describe.skipIf(!existsSync(dshBin))('dsh BUILT bin (node lib/bin.js, no tsx)', 
         ['persistent-bash', '@hackdevcode/dsh-tool-bash-persistent'],
         ['persistent-pwsh', '@hackdevcode/dsh-tool-pwsh-persistent'],
         ['sessions', '@hackdevcode/dsh-session-persistence-jsonl'],
+        ['session-data-persisted', '@hackdevcode/dsh-session-data-persisted'],
         ['session-checkpoint-policy', '@hackdevcode/dsh-session-checkpoint-policy'],
       ])
       expect(stdout).toContain('# == @hackdevcode/dsh-sdk-minimal')
@@ -1334,10 +1335,7 @@ describe.skipIf(!existsSync(dshBin))('dsh BUILT bin (node lib/bin.js, no tsx)', 
       writeFileSync(profilePatch, [
         '- id: agent-loop',
         '  config:',
-        '    agents:',
-        '      - id: personal',
-        '        provider: personal-provider',
-        '        model: personal-model',
+        '    maxParallelToolCalls: 4',
         '- id: absent-row',
         '  config:',
         '    x: 1',
@@ -1347,10 +1345,7 @@ describe.skipIf(!existsSync(dshBin))('dsh BUILT bin (node lib/bin.js, no tsx)', 
       writeFileSync(overlay, [
         '- id: agent-loop',
         '  config:',
-        '    agents:',
-        '      - id: configured',
-        '        provider: configured-provider',
-        '        model: configured-model',
+        '    maxParallelToolCalls: 7',
         '',
       ].join('\n'))
       const { stdout, code, stderr } = await runBuiltBin(
@@ -1358,8 +1353,8 @@ describe.skipIf(!existsSync(dshBin))('dsh BUILT bin (node lib/bin.js, no tsx)', 
         { DSH_HOME: home },
       )
       expect(code).toBe(0)
-      expect(stdout).toContain('provider: configured-provider')
-      expect(stdout).not.toContain('personal-provider')
+      expect(stdout).toContain('maxParallelToolCalls: 7')
+      expect(stdout).not.toContain('maxParallelToolCalls: 4')
       // Both layers patched the row; the comment lists them in application order.
       expect(stdout).toContain(`patched by ${profilePatch}, ${overlay}`)
       expect(stderr).toContain('patch: entry "absent-row" not found')

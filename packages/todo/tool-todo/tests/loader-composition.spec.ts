@@ -7,22 +7,31 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, onTestFinished } from 'vitest'
 import { Context } from '@hackdevcode/cordis'
 import Loader from '@hackdevcode/cordis-plugin-loader'
 import Include from '@hackdevcode/cordis-plugin-include'
 import { brandString } from '@hackdevcode/dsh-brand'
 import type { ToolCallId } from '@hackdevcode/dsh-llm/types'
-import { Session, type SessionId } from '@hackdevcode/dsh-session'
+import { type SessionId } from '@hackdevcode/dsh-session'
 import AgentRegistry from '@hackdevcode/dsh-agent'
 import { agentEvents } from '@hackdevcode/dsh-agent'
 import type { Agent } from '@hackdevcode/dsh-agent'
 import SystemPrompt from '@hackdevcode/dsh-system-prompt'
 import ToolRuntime from '@hackdevcode/dsh-tools'
+import PersistedSessionDataService from '@hackdevcode/dsh-session-data-persisted'
 import SessionProjectionRegistry from '@hackdevcode/dsh-session-projection'
 import { createAssistantMessage } from '@hackdevcode/dsh-llm'
 import * as ToolTodo from '@hackdevcode/dsh-tool-todo'
-import { unsupportedModel, unsupportedInbox } from '@hackdevcode/dsh-agent-loop-testkit'
+import { createUnpublishedSession, MemorySessionDataService, unsupportedModel, unsupportedInbox, registerTestAgent } from '@hackdevcode/dsh-agent-loop-testkit'
+
+/** A fresh Memory-backed provider owned by the calling test. */
+async function memoryFixtureContext(): Promise<Context> {
+  const fixtureCtx = new Context()
+  onTestFinished(() => fixtureCtx.fiber.dispose())
+  await fixtureCtx.plugin(MemorySessionDataService)
+  return fixtureCtx
+}
 
 let root: string | undefined
 let context: Context | undefined
@@ -37,7 +46,7 @@ afterEach(async () => {
 async function agent(ctx: Context): Promise<Agent> {
   const scope = ctx.plugin(() => {})
   const id = brandString<SessionId>('todo-loader-agent')
-  const session = Session.create(id)
+  const session = await createUnpublishedSession(await memoryFixtureContext(), { id })
   const value: Agent = {
     id, options: {}, session, model: unsupportedModel(),
     inbox: unsupportedInbox(),
@@ -46,7 +55,7 @@ async function agent(ctx: Context): Promise<Agent> {
     runMaintenance: task => task(new AbortController().signal),
     whenIdle: () => Promise.resolve(),
   }
-  await ctx.agents.register(value)
+  await registerTestAgent(ctx, value)
   return value
 }
 
@@ -67,6 +76,7 @@ async function boot(configLines: readonly string[]): Promise<Context> {
     "- name: '@hackdevcode/dsh-system-prompt'",
     "- name: '@hackdevcode/dsh-tools'",
     "- name: '@hackdevcode/dsh-tool-registry-native'",
+    "- name: '@hackdevcode/dsh-session-data-persisted'",
     "- name: '@hackdevcode/dsh-session-projection'",
     "- name: '@hackdevcode/dsh-tool-todo'",
     ...configLines.length > 0 ? ['  config:', ...configLines] : [],
@@ -83,6 +93,7 @@ async function boot(configLines: readonly string[]): Promise<Context> {
     ['@hackdevcode/dsh-system-prompt', SystemPrompt],
     ['@hackdevcode/dsh-tools', ToolRuntime],
     ['@hackdevcode/dsh-tool-registry-native', NativeToolRegistry],
+    ['@hackdevcode/dsh-session-data-persisted', PersistedSessionDataService],
     ['@hackdevcode/dsh-session-projection', SessionProjectionRegistry],
     ['@hackdevcode/dsh-tool-todo', ToolTodo],
   ])

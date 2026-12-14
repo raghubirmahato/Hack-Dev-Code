@@ -1,7 +1,7 @@
 {
   "name": "@hackdevcode/dsh-im-bundle",
-  "description": "Connect Feishu/Lark chats to one shared agent session.",
-  "version": "0.2.3-alpha.3",
+  "description": "Experimental IM automation: Feishu/Lark and QQ bots created from the plugin page, each with its own agent session",
+  "version": "0.3.0-rc.2",
   "publishConfig": {
     "access": "public"
   },
@@ -20,9 +20,13 @@
     },
     "./src/*": "./src/*",
     "./package.json": "./package.json",
-    "./cordis.patch.yml": "./cordis.patch.yml"
+    "./cordis.patch.yml": "./cordis.patch.yml",
+    "./locale/*.json": "./locale/*.json"
   },
   "files": [
+    "icon.svg",
+    "locale/*.json",
+    "docs",
     "lib/index.js",
     "cordis.patch.yml",
     "lib/types/**/*.d.ts",
@@ -45,7 +49,8 @@
     "@hackdevcode/dsh-commands": "workspace:*",
     "@hackdevcode/dsh-fs-local": "workspace:*",
     "@hackdevcode/dsh-llm": "workspace:*",
-    "@hackdevcode/dsh-session": "workspace:*",
+    "@hackdevcode/dsh-session-store": "workspace:*",
+    "@hackdevcode/dsh-session-data-persisted": "workspace:*",
     "@hackdevcode/dsh-session-persistence-jsonl": "workspace:*",
     "@hackdevcode/dsh-session-projection": "workspace:*",
     "@hackdevcode/dsh-storage": "workspace:*",
@@ -62,6 +67,10 @@
     "@hackdevcode/cordis-plugin-im-markdown": "workspace:~",
     "@hackdevcode/cordis-plugin-im-adapter-lark": "workspace:~",
     "@hackdevcode/cordis-plugin-im-adapter-qq": "workspace:~",
+    "@hackdevcode/dsh-client-ui-im-connector": "workspace:*",
+    "@hackdevcode/dsh-im-connector": "workspace:*",
+    "@hackdevcode/dsh-im-connector-lark": "workspace:*",
+    "@hackdevcode/dsh-im-connector-qq": "workspace:*",
     "@hackdevcode/dsh-im": "workspace:*",
     "@hackdevcode/dsh-im-session-commands": "workspace:*"
   },
@@ -69,5 +78,6 @@
     "bundle": {
       "patch": "./cordis.patch.yml"
     }
-  }
+  },
+  "icon": "./icon.svg"
 }

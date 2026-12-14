@@ -19,7 +19,7 @@ import type {} from '@hackdevcode/dsh-client-ui-sidebar-files/client'
 import type {} from '@hackdevcode/dsh-api-gateway/client'
 import type {} from '@hackdevcode/dsh-api-remotes/client'
 import { selectSessionDirectory } from '@hackdevcode/dsh-api-session-controller/client/directories'
-import type {} from '@hackdevcode/dsh-api-session-controller/remote'
+import type {} from '@hackdevcode/dsh-api-workspace-files/remote'
 import { OPEN_IN_APP_ICON_PREFIX_ROUTE } from '@hackdevcode/dsh-host-open-in-app/shared'
 import { OpenInAppController } from './controller.ts'
 import { registerSessionOpenWith } from './session-open-with.ts'
@@ -29,7 +29,7 @@ import { OpenPathAction, type OpenPathInjected } from './OpenPathAction.tsx'
 import { FileRouteAction } from './FileRouteAction.tsx'
 import { OpenPathEmptyAction } from './OpenPathEmptyAction.tsx'
 import type { OpenTargetReporter } from './OpenTargetButton.tsx'
-import { en, ja, es, fr, de, ru, pt, NS, zh, type OpenInAppKey } from './locales.ts'
+import { en, ja, es, fr, de, ru, pt, NS, type OpenInAppKey } from './locales.ts'
 import { createOpenInAppToastSource, OpenInAppToast } from './open-toast.tsx'
 
 declare module '@hackdevcode/dsh-client-ui-slots/client' {
@@ -46,7 +46,7 @@ export type { OpenPathActionProps, OpenPathInjected } from './OpenPathAction.tsx
 export type { OpenPathEmptyActionProps } from './OpenPathEmptyAction.tsx'
 
 /** Required services: sessions, layout selection, the slot registry, copy, Remote calls, and shortcuts. */
-export const inject = ['contextMenus', 'sidebarRight', 'sidebarRightTabs', 'sessions', 'slots', 'locale', 'remote', 'remote.session', 'remote.workspaceFiles', 'shortcuts', 'layout']
+export const inject = ['contextMenus', 'sidebarRight', 'sidebarRightTabs', 'sessions', 'slots', 'locale', 'remote', 'remote.desktopFiles', 'remote.workspaceFiles', 'shortcuts', 'layout']
 
 /**
  * Client plugin body: register dictionaries, workspace directory controls, and
@@ -58,7 +58,7 @@ export function apply(ctx: ClientContext): void {
   void controller.load()
   const paths = new OpenInAppPathController(ctx.remote)
   ctx.effect(() => () => { paths.dispose() }, 'open-in-app: association refreshes')
-  ctx.effect(() => ctx.locale.register(NS, { zh, en, ja, es, fr, de, ru, pt }), 'open-in-app: dictionaries')
+  ctx.effect(() => ctx.locale.register(NS, { en, ja, es, fr, de, ru, pt }), 'open-in-app: dictionaries')
   const t = ctx.locale.bind(NS)
   // Keep operation feedback visible after its initiating panel closes.
   const announcement = createOpenInAppToastSource()

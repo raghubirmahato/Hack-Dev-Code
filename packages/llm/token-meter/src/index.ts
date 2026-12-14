@@ -17,12 +17,11 @@ import type {
   SessionLogOffset as SessionLogOffsetType,
 } from '@hackdevcode/dsh-session'
 import {
-  canonicalHeader,
-  headerEquals,
   isSurfaceEvent,
   SessionLogOffset,
   SessionSeq,
 } from '@hackdevcode/dsh-session'
+import { canonicalHeader, headerEquals } from '@hackdevcode/dsh-session-store'
 import type { ProjectionHandle } from '@hackdevcode/dsh-session-projection'
 import type {
   ContextPressureProjection,

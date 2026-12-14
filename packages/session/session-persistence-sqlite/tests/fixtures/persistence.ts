@@ -7,7 +7,7 @@ import { onTestFinished } from 'vitest'
 import * as SqlitePersistence from '../../src/index.ts'
 import * as JsonlPersistence from '@hackdevcode/dsh-session-persistence-jsonl'
 import type { JsonlCompression } from '@hackdevcode/dsh-session-persistence-jsonl'
-import SessionStore from '@hackdevcode/dsh-session'
+import SessionStore from '@hackdevcode/dsh-session-store'
 
 /**
  * Allocate private storage and close every mounted provider before removing it.

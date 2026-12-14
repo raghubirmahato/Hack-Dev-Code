@@ -1,7 +1,7 @@
 {
   "name": "@hackdevcode/dsh-sandbox-policy-git",
   "description": "Grants a Session that works in a linked Git worktree write access to its repository's Git directory",
-  "version": "0.2.3-alpha.3",
+  "version": "0.3.0-rc.2",
   "publishConfig": {
     "access": "public"
   },
@@ -50,9 +50,11 @@
     "@hackdevcode/dsh-sandbox-local": "workspace:*",
     "@hackdevcode/dsh-sandbox-policy": "workspace:*",
     "@hackdevcode/dsh-session": "workspace:*",
+    "@hackdevcode/dsh-session-store": "workspace:*",
     "@hackdevcode/dsh-session-projection": "workspace:*",
     "@hackdevcode/dsh-subprocess-local": "workspace:*",
     "@hackdevcode/dsh-system-prompt": "workspace:*",
-    "@hackdevcode/dsh-working-directory": "workspace:*"
+    "@hackdevcode/dsh-working-directory": "workspace:*",
+    "@hackdevcode/dsh-session-data-persisted": "workspace:*"
   }
 }

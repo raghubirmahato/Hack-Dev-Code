@@ -3,6 +3,7 @@
 import { expect, it, onTestFinished } from 'vitest'
 import { Context } from '@hackdevcode/cordis'
 import { ToolCallId } from '@hackdevcode/dsh-llm'
+import PersistedSessionDataService from '@hackdevcode/dsh-session-data-persisted'
 import SessionProjectionRegistry from '@hackdevcode/dsh-session-projection'
 import SystemPrompt from '@hackdevcode/dsh-system-prompt'
 import { executeToolFixture } from '@hackdevcode/dsh-tool-testkit'
@@ -15,6 +16,7 @@ import { startHttpMcpFixture } from './http-fixture.ts'
 it('sends the call that meets an expired session again after reconnecting', async () => {
   const ctx = new Context()
   onTestFinished(() => ctx.fiber.dispose())
+  await ctx.plugin(PersistedSessionDataService)
   await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt)
   await ctx.plugin(ToolRuntime)

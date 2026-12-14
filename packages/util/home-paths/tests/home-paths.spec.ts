@@ -27,13 +27,13 @@ afterEach(() => {
 describe('dsh path helpers', () => {
   it('owns the shared default DSH home directory name', () => {
     expect(DSH_HOME_DIR_NAME).toBe('.dsh')
-    expect(DEFAULT_DSH_HOME_DISPLAY).toBe('~/.dsh')
+    expect(DEFAULT_DSH_HOME_DISPLAY).toBe('~/.hackdevcode')
     expect(defaultDshHome()).toBe(join(homedir(), '.dsh'))
   })
 
   it('expands tilde paths without changing non-tilde paths', () => {
     expect(expandHomePath('~')).toBe(homedir())
-    expect(expandHomePath('~/.dsh')).toBe(join(homedir(), '.dsh'))
+    expect(expandHomePath('~/.hackdevcode')).toBe(join(homedir(), '.dsh'))
     expect(expandHomePath('~\\.dsh')).toBe(join(homedir(), '.dsh'))
     expect(expandHomePath('/tmp/.dsh')).toBe('/tmp/.dsh')
     expect(expandHomePath('~other/.dsh')).toBe('~other/.dsh')
@@ -59,7 +59,7 @@ describe('dsh path helpers', () => {
   })
 
   it('labels a resolved home by whether it is the default root', () => {
-    expect(dshHomeDisplay(resolve(defaultDshHome()))).toBe('~/.dsh')
+    expect(dshHomeDisplay(resolve(defaultDshHome()))).toBe('~/.hackdevcode')
     expect(dshHomeDisplay('/some/other/root')).toBe('$DSH_HOME')
   })
 

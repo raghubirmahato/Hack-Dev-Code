@@ -1,7 +1,7 @@
 {
   "name": "@hackdevcode/dsh-agent-preset-registry",
   "description": "Declarative Agent preset registry and profile-backed editing",
-  "version": "0.2.3-alpha.3",
+  "version": "0.3.0-rc.2",
   "publishConfig": {
     "access": "public"
   },
@@ -82,6 +82,7 @@
     "@hackdevcode/dsh-llm": "workspace:*",
     "@hackdevcode/dsh-scope": "workspace:*",
     "@hackdevcode/dsh-session": "workspace:*",
+    "@hackdevcode/dsh-session-store": "workspace:*",
     "@hackdevcode/dsh-session-projection": "workspace:*",
     "@hackdevcode/dsh-settings": "workspace:*",
     "@hackdevcode/dsh-system-prompt": "workspace:*",
@@ -98,6 +99,8 @@
     "@hackdevcode/dsh-sandbox-policy": "workspace:*",
     "@hackdevcode/dsh-user-approval": "workspace:*",
     "@hackdevcode/dsh-agent-preset": "workspace:*",
-    "@hackdevcode/dsh-working-directory": "workspace:*"
+    "@hackdevcode/dsh-working-directory": "workspace:*",
+    "@hackdevcode/dsh-session-data-persisted": "workspace:*",
+    "@hackdevcode/dsh-agent-loop-testkit": "workspace:*"
   }
 }

@@ -1,7 +1,7 @@
 {
   "name": "@hackdevcode/dsh-compaction-image-offload",
   "description": "Durable image offload for image-capable routes: replace over-budget request images with placeholders and retry",
-  "version": "0.2.3-alpha.3",
+  "version": "0.3.0-rc.2",
   "publishConfig": {
     "access": "public"
   },
@@ -54,6 +54,7 @@
     "@hackdevcode/dsh-llm": "workspace:*",
     "@hackdevcode/dsh-llm-deepseek": "workspace:*",
     "@hackdevcode/dsh-session": "workspace:*",
+    "@hackdevcode/dsh-session-store": "workspace:*",
     "@hackdevcode/dsh-session-projection": "workspace:*",
     "@hackdevcode/dsh-token-meter": "workspace:*"
   },

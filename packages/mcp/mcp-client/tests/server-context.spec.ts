@@ -1,3 +1,4 @@
+import PersistedSessionDataService from '@hackdevcode/dsh-session-data-persisted'
 import SessionProjectionRegistry from '@hackdevcode/dsh-session-projection'
 import { executeToolFixture } from '@hackdevcode/dsh-tool-testkit'
 import * as NativeToolRegistry from '@hackdevcode/dsh-tool-registry-native'
@@ -17,6 +18,7 @@ afterEach(async () => { await Promise.all(roots.splice(0).map(ctx => ctx.fiber.d
 async function setup() {
   const ctx = new Context()
   roots.push(ctx)
+  await ctx.plugin(PersistedSessionDataService)
   await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt)
   await ctx.plugin(ToolRuntime)

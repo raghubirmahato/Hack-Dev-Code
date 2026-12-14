@@ -7,14 +7,14 @@ import { Context } from '@hackdevcode/cordis'
 import { assembleContextFor } from '@hackdevcode/dsh-agent'
 import { brandString } from '@hackdevcode/dsh-brand'
 import type { ToolCallId } from '@hackdevcode/dsh-llm/types'
-import { Session, type SessionId } from '@hackdevcode/dsh-session'
+import { type SessionId } from '@hackdevcode/dsh-session'
 import type { SessionEvent } from '@hackdevcode/dsh-session'
 import Loader from '@hackdevcode/cordis-plugin-loader'
 import Include from '@hackdevcode/cordis-plugin-include'
 import AgentPresets from '@hackdevcode/dsh-agent-preset-registry'
 import { liveConfig } from '../../../settings/settings/tests/live-config.ts'
 import AgentLoop from '@hackdevcode/dsh-agent-loop'
-import { mountAgentLoopTestDependencies } from '@hackdevcode/dsh-agent-loop-testkit'
+import { createDetachedSession, mountAgentLoopTestDependencies } from '@hackdevcode/dsh-agent-loop-testkit'
 import SubagentRuntime from '@hackdevcode/dsh-subagent'
 import * as SubagentSpawn from '@hackdevcode/dsh-subagent-spawn-in-process'
 import * as tool from '../src/index.ts'
@@ -45,7 +45,7 @@ async function boot(withPreset = true): Promise<Context> {
 
   await mountAgentLoopTestDependencies(ctx)
   selectionConfigs.set(ctx, await liveConfig(ctx, SubagentModelSelectionConfig))
-  await ctx.plugin(AgentLoop, { agents: [] })
+  await ctx.plugin(AgentLoop, {})
   await mountWorkingDirectoryFixture(ctx)
   subagentConfigs.set(ctx, await liveConfig(ctx, SubagentRuntime))
   await ctx.plugin(SubagentSpawn, { providerName: 'spawn' })
@@ -177,7 +177,7 @@ describe('SubagentModelSelectionConfig', () => {
 
   it('ignores a policy recorded in a resumed Session', async () => {
     const ctx = await boot()
-    const seed = Session.create(brandString<SessionId>('legacy-seed'))
+    const seed = await createDetachedSession(ctx, { id: brandString<SessionId>('legacy-seed') })
     seed.append('subagent/model-selection-policy', { allowedModels: ALLOWED_MODELS })
     const resumed = await createAgent(ctx, 'legacy-resumed', { seed: seed.snapshotEvents() })
     const result = await delegate(ctx, resumed, 'legacy-route')

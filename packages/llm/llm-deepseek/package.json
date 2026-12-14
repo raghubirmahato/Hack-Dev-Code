@@ -1,7 +1,7 @@
 {
   "name": "@hackdevcode/dsh-llm-deepseek",
   "description": "DeepSeek Messages adapter",
-  "version": "0.2.3-alpha.3",
+  "version": "0.3.0-rc.2",
   "publishConfig": {
     "access": "public"
   },
@@ -68,6 +68,7 @@
     "@hackdevcode/dsh-llm": "workspace:*",
     "@hackdevcode/dsh-plugin-package-inventory-deepseek": "workspace:*",
     "@hackdevcode/dsh-session": "workspace:*",
+    "@hackdevcode/dsh-session-store": "workspace:*",
     "@hackdevcode/dsh-session-log-deepseek": "workspace:*",
     "@hackdevcode/dsh-timeout": "workspace:*",
     "@hackdevcode/dsh-http-proxy": "workspace:*",
@@ -83,7 +84,9 @@
     "@hackdevcode/dsh-settings": "workspace:*",
     "@hackdevcode/dsh-deepseek-account": "workspace:*",
     "@types/semver": "^7.8.0",
-    "@hackdevcode/dsh-deepseek-auth": "workspace:*"
+    "@hackdevcode/dsh-deepseek-auth": "workspace:*",
+    "@hackdevcode/dsh-session-data-persisted": "workspace:*",
+    "@hackdevcode/dsh-agent-loop-testkit": "workspace:*"
   },
   "peerDependenciesMeta": {
     "@hackdevcode/cordis-plugin-loader": {

@@ -3,7 +3,7 @@ import { Context } from '@hackdevcode/cordis'
 import TypertRegistry from '@hackdevcode/dsh-typert-registry'
 import { expect, it, onTestFinished } from 'vitest'
 import type { Agent } from '@hackdevcode/dsh-agent'
-import { mountAgentLoopTestDependencies, mountAgentLoopTestHarness } from '@hackdevcode/dsh-agent-loop-testkit'
+import { createLiveSession, mountAgentLoopTestDependencies, mountAgentLoopTestHarness } from '@hackdevcode/dsh-agent-loop-testkit'
 import { brandString } from '@hackdevcode/dsh-brand'
 import type { ToolCallId } from '@hackdevcode/dsh-llm'
 import type { SessionId, SessionEvent } from '@hackdevcode/dsh-session'
@@ -128,7 +128,7 @@ it('releases values on Session unload and never restores them for a same-id inst
   await owner.dispose()
   expect(ctx.sessions.get(agent.id)).toBeUndefined()
   expect((await removed).value).toEqual({ available: false })
-  ctx.sessions.create(agent.id)
+  await createLiveSession(ctx, { id: agent.id })
   expect((await watch(event.seq).next()).value).toEqual({ available: false })
 })
 
@@ -245,7 +245,7 @@ it('discards pending PTC values if the Session unloads before its result is comm
   const unloaded = observer.next()
   await owner.dispose()
   expect((await unloaded).value).toEqual({ available: false })
-  const resumed = ctx.sessions.create(agent.id)
+  const resumed = await createLiveSession(ctx, { id: agent.id })
   const committed = resumed.append('tool/ptc-dispatch', {
     rootCallId: brandString<ToolCallId>('unloaded'), parentCallId: brandString<ToolCallId>('unloaded'), subCallId: callId,
     name: 'value', arguments: {}, content: [{ type: 'text', text: 'rendered' }], isError: false,

@@ -1,41 +1,6 @@
-/** The WeCom text the Plugins page shows; the browser resolves it in its active language. */
-
-/** Chinese dictionary and key source. */
-export const zh = {
-  'section.title': '企业微信授权',
-  'status.checking': '正在检查授权',
-  'status.disconnected': '未授权',
-  'status.unavailable': '暂时无法读取授权状态',
-  'status.connected': '已授权',
-  'step.downloading': '正在下载企业微信技能',
-  'step.authorizing': '等待扫码授权',
-  'step.connecting': '正在确认授权',
-  'detail.disconnected': '用企业微信扫码绑定一个智能机器人。授权后，可以在对话中通过这个机器人使用企业微信的文档、日程、会议、待办和消息等功能。',
-  'detail.unavailable': '没能读取 wecom-cli 的授权状态，可以稍后重试。',
-  'detail.missing': '没能下载企业微信技能，请确认这台电脑能访问 GitHub，然后重试。',
-  'detail.connected': '可以在对话中直接请 Agent 使用企业微信。',
-  'detail.authorizing': '在打开的页面中用企业微信扫码并确认，完成后回到这里查看结果。页面没有打开时，点击“打开扫码页面”。',
-  hint: '授权与这台电脑终端里的 wecom-cli 共用；关闭插件不会解除授权。',
-  failed: '操作未完成，请重试',
-  'action.connect': '连接企业微信',
-  'action.rebind': '更换机器人',
-  'rebind.title': '更换机器人？',
-  'rebind.body': '将重新扫码绑定一个智能机器人，替换这台电脑上 wecom-cli 当前绑定的机器人，终端里的 wecom-cli 也一起更换。',
-  'bot.bound': '已绑定机器人：{id}',
-  'action.open': '打开扫码页面',
-  'action.cancel': '取消',
-  'action.retry': '重试',
-  'badge.connected': '已授权',
-  'badge.disconnected': '未授权',
-  'badge.connecting': '授权中',
-  'badge.unavailable': '待确认',
-  'activation.title': '连接企业微信',
-  'activation.body': '企业微信插件已开启。扫码授权后，就可以在对话中使用它。',
-  'notice.connected': '企业微信已授权',
-}
 
 /** Every key of the WeCom text. */
-export type WecomTextKey = keyof typeof zh
+export type WecomTextKey = keyof typeof en
 
 /** English dictionary. */
 export const en: Record<WecomTextKey, string> = {

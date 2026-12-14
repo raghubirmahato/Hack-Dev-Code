@@ -1,7 +1,7 @@
 /** Immutable system-only interpretation of the loaded Session surface. */
 import { extractTextContent } from '@hackdevcode/dsh-llm/message'
 import type { SessionEvent } from '@hackdevcode/dsh-session/types'
-import { isSurfaceEvent } from '@hackdevcode/dsh-session/surface'
+import { isSurfaceEvent } from '@hackdevcode/dsh-session/types'
 import type {
   EffectiveSystemSection, SystemMessageSections, SystemPromptNode, SystemSectionChange,
 } from './request-inspection.ts'

@@ -42,8 +42,9 @@ import { formatFileMention } from '@hackdevcode/dsh-file-reference/grammar'
 import type { FileReferenceCandidate } from '@hackdevcode/dsh-file-reference/types'
 import type { SessionReferenceMentionCandidate } from '@hackdevcode/dsh-session-reference/types'
 import { abbreviateHomePath, fileAddressFor, resolveWorkspacePath } from '@hackdevcode/dsh-util-workspace-path'
-import { en, ja, es, fr, de, ru, pt, NS, zh, type ReferenceKey } from './locales.ts'
+import { en, ja, es, fr, de, ru, pt, NS, type ReferenceKey } from './locales.ts'
 import { registerReferenceMenu } from './context-menu.ts'
+import { registerSessionDrop } from './session-drop.ts'
 
 declare module '@hackdevcode/dsh-api-session-controller/client' {
   interface SessionReferenceSourceMap {
@@ -63,9 +64,10 @@ export const inject = [
  * @param ctx - client root context.
  */
 export function apply(ctx: ClientContext): void {
-  ctx.effect(() => ctx.locale.register(NS, { zh, en, ja, es, fr, de, ru, pt }), 'ui-reference: dictionaries')
+  ctx.effect(() => ctx.locale.register(NS, { en, ja, es, fr, de, ru, pt }), 'ui-reference: dictionaries')
   const t = ctx.locale.bind(NS)
   ctx.inject(['contextMenus', 'conversation'], (menuCtx) => { registerReferenceMenu(menuCtx, t) })
+  ctx.inject(['conversation'], (dropCtx) => { registerSessionDrop(dropCtx, t) })
   const sessions = ctx.get('sessions') as ISessions
   const presence = createPathPresence((sessionId, path, signal) => ctx.remote.workspaceFiles.stat(sessionId, path, signal))
   ctx.effect(() => () => { presence.dispose() }, 'ui-reference: mention path stats')

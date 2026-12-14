@@ -3,7 +3,7 @@
  * Session created itself, and the existing checkouts it entered.
  */
 
-import { pluginRecordOf } from '@hackdevcode/dsh-session'
+import { pluginRecordOf } from '@hackdevcode/dsh-session-store'
 import type { SessionEvent } from '@hackdevcode/dsh-session'
 import type { ProjectionDefinition } from '@hackdevcode/dsh-session-projection'
 import { z } from 'zod'

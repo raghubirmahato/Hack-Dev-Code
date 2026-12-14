@@ -1,7 +1,7 @@
 {
   "name": "@hackdevcode/dsh-agent-instructions",
   "description": "Workspace context loader for AGENTS.md/CLAUDE.md instruction files",
-  "version": "0.2.3-alpha.3",
+  "version": "0.3.0-rc.2",
   "publishConfig": {
     "access": "public"
   },
@@ -43,7 +43,8 @@
   },
   "dependencies": {
     "@hackdevcode/dsh-util-values": "workspace:*",
-    "@hackdevcode/schemastery": "workspace:~"
+    "@hackdevcode/schemastery": "workspace:~",
+    "zod": "4.6.6"
   },
   "devDependencies": {
     "@hackdevcode/dsh-brand": "workspace:*",
@@ -52,20 +53,24 @@
     "@hackdevcode/dsh-agent": "workspace:*",
     "@hackdevcode/dsh-agent-loop": "workspace:*",
     "@hackdevcode/dsh-agent-loop-testkit": "workspace:*",
+    "@hackdevcode/dsh-exec-host": "workspace:*",
     "@hackdevcode/dsh-fs": "workspace:*",
-    "@hackdevcode/dsh-fs-local": "workspace:*",
     "@hackdevcode/dsh-home-paths": "workspace:*",
     "@hackdevcode/dsh-llm": "workspace:*",
     "@hackdevcode/dsh-llm-deepseek": "workspace:*",
     "@hackdevcode/dsh-llm-deepseek-api-key": "workspace:*",
     "@hackdevcode/dsh-session": "workspace:*",
+    "@hackdevcode/dsh-session-store": "workspace:*",
     "@hackdevcode/dsh-session-projection": "workspace:*",
     "@hackdevcode/dsh-system-prompt": "workspace:*",
     "@hackdevcode/dsh-tool-registry-native": "workspace:*",
     "@hackdevcode/dsh-tool-fs": "workspace:*",
+    "@hackdevcode/dsh-tool-exec-host": "workspace:*",
     "@hackdevcode/dsh-tool-testkit": "workspace:*",
     "@hackdevcode/dsh-tools": "workspace:*",
     "@hackdevcode/dsh-working-directory": "workspace:*",
-    "@hackdevcode/dsh-deepseek-auth": "workspace:*"
+    "@hackdevcode/dsh-deepseek-auth": "workspace:*",
+    "@hackdevcode/dsh-session-data-persisted": "workspace:*",
+    "@hackdevcode/dsh-fs-local": "workspace:*"
   }
 }

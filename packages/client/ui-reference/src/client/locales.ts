@@ -4,36 +4,8 @@ import type {} from '@hackdevcode/dsh-client-ui-slots/client'
 
 /** Dictionary namespace owned by this plugin. */
 export const NS = 'reference'
-
-/**
- * Simplified Chinese dictionary (the key-set source of truth).
- *
- * The `time.*` bucket words are this namespace's own copy of the session-row
- * vocabulary: locale-owned copy keeps the words per plugin, while the
- * bucketing they name is the one shared {@link relativeTime} in ui-primitives.
- */
-export const zh = {
-  'menu.addToChat': '添加到对话',
-  'menu.addToChatFailed': '无法添加文件，请返回对话后重试',
-  'section.files': '文件与文件夹',
-  'section.subagents': '子智能体',
-  'section.sessions': '对话',
-  'candidate.noCwd': '（无工作目录）',
-  'crumb.root': '工作区',
-  'fileOpen.title': '无法打开文件',
-  'fileOpen.failed': '无法打开“{path}”，请重试或关闭此提示',
-  'fileOpen.close': '关闭',
-  'fileOpen.retry': '重试',
-  'time.now': '刚刚',
-  'time.minutes': '{n}分钟',
-  'time.hours': '{n}小时',
-  'time.days': '{n}天',
-  'time.months': '{n}个月',
-  'time.years': '{n}年',
-} satisfies Record<string, string>
-
 /** The reference namespace key union. */
-export type ReferenceKey = keyof typeof zh
+export type ReferenceKey = keyof typeof en
 
 declare module '@hackdevcode/dsh-client-ui-slots/client' {
   interface LocaleNamespaceMap {
@@ -46,6 +18,8 @@ declare module '@hackdevcode/dsh-client-ui-slots/client' {
 export const en = {
   'menu.addToChat': 'Add to chat',
   'menu.addToChatFailed': 'Couldn’t add file. Return to the chat and try again.',
+  'drop.reference': 'Reference this session',
+  'drop.referenceFailed': 'Couldn’t reference this session. Try again.',
   'section.files': 'Files & folders',
   'section.subagents': 'Subagents',
   'section.sessions': 'Sessions',
@@ -67,6 +41,8 @@ export const en = {
 export const ja = {
   'menu.addToChat': 'チャットに追加',
   'menu.addToChatFailed': 'ファイルを追加できませんでした。チャットに戻って再試行してください。',
+  'drop.reference': 'このセッションを参照',
+  'drop.referenceFailed': 'このセッションを参照できませんでした。再試行してください。',
   'section.files': 'ファイルとフォルダ',
   'section.subagents': 'サブエージェント',
   'section.sessions': 'セッション',
@@ -88,6 +64,8 @@ export const ja = {
 export const es = {
   'menu.addToChat': 'Añadir al chat',
   'menu.addToChatFailed': 'No se pudo añadir el archivo. Vuelve al chat e inténtalo de nuevo.',
+  'drop.reference': 'Referenciar esta sesión',
+  'drop.referenceFailed': 'No se pudo referenciar esta sesión. Inténtalo de nuevo.',
   'section.files': 'Archivos y carpetas',
   'section.subagents': 'Subagentes',
   'section.sessions': 'Sesiones',
@@ -109,6 +87,8 @@ export const es = {
 export const fr = {
   'menu.addToChat': 'Ajouter au chat',
   'menu.addToChatFailed': 'Impossible d’ajouter le fichier. Revenez au chat et réessayez.',
+  'drop.reference': 'Référencer cette séance',
+  'drop.referenceFailed': 'Impossible de référencer cette séance. Réessayez.',
   'section.files': 'Fichiers et dossiers',
   'section.subagents': 'Sous-agents',
   'section.sessions': 'Séances',
@@ -130,6 +110,8 @@ export const fr = {
 export const de = {
   'menu.addToChat': 'Zum Chat hinzufügen',
   'menu.addToChatFailed': 'Datei konnte nicht hinzugefügt werden. Kehren Sie zum Chat zurück und versuchen Sie es erneut.',
+  'drop.reference': 'Diese Sitzung referenzieren',
+  'drop.referenceFailed': 'Diese Sitzung konnte nicht referenziert werden. Versuchen Sie es erneut.',
   'section.files': 'Dateien und Ordner',
   'section.subagents': 'Subagenten',
   'section.sessions': 'Sitzungen',
@@ -151,6 +133,8 @@ export const de = {
 export const ru = {
   'menu.addToChat': 'Добавить в чат',
   'menu.addToChatFailed': 'Не удалось добавить файл. Вернитесь в чат и повторите попытку.',
+  'drop.reference': 'Сослаться на эту сессию',
+  'drop.referenceFailed': 'Не удалось сослаться на эту сессию. Повторите попытку.',
   'section.files': 'Файлы и папки',
   'section.subagents': 'Субагенты',
   'section.sessions': 'Сессии',
@@ -172,6 +156,8 @@ export const ru = {
 export const pt = {
   'menu.addToChat': 'Adicionar ao chat',
   'menu.addToChatFailed': 'Não foi possível adicionar o arquivo. Volte ao chat e tente novamente.',
+  'drop.reference': 'Referenciar esta sessão',
+  'drop.referenceFailed': 'Não foi possível referenciar esta sessão. Tente novamente.',
   'section.files': 'Arquivos e pastas',
   'section.subagents': 'Subagentes',
   'section.sessions': 'Sessões',

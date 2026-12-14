@@ -1,7 +1,7 @@
 {
   "name": "@hackdevcode/dsh-desktop-host",
   "description": "Private Node-mode host process for the Electron desktop application",
-  "version": "0.2.3-alpha.3",
+  "version": "0.3.0-rc.2",
   "private": true,
   "license": "MIT",
   "type": "module",
@@ -14,7 +14,8 @@
   },
   "files": [
     "lib/index.js",
-    "lib/cli.js"
+    "lib/cli.js",
+    "cordis.patch.yml"
   ],
   "dependencies": {
     "koffi": "3.1.1",
@@ -30,7 +31,8 @@
     "@hackdevcode/dsh-deepseek-account": "workspace:*",
     "@hackdevcode/dsh-workspace": "workspace:*",
     "@hackdevcode/dsh-plugin-manager": "workspace:*",
-    "@hackdevcode/dsh-shared-texture": "workspace:*"
+    "@hackdevcode/dsh-shared-texture": "workspace:*",
+    "@hackdevcode/dsh-remote-config": "workspace:*"
   },
   "devDependencies": {
     "ws": "^8.21.3",
@@ -41,11 +43,18 @@
     "@hackdevcode/dsh-fs": "workspace:*",
     "@hackdevcode/dsh-fs-local": "workspace:*",
     "@hackdevcode/dsh-session": "workspace:*",
+    "@hackdevcode/dsh-session-store": "workspace:*",
     "@hackdevcode/dsh-session-persistence": "workspace:*",
     "@hackdevcode/dsh-sandbox-policy": "workspace:*",
     "@hackdevcode/dsh-util-workspace-path": "workspace:*",
     "@hackdevcode/dsh-brand": "workspace:*",
     "@hackdevcode/dsh-tool-registry-native": "workspace:*",
-    "@hackdevcode/dsh-api-workspace-files": "workspace:*"
+    "@hackdevcode/dsh-api-workspace-files": "workspace:*",
+    "@hackdevcode/dsh-agent-loop-testkit": "workspace:*"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
   }
 }

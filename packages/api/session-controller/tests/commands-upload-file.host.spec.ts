@@ -1,8 +1,9 @@
 import { AgentModel, modelSelectionProjectionDefinition } from '@hackdevcode/dsh-agent'
+import PersistedSessionDataService from '@hackdevcode/dsh-session-data-persisted'
 import SessionProjectionRegistry from '@hackdevcode/dsh-session-projection'
 import { Context, FiberState } from '@hackdevcode/cordis'
 import AgentRegistry from '@hackdevcode/dsh-agent'
-import { createInboxStub } from '@hackdevcode/dsh-agent-loop-testkit'
+import { MemorySessionDataService, createInboxStub, createLiveSession, createUnpublishedSession, registerTestAgent } from '@hackdevcode/dsh-agent-loop-testkit'
 import type { Agent, InboxTarget } from '@hackdevcode/dsh-agent'
 import AttachmentStore from '@hackdevcode/dsh-attachment'
 import type { AttachmentId } from '@hackdevcode/dsh-attachment/types'
@@ -13,7 +14,8 @@ import type {
 } from '@hackdevcode/dsh-attachment'
 import { createUserMessage } from '@hackdevcode/dsh-llm'
 import type { MessageSource, UserMessage } from '@hackdevcode/dsh-llm'
-import SessionStore, { Session, type SessionId, SessionLogOffset, type SessionEvent } from '@hackdevcode/dsh-session'
+import { type SessionId, SessionLogOffset, type SessionEvent } from '@hackdevcode/dsh-session'
+import SessionStore from '@hackdevcode/dsh-session-store'
 import CommandRuntime from '@hackdevcode/dsh-commands'
 import { createScope } from '@hackdevcode/dsh-scope'
 import FileUploads from '@hackdevcode/dsh-client-file-upload'
@@ -65,10 +67,12 @@ async function uploadHarness(
   const ctx = new Context()
   onTestFinished(() => ctx.fiber.dispose())
   await ctx.plugin(SessionStore)
+  await ctx.plugin(PersistedSessionDataService)
   await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(AgentRegistry)
   await ctx.plugin(CommandRuntime)
-  const session = ctx.sessions.create(SESSION, {
+  const session = await createLiveSession(ctx, {
+    id: SESSION,
     ...(seed === undefined ? {} : { seed, inheritedEventCount: SessionLogOffset(seed.length) }),
     meta: { cwd: '/workspace', ...(origin === undefined ? {} : { origin }), ...(seed === undefined ? {} : { isSeeded: true }) },
   })
@@ -98,7 +102,7 @@ async function uploadHarness(
     cancel: vi.fn(),
   } satisfies Agent
   agent.ctx = createScope(ctx, agent).ctx
-  const disposeAgent = await ctx.agents.register(agent)
+  const disposeAgent = await registerTestAgent(ctx, agent)
   const saveFile = vi.fn((input: SaveFileAttachment): Promise<FileAttachmentRef> => Promise.resolve({
     attachmentId: brandString<AttachmentId>(`sha256:${'cd'.repeat(32)}`),
     name: input.name ?? 'file',
@@ -419,7 +423,7 @@ describe('Session file uploads', () => {
     const { ctx, uploads, agent, disposeAgent } = await uploadHarness()
     await disposeAgent()
     const resolveAgent = vi.fn(async () => {
-      await ctx.agents.register(agent)
+      await registerTestAgent(ctx, agent)
       return agent
     })
     const resolverOwner = {
@@ -561,7 +565,10 @@ describe('Session file uploads', () => {
   })
 
   it('does not reuse inherited acceptance when a copied message is reinserted in the child', async () => {
-    const ancestor = Session.create(brandString<SessionId>('ancestor'))
+    const ctx = new Context()
+    onTestFinished(() => ctx.fiber.dispose())
+    await ctx.plugin(MemorySessionDataService)
+    const ancestor = await createUnpublishedSession(ctx, { id: brandString<SessionId>('ancestor') })
     const message = createUserMessage({ content: [{ type: 'text', text: 'parent input' }], source: USER_SOURCE })
     ancestor.append('agent/inbox/spliced', { target: 'next-turn', start: 0, inserted: [message] })
     ancestor.append('agent/inbox/spliced', { target: 'next-turn', start: 0, removedCount: 1, inserted: [] })

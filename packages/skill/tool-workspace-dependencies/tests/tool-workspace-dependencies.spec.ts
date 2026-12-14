@@ -11,6 +11,7 @@ import Loader from '@hackdevcode/cordis-plugin-loader'
 import Include from '@hackdevcode/cordis-plugin-include'
 import z from '@hackdevcode/schemastery'
 import AgentRegistry from '@hackdevcode/dsh-agent'
+import PersistedSessionDataService from '@hackdevcode/dsh-session-data-persisted'
 import SessionProjectionRegistry from '@hackdevcode/dsh-session-projection'
 import SystemPrompt from '@hackdevcode/dsh-system-prompt'
 import ToolRuntime from '@hackdevcode/dsh-tools'
@@ -239,6 +240,7 @@ it('propagates unreadable metadata and payload entries unchanged instead of blam
 it('reports preparation failures with structured tool errors', async () => {
   const ctx = new Context()
   try {
+    await ctx.plugin(PersistedSessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
     await ctx.plugin(ToolRuntime)
@@ -307,6 +309,7 @@ it('loads the real tool through Cordis, exposes payload paths in place, and unre
   const ctx = new Context()
   try {
     ctx.baseUrl = pathToFileURL(directory).href + '/'
+    await ctx.plugin(PersistedSessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(Loader)
     ctx.loader.builtins.include = Include
@@ -365,6 +368,7 @@ it('rejects a payload whose Node.js or pnpm version is malformed', async () => {
 async function tool(config: workspaceDependencies.Config) {
   const ctx = new Context()
   try {
+    await ctx.plugin(PersistedSessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(AgentRegistry)
     await ctx.plugin(SystemPrompt)

@@ -1,7 +1,7 @@
 {
   "name": "@hackdevcode/dsh-acp",
   "description": "Automation-only Agent Client Protocol server for driving Hack Dev Code agents over JSON-RPC stdio",
-  "version": "0.2.3-alpha.3",
+  "version": "0.3.0-rc.2",
   "publishConfig": {
     "access": "public"
   },
@@ -64,6 +64,7 @@
     "@hackdevcode/dsh-llm": "workspace:*",
     "@hackdevcode/dsh-mcp-client": "workspace:*",
     "@hackdevcode/dsh-session": "workspace:*",
+    "@hackdevcode/dsh-session-store": "workspace:*",
     "@hackdevcode/dsh-session-persistence": "workspace:*",
     "@hackdevcode/dsh-session-persistence-jsonl": "workspace:*",
     "@hackdevcode/dsh-session-projection": "workspace:*",
@@ -71,6 +72,7 @@
     "@hackdevcode/dsh-token-meter": "workspace:*",
     "@hackdevcode/dsh-tool-testkit": "workspace:*",
     "@hackdevcode/dsh-tools": "workspace:*",
-    "@hackdevcode/dsh-user-approval": "workspace:*"
+    "@hackdevcode/dsh-user-approval": "workspace:*",
+    "@hackdevcode/dsh-session-data-persisted": "workspace:*"
   }
 }

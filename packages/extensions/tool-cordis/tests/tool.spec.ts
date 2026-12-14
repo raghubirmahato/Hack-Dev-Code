@@ -2,6 +2,7 @@
 import { Context } from '@hackdevcode/cordis'
 import type { Agent } from '@hackdevcode/dsh-agent'
 import { CordisInspectRegistryService } from '@hackdevcode/dsh-cordis-host-runner'
+import PersistedSessionDataService from '@hackdevcode/dsh-session-data-persisted'
 import SessionProjectionRegistry from '@hackdevcode/dsh-session-projection'
 import SystemPrompt from '@hackdevcode/dsh-system-prompt'
 import ToolRegistry, { type ToolRunContext } from '@hackdevcode/dsh-tools'
@@ -12,6 +13,7 @@ import * as ToolCordis from '../src/index.ts'
 async function fixture() {
   const ctx = new Context()
   onTestFinished(async () => { await ctx.fiber.dispose() })
+  await ctx.plugin(PersistedSessionDataService)
   await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt)
   await ctx.plugin(ToolRegistry)
@@ -58,6 +60,7 @@ it('declares discovery and valid queries parallel-safe', async () => {
     expect(tool.isConcurrencySafe?.({ query: { platform, provider: 'Service', method: 'listService' } })).toBe(true)
   }
   expect(tool.isConcurrencySafe?.({ query: {} })).toBe(false)
+  expect(tool.host).toBe('independent')
 })
 
 it.each([null, {}, { platform: 'host', provider: 'Service' }, { platform: 'other', provider: 'Service', method: 'listService' }])(

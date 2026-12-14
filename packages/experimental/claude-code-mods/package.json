@@ -1,7 +1,7 @@
 {
   "name": "@hackdevcode/dsh-experimental-claude-code-mods",
   "description": "Experimental bridge: load Claude Code mods (hooks modules) and run their hook chains on Hack Dev Code extension points",
-  "version": "0.2.3-alpha.3",
+  "version": "0.3.0-rc.2",
   "publishConfig": {
     "access": "public"
   },
@@ -92,6 +92,7 @@
     "@hackdevcode/dsh-llm": "workspace:*",
     "@hackdevcode/dsh-scope": "workspace:*",
     "@hackdevcode/dsh-session": "workspace:*",
+    "@hackdevcode/dsh-session-store": "workspace:*",
     "@hackdevcode/dsh-session-projection": "workspace:*",
     "@hackdevcode/dsh-storage": "workspace:*",
     "@hackdevcode/dsh-storage-domain": "workspace:*",
@@ -106,7 +107,9 @@
     "@hackdevcode/dsh-typert-protocol": "workspace:*",
     "@hackdevcode/dsh-user-questions": "workspace:*",
     "@hackdevcode/dsh-working-directory": "workspace:*",
+    "@hackdevcode/dsh-working-directory-context": "workspace:*",
     "@hackdevcode/dsh-session-persistence-jsonl": "workspace:*",
-    "@hackdevcode/dsh-error": "workspace:*"
+    "@hackdevcode/dsh-error": "workspace:*",
+    "@hackdevcode/dsh-session-data-persisted": "workspace:*"
   }
 }

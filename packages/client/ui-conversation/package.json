@@ -1,7 +1,7 @@
 {
   "name": "@hackdevcode/dsh-client-ui-conversation",
   "description": "Target-neutral Conversation assembly, shell, composer, queue, and view navigation",
-  "version": "0.2.3-alpha.3",
+  "version": "0.3.0-rc.2",
   "publishConfig": {
     "access": "public"
   },
@@ -79,6 +79,7 @@
     "@hackdevcode/dsh-llm-retry": "workspace:*",
     "@hackdevcode/dsh-plan-mode": "workspace:*",
     "@hackdevcode/dsh-session": "workspace:*",
+    "@hackdevcode/dsh-session-store": "workspace:*",
     "@hackdevcode/dsh-util-values": "workspace:*",
     "@hackdevcode/dsh-token-meter": "workspace:*",
     "@hackdevcode/dsh-tool-todo": "workspace:*",
@@ -105,7 +106,8 @@
     "zod": "4.6.6",
     "@hackdevcode/dsh-client-ui-context-menu": "workspace:*",
     "@hackdevcode/dsh-client-config": "workspace:*",
-    "@hackdevcode/dsh-client-ui-responsive": "workspace:*"
+    "@hackdevcode/dsh-client-ui-responsive": "workspace:*",
+    "@hackdevcode/dsh-session-data-persisted": "workspace:*"
   },
   "files": [
     "locale/*.json",

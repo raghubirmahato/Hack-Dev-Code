@@ -1,7 +1,7 @@
 import { z } from 'zod'
 import type { ProjectionDefinition } from '@hackdevcode/dsh-session-projection'
 import type { Context } from '@hackdevcode/cordis'
-import { pluginRecordOf } from '@hackdevcode/dsh-session'
+import { pluginRecordOf } from '@hackdevcode/dsh-session-store'
 import type { Session } from '@hackdevcode/dsh-session'
 import {
   activitySchema,

@@ -1,0 +1,4 @@
+- insert:
+    - id: remote-config
+      name: '@hackdevcode/dsh-remote-config'
+      disabled: false

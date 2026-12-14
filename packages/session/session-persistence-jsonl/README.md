@@ -34,7 +34,7 @@ Choose this backend when consumers benefit from one artifact per session — nav
 ### Minimal configuration
 
 ```yaml
-- name: '@hackdevcode/dsh-session'
+- name: '@hackdevcode/dsh-session-store'
 - name: '@hackdevcode/dsh-session-persistence-jsonl'
   config:
     root: /absolute/path/to/session-logs
@@ -52,7 +52,7 @@ JSONL fork creation copies the supplied child history into the child's file befo
 
 Live-event write batching is not configuration: the batching window is the seam's internal scheduling policy inside each write handle.
 
-The generated [configuration catalog](../../../docs/config-catalog.md#deepseek-aidsh-session-persistence-jsonl) is the exhaustive source for every accepted field and its JSDoc.
+The generated [configuration catalog](../../../docs/config-catalog.md#hackdevcodedsh-session-persistence-jsonl) is the exhaustive source for every accepted field and its JSDoc.
 
 ### On-disk layout
 

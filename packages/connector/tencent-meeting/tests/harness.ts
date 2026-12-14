@@ -19,6 +19,7 @@ import type {
   SubprocessSpawnSpec,
   SubprocessTerminalEnvironment,
 } from '@hackdevcode/dsh-subprocess'
+import PersistedSessionDataService from '@hackdevcode/dsh-session-data-persisted'
 import SessionProjectionRegistry from '@hackdevcode/dsh-session-projection'
 import SystemPrompt from '@hackdevcode/dsh-system-prompt'
 import UpstreamSkills, { type Config as UpstreamSkillsConfig } from '@hackdevcode/dsh-upstream-skills'
@@ -148,6 +149,7 @@ export async function createHost(skills: Partial<UpstreamSkillsConfig> = {}): Pr
   const ctx = new Context()
   await ctx.plugin(SkillRegistry)
   await ctx.plugin(ScriptedSubprocess)
+  await ctx.plugin(PersistedSessionDataService)
   await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt)
   const host: TencentMeetingHost = {

@@ -6,7 +6,7 @@
  * the closing prose.
  */
 import { isAbsoluteWorkspacePath } from '@hackdevcode/dsh-util-workspace-path'
-import { isAppendSurfaceEvent } from '@hackdevcode/dsh-session/surface'
+import { isAppendSurfaceEvent } from '@hackdevcode/dsh-session/types'
 import type { TurnTailOwnerProps } from '@hackdevcode/dsh-client-ui-chat/client'
 import type { ConversationNodeDefinition } from '@hackdevcode/dsh-client-ui-conversation/client'
 import type { MarkdownFileMentions } from '@hackdevcode/dsh-client-ui-primitives/client'

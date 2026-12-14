@@ -1,7 +1,7 @@
 {
   "name": "@hackdevcode/dsh-session-persistence",
   "description": "Abstract durable session persistence seam (ctx.sessionPersistence) for the Hack Dev Code",
-  "version": "0.2.3-alpha.3",
+  "version": "0.3.0-rc.2",
   "publishConfig": {
     "access": "public"
   },
@@ -39,7 +39,9 @@
     "@hackdevcode/dsh-brand": "workspace:*",
     "@hackdevcode/dsh-scope": "workspace:*",
     "@hackdevcode/dsh-session": "workspace:*",
-    "@hackdevcode/dsh-timeout": "workspace:*"
+    "@hackdevcode/dsh-session-store": "workspace:*",
+    "@hackdevcode/dsh-timeout": "workspace:*",
+    "@hackdevcode/dsh-agent-loop-testkit": "workspace:*"
   },
   "dependencies": {
     "@hackdevcode/dsh-util-values": "workspace:*"

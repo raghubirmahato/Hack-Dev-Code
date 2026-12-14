@@ -1,7 +1,7 @@
 {
   "name": "@hackdevcode/dsh-file-reference-local",
   "description": "Local-filesystem ctx.fileReferences provider with bounded fuzzy indexes",
-  "version": "0.2.3-alpha.3",
+  "version": "0.3.0-rc.2",
   "publishConfig": {
     "access": "public"
   },
@@ -52,6 +52,9 @@
     "@hackdevcode/cordis": "workspace:~",
     "@hackdevcode/dsh-working-directory": "workspace:*",
     "@hackdevcode/dsh-fs-local": "workspace:*",
-    "@hackdevcode/dsh-session-projection": "workspace:*"
+    "@hackdevcode/dsh-session-projection": "workspace:*",
+    "@hackdevcode/dsh-session-store": "workspace:*",
+    "@hackdevcode/dsh-session-data-persisted": "workspace:*",
+    "@hackdevcode/dsh-agent-loop-testkit": "workspace:*"
   }
 }

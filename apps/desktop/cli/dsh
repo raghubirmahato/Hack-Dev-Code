@@ -11,4 +11,8 @@ while [ -L "$launcher" ]; do
   esac
 done
 resources=$(CDPATH= cd -- "$(dirname -- "$launcher")/../../.." && pwd -P)
-ELECTRON_RUN_AS_NODE=1 exec "$resources/../MacOS/Hack Dev Code" --expose-internals "$resources/app.asar/dsh/node_modules/@hackdevcode/dsh-desktop-host/lib/cli.js" "$@"
+case "$(uname -s)" in
+  Linux) executable="$resources/../hack-dev-code" ;;
+  *) executable="$resources/../MacOS/Hack Dev Code" ;;
+esac
+ELECTRON_RUN_AS_NODE=1 exec "$executable" --expose-internals "$resources/app.asar/dsh/node_modules/@hackdevcode/dsh-desktop-host/lib/cli.js" "$@"

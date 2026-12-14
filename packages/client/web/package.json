@@ -1,7 +1,7 @@
 {
   "name": "@hackdevcode/dsh-client-web",
   "description": "Web boot kernel: static module table, Cordis loader, framework-free boot page, and UI-renderer handoff",
-  "version": "0.2.3-alpha.3",
+  "version": "0.3.0-rc.2",
   "publishConfig": {
     "access": "public"
   },
@@ -33,12 +33,9 @@
     "@hackdevcode/dsh-client-store": "workspace:*",
     "@hackdevcode/dsh-client-ui-renderer": "workspace:*",
     "@hackdevcode/cordis": "workspace:~",
-    "react": "^19.3.1",
-    "react-dom": "^19.3.1",
     "typescript": "^6.0.3",
     "@hackdevcode/dsh-host-webserver": "workspace:*",
-    "zod": "4.6.6",
-    "@tanstack/react-virtual": "3.14.10"
+    "zod": "4.6.6"
   },
   "peerDependencies": {
     "@hackdevcode/cordis": "workspace:~"

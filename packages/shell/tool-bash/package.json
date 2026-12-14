@@ -1,7 +1,7 @@
 {
   "name": "@hackdevcode/dsh-tool-bash",
   "description": "Model-facing bash tool with optional generic background-job and sandbox-escalation support",
-  "version": "0.2.3-alpha.3",
+  "version": "0.3.0-rc.2",
   "publishConfig": {
     "access": "public"
   },
@@ -47,7 +47,8 @@
     "@hackdevcode/dsh-subprocess": "workspace:*"
   },
   "dependencies": {
-    "@hackdevcode/schemastery": "workspace:~"
+    "@hackdevcode/schemastery": "workspace:~",
+    "zod": "4.6.6"
   },
   "devDependencies": {
     "@hackdevcode/dsh-brand": "workspace:*",
@@ -63,6 +64,7 @@
     "@hackdevcode/dsh-sandbox": "workspace:*",
     "@hackdevcode/dsh-sandbox-policy": "workspace:*",
     "@hackdevcode/dsh-session": "workspace:*",
+    "@hackdevcode/dsh-session-store": "workspace:*",
     "@hackdevcode/dsh-session-persistence-jsonl": "workspace:*",
     "@hackdevcode/dsh-system-prompt": "workspace:*",
     "@hackdevcode/dsh-jobs": "workspace:*",
@@ -76,6 +78,8 @@
     "@hackdevcode/cordis": "workspace:~",
     "@hackdevcode/dsh-session-projection": "workspace:*",
     "@hackdevcode/dsh-working-directory": "workspace:*",
-    "@hackdevcode/dsh-subprocess": "workspace:*"
+    "@hackdevcode/dsh-subprocess": "workspace:*",
+    "@hackdevcode/dsh-session-data-persisted": "workspace:*",
+    "@hackdevcode/dsh-exec-host": "workspace:*"
   }
 }

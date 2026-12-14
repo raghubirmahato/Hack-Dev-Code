@@ -1,7 +1,7 @@
 {
   "name": "@hackdevcode/dsh-headless",
   "description": "The dsh one-shot bundle: a direct core Agent/Session runner over dsh-base with no Host, HTTP, or browser layer",
-  "version": "0.2.3-alpha.3",
+  "version": "0.3.0-rc.2",
   "publishConfig": {
     "access": "public"
   },
@@ -75,6 +75,7 @@
     "@hackdevcode/dsh-agent-loop-testkit": "workspace:*",
     "@hackdevcode/dsh-llm": "workspace:*",
     "@hackdevcode/dsh-session": "workspace:*",
+    "@hackdevcode/dsh-session-store": "workspace:*",
     "@hackdevcode/dsh-session-query": "workspace:*",
     "@hackdevcode/dsh-fs": "workspace:*",
     "@hackdevcode/dsh-permission-presets": "workspace:*",

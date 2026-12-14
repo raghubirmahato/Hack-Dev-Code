@@ -4,23 +4,15 @@ import type {} from '@hackdevcode/dsh-client-ui-slots/client'
 declare module '@hackdevcode/dsh-client-ui-slots/client' {
   interface LocaleNamespaceMap {
     /** Code document implementation name and copy controls. */
-    sidebarCodePreview: keyof typeof zh
+    sidebarCodePreview: keyof typeof en
   }
 }
-
-/** Simplified Chinese dictionary and key source. */
-export const zh = {
-  title: '代码',
-  copy: '复制',
-  copied: '已复制',
-}
-
 /** English dictionary with the same keys. */
 export const en = {
   title: 'Code',
   copy: 'Copy',
   copied: 'Copied',
-} satisfies Record<keyof typeof zh, string>
+} satisfies Record<keyof typeof en, string>
 
 /** Japanese copy, checked against the English keys. */
 export const ja = {

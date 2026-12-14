@@ -1,7 +1,7 @@
 {
   "name": "@hackdevcode/dsh-tool-fs",
   "description": "Model-facing filesystem tools (read, write, edit) over the Hack Dev Code filesystem seam (ctx.fs)",
-  "version": "0.2.3-alpha.3",
+  "version": "0.3.0-rc.2",
   "publishConfig": {
     "access": "public"
   },
@@ -37,7 +37,8 @@
     "@hackdevcode/schemastery": "workspace:~",
     "@hackdevcode/dsh-util-code-language": "workspace:*",
     "@hackdevcode/dsh-fs-patch": "workspace:*",
-    "@hackdevcode/dsh-util-values": "workspace:*"
+    "@hackdevcode/dsh-util-values": "workspace:*",
+    "@hackdevcode/dsh-fs-exec-host": "workspace:*"
   },
   "peerDependencies": {
     "@hackdevcode/dsh-attachment": "workspace:*",
@@ -47,6 +48,7 @@
     "@hackdevcode/dsh-sandbox": "workspace:*",
     "@hackdevcode/dsh-sandbox-policy": "workspace:*",
     "@hackdevcode/dsh-session": "workspace:*",
+    "@hackdevcode/dsh-session-store": "workspace:*",
     "@hackdevcode/dsh-system-prompt": "workspace:*",
     "@hackdevcode/dsh-tools": "workspace:*",
     "@hackdevcode/dsh-user-approval": "workspace:*",
@@ -60,7 +62,6 @@
     "@hackdevcode/dsh-attachment": "workspace:*",
     "@hackdevcode/dsh-error": "workspace:*",
     "@hackdevcode/dsh-fs": "workspace:*",
-    "@hackdevcode/dsh-fs-local": "workspace:*",
     "@hackdevcode/dsh-fs-observation-policy": "workspace:*",
     "@hackdevcode/dsh-llm": "workspace:*",
     "@hackdevcode/dsh-llm-deepseek": "workspace:*",
@@ -68,6 +69,7 @@
     "@hackdevcode/dsh-sandbox": "workspace:*",
     "@hackdevcode/dsh-sandbox-policy": "workspace:*",
     "@hackdevcode/dsh-session": "workspace:*",
+    "@hackdevcode/dsh-session-store": "workspace:*",
     "@hackdevcode/dsh-system-prompt": "workspace:*",
     "@hackdevcode/dsh-tool-registry-native": "workspace:*",
     "@hackdevcode/dsh-tool-registry-ptc": "workspace:*",
@@ -80,6 +82,9 @@
     "@hackdevcode/dsh-ptc-runtime": "workspace:*",
     "@hackdevcode/dsh-fs-sandbox": "workspace:*",
     "@hackdevcode/dsh-working-directory": "workspace:*",
-    "@hackdevcode/dsh-deepseek-auth": "workspace:*"
+    "@hackdevcode/dsh-deepseek-auth": "workspace:*",
+    "@hackdevcode/dsh-session-data-persisted": "workspace:*",
+    "@hackdevcode/dsh-exec-host": "workspace:*",
+    "@hackdevcode/dsh-fs-local": "workspace:*"
   }
 }

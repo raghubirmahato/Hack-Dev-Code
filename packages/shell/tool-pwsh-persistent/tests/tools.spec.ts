@@ -2,10 +2,10 @@ import { executeToolFixture } from '@hackdevcode/dsh-tool-testkit'
 import * as NativeToolRegistry from '@hackdevcode/dsh-tool-registry-native'
 import SessionProjectionRegistry from '@hackdevcode/dsh-session-projection'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { unsupportedModel, provideWorkingDirectoryFixture, unsupportedInbox } from '@hackdevcode/dsh-agent-loop-testkit'
+import { MemorySessionDataService, createUnpublishedSession, unsupportedModel, provideWorkingDirectoryFixture, unsupportedInbox, registerTestAgent } from '@hackdevcode/dsh-agent-loop-testkit'
 import { Context } from '@hackdevcode/cordis'
 import type { ToolCallId } from '@hackdevcode/dsh-llm'
-import { SESSION_FORMAT_VERSION, Session, type SessionId } from '@hackdevcode/dsh-session'
+import { SESSION_FORMAT_VERSION, type SessionId } from '@hackdevcode/dsh-session'
 import AgentRegistry from '@hackdevcode/dsh-agent'
 import type { Agent } from '@hackdevcode/dsh-agent'
 import TerminalSessionService from '@hackdevcode/dsh-terminal'
@@ -35,12 +35,14 @@ afterEach(async () => {
 async function agent(ctx: Context, cwd: string | undefined): Promise<Agent> {
   const id = brandString<SessionId>(`persistent-pwsh-owner-${callNumber}`)
   const scope = ctx.plugin(() => {})
-  const session = Session.create(id, [], {
-    version: SESSION_FORMAT_VERSION,
-    id,
-    createdAt: 0,
-    isSeeded: false,
-    ...cwd === undefined ? {} : { cwd },
+  const session = await createUnpublishedSession(ctx, {
+    id, seed: [], header: {
+      version: SESSION_FORMAT_VERSION,
+      id,
+      createdAt: 0,
+      isSeeded: false,
+      ...cwd === undefined ? {} : { cwd },
+    },
   })
   const value: Agent = {
     id,
@@ -58,7 +60,7 @@ async function agent(ctx: Context, cwd: string | undefined): Promise<Agent> {
     runMaintenance: task => task(new AbortController().signal),
     whenIdle: () => Promise.resolve(),
   }
-  await ctx.agents.register(value)
+  await registerTestAgent(ctx, value)
   return value
 }
 
@@ -324,6 +326,7 @@ async function setup(
   const ctx = new Context()
   provideWorkingDirectoryFixture(ctx)
   contexts.push(ctx)
+  await ctx.plugin(MemorySessionDataService)
   await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt)
   await ctx.plugin(ToolRegistry)
@@ -797,6 +800,7 @@ describe('tool-pwsh-persistent', () => {
     const ctx = new Context()
     provideWorkingDirectoryFixture(ctx)
     contexts.push(ctx)
+    await ctx.plugin(MemorySessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
     await ctx.plugin(ToolRegistry)

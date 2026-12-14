@@ -1,4 +1,5 @@
 /** Explicit opt-in compatibility check against an installed Cua Driver executable. */
+import PersistedSessionDataService from '@hackdevcode/dsh-session-data-persisted'
 import SessionProjectionRegistry from '@hackdevcode/dsh-session-projection'
 import { executeToolFixture } from '@hackdevcode/dsh-tool-testkit'
 import * as NativeToolRegistry from '@hackdevcode/dsh-tool-registry-native'
@@ -34,6 +35,7 @@ it.skipIf(executable === undefined || executable === '')(
     const ctx = new Context()
     try {
       await ctx.plugin(ComputerUse)
+      await ctx.plugin(PersistedSessionDataService)
       await ctx.plugin(SessionProjectionRegistry)
       await ctx.plugin(SystemPrompt)
       await ctx.plugin(ToolRuntime)

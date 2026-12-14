@@ -6,7 +6,7 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Context } from '@hackdevcode/cordis'
-import { provideWorkingDirectoryFixture } from '@hackdevcode/dsh-agent-loop-testkit'
+import { createLiveSession, provideWorkingDirectoryFixture } from '@hackdevcode/dsh-agent-loop-testkit'
 import type { Agent } from '@hackdevcode/dsh-agent'
 import type { ImageAttachmentRef } from '@hackdevcode/dsh-attachment'
 import LocalAttachments from '@hackdevcode/dsh-attachment-local'
@@ -25,7 +25,9 @@ import { createMcpToolDefinition } from '@hackdevcode/dsh-mcp-client'
 import NodeRuntime from '@hackdevcode/dsh-ptc-runtime-node'
 import Sandbox from '@hackdevcode/dsh-sandbox-local'
 import SandboxPolicy from '@hackdevcode/dsh-sandbox-policy'
-import SessionStore, { type SessionId } from '@hackdevcode/dsh-session'
+import { type SessionId } from '@hackdevcode/dsh-session'
+import SessionStore from '@hackdevcode/dsh-session-store'
+import PersistedSessionDataService from '@hackdevcode/dsh-session-data-persisted'
 import SessionProjections from '@hackdevcode/dsh-session-projection'
 import LocalSpillStore from '@hackdevcode/dsh-spill-local'
 import Subprocess from '@hackdevcode/dsh-subprocess-local'
@@ -53,6 +55,7 @@ async function setup(mode: 'native' | 'ptc' = 'native', maxInlineTokens = CAP) {
   onTestFinished(async () => {
     try { await ctx.fiber.dispose() } finally { await rm(root, { recursive: true, force: true }) }
   })
+  await ctx.plugin(PersistedSessionDataService)
   await ctx.plugin(SessionProjections)
   await ctx.plugin(SystemPrompt)
   await ctx.plugin(ToolRuntime)
@@ -76,7 +79,7 @@ async function setup(mode: 'native' | 'ptc' = 'native', maxInlineTokens = CAP) {
   }
   ctx.llm.registerAdapter(['vision'], new VisionRoute())
   await ctx.plugin(SpillPolicy, { maxInlineTokens })
-  const session = ctx.sessions.create(brandString<SessionId>('recovery'), { meta: { cwd: root } })
+  const session = await createLiveSession(ctx, { id: brandString<SessionId>('recovery'), meta: { cwd: root } })
   const agent = { session, options: { provider: 'vision', model: MODEL }, ctx } as Agent
   let ordinal = 0
   const execute = (name: string, args: JsonValue = {}) => executeModelToolFixture(ctx, {

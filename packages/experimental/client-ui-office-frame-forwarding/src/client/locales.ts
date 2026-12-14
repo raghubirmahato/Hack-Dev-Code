@@ -1,43 +1,6 @@
-/** Desktop Office controls; format names are document metadata. */
-export const zh = {
-  selection: '文档选区',
-  zoom: '缩放',
-  viewControls: '文档查看控件',
-  zoomOut: '缩小',
-  zoomIn: '放大',
-  zoomValue: '{percent}%',
-  play: '播放',
-  playbackControls: '幻灯片播放控件',
-  stop: '退出播放',
-  previous: '后退',
-  next: '前进',
-  pause: '暂停',
-  resume: '继续',
-  fitWidth: '适应宽度',
-  fitPage: '适应大小',
-  editor: 'Office 文档',
-  loading: '正在打开文档…',
-  loadingFonts: '字体准备中…',
-  loadingEngine: '引擎启动中…',
-  loadingDocument: '文档导入中…',
-  loadingPaint: '页面绘制中…',
-  retry: '重试',
-  reconnect: '重新连接',
-  reconnecting: '正在恢复文档显示…',
-  waitingForFrames: '等待图形内存：其他视图释放后继续绘制…',
-  channelPaused: '文档显示已暂停：{message}',
-  reload: '刷新',
-  failure: '文档操作失败：{message}',
-  sheet: '工作表',
-  sheetList: '工作表列表',
-  selectRow: '选择第 {label} 行',
-  selectColumn: '选择 {label} 列',
-  selectSheet: '选择整个工作表',
-  slide: '幻灯片',
-  slideList: '幻灯片列表',
-} satisfies Record<string, string>
+
 /** English dictionary with the same controls. */
-export const en: Record<keyof typeof zh, string> = {
+export const en: Record<keyof typeof en, string> = {
   selection: 'Document selection',
   zoom: 'Zoom',
   viewControls: 'Document view controls',
@@ -75,7 +38,7 @@ export const en: Record<keyof typeof zh, string> = {
   slideList: 'Slide list',
 }
 /** Japanese dictionary with the same controls. */
-export const ja: Record<keyof typeof zh, string> = {
+export const ja: Record<keyof typeof en, string> = {
   selection: 'ドキュメントの選択範囲',
   zoom: 'ズーム',
   viewControls: 'ドキュメント表示コントロール',
@@ -113,7 +76,7 @@ export const ja: Record<keyof typeof zh, string> = {
   slideList: 'スライド一覧',
 }
 /** Spanish dictionary with the same controls. */
-export const es: Record<keyof typeof zh, string> = {
+export const es: Record<keyof typeof en, string> = {
   selection: 'Selección del documento',
   zoom: 'Zoom',
   viewControls: 'Controles de vista del documento',
@@ -151,7 +114,7 @@ export const es: Record<keyof typeof zh, string> = {
   slideList: 'Lista de diapositivas',
 }
 /** French dictionary with the same controls. */
-export const fr: Record<keyof typeof zh, string> = {
+export const fr: Record<keyof typeof en, string> = {
   selection: 'Sélection du document',
   zoom: 'Zoom',
   viewControls: 'Commandes d\'affichage du document',
@@ -189,7 +152,7 @@ export const fr: Record<keyof typeof zh, string> = {
   slideList: 'Liste des diapositives',
 }
 /** German dictionary with the same controls. */
-export const de: Record<keyof typeof zh, string> = {
+export const de: Record<keyof typeof en, string> = {
   selection: 'Dokumentauswahl',
   zoom: 'Zoom',
   viewControls: 'Steuerelemente der Dokumentansicht',
@@ -227,7 +190,7 @@ export const de: Record<keyof typeof zh, string> = {
   slideList: 'Folienliste',
 }
 /** Russian dictionary with the same controls. */
-export const ru: Record<keyof typeof zh, string> = {
+export const ru: Record<keyof typeof en, string> = {
   selection: 'Выделение в документе',
   zoom: 'Масштаб',
   viewControls: 'Элементы управления просмотром документа',
@@ -265,7 +228,7 @@ export const ru: Record<keyof typeof zh, string> = {
   slideList: 'Список слайдов',
 }
 /** Portuguese dictionary with the same controls. */
-export const pt: Record<keyof typeof zh, string> = {
+export const pt: Record<keyof typeof en, string> = {
   selection: 'Seleção do documento',
   zoom: 'Zoom',
   viewControls: 'Controles de visualização do documento',
@@ -303,4 +266,4 @@ export const pt: Record<keyof typeof zh, string> = {
   slideList: 'Lista de slides',
 }
 /** Locale keys supplied to the Office slot. */
-export type OfficeKey = keyof typeof zh
+export type OfficeKey = keyof typeof en

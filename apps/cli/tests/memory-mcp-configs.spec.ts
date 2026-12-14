@@ -11,6 +11,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import type { Context } from '@hackdevcode/cordis'
 import type { PatchOptions } from '@hackdevcode/cordis-plugin-include'
 import { boot, loadOverlayPatches } from '@hackdevcode/dsh-app-boot'
+import PersistedSessionDataService from '@hackdevcode/dsh-session-data-persisted'
 import SessionProjectionRegistry from '@hackdevcode/dsh-session-projection'
 import SystemPrompt from '@hackdevcode/dsh-system-prompt'
 import ToolRuntime from '@hackdevcode/dsh-tools'
@@ -124,6 +125,7 @@ describe('third-party memory MCP example overlays', () => {
       [...patches, fixturePatch],
       (ctx) => {
         liveContexts.add(ctx)
+        ctx.loader.builtins['memory-test-session-data'] = PersistedSessionDataService
         ctx.loader.builtins['memory-test-session-projection'] = SessionProjectionRegistry
         ctx.loader.builtins['memory-test-system-prompt'] = SystemPrompt
         ctx.loader.builtins['memory-test-tools'] = ToolRuntime

@@ -16,7 +16,7 @@ import type {} from '@hackdevcode/dsh-client-ui-conversation/client'
 import type {} from '@hackdevcode/dsh-client-ui-renderer/client'
 // Type-only: the standard Session props the slot component receives.
 import type {} from '@hackdevcode/dsh-client-ui-session/client'
-import { de, en, es, fr, ja, NS, pt, ru, zh } from './locales.ts'
+import { de, en, es, fr, ja, NS, pt, ru } from './locales.ts'
 import type { LoadOlderResult, StatsSnapshot } from './stats-contract.ts'
 import { registerStatsDefinitions } from './stats-definition.ts'
 import { createStatsPreferences } from './stats-preferences.ts'
@@ -72,7 +72,7 @@ export function apply(ctx: Context): void {
   // Browser-wide table preferences: one handle for every Session and every
   // remount of the tab, persisted under a storage key that outlives both.
   const preferences = createStatsPreferences()
-  ctx.effect(() => ctx.locale.register(NS, { zh, en, ja, de, es, fr, pt, ru }), 'client-ui-stats: dictionaries')
+  ctx.effect(() => ctx.locale.register(NS, { en, ja, de, es, fr, pt, ru }), 'client-ui-stats: dictionaries')
   // Registration-time text (the tab label) reads through the bound translate as
   // a thunk, so it follows the active locale without re-registration.
   const t = ctx.locale.bind(NS)

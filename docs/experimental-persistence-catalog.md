@@ -13,6 +13,7 @@ Shared Session event declarations and resolved schemas appear in the [Session pe
 
 | Record | Owner | Purpose | Payload and source |
 |---|---|---|---|
+| `plugin:client-ui-sidechat/forked` | `@hackdevcode/dsh-client-ui-sidechat` | A side conversation forked from the Session carrying the record. | <code>SidechatForkedRecord</code> · [`packages/experimental/client-ui-sidechat/src/types.ts`](../packages/experimental/client-ui-sidechat/src/types.ts) |
 | `plugin:client-ui-forge/worktree` | `@hackdevcode/dsh-experimental-client-ui-forge` | A request, withdrawal, or creation of the worktree a Session starts in. | <code>WorktreeRecord</code> · [`packages/experimental/client-ui-forge/src/types.ts`](../packages/experimental/client-ui-forge/src/types.ts) |
 | `plugin:forge-session/binding` | `@hackdevcode/dsh-experimental-forge-session` | A caller or discovery action that binds, restores, or hides one change request. | <code>BindingRecord</code> · [`packages/experimental/forge-session/src/types.ts`](../packages/experimental/forge-session/src/types.ts) |
 | `plugin:translator/request` | `@hackdevcode/dsh-experimental-translator` | Provider-independent translation input, retained before dispatch. | <code>TranslationRequestRecord</code> · [`packages/experimental/translator/src/types.ts`](../packages/experimental/translator/src/types.ts) |

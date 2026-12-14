@@ -7,6 +7,7 @@ import Loader from '@hackdevcode/cordis-plugin-loader'
 import type { Agent } from '@hackdevcode/dsh-agent'
 import type { ToolCallId } from '@hackdevcode/dsh-llm'
 import type { SessionId } from '@hackdevcode/dsh-session'
+import PersistedSessionDataService from '@hackdevcode/dsh-session-data-persisted'
 import SessionProjectionRegistry from '@hackdevcode/dsh-session-projection'
 import SubagentRuntime from '@hackdevcode/dsh-subagent'
 import type { SubagentCapabilities, SubagentProvider, SubagentRun, SubagentStartRequest } from '@hackdevcode/dsh-subagent'
@@ -82,6 +83,7 @@ interface SetupOptions {
 
 async function setup(options?: SetupOptions) {
   const ctx = new Context()
+  await ctx.plugin(PersistedSessionDataService)
   await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt)
   await ctx.plugin(ToolRuntime)
@@ -409,6 +411,7 @@ describe('dsh-tool-ralph', () => {
     expect(section?.text).toContain('worker reports, not independent evaluation')
     const tool = ctx.tools.get('ralph')!
     expect(tool.description).toContain('worker reports completion')
+    expect(tool.host).toBe('independent')
     expect(tool.presentCall!({ objective: 'Finish it.' })).toEqual({
       card: 'generic',
       title: 'ralph',

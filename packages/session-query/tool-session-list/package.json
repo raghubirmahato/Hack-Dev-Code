@@ -1,7 +1,7 @@
 {
   "name": "@hackdevcode/dsh-tool-session-list",
   "description": "Read-only paginated Workspace and Session metadata tools",
-  "version": "0.2.3-alpha.3",
+  "version": "0.3.0-rc.2",
   "publishConfig": {
     "access": "public"
   },
@@ -37,33 +37,33 @@
     "@hackdevcode/dsh-session": "workspace:*",
     "@hackdevcode/dsh-session-query": "workspace:*",
     "@hackdevcode/dsh-session-projection": "workspace:*",
-    "@hackdevcode/dsh-session-projection-cache": "workspace:*",
     "@hackdevcode/dsh-workspace": "workspace:*",
     "@hackdevcode/dsh-session-title": "workspace:*"
   },
   "devDependencies": {
     "@hackdevcode/cordis": "workspace:~",
-    "@hackdevcode/dsh-tools": "workspace:*",
+    "@hackdevcode/dsh-agent": "workspace:*",
+    "@hackdevcode/dsh-agent-loop-testkit": "workspace:*",
+    "@hackdevcode/dsh-llm": "workspace:*",
     "@hackdevcode/dsh-session": "workspace:*",
-    "@hackdevcode/dsh-session-query": "workspace:*",
+    "@hackdevcode/dsh-session-data-persisted": "workspace:*",
+    "@hackdevcode/dsh-session-persistence": "workspace:*",
+    "@hackdevcode/dsh-session-persistence-jsonl": "workspace:*",
     "@hackdevcode/dsh-session-projection": "workspace:*",
     "@hackdevcode/dsh-session-projection-cache": "workspace:*",
-    "@hackdevcode/dsh-workspace": "workspace:*",
-    "@hackdevcode/dsh-agent": "workspace:*",
-    "@hackdevcode/dsh-llm": "workspace:*",
+    "@hackdevcode/dsh-session-query": "workspace:*",
+    "@hackdevcode/dsh-session-store": "workspace:*",
     "@hackdevcode/dsh-session-title": "workspace:*",
-    "@hackdevcode/dsh-session-persistence": "workspace:*",
     "@hackdevcode/dsh-storage": "workspace:*",
     "@hackdevcode/dsh-storage-domain": "workspace:*",
+    "@hackdevcode/dsh-storage-json": "workspace:*",
     "@hackdevcode/dsh-system-prompt": "workspace:*",
     "@hackdevcode/dsh-tool-registry-native": "workspace:*",
     "@hackdevcode/dsh-tool-testkit": "workspace:*",
-    "@hackdevcode/dsh-storage-json": "workspace:*"
+    "@hackdevcode/dsh-tools": "workspace:*",
+    "@hackdevcode/dsh-workspace": "workspace:*"
   },
   "peerDependenciesMeta": {
-    "@hackdevcode/dsh-session-projection-cache": {
-      "optional": true
-    },
     "@hackdevcode/dsh-session-title": {
       "optional": true
     }

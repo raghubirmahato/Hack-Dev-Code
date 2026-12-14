@@ -10,7 +10,7 @@ import { createSnapshotStore } from '@hackdevcode/dsh-client-store'
 import { VoiceInput, type VoiceInputInjected } from './VoiceInput.tsx'
 import { Recording } from './audio.ts'
 import { createMicrophoneDeviceStore } from './microphone-device.ts'
-import { en, ja, es, fr, de, ru, pt, NS, zh } from './locales.ts'
+import { en, ja, es, fr, de, ru, pt, NS } from './locales.ts'
 import type {} from '@hackdevcode/dsh-client-ui-plugin-manager/client'
 import type {} from '@hackdevcode/dsh-client-ui-settings-account/client'
 import { observeReadiness } from './readiness.ts'
@@ -20,7 +20,7 @@ import { VoiceSetupPrompt } from './VoiceSetupPrompt.tsx'
 export const inject = ['remote', 'slots', 'locale']
 
 function registerUi(ctx: Context): void {
-  ctx.effect(() => ctx.locale.register(NS, { zh, en, ja, es, fr, de, ru, pt }))
+  ctx.effect(() => ctx.locale.register(NS, { en, ja, es, fr, de, ru, pt }))
   const recordings = new Set<Recording>()
   const microphone = createMicrophoneDeviceStore()
   const readiness = observeReadiness(ctx)

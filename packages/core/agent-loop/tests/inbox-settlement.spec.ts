@@ -2,13 +2,16 @@ import { describe, expect, it, onTestFinished, vi } from 'vitest'
 import { Context } from '@hackdevcode/cordis'
 import { brandString } from '@hackdevcode/dsh-brand'
 import LlmRuntime, { createUserMessage, LlmError } from '@hackdevcode/dsh-llm'
-import SessionStore, { buildForkSeed, interruptedTurnClosers, Session, SessionLogOffset, SessionSeq, type SessionId } from '@hackdevcode/dsh-session'
+import { buildForkSeed, interruptedTurnClosers, SessionLogOffset, SessionSeq, type SessionId } from '@hackdevcode/dsh-session'
+import SessionStore from '@hackdevcode/dsh-session-store'
+import PersistedSessionDataService from '@hackdevcode/dsh-session-data-persisted'
 import SystemPrompt from '@hackdevcode/dsh-system-prompt'
 import ToolRuntime from '@hackdevcode/dsh-tools'
 import * as NativeToolRegistry from '@hackdevcode/dsh-tool-registry-native'
 import AgentRegistry from '@hackdevcode/dsh-agent'
 import AgentLoop from '@hackdevcode/dsh-agent-loop'
 import SessionProjectionRegistry from '@hackdevcode/dsh-session-projection'
+import { createDetachedSession } from '@hackdevcode/dsh-agent-loop-testkit'
 import { MockAdapter, textResponse } from './mock-adapter.ts'
 
 function message(text: string) {
@@ -20,12 +23,13 @@ async function harness(adapter = new MockAdapter([textResponse('done')])) {
   onTestFinished(() => ctx.fiber.dispose())
   await ctx.plugin(LlmRuntime)
   await ctx.plugin(SessionStore)
+  await ctx.plugin(PersistedSessionDataService)
   await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt)
   await ctx.plugin(ToolRuntime)
   await ctx.plugin(NativeToolRegistry)
   await ctx.plugin(AgentRegistry)
-  await ctx.plugin(AgentLoop, { agents: [] })
+  await ctx.plugin(AgentLoop, {})
   ctx.llm.registerAdapter(['mock'], adapter)
   const agent = await ctx.agentLoop.create(brandString<SessionId>('settlement'), { provider: 'mock', model: 'mock' })
   return { ctx, agent }
@@ -79,14 +83,14 @@ describe('inbox settlement over the loop', () => {
     const { ctx } = await harness()
     const claimed = message('claimed by the parent')
     const queued = message('still queued in the parent')
-    const parent = Session.create(brandString<SessionId>('fork-parent'))
+    const parent = await createDetachedSession(ctx, { id: brandString<SessionId>('fork-parent') })
     parent.append('agent/inbox/spliced', { target: 'next-turn', start: 0, inserted: [claimed, queued] })
     parent.append('turn/start', { turn: 1 })
     parent.append('agent/inbox/spliced', { target: 'next-turn', start: 0, removedCount: 1, inserted: [] })
     // A cold read of the stored parent closes its open turn as interrupted inside the inherited prefix.
     const stored = parent.snapshotEvents()
     const repaired = [...stored, ...interruptedTurnClosers(stored)]
-    const handle = await ctx.agentLoop.createAgent(ctx, {
+    const handle = await ctx.agents.create({
       sessionId: brandString<SessionId>('fork-child'),
       seed: buildForkSeed(repaired, SessionSeq(repaired.length - 1)),
       inheritedEventCount: SessionLogOffset(repaired.length),

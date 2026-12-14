@@ -1,8 +1,13 @@
-- name: '@hackdevcode/dsh-session'
+- name: '@hackdevcode/dsh-session-store'
 - name: '@hackdevcode/dsh-system-prompt'
 - name: '@hackdevcode/dsh-tools'
 - name: '@hackdevcode/dsh-tool-registry-native'
 - name: '@hackdevcode/dsh-fs-local'
+- name: '@hackdevcode/dsh-session-persistence-jsonl'
+  config:
+    root: '{{sessionsRoot}}'
+    compression: none
+- name: '@hackdevcode/dsh-session-data-persisted'
 - name: '@hackdevcode/dsh-session-projection'
 - name: '@hackdevcode/dsh-working-directory'
 - name: '@hackdevcode/dsh-tool-fs'

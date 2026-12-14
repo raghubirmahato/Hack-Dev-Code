@@ -1,7 +1,7 @@
 {
   "name": "@hackdevcode/dsh-skill-filesystem",
   "description": "Local filesystem skill provider for the Hack Dev Code",
-  "version": "0.2.3-alpha.3",
+  "version": "0.3.0-rc.2",
   "publishConfig": {
     "access": "public"
   },
@@ -32,21 +32,28 @@
   ],
   "license": "MIT",
   "peerDependencies": {
+    "@hackdevcode/dsh-error": "workspace:*",
     "@hackdevcode/dsh-fs": "workspace:*",
     "@hackdevcode/dsh-home-paths": "workspace:*",
     "@hackdevcode/dsh-skill": "workspace:*",
     "@hackdevcode/cordis": "workspace:~"
   },
   "dependencies": {
+    "@hackdevcode/dsh-fs-exec-host": "workspace:*",
+    "@hackdevcode/dsh-util-file-operations": "workspace:*",
     "chokidar": "5.0.0",
     "@hackdevcode/schemastery": "workspace:~",
-    "yaml": "^2.4.2"
+    "yaml": "^2.4.2",
+    "zod": "4.6.6"
   },
   "devDependencies": {
     "@hackdevcode/dsh-brand": "workspace:*",
+    "@hackdevcode/dsh-error": "workspace:*",
+    "@hackdevcode/dsh-exec-host": "workspace:*",
     "@hackdevcode/dsh-fs": "workspace:*",
     "@hackdevcode/dsh-home-paths": "workspace:*",
     "@hackdevcode/dsh-skill": "workspace:*",
-    "@hackdevcode/cordis": "workspace:~"
+    "@hackdevcode/cordis": "workspace:~",
+    "@hackdevcode/dsh-tool-exec-host": "workspace:*"
   }
 }

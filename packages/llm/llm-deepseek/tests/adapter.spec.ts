@@ -24,9 +24,11 @@ import type { Message } from '@hackdevcode/dsh-llm'
 import { credentialRef } from '@hackdevcode/dsh-credentials'
 import LocalCredentials from '@hackdevcode/dsh-credentials-local'
 import { profileComposition } from '../../../settings/settings/tests/profile-composition.ts'
-import SessionStore, { type SessionId } from '@hackdevcode/dsh-session'
+import { type SessionId } from '@hackdevcode/dsh-session'
+import SessionStore from '@hackdevcode/dsh-session-store'
 import DeepSeekLlmApiExtensionRegistry from '@hackdevcode/dsh-deepseek-llm-api-extensions'
 import * as SessionLogDeepSeek from '@hackdevcode/dsh-session-log-deepseek'
+import PersistedSessionDataService from '@hackdevcode/dsh-session-data-persisted'
 import { DeepSeekAdapter } from '../src/adapter.ts'
 import { object } from '../src/replay.ts'
 import { DeepSeekFileStore } from '../src/file-store.ts'
@@ -34,6 +36,7 @@ import { resolveAdapterOptions } from '../src/config.ts'
 import * as Messages from '@hackdevcode/dsh-llm-deepseek-api-key'
 import * as AccountProvider from '@hackdevcode/dsh-llm-deepseek-account'
 import DeepSeekAuth from '@hackdevcode/dsh-deepseek-auth'
+import { createLiveSession, MemorySessionDataService } from '@hackdevcode/dsh-agent-loop-testkit'
 import { adapter, assemble, chunks, MODEL, options, prepareExtensions, server, sse, textEvents, user, sourceModuleLoader } from './helpers.ts'
 
 const cleanup: (() => Promise<unknown>)[] = []
@@ -392,7 +395,8 @@ describe('Cordis provider composition', () => {
       ['@hackdevcode/dsh-llm', LlmRuntime], ['@hackdevcode/dsh-llm-deepseek-api-key', Messages], ['@hackdevcode/dsh-llm-deepseek-account', AccountProvider],
       ['@hackdevcode/dsh-credentials-local', LocalCredentials], ['@hackdevcode/dsh-deepseek-auth', DeepSeekAuth],
       ['@hackdevcode/dsh-agent', AgentRegistry], ['@hackdevcode/dsh-agent-loop', AgentLoop],
-      ['@hackdevcode/dsh-session', SessionStore], ['@hackdevcode/dsh-session-projection', SessionProjectionRegistry],
+      ['@hackdevcode/dsh-session-store', SessionStore], ['@hackdevcode/dsh-session-data-persisted', PersistedSessionDataService],
+      ['@hackdevcode/dsh-session-projection', SessionProjectionRegistry],
       ['@hackdevcode/dsh-system-prompt', SystemPrompt], ['@hackdevcode/dsh-tools', ToolRuntime],
       ['@hackdevcode/dsh-tool-registry-native', NativeToolRegistry],
     ])
@@ -690,12 +694,13 @@ it.each([
   ctx.provide('deepseekAccount', accountStub({ token: url => url === 'https://api.deepseek.com' ? 'account-token' : undefined }))
   await ctx.plugin(LlmRuntime)
   await ctx.plugin(SessionStore)
+  await ctx.plugin(MemorySessionDataService)
   await ctx.plugin(DeepSeekLlmApiExtensionRegistry)
   await ctx.plugin(SessionLogDeepSeek, { enabled: false })
   await ctx.plugin(DeepSeekAuth)
   await ctx.plugin(expected === 'account-token' ? AccountProvider : Messages, { baseURL })
-  const parent = ctx.sessions.create()
-  const child = ctx.sessions.create(undefined, { meta: { origin: 'subagent', parentSession: parent.id } })
+  const parent = await createLiveSession(ctx, { id: brandString<SessionId>('credential-endpoint-parent') })
+  const child = await createLiveSession(ctx, { id: brandString<SessionId>('credential-endpoint-subagent'), meta: { origin: 'subagent', parentSession: parent.id } })
   const request = vi.fn<typeof fetch>((_input, init) => {
     const headers = new Headers(init?.headers)
     expect(headers.has('authorization')).toBe(false)

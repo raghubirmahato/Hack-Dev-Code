@@ -5,7 +5,7 @@ import type {
 import type { CompactionCheckpointSource } from '@hackdevcode/dsh-compaction/checkpoint'
 import type {} from '@hackdevcode/dsh-compaction/types'
 import type {} from '@hackdevcode/dsh-commands/types'
-import { isReplacementSurfaceEvent } from '@hackdevcode/dsh-session/surface'
+import { isReplacementSurfaceEvent } from '@hackdevcode/dsh-session/types'
 import type { ManualCompactionChatData } from '../contract/chat-nodes.ts'
 import { chatNode } from './common.ts'
 

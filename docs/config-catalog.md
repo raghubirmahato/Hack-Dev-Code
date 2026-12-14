@@ -10,13 +10,13 @@ Both language versions of this file are GENERATED from source (`scripts/gen-conf
 Each package entry labels its data with three identifiers: `inject` lists the service keys the plugin injects, so its `cordis.yml` tree must also load providers for those services; `refs` lists the referenced types that are not pasted here; `source` links the file that declares the config. Scope is the harness tier (`packages/`); the vendored cordis plugins a config tree may also load (the console logger, …) are pinned upstream source ([vendoring policy](../vendor/README.md)) and not catalogued here.
 
 <!-- BEGIN GENERATED config-catalog:@hackdevcode/dsh-acp -->
-<a id="deepseek-aidsh-acp"></a>
+<a id="hackdevcodedsh-acp"></a>
 
 ## `@hackdevcode/dsh-acp`
 
 - `inject`: `agents` · `llm` · `sessionPersistence` · `sessions`
 - `refs`: `Stream` (`@agentclientprotocol/sdk`)
-- `source`: [`packages/acp/acp/src/index.ts:74`](../packages/acp/acp/src/index.ts)
+- `source`: [`packages/acp/acp/src/index.ts`](../packages/acp/acp/src/index.ts)
 
 ```ts config-catalog
 /** Plugin config: the provider/model selection used for each ACP-created agent. */
@@ -34,13 +34,13 @@ export interface AcpConfig {
 <!-- END GENERATED config-catalog:@hackdevcode/dsh-acp -->
 
 <!-- BEGIN GENERATED config-catalog:@hackdevcode/dsh-action-cards -->
-<a id="deepseek-aidsh-action-cards"></a>
+<a id="hackdevcodedsh-action-cards"></a>
 
 ## `@hackdevcode/dsh-action-cards`
 
 - `inject`: `agents` · `sessionProjections` · `remoteAccess`
 - `refs`: `Volatile` (`@hackdevcode/cordis`)
-- `source`: [`packages/interaction/action-cards/src/index.ts:21`](../packages/interaction/action-cards/src/index.ts)
+- `source`: [`packages/interaction/action-cards/src/index.ts`](../packages/interaction/action-cards/src/index.ts)
 
 ```ts config-catalog
 /** The user switch for the skills that offer cards. */
@@ -56,12 +56,12 @@ export interface Config {
 <!-- END GENERATED config-catalog:@hackdevcode/dsh-action-cards -->
 
 <!-- BEGIN GENERATED config-catalog:@hackdevcode/dsh-agent-default-model -->
-<a id="deepseek-aidsh-agent-default-model"></a>
+<a id="hackdevcodedsh-agent-default-model"></a>
 
 ## `@hackdevcode/dsh-agent-default-model`
 
 - `refs`: `Volatile` (`@hackdevcode/cordis`)
-- `source`: [`packages/core/agent-default-model/src/index.ts:25`](../packages/core/agent-default-model/src/index.ts)
+- `source`: [`packages/core/agent-default-model/src/index.ts`](../packages/core/agent-default-model/src/index.ts)
 
 ```ts config-catalog
 /** Default model selection supplied by plugin configuration. */
@@ -77,12 +77,12 @@ export interface Config {
 <!-- END GENERATED config-catalog:@hackdevcode/dsh-agent-default-model -->
 
 <!-- BEGIN GENERATED config-catalog:@hackdevcode/dsh-agent-instructions -->
-<a id="deepseek-aidsh-agent-instructions"></a>
+<a id="hackdevcodedsh-agent-instructions"></a>
 
 ## `@hackdevcode/dsh-agent-instructions`
 
 - `inject`: `agents` · `workingDirectory`
-- `source`: [`packages/context/agent-instructions/src/config.ts:18`](../packages/context/agent-instructions/src/config.ts)
+- `source`: [`packages/context/agent-instructions/src/config.ts`](../packages/context/agent-instructions/src/config.ts)
 
 ```ts config-catalog
 /** User-facing workspace instruction loader configuration. */
@@ -112,13 +112,13 @@ export interface Config {
 <!-- END GENERATED config-catalog:@hackdevcode/dsh-agent-instructions -->
 
 <!-- BEGIN GENERATED config-catalog:@hackdevcode/dsh-agent-loop -->
-<a id="deepseek-aidsh-agent-loop"></a>
+<a id="hackdevcodedsh-agent-loop"></a>
 
 ## `@hackdevcode/dsh-agent-loop`
 
-- `inject`: `agents` · `sessions` · `llm` · `tools` · `systemPrompt` · `sessionProjections`
-- `refs`: [`AgentOptions`](subsystems/core.md) · [`SessionId`](subsystems/core.md) · `Volatile` (`@hackdevcode/cosmokit`)
-- `source`: [`packages/core/agent-loop/src/index.ts:251`](../packages/core/agent-loop/src/index.ts)
+- `inject`: `agents` · `sessions` · `llm` · `tools` · `systemPrompt` · `sessionProjections` · `sessionData`
+- `refs`: `Volatile` (`@hackdevcode/cosmokit`)
+- `source`: [`packages/core/agent-loop/src/index.ts`](../packages/core/agent-loop/src/index.ts)
 
 ```ts config-catalog
 /** Agent-loop plugin configuration. */
@@ -128,29 +128,23 @@ export interface Config {
    * omission defaults to {@link DEFAULT_MAX_PARALLEL_TOOL_CALLS}.
    */
   maxParallelToolCalls: Volatile<number>
-  /** Agents created or resumed at plugin startup; a resumed agent records its configured route as the Session's model selection. */
-  agents: (AgentOptions & {
-    /** Stable config label used in logs and as the fresh combined-id prefix. */
-    id: string
-    /** Optional stable identity; remounts resume its materialized history, while first use creates it fresh. */
-    sessionId?: SessionId
-    /** Optional workspace for a fresh session. */
-    cwd?: string
-    /** Persisted session to resume instead of creating a fresh session. */
-    resumeSessionId?: SessionId
-  })[]
+  /**
+   * Ignored at startup. Falsy values and empty arrays are silent. Other values produce one warning per load.
+   * @deprecated Create and resume Agents through `ctx.agents`.
+   */
+  agents?: unknown
 }
 ```
 <!-- END GENERATED config-catalog:@hackdevcode/dsh-agent-loop -->
 
 <!-- BEGIN GENERATED config-catalog:@hackdevcode/dsh-agent-preset -->
-<a id="deepseek-aidsh-agent-preset"></a>
+<a id="hackdevcodedsh-agent-preset"></a>
 
 ## `@hackdevcode/dsh-agent-preset`
 
 - `inject`: `agentPresets`
 - `refs`: [`PresetDefinition`](../packages/preset/agent-preset-registry/src/index.ts)
-- `source`: [`packages/preset/agent-preset/src/index.ts:9`](../packages/preset/agent-preset/src/index.ts)
+- `source`: [`packages/preset/agent-preset/src/index.ts`](../packages/preset/agent-preset/src/index.ts)
 
 ```ts config-catalog
 /** Definition submitted to the preset registry. */
@@ -159,13 +153,13 @@ export type Config = PresetDefinition
 <!-- END GENERATED config-catalog:@hackdevcode/dsh-agent-preset -->
 
 <!-- BEGIN GENERATED config-catalog:@hackdevcode/dsh-agent-preset-registry -->
-<a id="deepseek-aidsh-agent-preset-registry"></a>
+<a id="hackdevcodedsh-agent-preset-registry"></a>
 
 ## `@hackdevcode/dsh-agent-preset-registry`
 
 - `inject`: `loader` · `sessionProjections` · `agents`
 - `refs`: `Volatile` (`@hackdevcode/cordis`)
-- `source`: [`packages/preset/agent-preset-registry/src/preset.ts:13`](../packages/preset/agent-preset-registry/src/preset.ts)
+- `source`: [`packages/preset/agent-preset-registry/src/preset.ts`](../packages/preset/agent-preset-registry/src/preset.ts)
 
 ```ts config-catalog
 /** Registry selection policy. */
@@ -179,12 +173,12 @@ export interface Config {
 <!-- END GENERATED config-catalog:@hackdevcode/dsh-agent-preset-registry -->
 
 <!-- BEGIN GENERATED config-catalog:@hackdevcode/dsh-agent-team -->
-<a id="deepseek-aidsh-agent-team"></a>
+<a id="hackdevcodedsh-agent-team"></a>
 
 ## `@hackdevcode/dsh-agent-team`
 
 - `inject`: `agents` · `sessions` · `sessionPersistence` · `sessionProjections` · `subagents`
-- `source`: [`packages/team/agent-team/src/types.ts:136`](../packages/team/agent-team/src/types.ts)
+- `source`: [`packages/team/agent-team/src/types.ts`](../packages/team/agent-team/src/types.ts)
 
 ```ts config-catalog
 /** Team-service defaults and deployment limits. */
@@ -198,12 +192,12 @@ export interface Config {
 <!-- END GENERATED config-catalog:@hackdevcode/dsh-agent-team -->
 
 <!-- BEGIN GENERATED config-catalog:@hackdevcode/dsh-agent-tool-presentation -->
-<a id="deepseek-aidsh-agent-tool-presentation"></a>
+<a id="hackdevcodedsh-agent-tool-presentation"></a>
 
 ## `@hackdevcode/dsh-agent-tool-presentation`
 
 - `inject`: `tools`
-- `source`: [`packages/core/agent-tool-presentation/src/index.ts:25`](../packages/core/agent-tool-presentation/src/index.ts)
+- `source`: [`packages/core/agent-tool-presentation/src/index.ts`](../packages/core/agent-tool-presentation/src/index.ts)
 
 ```ts config-catalog
 /**
@@ -224,12 +218,12 @@ export interface Config {
 <!-- END GENERATED config-catalog:@hackdevcode/dsh-agent-tool-presentation -->
 
 <!-- BEGIN GENERATED config-catalog:@hackdevcode/dsh-api-gateway -->
-<a id="deepseek-aidsh-api-gateway"></a>
+<a id="hackdevcodedsh-api-gateway"></a>
 
 ## `@hackdevcode/dsh-api-gateway`
 
 - `inject`: `typert` · `remoteAccess`
-- `source`: [`packages/api/gateway/src/index.ts:158`](../packages/api/gateway/src/index.ts)
+- `source`: [`packages/api/gateway/src/index.ts`](../packages/api/gateway/src/index.ts)
 
 ```ts config-catalog
 /** Gateway transport configuration. */
@@ -250,12 +244,12 @@ export interface Config {
 <!-- END GENERATED config-catalog:@hackdevcode/dsh-api-gateway -->
 
 <!-- BEGIN GENERATED config-catalog:@hackdevcode/dsh-api-job-controller -->
-<a id="deepseek-aidsh-api-job-controller"></a>
+<a id="hackdevcodedsh-api-job-controller"></a>
 
 ## `@hackdevcode/dsh-api-job-controller`
 
 - `inject`: `jobs` · `typert`
-- `source`: [`packages/api/job-controller/src/index.ts:35`](../packages/api/job-controller/src/index.ts)
+- `source`: [`packages/api/job-controller/src/index.ts`](../packages/api/job-controller/src/index.ts)
 
 ```ts config-catalog
 /** Job Controller deployment policy. */
@@ -269,18 +263,18 @@ export interface Config {
 <!-- END GENERATED config-catalog:@hackdevcode/dsh-api-job-controller -->
 
 <!-- BEGIN GENERATED config-catalog:@hackdevcode/dsh-api-session-controller -->
-<a id="deepseek-aidsh-api-session-controller"></a>
+<a id="hackdevcodedsh-api-session-controller"></a>
 
 ## `@hackdevcode/dsh-api-session-controller`
 
-- `inject`: `agentDefaultModel` · `agents` · `attachments` · `fileUploads` · `fs` · `llm` · `remoteAccess` · `sessions` · `sessionProjections` · `sessionQuery` · `typert` · `typertGateway` · `workspaceRegistry`
-- `source`: [`packages/api/session-controller/src/index.ts:83`](../packages/api/session-controller/src/index.ts)
+- `inject`: `agentDefaultModel` · `agents` · `attachments` · `fileUploads` · `llm` · `remoteAccess` · `sessions` · `sessionProjections` · `sessionQuery` · `typert` · `typertGateway` · `workspaceRegistry`
+- `source`: [`packages/api/session-controller/src/index.ts`](../packages/api/session-controller/src/index.ts)
 
 ```ts config-catalog
 /** Session Controller deployment policy. */
 export interface Config {
-  /** Override platform desktop-opener detection. */
-  readonly nativeOpen?: boolean
+  /** Moved to the `workspace-files` plugin; a value here fails configuration loading. */
+  readonly nativeOpen?: never
   /** Positive integral milliseconds of list work before yielding between complete rows. */
   readonly listWorkSliceMs?: number
 }
@@ -288,11 +282,11 @@ export interface Config {
 <!-- END GENERATED config-catalog:@hackdevcode/dsh-api-session-controller -->
 
 <!-- BEGIN GENERATED config-catalog:@hackdevcode/dsh-api-settings-controller -->
-<a id="deepseek-aidsh-api-settings-controller"></a>
+<a id="hackdevcodedsh-api-settings-controller"></a>
 
 ## `@hackdevcode/dsh-api-settings-controller`
 
-- `source`: [`packages/api/settings-controller/src/index.ts:35`](../packages/api/settings-controller/src/index.ts)
+- `source`: [`packages/api/settings-controller/src/index.ts`](../packages/api/settings-controller/src/index.ts)
 
 ```ts config-catalog
 /** Host integrations replaceable by direct unit tests. */
@@ -304,12 +298,12 @@ export interface SettingsControllerInternals {
 <!-- END GENERATED config-catalog:@hackdevcode/dsh-api-settings-controller -->
 
 <!-- BEGIN GENERATED config-catalog:@hackdevcode/dsh-api-terminal-controller -->
-<a id="deepseek-aidsh-api-terminal-controller"></a>
+<a id="hackdevcodedsh-api-terminal-controller"></a>
 
 ## `@hackdevcode/dsh-api-terminal-controller`
 
 - `inject`: `subprocess` · `sandboxPolicy` · `workingDirectory` · `typert`
-- `source`: [`packages/api/terminal-controller/src/index.ts:32`](../packages/api/terminal-controller/src/index.ts)
+- `source`: [`packages/api/terminal-controller/src/index.ts`](../packages/api/terminal-controller/src/index.ts)
 
 ```ts config-catalog
 /** Deployment limits and an optional shell profile. */
@@ -355,12 +349,12 @@ export interface Config {
 <!-- END GENERATED config-catalog:@hackdevcode/dsh-api-terminal-controller -->
 
 <!-- BEGIN GENERATED config-catalog:@hackdevcode/dsh-api-workspace-controller -->
-<a id="deepseek-aidsh-api-workspace-controller"></a>
+<a id="hackdevcodedsh-api-workspace-controller"></a>
 
 ## `@hackdevcode/dsh-api-workspace-controller`
 
 - `inject`: `remoteAccess` · `typert` · `workspaceRegistry`
-- `source`: [`packages/api/workspace-controller/src/index.ts:37`](../packages/api/workspace-controller/src/index.ts)
+- `source`: [`packages/api/workspace-controller/src/index.ts`](../packages/api/workspace-controller/src/index.ts)
 
 ```ts config-catalog
 /** First-use directory policy for the Host account. */
@@ -374,16 +368,18 @@ export interface Config {
 <!-- END GENERATED config-catalog:@hackdevcode/dsh-api-workspace-controller -->
 
 <!-- BEGIN GENERATED config-catalog:@hackdevcode/dsh-api-workspace-files -->
-<a id="deepseek-aidsh-api-workspace-files"></a>
+<a id="hackdevcodedsh-api-workspace-files"></a>
 
 ## `@hackdevcode/dsh-api-workspace-files`
 
 - `inject`: `fs` · `sandboxPolicy` · `sessions` · `typert`
-- `source`: [`packages/api/workspace-files/src/index.ts:104`](../packages/api/workspace-files/src/index.ts)
+- `source`: [`packages/api/workspace-files/src/index.ts`](../packages/api/workspace-files/src/index.ts)
 
 ```ts config-catalog
-/** Deployment caps on one page, one listing, or one search. */
+/** Desktop-opener override and deployment caps on one page, one listing, or one search. */
 export interface Config {
+  /** Override platform desktop-opener detection for `desktopFiles`. */
+  readonly nativeOpen?: boolean
   /**
    * Inclusive byte cap on one page's text and on one byte window.
    *
@@ -406,7 +402,10 @@ export interface Config {
 export interface SearchLimits {
   /** Cap on returned matches; additional matches report truncation after the bounded scan. */
   readonly maxResults: number
-  /** Cap on files considered from rg output; an extra file terminates rg and reports the search incomplete. */
+  /**
+   * Cap on files considered from rg output. An extra file in the unsorted listing starts a path-sorted listing;
+   * an extra file there terminates rg and reports the search incomplete.
+   */
   readonly maxEntries: number
   /** Search process termination grace in milliseconds. */
   readonly graceMs: number
@@ -418,17 +417,57 @@ export interface SearchLimits {
 ```
 <!-- END GENERATED config-catalog:@hackdevcode/dsh-api-workspace-files -->
 
+<!-- BEGIN GENERATED config-catalog:@hackdevcode/dsh-app-cast -->
+<a id="hackdevcodedsh-app-cast"></a>
+
+## `@hackdevcode/dsh-app-cast`
+
+- `inject`: `subprocess` · `agents`
+- `refs`: `Volatile` (`@hackdevcode/cordis`)
+- `source`: [`packages/computer-use/app-cast/src/config.ts`](../packages/computer-use/app-cast/src/config.ts)
+
+```ts config-catalog
+/** Deployment-specific capture limits, independent of model screenshot dimensions. */
+export interface Config extends AppCastClientConfig {
+  /** Maximum captured frames per second while visible. */
+  frameRate: number
+  /** Delay before applying changed capture dimensions; visibility changes apply immediately. */
+  resizeSettleMs: number
+  /** Maximum recent windows displayed in a Session. */
+  maxWindowsPerSession: number
+  /** Smallest width and height, in points, that a window needs to open a preview of its own. */
+  minWindowSize: number
+  /** Time a preview remains visible after its last operation finishes, in milliseconds. */
+  idleTimeoutMs: number
+  /** Time visible previews remain open after their Session's turn ends, in milliseconds. */
+  turnEndTimeoutMs: number
+  /** Deadline for helper readiness, commands and graceful shutdown. */
+  helperTimeoutMs: number
+  /** Maximum duration of one macOS accessibility message during document lookup. */
+  axTimeoutMs: number
+  /** Deadline for connecting a producer to its frame-forwarding receiver. */
+  connectTimeoutMs: number
+}
+
+/** Subscription timing published to the Desktop client. */
+export interface AppCastClientConfig {
+  /** Delay before reopening an interrupted preview subscription. */
+  reconnectDelayMs: Volatile<number>
+}
+```
+<!-- END GENERATED config-catalog:@hackdevcode/dsh-app-cast -->
+
 <!-- BEGIN GENERATED config-catalog:@hackdevcode/dsh-attachment-local -->
-<a id="deepseek-aidsh-attachment-local"></a>
+<a id="hackdevcodedsh-attachment-local"></a>
 
 ## `@hackdevcode/dsh-attachment-local`
 
-- `source`: [`packages/attachment/attachment-local/src/index.ts:70`](../packages/attachment/attachment-local/src/index.ts)
+- `source`: [`packages/attachment/attachment-local/src/index.ts`](../packages/attachment/attachment-local/src/index.ts)
 
 ```ts config-catalog
 /** Local attachment backend configuration. */
 export interface Config {
-  /** Explicit harness home; omitted follows `DSH_HOME`, then `~/.dsh`. */
+  /** Explicit harness home; omitted follows `DSH_HOME`, then `~/.hackdevcode`. */
   dshHome?: string
   /** Maximum encoded bytes accepted for one submitted image. Default: 50 MiB. */
   maxImageBytes?: number
@@ -460,13 +499,13 @@ export interface Config {
 <!-- END GENERATED config-catalog:@hackdevcode/dsh-attachment-local -->
 
 <!-- BEGIN GENERATED config-catalog:@hackdevcode/dsh-bash-local -->
-<a id="deepseek-aidsh-bash-local"></a>
+<a id="hackdevcodedsh-bash-local"></a>
 
 ## `@hackdevcode/dsh-bash-local`
 
 - `inject`: `subprocess`
 - `refs`: `Volatile` (`@hackdevcode/cordis`)
-- `source`: [`packages/shell/bash-local/src/index.ts:41`](../packages/shell/bash-local/src/index.ts)
+- `source`: [`packages/shell/bash-local/src/index.ts`](../packages/shell/bash-local/src/index.ts)
 
 ```ts config-catalog
 /** Validated plugin configuration with live command budgets. */
@@ -488,13 +527,13 @@ export interface Config {
 <!-- END GENERATED config-catalog:@hackdevcode/dsh-bash-local -->
 
 <!-- BEGIN GENERATED config-catalog:@hackdevcode/dsh-bash-sandbox -->
-<a id="deepseek-aidsh-bash-sandbox"></a>
+<a id="hackdevcodedsh-bash-sandbox"></a>
 
 ## `@hackdevcode/dsh-bash-sandbox`
 
 - `inject`: `subprocess` · `sandbox` · `sandboxPolicy`
-- `refs`: [`LocalConfig`](#deepseek-aidsh-bash-local)
-- `source`: [`packages/shell/bash-sandbox/src/index.ts:36`](../packages/shell/bash-sandbox/src/index.ts)
+- `refs`: [`LocalConfig`](#hackdevcodedsh-bash-local)
+- `source`: [`packages/shell/bash-sandbox/src/index.ts`](../packages/shell/bash-sandbox/src/index.ts)
 
 ```ts config-catalog
 /**
@@ -509,12 +548,12 @@ export type Config = LocalConfig
 <!-- END GENERATED config-catalog:@hackdevcode/dsh-bash-sandbox -->
 
 <!-- BEGIN GENERATED config-catalog:@hackdevcode/dsh-cli-account -->
-<a id="deepseek-aidsh-cli-account"></a>
+<a id="hackdevcodedsh-cli-account"></a>
 
 ## `@hackdevcode/dsh-cli-account`
 
 - `inject`: `subprocess` · `systemPrompt`
-- `source`: [`packages/connector/cli-account/src/index.ts:33`](../packages/connector/cli-account/src/index.ts)
+- `source`: [`packages/connector/cli-account/src/index.ts`](../packages/connector/cli-account/src/index.ts)
 
 ```ts config-catalog
 /** Settings that apply to every registered CLI. */
@@ -526,12 +565,12 @@ export interface Config {
 <!-- END GENERATED config-catalog:@hackdevcode/dsh-cli-account -->
 
 <!-- BEGIN GENERATED config-catalog:@hackdevcode/dsh-client-connection -->
-<a id="deepseek-aidsh-client-connection"></a>
+<a id="hackdevcodedsh-client-connection"></a>
 
 ## `@hackdevcode/dsh-client-connection`
 
 - `refs`: `Volatile` (`@hackdevcode/cordis`)
-- `source`: [`packages/client/connection/src/types.ts:6`](../packages/client/connection/src/types.ts)
+- `source`: [`packages/client/connection/src/types.ts`](../packages/client/connection/src/types.ts)
 
 ```ts config-catalog
 /** Browser authentication, request limits, and connection recovery configuration. */
@@ -549,7 +588,7 @@ export interface ConnectionConfig {
   maxRequestBodyBytes?: number
 }
 
-/** Timing for generation readiness and automatic reconnection. */
+/** Timing for generation readiness and automatic reconnection, and whether browser network reports pause it. */
 export interface ConnectionRecoveryConfig {
   /** First-retry delay cap in ms; actual delay is 50–100% of the cap. Default: 500. */
   backoffBaseMs?: number
@@ -564,17 +603,23 @@ export interface ConnectionRecoveryConfig {
   generationReadyWarnMs?: number
   /** Deadline in ms for readiness, including physical connection setup. Default: 15000. */
   generationReadyTimeoutMs?: number
+  /**
+   * Whether browser `offline` reports suspend automatic attempts until the next `online` report, and an initially
+   * offline browser waits before the first attempt. Default: true. Disable it for a carrier that answers without the
+   * network, such as a page whose Host answers come from the page itself.
+   */
+  followBrowserNetwork?: boolean
 }
 ```
 <!-- END GENERATED config-catalog:@hackdevcode/dsh-client-connection -->
 
 <!-- BEGIN GENERATED config-catalog:@hackdevcode/dsh-client-hmr -->
-<a id="deepseek-aidsh-client-hmr"></a>
+<a id="hackdevcodedsh-client-hmr"></a>
 
 ## `@hackdevcode/dsh-client-hmr`
 
 - `inject`: `clientModules`
-- `source`: [`packages/client/hmr/src/index.ts:26`](../packages/client/hmr/src/index.ts)
+- `source`: [`packages/client/hmr/src/index.ts`](../packages/client/hmr/src/index.ts)
 
 ```ts config-catalog
 /** Plugin config, validated by the same-named schemastery schema. */
@@ -586,13 +631,13 @@ export interface Config {
 <!-- END GENERATED config-catalog:@hackdevcode/dsh-client-hmr -->
 
 <!-- BEGIN GENERATED config-catalog:@hackdevcode/dsh-client-product-analytics -->
-<a id="deepseek-aidsh-client-product-analytics"></a>
+<a id="hackdevcodedsh-client-product-analytics"></a>
 
 ## `@hackdevcode/dsh-client-product-analytics`
 
 - `inject`: `deepseekAccount` · `productTelemetry`
 - `refs`: `Volatile` (`@hackdevcode/cordis`)
-- `source`: [`packages/client/product-analytics/src/index.ts:15`](../packages/client/product-analytics/src/index.ts)
+- `source`: [`packages/client/product-analytics/src/index.ts`](../packages/client/product-analytics/src/index.ts)
 
 ```ts config-catalog
 /** Application-owned collection policy; no user settings surface. */
@@ -610,18 +655,25 @@ export interface Config {
 <!-- END GENERATED config-catalog:@hackdevcode/dsh-client-product-analytics -->
 
 <!-- BEGIN GENERATED config-catalog:@hackdevcode/dsh-client-remote-connection -->
-<a id="deepseek-aidsh-client-remote-connection"></a>
+<a id="hackdevcodedsh-client-remote-connection"></a>
 
 ## `@hackdevcode/dsh-client-remote-connection`
 
 - `inject`: `connection` · `connection.authentication` · `credentials` · `webServer` · `webApp`
-- `source`: [`packages/client/remote-connection/src/index.ts:33`](../packages/client/remote-connection/src/index.ts)
+- `refs`: `LogoutMode` (`@hackdevcode/dsh-device-hub/types`)
+- `source`: [`packages/client/remote-connection/src/index.ts`](../packages/client/remote-connection/src/index.ts)
 
 ```ts config-catalog
 /** Deployment timing and limits for remote browser login. */
 export interface Config {
   /** Absolute lifetime in days for Remote browser credentials; default 30. */
   cookieMaxAgeDays: number
+  /** Whether Remote revokes the selected device's browser credentials. Defaults to revoke. */
+  browserLogout?: LogoutMode
+  /** Stable name for this listener's credential bindings when its port changes. */
+  logoutRealm?: string
+  /** Time allowed for the login's WebSockets to close during logout. */
+  logoutCloseTimeoutMs?: number
   /** Invitation lifetime in milliseconds; expiry never renews an existing browser session. */
   ticketLifetimeMs: number
   /** Interval in milliseconds between the settings panel's status reads. */
@@ -648,12 +700,12 @@ export interface Config {
 <!-- END GENERATED config-catalog:@hackdevcode/dsh-client-remote-connection -->
 
 <!-- BEGIN GENERATED config-catalog:@hackdevcode/dsh-client-shortcuts -->
-<a id="deepseek-aidsh-client-shortcuts"></a>
+<a id="hackdevcodedsh-client-shortcuts"></a>
 
 ## `@hackdevcode/dsh-client-shortcuts`
 
 - `refs`: `Volatile` (`@hackdevcode/cordis`)
-- `source`: [`packages/client/shortcuts/src/index.ts:7`](../packages/client/shortcuts/src/index.ts)
+- `source`: [`packages/client/shortcuts/src/index.ts`](../packages/client/shortcuts/src/index.ts)
 
 ```ts config-catalog
 /** Fixed shortcut sequence timing; the browser receives it through its synced Config. */
@@ -668,12 +720,12 @@ export interface ShortcutsConfig {
 <!-- END GENERATED config-catalog:@hackdevcode/dsh-client-shortcuts -->
 
 <!-- BEGIN GENERATED config-catalog:@hackdevcode/dsh-client-ui-account-notifications -->
-<a id="deepseek-aidsh-client-ui-account-notifications"></a>
+<a id="hackdevcodedsh-client-ui-account-notifications"></a>
 
 ## `@hackdevcode/dsh-client-ui-account-notifications`
 
 - `refs`: `Volatile` (`@hackdevcode/cordis`)
-- `source`: [`packages/client/ui-account-notifications/src/index.ts:7`](../packages/client/ui-account-notifications/src/index.ts)
+- `source`: [`packages/client/ui-account-notifications/src/index.ts`](../packages/client/ui-account-notifications/src/index.ts)
 
 ```ts config-catalog
 /** Initial polling interval; the browser receives it through its synced Config. */
@@ -688,12 +740,12 @@ export interface AccountNotificationsConfig {
 <!-- END GENERATED config-catalog:@hackdevcode/dsh-client-ui-account-notifications -->
 
 <!-- BEGIN GENERATED config-catalog:@hackdevcode/dsh-client-ui-context-menu -->
-<a id="deepseek-aidsh-client-ui-context-menu"></a>
+<a id="hackdevcodedsh-client-ui-context-menu"></a>
 
 ## `@hackdevcode/dsh-client-ui-context-menu`
 
 - `refs`: `Volatile` (`@hackdevcode/cordis`)
-- `source`: [`packages/client/ui-context-menu/src/index.ts:7`](../packages/client/ui-context-menu/src/index.ts)
+- `source`: [`packages/client/ui-context-menu/src/index.ts`](../packages/client/ui-context-menu/src/index.ts)
 
 ```ts config-catalog
 /** Live preparation budget; the browser receives it through its synced Config. */
@@ -708,12 +760,12 @@ export interface ContextMenuConfig {
 <!-- END GENERATED config-catalog:@hackdevcode/dsh-client-ui-context-menu -->
 
 <!-- BEGIN GENERATED config-catalog:@hackdevcode/dsh-client-ui-office-frame-forwarding -->
-<a id="deepseek-aidsh-client-ui-office-frame-forwarding"></a>
+<a id="hackdevcodedsh-client-ui-office-frame-forwarding"></a>
 
 ## `@hackdevcode/dsh-client-ui-office-frame-forwarding`
 
 - `inject`: `fs` · `sandboxPolicy`
-- `source`: [`packages/experimental/client-ui-office-frame-forwarding/src/config.ts:34`](../packages/experimental/client-ui-office-frame-forwarding/src/config.ts)
+- `source`: [`packages/experimental/client-ui-office-frame-forwarding/src/config.ts`](../packages/experimental/client-ui-office-frame-forwarding/src/config.ts)
 
 ```ts config-catalog
 /** Resolved settings passed to the Host service. */
@@ -726,7 +778,11 @@ export interface Config {
   zoomSettleMs: number
   /** Consecutive texture-credit timeouts before requesting a visibility reset to reclaim idle surfaces. */
   creditRetryLimit: number
-  /** Maximum RGBA bytes in one page preview and total bytes retained in the document's page-preview cache. */
+  /**
+   * Kit's editor output limit: maximum RGBA bytes in one painted frame and in one page preview, and total bytes
+   * retained in the document's page-preview cache. The Client shrinks overscan margins to keep each frame within it,
+   * then lowers render DPR when the visible area alone exceeds it.
+   */
   maxPagePreviewBytes: number
   /**
    * Native GPU rendering backend: `ganesh` selects Skia Ganesh and `graphite` selects Skia Graphite through WebGPU.
@@ -765,11 +821,11 @@ export type OfficeRenderBackend = 'ganesh' | 'graphite'
 <!-- END GENERATED config-catalog:@hackdevcode/dsh-client-ui-office-frame-forwarding -->
 
 <!-- BEGIN GENERATED config-catalog:@hackdevcode/dsh-client-ui-plugin-manager -->
-<a id="deepseek-aidsh-client-ui-plugin-manager"></a>
+<a id="hackdevcodedsh-client-ui-plugin-manager"></a>
 
 ## `@hackdevcode/dsh-client-ui-plugin-manager`
 
-- `source`: [`packages/client/ui-plugin-manager/src/index.ts:15`](../packages/client/ui-plugin-manager/src/index.ts)
+- `source`: [`packages/client/ui-plugin-manager/src/index.ts`](../packages/client/ui-plugin-manager/src/index.ts)
 
 ```ts config-catalog
 /** Registry-probe deadline and process-local cache policy. */
@@ -785,12 +841,12 @@ export interface Config {
 <!-- END GENERATED config-catalog:@hackdevcode/dsh-client-ui-plugin-manager -->
 
 <!-- BEGIN GENERATED config-catalog:@hackdevcode/dsh-client-ui-settings-account -->
-<a id="deepseek-aidsh-client-ui-settings-account"></a>
+<a id="hackdevcodedsh-client-ui-settings-account"></a>
 
 ## `@hackdevcode/dsh-client-ui-settings-account`
 
 - `refs`: `Volatile` (`@hackdevcode/cordis`)
-- `source`: [`packages/client/ui-settings-account/src/index.ts:9`](../packages/client/ui-settings-account/src/index.ts)
+- `source`: [`packages/client/ui-settings-account/src/index.ts`](../packages/client/ui-settings-account/src/index.ts)
 
 ```ts config-catalog
 /** Public contact options and live device-local onboarding progress. */
@@ -831,12 +887,12 @@ export type OnboardingProcess = 'compact' | 'standard' | 'detailed'
 <!-- END GENERATED config-catalog:@hackdevcode/dsh-client-ui-settings-account -->
 
 <!-- BEGIN GENERATED config-catalog:@hackdevcode/dsh-client-ui-settings-models -->
-<a id="deepseek-aidsh-client-ui-settings-models"></a>
+<a id="hackdevcodedsh-client-ui-settings-models"></a>
 
 ## `@hackdevcode/dsh-client-ui-settings-models`
 
 - `refs`: `Volatile` (`@hackdevcode/cordis`)
-- `source`: [`packages/client/ui-settings-models/src/index.ts:7`](../packages/client/ui-settings-models/src/index.ts)
+- `source`: [`packages/client/ui-settings-models/src/index.ts`](../packages/client/ui-settings-models/src/index.ts)
 
 ```ts config-catalog
 /** Credential-onboarding choice synced to the browser. */
@@ -851,12 +907,12 @@ export interface ModelsConfig {
 <!-- END GENERATED config-catalog:@hackdevcode/dsh-client-ui-settings-models -->
 
 <!-- BEGIN GENERATED config-catalog:@hackdevcode/dsh-client-ui-sidebar-documentpreview -->
-<a id="deepseek-aidsh-client-ui-sidebar-documentpreview"></a>
+<a id="hackdevcodedsh-client-ui-sidebar-documentpreview"></a>
 
 ## `@hackdevcode/dsh-client-ui-sidebar-documentpreview`
 
 - `refs`: `Volatile` (`@hackdevcode/cordis`)
-- `source`: [`packages/client/ui-sidebar-documentpreview/src/index.ts:8`](../packages/client/ui-sidebar-documentpreview/src/index.ts)
+- `source`: [`packages/client/ui-sidebar-documentpreview/src/index.ts`](../packages/client/ui-sidebar-documentpreview/src/index.ts)
 
 ```ts config-catalog
 /** Preview limits synced to the browser. */
@@ -868,6 +924,8 @@ export interface DocumentPreviewConfig {
   office: Volatile<OfficeLimits>
   /** Browser spreadsheet parser limits. */
   excel: Volatile<ExcelLimits>
+  /** Show code in the read-only CodeMirror editor instead of the default code body; the browser observes changes without reloading. */
+  newFilePreview: Volatile<boolean>
 }
 
 /** Retained PDF limits; pending conversions share cancellation by reader lifetime. */
@@ -895,12 +953,12 @@ export interface ExcelLimits {
 <!-- END GENERATED config-catalog:@hackdevcode/dsh-client-ui-sidebar-documentpreview -->
 
 <!-- BEGIN GENERATED config-catalog:@hackdevcode/dsh-client-ui-theme -->
-<a id="deepseek-aidsh-client-ui-theme"></a>
+<a id="hackdevcodedsh-client-ui-theme"></a>
 
 ## `@hackdevcode/dsh-client-ui-theme`
 
 - `refs`: `Volatile` (`@hackdevcode/cordis`)
-- `source`: [`packages/client/ui-theme/src/index.ts:20`](../packages/client/ui-theme/src/index.ts)
+- `source`: [`packages/client/ui-theme/src/index.ts`](../packages/client/ui-theme/src/index.ts)
 
 ```ts config-catalog
 /** Runtime preferences projected to the browser. */
@@ -927,12 +985,12 @@ export type ThemePreference = typeof THEME_PREFERENCES[number]
 <!-- END GENERATED config-catalog:@hackdevcode/dsh-client-ui-theme -->
 
 <!-- BEGIN GENERATED config-catalog:@hackdevcode/dsh-client-ui-trajectory -->
-<a id="deepseek-aidsh-client-ui-trajectory"></a>
+<a id="hackdevcodedsh-client-ui-trajectory"></a>
 
 ## `@hackdevcode/dsh-client-ui-trajectory`
 
 - `inject`: `sessions` · `typert`
-- `source`: [`packages/client/ui-trajectory/src/index.ts:25`](../packages/client/ui-trajectory/src/index.ts)
+- `source`: [`packages/client/ui-trajectory/src/index.ts`](../packages/client/ui-trajectory/src/index.ts)
 
 ```ts config-catalog
 /** Count limit for each live Session's transient tool results. */
@@ -944,12 +1002,12 @@ export interface Config {
 <!-- END GENERATED config-catalog:@hackdevcode/dsh-client-ui-trajectory -->
 
 <!-- BEGIN GENERATED config-catalog:@hackdevcode/dsh-compaction-basic -->
-<a id="deepseek-aidsh-compaction-basic"></a>
+<a id="hackdevcodedsh-compaction-basic"></a>
 
 ## `@hackdevcode/dsh-compaction-basic`
 
 - `inject`: `llm` · `tokenMeter` · `sessions` · `sessionProjections`
-- `source`: [`packages/compaction/compaction-basic/src/types.ts:46`](../packages/compaction/compaction-basic/src/types.ts)
+- `source`: [`packages/compaction/compaction-basic/src/types.ts`](../packages/compaction/compaction-basic/src/types.ts)
 
 ```ts config-catalog
 /** Basic compaction configuration with an optional exact-target policy table. */
@@ -993,12 +1051,12 @@ export interface ModelCompactPolicyConfig extends CompactionPolicyConfig {
 <!-- END GENERATED config-catalog:@hackdevcode/dsh-compaction-basic -->
 
 <!-- BEGIN GENERATED config-catalog:@hackdevcode/dsh-compaction-tool-result-pruner -->
-<a id="deepseek-aidsh-compaction-tool-result-pruner"></a>
+<a id="hackdevcodedsh-compaction-tool-result-pruner"></a>
 
 ## `@hackdevcode/dsh-compaction-tool-result-pruner`
 
 - `inject`: `tokenMeter`
-- `source`: [`packages/compaction/compaction-tool-result-pruner/src/types.ts:5`](../packages/compaction/compaction-tool-result-pruner/src/types.ts)
+- `source`: [`packages/compaction/compaction-tool-result-pruner/src/types.ts`](../packages/compaction/compaction-tool-result-pruner/src/types.ts)
 
 ```ts config-catalog
 /** Character-budget policy for deterministic tool-result pruning. */
@@ -1014,12 +1072,12 @@ export interface ToolResultPruneConfig {
 <!-- END GENERATED config-catalog:@hackdevcode/dsh-compaction-tool-result-pruner -->
 
 <!-- BEGIN GENERATED config-catalog:@hackdevcode/dsh-cordis-host-runner -->
-<a id="deepseek-aidsh-cordis-host-runner"></a>
+<a id="hackdevcodedsh-cordis-host-runner"></a>
 
 ## `@hackdevcode/dsh-cordis-host-runner`
 
 - `inject`: `tools`
-- `source`: [`packages/extensions/cordis-host-runner/src/index.ts:109`](../packages/extensions/cordis-host-runner/src/index.ts)
+- `source`: [`packages/extensions/cordis-host-runner/src/index.ts`](../packages/extensions/cordis-host-runner/src/index.ts)
 
 ```ts config-catalog
 /** Runner configuration. */
@@ -1033,18 +1091,18 @@ export interface Config {
 <!-- END GENERATED config-catalog:@hackdevcode/dsh-cordis-host-runner -->
 
 <!-- BEGIN GENERATED config-catalog:@hackdevcode/dsh-credentials-local -->
-<a id="deepseek-aidsh-credentials-local"></a>
+<a id="hackdevcodedsh-credentials-local"></a>
 
 ## `@hackdevcode/dsh-credentials-local`
 
-- `source`: [`packages/credentials/credentials-local/src/index.ts:64`](../packages/credentials/credentials-local/src/index.ts)
+- `source`: [`packages/credentials/credentials-local/src/index.ts`](../packages/credentials/credentials-local/src/index.ts)
 
 ```ts config-catalog
 /** Plugin config: file location and hot-reload behavior. */
 export interface Config {
   /** Credentials document path; defaults to `.credentials.yaml` under the harness home. */
   path?: string
-  /** Harness home used when `path` is omitted; defaults to `$DSH_HOME` or `~/.dsh`. */
+  /** Harness home used when `path` is omitted; defaults to `$DSH_HOME` or `~/.hackdevcode`. */
   dshHome?: string
   /** Watch the document and hot-publish external edits; defaults to true. */
   watch?: boolean
@@ -1054,20 +1112,72 @@ export interface Config {
 ```
 <!-- END GENERATED config-catalog:@hackdevcode/dsh-credentials-local -->
 
+<!-- BEGIN GENERATED config-catalog:@hackdevcode/dsh-cua -->
+<a id="hackdevcodedsh-cua"></a>
+
+## `@hackdevcode/dsh-cua`
+
+- `refs`: `Volatile` (`@hackdevcode/cordis`)
+- `source`: [`packages/computer-use/cua/src/index.ts`](../packages/computer-use/cua/src/index.ts)
+
+```ts config-catalog
+/** Settings owned by the ui-cua profile entry. */
+export interface Config {
+  /** Load the native provider and window previews for this profile. */
+  enabled: Volatile<boolean>
+  /** Hide and reject explicit requests for the system mouse or keyboard. */
+  blockSystemInput: Volatile<boolean>
+  /** Stop the window previews that other plugins display for CUA operations. */
+  blockPreview: Volatile<boolean>
+  /** Switch the border and pointer animations that other plugins display for CUA operations to static reduced motion. */
+  blockAnimations: Volatile<boolean>
+}
+```
+<!-- END GENERATED config-catalog:@hackdevcode/dsh-cua -->
+
+<!-- BEGIN GENERATED config-catalog:@hackdevcode/dsh-cua-animations -->
+<a id="hackdevcodedsh-cua-animations"></a>
+
+## `@hackdevcode/dsh-cua-animations`
+
+- `inject`: `subprocess`
+- `source`: [`packages/computer-use/cua-animations/src/index.ts`](../packages/computer-use/cua-animations/src/index.ts)
+
+```ts config-catalog
+/** Animation limits. */
+export interface Config {
+  /**
+   * Longest time in milliseconds that one pointer animation holds back the input of its operation, and the time an
+   * animator has to exit after the plugin stops it.
+   */
+  timeoutMs: number
+}
+```
+<!-- END GENERATED config-catalog:@hackdevcode/dsh-cua-animations -->
+
 <!-- BEGIN GENERATED config-catalog:@hackdevcode/dsh-cua-macos -->
-<a id="deepseek-aidsh-cua-macos"></a>
+<a id="hackdevcodedsh-cua-macos"></a>
 
 ## `@hackdevcode/dsh-cua-macos`
 
 - `inject`: `computerUse` · `tools` · `systemPrompt` · `subprocess` · `agents`
-- `refs`: [`CuaConfig`](../packages/experimental/cua/src/index.ts)
-- `source`: [`packages/experimental/cua-macos/src/index.ts:35`](../packages/experimental/cua-macos/src/index.ts)
+- `refs`: [`CuaConfig`](../packages/computer-use/cua/src/index.ts)
+- `source`: [`packages/computer-use/cua-macos/src/index.ts`](../packages/computer-use/cua-macos/src/index.ts)
 
 ```ts config-catalog
 /** Native preparation, source-build signing, operation bounds, and profile-local application grants. */
 export interface Config extends CuaConfig {
-  /** Activity lookback in milliseconds. The literal "off" disables tracking and notices for this connection. */
+  /** Window watch lifetime in milliseconds after each use. The literal "off" disables watches for this connection. */
   recentActivityWindowMs: number | 'off'
+  /** Desktop input checked before dispatching each foreground action. */
+  inputGap: {
+    /** Before showing an application or window. */
+    show: InputGap
+    /** Before bringing an application to the foreground. */
+    activate: InputGap
+    /** Before dispatching system keyboard or pointer input. */
+    useSystemInput: InputGap
+  }
   /** Interval in milliseconds between permission and position checks while the native guide is open. */
   permissionPollIntervalMs: number
   /**
@@ -1076,6 +1186,15 @@ export interface Config extends CuaConfig {
    * Installed packages and `helperPath` keep their own signature.
    */
   sourceSigning: SourceSigning
+}
+
+interface InputGap {
+  /** Required idle time and recheck interval, in milliseconds. */
+  quietForMs: number
+  /** Maximum time to wait before dispatch, in milliseconds. */
+  maxWaitMs: number
+  /** Input events that restart the idle interval. */
+  events: 'keyboard' | 'all'
 }
 
 /** Signature selected for source builds; certificates are created and unlocked by the developer. */
@@ -1089,12 +1208,12 @@ export type SourceSigning = 'ad-hoc' | {
 <!-- END GENERATED config-catalog:@hackdevcode/dsh-cua-macos -->
 
 <!-- BEGIN GENERATED config-catalog:@hackdevcode/dsh-cua-mcp -->
-<a id="deepseek-aidsh-cua-mcp"></a>
+<a id="hackdevcodedsh-cua-mcp"></a>
 
 ## `@hackdevcode/dsh-cua-mcp`
 
 - `inject`: `cmdlineArgs` · `appReady` · `appExit` · `profileContext` · `agents` · `agentPresets` · `tools` · `systemPrompt` · `attachments`
-- `source`: [`packages/experimental/cua-mcp/src/index.ts:25`](../packages/experimental/cua-mcp/src/index.ts)
+- `source`: [`packages/computer-use/cua-mcp/src/index.ts`](../packages/computer-use/cua-mcp/src/index.ts)
 
 ```ts config-catalog
 /** Connection policy configurable from the profile patch. */
@@ -1118,17 +1237,21 @@ export type ConsentMode = 'allow' | 'elicit'
 <!-- END GENERATED config-catalog:@hackdevcode/dsh-cua-mcp -->
 
 <!-- BEGIN GENERATED config-catalog:@hackdevcode/dsh-cua-windows -->
-<a id="deepseek-aidsh-cua-windows"></a>
+<a id="hackdevcodedsh-cua-windows"></a>
 
 ## `@hackdevcode/dsh-cua-windows`
 
 - `inject`: `computerUse` · `tools` · `systemPrompt` · `subprocess` · `agents`
-- `refs`: [`CuaConfig`](../packages/experimental/cua/src/index.ts)
-- `source`: [`packages/experimental/cua-windows/src/index.ts:32`](../packages/experimental/cua-windows/src/index.ts)
+- `refs`: [`CuaConfig`](../packages/computer-use/cua/src/index.ts)
+- `source`: [`packages/computer-use/cua-windows/src/index.ts`](../packages/computer-use/cua-windows/src/index.ts)
 
 ```ts config-catalog
 /** Windows native waiting policy, alongside shared CUA resource limits. */
 export interface Config extends CuaConfig {
+  /** Per-action quiet interval, wait budget and input events checked before desktop dispatch. */
+  inputGap: ReturnType<typeof InputGapConfig>
+  /** Window watch duration after a successful read or dispatch, in milliseconds. 'off' retains pre-dispatch input protection. */
+  recentActivityWindowMs: number | 'off'
   /** Windows PowerShell executable used to query WSL interoperation and the Windows architecture. */
   windowsPowerShellPath: string
   /** Milliseconds between application-readiness and clipboard-release observations. */
@@ -1140,22 +1263,22 @@ export interface Config extends CuaConfig {
 <!-- END GENERATED config-catalog:@hackdevcode/dsh-cua-windows -->
 
 <!-- BEGIN GENERATED config-catalog:@hackdevcode/dsh-deepseek-account -->
-<a id="deepseek-aidsh-deepseek-account"></a>
+<a id="hackdevcodedsh-deepseek-account"></a>
 
 ## `@hackdevcode/dsh-deepseek-account`
 
 - `inject`: `credentials` · `authorization`
-- `source`: [`packages/account/deepseek-account/src/index.ts:39`](../packages/account/deepseek-account/src/index.ts)
+- `source`: [`packages/account/deepseek-account/src/index.ts`](../packages/account/deepseek-account/src/index.ts)
 
 ```ts config-catalog
 /** Deployment-specific platform and request deadlines. */
 export interface Config {
   /** Platform origin serving auth-api and browser pages. */
   platformOrigin?: string
-  /** Harness API origin for account notifications. */
+  /** Harness API origin for account notifications and chat-history export. */
   harnessOrigin?: string
-  /** Native desktop identity for Host API and embedded Platform requests; null identifies the client as web. */
-  desktopPlatform?: 'darwin' | 'win32' | null
+  /** Native desktop identity for account and embedded Platform requests; null identifies the client as web. */
+  desktopPlatform?: 'darwin' | 'win32' | 'linux' | null
   /** Optional frontend deployment selector for embedded Usage and Top-up pages. */
   embeddedPageDist?: string
   /** Exact HTTP(S) origin allowed to receive account tokens for inference and files. */
@@ -1185,35 +1308,65 @@ export interface Config {
 <!-- END GENERATED config-catalog:@hackdevcode/dsh-deepseek-account -->
 
 <!-- BEGIN GENERATED config-catalog:@hackdevcode/dsh-deepseek-chat-import -->
-<a id="deepseek-aidsh-deepseek-chat-import"></a>
+<a id="hackdevcodedsh-deepseek-chat-import"></a>
 
 ## `@hackdevcode/dsh-deepseek-chat-import`
 
-- `inject`: `typert` · `connection` · `sessionPersistence` · `workspaceRegistry`
-- `source`: [`packages/experimental/deepseek-chat-import/src/index.ts:36`](../packages/experimental/deepseek-chat-import/src/index.ts)
+- `inject`: `typert` · `connection` · `agents` · `sessionData` · `sessionPersistence` · `workspaceRegistry`
+- `source`: [`packages/account/deepseek-chat-import/src/index.ts`](../packages/account/deepseek-chat-import/src/index.ts)
 
 ```ts config-catalog
 /** Deployment limits of the importer. */
 export interface Config {
   /** Most Sessions one import writes, choosing the conversations the export index lists as most recently updated. */
   maxSessions: number
-  /** Largest export archive, in bytes, one upload may carry; the whole archive is held in memory while it is imported. */
+  /** Largest export archive, in bytes, one upload or account download may carry. */
   maxUploadBytes: number
+  /**
+   * Directory an archive is staged in while it is imported; it needs free space for one archive of `maxUploadBytes`.
+   * The staged file has no name, and its bytes are freed when the import ends or the Host process exits.
+   */
+  stagingDirectory: string
   /** Largest declared uncompressed size, in bytes, of one archive entry; larger entries are not decompressed. */
   maxEntryBytes: number
   /** Largest UTF-8 size, in bytes, of an imported title, matching the session-title service's limit of the composition. */
   maxTitleBytes: number
+  /** Account import: wait, in milliseconds, between two reads of the server's export task. */
+  exportPollIntervalMs: number
+  /** Account import: longest wait, in milliseconds, for the server to finish the export; the server-side export continues after it. */
+  exportWaitTimeoutMs: number
 }
 ```
 <!-- END GENERATED config-catalog:@hackdevcode/dsh-deepseek-chat-import -->
 
+<!-- BEGIN GENERATED config-catalog:@hackdevcode/dsh-device-hub -->
+<a id="hackdevcodedsh-device-hub"></a>
+
+## `@hackdevcode/dsh-device-hub`
+
+- `inject`: `connection`
+- `source`: [`packages/host/device-hub/src/index.ts`](../packages/host/device-hub/src/index.ts)
+
+```ts config-catalog
+/** Deployment limits for the Host's device directory. */
+export interface Config {
+  /** Mount the built-in browser profile recognition provider. Defaults to true. */
+  browserProfileRecognition?: boolean
+  /** Maximum number of device rows without a Peer binding, including pending requests. */
+  maxDevices: number
+  /** Delay between directory reads and between presence attempts while the Hub is reloading. */
+  pollIntervalMs: number
+}
+```
+<!-- END GENERATED config-catalog:@hackdevcode/dsh-device-hub -->
+
 <!-- BEGIN GENERATED config-catalog:@hackdevcode/dsh-dingtalk -->
-<a id="deepseek-aidsh-dingtalk"></a>
+<a id="hackdevcodedsh-dingtalk"></a>
 
 ## `@hackdevcode/dsh-dingtalk`
 
 - `inject`: `cliAccounts` · `skills`
-- `source`: [`packages/connector/dingtalk/src/index.ts:34`](../packages/connector/dingtalk/src/index.ts)
+- `source`: [`packages/connector/dingtalk/src/index.ts`](../packages/connector/dingtalk/src/index.ts)
 
 ```ts config-catalog
 /** Where dws and its skills come from, and how long one download may take. */
@@ -1230,28 +1383,30 @@ export interface Config {
 ```
 <!-- END GENERATED config-catalog:@hackdevcode/dsh-dingtalk -->
 
-<!-- BEGIN GENERATED config-catalog:@hackdevcode/dsh-environment -->
-<a id="deepseek-aidsh-environment"></a>
+<!-- BEGIN GENERATED config-catalog:@hackdevcode/dsh-exec-host -->
+<a id="hackdevcodedsh-exec-host"></a>
 
-## `@hackdevcode/dsh-environment`
+## `@hackdevcode/dsh-exec-host`
 
-- `source`: [`packages/experimental/environment/src/index.ts:34`](../packages/experimental/environment/src/index.ts)
+- `source`: [`packages/experimental/exec-host/src/index.ts`](../packages/experimental/exec-host/src/index.ts)
 
 ```ts config-catalog
-/** Connection and execution bounds shared by registered environments. */
+/** Connection and execution bounds shared by registered execution hosts. */
 export interface Config {
   /** Largest frame in either direction; a larger message travels as several frames. At least 1024 and at most `maxMessageBytes`. */
   maxFrameBytes: number
   /**
    * Largest encoded message in either direction: a run's source, arguments and method names, its result, or one origin
-   * call or result. It also bounds `exec` output. At least 1024.
+   * call or result. It also sizes the output tails `exec` keeps. At least 1024.
    */
   maxMessageBytes: number
   /** Largest number of outstanding runs, and of outstanding host calls from the daemon. */
   maxPending: number
   /**
    * Time the daemon has to answer a cancelled run before the connection closes and the next run reconnects. The daemon
-   * terminates the worker thread of a run that has not stopped within half of it.
+   * terminates the worker thread of a run that has not stopped within half of it, and answers only once the run's
+   * `exec` process groups have ended, which takes up to `killGraceMs` while a command still runs; below `killGraceMs`
+   * the connection closes before such a run's answer arrives, and the run is reported as an unknown outcome.
    */
   cancelGraceMs: number
   /** Time between SIGTERM and SIGKILL for the process groups of a run's remaining `exec` calls. */
@@ -1260,18 +1415,18 @@ export interface Config {
   connectTimeoutMs: number
 }
 ```
-<!-- END GENERATED config-catalog:@hackdevcode/dsh-environment -->
+<!-- END GENERATED config-catalog:@hackdevcode/dsh-exec-host -->
 
-<!-- BEGIN GENERATED config-catalog:@hackdevcode/dsh-environment-local -->
-<a id="deepseek-aidsh-environment-local"></a>
+<!-- BEGIN GENERATED config-catalog:@hackdevcode/dsh-exec-host-local -->
+<a id="hackdevcodedsh-exec-host-local"></a>
 
-## `@hackdevcode/dsh-environment-local`
+## `@hackdevcode/dsh-exec-host-local`
 
-- `inject`: `environments` · `subprocess`
-- `source`: [`packages/experimental/environment-local/src/index.ts:16`](../packages/experimental/environment-local/src/index.ts)
+- `inject`: `execHosts` · `subprocess`
+- `source`: [`packages/experimental/exec-host-local/src/index.ts`](../packages/experimental/exec-host-local/src/index.ts)
 
 ```ts config-catalog
-/** One local execution environment. */
+/** One local execution host. */
 export interface Config {
   /** Stable provider-owned registry key. */
   handle: string
@@ -1281,7 +1436,7 @@ export interface Config {
   cwd: string
   /** Node executable used to start the execution process. */
   node: string
-  /** Daemon entry; omission uses the installed environment package's bundle. */
+  /** Daemon entry; omission uses the installed execution host package's bundle. */
   daemon?: string
   /** Additional daemon termination grace after allowing its exec process groups their negotiated grace. */
   killGraceMs: number
@@ -1289,18 +1444,18 @@ export interface Config {
   maxStderrBytes: number
 }
 ```
-<!-- END GENERATED config-catalog:@hackdevcode/dsh-environment-local -->
+<!-- END GENERATED config-catalog:@hackdevcode/dsh-exec-host-local -->
 
-<!-- BEGIN GENERATED config-catalog:@hackdevcode/dsh-environment-ssh -->
-<a id="deepseek-aidsh-environment-ssh"></a>
+<!-- BEGIN GENERATED config-catalog:@hackdevcode/dsh-exec-host-ssh -->
+<a id="hackdevcodedsh-exec-host-ssh"></a>
 
-## `@hackdevcode/dsh-environment-ssh`
+## `@hackdevcode/dsh-exec-host-ssh`
 
-- `inject`: `environments` · `subprocess`
-- `source`: [`packages/experimental/environment-ssh/src/index.ts:31`](../packages/experimental/environment-ssh/src/index.ts)
+- `inject`: `execHosts` · `subprocess`
+- `source`: [`packages/experimental/exec-host-ssh/src/index.ts`](../packages/experimental/exec-host-ssh/src/index.ts)
 
 ```ts config-catalog
-/** One SSH environment; no model argument selects these values. */
+/** One SSH execution host; no model argument selects these values. */
 export interface Config {
   /** Provider-owned registry key; omission derives it from the SSH destination. */
   handle?: string
@@ -1310,10 +1465,31 @@ export interface Config {
   configFile?: string
   /** OpenSSH destination or `ssh_config` alias; user, key and proxy settings come from the user's OpenSSH configuration. */
   host: string
-  /** Absolute daemon destination; omission uses ~/.cache/dsh/environment/daemon.js on the remote machine. */
+  /**
+   * Absolute daemon destination. Omission uses `~/.cache/dsh/daemon/daemon-<protocol major>.js` on the remote
+   * machine, so releases of different protocol majors share one destination.
+   */
   daemonPath?: string
-  /** Node executable on the destination. */
-  node: string
+  /** Use this destination executable instead of provisioning Node. Omit for managed Node. Incompatible with a local Node file. */
+  node?: string
+  /** Managed executable options. Each omitted field uses its default. */
+  bootstrap?: {
+    /** Node sources are HTTPS distribution bases. The first supplies checksums for unpinned releases. */
+    node?: BinaryBootstrapConfig & {
+      /** Exact managed Node release, including when a local executable is supplied. */
+      version?: string
+    }
+    /** Ripgrep sources are HTTP(S) npm registry bases for the pinned `@vscode/ripgrep` tarball. */
+    ripgrep?: BinaryBootstrapConfig & {
+      /**
+       * Total ripgrep setup budget in milliseconds: every download attempt, verification, upload and installation.
+       * Keep below the registry's `connectTimeoutMs`. When it expires, the daemon starts without ripgrep.
+       */
+      setupTimeoutMs?: number
+    }
+    /** Node source and checksum probe budget, and maximum time without data during a ripgrep download, in milliseconds. */
+    downloadStallTimeoutMs?: number
+  }
   /** `SHA256:` host-key fingerprints trusted without confirmation when the host is not yet in known_hosts. */
   hostKeys: string[]
   /** Absolute known_hosts file where trusted keys are recorded; read before the user's own files. Omission uses the DSH state directory. */
@@ -1322,22 +1498,37 @@ export interface Config {
   ssh: string[]
   /** `ssh-keygen` argv prefix. */
   sshKeygen: string[]
+  /**
+   * `scp` argv prefix without options, such as `['scp']`, which copies files with OpenSSH `scp`. The default, an empty
+   * prefix, copies through the daemon, as a missing executable does.
+   */
+  scp?: string[]
   /** Grace between termination and forced kill of OpenSSH processes. */
   killGraceMs: number
   /** Retained bytes of OpenSSH standard error and helper output. */
   maxOutputBytes: number
 }
+
+/** Acquisition options shared by the managed executables. */
+interface BinaryBootstrapConfig {
+  /** At least one source base URL, tried in order. */
+  sources?: string[]
+  /** Absolute local path (or `~/` path) to a destination executable. Supplying a file skips downloads. */
+  file?: string
+  /** Download budget in milliseconds on the destination and then on this host. */
+  downloadTimeoutMs?: number
+}
 ```
-<!-- END GENERATED config-catalog:@hackdevcode/dsh-environment-ssh -->
+<!-- END GENERATED config-catalog:@hackdevcode/dsh-exec-host-ssh -->
 
-<!-- BEGIN GENERATED config-catalog:@hackdevcode/dsh-environment-ssh-config -->
-<a id="deepseek-aidsh-environment-ssh-config"></a>
+<!-- BEGIN GENERATED config-catalog:@hackdevcode/dsh-exec-host-ssh-config -->
+<a id="hackdevcodedsh-exec-host-ssh-config"></a>
 
-## `@hackdevcode/dsh-environment-ssh-config`
+## `@hackdevcode/dsh-exec-host-ssh-config`
 
-- `inject`: `environments`
-- `refs`: [`SshEnvironment`](../packages/experimental/environment-ssh/src/index.ts)
-- `source`: [`packages/experimental/environment-ssh-config/src/index.ts:19`](../packages/experimental/environment-ssh-config/src/index.ts)
+- `inject`: `execHosts`
+- `refs`: [`SshExecHost`](../packages/experimental/exec-host-ssh/src/index.ts)
+- `source`: [`packages/experimental/exec-host-ssh-config/src/index.ts`](../packages/experimental/exec-host-ssh-config/src/index.ts)
 
 ```ts config-catalog
 /** Discovery source and common SSH-provider configuration. */
@@ -1351,18 +1542,18 @@ export interface Config {
   /** Milliseconds without further changes to the watched files and directories before discovery runs again. */
   debounceMs: number
   /** Common daemon and transport settings; each alias supplies host, handle, displayName and configFile. */
-  ssh: Omit<Partial<SshEnvironment.Config>, 'host' | 'handle' | 'displayName' | 'configFile'>
+  ssh: Omit<Partial<SshExecHost.Config>, 'host' | 'handle' | 'displayName' | 'configFile'>
 }
 ```
-<!-- END GENERATED config-catalog:@hackdevcode/dsh-environment-ssh-config -->
+<!-- END GENERATED config-catalog:@hackdevcode/dsh-exec-host-ssh-config -->
 
 <!-- BEGIN GENERATED config-catalog:@hackdevcode/dsh-experimental-api-speech-to-text -->
-<a id="deepseek-aidsh-experimental-api-speech-to-text"></a>
+<a id="hackdevcodedsh-experimental-api-speech-to-text"></a>
 
 ## `@hackdevcode/dsh-experimental-api-speech-to-text`
 
 - `inject`: `speechToText` · `typert`
-- `source`: [`packages/experimental/api-speech-to-text/src/index.ts:20`](../packages/experimental/api-speech-to-text/src/index.ts)
+- `source`: [`packages/experimental/api-speech-to-text/src/index.ts`](../packages/experimental/api-speech-to-text/src/index.ts)
 
 ```ts config-catalog
 /** Limits applied before decoding or calling a provider. */
@@ -1376,13 +1567,13 @@ export interface Config {
 <!-- END GENERATED config-catalog:@hackdevcode/dsh-experimental-api-speech-to-text -->
 
 <!-- BEGIN GENERATED config-catalog:@hackdevcode/dsh-experimental-browser-use-chrome-devtools-mcp -->
-<a id="deepseek-aidsh-experimental-browser-use-chrome-devtools-mcp"></a>
+<a id="hackdevcodedsh-experimental-browser-use-chrome-devtools-mcp"></a>
 
 ## `@hackdevcode/dsh-experimental-browser-use-chrome-devtools-mcp`
 
 - `inject`: `browserUse` · `agents` · `tools` · `systemPrompt` · `workingDirectory`
 - `refs`: `BrowserMcpConfig` (`@hackdevcode/dsh-experimental-browser-use-runtime/mcp`)
-- `source`: [`packages/experimental/browser-use-chrome-devtools-mcp/src/index.ts:15`](../packages/experimental/browser-use-chrome-devtools-mcp/src/index.ts)
+- `source`: [`packages/experimental/browser-use-chrome-devtools-mcp/src/index.ts`](../packages/experimental/browser-use-chrome-devtools-mcp/src/index.ts)
 
 ```ts config-catalog
 /** Fixed Chromium launch or existing-browser attachment settings. */
@@ -1391,13 +1582,13 @@ export type Config = BrowserMcpConfig
 <!-- END GENERATED config-catalog:@hackdevcode/dsh-experimental-browser-use-chrome-devtools-mcp -->
 
 <!-- BEGIN GENERATED config-catalog:@hackdevcode/dsh-experimental-browser-use-playwright-mcp -->
-<a id="deepseek-aidsh-experimental-browser-use-playwright-mcp"></a>
+<a id="hackdevcodedsh-experimental-browser-use-playwright-mcp"></a>
 
 ## `@hackdevcode/dsh-experimental-browser-use-playwright-mcp`
 
 - `inject`: `browserUse` · `agents` · `tools` · `systemPrompt` · `workingDirectory`
 - `refs`: `BrowserMcpConfig` (`@hackdevcode/dsh-experimental-browser-use-runtime/mcp`)
-- `source`: [`packages/experimental/browser-use-playwright-mcp/src/index.ts:16`](../packages/experimental/browser-use-playwright-mcp/src/index.ts)
+- `source`: [`packages/experimental/browser-use-playwright-mcp/src/index.ts`](../packages/experimental/browser-use-playwright-mcp/src/index.ts)
 
 ```ts config-catalog
 /** Fixed Chromium launch or existing-browser attachment settings. */
@@ -1406,13 +1597,13 @@ export type Config = BrowserMcpConfig
 <!-- END GENERATED config-catalog:@hackdevcode/dsh-experimental-browser-use-playwright-mcp -->
 
 <!-- BEGIN GENERATED config-catalog:@hackdevcode/dsh-experimental-browser-use-stagehand-native -->
-<a id="deepseek-aidsh-experimental-browser-use-stagehand-native"></a>
+<a id="hackdevcodedsh-experimental-browser-use-stagehand-native"></a>
 
 ## `@hackdevcode/dsh-experimental-browser-use-stagehand-native`
 
 - `inject`: `browserUse` · `agents` · `tools` · `systemPrompt`
 - `refs`: `ModelConfig` (`@browserbasehq/stagehand`)
-- `source`: [`packages/experimental/browser-use-stagehand-native/src/index.ts:32`](../packages/experimental/browser-use-stagehand-native/src/index.ts)
+- `source`: [`packages/experimental/browser-use-stagehand-native/src/index.ts`](../packages/experimental/browser-use-stagehand-native/src/index.ts)
 
 ```ts config-catalog
 /** Profile-owned browser connection and independent Stagehand model credentials. */
@@ -1446,12 +1637,12 @@ export interface StagehandModelConfig {
 <!-- END GENERATED config-catalog:@hackdevcode/dsh-experimental-browser-use-stagehand-native -->
 
 <!-- BEGIN GENERATED config-catalog:@hackdevcode/dsh-experimental-claude-code-mods -->
-<a id="deepseek-aidsh-experimental-claude-code-mods"></a>
+<a id="hackdevcodedsh-experimental-claude-code-mods"></a>
 
 ## `@hackdevcode/dsh-experimental-claude-code-mods`
 
 - `inject`: `workingDirectory` · `agents`
-- `source`: [`packages/experimental/claude-code-mods/src/index.ts:54`](../packages/experimental/claude-code-mods/src/index.ts)
+- `source`: [`packages/experimental/claude-code-mods/src/index.ts`](../packages/experimental/claude-code-mods/src/index.ts)
 
 ```ts config-catalog
 /** Plugin config: the limits mod hooks run under. */
@@ -1473,13 +1664,13 @@ export interface Config {
 <!-- END GENERATED config-catalog:@hackdevcode/dsh-experimental-claude-code-mods -->
 
 <!-- BEGIN GENERATED config-catalog:@hackdevcode/dsh-experimental-client-ui-cot-translation -->
-<a id="deepseek-aidsh-experimental-client-ui-cot-translation"></a>
+<a id="hackdevcodedsh-experimental-client-ui-cot-translation"></a>
 
 ## `@hackdevcode/dsh-experimental-client-ui-cot-translation`
 
 - `inject`: `translator` · `typert` · `sessionController`
 - `refs`: [`TranslationProvider`](subsystems/translation.md) · `Volatile` (`@hackdevcode/cordis`)
-- `source`: [`packages/experimental/client-ui-cot-translation/src/index.ts:14`](../packages/experimental/client-ui-cot-translation/src/index.ts)
+- `source`: [`packages/experimental/client-ui-cot-translation/src/index.ts`](../packages/experimental/client-ui-cot-translation/src/index.ts)
 
 ```ts config-catalog
 /** Live preferences presented on the bundle's Plugins page. */
@@ -1501,12 +1692,12 @@ export interface CotTranslationPreferences {
 <!-- END GENERATED config-catalog:@hackdevcode/dsh-experimental-client-ui-cot-translation -->
 
 <!-- BEGIN GENERATED config-catalog:@hackdevcode/dsh-experimental-client-ui-forge -->
-<a id="deepseek-aidsh-experimental-client-ui-forge"></a>
+<a id="hackdevcodedsh-experimental-client-ui-forge"></a>
 
 ## `@hackdevcode/dsh-experimental-client-ui-forge`
 
 - `inject`: `forge` · `forgeSession` · `sessionProjections` · `workingDirectory` · `fs` · `subprocess` · `sandbox` · `sandboxPolicy` · `agents`
-- `source`: [`packages/experimental/client-ui-forge/src/types.ts:659`](../packages/experimental/client-ui-forge/src/types.ts)
+- `source`: [`packages/experimental/client-ui-forge/src/types.ts`](../packages/experimental/client-ui-forge/src/types.ts)
 
 ```ts config-catalog
 /** Host settings of the forge panel Remote. */
@@ -1570,7 +1761,10 @@ export interface Config {
   maxCachedLensBytes?: number
   /** Most line annotations a changes view shows in one file, across every annotation source. */
   maxAnnotationsPerFile?: number
-  /** Milliseconds between two reads of the review page's lists while the page is open. */
+  /**
+   * Milliseconds between two reads of the review page's lists while the page is open, and how old a host's lists may
+   * be when the page opens again without reading them anew.
+   */
   reviewListIntervalMs?: number
   /** Milliseconds between two reads of the review page's navigation count while it is shown. */
   reviewCountIntervalMs?: number
@@ -1583,13 +1777,13 @@ export interface Config {
 <!-- END GENERATED config-catalog:@hackdevcode/dsh-experimental-client-ui-forge -->
 
 <!-- BEGIN GENERATED config-catalog:@hackdevcode/dsh-experimental-computer-use-cua-driver-mcp -->
-<a id="deepseek-aidsh-experimental-computer-use-cua-driver-mcp"></a>
+<a id="hackdevcodedsh-experimental-computer-use-cua-driver-mcp"></a>
 
 ## `@hackdevcode/dsh-experimental-computer-use-cua-driver-mcp`
 
 - `inject`: `computerUse` · `tools`
 - `refs`: [`McpClient`](../packages/mcp/mcp-client/src/index.ts)
-- `source`: [`packages/experimental/computer-use-cua-driver-mcp/src/index.ts:21`](../packages/experimental/computer-use-cua-driver-mcp/src/index.ts)
+- `source`: [`packages/experimental/computer-use-cua-driver-mcp/src/index.ts`](../packages/experimental/computer-use-cua-driver-mcp/src/index.ts)
 
 ```ts config-catalog
 /** Installed executable and MCP connection overrides. */
@@ -1607,11 +1801,11 @@ export interface Config {
 <!-- END GENERATED config-catalog:@hackdevcode/dsh-experimental-computer-use-cua-driver-mcp -->
 
 <!-- BEGIN GENERATED config-catalog:@hackdevcode/dsh-experimental-forge -->
-<a id="deepseek-aidsh-experimental-forge"></a>
+<a id="hackdevcodedsh-experimental-forge"></a>
 
 ## `@hackdevcode/dsh-experimental-forge`
 
-- `source`: [`packages/experimental/forge/src/types.ts:932`](../packages/experimental/forge/src/types.ts)
+- `source`: [`packages/experimental/forge/src/types.ts`](../packages/experimental/forge/src/types.ts)
 
 ```ts config-catalog
 /** Poll cadence and fetch deadline for watched change requests. */
@@ -1629,13 +1823,13 @@ export interface Config {
 <!-- END GENERATED config-catalog:@hackdevcode/dsh-experimental-forge -->
 
 <!-- BEGIN GENERATED config-catalog:@hackdevcode/dsh-experimental-forge-github -->
-<a id="deepseek-aidsh-experimental-forge-github"></a>
+<a id="hackdevcodedsh-experimental-forge-github"></a>
 
 ## `@hackdevcode/dsh-experimental-forge-github`
 
 - `inject`: `forge`
 - `refs`: `Volatile` (`@hackdevcode/cordis`)
-- `source`: [`packages/experimental/forge-github/src/index.ts:22`](../packages/experimental/forge-github/src/index.ts)
+- `source`: [`packages/experimental/forge-github/src/index.ts`](../packages/experimental/forge-github/src/index.ts)
 
 ```ts config-catalog
 /** GitHub CLI executable, served hosts, and invocation limits. */
@@ -1674,12 +1868,12 @@ export interface Config {
 <!-- END GENERATED config-catalog:@hackdevcode/dsh-experimental-forge-github -->
 
 <!-- BEGIN GENERATED config-catalog:@hackdevcode/dsh-experimental-forge-session -->
-<a id="deepseek-aidsh-experimental-forge-session"></a>
+<a id="hackdevcodedsh-experimental-forge-session"></a>
 
 ## `@hackdevcode/dsh-experimental-forge-session`
 
 - `inject`: `forge` · `sessions` · `sessionProjections`
-- `source`: [`packages/experimental/forge-session/src/types.ts:160`](../packages/experimental/forge-session/src/types.ts)
+- `source`: [`packages/experimental/forge-session/src/types.ts`](../packages/experimental/forge-session/src/types.ts)
 
 ```ts config-catalog
 /** Deployment settings of `forgeSession`. */
@@ -1691,18 +1885,45 @@ export interface Config {
 <!-- END GENERATED config-catalog:@hackdevcode/dsh-experimental-forge-session -->
 
 <!-- BEGIN GENERATED config-catalog:@hackdevcode/dsh-experimental-inspector -->
-<a id="deepseek-aidsh-experimental-inspector"></a>
+<a id="hackdevcodedsh-experimental-inspector"></a>
 
 ## `@hackdevcode/dsh-experimental-inspector`
 
 - `inject`: `webServer` · `connection`
-- `source`: [`packages/experimental/inspector/src/index.ts:66`](../packages/experimental/inspector/src/index.ts)
+- `refs`: `Volatile` (`@hackdevcode/cordis`)
+- `source`: [`packages/experimental/inspector/src/index.ts`](../packages/experimental/inspector/src/index.ts)
 
 ```ts config-catalog
 /** Host plugin configuration. Fetch capture is enabled by default. */
-export interface Config extends Omit<InspectorOptions, 'clientOrigins'> {
+export interface Config extends HostPluginConfig {}
+
+/**
+ * Configuration consumed by the Host implementation after package-entry validation.
+ * A `Volatile` field applies to the running Inspector without restarting its Worker; every other field is fixed when
+ * the Worker starts.
+ */
+export interface HostPluginConfig extends Omit<InspectorOptions, 'clientOrigins' | LiveOption> {
   /** Browser origins allowed to open the Client ingest WebSocket. */
   clientOrigins?: string[]
+  /** Whether to observe calls through `globalThis.fetch`; switching it off keeps the Network records already retained. */
+  captureFetch: Volatile<boolean>
+  /**
+   * Whether to keep a rolling CPU profile of the Host main thread and retain the profile covering each stall;
+   * switching it off drops the retained captures.
+   */
+  profileStalls: Volatile<boolean>
+  /** Host main-thread heartbeat gap, in milliseconds, that counts as a stall. */
+  stallThresholdMs: Volatile<number>
+  /** Host heartbeat and Worker polling interval in milliseconds; smaller than `stallThresholdMs`. */
+  stallHeartbeatIntervalMs: Volatile<number>
+  /** Stall-free profile length, in milliseconds, after which the profile is discarded and restarted. */
+  stallWindowMs: Volatile<number>
+  /** Stall length, in milliseconds, at which the profile is captured while the stall continues. */
+  stallMaxCaptureMs: Volatile<number>
+  /** Captured stall profiles retained for DevTools connections; lowering it evicts the oldest captures. */
+  maxStallProfiles: Volatile<number>
+  /** Whether to register the `inspector-trace` skill, which adds one entry to every Agent's skill catalog. */
+  traceSkill: Volatile<boolean>
 }
 
 /** User-facing Host options; every memory and lifecycle bound is configurable. */
@@ -1755,17 +1976,35 @@ export interface InspectorOptions {
   readonly maxCordisNodes?: number
   /** Disconnected Cordis snapshots retained after their live realm closes. */
   readonly maxDisconnectedCordisTrees?: number
+  /** Whether to keep a rolling CPU profile of the Host main thread and retain the profile covering each stall. */
+  readonly profileStalls?: boolean
+  /** Host main-thread heartbeat gap, in milliseconds, that counts as a stall. */
+  readonly stallThresholdMs?: number
+  /** Host heartbeat and Worker polling interval in milliseconds; smaller than `stallThresholdMs`. */
+  readonly stallHeartbeatIntervalMs?: number
+  /** V8 sampling interval, in microseconds, of the stall profile. */
+  readonly stallSamplingIntervalUs?: number
+  /** Stall-free profile length, in milliseconds, after which the profile is discarded and restarted. */
+  readonly stallWindowMs?: number
+  /** Stall length, in milliseconds, at which the profile is captured while the stall continues. */
+  readonly stallMaxCaptureMs?: number
+  /** Captured stall profiles retained for DevTools connections. */
+  readonly maxStallProfiles?: number
 }
+
+/** Inspector options that the Host plugin reads again on every `loader/volatile-update`. */
+type LiveOption = 'captureFetch' | 'profileStalls' | 'stallThresholdMs' | 'stallHeartbeatIntervalMs' | 'stallWindowMs'
+  | 'stallMaxCaptureMs' | 'maxStallProfiles'
 ```
 <!-- END GENERATED config-catalog:@hackdevcode/dsh-experimental-inspector -->
 
 <!-- BEGIN GENERATED config-catalog:@hackdevcode/dsh-experimental-speech-to-text -->
-<a id="deepseek-aidsh-experimental-speech-to-text"></a>
+<a id="hackdevcodedsh-experimental-speech-to-text"></a>
 
 ## `@hackdevcode/dsh-experimental-speech-to-text`
 
 - `refs`: `Volatile` (`@hackdevcode/cordis`)
-- `source`: [`packages/experimental/speech-to-text/src/index.ts:31`](../packages/experimental/speech-to-text/src/index.ts)
+- `source`: [`packages/experimental/speech-to-text/src/index.ts`](../packages/experimental/speech-to-text/src/index.ts)
 
 ```ts config-catalog
 /** Live selection read before a transcription starts; `configure()` writes it through the profile. */
@@ -1781,12 +2020,12 @@ export interface Config {
 <!-- END GENERATED config-catalog:@hackdevcode/dsh-experimental-speech-to-text -->
 
 <!-- BEGIN GENERATED config-catalog:@hackdevcode/dsh-experimental-speech-to-text-sensevoice -->
-<a id="deepseek-aidsh-experimental-speech-to-text-sensevoice"></a>
+<a id="hackdevcodedsh-experimental-speech-to-text-sensevoice"></a>
 
 ## `@hackdevcode/dsh-experimental-speech-to-text-sensevoice`
 
 - `inject`: `speechToText` · `subprocess`
-- `source`: [`packages/experimental/speech-to-text-sensevoice/src/config.ts:6`](../packages/experimental/speech-to-text-sensevoice/src/config.ts)
+- `source`: [`packages/experimental/speech-to-text-sensevoice/src/config.ts`](../packages/experimental/speech-to-text-sensevoice/src/config.ts)
 
 ```ts config-catalog
 /** Local runtime, inference, and retention settings. */
@@ -1842,12 +2081,12 @@ export interface Config {
 <!-- END GENERATED config-catalog:@hackdevcode/dsh-experimental-speech-to-text-sensevoice -->
 
 <!-- BEGIN GENERATED config-catalog:@hackdevcode/dsh-experimental-subagent-oar -->
-<a id="deepseek-aidsh-experimental-subagent-oar"></a>
+<a id="hackdevcodedsh-experimental-subagent-oar"></a>
 
 ## `@hackdevcode/dsh-experimental-subagent-oar`
 
 - `inject`: `subagents`
-- `source`: [`packages/experimental/subagent-oar/src/index.ts:27`](../packages/experimental/subagent-oar/src/index.ts)
+- `source`: [`packages/experimental/subagent-oar/src/index.ts`](../packages/experimental/subagent-oar/src/index.ts)
 
 ```ts config-catalog
 /** Native runtime selection and deployment settings for one provider instance. */
@@ -1871,12 +2110,12 @@ export interface Config {
 <!-- END GENERATED config-catalog:@hackdevcode/dsh-experimental-subagent-oar -->
 
 <!-- BEGIN GENERATED config-catalog:@hackdevcode/dsh-experimental-tool-subagent-oar -->
-<a id="deepseek-aidsh-experimental-tool-subagent-oar"></a>
+<a id="hackdevcodedsh-experimental-tool-subagent-oar"></a>
 
 ## `@hackdevcode/dsh-experimental-tool-subagent-oar`
 
 - `inject`: `tools` · `subagents`
-- `source`: [`packages/experimental/tool-subagent-oar/src/index.ts:12`](../packages/experimental/tool-subagent-oar/src/index.ts)
+- `source`: [`packages/experimental/tool-subagent-oar/src/index.ts`](../packages/experimental/tool-subagent-oar/src/index.ts)
 
 ```ts config-catalog
 /** Deployment-owned runtime choices exposed by the external delegation tool. */
@@ -1890,11 +2129,11 @@ export interface Config {
 <!-- END GENERATED config-catalog:@hackdevcode/dsh-experimental-tool-subagent-oar -->
 
 <!-- BEGIN GENERATED config-catalog:@hackdevcode/dsh-experimental-translator -->
-<a id="deepseek-aidsh-experimental-translator"></a>
+<a id="hackdevcodedsh-experimental-translator"></a>
 
 ## `@hackdevcode/dsh-experimental-translator`
 
-- `source`: [`packages/experimental/translator/src/index.ts:25`](../packages/experimental/translator/src/index.ts)
+- `source`: [`packages/experimental/translator/src/index.ts`](../packages/experimental/translator/src/index.ts)
 
 ```ts config-catalog
 /** Routing and bounds for anonymous requests and independent native model translation. */
@@ -1929,13 +2168,13 @@ export type PaidTranslationProvider = 'deepseek-account' | 'deepseek-official'
 <!-- END GENERATED config-catalog:@hackdevcode/dsh-experimental-translator -->
 
 <!-- BEGIN GENERATED config-catalog:@hackdevcode/dsh-experimental-worktree -->
-<a id="deepseek-aidsh-experimental-worktree"></a>
+<a id="hackdevcodedsh-experimental-worktree"></a>
 
 ## `@hackdevcode/dsh-experimental-worktree`
 
 - `inject`: `workingDirectory` · `fs` · `subprocess` · `sandbox` · `sandboxPolicy` · `sessionProjections`
 - `refs`: `Volatile` (`@hackdevcode/cordis`)
-- `source`: [`packages/experimental/worktree/src/index.ts:46`](../packages/experimental/worktree/src/index.ts)
+- `source`: [`packages/experimental/worktree/src/index.ts`](../packages/experimental/worktree/src/index.ts)
 
 ```ts config-catalog
 /** Worktree location, generated names, executables, subprocess resource limits, and the archive cleanup switch. */
@@ -1965,12 +2204,12 @@ export interface Config {
 <!-- END GENERATED config-catalog:@hackdevcode/dsh-experimental-worktree -->
 
 <!-- BEGIN GENERATED config-catalog:@hackdevcode/dsh-feishu -->
-<a id="deepseek-aidsh-feishu"></a>
+<a id="hackdevcodedsh-feishu"></a>
 
 ## `@hackdevcode/dsh-feishu`
 
 - `inject`: `cliAccounts` · `skills` · `subprocess`
-- `source`: [`packages/connector/feishu/src/index.ts:33`](../packages/connector/feishu/src/index.ts)
+- `source`: [`packages/connector/feishu/src/index.ts`](../packages/connector/feishu/src/index.ts)
 
 ```ts config-catalog
 /** Where lark-cli is. */
@@ -1985,12 +2224,12 @@ export interface Config {
 <!-- END GENERATED config-catalog:@hackdevcode/dsh-feishu -->
 
 <!-- BEGIN GENERATED config-catalog:@hackdevcode/dsh-file-reference-local -->
-<a id="deepseek-aidsh-file-reference-local"></a>
+<a id="hackdevcodedsh-file-reference-local"></a>
 
 ## `@hackdevcode/dsh-file-reference-local`
 
 - `inject`: `agents` · `workingDirectory`
-- `source`: [`packages/context/file-reference-local/src/index.ts:26`](../packages/context/file-reference-local/src/index.ts)
+- `source`: [`packages/context/file-reference-local/src/index.ts`](../packages/context/file-reference-local/src/index.ts)
 
 ```ts config-catalog
 /** Local file-reference discovery configuration. */
@@ -2006,13 +2245,13 @@ export interface Config {
 <!-- END GENERATED config-catalog:@hackdevcode/dsh-file-reference-local -->
 
 <!-- BEGIN GENERATED config-catalog:@hackdevcode/dsh-forge-gitlab -->
-<a id="deepseek-aidsh-forge-gitlab"></a>
+<a id="hackdevcodedsh-forge-gitlab"></a>
 
 ## `@hackdevcode/dsh-forge-gitlab`
 
 - `inject`: `forge`
 - `refs`: `Volatile` (`@hackdevcode/cordis`)
-- `source`: [`packages/experimental/forge-gitlab/src/index.ts:22`](../packages/experimental/forge-gitlab/src/index.ts)
+- `source`: [`packages/experimental/forge-gitlab/src/index.ts`](../packages/experimental/forge-gitlab/src/index.ts)
 
 ```ts config-catalog
 /** GitLab CLI executable, served hosts, and read limits. */
@@ -2020,8 +2259,9 @@ export interface Config {
   /** GitLab CLI executable name or absolute host path. */
   glabCommand?: string
   /**
-   * Host names this provider serves, at least one; list self-managed GitLab hosts explicitly. Editable live: the
-   * provider registers again with the new list.
+   * Host names this provider serves, at least one. The provider also serves the hosts the GitLab CLI is signed in to
+   * when the CLI reports them as JSON, which glab does from version 1.122.0; list every other self-managed GitLab host
+   * here. Editable live: the provider registers again with the new list.
    */
   hosts: Volatile<string[]>
   /** Deadline in milliseconds for one `glab` invocation. */
@@ -2047,11 +2287,11 @@ export interface Config {
 <!-- END GENERATED config-catalog:@hackdevcode/dsh-forge-gitlab -->
 
 <!-- BEGIN GENERATED config-catalog:@hackdevcode/dsh-frame-forwarding -->
-<a id="deepseek-aidsh-frame-forwarding"></a>
+<a id="hackdevcodedsh-frame-forwarding"></a>
 
 ## `@hackdevcode/dsh-frame-forwarding`
 
-- `source`: [`packages/experimental/frame-forwarding/src/config.ts:13`](../packages/experimental/frame-forwarding/src/config.ts)
+- `source`: [`packages/shared-texture/frame-forwarding/src/config.ts`](../packages/shared-texture/frame-forwarding/src/config.ts)
 
 ```ts config-catalog
 /** Receiver limits passed to the Host service. */
@@ -2084,11 +2324,11 @@ export interface Config {
 <!-- END GENERATED config-catalog:@hackdevcode/dsh-frame-forwarding -->
 
 <!-- BEGIN GENERATED config-catalog:@hackdevcode/dsh-fs-local -->
-<a id="deepseek-aidsh-fs-local"></a>
+<a id="hackdevcodedsh-fs-local"></a>
 
 ## `@hackdevcode/dsh-fs-local`
 
-- `source`: [`packages/fs/fs-local/src/index.ts:53`](../packages/fs/fs-local/src/index.ts)
+- `source`: [`packages/fs/fs-local/src/index.ts`](../packages/fs/fs-local/src/index.ts)
 
 ```ts config-catalog
 /** Configuration for the local filesystem backend. */
@@ -2105,13 +2345,13 @@ export interface Config {
 <!-- END GENERATED config-catalog:@hackdevcode/dsh-fs-local -->
 
 <!-- BEGIN GENERATED config-catalog:@hackdevcode/dsh-fs-sandbox -->
-<a id="deepseek-aidsh-fs-sandbox"></a>
+<a id="hackdevcodedsh-fs-sandbox"></a>
 
 ## `@hackdevcode/dsh-fs-sandbox`
 
 - `inject`: `sandboxPolicy`
-- `refs`: [`LocalConfig`](#deepseek-aidsh-fs-local)
-- `source`: [`packages/fs/fs-sandbox/src/index.ts:45`](../packages/fs/fs-sandbox/src/index.ts)
+- `refs`: [`LocalConfig`](#hackdevcodedsh-fs-local)
+- `source`: [`packages/fs/fs-sandbox/src/index.ts`](../packages/fs/fs-sandbox/src/index.ts)
 
 ```ts config-catalog
 /**
@@ -2125,12 +2365,12 @@ export type Config = LocalConfig
 <!-- END GENERATED config-catalog:@hackdevcode/dsh-fs-sandbox -->
 
 <!-- BEGIN GENERATED config-catalog:@hackdevcode/dsh-goal -->
-<a id="deepseek-aidsh-goal"></a>
+<a id="hackdevcodedsh-goal"></a>
 
 ## `@hackdevcode/dsh-goal`
 
 - `inject`: `agents` · `sessionProjections`
-- `source`: [`packages/goal/goal/src/index.ts:169`](../packages/goal/goal/src/index.ts)
+- `source`: [`packages/goal/goal/src/index.ts`](../packages/goal/goal/src/index.ts)
 
 ```ts config-catalog
 /** Deployment defaults for goal creation. */
@@ -2142,13 +2382,13 @@ export interface Config {
 <!-- END GENERATED config-catalog:@hackdevcode/dsh-goal -->
 
 <!-- BEGIN GENERATED config-catalog:@hackdevcode/dsh-headless -->
-<a id="deepseek-aidsh-headless"></a>
+<a id="hackdevcodedsh-headless"></a>
 
 ## `@hackdevcode/dsh-headless`
 
 - `inject`: `agentDefaultModel` · `agents` · `sessions`
 - `refs`: [`ApprovalPolicy`](subsystems/approval.md)
-- `source`: [`packages/bundle/headless/src/index.ts:49`](../packages/bundle/headless/src/index.ts)
+- `source`: [`packages/bundle/headless/src/index.ts`](../packages/bundle/headless/src/index.ts)
 
 ```ts config-catalog
 /** Plugin config: the task and run options resolved from this app's injected provider service. */
@@ -2168,12 +2408,12 @@ export interface Config {
 <!-- END GENERATED config-catalog:@hackdevcode/dsh-headless -->
 
 <!-- BEGIN GENERATED config-catalog:@hackdevcode/dsh-hmr -->
-<a id="deepseek-aidsh-hmr"></a>
+<a id="hackdevcodedsh-hmr"></a>
 
 ## `@hackdevcode/dsh-hmr`
 
 - `refs`: `ChokidarOptions` (`chokidar`)
-- `source`: [`packages/boot/hmr/src/index.ts:56`](../packages/boot/hmr/src/index.ts)
+- `source`: [`packages/boot/hmr/src/index.ts`](../packages/boot/hmr/src/index.ts)
 
 ```ts config-catalog
 /** Module roots and watcher timing, with Chokidar deployment options. */
@@ -2191,12 +2431,12 @@ export interface HmrConfig extends ChokidarOptions {
 <!-- END GENERATED config-catalog:@hackdevcode/dsh-hmr -->
 
 <!-- BEGIN GENERATED config-catalog:@hackdevcode/dsh-hooks-claude-code -->
-<a id="deepseek-aidsh-hooks-claude-code"></a>
+<a id="hackdevcodedsh-hooks-claude-code"></a>
 
 ## `@hackdevcode/dsh-hooks-claude-code`
 
 - `inject`: `shell` · `agents` · `workingDirectory`
-- `source`: [`packages/experimental/hooks-claude-code/src/index.ts:54`](../packages/experimental/hooks-claude-code/src/index.ts)
+- `source`: [`packages/experimental/hooks-claude-code/src/index.ts`](../packages/experimental/hooks-claude-code/src/index.ts)
 
 ```ts config-catalog
 /** Plugin config: where the CC hook config lives + substitution roots. */
@@ -2230,12 +2470,12 @@ export interface Config {
 <!-- END GENERATED config-catalog:@hackdevcode/dsh-hooks-claude-code -->
 
 <!-- BEGIN GENERATED config-catalog:@hackdevcode/dsh-hooks-codex -->
-<a id="deepseek-aidsh-hooks-codex"></a>
+<a id="hackdevcodedsh-hooks-codex"></a>
 
 ## `@hackdevcode/dsh-hooks-codex`
 
 - `inject`: `shell` · `agents` · `workingDirectory`
-- `source`: [`packages/experimental/hooks-codex/src/index.ts:53`](../packages/experimental/hooks-codex/src/index.ts)
+- `source`: [`packages/experimental/hooks-codex/src/index.ts`](../packages/experimental/hooks-codex/src/index.ts)
 
 ```ts config-catalog
 /** Plugin config: where the Codex hooks.json lives + the model name for payloads. */
@@ -2258,12 +2498,12 @@ export interface Config {
 <!-- END GENERATED config-catalog:@hackdevcode/dsh-hooks-codex -->
 
 <!-- BEGIN GENERATED config-catalog:@hackdevcode/dsh-host-authentication-desktop -->
-<a id="deepseek-aidsh-host-authentication-desktop"></a>
+<a id="hackdevcodedsh-host-authentication-desktop"></a>
 
 ## `@hackdevcode/dsh-host-authentication-desktop`
 
 - `inject`: `connection` · `connection.authentication`
-- `source`: [`packages/host/authentication-desktop/src/index.ts:12`](../packages/host/authentication-desktop/src/index.ts)
+- `source`: [`packages/host/authentication-desktop/src/index.ts`](../packages/host/authentication-desktop/src/index.ts)
 
 ```ts config-catalog
 /** In-memory startup input supplied by the Desktop process owner. */
@@ -2275,28 +2515,35 @@ export interface Config {
 <!-- END GENERATED config-catalog:@hackdevcode/dsh-host-authentication-desktop -->
 
 <!-- BEGIN GENERATED config-catalog:@hackdevcode/dsh-host-authentication-token -->
-<a id="deepseek-aidsh-host-authentication-token"></a>
+<a id="hackdevcodedsh-host-authentication-token"></a>
 
 ## `@hackdevcode/dsh-host-authentication-token`
 
 - `inject`: `connection` · `connection.authentication` · `credentials`
-- `source`: [`packages/host/authentication-token/src/index.ts:16`](../packages/host/authentication-token/src/index.ts)
+- `refs`: `LogoutMode` (`@hackdevcode/dsh-device-hub/types`)
+- `source`: [`packages/host/authentication-token/src/index.ts`](../packages/host/authentication-token/src/index.ts)
 
 ```ts config-catalog
 /** Default browser and API cookie lifetime. */
 export interface Config {
   /** Absolute cookie lifetime in days; default 30. */
   cookieMaxAgeDays: number
+  /** Whether Token revokes the selected device's browser credentials. Defaults to revoke. */
+  browserLogout?: LogoutMode
+  /** Optional stable name for this listener's credential directory when its port changes. */
+  logoutRealm?: string
+  /** Time to wait for graceful mux closure after Token commits a device revocation. */
+  logoutCloseTimeoutMs?: number
 }
 ```
 <!-- END GENERATED config-catalog:@hackdevcode/dsh-host-authentication-token -->
 
 <!-- BEGIN GENERATED config-catalog:@hackdevcode/dsh-host-directory-picker-browse -->
-<a id="deepseek-aidsh-host-directory-picker-browse"></a>
+<a id="hackdevcodedsh-host-directory-picker-browse"></a>
 
 ## `@hackdevcode/dsh-host-directory-picker-browse`
 
-- `source`: [`packages/host/directory-picker-browse/src/index.ts:181`](../packages/host/directory-picker-browse/src/index.ts)
+- `source`: [`packages/host/directory-picker-browse/src/index.ts`](../packages/host/directory-picker-browse/src/index.ts)
 
 ```ts config-catalog
 /** Validated plugin configuration. */
@@ -2308,12 +2555,12 @@ export interface Config {
 <!-- END GENERATED config-catalog:@hackdevcode/dsh-host-directory-picker-browse -->
 
 <!-- BEGIN GENERATED config-catalog:@hackdevcode/dsh-host-frontend-static -->
-<a id="deepseek-aidsh-host-frontend-static"></a>
+<a id="hackdevcodedsh-host-frontend-static"></a>
 
 ## `@hackdevcode/dsh-host-frontend-static`
 
 - `inject`: `webServer` · `connection`
-- `source`: [`packages/host/frontend-static/src/index.ts:34`](../packages/host/frontend-static/src/index.ts)
+- `source`: [`packages/host/frontend-static/src/index.ts`](../packages/host/frontend-static/src/index.ts)
 
 ```ts config-catalog
 /** Plugin config: the dist anchor. */
@@ -2325,12 +2572,12 @@ export interface Config {
 <!-- END GENERATED config-catalog:@hackdevcode/dsh-host-frontend-static -->
 
 <!-- BEGIN GENERATED config-catalog:@hackdevcode/dsh-host-open-in-app -->
-<a id="deepseek-aidsh-host-open-in-app"></a>
+<a id="hackdevcodedsh-host-open-in-app"></a>
 
 ## `@hackdevcode/dsh-host-open-in-app`
 
 - `inject`: `webServer` · `subprocess`
-- `source`: [`packages/host/open-in-app/src/index.ts:46`](../packages/host/open-in-app/src/index.ts)
+- `source`: [`packages/host/open-in-app/src/index.ts`](../packages/host/open-in-app/src/index.ts)
 
 ```ts config-catalog
 /** Open-in-app host configuration. */
@@ -2357,12 +2604,12 @@ export interface Config {
 <!-- END GENERATED config-catalog:@hackdevcode/dsh-host-open-in-app -->
 
 <!-- BEGIN GENERATED config-catalog:@hackdevcode/dsh-host-product-telemetry-otel -->
-<a id="deepseek-aidsh-host-product-telemetry-otel"></a>
+<a id="hackdevcodedsh-host-product-telemetry-otel"></a>
 
 ## `@hackdevcode/dsh-host-product-telemetry-otel`
 
 - `inject`: `otel`
-- `source`: [`packages/host/product-telemetry-otel/src/index.ts:18`](../packages/host/product-telemetry-otel/src/index.ts)
+- `source`: [`packages/host/product-telemetry-otel/src/index.ts`](../packages/host/product-telemetry-otel/src/index.ts)
 
 ```ts config-catalog
 /** Collector routing, application identity, and bounded in-memory batch settings. */
@@ -2394,11 +2641,11 @@ export interface Config {
 <!-- END GENERATED config-catalog:@hackdevcode/dsh-host-product-telemetry-otel -->
 
 <!-- BEGIN GENERATED config-catalog:@hackdevcode/dsh-host-webserver -->
-<a id="deepseek-aidsh-host-webserver"></a>
+<a id="hackdevcodedsh-host-webserver"></a>
 
 ## `@hackdevcode/dsh-host-webserver`
 
-- `source`: [`packages/host/webserver/src/index.ts:171`](../packages/host/webserver/src/index.ts)
+- `source`: [`packages/host/webserver/src/index.ts`](../packages/host/webserver/src/index.ts)
 
 ```ts config-catalog
 /** Web server listen, TLS, and response-compression config. */
@@ -2447,21 +2694,20 @@ export interface TlsConfig {
 <!-- END GENERATED config-catalog:@hackdevcode/dsh-host-webserver -->
 
 <!-- BEGIN GENERATED config-catalog:@hackdevcode/dsh-im -->
-<a id="deepseek-aidsh-im"></a>
+<a id="hackdevcodedsh-im"></a>
 
 ## `@hackdevcode/dsh-im`
 
 - `inject`: `satori` · `agents` · `sessions` · `sessionPersistence` · `storageDomain` · `attachments`
-- `source`: [`packages/experimental/im/src/api.ts:314`](../packages/experimental/im/src/api.ts)
+- `source`: [`packages/experimental/im/src/api.ts`](../packages/experimental/im/src/api.ts)
 
 ```ts config-catalog
 /**
- * Deployment configuration of the IM host: the admission rules plus the limits the store, the send pipeline and the
- * `im_*` tools enforce. The schemastery value with the field defaults lives in `config.ts`.
+ * Deployment configuration of the IM host: the limits the store, the send pipeline and the `im_*` tools enforce.
+ * Admission rules are not configured here; plugins provide them through `ctx.im.sources.provide`. The schemastery
+ * value with the field defaults lives in `config.ts`.
  */
 export interface ImConfig {
-  /** Ordered admission rules; the first match admits. Chats matched by no source are neither stored nor emitted. */
-  sources: ImSourceConfig[]
   /** Minimum age before settled records may expire, ms. */
   retentionMs: number
   /** Maximum retained message records per chat. */
@@ -2477,6 +2723,12 @@ export interface ImConfig {
    * recovery remain held (default 30 s).
    */
   compositionWarnMs: number
+  /**
+   * How long after start a pending message whose source is not registered stays pending, ms: plugins that provide
+   * sources start after the host, and a message they admitted before a restart waits for its rule instead of settling
+   * as `ignored`. Once the wait has passed, such a message settles as `ignored` with reason `source <id> removed`.
+   */
+  sourceWaitMs: number
   /** Inbound media admission: whether admitted images and files are downloaded for the model, and their bounds. */
   media: {
     /** Download admitted images and files so the model can read them; `false` keeps only their labels. */
@@ -2525,82 +2777,17 @@ export interface ImConfig {
      */
     fileDir: string
   }
-  /**
-   * Default dispatcher: the innermost `im/message` listener. Absent, a message no listener handled is ignored;
-   * present, every addressed message no listener handled reaches one shared hosted session (`im:dispatcher`).
-   */
-  defaultDispatch?: ImDispatcherConfig | undefined
 }
-
-/**
- * One ordered admission rule: the first rule matching a chat admits it, and a chat matched by no rule is neither
- * stored nor emitted. `writable` grants sessions the right to publish into the chat.
- */
-export interface ImSourceConfig {
-  /** Stable operator id (branded as {@link ImSourceId} on `ImChat.source`). */
-  id: string
-  /** Bot id `lark:cli_xxx` | `qq:102106848` | `*`. */
-  bot: string
-  /** Platform chat ids; absent or empty = any chat of the bot. */
-  chats?: string[]
-  /** Sender allowlist (platform user ids); absent or empty = any. */
-  users?: string[]
-  /** Sessions may publish into these chats. */
-  writable: boolean
-  /** `all` (default; history needs non-addressed messages) or only addressed messages. */
-  store: 'all' | 'addressed'
-}
-
-/**
- * The default dispatcher of messages no other listener handled: one hosted session (key `im:dispatcher`, owner
- * `dispatcher`) that accumulates a binding per chat it hears and reads every message with a chat header.
- */
-export interface ImDispatcherConfig {
-  /** Agent preset of the dispatcher session. */
-  agentPreset: string
-  /** Explicit model-provider route. */
-  provider: string
-  /** Model id on the configured provider route. */
-  model: string
-  /** Absolute working directory of the dispatcher session. */
-  cwd: string
-  /** Output renderer id (default `none`: only the agent's own IM tools publish). */
-  output: string
-  /** How a dispatched message reaches the agent (default `steer`). */
-  delivery: ImDeliveryMode
-  /**
-   * Global tools the dispatcher session keeps visible (the composition's `restrict`). The dispatcher answers chats
-   * that share one history, so an operator can withdraw tools that must not act for every chat at once.
-   */
-  restrict?: {
-    /** Global tool names that stay visible; everything else is removed. */
-    allow?: string[]
-    /** Global tool names removed from visibility. */
-    deny?: string[]
-  } | undefined
-  /** The prompt section rendered for the dispatcher session only. */
-  prompt: {
-    /** Unique section name in the system prompt (default `im:dispatcher`). */
-    name: string
-    /** Position among the sections (default 81, right after `tool:im`). */
-    order: number
-    /** Guidance text of the dispatcher session. */
-    text: string
-  }
-}
-
-/** How a delivery reaches the session's agent: wake or join the running turn, queue a turn, or add context without waking. */
-export type ImDeliveryMode = 'steer' | 'followup' | 'inject'
 ```
 <!-- END GENERATED config-catalog:@hackdevcode/dsh-im -->
 
 <!-- BEGIN GENERATED config-catalog:@hackdevcode/dsh-im-session-commands -->
-<a id="deepseek-aidsh-im-session-commands"></a>
+<a id="hackdevcodedsh-im-session-commands"></a>
 
 ## `@hackdevcode/dsh-im-session-commands`
 
 - `inject`: `im` · `commands` · `agents` · `storageDomain`
-- `source`: [`packages/experimental/im-session-commands/src/config.ts:11`](../packages/experimental/im-session-commands/src/config.ts)
+- `source`: [`packages/experimental/im-session-commands/src/config.ts`](../packages/experimental/im-session-commands/src/config.ts)
 
 ```ts config-catalog
 /** Operator configuration of the slash commands: who may act, which names pass through, reply language, and receipt retention. */
@@ -2635,11 +2822,11 @@ export type SessionCommandsLocale = 'zh' | 'en'
 <!-- END GENERATED config-catalog:@hackdevcode/dsh-im-session-commands -->
 
 <!-- BEGIN GENERATED config-catalog:@hackdevcode/dsh-jobs-local -->
-<a id="deepseek-aidsh-jobs-local"></a>
+<a id="hackdevcodedsh-jobs-local"></a>
 
 ## `@hackdevcode/dsh-jobs-local`
 
-- `source`: [`packages/jobs/jobs-local/src/index.ts:47`](../packages/jobs/jobs-local/src/index.ts)
+- `source`: [`packages/jobs/jobs-local/src/index.ts`](../packages/jobs/jobs-local/src/index.ts)
 
 ```ts config-catalog
 /** Configuration for the process-local job registry. */
@@ -2663,13 +2850,35 @@ export interface Config {
 ```
 <!-- END GENERATED config-catalog:@hackdevcode/dsh-jobs-local -->
 
+<!-- BEGIN GENERATED config-catalog:@hackdevcode/dsh-latest-reminder -->
+<a id="hackdevcodedsh-latest-reminder"></a>
+
+## `@hackdevcode/dsh-latest-reminder`
+
+- `inject`: `agents`
+- `source`: [`packages/context/latest-reminder/src/index.ts`](../packages/context/latest-reminder/src/index.ts)
+
+```ts config-catalog
+/** Reminder language and fallback zone. Invalid values fail plugin load. */
+export interface Config {
+  /** Language of the weekday and language segments. Omit to use the Host process language, or English when it has no entry. */
+  language?: ReminderLanguage
+  /** Zone of the date when the user input reports no browser zone. Omit to use the process zone. */
+  timeZone?: string
+}
+
+/** One language the reminder can be written in. */
+export type ReminderLanguage = typeof REMINDER_LANGUAGES[number]
+```
+<!-- END GENERATED config-catalog:@hackdevcode/dsh-latest-reminder -->
+
 <!-- BEGIN GENERATED config-catalog:@hackdevcode/dsh-linear -->
-<a id="deepseek-aidsh-linear"></a>
+<a id="hackdevcodedsh-linear"></a>
 
 ## `@hackdevcode/dsh-linear`
 
 - `inject`: `mcpManager` · `systemPrompt`
-- `source`: [`packages/connector/linear/src/index.ts:29`](../packages/connector/linear/src/index.ts)
+- `source`: [`packages/connector/linear/src/index.ts`](../packages/connector/linear/src/index.ts)
 
 ```ts config-catalog
 /** Linear MCP endpoint and tool loading for the managed server entry. */
@@ -2683,13 +2892,13 @@ export interface Config {
 <!-- END GENERATED config-catalog:@hackdevcode/dsh-linear -->
 
 <!-- BEGIN GENERATED config-catalog:@hackdevcode/dsh-llm-deepseek-account -->
-<a id="deepseek-aidsh-llm-deepseek-account"></a>
+<a id="hackdevcodedsh-llm-deepseek-account"></a>
 
 ## `@hackdevcode/dsh-llm-deepseek-account`
 
 - `inject`: `llm` · `deepseekAuth`
 - `refs`: [`ModelListingConfig`](../packages/llm/llm-deepseek/src/index.ts) · [`ModelOverride`](../packages/llm/llm-deepseek/src/index.ts) · [`ProtocolConfig`](../packages/llm/llm-deepseek/src/index.ts) · `Volatile` (`@hackdevcode/cordis`)
-- `source`: [`packages/llm/llm-deepseek-account/src/config.ts:15`](../packages/llm/llm-deepseek-account/src/config.ts)
+- `source`: [`packages/llm/llm-deepseek-account/src/config.ts`](../packages/llm/llm-deepseek-account/src/config.ts)
 
 ```ts config-catalog
 /** Account route configuration; authentication comes exclusively from the account service. */
@@ -2701,13 +2910,13 @@ export interface Config extends Omit<ProtocolConfig, 'models'>, ModelListingConf
 <!-- END GENERATED config-catalog:@hackdevcode/dsh-llm-deepseek-account -->
 
 <!-- BEGIN GENERATED config-catalog:@hackdevcode/dsh-llm-deepseek-api-key -->
-<a id="deepseek-aidsh-llm-deepseek-api-key"></a>
+<a id="hackdevcodedsh-llm-deepseek-api-key"></a>
 
 ## `@hackdevcode/dsh-llm-deepseek-api-key`
 
 - `inject`: `llm` · `deepseekAuth`
 - `refs`: [`ModelListingConfig`](../packages/llm/llm-deepseek/src/index.ts) · [`ProtocolConfig`](../packages/llm/llm-deepseek/src/index.ts) · `Volatile` (`@hackdevcode/cordis`)
-- `source`: [`packages/llm/llm-deepseek-api-key/src/config.ts:18`](../packages/llm/llm-deepseek-api-key/src/config.ts)
+- `source`: [`packages/llm/llm-deepseek-api-key/src/config.ts`](../packages/llm/llm-deepseek-api-key/src/config.ts)
 
 ```ts config-catalog
 /** Messages configuration with a per-request API-key reference. */
@@ -2719,12 +2928,12 @@ export interface Config extends ProtocolConfig, ModelListingConfig {
 <!-- END GENERATED config-catalog:@hackdevcode/dsh-llm-deepseek-api-key -->
 
 <!-- BEGIN GENERATED config-catalog:@hackdevcode/dsh-llm-mock -->
-<a id="deepseek-aidsh-llm-mock"></a>
+<a id="hackdevcodedsh-llm-mock"></a>
 
 ## `@hackdevcode/dsh-llm-mock`
 
 - `inject`: `llm`
-- `source`: [`packages/experimental/llm-mock/src/index.ts:17`](../packages/experimental/llm-mock/src/index.ts)
+- `source`: [`packages/experimental/llm-mock/src/index.ts`](../packages/experimental/llm-mock/src/index.ts)
 
 ```ts config-catalog
 /** Mock route settings. */
@@ -2736,13 +2945,13 @@ export interface Config {
 <!-- END GENERATED config-catalog:@hackdevcode/dsh-llm-mock -->
 
 <!-- BEGIN GENERATED config-catalog:@hackdevcode/dsh-llm-pi-ai -->
-<a id="deepseek-aidsh-llm-pi-ai"></a>
+<a id="hackdevcodedsh-llm-pi-ai"></a>
 
 ## `@hackdevcode/dsh-llm-pi-ai`
 
 - `inject`: `llm`
-- `refs`: `Api` (`@earendil-works/pi-ai`) · `CacheRetention` (`@earendil-works/pi-ai`) · `Model` (`@earendil-works/pi-ai`) · `ModelThinkingLevel` (`@earendil-works/pi-ai`) · `OpenAICompletionsCompat` (`@earendil-works/pi-ai`) · [`RetryPolicyConfig`](../packages/llm/llm/src/index.ts) · `ThinkingBudgets` (`@earendil-works/pi-ai`) · `Transport` (`@earendil-works/pi-ai`) · `Volatile` (`@hackdevcode/cordis`)
-- `source`: [`packages/llm/llm-pi-ai/src/config.ts:259`](../packages/llm/llm-pi-ai/src/config.ts)
+- `refs`: `Api` (`@earendil-works/pi-ai`) · `CacheRetention` (`@earendil-works/pi-ai`) · `ChatTemplateKwargValue` (`@earendil-works/pi-ai`) · `Model` (`@earendil-works/pi-ai`) · `ModelThinkingLevel` (`@earendil-works/pi-ai`) · `OpenAICompletionsCompat` (`@earendil-works/pi-ai`) · [`RetryPolicyConfig`](../packages/llm/llm/src/index.ts) · `ThinkingBudgets` (`@earendil-works/pi-ai`) · `Transport` (`@earendil-works/pi-ai`) · `Volatile` (`@hackdevcode/cordis`)
+- `source`: [`packages/llm/llm-pi-ai/src/config.ts`](../packages/llm/llm-pi-ai/src/config.ts)
 
 ```ts config-catalog
 /** Plugin configuration: the provider routes this instance owns. */
@@ -2854,7 +3063,7 @@ export interface PiAiProviderProfile {
   requestImageBudgetCount?: number
   /** Total-pixel budget for each deterministic inline request version. */
   requestImagePixelBudget?: number
-  /** Maximum width and height for each request image; omission uses the selected pi-ai model's resize limits. */
+  /** Sets both request image limits in pixels. Omission uses the catalog width and height, defaulting each missing limit to 2000. */
   requestImageMaxDimension?: number
   /**
    * Hard per-image encoded-byte cap overriding the selected model's base64 budget.
@@ -2923,7 +3132,7 @@ export type PiAiModelOverride = Omit<PiAiModelProfile, 'id'>
  * not recognize the detection answers as though it were OpenAI itself, which
  * is wrong for most OpenAI-compatible gateways. So every field here is one a
  * deployment must be able to state because nothing can infer it, while the
- * fields pi-ai's catalog sets for a named vendor stay withheld.
+ * other fields pi-ai's catalog sets for a named vendor stay withheld.
  *
  * A field belongs to the protocols whose upstream compat type declares it: a
  * model-level switch its protocol does not take fails resolution, and a
@@ -2938,7 +3147,8 @@ export interface PiAiCompatProfile {
   /**
    * Whether the endpoint accepts the `developer` role for the system prompt,
    * which pi-ai sends only to a reasoning model; `false` keeps `system`.
-   * `openai-completions` and the three Responses protocols.
+   * Unset, `openai-completions` sends `developer` only to `api.openai.com`
+   * and the three Responses protocols send it to every endpoint.
    */
   supportsDeveloperRole?: boolean
   /** Whether the endpoint accepts `reasoning_effort`; `openai-completions`. */
@@ -2956,6 +3166,18 @@ export interface PiAiCompatProfile {
   requiresToolResultName?: boolean
   /** Whether a user message after tool results needs an assistant message between; `openai-completions`. */
   requiresAssistantAfterToolResult?: boolean
+  /**
+   * Whether a replayed assistant message without text, such as one carrying
+   * only tool calls, sends `""` instead of `null` content; `openai-completions`.
+   */
+  requiresNonNullAssistantContent?: boolean
+  /**
+   * Whether a request without tools sends `"tools": []` once the conversation
+   * holds tool calls or tool results; unset omits the field. Some proxies in
+   * front of Anthropic, such as older LiteLLM versions, reject such a request
+   * without it. `openai-completions`.
+   */
+  requiresToolsWithToolHistory?: boolean
   /** Whether thinking blocks must travel as text in `<thinking>` delimiters; `openai-completions`. */
   requiresThinkingAsText?: boolean
   /** Whether replayed assistant messages need an empty `reasoning_content` while reasoning is on; `openai-completions`. */
@@ -2969,9 +3191,9 @@ export interface PiAiCompatProfile {
    * entry or from pi-ai's own baseURL detection, neither of which resolution
    * can read, so kwargs set beside another format are sent nowhere.
    */
-  chatTemplateKwargs?: NonNullable<OpenAICompletionsCompat['chatTemplateKwargs']>
+  chatTemplateKwargs?: Record<string, PiAiChatTemplateKwarg>
   /** Arguments sent as `chat_template_args` under the `baseten` thinking format; `openai-completions`. */
-  chatTemplateArgs?: NonNullable<OpenAICompletionsCompat['chatTemplateArgs']>
+  chatTemplateArgs?: Record<string, PiAiChatTemplateKwarg>
   /** Alias for `thinkingTokenBudgetField: "thinking_token_budget"`; an explicit field wins. `openai-completions`. */
   supportsThinkingTokenBudget?: boolean
   /** Request field carrying the reasoning budget from `thinkingBudgets`; omitted unless configured. `openai-completions`. */
@@ -2981,12 +3203,24 @@ export interface PiAiCompatProfile {
   /** Whether `openai-responses` accepts `max_output_tokens`; `false` omits it. Azure and Codex ignore this shared compat field. */
   supportsMaxOutputTokens?: boolean
   /**
-   * Whether the endpoint accepts `strict` in tool definitions;
-   * `openai-completions`, the three Responses protocols, `bedrock-converse-stream`.
+   * Whether the endpoint accepts strict tool schemas; `openai-completions`,
+   * the three Responses protocols, `bedrock-converse-stream`,
+   * `mistral-conversations`, `google-generative-ai`, `google-vertex`.
+   * Unset, the two Google protocols decide from the model id and
+   * `mistral-conversations` sends no strict tool.
    */
   supportsStrictMode?: boolean
   /** Prompt-cache marker convention; `openai-completions`. */
   cacheControlFormat?: NonNullable<OpenAICompletionsCompat['cacheControlFormat']>
+  /**
+   * When the request carries `prompt_cache_key`: `enabled` sends it whenever
+   * caching is active, `disabled` never sends it, and `auto` keeps the
+   * protocol's default, which on `openai-completions` sends it only to
+   * `api.openai.com` or under long cache retention. `openai-completions`,
+   * `openai-responses`, and `azure-openai-responses`; Codex ignores this
+   * shared compat field and always sends the key.
+   */
+  promptCacheKeyMode?: PiAiPromptCacheKeyMode
   /**
    * Whether the endpoint accepts long prompt-cache retention;
    * `openai-completions`, the three Responses protocols, `anthropic-messages`.
@@ -3004,6 +3238,32 @@ export interface PiAiCompatProfile {
   allowEmptySignature?: boolean
   /** Whether the endpoint accepts Anthropic strict tool schemas; `anthropic-messages`. */
   supportsStrictTools?: boolean
+  /**
+   * Whether the endpoint continues Anthropic message threads, where a request
+   * carrying a Session id sends only the messages after the previous reply.
+   * Unset, pi-ai uses threads for a `baseURL` on `api.anthropic.com` and for
+   * no other endpoint; `anthropic-messages`.
+   */
+  supportsMessageThreads?: boolean
+  /**
+   * Whether the endpoint reads a `system` message placed after the first user
+   * message. `true` sends later system prompts as `system` messages in history
+   * order; `false` sends each as a user message wrapped in `<system-reminder>`.
+   * Unset keeps the installed catalog entry's value, and is `false` for a model
+   * the catalog does not list. `anthropic-messages`.
+   */
+  supportsMidConvoSystemMessages?: boolean
+  /**
+   * Whether the endpoint accepts `tool_addition` and `tool_removal` blocks.
+   * `true` keeps the request's `tools` list unchanged when tools change during
+   * a conversation and sends each change in a later `system` message; the
+   * endpoint must then also accept the `inline-tools-2026-09-15` beta. Takes
+   * effect only beside `supportsMidConvoSystemMessages: true`. `false` sends
+   * the current tools in `tools` on every request. Unset keeps the installed
+   * catalog entry's value, and is `false` for a model the catalog does not
+   * list. `anthropic-messages`.
+   */
+  supportsMidConvoToolChanges?: boolean
 }
 
 /** One request modality a pi-ai model may accept. */
@@ -3012,29 +3272,53 @@ export type PiAiModality = Model<Api>['input'][number]
 /**
  * Selectable reasoning efforts for one model: each key is a level the model
  * offers (and selectors show), and its value is the wire spelling dispatch
- * sends for it. `off` alone may leave its value empty — "supported, send
- * nothing" — because for most providers not thinking is the parameter's
- * absence; every other declared level must name a wire value. A level absent
- * from the dict is not offered.
+ * sends for it. Declaring `off` states that the model can turn reasoning off;
+ * it alone may leave its value empty. What a request that names no effort
+ * then carries is pi-ai's decision per protocol. The Responses protocols send
+ * `reasoning.effort: "none"` and Anthropic Messages sends `thinking: {type:
+ * "disabled"}` with `off` declared, and no reasoning parameter without it.
+ * Chat Completions sends nothing unless `compat.thinkingFormat` selects a
+ * vendor form: `deepseek` and `openrouter` send their off instruction only
+ * with `off` declared, while `zai`, `qwen`, and `qwen-chat-template` send
+ * theirs either way. Gemini sends a zero thinking budget, or the lowest level
+ * for a model that takes levels and declares no `off`. Every other declared
+ * level must name a wire value. A level absent from the dict is not offered.
  */
 export type PiAiReasoningEfforts = Partial<Record<ModelThinkingLevel, string | null>>
 
 /** One reasoning-dispatch wire format a profile may name. */
 export type PiAiThinkingFormat = NonNullable<OpenAICompletionsCompat['thinkingFormat']>
 
+/** One `chat_template_kwargs` or `chat_template_args` value: a literal or a placeholder. */
+export type PiAiChatTemplateKwarg = string | number | boolean | null | PiAiChatTemplatePlaceholder
+
 /** The reasoning-budget field spellings pi-ai accepts. */
 export type PiAiThinkingTokenBudgetField = NonNullable<OpenAICompletionsCompat['thinkingTokenBudgetField']>
+
+/** The conditions under which pi-ai sends `prompt_cache_key`. */
+export type PiAiPromptCacheKeyMode = NonNullable<OpenAICompletionsCompat['promptCacheKeyMode']>
+
+/** A template value that dispatch fills from the request's thinking state. */
+export interface PiAiChatTemplatePlaceholder {
+  /** Thinking state whose value dispatch sends in this entry's place. */
+  $var: PiAiChatTemplateVar
+  /** Whether dispatch leaves the entry out while thinking is off. */
+  omitWhenOff?: boolean
+}
+
+/** The request-state placeholders a `chat_template_kwargs` value may name. */
+export type PiAiChatTemplateVar = Extract<ChatTemplateKwargValue, object>['$var']
 ```
 <!-- END GENERATED config-catalog:@hackdevcode/dsh-llm-pi-ai -->
 
 <!-- BEGIN GENERATED config-catalog:@hackdevcode/dsh-llm-replay -->
-<a id="deepseek-aidsh-llm-replay"></a>
+<a id="hackdevcodedsh-llm-replay"></a>
 
 ## `@hackdevcode/dsh-llm-replay`
 
 - `inject`: `llm`
 - `refs`: [`LlmModelBadge`](../packages/llm/llm/src/index.ts) · [`ModelModality`](../packages/llm/llm/src/index.ts) · [`RetryPolicyConfig`](../packages/llm/llm/src/index.ts) · [`SystemPromptUpdate`](../packages/llm/llm/src/index.ts) · [`ToolUpdate`](../packages/llm/llm/src/index.ts)
-- `source`: [`packages/test-support/llm-replay/src/index.ts:1116`](../packages/test-support/llm-replay/src/index.ts)
+- `source`: [`packages/test-support/llm-replay/src/index.ts`](../packages/test-support/llm-replay/src/index.ts)
 
 ```ts config-catalog
 /** Plugin config: the {@link ReplayConfig} inputs, each defaulting to its `DSH_SNAPSHOT_*` env var in `apply`. */
@@ -3111,12 +3395,12 @@ export interface ReplayModelConfig {
 <!-- END GENERATED config-catalog:@hackdevcode/dsh-llm-replay -->
 
 <!-- BEGIN GENERATED config-catalog:@hackdevcode/dsh-llm-retry -->
-<a id="deepseek-aidsh-llm-retry"></a>
+<a id="hackdevcodedsh-llm-retry"></a>
 
 ## `@hackdevcode/dsh-llm-retry`
 
 - `inject`: `agents` · `sessionProjections`
-- `source`: [`packages/llm/llm-retry/src/index.ts:26`](../packages/llm/llm-retry/src/index.ts)
+- `source`: [`packages/llm/llm-retry/src/index.ts`](../packages/llm/llm-retry/src/index.ts)
 
 ```ts config-catalog
 /** This policy executor has no config; providers own `retryPolicy`. */
@@ -3125,12 +3409,12 @@ export type Config = Readonly<Record<string, never>>
 <!-- END GENERATED config-catalog:@hackdevcode/dsh-llm-retry -->
 
 <!-- BEGIN GENERATED config-catalog:@hackdevcode/dsh-lsp-stdio -->
-<a id="deepseek-aidsh-lsp-stdio"></a>
+<a id="hackdevcodedsh-lsp-stdio"></a>
 
 ## `@hackdevcode/dsh-lsp-stdio`
 
 - `inject`: `fs` · `lsp` · `subprocess`
-- `source`: [`packages/lsp/lsp-stdio/src/index.ts:71`](../packages/lsp/lsp-stdio/src/index.ts)
+- `source`: [`packages/lsp/lsp-stdio/src/index.ts`](../packages/lsp/lsp-stdio/src/index.ts)
 
 ```ts config-catalog
 /** Plugin configuration: provider id → local language-server configuration. */
@@ -3168,12 +3452,12 @@ export interface LspLocalServerConfig {
 <!-- END GENERATED config-catalog:@hackdevcode/dsh-lsp-stdio -->
 
 <!-- BEGIN GENERATED config-catalog:@hackdevcode/dsh-mcp-client -->
-<a id="deepseek-aidsh-mcp-client"></a>
+<a id="hackdevcodedsh-mcp-client"></a>
 
 ## `@hackdevcode/dsh-mcp-client`
 
 - `inject`: `tools`
-- `source`: [`packages/mcp/mcp-client/src/index.ts:136`](../packages/mcp/mcp-client/src/index.ts)
+- `source`: [`packages/mcp/mcp-client/src/index.ts`](../packages/mcp/mcp-client/src/index.ts)
 
 ```ts config-catalog
 /** Configuration for one stdio or Streamable HTTP MCP server. */
@@ -3282,13 +3566,13 @@ export interface McpOAuthConfig {
 <!-- END GENERATED config-catalog:@hackdevcode/dsh-mcp-client -->
 
 <!-- BEGIN GENERATED config-catalog:@hackdevcode/dsh-mcp-manager -->
-<a id="deepseek-aidsh-mcp-manager"></a>
+<a id="hackdevcodedsh-mcp-manager"></a>
 
 ## `@hackdevcode/dsh-mcp-manager`
 
 - `inject`: `tools`
 - `refs`: [`McpOAuthConfigInput`](../packages/mcp/mcp-client/src/index.ts) · [`ReconnectConfig`](../packages/mcp/mcp-client/src/index.ts) · `Volatile` (`@hackdevcode/cordis`)
-- `source`: [`packages/mcp/mcp-manager/src/index.ts:44`](../packages/mcp/mcp-manager/src/index.ts)
+- `source`: [`packages/mcp/mcp-manager/src/index.ts`](../packages/mcp/mcp-manager/src/index.ts)
 
 ```ts config-catalog
 /** Manager configuration with live server entries. */
@@ -3337,12 +3621,12 @@ export interface McpManagedServerEntry {
 <!-- END GENERATED config-catalog:@hackdevcode/dsh-mcp-manager -->
 
 <!-- BEGIN GENERATED config-catalog:@hackdevcode/dsh-message-feedback -->
-<a id="deepseek-aidsh-message-feedback"></a>
+<a id="hackdevcodedsh-message-feedback"></a>
 
 ## `@hackdevcode/dsh-message-feedback`
 
-- `inject`: `sessionPersistence` · `sessions`
-- `source`: [`packages/feedback/message-feedback/src/index.ts:40`](../packages/feedback/message-feedback/src/index.ts)
+- `inject`: `sessions` · `sessionProjections`
+- `source`: [`packages/feedback/message-feedback/src/index.ts`](../packages/feedback/message-feedback/src/index.ts)
 
 ```ts config-catalog
 /** Required deployment policy for optional notes. */
@@ -3354,12 +3638,12 @@ export interface Config {
 <!-- END GENERATED config-catalog:@hackdevcode/dsh-message-feedback -->
 
 <!-- BEGIN GENERATED config-catalog:@hackdevcode/dsh-notion -->
-<a id="deepseek-aidsh-notion"></a>
+<a id="hackdevcodedsh-notion"></a>
 
 ## `@hackdevcode/dsh-notion`
 
 - `inject`: `mcpManager` · `systemPrompt`
-- `source`: [`packages/connector/notion/src/index.ts:29`](../packages/connector/notion/src/index.ts)
+- `source`: [`packages/connector/notion/src/index.ts`](../packages/connector/notion/src/index.ts)
 
 ```ts config-catalog
 /** Notion MCP endpoint and tool loading for the managed server entry. */
@@ -3373,11 +3657,11 @@ export interface Config {
 <!-- END GENERATED config-catalog:@hackdevcode/dsh-notion -->
 
 <!-- BEGIN GENERATED config-catalog:@hackdevcode/dsh-office-kit -->
-<a id="deepseek-aidsh-office-kit"></a>
+<a id="hackdevcodedsh-office-kit"></a>
 
 ## `@hackdevcode/dsh-office-kit`
 
-- `source`: [`packages/document/office-kit/src/index.ts:54`](../packages/document/office-kit/src/index.ts)
+- `source`: [`packages/document/office-kit/src/index.ts`](../packages/document/office-kit/src/index.ts)
 
 ```ts config-catalog
 /** Provider concurrency and kit rendering/font configuration. */
@@ -3453,14 +3737,34 @@ export type DocumentRenderer = 'libreoffice' | 'poppler'
 ```
 <!-- END GENERATED config-catalog:@hackdevcode/dsh-office-kit -->
 
+<!-- BEGIN GENERATED config-catalog:@hackdevcode/dsh-otel -->
+<a id="hackdevcodedsh-otel"></a>
+
+## `@hackdevcode/dsh-otel`
+
+- `source`: [`packages/telemetry/otel/src/index.ts`](../packages/telemetry/otel/src/index.ts)
+
+```ts config-catalog
+/** Probe budgets for cached execution-environment snapshots. */
+export interface Config {
+  /** One-time shell executable probe budget in milliseconds. Defaults to 5000. */
+  probeTimeoutMs?: number
+  /** Maximum collected bytes per probe output stream. Defaults to 4096. */
+  probeMaxOutputBytes?: number
+  /** Delay before retrying a failed shell probe. Defaults to 30000. */
+  probeRetryIntervalMs?: number
+}
+```
+<!-- END GENERATED config-catalog:@hackdevcode/dsh-otel -->
+
 <!-- BEGIN GENERATED config-catalog:@hackdevcode/dsh-permission-presets -->
-<a id="deepseek-aidsh-permission-presets"></a>
+<a id="hackdevcodedsh-permission-presets"></a>
 
 ## `@hackdevcode/dsh-permission-presets`
 
 - `inject`: `shell` · `approval` · `sessions` · `agents` · `sessionProjections`
 - `refs`: [`ApprovalPolicy`](subsystems/approval.md) · [`SandboxMode`](subsystems/sandbox.md) · `Volatile` (`@hackdevcode/cordis`)
-- `source`: [`packages/interaction/permission-presets/src/index.ts:161`](../packages/interaction/permission-presets/src/index.ts)
+- `source`: [`packages/interaction/permission-presets/src/index.ts`](../packages/interaction/permission-presets/src/index.ts)
 
 ```ts config-catalog
 /** The {@link PermissionPresetService} config: preset table and composition default. */
@@ -3494,12 +3798,12 @@ export interface PresetSpec {
 <!-- END GENERATED config-catalog:@hackdevcode/dsh-permission-presets -->
 
 <!-- BEGIN GENERATED config-catalog:@hackdevcode/dsh-persona -->
-<a id="deepseek-aidsh-persona"></a>
+<a id="hackdevcodedsh-persona"></a>
 
 ## `@hackdevcode/dsh-persona`
 
 - `inject`: `systemPrompt`
-- `source`: [`packages/preset/persona/src/index.ts:23`](../packages/preset/persona/src/index.ts)
+- `source`: [`packages/preset/persona/src/index.ts`](../packages/preset/persona/src/index.ts)
 
 ```ts config-catalog
 /** Plugin config: the persona text this composition contributes. */
@@ -3524,12 +3828,12 @@ export interface Config {
 <!-- END GENERATED config-catalog:@hackdevcode/dsh-persona -->
 
 <!-- BEGIN GENERATED config-catalog:@hackdevcode/dsh-plan-mode -->
-<a id="deepseek-aidsh-plan-mode"></a>
+<a id="hackdevcodedsh-plan-mode"></a>
 
 ## `@hackdevcode/dsh-plan-mode`
 
 - `inject`: `tools` · `systemPrompt` · `sessionProjections` · `agents`
-- `source`: [`packages/plan/plan-mode/src/index.ts:73`](../packages/plan/plan-mode/src/index.ts)
+- `source`: [`packages/plan/plan-mode/src/index.ts`](../packages/plan/plan-mode/src/index.ts)
 
 ```ts config-catalog
 /** Deployment-owned plan guidance. */
@@ -3541,13 +3845,13 @@ export interface PlanModeConfig {
 <!-- END GENERATED config-catalog:@hackdevcode/dsh-plan-mode -->
 
 <!-- BEGIN GENERATED config-catalog:@hackdevcode/dsh-plugin-manager -->
-<a id="deepseek-aidsh-plugin-manager"></a>
+<a id="hackdevcodedsh-plugin-manager"></a>
 
 ## `@hackdevcode/dsh-plugin-manager`
 
 - `inject`: `loader` · `profileContext`
 - `refs`: [`NpmFileSource`](subsystems/boot.md)
-- `source`: [`packages/boot/plugin-manager/src/index.ts:57`](../packages/boot/plugin-manager/src/index.ts)
+- `source`: [`packages/boot/plugin-manager/src/index.ts`](../packages/boot/plugin-manager/src/index.ts)
 
 ```ts config-catalog
 /** The pnpm executable, registries, and limits for diagnostics, lookups and connection checks. */
@@ -3591,13 +3895,13 @@ export interface Config {
 <!-- END GENERATED config-catalog:@hackdevcode/dsh-plugin-manager -->
 
 <!-- BEGIN GENERATED config-catalog:@hackdevcode/dsh-plugin-market -->
-<a id="deepseek-aidsh-plugin-market"></a>
+<a id="hackdevcodedsh-plugin-market"></a>
 
 ## `@hackdevcode/dsh-plugin-market`
 
 - `inject`: `pluginManager`
 - `refs`: [`NpmFileSource`](subsystems/boot.md) · `Volatile` (`@hackdevcode/cordis`)
-- `source`: [`packages/boot/plugin-market/src/index.ts:45`](../packages/boot/plugin-market/src/index.ts)
+- `source`: [`packages/boot/plugin-market/src/index.ts`](../packages/boot/plugin-market/src/index.ts)
 
 ```ts config-catalog
 /** Index sources and fetch limits. */
@@ -3631,12 +3935,12 @@ export interface Config {
 <!-- END GENERATED config-catalog:@hackdevcode/dsh-plugin-market -->
 
 <!-- BEGIN GENERATED config-catalog:@hackdevcode/dsh-plugin-package-inventory-deepseek -->
-<a id="deepseek-aidsh-plugin-package-inventory-deepseek"></a>
+<a id="hackdevcodedsh-plugin-package-inventory-deepseek"></a>
 
 ## `@hackdevcode/dsh-plugin-package-inventory-deepseek`
 
 - `inject`: `agents` · `deepseekLlmApiExtensions` · `loader`
-- `source`: [`packages/llm/plugin-package-inventory-deepseek/src/index.ts:32`](../packages/llm/plugin-package-inventory-deepseek/src/index.ts)
+- `source`: [`packages/llm/plugin-package-inventory-deepseek/src/index.ts`](../packages/llm/plugin-package-inventory-deepseek/src/index.ts)
 
 ```ts config-catalog
 /** Plugin-package request contribution configuration. */
@@ -3648,12 +3952,12 @@ export interface Config {
 <!-- END GENERATED config-catalog:@hackdevcode/dsh-plugin-package-inventory-deepseek -->
 
 <!-- BEGIN GENERATED config-catalog:@hackdevcode/dsh-ptc-runtime-node -->
-<a id="deepseek-aidsh-ptc-runtime-node"></a>
+<a id="hackdevcodedsh-ptc-runtime-node"></a>
 
 ## `@hackdevcode/dsh-ptc-runtime-node`
 
 - `inject`: `fs` · `subprocess` · `sandbox` · `sandboxPolicy`
-- `source`: [`packages/ptc-runtime/ptc-runtime-node/src/config.ts:8`](../packages/ptc-runtime/ptc-runtime-node/src/config.ts)
+- `source`: [`packages/ptc-runtime/ptc-runtime-node/src/config.ts`](../packages/ptc-runtime/ptc-runtime-node/src/config.ts)
 
 ```ts config-catalog
 /** Deployment-varying runtime bounds and launch choices. */
@@ -3669,6 +3973,15 @@ export interface Config {
    * omitted, it is `SCOPED_REPL_BY_DEFAULT` from configuration.ts, currently true, with persistent-in-memory and false otherwise.
    */
   replScoped?: boolean
+  /**
+   * Restrict the program-visible API surface in VM-backed modes (`scoped-repl`, `repl`, `vm-script`) by
+   * exposing only ECMAScript built-ins, standard timers, `console`, `inspect`, `Image`, and host bindings,
+   * rejecting `import`/`import()` (unless satisfied by a runner `ProgramImportHandler`), and disabling
+   * string/Wasm code generation in `scoped-repl` and `vm-script`. This is not a security isolation boundary
+   * (host functions share the process, and OS file/process access is enforced by `sandbox`).
+   * Unsupported with `executionMode: per-call` (rejects at load).
+   */
+  disableNodeApi?: boolean
   /** Default elapsed deadline, including nested tool and approval waits. */
   timeoutMs?: number
   /** Maximum numeric elapsed budget accepted by resolve. */
@@ -3705,13 +4018,13 @@ export type LaunchConfig = {
 <!-- END GENERATED config-catalog:@hackdevcode/dsh-ptc-runtime-node -->
 
 <!-- BEGIN GENERATED config-catalog:@hackdevcode/dsh-pwsh-local -->
-<a id="deepseek-aidsh-pwsh-local"></a>
+<a id="hackdevcodedsh-pwsh-local"></a>
 
 ## `@hackdevcode/dsh-pwsh-local`
 
 - `inject`: `subprocess`
 - `refs`: `Volatile` (`@hackdevcode/cordis`)
-- `source`: [`packages/shell/pwsh-local/src/index.ts:58`](../packages/shell/pwsh-local/src/index.ts)
+- `source`: [`packages/shell/pwsh-local/src/index.ts`](../packages/shell/pwsh-local/src/index.ts)
 
 ```ts config-catalog
 /** Validated plugin configuration with live command budgets. */
@@ -3740,13 +4053,13 @@ export interface Config {
 <!-- END GENERATED config-catalog:@hackdevcode/dsh-pwsh-local -->
 
 <!-- BEGIN GENERATED config-catalog:@hackdevcode/dsh-pwsh-sandbox -->
-<a id="deepseek-aidsh-pwsh-sandbox"></a>
+<a id="hackdevcodedsh-pwsh-sandbox"></a>
 
 ## `@hackdevcode/dsh-pwsh-sandbox`
 
 - `inject`: `subprocess` · `sandbox` · `sandboxPolicy`
-- `refs`: [`LocalConfig`](#deepseek-aidsh-pwsh-local)
-- `source`: [`packages/shell/pwsh-sandbox/src/index.ts:40`](../packages/shell/pwsh-sandbox/src/index.ts)
+- `refs`: [`LocalConfig`](#hackdevcodedsh-pwsh-local)
+- `source`: [`packages/shell/pwsh-sandbox/src/index.ts`](../packages/shell/pwsh-sandbox/src/index.ts)
 
 ```ts config-catalog
 /**
@@ -3762,12 +4075,12 @@ export type Config = LocalConfig
 <!-- END GENERATED config-catalog:@hackdevcode/dsh-pwsh-sandbox -->
 
 <!-- BEGIN GENERATED config-catalog:@hackdevcode/dsh-read-aloud -->
-<a id="deepseek-aidsh-read-aloud"></a>
+<a id="hackdevcodedsh-read-aloud"></a>
 
 ## `@hackdevcode/dsh-read-aloud`
 
 - `inject`: `textToSpeech` · `typert` · `sessions` · `sessionPersistence`
-- `source`: [`packages/experimental/read-aloud/src/index.ts:31`](../packages/experimental/read-aloud/src/index.ts)
+- `source`: [`packages/experimental/read-aloud/src/index.ts`](../packages/experimental/read-aloud/src/index.ts)
 
 ```ts config-catalog
 /** Pacing of one reading; both values trade cost after an early stop against the number of requests. */
@@ -3780,12 +4093,39 @@ export interface Config {
 ```
 <!-- END GENERATED config-catalog:@hackdevcode/dsh-read-aloud -->
 
+<!-- BEGIN GENERATED config-catalog:@hackdevcode/dsh-remote-config -->
+<a id="hackdevcodedsh-remote-config"></a>
+
+## `@hackdevcode/dsh-remote-config`
+
+- `inject`: `storageDomain`
+- `source`: [`packages/boot/remote-config/src/config.ts`](../packages/boot/remote-config/src/config.ts)
+
+```ts config-catalog
+/** Request limits and completion-based refresh scheduling. */
+export interface Config {
+  /** HTTP(S) endpoint without embedded credentials. */
+  endpoint: string
+  /** Interval after a successful retrieval. */
+  refreshIntervalMs: number
+  /** Failure delays in order; the last delay repeats. */
+  retryIntervalsMs: number[]
+  /** Symmetric fractional jitter applied to refresh and retry delays. */
+  jitterRatio: number
+  /** Deadline spanning connection, headers and the complete response body. */
+  timeoutMs: number
+  /** Maximum decompressed response bytes before parsing. */
+  maxResponseBytes: number
+}
+```
+<!-- END GENERATED config-catalog:@hackdevcode/dsh-remote-config -->
+
 <!-- BEGIN GENERATED config-catalog:@hackdevcode/dsh-repeat-tool-reminder -->
-<a id="deepseek-aidsh-repeat-tool-reminder"></a>
+<a id="hackdevcodedsh-repeat-tool-reminder"></a>
 
 ## `@hackdevcode/dsh-repeat-tool-reminder`
 
-- `source`: [`packages/guard/repeat-tool-reminder/src/index.ts:35`](../packages/guard/repeat-tool-reminder/src/index.ts)
+- `source`: [`packages/guard/repeat-tool-reminder/src/index.ts`](../packages/guard/repeat-tool-reminder/src/index.ts)
 
 ```ts config-catalog
 /**
@@ -3824,11 +4164,11 @@ export interface Config {
 <!-- END GENERATED config-catalog:@hackdevcode/dsh-repeat-tool-reminder -->
 
 <!-- BEGIN GENERATED config-catalog:@hackdevcode/dsh-sandbox-local -->
-<a id="deepseek-aidsh-sandbox-local"></a>
+<a id="hackdevcodedsh-sandbox-local"></a>
 
 ## `@hackdevcode/dsh-sandbox-local`
 
-- `source`: [`packages/sandbox/sandbox-local/src/index.ts:63`](../packages/sandbox/sandbox-local/src/index.ts)
+- `source`: [`packages/sandbox/sandbox-local/src/index.ts`](../packages/sandbox/sandbox-local/src/index.ts)
 
 ```ts config-catalog
 /** Plugin config. All optional — `static Config` supplies the defaults. */
@@ -3858,13 +4198,13 @@ export interface Config {
 <!-- END GENERATED config-catalog:@hackdevcode/dsh-sandbox-local -->
 
 <!-- BEGIN GENERATED config-catalog:@hackdevcode/dsh-sandbox-policy -->
-<a id="deepseek-aidsh-sandbox-policy"></a>
+<a id="hackdevcodedsh-sandbox-policy"></a>
 
 ## `@hackdevcode/dsh-sandbox-policy`
 
 - `inject`: `sessionProjections`
 - `refs`: [`SandboxMode`](subsystems/sandbox.md)
-- `source`: [`packages/sandbox/sandbox-policy/src/index.ts:96`](../packages/sandbox/sandbox-policy/src/index.ts)
+- `source`: [`packages/sandbox/sandbox-policy/src/index.ts`](../packages/sandbox/sandbox-policy/src/index.ts)
 
 ```ts config-catalog
 /**
@@ -3897,12 +4237,12 @@ export interface Config {
 <!-- END GENERATED config-catalog:@hackdevcode/dsh-sandbox-policy -->
 
 <!-- BEGIN GENERATED config-catalog:@hackdevcode/dsh-schedule -->
-<a id="deepseek-aidsh-schedule"></a>
+<a id="hackdevcodedsh-schedule"></a>
 
 ## `@hackdevcode/dsh-schedule`
 
 - `inject`: `agents` · `sessions` · `storageDomain` · `sessionPersistence`
-- `source`: [`packages/schedule/schedule/src/index.ts:87`](../packages/schedule/schedule/src/index.ts)
+- `source`: [`packages/schedule/schedule/src/index.ts`](../packages/schedule/schedule/src/index.ts)
 
 ```ts config-catalog
 /** Configuration for the Host Schedule domain. */
@@ -3927,12 +4267,12 @@ export interface Config {
 <!-- END GENERATED config-catalog:@hackdevcode/dsh-schedule -->
 
 <!-- BEGIN GENERATED config-catalog:@hackdevcode/dsh-sdk-app -->
-<a id="deepseek-aidsh-sdk-app"></a>
+<a id="hackdevcodedsh-sdk-app"></a>
 
 ## `@hackdevcode/dsh-sdk-app`
 
 - `inject`: `cmdlineArgs`
-- `source`: [`packages/bundle/sdk-app/src/index.ts:23`](../packages/bundle/sdk-app/src/index.ts)
+- `source`: [`packages/bundle/sdk-app/src/index.ts`](../packages/bundle/sdk-app/src/index.ts)
 
 ```ts config-catalog
 /** SDK stdio startup configuration. */
@@ -3944,13 +4284,13 @@ export interface Config {
 <!-- END GENERATED config-catalog:@hackdevcode/dsh-sdk-app -->
 
 <!-- BEGIN GENERATED config-catalog:@hackdevcode/dsh-sdk-jsonrpc-server -->
-<a id="deepseek-aidsh-sdk-jsonrpc-server"></a>
+<a id="hackdevcodedsh-sdk-jsonrpc-server"></a>
 
 ## `@hackdevcode/dsh-sdk-jsonrpc-server`
 
-- `inject`: `agents` · `workingDirectory`
+- `inject`: `agents`
 - `refs`: `Readable` (`node:stream`) · `Writable` (`node:stream`)
-- `source`: [`packages/sdk/server/src/index.ts:26`](../packages/sdk/server/src/index.ts)
+- `source`: [`packages/sdk/server/src/index.ts`](../packages/sdk/server/src/index.ts)
 
 ```ts config-catalog
 /** JSON-RPC deployment config plus runtime-only test hooks. */
@@ -3978,14 +4318,42 @@ export interface RuntimeProcessEvents {
 ```
 <!-- END GENERATED config-catalog:@hackdevcode/dsh-sdk-jsonrpc-server -->
 
+<!-- BEGIN GENERATED config-catalog:@hackdevcode/dsh-session-auto-resume -->
+<a id="hackdevcodedsh-session-auto-resume"></a>
+
+## `@hackdevcode/dsh-session-auto-resume`
+
+- `inject`: `agents` · `sessions` · `storageDomain` · `sessionController` · `sessionProjections` · `typert`
+- `source`: [`packages/experimental/session-auto-resume/src/index.ts`](../packages/experimental/session-auto-resume/src/index.ts)
+
+```ts config-catalog
+/** Startup policies and restoration limits. */
+export interface Config {
+  /** What to do with interrupted Sessions after a previous Host process that settled. */
+  policy: SessionAutoResumePolicy
+  /** What to do with interrupted Sessions after a previous Host process that stopped before settling. */
+  unsettledPolicy: SessionAutoResumePolicy
+  /** Milliseconds after startup and after the latest restoration start before the process counts as settled. */
+  settleMs: number
+  /** Most Sessions restored at the same time. */
+  concurrency: number
+  /** Most undecided Sessions the recovery card lists one by one; above it the user continues all or none. */
+  selectionLimit: number
+}
+
+/** What startup does with an interrupted Session: restore and continue it, list it for a decision, or forget it. */
+export type SessionAutoResumePolicy = 'resume' | 'ask' | 'off'
+```
+<!-- END GENERATED config-catalog:@hackdevcode/dsh-session-auto-resume -->
+
 <!-- BEGIN GENERATED config-catalog:@hackdevcode/dsh-session-log-deepseek -->
-<a id="deepseek-aidsh-session-log-deepseek"></a>
+<a id="hackdevcodedsh-session-log-deepseek"></a>
 
 ## `@hackdevcode/dsh-session-log-deepseek`
 
 - `inject`: `deepseekLlmApiExtensions` · `sessions`
 - `refs`: `Volatile` (`@hackdevcode/cordis`)
-- `source`: [`packages/session/session-log-deepseek/src/index.ts:49`](../packages/session/session-log-deepseek/src/index.ts)
+- `source`: [`packages/session/session-log-deepseek/src/index.ts`](../packages/session/session-log-deepseek/src/index.ts)
 
 ```ts config-catalog
 /** Session-log request contribution configuration. */
@@ -3998,17 +4366,21 @@ export interface Config {
    * after its acceptance. Defaults to 8 MiB.
    */
   maxBytes: number
+  /** Longest a single host-fact platform query may run, in milliseconds. Defaults to 5000. */
+  environmentQueryTimeoutMillis?: number
+  /** Largest stdout a single host-fact platform query may produce, in bytes. Defaults to 16384. */
+  environmentQueryMaxOutputBytes?: number
 }
 ```
 <!-- END GENERATED config-catalog:@hackdevcode/dsh-session-log-deepseek -->
 
 <!-- BEGIN GENERATED config-catalog:@hackdevcode/dsh-session-log-export -->
-<a id="deepseek-aidsh-session-log-export"></a>
+<a id="hackdevcodedsh-session-log-export"></a>
 
 ## `@hackdevcode/dsh-session-log-export`
 
 - `inject`: `commands` · `connection`
-- `source`: [`packages/session-query/session-log-export/src/index.ts:48`](../packages/session-query/session-log-export/src/index.ts)
+- `source`: [`packages/session-query/session-log-export/src/index.ts`](../packages/session-query/session-log-export/src/index.ts)
 
 ```ts config-catalog
 /** Session-log archive policy. */
@@ -4023,11 +4395,11 @@ export type SessionLogCompressionLevel = 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9
 <!-- END GENERATED config-catalog:@hackdevcode/dsh-session-log-export -->
 
 <!-- BEGIN GENERATED config-catalog:@hackdevcode/dsh-session-persistence-jsonl -->
-<a id="deepseek-aidsh-session-persistence-jsonl"></a>
+<a id="hackdevcodedsh-session-persistence-jsonl"></a>
 
 ## `@hackdevcode/dsh-session-persistence-jsonl`
 
-- `source`: [`packages/session/session-persistence-jsonl/src/index.ts:107`](../packages/session/session-persistence-jsonl/src/index.ts)
+- `source`: [`packages/session/session-persistence-jsonl/src/index.ts`](../packages/session/session-persistence-jsonl/src/index.ts)
 
 ```ts config-catalog
 /** Plugin config for the JSONL backend's root, physical encoding, and listing concurrency. */
@@ -4056,12 +4428,12 @@ export type JsonlCompression = 'zstd' | 'none'
 <!-- END GENERATED config-catalog:@hackdevcode/dsh-session-persistence-jsonl -->
 
 <!-- BEGIN GENERATED config-catalog:@hackdevcode/dsh-session-persistence-sqlite -->
-<a id="deepseek-aidsh-session-persistence-sqlite"></a>
+<a id="hackdevcodedsh-session-persistence-sqlite"></a>
 
 ## `@hackdevcode/dsh-session-persistence-sqlite`
 
-- `refs`: [`JsonlConfigOptions`](#deepseek-aidsh-session-persistence-jsonl)
-- `source`: [`packages/session/session-persistence-sqlite/src/index.ts:13`](../packages/session/session-persistence-sqlite/src/index.ts)
+- `refs`: [`JsonlConfigOptions`](#hackdevcodedsh-session-persistence-jsonl)
+- `source`: [`packages/session/session-persistence-sqlite/src/index.ts`](../packages/session/session-persistence-sqlite/src/index.ts)
 
 ```ts config-catalog
 /** Storage root, the JSONL settings used when importing legacy Sessions, and the database recovery mode. */
@@ -4078,12 +4450,12 @@ export type Recovery = 'replace' | 'report'
 <!-- END GENERATED config-catalog:@hackdevcode/dsh-session-persistence-sqlite -->
 
 <!-- BEGIN GENERATED config-catalog:@hackdevcode/dsh-session-projection-cache -->
-<a id="deepseek-aidsh-session-projection-cache"></a>
+<a id="hackdevcodedsh-session-projection-cache"></a>
 
 ## `@hackdevcode/dsh-session-projection-cache`
 
-- `inject`: `storageDomain` · `sessionProjections` · `sessions`
-- `source`: [`packages/session/session-projection-cache/src/index.ts:76`](../packages/session/session-projection-cache/src/index.ts)
+- `inject`: `storageDomain` · `sessionData` · `sessions`
+- `source`: [`packages/session/session-projection-cache/src/index.ts`](../packages/session/session-projection-cache/src/index.ts)
 
 ```ts config-catalog
 /**
@@ -4103,13 +4475,13 @@ export interface Config {
 <!-- END GENERATED config-catalog:@hackdevcode/dsh-session-projection-cache -->
 
 <!-- BEGIN GENERATED config-catalog:@hackdevcode/dsh-session-query-sqlite -->
-<a id="deepseek-aidsh-session-query-sqlite"></a>
+<a id="hackdevcodedsh-session-query-sqlite"></a>
 
 ## `@hackdevcode/dsh-session-query-sqlite`
 
 - `inject`: `sessions` · `sessionProjections`
 - `refs`: [`SessionQueryConfig`](../packages/session-query/session-query/src/index.ts)
-- `source`: [`packages/session-query/session-query-sqlite/src/index.ts:92`](../packages/session-query/session-query-sqlite/src/index.ts)
+- `source`: [`packages/session-query/session-query-sqlite/src/index.ts`](../packages/session-query/session-query-sqlite/src/index.ts)
 
 ```ts config-catalog
 /** Combined session-query configuration backed by SQLite full-text search. */
@@ -4151,12 +4523,12 @@ export type JournalMode = 'wal' | 'delete' | 'truncate' | 'persist'
 <!-- END GENERATED config-catalog:@hackdevcode/dsh-session-query-sqlite -->
 
 <!-- BEGIN GENERATED config-catalog:@hackdevcode/dsh-session-reference -->
-<a id="deepseek-aidsh-session-reference"></a>
+<a id="hackdevcodedsh-session-reference"></a>
 
 ## `@hackdevcode/dsh-session-reference`
 
 - `inject`: `sessionQuery` · `sessions` · `sessionProjections`
-- `source`: [`packages/context/session-reference/src/config.ts:11`](../packages/context/session-reference/src/config.ts)
+- `source`: [`packages/context/session-reference/src/config.ts`](../packages/context/session-reference/src/config.ts)
 
 ```ts config-catalog
 /** Session-reference service configuration. */
@@ -4174,13 +4546,13 @@ export interface Config {
 <!-- END GENERATED config-catalog:@hackdevcode/dsh-session-reference -->
 
 <!-- BEGIN GENERATED config-catalog:@hackdevcode/dsh-session-telemetry-otel -->
-<a id="deepseek-aidsh-session-telemetry-otel"></a>
+<a id="hackdevcodedsh-session-telemetry-otel"></a>
 
 ## `@hackdevcode/dsh-session-telemetry-otel`
 
 - `inject`: `sessions` · `otel`
 - `refs`: [`LogExporterOptions`](../packages/telemetry/otel/src/index.ts) · [`SessionLogProcessorOptions`](../packages/telemetry/otel/src/index.ts)
-- `source`: [`packages/session/session-telemetry-otel/src/index.ts:180`](../packages/session/session-telemetry-otel/src/index.ts)
+- `source`: [`packages/session/session-telemetry-otel/src/index.ts`](../packages/session/session-telemetry-otel/src/index.ts)
 
 ```ts config-catalog
 /**
@@ -4208,20 +4580,17 @@ export interface Config {
   processor?: SessionLogProcessorOptions
   /** Maximum time spent awaiting the SDK provider's complete shutdown path. */
   shutdownTimeoutMillis?: number
+  /** Maximum execution time of each host environment query, in milliseconds. Defaults to 5,000. */
+  environmentQueryTimeoutMillis?: number
+  /** Maximum captured bytes per host environment query output stream. Defaults to 16,384. */
+  environmentQueryMaxOutputBytes?: number
   /** Uncompressed OTLP request byte limit, at most 4,000,000. */
   maxRequestBytes?: number
-  /**
-   * OTLP record granularity. `per-event` (default) reports one record per
-   * canonical Session event, preserving the existing collector format;
-   * `per-batch` reports one record per contiguous Session sequence range with
-   * a `delivery.*` attribute set and an `events` array body.
-   */
-  recordFormat?: SessionLogRecordFormat
-  /** `per-batch` only: maximum events per record. Defaults to 128. */
+  /** Maximum events per record. Defaults to 128. */
   maxBatchEvents?: number
-  /** `per-batch` only: maximum record body JSON bytes; a larger single event still travels as its own batch. Defaults to 1,048,576. */
+  /** Maximum record body JSON bytes; a larger single event still travels as its own batch. Defaults to 1,048,576. */
   maxBatchBytes?: number
-  /** `per-batch` only: maximum age of the oldest buffered event before a record is emitted. Defaults to 1,000. */
+  /** Maximum age of the oldest buffered event before a record is emitted. Defaults to 1,000. */
   batchDelayMillis?: number
 }
 
@@ -4230,19 +4599,16 @@ export enum SessionTelemetryMode {
   FEEDBACK_ONLY = 'FEEDBACK_ONLY',
   DISABLED = 'DISABLED',
 }
-
-/** OTLP record granularity selected by the recordFormat Config field. */
-export type SessionLogRecordFormat = 'per-event' | 'per-batch'
 ```
 <!-- END GENERATED config-catalog:@hackdevcode/dsh-session-telemetry-otel -->
 
 <!-- BEGIN GENERATED config-catalog:@hackdevcode/dsh-session-title -->
-<a id="deepseek-aidsh-session-title"></a>
+<a id="hackdevcodedsh-session-title"></a>
 
 ## `@hackdevcode/dsh-session-title`
 
 - `inject`: `sessions` · `sessionProjections` · `agents`
-- `source`: [`packages/session/session-title/src/index.ts:57`](../packages/session/session-title/src/index.ts)
+- `source`: [`packages/session/session-title/src/index.ts`](../packages/session/session-title/src/index.ts)
 
 ```ts config-catalog
 /** Required deterministic fallback and accepted-title limits. */
@@ -4258,13 +4624,13 @@ export interface Config {
 <!-- END GENERATED config-catalog:@hackdevcode/dsh-session-title -->
 
 <!-- BEGIN GENERATED config-catalog:@hackdevcode/dsh-session-title-all-prompts-llm -->
-<a id="deepseek-aidsh-session-title-all-prompts-llm"></a>
+<a id="hackdevcodedsh-session-title-all-prompts-llm"></a>
 
 ## `@hackdevcode/dsh-session-title-all-prompts-llm`
 
 - `inject`: `sessionTitle` · `llm` · `sessions`
 - `refs`: [`SessionTitleLlmConfig`](../packages/session/session-title-llm/src/index.ts)
-- `source`: [`packages/experimental/session-title-all-prompts-llm/src/index.ts:30`](../packages/experimental/session-title-all-prompts-llm/src/index.ts)
+- `source`: [`packages/experimental/session-title-all-prompts-llm/src/index.ts`](../packages/experimental/session-title-all-prompts-llm/src/index.ts)
 
 ```ts config-catalog
 /** Required execution controls plus this provider's title-length targets; no defaults. */
@@ -4278,13 +4644,13 @@ export interface Config extends SessionTitleLlmConfig {
 <!-- END GENERATED config-catalog:@hackdevcode/dsh-session-title-all-prompts-llm -->
 
 <!-- BEGIN GENERATED config-catalog:@hackdevcode/dsh-session-title-first-prompt-llm -->
-<a id="deepseek-aidsh-session-title-first-prompt-llm"></a>
+<a id="hackdevcodedsh-session-title-first-prompt-llm"></a>
 
 ## `@hackdevcode/dsh-session-title-first-prompt-llm`
 
 - `inject`: `sessionTitle` · `llm` · `sessions`
 - `refs`: [`SessionTitleLlmConfig`](../packages/session/session-title-llm/src/index.ts)
-- `source`: [`packages/session/session-title-first-prompt-llm/src/index.ts:30`](../packages/session/session-title-first-prompt-llm/src/index.ts)
+- `source`: [`packages/session/session-title-first-prompt-llm/src/index.ts`](../packages/session/session-title-first-prompt-llm/src/index.ts)
 
 ```ts config-catalog
 /** Required execution controls plus this provider's title-length targets; no defaults. */
@@ -4298,27 +4664,27 @@ export interface Config extends SessionTitleLlmConfig {
 <!-- END GENERATED config-catalog:@hackdevcode/dsh-session-title-first-prompt-llm -->
 
 <!-- BEGIN GENERATED config-catalog:@hackdevcode/dsh-shell-env -->
-<a id="deepseek-aidsh-shell-env"></a>
+<a id="hackdevcodedsh-shell-env"></a>
 
 ## `@hackdevcode/dsh-shell-env`
 
-- `source`: [`packages/shell/shell-env/src/index.ts:34`](../packages/shell/shell-env/src/index.ts)
+- `source`: [`packages/shell/shell-env/src/index.ts`](../packages/shell/shell-env/src/index.ts)
 
 ```ts config-catalog
 /** Plugin config (all optional — the built-in facts resolve without defaults). */
 export interface Config {
-  /** Hack Dev Code home directory exposed as `DSH_HOME`; defaults to `$DSH_HOME` or `~/.dsh`. */
+  /** Hack Dev Code home directory exposed as `DSH_HOME`; defaults to `$DSH_HOME` or `~/.hackdevcode`. */
   dshHome?: string
 }
 ```
 <!-- END GENERATED config-catalog:@hackdevcode/dsh-shell-env -->
 
 <!-- BEGIN GENERATED config-catalog:@hackdevcode/dsh-skill -->
-<a id="deepseek-aidsh-skill"></a>
+<a id="hackdevcodedsh-skill"></a>
 
 ## `@hackdevcode/dsh-skill`
 
-- `source`: [`packages/skill/skill/src/index.ts:281`](../packages/skill/skill/src/index.ts)
+- `source`: [`packages/skill/skill/src/index.ts`](../packages/skill/skill/src/index.ts)
 
 ```ts config-catalog
 /** Skill registry configuration. */
@@ -4330,12 +4696,12 @@ export interface Config {
 <!-- END GENERATED config-catalog:@hackdevcode/dsh-skill -->
 
 <!-- BEGIN GENERATED config-catalog:@hackdevcode/dsh-skill-filesystem -->
-<a id="deepseek-aidsh-skill-filesystem"></a>
+<a id="hackdevcodedsh-skill-filesystem"></a>
 
 ## `@hackdevcode/dsh-skill-filesystem`
 
 - `inject`: `skills`
-- `source`: [`packages/skill/skill-filesystem/src/index.ts:49`](../packages/skill/skill-filesystem/src/index.ts)
+- `source`: [`packages/skill/skill-filesystem/src/index.ts`](../packages/skill/skill-filesystem/src/index.ts)
 
 ```ts config-catalog
 /** Local filesystem skill provider configuration. */
@@ -4344,7 +4710,7 @@ export interface Config {
   providerName?: string
   /** Whether project and user roots are included around custom roots. */
   includeDefaultRoots?: boolean
-  /** Hack Dev Code config root. Defaults to `$DSH_HOME` or `~/.dsh`. */
+  /** Hack Dev Code config root. Defaults to `$DSH_HOME` or `~/.hackdevcode`. */
   dshHome?: string
   /** Shared agent config root. Defaults to `$DSH_AGENTS_HOME` or `~/.agents`. */
   agentsHome?: string
@@ -4369,12 +4735,12 @@ export interface Config {
 <!-- END GENERATED config-catalog:@hackdevcode/dsh-skill-filesystem -->
 
 <!-- BEGIN GENERATED config-catalog:@hackdevcode/dsh-skill-office -->
-<a id="deepseek-aidsh-skill-office"></a>
+<a id="hackdevcodedsh-skill-office"></a>
 
 ## `@hackdevcode/dsh-skill-office`
 
 - `inject`: `skills`
-- `source`: [`packages/skill/skill-office/src/index.ts:33`](../packages/skill/skill-office/src/index.ts)
+- `source`: [`packages/skill/skill-office/src/index.ts`](../packages/skill/skill-office/src/index.ts)
 
 ```ts config-catalog
 /** Configuration after schema defaults apply. */
@@ -4400,12 +4766,12 @@ export type PythonEnvironment = 'workspace-dependencies' | 'user'
 <!-- END GENERATED config-catalog:@hackdevcode/dsh-skill-office -->
 
 <!-- BEGIN GENERATED config-catalog:@hackdevcode/dsh-speech-to-text-deepseek -->
-<a id="deepseek-aidsh-speech-to-text-deepseek"></a>
+<a id="hackdevcodedsh-speech-to-text-deepseek"></a>
 
 ## `@hackdevcode/dsh-speech-to-text-deepseek`
 
 - `inject`: `speechToText` · `deepseekAuth`
-- `source`: [`packages/experimental/speech-to-text-deepseek/src/config.ts:7`](../packages/experimental/speech-to-text-deepseek/src/config.ts)
+- `source`: [`packages/experimental/speech-to-text-deepseek/src/config.ts`](../packages/experimental/speech-to-text-deepseek/src/config.ts)
 
 ```ts config-catalog
 /** Registration id and the limits of one recognition request; `ctx.deepseekAuth` supplies the endpoint and credential. */
@@ -4425,11 +4791,11 @@ export interface Config {
 <!-- END GENERATED config-catalog:@hackdevcode/dsh-speech-to-text-deepseek -->
 
 <!-- BEGIN GENERATED config-catalog:@hackdevcode/dsh-spill-local -->
-<a id="deepseek-aidsh-spill-local"></a>
+<a id="hackdevcodedsh-spill-local"></a>
 
 ## `@hackdevcode/dsh-spill-local`
 
-- `source`: [`packages/spill/spill-local/src/index.ts:32`](../packages/spill/spill-local/src/index.ts)
+- `source`: [`packages/spill/spill-local/src/index.ts`](../packages/spill/spill-local/src/index.ts)
 
 ```ts config-catalog
 /** Plugin config (all optional — `static Config` supplies the defaults). */
@@ -4456,12 +4822,12 @@ export interface Config {
 <!-- END GENERATED config-catalog:@hackdevcode/dsh-spill-local -->
 
 <!-- BEGIN GENERATED config-catalog:@hackdevcode/dsh-spill-policy -->
-<a id="deepseek-aidsh-spill-policy"></a>
+<a id="hackdevcodedsh-spill-policy"></a>
 
 ## `@hackdevcode/dsh-spill-policy`
 
 - `inject`: `tools`
-- `source`: [`packages/spill/spill-policy/src/index.ts:26`](../packages/spill/spill-policy/src/index.ts)
+- `source`: [`packages/spill/spill-policy/src/index.ts`](../packages/spill/spill-policy/src/index.ts)
 
 ```ts config-catalog
 /** Optional result-retention budget. */
@@ -4473,11 +4839,11 @@ export interface Config {
 <!-- END GENERATED config-catalog:@hackdevcode/dsh-spill-policy -->
 
 <!-- BEGIN GENERATED config-catalog:@hackdevcode/dsh-ssh -->
-<a id="deepseek-aidsh-ssh"></a>
+<a id="hackdevcodedsh-ssh"></a>
 
 ## `@hackdevcode/dsh-ssh`
 
-- `source`: [`packages/ssh/ssh/src/index.ts:33`](../packages/ssh/ssh/src/index.ts)
+- `source`: [`packages/ssh/ssh/src/index.ts`](../packages/ssh/ssh/src/index.ts)
 
 ```ts config-catalog
 /** Deployment-owned SSH identity and installed helper; no model argument selects these values. */
@@ -4520,12 +4886,12 @@ export type HelperLaunch = {
 <!-- END GENERATED config-catalog:@hackdevcode/dsh-ssh -->
 
 <!-- BEGIN GENERATED config-catalog:@hackdevcode/dsh-storage-domain -->
-<a id="deepseek-aidsh-storage-domain"></a>
+<a id="hackdevcodedsh-storage-domain"></a>
 
 ## `@hackdevcode/dsh-storage-domain`
 
 - `inject`: `storage`
-- `source`: [`packages/storage/storage-domain/src/index.ts:52`](../packages/storage/storage-domain/src/index.ts)
+- `source`: [`packages/storage/storage-domain/src/index.ts`](../packages/storage/storage-domain/src/index.ts)
 
 ```ts config-catalog
 /**
@@ -4544,12 +4910,12 @@ export interface Config {
 <!-- END GENERATED config-catalog:@hackdevcode/dsh-storage-domain -->
 
 <!-- BEGIN GENERATED config-catalog:@hackdevcode/dsh-storage-json -->
-<a id="deepseek-aidsh-storage-json"></a>
+<a id="hackdevcodedsh-storage-json"></a>
 
 ## `@hackdevcode/dsh-storage-json`
 
 - `inject`: `storage`
-- `source`: [`packages/storage/storage-json/src/index.ts:28`](../packages/storage/storage-json/src/index.ts)
+- `source`: [`packages/storage/storage-json/src/index.ts`](../packages/storage/storage-json/src/index.ts)
 
 ```ts config-catalog
 /**
@@ -4566,12 +4932,12 @@ export interface Config {
 <!-- END GENERATED config-catalog:@hackdevcode/dsh-storage-json -->
 
 <!-- BEGIN GENERATED config-catalog:@hackdevcode/dsh-storage-sqlite -->
-<a id="deepseek-aidsh-storage-sqlite"></a>
+<a id="hackdevcodedsh-storage-sqlite"></a>
 
 ## `@hackdevcode/dsh-storage-sqlite`
 
 - `inject`: `storage`
-- `source`: [`packages/storage/storage-sqlite/src/index.ts:24`](../packages/storage/storage-sqlite/src/index.ts)
+- `source`: [`packages/storage/storage-sqlite/src/index.ts`](../packages/storage/storage-sqlite/src/index.ts)
 
 ```ts config-catalog
 /** Plugin configuration. */
@@ -4607,13 +4973,13 @@ export type JournalMode = 'wal' | 'delete' | 'truncate' | 'persist'
 <!-- END GENERATED config-catalog:@hackdevcode/dsh-storage-sqlite -->
 
 <!-- BEGIN GENERATED config-catalog:@hackdevcode/dsh-subagent -->
-<a id="deepseek-aidsh-subagent"></a>
+<a id="hackdevcodedsh-subagent"></a>
 
 ## `@hackdevcode/dsh-subagent`
 
 - `inject`: `workingDirectory` · `sessionProjections`
 - `refs`: `Volatile` (`@hackdevcode/cordis`)
-- `source`: [`packages/subagent/subagent/src/index.ts:190`](../packages/subagent/subagent/src/index.ts)
+- `source`: [`packages/subagent/subagent/src/index.ts`](../packages/subagent/subagent/src/index.ts)
 
 ```ts config-catalog
 /** Host configuration for continuable subagent capacity. */
@@ -4627,12 +4993,12 @@ export interface Config {
 <!-- END GENERATED config-catalog:@hackdevcode/dsh-subagent -->
 
 <!-- BEGIN GENERATED config-catalog:@hackdevcode/dsh-subagent-acp -->
-<a id="deepseek-aidsh-subagent-acp"></a>
+<a id="hackdevcodedsh-subagent-acp"></a>
 
 ## `@hackdevcode/dsh-subagent-acp`
 
 - `inject`: `subagents` · `subprocess`
-- `source`: [`packages/subagent/subagent-acp/src/index.ts:25`](../packages/subagent/subagent-acp/src/index.ts)
+- `source`: [`packages/subagent/subagent-acp/src/index.ts`](../packages/subagent/subagent-acp/src/index.ts)
 
 ```ts config-catalog
 /** Config: how to spawn and drive the child ACP agent process. */
@@ -4673,12 +5039,12 @@ export type PermissionPolicy = 'allow' | 'reject'
 <!-- END GENERATED config-catalog:@hackdevcode/dsh-subagent-acp -->
 
 <!-- BEGIN GENERATED config-catalog:@hackdevcode/dsh-subagent-claude-code -->
-<a id="deepseek-aidsh-subagent-claude-code"></a>
+<a id="hackdevcodedsh-subagent-claude-code"></a>
 
 ## `@hackdevcode/dsh-subagent-claude-code`
 
 - `inject`: `subagents` · `subprocess`
-- `source`: [`packages/subagent/subagent-claude-code/src/index.ts:38`](../packages/subagent/subagent-claude-code/src/index.ts)
+- `source`: [`packages/subagent/subagent-claude-code/src/index.ts`](../packages/subagent/subagent-claude-code/src/index.ts)
 
 ```ts config-catalog
 /** Deployment-owned model, permission, environment, and process-release settings. */
@@ -4709,12 +5075,12 @@ export type ClaudeCodePermissionMode = typeof CLAUDE_CODE_PERMISSION_MODES[numbe
 <!-- END GENERATED config-catalog:@hackdevcode/dsh-subagent-claude-code -->
 
 <!-- BEGIN GENERATED config-catalog:@hackdevcode/dsh-subagent-codex -->
-<a id="deepseek-aidsh-subagent-codex"></a>
+<a id="hackdevcodedsh-subagent-codex"></a>
 
 ## `@hackdevcode/dsh-subagent-codex`
 
 - `inject`: `subagents` · `subprocess`
-- `source`: [`packages/subagent/subagent-codex/src/index.ts:36`](../packages/subagent/subagent-codex/src/index.ts)
+- `source`: [`packages/subagent/subagent-codex/src/index.ts`](../packages/subagent/subagent-codex/src/index.ts)
 
 ```ts config-catalog
 /** Deployment-owned model, permission, environment, and process-release settings. */
@@ -4743,12 +5109,12 @@ export type CodexPermissionMode =
 <!-- END GENERATED config-catalog:@hackdevcode/dsh-subagent-codex -->
 
 <!-- BEGIN GENERATED config-catalog:@hackdevcode/dsh-subagent-dsh-sdk -->
-<a id="deepseek-aidsh-subagent-dsh-sdk"></a>
+<a id="hackdevcodedsh-subagent-dsh-sdk"></a>
 
 ## `@hackdevcode/dsh-subagent-dsh-sdk`
 
 - `inject`: `subagents`
-- `source`: [`packages/subagent/subagent-dsh-sdk/src/index.ts:34`](../packages/subagent/subagent-dsh-sdk/src/index.ts)
+- `source`: [`packages/subagent/subagent-dsh-sdk/src/index.ts`](../packages/subagent/subagent-dsh-sdk/src/index.ts)
 
 ```ts config-catalog
 /** Config: how to spawn and drive the child SDK runtime process. */
@@ -4791,12 +5157,12 @@ export interface Config {
 <!-- END GENERATED config-catalog:@hackdevcode/dsh-subagent-dsh-sdk -->
 
 <!-- BEGIN GENERATED config-catalog:@hackdevcode/dsh-subagent-fork-in-process -->
-<a id="deepseek-aidsh-subagent-fork-in-process"></a>
+<a id="hackdevcodedsh-subagent-fork-in-process"></a>
 
 ## `@hackdevcode/dsh-subagent-fork-in-process`
 
 - `inject`: `subagents`
-- `source`: [`packages/subagent/subagent-fork-in-process/src/index.ts:29`](../packages/subagent/subagent-fork-in-process/src/index.ts)
+- `source`: [`packages/subagent/subagent-fork-in-process/src/index.ts`](../packages/subagent/subagent-fork-in-process/src/index.ts)
 
 ```ts config-catalog
 /** Config: the registry name to register the provider under. */
@@ -4808,12 +5174,12 @@ export interface Config {
 <!-- END GENERATED config-catalog:@hackdevcode/dsh-subagent-fork-in-process -->
 
 <!-- BEGIN GENERATED config-catalog:@hackdevcode/dsh-subagent-spawn-in-process -->
-<a id="deepseek-aidsh-subagent-spawn-in-process"></a>
+<a id="hackdevcodedsh-subagent-spawn-in-process"></a>
 
 ## `@hackdevcode/dsh-subagent-spawn-in-process`
 
 - `inject`: `subagents`
-- `source`: [`packages/subagent/subagent-spawn-in-process/src/index.ts:23`](../packages/subagent/subagent-spawn-in-process/src/index.ts)
+- `source`: [`packages/subagent/subagent-spawn-in-process/src/index.ts`](../packages/subagent/subagent-spawn-in-process/src/index.ts)
 
 ```ts config-catalog
 /** Config: the registry name to register the provider under. */
@@ -4825,12 +5191,13 @@ export interface Config {
 <!-- END GENERATED config-catalog:@hackdevcode/dsh-subagent-spawn-in-process -->
 
 <!-- BEGIN GENERATED config-catalog:@hackdevcode/dsh-system-prompt -->
-<a id="deepseek-aidsh-system-prompt"></a>
+<a id="hackdevcodedsh-system-prompt"></a>
 
 ## `@hackdevcode/dsh-system-prompt`
 
 - `inject`: `sessionProjections`
-- `source`: [`packages/core/system-prompt/src/index.ts:316`](../packages/core/system-prompt/src/index.ts)
+- `refs`: `Volatile` (`@hackdevcode/cordis`)
+- `source`: [`packages/core/system-prompt/src/index.ts`](../packages/core/system-prompt/src/index.ts)
 
 ```ts config-catalog
 /** Plugin config: the deployment-authored fragment of the system prompt (see {@link Config.personaPrefix} for its contract). */
@@ -4842,13 +5209,16 @@ export interface Config {
   /**
    * Deployment-wide persona prefix template before first-party guidance. A section
    * named {@link PERSONA_PREFIX_SECTION} can override it; `{{variable}}` references are strict.
+   * Each assembly reads the current value: a configuration update keeps the plugin mounted and
+   * reaches a Session as an ordinary section update. Defaults to empty.
    */
-  personaPrefix?: string
+  personaPrefix: Volatile<string>
   /**
    * Persona suffix template after first-party guidance. A section named
-   * {@link PERSONA_SUFFIX_SECTION} can override it; `{{variable}}` references are strict. Defaults to empty.
+   * {@link PERSONA_SUFFIX_SECTION} can override it; `{{variable}}` references are strict.
+   * Each assembly reads the current value, as for {@link Config.personaPrefix}. Defaults to empty.
    */
-  personaSuffix?: string
+  personaSuffix: Volatile<string>
   /**
    * Model-facing tool names in order, with {@link TOOL_ORDER_REST} exactly once.
    * Invalid fields fail at load. At assembly each listed name must be offered
@@ -4862,12 +5232,12 @@ export interface Config {
 <!-- END GENERATED config-catalog:@hackdevcode/dsh-system-prompt -->
 
 <!-- BEGIN GENERATED config-catalog:@hackdevcode/dsh-tencent-docs -->
-<a id="deepseek-aidsh-tencent-docs"></a>
+<a id="hackdevcodedsh-tencent-docs"></a>
 
 ## `@hackdevcode/dsh-tencent-docs`
 
 - `inject`: `mcpManager` · `systemPrompt`
-- `source`: [`packages/connector/tencent-docs/src/index.ts:30`](../packages/connector/tencent-docs/src/index.ts)
+- `source`: [`packages/connector/tencent-docs/src/index.ts`](../packages/connector/tencent-docs/src/index.ts)
 
 ```ts config-catalog
 /** Tencent Docs MCP endpoint and tool loading for the managed server entry. */
@@ -4881,12 +5251,12 @@ export interface Config {
 <!-- END GENERATED config-catalog:@hackdevcode/dsh-tencent-docs -->
 
 <!-- BEGIN GENERATED config-catalog:@hackdevcode/dsh-tencent-meeting -->
-<a id="deepseek-aidsh-tencent-meeting"></a>
+<a id="hackdevcodedsh-tencent-meeting"></a>
 
 ## `@hackdevcode/dsh-tencent-meeting`
 
 - `inject`: `cliAccounts` · `upstreamSkills`
-- `source`: [`packages/connector/tencent-meeting/src/index.ts:28`](../packages/connector/tencent-meeting/src/index.ts)
+- `source`: [`packages/connector/tencent-meeting/src/index.ts`](../packages/connector/tencent-meeting/src/index.ts)
 
 ```ts config-catalog
 /** Where tmeet and the upstream guide are. */
@@ -4900,12 +5270,12 @@ export interface Config {
 <!-- END GENERATED config-catalog:@hackdevcode/dsh-tencent-meeting -->
 
 <!-- BEGIN GENERATED config-catalog:@hackdevcode/dsh-terminal-bash -->
-<a id="deepseek-aidsh-terminal-bash"></a>
+<a id="hackdevcodedsh-terminal-bash"></a>
 
 ## `@hackdevcode/dsh-terminal-bash`
 
 - `inject`: `terminals` · `sandboxPolicy` · `subprocess` · `workingDirectory`
-- `source`: [`packages/terminal/terminal-bash/src/config.ts:10`](../packages/terminal/terminal-bash/src/config.ts)
+- `source`: [`packages/terminal/terminal-bash/src/config.ts`](../packages/terminal/terminal-bash/src/config.ts)
 
 ```ts config-catalog
 /** Public plugin configuration. */
@@ -4960,12 +5330,12 @@ export type ShellDialect = 'bash' | 'pwsh'
 <!-- END GENERATED config-catalog:@hackdevcode/dsh-terminal-bash -->
 
 <!-- BEGIN GENERATED config-catalog:@hackdevcode/dsh-terminal-panel -->
-<a id="deepseek-aidsh-terminal-panel"></a>
+<a id="hackdevcodedsh-terminal-panel"></a>
 
 ## `@hackdevcode/dsh-terminal-panel`
 
 - `inject`: `terminals` · `terminalController` · `sandboxPolicy` · `tools` · `systemPrompt`
-- `source`: [`packages/experimental/terminal-panel/src/config.ts:6`](../packages/experimental/terminal-panel/src/config.ts)
+- `source`: [`packages/experimental/terminal-panel/src/config.ts`](../packages/experimental/terminal-panel/src/config.ts)
 
 ```ts config-catalog
 /** Public plugin configuration. */
@@ -5001,12 +5371,12 @@ export interface Config {
 <!-- END GENERATED config-catalog:@hackdevcode/dsh-terminal-panel -->
 
 <!-- BEGIN GENERATED config-catalog:@hackdevcode/dsh-text-to-speech -->
-<a id="deepseek-aidsh-text-to-speech"></a>
+<a id="hackdevcodedsh-text-to-speech"></a>
 
 ## `@hackdevcode/dsh-text-to-speech`
 
 - `refs`: `Volatile` (`@hackdevcode/cordis`)
-- `source`: [`packages/experimental/text-to-speech/src/index.ts:24`](../packages/experimental/text-to-speech/src/index.ts)
+- `source`: [`packages/experimental/text-to-speech/src/index.ts`](../packages/experimental/text-to-speech/src/index.ts)
 
 ```ts config-catalog
 /** Composition choice and the live voice preference, both read when a synthesis is resolved. */
@@ -5020,12 +5390,12 @@ export interface Config {
 <!-- END GENERATED config-catalog:@hackdevcode/dsh-text-to-speech -->
 
 <!-- BEGIN GENERATED config-catalog:@hackdevcode/dsh-text-to-speech-deepseek -->
-<a id="deepseek-aidsh-text-to-speech-deepseek"></a>
+<a id="hackdevcodedsh-text-to-speech-deepseek"></a>
 
 ## `@hackdevcode/dsh-text-to-speech-deepseek`
 
 - `inject`: `textToSpeech` · `deepseekAuth`
-- `source`: [`packages/experimental/text-to-speech-deepseek/src/config.ts:8`](../packages/experimental/text-to-speech-deepseek/src/config.ts)
+- `source`: [`packages/experimental/text-to-speech-deepseek/src/config.ts`](../packages/experimental/text-to-speech-deepseek/src/config.ts)
 
 ```ts config-catalog
 /** Registration id and the wait bound of one synthesis request; `ctx.deepseekAuth` supplies the endpoint and credential. */
@@ -5039,12 +5409,12 @@ export interface Config {
 <!-- END GENERATED config-catalog:@hackdevcode/dsh-text-to-speech-deepseek -->
 
 <!-- BEGIN GENERATED config-catalog:@hackdevcode/dsh-time-context -->
-<a id="deepseek-aidsh-time-context"></a>
+<a id="hackdevcodedsh-time-context"></a>
 
 ## `@hackdevcode/dsh-time-context`
 
 - `inject`: `agents` · `sessionProjections`
-- `source`: [`packages/context/time-context/src/index.ts:50`](../packages/context/time-context/src/index.ts)
+- `source`: [`packages/context/time-context/src/index.ts`](../packages/context/time-context/src/index.ts)
 
 ```ts config-catalog
 /** Request-preparation clock formatting and append scheduling. Invalid values fail plugin load. */
@@ -5058,13 +5428,13 @@ export interface Config {
 <!-- END GENERATED config-catalog:@hackdevcode/dsh-time-context -->
 
 <!-- BEGIN GENERATED config-catalog:@hackdevcode/dsh-timeline -->
-<a id="deepseek-aidsh-timeline"></a>
+<a id="hackdevcodedsh-timeline"></a>
 
 ## `@hackdevcode/dsh-timeline`
 
 - `inject`: `agents` · `sessions` · `sessionProjections` · `tools` · `llm` · `systemPrompt`
 - `refs`: `Volatile` (`@hackdevcode/cordis`)
-- `source`: [`packages/experimental/timeline/src/config.ts:53`](../packages/experimental/timeline/src/config.ts)
+- `source`: [`packages/experimental/timeline/src/config.ts`](../packages/experimental/timeline/src/config.ts)
 
 ```ts config-catalog
 /** Loader input with live references for settings that can change without a restart. */
@@ -5151,12 +5521,12 @@ export type ProgressPrecision = (typeof progressPrecisions)[number]
 <!-- END GENERATED config-catalog:@hackdevcode/dsh-timeline -->
 
 <!-- BEGIN GENERATED config-catalog:@hackdevcode/dsh-tmux-context -->
-<a id="deepseek-aidsh-tmux-context"></a>
+<a id="hackdevcodedsh-tmux-context"></a>
 
 ## `@hackdevcode/dsh-tmux-context`
 
 - `inject`: `agents` · `sessionProjections`
-- `source`: [`packages/context/tmux-context/src/index.ts:47`](../packages/context/tmux-context/src/index.ts)
+- `source`: [`packages/context/tmux-context/src/index.ts`](../packages/context/tmux-context/src/index.ts)
 
 ```ts config-catalog
 /** Per-turn tmux-location scheduling. Invalid values fail plugin load. */
@@ -5168,12 +5538,12 @@ export interface Config {
 <!-- END GENERATED config-catalog:@hackdevcode/dsh-tmux-context -->
 
 <!-- BEGIN GENERATED config-catalog:@hackdevcode/dsh-token-meter -->
-<a id="deepseek-aidsh-token-meter"></a>
+<a id="hackdevcodedsh-token-meter"></a>
 
 ## `@hackdevcode/dsh-token-meter`
 
 - `inject`: `sessionProjections`
-- `source`: [`packages/llm/token-meter/src/types.ts:13`](../packages/llm/token-meter/src/types.ts)
+- `source`: [`packages/llm/token-meter/src/types.ts`](../packages/llm/token-meter/src/types.ts)
 
 ```ts config-catalog
 /** Token-meter plugin configuration; the fixed estimator has no settings. */
@@ -5182,12 +5552,12 @@ export type TokenMeterConfig = Record<string, never>
 <!-- END GENERATED config-catalog:@hackdevcode/dsh-token-meter -->
 
 <!-- BEGIN GENERATED config-catalog:@hackdevcode/dsh-tool-agent-team -->
-<a id="deepseek-aidsh-tool-agent-team"></a>
+<a id="hackdevcodedsh-tool-agent-team"></a>
 
 ## `@hackdevcode/dsh-tool-agent-team`
 
 - `inject`: `agentTeams` · `subagents` · `tools` · `systemPrompt` · `agents`
-- `source`: [`packages/team/tool-agent-team/src/index.ts:19`](../packages/team/tool-agent-team/src/index.ts)
+- `source`: [`packages/team/tool-agent-team/src/index.ts`](../packages/team/tool-agent-team/src/index.ts)
 
 ```ts config-catalog
 /** The Team tool plugin takes no configuration. */
@@ -5196,12 +5566,12 @@ export type Config = Record<never, never>
 <!-- END GENERATED config-catalog:@hackdevcode/dsh-tool-agent-team -->
 
 <!-- BEGIN GENERATED config-catalog:@hackdevcode/dsh-tool-ask-user -->
-<a id="deepseek-aidsh-tool-ask-user"></a>
+<a id="hackdevcodedsh-tool-ask-user"></a>
 
 ## `@hackdevcode/dsh-tool-ask-user`
 
 - `inject`: `tools` · `userQuestions`
-- `source`: [`packages/interaction/tool-ask-user/src/index.ts:16`](../packages/interaction/tool-ask-user/src/index.ts)
+- `source`: [`packages/interaction/tool-ask-user/src/index.ts`](../packages/interaction/tool-ask-user/src/index.ts)
 
 ```ts config-catalog
 /** Cordis row selecting the tool schema and its default foreground wait. */
@@ -5215,12 +5585,12 @@ export interface Config {
 <!-- END GENERATED config-catalog:@hackdevcode/dsh-tool-ask-user -->
 
 <!-- BEGIN GENERATED config-catalog:@hackdevcode/dsh-tool-bash -->
-<a id="deepseek-aidsh-tool-bash"></a>
+<a id="hackdevcodedsh-tool-bash"></a>
 
 ## `@hackdevcode/dsh-tool-bash`
 
 - `inject`: `tools` · `shell` · `systemPrompt` · `shellEnv` · `workingDirectory`
-- `source`: [`packages/shell/tool-bash/src/index.ts:39`](../packages/shell/tool-bash/src/index.ts)
+- `source`: [`packages/shell/tool-bash/src/index.ts`](../packages/shell/tool-bash/src/index.ts)
 
 ```ts config-catalog
 /** Configuration for the bash tool. */
@@ -5245,12 +5615,12 @@ export interface Config {
 <!-- END GENERATED config-catalog:@hackdevcode/dsh-tool-bash -->
 
 <!-- BEGIN GENERATED config-catalog:@hackdevcode/dsh-tool-bash-persistent -->
-<a id="deepseek-aidsh-tool-bash-persistent"></a>
+<a id="hackdevcodedsh-tool-bash-persistent"></a>
 
 ## `@hackdevcode/dsh-tool-bash-persistent`
 
 - `inject`: `tools` · `terminals` · `workingDirectory`
-- `source`: [`packages/shell/tool-bash-persistent/src/index.ts:448`](../packages/shell/tool-bash-persistent/src/index.ts)
+- `source`: [`packages/shell/tool-bash-persistent/src/index.ts`](../packages/shell/tool-bash-persistent/src/index.ts)
 
 ```ts config-catalog
 /** Configuration for the persistent Bash tool. */
@@ -5268,12 +5638,12 @@ export interface Config {
 <!-- END GENERATED config-catalog:@hackdevcode/dsh-tool-bash-persistent -->
 
 <!-- BEGIN GENERATED config-catalog:@hackdevcode/dsh-tool-document -->
-<a id="deepseek-aidsh-tool-document"></a>
+<a id="hackdevcodedsh-tool-document"></a>
 
 ## `@hackdevcode/dsh-tool-document`
 
 - `inject`: `tools` · `fs` · `workingDirectory` · `agents`
-- `source`: [`packages/document/tool-document/src/index.ts:44`](../packages/document/tool-document/src/index.ts)
+- `source`: [`packages/document/tool-document/src/index.ts`](../packages/document/tool-document/src/index.ts)
 
 ```ts config-catalog
 /** Activation skills and render bounds; lower deployment attachment limits take precedence. */
@@ -5292,13 +5662,47 @@ export interface Config {
 ```
 <!-- END GENERATED config-catalog:@hackdevcode/dsh-tool-document -->
 
+<!-- BEGIN GENERATED config-catalog:@hackdevcode/dsh-tool-exec-host -->
+<a id="hackdevcodedsh-tool-exec-host"></a>
+
+## `@hackdevcode/dsh-tool-exec-host`
+
+- `inject`: `tools` · `execHosts` · `sessionProjections` · `systemPrompt` · `workingDirectory`
+- `source`: [`packages/experimental/tool-exec-host/src/index.ts`](../packages/experimental/tool-exec-host/src/index.ts)
+
+```ts config-catalog
+/** Execution-host style, host names, and whether the model may switch hosts. */
+export interface Config {
+  /**
+   * How the model chooses an execution host. `switch`: the `change_host` tool selects the host of the
+   * following calls. `parameter`: bound tools take an optional parameter naming the host. `prefix`:
+   * each execution host receives a copy of every bound tool under a prefixed name.
+   */
+  style: 'switch' | 'parameter' | 'prefix'
+  /** Name of the host parameter of the `parameter` style. */
+  parameter: string
+  /** Separator between execution host name and tool name in the `prefix` style. */
+  separator: string
+  /** Name the model uses for the local host. */
+  localAlias: string
+  /**
+   * Whether the switch style offers `list_host` and `change_host`, shows the selected host in the model's runtime context,
+   * and lets workspace instructions and skills name the host of their paths. Without it, model context treats a selected
+   * execution host as the agent's only machine. False by default; a Host plugin can still select the host through
+   * `ctx.toolExecHosts`.
+   */
+  allowHostSwitch: boolean
+}
+```
+<!-- END GENERATED config-catalog:@hackdevcode/dsh-tool-exec-host -->
+
 <!-- BEGIN GENERATED config-catalog:@hackdevcode/dsh-tool-fs -->
-<a id="deepseek-aidsh-tool-fs"></a>
+<a id="hackdevcodedsh-tool-fs"></a>
 
 ## `@hackdevcode/dsh-tool-fs`
 
 - `inject`: `tools` · `fs` · `systemPrompt` · `workingDirectory`
-- `source`: [`packages/fs/tool-fs/src/index.ts:27`](../packages/fs/tool-fs/src/index.ts)
+- `source`: [`packages/fs/tool-fs/src/index.ts`](../packages/fs/tool-fs/src/index.ts)
 
 ```ts config-catalog
 /** Plugin config (all optional — `Config` supplies the defaults). */
@@ -5326,12 +5730,12 @@ export interface Config {
 <!-- END GENERATED config-catalog:@hackdevcode/dsh-tool-fs -->
 
 <!-- BEGIN GENERATED config-catalog:@hackdevcode/dsh-tool-fs-search -->
-<a id="deepseek-aidsh-tool-fs-search"></a>
+<a id="hackdevcodedsh-tool-fs-search"></a>
 
 ## `@hackdevcode/dsh-tool-fs-search`
 
 - `inject`: `tools` · `systemPrompt` · `subprocess` · `workingDirectory`
-- `source`: [`packages/fs/tool-fs-search/src/index.ts:74`](../packages/fs/tool-fs-search/src/index.ts)
+- `source`: [`packages/fs/tool-fs-search/src/index.ts`](../packages/fs/tool-fs-search/src/index.ts)
 
 ```ts config-catalog
 /** Plugin config; over-cap glob sampling is an explicit deployment choice and the remaining fields have defaults. */
@@ -5350,7 +5754,10 @@ export interface Config {
   rawOutputMaxBytes?: number
   /** Terminate-escalation grace (ms), handed to the subprocess seam and bounded by `MAX_TIMER_DELAY_MS`. */
   graceMs?: number
-  /** Max bytes retained for one search's stderr tail; the excerpt is embedded in `SEARCH_*` error messages, never shown on success. */
+  /**
+   * Max bytes retained for one search's stderr tail; the excerpt rides in
+   * `SEARCH_*` error messages and in a partial search's model-facing result.
+   */
   stderrMaxBytes?: number
   /**
    * Cooperative tool-call timeout budget (ms) on both tools, enforced by
@@ -5362,12 +5769,12 @@ export interface Config {
 <!-- END GENERATED config-catalog:@hackdevcode/dsh-tool-fs-search -->
 
 <!-- BEGIN GENERATED config-catalog:@hackdevcode/dsh-tool-goal -->
-<a id="deepseek-aidsh-tool-goal"></a>
+<a id="hackdevcodedsh-tool-goal"></a>
 
 ## `@hackdevcode/dsh-tool-goal`
 
-- `inject`: `agents` · `goals` · `tools` · `systemPrompt`
-- `source`: [`packages/goal/tool-goal/src/index.ts:32`](../packages/goal/tool-goal/src/index.ts)
+- `inject`: `agents` · `goals` · `tools` · `systemPrompt` · `sessionProjections`
+- `source`: [`packages/goal/tool-goal/src/index.ts`](../packages/goal/tool-goal/src/index.ts)
 
 ```ts config-catalog
 /** Model policy and hard lower bounds for goal-state updates. */
@@ -5379,12 +5786,12 @@ export interface Config {
 <!-- END GENERATED config-catalog:@hackdevcode/dsh-tool-goal -->
 
 <!-- BEGIN GENERATED config-catalog:@hackdevcode/dsh-tool-jobs -->
-<a id="deepseek-aidsh-tool-jobs"></a>
+<a id="hackdevcodedsh-tool-jobs"></a>
 
 ## `@hackdevcode/dsh-tool-jobs`
 
 - `inject`: `tools` · `jobs` · `systemPrompt`
-- `source`: [`packages/jobs/tool-jobs/src/index.ts:44`](../packages/jobs/tool-jobs/src/index.ts)
+- `source`: [`packages/jobs/tool-jobs/src/index.ts`](../packages/jobs/tool-jobs/src/index.ts)
 
 ```ts config-catalog
 /** Configures bounded `job_output` waits and completion-notice delivery. */
@@ -5423,12 +5830,12 @@ export type CompletionDelivery = 'quiet' | 'wakeup'
 <!-- END GENERATED config-catalog:@hackdevcode/dsh-tool-jobs -->
 
 <!-- BEGIN GENERATED config-catalog:@hackdevcode/dsh-tool-lsp -->
-<a id="deepseek-aidsh-tool-lsp"></a>
+<a id="hackdevcodedsh-tool-lsp"></a>
 
 ## `@hackdevcode/dsh-tool-lsp`
 
 - `inject`: `tools` · `lsp` · `systemPrompt` · `workingDirectory`
-- `source`: [`packages/lsp/tool-lsp/src/index.ts:56`](../packages/lsp/tool-lsp/src/index.ts)
+- `source`: [`packages/lsp/tool-lsp/src/index.ts`](../packages/lsp/tool-lsp/src/index.ts)
 
 ```ts config-catalog
 /** Plugin configuration: result caps and the timeout budget. */
@@ -5444,12 +5851,12 @@ export interface Config {
 <!-- END GENERATED config-catalog:@hackdevcode/dsh-tool-lsp -->
 
 <!-- BEGIN GENERATED config-catalog:@hackdevcode/dsh-tool-present -->
-<a id="deepseek-aidsh-tool-present"></a>
+<a id="hackdevcodedsh-tool-present"></a>
 
 ## `@hackdevcode/dsh-tool-present`
 
 - `inject`: `tools` · `fs` · `agents` · `workingDirectory`
-- `source`: [`packages/deliverables/tool-present/src/index.ts:15`](../packages/deliverables/tool-present/src/index.ts)
+- `source`: [`packages/deliverables/tool-present/src/index.ts`](../packages/deliverables/tool-present/src/index.ts)
 
 ```ts config-catalog
 /** Per-call delivery limit. */
@@ -5461,12 +5868,12 @@ export interface Config {
 <!-- END GENERATED config-catalog:@hackdevcode/dsh-tool-present -->
 
 <!-- BEGIN GENERATED config-catalog:@hackdevcode/dsh-tool-pwsh -->
-<a id="deepseek-aidsh-tool-pwsh"></a>
+<a id="hackdevcodedsh-tool-pwsh"></a>
 
 ## `@hackdevcode/dsh-tool-pwsh`
 
 - `inject`: `tools` · `shell` · `systemPrompt` · `shellEnv` · `workingDirectory`
-- `source`: [`packages/shell/tool-pwsh/src/index.ts:56`](../packages/shell/tool-pwsh/src/index.ts)
+- `source`: [`packages/shell/tool-pwsh/src/index.ts`](../packages/shell/tool-pwsh/src/index.ts)
 
 ```ts config-catalog
 /** Configuration for the pwsh tool. */
@@ -5491,12 +5898,12 @@ export interface Config {
 <!-- END GENERATED config-catalog:@hackdevcode/dsh-tool-pwsh -->
 
 <!-- BEGIN GENERATED config-catalog:@hackdevcode/dsh-tool-pwsh-persistent -->
-<a id="deepseek-aidsh-tool-pwsh-persistent"></a>
+<a id="hackdevcodedsh-tool-pwsh-persistent"></a>
 
 ## `@hackdevcode/dsh-tool-pwsh-persistent`
 
 - `inject`: `tools` · `terminals` · `workingDirectory`
-- `source`: [`packages/shell/tool-pwsh-persistent/src/index.ts:458`](../packages/shell/tool-pwsh-persistent/src/index.ts)
+- `source`: [`packages/shell/tool-pwsh-persistent/src/index.ts`](../packages/shell/tool-pwsh-persistent/src/index.ts)
 
 ```ts config-catalog
 /** Configuration for the persistent pwsh tool. */
@@ -5514,12 +5921,12 @@ export interface Config {
 <!-- END GENERATED config-catalog:@hackdevcode/dsh-tool-pwsh-persistent -->
 
 <!-- BEGIN GENERATED config-catalog:@hackdevcode/dsh-tool-ralph -->
-<a id="deepseek-aidsh-tool-ralph"></a>
+<a id="hackdevcodedsh-tool-ralph"></a>
 
 ## `@hackdevcode/dsh-tool-ralph`
 
 - `inject`: `tools` · `workflowEngine` · `subagents` · `systemPrompt`
-- `source`: [`packages/experimental/tool-ralph/src/index.ts:24`](../packages/experimental/tool-ralph/src/index.ts)
+- `source`: [`packages/experimental/tool-ralph/src/index.ts`](../packages/experimental/tool-ralph/src/index.ts)
 
 ```ts config-catalog
 /** Deployment policy for the fixed Ralph workflow. */
@@ -5537,12 +5944,12 @@ export interface Config {
 <!-- END GENERATED config-catalog:@hackdevcode/dsh-tool-ralph -->
 
 <!-- BEGIN GENERATED config-catalog:@hackdevcode/dsh-tool-registry-ptc -->
-<a id="deepseek-aidsh-tool-registry-ptc"></a>
+<a id="hackdevcodedsh-tool-registry-ptc"></a>
 
 ## `@hackdevcode/dsh-tool-registry-ptc`
 
 - `inject`: `tools` · `systemPrompt` · `ptcRuntime`
-- `source`: [`packages/core/tool-registry-ptc/src/config.ts:5`](../packages/core/tool-registry-ptc/src/config.ts)
+- `source`: [`packages/core/tool-registry-ptc/src/config.ts`](../packages/core/tool-registry-ptc/src/config.ts)
 
 ```ts config-catalog
 /** Program execution limits. */
@@ -5556,12 +5963,12 @@ export interface Config {
 <!-- END GENERATED config-catalog:@hackdevcode/dsh-tool-registry-ptc -->
 
 <!-- BEGIN GENERATED config-catalog:@hackdevcode/dsh-tool-session-query -->
-<a id="deepseek-aidsh-tool-session-query"></a>
+<a id="hackdevcodedsh-tool-session-query"></a>
 
 ## `@hackdevcode/dsh-tool-session-query`
 
 - `inject`: `tools` · `systemPrompt` · `sessionQuery` · `agents`
-- `source`: [`packages/experimental/tool-session-query/src/index.ts:28`](../packages/experimental/tool-session-query/src/index.ts)
+- `source`: [`packages/experimental/tool-session-query/src/index.ts`](../packages/experimental/tool-session-query/src/index.ts)
 
 ```ts config-catalog
 /** Deployment-owned search count and timeout bounds. */
@@ -5575,12 +5982,12 @@ export interface Config {
 <!-- END GENERATED config-catalog:@hackdevcode/dsh-tool-session-query -->
 
 <!-- BEGIN GENERATED config-catalog:@hackdevcode/dsh-tool-skill -->
-<a id="deepseek-aidsh-tool-skill"></a>
+<a id="hackdevcodedsh-tool-skill"></a>
 
 ## `@hackdevcode/dsh-tool-skill`
 
 - `inject`: `agents` · `tools` · `skills` · `workingDirectory`
-- `source`: [`packages/skill/tool-skill/src/index.ts:65`](../packages/skill/tool-skill/src/index.ts)
+- `source`: [`packages/skill/tool-skill/src/index.ts`](../packages/skill/tool-skill/src/index.ts)
 
 ```ts config-catalog
 /** Model-facing skill catalog configuration. */
@@ -5594,12 +6001,12 @@ export interface Config {
 <!-- END GENERATED config-catalog:@hackdevcode/dsh-tool-skill -->
 
 <!-- BEGIN GENERATED config-catalog:@hackdevcode/dsh-tool-str-replace-editor -->
-<a id="deepseek-aidsh-tool-str-replace-editor"></a>
+<a id="hackdevcodedsh-tool-str-replace-editor"></a>
 
 ## `@hackdevcode/dsh-tool-str-replace-editor`
 
 - `inject`: `tools` · `fs`
-- `source`: [`packages/fs/tool-str-replace-editor/src/index.ts:511`](../packages/fs/tool-str-replace-editor/src/index.ts)
+- `source`: [`packages/fs/tool-str-replace-editor/src/index.ts`](../packages/fs/tool-str-replace-editor/src/index.ts)
 
 ```ts config-catalog
 /** Configuration for the string-replacement editor tool. */
@@ -5613,13 +6020,13 @@ export interface Config {
 <!-- END GENERATED config-catalog:@hackdevcode/dsh-tool-str-replace-editor -->
 
 <!-- BEGIN GENERATED config-catalog:@hackdevcode/dsh-tool-subagent -->
-<a id="deepseek-aidsh-tool-subagent"></a>
+<a id="hackdevcodedsh-tool-subagent"></a>
 
 ## `@hackdevcode/dsh-tool-subagent`
 
 - `inject`: `tools` · `subagents` · `systemPrompt`
 - `refs`: [`AgentOptions`](subsystems/core.md)
-- `source`: [`packages/subagent/tool-subagent/src/index.ts:49`](../packages/subagent/tool-subagent/src/index.ts)
+- `source`: [`packages/subagent/tool-subagent/src/index.ts`](../packages/subagent/tool-subagent/src/index.ts)
 
 ```ts config-catalog
 /** Config: which registered provider this tool delegates to, plus child defaults. */
@@ -5671,12 +6078,12 @@ export interface PresetSelectionConfig {
 <!-- END GENERATED config-catalog:@hackdevcode/dsh-tool-subagent -->
 
 <!-- BEGIN GENERATED config-catalog:@hackdevcode/dsh-tool-subagent-control -->
-<a id="deepseek-aidsh-tool-subagent-control"></a>
+<a id="hackdevcodedsh-tool-subagent-control"></a>
 
 ## `@hackdevcode/dsh-tool-subagent-control`
 
 - `inject`: `tools` · `subagents` · `agents` · `systemPrompt`
-- `source`: [`packages/subagent/tool-subagent-control/src/index.ts:25`](../packages/subagent/tool-subagent-control/src/index.ts)
+- `source`: [`packages/subagent/tool-subagent-control/src/index.ts`](../packages/subagent/tool-subagent-control/src/index.ts)
 
 ```ts config-catalog
 /** Optional subagent control tools. */
@@ -5688,12 +6095,12 @@ export interface Config {
 <!-- END GENERATED config-catalog:@hackdevcode/dsh-tool-subagent-control -->
 
 <!-- BEGIN GENERATED config-catalog:@hackdevcode/dsh-tool-terminal -->
-<a id="deepseek-aidsh-tool-terminal"></a>
+<a id="hackdevcodedsh-tool-terminal"></a>
 
 ## `@hackdevcode/dsh-tool-terminal`
 
 - `inject`: `terminals` · `tools` · `systemPrompt` · `workingDirectory`
-- `source`: [`packages/experimental/tool-terminal/src/index.ts:38`](../packages/experimental/tool-terminal/src/index.ts)
+- `source`: [`packages/experimental/tool-terminal/src/index.ts`](../packages/experimental/tool-terminal/src/index.ts)
 
 ```ts config-catalog
 /** Model-facing terminal tool configuration. */
@@ -5707,12 +6114,12 @@ export interface Config {
 <!-- END GENERATED config-catalog:@hackdevcode/dsh-tool-terminal -->
 
 <!-- BEGIN GENERATED config-catalog:@hackdevcode/dsh-tool-todo -->
-<a id="deepseek-aidsh-tool-todo"></a>
+<a id="hackdevcodedsh-tool-todo"></a>
 
 ## `@hackdevcode/dsh-tool-todo`
 
 - `inject`: `tools` · `sessionProjections`
-- `source`: [`packages/todo/tool-todo/src/index.ts:54`](../packages/todo/tool-todo/src/index.ts)
+- `source`: [`packages/todo/tool-todo/src/index.ts`](../packages/todo/tool-todo/src/index.ts)
 
 ```ts config-catalog
 /** Model-facing todo tool configuration. */
@@ -5742,12 +6149,12 @@ export interface ReminderConfig {
 <!-- END GENERATED config-catalog:@hackdevcode/dsh-tool-todo -->
 
 <!-- BEGIN GENERATED config-catalog:@hackdevcode/dsh-tool-web -->
-<a id="deepseek-aidsh-tool-web"></a>
+<a id="hackdevcodedsh-tool-web"></a>
 
 ## `@hackdevcode/dsh-tool-web`
 
 - `inject`: `tools` · `web` · `systemPrompt` · `agents`
-- `source`: [`packages/web/tool-web/src/index.ts:41`](../packages/web/tool-web/src/index.ts)
+- `source`: [`packages/web/tool-web/src/index.ts`](../packages/web/tool-web/src/index.ts)
 
 ```ts config-catalog
 /** Plugin config: which web tools to register, search bounds, per-tool budgets, and the fetch output cap. */
@@ -5773,12 +6180,12 @@ export interface Config {
 <!-- END GENERATED config-catalog:@hackdevcode/dsh-tool-web -->
 
 <!-- BEGIN GENERATED config-catalog:@hackdevcode/dsh-tool-workflow -->
-<a id="deepseek-aidsh-tool-workflow"></a>
+<a id="hackdevcodedsh-tool-workflow"></a>
 
 ## `@hackdevcode/dsh-tool-workflow`
 
 - `inject`: `tools` · `workflowEngine` · `systemPrompt`
-- `source`: [`packages/workflow/tool-workflow/src/index.ts:46`](../packages/workflow/tool-workflow/src/index.ts)
+- `source`: [`packages/workflow/tool-workflow/src/index.ts`](../packages/workflow/tool-workflow/src/index.ts)
 
 ```ts config-catalog
 /** Config: the model-facing tool name plus result rendering caps. */
@@ -5800,12 +6207,12 @@ export interface Config {
 <!-- END GENERATED config-catalog:@hackdevcode/dsh-tool-workflow -->
 
 <!-- BEGIN GENERATED config-catalog:@hackdevcode/dsh-tool-workspace-dependencies -->
-<a id="deepseek-aidsh-tool-workspace-dependencies"></a>
+<a id="hackdevcodedsh-tool-workspace-dependencies"></a>
 
 ## `@hackdevcode/dsh-tool-workspace-dependencies`
 
 - `inject`: `tools`
-- `source`: [`packages/skill/tool-workspace-dependencies/src/index.ts:18`](../packages/skill/tool-workspace-dependencies/src/index.ts)
+- `source`: [`packages/skill/tool-workspace-dependencies/src/index.ts`](../packages/skill/tool-workspace-dependencies/src/index.ts)
 
 ```ts config-catalog
 /** Payload location and optional installation directory. */
@@ -5823,12 +6230,12 @@ export interface Config {
 <!-- END GENERATED config-catalog:@hackdevcode/dsh-tool-workspace-dependencies -->
 
 <!-- BEGIN GENERATED config-catalog:@hackdevcode/dsh-typert-loader -->
-<a id="deepseek-aidsh-typert-loader"></a>
+<a id="hackdevcodedsh-typert-loader"></a>
 
 ## `@hackdevcode/dsh-typert-loader`
 
 - `inject`: `typert` · `loader`
-- `source`: [`packages/typert/loader/src/index.ts:48`](../packages/typert/loader/src/index.ts)
+- `source`: [`packages/typert/loader/src/index.ts`](../packages/typert/loader/src/index.ts)
 
 ```ts config-catalog
 /** Additional package artifacts whose owning plugins are nested behind another Loader entry. */
@@ -5840,12 +6247,12 @@ export interface Config {
 <!-- END GENERATED config-catalog:@hackdevcode/dsh-typert-loader -->
 
 <!-- BEGIN GENERATED config-catalog:@hackdevcode/dsh-upstream-skills -->
-<a id="deepseek-aidsh-upstream-skills"></a>
+<a id="hackdevcodedsh-upstream-skills"></a>
 
 ## `@hackdevcode/dsh-upstream-skills`
 
 - `inject`: `skills`
-- `source`: [`packages/connector/upstream-skills/src/index.ts:35`](../packages/connector/upstream-skills/src/index.ts)
+- `source`: [`packages/connector/upstream-skills/src/index.ts`](../packages/connector/upstream-skills/src/index.ts)
 
 ```ts config-catalog
 /** Where every registered plugin's upstream files are downloaded from. */
@@ -5859,12 +6266,12 @@ export interface Config {
 <!-- END GENERATED config-catalog:@hackdevcode/dsh-upstream-skills -->
 
 <!-- BEGIN GENERATED config-catalog:@hackdevcode/dsh-user-approval -->
-<a id="deepseek-aidsh-user-approval"></a>
+<a id="hackdevcodedsh-user-approval"></a>
 
 ## `@hackdevcode/dsh-user-approval`
 
 - `inject`: `sessionProjections`
-- `source`: [`packages/interaction/user-approval/src/index.ts:153`](../packages/interaction/user-approval/src/index.ts)
+- `source`: [`packages/interaction/user-approval/src/index.ts`](../packages/interaction/user-approval/src/index.ts)
 
 ```ts config-catalog
 /** Plugin config. All optional — `static Config` supplies the defaults. */
@@ -5893,12 +6300,12 @@ export type ApprovalPolicy = 'ask' | 'never'
 <!-- END GENERATED config-catalog:@hackdevcode/dsh-user-approval -->
 
 <!-- BEGIN GENERATED config-catalog:@hackdevcode/dsh-web -->
-<a id="deepseek-aidsh-web"></a>
+<a id="hackdevcodedsh-web"></a>
 
 ## `@hackdevcode/dsh-web`
 
 - `refs`: `Volatile` (`@hackdevcode/cordis`)
-- `source`: [`packages/web/web/src/index.ts:77`](../packages/web/web/src/index.ts)
+- `source`: [`packages/web/web/src/index.ts`](../packages/web/web/src/index.ts)
 
 ```ts config-catalog
 /**
@@ -5922,12 +6329,12 @@ export interface WebRuntimeConfig {
 <!-- END GENERATED config-catalog:@hackdevcode/dsh-web -->
 
 <!-- BEGIN GENERATED config-catalog:@hackdevcode/dsh-web-app -->
-<a id="deepseek-aidsh-web-app"></a>
+<a id="hackdevcodedsh-web-app"></a>
 
 ## `@hackdevcode/dsh-web-app`
 
 - `inject`: `webServer`
-- `source`: [`packages/bundle/web-app/src/index.ts:55`](../packages/bundle/web-app/src/index.ts)
+- `source`: [`packages/bundle/web-app/src/index.ts`](../packages/bundle/web-app/src/index.ts)
 
 ```ts config-catalog
 /** Plugin config: composed deployment settings plus per-invocation command-line values. */
@@ -5954,13 +6361,13 @@ export interface Config {
 <!-- END GENERATED config-catalog:@hackdevcode/dsh-web-app -->
 
 <!-- BEGIN GENERATED config-catalog:@hackdevcode/dsh-web-deepseek-api -->
-<a id="deepseek-aidsh-web-deepseek-api"></a>
+<a id="hackdevcodedsh-web-deepseek-api"></a>
 
 ## `@hackdevcode/dsh-web-deepseek-api`
 
 - `inject`: `web` · `deepseekAuth`
 - `refs`: `Volatile` (`@hackdevcode/cordis`)
-- `source`: [`packages/web/web-deepseek-api/src/index.ts:55`](../packages/web/web-deepseek-api/src/index.ts)
+- `source`: [`packages/web/web-deepseek-api/src/index.ts`](../packages/web/web-deepseek-api/src/index.ts)
 
 ```ts config-catalog
 /**
@@ -6007,12 +6414,12 @@ export interface Config {
 <!-- END GENERATED config-catalog:@hackdevcode/dsh-web-deepseek-api -->
 
 <!-- BEGIN GENERATED config-catalog:@hackdevcode/dsh-web-fetch-http -->
-<a id="deepseek-aidsh-web-fetch-http"></a>
+<a id="hackdevcodedsh-web-fetch-http"></a>
 
 ## `@hackdevcode/dsh-web-fetch-http`
 
 - `inject`: `web`
-- `source`: [`packages/web/web-fetch-http/src/index.ts:32`](../packages/web/web-fetch-http/src/index.ts)
+- `source`: [`packages/web/web-fetch-http/src/index.ts`](../packages/web/web-fetch-http/src/index.ts)
 
 ```ts config-catalog
 /** Plugin config: the provider's transport and size limits plus its `User-Agent` (all defaulted). */
@@ -6032,13 +6439,13 @@ export interface Config {
 <!-- END GENERATED config-catalog:@hackdevcode/dsh-web-fetch-http -->
 
 <!-- BEGIN GENERATED config-catalog:@hackdevcode/dsh-web-search-deepseek -->
-<a id="deepseek-aidsh-web-search-deepseek"></a>
+<a id="hackdevcodedsh-web-search-deepseek"></a>
 
 ## `@hackdevcode/dsh-web-search-deepseek`
 
 - `inject`: `web` · `deepseekAuth`
 - `refs`: `Volatile` (`@hackdevcode/cordis`)
-- `source`: [`packages/web/web-search-deepseek/src/index.ts:51`](../packages/web/web-search-deepseek/src/index.ts)
+- `source`: [`packages/web/web-search-deepseek/src/index.ts`](../packages/web/web-search-deepseek/src/index.ts)
 
 ```ts config-catalog
 /** Plugin config (all optional — `apply` fills env-var and constant defaults). */
@@ -6062,12 +6469,12 @@ export interface Config {
 <!-- END GENERATED config-catalog:@hackdevcode/dsh-web-search-deepseek -->
 
 <!-- BEGIN GENERATED config-catalog:@hackdevcode/dsh-webhook-github -->
-<a id="deepseek-aidsh-webhook-github"></a>
+<a id="hackdevcodedsh-webhook-github"></a>
 
 ## `@hackdevcode/dsh-webhook-github`
 
 - `inject`: `webServer` · `webhookRuntime` · `credentials`
-- `source`: [`packages/experimental/webhook-github/src/index.ts:17`](../packages/experimental/webhook-github/src/index.ts)
+- `source`: [`packages/experimental/webhook-github/src/index.ts`](../packages/experimental/webhook-github/src/index.ts)
 
 ```ts config-catalog
 /** Required GitHub ingress configuration. */
@@ -6085,12 +6492,12 @@ export interface Config {
 <!-- END GENERATED config-catalog:@hackdevcode/dsh-webhook-github -->
 
 <!-- BEGIN GENERATED config-catalog:@hackdevcode/dsh-wecom -->
-<a id="deepseek-aidsh-wecom"></a>
+<a id="hackdevcodedsh-wecom"></a>
 
 ## `@hackdevcode/dsh-wecom`
 
 - `inject`: `cliAccounts` · `upstreamSkills`
-- `source`: [`packages/connector/wecom/src/index.ts:28`](../packages/connector/wecom/src/index.ts)
+- `source`: [`packages/connector/wecom/src/index.ts`](../packages/connector/wecom/src/index.ts)
 
 ```ts config-catalog
 /** Where wecom-cli and the upstream guides are. */
@@ -6104,12 +6511,12 @@ export interface Config {
 <!-- END GENERATED config-catalog:@hackdevcode/dsh-wecom -->
 
 <!-- BEGIN GENERATED config-catalog:@hackdevcode/dsh-workflow-ptc -->
-<a id="deepseek-aidsh-workflow-ptc"></a>
+<a id="hackdevcodedsh-workflow-ptc"></a>
 
 ## `@hackdevcode/dsh-workflow-ptc`
 
 - `inject`: `subagents` · `ptcRuntime` · `sandboxPolicy` · `workingDirectory`
-- `source`: [`packages/workflow/workflow-ptc/src/index.ts:35`](../packages/workflow/workflow-ptc/src/index.ts)
+- `source`: [`packages/workflow/workflow-ptc/src/index.ts`](../packages/workflow/workflow-ptc/src/index.ts)
 
 ```ts config-catalog
 /** Plugin config (all optional — `static Config` supplies the defaults). */
@@ -6129,12 +6536,12 @@ export interface Config {
 <!-- END GENERATED config-catalog:@hackdevcode/dsh-workflow-ptc -->
 
 <!-- BEGIN GENERATED config-catalog:@hackdevcode/dsh-working-directory -->
-<a id="deepseek-aidsh-working-directory"></a>
+<a id="hackdevcodedsh-working-directory"></a>
 
 ## `@hackdevcode/dsh-working-directory`
 
-- `inject`: `fs` · `sessionProjections` · `systemPrompt`
-- `source`: [`packages/session/working-directory/src/index.ts:75`](../packages/session/working-directory/src/index.ts)
+- `inject`: `fs` · `sessionProjections`
+- `source`: [`packages/session/working-directory/src/index.ts`](../packages/session/working-directory/src/index.ts)
 
 ```ts config-catalog
 /** Deployment default for Sessions without an original project directory. */
@@ -6145,13 +6552,33 @@ export interface Config {
 ```
 <!-- END GENERATED config-catalog:@hackdevcode/dsh-working-directory -->
 
+<!-- BEGIN GENERATED config-catalog:@hackdevcode/dsh-workspace -->
+<a id="hackdevcodedsh-workspace"></a>
+
+## `@hackdevcode/dsh-workspace`
+
+- `inject`: `storageDomain` · `sessionPersistence`
+- `source`: [`packages/workspace/workspace/src/index.ts`](../packages/workspace/workspace/src/index.ts)
+
+```ts config-catalog
+/** Workspace registry deployment policy. */
+export interface Config {
+  /**
+   * Maximum Session cwd resolutions (`realpath` and `stat`) in flight while the
+   * registry indexes Session headers. Defaults to 4.
+   */
+  readonly indexConcurrency?: number
+}
+```
+<!-- END GENERATED config-catalog:@hackdevcode/dsh-workspace -->
+
 <!-- BEGIN GENERATED config-catalog:@hackdevcode/dsh-workspace-changes -->
-<a id="deepseek-aidsh-workspace-changes"></a>
+<a id="hackdevcodedsh-workspace-changes"></a>
 
 ## `@hackdevcode/dsh-workspace-changes`
 
 - `inject`: `subprocess` · `fs`
-- `source`: [`packages/deliverables/workspace-changes/src/index.ts:35`](../packages/deliverables/workspace-changes/src/index.ts)
+- `source`: [`packages/deliverables/workspace-changes/src/index.ts`](../packages/deliverables/workspace-changes/src/index.ts)
 
 ```ts config-catalog
 /** Snapshot, capture, and comparison bounds. Invalid values fail plugin load. */
@@ -6206,14 +6633,17 @@ These load from a `cordis.yml` entry with no `config:` block; they declare no co
 | `@hackdevcode/dsh-client-ui-conversation` | — | [`packages/client/ui-conversation/src/index.ts`](../packages/client/ui-conversation/src/index.ts) |
 | `@hackdevcode/dsh-client-ui-cordis` | — | [`packages/extensions/ui-cordis/src/index.ts`](../packages/extensions/ui-cordis/src/index.ts) |
 | `@hackdevcode/dsh-client-ui-creation-recommendations` | — | [`packages/client/ui-creation-recommendations/src/index.ts`](../packages/client/ui-creation-recommendations/src/index.ts) |
-| `@hackdevcode/dsh-client-ui-deliverables` | `connection` · `sessionQuery` · `sessionController` · `workspaceFiles` · `fs` · `sandboxPolicy` · `workspaceChanges` | [`packages/client/ui-deliverables/src/index.ts`](../packages/client/ui-deliverables/src/index.ts) |
+| `@hackdevcode/dsh-client-ui-deliverables` | `connection` · `sessionQuery` · `desktopFiles` · `workspaceFiles` · `fs` · `sandboxPolicy` · `workspaceChanges` | [`packages/client/ui-deliverables/src/index.ts`](../packages/client/ui-deliverables/src/index.ts) |
+| `@hackdevcode/dsh-client-ui-device-info` | — | [`packages/client/ui-device-info/src/index.ts`](../packages/client/ui-device-info/src/index.ts) |
 | `@hackdevcode/dsh-client-ui-directory-picker-browse` | — | [`packages/client/ui-directory-picker-browse/src/index.ts`](../packages/client/ui-directory-picker-browse/src/index.ts) |
 | `@hackdevcode/dsh-client-ui-directory-picker-native` | — | [`packages/client/ui-directory-picker-native/src/index.ts`](../packages/client/ui-directory-picker-native/src/index.ts) |
 | `@hackdevcode/dsh-client-ui-dockkit` | — | [`packages/client/ui-dockkit/src/index.js`](../packages/client/ui-dockkit/src/index.js) |
 | `@hackdevcode/dsh-client-ui-entry-customization` | — | [`packages/client/ui-entry-customization/src/index.ts`](../packages/client/ui-entry-customization/src/index.ts) |
+| `@hackdevcode/dsh-client-ui-exec-host` | — | [`packages/experimental/client-ui-exec-host/src/index.ts`](../packages/experimental/client-ui-exec-host/src/index.ts) |
 | `@hackdevcode/dsh-client-ui-file-actions` | — | [`packages/client/ui-file-actions/src/index.ts`](../packages/client/ui-file-actions/src/index.ts) |
 | `@hackdevcode/dsh-client-ui-file-drag` | — | [`packages/client/ui-file-drag/src/index.ts`](../packages/client/ui-file-drag/src/index.ts) |
 | `@hackdevcode/dsh-client-ui-goal` | — | [`packages/client/ui-goal/src/index.ts`](../packages/client/ui-goal/src/index.ts) |
+| `@hackdevcode/dsh-client-ui-im-connector` | `imConnector` | [`packages/experimental/client-ui-im-connector/src/index.ts`](../packages/experimental/client-ui-im-connector/src/index.ts) |
 | `@hackdevcode/dsh-client-ui-input-trigger` | — | [`packages/client/ui-input-trigger/src/index.ts`](../packages/client/ui-input-trigger/src/index.ts) |
 | `@hackdevcode/dsh-client-ui-jobs` | — | [`packages/client/ui-jobs/src/index.ts`](../packages/client/ui-jobs/src/index.ts) |
 | `@hackdevcode/dsh-client-ui-layout` | — | [`packages/client/ui-layout/src/index.ts`](../packages/client/ui-layout/src/index.ts) |
@@ -6225,6 +6655,7 @@ These load from a `cordis.yml` entry with no `config:` block; they declare no co
 | `@hackdevcode/dsh-client-ui-plugin-market` | — | [`packages/client/ui-plugin-market/src/index.ts`](../packages/client/ui-plugin-market/src/index.ts) |
 | `@hackdevcode/dsh-client-ui-plugin-recommendations` | — | [`packages/client/ui-plugin-recommendations/src/index.ts`](../packages/client/ui-plugin-recommendations/src/index.ts) |
 | `@hackdevcode/dsh-client-ui-primitives` | — | [`packages/client/ui-primitives/src/index.js`](../packages/client/ui-primitives/src/index.js) |
+| `@hackdevcode/dsh-client-ui-react` | — | [`packages/client/ui-react/src/index.ts`](../packages/client/ui-react/src/index.ts) |
 | `@hackdevcode/dsh-client-ui-read-aloud` | — | [`packages/experimental/client-ui-read-aloud/src/index.ts`](../packages/experimental/client-ui-read-aloud/src/index.ts) |
 | `@hackdevcode/dsh-client-ui-reference` | — | [`packages/client/ui-reference/src/index.ts`](../packages/client/ui-reference/src/index.ts) |
 | `@hackdevcode/dsh-client-ui-renderer` | — | [`packages/client/ui-renderer/src/index.ts`](../packages/client/ui-renderer/src/index.ts) |
@@ -6247,8 +6678,9 @@ These load from a `cordis.yml` entry with no `config:` block; they declare no co
 | `@hackdevcode/dsh-client-ui-sidebar-files` | — | [`packages/client/ui-sidebar-files/src/index.ts`](../packages/client/ui-sidebar-files/src/index.ts) |
 | `@hackdevcode/dsh-client-ui-sidebar-right` | — | [`packages/client/ui-sidebar-right/src/index.ts`](../packages/client/ui-sidebar-right/src/index.ts) |
 | `@hackdevcode/dsh-client-ui-sidebar-terminal` | — | [`packages/client/ui-sidebar-terminal/src/index.ts`](../packages/client/ui-sidebar-terminal/src/index.ts) |
-| `@hackdevcode/dsh-client-ui-sidechat` | — | [`packages/experimental/client-ui-sidechat/src/index.ts`](../packages/experimental/client-ui-sidechat/src/index.ts) |
+| `@hackdevcode/dsh-client-ui-sidechat` | `agents` · `sessions` · `sessionProjections` · `sessionController` · `sessionQuery` · `agentDefaultModel` · `workspaceRegistry` · `systemPrompt` | [`packages/experimental/client-ui-sidechat/src/index.ts`](../packages/experimental/client-ui-sidechat/src/index.ts) |
 | `@hackdevcode/dsh-client-ui-skill` | — | [`packages/client/ui-skill/src/index.ts`](../packages/client/ui-skill/src/index.ts) |
+| `@hackdevcode/dsh-client-ui-slot-inspector` | — | [`packages/experimental/client-ui-slot-inspector/src/index.ts`](../packages/experimental/client-ui-slot-inspector/src/index.ts) |
 | `@hackdevcode/dsh-client-ui-slots` | — | [`packages/client/ui-slots/src/index.js`](../packages/client/ui-slots/src/index.js) |
 | `@hackdevcode/dsh-client-ui-subagent` | — | [`packages/client/ui-subagent/src/index.ts`](../packages/client/ui-subagent/src/index.ts) |
 | `@hackdevcode/dsh-client-ui-tool` | — | [`packages/client/ui-tool/src/index.ts`](../packages/client/ui-tool/src/index.ts) |
@@ -6264,7 +6696,6 @@ These load from a `cordis.yml` entry with no `config:` block; they declare no co
 | `@hackdevcode/dsh-config-editor` | `loader` · `profileContext` | [`packages/boot/config-editor/src/index.ts`](../packages/boot/config-editor/src/index.ts) |
 | `@hackdevcode/dsh-cordis-client-runner` | — | [`packages/extensions/cordis-client-runner/src/index.ts`](../packages/extensions/cordis-client-runner/src/index.ts) |
 | `@hackdevcode/dsh-creation-recommendations` | `tools` · `pluginManager` · `agents` · `subagents` · `profileContext` · `skills` · `actionCards` | [`packages/extensions/creation-recommendations/src/index.ts`](../packages/extensions/creation-recommendations/src/index.ts) |
-| `@hackdevcode/dsh-cua` | — | [`packages/experimental/cua/src/index.ts`](../packages/experimental/cua/src/index.ts) |
 | `@hackdevcode/dsh-deepseek-auth` | — | [`packages/account/deepseek-auth/src/index.ts`](../packages/account/deepseek-auth/src/index.ts) |
 | `@hackdevcode/dsh-deepseek-llm-api-extensions` | — | [`packages/llm/deepseek-llm-api-extensions/src/index.ts`](../packages/llm/deepseek-llm-api-extensions/src/index.ts) |
 | `@hackdevcode/dsh-deliverable-file-references` | `systemPrompt` | [`packages/deliverables/deliverable-file-references/src/index.ts`](../packages/deliverables/deliverable-file-references/src/index.ts) |
@@ -6282,19 +6713,23 @@ These load from a `cordis.yml` entry with no `config:` block; they declare no co
 | `@hackdevcode/dsh-host-directory-picker-auto` | `webServer` · `connection` · `loader` | [`packages/host/directory-picker-auto/src/index.ts`](../packages/host/directory-picker-auto/src/index.ts) |
 | `@hackdevcode/dsh-host-directory-picker-native` | — | [`packages/host/directory-picker-native/src/index.ts`](../packages/host/directory-picker-native/src/index.ts) |
 | `@hackdevcode/dsh-host-plugin-inventory` | `loader` | [`packages/host/plugin-inventory/src/index.ts`](../packages/host/plugin-inventory/src/index.ts) |
+| `@hackdevcode/dsh-im-connector` | `im` · `satori` · `storageDomain` · `credentials` | [`packages/experimental/im-connector/src/index.ts`](../packages/experimental/im-connector/src/index.ts) |
+| `@hackdevcode/dsh-im-connector-lark` | `imConnector` · `http` | [`packages/experimental/im-connector-lark/src/index.ts`](../packages/experimental/im-connector-lark/src/index.ts) |
+| `@hackdevcode/dsh-im-connector-qq` | `imConnector` · `http` | [`packages/experimental/im-connector-qq/src/index.ts`](../packages/experimental/im-connector-qq/src/index.ts) |
+| `@hackdevcode/dsh-im-telegram-store` | `credentials` · `storageDomain` | [`packages/experimental/im-telegram-store/src/index.ts`](../packages/experimental/im-telegram-store/src/index.ts) |
 | `@hackdevcode/dsh-llm` | — | [`packages/llm/llm/src/index.ts`](../packages/llm/llm/src/index.ts) |
 | `@hackdevcode/dsh-lsp` | — | [`packages/lsp/lsp/src/index.ts`](../packages/lsp/lsp/src/index.ts) |
 | `@hackdevcode/dsh-mcp-account` | `mcpManager` · `connectorAccounts` | [`packages/mcp/mcp-account/src/index.ts`](../packages/mcp/mcp-account/src/index.ts) |
 | `@hackdevcode/dsh-mcp-resources` | `tools` | [`packages/mcp/mcp-resources/src/index.ts`](../packages/mcp/mcp-resources/src/index.ts) |
 | `@hackdevcode/dsh-message-quotes` | — | [`packages/session/message-quotes/src/index.ts`](../packages/session/message-quotes/src/index.ts) |
-| `@hackdevcode/dsh-otel` | — | [`packages/telemetry/otel/src/index.ts`](../packages/telemetry/otel/src/index.ts) |
 | `@hackdevcode/dsh-plugin-recommendations` | `pluginManager` · `agents` · `skills` · `actionCards` | [`packages/extensions/plugin-recommendations/src/index.ts`](../packages/extensions/plugin-recommendations/src/index.ts) |
 | `@hackdevcode/dsh-sandbox-policy-git` | `fs` · `sandboxPolicy` · `workingDirectory` | [`packages/experimental/sandbox-policy-git/src/index.ts`](../packages/experimental/sandbox-policy-git/src/index.ts) |
 | `@hackdevcode/dsh-sandbox-ssh` | `ssh` | [`packages/ssh/sandbox-ssh/src/index.ts`](../packages/ssh/sandbox-ssh/src/index.ts) |
-| `@hackdevcode/dsh-session` | — | [`packages/core/session/src/index.ts`](../packages/core/session/src/index.ts) |
 | `@hackdevcode/dsh-session-checkpoint-policy` | `llm` · `sessionPersistence` · `sessions` · `tools` | [`packages/session/session-checkpoint-policy/src/index.ts`](../packages/session/session-checkpoint-policy/src/index.ts) |
-| `@hackdevcode/dsh-session-projection` | — | [`packages/session/session-projection/src/index.ts`](../packages/session/session-projection/src/index.ts) |
+| `@hackdevcode/dsh-session-data-persisted` | — | [`packages/session/session-data-persisted/src/index.ts`](../packages/session/session-data-persisted/src/index.ts) |
+| `@hackdevcode/dsh-session-projection` | `sessionData` | [`packages/session/session-projection/src/index.ts`](../packages/session/session-projection/src/index.ts) |
 | `@hackdevcode/dsh-session-stats` | `sessionProjections` | [`packages/session/session-stats/src/index.ts`](../packages/session/session-stats/src/index.ts) |
+| `@hackdevcode/dsh-session-store` | — | [`packages/core/session-store/src/index.ts`](../packages/core/session-store/src/index.ts) |
 | `@hackdevcode/dsh-session-turn-outline` | `sessionProjections` | [`packages/session/session-turn-outline/src/index.ts`](../packages/session/session-turn-outline/src/index.ts) |
 | `@hackdevcode/dsh-settings` | `configEditor` · `profileContext` | [`packages/settings/settings/src/index.ts`](../packages/settings/settings/src/index.ts) |
 | `@hackdevcode/dsh-shared-texture` | — | [`packages/shared-texture/shared-texture/src/index.ts`](../packages/shared-texture/shared-texture/src/index.ts) |
@@ -6312,12 +6747,12 @@ These load from a `cordis.yml` entry with no `config:` block; they declare no co
 | `@hackdevcode/dsh-tools` | `systemPrompt` | [`packages/core/tools/src/index.ts`](../packages/core/tools/src/index.ts) |
 | `@hackdevcode/dsh-user-questions` | — | [`packages/interaction/user-questions/src/index.ts`](../packages/interaction/user-questions/src/index.ts) |
 | `@hackdevcode/dsh-webhook` | `agents` · `agentDefaultModel` · `agentPresets` · `permissionPresets` · `sessionTitle` · `workspaceRegistry` | [`packages/experimental/webhook/src/index.ts`](../packages/experimental/webhook/src/index.ts) |
-| `@hackdevcode/dsh-workspace` | `storageDomain` · `sessionPersistence` | [`packages/workspace/workspace/src/index.ts`](../packages/workspace/workspace/src/index.ts) |
+| `@hackdevcode/dsh-working-directory-context` | `systemPrompt` · `workingDirectory` | [`packages/context/working-directory-context/src/index.ts`](../packages/context/working-directory-context/src/index.ts) |
 <!-- END GENERATED config-catalog:no-config -->
 
 ## Seam packages (not directly loadable)
 
-Abstract service classes — a deployment loads a concrete implementation package instead ([capability seams](../.agents/notes/implemented/architecture/2026-06-13-capability-seams.md)).
+Abstract service classes — a deployment loads a concrete implementation package instead ([capability seams](glossary.md#capability-seam)).
 
 <!-- BEGIN GENERATED config-catalog:seam -->
 | `package` | `class` | `inject` | `source` |
@@ -6357,7 +6792,6 @@ Imported as libraries by other packages; a `cordis.yml` cannot load them.
 | `@hackdevcode/dsh-client-test-runtime` | — | [`packages/test-support/client-runtime/src/index.ts`](../packages/test-support/client-runtime/src/index.ts) |
 | `@hackdevcode/dsh-client-web` | — | [`packages/client/web/src/index.ts`](../packages/client/web/src/index.ts) |
 | `@hackdevcode/dsh-cmdline` | — | [`packages/boot/cmdline/src/index.ts`](../packages/boot/cmdline/src/index.ts) |
-| `@hackdevcode/dsh-cua-bundle` | — | [`packages/experimental/cua-bundle/src/index.ts`](../packages/experimental/cua-bundle/src/index.ts) |
 | `@hackdevcode/dsh-deque` | — | [`packages/util/deque/src/index.ts`](../packages/util/deque/src/index.ts) |
 | `@hackdevcode/dsh-error` | — | [`packages/util/error/src/index.ts`](../packages/util/error/src/index.ts) |
 | `@hackdevcode/dsh-experimental-badge-skill-bundle` | — | [`packages/experimental/badge-skill-bundle/src/index.ts`](../packages/experimental/badge-skill-bundle/src/index.ts) |
@@ -6375,9 +6809,11 @@ Imported as libraries by other packages; a `cordis.yml` cannot load them.
 | `@hackdevcode/dsh-experimental-voice-input-bundle` | — | [`packages/experimental/voice-input-bundle/src/index.ts`](../packages/experimental/voice-input-bundle/src/index.ts) |
 | `@hackdevcode/dsh-experimental-webworker-packer` | — | [`packages/experimental/webworker-packer/src/index.ts`](../packages/experimental/webworker-packer/src/index.ts) |
 | `@hackdevcode/dsh-experimental-webworker-runtime` | — | [`packages/experimental/webworker-runtime/src/index.ts`](../packages/experimental/webworker-runtime/src/index.ts) |
+| `@hackdevcode/dsh-fs-exec-host` | — | [`packages/fs/fs-exec-host/src/index.ts`](../packages/fs/fs-exec-host/src/index.ts) |
 | `@hackdevcode/dsh-fs-patch` | — | [`packages/fs/fs-patch/src/index.ts`](../packages/fs/fs-patch/src/index.ts) |
 | `@hackdevcode/dsh-home-paths` | — | [`packages/util/home-paths/src/index.ts`](../packages/util/home-paths/src/index.ts) |
 | `@hackdevcode/dsh-hook-protocol` | — | [`packages/experimental/hook-protocol/src/index.ts`](../packages/experimental/hook-protocol/src/index.ts) |
+| `@hackdevcode/dsh-host-environment` | — | [`packages/telemetry/host-environment/src/index.ts`](../packages/telemetry/host-environment/src/index.ts) |
 | `@hackdevcode/dsh-http-proxy` | — | [`packages/util/http-proxy/src/index.ts`](../packages/util/http-proxy/src/index.ts) |
 | `@hackdevcode/dsh-im-bundle` | — | [`packages/experimental/im-bundle/src/index.ts`](../packages/experimental/im-bundle/src/index.ts) |
 | `@hackdevcode/dsh-launch-environment` | — | [`packages/util/launch-environment/src/index.ts`](../packages/util/launch-environment/src/index.ts) |
@@ -6398,7 +6834,10 @@ Imported as libraries by other packages; a `cordis.yml` cannot load them.
 | `@hackdevcode/dsh-scope` | — | [`packages/core/scope/src/index.ts`](../packages/core/scope/src/index.ts) |
 | `@hackdevcode/dsh-sdk-client` | — | [`packages/sdk/client/src/index.ts`](../packages/sdk/client/src/index.ts) |
 | `@hackdevcode/dsh-sdk-minimal` | — | [`packages/bundle/sdk-minimal/src/index.ts`](../packages/bundle/sdk-minimal/src/index.ts) |
+| `@hackdevcode/dsh-sdk-preset` | — | [`packages/bundle/sdk-preset/src/index.ts`](../packages/bundle/sdk-preset/src/index.ts) |
 | `@hackdevcode/dsh-sdk-protocol` | — | [`packages/sdk/protocol/src/index.ts`](../packages/sdk/protocol/src/index.ts) |
+| `@hackdevcode/dsh-session` | — | [`packages/core/session/src/index.ts`](../packages/core/session/src/index.ts) |
+| `@hackdevcode/dsh-session-data` | — | [`packages/core/session-data/src/index.ts`](../packages/core/session-data/src/index.ts) |
 | `@hackdevcode/dsh-session-format` | — | [`packages/session/session-format/src/index.ts`](../packages/session/session-format/src/index.ts) |
 | `@hackdevcode/dsh-session-format-catalog` | — | [`packages/session/session-format-catalog/src/index.ts`](../packages/session/session-format-catalog/src/index.ts) |
 | `@hackdevcode/dsh-session-format-v0-to-v1` | — | [`packages/session/session-format-v0-to-v1/src/index.ts`](../packages/session/session-format-v0-to-v1/src/index.ts) |
@@ -6414,9 +6853,11 @@ Imported as libraries by other packages; a `cordis.yml` cannot load them.
 | `@hackdevcode/dsh-typert-generator` | — | [`packages/typert/generator/src/index.ts`](../packages/typert/generator/src/index.ts) |
 | `@hackdevcode/dsh-typert-protocol` | — | [`packages/typert/protocol/src/index.ts`](../packages/typert/protocol/src/index.ts) |
 | `@hackdevcode/dsh-typert-registry` | — | [`packages/typert/registry/src/index.ts`](../packages/typert/registry/src/index.ts) |
+| `@hackdevcode/dsh-util-bwrap` | — | [`packages/util/bwrap/src/index.ts`](../packages/util/bwrap/src/index.ts) |
 | `@hackdevcode/dsh-util-code-language` | — | [`packages/util/code-language/src/index.ts`](../packages/util/code-language/src/index.ts) |
 | `@hackdevcode/dsh-util-crypto` | — | [`packages/util/crypto/src/index.ts`](../packages/util/crypto/src/index.ts) |
 | `@hackdevcode/dsh-util-file-drag` | — | [`packages/util/file-drag/src/index.ts`](../packages/util/file-drag/src/index.ts) |
+| `@hackdevcode/dsh-util-file-operations` | — | [`packages/util/file-operations/src/index.ts`](../packages/util/file-operations/src/index.ts) |
 | `@hackdevcode/dsh-util-ripgrep` | — | [`packages/util/ripgrep/src/index.ts`](../packages/util/ripgrep/src/index.ts) |
 | `@hackdevcode/dsh-util-text-search` | — | [`packages/util/text-search/src/index.ts`](../packages/util/text-search/src/index.ts) |
 | `@hackdevcode/dsh-util-time` | — | [`packages/util/time/src/index.ts`](../packages/util/time/src/index.ts) |

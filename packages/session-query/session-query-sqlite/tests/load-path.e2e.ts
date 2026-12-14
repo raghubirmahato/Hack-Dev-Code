@@ -8,7 +8,9 @@ import { createUserMessage } from '@hackdevcode/dsh-llm'
 import { afterEach, describe, expect, it } from 'vitest'
 import { Context } from '@hackdevcode/cordis'
 import Loader from '@hackdevcode/cordis-plugin-loader'
-import SessionStore, { SessionSeq, SESSION_FORMAT_VERSION, type SessionId } from '@hackdevcode/dsh-session'
+import { SessionSeq, SESSION_FORMAT_VERSION, type SessionId } from '@hackdevcode/dsh-session'
+import SessionStore from '@hackdevcode/dsh-session-store'
+import PersistedSessionDataService from '@hackdevcode/dsh-session-data-persisted'
 import SessionProjectionRegistry from '@hackdevcode/dsh-session-projection'
 import * as JsonlSessionPersistence from '@hackdevcode/dsh-session-persistence-jsonl'
 import SqliteSessionQueryEngine, * as queryModule from '@hackdevcode/dsh-session-query-sqlite'
@@ -36,6 +38,7 @@ describe('dsh-session-query-sqlite real Loader path', () => {
     const persistenceRoot = await temporaryPath('canonical')
     const searchPath = await temporaryPath('derived.db')
     const ctx = new Context()
+    await ctx.plugin(PersistedSessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SessionStore)
     const persistence = await ctx.plugin(JsonlSessionPersistence, {

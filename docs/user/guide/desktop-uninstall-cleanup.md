@@ -17,7 +17,7 @@ Quit Hack Dev Code, then uninstall it using your platform's procedure:
 
 This step is optional. If you want to clean up local data, select the script for your platform below, then paste and run it in Terminal on macOS or PowerShell on Windows.
 
-The scripts permanently delete the current user's default Harness home and the Desktop data paths listed below, including sessions, credentials, settings, plugins, caches, and shared CLI state. If you configured `DSH_HOME`, inspect that directory separately before deleting it; the scripts still delete the default `~/.dsh`. Isolated development and test data directories are outside this cleanup scope.
+The scripts permanently delete the current user's default Harness home and the Desktop data paths listed below, including sessions, credentials, settings, plugins, caches, and shared CLI state. If you configured `DSH_HOME`, inspect that directory separately before deleting it; the scripts still delete the default `~/.hackdevcode`. Isolated development and test data directories are outside this cleanup scope.
 
 On Windows, the uninstaller normally removes the two application-data directories listed in the script but retains the Harness home. The script also handles those directories if uninstallation left files behind or retained app data.
 
@@ -29,14 +29,14 @@ rm -rf -- \
   "$HOME/.dsh" \
   "$HOME/Library/Application Support/@hackdevcode/dsh-desktop" \
   "$HOME/Library/Logs/Hack Dev Code" \
-  "$HOME/Library/Preferences/com.deepseek.dsh.plist" \
-  "$HOME/Library/Preferences/ByHost"/com.deepseek.dsh.ShipIt.*.plist \
-  "$HOME/Library/Caches/com.deepseek.dsh" \
-  "$HOME/Library/Caches/com.deepseek.dsh.ShipIt" \
-  "$HOME/Library/HTTPStorages/com.deepseek.dsh" \
-  "$HOME/Library/Caches/@deepseek-aidsh-desktop-updater" \
-  "$(getconf DARWIN_USER_CACHE_DIR)/com.deepseek.dsh" \
-  "$(getconf DARWIN_USER_CACHE_DIR)/com.deepseek.dsh.helper"
+  "$HOME/Library/Preferences/dev.hackdevcode.app.plist" \
+  "$HOME/Library/Preferences/ByHost"/dev.hackdevcode.app.ShipIt.*.plist \
+  "$HOME/Library/Caches/dev.hackdevcode.app" \
+  "$HOME/Library/Caches/dev.hackdevcode.app.ShipIt" \
+  "$HOME/Library/HTTPStorages/dev.hackdevcode.app" \
+  "$HOME/Library/Caches/@hackdevcodedsh-desktop-updater" \
+  "$(getconf DARWIN_USER_CACHE_DIR)/dev.hackdevcode.app" \
+  "$(getconf DARWIN_USER_CACHE_DIR)/dev.hackdevcode.app.helper"
 '
 ```
 
@@ -45,7 +45,7 @@ $ErrorActionPreference = 'Stop'
 @(
     (Join-Path $env:USERPROFILE '.dsh'),
     (Join-Path $env:APPDATA '@hackdevcode\dsh-desktop'),
-    (Join-Path $env:LOCALAPPDATA '@deepseek-aidsh-desktop-updater')
+    (Join-Path $env:LOCALAPPDATA '@hackdevcodedsh-desktop-updater')
 ) | ForEach-Object {
     if (Test-Path -LiteralPath $_) {
         Remove-Item -LiteralPath $_ -Recurse -Force

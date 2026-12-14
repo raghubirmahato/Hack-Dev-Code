@@ -1,7 +1,7 @@
 {
   "name": "@hackdevcode/dsh-session-title-all-prompts-llm",
   "description": "All-user-messages LLM provider plugin for Hack Dev Code session titles",
-  "version": "0.2.3-alpha.3",
+  "version": "0.3.0-rc.2",
   "publishConfig": {
     "access": "public"
   },
@@ -38,10 +38,13 @@
   "devDependencies": {
     "@hackdevcode/dsh-llm": "workspace:*",
     "@hackdevcode/dsh-session": "workspace:*",
+    "@hackdevcode/dsh-session-store": "workspace:*",
     "@hackdevcode/dsh-session-title": "workspace:*",
     "@hackdevcode/dsh-session-title-llm": "workspace:*",
     "@hackdevcode/cordis": "workspace:~",
     "@hackdevcode/dsh-session-projection": "workspace:*",
-    "@hackdevcode/dsh-agent-loop": "workspace:*"
+    "@hackdevcode/dsh-agent-loop": "workspace:*",
+    "@hackdevcode/dsh-agent-loop-testkit": "workspace:*",
+    "@hackdevcode/dsh-session-data-persisted": "workspace:*"
   }
 }

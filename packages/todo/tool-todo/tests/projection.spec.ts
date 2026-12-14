@@ -13,14 +13,17 @@ import { Context } from '@hackdevcode/cordis'
 import AgentRegistry from '@hackdevcode/dsh-agent'
 import type { Agent } from '@hackdevcode/dsh-agent'
 import { createUserMessage } from '@hackdevcode/dsh-llm'
-import SessionStore from '@hackdevcode/dsh-session'
-import type { Session } from '@hackdevcode/dsh-session'
+import SessionStore from '@hackdevcode/dsh-session-store'
+import type { Session, SessionId } from '@hackdevcode/dsh-session'
 import type { TodoItem } from '@hackdevcode/dsh-tool-todo'
 import SystemPrompt from '@hackdevcode/dsh-system-prompt'
 import ToolRuntime from '@hackdevcode/dsh-tools'
+import PersistedSessionDataService from '@hackdevcode/dsh-session-data-persisted'
 import SessionProjectionRegistry from '@hackdevcode/dsh-session-projection'
 import UserQuestionService from '@hackdevcode/dsh-user-questions'
 import * as ToolTodo from '@hackdevcode/dsh-tool-todo'
+import { createLiveSession, registerTestAgent } from '@hackdevcode/dsh-agent-loop-testkit'
+import { brandString } from '@hackdevcode/dsh-brand'
 
 interface Bench {
   ctx: Context
@@ -31,6 +34,7 @@ interface Bench {
 async function harness(withTodoTool: boolean): Promise<Bench> {
   const ctx = new Context()
   await ctx.plugin(SessionStore)
+  await ctx.plugin(PersistedSessionDataService)
   await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt, { personaPrefix: '' })
   await ctx.plugin(ToolRuntime)
@@ -38,13 +42,13 @@ async function harness(withTodoTool: boolean): Promise<Bench> {
   await ctx.plugin(UserQuestionService)
   await ctx.plugin(AgentRegistry)
   if (withTodoTool) await ctx.plugin(ToolTodo, { allowParallelInProgress: true })
-  const session = ctx.sessions.create()
-  await ctx.agents.register({ id: session.id, session, status: 'idle', ctx } as Agent)
+  const session = await createLiveSession(ctx, { id: brandString<SessionId>('todo-projection-harness') })
+  await registerTestAgent(ctx, { id: session.id, session, status: 'idle', ctx } as Agent)
   return {
     ctx,
     session,
     async tailProjections() {
-      return ctx.sessionProjections.snapshot(session)
+      return ctx.sessionProjections.getProjections(session)
     },
   }
 }

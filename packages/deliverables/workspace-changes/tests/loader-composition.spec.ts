@@ -11,10 +11,12 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { Context } from '@hackdevcode/cordis'
 import Loader from '@hackdevcode/cordis-plugin-loader'
 import Include from '@hackdevcode/cordis-plugin-include'
-import SessionStore, { type SessionId } from '@hackdevcode/dsh-session'
+import { type SessionId } from '@hackdevcode/dsh-session'
+import SessionStore from '@hackdevcode/dsh-session-store'
 import LocalSubprocessRuntime from '@hackdevcode/dsh-subprocess-local'
 import LocalFileSystem from '@hackdevcode/dsh-fs-local'
 import * as WorkspaceChangesPlugin from '@hackdevcode/dsh-workspace-changes'
+import { createLiveSession, MemorySessionDataService } from '@hackdevcode/dsh-agent-loop-testkit'
 import { changes, endTurn, git, startTurn, toolCall } from './support.ts'
 import { brandString } from '@hackdevcode/dsh-brand'
 
@@ -33,7 +35,7 @@ describe('real Loader composition', () => {
     root = await mkdtemp(join(tmpdir(), 'dsh-workspace-changes-loader-'))
     const cwd = join(root, 'ws')
     await writeFile(join(root, 'cordis.yml'), [
-      "- name: '@hackdevcode/dsh-session'",
+      "- name: '@hackdevcode/dsh-session-store'",
       "- name: '@hackdevcode/dsh-subprocess-local'",
       "- name: '@hackdevcode/dsh-fs-local'",
       "- name: '@hackdevcode/dsh-workspace-changes'",
@@ -44,7 +46,7 @@ describe('real Loader composition', () => {
     await context.plugin(Loader)
     context.loader.builtins.include = Include
     const modules = new Map<string, unknown>([
-      ['@hackdevcode/dsh-session', SessionStore],
+      ['@hackdevcode/dsh-session-store', SessionStore],
       ['@hackdevcode/dsh-subprocess-local', LocalSubprocessRuntime],
       ['@hackdevcode/dsh-fs-local', LocalFileSystem],
       ['@hackdevcode/dsh-workspace-changes', WorkspaceChangesPlugin],
@@ -58,6 +60,7 @@ describe('real Loader composition', () => {
     } as unknown as NonNullable<typeof context.loader.internal>
     await context.loader.create({ name: 'cordis:include', config: { path: pathToFileURL(join(root, 'cordis.yml')).href } })
     await context.loader.await()
+    await context.plugin(MemorySessionDataService)
     const unloaded = [...context.loader.entries()]
       .filter(entry => entry.fiber === undefined && !entry.disabled)
       .map(entry => entry.options.name)
@@ -68,7 +71,7 @@ describe('real Loader composition', () => {
     git(root, 'init', '-q', cwd)
     await writeFile(join(cwd, 'tracked.txt'), 'one\n')
     git(cwd, 'add', '-A'); git(cwd, 'commit', '-q', '-m', 'init')
-    const session = context.sessions.create(brandString<SessionId>('composed'), { meta: { cwd } })
+    const session = await createLiveSession(context, { id: brandString<SessionId>('composed'), meta: { cwd } })
     startTurn(session, 1)
     await context.waterfall('tools/pre-execute', { agent: { session } } as never, () => Promise.resolve(undefined as never))
     await writeFile(join(cwd, 'tracked.txt'), 'one\ntwo\n')

@@ -10,7 +10,7 @@ import type {} from '@hackdevcode/dsh-client-ui-session/client'
 import type {} from '@hackdevcode/dsh-client-ui-session-status/client'
 import type {} from '@hackdevcode/dsh-client-ui-workspace/client'
 import { WorkflowRunPanel, type WorkflowRunInjected } from './WorkflowRunPanel.tsx'
-import { en, ja, es, fr, de, ru, pt, NS, type WorkflowRunKey, zh } from './locales.ts'
+import { en, ja, es, fr, de, ru, pt, NS, type WorkflowRunKey } from './locales.ts'
 import { workflowRunDefinition } from './workflow-definition.ts'
 
 declare module '@hackdevcode/dsh-client-ui-slots/client' {
@@ -29,7 +29,7 @@ export const inject = ['uiConversation', 'uiWorkspace', 'slots', 'sessions', 'lo
 /** Register the workflow Definition, dictionary, and keyed Chat renderer. */
 export function apply(ctx: ClientContext): void {
   ctx.uiConversation.events.register(workflowRunDefinition)
-  ctx.effect(() => ctx.locale.register(NS, { zh, en, ja, es, fr, de, ru, pt }), 'ui-workflow-run: dictionaries')
+  ctx.effect(() => ctx.locale.register(NS, { en, ja, es, fr, de, ru, pt }), 'ui-workflow-run: dictionaries')
   ctx.slots.inject('conversation.chat.node', () => ctx.slots.register({
     name: 'conversation.chat.node',
     key: 'workflow-run',

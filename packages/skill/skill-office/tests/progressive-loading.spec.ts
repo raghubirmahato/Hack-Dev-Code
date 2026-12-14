@@ -7,9 +7,11 @@ import { afterEach, expect, it } from 'vitest'
 import { Context } from '@hackdevcode/cordis'
 import AgentRegistry, { type Agent } from '@hackdevcode/dsh-agent'
 import AgentLoop from '@hackdevcode/dsh-agent-loop'
-import { provideWorkingDirectoryFixture } from '@hackdevcode/dsh-agent-loop-testkit'
+import { MemorySessionDataService, provideWorkingDirectoryFixture } from '@hackdevcode/dsh-agent-loop-testkit'
 import LlmRuntime, { createUserMessage } from '@hackdevcode/dsh-llm'
-import SessionStore, { type SessionId } from '@hackdevcode/dsh-session'
+import { type SessionId } from '@hackdevcode/dsh-session'
+import SessionStore from '@hackdevcode/dsh-session-store'
+import PersistedSessionDataService from '@hackdevcode/dsh-session-data-persisted'
 import SessionProjectionRegistry from '@hackdevcode/dsh-session-projection'
 import SystemPrompt from '@hackdevcode/dsh-system-prompt'
 import ToolRuntime from '@hackdevcode/dsh-tools'
@@ -43,12 +45,13 @@ async function setup(mode: 'native' | 'ptc', skills: string[]) {
   provideWorkingDirectoryFixture(ctx)
   await ctx.plugin(LlmRuntime)
   await ctx.plugin(SessionStore)
+  await ctx.plugin(PersistedSessionDataService)
   await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt, { personaPrefix: '', personaSuffix: '' })
   await ctx.plugin(ToolRuntime)
   await ctx.plugin(mode === 'ptc' ? PtcToolRegistry : NativeToolRegistry)
   await ctx.plugin(AgentRegistry)
-  await ctx.plugin(AgentLoop, { agents: [] })
+  await ctx.plugin(AgentLoop, {})
   await ctx.plugin(SkillRegistry)
   await ctx.plugin(ToolSkill)
   await ctx.plugin(SkillOffice)
@@ -123,5 +126,8 @@ it.each(['native', 'ptc'] as const)('accepts loaded instructions without a rende
   await send(agent, 'Edit the Office files without visual inspection.')
   const events = agent.session.snapshotEvents()
   expect(JSON.stringify(events)).toContain('# Office tasks')
-  expectNoRenderContext(events)
+  const officeCtx = new Context()
+  contexts.push(officeCtx)
+  await officeCtx.plugin(MemorySessionDataService)
+  await expectNoRenderContext(officeCtx, events)
 })

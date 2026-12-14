@@ -1,7 +1,7 @@
 {
   "name": "@hackdevcode/dsh-im",
   "description": "Platform-neutral IM host: intake, message store, im/message waterfall, hosted sessions, send funnel and output renderers",
-  "version": "0.2.3-alpha.3",
+  "version": "0.3.0-rc.2",
   "publishConfig": {
     "access": "public"
   },
@@ -59,6 +59,7 @@
     "@hackdevcode/dsh-sandbox": "workspace:*",
     "@hackdevcode/dsh-sandbox-policy": "workspace:*",
     "@hackdevcode/dsh-session": "workspace:*",
+    "@hackdevcode/dsh-session-store": "workspace:*",
     "@hackdevcode/dsh-session-persistence": "workspace:*",
     "@hackdevcode/dsh-storage-domain": "workspace:*",
     "@hackdevcode/dsh-agent-preset-registry": "workspace:*",
@@ -78,7 +79,9 @@
     "@hackdevcode/dsh-working-directory": "workspace:*",
     "js-yaml": "^4.1.1",
     "@hackdevcode/dsh-tool-testkit": "workspace:*",
-    "@hackdevcode/dsh-tool-registry-native": "workspace:*"
+    "@hackdevcode/dsh-tool-registry-native": "workspace:*",
+    "@hackdevcode/dsh-session-data-persisted": "workspace:*",
+    "@hackdevcode/dsh-agent-loop-testkit": "workspace:*"
   },
   "dependencies": {
     "@hackdevcode/dsh-brand": "workspace:*",

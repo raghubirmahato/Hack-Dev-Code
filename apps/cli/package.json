@@ -1,7 +1,7 @@
 {
   "name": "@hackdevcode/dsh",
   "description": "dsh CLI: profile launch, plugin management, and configuration inspection",
-  "version": "0.2.3-alpha.3",
+  "version": "0.3.0-rc.2",
   "publishConfig": {
     "access": "public"
   },
@@ -22,10 +22,6 @@
     "docs",
     "src"
   ],
-  "scripts": {
-    "prepack": "tsx ../../scripts/stage-dsh-docs.ts",
-    "postpack": "tsx ../../scripts/stage-dsh-docs.ts --clean"
-  },
   "license": "MIT",
   "dependencies": {
     "@hackdevcode/cordis": "workspace:~",
@@ -53,6 +49,7 @@
     "@hackdevcode/dsh-headless": "workspace:*",
     "@hackdevcode/dsh-home-paths": "workspace:*",
     "@hackdevcode/dsh-jobs-local": "workspace:*",
+    "@hackdevcode/dsh-latest-reminder": "workspace:*",
     "@hackdevcode/dsh-launch-environment": "workspace:*",
     "@hackdevcode/dsh-mcp-client": "workspace:*",
     "@hackdevcode/dsh-official-bundles": "workspace:*",
@@ -63,6 +60,7 @@
     "@hackdevcode/dsh-schedule": "workspace:*",
     "@hackdevcode/dsh-sdk-app": "workspace:*",
     "@hackdevcode/dsh-sdk-minimal": "workspace:*",
+    "@hackdevcode/dsh-sdk-preset": "workspace:*",
     "@hackdevcode/dsh-session-persistence-sqlite": "workspace:*",
     "@hackdevcode/dsh-session-projection": "workspace:*",
     "@hackdevcode/dsh-session-reference": "workspace:*",
@@ -116,14 +114,14 @@
     "@hackdevcode/dsh-experimental-liveshare": "workspace:*",
     "@hackdevcode/dsh-experimental-session-search": "workspace:*",
     "@hackdevcode/dsh-experimental-tool-worktree": "workspace:*",
-    "@hackdevcode/dsh-cua-bundle": "workspace:*",
     "@hackdevcode/dsh-cua-mcp": "workspace:*",
     "@hackdevcode/dsh-timeline": "workspace:*",
     "@hackdevcode/dsh-experimental-plugin-market-bundle": "workspace:*",
     "@hackdevcode/dsh-experimental-forge-bundle": "workspace:*",
-    "@hackdevcode/dsh-deepseek-chat-import": "workspace:*",
     "@hackdevcode/dsh-client-ui-connectors": "workspace:*",
-    "@hackdevcode/dsh-office-frame-forwarding-bundle": "workspace:*"
+    "@hackdevcode/dsh-office-frame-forwarding-bundle": "workspace:*",
+    "@hackdevcode/dsh-session-auto-resume": "workspace:*",
+    "@hackdevcode/dsh-client-ui-exec-host": "workspace:*"
   },
   "devDependencies": {
     "@hackdevcode/dsh-brand": "workspace:*",
@@ -161,7 +159,9 @@
     "@hackdevcode/dsh-sandbox-policy": "workspace:*",
     "@hackdevcode/dsh-sdk-client": "workspace:*",
     "@hackdevcode/dsh-session": "workspace:*",
+    "@hackdevcode/dsh-session-store": "workspace:*",
     "@hackdevcode/dsh-session-checkpoint-policy": "workspace:*",
+    "@hackdevcode/dsh-session-data-persisted": "workspace:*",
     "@hackdevcode/dsh-session-log-deepseek": "workspace:*",
     "@hackdevcode/dsh-session-persistence-jsonl": "workspace:*",
     "@hackdevcode/dsh-session-query": "workspace:*",
@@ -180,7 +180,8 @@
     "ajv": "^8.20.0",
     "execa": "^10.0.1",
     "ws": "8.21.3",
-    "@hackdevcode/dsh-deepseek-auth": "workspace:*"
+    "@hackdevcode/dsh-deepseek-auth": "workspace:*",
+    "@hackdevcode/dsh-util-bwrap": "workspace:*"
   },
   "exports": {
     "./profile-boot": {

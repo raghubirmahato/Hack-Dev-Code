@@ -1,14 +1,20 @@
-/** Release family discovery, publish order, tag naming, and the bump judgements. */
+/** Release family discovery, publish order, tag naming, and version planning. */
 
 import { execFileSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { dirname, join, resolve } from 'node:path'
+import { basename, dirname, join, resolve } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { officialClientBuildEnvironment, writeClientBuildRecord } from '../client-build-environment.ts'
+import {
+  EXPERIMENTAL_PACKAGE_NAME_EXCEPTIONS,
+  EXPERIMENTAL_PACKAGE_NAME_PREFIX,
+  isPublicExperimentalPackageDirectory,
+  LEGACY_PREFIXED_EXPERIMENTAL_PACKAGE_DIRECTORIES,
+} from '../experimental-package-policy.ts'
 import { ON_DEMAND_BUNDLES } from '../../packages/util/official-bundles/src/bundles.ts'
 import { releaseFamily, type ReleaseMember } from './families.ts'
-import { compareVersions, nextVendorVersion, planPerPackage, planShared, reachesPayload } from './bump.ts'
+import { compareVersions, nextVendorVersion, planPerPackage, planShared } from './bump.ts'
 
 /**
  * A release member standing in for a manifest on disk.
@@ -44,92 +50,25 @@ afterEach(() => {
 })
 
 describe('release families', () => {
-  it('publishes all current experimental packages', () => {
-    const members = releaseFamily('dsh').members(resolve(import.meta.dirname, '../..'))
+  it('publishes every public experimental package under its declared name in manifest path order', () => {
+    const expected = [
+      ...Object.keys(EXPERIMENTAL_PACKAGE_NAME_EXCEPTIONS),
+      ...LEGACY_PREFIXED_EXPERIMENTAL_PACKAGE_DIRECTORIES,
+    ]
+      .filter(directory => isPublicExperimentalPackageDirectory(directory))
+      .map(directory => `${directory}/package.json`)
+      .sort()
+      .map((path) => {
+        const directory = dirname(path)
+        const name = EXPERIMENTAL_PACKAGE_NAME_EXCEPTIONS[directory]
+          ?? `${EXPERIMENTAL_PACKAGE_NAME_PREFIX}${basename(directory)}`
+        return { directory, name }
+      })
 
+    const members = releaseFamily('dsh').members(resolve(import.meta.dirname, '../..'))
     expect(members
       .filter(member => member.directory.startsWith('packages/experimental/'))
-      .map(member => member.name)).toEqual([
-      '@hackdevcode/dsh-experimental-api-speech-to-text',
-      '@hackdevcode/dsh-experimental-auto-review',
-      '@hackdevcode/dsh-experimental-badge-skill-bundle',
-      '@hackdevcode/dsh-experimental-browser-use-chrome-devtools-mcp',
-      '@hackdevcode/dsh-experimental-browser-use-playwright-mcp',
-      '@hackdevcode/dsh-experimental-browser-use-runtime',
-      '@hackdevcode/dsh-experimental-browser-use-stagehand-native',
-      '@hackdevcode/dsh-experimental-claude-code-mods',
-      '@hackdevcode/dsh-experimental-client-ui-claude-code-mods',
-      '@hackdevcode/dsh-client-ui-connectors',
-      '@hackdevcode/dsh-experimental-client-ui-cot-translation',
-      '@hackdevcode/dsh-experimental-client-ui-forge',
-      '@hackdevcode/dsh-client-ui-office-frame-forwarding',
-      '@hackdevcode/dsh-client-ui-read-aloud',
-      '@hackdevcode/dsh-client-ui-sidechat',
-      '@hackdevcode/dsh-experimental-client-ui-stats',
-      '@hackdevcode/dsh-experimental-client-ui-voice-input',
-      '@hackdevcode/dsh-experimental-computer-use-cua-driver-mcp',
-      '@hackdevcode/dsh-experimental-computer-use-cua-driver-native',
-      '@hackdevcode/dsh-experimental-cot-translation-bundle',
-      '@hackdevcode/dsh-cua-bundle',
-      '@hackdevcode/dsh-cua-macos',
-      '@hackdevcode/dsh-cua-mcp',
-      '@hackdevcode/dsh-cua-windows',
-      '@hackdevcode/dsh-cua',
-      '@hackdevcode/dsh-deepseek-chat-import',
-      '@hackdevcode/dsh-environment-local',
-      '@hackdevcode/dsh-environment-ssh-config',
-      '@hackdevcode/dsh-environment-ssh',
-      '@hackdevcode/dsh-environment',
-      '@hackdevcode/dsh-experimental-forge-bundle',
-      '@hackdevcode/dsh-experimental-forge-github',
-      '@hackdevcode/dsh-forge-gitlab',
-      '@hackdevcode/dsh-experimental-forge-session',
-      '@hackdevcode/dsh-experimental-forge',
-      '@hackdevcode/dsh-frame-forwarding',
-      '@hackdevcode/dsh-hook-protocol',
-      '@hackdevcode/dsh-hooks-claude-code',
-      '@hackdevcode/dsh-hooks-codex',
-      '@hackdevcode/dsh-im-bundle',
-      '@hackdevcode/dsh-im-session-commands',
-      '@hackdevcode/dsh-im',
-      '@hackdevcode/dsh-experimental-inspector-profile',
-      '@hackdevcode/dsh-experimental-inspector',
-      '@hackdevcode/dsh-experimental-liveshare-protocol',
-      '@hackdevcode/dsh-experimental-liveshare',
-      '@hackdevcode/dsh-llm-mock',
-      '@hackdevcode/dsh-office-frame-forwarding-bundle',
-      '@hackdevcode/dsh-experimental-plugin-market-bundle',
-      '@hackdevcode/dsh-experimental-ralph-bundle',
-      '@hackdevcode/dsh-read-aloud-bundle',
-      '@hackdevcode/dsh-read-aloud',
-      '@hackdevcode/dsh-sandbox-policy-git',
-      '@hackdevcode/dsh-experimental-session-inspector',
-      '@hackdevcode/dsh-experimental-session-search',
-      '@hackdevcode/dsh-session-title-all-prompts-llm',
-      '@hackdevcode/dsh-experimental-session-titles-bundle',
-      '@hackdevcode/dsh-skill-badge',
-      '@hackdevcode/dsh-speech-to-text-deepseek',
-      '@hackdevcode/dsh-experimental-speech-to-text-sensevoice',
-      '@hackdevcode/dsh-experimental-speech-to-text',
-      '@hackdevcode/dsh-experimental-subagent-oar',
-      '@hackdevcode/dsh-experimental-terminal-bundle',
-      '@hackdevcode/dsh-terminal-panel',
-      '@hackdevcode/dsh-text-to-speech-deepseek',
-      '@hackdevcode/dsh-text-to-speech',
-      '@hackdevcode/dsh-timeline',
-      '@hackdevcode/dsh-tool-ralph',
-      '@hackdevcode/dsh-tool-session-query',
-      '@hackdevcode/dsh-experimental-tool-subagent-oar',
-      '@hackdevcode/dsh-tool-terminal',
-      '@hackdevcode/dsh-experimental-tool-worktree',
-      '@hackdevcode/dsh-experimental-translator',
-      '@hackdevcode/dsh-experimental-voice-input-bundle',
-      '@hackdevcode/dsh-webhook-github',
-      '@hackdevcode/dsh-webhook',
-      '@hackdevcode/dsh-experimental-webworker-packer',
-      '@hackdevcode/dsh-experimental-webworker-runtime',
-      '@hackdevcode/dsh-experimental-worktree',
-    ])
+      .map(({ directory, name }) => ({ directory, name }))).toEqual(expected)
   })
 
   it('excludes private applications from the publish set', () => {
@@ -428,7 +367,7 @@ describe('release families', () => {
     expect(() => { vendor.validatePayload(vendored, []) }).toThrow(/empty tarball/)
   })
 
-  it('requires the installed package payload the staging hook supplies', () => {
+  it('requires the installed package payload the build stages', () => {
     const dsh = releaseFamily('dsh')
     const installed = member('apps/cli', '@hackdevcode/dsh')
 
@@ -441,6 +380,11 @@ describe('release families', () => {
       .toThrow(/@hackdevcode\/dsh packed no source/)
     expect(() => { dsh.validatePayload(installed, ['package/lib/index.js', ...docs, 'package/src/bin.ts']) })
       .not.toThrow()
+  })
+
+  it('requires a staged documentation tree only for the family that publishes it', () => {
+    expect(releaseFamily('dsh').requiresStagedDshDocs).toBe(true)
+    expect(releaseFamily('vendor').requiresStagedDshDocs).toBe(false)
   })
 
   it('drives the installed entry only for the family that publishes one', () => {
@@ -530,39 +474,5 @@ describe('version precedence', () => {
     expect(compareVersions('4.0.1-rc', '4.0.1-rc.1')).toBeLessThan(0)
     expect(compareVersions('4.0.2', '4.0.1')).toBeGreaterThan(0)
     expect(compareVersions('4.0.1-rc.1', '4.0.1-rc.1')).toBe(0)
-  })
-})
-
-describe('payload change judgement', () => {
-  const sourceShipping = member('vendor/cosmokit', '@hackdevcode/cosmokit', {
-    files: ['lib/index.js', 'lib/types/**/*.d.ts', 'src'],
-  })
-  const buildOutputOnly = member('vendor/cordis', '@hackdevcode/cordis', {
-    files: ['lib/index.js', 'lib/types/**/*.d.ts', 'bin.js'],
-  })
-
-  it('counts the manifest and the files npm always publishes', () => {
-    expect(reachesPayload(sourceShipping, 'vendor/cosmokit/package.json')).toBe(true)
-    expect(reachesPayload(sourceShipping, 'vendor/cosmokit/README.md')).toBe(true)
-    expect(reachesPayload(sourceShipping, 'vendor/cosmokit/src/index.ts')).toBe(true)
-  })
-
-  it('counts build inputs for a package whose payload is build output', () => {
-    // cordis publishes lib/ only, and lib/ is not tracked: without this, a real
-    // source change reads as "nothing changed" and the next publish fails on a
-    // version whose bytes moved.
-    expect(reachesPayload(buildOutputOnly, 'vendor/cordis/src/context.ts')).toBe(true)
-    expect(reachesPayload(buildOutputOnly, 'vendor/cordis/tsconfig.json')).toBe(true)
-  })
-
-  it('ignores paths no tarball carries', () => {
-    expect(reachesPayload(sourceShipping, 'vendor/cosmokit/tests/unit.spec.ts')).toBe(false)
-    expect(reachesPayload(sourceShipping, 'vendor/cosmokit/CHANGELOG.md')).toBe(false)
-    // The README pattern is deliberately loose: over-reporting a change costs one
-    // unnecessary patch bump, while under-reporting fails the next publish on a
-    // version whose bytes moved.
-    expect(reachesPayload(sourceShipping, 'vendor/cosmokit/README.i18n.yaml')).toBe(true)
-    expect(reachesPayload(member('packages/a/library', '@hackdevcode/dsh-library', { files: ['lib/index.js'] }),
-      'packages/a/library/tests/library.spec.ts')).toBe(false)
   })
 })

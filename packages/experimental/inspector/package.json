@@ -1,7 +1,7 @@
 {
   "name": "@hackdevcode/dsh-experimental-inspector",
   "description": "Experimental cross-realm CDP hub for Host debugging and Client Runtime inspection",
-  "version": "0.2.3-alpha.3",
+  "version": "0.3.0-rc.2",
   "icon": "./icon.svg",
   "publishConfig": {
     "access": "public"
@@ -42,6 +42,7 @@
     "lib/client.*.js",
     "lib/worker.js",
     "lib/devtools/**",
+    "skills",
     "lib/types/**/*.d.ts",
     "lib/types/**/*.d.ts.map",
     "lib/**/*.js.map",
@@ -54,10 +55,12 @@
     "@hackdevcode/schemastery": "workspace:~",
     "open": "^11.0.2",
     "serve-static": "^2.2.1",
-    "ws": "^8.21.3"
+    "ws": "^8.21.3",
+    "yaml": "^2.4.2"
   },
   "peerDependencies": {
-    "@hackdevcode/cordis": "workspace:~"
+    "@hackdevcode/cordis": "workspace:~",
+    "@hackdevcode/dsh-error": "workspace:*"
   },
   "devDependencies": {
     "chrome-devtools-frontend": "1.0.1638082",
@@ -71,10 +74,14 @@
     "@hackdevcode/dsh-client-ui-slots": "workspace:*",
     "@hackdevcode/dsh-client-ui-primitives": "workspace:*",
     "@hackdevcode/dsh-client-locale": "workspace:*",
+    "@hackdevcode/dsh-client-ui-plugin-manager": "workspace:*",
+    "@hackdevcode/dsh-client-ui-settings": "workspace:*",
+    "@hackdevcode/dsh-settings": "workspace:*",
     "react": "^19.3.1",
     "@hackdevcode/cordis": "workspace:~",
     "@hackdevcode/cordis-plugin-include": "workspace:~",
     "@hackdevcode/cordis-plugin-loader": "workspace:~",
+    "@hackdevcode/cosmokit": "workspace:~",
     "@hackdevcode/dsh-host-webserver": "workspace:*",
     "@hackdevcode/dsh-cmdline": "workspace:*",
     "@hackdevcode/dsh-client-connection": "workspace:*",
@@ -82,6 +89,8 @@
     "playwright": "^1.49.0",
     "tsx": "^4.23.13",
     "@hackdevcode/dsh-brand": "workspace:*",
-    "@hackdevcode/dsh-client-modules": "workspace:*"
+    "@hackdevcode/dsh-client-modules": "workspace:*",
+    "@hackdevcode/dsh-skill": "workspace:*",
+    "@hackdevcode/dsh-error": "workspace:*"
   }
 }

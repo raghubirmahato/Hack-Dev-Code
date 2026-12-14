@@ -1,7 +1,7 @@
 {
   "name": "@hackdevcode/dsh-fs-local",
   "description": "Local-filesystem implementation of the Hack Dev Code filesystem seam (ctx.fs)",
-  "version": "0.2.3-alpha.3",
+  "version": "0.3.0-rc.2",
   "publishConfig": {
     "access": "public"
   },
@@ -36,13 +36,14 @@
     "@hackdevcode/cordis": "workspace:~"
   },
   "dependencies": {
-    "@hackdevcode/dsh-brand": "workspace:*",
     "chokidar": "5.0.0",
     "koffi": "3.1.1",
     "@hackdevcode/schemastery": "workspace:~",
-    "@hackdevcode/dsh-fs-patch": "workspace:*"
+    "@hackdevcode/dsh-fs-patch": "workspace:*",
+    "@hackdevcode/dsh-util-file-operations": "workspace:*"
   },
   "devDependencies": {
+    "@hackdevcode/dsh-brand": "workspace:*",
     "@hackdevcode/dsh-fs": "workspace:*",
     "@hackdevcode/dsh-llm": "workspace:*",
     "@hackdevcode/cordis": "workspace:~"

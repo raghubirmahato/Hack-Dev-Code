@@ -2,7 +2,8 @@
 import type { ModuleLoaderV2 } from '@hackdevcode/cordis-plugin-loader'
 import { boot } from '@hackdevcode/dsh-app-boot'
 import LlmRuntime from '@hackdevcode/dsh-llm'
-import SessionStore, { type SessionId } from '@hackdevcode/dsh-session'
+import { type SessionId } from '@hackdevcode/dsh-session'
+import SessionStore from '@hackdevcode/dsh-session-store'
 import * as JsonlPersistence from '@hackdevcode/dsh-session-persistence-jsonl'
 import * as Official from '@hackdevcode/dsh-llm-deepseek-api-key'
 import DeepSeekAuth from '@hackdevcode/dsh-deepseek-auth'
@@ -12,6 +13,7 @@ import { join } from 'node:path'
 import { expect, it } from 'vitest'
 import Translator from '../src/index.ts'
 import { brandString } from '@hackdevcode/dsh-brand'
+import { createLiveSession, MemorySessionDataService } from '@hackdevcode/dsh-agent-loop-testkit'
 
 const enabled = process.env.DSH_TRANSLATION_DEEPSEEK_LIVE === '1' && (process.env.DEEPSEEK_API_KEY?.length ?? 0) > 0
 
@@ -24,14 +26,14 @@ it.skipIf(!enabled)('translates a small independent billed query with exact Flas
     const configPath = join(root, 'cordis.yml')
     await writeFile(configPath, JSON.stringify([
       { id: 'llm', name: '@hackdevcode/dsh-llm' },
-      { id: 'sessions', name: '@hackdevcode/dsh-session' },
+      { id: 'sessions', name: '@hackdevcode/dsh-session-store' },
       { id: 'storage', name: '@hackdevcode/dsh-session-persistence-jsonl', config: { root: join(root, 'sessions'), compression: 'none' } },
       { id: 'deepseek-auth', name: '@hackdevcode/dsh-deepseek-auth' },
       { id: 'official-live-owner', name: '@hackdevcode/dsh-llm-deepseek-api-key' },
       { id: 'translator', name: '@hackdevcode/dsh-experimental-translator', config: { deepseekMaxOutputTokens: 128 } },
     ]))
     const modules = new Map<string, unknown>([
-      ['@hackdevcode/dsh-llm', LlmRuntime], ['@hackdevcode/dsh-session', SessionStore],
+      ['@hackdevcode/dsh-llm', LlmRuntime], ['@hackdevcode/dsh-session-store', SessionStore],
       ['@hackdevcode/dsh-session-persistence-jsonl', JsonlPersistence],
       ['@hackdevcode/dsh-deepseek-auth', DeepSeekAuth],
       ['@hackdevcode/dsh-llm-deepseek-api-key', Official], ['@hackdevcode/dsh-experimental-translator', Translator],
@@ -51,7 +53,8 @@ it.skipIf(!enabled)('translates a small independent billed query with exact Flas
       host.loader.internal = source
     })
     close = async () => { await ctx.fiber.dispose() }
-    const session = ctx.sessions.create(brandString<SessionId>('paid-live-translation'), { meta: { cwd: root } })
+    await ctx.plugin(MemorySessionDataService)
+    const session = await createLiveSession(ctx, { id: brandString<SessionId>('paid-live-translation'), meta: { cwd: root } })
     await using _writer = await ctx.sessionPersistence.create(session.header)
     expect(await ctx.translator.availableProviders()).toContain('deepseek-official')
     const result = await ctx.translator.translate(ctx.translator.resolve({ provider: 'deepseek-official', text: 'Hello world.',

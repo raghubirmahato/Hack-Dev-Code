@@ -10,10 +10,10 @@ import {
   type Session,
   SessionSeq,
   snapshotSessionEvent,
-  validateSessionLog,
   type SessionId,
   type SessionSeq as SessionSeqType,
 } from '@hackdevcode/dsh-session'
+import { validateSessionLog } from '@hackdevcode/dsh-session-store'
 import type { ProjectionHandle } from '@hackdevcode/dsh-session-projection'
 import { foldSessionTitle } from '@hackdevcode/dsh-session-title'
 import type { SessionTitleSnapshot } from '@hackdevcode/dsh-session-title'

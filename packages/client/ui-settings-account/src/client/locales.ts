@@ -33,43 +33,15 @@ export const en = {
   quotaTitle: 'No balance available',
   quotaDescription: 'Hack Dev Code cannot start a new task with this account when no balance is available. Would you like to top up? You can also top up later in Settings → Account.',
   quotaTopUp: 'Top up',
+  greetingMorning: 'Good morning, let curiosity lead the way',
+  greetingCreateToday: 'What do you want to create today?',
+  greetingDeepDive: 'Time for a deep dive',
+  greetingWelcomeBack: 'Welcome back, got a new idea?',
+  greetingEvening: "Let's explore the edges of intelligence",
+  greetingLateNight: "What's on your mind tonight?",
 } as const
 /** Account locale keys. */
 export type AccountKey = keyof typeof en
-/** Chinese account settings copy. */
-export const zh: Record<AccountKey, string> = {
-  modelSignInRequired: '当前模型暂不可用，请登录后再试',
-  sessionExpired: '登录信息已失效，请重新登录',
-  ...onboardingZh,
-  close: '关闭', addApiKey: '添加 API Key', retry: '重新登录',
-  loginTitle: '开始使用', loginDescription: '登录 DeepSeek 账号，或添加 API Key，即可开始使用。你的项目和文件保存在本地。',
-  browserTitle: '等待登录', browserPrompt: '没有自动打开新页面？', copyLink: '复制登录链接', copiedLink: '链接已复制', copyFailed: '复制失败',
-  browserDescription: '，手动打开登录页完成登录。',
-  timeoutTitle: '登录已超时', timeoutDescription: '请重新登录后继续操作。',
-  failureTitle: '登录失败',
-  platformFailed: '操作未完成，请重试', platformRetry: '重试',
-  loading: '加载中…', backToHarness: '返回 Hack Dev Code',
-  settings: '设置', contactUs: '意见反馈', menu: '账号菜单',
-  nav: '账号与余额', signedIn: '已登录 DeepSeek', signedOut: '尚未登录',
-  signIn: '登录', signOut: '退出登录',
-  signOutUnknownDescription: '暂时无法确认任务状态。退出登录可能会中断使用此账号的任务，是否继续？',
-  signOutDescription: '退出登录不会丢失任何数据，你仍可以登录此账号。',
-  signOutRunningDescription: '当前有进程正在执行中，点击“退出登录”，将会打断进程，是否即刻退出登录？', cancel: '取消', open: '打开浏览器',
-  initializing: '正在发起登录…', waiting: '请在浏览器中继续',
-  completing: '正在完成登录…', expired: '登录已过期，请重试。',
-  failed: '操作未完成，请重试。',
-  noResponse: '操作未完成，可能是网络异常，请检查你的网络状况后重试',
-  settingsSignedOutTitle: '当前未登录 Hack Dev Code 账号',
-  settingsSignedOutDescription: '登录 Hack Dev Code 账号获取专属 API Key',
-  signInDescription: '登录 DeepSeek 账号以开始使用',
-  profileUnavailable: '账号资料暂不可用',
-  balance: '充值余额', bonusBalance: '赠金余额', balanceUnavailable: '前往开放平台查看', balanceSignedOut: '登录后查看',
-  accountInfo: '更多账号信息', more: '更多', usage: '查询用量', topUp: '充值',
-  quotaTitle: '当前无可用余额',
-  quotaDescription: '没有可用额度时，Hack Dev Code 无法开始新的任务，是否前往充值？或者可以稍后前往 设置 → 账号与余额 进行充值。',
-  quotaTopUp: '去充值',
-}
-
 /** Japanese copy, checked against the English keys. */
 export const ja = {
   ...onboardingJa,
@@ -127,6 +99,12 @@ export const ja = {
   'quotaTitle': '残高がありません',
   'quotaDescription': '残高がない場合、Hack Dev Code はこのアカウントで新しいタスクを開始できません。チャージしますか？後から設定 → アカウントでチャージすることもできます。',
   'quotaTopUp': 'チャージ',
+  'greetingMorning': 'おはようございます、好奇心の向くままに',
+  'greetingCreateToday': '今日は何を作りますか？',
+  'greetingDeepDive': 'じっくり掘り下げましょう',
+  'greetingWelcomeBack': 'おかえりなさい、何か新しいアイデアは？',
+  'greetingEvening': '知能の境界を一緒に探りましょう',
+  'greetingLateNight': '今夜は何を考えていますか？',
 } satisfies Record<keyof typeof en, string>
 
 /** Spanish dictionary, checked against the English keys. */
@@ -161,6 +139,12 @@ export const es = {
   quotaTitle: 'No hay saldo disponible',
   quotaDescription: 'Hack Dev Code no puede iniciar una nueva tarea con esta cuenta cuando no hay saldo disponible. ¿Quieres recargar? También puedes recargar más tarde en Configuración → Cuenta.',
   quotaTopUp: 'Recargar',
+  greetingMorning: 'Buenos días, que la curiosidad te guíe',
+  greetingCreateToday: '¿Qué quieres crear hoy?',
+  greetingDeepDive: 'Hora de profundizar',
+  greetingWelcomeBack: 'Hola de nuevo, ¿alguna idea nueva?',
+  greetingEvening: 'Exploremos los límites de la inteligencia',
+  greetingLateNight: '¿Qué tienes en mente esta noche?',
 } satisfies Record<keyof typeof en, string>
 
 /** French dictionary, checked against the English keys. */
@@ -195,6 +179,12 @@ export const fr = {
   quotaTitle: 'Aucun solde disponible',
   quotaDescription: "Hack Dev Code ne peut pas démarrer une nouvelle tâche avec ce compte lorsqu'aucun solde n'est disponible. Souhaitez-vous recharger ? Vous pouvez également recharger plus tard dans Paramètres → Compte.",
   quotaTopUp: 'Recharger',
+  greetingMorning: 'Bonjour, laissez la curiosité vous guider',
+  greetingCreateToday: "Que voulez-vous créer aujourd'hui\u00A0?",
+  greetingDeepDive: "Il est temps d'approfondir",
+  greetingWelcomeBack: 'Bon retour, une nouvelle idée\u00A0?',
+  greetingEvening: "Explorons les frontières de l'intelligence",
+  greetingLateNight: 'À quoi pensez-vous cette nuit\u00A0?',
 } satisfies Record<keyof typeof en, string>
 
 /** German dictionary, checked against the English keys. */
@@ -229,6 +219,12 @@ export const de = {
   quotaTitle: 'Kein Guthaben verfügbar',
   quotaDescription: 'Hack Dev Code kann mit diesem Konto keine neue Aufgabe starten, wenn kein Guthaben verfügbar ist. Möchten Sie aufladen? Sie können das Guthaben auch später unter Einstellungen → Konto aufladen.',
   quotaTopUp: 'Auffüllen',
+  greetingMorning: 'Guten Morgen, folgen Sie Ihrer Neugier',
+  greetingCreateToday: 'Was möchten Sie heute erstellen?',
+  greetingDeepDive: 'Zeit, tiefer einzutauchen',
+  greetingWelcomeBack: 'Willkommen zurück, eine neue Idee?',
+  greetingEvening: 'Erkunden wir die Grenzen der Intelligenz',
+  greetingLateNight: 'Was beschäftigt Sie heute Nacht?',
 } satisfies Record<keyof typeof en, string>
 
 /** Russian dictionary, checked against the English keys. */
@@ -263,6 +259,12 @@ export const ru = {
   quotaTitle: 'Нет доступного баланса',
   quotaDescription: 'Hack Dev Code не может запустить новую задачу с этой учетной записью, если на ней нет баланса. Хотите пополнить счет? Вы также можете пополнить счет позже в «Настройки» → «Аккаунт».',
   quotaTopUp: 'Пополнить',
+  greetingMorning: 'Доброе утро, пусть вас ведёт любопытство',
+  greetingCreateToday: 'Что вы хотите создать сегодня?',
+  greetingDeepDive: 'Время погрузиться глубже',
+  greetingWelcomeBack: 'С возвращением, есть новая идея?',
+  greetingEvening: 'Давайте исследуем границы интеллекта',
+  greetingLateNight: 'О чём вы думаете этой ночью?',
 } satisfies Record<keyof typeof en, string>
 
 /** Portuguese dictionary, checked against the English keys. */
@@ -297,4 +299,10 @@ export const pt = {
   quotaTitle: 'Nenhum saldo disponível',
   quotaDescription: 'Hack Dev Code não pode iniciar uma nova tarefa com esta conta quando não houver saldo disponível. Você gostaria de recarregar? Você também pode recarregar mais tarde em Configurações → Conta.',
   quotaTopUp: 'Recarregar',
+  greetingMorning: 'Bom dia, deixe a curiosidade guiar você',
+  greetingCreateToday: 'O que você quer criar hoje?',
+  greetingDeepDive: 'Hora de mergulhar fundo',
+  greetingWelcomeBack: 'Olá de novo, alguma ideia nova?',
+  greetingEvening: 'Vamos explorar os limites da inteligência',
+  greetingLateNight: 'O que você tem em mente esta noite?',
 } satisfies Record<keyof typeof en, string>

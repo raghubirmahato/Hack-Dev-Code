@@ -1,4 +1,5 @@
 import SessionProjectionRegistry from '@hackdevcode/dsh-session-projection'
+import PersistedSessionDataService from '@hackdevcode/dsh-session-data-persisted'
 import { executeToolFixture } from '@hackdevcode/dsh-tool-testkit'
 import * as NativeToolRegistry from '@hackdevcode/dsh-tool-registry-native'
 import { Context } from '@hackdevcode/cordis'
@@ -58,6 +59,7 @@ interface Harness {
 export async function setup(config?: Config): Promise<Harness> {
   const ctx = new Context()
   await ctx.plugin(Timer)
+  await ctx.plugin(PersistedSessionDataService)
   await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt)
   await ctx.plugin(ToolRegistry)

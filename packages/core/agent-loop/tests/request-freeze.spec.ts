@@ -3,12 +3,19 @@ import { modelSelectionProjectionDefinition } from '@hackdevcode/dsh-agent'
 
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { Context } from '@hackdevcode/cordis'
+import AgentRegistry from '@hackdevcode/dsh-agent'
 import AgentLoop from '@hackdevcode/dsh-agent-loop'
 import type { Agent } from '@hackdevcode/dsh-agent'
-import { mountAgentLoopTestDependencies } from '@hackdevcode/dsh-agent-loop-testkit'
+import { createUnpublishedSession, MemorySessionDataService, replaySessionFixture } from '@hackdevcode/dsh-agent-loop-testkit'
+import LlmRuntime from '@hackdevcode/dsh-llm'
+import SessionProjectionRegistry from '@hackdevcode/dsh-session-projection'
+import SessionStore from '@hackdevcode/dsh-session-store'
+import SystemPrompt from '@hackdevcode/dsh-system-prompt'
+import * as NativeToolRegistry from '@hackdevcode/dsh-tool-registry-native'
+import ToolRuntime from '@hackdevcode/dsh-tools'
 import { createAssistantMessage, createUserMessage, isAgentLoopRequest } from '@hackdevcode/dsh-llm'
 import type { GenerateOptions, ToolSchema } from '@hackdevcode/dsh-llm'
-import { Session, type SessionId, SessionLogOffset, SESSION_FORMAT_VERSION } from '@hackdevcode/dsh-session'
+import { type SessionId, SessionLogOffset, SESSION_FORMAT_VERSION } from '@hackdevcode/dsh-session'
 import * as values from '@hackdevcode/dsh-util-values'
 import { inboxProjectionDefinition } from '../src/inbox.ts'
 import { ReactLoopAgent } from '../src/agent.ts'
@@ -25,11 +32,19 @@ afterEach(async () => {
   }
 })
 
+/** The AgentLoop prerequisites over the Memory provider, whose decoded-log replay adopts the restored event graph without copying. */
 async function harness(adapter?: MockAdapter): Promise<{ ctx: Context; loopCtx: Context }> {
   const ctx = new Context()
   cleanups.push(() => ctx.fiber.dispose())
-  await mountAgentLoopTestDependencies(ctx)
-  const loopFiber = await ctx.plugin(AgentLoop, { agents: [] })
+  await ctx.plugin(LlmRuntime)
+  await ctx.plugin(SessionStore)
+  await ctx.plugin(MemorySessionDataService)
+  await ctx.plugin(SessionProjectionRegistry)
+  await ctx.plugin(SystemPrompt)
+  await ctx.plugin(ToolRuntime)
+  await ctx.plugin(NativeToolRegistry)
+  await ctx.plugin(AgentRegistry)
+  const loopFiber = await ctx.plugin(AgentLoop, {})
   if (adapter) ctx.effect(() => ctx.llm.registerAdapter(['mock'], adapter))
   return { ctx, loopCtx: loopFiber.ctx }
 }
@@ -49,7 +64,7 @@ describe('loop-owned request freezing', () => {
   it('adopts restored identities, freezes nested messages at dispatch, and leaves event wrappers mutable', async () => {
     const { ctx, loopCtx } = await harness(new MockAdapter([textResponse('one'), textResponse('two'), textResponse('three'), textResponse('four')]))
     const id = brandString<SessionId>('restored-freeze')
-    const seed = Session.create(id)
+    const seed = await createUnpublishedSession(ctx, { id })
     seed.append('user/message', createUserMessage({
       content: [{ type: 'text', text: 'restored user' }], source: { kind: 'user' },
     }), { surfaceOp: 'append' })
@@ -66,9 +81,10 @@ describe('loop-owned request freezing', () => {
     const assistantEvent = events.find(event => event.type === 'assistant/message')!
     Object.freeze(userEvent.data)
     const freeze = vi.spyOn(values, 'deepFreeze')
-    const session = Session.fromRestore(id, events, {
-      id, version: SESSION_FORMAT_VERSION, createdAt: 1, cwd: '/test', isSeeded: false,
-    }, SessionLogOffset(0), 'detached')
+    const session = replaySessionFixture(ctx, {
+      id, events, header: { id, version: SESSION_FORMAT_VERSION, createdAt: 1, cwd: '/test', isSeeded: false },
+      inheritedEventCount: SessionLogOffset(0), eventState: 'detached',
+    })
     const before = session.deriveMessages()
     expect(before[0]).toBe(userEvent.data)
     expect(before[1]).toBe(assistantEvent.data.message)

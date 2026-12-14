@@ -1,17 +1,17 @@
 import { executeToolFixture } from '@hackdevcode/dsh-tool-testkit'
 import * as NativeToolRegistry from '@hackdevcode/dsh-tool-registry-native'
 import { mkdtemp, rm, writeFile } from 'node:fs/promises'
-import { unsupportedModel, provideWorkingDirectoryFixture, unsupportedInbox } from '@hackdevcode/dsh-agent-loop-testkit'
+import { createUnpublishedSession, MemorySessionDataService, unsupportedModel, provideWorkingDirectoryFixture, unsupportedInbox, registerTestAgent } from '@hackdevcode/dsh-agent-loop-testkit'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, onTestFinished } from 'vitest'
 import { Context } from '@hackdevcode/cordis'
 import Loader from '@hackdevcode/cordis-plugin-loader'
 import Include from '@hackdevcode/cordis-plugin-include'
 import type { ToolCallId } from '@hackdevcode/dsh-llm'
 import { brandString } from '@hackdevcode/dsh-brand'
-import { SESSION_FORMAT_VERSION, Session, type SessionId } from '@hackdevcode/dsh-session'
+import { SESSION_FORMAT_VERSION, type SessionId } from '@hackdevcode/dsh-session'
 import AgentRegistry from '@hackdevcode/dsh-agent'
 import type { Agent } from '@hackdevcode/dsh-agent'
 import TerminalSessionService from '@hackdevcode/dsh-terminal'
@@ -19,6 +19,7 @@ import * as TerminalLocal from '@hackdevcode/dsh-terminal-bash'
 import SandboxProvider from '@hackdevcode/dsh-sandbox'
 import type { ConfinedArgv, SandboxPolicy } from '@hackdevcode/dsh-sandbox'
 import SandboxPolicyService from '@hackdevcode/dsh-sandbox-policy'
+import PersistedSessionDataService from '@hackdevcode/dsh-session-data-persisted'
 import SessionProjectionRegistry from '@hackdevcode/dsh-session-projection'
 import LocalSubprocessRuntime from '@hackdevcode/dsh-subprocess-local'
 import SystemPrompt from '@hackdevcode/dsh-system-prompt'
@@ -27,6 +28,14 @@ import * as ToolBashPersistent from '@hackdevcode/dsh-tool-bash-persistent'
 
 let root: string | undefined
 let context: Context | undefined
+
+/** A fresh Memory-backed provider owned by the calling test. */
+async function memoryFixtureContext(): Promise<Context> {
+  const fixtureCtx = new Context()
+  onTestFinished(() => fixtureCtx.fiber.dispose())
+  await fixtureCtx.plugin(MemorySessionDataService)
+  return fixtureCtx
+}
 
 afterEach(async () => {
   await context?.fiber.dispose()
@@ -44,8 +53,8 @@ class PassthroughSandbox extends SandboxProvider {
 async function agent(ctx: Context, cwd: string): Promise<Agent> {
   const id = brandString<SessionId>('persistent-bash-loader-agent')
   const scope = ctx.plugin(() => {})
-  const session = Session.create(id, [], {
-    version: SESSION_FORMAT_VERSION, id, createdAt: 0, cwd, isSeeded: false,
+  const session = await createUnpublishedSession(await memoryFixtureContext(), {
+    id, seed: [], header: { version: SESSION_FORMAT_VERSION, id, createdAt: 0, cwd, isSeeded: false },
   })
   const value: Agent = {
     id,
@@ -63,7 +72,7 @@ async function agent(ctx: Context, cwd: string): Promise<Agent> {
     runMaintenance: task => task(new AbortController().signal),
     whenIdle: () => Promise.resolve(),
   }
-  await ctx.agents.register(value)
+  await registerTestAgent(ctx, value)
   return value
 }
 
@@ -84,6 +93,7 @@ suite('persistent Bash through a real cordis.yml Loader composition', () => {
       "- name: '@hackdevcode/dsh-tool-registry-native'",
       "- name: '@hackdevcode/dsh-terminal'",
       "- name: '@hackdevcode/dsh-test-sandbox'",
+      "- name: '@hackdevcode/dsh-session-data-persisted'",
       "- name: '@hackdevcode/dsh-session-projection'",
       "- name: '@hackdevcode/dsh-sandbox-policy'",
       '  config:',
@@ -121,6 +131,7 @@ suite('persistent Bash through a real cordis.yml Loader composition', () => {
       ['@hackdevcode/dsh-tool-registry-native', NativeToolRegistry],
       ['@hackdevcode/dsh-terminal', TerminalSessionService],
       ['@hackdevcode/dsh-test-sandbox', PassthroughSandbox],
+      ['@hackdevcode/dsh-session-data-persisted', PersistedSessionDataService],
       ['@hackdevcode/dsh-session-projection', SessionProjectionRegistry],
       ['@hackdevcode/dsh-sandbox-policy', SandboxPolicyService],
       ['@hackdevcode/dsh-subprocess-local', LocalSubprocessRuntime],

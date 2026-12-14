@@ -3,6 +3,8 @@ import { readFile, readdir, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { execa } from 'execa'
+import { Context } from '@hackdevcode/cordis'
+import { MemorySessionDataService } from '@hackdevcode/dsh-agent-loop-testkit'
 import { expect, it } from 'vitest'
 import { runLoaderSmoke } from '@hackdevcode/dsh-loader-smoke'
 import { parseSessionLog } from '@hackdevcode/dsh-llm-replay'
@@ -77,7 +79,13 @@ it.skipIf(!process.env.DEEPSEEK_API_KEY || !runtime)('keeps Office skills and th
     prepare: prepareOffice,
     async inspect(cwd) {
       const events = await sessionEvents(cwd)
-      expectNoRenderContext(events)
+      const officeCtx = new Context()
+      try {
+        await officeCtx.plugin(MemorySessionDataService)
+        await expectNoRenderContext(officeCtx, events)
+      } finally {
+        await officeCtx.fiber.dispose()
+      }
       const calls = events.filter(event => event.type === 'tool/call')
       expect(calls.filter(event => event.data.name === 'skill')).toEqual([])
       const answer = events.filter(event => event.type === 'assistant/message').at(-1)?.data.message.content

@@ -456,7 +456,7 @@ assertBuiltBenchmarkRuntime(import.meta.url, {
   '@hackdevcode/dsh-brand': import.meta.resolve('@hackdevcode/dsh-brand'),
   '@hackdevcode/dsh-client-store': import.meta.resolve('@hackdevcode/dsh-client-store'),
   '@hackdevcode/dsh-llm/assistant-stream': import.meta.resolve('@hackdevcode/dsh-llm/assistant-stream'),
-  '@hackdevcode/dsh-session/surface': import.meta.resolve('@hackdevcode/dsh-session/surface'),
+  '@hackdevcode/dsh-session/types': import.meta.resolve('@hackdevcode/dsh-session/types'),
   '@hackdevcode/dsh-token-meter/client': import.meta.resolve('@hackdevcode/dsh-token-meter/client'),
   '@hackdevcode/dsh-util-values': import.meta.resolve('@hackdevcode/dsh-util-values'),
 })

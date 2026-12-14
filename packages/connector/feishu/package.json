@@ -1,7 +1,7 @@
 {
   "name": "@hackdevcode/dsh-feishu",
   "description": "Feishu plugin: the official lark-cli with its embedded skills, and account connection from the Plugins page",
-  "version": "0.2.3-alpha.3",
+  "version": "0.3.0-rc.2",
   "icon": "./icon.svg",
   "publishConfig": {
     "access": "public"
@@ -46,7 +46,7 @@
     "@hackdevcode/dsh-brand": "workspace:*",
     "@hackdevcode/dsh-util-values": "workspace:*",
     "@hackdevcode/schemastery": "workspace:~",
-    "@larksuite/cli": "1.0.97",
+    "@larksuite/cli": "1.0.100",
     "yaml": "^2.4.2",
     "zod": "4.6.6"
   },
@@ -63,6 +63,7 @@
     "@hackdevcode/dsh-skill": "workspace:*",
     "@hackdevcode/dsh-subprocess": "workspace:*",
     "@hackdevcode/dsh-session-projection": "workspace:*",
-    "@hackdevcode/dsh-system-prompt": "workspace:*"
+    "@hackdevcode/dsh-system-prompt": "workspace:*",
+    "@hackdevcode/dsh-session-data-persisted": "workspace:*"
   }
 }

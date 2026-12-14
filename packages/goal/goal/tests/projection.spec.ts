@@ -14,14 +14,15 @@ import AgentRegistry, { agentEvents } from '@hackdevcode/dsh-agent'
 import type { Agent, AgentStatus } from '@hackdevcode/dsh-agent'
 import { createUserMessage } from '@hackdevcode/dsh-llm'
 import type { ContextFormed } from '@hackdevcode/dsh-llm'
-import SessionStore from '@hackdevcode/dsh-session'
-import type { Session } from '@hackdevcode/dsh-session'
+import SessionStore from '@hackdevcode/dsh-session-store'
+import type { Session, SessionId } from '@hackdevcode/dsh-session'
+import PersistedSessionDataService from '@hackdevcode/dsh-session-data-persisted'
 import SessionProjectionRegistry from '@hackdevcode/dsh-session-projection'
 import { brandString } from '@hackdevcode/dsh-brand'
 import type { GoalId } from '@hackdevcode/dsh-goal/types'
 import GoalService, { applyGoalProjection, foldGoal, goalProjectionDefinition } from '@hackdevcode/dsh-goal'
 import type { GoalProjection, GoalProjectionState, GoalRef } from '@hackdevcode/dsh-goal'
-import { unsupportedModel, unsupportedInbox } from '@hackdevcode/dsh-agent-loop-testkit'
+import { createLiveSession, unsupportedModel, unsupportedInbox, registerTestAgent } from '@hackdevcode/dsh-agent-loop-testkit'
 
 declare module '@hackdevcode/dsh-llm' {
   interface MessageSourceMap {
@@ -56,24 +57,25 @@ async function liveAgent(ctx: Context, session: Session): Promise<Agent> {
     runMaintenance: task => task(new AbortController().signal),
     whenIdle() { return Promise.resolve() },
   }
-  await ctx.agents.register(agent)
+  await registerTestAgent(ctx, agent)
   return agent
 }
 
 async function harness(withGoal: boolean): Promise<Bench> {
   const ctx = new Context()
   await ctx.plugin(SessionStore)
+  await ctx.plugin(PersistedSessionDataService)
   await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(AgentRegistry)
   if (withGoal) await ctx.plugin(GoalService)
-  const session = ctx.sessions.create()
+  const session = await createLiveSession(ctx, { id: brandString<SessionId>('goal-projection-harness') })
   const agent = await liveAgent(ctx, session)
   return {
     ctx,
     session,
     agent,
-    tailValues: () => ctx.sessionProjections.snapshot(session).values,
-    tailAsOfSeq: () => ctx.sessionProjections.snapshot(session).asOfSeq,
+    tailValues: () => ctx.sessionProjections.getProjections(session).values,
+    tailAsOfSeq: () => ctx.sessionProjections.getProjections(session).asOfSeq,
   }
 }
 

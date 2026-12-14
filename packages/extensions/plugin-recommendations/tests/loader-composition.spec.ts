@@ -8,7 +8,9 @@ import Timer from '@hackdevcode/cordis-plugin-timer'
 import { boot, initProfile, loadProfileDirectory, readProfilePatches, readProfileManifest, type ProfileContext } from '@hackdevcode/dsh-app-boot'
 import Hmr from '@hackdevcode/dsh-hmr'
 import PluginManager from '@hackdevcode/dsh-plugin-manager'
-import Sessions, { type SessionId } from '@hackdevcode/dsh-session'
+import { type SessionId } from '@hackdevcode/dsh-session'
+import Sessions from '@hackdevcode/dsh-session-store'
+import PersistedSessionDataService from '@hackdevcode/dsh-session-data-persisted'
 import Projections from '@hackdevcode/dsh-session-projection'
 import Agents from '@hackdevcode/dsh-agent'
 import AgentLoop from '@hackdevcode/dsh-agent-loop'
@@ -85,7 +87,7 @@ async function bootProfile(connector?: string) {
     ctx.provide('profileContext', profile)
     ctx.provide('appReady', { onReady: (listener) => { listener(); return () => {} } })
     Object.assign(ctx.loader.builtins, {
-      sessions: Sessions, projections: Projections, llm: Llm, prompt: SystemPrompt, tools: Tools,
+      sessions: Sessions, sessionData: PersistedSessionDataService, projections: Projections, llm: Llm, prompt: SystemPrompt, tools: Tools,
       executor: NativeToolRegistry, skills: Skills, agents: Agents, loop: AgentLoop, access: Access, manager: PluginManager,
       actionCards: ActionCards, recommendations: Recommendations,
     })

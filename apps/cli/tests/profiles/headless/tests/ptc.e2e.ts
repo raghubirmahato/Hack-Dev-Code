@@ -6,14 +6,15 @@ import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { Context } from '@hackdevcode/cordis'
 import { brandString } from '@hackdevcode/dsh-brand'
 import { createUserMessage, type ToolCallId, HarnessError } from '@hackdevcode/dsh-llm'
-import SessionStore, { type SessionId } from '@hackdevcode/dsh-session'
+import { type SessionId } from '@hackdevcode/dsh-session'
+import SessionStore from '@hackdevcode/dsh-session-store'
 import type { SessionEvent } from '@hackdevcode/dsh-session'
 import { RUN_CODE_NAME, defineTool } from '@hackdevcode/dsh-tools'
 import type { ToolExecutionResult } from '@hackdevcode/dsh-tools'
 import type { Agent } from '@hackdevcode/dsh-agent'
 
 import AgentLoop from '@hackdevcode/dsh-agent-loop'
-import { mountAgentLoopTestDependencies } from '@hackdevcode/dsh-agent-loop-testkit'
+import { createLiveSession, mountAgentLoopTestDependencies } from '@hackdevcode/dsh-agent-loop-testkit'
 import SessionProjectionRegistry from '@hackdevcode/dsh-session-projection'
 import { LocalBashExecutor } from '@hackdevcode/dsh-bash-local'
 import * as BashEnvPlugin from '@hackdevcode/dsh-shell-env'
@@ -71,7 +72,7 @@ async function ptcModeHarness(cwd: string): Promise<Context> {
     systemPrompt: { personaPrefix: PERSONA },
     tools: { mode: 'ptc' },
   })
-  await harness.plugin(AgentLoop, { agents: [] })
+  await harness.plugin(AgentLoop, {})
   await harness.plugin(DeepSeekAuth)
   await harness.plugin(LlmDeepSeek)
   if (harness.get('subprocess') === undefined) await harness.plugin(LocalSubprocessRuntime)
@@ -92,7 +93,7 @@ async function workspacePtcModeHarness(): Promise<Context> {
   })
   await harness.plugin(ToolFs)
   await harness.plugin(AgentInstructions, { maxBytes: 65536 })
-  await harness.plugin(AgentLoop, { agents: [] })
+  await harness.plugin(AgentLoop, {})
   await harness.plugin(DeepSeekAuth)
   await harness.plugin(LlmDeepSeek, { models: [{ id: 'deepseek-v4-flash' }] })
   await mountRuntime(harness, PER_CALL)
@@ -365,7 +366,7 @@ describe.each(PTC_MODES)('PTC mode typed values ($mode): keyless real-process co
     const agent = {
       ctx,
       id: brandString<SessionId>('ptc-cordis'),
-      session: ctx.sessions.create(brandString<SessionId>('ptc-cordis'), { meta: { cwd: process.cwd() } }),
+      session: await createLiveSession(ctx, { id: brandString<SessionId>('ptc-cordis'), meta: { cwd: process.cwd() } }),
     } as Agent
 
     const value = completion(await runCode(ctx, `

@@ -1,7 +1,7 @@
 {
   "name": "@hackdevcode/dsh-client-remote-connection",
   "description": "QR login, private login links, and owner-approved browser pairing",
-  "version": "0.2.3-alpha.3",
+  "version": "0.3.0-rc.2",
   "publishConfig": {
     "access": "public"
   },
@@ -41,6 +41,7 @@
     "client": {
       "platform": "web",
       "inject": [
+        "@hackdevcode/dsh-client-connection",
         "@hackdevcode/dsh-api-remotes",
         "@hackdevcode/dsh-client-locale",
         "@hackdevcode/dsh-client-ui-settings-general",
@@ -77,6 +78,7 @@
   "peerDependencies": {
     "@hackdevcode/cordis": "workspace:~",
     "@hackdevcode/dsh-credentials": "workspace:*",
+    "@hackdevcode/dsh-device-hub": "workspace:*",
     "@hackdevcode/dsh-error": "workspace:*",
     "@hackdevcode/dsh-host-webserver": "workspace:*"
   },
@@ -87,6 +89,7 @@
     "@hackdevcode/dsh-api-remotes": "workspace:*",
     "@hackdevcode/dsh-client-locale": "workspace:*",
     "@hackdevcode/dsh-client-store": "workspace:*",
+    "@hackdevcode/dsh-util-values": "workspace:*",
     "@hackdevcode/dsh-client-ui-primitives": "workspace:*",
     "@hackdevcode/dsh-client-ui-slots": "workspace:*",
     "@hackdevcode/dsh-client-ui-renderer": "workspace:*",
@@ -94,6 +97,7 @@
     "@hackdevcode/dsh-client-test-runtime": "workspace:*",
     "@hackdevcode/dsh-remote-mock": "workspace:*",
     "@hackdevcode/dsh-credentials": "workspace:*",
+    "@hackdevcode/dsh-device-hub": "workspace:*",
     "@hackdevcode/cordis": "workspace:~",
     "react": "^19.3.1",
     "qrcode.react": "^4.2.0",

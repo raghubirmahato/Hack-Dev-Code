@@ -1,46 +1,6 @@
-/** The DingTalk text the Plugins page shows; the browser resolves it in its active language. */
-
-/** Chinese dictionary and key source. */
-export const zh = {
-  'section.title': '钉钉账号',
-  'status.checking': '正在检查连接',
-  'status.disconnected': '未连接',
-  'status.unavailable': '暂时无法确认登录状态',
-  'status.connected': '已连接',
-  'step.downloading': '正在下载 dws 及其技能',
-  'step.authorizing': '等待在钉钉页面授权',
-  'step.connecting': '正在连接',
-  'step.signing-out': '正在退出登录',
-  'detail.disconnected': '登录已加入组织的钉钉账号后，就可以在对话中使用日程、待办、文档、AI 表格、群聊和通讯录等功能。组织管理员需要先在钉钉开发者后台开启 CLI 访问；未开启时，可以在授权页向管理员申请。',
-  'detail.unavailable': '已保留现有登录，可以稍后重试。',
-  'detail.missing': '没能下载 dws 或它的技能，请检查网络或代理后重试。',
-  'detail.connected': '可以在对话中直接请 Agent 使用钉钉。',
-  'detail.connectedAs': '已登录为 {name}。可以在对话中直接请 Agent 使用钉钉。',
-  'detail.connectedIn': '已登录为 {org} 的 {name}。可以在对话中直接请 Agent 使用钉钉。',
-  'detail.authorizing': '在打开的钉钉页面中扫码确认，完成后回到这里查看结果。页面没有打开时，点击“打开授权页面”。',
-  hint: '钉钉账号与这台电脑终端里的 dws 共用；关闭插件不会退出登录。',
-  failed: '操作未完成，请重试',
-  'failed.signIn': '登录未完成，请重试。如果组织还没有开启 CLI 访问，请联系组织管理员开启，或在授权页申请。',
-  'action.connect': '连接钉钉',
-  'action.open': '打开授权页面',
-  'action.cancel': '取消',
-  'action.signOut': '退出登录',
-  'action.addAccount': '登录其他组织',
-  'action.retry': '重试',
-  'badge.connected': '已连接',
-  'badge.disconnected': '未连接',
-  'badge.connecting': '连接中',
-  'badge.unavailable': '待确认',
-  'signOut.title': '退出钉钉登录？',
-  'signOut.body': '将退出当前钉钉账号，这台电脑终端里的 dws 也会退出这个账号；本机登录的其他组织账号不受影响。',
-  'activation.title': '连接钉钉账号',
-  'activation.body': '钉钉插件已开启。连接你的钉钉账号后，就可以在对话中使用它。',
-  'notice.connected': '钉钉已连接',
-  'notice.signed-out': '已退出钉钉登录',
-}
 
 /** Every key of the DingTalk text. */
-export type DingtalkTextKey = keyof typeof zh
+export type DingtalkTextKey = keyof typeof en
 
 /** English dictionary. */
 export const en: Record<DingtalkTextKey, string> = {

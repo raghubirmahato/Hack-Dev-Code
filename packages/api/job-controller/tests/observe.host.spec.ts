@@ -1,13 +1,15 @@
+import PersistedSessionDataService from '@hackdevcode/dsh-session-data-persisted'
 import SessionProjectionRegistry from '@hackdevcode/dsh-session-projection'
 import { describe, expect, it } from 'vitest'
 import { Context } from '@hackdevcode/cordis'
 import AgentRegistry from '@hackdevcode/dsh-agent'
-import { unsupportedModel, unsupportedInbox } from '@hackdevcode/dsh-agent-loop-testkit'
+import { createLiveSession, unsupportedModel, unsupportedInbox, registerTestAgent } from '@hackdevcode/dsh-agent-loop-testkit'
 import type { Agent } from '@hackdevcode/dsh-agent'
 import type { JobId } from '@hackdevcode/dsh-jobs'
 import { brandString } from '@hackdevcode/dsh-brand'
 import LocalJobRegistry from '@hackdevcode/dsh-jobs-local'
-import SessionStore, { type SessionId } from '@hackdevcode/dsh-session'
+import { type SessionId } from '@hackdevcode/dsh-session'
+import SessionStore from '@hackdevcode/dsh-session-store'
 import TypertRegistry from '@hackdevcode/dsh-typert-registry'
 import { JobController } from '../src/index.ts'
 import { observeJobOutput } from '../src/observe.ts'
@@ -217,6 +219,7 @@ describe('JobController', () => {
   async function controllerHarness() {
     const ctx = new Context()
     await ctx.plugin(SessionStore)
+    await ctx.plugin(PersistedSessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(AgentRegistry)
     await ctx.plugin(LocalJobRegistry)
@@ -227,7 +230,7 @@ describe('JobController', () => {
   }
 
   async function liveOwner(ctx: Context, rawId: string): Promise<Agent> {
-    const session = ctx.sessions.create(brandString<SessionId>(rawId))
+    const session = await createLiveSession(ctx, { id: brandString<SessionId>(rawId) })
     const owner: Agent = {
       id: session.id,
       options: {},
@@ -244,13 +247,14 @@ describe('JobController', () => {
       runMaintenance: task => task(new AbortController().signal),
       whenIdle: () => Promise.resolve(),
     }
-    await ctx.agents.register(owner)
+    await registerTestAgent(ctx, owner)
     return owner
   }
 
   it('waits for the job registry instead of serving without one', async () => {
     const ctx = new Context()
     await ctx.plugin(SessionStore)
+    await ctx.plugin(PersistedSessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(AgentRegistry)
     await ctx.plugin(TypertRegistry)

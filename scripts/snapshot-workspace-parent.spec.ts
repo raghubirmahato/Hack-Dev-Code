@@ -6,6 +6,7 @@ import { Context } from '@hackdevcode/cordis'
 import { SandboxedFileSystem } from '@hackdevcode/dsh-fs-sandbox'
 import { canonicalPath } from '@hackdevcode/dsh-sandbox'
 import SandboxPolicyService from '@hackdevcode/dsh-sandbox-policy'
+import PersistedSessionDataService from '@hackdevcode/dsh-session-data-persisted'
 import SessionProjectionRegistry from '@hackdevcode/dsh-session-projection'
 import { describe, expect, it } from 'vitest'
 import { assertWorkspaceOutsideTemp, outsideTempWorkspaceParent } from './snapshot-workspace-parent.ts'
@@ -57,6 +58,7 @@ describe('snapshot workspace parent', () => {
       assertWorkspaceOutsideTemp(workspace)
       expect(dirname(workspace)).toBe(canonicalPath(base))
       expect((await stat(workspace)).dev).toBe((await stat(temporary)).dev)
+      fibers.push(await ctx.plugin(PersistedSessionDataService))
       fibers.push(await ctx.plugin(SessionProjectionRegistry))
       fibers.push(await ctx.plugin(SandboxPolicyService, { mode: 'workspace-write', workspaceRoot: workspace }))
       fibers.push(await ctx.plugin(SandboxedFileSystem, { cwd: workspace }))

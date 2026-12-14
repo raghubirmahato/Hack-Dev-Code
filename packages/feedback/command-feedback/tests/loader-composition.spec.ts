@@ -6,14 +6,16 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { Context } from '@hackdevcode/cordis'
 import Loader from '@hackdevcode/cordis-plugin-loader'
 import Include from '@hackdevcode/cordis-plugin-include'
+import PersistedSessionDataService from '@hackdevcode/dsh-session-data-persisted'
 import SessionProjectionRegistry from '@hackdevcode/dsh-session-projection'
 import AgentRegistry from '@hackdevcode/dsh-agent'
 import type { Agent, AgentStatus } from '@hackdevcode/dsh-agent'
 import CommandRuntime from '@hackdevcode/dsh-commands'
-import SessionStore, { type SessionId } from '@hackdevcode/dsh-session'
+import { type SessionId } from '@hackdevcode/dsh-session'
+import SessionStore from '@hackdevcode/dsh-session-store'
 import * as CommandFeedback from '@hackdevcode/dsh-command-feedback'
 import { getOrCreateAnonymousUserId } from '@hackdevcode/dsh-anonymous-user-id'
-import { unsupportedModel, unsupportedInbox } from '@hackdevcode/dsh-agent-loop-testkit'
+import { createLiveSession, unsupportedModel, unsupportedInbox, registerTestAgent } from '@hackdevcode/dsh-agent-loop-testkit'
 import { brandString } from '@hackdevcode/dsh-brand'
 
 let root: string | undefined
@@ -31,7 +33,7 @@ afterEach(async () => {
 async function agent(ctx: Context): Promise<Agent> {
   const scope = ctx.plugin(() => {})
   const id = brandString<SessionId>('feedback-loader-agent')
-  const session = ctx.sessions.create(id)
+  const session = await createLiveSession(ctx, { id })
   let status: AgentStatus = 'idle'
   const value: Agent = {
     id,
@@ -49,7 +51,7 @@ async function agent(ctx: Context): Promise<Agent> {
     runMaintenance: task => task(new AbortController().signal),
     whenIdle: () => Promise.resolve(),
   }
-  await ctx.agents.register(value)
+  await registerTestAgent(ctx, value)
   return value
 }
 
@@ -59,10 +61,11 @@ describe('/feedback real Loader composition through cordis.yml', () => {
     vi.stubEnv('DSH_HOME', root)
     const configPath = join(root, 'cordis.yml')
     await writeFile(configPath, [
+      "- name: '@hackdevcode/dsh-session-data-persisted'",
       "- name: '@hackdevcode/dsh-session-projection'",
       "- name: '@hackdevcode/dsh-agent'",
       "- name: '@hackdevcode/dsh-session-projection'",
-      "- name: '@hackdevcode/dsh-session'",
+      "- name: '@hackdevcode/dsh-session-store'",
       "- name: '@hackdevcode/dsh-commands'",
       "- name: '@hackdevcode/dsh-command-feedback'",
       '',
@@ -73,10 +76,11 @@ describe('/feedback real Loader composition through cordis.yml', () => {
     await context.plugin(Loader)
     context.loader.builtins.include = Include
     const modules = new Map<string, unknown>([
+      ['@hackdevcode/dsh-session-data-persisted', PersistedSessionDataService],
       ['@hackdevcode/dsh-session-projection', SessionProjectionRegistry],
       ['@hackdevcode/dsh-agent', AgentRegistry],
       ['@hackdevcode/dsh-session-projection', SessionProjectionRegistry],
-      ['@hackdevcode/dsh-session', SessionStore],
+      ['@hackdevcode/dsh-session-store', SessionStore],
       ['@hackdevcode/dsh-commands', CommandRuntime],
       ['@hackdevcode/dsh-command-feedback', CommandFeedback],
     ])

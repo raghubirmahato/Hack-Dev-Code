@@ -12,7 +12,9 @@ import type { Config as AgentInstructionsConfig } from '@hackdevcode/dsh-agent-i
 import * as AgentInstructions from '@hackdevcode/dsh-agent-instructions'
 import LlmRuntime, { createUserMessage, type ToolCallId, type Message, type MessageSource, type StreamChunk } from '@hackdevcode/dsh-llm'
 import type { ContextFormed } from '@hackdevcode/dsh-llm'
-import SessionStore, { type SessionId, SessionSeq, type SessionEvent, type SurfaceIntent, type UserMessage } from '@hackdevcode/dsh-session'
+import { type SessionId, SessionSeq, type SessionEvent, type SurfaceIntent, type UserMessage } from '@hackdevcode/dsh-session'
+import SessionStore from '@hackdevcode/dsh-session-store'
+import PersistedSessionDataService from '@hackdevcode/dsh-session-data-persisted'
 import SessionProjectionRegistry from '@hackdevcode/dsh-session-projection'
 import AgentRegistry, { agentEvents, type Agent } from '@hackdevcode/dsh-agent'
 import AgentLoop from '@hackdevcode/dsh-agent-loop'
@@ -30,7 +32,7 @@ import type {
 } from '@hackdevcode/dsh-fs'
 import LocalFileSystem from '@hackdevcode/dsh-fs-local'
 import SystemPrompt from '@hackdevcode/dsh-system-prompt'
-import ToolRuntime from '@hackdevcode/dsh-tools'
+import ToolRuntime, { type ToolHostId, type ToolHostTarget } from '@hackdevcode/dsh-tools'
 import { defineContentToolFixture } from '@hackdevcode/dsh-tool-testkit'
 import type {
   ToolExecution,
@@ -290,6 +292,7 @@ class BlockingReadFileSystem extends RecordingFileSystem {
 
 async function mountAgentInstructionsPlugin(ctx: Context, config: AgentInstructionsConfig): Promise<Awaited<ReturnType<Context['plugin']>>> {
   if (ctx.get('workingDirectory') === undefined) provideWorkingDirectoryFixture(ctx)
+  if (ctx.get('sessionData') === undefined) await ctx.plugin(PersistedSessionDataService)
   if (ctx.get('sessionProjections') === undefined) if (ctx.get('sessionProjections') === undefined) await ctx.plugin(SessionProjectionRegistry)
   if (ctx.get('agents') === undefined) await ctx.plugin(AgentRegistry)
   return ctx.plugin(AgentInstructions, config)
@@ -301,6 +304,7 @@ async function mountAgentInstructions(ctx: Context, config: AgentInstructionsCon
 }
 
 async function mountFileToolsAndAgentInstructions(ctx: Context, config: AgentInstructionsConfig): Promise<Awaited<ReturnType<Context['plugin']>>> {
+  await ctx.plugin(PersistedSessionDataService)
   await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt)
   await ctx.plugin(ToolRuntime)
@@ -744,9 +748,9 @@ describe('workspace context instruction discovery', () => {
     const root = await tempRepo()
     const emptyHome = await tempRepo()
     // Isolate the default-home fallback: blank DSH_HOME is treated as unset, and
-    // the home dirs point at an empty dir so the default ~/.dsh holds no global
+    // the home dirs point at an empty dir so the default ~/.hackdevcode holds no global
     // scope. Windows homedir() reads USERPROFILE (not HOME), so both must be
-    // stubbed or a real ~/.dsh/AGENTS.md would otherwise leak in.
+    // stubbed or a real ~/.hackdevcode/AGENTS.md would otherwise leak in.
     vi.stubEnv('DSH_HOME', '')
     vi.stubEnv('HOME', emptyHome)
     if (process.platform === 'win32') vi.stubEnv('USERPROFILE', emptyHome)
@@ -877,7 +881,7 @@ describe('workspace context instruction discovery', () => {
     }
   })
 
-  it('labels the default DSH home as ~/.dsh when HOME points at the configured default', async () => {
+  it('labels the default DSH home as ~/.hackdevcode when HOME points at the configured default', async () => {
     const root = await tempRepo()
     const home = await tempRepo()
     try {
@@ -890,7 +894,7 @@ describe('workspace context instruction discovery', () => {
       const isolated = await import('@hackdevcode/dsh-agent-instructions')
       const files = await isolated.discoverBaselineInstructionFiles({ cwd: root })
 
-      expect(files.map(file => file.displayPath)).toEqual(['~/.dsh/AGENTS.md'])
+      expect(files.map(file => file.displayPath)).toEqual(['~/.hackdevcode/AGENTS.md'])
     } finally {
       vi.unstubAllEnvs()
       vi.doUnmock('node:os')
@@ -900,7 +904,7 @@ describe('workspace context instruction discovery', () => {
     }
   })
 
-  it('expands a ~/.dsh DSH_HOME to the operating-system home directory', async () => {
+  it('expands a ~/.hackdevcode DSH_HOME to the operating-system home directory', async () => {
     const root = await tempRepo()
     const home = await tempRepo()
     try {
@@ -909,10 +913,10 @@ describe('workspace context instruction discovery', () => {
       vi.resetModules()
       vi.doMock('node:os', () => ({ homedir: () => home }))
       const isolated = await import('@hackdevcode/dsh-agent-instructions')
-      pinHarnessHome('~/.dsh')
+      pinHarnessHome('~/.hackdevcode')
       const files = await isolated.discoverBaselineInstructionFiles({ cwd: root })
 
-      expect(files).toEqual([{ absolutePath: join(home, '.dsh/AGENTS.md'), displayPath: '~/.dsh/AGENTS.md' }])
+      expect(files).toEqual([{ absolutePath: join(home, '.dsh/AGENTS.md'), displayPath: '~/.hackdevcode/AGENTS.md' }])
     } finally {
       vi.unstubAllEnvs()
       vi.doUnmock('node:os')
@@ -1246,7 +1250,7 @@ describe('workspace context rendering', () => {
 
   it('renders a user-global file and project files that fit one budget as one unmarked chain', () => {
     const rendered = renderAgentInstructions([
-      { absolutePath: '/home/user/.dsh/AGENTS.md', displayPath: '~/.dsh/AGENTS.md', content: 'Prefer pnpm.' },
+      { absolutePath: '/home/user/.dsh/AGENTS.md', displayPath: '~/.hackdevcode/AGENTS.md', content: 'Prefer pnpm.' },
       { absolutePath: '/repo/AGENTS.md', displayPath: 'AGENTS.md', content: 'root rules' },
       { absolutePath: '/repo/pkg/AGENTS.md', displayPath: 'pkg/AGENTS.md', content: 'package rules' },
     ], { maxBytes: 65536 })
@@ -1256,7 +1260,7 @@ describe('workspace context rendering', () => {
         '<system-reminder>',
         baselineIntro,
         '',
-        'Instructions from: ~/.dsh/AGENTS.md',
+        'Instructions from: ~/.hackdevcode/AGENTS.md',
         '',
         'Prefer pnpm.',
         '',
@@ -1277,10 +1281,10 @@ describe('workspace context rendering', () => {
   it.each([
     {
       layout: '20/30/20 KiB',
-      files: [kibInstruction('~/.dsh/AGENTS.md', 20), kibInstruction('AGENTS.md', 30), kibInstruction('pkg/AGENTS.md', 20)],
+      files: [kibInstruction('~/.hackdevcode/AGENTS.md', 20), kibInstruction('AGENTS.md', 30), kibInstruction('pkg/AGENTS.md', 20)],
     },
-    { layout: '40/30 KiB', files: [kibInstruction('~/.dsh/AGENTS.md', 40), kibInstruction('AGENTS.md', 30)] },
-    { layout: '63.5/8 KiB', files: [kibInstruction('~/.dsh/AGENTS.md', 63.5), kibInstruction('AGENTS.md', 8)] },
+    { layout: '40/30 KiB', files: [kibInstruction('~/.hackdevcode/AGENTS.md', 40), kibInstruction('AGENTS.md', 30)] },
+    { layout: '63.5/8 KiB', files: [kibInstruction('~/.hackdevcode/AGENTS.md', 63.5), kibInstruction('AGENTS.md', 8)] },
   ])('keeps every file of the $layout layout when each chain fits its own budget', ({ files }) => {
     const { rendered, included } = renderAgentInstructionSet(files, { maxBytes: 65536 })
 
@@ -1294,7 +1298,7 @@ describe('workspace context rendering', () => {
 
   it('omits the harness-home file before the shared-root file when only the user-global chain exceeds its budget', () => {
     const files = [
-      { absolutePath: '/home/user/.dsh/AGENTS.md', displayPath: '~/.dsh/AGENTS.md', content: 'home '.repeat(100) },
+      { absolutePath: '/home/user/.dsh/AGENTS.md', displayPath: '~/.hackdevcode/AGENTS.md', content: 'home '.repeat(100) },
       { absolutePath: '/home/user/.agents/AGENTS.md', displayPath: '~/.agents/AGENTS.md', content: 'shared rule' },
       { absolutePath: '/repo/AGENTS.md', displayPath: 'AGENTS.md', content: 'root '.repeat(40) },
       { absolutePath: '/repo/pkg/AGENTS.md', displayPath: 'pkg/AGENTS.md', content: 'package rule' },
@@ -1304,7 +1308,7 @@ describe('workspace context rendering', () => {
 
     expect(rendered.text).toBe([
       '<system-reminder>',
-      'Workspace instruction budget 600 bytes: omitted ~/.dsh/AGENTS.md',
+      'Workspace instruction budget 600 bytes: omitted ~/.hackdevcode/AGENTS.md',
       '',
       baselineIntro,
       '',
@@ -1321,7 +1325,7 @@ describe('workspace context rendering', () => {
       'package rule',
       '</system-reminder>',
     ].join('\n'))
-    expect(rendered.omitted).toEqual([{ absolutePath: '/home/user/.dsh/AGENTS.md', displayPath: '~/.dsh/AGENTS.md' }])
+    expect(rendered.omitted).toEqual([{ absolutePath: '/home/user/.dsh/AGENTS.md', displayPath: '~/.hackdevcode/AGENTS.md' }])
     expect(rendered.truncated).toEqual([])
     expect(included).toEqual(files.slice(1))
     expect(Buffer.byteLength(rendered.text, 'utf8')).toBeGreaterThan(600)
@@ -1329,24 +1333,24 @@ describe('workspace context rendering', () => {
   })
 
   it('truncates an oversized user-global file within its own budget while the project chain renders whole', () => {
-    const userGlobal = kibInstruction('~/.dsh/AGENTS.md', 70)
+    const userGlobal = kibInstruction('~/.hackdevcode/AGENTS.md', 70)
     const files = [
       userGlobal,
       { absolutePath: '/repo/AGENTS.md', displayPath: 'AGENTS.md', content: 'root rule' },
       { absolutePath: '/repo/pkg/AGENTS.md', displayPath: 'pkg/AGENTS.md', content: 'package rule' },
     ]
-    const truncated = [{ displayPath: '~/.dsh/AGENTS.md', originalBytes: 71680, includedBytes: 65129 }]
+    const truncated = [{ displayPath: '~/.hackdevcode/AGENTS.md', originalBytes: 71680, includedBytes: 65129 }]
 
     const { rendered, included } = renderAgentInstructionSet(files, { maxBytes: 65536 })
 
     expect(rendered).toEqual({
       text: [
         '<system-reminder>',
-        'Workspace instruction budget 65536 bytes: truncated ~/.dsh/AGENTS.md from 71680 to 65129 bytes',
+        'Workspace instruction budget 65536 bytes: truncated ~/.hackdevcode/AGENTS.md from 71680 to 65129 bytes',
         '',
         baselineIntro,
         '',
-        'Instructions from: ~/.dsh/AGENTS.md',
+        'Instructions from: ~/.hackdevcode/AGENTS.md',
         '',
         userGlobal.content.slice(0, 65129),
         '',
@@ -1375,7 +1379,7 @@ describe('workspace context rendering', () => {
     const projectAlone = renderAgentInstructions(project, { maxBytes: 600 })
 
     const rendered = renderAgentInstructions([
-      { absolutePath: '/home/user/.dsh/AGENTS.md', displayPath: '~/.dsh/AGENTS.md', content: 'Prefer pnpm.' },
+      { absolutePath: '/home/user/.dsh/AGENTS.md', displayPath: '~/.hackdevcode/AGENTS.md', content: 'Prefer pnpm.' },
       ...project,
     ], { maxBytes: 600 })
 
@@ -1388,7 +1392,7 @@ describe('workspace context rendering', () => {
       '',
       baselineIntro,
       '',
-      'Instructions from: ~/.dsh/AGENTS.md',
+      'Instructions from: ~/.hackdevcode/AGENTS.md',
       '',
       'Prefer pnpm.',
       '',
@@ -1401,7 +1405,7 @@ describe('workspace context rendering', () => {
   })
 
   it('keeps a user-global file that fills its budget exactly while the project chain fits only its notice and empty heading', () => {
-    const userGlobal = { absolutePath: '/home/user/.dsh/AGENTS.md', displayPath: '~/.dsh/AGENTS.md', content: 'Use pnpm.' }
+    const userGlobal = { absolutePath: '/home/user/.dsh/AGENTS.md', displayPath: '~/.hackdevcode/AGENTS.md', content: 'Use pnpm.' }
     const project = [
       { absolutePath: '/repo/AGENTS.md', displayPath: 'AGENTS.md', content: 'r'.repeat(1000) },
       { absolutePath: '/repo/packages/app/AGENTS.md', displayPath: 'packages/app/AGENTS.md', content: 'a'.repeat(1000) },
@@ -1423,7 +1427,7 @@ describe('workspace context rendering', () => {
       '',
       baselineIntro,
       '',
-      'Instructions from: ~/.dsh/AGENTS.md',
+      'Instructions from: ~/.hackdevcode/AGENTS.md',
       '',
       'Use pnpm.',
       '',
@@ -1438,7 +1442,7 @@ describe('workspace context rendering', () => {
   })
 
   it('keeps a user-global file that fills its budget exactly while the project chain fits only its bare notice', () => {
-    const userGlobal = { absolutePath: '/home/user/.dsh/AGENTS.md', displayPath: '~/.dsh/AGENTS.md', content: 'g'.repeat(5) }
+    const userGlobal = { absolutePath: '/home/user/.dsh/AGENTS.md', displayPath: '~/.hackdevcode/AGENTS.md', content: 'g'.repeat(5) }
     expect(Buffer.byteLength(renderAgentInstructions([userGlobal], { maxBytes: 316 }).text, 'utf8')).toBe(316)
     expect(renderAgentInstructions(deepProjectFiles, { maxBytes: 316 }).text).toBe(deepProjectMarker(316))
 
@@ -1450,7 +1454,7 @@ describe('workspace context rendering', () => {
       '',
       baselineIntro,
       '',
-      'Instructions from: ~/.dsh/AGENTS.md',
+      'Instructions from: ~/.hackdevcode/AGENTS.md',
       '',
       'g'.repeat(5),
       '</system-reminder>',
@@ -1461,7 +1465,7 @@ describe('workspace context rendering', () => {
 
   it('merges a frameless project chain at exactly twice the budget and falls back to one budget one byte above', () => {
     const userGlobal = (bytes: number): { absolutePath: string; displayPath: string; content: string } => (
-      { absolutePath: '/home/user/.dsh/AGENTS.md', displayPath: '~/.dsh/AGENTS.md', content: 'g'.repeat(bytes) }
+      { absolutePath: '/home/user/.dsh/AGENTS.md', displayPath: '~/.hackdevcode/AGENTS.md', content: 'g'.repeat(bytes) }
     )
     const deepestHeading = 'Instructions from: aaaaaaaaaa/bbbbbbbbbb/cccccccccc/dddddddddd/AGENTS.md'
     expect(renderAgentInstructions(deepProjectFiles, { maxBytes: 318 }).text).toBe(`${deepProjectMarker(318)}\n\n${deepestHeading}\n\n`)
@@ -1476,7 +1480,7 @@ describe('workspace context rendering', () => {
       '',
       baselineIntro,
       '',
-      'Instructions from: ~/.dsh/AGENTS.md',
+      'Instructions from: ~/.hackdevcode/AGENTS.md',
       '',
       'g'.repeat(5),
       '',
@@ -1487,16 +1491,16 @@ describe('workspace context rendering', () => {
     ].join('\n'))
     expect(Buffer.byteLength(atBound.rendered.text, 'utf8')).toBe(2 * 318)
     expect(atBound.included).toEqual([userGlobal(5)])
-    expect(overBound.rendered.text).toBe('Workspace instruction budget 318 bytes: omitted ~/.dsh/AGENTS.md, AGENTS.md, aaaaaaaaaa/AGENTS.md, '
+    expect(overBound.rendered.text).toBe('Workspace instruction budget 318 bytes: omitted ~/.hackdevcode/AGENTS.md, AGENTS.md, aaaaaaaaaa/AGENTS.md, '
       + 'aaaaaaaaaa/bbbbbbbbbb/AGENTS.md, aaaaaaaaaa/bbbbbbbbbb/cccccccccc/AGENTS.md; '
       + 'truncated aaaaaaaaaa/bbbbbbbbbb/cccccccccc/dddddddddd/AGENTS.md from 5000 to 0 bytes')
-    expect(overBound.rendered.omitted[0]).toEqual({ absolutePath: '/home/user/.dsh/AGENTS.md', displayPath: '~/.dsh/AGENTS.md' })
+    expect(overBound.rendered.omitted[0]).toEqual({ absolutePath: '/home/user/.dsh/AGENTS.md', displayPath: '~/.hackdevcode/AGENTS.md' })
     expect(overBound.included).toEqual([])
   })
 
   it('keeps both chains whole when each fills its budget exactly and truncates both one byte lower', () => {
     const files = [
-      { absolutePath: '/home/user/.dsh/AGENTS.md', displayPath: '~/.dsh/AGENTS.md', content: 'g'.repeat(289) },
+      { absolutePath: '/home/user/.dsh/AGENTS.md', displayPath: '~/.hackdevcode/AGENTS.md', content: 'g'.repeat(289) },
       { absolutePath: '/repo/AGENTS.md', displayPath: 'AGENTS.md', content: 'p'.repeat(296) },
     ]
     for (const file of files) {
@@ -1510,7 +1514,7 @@ describe('workspace context rendering', () => {
     expect(Buffer.byteLength(exact.rendered.text, 'utf8')).toBe(928)
     expect(exact.included).toEqual(files)
     expect(below.rendered.text.split('\n')[1]).toBe(
-      'Workspace instruction budget 599 bytes: truncated ~/.dsh/AGENTS.md from 289 to 198 bytes, AGENTS.md from 296 to 212 bytes',
+      'Workspace instruction budget 599 bytes: truncated ~/.hackdevcode/AGENTS.md from 289 to 198 bytes, AGENTS.md from 296 to 212 bytes',
     )
     expect(below.rendered.omitted).toEqual([])
     expect(below.included).toEqual(files)
@@ -1519,17 +1523,17 @@ describe('workspace context rendering', () => {
 
   it('frames both chains under the compact intro when neither chain fits the full intro', () => {
     const rendered = renderAgentInstructions([
-      { absolutePath: '/home/user/.dsh/AGENTS.md', displayPath: '~/.dsh/AGENTS.md', content: 'g'.repeat(1000) },
+      { absolutePath: '/home/user/.dsh/AGENTS.md', displayPath: '~/.hackdevcode/AGENTS.md', content: 'g'.repeat(1000) },
       { absolutePath: '/repo/pkg/AGENTS.md', displayPath: 'pkg/AGENTS.md', content: 'p'.repeat(1000) },
     ], { maxBytes: 300 })
 
     expect(rendered.text).toBe([
       '<system-reminder>',
-      'Workspace instruction budget 300 bytes: truncated ~/.dsh/AGENTS.md from 1000 to 51 bytes, pkg/AGENTS.md from 1000 to 57 bytes',
+      'Workspace instruction budget 300 bytes: truncated ~/.hackdevcode/AGENTS.md from 1000 to 51 bytes, pkg/AGENTS.md from 1000 to 57 bytes',
       '',
       'Workspace instructions were omitted or truncated to fit the configured byte budget.',
       '',
-      'Instructions from: ~/.dsh/AGENTS.md',
+      'Instructions from: ~/.hackdevcode/AGENTS.md',
       '',
       'g'.repeat(51),
       '',
@@ -1543,15 +1547,15 @@ describe('workspace context rendering', () => {
 
   it('frames the budget notices of both chains without an intro when neither chain fits a frame of its own', () => {
     const { rendered, included } = renderAgentInstructionSet([
-      { absolutePath: '/home/user/.dsh/AGENTS.md', displayPath: '~/.dsh/AGENTS.md', content: 'g'.repeat(1000) },
+      { absolutePath: '/home/user/.dsh/AGENTS.md', displayPath: '~/.hackdevcode/AGENTS.md', content: 'g'.repeat(1000) },
       { absolutePath: '/repo/pkg/AGENTS.md', displayPath: 'pkg/AGENTS.md', content: 'p'.repeat(1000) },
     ], { maxBytes: 150 })
 
     expect(rendered.text).toBe([
       '<system-reminder>',
-      'Workspace instruction budget 150 bytes: truncated ~/.dsh/AGENTS.md from 1000 to 0 bytes, pkg/AGENTS.md from 1000 to 0 bytes',
+      'Workspace instruction budget 150 bytes: truncated ~/.hackdevcode/AGENTS.md from 1000 to 0 bytes, pkg/AGENTS.md from 1000 to 0 bytes',
       '',
-      'Instructions from: ~/.dsh/AGENTS.md',
+      'Instructions from: ~/.hackdevcode/AGENTS.md',
       '',
       '',
       '',
@@ -1566,20 +1570,20 @@ describe('workspace context rendering', () => {
 
   it('falls back to the single-budget notice when the merged chain notices would exceed twice the budget', () => {
     const rendered = renderAgentInstructions([
-      { absolutePath: '/home/user/.dsh/AGENTS.md', displayPath: '~/.dsh/AGENTS.md', content: 'g'.repeat(1000) },
+      { absolutePath: '/home/user/.dsh/AGENTS.md', displayPath: '~/.hackdevcode/AGENTS.md', content: 'g'.repeat(1000) },
       { absolutePath: '/repo/pkg/AGENTS.md', displayPath: 'pkg/AGENTS.md', content: 'p'.repeat(1000) },
     ], { maxBytes: 50 })
 
     expect(rendered).toEqual({
       text: 'Workspace instruction budget 50 bytes: omitted ~/.',
-      omitted: [{ absolutePath: '/home/user/.dsh/AGENTS.md', displayPath: '~/.dsh/AGENTS.md' }],
+      omitted: [{ absolutePath: '/home/user/.dsh/AGENTS.md', displayPath: '~/.hackdevcode/AGENTS.md' }],
       truncated: [{ displayPath: 'pkg/AGENTS.md', originalBytes: 1000, includedBytes: 0 }],
     })
   })
 
   it('keeps every two-chain baseline and change batch within twice the budget at every limit', () => {
     const files = [
-      { absolutePath: '/home/user/.dsh/AGENTS.md', displayPath: '~/.dsh/AGENTS.md', content: 'home '.repeat(200) },
+      { absolutePath: '/home/user/.dsh/AGENTS.md', displayPath: '~/.hackdevcode/AGENTS.md', content: 'home '.repeat(200) },
       { absolutePath: '/home/user/.agents/AGENTS.md', displayPath: '~/.agents/AGENTS.md', content: 'shared '.repeat(30) },
       { absolutePath: '/repo/AGENTS.md', displayPath: 'AGENTS.md', content: 'root '.repeat(200) },
       { absolutePath: '/repo/packages/app/AGENTS.md', displayPath: 'packages/app/AGENTS.md', content: 'app '.repeat(100) },
@@ -1598,18 +1602,18 @@ describe('workspace context rendering', () => {
 
   it('truncates multibyte content in both chains on code point boundaries near the limit', () => {
     const files = [
-      { absolutePath: '/home/user/.dsh/AGENTS.md', displayPath: '~/.dsh/AGENTS.md', content: '规'.repeat(400) },
+      { absolutePath: '/home/user/.dsh/AGENTS.md', displayPath: '~/.hackdevcode/AGENTS.md', content: '规'.repeat(400) },
       { absolutePath: '/repo/AGENTS.md', displayPath: 'AGENTS.md', content: '😀'.repeat(300) },
     ]
 
     const rendered = renderAgentInstructions(files, { maxBytes: 700 })
 
     expect(rendered.truncated).toEqual([
-      { displayPath: '~/.dsh/AGENTS.md', originalBytes: 1200, includedBytes: 297 },
+      { displayPath: '~/.hackdevcode/AGENTS.md', originalBytes: 1200, includedBytes: 297 },
       { displayPath: 'AGENTS.md', originalBytes: 1200, includedBytes: 312 },
     ])
     expect(rendered.text).toContain([
-      'Instructions from: ~/.dsh/AGENTS.md',
+      'Instructions from: ~/.hackdevcode/AGENTS.md',
       '',
       '规'.repeat(99),
       '',
@@ -1627,7 +1631,7 @@ describe('workspace context rendering', () => {
 
   it.each([0, -1, Number.NaN, Number.POSITIVE_INFINITY])('renders nothing from either chain when the budget %s disables loading', (maxBytes) => {
     const files = [
-      { absolutePath: '/home/user/.dsh/AGENTS.md', displayPath: '~/.dsh/AGENTS.md', content: 'global rule' },
+      { absolutePath: '/home/user/.dsh/AGENTS.md', displayPath: '~/.hackdevcode/AGENTS.md', content: 'global rule' },
       { absolutePath: '/repo/AGENTS.md', displayPath: 'AGENTS.md', content: 'root rule' },
     ]
     const items = files.map(file => ({
@@ -1642,8 +1646,8 @@ describe('workspace context rendering', () => {
   it('retains a user-global change beside project changes when each chain fits its own budget', () => {
     const items = [
       {
-        change: { action: 'set' as const, scope: sk(USER_GLOBAL_DIRECTORY, USER_GLOBAL_FILE), path: '~/.dsh/AGENTS.md', digest: 'global' },
-        file: { absolutePath: '/home/user/.dsh/AGENTS.md', displayPath: '~/.dsh/AGENTS.md', content: 'Prefer pnpm.' },
+        change: { action: 'set' as const, scope: sk(USER_GLOBAL_DIRECTORY, USER_GLOBAL_FILE), path: '~/.hackdevcode/AGENTS.md', digest: 'global' },
+        file: { absolutePath: '/home/user/.dsh/AGENTS.md', displayPath: '~/.hackdevcode/AGENTS.md', content: 'Prefer pnpm.' },
       },
       {
         change: { action: 'set' as const, scope: sk('a', 'AGENTS.md'), path: 'a/AGENTS.md', digest: 'a' },
@@ -1659,7 +1663,7 @@ describe('workspace context rendering', () => {
     expect(rendered.changes).toEqual(items.map(item => item.change))
     expect(rendered.text).toBe([
       '<system-reminder>',
-      'Additional instructions from: ~/.dsh/AGENTS.md',
+      'Additional instructions from: ~/.hackdevcode/AGENTS.md',
       '',
       `These user-global instructions apply to all work. ${additionalGuidance}`,
       '',
@@ -1685,8 +1689,8 @@ describe('workspace context rendering', () => {
   it('drops a user-global change that cannot fit its own budget while retaining the project changes', () => {
     const items = [
       {
-        change: { action: 'set' as const, scope: sk(USER_GLOBAL_DIRECTORY, USER_GLOBAL_FILE), path: '~/.dsh/AGENTS.md', digest: 'global' },
-        file: { absolutePath: '/home/user/.dsh/AGENTS.md', displayPath: '~/.dsh/AGENTS.md', content: 'g'.repeat(1000) },
+        change: { action: 'set' as const, scope: sk(USER_GLOBAL_DIRECTORY, USER_GLOBAL_FILE), path: '~/.hackdevcode/AGENTS.md', digest: 'global' },
+        file: { absolutePath: '/home/user/.dsh/AGENTS.md', displayPath: '~/.hackdevcode/AGENTS.md', content: 'g'.repeat(1000) },
       },
       {
         change: { action: 'replace' as const, scope: sk('a', 'AGENTS.md'), path: 'a/AGENTS.md', digest: 'a' },
@@ -1703,7 +1707,7 @@ describe('workspace context rendering', () => {
     expect(rendered.changes).toEqual([items[1]!.change, items[2]!.change])
     expect(rendered.text).toBe([
       '<system-reminder>',
-      'Workspace instruction budget 330 bytes: truncated ~/.dsh/AGENTS.md from 1000 to 0 bytes',
+      'Workspace instruction budget 330 bytes: truncated ~/.hackdevcode/AGENTS.md from 1000 to 0 bytes',
       '',
       'Updated instructions from: a/AGENTS.md',
       '',
@@ -1726,8 +1730,8 @@ describe('workspace context rendering', () => {
         file: { absolutePath: '/repo/a/AGENTS.md', displayPath: 'a/AGENTS.md', content: 'a'.repeat(bytes) },
       },
       {
-        change: { action: 'set', scope: sk(USER_GLOBAL_DIRECTORY, USER_GLOBAL_FILE), path: '~/.dsh/AGENTS.md', digest: 'global' },
-        file: { absolutePath: '/home/user/.dsh/AGENTS.md', displayPath: '~/.dsh/AGENTS.md', content: 'g'.repeat(bytes) },
+        change: { action: 'set', scope: sk(USER_GLOBAL_DIRECTORY, USER_GLOBAL_FILE), path: '~/.hackdevcode/AGENTS.md', digest: 'global' },
+        file: { absolutePath: '/home/user/.dsh/AGENTS.md', displayPath: '~/.hackdevcode/AGENTS.md', content: 'g'.repeat(bytes) },
       },
     ]
     const batchText = (marker: string[], projectBytes: number, userGlobalBytes: number): string => [
@@ -1739,7 +1743,7 @@ describe('workspace context rendering', () => {
       '',
       'a'.repeat(projectBytes),
       '',
-      'Additional instructions from: ~/.dsh/AGENTS.md',
+      'Additional instructions from: ~/.hackdevcode/AGENTS.md',
       '',
       `These user-global instructions apply to all work. ${additionalGuidance}`,
       '',
@@ -1757,7 +1761,7 @@ describe('workspace context rendering', () => {
     expect(split).toEqual(fits)
     expect(Buffer.byteLength(split.text, 'utf8')).toBeGreaterThan(400)
     expect(truncated).toEqual({
-      text: batchText(['Workspace instruction budget 400 bytes: truncated a/AGENTS.md from 1000 to 41 bytes, ~/.dsh/AGENTS.md from 1000 to 25 bytes', ''], 41, 25),
+      text: batchText(['Workspace instruction budget 400 bytes: truncated a/AGENTS.md from 1000 to 41 bytes, ~/.hackdevcode/AGENTS.md from 1000 to 25 bytes', ''], 41, 25),
       changes: large.map(item => item.change),
     })
   })
@@ -1765,8 +1769,8 @@ describe('workspace context rendering', () => {
   it('retains a user-global change beside a frameless project batch at exactly twice the budget and drops it one byte above', () => {
     const items = (globalBytes: number): ChangeRenderItem[] => [
       {
-        change: { action: 'set', scope: sk(USER_GLOBAL_DIRECTORY, USER_GLOBAL_FILE), path: '~/.dsh/AGENTS.md', digest: 'global' },
-        file: { absolutePath: '/home/user/.dsh/AGENTS.md', displayPath: '~/.dsh/AGENTS.md', content: 'g'.repeat(globalBytes) },
+        change: { action: 'set', scope: sk(USER_GLOBAL_DIRECTORY, USER_GLOBAL_FILE), path: '~/.hackdevcode/AGENTS.md', digest: 'global' },
+        file: { absolutePath: '/home/user/.dsh/AGENTS.md', displayPath: '~/.hackdevcode/AGENTS.md', content: 'g'.repeat(globalBytes) },
       },
       {
         change: { action: 'set', scope: sk('a', 'AGENTS.md'), path: 'a/AGENTS.md', digest: 'a' },
@@ -1784,7 +1788,7 @@ describe('workspace context rendering', () => {
       '<system-reminder>',
       'Workspace instruction budget 321 bytes: truncated a/AGENTS.md from 5000 to 0 bytes',
       '',
-      'Additional instructions from: ~/.dsh/AGENTS.md',
+      'Additional instructions from: ~/.hackdevcode/AGENTS.md',
       '',
       `These user-global instructions apply to all work. ${additionalGuidance}`,
       '',
@@ -1799,7 +1803,7 @@ describe('workspace context rendering', () => {
     ].join('\n'))
     expect(Buffer.byteLength(atBound.text, 'utf8')).toBe(2 * 321)
     expect(overBound).toEqual({
-      text: 'Workspace instruction budget 321 bytes: omitted ~/.dsh/AGENTS.md; truncated a/AGENTS.md from 5000 to 0 bytes',
+      text: 'Workspace instruction budget 321 bytes: omitted ~/.hackdevcode/AGENTS.md; truncated a/AGENTS.md from 5000 to 0 bytes',
       changes: [],
     })
   })
@@ -4140,7 +4144,7 @@ describe('workspace context request injection', () => {
     }
   })
 
-  it('labels a custom DSH_HOME as $DSH_HOME instead of pretending it is ~/.dsh', async () => {
+  it('labels a custom DSH_HOME as $DSH_HOME instead of pretending it is ~/.hackdevcode', async () => {
     const root = await tempRepo()
     const home = await tempRepo()
     try {
@@ -4288,6 +4292,7 @@ describe('dynamic nested workspace context injection', () => {
       ])
       await ctx.plugin(LlmRuntime)
       await ctx.plugin(SessionStore)
+      await ctx.plugin(PersistedSessionDataService)
       await ctx.plugin(SessionProjectionRegistry)
       await ctx.plugin(SystemPrompt)
       await ctx.plugin(ToolRuntime)
@@ -4297,7 +4302,7 @@ describe('dynamic nested workspace context injection', () => {
       await ctx.plugin(ToolFs)
       pinHarnessHome(home)
       await mountAgentInstructionsPlugin(ctx, { maxBytes: 65536 })
-      await ctx.plugin(AgentLoop, { agents: [] })
+      await ctx.plugin(AgentLoop, {})
       ctx.llm.registerAdapter(['mock'], adapter)
       const agent = await ctx.agentLoop.create(brandString<SessionId>('workspace-context-abort'), { provider: 'mock', model: 'mock' }, { cwd: root })
       ctx.tools.register(defineContentToolFixture({
@@ -4396,6 +4401,44 @@ describe('dynamic nested workspace context injection', () => {
       await Promise.resolve()
       expect(fs.signals).toEqual([])
       expect(exec.agent?.inbox.nextStep).toEqual([])
+    } finally {
+      vi.unstubAllEnvs()
+      await ctx.fiber.dispose()
+      await rm(dirname(root), { recursive: true, force: true })
+      await rm(dirname(home), { recursive: true, force: true })
+    }
+  })
+
+  it('projects no nested instructions for a file tool call in an execution host the Session has not selected', async () => {
+    const root = join(await tempRepo(), 'virtual-repo')
+    const home = join(await tempRepo(), 'virtual-home')
+    const ctx = new Context()
+    provideWorkingDirectoryFixture(ctx)
+    try {
+      await ctx.plugin(RecordingFileSystem)
+      const fs = ctx.fs as RecordingFileSystem
+      fs.entries.set(join(root, '.git'), { type: 'directory' })
+      fs.entries.set(join(root, 'pkg/AGENTS.md'), { type: 'file', content: 'nested' })
+      fs.entries.set(join(root, 'other/AGENTS.md'), { type: 'file', content: 'other nested' })
+      pinHarnessHome(home)
+      await mountAgentInstructionsPlugin(ctx, { maxBytes: 65536 })
+      const agent = await stubAgent(root)
+      const touch = (callId: string, directory: string, host?: ToolHostTarget): void => {
+        ctx.emit('tools/result', stubToolExecution({
+          callId: brandString<ToolCallId>(callId),
+          name: 'write',
+          arguments: { file_path: join(directory, 'file.txt') },
+          agent,
+          signal: new AbortController().signal,
+          ...host === undefined ? {} : { host },
+        }), { content: [{ type: 'text', text: 'ok' }], isError: false, value: null })
+      }
+
+      // Projections of one Agent run in order, so the local touch's context follows the remote touch's.
+      touch('remote-write', 'other', { id: brandString<ToolHostId>('build-host'), cwd: root })
+      touch('local-write', 'pkg')
+      const context = await agentInstructionsOf(agent)
+      expect(context.source.kind === 'agent-instructions' && context.source.changes.map(change => change.path)).toEqual([join('pkg', 'AGENTS.md')])
     } finally {
       vi.unstubAllEnvs()
       await ctx.fiber.dispose()
@@ -4646,6 +4689,7 @@ describe('dynamic nested workspace context injection', () => {
     const ctx = new Context()
     provideWorkingDirectoryFixture(ctx)
     try {
+      await ctx.plugin(PersistedSessionDataService)
       await ctx.plugin(SessionProjectionRegistry)
       await ctx.plugin(SystemPrompt)
       await ctx.plugin(ToolRuntime)
@@ -4689,6 +4733,7 @@ describe('dynamic nested workspace context injection', () => {
     const ctx = new Context()
     provideWorkingDirectoryFixture(ctx)
     try {
+      await ctx.plugin(PersistedSessionDataService)
       await ctx.plugin(SessionProjectionRegistry)
       await ctx.plugin(SystemPrompt)
       await ctx.plugin(ToolRuntime)
@@ -4739,6 +4784,7 @@ describe('dynamic nested workspace context injection', () => {
     const ctx = new Context()
     provideWorkingDirectoryFixture(ctx)
     try {
+      await ctx.plugin(PersistedSessionDataService)
       await ctx.plugin(SessionProjectionRegistry)
       await ctx.plugin(SystemPrompt)
       await ctx.plugin(ToolRuntime)
@@ -5318,6 +5364,7 @@ describe('dynamic nested workspace context injection', () => {
     const ctx = new Context()
     provideWorkingDirectoryFixture(ctx)
     try {
+      await ctx.plugin(PersistedSessionDataService)
       await ctx.plugin(SessionProjectionRegistry)
       await ctx.plugin(SystemPrompt)
       await ctx.plugin(ToolRuntime)
@@ -5725,6 +5772,7 @@ describe('dynamic nested workspace context injection', () => {
     provideWorkingDirectoryFixture(ctx)
     try {
       const nested = join(root, 'pkg/AGENTS.md')
+      await ctx.plugin(PersistedSessionDataService)
       await ctx.plugin(SessionProjectionRegistry)
       await ctx.plugin(SystemPrompt)
       await ctx.plugin(ToolRuntime)
@@ -5875,6 +5923,7 @@ describe('dynamic nested workspace context injection', () => {
       await mkdir(join(root, '.git'), { recursive: true })
       await write(join(root, 'pkg/AGENTS.md'), 'nested package rule')
       await write(join(root, 'pkg/deep/file.txt'), 'hello')
+      await ctx.plugin(PersistedSessionDataService)
       await ctx.plugin(SessionProjectionRegistry)
       await ctx.plugin(SystemPrompt)
       await ctx.plugin(ToolRuntime)
@@ -5932,6 +5981,7 @@ describe('dynamic nested workspace context injection', () => {
       await mkdir(join(root, '.git'), { recursive: true })
       await write(join(root, 'pkg/AGENTS.md'), 'nested package rule')
       await write(join(root, 'pkg/deep/file.txt'), 'hello')
+      await ctx.plugin(PersistedSessionDataService)
       await ctx.plugin(SessionProjectionRegistry)
       await ctx.plugin(SystemPrompt)
       await ctx.plugin(ToolRuntime)
@@ -5949,7 +5999,7 @@ describe('dynamic nested workspace context injection', () => {
             name: 'read',
             arguments: { file_path: join('pkg', 'deep', 'file.txt') },
             ...exec.agent === undefined ? {} : { agent: exec.agent },
-            parent: exec.token,
+            parent: { token: exec.token, host: exec.host },
             ...exec.signal === undefined ? {} : { signal: exec.signal },
           })
           for (const context of nested.additionalContexts ?? []) exec.deferContext(context)
@@ -6003,7 +6053,7 @@ describe('dynamic nested workspace context injection', () => {
 
       ctx.emit('tools/result', stubToolExecution({
         token: Symbol('nested-read') as ToolExecutionToken,
-        parent: outerToken,
+        parent: { token: outerToken, host: undefined },
         signal: testToolSignal,
         callId: brandString<ToolCallId>('nested-read'),
         name: 'read',
@@ -6012,7 +6062,7 @@ describe('dynamic nested workspace context injection', () => {
       }), { content: [], isError: false, value: null })
       ctx.emit('tools/result', stubToolExecution({
         token: Symbol('nested-non-file') as ToolExecutionToken,
-        parent: outerToken,
+        parent: { token: outerToken, host: undefined },
         signal: testToolSignal,
         callId: brandString<ToolCallId>('nested-non-file'),
         name: 'search',
@@ -6021,7 +6071,7 @@ describe('dynamic nested workspace context injection', () => {
       }), { content: [], isError: false, value: null })
       ctx.emit('tools/result', stubToolExecution({
         token: Symbol('second-nested-read') as ToolExecutionToken,
-        parent: outerToken,
+        parent: { token: outerToken, host: undefined },
         signal: testToolSignal,
         callId: brandString<ToolCallId>('second-nested-read'),
         name: 'read',
@@ -6204,6 +6254,7 @@ describe('dynamic nested workspace context injection', () => {
     const ctx = new Context()
     provideWorkingDirectoryFixture(ctx)
     try {
+      await ctx.plugin(PersistedSessionDataService)
       await ctx.plugin(SessionProjectionRegistry)
       await ctx.plugin(SystemPrompt)
       await ctx.plugin(ToolRuntime)

@@ -4,7 +4,8 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Context } from '@hackdevcode/cordis'
 import { LocalFileSystem } from '@hackdevcode/dsh-fs-local'
-import SessionStore from '@hackdevcode/dsh-session'
+import SessionStore from '@hackdevcode/dsh-session-store'
+import { createLiveSession, MemorySessionDataService } from '@hackdevcode/dsh-agent-loop-testkit'
 import type { SessionId } from '@hackdevcode/dsh-session/types'
 import { sessionFileAddress } from '@hackdevcode/dsh-util-workspace-path'
 import { expect, it, onTestFinished, vi } from 'vitest'
@@ -17,8 +18,9 @@ async function fixture() {
   onTestFinished(async () => { await ctx.fiber.dispose(); await rm(root, { recursive: true, force: true }) })
   await ctx.plugin(LocalFileSystem, { cwd: root })
   await ctx.plugin(SessionStore)
+  await ctx.plugin(MemorySessionDataService)
   const id = brandString<SessionId>('file-drag-test')
-  ctx.sessions.create(id, { meta: { cwd: root, origin: 'subagent' } })
+  await createLiveSession(ctx, { id, meta: { cwd: root, origin: 'subagent' } })
   // The workspace file service resolves a live Session's root; its own tests cover that resolution.
   ctx.provide('workspaceFiles', {
     scopeOf: (sessionId: SessionId) =>

@@ -63,7 +63,7 @@ Turning the row off in Plugin Manager, or uninstalling the package, ends the reg
 | `url` | `https://docs.qq.com/openapi/mcp` | Streamable HTTP MCP endpoint of the Tencent Docs server |
 | `toolLoading` | `on-demand` | `on-demand` keeps Tencent Docs' tools hidden from each agent until it loads them; `eager` sends every tool definition with every request |
 
-The generated [config catalog](../../../docs/config-catalog.md#deepseek-aidsh-tencent-docs) is the exhaustive source of supported fields. Connection and authorization budgets use the manager and mcp-client defaults. The saved grant is bound to `url`; changing it requires connecting the account again.
+The generated [config catalog](../../../docs/config-catalog.md#hackdevcodedsh-tencent-docs) is the exhaustive source of supported fields. Connection and authorization budgets use the manager and mcp-client defaults. The saved grant is bound to `url`; changing it requires connecting the account again.
 
 -----
 

@@ -23,7 +23,7 @@ import { FileTree } from './FileTree.tsx'
 import { FileNavigator } from './FileNavigator.tsx'
 import { FilesBody } from './FilesBody.tsx'
 import { FilesTitle } from './FilesTitle.tsx'
-import { en, ja, es, fr, de, ru, pt, zh } from './locales.ts'
+import { en, ja, es, fr, de, ru, pt } from './locales.ts'
 import { NavigatorToggle } from './NavigatorToggle.tsx'
 import { createSearchPreferenceBook, SEARCH_PREFERENCES_KEY } from './search-preferences.ts'
 import { createFilesStore } from './store.ts'
@@ -50,6 +50,20 @@ declare module '@hackdevcode/dsh-client-ui-slots/client' {
         /** Absolute directory path displayed by the file tree. */
         readonly absolutePath: string
       }
+    }
+  }
+}
+
+declare module '@hackdevcode/dsh-client-ui-sidebar-right/client' {
+  interface SidebarRightTabParamsMap {
+    /**
+     * Where the `files` page opens: the directory its tree expands to, marks,
+     * and scrolls into view, so a link to a folder lands on that folder.
+     * Omitted, the page shows its tree as the pane left it.
+     */
+    files: {
+      /** Absolute path of the directory to reveal, or one resolved against the Session's working directory. */
+      readonly path?: string
     }
   }
 }
@@ -160,7 +174,7 @@ export function apply(ctx: ClientContext): void {
     }), 'ui-sidebar-files: shortcut')
   })
   ctx.effect(() => ctx.sidebarRightTabs.register(filesDefinition(t)), 'ui-sidebar-files: files type')
-  ctx.effect(() => ctx.locale.register(NS, { zh, en, ja, es, fr, de, ru, pt }), 'ui-sidebar-files: dictionaries')
+  ctx.effect(() => ctx.locale.register(NS, { en, ja, es, fr, de, ru, pt }), 'ui-sidebar-files: dictionaries')
 
   ctx.effect(() => ctx.slots.registerFactory({
     name: 'sidebar.files.tree', scope: 'root', locale: NS, slots: { accessory: { scope: 'root' } },

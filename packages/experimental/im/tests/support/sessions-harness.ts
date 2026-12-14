@@ -12,7 +12,9 @@ import AgentRegistry from '@hackdevcode/dsh-agent'
 import AgentLoop from '@hackdevcode/dsh-agent-loop'
 import LlmRuntime, { LlmAdapter } from '@hackdevcode/dsh-llm'
 import type { GenerateOptions, StreamChunk, UserMessage } from '@hackdevcode/dsh-llm'
-import SessionStore, { SessionId } from '@hackdevcode/dsh-session'
+import { SessionId } from '@hackdevcode/dsh-session'
+import SessionStore from '@hackdevcode/dsh-session-store'
+import PersistedSessionDataService from '@hackdevcode/dsh-session-data-persisted'
 import SessionProjectionRegistry from '@hackdevcode/dsh-session-projection'
 import * as JsonlSessionPersistence from '@hackdevcode/dsh-session-persistence-jsonl'
 import Storage from '@hackdevcode/dsh-storage'
@@ -134,13 +136,14 @@ export async function boot(options: BootOptions = {}): Promise<SessionsHarness> 
   ctx.baseUrl = `${pathToFileURL(root).href}/`
   await ctx.plugin(LlmRuntime)
   await ctx.plugin(SessionStore)
+  await ctx.plugin(PersistedSessionDataService)
   await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt)
   await ctx.plugin(ToolRuntime)
   await ctx.plugin(NativeToolRegistry)
   await ctx.plugin(AgentRegistry)
   const persistence = await ctx.plugin(JsonlSessionPersistence, { root: join(root, 'sessions'), compression: 'none' })
-  await ctx.plugin(AgentLoop, { agents: [] })
+  await ctx.plugin(AgentLoop, {})
   await ctx.plugin(Storage)
   ctx.storage.backend.register('memory', new MemoryStorageBackend(pool))
   const facility = new DomainFacility(ctx, { backend: 'memory', routes: {} })
@@ -173,7 +176,7 @@ export async function boot(options: BootOptions = {}): Promise<SessionsHarness> 
     },
   }
 
-  const config = Config({ sources: [{ id: 'team', bot: 'fake:bot', writable: true, store: 'all' }], retryIntervalMs: 60_000, ...options.config })
+  const config = Config({ retryIntervalMs: 60_000, ...options.config })
   const agents = new ImAgentHost(ctx)
   const host = new ImSessionHost(ctx, config, { agents, formatter })
   if (!options.withoutStart) await host.start()

@@ -5,7 +5,7 @@ import type {} from '@hackdevcode/dsh-client-ui-renderer/client'
 import type { DesktopFileActions, FileActions } from '../types.ts'
 import type {} from '@hackdevcode/dsh-client-locale/client'
 import { registerFileMenus } from './context-menus.tsx'
-import { zh, en, ja, es, fr, de, ru, pt, type FileActionKey } from './locales.ts'
+import { en, ja, es, fr, de, ru, pt, type FileActionKey } from './locales.ts'
 import { BrowserFileActions } from './files.ts'
 
 export type { FileActions, FileActionSource, FileSaveResult } from '../types.ts'
@@ -26,8 +26,8 @@ export function apply(ctx: Context): void {
   const actions = new BrowserFileActions(desktop)
   ctx.provide('fileActions', actions)
   ctx.effect(() => () => { actions.dispose() }, 'file actions: lifetime')
-  ctx.inject(['contextMenus', 'slots', 'locale', 'remote', 'remote.workspaceFiles', 'remote.session'], (child) => {
-    child.effect(() => child.locale.register('fileActions', { zh, en, ja, es, fr, de, ru, pt }), 'file actions: locale')
+  ctx.inject(['contextMenus', 'slots', 'locale', 'remote', 'remote.workspaceFiles', 'remote.desktopFiles'], (child) => {
+    child.effect(() => child.locale.register('fileActions', { en, ja, es, fr, de, ru, pt }), 'file actions: locale')
     child.slots.inject('contextMenu.icon', function* () {
       for (const [key, Icon] of Object.entries({
         'file-actions.copy': IconCopyOutlineRegular, 'file-actions.download': IconDownloadOutlineRegular,

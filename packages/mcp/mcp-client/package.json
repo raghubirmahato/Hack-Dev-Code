@@ -1,7 +1,7 @@
 {
   "name": "@hackdevcode/dsh-mcp-client",
   "description": "MCP client bridge: connects to MCP servers and registers their tools on ctx.tools",
-  "version": "0.2.3-alpha.3",
+  "version": "0.3.0-rc.2",
   "publishConfig": {
     "access": "public"
   },
@@ -84,12 +84,15 @@
     "@hackdevcode/dsh-credentials": "workspace:*",
     "@hackdevcode/dsh-session-projection": "workspace:*",
     "@hackdevcode/dsh-session": "workspace:*",
+    "@hackdevcode/dsh-session-store": "workspace:*",
     "@hackdevcode/dsh-authorization": "workspace:*",
     "@hackdevcode/dsh-host-webserver": "workspace:*",
     "@hackdevcode/dsh-credentials-local": "workspace:*",
     "@hackdevcode/dsh-client-connection": "workspace:*",
     "@hackdevcode/dsh-agent": "workspace:*",
-    "@hackdevcode/dsh-output-retention": "workspace:*"
+    "@hackdevcode/dsh-agent-loop-testkit": "workspace:*",
+    "@hackdevcode/dsh-output-retention": "workspace:*",
+    "@hackdevcode/dsh-session-data-persisted": "workspace:*"
   },
   "peerDependenciesMeta": {
     "@hackdevcode/dsh-mcp-resources": {

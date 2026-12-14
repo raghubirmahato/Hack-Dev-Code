@@ -5,8 +5,9 @@
 
 import { z } from 'zod'
 import { extractTextContent } from '@hackdevcode/dsh-llm/message'
-import { pluginRecordOf, SessionSeq } from '@hackdevcode/dsh-session'
+import { SessionSeq } from '@hackdevcode/dsh-session'
 import type { SessionEvent, SessionEventMap } from '@hackdevcode/dsh-session'
+import { pluginRecordOf } from '@hackdevcode/dsh-session-store'
 import type { ProjectionDefinition } from '@hackdevcode/dsh-session-projection'
 import type {} from '@hackdevcode/dsh-tool-registry-ptc/types'
 import { assertNever } from '@hackdevcode/dsh-util-values'

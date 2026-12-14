@@ -2,6 +2,7 @@
 import { Context } from '@hackdevcode/cordis'
 import ConnectorAccounts from '@hackdevcode/dsh-client-ui-connector-account'
 import type { ConnectorAccountEntry } from '@hackdevcode/dsh-client-ui-connector-account/types'
+import PersistedSessionDataService from '@hackdevcode/dsh-session-data-persisted'
 import SessionProjectionRegistry from '@hackdevcode/dsh-session-projection'
 import SystemPrompt, { renderContextSections } from '@hackdevcode/dsh-system-prompt'
 import { describe, expect, it, onTestFinished, vi } from 'vitest'
@@ -67,6 +68,7 @@ async function host({ page = true, commandTimeoutMs = 5_000 } = {}) {
   const ctx = new Context()
   onTestFinished(async () => { await ctx.fiber.dispose() })
   await ctx.plugin(ScriptedSubprocess)
+  await ctx.plugin(PersistedSessionDataService)
   await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt, { includeRuntimeContext: false })
   if (page) await ctx.plugin(ConnectorAccounts)

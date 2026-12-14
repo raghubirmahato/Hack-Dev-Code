@@ -7,8 +7,9 @@
  */
 
 import { z } from 'zod'
-import { canonicalHeader, deriveEventMessage, isSurfaceEvent, SessionSeq } from '@hackdevcode/dsh-session'
+import { deriveEventMessage, isSurfaceEvent, SessionSeq } from '@hackdevcode/dsh-session'
 import type { SurfaceEvent } from '@hackdevcode/dsh-session'
+import { canonicalHeader } from '@hackdevcode/dsh-session-store'
 import type { ProjectionDefinition } from '@hackdevcode/dsh-session-projection'
 // Type-only: the `compaction/*` SessionEventMap merges (shadow-price events).
 import type {} from '@hackdevcode/dsh-compaction'

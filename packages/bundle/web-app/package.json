@@ -1,7 +1,7 @@
 {
   "name": "@hackdevcode/dsh-web-app",
   "description": "The dsh browser-surface bundle: the web patch layer over dsh-base plus the runtime glue plugin (frontend dist serving, bash runtime variables, URL line)",
-  "version": "0.2.3-alpha.3",
+  "version": "0.3.0-rc.2",
   "publishConfig": {
     "access": "public"
   },
@@ -22,6 +22,7 @@
       "types": "./lib/types/startup.d.ts",
       "default": "./lib/startup.js"
     },
+    "./cua.patch.yml": "./cua.patch.yml",
     "./cordis.patch.yml": "./cordis.patch.yml",
     "./presets/*.patch.yml": "./presets/*.patch.yml",
     "./src/*": "./src/*",
@@ -35,7 +36,9 @@
     "lib/index.js",
     "lib/startup.js",
     "cordis.patch.yml",
+    "cua.patch.yml",
     "presets/standard.patch.yml",
+    "presets/chat.patch.yml",
     "presets/ptc.patch.yml",
     "presets/minimal.patch.yml",
     "presets/cordis.patch.yml",
@@ -50,7 +53,9 @@
     "bundle": {
       "patch": [
         "./cordis.patch.yml",
+        "./cua.patch.yml",
         "./presets/standard.patch.yml",
+        "./presets/chat.patch.yml",
         "./presets/ptc.patch.yml",
         "./presets/minimal.patch.yml",
         "./presets/cordis.patch.yml"
@@ -58,6 +63,11 @@
     }
   },
   "dependencies": {
+    "@hackdevcode/dsh-frame-forwarding": "workspace:*",
+    "@hackdevcode/dsh-cua": "workspace:*",
+    "@hackdevcode/dsh-computer-use": "workspace:*",
+    "@hackdevcode/dsh-app-cast": "workspace:*",
+    "@hackdevcode/dsh-cua-animations": "workspace:*",
     "@hackdevcode/dsh-host-authentication-token": "workspace:*",
     "@hackdevcode/dsh-agent-instructions": "workspace:*",
     "@hackdevcode/dsh-agent-preset": "workspace:*",
@@ -160,6 +170,7 @@
     "@hackdevcode/dsh-host-plugin-inventory": "workspace:*",
     "@hackdevcode/dsh-host-product-telemetry-otel": "workspace:*",
     "@hackdevcode/dsh-host-webserver": "workspace:*",
+    "@hackdevcode/dsh-latest-reminder": "workspace:*",
     "@hackdevcode/dsh-launch-environment": "workspace:*",
     "@hackdevcode/dsh-mcp-account": "workspace:*",
     "@hackdevcode/dsh-mcp-manager": "workspace:*",
@@ -211,6 +222,8 @@
     "@hackdevcode/schemastery": "workspace:~",
     "commander": "^15.0.0",
     "open": "^11.0.2",
+    "@hackdevcode/dsh-device-hub": "workspace:*",
+    "@hackdevcode/dsh-client-ui-device-info": "workspace:*",
     "@hackdevcode/dsh-client-remote-connection": "workspace:*",
     "@hackdevcode/dsh-action-cards": "workspace:*",
     "@hackdevcode/dsh-client-ui-action-cards": "workspace:*",
@@ -218,9 +231,15 @@
     "@hackdevcode/dsh-client-ui-creation-recommendations": "workspace:*",
     "@hackdevcode/dsh-plugin-recommendations": "workspace:*",
     "@hackdevcode/dsh-client-ui-plugin-recommendations": "workspace:*",
+    "@hackdevcode/dsh-client-ui-react": "workspace:*",
     "@hackdevcode/dsh-client-ui-slots": "workspace:*",
     "@hackdevcode/dsh-client-ui-primitives": "workspace:*",
-    "@hackdevcode/dsh-client-ui-dockkit": "workspace:*"
+    "@hackdevcode/dsh-client-ui-dockkit": "workspace:*",
+    "@hackdevcode/dsh-deepseek-chat-import": "workspace:*"
+  },
+  "optionalDependencies": {
+    "@hackdevcode/dsh-cua-macos": "workspace:*",
+    "@hackdevcode/dsh-cua-windows": "workspace:*"
   },
   "peerDependencies": {
     "@hackdevcode/cordis": "workspace:~",
@@ -240,6 +259,7 @@
     "@hackdevcode/dsh-llm": "workspace:*",
     "@hackdevcode/dsh-sandbox-policy": "workspace:*",
     "@hackdevcode/dsh-session": "workspace:*",
+    "@hackdevcode/dsh-session-store": "workspace:*",
     "@hackdevcode/dsh-session-projection": "workspace:*",
     "@hackdevcode/dsh-shell-env": "workspace:*",
     "@hackdevcode/dsh-skill": "workspace:*",
@@ -248,7 +268,7 @@
     "@hackdevcode/dsh-tool-testkit": "workspace:*",
     "@hackdevcode/dsh-tools": "workspace:*",
     "@hackdevcode/dsh-typert-registry": "workspace:*",
-    "@deepseek-ai/libreoffice-kit": "0.2.4",
+    "@deepseek-ai/libreoffice-kit": "0.2.5",
     "@hackdevcode/dsh-otel": "workspace:*"
   }
 }

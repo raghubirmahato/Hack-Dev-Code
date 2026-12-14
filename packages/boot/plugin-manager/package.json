@@ -1,7 +1,7 @@
 {
   "name": "@hackdevcode/dsh-plugin-manager",
   "description": "Current-profile plugin and bundle management shared by dsh CLI, Web and agent tools",
-  "version": "0.2.3-alpha.3",
+  "version": "0.3.0-rc.2",
   "publishConfig": {
     "access": "public"
   },
@@ -115,6 +115,7 @@
     "chokidar": "^4.0.3",
     "@types/semver": "^7.8.0",
     "@hackdevcode/dsh-package-manifest": "workspace:*",
+    "@hackdevcode/dsh-agent-loop-testkit": "workspace:*",
     "@hackdevcode/cordis": "workspace:~",
     "@hackdevcode/cordis-plugin-loader": "workspace:~",
     "@hackdevcode/dsh-host-plugin-inventory": "workspace:*",
@@ -132,10 +133,12 @@
     "@hackdevcode/dsh-sandbox-policy": "workspace:*",
     "@hackdevcode/dsh-agent": "workspace:*",
     "@hackdevcode/dsh-session": "workspace:*",
+    "@hackdevcode/dsh-session-store": "workspace:*",
     "@hackdevcode/dsh-session-projection": "workspace:*",
     "@hackdevcode/dsh-sandbox": "workspace:*",
     "@hackdevcode/dsh-user-approval": "workspace:*",
     "@hackdevcode/dsh-client-connection": "workspace:*",
-    "@types/hosted-git-info": "^3.0.5"
+    "@types/hosted-git-info": "^3.0.5",
+    "@hackdevcode/dsh-session-data-persisted": "workspace:*"
   }
 }

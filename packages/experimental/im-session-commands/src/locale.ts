@@ -45,37 +45,6 @@ export interface SessionCommandStrings {
   /** Turn-age fragments (`{count}` seconds/minutes/hours ago). */
   age: { seconds: string; minutes: string; hours: string }
 }
-
-const zh: SessionCommandStrings = {
-  stopped: '已停止 {count} 个会话。',
-  nothingToStop: '没有正在运行的会话。',
-  reset: '已重置 {count} 个会话，下一轮对话将使用新的上下文。',
-  nothingToReset: '没有可重置的会话。',
-  noSession: '当前聊天还没有会话。',
-  denied: '你没有权限执行这个命令。',
-  done: '已完成。',
-  interrupted: '该命令此前已开始执行，但结果未能落盘（结果未知，未重复执行）。',
-  helpTitle: '可用命令：',
-  colon: '：',
-  describe: {
-    stop: '停止正在运行的会话',
-    clear: '清空会话（重置上下文）',
-    new: '开启新会话（重置上下文）',
-    status: '查看会话状态',
-    help: '显示这个帮助',
-  },
-  status: {
-    session: '会话',
-    model: '模型',
-    state: '状态',
-    queued: '排队消息',
-    activity: '最近活动',
-    running: '运行中',
-    idle: '空闲',
-  },
-  age: { seconds: '{count} 秒前', minutes: '{count} 分钟前', hours: '{count} 小时前' },
-}
-
 const en: SessionCommandStrings = {
   stopped: 'Stopped {count} session(s).',
   nothingToStop: 'No session is running.',

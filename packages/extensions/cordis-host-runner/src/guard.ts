@@ -17,9 +17,8 @@ import { Context } from '@hackdevcode/cordis'
 import type { Plugin } from '@hackdevcode/cordis'
 import { scopeOf } from '@hackdevcode/dsh-scope'
 import { assertSupportedJsonSchema, defineTool, projectToolSchema } from '@hackdevcode/dsh-tools'
-import { toolErrorMessage } from '@hackdevcode/dsh-tools/pipeline'
 import type { ToolDefinition, ToolExecution } from '@hackdevcode/dsh-tools'
-import { HarnessError } from '@hackdevcode/dsh-error'
+import { errorMessage, HarnessError } from '@hackdevcode/dsh-error'
 import type { ContentBlock } from '@hackdevcode/dsh-llm'
 import type { JsonValue } from '@hackdevcode/dsh-util-values'
 
@@ -583,7 +582,7 @@ function keepsIdentity(error: unknown, signal: AbortSignal): boolean {
  * another realm, so their fields are read structurally rather than through `instanceof`.
  */
 function pluginToolFailure(error: unknown): PluginToolError {
-  const message = toolErrorMessage(error)
+  const message = errorMessage(error)
   let code: unknown
   try {
     code = typeof error === 'object' && error !== null ? (error as { code?: unknown }).code : undefined
@@ -601,7 +600,7 @@ function pluginToolFailure(error: unknown): PluginToolError {
  * {@link PluginToolError} `PLUGIN_TOOL_INVALID_RESULT` instead of poisoning the session log, and a
  * value thrown by `execute` fails it with `PLUGIN_TOOL_FAILED` unless it is a `HarnessError` or
  * the caller's cancellation.
- * @param options - the standard `defineTool` options without `guidance`; `parameters` may be the
+ * @param options - the standard `defineTool` options without `guidance` or `host`; `parameters` may be the
  *   ParameterSchemaSpec DSL or a JSON-Schema-style wrapper.
  * @returns the marker-tagged definition `harness.registerTool` (and the guarded `ctx.tools.register`) accepts.
  */
@@ -609,6 +608,9 @@ export function sandboxDefineTool(options: unknown): ToolDefinition {
   if (!isPlainRecord(options)) throw new Error('harness.defineTool options must be an object')
   if (options.guidance !== undefined) {
     throw new Error('harness.defineTool does not accept guidance; describe the tool in its description and parameter descriptions')
+  }
+  if (options.host !== undefined) {
+    throw new Error('harness.defineTool does not accept host; a runtime-written tool runs only on this host')
   }
   const normalized = normalizeParameterSchemaSpec(options.parameters)
   if (!isPlainRecord(options.output)) {
@@ -652,7 +654,7 @@ export function sandboxDefineTool(options: unknown): ToolDefinition {
         return cloneJson(result, 'harness.defineTool execute result') as JsonValue
       } catch (error) {
         // Getters and Proxy traps on the returned value run during the clone and may throw any value.
-        throw new PluginToolError(toolErrorMessage(error), 'PLUGIN_TOOL_INVALID_RESULT', { cause: error })
+        throw new PluginToolError(errorMessage(error), 'PLUGIN_TOOL_INVALID_RESULT', { cause: error })
       }
     },
   })

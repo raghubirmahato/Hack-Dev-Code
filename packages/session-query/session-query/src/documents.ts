@@ -1,7 +1,7 @@
 /** Shared event metadata and semantic-document projection. */
 
 import { currentSessionMessageProjections } from '@hackdevcode/dsh-session-format-catalog/message-projections'
-import { foldSurface } from '@hackdevcode/dsh-session'
+import { foldSurface } from '@hackdevcode/dsh-session-store'
 import type { SessionEvent, SessionId, SessionSeq } from '@hackdevcode/dsh-session'
 import type { SessionEventRecord, SessionEventSearchDocument, SessionEventSurface } from './types.ts'
 import { SessionQueryError } from './config.ts'

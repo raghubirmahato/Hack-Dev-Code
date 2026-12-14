@@ -6,6 +6,7 @@ import { afterEach, it } from 'vitest'
 import AgentRegistry from '@hackdevcode/dsh-agent'
 import LocalFileSystem from '@hackdevcode/dsh-fs-local'
 import SandboxPolicyService from '@hackdevcode/dsh-sandbox-policy'
+import PersistedSessionDataService from '@hackdevcode/dsh-session-data-persisted'
 import SessionProjectionRegistry from '@hackdevcode/dsh-session-projection'
 import LocalSubprocessRuntime from '@hackdevcode/dsh-subprocess-local'
 import SystemPrompt from '@hackdevcode/dsh-system-prompt'
@@ -23,6 +24,7 @@ it('keeps its own instance off the generated Settings pages', async () => {
   const root = await mkdtemp(join(tmpdir(), 'dsh-worktree-settings-'))
   cleanups.push(() => rm(root, { recursive: true, force: true }))
   await omitsGeneratedPage(async (ctx) => {
+    await ctx.plugin(PersistedSessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(AgentRegistry)
     await ctx.plugin(SystemPrompt)
