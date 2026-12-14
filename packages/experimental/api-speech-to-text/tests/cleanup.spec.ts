@@ -101,7 +101,8 @@ describe('V3 dictation clean-up, vocabulary plumbing, and phrase transcription',
     expect(adapter.requests[0]?.system).toBe(DICTATION_CLEANUP_PROMPT)
     const userBlock = adapter.requests[0]?.messages[0]?.content[0]
     expect(userBlock?.type === 'text' ? userBlock.text : '').toContain('<vocabulary>Raghubir, kubectl</vocabulary>')
-    expect(userBlock?.type === 'text' ? userBlock.text : '').toContain('<language>hi</language>')
+    // Latin-script Hinglish omits `<language>hi</language>` so the model keeps Latin script instead of transliterating.
+    expect(userBlock?.type === 'text' ? userBlock.text : '').not.toContain('<language>hi</language>')
 
     // Phrase transcription defaults clean-up OFF for speed and appends previousText continuity context.
     const phrase = await controller.transcribePhrase(
@@ -150,9 +151,15 @@ describe('V3 dictation clean-up, vocabulary plumbing, and phrase transcription',
     const errored = await cleanDictationTranscript(errorCtx, rawHinglish)
     expect(errored).toEqual({ text: rawHinglish, cleaned: false, fallbackReason: 'error' })
 
-    // Verify user message formatting includes vocabulary and language tags cleanly.
+    // Latin-script non-English omits `<language>` to prevent transliteration; Devanagari and English include it.
     expect(buildCleanupUserMessage('hello', ['HackDev'], 'ne')).toBe(
-      '<vocabulary>HackDev</vocabulary>\n<language>ne</language>\n<transcript>hello</transcript>',
+      '<vocabulary>HackDev</vocabulary>\n<transcript>hello</transcript>',
+    )
+    expect(buildCleanupUserMessage('hello', ['HackDev'], 'en')).toBe(
+      '<vocabulary>HackDev</vocabulary>\n<language>en</language>\n<transcript>hello</transcript>',
+    )
+    expect(buildCleanupUserMessage('\u0928\u092e\u0938\u094d\u0924\u0947', ['HackDev'], 'ne')).toBe(
+      '<vocabulary>HackDev</vocabulary>\n<language>ne</language>\n<transcript>\u0928\u092e\u0938\u094d\u0924\u0947</transcript>',
     )
   })
 })

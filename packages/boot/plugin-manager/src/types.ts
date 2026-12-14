@@ -74,7 +74,10 @@ export interface BundleRowInfo {
 /** One shipped, profile-installed, or discoverable on-demand bundle. */
 export interface BundleInfo {
   name: string
-  /** Project-maintained shipped optional bundle or on-demand catalog entry, independent of installation and selection. */
+  /**
+   * Project-maintained shipped official bundle (optional or default-on) or on-demand catalog entry,
+   * independent of installation and selection.
+   */
   official: boolean
   /** Readable package location; on-demand catalog entries exclude undeclared transitive copies, and declared files may be missing. */
   availability: 'installation' | 'profile' | 'missing'

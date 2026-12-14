@@ -87,6 +87,26 @@ Two schemas while mounted, plus recall results proportional to the matches retur
 
 The schemas are fixed, and results are ordinary tool results appended to history.
 
+### Live talk playbook candidate note
+
+#### What the model sees
+
+After a successful multi-step Live talk task (`live-talk/task-completed`) that does not already match a stored playbook, a staged user-role context note is injected on the Session without starting an extra turn:
+
+##### Playbook candidate note
+
+```markdown
+[Playbook candidate] Your previous multi-step Live talk task ("<utterance>"; tools: <toolNames>) succeeded. Following your learning guidance, if this procedure is reusable, store it as a playbook with `memory_store` (kind: "playbook", trigger, steps, pitfalls).
+```
+
+#### Token effect
+
+About 45 tokens once on the next turn after a novel multi-step Live talk task; nothing for ordinary text chats or already-stored playbooks.
+
+#### KV Cache effect
+
+Appended as a staged user-role message on the next turn (`agent.inject`), so the cached system-prompt prefix is never invalidated.
+
 ## Known Limitations and Deferred Work
 
 - **Keyword recall by default** — vector similarity is off (`vectors: false`), so recall matches words through FTS5; a memory phrased with different words can be missed.

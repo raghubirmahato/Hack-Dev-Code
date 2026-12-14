@@ -1454,6 +1454,31 @@ it.each(OPTIONAL_BUNDLES)('offers %s switched off and never removable', async (o
   expect(await manager.removeBundle(offered)).toMatchObject({ changed: false, application: 'failed' })
 })
 
+it('marks shipped default-on official bundles (such as voice input and read aloud) as official', async () => {
+  const { manager, dir, profile } = await fixture()
+  const voice = '@hackdevcode/dsh-experimental-voice-input-bundle'
+  const supplied = join(profile.home, 'node_modules', voice)
+  mkdirSync(supplied, { recursive: true })
+  writeFileSync(join(supplied, 'package.json'), JSON.stringify({
+    name: voice, version: '3.0.0', description: 'Voice input.', dsh: { bundle: { patch: './cordis.patch.yml' } },
+  }))
+  writeFileSync(join(supplied, 'cordis.patch.yml'), JSON.stringify([{ insert: [{ id: 'voice-row', name: './plugin.mjs' }] }]))
+  writeFileSync(join(supplied, 'plugin.mjs'), 'export function apply() {}\n')
+  writeFileSync(profile.installAnchor, JSON.stringify({ name: 'installation', dependencies: { [voice]: '3.0.0' } }))
+  const manifest = readProfileManifest('test', dir)
+  writeFileSync(join(dir, 'package.json'), JSON.stringify({
+    ...manifest, dsh: { profile: { bundles: [...manifest.dsh?.profile?.bundles ?? [], voice] } },
+  }))
+  expect((await manager.listBundles()).find(row => row.name === voice)).toMatchObject({
+    name: voice,
+    official: true,
+    enabled: true,
+    optional: false,
+    availability: 'installation',
+    removable: false,
+  })
+})
+
 it('removes a selected bundle no dependency holds by deselecting it without pnpm', async () => {
   const { manager, dir } = await fixture()
   const manifest = readProfileManifest('test', dir)

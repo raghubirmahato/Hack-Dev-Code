@@ -46,7 +46,7 @@ function DeleteConfirmForm({ request, deleteSession, onSettle, t }: {
       onClose={close}
       closeLabel={t('close')}
       title={t('delete.confirm.title')}
-      description={t('delete.confirm.desc', { title: request.displayTitle })}
+      description={t('delete.confirm.desc', { title: request.displayTitle.trim() || t('session.untitled') })}
       footer={(
         <>
           <Button variant="outline" disabled={deleting} onClick={close}>{t('cancel')}</Button>

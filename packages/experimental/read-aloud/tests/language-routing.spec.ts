@@ -156,7 +156,14 @@ describe('V4 language-aware TTS routing and per-language overrides', () => {
       if (frame.sampleRate !== undefined) liveRates.push(frame.sampleRate)
     }
     expect(liveRates).toEqual([22_050])
-    expect(calls).toEqual([
+
+    // Voice audition sample() annotates frames with Piper's 22050 Hz rate even when Kokoro is primary.
+    const sampleRates: number[] = []
+    for await (const frame of api.sample({ voice: 'ne_NP-google-medium', language: 'ne' }, signal)) {
+      if (frame.sampleRate !== undefined) sampleRates.push(frame.sampleRate)
+    }
+    expect(sampleRates).toEqual([22_050])
+    expect(calls.slice(0, 2)).toEqual([
       { provider: 'piper-local', voice: 'ne_NP-google-medium', text: NEPALI_TEXT },
       { provider: 'piper-local', voice: 'hi_IN-rohan-medium', text: HINDI_TEXT },
     ])

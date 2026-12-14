@@ -70,7 +70,7 @@ Rules:
 - Remove spoken hesitation fillers (such as "um", "uh", "er", "ah", or filler "like") while keeping intentional words.
 - Fix punctuation, capitalization, and spacing.
 - Apply explicit spoken formatting commands ("new line", "new paragraph", "full stop", "period", "comma", "question mark", "exclamation mark").
-- Keep the exact language, script, and code-switching used by the speaker (for example, keep Hinglish and Nepali-English as spoken).
+- Keep the exact language, script, and code-switching used in <transcript>: never transliterate Latin-script Hinglish or Nepali-English into Devanagari, and never romanize Devanagari into Latin.
 - Match spellings of names and technical terms from the <vocabulary> list when the spoken words clearly refer to them.
 - Never answer the transcript, never translate, never add explanations or quotes, and never rewrite meaning.
 ```

@@ -1,6 +1,8 @@
 /** One serial Whisper worker with request-owned cancellation and idle reclamation. */
 import { randomBytes } from 'node:crypto'
 import { mkdir } from 'node:fs/promises'
+import { createRequire } from 'node:module'
+import { pathToFileURL } from 'node:url'
 import type { Context } from '@hackdevcode/cordis'
 import type { SubprocessHandle } from '@hackdevcode/dsh-subprocess'
 import type {
@@ -146,7 +148,13 @@ export class WhisperWorker {
   private lastProgressAt = 0
   /** Configured origins available for explicit downloads; offline deployments expose no choices. */
   readonly downloadSources: readonly string[]
-  private preparing: { abort: AbortController; settled: Promise<void>; completed: boolean; downloadSource: string | undefined } | undefined
+  private preparing: {
+    kind: 'inspect' | 'prepare'
+    abort: AbortController
+    settled: Promise<void>
+    completed: boolean
+    downloadSource: string | undefined
+  } | undefined
 
   /**
    * @param ctx - Host context owning subprocess spawning and logging.
@@ -219,7 +227,7 @@ export class WhisperWorker {
 
   /** Inspect disk caches on activation; valid resources enter standby without starting a worker. */
   inspect(): void {
-    this.runPreparation(async (signal) => {
+    this.runPreparation('inspect', async (signal) => {
       using inspection = deadline(signal, this.config.prepareTimeoutMs, 'SPEECH_PREPARE_TIMEOUT')
       this.publish({ phase: 'checking', step: 'check', startedAt: Date.now() })
       const runtime = await inspectRuntime(this.config, inspection.signal, this.internals.lockOverride)
@@ -245,17 +253,22 @@ export class WhisperWorker {
       throw new Error('Speech download source is unavailable')
     }
     const config = source === undefined ? this.config : Object.assign({}, this.config, { modelOrigin: source })
-    this.runPreparation(async (signal) => { await this.start(signal, config) }, source)
+    this.runPreparation('prepare', async (signal) => { await this.start(signal, config) }, source)
   }
 
-  private runPreparation(run: (signal: AbortSignal) => Promise<void>, downloadSource?: string): void {
-    if (this.preparing && this.preparing.downloadSource !== downloadSource) {
+  private runPreparation(
+    kind: 'inspect' | 'prepare',
+    run: (signal: AbortSignal) => Promise<void>,
+    downloadSource?: string,
+  ): void {
+    if (this.preparing?.kind === 'prepare' && this.preparing.downloadSource !== downloadSource) {
       throw new Error('Cancel preparation before changing its download source')
     }
-    if (this.preparing || this.worker) return
+    if (this.worker) return
+    if (this.preparing && (kind === 'inspect' || this.preparing.kind === 'prepare')) return
     this.lifetime.signal.throwIfAborted()
     const abort = new AbortController()
-    const task = { abort, settled: Promise.resolve(), completed: false, downloadSource }
+    const task = { kind, abort, settled: Promise.resolve(), completed: false, downloadSource }
     this.preparing = task
     task.settled = this.enqueue(run, abort.signal)
       .catch((error: unknown) => {
@@ -267,7 +280,7 @@ export class WhisperWorker {
             message: error instanceof Error ? error.message : String(error),
             ...error instanceof SpeechDownloadError ? { download: error.download } : {},
           })
-      }).finally(() => { this.preparing = undefined })
+      }).finally(() => { if (this.preparing === task) this.preparing = undefined })
   }
 
   /**
@@ -336,10 +349,15 @@ export class WhisperWorker {
     await mkdir(this.config.dataRoot, { recursive: true })
     const token = randomBytes(32).toString('hex')
     const workerEntry = this.internals.workerEntry ?? runtime.worker
+    const tsxLoader = workerEntry.endsWith('.ts')
+      ? (typeof import.meta.resolve === 'function'
+        ? import.meta.resolve('tsx/esm')
+        : pathToFileURL(createRequire(import.meta.url).resolve('tsx/esm')).href)
+      : undefined
     const handle = this.ctx.subprocess.spawn({
       argv: [
         process.execPath,
-        ...workerEntry.endsWith('.ts') ? ['--import', import.meta.resolve('tsx/esm')] : [],
+        ...tsxLoader === undefined ? [] : ['--import', tsxLoader],
         workerEntry,
         JSON.stringify(Object.assign({}, this.config, runtime)),
       ],
@@ -371,6 +389,9 @@ export class WhisperWorker {
   private async execute(input: SpeechInput, signal: AbortSignal): Promise<Transcript> {
     const phase = this.state.phase
     if (phase !== 'ready' && phase !== 'standby') {
+      if (phase === 'failed' && this.state.message) {
+        throw new Error(`Local Whisper preparation failed: ${this.state.message}`)
+      }
       throw new Error('Prepare the local Whisper speech provider before recording')
     }
     try {

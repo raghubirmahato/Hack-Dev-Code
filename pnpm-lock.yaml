@@ -3547,6 +3547,9 @@ importers:
       '@hackdevcode/dsh-client-ui-settings-general':
         specifier: workspace:*
         version: link:../../client/ui-settings-general
+      '@hackdevcode/dsh-client-ui-settings-learning':
+        specifier: workspace:*
+        version: link:../../client/ui-settings-learning
       '@hackdevcode/dsh-client-ui-settings-models':
         specifier: workspace:*
         version: link:../../client/ui-settings-models
@@ -7022,6 +7025,61 @@ importers:
       clsx:
         specifier: ^2.0.0
         version: 2.1.1
+      react:
+        specifier: ^19.3.1
+        version: 19.3.1
+      react-dom:
+        specifier: ^19.3.1
+        version: 19.3.1(react@19.3.1)
+
+  packages/client/ui-settings-learning:
+    dependencies:
+      '@hackdevcode/dsh-typert-protocol':
+        specifier: workspace:*
+        version: link:../../typert/protocol
+      zod:
+        specifier: 4.6.6
+        version: 4.6.6
+    devDependencies:
+      '@hackdevcode/cordis':
+        specifier: workspace:~
+        version: link:../../../vendor/cordis
+      '@hackdevcode/dsh-api-remotes':
+        specifier: workspace:*
+        version: link:../../api/remotes
+      '@hackdevcode/dsh-client-locale':
+        specifier: workspace:*
+        version: link:../locale
+      '@hackdevcode/dsh-client-store':
+        specifier: workspace:*
+        version: link:../store
+      '@hackdevcode/dsh-client-test-runtime':
+        specifier: workspace:*
+        version: link:../../test-support/client-runtime
+      '@hackdevcode/dsh-client-ui-primitives':
+        specifier: workspace:*
+        version: link:../ui-primitives
+      '@hackdevcode/dsh-client-ui-renderer':
+        specifier: workspace:*
+        version: link:../ui-renderer
+      '@hackdevcode/dsh-client-ui-settings':
+        specifier: workspace:*
+        version: link:../ui-settings
+      '@hackdevcode/dsh-client-ui-settings-general':
+        specifier: workspace:*
+        version: link:../ui-settings-general
+      '@hackdevcode/dsh-client-ui-slots':
+        specifier: workspace:*
+        version: link:../ui-slots
+      '@hackdevcode/dsh-feedback-miner':
+        specifier: workspace:*
+        version: link:../../memory/feedback-miner
+      '@hackdevcode/dsh-memory-store':
+        specifier: workspace:*
+        version: link:../../memory/memory-store
+      '@testing-library/react':
+        specifier: ^16.3.3
+        version: 16.3.3(@testing-library/dom@10.4.2)(@types/react-dom@19.3.0(@types/react@19.3.3))(@types/react@19.3.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       react:
         specifier: ^19.3.1
         version: 19.3.1
@@ -12676,6 +12734,9 @@ importers:
       '@hackdevcode/dsh-client-ui-settings':
         specifier: workspace:*
         version: link:../../client/ui-settings
+      '@hackdevcode/dsh-client-ui-settings-learning':
+        specifier: workspace:*
+        version: link:../../client/ui-settings-learning
       '@hackdevcode/dsh-client-ui-sidebar':
         specifier: workspace:*
         version: link:../../client/ui-sidebar

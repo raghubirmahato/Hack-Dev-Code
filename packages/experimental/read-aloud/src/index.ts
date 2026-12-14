@@ -179,7 +179,9 @@ export default class ReadAloudController extends TypertRemoteService {
     signal.throwIfAborted()
     const snapshot = this.ctx.textToSpeech.snapshot()
     const provider = snapshot.providers.find(entry => entry.voices.includes(request.voice)) ?? this.provider()
-    yield* this.speak(provider, SAMPLE_TEXT.get(request.language) ?? FALLBACK_SAMPLE, request.voice, signal)
+    for await (const frame of this.speak(provider, SAMPLE_TEXT.get(request.language) ?? FALLBACK_SAMPLE, request.voice, signal)) {
+      yield { ...frame, sampleRate: provider.audio.sampleRate }
+    }
   }
 
   /**

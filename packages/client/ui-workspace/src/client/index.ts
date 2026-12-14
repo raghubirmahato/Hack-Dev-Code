@@ -288,11 +288,7 @@ export function apply(ctx: Context, config: SyncedConfig<WorkspaceNavigationConf
   const deleteConfirmInjected = (): SessionDeleteConfirmInjected => ({
     hooks: { deleteRequest },
     settleSessionDelete: () => { deleteRequest.set(null) },
-    deleteSession: async (sessionId) => {
-      if (deleteSessionPermanently === undefined) throw new Error(ctx.locale.bind(NS)('delete.unavailable'))
-      const result = await deleteSessionPermanently(sessionId)
-      if (!result.ok) throw new Error(result.error.message)
-    },
+    deleteSession: async (sessionId) => { await uiWorkspace.deleteSession(sessionId) },
   })
   const forkInjected = (): ForkSessionInjected => ({
     forkSession: (sessionId) => {

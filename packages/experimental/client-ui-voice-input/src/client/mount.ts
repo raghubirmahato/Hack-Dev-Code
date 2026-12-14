@@ -42,6 +42,7 @@ function createLivePcmPlayer(): LivePcmPlayer {
   let end = 0
   return {
     enqueue(pcm, sampleRate) {
+      if (context.state === 'suspended') void context.resume()
       const view = new DataView(pcm.buffer, pcm.byteOffset, pcm.byteLength)
       const buffer = context.createBuffer(1, pcm.byteLength >> 1, sampleRate)
       const channel = buffer.getChannelData(0)
@@ -57,7 +58,11 @@ function createLivePcmPlayer(): LivePcmPlayer {
     },
     bufferedSeconds: () => Math.max(0, end - context.currentTime),
     close() {
-      for (const source of playing) source.stop()
+      for (const source of playing) {
+        try { source.stop() } catch (_alreadyStopped) {
+          // A buffer source that finished naturally before close throws InvalidStateError.
+        }
+      }
       playing.clear()
       void context.close()
     },
@@ -132,12 +137,13 @@ function registerUi(ctx: Context): void {
       sendMessage: async (text, mode) => {
         if (sessionRemote === undefined) return
         const requestId = randomUUID() as SessionRequestId
-        await sessionRemote.prompt({
+        const result = await sessionRemote.prompt({
           requestId,
           sessionId,
           mode,
           content: [{ type: 'text', text }],
         })
+        if (!result.ok) throw new Error(result.error.message)
       },
       isTurnRunning: () => sessionRunning(sessionId),
       async* speak(text, languageHint, signal) {
@@ -155,21 +161,30 @@ function registerUi(ctx: Context): void {
     })
     const unsubscribeState = controller.state.subscribe(() => {
       const snap = controller.state.getSnapshot()
-      liveTalkView.set({ active: snap.active, phase: snap.phase, sessionId: snap.active ? rawSessionId : undefined })
+      liveTalkView.set({
+        active: snap.active,
+        phase: snap.phase,
+        sessionId: snap.active ? rawSessionId : undefined,
+        ...snap.error === undefined ? {} : { error: snap.error },
+      })
     })
     // Each turn that ends speaks the reply it produced, once: the Host names the newest reply by its log position.
     let wasRunning = sessionRunning(sessionId)
     let spokenSeq = -1
-    const unsubscribeReplies = sessionList()?.subscribe(() => {
-      const running = sessionRunning(sessionId)
-      const ended = wasRunning && !running
-      wasRunning = running
-      if (!ended || liveRemote === undefined) return
+    const speakLatestIfNew = (): void => {
+      if (liveRemote === undefined) return
       void liveRemote.latestReply({ sessionId }).then((result) => {
         if (!result.ok || result.value === null || result.value.seq <= spokenSeq) return
         spokenSeq = result.value.seq
         return controller.onAssistantReply(String(result.value.seq), result.value.text)
       }).catch((error: unknown) => { console.warn('live talk: the reply could not be spoken:', error) })
+    }
+    const unsubscribeReplies = sessionList()?.subscribe(() => {
+      const running = sessionRunning(sessionId)
+      controller.notifyTurnState(running)
+      const ended = wasRunning && !running
+      wasRunning = running
+      if (ended) speakLatestIfNew()
     })
     const unsubscribe = (): void => { unsubscribeState(); unsubscribeReplies?.() }
     activeLive = { sessionId: rawSessionId, controller, unsubscribe }

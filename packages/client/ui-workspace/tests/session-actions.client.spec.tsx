@@ -361,6 +361,20 @@ describe('SessionDeleteConfirmDialog', () => {
     expect(settleSessionDelete).toHaveBeenCalledOnce()
     expect(deleteSession).toHaveBeenCalledOnce()
   })
+
+  it('falls back to Untitled in the confirmation copy when a session has an empty title', () => {
+    const request = createSnapshotStore<SessionDeleteConfirmRequest | null>({ sessionId: sid('blank-title'), displayTitle: '   ' })
+    render(
+      <SessionDeleteConfirmDialog
+        {...overlay}
+        useDeleteRequest={bindSnapshotSelector(request)}
+        settleSessionDelete={vi.fn()}
+        deleteSession={vi.fn(async () => {})}
+      />,
+    )
+    const dialog = screen.getByRole('dialog', { name: 'Delete this session permanently?' })
+    expect(dialog.textContent).toContain('“Untitled” and the subagent sessions it started will be deleted')
+  })
 })
 
 describe('SessionArchiveConfirmDialog', () => {

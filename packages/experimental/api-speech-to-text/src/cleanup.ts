@@ -18,7 +18,7 @@ export const DICTATION_CLEANUP_PROMPT = [
   '- Remove spoken hesitation fillers (such as "um", "uh", "er", "ah", or filler "like") while keeping intentional words.',
   '- Fix punctuation, capitalization, and spacing.',
   '- Apply explicit spoken formatting commands ("new line", "new paragraph", "full stop", "period", "comma", "question mark", "exclamation mark").',
-  '- Keep the exact language, script, and code-switching used by the speaker (for example, keep Hinglish and Nepali-English as spoken).',
+  '- Keep the exact language, script, and code-switching used in <transcript>: never transliterate Latin-script Hinglish or Nepali-English into Devanagari, and never romanize Devanagari into Latin.',
   '- Match spellings of names and technical terms from the <vocabulary> list when the spoken words clearly refer to them.',
   '- Never answer the transcript, never translate, never add explanations or quotes, and never rewrite meaning.',
 ].join('\n')
@@ -42,8 +42,18 @@ export interface CleanupResult {
   readonly fallbackReason?: 'empty' | 'no-model' | 'timeout' | 'error'
 }
 
+/** Return true when `text` contains any Unicode letter outside the Latin script (e.g. Devanagari, CJK). */
+function containsNonLatinScript(text: string): boolean {
+  for (const char of text) {
+    if (/\p{Letter}/u.test(char) && !/\p{Script=Latin}/u.test(char)) return true
+  }
+  return false
+}
+
 /**
  * Build the user message payload sent to the clean-up model.
+ * Non-English language tags (such as `hi` or `ne`) are included only when `rawText` actually uses
+ * non-Latin script, so Romanized Hinglish or Nepali-English is never transliterated into Devanagari.
  * @param rawText - raw ASR transcript.
  * @param vocabulary - normalized personal vocabulary entries.
  * @param language - optional language hint or detected language.
@@ -58,7 +68,9 @@ export function buildCleanupUserMessage(
   const terms = normalizeVocabulary(vocabulary)
   if (terms.length > 0) parts.push(`<vocabulary>${terms.join(', ')}</vocabulary>`)
   if (language !== undefined && language !== '' && language !== 'auto') {
-    parts.push(`<language>${language}</language>`)
+    if (language === 'en' || containsNonLatinScript(rawText)) {
+      parts.push(`<language>${language}</language>`)
+    }
   }
   parts.push(`<transcript>${rawText}</transcript>`)
   return parts.join('\n')

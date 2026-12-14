@@ -16,10 +16,12 @@ import type { Agent } from '@hackdevcode/dsh-agent'
 import MemoryStoreService, {
   buildFts5Query,
   formatMemoryDigest,
+  formatPlaybookCandidateOffer,
   MEMORY_DIGEST_SECTION,
   MEMORY_GUIDANCE_SECTION,
   MemoryStoreError,
   normalizedCosineSimilarity,
+  PLAYBOOK_OFFER_PREFIX,
 } from '../src/index.ts'
 import type { Config } from '../src/index.ts'
 
@@ -755,6 +757,64 @@ describe('memory-store learning loop', () => {
       ctx.emit('session/disposed' as never, session as never)
       await ctx.memoryStore.storeEpisode({ content: 'A new fact stored after release.', sessionId: session.id })
       expect(await ctx.memoryStore.getSessionDigest(session.id)).toBe(digest)
+    } finally {
+      await ctx.fiber.dispose()
+    }
+  })
+
+  it('offers successful multi-step Live talk tasks as playbook candidates without duplicating stored ones', async () => {
+    const dbPath = await makeTempDbPath()
+    const ctx = await createRuntimeHost(dbPath)
+    try {
+      const injected: Array<{ sessionId: string; message: unknown }> = []
+      ctx.provide('agents' as never, {
+        get: (sessionId: string) => ({
+          inject: (message: unknown) => { injected.push({ sessionId, message }) },
+        }),
+      } as never)
+
+      // Invalid payloads are ignored safely.
+      expect(formatPlaybookCandidateOffer(null)).toBeUndefined()
+      expect(formatPlaybookCandidateOffer({ sessionId: 's-1', utterance: '   ' })).toBeUndefined()
+
+      // Emitting `live-talk/task-completed` stages a playbook candidate offer via `agent.inject`.
+      ctx.emit('live-talk/task-completed' as never, {
+        sessionId: 'live-session-1',
+        kind: 'completed-multi-step',
+        utterance: 'open YouTube and play a song',
+        toolNames: ['chrome_navigate', 'desktop_click'],
+      } as never)
+      await vi.waitFor(() => { expect(injected).toHaveLength(1) })
+      const firstText = (injected[0]?.message as { content: Array<{ text: string }> }).content[0]?.text ?? ''
+      expect(injected[0]?.sessionId).toBe('live-session-1')
+      expect(firstText).toContain(PLAYBOOK_OFFER_PREFIX)
+      expect(firstText).toContain('open YouTube and play a song')
+      expect(firstText).toContain('chrome_navigate, desktop_click')
+      expect(firstText).toContain('memory_store')
+
+      // Repeating the same task in the same Session does not nag again.
+      const duplicate = await ctx.memoryStore.offerPlaybookCandidate({
+        sessionId: 'live-session-1',
+        utterance: 'open YouTube and play a song',
+        toolNames: ['chrome_navigate', 'desktop_click'],
+      })
+      expect(duplicate).toBeUndefined()
+      expect(injected).toHaveLength(1)
+
+      // Once a matching playbook is stored, a new Session skips offering the same trigger.
+      await ctx.memoryStore.upsertPlaybook({
+        name: 'youtube-play-song',
+        domain: 'voice',
+        trigger: 'open YouTube and play a song',
+        steps: ['Open YouTube', 'Search for the song', 'Click play'],
+      })
+      const alreadyKnown = await ctx.memoryStore.offerPlaybookCandidate({
+        sessionId: 'live-session-2',
+        utterance: 'open YouTube and play a song',
+        toolNames: ['chrome_navigate', 'desktop_click'],
+      })
+      expect(alreadyKnown).toBeUndefined()
+      expect(injected).toHaveLength(1)
     } finally {
       await ctx.fiber.dispose()
     }

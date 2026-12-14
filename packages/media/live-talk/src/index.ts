@@ -40,6 +40,15 @@ export default class LiveTalkService extends TypertRemoteService {
   private readonly activeSessions = new Set<SessionId>()
   /** The newest assistant reply with text of each active Live talk Session, kept as events are appended. */
   private readonly replies = new Map<SessionId, LiveTalkReply>()
+  /** Per-turn tool and utterance tracker for detecting multi-step completions and tool failures. */
+  private readonly turnProgress = new Map<SessionId, {
+    utterance: string
+    callNames: Map<string, string>
+    tools: string[]
+    failedTools: string[]
+    firstErrorDetail?: string
+    hadError: boolean
+  }>()
 
   constructor(ctx: Context) {
     super(ctx, 'liveTalk', { namespace: 'liveTalk' })
@@ -65,7 +74,67 @@ export default class LiveTalkService extends TypertRemoteService {
       })
     })
     ctx.on('session/event', (session, event) => {
-      if (event.type !== 'assistant/message' || !this.activeSessions.has(session.id)) return
+      if (!this.activeSessions.has(session.id)) return
+      if (event.type === 'user/message' && event.data.source.kind === 'user') {
+        const utterance = event.data.content
+          .flatMap(part => part.type === 'text' ? [part.text] : [])
+          .join(' ')
+          .trim()
+        if (utterance.length > 0) {
+          this.turnProgress.set(session.id, { utterance, callNames: new Map(), tools: [], failedTools: [], hadError: false })
+        }
+        return
+      }
+      if (event.type === 'tool/call') {
+        const progress = this.turnProgress.get(session.id)
+        if (progress !== undefined) progress.callNames.set(event.data.callId, event.data.name)
+        return
+      }
+      if (event.type === 'tool/result') {
+        const progress = this.turnProgress.get(session.id)
+        if (progress === undefined) return
+        const toolName = progress.callNames.get(event.data.message.toolCallId)?.trim()
+        if (event.data.message.isError === true) {
+          progress.hadError = true
+          if (toolName !== undefined && toolName.length > 0) progress.failedTools.push(toolName)
+          if (progress.firstErrorDetail === undefined) {
+            const detail = event.data.message.content
+              .flatMap(part => part.type === 'text' ? [part.text] : [])
+              .join(' ')
+              .trim()
+            if (detail.length > 0) progress.firstErrorDetail = detail.slice(0, 200)
+          }
+        } else if (toolName !== undefined && toolName.length > 0) {
+          progress.tools.push(toolName)
+        }
+        return
+      }
+      if (event.type === 'turn/end') {
+        const progress = this.turnProgress.get(session.id)
+        this.turnProgress.delete(session.id)
+        if (progress === undefined || progress.utterance.length === 0) return
+        if (progress.hadError) {
+          const failedNames = [...new Set(progress.failedTools)]
+          this.ctx.emit('live-talk/turn-failed', {
+            sessionId: session.id,
+            kind: 'failed',
+            utterance: progress.utterance,
+            reason: 'tool-error',
+            ...failedNames.length === 0 ? {} : { toolNames: failedNames },
+            ...progress.firstErrorDetail === undefined ? {} : { detail: progress.firstErrorDetail },
+          })
+          return
+        }
+        if (event.data.reason.kind !== 'completed' || progress.tools.length < 2) return
+        this.ctx.emit('live-talk/task-completed', {
+          sessionId: session.id,
+          kind: 'completed-multi-step',
+          utterance: progress.utterance,
+          toolNames: [...new Set(progress.tools)],
+        })
+        return
+      }
+      if (event.type !== 'assistant/message') return
       const text = event.data.message.content
         .flatMap(part => part.type === 'text' ? [part.text] : [])
         .join('\n')
@@ -75,6 +144,7 @@ export default class LiveTalkService extends TypertRemoteService {
     ctx.effect(() => () => {
       this.activeSessions.clear()
       this.replies.clear()
+      this.turnProgress.clear()
     }, 'live-talk: clear active sessions')
   }
 
@@ -98,6 +168,7 @@ export default class LiveTalkService extends TypertRemoteService {
     else {
       this.activeSessions.delete(request.sessionId)
       this.replies.delete(request.sessionId)
+      this.turnProgress.delete(request.sessionId)
     }
     return { sessionId: request.sessionId, active: this.activeSessions.has(request.sessionId) }
   }

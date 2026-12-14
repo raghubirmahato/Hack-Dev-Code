@@ -48,4 +48,4 @@ Byte-for-byte identical across every turn while Live talk stays active (`interpo
 - **Client-side acoustic echo cancellation** — barge-in relies on browser microphone echo cancellation (`echoCancellation: true`) to separate speaker playback from user speech; in noisy rooms headphones give the cleanest barge-in.
 - **Desktop and browser tools** — hands-free desktop actions require the Desktop/CUA bundle (`@hackdevcode/dsh-cua-bundle`), which is enabled by default in Web profiles.
 - **One reply per turn** — only the turn's final assistant message is spoken; progress messages in between are shown, not read out.
-- **Learning from successes** — failed turns reach the feedback miner as known pitfalls, but `live-talk/task-completed` does not yet offer to save a playbook, and there is no Settings page for reviewing what was learned.
+- **Learning is offered, not automatic** — a failed turn becomes a known pitfall, and a completed task with two or more successful tool calls leads the memory store to suggest saving a playbook on the next turn; the agent decides whether the procedure is worth storing.

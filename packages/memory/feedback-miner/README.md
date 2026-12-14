@@ -57,6 +57,6 @@ The schema is fixed, and results are ordinary tool results appended to history.
 
 ## Known Limitations and Deferred Work
 
-- **No review screen** — open proposals are reviewed through the `feedback_proposals` tool and the service methods; there is no Settings page where the person approves or rejects them.
+- **Review is resolve or dismiss** — Settings → Learning lists open proposals with Resolve and Dismiss, and agents use the `feedback_proposals` tool; neither edits a proposal's evidence.
 - **Approval does not change behavior by itself** — approving a proposal records the decision; any fix still has to be made (a playbook, a code change) by an agent or the person.
 - **Heuristic clustering** — error fingerprints normalize ids, paths and numbers; two different failures whose messages normalize alike share one card.

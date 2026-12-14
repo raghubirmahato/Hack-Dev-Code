@@ -85,6 +85,80 @@ const PLAYBOOK_RETIRE_MARGIN = 2
 /** System prompt section name of the fixed learning guidance. */
 export const MEMORY_GUIDANCE_SECTION = 'memory:learning-guidance'
 
+declare module '@hackdevcode/dsh-llm' {
+  interface MessageSourceMap {
+    /** A note offering to save a Live talk task that succeeded as a playbook. */
+    'memory-playbook-offer': { kind: 'memory-playbook-offer' }
+  }
+}
+
+/** Prefix on injected playbook-candidate notes so tests and logs recognize them. */
+export const PLAYBOOK_OFFER_PREFIX = '[Playbook candidate]'
+
+/** Structured playbook candidate derived from a completed multi-step Live talk task. */
+export interface PlaybookCandidateOffer {
+  /** Session where the multi-step Live talk task succeeded. */
+  readonly sessionId: string
+  /** Spoken request that triggered the multi-step task. */
+  readonly utterance: string
+  /** Distinct tool names that succeeded during the task. */
+  readonly toolNames: readonly string[]
+  /** Ready-to-inject context note referencing the existing `memory_store` guidance. */
+  readonly message: string
+}
+
+/** Narrow optional lookup for injecting a staged context note without coupling to `@hackdevcode/dsh-agent`. */
+interface InjectableAgentRegistry {
+  get(sessionId: string): { inject(message: unknown): void } | undefined
+}
+
+function isInjectableAgentRegistry(value: unknown): value is InjectableAgentRegistry {
+  return typeof value === 'object' && value !== null && 'get' in value && typeof value.get === 'function'
+}
+
+function onOptionalEvent(
+  ctx: Context,
+  name: string,
+  listener: (...args: unknown[]) => void,
+): () => void {
+  const rawOn: unknown = Reflect.get(ctx, 'on')
+  if (typeof rawOn !== 'function') return () => undefined
+  const register = rawOn as (
+    this: Context,
+    event: string,
+    cb: (...args: unknown[]) => void,
+    options?: { global?: boolean },
+  ) => () => void
+  return register.call(ctx, name, listener, { global: true })
+}
+
+function normalizeCandidateKey(text: string): string {
+  return text.normalize('NFC').toLowerCase().replace(/\s+/gu, ' ').trim()
+}
+
+/**
+ * Format a `live-talk/task-completed` outcome as a playbook candidate offer referencing the existing
+ * `memory_store` learning guidance. Returns `undefined` when the payload lacks a Session id or utterance.
+ * @param raw - event payload from `live-talk/task-completed`, read defensively because Live talk is optional.
+ * @returns the formatted candidate offer, or `undefined` when incomplete.
+ */
+export function formatPlaybookCandidateOffer(raw: unknown): PlaybookCandidateOffer | undefined {
+  if (typeof raw !== 'object' || raw === null) return undefined
+  const outcome = raw as Record<string, unknown>
+  const sessionId = typeof outcome['sessionId'] === 'string' ? outcome['sessionId'].trim() : ''
+  const utterance = typeof outcome['utterance'] === 'string' ? outcome['utterance'].replace(/\s+/gu, ' ').trim() : ''
+  if (sessionId.length === 0 || utterance.length === 0) return undefined
+  const rawTools = Array.isArray(outcome['toolNames'])
+    ? outcome['toolNames'].filter((name): name is string => typeof name === 'string' && name.trim().length > 0).map(name => name.trim())
+    : []
+  const toolNames = [...new Set(rawTools)]
+  const toolNote = toolNames.length > 0 ? `; tools: ${toolNames.join(', ')}` : ''
+  const message = `${PLAYBOOK_OFFER_PREFIX} Your previous multi-step Live talk task ("${utterance}"${toolNote}) succeeded. `
+    + 'Following your learning guidance, if this procedure is reusable, store it as a playbook with `memory_store` '
+    + '(kind: "playbook", trigger, steps, pitfalls).'
+  return { sessionId, utterance, toolNames, message }
+}
+
 /** When to recall, store and score, as the model reads it; fixed, so the prompt prefix stays cached. */
 export const MEMORY_GUIDANCE_TEXT = `# Learning from experience
 
@@ -222,6 +296,7 @@ export class MemoryStoreService extends Service {
   private openEpoch = 0
   private embedder: MemoryEmbedder | undefined
   private readonly sessionDigests = new Map<string, string>()
+  private readonly offeredPlaybooks = new Set<string>()
 
   /**
    * Create the memory store service.
@@ -278,12 +353,63 @@ export class MemoryStoreService extends Service {
       })
     })
 
+    // Offer successful multi-step Live talk tasks as playbook candidates using the existing `memory_store` guidance.
+    const stopLiveTalkOffers = onOptionalEvent(this.ctx, 'live-talk/task-completed', (raw: unknown) => {
+      void this.offerPlaybookCandidate(raw).catch((error: unknown) => {
+        this.ctx.logger.warn('memory-store: failed to offer Live talk playbook candidate: %s', String(error))
+      })
+    })
+
     // Digests outlive a Session's disposal: an idle Session released from memory and resumed later must read the same
     // prompt prefix, or its prompt cache is lost. The cache is bounded instead (MAX_CACHED_DIGESTS).
     this.ctx.effect(() => () => {
+      stopLiveTalkOffers()
       this.sessionDigests.clear()
+      this.offeredPlaybooks.clear()
       this.close()
     }, 'memory-store: close sqlite and clear session digests')
+  }
+
+  /**
+   * Offer a completed multi-step Live talk task as a playbook candidate on its live Agent, skipping tasks that
+   * already match a stored playbook or were already offered in that Session. Stages the note via `agent.inject()`
+   * so it does not open an extra turn or mutate the system prompt.
+   * @param raw - `live-talk/task-completed` event payload.
+   * @returns the staged candidate offer, or `undefined` when ignored or deduplicated.
+   */
+  async offerPlaybookCandidate(raw: unknown): Promise<PlaybookCandidateOffer | undefined> {
+    const offer = formatPlaybookCandidateOffer(raw)
+    if (offer === undefined) return undefined
+    const normalizedUtterance = normalizeCandidateKey(offer.utterance)
+    const offerKey = `${offer.sessionId}\0${normalizedUtterance}`
+    if (this.offeredPlaybooks.has(offerKey)) return undefined
+
+    const existing = await this.listPlaybooks({ query: offer.utterance, limit: 10 })
+    const alreadyStored = existing.some(playbook =>
+      normalizeCandidateKey(playbook.trigger) === normalizedUtterance
+      || normalizeCandidateKey(playbook.name) === normalizedUtterance,
+    )
+    if (alreadyStored) return undefined
+
+    this.offeredPlaybooks.add(offerKey)
+    if (this.offeredPlaybooks.size > MAX_CACHED_DIGESTS) {
+      const oldest = this.offeredPlaybooks.values().next().value
+      if (oldest !== undefined) this.offeredPlaybooks.delete(oldest)
+    }
+
+    const agents: unknown = this.ctx.get('agents')
+    if (isInjectableAgentRegistry(agents)) {
+      const agent = agents.get(offer.sessionId)
+      if (agent !== undefined && typeof agent.inject === 'function') {
+        agent.inject(Object.freeze({
+          id: randomUUID(),
+          role: 'user',
+          content: Object.freeze([Object.freeze({ type: 'text', text: offer.message })]),
+          source: Object.freeze({ kind: 'memory-playbook-offer' }),
+        }))
+      }
+    }
+    return offer
   }
 
   /**

@@ -24,6 +24,7 @@ export interface VoiceLiveTalkView {
   readonly active: boolean
   readonly phase: 'idle' | 'listening' | 'thinking' | 'working' | 'speaking'
   readonly sessionId?: string | undefined
+  readonly error?: string | undefined
 }
 
 /** Host calls injected without exposing a Cordis Context to React. */
@@ -127,7 +128,10 @@ function LiveTalkControl({ sessionId, usable, locked, useLiveTalk, toggleLiveTal
     : live.phase === 'thinking' ? t('live.phase.thinking')
       : live.phase === 'working' ? t('live.phase.working')
         : live.phase === 'speaking' ? t('live.phase.speaking') : t('live.button')
-  return <Tooltip label={t(activeHere ? 'live.stop' : 'live.start')} disabled={!usable && !activeHere} side="top" portal>
+  const tooltipText = live.error !== undefined && live.error.length > 0
+    ? live.error
+    : t(activeHere ? 'live.stop' : 'live.start')
+  return <Tooltip label={tooltipText} disabled={!usable && !activeHere && live.error === undefined} side="top" portal>
     <span className={css.triggerAnchor}>
       <Button
         type="button"
@@ -144,6 +148,9 @@ function LiveTalkControl({ sessionId, usable, locked, useLiveTalk, toggleLiveTal
         {activeHere && <StateDot state="ongoing" />}
         <span>{activeHere ? phaseLabel : t('live.button')}</span>
       </Button>
+      {live.error !== undefined && live.error.length > 0 && (
+        <span className={css.feedbackText} role="alert">{live.error}</span>
+      )}
     </span>
   </Tooltip>
 }

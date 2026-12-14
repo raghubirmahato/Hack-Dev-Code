@@ -259,7 +259,7 @@ export class Reader {
   private async receive(run: Run, frames: AsyncIterable<AudioFrame>, sampleRate: number): Promise<boolean> {
     for await (const frame of frames) {
       if (run !== this.current) return false
-      run.player.enqueue(samples(frame.pcm), sampleRate)
+      run.player.enqueue(samples(frame.pcm), frame.sampleRate ?? sampleRate)
       this.audible(run)
     }
     return true

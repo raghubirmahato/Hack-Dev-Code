@@ -147,6 +147,16 @@ export function ReadAloudSettings(props: ReadAloudSettingsProps) {
             <option value="">{t('settings.voiceAutomatic')}</option>
             {hindiVoices.map(voice => <option key={voice} value={voice}>{voice}</option>)}
           </select>
+          <ReadControl
+            phase={phase}
+            idleLabel={t('settings.sample')}
+            busyLabel={t('settings.sampleStop')}
+            disabled={state !== 'ready'}
+            onToggle={() => {
+              const voice = synthesis.voiceByLanguage?.hi ?? hindiVoices[0]
+              if (voice !== undefined) toggleSample({ voice, language: 'hi', sampleRate: 22_050 })
+            }}
+          />
         </div>
       )}
       {synthesis !== undefined && configureLanguageVoices !== undefined && nepaliVoices.length > 0 && (
@@ -157,6 +167,16 @@ export function ReadAloudSettings(props: ReadAloudSettingsProps) {
             <option value="">{t('settings.voiceAutomatic')}</option>
             {nepaliVoices.map(voice => <option key={voice} value={voice}>{voice}</option>)}
           </select>
+          <ReadControl
+            phase={phase}
+            idleLabel={t('settings.sample')}
+            busyLabel={t('settings.sampleStop')}
+            disabled={state !== 'ready'}
+            onToggle={() => {
+              const voice = synthesis.voiceByLanguage?.ne ?? nepaliVoices[0]
+              if (voice !== undefined) toggleSample({ voice, language: 'ne', sampleRate: 22_050 })
+            }}
+          />
         </div>
       )}
       <p className={css.billing}>

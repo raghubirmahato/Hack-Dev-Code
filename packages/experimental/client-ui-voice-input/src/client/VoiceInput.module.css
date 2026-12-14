@@ -61,7 +61,7 @@
 .vocabularyChip { display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; border-radius: 999px; border: 0.5px solid var(--dsw-alias-border-l1); font-size: 12px; }
 .vocabularyChip button { border: 0; background: transparent; color: inherit; cursor: pointer; padding: 0 2px; font-size: 12px; }
 .correctionOffer { display: inline-flex; align-items: center; gap: 6px; padding: 2px 8px; border-radius: 999px; border: 0.5px solid var(--dsw-alias-border-l1); font-size: 12px; color: var(--dsw-alias-label-secondary); }
-.liveButton { height: 28px; padding: 0 8px; flex: none; font-size: 12px; }
+.liveButton { height: 28px; padding: 0 8px; margin-left: 4px; flex: none; font-size: 12px; }
 .liveRow { display: flex; align-items: center; gap: 8px; flex: 1; min-width: 0; }
 @media (max-width: 480px) {
   .deviceRow, .preferences label, .sourceChoice label { grid-template-columns: minmax(0, 1fr); gap: 6px; }

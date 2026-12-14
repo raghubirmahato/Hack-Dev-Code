@@ -13,11 +13,13 @@ import AgentLoop from '@hackdevcode/dsh-agent-loop'
 import { brandString } from '@hackdevcode/dsh-brand'
 import LlmRuntime, {
   createAssistantMessage,
+  createToolResultMessage,
   createUserMessage,
   LlmAdapter,
   type GenerateOptions,
   type LlmResolvedModelInfo,
   type StreamChunk,
+  type ToolCallId,
 } from '@hackdevcode/dsh-llm'
 import ReadAloudController from '@hackdevcode/dsh-read-aloud'
 import SessionStore, { Session, type SessionId } from '@hackdevcode/dsh-session'
@@ -349,5 +351,112 @@ describe('V5 end-to-end scripted agent with two utterances (second mid-turn) and
     off()
     await controller.stop()
     expect(liveTalkSvc.hasActiveSession(sid)).toBe(false)
+  })
+
+  it('emits live-talk/task-completed automatically after a successful multi-step Live talk turn', async () => {
+    const ctx = new Context()
+    roots.push(ctx)
+    ctx.provide('typert' as never, { register: () => () => {} } as never)
+    await ctx.plugin(SessionStore)
+    await ctx.plugin(SessionProjectionRegistry)
+    const liveTalkSvc = new LiveTalkService(ctx)
+
+    const completed: Array<{ sessionId: string; utterance: string; toolNames?: readonly string[] }> = []
+    const failed: Array<{ sessionId: string; utterance: string; reason?: string; toolNames?: readonly string[]; detail?: string }> = []
+    ctx.on('live-talk/task-completed', (outcome) => {
+      completed.push({
+        sessionId: outcome.sessionId,
+        utterance: outcome.utterance,
+        ...outcome.toolNames === undefined ? {} : { toolNames: outcome.toolNames },
+      })
+    })
+    ctx.on('live-talk/turn-failed', (outcome) => {
+      failed.push({
+        sessionId: outcome.sessionId,
+        utterance: outcome.utterance,
+        ...outcome.reason === undefined ? {} : { reason: outcome.reason },
+        ...outcome.toolNames === undefined ? {} : { toolNames: outcome.toolNames },
+        ...outcome.detail === undefined ? {} : { detail: outcome.detail },
+      })
+    })
+
+    const session = ctx.sessions.create()
+    liveTalkSvc.setActive({ sessionId: session.id, active: true })
+
+    // Turn 1: two successful tool calls -> emits playbook candidate event.
+    const c1 = brandString<ToolCallId>('c-1')
+    const c2 = brandString<ToolCallId>('c-2')
+    const c3 = brandString<ToolCallId>('c-3')
+    session.append('user/message', createUserMessage({
+      content: [{ type: 'text', text: 'Open YouTube and play a song by Arijit Singh' }],
+      source: { kind: 'user' },
+    }), { surfaceOp: 'append' })
+    session.append('tool/call', { turn: 1, step: 1, callId: c1, name: 'chrome_navigate', arguments: '{}' })
+    session.append('tool/result', {
+      turn: 1,
+      step: 1,
+      message: createToolResultMessage({ callId: c1, isError: false, content: [{ type: 'text', text: 'navigated' }] }),
+    }, { surfaceOp: 'append' })
+    session.append('tool/call', { turn: 1, step: 2, callId: c2, name: 'desktop_click', arguments: '{}' })
+    session.append('tool/result', {
+      turn: 1,
+      step: 2,
+      message: createToolResultMessage({ callId: c2, isError: false, content: [{ type: 'text', text: 'clicked play' }] }),
+    }, { surfaceOp: 'append' })
+    session.append('turn/end', { turn: 1, reason: { kind: 'completed' } })
+
+    // Turn 2: tool errored -> must NOT emit task-completed.
+    session.append('user/message', createUserMessage({
+      content: [{ type: 'text', text: 'Open broken app' }],
+      source: { kind: 'user' },
+    }), { surfaceOp: 'append' })
+    session.append('tool/call', { turn: 2, step: 1, callId: c3, name: 'desktop_click', arguments: '{}' })
+    session.append('tool/result', {
+      turn: 2,
+      step: 1,
+      message: createToolResultMessage({ callId: c3, isError: true, content: [{ type: 'text', text: 'not found' }] }),
+    }, { surfaceOp: 'append' })
+    session.append('turn/end', { turn: 2, reason: { kind: 'completed' } })
+
+    expect(completed).toEqual([{
+      sessionId: session.id,
+      utterance: 'Open YouTube and play a song by Arijit Singh',
+      toolNames: ['chrome_navigate', 'desktop_click'],
+    }])
+    expect(failed).toEqual([{
+      sessionId: session.id,
+      utterance: 'Open broken app',
+      reason: 'tool-error',
+      toolNames: ['desktop_click'],
+      detail: 'not found',
+    }])
+  })
+
+  it('recovers phase from transcribe and sendMessage failures without getting stuck', async () => {
+    const sid = brandString<SessionId>('live-recover')
+    let shouldFailTranscribe = true
+    const controller = new LiveTalkController({
+      sessionId: sid,
+      setHostActive: async () => {},
+      startCapture: async () => async () => {},
+      transcribe: async () => {
+        if (shouldFailTranscribe) throw new Error('ASR timeout')
+        return { text: 'Open Notepad', language: 'en' }
+      },
+      sendMessage: async () => { throw new Error('Prompt rejected') },
+      isTurnRunning: () => false,
+      async* speak() { /* unused */ },
+      createPlayer: () => makePlayer(),
+    })
+
+    await controller.start()
+    await controller.enqueueUtterance(new Uint8Array(32))
+    expect(controller.state.getSnapshot()).toMatchObject({ active: true, phase: 'listening', error: 'ASR timeout' })
+
+    shouldFailTranscribe = false
+    await controller.enqueueUtterance(new Uint8Array(32))
+    expect(controller.state.getSnapshot()).toMatchObject({ active: true, phase: 'listening', error: 'Prompt rejected' })
+
+    await controller.stop()
   })
 })

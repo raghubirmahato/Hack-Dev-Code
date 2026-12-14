@@ -83,10 +83,10 @@ export function PreparationCard({ provider, connected, prepare, cancelPreparatio
       <p>{t('setup.local')}</p>
       <dl>
         <div><dt>{t('setup.disk')}</dt><dd>{t('setup.diskValue', {
-          gb: String(provider.setupEstimate.recommendedDiskBytes / 1_000_000_000),
+          gb: String(Number((provider.setupEstimate.recommendedDiskBytes / 1_000_000_000).toFixed(1))),
         })}</dd></div>
         <div><dt>{t('setup.memory')}</dt><dd>{t('setup.memoryValue', {
-          gb: String(provider.setupEstimate.expectedMemoryBytes / 1_000_000_000),
+          gb: String(Number((provider.setupEstimate.expectedMemoryBytes / 1_000_000_000).toFixed(1))),
         })}</dd></div>
         <div><dt>{t('setup.time')}</dt><dd>{t('setup.timeValue', {
           min: String(provider.setupEstimate.minimumMinutes), max: String(provider.setupEstimate.maximumMinutes),
@@ -224,7 +224,7 @@ export function VoicePreparation({ useSpeechReadiness, useAccountSignIn, signIn,
           {vocabulary.map(term => <li key={term} className={css.vocabularyChip}>
             <span>{term}</span>
             <button type="button" aria-label={props.t('vocabularyRemove', { term })} disabled={!readiness.connected || saving}
-              onClick={() => { removeVocabularyTerm(term) }}>x</button>
+              onClick={() => { removeVocabularyTerm(term) }}>{'\u00d7'}</button>
           </li>)}
         </ul>}
         <p className={css.metric}>{props.t('vocabularyHelp')}</p>

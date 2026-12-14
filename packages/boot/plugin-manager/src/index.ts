@@ -25,7 +25,7 @@ import {
   getDshRuntimeVersion, ResolutionRestartRequired,
   assertBundlePlatform, UnsupportedBundlePlatformError,
 } from '@hackdevcode/dsh-app-boot'
-import { OPTIONAL_BUNDLES, OFFICIAL_ON_DEMAND_CATALOG, PROTECTED_PLUGINS } from '@hackdevcode/dsh-official-bundles'
+import { EXTENSION_BUNDLES, MORE_BUNDLES, OPTIONAL_BUNDLES, OFFICIAL_ON_DEMAND_CATALOG, PROTECTED_PLUGINS } from '@hackdevcode/dsh-official-bundles'
 import type {} from '@hackdevcode/dsh-hmr'
 import type { ProfileContext, ProfileManifest } from '@hackdevcode/dsh-app-boot'
 import { bundleManifest, readProfileRegistry, registryArguments, runProfilePnpm, saveManifest, viewProfilePackage } from './operations.ts'
@@ -548,6 +548,7 @@ export class PluginManager extends TypertRemoteService {
       const shipped = Object.hasOwn(installation.dependencies ?? {}, name)
       const offered = catalog.get(name)
       const official = optional || offered !== undefined
+        || (shipped && (EXTENSION_BUNDLES.includes(name) || MORE_BUNDLES.includes(name)))
       let target: Pick<BundleInfo, 'installTarget'> = {}
       let targetError: ManagementError | undefined
       if (offered !== undefined) {

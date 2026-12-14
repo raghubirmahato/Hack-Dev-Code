@@ -121,6 +121,7 @@
     "@hackdevcode/dsh-client-ui-session": "workspace:*",
     "@hackdevcode/dsh-client-ui-session-status": "workspace:*",
     "@hackdevcode/dsh-client-ui-settings": "workspace:*",
+    "@hackdevcode/dsh-client-ui-settings-learning": "workspace:*",
     "@hackdevcode/dsh-client-ui-sidebar": "workspace:*",
     "@hackdevcode/dsh-client-ui-sidebar-right": "workspace:*",
     "@hackdevcode/dsh-client-ui-slots": "workspace:*",

@@ -145,9 +145,11 @@ async function bench(access: 'fake' | 'static' = 'fake') {
     unpinSession,
     insertSessionBefore: vi.fn(async () => ({})),
   } as never)
+  const deleteSessionRpc = vi.fn(async (_sessionId: SessionId) => ({ ok: true as const, value: { deletedSessionIds: [_sessionId] } }))
   ctx.provide('sessions', {
     list: { getSnapshot: () => sessionSnapshot, subscribe },
     create: vi.fn(async () => 'created' as never),
+    delete: deleteSessionRpc,
     retain,
     using,
     search,
@@ -1078,4 +1080,20 @@ it('captures Workspace menu requests, rechecks mutable access, and withdraws reg
   await pending.ready
   await fiber.dispose()
   expect(pending.source.getSnapshot()).toEqual([])
+})
+
+it('clears the main selection when deleting the currently open session', async () => {
+  const b = await bench()
+  const openId = sid('active-one')
+  b.setSessions(sessionState([summary(openId, 1)]))
+  b.setWorkspaces(workspaceState([workspace('alpha', [openId])]))
+  declare(b.slots, 'sidebar.workspaces', 'shell.overlay')
+  await b.ctx.plugin({ inject: [...inject], apply }, syncedConfig({ recentViewLimit: 0 })).await()
+  await vi.waitFor(() => { expect(b.retain).toHaveBeenCalled() })
+  b.ctx.uiWorkspace.openSession(openId)
+  expect(b.scope(openId) !== undefined).toBe(true)
+  b.selectPanel.mockClear()
+  await b.ctx.uiWorkspace.deleteSession(openId)
+  expect(b.scope(openId)).toBeUndefined()
+  expect(b.selectPanel).toHaveBeenCalledExactlyOnceWith(null)
 })

@@ -221,6 +221,7 @@
     "commander": "^15.0.0",
     "open": "^11.0.2",
     "@hackdevcode/dsh-client-remote-connection": "workspace:*",
+    "@hackdevcode/dsh-client-ui-settings-learning": "workspace:*",
     "@hackdevcode/dsh-action-cards": "workspace:*",
     "@hackdevcode/dsh-client-ui-action-cards": "workspace:*",
     "@hackdevcode/dsh-creation-recommendations": "workspace:*",

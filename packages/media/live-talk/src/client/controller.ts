@@ -301,8 +301,26 @@ export class LiveTalkController {
   private async processUtterance(wav: Uint8Array): Promise<void> {
     const signal = this.sessionAbort?.signal
     if (signal === undefined || signal.aborted || !this.state.getSnapshot().active) return
-    this.state.set({ ...this.state.getSnapshot(), phase: 'thinking' })
-    const transcript = await this.ports.transcribe(wav, signal)
+    const prev = this.state.getSnapshot()
+    this.state.set({
+      active: true,
+      phase: 'thinking',
+      ...prev.lastLanguage === undefined ? {} : { lastLanguage: prev.lastLanguage },
+      ...prev.lastTranscript === undefined ? {} : { lastTranscript: prev.lastTranscript },
+    })
+    let transcript: { readonly text: string; readonly language?: string }
+    try {
+      transcript = await this.ports.transcribe(wav, signal)
+    } catch (error) {
+      if (isAborted(signal) || !this.state.getSnapshot().active) return
+      const message = error instanceof Error ? error.message : String(error)
+      this.state.set({
+        ...this.state.getSnapshot(),
+        phase: this.ports.isTurnRunning() ? 'working' : 'listening',
+        error: message,
+      })
+      return
+    }
     if (isAborted(signal) || !this.state.getSnapshot().active) return
     const text = transcript.text.trim()
     if (text.length === 0) {
@@ -342,7 +360,17 @@ export class LiveTalkController {
       lastTranscript: text,
       ...this.lastSpokenLanguage === undefined ? {} : { lastLanguage: this.lastSpokenLanguage },
     })
-    await this.ports.sendMessage(text, mode)
+    try {
+      await this.ports.sendMessage(text, mode)
+    } catch (error) {
+      if (isAborted(signal) || !this.state.getSnapshot().active) return
+      const message = error instanceof Error ? error.message : String(error)
+      this.state.set({
+        ...this.state.getSnapshot(),
+        phase: this.ports.isTurnRunning() ? 'working' : 'listening',
+        error: message,
+      })
+    }
   }
 
   private stopSpeaking(): void {
