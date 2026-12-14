@@ -1,10 +1,10 @@
-# Antigravity work order: port DeepSeek Harness 0.3.0-rc.1, and 100+ plugins
+# Antigravity work order: port DeepSeek Harness 0.3.0-rc.2, and 100+ plugins
 
 **Start only after the reviewer says the voice work order ([antigravity-voice-tasks.md](antigravity-voice-tasks.md)) is committed.** Read [AGENTS.md](../AGENTS.md), [packages/AGENTS.md](../packages/AGENTS.md) and above all [fork-delta.md](fork-delta.md), which lists every fork change a port must keep and the port checklist. The reviewer verifies, fixes, tests (Windows and Kali), commits and builds after you.
 
 ## Where things stand
 
-- Upstream is `https://github.com/deepseek-ai/deepseek-harness`, fetched locally as the remote `deepseek`. Its `master` is at `bb6cdc3826` (12 December 2026, the 0.3.0-rc.1 release merge).
+- Upstream is `https://github.com/deepseek-ai/deepseek-harness`, fetched locally as the remote `deepseek`. Its `master` is at `5cbf6b8d61` (14 December 2026, the 0.3.0-rc.2 release merge).
 - Our last port was upstream `841f76d3c5` (28 November 2026, 0.2.3-alpha.3), imported rebranded as `48af862b02` (`refs/upstream/master-2026-11-28`) and merged in `ccc76f4945`. `refs/upstream/master` is stale: it still points at the 13 November port `fb9d45f157`.
 - Since `841f76d3c5`, upstream has 1,188 non-merge commits, about 6,000 changed files (289,000 lines added). A plain `git merge` is refused: our history was rebranded, so the histories are unrelated. Every port goes through the rebrand first ([fork-delta.md](fork-delta.md#changes-that-touch-every-file)).
 - Upstream's breaking changes are documented in `docs/upgrade-guide/v0.2.3-alpha.4/*` and `docs/upgrade-guide/v0.3.0-alpha.1/*` on `deepseek/master` (read them with `git show deepseek/master:<path>`). The ones that touch fork code:
@@ -34,15 +34,15 @@ Write `scripts/upstream-rebrand.ts` that turns an upstream tree into Hack Dev Co
 - Test: run it on a scratch export of `841f76d3c5` and compare with `48af862b02`. List every remaining difference in the status line, and fix the script until the differences are only ones the last port made by hand.
 - The script must be deterministic, offline and idempotent.
 
-### U2. Port upstream 0.3.0-rc.1
+### U2. Port upstream 0.3.0-rc.2
 
 Follow the port checklist in [fork-delta.md](fork-delta.md#port-checklist) step by step.
 
-1. Export `deepseek/master` (`bb6cdc3826`) into a scratch folder, run U1 on it, and import the result as a commit stored under `refs/upstream/master-2026-12-12`. Move `refs/upstream/master` to it.
+1. Export `deepseek/master` (`5cbf6b8d61`) into a scratch folder, run U1 on it, and import the result as a commit stored under `refs/upstream/master-2026-12-14`. Move `refs/upstream/master` to it.
 2. In the `port/upstream-0.3.0` worktree, merge it into `main` (`git merge --allow-unrelated-histories` is wrong; instead merge with the previous rebranded upstream `48af862b02` as the base, for example with `git merge-tree --merge-base 48af862b02` or by replaying `48af862b02..<new import>` onto `main`). Resolve every conflict with the fork-delta table: keep every fork change it lists, take upstream's change everywhere else.
 3. Adapt fork code to each breaking upstream change above. Upstream's own upgrade notes say what replaces what. Pay special attention to: `packages/hackdev/*` (missions, swarm, roundtable, worktrees), team tools, external resumable subagents, `session-controller` idle release and undo, the SQLite session store switch, LLM key pools and failover, computer use (our Windows, Linux, GNOME and Wayland work in `computer-use-cua-driver-native` must survive intact), the voice packages, memory, guard, remote approvals and the daemon.
 4. Search for non-English text (checklist step 4) and translate any new upstream UI strings against the English dictionaries.
-5. Set our packages to 0.3.0-rc.1, then run `pnpm install --offline` (online only if offline cannot resolve), `pnpm run gen-tsconfig-paths`, `gen-tool-catalog`, `gen-config-catalog` and `gen-cordis-catalog`.
+5. Set our packages to 0.3.0-rc.2, then run `pnpm install --offline` (online only if offline cannot resolve), `pnpm run gen-tsconfig-paths`, `gen-tool-catalog`, `gen-config-catalog` and `gen-cordis-catalog`.
 6. All checks: both type checks, lint, every `verify-*` script listed in the voice work order, and `npx vitest run` over every package the merge touched. Judge failures against [test-baseline.md](test-baseline.md).
 7. Write a port report in `docs/upstream-port-0.3.0.md`: what upstream brought, each conflict and how it was resolved, every fork change that needed adapting, and anything left for the reviewer.
 
