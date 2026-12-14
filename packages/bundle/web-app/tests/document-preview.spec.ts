@@ -10,8 +10,10 @@ import { loadOverlayPatches } from '@hackdevcode/dsh-app-boot'
 import WorkspaceFiles, { type WorkspaceFileScope } from '@hackdevcode/dsh-api-workspace-files'
 import OfficeKit from '@hackdevcode/dsh-office-kit'
 import * as DocumentPreview from '@hackdevcode/dsh-client-ui-sidebar-documentpreview'
-import SessionStore, { type SessionId } from '@hackdevcode/dsh-session'
+import { type SessionId } from '@hackdevcode/dsh-session'
+import SessionStore from '@hackdevcode/dsh-session-store'
 import SessionProjectionRegistry from '@hackdevcode/dsh-session-projection'
+import { MemorySessionDataService, createLiveSession } from '@hackdevcode/dsh-agent-loop-testkit'
 import SandboxPolicyService from '@hackdevcode/dsh-sandbox-policy'
 import LocalFileSystem from '@hackdevcode/dsh-fs-local'
 import { FsError } from '@hackdevcode/dsh-fs'
@@ -51,7 +53,8 @@ it('loads the shipped Office rows with separately patched settings and authorize
   ], (message) => { throw new Error(message) }).data
   expect(configured.find(row => row.id === 'ui-sidebar-documentpreview')!.config).toEqual(clientConfig)
   await writeFile(configPath, JSON.stringify([
-    { name: '@hackdevcode/dsh-session' },
+    { name: '@hackdevcode/dsh-agent-loop-testkit' },
+    { name: '@hackdevcode/dsh-session-store' },
     { name: '@hackdevcode/dsh-session-projection' },
     { name: '@hackdevcode/dsh-sandbox-policy', config: { workspaceRoot: directory } },
     { name: '@hackdevcode/dsh-fs-local', config: { cwd: directory } },
@@ -76,7 +79,8 @@ it('loads the shipped Office rows with separately patched settings and authorize
   ctx.loader.builtins.include = Include
   // Loader's native imports must share the test's source-plane Service classes.
   const modules = new Map<string, unknown>([
-    ['@hackdevcode/dsh-session', SessionStore],
+    ['@hackdevcode/dsh-agent-loop-testkit', MemorySessionDataService],
+    ['@hackdevcode/dsh-session-store', SessionStore],
     ['@hackdevcode/dsh-session-projection', SessionProjectionRegistry],
     ['@hackdevcode/dsh-sandbox-policy', SandboxPolicyService],
     ['@hackdevcode/dsh-fs-local', LocalFileSystem],
@@ -101,7 +105,7 @@ it('loads the shipped Office rows with separately patched settings and authorize
   expect(preview.office.get()).toEqual({ maxCachedEntries: 3, maxCachedBytes: 8192, maxPending: 8, maxReaders: 32 })
 
   const id = brandString<SessionId>('office-loader')
-  const session = ctx.sessions.create(id, { meta: { cwd: directory } })
+  const session = await createLiveSession(ctx, { id, meta: { cwd: directory } })
   const lookup = ctx.typert.lookups.get('workspaceFileScope')!
   const scope = await lookup.resolve(id) as WorkspaceFileScope | undefined
   if (scope === undefined) throw new Error('Expected the Session workspace scope')

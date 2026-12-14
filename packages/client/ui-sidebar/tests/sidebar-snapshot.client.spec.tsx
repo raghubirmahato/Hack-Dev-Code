@@ -16,12 +16,9 @@ import { LocaleRuntime } from '@hackdevcode/dsh-client-locale/client'
 import { en as commonEn } from '@hackdevcode/dsh-client-locale/src/locales/en.ts'
 
 import { apply, inject } from '@hackdevcode/dsh-client-ui-sidebar/client'
-// English is the only product language; every other locale resolves to it.
-const commonZh = commonEn
 
-// The service reads its initial locale from the browser; these specs assert
-// the shipped Chinese copy, so they state the browser they assume.
-usePinnedBrowserLanguages('zh-CN')
+// The service reads its initial locale from the browser.
+usePinnedBrowserLanguages('en-US')
 
 beforeEach(() => {
   vi.stubEnv('DSH_CLIENT_COMMIT_HASH', 'abc1234')
@@ -46,7 +43,7 @@ async function bench(options: { locale?: 'en' } = {}) {
   runtime.ctx.provide('layout', { toggleSidebar: vi.fn() })
   runtime.ctx.provide('uiWorkspace', { startSession: vi.fn() } as never)
   const locale = new LocaleRuntime(runtime.ctx)
-  locale.register('common', { zh: commonZh, en: commonEn })
+  locale.register('common', { en: commonEn })
   if (options.locale === 'en') locale.setLocale('en')
   runtime.ctx.provide('locale', locale)
   runtime.slots.installLocale(locale)

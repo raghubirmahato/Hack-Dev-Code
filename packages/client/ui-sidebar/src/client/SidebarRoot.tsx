@@ -18,7 +18,7 @@
  * scrollbar indirection away while it is elsewhere, so a list the user is not
  * pointing at carries no bar.
  */
-import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { PointerEvent as ReactPointerEvent } from 'react'
 import clsx from 'clsx'
 import {
@@ -110,7 +110,7 @@ type PanelMoreMenuProps =
 /** The panel list's More launcher: a panel-row button whose menu rows come from `sidebar.panellist.actions`. */
 function PanelMoreMenu({ wide, label, entries, onOpen, onPinnedChange, trackEntryClick, renderSlot }: PanelMoreMenuProps) {
   const [open, setOpen] = useState(false)
-  const onDismiss = (): void => { setOpen(false) }
+  const onDismiss = useCallback((): void => { setOpen(false) }, [])
   return (
     <Menu open={open} onClose={onDismiss} portal autoFocus className={css.moreAnchor} listClassName={css.moreMenu}
       anchor={(
@@ -228,6 +228,12 @@ export function SidebarRoot({
       && event.clientY >= rect.top && event.clientY < rect.bottom)
   }
 
+  const openPanel = useCallback((id: string): void => {
+    const entry = officialEntry(id)
+    if (entry !== undefined) trackEntryClick({ menu_name: entry, position: 'sidebar_more' })
+    const panel = panels.find(candidate => candidate.id === id)
+    if (panel !== undefined) selectPanel(panel.id)
+  }, [panels, selectPanel, trackEntryClick])
   const darwinDesktop = isDarwinDesktop()
   // Rail resting state is the brand mark; hovering swaps in the panel icon
   // (the expand affordance, figma sidebar-hover flow). Expanded it is a plain
@@ -372,12 +378,7 @@ export function SidebarRoot({
                   label={t('panels.more')}
                   entries={panels.filter(({ id }) => id !== FIXED_PANEL_ID)
                     .map(({ id, label }) => ({ id, label, pinned: !unpinned.includes(id), active: id === activePanelId }))}
-                  onOpen={(id) => {
-                    const entry = officialEntry(id)
-                    if (entry !== undefined) trackEntryClick({ menu_name: entry, position: 'sidebar_more' })
-                    const panel = panels.find(candidate => candidate.id === id)
-                    if (panel !== undefined) selectPanel(panel.id)
-                  }}
+                  onOpen={openPanel}
                   onPinnedChange={setPinned}
                   trackEntryClick={trackEntryClick}
                   renderSlot={renderSlot}

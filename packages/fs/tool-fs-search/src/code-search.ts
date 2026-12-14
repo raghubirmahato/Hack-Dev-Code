@@ -268,7 +268,7 @@ export function applyCodeSearchTool(ctx: Context, caps: CodeSearchCaps): void {
     const argv = ['--null', '--line-number', '--no-heading', '--color=never', '--no-messages', '--max-count=400', '--max-columns=400',
       ...globArgs(), ...DEFINITION_PATTERNS.flatMap(pattern => ['-e', pattern]), '--', path ?? '.']
     const run = await runRipgrep(ctx, exec, 'code_search', argv, caps.rawOutputMaxBytes, caps.graceMs, caps.stderrMaxBytes)
-    const symbols = run.noMatches ? [] : parseDefinitionLines(run.stdout)
+    const symbols = run.exitCode === 1 ? [] : parseDefinitionLines(run.stdout)
     return { at: Date.now(), symbols, files: new Set(symbols.map(symbol => symbol.path)).size, workdir: run.workdir }
   }
 
@@ -318,7 +318,7 @@ export function applyCodeSearchTool(ctx: Context, caps: CodeSearchCaps): void {
       const hitArgv = ['--null', '--no-heading', '--no-line-number', '--color=never', '--no-messages', '--ignore-case', '--fixed-strings',
         '--only-matching', '--max-count=40', ...globArgs(), ...terms.flatMap(term => ['-e', term]), '--', args.path ?? '.']
       const hits = await runRipgrep(ctx, exec, 'code_search', hitArgv, caps.rawOutputMaxBytes, caps.graceMs, caps.stderrMaxBytes)
-      const fileHits = hits.noMatches ? new Map<string, number>() : parseTermHits(hits.stdout, terms)
+      const fileHits = hits.exitCode === 1 ? new Map<string, number>() : parseTermHits(hits.stdout, terms)
       const results = rankSymbols(index.symbols, query, fileHits, limit)
       return { text: renderCodeSearch(results, index.symbols.length, index.files), count: results.length }
     },

@@ -1,7 +1,7 @@
 {
   "name": "@hackdevcode/dsh-session-reference",
   "description": "Cross-session snapshot references and durable untrusted model context (ctx.sessionReferenceResolver)",
-  "version": "0.2.3-alpha.3",
+  "version": "0.3.0-rc.2",
   "publishConfig": {
     "access": "public"
   },
@@ -17,6 +17,10 @@
     ".": {
       "types": "./lib/types/index.d.ts",
       "default": "./lib/index.js"
+    },
+    "./grammar": {
+      "types": "./lib/types/grammar.d.ts",
+      "default": "./lib/types/grammar.js"
     },
     "./types": {
       "types": "./lib/types/types.d.ts",
@@ -51,6 +55,7 @@
   "license": "MIT",
   "dependencies": {
     "@hackdevcode/dsh-brand": "workspace:*",
+    "@hackdevcode/dsh-util-crypto": "workspace:*",
     "@hackdevcode/dsh-util-text-search": "workspace:*",
     "@hackdevcode/dsh-util-values": "workspace:*",
     "@hackdevcode/schemastery": "workspace:~",
@@ -64,7 +69,6 @@
     "@hackdevcode/dsh-output-retention": "workspace:*",
     "@hackdevcode/dsh-session": "workspace:*",
     "@hackdevcode/dsh-session-projection": "workspace:*",
-    "@hackdevcode/dsh-session-projection-cache": "workspace:*",
     "@hackdevcode/dsh-session-query": "workspace:*",
     "@hackdevcode/dsh-session-title": "workspace:*",
     "@hackdevcode/dsh-spill": "workspace:*",
@@ -74,9 +78,6 @@
   },
   "peerDependenciesMeta": {
     "@hackdevcode/dsh-spill": {
-      "optional": true
-    },
-    "@hackdevcode/dsh-session-projection-cache": {
       "optional": true
     }
   },
@@ -90,8 +91,10 @@
     "@hackdevcode/dsh-llm": "workspace:*",
     "@hackdevcode/dsh-output-retention": "workspace:*",
     "@hackdevcode/dsh-session": "workspace:*",
+    "@hackdevcode/dsh-session-store": "workspace:*",
+    "@hackdevcode/dsh-session-data-persisted": "workspace:*",
+    "@hackdevcode/dsh-session-persistence-jsonl": "workspace:*",
     "@hackdevcode/dsh-session-projection": "workspace:*",
-    "@hackdevcode/dsh-session-projection-cache": "workspace:*",
     "@hackdevcode/dsh-session-query": "workspace:*",
     "@hackdevcode/dsh-session-query-sqlite": "workspace:*",
     "@hackdevcode/dsh-session-title": "workspace:*",
@@ -104,6 +107,7 @@
     "@hackdevcode/dsh-tool-testkit": "workspace:*",
     "@hackdevcode/dsh-tools": "workspace:*",
     "@hackdevcode/dsh-typert-protocol": "workspace:*",
-    "@hackdevcode/dsh-working-directory": "workspace:*"
+    "@hackdevcode/dsh-working-directory": "workspace:*",
+    "@hackdevcode/dsh-agent-loop-testkit": "workspace:*"
   }
 }

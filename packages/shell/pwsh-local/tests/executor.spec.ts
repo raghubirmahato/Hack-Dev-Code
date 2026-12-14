@@ -237,6 +237,7 @@ describe('spawn construction (pure, every platform)', () => {
     await run(ctx.shell, ctx.shell.resolve({ command: 'Write-Output \u3053\u3093\u306b\u3061\u306f' }))
     expect(subprocess.specs).toHaveLength(1)
     const { argv } = subprocess.specs[0]!
+    expect(argv[0]).toBe(ctx.shell.program?.executable)
     expect(argv.slice(0, 5)).toEqual([expect.any(String), '-NoLogo', '-NoProfile', '-NonInteractive', '-Command'])
     expect(argv[5]).toBe(`${ENCODING_PREAMBLE}Write-Output \u3053\u3093\u306b\u3061\u306f`)
     expect(ENCODING_PREAMBLE).toContain('[Console]::OutputEncoding')

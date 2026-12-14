@@ -9,7 +9,7 @@ export type AgentLoopSettingsLocaleKey =
   | 'save' | 'saving' | 'saveFailed' | 'invalidNumber'
 
 /** English copy. */
-export const en: Record<AgentLoopSettingsLocaleKey, string> = {
+export const en = {
   title: 'Agent loop',
   description: 'Control how the Agent dispatches tool calls.',
   maxParallel: 'Parallel tool calls',

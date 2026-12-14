@@ -14,10 +14,13 @@ import { Context } from '@hackdevcode/cordis'
 import Loader from '@hackdevcode/cordis-plugin-loader'
 import Include from '@hackdevcode/cordis-plugin-include'
 import { createAssistantMessage, createUserMessage } from '@hackdevcode/dsh-llm'
-import SessionStore, { type SessionId } from '@hackdevcode/dsh-session'
+import { type SessionId } from '@hackdevcode/dsh-session'
+import SessionStore from '@hackdevcode/dsh-session-store'
+import PersistedSessionDataService from '@hackdevcode/dsh-session-data-persisted'
 import SessionProjectionRegistry from '@hackdevcode/dsh-session-projection'
 import * as SessionTurnOutlinePlugin from '@hackdevcode/dsh-session-turn-outline'
 import { brandString } from '@hackdevcode/dsh-brand'
+import { createLiveSession } from '@hackdevcode/dsh-agent-loop-testkit'
 
 let root: string | undefined
 let context: Context | undefined
@@ -39,7 +42,8 @@ async function loadYaml(lines: readonly string[]): Promise<Context> {
   await context.plugin(Loader)
   context.loader.builtins.include = Include
   const modules = new Map<string, unknown>([
-    ['@hackdevcode/dsh-session', SessionStore],
+    ['@hackdevcode/dsh-session-store', SessionStore],
+    ['@hackdevcode/dsh-session-data-persisted', PersistedSessionDataService],
     ['@hackdevcode/dsh-session-projection', SessionProjectionRegistry],
     ['@hackdevcode/dsh-session-turn-outline', SessionTurnOutlinePlugin],
   ])
@@ -61,7 +65,8 @@ async function loadYaml(lines: readonly string[]): Promise<Context> {
 describe('real Loader composition', () => {
   it('loads the shipped session-turn-outline YAML shape and serves the outline', async () => {
     const loaded = await loadYaml([
-      "- name: '@hackdevcode/dsh-session'",
+      "- name: '@hackdevcode/dsh-session-store'",
+      "- name: '@hackdevcode/dsh-session-data-persisted'",
       "- name: '@hackdevcode/dsh-session-projection'",
       "- name: '@hackdevcode/dsh-session-turn-outline'",
     ])
@@ -71,7 +76,7 @@ describe('real Loader composition', () => {
       .map(entry => entry.options.name)
     expect(unloaded).toEqual([])
 
-    const session = loaded.sessions.create(brandString<SessionId>('composed'))
+    const session = await createLiveSession(loaded, { id: brandString<SessionId>('composed') })
     const boundary = session.append('turn/start', { turn: 1 }).seq
     session.append('user/message', createUserMessage({
       content: [{ type: 'text', text: 'composed prompt' }],
@@ -87,7 +92,7 @@ describe('real Loader composition', () => {
       }),
     }, { surfaceOp: 'append' })
     session.append('turn/end', { turn: 1, reason: { kind: 'completed' } })
-    expect(loaded.sessionProjections.snapshot(session).values.turnOutline)
+    expect(loaded.sessionProjections.getProjections(session).values.turnOutline)
       .toEqual([{ turn: 1, seq: boundary, prompt: 'composed prompt', response: 'composed answer' }])
   })
 

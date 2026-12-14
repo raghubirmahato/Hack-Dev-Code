@@ -3,7 +3,7 @@ description: "Operate Chromium through Chrome DevTools MCP with separate browser
 kind: "package-reference"
 ---
 
-# @hackdevcode/dsh-browser-use-chrome-devtools-mcp
+# @hackdevcode/dsh-experimental-browser-use-chrome-devtools-mcp
 
 ## Summary
 
@@ -27,7 +27,7 @@ Mount both entries before creating or resuming a Session, in a profile compositi
 
 ```yaml
 - name: '@hackdevcode/dsh-browser-use'
-- name: '@hackdevcode/dsh-browser-use-chrome-devtools-mcp'
+- name: '@hackdevcode/dsh-experimental-browser-use-chrome-devtools-mcp'
   config:
     mode: launch
     headless: true
@@ -43,7 +43,7 @@ Use `mode: attach` and set `endpoint` to an HTTP(S) debugging URL or WS(S) brows
 | `endpoint` | required for attach | Existing browser debugging endpoint |
 | `toolCallTimeoutMs` | MCP client default | Per-call timeout in milliseconds |
 
-The [configuration catalog](../../../docs/config-catalog.md#hackdevcodedsh-browser-use-chrome-devtools-mcp) lists accepted fields. The profile or preset selects the browser mode.
+The [configuration catalog](../../../docs/config-catalog.md#hackdevcodedsh-experimental-browser-use-chrome-devtools-mcp) lists accepted fields. The profile or preset selects the browser mode.
 
 When configuring the system prompt's `toolOrder` for the whole process, leave browser tools under `<unlisted-tools>`. Explicitly listing browser tool names can make prompt assembly fail for Sessions without a browser connection.
 
@@ -67,7 +67,7 @@ Browser state survives turns while its live Session remains attached. The MCP se
 ## Further Exploration
 
 - [Browser use](../../../docs/subsystems/browser-use.md) — provider selection and Session ownership.
-- [Browser-use service](../browser-use/README.md) — exclusive provider registration.
+- [Browser-use service](../../browser-use/browser-use/README.md) — exclusive provider registration.
 - [Chrome DevTools MCP](https://github.com/ChromeDevTools/chrome-devtools-mcp) — upstream installation and browser behavior.
 
 -----
@@ -100,9 +100,8 @@ The integration retains the pinned server's browser and tool restrictions.
 - Attachment exclusivity is local to this provider instance. Other processes and browser users can still modify the same pages.
 - The shared resource-server inventory can show inherited server names; it does not grant access to another Session's browser.
 - Cancellation does not undo navigation, clicks, or other actions already delivered to the browser.
-- Tool schemas follow the pinned upstream Chrome DevTools MCP release.
+- Tool schemas follow the pinned experimental dependency and carry no DSH stability promise.
 - Usage statistics are disabled. Other features, including performance tools, retain their upstream behavior.
-- `connect` mode reaches the running Chrome through a loopback relay ([`src/relay.ts`](src/relay.ts)) that opens one Chrome connection on first use and keeps it while the provider is loaded. Chrome 144 and later ask the person to allow each new remote-debugging connection, so Chrome asks once per run instead of once per Session or subagent. Multiple Sessions share that relay concurrently, each isolated in its own lazily created browser context; when a Session leaves, the relay detaches only that Session's targets and disposes only its browser contexts, and turns automatic attachment off only after the last Session leaves. If Chrome quits or the person revokes the connection, the next Session connects, and Chrome asks, again.
 
 <a id="dev-note"></a>
 ### Dev Note

@@ -9,6 +9,7 @@ Hack Dev Code is a fork of the MIT-licensed DeepSeek Harness monorepo. This page
 | `refs/upstream/base` | The fork point (dsh-v0.2.2-alpha.2), rebranded. |
 | `refs/upstream/master` | The upstream master most recently ported, rebranded. |
 | `refs/upstream/master-2026-11-28` | The upstream master 841f76d3c5 (0.2.3-alpha.3), ported in `ccc76f4945`. |
+| `refs/upstream/master-2026-12-14` | The upstream master 5cbf6b8d61 (0.3.0-rc.2), rebranded by `scripts/upstream-rebrand.ts` as `20eaf20841`, ported on branch `port/upstream-0.3.0`. |
 
 To list the fork's own commits: `git log --oneline --no-merges main --not refs/upstream/master`.
 
@@ -26,7 +27,8 @@ These are the reason a plain `git merge` of upstream does not work; every port g
   - Every non-English locale, dictionary and document was removed (`LOCALE_IDS = ['en']`).
   - Upstream tests that expect Chinese UI text are rewritten against the English dictionaries.
   - Test samples that need wide characters use `\uXXXX` escapes.
-- **Versions.** Our packages are shipped at the upstream release version; for example, `4a452df133` set them to 0.2.3-alpha.3.
+- **Versions.** Our packages are shipped at the upstream release version; for example, `port/upstream-0.3.0` aligns all 498 workspace packages to `0.3.0-rc.2`.
+- **Repeatable rebrand.** `scripts/upstream-rebrand.ts` automates the name mapping and non-English removal deterministically and idempotently.
 
 ## Fork-only packages
 
@@ -102,6 +104,8 @@ Keep these on every port. Each group lists the commits to read when a port confl
 | Frontier method | New `dsh-frontier-method` row in the base bundle: a fixed prompt section for unprecedented tasks; the standard and headless personas no longer end on "if something truly cannot be done". | `ec00c4bd89` |
 | Key rotation | `splitApiKeys` also splits on whitespace and line breaks. | `ec00c4bd89` |
 | Learning loop | `dsh-memory-store` and `dsh-feedback-miner` are on by default in the base bundle; memory adds a fixed learning-guidance section, retires failing playbooks from the digest, keeps digests across idle release, and stages playbook candidate offers after successful multi-step Live talk tasks (`live-talk/task-completed`); the feedback miner ingests Live talk failures (`live-talk/turn-failed`) and adds a fixed known-pitfalls section; `@hackdevcode/dsh-client-ui-settings-learning` adds the Settings **Learning** page listing open known pitfalls and stored playbooks with resolve, dismiss, and delete actions. See [rsi-autonomy-plan.md](rsi-autonomy-plan.md). | this change |
+| Upstream 0.3.0 defaults & telemetry | Mounted `session-store`/`session-data-persisted`, `working-directory-context`, `latest-reminder` (chat preset), `ui-react`, `cua-animations`, `device-hub`/`ui-device-info`, and `exec-host` (`@hackdevcode/dsh-client-ui-exec-host` in `PROFILE_TEMPLATES.web.bundles`); restored `cua-driver` and `chrome` in `packages/bundle/web-app/cua.patch.yml` with `app-cast` and `cua-windows` disabled by default; reconciled `session-auto-resume` to delegate active `autoResume: 'on-boot'` goals to `goal-round-driver/boot-resume`; created opt-in `@hackdevcode/dsh-im-bundle` (Telegram store + Lark, zero QQ); set `session-log-deepseek` `enabled: false` in `base/cordis.patch.yml` and kept `boot/remote-config` unmounted for zero default DeepSeek/telemetry contact. See [upstream-port-0.3.0.md](upstream-port-0.3.0.md). | `port/upstream-0.3.0` |
+| Curated plugin catalogs & market index | Expanded `packages/mcp/mcp-directory` to 140 verified MCP servers (`DIRECTORY`), 121 live-verified OAuth PKCE+DCR connectors (`CONNECTORS`), and 128 commit-pinned MIT/Apache-2.0 skills (`SKILLS`); added a 148-entry format-1 curated index (`packages/boot/plugin-market/curated-index.json`, `builtin://hackdev-curated/index.json`) wired by default in `plugin-market-bundle`; added `scripts/verify-plugin-catalogs.ts` (offline + `--network`) and live counts + indexed search in `client-ui-customize`. | `port/upstream-0.3.0` |
 | Tests | Longer timeouts for git-heavy and process-spawning tests on slower Linux machines, and fixes for Windows-only failures. | `296e076211`, `ef9f038859`, `032b16524f` |
 
 Not ported from upstream on purpose: Chinese-service integrations, such as China-only account and search adapters.

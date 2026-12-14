@@ -1,7 +1,7 @@
 {
   "name": "@hackdevcode/dsh-api-workspace-files",
-  "description": "Workspace file service and Client resource provider: bounded reads, directory listing, and live metadata over the workspaceFiles Remote namespace",
-  "version": "0.2.3-alpha.3",
+  "description": "Workspace file service and Client resource provider: bounded reads, directory listing, and live metadata over the workspaceFiles Remote namespace, plus verified native desktop opening over desktopFiles",
+  "version": "0.3.0-rc.2",
   "publishConfig": {
     "access": "public"
   },
@@ -60,7 +60,8 @@
     "@hackdevcode/dsh-util-ripgrep": "workspace:*"
   },
   "peerDependencies": {
-    "@hackdevcode/cordis": "workspace:~"
+    "@hackdevcode/cordis": "workspace:~",
+    "@hackdevcode/dsh-native-command": "workspace:*"
   },
   "devDependencies": {
     "@hackdevcode/dsh-brand": "workspace:*",
@@ -71,15 +72,19 @@
     "@hackdevcode/dsh-client-resources": "workspace:*",
     "@hackdevcode/dsh-client-ui-slots": "workspace:*",
     "@hackdevcode/dsh-fs": "workspace:*",
+    "@hackdevcode/dsh-fs-local": "workspace:*",
+    "@hackdevcode/dsh-native-command": "workspace:*",
     "@hackdevcode/dsh-remote-mock": "workspace:*",
     "@hackdevcode/dsh-sandbox-policy": "workspace:*",
     "@hackdevcode/dsh-session": "workspace:*",
+    "@hackdevcode/dsh-session-store": "workspace:*",
     "@hackdevcode/dsh-session-persistence": "workspace:*",
-    "@hackdevcode/dsh-session-projection-cache": "workspace:*",
+    "@hackdevcode/dsh-session-projection": "workspace:*",
     "@hackdevcode/dsh-subprocess": "workspace:*",
     "@hackdevcode/dsh-subprocess-local": "workspace:*",
     "@hackdevcode/dsh-util-workspace-path": "workspace:*",
-    "@hackdevcode/dsh-working-directory": "workspace:*"
+    "@hackdevcode/dsh-working-directory": "workspace:*",
+    "@hackdevcode/dsh-agent-loop-testkit": "workspace:*"
   },
   "files": [
     "locale/*.json",

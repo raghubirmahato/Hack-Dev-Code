@@ -7,12 +7,13 @@ import { promisify } from 'node:util'
 import { Context } from '@hackdevcode/cordis'
 import AgentRegistry from '@hackdevcode/dsh-agent'
 import type { Agent } from '@hackdevcode/dsh-agent'
-import { unsupportedInbox, unsupportedModel } from '@hackdevcode/dsh-agent-loop-testkit'
+import { createLiveSession, createUnpublishedSession, MemorySessionDataService, unsupportedInbox, unsupportedModel, registerTestAgent } from '@hackdevcode/dsh-agent-loop-testkit'
 import { brandString } from '@hackdevcode/dsh-brand'
 import type { FileSystem } from '@hackdevcode/dsh-fs'
 import LocalFileSystem from '@hackdevcode/dsh-fs-local'
 import SandboxPolicyService from '@hackdevcode/dsh-sandbox-policy'
-import SessionStore, { Session, type SessionId, SESSION_FORMAT_VERSION } from '@hackdevcode/dsh-session'
+import { type SessionId, SESSION_FORMAT_VERSION } from '@hackdevcode/dsh-session'
+import SessionStore from '@hackdevcode/dsh-session-store'
 import SessionProjectionRegistry from '@hackdevcode/dsh-session-projection'
 import SystemPrompt from '@hackdevcode/dsh-system-prompt'
 import WorkingDirectoryService from '@hackdevcode/dsh-working-directory'
@@ -86,6 +87,7 @@ export async function compose(base: string, additionalWritableRoots: string[] = 
   const ctx = new Context()
   cleanups.push(() => ctx.fiber.dispose())
   await ctx.plugin(SessionStore)
+  await ctx.plugin(MemorySessionDataService)
   await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(AgentRegistry)
   await ctx.plugin(SystemPrompt)
@@ -100,27 +102,29 @@ export async function compose(base: string, additionalWritableRoots: string[] = 
  * The Session lives in the Session store, as every product Session does, unless `detached` asks for one that
  * publishes no `session/event`.
  */
-export function agentIn(
+export async function agentIn(
   ctx: Context, cwd: string, name: string, detached = false,
-): { agent: Agent; register: () => ReturnType<Context['agents']['register']> } {
+): Promise<{ agent: Agent; register: () => ReturnType<typeof registerTestAgent> }> {
   const scope = ctx.plugin(() => {})
   const id = brandString<SessionId>(name)
   const session = detached
-    ? Session.create(id, [], { version: SESSION_FORMAT_VERSION, id, createdAt: 0, isSeeded: false, cwd })
-    : ctx.sessions.create(id, { meta: { cwd } })
+    ? await createUnpublishedSession(ctx, {
+      id, seed: [], header: { version: SESSION_FORMAT_VERSION, id, createdAt: 0, isSeeded: false, cwd },
+    })
+    : await createLiveSession(ctx, { id: id, meta: { cwd } })
   const agent: Agent = {
     id, session, options: {}, status: 'idle', ctx: scope.ctx, model: unsupportedModel(), inbox: unsupportedInbox(),
     send() {}, followup() {}, steer() {}, inject() {}, cancel() {},
     whenIdle: async () => {}, runMaintenance: task => task(new AbortController().signal),
   }
-  return { agent, register: () => ctx.agents.register(agent) }
+  return { agent, register: () => registerTestAgent(ctx, agent) }
 }
 
 /** Announce an Agent in `cwd` and wait for its creation listeners. */
 export async function announced(
   ctx: Context, cwd: string, name: string, detached = false,
 ): Promise<{ agent: Agent; dispose: () => Promise<void> }> {
-  const { agent, register } = agentIn(ctx, cwd, name, detached)
+  const { agent, register } = await agentIn(ctx, cwd, name, detached)
   const registration = register()
   await registration
   return { agent, dispose: async () => { await registration() } }

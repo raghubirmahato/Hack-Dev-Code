@@ -18,8 +18,9 @@ import {
 } from './scaffold.ts'
 import { PLUGIN_TOGGLE_SETTLE_MS, ZH_BROWSER_LOCALE, openSettings, saveFailureShot } from './support.ts'
 
+const cuaSupported = process.platform === 'darwin' || process.platform === 'win32'
 const SNAPSHOT_DIR = fileURLToPath(new URL('./expected/plugin-config', import.meta.url))
-const OFFICIAL_EXPECTED = join(SNAPSHOT_DIR, 'official.expected.md')
+const OFFICIAL_EXPECTED = join(SNAPSHOT_DIR, cuaSupported ? 'official-with-cua.expected.md' : 'official.expected.md')
 const ROW_EXPECTED = join(SNAPSHOT_DIR, 'row.expected.md')
 const BUNDLE_EXPECTED = join(SNAPSHOT_DIR, 'bundle.expected.md')
 const FIXTURE_PLUGINS = fileURLToPath(new URL('./fixtures/plugins', import.meta.url))
@@ -531,7 +532,9 @@ describe('web e2e: plugin configuration pages', () => {
 
   it.skipIf(MODE === 'record')('keeps the fixture inventory closed', async () => {
     expect(tripwire.warnings).toEqual([])
-    await assertFixtureInventory(SNAPSHOT_DIR, ['bundle.expected.md', 'official.expected.md', 'row.expected.md', 'subagent.expected.md', 'web-search.expected.md'])
+    await assertFixtureInventory(SNAPSHOT_DIR, [
+      'bundle.expected.md', 'official.expected.md', 'official-with-cua.expected.md', 'row.expected.md', 'subagent.expected.md', 'web-search.expected.md',
+    ])
   })
 })
 

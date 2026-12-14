@@ -1,7 +1,7 @@
 {
   "name": "@hackdevcode/dsh-api-remotes",
   "description": "Remote BFF assembly for application-selected Host capabilities",
-  "version": "0.2.3-alpha.3",
+  "version": "0.3.0-rc.2",
   "publishConfig": {
     "access": "public"
   },
@@ -64,6 +64,7 @@
   },
   "devDependencies": {
     "@hackdevcode/dsh-agent": "workspace:*",
+    "@hackdevcode/dsh-agent-loop-testkit": "workspace:*",
     "@hackdevcode/dsh-agent-preset-registry": "workspace:*",
     "@hackdevcode/dsh-api-gateway": "workspace:*",
     "@hackdevcode/dsh-api-job-controller": "workspace:*",
@@ -88,6 +89,7 @@
     "@hackdevcode/dsh-schedule": "workspace:*",
     "@hackdevcode/dsh-scope": "workspace:*",
     "@hackdevcode/dsh-session": "workspace:*",
+    "@hackdevcode/dsh-session-store": "workspace:*",
     "@hackdevcode/dsh-session-reference": "workspace:*",
     "@hackdevcode/dsh-settings": "workspace:*",
     "@hackdevcode/dsh-subagent": "workspace:*",

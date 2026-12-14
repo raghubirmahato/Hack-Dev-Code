@@ -5,8 +5,9 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { Context } from '@hackdevcode/cordis'
 import { brandString } from '@hackdevcode/dsh-brand'
 import type { ToolCallId } from '@hackdevcode/dsh-llm'
-import SessionStore from '@hackdevcode/dsh-session'
-import type { Session } from '@hackdevcode/dsh-session'
+import type { Session, SessionId } from '@hackdevcode/dsh-session'
+import SessionStore from '@hackdevcode/dsh-session-store'
+import { createLiveSession, MemorySessionDataService } from '@hackdevcode/dsh-agent-loop-testkit'
 import SessionProjectionRegistry from '@hackdevcode/dsh-session-projection'
 import SystemPrompt from '@hackdevcode/dsh-system-prompt'
 import ToolRuntime from '@hackdevcode/dsh-tools'
@@ -37,11 +38,18 @@ async function createRuntimeHost(dbPath: string, extraConfig: Config = {}): Prom
   const ctx = new Context()
   await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SessionStore)
+  await ctx.plugin(MemorySessionDataService)
   await ctx.plugin(SystemPrompt)
   await ctx.plugin(ToolRuntime)
   await ctx.plugin(NativeToolRegistryPlugin)
   await ctx.plugin(MemoryStoreService, { dbPath, ...extraConfig })
   return ctx
+}
+
+let memoryTestSessionSeq = 0
+function nextTestSession(ctx: Context): Promise<Session> {
+  memoryTestSessionSeq += 1
+  return createLiveSession(ctx, { id: brandString<SessionId>(`memory-test-${memoryTestSessionSeq}`) })
 }
 
 function stubAgent(session: Session): Agent {
@@ -83,8 +91,8 @@ describe('MemoryStoreService', () => {
     const dbPath = await makeTempDbPath()
     const ctx = await createRuntimeHost(dbPath)
     try {
-      const sessionA = ctx.sessions.create()
-      const sessionB = ctx.sessions.create()
+      const sessionA = await nextTestSession(ctx)
+      const sessionB = await nextTestSession(ctx)
       const agentA = stubAgent(sessionA)
       const agentB = stubAgent(sessionB)
 
@@ -153,9 +161,9 @@ describe('MemoryStoreService', () => {
     const dbPath = await makeTempDbPath()
     const ctx = await createRuntimeHost(dbPath)
     try {
-      const sessionA = ctx.sessions.create()
-      const sessionB = ctx.sessions.create()
-      const sessionC = ctx.sessions.create()
+      const sessionA = await nextTestSession(ctx)
+      const sessionB = await nextTestSession(ctx)
+      const sessionC = await nextTestSession(ctx)
 
       await ctx.memoryStore.storeEpisode({
         content: 'Repository uses pnpm workspaces and Node 24.',
@@ -509,7 +517,7 @@ describe('MemoryStoreService', () => {
     const ctx = await createRuntimeHost(dbPath, { digestMaxChars: 240 })
     try {
       await ctx.memoryStore.storeEpisode({ content: 'Initial stable fact for cache test', importance: 0.9 })
-      const session = ctx.sessions.create()
+      const session = await nextTestSession(ctx)
       const agent = stubAgent(session)
 
       // Concurrent initial digest calls return the exact same string.
@@ -570,7 +578,7 @@ describe('MemoryStoreService', () => {
     const host1 = await createRuntimeHost(dbPath, { vectors: true, vectorWeight: 0.6 })
     try {
       host1.memoryStore.setEmbedder(embedder)
-      const sessionA = host1.sessions.create()
+      const sessionA = await nextTestSession(host1)
       const agentA = stubAgent(sessionA)
 
       const storeEp = await executeToolCall(
@@ -609,8 +617,8 @@ describe('MemoryStoreService', () => {
     const host2 = await createRuntimeHost(dbPath, { vectors: true, vectorWeight: 0.6 })
     try {
       host2.memoryStore.setEmbedder(embedder)
-      const sessionB = host2.sessions.create()
-      const sessionC = host2.sessions.create()
+      const sessionB = await nextTestSession(host2)
+      const sessionC = await nextTestSession(host2)
       const agentB = stubAgent(sessionB)
 
       // Session B recalls via memory_recall (FTS5 + vector blend) across Host restart.
@@ -733,7 +741,7 @@ describe('memory-store learning loop', () => {
     const dbPath = await makeTempDbPath()
     const ctx = await createRuntimeHost(dbPath)
     try {
-      const empty = await ctx.systemPrompt.assemble({ session: ctx.sessions.create() })
+      const empty = await ctx.systemPrompt.assemble({ session: await nextTestSession(ctx) })
       const guidance = empty.sections.find(section => section.name === MEMORY_GUIDANCE_SECTION)
       expect(guidance?.text).toContain('# Learning from experience')
       expect(guidance?.text).toContain('memory_recall')
@@ -746,7 +754,7 @@ describe('memory-store learning loop', () => {
       await ctx.memoryStore.recordPlaybookOutcome('flaky-retry', false)
       await ctx.memoryStore.recordPlaybookOutcome('flaky-retry', false)
 
-      const session = ctx.sessions.create()
+      const session = await nextTestSession(ctx)
       const digest = await ctx.memoryStore.getSessionDigest(session.id)
       expect(digest).toContain('pnpm-lock-conflict')
       // Failed twice more than it worked: retired from the digest, still recallable.

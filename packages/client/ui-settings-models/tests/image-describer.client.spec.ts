@@ -33,7 +33,7 @@ const catalog = {
 
 /** The plugin context down to the catalog call. */
 function context(modelCatalog: () => Promise<unknown> = () => Promise.resolve(catalog)): ClientContext {
-  return { remote: { session: { modelCatalog: vi.fn(modelCatalog) } } } as never
+  return { remote: { models: { catalog: vi.fn(modelCatalog) } } } as never
 }
 
 const settle = () => new Promise(resolve => setTimeout(resolve, 0))

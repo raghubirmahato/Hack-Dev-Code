@@ -14,8 +14,6 @@ import type { AttachmentId, ImageAttachmentRef } from '@hackdevcode/dsh-attachme
 import { brandString } from '@hackdevcode/dsh-brand'
 import type { ToolTreeProps } from '../src/client/contract/slots.ts'
 import { SourceCodeRow, sourceCodeToolview } from '../src/client/tool/toolviews/source-code-row.tsx'
-// English is the only product language; every other locale resolves to it.
-const zh = en
 
 afterEach(cleanup)
 
@@ -58,7 +56,7 @@ describe('SourceCodeRow', () => {
     const runtime = await SlotTestRuntime.create()
     onTestFinished(() => runtime.dispose())
     const locale = new LocaleRuntime(runtime.ctx)
-    locale.register('conversation', { en, zh })
+    locale.register('conversation', { en })
     runtime.ctx.provide('locale', locale)
     runtime.slots.installLocale(locale)
     const fiber = await runtime.mount(sourceCodeToolview)

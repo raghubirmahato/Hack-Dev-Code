@@ -1,6 +1,6 @@
 {
   "name": "@hackdevcode/node-addon-system",
-  "version": "0.1.2",
+  "version": "0.3.0-rc.2",
   "type": "module",
   "description": "Prebuilt system primitives: a Linux Landlock launcher and asynchronous POSIX flock through stable Node-API",
   "repository": {
@@ -27,7 +27,7 @@
     "src/flock.c"
   ],
   "scripts": {
-    "build:js": "tsc -b",
+    "build:js": "tsc-compat -b",
     "prepack": "node ../../scripts/verify-entry-lib.mjs"
   },
   "engines": {

@@ -1,7 +1,7 @@
 {
   "name": "@hackdevcode/dsh-sdk-jsonrpc-server",
   "description": "Stdio JSON-RPC server plugin for out-of-process Hack Dev Code SDK clients",
-  "version": "0.2.3-alpha.3",
+  "version": "0.3.0-rc.2",
   "publishConfig": {
     "access": "public"
   },
@@ -55,10 +55,14 @@
     "@hackdevcode/dsh-util-time": "workspace:*",
     "@hackdevcode/dsh-working-directory": "workspace:*",
     "@hackdevcode/dsh-deepseek-auth": "workspace:*",
-    "@hackdevcode/dsh-mcp-manager": "workspace:*"
+    "@hackdevcode/dsh-mcp-manager": "workspace:*",
+    "@hackdevcode/dsh-agent-preset-registry": "workspace:*"
   },
   "peerDependenciesMeta": {
     "@hackdevcode/dsh-mcp-manager": {
+      "optional": true
+    },
+    "@hackdevcode/dsh-agent-preset-registry": {
       "optional": true
     }
   },
@@ -85,6 +89,8 @@
     "@hackdevcode/dsh-scope": "workspace:*",
     "@hackdevcode/dsh-sdk-protocol": "workspace:*",
     "@hackdevcode/dsh-session": "workspace:*",
+    "@hackdevcode/dsh-session-store": "workspace:*",
+    "@hackdevcode/dsh-session-data-persisted": "workspace:*",
     "@hackdevcode/dsh-session-persistence-jsonl": "workspace:*",
     "@hackdevcode/dsh-session-projection": "workspace:*",
     "@hackdevcode/dsh-shell": "workspace:*",
@@ -97,6 +103,7 @@
     "@hackdevcode/dsh-util-time": "workspace:*",
     "@hackdevcode/dsh-working-directory": "workspace:*",
     "@hackdevcode/dsh-deepseek-auth": "workspace:*",
-    "@hackdevcode/dsh-mcp-manager": "workspace:*"
+    "@hackdevcode/dsh-mcp-manager": "workspace:*",
+    "@hackdevcode/dsh-agent-preset-registry": "workspace:*"
   }
 }

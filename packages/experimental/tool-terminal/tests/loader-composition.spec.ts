@@ -1,7 +1,7 @@
 import { executeToolFixture } from '@hackdevcode/dsh-tool-testkit'
 import * as NativeToolRegistry from '@hackdevcode/dsh-tool-registry-native'
 import { mkdtemp, rm, writeFile } from 'node:fs/promises'
-import { unsupportedModel, provideWorkingDirectoryFixture, unsupportedInbox } from '@hackdevcode/dsh-agent-loop-testkit'
+import { createDetachedSession, unsupportedModel, provideWorkingDirectoryFixture, unsupportedInbox, registerTestAgent } from '@hackdevcode/dsh-agent-loop-testkit'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -11,7 +11,7 @@ import Loader from '@hackdevcode/cordis-plugin-loader'
 import Include from '@hackdevcode/cordis-plugin-include'
 import { brandString } from '@hackdevcode/dsh-brand'
 import type { ToolCallId } from '@hackdevcode/dsh-llm'
-import { Session, type SessionId } from '@hackdevcode/dsh-session'
+import { type SessionId } from '@hackdevcode/dsh-session'
 import AgentRegistry from '@hackdevcode/dsh-agent'
 import type { Agent } from '@hackdevcode/dsh-agent'
 import SystemPrompt from '@hackdevcode/dsh-system-prompt'
@@ -20,6 +20,7 @@ import TerminalSessionService from '@hackdevcode/dsh-terminal'
 import SandboxProvider from '@hackdevcode/dsh-sandbox'
 import type { ConfinedArgv, SandboxPolicy } from '@hackdevcode/dsh-sandbox'
 import SandboxPolicyService from '@hackdevcode/dsh-sandbox-policy'
+import PersistedSessionDataService from '@hackdevcode/dsh-session-data-persisted'
 import SessionProjectionRegistry from '@hackdevcode/dsh-session-projection'
 import LocalSubprocessRuntime from '@hackdevcode/dsh-subprocess-local'
 import * as TerminalLocal from '@hackdevcode/dsh-terminal-bash'
@@ -44,7 +45,7 @@ class PassthroughSandbox extends SandboxProvider {
 async function agent(ctx: Context): Promise<Agent> {
   const scope = ctx.plugin(() => {})
   const id = brandString<SessionId>('pty-loader-agent')
-  const session = Session.create(id)
+  const session = await createDetachedSession(ctx, { id })
   const value: Agent = {
     id, options: {}, session, model: unsupportedModel(),
     inbox: unsupportedInbox(),
@@ -55,7 +56,7 @@ async function agent(ctx: Context): Promise<Agent> {
     runMaintenance: job => job(new AbortController().signal),
     whenIdle: () => Promise.resolve(),
   }
-  await ctx.agents.register(value)
+  await registerTestAgent(ctx, value)
   return value
 }
 
@@ -76,6 +77,7 @@ suite('terminal real Loader composition through cordis.yml', () => {
       "- name: '@hackdevcode/dsh-tool-registry-native'",
       "- name: '@hackdevcode/dsh-terminal'",
       "- name: '@hackdevcode/dsh-test-sandbox'",
+      "- name: '@hackdevcode/dsh-session-data-persisted'",
       "- name: '@hackdevcode/dsh-session-projection'",
       "- name: '@hackdevcode/dsh-sandbox-policy'",
       '  config:',
@@ -107,6 +109,7 @@ suite('terminal real Loader composition through cordis.yml', () => {
       ['@hackdevcode/dsh-tool-registry-native', NativeToolRegistry],
       ['@hackdevcode/dsh-terminal', TerminalSessionService],
       ['@hackdevcode/dsh-test-sandbox', PassthroughSandbox],
+      ['@hackdevcode/dsh-session-data-persisted', PersistedSessionDataService],
       ['@hackdevcode/dsh-session-projection', SessionProjectionRegistry],
       ['@hackdevcode/dsh-sandbox-policy', SandboxPolicyService],
       ['@hackdevcode/dsh-subprocess-local', LocalSubprocessRuntime],

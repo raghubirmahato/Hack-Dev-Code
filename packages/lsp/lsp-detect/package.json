@@ -1,7 +1,7 @@
 {
   "name": "@hackdevcode/dsh-lsp-detect",
   "description": "Auto-detects installed local language servers (TypeScript, Python, Go, Rust, C/C++) and returns dsh-lsp-stdio server configurations",
-  "version": "0.2.3-alpha.3",
+  "version": "0.3.0-rc.2",
   "publishConfig": {
     "access": "public"
   },

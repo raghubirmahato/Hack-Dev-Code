@@ -30,10 +30,6 @@ The browser owns playback and pacing. One `AudioContext` per reading plays frame
 
 A failed segment ends the reading after the audio already received has played. The Client shows the failure class in a toast. After a failure that may pass, the next click on the same reply continues at the failed segment, so audio that was already heard is not synthesized again. A range that is no longer a segment of the message, or a voice the provider no longer offers, as after a configuration change, is refused as `readAloud/stale-plan`.
 
-## Design rationale
-
-The [segment pacing decision](../../.agents/notes/implemented/feature/2026-11-23-read-aloud-segment-pacing.md) explains why pacing is by segment, why the browser drives it, and why the Host converts Markdown itself.
-
 <!-- BEGIN GENERATED cordis-surface (gen-cordis-catalog.ts) — do not edit between markers -->
 
 <a id="cordis-surface"></a>
@@ -58,14 +54,15 @@ Read-aloud calls never activate, read from, or submit to an Agent, and append no
 @Remote({ mode: 'stream' }) async *follow(signal: AbortSignal): AsyncIterable<ReadAloudStatus>
 
 /**
- * Save the voice that readings started afterwards use.
- * @param selection - one of the voices `follow()` reports.
+ * Save the voice or per-language voice overrides that readings started afterwards use.
+ * @param selection - default voice and/or per-language overrides.
  */
 @Remote async configure(selection: VoiceSelection): Promise<void>
 
 /**
- * Locate one finalized assistant message and cut its readable text into segments.
- * @param target - Session and message to read.
+ * Locate one finalized assistant message and cut its readable text into segments, picking the voice
+ * automatically by script/language (Devanagari -> Piper Hindi/Nepali, Latin -> Kokoro English) with overrides.
+ * @param target - Session, message, and optional language hint.
  * @param signal - Client cancellation.
  * @returns the message's log position, its segments, the voice, and the pacing and audio facts; no text leaves the Host.
  */
@@ -84,9 +81,17 @@ Read-aloud calls never activate, read from, or submit to an Agent, and append no
  * Speak the Host's sample sentence in one voice, so a listener can choose between voices.
  * @param request - voice to hear and the language of the sentence.
  * @param signal - Client cancellation; it ends the provider request.
- * @returns frames of whole PCM samples in playback order, at `SynthesisFacts.sampleRate`.
+ * @returns frames of whole PCM samples in playback order, at the provider's sample rate.
  */
 @Remote({ mode: 'stream' }) async *sample(request: SampleRequest, signal: AbortSignal): AsyncIterable<AudioFrame>
+
+/**
+ * Synthesize a short spoken reply directly for Live talk using script/language-aware voice routing.
+ * @param request - reply text, optional language hint, and optional summarization flag.
+ * @param signal - Client cancellation (e.g. barge-in stops synthesis immediately).
+ * @returns PCM audio frames annotated with their provider's `sampleRate`.
+ */
+@Remote({ mode: 'stream' }) async *speakText(request: SpeakTextRequest, signal: AbortSignal): AsyncIterable<AudioFrame>
 ```
 
 Source: [`packages/experimental/read-aloud/src/index.ts`](../../packages/experimental/read-aloud/src/index.ts)
@@ -106,15 +111,20 @@ Registry shared by all synthesis consumers in one Host composition.
 register(provider: SynthesisProvider): () => Promise<void>
 
 /**
+ * Read per-language voice overrides persisted in settings.
+ * @returns normalized map of lowercased language code to voice id.
+ */
+voiceOverrides(): Readonly<Record<string, string>>
+
+/**
  * Read provider availability, the configured selection, and the voice preference together.
  * @returns one detached complete observation.
  */
 snapshot(): SynthesisSnapshot
 
 /**
- * Persist the voice preference into this plugin's profile entry. The configured provider must be registered and
- * offer the voice.
- * @param patch - voice that later syntheses use when they name none.
+ * Persist the voice preference and/or per-language voice overrides into this plugin's profile entry.
+ * @param patch - default voice and/or per-language overrides.
  * @returns after the profile write and the live update it applies.
  */
 async configure(patch: SynthesisSelectionPatch): Promise<void>

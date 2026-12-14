@@ -5,6 +5,7 @@
  * `exec.signal` aborts, mirroring how a real capability forwards the signal and
  * reaches quiescence.
  */
+import PersistedSessionDataService from '@hackdevcode/dsh-session-data-persisted'
 import SessionProjectionRegistry from '@hackdevcode/dsh-session-projection'
 import { executeToolFixture } from '@hackdevcode/dsh-tool-testkit'
 
@@ -27,6 +28,7 @@ const testToolSignal = new AbortController().signal
 /** Mount the registry, a native root (the plugin's, or the given one), and the timeout-policy enforcer. */
 async function setup(root?: NativeToolRegistry, config: Partial<timeoutPolicy.Config> = {}) {
   const ctx = new Context()
+  await ctx.plugin(PersistedSessionDataService)
   await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt)
   await ctx.plugin(ToolRuntime)
@@ -312,6 +314,7 @@ describe('timeout-policy contract', () => {
 describe('timeout-policy disposal (HMR safety)', () => {
   it('removes its tools/execute listener when the plugin fiber disposes', async () => {
     const ctx = new Context()
+    await ctx.plugin(PersistedSessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
     await ctx.plugin(ToolRuntime)
@@ -342,6 +345,7 @@ describe('dsh-tool-call-timeout-policy real-load-path guard', () => {
 
   it('boots over ctx.tools through the unwrapped module and wraps a budgeted tool', async () => {
     const ctx = new Context()
+    await ctx.plugin(PersistedSessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
     await ctx.plugin(ToolRuntime)

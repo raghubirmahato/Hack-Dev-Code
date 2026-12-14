@@ -5,10 +5,11 @@ import { fileURLToPath } from 'node:url'
 import { execa } from 'execa'
 import { Context } from '@hackdevcode/cordis'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import SessionStore, {
+import {
   type SessionId, TOOL_OUTCOME_UNKNOWN, interruptedTurnClosers,
   type SessionEvent,
 } from '@hackdevcode/dsh-session'
+import SessionStore from '@hackdevcode/dsh-session-store'
 import * as JsonlSessionPersistence from '@hackdevcode/dsh-session-persistence-jsonl'
 import { brandString } from '@hackdevcode/dsh-brand'
 

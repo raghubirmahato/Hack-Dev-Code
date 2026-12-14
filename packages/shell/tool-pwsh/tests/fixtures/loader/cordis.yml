@@ -6,6 +6,9 @@
 - id: fs
   name: '@hackdevcode/dsh-fs-local'
 
+- id: session-data-persisted
+  name: '@hackdevcode/dsh-session-data-persisted'
+
 - id: session-projections
   name: '@hackdevcode/dsh-session-projection'
 

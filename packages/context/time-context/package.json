@@ -1,7 +1,7 @@
 {
   "name": "@hackdevcode/dsh-time-context",
   "description": "Durable per-step context with the current time and elapsed time",
-  "version": "0.2.3-alpha.3",
+  "version": "0.3.0-rc.2",
   "publishConfig": {
     "access": "public"
   },
@@ -55,6 +55,7 @@
     "@hackdevcode/dsh-llm": "workspace:*",
     "@hackdevcode/dsh-loader-smoke": "workspace:*",
     "@hackdevcode/dsh-session": "workspace:*",
+    "@hackdevcode/dsh-session-store": "workspace:*",
     "@hackdevcode/dsh-session-checkpoint-policy": "workspace:*",
     "@hackdevcode/dsh-session-persistence-jsonl": "workspace:*",
     "@hackdevcode/dsh-session-projection": "workspace:*",
@@ -62,6 +63,7 @@
     "@hackdevcode/dsh-system-prompt": "workspace:*",
     "@hackdevcode/dsh-tool-testkit": "workspace:*",
     "@hackdevcode/dsh-tools": "workspace:*",
-    "@hackdevcode/dsh-util-time": "workspace:*"
+    "@hackdevcode/dsh-util-time": "workspace:*",
+    "@hackdevcode/dsh-session-data-persisted": "workspace:*"
   }
 }

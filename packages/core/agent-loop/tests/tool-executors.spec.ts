@@ -7,7 +7,9 @@ import type { Agent } from '@hackdevcode/dsh-agent'
 import { brandString } from '@hackdevcode/dsh-brand'
 import LlmRuntime, { createUserMessage, type StreamChunk, type ToolCallId } from '@hackdevcode/dsh-llm'
 import { bindScopeParent, createScope, type Scope, type ScopeKey } from '@hackdevcode/dsh-scope'
-import SessionStore, { type SessionId } from '@hackdevcode/dsh-session'
+import { type SessionId } from '@hackdevcode/dsh-session'
+import SessionStore from '@hackdevcode/dsh-session-store'
+import PersistedSessionDataService from '@hackdevcode/dsh-session-data-persisted'
 import SessionProjections from '@hackdevcode/dsh-session-projection'
 import SystemPrompt from '@hackdevcode/dsh-system-prompt'
 import type { AssembleContext, PromptAssembly } from '@hackdevcode/dsh-system-prompt'
@@ -50,12 +52,13 @@ async function setup(adapter = new MockAdapter([]), maxParallelToolCalls?: numbe
   onTestFinished(() => ctx.fiber.dispose())
   await ctx.plugin(LlmRuntime)
   await ctx.plugin(SessionStore)
+  await ctx.plugin(PersistedSessionDataService)
   await ctx.plugin(SessionProjections)
   await ctx.plugin(SystemPrompt)
   await ctx.plugin(Tools)
   await ctx.plugin(NativeToolRegistry)
   await ctx.plugin(AgentRegistry)
-  await ctx.plugin(AgentLoop, { agents: [], ...maxParallelToolCalls === undefined ? {} : { maxParallelToolCalls } })
+  await ctx.plugin(AgentLoop, { ...maxParallelToolCalls === undefined ? {} : { maxParallelToolCalls } })
   ctx.llm.registerAdapter(['mock'], adapter)
   ctx.tools.register(defineTool({
     name: 'echo', description: 'Shared capability.', parameters: {},
@@ -285,6 +288,7 @@ it('assembles independent tools for overlapping prompt assemblies', async () => 
 it('keeps the foundation usable for registration and requires an explicit root for calls', async () => {
   const ctx = new Context()
   onTestFinished(() => ctx.fiber.dispose())
+  await ctx.plugin(PersistedSessionDataService)
   await ctx.plugin(SessionProjections)
   await ctx.plugin(SystemPrompt)
   await ctx.plugin(Tools)

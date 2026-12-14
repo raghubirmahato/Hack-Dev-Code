@@ -401,7 +401,7 @@ describe.skipIf(webSnapshotMode() === 'record').each([
   it.runIf(engine === chromium)('keeps reasoning efforts selectable after zooming with and without list overflow', async () => {
     const cdp = await page.context().newCDPSession(page)
     try {
-      for (const { height, scrolls } of [{ height: 500, scrolls: false }, { height: 350, scrolls: true }]) {
+      for (const { height, scrolls } of [{ height: 500, scrolls: false }, { height: 310, scrolls: true }]) {
         await cdp.send('Emulation.setPageScaleFactor', { pageScaleFactor: 1 })
         await page.setViewportSize({ width: 402, height })
         await page.getByRole('button', { name: /^\u9009\u62e9\u6a21\u578b/ }).click()

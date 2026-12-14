@@ -12,6 +12,7 @@
     { "path": "../../util/error" },
     { "path": "../../util/home-paths" },
     { "path": "../../core/session" },
+    { "path": "../../core/session-store" },
     { "path": "../session-persistence" },
     { "path": "../session-persistence-jsonl" },
     { "path": "../session-persistence-sqlite" }

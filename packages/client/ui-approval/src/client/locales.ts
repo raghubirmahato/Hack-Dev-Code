@@ -1,9 +1,8 @@
-/** `approval` namespace dictionaries. */
 
 /** Approval dictionary key union. */
 export type ApprovalKey = keyof typeof en
 
-/** English dictionary (the key-set source of truth). */
+/** English dictionary, checked against the Chinese key set. */
 export const en = {
   waiting: 'Waiting for approval',
   'detail.aria': 'Approval details',
@@ -11,5 +10,6 @@ export const en = {
   reject: 'Reject',
   allow: 'Allow',
   allowOnce: 'Allow once',
-  allowAlways: 'Always allow',
+  rememberChoice: 'Remember my choice',
+  rememberChoiceForApp: 'Remember my choice for this app',
 } satisfies Record<string, string>

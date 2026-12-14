@@ -1,7 +1,7 @@
 {
   "name": "@hackdevcode/dsh-tool-present",
   "description": "Explicit workspace file delivery declarations for the Hack Dev Code",
-  "version": "0.2.3-alpha.3",
+  "version": "0.3.0-rc.2",
   "publishConfig": {
     "access": "public"
   },
@@ -55,6 +55,7 @@
     "@hackdevcode/dsh-fs": "workspace:*",
     "@hackdevcode/dsh-llm": "workspace:*",
     "@hackdevcode/dsh-session": "workspace:*",
+    "@hackdevcode/dsh-session-store": "workspace:*",
     "@hackdevcode/dsh-session-projection": "workspace:*",
     "@hackdevcode/dsh-tool-registry-native": "workspace:*",
     "@hackdevcode/dsh-tool-testkit": "workspace:*",
@@ -63,6 +64,7 @@
     "@hackdevcode/dsh-agent-loop-testkit": "workspace:*",
     "@hackdevcode/dsh-fs-local": "workspace:*",
     "@hackdevcode/dsh-scope": "workspace:*",
-    "@hackdevcode/dsh-working-directory": "workspace:*"
+    "@hackdevcode/dsh-working-directory": "workspace:*",
+    "@hackdevcode/dsh-session-data-persisted": "workspace:*"
   }
 }

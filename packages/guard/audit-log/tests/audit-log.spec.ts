@@ -7,6 +7,7 @@ import type { Agent } from '@hackdevcode/dsh-agent'
 import { brandString } from '@hackdevcode/dsh-brand'
 import type { ToolCallId } from '@hackdevcode/dsh-llm'
 import SessionProjectionRegistry from '@hackdevcode/dsh-session-projection'
+import { MemorySessionDataService } from '@hackdevcode/dsh-agent-loop-testkit'
 import SystemPrompt from '@hackdevcode/dsh-system-prompt'
 import * as NativeToolRegistry from '@hackdevcode/dsh-tool-registry-native'
 import { defineContentToolFixture, executeToolFixture } from '@hackdevcode/dsh-tool-testkit'
@@ -46,6 +47,7 @@ describe('audit-log hash chain and service', () => {
     const home = await makeTempHome()
     const ctx = new Context()
     contexts.push(ctx)
+    await ctx.plugin(MemorySessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
     await ctx.plugin(ToolRuntime)
@@ -264,6 +266,7 @@ describe('audit-log hash chain and service', () => {
     const home = await makeTempHome()
     const ctx = new Context()
     contexts.push(ctx)
+    await ctx.plugin(MemorySessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
     await ctx.plugin(ToolRuntime)

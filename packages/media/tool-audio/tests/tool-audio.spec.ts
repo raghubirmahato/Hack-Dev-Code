@@ -16,6 +16,7 @@ import { brandString } from '@hackdevcode/dsh-brand'
 import LocalFileSystem from '@hackdevcode/dsh-fs-local'
 import type { ToolCallId } from '@hackdevcode/dsh-llm'
 import SessionProjectionRegistry from '@hackdevcode/dsh-session-projection'
+import { MemorySessionDataService } from '@hackdevcode/dsh-agent-loop-testkit'
 import SystemPrompt from '@hackdevcode/dsh-system-prompt'
 import * as NativeToolRegistry from '@hackdevcode/dsh-tool-registry-native'
 import { executeToolFixture } from '@hackdevcode/dsh-tool-testkit'
@@ -213,6 +214,7 @@ describe('WAV encoding, decoding, and FFmpeg 16 kHz mono conversion', () => {
 
     const ctx = new Context()
     contexts.push(ctx)
+    await ctx.plugin(MemorySessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
     await ctx.plugin(LocalFileSystem)
@@ -480,6 +482,7 @@ describe('read_audio tool integration and Web preset mounting', () => {
 
     const ctx = new Context()
     contexts.push(ctx)
+    await ctx.plugin(MemorySessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
     await ctx.plugin(LocalFileSystem)

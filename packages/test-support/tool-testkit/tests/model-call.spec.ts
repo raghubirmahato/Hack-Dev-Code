@@ -1,4 +1,5 @@
 /** Model-call fixtures preserve raw JSON input and reject incomplete execution. */
+import PersistedSessionDataService from '@hackdevcode/dsh-session-data-persisted'
 import SessionProjectionRegistry from '@hackdevcode/dsh-session-projection'
 import { Context } from '@hackdevcode/cordis'
 import { brandString } from '@hackdevcode/dsh-brand'
@@ -12,6 +13,7 @@ import { executeDefinitionFixture, executeModelToolFixture, stepToolNames } from
 async function setup(): Promise<{ ctx: Context; received: unknown[] }> {
   const ctx = new Context()
   onTestFinished(() => ctx.fiber.dispose())
+  await ctx.plugin(PersistedSessionDataService)
   await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt)
   await ctx.plugin(Tools)

@@ -2,14 +2,11 @@
 
 /** Dictionary namespace owned by this plugin. */
 export const NS = 'conversation'
-
-// The claimed /plan hint and the plan-mode textarea placeholder describe the same next action.
 const PLAN_NEXT_ACTION_EN = 'describe your task to generate plan'
-
 /** The conversation namespace key union. */
 export type ConversationKey = keyof typeof en
 
-/** English dictionary (the key-set source of truth). */
+/** English dictionary, checked complete against the zh key set. */
 export const en = {
   'quote.remove': 'Remove quote',
   'shortcut.newline': 'New line',
@@ -80,6 +77,7 @@ export const en = {
   'settings.enter.queue': 'Queue',
   'settings.enter.steer': 'Steer',
   'hero.headline': 'Plan. Build. Verify.',
+  'hero.preview': 'Preview',
   'hero.chooseWorkspace': 'Choose workspace',
   'header.more': 'More actions',
   'session.hierarchy': 'Session hierarchy',
@@ -190,9 +188,6 @@ export const en = {
   'tool.title.updateTeamTask': 'Update team task',
   'tool.title.listTeamTasks': 'List team tasks',
   'tool.title.waitAgent': 'Waiting for messages…',
-  'tool.title.waitBoard': 'Waiting for the team board…',
-  'tool.title.forkAgent': 'Fork agent',
-  'tool.title.selectAgentModel': 'Choose agent model',
   'detail.recordedResult': 'Recorded result',
   'detail.empty': 'No results',
   'detail.none': 'None',
@@ -328,8 +323,6 @@ export const en = {
   'row.preparing': 'Preparing tool call',
   'row.failed': 'Failed',
   'row.stopped': 'Stopped',
-  'row.subCall': '1 tool call',
-  'row.subCalls': '{count} tool calls',
   'row.subCallsOmitted': 'Show more ({count} hidden)',
   'row.commandArguments': 'Command arguments',
   'row.input': 'IN',
@@ -358,6 +351,23 @@ export const en = {
   'tool.title.glob': 'Glob',
   'tool.title.webSearch': 'Search',
   'tool.title.webFetch': 'Fetch',
+  'tool.activity.read': 'Read file',
+  'tool.activity.search': 'Find text',
+  'tool.activity.edit': 'Edit file',
+  'tool.activity.commands': 'Run command',
+  'tool.activity.web': 'Web',
+  'tool.activity.agents': 'Subagent',
+  'tool.activity.plan': 'Plan',
+  'tool.activity.questions': 'Ask question',
+  'tool.activity.tasks': 'Manage tasks',
+  'tool.activity.sessions': 'Read session',
+  'tool.activity.computer': 'Computer use',
+  'tool.activity.browser': 'Browser use',
+  'tool.activity.messages': 'Message',
+  'tool.activity.skills': 'Load skill',
+  'tool.activity.deliverables': 'Present file',
+  'tool.activity.plugins': 'Manage plugin',
+  'tool.activity.workflows': 'Workflow',
   'tool.webFetch.failure.dns': 'Couldn\'t resolve the host name. Check your network, proxy, or DNS settings.',
   'tool.webFetch.failure.refused': 'Connection refused. Check the address, port, or proxy.',
   'tool.webFetch.failure.connectionTimeout': 'Connection timed out. Check your network or proxy, then retry.',
@@ -414,9 +424,10 @@ export const en = {
   'terminal.collapseAria': 'Collapse output',
   'terminal.expandAria': 'Expand the remaining {n} output lines',
   'terminal.expandRest': '… {n} more lines',
-  // The Host terminal_send presenter has no locale seat; keep its fallbacks
-  // aligned with these English values.
   'terminal.sendInput': '(send input)',
   'terminal.session': 'Terminal {sessionId}',
+  'tool.title.waitBoard': 'Waiting for the team board…',
+  'tool.title.forkAgent': 'Fork agent',
+  'tool.title.selectAgentModel': 'Choose agent model',
   'hero.subtitle': 'Describe a mission. A guild of agents plans it, builds it in parallel and proves it through three independent gates.',
 } satisfies Record<string, string>

@@ -57,7 +57,7 @@ The service requires `agents`, `sessions`, `storageDomain`, and `sessionPersiste
 | `newSessionIntervalSeconds` | `60` | Delivery floor for `new` targets, from 60 through 604,800 seconds. |
 | `unattendedPreset` | — | Optional permission preset applied to Sessions receiving scheduled deliveries (for example `unattended-safe` under `hackdev daemon`). |
 
-The [configuration catalog](../../../docs/config-catalog.md#deepseek-aidsh-schedule) defines all fields. Remote `deliveryLimits()` exposes the effective new-Session interval for UI hints.
+The [configuration catalog](../../../docs/config-catalog.md#hackdevcodedsh-schedule) defines all fields. Remote `deliveryLimits()` exposes the effective new-Session interval for UI hints.
 
 Create with `create({ title, prompt, timing, target? }, actorSessionId?, signal?)`. `timing.kind` selects `after`, `at`, `every`, `daily`, `weekly`, `cron`, or `rrule`; only its corresponding selector is accepted. The [Schedule reference](../../../docs/subsystems/schedule.md#recurrence-rules) defines each selector and its bounds. For example:
 

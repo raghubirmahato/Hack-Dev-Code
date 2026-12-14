@@ -9,6 +9,7 @@ import { Context, Logger, LoggerLevel, type Exporter } from '@hackdevcode/cordis
 import Authorization from '@hackdevcode/dsh-authorization'
 import { LocalCredentialProvider } from '@hackdevcode/dsh-credentials-local'
 import WebServer from '@hackdevcode/dsh-host-webserver'
+import PersistedSessionDataService from '@hackdevcode/dsh-session-data-persisted'
 import SessionProjectionRegistry from '@hackdevcode/dsh-session-projection'
 import SystemPrompt from '@hackdevcode/dsh-system-prompt'
 import * as NativeToolRegistry from '@hackdevcode/dsh-tool-registry-native'
@@ -116,6 +117,7 @@ export async function oauthWorld(interactive = true, webHost = '127.0.0.1') {
     await ctx.plugin(Authorization)
     await ctx.plugin(WebServer, { host: webHost, port: 0 })
   }
+  await ctx.plugin(PersistedSessionDataService)
   await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt)
   await ctx.plugin(Tools)

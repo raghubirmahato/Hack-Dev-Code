@@ -4,7 +4,7 @@ import { HarnessError } from '@hackdevcode/dsh-llm'
 import type { ContentBlock, ToolSchema } from '@hackdevcode/dsh-llm'
 import { snapshotJsonValue } from '@hackdevcode/dsh-util-values'
 import type { JsonValue } from '@hackdevcode/dsh-util-values'
-import type { ToolDefinition, ToolExecution, ToolExecutionResult, ToolGuidance, ToolRunContext, ToolResult } from './contracts.ts'
+import type { ToolDefinition, ToolHostMode, ToolExecution, ToolExecutionResult, ToolGuidance, ToolRunContext, ToolResult } from './contracts.ts'
 import { assertSupportedJsonSchema, isJsonSchemaRecord, isPlainJsonArray, JsonSchemaError, validateJsonSchemaValue } from './json-schema.ts'
 import type { JsonSchemaNode, JsonSchemaScalar, ObjectJsonSchema } from './json-schema.ts'
 import type { ToolCallView, ToolResultView } from './presentation.ts'
@@ -508,6 +508,8 @@ export interface DefineToolOptions<S extends ParameterSchemaSpec, O extends Valu
   readonly deferLoading?: true
   /** Optional positive cooperative timeout budget in milliseconds. */
   readonly timeoutMs?: number
+  /** How `execute` relates to the machine a call runs on; see {@link ToolDefinition.host}. */
+  readonly host?: ToolHostMode
   /** Existing prompt guidance; see {@link ToolDefinition.guidance}. */
   readonly guidance?: ToolGuidance
   /**
@@ -607,6 +609,7 @@ export function defineTool<const S extends ParameterSchemaSpec, const O extends 
     ...(options.deferLoading === true ? { deferLoading: options.deferLoading } : {}),
     ...(options.timeoutMs !== undefined ? { timeoutMs: options.timeoutMs } : {}),
     ...(options.guidance !== undefined ? { guidance: options.guidance } : {}),
+    ...(options.host !== undefined ? { host: options.host } : {}),
     async execute(args: unknown, exec: ToolRunContext): Promise<JsonValue> {
       if (typeof args === 'string') {
         const parsed = parseToolArguments(args)

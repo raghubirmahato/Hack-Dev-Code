@@ -1,13 +1,15 @@
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
 import { describe, expect, it, onTestFinished } from 'vitest'
 import { Context } from '@hackdevcode/cordis'
-import { createInboxStub, provideWorkingDirectoryFixture, unsupportedModel } from '@hackdevcode/dsh-agent-loop-testkit'
+import {
+  createInboxStub, createUnpublishedSession, MemorySessionDataService, provideWorkingDirectoryFixture, registerTestAgent, unsupportedModel,
+} from '@hackdevcode/dsh-agent-loop-testkit'
 import AgentRegistry from '@hackdevcode/dsh-agent'
 import type { Agent } from '@hackdevcode/dsh-agent'
 import { brandString } from '@hackdevcode/dsh-brand'
 import LocalJobRegistry from '@hackdevcode/dsh-jobs-local'
 import type { ToolCallId } from '@hackdevcode/dsh-llm'
-import { Session, type SessionId } from '@hackdevcode/dsh-session'
+import type { SessionId } from '@hackdevcode/dsh-session'
 import SessionProjectionRegistry from '@hackdevcode/dsh-session-projection'
 import SystemPrompt from '@hackdevcode/dsh-system-prompt'
 import TerminalSessionService from '@hackdevcode/dsh-terminal'
@@ -260,7 +262,7 @@ class RecordingSession implements TerminalBackendSession {
 async function createAgent(ctx: Context, rawId: string): Promise<Agent> {
   const scope = ctx.plugin(() => {})
   const id = brandString<SessionId>(rawId)
-  const session = Session.create(id)
+  const session = await createUnpublishedSession(ctx, { id })
   const agent: Agent = {
     id,
     options: {},
@@ -277,7 +279,7 @@ async function createAgent(ctx: Context, rawId: string): Promise<Agent> {
     runMaintenance: job => job(new AbortController().signal),
     whenIdle: () => Promise.resolve(),
   }
-  await ctx.agents.register(agent)
+  registerTestAgent(ctx, agent)
   return agent
 }
 
@@ -306,6 +308,7 @@ async function setupHarness(options: { jobs?: boolean; config?: ToolPty.Config }
   await ctx.plugin(ToolRuntime)
   await ctx.plugin(NativeToolRegistry)
   await ctx.plugin(AgentRegistry)
+  await ctx.plugin(MemorySessionDataService)
   await ctx.plugin(TerminalSessionService)
   const recorded: RecordingSession[] = []
   ctx.terminals.registerBackend(fullScreenBackend())

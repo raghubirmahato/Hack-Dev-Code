@@ -70,7 +70,7 @@ it('refuses a source outside the parent\'s tree, and a provider that cannot seed
     name: 'plain',
     capabilities: { agentOptions: true, agentPreset: true, outputSchema: true, depthLimit: true },
     inheritsParentContext: false,
-    prepareContinuable: () => Promise.resolve({}),
+    continuable: true,
   })
   onTestFinished(() => { unregister() })
   await expect(startTestActivation(ctx, 'plain', {

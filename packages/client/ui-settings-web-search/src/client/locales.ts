@@ -18,7 +18,7 @@ export type WebSearchSettingsLocaleKey =
   | 'billingAdvancedOverride'
 
 /** English copy. */
-export const en: Record<WebSearchSettingsLocaleKey, string> = {
+export const en = {
   title: 'Web search and fetch',
   description: 'Choose the providers web search and web fetch use.',
   searchSection: 'Web search provider',

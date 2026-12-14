@@ -5,7 +5,9 @@ import { Context } from '@hackdevcode/cordis'
 import AgentRegistry from '@hackdevcode/dsh-agent'
 import { PtcRuntime } from '@hackdevcode/dsh-ptc-runtime'
 import type { PtcBindingFunction, PtcRunRequest, PtcRunResult, PtcRunSpec } from '@hackdevcode/dsh-ptc-runtime'
-import SessionStore, { SessionId } from '@hackdevcode/dsh-session'
+import { type SessionId } from '@hackdevcode/dsh-session'
+import SessionStore from '@hackdevcode/dsh-session-store'
+import PersistedSessionDataService from '@hackdevcode/dsh-session-data-persisted'
 import SessionProjections from '@hackdevcode/dsh-session-projection'
 import SandboxPolicy from '@hackdevcode/dsh-sandbox-policy'
 import SubagentRuntime from '@hackdevcode/dsh-subagent'
@@ -36,6 +38,7 @@ async function setup(execute?: (bindings: HostBindings, spec: PtcRunSpec) => Pro
   const ctx = new Context()
   onTestFinished(async () => { await ctx.fiber.dispose() })
   await ctx.plugin(SessionStore)
+  await ctx.plugin(PersistedSessionDataService)
   await ctx.plugin(SessionProjections)
   await ctx.plugin(AgentRegistry)
   await ctx.plugin(SandboxPolicy, { mode: 'read-only' })
@@ -106,7 +109,7 @@ describe('workflow host callback validation', () => {
     let next = 0
     const childStart = vi.spyOn(ctx.subagents, 'startActivation').mockImplementation(async (spec) => {
       next += 1
-      const childId = spec.childId ?? SessionId(`child-${String(next)}`)
+      const childId = spec.childId ?? brandString<SessionId>(`child-${String(next)}`)
       return {
         childId,
         name: childId,
@@ -122,7 +125,7 @@ describe('workflow host callback validation', () => {
         { childId: undefined, resume: undefined },
         { childId: undefined, resume: undefined },
         // The third call continues the first child, the one named parser.
-        { childId: SessionId('child-1'), resume: true },
+        { childId: brandString<SessionId>('child-1'), resume: true },
         { childId: undefined, resume: undefined },
       ])
       expect(childStart.mock.calls[2]![0].prompt).toEqual([{ type: 'text', text: 'fix what the verifier found' }])

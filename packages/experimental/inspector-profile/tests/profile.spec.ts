@@ -16,6 +16,7 @@ describe('Inspector profile bundle', () => {
     expect(manifest.dependencies).toEqual({
       '@hackdevcode/dsh-experimental-client-ui-stats': 'workspace:*',
       '@hackdevcode/dsh-experimental-inspector': 'workspace:*',
+      '@hackdevcode/dsh-client-ui-slot-inspector': 'workspace:*',
       '@hackdevcode/dsh-experimental-session-inspector': 'workspace:*',
     })
     expect(parseEntryYaml(readFileSync(new URL(`../${manifest.dsh.bundle.patch}`, import.meta.url), 'utf8'))).toEqual([{ insert: [
@@ -25,6 +26,7 @@ describe('Inspector profile bundle', () => {
       },
       { id: 'session-inspector', name: '@hackdevcode/dsh-experimental-session-inspector' },
       { id: 'client-ui-stats', name: '@hackdevcode/dsh-experimental-client-ui-stats' },
+      { id: 'slot-inspector', name: '@hackdevcode/dsh-client-ui-slot-inspector' },
     ] }])
   })
 })

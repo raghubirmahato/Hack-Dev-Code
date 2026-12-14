@@ -121,6 +121,13 @@ export interface UiWorkspace {
    */
   unpinSession(sessionId: SessionId): Promise<void>
   /**
+   * Archive every unarchived Session of one Workspace and clear the current
+   * selection when it is among them. Archives nothing while any of them runs.
+   * @param workspaceId - Workspace whose Sessions are archived.
+   * @returns the Sessions this call archived, in Workspace order.
+   */
+  archiveAllSessions(workspaceId: WorkspaceId): Promise<readonly SessionId[]>
+  /**
    * Open the Host-native directory picker.
    * @returns the selected directory, or null when cancelled.
    */
@@ -429,6 +436,13 @@ class UiWorkspaceService extends Service implements UiWorkspace {
     const result = await this.sessions.delete(sessionId)
     if (!result.ok) throw new Error(result.error.message)
     if (this.mainReference?.sessionId === sessionId) this.clearMain()
+  }
+
+  async archiveAllSessions(workspaceId: WorkspaceId): Promise<readonly SessionId[]> {
+    const archived = await this.workspaces.archiveAllSessions(workspaceId)
+    const current = this.mainReference?.sessionId
+    if (current !== undefined && archived.includes(current)) this.clearMain()
+    return archived
   }
 
   async pinSession(sessionId: SessionId): Promise<void> {

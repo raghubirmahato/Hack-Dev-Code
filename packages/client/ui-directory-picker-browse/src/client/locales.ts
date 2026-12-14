@@ -1,14 +1,18 @@
-/**
- * `directory-browser` namespace dictionary: the in-app Select Workspace
- * Directory dialog's copy. English is the key-set source of truth.
- */
-
-import type { TranslateNS } from '@hackdevcode/dsh-client-ui-slots/client'
+/** Copy of the Select Workspace Directory dialog. */
 
 /** Dictionary namespace owned by this plugin. */
 export const NS = 'directory-browser'
 
-/** English dictionary (the key-set source of truth). */
+declare module '@hackdevcode/dsh-client-ui-slots/client' {
+  interface LocaleNamespaceMap {
+    /** Select Workspace Directory dialog copy. */
+    'directory-browser': DirectoryBrowserLocaleKey
+  }
+}
+/** Every key the dialog translates. */
+export type DirectoryBrowserLocaleKey = keyof typeof en
+
+/** English dictionary. */
 export const en = {
   'browser.title': 'Select Workspace Directory',
   'browser.home': 'Home',
@@ -23,14 +27,4 @@ export const en = {
   'browser.loading': 'Loading…',
   'browser.truncated': 'Too many folders to list; only the beginning is shown.',
   'browser.showHidden': 'Show hidden files',
-} satisfies Record<string, string>
-
-/** Localized dialog copy keyed to this namespace. */
-export type DirectoryBrowserTranslate = TranslateNS<typeof NS>
-
-declare module '@hackdevcode/dsh-client-ui-slots/client' {
-  interface LocaleNamespaceMap {
-    /** The in-app directory-picker dialog's copy. */
-    'directory-browser': keyof typeof en
-  }
 }

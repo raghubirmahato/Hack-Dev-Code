@@ -1,3 +1,4 @@
-- name: '@hackdevcode/dsh-session'
+- name: '@hackdevcode/dsh-session-store'
+- name: '@hackdevcode/dsh-session-data-persisted'
 - name: '@hackdevcode/dsh-session-projection'
 - name: './legacy-plugin.ts'

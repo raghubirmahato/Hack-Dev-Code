@@ -38,10 +38,12 @@
       name: '@hackdevcode/dsh-deepseek-llm-api-extensions'
 
     - id: session
-      name: '@hackdevcode/dsh-session'
+      name: '@hackdevcode/dsh-session-store'
 
     - id: session-log-deepseek
       name: '@hackdevcode/dsh-session-log-deepseek'
+      config:
+        enabled: false
 
     - id: typert
       name: '@hackdevcode/dsh-typert-registry'
@@ -131,7 +133,7 @@
     - id: deepseek-account
       name: '@hackdevcode/dsh-deepseek-account'
       config:
-        desktopPlatform: !!js "ctx.get('profileContext')?.name === 'desktop' && ['darwin', 'win32'].includes(process.platform) ? process.platform : null"
+        desktopPlatform: !!js "ctx.get('profileContext')?.name === 'desktop' && ['darwin', 'win32', 'linux'].includes(process.platform) ? process.platform : null"
 
     # DeepSeek model routes and web providers ask this service for the API key or the account sign-in of each request.
     - id: deepseek-auth
@@ -167,6 +169,11 @@
       config:
         root: !!js dshHomePath('sessions')
 
+    # Session data for the Agent factory: in-memory Session logs stored through
+    # the persistence backend above.
+    - id: session-data-persisted
+      name: '@hackdevcode/dsh-session-data-persisted'
+
     # Durable image bytes live outside the append-only session log. Messages
     # keep content-addressed references that this shared backend resolves for
     # provider requests and authorized history reads.
@@ -192,6 +199,10 @@
     # loud without it; web layers reuse this same mount for list rows.
     - id: working-directory
       name: '@hackdevcode/dsh-working-directory'
+
+    # Required runtime context naming the Session's working directory.
+    - id: working-directory-context
+      name: '@hackdevcode/dsh-working-directory-context'
 
     - id: session-projection
       name: '@hackdevcode/dsh-session-projection'
@@ -474,8 +485,7 @@
 
     # Fork omits model-selection arguments for KV Cache reuse. Parent and child
     # share the messaging tools; return guidance follows the inherited history.
-    # See packages/subagent/tool-subagent/README.md
-    # and .agents/notes/implemented/architecture/2026-08-10-fork-children-stay-one-shot.md.
+    # See packages/subagent/tool-subagent/README.md.
     - id: tool-subagent-fork
       name: '@hackdevcode/dsh-tool-subagent'
       config:
@@ -669,12 +679,11 @@
       config:
         personaPrefix: ''
 
-    # Agents created at startup. The base stays empty; raw overlays may create
-    # agents, while Web creates sessions on client request.
+    # Registers the Agent factory; application plugins and clients create Agents
+    # through ctx.agents.
     - id: agent-loop
       name: '@hackdevcode/dsh-agent-loop'
       config:
-        agents: []
         # Models with a small output limit (8K) get cut off writing large files; ask them to continue in smaller
         # pieces twice per turn before ending it as max-tokens.
         maxTokensContinuations: 2

@@ -1,5 +1,6 @@
 /** Native SDK lifecycle and catalog behavior without desktop access. */
 import SessionProjectionRegistry from '@hackdevcode/dsh-session-projection'
+import { MemorySessionDataService } from '@hackdevcode/dsh-agent-loop-testkit'
 import { executeToolFixture } from '@hackdevcode/dsh-tool-testkit'
 
 import * as NativeToolRegistry from '@hackdevcode/dsh-tool-registry-native'
@@ -22,6 +23,7 @@ beforeEach(async () => {
   resetFixture()
   ctx = new Context()
   await ctx.plugin(ComputerUseRegistry)
+  await ctx.plugin(MemorySessionDataService)
   await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt)
   await ctx.plugin(ToolRuntime)

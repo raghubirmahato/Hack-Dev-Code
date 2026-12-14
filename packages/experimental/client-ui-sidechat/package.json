@@ -1,18 +1,13 @@
 {
   "name": "@hackdevcode/dsh-client-ui-sidechat",
+  "version": "0.3.0-rc.2",
   "description": "Branch the conversation at its current point into a side conversation that opens in the right Sidebar",
-  "version": "0.2.3-alpha.3",
-  "publishConfig": {
-    "access": "public"
-  },
+  "type": "module",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/hack-dev-code/hack-dev-code.git",
     "directory": "packages/experimental/client-ui-sidechat"
   },
-  "type": "module",
-  "main": "lib/index.js",
-  "types": "lib/types/index.d.ts",
   "exports": {
     ".": {
       "types": "./lib/types/index.d.ts",
@@ -22,28 +17,21 @@
       "types": "./lib/types/client/index.d.ts",
       "default": "./lib/client.js"
     },
+    "./remote": {
+      "types": "./lib/typert.remote-client.d.ts",
+      "default": "./lib/typert.remote-client.js"
+    },
+    "./typert": {
+      "types": "./lib/typert.host.d.ts",
+      "default": "./lib/typert.host.js"
+    },
+    "./types": {
+      "types": "./lib/types/types.d.ts"
+    },
     "./cordis.patch.yml": "./cordis.patch.yml",
     "./locale/*.json": "./locale/*.json",
     "./src/*": "./src/*",
     "./package.json": "./package.json"
-  },
-  "dsh": {
-    "bundle": {
-      "patch": "./cordis.patch.yml"
-    },
-    "client": {
-      "inject": [
-        "@hackdevcode/dsh-api-session-controller",
-        "@hackdevcode/dsh-client-locale",
-        "@hackdevcode/dsh-client-resources",
-        "@hackdevcode/dsh-client-ui-commands",
-        "@hackdevcode/dsh-client-ui-conversation",
-        "@hackdevcode/dsh-client-ui-primitives",
-        "@hackdevcode/dsh-client-ui-renderer",
-        "@hackdevcode/dsh-client-ui-sidebar-right"
-      ],
-      "platform": "web"
-    }
   },
   "files": [
     "locale/*.json",
@@ -53,33 +41,104 @@
     "lib/types/**/*.d.ts",
     "lib/types/**/*.d.ts.map",
     "lib/**/*.js.map",
+    "lib/typert.host.js",
+    "lib/typert.host.d.ts",
+    "lib/typert.remote-client.js",
+    "lib/typert.remote-client.d.ts",
+    "lib/typert.remote-client.d.ts.map",
     "src"
   ],
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "inject": [
+        "@hackdevcode/dsh-api-remote-access",
+        "@hackdevcode/dsh-api-remotes",
+        "@hackdevcode/dsh-api-session-controller",
+        "@hackdevcode/dsh-api-workspace-controller",
+        "@hackdevcode/dsh-client-locale",
+        "@hackdevcode/dsh-client-resources",
+        "@hackdevcode/dsh-client-shortcuts",
+        "@hackdevcode/dsh-client-ui-commands",
+        "@hackdevcode/dsh-client-ui-chat",
+        "@hackdevcode/dsh-client-ui-context-menu",
+        "@hackdevcode/dsh-client-ui-conversation",
+        "@hackdevcode/dsh-client-ui-primitives",
+        "@hackdevcode/dsh-client-ui-renderer",
+        "@hackdevcode/dsh-client-ui-session-panel",
+        "@hackdevcode/dsh-client-ui-session-status",
+        "@hackdevcode/dsh-client-ui-sidebar-right",
+        "@hackdevcode/dsh-client-ui-workspace"
+      ],
+      "platform": "web"
+    }
+  },
   "scripts": {
     "bundle": "tsdown",
     "watch": "tsdown --watch"
   },
   "license": "MIT",
   "peerDependencies": {
-    "@hackdevcode/cordis": "workspace:~"
+    "@hackdevcode/cordis": "workspace:~",
+    "@hackdevcode/dsh-agent": "workspace:*",
+    "@hackdevcode/dsh-session": "workspace:*",
+    "@hackdevcode/dsh-session-store": "workspace:*",
+    "@hackdevcode/dsh-session-query": "workspace:*"
+  },
+  "dependencies": {
+    "@hackdevcode/dsh-brand": "workspace:*",
+    "@hackdevcode/dsh-typert-protocol": "workspace:*",
+    "zod": "4.6.6"
   },
   "devDependencies": {
     "@hackdevcode/cordis": "workspace:~",
+    "@hackdevcode/dsh-agent": "workspace:*",
+    "@hackdevcode/dsh-agent-default-model": "workspace:*",
+    "@hackdevcode/dsh-agent-preset-registry": "workspace:*",
+    "@hackdevcode/dsh-api-remote-access": "workspace:*",
+    "@hackdevcode/dsh-api-remotes": "workspace:*",
     "@hackdevcode/dsh-api-session-controller": "workspace:*",
+    "@hackdevcode/dsh-api-workspace-controller": "workspace:*",
     "@hackdevcode/dsh-client-locale": "workspace:*",
     "@hackdevcode/dsh-client-resources": "workspace:*",
+    "@hackdevcode/dsh-client-shortcuts": "workspace:*",
     "@hackdevcode/dsh-client-store": "workspace:*",
     "@hackdevcode/dsh-client-test-runtime": "workspace:*",
+    "@hackdevcode/dsh-client-ui-chat": "workspace:*",
     "@hackdevcode/dsh-client-ui-commands": "workspace:*",
+    "@hackdevcode/dsh-client-ui-context-menu": "workspace:*",
     "@hackdevcode/dsh-client-ui-conversation": "workspace:*",
     "@hackdevcode/dsh-client-ui-primitives": "workspace:*",
     "@hackdevcode/dsh-client-ui-renderer": "workspace:*",
+    "@hackdevcode/dsh-client-ui-session-panel": "workspace:*",
+    "@hackdevcode/dsh-client-ui-session-status": "workspace:*",
     "@hackdevcode/dsh-client-ui-sidebar-right": "workspace:*",
     "@hackdevcode/dsh-client-ui-slots": "workspace:*",
+    "@hackdevcode/dsh-client-ui-workspace": "workspace:*",
+    "@hackdevcode/dsh-goal": "workspace:*",
+    "@hackdevcode/dsh-llm": "workspace:*",
+    "@hackdevcode/dsh-message-quotes": "workspace:*",
+    "@hackdevcode/dsh-plan-mode": "workspace:*",
     "@hackdevcode/dsh-session": "workspace:*",
-    "@hackdevcode/dsh-typert-protocol": "workspace:*",
+    "@hackdevcode/dsh-session-store": "workspace:*",
+    "@hackdevcode/dsh-session-data-persisted": "workspace:*",
+    "@hackdevcode/dsh-session-persistence-jsonl": "workspace:*",
+    "@hackdevcode/dsh-session-projection": "workspace:*",
+    "@hackdevcode/dsh-session-query": "workspace:*",
+    "@hackdevcode/dsh-session-title": "workspace:*",
+    "@hackdevcode/dsh-system-prompt": "workspace:*",
+    "@hackdevcode/dsh-tool-todo": "workspace:*",
+    "@hackdevcode/dsh-workspace": "workspace:*",
     "@testing-library/react": "^16.3.3",
     "react": "^19.3.1",
-    "react-dom": "^19.3.1"
-  }
+    "react-dom": "^19.3.1",
+    "@hackdevcode/dsh-agent-loop-testkit": "workspace:*"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "main": "lib/index.js",
+  "types": "lib/types/index.d.ts"
 }

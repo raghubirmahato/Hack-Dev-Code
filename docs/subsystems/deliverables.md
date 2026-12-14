@@ -196,6 +196,14 @@ restore(sessionId: SessionId, cwd: string, afterTurn: number, signal: AbortSigna
  * @param throughTurn - the last kept turn.
  */
 inherit(fromSessionId: SessionId, toSessionId: SessionId, cwd: string, throughTurn: number): Promise<void>
+
+/**
+ * Remove a deleted Session's file checkpoints from every working-directory store, and with them the kept copies and
+ * stores no other Session still needs.
+ * @param sessionId - the deleted Session.
+ * @returns the bytes freed.
+ */
+forget(sessionId: SessionId): Promise<number>
 ```
 
 Types: [SessionId](core.md)

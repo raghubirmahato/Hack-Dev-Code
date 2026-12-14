@@ -1,5 +1,5 @@
+- id: frame-forwarding
+  inject: []
 - insert:
-    - id: frame-forwarding
-      name: '@hackdevcode/dsh-frame-forwarding'
     - id: office-preview
       name: '@hackdevcode/dsh-client-ui-office-frame-forwarding'

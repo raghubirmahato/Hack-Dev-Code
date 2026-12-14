@@ -560,4 +560,52 @@ describe('CustomizeSection', () => {
     expect(face.saveCustom).toHaveBeenCalledWith('notes', { enabled: true, title: 'Notes', command: 'npx', args: ['-y', 'notes-server'] })
     expect(screen.getByLabelText<HTMLInputElement>('Command to start it, or its https address').value).toBe('')
   })
+
+  it('displays counts on skills, connectors and servers pages and searches 120+ entries quickly', async () => {
+    const bigSnapshot: CustomizeSnapshot = {
+      skills: Array.from({ length: 110 }, (_, idx) => ({
+        id: `skill-${String(idx)}`,
+        title: idx === 77 ? 'Quantum Diagnostics' : `Skill ${String(idx)}`,
+        description: `Description for skill ${String(idx)}.`,
+        license: 'MIT',
+        state: 'no' as const,
+      })),
+      connectors: Array.from({ length: 105 }, (_, idx) => ({
+        id: `conn-${String(idx)}`,
+        title: idx === 42 ? 'Nebula Tracker' : `Connector ${String(idx)}`,
+        description: `Connector description ${String(idx)}.`,
+        homepage: `https://conn-${String(idx)}.example.com`,
+        url: `https://mcp.conn-${String(idx)}.example.com/mcp`,
+        custom: false,
+        added: false,
+        signedIn: false,
+      })),
+      servers: Array.from({ length: 124 }, (_, idx) => ({
+        id: `srv-${String(idx)}`,
+        title: idx === 99 ? 'Hyperion Database' : `Server ${String(idx)}`,
+        description: `Server description ${String(idx)}.`,
+        homepage: `https://srv-${String(idx)}.example.com`,
+        custom: false,
+        enabled: false,
+        note: '',
+        requires: [],
+        opensFolders: false,
+        roots: [],
+        command: `npx -y srv-${String(idx)}`,
+        url: '',
+      })),
+      sites: [],
+      apps: [],
+    }
+    mount({ read: vi.fn(async () => bigSnapshot) })
+    expect(await screen.findByText('110 skills')).toBeTruthy()
+    fireEvent.click(screen.getByRole('tab', { name: 'Connectors' }))
+    expect(await screen.findByText('105 connectors')).toBeTruthy()
+    fireEvent.click(screen.getByRole('tab', { name: 'MCP servers' }))
+    expect(await screen.findByText('124 servers')).toBeTruthy()
+
+    type('Search this page', 'hyperion')
+    expect(await screen.findByText('Showing 1 of 124')).toBeTruthy()
+    expect(screen.getByText('Hyperion Database')).toBeTruthy()
+  })
 })

@@ -2,7 +2,7 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import { cleanup, fireEvent, render } from '@testing-library/react'
 import { makeTranslate } from '@hackdevcode/dsh-client-test-runtime'
-import { IconClockOutlineRegular } from '@hackdevcode/dsh-client-ui-primitives/client'
+import { IconAgentsOutlineRegular, IconClockOutlineRegular, IconTerminalOutlineRegular } from '@hackdevcode/dsh-client-ui-primitives/client'
 import type { ChatNode } from '../src/client/contract/chat-nodes.ts'
 import { TurnTriggerNodeView } from '../src/client/chat/TurnTriggerNodeView.tsx'
 import { turnTriggerDetails } from '../src/client/chat/turn-trigger.ts'
@@ -68,6 +68,45 @@ describe('Turn trigger notices', () => {
     expect(view.getByRole('button').querySelector('svg')?.outerHTML)
       .toBe(reference.container.querySelector('svg')?.outerHTML)
     expect(node.data.source).toEqual({ kind: 'schedule' })
+  })
+
+  it.each([
+    { locale: en, title: 'Background task updated' },
+  ])('uses the background-job label $title and shared terminal glyph', ({ locale, title }) => {
+    const node = trigger({ kind: 'tool-jobs' })
+    const view = render(<TurnTriggerNodeView node={node} t={makeTranslate(locale)} />)
+    expect(view.getByRole('button').textContent).toContain(title)
+    const reference = render(<IconTerminalOutlineRegular size={14} />)
+    expect(view.getByRole('button').querySelector('svg')?.outerHTML)
+      .toBe(reference.container.querySelector('svg')?.outerHTML)
+  })
+
+  it.each([
+    ['completed', 'Subagent run completed'],
+    ['aborted', 'Subagent run stopped'],
+    ['error', 'Subagent run failed'],
+    ['max-tokens', 'Subagent reached the token limit'],
+    ['refusal', 'Subagent declined the task'],
+    ['backend-specific', 'Subagent run ended unexpectedly'],
+  ])('presents only the recorded %s outcome in English', (stopReason, english) => {
+    const source = { kind: 'subagent-settled', stopReason, senderSessionId: 'child-1' }
+    const node = trigger(source)
+    const view = render(<TurnTriggerNodeView node={node} t={makeTranslate(en)} />)
+    expect(view.getByRole('button').textContent).toContain(english)
+    expect(view.getByRole('button').textContent).not.toContain(' · ')
+    const reference = render(<IconAgentsOutlineRegular size={14} />)
+    expect(view.getByRole('button').querySelector('svg')?.outerHTML)
+      .toBe(reference.container.querySelector('svg')?.outerHTML)
+    fireEvent.click(view.getByRole('button'))
+    expect(view.container.querySelector('[data-context-text]')?.textContent)
+      .toBe('Recorded notification\nwith its original body.')
+    expect(node.data.source).toEqual(source)
+  })
+
+  it.each([undefined, null, false, 12, {}, '', []])('does not infer an absent or malformed outcome %j from English text', (stopReason) => {
+    const node = trigger({ kind: 'subagent-settled', stopReason, summary: 'Background subagent child-1 finished.' })
+    node.data.content = [{ type: 'text', text: 'Background subagent child-1 finished.' }]
+    expect(turnTriggerDetails(node.data)).toEqual({ title: 'message.trigger.subagent', icon: 'subagent' })
   })
 
   it('opens the recorded notice body and closes it independently of the Turn', () => {

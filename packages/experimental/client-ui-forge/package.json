@@ -1,7 +1,7 @@
 {
   "name": "@hackdevcode/dsh-experimental-client-ui-forge",
   "description": "Session panel entries for a Session's change requests, with a worktree option for new Sessions and its Host Remote",
-  "version": "0.2.3-alpha.3",
+  "version": "0.3.0-rc.2",
   "publishConfig": {
     "access": "public"
   },
@@ -63,7 +63,7 @@
   "peerDependencies": {
     "@hackdevcode/cordis": "workspace:~",
     "@hackdevcode/dsh-experimental-worktree": "workspace:*",
-    "@hackdevcode/dsh-session": "workspace:*",
+    "@hackdevcode/dsh-session-store": "workspace:*",
     "@hackdevcode/dsh-timeout": "workspace:*",
     "@hackdevcode/dsh-experimental-forge": "workspace:*",
     "@hackdevcode/dsh-fs": "workspace:*"
@@ -114,8 +114,8 @@
     "@hackdevcode/dsh-sandbox-local": "workspace:*",
     "@hackdevcode/dsh-sandbox-policy": "workspace:*",
     "@hackdevcode/dsh-session": "workspace:*",
+    "@hackdevcode/dsh-session-store": "workspace:*",
     "@hackdevcode/dsh-session-projection": "workspace:*",
-    "@hackdevcode/dsh-session-projection-cache": "workspace:*",
     "@hackdevcode/dsh-session-query": "workspace:*",
     "@hackdevcode/dsh-subprocess": "workspace:*",
     "@hackdevcode/dsh-subprocess-local": "workspace:*",
@@ -128,7 +128,8 @@
     "@types/picomatch": "^4.0.3",
     "clsx": "^2.1.1",
     "react": "^19.3.1",
-    "react-dom": "^19.3.1"
+    "react-dom": "^19.3.1",
+    "@hackdevcode/dsh-session-data-persisted": "workspace:*"
   },
   "files": [
     "locale/*.json",

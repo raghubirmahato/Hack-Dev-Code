@@ -6,6 +6,7 @@ import * as NativeToolRegistry from '@hackdevcode/dsh-tool-registry-native'
 import ToolRuntime from '@hackdevcode/dsh-tools'
 import SystemPrompt from '@hackdevcode/dsh-system-prompt'
 import SessionProjectionRegistry from '@hackdevcode/dsh-session-projection'
+import { MemorySessionDataService } from '@hackdevcode/dsh-agent-loop-testkit'
 import { ToolCallId } from '@hackdevcode/dsh-llm'
 import { registerDisplayTools } from '../src/displays.ts'
 import type { DisplayBackend, ElementPatternAction, OcrLine, WindowInfo } from '../src/displays.ts'
@@ -130,6 +131,7 @@ describe('desktop_element scored matching integration', () => {
 
   beforeEach(async () => {
     ctx = new Context()
+    await ctx.plugin(MemorySessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
     await ctx.plugin(ToolRuntime)

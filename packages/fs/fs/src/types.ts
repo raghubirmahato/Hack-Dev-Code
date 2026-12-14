@@ -5,7 +5,7 @@
  * @module @hackdevcode/dsh-fs/types
  */
 
-import { HarnessError } from '@hackdevcode/dsh-llm'
+import { HarnessError } from '@hackdevcode/dsh-error'
 import type { Branded } from '@hackdevcode/dsh-brand'
 
 /**

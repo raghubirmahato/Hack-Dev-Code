@@ -19,7 +19,8 @@ import { brandString } from '@hackdevcode/dsh-brand'
 import LocalFileSystem from '@hackdevcode/dsh-fs-local'
 import LlmRuntime, { createUserMessage, LlmAdapter, type ToolCallId } from '@hackdevcode/dsh-llm'
 import type { GenerateOptions, LlmModelInfo, LlmResolvedModelInfo, StreamChunk } from '@hackdevcode/dsh-llm'
-import SessionStore, { type SessionId } from '@hackdevcode/dsh-session'
+import { type SessionId } from '@hackdevcode/dsh-session'
+import SessionStore from '@hackdevcode/dsh-session-store'
 import SessionProjectionRegistry from '@hackdevcode/dsh-session-projection'
 import SkillRegistry from '@hackdevcode/dsh-skill'
 import SystemPrompt from '@hackdevcode/dsh-system-prompt'
@@ -28,7 +29,7 @@ import ToolRuntime from '@hackdevcode/dsh-tools'
 import * as WorkingDirectory from '@hackdevcode/dsh-working-directory'
 import * as VisionBridge from '../src/index.ts'
 import { FOCUS_PROMPTS } from '../src/tools.ts'
-import { moduleTableLoader } from '@hackdevcode/dsh-agent-loop-testkit'
+import { MemorySessionDataService, moduleTableLoader } from '@hackdevcode/dsh-agent-loop-testkit'
 
 let root: string | undefined
 let context: Context | undefined
@@ -113,7 +114,8 @@ async function loadYaml(lines: readonly string[]): Promise<Context> {
   context.loader.builtins.include = Include
   const modules = new Map<string, unknown>([
     ['@hackdevcode/dsh-llm', LlmRuntime],
-    ['@hackdevcode/dsh-session', SessionStore],
+    ['@hackdevcode/dsh-session-store', SessionStore],
+    ['@hackdevcode/dsh-session-data', MemorySessionDataService],
     ['@hackdevcode/dsh-session-projection', SessionProjectionRegistry],
     ['@hackdevcode/dsh-system-prompt', SystemPrompt],
     ['@hackdevcode/dsh-tools', ToolRuntime],
@@ -147,7 +149,8 @@ async function boot(visionDown = false) {
   const render = await halves(join(root, 'render.png'), '#c00000', '#0000ff')
   const loaded = await loadYaml([
     "- name: '@hackdevcode/dsh-llm'",
-    "- name: '@hackdevcode/dsh-session'",
+    "- name: '@hackdevcode/dsh-session-store'",
+    "- name: '@hackdevcode/dsh-session-data'",
     "- name: '@hackdevcode/dsh-session-projection'",
     "- name: '@hackdevcode/dsh-system-prompt'",
     "- name: '@hackdevcode/dsh-tools'",

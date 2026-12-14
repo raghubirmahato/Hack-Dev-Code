@@ -19,7 +19,9 @@ import { PtcRuntime } from '@hackdevcode/dsh-ptc-runtime'
 import { brandString } from '@hackdevcode/dsh-brand'
 import Llm, { LlmAdapter, type ToolCallId, createUserMessage } from '@hackdevcode/dsh-llm'
 import type { GenerateOptions, LlmResolvedModelInfo, StreamChunk } from '@hackdevcode/dsh-llm'
-import Sessions, { type SessionId } from '@hackdevcode/dsh-session'
+import { type SessionId } from '@hackdevcode/dsh-session'
+import Sessions from '@hackdevcode/dsh-session-store'
+import PersistedSessionDataService from '@hackdevcode/dsh-session-data-persisted'
 import * as JsonlSessionPersistence from '@hackdevcode/dsh-session-persistence-jsonl'
 import Agents from '@hackdevcode/dsh-agent'
 import type { Agent, AgentHandle } from '@hackdevcode/dsh-agent'
@@ -90,7 +92,7 @@ async function load(exclusive = false, mode?: string, toolCallTimeoutMs?: number
   const modules = new Map<string, unknown>([
     ['browserUse', BrowserUse], ['prompt', SystemPrompt], ['tools', Tools], ['llm', Llm],
     ...rootRegistry === 'native' ? [['toolRegistry', NativeToolRegistry] as const] : [['ptcRuntime', PresentationRuntime] as const, ['toolRegistry', PtcToolRegistry] as const],
-    ['sessions', Sessions], ['agents', Agents], ['loop', AgentLoop], ['projections', Projections],
+    ['sessions', Sessions], ['sessionData', PersistedSessionDataService], ['agents', Agents], ['loop', AgentLoop], ['projections', Projections],
     ['fs', LocalFileSystem], ['workingDirectory', WorkingDirectory],
     ['model', { inject: ['llm'], apply(ctx: Context) { ctx.effect(() => ctx.llm.registerAdapter(['fixture'], model)) } }],
     ['browser', { inject: ['browserUse', 'agents', 'tools', 'systemPrompt', 'workingDirectory'], apply(ctx: Context) {
@@ -98,7 +100,7 @@ async function load(exclusive = false, mode?: string, toolCallTimeoutMs?: number
     } }],
   ])
   const configPath = join(root, 'cordis.yml')
-  await writeFile(configPath, JSON.stringify([...modules.keys()].map(name => ({ id: name, name, config: name === 'loop' ? { agents: [] } : name === 'prompt' && toolOrder !== undefined ? { toolOrder } : {} }))))
+  await writeFile(configPath, JSON.stringify([...modules.keys()].map(name => ({ id: name, name, config: name === 'prompt' && toolOrder !== undefined ? { toolOrder } : {} }))))
   const ctx = new Context()
   contexts.push(ctx)
   ctx.baseUrl = pathToFileURL(root).href + '/'
@@ -191,6 +193,7 @@ it('waits for SystemPrompt and ToolRuntime before reserving the provider', async
   const ctx = new Context()
   contexts.push(ctx)
   await ctx.plugin(BrowserUse)
+  await ctx.plugin(PersistedSessionDataService)
   await ctx.plugin(Projections)
   await ctx.plugin(Agents)
   provideWorkingDirectoryFixture(ctx)

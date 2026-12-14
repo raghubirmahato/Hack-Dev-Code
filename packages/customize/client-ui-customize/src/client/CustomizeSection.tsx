@@ -106,10 +106,24 @@ function ListSkeleton({ label }: { readonly label: string }) {
   )
 }
 
-function SkillsPage({ t, busy, run, face, rows }: PageProps & { rows: readonly SkillRow[] }) {
+function countSummary(
+  t: Translate,
+  shown: number,
+  total: number,
+  oneKey: 'skillsCountOne' | 'connectorsCountOne' | 'serversCountOne',
+  manyKey: 'skillsCount' | 'connectorsCount' | 'serversCount',
+): string {
+  if (shown !== total) return t('listShowingCount', { shown, total })
+  return total === 1 ? t(oneKey) : t(manyKey, { count: total })
+}
+
+function SkillsPage({ t, busy, run, face, rows, total }: PageProps & { rows: readonly SkillRow[]; total: number }) {
   return (
     <>
-      <p className={css.intro}>{t('skillsIntro')}</p>
+      <div className={css.head}>
+        <p className={css.intro}>{t('skillsIntro')}</p>
+        <Tag tone="neutral">{countSummary(t, rows.length, total, 'skillsCountOne', 'skillsCount')}</Tag>
+      </div>
       <ul className={css.cards}>
         {rows.map(skill => (
           <li key={skill.id} className={css.card}>
@@ -209,8 +223,9 @@ function SitesPanel({ t, busy, run, face, rows, note }: PageProps & {
   )
 }
 
-function ConnectorsPage({ t, busy, run, face, rows, connectTo, fail }: PageProps & {
+function ConnectorsPage({ t, busy, run, face, rows, total, connectTo, fail }: PageProps & {
   rows: readonly ConnectorRow[]
+  total: number
   /** Starts one sign-in and opens its link. */
   connectTo: (choice: ConnectorConnectChoice, name: string) => void
   fail: (message: string) => void
@@ -248,7 +263,10 @@ function ConnectorsPage({ t, busy, run, face, rows, connectTo, fail }: PageProps
   }
   return (
     <>
-      <p className={css.intro}>{t('connectorsIntro')}</p>
+      <div className={css.head}>
+        <p className={css.intro}>{t('connectorsIntro')}</p>
+        <Tag tone="neutral">{countSummary(t, rows.length, total, 'connectorsCountOne', 'connectorsCount')}</Tag>
+      </div>
       <ul className={css.cards}>
         {rows.map(connector => (
           <li key={connector.id} className={css.card}>
@@ -404,8 +422,9 @@ function ServerCard({ t, busy, run, face, server }: PageProps & { server: Server
   )
 }
 
-function ServersPage({ t, busy, run, face, rows, fail }: PageProps & {
+function ServersPage({ t, busy, run, face, rows, total, fail }: PageProps & {
   rows: readonly ServerRow[]
+  total: number
   fail: (message: string) => void
 }) {
   const [name, setName] = useState('')
@@ -422,7 +441,10 @@ function ServersPage({ t, busy, run, face, rows, fail }: PageProps & {
   }
   return (
     <>
-      <p className={css.intro}>{t('serversIntro')}</p>
+      <div className={css.head}>
+        <p className={css.intro}>{t('serversIntro')}</p>
+        <Tag tone="neutral">{countSummary(t, rows.length, total, 'serversCountOne', 'serversCount')}</Tag>
+      </div>
       <ul className={css.cards}>
         {rows.map(server => <ServerCard key={server.id} t={t} busy={busy} run={run} face={face} server={server} />)}
       </ul>
@@ -543,17 +565,26 @@ export function CustomizeSection(props: CustomizeSectionProps) {
   const fail = (message: string): void => { setActionError({ message }) }
   const shared: PageProps = { t, busy, run, face: props }
 
-  // Narrow skills, connectors and servers by id, title or description; App Control uses TextSearchIndex.
+  // Pre-index lowercase search text once per snapshot so filtering 100+ skills, connectors or servers stays fast.
+  const searchIndex = useMemo(() => {
+    const index = <T extends { id: string; title: string; description: string }>(rows: readonly T[]) =>
+      rows.map(row => ({ row, text: `${row.id} ${row.title} ${row.description}`.toLowerCase() }))
+    return {
+      skills: index(snapshot?.skills ?? []),
+      connectors: index(snapshot?.connectors ?? []),
+      servers: index(snapshot?.servers ?? []),
+    }
+  }, [snapshot])
   const needle = deferredQuery.toLowerCase()
   const { skills, connectors, servers } = useMemo(() => {
-    const match = <T extends { id: string; title: string; description: string }>(rows: readonly T[]): readonly T[] =>
-      needle === '' ? rows : rows.filter(row => `${row.id} ${row.title} ${row.description}`.toLowerCase().includes(needle))
+    const filterIndexed = <T,>(indexed: readonly { readonly row: T; readonly text: string }[]): readonly T[] =>
+      needle === '' ? indexed.map(item => item.row) : indexed.filter(item => item.text.includes(needle)).map(item => item.row)
     return {
-      skills: match(snapshot?.skills ?? []),
-      connectors: match(snapshot?.connectors ?? []),
-      servers: match(snapshot?.servers ?? []),
+      skills: filterIndexed(searchIndex.skills),
+      connectors: filterIndexed(searchIndex.connectors),
+      servers: filterIndexed(searchIndex.servers),
     }
-  }, [needle, snapshot])
+  }, [needle, searchIndex])
   const shown = page === 'skills' ? skills.length : page === 'connectors' ? connectors.length : servers.length
   const tab = (value: Page, label: string) => ({ value, label, id: `${baseId}-tab-${value}`, panelId: `${baseId}-panel-${value}` })
 
@@ -622,7 +653,7 @@ export function CustomizeSection(props: CustomizeSectionProps) {
           className={css.panel}
           hidden={page !== 'skills'}
         >
-          <SkillsPage {...shared} rows={skills} />
+          <SkillsPage {...shared} rows={skills} total={snapshot.skills.length} />
         </div>
       )}
       {snapshot !== undefined && visited.has('connectors') && (
@@ -634,7 +665,7 @@ export function CustomizeSection(props: CustomizeSectionProps) {
           hidden={page !== 'connectors'}
         >
           <SitesPanel {...shared} rows={snapshot.sites} note={setNotice} />
-          <ConnectorsPage {...shared} rows={connectors} connectTo={connectTo} fail={fail} />
+          <ConnectorsPage {...shared} rows={connectors} total={snapshot.connectors.length} connectTo={connectTo} fail={fail} />
         </div>
       )}
       {snapshot !== undefined && visited.has('servers') && (
@@ -645,7 +676,7 @@ export function CustomizeSection(props: CustomizeSectionProps) {
           className={css.panel}
           hidden={page !== 'servers'}
         >
-          <ServersPage {...shared} rows={servers} fail={fail} />
+          <ServersPage {...shared} rows={servers} total={snapshot.servers.length} fail={fail} />
         </div>
       )}
       {snapshot !== undefined && visited.has('apps') && (

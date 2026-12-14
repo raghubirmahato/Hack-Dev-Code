@@ -2,18 +2,9 @@
 
 /** Dictionary namespace owned by this plugin. */
 export const NS = 'subagent'
-
-/** English dictionary (the key-set source of truth). */
+/** English dictionary, key-identical to the Chinese source of truth. */
 export const en = {
   'section.title': 'Subagents',
-  'indicator.running': 'Subagents running: {count}',
-  'progress.completed': '{count} completed',
-  'progress.active': '{count} in progress',
-  'progress.inactive': '{count} not running',
-  'progress.external': '{count} external',
-  'list.more': 'Show {count} more',
-  'list.less': 'Show less',
-  'list.foldName': '{label} (subagents)',
   'duration.seconds': '{seconds}s',
   'duration.minutes': '{minutes}m {seconds}s',
   'duration.hours': '{hours}h {minutes}m {seconds}s',
@@ -27,7 +18,8 @@ export const en = {
   'tokens.thousand': '{value}K',
   'tokens.million': '{value}M',
   'tokens.total': '{value} tok',
-  'hover.owner': 'Owner: {name}',
+  'hover.name': 'Name: {name}',
+  'hover.from': 'From: {path}',
   'loading.label': 'Loading subagents…',
   'load.idle': 'Subagents not loaded',
   'load.error': 'Unable to load subagents',
@@ -42,20 +34,19 @@ export const en = {
   'activity.inactive': 'not running',
   'branch.collapse': 'Collapse {label} descendants',
   'branch.expand': 'Expand {label} descendants',
-  'count.total.one': '{count} subagent',
-  'count.total.other': '{count} subagents',
-  'count.running.one': '{count} subagent running',
-  'count.running.other': '{count} subagents running',
   'switcher.aria': 'Switch subagent: {title}',
   'tree.aria': 'Subagent sessions',
   'open.sidebar': 'Open in sidebar',
-  'open.floatWindow': 'Open in floating panel',
   'open.sidebar.aria': 'Open {label} in sidebar',
   'sidebar.chat': 'Chat',
   'readonly.oneShot.title': 'One-shot subagent record',
   'readonly.title': 'This subagent is read-only for now',
   'readonly.oneShot.body': 'One-shot tasks do not accept follow-ups; review the full execution record here.',
-} satisfies Record<string, string>
+  'count.total.one': '{count} subagent',
+  'count.total.other': '{count} subagents',
+  'count.running.one': '{count} subagent running',
+  'count.running.other': '{count} subagents running',
+}
 
-/** Key domain of the `subagent` namespace (en is the source of truth). */
+/** Key domain of the `subagent` namespace (zh is the source of truth). */
 export type SubagentKey = keyof typeof en

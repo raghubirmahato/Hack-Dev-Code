@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { Context } from '@hackdevcode/cordis'
 import { runInNewContext } from 'node:vm'
 import AgentRegistry from '@hackdevcode/dsh-agent'
+import PersistedSessionDataService from '@hackdevcode/dsh-session-data-persisted'
 import SessionProjectionRegistry from '@hackdevcode/dsh-session-projection'
 import type { Agent } from '@hackdevcode/dsh-agent'
 import type { SessionId } from '@hackdevcode/dsh-session'
@@ -17,6 +18,7 @@ async function harness(): Promise<{
   dispose: () => Promise<void>
 }> {
   const ctx = new Context()
+  await ctx.plugin(PersistedSessionDataService)
   await ctx.plugin(SessionProjectionRegistry)
   const fiber = await ctx.plugin(AgentRegistry)
   return {

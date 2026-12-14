@@ -1,7 +1,7 @@
 {
   "name": "@hackdevcode/dsh-plugin-market",
   "description": "Configured plugin market indexes for the Web Discover page and the plugin_market agent tool",
-  "version": "0.2.3-alpha.3",
+  "version": "0.3.0-rc.2",
   "publishConfig": {
     "access": "public"
   },
@@ -34,11 +34,13 @@
       "types": "./lib/typert.remote-client.d.ts",
       "default": "./lib/typert.remote-client.js"
     },
+    "./curated-index.json": "./curated-index.json",
     "./src/*": "./src/*",
     "./locale/*.json": "./locale/*.json",
     "./package.json": "./package.json"
   },
   "files": [
+    "curated-index.json",
     "locale/*.json",
     "lib/index.js",
     "lib/worker.cjs",
@@ -104,6 +106,7 @@
     "@hackdevcode/dsh-typert-protocol": "workspace:*",
     "@types/hosted-git-info": "^3.0.5",
     "@types/semver": "^7.8.0",
-    "@hackdevcode/dsh-session-projection": "workspace:*"
+    "@hackdevcode/dsh-session-projection": "workspace:*",
+    "@hackdevcode/dsh-session-data-persisted": "workspace:*"
   }
 }

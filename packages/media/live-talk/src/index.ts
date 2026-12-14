@@ -23,9 +23,17 @@ declare module '@hackdevcode/cordis' {
     liveTalk: LiveTalkService
   }
   interface Events {
-    /** Emitted when a Live talk turn fails (tool error, user correction, stop, or repeated request). */
+    /**
+     * Emitted when a Live talk turn fails (tool error, user correction, stop, or repeated request).
+     * @mode emit
+     * @param outcome - Session, utterance, reason, and tool details for the failed Live talk turn.
+     */
     'live-talk/turn-failed'(outcome: LiveTalkOutcomeRequest): void
-    /** Emitted when a multi-step Live talk task succeeds and qualifies as a playbook candidate. */
+    /**
+     * Emitted when a multi-step Live talk task succeeds and qualifies as a playbook candidate.
+     * @mode emit
+     * @param outcome - Session, utterance, and tool details for the completed Live talk task.
+     */
     'live-talk/task-completed'(outcome: LiveTalkOutcomeRequest): void
   }
 }

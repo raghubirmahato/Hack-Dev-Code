@@ -4,7 +4,7 @@
  */
 
 import type { Context as ClientContext } from '@hackdevcode/cordis'
-import type { ModelProviderGroup } from '@hackdevcode/dsh-api-remotes/client'
+import type { ModelProviderGroup } from '@hackdevcode/dsh-api-settings-controller/types'
 import { createSnapshotStore, type SnapshotStore } from '@hackdevcode/dsh-client-store'
 import type { SettingsFormPathOp, SettingsFormScope } from '@hackdevcode/dsh-client-ui-primitives/client'
 
@@ -204,7 +204,7 @@ export class ImageDescriberController {
     this.publish()
     let groups: readonly ModelProviderGroup[] | undefined
     try {
-      const response = await this.ctx.remote.session.modelCatalog()
+      const response = await this.ctx.remote.models.catalog()
       groups = response.ok ? response.value.groups : undefined
     } catch (_error) {
       // A connection that cannot answer shows the retry instead of an unhandled failure.

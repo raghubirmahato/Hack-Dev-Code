@@ -1,3 +1,4 @@
+import PersistedSessionDataService from '@hackdevcode/dsh-session-data-persisted'
 import SessionProjectionRegistry from '@hackdevcode/dsh-session-projection'
 import { executeToolFixture } from '@hackdevcode/dsh-tool-testkit'
 import * as NativeToolRegistry from '@hackdevcode/dsh-tool-registry-native'
@@ -14,6 +15,7 @@ describe('MCP result callback adaptation', () => {
   it('preserves the exact execution, arguments and canonical structured results', async () => {
     const ctx = new Context()
     try {
+      await ctx.plugin(PersistedSessionDataService)
       await ctx.plugin(SessionProjectionRegistry)
       await ctx.plugin(SystemPrompt)
       await ctx.plugin(ToolRuntime)
@@ -52,6 +54,7 @@ describe('MCP result callback adaptation', () => {
     'rejects invalid external results before exposing content (%j)', async (invalid) => {
       const ctx = new Context()
       try {
+        await ctx.plugin(PersistedSessionDataService)
         await ctx.plugin(SessionProjectionRegistry)
         await ctx.plugin(SystemPrompt)
         await ctx.plugin(ToolRuntime)
@@ -81,6 +84,7 @@ describe('MCP result callback adaptation', () => {
   ] as const)('classifies %s as an McpToolError', async (_label, raw, taskRequired, message, code) => {
     const ctx = new Context()
     try {
+      await ctx.plugin(PersistedSessionDataService)
       await ctx.plugin(SessionProjectionRegistry)
       await ctx.plugin(SystemPrompt)
       await ctx.plugin(ToolRuntime)

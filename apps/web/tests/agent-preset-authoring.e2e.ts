@@ -29,7 +29,7 @@ describe('web e2e: preset roster guidance', () => {
 
   it('shows the shipped roster with mode help and a read-only view, and no editing actions', async () => {
     onTestFailed(() => saveFailureShot(page, 'preset-roster-section'))
-    await expect.poll(() => page.locator('[data-agent-preset-id]').count()).toBe(4)
+    await expect.poll(() => page.locator('[data-agent-preset-id]').count()).toBe(5)
     const snapshot = await captureStableAria(page, '[role="dialog"]', scaffold.workspaceCwd)
     await compareOrRefreshGolden(join(EXPECTED, 'section.expected.md'), snapshot, mode)
     expect(snapshot).toContain('\u8ba9 Agent \u5e2e\u6211\u521b\u5efa\u9884\u8bbe\u6a21\u5f0f')

@@ -59,7 +59,7 @@ ctx.tools.register(defineTool({
 }))
 ```
 
-A definition's `guidance` is a system prompt section that existing tools show only while the tool is available: `ctx.tools.register()` registers it in the same effect as the tool and renders it, literally, only while the viewing scope's registrations resolve that definition, which under the shipped Native and PTC roots means while the scope can call the tool directly or in programs, so a restriction or a nearer same-name definition hides it. Tools that name the same `section` share one section, whose text receives the names of the tools the scope resolves; they must declare the same guidance, because the latest registration in the nearest registering scope decides it. Adding new guidance is discouraged ([rationale](../../../.agents/notes/implemented/architecture/2026-11-19-composable-tool-registries.md)); guidance may mention another plugin's tool without checking for it.
+A definition's `guidance` is a system prompt section that existing tools show only while the tool is available: `ctx.tools.register()` registers it in the same effect as the tool and renders it, literally, only while the viewing scope's registrations resolve that definition, which under the shipped Native and PTC roots means while the scope can call the tool directly or in programs, so a restriction or a nearer same-name definition hides it. Tools that name the same `section` share one section, whose text receives the names of the tools the scope resolves; they must declare the same guidance, because the latest registration in the nearest registering scope decides it. Adding new guidance is discouraged ([rationale](../../../docs/core-guidelines/prompt.md#p1)); guidance may mention another plugin's tool without checking for it.
 
 The unified schema DSL supports `string`, `number`, `integer`, `boolean`, `null`, `array`, `object`, author-only `json`, and exact-one `oneOf`; `InferValue` preserves exact types through 16 container levels before widening to `JsonValue`. A raw JSON Schema (`JsonSchemaNode`) is the wire-level counterpart shared with subagents, workflows, and MCP.
 
@@ -68,7 +68,7 @@ The unified schema DSL supports `string`, `number`, `integer`, `boolean`, `null`
 
 `ctx.tools` and every root registry implement `ToolRegistry`: `register(tool)`, `include(registry)`, `get(name, scope?)`, and `getAll(scope?)`. `include()` reads another registry's entries at every query and returns its disposer; the source keeps ownership of its definitions. A source's `getAll()` can list several definitions under one name, so a registry that includes it resolves each name through `get()` or treats a repeated name as a conflict. A registration or inclusion on `ctx.tools` reaches the root its scope selects and the roots selected below it, including roots that load later: nearer registrations and inclusions shadow farther ones, and one scope offering two different definitions under one name fails as `INVALID_TOOL_COMPOSITION`. A conflict that appears later, such as an included registry adding a second definition for an Agent, or an included registry that reads `ctx.tools`, fails the lookups that reach it; in a batch only the affected call fails, its result tells the model that the tool is misconfigured, and the deployment log records the failure's message, which names the conflicting definitions when the failure is an ambiguity. `ctx.tools.get()` and `getAll()` return the selected root's entries for the viewing scope: every visible tool under a native root, only `run_code` under a PTC root. Without an available root they throw `TOOL_REGISTRY_UNAVAILABLE`, like `execute()`.
 
-`ctx.tools.setRoot(registry)` installs the calling scope's root and hands it the registrations its scopes see; an unscoped call installs the deployment default. Agents use the nearest root, and each scope allows one. A root must not include or read `ctx.tools`; such a read fails with `INVALID_TOOL_COMPOSITION`, in `setRoot()`, which then keeps the scope's earlier selection, or in the later lookup or call that reaches it. Register tools through `ctx.tools`: a tool registered directly in a root skips the scope's conflict check, so another definition registered under its name through `ctx.tools` is accepted and the next `ctx.tools.getAll()` throws. A root selected again after it unloads keeps its single inclusion of the registrations. Selecting or unloading a root emits `tools/change`; an observer that throws fails the selection, which restores the earlier selection and emits `tools/change` again. An unloaded root stays selected as unavailable, so lookups, new batches, and prompt assemblies fail with `TOOL_REGISTRY_UNAVAILABLE` until a replacement is installed; an accepted batch settles through its root. Mount one root plugin:
+`ctx.tools.setRoot(registry)` installs the calling scope's root and hands it the registrations its scopes see; an unscoped call installs the deployment default. Agents use the nearest root, and each scope allows one. A root must not include or read `ctx.tools`; such a read fails with `INVALID_TOOL_COMPOSITION`, in `setRoot()`, which then keeps the scope's earlier selection, or in the later lookup or call that reaches it. Register tools through `ctx.tools`: a tool registered directly in a root skips the scope's conflict check, so another definition registered under its name through `ctx.tools` is accepted and the next `ctx.tools.getAll()` throws. A root selected again after it unloads keeps its single inclusion of the registrations. Selecting or unloading a root emits `tools/change`; every observer runs, and an observer that throws fails the selection, which restores the earlier selection and emits `tools/change` again. An unloaded root stays selected as unavailable, so lookups, new batches, and prompt assemblies fail with `TOOL_REGISTRY_UNAVAILABLE` until a replacement is installed; an accepted batch settles through its root. Mount one root plugin:
 
 ```yaml
 - name: '@hackdevcode/dsh-tools'
@@ -94,9 +94,13 @@ A provider whose tool depends on Agent state includes an `AgentToolRegistry` (ex
 
 A tool’s `projectContent` installs execution-prepared content before post-execute policies. Policies may still replace or block it; `finalizeContent` remains the final content transform after those policies.
 
+### Run tools on execution hosts
+
+`ctx.tools.setHosts(registry)` selects an execution host registry for the calling scope and the scopes below it without their own. `ctx.tools` includes the root each viewing scope selects in it, resolved at every query, so it stays above any root the scope selects, including one that loads later or reloads, and lookups, declarations, and calls go through it; it must not read `ctx.tools`. An entry it derives names its source in `origin` and has `resolveHost(args, exec)`, which preparation calls once, after the arguments are snapshotted and before `tools/pre-execute`, to select a `ToolHostTarget`: the host `id` and the working directory `cwd` there; a throw refuses the call. A program call does not bind; it inherits the target of the call whose token is its `parent`. `exec.host` carries the target to policy, approval, the tool body, and result observers. A tool declares `host: 'bound'` to run on the selected target, `'explicit'` when it takes hosts in its own arguments, or `'independent'` when a call takes no target machine, because its effect does not depend on one or the tool finds the machine it reads on its own; `'explicit'` and `'independent'` calls never target a host. A call that targets a host fails as `HOST_UNSUPPORTED` before policy unless its tool declares `'bound'`; it never falls back to the local host. [`@hackdevcode/dsh-tool-exec-host`](../../experimental/tool-exec-host/README.md) provides a host registry for the hosts of `ctx.execHosts`.
+
 ### Host presentation descriptors
 
-A tool can retain pure `presentCall()` and `presentResult()` methods for Host-local consumers. The built-in Web Client does not consume those values. It selects a renderer through `tool.call.toolview` and derives card props from raw call arguments, result content, failure state, and persisted metadata. The [Client-derived presentation decision](../../../.agents/notes/implemented/architecture/2026-08-23-client-derived-tool-presentation.md) owns this transport split.
+A tool can retain pure `presentCall()` and `presentResult()` methods for Host-local consumers. The built-in Web Client does not consume those values. It selects a renderer through `tool.call.toolview` and derives card props from raw call arguments, result content, failure state, and persisted metadata. The [Web tool UI package](../../client/ui-tool/README.md) owns client-side card rendering and `tool.call.toolview` registration.
 
 -----
 
@@ -110,7 +114,7 @@ This section explains how the package realizes the behavior above; the observabl
 
 ### Design concept
 
-The registry holds typed `ToolDefinition`s in scoped layers and projects them onto the model-facing `ToolSchema` set at request time — `output`, `execute`, `finalizeContent`, `timeoutMs`, and presentation callbacks never leak onto the wire. Built-in registries reuse the shared pipeline: `tools/pre-execute` (extensible allow/deny/ask) → registered monotonic guards → `tools/execute` (around-dispatch wrappers) → `tools/post-execute` (inspect/replace, attach context) → definition-owned `finalizeContent` → the observe-only `tools/result` event. Only the `tools/execute` view may replace the required signal, and the registry re-fuses the caller signal before the body.
+The registry holds typed `ToolDefinition`s in scoped layers and projects them onto the model-facing `ToolSchema` set at request time — `output`, `execute`, `finalizeContent`, `timeoutMs`, `host`, and presentation callbacks never leak onto the wire. Built-in registries reuse the shared pipeline: `tools/pre-execute` (extensible allow/deny/ask) → registered monotonic guards → `tools/execute` (around-dispatch wrappers) → `tools/post-execute` (inspect/replace, attach context) → definition-owned `finalizeContent` → the observe-only `tools/result` event. Only the `tools/execute` view may replace the required signal, and the registry re-fuses the caller signal before the body.
 
 ### Source map
 
@@ -127,13 +131,10 @@ The registry holds typed `ToolDefinition`s in scoped layers and projects them on
 - [`src/schema.ts`](src/schema.ts) — Typed tool definitions and model-facing schema projection.
 - [`src/json-schema.ts`](src/json-schema.ts) — Supported JSON Schema validation.
 - [`src/presentation.ts`](src/presentation.ts) — Tool-card render intents.
-- [`src/repair.ts`](src/repair.ts) — Tolerance for weaker models: argument JSON repair, schema-driven type coercion, argument signatures and lookalike tool names.
 
 ### Execution and cancellation
 
-Each typed invocation materializes and freezes parsed arguments, assigns an opaque correlation token, and runs policy and dispatch. A pre-execute denial may attach `ToolErrorInfo` beside its model-facing reason; the native and PTC durable projections preserve the structured name, code, and optional user-facing reason without adding that detail to model content. Cancellation is cooperative and quiescent: every tool body receives the caller-owned `exec.signal` and must observe it; cancellation before body invocation is `ABORTED_BEFORE_DISPATCH`, after invocation it replaces only a successful outcome with `ABORTED`, and a thrown signal reason or `Error` named `AbortError` without `HarnessError` identity keeps its message but carries `ABORTED`. A `tools/execute` wrapper that throws such a value after caller cancellation is classified the same way, as `ABORTED_BEFORE_DISPATCH` when the body never started. Denials, other wrapper failures, tool failures, post-policy failures, and timeout-owned `TOOL_TIMEOUT` remain more specific. Unknown and throwing tools become structured errors (`UNKNOWN_TOOL`), so a call fails without ending the turn.
-
-Argument text is parsed with conservative repair: code fences, trailing commas, JSON encoded twice and a forgotten final brace are fixed, while text cut off inside a string is never completed. A typed tool converts unambiguous types before validation (`"5"` for a number, `"true"` for a boolean, a JSON string for an array or object, one item for an array) and drops `null` for an optional field. Validation errors list at most five violations followed by the expected arguments, and an unparseable call says so; an unknown name lists lookalike names or the callable ones. These help models such as DeepSeek, Qwen and Llama recover in one step. Policies still see the arguments as the model sent them.
+Each typed invocation materializes and freezes parsed arguments, assigns an opaque correlation token, and runs policy and dispatch. A pre-execute denial may attach `ToolErrorInfo` beside its model-facing reason; the native and PTC durable projections preserve the structured name, code, and optional user-facing reason without adding that detail to model content. Cancellation is cooperative and quiescent: every tool body receives the caller-owned `exec.signal` and must observe it; cancellation before body invocation is `ABORTED_BEFORE_DISPATCH`, after invocation it replaces only a successful outcome with `ABORTED`, and a thrown signal reason or `Error` named `AbortError` without `HarnessError` identity keeps its message but carries `ABORTED`; a thrown reason object without a string `message`, such as an Agent cancellation cause, reports the canonical `tool call aborted` message, or `tool call aborted before dispatch` when the body never started. A `tools/execute` wrapper that throws such a value after caller cancellation is classified the same way, as `ABORTED_BEFORE_DISPATCH` when the body never started. Denials, other wrapper failures, tool failures, post-policy failures, and timeout-owned `TOOL_TIMEOUT` remain more specific. Unknown and throwing tools become structured errors (`UNKNOWN_TOOL`), so a call fails without ending the turn.
 
 ### PTC mode
 
@@ -154,11 +155,10 @@ Tool plugins call `ctx.tools.register()` and their schemas flow into prompt asse
 The package-level contract is enough for most consumers; read these when you need the surrounding domain.
 
 - [Tools subsystem](../../../docs/subsystems/tools.md) — the full pipeline types, schema DSL, and generated service API.
-- [Generated tool catalog](../../../docs/tool-catalog.md#tool-package-map) — the shipped tools' schemas the model receives.
+- [Generated tool catalog](../../../docs/tool-catalog.md#hackdevcodedsh-tool-registry-ptc) — the shipped tools' schemas the model receives.
 - [Tool execution pipeline](../../../docs/tool-execution-pipeline.md) — the pipeline visualized.
 - [Adding a tool cookbook](../../../docs/cookbook/adding-a-tool.md) — step-by-step tool authoring.
 - [Tool testkit](../../test-support/tool-testkit/README.md) — tool-definition and execution fixtures for tests and benchmarks.
-- [Cooperative cancellation Agent Note](../../../.agents/notes/implemented/architecture/2026-07-19-cooperative-tool-cancellation.md) — the full cancellation contract.
 - [Core group map](../README.md) — how the core packages compose.
 
 -----
@@ -170,7 +170,7 @@ The package-level contract is enough for most consumers; read these when you nee
 
 #### What the model sees
 
-In normal mode the model sees each visible definition's exact name, description, and JSON Schema; the shipped definitions are recorded in the generated [tool catalog](../../../docs/tool-catalog.md#tool-package-map). Agent-scoped restrictions, shadows, and extension registrations change that agent's end-tool set.
+In normal mode the model sees each visible definition's exact name, description, and JSON Schema; the shipped definitions are recorded in the generated [tool catalog](../../../docs/tool-catalog.md#hackdevcodedsh-tool-registry-ptc). Agent-scoped restrictions, shadows, and extension registrations change that agent's end-tool set.
 
 #### Token effect
 
@@ -184,7 +184,7 @@ Prefix-stable while visible definitions and their order are unchanged. Registrat
 
 #### What the model sees
 
-The loop retains model-emitted arguments and the registry's final content. Any thrown or denied call becomes exactly `Error: <message>`; structured user-facing failure detail is not added to that message. Invalid arguments read `Error: invalid arguments: <up to five violations>. Expected arguments: {name: type, optional?: type}`, and an unknown tool reads `Error: unknown tool "<name>": did you mean "<name>"? Call it with that exact name` or lists the callable tools. PTC mode renders the outer program's printed lines and return value, `(run_code completed with no output)` when both are empty, or `Error: code run failed (<kind>): <message>` followed conditionally by `Captured output:` and the captured lines. Inner dispatch events stay log-only, while a successful image-bearing sub-result is appended after the outer result as source-attributed context.
+The loop retains model-emitted arguments and the registry's final content. Any thrown or denied call becomes exactly `Error: <message>`; structured user-facing failure detail is not added to that message. PTC mode renders the outer program's printed lines and return value, `(run_code completed with no output)` when both are empty, or `Error: code run failed (<kind>): <message>` followed conditionally by `Captured output:` and the captured lines. Inner dispatch events stay log-only, while a successful image-bearing sub-result is appended after the outer result as source-attributed context.
 
 #### Token effect
 
@@ -194,46 +194,6 @@ Arguments, results, and additional context are data-dependent and resent until c
 
 Append-only; newly visible content follows the reusable request prefix and does not invalidate existing KV Cache entries.
 
-### Tool search
-
-#### What the model sees
-
-While a source registered with `ctx.tools.searchable()` exists (an MCP server with `toolLoading: search`), the model gets one `tool_search` tool (`query`, optional `limit` from 1 to 20, default 8) and the section below. A search adds the best matches across those sources and the core tool groups the agent has not loaded (a name match counts more than a description match) and lists each as `- <name> (<source>): <summary>`. A match from a core group loads the whole group, and the result ends with `Loaded tool groups: <names>. Their other tools were added too.`, which a resumed conversation reads to load them again; `ctx.tools.recordsGroupLoads()` lets another tool (the `skill` tool) record its loads the same way, after `ctx.tools.loadGroups()`.
-
-##### Search section
-
-```markdown
-Some tools are not in your tool list yet. Call tool_search with a few keywords for the capability you need to find and add them. Searchable: <sorted sources, such as group desktop, MCP server github>.
-```
-
-#### Token effect
-
-One schema and one line replace a loader schema and a catalog per source; added tools cost their own schemas from the next step.
-
-#### KV Cache effect
-
-The section names the sources as every agent starts with them, so loading tools never changes it; added tools join the request through the tool-update protocol like `load_tools` additions.
-
-### Replaced tool arguments
-
-#### What the model sees
-
-When a `tools/pre-execute` decision replaces a call's arguments, the call's own history entry keeps the model's arguments and the next request adds the user message below. A replacement the tool's schema rejects fails the call with `Error: a hook replaced the arguments of <tool> with ones that cannot be used: <violations>`, and the tool does not run.
-
-##### Replacement note
-
-```markdown
-Note: a hook changed the arguments of your <tool> call (<call id>) before it ran. It ran with: <arguments as JSON>
-```
-
-#### Token effect
-
-One short message per replaced call, proportional to the replacement's JSON size.
-
-#### KV Cache effect
-
-Appended after the call's result, so existing cached prefixes stay valid.
-
 ## Known Limitations and Deferred Work
 
 <a id="known-limitations-and-deferred-work"></a>
@@ -242,7 +202,7 @@ Appended after the call's result, so existing cached prefixes stay valid.
 These limits define when the registry needs special care. They are current package constraints, not a task backlog.
 
 - **Concurrency policy is not an event gate** — `executionMode()` reads the resolved tool definition directly; plugins can only declare a classifier on definitions they own.
-- **A `tools/pre-execute` rewrite leaves history as the model sent it** — an `allow` or `ask` decision may carry `updatedArguments`; the pipeline validates them against the tool's parameter schema, refuses one that would make a concurrency-safe call unsafe (the batch may already run it beside others), applies them before approval and guards, logs the replacement, and adds a `tool-arguments-replaced` context message to the next request naming the arguments the call ran with. The `tool/call` event and its card keep the model's original arguments.
+- **`tools/pre-execute` deliberately cannot rewrite `exec.arguments`** — logged and rendered args would desync from what ran; the rewrite design is [a proposed Agent Note](../../../.agents/notes/proposed/feature/2026-06-30-pre-tool-input-rewrite.md).
 - **Caller-defined subagent and workflow structured outputs remain object-rooted** — this is a consumer-level guard; the shared schema vocabulary and tool outputs support every JSON root.
 - **`timeoutMs` on a definition is declarative only** — the registry never enforces deadlines; enforcement requires the `@hackdevcode/dsh-tool-call-timeout-policy` wrapper.
 - **Some tool prompt text stays when its tool is restricted** — only a definition's `guidance` follows the tool's availability. Sections registered apart from their tool with `systemPrompt.section()`, such as bash's, stay while their plugin is loaded. So do the sections of per-Agent providers (Web, Plan, Office, Team) and CUA, the delegation depth context, the `send_message` and `list_agents` lines of the subagent identity context, and the skill catalog message.

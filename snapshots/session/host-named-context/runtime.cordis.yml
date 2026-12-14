@@ -1,0 +1,8 @@
+- insert:
+    - id: exec-host
+      name: '@hackdevcode/dsh-exec-host'
+    - id: tool-exec-host
+      name: '@hackdevcode/dsh-tool-exec-host'
+      config:
+        style: switch
+        allowHostSwitch: true

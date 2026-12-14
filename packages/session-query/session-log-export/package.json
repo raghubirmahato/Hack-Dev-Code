@@ -1,7 +1,7 @@
 {
   "name": "@hackdevcode/dsh-session-log-export",
   "description": "Web Session-log ZIP export and Session Markdown copy",
-  "version": "0.2.3-alpha.3",
+  "version": "0.3.0-rc.2",
   "publishConfig": {
     "access": "public"
   },
@@ -55,6 +55,7 @@
     "@hackdevcode/cordis": "workspace:~",
     "@hackdevcode/cordis-plugin-loader": "workspace:~",
     "@hackdevcode/dsh-agent": "workspace:*",
+    "@hackdevcode/dsh-agent-loop-testkit": "workspace:*",
     "@hackdevcode/dsh-attachment": "workspace:*",
     "@hackdevcode/dsh-client-connection": "workspace:*",
     "@hackdevcode/dsh-client-locale": "workspace:*",
@@ -69,6 +70,7 @@
     "@hackdevcode/dsh-client-ui-slots": "workspace:*",
     "@hackdevcode/dsh-commands": "workspace:*",
     "@hackdevcode/dsh-session": "workspace:*",
+    "@hackdevcode/dsh-session-store": "workspace:*",
     "@hackdevcode/dsh-session-persistence": "workspace:*",
     "@hackdevcode/dsh-session-query": "workspace:*",
     "@hackdevcode/dsh-session-title": "workspace:*",

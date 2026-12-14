@@ -8,6 +8,7 @@ import { Context } from '@hackdevcode/cordis'
 import { launcherPath } from '@hackdevcode/node-addon-system/landlock-run'
 import { LocalSandboxProvider } from '@hackdevcode/dsh-sandbox-local'
 import { SandboxPolicyService } from '@hackdevcode/dsh-sandbox-policy'
+import PersistedSessionDataService from '@hackdevcode/dsh-session-data-persisted'
 import SessionProjectionRegistry from '@hackdevcode/dsh-session-projection'
 import { SandboxBashExecutor } from '@hackdevcode/dsh-bash-sandbox'
 import LocalSubprocessRuntime from '@hackdevcode/dsh-subprocess-local'
@@ -60,6 +61,7 @@ async function sandboxedBash(workspace: string, mode: 'read-only' | 'workspace-w
   ctx = new Context()
   await ctx.plugin(LocalSandboxProvider, {})
   ;(ctx.sandbox as LocalSandboxProvider).internals = { probeBwrap: () => false }
+  await ctx.plugin(PersistedSessionDataService)
   await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SandboxPolicyService, { mode, workspaceRoot: workspace })
   await ctx.plugin(LocalSubprocessRuntime)

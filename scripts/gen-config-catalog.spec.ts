@@ -290,7 +290,7 @@ describe('config catalog rendering', () => {
       entry: 'packages/demo/demo/src/index.ts',
       kind: 'config',
       inject,
-      pastes: [{ text: 'export interface DemoConfig {}', source: 'packages/demo/demo/src/index.ts:3' }],
+      pastes: [{ text: 'export interface DemoConfig {}', source: 'packages/demo/demo/src/index.ts' }],
     },
     { pkg: '@hackdevcode/dsh-plain', dir: 'packages/demo/plain', entry: 'packages/demo/plain/src/index.ts', kind: 'no-config', inject },
   ]
@@ -303,5 +303,7 @@ describe('config catalog rendering', () => {
       '<!-- BEGIN GENERATED config-catalog:library -->',
     ])
     expect(en[0]).toContain('- `inject`: `jobs`')
+    expect(en[0]).toContain('- `source`: [`packages/demo/demo/src/index.ts`](../packages/demo/demo/src/index.ts)')
+    expect(en[0]).not.toContain('index.ts:3')
   })
 })

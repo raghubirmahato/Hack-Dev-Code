@@ -1,7 +1,7 @@
 {
   "name": "@hackdevcode/dsh-creation-recommendations",
   "description": "Create persistent removable interface plugins from explicit conversation needs",
-  "version": "0.2.3-alpha.3",
+  "version": "0.3.0-rc.2",
   "publishConfig": {
     "access": "public"
   },
@@ -43,6 +43,7 @@
     "@hackdevcode/dsh-tools": "workspace:*",
     "@hackdevcode/dsh-agent": "workspace:*",
     "@hackdevcode/dsh-session": "workspace:*",
+    "@hackdevcode/dsh-session-store": "workspace:*",
     "@hackdevcode/dsh-session-projection": "workspace:*",
     "@hackdevcode/dsh-plugin-manager": "workspace:*",
     "@hackdevcode/dsh-api-remote-access": "workspace:*",
@@ -50,7 +51,8 @@
     "@hackdevcode/dsh-app-boot": "workspace:*",
     "@hackdevcode/dsh-skill": "workspace:*",
     "@hackdevcode/dsh-sandbox-policy": "workspace:*",
-    "@hackdevcode/dsh-tool-testkit": "workspace:*"
+    "@hackdevcode/dsh-tool-testkit": "workspace:*",
+    "@hackdevcode/dsh-session-data-persisted": "workspace:*"
   },
   "dependencies": {
     "@hackdevcode/dsh-brand": "workspace:*",
@@ -59,7 +61,8 @@
     "zod": "4.6.6",
     "@hackdevcode/dsh-client-ui-creation-recommendations": "workspace:*",
     "@hackdevcode/dsh-action-cards": "workspace:*",
-    "@hackdevcode/dsh-client-ui-action-cards": "workspace:*"
+    "@hackdevcode/dsh-client-ui-action-cards": "workspace:*",
+    "@hackdevcode/dsh-official-bundles": "workspace:*"
   },
   "files": [
     "icon.svg",

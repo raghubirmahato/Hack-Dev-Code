@@ -1,6 +1,30 @@
 # Voice input
 
-The services and events this area of Hack Dev Code adds to the Cordis context, generated from the source by `pnpm run gen-cordis-catalog`. The packages themselves are described in their own READMEs under `packages/`.
+Experimental speech recognition has three roles: the [Service Definition](../../packages/experimental/speech-to-text/README.md) routes named providers, the [SenseVoice provider](../../packages/experimental/speech-to-text-sensevoice/README.md) owns local inference, and the [Remote consumer](../../packages/experimental/api-speech-to-text/README.md) serves the browser. The [optional bundle](../../packages/experimental/voice-input-bundle/README.md) composes them with the microphone UI.
+
+## Provider selection
+
+`SpeechProviderId` brands the registration identity. `SpeechProviderInfo` carries a display name, accepted `languages` hints and `host-local` or `cloud` processing location. `SpeechRequest` contains WAV bytes and optional provider/language selection; `resolve()` produces `SpeechSpec` with one captured provider instance. A missing provider or unsupported language fails; replacement or withdrawal invalidates resolved work. Audio never falls back to a different provider.
+
+`defaultProvider: auto` selects, before recording, the first registered `autoOrder` provider that records without preparation, otherwise the first that is neither `unavailable` nor `failed`. The bundle orders the [DeepSeek cloud provider](../../packages/experimental/speech-to-text-deepseek/README.md) before SenseVoice, so a signed-in DeepSeek account or a configured DeepSeek API key uses cloud recognition. The cloud provider sends recordings to `/v1/tools/asr` with the credential `ctx.deepseekAuth` releases, the account sign-in before the API key, and stays `unavailable` with `sign-in-required` while neither is configured. The service detects the language itself, so the cloud provider lists only `auto`; a provider that does not list the saved language receives `auto`. Expected failures carry a `SpeechFailureCode` through the Remote for localized recovery.
+
+`SpeechProvider.transcribe()` accepts one complete `SpeechInput` and an `AbortSignal`. `Transcript` returns plain `text`, `audioSeconds` and `inferenceSeconds`. Providers honor cancellation and settle their work before deregistration completes. The local provider serializes calls, bounds its queue and manages its worker lifetime independently of Sessions.
+
+## Browser and Host ownership
+
+The browser owns microphone tracks and the unsent draft. `TranscriptionRequest` sends canonical base64 PCM16 WAV through the authenticated Remote. `SpeechCatalog` advertises available providers, the default selection and recording byte/duration limits. The API validates this process input before recognition.
+
+The input facade captures a revision-bearing selection before recording. `InputActions.insertText()` inserts one undoable plain-text edit only while the selection revision is current and submission permits editing. A rejected insertion leaves the transcript available for explicit insertion. Switching Sessions or disposing the plugin invalidates late results. Recognition itself writes no Session event; ordinary user submission owns the final model-visible text.
+
+## Preparation and settings
+
+`SpeechProviderInfo.downloadSources` advertises preparation origins. `SpeechPreparationOptions.downloadSource` selects one for a task; omission preserves provider policy. SenseVoice validates the advertised choice, pins a manual source without fallback, and rejects source changes during active preparation. The UI keeps a choice for retries in the current card; it is not a persisted recognition preference.
+
+The Host provider owns one preparation task across page and Session changes. The Client shares one `follow()` subscription across the composer, setup prompt and bundle details. Optional `SpeechSetupEstimate` metadata supplies provider-specific planning hints, separate from measured progress. `SpeechPreparationStepKind` identifies ordered resource operations; `SpeechPreparationStep` records each status and start time. The complete `SpeechPreparationState` retains these steps after cancellation or failure. The collapsed UI shows the current operation; expanding lists all steps, with byte progress or elapsed time only for the running step. Closing an observer never cancels preparation. Verified files survive retries and idle worker reclamation.
+
+Failed preparation can include `SpeechDownloadFailure` with the asset, source origin, classified reason and optional diagnostic code or HTTP status. The Client localizes recovery advice; raw download causes remain on the Host.
+
+The microphone occupies `conversation.input.activity`, between the model selector and Send. Clicking starts capture and expands the toolbar; Stop transcribes and inserts into the draft. The activity preserves the editor and submit action, owns local feedback, and releases expansion on unmount. Cancel, Escape or hiding the page discards capture. Waveform history displays measured microphone amplitude. Bundle details contain recognition preferences, preparation state and progress. Explicit enablement uses `plugins.bundle.activation` to guide users with missing models to setup; the list shows only the bundle description and switch.
 
 <!-- BEGIN GENERATED cordis-surface (gen-cordis-catalog.ts) — do not edit between markers -->
 
@@ -9,6 +33,54 @@ The services and events this area of Hack Dev Code adds to the Cordis context, g
 ## Cordis API
 
 Generated from source by `scripts/gen-cordis-catalog.ts` (verified fresh by `pnpm run verify-cordis-catalog` in doc-sync; regenerate with `pnpm run gen-cordis-catalog`) — the language sides differ only in locale-specific paired document paths. Signature blocks use a `ts cordis-catalog` fence and keep the original source JSDoc; dispatch modes are defined in the [primer](../cordis-primer.md#dispatch-modes), and the framework-inherited `ctx` API lives in [cordis-api/inherited.md](../cordis-api/inherited.md).
+
+<a id="ctxlivetalk--livetalkservice"></a>
+
+### `ctx.liveTalk` — `LiveTalkService`
+
+Tracks Sessions currently in Live talk mode, appends the fixed byte-stable Live talk guidance section to `system-prompt/assemble` only for active Live talk Sessions, and broadcasts Live talk turn outcomes.
+
+```ts cordis-catalog
+/**
+ * Check synchronously whether Live talk is active for `sessionId`.
+ * @param sessionId - Session identity.
+ * @returns true while Live talk guidance is active for the Session.
+ */
+hasActiveSession(sessionId: SessionId): boolean
+
+/**
+ * Enable or disable Live talk voice-mode guidance for one Session.
+ * @param request - Session id and desired active flag.
+ * @returns updated Session state.
+ */
+@Remote setActive(request: LiveTalkToggleRequest): LiveTalkSessionState
+
+/**
+ * Query whether Live talk is currently enabled for one Session.
+ * @param request - Session id to inspect.
+ * @returns current active state.
+ */
+@Remote isActive(request: LiveTalkQueryRequest): LiveTalkSessionState
+
+/**
+ * The newest assistant reply with text of an active Live talk Session, so the Client can speak it once the turn
+ * ends. Replies are noted as they are appended while Live talk is on; a Session that is not in Live talk answers
+ * nothing.
+ * @param request - the Session to read.
+ * @returns the reply's log position and text, or nothing when no reply has arrived since Live talk started.
+ */
+@Remote latestReply(request: LiveTalkQueryRequest): LiveTalkReply | null
+
+/**
+ * Record a Live talk turn outcome and emit the matching Host event for self-improvement consumers.
+ * @param request - failure or multi-step completion details.
+ */
+@Remote reportTurnOutcome(request: LiveTalkOutcomeRequest): void
+```
+
+Types: [SessionId](core.md)
+
+Source: [`packages/media/live-talk/src/index.ts`](../../packages/media/live-talk/src/index.ts)
 
 <a id="ctxspeechcontroller--speechcontroller"></a>
 
@@ -53,11 +125,20 @@ Speech calls never activate or submit to an Agent.
 
 /**
  * Validate and transcribe one recording through the explicit provider selection.
- * @param request - canonical WAV encoded as base64, provider id and language hint.
+ * @param request - canonical WAV encoded as base64, provider id, language hint, and optional clean-up override.
  * @param signal - Client cancellation or Remote contribution disposal.
  * @returns final transcript without adding a Session event.
  */
 @Remote async transcribe(request: TranscriptionRequest, signal: AbortSignal): Promise<Transcript>
+
+/**
+ * Transcribe one VAD-segmented speech phrase while recording so partial text appears live in the draft.
+ * Defaults clean-up to off for low latency while preserving personal vocabulary and prior-phrase context.
+ * @param request - phrase WAV encoded as base64, provider id, language hint, and optional previous context.
+ * @param signal - Client cancellation or Remote contribution disposal.
+ * @returns phrase transcript without adding a Session event.
+ */
+@Remote async transcribePhrase(request: PhraseTranscriptionRequest, signal: AbortSignal): Promise<Transcript>
 ```
 
 Source: [`packages/experimental/api-speech-to-text/src/index.ts`](../../packages/experimental/api-speech-to-text/src/index.ts)
@@ -88,6 +169,12 @@ listProviders(): readonly SpeechProviderInfo[]
  * @returns an initial snapshot followed by the latest provider states.
  */
 async *follow(caller: AbortSignal): AsyncIterable<SpeechSnapshot>
+
+/**
+ * Read the current dictation preferences (clean-up toggle and normalized personal vocabulary).
+ * @returns detached clean-up flag and deduplicated personal vocabulary list.
+ */
+dictationPreferences(): SpeechDictationPreferences
 
 /**
  * Read provider readiness and current user preferences together.
@@ -136,4 +223,42 @@ async transcribe(spec: SpeechSpec, signal: AbortSignal): Promise<Transcript>
 ```
 
 Source: [`packages/experimental/speech-to-text/src/index.ts`](../../packages/experimental/speech-to-text/src/index.ts)
+
+<a id="live-talk-events"></a>
+
+### `live-talk/*` events
+
+<a id="live-talktask-completed--emit"></a>
+
+#### `live-talk/task-completed` — emit
+
+Emitted when a multi-step Live talk task succeeds and qualifies as a playbook candidate.
+
+```ts cordis-catalog
+/**
+ * Emitted when a multi-step Live talk task succeeds and qualifies as a playbook candidate.
+ * @mode emit
+ * @param outcome - Session, utterance, and tool details for the completed Live talk task.
+ */
+'live-talk/task-completed'(outcome: LiveTalkOutcomeRequest): void
+```
+
+Source: [`packages/media/live-talk/src/index.ts`](../../packages/media/live-talk/src/index.ts)
+
+<a id="live-talkturn-failed--emit"></a>
+
+#### `live-talk/turn-failed` — emit
+
+Emitted when a Live talk turn fails (tool error, user correction, stop, or repeated request).
+
+```ts cordis-catalog
+/**
+ * Emitted when a Live talk turn fails (tool error, user correction, stop, or repeated request).
+ * @mode emit
+ * @param outcome - Session, utterance, reason, and tool details for the failed Live talk turn.
+ */
+'live-talk/turn-failed'(outcome: LiveTalkOutcomeRequest): void
+```
+
+Source: [`packages/media/live-talk/src/index.ts`](../../packages/media/live-talk/src/index.ts)
 <!-- END GENERATED cordis-surface -->

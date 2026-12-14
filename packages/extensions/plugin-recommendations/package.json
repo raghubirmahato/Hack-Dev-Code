@@ -1,7 +1,7 @@
 {
   "name": "@hackdevcode/dsh-plugin-recommendations",
   "description": "Official plugin suggestions with explicit user activation and persistent conversation decisions",
-  "version": "0.2.3-alpha.3",
+  "version": "0.3.0-rc.2",
   "publishConfig": {
     "access": "public"
   },
@@ -51,11 +51,13 @@
     "@hackdevcode/dsh-llm": "workspace:*",
     "@hackdevcode/dsh-agent": "workspace:*",
     "@hackdevcode/dsh-session": "workspace:*",
+    "@hackdevcode/dsh-session-store": "workspace:*",
     "@hackdevcode/dsh-plugin-manager": "workspace:*",
     "@hackdevcode/dsh-app-boot": "workspace:*",
     "@hackdevcode/dsh-package-manifest": "workspace:*",
     "@hackdevcode/dsh-api-remote-access": "workspace:*",
-    "@hackdevcode/dsh-skill": "workspace:*"
+    "@hackdevcode/dsh-skill": "workspace:*",
+    "@hackdevcode/dsh-session-data-persisted": "workspace:*"
   },
   "dependencies": {
     "zod": "4.6.6",

@@ -13,12 +13,13 @@ export const PROFILE_TEMPLATES: Record<string, ProfileTemplate> = {
   },
   web: {
     bundles: [
-      '@hackdevcode/dsh-base', '@hackdevcode/dsh-web-app', '@hackdevcode/dsh-cua-bundle',
+      '@hackdevcode/dsh-base', '@hackdevcode/dsh-web-app',
       '@hackdevcode/dsh-experimental-plugin-market-bundle', '@hackdevcode/dsh-experimental-session-search',
       '@hackdevcode/dsh-experimental-tool-worktree',
       '@hackdevcode/dsh-experimental-voice-input-bundle',
       '@hackdevcode/dsh-read-aloud-bundle',
       '@hackdevcode/dsh-experimental-terminal-bundle',
+      '@hackdevcode/dsh-client-ui-exec-host',
     ],
   },
   headless: {
@@ -27,8 +28,14 @@ export const PROFILE_TEMPLATES: Record<string, ProfileTemplate> = {
   sdk: {
     bundles: ['@hackdevcode/dsh-base', '@hackdevcode/dsh-sdk-app'],
   },
+  'sdk-preset': {
+    bundles: ['@hackdevcode/dsh-base', '@hackdevcode/dsh-sdk-app', '@hackdevcode/dsh-sdk-preset'],
+  },
   'sdk-minimal': {
     bundles: ['@hackdevcode/dsh-sdk-minimal'],
+  },
+  'cua-mcp': {
+    bundles: ['@hackdevcode/dsh-cua-mcp'],
   },
 }
 
@@ -59,6 +66,24 @@ export const INSTALLATION_OWNED_PROFILE_TUPLES: Readonly<Record<string, readonly
       '@hackdevcode/dsh-experimental-plugin-market-bundle', '@hackdevcode/dsh-experimental-session-search',
       '@hackdevcode/dsh-experimental-tool-worktree',
     ],
+    // Web profiles from before CUA moved into the built-in web-app bundle.
+    [
+      '@hackdevcode/dsh-base', '@hackdevcode/dsh-web-app', '@hackdevcode/dsh-cua-bundle',
+      '@hackdevcode/dsh-experimental-plugin-market-bundle', '@hackdevcode/dsh-experimental-session-search',
+      '@hackdevcode/dsh-experimental-tool-worktree',
+      '@hackdevcode/dsh-experimental-voice-input-bundle',
+      '@hackdevcode/dsh-read-aloud-bundle',
+      '@hackdevcode/dsh-experimental-terminal-bundle',
+    ],
+    // Web profiles from before remote SSH execution hosts were on by default.
+    [
+      '@hackdevcode/dsh-base', '@hackdevcode/dsh-web-app',
+      '@hackdevcode/dsh-experimental-plugin-market-bundle', '@hackdevcode/dsh-experimental-session-search',
+      '@hackdevcode/dsh-experimental-tool-worktree',
+      '@hackdevcode/dsh-experimental-voice-input-bundle',
+      '@hackdevcode/dsh-read-aloud-bundle',
+      '@hackdevcode/dsh-experimental-terminal-bundle',
+    ],
   ],
 }
 
@@ -71,6 +96,11 @@ export const RETIRED_BUNDLES: ReadonlySet<string> = new Set([
   // The Web composition mounts personalized recommendations itself
   // ([upgrade guide](../../../../docs/upgrade-guide/v0.2.2-rc.5/personalized-recommendations-bundle-retired/guide.md)).
   '@hackdevcode/dsh-personalized-recommendations',
+  // The Web composition mounts the DeepSeek chat import row itself; the package stays installed as its plugin
+  // ([upgrade guide](../../../../docs/upgrade-guide/v0.2.3-alpha.4/deepseek-chat-import-bundle-retired/guide.md)).
+  '@hackdevcode/dsh-deepseek-chat-import',
+  // The Web composition mounts desktop and Chrome control directly via web-app/cua.patch.yml.
+  '@hackdevcode/dsh-cua-bundle',
 ])
 
 /** The bundle list a `hackdev plugin` init uses for a name with no shipped template. */
@@ -81,11 +111,10 @@ export const DEFAULT_PROFILE_BUNDLES: readonly string[] = ['@hackdevcode/dsh-bas
  * runtime dependency of the installation that declares `dsh.bundle.patch`,
  * an `icon`, and `./locale/*.json` display metadata, selected by no shipped
  * template, and offered switched off by the plugin manager when listed
- * ([rationale](../../../../.agents/notes/implemented/process/2026-09-15-shipped-optional-bundles.md),
+ * ([rationale](../../../../.agents/notes/archived/process/2026-09-15-shipped-optional-bundles.md),
  * [admission](../../../../.agents/notes/implemented/architecture/2026-09-21-experimental-capabilities-as-optional-bundles.md)).
  */
 export const OPTIONAL_BUNDLES: readonly string[] = [
-  '@hackdevcode/dsh-cua-mcp',
   '@hackdevcode/dsh-timeline',
   '@hackdevcode/dsh-office-frame-forwarding-bundle',
   '@hackdevcode/dsh-experimental-ralph-bundle',
@@ -96,10 +125,11 @@ export const OPTIONAL_BUNDLES: readonly string[] = [
   '@hackdevcode/dsh-experimental-inspector-profile',
   '@hackdevcode/dsh-experimental-liveshare',
   '@hackdevcode/dsh-experimental-forge-bundle',
-  '@hackdevcode/dsh-deepseek-chat-import',
+  '@hackdevcode/dsh-session-auto-resume',
   '@hackdevcode/dsh-client-ui-connectors',
   '@hackdevcode/dsh-hooks-claude-code',
   '@hackdevcode/dsh-hooks-codex',
+  '@hackdevcode/dsh-im-bundle',
 ]
 
 /** Public DSH release members available through the ordinary on-demand bundle installer. */

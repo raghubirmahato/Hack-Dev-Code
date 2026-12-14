@@ -4,14 +4,12 @@
 export const INSTALL_GIT_EXAMPLE = 'https://github.com/author/dsh-plugin'
 /** Local-path template a field still holding it reports as needing the actual path; no guide entry shows it. */
 export const INSTALL_PATH_EXAMPLE = '/Users/name/my-plugin'
-
 /** Plugin manager locale key union. */
 export type PluginManagerLocaleKey = keyof typeof en
 
-/** English dictionary (the key-set source of truth). */
+/** English dictionary checked against the Chinese key set. */
 export const en = {
   panel: 'Plugins',
-  settingsEntry: 'Plugins',
   clientSyncing: 'Syncing plugins on this page…',
   clientSyncFailed: 'Some plugins could not sync on this page. Host enablement is unchanged.',
   clientSyncRetry: 'Retry this page',

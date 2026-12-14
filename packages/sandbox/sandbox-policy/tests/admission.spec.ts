@@ -5,8 +5,8 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Context } from '@hackdevcode/cordis'
 import { createUserMessage } from '@hackdevcode/dsh-llm'
-import { Session, type SessionId } from '@hackdevcode/dsh-session'
-import { mountAgentLoopTestDependencies, mountAgentLoopTestHarness } from '@hackdevcode/dsh-agent-loop-testkit'
+import { type SessionId } from '@hackdevcode/dsh-session'
+import { createDetachedSession, mountAgentLoopTestDependencies, mountAgentLoopTestHarness } from '@hackdevcode/dsh-agent-loop-testkit'
 import SandboxPolicy from '@hackdevcode/dsh-sandbox-policy'
 import ApprovalService from '@hackdevcode/dsh-user-approval'
 import { describe, expect, it, vi } from 'vitest'
@@ -46,11 +46,14 @@ describe.each(['pre-step', 'prepareCall'] as const)('%s context changes', (phase
           return prepare(provider, model, signal)
         })
       }
-      ctx.on('llm/stream', (request, next) => {
-        expect(request.messages).toEqual(Session.create(agent.id, agent.session.snapshotEvents(), agent.session.header).deriveMessages())
+      ctx.on('llm/stream', async function* (request, next) {
+        const replay = await createDetachedSession(ctx, {
+          id: agent.id, seed: agent.session.snapshotEvents(), header: agent.session.header,
+        })
+        expect(request.messages).toEqual(replay.deriveMessages())
         expect(Object.isFrozen(request.messages)).toBe(true)
         expect(request.messages.every(message => Object.isFrozen(message))).toBe(true)
-        return next()
+        yield* next()
       })
       agent.followup(createUserMessage({ content: [{ type: 'text', text: 'Read the active project.' }], source: { kind: 'user' } }))
       await agent.whenIdle()

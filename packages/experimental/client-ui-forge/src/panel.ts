@@ -6,7 +6,7 @@ import type { ChangeRequestRef, ChangeRequestSnapshot, ForgeReadiness, ForgeRepo
 import type { SessionChangeRequest } from '@hackdevcode/dsh-experimental-forge-session'
 import type {} from '@hackdevcode/dsh-experimental-worktree'
 import type {} from '@hackdevcode/dsh-sandbox-policy'
-import { pluginRecordOf } from '@hackdevcode/dsh-session'
+import { pluginRecordOf } from '@hackdevcode/dsh-session-store'
 import type { Session, SessionEvent } from '@hackdevcode/dsh-session'
 import type { ProjectionHandle } from '@hackdevcode/dsh-session-projection'
 import { deadline } from '@hackdevcode/dsh-timeout'

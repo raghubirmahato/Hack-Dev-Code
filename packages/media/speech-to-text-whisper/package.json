@@ -1,7 +1,7 @@
 {
   "name": "@hackdevcode/dsh-speech-to-text-whisper",
   "description": "Local multilingual Whisper ONNX transcription with Silero VAD v5 in a managed sherpa-onnx process",
-  "version": "0.2.3-alpha.3",
+  "version": "0.3.0-rc.2",
   "publishConfig": {
     "access": "public"
   },
@@ -52,6 +52,7 @@
   "devDependencies": {
     "@hackdevcode/cordis": "workspace:~",
     "@hackdevcode/dsh-experimental-speech-to-text": "workspace:*",
+    "@hackdevcode/dsh-session-data-persisted": "workspace:*",
     "@hackdevcode/dsh-subprocess": "workspace:*",
     "@hackdevcode/dsh-subprocess-local": "workspace:*",
     "tsx": "^4.23.13"

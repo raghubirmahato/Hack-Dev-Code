@@ -1,7 +1,7 @@
 {
   "name": "@hackdevcode/dsh-read-aloud-bundle",
   "description": "Experimental read-aloud of assistant replies with local offline Kokoro speech synthesis",
-  "version": "0.2.3-alpha.3",
+  "version": "0.3.0-rc.2",
   "icon": "./icon.svg",
   "publishConfig": {
     "access": "public"

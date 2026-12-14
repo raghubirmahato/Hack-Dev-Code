@@ -324,9 +324,13 @@ export class UserQuestionService extends TypertRemoteService {
     for (const question of request.questions) {
       const intent = question.intent
       if (intent === undefined) continue
-      const labels = intent.kind === 'approval'
-        ? [intent.approve, intent.reject, ...intent.always === undefined ? [] : [intent.always]]
-        : [intent.approve, ...intent.team === undefined ? [] : [intent.team]]
+      let labels: string[]
+      if (intent.kind === 'approval') {
+        labels = [intent.approve, intent.reject]
+        if (intent.remember !== undefined) labels.push(intent.remember.approve, intent.remember.reject)
+      } else {
+        labels = [intent.approve, ...intent.team === undefined ? [] : [intent.team]]
+      }
       const options = question.options ?? []
       const unoffered = labels.find(label => !options.some(option => option.label === label))
       if (unoffered !== undefined) {

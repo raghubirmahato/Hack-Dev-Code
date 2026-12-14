@@ -15,6 +15,7 @@ import * as ptc from '@hackdevcode/dsh-tool-registry-ptc'
 import Tools, { defineTool } from '@hackdevcode/dsh-tools'
 import { NativeToolRegistry } from '@hackdevcode/dsh-tools/pipeline'
 import SystemPrompt from '@hackdevcode/dsh-system-prompt'
+import PersistedSessionDataService from '@hackdevcode/dsh-session-data-persisted'
 import SessionProjectionRegistry from '@hackdevcode/dsh-session-projection'
 
 await assert.rejects(import('@hackdevcode/dsh-tool-registry-ptc/run-code'), { code: 'ERR_PACKAGE_PATH_NOT_EXPORTED' })
@@ -24,6 +25,7 @@ assert.equal(Object.hasOwn(ptc, 'renderToolsSdkPy'), false)
 assert.equal(ptc.PtcToolRegistry.Config, ptc.Config)
 const ctx = new Context()
 try {
+  await ctx.plugin(PersistedSessionDataService)
   await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt)
   await ctx.plugin(Tools)

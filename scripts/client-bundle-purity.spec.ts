@@ -462,7 +462,7 @@ describe('client bundle purity gate', () => {
   })
 
   it('lets inline-safe libraries inline', () => {
-    expect(resolveId('@hackdevcode/dsh-session/surface')).toBeNull()
+    expect(resolveId('@hackdevcode/dsh-session/types')).toBeNull()
     expect(resolveId('@hackdevcode/dsh-brand')).toBeNull()
     expect(resolveId('@hackdevcode/dsh-deque')).toBeNull()
     expect(resolveId('@hackdevcode/dsh-util-time')).toBeNull()

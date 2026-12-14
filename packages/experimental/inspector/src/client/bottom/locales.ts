@@ -1,3 +1,4 @@
+
 /** English labels checked against the bottom-panel dictionary. */
 export const en = {
   title: 'NodeJS inspector',
@@ -5,7 +6,11 @@ export const en = {
   close: 'Collapse',
   resize: 'Resize NodeJS inspector panel',
   frameTitle: 'NodeJS inspector',
-} satisfies Record<string, string>
+  tabsLabel: 'Developer tools views',
+  tabError: 'This tab failed to render.',
+  panelError: 'This panel failed to render.',
+  retry: 'Retry',
+}
 
 declare module '@hackdevcode/dsh-client-ui-slots/client' {
   interface LocaleNamespaceMap {

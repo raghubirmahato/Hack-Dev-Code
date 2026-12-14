@@ -8,6 +8,10 @@ export type AgentPresetSettingsKey =
   | 'builtInGroup'
   | 'customGroup'
   | 'seatHint'
+  | 'composerSeatHint'
+  | 'composerSeatLabel'
+  | 'composerNoticeTitle'
+  | 'composerNoticeBody'
   | 'headerHint'
   | 'nav'
   | 'sectionIntro'
@@ -15,6 +19,8 @@ export type AgentPresetSettingsKey =
   | 'view'
   | 'presetStandardName'
   | 'presetStandardDescription'
+  | 'presetChatName'
+  | 'presetChatDescription'
   | 'presetPtcName'
   | 'presetPtcDescription'
   | 'presetMinimalName'
@@ -35,12 +41,17 @@ export type AgentPresetSettingsKey =
   | 'createPluginMissing'
 
 /** English copy. */
-export const en: Record<AgentPresetSettingsKey, string> = {
+export const en = {
   ...guideEn,
   builtInGroup: 'Built-in', customGroup: 'Custom',
   sectionIntro: 'Choose the agent’s tools and how it works. Use Standard mode for everyday tasks, or Creator mode to add capabilities to DSH.',
 
   seatHint: 'Choose the agent preset for your new task',
+  composerSeatHint: 'Choose the agent preset this task continues with',
+  composerSeatLabel: 'Agent preset: {name}',
+  composerNoticeTitle: 'You can switch modes before starting the conversation',
+  composerNoticeBody:
+    'The mode sets the agent’s tools and how it works. Use Standard mode to carry out tasks, or Chat mode for conversation and everyday search.',
   headerHint: 'The agent preset chosen when this task started',
   nav: 'Agent presets',
 
@@ -50,6 +61,9 @@ export const en: Record<AgentPresetSettingsKey, string> = {
   presetStandardName: 'Standard mode',
   presetStandardDescription:
     'Work with code, files, and information. Suitable for most tasks, with search, editing, terminal commands, and other tools available as needed.',
+  presetChatName: 'Chat mode',
+  presetChatDescription:
+    'A conversation close to DeepSeek Chat on the web. It searches the web and reads links as needed, and does not read or change files or run commands.',
   presetPtcName: 'PTC mode',
   presetPtcDescription:
     'Includes all Standard mode capabilities. Better suited to tasks that call tools in batches and then filter, organize, deduplicate, count, or summarize the results.',
@@ -76,10 +90,10 @@ export const en: Record<AgentPresetSettingsKey, string> = {
   createPluginChecking: 'Checking whether Creator mode is available',
   createPluginUnavailable: 'Temporarily unavailable. Reopen this menu to retry',
   createPluginMissing: 'Creator mode is not included in this configuration',
-
 }
 
 // The resolution itself is the shared fold in `dsh-agent-preset-registry/display`,
 // re-exported here so every surface in this plugin reads one path; the
 // Settings plugin list inlines the same fold over this plugin's dictionaries.
 export { isBuiltInPreset, presetDisplayText } from '@hackdevcode/dsh-agent-preset-registry/display'
+export type { PresetDisplaySource, PresetDisplayText } from '@hackdevcode/dsh-agent-preset-registry/types'

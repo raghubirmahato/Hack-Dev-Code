@@ -1,7 +1,7 @@
 {
   "name": "@hackdevcode/dsh-session-format-catalog",
   "description": "Build-static first-party Session format codec and migration catalog",
-  "version": "0.2.3-alpha.3",
+  "version": "0.3.0-rc.2",
   "publishConfig": {
     "access": "public"
   },
@@ -45,10 +45,13 @@
   },
   "peerDependencies": {
     "@hackdevcode/cordis": "workspace:~",
-    "@hackdevcode/dsh-session": "workspace:*"
+    "@hackdevcode/dsh-session": "workspace:*",
+    "@hackdevcode/dsh-session-store": "workspace:*"
   },
   "devDependencies": {
     "@hackdevcode/cordis": "workspace:~",
-    "@hackdevcode/dsh-session": "workspace:*"
+    "@hackdevcode/dsh-session": "workspace:*",
+    "@hackdevcode/dsh-session-store": "workspace:*",
+    "@hackdevcode/dsh-agent-loop-testkit": "workspace:*"
   }
 }

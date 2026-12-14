@@ -1,7 +1,7 @@
 {
   "name": "@hackdevcode/dsh-audit-log",
   "description": "Opt-in append-only SHA-256 hash-chained JSONL audit log for tool calls and trust decisions",
-  "version": "0.2.3-alpha.3",
+  "version": "0.3.0-rc.2",
   "publishConfig": {
     "access": "public"
   },

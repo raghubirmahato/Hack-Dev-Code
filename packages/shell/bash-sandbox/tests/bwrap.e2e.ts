@@ -7,8 +7,9 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { Context } from '@hackdevcode/cordis'
 import { LocalSandboxProvider } from '@hackdevcode/dsh-sandbox-local'
 import { SandboxPolicyService } from '@hackdevcode/dsh-sandbox-policy'
+import PersistedSessionDataService from '@hackdevcode/dsh-session-data-persisted'
 import SessionProjectionRegistry from '@hackdevcode/dsh-session-projection'
-import { bwrapProfileArgs } from '@hackdevcode/dsh-sandbox-local/src/profiles.ts'
+import { bwrapProfileArgs } from '@hackdevcode/dsh-util-bwrap'
 import { SandboxBashExecutor } from '@hackdevcode/dsh-bash-sandbox'
 import LocalSubprocessRuntime from '@hackdevcode/dsh-subprocess-local'
 import type { ShellExecSpec, ShellExecution, ShellRunResult } from '@hackdevcode/dsh-shell'
@@ -55,6 +56,7 @@ async function tempDir(base: string): Promise<string> {
 async function sandboxedBash(workspace: string, mode: 'read-only' | 'workspace-write'): Promise<SandboxBashExecutor> {
   ctx = new Context()
   await ctx.plugin(LocalSandboxProvider, {})
+  await ctx.plugin(PersistedSessionDataService)
   await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SandboxPolicyService, { mode, workspaceRoot: workspace })
   await ctx.plugin(LocalSubprocessRuntime)

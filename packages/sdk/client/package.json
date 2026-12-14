@@ -1,7 +1,7 @@
 {
   "name": "@hackdevcode/dsh-sdk-client",
   "description": "TypeScript client SDK for driving a Hack Dev Code runtime subprocess over stdio JSON-RPC: the HackDevCode high-level turns API and the lower-level HarnessClient",
-  "version": "0.2.3-alpha.3",
+  "version": "0.3.0-rc.2",
   "publishConfig": {
     "access": "public"
   },
@@ -33,16 +33,20 @@
     "@hackdevcode/dsh": "workspace:*"
   },
   "peerDependencies": {
+    "@hackdevcode/dsh-error": "workspace:*",
     "@hackdevcode/dsh-llm": "workspace:*",
     "@hackdevcode/dsh-sdk-protocol": "workspace:*",
     "@hackdevcode/dsh-session": "workspace:*",
     "@hackdevcode/cordis": "workspace:~"
   },
   "devDependencies": {
+    "@hackdevcode/dsh-error": "workspace:*",
     "@hackdevcode/dsh-llm": "workspace:*",
     "@hackdevcode/dsh-sdk-protocol": "workspace:*",
     "@hackdevcode/dsh-session": "workspace:*",
+    "@hackdevcode/dsh-session-store": "workspace:*",
     "@hackdevcode/cordis": "workspace:~",
-    "@hackdevcode/dsh-experimental-translator": "workspace:*"
+    "@hackdevcode/dsh-experimental-translator": "workspace:*",
+    "@hackdevcode/dsh-agent-loop-testkit": "workspace:*"
   }
 }

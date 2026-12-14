@@ -58,17 +58,7 @@ The `servers` record maps each stable provider id to one server command. The pro
 | `shutdownTimeoutMs` | `5000` | Graceful `shutdown`/`exit` budget before escalation |
 | `killGraceMs` | `2000` | Request-cancel and SIGTERM→SIGKILL escalation grace |
 
-### Detected servers
-
-With `detect: true`, the provider also registers the servers [`dsh-lsp-detect`](../lsp-detect/README.md) finds installed: `typescript-language-server` (the process working directory's `node_modules/.bin` and its ancestors, then `PATH`), `pyright-langserver` or `basedpyright-langserver`, `gopls`, `rust-analyzer`, and `clangd` on `PATH`. A configured entry wins: a detected server is skipped when a configured one has its id or maps any of its extensions. Finding nothing registers no provider and logs that at info level instead of failing the load; the Web bundle mounts the provider this way.
-
-```yaml
-- name: '@hackdevcode/dsh-lsp-stdio'
-  config:
-    detect: true
-```
-
-Without `detect`, `servers` must contain at least one entry with non-empty ids; timer budgets must be positive integers within Node's timer range, and byte caps must be positive. The generated [configuration catalog](../../../docs/config-catalog.md#hackdevcodedsh-lsp-stdio) is the exhaustive source for every accepted field.
+`servers` must contain at least one entry with non-empty ids; timer budgets must be positive integers within Node's timer range, and byte caps must be positive. The generated [configuration catalog](../../../docs/config-catalog.md#hackdevcodedsh-lsp-stdio) is the exhaustive source for every accepted field.
 
 ### What a query does
 
@@ -117,9 +107,7 @@ This section explains the design decisions behind the provider and where the cod
 
 ### Protocol behavior
 
-Initialization advertises UTF-16 positions, workspace folders and configuration, markdown/plaintext hover, link support for definition and implementation, and published and pulled diagnostics, with no dynamic registration; the server's returned capabilities are authoritative. An omitted server `positionEncoding` defaults to `utf-16`; any other value fails the query. The client answers `workspace/configuration` from static config, accepts lifecycle bookkeeping requests, and rejects `workspace/applyEdit` — it never applies edits or runs commands. Navigation maps `Location` directly and `LocationLink` from `targetUri` plus `targetSelectionRange`; hover normalization accepts `MarkupContent` and `MarkedString` shapes, preserves string values, renders language-tagged values as fenced code, and joins arrays with one blank line. Missing results, malformed ranges or positions, and malformed hover encodings fail as structured `LSP_MALFORMED_RESPONSE` errors.
-
-Diagnostics use the same per-workspace queue and transient open as a query. A server that advertises `diagnosticProvider` is asked with `textDocument/diagnostic`; otherwise the host listens for `textDocument/publishDiagnostics` about the opened document (comparing URIs with the drive letter's case and percent-encoding normalized) and keeps the newest report once reports stop for 300 ms, waiting at most 10 seconds for the first. No report in time answers `undefined`. Severity numbers map to `error`, `warning`, `information` and `hint`, a missing severity reads as `error`, codes become text, and entries without a range or message are dropped. Declaring diagnostics support is what makes servers such as `typescript-language-server` publish at all, so navigation-only use now also receives reports it ignores.
+Initialization advertises UTF-16 positions, workspace folders and configuration, markdown/plaintext hover, and link support for definition and implementation, with no dynamic registration; the server's returned capabilities are authoritative. An omitted server `positionEncoding` defaults to `utf-16`; any other value fails the query. The client answers `workspace/configuration` from static config, accepts lifecycle bookkeeping requests, and rejects `workspace/applyEdit` — it never applies edits or runs commands. Navigation maps `Location` directly and `LocationLink` from `targetUri` plus `targetSelectionRange`; hover normalization accepts `MarkupContent` and `MarkedString` shapes, preserves string values, renders language-tagged values as fenced code, and joins arrays with one blank line. Missing results, malformed ranges or positions, and malformed hover encodings fail as structured `LSP_MALFORMED_RESPONSE` errors.
 
 </details>
 

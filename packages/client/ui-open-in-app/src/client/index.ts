@@ -19,7 +19,7 @@ import type {} from '@hackdevcode/dsh-client-ui-sidebar-files/client'
 import type {} from '@hackdevcode/dsh-api-gateway/client'
 import type {} from '@hackdevcode/dsh-api-remotes/client'
 import { selectSessionDirectory } from '@hackdevcode/dsh-api-session-controller/client/directories'
-import type {} from '@hackdevcode/dsh-api-session-controller/remote'
+import type {} from '@hackdevcode/dsh-api-workspace-files/remote'
 import { OPEN_IN_APP_ICON_PREFIX_ROUTE } from '@hackdevcode/dsh-host-open-in-app/shared'
 import { OpenInAppController } from './controller.ts'
 import { registerSessionOpenWith } from './session-open-with.ts'
@@ -46,7 +46,7 @@ export type { OpenPathActionProps, OpenPathInjected } from './OpenPathAction.tsx
 export type { OpenPathEmptyActionProps } from './OpenPathEmptyAction.tsx'
 
 /** Required services: sessions, layout selection, the slot registry, copy, Remote calls, and shortcuts. */
-export const inject = ['contextMenus', 'sidebarRight', 'sidebarRightTabs', 'sessions', 'slots', 'locale', 'remote', 'remote.session', 'remote.workspaceFiles', 'shortcuts', 'layout']
+export const inject = ['contextMenus', 'sidebarRight', 'sidebarRightTabs', 'sessions', 'slots', 'locale', 'remote', 'remote.desktopFiles', 'remote.workspaceFiles', 'shortcuts', 'layout']
 
 /**
  * Client plugin body: register dictionaries, workspace directory controls, and

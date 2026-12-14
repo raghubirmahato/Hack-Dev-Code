@@ -1,0 +1,65 @@
+{
+  "name": "@hackdevcode/dsh-im-bundle",
+  "description": "Opt-in IM automation: Telegram durable store and Lark bots created from the plugin page, each with its own agent session",
+  "version": "0.3.0-rc.2",
+  "publishConfig": {
+    "access": "public"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/hack-dev-code/hack-dev-code.git",
+    "directory": "packages/experimental/im-bundle"
+  },
+  "type": "module",
+  "main": "lib/index.js",
+  "types": "lib/types/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./lib/types/index.d.ts",
+      "default": "./lib/index.js"
+    },
+    "./src/*": "./src/*",
+    "./package.json": "./package.json",
+    "./cordis.patch.yml": "./cordis.patch.yml",
+    "./locale/*.json": "./locale/*.json"
+  },
+  "files": [
+    "icon.svg",
+    "locale/*.json",
+    "docs",
+    "lib/index.js",
+    "cordis.patch.yml",
+    "lib/types/**/*.d.ts",
+    "lib/types/**/*.d.ts.map",
+    "lib/**/*.js.map",
+    "src"
+  ],
+  "license": "MIT",
+  "peerDependencies": {
+    "@hackdevcode/cordis": "workspace:~"
+  },
+  "devDependencies": {
+    "@hackdevcode/cordis": "workspace:~",
+    "@hackdevcode/cordis-plugin-include": "workspace:~",
+    "@hackdevcode/cordis-plugin-loader": "workspace:~"
+  },
+  "dependencies": {
+    "@hackdevcode/cordis-plugin-http": "workspace:~",
+    "@hackdevcode/cordis-plugin-im-core": "workspace:~",
+    "@hackdevcode/cordis-plugin-im-markdown": "workspace:~",
+    "@hackdevcode/cordis-plugin-im-adapter-lark": "workspace:~",
+    "@hackdevcode/cordis-plugin-im-adapter-telegram": "workspace:~",
+    "@hackdevcode/dsh-client-ui-im-connector": "workspace:*",
+    "@hackdevcode/dsh-im": "workspace:*",
+    "@hackdevcode/dsh-im-connector": "workspace:*",
+    "@hackdevcode/dsh-im-connector-lark": "workspace:*",
+    "@hackdevcode/dsh-im-session-commands": "workspace:*",
+    "@hackdevcode/dsh-im-telegram-store": "workspace:*"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
+  },
+  "icon": "./icon.svg"
+}

@@ -11,7 +11,9 @@ import AgentRegistry from '@hackdevcode/dsh-agent'
 import AgentLoop from '@hackdevcode/dsh-agent-loop'
 import LlmRuntime, { createUserMessage, LlmAdapter, LlmError, resolveRetryPolicy  } from '@hackdevcode/dsh-llm'
 import type { GenerateOptions, ResolvedRetryPolicy, StreamChunk } from '@hackdevcode/dsh-llm'
-import SessionStore, { type SessionId } from '@hackdevcode/dsh-session'
+import { type SessionId } from '@hackdevcode/dsh-session'
+import SessionStore from '@hackdevcode/dsh-session-store'
+import PersistedSessionDataService from '@hackdevcode/dsh-session-data-persisted'
 import SessionProjectionRegistry from '@hackdevcode/dsh-session-projection'
 import SystemPrompt from '@hackdevcode/dsh-system-prompt'
 import ToolRuntime from '@hackdevcode/dsh-tools'
@@ -62,7 +64,8 @@ async function loadYaml(lines: readonly string[]): Promise<Context> {
   context.loader.builtins.include = Include
   const modules = new Map<string, unknown>([
     ['@hackdevcode/dsh-llm', LlmRuntime],
-    ['@hackdevcode/dsh-session', SessionStore],
+    ['@hackdevcode/dsh-session-store', SessionStore],
+    ['@hackdevcode/dsh-session-data-persisted', PersistedSessionDataService],
     ['@hackdevcode/dsh-session-projection', SessionProjectionRegistry],
 
     ['@hackdevcode/dsh-system-prompt', SystemPrompt],
@@ -94,7 +97,8 @@ describe('real Loader composition', () => {
   it('loads provider-supplied policy and records recovery through the shipping loop', { timeout: 60_000 }, async () => {
     const loaded = await loadYaml([
       "- name: '@hackdevcode/dsh-llm'",
-      "- name: '@hackdevcode/dsh-session'",
+      "- name: '@hackdevcode/dsh-session-store'",
+      "- name: '@hackdevcode/dsh-session-data-persisted'",
       "- name: '@hackdevcode/dsh-session-projection'",
       "- name: '@hackdevcode/dsh-system-prompt'",
       "- name: '@hackdevcode/dsh-tools'",

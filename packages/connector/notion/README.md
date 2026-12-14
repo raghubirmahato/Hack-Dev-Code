@@ -61,7 +61,7 @@ Turning the row off in Plugin Manager, or uninstalling the package, ends the reg
 | `url` | `https://mcp.notion.com/mcp` | Streamable HTTP MCP endpoint of the Notion server |
 | `toolLoading` | `on-demand` | `on-demand` keeps Notion's tools hidden from each agent until it loads them; `eager` sends every tool definition with every request |
 
-The generated [config catalog](../../../docs/config-catalog.md#deepseek-aidsh-notion) is the exhaustive source of supported fields. Connection and authorization budgets use the manager and mcp-client defaults. The saved grant is bound to `url`; changing it requires connecting the account again.
+The generated [config catalog](../../../docs/config-catalog.md#hackdevcodedsh-notion) is the exhaustive source of supported fields. Connection and authorization budgets use the manager and mcp-client defaults. The saved grant is bound to `url`; changing it requires connecting the account again.
 
 -----
 

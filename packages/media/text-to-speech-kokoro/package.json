@@ -1,7 +1,7 @@
 {
   "name": "@hackdevcode/dsh-text-to-speech-kokoro",
   "description": "Local offline Kokoro-82M (Apache-2.0) text-to-speech provider through sherpa-onnx-node",
-  "version": "0.2.3-alpha.3",
+  "version": "0.3.0-rc.2",
   "publishConfig": {
     "access": "public"
   },

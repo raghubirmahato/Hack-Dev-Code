@@ -7,7 +7,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { Context } from '@hackdevcode/cordis'
 import type { SandboxPolicy } from '@hackdevcode/dsh-sandbox'
 import { LocalSandboxProvider } from '@hackdevcode/dsh-sandbox-local'
-import { bwrapProfileArgs } from '../src/profiles.ts'
+import { bwrapProfileArgs } from '@hackdevcode/dsh-util-bwrap'
 import { checkExtraWrites, checkRedirectedRoot } from './extra-roots.ts'
 
 /**

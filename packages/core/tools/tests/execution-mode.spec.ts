@@ -1,4 +1,5 @@
 /** Covers fail-closed per-call classification and model-schema isolation. */
+import PersistedSessionDataService from '@hackdevcode/dsh-session-data-persisted'
 import SessionProjectionRegistry from '@hackdevcode/dsh-session-projection'
 import { ToolExecutionPipeline } from '@hackdevcode/dsh-tools/pipeline'
 
@@ -15,6 +16,7 @@ const testToolSignal = new AbortController().signal
 
 async function setup() {
   const ctx = new Context()
+  await ctx.plugin(PersistedSessionDataService)
   await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt)
   await ctx.plugin(ToolRuntime)

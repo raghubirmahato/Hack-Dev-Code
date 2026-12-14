@@ -70,10 +70,21 @@ declare module './context.ts' {
   }
 }
 
-function enhanceError(error: Error) {
+// Construct the native error thrown by a failed access from its placeholder.
+// This function must be called directly in a proxy trap,
+// so that the second and third lines of the stack are this function and the trap.
+function enhanceAccessError(placeholder: Error) {
+  const error = new Error(placeholder.message)
   const lines = error.stack!.split('\n')
-  lines.splice(0, 2, `Error: ${error.message}`)
+  lines.splice(0, 3, `Error: ${error.message}`)
   error.stack = lines.join('\n')
+  return error
+}
+
+// An access creates this placeholder before its outcome is known, since capturing a stack is costly.
+function createAccessError(message: string): Error {
+  const error = Object.create(Error.prototype)
+  error.message = message
   return error
 }
 
@@ -105,12 +116,9 @@ export namespace Property {
   export interface Accessor {
     /** Discriminator. */
     type: 'accessor'
-    /**
-     * Compute the property value; `error` carries the caller stack for diagnostics. It is created only for a hook
-     * that declares the parameter, so a hook that does not use it should leave it out.
-     */
+    /** Compute the property value; throwing `error`, a stack-less placeholder, makes the access throw a native `Error` with its message and the caller stack. */
     get: (this: Context, receiver: any, error: Error) => any
-    /** Optional setter; return `false` to reject the write. */
+    /** Optional setter; return `false` to reject the write. Throwing `error`, the same placeholder as `get` receives, throws a native `Error` at the caller. */
     set?: (this: Context, value: any, receiver: any, error: Error) => boolean
   }
 }
@@ -185,35 +193,26 @@ export class ReflectService {
         return getTraceable(ctx, Reflect.get(target, prop, ctx))
       }
 
-      // Every service and mixin read passes here, so the error that carries the caller's stack is created only
-      // when something can use it: a failed lookup, an accessor that declares it, or an `internal/get` listener.
-      // Capturing a stack on every read made each one cost microseconds, which UI renders felt.
-      let error: Error | undefined
-      const fail = () => error ??= new Error(`cannot get property "${prop}" without inject`)
+      const error = createAccessError(`cannot get property "${prop}" without inject`)
 
       try {
         const def = target.reflect.props[prop]
         if (def?.type === 'accessor') {
-          return def.get.length > 1
-            ? def.get.call(ctx, ctx[symbols.receiver], fail())
-            : def.get.call(ctx, ctx[symbols.receiver], undefined as never)
+          return def.get.call(ctx, ctx[symbols.receiver], error)
         }
 
         // a fiber-less def site cannot declare `inject` at all, so it keeps the unchecked root access.
         const defSite = (ctx[symbols.shadow] as Context | undefined) ?? ctx
         if (!defSite.fiber.runtime) return ctx.reflect.get(prop, false)
-        const resolve = () => {
+        return ctx.events.waterfall('internal/get', ctx, prop, error, () => {
           const result = locate(defSite, prop)
-          if (!result) throw fail()
+          if (!result) throw error
           if (result.impl) return getTraceable(ctx, result.impl.value)
-          const inactive = fail()
-          inactive.message = `cannot get required service "${prop}" in inactive context`
-          throw inactive
-        }
-        if (!ctx.events._hooks['internal/get']?.length) return resolve()
-        return ctx.events.waterfall('internal/get', ctx, prop, fail(), resolve)
+          error.message = `cannot get required service "${prop}" in inactive context`
+          throw error
+        })
       } catch (e: any) {
-        throw e === error ? enhanceError(e) : e
+        throw e === error ? enhanceAccessError(e) : e
       }
     },
 
@@ -222,11 +221,11 @@ export class ReflectService {
         return Reflect.set(target, prop, value, ctx)
       }
 
-      const error = new Error(`cannot set property "${prop}" without provide`)
+      const error = createAccessError(`cannot set property "${prop}" without provide`)
       const def = target.reflect.props[prop]
       if (!def) {
         if (!ctx.fiber.runtime) return Reflect.set(target, prop, value, ctx)
-        throw enhanceError(error)
+        throw enhanceAccessError(error)
       }
 
       try {
@@ -239,7 +238,7 @@ export class ReflectService {
           return ctx.reflect.set(prop, value, error)
         })
       } catch (e: any) {
-        throw e === error ? enhanceError(e) : e
+        throw e === error ? enhanceAccessError(e) : e
       }
     },
 
@@ -295,7 +294,7 @@ export class ReflectService {
    *
    * @param name — the service name.
    * @param value — the new service value.
-   * @param error — carrier for the caller stack in diagnostics.
+   * @param error — the context proxy's stack-less access-failure placeholder; unused.
    * @returns `true` on success.
    * @throws when `name` was never provided, or was provided by another fiber.
    */
@@ -417,23 +416,22 @@ export class ReflectService {
     const self = this
     return this.ctx.fiber.effect(function* () {
       const entries = Array.isArray(mixins) ? mixins.map(key => [key, key]) : Object.entries(mixins)
-      const getTarget = (ctx: Context) => {
+      const getTarget = (ctx: Context, error: Error) => {
         // TODO enhance error message
         return ctx[source]
       }
       for (const [key, value] of entries) {
-        // The hooks leave out the error parameter they do not use, so a read does not capture a stack.
         yield self.accessor(value, {
-          get(receiver) {
-            const service = getTarget(this)
+          get(receiver, error) {
+            const service = getTarget(this, error)
             if (isNullable(service)) return service
             const mixin = receiver ? withProps(receiver, service) : service
             const value = Reflect.get(service, key, mixin)
             if (typeof value !== 'function') return value
             return value.bind(mixin ?? service)
           },
-          set(value, receiver) {
-            const service = getTarget(this)
+          set(value, receiver, error) {
+            const service = getTarget(this, error)
             const mixin = receiver ? withProps(receiver, service) : service
             return Reflect.set(service, key, value, mixin)
           },

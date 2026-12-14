@@ -15,6 +15,7 @@ import { Context, Service } from '@hackdevcode/cordis'
 import { SandboxProvider, SandboxUnavailableError } from '@hackdevcode/dsh-sandbox'
 import type { ConfinedArgv, RunnerFailureRule, SandboxExecutionPolicy, SandboxPolicy } from '@hackdevcode/dsh-sandbox'
 import { resolvePwshPath } from '@hackdevcode/dsh-pwsh-local'
+import PersistedSessionDataService from '@hackdevcode/dsh-session-data-persisted'
 import SessionProjectionRegistry from '@hackdevcode/dsh-session-projection'
 import { SandboxPolicyService } from '@hackdevcode/dsh-sandbox-policy'
 import LocalSubprocessRuntime from '@hackdevcode/dsh-subprocess-local'
@@ -77,6 +78,7 @@ async function setup(
     }
   }
   const ctx = new Context()
+  await ctx.plugin(PersistedSessionDataService)
   await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(FakeSandboxProvider)
   await ctx.plugin(SandboxPolicyService, { mode: 'workspace-write', workspaceRoot: spillDir })

@@ -15,7 +15,9 @@ import ComputerUseRegistry from '@hackdevcode/dsh-computer-use'
 import LocalAttachmentStore from '@hackdevcode/dsh-attachment-local'
 import LlmRuntime, { LlmAdapter, type ToolCallId, createUserMessage } from '@hackdevcode/dsh-llm'
 import type { GenerateOptions, LlmResolvedModelInfo, StreamChunk } from '@hackdevcode/dsh-llm'
-import SessionStore, { type SessionId } from '@hackdevcode/dsh-session'
+import { type SessionId } from '@hackdevcode/dsh-session'
+import SessionStore from '@hackdevcode/dsh-session-store'
+import PersistedSessionDataService from '@hackdevcode/dsh-session-data-persisted'
 import SessionProjectionRegistry from '@hackdevcode/dsh-session-projection'
 import SystemPrompt from '@hackdevcode/dsh-system-prompt'
 import ToolRuntime from '@hackdevcode/dsh-tools'
@@ -83,7 +85,7 @@ it.skipIf(process.platform === 'win32')('shares one application between retained
   await writeFile(join(root, 'observe-helper'), '')
   const readEvents = async () => (await readFile(join(root, 'helper-events.jsonl'), 'utf8')).trim().split('\n').map(line => AuditEvent.parse(JSON.parse(line)))
   const modules = {
-    llm: LlmRuntime, session: SessionStore, projection: SessionProjectionRegistry,
+    llm: LlmRuntime, session: SessionStore, sessionData: PersistedSessionDataService, projection: SessionProjectionRegistry,
     systemPrompt: SystemPrompt, tools: ToolRuntime, toolRegistry: NativeToolRegistry, agents: AgentRegistry, agentLoop: AgentLoop,
     attachments: LocalAttachmentStore, computerUse: ComputerUseRegistry, subprocess: SubprocessLocal,
     cua: NativeProvider,
@@ -154,7 +156,7 @@ it.skipIf(process.platform === 'win32')('shares one application between retained
     })
     expect(activated.isError).toBe(false)
     expect(activated.value).toEqual({
-      dispatched: true, foregroundChanged: beforePid !== 9, foreground: {
+      dispatched: activationRequested, foregroundChanged: beforePid !== 9, foreground: {
         requestId: callId, targetPid: 9, activationRequested,
         before: { frontPid: beforePid, focusedWindowId: '7', frontWindowId: beforeWindowId, frontWindowPid: beforePid },
         after: { frontPid: 9, focusedWindowId: '7', frontWindowId: '7', frontWindowPid: 9 },

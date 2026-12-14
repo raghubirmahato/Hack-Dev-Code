@@ -13,10 +13,13 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { Context } from '@hackdevcode/cordis'
 import Loader from '@hackdevcode/cordis-plugin-loader'
 import Include from '@hackdevcode/cordis-plugin-include'
-import SessionStore, { type SessionId } from '@hackdevcode/dsh-session'
+import { type SessionId } from '@hackdevcode/dsh-session'
+import SessionStore from '@hackdevcode/dsh-session-store'
+import PersistedSessionDataService from '@hackdevcode/dsh-session-data-persisted'
 import SessionProjectionRegistry from '@hackdevcode/dsh-session-projection'
 import * as SessionStatsPlugin from '@hackdevcode/dsh-session-stats'
 import { brandString } from '@hackdevcode/dsh-brand'
+import { createLiveSession } from '@hackdevcode/dsh-agent-loop-testkit'
 
 let root: string | undefined
 let context: Context | undefined
@@ -38,7 +41,8 @@ async function loadYaml(lines: readonly string[]): Promise<Context> {
   await context.plugin(Loader)
   context.loader.builtins.include = Include
   const modules = new Map<string, unknown>([
-    ['@hackdevcode/dsh-session', SessionStore],
+    ['@hackdevcode/dsh-session-store', SessionStore],
+    ['@hackdevcode/dsh-session-data-persisted', PersistedSessionDataService],
     ['@hackdevcode/dsh-session-projection', SessionProjectionRegistry],
     ['@hackdevcode/dsh-session-stats', SessionStatsPlugin],
   ])
@@ -60,7 +64,8 @@ async function loadYaml(lines: readonly string[]): Promise<Context> {
 describe('real Loader composition', () => {
   it('loads the shipped session-stats YAML shape and serves whole-log counts', async () => {
     const loaded = await loadYaml([
-      "- name: '@hackdevcode/dsh-session'",
+      "- name: '@hackdevcode/dsh-session-store'",
+      "- name: '@hackdevcode/dsh-session-data-persisted'",
       "- name: '@hackdevcode/dsh-session-projection'",
       "- name: '@hackdevcode/dsh-session-stats'",
     ])
@@ -70,12 +75,12 @@ describe('real Loader composition', () => {
       .map(entry => entry.options.name)
     expect(unloaded).toEqual([])
 
-    const session = loaded.sessions.create(brandString<SessionId>('composed'))
+    const session = await createLiveSession(loaded, { id: brandString<SessionId>('composed') })
     session.append('turn/start', { turn: 1 })
     session.append('step/start', { turn: 1, step: 1 })
     session.append('step/end', { turn: 1, step: 1 })
     session.append('turn/end', { turn: 1, reason: { kind: 'completed' } })
-    expect(loaded.sessionProjections.snapshot(session).values.sessionStats)
+    expect(loaded.sessionProjections.getProjections(session).values.sessionStats)
       .toMatchObject({ turns: 1, steps: 1 })
   })
 

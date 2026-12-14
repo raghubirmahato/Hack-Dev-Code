@@ -5,15 +5,15 @@ export type CustomizeLocaleKey =
   | 'nav' | 'title' | 'intro' | 'tabs' | 'tabSkills' | 'tabConnectors' | 'tabServers' | 'tabApps'
   | 'loading' | 'retry' | 'dismiss' | 'close' | 'cancel' | 'copy' | 'copied' | 'errorFallback'
   | 'website' | 'badName' | 'name' | 'search' | 'noMatch'
-  | 'skillsIntro' | 'skillInstall' | 'skillRemove' | 'skillInstalled' | 'skillOther' | 'skillBuiltin'
+  | 'skillsIntro' | 'skillsCount' | 'skillsCountOne' | 'skillInstall' | 'skillRemove' | 'skillInstalled' | 'skillOther' | 'skillBuiltin'
   | 'sitesTitle' | 'sitesIntro' | 'siteUrl' | 'siteAdd' | 'siteOpened' | 'siteOpen' | 'siteRemove' | 'siteReady'
   | 'sitePlaybook' | 'siteTools'
-  | 'connectorsIntro' | 'connectorConnect' | 'connectorSignIn' | 'connectorDisconnect' | 'connectorConnected'
+  | 'connectorsIntro' | 'connectorsCount' | 'connectorsCountOne' | 'connectorConnect' | 'connectorSignIn' | 'connectorDisconnect' | 'connectorConnected'
   | 'connectorPending' | 'connectorOpened' | 'connectorAddTitle' | 'connectorUrl' | 'connectorAdd'
   | 'connectorOauthToggle' | 'connectorOauthHint' | 'connectorClientId' | 'connectorClientSecret'
   | 'connectorClientIdRequired'
-  | 'serversIntro' | 'serverSwitch' | 'serverCustom' | 'serverRemove' | 'serverSave' | 'serverFolders'
-  | 'serverAddTitle' | 'serverCommand' | 'serverAdd' | 'pluginsNote'
+  | 'serversIntro' | 'serversCount' | 'serversCountOne' | 'serverSwitch' | 'serverCustom' | 'serverRemove' | 'serverSave' | 'serverFolders'
+  | 'serverAddTitle' | 'serverCommand' | 'serverAdd' | 'pluginsNote' | 'listShowingCount'
   | 'appsIntro' | 'appsConnectedTitle' | 'appsInstalledTitle' | 'appsCount' | 'appsCountOne' | 'appsShowingCount'
   | 'appShowMore' | 'appReady' | 'appOff' | 'appStatusChecking' | 'appStatusLimited' | 'appStatusUnavailable'
   | 'appPlaybook' | 'appSwitch' | 'appRefresh' | 'appReconnect' | 'appNeedsReconnect' | 'appRemove'
@@ -36,7 +36,7 @@ export type CustomizeLocaleKey =
   | 'appDisconnectModalTitle' | 'appDisconnectWarning' | 'appDisconnectPlaybookWarning' | 'appDisconnectPauseHint'
 
 /** English dictionary. */
-export const en: Record<CustomizeLocaleKey, string> = {
+export const en = {
   nav: 'Customize',
   title: 'Customize',
   intro: 'Give the agent more to work with: skills it can follow, accounts it can reach and MCP servers it can call.',
@@ -59,6 +59,8 @@ export const en: Record<CustomizeLocaleKey, string> = {
   search: 'Search this page',
   noMatch: 'Nothing here matches "{query}".',
   skillsIntro: 'A skill is a folder of instructions the agent reads when a task calls for it. New sessions see an installed skill.',
+  skillsCount: '{count} skills',
+  skillsCountOne: '1 skill',
   skillInstall: 'Install',
   skillRemove: 'Remove',
   skillInstalled: 'Installed',
@@ -78,6 +80,8 @@ export const en: Record<CustomizeLocaleKey, string> = {
   siteTools: 'Tools: mcp-{id} · Skill: site-{id}',
   connectorsIntro: 'A connector signs in to a service in your browser and lets the agent use it. '
     + 'The sign-in is kept in the credential store.',
+  connectorsCount: '{count} connectors',
+  connectorsCountOne: '1 connector',
   connectorConnect: 'Connect',
   connectorSignIn: 'Sign in',
   connectorDisconnect: 'Disconnect',
@@ -93,6 +97,8 @@ export const en: Record<CustomizeLocaleKey, string> = {
   connectorClientSecret: 'Client secret',
   connectorClientIdRequired: 'Enter a Client ID when providing a Client secret.',
   serversIntro: 'An MCP server adds tools to the agent. Turn on one from the directory, or add your own.',
+  serversCount: '{count} servers',
+  serversCountOne: '1 server',
   serverSwitch: 'Use {name}',
   serverCustom: 'Yours',
   serverRemove: 'Remove',
@@ -102,6 +108,7 @@ export const en: Record<CustomizeLocaleKey, string> = {
   serverCommand: 'Command to start it, or its https address',
   serverAdd: 'Add server',
   pluginsNote: 'Looking for plugins? Open the Plugins page and choose Discover.',
+  listShowingCount: 'Showing {shown} of {total}',
   appsIntro: 'Connect an app installed on this computer and agents can operate it. '
     + 'Hack Dev Code reads the app (its command line, automation interfaces, file types and windows), works out whether '
     + 'it is controlled through its command line, its windows or both, builds an MCP server for it and checks each tool. '

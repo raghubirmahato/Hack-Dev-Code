@@ -99,7 +99,7 @@ describe('SkillRow', () => {
 
   it('keeps a running call compact and announces its state', () => {
     const view = render(<SkillRow {...props(running())} />)
-    const row = view.container.querySelector('[data-tool="skill"] > div')!
+    const row = view.container.querySelector('[data-tool="skill"] [data-disclosure-row]')!
     expect(row.getAttribute('role')).toBeNull()
     expect(view.container.textContent).toContain('Loading skill')
     expect(view.container.textContent).toContain('dsh-manage-issues')

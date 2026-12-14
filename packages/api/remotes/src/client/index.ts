@@ -33,6 +33,7 @@ export type {} from '@hackdevcode/dsh-shell-sudo/remote'
 import permissionPresetsRemote from '@hackdevcode/dsh-permission-presets/remote'
 import sessionFeedbackRemote from '@hackdevcode/dsh-command-feedback/remote'
 import fileUploadsRemote from '@hackdevcode/dsh-client-file-upload/remote'
+import fileReferencesRemote from '@hackdevcode/dsh-file-reference/remote'
 import sessionReferencesRemote from '@hackdevcode/dsh-session-reference/remote'
 import subagentsRemote from '@hackdevcode/dsh-subagent/remote'
 import sessionStatusRemote from '@hackdevcode/dsh-client-ui-session-status/remote'
@@ -85,6 +86,7 @@ export type {} from '@hackdevcode/dsh-message-feedback/remote'
 export type {} from '@hackdevcode/dsh-permission-presets/remote'
 export type {} from '@hackdevcode/dsh-command-feedback/remote'
 export type {} from '@hackdevcode/dsh-client-file-upload/remote'
+export type {} from '@hackdevcode/dsh-file-reference/remote'
 export type {} from '@hackdevcode/dsh-session-reference/remote'
 export type {} from '@hackdevcode/dsh-subagent/remote'
 export type * from '@hackdevcode/dsh-subagent/client'
@@ -218,7 +220,7 @@ export async function apply(ctx: Context): Promise<() => Promise<void>> {
       connectorAccountsRemote,
       toolResultsRemote,
       messageFeedbackRemote, sessionFeedbackRemote,
-      fileUploadsRemote, sessionReferencesRemote,
+      fileUploadsRemote, fileReferencesRemote, sessionReferencesRemote,
       permissionPresetsRemote, subagentsRemote, sessionRemote, sessionStatusRemote, jobRemote,
       workspaceRemote, workspaceFilesRemote, terminalRemote,
       officeKitRemote, userQuestionsRemote, webRemote, actionCardsRemote, pluginRecommendationsRemote,

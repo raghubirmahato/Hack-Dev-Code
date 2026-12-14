@@ -2,16 +2,21 @@
 import { parseGitMarketIndexSource } from '@hackdevcode/dsh-plugin-market-index/source'
 import { RemoteError } from '@hackdevcode/dsh-typert-protocol'
 
+/** Canonical URL of the built-in curated plugin market index shipped in this package. */
+export const BUILTIN_CURATED_INDEX_URL = 'builtin://hackdev-curated/index.json'
+
 /**
  * Validate and normalize one index source URL.
  * @param text - URL as configured or entered.
  * @returns the URL's serialization.
- * @throws {RemoteError} `plugin-market/invalid-index-url` for an invalid HTTP(S) or Git index address.
+ * @throws {RemoteError} `plugin-market/invalid-index-url` for an invalid HTTP(S), Git, or built-in index address.
  */
 export function normalizeIndexUrl(text: string): string {
-  if (text.trimStart().startsWith('git+')) {
+  const trimmed = text.trim()
+  if (trimmed === BUILTIN_CURATED_INDEX_URL) return BUILTIN_CURATED_INDEX_URL
+  if (trimmed.startsWith('git+')) {
     try {
-      return parseGitMarketIndexSource(text.trim()).url
+      return parseGitMarketIndexSource(trimmed).url
     } catch (error) {
       const message = error instanceof Error && !(error instanceof TypeError) ? error.message : 'Use a valid Git repository address'
       throw new RemoteError('plugin-market/invalid-index-url', message, { url: '', reason: 'git-source' })
@@ -19,7 +24,7 @@ export function normalizeIndexUrl(text: string): string {
   }
   let url: URL
   try {
-    url = new URL(text.trim())
+    url = new URL(trimmed)
   } catch {
     // Unparseable text: report the rule instead of the parser message.
     throw new RemoteError('plugin-market/invalid-index-url', `Not an absolute URL: ${text}`, { url: text, reason: 'not-absolute' })

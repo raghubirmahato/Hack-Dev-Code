@@ -1,0 +1,97 @@
+{
+  "name": "@hackdevcode/dsh-sdk-preset",
+  "description": "The dsh SDK preset profile bundle: the Web agent presets over the SDK application",
+  "version": "0.3.0-rc.2",
+  "publishConfig": {
+    "access": "public"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/hack-dev-code/hack-dev-code.git",
+    "directory": "packages/bundle/sdk-preset"
+  },
+  "type": "module",
+  "main": "lib/index.js",
+  "types": "lib/types/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./lib/types/index.d.ts",
+      "default": "./lib/index.js"
+    },
+    "./cordis.patch.yml": "./cordis.patch.yml",
+    "./presets/*.patch.yml": "./presets/*.patch.yml",
+    "./src/*": "./src/*",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "lib/index.js",
+    "cordis.patch.yml",
+    "presets/standard.patch.yml",
+    "presets/chat.patch.yml",
+    "presets/ptc.patch.yml",
+    "presets/minimal.patch.yml",
+    "presets/cordis.patch.yml",
+    "lib/types/**/*.d.ts",
+    "lib/types/**/*.d.ts.map",
+    "lib/**/*.js.map",
+    "src"
+  ],
+  "license": "MIT",
+  "dsh": {
+    "bundle": {
+      "patch": [
+        "./cordis.patch.yml",
+        "./presets/standard.patch.yml",
+        "./presets/chat.patch.yml",
+        "./presets/ptc.patch.yml",
+        "./presets/minimal.patch.yml",
+        "./presets/cordis.patch.yml"
+      ]
+    }
+  },
+  "dependencies": {
+    "@hackdevcode/dsh-agent-instructions": "workspace:*",
+    "@hackdevcode/dsh-agent-preset": "workspace:*",
+    "@hackdevcode/dsh-command-compact": "workspace:*",
+    "@hackdevcode/dsh-command-goal": "workspace:*",
+    "@hackdevcode/dsh-compaction-basic": "workspace:*",
+    "@hackdevcode/dsh-compaction-tool-result-pruner": "workspace:*",
+    "@hackdevcode/dsh-latest-reminder": "workspace:*",
+    "@hackdevcode/dsh-persona": "workspace:*",
+    "@hackdevcode/dsh-plan-mode": "workspace:*",
+    "@hackdevcode/dsh-plugin-manager": "workspace:*",
+    "@hackdevcode/dsh-plugin-market": "workspace:*",
+    "@hackdevcode/dsh-skill-filesystem": "workspace:*",
+    "@hackdevcode/dsh-terminal": "workspace:*",
+    "@hackdevcode/dsh-terminal-bash": "workspace:*",
+    "@hackdevcode/dsh-time-context": "workspace:*",
+    "@hackdevcode/dsh-tool-ask-user": "workspace:*",
+    "@hackdevcode/dsh-tool-bash": "workspace:*",
+    "@hackdevcode/dsh-tool-bash-persistent": "workspace:*",
+    "@hackdevcode/dsh-tool-cordis": "workspace:*",
+    "@hackdevcode/dsh-tool-document": "workspace:*",
+    "@hackdevcode/dsh-tool-fs": "workspace:*",
+    "@hackdevcode/dsh-tool-fs-search": "workspace:*",
+    "@hackdevcode/dsh-tool-goal": "workspace:*",
+    "@hackdevcode/dsh-tool-jobs": "workspace:*",
+    "@hackdevcode/dsh-tool-present": "workspace:*",
+    "@hackdevcode/dsh-tool-pwsh": "workspace:*",
+    "@hackdevcode/dsh-tool-pwsh-persistent": "workspace:*",
+    "@hackdevcode/dsh-tool-registry-ptc": "workspace:*",
+    "@hackdevcode/dsh-tool-schedule": "workspace:*",
+    "@hackdevcode/dsh-tool-skill": "workspace:*",
+    "@hackdevcode/dsh-tool-subagent": "workspace:*",
+    "@hackdevcode/dsh-tool-subagent-control": "workspace:*",
+    "@hackdevcode/dsh-tool-todo": "workspace:*",
+    "@hackdevcode/dsh-tool-web": "workspace:*",
+    "@hackdevcode/dsh-tool-workflow": "workspace:*",
+    "@hackdevcode/dsh-workflow-ptc": "workspace:*"
+  },
+  "peerDependencies": {
+    "@hackdevcode/cordis": "workspace:~"
+  },
+  "devDependencies": {
+    "@hackdevcode/cordis-plugin-include": "workspace:~",
+    "@hackdevcode/cordis": "workspace:~"
+  }
+}

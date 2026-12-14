@@ -3,6 +3,7 @@ import { Context } from '@hackdevcode/cordis'
 import { SandboxProvider } from '@hackdevcode/dsh-sandbox'
 import type { ConfinedArgv, SandboxPolicy } from '@hackdevcode/dsh-sandbox'
 import { SandboxPolicyService } from '@hackdevcode/dsh-sandbox-policy'
+import { PersistedSessionDataService } from '@hackdevcode/dsh-session-data-persisted'
 import { SessionProjectionRegistry } from '@hackdevcode/dsh-session-projection'
 import { LocalSubprocessRuntime } from '@hackdevcode/dsh-subprocess-local'
 import type { SubprocessHandle, SubprocessOutcome, SubprocessSpawnSpec } from '@hackdevcode/dsh-subprocess'
@@ -44,6 +45,7 @@ async function setup() {
     try { await ctx.fiber.dispose() }
     finally { vi.restoreAllMocks(); vi.useRealTimers() }
   })
+  await ctx.plugin(PersistedSessionDataService)
   await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SandboxPolicyService, { mode: 'read-only', workspaceRoot: process.cwd() })
   await ctx.plugin(ControlledSandbox)

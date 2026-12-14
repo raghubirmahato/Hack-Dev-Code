@@ -1,7 +1,7 @@
 /** Composer model selection injection and inline label extension. */
 import type { RemoteResult } from '@hackdevcode/dsh-typert-protocol'
 import type { ModelSelection } from '@hackdevcode/dsh-api-remotes/client'
-import type { ModelCatalogModel, ModelProviderGroup } from '@hackdevcode/dsh-api-session-controller/types'
+import type { ModelCatalogModel, ModelProviderGroup } from '@hackdevcode/dsh-api-settings-controller/types'
 import type { SnapshotStore } from '@hackdevcode/dsh-client-store'
 import type { ModelDirectoryState } from './directory.ts'
 

@@ -8,11 +8,14 @@ import { installModelSelection } from '@hackdevcode/dsh-agent'
 import { brandString } from '@hackdevcode/dsh-brand'
 import LlmRuntime, { createUserMessage, LlmError, type ReasoningEffortId, type GenerateOptions } from '@hackdevcode/dsh-llm'
 import { toPiContext } from '@hackdevcode/dsh-llm-pi-ai/src/context.ts'
-import SessionStore, { Session, type SessionId } from '@hackdevcode/dsh-session'
+import { type SessionId } from '@hackdevcode/dsh-session'
+import SessionStore from '@hackdevcode/dsh-session-store'
+import PersistedSessionDataService from '@hackdevcode/dsh-session-data-persisted'
 import SessionProjectionRegistry from '@hackdevcode/dsh-session-projection'
 import SystemPrompt from '@hackdevcode/dsh-system-prompt'
 import ToolRuntime from '@hackdevcode/dsh-tools'
 import { defineContentToolFixture } from '@hackdevcode/dsh-tool-testkit'
+import { createDetachedSession } from '@hackdevcode/dsh-agent-loop-testkit'
 import { MockAdapter, textResponse } from './mock-adapter.ts'
 
 declare module '@hackdevcode/dsh-llm' {
@@ -31,12 +34,13 @@ async function harness(capable = new MockAdapter(Array.from({ length: 8 }, () =>
   contexts.push(ctx)
   await ctx.plugin(LlmRuntime)
   await ctx.plugin(SessionStore)
+  await ctx.plugin(PersistedSessionDataService)
   await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt, { personaPrefix: '', personaSuffix: '' })
   await ctx.plugin(ToolRuntime)
   await ctx.plugin(NativeToolRegistry)
   await ctx.plugin(AgentRegistry)
-  await ctx.plugin(AgentLoop, { agents: [] })
+  await ctx.plugin(AgentLoop, {})
   capable.systemPromptUpdate = 'in-history'
   const plain = new MockAdapter(Array.from({ length: 8 }, () => textResponse('ok')))
   ctx.llm.registerAdapter(['capable'], capable)
@@ -52,13 +56,13 @@ async function harness(capable = new MockAdapter(Array.from({ length: 8 }, () =>
   })
   const agent = await ctx.agentLoop.create(brandString<SessionId>('admission'), { provider: 'capable', model: 'model' })
   installModelSelection(agent.ctx)
-  ctx.on('llm/stream', (request, next) => {
+  ctx.on('llm/stream', async function* (request, next) {
     // Rebuild from copied source events, not the live projection's cached state.
     const subject = ctx.agents.get(request.sessionId!)!
-    const replay = Session.create(subject.id, subject.session.snapshotEvents())
+    const replay = await createDetachedSession(ctx, { id: subject.id, seed: subject.session.snapshotEvents() })
     expect(request.messages).toEqual(replay.deriveMessages())
     expect(request.system).toBeUndefined()
-    return next()
+    yield* next()
   })
   return { ctx, agent, capable, plain, disposePrompt, registerPrompt, setPrompt: (text: string) => { prompt = text } }
 }
@@ -664,7 +668,7 @@ describe('prepared-route prompt admission', () => {
 
     await send(h.agent, 'use the pending choice')
     expect(h.plain.requests[0]).toMatchObject({ provider: 'plain', model: 'next-model' })
-    expect(h.ctx.sessionProjections.snapshot(h.agent.session).values.modelSelection)
+    expect(h.ctx.sessionProjections.getProjections(h.agent.session).values.modelSelection)
       .toEqual({ lastUsed: { provider: 'plain', model: 'next-model' }, next: { provider: 'plain', model: 'next-model' } })
   })
 

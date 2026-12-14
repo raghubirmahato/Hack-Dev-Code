@@ -12,7 +12,7 @@
  * origin `DEEPSEEK_BASE_URL` names, by default the official one. An operation that needs a mounted route whose
  * settings do not resolve fails instead of changing its endpoint or credential. A capability with its own `*BaseURL`
  * or `*ApiKeyEnv` uses only that endpoint and key instead, whatever its billing
- * ([rationale](../../../../.agents/notes/implemented/architecture/2026-10-29-web-provider-selection.md#credential-resolution)).
+ * ([rationale](../../../../.agents/notes/archived/architecture/2026-10-29-web-provider-selection.md#credential-resolution)).
  * Both providers report themselves not ready when their next operation would have no credential.
  * @module @hackdevcode/dsh-web-deepseek-api
  */
@@ -23,6 +23,7 @@ import { credentialRef } from '@hackdevcode/dsh-credentials'
 import type { DeepSeekAuthCandidate, DeepSeekAuthKind, DeepSeekAuthUnresolved } from '@hackdevcode/dsh-deepseek-auth'
 import { extractTextContent } from '@hackdevcode/dsh-llm/message'
 import type { Session } from '@hackdevcode/dsh-session'
+import { errorMessage } from '@hackdevcode/dsh-error'
 import type {} from '@hackdevcode/dsh-web'
 import { DeepSeekFetchApiProvider } from './fetch.ts'
 import {
@@ -324,11 +325,6 @@ function missingMessage(capability: Capability, rule: Rule, keyRef: string): str
     /* v8 ignore next -- the switch is exhaustive. */
     default: return assertNever(rule)
   }
-}
-
-/** The message of a thrown value. */
-function errorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : String(error)
 }
 
 /** A string with content, or undefined for an absent or empty value. */

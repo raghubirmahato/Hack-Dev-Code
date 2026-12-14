@@ -8,6 +8,10 @@
 - id: session-title-llm
   disabled: true
 
+- id: typert-loader
+  config:
+    packages: ['@hackdevcode/dsh-file-reference']
+
 - insert:
     - id: sdk-app-startup
       name: '@hackdevcode/dsh-sdk-app'

@@ -23,7 +23,7 @@ export type SubagentSettingsLocaleKey =
   | 'subagentModelSelectionRequired' | 'subagentModelSelectionConflict' | 'subagentModelSelectionOff'
 
 /** English copy. */
-export const en: Record<SubagentSettingsLocaleKey, string> = {
+export const en = {
   overridden: 'Overridden',
   reset: 'Reset to default',
   readOnly: 'This deployment stores settings read-only.',

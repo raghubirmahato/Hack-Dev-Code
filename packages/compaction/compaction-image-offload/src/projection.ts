@@ -2,7 +2,7 @@
 
 import type { Message } from '@hackdevcode/dsh-llm'
 import type { SessionSeq } from '@hackdevcode/dsh-session/types'
-import type { SessionMessageProjection } from '@hackdevcode/dsh-session/surface'
+import type { SessionMessageProjection } from '@hackdevcode/dsh-session/types'
 import { offloadMessageImages } from './project-message.ts'
 
 /** Exact input-image occurrences selected by one durable offload decision. */

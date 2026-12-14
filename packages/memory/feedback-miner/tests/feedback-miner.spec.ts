@@ -6,8 +6,9 @@ import { Context } from '@hackdevcode/cordis'
 import { brandString } from '@hackdevcode/dsh-brand'
 import { HarnessError } from '@hackdevcode/dsh-error'
 import type { ToolCallId } from '@hackdevcode/dsh-llm'
-import SessionStore from '@hackdevcode/dsh-session'
-import type { Session } from '@hackdevcode/dsh-session'
+import type { Session, SessionId } from '@hackdevcode/dsh-session'
+import SessionStore from '@hackdevcode/dsh-session-store'
+import { createLiveSession, MemorySessionDataService } from '@hackdevcode/dsh-agent-loop-testkit'
 import SessionProjectionRegistry from '@hackdevcode/dsh-session-projection'
 import SystemPrompt from '@hackdevcode/dsh-system-prompt'
 import ToolRuntime, { defineTool } from '@hackdevcode/dsh-tools'
@@ -28,11 +29,18 @@ async function createMinerHost(dbPath: string, extraConfig: Config = {}): Promis
   const ctx = new Context()
   await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SessionStore)
+  await ctx.plugin(MemorySessionDataService)
   await ctx.plugin(SystemPrompt)
   await ctx.plugin(ToolRuntime)
   await ctx.plugin(NativeToolRegistryPlugin)
   await ctx.plugin(FeedbackMinerService, { dbPath, ...extraConfig })
   return ctx
+}
+
+let minerTestSessionSeq = 0
+function nextTestSession(ctx: Context): Promise<Session> {
+  minerTestSessionSeq += 1
+  return createLiveSession(ctx, { id: brandString<SessionId>(`miner-test-${minerTestSessionSeq}`) })
 }
 
 function stubAgent(session: Session): Agent {
@@ -237,7 +245,7 @@ describe('FeedbackMinerService', () => {
         },
       }))
 
-      const session = ctx.sessions.create()
+      const session = await nextTestSession(ctx)
       const agent = stubAgent(session)
 
       await ctx.tools.execute({
@@ -425,7 +433,7 @@ describe('FeedbackMinerService', () => {
     const dbPath = await makeTempDbPath('events.sqlite')
     const ctx = await createMinerHost(dbPath)
     try {
-      const session = ctx.sessions.create()
+      const session = await nextTestSession(ctx)
       const rawEmit = Reflect.get(ctx, 'emit') as (event: string, ...args: unknown[]) => void
       const updatedAt = 1_700_000_123_456
 
@@ -578,7 +586,7 @@ describe('feedback-miner known pitfalls', () => {
     const dbPath = await makeTempDbPath()
     const ctx = await createMinerHost(dbPath)
     try {
-      const quiet = await ctx.systemPrompt.assemble({ session: ctx.sessions.create() })
+      const quiet = await ctx.systemPrompt.assemble({ session: await nextTestSession(ctx) })
       expect(quiet.sections.some(section => section.name === PITFALLS_SECTION)).toBe(false)
 
       for (const [session, port] of [['s1', 5101], ['s2', 5207], ['s3', 5333]] as const) {
@@ -586,7 +594,7 @@ describe('feedback-miner known pitfalls', () => {
           sessionId: session, tool: 'bash', errorCode: 'EADDRINUSE', errorMessage: `listen EADDRINUSE: address already in use :::${String(port)}`,
         })
       }
-      const session = ctx.sessions.create()
+      const session = await nextTestSession(ctx)
       const first = await ctx.systemPrompt.assemble({ session })
       const pitfalls = first.sections.find(section => section.name === PITFALLS_SECTION)
       expect(pitfalls?.text).toContain('# Known pitfalls')
@@ -630,7 +638,7 @@ describe('feedback_proposals tool', () => {
       expect(await call({ action: 'resolve', id: open!.id, note: 'cleaned the temp folder; playbook disk-full' })).toContain('approved')
       expect(audited).toEqual([expect.objectContaining({ scope: 'feedback_proposal', subject: open!.id, decision: 'approved' })])
       expect(await call({ action: 'resolve' })).toContain('is required for action')
-      const later = await ctx.systemPrompt.assemble({ session: ctx.sessions.create() })
+      const later = await ctx.systemPrompt.assemble({ session: await nextTestSession(ctx) })
       expect(later.sections.some(section => section.name === PITFALLS_SECTION)).toBe(false)
     } finally {
       await ctx.fiber.dispose()

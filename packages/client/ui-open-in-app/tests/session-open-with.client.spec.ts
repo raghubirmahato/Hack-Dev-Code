@@ -10,15 +10,12 @@ import { registerSessionOpenWith } from '../src/client/session-open-with.ts'
 import { en, NS } from '../src/client/locales.ts'
 import { brandString } from '@hackdevcode/dsh-brand'
 
-// English is the only product language; the other dictionaries resolve to it.
-const zh = en
-
 function bench(apps: readonly string[] | null = ['finder', 'cursor'], cwd: string | undefined = '/captured') {
   const ctx = new Context()
   onTestFinished(() => ctx.fiber.dispose())
   const locale = new LocaleRuntime(ctx)
   ctx.provide('locale', locale)
-  locale.register(NS, { en, zh }); locale.setLocale('en')
+  locale.register(NS, { en }); locale.setLocale('en')
   const failed = vi.fn(), report = vi.fn()
   const registry = new MenuRegistry(failed)
   onTestFinished(() => { registry.dispose() })

@@ -1,7 +1,7 @@
 {
   "name": "@hackdevcode/dsh-experimental-forge-session",
   "description": "Binds change requests to the Session that created, pushed, or tracked them",
-  "version": "0.2.3-alpha.3",
+  "version": "0.3.0-rc.2",
   "publishConfig": {
     "access": "public"
   },
@@ -46,6 +46,7 @@
     "@hackdevcode/dsh-llm": "workspace:*",
     "@hackdevcode/dsh-experimental-forge": "workspace:*",
     "@hackdevcode/dsh-session": "workspace:*",
+    "@hackdevcode/dsh-session-store": "workspace:*",
     "@hackdevcode/dsh-session-projection": "workspace:*",
     "@hackdevcode/dsh-shell": "workspace:*",
     "@hackdevcode/dsh-shell-env": "workspace:*",
@@ -66,6 +67,7 @@
     "@hackdevcode/dsh-fs-local": "workspace:*",
     "@hackdevcode/dsh-llm": "workspace:*",
     "@hackdevcode/dsh-session": "workspace:*",
+    "@hackdevcode/dsh-session-store": "workspace:*",
     "@hackdevcode/dsh-session-projection": "workspace:*",
     "@hackdevcode/dsh-shell-env": "workspace:*",
     "@hackdevcode/dsh-subprocess-local": "workspace:*",
@@ -78,7 +80,9 @@
     "@hackdevcode/dsh-sandbox-policy": "workspace:*",
     "@hackdevcode/dsh-tool-registry-ptc": "workspace:*",
     "@hackdevcode/dsh-ptc-runtime-node": "workspace:*",
-    "@hackdevcode/dsh-sandbox-local": "workspace:*"
+    "@hackdevcode/dsh-sandbox-local": "workspace:*",
+    "@hackdevcode/dsh-session-data-persisted": "workspace:*",
+    "@hackdevcode/dsh-agent-loop-testkit": "workspace:*"
   },
   "peerDependenciesMeta": {
     "@hackdevcode/dsh-shell": {

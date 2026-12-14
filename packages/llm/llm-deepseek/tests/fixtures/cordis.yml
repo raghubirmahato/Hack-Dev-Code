@@ -1,13 +1,12 @@
 - name: '@hackdevcode/dsh-llm'
-- name: '@hackdevcode/dsh-session'
+- name: '@hackdevcode/dsh-session-store'
+- name: '@hackdevcode/dsh-session-data-persisted'
 - name: '@hackdevcode/dsh-session-projection'
 - name: '@hackdevcode/dsh-system-prompt'
 - name: '@hackdevcode/dsh-tools'
 - name: '@hackdevcode/dsh-tool-registry-native'
 - name: '@hackdevcode/dsh-agent'
 - name: '@hackdevcode/dsh-agent-loop'
-  config:
-    agents: []
 - name: '@hackdevcode/dsh-credentials-local'
   config:
     path: {{credentials}}

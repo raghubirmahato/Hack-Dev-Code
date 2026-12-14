@@ -1,5 +1,5 @@
 ---
-description: "Seven model-facing persistent terminal tools with 2D screen emulation, named key encoding, owner isolation, bounded results, and optional background sends for agents that need cross-call terminal state."
+description: "Six model-facing persistent terminal tools with owner isolation, bounded results, and optional background sends for agents that need cross-call terminal state."
 kind: "package-reference"
 ---
 
@@ -7,7 +7,7 @@ kind: "package-reference"
 
 ## Summary
 
-Use `dsh-tool-terminal` when an agent needs persistent terminal state, interactive input, or full-screen TUI interaction across calls. It opens, sends text or named keys to, inspects the 2D screen of, reads scrollback from, signals, closes, and lists terminal sessions, and keeps one agent out of another agent's sessions. Each session keeps a headless cell grid and cursor through `@xterm/headless` (MIT). Sends may wait for bounded output or return a background job id. `maxResultBytes` caps each result. The model is guided to prefer one-shot tools for bounded work.
+Use `dsh-tool-terminal` when an agent needs persistent terminal state or interactive input across calls. It can open, send to, read, signal, close, and list terminal sessions while preventing one agent from operating another agent's sessions. Sends may wait for bounded foreground output or return a background job id for later collection or interruption. `maxResultBytes` caps each result, which remains in session history until compaction. The model is guided to prefer one-shot tools for bounded work.
 
 ## Table of Contents
 
@@ -27,17 +27,16 @@ Use `dsh-tool-terminal` when an agent needs persistent terminal state, interacti
 
 Enable these tools when the composition mounts a terminal backend and the model should be able to use terminal state across calls — stepping a debugger, exploring in a REPL, or returning to a shell after interrupting a foreground command. The guidance section steers the model toward the one-shot bash, read, write, and edit tools for bounded operations.
 
-### The seven tools
+### The six tools
 
 | Tool | What it does | Result |
 |---|---|---|
-| `terminal_open` | Creates an owner-scoped session from a backend type, with optional 2D screen `cols`/`rows` | Session id, name, type, pid, status, and bounded startup output |
-| `terminal_send` | Writes UTF-8 `text` and/or encoded named `keys` (`Up`, `Down`, `F10`, `Ctrl+C`, `Alt+x`, etc.), optionally submitting Enter, and waits for readiness — or starts a background job | Bounded output plus wait and session status, or a job id |
-| `terminal_screen` | Captures the current 2D cell grid, zero-based cursor `(row, col)`, dimensions, and alternate-screen mode | Structured 2D screen snapshot and formatted grid |
+| `terminal_open` | Creates an owner-scoped session from a backend type | Session id, name, type, pid, status, and bounded startup output |
+| `terminal_send` | Writes text, optionally submitting Enter, and waits for readiness — or starts a background job | Bounded output plus wait and session status, or a job id |
 | `terminal_read` | Reads a bounded page of retained output without sending input | Text with line pagination metadata |
 | `terminal_signal` | Delivers one allowed signal to the foreground process group | `delivered` plus the target process group id |
-| `terminal_close` | Closes a session, disposes its 2D screen tracker, and waits for its process tree to end | Closed or already-closing outcome |
-| `terminal_list` | Lists the caller's live sessions | Owner-scoped session summaries |
+| `terminal_close` | Closes a session and waits for its process tree to end | Closed or already-closing outcome |
+| `terminal_list` | Lists the caller's live sessions | Owner-scoped session summaries; a line ends with `control=agent` or `control=user` when the backend reports who controls the session |
 
 ### Composition
 
@@ -84,9 +83,7 @@ The package is a thin adapter: the six tools forward to `ctx.terminals` with the
 
 | File | Role |
 |---|---|
-| [`src/index.ts`](src/index.ts) | Seven tool definitions, schemas, guidance section, per-session 2D screen tracking, background-job integration |
-| [`src/keys.ts`](src/keys.ts) | Named key and modifier chord encoder (`Up`, `Ctrl+C`, `F1`–`F12`, `Alt+<key>`, etc.) |
-| [`src/screen.ts`](src/screen.ts) | Headless 2D cell-grid emulator (`TerminalScreen`), per-session tracker (`TerminalScreenTracker`), and `renderScreen` over `@xterm/headless` (MIT) |
+| [`src/index.ts`](src/index.ts) | Six tool definitions, schemas, guidance section, background-job integration |
 | [`src/render.ts`](src/render.ts) | Result rendering and the complete-result UTF-8 cap |
 
 ### Result bounding
@@ -111,7 +108,6 @@ Read these pages when the package-level contract is not enough. They move from t
 - [terminal service](../../terminal/terminal/README.md) — session operations, owner fencing, and cleanup semantics.
 - [terminal-bash backend](../../terminal/terminal-bash/README.md) — the shipped shell backend that provides sessions.
 - [jobs package map](../../jobs/README.md) — the background-job surface that collects and kills background sends.
-- [Persistent PTY Agent Note](../../../.agents/notes/implemented/feature/2026-07-16-persistent-pty-sessions.md) — the capability design and deferred boundaries.
 
 -----
 
@@ -173,7 +169,7 @@ Append-only; new results follow the reusable request prefix.
 
 These limits define the model-facing surface that is absent. They are current package constraints, not a task backlog.
 
-- **No backend PTY resize or BEL events** — `terminal_open` configures the initial 2D screen dimensions, while live PTY resize, BEL notifications, and auto-start are not exposed in the schema.
+- **No TUI or key-sequence surface** — named key sequences, full-screen TUI interaction, BEL, resize, and auto-start are not exposed in any schema.
 - **Background mode requires the jobs surface** — `run_in_background` needs both `@hackdevcode/dsh-jobs` and its model-facing controller (`@hackdevcode/dsh-tool-jobs`); without them the argument is rejected.
 
 <a id="dev-note"></a>

@@ -23,7 +23,9 @@ import { resolveRequestImageTarget } from '@hackdevcode/dsh-llm-deepseek/src/req
 import NodePtcRuntime from '@hackdevcode/dsh-ptc-runtime-node'
 import Sandbox from '@hackdevcode/dsh-sandbox-local'
 import SandboxPolicy from '@hackdevcode/dsh-sandbox-policy'
-import SessionStore, { type SessionId } from '@hackdevcode/dsh-session'
+import { type SessionId } from '@hackdevcode/dsh-session'
+import SessionStore from '@hackdevcode/dsh-session-store'
+import PersistedSessionDataService from '@hackdevcode/dsh-session-data-persisted'
 import SessionProjectionRegistry from '@hackdevcode/dsh-session-projection'
 import SubprocessLocal from '@hackdevcode/dsh-subprocess-local'
 import SystemPrompt from '@hackdevcode/dsh-system-prompt'
@@ -66,7 +68,7 @@ it.skipIf(process.platform === 'win32')('delivers a valid PNG larger than 4 MiB 
     bounds: { x: 0, y: 0, width: 1024, height: 512 },
   }))
   const modules = {
-    llm: LlmRuntime, session: SessionStore, projection: SessionProjectionRegistry,
+    llm: LlmRuntime, session: SessionStore, sessionData: PersistedSessionDataService, projection: SessionProjectionRegistry,
     systemPrompt: SystemPrompt, tools: ToolRuntime, toolRegistry: PtcToolRegistry, agents: AgentRegistry, agentLoop: AgentLoop,
     attachments: LocalAttachmentStore, fs: FileSystem, subprocess: SubprocessLocal,
     sandbox: Sandbox, sandboxPolicy: SandboxPolicy, ptc: NodePtcRuntime,

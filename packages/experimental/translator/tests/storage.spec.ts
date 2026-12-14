@@ -1,5 +1,6 @@
 /** Successful Session translations survive remounts and restarts without another provider query. */
-import { pluginRecordOf, type SessionId, type SessionEvent } from '@hackdevcode/dsh-session'
+import { type SessionId, type SessionEvent } from '@hackdevcode/dsh-session'
+import { pluginRecordOf } from '@hackdevcode/dsh-session-store'
 import { appendFile, readFile, writeFile } from 'node:fs/promises'
 import type { ServerResponse } from 'node:http'
 import { afterEach, describe, expect, it, vi } from 'vitest'

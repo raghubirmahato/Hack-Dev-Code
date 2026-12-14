@@ -1,7 +1,8 @@
 {
   "name": "@hackdevcode/dsh-cua",
   "description": "Shared Computer Use application objects, authorization, and logged tool execution",
-  "version": "0.2.3-alpha.3",
+  "version": "0.3.0-rc.2",
+  "icon": "./icon.svg",
   "publishConfig": {
     "access": "public"
   },
@@ -14,6 +15,7 @@
   "main": "lib/index.js",
   "types": "lib/types/index.d.ts",
   "exports": {
+    "./assets/*": "./lib/assets/*",
     ".": {
       "types": "./lib/types/index.d.ts",
       "default": "./lib/index.js"
@@ -32,6 +34,10 @@
     "./typert": {
       "types": "./lib/typert.host.d.ts",
       "default": "./lib/typert.host.js"
+    },
+    "./runtime-group": {
+      "types": "./lib/types/runtime-group.d.ts",
+      "default": "./lib/runtime-group.js"
     },
     "./remote": {
       "types": "./lib/typert.remote-client.d.ts",
@@ -71,9 +77,11 @@
     }
   },
   "files": [
+    "icon.svg",
     "locale/*.json",
     "lib/index.js",
     "lib/client.js",
+    "lib/assets",
     "lib/remote-types.js",
     "lib/api.js",
     "lib/bridge.js",
@@ -83,6 +91,8 @@
     "lib/native-schema.js",
     "lib/native-build.js",
     "lib/guidance.js",
+    "lib/runtime-group.js",
+    "assets",
     "lib/types/**/*.d.ts",
     "lib/types/**/*.d.ts.map",
     "lib/**/*.js.map",
@@ -95,6 +105,7 @@
   ],
   "license": "MIT",
   "peerDependencies": {
+    "@hackdevcode/cordis-plugin-loader": "workspace:~",
     "@hackdevcode/cordis": "workspace:~",
     "@hackdevcode/dsh-error": "workspace:*",
     "@hackdevcode/dsh-user-questions": "workspace:*",
@@ -129,6 +140,7 @@
     "@hackdevcode/dsh-attachment-local": "workspace:*",
     "@hackdevcode/dsh-error": "workspace:*",
     "@hackdevcode/dsh-session": "workspace:*",
+    "@hackdevcode/dsh-session-store": "workspace:*",
     "@hackdevcode/dsh-session-projection": "workspace:*",
     "@hackdevcode/dsh-system-prompt": "workspace:*",
     "@hackdevcode/dsh-tools": "workspace:*",
@@ -157,6 +169,7 @@
     "@hackdevcode/dsh-client-ui-slots": "workspace:*",
     "@hackdevcode/dsh-client-ui-plugin-manager": "workspace:*",
     "@hackdevcode/dsh-client-ui-layout": "workspace:*",
+    "@hackdevcode/dsh-client-ui-settings": "workspace:*",
     "@hackdevcode/dsh-client-test-runtime": "workspace:*",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
@@ -167,18 +180,30 @@
     "@hackdevcode/dsh-storage-json": "workspace:*",
     "@hackdevcode/dsh-client-ui-user-questions": "workspace:*",
     "@hackdevcode/dsh-client-ui-approval": "workspace:*",
-    "@hackdevcode/dsh-client-ui-conversation": "workspace:*"
+    "@hackdevcode/dsh-client-ui-conversation": "workspace:*",
+    "@hackdevcode/dsh-client-ui-tool": "workspace:*",
+    "@hackdevcode/dsh-session-data-persisted": "workspace:*",
+    "@hackdevcode/dsh-skill": "workspace:*",
+    "@hackdevcode/dsh-subagent": "workspace:*",
+    "@hackdevcode/dsh-client-ui-session-panel": "workspace:*",
+    "@hackdevcode/dsh-client-resources": "workspace:*",
+    "@hackdevcode/dsh-client-shortcuts": "workspace:*"
   },
   "dsh": {
     "client": {
       "inject": [
         "@hackdevcode/dsh-api-remotes",
         "@hackdevcode/dsh-client-locale",
+        "@hackdevcode/dsh-client-resources",
+        "@hackdevcode/dsh-client-shortcuts",
         "@hackdevcode/dsh-client-ui-plugin-manager",
         "@hackdevcode/dsh-client-ui-layout",
+        "@hackdevcode/dsh-client-ui-settings",
         "@hackdevcode/dsh-client-ui-user-questions",
         "@hackdevcode/dsh-client-ui-approval",
-        "@hackdevcode/dsh-client-ui-conversation"
+        "@hackdevcode/dsh-client-ui-conversation",
+        "@hackdevcode/dsh-client-ui-tool",
+        "@hackdevcode/dsh-client-ui-session-panel"
       ],
       "platform": "web"
     }

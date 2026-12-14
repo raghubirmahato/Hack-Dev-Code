@@ -2,18 +2,11 @@
 
 /** Locale namespace owned by the Agent teamwork Web UI. */
 export const NS = 'agent-team'
-
 /** Agent teamwork locale key union. */
 export type TeamKey = keyof typeof en
 
 /** English dictionary checked against the Chinese key set. */
 export const en = {
-  'progress.completed': '{count} completed',
-  'progress.active': '{count} in progress',
-  'progress.pending': '{count} pending',
-  'list.more': 'Show {count} more',
-  'list.less': 'Show less',
-  'list.foldName': '{label} (shared tasks)',
   'command.title': 'Agent teamwork',
   'command.running': 'Running',
   'command.done': 'Completed',
@@ -30,10 +23,7 @@ export const en = {
   'disable.cancel': 'Cancel',
   'disable.confirm': 'Disable',
   'disable.close': 'Close',
-  loading: 'Loading task board…',
-  unavailable: 'Task board is unavailable',
   failure: 'Invalid persisted task record: {message}',
-  empty: 'No shared tasks yet. Create them through the conversation.',
   tasks: 'Shared tasks',
   owner: 'Owner',
   unowned: 'Unowned',
@@ -42,4 +32,4 @@ export const en = {
   'status.pending': 'Pending',
   'status.in_progress': 'In progress',
   'status.completed': 'Completed',
-}
+} satisfies Record<string, string>

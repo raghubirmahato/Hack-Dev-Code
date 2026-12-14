@@ -1,3 +1,4 @@
+import PersistedSessionDataService from '@hackdevcode/dsh-session-data-persisted'
 import SessionProjectionRegistry from '@hackdevcode/dsh-session-projection'
 import { Context } from '@hackdevcode/cordis'
 import SystemPrompt, { renderPrompt } from '@hackdevcode/dsh-system-prompt'
@@ -14,6 +15,7 @@ afterEach(async () => {
 async function harness(deploymentPersona: string): Promise<Context> {
   const ctx = new Context()
   contexts.push(ctx)
+  await ctx.plugin(PersistedSessionDataService)
   await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt, { personaPrefix: deploymentPersona })
   return ctx
@@ -29,6 +31,7 @@ describe('the persona row', () => {
   it('shadows and interpolates the environment per scope, restoring both defaults on disposal', async () => {
     const ctx = new Context()
     try {
+      await ctx.plugin(PersistedSessionDataService)
       await ctx.plugin(SessionProjectionRegistry)
       await ctx.plugin(SystemPrompt, { personaPrefix: 'Deployment.', personaSuffix: 'Global workspace.' })
       ctx.systemPrompt.variable('cwd', () => '/local')
@@ -53,6 +56,7 @@ describe('the persona row', () => {
   it.each([{}, { suffix: '' }])('shadows the default environment with an omitted or empty value: %j', async (environment) => {
     const ctx = new Context()
     try {
+      await ctx.plugin(PersistedSessionDataService)
       await ctx.plugin(SessionProjectionRegistry)
       await ctx.plugin(SystemPrompt, { personaSuffix: 'Global workspace.' })
       const key: ScopeKey = { agent: 'empty-environment' }

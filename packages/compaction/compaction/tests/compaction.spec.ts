@@ -1,6 +1,6 @@
 import { createUserMessage } from '@hackdevcode/dsh-llm'
 import type { ContextFormed } from '@hackdevcode/dsh-llm'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, onTestFinished } from 'vitest'
 import { Context } from '@hackdevcode/cordis'
 import { brandString } from '@hackdevcode/dsh-brand'
 import type { CompactionId } from '@hackdevcode/dsh-compaction/types'
@@ -10,7 +10,9 @@ import {
   isCompactCheckpointSource,
 } from '@hackdevcode/dsh-compaction'
 import type { CompactionResult, CompactionTrigger } from '@hackdevcode/dsh-compaction'
-import { Session, type SessionId } from '@hackdevcode/dsh-session'
+import { type SessionId } from '@hackdevcode/dsh-session'
+import type { Session } from '@hackdevcode/dsh-session-store'
+import { createUnpublishedSession, MemorySessionDataService } from '@hackdevcode/dsh-agent-loop-testkit'
 import type { SessionSeq } from '@hackdevcode/dsh-session'
 import type { CompactionAgentContext } from '@hackdevcode/dsh-compaction'
 import type { ManualCompactAgentContext } from '@hackdevcode/dsh-compaction'
@@ -95,6 +97,14 @@ class StubCompactionEngine extends CompactionEngine {
   }
 }
 
+
+async function memoryContext(): Promise<Context> {
+  const ctx = new Context()
+  await ctx.plugin(MemorySessionDataService)
+  onTestFinished(() => ctx.fiber.dispose())
+  return ctx
+}
+
 describe('CompactionEngine seam', () => {
   function stubAgent(session: Session, model?: string): CompactionAgentContext {
     return { session, options: model === undefined ? {} : { model } }
@@ -118,7 +128,7 @@ describe('CompactionEngine seam', () => {
   it('exposes the abstract contract methods', async () => {
     const ctx = new Context()
     const svc = new StubCompactionEngine(ctx)
-    const session = Session.create(brandString<SessionId>('s'))
+    const session = await createUnpublishedSession(await memoryContext(), { id: brandString<SessionId>('s') })
     expect(await svc.compactIfNeeded(stubAgent(session), 'pressure', new AbortController().signal)).toBeNull()
     const signal = new AbortController().signal
     expect(await svc.compactNow({
@@ -131,7 +141,7 @@ describe('CompactionEngine seam', () => {
   it('compaction/* events merge into SessionEventMap and are log-only', async () => {
     const ctx = new Context()
     const svc = new StubCompactionEngine(ctx)
-    const session = Session.create(brandString<SessionId>('s'))
+    const session = await createUnpublishedSession(await memoryContext(), { id: brandString<SessionId>('s') })
     const original = session.append('user/message', createUserMessage({
       content: [{ type: 'text', text: 'original' }],
       source: { kind: 'user' },
@@ -163,7 +173,7 @@ describe('CompactionEngine seam', () => {
   it('threads the cancellation signal through to the backend', async () => {
     const ctx = new Context()
     const svc = new StubCompactionEngine(ctx)
-    const session = Session.create(brandString<SessionId>('s'))
+    const session = await createUnpublishedSession(await memoryContext(), { id: brandString<SessionId>('s') })
     const controller = new AbortController()
     const original = session.append('user/message', createUserMessage({
       content: [{ type: 'text', text: 'original' }],

@@ -1,16 +1,18 @@
 /** Real file tools preserve Review baselines without depending on git or model observations. */
+import PersistedSessionDataService from '@hackdevcode/dsh-session-data-persisted'
 import SessionProjectionRegistry from '@hackdevcode/dsh-session-projection'
 import { readFile, realpath, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { Context } from '@hackdevcode/cordis'
-import { provideWorkingDirectoryFixture } from '@hackdevcode/dsh-agent-loop-testkit'
+import { createLiveSession, provideWorkingDirectoryFixture } from '@hackdevcode/dsh-agent-loop-testkit'
 import { FsError } from '@hackdevcode/dsh-fs'
 import { LocalFileSystem } from '@hackdevcode/dsh-fs-local'
 import * as FsPolicy from '@hackdevcode/dsh-fs-observation-policy'
 import { brandString } from '@hackdevcode/dsh-brand'
 import { type ToolCallId, createAssistantMessage, createToolResultMessage } from '@hackdevcode/dsh-llm'
-import SessionStore, { type SessionId } from '@hackdevcode/dsh-session'
+import { type SessionId } from '@hackdevcode/dsh-session'
+import SessionStore from '@hackdevcode/dsh-session-store'
 import LocalSubprocessRuntime from '@hackdevcode/dsh-subprocess-local'
 import SystemPrompt from '@hackdevcode/dsh-system-prompt'
 import * as ToolFs from '@hackdevcode/dsh-tool-fs'
@@ -49,6 +51,7 @@ async function boot(environment: string) {
     })
   }
   provideWorkingDirectoryFixture(ctx, cwd)
+  await ctx.plugin(PersistedSessionDataService)
   await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt)
   await ctx.plugin(ToolRuntime)
@@ -56,9 +59,8 @@ async function boot(environment: string) {
   await ctx.plugin(LocalFileSystem, { cwd })
   await ctx.plugin(FsPolicy)
   await ctx.plugin(ToolFs, { applyPatch: true })
-  // A scratch checkpoint store: the default is the Hack Dev Code home, which a test must not write into.
-  await ctx.plugin(WorkspaceChanges, { checkpointDir: await scratchDir('dsh-patch-review-checkpoints-', cleanups) } as WorkspaceChanges.Config)
-  const session = ctx.sessions.create(brandString<SessionId>('patch-review'), { meta: { cwd } })
+  await ctx.plugin(WorkspaceChanges)
+  const session = await createLiveSession(ctx, { id: brandString<SessionId>('patch-review'), meta: { cwd } })
   const signal = new AbortController().signal
   let callNumber = 0
   let observations = 0

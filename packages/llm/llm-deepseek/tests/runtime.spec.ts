@@ -400,6 +400,8 @@ describe('DeepSeekAdapter against a mock server', () => {
     })
     // App attribution and DeepSeek request identity are independent wire facts.
     expect(server.headers[0]?.['user-agent']).toBe(userAgent())
+    expect(server.headers[0]).not.toHaveProperty('x-client-platform')
+    expect(server.headers[0]).not.toHaveProperty('x-client-version')
     expect(server.headers[0]?.['x-hack-dev-code-user-id']).toBe(getOrCreateAnonymousUserId())
     expect(server.headers[0]).not.toHaveProperty('x-hack-dev-code-session-id')
     expect(server.headers[0]).not.toHaveProperty('http-referer')

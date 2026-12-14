@@ -1,6 +1,6 @@
 /**
- * The Connectors tab lists the official connectors, opens and switches an installed one, and installs a missing one in
- * the page's dialog.
+ * The Connectors tab lists the official connectors, opens and switches an installed one, shows a missing one on a page
+ * of its own, and installs it in the page's dialog.
  */
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -26,7 +26,7 @@ const connectorFiles = (name: string, id: string, version: string) => ({
   'index.js': 'export function apply() {}\n',
 })
 
-it('lists the official connectors, opens and switches an installed one, and installs a missing one at the running DSH version', async () => {
+it('lists the official connectors, opens and switches an installed one, shows a missing one on its own page, and installs it at the running DSH version', async () => {
   const root = await mkdtemp(join(tmpdir(), 'connectors-tab-web-'))
   const owned: { scaffold?: WebScaffold; browser?: Browser } = {}
   onTestFinished(async () => {
@@ -89,7 +89,8 @@ it('lists the official connectors, opens and switches an installed one, and inst
   await panel.getByRole('button', { name: 'Back to plugins', exact: true }).click()
   await feishu.waitFor()
 
-  // Install hands the page's dialog the connector at the running DSH version; the dialog names it by the tab's title.
+  // A connector the profile does not hold opens a page of the tab's own the same way. The page shows the feature
+  // preview packed with the tab, and the Plugins page's crumb leads back to the list.
   const wecomRow = panel.locator('[data-connector="wecom"]')
   await wecomRow.getByRole('button', { name: 'Install WeCom', exact: true }).click()
   const dialog = page.getByRole('dialog')

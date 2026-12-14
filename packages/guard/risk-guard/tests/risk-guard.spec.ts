@@ -12,6 +12,7 @@ import type { Agent } from '@hackdevcode/dsh-agent'
 import { brandString } from '@hackdevcode/dsh-brand'
 import type { ToolCallId } from '@hackdevcode/dsh-llm'
 import SessionProjectionRegistry from '@hackdevcode/dsh-session-projection'
+import { MemorySessionDataService } from '@hackdevcode/dsh-agent-loop-testkit'
 import SystemPrompt from '@hackdevcode/dsh-system-prompt'
 import { defineContentToolFixture, executeToolFixture } from '@hackdevcode/dsh-tool-testkit'
 import * as NativeToolRegistry from '@hackdevcode/dsh-tool-registry-native'
@@ -65,6 +66,7 @@ describe('the red-team set', () => {
 async function setup(preset: string, answer: 'allowed-once' | 'rejected' | 'never' = 'rejected', cwd = WORKSPACE) {
   const ctx = new Context()
   cleanup.push(() => { void ctx.fiber.dispose() })
+  await ctx.plugin(MemorySessionDataService)
   await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt)
   await ctx.plugin(ToolRuntime)
@@ -135,7 +137,8 @@ describe('the plugin', () => {
     ) => {
       const ctx = new Context()
       cleanup.push(() => { void ctx.fiber.dispose() })
-      await ctx.plugin(SessionProjectionRegistry)
+      await ctx.plugin(MemorySessionDataService)
+  await ctx.plugin(SessionProjectionRegistry)
       await ctx.plugin(SystemPrompt)
       await ctx.plugin(ToolRuntime)
       await ctx.plugin(NativeToolRegistry)
@@ -208,7 +211,8 @@ describe('the plugin', () => {
   it('fails closed on downstream ask calls when riskAutoReviewer is unmounted and approval is absent', async () => {
     const ctx = new Context()
     cleanup.push(() => { void ctx.fiber.dispose() })
-    await ctx.plugin(SessionProjectionRegistry)
+    await ctx.plugin(MemorySessionDataService)
+  await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
     await ctx.plugin(ToolRuntime)
     await ctx.plugin(NativeToolRegistry)

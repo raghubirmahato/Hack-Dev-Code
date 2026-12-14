@@ -2,7 +2,6 @@ import type { Translate } from '@hackdevcode/dsh-client-ui-slots/client'
 
 /** Locale namespace owned by the Liveshare owner-side browser plugin. */
 export const NS = 'liveshare'
-
 /** English Liveshare owner copy. */
 export const en = {
   'header.action': 'Share',
@@ -47,8 +46,6 @@ export const en = {
   'dialog.selectedRetired': 'This share keeps its older "specific colleagues" scope; new shares offer only the two modes above.',
   'dialog.description': 'Create a read-only Liveshare link for {title}',
   'dialog.relay': 'Share service address',
-
-
   'dialog.relaySaved': 'Saved. New shares use this address.',
   'dialog.relayInvalid': 'Enter a full address starting with http:// or https://.',
   'dialog.relayCurrent': 'Current address',
@@ -102,14 +99,8 @@ export const en = {
   'dialog.testOk': 'Relay connection OK',
   'dialog.testWarn': 'Relay HTTP is reachable but registration did not finish and the Host reported no reason. You can still create the share; the gateway retries.',
   'dialog.testFail': 'Relay connection failed (the Host reported no reason).',
-
-
-
-
   'dialog.addressHint': 'Save the share service address first.',
-
   'dialog.connectivityChecking': 'Testing whether the share service address answers…',
-
   'dialog.permissionChecking': 'Checking whether this host may publish at this address…',
   'dialog.permissionOk': 'Signed in; this host can publish shares.',
   'dialog.permissionPending': 'This address must be checked before a share can be created.',
@@ -239,8 +230,7 @@ export const en = {
   'viewer.reason.prompt-identity-missing': 'This send carried no request identity to attribute, so the Host did not run it',
   'viewer.reason.viewer-not-authorized': 'Your account no longer has access to this share',
   'viewer.reason.liveshare/read-only': 'This Session is outside the share you hold, so it was not written',
-} satisfies Record<string, string>
-
+}
 /** Stable locale keys consumed by the share dialog and the viewer surfaces. */
 export type LiveshareKey = keyof typeof en
 

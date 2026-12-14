@@ -31,7 +31,7 @@ async function streamDeltas(deltas: readonly string[], inlineTools?: ReadonlySet
     yield { type: 'done', reason: 'stop', message: done }
   }
   const out: StreamChunk[] = []
-  for await (const chunk of toStreamChunks(feed(), 32_768, undefined, 'qwen3:8b', undefined, inlineTools)) out.push(chunk)
+  for await (const chunk of toStreamChunks(feed(), 32_768, undefined, 'qwen3:8b', undefined, undefined, inlineTools)) out.push(chunk)
   return out
 }
 

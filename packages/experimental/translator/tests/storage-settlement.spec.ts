@@ -1,6 +1,6 @@
 /** Accepted writes retain translation admission after a consumer's cancellation race settles. */
 import type { Context } from '@hackdevcode/cordis'
-import { pluginRecordOf } from '@hackdevcode/dsh-session'
+import { pluginRecordOf } from '@hackdevcode/dsh-session-store'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { TranslationError } from '../src/error.ts'
 import { TranslationStorage } from '../src/storage.ts'

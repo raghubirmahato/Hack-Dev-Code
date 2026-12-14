@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest'
 import { Context } from '@hackdevcode/cordis'
 import { type Agent } from '@hackdevcode/dsh-agent'
 import SubagentRuntime, { type ResolvedSubagentStartRequest } from '@hackdevcode/dsh-subagent'
+import PersistedSessionDataService from '@hackdevcode/dsh-session-data-persisted'
 import SessionProjectionRegistry from '@hackdevcode/dsh-session-projection'
 import type { SessionId } from '@hackdevcode/dsh-session'
 import * as scripted from './scripted-provider.ts'
@@ -25,6 +26,7 @@ function baseRequest(over: Partial<ResolvedSubagentStartRequest> = {}): Resolved
 
 async function mount(config: Partial<scripted.Config> = {}): Promise<Context> {
   const ctx = new Context()
+  await ctx.plugin(PersistedSessionDataService)
   await ctx.plugin(SessionProjectionRegistry)
   await mountWorkingDirectoryFixture(ctx)
   await ctx.plugin(SubagentRuntime)
@@ -96,6 +98,7 @@ describe('scripted subagent provider fixture', () => {
 
   it('unregisters with its owning fixture fiber', async () => {
     const ctx = new Context()
+    await ctx.plugin(PersistedSessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await mountWorkingDirectoryFixture(ctx)
     await ctx.plugin(SubagentRuntime)

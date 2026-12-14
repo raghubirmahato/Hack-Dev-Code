@@ -2,7 +2,6 @@
 
 /** Dictionary namespace owned by this plugin. */
 export const NS = 'stats'
-
 /** The performance dictionary key union. */
 export type StatsKey = keyof typeof en
 
@@ -16,7 +15,7 @@ declare module '@hackdevcode/dsh-client-ui-slots/client' {
 /** Namespace-bound translator threaded through the Statistics table. */
 export type StatsTranslate = import('@hackdevcode/dsh-client-ui-slots/client').TranslateNS<typeof NS>
 
-/** English dictionary (the key-set source of truth). */
+/** English dictionary, checked complete against the Chinese source of truth. */
 export const en = {
   'view.stats': 'Statistics',
   'column.scope': 'Turn / step',
@@ -100,8 +99,6 @@ export const en = {
   'event.tools.added': 'added {tools}',
   'event.tools.removed': 'removed {tools}',
   'event.prune.detail': 'pruned {tokens} tokens',
-
-
   'step.partial.title': 'This step\'s start and end events are not in the current event window (trimmed while the tab reconnected or the window was rebuilt), so first-token, model time and total have no start to subtract from; reloading the tab reassembles from the full window',
   'state.running': 'running',
   'state.interrupted': 'interrupted',
@@ -118,6 +115,7 @@ export const en = {
   'loadOlder.failed': 'Load failed, retry',
   'summary': '{turns} turns · {steps} steps',
   'table.showTotals': 'Show total row',
+  'options.toggle': 'Display options',
   'contextMode.label': 'Context basis',
   'contextMode.latest': 'Latest',
   'contextMode.latest.title': "Turn rows show the last measured step's prompt size (final context); the total row stays cumulative",
@@ -127,7 +125,6 @@ export const en = {
   'totals.full.title': 'Totals for the complete session; total time is model time + tool time (no inter-turn gaps)',
   'totals.window': 'Window total',
   'totals.window.title': 'Totals for the turns loaded in this window; the context cell is cumulative across steps',
-
   'expand.all': 'Expand all',
   'collapse.all': 'Collapse all',
   'turn.expand': 'Show',
@@ -198,4 +195,4 @@ export const en = {
   'steps.filter': 'Only {tool}',
   'steps.clear': 'Clear filter',
   'steps.matched': '{count} steps used {tool}',
-} satisfies Record<string, string>
+}

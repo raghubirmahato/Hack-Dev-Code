@@ -162,7 +162,7 @@ export function attachStructuredRuntime(
    */
   const staged = new Map<ToolExecution, { value: unknown }>()
   /** Successful nested capture waiting for its enclosing transport to commit. */
-  let pending: { parent: ToolExecution['token']; value: unknown } | undefined
+  let pending: { parent: NonNullable<ToolExecution['parent']>['token']; value: unknown } | undefined
   let captured: { value: unknown } | undefined
   /** What was wrong with the last rejected call, quoted in the reminder. */
   let lastViolations: readonly string[] = []
@@ -179,6 +179,7 @@ export function attachStructuredRuntime(
 
   childCtx.tools.register({
     ...schemaEntry,
+    host: 'independent',
     output: {
       schema: {
         type: 'object',
@@ -252,7 +253,7 @@ export function attachStructuredRuntime(
       } else {
         /* v8 ignore else -- PTC mode serializes sub-dispatches, so the guard blocks every later supported call */
         if (captured === undefined && pending === undefined) {
-          pending = { parent: exec.parent, value: entry.value }
+          pending = { parent: exec.parent.token, value: entry.value }
         }
       }
       return

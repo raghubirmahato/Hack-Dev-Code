@@ -1,5 +1,6 @@
 import { createRequire } from 'node:module'
 import SessionProjectionRegistry from '@hackdevcode/dsh-session-projection'
+import PersistedSessionDataService from '@hackdevcode/dsh-session-data-persisted'
 import * as NativeToolRegistry from '@hackdevcode/dsh-tool-registry-native'
 import { Context } from '@hackdevcode/cordis'
 import SystemPrompt from '@hackdevcode/dsh-system-prompt'
@@ -19,6 +20,7 @@ import { hostInspectProviders } from '../src/inspect-providers.ts'
 async function host(): Promise<Context> {
   const ctx = new Context()
   // The tool registry injects `systemPrompt`; nothing under test registers a prompt section.
+  await ctx.plugin(PersistedSessionDataService)
   await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt)
   await ctx.plugin(ToolRegistry)
@@ -69,6 +71,7 @@ describe('the first-party Host inspect providers', () => {
 
   it('lists the tools an Agent can call directly from its root', async () => {
     const ctx = new Context()
+    await ctx.plugin(PersistedSessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
     await ctx.plugin(ToolRegistry)

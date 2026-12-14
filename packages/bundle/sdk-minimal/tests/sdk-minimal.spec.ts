@@ -34,6 +34,7 @@ describe('dsh-sdk-minimal bundle', () => {
       ['attachment-local', '@hackdevcode/dsh-attachment-local'],
       ['tool-fs', '@hackdevcode/dsh-tool-fs'],
       ['working-directory', '@hackdevcode/dsh-working-directory'],
+      ['working-directory-context', '@hackdevcode/dsh-working-directory-context'],
       ['session-projection', '@hackdevcode/dsh-session-projection'],
       ['token-meter', '@hackdevcode/dsh-token-meter'],
       ['compaction-basic', '@hackdevcode/dsh-compaction-basic'],
@@ -45,7 +46,7 @@ describe('dsh-sdk-minimal bundle', () => {
       ['terminal-pwsh', '@hackdevcode/dsh-terminal-bash'],
       ['timer', '@hackdevcode/cordis-plugin-timer'],
       ['llm', '@hackdevcode/dsh-llm'],
-      ['session', '@hackdevcode/dsh-session'],
+      ['session', '@hackdevcode/dsh-session-store'],
       ['session-title', '@hackdevcode/dsh-session-title'],
       ['system-prompt', '@hackdevcode/dsh-system-prompt'],
       ['tools', '@hackdevcode/dsh-tools'],
@@ -58,7 +59,7 @@ describe('dsh-sdk-minimal bundle', () => {
       ['persistent-bash', '@hackdevcode/dsh-tool-bash-persistent'],
       ['persistent-pwsh', '@hackdevcode/dsh-tool-pwsh-persistent'],
       ['sessions', '@hackdevcode/dsh-session-persistence-jsonl'],
-      ['sessions-sqlite', '@hackdevcode/dsh-session-persistence-sqlite'],
+      ['session-data-persisted', '@hackdevcode/dsh-session-data-persisted'],
       ['session-checkpoint-policy', '@hackdevcode/dsh-session-checkpoint-policy'],
     ])
     expect(rows.find(row => row.id === 'sdk-app-startup')?.config).toEqual({ profile: 'sdk-minimal' })
@@ -76,7 +77,7 @@ describe('dsh-sdk-minimal bundle', () => {
       includeRuntimeContext: false,
       personaPrefix: { __jsExpr: "process.env.DSH_SYSTEM_PROMPT ?? 'You are a helpful software engineer assistant.'" },
     })
-    expect(rows.find(row => row.id === 'agent-loop')?.config).toEqual({ agents: [] })
+    expect(rows.find(row => row.id === 'agent-loop')?.config).toBeUndefined()
     expect(rows.find(row => row.id === 'tool-fs')?.config).toEqual({ read: false, readImage: true, write: false, edit: false })
     expect(rows.find(row => row.id === 'compaction-basic')?.config).toBeUndefined()
     expect(rows.find(row => row.id === 'terminal-bash')).toMatchObject({

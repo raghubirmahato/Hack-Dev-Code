@@ -22,7 +22,9 @@ import LlmRuntime, {
   type ToolCallId,
 } from '@hackdevcode/dsh-llm'
 import ReadAloudController from '@hackdevcode/dsh-read-aloud'
-import SessionStore, { Session, type SessionId } from '@hackdevcode/dsh-session'
+import { type SessionId } from '@hackdevcode/dsh-session'
+import SessionStore from '@hackdevcode/dsh-session-store'
+import { createLiveSession, createUnpublishedSession, MemorySessionDataService } from '@hackdevcode/dsh-agent-loop-testkit'
 import SessionProjectionRegistry from '@hackdevcode/dsh-session-projection'
 import SystemPromptService from '@hackdevcode/dsh-system-prompt'
 import TextToSpeech from '@hackdevcode/dsh-text-to-speech'
@@ -246,6 +248,7 @@ describe('V5 Live talk guidance & KV cache stability', () => {
     roots.push(ctx)
     ctx.provide('typert' as never, { register: () => () => {} } as never)
     await ctx.plugin(SessionStore)
+    await ctx.plugin(MemorySessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPromptService)
     const liveTalk = new LiveTalkService(ctx)
@@ -253,8 +256,8 @@ describe('V5 Live talk guidance & KV cache stability', () => {
 
     const liveSid = brandString<SessionId>('s-live')
     const plainSid = brandString<SessionId>('s-plain')
-    const liveSession = Session.create(liveSid)
-    const plainSession = Session.create(plainSid)
+    const liveSession = await createUnpublishedSession(ctx, { id: liveSid })
+    const plainSession = await createUnpublishedSession(ctx, { id: plainSid })
 
     // Inactive by default: neither Session receives the live-talk section.
     const before = await promptSvc.assemble({ session: liveSession })
@@ -293,11 +296,12 @@ describe('V5 Live talk reply hand-off', () => {
     roots.push(ctx)
     ctx.provide('typert' as never, { register: () => () => {} } as never)
     await ctx.plugin(SessionStore)
+    await ctx.plugin(MemorySessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPromptService)
     const liveTalk = new LiveTalkService(ctx)
     const sessionId = brandString<SessionId>('s-reply')
-    const session = ctx.sessions.create(sessionId, { meta: { cwd: '/work' } })
+    const session = await createLiveSession(ctx, { id: sessionId, meta: { cwd: '/work' } })
     const reply = (text: string) => createAssistantMessage({ content: [{ type: 'text', text }], source: { provider: 'test', model: 'test' } })
 
     // A reply before Live talk starts is not offered for speech.
@@ -364,6 +368,7 @@ describe('V5 end-to-end scripted agent with two utterances (second mid-turn) and
     ctx.provide('typert' as never, { register: () => () => {} } as never)
     await ctx.plugin(LlmRuntime)
     await ctx.plugin(SessionStore)
+    await ctx.plugin(MemorySessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPromptService)
     await ctx.plugin(ToolRuntime)
@@ -465,6 +470,7 @@ describe('V5 end-to-end scripted agent with two utterances (second mid-turn) and
     roots.push(ctx)
     ctx.provide('typert' as never, { register: () => () => {} } as never)
     await ctx.plugin(SessionStore)
+    await ctx.plugin(MemorySessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     const liveTalkSvc = new LiveTalkService(ctx)
 
@@ -487,7 +493,7 @@ describe('V5 end-to-end scripted agent with two utterances (second mid-turn) and
       })
     })
 
-    const session = ctx.sessions.create()
+    const session = await createLiveSession(ctx, { id: brandString<SessionId>('live-talk-outcome') })
     liveTalkSvc.setActive({ sessionId: session.id, active: true })
 
     // Turn 1: two successful tool calls -> emits playbook candidate event.

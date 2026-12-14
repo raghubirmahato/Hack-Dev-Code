@@ -1,3 +1,4 @@
+
 /** English dictionary with the same controls. */
 export const en = {
   selection: 'Document selection',

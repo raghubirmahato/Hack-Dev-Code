@@ -43,7 +43,7 @@ Hack Dev Code ships as a desktop app for Windows, a Web UI and a command line fo
 | **Extensibility** | **Settings → Customize** for skills, connectors, MCP servers and App Control; a plugin marketplace; custom instructions and `AGENTS.md` files; subagents and workflows. |
 | **Undo and resume** | **Undo** on your newest message takes that prompt back and puts back the files the agent changed since. A dropped connection is waited out and the task carries on at the same step; a stopped turn has a **Continue** button. |
 
-The agent runtime is the upstream DeepSeek Harness (agent loop, subagents and workflow engine), merged up to upstream master of 28 November 2026 (0.2.3-alpha.3). Hack Dev Code adds desktop control, local models, the Customize area, multi-agent work, unattended runs, memory and media on top.
+The agent runtime is the upstream DeepSeek Harness (agent loop, subagents, session store, execution hosts and workflow engine), merged up to upstream master of 14 December 2026 (0.3.0-rc.2). On top of upstream defaults (`session-store`, `working-directory-context`, `latest-reminder`, `ui-react`, `cua-animations`, `device-hub` and SSH `exec-host`), Hack Dev Code adds desktop and Chrome control, local models, the Customize area (140 MCP servers, 121 OAuth connectors, 128 skills and a 148-plugin curated Discover index), multi-agent work, unattended runs, memory and media—with zero default telemetry or DeepSeek server contact.
 
 ---
 
@@ -253,14 +253,14 @@ Runs started by the daemon use `unattended-safe` (see [Running while you are awa
 
 Open **Settings → Customize**. It has four pages:
 
-- **Skills.** Six skills are built in: code review, systematic debugging, test-first development, commits and pull requests, security review and web research. Below them is a directory of open-licensed skills from Anthropic's and OpenAI's public collections (documents, design, deployment, CI fixes, review comments, threat modelling, Playwright, Jupyter and more), installed or removed with one click. A skill you installed by hand is left alone, and one of your own with a built-in's name takes its place.
+- **Skills.** Seven skills are built in: code review, systematic debugging, bug sweep, test-first development, commits and pull requests, security review and web research. Below them is a searchable directory of **128** commit-pinned, open-licensed (MIT / Apache-2.0) skills from public collections (Anthropic, OpenAI, Cloudflare, Sentry, Hugging Face, Expo, Stripe, Prisma, Neon, Sanity, Superpowers and more), installed or removed with one click. A skill you installed by hand is left alone, and one of your own with a built-in's name takes its place.
 - **Connectors.**
   - **Sign in to any website.** Paste a link; a browser window opens with its own profile; sign in there and close it. The agent can then drive that signed-in browser when a task needs your account. You type your password into the real browser; Hack Dev Code never sees or stores it, only the browser profile under `~/.hackdevcode/site-sessions`. The agent records what it learns about each site in a playbook and asks before it posts, sends, buys or deletes unless you asked for exactly that.
-  - **Services with a connector.** Dozens of services, among them Figma, Notion, Linear, Atlassian, GitLab, Stripe, Vercel, Cloudflare, Supabase, Sentry and Canva, each checked to accept this app's sign-in. Services that need a pre-registered app, such as Slack, are reached through a website session instead. You can also add a connector by its MCP address.
-- **MCP servers.** A searchable directory of servers for browsers, code and repositories, documentation, cloud, databases, search, design and files. Switch one on, store the keys or folders it needs, or add your own from a command or an address. Keys are stored encrypted and never shown again.
+  - **Services with a connector.** **121** verified official vendor services (Figma, Notion, Linear, Atlassian, GitLab, Stripe, Vercel, Cloudflare suite, Supabase, Sentry, Canva, PagerDuty, New Relic, Contentful, Mux, Fly.io, Upstash, Turso, Convex, Calendly, CircleCI, Make and more), each live-verified for OAuth PKCE (`S256`) and dynamic client registration. Services that need a pre-registered app are reached through a website session or custom OAuth client fields. You can also add a connector by its MCP address.
+- **MCP servers.** A searchable directory of **140** verified servers across developer tools, productivity, communication, finance, analytics, AI & ML, media, security, IoT & home, Windows/OS tools, data, cloud and search/docs. Switch one on, store the keys or folders it needs, or add your own from a command or an address. Keys are stored encrypted and never shown again.
 - **App Control.** Lists the apps installed on the computer and connects one with a click, so the agent operates it through a generated MCP server.
 
-The **plugin marketplace** is the **Discover** tab of the Plugins page.
+The **plugin marketplace** is the **Discover** tab of the Plugins page, pre-loaded offline with a **148-entry** curated index (`builtin://hackdev-curated/index.json`) of Hack Dev Code bundles, verified npm MCP servers, and commit-pinned skills; you can add or remove custom index URLs at any time. All four catalogs are checked by `npx tsx scripts/verify-plugin-catalogs.ts` (and `--network` for live upstream verification).
 
 ---
 

@@ -1,10 +1,14 @@
 # Custom plugin indexes: the Host service that reads the index sources the
-# user configures and the Web Discover tab of the Plugins page. The
-# `plugin_market` tool row in the Creator preset registers its tool only
-# while this service is mounted.
+# user configures and the Web Discover tab of the Plugins page. Ships with the
+# curated built-in index pre-configured so Discover is never empty; users can
+# still add or remove indexes at any time. The `plugin_market` tool row in the
+# Creator preset registers its tool only while this service is mounted.
 - insert:
     - id: plugin-market
       name: '@hackdevcode/dsh-plugin-market'
       disabled: !!js "!ctx.get('profileContext')"
+      config:
+        indexes:
+          - builtin://hackdev-curated/index.json
     - id: ui-plugin-market
       name: '@hackdevcode/dsh-client-ui-plugin-market'

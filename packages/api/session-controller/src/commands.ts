@@ -18,7 +18,6 @@ import {
   type ReasoningEffortId, createUserMessage, freezeMessage,
 } from '@hackdevcode/dsh-llm'
 import type { MessageId, MessageSource } from '@hackdevcode/dsh-llm'
-import { buildForkSeed } from '@hackdevcode/dsh-session/fork'
 import { SessionLogOffset, SessionSeq } from '@hackdevcode/dsh-session'
 import type { Session, SessionEvent, SessionHeader, SessionId, UserMessage } from '@hackdevcode/dsh-session'
 import { SessionQueryError, type SessionObservation } from '@hackdevcode/dsh-session-query'
@@ -481,6 +480,11 @@ export class SessionCommandController {
     if (request.origin === 'side' && source.header.origin === 'subagent') {
       throw new RemoteError('gateway/bad-request', 'a subagent Session cannot be the source of a side conversation', {})
     }
+    // Side conversations do not nest: every side conversation's source is the main conversation that lists it.
+    if (request.origin === 'side' && source.header.origin === 'side') {
+      throw new RemoteError('gateway/bad-request', 'a side conversation cannot be the source of another side conversation', {})
+    }
+    // oxlint-disable-next-line typescript/no-deprecated -- Existing Session history read; migration deferred.
     const undo = request.undoLastPrompt === true ? undoCut(source.events) : undefined
     if (request.undoLastPrompt === true && undo === undefined) {
       throw new RemoteError('session/fork-unavailable', `session "${request.sessionId}" has no prompt to undo`, { sessionId: request.sessionId })
@@ -488,13 +492,16 @@ export class SessionCommandController {
     // Undoing a Session's only prompt keeps nothing, so the result is a blank Session in the same place.
     const blank = undo !== undefined && undo.boundary < 0
     const boundary = undo === undefined
+      // oxlint-disable-next-line typescript/no-deprecated -- Existing Session history read; migration deferred.
       ? atSeq ?? latestCompletedPrefixBoundary(source.events)
       : SessionSeq(Math.max(undo.boundary, 0))
+    // oxlint-disable-next-line typescript/no-deprecated -- Existing Session history read; migration deferred.
     if (boundary === undefined || (!blank && source.events[boundary]?.seq !== boundary)) {
       throw new RemoteError(
         'session/fork-unavailable',
         request.atSeq === undefined
           ? `session "${request.sessionId}" has no completed turn to fork from`
+          // oxlint-disable-next-line typescript/no-deprecated -- Existing Session history read; migration deferred.
           : `event ${String(request.atSeq)} does not exist in session "${request.sessionId}" (last seq: ${String(source.events.at(-1)?.seq ?? 'none')})`,
         { sessionId: request.sessionId },
       )
@@ -512,7 +519,41 @@ export class SessionCommandController {
       )
     }
     const link: ForkLink = { sessionId: request.sessionId, endSeq, ...request.origin === undefined ? {} : { origin: request.origin } }
-    const childId = blank ? await this.createBlankChild(source) : await this.createForkChild(source, boundary, undo !== undefined, link)
+    let childId: SessionId
+    if (blank) {
+      childId = await this.createBlankChild(source)
+    } else if (undo !== undefined) {
+      childId = await this.createForkChild(source, boundary, true, link)
+    } else {
+      childId = brandString<SessionId>(`session-${randomUUID()}`)
+      const composition = await this.agents.composeAgent(this.agents.presetForObservation(source))
+      await this.settleDefaultModel()
+      try {
+        const { provider, model } = this.ctx.agentDefaultModel.currentSelection()
+        const agents = this.ctx.agents
+        const child = await source.data.fork(childId, {
+          at: boundary,
+          meta: {
+            // A side conversation records its source so the source can list its side conversations.
+            ...(request.origin === 'side' ? { origin: request.origin, parentSession: request.sessionId } : {}),
+            ...(composition.agentPreset === undefined
+              ? {}
+              : { agentPreset: composition.agentPreset }),
+          },
+        })
+        await agents.createFromData(child, {
+          mode: 'create',
+          agentOptions: { provider, model },
+          setup: composition.setup,
+        })
+      } catch (error) {
+        throw new RemoteError(
+          'gateway/internal',
+          `failed to fork session "${request.sessionId}": ${String(error)}`,
+          {},
+        )
+      }
+    }
     if (workspace !== undefined) {
       try {
         await workspace.attachSession(childId)
@@ -545,23 +586,34 @@ export class SessionCommandController {
     await this.settleDefaultModel()
     try {
       const { provider, model } = this.ctx.agentDefaultModel.currentSelection()
-      await this.ctx.agents.create({
-        sessionId: childId,
-        seed: emptyInbox ? cancelPendingInput(buildForkSeed(source.events, boundary)) : buildForkSeed(source.events, boundary),
-        parentSource: { sessionId: link.sessionId, endSeq: link.endSeq },
-        inheritedEventCount: SessionLogOffset(boundary + 1),
+      const child = await source.data.fork(childId, {
+        at: boundary,
         meta: {
-          ...(source.header.cwd === undefined ? {} : { cwd: source.header.cwd }),
-          isSeeded: true,
           // A side conversation records its source so the source can list its side conversations.
           ...(link.origin === 'side' ? { origin: link.origin, parentSession: link.sessionId } : {}),
           ...(composition.agentPreset === undefined
             ? {}
             : { agentPreset: composition.agentPreset }),
         },
+      })
+      const handle = await this.ctx.agents.createFromData(child, {
+        mode: 'create',
         agentOptions: { provider, model },
         setup: composition.setup,
       })
+      if (emptyInbox) {
+        const events = await handle.agent.session.readEvents()
+        const pending = { 'next-turn': 0, 'next-step': 0 }
+        for (const event of events) {
+          if (event.type === 'agent/inbox/spliced') pending[event.data.target] += event.data.inserted.length - (event.data.removedCount ?? 0)
+        }
+        for (const target of ['next-turn', 'next-step'] as const) {
+          if (pending[target] <= 0) continue
+          handle.agent.session.append('agent/inbox/spliced', {
+            target, start: 0, removedCount: pending[target], inserted: [], outcome: 'canceled',
+          })
+        }
+      }
     } catch (error) {
       throw new RemoteError(
         'gateway/internal',
@@ -805,9 +857,10 @@ export class SessionCommandController {
       agent = found.agent
     }
     if (hasApiSessionSubagentOwner(agent.session)) {
-      const identity = this.ctx.sessionProjections
-        .snapshot(agent.session, ['subagent'])
-        .values.subagent
+      const snapshot = this.ctx.sessionProjections.getProjections(agent.session, ['subagent'])
+      // A stopped subagent unit fails the ownership check as its own fold did.
+      if ('error' in snapshot) throw snapshot.error
+      const identity = snapshot.values.subagent
       if (identity?.mode !== 'continuable'
         || !agent.session.isOwnSeq(identity.seq)) {
         throw apiSessionSubagentOwnershipError(request.sessionId)

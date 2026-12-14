@@ -1,0 +1,44 @@
+# Opt-in IM automation as a Host layer (disabled by default; enabled only when
+# the person turns on `@hackdevcode/dsh-im-bundle` in Plugins -> More).
+# No China-only platform integrations (such as QQ) are mounted.
+- insert:
+    - id: im-http
+      name: '@hackdevcode/cordis-plugin-http'
+      isolate:
+        http: im
+      config:
+        timeout: 120000
+
+    - id: im-core
+      name: '@hackdevcode/cordis-plugin-im-core'
+      isolate:
+        http: im
+
+    - id: im-markdown
+      name: '@hackdevcode/cordis-plugin-im-markdown'
+
+    - id: im
+      name: '@hackdevcode/dsh-im'
+      isolate:
+        http: im
+
+    - id: im-session-commands
+      name: '@hackdevcode/dsh-im-session-commands'
+
+    - id: im-connector
+      name: '@hackdevcode/dsh-im-connector'
+      isolate:
+        http: im
+
+    - id: im-connector-ui
+      name: '@hackdevcode/dsh-client-ui-im-connector'
+
+    # Durable session storage for the Telegram IM adapter.
+    - id: im-telegram-store
+      name: '@hackdevcode/dsh-im-telegram-store'
+
+    # Lark platform connector; runs no adapter until a bot is created.
+    - id: im-connector-lark
+      name: '@hackdevcode/dsh-im-connector-lark'
+      isolate:
+        http: im

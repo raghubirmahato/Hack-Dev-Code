@@ -6,44 +6,33 @@ The `dsh` command is the sole supported Node application launcher: profiles are 
 
 | Command | Purpose |
 |---|---|
-| `dsh <name>` / `hackdev --profile <name>` | Boot the named profile under `$DSH_HOME/profiles/<name>`. |
-| `hackdev --profile <name> --from-default-profile <template>` | Replace a custom profile with a fresh copy of a shipped template, then boot it. |
-| `hackdev --profile acp` | Serve automation clients over ACP stdio until disconnect. |
-| `hackdev --profile headless "job"` | Run one fresh persisted session, print the final answer, and exit. |
-| `hackdev --profile sdk` | Serve SDK clients over JSON-RPC stdio until shutdown or disconnect. |
-| `hackdev --profile sdk-minimal` | Serve SDK clients with the standalone minimal agent tree. |
-| `hackdev web` | Boot the Web profile. |
-| `hackdev plugin --profile <name> <pnpm args>` | Manage a profile's plugins by forwarding to pnpm in the profile directory. |
-| `hackdev sessions store [jsonl\|sqlite]` / `hackdev sessions export-jsonl <dir>` | Print or switch the home's Session store, or copy SQLite Sessions to JSONL. |
-| `hackdev daemon install\|uninstall\|start\|stop\|status\|url` | Run the Web Host in the background for this user: an entry in your own login Run list on Windows, which needs no administrator rights, a `systemd --user` unit on Linux. It starts without opening a browser and writes its sign-in address to `$DSH_HOME/daemon-url.txt` (readable only by you), which `hackdev daemon url` prints; a browser that signed in once stays signed in across restarts. Closing the browser keeps agents, goals and schedules running. Nothing is installed system-wide; on Linux, `sudo loginctl enable-linger $USER` keeps it running after logout. |
+| `dsh <name>` / `dsh --profile <name>` | Boot the named profile under `$DSH_HOME/profiles/<name>`. |
+| `dsh --profile <name> --from-default-profile <template>` | Replace a custom profile with a fresh copy of a shipped template, then boot it. |
+| `dsh --profile <name> --help` | Print the selected profile's command-line options via its mounted app plugin. |
+| `dsh plugin --profile <name> <pnpm args>` | Manage a profile's plugins by forwarding to pnpm in the profile directory. |
 
-The invoking directory is the default workspace root. The `web`, `headless`, `sdk`, `sdk-minimal`, and `acp` profiles auto-initialize on first use from shipped templates. Create or reset another profile at a non-shipped name with `--from-default-profile`, or initialize a base-backed profile through `hackdev plugin`. The `desktop` name is reserved for the Electron-owned profile, so the CLI rejects boot and config-dump requests for it. The npm CLI also rejects its plugin-management requests; the [Desktop-installed command](../desktop/README.md#bundled-command-runtime) can manage the initialized Desktop profile using that installation’s runtime.
+The invoking directory is the default workspace root. Shipped profiles listed in [`@hackdevcode/dsh-official-bundles`](../../packages/util/official-bundles/README.md) auto-initialize on first use from their templates. Create or reset another profile at a non-shipped name with `--from-default-profile`, or initialize a base-backed profile through `dsh plugin`. The `desktop` name is reserved for the Electron-owned profile, so the CLI rejects boot and config-dump requests for it. The npm CLI also rejects its plugin-management requests; the [Desktop-installed command](../desktop/README.md#bundled-command-runtime) can manage the initialized Desktop profile using that installation’s runtime.
 
 ## App arguments
 
 The launcher parses only its own flags and hands everything after them to the booted profile, where any injected app plugin may parse the shared immutable snapshot ([`dsh-cmdline`](../../packages/boot/cmdline/README.md)). The first token the launcher does not recognize starts the app's arguments:
 
 ```sh
-hackdev --profile web --port 8080       # --port belongs to the web app
-hackdev --profile tui --resume <id>     # example, assuming the tui profile is installed; --resume belongs to the terminal app
-hackdev --profile headless "run the tests"
-hackdev --profile web --help            # the web app's flags, not the launcher's
-hackdev --help                          # the launcher's own help
+dsh --profile web --port 8080       # --port belongs to the web app
+dsh --profile tui --resume <id>     # example, assuming the tui profile is installed; --resume belongs to the terminal app
+dsh --profile headless "run the tests"
+dsh --profile web --help            # the web app's flags, not the launcher's
+dsh --help                          # the launcher's own help
 ```
 
 <a id="profiles"></a>
 ## Profiles
 
-A profile directory holds a `package.json` (out-of-tree plugin dependencies plus the profile manifest `dsh.profile` with its ordered `bundles` list) and a `cordis.patch.yml` (the user's own patch layer). `dsh-hmr`, when enabled in YAML, watches the profile manifest and both profile and home patch files, then recomposes all layers through one serialized reload. Without HMR, changes apply on restart. Edits arriving during watcher registration use the same nonfatal reload reporting as later edits. [Plugin Manager](../../packages/boot/plugin-manager/README.md) shares package operations and the profile write lock with `hackdev plugin`; package updates retain disabled bundle selections. CLI package commands inherit authentication variables and terminal descriptors, including interactive build approval; service calls retain their scrubbed environment and captured diagnostics.
+A profile directory holds a `package.json` (out-of-tree plugin dependencies plus the profile manifest `dsh.profile` with its ordered `bundles` list) and a `cordis.patch.yml` (the user's own patch layer). The [profile-boot reference](reference/README.md#profile-boot) owns exact layer precedence, live-reload (`dsh-hmr`) defaults, and launcher flags; [`@hackdevcode/dsh-official-bundles`](../../packages/util/official-bundles/README.md) owns the shipped profile list and in-box bundle tuples. [Plugin Manager](../../packages/boot/plugin-manager/README.md) shares package operations and the profile write lock with `dsh plugin`; package updates retain disabled bundle selections. CLI package commands inherit authentication variables and terminal descriptors, including interactive build approval; service calls retain their scrubbed environment and captured diagnostics.
 
-Installation and profile startup enforce the declared `engines.dsh` range, or DSH peer ranges when it is absent, against the same runtime version shown by `hackdev --version`. Incompatible plugins require an explicitly acknowledged exact-version exemption. The [plugin manager's compatibility reference](../../packages/boot/plugin-manager/README.md#version-compatibility-and-exemptions) documents `version-exemptions`, `allow-version`, `revoke-version`, persistence, and risks.
+Installation and profile startup enforce the declared `engines.dsh` range, or DSH peer ranges when it is absent, against the same runtime version shown by `dsh --version`. Incompatible plugins require an explicitly acknowledged exact-version exemption. The [plugin manager's compatibility reference](../../packages/boot/plugin-manager/README.md#version-compatibility-and-exemptions) documents `version-exemptions`, `allow-version`, `revoke-version`, persistence, and risks.
 
-The tree composes over an empty root:
-- each bundle's patch in `dsh.profile.bundles` order
-- then the profile's `cordis.patch.yml`, then the home-level `$DSH_HOME/cordis.patch.yml`
-- then `--patch` overlays
-
-Bundles named in `dsh.profile.bundles` resolve from the dsh installation first (`@hackdevcode/dsh-base`, `@hackdevcode/dsh-web-app`, `@hackdevcode/dsh-headless`, `@hackdevcode/dsh-sdk-app`, `@hackdevcode/dsh-sdk-minimal`, `@hackdevcode/dsh-acp-app`), then from the profile's own `node_modules`, where pnpm installs out-of-tree plugins.
+Bundles named in `dsh.profile.bundles` resolve from the dsh installation first, then from the profile's own `node_modules`, where pnpm installs out-of-tree plugins.
 
 Use `--dump-default-config` and `--dump-config` to inspect the composed tree without booting it. `--dump-config-schema` imports the composed tree's declared plugin schemas and prints JSON Schema for entries and patches instead of configuration values; read the [schema-dump safety and scope](reference/README.md#config-schema-dump) before inspecting untrusted plugins.
 
@@ -55,7 +44,7 @@ The [CLI behavior reference](reference/README.md) owns exact layer precedence, f
 
 ## Installed payload
 
-The published tarball carries the bundled runtime under `lib/`, the TypeScript under `src/`, the declaration and JavaScript maps beside the files they describe, and the documentation under `docs/`. Only `prepack` stages `docs/`, and `postpack` removes that copy again, so a reader of the working tree sees whatever the checkout holds.
+The published tarball carries the bundled runtime under `lib/`, the TypeScript under `src/`, the declaration and JavaScript maps beside the files they describe, and the documentation under `docs/`. `docs/` is build output: a complete `pnpm run build` or `pnpm run build:official` stages it once as the last artifact step, and packing publishes that staged copy; the package declares no lifecycle script.
 
 `docs/` holds the documentation website's pages plus every upgrade guide, with the assets those pages reference. `docs/upgrade-guide/README.md` is generated during staging: it groups the guides by the release each `v<T>` directory upgrades from and lists each guide's title, English and Chinese descriptions, and relative paths. The Desktop application carries the same `docs/` and `src/` inside its `app.asar`. The generated `persistence-changes/` records, the `i18n/` guidelines, and the `*.i18n.yaml` consistency records are not published. Its pages keep the repository's relative links, so a link into `../packages/**` or into the omitted `persistence-changes/` records resolves only in a checkout.
 

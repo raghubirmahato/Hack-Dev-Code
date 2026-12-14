@@ -17,7 +17,9 @@ import { brandString } from '@hackdevcode/dsh-brand'
 import LlmRuntime, { type ToolCallId } from '@hackdevcode/dsh-llm'
 import LocalSandbox from '@hackdevcode/dsh-sandbox-local'
 import SandboxPolicyService from '@hackdevcode/dsh-sandbox-policy'
-import SessionStore, { type SessionId } from '@hackdevcode/dsh-session'
+import { type SessionId } from '@hackdevcode/dsh-session'
+import SessionStore from '@hackdevcode/dsh-session-store'
+import PersistedSessionDataService from '@hackdevcode/dsh-session-data-persisted'
 import SessionProjectionRegistry from '@hackdevcode/dsh-session-projection'
 import LocalSubprocessRuntime from '@hackdevcode/dsh-subprocess-local'
 import SystemPrompt from '@hackdevcode/dsh-system-prompt'
@@ -55,7 +57,8 @@ describe('worktree tool through real Loader composition', () => {
 
     const modules = new Map<string, unknown>([
       ['@hackdevcode/dsh-agent', AgentRegistry],
-      ['@hackdevcode/dsh-session', SessionStore],
+      ['@hackdevcode/dsh-session-store', SessionStore],
+      ['@hackdevcode/dsh-session-data-persisted', PersistedSessionDataService],
       ['@hackdevcode/dsh-session-projection', SessionProjectionRegistry],
 
       ['@hackdevcode/dsh-system-prompt', SystemPrompt],
@@ -74,7 +77,6 @@ describe('worktree tool through real Loader composition', () => {
     const config = [...modules.keys()].flatMap(name => [
       `- name: 'cordis:${name}'`,
       ...name === '@hackdevcode/dsh-sandbox-policy' ? ['  config:', '    mode: danger-full-access'] : [],
-      ...name === '@hackdevcode/dsh-agent-loop' ? ['  config:', '    agents: []'] : [],
     ]).join('\n') + '\n'
     const configPath = join(root, 'cordis.yml')
     await writeFile(configPath, config)

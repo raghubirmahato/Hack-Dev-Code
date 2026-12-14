@@ -1,13 +1,8 @@
-/**
- * `workspace` namespace dictionaries: the browsing region (section header,
- * search, tree rows, dialogs) and the pick/add flow. Runtime failure
- * messages (wire error strings) pass through untranslated by policy.
- */
 
 /** The workspace namespace key union. */
 export type WorkspaceKey = keyof typeof en
 
-/** English dictionary (the key-set source of truth). */
+/** English dictionary, checked complete against the zh key set. */
 export const en = {
   'defaultWorkspace.failed': 'Unable to create default workspace. Use Choose workspace to select a folder.',
   'draft.workspaceRequired': 'Choose a workspace first.',
@@ -70,8 +65,14 @@ export const en = {
   'delete.pending': 'Deleting workspace…',
   'menu.fork': 'Fork session',
   'menu.archiveSession': 'Archive session',
-  'menu.deleteSession': 'Delete session',
   'menu.unarchiveSession': 'Unarchive session',
+  'menu.archiveAllSessions': 'Archive all sessions',
+  'toast.workspaceSessionsArchived.one': 'Archived {n} session',
+  'toast.workspaceSessionsArchived.other': 'Archived {n} sessions',
+  'toast.workspaceSessionsArchivedFilter': '. You can ',
+  'toast.workspaceSessionsActive.one': '{n} session is still running. Stop it and try again.',
+  'toast.workspaceSessionsActive.other': '{n} sessions are still running. Stop them and try again.',
+  'toast.workspaceSessionsArchiveFailed': 'Archive failed. Try again later.',
   'menu.pinSession': 'Pin session',
   'menu.unpinSession': 'Unpin session',
   'menu.sessionId': 'Copy Session ID',
@@ -82,11 +83,6 @@ export const en = {
   'toast.archivedNotOpenable': 'Archived sessions cannot be opened. Unarchive it to view.',
   'toast.archived': 'Session archived. You can ',
   'toast.stoppedAndArchived': 'Session stopped and archived. You can ',
-  'delete.confirm.title': 'Delete this session permanently?',
-  'delete.confirm.desc': '“{title}” and the subagent sessions it started will be deleted, with their undo checkpoints. This cannot be undone; archive the session instead to keep it.',
-  'delete.confirm.action': 'Delete permanently',
-  'delete.confirm.pending': 'Deleting…',
-  'delete.unavailable': 'Deleting sessions is not available in this app.',
   'archive.confirm.title': 'Stop and archive this session?',
   'archive.confirm.desc': '“{title}” still has work in progress. Archiving stops it first; you can restore the session later from the “All conversations (show archived)” filter in the sidebar, and the stopped work will not resume on its own.',
   'archive.confirm.activity': 'Work that will be stopped',
@@ -145,4 +141,10 @@ export const en = {
   'time.months': '{n}mo',
   'time.years': '{n}y',
   'time.ago': '{t} ago',
+  'menu.deleteSession': 'Delete session',
+  'delete.confirm.title': 'Delete this session permanently?',
+  'delete.confirm.desc': '“{title}” and the subagent sessions it started will be deleted, with their undo checkpoints. This cannot be undone; archive the session instead to keep it.',
+  'delete.confirm.action': 'Delete permanently',
+  'delete.confirm.pending': 'Deleting…',
+  'delete.unavailable': 'Deleting sessions is not available in this app.',
 } satisfies Record<string, string>

@@ -55,6 +55,9 @@
     - id: working-directory
       name: '@hackdevcode/dsh-working-directory'
 
+    - id: working-directory-context
+      name: '@hackdevcode/dsh-working-directory-context'
+
     - id: session-projection
       name: '@hackdevcode/dsh-session-projection'
 
@@ -101,7 +104,7 @@
       name: '@hackdevcode/dsh-llm'
 
     - id: session
-      name: '@hackdevcode/dsh-session'
+      name: '@hackdevcode/dsh-session-store'
 
     - id: session-title
       name: '@hackdevcode/dsh-session-title'
@@ -138,8 +141,6 @@
 
     - id: agent-loop
       name: '@hackdevcode/dsh-agent-loop'
-      config:
-        agents: []
 
     - id: persistent-bash
       name: '@hackdevcode/dsh-tool-bash-persistent'
@@ -183,6 +184,11 @@
       config:
         root: !!js dshHomePath('sessions')
         compression: none
+
+    # Session data for the Agent factory: in-memory Session logs stored through
+    # the persistence backend above.
+    - id: session-data-persisted
+      name: '@hackdevcode/dsh-session-data-persisted'
 
     - id: session-checkpoint-policy
       name: '@hackdevcode/dsh-session-checkpoint-policy'

@@ -29,6 +29,7 @@ import { applyEntryPatches, type PatchOptions } from '@hackdevcode/cordis-plugin
 import { resolveDshHome } from '@hackdevcode/dsh-home-paths'
 import type { DshBundleManifest, DshPackageManifest } from '@hackdevcode/dsh-package-manifest'
 import { INSTALLATION_OWNED_PROFILE_TUPLES, PROFILE_TEMPLATES, RETIRED_BUNDLES } from '@hackdevcode/dsh-official-bundles'
+import { migrateCuaBundle } from './migrate-cua.ts'
 import { assertBundlePlatform } from './bundle-platform.ts'
 import { evaluatePluginCompatibility, pluginCompatibilityWarning } from './plugin-compatibility.ts'
 import { readProfileVersionExemptions } from './profile-compatibility.ts'
@@ -816,7 +817,8 @@ export function loadProfileDirectory(
   installAnchor: string,
   options: { userLayer?: boolean } = {},
 ): Profile {
-  const manifest = dropRetiredBundles(dir, readProfileManifest(binName, dir))
+  const manifest = dropRetiredBundles(dir, migrateCuaBundle(dir, readProfileManifest(binName, dir),
+    () => resolveBundleDir(binName, '@hackdevcode/dsh-web-app', installAnchor, dir)))
   const bundles = manifest.dsh?.profile?.bundles ?? []
   const layers: ProfileLayer[] = []
   const skippedBundles: SkippedBundle[] = []

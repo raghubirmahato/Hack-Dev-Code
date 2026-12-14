@@ -1,7 +1,7 @@
 {
   "name": "@hackdevcode/dsh-experimental-voice-input-bundle",
   "description": "Experimental voice input with local offline SenseVoice recognition (no cloud account required)",
-  "version": "0.2.3-alpha.3",
+  "version": "0.3.0-rc.2",
   "icon": "./icon.svg",
   "publishConfig": {
     "access": "public"

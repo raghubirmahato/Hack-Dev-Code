@@ -10,7 +10,7 @@ export type ShellSettingsLocaleKey =
   | 'save' | 'saving' | 'saveFailed' | 'invalidNumber'
 
 /** English copy. */
-export const en: Record<ShellSettingsLocaleKey, string> = {
+export const en = {
   title: 'Shell',
   description: 'Limit how long each command may run and how much it may output.',
   timeoutMs: 'Command timeout (ms)',

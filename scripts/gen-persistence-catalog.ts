@@ -155,7 +155,7 @@ export function render(events: AnnotatedLogEventEntry[], envelopeTypes: EventEnv
     envelopeTypes.map(entry => entry.declaration).join('\n\n'),
     '```',
     '',
-    `Sources: ${envelopeTypes.map(entry => `[\`${entry.source}\`](../${entry.source.split(':')[0]})`).join(' · ')}`,
+    `Sources: ${[...new Set(envelopeTypes.map(entry => entry.source))].map(file => `[\`${file}\`](../${file.split(':')[0]})`).join(' · ')}`,
     '',
     '## Events',
     '',

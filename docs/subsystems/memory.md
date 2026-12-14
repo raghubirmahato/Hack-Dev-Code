@@ -41,6 +41,13 @@ ingestUndoFork(signal: UndoForkSignal): Promise<IngestSignalResult>
 ingestToolError(signal: ToolErrorSignal): Promise<IngestSignalResult>
 
 /**
+ * The known-pitfalls section for one Session: the open proposals with the most evidence, computed once per Session.
+ * @param sessionId - Session the section belongs to.
+ * @returns the fixed Markdown section, or an empty string when nothing recurs.
+ */
+async getSessionPitfalls(sessionId: string): Promise<string>
+
+/**
  * List persisted proposal cards matching optional status, kind, domain, and limit filters.
  * @param filter - optional filtering criteria.
  * @returns proposal cards ordered by most recently updated first.
@@ -84,6 +91,43 @@ close(): void
 
 Source: [`packages/memory/feedback-miner/src/index.ts`](../../packages/memory/feedback-miner/src/index.ts)
 
+<a id="ctxlearningcontroller--learningcontroller"></a>
+
+### `ctx.learningController` — `LearningController`
+
+Host service backing the `ctx.remote.learning` namespace.
+
+```ts cordis-catalog
+/**
+ * Read open known pitfalls (pending proposals) and stored procedural playbooks.
+ * @returns current pitfalls, playbooks, and availability flags for each backing store.
+ */
+@Remote('list') async list(): Promise<LearningOverview>
+
+/**
+ * Mark an open known pitfall proposal as resolved (approved), removing it from open pitfalls.
+ * @param request - proposal id and optional resolution note.
+ * @returns the updated proposal status.
+ */
+@Remote('resolveProposal') async resolveProposal(request: LearningProposalDecisionRequest): Promise<LearningProposalDecisionValue>
+
+/**
+ * Dismiss an open known pitfall proposal (rejected), removing it from open pitfalls.
+ * @param request - proposal id and optional dismissal note.
+ * @returns the updated proposal status.
+ */
+@Remote('dismissProposal') async dismissProposal(request: LearningProposalDecisionRequest): Promise<LearningProposalDecisionValue>
+
+/**
+ * Permanently delete a stored procedural playbook by unique name.
+ * @param request - playbook name to delete.
+ * @returns deletion result.
+ */
+@Remote('deletePlaybook') async deletePlaybook(request: LearningDeletePlaybookRequest): Promise<LearningDeletePlaybookValue>
+```
+
+Source: [`packages/client/ui-settings-learning/src/index.ts`](../../packages/client/ui-settings-learning/src/index.ts)
+
 <a id="ctxmemorystore--memorystoreservice"></a>
 
 ### `ctx.memoryStore` — `MemoryStoreService`
@@ -91,6 +135,15 @@ Source: [`packages/memory/feedback-miner/src/index.ts`](../../packages/memory/fe
 Cordis service owning persistent episodic memories (SQLite FTS5 + optional vectors), procedural playbooks with success/failure tracking, model-facing memory tools, and a fixed once-per-Session prompt digest that preserves LLM KV prompt caching.
 
 ```ts cordis-catalog
+/**
+ * Offer a completed multi-step Live talk task as a playbook candidate on its live Agent, skipping tasks that
+ * already match a stored playbook or were already offered in that Session. Stages the note via `agent.inject()`
+ * so it does not open an extra turn or mutate the system prompt.
+ * @param raw - `live-talk/task-completed` event payload.
+ * @returns the staged candidate offer, or `undefined` when ignored or deduplicated.
+ */
+async offerPlaybookCandidate(raw: unknown): Promise<PlaybookCandidateOffer | undefined>
+
 /**
  * Configure or clear the optional runtime embedder used when vector recall is enabled.
  * @param embedder - embedding callback, or `undefined` to unset.

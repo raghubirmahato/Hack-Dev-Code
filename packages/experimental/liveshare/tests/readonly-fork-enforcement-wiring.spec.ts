@@ -16,6 +16,7 @@ import { createScope } from '@hackdevcode/dsh-scope'
 import type { FsTargetKey, FsVersion, FsEditOutcome, FsTarget, FsWriteOutcome } from '@hackdevcode/dsh-fs'
 import { brandString } from '@hackdevcode/dsh-brand'
 import ToolRuntime, { type PreToolDecision, type ToolDefinition, type ToolRegistry } from '@hackdevcode/dsh-tools'
+import PersistedSessionDataService from '@hackdevcode/dsh-session-data-persisted'
 import SessionProjectionRegistry from '@hackdevcode/dsh-session-projection'
 import SystemPrompt from '@hackdevcode/dsh-system-prompt'
 import type { SessionId } from '@hackdevcode/dsh-session'
@@ -416,6 +417,7 @@ describe('fork enforcement wiring', () => {
 
   it('refuses a shared session as tool-unavailable when its root offers only a program entry', async () => {
     const ctx = new Context()
+    await ctx.plugin(PersistedSessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
     await ctx.plugin(ToolRuntime)

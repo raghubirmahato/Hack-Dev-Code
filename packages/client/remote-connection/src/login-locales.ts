@@ -1,6 +1,7 @@
 /** Copy for Remote's anonymous pages, before Client plugins load. */
 export const loginLocales = {
   en: {
+    productName: 'HARNESS',
     pending: 'Signing in…',
     invalid: 'This QR code is invalid, expired, or already used. Generate a new code on a signed-in device, or use another sign-in method.',
     forbidden: 'QR sign-in is blocked for this address. Use another sign-in method, or ask the Host operator to check access settings.',

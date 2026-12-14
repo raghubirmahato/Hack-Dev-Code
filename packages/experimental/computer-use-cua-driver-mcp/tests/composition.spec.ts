@@ -16,7 +16,9 @@ import SystemPrompt from '@hackdevcode/dsh-system-prompt'
 import ToolRuntime from '@hackdevcode/dsh-tools'
 import LlmRuntime, { LlmAdapter, type ToolCallId, createUserMessage } from '@hackdevcode/dsh-llm'
 import type { GenerateOptions, LlmResolvedModelInfo, StreamChunk } from '@hackdevcode/dsh-llm'
-import SessionStore, { type SessionId } from '@hackdevcode/dsh-session'
+import { type SessionId } from '@hackdevcode/dsh-session'
+import SessionStore from '@hackdevcode/dsh-session-store'
+import PersistedSessionDataService from '@hackdevcode/dsh-session-data-persisted'
 import AgentRegistry from '@hackdevcode/dsh-agent'
 import AgentLoop from '@hackdevcode/dsh-agent-loop'
 import SessionProjectionRegistry from '@hackdevcode/dsh-session-projection'
@@ -68,7 +70,8 @@ async function load(mode?: string): Promise<{ ctx: Context; root: string; model:
     ['@hackdevcode/dsh-tools', ToolRuntime],
     ['@hackdevcode/dsh-tool-registry-native', NativeToolRegistry],
     ['@hackdevcode/dsh-llm', LlmRuntime],
-    ['@hackdevcode/dsh-session', SessionStore],
+    ['@hackdevcode/dsh-session-store', SessionStore],
+    ['@hackdevcode/dsh-session-data-persisted', PersistedSessionDataService],
     ['@hackdevcode/dsh-agent', AgentRegistry],
     ['@hackdevcode/dsh-agent-loop', AgentLoop],
     ['@hackdevcode/dsh-session-projection', SessionProjectionRegistry],
@@ -77,19 +80,22 @@ async function load(mode?: string): Promise<{ ctx: Context; root: string; model:
     ['@fixture/model', { inject: ['llm'], apply(ctx: Context) { ctx.effect(() => ctx.llm.registerAdapter(['fixture'], model)) } }],
     ['@hackdevcode/dsh-experimental-computer-use-cua-driver-mcp', Provider],
   ])
-  const configPath = join(root, 'cordis.yml')
-  await writeFile(configPath, JSON.stringify([...modules.keys()].map(name => ({
-    id: name === '@hackdevcode/dsh-experimental-computer-use-cua-driver-mcp' ? 'computer-use-driver' : undefined,
-    name,
-    config: name === '@hackdevcode/dsh-experimental-computer-use-cua-driver-mcp'
-      ? {
+  const configFor = (name: string): Record<string, unknown> => {
+    if (name === '@hackdevcode/dsh-experimental-computer-use-cua-driver-mcp') {
+      return {
         command: process.execPath,
         args: [fixture, root, ...(mode === undefined ? [] : [mode])],
         reconnect: { initialDelayMs: 20, maxDelayMs: 40, maxAttempts: 2 },
       }
-      : name === '@hackdevcode/dsh-attachment-local'
-        ? { dshHome: root }
-        : name === '@hackdevcode/dsh-agent-loop' ? { agents: [] } : {},
+    }
+    if (name === '@hackdevcode/dsh-attachment-local') return { dshHome: root }
+    return {}
+  }
+  const configPath = join(root, 'cordis.yml')
+  await writeFile(configPath, JSON.stringify([...modules.keys()].map(name => ({
+    id: name === '@hackdevcode/dsh-experimental-computer-use-cua-driver-mcp' ? 'computer-use-driver' : undefined,
+    name,
+    config: configFor(name),
   }))))
   const ctx = new Context()
   contexts.push(ctx)

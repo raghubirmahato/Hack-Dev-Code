@@ -16,7 +16,7 @@
  */
 import type { Volatile } from '@hackdevcode/cordis'
 
-import type { CacheRetention, ChatTemplateKwargValue, ModelThinkingLevel, Provider, ThinkingBudgets, Transport } from '@earendil-works/pi-ai'
+import type { CacheRetention, ModelThinkingLevel, Provider, ThinkingBudgets, Transport } from '@earendil-works/pi-ai'
 import z from '@hackdevcode/schemastery'
 import { credentialRef } from '@hackdevcode/dsh-credentials'
 import type { CredentialRef } from '@hackdevcode/dsh-credentials'
@@ -30,12 +30,14 @@ import {
   MAX_TOKENS_FIELDS,
   MODALITIES,
   PiAiCatalogError,
+  PROMPT_CACHE_KEY_MODES,
   resolveRouteModels,
   SUPPORTED_THINKING_FORMATS,
   THINKING_LEVELS,
   THINKING_TOKEN_BUDGET_FIELDS,
 } from './catalog.ts'
 import type {
+  PiAiChatTemplateKwarg,
   PiAiCompatProfile,
   PiAiModality,
   PiAiModelOverride,
@@ -71,8 +73,12 @@ export const DEFAULT_MAX_REQUEST_IMAGES = 50
 export const DEFAULT_IMAGE_OFFLOAD_COUNT_QUANTUM = 10
 /** Number of equal image allocations used to derive the default hard per-image byte limit. */
 export const DEFAULT_REQUEST_IMAGE_BUDGET_COUNT = 20
-/** Default total-pixel budget preserves the complete 2048px normalized attachment. */
+/** Matches the attachment normalizer's default total-pixel budget of 2048 × 2048 pixels. */
 export const DEFAULT_REQUEST_IMAGE_PIXEL_BUDGET = 2048 * 2048
+/** Maximum image width in pixels when neither the route nor the catalog specifies it. */
+export const DEFAULT_REQUEST_IMAGE_MAX_WIDTH = 2000
+/** Maximum image height in pixels when neither the route nor the catalog specifies it. */
+export const DEFAULT_REQUEST_IMAGE_MAX_HEIGHT = 2000
 /** Fallback hard per-image byte cap when the catalog declares none, before sharing the aggregate budget. */
 export const DEFAULT_REQUEST_IMAGE_MAX_BYTES = 1024 * 1024
 
@@ -202,7 +208,7 @@ export interface PiAiProviderProfile {
   requestImageBudgetCount?: number
   /** Total-pixel budget for each deterministic inline request version. */
   requestImagePixelBudget?: number
-  /** Maximum width and height for each request image; omission uses the selected pi-ai model's resize limits. */
+  /** Sets both request image limits in pixels. Omission uses the catalog width and height, defaulting each missing limit to 2000. */
   requestImageMaxDimension?: number
   /**
    * Hard per-image encoded-byte cap overriding the selected model's base64 budget.
@@ -297,7 +303,7 @@ const thinkingBudgets = z.object({
  * thinking state, which makes a template-driven gateway configurable without
  * restating its template.
  */
-const chatTemplateKwarg: z<ChatTemplateKwargValue> = z.union([
+const chatTemplateKwarg: z<PiAiChatTemplateKwarg> = z.union([
   z.string(),
   z.number(),
   z.boolean(),
@@ -317,6 +323,8 @@ const compatProfile: z<PiAiCompatProfile> = z.object({
   maxTokensField: z.union(MAX_TOKENS_FIELDS),
   requiresToolResultName: z.boolean(),
   requiresAssistantAfterToolResult: z.boolean(),
+  requiresNonNullAssistantContent: z.boolean(),
+  requiresToolsWithToolHistory: z.boolean(),
   requiresThinkingAsText: z.boolean(),
   requiresReasoningContentOnAssistantMessages: z.boolean(),
   thinkingFormat: z.union(SUPPORTED_THINKING_FORMATS),
@@ -328,6 +336,7 @@ const compatProfile: z<PiAiCompatProfile> = z.object({
   supportsMaxOutputTokens: z.boolean(),
   supportsStrictMode: z.boolean(),
   cacheControlFormat: z.union(CACHE_CONTROL_FORMATS),
+  promptCacheKeyMode: z.union(PROMPT_CACHE_KEY_MODES),
   supportsLongCacheRetention: z.boolean(),
   supportsEagerToolInputStreaming: z.boolean(),
   supportsCacheControlOnTools: z.boolean(),
@@ -335,6 +344,9 @@ const compatProfile: z<PiAiCompatProfile> = z.object({
   forceAdaptiveThinking: z.boolean(),
   allowEmptySignature: z.boolean(),
   supportsStrictTools: z.boolean(),
+  supportsMessageThreads: z.boolean(),
+  supportsMidConvoSystemMessages: z.boolean(),
+  supportsMidConvoToolChanges: z.boolean(),
 })
 
 /**

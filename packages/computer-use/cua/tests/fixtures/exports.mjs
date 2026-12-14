@@ -43,5 +43,9 @@ finally { await ctx.fiber.dispose() }
 guard.deregister()
 const remote = await import('@hackdevcode/dsh-cua/remote')
 assert.equal(remote.default.package, '@hackdevcode/dsh-cua')
-assert.equal(remote.default.descriptors.length, 9)
+assert.deepEqual(remote.default.descriptors.map(descriptor => descriptor.method).sort(), [
+  'animationsAvailable', 'applicationIcons', 'applications', 'enablePersistentPtc', 'openSettings', 'previewAvailable',
+  'ptcConfiguration', 'requestPermission', 'retryApproval', 'revoke', 'sessionAppIcon', 'sessionApps',
+  'setSystemInputBlocked', 'systemInputConfiguration', 'systemStatus',
+])
 process.stdout.write('headless exports and generated Remote passed\n')

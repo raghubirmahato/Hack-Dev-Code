@@ -9,8 +9,6 @@ import { registerSessionMenus } from '../src/client/session-actions/context-menu
 import { en } from '../src/client/locales.ts'
 import { brandString } from '@hackdevcode/dsh-brand'
 import { provideSessionStatus } from './session-status.client.ts'
-// English is the only product language; every other locale resolves to it.
-const zh = en
 
 function bench() {
   const ctx = new Context()
@@ -20,7 +18,7 @@ function bench() {
   ctx.provide('contextMenus', { register: registry.register.bind(registry) } as never)
   const locale = new LocaleRuntime(ctx)
   ctx.provide('locale', locale)
-  locale.register('workspace', { en, zh }); locale.setLocale('en')
+  locale.register('workspace', { en }); locale.setLocale('en')
   const list = createSnapshotStore<WorkspaceSnapshot>({
     items: [], pinnedSessionIds: [], archivedSessionIds: [], state: 'idle', phase: 'ready', error: null,
   })

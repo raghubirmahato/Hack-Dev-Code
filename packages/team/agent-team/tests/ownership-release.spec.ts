@@ -497,7 +497,7 @@ describe('Automatic task ownership release', () => {
       { taskId: failedTask.id, revision: 3, release: { ownerId: failed.id, reason: 'member-failed' } },
     ])
 
-    const projection = second.ctx.sessionProjections.snapshot(resumedLead.session).values.agentTeam
+    const projection = second.ctx.sessionProjections.getProjections(resumedLead.session).values.agentTeam
     expect(projection).toMatchObject({
       enabled: true,
       tasks: [replayedEnded, replayedFailed, replayedDone],

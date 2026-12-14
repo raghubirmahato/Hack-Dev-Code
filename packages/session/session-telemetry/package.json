@@ -1,7 +1,7 @@
 {
   "name": "@hackdevcode/dsh-session-telemetry",
   "description": "SessionTelemetryBackend seam for the Hack Dev Code: session-event capture, projection, redaction, and handoff to a reporting backend",
-  "version": "0.2.3-alpha.3",
+  "version": "0.3.0-rc.2",
   "publishConfig": {
     "access": "public"
   },
@@ -38,6 +38,9 @@
     "@hackdevcode/dsh-brand": "workspace:*",
     "@hackdevcode/dsh-agent": "workspace:*",
     "@hackdevcode/dsh-session": "workspace:*",
-    "@hackdevcode/cordis": "workspace:~"
+    "@hackdevcode/dsh-session-store": "workspace:*",
+    "@hackdevcode/cordis": "workspace:~",
+    "@hackdevcode/dsh-agent-loop-testkit": "workspace:*",
+    "@hackdevcode/dsh-agent-preset-registry": "workspace:*"
   }
 }

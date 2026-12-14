@@ -1,7 +1,7 @@
 {
   "name": "@hackdevcode/dsh-session-title-first-prompt-llm",
   "description": "First-message LLM provider plugin for Hack Dev Code session titles",
-  "version": "0.2.3-alpha.3",
+  "version": "0.3.0-rc.2",
   "publishConfig": {
     "access": "public"
   },
@@ -50,11 +50,14 @@
     "@hackdevcode/dsh-llm-deepseek-api-key": "workspace:*",
     "@hackdevcode/dsh-llm-pi-ai": "workspace:*",
     "@hackdevcode/dsh-session": "workspace:*",
+    "@hackdevcode/dsh-session-store": "workspace:*",
     "@hackdevcode/dsh-session-title": "workspace:*",
     "@hackdevcode/dsh-session-title-llm": "workspace:*",
     "@hackdevcode/cordis": "workspace:~",
     "@hackdevcode/dsh-session-projection": "workspace:*",
     "@hackdevcode/dsh-agent-loop": "workspace:*",
-    "@hackdevcode/dsh-deepseek-auth": "workspace:*"
+    "@hackdevcode/dsh-agent-loop-testkit": "workspace:*",
+    "@hackdevcode/dsh-deepseek-auth": "workspace:*",
+    "@hackdevcode/dsh-session-data-persisted": "workspace:*"
   }
 }

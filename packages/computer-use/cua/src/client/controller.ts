@@ -8,6 +8,11 @@ import type { CuaApplicationId, CuaApplicationState, CuaSystemPermission, CuaSys
 
 interface PermissionData {
   windowsProvider: boolean
+  systemInput: { blocked: boolean | null; writable: boolean }
+  /** Whether a loaded plugin displays window previews, so the preview preference applies. */
+  previewAvailable: boolean
+  /** Whether a loaded plugin displays operation animations, so the animation preference applies. */
+  animationsAvailable: boolean
   system: CuaSystemPermissionState
   applications: CuaApplicationState
   icons: Record<string, string>
@@ -40,6 +45,9 @@ export class PermissionController {
   /** Last observed permissions and the lifetime of the current refresh/action. */
   readonly state = createSnapshotStore<PermissionView>({
     windowsProvider: { value: null, busy: false, error: null },
+    systemInput: { value: null, busy: false, error: null },
+    previewAvailable: { value: null, busy: false, error: null },
+    animationsAvailable: { value: null, busy: false, error: null },
     system: { value: null, busy: false, error: null },
     applications: { value: null, busy: false, error: null },
     icons: { value: null, busy: false, error: null },
@@ -77,19 +85,20 @@ export class PermissionController {
     }
   }
   /**
-   * Update query admission from the management operation's synchronous notification.
-   * @param changing Whether a bundle or row operation is pending; settlement refreshes observations.
+   * Pause permission reads during a profile switch.
+   * @param changing Whether the write is pending.
+   * @param enabled Whether the native provider should serve reads after the write.
    */
-  setChanging(changing: boolean): void {
+  setChanging(changing: boolean, enabled = true): void {
     if (this.closed || changing === this.state.getSnapshot().changing) return
     this.epoch++
     this.state.update((state) => {
       state.changing = changing
       state.busy = true
       state.windowsProvider.busy = false
-      for (const key of ['system', 'applications', 'icons'] as const) state[key].busy = true
+      for (const key of ['systemInput', 'previewAvailable', 'animationsAvailable', 'system', 'applications', 'icons'] as const) state[key].busy = true
     })
-    if (!changing) this.enqueue()
+    if (!changing && enabled) this.enqueue()
   }
   /** Prevent publication after UI withdrawal and join the accepted Remote work. */
   async dispose(): Promise<void> { this.closed = true; await this.tail; await this.reads }
@@ -101,7 +110,7 @@ export class PermissionController {
     this.state.update((state) => {
       state.busy = true
       state.windowsProvider.busy = false
-      for (const key of ['system', 'applications', 'icons'] as const) state[key].busy = true
+      for (const key of ['systemInput', 'previewAvailable', 'animationsAvailable', 'system', 'applications', 'icons'] as const) state[key].busy = true
     })
     this.tail = this.tail.then(async () => {
       if (!current()) return
@@ -119,6 +128,9 @@ export class PermissionController {
       }
       const latest = () => current() && this.sequence === sequence
       const refresh = Promise.all([
+        this.read('systemInput', this.remote.systemInputConfiguration, latest),
+        this.read('previewAvailable', this.remote.previewAvailable, latest),
+        this.read('animationsAvailable', this.remote.animationsAvailable, latest),
         this.read('system', this.remote.systemStatus, latest).then(async () => {
           // Identify an enabled Windows provider when native setup fails before reporting its platform.
           if (latest() && this.state.getSnapshot().system.value === null) {

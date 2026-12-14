@@ -8,18 +8,21 @@ import { join } from 'node:path'
 import AgentRegistry, { type Agent } from '@hackdevcode/dsh-agent'
 import { brandString } from '@hackdevcode/dsh-brand'
 import { createUserMessage, type ToolCallId } from '@hackdevcode/dsh-llm'
-import SessionStore, {
+import {
   SESSION_FORMAT_VERSION,
   type SessionId,
   SessionSeq,
   type Session,
 } from '@hackdevcode/dsh-session'
+import SessionStore from '@hackdevcode/dsh-session-store'
+import PersistedSessionDataService from '@hackdevcode/dsh-session-data-persisted'
 import SessionProjectionRegistry from '@hackdevcode/dsh-session-projection'
 import * as JsonlSessionPersistence from '@hackdevcode/dsh-session-persistence-jsonl'
 import SqliteSessionQueryEngine from '@hackdevcode/dsh-session-query-sqlite'
 import SystemPrompt from '@hackdevcode/dsh-system-prompt'
 import ToolRuntime from '@hackdevcode/dsh-tools'
 import * as ToolSessionQuery from '@hackdevcode/dsh-tool-session-query'
+import { createLiveSession } from '@hackdevcode/dsh-agent-loop-testkit'
 
 const temporaryDirectories: string[] = []
 const contexts: Context[] = []
@@ -46,6 +49,7 @@ describe('tool-session-query with the real SQLite provider', () => {
     const ctx = new Context()
     contexts.push(ctx)
     await ctx.plugin(SessionStore)
+    await ctx.plugin(PersistedSessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await registerTurnBoundary(ctx)
     await ctx.plugin(SystemPrompt)
@@ -75,7 +79,8 @@ describe('tool-session-query with the real SQLite provider', () => {
     }])
     await writer.close()
 
-    const caller = ctx.sessions.create(brandString<SessionId>('caller'), {
+    const caller = await createLiveSession(ctx, {
+      id: brandString<SessionId>('caller'),
       meta: { createdAt: 10, cwd: '/work' },
     })
     caller.append('turn/start', { turn: 1 })
@@ -120,6 +125,7 @@ describe('tool-session-query with the real SQLite provider', () => {
     const ctx = new Context()
     contexts.push(ctx)
     await ctx.plugin(SessionStore)
+    await ctx.plugin(PersistedSessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await registerTurnBoundary(ctx)
     await ctx.plugin(SystemPrompt)
@@ -182,7 +188,8 @@ describe('tool-session-query with the real SQLite provider', () => {
     ])
     await writer.close()
 
-    const caller = ctx.sessions.create(brandString<SessionId>('fractional-caller'), {
+    const caller = await createLiveSession(ctx, {
+      id: brandString<SessionId>('fractional-caller'),
       meta: { createdAt: base + 1_000, cwd: '/work' },
     })
     let call = 0

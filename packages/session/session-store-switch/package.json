@@ -1,7 +1,7 @@
 {
   "name": "@hackdevcode/dsh-session-store-switch",
   "description": "Choose JSONL or SQLite as the Session store for every process on a Hack Dev Code home, back up and switch between them, and export SQLite Sessions to JSONL",
-  "version": "0.2.3-alpha.3",
+  "version": "0.3.0-rc.2",
   "publishConfig": {
     "access": "public"
   },
@@ -34,17 +34,18 @@
     "@hackdevcode/dsh-session": "workspace:*",
     "@hackdevcode/dsh-session-persistence": "workspace:*"
   },
-  "dependencies": {
-    "@hackdevcode/dsh-error": "workspace:*",
-    "@hackdevcode/dsh-home-paths": "workspace:*",
-    "@hackdevcode/dsh-session-persistence-jsonl": "workspace:*",
-    "@hackdevcode/dsh-session-persistence-sqlite": "workspace:*"
-  },
   "devDependencies": {
     "@hackdevcode/cordis": "workspace:~",
     "@hackdevcode/dsh-brand": "workspace:*",
     "@hackdevcode/dsh-llm": "workspace:*",
     "@hackdevcode/dsh-session": "workspace:*",
     "@hackdevcode/dsh-session-persistence": "workspace:*"
+  },
+  "dependencies": {
+    "@hackdevcode/dsh-error": "workspace:*",
+    "@hackdevcode/dsh-home-paths": "workspace:*",
+    "@hackdevcode/dsh-session-persistence-jsonl": "workspace:*",
+    "@hackdevcode/dsh-session-persistence-sqlite": "workspace:*",
+    "@hackdevcode/dsh-session-store": "workspace:*"
   }
 }

@@ -32,7 +32,7 @@ Choose this backend when consumers benefit from one artifact per session — nav
 ### Minimal configuration
 
 ```yaml
-- name: '@hackdevcode/dsh-session'
+- name: '@hackdevcode/dsh-session-store'
 - name: '@hackdevcode/dsh-session-persistence-jsonl'
   config:
     root: /absolute/path/to/session-logs

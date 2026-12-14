@@ -1,6 +1,7 @@
 /** Durable provider-independent translations through an existing Session writer. */
 import type { Context } from '@hackdevcode/cordis'
-import { appendPluginRecord, pluginRecordOf, SessionSeq, type SessionId } from '@hackdevcode/dsh-session'
+import { SessionSeq, type SessionId } from '@hackdevcode/dsh-session'
+import { appendPluginRecord, pluginRecordOf } from '@hackdevcode/dsh-session-store'
 import { SessionPersistenceNotFoundError, type SessionPersistence } from '@hackdevcode/dsh-session-persistence'
 import { deepEqualJson, deepFreeze } from '@hackdevcode/dsh-util-values'
 import type { TranslationIdentity, TranslationRequestRecord } from './types.ts'

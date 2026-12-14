@@ -4,7 +4,6 @@ import type {} from '@hackdevcode/dsh-client-ui-slots/client'
 
 /** Dictionary namespace owned by this plugin. */
 export const NS = 'reference'
-
 /** The reference namespace key union. */
 export type ReferenceKey = keyof typeof en
 
@@ -15,10 +14,12 @@ declare module '@hackdevcode/dsh-client-ui-slots/client' {
   }
 }
 
-/** English dictionary (the key-set source of truth). */
+/** English dictionary, checked complete against the zh key set. */
 export const en = {
   'menu.addToChat': 'Add to chat',
   'menu.addToChatFailed': 'Couldn’t add file. Return to the chat and try again.',
+  'drop.reference': 'Reference this session',
+  'drop.referenceFailed': 'Couldn’t reference this session. Try again.',
   'section.files': 'Files & folders',
   'section.subagents': 'Subagents',
   'section.sessions': 'Sessions',

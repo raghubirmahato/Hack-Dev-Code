@@ -192,7 +192,7 @@ export async function exportSessionsToJsonl(options: ExportOptions): Promise<Ses
   }
   const compression = options.compression ?? 'zstd'
   const [{ default: SessionStore }, Sqlite, Jsonl] = await Promise.all([
-    import('@hackdevcode/dsh-session'),
+    import('@hackdevcode/dsh-session-store'),
     import('@hackdevcode/dsh-session-persistence-sqlite'),
     import('@hackdevcode/dsh-session-persistence-jsonl'),
   ])

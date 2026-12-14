@@ -415,7 +415,10 @@ describe('loadProfile', () => {
     ])
   })
 
-  it.each(['@hackdevcode/dsh-experimental-schedule-bundle', '@hackdevcode/dsh-experimental-agent-team-profile'])('removes retired %s and keeps the rest of an application-owned manifest', (retired) => {
+  it.each([
+    '@hackdevcode/dsh-experimental-schedule-bundle', '@hackdevcode/dsh-experimental-agent-team-profile',
+    '@hackdevcode/dsh-deepseek-chat-import',
+  ])('removes retired %s and keeps the rest of an application-owned manifest', (retired) => {
     const anchor = stageInstallation({
       '@hackdevcode/dsh-base': { patch: '[]\n' },
       'custom-bundle': { patch: '[]\n' },
@@ -431,6 +434,67 @@ describe('loadProfile', () => {
       dsh: { profile: { bundles: ['@hackdevcode/dsh-base', 'custom-bundle'] } },
     })
   })
+
+  it.each([true, false])('migrates Computer use once and retains profile permissions (Web=%s)', (web) => {
+    const old = '@hackdevcode/dsh-cua-bundle'
+    const name = '@hackdevcode/dsh-web-app'
+    const patch = '- insert: [{id: ui-cua, name: "@hackdevcode/dsh-cua"}]\n'
+    const anchor = stageInstallation({ [name]: { patch } })
+    writeFileSync(join(dirname(anchor), 'node_modules', name, 'cua.patch.yml'), patch)
+    const dir = join(tmp(), 'profile')
+    initProfile(dir, [...web ? [name] : [], old])
+    const path = join(dir, PROFILE_PATCH_FILENAME)
+    writeFileSync(path, '- id: ui-cua\n  config: {blockPreview: true} # local preference\n')
+    const first = loadProfileDirectory('t', dir, anchor)
+    const rows = composeEntries([...first.layers.map(layer => layer.patches), first.patches])
+    expect(rows.filter(row => row.id === 'ui-cua')).toMatchObject([{ config: { enabled: true, blockPreview: true } }])
+    expect(readProfileManifest('t', dir).dsh?.profile?.bundles).not.toContain(old)
+    const saved = readFileSync(path, 'utf8')
+    expect(saved).toContain('# local preference')
+    loadProfileDirectory('t', dir, anchor)
+    expect(readFileSync(path, 'utf8')).toBe(saved)
+  })
+
+  it('removes an unselected CUA dependency without creating a profile patch', () => {
+    const dir = join(tmp(), 'custom')
+    initProfile(dir, [])
+    writeProfileManifest(dir, { dependencies: { '@hackdevcode/dsh-cua-bundle': '1', other: '2' } })
+    rmSync(join(dir, PROFILE_PATCH_FILENAME))
+    loadProfileDirectory('t', dir, stageInstallation({}))
+    expect(readProfileManifest('t', dir)).toEqual({ dependencies: { other: '2' } })
+    expect(existsSync(join(dir, PROFILE_PATCH_FILENAME))).toBe(false)
+  })
+
+  it('resumes a CUA migration after the profile patch was saved but the manifest still selects the bundle', () => {
+    const old = '@hackdevcode/dsh-cua-bundle'
+    const dir = join(tmp(), 'custom')
+    const anchor = stageInstallation({ '@hackdevcode/dsh-web-app': { patch: '[]' } })
+    const source = join(dirname(anchor), 'node_modules', '@hackdevcode/dsh-web-app', 'cua.patch.yml')
+    writeFileSync(source, '- insert: [{id: ui-cua, name: settings}, {id: cua-runtime, name: native, disabled: !!js process.platform === "linux"}]\n')
+    initProfile(dir, [old])
+    const original = readProfileManifest('t', dir)
+    rmSync(join(dir, PROFILE_PATCH_FILENAME))
+    const first = loadProfileDirectory('t', dir, anchor)
+    expect(first.patches).toContainEqual({ id: 'ui-cua', name: '@hackdevcode/dsh-cua', config: { enabled: true } })
+    const saved = readFileSync(first.patchPath, 'utf8')
+    expect(saved).toContain('!!js')
+    writeProfileManifest(dir, original)
+    expect(loadProfileDirectory('t', dir, anchor).patches).toEqual(first.patches)
+    expect(readFileSync(first.patchPath, 'utf8')).toBe(saved)
+  })
+
+  it.each(['[invalid YAML', 'unexpected: mapping', '- id: ui-cua\n  config: []'])(
+    'preserves the original manifest and patch if the CUA migration cannot read %s', (contents) => {
+      const dir = join(tmp(), 'custom')
+      initProfile(dir, ['@hackdevcode/dsh-web-app', '@hackdevcode/dsh-cua-bundle'])
+      const manifest = readProfileManifest('t', dir)
+      const path = join(dir, PROFILE_PATCH_FILENAME)
+      writeFileSync(path, contents)
+      expect(() => loadProfileDirectory('t', dir, stageInstallation({}))).toThrow()
+      expect(readProfileManifest('t', dir)).toEqual(manifest)
+      expect(readFileSync(path, 'utf8')).toBe(contents)
+    },
+  )
 
   it.each(['missing package', 'invalid manifest', 'not a bundle', 'missing patch', 'invalid patch'])(
     'skips a bundle with %s, retains selections, and retries it on reread', async (failure) => {

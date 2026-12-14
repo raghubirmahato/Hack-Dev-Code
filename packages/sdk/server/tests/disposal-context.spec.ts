@@ -9,7 +9,9 @@ import AgentRegistry from '@hackdevcode/dsh-agent'
 import AgentLoop from '@hackdevcode/dsh-agent-loop'
 import { brandString } from '@hackdevcode/dsh-brand'
 import LlmRuntime from '@hackdevcode/dsh-llm'
-import SessionStore, { type SessionId } from '@hackdevcode/dsh-session'
+import { type SessionId } from '@hackdevcode/dsh-session'
+import SessionStore from '@hackdevcode/dsh-session-store'
+import PersistedSessionDataService from '@hackdevcode/dsh-session-data-persisted'
 import * as JsonlSessionPersistence from '@hackdevcode/dsh-session-persistence-jsonl'
 import SessionProjectionRegistry from '@hackdevcode/dsh-session-projection'
 import SubagentRuntime, { NO_START_CAPABILITIES } from '@hackdevcode/dsh-subagent'
@@ -31,12 +33,13 @@ async function setup(lastProcessEvent: () => RuntimeProcessEvent | undefined = (
   const ctx = new Context()
   await ctx.plugin(LlmRuntime)
   await ctx.plugin(SessionStore)
+  await ctx.plugin(PersistedSessionDataService)
   await ctx.plugin(SessionProjectionRegistry)
   const systemPrompt = await ctx.plugin(SystemPrompt, {})
   await ctx.plugin(ToolRuntime)
   await ctx.plugin(NativeToolRegistry)
   await ctx.plugin(AgentRegistry)
-  await ctx.plugin(AgentLoop, { agents: [] })
+  await ctx.plugin(AgentLoop, {})
   await mountWorkingDirectoryFixture(ctx)
   await ctx.plugin(SubagentRuntime)
   await ctx.plugin(JsonlSessionPersistence, { root })
@@ -91,7 +94,7 @@ describe('SDK liveness failure context', () => {
     })
     ctx.subagents.registerProvider({
       name: 'local-test', capabilities: NO_START_CAPABILITIES, inheritsParentContext: false,
-      prepareContinuable: () => Promise.resolve({}),
+      continuable: true,
     })
     await ctx.subagents.startActivation({
       provider: 'local-test', label: 'running child', delivery: 'caller', signal: new AbortController().signal,

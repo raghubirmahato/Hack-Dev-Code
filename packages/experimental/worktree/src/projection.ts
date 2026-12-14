@@ -4,7 +4,7 @@
  * `worktree/created` and `worktree/entered`; the `plugin:worktree/*` records earlier releases wrote are still read.
  */
 
-import { pluginRecordOf } from '@hackdevcode/dsh-session'
+import { pluginRecordOf } from '@hackdevcode/dsh-session-store'
 import type { SessionEvent } from '@hackdevcode/dsh-session'
 import type { ProjectionDefinition } from '@hackdevcode/dsh-session-projection'
 import { z } from 'zod'

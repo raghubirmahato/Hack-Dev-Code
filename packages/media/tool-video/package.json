@@ -1,7 +1,7 @@
 {
   "name": "@hackdevcode/dsh-tool-video",
-  "description": "The read_video tool: keyframes of a video file with their timestamps",
-  "version": "0.2.3-alpha.3",
+  "description": "Experimental IM automation: Feishu/Lark and QQ bots created from the plugin page, each with its own agent session",
+  "version": "0.3.0-rc.2",
   "publishConfig": {
     "access": "public"
   },
@@ -23,7 +23,9 @@
     "./locale/*.json": "./locale/*.json"
   },
   "files": [
+    "icon.svg",
     "locale/*.json",
+    "docs",
     "lib/index.js",
     "lib/types/**/*.d.ts",
     "lib/types/**/*.d.ts.map",
@@ -31,9 +33,6 @@
     "src"
   ],
   "license": "MIT",
-  "scripts": {
-    "bundle": "tsdown"
-  },
   "peerDependencies": {
     "@hackdevcode/cordis": "workspace:~",
     "@hackdevcode/dsh-attachment": "workspace:*",
@@ -42,12 +41,6 @@
     "@hackdevcode/dsh-llm": "workspace:*",
     "@hackdevcode/dsh-tools": "workspace:*",
     "@hackdevcode/dsh-working-directory": "workspace:*"
-  },
-  "dependencies": {
-    "@hackdevcode/dsh-brand": "workspace:*",
-    "@hackdevcode/dsh-home-paths": "workspace:*",
-    "@hackdevcode/dsh-tool-audio": "workspace:*",
-    "@hackdevcode/schemastery": "workspace:~"
   },
   "devDependencies": {
     "@hackdevcode/cordis": "workspace:~",
@@ -63,12 +56,26 @@
     "@hackdevcode/dsh-fs-local": "workspace:*",
     "@hackdevcode/dsh-llm": "workspace:*",
     "@hackdevcode/dsh-llm-vision-bridge": "workspace:*",
-    "@hackdevcode/dsh-session": "workspace:*",
+    "@hackdevcode/dsh-session-data-persisted": "workspace:*",
     "@hackdevcode/dsh-session-projection": "workspace:*",
+    "@hackdevcode/dsh-session-store": "workspace:*",
     "@hackdevcode/dsh-system-prompt": "workspace:*",
     "@hackdevcode/dsh-tool-registry-native": "workspace:*",
     "@hackdevcode/dsh-tool-testkit": "workspace:*",
     "@hackdevcode/dsh-tools": "workspace:*",
     "@hackdevcode/dsh-working-directory": "workspace:*"
+  },
+  "dependencies": {
+    "@hackdevcode/dsh-brand": "workspace:*",
+    "@hackdevcode/dsh-client-ui-im-connector": "workspace:*",
+    "@hackdevcode/dsh-home-paths": "workspace:*",
+    "@hackdevcode/dsh-im-connector": "workspace:*",
+    "@hackdevcode/dsh-im-connector-lark": "workspace:*",
+    "@hackdevcode/dsh-tool-audio": "workspace:*",
+    "@hackdevcode/schemastery": "workspace:~"
+  },
+  "icon": "./icon.svg",
+  "scripts": {
+    "bundle": "tsdown"
   }
 }

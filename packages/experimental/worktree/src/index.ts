@@ -12,6 +12,7 @@ import type { SandboxExecutionPolicy } from '@hackdevcode/dsh-sandbox'
 import type {} from '@hackdevcode/dsh-sandbox-policy'
 import * as sandboxPolicyGit from '@hackdevcode/dsh-sandbox-policy-git'
 import type {} from '@hackdevcode/dsh-settings'
+import { appendPluginRecord } from '@hackdevcode/dsh-session-store'
 import type { Session, SessionId } from '@hackdevcode/dsh-session'
 import type { ProjectionHandle } from '@hackdevcode/dsh-session-projection'
 import type {} from '@hackdevcode/dsh-working-directory'
@@ -23,7 +24,7 @@ import { PREPARE_DIRECTORY } from './directory.ts'
 import { generatedWorktreeName } from './name.ts'
 import { runCommand, scanCommand } from './process.ts'
 import type { ProcessConfig } from './process.ts'
-import { CREATED_EVENT, ENTERED_EVENT, worktreeProjection } from './projection.ts'
+import { CREATED_RECORD, ENTERED_RECORD, worktreeProjection } from './projection.ts'
 import type { WorktreeProjectionState } from './projection.ts'
 import { checkoutIdentity, registration, removeCheckout } from './removal.ts'
 import type { GitScan } from './removal.ts'
@@ -365,7 +366,7 @@ export class WorktreeService extends Service {
       await run(path, ['--work-tree', path, 'reset', '--hard', '--no-recurse-submodules', baseCommit], undefined, overrides)
       const canonicalPath = await this.ctx.workingDirectory.set(agent, path, signal)
       const created: CreatedWorktree = { path: canonicalPath, branch, baseCommit, repositoryRoot }
-      agent.session.append(CREATED_EVENT, created)
+      appendPluginRecord(agent.session, CREATED_RECORD, created)
       return created
     } catch (error) {
       throw retainedFailure(`Could not finish worktree ${branch} at ${path}. Any created checkout and branch are retained.`, error, signal)
@@ -392,7 +393,7 @@ export class WorktreeService extends Service {
     const branch = fields.find(field => field.startsWith('branch refs/heads/'))?.slice('branch refs/heads/'.length)
     const path = await this.ctx.workingDirectory.set(agent, this.ctx.fs.processPath(target), signal)
     const entered: EnteredWorktree = { path, ...branch === undefined ? {} : { branch }, repositoryRoot }
-    agent.session.append(ENTERED_EVENT, entered)
+    appendPluginRecord(agent.session, ENTERED_RECORD, entered)
     return entered
   }
 

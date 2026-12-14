@@ -2,7 +2,7 @@ import type { Context } from '@hackdevcode/cordis'
 import type {
   ConversationNodeDefinition, UnknownSurfaceNode,
 } from '@hackdevcode/dsh-client-ui-conversation/client'
-import { isAppendSurfaceEvent } from '@hackdevcode/dsh-session/surface'
+import { isAppendSurfaceEvent } from '@hackdevcode/dsh-session/types'
 import { chatNode } from './common.ts'
 
 declare module '../contract/chat-nodes.ts' {

@@ -176,6 +176,13 @@ async function snapshot(page: Page, fixture: RemoteConnectionFixture, name: stri
   await compareOrRefreshGolden(join(EXPECTED, `${name}.expected.md`), aria.replace(/\d+ \u79d2\u540e\u8fc7\u671f/gu, '{{seconds}} \u79d2\u540e\u8fc7\u671f'), MODE)
 }
 
+async function snapshotDisabledAddress(page: Page, fixture: RemoteConnectionFixture): Promise<void> {
+  const aria = await captureStableAria(page, 'section[aria-label="访问地址"]', fixture.root, {
+    replacements: [[new URL(fixture.url).origin, '{{current-origin}}']],
+  })
+  await compareOrRefreshGolden(join(EXPECTED, 'address-copy-disabled.expected.md'), aria, MODE)
+}
+
 describe('web e2e: one-use QR browser login', () => {
   let browser: Browser
   let secure: RemoteConnectionFixture
@@ -559,6 +566,9 @@ describe('web e2e: one-use QR browser login', () => {
           expect((await retry.boundingBox())!.height).toBe(28)
           expect(await section.getByRole('region', { name: 'QR code login', exact: true }).count()).toBe(0)
           await waitForPairingList(pairing)
+          const origin = new URL(scaffold.baseUrl).origin
+          expect(await address.locator('code').textContent()).toBe(origin)
+          expect(await address.getByRole('button', { name: '复制链接', exact: true }).isDisabled()).toBe(true)
           await compareOrRefreshGolden(join(EXPECTED, 'unreachable-load-failed.expected.md'),
             await captureStableAria(page, 'section[aria-label="Remote connection"]', scaffold.workspaceCwd), MODE)
           if (screenshots !== undefined) await page.screenshot({ path: join(screenshots, 'unreachable-load-failed.png') })
@@ -763,38 +773,25 @@ describe('web e2e: one-use QR browser login', () => {
     }
   })
 
-  it('keeps copying busy while a Token read finishes and only warns after a credential copy', async () => {
+  it('enables copying after the current settings visit receives its login link', async () => {
     const context = await browser.newContext({
-      ignoreHTTPSErrors: true, locale: ZH_BROWSER_LOCALE,
-      viewport: { width: 1200, height: 1000 }, permissions: ['clipboard-read', 'clipboard-write'],
+      ignoreHTTPSErrors: true, locale: ZH_BROWSER_LOCALE, permissions: ['clipboard-read', 'clipboard-write'],
     })
-    let releaseRead!: () => void
-    const gate = new Promise<void>((resolve) => { releaseRead = resolve })
-    const pendingReads: Promise<void>[] = []
-    const deployment = Promise.withResolvers<undefined>()
-    let readStarted!: () => void
-    const started = new Promise<void>((resolve) => { readStarted = resolve })
+    onTestFinished(() => context.close())
+    const page = await context.newPage()
+    const console = watchConsole(page)
+    const screenshots = process.env['DSH_REMOTE_CONNECTION_SCREENSHOTS']
+    const started = Promise.withResolvers<undefined>()
+    const release = Promise.withResolvers<undefined>()
+    await page.route('**/api/remoteConnection/loginUrl', async (route) => {
+      started.resolve(undefined)
+      await release.promise
+      await route.continue()
+    })
     try {
-      const page = await context.newPage()
-      const console = watchConsole(page)
-      let initialDeploymentRead = true
-      // Initial connection readiness reloads deployment; keep the pre-connect reply from starting a Token read.
-      await page.route('**/api/remoteConnection/status', (route) => {
-        if (initialDeploymentRead) initialDeploymentRead = false
-        else deployment.resolve(undefined)
-        const reading = deployment.promise.then(() => route.continue())
-        pendingReads.push(reading)
-        return reading
-      })
-      await page.route('**/api/remoteConnection/loginUrl', (route) => {
-        readStarted()
-        const reading = gate.then(() => route.continue())
-        pendingReads.push(reading)
-        return reading
-      })
       await page.goto(secure.authenticatedUrl)
       const section = await remoteSettings(page)
-      await started
+      await started.promise
       const address = section.getByRole('region', { name: 'Access address', exact: true })
       expect(await address.locator('code').textContent()).toBe(secure.url)
       await page.evaluate(() => {
@@ -802,7 +799,6 @@ describe('web e2e: one-use QR browser login', () => {
         Object.defineProperty(navigator.clipboard, 'writeText', {
           configurable: true,
           value: async (text: string) => {
-            Object.defineProperty(navigator.clipboard, 'writeText', { configurable: true, value: write })
             const released = new Promise<void>((resolve) => {
               document.addEventListener('fixture-release-clipboard', () => { resolve() }, { once: true })
             })
@@ -815,16 +811,11 @@ describe('web e2e: one-use QR browser login', () => {
       await copy.click()
       await expect.poll(() => copy.isEnabled()).toBe(false)
       expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(secure.url)
-      releaseRead()
+      release.resolve(undefined)
       await expect.poll(() => address.locator('code').textContent()).toBe(secure.authenticatedUrl)
       expect(await copy.isEnabled()).toBe(false)
       expect(await address.getByText('Keep this login link private', { exact: true }).count()).toBe(0)
       await snapshot(page, secure, 'address-copying-after-token-load')
-      const screenshots = process.env['DSH_REMOTE_CONNECTION_SCREENSHOTS']
-      if (screenshots !== undefined) {
-        await mkdir(screenshots, { recursive: true })
-        await page.screenshot({ path: join(screenshots, 'address-copying-after-token-load.png') })
-      }
       await page.evaluate(() => document.dispatchEvent(new Event('fixture-release-clipboard')))
       await page.getByText('Link copied', { exact: true }).waitFor()
       expect(await copy.isEnabled()).toBe(true)
@@ -838,14 +829,55 @@ describe('web e2e: one-use QR browser login', () => {
       expect(await copy.isEnabled()).toBe(true)
       expect(console.pageErrors).toEqual([])
     } finally {
-      deployment.resolve(undefined)
-      releaseRead()
-      try {
-        await Promise.all(pendingReads)
-      } finally {
-        await context.close()
-      }
+      release.resolve(undefined)
     }
+  })
+
+  it('withdraws the cached login link when an open settings page receives HTTP 401', async () => {
+    const context = await browser.newContext({
+      ignoreHTTPSErrors: true, locale: ZH_BROWSER_LOCALE, permissions: ['clipboard-read', 'clipboard-write'],
+    })
+    onTestFinished(() => context.close())
+    const page = await context.newPage()
+    const [socket] = await Promise.all([
+      page.waitForEvent('websocket', socket => new URL(socket.url()).pathname === '/api/remote.mux'),
+      page.goto(secure.authenticatedUrl),
+    ])
+    const section = await remoteSettings(page)
+    const address = section.getByRole('region', { name: '访问地址', exact: true })
+    const preview = address.locator('code')
+    const copy = address.getByRole('button', { name: '复制链接', exact: true })
+    const hasLoginLink = async () => await preview.textContent() === secure.authenticatedUrl
+    await expect.poll(hasLoginLink).toBe(true)
+    await page.evaluate(() => navigator.clipboard.writeText('before logout'))
+
+    await context.clearCookies()
+    expect(socket.isClosed()).toBe(false)
+    const [denied, check] = await Promise.all([
+      page.waitForResponse(response => new URL(response.url()).pathname === '/api/remoteConnection/create'),
+      page.waitForResponse(response => response.request().method() === 'HEAD' && response.url() === secure.url),
+      section.getByRole('button', { name: '生成二维码', exact: true }).click(),
+    ])
+    expect(denied.status()).toBe(401)
+    expect(check.status()).toBe(401)
+    expect(socket.isClosed()).toBe(false)
+    const origin = new URL(secure.url).origin
+    await expect.poll(async () => await preview.textContent() === origin).toBe(true)
+    expect(await copy.isDisabled()).toBe(true)
+    await snapshotDisabledAddress(page, secure)
+    await copy.evaluate((button) => { (button as HTMLButtonElement).click() })
+    expect(await page.getByText('链接已复制', { exact: true }).count()).toBe(0)
+    expect(await page.evaluate(async () => (await navigator.clipboard.readText()) === 'before logout')).toBe(true)
+    expect(await page.evaluate(async () => (await fetch('api/remoteConnection/loginUrl', { method: 'POST' })).status)).toBe(401)
+
+    const signIn = await context.newPage()
+    await signIn.goto(secure.authenticatedUrl)
+    await signIn.close()
+    await page.bringToFront()
+    await page.getByRole('dialog', { name: '设置', exact: true }).getByRole('button', { name: '关闭', exact: true }).click()
+    await openRemoteSettings(page)
+    await expect.poll(hasLoginLink).toBe(true)
+    expect(await copy.isEnabled()).toBe(true)
   })
 
   it('keeps the address and copy label after both clipboard methods reject the write', async () => {
@@ -1305,7 +1337,10 @@ describe('web e2e: one-use QR browser login', () => {
       extraInstallAnchors: [join(REPLACEMENT_FIXTURE, 'package.json'), join(EXTENSION_FIXTURE, 'package.json')],
     })
     onTestFinished(() => scaffold.close())
-    const desktop = await browser.newContext({ locale: ZH_BROWSER_LOCALE, viewport: { width: 1200, height: 1200 }, colorScheme: 'light' })
+    const desktop = await browser.newContext({
+      locale: ZH_BROWSER_LOCALE, viewport: { width: 1200, height: 1200 }, colorScheme: 'light',
+      userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36',
+    })
     try {
       const page = await desktop.newPage()
       const console = watchConsole(page)

@@ -28,36 +28,56 @@ describe('Official on-demand catalog', () => {
   })
 })
 
-describe('Optional Office bundle', () => {
-  it('ships disabled by default and appears in More with the Experimental badge', () => {
-    const office = '@hackdevcode/dsh-office-frame-forwarding-bundle'
-    expect(OPTIONAL_BUNDLES).toContain(office)
-    expect(MORE_BUNDLES).toContain(office)
-    expect(EXPERIMENTAL_BUNDLES.has(office)).toBe(true)
-    expect(HIDDEN_BUNDLES.has(office)).toBe(false)
+describe('Optional bundles', () => {
+  it.each([
+    '@hackdevcode/dsh-office-frame-forwarding-bundle',
+    '@hackdevcode/dsh-im-bundle',
+  ])('ships %s disabled by default and lists it in More with the Experimental badge', (bundleName) => {
+    expect(OPTIONAL_BUNDLES).toContain(bundleName)
+    expect(MORE_BUNDLES).toContain(bundleName)
+    expect(EXPERIMENTAL_BUNDLES.has(bundleName)).toBe(true)
+    expect(HIDDEN_BUNDLES.has(bundleName)).toBe(false)
     for (const template of Object.values(PROFILE_TEMPLATES)) {
-      expect(template.bundles).not.toContain(office)
+      expect(template.bundles).not.toContain(bundleName)
     }
   })
 })
 
 describe('Shipped profile templates', () => {
-  it('stack each mode bundle on base except the standalone minimal SDK', () => {
+  it('stack each mode bundle on base except the standalone minimal SDK and Computer Use MCP trees, and the preset roster on the SDK app', () => {
     expect(PROFILE_TEMPLATES).toEqual({
       acp: { bundles: ['@hackdevcode/dsh-base', '@hackdevcode/dsh-acp-app'] },
       web: {
         bundles: [
-          '@hackdevcode/dsh-base', '@hackdevcode/dsh-web-app', '@hackdevcode/dsh-cua-bundle',
+          '@hackdevcode/dsh-base', '@hackdevcode/dsh-web-app',
           '@hackdevcode/dsh-experimental-plugin-market-bundle', '@hackdevcode/dsh-experimental-session-search',
           '@hackdevcode/dsh-experimental-tool-worktree',
           '@hackdevcode/dsh-experimental-voice-input-bundle',
           '@hackdevcode/dsh-read-aloud-bundle',
           '@hackdevcode/dsh-experimental-terminal-bundle',
+          '@hackdevcode/dsh-client-ui-exec-host',
         ],
       },
       headless: { bundles: ['@hackdevcode/dsh-base', '@hackdevcode/dsh-headless'] },
       sdk: { bundles: ['@hackdevcode/dsh-base', '@hackdevcode/dsh-sdk-app'] },
+      'sdk-preset': { bundles: ['@hackdevcode/dsh-base', '@hackdevcode/dsh-sdk-app', '@hackdevcode/dsh-sdk-preset'] },
       'sdk-minimal': { bundles: ['@hackdevcode/dsh-sdk-minimal'] },
+      'cua-mcp': { bundles: ['@hackdevcode/dsh-cua-mcp'] },
     })
+  })
+
+  it('keep every non-promoted template bundle off the plugin manager page and every template bundle out of the optional list', () => {
+    // Promoted default-on Web bundles remain visible in Plugin Manager so the person can configure or toggle them.
+    const visibleDefaultOn = new Set([
+      '@hackdevcode/dsh-experimental-plugin-market-bundle',
+      '@hackdevcode/dsh-experimental-session-search',
+      '@hackdevcode/dsh-experimental-voice-input-bundle',
+      '@hackdevcode/dsh-read-aloud-bundle',
+      '@hackdevcode/dsh-experimental-terminal-bundle',
+    ])
+    for (const name of Object.values(PROFILE_TEMPLATES).flatMap(template => template.bundles)) {
+      if (!visibleDefaultOn.has(name)) expect(HIDDEN_BUNDLES.has(name)).toBe(true)
+      expect(OPTIONAL_BUNDLES).not.toContain(name)
+    }
   })
 })

@@ -28,7 +28,7 @@ Mount the plugin beside the session store and the projection registry when clien
 ### Composition
 
 ```yaml
-- name: '@hackdevcode/dsh-session'
+- name: '@hackdevcode/dsh-session-store'
 - name: '@hackdevcode/dsh-session-projection'
 - name: '@hackdevcode/dsh-session-turn-outline'
 ```

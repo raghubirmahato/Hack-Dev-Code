@@ -1,17 +1,17 @@
-/** Shell chrome and General-nav dictionaries; feature rows own their copy. */
 
 /** The settings namespace key union. */
 export type SettingsKey = keyof typeof en
 
-/** English dictionary (the key-set source of truth). */
+/** English dictionary, checked complete against the zh key set. */
 export const en = {
   'desktop.channel.title': 'Update channel',
   'desktop.channel.description': 'Stable is suitable for everyday use. Development offers early access to new features but may be unstable.',
   'desktop.channel.stable': 'Stable',
-  'desktop.channel.nightly': 'Development',
-  'desktop.channel.unlock.title': 'Switch to development update channel?',
-  'desktop.channel.unlock.description': 'Development builds include experimental changes and may be unstable for everyday use. You can switch back to the stable channel in settings at any time.',
-  'desktop.channel.unlock.confirm': 'Switch to development',
+  'desktop.channel.develop': 'Development',
+  'desktop.channel.nightly': 'Nightly',
+  'desktop.channel.unlock.title': 'Switch to nightly updates?',
+  'desktop.channel.unlock.description': 'Nightly builds contain changes that have not been fully tested. They may crash, behave unexpectedly, or make sessions and local data incompatible with other versions. Back up important data before switching.',
+  'desktop.channel.unlock.confirm': 'Switch to nightly',
   'desktop.channel.unlock.cancel': 'Cancel',
   'desktop.channel.unavailable': 'Configuration unavailable',
   'desktop.channel.error': 'Could not apply update settings. Open the desktop update indicator for details.',
@@ -27,7 +27,7 @@ export const en = {
   'desktop.channel.result.apply': 'Settings save error',
   'desktop.update.configuration.read': 'Updates paused: cannot read settings file',
   'desktop.update.configuration.format': 'Updates paused: invalid settings file',
-  'desktop.update.configuration.channel': 'Updates paused: channel must be nightly or stable',
+  'desktop.update.configuration.channel': 'Updates paused: channel must be stable, develop or nightly',
   'desktop.update.configuration.cleanup': 'Updates paused: cannot discard previous update; restart the app',
   'trigger': 'Settings',
   'shortcut.open': 'Open settings',

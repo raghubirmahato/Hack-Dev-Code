@@ -1,4 +1,3 @@
-/** `feedback` namespace dictionaries. */
 
 /** The feedback namespace key union. */
 export type MessageFeedbackKey = keyof typeof en
@@ -10,7 +9,7 @@ declare module '@hackdevcode/dsh-client-ui-slots/client' {
   }
 }
 
-/** English dictionary (the key-set source of truth). */
+/** English dictionary, checked complete against the zh key set. */
 export const en = {
   'action.like': 'Good response',
   'action.likeActive': 'Remove rating',
@@ -29,7 +28,6 @@ export const en = {
   'category.other': 'Other',
   'toast.recorded': 'Thanks for your feedback',
   'error.conflict': 'This feedback changed elsewhere; the latest state is shown',
-  'error.load': 'Could not load feedback',
   'error.generic': 'Could not save feedback',
   'error.noteTooLarge': 'The description is too long; shorten it and submit again',
 } satisfies Record<string, string>

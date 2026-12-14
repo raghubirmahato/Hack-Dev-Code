@@ -58,10 +58,6 @@ The generated [configuration catalog](../../../docs/config-catalog.md#hackdevcod
 
 The agent sends the ENTIRE list on every update; the new list replaces the previous one, so there are no partial updates or per-item edits. Each item is a short task description plus a status of `pending`, `in_progress`, or `completed`. A successful update returns the new counts — `Updated todo list: <pending> pending, <inProgress> in progress, <completed> completed.` — and the UI shows the new plan. Updates fail visibly when a task description is empty or duplicated, when an item carries fields beyond the description and status, or — when parallel work is disabled — when more than one task is marked in progress.
 
-### A finished turn never leaves a stale list
-
-When a model ends its turn while its own list still shows unfinished items, it is asked once in that turn to call `todo_write` with the list as it really stands, so the person never sees "in progress" items after the work is done. A model that stops on purpose (waiting for the person, or an item it could not do) answers once and the turn ends.
-
 ### Single owner
 
 The task list belongs to the one agent session that created it — subagents and other agents each keep their own list, and there is no way to share a list between agents. A call from outside an agent session is rejected, so the agent learns the update failed instead of silently writing nowhere. If you need a list shared across agents, this package does not provide it.
@@ -93,13 +89,12 @@ The tool is built on four commitments:
 - **Deployment policy, not a coded rule.** `allowParallelInProgress` is a required composition choice because the tool cannot observe runtime concurrency; `reminder` is opt-in policy kept inside the owning package.
 - **Validation keeps the logged snapshot honest.** Schema-level rejection of unknown keys and `execute`-level rejection of empty or duplicate content keep the durable snapshot equal to what the model believes it wrote.
 
-The [todo_write tool Agent Note](../../../.agents/notes/archived/feature/2026-06-29-todo-write-tool.md) records the original design and alternatives; the [parallel in-progress Agent Note](../../../.agents/notes/archived/feature/2026-07-26-todo-parallel-in-progress.md) records the parallelism policy decision; the [Todo update reminder Agent Note](../../../.agents/notes/implemented/feature/2026-08-27-todo-update-reminder.md) records the reminder scheduling and opt-in default rationale.
-
 ### Source map
 
 | File | Role |
 |---|---|
-| [`src/index.ts`](src/index.ts) | Plugin entry: `Config` schema, tool registration, `todos` projection unit, the end-of-turn reminder for unfinished items |
+| [`src/index.ts`](src/index.ts) | Plugin entry: `Config` schema, tool registration, `todos` projection unit, `MessageSourceMap` augmentation |
+| [`src/reminder.ts`](src/reminder.ts) | Host-only `todoReminder` projection registration, pre-step reminder trigger, and bounded excerpt rendering |
 | [`src/types.ts`](src/types.ts) | The one home of the `todos` projection-key declaration and its payload types |
 | [`src/client.ts`](src/client.ts) | Client-namespace re-export of the types outlet |
 
@@ -122,15 +117,12 @@ Each call validates the submitted list against the schema, rejects incoherent in
 <a id="further-exploration"></a>
 ## Further Exploration
 
-Read these pages when the package-level contract is not enough. They move from the session subsystem to the generated catalogs and the decision records behind the tool.
+Read these pages when the package-level contract is not enough. They move from the session subsystem to the group page and the generated catalogs.
 
 - [Todo subsystem](../../../docs/subsystems/todo.md) — the `todo/write` event payload, ownership rules, and `TodoItem`.
 - [todo group map](../README.md) — the sibling group page and its package table.
 - [Generated tool catalog](../../../docs/tool-catalog.md#hackdevcodedsh-tool-todo) — the `todo_write` schema the model receives.
 - [Generated configuration catalog](../../../docs/config-catalog.md#hackdevcodedsh-tool-todo) — every accepted config field and its source declaration.
-- [todo_write tool Agent Note](../../../.agents/notes/archived/feature/2026-06-29-todo-write-tool.md) — the original design, alternatives, and dropped fields.
-- [parallel in-progress Agent Note](../../../.agents/notes/archived/feature/2026-07-26-todo-parallel-in-progress.md) — why the active-count cap is a deployment policy.
-- [Todo update reminder Agent Note](../../../.agents/notes/implemented/feature/2026-08-27-todo-update-reminder.md) — reminder scheduling, opt-in default, and package ownership rationale.
 
 -----
 
@@ -165,28 +157,30 @@ Token growth scales with every full list the model submits, and those call argum
 
 Append-only; newly visible content follows the reusable request prefix and does not invalidate existing KV-cache entries.
 
-### Unfinished items at the end of a turn
+### Stale-list reminder snapshot
 
 #### What the model sees
 
-When a reply that calls no tool would end the turn while the turn's latest list still has items that are not `completed`, the next step carries one message, at most once per turn.
+Only when `reminder.enabled` is `true` and the interval expires, the next accepted request receives one retained user-role message. `<items>` contains complete lines from the latest Todo list, one originally numbered `[status]` line per item with JSON-quoted content. If the full message exceeds `reminder.maxReminderChars`, the excerpt centers on the last completed and first unfinished items and includes the exact marker `[todo items outside this excerpt omitted; rebuild or clear the list instead of guessing their contents]`.
 
-##### Unfinished-items reminder
+##### Reminder template
 
 ```markdown
-Your todo list still shows <n> unfinished items:
-- <content> (in progress)
-- <content> (pending)
-Before you finish, call todo_write with the list as it really stands: mark every item you completed as completed, and for an item you did not do, either do it now or remove it and say why in your answer.
+<system-reminder>
+An open task list has remained unchanged while the work continued. Reconcile it with actual progress before proceeding when the list is still useful. Invoke `todo_write` with `todos` set to the entire replacement array: move finished work to `completed` as soon as it finishes, mark work currently underway `in_progress`, and leave later work `pending`. Rebuild the array when its items no longer match the task. If tracking adds no value, clear the recorded list with `todos: []`. Keep this maintenance note out of the response to the user.
+
+Current todo list:
+<items>
+</system-reminder>
 ```
 
 #### Token effect
 
-One short message and one more step, only in turns that end with a stale list.
+Zero tokens while `reminder.enabled` is `false` (default) or before a reminder is due. When enabled and due, each delivered reminder adds the fixed guidance plus a bounded excerpt of the current list centered on the first unfinished item to retained history until compaction shadows it; `reminder.intervalSteps` bounds frequency and `reminder.maxReminderChars` bounds each model-visible reminder.
 
 #### KV Cache effect
 
-Append-only.
+Append-only; the reminder follows the reusable request prefix. A later reminder adds another suffix, while compaction may replace an older visible span.
 
 ## Known Limitations and Deferred Work
 
@@ -205,7 +199,7 @@ These limits define when the tool or its optional reminder is a poor fit. They a
 <details>
 <summary>Working context for maintainers — click to expand</summary>
 
-This Dev Note is working context for maintainers: open questions and directions that are not decided. It is explicitly non-authoritative — shipped behavior, limits, and accepted rationale live in the sections above, the package code, and the linked Agent Notes.
+This Dev Note is working context for maintainers: open questions and directions that are not decided. It is explicitly non-authoritative — shipped behavior and limits live in the sections above and in the package code.
 
 #### Future: cross-agent and shared lists
 

@@ -6,6 +6,7 @@ import * as NativeToolRegistry from '@hackdevcode/dsh-tool-registry-native'
 import ToolRuntime from '@hackdevcode/dsh-tools'
 import SystemPrompt from '@hackdevcode/dsh-system-prompt'
 import SessionProjectionRegistry from '@hackdevcode/dsh-session-projection'
+import { MemorySessionDataService } from '@hackdevcode/dsh-agent-loop-testkit'
 import LlmRuntime, { LlmAdapter, ToolCallId } from '@hackdevcode/dsh-llm'
 import type { GenerateOptions, LlmResolvedModelInfo, StreamChunk } from '@hackdevcode/dsh-llm'
 import { capScreenshotExtra, registerDisplayTools, SCREENSHOT_EXTRA_TEXT_LIMIT } from '../src/displays.ts'
@@ -106,6 +107,7 @@ describe('desktop_screenshot text-only route defaults and controls option', () =
 
   beforeEach(async () => {
     ctx = new Context()
+    await ctx.plugin(MemorySessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
     await ctx.plugin(ToolRuntime)
@@ -167,6 +169,7 @@ describe('desktop_screenshot text-only route defaults and controls option', () =
 
     await ctx.fiber.dispose()
     ctx = new Context()
+    await ctx.plugin(MemorySessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
     await ctx.plugin(ToolRuntime)

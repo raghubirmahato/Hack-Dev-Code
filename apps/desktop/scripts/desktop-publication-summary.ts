@@ -5,6 +5,7 @@ import { createHash } from 'node:crypto'
 import { createReadStream } from 'node:fs'
 import { desktopWebsiteInstallerUrl } from '@hackdevcode/dsh-desktop-publisher/desktop-auto-update-environment.mjs'
 import type { DesktopRetainedSource } from '@hackdevcode/dsh-desktop-publisher/desktop-release-store.ts'
+import type { desktopDeploymentEnvironment } from '@hackdevcode/dsh-desktop-publisher/desktop-publish-route.ts'
 import type { DesktopUploadPlan } from './desktop-upload-plan.ts'
 
 function text(value: string): string {
@@ -16,20 +17,22 @@ function row(label: string, value: string): string { return `| ${label} | ${valu
 function link(url: string, label = url): string { return `<a href="${text(url)}">${text(label)}</a>` }
 
 /**
- * Render Chinese approval details after package, destination and signature verification succeeds.
+ * Render approval details after package, destination and signature verification succeeds.
  * @param source Verified retained packaging identity; a test plan requires its validated release ID.
  * @param plans Validated per-channel upload plans; YAML contents are the bytes that will be uploaded.
  * @param approval Digest bound to the approved manifest and upload plans.
  * File SHA-256 hex supports `shasum -a 256` on downloads; upload reconciliation separately uses SHA-512 base64.
  * @param uploadWebsite Whether the selected operation also replaces the production website installer.
+ * @param environment Deployment environment selected by the preparation job.
  * @param bucketOverride Bucket name used when website-only publication has no channel upload plan.
  * @returns GitHub-flavored Markdown with final URLs and upload-byte fingerprints, without credentials or local paths.
  */
 export async function desktopPublicationSummary(
   source: DesktopRetainedSource,
-  plans: readonly { readonly channel: 'nightly' | 'stable'; readonly plan: DesktopUploadPlan }[],
+  plans: readonly { readonly channel: 'nightly' | 'stable' | 'develop'; readonly plan: DesktopUploadPlan }[],
   approval: string,
   uploadWebsite: boolean,
+  environment: ReturnType<typeof desktopDeploymentEnvironment>,
   bucketOverride?: string,
 ): Promise<string> {
   const first = plans[0]?.plan
@@ -42,7 +45,8 @@ export async function desktopPublicationSummary(
   const installers: string[] = []
   const feeds: string[] = []
   const percentageRows: string[] = []
-  const installerExtension = target === 'win-x64' ? '.exe' : '.dmg'
+  const signingResult = target === 'win-x64' ? 'EXE signature verified' : 'DMG verified<br>App inside the ZIP verified'
+  const installerExtension = { 'mac-arm64': '.dmg', 'mac-x64': '.dmg', 'win-x64': '.exe', 'linux-x64': '.AppImage' }[target]
   for (const { channel, plan } of plans) {
     const origin = new URL(plan.publicUrl).origin
     const url = (key: string) => `${origin}/${key.split('/').map(encodeURIComponent).join('/')}`
@@ -62,13 +66,15 @@ export async function desktopPublicationSummary(
     }
   }
   const runUrl = `https://github.com/${source.repository}/actions/runs/${source.runId}/attempts/${source.attempt}`
-  const environment = environmentName === 'test' ? 'desktop-test' : 'desktop-production'
+  const automatic = environment === 'desktop-production-nightly'
   const tag = plans.length > 0 && environmentName === 'production'
     ? code(`desktop-v${version}`)
     : environmentName === 'test' ? 'Not created (test environment)' : 'Not created (website installer only)'
   return [
     '', '## Confirm before publishing', '',
-    `After checking the details below, click **Review deployments**, select ${code(environment)}, and click **Approve and deploy**. Click **Reject** if anything is wrong.`, '',
+    automatic
+      ? `Published automatically by ${code(environment)} after verification succeeds.`
+      : `After checking the details below, click **Review deployments**, select ${code(environment)}, and click **Approve and deploy**. Click **Reject** if anything is wrong.`, '',
     '| Item | Publication details |', '| --- | --- |',
     row('Publication environment', code(environmentName)),
     row('Version', code(version)),
@@ -82,10 +88,10 @@ export async function desktopPublicationSummary(
       row('Update YAML', `${feeds.join('<br>')}<br>This publication updates the file; before approval it may not exist yet or may still point at an older release.`),
     ] : []),
     row('Packaging source', `${link(runUrl, `View packaging run #${source.runId} · attempt ${source.attempt}`)}<br>Source: ${code(`${source.sourceRef} @ ${source.commit}`)}<br>Packaging machine: ${code(source.runnerName)}`),
-    row('Signature and notarization', target === 'win-x64' ? 'EXE signature verified' : 'DMG verified<br>App inside the ZIP verified'),
+    target === 'linux-x64' ? row('AppImage integrity', 'Size and SHA-512 verified') : row('Signature and notarization', signingResult),
     ...(uploadWebsite && environmentName === 'production' ? [row('Website installer',
       `${link(desktopWebsiteInstallerUrl(target))}<br>Replaced with version ${code(version)}; the existing installer is overwritten with no downgrade protection; the website upload and refresh run in a later job that may need its own approval.`)] : []),
-    row('Git tag', tag), '', '### After approval', '',
+    row('Git tag', tag), '', automatic ? '### Automatic publication steps' : '### After approval', '',
     ...(plans.length > 0 ? [
       '1. Re-validate the artifacts and publication targets; stop if they differ from this approval summary.',
       '2. Lock each selected channel separately, upload missing files and skip existing files whose contents match; stop if any content conflicts.',

@@ -10,6 +10,7 @@ import * as NativeToolRegistry from '@hackdevcode/dsh-tool-registry-native'
 import ToolRuntime from '@hackdevcode/dsh-tools'
 import SystemPrompt from '@hackdevcode/dsh-system-prompt'
 import SessionProjectionRegistry from '@hackdevcode/dsh-session-projection'
+import { MemorySessionDataService } from '@hackdevcode/dsh-agent-loop-testkit'
 import { ToolCallId } from '@hackdevcode/dsh-llm'
 import { atspiArgs, PORTAL_PROMPT } from '../src/atspi.ts'
 import { linuxBackend, registerDisplayTools } from '../src/displays.ts'
@@ -202,6 +203,7 @@ describe.skipIf(PYTHON === undefined)('desktop_element on Linux', () => {
   beforeEach(async () => {
     sent.length = 0
     ctx = new Context()
+    await ctx.plugin(MemorySessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
     await ctx.plugin(ToolRuntime)
@@ -271,6 +273,7 @@ describe.skipIf(PYTHON === undefined)('desktop_element under GNOME on Wayland', 
       return ''
     }
     const ctx = new Context()
+    await ctx.plugin(MemorySessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
     await ctx.plugin(ToolRuntime)

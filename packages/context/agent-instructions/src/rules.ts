@@ -59,6 +59,15 @@ export function extractAlwaysApplyRuleBody(raw: string, kind: ProjectRuleKind): 
   return body.length > 0 ? body : undefined
 }
 
+/** Minimal filesystem operations needed for rule discovery; falls back to Node I/O when `listDir`/`processPath` are absent. */
+export type RuleDiscoveryFileSystem = Pick<FileSystem, 'resolve' | 'stat'> & Partial<Pick<FileSystem, 'listDir' | 'processPath'>>
+
+function hasRuleFsMethods(
+  fileSystem: RuleDiscoveryFileSystem,
+): fileSystem is Pick<FileSystem, 'resolve' | 'stat' | 'listDir' | 'processPath'> {
+  return typeof fileSystem.listDir === 'function' && typeof fileSystem.processPath === 'function'
+}
+
 /**
  * Recursively enumerate `.claude/rules/**\/*.md` and `.cursor/rules/**\/*.mdc`
  * under `projectRoot`, sorted deterministically by POSIX project-relative path.
@@ -71,7 +80,7 @@ export function extractAlwaysApplyRuleBody(raw: string, kind: ProjectRuleKind): 
 export async function discoverProjectRuleFiles(
   projectRoot: string,
   toDisplayPath: (absolutePath: string) => string,
-  fileSystem?: FileSystem,
+  fileSystem?: RuleDiscoveryFileSystem,
   signal?: AbortSignal,
 ): Promise<DiscoveredRuleFile[]> {
   const roots: ReadonlyArray<{ readonly dir: string; readonly kind: ProjectRuleKind; readonly ext: string }> = [
@@ -98,11 +107,11 @@ async function walkRuleDirectory(
   toDisplayPath: (absolutePath: string) => string,
   found: DiscoveredRuleFile[],
   visitedDirs: Set<string>,
-  fileSystem?: FileSystem,
+  fileSystem?: RuleDiscoveryFileSystem,
   signal?: AbortSignal,
 ): Promise<void> {
   signal?.throwIfAborted()
-  if (fileSystem !== undefined) {
+  if (fileSystem !== undefined && hasRuleFsMethods(fileSystem)) {
     await walkRuleDirectoryFromFs(dir, kind, ext, toDisplayPath, found, fileSystem, signal)
     return
   }
@@ -115,7 +124,7 @@ async function walkRuleDirectoryFromFs(
   ext: string,
   toDisplayPath: (absolutePath: string) => string,
   found: DiscoveredRuleFile[],
-  fileSystem: FileSystem,
+  fileSystem: Pick<FileSystem, 'resolve' | 'stat' | 'listDir' | 'processPath'>,
   signal?: AbortSignal,
 ): Promise<void> {
   let entries: FsDirEntry[]

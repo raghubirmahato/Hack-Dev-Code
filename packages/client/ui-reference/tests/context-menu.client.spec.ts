@@ -21,7 +21,7 @@ async function bench() {
   onTestFinished(() => runtime.dispose())
   const locale = new LocaleRuntime(runtime.ctx)
   runtime.ctx.provide('locale', locale)
-  runtime.ctx.effect(() => locale.register('reference', { en, zh }))
+  runtime.ctx.effect(() => locale.register('reference', { en }))
   locale.setLocale('en')
   await runtime.declare({ 'contextMenu.icon': { kind: 'keyed', scope: 'root', inline: true } })
   await runtime.sessions.add({ id, summary: { cwd: '/workspace' } })

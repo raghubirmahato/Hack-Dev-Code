@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "IM bots",
+    "description": "Opt-in IM automation: connect Lark bots and durable Telegram session storage so chats can route messages to agent sessions.",
+    "detail": "docs/DETAIL.md"
+  }
+}

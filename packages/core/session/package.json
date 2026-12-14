@@ -1,7 +1,7 @@
 {
   "name": "@hackdevcode/dsh-session",
-  "description": "Event-sourced session store for the Hack Dev Code",
-  "version": "0.2.3-alpha.3",
+  "description": "Session definitions for the Hack Dev Code: types, constants, type guards, and validators; @hackdevcode/dsh-session-store provides ctx.sessions",
+  "version": "0.3.0-rc.2",
   "publishConfig": {
     "access": "public"
   },
@@ -22,20 +22,10 @@
       "types": "./lib/types/types.d.ts",
       "default": "./lib/types/types.js"
     },
-    "./fork": {
-      "types": "./lib/types/fork.d.ts",
-      "default": "./lib/types/fork.js"
-    },
     "./src/*": "./src/*",
-    "./package.json": "./package.json",
-    "./surface": {
-      "types": "./lib/types/surface.d.ts",
-      "default": "./lib/types/surface.js"
-    },
-    "./locale/*.json": "./locale/*.json"
+    "./package.json": "./package.json"
   },
   "files": [
-    "locale/*.json",
     "lib/index.js",
     "lib/types/**/*.js",
     "lib/types/**/*.d.ts",
@@ -45,17 +35,16 @@
   ],
   "license": "MIT",
   "peerDependencies": {
-    "@hackdevcode/dsh-scope": "workspace:*",
+    "@hackdevcode/dsh-llm": "workspace:*",
     "@hackdevcode/cordis": "workspace:~"
   },
   "devDependencies": {
     "@hackdevcode/dsh-scope": "workspace:*",
+    "@hackdevcode/dsh-llm": "workspace:*",
     "@hackdevcode/dsh-typert-protocol": "workspace:*",
-    "@hackdevcode/dsh-typert-registry": "workspace:*",
     "@hackdevcode/cordis": "workspace:~"
   },
   "dependencies": {
-    "@hackdevcode/dsh-llm": "workspace:*",
     "@hackdevcode/dsh-brand": "workspace:*",
     "@hackdevcode/dsh-util-values": "workspace:*"
   }

@@ -1,7 +1,7 @@
 {
   "name": "@hackdevcode/dsh-office-kit",
   "description": "Shared Office rendering, conversion, and recalculation with bounded queues and caching",
-  "version": "0.2.3-alpha.3",
+  "version": "0.3.0-rc.2",
   "publishConfig": {
     "access": "public"
   },
@@ -62,7 +62,7 @@
     "@hackdevcode/dsh-subprocess-local": "workspace:*"
   },
   "dependencies": {
-    "@deepseek-ai/libreoffice-kit": "0.2.4",
+    "@deepseek-ai/libreoffice-kit": "0.2.5",
     "@hackdevcode/schemastery": "workspace:~",
     "@hackdevcode/dsh-brand": "workspace:*",
     "@hackdevcode/dsh-typert-protocol": "workspace:*",

@@ -7,8 +7,9 @@
 import type { ModelSelectionProjection } from '@hackdevcode/dsh-agent/types'
 import type { TrackProductEvent } from '@hackdevcode/dsh-client-product-analytics/client'
 import type {
-  ModelCatalogFailure, ModelProviderGroup, ModelSelection, SessionSelectModelValue,
-} from '@hackdevcode/dsh-api-session-controller/types'
+  ModelSelection, SessionSelectModelValue,
+} from '@hackdevcode/dsh-api-remotes/client'
+import type { ModelCatalogFailure, ModelProviderGroup } from '@hackdevcode/dsh-api-settings-controller/types'
 import type { SubagentAddress } from '@hackdevcode/dsh-subagent/client'
 import type { SessionId } from '@hackdevcode/dsh-api-remotes/client'
 import type { RemoteResult } from '@hackdevcode/dsh-typert-protocol'

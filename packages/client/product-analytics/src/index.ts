@@ -3,13 +3,13 @@ import { type Context, type Volatile } from '@hackdevcode/cordis'
 import z from '@hackdevcode/schemastery'
 import { Remote, TypertRemoteService } from '@hackdevcode/dsh-typert-protocol'
 import type {} from '@hackdevcode/dsh-host-product-telemetry-otel'
+import { collectEnvironment, type EnvironmentAttributes } from '@hackdevcode/dsh-host-environment'
 import type {} from '@hackdevcode/dsh-deepseek-account'
 import type {} from '@hackdevcode/dsh-settings'
 import type {} from '@hackdevcode/cordis-plugin-loader'
 import type {} from '@hackdevcode/dsh-session'
 import type {} from '@hackdevcode/dsh-compaction/types'
 import type { ProductEvent } from './events.ts'
-import { collectEnvironment, type EnvironmentAttributes } from './environment.ts'
 
 /** Application-owned collection policy; no user settings surface. */
 export interface Config {

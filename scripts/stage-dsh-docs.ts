@@ -1,4 +1,11 @@
-/** Stage the published documentation inside the published `@hackdevcode/dsh` package. */
+/**
+ * Compose the published documentation subset that a build stages inside the published `dsh` package.
+ *
+ * npm packages publish only files inside their own directory and the canonical documentation lives in
+ * the repository `docs/`, so a complete build (`pnpm run build` or `build:official`) writes the subset
+ * into the ignored `apps/cli/docs` and every later pack of the package publishes that build product
+ * ([decision](../.agents/notes/archived/process/2026-10-08-published-source-and-docs.md)).
+ */
 
 import { cp, mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
@@ -9,9 +16,11 @@ import { rcompare } from 'semver'
 /** Repository root, resolved from this script rather than the invoking directory. */
 const REPOSITORY_ROOT = fileURLToPath(new URL('..', import.meta.url))
 
-/** Directory whose contents are published, and the package directory that receives them. */
+/** Directory whose contents are published. */
 const DOCS_DIRECTORY = join(REPOSITORY_ROOT, 'docs')
-const STAGED_DIRECTORY = join(REPOSITORY_ROOT, 'apps', 'cli', 'docs')
+
+/** Package directory that receives the published subset, which the package's `files` select. */
+export const STAGED_DOCS_DIRECTORY = join(REPOSITORY_ROOT, 'apps', 'cli', 'docs')
 
 /** Generated migration records and maintainer notes no reader of an installed package needs. */
 const EXCLUDED_DIRECTORIES = ['persistence-changes', 'i18n', 'postmortem'] as const
@@ -31,15 +40,14 @@ const UPGRADE_GUIDE_INDEX = `${UPGRADE_GUIDE_DIRECTORY}/README.md`
 /**
  * Replace a package's `docs` directory with the documentation a reader needs.
  *
- * The copy follows the working tree, so a pack publishes the `docs/` contents
- * the checkout holds rather than the committed tree. Runs from the `prepack`
- * lifecycle of `@hackdevcode/dsh`, so packing the package and packing the
- * release set both publish the same files.
+ * The copy follows the working tree, so a tarball publishes the `docs/` contents
+ * the checkout holds rather than the committed tree. {@link stagePublishedDshDocs} runs it
+ * once per complete build.
  * @param source - Documentation root to copy; defaults to the repository `docs`.
  * @param destination - Package directory to replace; defaults to `apps/cli/docs`.
  * @returns Resolves after the destination holds the filtered copy and the upgrade guide index.
  */
-export async function stageDshDocs(source: string = DOCS_DIRECTORY, destination: string = STAGED_DIRECTORY): Promise<void> {
+export async function stageDshDocs(source: string = DOCS_DIRECTORY, destination: string = STAGED_DOCS_DIRECTORY): Promise<void> {
   await rm(destination, { recursive: true, force: true })
   const files = await stagedFiles(source)
   for (const file of files) {
@@ -112,15 +120,6 @@ async function guideHeading(path: string): Promise<{ readonly description: strin
 }
 
 /**
- * Remove a staged copy, so no pack leaves a stale tree for the next one.
- * @param destination - Package directory to remove; defaults to `apps/cli/docs`.
- * @returns Resolves after the directory is absent.
- */
-export async function cleanStagedDshDocs(destination: string = STAGED_DIRECTORY): Promise<void> {
-  await rm(destination, { recursive: true, force: true })
-}
-
-/**
  * List the files one stage publishes, in stable path order.
  * @param source - Documentation root to walk.
  * @returns source-relative POSIX paths of every published file.
@@ -143,7 +142,24 @@ async function stagedFiles(source: string): Promise<string[]> {
   return files.sort()
 }
 
+/**
+ * Replace the staged documentation tree with the copy this build records.
+ * @param destination - Package directory to replace; defaults to `apps/cli/docs`.
+ * @returns Resolves after the destination holds the current subset.
+ */
+export async function stagePublishedDshDocs(destination: string = STAGED_DOCS_DIRECTORY): Promise<void> {
+  await stageDshDocs(DOCS_DIRECTORY, destination)
+}
+
+/**
+ * Remove the staged documentation tree.
+ * @param destination - Package directory to remove; defaults to `apps/cli/docs`.
+ */
+export async function cleanStagedDshDocs(destination: string = STAGED_DOCS_DIRECTORY): Promise<void> {
+  await rm(destination, { recursive: true, force: true })
+}
+
 if (import.meta.main) {
   if (process.argv.includes('--clean')) await cleanStagedDshDocs()
-  else await stageDshDocs()
+  else await stagePublishedDshDocs()
 }

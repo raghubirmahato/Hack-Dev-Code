@@ -3,8 +3,9 @@
  * MessageFeedbackActions rendering and gestures: the rating buttons reflect the
  * shared view with the filled glyph for a recorded rating, either unrecorded
  * rating opens the Session's dialog, clicking the recorded rating retracts it,
- * the Session's feedback is read on first interaction rather than on mount, and
- * a rejected retraction surfaces inline without losing the authoritative state.
+ * the Session's feedback is read on first interaction rather than on mount, a
+ * failed read reports nothing beside the controls, and a rejected retraction
+ * surfaces inline without losing the authoritative state.
  */
 import { useSyncExternalStore } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -316,13 +317,18 @@ describe('MessageFeedbackActions', () => {
     expect(errors).toEqual([])
   })
 
-  it('surfaces a failed list load next to the controls', () => {
+  it('stays quiet when the Session feedback cannot be read', () => {
+    // A subagent child whose Agent is gone has no Session to read; one
+    // unavailable control beside features that are equally unavailable is
+    // noise, not a report.
     const ui = mount({ status: 'error' })
 
-    expect(ui.getByText(en['error.load'])).toBeTruthy()
+    expect(ui.queryByText(en['error.generic'])).toBeNull()
+    expect(ui.queryByText(en['error.conflict'])).toBeNull()
+    expect(ui.getByLabelText(en['action.like'])).toBeTruthy()
   })
 
-  it('prefers the action failure over the load notice', async () => {
+  it('surfaces a rejected retraction even while the read failed', async () => {
     const ui = mount({
       status: 'error',
       current: item({ rating: 'positive' }),
@@ -332,6 +338,5 @@ describe('MessageFeedbackActions', () => {
     fireEvent.click(ui.getByLabelText(en['action.likeActive']))
 
     await waitFor(() => { expect(ui.getByText(en['error.generic'])).toBeTruthy() })
-    expect(ui.queryByText(en['error.load'])).toBeNull()
   })
 })

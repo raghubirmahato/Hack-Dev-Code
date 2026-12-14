@@ -7,7 +7,9 @@ import { Context } from '@hackdevcode/cordis'
 import AgentRegistry from '@hackdevcode/dsh-agent'
 import type { Agent } from '@hackdevcode/dsh-agent'
 import { brandString } from '@hackdevcode/dsh-brand'
-import SessionStore, { SESSION_FORMAT_VERSION, type SessionHeader, type SessionId } from '@hackdevcode/dsh-session'
+import { SESSION_FORMAT_VERSION, type SessionHeader, type SessionId } from '@hackdevcode/dsh-session'
+import SessionStore from '@hackdevcode/dsh-session-store'
+import { createLiveSession, MemorySessionDataService } from '@hackdevcode/dsh-agent-loop-testkit'
 import { SessionDeleteUnsupportedError } from '@hackdevcode/dsh-session-persistence'
 import SessionProjectionRegistry from '@hackdevcode/dsh-session-projection'
 import TypertRegistry from '@hackdevcode/dsh-typert-registry'
@@ -44,6 +46,7 @@ async function harness(persistence: ReturnType<typeof store>) {
   const ctx = new Context()
   await ctx.plugin(TypertRegistry)
   await ctx.plugin(SessionStore)
+  await ctx.plugin(MemorySessionDataService)
   await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(AgentRegistry)
   await installSessionReadTestServices(ctx)
@@ -98,7 +101,7 @@ describe('Session deletion', () => {
   it('refuses a Session whose turn is running, before anything is removed', async () => {
     const persistence = store([header('busy')])
     const { ctx, controller, removed } = await harness(persistence)
-    const session = ctx.sessions.create(id('busy'), { meta: { cwd: '/work' } })
+    const session = await createLiveSession(ctx, { id: id('busy'), meta: { cwd: '/work' } })
     vi.spyOn(ctx.agents, 'get').mockReturnValue({ id: session.id, session, status: 'running', ctx } as Agent)
 
     await expect(controller.delete({ sessionId: id('busy') })).rejects.toMatchObject({ code: 'session/agent-busy' })

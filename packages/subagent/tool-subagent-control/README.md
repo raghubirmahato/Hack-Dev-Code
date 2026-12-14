@@ -38,11 +38,11 @@ With the required services available, load the subagent service, a backend, the 
 - name: '@hackdevcode/dsh-tool-subagent-control'
 ```
 
-`forkProvider` (default `fork`) names the provider `fork_agent` starts children with. Its main entry registers `send_message`, `interrupt_agent`, `list_agents`, `wait_agent`, `team_board` and `board_wait` together, and `fork_agent` while that provider is present and can seed from another member; existing tool restrictions can hide individual tools.
+Set `config.interrupt: false` to omit `interrupt_agent`. The default is `true`. The other three tools and `ctx.subagents.interrupt()` remain available. See the generated [configuration catalog](../../../docs/config-catalog.md#hackdevcodedsh-tool-subagent-control).
 
 ### send_message
 
-Sends a message to another agent in the same subagent tree. `agent` takes a name from `list_agents`: `lead` for the root or a full name such as `reviewer/checker`. Text that is not a name in the tree is treated as a Session id, so Session ids also work, including for members listed by Session id. The caller must be the live root or a resident continuable subagent. A working target receives Steer input at its next step; an inactive target starts or resumes a turn. Only the target resumes; its creation ancestors stay offline. Success returns inbox acceptance (`messageId`), never a reply. A finished external child whose provider is resumable (`resumable: true` on Claude Code or Codex) is continued in its product session as the same child, and its reply reaches its creator. Self, unrelated trees, unsupported targets (including a running external child, or one whose provider cannot resume), unknown names or ids, unavailable history, and rejected admission return errors.
+Sends a message to another agent in the same subagent tree. `agent` takes a name from `list_agents`: `lead` for the root or a full name such as `reviewer/checker`. Text that is not a name in the tree is treated as a Session id, so Session ids also work, including for members listed by Session id. The caller must be the live root or a resident continuable subagent. A working target receives Steer input at its next step; an inactive target starts or resumes a turn. Only the target resumes; its creation ancestors stay offline. Success returns inbox acceptance (`messageId`), never a reply. Self, unrelated trees, unsupported targets, unknown names or ids, unavailable history, and rejected admission return errors.
 
 ### interrupt_agent
 
@@ -52,18 +52,6 @@ Sends a message to another agent in the same subagent tree. `agent` takes a name
 ### wait_agent
 
 Waits for the exact caller’s next-step inbox. Pending input returns immediately unless an earlier wait in the same model tool call already reported it, so repeated waits from one `run_code` program block until new input or timeout; later input, including messages, completion notifications, and user steering, ends the wait. Queued next-turn messages, unrelated inboxes, and Agent status changes do not end it. Task changes do not end the wait. The tool neither consumes input nor starts an Agent. `timedOut: false` means new input is pending. Pending input is delivered to the model after code execution finishes. `timeout_ms` defaults to 30000 and must be an integer from 10000 through 3600000. Results contain only `timedOut`; cancellation, caller disposal, or plugin unload rejects the wait.
-
-### team_board
-
-One board per family of agents: every agent descending from the same root conversation (the lead, its subagents, theirs, workflow members) reads and writes the same board, found by following `parentSession` up to the root. `post` adds a note, question, answer, warning or done notice addressed to `all`, `parent`, an agent id or a name a member used on the board. Unread posts addressed to an agent are delivered to it before its next step as a context message, so a running one-shot child hears from its parent without polling, which `send_message` cannot do. Posts from an agent that has since finished are not delivered, since its result already reached its caller and a late batch of them reads like new instructions; they stay readable with `read`. `claim` records paths an agent is about to edit and refuses a path that overlaps another live member's claim, naming the holder (claims whose holder agent has already ended are removed automatically on `claim`, `release` and `read`); `release` gives a claim up; `read` lists the newest posts and the live claims. Each board is kept as a small JSON file under `team-boards` in the Hack Dev Code home (`boardDir` changes the folder), so a conversation resumed after a restart finds its posts, claims and read positions as they were; at most the newest 200 posts are kept, and 64 boards stay in memory at once.
-
-### board_wait
-
-Parks the calling agent until the team board has something for it, at no token cost: the call is one pending tool call, so the model takes no step while it waits. It ends, in this order of arrival, when a post addressed to the caller or to everyone is added by an agent that is still live (the unread posts are returned as the board's own lines and marked read, so the next step does not deliver them again), when a ready task is waiting for it, when other input reaches the caller's inbox (delivered at its next step, as for `wait_agent`), or when `timeout_ms` passes (default 120000, an integer from 10000 through 3600000). A ready task is a pending task that is unblocked and either unowned or the caller's, while Team mode is on; each task revision is reported once, so a task the agent saw and left alone does not end every later wait. A post for someone else never wakes it. Cancellation, caller disposal, or plugin unload rejects the wait. Posts reach a waiting agent only through this tool or the pre-step delivery, never both.
-
-### fork_agent
-
-`fork_agent({ agent, prompt, description, name? })` starts a new child of the caller that begins with the conversation of another live member of the tree, up to that member's last finished turn, and then receives `prompt`. `agent` is a name from `list_agents` (`lead` for the root). The member keeps running and its current turn is not in the copy; the child is the caller's, so the caller is told when it finishes. A member that is not live, or has not finished a turn, is refused with `CONTINUATION_UNAVAILABLE`; a member of another tree is refused with `UNAUTHORIZED`. The child is stored against the member it was forked from, and the fork provider flushes session storage first so that stored history covers the copied prefix. The tool exists only while a provider named `forkProvider` is present and advertises `forkSource`; the child counts toward the caller's delegation depth like any other.
 
 ### list_agents
 
@@ -123,7 +111,33 @@ Read these pages when the package-level contract is not enough; they move from t
 
 #### What the model sees
 
-The generated [schemas](../../../docs/tool-catalog.md#hackdevcodedsh-tool-subagent-control): `send_message` takes `agent` and `message`; `interrupt_agent` takes `agent`; `list_agents` takes no arguments; `board_wait` takes an optional `timeout_ms`; `fork_agent` takes `agent`, `prompt`, `description` and an optional `name`.
+The generated [schemas](../../../docs/tool-catalog.md#hackdevcodedsh-tool-subagent-control) define name-addressed messaging and interruption, whole-tree discovery, and inbox waiting with `timeout_ms`. `wait_agent` returns `{ "timedOut": false }` for available input, and `{ "timedOut": true }` on timeout. It returns no message body or peer-activity diagnosis.
+
+#### Token effect
+
+Fixed schema cost per request, independent of the number or descriptions of children; disabling interruption removes its schema and discovery guidance.
+
+#### KV Cache effect
+
+Prefix-stable; the schemas do not change at runtime, and a parent and its continuable children, including fork children, receive identical definitions.
+
+### Identity and communication context
+
+#### What the model sees
+
+Required `subagent:identity` runtime context identifies each agent by name. Its identity lines are independent of Team mode and tool filtering. When the live root is available, identity context includes messaging and discovery instructions independently for each admitted standard tool. While Team mode is off, a subagent with `send_message` is also told to send a self-contained result to the agent that delegated it when it finishes, and to message any agent as soon as a finding changes what that agent should do next. The root sees `You are the root agent. Your name is "lead".` followed by the same messaging and discovery guidance. A missing live root is reported with the agent's Session id, without preventing independent work. Automatic result delivery remains owned by the subagent service. A child of the root named `reviewer`, with both tools admitted, sees:
+
+##### Subagent identity
+
+```markdown
+You are a subagent delegated by agent "lead".
+Your name is "reviewer".
+The root agent of your collaboration tree is "lead".
+
+To message other agents, use send_message({ agent: "<agent-name>", message: "..." }).
+When you finish, use send_message to send a self-contained result to the agent that delegated you. Message any agent as soon as a finding changes what it should do next; sending a message does not end your turn.
+Use list_agents({}) to find your collaborator agents and their names.
+```
 
 #### Token effect
 
@@ -132,20 +146,6 @@ One short context entry per agent, independent of tree size; full names lengthen
 #### KV Cache effect
 
 Identity and communication guidance follow inherited history as logged runtime context, leaving the shared system prompt and tool definitions unchanged. When a retained snapshot's identity text differs from the current text, one current runtime-context snapshot is appended. This required context remains available with `includeRuntimeContext: false` and is restored after compaction. Switching Team mode adds or removes the report instruction for delegated children, which appends one runtime-context snapshot on the next request.
-
-### Board wait and fork
-
-#### What the model sees
-
-`board_wait` returns the unread board lines addressed to the caller (`New on the team board for you:` and the posts), the ready tasks it can start, a one-line notice that other input arrived, or a one-line notice that nothing came before the time was up. `fork_agent` returns `Started <name>, forked from <agent>; you are told when it finishes.`; a member that is not live, has no finished turn, or is in another tree is an errored result naming the reason.
-
-#### Token effect
-
-A waiting `board_wait` costs no tokens: it is one pending tool call, and no model step runs until it ends. Each result is a few lines. The two tool schemas add about 250 tokens to a tree member's tool list (`board_wait` always; `fork_agent` only while the fork provider is present). A forked child starts with the source member's finished conversation, as large as that history is.
-
-#### KV Cache effect
-
-The tool definitions are part of the tool list, so enabling or disabling the fork provider changes that list once; results append after the reusable prefix. A forked child shares the source member's stored prefix, not the caller's, so its first request does not reuse the caller's cache.
 
 ### Interrupt result
 

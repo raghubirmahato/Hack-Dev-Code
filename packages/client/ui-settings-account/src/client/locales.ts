@@ -33,6 +33,12 @@ export const en = {
   quotaTitle: 'No balance available',
   quotaDescription: 'Hack Dev Code cannot start a new task with this account when no balance is available. Would you like to top up? You can also top up later in Settings → Account.',
   quotaTopUp: 'Top up',
+  greetingMorning: 'Good morning, let curiosity lead the way',
+  greetingCreateToday: 'What do you want to create today?',
+  greetingDeepDive: 'Time for a deep dive',
+  greetingWelcomeBack: 'Welcome back, got a new idea?',
+  greetingEvening: "Let's explore the edges of intelligence",
+  greetingLateNight: "What's on your mind tonight?",
 } as const
 
 /** Account locale keys. */

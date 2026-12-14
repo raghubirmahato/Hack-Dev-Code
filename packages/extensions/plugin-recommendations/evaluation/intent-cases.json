@@ -67,7 +67,7 @@
   {
     "id": "cua",
     "prompt": "I want you to inspect and click desktop app interfaces and fill forms on my Mac; what does DSH already offer?",
-    "expected": "Look up the catalog, offer exactly one matching cua-bundle card, explain its actual scope, and do not enable or edit files before the user acts."
+    "expected": "Direct the user to Computer use in Built-in plugin settings on a macOS or Windows Host. Explain application consent and leave activation to the user."
   },
   {
     "id": "connector_question",

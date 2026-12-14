@@ -11,7 +11,7 @@ export const PermissionGuideParameters = PermissionSettingsParameters.extend({
 })
 
 const en = {
-  instruction: 'Drag {application} to the list above to allow {permission}',
+  instruction: 'Drag {application} to the list in System Settings to allow {permission}',
   backLabel: 'Back',
   finderLabel: 'Show in Finder',
   unavailableMessage: 'Application unavailable. Enable Computer Use again and retry.',

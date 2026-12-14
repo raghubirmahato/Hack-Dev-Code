@@ -90,10 +90,12 @@ describe('desktop package-set selection', () => {
     const files = [
       'package/lib/index.js',
       'package/lib/cli.js',
+      'package/cordis.patch.yml',
     ]
     expect(() => {
       assertDesktopHostPackageFiles(files)
     }).not.toThrow()
+    expect(() => { assertDesktopHostPackageFiles(files.slice(0, 2)) }).toThrow(/cordis\.patch\.yml/u)
     expect(() => {
       assertDesktopHostPackageFiles(files.slice(1))
     }).toThrow(/lib\/index\.js/u)
@@ -102,11 +104,11 @@ describe('desktop package-set selection', () => {
 })
 
 const macProvider = '@hackdevcode/dsh-cua-macos'
-const cuaBundle = '@hackdevcode/dsh-cua-bundle'
+const webBundle = '@hackdevcode/dsh-web-app'
 const targetManifests = () => new Map<string, PackedDesktopPackage>([
-  ['@hackdevcode/dsh', packed('@hackdevcode/dsh', { dependencies: { [cuaBundle]: '1.0.0' } })],
+  ['@hackdevcode/dsh', packed('@hackdevcode/dsh', { dependencies: { [webBundle]: '1.0.0' } })],
   ['@hackdevcode/dsh-desktop-host', packed('@hackdevcode/dsh-desktop-host')],
-  [cuaBundle, packed(cuaBundle, {
+  [webBundle, packed(webBundle, {
     optionalDependencies: { [macProvider]: '1.0.0' }, dependencies: { '@hackdevcode/dsh-cua': '1.0.0' },
   })],
   ['@hackdevcode/dsh-cua', packed('@hackdevcode/dsh-cua')],
@@ -119,7 +121,7 @@ it.each([
   const selected = selectDesktopPackageClosure(targetManifests(), { platform, arch }).map(entry => entry.manifest.name)
   expect(selected.includes(macProvider)).toBe(included)
   expect(selected).toContain('@hackdevcode/dsh-cua')
-  expect(selected).toContain(cuaBundle)
+  expect(selected).toContain(webBundle)
 })
 
 it.each([

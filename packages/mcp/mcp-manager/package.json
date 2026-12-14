@@ -1,7 +1,7 @@
 {
   "name": "@hackdevcode/dsh-mcp-manager",
   "description": "MCP server manager: a settings-driven fleet of mcp-client instances with runtime status, restart, and probe",
-  "version": "0.2.3-alpha.3",
+  "version": "0.3.0-rc.2",
   "publishConfig": {
     "access": "public"
   },
@@ -81,25 +81,26 @@
     "zod": "4.6.6"
   },
   "devDependencies": {
-    "@modelcontextprotocol/client": "2.2.0",
+    "@hackdevcode/cordis": "workspace:~",
+    "@hackdevcode/cordis-plugin-loader": "workspace:~",
+    "@hackdevcode/cordis-plugin-timer": "workspace:~",
+    "@hackdevcode/dsh-agent": "workspace:*",
+    "@hackdevcode/dsh-app-boot": "workspace:*",
+    "@hackdevcode/dsh-config-editor": "workspace:*",
     "@hackdevcode/dsh-credentials": "workspace:*",
+    "@hackdevcode/dsh-hmr": "workspace:*",
     "@hackdevcode/dsh-mcp-client": "workspace:*",
+    "@hackdevcode/dsh-power-manager": "workspace:*",
+    "@hackdevcode/dsh-session-data-persisted": "workspace:*",
+    "@hackdevcode/dsh-session-projection": "workspace:*",
     "@hackdevcode/dsh-settings": "workspace:*",
     "@hackdevcode/dsh-system-prompt": "workspace:*",
     "@hackdevcode/dsh-tool-testkit": "workspace:*",
     "@hackdevcode/dsh-tools": "workspace:*",
-    "@hackdevcode/dsh-util-values": "workspace:*",
-    "@hackdevcode/cordis": "workspace:~",
-    "@hackdevcode/dsh-app-boot": "workspace:*",
-    "@hackdevcode/dsh-config-editor": "workspace:*",
-    "@hackdevcode/dsh-hmr": "workspace:*",
-    "@hackdevcode/cordis-plugin-loader": "workspace:~",
-    "@hackdevcode/cordis-plugin-timer": "workspace:~",
     "@hackdevcode/dsh-typert-protocol": "workspace:*",
-    "@hackdevcode/dsh-session-projection": "workspace:*",
-    "@hackdevcode/dsh-agent": "workspace:*",
+    "@hackdevcode/dsh-util-values": "workspace:*",
     "@hackdevcode/dsh-working-directory": "workspace:*",
-    "@hackdevcode/dsh-power-manager": "workspace:*"
+    "@modelcontextprotocol/client": "2.2.0"
   },
   "peerDependenciesMeta": {
     "@hackdevcode/dsh-power-manager": {

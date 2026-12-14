@@ -133,6 +133,7 @@ const kit: Omit<QuestionComposerProps, 'matched'> = {
   useTrajectory: selector => selector(trajectoryState),
   useProjection: (() => undefined),
   useInput: selector => selector(inputState),
+  appendToDraft: () => {},
   inputActions: {
     insertQuote: () => false,
     captureInsertion: () => ({ start: 0, end: 0, draftRev: 0 }),

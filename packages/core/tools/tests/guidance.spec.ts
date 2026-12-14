@@ -6,7 +6,8 @@ import { Context } from '@hackdevcode/cordis'
 import type { Agent } from '@hackdevcode/dsh-agent'
 import { brandString } from '@hackdevcode/dsh-brand'
 import { createScope, type Scope } from '@hackdevcode/dsh-scope'
-import { Session, type SessionId } from '@hackdevcode/dsh-session'
+import { type SessionId } from '@hackdevcode/dsh-session'
+import { createUnpublishedSession, MemorySessionDataService } from '@hackdevcode/dsh-agent-loop-testkit'
 import SystemPrompt from '@hackdevcode/dsh-system-prompt'
 import ToolRuntime from '@hackdevcode/dsh-tools'
 import type { ToolDefinition, ToolGuidance } from '@hackdevcode/dsh-tools'
@@ -19,6 +20,7 @@ afterEach(async () => {
 async function mount(): Promise<Context> {
   const ctx = new Context()
   contexts.push(ctx)
+  await ctx.plugin(MemorySessionDataService)
   await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt)
   await ctx.plugin(ToolRuntime)
@@ -105,7 +107,7 @@ describe('tool guidance', () => {
 
   it('retires the guidance a Session saw once its tool unregisters, with the tool\'s plugin or its own disposer', async () => {
     const ctx = await mount()
-    const session = Session.create(brandString<SessionId>('guided-session'))
+    const session = await createUnpublishedSession(ctx, { id: brandString<SessionId>('guided-session') })
     const commit = async () => {
       const assembly = await ctx.systemPrompt.assemble({ session })
       for (const { message, intent } of assembly.systemUpdates(false)) session.append('system/message', { turn: 1, step: 1, message }, intent)

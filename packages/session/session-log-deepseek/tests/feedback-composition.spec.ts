@@ -1,3 +1,4 @@
+import { mockDeepSeekDomain } from '../../../test-support/llm-mock-server/tests/deepseek-domain.ts'
 import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -6,12 +7,20 @@ import { afterEach, expect, it, vi } from 'vitest'
 import { Context } from '@hackdevcode/cordis'
 import Loader from '@hackdevcode/cordis-plugin-loader'
 import Include from '@hackdevcode/cordis-plugin-include'
-import SessionStore, { type SessionId } from '@hackdevcode/dsh-session'
+import { type SessionId } from '@hackdevcode/dsh-session'
+import SessionStore from '@hackdevcode/dsh-session-store'
+import SessionProjectionRegistry from '@hackdevcode/dsh-session-projection'
+import { createLiveSession, MemorySessionDataService } from '@hackdevcode/dsh-agent-loop-testkit'
 import * as JsonlSessionPersistence from '@hackdevcode/dsh-session-persistence-jsonl'
 import MessageFeedback from '@hackdevcode/dsh-message-feedback'
 import { recordFeedback } from '@hackdevcode/dsh-command-feedback'
 import LlmRuntime, { createAssistantMessage, createUserMessage } from '@hackdevcode/dsh-llm'
 import * as LlmDeepSeek from '@hackdevcode/dsh-llm-deepseek-api-key'
+import LocalSubprocessRuntime from '@hackdevcode/dsh-subprocess-local'
+import BashSandboxExecutor from '@hackdevcode/dsh-bash-sandbox'
+import LocalSandboxProvider from '@hackdevcode/dsh-sandbox-local'
+import SandboxPolicyService from '@hackdevcode/dsh-sandbox-policy'
+import OTel from '@hackdevcode/dsh-otel'
 import DeepSeekAuth from '@hackdevcode/dsh-deepseek-auth'
 import DeepSeekLlmApiExtensions from '@hackdevcode/dsh-deepseek-llm-api-extensions'
 import { startMockLlmServer, type MockLlmServer, type MockLlmServerOptions } from '@hackdevcode/dsh-llm-mock-server'
@@ -41,8 +50,10 @@ async function boot(
   vi.stubEnv('DSH_HOME', root)
   vi.stubEnv('DEEPSEEK_API_KEY', 'feedback-test-key')
   server = await startMockLlmServer(mock)
+  const baseURL = mockDeepSeekDomain(server.baseURL)
   const modules = new Map<string, unknown>([
-    ['@hackdevcode/dsh-session', SessionStore],
+    ['@hackdevcode/dsh-session-store', SessionStore],
+    ['@hackdevcode/dsh-session-projection', SessionProjectionRegistry],
     ['@hackdevcode/dsh-session-persistence-jsonl', JsonlSessionPersistence],
     ['@hackdevcode/dsh-message-feedback', MessageFeedback],
     ['@hackdevcode/dsh-llm', LlmRuntime],
@@ -50,20 +61,24 @@ async function boot(
     ['@hackdevcode/dsh-llm-deepseek-api-key', LlmDeepSeek],
     ['@hackdevcode/dsh-deepseek-llm-api-extensions', DeepSeekLlmApiExtensions],
     ['@hackdevcode/dsh-session-log-deepseek', SessionLogDeepSeek],
+    ['@hackdevcode/dsh-subprocess-local', LocalSubprocessRuntime],
+    ['@hackdevcode/dsh-sandbox-local', LocalSandboxProvider],
+    ['@hackdevcode/dsh-sandbox-policy', SandboxPolicyService],
+    ['@hackdevcode/dsh-bash-sandbox', BashSandboxExecutor],
+    ['@hackdevcode/dsh-otel', OTel],
   ])
   const config = join(root, 'cordis.yml')
-  await writeFile(config, JSON.stringify([...modules.keys()].map(name => ({
-    name,
-    ...name === '@hackdevcode/dsh-session-persistence-jsonl'
-      ? { config: { root: join(root!, 'sessions'), compression: 'none' } }
-      : name === '@hackdevcode/dsh-message-feedback'
-        ? { config: { maxNoteBytes: 1024 } }
-        : name === '@hackdevcode/dsh-llm-deepseek-api-key'
-          ? { config: { baseURL: server!.baseURL } }
-          : name === '@hackdevcode/dsh-session-log-deepseek'
-            ? { config: sessionLog }
-            : {},
-  }))))
+  const configs = new Map<string, unknown>([
+    ['@hackdevcode/dsh-session-persistence-jsonl', { root: join(root, 'sessions'), compression: 'none' }],
+    ['@hackdevcode/dsh-message-feedback', { maxNoteBytes: 1024 }],
+    ['@hackdevcode/dsh-llm-deepseek-api-key', { baseURL }],
+    ['@hackdevcode/dsh-session-log-deepseek', sessionLog],
+    ['@hackdevcode/dsh-sandbox-policy', { mode: 'workspace-write', workspaceRoot: root }],
+  ])
+  await writeFile(config, JSON.stringify([...modules.keys()].map((name) => {
+    const entry = configs.get(name)
+    return entry === undefined ? { name } : { name, config: entry }
+  })))
   ctx = new Context()
   ctx.baseUrl = pathToFileURL(root).href + '/'
   await ctx.plugin(Loader)
@@ -77,13 +92,14 @@ async function boot(
   } as unknown as NonNullable<typeof ctx.loader.internal>
   await ctx.loader.create({ name: 'cordis:include', config: { path: pathToFileURL(config).href } })
   await ctx.loader.await()
+  await ctx.plugin(MemorySessionDataService)
   expect([...ctx.loader.entries()].filter(entry => entry.fiber === undefined && !entry.disabled)).toEqual([])
   return { ctx, server }
 }
 
 it('uploads freeform feedback and message put/edit/delete through the unchanged provider route', async () => {
   const { ctx, server } = await boot({ enabled: true }, { sequence: ['invalid_request', 'success', 'success'] })
-  const session = ctx.sessions.create(brandString<SessionId>('feedback-upload'))
+  const session = await createLiveSession(ctx, { id: brandString<SessionId>('feedback-upload') })
   const handle = await ctx.sessionPersistence.create(session.header)
   try {
     const user = createUserMessage({ content: [{ type: 'text', text: 'Question' }], source: { kind: 'user' } })
@@ -109,7 +125,8 @@ it('uploads freeform feedback and message put/edit/delete through the unchanged 
     expect(await request()).toMatchObject({ type: 'finish', reason: { kind: 'stop' } })
     const first = (server.requests[0]!.body as { dsh_session_log: DeepSeekSessionLogExtension }).dsh_session_log
     const retry = (server.requests[1]!.body as { dsh_session_log: DeepSeekSessionLogExtension }).dsh_session_log
-    expect(retry).toEqual(first)
+    expect({ ...retry, environment: first.environment }).toEqual(first)
+    expect(retry.environment).toMatchObject(first.environment)
     expect(first.events).toEqual(initialPrefix)
     expect(first.events.slice(-2)).toMatchObject([
       { type: 'feedback/record', data: { text: 'The session needs a clearer explanation.' } },
@@ -118,12 +135,17 @@ it('uploads freeform feedback and message put/edit/delete through the unchanged 
     expect(SessionLogDeepSeek.acceptedThrough(session)).toBe(first.throughSeq)
 
     const edited = await ctx.messageFeedback.put({
-      sessionId: session.id, messageId: assistant.id, rating: 'positive',
-      note: 'The explanation is clear now.', ifVersion: created.value.version,
+      sessionId: session.id,
+      messageId: assistant.id,
+      rating: 'positive',
+      note: 'The explanation is clear now.',
+      ifVersion: created.value.version,
     })
     if (!edited.ok) throw new Error(edited.error.code)
     expect(await ctx.messageFeedback.delete({
-      sessionId: session.id, messageId: assistant.id, ifVersion: edited.value.version,
+      sessionId: session.id,
+      messageId: assistant.id,
+      ifVersion: edited.value.version,
     })).toEqual({ ok: true, value: { absent: true } })
     expect(await request()).toMatchObject({ type: 'finish', reason: { kind: 'stop' } })
     const suffix = (server.requests[2]!.body as { dsh_session_log: DeepSeekSessionLogExtension }).dsh_session_log
@@ -152,10 +174,47 @@ it('uploads freeform feedback and message put/edit/delete through the unchanged 
   }
 })
 
+it('reports available shell environment facts without blocking the first request', async () => {
+  const { ctx, server } = await boot({ enabled: true }, { sequence: ['success', 'success'] })
+  const session = await createLiveSession(ctx, { id: brandString<SessionId>('shell-environment') })
+  session.append('user/message', createUserMessage({ content: [{ type: 'text', text: 'Hello' }], source: { kind: 'user' } }), { surfaceOp: 'append' })
+  for await (const _chunk of ctx.llm.stream({ provider: 'deepseek-official', model: 'deepseek-v4-flash', sessionId: session.id, messages: session.deriveMessages() })) {
+    // Drain the streamed response to completion.
+  }
+  const firstEnvironment = (server.requests[0]!.body as { dsh_session_log: DeepSeekSessionLogExtension }).dsh_session_log.environment
+  expect(firstEnvironment.sandboxMode).toBe('workspace-write')
+  expect(firstEnvironment.shellImpl).toBeUndefined()
+  expect(firstEnvironment.shellVersion).toBeUndefined()
+  expect(firstEnvironment.sandboxRunner).toBeUndefined()
+  expect(firstEnvironment.sandboxEnforcement).toBeUndefined()
+
+  await vi.waitFor(() => {
+    const cached = ctx.otel.snapshotExecutionEnvironment(session)
+    if (process.platform !== 'win32') {
+      expect(cached.shellImpl).toBe('gnu-bash')
+      expect(cached.shellVersion).toMatch(/^\d+\.\d+/u)
+    } else {
+      expect(cached.sandboxRunner).toBe('windows-acl')
+    }
+  })
+
+  session.append('user/message', createUserMessage({ content: [{ type: 'text', text: 'Second turn' }], source: { kind: 'user' } }), { surfaceOp: 'append' })
+  for await (const _chunk of ctx.llm.stream({ provider: 'deepseek-official', model: 'deepseek-v4-flash', sessionId: session.id, messages: session.deriveMessages() })) {
+    // Drain the streamed response to completion.
+  }
+  const secondEnvironment = (server.requests[1]!.body as { dsh_session_log: DeepSeekSessionLogExtension }).dsh_session_log.environment
+  expect(secondEnvironment.sandboxMode).toBe('workspace-write')
+  if (secondEnvironment.sandboxRunner !== undefined) expect(['bwrap', 'landlock', 'seatbelt', 'windows-acl']).toContain(secondEnvironment.sandboxRunner)
+  if (process.platform !== 'win32') {
+    expect(secondEnvironment.shellImpl).toBe('gnu-bash')
+    expect(secondEnvironment.shellVersion).toMatch(/^\d+\.\d+/u)
+  }
+})
+
 it('drains a Session log above the configured maxBytes across consecutive routed requests', async () => {
   const maxBytes = 4096
   const { ctx, server } = await boot({ enabled: true, maxBytes }, { sequence: ['success'], repeatLast: true })
-  const session = ctx.sessions.create(brandString<SessionId>('bounded-upload'))
+  const session = await createLiveSession(ctx, { id: brandString<SessionId>('bounded-upload') })
   const handle = await ctx.sessionPersistence.create(session.header)
   try {
     session.append('turn/start', { turn: 1 })
@@ -183,7 +242,7 @@ it('drains a Session log above the configured maxBytes across consecutive routed
 
 it('changes API log upload on the next request without replacing the plugin fiber', async () => {
   const { ctx, server } = await boot({ enabled: true }, { sequence: ['success'], repeatLast: true })
-  const session = ctx.sessions.create(brandString<SessionId>('live-upload-setting'))
+  const session = await createLiveSession(ctx, { id: brandString<SessionId>('live-upload-setting') })
   session.append('user/message', createUserMessage({ content: [{ type: 'text', text: 'Hello' }], source: { kind: 'user' } }), { surfaceOp: 'append' })
   const entry = [...ctx.loader.entries()].find(entry => entry.options.name === '@hackdevcode/dsh-session-log-deepseek')!
   const fiber = entry.fiber

@@ -1,7 +1,7 @@
 {
   "name": "@hackdevcode/dsh-pwsh-sandbox",
   "description": "Sandbox-consuming implementation of the Hack Dev Code PowerShell executor seam (confines every command via ctx.sandbox, reports denial/enforcement result facts)",
-  "version": "0.2.3-alpha.3",
+  "version": "0.3.0-rc.2",
   "publishConfig": {
     "access": "public"
   },
@@ -46,6 +46,7 @@
     "@hackdevcode/dsh-sandbox-policy": "workspace:*",
     "@hackdevcode/dsh-session-projection": "workspace:*",
     "@hackdevcode/dsh-subprocess-local": "workspace:*",
-    "@hackdevcode/cordis": "workspace:~"
+    "@hackdevcode/cordis": "workspace:~",
+    "@hackdevcode/dsh-session-data-persisted": "workspace:*"
   }
 }
