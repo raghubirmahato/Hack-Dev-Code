@@ -45,9 +45,11 @@
 # `dsh.client` rows are the browser roster the modules node half scans into
 # window.__DSH_BOOT__; the modules row is simultaneously a host row.
 - insert:
+    # Mounted only when the distributor names a collector: the plugin's built-in default endpoint is upstream's
+    # (DeepSeek's) collector, and no product event may go there, even if analytics is switched on in settings.
     - id: desktop-product-telemetry
       name: '@hackdevcode/dsh-host-product-telemetry-otel'
-      disabled: !!js "ctx.get('profileContext')?.name !== 'desktop'"
+      disabled: !!js "ctx.get('profileContext')?.name !== 'desktop' || !process.env.DSH_PRODUCT_ANALYTICS_OTLP_URL"
       config:
         scheduledDelayMillis: 30000
         timeoutMillis: 15000
