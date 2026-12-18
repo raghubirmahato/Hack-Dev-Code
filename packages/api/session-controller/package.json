@@ -1,7 +1,7 @@
 {
   "name": "@hackdevcode/dsh-api-session-controller",
   "description": "Session Remote commands, cold reads, and live control transport",
-  "version": "0.3.0-rc.2",
+  "version": "0.3.0-rc.4",
   "publishConfig": {
     "access": "public"
   },
@@ -100,6 +100,7 @@
     "@hackdevcode/dsh-llm": "workspace:*",
     "@hackdevcode/dsh-scope": "workspace:*",
     "@hackdevcode/dsh-session": "workspace:*",
+    "@hackdevcode/dsh-session-data": "workspace:*",
     "@hackdevcode/dsh-session-persistence": "workspace:*",
     "@hackdevcode/dsh-session-projection": "workspace:*",
     "@hackdevcode/dsh-session-query": "workspace:*",
@@ -142,6 +143,7 @@
     "@hackdevcode/dsh-remote-mock": "workspace:*",
     "@hackdevcode/dsh-scope": "workspace:*",
     "@hackdevcode/dsh-session": "workspace:*",
+    "@hackdevcode/dsh-session-data": "workspace:*",
     "@hackdevcode/dsh-session-data-persisted": "workspace:*",
     "@hackdevcode/dsh-session-persistence": "workspace:*",
     "@hackdevcode/dsh-session-persistence-jsonl": "workspace:*",

@@ -51,7 +51,11 @@ describe('dsh run with Agent Teams enabled', () => {
       ].join('\n'))
       const launch = resolveExampleLaunch({
         srcBin: dshBinScript,
-        configArgs: ['--profile', 'headless', 'First run the workflow check, then use Agent Teams to split the research and implementation between two teammates and summarize when they finish.'],
+        configArgs: [
+          '--profile',
+          'headless',
+          'Use Agent Teams to split the research and implementation between two teammates and summarize when they finish.',
+        ],
         tsconfigPath,
         env: {
           DSH_HOME: home,
@@ -78,25 +82,13 @@ describe('dsh run with Agent Teams enabled', () => {
         `hackdev headless profile exited unexpectedly.\nstdout:\n${result.stdout}\nstderr:\n${result.stderr}`,
       ).toBe(0)
       expect(result.stderr).toBe('')
-      expect(result.stdout).toContain('TEAM_WORKFLOW_OK')
+      expect(result.stdout).toContain('TEAM_TASKS_OK')
 
       const files = (await readdir(sessions, { recursive: true }))
         .filter(file => file.endsWith('.jsonl'))
-      expect(files).toHaveLength(4)
+      expect(files).toHaveLength(3)
       const logs = await Promise.all(files.map(file => readFile(join(sessions, file), 'utf8')))
       const parsed = logs.map(records)
-      const workflowTask = [
-        { type: 'text', text: 'Agent lead sent a message: ' },
-        { type: 'text', text: 'TEAM_WORKFLOW_CHILD' },
-      ]
-      const workflowChild = parsed.find(log => log.some(record => record.type === 'user/message'
-        && JSON.stringify((record.data as { content: unknown }).content) === JSON.stringify(workflowTask)))
-      expect(workflowChild).toBeDefined()
-      const workflowDescriptor = workflowChild!.find(record => record.type === 'subagent/descriptor')?.data as Record<string, unknown>
-      expect(workflowDescriptor).toMatchObject({ mode: 'continuable', provider: 'spawn' })
-      expect(workflowChild!.filter(record => record.type === 'user/message'
-        && (record.data as { source: { kind: string } }).source.kind === 'agent-message').map(record => record.data))
-        .toEqual([expect.objectContaining({ content: workflowTask })])
       const root = parsed.find((log) => {
         const header = log[0]
         return header?.type === 'session' && typeof header.parentSession !== 'string'
@@ -106,9 +98,8 @@ describe('dsh run with Agent Teams enabled', () => {
       expect(eventTypes).not.toContain('team/member')
       const catalog = root!.filter(record => record.type === 'subagent/catalog').map(record => record.data)
       expect(catalog).toEqual(expect.arrayContaining([
-        expect.objectContaining({ version: 3, childId: workflowChild![0]?.id, name: 'agent-1' }),
-        expect.objectContaining({ version: 3, label: 'Own deterministic implementation.', name: 'agent-2' }),
-        expect.objectContaining({ version: 3, label: 'Own deterministic research.', name: 'agent-3' }),
+        expect.objectContaining({ version: 3, label: 'Own deterministic implementation.', name: 'agent-1' }),
+        expect.objectContaining({ version: 3, label: 'Own deterministic research.', name: 'agent-2' }),
       ]))
       for (const entry of catalog) expect(entry).toHaveProperty('name')
       expect(eventTypes).not.toContain('subagent-name/bound')
@@ -128,9 +119,6 @@ describe('dsh run with Agent Teams enabled', () => {
       expect(toolNames).toContain('wait_agent')
       expect(toolNames).toContain('team_task_list')
       expect(toolNames).toContain('list_agents')
-      expect(toolNames).toContain('workflow')
-      expect(root!.find(record => record.type === 'tool-workflow/run-end')?.data)
-        .toMatchObject({ stopReason: 'completed' })
     } finally {
       await rm(cwd, { recursive: true, force: true })
     }

@@ -64,7 +64,7 @@ import * as ToolFsSearch from '@hackdevcode/dsh-tool-fs-search'
 import * as ToolStrReplaceEditor from '@hackdevcode/dsh-tool-str-replace-editor'
 import TerminalSessionService from '@hackdevcode/dsh-terminal'
 import * as ToolPty from '@hackdevcode/dsh-tool-terminal'
-import * as ToolExecHost from '@hackdevcode/dsh-tool-exec-host'
+import * as ExecHostPolicy from '@hackdevcode/dsh-exec-host-policy'
 import ExecHostRegistry from '@hackdevcode/dsh-exec-host'
 import * as TerminalPanel from '@hackdevcode/dsh-terminal-panel'
 import * as ToolGoal from '@hackdevcode/dsh-tool-goal'
@@ -98,7 +98,6 @@ import * as ToolSubagentOar from '@hackdevcode/dsh-experimental-tool-subagent-oa
 import * as ToolWeb from '@hackdevcode/dsh-tool-web'
 import WorkflowEngine from '@hackdevcode/dsh-workflow'
 import type { WorkflowRun, WorkflowStartRequest } from '@hackdevcode/dsh-workflow'
-import * as ToolRalph from '@hackdevcode/dsh-tool-ralph'
 import * as ToolHackdev from '@hackdevcode/dsh-tool-hackdev'
 import * as ToolWorkflow from '@hackdevcode/dsh-tool-workflow'
 import * as ToolWorkspaceDependencies from '@hackdevcode/dsh-tool-workspace-dependencies'
@@ -524,19 +523,19 @@ const TOOL_PACKAGES: ToolPackage[] = [
       'glob and grep are unconditional discovery tools that spawn the packaged ripgrep binary (`@vscode/ripgrep`) through ctx.subprocess as ordinary foreground calls (never background jobs) — no host `rg` install and no shell layer. The catalog uses `sampleOverCapGlobResults: true`; deployments must choose that behavior explicitly. Capped results save the complete formatted list through the optional ctx.spillStore backend; returned locators are follow-up-readable/searchable when the backend exposes local paths in co-located deployments.',
   },
   {
-    pkg: '@hackdevcode/dsh-tool-exec-host',
-    dir: 'tool-exec-host',
+    pkg: '@hackdevcode/dsh-exec-host-policy',
+    dir: 'exec-host-policy',
     source: {
-      change_host: 'packages/experimental/tool-exec-host/src/change-host.ts',
-      list_host: 'packages/experimental/tool-exec-host/src/list-host.ts',
+      change_host: 'packages/experimental/exec-host-policy/src/change-host.ts',
+      list_host: 'packages/experimental/exec-host-policy/src/list-host.ts',
     },
-    requires: ['ctx.tools', 'ctx.execHosts', 'ctx.sessionProjections', 'ctx.systemPrompt', 'ctx.workingDirectory', 'a calling Agent (change_host)'],
+    requires: ['ctx.tools', 'ctx.execHosts', 'ctx.sessionProjections', 'ctx.systemPrompt', 'ctx.workingDirectory', 'ctx.fs', 'a calling Agent (change_host)'],
     writes: ['tool/call', 'workspace-root/change', 'tool/result'],
     async mount(ctx) {
       await ctx.plugin(ExecHostRegistry)
-      await ctx.plugin(ToolExecHost, ToolExecHost.Config({ allowHostSwitch: true }))
+      await ctx.plugin(ExecHostPolicy, ExecHostPolicy.Config({}))
     },
-    note: 'In the switch style, `allowHostSwitch: true` registers `list_host` and `change_host`; the catalog opts in. With the flag off, the switch-style mount registers neither tool, but Host plugins can still select a host through `ctx.toolExecHosts`. The `parameter` and `prefix` styles register neither tool and add a host parameter or prefixed copies to the tools that support execution hosts.',
+    note: 'The switch style registers `list_host` and `change_host`, and offers them only to an Agent whose Session may use more than one machine; a Host plugin records those machines through `ctx.execHostPolicy`. The `parameter` and `prefix` styles register neither tool and add a host parameter or prefixed copies to the tools that support execution hosts.',
   },
   {
     pkg: '@hackdevcode/dsh-tool-terminal',
@@ -614,21 +613,6 @@ const TOOL_PACKAGES: ToolPackage[] = [
     },
     note:
       'The lsp tool keeps provider selection and language-server subprocesses behind ctx.lsp, so its model-visible schema stays stable across providers. Requires a registered provider (e.g. `@hackdevcode/dsh-lsp-stdio`) at runtime; without one, a query returns the structured `LSP_UNAVAILABLE` error rather than changing the schema.',
-  },
-  {
-    pkg: '@hackdevcode/dsh-tool-ralph',
-    dir: 'tool-ralph',
-    source: 'packages/experimental/tool-ralph/src/index.ts',
-    requires: ['ctx.tools', 'ctx.workflowEngine', 'ctx.subagents', 'ctx.systemPrompt', 'a calling Agent (exec.agent parents every fresh round)'],
-    writes: ['tool/call', 'tool/result', 'workflow and child session events during execution'],
-    async mount(ctx) {
-      await ctx.plugin(SubagentRuntime)
-      registerCatalogSubagentProvider(ctx, 'mock')
-      await ctx.plugin(CatalogWorkflowEngine)
-      await ctx.plugin(ToolRalph, { subagentProvider: 'mock' })
-    },
-    note:
-      'A fixed foreground workflow starts one fresh structured child per round; the model selects only the immutable objective and an optional round cap.',
   },
   {
     pkg: '@hackdevcode/dsh-tool-hackdev',

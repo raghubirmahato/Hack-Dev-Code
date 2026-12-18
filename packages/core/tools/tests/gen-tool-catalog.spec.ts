@@ -33,7 +33,7 @@ describe('gen-tool-catalog collectToolCatalog', () => {
       'im_history', 'im_members', 'im_read', 'im_read_file', 'im_read_image', 'im_reply', 'im_send', 'im_send_file', 'inspect_image',
       'interrupt_agent', 'job_kill', 'job_list', 'job_output',
       'list_agents', 'list_host', 'list_mcp_resource_templates', 'list_mcp_resources', 'list_session',
-      'list_subagent_models', 'list_workspace', 'load_workspace_dependencies', 'lsp', 'memory_recall', 'memory_store', 'plugin_manager', 'plugin_market', 'present', 'pwsh', 'pwsh', 'ralph',
+      'list_subagent_models', 'list_workspace', 'load_workspace_dependencies', 'lsp', 'memory_recall', 'memory_store', 'plugin_manager', 'plugin_market', 'present', 'pwsh', 'pwsh',
       'read', 'read_audio', 'read_image', 'read_mcp_resource', 'read_video', 'run_code', 'schedule_create', 'schedule_edit',
       'schedule_list', 'schedule_view', 'select_agent_model', 'send_message', 'session_event_read', 'session_event_search',
       'session_event_trace', 'session_search', 'session_send_message', 'session_trace', 'skill',

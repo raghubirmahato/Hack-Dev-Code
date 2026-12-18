@@ -23,11 +23,17 @@ it('shows installation, repair/removal and shadowed command locations', () => {
 
 it.each([
   ['darwin', 'en-US'],
+  ['linux', 'en-US'],
   ['win32', 'en-US'],
 ] as const)('records command status on %s in %s', async (platform, language) => {
   const messages = en
-  const destination = platform === 'darwin' ? '/usr/local/bin/hackdev' : 'C:\\Users\\user\\AppData\\Local\\Programs\\Hack Dev Code\\resources\\runtime\\cli\\bin\\hackdev.cmd'
-  const other = platform === 'darwin' ? '/opt/homebrew/bin/hackdev' : 'C:\\Program Files\\nodejs\\hackdev.cmd'
+  const destination = {
+    darwin: '/usr/local/bin/hackdev',
+    linux: '/home/user/.local/bin/hackdev',
+    win32: 'C:\\Users\\user\\AppData\\Local\\Programs\\Hack Dev Code\\resources\\runtime\\cli\\bin\\hackdev.cmd',
+  }[platform]
+  const other = platform === 'win32' ? 'C:\\Program Files\\nodejs\\hackdev.cmd' : '/opt/homebrew/bin/hackdev'
+  const image = platform === 'linux' ? { appImage: '/home/\u6d4b\u8bd5/Downloads/$& beta.AppImage' } : {}
   const states = [
     { managed: false, available: false, destination },
     { managed: true, available: true, destination, activeCommand: destination },
@@ -36,6 +42,6 @@ it.each([
     { managed: false, available: false, destination, selectionUnknown: true },
   ]
   await expect(JSON.stringify({
-    dialogs: states.map(state => presentCommandManagement(state, messages, platform)),
+    dialogs: states.map(state => presentCommandManagement({ ...state, ...image }, messages, platform)),
   }, null, 2) + '\n').toMatchFileSnapshot(`./expected/command-management-${platform}-${language}.json`)
 })

@@ -1,7 +1,7 @@
 {
   "name": "@hackdevcode/dsh-skill-filesystem",
   "description": "Local filesystem skill provider for the Hack Dev Code",
-  "version": "0.3.0-rc.2",
+  "version": "0.3.0-rc.4",
   "publishConfig": {
     "access": "public"
   },
@@ -53,7 +53,6 @@
     "@hackdevcode/dsh-fs": "workspace:*",
     "@hackdevcode/dsh-home-paths": "workspace:*",
     "@hackdevcode/dsh-skill": "workspace:*",
-    "@hackdevcode/cordis": "workspace:~",
-    "@hackdevcode/dsh-tool-exec-host": "workspace:*"
+    "@hackdevcode/cordis": "workspace:~"
   }
 }

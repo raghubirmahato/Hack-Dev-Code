@@ -9,7 +9,7 @@ import type { Entry } from '@hackdevcode/cordis-plugin-loader'
 import type z from '@hackdevcode/schemastery'
 import type { SyncedConfigValues } from '@hackdevcode/dsh-client-config/types'
 import type { Principal } from '@hackdevcode/dsh-typert-protocol'
-import type { WebBootEntry, WebBootGraph } from './client/manifest.ts'
+import type { WebBootEntry, WebBootGraph } from './protocol.ts'
 import { hasSyncedFields, syncedValues } from './config-projection.ts'
 
 /** Synced values per graph row, owned by the client module registry. */

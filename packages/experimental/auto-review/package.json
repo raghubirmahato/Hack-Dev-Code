@@ -1,7 +1,7 @@
 {
   "name": "@hackdevcode/dsh-experimental-auto-review",
   "description": "Per-tool LLM authorization review for the Hack Dev Code Auto permission preset",
-  "version": "0.3.0-rc.2",
+  "version": "0.3.0-rc.4",
   "icon": "./icon.svg",
   "repository": {
     "type": "git",

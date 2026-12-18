@@ -275,8 +275,6 @@ export interface SessionForkRequest {
    * Session. Defaults to false.
    */
   readonly undoLastPrompt?: boolean
-  /** Durable classification of the child; omission creates an ordinary Session. */
-  readonly origin?: 'side'
 }
 
 /** Identity of a newly forked Session. */
@@ -603,7 +601,7 @@ export interface SessionWaitValue {
 }
 
 /**
- * One `session.events` page (or its deprecated `page` alias) with its inclusive cut:
+ * One `session.events` page with its inclusive cut:
  * the supplied `throughSeq`, otherwise the log end it was read at.
  */
 export interface SessionEventsPage extends SessionPage {

@@ -22,7 +22,7 @@ import type { ModeTypes, RenderContext } from '@hackdevcode/cordis-plugin-im-cor
 import { type Element, h, isPhrasingContainer } from '@hackdevcode/satori-element'
 import { fromMarkdown, settledMarkdown } from './convert.ts'
 
-export { fromMarkdown, settledMarkdown } from './convert.ts'
+export { fromMarkdown, fromMarkdownWithMeta, settledMarkdown, type ParsedMarkdownResult } from './convert.ts'
 
 /** Plugin name. */
 export const name = 'im-markdown'

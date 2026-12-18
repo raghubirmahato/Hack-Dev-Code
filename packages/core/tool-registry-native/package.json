@@ -1,7 +1,7 @@
 {
   "name": "@hackdevcode/dsh-tool-registry-native",
   "description": "Native tool registry plugin",
-  "version": "0.3.0-rc.2",
+  "version": "0.3.0-rc.4",
   "publishConfig": {
     "access": "public"
   },
@@ -34,6 +34,9 @@
   "peerDependencies": {
     "@hackdevcode/cordis": "workspace:~",
     "@hackdevcode/dsh-tools": "workspace:*"
+  },
+  "dependencies": {
+    "@hackdevcode/schemastery": "workspace:~"
   },
   "devDependencies": {
     "@hackdevcode/cordis": "workspace:~",

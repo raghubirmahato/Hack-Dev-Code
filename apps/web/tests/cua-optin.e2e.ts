@@ -60,9 +60,9 @@ it.skipIf(process.platform !== 'darwin').each([
     await connectFreshWorkspaceZh(page, scaffold.workspaceCwd)
     await page.getByRole('navigation', { name: 'Global panels' }).getByRole('button', { name: '\u63d2\u4ef6', exact: true }).click()
     const plugins = page.locator('[data-plugin-panel]')
-    const card = plugins.locator('[data-plugin-group="basic"] [data-plugin-item="ui-cua"]')
+    const card = plugins.locator('[data-mine-group="builtin"] [data-plugin-item="ui-cua"]')
     await card.waitFor()
-    let toggle = card.getByRole('switch', { name: '启用自动电脑操作', exact: true })
+    let toggle = card.getByRole('switch', { name: 'Enable computer use', exact: true })
     const originalAgent = scaffold.ctx.agents.list()[0]!
     const ptcAgent = (await scaffold.ctx.agents.create({
       sessionId: brandString<SessionId>('cua-existing-ptc'),
@@ -78,9 +78,13 @@ it.skipIf(process.platform !== 'darwin').each([
     expect(scaffold.ctx.get('computerUse')).toBeUndefined()
     const profileManifest = () => readProfileManifest('scaffold', join(scaffold.harnessHome, 'profiles/scaffold'))
     const initialManifest = profileManifest()
+    await card.getByRole('button', { name: 'Computer use', exact: true }).click()
+    const itemDetail = plugins.locator('[data-plugin-item-detail="ui-cua"]')
+    await itemDetail.waitFor()
+    await card.hover()
     await toggle.click()
     await toggle.and(page.locator('[aria-checked="true"]')).waitFor()
-    const setup = page.getByRole('dialog', { name: '配置自动电脑操作', exact: true })
+    const setup = page.getByRole('dialog', { name: 'Set up computer use before use', exact: true })
     await setup.waitFor()
     expect(await setup.getByText('Computer use is enabled, but system permissions could not be checked. Open the plugin details to view the error and try again.', { exact: true }).count()).toBe(1)
     await compareOrRefreshGolden(fileURLToPath(new URL('./expected/cua-permissions/setup.expected.md', import.meta.url)),
@@ -88,20 +92,13 @@ it.skipIf(process.platform !== 'darwin').each([
     expect(await setup.getByRole('group', { name: '\u65b0SessionsDefault\u6a21\u5f0f', exact: true }).count()).toBe(0)
     expect(scaffold.ctx.agentPresets.defaultId).toBe(initialDefault)
     expect(profileManifest()).toEqual(initialManifest)
-    expect(await card.getByText('实验性', { exact: true }).count()).toBe(0)
-    expect(await card.textContent()).not.toContain('将 PTC 模式改为可持久化')
-    expect(await card.textContent()).not.toContain('请切换到 PTC 模式')
-    expect(await card.textContent()).toContain('允许智能体直接操作电脑上的应用程序。')
-    expect(await card.textContent()).not.toContain('helper')
-    expect(await card.textContent()).not.toContain('Swift')
-    const description = await card.getByRole('button', { name: '\u67e5\u770b Computer use', exact: true }).evaluate((button) => {
-      const element = document.getElementById(button.getAttribute('aria-describedby')!)!
-      const style = getComputedStyle(element)
-      return { lines: style.webkitLineClamp, height: element.getBoundingClientRect().height,
-        lineHeight: Number.parseFloat(style.lineHeight) }
-    })
-    expect(description.lines).toBe('1')
-    expect(description.height).toBeLessThanOrEqual(description.lineHeight + 1)
+    const hero = itemDetail.locator(':scope > div').first()
+    expect(await hero.getByText('Experimental', { exact: true }).count()).toBe(0)
+    expect(await hero.textContent()).not.toContain('persistent PTC')
+    expect(await hero.textContent()).not.toContain('switch to PTC')
+    expect(await hero.textContent()).toContain('Allow the agent to directly control applications on your computer.')
+    expect(await hero.textContent()).not.toContain('helper')
+    expect(await hero.textContent()).not.toContain('Swift')
     expect(scaffold.ctx.get('computerUse')).toBeDefined()
     expect(scaffold.ctx.agents.get(originalAgent.id) === originalAgent).toBe(true)
     expect(scaffold.ctx.agents.get(ptcAgent.id) === ptcAgent).toBe(true)
@@ -154,14 +151,13 @@ it.skipIf(process.platform !== 'darwin').each([
     })).agent
     expect(scaffold.ctx.agentPresets.composedPreset(fresh.ctx)).toBe('ptc')
     expect((await reachable(scaffold, fresh)).includes('cua')).toBe(true)
-    await card.getByRole('button', { name: '\u67e5\u770b Computer use', exact: true }).click()
-    const detail = plugins.locator('[data-detail-document]')
-    await detail.getByRole('img', { name: '允许智能体直接操作电脑上的应用程序。' }).waitFor()
+    const detail = itemDetail.locator('[data-detail-document]')
+    await detail.getByRole('img', { name: 'Allow the agent to directly control applications on your computer.' }).waitFor()
     const guidance = plugins.locator('[data-cua-guidance]')
-    await guidance.getByText(/\u8bf7\u8c28\u614e\u5728\u91cd\u8981\u6216\u751f\u4ea7Environment\u4e2d\u4f7f\u7528/).waitFor()
+    await guidance.getByText(/Make sure the app allows automation, and use caution/).waitFor()
     expect(await guidance.textContent()).not.toContain('helperPath')
     expect(await detail.textContent()).not.toContain('PTC')
-    toggle = page.locator('[data-plugin-panel]').getByRole('switch', { name: '启用自动电脑操作', exact: true })
+    toggle = itemDetail.getByRole('switch', { name: 'Enable computer use', exact: true })
     const panel = page.locator('[data-cua-settings]')
     await expect.poll(() => panel.getAttribute('aria-busy')).toBe('false')
     for (const title of ['\u65b0SessionsDefault\u6a21\u5f0f', 'PTC \u6267\u884c\u65b9\u5f0f']) {

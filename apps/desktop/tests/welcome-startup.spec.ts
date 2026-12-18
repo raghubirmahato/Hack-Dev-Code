@@ -28,6 +28,10 @@ const state = vi.hoisted(() => ({
   moveTopWorkspace: vi.fn(),
   openDevTools: vi.fn(),
   closeWelcome: vi.fn(),
+  welcomeClose: vi.fn(),
+  workspaceClose: vi.fn(),
+  welcomeContents: { mainFrame: {}, send: vi.fn() },
+  minimizeWelcome: vi.fn(),
   welcomeLocale: undefined as DesktopLocale | undefined,
   preference: 'en',
   hasApiKey: false,
@@ -52,6 +56,7 @@ vi.mock('electron', () => ({
     name: 'Harness',
     requestSingleInstanceLock: () => true,
     setAsDefaultProtocolClient: vi.fn(),
+    commandLine: { getSwitchValue: () => '' },
     whenReady: () => Promise.resolve(),
     getLocale: () => 'en',
     getVersion: () => '1.0.0',
@@ -72,9 +77,17 @@ vi.mock('electron', () => ({
       on: vi.fn(), once: vi.fn(), send: vi.fn(), openDevTools: state.openDevTools }
     static getAllWindows() { return [] }
     once(name: string, callback: () => void) { if (name === 'ready-to-show') this.ready = callback; return this }
-    on() { return this }
+    on(name: string, callback: () => void) {
+      if (name === 'close') state.workspaceClose.mockImplementation(callback)
+      return this
+    }
     isDestroyed() { return false }
     isMinimized() { return false }
+    isVisible() { return false }
+    isMaximized() { return false }
+    isFullScreen() { return false }
+    setBackgroundColor = vi.fn()
+    setVibrancy = vi.fn()
     restore = vi.fn()
     focus = state.focusWorkspace
     moveTop = state.moveTopWorkspace
@@ -97,13 +110,13 @@ vi.mock('electron', () => ({
   },
   dialog: { showErrorBox: vi.fn(), showMessageBox: vi.fn() },
   Menu: { buildFromTemplate: state.menu, setApplicationMenu: vi.fn() },
-  nativeImage: { createFromPath: (path: string) => ({ path }) },
+  nativeImage: { createFromPath: (path: string) => ({ path, resize: (size: Electron.Size) => ({ path, ...size }) }) },
 }))
 // The Windows tray relabels through Menu as well; keep the menu call counts below platform-neutral.
 vi.mock('../src/tray.ts', () => ({ DesktopTray: class { relabel() {} dispose() {} } }))
 
 vi.mock('../src/paths.ts', () => ({ resolveDesktopPaths: () => ({ profile: '/profile' }) }))
-vi.mock('../src/settings.ts', () => ({ readDesktopSettings: () => ({ updates: { allowTestAuthPopupWindow: false } }) }))
+vi.mock('../src/settings.ts', () => ({ readDesktopSettings: () => ({ linuxTrayEnabled: false, updates: { allowTestAuthPopupWindow: false } }) }))
 vi.mock('../src/login-shell-environment.ts', async importOriginal => ({
   ...await importOriginal<typeof import('../src/login-shell-environment.ts')>(),
   readDesktopLoginShellEnvironment: async (base: NodeJS.ProcessEnv) => ({ environment: base, failures: [] }),
@@ -162,8 +175,10 @@ vi.mock('../src/welcome-window.ts', () => ({
     state.welcomeLocale = locale
     state.operations = operations
     await state.beforeWelcome()
-    return { once: vi.fn(), close: state.closeWelcome, isDestroyed: () => false,
-      show: vi.fn(), focus: vi.fn(), webContents: { send: vi.fn() } }
+    return { on: (name: string, callback: () => void) => {
+      if (name === 'close') state.welcomeClose.mockImplementation(callback)
+    }, once: vi.fn(), minimize: state.minimizeWelcome, close: state.closeWelcome, isDestroyed: () => false,
+    show: vi.fn(), focus: vi.fn(), webContents: state.welcomeContents }
   },
 }))
 
@@ -175,35 +190,38 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
-it.each([false, true])('opens the workspace directly with no sign-in, even without an API key (Windows update=%s)', async (updated) => {
-  vi.resetModules()
-  vi.clearAllMocks()
-  state.preference = 'en'
-  state.hasApiKey = false
-  state.operations = undefined
-  state.accountState.mockResolvedValue({ status: 'signed-out', attempt: null, links: { usageUrl: '', topUpUrl: '' } })
-  if (updated) vi.stubGlobal('process', { ...process, platform: 'win32', argv: ['desktop', '--updated'] })
-  vi.stubEnv('DSH_CLIENT_VERSION', '1.2.3')
-  vi.stubEnv('DSH_DESKTOP_DEV_PROJECT_DIR', '/development-profile')
-  vi.stubEnv('DSH_DESKTOP_NODE_BINARY', '/runtime/node')
-  vi.stubEnv('DSH_DESKTOP_PNPM_ENTRY', '/runtime/pnpm')
-  vi.stubEnv('DSH_DESKTOP_DSH_DIR', '/runtime/dsh')
-  vi.stubEnv('DSH_DESKTOP_PRIMARY_RUNTIME_DIR', '/runtime/primary-runtime')
-  vi.stubEnv('DSH_DESKTOP_HOST_INSPECT_PORT', undefined)
-  vi.stubEnv('DSH_DESKTOP_OPEN_DEVTOOLS', '0')
-  vi.stubEnv('DSH_DESKTOP_MANDATORY_UPDATE_CONFIG', undefined)
-  vi.stubEnv('DSH_DESKTOP_UPDATE_JOURNAL_DIR', undefined)
-  await import('../src/main.ts')
-  await vi.waitFor(() => { expect(state.beforeRead).toHaveBeenCalledOnce() })
-  await vi.waitFor(() => { expect(state.startHost).toHaveBeenCalledOnce() })
-  await vi.waitFor(() => { expect(state.loadWorkspace).toHaveBeenCalledWith('dsh-app://app/') })
-  // No welcome window and no sign-in operations: models are set up in Settings.
-  expect(state.beforeWelcome).not.toHaveBeenCalled()
-  expect(state.operations).toBeUndefined()
-  // Signing out of an account that no longer exists cannot bring a sign-in screen back.
-  state.accountListener?.({ status: 'credential-stored', attempt: null, links: { usageUrl: '', topUpUrl: '' } })
-  state.accountListener?.({ status: 'signed-out', attempt: null, links: { usageUrl: '', topUpUrl: '' } })
-  await new Promise(resolve => setTimeout(resolve, 0))
-  expect(state.beforeWelcome).not.toHaveBeenCalled()
-  expect(state.quit).not.toHaveBeenCalled()
-})
+it.each([['darwin', false], ['linux', false], ['win32', true]] as const)(
+  'opens the workspace directly with no sign-in, even without an API key (%s, updated=%s)',
+  async (platform, updated) => {
+    vi.resetModules()
+    vi.clearAllMocks()
+    state.preference = 'en'
+    state.hasApiKey = false
+    state.operations = undefined
+    state.accountState.mockResolvedValue({ status: 'signed-out', attempt: null, links: { usageUrl: '', topUpUrl: '' } })
+    vi.stubGlobal('process', { ...process, platform, argv: updated ? ['desktop', '--updated'] : ['desktop'] })
+    vi.stubEnv('DSH_CLIENT_VERSION', '1.2.3')
+    vi.stubEnv('DSH_DESKTOP_DEV_PROJECT_DIR', '/development-profile')
+    vi.stubEnv('DSH_DESKTOP_NODE_BINARY', '/runtime/node')
+    vi.stubEnv('DSH_DESKTOP_PNPM_ENTRY', '/runtime/pnpm')
+    vi.stubEnv('DSH_DESKTOP_DSH_DIR', '/runtime/dsh')
+    vi.stubEnv('DSH_DESKTOP_PRIMARY_RUNTIME_DIR', '/runtime/primary-runtime')
+    vi.stubEnv('DSH_DESKTOP_HOST_INSPECT_PORT', undefined)
+    vi.stubEnv('DSH_DESKTOP_OPEN_DEVTOOLS', '0')
+    vi.stubEnv('DSH_DESKTOP_MANDATORY_UPDATE_CONFIG', undefined)
+    vi.stubEnv('DSH_DESKTOP_UPDATE_JOURNAL_DIR', undefined)
+    await import('../src/main.ts')
+    await vi.waitFor(() => { expect(state.beforeRead).toHaveBeenCalledOnce() })
+    await vi.waitFor(() => { expect(state.startHost).toHaveBeenCalledOnce() })
+    await vi.waitFor(() => { expect(state.loadWorkspace).toHaveBeenCalledWith('dsh-app://app/') })
+    // No welcome window and no sign-in operations: models are set up in Settings.
+    expect(state.beforeWelcome).not.toHaveBeenCalled()
+    expect(state.operations).toBeUndefined()
+    // Signing out of an account that no longer exists cannot bring a sign-in screen back.
+    state.accountListener?.({ status: 'credential-stored', attempt: null, links: { usageUrl: '', topUpUrl: '' } })
+    state.accountListener?.({ status: 'signed-out', attempt: null, links: { usageUrl: '', topUpUrl: '' } })
+    await new Promise(resolve => setTimeout(resolve, 0))
+    expect(state.beforeWelcome).not.toHaveBeenCalled()
+    expect(state.quit).not.toHaveBeenCalled()
+  },
+)

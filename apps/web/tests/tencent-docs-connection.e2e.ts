@@ -54,7 +54,7 @@ describe('web e2e: Tencent Docs plugin connection', () => {
     onTestFailed(() => saveFailureShot(page, 'web-e2e-tencent-docs-connection'))
     await page.getByRole('navigation', { name: 'Global panels' }).getByRole('button', { name: '\u63d2\u4ef6', exact: true }).click()
     const panel = page.locator('[data-plugin-panel]')
-    await panel.getByRole('button', { name: '\u67e5\u770b Tencent Docs', exact: true }).click({ timeout: 20_000 })
+    await panel.getByRole('button', { name: 'Tencent Docs', exact: true }).click({ timeout: 20_000 })
     const section = panel.locator('[data-connector-account]')
     await expect.poll(() => section.getAttribute('data-connector-account'), { timeout: 20_000 }).toBe('disconnected')
     expect(await panel.locator('[data-plugin-detail]').getByText('Not connected', { exact: true }).count()).toBe(2)

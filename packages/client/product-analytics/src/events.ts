@@ -1,4 +1,4 @@
-/** Desktop analytics fields selected by product event owners. */
+/** Product analytics fields selected by product event owners. */
 import type { SessionId } from '@hackdevcode/dsh-session/types'
 import type { MessageId } from '@hackdevcode/dsh-llm/types'
 

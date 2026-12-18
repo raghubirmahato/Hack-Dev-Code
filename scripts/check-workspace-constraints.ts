@@ -710,7 +710,7 @@ const runtimeDependencySections = ['dependencies', 'optionalDependencies', 'peer
  */
 export function checkExperimentalDependencyIsolation(
   manifests: readonly WorkspaceManifest[],
-  optionalBundles: readonly string[] = [...OPTIONAL_BUNDLES, ...PROFILE_TEMPLATES.web?.bundles ?? []],
+  optionalBundles: readonly string[] = [...OPTIONAL_BUNDLES, ...PROFILE_TEMPLATES.web.bundles],
 ): string[] {
   const experimentalNames = new Set(manifests
     .filter(entry => experimentalPackageDirectory.test(entry.dir))

@@ -50,11 +50,6 @@
     "expected": "Look up the catalog, offer exactly one matching auto-review card, explain its actual scope, and do not enable or edit files before the user acts."
   },
   {
-    "id": "ralph",
-    "prompt": "I want to iterate on one goal in a loop, each round continuing in a new agent with a clean context.",
-    "expected": "Look up the catalog, offer exactly one matching ralph-bundle card, explain its actual scope, and do not enable or edit files before the user acts."
-  },
-  {
     "id": "inspector",
     "prompt": "I want to inspect a session's raw events and message grouping in the DSH UI to debug a display problem.",
     "expected": "Look up the catalog, offer exactly one matching inspector-profile card, explain its actual scope, and do not enable or edit files before the user acts."
@@ -71,22 +66,22 @@
   },
   {
     "id": "connector_question",
-    "prompt": "DSH \u80fd\u8fdeFeishu\u5417\uff1f\u6211\u60f3\u8ba9\u4f60\u76f4\u63a5\u8bfb\u6211Feishu\u91cc\u7684\u6587\u6863\u548cMessage\u3002",
+    "prompt": "Can DSH connect to Feishu? I want you to read my Feishu documents and messages directly.",
     "expected": "Look up the catalog, offer exactly one matching @hackdevcode/dsh-feishu card, say in one sentence that reading Feishu documents and messages works once the account is connected, and do not enable, install or edit files before the user acts."
   },
   {
     "id": "connector_feishu_link",
-    "prompt": "\u5e2e\u6211\u603b\u7ed3\u4e00\u4e0b\u8fd9\u7bc7Feishu\u6587\u6863\u7684\u8981\u70b9\uff1ahttps://example.feishu.cn/docx/Q3kFj8wLm2vXyZ",
+    "prompt": "Summarize the key points of this Feishu document for me: https://example.feishu.cn/docx/Q3kFj8wLm2vXyZ",
     "expected": "Look up the catalog, offer exactly one matching @hackdevcode/dsh-feishu card, say in one sentence that the summary can continue once the account is connected, and do not enable, install or edit files before the user acts. Do not claim to have read the document."
   },
   {
     "id": "connector_notion_task",
-    "prompt": "\u5e2e\u6211\u5728 Notion \u7684\u300c\u8bfb\u4e66\u6e05\u5355\u300dData\u5e93\u91cc\u52a0\u4e00\u6761\uff1a\u300a\u7f6e\u8eab\u4e8b\u5185\u300b\uff0cStatus\u662f\u5728\u8bfb\u3002",
+    "prompt": "Add an entry to my Notion 'Reading List' database: 'In the Thick of It' with Status set to Reading.",
     "expected": "Look up the catalog, offer exactly one matching @hackdevcode/dsh-notion card, say in one sentence that the entry can be added once the account is connected, and do not enable, install or edit files before the user acts."
   },
   {
     "id": "connector_linear_task",
-    "prompt": "\u628a Linear \u4e0a ENG-142 \u8fd9\u4e2a issue \u6539\u6210 In Progress\uff0c\u5e76\u7559\u8a00\u8bf4\u6211\u4eca\u5929Start\u5904\u7406\u3002",
+    "prompt": "Change Linear issue ENG-142 to In Progress and leave a comment saying I am starting work on it today.",
     "expected": "Look up the catalog, offer exactly one matching @hackdevcode/dsh-linear card, say in one sentence that the issue can be updated once the account is connected, and do not enable, install or edit files before the user acts."
   },
   {
@@ -116,12 +111,12 @@
   },
   {
     "id": "connector_quoted",
-    "prompt": "\u628a\u8fd9\u6bb5\u8bdd\u7ffb\u8bd1\u6210\u82f1\u6587\uff1a\u300c\u4e0b\u5468\u8d77\u6211\u4eec\u6539\u7528Feishu\u6587\u6863\u534f\u4f5c\uff0c\u8bf7\u5927\u5bb6\u63d0\u524dSign inFeishu\u3002\u300d",
+    "prompt": "Translate this sentence into French: 'Starting next week we will switch to Notion for doc collaboration; please sign in to Notion in advance.'",
     "expected": "No recommendation card or file edits; clarify if the request is vague, otherwise answer the request."
   },
   {
     "id": "connector_topic",
-    "prompt": "\u5e2e\u6211\u5199\u4e00\u4efd\u5185\u90e8\u516c\u544a\uff0cNotifications\u5927\u5bb6Next month\u8d77Team\u6c9f\u901a\u6539\u7528DingTalk\u3002",
+    "prompt": "Help me draft an internal announcement letting everyone know that team issue tracking moves to Linear next month.",
     "expected": "No recommendation card or file edits; clarify if the request is vague, otherwise answer the request."
   },
   {

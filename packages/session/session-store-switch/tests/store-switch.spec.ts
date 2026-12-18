@@ -75,7 +75,7 @@ describe('switching stores', () => {
     const home = await tempHome()
     const root = sessionsRoot(home)
     const fork: SessionHeader = { ...meta('forked', '/w'), isSeeded: true }
-    const forkEvents = [...oneTurnLog(), endSeed(6)]
+    const forkContinuation = [endSeed(6)]
 
     await withStore('jsonl', root, async (ctx) => {
       const plain = await ctx.sessionPersistence.create(meta('plain', '/w'))
@@ -83,7 +83,7 @@ describe('switching stores', () => {
       await plain.close()
       const seeded = await ctx.sessionPersistence.create(fork, {
         inheritedEventCount: SessionLogOffset(6),
-        parentSource: { sessionId: 'plain' as SessionId, endSeq: SessionLogOffset(6), events: forkEvents },
+        parentSource: { sessionId: 'plain' as SessionId, endSeq: SessionLogOffset(6), continuation: forkContinuation },
       })
       await seeded.close()
     })

@@ -24,7 +24,7 @@
       "path": "../../util/home-paths"
     },
     {
-      "path": "../../host/webserver"
+      "path": "../../host/webserver/tsconfig.host.json"
     },
     {
       "path": "../../interaction/user-approval"

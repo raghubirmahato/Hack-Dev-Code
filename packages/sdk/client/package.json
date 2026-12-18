@@ -1,7 +1,7 @@
 {
   "name": "@hackdevcode/dsh-sdk-client",
   "description": "TypeScript client SDK for driving a Hack Dev Code runtime subprocess over stdio JSON-RPC: the HackDevCode high-level turns API and the lower-level HarnessClient",
-  "version": "0.3.0-rc.2",
+  "version": "0.3.0-rc.4",
   "publishConfig": {
     "access": "public"
   },

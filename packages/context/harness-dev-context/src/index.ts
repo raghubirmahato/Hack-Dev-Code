@@ -18,7 +18,7 @@ import type {} from '@hackdevcode/dsh-web-app'
 import type { SessionEvent } from '@hackdevcode/dsh-session'
 import type {} from '@hackdevcode/dsh-session-projection'
 import type { AssembleContext } from '@hackdevcode/dsh-system-prompt'
-import type {} from '@hackdevcode/dsh-tool-exec-host'
+import type {} from '@hackdevcode/dsh-exec-host-policy'
 import type {} from '@hackdevcode/dsh-working-directory'
 
 /** Stable Cordis plugin name. */
@@ -131,7 +131,7 @@ const ADMITS_NOTHING: LegacyPrompt = { source: null, web: null }
 /**
  * Register the two sections, their runtime-context values, and the
  * projection that keeps a Session's admitted paragraphs. An Agent whose only
- * machine is a selected execution host, because `ctx.toolExecHosts` reports
+ * machine is a selected execution host, because `ctx.execHostPolicy` reports
  * that the model cannot switch hosts, receives neither value: both name this
  * machine.
  * @param ctx - plugin context with every {@link inject} service.
@@ -152,7 +152,7 @@ export async function apply(ctx: Context): Promise<void> {
   // The checkout and the Web GUI are on this machine, which an Agent whose only machine is a selected execution host
   // does not reach.
   const onThisMachine = ({ agent }: AssembleContext): boolean => {
-    if (agent === undefined || ctx.get('toolExecHosts')?.allowHostSwitch !== false) return true
+    if (agent === undefined || ctx.get('execHostPolicy')?.canSwitchHosts(agent.session) !== false) return true
     return ctx.get('workingDirectory')?.host(agent.session) === undefined
   }
   ctx.systemPrompt.section({

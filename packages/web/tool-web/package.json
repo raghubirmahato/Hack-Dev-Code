@@ -1,7 +1,7 @@
 {
   "name": "@hackdevcode/dsh-tool-web",
   "description": "Model-facing web tools (web_search, web_fetch) over the Hack Dev Code web capability seam (ctx.web)",
-  "version": "0.3.0-rc.2",
+  "version": "0.3.0-rc.4",
   "publishConfig": {
     "access": "public"
   },

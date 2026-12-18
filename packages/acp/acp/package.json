@@ -1,7 +1,7 @@
 {
   "name": "@hackdevcode/dsh-acp",
   "description": "Automation-only Agent Client Protocol server for driving Hack Dev Code agents over JSON-RPC stdio",
-  "version": "0.3.0-rc.2",
+  "version": "0.3.0-rc.4",
   "publishConfig": {
     "access": "public"
   },

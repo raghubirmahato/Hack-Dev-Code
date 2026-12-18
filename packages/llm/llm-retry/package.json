@@ -1,7 +1,7 @@
 {
   "name": "@hackdevcode/dsh-llm-retry",
   "description": "Provider-routed LLM request retry policy for the Hack Dev Code",
-  "version": "0.3.0-rc.2",
+  "version": "0.3.0-rc.4",
   "publishConfig": {
     "access": "public"
   },

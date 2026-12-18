@@ -6,7 +6,7 @@ import { Context } from '@hackdevcode/cordis'
 import SystemPrompt from '@hackdevcode/dsh-system-prompt'
 import ToolRegistry, { defineTool, type ToolDefinition } from '@hackdevcode/dsh-tools'
 import { describe, expect, it } from 'vitest'
-import { queryServiceApi } from '../src/api-catalog.ts'
+import { queryEventApi, queryServiceApi } from '../src/api-catalog.ts'
 import DynamicCordisRunnerService from '../src/index.ts'
 import { hostInspectProviders } from '../src/inspect-providers.ts'
 
@@ -29,6 +29,12 @@ async function host(): Promise<Context> {
 }
 
 describe('the first-party Host inspect providers', () => {
+  it('includes the request header reason type when inspecting Session events', () => {
+    expect(queryEventApi('session/event')).toHaveProperty('referencedTypes', expect.arrayContaining([
+      expect.objectContaining({ name: 'RequestHeaderReason' }),
+    ]))
+  })
+
   it('exposes Schedule submission, candidate text, and persistence acknowledgement', () => {
     const result = queryServiceApi('schedule')
     const acknowledgement: unknown = expect.stringContaining(

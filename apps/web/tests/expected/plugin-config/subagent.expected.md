@@ -1,4 +1,3 @@
-- button "Back to plugins": Plugins
 - heading "Subagent" [level=3]
 - paragraph: Set Subagent recursion depth, count, and models.
 - region "Limits":

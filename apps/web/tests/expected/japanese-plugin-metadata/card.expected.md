@@ -1,5 +1,26 @@
-- listitem:
-  - button "View Auto authorization review": Auto authorization review
-  - text: Experimental Adds an Auto review access mode: before each tool call, a model checks it against what you asked for, runs allowed calls at once, and holds denied calls for your approval.
-  - status
-  - switch "Enable Auto authorization review"
+- heading "Auto authorization review" [level=3]
+- text: v{{version}} Experimental
+- paragraph: Adds an Auto review access mode: before each tool call, a model checks it against what you asked for, runs allowed calls at once, and holds denied calls for your approval.
+- status
+- switch "Enable Auto authorization review": Enable
+- img "Auto review chosen in the access mode menu, and an approval request for a call it denied"
+- tablist "Auto authorization review":
+  - tab "Settings" [selected]
+- tabpanel "Settings":
+  - heading "Components" [level=4]
+  - text: 1 total
+  - list:
+    - listitem:
+      - text: Auto authorization review Adds an Auto review access mode: before each tool call, a model checks it against what you asked for, runs allowed calls at once, and holds denied calls for your approval.
+      - code: auto-review
+      - code: "@hackdevcode/dsh-experimental-auto-review"
+      - text: Off
+- complementary:
+  - heading "Version information" [level=4]
+  - term: Current version
+  - definition: {{version}}
+  - term: Code source
+  - definition: Built in
+  - term: Package name
+  - definition:
+    - code: "@hackdevcode/dsh-experimental-auto-review"

@@ -26,7 +26,7 @@ const MODE = webSnapshotMode()
 const ORIGINAL = 'The user wants me to reply with a single word. Let me comply.'
 const GOOGLE_TRANSLATION = '\u7528\u6237\u8ba9\u6211\u53ea\u56de\u590d\u4e00\u4e2a\u8bcd\u3002\u6211\u4f1a\u7167\u505a\u3002'
 const BING_TRANSLATION = '\u7528\u6237\u8981\u6c42\u6211\u56de\u590d\u4e00\u4e2a\u5355\u8bcd\u3002'
-const JAPANESE_TRANSLATION = '\u30e6ー\u30b6ー\u306f\u5358\u8a9e\u4e00\u3064\u3067\u306e\u8fd4\u7b54\u3092\u6c42\u3081\u3066\u3044\u307e\u3059\u3002'
+const JAPANESE_TRANSLATION = '\u30e6\u30fc\u30b6\u30fc\u306f\u5358\u8a9e\u4e00\u3064\u3067\u306e\u8fd4\u7b54\u3092\u6c42\u3081\u3066\u3044\u307e\u3059\u3002'
 const GERMAN_TRANSLATION = 'Der Nutzer möchte eine Antwort mit einem einzigen Wort.'
 
 /** Translation records are the only additions permitted beside the recorded conversation. */
@@ -197,10 +197,11 @@ it.skipIf(MODE === 'record')('persists Bing reasoning translation across reopen 
   await settings.goto(scaffold.authenticatedUrl, { waitUntil: 'load' })
   await settings.getByRole('button', { name: '\u63d2\u4ef6', exact: true }).click()
   const panel = settings.locator('[data-plugin-panel]')
-  await panel.getByRole('button', { name: '\u66f4\u591a', exact: true }).click()
+  await panel.locator('[data-mine-group="experimental"] button[aria-expanded]').click()
   const card = panel.locator(`[data-plugin-package="${BUNDLE_NAME}"]`)
   const toggle = card.getByRole('switch')
-  await toggle.waitFor()
+  await card.waitFor()
+  await card.hover()
   expect(await toggle.getAttribute('aria-checked')).toBe('false')
   await toggle.click()
   await expect.poll(() => toggle.getAttribute('aria-checked'), { timeout: PLUGIN_TOGGLE_SETTLE_MS }).toBe('true')
@@ -213,12 +214,11 @@ it.skipIf(MODE === 'record')('persists Bing reasoning translation across reopen 
   await panel.getByText('\u5c55\u5f00\u7684\u601d\u8003\u5185\u5bb9\u4f1a\u53d1\u9001\u7ed9\u6240\u9009\u7ffb\u8bd1\u670d\u52a1\uff0c\u53ef\u80fd\u5305\u542b\u79c1\u6709\u4ee3\u7801\u6216\u5bf9\u8bdd\u7ec6\u8282\u3002', { exact: true }).waitFor()
   await panel.getByText(`v${bundleVersion}`, { exact: true }).waitFor()
   await panel.getByText(bundleVersion, { exact: true }).waitFor()
-  // The bundle's detail document is shown between its components and its source.
-  await panel.locator('[data-detail-document]').getByRole('img', { name: '\u5c55\u5f00\u7684\u601d\u8003\u884c\u4ece\u82f1\u6587\u7ffb\u8bd1\u6210\u4e2d\u6587\uff0c\u5e76\u663e\u793a“\u67e5\u770b\u539f\u6587”\u6309\u94ae', exact: true }).waitFor()
   await compareOrRefreshGolden(join(EXPECTED, 'preferences.expected.md'),
-    await captureStableAria(settings, '[data-plugin-panel]', scaffold.workspaceCwd, {
+    await captureStableAria(settings, '[data-plugin-detail]', scaffold.workspaceCwd, {
       replacements: [[BUNDLE, '{{bundle}}'], [bundleVersion, '{{version}}']],
     }), MODE)
+  await panel.locator('[data-plugin-preview]').getByRole('img', { name: 'An expanded Think row translated from Chinese into English, with a View original button', exact: true }).waitFor()
   expect(calls).toEqual([])
   await reasoning.locator('[data-disclosure-row]').first().click()
   const body = reasoning.locator('[data-cot-translation="true"]')
@@ -346,7 +346,7 @@ it.skipIf(MODE === 'record')('persists Bing reasoning translation across reopen 
   await expect.poll(() => body.getAttribute('data-translation-state')).toBe('ready')
   expect(calls).toHaveLength(6)
 
-  await panel.getByRole('button', { name: '\u8fd4\u56de \u5b9e\u9a8c\u6027\u63d2\u4ef6', exact: true }).click()
+  await card.hover()
   await toggle.click()
   await expect.poll(() => toggle.getAttribute('aria-checked'), { timeout: PLUGIN_TOGGLE_SETTLE_MS }).toBe('false')
   await body.waitFor({ state: 'detached' })

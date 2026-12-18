@@ -1,7 +1,7 @@
 {
   "name": "@hackdevcode/dsh-speech-to-text-whisper",
   "description": "Local multilingual Whisper ONNX transcription with Silero VAD v5 in a managed sherpa-onnx process",
-  "version": "0.3.0-rc.2",
+  "version": "0.3.0-rc.4",
   "publishConfig": {
     "access": "public"
   },

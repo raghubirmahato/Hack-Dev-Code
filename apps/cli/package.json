@@ -1,7 +1,7 @@
 {
   "name": "@hackdevcode/dsh",
   "description": "dsh CLI: profile launch, plugin management, and configuration inspection",
-  "version": "0.3.0-rc.2",
+  "version": "0.3.0-rc.4",
   "publishConfig": {
     "access": "public"
   },
@@ -54,7 +54,6 @@
     "@hackdevcode/dsh-experimental-inspector-profile": "workspace:*",
     "@hackdevcode/dsh-experimental-liveshare": "workspace:*",
     "@hackdevcode/dsh-experimental-plugin-market-bundle": "workspace:*",
-    "@hackdevcode/dsh-experimental-ralph-bundle": "workspace:*",
     "@hackdevcode/dsh-experimental-session-search": "workspace:*",
     "@hackdevcode/dsh-experimental-session-titles-bundle": "workspace:*",
     "@hackdevcode/dsh-experimental-terminal-bundle": "workspace:*",
@@ -80,6 +79,7 @@
     "@hackdevcode/dsh-persona": "workspace:*",
     "@hackdevcode/dsh-plan-mode": "workspace:*",
     "@hackdevcode/dsh-plugin-manager": "workspace:*",
+    "@hackdevcode/dsh-progress-updates": "workspace:*",
     "@hackdevcode/dsh-pwsh-local": "workspace:*",
     "@hackdevcode/dsh-pwsh-sandbox": "workspace:*",
     "@hackdevcode/dsh-read-aloud-bundle": "workspace:*",
@@ -173,7 +173,6 @@
     "@hackdevcode/dsh-subprocess-local": "workspace:*",
     "@hackdevcode/dsh-system-prompt": "workspace:*",
     "@hackdevcode/dsh-tool-agent-team": "workspace:*",
-    "@hackdevcode/dsh-tool-ralph": "workspace:*",
     "@hackdevcode/dsh-tool-testkit": "workspace:*",
     "@hackdevcode/dsh-tools": "workspace:*",
     "@hackdevcode/dsh-user-approval": "workspace:*",

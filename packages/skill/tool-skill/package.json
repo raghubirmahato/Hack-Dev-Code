@@ -1,7 +1,7 @@
 {
   "name": "@hackdevcode/dsh-tool-skill",
   "description": "Model-facing skill loading tool for the Hack Dev Code",
-  "version": "0.3.0-rc.2",
+  "version": "0.3.0-rc.4",
   "publishConfig": {
     "access": "public"
   },
@@ -54,7 +54,7 @@
     "@hackdevcode/dsh-session-store": "workspace:*",
     "@hackdevcode/dsh-skill": "workspace:*",
     "@hackdevcode/dsh-skill-filesystem": "workspace:*",
-    "@hackdevcode/dsh-tool-exec-host": "workspace:*",
+    "@hackdevcode/dsh-exec-host-policy": "workspace:*",
     "@hackdevcode/dsh-tool-registry-native": "workspace:*",
     "@hackdevcode/dsh-tool-testkit": "workspace:*",
     "@hackdevcode/dsh-tools": "workspace:*",

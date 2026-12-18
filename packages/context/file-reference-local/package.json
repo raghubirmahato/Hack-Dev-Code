@@ -1,7 +1,7 @@
 {
   "name": "@hackdevcode/dsh-file-reference-local",
-  "description": "Local-filesystem ctx.fileReferences provider with bounded fuzzy indexes",
-  "version": "0.3.0-rc.2",
+  "description": "ctx.fileReferences provider with bounded fuzzy indexes over the local filesystem or the selected execution host",
+  "version": "0.3.0-rc.4",
   "publishConfig": {
     "access": "public"
   },
@@ -32,14 +32,16 @@
   ],
   "license": "MIT",
   "dependencies": {
-    "@hackdevcode/schemastery": "workspace:~"
+    "@hackdevcode/schemastery": "workspace:~",
+    "zod": "4.6.6"
   },
   "peerDependencies": {
     "@hackdevcode/dsh-agent": "workspace:*",
     "@hackdevcode/dsh-file-reference": "workspace:*",
     "@hackdevcode/dsh-system-prompt": "workspace:*",
     "@hackdevcode/cordis": "workspace:~",
-    "@hackdevcode/dsh-working-directory": "workspace:*"
+    "@hackdevcode/dsh-working-directory": "workspace:*",
+    "@hackdevcode/dsh-error": "workspace:*"
   },
   "devDependencies": {
     "@hackdevcode/dsh-brand": "workspace:*",
@@ -55,6 +57,8 @@
     "@hackdevcode/dsh-session-projection": "workspace:*",
     "@hackdevcode/dsh-session-store": "workspace:*",
     "@hackdevcode/dsh-session-data-persisted": "workspace:*",
-    "@hackdevcode/dsh-agent-loop-testkit": "workspace:*"
+    "@hackdevcode/dsh-agent-loop-testkit": "workspace:*",
+    "@hackdevcode/dsh-error": "workspace:*",
+    "@hackdevcode/dsh-exec-host": "workspace:*"
   }
 }

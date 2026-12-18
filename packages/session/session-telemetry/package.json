@@ -1,7 +1,7 @@
 {
   "name": "@hackdevcode/dsh-session-telemetry",
   "description": "SessionTelemetryBackend seam for the Hack Dev Code: session-event capture, projection, redaction, and handoff to a reporting backend",
-  "version": "0.3.0-rc.2",
+  "version": "0.3.0-rc.4",
   "publishConfig": {
     "access": "public"
   },

@@ -1,7 +1,7 @@
 {
   "name": "@hackdevcode/dsh-web-app",
   "description": "The dsh browser-surface bundle: the web patch layer over dsh-base plus the runtime glue plugin (frontend dist serving, bash runtime variables, URL line)",
-  "version": "0.3.0-rc.2",
+  "version": "0.3.0-rc.4",
   "publishConfig": {
     "access": "public"
   },
@@ -204,6 +204,7 @@
     "@hackdevcode/dsh-plugin-market": "workspace:*",
     "@hackdevcode/dsh-plugin-recommendations": "workspace:*",
     "@hackdevcode/dsh-power-manager": "workspace:*",
+    "@hackdevcode/dsh-progress-updates": "workspace:*",
     "@hackdevcode/dsh-remote-approvals": "workspace:*",
     "@hackdevcode/dsh-schedule": "workspace:*",
     "@hackdevcode/dsh-session-log-export": "workspace:*",
@@ -231,6 +232,7 @@
     "@hackdevcode/dsh-tool-present": "workspace:*",
     "@hackdevcode/dsh-tool-pwsh": "workspace:*",
     "@hackdevcode/dsh-tool-pwsh-persistent": "workspace:*",
+    "@hackdevcode/dsh-tool-registry-native": "workspace:*",
     "@hackdevcode/dsh-tool-registry-ptc": "workspace:*",
     "@hackdevcode/dsh-tool-schedule": "workspace:*",
     "@hackdevcode/dsh-tool-session-control": "workspace:*",
@@ -244,6 +246,7 @@
     "@hackdevcode/dsh-tool-workspace-dependencies": "workspace:*",
     "@hackdevcode/dsh-web-frontend": "workspace:*",
     "@hackdevcode/dsh-workflow-ptc": "workspace:*",
+    "@hackdevcode/dsh-working-directory-context": "workspace:*",
     "@hackdevcode/dsh-workspace": "workspace:*",
     "@hackdevcode/dsh-workspace-changes": "workspace:*",
     "@hackdevcode/schemastery": "workspace:~",
@@ -277,7 +280,6 @@
     "@hackdevcode/dsh-shell-env": "workspace:*",
     "@hackdevcode/dsh-skill": "workspace:*",
     "@hackdevcode/dsh-system-prompt": "workspace:*",
-    "@hackdevcode/dsh-tool-registry-native": "workspace:*",
     "@hackdevcode/dsh-tool-testkit": "workspace:*",
     "@hackdevcode/dsh-tools": "workspace:*",
     "@hackdevcode/dsh-typert-registry": "workspace:*",

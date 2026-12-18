@@ -1,7 +1,7 @@
 {
   "name": "@hackdevcode/dsh-session-turn-outline",
   "description": "Whole-log turn outline projection (turnOutline) for the Hack Dev Code",
-  "version": "0.3.0-rc.2",
+  "version": "0.3.0-rc.4",
   "publishConfig": {
     "access": "public"
   },

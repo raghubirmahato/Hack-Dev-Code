@@ -1,17 +1,12 @@
-- button "Back to plugins": Plugins
-- heading "Web search" [level=3]
-- paragraph: Set up the DeepSeek search provider.
-- text: Use the new Web Search API
-- switch "Use the new Web Search API" [checked]
 - heading "Web search and fetch" [level=3]
 - paragraph: Choose the providers web search and web fetch use.
 - region "Web search provider":
   - heading "Web search provider" [level=4]
   - button "Web search provider DeepSeek Search API": DeepSeek Search API
-  - paragraph: 会产生费用，由「Billing」选定的账号或 API Key 支付。
+  - paragraph: Incurs charges, paid by the account or API key chosen under Billing.
   - paragraph:
     - link "Search & Fetch guide":
-      - /url: https://api-docs.deepseek.com/zh-cn/guides/search
+      - /url: https://api-docs.deepseek.com/guides/search
   - text: Results per search
   - textbox "Results per search":
     - /placeholder: ""
@@ -23,20 +18,8 @@
 - region "Web fetch provider":
   - heading "Web fetch provider" [level=4]
   - button "Web fetch provider DeepSeek Fetch API": DeepSeek Fetch API
-  - paragraph: 无法访问内网和本机。会产生费用，由「Billing」选定的账号或 API Key 支付。
+  - paragraph: Can't reach intranet or local addresses. Incurs charges, paid by the account or API key chosen under Billing.
   - text: Billing
   - button "Billing Automatic": Automatic
   - paragraph: Follows the conversation's DeepSeek account or API key; with other models, uses the API key first, then the signed-in account.
-  - text: Off by default: search runs through DeepSeek Messages. For the new Web Search API's features and pricing, see the 
-  - link "Search & Fetch guide":
-    - /url: https://api-docs.deepseek.com/guides/search
-- text: API Key No key is configured; only conversations using a DeepSeek Account model can search, through the default endpoint.
-- paragraph: Stored outside the settings file. Leave blank to keep the current key.
-- text: Search / Fetch API base URL Overridden
-- button "Reset to default"
-- textbox "Search / Fetch API base URL":
-- paragraph: Include the API prefix, such as https://api.deepseek.com/v1/tools. The provider appends /search or /fetch. Leave blank to restore the default.
-- text: Results per search
-- textbox "Results per search":
-- paragraph: Results returned per query: an integer from 1 to 50, default 10. This controls result count, not search calls. web_search keeps no more sources than its own result limit.
 - button "Save" [disabled]

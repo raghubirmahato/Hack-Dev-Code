@@ -24,6 +24,9 @@
       "path": "../../core/agent-loop"
     },
     {
+      "path": "../../core/scope"
+    },
+    {
       "path": "../../llm/llm"
     },
     {

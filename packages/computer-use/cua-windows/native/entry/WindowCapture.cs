@@ -8,7 +8,6 @@ using global::Windows.Graphics.DirectX;
 using global::Windows.Graphics.DirectX.Direct3D11;
 using global::Windows.Graphics.Imaging;
 using global::Windows.Storage.Streams;
-using System.Runtime.InteropServices.WindowsRuntime;
 
 namespace DeepSeek.Cua.Windows;
 
@@ -35,9 +34,7 @@ internal sealed class WindowCapture
             window.Handle, geometry.Pixels, context);
         using (bitmap)
         {
-            if (bitmap.PixelWidth != geometry.Pixels.Width || bitmap.PixelHeight != geometry.Pixels.Height)
-                throw new NativeFailure("WINDOW_CHANGED", "The captured size does not match the window bounds; capture the window again");
-
+            // Capture pixels can differ from the visible window bounds; the Host maps screenshot pixels to those bounds.
             using var stream = new InMemoryRandomAccessStream();
             var encoder = await BitmapEncoder.CreateAsync(BitmapEncoder.PngEncoderId, stream);
             context.Check();

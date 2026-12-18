@@ -28,10 +28,6 @@ const appendTrajectoryPartialLayout = (
   lastIndex: number,
 ) => appendTrajectoryPartialLayoutWithLocale(turns, partial, lastIndex, t)
 
-interface LegacyConversationSlice {
-  readonly nodes: readonly ConversationNode[]
-}
-
 const EMPTY_LOCATION_DATA_SOURCE = { getSnapshot: () => undefined, subscribe: () => () => {} }
 const EMPTY_LOCATION_DATA = { get: () => undefined, source: () => EMPTY_LOCATION_DATA_SOURCE }
 
@@ -133,7 +129,7 @@ describe('deriveTrajectoryLayout', () => {
         call: { name: 'bash', argsRaw: '{"command":"ls"}' }, callTime: 6_200,
         content: [{ type: 'text', text: 'a.txt' }], isError: false,
       },
-    ] as LegacyConversationSlice['nodes']
+    ] as readonly ConversationNode[]
     const turns = deriveTrajectoryLayout({ nodes, partial: null, runningCalls: [] })
     expect(turns).toHaveLength(1)
     expect(turns[0]?.turn).toBe(1)
@@ -257,7 +253,7 @@ describe('deriveTrajectoryLayout', () => {
         ],
         usage: { inputTokens: 1, outputTokens: 2, reasoningTokens: 3 },
       },
-    ] as unknown as LegacyConversationSlice['nodes']
+    ] as unknown as readonly ConversationNode[]
     const turns = deriveTrajectoryLayout({ nodes, partial: null, runningCalls: [] })
     const cells = turns[0]?.groups.flatMap(g => g.cells) ?? []
     expect(cells.find(c => c.kind === 'message')?.timeSeconds).toBeNull()
@@ -285,7 +281,7 @@ describe('deriveTrajectoryLayout', () => {
         call: { name: 'bash', argsRaw: '{}' }, callTime: 2_600,
         content: [], isError: false,
       },
-    ] as LegacyConversationSlice['nodes']
+    ] as readonly ConversationNode[]
     const turns = deriveTrajectoryLayout({ nodes, partial: null, runningCalls: [] })
     expect(turns[0]?.groups[0]?.description).toBe('3,000 ms bash×2')
   })
@@ -302,7 +298,7 @@ describe('deriveTrajectoryLayout', () => {
         kind: 'assistant', seq: 4, time: 4_000, turn: 2, step: 0,
         blocks: [{ kind: 'text', text: 'ok2' }],
       },
-    ] as unknown as LegacyConversationSlice['nodes']
+    ] as unknown as readonly ConversationNode[]
     const turns = deriveTrajectoryLayout({ nodes, partial: null, runningCalls: [] })
     expect(turns.map(t => t.turn)).toEqual([1, 2])
     expect(turns[0]?.groups.flatMap(g => g.cells.map(c => c.previewMarkdown))).toEqual([
@@ -330,7 +326,7 @@ describe('deriveTrajectoryLayout', () => {
         kind: 'assistant', seq: 4, time: 4_000, turn: 1, step: 2,
         blocks: [{ kind: 'text', text: 'second step' }],
       },
-    ] as unknown as LegacyConversationSlice['nodes']
+    ] as unknown as readonly ConversationNode[]
     const data = EMPTY_LOCATION_DATA
     const step = { turn: 1, step: 2, start: undefined, end: undefined, status: 'open' as const, data }
     const turn = {
@@ -366,7 +362,7 @@ describe('deriveTrajectoryLayout', () => {
     const nodes = [{
       kind: 'steering', messageId: 'steer-1', seq: 3, time: 3_000,
       content: [{ type: 'text', text: 'change direction' }], source: null,
-    }] as unknown as LegacyConversationSlice['nodes']
+    }] as unknown as readonly ConversationNode[]
     const data = EMPTY_LOCATION_DATA
     const step = { turn: 1, step: 2, start: undefined, end: undefined, status: 'open' as const, data }
     const turn = {
@@ -409,7 +405,7 @@ describe('deriveTrajectoryLayout', () => {
         kind: 'assistant', seq: 4, time: 4_000, turn: 2, step: 3,
         blocks: [{ kind: 'text', text: 'continued' }],
       },
-    ] as unknown as LegacyConversationSlice['nodes']
+    ] as unknown as readonly ConversationNode[]
 
     const turns = deriveTrajectoryLayout({ nodes, partial: null, runningCalls: [] })
 
@@ -437,7 +433,7 @@ describe('deriveTrajectoryLayout', () => {
         kind: 'assistant', seq: 6, time: 6_000, turn: 2, step: 1,
         blocks: [{ kind: 'text', text: 'after compaction' }],
       },
-    ] as unknown as LegacyConversationSlice['nodes']
+    ] as unknown as readonly ConversationNode[]
     const compaction: RequestView = {
       purpose: 'compaction',
       startSeq: 3,
@@ -559,7 +555,7 @@ describe('deriveTrajectoryLayout', () => {
         blocks: [{ kind: 'reasoning', text: '…' }],
         usage: { inputTokens: 11, outputTokens: 22, reasoningTokens: 3 },
       },
-    ] as unknown as LegacyConversationSlice['nodes']
+    ] as unknown as readonly ConversationNode[]
     const turns = deriveTrajectoryLayout({ nodes, partial: null, runningCalls: [] })
     const message = turns[0]?.groups.flatMap(g => g.cells).find(c => c.kind === 'message')
     expect(message).toMatchObject({
@@ -572,7 +568,7 @@ describe('deriveTrajectoryLayout', () => {
     const nodes = [{
       kind: 'assistant', seq: 1, time: 5_000, turn: 1, step: 0,
       blocks: [{ kind: 'reasoning', text: thinking }],
-    }] as unknown as LegacyConversationSlice['nodes']
+    }] as unknown as readonly ConversationNode[]
 
     const turns = deriveTrajectoryLayout({
       nodes, partial: null, runningCalls: [],
@@ -611,7 +607,7 @@ describe('deriveTrajectoryLayout', () => {
         kind: 'assistant', seq: 6, time: 10_000, turn: 1, step: 0,
         blocks: [{ kind: 'text', text: 'done' }],
       },
-    ] as LegacyConversationSlice['nodes']
+    ] as readonly ConversationNode[]
     const turns = deriveTrajectoryLayout({ nodes, partial: null, runningCalls: [] })
     const cells = turns[0]?.groups.flatMap(g => g.cells) ?? []
     const message = cells.find(c => c.kind === 'message' && c.previewMarkdown === 'done')
@@ -629,7 +625,7 @@ describe('deriveTrajectoryLayout', () => {
         blocks: [{ kind: 'text', text: 'done' }],
         timing: { stepStartTime: 3_000, firstTokenTime: 3_500, completedTime: 4_000 },
       },
-    ] as unknown as LegacyConversationSlice['nodes']
+    ] as unknown as readonly ConversationNode[]
     const turns = deriveTrajectoryLayout({
       nodes, partial: null, runningCalls: [],
     })
@@ -654,7 +650,7 @@ describe('run_code sub-dispatch cells', () => {
       content: [{ type: 'text', text: 'done' }], isError: false,
       subCalls: [],
     },
-  ] as LegacyConversationSlice['nodes']
+  ] as readonly ConversationNode[]
 
   const settledSub = (n: number, name: string, start: number, end: number) => ({
     kind: 'tool-result' as const, seq: 100 + n, time: end,
@@ -666,7 +662,7 @@ describe('run_code sub-dispatch cells', () => {
   })
 
   const withSubCalls = (subCalls: readonly ReturnType<typeof settledSub>[] | readonly object[]) =>
-    runCodeNodes.map(node => node.kind === 'tool-result' ? { ...node, subCalls } : node) as LegacyConversationSlice['nodes']
+    runCodeNodes.map(node => node.kind === 'tool-result' ? { ...node, subCalls } : node) as readonly ConversationNode[]
 
   it('nests settled sub-cells after their parent Tool cell with real durations', () => {
     const subCalls = [
@@ -759,7 +755,7 @@ describe('durable image attachments', () => {
         kind: 'user', seq: 1, time: 1_000, source: null,
         content: [{ type: 'image', attachment }, { type: 'image', attachment }],
       },
-    ] as unknown as LegacyConversationSlice['nodes']
+    ] as unknown as readonly ConversationNode[]
     const turns = deriveTrajectoryLayout({ nodes, partial: null, runningCalls: [] })
     const user = turns[0]?.groups[0]?.cells[0]
     expect(user?.text).toBe('Images ×2')
@@ -776,7 +772,7 @@ describe('durable image attachments', () => {
         kind: 'user', seq: 1, time: 1_000, source: null,
         content: [{ type: 'text', text: '' }, { type: 'image', attachment }],
       },
-    ] as unknown as LegacyConversationSlice['nodes']
+    ] as unknown as readonly ConversationNode[]
     const turns = deriveTrajectoryLayout({ nodes, partial: null, runningCalls: [] })
     const user = turns[0]?.groups[0]?.cells[0]
     expect(user?.text).toBe('Images ×1')
@@ -789,7 +785,7 @@ describe('durable image attachments', () => {
         kind: 'user', seq: 1, time: 1_000, source: null,
         content: [{ type: 'text', text: 'look at this' }, { type: 'image', attachment }],
       },
-    ] as unknown as LegacyConversationSlice['nodes']
+    ] as unknown as readonly ConversationNode[]
     const turns = deriveTrajectoryLayout({ nodes, partial: null, runningCalls: [] })
     const user = turns[0]?.groups[0]?.cells[0]
     expect(user?.text).toBe('Images ×1')
@@ -803,7 +799,7 @@ describe('durable image attachments', () => {
         kind: 'assistant', seq: 1, time: 1_000, turn: 1, step: 0,
         blocks: [{ kind: 'image', attachment }],
       },
-    ] as unknown as LegacyConversationSlice['nodes']
+    ] as unknown as readonly ConversationNode[]
     const turns = deriveTrajectoryLayout({ nodes, partial: null, runningCalls: [] })
     const message = turns[0]?.groups.flatMap(g => g.cells).find(c => c.kind === 'message')
     expect(message?.text).toBe('Images ×1')
@@ -822,7 +818,7 @@ describe('durable image attachments', () => {
         call: { name: 'read_image', argsRaw: '{}' }, callTime: 1_200,
         content: [{ type: 'image', attachment }], isError: false,
       },
-    ] as LegacyConversationSlice['nodes']
+    ] as readonly ConversationNode[]
     const turns = deriveTrajectoryLayout({ nodes, partial: null, runningCalls: [] })
     const tool = turns[0]?.groups.flatMap(g => g.cells).find(c => c.kind === 'tool')
     expect(tool?.result).toBe('Images ×1')
@@ -836,7 +832,7 @@ describe('durable image attachments', () => {
         kind: 'user', seq: 1, time: 1_000, source: null,
         content: [{ type: 'image', url: 'https://example.com/a.png' }],
       },
-    ] as unknown as LegacyConversationSlice['nodes']
+    ] as unknown as readonly ConversationNode[]
     const turns = deriveTrajectoryLayout({ nodes, partial: null, runningCalls: [] })
     const block = turns[0]?.groups[0]?.cells[0]?.sourceBlocks?.[0]
     expect(block?.attachment).toBeUndefined()
@@ -861,7 +857,7 @@ describe('durable file attachments', () => {
         kind: 'user', seq: 2, time: 2_000, source: null,
         content: [{ type: 'text', text: 'review these' }, { type: 'file', attachment }],
       },
-    ] as unknown as LegacyConversationSlice['nodes']
+    ] as unknown as readonly ConversationNode[]
     const turns = deriveTrajectoryLayout({ nodes, partial: null, runningCalls: [] })
     const users = turns.flatMap(turn => turn.groups).flatMap(group => group.cells)
       .filter(cell => cell.kind === 'user')
@@ -886,7 +882,7 @@ describe('durable file attachments', () => {
         { type: 'file', attachment },
         { type: 'image', attachment: image },
       ],
-    }] as unknown as LegacyConversationSlice['nodes']
+    }] as unknown as readonly ConversationNode[]
     const turns = deriveTrajectoryLayout({ nodes, partial: null, runningCalls: [] })
     const cell = turns[0]?.groups[0]?.cells[0]
     expect(cell?.text).toBe('Images ×2 · Files ×1')

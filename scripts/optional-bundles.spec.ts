@@ -32,7 +32,6 @@ function bundle(name: string): { dir: string; patches: ReturnType<typeof loadOve
 }
 
 const lightweight = [
-  '@hackdevcode/dsh-experimental-ralph-bundle',
   '@hackdevcode/dsh-experimental-badge-skill-bundle',
   '@hackdevcode/dsh-experimental-session-titles-bundle',
 ]
@@ -51,41 +50,40 @@ function profileLayers(surface: 'web' | 'desktop'): ReturnType<typeof loadOverla
   const directory = mkdtempSync(join(tmpdir(), 'dsh-bundle-compatibility-'))
   onTestFinished(() => { rmSync(directory, { recursive: true, force: true }) })
   if (surface === 'desktop') createPluginProfile(directory)
-  else initProfile(directory, PROFILE_TEMPLATES.web!.bundles)
+  else initProfile(directory, PROFILE_TEMPLATES.web.bundles)
   const names = readProfileManifest('test', directory).dsh?.profile?.bundles
   if (names === undefined) throw new Error(`${surface} profile has no bundle list`)
   return names.map(name => bundle(name).patches)
 }
 
 describe.each(['web', 'desktop'] as const)('%s optional bundle overrides', (surface) => {
-  const selectedNames = ['@hackdevcode/dsh-experimental-badge-skill-bundle', '@hackdevcode/dsh-experimental-ralph-bundle']
+  const selectedNames = ['@hackdevcode/dsh-experimental-badge-skill-bundle', '@hackdevcode/dsh-experimental-session-titles-bundle']
 
   it('keeps established selectors for later configuration and disabled overrides', () => {
     const shipped = profileLayers(surface)
-    const config = { subagentProvider: 'spawn', maxRounds: 3 }
+    const config = { targetWords: 8 }
     const warnings: string[] = []
     const entries = composeEntries([...shipped, ...selectedNames.map(name => bundle(name).patches), [
       { id: 'skill-badge', disabled: true },
-      { id: 'tool-ralph', config, disabled: true },
+      { id: 'optional-session-title-all-prompts', config, disabled: true },
     ]], warning => warnings.push(warning))
     expect(warnings).toEqual([])
     expect(entries.find(row => row.id === 'skill-badge')).toMatchObject({ name: '@hackdevcode/dsh-skill-badge', disabled: true })
-    expect(flattenRows(entries).find(row => row.id === 'tool-ralph'))
-      .toMatchObject({ name: '@hackdevcode/dsh-tool-ralph', config, disabled: true })
-    expect(entries.find(row => row.id === 'optional-ralph')?.isolate).toEqual({ workflowEngine: true })
+    expect(flattenRows(entries).find(row => row.id === 'optional-session-title-all-prompts'))
+      .toMatchObject({ name: '@hackdevcode/dsh-session-title-all-prompts-llm', config, disabled: true })
   })
 
   it('does not select absent bundles through enable-only row overrides', () => {
     const warnings: string[] = []
     const entries = composeEntries([...profileLayers(surface), [
       { id: 'skill-badge', disabled: false },
-      { id: 'tool-ralph', disabled: false },
+      { id: 'optional-session-title-all-prompts', disabled: false },
     ]], warning => warnings.push(warning))
     expect(warnings).toHaveLength(2)
     expect(warnings.some(warning => warning.includes('skill-badge'))).toBe(true)
-    expect(warnings.some(warning => warning.includes('tool-ralph'))).toBe(true)
+    expect(warnings.some(warning => warning.includes('optional-session-title-all-prompts'))).toBe(true)
     expect(entries.some(row => row.id === 'skill-badge')).toBe(false)
-    expect(flattenRows(entries).some(row => row.id === 'tool-ralph')).toBe(false)
+    expect(flattenRows(entries).some(row => row.id === 'optional-session-title-all-prompts')).toBe(false)
   })
 })
 
@@ -239,9 +237,8 @@ describe('optional bundles', () => {
     const names = flattenRows(composed).map(row => row.name)
     for (const name of [
       '@hackdevcode/dsh-tool-session-query',
-      '@hackdevcode/dsh-tool-ralph', '@hackdevcode/dsh-tool-terminal',
+      '@hackdevcode/dsh-tool-terminal',
     ]) expect(names).toContain(name)
-    expect(composed.find(row => row.id === 'optional-ralph')?.isolate).toEqual({ workflowEngine: true })
     expect(composed.find(row => row.id === 'optional-persistent-terminals')?.isolate).toEqual({ terminals: true })
     const search = composed.find(row => row.id === 'optional-session-search')
     expect(search?.isolate).toEqual({ sessionQuery: true })

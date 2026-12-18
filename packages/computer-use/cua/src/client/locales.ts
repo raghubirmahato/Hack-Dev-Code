@@ -57,6 +57,19 @@ export const en = {
   'apps.active': 'Active',
   'apps.idle': 'Idle',
   'apps.finished': 'Finished',
+  'firstUse.title': 'New feature: computer use',
+  'firstUse.lead': 'Hack Dev Code can now operate desktop apps for you.',
+  'firstUse.macosPermissions': 'Computer use needs the Accessibility and Screen Recording permissions. Open Plugin settings and grant them before you start.',
+  'firstUse.approvalLabel': 'Per-app approval',
+  'firstUse.approvalBody': "You'll be asked to approve any app before the agent accesses it.",
+  'firstUse.backgroundLabel': 'Background first',
+  'firstUse.backgroundBody': "Actions run in the background whenever possible and won't take over your mouse or keyboard unless you allow it.",
+  'firstUse.stopLabel': 'Stop anytime',
+  'firstUse.stopBody': 'Pressing Stop in the conversation stops all operations.',
+  'firstUse.settingsHint': 'In Plugins → Computer use, you can turn this feature on or off and configure app permissions and preferences.',
+  'firstUse.openSettings': 'Plugin settings',
+  'firstUse.acknowledge': 'Got it',
+  'firstUse.acknowledgeCountdown': 'Got it ({seconds}s)',
 }
 /** Keys shared by all supported locale dictionaries. */
 export type CuaPermissionLocaleKey = keyof typeof en

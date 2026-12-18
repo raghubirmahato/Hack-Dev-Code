@@ -48,7 +48,7 @@
       "path": "../../interaction/user-approval"
     },
     {
-      "path": "../../host/webserver"
+      "path": "../../host/webserver/tsconfig.host.json"
     },
     {
       "path": "../../skill/skill"

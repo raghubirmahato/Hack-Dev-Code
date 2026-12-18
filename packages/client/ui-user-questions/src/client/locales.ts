@@ -12,6 +12,7 @@ export const en = {
   'status.sent': 'Reply sent; the panel could not close.',
   'wait.takeTime': 'Take time',
   'wait.countdown': 'Continuing in {seconds}s',
+  'wait.rejectCountdown': 'Rejecting in {seconds}s',
   'wait.paused': 'Paused · {seconds}s remaining',
   'wait.held': 'Waiting until you answer',
   'wait.continued': 'Work continued — you can still answer',

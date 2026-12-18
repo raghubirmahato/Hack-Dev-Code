@@ -3,6 +3,13 @@
 export const en = {
   cliCommandMenu: 'Manage hackdev Command…',
   cliCommandTitle: 'Manage hackdev Command',
+  cliCommandAppImage: 'AppImage: {path}\n\nIf you move or rename the AppImage, launch it once from its new location.',
+  cliCommandImageConflict: 'Cannot install the hackdev command',
+  cliCommandMoveImage: 'The AppImage is at ~/.local/bin/hackdev. Move or rename it, then reopen the app.',
+  cliCommandRegistration: 'The app launcher is unavailable.',
+  cliCommandRestoreEntry: 'Restart the app and try again.',
+  cliCommandEntryOccupied: 'The launcher path is occupied. Check {path}.',
+  cliCommandPathHint: 'If hackdev is not found, add ~/.local/bin to PATH.',
   cliCommandLocation: 'Desktop command: {path}',
   cliCommandSelected: 'Current hackdev command: {path}',
   cliCommandTarget: 'Current launcher target: {path}',
@@ -15,7 +22,7 @@ export const en = {
   cliCommandRepair: 'Repair',
   cliCommandRemove: 'Remove',
   cliCommandClose: 'Close',
-  cliCommandSwitch: 'Continue with the Desktop command?',
+  cliCommandSwitch: 'Switch to the dsh command included with this app?',
   cliCommandPreserve: 'An existing command will be preserved. Other installations and shell startup files will not be changed.',
   cliCommandContinue: 'Continue',
   cliCommandInstallApp: 'Install Desktop in your Applications folder before managing the hackdev command.',
@@ -30,6 +37,9 @@ export const en = {
   cliCommandFailed: 'The command could not be updated. Check that the application is installed and the destination is writable, then retry.',
   application: 'Application',
   fileMenu: 'File',
+  minimizeWindow: 'Minimize',
+  toggleMaximize: 'Maximize or restore',
+  closeWindow: 'Close',
   closePage: 'Close Page or Window',
   aboutMenu: 'About Hack Dev Code',
   settingsMenu: 'Settings…',
@@ -198,6 +208,7 @@ export const en = {
 export type DesktopMessages = { readonly [Key in keyof typeof en]: string }
 
 /** English copy exposed to the Desktop-owned renderer. */
+
 export interface DesktopLocale {
   readonly id: 'en'
   readonly messages: DesktopMessages

@@ -15,4 +15,5 @@ export const en = {
   'navigation.label': 'Navigation',
   'panels.more': 'More',
   'brand.name': 'Hack Dev Code',
+  'version.copied': 'Version copied',
 } satisfies Record<string, string>

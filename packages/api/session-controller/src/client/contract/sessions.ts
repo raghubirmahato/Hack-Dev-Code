@@ -166,8 +166,6 @@ export interface ISessions {
     onCreated?: (childId: SessionId) => void
     /** False refuses source migration; omission preserves the Host default. */
     allowMigration?: boolean
-    /** `side` records the child as a side conversation; omission creates an ordinary Session. */
-    origin?: 'side'
   }): Promise<SessionId>
   /**
    * Undo the person's newest prompt: a new Session holds the conversation up to just before it, the workspace's files

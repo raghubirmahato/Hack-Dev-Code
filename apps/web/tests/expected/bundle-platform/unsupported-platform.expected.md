@@ -1,1 +1,1 @@
-- status: This plugin does not support the operating system running DSH.
+- status: "Reason: This plugin only supports freebsd."

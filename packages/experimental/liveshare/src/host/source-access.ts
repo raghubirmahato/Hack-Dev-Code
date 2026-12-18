@@ -13,7 +13,7 @@
 import type { Context } from '@hackdevcode/cordis'
 import type { SessionId, Session } from '@hackdevcode/dsh-session'
 import { scopeOf } from '@hackdevcode/dsh-scope'
-import type { SandboxExecutionPolicy } from '@hackdevcode/dsh-sandbox'
+import type { SandboxPolicyService } from '@hackdevcode/dsh-sandbox-policy'
 import type { ShareRpcActor } from '@hackdevcode/dsh-experimental-liveshare-protocol'
 import { identityKeyOf } from '@hackdevcode/dsh-experimental-liveshare-protocol'
 import {
@@ -385,9 +385,7 @@ export function createSourceAccess(deps: SourceAccessDeps): SourceAccess {
     const liveContext = (ready?.context ?? live?.ctx) as Context | undefined
     const fs = deps.ctx.get('fs') as ForkEnforcementFs | undefined
     const tools = deps.ctx.get('tools') as ForkToolRegistry | undefined
-    const sandboxPolicy = deps.ctx.get('sandboxPolicy') as
-      | { resolve: (request: { session: Session }) => SandboxExecutionPolicy }
-      | undefined
+    const sandboxPolicy = deps.ctx.get('sandboxPolicy') as Pick<SandboxPolicyService, 'resolve'> | undefined
     const resolved = session === undefined ? undefined : sandboxPolicy?.resolve({ session })
     const root = resolved?.workspaceRoot
     const cwd = session?.header.cwd

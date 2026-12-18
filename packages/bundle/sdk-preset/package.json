@@ -1,7 +1,7 @@
 {
   "name": "@hackdevcode/dsh-sdk-preset",
   "description": "The dsh SDK preset profile bundle: the Web agent presets over the SDK application",
-  "version": "0.3.0-rc.2",
+  "version": "0.3.0-rc.4",
   "publishConfig": {
     "access": "public"
   },
@@ -61,6 +61,7 @@
     "@hackdevcode/dsh-plan-mode": "workspace:*",
     "@hackdevcode/dsh-plugin-manager": "workspace:*",
     "@hackdevcode/dsh-plugin-market": "workspace:*",
+    "@hackdevcode/dsh-progress-updates": "workspace:*",
     "@hackdevcode/dsh-skill-filesystem": "workspace:*",
     "@hackdevcode/dsh-terminal": "workspace:*",
     "@hackdevcode/dsh-terminal-bash": "workspace:*",
@@ -77,6 +78,7 @@
     "@hackdevcode/dsh-tool-present": "workspace:*",
     "@hackdevcode/dsh-tool-pwsh": "workspace:*",
     "@hackdevcode/dsh-tool-pwsh-persistent": "workspace:*",
+    "@hackdevcode/dsh-tool-registry-native": "workspace:*",
     "@hackdevcode/dsh-tool-registry-ptc": "workspace:*",
     "@hackdevcode/dsh-tool-schedule": "workspace:*",
     "@hackdevcode/dsh-tool-skill": "workspace:*",
@@ -84,8 +86,7 @@
     "@hackdevcode/dsh-tool-subagent-control": "workspace:*",
     "@hackdevcode/dsh-tool-todo": "workspace:*",
     "@hackdevcode/dsh-tool-web": "workspace:*",
-    "@hackdevcode/dsh-tool-workflow": "workspace:*",
-    "@hackdevcode/dsh-workflow-ptc": "workspace:*"
+    "@hackdevcode/dsh-working-directory-context": "workspace:*"
   },
   "peerDependencies": {
     "@hackdevcode/cordis": "workspace:~"

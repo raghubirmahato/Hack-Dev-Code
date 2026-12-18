@@ -1,26 +1,30 @@
-- button "Back to plugins": Plugins
-- button "Fixture action"
-- button "Uninstall @fixture/live-client": Uninstall
-- status
-- switch "Enable @fixture/live-client" [checked]
 - heading "@fixture/live-client" [level=3]
 - text: v0.0.1 Fixture badge
-- paragraph:
-  - code: "@fixture/live-client"
-- heading "Components" [level=4]
-- text: 1 total · 1 running
-- list:
-  - listitem:
-    - button "Configure @fixture/live-client": "@fixture/live-client"
-    - code: fixture-live-client
-    - text: Running
-    - switch "Enable component @fixture/live-client" [checked]
-- heading "Source" [level=4]
-- term: Code source
-- definition:
-  - code: file:{{fixtures}}/fixture-live-client
-- term: Current version
-- definition: 0.0.1
+- status
+- switch "Enable @fixture/live-client" [checked]: Disable
+- button "Uninstall @fixture/live-client": Uninstall
+- button "Fixture action"
+- tablist "@fixture/live-client":
+  - tab "Settings" [selected]
+- tabpanel "Settings":
+  - heading "Components" [level=4]
+  - text: 1 total
+  - list:
+    - listitem:
+      - button "Configure @fixture/live-client": "@fixture/live-client"
+      - code: fixture-live-client
+      - text: Running
+      - switch "Enable component @fixture/live-client" [checked]
+- complementary:
+  - heading "Version information" [level=4]
+  - term: Current version
+  - definition: 0.0.1
+  - term: Code source
+  - definition:
+    - code: file:{{fixtures}}/fixture-live-client
+  - term: Package name
+  - definition:
+    - code: "@fixture/live-client"
 - region "Fixture section":
   - heading "Fixture section" [level=4]
   - paragraph: Section content from the fixture

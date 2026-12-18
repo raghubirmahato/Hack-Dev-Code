@@ -4,34 +4,44 @@ import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 
 import { RemoteError, responsiveHooks, SlotTestRuntime } from '@hackdevcode/dsh-client-test-runtime'
 import type { SessionId } from '@hackdevcode/dsh-session/types'
 import type { ModelSelection } from '@hackdevcode/dsh-api-remotes/client'
+import type { TeamProjection } from '@hackdevcode/dsh-agent-team/client'
 import { createSnapshotStore } from '@hackdevcode/dsh-client-store'
 import type { ComponentProps } from 'react'
 import type { OwnerOf } from '@hackdevcode/dsh-client-ui-slots/client'
 import type { ModelDirectoryState } from '../src/client/directory.ts'
-import { ModelSelect } from '../src/client/ModelSelect.tsx'
+import { ModelSelect as ModelSelectSlot } from '../src/client/ModelSelect.tsx'
 import { en } from '../src/client/locales.ts'
 import { en as commonEn } from '@hackdevcode/dsh-client-locale/src/locales/en.ts'
 import { brandString } from '@hackdevcode/dsh-brand'
 import { createDocumentPortal } from '@hackdevcode/dsh-client-ui-renderer/src/client/document-portal.tsx'
-// English is the only product language; every other locale resolves to it.
-const zh = en
-const commonZh = commonEn
 
 /** The renderer's portal into this test document, as a mounted Slot receives it. */
 const Portal = createDocumentPortal(document)
 
+function ModelSelect({ team, ...props }: Omit<ComponentProps<typeof ModelSelectSlot>, 'useProjection'> & { team?: boolean }) {
+  const projection: TeamProjection | undefined = team === undefined ? undefined : { enabled: team, tasks: [] }
+  const useProjection = (_key: 'agentTeam', select?: (value: TeamProjection | undefined) => unknown) =>
+    select === undefined ? projection : select(projection)
+  return <ModelSelectSlot {...props} useProjection={useProjection} />
+}
+
 // The seat's key domain is model ∪ common; the stub mirrors the real lookup
 // chain: package dictionary, then common vocabulary, then the key.
 const t: ComponentProps<typeof ModelSelect>['t'] = (key, params) => {
-  const template = (zh as Record<string, string>)[key]
-    ?? (commonZh as Record<string, string>)[key]
+  const template = (en as Record<string, string>)[key]
+    ?? (commonEn as Record<string, string>)[key]
     ?? key
   return params === undefined
     ? template
     : template.replace(/\{(\w+)\}/g, (match, name: string) => name in params ? String(params[name]) : match)
 }
 
-const renderLabel: ComponentProps<typeof ModelSelect>['renderSlot'] = (_name, _owner, options) => options?.fallback ?? null
+const renderLabel: ComponentProps<typeof ModelSelect>['renderSlot'] = (name, owner, options) => {
+  if (name === 'conversation.input.model.teamIcon' && 'size' in owner && typeof owner.size === 'number') {
+    return <svg data-icon="dsw-icon-agents-outline-regular" width={owner.size} height={owner.size} />
+  }
+  return options?.fallback ?? null
+}
 
 const resolveText: ComponentProps<typeof ModelSelect>['resolveText'] = text => typeof text === 'string' ? text : text.en
 
@@ -214,6 +224,73 @@ describe('ModelSelect catalog badges', () => {
 })
 
 describe('ModelSelect reasoning effort', () => {
+  it('keeps the compact Models icon when teamwork is enabled without an icon contribution', () => {
+    render(<ModelSelect {...responsiveHooks()} renderSlot={(_name, _owner, options) => options?.fallback ?? null}
+      locked={false} available directory={createSnapshotStore(state())} load={vi.fn()} resolveText={resolveText}
+      select={vi.fn()} t={t} team />)
+    const trigger = screen.getByRole('button', { name: 'Select model, current DeepSeek-V4-Flash · High · Team' })
+    expect(trigger.querySelector('[data-icon="dsw-icon-data-outline-regular"]')?.getAttribute('width')).toBe('16')
+    expect(trigger.textContent).toBe('DeepSeek-V4-FlashHigh')
+  })
+
+  it('shows the Team icon beside the effort while keeping the effort editable in the menu', async () => {
+    const directory = createSnapshotStore(state())
+    const select = vi.fn(async (selection: ModelSelection) => {
+      directory.update((snapshot) => { snapshot.current = selection })
+      return { ok: true as const, value: undefined }
+    })
+    const props = { ...responsiveHooks(), renderSlot: renderLabel, locked: false, available: true, directory,
+      load: vi.fn(), resolveText, select, t }
+    const view = render(<ModelSelect {...props} team />)
+    const trigger = screen.getByRole('button', { name: 'Select model, current DeepSeek-V4-Flash · High · Team' })
+    expect(trigger.title).toBe('DeepSeek-V4-Flash · High · Team')
+    expect(trigger.textContent).toBe('DeepSeek-V4-FlashHigh')
+    expect(trigger.querySelectorAll('[data-icon="dsw-icon-agents-outline-regular"]')).toHaveLength(2)
+    fireEvent.click(trigger)
+    fireEvent.click(screen.getByRole('menuitem', { name: /Effort\s*High/ }))
+    fireEvent.click(screen.getByRole('menuitemradio', { name: 'Max' }))
+    await waitFor(() => { expect(trigger.getAttribute('aria-expanded')).toBe('false') })
+    expect(trigger.textContent).toBe('DeepSeek-V4-FlashMax')
+    expect(trigger.title).toBe('DeepSeek-V4-Flash · Max · Team')
+    view.rerender(<ModelSelect {...props} team={false} />)
+    expect(trigger.textContent).toBe('DeepSeek-V4-FlashMax')
+    expect(trigger.title).toBe('DeepSeek-V4-Flash · Max')
+    expect(select).toHaveBeenCalledExactlyOnceWith({
+      provider: 'deepseek-official', model: 'deepseek-v4-flash', reasoningEffort: 'max',
+    })
+  })
+
+  it.each(['model', 'provider'])('keeps Team beside the fallback while the selected %s is absent and restores it when the catalog returns', (removed) => {
+    const directory = createSnapshotStore(state())
+    const props = { ...responsiveHooks(), renderSlot: renderLabel, locked: false, available: true, directory,
+      load: vi.fn(), resolveText, select: vi.fn(), t }
+    render(<ModelSelect {...props} team />)
+    expect(screen.getByRole('button', { name: 'Select model, current DeepSeek-V4-Flash · High · Team' })).toBeTruthy()
+    act(() => {
+      directory.update((snapshot) => {
+        snapshot.groups = removed === 'provider' ? [] : snapshot.groups.map(group => ({ ...group, models: [] }))
+        snapshot.routable = false
+      })
+    })
+    const fallback = screen.getByRole('button', { name: 'Select model · Team' })
+    expect(fallback.textContent).toBe('Select model')
+    expect(fallback.title).toBe('Select model · Team')
+    expect(fallback.querySelector('[data-icon="dsw-icon-agents-outline-regular"]')).not.toBeNull()
+    act(() => { directory.set(state()) })
+    expect(screen.getByRole('button', { name: 'Select model, current DeepSeek-V4-Flash · High · Team' })).toBeTruthy()
+  })
+
+  it('shows Team beside the fallback only after the model directory finishes loading', () => {
+    const directory = createSnapshotStore<ModelDirectoryState>(state({ current: null, groups: [], status: 'loading' }))
+    render(<ModelSelect {...responsiveHooks()} renderSlot={renderLabel} locked={false} available directory={directory}
+      load={vi.fn()} resolveText={resolveText} select={vi.fn()} t={t} team />)
+    const loading = screen.getByRole('button', { name: 'Loading models…' })
+    expect(loading.textContent).toBe('Loading models…')
+    act(() => { directory.set(state({ current: null, groups: [], routable: false })) })
+    const fallback = screen.getByRole('button', { name: 'Select model · Team' })
+    expect(fallback.textContent).toBe('Select model')
+  })
+
   it('renders effort names without descriptions and submits the effort as part of the session selection', async () => {
     const directory = createSnapshotStore<ModelDirectoryState>(state())
     const select = vi.fn(async (selection: ModelSelection) => {
@@ -312,8 +389,8 @@ describe('ModelSelect reasoning effort', () => {
       t={t}
     />)
 
-    fireEvent.click(screen.getByRole('button', { name: /^选择模型/ }))
-    fireEvent.click(screen.getByRole('menuitem', { name: /推理等级/ }))
+    fireEvent.click(screen.getByRole('button', { name: /^Select model/ }))
+    fireEvent.click(screen.getByRole('menuitem', { name: /Effort/ }))
     expect(screen.getAllByRole('menuitemradio').map(item => item.textContent)).toEqual(rows)
   })
 
@@ -331,8 +408,8 @@ describe('ModelSelect reasoning effort', () => {
       t={t}
     />)
 
-    fireEvent.click(screen.getByRole('button', { name: '选择模型，当前 Model，推理等级 Off' }))
-    fireEvent.click(screen.getByRole('menuitem', { name: /推理等级/ }))
+    fireEvent.click(screen.getByRole('button', { name: 'Select model, current Model, reasoning effort Off' }))
+    fireEvent.click(screen.getByRole('menuitem', { name: /Effort/ }))
     const rows = screen.getAllByRole('menuitemradio')
     expect(rows.map(item => item.textContent)).toEqual(['Low', 'High'])
     expect(rows.map(item => item.getAttribute('aria-checked'))).toEqual(['false', 'false'])
@@ -379,7 +456,7 @@ describe('ModelSelect reasoning effort', () => {
     expect(trigger.textContent).toBe('Select model')
     expect(directory.getSnapshot().current).toEqual(state().current)
     fireEvent.click(trigger)
-    expect(screen.getByRole('status').textContent).toBe(zh['empty.models'])
+    expect(screen.getByRole('status').textContent).toBe(en['empty.models'])
     fireEvent.keyDown(trigger, { key: 'Tab', shiftKey: true })
     expect(screen.queryByRole('group', { name: 'Model and reasoning effort' })).toBeNull()
   })
@@ -445,7 +522,7 @@ describe('ModelSelect reasoning effort', () => {
     const toast = await screen.findByRole('alert')
     expect(document.activeElement).toBe(trigger)
     expect(toast.textContent).toBe(sessionInUse
-      ? zh['error.sessionInUse']
+      ? en['error.sessionInUse']
       : 'Model operation failed: session/model-unavailable: session already contains images')
     // The selection failure does not render the in-menu load strip (no Retry).
     expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull()
@@ -875,7 +952,7 @@ describe('ModelSelect catalog size', () => {
       expect(document.activeElement).toBe(count === 0 ? trigger : rows[count > 1 ? 1 : 0])
       expect(rows.every(row => row.tabIndex === 0)).toBe(true)
     }
-    if (count === 0) expect(screen.getByRole('status').textContent).toBe(zh['empty.models'])
+    if (count === 0) expect(screen.getByRole('status').textContent).toBe(en['empty.models'])
   })
 
   it.each([0, 1, 4, 5])('opens an unselected %i-model catalog on search or its first row', (count) => {
@@ -1011,7 +1088,7 @@ describe('ModelSelect search', () => {
     fireEvent.click(screen.getByRole('menuitem', { name: /Model/ }))
     expect(screen.queryByRole('group', { name: 'Empty Provider' })).toBeNull()
     act(() => { directory.set(state({ groups: [] })) })
-    expect(screen.getByRole('status').textContent).toBe(zh['empty.models'])
+    expect(screen.getByRole('status').textContent).toBe(en['empty.models'])
     expect(screen.getByRole('status').closest('[role="menu"]')).toBeNull()
   })
 
@@ -1183,7 +1260,7 @@ it('places account and official models before third-party models', async () => {
   await expect(`${names.join('\n')}\n`).toMatchFileSnapshot('./expected/account-first.txt')
 })
 
-it.each([en, zh])('localizes the account group while preserving external names', (copy) => {
+it.each([en])('localizes the account group while preserving external names', (copy) => {
   const groups = ['deepseek-account', 'custom'].map(id => ({
     id, name: id === 'deepseek-account' ? 'DeepSeek Account' : 'My Gateway',
     models: [{ id: 'model', name: 'Model' }],
