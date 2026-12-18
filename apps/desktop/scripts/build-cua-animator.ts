@@ -12,6 +12,11 @@ import { matchingArchitecture, nativeBuildEnvironment } from './native-package-b
 export function buildCuaAnimator(root: string, target: { platform: string; arch: string }): void {
   const plugin = join(root, 'node_modules/@hackdevcode/dsh-cua-animations')
   if (!existsSync(join(plugin, 'package.json'))) return
+  // The Windows animator needs the .NET SDK; without it Computer Use still works and only draws no border or pointer.
+  if (target.platform === 'win32' && process.env['DSH_DESKTOP_SKIP_DOTNET_HELPERS'] === '1') {
+    process.stderr.write('desktop runtime: skipping the Computer Use animator (DSH_DESKTOP_SKIP_DOTNET_HELPERS=1)\n')
+    return
+  }
   const native = join(plugin, 'native')
   execFileSync(process.execPath, [join(native, 'build.mjs'), '--arch', target.arch],
     { cwd: plugin, env: nativeBuildEnvironment(target.arch), stdio: 'inherit' })

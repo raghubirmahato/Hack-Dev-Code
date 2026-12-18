@@ -175,7 +175,7 @@ async function main(): Promise<void> {
       throw new Error(`desktop runtime: missing required LibreOffice engine ${officeEngine}`)
     }
     if (target.platform === 'win32') {
-      if (process.env['DSH_DESKTOP_SKIP_CUA_WINDOWS_HELPER'] !== '1') verifyWindowsCuaHelper(DSH_OUTPUT_ROOT, target.arch)
+      if (process.env['DSH_DESKTOP_SKIP_DOTNET_HELPERS'] !== '1') verifyWindowsCuaHelper(DSH_OUTPUT_ROOT, target.arch)
       verifyAppCastHelper(DSH_OUTPUT_ROOT, target.arch,
         manifestVersion(join(DSH_OUTPUT_ROOT, 'node_modules/@deepseek-ai/libreoffice-kit/package.json'), 'LibreOffice Kit'))
     }
