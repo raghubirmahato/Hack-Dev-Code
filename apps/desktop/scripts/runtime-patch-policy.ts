@@ -17,8 +17,14 @@ export const DESKTOP_RUNTIME_PATCHES: Readonly<Record<string, DesktopRuntimePatc
   'app-builder-lib@26.17.0': { scope: 'workspace-only', reason: 'DMG format validation executes on the build host.' },
   'exceljs@4.4.0': { scope: 'workspace-only', reason: 'The patched parser is embedded in the client bundle and worker.' },
   'lexical@0.49.0': { scope: 'workspace-only', reason: 'The patched editor is embedded in the client bundle.' },
-  'mdast-util-gfm-autolink-literal@2.0.1': { scope: 'workspace-only', reason: 'The patched Markdown parser is embedded in the client bundle.' },
-  'micromark-extension-gfm-autolink-literal@2.1.0': { scope: 'workspace-only', reason: 'The patched Markdown parser is embedded in the client bundle.' },
+  'mdast-util-gfm-autolink-literal@2.0.1': {
+    scope: 'shared',
+    reason: 'The client bundle embeds the patched Markdown parser, and Host read-aloud parses Markdown with the same rules.',
+  },
+  'micromark-extension-gfm-autolink-literal@2.1.0': {
+    scope: 'shared',
+    reason: 'The client bundle embeds the patched Markdown parser, and Host read-aloud parses Markdown with the same rules.',
+  },
   'node-pty@1.2.0-beta.15': { scope: 'shared', reason: 'Runtime terminals need helper resolution and Windows worker cleanup.' },
   '@ubjs/node@0.31.0-3': {
     scope: 'shared',
@@ -30,4 +36,7 @@ export const DESKTOP_RUNTIME_PATCHES: Readonly<Record<string, DesktopRuntimePatc
 export const DESKTOP_RUNTIME_DEPENDENCY_OVERRIDES: Readonly<Record<string, string>> = {
   // The provider declares ^1.10.0; its patch is qualified against 1.10.0.
   '@earendil-works/pi-ai@^1.10.0': '1.10.0',
+  // mdast-util-gfm and micromark-extension-gfm declare ^2.0.0; their patches are qualified against these versions.
+  'mdast-util-gfm-autolink-literal@^2.0.0': '2.0.1',
+  'micromark-extension-gfm-autolink-literal@^2.0.0': '2.1.0',
 }
