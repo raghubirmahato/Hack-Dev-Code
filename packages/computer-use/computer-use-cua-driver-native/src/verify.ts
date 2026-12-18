@@ -68,7 +68,7 @@ export function checkedExpectation(raw: Expectation | undefined, repeatable: tru
  * Poll a window's text until it differs from what it showed before an action, comparing with runs of white space
  * treated as one space so a reflow alone is no change.
  * @param read - reads the window's current text.
- * @param before - the text before the action.
+ * @param before - the window text or pixel fingerprint before the action.
  * @param timeoutMs - limit in milliseconds.
  * @param signal - cancels the wait.
  * @param intervalMs - polling interval.
@@ -84,8 +84,8 @@ export async function waitForChange(
   for (;;) {
     signal?.throwIfAborted()
     const waited = Date.now() - started
-    if (squash(await read()) !== original) return `The window text changed after ${String(waited)} ms.`
-    if (waited >= timeoutMs) throw new Error(`the window text did not change within ${String(timeoutMs)} ms`)
+    if (squash(await read()) !== original) return `The window changed after ${String(waited)} ms.`
+    if (waited >= timeoutMs) throw new Error(`the window did not change within ${String(timeoutMs)} ms`)
     await new Promise(resolve => setTimeout(resolve, intervalMs))
   }
 }
@@ -102,7 +102,7 @@ export function describeExpectation(expectation: CheckedExpectation): string {
     case 'window':
       return `a window titled "${expectation.title}" ${expectation.gone ? 'closed' : 'open'}`
     case 'changed':
-      return `the text of ${expectation.in === undefined ? 'the window in front' : `"${expectation.in}"`} changed`
+      return `${expectation.in === undefined ? 'the window in front' : `the window "${expectation.in}"`} changed`
   }
 }
 

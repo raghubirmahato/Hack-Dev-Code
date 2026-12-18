@@ -19,6 +19,8 @@ export interface SpeechProviderInfo {
   readonly location: 'host-local' | 'cloud'
   /** Accepted language hints; must include `auto`, which a provider receives for any other hint it does not list. */
   readonly languages: readonly string[]
+  /** Cloud credential owner: DeepSeek account sign-in or the selected API-key route in Settings -> Models. */
+  readonly authKind?: 'deepseek-account' | 'api-key'
   readonly setupEstimate?: SpeechSetupEstimate
   /** Origins offered for an explicit preparation download; omitted or empty when no choice applies. */
   readonly downloadSources?: readonly string[]

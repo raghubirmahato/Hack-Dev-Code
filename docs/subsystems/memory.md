@@ -41,6 +41,13 @@ ingestUndoFork(signal: UndoForkSignal): Promise<IngestSignalResult>
 ingestToolError(signal: ToolErrorSignal): Promise<IngestSignalResult>
 
 /**
+ * The known-pitfalls section for one Session: the open proposals with the most evidence, computed once per Session.
+ * @param sessionId - Session the section belongs to.
+ * @returns the fixed Markdown section, or an empty string when nothing recurs.
+ */
+async getSessionPitfalls(sessionId: string): Promise<string>
+
+/**
  * List persisted proposal cards matching optional status, kind, domain, and limit filters.
  * @param filter - optional filtering criteria.
  * @returns proposal cards ordered by most recently updated first.
@@ -84,6 +91,76 @@ close(): void
 
 Source: [`packages/memory/feedback-miner/src/index.ts`](../../packages/memory/feedback-miner/src/index.ts)
 
+<a id="ctxlearningcontroller--learningcontroller"></a>
+
+### `ctx.learningController` — `LearningController`
+
+Host service backing the `ctx.remote.learning` namespace.
+
+```ts cordis-catalog
+/**
+ * Read open known pitfalls (pending proposals), stored playbooks, aggregated experience
+ * metrics cards, and pending website playbook proposals.
+ * @returns current pitfalls, playbooks, metrics, proposals, and availability flags for each backing store.
+ */
+@Remote('list') async list(): Promise<LearningOverview>
+
+/**
+ * Mark an open known pitfall proposal as resolved (approved), removing it from open pitfalls.
+ * @param request - proposal id and optional resolution note.
+ * @returns the updated proposal status.
+ */
+@Remote('resolveProposal') async resolveProposal(request: LearningProposalDecisionRequest): Promise<LearningProposalDecisionValue>
+
+/**
+ * Dismiss an open known pitfall proposal (rejected), removing it from open pitfalls.
+ * @param request - proposal id and optional dismissal note.
+ * @returns the updated proposal status.
+ */
+@Remote('dismissProposal') async dismissProposal(request: LearningProposalDecisionRequest): Promise<LearningProposalDecisionValue>
+
+/**
+ * Forget one learned Live voice preference value so future Live talk Sessions no longer apply it.
+ * @param request - preference family and exact value to forget.
+ * @returns whether a stored preference row was removed.
+ * @throws {RemoteError} `learning/unavailable` when website playbooks are not mounted; a mapped action failure otherwise.
+ */
+@Remote('deleteVoicePreference') async deleteVoicePreference(request: LearningDeleteVoicePreferenceRequest): Promise<LearningDeleteVoicePreferenceValue>
+
+/**
+ * Inspect one website playbook domain: active playbook, version history, and per-key metrics.
+ * @param request - normalized or raw domain to inspect.
+ * @returns inspection detail with typed view projections.
+ */
+@Remote('inspectPlaybook') async inspectPlaybook(request: LearningInspectPlaybookRequest): Promise<LearningPlaybookInspection>
+
+/**
+ * Accept one pending website playbook proposal through the staged eval gate; a passing
+ * evaluation promotes the new version atomically and a regression leaves the live version intact.
+ * @param request - pending proposal card identifier.
+ * @returns applied or rolled-back outcome with optional rollback reason.
+ */
+@Remote('approvePlaybookProposal') async approvePlaybookProposal(request: LearningApprovePlaybookProposalRequest): Promise<LearningApprovePlaybookProposalValue>
+
+/**
+ * Roll back one website playbook to a prior version through the staged eval gate.
+ * @param request - domain, optional target version, and optional reason.
+ * @returns applied or rolled-back restore outcome.
+ */
+@Remote('rollbackPlaybook') async rollbackPlaybook(request: LearningRollbackPlaybookRequest): Promise<LearningRollbackPlaybookValue>
+
+/**
+ * Permanently delete a stored procedural playbook by unique name. Website playbooks owned
+ * by `ctx.websitePlaybooks` also drop their version history; plain memory playbooks are deleted
+ * from `ctx.memoryStore`.
+ * @param request - playbook name to delete.
+ * @returns deletion result.
+ */
+@Remote('deletePlaybook') async deletePlaybook(request: LearningDeletePlaybookRequest): Promise<LearningDeletePlaybookValue>
+```
+
+Source: [`packages/client/ui-settings-learning/src/index.ts`](../../packages/client/ui-settings-learning/src/index.ts)
+
 <a id="ctxmemorystore--memorystoreservice"></a>
 
 ### `ctx.memoryStore` — `MemoryStoreService`
@@ -91,6 +168,15 @@ Source: [`packages/memory/feedback-miner/src/index.ts`](../../packages/memory/fe
 Cordis service owning persistent episodic memories (SQLite FTS5 + optional vectors), procedural playbooks with success/failure tracking, model-facing memory tools, and a fixed once-per-Session prompt digest that preserves LLM KV prompt caching.
 
 ```ts cordis-catalog
+/**
+ * Offer a completed multi-step Live talk task as a playbook candidate on its live Agent, skipping tasks that
+ * already match a stored playbook or were already offered in that Session. Stages the note via `agent.inject()`
+ * so it does not open an extra turn or mutate the system prompt.
+ * @param raw - `live-talk/task-completed` event payload.
+ * @returns the staged candidate offer, or `undefined` when ignored or deduplicated.
+ */
+async offerPlaybookCandidate(raw: unknown): Promise<PlaybookCandidateOffer | undefined>
+
 /**
  * Configure or clear the optional runtime embedder used when vector recall is enabled.
  * @param embedder - embedding callback, or `undefined` to unset.
@@ -215,17 +301,22 @@ classifyProposalKind(paths: readonly string[]): ChangeCategory
 
 /**
  * Run a self-improvement proposal inside an isolated worktree under sandbox and eval limits.
- * @param proposal - candidate file edits and/or transactional data mutation.
+ * Data file edits are evaluated on the isolated copy and committed live through a checksummed
+ * crash-recovery journal. A `dataMutation` is staged and evaluated in isolation, then committed
+ * live only after evals pass with zero regressions.
+ * @param proposal - candidate file edits or transactional data mutation.
  * @param evalRunner - injectable evaluation callback executed against the isolated worktree.
  * @returns terminal outcome (`review-branch-created`, `applied`, or `rolled-back`).
  */
 run<T = unknown>( proposal: SelfImproveProposal<T>, evalRunner: EvalRunner, ): Promise<SelfImproveResult>
 
 /**
- * Evaluate a standalone transactional data-store mutation (such as website playbooks)
- * with automatic snapshot rollback on failure or regression.
- * @param options - proposal metadata, snapshot/apply/restore hooks, and evaluation callback.
- * @returns `{ status: 'applied', ... }` or `{ status: 'rolled-back', ... }`.
+ * Evaluate a standalone data-store mutation (such as website playbooks) on an isolated
+ * staged copy. Live state is untouched during staging and evaluation and changes only when
+ * `commit` runs after passing evals with zero regressions and optional verification.
+ * Regression or throw discards the staged candidate without modifying live state.
+ * @param options - proposal metadata, staged stage/apply/commit/discard hooks, and evaluation callback.
+ * @returns `{ status: 'applied', ... }` after live commit or `{ status: 'rolled-back', ... }` when the staged candidate was discarded.
  */
 evaluateDataMutation<T>(options: EvaluateDataMutationOptions<T>): Promise<DataMutationEvalResult>
 ```
@@ -240,7 +331,8 @@ Cordis Host service managing self-improving per-domain website playbooks on top 
 
 ```ts cordis-catalog
 /**
- * Create or update a per-domain website playbook in `ctx.memoryStore`.
+ * Create or update a per-domain website playbook in `ctx.memoryStore`, recording a version
+ * snapshot in the experience store. If version recording fails, the previous playbook is restored.
  * @param input - domain, title, ordered steps, and optional explicit version.
  * @returns the persisted website playbook.
  */
@@ -249,7 +341,7 @@ async savePlaybook(input: SaveWebsitePlaybookInput): Promise<WebsitePlaybook>
 /**
  * Look up the active website playbook for a domain.
  * @param domain - website hostname or URL.
- * @returns the active website playbook, or `undefined` if none exists.
+ * @returns the active website playbook with derived confidence and latency summary, or `undefined` if none exists.
  */
 async getPlaybook(domain: string): Promise<WebsitePlaybook | undefined>
 
@@ -261,11 +353,107 @@ async getPlaybook(domain: string): Promise<WebsitePlaybook | undefined>
 async listPlaybooks(domain?: string): Promise<WebsitePlaybook[]>
 
 /**
- * Record a website interaction outcome: updates `successCount`/`failureCount` in
- * `ctx.memoryStore` and feeds failures into `ctx.feedbackMiner` to produce a pending
- * website playbook update proposal with evidence.
- * @param input - domain, outcome flag, sessionId, and failure/patch details.
- * @returns updated playbook (if present) and any mined signal/proposal.
+ * List Live voice response preferences learned from explicit spoken corrections.
+ * @returns learned preferences with evidence counts and confidence, strongest first.
+ */
+async listVoicePreferences(): Promise<VoicePreference[]>
+
+/**
+ * Build fixed prompt guidance for the currently learned Live voice preferences.
+ * Live talk snapshots this text when a Session first assembles its prompt so KV cache stability is preserved.
+ * @returns model-facing guidance, or undefined when no usable preference is stored.
+ */
+async voiceGuidance(): Promise<string | undefined>
+
+/**
+ * Forget one stored voice preference value, or every value in a family when value is omitted.
+ * @param key - preference family.
+ * @param value - optional exact value to forget.
+ * @returns number of removed preference rows.
+ */
+async forgetVoicePreference(key: VoicePreferenceKey, value?: string): Promise<number>
+
+/**
+ * Record one experience metrics sample (idempotent when `idempotencyKey` is supplied, with
+ * latency samples and duplicate keys bounded in SQLite).
+ * @param sample - dimension key, outcome, and optional latency/retries/takeover/abort/correction/token cost/error.
+ * @returns whether the sample was recorded and the updated summary for its key.
+ */
+async recordExperienceMetrics(sample: ExperienceMetricSample): Promise<RecordExperienceMetricsResult>
+
+/**
+ * Simplified cross-domain experience ingestion for other packages (for example Computer Use).
+ * Maps `task` to `taskFamily`, `success` to the sample outcome, and `costTokens` to `tokenCost`.
+ * @param input - domain, task, success flag, and optional latency/retries/cost/error/metadata.
+ * @returns whether the sample was recorded and the updated summary for its key.
+ */
+async recordExperience(input: RecordExperienceInput): Promise<RecordExperienceMetricsResult>
+
+/**
+ * Read aggregated experience metrics rows matching optional dimension filters.
+ * @param filter - dimension filters and bounded row limit.
+ * @returns matching metrics summaries ordered by attempts descending.
+ */
+async readMetrics(filter: ExperienceMetricsFilter = {}): Promise<ExperienceMetricsSummary[]>
+
+/**
+ * Aggregate experience metrics matching optional dimension filters into one summary.
+ * @param filter - optional dimension filters.
+ * @returns combined metrics summary.
+ */
+async metricsSummary(filter: ExperienceMetricsFilter = {}): Promise<ExperienceMetricsSummary>
+
+/**
+ * List recorded version snapshots for one website domain, newest first.
+ * @param domain - website hostname or URL.
+ * @returns version history entries.
+ */
+async listPlaybookVersions(domain: string): Promise<WebsitePlaybookVersionEntry[]>
+
+/**
+ * Inspect one website domain: active playbook, version history, per-key metrics, and summary.
+ * @param domain - website hostname or URL.
+ * @returns full inspection view.
+ */
+async inspectPlaybook(domain: string): Promise<WebsitePlaybookInspection>
+
+/**
+ * Delete one website playbook and its version history. Recorded experience metrics are retained.
+ * @param domain - website hostname or URL.
+ * @returns deletion result with removed version count.
+ */
+async deletePlaybook(domain: string): Promise<DeleteWebsitePlaybookResult>
+
+/**
+ * Deterministically heal a website playbook after repeated failures or an explicit failure signal.
+ * Builds a candidate with ordered fallback anchors (supplied fallbacks first, existing anchors,
+ * then inferred semantic/text/shortcut/CLI anchors), evaluates it through
+ * `ctx.selfImprove.evaluateDataMutation` shadow validation, and atomically promotes it only when
+ * the evaluation passes with no regressions; otherwise the previous live version stays active.
+ * @param input - domain, optional failed step selector/action, fallback anchors, candidate steps, and reason.
+ * @param evalRunner - optional evaluation callback; defaults to deterministic structural/shadow validation.
+ * @returns applied or rolled-back healing outcome.
+ */
+async healPlaybook( input: HealWebsitePlaybookInput, evalRunner: WebsitePlaybookEvalRunner = defaultHealEvalRunner, ): Promise<HealWebsitePlaybookResult>
+
+/**
+ * Explicitly rollback a website playbook to a prior version (defaults to the newest version
+ * older than the active one) through the staged evaluation gate. The restore is promoted as a
+ * new monotonic version with `restoredFromVersion` recorded in version history.
+ * @param domain - website hostname or URL.
+ * @param options - optional target version and reason.
+ * @param evalRunner - optional verification callback; defaults to structural/version validation.
+ * @returns applied or rolled-back rollback outcome.
+ */
+async rollbackPlaybook( domain: string, options: RollbackWebsitePlaybookOptions = {}, evalRunner: WebsitePlaybookEvalRunner = defaultRollbackEvalRunner, ): Promise<RollbackWebsitePlaybookResult>
+
+/**
+ * Record a website interaction outcome: stores one experience metrics sample, updates
+ * `successCount`/`failureCount` in `ctx.memoryStore`, triggers deterministic auto-rollback
+ * when post-promotion metrics degraded, optionally auto-heals on repeated failures, and
+ * feeds failures into `ctx.feedbackMiner` to produce a pending website playbook proposal.
+ * @param input - domain, outcome flag, sessionId, failure/patch details, and optional metric fields.
+ * @returns updated playbook (if present), mined signal/proposal, and any healing/rollback outcome.
  */
 async recordSiteOutcome(input: RecordSiteOutcomeInput): Promise<RecordSiteOutcomeResult>
 
@@ -279,11 +467,14 @@ async listPendingProposals(domain?: string): Promise<WebsitePlaybookProposal[]>
 /**
  * One-click accept for a pending website playbook proposal.
  * Deduplicates concurrent calls for the same `proposalId`, serializes updates per domain,
- * and runs the candidate playbook update through `ctx.selfImprove.evaluateDataMutation`:
- * keeps the update and approves the E2 proposal only on passing evals with zero
- * regressions, or automatically rolls back to the pre-change snapshot on regression.
+ * and evaluates a candidate playbook built in memory through `ctx.selfImprove.evaluateDataMutation`.
+ * The live `ctx.memoryStore` playbook is untouched during evaluation; only a passing eval with
+ * zero regressions commits the new version (a single atomic upsert) and approves the E2 proposal.
+ * A regression or thrown evaluation discards the staged candidate, leaving the previous playbook
+ * and pending proposal unchanged.
  * @param proposalId - pending `feedbackMiner` proposal card identifier.
- * @param evalRunner - optional site evaluation callback; defaults to structural validation.
+ * @param evalRunner - optional site evaluation callback receiving the isolated candidate
+ *   and previous playbook; defaults to structural validation.
  * @returns `{ status: 'applied', ... }` or `{ status: 'rolled-back', ... }`.
  */
 acceptProposal( proposalId: string, evalRunner: WebsitePlaybookEvalRunner = defaultEvalRunner, ): Promise<AcceptWebsitePlaybookResult>

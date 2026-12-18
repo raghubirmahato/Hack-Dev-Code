@@ -2,12 +2,16 @@
   - text: Settings
   - navigation:
     - button "General"
-    - button "Model"
-    - button "Built-in plugins"
+    - button "Tools"
+    - button "Models"
+    - button "Customize"
+    - button "Plugins"
     - button "Agent presets"
+    - button "Remote connection"
+    - button "Learning"
   - button "Open configuration file"
   - button "Close"
-  - heading "Model" [level=2]
+  - heading "Models" [level=2]
   - paragraph: Enter your API keys to use models from the following providers.
   - list:
     - listitem:
@@ -20,3 +24,17 @@
       - button "Edit Acme Gateway (acme-gateway)" [disabled]: Edit
       - button "Delete Acme Gateway (acme-gateway)" [disabled]: Delete
   - button "Add model provider" [disabled]
+  - group "Token usage":
+    - heading "Token usage" [level=3]
+    - paragraph: Tokens every model reply used, as the providers reported them, across all conversations, agents and background work on this computer.
+    - paragraph: No model replies counted yet.
+    - button "Refresh"
+  - group "Images for text-only models":
+    - heading "Images for text-only models" [level=3]
+    - paragraph: Models that accept text only get a written description of each image, screenshot or video frame. Choose which model writes it.
+    - text: Describe images with
+    - combobox "Describe images with":
+      - 'option "Automatic: any configured model that accepts images" [selected]'
+      - 'option "OCR only: read the text on this computer"'
+      - 'option "Off: send a placeholder instead"'
+    - switch "Read the text with OCR when no model can describe an image" [checked]

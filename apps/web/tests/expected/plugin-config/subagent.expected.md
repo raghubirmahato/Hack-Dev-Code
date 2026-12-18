@@ -19,6 +19,9 @@
     - text: "12"
 - region "Model selection":
   - heading "Model selection" [level=3]
+  - text: Default Subagent model
+  - paragraph: Used when an agent starts a Subagent without choosing a model. A delegation tool with its own configured model keeps that model.
+  - button "Default Subagent model Same as parent agent": Same as parent agent
   - text: Allow agents to choose models for Subagents
   - switch "Allow agents to choose models for Subagents"
   - paragraph: Subagents use configured defaults or inherit the parent agent's model. Saved model choices are retained.

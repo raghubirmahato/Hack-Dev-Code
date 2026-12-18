@@ -34,6 +34,42 @@ export type SiteRow = CustomizeSnapshot['sites'][number]
 /** One skill row of the page. */
 export type SkillRow = CustomizeSnapshot['skills'][number]
 
+/** A website session's browser profile binding. */
+export type SiteProfileBinding =
+  | { kind: 'chrome'; directory: string; name: string; email?: string | undefined }
+  | { kind: 'dedicated' }
+
+/** Avatar badge color token used by the Chrome profile picker. */
+export type ChromeAvatarColor = 'blue' | 'green' | 'purple' | 'orange' | 'red' | 'teal'
+
+/** One detected Chrome-family profile shown in the picker card. */
+export interface ChromeProfileRow {
+  /** Stable Chrome profile directory key, never a path. */
+  directory: string
+  /** Profile display name from Local State. */
+  name: string
+  /** Signed-in account email, or empty. */
+  email: string
+  /** One or two characters for the avatar badge. */
+  initials: string
+  /** Deterministic avatar badge color token. */
+  color: ChromeAvatarColor
+  /** True when Chrome currently holds the profile's user-data directory open. */
+  running: boolean
+}
+
+/** Chrome-family profiles detected on the Host. */
+export interface ChromeProfilesListing {
+  /** Browser that supplied the list, or `none` when no Chrome-family browser was found. */
+  browser: 'chrome' | 'chromium' | 'edge' | 'none'
+  /** Resolved user-data directory; empty when none was found. */
+  userDataDir: string
+  /** Detected profiles in display order. */
+  profiles: ChromeProfileRow[]
+  /** Actionable non-fatal notice when the list is empty or Local State was unusable; empty otherwise. */
+  note: string
+}
+
 const ID_PATTERN = /^[a-z][a-z0-9-]{0,31}$/u
 
 /**

@@ -6,8 +6,11 @@
  * Naming contract (see the mcp-client Agent Note "Naming invariants"): every MCP tool
  * has the stable identity `(serverName, rawName)`; the model-facing public name
  * is `mcp__<serverName>__<rawName>`, normalized to the DeepSeek function-name
- * constraints. The raw name is only ever sent on the wire (`tools/call`); the
- * public name is never parsed to recover it.
+ * constraints. A name whose server or raw part contains `__` (or a boundary
+ * underscore that could belong to either part) also carries an identity hash,
+ * so two separate identities can never produce the same public name. The raw
+ * name is only ever sent on the wire (`tools/call`); the public name is never
+ * parsed to recover it.
  *
  * @module
  */
@@ -146,7 +149,8 @@ const CANONICAL_BASE64 = /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9
  * Deterministic pure function of `(serverName, rawName)`: the clean case is
  * `mcp__<serverName>__<rawName>` verbatim. When character replacement or
  * truncation to the DeepSeek function-name contract (64 chars,
- * `[A-Za-z0-9_-]`) changes the name, a 12-hex-char SHA-256 hash of the
+ * `[A-Za-z0-9_-]`) changes the name, or when `__` (or a boundary `_`)
+ * could make the two-part split ambiguous, a 12-hex-char SHA-256 hash of the
  * identity is appended so distinct MCP identities never collapse into the
  * same public name.
  *
@@ -157,7 +161,9 @@ const CANONICAL_BASE64 = /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9
 export function publicToolName(serverName: string, rawName: string): string {
   const joined = `mcp__${serverName}__${rawName}`
   const normalized = joined.replace(INVALID_NAME_CHARS, '_')
-  if (normalized === joined && normalized.length <= MAX_PUBLIC_NAME_LENGTH) return normalized
+  const ambiguous = serverName.includes('__') || rawName.includes('__')
+    || serverName.endsWith('_') || rawName.startsWith('_')
+  if (normalized === joined && !ambiguous && normalized.length <= MAX_PUBLIC_NAME_LENGTH) return normalized
   const hash = createHash('sha256').update(`${serverName}\0${rawName}`).digest('hex').slice(0, HASH_LENGTH)
   return `${normalized.slice(0, MAX_PUBLIC_NAME_LENGTH - HASH_LENGTH - 1)}_${hash}`
 }

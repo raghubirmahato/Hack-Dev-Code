@@ -28,7 +28,7 @@ Application consent supplies English, Chinese, and Japanese display text from `s
 <a id="use-this-package"></a>
 ## Use this package
 
-Mount the [macOS provider](../cua-macos/README.md) or the [Windows provider](../cua-windows/README.md) to enable native operations on that platform. External PTC hosts import `connectCua` from `@hackdevcode/dsh-cua/bridge` and supply the current `tools.cua` binding. Source compositions and native preparation belong to the provider.
+Mount the [macOS provider](../cua-macos/README.md) or the [Windows provider](../../experimental/cua-windows/README.md) to enable native operations on that platform. External PTC hosts import `connectCua` from `@hackdevcode/dsh-cua/bridge` and supply the current `tools.cua` binding. Source compositions and native preparation belong to the provider.
 
 `cua_run_code` runs TypeScript as scoped REPL statements in a separate persistent Node environment for each Agent. The global `cua` object is available before the program starts; `tools` contains only `cua`. Call ordinary tools directly outside the program. Use top-level `await` and `inspect(...values)` to display selected text and screenshots; top-level `return` is invalid. The tool accepts the same timeout and sandbox controls as `run_code`. A restarted runtime automatically recreates `cua`, but other variables and selected application objects must be created again.
 
@@ -67,7 +67,7 @@ The application approval card includes a **Risks** tag. Hover over it, focus it 
 
 On the Computer Use detail page, permission cards, component rows, and source facts use l3 borders, with 32px gaps between sections. Application badges retain their l1 borders.
 
-The [Computer Use bundle](../cua-bundle/README.md) mounts this page with its native provider. On macOS, **System permissions** introduces the required permissions and groups Accessibility and Screen Recording inside one border. Each permission row shows the responsible application’s name and icon. **Request permission** delegates to the provider with the selected permission and current Client language; the [macOS provider](../cua-macos/README.md) owns the native drag guide. An outlined **Allowed** button opens settings for revocation; unknown status uses **Unknown**. Application grants remain in a separate group.
+The [Computer Use bundle](../../bundle/cua-bundle/README.md) mounts this page with its native provider. On macOS, **System permissions** introduces the required permissions and groups Accessibility and Screen Recording inside one border. Each permission row shows the responsible application’s name and icon. **Request permission** delegates to the provider with the selected permission and current Client language; the [macOS provider](../cua-macos/README.md) owns the native drag guide. An outlined **Allowed** button opens settings for revocation; unknown status uses **Unknown**. Application grants remain in a separate group.
 
 The enabled bundle highlights the experimental notice and places the PTC recommendation, which points to **Settings → Agent presets** for making PTC mode the default, in a separate paragraph. On macOS, Accessibility and Screen Recording controls appear under **System permissions**. On Windows, the page omits the system permissions section, places active warnings (helper failure, locked or unavailable desktop, or unavailable window capture) above the experimental notice, and places desktop-unlock and standard-privilege guidance between the experimental notice and the PTC recommendation.
 
@@ -142,7 +142,7 @@ The optional browser contribution mounts the native provider's permission Remote
 
 - [macOS provider](../cua-macos/README.md)
 - [Object interfaces](src/types.ts)
-- [Scoped surfaces and keyboard input](../../../.agents/notes/implemented/architecture/2026-11-05-cua-scoped-surfaces-and-input.md)
+- Scoped surfaces and keyboard input
 - [Consent storage migration](../../../docs/upgrade-guide/v0.2.1-rc.2/cua-consent-storage/guide.md)
 
 -----
@@ -172,7 +172,7 @@ Results append to history. Retaining objects does not rewrite previous messages;
 - Native behavior and desktop validation are platform-owned; consult each provider for supported applications, input restrictions and measured coverage.
 - `agentPreset` selects one preset ID and does not inspect root registries. A custom PTC preset with a different ID receives `tools.cua_run_code` inside its outer `run_code`. The nested program uses the separate CUA environment and `standaloneRunCode` limits; the outer program’s deadline and cancellation still apply. Set `agentPreset` to the custom ID to expose raw `tools.cua` there. Only the matching ID receives the raw form. A Host that mounts the PTC root registry without presets receives the same nested form; set `agentPreset: false` there.
 - `cua_run_code` state is in memory only and is separate from PTC state. Process loss, Agent disposal, or provider unload discards it; application consent remains independently stored.
-- Persistent variables do not reserve an application across a sequence of operations. Other Agents and the user can change its state. Pointer movement and observations do not restore the previous pointer position; [continuous interaction](../../../.agents/notes/implemented/architecture/2026-10-13-cua-continuous-hover.md) uses no cross-call ownership.
+- Persistent variables do not reserve an application across a sequence of operations. Other Agents and the user can change its state. Pointer movement and observations do not restore the previous pointer position; continuous interaction uses no cross-call ownership.
 - Element IDs are opaque strings from the application's current accessibility snapshot. A later read on any window of the same application replaces the current snapshot, so callers must use IDs from the latest tree; an old string may be reused for a different control. Screenshots or pointer input require an explicitly selected window.
 - Windows desktop control in the product runs through the native Cua Driver provider (`computer-use-cua-driver-native`); this package's own native helper is macOS-only.
 

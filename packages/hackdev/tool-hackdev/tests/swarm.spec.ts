@@ -24,6 +24,7 @@ type AgentOptions = { label?: string; phase?: string; schema?: unknown; model?: 
  */
 async function runSwarm(
   args: Record<string, unknown>, impl: AgentImpl, refuse: ReadonlySet<string> = new Set(), merges: 'clean' | 'conflict' = 'clean',
+  hostImpl?: (name: string, input: { path: string; branch?: string; keep?: boolean }) => unknown,
 ): Promise<{ value: HackDevReport; calls: AgentCall[]; logs: string[] }> {
   const calls: AgentCall[] = []
   const logs: string[] = []
@@ -32,6 +33,7 @@ async function runSwarm(
     args,
     host: (name: string, input: { path: string; branch?: string; keep?: boolean }) => {
       logs.push(`host ${name} ${input.path}${input.branch === undefined ? '' : ` ${input.branch}`}${input.keep === true ? ' keep' : ''}`)
+      if (hostImpl !== undefined) return Promise.resolve(hostImpl(name, input))
       if (name === 'worktree.sync') return Promise.resolve({ synced: true, conflicts: [], summary: 'synced' })
       return Promise.resolve(name === 'worktree.add' ? { created: true, path: input.path }
         : name === 'worktree.merge'
@@ -317,6 +319,7 @@ describe('HACKDEV_SWARM_SCRIPT', () => {
     expect(calls.find(c => c.label === '@parser (round 1)')!.model).toBe('small')
     expect(calls.find(c => c.label === '@verify (round 1)')!.model).toBe('strict')
     expect(calls.find(c => c.label === '@coordinator: final report')!.model).toBe('big')
+    expect(calls.find(c => c.label === 'Chronicler')!.model).toBe('big')
     expect(value.swarm?.members.map(m => m.model)).toEqual(['big', 'small', 'strict'])
   })
 
@@ -327,6 +330,39 @@ describe('HACKDEV_SWARM_SCRIPT', () => {
     expect(calls.some(c => c.label.startsWith('Merge: ') || c.label.startsWith('Worktree: '))).toBe(false)
     expect(logs.filter(line => line.startsWith('host worktree.merge')).sort())
       .toEqual(['host worktree.merge .hackdev/worktrees/cli keep', 'host worktree.merge .hackdev/worktrees/parser keep'])
+  })
+
+  it('creates the worktree for a lone worker woken in a later round of an isolated multi-worker swarm', async () => {
+    let reviews = 0
+    let adds = 0
+    const { value, calls } = await runSwarm({ ...ARGS, builderIsolation: 'worktree', maxRounds: 2 }, impl(['parser', 'cli'], {
+      '@verify': (call) => {
+        reviews += 1
+        return reviews > 1 ? passAll(call, ['parser', 'cli']) : {
+          summary: 'cli is broken',
+          reviews: [
+            { worker: 'parser', verdict: 'pass', checks: [pass], problems: [] },
+            { worker: 'cli', verdict: 'problems', checks: [pass], problems: [{ severity: 'medium', text: 'crashes on empty input' }] },
+          ],
+          posts: [],
+        }
+      },
+    }), new Set(), 'clean', (name, input) => {
+      if (name === 'worktree.sync') return { synced: true, conflicts: [], summary: 'synced' }
+      if (name === 'worktree.add') {
+        adds += 1
+        // The cli worker's first worktree could not be created; only cli is woken in round 2.
+        if (input.path.endsWith('/cli') && adds <= 2) return { created: false, reason: 'transient worktree failure' }
+        return { created: true, path: input.path }
+      }
+      if (name === 'worktree.merge') return { merged: true, conflicts: [], summary: 'merged', files: [], removed: true }
+      return null
+    })
+    const cliRound2 = calls.filter(c => c.label === '@cli (round 2)')
+    expect(cliRound2).toHaveLength(1)
+    expect(cliRound2[0]!.cwd).toBe('.hackdev/worktrees/cli')
+    expect(adds).toBe(3)
+    expect(value.status).toBe('complete')
   })
 
   it('runs a worker after the one it depends on and skips it when that one fails', async () => {

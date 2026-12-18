@@ -9,9 +9,9 @@ import SessionStore, { SessionId } from '@hackdevcode/dsh-session'
 import SessionProjections from '@hackdevcode/dsh-session-projection'
 import SandboxPolicy from '@hackdevcode/dsh-sandbox-policy'
 import SubagentRuntime from '@hackdevcode/dsh-subagent'
-import type { SubagentActivation, SubagentResult } from '@hackdevcode/dsh-subagent'
+import type { SubagentActivation, SubagentActivationSpec, SubagentResult } from '@hackdevcode/dsh-subagent'
 import { describe, expect, it, onTestFinished, vi } from 'vitest'
-import PtcWorkflowEngine from '../src/index.ts'
+import PtcWorkflowEngine, { type Config } from '../src/index.ts'
 import { fakeParent } from './setup.ts'
 import { brandString } from '@hackdevcode/dsh-brand'
 
@@ -32,7 +32,11 @@ class ControlledRuntime extends PtcRuntime {
   run(spec: PtcRunSpec): Promise<PtcRunResult> { return this.execute(spec) }
 }
 
-async function setup(execute?: (bindings: HostBindings, spec: PtcRunSpec) => Promise<PtcRunResult>, language = 'typescript') {
+async function setup(
+  execute?: (bindings: HostBindings, spec: PtcRunSpec) => Promise<PtcRunResult>,
+  language = 'typescript',
+  config: Config = {},
+) {
   const ctx = new Context()
   onTestFinished(async () => { await ctx.fiber.dispose() })
   await ctx.plugin(SessionStore)
@@ -55,7 +59,7 @@ async function setup(execute?: (bindings: HostBindings, spec: PtcRunSpec) => Pro
   const runtime = ctx.ptcRuntime as ControlledRuntime
   runtime.language = language
   if (execute !== undefined) runtime.execute = spec => execute(spec.bindings[0]!.functions, spec)
-  await ctx.plugin(PtcWorkflowEngine, { provider: 'stub' })
+  await ctx.plugin(PtcWorkflowEngine, { provider: 'stub', ...config })
   const parent = await fakeParent(ctx)
   const start = () => ctx.workflowEngine.start({
     script: 'return null', meta: { name: 'host-test', description: 'workflow callbacks' }, parent,
@@ -375,6 +379,167 @@ describe('workflow runtime outcomes', () => {
     } finally {
       childResult.resolve({ output: [], stopReason: 'aborted' })
       await handle.dispose()
+    }
+  })
+})
+
+describe('workflow named-session concurrency', () => {
+  it('shares one child across concurrent starts for a session name while other names proceed', async () => {
+    const releaseFirst = Promise.withResolvers<undefined>()
+    const seen: { prompt: string; childId: string | undefined; resume: boolean | undefined }[] = []
+    const { ctx, start } = await setup(async (bindings) => {
+      try {
+        const first = bindings.startChild!({ prompt: 'first', session: 'shared' })
+        const second = bindings.startChild!({ prompt: 'second', session: 'shared' })
+        let secondBeforeRelease: unknown
+        void second.then((value) => { secondBeforeRelease = value }, () => { secondBeforeRelease = 'rejected' })
+        const other = await bindings.startChild!({ prompt: 'other', session: 'other' })
+        // Give the second shared-name start a chance to settle if it wrongly started a fresh child.
+        await new Promise(resolve => setImmediate(resolve))
+        const seenBeforeRelease = seen.map(call => call.prompt)
+        const secondResultBeforeRelease = secondBeforeRelease
+        releaseFirst.resolve(undefined)
+        const [firstChild, secondChild] = await Promise.all([first, second])
+        expect(other).toEqual({ callId: 3, childId: 'child-other' })
+        expect(seenBeforeRelease).toEqual(['first', 'other'])
+        expect(secondResultBeforeRelease).toBeUndefined()
+        expect(firstChild).toEqual({ callId: 1, childId: 'child-1' })
+        expect(secondChild).toEqual({ callId: 2, childId: 'child-1' })
+        return completed
+      } finally {
+        releaseFirst.resolve(undefined)
+      }
+    })
+    vi.spyOn(ctx.subagents, 'startActivation').mockImplementation(async (spec: SubagentActivationSpec) => {
+      const prompt = (spec.prompt[0] as { text: string }).text
+      seen.push({ prompt, childId: spec.childId, resume: spec.resume })
+      if (prompt === 'first') await releaseFirst.promise
+      const childId = spec.childId ?? SessionId(prompt === 'first' ? 'child-1' : 'child-other')
+      return {
+        childId,
+        name: childId,
+        result: Promise.resolve({ output: [], stopReason: 'completed' }),
+        dispose: () => Promise.resolve(),
+      } satisfies SubagentActivation
+    })
+    const handle = start()
+    try {
+      const result = await handle.result
+      expect(result.stopReason, result.error).toBe('completed')
+      expect(seen).toEqual([
+        { prompt: 'first', childId: undefined, resume: undefined },
+        { prompt: 'other', childId: undefined, resume: undefined },
+        { prompt: 'second', childId: SessionId('child-1'), resume: true },
+      ])
+    } finally {
+      releaseFirst.resolve(undefined)
+      await handle.dispose()
+    }
+  })
+})
+
+describe('workflow wall-clock deadline', () => {
+  it('times out a live run, aborts the script and child, and reports TIMEOUT', async () => {
+    vi.useFakeTimers()
+    try {
+      const childResult = Promise.withResolvers<SubagentResult>()
+      let disposed = 0
+      let childAbortReason: unknown
+      const { ctx, parent } = await setup(async (bindings, spec) => {
+        const child = await bindings.startChild!({ prompt: 'slow child', session: 'slow' })
+        const pending = bindings.childResult!(child)
+        void pending.catch(() => {})
+        return await new Promise<PtcRunResult>((resolve) => {
+          spec.signal?.addEventListener('abort', () => {
+            resolve({ output: [], error: { kind: 'abort', message: String(spec.signal?.reason ?? 'aborted') } })
+          }, { once: true })
+        })
+      }, 'typescript', { timeoutMs: 100 })
+      vi.spyOn(ctx.subagents, 'startActivation').mockImplementation(async (spec: SubagentActivationSpec) => {
+        spec.signal?.addEventListener('abort', () => { childAbortReason = spec.signal?.reason }, { once: true })
+        return {
+          childId: brandString<SessionId>('slow-child'),
+          name: 'slow-child',
+          result: childResult.promise,
+          dispose: () => {
+            disposed += 1
+            childResult.resolve({ output: [], stopReason: 'aborted' })
+            return Promise.resolve()
+          },
+        } satisfies SubagentActivation
+      })
+      const timerBaseline = vi.getTimerCount()
+      // The per-run override wins over the shorter engine config.
+      const handle = ctx.workflowEngine.start({
+        script: 'return null',
+        meta: { name: 'deadline-test', description: 'wall-clock deadline' },
+        parent,
+        timeoutMs: 250,
+      })
+      try {
+        await vi.advanceTimersByTimeAsync(0)
+        expect(vi.getTimerCount()).toBe(timerBaseline + 1)
+        await vi.advanceTimersByTimeAsync(100)
+        expect(vi.getTimerCount()).toBe(timerBaseline + 1)
+        await vi.advanceTimersByTimeAsync(150)
+        const result = await handle.result
+        expect(result).toMatchObject({ value: null, stopReason: 'error', errorCode: 'TIMEOUT', agentsStarted: 1 })
+        expect(result.error).toContain('timed out after 250ms')
+        expect(childAbortReason).toBeDefined()
+        expect(disposed).toBe(1)
+        expect(vi.getTimerCount()).toBe(timerBaseline)
+        // Explicit cancellation after the timeout settled is a no-op.
+        handle.cancel('late cancel')
+        expect((await handle.result).stopReason).toBe('error')
+      } finally {
+        childResult.resolve({ output: [], stopReason: 'aborted' })
+        await handle.dispose()
+      }
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('clears the timer on normal completion and on cancellation', async () => {
+    vi.useFakeTimers()
+    try {
+      const active = await setup(async () => completed, 'typescript', { timeoutMs: 250 })
+      const baseline = vi.getTimerCount()
+      const run = active.ctx.workflowEngine.start({
+        script: 'return null',
+        meta: { name: 'deadline-complete', description: 'timer cleanup on completion' },
+        parent: active.parent,
+      })
+      expect(vi.getTimerCount()).toBe(baseline + 1)
+      await expect(run.result).resolves.toMatchObject({ stopReason: 'completed' })
+      expect(vi.getTimerCount()).toBe(baseline)
+      await vi.advanceTimersByTimeAsync(1_000)
+      expect((await run.result).stopReason).toBe('completed')
+      await run.dispose()
+
+      const cancelled = await setup(async (_bindings, spec) => await new Promise<PtcRunResult>((resolve) => {
+        spec.signal?.addEventListener('abort', () => {
+          resolve({ output: [], error: { kind: 'abort', message: 'aborted' } })
+        }, { once: true })
+      }), 'typescript', { timeoutMs: 250 })
+      const cancelBaseline = vi.getTimerCount()
+      const stopped = cancelled.ctx.workflowEngine.start({
+        script: 'return null',
+        meta: { name: 'deadline-cancel', description: 'timer cleanup on cancellation' },
+        parent: cancelled.parent,
+      })
+      await vi.advanceTimersByTimeAsync(0)
+      expect(vi.getTimerCount()).toBe(cancelBaseline + 1)
+      stopped.cancel('explicit stop')
+      expect(vi.getTimerCount()).toBe(cancelBaseline)
+      const result = await stopped.result
+      expect(result.stopReason).toBe('cancelled')
+      expect(result.error).toContain('explicit stop')
+      await vi.advanceTimersByTimeAsync(1_000)
+      expect((await stopped.result).stopReason).toBe('cancelled')
+      await stopped.dispose()
+    } finally {
+      vi.useRealTimers()
     }
   })
 })

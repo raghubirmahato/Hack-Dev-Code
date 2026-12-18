@@ -27,7 +27,7 @@ import {
 } from './domain.ts'
 import { formatScheduleLocalTime } from './domain.ts'
 import { appendDelivery } from './delivery-history.ts'
-import { scheduleBudgetOverrun } from './budget.ts'
+import { captureBudgetBaseline, retainBudgetAccounting, scheduleBudgetOverrun } from './budget.ts'
 import type { ScheduleTask } from './storage.ts'
 import type { DeliveryRetentionBounds, ScheduleDeliveryReceipt, ScheduleId, ScheduleSessionCreateSpec } from './types.ts'
 
@@ -235,6 +235,8 @@ export class ScheduleRuntime {
       }
       const target = await this.resolveTarget(task)
       if (this.stopping) throw new SourceError('The Schedule runtime is stopping.', 'SOURCE_CLOSED')
+      const deliveryTask = await captureBudgetBaseline(this.ctx, task, target.sessionId)
+      if (this.isStopping()) throw new SourceError('The Schedule runtime is stopping.', 'SOURCE_CLOSED')
       // Sample after Session restoration, which can take longer than one delivery interval.
       const occurrenceAt = new Date(Date.now()).toISOString()
       const held = task.target.kind !== 'new' ? [id] : []
@@ -246,7 +248,7 @@ export class ScheduleRuntime {
       const sent = await this.send(target.agent, text, held)
       const committed = new Set<ScheduleId>()
       try {
-        const delivered = this.delivered(task, {
+        const delivered = await this.delivered(deliveryTask, {
           scheduledAt: occurrenceAt, deliveredAt: sent.deliveredAt, messageId: sent.messageId, targetSessionId: target.sessionId,
         })
         await this.commit(delivered)
@@ -339,10 +341,16 @@ export class ScheduleRuntime {
       const now = Date.now()
       // Session restoration can span a wall-clock rollback; future members keep their timer obligation.
       admitted = admitted.filter(member => Date.parse(member.record.scheduledAt) <= now)
-      const deliveries = admitted.map(task => ({
-        task, occurrence: isRecurringScheduleRecord(task.record)
-          ? resolveRecurringOccurrence(task.record, now) : { occurrenceAt: task.record.scheduledAt },
-      }))
+      const deliveries: { task: ScheduleTask; occurrence: RecurringOccurrence }[] = []
+      for (const member of admitted) {
+        const deliveryTask = await captureBudgetBaseline(this.ctx, member, target.sessionId)
+        deliveries.push({
+          task: deliveryTask,
+          occurrence: isRecurringScheduleRecord(deliveryTask.record)
+            ? resolveRecurringOccurrence(deliveryTask.record, now) : { occurrenceAt: deliveryTask.record.scheduledAt },
+        })
+      }
+      if (this.isStopping()) return []
       const single = deliveries[0]
       if (single === undefined) return []
       const text = batch
@@ -354,7 +362,7 @@ export class ScheduleRuntime {
       const sent = await this.send(target.agent, text, held)
       try {
         for (const { task, occurrence } of deliveries) {
-          await this.commit(this.advanced(task, occurrence, {
+          await this.commit(await this.advanced(task, occurrence, {
             scheduledAt: occurrence.occurrenceAt, deliveredAt: sent.deliveredAt, messageId: sent.messageId,
             targetSessionId: target.sessionId,
           }))
@@ -398,6 +406,11 @@ export class ScheduleRuntime {
     // accumulates across occurrences nor carries a deferral forward.
     const anchor = Date.parse(task.record.scheduledAt) - occurrence >= interval ? occurrence : Date.parse(receipt.deliveredAt)
     return anchor + interval
+  }
+
+  /** Whether teardown has begun; read through a call so an earlier check cannot narrow the flag across awaits. */
+  private isStopping(): boolean {
+    return this.stopping
   }
 
   /** Whether the Workspace registry lists this Session as archived; without a registry, no Session is archived. */
@@ -510,9 +523,17 @@ export class ScheduleRuntime {
   }
 
   /** Apply one receipt to the target, involved Sessions, and history while keeping the scheduled occurrence. */
-  private delivered(task: ScheduleTask, receipt: ScheduleDeliveryReceipt): ScheduleTask {
+  private async delivered(task: ScheduleTask, receipt: ScheduleDeliveryReceipt): Promise<ScheduleTask> {
+    const history = appendDelivery(task, receipt, this.limits.retention)
+    const retained = new Set<SessionIdType>(history.deliveryHistory.records.map(record => record.targetSessionId))
+    const accounting = await retainBudgetAccounting(this.ctx, task, retained)
+    const {
+      budgetBaselines: _retiredBaselines,
+      budgetCarry: _retiredCarry,
+      ...retainedTask
+    } = task
     return {
-      ...task,
+      ...retainedTask,
       target: task.target.kind === 'new_once' ? { kind: 'session', sessionId: receipt.targetSessionId } : task.target,
       // Each delivery of a `new` target creates a Session; recording them all would grow the task without bound.
       involvedSessionIds: task.target.kind === 'new'
@@ -524,15 +545,16 @@ export class ScheduleRuntime {
       )).toISOString(),
       pendingDelivery: undefined,
       lastFailure: undefined,
-      ...appendDelivery(task, receipt, this.limits.retention),
+      ...history,
+      ...accounting,
     }
   }
 
   /** Apply one timed receipt and advance the rule that owns dispatch to its next target. */
-  private advanced(task: ScheduleTask, occurrence: RecurringOccurrence, receipt: ScheduleDeliveryReceipt): ScheduleTask {
+  private async advanced(task: ScheduleTask, occurrence: RecurringOccurrence, receipt: ScheduleDeliveryReceipt): Promise<ScheduleTask> {
     const scheduledAt = occurrence.nextScheduledAt ?? occurrence.occurrenceAt
     return {
-      ...this.delivered(task, receipt),
+      ...await this.delivered(task, receipt),
       record: { ...task.record, scheduledAt },
       status: occurrence.nextScheduledAt === undefined ? 'ended' : 'active',
     }

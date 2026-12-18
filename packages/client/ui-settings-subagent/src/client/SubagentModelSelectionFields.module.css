@@ -14,6 +14,14 @@
   color: var(--dsw-alias-label-primary);
 }
 
+@media (max-width: 767px) {
+  .modelRow {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+  }
+}
+
 .toggleLabel {
   flex: 1;
   min-width: 0;

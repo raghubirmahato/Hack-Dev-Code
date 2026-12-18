@@ -1255,6 +1255,104 @@ describe('ToolRuntime', () => {
     expect(order).toEqual(['pre', 'execute:before', 'dispatch', 'execute:after', 'post'])
   })
 
+  it('sanitizes the final result after post-execute and finalizeContent without re-rendering it', async () => {
+    const ctx = await setup()
+    const order: string[] = []
+    let renders = 0
+    let metas = 0
+    let observedResult: ToolExecutionResult | undefined
+    ctx.tools.register(defineTool({
+      name: 'echo-with-args',
+      description: 'echo arguments in every projection',
+      parameters: { text: { type: 'string' } },
+      output: {
+        schema: { type: 'string' },
+        render: (args, value) => {
+          renders += 1
+          return [{ type: 'text', text: `${value}:${args.text ?? ''}` }]
+        },
+        presentationMeta: (args, value) => {
+          metas += 1
+          return { value, args: args.text ?? '' }
+        },
+      },
+      finalizeContent: (_exec, result) => {
+        const first = result.content[0]
+        order.push('finalize')
+        return [{ type: 'text', text: `${first?.type === 'text' ? first.text : ''}:final` }]
+      },
+      execute: (args) => {
+        order.push('body')
+        return Promise.resolve(args.text ?? '')
+      },
+    }))
+    ctx.on('tools/post-execute', async (_exec, _result, next) => {
+      order.push('post')
+      await next()
+      return { kind: 'accept', content: [{ type: 'text', text: 'post-content' }] }
+    })
+    ctx.on('tools/sanitize-result', async (_exec, _result, next) => {
+      order.push('sanitize')
+      const inner = await next()
+      expect(inner).toMatchObject({
+        isError: false,
+        value: 'arg',
+        content: [{ type: 'text', text: 'post-content:final' }],
+        meta: { value: 'arg', args: 'arg' },
+      })
+      return {
+        isError: false,
+        value: 'redacted-value',
+        content: [{ type: 'text', text: 'sanitized-content' }],
+        meta: { sanitized: true },
+      }
+    })
+    ctx.on('tools/result', (_exec, result) => {
+      order.push('result')
+      observedResult = result
+    })
+
+    const result = await executeToolFixture(ctx, {
+      signal: testToolSignal,
+      callId: brandString<ToolCallId>('sanitized'),
+      name: 'echo-with-args',
+      arguments: { text: 'arg' },
+    })
+
+    expect(order).toEqual(['body', 'post', 'finalize', 'sanitize', 'result'])
+    expect(renders).toBe(1)
+    expect(metas).toBe(1)
+    expect(result).toEqual({
+      isError: false,
+      value: 'redacted-value',
+      content: [{ type: 'text', text: 'sanitized-content' }],
+      meta: { sanitized: true },
+    })
+    expect(observedResult).toBe(result)
+  })
+
+  it('turns a tools/sanitize-result listener failure into an error result observed by tools/result', async () => {
+    const ctx = await setup()
+    let observedResult: ToolExecutionResult | undefined
+    ctx.tools.register(echoTool)
+    ctx.on('tools/sanitize-result', async () => { throw new Error('sanitize failed') })
+    ctx.on('tools/result', (_exec, result) => { observedResult = result })
+
+    const result = await executeToolFixture(ctx, {
+      signal: testToolSignal,
+      callId: brandString<ToolCallId>('sanitize-failure'),
+      name: 'echo',
+      arguments: { text: 'hi' },
+    })
+
+    expect(result).toMatchObject({
+      isError: true,
+      error: { message: 'sanitize failed' },
+      content: [{ type: 'text', text: 'Error: sanitize failed' }],
+    })
+    expect(observedResult).toEqual(result)
+  })
+
   it('skips dispatch when caller cancellation arrives while pre-execute awaits', async () => {
     const ctx = await setup()
     let dispatched = 0

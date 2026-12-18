@@ -8,6 +8,7 @@
   "files": [
     "src/client/index.ts",
     "src/client/PlaybookProposalCard.tsx",
+    "src/client/locales.ts",
     "src/types.ts"
   ]
 }

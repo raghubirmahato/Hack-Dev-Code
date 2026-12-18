@@ -7,7 +7,7 @@ kind: "package-bundle"
 
 ## Summary
 
-Enable Computer Use from Plugins on macOS and Windows for existing and new sessions. PTC uses the `cua` binding through `run_code`. Other presets receive `cua_run_code`. The bundle ships with DSH switched off and appears in the Experimental plugins list on supported Hosts. Each Host loads its platform's native provider and the shared permission page. Disabled profiles prepare no native components and register neither CUA tools nor their model guidance.
+Enable Computer Use from Plugins on macOS, Windows and Linux. PTC uses the `cua` binding through `run_code`; other presets receive `cua_run_code`. It ships switched off in Experimental plugins. Each Host loads one matching provider and permission page: native macOS on macOS, and the cross-platform Cua Driver native provider (window-targeted and `desktop_*` tools) on Windows and Linux. Browser Use attaches to a signed-in website session bound to a Chrome profile when present, otherwise it launches a persistent Chrome. The Windows provider row stays defined but disabled; never load both. Disabled profiles prepare no native components, tools or guidance.
 
 ## Table of Contents
 
@@ -22,11 +22,11 @@ Enable Computer Use from Plugins on macOS and Windows for existing and new sessi
 <a id="use-this-package"></a>
 ## Use this package
 
-On macOS or Windows, open **Plugins → More** and switch on **Computer use** in the Experimental plugins list. An enabled bundle also appears in the main plugin list; switching it off returns it to the Experimental plugins list only. Once enabled, the details show usage guidance below the preview and above the settings. On Windows they also explain how to configure the helper.
+On macOS, Windows or Linux, open **Plugins → More** and switch on **Computer use** in the Experimental plugins list. An enabled bundle also appears in the main plugin list; switching it off returns it to the Experimental plugins list only. Once enabled, the details show usage guidance below the preview and above the settings. Windows and Linux use the Cua Driver native runtime and its platform requirements; Linux whole-desktop tools need X11 utilities or a Wayland setup described in the provider README.
 
 On macOS, the bundle ships with DSH and updates with it, so enabling it downloads nothing. Published packages contain the signed and notarized helper; users need no compiler. Source Web and development Desktop prepare an ad-hoc helper when enabled. Grant Accessibility and Screen Recording to `DSH Computer Use.app`.
 
-Native preparation and access requirements belong to the [macOS provider](../cua-macos/README.md) and [Windows provider](../cua-windows/README.md). For source Web, run these commands from the repository root:
+Native preparation and access requirements belong to the [macOS provider](../../computer-use/cua-macos/README.md), the [Cua Driver native provider](../../computer-use/computer-use-cua-driver-native/README.md) and the opt-in [Windows provider](../../experimental/cua-windows/README.md). For source Web, run these commands from the repository root:
 
 ```sh
 pnpm run build
@@ -39,7 +39,7 @@ The switch saves bundle selection in the profile’s `package.json`. PTC session
 
 Disabling unloads the provider and withdraws CUA tools from its Agent scopes. Runtime configuration, the new-session default and saved grants remain.
 
-The bundle supports macOS and native Windows DSH Hosts; it does not enable Windows Computer Use from WSL. Native providers are optional dependencies, and each Host loads only its matching provider; shared CUA and Client packages remain in the installation. Other Hosts hide the bundle from default plugin lists and model recommendations and refuse enablement before saving settings. Explicit profile dependencies and saved selections remain visible for management. An already selected bundle is skipped at startup with a diagnostic and remains available for deselection; saved user settings remain. A browser on another operating system can connect to a supported DSH Host.
+The bundle supports macOS, Windows and Linux DSH Hosts; it does not enable Windows Computer Use from WSL. Native providers are optional dependencies, and each Host loads only its matching provider; shared CUA and Client packages remain in the installation. Other Hosts hide the bundle from default plugin lists and model recommendations and refuse enablement before saving settings. Explicit profile dependencies and saved selections remain visible for management. An already selected bundle is skipped at startup with a diagnostic and remains available for deselection; saved user settings remain. A browser on another operating system can connect to a supported DSH Host.
 
 If preparation fails, the saved selection remains and CUA operations stay unavailable. Refresh or reopen the plugin page to read the component diagnostic, correct its cause, then restart DSH.
 
@@ -53,7 +53,7 @@ Explicit activation runs a read-only permission check, which may start a helper 
 <details>
 <summary>Maintainer details</summary>
 
-The bundle patch mounts the native provider and permission UI with `agentPreset: ptc`. Using the exported `cordis.patch.yml` directly as an overlay bypasses bundle admission; its row-level conditions load the macOS provider only on macOS and the Windows provider only on native Windows. Shared entries alone do not provide computer control. Existing Agent scopes register the tools without changing preset documents. [CUA](../cua/README.md) owns registration and disposal.
+The bundle patch mounts the provider registry, one platform runner and the permission UI with `agentPreset: ptc`. Using the exported `cordis.patch.yml` directly as an overlay bypasses bundle admission; its row-level conditions load the macOS provider (`@hackdevcode/dsh-cua-macos`) only on Darwin and the cross-platform provider (`@hackdevcode/dsh-computer-use-cua-driver-native`) only away from Darwin. The older `@hackdevcode/dsh-cua-windows` row is disabled so a second provider can never register beside it; the registry rejects a second registration anyway. Shared entries alone do not provide computer control. Existing Agent scopes register the tools without changing preset documents. [CUA](../../computer-use/cua/README.md) owns registration and disposal.
 
 </details>
 
@@ -73,7 +73,7 @@ The bundle patch mounts the native provider and permission UI with `agentPreset:
 
 #### What the model sees
 
-Existing and new PTC sessions receive `cua` through the generated SDK and `run_code`, plus CUA guidance. Other Agents receive `cua_run_code` and the same operation guidance. Disabling withdraws these contributions and disposes the dedicated CUA runtime. [CUA](../cua/README.md) and [PTC](../../ptc-runtime/ptc-runtime-node/README.md#persistent-repl) own the interfaces and output semantics.
+Existing and new PTC sessions receive `cua` through the generated SDK and `run_code`, plus CUA guidance. Other Agents receive `cua_run_code` and the same operation guidance. Disabling withdraws these contributions and disposes the dedicated CUA runtime. [CUA](../../computer-use/cua/README.md) and [PTC](../../ptc-runtime/ptc-runtime-node/README.md#persistent-repl) own the interfaces and output semantics.
 
 #### Token effect
 
@@ -87,7 +87,8 @@ CUA activation and removal change tool schemas and system guidance; subsequent r
 
 <a id="known-limitations-and-deferred-work"></a>
 
-- Windows npm installations require a separate native helper. Configure `helperPath` for the matching architecture as described in [Windows setup](../cua-windows/README.md#setup).
+- Windows npm installations require a separate native helper. Configure `helperPath` for the matching architecture as described in [Windows setup](../../experimental/cua-windows/README.md#setup-and-configuration).
+- The default Windows and Linux provider is Cua Driver native, not the old opt-in native Windows helper; Linux whole-desktop features need desktop utilities or Wayland helpers documented in the provider README.
 - System permissions require the user’s approval in macOS; enabling the bundle does not grant them.
 - PTC execution is shared by the profile and configured independently of the CUA provider's program runtime. A Host without HMR applies saved changes at restart.
 

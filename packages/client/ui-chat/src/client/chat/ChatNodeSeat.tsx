@@ -130,9 +130,10 @@ export const ChatNodeSeat = memo(function ChatNodeSeat({
       disclosureReset.set(disclosureReset.getSnapshot() + 1)
     }
   }, [processMember, processHidden, wrapperRef, disclosureReset])
-  const turnOpen = routedNode?.location.kind === 'turn' || routedNode?.location.kind === 'step'
-    ? routedNode.location.turn.status === 'open'
-    : false
+  const turnStatus = routedNode?.location.kind === 'turn' || routedNode?.location.kind === 'step'
+    ? routedNode.location.turn.status
+    : undefined
+  const turnOpen = turnStatus === 'open'
   const stepRunsGroupedHere = usePresentation(policy =>
     stepRunsGrouped(policy.stepGrouping, turnOpen, bottom === true && deferCollapse))
   const owner = useMemo<ChatNodeOwnerProps | null>(() => node === undefined
@@ -170,6 +171,7 @@ export const ChatNodeSeat = memo(function ChatNodeSeat({
       data-chat-group-part={groupPart}
       data-chat-flow-kind={routedNode.kind}
       data-chat-turn={turn}
+      data-chat-settled={turnStatus === 'closed' ? '' : undefined}
       data-turn-process-member={processMember || undefined}
       data-turn-process-hidden={processHidden || undefined}
     >

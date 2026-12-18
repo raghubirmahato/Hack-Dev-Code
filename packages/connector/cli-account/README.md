@@ -42,7 +42,7 @@ The [base bundle](../../bundle/base/cordis.patch.yml) loads the Service in every
 |---|---|---|
 | `commandTimeoutMs` | `30000` | Deadline in milliseconds for a command that does not wait for the user, including executable lookup; it applies to every registered CLI |
 
-The generated [configuration catalog](../../../docs/config-catalog.md#deepseek-aidsh-cli-account) is the exhaustive source for every accepted field. A value below 1 or above 2147483647 fails at load.
+The generated [configuration catalog](../../../docs/config-catalog.md#hackdevcodedsh-cli-account) is the exhaustive source for every accepted field. A value below 1 or above 2147483647 fails at load.
 
 ### Register a CLI and its account
 

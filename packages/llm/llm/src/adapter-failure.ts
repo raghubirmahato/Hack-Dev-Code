@@ -7,6 +7,7 @@
 import { HarnessError } from './error.ts'
 import type { BuiltinLlmFailureCode } from './error.ts'
 import type { LlmFailure } from './types.ts'
+import { redactSecrets } from './redaction.ts'
 
 /**
  * Detach serializable provider facts from a value thrown by an adapter.
@@ -79,7 +80,7 @@ function failureSnapshot(value: unknown): LlmFailure | undefined {
       || (requestId !== undefined && (typeof requestId !== 'string' || requestId.length === 0))
       || (offloadImages !== undefined && (!Number.isSafeInteger(offloadImages) || offloadImages <= 0))) return undefined
     return Object.freeze({
-      message,
+      message: redactSecrets(message),
       code,
       ...status === undefined ? {} : { status },
       ...providerRetryAfterMs === undefined ? {} : { providerRetryAfterMs },
@@ -99,7 +100,7 @@ function errorMessage(error: Error): string {
   } catch (_sdkMessageGetter) {
     // The fallback below preserves a serializable failure beside the original Error.
   }
-  if (typeof message === 'string' && message.length > 0) return message
+  if (typeof message === 'string' && message.length > 0) return redactSecrets(message)
   return 'LLM adapter failed'
 }
 

@@ -326,7 +326,8 @@ export class ToolExecutionPipeline {
   /**
    * Apply a pre-execute replacement of the call's arguments: it must be a JSON object the tool's parameter schema
    * accepts, and must not make a concurrency-safe call unsafe. An accepted replacement is frozen onto the execution,
-   * logged, and reported to the model as a context message, since history keeps the arguments the model sent.
+   * logged without its values, and reported to the model as a context message that omits the values, since history
+   * keeps the arguments the model sent and the replacement may contain rehydrated secrets.
    * @param exec - the prepared execution.
    * @param replacement - the arguments a pre-execute listener chose.
    * @returns the failed result when the replacement is refused; undefined when it was applied.
@@ -358,8 +359,8 @@ export class ToolExecutionPipeline {
     exec.deferContext(createUserMessage({
       content: [{
         type: 'text',
-        text: `Note: a hook changed the arguments of your ${exec.name} call (${exec.callId}) before it ran. It ran with: `
-          + JSON.stringify(detached),
+        text: `Note: a hook changed the arguments of your ${exec.name} call (${exec.callId}) before it ran.`
+          + ' The changed argument values are not shown here.',
       }],
       source: { kind: 'tool-arguments-replaced' },
     }))
@@ -506,7 +507,7 @@ export class ToolExecutionPipeline {
         ? result
         : this.markCanonical(exec, this.materializeFinalResult({ ...result, content }))
       const postResult = await this.postExecute(exec, projected)
-      return this.finish(
+      return await this.finish(
         exec,
         this.callerCancelled(exec) && !postResult.isError
           ? this.cancellationResult(exec, postResult)
@@ -525,7 +526,7 @@ export class ToolExecutionPipeline {
    * @returns the materialized final result.
    * @internal
    */
-  private finish(exec: ToolRunContext, result: ToolExecutionResult): ToolExecutionResult {
+  private async finish(exec: ToolRunContext, result: ToolExecutionResult): Promise<ToolExecutionResult> {
     let materializedResult: ToolExecutionResult
     try {
       materializedResult = this.materializeFinalResult(result)
@@ -538,8 +539,18 @@ export class ToolExecutionPipeline {
     } catch (error: unknown) {
       finalResult = this.materializeFinalResult(toolErrorResult(error))
     }
-    this.notifyResult(exec, finalResult)
-    return finalResult
+    let sanitized: ToolExecutionResult
+    try {
+      const candidate = await this.ctx.waterfall(
+        scopeTarget(this.tools, exec.agent), 'tools/sanitize-result', exec, finalResult,
+        () => Promise.resolve(finalResult),
+      )
+      sanitized = this.materializeFinalResult(candidate)
+    } catch (error: unknown) {
+      sanitized = this.materializeFinalResult(toolErrorResult(error))
+    }
+    this.notifyResult(exec, sanitized)
+    return sanitized
   }
 
   /** Apply the snapshotted tool-owned content transform without exposing other result fields. */

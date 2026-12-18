@@ -17,7 +17,7 @@ import { renderGoalRoundPrompt } from './prompt.ts'
 export { renderGoalRoundPrompt } from './prompt.ts'
 export { goalBootDomain, RECOVERY_NOTE } from './boot-resume.ts'
 import { applyBootResume, BootResumeConfig } from './boot-resume.ts'
-import { budgetOverrun, type BudgetBaselines } from './budget.ts'
+import { budgetOverrun } from './budget.ts'
 
 export const name = 'goal-round-driver'
 export const inject = ['agents', 'goals', 'sessions']
@@ -101,7 +101,6 @@ export function apply(ctx: Context, config: Config = {}): void {
     ctx.inject(['storageDomain'], (inner) => { void applyBootResume(inner, config.unattendedPreset) })
   }
   const states = new Map<Agent, DriverState>()
-  const baselines: BudgetBaselines = new Map()
   // Releases drivers still joining subagents when the plugin unloads.
   const unloading = Promise.withResolvers<void>()
 
@@ -249,7 +248,7 @@ export function apply(ctx: Context, config: Config = {}): void {
       return
     }
     // The usage read awaits, so the checkpoint is rechecked before acting on this goal view.
-    const overrun = await budgetOverrun(ctx, agent, goal, baselines, Date.now())
+    const overrun = await budgetOverrun(ctx, goal, Date.now())
     if (!readyAfterCheckpoint(state)) return
     if (overrun !== undefined) {
       ctx.goals.block(agent, goalRef(goal), { code: 'budget-exceeded', message: overrun })

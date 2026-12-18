@@ -2073,4 +2073,161 @@ describe('ConversationNodeAssembler', () => {
     expect(start).toHaveBeenCalledTimes(2)
     expect([...testSnapshot(assembler)?.nodes.values() ?? []][0]?.data).toEqual([0, 1, 2])
   })
+
+  it('settles one attempt through the transient index without scanning the loaded window', () => {
+    interface State { readonly events: readonly string[] }
+    const definition: ConversationNodeDefinition<State> = {
+      kind: 'indexed-settlement',
+      target: 'test',
+      match: (event) => {
+        if (event.type === 'step/start') return { id: '1:1', role: 'start' }
+        if (event.type === 'assistant/live-chunk'
+          || event.type === 'assistant/message'
+          || event.type === 'assistant/attempt') return { id: '1:1', role: 'update' }
+        return null
+      },
+      start: () => ({ events: [] }),
+      update: (context, match) => ({
+        events: [...context.state.events, match.event.type === 'assistant/live-chunk'
+          ? `transient:${match.event.data.attemptId}`
+          : match.event.type],
+      }),
+      buildViewNode: context => node(context, context.state?.events ?? []),
+    }
+    const assembler = new ConversationNodeAssembler(
+      new TestEventDefinitions([definition]),
+      new TestViewDefinitions([testView()]),
+    )
+    const window: SessionEventLikeEntry[] = [
+      input(at(SessionSeq(1), 'step/start', { turn: 1, step: 1 })),
+      ...Array.from({ length: 5_000 }, (_, index) => input(at(SessionSeq(index + 2), 'ignored/event', {}))),
+    ]
+    const attempt = (seq: number, id: string): SessionEventLikeEntry => ({
+      type: 'transient',
+      event: {
+        type: 'assistant/live-chunk',
+        seq,
+        time: 1_700_000_000_000 + seq,
+        data: {
+          attemptId: brandString<LlmAttemptId>(id), turn: 1, step: 1,
+          chunk: { type: 'text-delta', index: 0, text: 'x' },
+        },
+      },
+    })
+    assembler.replaceWindow([...window, attempt(5001.5, 'first'), attempt(5002.5, 'second')], false)
+    assembler.flush()
+    const inputs = Reflect.get(assembler, 'inputs') as Map<number, SessionEventLikeEntry>
+    const values = vi.spyOn(inputs, 'values')
+    const forEach = vi.spyOn(inputs, 'forEach')
+    try {
+      expect(assembler.settleAssistant(brandString<LlmAttemptId>('first'))).toBe('immediate')
+      expect(values).not.toHaveBeenCalled()
+      expect(forEach).not.toHaveBeenCalled()
+      assembler.flush()
+    } finally {
+      values.mockRestore()
+      forEach.mockRestore()
+    }
+    expect([...testSnapshot(assembler)?.nodes.values() ?? []][0]?.data)
+      .toEqual(['transient:second'])
+
+    expect(assembler.settleAssistant(brandString<LlmAttemptId>('second'))).toBe('immediate')
+    assembler.flush()
+    expect([...testSnapshot(assembler)?.nodes.values() ?? []][0]?.data).toEqual([])
+    expect(Reflect.get(assembler, 'transientsByAttempt') as Map<LlmAttemptId, Set<number>>).toEqual(new Map())
+  })
+
+  it('skips Location rebuild when an empty prepend only closes the window prefix', () => {
+    const definition: ConversationNodeDefinition<number> = {
+      kind: 'empty-prepend',
+      target: 'test',
+      match: event => event.type === 'user/message' ? { id: 'one', role: 'start' } : null,
+      start: () => 1,
+      update: context => context.state,
+      buildViewNode: context => node(context, context.state),
+    }
+    const assembler = new ConversationNodeAssembler(
+      new TestEventDefinitions([definition]),
+      new TestViewDefinitions([testView()]),
+    )
+    assembler.replaceWindow([input(at(SessionSeq(10), 'user/message', {
+      id: 'm10', content: [], source: { kind: 'user' },
+    }))], true)
+    assembler.flush()
+    const rebuild = vi.spyOn(ConversationLocationIndex.prototype, 'rebuild')
+    try {
+      expect(assembler.prepend([], false)).toBe('none')
+      expect(rebuild).not.toHaveBeenCalled()
+      assembler.flush()
+    } finally {
+      rebuild.mockRestore()
+    }
+    expect([...testSnapshot(assembler)?.nodes.values() ?? []][0]?.data).toBe(1)
+  })
+
+  it('preserves an immutable Turn map across tail boundary updates', () => {
+    const index = new ConversationLocationIndex()
+    const count = 500
+    const entries = Array.from({ length: count }, (_, offset) => (
+      input(at(SessionSeq(offset + 1), 'turn/start', { turn: offset + 1 }))
+    ))
+    index.rebuild(entries)
+    const before = index.snapshot()
+    const base = Reflect.get(before.turns, 'base') as object
+    const stepStart = at(SessionSeq(count + 1), 'step/start', { turn: count, step: 1 })
+    index.appendBoundary(stepStart)
+    const after = index.snapshot()
+    expect(after).not.toBe(before)
+    expect(after.turns.get(count)?.steps[0]?.step).toBe(1)
+    expect(before.turns.get(count)?.steps).toEqual([])
+    expect(Reflect.get(after.turns, 'base')).toBe(base)
+    expect(after.turns.get(1)).toBe(before.turns.get(1))
+    expect(after.turns.size).toBe(count)
+
+    for (let step = 2; step <= 40; step++) {
+      index.appendBoundary(at(SessionSeq(count + step), 'step/start', { turn: count, step }))
+    }
+    expect(index.snapshot().turns.size).toBe(count)
+    expect(index.snapshot().turns.get(count)?.steps.length).toBe(40)
+    expect(before.turns.get(count)?.steps).toEqual([])
+  })
+
+  it('prunes unloaded Location data stores while retaining observed sources', () => {
+    const index = new ConversationLocationIndex()
+    const entries = Array.from({ length: 50 }, (_, offset) => [
+      input(at(SessionSeq(offset * 2 + 1), 'turn/start', { turn: offset + 1 })),
+      input(at(SessionSeq(offset * 2 + 2), 'step/start', { turn: offset + 1, step: 1 })),
+    ]).flat()
+    index.rebuild(entries)
+    const stores = () => ({
+      turns: Reflect.get(index, 'turnDataStores') as Map<number, unknown>,
+      steps: Reflect.get(index, 'stepDataStores') as Map<string, unknown>,
+    })
+    expect(stores().turns.size).toBe(50)
+    expect(stores().steps.size).toBe(50)
+    const firstStep = index.snapshot().turns.get(1)!.steps[0]!
+    const firstSource = firstStep.data.source('scope-probe')
+    const secondStep = index.snapshot().turns.get(2)!.steps[0]!
+    const secondSource = secondStep.data.source('scope-probe')
+    expect(index.replaceData([{
+      owner: 'scope-probe:2:1',
+      data: { kind: 'step', turn: 2, step: 1, key: 'scope-probe', value: { value: 1 } },
+    }])).toBe(true)
+    index.publishData()
+    const removedListener = vi.fn()
+    secondSource.subscribe(removedListener)
+
+    index.rebuild(entries.slice(0, 4))
+    expect(stores().turns.size).toBe(2)
+    expect(stores().steps.size).toBe(2)
+    expect(index.snapshot().turns.get(1)!.steps[0]!.data.source('scope-probe')).toBe(firstSource)
+
+    index.rebuild(entries.slice(0, 2))
+    expect(stores().turns.size).toBe(1)
+    expect(stores().steps.size).toBe(2)
+    expect(index.replaceData([])).toBe(true)
+    index.publishData()
+    expect(removedListener).toHaveBeenCalledOnce()
+    expect(secondSource.getSnapshot()).toBeUndefined()
+  })
 })

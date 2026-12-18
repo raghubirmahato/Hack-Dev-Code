@@ -83,6 +83,11 @@ export interface SessionMcpOptions {
   command: string
   /** Arguments passed directly without a shell. */
   args: string[]
+  /**
+   * Optional per-Session argument resolver called once when each Session opens, replacing `args`. Use when
+   * arguments depend on current state such as which signed-in website browser is available.
+   */
+  resolveArgs?: () => Promise<string[]> | string[]
   /** Explicit overrides merged into the MCP client's scrubbed child environment. */
   env?: Record<string, string>
   /** Per-call timeout override; omission retains the MCP client default. */
@@ -181,11 +186,13 @@ export function mountSessionMcp(ctx: Context, options: SessionMcpOptions): void 
           })
           // A host per Agent mounts the client in the Agent's scope and reports the tools that client registered.
           const host = new McpClient.McpClientHost(scope.ctx.isolate('mcpClientHost'))
+          const args = options.resolveArgs === undefined ? options.args : await options.resolveArgs()
+          signal.throwIfAborted()
           const client = await host.mount(McpClient.Config({
             transport: 'stdio',
             serverName: options.name,
             command: options.command,
-            args: options.args,
+            args,
             ...options.env === undefined ? {} : { env: options.env },
             cwd: await workingDirectory.ensure(agent, signal),
             ...options.toolCallTimeoutMs === undefined ? {} : { toolCallTimeoutMs: options.toolCallTimeoutMs },

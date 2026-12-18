@@ -218,6 +218,37 @@ describe('MediaCache SQLite store', () => {
     await rm(`${dbPath}-wal`, { force: true })
     await rm(`${dbPath}-shm`, { force: true })
   })
+
+  it('enforces a UTF-8 byte budget alongside the row limit and skips oversized payloads', async () => {
+    const dir = await tempDir('dsh-media-cache-bytes-')
+    const dbPath = join(dir, 'bytes.sqlite')
+    const ctx = new Context()
+    contexts.push(ctx)
+    await ctx.plugin(MediaCache, { dbPath, maxEntries: 100, maxBytes: 1024 })
+
+    // Each JSON string payload is 402 bytes. Touching the first makes the second the LRU row.
+    const value = 'a'.repeat(400)
+    await ctx.mediaCache.set('sha256:a', 'ocr_text', 'v1', value)
+    await ctx.mediaCache.set('sha256:b', 'ocr_text', 'v1', value)
+    expect(await ctx.mediaCache.get<string>('sha256:a', 'ocr_text', 'v1')).toBe(value)
+    await ctx.mediaCache.set('sha256:c', 'ocr_text', 'v1', value)
+    expect(await ctx.mediaCache.get<string>('sha256:a', 'ocr_text', 'v1')).toBe(value)
+    expect(await ctx.mediaCache.get<string>('sha256:b', 'ocr_text', 'v1')).toBeUndefined()
+    expect(await ctx.mediaCache.get<string>('sha256:c', 'ocr_text', 'v1')).toBe(value)
+
+    // Byte accounting is UTF-8: two 200-character strings of U+6F22 are 1204 bytes, over the 1024-byte budget.
+    const wide = '\u6f22'.repeat(200)
+    await ctx.mediaCache.set('sha256:w1', 'image_description', 'v1', wide)
+    await ctx.mediaCache.set('sha256:w2', 'image_description', 'v1', wide)
+    expect(await ctx.mediaCache.get<string>('sha256:w1', 'image_description', 'v1')).toBeUndefined()
+    expect(await ctx.mediaCache.get<string>('sha256:w2', 'image_description', 'v1')).toBe(wide)
+
+    // A payload larger than the whole budget is not stored and removes an older value under the same key.
+    await ctx.mediaCache.set('sha256:oversized', 'audio_transcript', 'v1', 'small')
+    expect(await ctx.mediaCache.get<string>('sha256:oversized', 'audio_transcript', 'v1')).toBe('small')
+    await ctx.mediaCache.set('sha256:oversized', 'audio_transcript', 'v1', 'x'.repeat(1100))
+    expect(await ctx.mediaCache.get<string>('sha256:oversized', 'audio_transcript', 'v1')).toBeUndefined()
+  })
 })
 
 describe('MediaCache integration with llm-vision-bridge and read_audio', () => {

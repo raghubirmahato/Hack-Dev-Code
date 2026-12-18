@@ -1,14 +1,14 @@
-/** Signed out with empty local caches, enabling voice input offers DeepSeek sign-in or local setup without starting installation. */
+/** Signed out with empty local caches, enabling voice input guides the user to local model setup without starting installation. */
 import { fileURLToPath } from 'node:url'
 import { chromium, type Browser } from 'playwright'
 import { expect, it, onTestFinished } from 'vitest'
 import { captureStableAria, compareOrRefreshGolden, launchWebScaffold, watchConsole, webSnapshotMode, type WebScaffold } from './scaffold.ts'
-import { newEnglishPage } from './support.ts'
+import { connectFreshWorkspace, newEnglishPage, openSettings } from './support.ts'
 
 const bundle = fileURLToPath(new URL('../../../packages/experimental/voice-input-bundle', import.meta.url))
 const expected = fileURLToPath(new URL('./expected/voice-setup.expected.md', import.meta.url))
 
-it('offers sign-in or local setup when a signed-out user enables the voice plugin and lets the user postpone it', async () => {
+it('offers local setup when a signed-out user enables the voice plugin and lets the user postpone it', async () => {
   const resources: { scaffold?: WebScaffold; browser?: Browser } = {}
   onTestFinished(async () => {
     try { await resources.browser?.close() } finally { await resources.scaffold?.close() }
@@ -19,11 +19,15 @@ it('offers sign-in or local setup when a signed-out user enables the voice plugi
   resources.browser = browser
   const page = await newEnglishPage(browser), tripwire = watchConsole(page)
   await page.goto(scaffold.authenticatedUrl)
-  await page.getByRole('button', { name: 'Plugins', exact: true }).click()
+  await connectFreshWorkspace(page, scaffold.workspaceCwd)
+  await openSettings(page, 'en')
+  const settings = page.getByRole('dialog', { name: 'Settings', exact: true })
+  await settings.getByRole('button', { name: 'Plugins', exact: true }).click()
+  await settings.waitFor({ state: 'hidden' })
   const toggle = page.getByRole('switch', { name: 'Enable Voice input', exact: true })
   await toggle.waitFor()
   expect(await toggle.getAttribute('aria-checked')).toBe('false')
-  const dialog = page.getByRole('dialog', { name: 'Prepare speech recognition', exact: true })
+  const dialog = page.getByRole('dialog', { name: 'Set up voice input before recording', exact: true })
   expect(await dialog.count()).toBe(0)
   await toggle.click()
   await dialog.waitFor()
@@ -35,12 +39,13 @@ it('offers sign-in or local setup when a signed-out user enables the voice plugi
   expect(await card.getByRole('status').textContent()).toBe('')
   await toggle.click()
   await page.getByRole('switch', { name: 'Enable Voice input', exact: true, checked: false }).click()
-  await dialog.getByRole('button', { name: 'Download local model', exact: true }).click()
-  await page.getByRole('button', { name: 'Download and prepare', exact: true }).waitFor()
+  await dialog.getByRole('button', { name: 'Go to setup', exact: true }).click()
+  const sensevoice = page.locator('[data-speech-provider="sensevoice-local"]')
+  await sensevoice.getByRole('button', { name: 'Download and prepare', exact: true }).waitFor()
   expect(await dialog.count()).toBe(0)
-  expect(await page.getByText('Local models will be downloaded to the machine running DSH. No Python or compiler is required.', { exact: true }).count()).toBe(1)
+  expect(await sensevoice.getByText('Local models will be downloaded to the machine running DSH. No Python or compiler is required.', { exact: true }).count()).toBe(1)
   expect(await page.getByText('Audio is recognized on the machine running DSH. If models need downloading, that machine must be able to reach the selected source and its file services. Configure a proxy on that machine if needed.', { exact: true }).count()).toBe(1)
-  const source = page.getByLabel('Model download source', { exact: true })
+  const source = sensevoice.getByLabel('Model download source', { exact: true })
   expect(await source.inputValue()).toBe('')
   expect(await source.getByRole('option').allTextContents()).toEqual(['Automatic (recommended)', 'Hugging Face', 'HF-Mirror (China mirror)'])
   await compareOrRefreshGolden(fileURLToPath(new URL('./expected/voice-source-auto.expected.md', import.meta.url)),

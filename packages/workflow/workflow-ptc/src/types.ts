@@ -48,7 +48,8 @@ export interface ChildStartRequest {
   cwd?: string
   /**
    * A name the script gives a conversation. The first `agent()` call with a name starts the child; a later call
-   * with the same name continues that child's conversation instead of starting a fresh one.
+   * with the same name continues that child's conversation instead of starting a fresh one. Calls sharing a
+   * name run one at a time in call order, so concurrent calls never start two children for the name.
    */
   session?: string
 }

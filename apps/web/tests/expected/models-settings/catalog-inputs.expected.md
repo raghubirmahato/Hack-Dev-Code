@@ -2,12 +2,16 @@
   - text: Settings
   - navigation:
     - button "General"
-    - button "Model"
-    - button "Built-in plugins"
+    - button "Tools"
+    - button "Models"
+    - button "Customize"
+    - button "Plugins"
     - button "Agent presets"
+    - button "Remote connection"
+    - button "Learning"
   - button "Open configuration file"
   - button "Close"
-  - heading "Model" [level=2]
+  - heading "Models" [level=2]
   - paragraph: Enter your API keys to use models from the following providers.
   - list:
     - listitem:
@@ -17,45 +21,47 @@
       - button "Delete minimax-cn": Delete
     - listitem:
       - text: openai
-      - button "Edit openai": Edit
       - button "Delete openai": Delete
-      - text: openai API key
+      - text: API key
       - button "Authentication details": "?"
       - textbox "API key":
         - /placeholder: Leave blank to use env as auth (OPENAI_API_KEY)
+      - button "+ Add another key" [disabled]
       - paragraph: Env var detected. (OPENAI_API_KEY)
-      - group:
-        - text: Customized settings Base URL
-        - textbox "Base URL":
-          - /placeholder: https://api.openai.com/v1
-        - region "Models":
-          - text: Models Customized model catalog
-          - button "Restore defaults"
-          - button "Fetch available models"
-          - button "Reorder model 1"
-          - textbox "Model ID 1":
-            - /placeholder: Model ID
-            - text: gpt-6-astra
-          - textbox "Display name 1":
-            - /placeholder: Display name
-            - text: GPT-6 Astra
-          - button "Model options 1" [expanded]
-          - button "Delete model 1"
-          - text: Context window
-          - textbox "Context window 1":
-            - /placeholder: 1M
-            - text: 272K
-          - text: Max output tokens
-          - textbox "Max output tokens 1":
-            - /placeholder: 128K
-            - text: 128K
-          - group "Input types 1":
-            - text: Input types
-            - checkbox "Text" [checked]
-            - text: Text
-            - checkbox "Image" [checked]
-            - text: Image
-          - button "Add model"
+      - region "Models":
+        - button "Models" [expanded]
+        - text: Customized
+        - button "Restore defaults"
+        - button "Fetch available models"
+        - textbox "Model ID 1":
+          - /placeholder: Model ID
+          - text: gpt-6-astra
+        - textbox "Display name 1":
+          - /placeholder: Display name
+          - text: GPT-6 Astra
+        - button "Model options 1" [expanded]
+        - button "Delete model 1"
+        - text: Context window
+        - textbox "Context window 1":
+          - /placeholder: 1M
+          - text: 272K
+        - text: Max output tokens
+        - textbox "Max output tokens 1":
+          - /placeholder: 128K
+          - text: 128K
+        - group "Input types 1":
+          - text: Input types
+          - checkbox "Text" [checked]
+          - text: Text
+          - checkbox "Image" [checked]
+          - text: Image
+        - group "Reasoning levels 1":
+          - text: Reasoning levels
+          - button "About reasoning levels": "?"
+          - switch "Reasoning levels 1"
+        - button "Add model"
+      - region "Advanced settings":
+        - button "Advanced settings"
       - button "Cancel"
       - button "Apply"
     - listitem:
@@ -63,3 +69,17 @@
       - button "Edit Acme Gateway (acme-gateway)": Edit
       - button "Delete Acme Gateway (acme-gateway)": Delete
   - button "Add model provider"
+  - group "Token usage":
+    - heading "Token usage" [level=3]
+    - paragraph: Tokens every model reply used, as the providers reported them, across all conversations, agents and background work on this computer.
+    - paragraph: No model replies counted yet.
+    - button "Refresh"
+  - group "Images for text-only models":
+    - heading "Images for text-only models" [level=3]
+    - paragraph: Models that accept text only get a written description of each image, screenshot or video frame. Choose which model writes it.
+    - text: Describe images with
+    - combobox "Describe images with":
+      - 'option "Automatic: any configured model that accepts images" [selected]'
+      - 'option "OCR only: read the text on this computer"'
+      - 'option "Off: send a placeholder instead"'
+    - switch "Read the text with OCR when no model can describe an image" [checked]

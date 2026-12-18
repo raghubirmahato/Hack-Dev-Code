@@ -123,12 +123,50 @@ export interface CustomizeSkill {
   state: 'builtin' | 'directory' | 'other' | 'no'
 }
 
+/** A local Chrome-family profile a website session can bind to, as the settings page shows it. */
+export interface CustomizeChromeProfile {
+  /** Stable Chrome profile directory key, such as `Default` or `Profile 1`; never a path. */
+  directory: string
+  /** Profile display name from Local State. */
+  name: string
+  /** Signed-in account email, or empty when none is recorded. */
+  email: string
+  /** One or two characters for the avatar badge. */
+  initials: string
+  /** Deterministic avatar badge color token. */
+  color: 'blue' | 'green' | 'purple' | 'orange' | 'red' | 'teal'
+  /** True when a browser currently holds the profile's user-data directory open. */
+  running: boolean
+}
+
+/** The Chrome-family profiles detected on the Host for website-session bindings. */
+export interface CustomizeChromeProfiles {
+  /** Which browser supplied the list; `none` when no Chrome-family browser was found. */
+  browser: 'chrome' | 'chromium' | 'edge' | 'none'
+  /** Resolved user-data directory; empty when no browser was found. */
+  userDataDir: string
+  /** Detected profiles in a stable display order. */
+  profiles: CustomizeChromeProfile[]
+  /** Actionable non-fatal notice when the list is empty or Local State could not be read; empty otherwise. */
+  note: string
+}
+
+/** A website session's browser profile binding. */
+export type CustomizeSiteProfileBinding =
+  | { kind: 'chrome'; directory: string; name: string; email?: string | undefined }
+  | { kind: 'dedicated' }
+
 /** A website to sign in to. */
 export interface CustomizeSiteChoice {
   /** The website's link; `https://` is assumed when the scheme is left out. */
   url: string
   /** The name shown for it; its host when unset. */
   title?: string
+  /**
+   * Browser profile to bind the session to; when omitted, an existing session keeps its binding and a new session
+   * uses the legacy dedicated isolated profile.
+   */
+  profile?: CustomizeSiteProfileBinding | undefined
 }
 
 /** One website session as the settings page shows it. */
@@ -143,6 +181,8 @@ export interface CustomizeSite {
   note: string
   /** True once an agent recorded how to do something on this website. */
   playbook: boolean
+  /** The session's browser profile binding; absent when the session uses the legacy dedicated isolated profile. */
+  profile?: CustomizeSiteProfileBinding | undefined
 }
 
 /** The result of adding a website session. */

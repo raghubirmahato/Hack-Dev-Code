@@ -2,11 +2,18 @@
 import { parseGitMarketIndexSource } from '@hackdevcode/dsh-plugin-market-index/source'
 import { RemoteError } from '@hackdevcode/dsh-typert-protocol'
 
+/** Loopback hosts for which a plain HTTP index URL is accepted. */
+function isLoopbackIndexHost(hostname: string): boolean {
+  const host = hostname.toLowerCase().replace(/^\[(.*)\]$/u, '$1')
+  return host === 'localhost' || host === '127.0.0.1' || host === '::1'
+}
+
 /**
  * Validate and normalize one index source URL.
  * @param text - URL as configured or entered.
  * @returns the URL's serialization.
- * @throws {RemoteError} `plugin-market/invalid-index-url` for an invalid HTTP(S) or Git index address.
+ * @throws {RemoteError} `plugin-market/invalid-index-url` for an invalid HTTP(S) or Git index address,
+ *   including a plain HTTP address that is not loopback (`localhost`, `127.0.0.1`, `::1`).
  */
 export function normalizeIndexUrl(text: string): string {
   if (text.trimStart().startsWith('git+')) {
@@ -26,6 +33,13 @@ export function normalizeIndexUrl(text: string): string {
   }
   if (url.protocol !== 'https:' && url.protocol !== 'http:') {
     throw new RemoteError('plugin-market/invalid-index-url', `Index URLs use http or https: ${text}`, { url: text, reason: 'scheme' })
+  }
+  if (url.protocol === 'http:' && !isLoopbackIndexHost(url.hostname)) {
+    throw new RemoteError(
+      'plugin-market/invalid-index-url',
+      `Remote index URLs use https; plain http is allowed only for localhost, 127.0.0.1, or ::1: ${text}`,
+      { url: text, reason: 'scheme' },
+    )
   }
   if (url.username !== '' || url.password !== '' || url.href.includes('#')) {
     throw new RemoteError('plugin-market/invalid-index-url', `Index URLs carry no credentials or fragment: ${text}`, { url: text, reason: 'credentials-or-fragment' })

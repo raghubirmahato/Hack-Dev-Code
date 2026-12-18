@@ -457,10 +457,13 @@ export interface LaunchOptions {
 /** Dispose the booted tree and remove the owned temp roots and overlay file, reporting every independent cleanup failure. */
 async function cleanupScaffoldWorld(ctx: Context, workspaceCwd: string, persistenceRoot: string, overlayPath: string): Promise<unknown[]> {
   const failures: unknown[] = []
+  // Windows releases handles asynchronously after host disposal; retry the
+  // transient EBUSY/EPERM from the removed profile and persistence roots.
+  const removeOptions = { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }
   await Promise.resolve(ctx.fiber.dispose()).catch((error: unknown) => failures.push(error))
-  await rm(overlayPath, { force: true }).catch((error: unknown) => failures.push(error))
-  await rm(workspaceCwd, { recursive: true, force: true }).catch((error: unknown) => failures.push(error))
-  await rm(persistenceRoot, { recursive: true, force: true }).catch((error: unknown) => failures.push(error))
+  await rm(overlayPath, removeOptions).catch((error: unknown) => failures.push(error))
+  await rm(workspaceCwd, removeOptions).catch((error: unknown) => failures.push(error))
+  await rm(persistenceRoot, removeOptions).catch((error: unknown) => failures.push(error))
   return failures
 }
 
@@ -566,7 +569,8 @@ export async function launchWebScaffold(options: LaunchOptions = {}): Promise<We
     persistenceRoot = await mkdtemp(join(tmpdir(), 'dsh-web-e2e-sessions-'))
   } catch (error) {
     const failures: unknown[] = [error]
-    await rm(workspaceCwd, { recursive: true, force: true }).catch((cleanupError: unknown) => failures.push(cleanupError))
+    await rm(workspaceCwd, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 })
+      .catch((cleanupError: unknown) => failures.push(cleanupError))
     restoreSkillRootEnvironment()
     if (failures.length > 1) throw new AggregateError(failures, 'web scaffold temp-root setup failed')
     throw error
@@ -1614,8 +1618,12 @@ function normalizeAria(snapshot: string, workspaceCwd: string, age: boolean): st
   // The session heading renders the workspace's basename, not the full
   // path, so both spellings must collapse to the token.
   const base = workspaceCwd.split('/').pop()!
+  // YAML-quoted ARIA values escape Windows backslashes, so the raw path does
+  // not occur there unless its escaped spelling is normalized too.
+  const yamlEscapedCwd = workspaceCwd.replaceAll('\\', '\\\\')
   return (age ? snapshot.replace(ARIA_AGE, '{{age}}') : snapshot)
     .split(workspaceCwd).join('{{cwd}}')
+    .split(yamlEscapedCwd).join('{{cwd}}')
     .split(base).join('{{workspace}}')
     .replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi, '{{uuid}}')
     .replace(/(?<=-)[0-9a-f]{16}(?![0-9a-f])/gi, '{{uuid}}')

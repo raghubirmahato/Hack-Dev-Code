@@ -393,7 +393,8 @@ export type ToolExecutionResult = ToolExecutionSuccess | ToolExecutionFailure
  * call fails with `ToolArgsError` and the tool does not run. A replacement that would turn a call the tool reports as
  * concurrency-safe into an unsafe one also fails, because the call may already be scheduled beside others. The
  * model-visible arguments in history stay as the model sent them, so an accepted replacement adds a context message
- * to the next request naming the arguments the call actually ran with, and is logged.
+ * to the next request noting that the arguments changed without echoing their values, which may contain secrets; the
+ * replacement is logged by tool name and call id only.
  */
 export type PreToolDecision =
   | { kind: 'allow'; updatedArguments?: Readonly<Record<string, JsonValue>> }

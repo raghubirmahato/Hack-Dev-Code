@@ -153,7 +153,7 @@ const GROUNDING = [
   '- Never invent APIs, packages, versions, CLI flags, config keys, file paths or results. Before relying on one, confirm it exists: open the source, check the installed package or lockfile, or run the tool with --help.',
   '- Cite concrete workspace-relative file paths (path:line where useful) in summaries, issues and evidence.',
   '- Evidence is the literal command you ran plus its observed result (exit code, pass/fail counts, the decisive output line). An expected outcome is not evidence.',
-  '- If you are unsure, say so in the report instead of guessing. A fact-checker re-runs evidence and checks every file you list; false claims downgrade your work.',
+  '- If you are unsure, say so in the report instead of guessing. A read-only fact-checker checks every file you list and the evidence you report; false claims downgrade your work.',
 ].join('\n') + HOST_TEXT + customInstructionsBlock()
 
 const SCOPE_DISCIPLINE = FULL_AUTONOMY ? [
@@ -704,7 +704,7 @@ async function chronicle(report, extra) {
     isText(extra) ? extra : '',
     'Reply with the single line: recorded.',
   ].filter(function (s) { return s.length > 0 }).join('\n\n')
-  const out = await agent(prompt, { label: 'Chronicler', phase: 'Chronicle' })
+  const out = await agent(prompt, forRole('planner', { label: 'Chronicler', phase: 'Chronicle' }))
   return out !== null
 }
 `
@@ -877,6 +877,11 @@ function serializeOverlaps(tasks) {
     }
   }
   return ordered
+}
+
+/** Whether a builder result counts as settled: replaced by a follow-up, or done and confirmed by the fact-checker. */
+function taskSettled(r) {
+  return r.replaced === true || (r.status === 'done' && r.verified === true)
 }
 `
 
@@ -1230,13 +1235,37 @@ async function splitTask(task, previous, failure) {
 }
 
 async function runSubtasks(task, subtasks, depResults, wave) {
+  const outcomes = {}
   const done = []
   for (const sub of subtasks) worktreeOf[sub.id] = worktreeOf[task.id]
-  for (const sub of subtasks) {
-    const subDeps = depResults.concat(done.filter(function (r) { return sub.dependsOn.indexOf(r.id) >= 0 }))
-    const r = await buildOnce(sub, subtasks, subDeps, 'This is a SUBTASK of ' + task.id + ' (' + task.title + '); an earlier attempt did not finish it, so continue from what is already in the workspace.', 'Builder: ' + sub.id + ' (subtask)', wave)
-    done.push(r === null ? failedResult(sub, wave, 'failed', 'Subtask builder crashed or returned no report') : r)
-    if (r === null || r.status === 'blocked') break
+  const pending = subtasks.slice()
+  while (pending.length > 0) {
+    const index = pending.findIndex(function (sub) {
+      return sub.dependsOn.every(function (id) { return outcomes[id] !== undefined })
+    })
+    if (index < 0) {
+      // validateTasks rejects cycles and unknown dependencies; fail closed rather than hang on an invalid graph.
+      for (const sub of pending) {
+        outcomes[sub.id] = failedResult(sub, wave, 'failed', 'Subtask could not be scheduled because its dependencies did not resolve')
+        done.push(outcomes[sub.id])
+      }
+      break
+    }
+    const sub = pending.splice(index, 1)[0]
+    const blockedBy = sub.dependsOn.find(function (id) {
+      const dep = outcomes[id]
+      return dep.status === 'failed' || dep.status === 'blocked' || dep.status === 'skipped'
+    })
+    let r
+    if (blockedBy !== undefined) {
+      r = failedResult(sub, wave, 'skipped', 'Skipped because dependency ' + blockedBy + ' ' + outcomes[blockedBy].status)
+    } else {
+      const subDeps = depResults.concat(sub.dependsOn.map(function (id) { return outcomes[id] }))
+      const raw = await buildOnce(sub, subtasks, subDeps, 'This is a SUBTASK of ' + task.id + ' (' + task.title + '); an earlier attempt did not finish it, so continue from what is already in the workspace.', 'Builder: ' + sub.id + ' (subtask)', wave)
+      r = raw === null ? failedResult(sub, wave, 'failed', 'Subtask builder crashed or returned no report') : raw
+    }
+    outcomes[sub.id] = r
+    done.push(r)
   }
   const allDone = done.length === subtasks.length && done.every(function (r) { return r.status === 'done' })
   return {
@@ -1257,7 +1286,8 @@ async function runSubtasks(task, subtasks, depResults, wave) {
 }
 
 async function runTask(task, tasks, promises, wave) {
-  const depResults = await Promise.all(task.dependsOn.map(function (d) { return promises[d] }))
+  // A dependency from an earlier wave has already settled and been merged, so only this wave's tasks are awaited.
+  const depResults = await Promise.all(task.dependsOn.filter(function (d) { return promises[d] !== undefined }).map(function (d) { return promises[d] }))
   const failedDep = depResults.find(function (r) { return r.status === 'failed' || r.status === 'blocked' || r.status === 'skipped' })
   if (failedDep !== undefined) return failedResult(task, wave, 'skipped', 'Skipped because dependency ' + failedDep.id + ' ' + failedDep.status)
   // Dependencies are merged before a dependent starts, so its worktree already holds their work.
@@ -1293,7 +1323,18 @@ async function buildTask(task, tasks, depResults, wave) {
 async function runForge(tasks, wave) {
   phase('Forge')
   const promises = {}
-  for (const task of tasks) promises[task.id] = runTask(task, tasks, promises, wave)
+  const inWave = {}
+  for (const task of tasks) inWave[task.id] = true
+  // Start tasks in dependency order: a task reads its dependencies' promises when it starts, so one listed before a
+  // task it depends on would otherwise find nothing there and fail the whole run.
+  const pending = tasks.slice()
+  while (pending.length > 0) {
+    const ready = pending.findIndex(function (t) {
+      return t.dependsOn.every(function (d) { return inWave[d] !== true || promises[d] !== undefined })
+    })
+    const task = pending.splice(ready < 0 ? 0 : ready, 1)[0]
+    promises[task.id] = runTask(task, tasks, promises, wave)
+  }
   return Promise.all(tasks.map(function (t) { return promises[t.id] }))
 }
 
@@ -1308,14 +1349,29 @@ async function factCheck(results, wave) {
   phase('Fact-check')
   const raw = await agent([
     'You are the FACT-CHECKER. Builders claimed the work below. Verify the claims against the real workspace; do not modify source files.',
-    'For every task: (1) check that each listed file exists (list or stat it) and report the missing ones; (2) re-run the cheapest decisive evidence command(s) (tests, build, a smoke run) — at most ' + factCheckLimit() + ' commands in total across all tasks — and set evidenceConfirmed=false when a claimed result does not reproduce or the evidence is not a real command and outcome. Put the commands you ran in commandsRun.',
+    'For every task: (1) check that each listed file exists (list or stat it) and report the missing ones; (2) you are read-only, so re-run only proven read-only inspection commands (such as git status, git diff, ls, cat, grep) — never tests, builds, installs or commands that write files — at most ' + factCheckLimit() + ' commands in total across all tasks; judge each claimed result from the files, logs and reported evidence you can read, and set evidenceConfirmed=false when files are missing, the workspace contradicts the claim, or the evidence is not a real command and outcome. Put the read-only commands you ran in commandsRun.',
     'Claims (JSON):\n' + clip(JSON.stringify(claims.map(function (r) { return { id: r.id, status: r.status, filesChanged: r.filesChanged.slice(0, 30), evidence: r.evidence.slice(0, 8) } })), 12000),
     GROUNDING,
   ].join('\n\n'), forRole('verifier', { label: 'Fact-checker (wave ' + wave + ')', phase: 'Fact-check', schema: factCheckSchema }))
-  if (raw === null || typeof raw !== 'object' || !Array.isArray(raw.tasks)) { log('Fact-checker unavailable; claims stay unverified'); return }
+  if (raw === null || typeof raw !== 'object' || !Array.isArray(raw.tasks)) {
+    log('Fact-checker unavailable; claims stay unverified')
+    for (const r of claims) {
+      if (r.status === 'done') r.status = 'partial'
+      r.verified = null
+      r.summary = clip(r.summary + ' [fact-check: not verified — the fact-checker was unavailable]', 1200)
+      addNotes('fact-checker', [{ kind: 'warning', text: 'Task ' + r.id + ' could not be verified: the fact-checker was unavailable' }])
+    }
+    return
+  }
   for (const r of claims) {
     const verdict = raw.tasks.find(function (t) { return t !== null && typeof t === 'object' && t.id === r.id })
-    if (verdict === undefined) continue
+    if (verdict === undefined) {
+      if (r.status === 'done') r.status = 'partial'
+      r.verified = null
+      r.summary = clip(r.summary + ' [fact-check: not verified — the fact-checker returned no verdict for this task]', 1200)
+      addNotes('fact-checker', [{ kind: 'warning', text: 'Task ' + r.id + ' could not be verified: the fact-checker returned no verdict' }])
+      continue
+    }
     const missing = textList(verdict.missingFiles)
     r.verified = missing.length === 0 && verdict.evidenceConfirmed === true
     if (!r.verified) {
@@ -1331,7 +1387,7 @@ function gateBrief(results) {
   return [
     'Plan summary: ' + clip(plan.summary, 1500),
     'Acceptance criteria:\n' + plan.acceptanceCriteria.map(function (c) { return '- ' + clip(c, 300) }).join('\n'),
-    'Builder results and handoff notes:\n' + results.map(function (r) { return '- ' + r.id + ' [' + r.role + ', ' + r.status + (r.verified === false ? ', fact-check failed' : '') + ']: ' + clip(r.summary, 400) + (r.handoff === '' ? '' : '\n  handoff: ' + clip(r.handoff, 500)) + '\n  files: ' + r.filesChanged.slice(0, 12).join(', ') }).join('\n'),
+    'Builder results and handoff notes:\n' + results.map(function (r) { return '- ' + r.id + ' [' + r.role + ', ' + r.status + (r.verified === false ? ', fact-check failed' : r.verified === true ? '' : ', fact-check unverified') + ']: ' + clip(r.summary, 400) + (r.handoff === '' ? '' : '\n  handoff: ' + clip(r.handoff, 500)) + '\n  files: ' + r.filesChanged.slice(0, 12).join(', ') }).join('\n'),
     questions === '' ? '' : 'Open questions builders raised (answer or resolve them where they affect your gate):\n' + questions,
   ].filter(function (s) { return s.length > 0 }).join('\n\n')
 }
@@ -1339,31 +1395,49 @@ function gateBrief(results) {
 /** Check every acceptance criterion against evidence; unmet ones become follow-up tasks for the next wave. */
 async function integrate(gates, wave, isLastWave) {
   phase('Integrator')
-  const unfinished = allResults.filter(function (r) { return r.status !== 'done' && !r.replaced })
+  const unfinished = allResults.filter(function (r) { return !taskSettled(r) })
   const raw = await agent([
     'You are the INTEGRATOR, the lead engineer accountable for the mission. Do not modify source files; the only file you may write is .hackdev/PROGRESS.md.',
     'Mission:\n' + missionText,
     'Project map:\n' + clip(projectMapText(), 2000),
     'Acceptance criteria:\n' + (plan.acceptanceCriteria.length === 0 ? '(none listed: derive them from the mission)' : plan.acceptanceCriteria.map(function (c) { return '- ' + clip(c, 300) }).join('\n')),
-    'Tasks so far:\n' + allResults.map(function (r) { return '- ' + r.id + ' (wave ' + r.wave + ', ' + r.role + ') [' + r.status + (r.verified === false ? ', fact-check failed' : '') + ']: ' + clip(r.summary, 300) }).join('\n'),
+    'Tasks so far:\n' + allResults.map(function (r) { return '- ' + r.id + ' (wave ' + r.wave + ', ' + r.role + ') [' + r.status + (r.verified === false ? ', fact-check failed' : r.verified === true ? '' : ', fact-check unverified') + ']: ' + clip(r.summary, 300) }).join('\n'),
     'Gate results:\n' + gates.map(function (g) { return '- ' + g.gate + ': ' + g.verdict + ' — ' + clip(g.final.summary, 400) + (openIssueLines(g.final) === '' ? '' : '\n' + openIssueLines(g.final)) }).join('\n'),
-    'For EVERY acceptance criterion decide met or unmet, verifying in the workspace (run the check where cheap) and citing evidence. Then write .hackdev/PROGRESS.md: the progress ledger (tasks with status, criteria met/unmet, remaining work) a rerun resumes from.',
+    'For EVERY acceptance criterion decide met or unmet, verifying in the workspace by reading files and running only proven read-only inspection commands (such as git status, git diff, ls, cat, grep; never tests, builds, installs or commands that write files) and citing evidence. Then write .hackdev/PROGRESS.md: the progress ledger (tasks with status, criteria met/unmet, remaining work) a rerun resumes from.',
     isLastWave
       ? 'This is the last allowed wave: return followUpTasks as an empty list and describe remaining work in summary.'
       : 'If anything is unmet or unfinished (' + unfinished.length + ' unfinished tasks), propose at most ' + Math.min(args.maxTasks, FOLLOW_UP_CAP) + ' targeted followUpTasks for the next wave: new lowercase kebab-case ids, a role, precise description, disjoint ownedPaths, dependsOn only among the follow-ups, checkable acceptance, and in replaces the ids of earlier unfinished tasks each follow-up completes. Return an empty list when every criterion is met.',
     GROUNDING,
   ].join('\n\n'), forRole('planner', { label: 'Integrator (wave ' + wave + ')', phase: 'Integrator', schema: integratorSchema }))
-  if (raw === null || typeof raw !== 'object' || !Array.isArray(raw.criteria)) return null
+  if (raw === null || typeof raw !== 'object') {
+    const reason = 'the integrator failed or returned no report'
+    log('Integrator failed: ' + reason)
+    return { summary: '', criteria: [], followUps: [], error: reason }
+  }
+  if (!Array.isArray(raw.criteria)) {
+    const reason = 'the integrator returned no acceptance criteria list'
+    log('Integrator failed: ' + reason)
+    return { summary: '', criteria: [], followUps: [], error: reason }
+  }
   const criteria = raw.criteria
     .filter(function (c) { return c !== null && typeof c === 'object' && isText(c.criterion) })
     .slice(0, 40)
     .map(function (c) { return { criterion: clip(c.criterion, 300), met: c.met === true, evidence: clip(isText(c.evidence) ? c.evidence : '', 400) } })
+  if (criteria.length === 0) {
+    const reason = 'the integrator returned no usable acceptance criteria'
+    log('Integrator failed: ' + reason)
+    return { summary: clip(isText(raw.summary) ? raw.summary : '', 1200), criteria: [], followUps: [], error: reason }
+  }
   let followUps = isLastWave || !Array.isArray(raw.followUpTasks) ? [] : raw.followUpTasks.slice(0, Math.min(args.maxTasks, FOLLOW_UP_CAP))
   if (followUps.length > 0) {
     const reserved = {}
     for (const t of allTasks) reserved[t.id] = true
     const errors = validateTasks(followUps, Math.min(args.maxTasks, FOLLOW_UP_CAP), reserved)
     if (errors.length > 0) { log('Integrator proposed an invalid follow-up wave: ' + errors.join('; ')); followUps = [] }
+    else {
+      const ordered = serializeOverlaps(followUps)
+      if (ordered.length > 0) log('Integrator follow-ups with overlapping ownership serialized: ' + ordered.join(', '))
+    }
   }
   return { summary: clip(isText(raw.summary) ? raw.summary : '', 1200), criteria: criteria, followUps: followUps }
 }
@@ -1374,6 +1448,7 @@ let wave = 1
 let gates = []
 let criteria = []
 let integration = null
+let integrationError = undefined
 let remainingBefore = Infinity
 let stalled = false
 for (;;) {
@@ -1390,12 +1465,21 @@ for (;;) {
     gates = await runGates(brief, gateSelection)
   } else log('Wave ' + wave + ' changed nothing; the gates keep their earlier verdicts')
   const isLastWave = wave >= args.maxWaves
-  integration = await integrate(gates, wave, isLastWave)
-  if (integration !== null) criteria = integration.criteria
-  if (integration === null || integration.followUps.length === 0) break
+  const rawIntegration = await integrate(gates, wave, isLastWave)
+  if (rawIntegration === null || typeof rawIntegration !== 'object'
+    || rawIntegration.error !== undefined || !Array.isArray(rawIntegration.criteria) || rawIntegration.criteria.length === 0) {
+    integrationError = rawIntegration !== null && typeof rawIntegration === 'object' && isText(rawIntegration.error)
+      ? rawIntegration.error
+      : 'the integrator returned no usable acceptance criteria'
+    criteria = []
+    break
+  }
+  integration = rawIntegration
+  criteria = integration.criteria
+  if (integration.followUps.length === 0) break
   // A follow-up wave that left as much undone as the wave before it is not converging: stop instead of repeating it.
   const remaining = criteria.filter(function (c) { return !c.met }).length
-    + allResults.filter(function (r) { return r.status !== 'done' && r.replaced !== true }).length
+    + allResults.filter(function (r) { return !taskSettled(r) }).length
   if (wave > 1 && remaining >= remainingBefore) { log('Wave ' + wave + ' made no progress; stopping the follow-up waves'); stalled = true; break }
   remainingBefore = remaining
   // The next wave: mark the unfinished tasks the follow-ups complete as replaced.
@@ -1408,9 +1492,9 @@ for (;;) {
   wave += 1
 }
 
-const tasksOk = allResults.every(function (r) { return r.status === 'done' || r.replaced === true })
+const tasksOk = allResults.every(taskSettled)
 const gatesOk = gatesPassed(gates)
-const criteriaOk = criteria.every(function (c) { return c.met })
+const criteriaOk = integrationError === undefined && criteria.length > 0 && criteria.every(function (c) { return c.met })
 const needsHuman = collectNeedsHuman(gates)
 for (const r of allResults) for (const h of r.needsHuman) if (needsHuman.indexOf(h) < 0) needsHuman.push(h)
 
@@ -1433,6 +1517,7 @@ const report = {
   memoryEntries: memory.entries.length,
 }
 if (gateSelection !== null) report.gateSelection = selectionSummary(gateSelection)
+if (integrationError !== undefined) report.integrationError = integrationError
 report.recorded = await chronicle(report)
 return report
 `

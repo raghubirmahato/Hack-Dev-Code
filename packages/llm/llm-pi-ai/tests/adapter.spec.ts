@@ -194,7 +194,7 @@ describe('PiAiAdapter provider routing', () => {
   })
 
   it('routes OpenCode Go requests by Session id through its required session header', async () => {
-    const server = await mockServer([{ events: textEvents }, { events: textEvents }])
+    const server = await mockServer([{ events: textEvents }, { events: textEvents }, { events: textEvents }])
     const ctx = new Context()
     await ctx.plugin(LlmRuntime)
     ctx.llm.registerAdapter(['opencode-go'], adapterOf({
@@ -208,10 +208,15 @@ describe('PiAiAdapter provider routing', () => {
       sessionId: 'opencode-session' as never,
     })
     await assemble(ctx, { provider: 'opencode-go', model: 'deepseek-v4.1-flash', messages: [] })
+    await assemble(ctx, { provider: 'opencode-go', model: 'deepseek-v4.1-flash', messages: [] })
 
-    expect(server.paths).toEqual(['/v1/chat/completions', '/v1/chat/completions'])
+    expect(server.paths).toEqual(['/v1/chat/completions', '/v1/chat/completions', '/v1/chat/completions'])
     expect(server.headers[0]?.['x-opencode-session']).toBe('opencode-session')
-    expect(server.headers[1]).not.toHaveProperty('x-opencode-session')
+    const firstFallback = server.headers[1]?.['x-opencode-session']
+    const secondFallback = server.headers[2]?.['x-opencode-session']
+    expect(firstFallback).toMatch(/^dsh-[0-9a-f-]{36}$/u)
+    expect(secondFallback).toMatch(/^dsh-[0-9a-f-]{36}$/u)
+    expect(secondFallback).not.toBe(firstFallback)
   })
 
   it('uses a dynamic request effort and reports unsupported efforts before network I/O', async () => {
@@ -1151,21 +1156,36 @@ describe('provider profile lifecycle', () => {
 })
 
 describe('abort wiring', () => {
+  async function drainStream(adapter: PiAiAdapter, message: unknown): Promise<void> {
+    for await (const _chunk of adapter.stream({
+      provider: 'deepseek',
+      model: 'deepseek-flash',
+      messages: [message as never],
+    })) { /* drain */ }
+  }
+
   it('preserves an unknown pre-dispatch adapter Error exactly', async () => {
     const original = new Error('SDK context conversion exploded')
     const message = Object.defineProperty({}, 'content', {
       get() { throw original },
     })
     const adapter = adapterOf({ deepseek: {} })
-    const drain = async (): Promise<void> => {
-      for await (const _chunk of adapter.stream({
-        provider: 'deepseek',
-        model: 'deepseek-flash',
-        messages: [message as never],
-      })) { /* drain */ }
-    }
+    await expect(drainStream(adapter, message)).rejects.toBe(original)
+  })
 
-    await expect(drain()).rejects.toBe(original)
+  it('redacts a resolved API key from an unknown pre-dispatch adapter failure', async () => {
+    const secret = 'OpaqueCredentialValue-123'
+    const original = new Error(`gateway rejected ${secret}`)
+    const message = Object.defineProperty({}, 'content', {
+      get() { throw original },
+    })
+    const adapter = adapterOf({ deepseek: {} }, secret)
+    const failure = await drainStream(adapter, message).catch((error: unknown) => error)
+    expect(failure).toBeInstanceOf(Error)
+    if (!(failure instanceof Error)) throw new Error('expected an adapter failure')
+    expect(failure).not.toBe(original)
+    expect(failure.message).toBe('gateway rejected [redacted]')
+    expect(failure.message).not.toContain(secret)
   })
 
   it('lets a concurrent caller abort classify a pre-dispatch adapter failure', async () => {

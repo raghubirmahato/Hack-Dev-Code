@@ -15,7 +15,7 @@ import tencentDocs from './assets/tencent-docs.svg'
 import tencentMeeting from './assets/tencent-meeting.svg'
 import wecom from './assets/wecom.svg'
 import { CONNECTORS, type Connector, type ConnectorId } from './connectors.ts'
-import type { ConnectorsFace, ConnectorStatus } from './connectors-store.ts'
+import type { ConnectorsFace, ConnectorStatus, ConnectorSwitchRefusal } from './connectors-store.ts'
 import type { CustomServersView } from './CustomServersSection.tsx'
 import type { ConnectorsLocaleKey } from './locales.ts'
 import css from './ConnectorsTab.module.css'
@@ -29,6 +29,33 @@ const ICONS: Readonly<Record<ConnectorId, string>> = {
 /** The tab's own pages as the Plugins page keys them: the form of a new server, and one server's page by its row id. */
 const NEW_PAGE = 'new'
 const SERVER_PAGE = 'server:'
+
+type RestartReason = NonNullable<ConnectorSwitchRefusal['restartReason']>
+
+/** Localized explanations for why a switch waits for the next start. */
+const RESTART_REASON_KEYS: Readonly<Record<RestartReason, ConnectorsLocaleKey>> = {
+  'no-hmr': 'switchRestartReasonNoHmr',
+  'package-moved': 'switchRestartReasonPackageMoved',
+  'host-module': 'switchRestartReasonHostModule',
+  'unmanaged-plugin': 'switchRestartReasonUnmanagedPlugin',
+  'module-comparison': 'switchRestartReasonModuleComparison',
+}
+
+/** The localized line for a switch the Host did not apply. */
+function refusalMessage(t: Translate<ConnectorsLocaleKey>, refusal: ConnectorSwitchRefusal, name: string): string {
+  switch (refusal.kind) {
+    case 'failed':
+      return t('switchFailed', { name })
+    case 'overridden':
+      return t('switchOverridden', { name })
+    case 'cancelled':
+      return t('switchCancelled', { name })
+    case 'restart-required': {
+      const reason = refusal.restartReason === undefined ? '' : t(RESTART_REASON_KEYS[refusal.restartReason])
+      return t('switchRestart', { name, reason }).trim()
+    }
+  }
+}
 
 /** The custom servers view a page key of the Plugins page names; no key is the lists. */
 function viewOf(page: string | undefined): CustomServersView {
@@ -74,7 +101,8 @@ export function ConnectorsTab(props: ConnectorsTabProps): ReactNode {
   const custom = props.renderSlot('connectors.custom', { view: customView, setView: setCustomView })
   // A custom server's page replaces the tab's lists.
   if (customView.kind !== 'list') return <section className={css.section} data-connectors>{custom}</section>
-  const failed = CONNECTORS.find(connector => connector.packageName === state.failed)
+  const refusal = state.refusal
+  const refusedConnector = refusal === null ? undefined : CONNECTORS.find(connector => connector.packageName === refusal.packageName)
   return (
     <section className={css.section} data-connectors>
       <div className={css.headingRow}>
@@ -89,9 +117,13 @@ export function ConnectorsTab(props: ConnectorsTabProps): ReactNode {
           </p>
         )
         : null}
-      {failed === undefined
+      {refusal === null || refusedConnector === undefined
         ? null
-        : <p className={css.notice} role="alert">{t('switchFailed', { name: t(`${failed.id}.title`) })}</p>}
+        : (
+          <p className={css.notice} role="alert">
+            {refusalMessage(t, refusal, t(`${refusedConnector.id}.title`))}
+          </p>
+        )}
       <ul className={css.list} aria-busy={state.status === 'loading'}>
         {CONNECTORS.map(connector => (
           <ConnectorRow key={connector.id} connector={connector} status={state.connectors[connector.packageName]}

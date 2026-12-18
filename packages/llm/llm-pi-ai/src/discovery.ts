@@ -26,7 +26,7 @@
 import { normalizeApiKey } from '@hackdevcode/dsh-credentials'
 import { INVALID_CREDENTIAL_CODE, LlmError } from '@hackdevcode/dsh-llm'
 import type { LlmDiscoveredModel, LlmModelDiscoveryOperation } from '@hackdevcode/dsh-llm'
-import { attributionHeaders } from '@hackdevcode/dsh-llm'
+import { attributionHeaders, redactErrorCause, redactSecrets, secretHeaderValues } from '@hackdevcode/dsh-llm'
 import { catalogModels } from './catalog.ts'
 import { OLLAMA_DEFAULT_NUM_CTX, describeOllamaModels, isOllamaRoute } from './ollama-context.ts'
 
@@ -401,8 +401,25 @@ export async function discoverModels(
   // stored credential it supersedes. A route may still authenticate through a
   // deployment-owned Authorization header when neither key exists.
   const stored = storedProfile?.()
-  const supplied = request.apiKey ?? await stored?.resolveApiKey()
+  let supplied: string | undefined
+  if (request.apiKey !== undefined) supplied = request.apiKey
+  else if (stored !== undefined) {
+    try {
+      supplied = await stored.resolveApiKey()
+    } catch (error: unknown) {
+      if (error instanceof LlmError) throw error
+      const resolverSecrets = stored.headers === undefined ? [] : secretHeaderValues(stored.headers)
+      throw redactErrorCause(error, resolverSecrets)
+    }
+  }
   const apiKey = supplied === undefined ? undefined : usableProbeKey(supplied)
+  const secrets: string[] = [
+    ...request.apiKey === undefined ? [] : [request.apiKey],
+    ...supplied === undefined ? [] : [supplied],
+    ...apiKey === undefined ? [] : [apiKey],
+    ...stored?.headers === undefined ? [] : secretHeaderValues(stored.headers),
+  ]
+  const displayUrl = redactSecrets(url, secrets)
   let response: Response
   try {
     const headers = new Headers(stored?.headers === undefined ? undefined : Object.entries(stored.headers))
@@ -423,33 +440,33 @@ export async function discoverModels(
     })
   } catch (error: unknown) {
     if (request.signal?.aborted) {
-      throw new LlmError('model discovery aborted by caller', 'ABORTED', { cause: error })
+      throw new LlmError('model discovery aborted by caller', 'ABORTED', { cause: redactErrorCause(error, secrets) })
     }
-    throw new LlmError(`could not reach ${url}`, 'DISCOVERY_FAILED', { cause: error })
+    throw new LlmError(`could not reach ${displayUrl}`, 'DISCOVERY_FAILED', { cause: redactErrorCause(error, secrets) })
   }
   if (!response.ok) {
     throw new LlmError(
-      `${url} answered ${response.status}${response.status === 401 || response.status === 403 ? '; check the API key' : ''}`,
+      `${displayUrl} answered ${response.status}${response.status === 401 || response.status === 403 ? '; check the API key' : ''}`,
       'DISCOVERY_FAILED',
     )
   }
   let text: string
   try {
-    text = await readBounded(response, url)
+    text = await readBounded(response, displayUrl)
   } catch (error: unknown) {
     // Cancellation during the body read rejects with the abort reason, which
     // may be any value; the caller gets the same coded failure it would have
     // for a cancellation before the request went out.
     if (request.signal?.aborted) {
-      throw new LlmError('model discovery aborted by caller', 'ABORTED', { cause: error })
+      throw new LlmError('model discovery aborted by caller', 'ABORTED', { cause: redactErrorCause(error, secrets) })
     }
-    throw error
+    throw error instanceof LlmError ? error : redactErrorCause(error, secrets)
   }
   let body: unknown
   try {
     body = JSON.parse(text)
   } catch (error: unknown) {
-    throw new LlmError(`${url} did not answer with JSON`, 'DISCOVERY_FAILED', { cause: error })
+    throw new LlmError(`${displayUrl} did not answer with JSON`, 'DISCOVERY_FAILED', { cause: redactErrorCause(error, secrets) })
   }
   const listed = api === 'google-generative-ai' ? readGeminiListing(body) : readListing(body)
   if (api !== 'openai-completions') return listed

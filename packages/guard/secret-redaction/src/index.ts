@@ -10,8 +10,8 @@
 import { createHash } from 'node:crypto'
 import type { Context } from '@hackdevcode/cordis'
 import z from '@hackdevcode/schemastery'
-import type { GenerateOptions } from '@hackdevcode/dsh-llm'
-import type { PreToolDecision } from '@hackdevcode/dsh-tools'
+import { SECRET_PATTERNS, type GenerateOptions, type UserMessage } from '@hackdevcode/dsh-llm'
+import type { PreToolDecision, ToolDispatchExecution, ToolExecutionResult } from '@hackdevcode/dsh-tools'
 import type { JsonValue } from '@hackdevcode/dsh-util-values'
 import type {} from '@hackdevcode/dsh-session-telemetry'
 
@@ -36,17 +36,6 @@ export const Config: z<Config> = z.object({
   envNames: z.array(z.string()).default(['*_API_KEY', '*_TOKEN', '*_SECRET', '*_PASSWORD']),
   fillToolArguments: z.boolean().default(true),
 })
-
-/** Recognised secret shapes, each with the label its placeholders use. */
-const PATTERNS: readonly { readonly label: string; readonly pattern: RegExp }[] = [
-  { label: 'private-key', pattern: /-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z ]*PRIVATE KEY-----/gu },
-  { label: 'api-key', pattern: /\bsk-(?:ant-|proj-)?[A-Za-z0-9_-]{20,}/gu },
-  { label: 'github-token', pattern: /\b(?:gh[pousr]_[A-Za-z0-9]{36,}|github_pat_[A-Za-z0-9_]{22,})/gu },
-  { label: 'gitlab-token', pattern: /\bglpat-[A-Za-z0-9_-]{20,}/gu },
-  { label: 'aws-access-key', pattern: /\b(?:AKIA|ASIA)[0-9A-Z]{16}\b/gu },
-  { label: 'slack-token', pattern: /\bxox[abprs]-[A-Za-z0-9-]{10,}/gu },
-  { label: 'google-api-key', pattern: /\bAIza[0-9A-Za-z_-]{35}/gu },
-]
 
 const PLACEHOLDER = /\[secret:[a-z-]+:[0-9a-f]{8}\]/gu
 
@@ -85,7 +74,7 @@ export class SecretRedactor {
     for (const { label, value } of this.literals) {
       if (result.includes(value)) result = result.replace(new RegExp(literal(value), 'gu'), () => this.placeholder(label, value))
     }
-    for (const { label, pattern } of PATTERNS) result = result.replace(pattern, match => this.placeholder(label, match))
+    for (const { label, pattern } of SECRET_PATTERNS) result = result.replace(pattern, match => this.placeholder(label, match))
     return result
   }
 
@@ -170,6 +159,54 @@ export function apply(ctx: Context, config: Config): void {
       return { ...decision, updatedArguments: filled }
     })
   }
+
+  const redactResult = (result: ToolExecutionResult): ToolExecutionResult => {
+    const content = redactor.redact(result.content)
+    const meta = result.meta === undefined ? undefined : redactor.redact(result.meta)
+    const additionalContexts = result.additionalContexts === undefined
+      ? undefined
+      : redactor.redact(result.additionalContexts)
+    if (result.isError) {
+      const error = redactor.redact(result.error)
+      if (content === result.content && meta === result.meta
+        && additionalContexts === result.additionalContexts && error === result.error) return result
+      return {
+        ...result,
+        content,
+        error,
+        ...meta === undefined ? {} : { meta },
+        ...additionalContexts === undefined ? {} : { additionalContexts },
+      }
+    }
+    const value = redactor.redact(result.value)
+    if (value === result.value && content === result.content && meta === result.meta
+      && additionalContexts === result.additionalContexts) return result
+    return {
+      ...result,
+      value,
+      content,
+      ...meta === undefined ? {} : { meta },
+      ...additionalContexts === undefined ? {} : { additionalContexts },
+    }
+  }
+
+  // Rehydration hands a tool the real secret, so deferred context is redacted
+  // as it is attached; the final result is scrubbed once all tool and policy
+  // projections finish.
+  ctx.on('tools/execute', async (exec, next): Promise<ToolExecutionResult> => {
+    const deferring = exec as ToolDispatchExecution & { deferContext?: (context: UserMessage) => void }
+    if (deferring.deferContext !== undefined) {
+      const deferContext = deferring.deferContext.bind(exec)
+      deferring.deferContext = (context: UserMessage): void => { deferContext(redactor.redact(context)) }
+    }
+    return next()
+  })
+
+  // Scrub the complete final outcome after post-execute policy and content
+  // finalization. Sanitizing here does not trigger the output renderer again
+  // with rehydrated arguments, which could otherwise reintroduce the secret.
+  ctx.on('tools/sanitize-result', async (_exec, _result, next): Promise<ToolExecutionResult> =>
+    redactResult(await next()))
 
   ctx.on('session-telemetry/record', (_record, next) => redactor.redact(next()))
 }

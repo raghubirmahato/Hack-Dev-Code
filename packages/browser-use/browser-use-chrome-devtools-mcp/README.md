@@ -7,7 +7,7 @@ kind: "package-reference"
 
 ## Summary
 
-Use Chrome DevTools MCP to inspect pages and operate Chromium through its upstream tools. The provider initializes a Session's MCP connection before creation or resume completes and retains it across turns. Launch a separate browser or attach one Session to an existing browser with its current tabs and login state. This published experimental package activates only when explicitly mounted.
+Use Chrome DevTools MCP to inspect pages and operate Chromium through its upstream tools. The provider initializes a Session's MCP connection before creation or resume completes and retains it across turns. Launch a separate browser, attach one Session to an existing browser with its current tabs and login state, or attach to a signed-in website session bound to a Chrome profile. This published experimental package activates only when explicitly mounted.
 
 ## Table of Contents
 
@@ -35,12 +35,15 @@ Mount both entries before creating or resuming a Session, in a profile compositi
 
 Use `mode: attach` and set `endpoint` to an HTTP(S) debugging URL or WS(S) browser endpoint to operate an existing browser. The new live Session claims the attachment during initialization and retains it until unloading. If the attachment is busy, that activation continues without this browser and does not retry on later turns. After release, a newly created or resumed activation can acquire it. Direct calls from another Session fail. Cleanup disconnects and leaves the external browser and its pages running.
 
+Use `mode: site` to attach each new Session to a signed-in website session from the MCP directory when one is enabled with a Chrome profile binding. By default the first such session is selected; set `site` to pin one website session id. The provider fetches the website's loopback `/json/version` endpoint when the Session opens, so the site browser starts or reattaches then, and passes its browser WebSocket URL to Chrome DevTools MCP. When no website session with a profile binding exists, or the MCP directory service is not mounted, `mode: site` falls back to a normal launch using the same `headless`, `isolated`, `userDataDir`, `channel`, `viewport`, `executablePath`, and capability fields. An explicitly pinned `site` that is missing or fails to start is reported as a browser startup failure for that Session. The CUA bundle uses `mode: site` with `headless: false`, `isolated: false`, and vision enabled, so a signed-in site profile is reused automatically and otherwise a persistent Chrome is launched.
+
 | Field | Default | Meaning |
 |---|---|---|
-| `mode` | required | `launch` or `attach`, fixed for this provider activation |
+| `mode` | required | `launch`, `attach`, `connect` or `site`, fixed for this provider activation |
 | `headless` | `true` | Launch without a visible window |
 | `executablePath` | upstream discovery | Chromium executable for launch |
 | `endpoint` | required for attach | Existing browser debugging endpoint |
+| `site` | first enabled profile-bound site | Website session id to attach to in `site` mode |
 | `toolCallTimeoutMs` | MCP client default | Per-call timeout in milliseconds |
 
 The [configuration catalog](../../../docs/config-catalog.md#hackdevcodedsh-browser-use-chrome-devtools-mcp) lists accepted fields. The profile or preset selects the browser mode.
@@ -98,6 +101,8 @@ The integration retains the pinned server's browser and tool restrictions.
 - Chromium only; Firefox and WebKit are not selectable.
 - Startup failure or cancellation rejects Session creation or resume and triggers client cleanup. A disconnected client is not retried; after fixing the cause, create a new Session or unload and resume the existing one.
 - Attachment exclusivity is local to this provider instance. Other processes and browser users can still modify the same pages.
+- In `site` mode every Session attaches to the selected website session's shared browser when one exists; sessions opened at the same time can see each other's tabs. Unload or switch the composition when different signed-in profiles are needed at the same time; `site` pins one website session.
+- In `site` mode an explicit `site` must exist when a Session opens; adding or removing sites later affects only later Sessions or Sessions opened after the provider activation observes them.
 - The shared resource-server inventory can show inherited server names; it does not grant access to another Session's browser.
 - Cancellation does not undo navigation, clicks, or other actions already delivered to the browser.
 - Tool schemas follow the pinned upstream Chrome DevTools MCP release.

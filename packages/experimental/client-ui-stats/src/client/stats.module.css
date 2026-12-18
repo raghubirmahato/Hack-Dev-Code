@@ -942,6 +942,11 @@
   font-weight: 600;
 }
 
+.totalsTitle {
+  color: var(--dsw-alias-label-primary);
+  font-weight: 600;
+}
+
 .totalsMeta {
   color: var(--dsw-alias-label-secondary);
   font-weight: 400;

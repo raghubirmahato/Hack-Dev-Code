@@ -21,7 +21,9 @@ This opt-in provider registers `openai-compatible-speech` (`location: 'cloud'`) 
 <a id="use-this-package"></a>
 ## Use this package
 
-`openai-compatible-speech` is intentionally excluded from `voice-input-bundle`'s default `autoOrder` so local offline recognition (`whisper-local`, then `sensevoice-local`) stays the default. To use cloud recognition, configure your provider key in **Settings -> Models**, set `llmProvider` (for example `groq` or `openai`) and `model` (for example `whisper-large-v3-turbo` or `gpt-4o-transcribe`), and select `openai-compatible-speech` in Voice Settings. When selected, recorded audio is sent over HTTPS to that provider's `/audio/transcriptions` endpoint.
+`openai-compatible-speech` is intentionally excluded from `voice-input-bundle`'s default `autoOrder` so local offline recognition (`whisper-local`) stays the default. To use cloud recognition, configure your provider key in **Settings -> Models**, set `llmProvider` (for example `groq` or `openai`) and `model` (for example `whisper-large-v3-turbo` or `gpt-4o-transcribe`), and select `openai-compatible-speech` in Voice Settings. When selected, recorded audio is sent over HTTPS to that provider's `/audio/transcriptions` endpoint.
+
+Detected `verbose_json` language metadata is normalized to the provider's supported Whisper language code: all full Whisper language names, locale/region tags such as `en-US`, `ne-NP`, and `zh_CN`, and common aliases such as `Farsi`, `Haitian Creole`, or legacy `iw`/`in` map to their base code (for example `ne`, `hi`, `en`, `sw`, `yue`). Unrecognized language labels are omitted instead of being surfaced as arbitrary text.
 
 -----
 

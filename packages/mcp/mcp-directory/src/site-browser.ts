@@ -10,12 +10,14 @@
 import { spawn } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
 import { closeSync, openSync } from 'node:fs'
-import { open, mkdir, readFile, readlink, rm } from 'node:fs/promises'
+import { mkdir, readFile, rm } from 'node:fs/promises'
 import { createServer } from 'node:http'
 import type { IncomingMessage, Server, ServerResponse } from 'node:http'
-import { hostname } from 'node:os'
 import { dirname, join } from 'node:path'
-import type { SiteBrowser } from './sites.ts'
+import { assertSafeChromeProfileDirectory, directoryLocked, discoverChromeProfiles } from './chrome-profiles.ts'
+import type { ChromeProfilesListing } from './chrome-profiles.ts'
+import type { SiteBrowser, SiteProfileBinding } from './sites.ts'
+import { SiteError } from './site-errors.ts'
 
 /** How a launched browser process ended. */
 export interface BrowserExit {
@@ -55,6 +57,12 @@ export interface SiteBrowsersOptions {
   profileOf: (id: string) => string
   /** The page a session's browser starts on; undefined for an id that is no session, which is never started. */
   urlOf: (id: string) => string | undefined
+  /** Browser profile binding of a session; absent means the dedicated isolated profile. */
+  profileBindingOf?: ((id: string) => SiteProfileBinding | undefined) | undefined
+  /** Lists Chrome profiles and their user-data directory; Local State discovery when unset. */
+  chromeProfiles?: ((refresh?: boolean) => Promise<ChromeProfilesListing>) | undefined
+  /** Probes whether a profile or user-data directory is locked; `profileLocked` when unset. */
+  locked?: ((directory: string) => Promise<boolean>) | undefined
   /** Starts a browser; detached and silent by default. */
   launcher?: BrowserLauncher | undefined
   /** Sends a DevTools command; a WebSocket client by default. */
@@ -72,6 +80,12 @@ export const DEVTOOLS_PORT_FILE = 'DevToolsActivePort'
 export const BROWSER_LOG_FILE = 'browser.log'
 
 /**
+ * A clean exit can be Chrome restarting itself on Windows, for example to drop the Host process's elevated token.
+ * Keep waiting briefly for the new browser process to publish its DevTools port instead of reporting a failed start.
+ */
+const CLEAN_EXIT_GRACE_MS = 2_000
+
+/**
  * Arguments that start a session's browser on its own profile with DevTools on a free local port. The cookie-store
  * flags keep one key store for the profile whoever starts it, so cookies written while the person signs in stay
  * readable when an agent drives it (on macOS and Linux a different key store would make them unreadable).
@@ -84,6 +98,30 @@ export function siteBrowserArgs(profile: string, url: string | undefined, headle
   return [
     `--user-data-dir=${profile}`, '--remote-debugging-port=0', '--remote-debugging-address=127.0.0.1',
     '--no-first-run', '--no-default-browser-check', '--password-store=basic', '--use-mock-keychain',
+    ...headless ? ['--headless=new'] : [],
+    url ?? 'about:blank',
+  ]
+}
+
+/**
+ * Arguments that start the installed Chromium-family browser on the person's real Chrome profile. No cookie-store
+ * override is passed: the real profile keeps its own key store, so cookies written while the person signs in stay
+ * readable. Cookies are never copied, and the browser writes the selected profile through `--profile-directory`.
+ * @param userDataDir - the real Chrome user-data directory resolved from platform discovery.
+ * @param directory - the safe Chrome profile directory key, such as `Default` or `Profile 1`.
+ * @param url - the page to open; a blank page when unset.
+ * @param headless - run without a window, for machines with no screen.
+ * @returns the browser arguments.
+ */
+export function chromeSiteBrowserArgs(userDataDir: string, directory: string, url: string | undefined, headless = false): string[] {
+  const key = assertSafeChromeProfileDirectory(directory)
+  return [
+    `--user-data-dir=${userDataDir}`,
+    `--profile-directory=${key}`,
+    '--remote-debugging-port=0',
+    '--remote-debugging-address=127.0.0.1',
+    '--no-first-run',
+    '--no-default-browser-check',
     ...headless ? ['--headless=new'] : [],
     url ?? 'about:blank',
   ]
@@ -162,50 +200,53 @@ export const callDevTools: DevToolsCall = (webSocketUrl, method, params = {}) =>
  * @returns true when a live browser holds the profile's lock.
  */
 export async function profileLocked(profile: string, platform: string = process.platform): Promise<boolean> {
-  if (platform === 'win32') {
-    // Chrome keeps `lockfile` open without sharing while it runs; a stale one left by a crash opens normally.
-    let handle
-    try {
-      handle = await open(join(profile, 'lockfile'), 'r+')
-      return false
-    } catch (error) {
-      const code = (error as NodeJS.ErrnoException).code
-      return code === 'EBUSY' || code === 'EPERM' || code === 'EACCES'
-    } finally {
-      await handle?.close()
-    }
-  }
-  let target: string
-  try {
-    target = await readlink(join(profile, 'SingletonLock'))
-  } catch (error) {
-    // No lock: no browser holds the profile.
-    void error
-    return false
-  }
-  // The lock names `<host>-<pid>`; a lock from another host or a dead process is stale and the browser replaces it.
-  const match = /^(.*)-(\d+)$/u.exec(target)
-  if (match === null || match[1] !== hostname()) return false
-  try {
-    process.kill(Number(match[2]), 0)
-    return true
-  } catch (error) {
-    return (error as NodeJS.ErrnoException).code === 'EPERM'
-  }
+  return directoryLocked(profile, platform)
 }
 
 /** The message for a profile a browser holds without DevTools. */
 const LOCKED = 'a browser window on this session\'s profile is open but cannot be driven (a sign-in window from before this update, '
   + 'or one opened by hand). Ask the person to close every window of that browser profile, then try again'
 
+/** The message when Chrome already holds the selected profile without an attachable DevTools port. */
+function chromeLockedMessage(name: string): string {
+  return `Chrome is open on profile "${name}" without remote debugging enabled. `
+    + 'Close every Chrome window on that profile and try again, or choose the dedicated isolated profile.'
+}
+
+type SessionTarget =
+  | { kind: 'dedicated'; portDir: string; profileDir: string }
+  | {
+    kind: 'chrome'
+    portDir: string
+    userDataDir: string
+    directory: string
+    profileName: string
+    /** Identity of this Chrome profile: its user-data directory plus its profile directory key. */
+    instanceKey: string
+  }
+
 /**
- * Browsers of the website sessions, and the local address agents reach them through.
+ * Browsers of the website sessions, and the local address agents reach them through. Chrome-bound instances are keyed
+ * by user-data directory and profile directory: a shared DevTools endpoint is claimed by one profile so another profile
+ * never attaches to or closes it, and an instance this Host launched closes only after its last session lets go.
  */
 export class SiteBrowsers {
   readonly #options: SiteBrowsersOptions
   readonly #token = randomBytes(16).toString('hex')
   readonly #starting = new Map<string, Promise<RunningBrowser>>()
   readonly #problems = new Map<string, string>()
+  readonly #targets = new Map<string, { signature: string; promise: Promise<SessionTarget> }>()
+  /**
+   * Chrome instances this Host launched, keyed by user-data directory and profile directory, with every session that
+   * uses them. Attached user Chrome is never in here, so it is never closed.
+   */
+  readonly #ownedChrome = new Map<string, { webSocketDebuggerUrl: string; owners: Set<string> }>()
+  /**
+   * The Chrome profile key that claimed a DevTools endpoint. Chrome writes one DevToolsActivePort per user-data
+   * directory, not per profile, so two profiles sharing a user-data directory see the same endpoint; the first
+   * profile that launches or attaches to it claims it, and another profile never attaches to or closes it.
+   */
+  readonly #claimed = new Map<string, string>()
   #server: Promise<{ server: Server; origin: string }> | undefined
   #disposed = false
 
@@ -219,15 +260,107 @@ export class SiteBrowsers {
     return process.platform === 'linux' && (process.env['DISPLAY'] ?? '') === '' && (process.env['WAYLAND_DISPLAY'] ?? '') === ''
   }
 
+  #bindingOf(id: string): SiteProfileBinding {
+    const binding = this.#options.profileBindingOf?.(id)
+    return binding?.kind === 'chrome' ? binding : { kind: 'dedicated' }
+  }
+
+  async #resolveChromeTarget(binding: Extract<SiteProfileBinding, { kind: 'chrome' }>): Promise<SessionTarget> {
+    const directory = assertSafeChromeProfileDirectory(binding.directory)
+    const listing = await (this.#options.chromeProfiles?.(false) ?? discoverChromeProfiles())
+    if (listing.browser === 'none' || listing.userDataDir === '') {
+      const detail = listing.note === ''
+        ? 'Google Chrome was not found on this machine. Install Chrome or choose the dedicated isolated profile.'
+        : listing.note
+      throw new SiteError(`no Chrome profile can be used: ${detail}`, 'SITE_BROWSER_UNAVAILABLE')
+    }
+    const profile = listing.profiles.find(candidate => candidate.directory === directory)
+    if (profile === undefined) {
+      const detail = listing.note === '' ? '' : ` ${listing.note}`
+      throw new SiteError(
+        `Chrome profile "${binding.name}" (${directory}) was not found. Refresh the Chrome profiles and choose one, `
+        + `or choose the dedicated isolated profile.${detail}`,
+        'SITE_PROFILE_NOT_FOUND',
+      )
+    }
+    return {
+      kind: 'chrome',
+      portDir: listing.userDataDir,
+      userDataDir: listing.userDataDir,
+      directory,
+      profileName: profile.name,
+      instanceKey: `chrome:${listing.userDataDir}\u0000${directory}`,
+    }
+  }
+
+  #targetOf(id: string): Promise<SessionTarget> {
+    const binding = this.#bindingOf(id)
+    const profile = this.#options.profileOf(id)
+    if (binding.kind === 'dedicated') {
+      return Promise.resolve({ kind: 'dedicated', portDir: profile, profileDir: profile })
+    }
+    const signature = `chrome:${binding.directory}`
+    const cached = this.#targets.get(id)
+    if (cached !== undefined && cached.signature === signature) return cached.promise
+    const promise = this.#resolveChromeTarget(binding).catch((error: unknown) => {
+      if (this.#targets.get(id)?.promise === promise) this.#targets.delete(id)
+      throw error
+    })
+    this.#targets.set(id, { signature, promise })
+    return promise
+  }
+
+  #locked(directory: string): Promise<boolean> {
+    return (this.#options.locked ?? profileLocked)(directory)
+  }
+
   /**
-   * The browser of a session when it is running with DevTools.
-   * @param id - the session id.
-   * @returns where its DevTools listen, or undefined when it is not running.
+   * Claim a Chrome DevTools endpoint for one profile. A browser instance serves one claimed profile at a time.
+   * @param instanceKey - the profile key (user-data directory and profile directory).
+   * @param webSocketDebuggerUrl - the running browser's DevTools endpoint.
+   * @returns true when this profile owns or already claimed the endpoint; false when another profile did.
    */
-  async running(id: string): Promise<RunningBrowser | undefined> {
+  #claim(instanceKey: string, webSocketDebuggerUrl: string): boolean {
+    const claimedBy = this.#claimed.get(webSocketDebuggerUrl)
+    if (claimedBy === undefined) {
+      this.#claimed.set(webSocketDebuggerUrl, instanceKey)
+      return true
+    }
+    return claimedBy === instanceKey
+  }
+
+  /** Record that a session uses a Host-launched Chrome instance, so closing another session keeps it alive. */
+  #noteUse(id: string, target: SessionTarget, running: RunningBrowser): void {
+    if (target.kind !== 'chrome') return
+    const owned = this.#ownedChrome.get(target.instanceKey)
+    if (owned !== undefined && owned.webSocketDebuggerUrl === running.webSocketDebuggerUrl) owned.owners.add(id)
+  }
+
+  /** Record that this Host launched one Chrome instance for a session. */
+  #ownInstance(target: Extract<SessionTarget, { kind: 'chrome' }>, running: RunningBrowser, id: string): void {
+    const existing = this.#ownedChrome.get(target.instanceKey)
+    const owners = existing !== undefined && existing.webSocketDebuggerUrl === running.webSocketDebuggerUrl
+      ? existing.owners
+      : new Set<string>()
+    owners.add(id)
+    this.#ownedChrome.set(target.instanceKey, { webSocketDebuggerUrl: running.webSocketDebuggerUrl, owners })
+    this.#claimed.set(running.webSocketDebuggerUrl, target.instanceKey)
+  }
+
+  /** Drop one session from every Host-launched instance's users, forgetting instances left without any. */
+  #releaseOwner(id: string): void {
+    for (const [key, owned] of this.#ownedChrome) {
+      owned.owners.delete(id)
+      if (owned.owners.size > 0) continue
+      this.#ownedChrome.delete(key)
+      if (this.#claimed.get(owned.webSocketDebuggerUrl) === key) this.#claimed.delete(owned.webSocketDebuggerUrl)
+    }
+  }
+
+  async #runningAt(target: SessionTarget): Promise<RunningBrowser | undefined> {
     let port: number
     try {
-      port = Number.parseInt((await readFile(join(this.#options.profileOf(id), DEVTOOLS_PORT_FILE), 'utf8')).split('\n')[0] ?? '', 10)
+      port = Number.parseInt((await readFile(join(target.portDir, DEVTOOLS_PORT_FILE), 'utf8')).split('\n')[0] ?? '', 10)
     } catch (error) {
       // The browser has not written its port: it is not running with DevTools.
       void error
@@ -239,12 +372,36 @@ export class SiteBrowsers {
       if (!response.ok) return undefined
       const version = await response.json() as { webSocketDebuggerUrl?: unknown; Browser?: unknown }
       if (typeof version.webSocketDebuggerUrl !== 'string') return undefined
-      return { port, webSocketDebuggerUrl: version.webSocketDebuggerUrl, product: typeof version.Browser === 'string' ? version.Browser : '' }
+      const running: RunningBrowser = {
+        port, webSocketDebuggerUrl: version.webSocketDebuggerUrl, product: typeof version.Browser === 'string' ? version.Browser : '',
+      }
+      if (target.kind === 'chrome') {
+        const claimedBy = this.#claimed.get(running.webSocketDebuggerUrl)
+        if (claimedBy !== undefined && claimedBy !== target.instanceKey) return undefined
+      }
+      return running
     } catch (error) {
       // A port file left by a browser that crashed or quit: nothing answers there.
       void error
       return undefined
     }
+  }
+
+  /**
+   * The browser of a session when it is running with DevTools.
+   * @param id - the session id.
+   * @returns where its DevTools listen, or undefined when it is not running.
+   */
+  async running(id: string): Promise<RunningBrowser | undefined> {
+    let target: SessionTarget
+    try {
+      target = await this.#targetOf(id)
+    } catch (error) {
+      // A missing profile or unsafe binding has no running browser; ensure() reports the actionable reason.
+      void error
+      return undefined
+    }
+    return this.#runningAt(target)
   }
 
   /**
@@ -268,36 +425,140 @@ export class SiteBrowsers {
   }
 
   async #start(id: string, url: string | undefined): Promise<RunningBrowser> {
+    const binding = this.#bindingOf(id)
+    if (binding.kind === 'chrome') {
+      const target = await this.#targetOf(id)
+      if (target.kind !== 'chrome') throw new SiteError('the browser profile binding changed while starting', 'SITE_PROFILE_BINDING_INVALID')
+      const current = await this.#runningAt(target)
+      if (current !== undefined) {
+        if (!this.#claim(target.instanceKey, current.webSocketDebuggerUrl)) throw new SiteError(chromeLockedMessage(target.profileName), 'SITE_BROWSER_LOCKED')
+        this.#noteUse(id, target, current)
+        return current
+      }
+      return this.#startChrome(id, url)
+    }
     const current = await this.running(id)
     if (current !== undefined) return current
+    return this.#startDedicated(id, url)
+  }
+
+  async #startDedicated(id: string, url: string | undefined): Promise<RunningBrowser> {
     const profile = this.#options.profileOf(id)
-    if (await profileLocked(profile)) throw new Error(LOCKED)
+    if (await this.#locked(profile)) throw new SiteError(LOCKED, 'SITE_BROWSER_LOCKED')
     const browser = this.#options.browser()
-    if (browser === undefined) throw new Error('no Chrome, Edge or Chromium browser was found on this machine; install one to use website sessions')
+    if (browser === undefined) {
+      throw new SiteError(
+        'no Chrome, Edge or Chromium browser was found on this machine; install one to use website sessions',
+        'SITE_BROWSER_UNAVAILABLE',
+      )
+    }
     await mkdir(profile, { recursive: true })
     // A port file from a browser that crashed would point at a dead port until the new browser replaces it.
     await rm(join(profile, DEVTOOLS_PORT_FILE), { force: true })
     const logFile = join(dirname(profile), BROWSER_LOG_FILE)
     const launched = (this.#options.launcher ?? launchBrowser)(browser.path, siteBrowserArgs(profile, url, this.#headless()), logFile)
     let exit: BrowserExit | undefined
-    void launched?.exited.then((result) => { exit = result })
+    let exitDeadline: number | undefined
+    void launched?.exited.then((result) => {
+      exit = result
+      if (result.error === undefined && result.code === 0) exitDeadline = Date.now() + CLEAN_EXIT_GRACE_MS
+    })
     const deadline = Date.now() + (this.#options.startTimeoutMs ?? 30_000)
     while (Date.now() < deadline && !this.#disposed) {
       const running = await this.running(id)
       if (running !== undefined) return running
       // A browser that handed its window to another instance, or failed, exits at once without a port file.
-      if (exit !== undefined) break
+      if (exit !== undefined && (exit.error !== undefined || exit.code !== 0)) break
+      if (exitDeadline !== undefined && Date.now() >= exitDeadline) break
       await new Promise(resolve => setTimeout(resolve, 150))
     }
-    if (this.#disposed) throw new Error('website sessions stopped while the browser was starting')
+    if (this.#disposed) throw new SiteError('website sessions stopped while the browser was starting', 'SITE_BROWSER_START_FAILED')
     const late = await this.running(id)
     if (late !== undefined) return late
-    if (await profileLocked(profile)) throw new Error(LOCKED)
+    if (await this.#locked(profile)) throw new SiteError(LOCKED, 'SITE_BROWSER_LOCKED')
     const detail = exit?.error ?? await logTail(logFile)
     const said = detail === '' ? '' : `: ${detail}`
-    throw new Error(exit === undefined
+    throw new SiteError(exit === undefined
       ? `${browser.path} did not open its DevTools port within ${String(Math.round((this.#options.startTimeoutMs ?? 30_000) / 1_000))} s${said}`
-      : `${browser.path} exited (code ${String(exit.code)}) before opening its DevTools port${said}`)
+      : `${browser.path} exited (code ${String(exit.code)}) before opening its DevTools port${said}`, 'SITE_BROWSER_START_FAILED')
+  }
+
+  async #startChrome(id: string, url: string | undefined): Promise<RunningBrowser> {
+    const target = await this.#targetOf(id)
+    if (target.kind !== 'chrome') throw new SiteError('the browser profile binding changed while starting', 'SITE_PROFILE_BINDING_INVALID')
+    const current = await this.#runningAt(target)
+    if (current !== undefined) {
+      if (!this.#claim(target.instanceKey, current.webSocketDebuggerUrl)) throw new SiteError(chromeLockedMessage(target.profileName), 'SITE_BROWSER_LOCKED')
+      this.#noteUse(id, target, current)
+      return current
+    }
+    const browser = this.#options.browser()
+    if (browser === undefined) {
+      throw new SiteError(
+        'no Chrome, Edge or Chromium browser was found on this machine; install one to use website sessions',
+        'SITE_BROWSER_UNAVAILABLE',
+      )
+    }
+    if (await this.#locked(target.userDataDir)) {
+      const attached = await this.#runningAt(target)
+      if (attached !== undefined) {
+        if (!this.#claim(target.instanceKey, attached.webSocketDebuggerUrl)) throw new SiteError(chromeLockedMessage(target.profileName), 'SITE_BROWSER_LOCKED')
+        this.#noteUse(id, target, attached)
+        return attached
+      }
+      throw new SiteError(chromeLockedMessage(target.profileName), 'SITE_BROWSER_LOCKED')
+    }
+    const sessionDir = dirname(this.#options.profileOf(id))
+    await mkdir(sessionDir, { recursive: true })
+    const logFile = join(sessionDir, BROWSER_LOG_FILE)
+    this.#releaseOwner(id)
+    // Never delete or rewrite the user's DevToolsActivePort: Chrome replaces its own stale file when it starts.
+    const args = chromeSiteBrowserArgs(target.userDataDir, target.directory, url, this.#headless())
+    const launched = (this.#options.launcher ?? launchBrowser)(browser.path, args, logFile)
+    let exit: BrowserExit | undefined
+    let exitDeadline: number | undefined
+    void launched?.exited.then((result) => {
+      exit = result
+      if (result.error === undefined && result.code === 0) exitDeadline = Date.now() + CLEAN_EXIT_GRACE_MS
+    })
+    const deadline = Date.now() + (this.#options.startTimeoutMs ?? 30_000)
+    while (Date.now() < deadline && !this.#disposed) {
+      const running = await this.#runningAt(target)
+      if (running !== undefined) {
+        if (!this.#claim(target.instanceKey, running.webSocketDebuggerUrl)) throw new SiteError(chromeLockedMessage(target.profileName), 'SITE_BROWSER_LOCKED')
+        if (exit === undefined || exit.code === 0) this.#ownInstance(target, running, id)
+        else this.#noteUse(id, target, running)
+        return running
+      }
+      // A browser that handed its window to another instance, or failed, exits at once without a port file.
+      if (exit !== undefined && (exit.error !== undefined || exit.code !== 0)) break
+      if (exitDeadline !== undefined && Date.now() >= exitDeadline) break
+      await new Promise(resolve => setTimeout(resolve, 150))
+    }
+    if (this.#disposed) throw new SiteError('website sessions stopped while the browser was starting', 'SITE_BROWSER_START_FAILED')
+    const late = await this.#runningAt(target)
+    if (late !== undefined) {
+      if (!this.#claim(target.instanceKey, late.webSocketDebuggerUrl)) throw new SiteError(chromeLockedMessage(target.profileName), 'SITE_BROWSER_LOCKED')
+      if (exit === undefined || exit.code === 0) this.#ownInstance(target, late, id)
+      else this.#noteUse(id, target, late)
+      return late
+    }
+    if (await this.#locked(target.userDataDir)) throw new SiteError(chromeLockedMessage(target.profileName), 'SITE_BROWSER_LOCKED')
+    const detail = exit?.error ?? await logTail(logFile)
+    const said = detail === '' ? '' : `: ${detail}`
+    const timeoutSeconds = String(Math.round((this.#options.startTimeoutMs ?? 30_000) / 1_000))
+    throw new SiteError(exit === undefined
+      ? `${browser.path} did not open its DevTools port within ${timeoutSeconds} s on Chrome profile "${target.profileName}"${said}`
+      : `${browser.path} exited (code ${String(exit.code)}) before opening its DevTools port `
+        + `on Chrome profile "${target.profileName}"${said}`, 'SITE_BROWSER_START_FAILED')
+  }
+
+  async #createTarget(running: RunningBrowser, url: string): Promise<void> {
+    const devTools = this.#options.devTools ?? callDevTools
+    const created = await devTools(running.webSocketDebuggerUrl, 'Target.createTarget', { url, newWindow: true }) as { targetId?: string }
+    if (typeof created.targetId === 'string') {
+      await devTools(running.webSocketDebuggerUrl, 'Target.activateTarget', { targetId: created.targetId }).catch(() => undefined)
+    }
   }
 
   /**
@@ -307,17 +568,39 @@ export class SiteBrowsers {
    */
   async open(id: string, url: string): Promise<void> {
     if (this.#headless()) throw new Error('there is no screen to show the sign-in window on (no DISPLAY or WAYLAND_DISPLAY); sign in from a desktop session')
+    if (this.#bindingOf(id).kind === 'chrome') {
+      const target = await this.#targetOf(id)
+      if (target.kind !== 'chrome') throw new SiteError('the browser profile binding changed', 'SITE_PROFILE_BINDING_INVALID')
+      const current = await this.#runningAt(target)
+      if (current !== undefined) {
+        if (!this.#claim(target.instanceKey, current.webSocketDebuggerUrl)) throw new SiteError(chromeLockedMessage(target.profileName), 'SITE_BROWSER_LOCKED')
+        this.#noteUse(id, target, current)
+        await this.#createTarget(current, url)
+        return
+      }
+      if (await this.#locked(target.userDataDir)) {
+        const attached = await this.#runningAt(target)
+        if (attached !== undefined) {
+          if (!this.#claim(target.instanceKey, attached.webSocketDebuggerUrl)) throw new SiteError(chromeLockedMessage(target.profileName), 'SITE_BROWSER_LOCKED')
+          this.#noteUse(id, target, attached)
+          await this.#createTarget(attached, url)
+          return
+        }
+        const message = chromeLockedMessage(target.profileName)
+        this.#problems.set(id, message)
+        throw new SiteError(message, 'SITE_BROWSER_LOCKED')
+      }
+      // The browser starts on the page; how that went shows in the session's status.
+      void this.ensure(id, url).catch(() => undefined)
+      return
+    }
     const current = await this.running(id)
     if (current === undefined) {
       // The browser starts on the page; how that went shows in the session's status.
       void this.ensure(id, url).catch(() => undefined)
       return
     }
-    const devTools = this.#options.devTools ?? callDevTools
-    const created = await devTools(current.webSocketDebuggerUrl, 'Target.createTarget', { url, newWindow: true }) as { targetId?: string }
-    if (typeof created.targetId === 'string') {
-      await devTools(current.webSocketDebuggerUrl, 'Target.activateTarget', { targetId: created.targetId }).catch(() => undefined)
-    }
+    await this.#createTarget(current, url)
   }
 
   /**
@@ -325,14 +608,59 @@ export class SiteBrowsers {
    * @param id - the session id.
    */
   async close(id: string): Promise<void> {
+    // A launch still in progress may be about to open or record ownership of the browser that must close now.
+    const pending = this.#starting.get(id)
+    if (pending !== undefined) {
+      try {
+        await pending
+      } catch (error) {
+        // A failed start records its problem and owns no browser.
+        void error
+      }
+    }
+    if (this.#bindingOf(id).kind === 'chrome') {
+      let target: SessionTarget
+      try {
+        target = await this.#targetOf(id)
+      } catch (error) {
+        void error
+        return
+      }
+      if (target.kind !== 'chrome') return
+      const current = await this.#runningAt(target)
+      const owned = this.#ownedChrome.get(target.instanceKey)
+      if (owned === undefined || current === undefined || owned.webSocketDebuggerUrl !== current.webSocketDebuggerUrl) {
+        // Not a Host-launched browser (a user's own Chrome is only attached to), or it already stopped.
+        if (owned !== undefined) {
+          owned.owners.delete(id)
+          if (owned.owners.size === 0) {
+            this.#ownedChrome.delete(target.instanceKey)
+            if (this.#claimed.get(owned.webSocketDebuggerUrl) === target.instanceKey) this.#claimed.delete(owned.webSocketDebuggerUrl)
+          }
+        }
+        return
+      }
+      owned.owners.delete(id)
+      // Other sessions still use this Host-launched browser: closing one session must not quit it.
+      if (owned.owners.size > 0) return
+      this.#ownedChrome.delete(target.instanceKey)
+      if (this.#claimed.get(current.webSocketDebuggerUrl) === target.instanceKey) this.#claimed.delete(current.webSocketDebuggerUrl)
+      await this.#shutdown(target, current)
+      return
+    }
     const current = await this.running(id)
     if (current === undefined) return
+    const target = await this.#targetOf(id)
+    await this.#shutdown(target, current)
+  }
+
+  async #shutdown(target: SessionTarget, current: RunningBrowser): Promise<void> {
     await (this.#options.devTools ?? callDevTools)(current.webSocketDebuggerUrl, 'Browser.close').catch((error: unknown) => {
       // The browser closes its socket while it shuts down, which can cut the answer off.
       void error
     })
     const deadline = Date.now() + 10_000
-    while (Date.now() < deadline && await this.running(id) !== undefined) await new Promise(resolve => setTimeout(resolve, 150))
+    while (Date.now() < deadline && await this.#runningAt(target) !== undefined) await new Promise(resolve => setTimeout(resolve, 150))
   }
 
   /**
@@ -350,6 +678,8 @@ export class SiteBrowsers {
    */
   forget(id: string): void {
     this.#problems.delete(id)
+    this.#targets.delete(id)
+    this.#releaseOwner(id)
   }
 
   /**

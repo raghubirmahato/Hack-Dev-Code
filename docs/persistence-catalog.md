@@ -751,7 +751,7 @@ Source: [`packages/sandbox/sandbox-policy/src/session-mode.ts:33`](../packages/s
 
 Types: [ScheduleChange](subsystems/schedule.md)
 
-Source: [`packages/schedule/schedule/src/types.ts:650`](../packages/schedule/schedule/src/types.ts)
+Source: [`packages/schedule/schedule/src/types.ts:686`](../packages/schedule/schedule/src/types.ts)
 
 ### `session/*`
 
@@ -1305,7 +1305,7 @@ Source: [`packages/session/working-directory/src/index.ts:62`](../packages/sessi
 'workspace/changes': { turn: number }
 ```
 
-Source: [`packages/deliverables/workspace-changes/src/types.ts:142`](../packages/deliverables/workspace-changes/src/types.ts)
+Source: [`packages/deliverables/workspace-changes/src/types.ts:149`](../packages/deliverables/workspace-changes/src/types.ts)
 
 ### `workspace-root/*`
 

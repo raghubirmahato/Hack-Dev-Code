@@ -31,7 +31,7 @@ Mount `dsh-tools` and one root registry wherever agents call tools: `ctx.tools` 
 
 `defineTool` builds a typed tool definition: a model-facing name, description, and parameter schema, a canonical output declaration, and an `execute` body that returns only the declared JSON value. Model arguments are validated before execution; invalid input becomes a normal error result.
 
-Canonical values belong to execution; the Session records rendered content and optional presentation metadata instead. Replacing or redacting that content does not remove the canonical value available to a programmatic caller; a policy that must deny that access must block execution or replace the value.
+Canonical values belong to execution; the Session records rendered content and optional presentation metadata instead. Replacing or redacting rendered content alone does not remove the canonical value available to a programmatic caller; a policy that must deny that access must block execution or rewrite the value in `tools/sanitize-result`, which replaces the finalized result and all its projections.
 
 ```ts
 import { readFile } from 'node:fs/promises'
@@ -90,13 +90,13 @@ A provider whose tool depends on Agent state includes an `AgentToolRegistry` (ex
 
 ### Enforce policy on calls
 
-`ctx.tools.guard(guard)` registers a monotonic synchronous guard after the extensible `tools/pre-execute` waterfall: a returned reason denies the call, and no later listener can turn that denial back into permission. The pipeline's events give plugins more control — `tools/pre-execute` decides allow/deny/ask, `tools/execute` wraps dispatch for timeout or retry, `tools/post-execute` inspects or replaces the result, and `tools/result` observes the frozen final outcome.
+`ctx.tools.guard(guard)` registers a monotonic synchronous guard after the extensible `tools/pre-execute` waterfall: a returned reason denies the call, and no later listener can turn that denial back into permission. The pipeline's events give plugins more control — `tools/pre-execute` decides allow/deny/ask, `tools/execute` wraps dispatch for timeout or retry, `tools/post-execute` inspects or replaces the result, `tools/sanitize-result` rewrites the finalized result (including value, metadata, errors, and attached contexts), and `tools/result` observes the frozen final outcome.
 
-A tool’s `projectContent` installs execution-prepared content before post-execute policies. Policies may still replace or block it; `finalizeContent` remains the final content transform after those policies.
+A tool’s `projectContent` installs execution-prepared content before post-execute policies. Policies may still replace or block it; `finalizeContent` runs after those policies, and `tools/sanitize-result` can then replace or redact the complete finalized result without re-rendering from raw arguments.
 
 ### Host presentation descriptors
 
-A tool can retain pure `presentCall()` and `presentResult()` methods for Host-local consumers. The built-in Web Client does not consume those values. It selects a renderer through `tool.call.toolview` and derives card props from raw call arguments, result content, failure state, and persisted metadata. The [Client-derived presentation decision](../../../.agents/notes/implemented/architecture/2026-08-23-client-derived-tool-presentation.md) owns this transport split.
+A tool can retain pure `presentCall()` and `presentResult()` methods for Host-local consumers. The built-in Web Client does not consume those values. It selects a renderer through `tool.call.toolview` and derives card props from raw call arguments, result content, failure state, and persisted metadata. The Client-derived presentation decision owns this transport split.
 
 -----
 
@@ -110,7 +110,7 @@ This section explains how the package realizes the behavior above; the observabl
 
 ### Design concept
 
-The registry holds typed `ToolDefinition`s in scoped layers and projects them onto the model-facing `ToolSchema` set at request time — `output`, `execute`, `finalizeContent`, `timeoutMs`, and presentation callbacks never leak onto the wire. Built-in registries reuse the shared pipeline: `tools/pre-execute` (extensible allow/deny/ask) → registered monotonic guards → `tools/execute` (around-dispatch wrappers) → `tools/post-execute` (inspect/replace, attach context) → definition-owned `finalizeContent` → the observe-only `tools/result` event. Only the `tools/execute` view may replace the required signal, and the registry re-fuses the caller signal before the body.
+The registry holds typed `ToolDefinition`s in scoped layers and projects them onto the model-facing `ToolSchema` set at request time — `output`, `execute`, `finalizeContent`, `timeoutMs`, and presentation callbacks never leak onto the wire. Built-in registries reuse the shared pipeline: `tools/pre-execute` (extensible allow/deny/ask) → registered monotonic guards → `tools/execute` (around-dispatch wrappers) → `tools/post-execute` (inspect/replace, attach context) → definition-owned `finalizeContent` → `tools/sanitize-result` (final-result rewrite/redaction) → the observe-only `tools/result` event. Only the `tools/execute` view may replace the required signal, and the registry re-fuses the caller signal before the body.
 
 ### Source map
 
@@ -142,7 +142,7 @@ The [PTC registry](../tool-registry-ptc/README.md) owns program transport, SDK g
 <a id="extension-points"></a>
 ### Extension points
 
-Tool plugins call `ctx.tools.register()` and their schemas flow into prompt assembly through the selected root. `tools/pre-execute` is the reorderable allow/deny/ask gate; `ctx.tools.guard()` adds monotonic owner policy after it; `tools/execute` wraps normalized canonical dispatch for timeout, retry, or metrics; `tools/post-execute` may replace content or value, block with feedback, or attach ordered contexts; `tools/result` observes the immutable final outcome. MCP servers discover tools and register them with the server's schemas.
+Tool plugins call `ctx.tools.register()` and their schemas flow into prompt assembly through the selected root. `tools/pre-execute` is the reorderable allow/deny/ask gate; `ctx.tools.guard()` adds monotonic owner policy after it; `tools/execute` wraps normalized canonical dispatch for timeout, retry, or metrics; `tools/post-execute` may replace content or value, block with feedback, or attach ordered contexts; `tools/sanitize-result` rewrites the finalized result; `tools/result` observes the immutable final outcome. MCP servers discover tools and register them with the server's schemas.
 
 </details>
 
@@ -158,7 +158,7 @@ The package-level contract is enough for most consumers; read these when you nee
 - [Tool execution pipeline](../../../docs/tool-execution-pipeline.md) — the pipeline visualized.
 - [Adding a tool cookbook](../../../docs/cookbook/adding-a-tool.md) — step-by-step tool authoring.
 - [Tool testkit](../../test-support/tool-testkit/README.md) — tool-definition and execution fixtures for tests and benchmarks.
-- [Cooperative cancellation Agent Note](../../../.agents/notes/implemented/architecture/2026-07-19-cooperative-tool-cancellation.md) — the full cancellation contract.
+- Cooperative cancellation Agent Note — the full cancellation contract.
 - [Core group map](../README.md) — how the core packages compose.
 
 -----
@@ -218,17 +218,17 @@ The section names the sources as every agent starts with them, so loading tools 
 
 #### What the model sees
 
-When a `tools/pre-execute` decision replaces a call's arguments, the call's own history entry keeps the model's arguments and the next request adds the user message below. A replacement the tool's schema rejects fails the call with `Error: a hook replaced the arguments of <tool> with ones that cannot be used: <violations>`, and the tool does not run.
+When a `tools/pre-execute` decision replaces a call's arguments, the call's own history entry keeps the model's arguments and the next request adds the user message below. The note never repeats the replacement values, because a policy such as secret redaction may have filled them with real secrets; the tool runs with those values and both the note and diagnostics stay value-free. A replacement the tool's schema rejects fails the call with `Error: a hook replaced the arguments of <tool> with ones that cannot be used: <violations>`, and the tool does not run.
 
 ##### Replacement note
 
 ```markdown
-Note: a hook changed the arguments of your <tool> call (<call id>) before it ran. It ran with: <arguments as JSON>
+Note: a hook changed the arguments of your <tool> call (<call id>) before it ran. The changed argument values are not shown here.
 ```
 
 #### Token effect
 
-One short message per replaced call, proportional to the replacement's JSON size.
+One short constant-size message per replaced call.
 
 #### KV Cache effect
 
@@ -242,7 +242,7 @@ Appended after the call's result, so existing cached prefixes stay valid.
 These limits define when the registry needs special care. They are current package constraints, not a task backlog.
 
 - **Concurrency policy is not an event gate** — `executionMode()` reads the resolved tool definition directly; plugins can only declare a classifier on definitions they own.
-- **A `tools/pre-execute` rewrite leaves history as the model sent it** — an `allow` or `ask` decision may carry `updatedArguments`; the pipeline validates them against the tool's parameter schema, refuses one that would make a concurrency-safe call unsafe (the batch may already run it beside others), applies them before approval and guards, logs the replacement, and adds a `tool-arguments-replaced` context message to the next request naming the arguments the call ran with. The `tool/call` event and its card keep the model's original arguments.
+- **A `tools/pre-execute` rewrite leaves history as the model sent it** — an `allow` or `ask` decision may carry `updatedArguments`; the pipeline validates them against the tool's parameter schema, refuses one that would make a concurrency-safe call unsafe (the batch may already run it beside others), applies them before approval and guards, logs the replacement by tool name and call id, and adds a `tool-arguments-replaced` context message to the next request noting the change without repeating the values. The `tool/call` event and its card keep the model's original arguments.
 - **Caller-defined subagent and workflow structured outputs remain object-rooted** — this is a consumer-level guard; the shared schema vocabulary and tool outputs support every JSON root.
 - **`timeoutMs` on a definition is declarative only** — the registry never enforces deadlines; enforcement requires the `@hackdevcode/dsh-tool-call-timeout-policy` wrapper.
 - **Some tool prompt text stays when its tool is restricted** — only a definition's `guidance` follows the tool's availability. Sections registered apart from their tool with `systemPrompt.section()`, such as bash's, stay while their plugin is loaded. So do the sections of per-Agent providers (Web, Plan, Office, Team) and CUA, the delegation depth context, the `send_message` and `list_agents` lines of the subagent identity context, and the skill catalog message.

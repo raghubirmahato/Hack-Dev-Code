@@ -124,6 +124,24 @@ export class SessionManager {
    *  must be recovered by value or every SessionListItem memo misses on every refresh. */
   private entryCache = new Map<SessionId, SessionListEntry>()
   private itemsCache: readonly SessionListEntry[] = []
+  /** Per-session merged-row cache; an untouched summary/projection pair reuses its merged object. */
+  private mergedCache = new Map<SessionId, {
+    summary: SessionSummary
+    projectionValues: Readonly<Partial<SessionProjectionMap>> | undefined
+    blank: boolean
+    value: TitledSessionSummary
+  }>()
+  private mergedItems: TitledSessionSummary[] = []
+  /** Per-session projection block cache: stable values + load state keep the block identity. */
+  private readonly projectionBlockCache = new Map<SessionId, {
+    values: Readonly<Partial<SessionProjectionMap>>
+    state: SessionProjectionSnapshot['state']
+    error: RemoteFailure | null
+    block: SessionProjectionSnapshot
+  }>()
+  private projectionOrder: readonly SessionId[] = []
+  private projectionsBySessionCache: Readonly<Record<SessionId, SessionProjectionSnapshot>> = {}
+  private builtSnapshot: SessionListSnapshot | undefined
   private readonly notifier = new Notifier(() => {
     this.listSnapshotCache = this.buildListSnapshot()
   })
@@ -333,6 +351,62 @@ export class SessionManager {
     return store
   }
 
+  /** Drop every per-session cache entry that a removed Session no longer needs. */
+  private forgetSessionCache(sessionId: SessionId): void {
+    this.projectionStores.delete(sessionId)
+    this.projectionBlockCache.delete(sessionId)
+    this.mergedCache.delete(sessionId)
+    this.entryCache.delete(sessionId)
+    this.projectionLoads.delete(sessionId)
+    const inflight = this.projectionInflight.get(sessionId)
+    if (inflight !== undefined) {
+      inflight.controller.abort()
+      this.projectionInflight.delete(sessionId)
+    }
+  }
+
+  /**
+   * Prune per-session stores and read state for identities absent from a full
+   * list refresh, keeping resident Sessions, retained addresses, and catalog
+   * parents (plus their non-external children) that still provide metadata.
+   */
+  private pruneAbsentSessionCaches(
+    retained: ReadonlySet<SessionId>,
+    storesBeforePull: ReadonlySet<SessionId>,
+    removedSincePull: ReadonlySet<SessionId>,
+  ): void {
+    const keep = new Set(retained)
+    // An explicit projection read started during the pull (for example the
+    // reconnect refresh of previously requested Sessions) keeps its store.
+    for (const sessionId of this.projectionInflight.keys()) {
+      if (!removedSincePull.has(sessionId)) keep.add(sessionId)
+    }
+    for (const [sessionId, store] of this.projectionStores) {
+      const catalog = store.values().subagentCatalog
+      if (catalog === undefined || catalog.length === 0) continue
+      keep.add(sessionId)
+      for (const child of catalog) {
+        if (child.mode !== 'external') keep.add(child.id)
+      }
+    }
+    for (const sessionId of [...this.projectionStores.keys()]) {
+      if (keep.has(sessionId)) continue
+      if (!storesBeforePull.has(sessionId) && !removedSincePull.has(sessionId)) continue
+      this.forgetSessionCache(sessionId)
+    }
+    for (const sessionId of [...this.projectionLoads.keys()]) {
+      if (!keep.has(sessionId) && (storesBeforePull.has(sessionId) || removedSincePull.has(sessionId))) {
+        this.projectionLoads.delete(sessionId)
+      }
+    }
+    for (const [sessionId, inflight] of [...this.projectionInflight]) {
+      if (!keep.has(sessionId) && (storesBeforePull.has(sessionId) || removedSincePull.has(sessionId))) {
+        inflight.controller.abort()
+        this.projectionInflight.delete(sessionId)
+      }
+    }
+  }
+
   /**
    * Read projections without starting migration; retry failed or migration-deferred reads.
    * @param sessionId - Session to inspect without opening its conversation.
@@ -350,7 +424,7 @@ export class SessionManager {
     const operation = (async () => {
       try {
         const result = await this.remote.session.projections({ sessionId }, controller.signal)
-        if (controller.signal.aborted) return
+        if (controller.signal.aborted || this.projectionStores.get(sessionId) !== store) return
         if (result.ok) {
           const value = result.value
           if (value !== null) {
@@ -398,6 +472,10 @@ export class SessionManager {
     this.listState = 'loading'
     this.listError = null
     const established = this.summaries
+    // Stores created by live frames after this pull starts may belong to a
+    // Session announced after the response snapshot; only pre-existing stores
+    // (and identities removed during the pull) are pruned on its completion.
+    const storesBeforePull = new Set(this.projectionStores.keys())
     const mutations: SessionListMutation[] = []
     this.listMutations = mutations
     this.notifier.markDirty()
@@ -439,6 +517,7 @@ export class SessionManager {
           for (const s of result.value.items) {
             if (s.projections !== undefined) this.applyListBlock(s.sessionId, s.projections)
           }
+          this.pruneAbsentSessionCaches(retained, storesBeforePull, removedSincePull)
         } else {
           this.listState = 'error'
           this.listError = result.error
@@ -705,12 +784,14 @@ export class SessionManager {
     else this.sessions.get(sessionId)?.handleRemoved()
     const catalog = this.projectionStores.get(sessionId)?.values().subagentCatalog
     if (!durableSubagent && (catalog === undefined || catalog.length === 0)) {
-      this.projectionStores.delete(sessionId)
+      this.forgetSessionCache(sessionId)
     }
     this.pruneEngagement(sessionId, this.retainedIds(this.summaries))
-    this.projectionInflight.get(sessionId)?.controller.abort()
-    this.projectionInflight.delete(sessionId)
-    this.projectionLoads.delete(sessionId)
+    if (durableSubagent || (catalog !== undefined && catalog.length > 0)) {
+      this.projectionInflight.get(sessionId)?.controller.abort()
+      this.projectionInflight.delete(sessionId)
+      this.projectionLoads.delete(sessionId)
+    }
   }
 
   /**
@@ -765,52 +846,141 @@ export class SessionManager {
   }
 
   private buildListSnapshot(): SessionListSnapshot {
-    const merged: TitledSessionSummary[] = this.summaries.map((summary) => {
+    const summaries = this.summaries
+    const merged: TitledSessionSummary[] = []
+    let mergedSame = summaries.length === this.mergedItems.length
+    let sawUncached = false
+    const mergedCacheSizeBefore = this.mergedCache.size
+    for (const summary of summaries) {
+      const sessionId = summary.sessionId
       // List rows read the generic 'title' projection key (host-computed unit
       // value; there is no dedicated title frame).
-      const projectionStore = this.projectionStores.get(summary.sessionId)
-      const title = projectionStore?.get('title')
+      const projectionStore = this.projectionStores.get(sessionId)
       const projectionValues = projectionStore?.values()
       const metadata = projectionValues?.sessionListMetadata
-      return {
-        ...summary,
-        // Cached list hints can precede a history opening or control update.
-        blank: this.effectiveBlank(summary) && metadata?.blank !== false,
-        updatedAt: Math.max(summary.updatedAt, metadata?.lastPromptAt ?? 0),
-        ...(typeof title === 'string' && title !== '' ? { title } : {}),
-        ...(projectionValues === undefined ? {} : { projectionValues }),
+      const blank = this.effectiveBlank(summary) && metadata?.blank !== false
+      const cached = this.mergedCache.get(sessionId)
+      let value: TitledSessionSummary
+      if (cached !== undefined && cached.summary === summary
+        && cached.projectionValues === projectionValues && cached.blank === blank) {
+        value = cached.value
+      } else {
+        if (cached === undefined) sawUncached = true
+        const title = projectionStore?.get('title')
+        value = {
+          ...summary,
+          // Cached list hints can precede a history opening or control update.
+          blank,
+          updatedAt: Math.max(summary.updatedAt, metadata?.lastPromptAt ?? 0),
+          ...(typeof title === 'string' && title !== '' ? { title } : {}),
+          ...(projectionValues === undefined ? {} : { projectionValues }),
+        }
+        this.mergedCache.set(sessionId, { summary, projectionValues, blank, value })
       }
-    })
-    const fresh = flattenLineage(merged)
-    const items = fresh.map((entry) => {
-      const prev = this.entryCache.get(entry.sessionId)
-      if (
-        prev !== undefined && prev.updatedAt === entry.updatedAt && prev.running === entry.running
-        && prev.blank === entry.blank
-        && prev.parentSessionId === entry.parentSessionId && prev.cwd === entry.cwd
-        && prev.origin === entry.origin && prev.title === entry.title && prev.depth === entry.depth
-        && prev.formatStatus === entry.formatStatus
-        && prev.projectionValues === entry.projectionValues
-      ) return prev
-      this.entryCache.set(entry.sessionId, entry)
-      return entry
-    })
-    const itemIds = new Set(items.map(entry => entry.sessionId))
-    for (const id of this.entryCache.keys()) {
-      if (!itemIds.has(id)) this.entryCache.delete(id)
+      const position = merged.length
+      merged.push(value)
+      if (mergedSame && value !== this.mergedItems[position]) mergedSame = false
     }
-    const sameOrder = items.length === this.itemsCache.length && items.every((e, i) => e === this.itemsCache[i])
-    if (!sameOrder) this.itemsCache = items
-    return {
-      items: this.itemsCache,
-      state: this.listState,
-      phase: this.listPhase,
-      error: this.listError,
-      projectionsBySession: Object.fromEntries([...this.projectionStores].map(([sessionId, store]) => [
-        sessionId,
-        { values: store.values(), state: 'idle', error: null, ...this.projectionLoads.get(sessionId) },
-      ])),
+    if (sawUncached || mergedCacheSizeBefore > summaries.length) {
+      const live = new Set(summaries.map(summary => summary.sessionId))
+      for (const sessionId of this.mergedCache.keys()) {
+        if (!live.has(sessionId)) this.mergedCache.delete(sessionId)
+      }
     }
+    if (!mergedSame) {
+      const fresh = flattenLineage(merged)
+      const items: SessionListEntry[] = []
+      let sawUncachedEntry = false
+      for (const entry of fresh) {
+        const prev = this.entryCache.get(entry.sessionId)
+        if (
+          prev !== undefined && prev.updatedAt === entry.updatedAt && prev.running === entry.running
+          && prev.blank === entry.blank
+          && prev.parentSessionId === entry.parentSessionId && prev.cwd === entry.cwd
+          && prev.origin === entry.origin && prev.title === entry.title && prev.depth === entry.depth
+          && prev.formatStatus === entry.formatStatus
+          && prev.projectionValues === entry.projectionValues
+        ) {
+          items.push(prev)
+        } else {
+          if (prev === undefined) sawUncachedEntry = true
+          this.entryCache.set(entry.sessionId, entry)
+          items.push(entry)
+        }
+      }
+      const previousCount = this.itemsCache.length
+      const sameOrder = items.length === previousCount && items.every((entry, index) => entry === this.itemsCache[index])
+      if (!sameOrder) this.itemsCache = items
+      if (sawUncachedEntry || items.length < previousCount || this.entryCache.size !== items.length) {
+        const itemIds = new Set(items.map(entry => entry.sessionId))
+        for (const id of this.entryCache.keys()) {
+          if (!itemIds.has(id)) this.entryCache.delete(id)
+        }
+      }
+      this.mergedItems = merged
+    }
+    const projectionsBySession = this.buildProjectionsBySession()
+    const previous = this.builtSnapshot
+    const snapshot = previous !== undefined
+      && previous.items === this.itemsCache
+      && previous.state === this.listState
+      && previous.phase === this.listPhase
+      && previous.error === this.listError
+      && previous.projectionsBySession === projectionsBySession
+      ? previous
+      : {
+        items: this.itemsCache,
+        state: this.listState,
+        phase: this.listPhase,
+        error: this.listError,
+        projectionsBySession,
+      }
+    this.builtSnapshot = snapshot
+    return snapshot
+  }
+
+  /**
+   * Projection blocks keyed by Session, preserving each unchanged block and the
+   * outer record so a per-session update only replaces that Session's entry.
+   */
+  private buildProjectionsBySession(): Readonly<Record<SessionId, SessionProjectionSnapshot>> {
+    let changed = this.projectionStores.size !== this.projectionOrder.length
+    for (const [sessionId, store] of this.projectionStores) {
+      const values = store.values()
+      const load = this.projectionLoads.get(sessionId)
+      const state = load?.state ?? 'idle'
+      const error = load?.error ?? null
+      const cached = this.projectionBlockCache.get(sessionId)
+      if (cached === undefined || cached.values !== values || cached.state !== state || cached.error !== error) {
+        changed = true
+        this.projectionBlockCache.set(sessionId, {
+          values, state, error, block: { values, state, error },
+        })
+      }
+    }
+    if (!changed) {
+      let index = 0
+      for (const sessionId of this.projectionStores.keys()) {
+        if (this.projectionOrder[index++] !== sessionId) {
+          changed = true
+          break
+        }
+      }
+    }
+    if (!changed) return this.projectionsBySessionCache
+    for (const sessionId of this.projectionBlockCache.keys()) {
+      if (!this.projectionStores.has(sessionId)) this.projectionBlockCache.delete(sessionId)
+    }
+    const next: Record<SessionId, SessionProjectionSnapshot> = {}
+    const order: SessionId[] = []
+    for (const sessionId of this.projectionStores.keys()) {
+      order.push(sessionId)
+      const cached = this.projectionBlockCache.get(sessionId)
+      if (cached !== undefined) next[sessionId] = cached.block
+    }
+    this.projectionOrder = order
+    this.projectionsBySessionCache = next
+    return next
   }
 }
 

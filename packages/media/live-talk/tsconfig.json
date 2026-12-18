@@ -24,6 +24,9 @@
       "path": "../../core/system-prompt"
     },
     {
+      "path": "../../memory/website-playbooks/tsconfig.host.json"
+    },
+    {
       "path": "../../typert/protocol"
     }
   ]

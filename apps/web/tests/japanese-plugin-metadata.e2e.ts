@@ -3,9 +3,9 @@ import { fileURLToPath } from 'node:url'
 import { chromium, type Browser } from 'playwright'
 import { expect, it, onTestFailed, onTestFinished } from 'vitest'
 import { captureStableAria, compareOrRefreshGolden, launchWebScaffold, watchConsole, webSnapshotMode, type WebScaffold } from './scaffold.ts'
-import { experimentalBundleDescription, saveFailureShot } from './support.ts'
+import { experimentalBundleDescription, openSettings, saveFailureShot } from './support.ts'
 
-it('displays Japanese plugin titles and descriptions from package metadata', async () => {
+it('displays plugin titles and descriptions from package metadata', async () => {
   const resources: { scaffold?: WebScaffold; browser?: Browser } = {}
   onTestFinished(async () => {
     try { await resources.browser?.close() } finally { await resources.scaffold?.close() }
@@ -18,15 +18,19 @@ it('displays Japanese plugin titles and descriptions from package metadata', asy
   const tripwire = watchConsole(page)
   onTestFailed(() => saveFailureShot(page, 'japanese-plugin-metadata'))
   await page.goto(scaffold.authenticatedUrl)
-  await page.getByRole('button', { name: '\u30d7\u30e9\u30b0\u30a4\u30f3', exact: true }).click()
+  await openSettings(page, 'en')
+  const settings = page.getByRole('dialog', { name: 'Settings', exact: true })
+  await settings.getByRole('button', { name: 'Tools', exact: true }).click()
+  await settings.getByRole('button', { name: 'Plugins Open', exact: true }).click()
+  await settings.waitFor({ state: 'hidden' })
   const panel = page.locator('[data-plugin-panel]')
-  const title = panel.getByRole('button', { name: '\u81ea\u52d5\u8a8d\u53ef\u30ec\u30d3\u30e5ー\u3092\u8868\u793a', exact: true })
+  const title = panel.getByRole('button', { name: 'View Auto authorization review', exact: true })
   await title.waitFor()
   const card = title.locator('xpath=ancestor::li')
-  await card.getByText(experimentalBundleDescription('auto-review', 'ja'), { exact: true }).waitFor()
+  await card.getByText(experimentalBundleDescription('auto-review', 'en'), { exact: true }).waitFor()
   const expected = fileURLToPath(new URL('./expected/japanese-plugin-metadata/card.expected.md', import.meta.url))
   await compareOrRefreshGolden(expected,
-    await captureStableAria(page, '[data-plugin-panel] li:has(button[aria-label="\u81ea\u52d5\u8a8d\u53ef\u30ec\u30d3\u30e5ー\u3092\u8868\u793a"])', scaffold.workspaceCwd), webSnapshotMode())
+    await captureStableAria(page, '[data-plugin-panel] li:has(button[aria-label="View Auto authorization review"])', scaffold.workspaceCwd), webSnapshotMode())
   expect(tripwire.warnings).toEqual([])
   expect(tripwire.pageErrors).toEqual([])
 })

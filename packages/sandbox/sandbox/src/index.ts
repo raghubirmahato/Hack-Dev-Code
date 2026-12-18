@@ -54,15 +54,18 @@ export interface SandboxExecutionPolicy {
    * Extra physical absolute directories `workspace-write` may also write under.
    * Absence means none. The enforcing host rejects missing, non-directory, and
    * symlinked entries on each call. Remote paths are checked on the remote host.
-   * Windows process confinement ignores these; harness filesystem operations honor them.
-   * These grant nothing under `read-only` or `danger-full-access`.
+   * Every process backend enforces these under `workspace-write` (Windows
+   * materializes a standing write grant per root); harness filesystem
+   * operations honor them too. They grant nothing under `read-only` or
+   * `danger-full-access`.
    */
   additionalWritableRoots?: readonly string[]
   /**
-   * Opaque identity of the calling session (the branded `dsh-session`
-   * SessionId). Backends key per-session state off it (e.g. windows-acl gives
-   * each live session/workspace pair a random private temp directory and SID,
-   * while the workspace SID and standing grant remain per-workspace); absent
+ * Opaque identity of the calling session (the branded `dsh-session`
+ * SessionId). Backends key per-session state off it (e.g. windows-acl gives
+ * each live session/workspace pair a random private temp directory and SID,
+ * while each workspace and explicit additional root keeps a deterministic
+ * standing grant); absent
    * for agentless calls, which fall back to per-call backend state.
    */
   sessionId?: SessionId
@@ -163,9 +166,9 @@ export class SandboxUnavailableError extends HarnessError {
 /**
  * Every {@link SandboxPreparationError} code:
  * - `SANDBOX_PREPARATION_FAILED` — the provider could not set up host state the confined process needs, such as a
- *   Windows ACL grant or a private temp directory; `cause` holds the platform failure.
- * - `SANDBOX_INVALID_TEMP_ROOT` — the host temp root lies inside the workspace, so a private temp directory would
- *   inherit the workspace grant; move the temp root or the workspace.
+ *   Windows ACL grant for the workspace or an additional writable root, or a private temp directory; `cause` holds the platform failure.
+ * - `SANDBOX_INVALID_TEMP_ROOT` — the host temp root lies inside the workspace or an explicit additional writable
+ *   root, so a private temp directory would inherit that root's grant; move the temp root or the root.
  */
 export const SANDBOX_PREPARATION_ERROR_CODES = ['SANDBOX_PREPARATION_FAILED', 'SANDBOX_INVALID_TEMP_ROOT'] as const
 

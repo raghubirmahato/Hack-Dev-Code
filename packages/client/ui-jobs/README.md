@@ -51,7 +51,7 @@ One `conversation.session.panel.section` registration renders the section body; 
 
 | File | Role |
 |---|---|
-| [`src/client/JobListAction.tsx`](src/client/JobListAction.tsx) | The job list: sections, durations, panels |
+| [`src/client/JobsSection.tsx`](src/client/JobsSection.tsx) | The job list: sections, durations, panels |
 | [`src/client/index.ts`](src/client/index.ts) | Slot registration and the dictionaries |
 | [`src/client/locales.ts`](src/client/locales.ts) | The `job` namespace copy (English source of truth) |
 

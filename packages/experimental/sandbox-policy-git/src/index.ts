@@ -27,12 +27,10 @@ interface Grant {
 }
 
 /**
- * Keep one grant per live Session in step with the directory it works in. Windows process confinement
- * ignores additional writable directories, so the plugin registers nothing there.
+ * Keep one grant per live Session in step with the directory it works in.
  * @param ctx - plugin context that owns every registration.
  */
 export function apply(ctx: Context): void {
-  if (process.platform === 'win32') return
   const grants = new WeakMap<Session, Grant>()
   const warned = new WeakMap<Session, string>()
   const disposed = new WeakSet<Agent>()

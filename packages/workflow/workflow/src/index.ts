@@ -105,8 +105,10 @@ export type WorkflowEventName =
  * failures, unserializable boundary values, and cancellation; an engine
  * reports the one that ended a run as {@link WorkflowResult.errorCode}.
  * `RUN_FAILED` classifies an `error` run without such a code: the script's own
- * exception or an engine runtime failure. An ordinary child failure resolves
- * its item to `null` and is not one of these codes.
+ * exception or an engine runtime failure. `TIMEOUT` marks an `error` run
+ * ended by the engine's wall-clock deadline; it is reported, never thrown by
+ * a hook. An ordinary child failure resolves its item to `null` and is not
+ * one of these codes.
  */
 export type WorkflowErrorCode =
   | 'SCRIPT_PARSE'
@@ -121,6 +123,7 @@ export type WorkflowErrorCode =
   | 'RESULT_UNSERIALIZABLE'
   | 'CANCELLED'
   | 'RUN_FAILED'
+  | 'TIMEOUT'
 
 /**
  * Typed error for workflow-seam failures. Extends {@link HarnessError}, so the
@@ -167,8 +170,8 @@ export abstract class WorkflowEngine extends Service {
 
   /**
    * Parse and execute a workflow script.
-   * @param request - the script, its `args`, the parent agent, and an
-   *   optional cancel signal.
+   * @param request - the script, its `args`, the parent agent, an optional
+   *   wall-clock `timeoutMs` override, and an optional cancel signal.
    * @returns the live run; its `result` resolves when the script settles.
    */
   abstract start(request: WorkflowStartRequest): WorkflowRun

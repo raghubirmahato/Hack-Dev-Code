@@ -55,6 +55,7 @@ Examples:
   hackdev tui --resume <session>                arguments after the launcher flags reach the app
   hackdev web --help                            the web app's own flags and help
   hackdev plugin --profile tui add <package>    install a plugin into the tui profile
+  hackdev sessions store sqlite                 keep this home's Sessions in SQLite (backs up first)
 
 ```
 
@@ -196,6 +197,10 @@ Options:
                                  --tls-key
   --tls-key <file>               unencrypted PEM private key; requires
                                  --tls-cert
+  --url-file <file>              write the sign-in URL lines to this file,
+                                 readable only by you, once the server is ready
+  --unattended-preset <preset>   permission preset applied to schedule-started
+                                 and boot-resumed Sessions
   -h, --help                     show this help
 
 Examples:

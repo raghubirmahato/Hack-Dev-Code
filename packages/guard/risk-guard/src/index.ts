@@ -6,6 +6,9 @@
  */
 
 import { execFile } from 'node:child_process'
+import { mkdtemp, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { promisify } from 'node:util'
 import type { Context } from '@hackdevcode/cordis'
 import z from '@hackdevcode/schemastery'
@@ -58,6 +61,12 @@ export const Config: z<Config> = z.object({
 
 const run = promisify(execFile)
 
+/** Run one git command in `cwd` and return trimmed standard output. */
+async function runGit(cwd: string, args: string[], env: NodeJS.ProcessEnv): Promise<string> {
+  const { stdout } = await run('git', ['-C', cwd, ...args], { env })
+  return stdout.trim()
+}
+
 /** Normalize an unknown throw or abort reason into an `Error` instance. */
 function toError(value: unknown, fallback: string): Error {
   if (value instanceof Error) return value
@@ -89,8 +98,11 @@ function awaitWithSignal<T>(work: Promise<T>, signal: AbortSignal): Promise<T> {
 }
 
 /**
- * Record the workspace's current state, uncommitted changes included, under `refs/hackdev/checkpoints/<time>` without
- * touching the working tree or the index.
+ * Record the workspace's current state as a git commit under `refs/hackdev/checkpoints/<time>`: tracked staged and
+ * unstaged changes, deletions, and untracked files not excluded by `.gitignore`. The commit is built through a
+ * temporary `GIT_INDEX_FILE` with `read-tree`/`add -A`/`write-tree`/`commit-tree`, so neither the working tree nor the
+ * repository's real index changes; git-ignored files are not copied. A failed git plumbing command throws, and an
+ * untrusted or partial checkpoint is never reported as a ref.
  * @param cwd - the workspace.
  * @returns the checkpoint ref, or undefined outside a git repository.
  */
@@ -101,11 +113,37 @@ export async function gitCheckpoint(cwd: string): Promise<string | undefined> {
     // Not a git repository: there is nothing to checkpoint with.
     return undefined
   }
-  const stash = (await run('git', ['-C', cwd, 'stash', 'create', 'hackdev checkpoint'])).stdout.trim()
-  const commit = stash !== '' ? stash : (await run('git', ['-C', cwd, 'rev-parse', 'HEAD'])).stdout.trim()
-  const ref = `refs/hackdev/checkpoints/${new Date().toISOString().replaceAll(':', '-')}`
-  await run('git', ['-C', cwd, 'update-ref', ref, commit])
-  return ref
+  const tempDir = await mkdtemp(join(tmpdir(), 'hackdev-checkpoint-'))
+  const indexFile = join(tempDir, 'index')
+  const env: NodeJS.ProcessEnv = { ...process.env, GIT_INDEX_FILE: indexFile, GIT_OPTIONAL_LOCKS: '0' }
+  try {
+    let parent: string | undefined
+    try {
+      parent = await runGit(cwd, ['rev-parse', '--verify', 'HEAD'], env)
+    } catch (_missingHead) {
+      // An unborn branch has no HEAD; the checkpoint commit becomes a root commit.
+      parent = undefined
+    }
+    if (parent !== undefined) await runGit(cwd, ['read-tree', parent], env)
+    await runGit(cwd, ['add', '-A'], env)
+    const tree = await runGit(cwd, ['write-tree'], env)
+    const commit = await runGit(cwd, [
+      '-c', 'user.name=Hack Dev Code checkpoint',
+      '-c', 'user.email=hackdev-checkpoint@localhost',
+      'commit-tree', tree,
+      ...parent === undefined ? [] : ['-p', parent],
+      '-m', 'hackdev checkpoint',
+    ], env)
+    const ref = `refs/hackdev/checkpoints/${new Date().toISOString().replaceAll(':', '-')}`
+    await runGit(cwd, ['update-ref', ref, commit], env)
+    return ref
+  } finally {
+    try {
+      await rm(tempDir, { recursive: true, force: true })
+    } catch (_cleanupFailed) {
+      // A leftover temporary index directory holds no repository state and the checkpoint ref is already updated.
+    }
+  }
 }
 
 /**

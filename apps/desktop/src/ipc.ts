@@ -9,6 +9,140 @@ import type { DesktopBrowserBridge } from '@hackdevcode/dsh-client-ui-sidebar-br
 import type { DesktopFileDrag } from '@hackdevcode/dsh-util-file-drag'
 import type { SharedTextureClientExport } from '@hackdevcode/dsh-shared-texture/types'
 
+/** Visual color role for one annotation. */
+export type OverlayTone = 'info' | 'accent' | 'success' | 'warning' | 'danger'
+
+/** Color scheme preference of the overlay renderer. */
+export type OverlayTheme = 'light' | 'dark' | 'system'
+
+/** One point in virtual-screen display coordinates. */
+export interface OverlayPoint {
+  readonly x: number
+  readonly y: number
+}
+
+/** One rectangle in virtual-screen display coordinates. */
+export interface OverlayRect {
+  readonly x: number
+  readonly y: number
+  readonly width: number
+  readonly height: number
+}
+
+/** Highlight rectangle drawn around a target window region. */
+export interface OverlayHighlight {
+  readonly id: string
+  readonly rect: OverlayRect
+  readonly label?: string
+  readonly tone?: OverlayTone
+}
+
+/** Transient click ripple at a pointer location. */
+export interface OverlayRipple {
+  readonly id: string
+  readonly x: number
+  readonly y: number
+  /** Epoch milliseconds when the ripple started; omitted ripples render as static rings. */
+  readonly at?: number
+  readonly tone?: OverlayTone
+}
+
+/** Floating status pill with a short status line. */
+export interface OverlayStatusPill {
+  readonly id: string
+  readonly text: string
+  readonly tone?: OverlayTone
+  readonly x?: number
+  readonly y?: number
+}
+
+/** Pointer dot, line, or arrow annotation. */
+export interface OverlayPointer {
+  readonly id: string
+  readonly kind: 'arrow' | 'line' | 'dot'
+  readonly from?: OverlayPoint
+  readonly to: OverlayPoint
+  readonly label?: string
+  readonly tone?: OverlayTone
+}
+
+/** Numbered step callout anchored to a rectangle or point. */
+export interface OverlayCallout {
+  readonly id: string
+  readonly index: number
+  readonly text: string
+  readonly rect?: OverlayRect
+  readonly at?: OverlayPoint
+}
+
+/** One freeform visual guide step. */
+export interface OverlayGuideStep {
+  readonly id: string
+  readonly text: string
+  readonly detail?: string
+  readonly rect?: OverlayRect
+  readonly done?: boolean
+}
+
+/** Overlay state accepted by `show` and merged by `update`. */
+export interface DesktopOverlayStateInput {
+  readonly visible?: boolean
+  readonly sessionId?: string
+  readonly phase?: string
+  readonly statusText?: string
+  readonly theme?: OverlayTheme
+  readonly paused?: boolean
+  readonly takeover?: boolean
+  readonly stopped?: boolean
+  readonly highlights?: readonly OverlayHighlight[]
+  readonly ripples?: readonly OverlayRipple[]
+  readonly pills?: readonly OverlayStatusPill[]
+  readonly pointers?: readonly OverlayPointer[]
+  readonly callouts?: readonly OverlayCallout[]
+  readonly guides?: readonly OverlayGuideStep[]
+}
+
+/** Merge patch accepted by `update`; visibility is owned by `show` and `hide`. */
+export type DesktopOverlayUpdate = Omit<DesktopOverlayStateInput, 'visible'>
+
+/** Complete normalized overlay state kept by main and serialized to both renderer windows. */
+export interface DesktopOverlayState {
+  readonly visible: boolean
+  readonly sessionId?: string
+  readonly phase: string
+  readonly statusText: string
+  readonly theme: OverlayTheme
+  readonly paused: boolean
+  readonly takeover: boolean
+  readonly stopped: boolean
+  readonly highlights: readonly OverlayHighlight[]
+  readonly ripples: readonly OverlayRipple[]
+  readonly pills: readonly OverlayStatusPill[]
+  readonly pointers: readonly OverlayPointer[]
+  readonly callouts: readonly OverlayCallout[]
+  readonly guides: readonly OverlayGuideStep[]
+}
+
+/** Control action emitted by the overlay bar or the double-Escape guard. */
+export type DesktopOverlayControlKind = 'pause' | 'resume' | 'takeover' | 'stop' | 'emergency-stop'
+
+/** Control actions a control-bar button may send; emergency stop is reserved for the shortcut guard. */
+export type DesktopOverlayBarControlKind = Exclude<DesktopOverlayControlKind, 'emergency-stop'>
+
+/** Origin of one overlay control event. */
+export type DesktopOverlayControlSource = 'control-bar' | 'double-escape'
+
+/** Typed control feedback delivered to the renderer. */
+export interface DesktopOverlayControlEvent {
+  readonly kind: DesktopOverlayControlKind
+  readonly source: DesktopOverlayControlSource
+  readonly at: number
+  readonly paused: boolean
+  readonly takeover: boolean
+  readonly stopped: boolean
+  readonly sessionId?: string
+}
+
 /** IPC channel names kept private to the desktop application bundle. */
 export const DESKTOP_IPC = {
   fileSave: 'dsh-desktop:file-save',
@@ -54,6 +188,11 @@ export const DESKTOP_IPC = {
   globalDictationStatus: 'dsh-desktop:global-dictation-status',
   globalDictationPaste: 'dsh-desktop:global-dictation-paste',
   globalDictationSetShortcut: 'dsh-desktop:global-dictation-set-shortcut',
+  overlayShow: 'dsh-desktop:overlay-show',
+  overlayUpdate: 'dsh-desktop:overlay-update',
+  overlayHide: 'dsh-desktop:overlay-hide',
+  overlayControl: 'dsh-desktop:overlay-control',
+  overlayControlBar: 'dsh-desktop:overlay-control-bar',
 } as const
 
 /** Desktop release update state rendered by desktop-owned UI. */
@@ -125,8 +264,33 @@ export interface DesktopGlobalDictationApi {
   status(state: 'idle' | 'listening' | 'transcribing' | 'error', detail?: string): void
 }
 
+/** Click-through native visual overlay driven by the Web UI and Live talk collaboration. */
+export interface DesktopOverlayApi {
+  /**
+   * Show the overlay with the given bounded state.
+   * @param state - initial overlay state and annotations.
+   * @returns after main accepted and applied the state.
+   */
+  show(state: DesktopOverlayStateInput): Promise<void>
+  /** Hide both overlay windows without discarding annotations. */
+  hide(): Promise<void>
+  /**
+   * Merge a bounded state patch into the visible overlay.
+   * @param patch - fields to replace; visibility is owned by `show` and `hide`.
+   * @returns after main accepted and applied the patch.
+   */
+  update(patch: DesktopOverlayUpdate): Promise<void>
+  /**
+   * Subscribe to control-bar and double-Escape feedback (pause, resume, takeover, stop, emergency-stop).
+   * @param listener - receives each validated control event.
+   * @returns unsubscribe.
+   */
+  subscribeControl(listener: (event: DesktopOverlayControlEvent) => void): () => void
+}
+
 export interface DshDesktopProductApi {
   readonly globalDictation: DesktopGlobalDictationApi
+  readonly overlay: DesktopOverlayApi
   readonly fileActions: DesktopFileActions
   readonly protocolVersion: 1
   readonly browser: DesktopBrowserBridge

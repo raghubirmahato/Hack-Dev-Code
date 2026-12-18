@@ -67,6 +67,27 @@ function submittedCommandName(line: string): string {
   return (separator === -1 ? trimmed : trimmed.slice(0, separator)).slice(1)
 }
 
+/**
+ * Ask a contribution whether it applies, containing a broken one: a contribution whose filter is missing or throws is
+ * left out of this menu pass instead of emptying the whole '/' list.
+ * @param contribution - one registered contribution.
+ * @param session - the session the menu is for.
+ * @returns whether to list it.
+ */
+function isAvailable(contribution: CommandContribution, session: ClientSessionContext): boolean {
+  // Contributions come from other plugins at run time, so the declared type is not proof the filter exists.
+  if (!('available' in contribution) || typeof (contribution as { available?: unknown }).available !== 'function') {
+    console.warn(`ui-commands: contribution /${contribution.name} has no available() filter; it is not listed`)
+    return false
+  }
+  try {
+    return contribution.available(session)
+  } catch (error) {
+    console.warn(`ui-commands: contribution /${contribution.name} failed its available() filter; it is not listed`, error)
+    return false
+  }
+}
+
 /** Live mutable state in one holder (service methods run behind the caller-ctx tracker). */
 interface LiveState {
   readonly contributions: Map<string, CommandContribution>
@@ -236,7 +257,7 @@ export class CommandUiRuntime extends Service implements CommandUiContract {
       })
     }
     for (const contribution of this.live.contributions.values()) {
-      if (!contribution.available(session)) continue
+      if (!isAvailable(contribution, session)) continue
       if (seen.has(contribution.name)) {
         throw new Error(`ui-commands: contribution /${contribution.name} collides with a host command`)
       }

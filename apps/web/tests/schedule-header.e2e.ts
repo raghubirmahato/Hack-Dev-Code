@@ -3,6 +3,7 @@ import { fileURLToPath } from 'node:url'
 import { chromium } from 'playwright'
 import { expect, it } from 'vitest'
 import { compareOrRefreshGolden, launchWebScaffold, watchConsole, webSnapshotMode } from './scaffold.ts'
+import { openSettings } from './support.ts'
 
 it('keeps the automation title intact before moving New to another line', async () => {
   const scaffold = await launchWebScaffold()
@@ -20,13 +21,17 @@ it('keeps the automation title intact before moving New to another line', async 
           const page = await context.newPage()
           const consoleWatch = watchConsole(page)
           await page.goto(scaffold.authenticatedUrl, { waitUntil: 'load' })
-          const title = language === 'en' ? 'Automation tasks' : '\u81ea\u52a8\u5316\u4efb\u52a1'
-          await page.getByRole('button', { name: title, exact: true }).click()
+          await openSettings(page, language === 'zh' ? 'zh' : 'en')
+          const settings = page.getByRole('dialog', { name: 'Settings', exact: true })
+          await settings.getByRole('button', { name: 'Tools', exact: true }).click()
+          await settings.getByRole('button', { name: 'Automation tasks Open', exact: true }).click()
+          await settings.waitFor({ state: 'hidden' })
+          const title = 'Automation tasks'
           const panel = page.getByTestId('task-manager-page')
           const heading = panel.getByRole('heading', { name: title, exact: true })
           await heading.waitFor()
           const header = heading.locator('..')
-          const create = header.getByRole('button', { name: language === 'en' ? 'New' : '\u65b0\u5efa', exact: true })
+          const create = header.getByRole('button', { name: 'New', exact: true })
           await page.evaluate(() => document.fonts.ready)
           await create.focus()
           for (const width of [1680, 800, 520, 440, 390, 430, 1024]) {

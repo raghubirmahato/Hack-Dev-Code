@@ -8,7 +8,7 @@ import type { SessionStatus, SessionStatusSnapshot } from '@hackdevcode/dsh-clie
 import type { SessionPendingInteraction } from '@hackdevcode/dsh-client-ui-session/client'
 import type { SessionId } from '@hackdevcode/dsh-session/types'
 import { brandString } from '@hackdevcode/dsh-brand'
-import { RecentSessionViews } from '../src/client/recent-views.ts'
+import { ATTENTION_RECENT_VIEW_LIMIT, RecentSessionViews } from '../src/client/recent-views.ts'
 
 const sid = (id: string): SessionId => brandString<SessionId>(id)
 
@@ -166,7 +166,7 @@ describe('recently viewed Sessions', () => {
     warn.mockRestore()
   })
 
-  it('neither counts nor evicts Sessions awaiting the user or holding an unread completion until they are read', () => {
+  it('does not count awaiting or unread Sessions under the attention cap until they are read', () => {
     const ids = Array.from({ length: 13 }, (_, index) => sid(`u${index}`))
     const b = bench(ids)
     b.setStatus(sid('u0'), { pendingInteraction: { key: 'question:1', kind: 'question', sessionId: sid('u0') } as SessionPendingInteraction })
@@ -178,6 +178,96 @@ describe('recently viewed Sessions', () => {
     expect(b.retained()).toHaveLength(12)
     expect(b.retained()).not.toContain(sid('u1'))
     expect(b.retained()).toEqual(expect.arrayContaining([sid('u0'), sid('u2')]))
+  })
+
+  it('bounds attention Sessions by the attention cap and keeps the most recently left ones', () => {
+    const ids = Array.from({ length: 15 }, (_, index) => sid(`c${index}`))
+    const b = bench(ids)
+    for (const id of ids) b.setStatus(id, { completionUnread: true })
+    b.visit(ids)
+    const kept = ids.slice(ids.length - ATTENTION_RECENT_VIEW_LIMIT)
+    const evicted = ids.slice(0, ids.length - ATTENTION_RECENT_VIEW_LIMIT)
+    expect(b.retained()).toHaveLength(ATTENTION_RECENT_VIEW_LIMIT)
+    expect(b.retained()).toEqual(expect.arrayContaining(kept))
+    for (const id of evicted) expect(b.retained()).not.toContain(id)
+    // Retention releases only recent-view references; every Session stays in the sidebar list.
+    expect(b.list.getSnapshot().ids).toEqual(ids)
+    // Reading the kept Sessions frees attention slots but never brings the evicted ones back.
+    for (const id of kept) b.setStatus(id, { completionUnread: false })
+    expect(b.retained()).toHaveLength(ATTENTION_RECENT_VIEW_LIMIT)
+    for (const id of evicted) expect(b.retained()).not.toContain(id)
+  })
+
+  it('bounds attention Sessions and counted Sessions separately', () => {
+    const attention = Array.from({ length: 12 }, (_, index) => sid(`x${index}`))
+    const idle = Array.from({ length: 4 }, (_, index) => sid(`i${index}`))
+    const b = bench([...attention, ...idle], 2)
+    for (const id of attention) b.setStatus(id, { completionUnread: true })
+    b.visit([...attention, ...idle])
+    expect(b.retained()).toHaveLength(ATTENTION_RECENT_VIEW_LIMIT + 2)
+    expect(b.retained()).toEqual(expect.arrayContaining([...attention.slice(2), sid('i2'), sid('i3')]))
+    expect(b.retained()).not.toContain(sid('x0'))
+    expect(b.retained()).not.toContain(sid('x1'))
+    expect(b.retained()).not.toContain(sid('i0'))
+    expect(b.retained()).not.toContain(sid('i1'))
+  })
+
+  it('fills the attention cap with running and awaiting Sessions before unread completions', () => {
+    const ids = Array.from({ length: 12 }, (_, index) => sid(`a${index}`))
+    const b = bench(ids)
+    // The oldest Session awaits the user and the next oldest runs; the rest are newer unread completions.
+    b.setStatus(sid('a0'), { pendingInteraction: { key: 'approval:1', kind: 'approval', sessionId: sid('a0') } as SessionPendingInteraction })
+    b.update(sid('a1'), { running: true })
+    for (const id of ids.slice(2)) b.setStatus(id, { completionUnread: true })
+    b.visit(ids)
+    const keptUnread = ids.slice(4)
+    expect(b.retained()).toHaveLength(ATTENTION_RECENT_VIEW_LIMIT)
+    expect(b.retained()).toEqual(expect.arrayContaining([sid('a0'), sid('a1'), ...keptUnread]))
+    expect(b.retained()).not.toContain(sid('a2'))
+    expect(b.retained()).not.toContain(sid('a3'))
+  })
+
+  it('prioritizes running and awaiting Sessions over newer unread Sessions and evicts the oldest live ones', () => {
+    const ids = Array.from({ length: 12 }, (_, index) => sid(`l${index}`))
+    const b = bench(ids)
+    // The newest Session is unread; every older Session is running or awaits the user.
+    b.setStatus(sid('l11'), { completionUnread: true })
+    for (let index = 0; index < 11; index++) {
+      const id = ids[index]!
+      if (index % 2 === 0) {
+        b.setStatus(id, { pendingInteraction: { key: `question:${index}`, kind: 'question', sessionId: id } as SessionPendingInteraction })
+      } else {
+        b.update(id, { running: true })
+      }
+    }
+    b.visit(ids)
+    expect(b.retained()).toHaveLength(ATTENTION_RECENT_VIEW_LIMIT)
+    // The newest unread Session yields to the cap; the oldest live Session is evicted before newer live ones.
+    expect(b.retained()).not.toContain(sid('l11'))
+    expect(b.retained()).not.toContain(sid('l0'))
+    expect(b.retained()).toEqual(expect.arrayContaining(ids.slice(1, 11)))
+  })
+
+  it('never holds the current attention Session as a recent view and readmits an evicted one only when left again', () => {
+    const ids = Array.from({ length: 12 }, (_, index) => sid(`r${index}`))
+    const b = bench(ids)
+    for (const id of ids) b.setStatus(id, { completionUnread: true })
+    b.visit(ids.slice(0, 11), sid('r11'))
+    expect(b.retained()).toHaveLength(ATTENTION_RECENT_VIEW_LIMIT)
+    expect(b.retained()).not.toContain(sid('r0'))
+    expect(b.retained()).toEqual(expect.arrayContaining(ids.slice(1, 11)))
+    // Showing the evicted Session protects it as the current Session instead of retaining it as a recent view.
+    b.recent.show(sid('r0'))
+    expect(b.retained()).not.toContain(sid('r0'))
+    expect(b.retained()).toHaveLength(ATTENTION_RECENT_VIEW_LIMIT)
+    expect(b.retained()).toEqual(expect.arrayContaining(ids.slice(2, 12)))
+    expect(b.retained()).not.toContain(sid('r1'))
+    // Leaving it again puts it at the front, so it returns and the oldest retained attention Session is evicted.
+    b.recent.show(sid('r2'))
+    expect(b.retained()).not.toContain(sid('r2'))
+    expect(b.retained()).toContain(sid('r0'))
+    expect(b.retained()).toHaveLength(ATTENTION_RECENT_VIEW_LIMIT)
+    expect(b.retained()).not.toContain(sid('r1'))
   })
 
   it('evicts pinned Sessions only after every unpinned Session needing no attention', () => {

@@ -59,7 +59,7 @@ async function collect(
  * Wait for something on the board for one agent. Listeners are subscribed before the first read, so an arrival cannot
  * fall between the two, and every settlement removes them.
  */
-function waitForBoard(
+async function waitForBoard(
   ctx: Context, board: BoardAccess, agent: Agent, timeoutMs: number, signal: AbortSignal, lifetime: AbortSignal,
   reported: WeakMap<Agent, Map<string, number>>,
 ): Promise<WaitOutcome> {
@@ -67,7 +67,11 @@ function waitForBoard(
   if (ctx.agents.get(agent.id) !== agent) {
     throw new BoardWaitError('board_wait requires the exact live calling agent', 'BOARD_WAIT_UNAVAILABLE')
   }
-  const root = board.rootOf(agent)
+  const root = await board.rootOf(agent)
+  lifetime.throwIfAborted()
+  if (ctx.agents.get(agent.id) !== agent) {
+    throw new BoardWaitError('board_wait requires the exact live calling agent', 'BOARD_WAIT_UNAVAILABLE')
+  }
   return new Promise((resolve, reject) => {
     let settled = false
     let checking = false

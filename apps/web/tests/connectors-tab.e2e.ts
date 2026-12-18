@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url'
 import { chromium, type Browser } from 'playwright'
 import { expect, it, onTestFinished } from 'vitest'
 import { captureStableAria, compareOrRefreshGolden, launchWebScaffold, webSnapshotMode, type WebScaffold } from './scaffold.ts'
-import { connectFreshWorkspaceZh, ZH_BROWSER_LOCALE } from './support.ts'
+import { connectFreshWorkspace, openSettings } from './support.ts'
 
 const BUNDLE = '@hackdevcode/dsh-client-ui-connectors'
 const FEISHU = '@hackdevcode/dsh-feishu'
@@ -58,10 +58,14 @@ it('lists the official connectors, opens and switches an installed one, and inst
     fs.writeFileSync('package.json', JSON.stringify({ ...manifest, dependencies: { ...manifest.dependencies, '${WECOM}': '${version}' } }))
   `)
   const browser = owned.browser = await chromium.launch()
-  const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, locale: ZH_BROWSER_LOCALE, reducedMotion: 'reduce' })
+  const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, locale: 'en-US', reducedMotion: 'reduce' })
   await page.goto(scaffold.authenticatedUrl)
-  await connectFreshWorkspaceZh(page, scaffold.workspaceCwd)
-  await page.getByRole('navigation', { name: 'Global panels' }).getByRole('button', { name: '\u63d2\u4ef6', exact: true }).click()
+  await connectFreshWorkspace(page, scaffold.workspaceCwd)
+  await openSettings(page, 'en')
+  const settings = page.getByRole('dialog', { name: 'Settings', exact: true })
+  await settings.getByRole('button', { name: 'Tools', exact: true }).click()
+  await settings.getByRole('button', { name: 'Plugins Open', exact: true }).click()
+  await settings.waitFor({ state: 'hidden' })
   const panel = page.locator('[data-plugin-panel]')
   const tab = panel.getByRole('tab', { name: 'Connectors', exact: true })
   await tab.waitFor()

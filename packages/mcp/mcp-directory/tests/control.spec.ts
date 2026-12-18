@@ -4,16 +4,20 @@ import * as NativeToolRegistry from '@hackdevcode/dsh-tool-registry-native'
 import ToolRuntime from '@hackdevcode/dsh-tools'
 import SystemPrompt from '@hackdevcode/dsh-system-prompt'
 import SessionProjectionRegistry from '@hackdevcode/dsh-session-projection'
+import { createServer } from 'node:http'
 import type { IncomingMessage, ServerResponse } from 'node:http'
-import { mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import SkillRegistry from '@hackdevcode/dsh-skill'
 import { executeToolFixture } from '@hackdevcode/dsh-tool-testkit'
 import { ToolCallId } from '@hackdevcode/dsh-llm'
 import * as Directory from '../src/index.ts'
-import { ConnectorAuth } from '../src/oauth.ts'
-import type { AppEntry, AuthRunner, ConnectorGrant, CustomServer, DevToolsCall, GrantStore, InstalledApp, ServerChoice, SiteBrowser, SiteEntry } from '../src/index.ts'
+import { ConnectorAuth, OAUTH_ATTEMPT_TTL_MS } from '../src/oauth.ts'
+import type {
+  AppEntry, AuthRunner, BrowserLauncher, ChromeProfilesListing, ConnectorGrant, CustomServer, DevToolsCall, GrantStore,
+  InstalledApp, ServerChoice, SiteBrowser, SiteEntry,
+} from '../src/index.ts'
 import { fakeBrowser } from './fake-browser.ts'
 
 const { CONNECTORS, DIRECTORY, OAUTH_CALLBACK_PATH, customConfig } = Directory
@@ -119,6 +123,43 @@ describe('ConnectorAuth', () => {
     expect(store.grants.get('acme')?.client).toEqual({ client_id: 'other-app' })
     await expect(auth.begin('acme', 'https://mcp.example.test/mcp', { clientId: '  ' })).rejects.toThrow('needs its client id')
   })
+
+  it('finishes a sign-in within the callback TTL and expires unfinished attempts afterwards', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    onTestFinished(() => { vi.useRealTimers() })
+    const started = 1_700_000_000_000
+    vi.setSystemTime(started)
+    const store = memoryStore()
+    const auth = new ConnectorAuth(store, () => 'http://127.0.0.1:3080/mcp/oauth/callback', () => {}, fakeRunner)
+
+    const fresh = await auth.begin('notion', 'https://mcp.example.test/mcp')
+    const freshState = new URL(fresh.authorizeUrl!).searchParams.get('state')!
+    vi.setSystemTime(started + OAUTH_ATTEMPT_TTL_MS - 1)
+    expect(auth.provider('notion').state?.()).toBe(freshState)
+    expect(auth.provider('notion').codeVerifier()).toBe('verifier')
+    expect(await auth.finish(freshState, 'good')).toBe('notion')
+    expect(await auth.signedIn('notion')).toBe(true)
+
+    vi.setSystemTime(started + OAUTH_ATTEMPT_TTL_MS * 2)
+    const expired = await auth.begin('linear', 'https://mcp.example.test/mcp')
+    const expiredState = new URL(expired.authorizeUrl!).searchParams.get('state')!
+    vi.setSystemTime(started + OAUTH_ATTEMPT_TTL_MS * 3)
+    expect(auth.provider('linear').state?.()).toBe('')
+    expect(() => auth.provider('linear').codeVerifier()).toThrow('not started here')
+    await expect(auth.finish(expiredState, 'good')).rejects.toThrow('no longer valid')
+
+    // A new sign-in after expiry starts cleanly and still carries its PKCE state and verifier.
+    const again = await auth.begin('linear', 'https://mcp.example.test/mcp')
+    const againState = new URL(again.authorizeUrl!).searchParams.get('state')!
+    expect(againState).not.toBe(expiredState)
+    expect(auth.provider('linear').codeVerifier()).toBe('verifier')
+    vi.setSystemTime(started + OAUTH_ATTEMPT_TTL_MS * 3 + 60_000)
+    expect(await auth.begin('sentry', 'https://mcp.example.test/mcp')).toHaveProperty('authorizeUrl')
+    // Beginning another connector prunes only expired attempts; the live one keeps its state and verifier.
+    expect(auth.provider('linear').state?.()).toBe(againState)
+    expect(await auth.finish(againState, 'good')).toBe('linear')
+    await expect(auth.finish(expiredState, 'good')).rejects.toThrow('no longer valid')
+  })
 })
 
 describe('customConfig', () => {
@@ -154,6 +195,16 @@ describe('the mcpDirectory service', () => {
     browser?: SiteBrowser | null
     /** How the fake browser behaves when started. */
     browserBehaviour?: 'answer' | 'exit'
+    /** Chrome profiles the control lists and validates bindings against. */
+    chromeDiscovery?: () => Promise<ChromeProfilesListing>
+    /** Milliseconds a settings update takes before it is applied; proves ordering against async persistence. */
+    settingsDelayMs?: number
+    /** When set, every settings update rejects with this message. */
+    settingsError?: string
+    /** The OAuth runner; the fake runner when unset. */
+    authRunner?: AuthRunner
+    /** Whether no sign-in window can be shown. */
+    browserHeadless?: boolean
     skills?: boolean
   }
 
@@ -179,9 +230,28 @@ describe('the mcpDirectory service', () => {
     }
     if (start.skills === true) await ctx.plugin(SkillRegistry)
     const updates: object[] = []
+    const siteStatesAtLaunch: Record<string, SiteEntry>[] = []
+    const browserLauncher: BrowserLauncher = (path, args, logFile) => {
+      siteStatesAtLaunch.push(structuredClone(state.sites))
+      return browser.launcher(path, args, logFile)
+    }
     class Settings extends Service {
       constructor(inner: Context) { super(inner, 'settings') }
-      update(_ns: string, patch: object) { updates.push(patch); Object.assign(state, patch); return Promise.resolve() }
+      update(_ns: string, patch: object) {
+        if (start.settingsError !== undefined) return Promise.reject(new Error(start.settingsError))
+        if (start.settingsDelayMs === undefined || start.settingsDelayMs <= 0) {
+          updates.push(patch)
+          Object.assign(state, patch)
+          return Promise.resolve()
+        }
+        return new Promise<void>((resolve) => {
+          setTimeout(() => {
+            updates.push(patch)
+            Object.assign(state, patch)
+            resolve()
+          }, start.settingsDelayMs)
+        })
+      }
     }
     await ctx.plugin(Settings)
     const stored = new Map<string, string>()
@@ -250,13 +320,14 @@ describe('the mcpDirectory service', () => {
           appCheckDelayMs: start.checkDelay ?? 0,
           appCheckIntervalMs: start.checkDelay,
           appMaxBuilders: start.maxBuilders,
-          authRunner: fakeRunner,
+          authRunner: start.authRunner ?? fakeRunner,
           home,
           browserFinder: () => start.browser === null ? undefined : start.browser ?? { path: '/opt/chrome', channel: 'chrome' },
-          browserLauncher: browser.launcher,
+          browserLauncher,
           browserDevTools,
-          browserHeadless: () => false,
+          browserHeadless: () => start.browserHeadless === true,
           browserStartTimeoutMs: 3_000,
+          chromeDiscovery: start.chromeDiscovery,
         })
       },
     })
@@ -269,7 +340,58 @@ describe('the mcpDirectory service', () => {
       await routes.get(OAUTH_CALLBACK_PATH)?.({ url, method } as IncomingMessage, res)
       return { status, body }
     }
-    return { ctx, fiber, control: ctx.get('mcpDirectory')!, state, updates, stored, records, routes, routeAuth, callback, changes: () => changes, home, browser, devToolsCalls, builder }
+    return {
+      ctx, fiber, control: ctx.get('mcpDirectory')!, state, updates, stored, records, routes, routeAuth, callback, changes: () => changes,
+      home, browser, devToolsCalls, builder, siteStatesAtLaunch,
+    }
+  }
+
+  async function chromeFixture(): Promise<{ root: string; userDataDir: string; listing: ChromeProfilesListing }> {
+    const root = await mkdtemp(join(tmpdir(), 'hackdev-chrome-control-'))
+    onTestFinished(() => rm(root, { recursive: true, force: true }))
+    const userDataDir = join(root, 'Google', 'Chrome', 'User Data')
+    await mkdir(join(userDataDir, 'Default'), { recursive: true })
+    await mkdir(join(userDataDir, 'Profile 1'), { recursive: true })
+    await writeFile(join(userDataDir, 'Default', 'Marker'), 'keep')
+    await writeFile(join(userDataDir, 'Local State'), JSON.stringify({
+      profile: { info_cache: { Default: { name: 'Work', user_name: 'work@example.com' }, 'Profile 1': { name: 'Personal' } } },
+    }))
+    return {
+      root,
+      userDataDir,
+      listing: {
+        browser: 'chrome',
+        userDataDir,
+        profiles: [
+          { directory: 'Default', name: 'Work', email: 'work@example.com', initials: 'W', color: 'blue', running: false },
+          { directory: 'Profile 1', name: 'Personal', email: '', initials: 'P1', color: 'green', running: false },
+        ],
+        note: '',
+      },
+    }
+  }
+
+  async function runningUserChrome(userDataDir: string): Promise<{ port: number; close(): Promise<void> }> {
+    let closed = false
+    const server = createServer((req, res) => {
+      const port = (server.address() as { port: number }).port
+      res.writeHead(req.url === '/json/version' ? 200 : 404, { 'content-type': 'application/json' })
+      res.end(JSON.stringify({
+        Browser: 'Chrome/142.0.0.0',
+        webSocketDebuggerUrl: `ws://127.0.0.1:${String(port)}/devtools/browser/user-chrome`,
+      }))
+    })
+    await new Promise<void>((resolve) => { server.listen(0, '127.0.0.1', () => { resolve() }) })
+    const port = (server.address() as { port: number }).port
+    await writeFile(join(userDataDir, Directory.DEVTOOLS_PORT_FILE), `${String(port)}\n/devtools/browser/user-chrome\n`)
+    const close = async (): Promise<void> => {
+      if (closed) return
+      closed = true
+      server.closeAllConnections()
+      await new Promise<void>((resolve) => { server.close(() => { resolve() }) })
+    }
+    onTestFinished(close)
+    return { port, close }
   }
 
   it('lists directory servers and the person\'s own with their state', async () => {
@@ -360,6 +482,47 @@ describe('the mcpDirectory service', () => {
     state.connectors = {}
   })
 
+  it('re-signs in to an added custom connector by id after an abandoned attempt', async () => {
+    const { control, state, records } = await mount({
+      connectors: { acme: { enabled: true, title: 'Acme', url: 'https://acme.example.test/mcp' } },
+    })
+    // The first attempt is abandoned after its authorization link was issued.
+    const first = await control.connect({ id: 'acme' })
+    expect(first.authorizeUrl).toContain('https://auth.example.test/authorize')
+    expect(records.get('mcp-directory/acme')).toBeDefined()
+    expect(state.connectors.acme).toEqual({ enabled: true, title: 'Acme', url: 'https://acme.example.test/mcp' })
+
+    // The UI sends only the id, with no url or title; the stored custom row supplies both.
+    const second = await control.connect({ id: 'acme' })
+    expect(second.authorizeUrl).toContain('https://auth.example.test/authorize')
+    expect(state.connectors.acme).toEqual({ enabled: true, title: 'Acme', url: 'https://acme.example.test/mcp' })
+    expect((await control.connectors()).find(row => row.id === 'acme')).toMatchObject({
+      id: 'acme', title: 'Acme', custom: true, added: true, url: 'https://acme.example.test/mcp', signedIn: false,
+    })
+  })
+
+  it('leaves no connector row or OAuth grant behind when a sign-in cannot start or settings fail', async () => {
+    const noWeb = await mount({ webServer: false })
+    await expect(noWeb.control.connect({ id: 'mine', url: 'https://example.test/mcp' })).rejects.toThrow('needs the Web UI')
+    expect(noWeb.state.connectors).toEqual({})
+    expect(noWeb.records.size).toBe(0)
+
+    const failingAuth: AuthRunner = async (provider) => {
+      await provider.saveClientInformation?.({ client_id: 'client-1', redirect_uris: [String(provider.redirectUrl)] })
+      throw new Error('authorization server unreachable')
+    }
+    const brokenAuth = await mount({ authRunner: failingAuth })
+    await expect(brokenAuth.control.connect({ id: 'mine', url: 'https://example.test/mcp' }))
+      .rejects.toThrow('authorization server unreachable')
+    expect(brokenAuth.state.connectors).toEqual({})
+    expect(brokenAuth.records.size).toBe(0)
+
+    const unavailable = await mount({ settingsError: 'settings could not be written' })
+    await expect(unavailable.control.connect({ id: 'notion' })).rejects.toThrow('settings could not be written')
+    expect(unavailable.state.connectors).toEqual({})
+    expect(unavailable.records.size).toBe(0)
+  })
+
   it('cannot sign in without the Web UI', async () => {
     const { control, routes } = await mount({ webServer: false })
     expect(routes.size).toBe(0)
@@ -383,27 +546,84 @@ describe('the mcpDirectory service', () => {
     const { control, state, browser, devToolsCalls, home, updates } = await mount()
     expect(await control.sites()).toEqual([])
     const { id } = await control.addSite({ url: 'www.reddit.com/login', title: 'Reddit' })
-    expect(id).toBe('reddit')
-    const profile = join(home, 'site-sessions', 'reddit', 'profile')
+    expect(id).toMatch(/^reddit-[0-9a-f]{12}$/u)
+    const profile = join(home, 'site-sessions', id, 'profile')
     // The browser starts in the background so the person sees the window without waiting on its DevTools.
     await expect.poll(() => browser.launches.length).toBe(1)
     expect(browser.launches).toEqual([{
-      path: '/opt/chrome', args: Directory.siteBrowserArgs(profile, 'https://www.reddit.com/login'), logFile: join(home, 'site-sessions', 'reddit', 'browser.log'),
+      path: '/opt/chrome', args: Directory.siteBrowserArgs(profile, 'https://www.reddit.com/login'), logFile: join(home, 'site-sessions', id, 'browser.log'),
     }])
     expect((await stat(profile)).isDirectory()).toBe(true)
-    expect(state.sites).toEqual({ reddit: { enabled: true, title: 'Reddit', url: 'https://www.reddit.com/login' } })
+    expect(state.sites).toEqual({ [id]: { enabled: true, title: 'Reddit', url: 'https://www.reddit.com/login' } })
     expect(updates.at(-1)).toEqual({ sites: state.sites })
     expect(await control.sites()).toEqual([{
-      id: 'reddit', title: 'Reddit', url: 'https://www.reddit.com/login', host: 'www.reddit.com', enabled: true, note: '', playbook: false,
+      id, title: 'Reddit', url: 'https://www.reddit.com/login', host: 'www.reddit.com', enabled: true, note: '', playbook: false,
     }])
     // Signing in again reuses the session and its running browser: a new window, no second browser on the profile.
     await expect.poll(() => browser.up()).toBe(true)
-    expect((await control.addSite({ url: 'https://reddit.com' })).id).toBe('reddit')
-    await control.openSite('reddit')
+    expect((await control.addSite({ url: 'https://reddit.com' })).id).toBe(id)
+    expect(state.sites).toEqual({ [id]: { enabled: true, title: 'Reddit', url: 'https://reddit.com/' } })
+    await control.openSite(id)
     expect(browser.launches).toHaveLength(1)
     expect(devToolsCalls.filter(call => call.method === 'Target.createTarget').map(call => call.params)).toEqual([
       { url: 'https://reddit.com/', newWindow: true }, { url: 'https://reddit.com/', newWindow: true },
     ])
+  })
+
+  it('keeps distinct hosts with the same slug on separate profiles and entries', async () => {
+    const { control, state, browser, home } = await mount()
+    const mail = await control.addSite({ url: 'https://mail.google.com/login', title: 'Gmail' })
+    const hyphen = await control.addSite({ url: 'https://mail-google.com/' })
+    expect(mail.id).toMatch(/^mail-google-[0-9a-f]{12}$/u)
+    expect(hyphen.id).toMatch(/^mail-google-[0-9a-f]{12}$/u)
+    expect(hyphen.id).not.toBe(mail.id)
+    expect(state.sites).toEqual({
+      [mail.id]: { enabled: true, title: 'Gmail', url: 'https://mail.google.com/login' },
+      [hyphen.id]: { enabled: true, url: 'https://mail-google.com/' },
+    })
+    await expect.poll(() => browser.launches.length).toBe(2)
+    expect(browser.launches.map(launch => launch.args.find(arg => arg.startsWith('--user-data-dir=')))).toEqual([
+      `--user-data-dir=${join(home, 'site-sessions', mail.id, 'profile')}`,
+      `--user-data-dir=${join(home, 'site-sessions', hyphen.id, 'profile')}`,
+    ])
+    // The same host, even spelled with www and another page, reuses its session and title.
+    expect((await control.addSite({ url: 'https://www.mail.google.com/inbox' })).id).toBe(mail.id)
+    expect(state.sites[mail.id]).toEqual({ enabled: true, title: 'Gmail', url: 'https://www.mail.google.com/inbox' })
+    // Persisted entries stay addressable by their stored ids after a restart.
+    const reloaded = await mount({ sites: { ...state.sites } })
+    expect((await reloaded.control.sites()).map(site => site.id).sort()).toEqual([mail.id, hyphen.id].sort())
+    await reloaded.control.openSite(mail.id)
+    await reloaded.control.openSite(hyphen.id)
+    await expect.poll(() => reloaded.browser.launches.length).toBe(2)
+    expect(reloaded.browser.launches.map(launch => launch.args.find(arg => arg.startsWith('--user-data-dir=')))).toEqual([
+      `--user-data-dir=${join(reloaded.home, 'site-sessions', mail.id, 'profile')}`,
+      `--user-data-dir=${join(reloaded.home, 'site-sessions', hyphen.id, 'profile')}`,
+    ])
+  })
+
+  it('matches a stored legacy site by hostname so old ids keep working and another host cannot overwrite it', async () => {
+    const legacy: SiteEntry = { enabled: true, title: 'Gmail', url: 'https://mail.google.com/' }
+    const { control, state, browser, home } = await mount({ sites: { 'mail-google': legacy } })
+    expect((await control.addSite({ url: 'https://mail.google.com/login' })).id).toBe('mail-google')
+    expect(state.sites).toEqual({ 'mail-google': { enabled: true, title: 'Gmail', url: 'https://mail.google.com/login' } })
+    const other = await control.addSite({ url: 'https://mail-google.com/' })
+    expect(other.id).toMatch(/^mail-google-[0-9a-f]{12}$/u)
+    expect(other.id).not.toBe('mail-google')
+    expect(state.sites).toEqual({
+      'mail-google': { enabled: true, title: 'Gmail', url: 'https://mail.google.com/login' },
+      [other.id]: { enabled: true, url: 'https://mail-google.com/' },
+    })
+    await expect.poll(() => browser.launches.length).toBe(2)
+    expect(browser.launches.map(launch => launch.args.find(arg => arg.startsWith('--user-data-dir=')))).toEqual([
+      `--user-data-dir=${join(home, 'site-sessions', 'mail-google', 'profile')}`,
+      `--user-data-dir=${join(home, 'site-sessions', other.id, 'profile')}`,
+    ])
+    const reloaded = await mount({ sites: { ...state.sites } })
+    expect((await reloaded.control.sites()).map(site => site.id).sort()).toEqual(['mail-google', other.id].sort())
+    await reloaded.control.openSite('mail-google')
+    await expect.poll(() => reloaded.browser.launches.length).toBe(1)
+    expect(reloaded.browser.launches[0]!.args.find(arg => arg.startsWith('--user-data-dir=')))
+      .toBe(`--user-data-dir=${join(reloaded.home, 'site-sessions', 'mail-google', 'profile')}`)
   })
 
   it('checks a website session: starts its browser, and says why when it cannot', async () => {
@@ -431,10 +651,30 @@ describe('the mcpDirectory service', () => {
     expect((await bare.control.sites())[0]!.note).toBe('needs Chrome, Edge or Chromium installed')
   })
 
+  it('returns a loopback DevTools endpoint for an enabled website session without starting its browser', async () => {
+    const { control, browser } = await mount({
+      sites: { reddit: { enabled: true, url: 'https://www.reddit.com/' }, off: { enabled: false, url: 'https://off.example.com/' } },
+    })
+    await expect(control.siteEndpoint('nothing')).rejects.toThrow('no website session')
+    await expect(control.siteEndpoint('off')).rejects.toThrow('turned off')
+    const endpoint = await control.siteEndpoint('reddit')
+    expect(endpoint).toMatch(/^http:\/\/127\.0\.0\.1:\d+\/[0-9a-f]{32}\/reddit$/u)
+    expect(browser.launches).toHaveLength(0)
+    const version = await fetch(`${endpoint}/json/version`)
+    expect(version.status).toBe(200)
+    const body = await version.json() as { webSocketDebuggerUrl?: string }
+    expect(body.webSocketDebuggerUrl).toMatch(/^ws:\/\//u)
+    expect(browser.launches).toHaveLength(1)
+    const bare = await mount({ browser: null, sites: { reddit: { enabled: true, url: 'https://www.reddit.com/' } } })
+    await expect(bare.control.siteEndpoint('reddit')).rejects.toThrow('no Chrome, Edge or Chromium')
+  })
+
   it('names a session apart from a server that already holds the name', async () => {
     const { control } = await mount()
-    // `github` is a directory server, so the website session gets a suffix.
-    expect((await control.addSite({ url: 'https://github.com/login' })).id).toBe('github-site')
+    // `github` is a directory server, so the website session gets a host-fingerprinted id instead.
+    const { id } = await control.addSite({ url: 'https://github.com/login' })
+    expect(id).toMatch(/^github-[0-9a-f]{12}$/u)
+    expect(id).not.toBe('github')
   })
 
   it('records a playbook through the site_connector tool and removes the session with its profile', async () => {
@@ -461,6 +701,146 @@ describe('the mcpDirectory service', () => {
     expect(devToolsCalls.map(call => call.method)).toContain('Browser.close')
     expect(browser.up()).toBe(false)
     expect(state.sites).toEqual({})
+    await expect(stat(join(home, 'site-sessions', 'reddit'))).rejects.toThrow()
+  })
+
+  it('lists Chrome profiles, binds a new site to one and persists canonical binding metadata', async () => {
+    const fixture = await chromeFixture()
+    const { control, state, browser, home } = await mount({ chromeDiscovery: async () => fixture.listing })
+    expect(await control.chromeProfiles()).toEqual(fixture.listing)
+    const { id } = await control.addSite({
+      url: 'www.reddit.com/login',
+      title: 'Reddit',
+      profile: { kind: 'chrome', directory: 'Default', name: 'Spoofed name', email: 'spoof@example.com' },
+    })
+    const expectedProfile = { kind: 'chrome', directory: 'Default', name: 'Work', email: 'work@example.com' }
+    expect(state.sites[id]).toEqual({ enabled: true, title: 'Reddit', url: 'https://www.reddit.com/login', profile: expectedProfile })
+    await expect.poll(() => browser.launches.length).toBe(1)
+    expect(browser.launches[0]!.args).toEqual(
+      Directory.chromeSiteBrowserArgs(fixture.userDataDir, 'Default', 'https://www.reddit.com/login'),
+    )
+    expect(browser.launches[0]!.args).not.toContain('--password-store=basic')
+    expect(browser.launches[0]!.args).not.toContain('--use-mock-keychain')
+    expect(browser.launches[0]!.logFile).toBe(join(home, 'site-sessions', id, 'browser.log'))
+    await expect(stat(join(home, 'site-sessions', id, 'profile'))).rejects.toThrow()
+    expect((await control.sites())[0]!.profile).toEqual(expectedProfile)
+    // Re-adding the same host without a profile keeps the existing binding.
+    expect((await control.addSite({ url: 'https://reddit.com' })).id).toBe(id)
+    expect(state.sites[id]).toEqual({ enabled: true, title: 'Reddit', url: 'https://reddit.com/', profile: expectedProfile })
+    await control.openSite(id)
+    expect(browser.launches).toHaveLength(1)
+  })
+
+  it('persists a new Chrome binding before opening its sign-in browser when settings updates are async', async () => {
+    const fixture = await chromeFixture()
+    const { control, state, browser, home, siteStatesAtLaunch } = await mount({
+      chromeDiscovery: async () => fixture.listing,
+      settingsDelayMs: 30,
+    })
+    const { id } = await control.addSite({
+      url: 'www.reddit.com/login',
+      title: 'Reddit',
+      profile: { kind: 'chrome', directory: 'Default', name: 'Spoofed name', email: 'spoof@example.com' },
+    })
+    const expectedProfile = { kind: 'chrome', directory: 'Default', name: 'Work', email: 'work@example.com' }
+    expect(state.sites[id]).toEqual({ enabled: true, title: 'Reddit', url: 'https://www.reddit.com/login', profile: expectedProfile })
+    await expect.poll(() => browser.launches.length).toBe(1)
+    // The browser launch saw the persisted binding, and started on the chosen real Chrome profile.
+    expect(siteStatesAtLaunch[0]?.[id]?.profile).toEqual(expectedProfile)
+    expect(browser.launches[0]!.args).toEqual(
+      Directory.chromeSiteBrowserArgs(fixture.userDataDir, 'Default', 'https://www.reddit.com/login'),
+    )
+    expect(browser.launches[0]!.args).not.toContain('--password-store=basic')
+    await expect(stat(join(home, 'site-sessions', id, 'profile'))).rejects.toThrow()
+  })
+
+  it('rolls back a new website session when its sign-in window cannot open', async () => {
+    const { control, state, browser } = await mount({ browserHeadless: true })
+    await expect(control.addSite({ url: 'https://example.com' })).rejects.toThrow('no screen to show the sign-in window')
+    expect(state.sites).toEqual({})
+    expect(await control.sites()).toEqual([])
+    expect(browser.launches).toEqual([])
+  })
+
+  it('changes a site profile binding, validates input and removes only the site folder', async () => {
+    const fixture = await chromeFixture()
+    const { control, state, browser, home, devToolsCalls } = await mount({ chromeDiscovery: async () => fixture.listing })
+    const { id } = await control.addSite({ url: 'https://reddit.com', profile: { kind: 'chrome', directory: 'Default', name: 'Work' } })
+    await expect.poll(() => browser.launches.length).toBe(1)
+    // Wait until the background start completed and the Host recorded ownership of the launched Chrome.
+    await expect.poll(async () => {
+      await control.openSite(id)
+      return devToolsCalls.some(call => call.method === 'Target.createTarget')
+    }).toBe(true)
+    await control.setSiteProfile(id, { kind: 'chrome', directory: 'Profile 1', name: 'Personal' })
+    expect(state.sites[id]!.profile).toEqual({ kind: 'chrome', directory: 'Profile 1', name: 'Personal' })
+    // Changing away from an owned Chrome instance closed it.
+    expect(devToolsCalls.map(call => call.method)).toContain('Browser.close')
+
+    await control.setSiteProfile(id, { kind: 'dedicated' })
+    expect(state.sites[id]!.profile).toEqual({ kind: 'dedicated' })
+    expect((await control.sites())[0]!.profile).toEqual({ kind: 'dedicated' })
+
+    const badBindings: readonly Directory.SiteProfileBinding[] = [
+      { kind: 'chrome', directory: '../escape', name: 'Evil' },
+      { kind: 'chrome', directory: 'Profile/1', name: 'Slash' },
+    ]
+    for (const bad of badBindings) {
+      const error = await control.setSiteProfile(id, bad).catch((reason: unknown) => reason)
+      expect(error).toBeInstanceOf(Directory.SiteError)
+      expect((error as Directory.SiteError).code).toBe('SITE_PROFILE_UNSAFE_DIRECTORY')
+    }
+    const unknown = await control.addSite({
+      url: 'https://example.com',
+      profile: { kind: 'chrome', directory: 'Profile 9', name: 'Missing' },
+    }).catch((reason: unknown) => reason)
+    expect(unknown).toBeInstanceOf(Directory.SiteError)
+    expect((unknown as Directory.SiteError).code).toBe('SITE_PROFILE_NOT_FOUND')
+    expect(Object.keys(state.sites)).toEqual([id])
+
+    await control.removeSite(id)
+    await expect(stat(join(home, 'site-sessions', id))).rejects.toThrow()
+    expect(await readFile(join(fixture.userDataDir, 'Default', 'Marker'), 'utf8')).toBe('keep')
+    expect(await readFile(join(fixture.userDataDir, 'Local State'), 'utf8')).toContain('info_cache')
+  })
+
+  it('closes a running dedicated browser before switching its site to a Chrome profile', async () => {
+    const fixture = await chromeFixture()
+    const { control, state, browser, devToolsCalls } = await mount({ chromeDiscovery: async () => fixture.listing })
+    const { id } = await control.addSite({ url: 'https://reddit.com', profile: { kind: 'dedicated' } })
+    await expect.poll(() => browser.launches.length).toBe(1)
+    await expect.poll(() => browser.up()).toBe(true)
+
+    await control.setSiteProfile(id, { kind: 'chrome', directory: 'Default', name: 'Work' })
+    expect(state.sites[id]!.profile).toEqual({ kind: 'chrome', directory: 'Default', name: 'Work', email: 'work@example.com' })
+    // The old dedicated browser was closed before the new binding was stored, so it is not left orphaned.
+    expect(devToolsCalls.filter(call => call.method === 'Browser.close')).toHaveLength(1)
+    expect(browser.up()).toBe(false)
+    // Opening again launches the chosen Chrome profile, not the old dedicated profile.
+    await control.openSite(id)
+    await expect.poll(() => browser.launches.length).toBe(2)
+    expect(browser.launches[1]!.args).toContain(`--user-data-dir=${fixture.userDataDir}`)
+    expect(browser.launches[1]!.args).toContain('--profile-directory=Default')
+  })
+
+  it('attaches to a running user Chrome and removing the site never closes or deletes it', async () => {
+    const fixture = await chromeFixture()
+    const server = await runningUserChrome(fixture.userDataDir)
+    const binding = { kind: 'chrome', directory: 'Default', name: 'Work', email: 'work@example.com' } as const
+    const { control, state, browser, home, devToolsCalls } = await mount({
+      chromeDiscovery: async () => fixture.listing,
+      sites: { reddit: { enabled: true, title: 'Reddit', url: 'https://www.reddit.com/', profile: binding } },
+    })
+    await control.openSite('reddit')
+    expect(devToolsCalls.filter(call => call.method === 'Target.createTarget')).toHaveLength(1)
+    expect(browser.launches).toEqual([])
+    expect((await control.sites())[0]!.note).toBe('')
+    await control.removeSite('reddit')
+    expect(state.sites).toEqual({})
+    expect(devToolsCalls.some(call => call.method === 'Browser.close')).toBe(false)
+    expect(await fetch(`http://127.0.0.1:${String(server.port)}/json/version`).then(response => response.ok)).toBe(true)
+    expect(await readFile(join(fixture.userDataDir, 'Default', 'Marker'), 'utf8')).toBe('keep')
+    expect(await readFile(join(fixture.userDataDir, 'Local State'), 'utf8')).toContain('info_cache')
     await expect(stat(join(home, 'site-sessions', 'reddit'))).rejects.toThrow()
   })
 

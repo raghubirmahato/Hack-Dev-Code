@@ -850,6 +850,26 @@ describe('toStreamChunks', () => {
     ])
   })
 
+  it('redacts credential-shaped and known secret values from error finish messages', async () => {
+    const secret = ['sk', 'fixturevalue0123456789abcdef'].join('-')
+    const shaped = await collect(toStreamChunks(feed(
+      { type: 'error', reason: 'error', error: assistant({ stopReason: 'error', errorMessage: `HTTP 401: bad key ${secret}` }) },
+    )))
+    expect(shaped.at(-1)).toMatchObject({
+      type: 'finish',
+      reason: { kind: 'error', failure: { code: 'AUTH', message: 'HTTP 401: bad key [redacted]' } },
+    })
+    const opaque = 'OpaqueProviderCredential-123'
+    const known = await collect(toStreamChunks(
+      feed({ type: 'error', reason: 'error', error: assistant({ stopReason: 'error', errorMessage: `HTTP 403: rejected ${opaque}` }) }),
+      undefined, undefined, undefined, undefined, undefined, [opaque],
+    ))
+    expect(known.at(-1)).toMatchObject({
+      type: 'finish',
+      reason: { kind: 'error', failure: { code: 'AUTH', message: 'HTTP 403: rejected [redacted]' } },
+    })
+  })
+
   it('maps aborted error events to aborted finish', async () => {
     const error = assistant({ stopReason: 'aborted' })
     const chunks = await collect(toStreamChunks(feed({ type: 'error', reason: 'aborted', error })))
@@ -910,6 +930,23 @@ describe('mapStopReason / mapUsage', () => {
   it('defaults the error message when pi-ai omits it', () => {
     expect(mapStopReason(assistant({ stopReason: 'error' })))
       .toEqual({ kind: 'error', failure: { message: 'pi-ai stream error', code: 'PI_AI_ERROR' } })
+  })
+
+  it('redacts credentials from provider error text before returning a finish reason', () => {
+    const secret = ['sk', 'fixturevalue0123456789abcdef'].join('-')
+    const known = mapStopReason(
+      assistant({ stopReason: 'error', errorMessage: `HTTP 401: invalid api key ${secret}` }),
+      undefined,
+      [secret],
+    )
+    expect(known).toMatchObject({ kind: 'error', failure: { code: 'AUTH', message: 'HTTP 401: invalid api key [redacted]' } })
+    const opaque = 'OpaqueProviderCredential-123'
+    const literal = mapStopReason(
+      assistant({ stopReason: 'error', errorMessage: `provider rejected ${opaque}` }),
+      undefined,
+      [opaque],
+    )
+    expect(literal).toMatchObject({ kind: 'error', failure: { message: 'provider rejected [redacted]' } })
   })
 
   it('maps routable HTTP-ish error messages to stable codes', () => {

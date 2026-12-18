@@ -31,7 +31,7 @@ The Web and Desktop profiles also mount the [MCP server manager](../../packages/
 | Server instruction size limit | Client `maxInstructionBytes`; the composition supplies [system-prompt assembly](system-prompt.md) |
 | Permission decisions and supported image output | [Tool execution](tools.md) and [attachments](attachment.md) |
 
-Protocol negotiation follows the SDK's supported revisions; there is no product setting that forces a protocol revision. The [configuration catalog](../config-catalog.md#deepseek-aidsh-mcp-client) lists accepted client fields and defaults.
+Protocol negotiation follows the SDK's supported revisions; there is no product setting that forces a protocol revision. The [configuration catalog](../config-catalog.md#hackdevcodedsh-mcp-client) lists accepted client fields and defaults.
 
 -----
 
@@ -246,6 +246,7 @@ connectors(): Promise<ConnectorStatus[]>
  * Add a connector and start its sign-in.
  * @param connector - the connector.
  * @returns the link the person opens to approve access, or nothing when the stored sign-in still works.
+ *   The connector row is persisted before authorization starts; a failed or unstarted sign-in rolls it back.
  */
 connect(connector: ConnectorChoice): Promise<{ authorizeUrl?: string }>
 
@@ -262,7 +263,8 @@ disconnect(id: string): Promise<void>
 sites(): Promise<SiteStatus[]>
 
 /**
- * Add a website session and open its sign-in window on this machine.
+ * Add a website session and open its sign-in window on this machine. The session and its profile binding are
+ * persisted before the window opens; if the window cannot open, the stored entry is rolled back.
  * @param site - the website.
  * @returns the id the session is stored under.
  */
@@ -273,6 +275,30 @@ addSite(site: SiteChoice): Promise<{ id: string }>
  * @param id - the session id.
  */
 openSite(id: string): Promise<void>
+
+/**
+ * Return the loopback DevTools relay endpoint of an enabled website session's browser.
+ * The browser launches or attaches on the first DevTools request; no launch happens here.
+ * @param id - the session id.
+ * @returns the HTTP DevTools relay base URL that serves `/json/version`.
+ */
+siteEndpoint(id: string): Promise<string>
+
+/**
+ * List the local Chrome-family profiles website sessions can use. Only Local State metadata and lock state are read.
+ * @param refresh - read the profiles again now instead of allowing a cached listing.
+ * @returns the browser source, profiles and an actionable non-fatal note when none can be listed.
+ */
+chromeProfiles(refresh?: boolean): Promise<ChromeProfilesListing>
+
+/**
+ * Change a website session's browser profile binding, validating the directory key and resolving it against the
+ * profiles discovered for the platform's Chrome user-data directory. A browser running under the previous binding
+ * is closed before the new binding is stored.
+ * @param id - the session id.
+ * @param profile - the Chrome profile to use or the dedicated isolated profile.
+ */
+setSiteProfile(id: string, profile: SiteProfileBinding): Promise<void>
 
 /**
  * Remove a website session with its browser profile and playbook.

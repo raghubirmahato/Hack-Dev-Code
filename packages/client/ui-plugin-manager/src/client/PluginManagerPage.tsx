@@ -8,7 +8,7 @@
  * the page declares.
  */
 
-import { Fragment, useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react'
+import { Fragment, memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { PluginInstallFailureKind, Registry } from '@hackdevcode/dsh-api-remotes/client'
 import {
   Button, IconCheckCircleFillRegular, IconChevronDownOutlineRegular, IconChevronLeftOutlineMedium,
@@ -24,10 +24,11 @@ import type { ObservableSnapshot } from '@hackdevcode/dsh-client-store'
 import type {
   GlobalStandardProps, InjectFace, PropsLocale, PropsRenderFactories, PropsRenderSlots, PropsRuntime, PropsStore,
 } from '@hackdevcode/dsh-client-ui-slots/client'
-import { DESKTOP_ONLY_BUNDLES, EXTENSION_BUNDLES, HIDDEN_BUNDLES, MORE_BUNDLES } from '@hackdevcode/dsh-official-bundles'
+import { MORE_BUNDLES } from '@hackdevcode/dsh-official-bundles'
 import { localizedValues, TextSearchIndex } from '@hackdevcode/dsh-util-text-search'
 import type { createNavigationStore } from './navigation-store.ts'
 import type { PluginHeaderLayoutFace } from './header-scroll.ts'
+import { deriveCatalog } from './catalog.ts'
 import { rowConfigKey, type OfficialItem, type SettingsSectionItem } from './config-ledger.ts'
 import { INSTALL_GIT_EXAMPLE, INSTALL_PATH_EXAMPLE, type PluginManagerLocaleKey } from './locales.ts'
 import {
@@ -116,50 +117,6 @@ function AddPluginMenu({ t, disabled, openInstall, renderSlot }: {
 /** How long the list marks a package an install just enabled. */
 const HIGHLIGHT_MS = 2_400
 
-/**
- * Whether any plugin row this bundle's patch declares is running.
- *
- * A default-hidden bundle's rows may run without the profile selecting it, for example through
- * `cordis.patch.yml`; that run state is the effective enablement the lists offer.
- * @param pkg - the bundle as the Host reports it.
- * @returns whether at least one declared row runs.
- */
-function rowsRunning(pkg: PackageView): boolean {
-  return pkg.rows.some(row => row.enabled)
-}
-
-/**
- * Whether the main list shows an official optional bundle: any bundle outside `MORE_BUNDLES`, and any held-back one the profile enabled.
- * @param pkg - the official bundle as the Host reports it.
- * @returns whether the main list shows it.
- */
-function pinnedToMainList(pkg: PackageView): boolean {
-  return !MORE_BUNDLES.includes(pkg.name) || pkg.enabled
-}
-
-/**
- * Where an optional bundle sits on both lists: the `EXTENSION_BUNDLES` in their order, then the bundles neither list
- * ranks, then the held-back ones in theirs, so Codex and Claude Code stay last on the More list.
- * @param name - the bundle's package name.
- * @returns the rank; bundles of equal rank keep the order the Host reported.
- */
-function optionalBundleRank(name: string): number {
-  const ranked = EXTENSION_BUNDLES.indexOf(name)
-  if (ranked >= 0) return ranked
-  const heldBack = MORE_BUNDLES.indexOf(name)
-  return heldBack < 0 ? EXTENSION_BUNDLES.length : EXTENSION_BUNDLES.length + 1 + heldBack
-}
-
-/**
- * Order the official optional bundles as both lists show them, so a bundle the profile picks from the More list
- * keeps its place among the neighbours the main list already holds.
- * @param packages - the official bundles the Host offers.
- * @returns the bundles in display order.
- */
-function orderOptionalBundles(packages: readonly PackageView[]): PackageView[] {
-  return [...packages].sort((a, b) => optionalBundleRank(a.name) - optionalBundleRank(b.name))
-}
-
 /** How long a toast holds: long enough to read a failure that names what broke. */
 function toastHoldMs(text: string): number {
   return Math.min(8_000, Math.max(3_000, text.length * 80))
@@ -209,6 +166,12 @@ interface RowConfigure {
 
 /** Rows beyond this count get a filter box above the list. */
 const ROW_FILTER_THRESHOLD = 10
+
+/** Cards a catalog group mounts before its Show more control reveals the next window. */
+const CARD_WINDOW_SIZE = 50
+
+/** Component rows a bundle mounts before its Show more control reveals the next window. */
+const ROW_WINDOW_SIZE = 100
 
 /** The size the 36-viewBox plugin artwork renders at inside a card's 48px frame. */
 const CARD_ARTWORK_SIZE = 36
@@ -286,10 +249,77 @@ function RuntimeError({ error, t }: { readonly error: string | undefined; readon
 }
 
 /**
- * A pack's rows as a list in the order the pack declares them: a state dot,
- * the row id, one line saying its state, a configure control for a row that
- * registered a page, and, when the pack is on, a switch. A pack like base
- * carries close to a hundred rows, so a long list gets a filter.
+ * The mounted window of a bundle's matched rows, in the order the pack declares
+ * them: a state dot, the row id, one line saying its state, a configure control
+ * for a row that registered a page, and, when the pack is on, a switch. A long
+ * match list mounts the first window and reveals the rest through Show more.
+ */
+function RowsWindow({ rows, t, resolveText, toggle, configure }: {
+  readonly rows: readonly PackageRow[]
+  readonly t: Translate
+  readonly resolveText: ResolveText
+  readonly toggle?: RowToggles | undefined
+  readonly configure?: RowConfigure | undefined
+}): ReactNode {
+  const [visible, setVisible] = useState(ROW_WINDOW_SIZE)
+  const shown = rows.slice(0, visible).map(row => ({ row, ...rowText(row, resolveText) }))
+  const hidden = rows.length - shown.length
+  return (
+    <>
+      <ul className={css.rows}>
+        {shown.map(({ row, title, description }) => (
+          <li
+            key={row.rowId}
+            className={css.row}
+            data-plugin-row={row.entryId ?? row.rowId}
+            {...row.phase === 'failed' ? { 'data-state': 'failed' } : row.enabled ? {} : { 'data-state': 'off' }}
+          >
+            <div className={css.rowLine}>
+              <span className={css.rowIcon} aria-hidden="true"><PackageArtwork key={row.meta?.icon} src={row.meta?.icon} row /></span>
+              <div className={css.rowMain}>
+                {configure?.has(row) === true
+                  ? (
+                    <button type="button" className={css.rowOpen} aria-label={t('configureRow', { name: title })} onClick={() => { configure.open(row) }}>
+                      <span className={css.rowId}>{title}</span>
+                      <IconChevronRightOutlineRegular className={css.rowOpenIcon} aria-hidden="true" />
+                    </button>
+                  )
+                  : <span className={css.rowId}>{title}</span>}
+                {description === undefined ? null : <span className={css.rowModule}>{description}</span>}
+                {title === row.rowId ? null : <code className={css.rowModule}>{row.rowId}</code>}
+                {title === row.moduleName ? null : <code className={css.rowModule}>{row.moduleName}</code>}
+              </div>
+              <span className={css.rowState}>
+                <StateDot state={rowDotState(row)} />
+                {rowStateText(row, t)}
+              </span>
+              {toggle === undefined
+                ? null
+                : <RowSwitch
+                  row={row} title={title} t={t} busy={toggle.busy(row)}
+                  onChange={(enabled) => { toggle.onSetEnabled(row, enabled) }}
+                />}
+            </div>
+            <MetadataError error={row.meta?.error} t={t} />
+            <RuntimeError error={row.diagnostic} t={t} />
+          </li>
+        ))}
+      </ul>
+      {hidden === 0
+        ? null
+        : (
+          <Button variant="ghost" size="sm" className={css.showMore} onClick={() => { setVisible(count => count + ROW_WINDOW_SIZE) }}>
+            {t('showMoreComponents', { count: String(hidden) })}
+          </Button>
+        )}
+    </>
+  )
+}
+
+/**
+ * A pack's rows as a list in the order the pack declares them. A pack like base
+ * carries close to a hundred rows, so a long list gets a filter; the shared index
+ * searches once per query and the mounted window restarts with each query.
  */
 function RowsSection({ rows, t, resolveText, toggle, configure }: {
   readonly rows: readonly PackageRow[]
@@ -304,7 +334,7 @@ function RowsSection({ rows, t, resolveText, toggle, configure }: {
     fuzzy: [row.rowId, row.moduleName, ...localizedValues(row.meta?.title)],
     substring: localizedValues(row.meta?.description),
   })), [rows])
-  const shown = rowIndex.search(filter).map(row => ({ row, ...rowText(row, resolveText) }))
+  const matches = useMemo(() => rowIndex.search(filter), [rowIndex, filter])
   return (
     <section className={css.detailSection} data-plugin-rows>
       <div className={css.sectionHead}>
@@ -324,50 +354,10 @@ function RowsSection({ rows, t, resolveText, toggle, configure }: {
           />
         )
         : null}
-      {rows.length > 0 && shown.length === 0 ? <p className={css.status}>{t('partsFilterEmpty')}</p> : null}
-      {shown.length === 0
+      {rows.length > 0 && matches.length === 0 ? <p className={css.status}>{t('partsFilterEmpty')}</p> : null}
+      {matches.length === 0
         ? null
-        : (
-          <ul className={css.rows}>
-            {shown.map(({ row, title, description }) => (
-              <li
-                key={row.rowId}
-                className={css.row}
-                data-plugin-row={row.entryId ?? row.rowId}
-                {...row.phase === 'failed' ? { 'data-state': 'failed' } : row.enabled ? {} : { 'data-state': 'off' }}
-              >
-                <div className={css.rowLine}>
-                  <span className={css.rowIcon} aria-hidden="true"><PackageArtwork key={row.meta?.icon} src={row.meta?.icon} row /></span>
-                  <div className={css.rowMain}>
-                    {configure?.has(row) === true
-                      ? (
-                        <button type="button" className={css.rowOpen} aria-label={t('configureRow', { name: title })} onClick={() => { configure.open(row) }}>
-                          <span className={css.rowId}>{title}</span>
-                          <IconChevronRightOutlineRegular className={css.rowOpenIcon} aria-hidden="true" />
-                        </button>
-                      )
-                      : <span className={css.rowId}>{title}</span>}
-                    {description === undefined ? null : <span className={css.rowModule}>{description}</span>}
-                    {title === row.rowId ? null : <code className={css.rowModule}>{row.rowId}</code>}
-                    {title === row.moduleName ? null : <code className={css.rowModule}>{row.moduleName}</code>}
-                  </div>
-                  <span className={css.rowState}>
-                    <StateDot state={rowDotState(row)} />
-                    {rowStateText(row, t)}
-                  </span>
-                  {toggle === undefined
-                    ? null
-                    : <RowSwitch
-                      row={row} title={title} t={t} busy={toggle.busy(row)}
-                      onChange={(enabled) => { toggle.onSetEnabled(row, enabled) }}
-                    />}
-                </div>
-                <MetadataError error={row.meta?.error} t={t} />
-                <RuntimeError error={row.diagnostic} t={t} />
-              </li>
-            ))}
-          </ul>
-        )}
+        : <RowsWindow key={filter} rows={matches} t={t} resolveText={resolveText} toggle={toggle} configure={configure} />}
     </section>
   )
 }
@@ -463,25 +453,55 @@ function StatusTag({ status, t }: { readonly status: PackageStatus; readonly t: 
 }
 
 /** The head every card shares: the artwork, the name that opens the page beside its tags, its one-liner, and what sits at the end. */
-function CardHead({ title, t, onOpen, icon, tags, description, end }: {
+function CardHead({ title, t, onOpen, icon, tags, description, descriptionText, end }: {
   readonly title: string
   readonly t: Translate
   readonly onOpen: () => void
   readonly icon: ReactNode
   readonly tags?: ReactNode
   readonly description: ReactNode
+  /** Plain copy of the description, for the full-text tooltip when the one-liner is cut off. */
+  readonly descriptionText?: string | undefined
   readonly end?: ReactNode
 }): ReactNode {
   const descriptionId = useId()
+  const descriptionRef = useRef<HTMLSpanElement | null>(null)
+  const [truncated, setTruncated] = useState(false)
+  useLayoutEffect(() => {
+    const el = descriptionRef.current
+    /* v8 ignore next -- the ref is attached before layout effects run. */
+    if (el === null) return
+    if (descriptionText === undefined) return
+    const measure = () => {
+      setTruncated(el.scrollWidth > el.clientWidth + 1 || el.scrollHeight > el.clientHeight + 1)
+    }
+    measure()
+    // The card width follows the content pane, which resizes with the window.
+    if (typeof ResizeObserver === 'undefined') return
+    const observer = new ResizeObserver(measure)
+    observer.observe(el)
+    return () => { observer.disconnect() }
+  }, [descriptionText])
+  const titleButton = (
+    <button type="button" className={`${css.cardTitle} ${css.cardOpen}`} aria-label={t('openDetail', { name: title })} aria-describedby={description === undefined ? undefined : descriptionId} onClick={onOpen}>{title}</button>
+  )
   return (
     <div className={css.cardHead}>
       <span className={css.cardIcon} aria-hidden="true">{icon}</span>
       <div className={css.cardMain}>
         <div className={css.titleRow}>
-          <button type="button" className={`${css.cardTitle} ${css.cardOpen}`} aria-label={t('openDetail', { name: title })} aria-describedby={description === undefined ? undefined : descriptionId} onClick={onOpen}>{title}</button>
+          {descriptionText === undefined
+            ? titleButton
+            : (
+              <Tooltip label={descriptionText} side="bottom" delayMs={400} maxWidth={360} disabled={!truncated}>
+                {titleButton}
+              </Tooltip>
+            )}
           {tags}
         </div>
-        {description === undefined ? null : <span className={css.cardDesc} id={descriptionId}>{description}</span>}
+        {description === undefined
+          ? null
+          : <span ref={descriptionRef} className={css.cardDesc} id={descriptionId}>{description}</span>}
       </div>
       {end === undefined ? null : <div className={css.cardEnd}>{end}</div>}
     </div>
@@ -559,8 +579,12 @@ function versionUpdate(check: VersionCheck | undefined): string | undefined {
  * The list toolbar's sentence: the last update check of every registry package. During a manual refresh it names
  * what the refresh waits for to screen readers only, since the Refresh button shows the count.
  */
-function updatesNote(packages: readonly PackageView[], state: PluginManagerState, t: Translate): { text: string; tone?: 'info' | 'error'; hidden?: true } | undefined {
-  const { versions, refreshProgress: progress } = state
+function updatesNote(
+  packages: readonly PackageView[],
+  versions: PluginManagerState['versions'],
+  progress: PluginManagerState['refreshProgress'],
+  t: Translate,
+): { text: string; tone?: 'info' | 'error'; hidden?: true } | undefined {
   if (progress?.phase === 'loading') return { text: t('loading'), hidden: true }
   if (progress?.phase === 'checking') return { text: t('refreshChecking', { current: String(progress.current), total: String(progress.total) }), hidden: true }
   const checks = packages.filter(pkg => pkg.update === 'registry').map(pkg => versions[pkg.name])
@@ -581,9 +605,9 @@ function updateAvailable(pkg: PackageView): boolean {
 
 /**
  * One package as a card that opens its page: its name, its one-liner, its tags, its bundle switch, and why the Host
- * skipped it or does not support its platform.
+ * skipped it or does not support its platform. Memoized so unrelated management state updates skip unchanged cards.
  */
-function PackageCard({ pkg, t, resolveText, busy, highlighted, newer, onOpen, onSetEnabled }: {
+const PackageCard = memo(function PackageCard({ pkg, t, resolveText, busy, highlighted, newer, onOpen, onSetEnabled }: {
   readonly pkg: PackageView
   /** The newer registry version a version check offers. */
   readonly newer: string | undefined
@@ -591,8 +615,8 @@ function PackageCard({ pkg, t, resolveText, busy, highlighted, newer, onOpen, on
   readonly resolveText: ResolveText
   readonly busy: boolean
   readonly highlighted: boolean
-  readonly onOpen: () => void
-  readonly onSetEnabled: (enabled: boolean) => void
+  readonly onOpen: (name: string) => void
+  readonly onSetEnabled: (name: string, enabled: boolean) => void
 }): ReactNode {
   const { title, description, beta } = packageText(pkg, resolveText)
   const status = packageStatus(pkg)
@@ -606,7 +630,7 @@ function PackageCard({ pkg, t, resolveText, busy, highlighted, newer, onOpen, on
       <CardHead
         title={title}
         t={t}
-        onOpen={onOpen}
+        onOpen={() => { onOpen(pkg.name) }}
         icon={<PackageArtwork key={pkg.meta?.icon} src={pkg.meta?.icon} />}
         tags={(
           <>
@@ -617,7 +641,8 @@ function PackageCard({ pkg, t, resolveText, busy, highlighted, newer, onOpen, on
           </>
         )}
         description={description}
-        end={<EnableSwitch pkg={pkg} title={title} t={t} busy={busy} onSetEnabled={onSetEnabled} />}
+        descriptionText={description}
+        end={<EnableSwitch pkg={pkg} title={title} t={t} busy={busy} onSetEnabled={(enabled) => { onSetEnabled(pkg.name, enabled) }} />}
       />
       <MetadataError error={pkg.meta?.error} t={t} />
       {/* The card names an incompatibility without its requirement list; the page lists them. */}
@@ -626,22 +651,124 @@ function PackageCard({ pkg, t, resolveText, busy, highlighted, newer, onOpen, on
         : null}
     </li>
   )
-}
+})
 
 /**
  * One official plugin as a card that opens its page: its icon, its title from
  * the registration, and the one-liner the entry renders in its summary view.
  */
-function ItemCard({ item, t, onOpen, renderSlot }: {
+const ItemCard = memo(function ItemCard({ item, t, onOpen, renderSlot }: {
   readonly item: OfficialItem
   readonly t: Translate
-  readonly onOpen: () => void
+  readonly onOpen: (id: string) => void
   readonly renderSlot: RenderConfig
 }): ReactNode {
   return (
     <li className={`${css.card} ${css.cardLink}`} data-plugin-item={item.id}>
-      <CardHead title={item.label} t={t} onOpen={onOpen} icon={itemArtwork(item.id)} description={renderSlot('plugins.item', { view: 'summary' }, { only: item.id })} />
+      <CardHead title={item.label} t={t} onOpen={() => { onOpen(item.id) }} icon={itemArtwork(item.id)} description={renderSlot('plugins.item', { view: 'summary' }, { only: item.id })} />
     </li>
+  )
+})
+
+/**
+ * One catalog group's package cards: mounts a bounded window and appends the
+ * next window on request, so a large catalog never mounts every card at once.
+ */
+function PackageCards({ packages, t, resolveText, busyOf, highlight, newerOf, onOpen, onSetEnabled }: {
+  readonly packages: readonly PackageView[]
+  readonly t: Translate
+  readonly resolveText: ResolveText
+  readonly busyOf: (pkg: PackageView) => boolean
+  readonly highlight: string | null
+  readonly newerOf: (name: string) => string | undefined
+  readonly onOpen: (name: string) => void
+  readonly onSetEnabled: (name: string, enabled: boolean) => void
+}): ReactNode {
+  const [visible, setVisible] = useState(CARD_WINDOW_SIZE)
+  const shown = packages.slice(0, visible)
+  const hidden = packages.length - shown.length
+  return (
+    <>
+      <ul className={css.cards}>
+        {shown.map(pkg => (
+          <PackageCard
+            key={pkg.name}
+            pkg={pkg}
+            t={t}
+            resolveText={resolveText}
+            busy={busyOf(pkg)}
+            highlighted={highlight === pkg.name}
+            newer={newerOf(pkg.name)}
+            onOpen={onOpen}
+            onSetEnabled={onSetEnabled}
+          />
+        ))}
+      </ul>
+      {hidden === 0
+        ? null
+        : (
+          <Button variant="ghost" size="sm" className={css.showMore} onClick={() => { setVisible(count => count + CARD_WINDOW_SIZE) }}>
+            {t('showMorePlugins', { count: String(hidden) })}
+          </Button>
+        )}
+    </>
+  )
+}
+
+/** Built-in plugin settings cards, bounded to the same window as the package groups. */
+function ItemCards({ items, t, renderSlot, onOpen }: {
+  readonly items: readonly OfficialItem[]
+  readonly t: Translate
+  readonly renderSlot: RenderConfig
+  readonly onOpen: (id: string) => void
+}): ReactNode {
+  const [visible, setVisible] = useState(CARD_WINDOW_SIZE)
+  const shown = items.slice(0, visible)
+  const hidden = items.length - shown.length
+  return (
+    <>
+      <ul className={css.cards}>
+        {shown.map(item => (
+          <ItemCard key={`item:${item.id}`} item={item} t={t} renderSlot={renderSlot} onOpen={onOpen} />
+        ))}
+      </ul>
+      {hidden === 0
+        ? null
+        : (
+          <Button variant="ghost" size="sm" className={css.showMore} onClick={() => { setVisible(count => count + CARD_WINDOW_SIZE) }}>
+            {t('showMorePlugins', { count: String(hidden) })}
+          </Button>
+        )}
+    </>
+  )
+}
+
+/**
+ * One catalog group heading and its cards. Experimental plugins keep the More
+ * action while the official list has eligible bundles; the other groups carry
+ * no heading action.
+ */
+function CatalogGroup({ id, heading, t, onShowMore, children }: {
+  readonly id: 'basic' | 'extensions' | 'bundles'
+  readonly heading: string
+  readonly t: Translate
+  readonly onShowMore?: (() => void) | undefined
+  readonly children: ReactNode
+}): ReactNode {
+  return (
+    <section className={css.group} data-plugin-scope="global" data-plugin-group={id}>
+      <div className={css.groupHead}>
+        <h3 className={css.groupTitle}>{heading}</h3>
+        {onShowMore === undefined
+          ? null
+          : (
+            <Button size="sm" className={css.groupMore} onClick={onShowMore}>
+              {t('moreAction')}<IconChevronRightOutlineRegular size={14} aria-hidden="true" />
+            </Button>
+          )}
+      </div>
+      {children}
+    </section>
   )
 }
 
@@ -1621,28 +1748,19 @@ export function PluginManagerPage(props: PluginManagerPageProps): ReactNode {
   const noticeLine = state.notice === null || state.notice.kind === 'refresh-failed' ? null : noticeText(state.notice, t)
 
   const desktop = 'dshDesktop' in globalThis
-  const listed = state.packages.filter(pkg => !HIDDEN_BUNDLES.has(pkg.name)
-    && (desktop || !DESKTOP_ONLY_BUNDLES.has(pkg.name))
-    && (pkg.listedByDefault !== false || pkg.enabled || pkg.installed || rowsRunning(pkg))
-    && (pkg.installed || pkg.official || pkg.error !== undefined))
-  const mine = listed.filter(pkg => !pkg.official)
-  const official = listed.filter(pkg => pkg.official)
   // Both lists read one order over the eligible bundles: the main list holds the always-held ones plus the held-back
   // ones the profile enabled, and the More list holds the eligible ones, so enabling a bundle from the More list pins it
-  // to the main list without moving it among its neighbours there.
-  const ordered = orderOptionalBundles(official)
-  const pinned = new Set(official.filter(pinnedToMainList).map(pkg => pkg.name))
-  const extensions = ordered.filter(pkg => pinned.has(pkg.name))
-  const more = ordered
+  // to the main list without moving it among its neighbours there. The derivation is pure over the inventory snapshot.
+  const catalog = useMemo(() => deriveCatalog(state.packages, desktop), [state.packages, desktop])
+  const { mine, official, extensions, more, pinned, rowModules } = catalog
   const loaded = state.status === 'ready' || state.status === 'error'
   const refreshing = state.refreshStatus === 'refreshing'
   const openPkg = view.kind === 'package' || view.kind === 'row'
-    ? listed.find(pkg => pkg.name === view.name)
+    ? catalog.byName.get(view.name)
     : undefined
   const openItem = view.kind === 'item' ? ledger.items.find(item => item.id === view.id) : undefined
   // A plugin's settings page also shows on the listed row whose module registered it, or else on the bundle whose
   // package registered it, when that row or bundle registers no configuration of its own; Settings shows it either way.
-  const rowModules = new Set(listed.flatMap(pkg => pkg.rows.map(row => row.moduleName)))
   const sectionsOf = (pkg: PackageView, row: PackageRow): readonly SettingsSectionItem[] =>
     ledger.rows.has(rowConfigKey(pkg.name, row.rowId)) ? [] : ledger.sections.filter(section => section.module === row.moduleName)
   const bundleSections = (pkg: PackageView): readonly SettingsSectionItem[] => ledger.bundles.has(pkg.name) || rowModules.has(pkg.name)
@@ -1671,11 +1789,21 @@ export function PluginManagerPage(props: PluginManagerPageProps): ReactNode {
   const tabPanel = tabPage === undefined
     ? { role: 'tabpanel', id: `${tabsId}-${tab}-panel`, 'aria-labelledby': `${tabsId}-${tab}` }
     : {}
-  const activated = listed.find(pkg => pkg.name === activation && pkg.enabled && !state.busy.includes(pkg.name))
-  const setBundleEnabled = (name: string, enabled: boolean): void => {
+  const activationPkg = activation === null ? undefined : catalog.byName.get(activation)
+  const activated = activationPkg !== undefined && activationPkg.enabled && !state.busy.includes(activationPkg.name)
+    ? activationPkg
+    : undefined
+  const setBundleEnabled = useCallback((name: string, enabled: boolean): void => {
     setActivation(enabled ? name : null)
     props.setEnabled(name, enabled)
-  }
+  }, [props.setEnabled])
+  const openBundle = useCallback((name: string): void => {
+    setActivation(null)
+    setView({ kind: 'package', name, ...showsMoreList ? { from: 'more' } : {} })
+  }, [setView, showsMoreList])
+  const openItemCard = useCallback((id: string): void => {
+    setView({ kind: 'item', id })
+  }, [setView])
   const setRowEnabled = (row: PackageRow, enabled: boolean): void => {
     /* v8 ignore next -- a row without a live entry has its switch disabled */
     if (row.entryId !== undefined) props.setRowEnabled(row.entryId, enabled)
@@ -1684,42 +1812,24 @@ export function PluginManagerPage(props: PluginManagerPageProps): ReactNode {
     has: row => ledger.rows.has(rowConfigKey(pkg.name, row.rowId)) || sectionsOf(pkg, row).length > 0,
     open: (row) => { setView({ kind: 'row', name: pkg.name, rowId: row.rowId, ...pkgOrigin }) },
   })
-  const updates = updatesNote(mine, state, t)
+  const updates = useMemo(
+    () => updatesNote(mine, state.versions, state.refreshProgress, t),
+    [mine, state.versions, state.refreshProgress, t],
+  )
   const updatePkg = state.update === null ? undefined : state.packages.find(pkg => pkg.name === state.update?.packageName)
   const packageBusy = (pkg: PackageView): boolean => bundleBusy(state, pkg.name)
-  const packageCard = (pkg: PackageView): ReactNode => (
-    <PackageCard
-      key={pkg.name}
-      pkg={pkg}
+  const renderPackages = (packages: readonly PackageView[]): ReactNode => (
+    <PackageCards
+      packages={packages}
       t={t}
       resolveText={resolveText}
-      busy={packageBusy(pkg)}
-      highlighted={state.highlight === pkg.name}
-      newer={versionUpdate(state.versions[pkg.name])}
-      onOpen={() => { setActivation(null); setView({ kind: 'package', name: pkg.name, ...showsMoreList ? { from: 'more' } : {} }) }}
-      onSetEnabled={(enabled) => { setBundleEnabled(pkg.name, enabled) }}
+      busyOf={packageBusy}
+      highlight={state.highlight}
+      newerOf={name => versionUpdate(state.versions[name])}
+      onOpen={openBundle}
+      onSetEnabled={setBundleEnabled}
     />
   )
-  const basicCards = ledger.items.map(item => (
-    <ItemCard key={`item:${item.id}`} item={item} t={t} renderSlot={renderSlot} onOpen={() => { setView({ kind: 'item', id: item.id }) }} />
-  ))
-  const renderGroup = (id: 'basic' | 'extensions' | 'bundles', heading: string, cards: readonly ReactNode[]): ReactNode => {
-    const offersMore = id === 'extensions' && more.length > 0
-    if (cards.length === 0 && !offersMore) return null
-    return (
-      <section className={css.group} data-plugin-scope="global" data-plugin-group={id}>
-        <div className={css.groupHead}>
-          <h3 className={css.groupTitle}>{heading}</h3>
-          {offersMore ? (
-            <Button size="sm" className={css.groupMore} onClick={() => { setView({ kind: 'more' }) }}>
-              {t('moreAction')}<IconChevronRightOutlineRegular size={14} aria-hidden="true" />
-            </Button>
-          ) : null}
-        </div>
-        {cards.length > 0 ? <ul className={css.cards}>{cards}</ul> : null}
-      </section>
-    )
-  }
 
   return (
     <section className={css.page} data-plugin-panel aria-busy={state.status === 'loading' || refreshing}>
@@ -1897,19 +2007,37 @@ export function PluginManagerPage(props: PluginManagerPageProps): ReactNode {
           ? <ItemDetail form={formFor(openItem.id)} item={openItem} t={t} renderSlot={renderSlot} onBack={() => { setView({ kind: 'list' }) }} />
           : null}
         {loaded && installedCards
-          ? basicCards.length === 0 && official.length === 0 && mine.length === 0 && state.status !== 'error'
+          ? ledger.items.length === 0 && official.length === 0 && mine.length === 0 && state.status !== 'error'
             ? <div className={css.installedPanel} {...installedPanel}><p className={css.empty}>{t('empty')}</p></div>
             : (
               <div className={css.installedPanel} {...installedPanel}>
                 {showsMoreList ? (
                   <section className={css.group} data-plugin-scope="global" data-plugin-group="more">
-                    <ul className={css.cards}>{more.map(packageCard)}</ul>
+                    {renderPackages(more)}
                   </section>
                 ) : (
                   <>
-                    {renderGroup('basic', t('basicTitle'), basicCards)}
-                    {renderGroup('extensions', t('extensionsTitle'), extensions.map(packageCard))}
-                    {renderGroup('bundles', t('bundlesTitle'), mine.map(packageCard))}
+                    {ledger.items.length === 0
+                      ? null
+                      : (
+                        <CatalogGroup id="basic" heading={t('basicTitle')} t={t}>
+                          <ItemCards items={ledger.items} t={t} renderSlot={renderSlot} onOpen={openItemCard} />
+                        </CatalogGroup>
+                      )}
+                    {extensions.length === 0 && more.length === 0
+                      ? null
+                      : (
+                        <CatalogGroup id="extensions" heading={t('extensionsTitle')} t={t} onShowMore={() => { setView({ kind: 'more' }) }}>
+                          {extensions.length === 0 ? null : renderPackages(extensions)}
+                        </CatalogGroup>
+                      )}
+                    {mine.length === 0
+                      ? null
+                      : (
+                        <CatalogGroup id="bundles" heading={t('bundlesTitle')} t={t}>
+                          {renderPackages(mine)}
+                        </CatalogGroup>
+                      )}
                   </>
                 )}
                 {/* A failed package read trails the groups it left incomplete: right under the groups on a

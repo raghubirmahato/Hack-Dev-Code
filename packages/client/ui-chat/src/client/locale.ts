@@ -104,6 +104,8 @@ export const en = {
   'chat.retryOlder': 'Retry loading',
   'chat.historyStart': 'Start of conversation',
   'chat.toBottom': 'Back to bottom',
+  'chat.showEarlierLoaded': 'Show earlier loaded messages',
+  'chat.showLaterLoaded': 'Show later loaded messages',
   'chat.deepDiving': 'Deep diving',
   'chat.deepDivingFor': 'Deep diving for {duration} ···',
   'chat.turnNavigation.label': 'Turn navigation',

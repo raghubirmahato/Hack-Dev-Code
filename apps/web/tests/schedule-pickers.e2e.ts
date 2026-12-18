@@ -4,7 +4,7 @@ import { chromium } from 'playwright'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import type {} from '@hackdevcode/dsh-schedule'
 import { launchWebScaffold, watchConsole, type WebScaffold } from './scaffold.ts'
-import { revealNavigationDrawer, saveFailureShot } from './support.ts'
+import { openSettings, saveFailureShot } from './support.ts'
 
 const TITLE = 'Inspect zoomed automation pickers'
 let scaffold: WebScaffold
@@ -71,7 +71,7 @@ async function expectEllipsisStyle(labels: Locator): Promise<void> {
 
 describe.each([
   { locale: 'en-US', tasks: 'Automation tasks', time: 'Time', second: 'Second', zone: 'Time zone', repeat: 'Repeat' },
-  { locale: 'zh-CN', tasks: '\u81ea\u52a8\u5316\u4efb\u52a1', time: '\u65f6\u95f4', second: '\u79d2', zone: '\u65f6\u533a', repeat: '\u91cd\u590d' },
+  { locale: 'zh-CN', tasks: 'Automation tasks', time: 'Time', second: 'Second', zone: 'Time zone', repeat: 'Repeat' },
 ])('automation pickers ($locale)', (copy) => {
   it('keeps the repeat menu inside the short layout viewport before and after zoom', async () => {
     const context = await browser.newContext({
@@ -81,8 +81,11 @@ describe.each([
     const page = await context.newPage()
     try {
       await page.goto(scaffold.authenticatedUrl, { waitUntil: 'load' })
-      await revealNavigationDrawer(page, copy.locale === 'zh-CN' ? 'zh' : 'en')
-      await page.getByRole('button', { name: copy.tasks, exact: true }).click()
+      await openSettings(page, copy.locale === 'zh-CN' ? 'zh' : 'en')
+      const settings = page.getByRole('dialog', { name: 'Settings', exact: true })
+      await settings.getByRole('button', { name: 'Tools', exact: true }).click()
+      await settings.getByRole('button', { name: `${copy.tasks} Open`, exact: true }).click()
+      await settings.waitFor({ state: 'hidden' })
       const detail = page.getByTestId('task-manager-page')
       await detail.getByRole('button', { name: TITLE, exact: true }).click()
       await page.evaluate(() => document.fonts.ready)
@@ -119,8 +122,11 @@ describe.each([
     try {
       const consoleWatch = watchConsole(page)
       await page.goto(scaffold.authenticatedUrl, { waitUntil: 'load' })
-      await revealNavigationDrawer(page, copy.locale === 'zh-CN' ? 'zh' : 'en')
-      await page.getByRole('button', { name: copy.tasks, exact: true }).click()
+      await openSettings(page, copy.locale === 'zh-CN' ? 'zh' : 'en')
+      const settings = page.getByRole('dialog', { name: 'Settings', exact: true })
+      await settings.getByRole('button', { name: 'Tools', exact: true }).click()
+      await settings.getByRole('button', { name: `${copy.tasks} Open`, exact: true }).click()
+      await settings.waitFor({ state: 'hidden' })
       const detail = page.getByTestId('task-manager-page')
       await detail.getByRole('button', { name: TITLE, exact: true }).click()
       await page.evaluate(() => document.fonts.ready)
@@ -172,10 +178,8 @@ describe.each([
       } else {
         const labels = panel.locator('[role="menuitem"] > span')
         await expectEllipsisStyle(labels)
-        // Long English names exercise overflow; translated labels may fit the layout-sized menu.
-        if (copy.locale === 'en-US') {
-          expect(await labels.evaluateAll(nodes => nodes.some(node => node.scrollWidth > node.clientWidth))).toBe(true)
-        }
+        // Long English zone names exercise overflow for both browser locales.
+        expect(await labels.evaluateAll(nodes => nodes.some(node => node.scrollWidth > node.clientWidth))).toBe(true)
         const viewport = panel.locator('[role="presentation"]').last()
         expect(await viewport.evaluate((node) => {
           node.scrollTop = node.scrollHeight

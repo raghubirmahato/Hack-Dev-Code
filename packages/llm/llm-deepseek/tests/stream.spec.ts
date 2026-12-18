@@ -101,6 +101,28 @@ describe('Messages stream', () => {
     await expect(chunks(translate(events([start, ...end()]), MODEL))).rejects.toMatchObject({ code: 'EMPTY_RESPONSE' })
     await expect(chunks(translate(events(textEvents.slice(0, -1)), MODEL))).rejects.toMatchObject({ code: 'STREAM_CLOSED' })
   })
+
+  it('redacts credentials echoed by provider errors and refusal explanations', async () => {
+    const secret = ['sk', 'fixturevalue0123456789abcdef'].join('-')
+    const failure = providerError({
+      error: { type: 'authentication_error', message: `Incorrect API key provided: ${secret}` },
+    }, 401, undefined, [secret])
+    expect(failure.code).toBe('AUTH')
+    expect(failure.message).toBe('Incorrect API key provided: [redacted]')
+    expect(providerError({ error: { message: `bad key ${secret}` } }, 401).message).not.toContain(secret)
+    const bearer = providerError({ error: { message: 'rejected Authorization: Bearer abcdefghijklmnop' } }, 401)
+    expect(bearer.message).not.toContain('abcdefghijklmnop')
+
+    const blocked = {
+      type: 'message_delta',
+      delta: { stop_reason: 'refusal', stop_details: { type: 'refusal', explanation: `blocked for ${secret}` } },
+    }
+    const refusal = await chunks(translate(events([start, blocked, { type: 'message_stop' }]), MODEL, [secret]))
+      .catch((error: unknown) => error)
+    expect(refusal).toMatchObject({ code: 'CONTENT_REFUSED' })
+    if (!(refusal instanceof Error)) throw new Error('expected a refusal error')
+    expect(refusal.message).not.toContain(secret)
+  })
 })
 
 describe('SSE framing and provider failures', () => {
@@ -129,6 +151,17 @@ describe('SSE framing and provider failures', () => {
   })
   it('normalizes in-band overloads', async () => {
     await expect(read(sse([{ type: 'error', error: { type: 'overloaded_error', message: 'busy' } }]))).rejects.toMatchObject({ code: 'SERVER' })
+  })
+  it('redacts credentials in an in-band SSE error event', async () => {
+    const secret = ['sk', 'fixturevalue0123456789abcdef'].join('-')
+    const body = new TextEncoder().encode(sse([{
+      type: 'error', error: { type: 'authentication_error', message: `invalid API key ${secret}` },
+    }]))
+    const failure = await chunks(translate(parseSse(new Response(body).body!, () => {}, [secret]), MODEL, [secret]))
+      .catch((error: unknown) => error)
+    expect(failure).toMatchObject({ code: 'AUTH' })
+    if (!(failure instanceof Error)) throw new Error('expected an authentication error')
+    expect(failure.message).not.toContain(secret)
   })
   it.each([
     [401, {}, 'AUTH'], [403, {}, 'AUTH'], [402, {}, 'QUOTA'], [429, {}, 'RATE_LIMIT'],

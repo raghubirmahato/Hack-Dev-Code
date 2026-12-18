@@ -102,6 +102,8 @@ describe('WebsitePlaybooksService', () => {
         expect(previous?.version).toBe(1)
         expect(candidate.version).toBe(2)
         expect(candidate.steps[1]?.selector).toBe('[data-testid="checkout-cta"]')
+        // Live playbook in memoryStore remains at v1 for the whole evaluation window.
+        expect((await ctx.websitePlaybooks.getPlaybook('shop.example'))?.version).toBe(1)
         return {
           passed: true,
           baselineScore: 0.5,
@@ -132,7 +134,7 @@ describe('WebsitePlaybooksService', () => {
     }
   })
 
-  it('automatically rolls back the playbook via E3 when one-click accept hits an injected eval regression', async () => {
+  it('discards the staged playbook candidate via E3 when one-click accept hits an injected eval regression', async () => {
     const ctx = await createWebsitePlaybooksHost()
     try {
       const v1 = await ctx.websitePlaybooks.savePlaybook({
@@ -158,11 +160,12 @@ describe('WebsitePlaybooksService', () => {
       const proposal = mined.proposal
       if (proposal === undefined) throw new Error('expected proposal from thumbs-down outcome')
 
-      // Inject an eval regression during one-click accept -> E3 must roll back to v1!
+      // Inject an eval regression during one-click accept -> E3 must discard the staged candidate and keep live v1!
       const result = await ctx.websitePlaybooks.acceptProposal(proposal.id, async (candidate) => {
-        // Confirm E3 applied the candidate during evaluation before rolling back.
+        // Candidate is isolated staged state; live memoryStore playbook is still v1 during evaluation.
         expect(candidate.version).toBe(2)
         expect(candidate.steps[0]?.selector).toBe('#broken-modal-btn')
+        expect((await ctx.websitePlaybooks.getPlaybook('shop.example'))?.version).toBe(1)
         return {
           passed: false,
           baselineScore: 0.9,
@@ -228,6 +231,66 @@ describe('WebsitePlaybooksService', () => {
 
       await expect(ctx.websitePlaybooks.acceptProposal('nonexistent'))
         .rejects.toMatchObject({ name: 'WebsitePlaybooksError', code: 'WEBSITE_PLAYBOOK_PROPOSAL_NOT_FOUND' })
+    } finally {
+      await ctx.fiber.dispose()
+    }
+  })
+
+  it('keeps the live playbook untouched during evaluation and when evaluation throws mid-accept', async () => {
+    const ctx = await createWebsitePlaybooksHost()
+    try {
+      await ctx.websitePlaybooks.savePlaybook({
+        domain: 'shop.example',
+        title: 'Checkout flow',
+        steps: [{ action: 'click', selector: '#v1-checkout', notes: 'Known working checkout trigger' }],
+      })
+      const mined = await ctx.websitePlaybooks.recordSiteOutcome({
+        domain: 'shop.example',
+        succeeded: false,
+        sessionId: 'sess-eval-throw',
+        userComment: 'Try #v2-checkout',
+        proposedSteps: [{ action: 'click', selector: '#v2-checkout', notes: 'Candidate selector under evaluation' }],
+      })
+      const proposal = mined.proposal
+      if (proposal === undefined) throw new Error('expected mined proposal')
+
+      let evalEntered!: () => void
+      let releaseEval!: () => void
+      const entered = new Promise<void>((resolve) => {
+        evalEntered = resolve
+      })
+      const gate = new Promise<void>((resolve) => {
+        releaseEval = resolve
+      })
+
+      const acceptPromise = ctx.websitePlaybooks.acceptProposal(proposal.id, async (candidate) => {
+        expect(candidate.steps[0]?.selector).toBe('#v2-checkout')
+        // A crash or stall mid-evaluation can only leave this untouched v1 live state.
+        expect((await ctx.websitePlaybooks.getPlaybook('shop.example'))?.version).toBe(1)
+        evalEntered()
+        await gate
+        throw new Error('site evaluation crashed')
+      })
+
+      await entered
+      // While the evaluation is suspended, no candidate version is visible in live storage.
+      const duringEval = await ctx.websitePlaybooks.getPlaybook('shop.example')
+      expect(duringEval?.version).toBe(1)
+      expect(duringEval?.steps[0]?.selector).toBe('#v1-checkout')
+
+      releaseEval()
+      await expect(acceptPromise).rejects.toMatchObject({
+        name: 'SelfImproveError',
+        code: 'SELF_IMPROVE_EVAL_FAILED',
+      })
+
+      const afterThrow = await ctx.websitePlaybooks.getPlaybook('shop.example')
+      expect(afterThrow?.version).toBe(1)
+      expect(afterThrow?.steps).toEqual([
+        { action: 'click', selector: '#v1-checkout', notes: 'Known working checkout trigger' },
+      ])
+      const card = await ctx.feedbackMiner.getProposal(proposal.id)
+      expect(card?.status).toBe('pending')
     } finally {
       await ctx.fiber.dispose()
     }
@@ -398,7 +461,7 @@ describe('WebsitePlaybooksService', () => {
 
       await enteredPromise
       // Fire recordSiteOutcome on the SAME domain while acceptProposal is mid-eval.
-      // Because both share enqueueDomain, recordSiteOutcome must wait until rollback completes and observe v1 (NOT uncommitted v2).
+      // Because both share enqueueDomain, recordSiteOutcome must wait until the staged accept discards and observe v1 (NOT uncommitted v2).
       const concurrentOutcomePromise = ctx.websitePlaybooks.recordSiteOutcome({
         domain: 'shop.example.com',
         succeeded: true,
@@ -478,7 +541,7 @@ describe('WebsitePlaybooksService', () => {
       expect(recalled.playbooks.some(p => p.name === 'website:shop.example.com')).toBe(true)
       expect((await ctx.feedbackMiner.getProposal(prop1.id))?.status).toBe('approved')
 
-      // 4. Second failure + injected eval regression -> automatic E3 rollback leaves live playbook untouched at v2.
+      // 4. Second failure + injected eval regression -> E3 discards the staged candidate and leaves live playbook untouched at v2.
       const badMined = await ctx.websitePlaybooks.recordSiteOutcome({
         domain: 'https://Shop.Example.com:443/cart',
         succeeded: false,

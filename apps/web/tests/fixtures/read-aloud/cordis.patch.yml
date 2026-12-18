@@ -1,7 +1,9 @@
 # The read-aloud scenario points the API-key deployment, which `ctx.deepseekAuth` sends cloud synthesis to, at one
 # loopback double, and reads the key from a reference only this scenario sets. Segments are as short as the
 # configuration allows, so the second request falls due a few seconds after the first. The scenario substitutes
-# {{origin}} after the listener binds, so no port is ever committed here.
+# {{origin}} after the listener binds, so no port is ever committed here. The DeepSeek provider takes the bundle's
+# `kokoro-local` registration id while Kokoro is disabled, leaving `text-to-speech` itself unoverridden so the
+# details' voice choice can still write its live `voice` setting; Piper stays registered for Hindi/Nepali controls.
 - id: llm-deepseek
   config:
     baseURL: "{{origin}}/anthropic"
@@ -10,3 +12,10 @@
   config:
     segmentSeconds: 5
     dispatchBelowSeconds: 3
+- id: text-to-speech-kokoro
+  disabled: true
+- insert:
+    - id: text-to-speech-deepseek
+      name: '@hackdevcode/dsh-text-to-speech-deepseek'
+      config:
+        providerId: kokoro-local

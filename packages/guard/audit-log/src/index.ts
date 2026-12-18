@@ -6,6 +6,7 @@
 import { appendFile, mkdir, readFile } from 'node:fs/promises'
 import { dirname } from 'node:path'
 import { Context, Service } from '@hackdevcode/cordis'
+import { HarnessError } from '@hackdevcode/dsh-error'
 import s from '@hackdevcode/schemastery'
 import type {} from '@hackdevcode/dsh-tools'
 import {
@@ -20,12 +21,17 @@ import {
 } from './chain.ts'
 import type {
   AuditLogConfig,
+  AuditLogErrorCode,
+  AuditLogFailure,
+  AuditLogFailureStage,
+  AuditLogHealth,
   AuditRow,
   AuditRowBody,
   AuditToolCallPayload,
   AuditToolDecision,
   AuditToolResultStatus,
   AuditTrustDecisionPayload,
+  AuditVerifyErrorCode,
 } from './types.ts'
 
 export {
@@ -46,6 +52,39 @@ declare module '@hackdevcode/cordis' {
   }
 }
 
+/**
+ * Typed failure raised when the audit log cannot be verified, read, or appended.
+ * `code` is `AUDIT_LOG_TAMPERED`, `AUDIT_LOG_UNREADABLE`, or `AUDIT_LOG_WRITE_FAILED`.
+ */
+export class AuditLogError extends HarnessError {
+  override readonly code: AuditLogErrorCode
+  /** Whether verification of the existing log at startup or a later append failed. */
+  readonly stage: AuditLogFailureStage
+  /** Verification failure code when startup verification found the existing log broken. */
+  readonly verifyCode?: AuditVerifyErrorCode
+  /** 1-based broken row when startup verification found the existing log broken. */
+  readonly brokenRow?: number
+
+  /**
+   * @param message - human-readable explanation and safe next step.
+   * @param code - stable machine-routable failure code.
+   * @param stage - operation stage that failed.
+   * @param options - original cause and verification details when available.
+   */
+  constructor(
+    message: string,
+    code: AuditLogErrorCode,
+    stage: AuditLogFailureStage,
+    options: { readonly cause?: unknown; readonly verifyCode?: AuditVerifyErrorCode; readonly brokenRow?: number } = {},
+  ) {
+    super(message, code, options.cause === undefined ? undefined : { cause: options.cause })
+    this.code = code
+    this.stage = stage
+    if (options.verifyCode !== undefined) this.verifyCode = options.verifyCode
+    if (options.brokenRow !== undefined) this.brokenRow = options.brokenRow
+  }
+}
+
 /** Narrow event registration interface for optional cross-plugin Host events. */
 interface OptionalEventBus {
   on(name: string, listener: (...args: unknown[]) => void, options?: { global?: boolean }): () => void
@@ -54,14 +93,13 @@ interface OptionalEventBus {
 /** Pending decision captured during `tools/pre-execute` until `tools/result` settles. */
 interface PendingToolDecision {
   readonly decision: AuditToolDecision
-  readonly approver: string
+  /** Approver known before execution; undefined for `ask` until its approval outcome settles. */
+  readonly approver?: string
   readonly reason?: string
 }
 
 const nonEmpty = (value: unknown): string | undefined =>
   typeof value === 'string' && value.length > 0 ? value : undefined
-
-const SHA256_HEX = /^[0-9a-f]{64}$/u
 
 const DENIED_ERROR_CODES = new Set([
   'TOOL_DENIED',
@@ -81,6 +119,46 @@ const ABORTED_ERROR_CODES = new Set([
   'APPROVAL_CANCELLED',
 ])
 
+function errorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : String(error)
+}
+
+function toAuditLogError(error: unknown, stage: AuditLogFailureStage, filePath: string): AuditLogError {
+  if (error instanceof AuditLogError) return error
+  return stage === 'startup'
+    ? new AuditLogError(
+      `audit-log: cannot read the existing log ${filePath} to continue its chain; check its permissions or archive it: ${errorMessage(error)}`,
+      'AUDIT_LOG_UNREADABLE',
+      'startup',
+      { cause: error },
+    )
+    : new AuditLogError(
+      `audit-log: failed to append to ${filePath}; the audit log is degraded and refuses further rows until restart: ${errorMessage(error)}`,
+      'AUDIT_LOG_WRITE_FAILED',
+      'append',
+      { cause: error },
+    )
+}
+
+function failureSnapshot(error: AuditLogError): AuditLogFailure {
+  return {
+    code: error.code,
+    message: error.message,
+    stage: error.stage,
+    ...error.verifyCode === undefined ? {} : { verifyCode: error.verifyCode },
+    ...error.brokenRow === undefined ? {} : { brokenRow: error.brokenRow },
+  }
+}
+
+/**
+ * Attribute a settled `ask` decision: a grant or rejection is the user's decision, while an unavailable approval
+ * channel or a cancelled request is resolved by the runtime (`system`).
+ */
+function askApprover(errorCode: string | undefined): string {
+  if (errorCode === 'APPROVAL_UNAVAILABLE' || errorCode === 'APPROVAL_CANCELLED') return 'system'
+  return 'user'
+}
+
 /** Classify the final status of a settled tool execution. */
 function classifyResultStatus(
   isError: boolean,
@@ -98,6 +176,10 @@ function pendingKey(sessionId: string | undefined, callId: string): string {
 
 /**
  * Append-only hash-chained audit log service recording tool executions and trust decisions.
+ * Verifies the existing chain before the first append, records tool decisions only after their outcome settles, and
+ * exposes verification or append failures through typed {@link AuditLogError} rejections, {@link health}, `flush()`,
+ * and the error log. The chain is unkeyed: it detects post-hoc edits that do not rewrite later rows, not an attacker
+ * who can replace the whole file or truncate its tail.
  */
 export class AuditLogService extends Service {
   /** Plugin configuration schema. */
@@ -112,7 +194,13 @@ export class AuditLogService extends Service {
   private tailSeq = 0
   private tailHash = GENESIS_HASH
   private initialized = false
+  private needsNewlineSeparator = false
   private queue: Promise<void> = Promise.resolve()
+  private initialization: Promise<void> | undefined
+  private startupError: AuditLogError | undefined
+  private writeError: AuditLogError | undefined
+  private lastError: AuditLogError | undefined
+  private failedWrites = 0
 
   /**
    * @param ctx - Host Cordis context.
@@ -125,7 +213,28 @@ export class AuditLogService extends Service {
       : defaultAuditLogPath(config.home)
   }
 
+  /**
+   * Health snapshot of this service. `ok` becomes false after the first startup verification or append failure and
+   * stays false for the lifetime of the service instance; `lastFailure` describes the most recent failure.
+   */
+  get health(): AuditLogHealth {
+    const failure = this.lastError
+    return {
+      ok: failure === undefined,
+      state: failure === undefined ? 'ok' : 'degraded',
+      failedWrites: this.failedWrites,
+      ...failure === undefined ? {} : { lastFailure: failureSnapshot(failure) },
+    }
+  }
+
   protected [Service.init](): void {
+    // Verify any existing chain at startup so tampering degrades `health` and the error log before the first write.
+    void this.ensureInitialized().catch((_initializationFailure: unknown) => {
+      // `ensureInitialized` records the typed startup failure in `health` and the error log; writes and `flush`
+      // rethrow it to callers.
+      void _initializationFailure
+    })
+
     // Capture tool pre-execute decisions and final outcomes whenever `tools` is mounted.
     this.ctx.inject(['tools'], (scope) => {
       // Prepend so the audit observer wraps downstream guards (risk-guard, auto-review, permissions) and sees the final decision.
@@ -134,7 +243,7 @@ export class AuditLogService extends Service {
         const approver = decision.kind === 'deny'
           ? 'guard'
           : decision.kind === 'ask'
-            ? 'user'
+            ? undefined
             : 'policy'
         const reason = decision.kind === 'deny'
           ? nonEmpty(decision.reason)
@@ -144,7 +253,7 @@ export class AuditLogService extends Service {
         const sessionId = nonEmpty((exec.agent?.session as { readonly id?: unknown } | undefined)?.id)
         this.pending.set(pendingKey(sessionId, exec.callId), {
           decision: decision.kind,
-          approver,
+          ...approver === undefined ? {} : { approver },
           ...reason === undefined ? {} : { reason },
         })
         return decision
@@ -161,7 +270,10 @@ export class AuditLogService extends Service {
           ?? (errorCode !== undefined && ABORTED_ERROR_CODES.has(errorCode)
             ? 'cancel'
             : errorCode !== undefined && DENIED_ERROR_CODES.has(errorCode) ? 'deny' : 'allow')
-        const approver = captured?.approver ?? (decision === 'deny' ? 'guard' : 'policy')
+        const approver = captured?.approver
+          ?? (decision === 'ask'
+            ? askApprover(errorCode)
+            : decision === 'deny' ? 'guard' : 'policy')
         const resultStatus = classifyResultStatus(result.isError, errorCode, decision)
         const reason = captured?.reason ?? (result.isError ? nonEmpty(result.error.message) : undefined)
         this.observe(this.recordToolCall({
@@ -221,76 +333,121 @@ export class AuditLogService extends Service {
 
     this.ctx.effect(() => async () => {
       this.pending.clear()
-      await this.flush()
+      try {
+        await this.flush()
+      } catch (error) {
+        this.ctx.logger.error('audit-log: failed to flush audit rows on dispose: %s', errorMessage(error))
+      }
     }, 'audit-log: flush on dispose')
   }
 
-  /** Load the chain tip from an existing audit file once before appending new rows. */
-  private async ensureInitialized(): Promise<void> {
-    if (this.initialized) return
+  /** Verify an existing audit file and load its chain tip once before appending any new row. */
+  private ensureInitialized(): Promise<void> {
+    if (this.initialized) return Promise.resolve()
+    if (this.startupError !== undefined) return Promise.reject(this.startupError)
+    this.initialization ??= this.loadExistingChain().then(
+      () => {
+        this.initialized = true
+      },
+      (error: unknown) => {
+        const failure = toAuditLogError(error, 'startup', this.filePath)
+        if (this.startupError === undefined) {
+          this.startupError = failure
+          this.lastError = failure
+          this.ctx.logger.error('audit-log: startup verification failed for %s: %s', this.filePath, failure.message)
+        }
+        throw this.startupError
+      },
+    )
+    return this.initialization
+  }
+
+  /** Read the existing log, verify the complete hash chain from row 1, and load its tail. */
+  private async loadExistingChain(): Promise<void> {
     let content: string
     try {
       content = await readFile(this.filePath, 'utf8')
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
-        this.initialized = true
+        this.tailSeq = 0
+        this.tailHash = GENESIS_HASH
         return
       }
-      // Appending without the chain tip would restart the chain mid-file; refuse until the file is readable.
-      throw new Error(`audit-log: cannot read the existing log ${this.filePath} to continue its chain`, { cause: error })
+      // Appending without verifying the existing chain would restart it mid-file; refuse until the file is readable.
+      throw toAuditLogError(error, 'startup', this.filePath)
     }
-    const lines = content.split(/\r?\n/u).filter(line => line.trim() !== '')
-    const last = lines.at(-1)
-    if (last !== undefined) {
-      let parsed: { seq?: unknown; hash?: unknown }
-      try {
-        parsed = JSON.parse(last) as { seq?: unknown; hash?: unknown }
-      } catch (error) {
-        throw new Error(`audit-log: the last row of ${this.filePath} is not JSON; run "hackdev audit verify" and archive the file`, { cause: error })
-      }
-      if (typeof parsed.seq !== 'number' || !Number.isInteger(parsed.seq) || parsed.seq < 1
-        || typeof parsed.hash !== 'string' || !SHA256_HEX.test(parsed.hash)) {
-        throw new Error(`audit-log: the last row of ${this.filePath} has no valid seq and hash; run "hackdev audit verify" and archive the file`)
-      }
-      this.tailSeq = parsed.seq
-      this.tailHash = parsed.hash
+    const verification = verifyAuditLines(content)
+    if (!verification.ok) {
+      throw new AuditLogError(
+        `audit-log: existing log ${this.filePath} failed integrity verification at row ${String(verification.brokenRow ?? 1)} (${verification.code ?? 'invalid_row'}): ${verification.reason ?? 'the hash chain is broken'}. Archive or restore the file from a trusted copy, then restart the service.`,
+        'AUDIT_LOG_TAMPERED',
+        'startup',
+        {
+          ...verification.code === undefined ? {} : { verifyCode: verification.code },
+          ...verification.brokenRow === undefined ? {} : { brokenRow: verification.brokenRow },
+        },
+      )
     }
-    this.initialized = true
+    if (verification.rows === 0) {
+      this.tailSeq = 0
+      this.tailHash = GENESIS_HASH
+      return
+    }
+    const trimmed = content.trimEnd()
+    const lastNewline = trimmed.lastIndexOf('\n')
+    const lastLine = lastNewline === -1 ? trimmed : trimmed.slice(lastNewline + 1)
+    const parsed = JSON.parse(lastLine) as { seq: number; hash: string }
+    this.tailSeq = parsed.seq
+    this.tailHash = parsed.hash
+    this.needsNewlineSeparator = !content.endsWith('\n')
   }
 
-  /** Record a row from an event observer, where a failed write is reported in the log instead of rejecting. */
+  /** Record a row from an event observer, which cannot reject; failures stay visible through `health` and the log. */
   private observe(write: Promise<AuditRow>): void {
     write.catch((error: unknown) => {
-      // The append queue already logged the failure; observers have no caller to report it to.
+      // `enqueue` already recorded the typed failure in `health`, logged it, and refuses later rows; an observer has
+      // no caller to return the rejection to.
       void error
     })
   }
 
   private enqueue(build: (seq: number, prevHash: string) => AuditRowBody): Promise<AuditRow> {
-    let sealed: AuditRow | undefined
     const next = this.queue.then(async () => {
       await this.ensureInitialized()
-      const row = sealAuditRow(build(this.tailSeq + 1, this.tailHash))
-      await mkdir(dirname(this.filePath), { recursive: true })
-      await appendFile(this.filePath, `${JSON.stringify(row)}\n`, { encoding: 'utf8', mode: 0o600 })
-      this.tailSeq = row.seq
-      this.tailHash = row.hash
-      sealed = row
+      if (this.writeError !== undefined) {
+        this.failedWrites += 1
+        throw this.writeError
+      }
+      try {
+        const row = sealAuditRow(build(this.tailSeq + 1, this.tailHash))
+        await mkdir(dirname(this.filePath), { recursive: true })
+        const separator = this.needsNewlineSeparator ? '\n' : ''
+        await appendFile(this.filePath, `${separator}${JSON.stringify(row)}\n`, { encoding: 'utf8', mode: 0o600 })
+        this.needsNewlineSeparator = false
+        this.tailSeq = row.seq
+        this.tailHash = row.hash
+        return row
+      } catch (error) {
+        const failure = toAuditLogError(error, 'append', this.filePath)
+        this.writeError = failure
+        this.lastError = failure
+        this.ctx.logger.error('audit-log: failed to append to %s: %s', this.filePath, failure.message)
+        this.failedWrites += 1
+        throw failure
+      }
     })
-    this.queue = next.catch((error: unknown) => {
-      this.ctx.logger.warn('audit-log: failed to append to %s: %s', this.filePath, error)
-    })
-    return next.then(() => {
-      if (sealed === undefined) throw new Error('audit-log: row was not written')
-      return sealed
-    })
+    // Keep the serialized queue moving after a failed row while each caller still receives its rejection.
+    this.queue = next.then(() => undefined, () => undefined)
+    return next
   }
 
   /**
    * Append one hash-chained `tool_call` row to the audit log.
    * @param payload - tool call audit attributes (with hashed arguments).
    * @param at - optional timestamp override; defaults to now.
-   * @returns the sealed audit row once appended to disk.
+   * @returns the sealed audit row once appended to disk; rejects with {@link AuditLogError} when the existing log
+   * failed startup verification (`AUDIT_LOG_TAMPERED` or `AUDIT_LOG_UNREADABLE`) or the append failed
+   * (`AUDIT_LOG_WRITE_FAILED`).
    */
   recordToolCall(payload: AuditToolCallPayload, at: Date = new Date()): Promise<AuditRow> {
     const timestamp = at.toISOString()
@@ -307,7 +464,9 @@ export class AuditLogService extends Service {
    * Append one hash-chained `trust_decision` row to the audit log.
    * @param payload - trust or permission decision attributes.
    * @param at - optional timestamp override; defaults to now.
-   * @returns the sealed audit row once appended to disk.
+   * @returns the sealed audit row once appended to disk; rejects with {@link AuditLogError} when the existing log
+   * failed startup verification (`AUDIT_LOG_TAMPERED` or `AUDIT_LOG_UNREADABLE`) or the append failed
+   * (`AUDIT_LOG_WRITE_FAILED`).
    */
   recordTrustDecision(payload: AuditTrustDecisionPayload, at: Date = new Date()): Promise<AuditRow> {
     const timestamp = at.toISOString()
@@ -321,11 +480,19 @@ export class AuditLogService extends Service {
   }
 
   /**
-   * Wait until all queued audit writes have settled on disk.
-   * @returns resolves after the serialized append queue drains.
+   * Wait until all queued audit writes have settled on disk and report any retained failure.
+   * @returns resolves after the serialized append queue drains when startup verification and every append succeeded;
+   * rejects with the retained {@link AuditLogError} when the startup chain was unreadable or tampered with, or any
+   * append failed.
    */
   async flush(): Promise<void> {
     await this.queue
+    try {
+      await this.ensureInitialized()
+    } catch (error) {
+      throw toAuditLogError(error, 'startup', this.filePath)
+    }
+    if (this.writeError !== undefined) throw this.writeError
   }
 }
 

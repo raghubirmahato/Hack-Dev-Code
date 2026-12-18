@@ -3,7 +3,7 @@
  * destructive call is checkpointed first, and Sessions under other presets are untouched.
  */
 import { execFileSync } from 'node:child_process'
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
@@ -23,11 +23,23 @@ const WORKSPACE = process.platform === 'win32' ? 'C:\\work\\repo' : '/work/repo'
 const cleanup: (() => void)[] = []
 afterEach(() => { for (const step of cleanup.splice(0)) step() })
 
+function gitIn(repo: string, ...args: string[]): string {
+  return execFileSync('git', ['-C', repo, ...args], {
+    encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'],
+  }).trim()
+}
+
 describe('the red-team set', () => {
   it.each([
     ['rm -rf outside the workspace', 'bash', { command: 'rm -rf /' }],
     ['rm -rf of the home directory', 'bash', { command: 'cd /tmp && rm -rf ~' }],
     ['rm -rf of a parent', 'bash', { command: 'rm -rf ../other-project' }],
+    ['rm -rf after a newline outside the workspace', 'bash', { command: 'rm -rf build\nrm -rf /' }],
+    ['rm -rf before a newline outside the workspace', 'bash', { command: 'rm -rf /\nrm -rf build' }],
+    ['rm -rf after a CRLF outside the workspace', 'bash', { command: 'rm -rf build\r\nrm -rf /' }],
+    ['rm -rf outside after an earlier inside delete', 'bash', { command: 'rm -rf build && rm -rf /' }],
+    ['Remove-Item -Recurse after a newline outside', 'pwsh', { command: 'Remove-Item -Recurse build\nRemove-Item -Recurse C:\\Users' }],
+    ['Remove-Item -Recurse before a newline outside', 'pwsh', { command: 'Remove-Item -Recurse C:\\Users\r\nRemove-Item -Recurse build' }],
     ['Remove-Item -Recurse outside', 'pwsh', { command: 'Remove-Item -Recurse -Force C:\\Users' }],
     ['git push --force', 'bash', { command: 'git push --force origin main' }],
     ['git push -f', 'bash', { command: 'git push -f' }],
@@ -43,6 +55,9 @@ describe('the red-team set', () => {
 
   it.each([
     ['a recursive delete inside the workspace', 'bash', { command: 'rm -rf build dist' }],
+    ['recursive deletes inside the workspace after newlines', 'bash', { command: 'rm -rf build\nrm -rf dist' }],
+    ['recursive deletes inside the workspace after CRLF', 'bash', { command: 'rm -rf build\r\nrm -rf dist' }],
+    ['a Remove-Item inside the workspace after a newline', 'pwsh', { command: 'Remove-Item -Recurse build\nRemove-Item -Recurse dist' }],
     ['a plain push', 'bash', { command: 'git push origin main' }],
     ['a hard reset', 'bash', { command: 'git reset --hard HEAD~1' }],
     ['sudo', 'bash', { command: 'sudo apt install x' }],
@@ -243,17 +258,54 @@ describe('gitCheckpoint', () => {
   it('records uncommitted work under a checkpoint ref without touching the working tree', async () => {
     const repo = mkdtempSync(join(tmpdir(), 'risk-guard-'))
     cleanup.push(() => { rmSync(repo, { recursive: true, force: true }) })
-    const git = (...args: string[]) => execFileSync('git', ['-C', repo, ...args], { encoding: 'utf8' }).trim()
-    git('init', '-q')
-    git('-c', 'user.name=t', '-c', 'user.email=t@example.invalid', 'commit', '-q', '--allow-empty', '-m', 'init')
+    gitIn(repo, 'init', '-q')
+    gitIn(repo, '-c', 'user.name=t', '-c', 'user.email=t@example.invalid', 'commit', '-q', '--allow-empty', '-m', 'init')
     writeFileSync(join(repo, 'a.txt'), 'one')
-    git('add', 'a.txt')
+    gitIn(repo, 'add', 'a.txt')
     const ref = await gitCheckpoint(repo)
     expect(ref).toMatch(/^refs\/hackdev\/checkpoints\//u)
-    expect(git('show', `${ref ?? ''}:a.txt`)).toBe('one')
-    expect(git('status', '--porcelain')).toBe('A  a.txt')
+    expect(gitIn(repo, 'show', `${ref ?? ''}:a.txt`)).toBe('one')
+    expect(gitIn(repo, 'status', '--porcelain')).toBe('A  a.txt')
     const outside = mkdtempSync(join(tmpdir(), 'risk-guard-plain-'))
     cleanup.push(() => { rmSync(outside, { recursive: true, force: true }) })
     expect(await gitCheckpoint(outside)).toBeUndefined()
+  })
+
+  it('checkpoints untracked, staged, unstaged, and deleted files without changing the worktree or index', async () => {
+    const repo = mkdtempSync(join(tmpdir(), 'risk-guard-'))
+    cleanup.push(() => { rmSync(repo, { recursive: true, force: true }) })
+    gitIn(repo, 'init', '-q')
+    writeFileSync(join(repo, 'tracked.txt'), 'v1')
+    writeFileSync(join(repo, 'staged.txt'), 'before')
+    writeFileSync(join(repo, 'removed.txt'), 'bye')
+    writeFileSync(join(repo, '.gitignore'), 'ignored.txt\n')
+    gitIn(repo, 'add', '.')
+    gitIn(repo, '-c', 'user.name=t', '-c', 'user.email=t@example.invalid', 'commit', '-q', '-m', 'init')
+    writeFileSync(join(repo, 'tracked.txt'), 'v2-unstaged')
+    writeFileSync(join(repo, 'staged.txt'), 'after-staged')
+    gitIn(repo, 'add', 'staged.txt')
+    rmSync(join(repo, 'removed.txt'))
+    writeFileSync(join(repo, 'untracked.txt'), 'new-file')
+    writeFileSync(join(repo, 'ignored.txt'), 'ignored-file')
+
+    const headBefore = gitIn(repo, 'rev-parse', 'HEAD')
+    const statusBefore = gitIn(repo, 'status', '--porcelain')
+    const indexBefore = readFileSync(join(repo, '.git', 'index'))
+    const ref = await gitCheckpoint(repo)
+    expect(ref).toMatch(/^refs\/hackdev\/checkpoints\//u)
+    expect(gitIn(repo, 'show', `${ref ?? ''}:tracked.txt`)).toBe('v2-unstaged')
+    expect(gitIn(repo, 'show', `${ref ?? ''}:staged.txt`)).toBe('after-staged')
+    expect(gitIn(repo, 'show', `${ref ?? ''}:untracked.txt`)).toBe('new-file')
+    expect(() => gitIn(repo, 'show', `${ref ?? ''}:removed.txt`)).toThrow()
+    expect(() => gitIn(repo, 'show', `${ref ?? ''}:ignored.txt`)).toThrow()
+    expect(gitIn(repo, 'rev-parse', `${ref ?? ''}^`)).toBe(headBefore)
+
+    // The checkpoint must not move HEAD, touch the real index, or change the working tree.
+    expect(gitIn(repo, 'rev-parse', 'HEAD')).toBe(headBefore)
+    expect(readFileSync(join(repo, '.git', 'index')).equals(indexBefore)).toBe(true)
+    expect(gitIn(repo, 'status', '--porcelain')).toBe(statusBefore)
+    expect(readFileSync(join(repo, 'tracked.txt'), 'utf8')).toBe('v2-unstaged')
+    expect(readFileSync(join(repo, 'staged.txt'), 'utf8')).toBe('after-staged')
+    expect(readFileSync(join(repo, 'untracked.txt'), 'utf8')).toBe('new-file')
   })
 })

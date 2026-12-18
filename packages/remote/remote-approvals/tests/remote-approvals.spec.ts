@@ -473,6 +473,82 @@ describe('remote-approvals service', () => {
     )
   })
 
+  it('keys authenticated auth failures per device behind one socket address while limiting unknown token floods', async () => {
+    const home = await makeTempHome()
+    const ctx = new Context()
+    contexts.push(ctx)
+    await ctx.plugin(RemoteApprovalsService, {
+      enabled: true,
+      home,
+      maxAuthFailuresPerMinute: 2,
+      maxDecisionsPerMinute: 20,
+    })
+    let nowMs = 1_700_000_000_000
+    ctx.remoteApprovals.setClock(() => nowMs)
+
+    const pair = async (name: string) => ctx.remoteApprovals.completePairing({
+      code: ctx.remoteApprovals.createPairingCode().code,
+      deviceName: name,
+    })
+    const blocked = await pair('Blocked Phone')
+    const allowed = await pair('Allowed Phone')
+    await ctx.remoteApprovals.disallowDevice(blocked.deviceId)
+    const sharedSocket = '203.0.113.10'
+
+    // The blocked device's authenticated failures exhaust only its own bucket.
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      expectThrowCode(
+        () => ctx.remoteApprovals.submitDecision({ approvalId: 'apr_missing', deviceToken: blocked.deviceToken, decision: 'allow' }, sharedSocket),
+        'REMOTE_APPROVAL_FORBIDDEN',
+      )
+    }
+    expectThrowCode(
+      () => ctx.remoteApprovals.submitDecision({ approvalId: 'apr_missing', deviceToken: blocked.deviceToken, decision: 'allow' }, sharedSocket),
+      'REMOTE_APPROVAL_RATE_LIMITED',
+    )
+
+    // Another paired device on the same socket address still answers a waiting approval.
+    const firstWait = ctx.remoteApprovals.requestApproval({
+      callId: 'call-shared-1', tool: 'edit_file', summary: 'Edit behind tunnel', riskTier: 'low', timeoutMs: 10_000,
+    })
+    const firstId = ctx.remoteApprovals.listPendingApprovals()[0]!.approvalId
+    ctx.remoteApprovals.submitDecision({ approvalId: firstId, deviceToken: allowed.deviceToken, decision: 'allow' }, sharedSocket)
+    expect((await firstWait).decision).toBe('allow')
+
+    // Unknown tokens still share the source bucket and flood attempts are cut off.
+    expectThrowCode(
+      () => ctx.remoteApprovals.submitDecision({ approvalId: 'apr_missing', deviceToken: 'forged-1', decision: 'allow' }, sharedSocket),
+      'REMOTE_APPROVAL_UNAUTHORIZED',
+    )
+    expectThrowCode(
+      () => ctx.remoteApprovals.submitDecision({ approvalId: 'apr_missing', deviceToken: 'forged-2', decision: 'allow' }, sharedSocket),
+      'REMOTE_APPROVAL_UNAUTHORIZED',
+    )
+    expectThrowCode(
+      () => ctx.remoteApprovals.submitDecision({ approvalId: 'apr_missing', deviceToken: 'forged-3', decision: 'allow' }, sharedSocket),
+      'REMOTE_APPROVAL_RATE_LIMITED',
+    )
+    expectThrowCode(
+      () => ctx.remoteApprovals.submitDecision({ approvalId: 'apr_missing', deviceToken: '', decision: 'allow' }, sharedSocket),
+      'REMOTE_APPROVAL_RATE_LIMITED',
+    )
+
+    // The paired device keeps its own bucket even while the shared socket's unauthenticated bucket is full.
+    const secondWait = ctx.remoteApprovals.requestApproval({
+      callId: 'call-shared-2', tool: 'edit_file', summary: 'Edit after flood', riskTier: 'low', timeoutMs: 10_000,
+    })
+    const secondId = ctx.remoteApprovals.listPendingApprovals()[0]!.approvalId
+    ctx.remoteApprovals.submitDecision({ approvalId: secondId, deviceToken: allowed.deviceToken, decision: 'deny' }, sharedSocket)
+    expect((await secondWait).decision).toBe('deny')
+
+    // Advancing past the window reopens the shared source bucket without touching device buckets.
+    nowMs += 61_000
+    expectThrowCode(
+      () => ctx.remoteApprovals.submitDecision({ approvalId: 'apr_missing', deviceToken: 'forged-4', decision: 'allow' }, sharedSocket),
+      'REMOTE_APPROVAL_UNAUTHORIZED',
+    )
+  })
+
   it('halts pending approvals, pairings, and status pushes immediately when the kill switch activates', async () => {
     const home = await makeTempHome()
     const ctx = new Context()

@@ -3,7 +3,7 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { chromium, type Browser } from 'playwright'
+import { chromium, type Browser, type Page } from 'playwright'
 import { expect, it, onTestFinished, vi } from 'vitest'
 import type { SpeechInput, SpeechPreparationState, SpeechProviderId } from '@hackdevcode/dsh-experimental-speech-to-text/types'
 import type {} from '@hackdevcode/dsh-experimental-speech-to-text'
@@ -11,13 +11,20 @@ import {
   captureStableAria, compareOrRefreshGolden, fixtureUserPrompts, launchWebScaffold, webSnapshotMode, watchConsole,
   type WebScaffold,
 } from './scaffold.ts'
-import { connectFreshWorkspace, newEnglishPage } from './support.ts'
+import { connectFreshWorkspace, newEnglishPage, openSettings } from './support.ts'
 
 const fixture = fileURLToPath(new URL('../../../snapshots/web/fresh-round-trip/session.v3.jsonl', import.meta.url))
 const expected = fileURLToPath(new URL('../../../snapshots/web/voice-input/ui.expected.md', import.meta.url))
 const interruptedExpected = fileURLToPath(new URL('../../../snapshots/web/voice-input/interrupted.expected.md', import.meta.url))
 const recordingExpected = fileURLToPath(new URL('../../../snapshots/web/voice-input/recording.expected.md', import.meta.url))
 const bundle = fileURLToPath(new URL('../../../packages/experimental/voice-input-bundle', import.meta.url))
+
+async function openVoicePluginSettings(page: Page): Promise<void> {
+  await openSettings(page, 'en')
+  const settings = page.getByRole('dialog', { name: 'Settings', exact: true })
+  await settings.getByRole('button', { name: 'Plugins', exact: true }).click()
+  await settings.waitFor({ state: 'hidden' })
+}
 
 it.skipIf(webSnapshotMode() === 'record')('guides voice setup, records from standby and submits only the reviewed transcript through Session replay', async () => {
   const scratch = await mkdtemp(join(tmpdir(), 'dsh-voice-browser-'))
@@ -28,12 +35,25 @@ it.skipIf(webSnapshotMode() === 'record')('guides voice setup, records from stan
     }
   })
   const overlay = join(scratch, 'voice.patch.yml')
-  // Local recording only: the shipped cloud recognizer would change automatic selection and its setup guidance.
-  await writeFile(overlay, '- id: speech-to-text-sensevoice\n  disabled: true\n- id: speech-to-text-deepseek\n  disabled: true\n')
+  // Pin the test-owned local recognizer so shipped preparers cannot satisfy or replace it.
+  await writeFile(overlay, [
+    '- id: speech-to-text',
+    '  config:',
+    '    defaultProvider: sensevoice-local',
+    '    cleanup: false',
+    '- id: speech-to-text-sensevoice',
+    '  disabled: true',
+    '- id: speech-to-text-deepseek',
+    '  disabled: true',
+    '',
+  ].join('\n'))
   const prompt = fixtureUserPrompts(await readFile(fixture, 'utf8'))[0]!
   const prefix = 'Use the bash tool to '
   const scaffold = await launchWebScaffold({ profile: { packages: [{ dir: bundle, enabled: true }] },
-    extraOverlayPath: overlay, replayFixture: fixture, compareReplaySession: 'read-only',
+    extraOverlayPath: overlay, replayFixture: fixture,
+    // The recorded log asserts POSIX bash job rows and workspace-write policy;
+    // Windows records pwsh/full-access rows, so keep UI and replay-call checks here.
+    compareReplaySession: process.platform === 'win32' ? false : 'read-only',
   })
   resources.scaffold = scaffold
   const recognize = vi.fn(async (input: SpeechInput) => {
@@ -111,8 +131,15 @@ it.skipIf(webSnapshotMode() === 'record')('guides voice setup, records from stan
   expect(recognize).not.toHaveBeenCalled()
   preparation = { phase: 'checking', step: 'check', startedAt: 0 }
   for (const listener of readinessListeners) listener()
-  await setupMic.click()
   const unavailable = page.getByRole('dialog', { name: 'Speech recognition is not ready', exact: true })
+  // Readiness snapshots cross the Remote stream asynchronously; retry until the refreshed dialog opens.
+  await expect.poll(async () => {
+    if (await unavailable.count() > 0) return true
+    const stale = page.getByRole('dialog', { name: 'Set up voice input before recording', exact: true })
+    if (await stale.count() > 0) await stale.getByRole('button', { name: 'Later', exact: true }).click()
+    if (await setupMic.isVisible()) await setupMic.click({ timeout: 2_000 }).catch(() => {})
+    return await unavailable.count() > 0
+  }, { timeout: 15_000 }).toBe(true)
   await unavailable.waitFor()
   await compareOrRefreshGolden(fileURLToPath(new URL('../../../snapshots/web/voice-input/unavailable.expected.md', import.meta.url)),
     await captureStableAria(page, '[role="dialog"]', scaffold.workspaceCwd), webSnapshotMode())
@@ -207,7 +234,7 @@ it.skipIf(webSnapshotMode() === 'record')('guides voice setup, records from stan
   await mic.waitFor()
   await expect.poll(() => page.evaluate(() => (window as Window & { voiceTestStreams?: MediaStream[] }).voiceTestStreams!
     .every(stream => stream.getTracks().every(track => track.readyState === 'ended')))).toBe(true)
-  await page.getByRole('button', { name: 'Plugins', exact: true }).click()
+  await openVoicePluginSettings(page)
   await page.locator('[data-plugin-package="@hackdevcode/dsh-experimental-voice-input-bundle"]').waitFor()
   expect(await page.locator('[data-plugin-detail]').count()).toBe(0)
   await page.getByRole('button', { name: 'New session', exact: true }).filter({ hasText: 'New Session' }).click()

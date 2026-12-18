@@ -1,6 +1,6 @@
 # Your first plugin
 
-This tutorial creates a minimal Harness plugin and loads it into the Web UI. Start from a repository checkout that has completed the [run-from-source path](../../../../README.md#run-from-source).
+This tutorial creates a minimal Harness plugin and loads it into the Web UI. Start from a repository checkout that has completed the [build-from-source path](../../../../README.md#build-from-source).
 
 ## Create a local project
 

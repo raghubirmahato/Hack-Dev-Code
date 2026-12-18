@@ -179,6 +179,22 @@ describe('publicToolName', () => {
     expect(a).toBe(publicToolName('srv', 'admin.reset'))
     expect(a).not.toBe(b)
   })
+
+  it('separates identities whose server or tool name contains double underscores', () => {
+    const a = publicToolName('a__b', 'c')
+    const b = publicToolName('a', 'b__c')
+    expect(a).toMatch(/^mcp__a__b__c_[0-9a-f]{12}$/u)
+    expect(b).toMatch(/^mcp__a__b__c_[0-9a-f]{12}$/u)
+    expect(a).not.toBe(b)
+    expect(publicToolName('a__b', 'c')).toBe(a)
+
+    // A boundary underscore can also make the split ambiguous.
+    const trailing = publicToolName('a_', 'x')
+    const leading = publicToolName('a', '_x')
+    expect(trailing).toMatch(/^mcp__a___x_[0-9a-f]{12}$/u)
+    expect(leading).toMatch(/^mcp__a___x_[0-9a-f]{12}$/u)
+    expect(trailing).not.toBe(leading)
+  })
 })
 
 describe('syncTools', () => {
@@ -213,6 +229,18 @@ describe('syncTools', () => {
 
     expect(ctx.tools.get('mcp__github__search')).toBeDefined()
     expect(ctx.tools.get('mcp__web__search')).toBeDefined()
+  })
+
+  it('lets ambiguous double-underscore server and tool names coexist without collapsing', async () => {
+    const clientA = createMockClient([{ name: 'c', inputSchema: { type: 'object' } }])
+    const clientB = createMockClient([{ name: 'b__c', inputSchema: { type: 'object' } }])
+    await syncTools(clientA as never, ctx, { ...defaultOpts, serverName: 'a__b' }, new Map())
+    await syncTools(clientB as never, ctx, { ...defaultOpts, serverName: 'a' }, new Map())
+    const first = publicToolName('a__b', 'c')
+    const second = publicToolName('a', 'b__c')
+    expect(first).not.toBe(second)
+    expect(ctx.tools.get(first)).toBeDefined()
+    expect(ctx.tools.get(second)).toBeDefined()
   })
 
   it('coexists with a native tool of the same raw name', async () => {

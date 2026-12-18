@@ -6,15 +6,19 @@
  * than returning the original argv.
  *
  * The windows-acl rung additionally owns the write grants: the write SID is
- * the per-WORKSPACE identity derived from the canonical workspace path
- * (`workspaceWriteSid`), while every live session receives a RANDOM private
- * temp directory and its own derived capability (`tempWriteSid`). The
- * workspace-root ACE materializes once per workspace per server lifetime
- * and STANDS (the cross-session reuse cache — the exact-ACE skip makes
- * every later provision O(1) instead of re-propagating the tree per
- * session); the private-temp ACEs are revoked on dispose. The runner
- * receives both SIDs (their presence marks the seam-managed contract) and
- * stops managing DACLs itself. The rung reports partial enforcement because
+ * the per-ROOT identity derived from each canonical workspace or explicit
+ * additional writable root path (`workspaceWriteSid`), while every live
+ * session receives a RANDOM private temp directory and its own derived
+ * capability (`tempWriteSid`). Each workspace/additional-root ACE
+ * materializes once per root per server lifetime and STANDS (the
+ * cross-session reuse cache — the exact-ACE skip makes every later provision
+ * O(1) instead of re-propagating the tree per session); the private-temp
+ * ACEs are revoked on dispose. The runner receives the SIDs (their presence
+ * marks the seam-managed contract), with an explicit
+ * `--additional-root`/`--additional-write-sid` pair for each extra root in the
+ * policy, and stops managing DACLs itself. Read-only ignores extra roots and
+ * carries no capability SID, so standing extra-root ACEs stay inert. The rung
+ * reports partial enforcement because
  * NTFS hard links alias one file object across paths, reads stay unconfined,
  * and a tree another AppContainer tool has ACL'd with a package SID is not
  * readable by the Low-integrity child.
@@ -34,7 +38,7 @@ import {
 } from '@hackdevcode/node-addon-system/landlock-run'
 import { Context } from '@hackdevcode/cordis'
 import z from '@hackdevcode/schemastery'
-import { SandboxPreparationError, SandboxProvider, SandboxUnavailableError, canonicalPath } from '@hackdevcode/dsh-sandbox'
+import { SandboxPreparationError, SandboxProvider, SandboxUnavailableError, canonicalPath, workspaceWritableRoots } from '@hackdevcode/dsh-sandbox'
 import type { ConfinedArgv, ConfinedSandboxMode, RunnerFailureRule, SandboxEnforcement, SandboxPolicy } from '@hackdevcode/dsh-sandbox'
 import type { SessionId } from '@hackdevcode/dsh-session'
 import { AclWriteGrant, isTempRootInsideWorkspace, registerAclDiagnosisSkill, tempWriteSid, workspaceWriteSid } from '@hackdevcode/dsh-sandbox-windows-acl'
@@ -53,7 +57,7 @@ function aclPreparationFailure(step: string, error: unknown, cleanupFailures: re
   const failed = cleanupFailures.length === 0 ? `${step} failed` : `${step} failed and its cleanup also failed`
   return new SandboxPreparationError(
     `sandbox-local: windows-acl ${failed}: ${String(error)}. The command did not run; `
-    + 'check that the current user can change permissions on the workspace and temp directories, or run with danger-full-access.',
+    + 'check that the current user can change permissions on the workspace, additional writable root, and temp directories, or run with danger-full-access.',
     'SANDBOX_PREPARATION_FAILED',
     { cause: cleanupFailures.length === 0 ? error : new AggregateError([error, ...cleanupFailures], `sandbox-local windows-acl ${failed}`) },
   )
@@ -262,10 +266,10 @@ const RUNNER_FAILURE_RULES = {
 /**
  * Local process-sandbox provider. Registers as `ctx.sandbox`. Caches the
  * chain verdict and, on the windows-acl rung, the write grants
- * ({@link AclWriteGrant}: the standing workspace-root grant per workspace
- * and the revocable private-temp grant per live session/workspace pair, the
- * latter revoked on provider dispose); the one-time probes spawn nothing
- * else.
+ * ({@link AclWriteGrant}: one standing grant per workspace or explicit
+ * additional writable root and the revocable private-temp grant per live
+ * session/workspace pair, the latter revoked on provider dispose); the
+ * one-time probes spawn nothing else.
  */
 export class LocalSandboxProvider extends SandboxProvider {
   // Inline schema call: the config catalog walks `static Config` statically.
@@ -285,12 +289,12 @@ export class LocalSandboxProvider extends SandboxProvider {
   private selectedRunner: SelectedRunner | 'unavailable' | undefined
   /**
    * Server-lifetime write grants (windows-acl rung): the STANDING
-   * workspace-root grant per workspace (its ACE is the cross-session reuse
-   * cache and outlives the provider — never revoked) and the REVOCABLE
-   * private-temp grant per live session/workspace pair (revoked on provider
-   * dispose).
+   * per-path grant for every workspace or explicit additional writable root
+   * materialized so far (its ACE is the cross-session reuse cache and
+   * outlives the provider — never revoked) and the REVOCABLE private-temp
+   * grant per live session/workspace pair (revoked on provider dispose).
    */
-  private readonly workspaceGrants = new Map<string, AclWriteGrant>()
+  private readonly standingGrants = new Map<string, AclWriteGrant>()
   private readonly tempCapabilities = new Map<string, AclTempCapability>()
 
   constructor(ctx: Context, config: Config) {
@@ -374,21 +378,26 @@ export class LocalSandboxProvider extends SandboxProvider {
 
   /**
    * The windows-acl runner argv for one policy. With a calling session (the
-   * policy's `sessionId`) under workspace-write, the grants are materialized
-   * once per provider lifetime — the standing workspace-root grant per
-   * workspace and a revocable, RANDOM private-temp capability per live
-   * session/workspace pair. The runner receives `--write-sid` plus
-   * `--temp-write-sid` and grants nothing itself. Agentless workspace-write
-   * calls pass the ambient temp ROOT and no SID flags: the runner creates and
-   * removes a random private child directory for that one invocation.
-   * Additional directory grants apply only to harness filesystem operations
-   * on Windows; process confinement keeps the workspace and private temp grants.
+   * policy's `sessionId`) under workspace-write, the explicit
+   * `additionalWritableRoots` are validated and canonicalized through the
+   * shared {@link workspaceWritableRoots} helper and deduplicated against the
+   * canonical workspace root. Grants are materialized once per provider
+   * lifetime — one standing per-path grant for the workspace and each extra
+   * root (deterministic per path) and a revocable, RANDOM private-temp
+   * capability per live session/workspace pair. The runner receives
+   * `--write-sid` plus `--temp-write-sid` and a complete
+   * `--additional-root`/`--additional-write-sid` pair per extra root, and
+   * grants nothing itself. Agentless workspace-write calls pass the ambient
+   * temp ROOT and no SID flags, naming each extra root with
+   * `--additional-root` so the runner derives its SID and manages the standing
+   * ACE itself; the runner creates and removes a random private child
+   * directory for that one invocation. Read-only ignores extra roots and
+   * grants nothing.
    * @param policy - the resolved per-call policy.
    * @returns the runner invocation.
    */
   private windowsAclRunnerArgv(policy: SandboxPolicy): string[] {
-    const sessionId = policy.sessionId
-    if (sessionId === undefined || policy.mode === 'read-only') {
+    if (policy.mode === 'read-only') {
       return [
         ...this.windowsAclRunnerInvocation(),
         '--workspace', policy.workspaceRoot,
@@ -396,70 +405,80 @@ export class LocalSandboxProvider extends SandboxProvider {
         '--mode', policy.mode,
       ]
     }
-    const temp = this.materializeAclGrant(sessionId, policy.workspaceRoot)
+    const [canonicalWorkspace, ...additionalRoots] = workspaceWritableRoots(policy)
+    const workspaceRoot = canonicalWorkspace ?? policy.workspaceRoot
+    const sessionId = policy.sessionId
+    if (sessionId === undefined) {
+      return [
+        ...this.windowsAclRunnerInvocation(),
+        '--workspace', workspaceRoot,
+        '--temp', tmpdir(),
+        '--mode', policy.mode,
+        ...additionalRoots.flatMap(root => ['--additional-root', root]),
+      ]
+    }
+    const temp = this.materializeAclGrant(sessionId, workspaceRoot, additionalRoots)
     return [
       ...this.windowsAclRunnerInvocation(),
-      '--workspace', policy.workspaceRoot,
+      '--workspace', workspaceRoot,
       '--temp', temp.dir,
       '--mode', policy.mode,
-      '--write-sid', workspaceWriteSid(policy.workspaceRoot),
+      '--write-sid', workspaceWriteSid(workspaceRoot),
       '--temp-write-sid', temp.writeSid,
+      ...additionalRoots.flatMap(root => [
+        '--additional-root', root,
+        '--additional-write-sid', workspaceWriteSid(root),
+      ]),
     ]
   }
 
   /**
-   * Materialize one workspace-write policy's ACEs once per provider
-   * lifetime. The workspace SID and standing root grant are shared by the
-   * workspace. The temp directory is random and carries a distinct SID, so
-   * another session on the same workspace cannot use the shared workspace
-   * SID to enter it. A fresh provider always chooses a new path; crash
-   * residue therefore cannot collide with or authorize a resumed session.
-   * Fail-closed: a half-materialized temp grant is revoked and its directory
-   * removed before the error propagates. A temp root inside the workspace
-   * throws `SandboxPreparationError` `SANDBOX_INVALID_TEMP_ROOT` before any ACL
-   * change; any other failure throws `SANDBOX_PREPARATION_FAILED` with the
-   * platform error as `cause`.
+   * Materialize one workspace-write policy's standing per-root grants and
+   * private-temp capability once per provider lifetime. The workspace and
+   * every explicit additional root have their own deterministic per-path SID
+   * and standing root grant; each root's grant is shared across calls and
+   * sessions naming that root. The temp directory is random and carries a
+   * distinct SID, so another session on the same workspace cannot use the
+   * shared workspace SID to enter it. A fresh provider always chooses a new
+   * path; crash residue therefore cannot collide with or authorize a resumed
+   * session. Fail-closed: a failed standing grant frees its SID and any
+   * half-materialized temp grant is revoked and its directory removed before
+   * the error propagates. A temp root inside the workspace or any additional
+   * root throws `SandboxPreparationError` `SANDBOX_INVALID_TEMP_ROOT` before
+   * any ACL change; any other failure throws `SANDBOX_PREPARATION_FAILED` with
+   * the platform error as `cause`.
    * @param sessionId - the policy's calling-session identity.
    * @param workspaceRoot - the resolved policy root.
+   * @param additionalRoots - canonical, deduplicated explicit extra roots for this policy.
    * @returns the pair's private temp directory and write capability.
    */
-  private materializeAclGrant(sessionId: SessionId, workspaceRoot: string): AclTempCapability {
-    let tempInsideWorkspace: boolean
+  private materializeAclGrant(
+    sessionId: SessionId,
+    workspaceRoot: string,
+    additionalRoots: readonly string[],
+  ): AclTempCapability {
+    const writableRoots = [workspaceRoot, ...additionalRoots]
+    let tempRootOwner: string | undefined
     try {
-      tempInsideWorkspace = isTempRootInsideWorkspace(workspaceRoot, tmpdir())
+      for (const root of writableRoots) {
+        if (isTempRootInsideWorkspace(root, tmpdir())) {
+          tempRootOwner = root
+          break
+        }
+      }
     } catch (error) {
       throw aclPreparationFailure('workspace and temp directory resolution', error)
     }
-    if (tempInsideWorkspace) {
+    if (tempRootOwner !== undefined) {
       throw new SandboxPreparationError(
-        `sandbox-local: windows-acl temp root must be outside the workspace: workspace=${workspaceRoot}; temp=${tmpdir()}. `
-        + 'A private temp directory there would inherit the workspace grant, so the command did not run. '
-        + 'Set TEMP and TMP to a directory outside the workspace, or open a workspace that does not contain the temp directory.',
+        `sandbox-local: windows-acl temp root must be outside the workspace and additional writable roots: root=${tempRootOwner}; temp=${tmpdir()}. `
+        + 'A private temp directory there would inherit that root\'s grant, so the command did not run. '
+        + 'Set TEMP and TMP to a directory outside the workspace and every additional writable root, or choose roots that do not contain the temp directory.',
         'SANDBOX_INVALID_TEMP_ROOT',
       )
     }
-    const writeSid = workspaceWriteSid(workspaceRoot)
-    if (!this.workspaceGrants.has(workspaceRoot)) {
-      let grant: AclWriteGrant
-      try {
-        grant = AclWriteGrant.create(writeSid)
-      } catch (error) {
-        throw aclPreparationFailure('workspace grant', error)
-      }
-      try {
-        grant.add(workspaceRoot, true)
-      } catch (error) {
-        // Free the SID; a standing ACE (if the apply succeeded before a
-        // post-apply throw) is the intended end state, not an error
-        // artifact — nothing to revoke.
-        try {
-          grant.dispose()
-        } catch (cleanupError) {
-          throw aclPreparationFailure('workspace grant', error, [cleanupError])
-        }
-        throw aclPreparationFailure('workspace grant', error)
-      }
-      this.workspaceGrants.set(workspaceRoot, grant)
+    for (const root of writableRoots) {
+      this.ensureStandingGrant(root, root === workspaceRoot ? 'workspace grant' : 'additional-root grant')
     }
     const key = JSON.stringify([String(sessionId), workspaceRoot])
     const existing = this.tempCapabilities.get(key)
@@ -497,18 +516,49 @@ export class LocalSandboxProvider extends SandboxProvider {
   }
 
   /**
+   * Materialize one workspace or additional writable root's standing grant
+   * once per provider lifetime, deriving its deterministic per-path SID from
+   * the canonical root. Fail-closed: a create/add failure disposes the
+   * grant's SID allocations before propagating (a standing ACE applied before
+   * a post-apply throw is the intended end state and is not revoked).
+   * @param root - canonical workspace or extra root path.
+   * @param step - preparation step name used in the coded failure message.
+   */
+  private ensureStandingGrant(root: string, step: string): void {
+    if (this.standingGrants.has(root)) return
+    let grant: AclWriteGrant
+    try {
+      grant = AclWriteGrant.create(workspaceWriteSid(root))
+    } catch (error) {
+      throw aclPreparationFailure(step, error)
+    }
+    try {
+      grant.add(root, true)
+    } catch (error) {
+      try {
+        grant.dispose()
+      } catch (cleanupError) {
+        throw aclPreparationFailure(step, error, [cleanupError])
+      }
+      throw aclPreparationFailure(step, error)
+    }
+    this.standingGrants.set(root, grant)
+  }
+
+  /**
    * Dispose every write grant (provider dispose): the revocable temp ACEs
    * are revoked, the private temp directories this provider created are
    * removed, and every SID allocation is freed; the standing workspace ACEs
-   * stay (the reuse cache). Cleanup failures are reported, not thrown:
+   * and standing additional-root ACEs stay (the reuse cache). Cleanup
+   * failures are reported, not thrown:
    * cordis teardown must not be aborted by grant cleanup. A crash skips all
    * of it, but a new provider never reuses the residue's random path or SID;
    * OS temp hygiene (or manual removal) eventually reclaims it.
    */
   private revokeAclGrants(): void {
-    if (this.workspaceGrants.size === 0 && this.tempCapabilities.size === 0) return
+    if (this.standingGrants.size === 0 && this.tempCapabilities.size === 0) return
     const failures: unknown[] = []
-    for (const grant of [...this.workspaceGrants.values(), ...[...this.tempCapabilities.values()].map(capability => capability.grant)]) {
+    for (const grant of [...this.standingGrants.values(), ...[...this.tempCapabilities.values()].map(capability => capability.grant)]) {
       try {
         grant.dispose()
       } catch (error) {
@@ -522,7 +572,7 @@ export class LocalSandboxProvider extends SandboxProvider {
         failures.push(error)
       }
     }
-    this.workspaceGrants.clear()
+    this.standingGrants.clear()
     this.tempCapabilities.clear()
     if (failures.length > 0) {
       this.ctx.logger.warn(`sandbox-local: windows-acl grant cleanup completed with ${failures.length} failure(s)`)

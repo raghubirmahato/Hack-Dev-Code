@@ -2,8 +2,9 @@
   - /placeholder: Search…
 - listbox "/permission matches":
   - option "Read Only"
-  - option "Workspace Write" [selected]
-  - option "Full access"
+  - option "Workspace Write"
+  - option "Full access" [selected]
+  - option "Unattended Safe Full read and write access; destructive and credential-reading calls are refused, risky ones wait for approval for up to 10 minutes."
   - option "Auto review EXP":
     - text: Auto review
     - superscript: EXP

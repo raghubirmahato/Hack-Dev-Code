@@ -38,16 +38,25 @@ import {
 import { connectFreshWorkspace, newEnglishPage } from './support.ts'
 
 const SIDEBAR_SESSION_COUNT = 1_000
+const SIDEBAR_INITIAL_SESSION_ROWS = 5
 const LONG_SESSION_ID = 'perf-long-history'
 const LONG_SESSION_TITLE = 'LONG_PERF_SENTINEL 500-turn session'
 const LONG_HISTORY_TURNS = 500
 const TOOL_TURN_INTERVAL = 10
 const TOOLS_PER_TOOL_TURN = 10
 const EXPECTED_TOOL_CALLS = LONG_HISTORY_TURNS / TOOL_TURN_INTERVAL * TOOLS_PER_TOOL_TURN
-const EXPECTED_TRAJECTORY_ROWS = 2_100
+const TOOL_TURNS = LONG_HISTORY_TURNS / TOOL_TURN_INTERVAL
+// The system head plus two rows per regular turn; each tool turn adds the
+// user row, the assistant tool-call row, one row per tool result, and the
+// final assistant row.
+const EXPECTED_TRAJECTORY_ROWS = 1
+  + (LONG_HISTORY_TURNS - TOOL_TURNS) * 2
+  + TOOL_TURNS * (TOOLS_PER_TOOL_TURN + 3)
+const MAX_MOUNTED_TRAJECTORY_ROWS = 160
 const DEFAULT_HISTORY_TURNS = 24
 const PERF_REPLAY_CONTEXT_WINDOW = 10_000_000
 const STREAM_PACE_MS = 8
+const SHELL_TOOL_NAME = process.platform === 'win32' ? 'pwsh' : 'bash'
 const STREAM_DELTA_COUNT = 120
 const COMPARISON_TURNS = 8
 const COMPARISON_DELTA_COUNT = 24
@@ -337,13 +346,13 @@ function smallSidebarFixture(): string {
   session.append('turn/start', {
     turn: 1,
   })
+  session.append('step/start', { turn: 1, step: 1 })
+  appendSystemPrompt(session, 1, 1)
   const user = session.append('user/message', createUserMessage({
     content: text('Inspect this compact synthetic session.'),
     source: { kind: 'user' },
   }), { surfaceOp: 'append' })
   appendTitle(session, 'Synthetic sidebar session', user.seq)
-  session.append('step/start', { turn: 1, step: 1 })
-  appendSystemPrompt(session, 1, 1)
   appendRequestHeader(session, 1, 1)
   appendToolStep(session, 1, 1, 2)
   session.append('step/end', { turn: 1, step: 1 })
@@ -361,6 +370,10 @@ function longHistoryFixture(): string {
     session.append('turn/start', {
       turn,
     })
+    if (turn === 1) {
+      session.append('step/start', { turn, step: 1 })
+      appendSystemPrompt(session, turn, 1)
+    }
     const user = session.append('user/message', createUserMessage({
       content: text(
         `LONG_PERF_SENTINEL turn ${String(turn)}: analyze payload ${'u'.repeat(200)}`,
@@ -369,8 +382,7 @@ function longHistoryFixture(): string {
     }), { surfaceOp: 'append' })
     if (turn === 1) appendTitle(session, LONG_SESSION_TITLE, user.seq)
 
-    session.append('step/start', { turn, step: 1 })
-    if (turn === 1) appendSystemPrompt(session, turn, 1)
+    if (turn !== 1) session.append('step/start', { turn, step: 1 })
     appendRequestHeader(session, turn, 1)
     if (turn % TOOL_TURN_INTERVAL === 0) {
       appendToolStep(session, turn, 1, TOOLS_PER_TOOL_TURN)
@@ -484,8 +496,11 @@ function soakTurn(index: number): ConversationTurnSpec {
 
 function toolStream(index: number, marker: string): StreamChunk[] {
   const callId = brandString<ToolCallId>(`performance-tool-${marker.toLowerCase()}-${String(index)}`)
+  const command = process.platform === 'win32'
+    ? `Write-Output '${marker}'`
+    : `printf '${marker}\\n'`
   const args = JSON.stringify({
-    command: `printf '${marker}\\n'`,
+    command,
     description: `Emit performance marker ${String(index)}`,
   })
   return [
@@ -494,13 +509,13 @@ function toolStream(index: number, marker: string): StreamChunk[] {
       type: 'tool-call-delta',
       index: 0,
       id: callId,
-      name: 'bash',
+      name: SHELL_TOOL_NAME,
       argumentsDelta: args,
     },
     {
       type: 'block-end',
       index: 0,
-      block: { type: 'tool-call', id: callId, name: 'bash', arguments: args },
+      block: { type: 'tool-call', id: callId, name: SHELL_TOOL_NAME, arguments: args },
     },
     { type: 'usage', usage: { inputTokens: 256, outputTokens: 32 } },
     { type: 'finish', reason: { kind: 'tool-calls' } },
@@ -813,11 +828,45 @@ async function stableCount(
 }
 
 async function conversationTurns(page: Page): Promise<number> {
-  // Loaded-window turn count: one mounted turn-tail footer per settled turn in
-  // the window (context keys are `${kind.length}:${kind}${id}`). The stats
-  // strip cannot serve as this probe: its counts ride the whole-log
-  // sessionStats projection and stay fixed across paging by design.
+  // Chat bounds its mounted rows for long histories, so read the logical
+  // loaded-turn count published on the flow column. Older builds without the
+  // attribute fall back to mounted turn-tail rows (one per settled turn).
+  const column = page.locator('[data-chat-flow][data-chat-loaded-turns]').first()
+  if (await column.count() > 0) {
+    await expect.poll(async () => {
+      const value = await column.getAttribute('data-chat-loaded-turns')
+      return value === null ? 0 : Number(value)
+    }, { timeout: 30_000 }).toBeGreaterThan(0)
+    return Number(await column.getAttribute('data-chat-loaded-turns'))
+  }
   return stableCount(page.locator('[data-chat-flow-key^="9:turn-tail"]'), count => count > 0)
+}
+
+async function trajectoryLogicalRows(page: Page): Promise<number> {
+  const raw = await page.locator('[data-trajectory-scroll] table').getAttribute('aria-rowcount')
+  const rows = Number(raw)
+  if (!Number.isInteger(rows) || rows < 0) {
+    throw new Error(`trajectory table has invalid aria-rowcount ${JSON.stringify(raw)}`)
+  }
+  return rows
+}
+
+async function stableTrajectoryLogicalRows(
+  page: Page,
+  accepts: (count: number) => boolean,
+  timeoutMs = 60_000,
+): Promise<number> {
+  const deadline = performance.now() + timeoutMs
+  let previous = -1
+  let stableReads = 0
+  while (performance.now() < deadline) {
+    const count = await trajectoryLogicalRows(page)
+    stableReads = accepts(count) && count === previous ? stableReads + 1 : 0
+    if (stableReads >= 4) return count
+    previous = count
+    await new Promise(resolve => setTimeout(resolve, 50))
+  }
+  throw new Error(`trajectory logical row count did not stabilize; last count ${String(previous)}`)
 }
 
 function retainedDelta(
@@ -919,26 +968,28 @@ async function closePerformanceWorld(world: PerformanceWorld): Promise<void> {
   if (failures.length > 1) throw new AggregateError(failures, 'web performance teardown failed')
 }
 
-async function openPerformancePage(
-  world: PerformanceWorld,
-  expectedSessions: number,
-): Promise<Locator> {
+async function openPerformancePage(world: PerformanceWorld): Promise<Locator> {
   await world.page.goto(world.scaffold.authenticatedUrl, { waitUntil: 'load' })
   await world.page.waitForSelector('[class*="frame"]', { timeout: 30_000 })
-  const group = world.page.getByRole('treeitem').first()
-  await expect.poll(() => group.textContent(), { timeout: 30_000 })
-    .toContain(`${String(expectedSessions)} ${expectedSessions === 1 ? 'session' : 'sessions'}`)
+  const group = world.page.locator('[data-row-key^="workspace:"]').first()
+  await expect.poll(() => group.count(), { timeout: 30_000 }).toBeGreaterThan(0)
+  await expect.poll(async () => (await group.textContent())?.trim(), { timeout: 30_000 }).not.toBe('')
   return group
 }
 
 async function openLongHistory(page: Page): Promise<number> {
-  await page.getByRole('textbox', { name: 'Search name, keywords...', exact: true })
-    .fill('LONG_PERF_SENTINEL')
-  const results = page.getByRole('tree', { name: 'Search results' }).getByRole('treeitem')
+  const results = await searchSessions(page, 'LONG_PERF_SENTINEL')
   await expect.poll(() => results.count(), { timeout: 60_000 }).toBe(1)
   await results.first().click()
   await page.getByRole('tab', { name: 'Chat', exact: true }).waitFor({ timeout: 30_000 })
   return conversationTurns(page)
+}
+
+async function searchSessions(page: Page, query: string): Promise<Locator> {
+  const searchButton = page.getByRole('button', { name: 'Search sessions', exact: true })
+  if (await searchButton.getAttribute('aria-expanded') !== 'true') await searchButton.click()
+  await page.getByRole('textbox', { name: 'Search session names', exact: true }).fill(query)
+  return page.getByRole('tree', { name: 'Search results' }).getByRole('treeitem')
 }
 
 async function continueConversation(
@@ -1005,7 +1056,7 @@ async function continueConversation(
     expect(toolCalls).toHaveLength(toolTurn ? 1 : 0)
     expect(toolResults).toHaveLength(toolTurn ? 1 : 0)
     if (spec.toolResultMarker !== undefined) {
-      expect(toolCalls[0]?.data.name).toBe('bash')
+      expect(toolCalls[0]?.data.name).toBe(SHELL_TOOL_NAME)
       const toolResult = toolResults[0]
       if (toolResult?.type !== 'tool/result') {
         throw new Error(`continued turn ${String(index)} did not log its tool result`)
@@ -1200,7 +1251,8 @@ describe('manual web performance: complex workspace and history', () => {
     if (webSnapshotMode() === 'record') {
       throw new Error('manual web performance runs only with deterministic replay')
     }
-    browser = await chromium.launch()
+    const executablePath = process.env.DSH_PLAYWRIGHT_EXECUTABLE_PATH
+    browser = await chromium.launch(executablePath === undefined ? {} : { executablePath })
   })
 
   afterAll(async () => {
@@ -1215,7 +1267,7 @@ describe('manual web performance: complex workspace and history', () => {
     })
     try {
       const bootStarted = performance.now()
-      const group = await openPerformancePage(world, SIDEBAR_SESSION_COUNT + 1)
+      const group = await openPerformancePage(world)
       const bootReadyMs = performance.now() - bootStarted
       const page = world.page
       const cdp = await page.context().newCDPSession(page)
@@ -1228,17 +1280,23 @@ describe('manual web performance: complex workspace and history', () => {
         await group.click()
         return stableCount(
           page.getByRole('treeitem'),
-          count => count === SIDEBAR_SESSION_COUNT + 2,
+          count => count === SIDEBAR_INITIAL_SESSION_ROWS + 1,
         )
       })
-      expect(sidebar.value).toBe(SIDEBAR_SESSION_COUNT + 2)
+      expect(sidebar.value).toBe(SIDEBAR_INITIAL_SESSION_ROWS + 1)
+      const hiddenSidebarSessions = SIDEBAR_SESSION_COUNT + 1 - SIDEBAR_INITIAL_SESSION_ROWS
+      await expect.poll(
+        () => page.getByRole('button', {
+          name: `Show ${String(hiddenSidebarSessions)} more sessions`,
+          exact: true,
+        }).count(),
+        { timeout: 30_000 },
+      ).toBe(1)
       await group.click()
       await expect.poll(() => page.getByRole('treeitem').count()).toBe(1)
 
       const contentSearch = await measure(cdp, async () => {
-        await page.getByRole('textbox', { name: 'Search name, keywords...', exact: true })
-          .fill('LONG_PERF_SENTINEL')
-        const results = page.getByRole('tree', { name: 'Search results' }).getByRole('treeitem')
+        const results = await searchSessions(page, 'LONG_PERF_SENTINEL')
         await expect.poll(() => results.count(), { timeout: 60_000 }).toBe(1)
         await results.first().waitFor({ timeout: 60_000 })
         return results.first()
@@ -1250,23 +1308,53 @@ describe('manual web performance: complex workspace and history', () => {
       })
       expect(opened.value).toBe(DEFAULT_HISTORY_TURNS)
 
-      const trajectoryRows = page.getByRole('row')
+      const trajectoryRows = page.locator('[data-trajectory-scroll] tr[data-trajectory-row-key]')
       const coldTrajectory = await measure(cdp, async () => {
         await page.getByRole('tab', { name: 'Trajectory', exact: true }).click()
-        return stableCount(trajectoryRows, count => count === EXPECTED_TRAJECTORY_ROWS)
+        const logical = await stableTrajectoryLogicalRows(
+          page,
+          count => count > 0 && count < EXPECTED_TRAJECTORY_ROWS,
+        )
+        const mounted = await stableCount(
+          trajectoryRows,
+          count => count > 0 && count <= MAX_MOUNTED_TRAJECTORY_ROWS,
+        )
+        return { logical, mounted }
       })
-      expect(coldTrajectory.value).toBe(EXPECTED_TRAJECTORY_ROWS)
+      expect(coldTrajectory.value.logical).toBeGreaterThan(0)
+      expect(coldTrajectory.value.logical).toBeLessThan(EXPECTED_TRAJECTORY_ROWS)
+      expect(coldTrajectory.value.mounted).toBeLessThanOrEqual(MAX_MOUNTED_TRAJECTORY_ROWS)
 
       const collapseTurns = await measure(cdp, async () => {
         await page.getByRole('button', { name: 'Collapse turns', exact: true }).click()
-        return stableCount(trajectoryRows, count => count > 0 && count < EXPECTED_TRAJECTORY_ROWS)
+        await expect.poll(
+          () => page.locator('[data-trajectory-scroll]')
+            .getByText(/\d+ steps? · \d+ tool calls?/)
+            .count(),
+          { timeout: 10_000 },
+        ).toBeGreaterThan(0)
+        const logical = await stableTrajectoryLogicalRows(
+          page,
+          count => count > 0 && count <= EXPECTED_TRAJECTORY_ROWS,
+        )
+        const mounted = await stableCount(
+          trajectoryRows,
+          count => count > 0 && count <= MAX_MOUNTED_TRAJECTORY_ROWS,
+        )
+        return { logical, mounted }
       })
-      expect(collapseTurns.value).toBeLessThan(EXPECTED_TRAJECTORY_ROWS)
+      expect(collapseTurns.value.logical).toBeGreaterThan(0)
+      expect(collapseTurns.value.logical).toBeLessThanOrEqual(EXPECTED_TRAJECTORY_ROWS)
+      expect(collapseTurns.value.mounted).toBeLessThanOrEqual(MAX_MOUNTED_TRAJECTORY_ROWS)
       const trajectorySearch = await measure(cdp, async () => {
         await page.getByRole('searchbox', { name: 'Search trajectory', exact: true }).fill('turn 499')
-        return stableCount(trajectoryRows, count => count > 0 && count < 20)
+        const logical = await stableTrajectoryLogicalRows(page, count => count > 0 && count < 20)
+        const mounted = await stableCount(trajectoryRows, count => count > 0 && count <= 20)
+        return { logical, mounted }
       })
-      expect(trajectorySearch.value).toBeLessThan(20)
+      expect(trajectorySearch.value.logical).toBeLessThan(20)
+      expect(trajectorySearch.value.mounted).toBeLessThanOrEqual(trajectorySearch.value.logical)
+      expect(trajectorySearch.value.mounted).toBeLessThanOrEqual(MAX_MOUNTED_TRAJECTORY_ROWS)
 
       await page.getByRole('tab', { name: 'Chat', exact: true }).click()
       const historyPages: { turns: number; measurement: Measurement }[] = []
@@ -1285,9 +1373,44 @@ describe('manual web performance: complex workspace and history', () => {
 
       const warmTrajectory = await measure(cdp, async () => {
         await page.getByRole('tab', { name: 'Trajectory', exact: true }).click()
-        return stableCount(trajectoryRows, count => count === EXPECTED_TRAJECTORY_ROWS)
+        const logical = await stableTrajectoryLogicalRows(
+          page,
+          count => count > 0 && count < EXPECTED_TRAJECTORY_ROWS,
+        )
+        const mounted = await stableCount(
+          trajectoryRows,
+          count => count > 0 && count <= MAX_MOUNTED_TRAJECTORY_ROWS,
+        )
+        return { logical, mounted }
       })
-      expect(warmTrajectory.value).toBe(EXPECTED_TRAJECTORY_ROWS)
+      expect(warmTrajectory.value.logical).toBeGreaterThan(0)
+      expect(warmTrajectory.value.mounted).toBeLessThanOrEqual(MAX_MOUNTED_TRAJECTORY_ROWS)
+      const trajectoryHistoryPages: {
+        rows: number
+        measurement: Measurement
+      }[] = []
+      let loadedTrajectoryRows = warmTrajectory.value.logical
+      while (loadedTrajectoryRows < EXPECTED_TRAJECTORY_ROWS) {
+        const previousRows = loadedTrajectoryRows
+        const loadEarlier = page.locator('[data-trajectory-scroll] [data-history-load] button')
+        if (await loadEarlier.count() === 0) break
+        const older = await measure(cdp, async () => {
+          await loadEarlier.click()
+          await expect.poll(() => trajectoryLogicalRows(page), { timeout: 30_000 })
+            .toBeGreaterThan(previousRows)
+          return stableTrajectoryLogicalRows(page, count => count > previousRows)
+        })
+        loadedTrajectoryRows = older.value
+        trajectoryHistoryPages.push({ rows: loadedTrajectoryRows, measurement: older.measurement })
+        if (trajectoryHistoryPages.length > 60) {
+          throw new Error('trajectory history did not finish within 60 pages')
+        }
+      }
+      expect(loadedTrajectoryRows).toBe(EXPECTED_TRAJECTORY_ROWS)
+      await stableCount(
+        trajectoryRows,
+        count => count > 0 && count <= MAX_MOUNTED_TRAJECTORY_ROWS,
+      )
       const warmConversation = await measure(cdp, async () => {
         await page.getByRole('tab', { name: 'Chat', exact: true }).click()
         return conversationTurns(page)
@@ -1313,11 +1436,20 @@ describe('manual web performance: complex workspace and history', () => {
         sidebarExpand: sidebar.measurement,
         contentSearch: contentSearch.measurement,
         openLongHistory: { initialTurns: opened.value, ...opened.measurement },
-        coldTrajectory: { rows: coldTrajectory.value, ...coldTrajectory.measurement },
-        collapseTurns: { rows: collapseTurns.value, ...collapseTurns.measurement },
-        trajectorySearch: { rows: trajectorySearch.value, ...trajectorySearch.measurement },
+        coldTrajectory: { rows: coldTrajectory.value.logical, mountedRows: coldTrajectory.value.mounted, ...coldTrajectory.measurement },
+        collapseTurns: { rows: collapseTurns.value.logical, mountedRows: collapseTurns.value.mounted, ...collapseTurns.measurement },
+        trajectorySearch: {
+          rows: trajectorySearch.value.logical,
+          mountedRows: trajectorySearch.value.mounted,
+          ...trajectorySearch.measurement,
+        },
         historyPages,
-        warmTrajectory: { rows: warmTrajectory.value, ...warmTrajectory.measurement },
+        warmTrajectory: {
+          initialRows: warmTrajectory.value.logical,
+          mountedRows: warmTrajectory.value.mounted,
+          ...warmTrajectory.measurement,
+        },
+        trajectoryHistoryPages,
         warmConversation: { turns: warmConversation.value, ...warmConversation.measurement },
       }, null, 2)}`)
       expect(world.tripwire.warnings).toEqual([])
@@ -1333,8 +1465,9 @@ describe('manual web performance: complex workspace and history', () => {
       replay: performanceReplayOverride(COMPARISON_TURNS, comparisonTurn),
       seedLongHistory: true,
     })
+    let testFailure: unknown
     try {
-      await openPerformancePage(world, 1)
+      await openPerformancePage(world)
       const cdp = await world.page.context().newCDPSession(world.page)
       await cdp.send('Performance.enable')
       const opened = await measure(cdp, () => openLongHistory(world.page))
@@ -1355,8 +1488,19 @@ describe('manual web performance: complex workspace and history', () => {
       }, null, 2)}`)
       expect(world.tripwire.warnings).toEqual([])
       expect(world.tripwire.pageErrors).toEqual([])
+    } catch (error) {
+      testFailure = error
+      throw error
     } finally {
-      await closePerformanceWorld(world)
+      try {
+        await closePerformanceWorld(world)
+      } catch (cleanupError) {
+        if (testFailure === undefined) throw cleanupError
+        throw new AggregateError(
+          [testFailure, cleanupError],
+          'default-history performance test and teardown failed',
+        )
+      }
     }
   })
 
@@ -1366,8 +1510,9 @@ describe('manual web performance: complex workspace and history', () => {
       replay: performanceReplayOverride(COMPARISON_TURNS, comparisonTurn),
       seedLongHistory: true,
     })
+    let testFailure: unknown
     try {
-      await openPerformancePage(world, 1)
+      await openPerformancePage(world)
       const cdp = await world.page.context().newCDPSession(world.page)
       await cdp.send('Performance.enable')
       expect(await openLongHistory(world.page)).toBe(DEFAULT_HISTORY_TURNS)
@@ -1401,8 +1546,19 @@ describe('manual web performance: complex workspace and history', () => {
       }, null, 2)}`)
       expect(world.tripwire.warnings).toEqual([])
       expect(world.tripwire.pageErrors).toEqual([])
+    } catch (error) {
+      testFailure = error
+      throw error
     } finally {
-      await closePerformanceWorld(world)
+      try {
+        await closePerformanceWorld(world)
+      } catch (cleanupError) {
+        if (testFailure === undefined) throw cleanupError
+        throw new AggregateError(
+          [testFailure, cleanupError],
+          'expanded-history performance test and teardown failed',
+        )
+      }
     }
   })
 

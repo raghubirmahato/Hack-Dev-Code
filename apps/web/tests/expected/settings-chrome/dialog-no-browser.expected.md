@@ -2,10 +2,13 @@
   - text: Settings
   - navigation:
     - button "General"
+    - button "Tools"
     - button "Models"
+    - button "Customize"
     - button "Plugins"
     - button "Agent presets"
     - button "Remote connection"
+    - button "Learning"
   - button "Open configuration file"
   - button "Close"
   - heading "General" [level=2]
@@ -22,10 +25,16 @@
     - button "Decrease font size"
     - text: px
     - button "More font settings"
+    - text: "Custom instructions Who the agent is and how it works. When set, this text opens the agent's instructions and replaces its built-in coding-agent identity: describe a role or persona to take on, coding style, languages, frameworks, things to avoid. Leave it empty to use the built-in coding agent. Changes apply from the next request."
+    - textbox "Custom instructions":
+      - /placeholder: "For example: You are a senior TypeScript engineer. Use tabs, never add new dependencies without asking, and explain trade-offs briefly."
+    - text: The agent receives this text exactly as you write it; its tool and safety guidance stay in place. Subagents and missions keep their own roles and follow it as standing instructions. For rules that apply to one project only, use that project's AGENTS.md. 0 / 400000
+    - button "Discard" [disabled]
+    - button "Save" [disabled]
   - region "Chat experience":
     - heading "Chat experience" [level=3]
     - text: Default session permission Choose the default permission mode for new sessions
-    - button "Workspace Write"
+    - button "Full access"
     - text: Work details Choose how much detail to show for tool calls
     - button "Detailed"
     - text: When to Collapse Work Details Choose when to automatically collapse work details
@@ -45,7 +54,7 @@
     - button "Edit shortcuts"
   - region "Data management":
     - heading "Data management" [level=3]
-    - text: Upload session log when using the official model API Help improve DeepSeek models and products.
+    - text: Upload session log when using the official model API Sends the session log to the official DeepSeek API with model requests when enabled.
     - switch "Upload session log when using the official model API"
   - region "Version and updates":
     - heading "Version and updates" [level=3]

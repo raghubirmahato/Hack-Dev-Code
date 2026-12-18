@@ -1,7 +1,7 @@
 /** Composes viewport operations, reading policy, and history navigation for Chat. */
 import { useCallback, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react'
 import type { TranscriptViewMode } from '../../chat-settings.ts'
-import type { ChatSnapshot } from '../contract/snapshot.ts'
+import type { TurnNavigationAnchor } from '../contract/snapshot.ts'
 import type { ChatViewSlotProps } from '../contract/slots.ts'
 import { useChatNavigation, type ChatNavigation, type ChatNavigationInput } from './use-chat-navigation.ts'
 import { useChatReading, type ChatReadingState } from './use-chat-reading.ts'
@@ -23,7 +23,10 @@ export interface ChatScrollInput extends ChatNavigationInput {
   readonly deferCompletedTurns: boolean
   /** A changed work-details preference resets fold reservations after the layout settles. */
   readonly transcriptView: TranscriptViewMode
-  readonly loadedTurns: ReturnType<ChatSnapshot['navigation']['items']>
+  /** Identity of the mounted bounded window; a change re-measures without changing logical order. */
+  readonly windowKey: string
+  /** Turn identities and anchors only; preview text must not re-run scroll reconciliation. */
+  readonly loadedTurns: readonly TurnNavigationAnchor[]
 }
 
 interface ChatScrollState extends ChatReadingState {
@@ -37,6 +40,8 @@ interface ChatScrollState extends ChatReadingState {
   readonly historyPending: boolean
   readonly historyEdgeRef: (element: HTMLDivElement | null) => void
   readonly returnToBottom: () => void
+  /** Release follow and navigation ownership before an explicit window shift. */
+  readonly shiftWindow: () => void
   readonly motion: FlowMotionRows
 }
 
@@ -51,7 +56,7 @@ export function useChatScroll(input: ChatScrollInput): ChatScrollState {
   const {
     isOpen, order, firstSeq, lastKey, lastIsUser, steeringId, submissionId, submissionSteers, running,
     deferCompletedTurns, loadedTurns, chatScroll, hasMore, loadingOlder, historyLoadStatus,
-    loadOlder, consumeOlder, loadThrough, transcriptView,
+    loadOlder, consumeOlder, loadThrough, transcriptView, windowKey,
   } = input
   const { viewport, listRef, columnRef } = useChatViewport()
   const [historyInputHeld, setHistoryInputHeld] = useState(false)
@@ -153,14 +158,14 @@ export function useChatScroll(input: ChatScrollInput): ChatScrollState {
     const previous = content.current.input
     content.current.input = {
       order, lastKey, lastIsUser, steeringId, submissionId, submissionSteers, running, loadedTurns,
-      chatScroll, deferCompletedTurns, transcriptView, ...navigationInput,
+      chatScroll, deferCompletedTurns, transcriptView, windowKey, ...navigationInput,
     }
     if (!deferCompletedTurns) {
       cancelPendingFollow()
       reading.interruptFollow()
     }
     viewport.updateTurns(loadedTurns)
-    const layoutChanged = previous.order !== order || previous.isOpen !== isOpen
+    const layoutChanged = previous.order !== order || previous.isOpen !== isOpen || previous.windowKey !== windowKey
     const historyConsumed = previous.historyLoadStatus === 'pendingConsumption' && historyLoadStatus === 'idle'
     if (!isOpen || historyLoadStatus === 'error') viewport.cancelHistoryPrepend()
     else if (layoutChanged || historyConsumed) {
@@ -174,7 +179,7 @@ export function useChatScroll(input: ChatScrollInput): ChatScrollState {
     if (content.current.opened) navigation.requestHistoryCheck()
   }, [
     viewport, reading, processContent, navigationInput, isOpen, order, lastKey, lastIsUser,
-    steeringId, submissionId, submissionSteers, running, loadedTurns, chatScroll, deferCompletedTurns, transcriptView,
+    steeringId, submissionId, submissionSteers, running, loadedTurns, chatScroll, deferCompletedTurns, transcriptView, windowKey,
     cancelPendingFollow,
   ])
 
@@ -196,6 +201,13 @@ export function useChatScroll(input: ChatScrollInput): ChatScrollState {
     reading.followTail()
   }, [navigation, reading, cancelPendingFollow])
 
+  const shiftWindow = useCallback(() => {
+    cancelPendingFollow()
+    navigation.cancel()
+    reading.interruptFollow()
+    reading.pauseFollowing()
+  }, [cancelPendingFollow, navigation, reading])
+
   return {
     listRef, columnRef, ...state, busyTurn, motion: viewport.motion,
     navigateToTurn: navigation.navigateToTurn,
@@ -205,5 +217,6 @@ export function useChatScroll(input: ChatScrollInput): ChatScrollState {
     historyInputHeld,
     historyEdgeRef: viewport.setHistoryEdge,
     returnToBottom,
+    shiftWindow,
   }
 }

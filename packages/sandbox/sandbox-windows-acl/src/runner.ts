@@ -1,22 +1,29 @@
 /**
  * The windows-acl confinement runner: the argv-prefix wrapper the sandbox
  * seam spawns in place of the caller's command. It creates the
- * WRITE_RESTRICTED token with the workspace write-SID allowlist, spawns the
- * wrapped argv under it with the CALLER'S stdio inherited (bytes flow
- * straight through), mirrors the child's exit code, and revokes its temp
- * grant on exit (workspace ACEs stay standing as the reuse cache).
+ * WRITE_RESTRICTED token with the workspace and additional-root write-SID
+ * allowlist, spawns the wrapped argv under it with the CALLER'S stdio
+ * inherited (bytes flow straight through), mirrors the child's exit code,
+ * and revokes its temp grant on exit (workspace and additional-root ACEs stay
+ * standing as the reuse cache).
  *
  * Stable argv contract (the seam builds it; a native-exe replacement would
  * keep the same contract):
  *   [node, runner.js, '--workspace', <dir>, '--temp', <dir>,
  *    '--mode', <read-only|workspace-write>,
  *    ['--write-sid', <S-1-4-…>,
- *     '--temp-write-sid', <S-1-4-…>], '--', <argv...>]
+ *     '--temp-write-sid', <S-1-4-…>,
+ *     ['--additional-root', <dir>,
+ *      '--additional-write-sid', <S-1-4-…>]*],
+ *    ['--additional-root', <dir>]*, '--', <argv...>]
  *
  * Modes:
  *  - workspace-write: the workspace and temp directories carry distinct
- *    capability-SID Write grants; other ACL-addressable writes are denied
- *    except for the documented Everyone and hard-link boundaries.
+ *    capability-SID Write grants, and each explicit additional root carries
+ *    its own per-path SID and standing Write grant; other ACL-addressable
+ *    writes are denied except for the documented Everyone and hard-link
+ *    boundaries. The restricted token carries an additional root's SID only
+ *    when that root is in the invocation's allowlist.
  *  - read-only: no capability-SID grants; the restricting list carries no
  *    capability SID, so a standing grant ACE from an earlier
  *    workspace-write period stays inert. BOTH modes drop Authenticated Users
@@ -25,12 +32,26 @@
  *    (logon SID, EVERYONE) and differ only by the capabilities.
  *
  * `--write-sid` + `--temp-write-sid`: the seam's grant contract — the
- * CALLER has already materialized distinct workspace and private-temp ACEs
- * and owns their revocation, so the runner neither grants nor revokes
- * (`manageDacls: false`). Both values are checked against their owning paths.
+ * CALLER has already materialized distinct workspace, additional-root, and
+ * private-temp ACEs and owns their revocation, so the runner neither grants
+ * nor revokes (`manageDacls: false`). Both values are checked against their
+ * owning paths. Under this contract the additional-root flags are complete
+ * repeated pairs `--additional-root <dir> --additional-write-sid <sid>`: each
+ * root must be an existing canonical physical directory distinct from the
+ * workspace and the other roots, and its SID must match the per-path
+ * `workspaceWriteSid(root)` the seam derived. Incomplete pairs, standalone
+ * additional roots, and any additional flag under read-only are rejected
+ * before initialization.
  * Without the pair (standalone/agentless use), workspace-write treats
  * `--temp` as a ROOT, creates a random private child directory, derives its
- * own temp SID, and removes that directory after the child exits. In both
+ * own temp SID, and removes that directory after the child exits. It accepts
+ * repeated `--additional-root <dir>` flags without SID flags: each root is
+ * validated as an existing canonical physical directory, derives its own
+ * per-path `workspaceWriteSid`, and receives a self-managed standing ACE
+ * (`manageDacls: true`). A `--additional-write-sid` without the seam pair is
+ * rejected. A temp root inside the workspace or any additional root is
+ * rejected in both flows (`--write-sid`/`--temp-write-sid` under read-only
+ * grants nothing). In both
  * flows the runner rewrites TMP/TEMP in its OWN environment to the private
  * directory before spawning; the child inherits that block (`lpEnvironment`
  * NULL; an explicit block through koffi trips ERROR_INVALID_PARAMETER in
@@ -45,11 +66,12 @@
  */
 
 import { SUBPROCESS_CONTROL_ENV, SUBPROCESS_CONTROL_FD } from '@hackdevcode/dsh-subprocess/control'
-import { closeSync, existsSync, mkdtempSync, rmSync, statSync } from 'node:fs'
+import { closeSync, existsSync, mkdtempSync, realpathSync, rmSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 
 import { win32 } from './ffi.ts'
-import { AclSandbox, assertTempRootOutsideWorkspace } from './index.ts'
+import { AclSandbox, assertTempRootOutsideAdditionalRoots, assertTempRootOutsideWorkspace } from './index.ts'
+import type { AclAdditionalWriteGrant } from './index.ts'
 import { tempWriteSid, workspaceWriteSid } from './workspace-sid.ts'
 
 const RUNNER_SIGNATURE = 'windows-acl-run'
@@ -69,6 +91,7 @@ interface ParsedArgs {
   mode: 'read-only' | 'workspace-write'
   writeSid: string | undefined
   tempWriteSid: string | undefined
+  additionalFlags: Array<{ flag: '--additional-root' | '--additional-write-sid'; value: string }>
   command: string
   args: string[]
 }
@@ -79,6 +102,7 @@ function parseArgs(raw: string[]): ParsedArgs {
   let mode: string | undefined
   let writeSid: string | undefined
   let parsedTempWriteSid: string | undefined
+  const additionalFlags: Array<{ flag: '--additional-root' | '--additional-write-sid'; value: string }> = []
   let index = 0
   for (; index < raw.length; index++) {
     const token = raw[index]
@@ -95,6 +119,8 @@ function parseArgs(raw: string[]): ParsedArgs {
       case '--mode': mode = value; break
       case '--write-sid': writeSid = value; break
       case '--temp-write-sid': parsedTempWriteSid = value; break
+      case '--additional-root': additionalFlags.push({ flag: token, value }); break
+      case '--additional-write-sid': additionalFlags.push({ flag: token, value }); break
       default: fail(`unknown argument: ${token}`)
     }
   }
@@ -104,13 +130,89 @@ function parseArgs(raw: string[]): ParsedArgs {
   const argv = raw.slice(index)
   const command = argv[0]
   if (command === undefined) fail('missing command after --')
-  return { workspace, temp, mode, writeSid, tempWriteSid: parsedTempWriteSid, command, args: argv.slice(1) }
+  return {
+    workspace, temp, mode, writeSid, tempWriteSid: parsedTempWriteSid, additionalFlags, command, args: argv.slice(1),
+  }
 }
 
 function requireDirectory(label: string, path: string): void {
   if (!existsSync(path) || !statSync(path).isDirectory()) {
     fail(`${label} is not an existing directory: ${path}`)
   }
+}
+
+/**
+ * Resolve the additional-root flags into validated per-directory grants.
+ * Seam-managed calls require complete repeated root/SID pairs whose SID
+ * matches the canonical physical directory; agentless workspace-write calls
+ * accept root flags only and derive each per-path SID itself. Every root must
+ * be an existing canonical physical directory distinct from the workspace and
+ * every other additional root.
+ * @param flags - the additional flags in argv order.
+ * @param seamManaged - whether `--write-sid`/`--temp-write-sid` are present.
+ * @param workspace - the invocation's workspace path (already validated).
+ * @returns validated additional grants with their derived or verified SIDs.
+ */
+function resolveAdditionalGrants(
+  flags: readonly { flag: '--additional-root' | '--additional-write-sid'; value: string }[],
+  seamManaged: boolean,
+  workspace: string,
+): AclAdditionalWriteGrant[] {
+  if (flags.length === 0) return []
+  if (!seamManaged && flags.some(flag => flag.flag === '--additional-write-sid')) {
+    fail('--additional-write-sid requires --write-sid and --temp-write-sid')
+  }
+  const pairs: Array<{ root: string; writeSid: string | undefined }> = []
+  if (seamManaged) {
+    for (let index = 0; index < flags.length; index += 2) {
+      const rootFlag = flags[index]
+      const sidFlag = flags[index + 1]
+      if (rootFlag?.flag !== '--additional-root') {
+        fail('missing --additional-root before --additional-write-sid')
+      }
+      if (sidFlag === undefined || sidFlag.flag !== '--additional-write-sid') {
+        fail('missing --additional-write-sid after --additional-root')
+      }
+      pairs.push({ root: rootFlag.value, writeSid: sidFlag.value })
+    }
+  } else {
+    for (const flag of flags) {
+      pairs.push({ root: flag.value, writeSid: undefined })
+    }
+  }
+  let physicalWorkspace: string
+  try {
+    physicalWorkspace = realpathSync.native(workspace)
+  } catch (error) {
+    fail(`--workspace cannot be resolved: ${workspace}: ${error instanceof Error ? error.message : String(error)}`)
+  }
+  const seen = new Set<string>()
+  const grants: AclAdditionalWriteGrant[] = []
+  for (const pair of pairs) {
+    requireDirectory('--additional-root', pair.root)
+    let physicalRoot: string
+    try {
+      physicalRoot = realpathSync.native(pair.root)
+    } catch (error) {
+      fail(`--additional-root cannot be resolved: ${pair.root}: ${error instanceof Error ? error.message : String(error)}`)
+    }
+    if (physicalRoot !== pair.root) {
+      fail(`--additional-root must be the physical directory path: ${pair.root} resolves to ${physicalRoot}`)
+    }
+    if (physicalRoot === physicalWorkspace) {
+      fail(`--additional-root must differ from --workspace: ${physicalRoot}`)
+    }
+    if (seen.has(physicalRoot)) {
+      fail(`duplicate --additional-root: ${physicalRoot}`)
+    }
+    seen.add(physicalRoot)
+    const derivedSid = workspaceWriteSid(physicalRoot)
+    if (pair.writeSid !== undefined && pair.writeSid !== derivedSid) {
+      fail(`--additional-write-sid does not match --additional-root: ${physicalRoot}`)
+    }
+    grants.push({ path: physicalRoot, writeSid: pair.writeSid ?? derivedSid })
+  }
+  return grants
 }
 
 async function main(): Promise<number> {
@@ -121,14 +223,17 @@ async function main(): Promise<number> {
   requireDirectory('--temp', parsed.temp)
 
   const seamManaged = parsed.writeSid !== undefined || parsed.tempWriteSid !== undefined
-  if (parsed.mode === 'read-only' && seamManaged) {
-    fail('read-only does not accept --write-sid or --temp-write-sid')
+  if (parsed.mode === 'read-only') {
+    if (seamManaged) fail('read-only does not accept --write-sid or --temp-write-sid')
+    if (parsed.additionalFlags.length > 0) fail('read-only does not accept --additional-root or --additional-write-sid')
   }
   if (parsed.mode === 'workspace-write' && (parsed.writeSid === undefined) !== (parsed.tempWriteSid === undefined)) {
     fail('workspace-write requires --write-sid and --temp-write-sid together')
   }
+  const additionalGrants = resolveAdditionalGrants(parsed.additionalFlags, seamManaged, parsed.workspace)
   if (parsed.mode === 'workspace-write') {
     assertTempRootOutsideWorkspace(parsed.workspace, parsed.temp)
+    assertTempRootOutsideAdditionalRoots(additionalGrants.map(grant => grant.path), parsed.temp)
   }
 
   const api = await win32()
@@ -165,6 +270,7 @@ async function main(): Promise<number> {
       mode: parsed.mode,
       ...writeSid === undefined ? {} : { writeSid },
       ...privateTempSid === undefined ? {} : { tempWriteSid: privateTempSid },
+      ...additionalGrants.length === 0 ? {} : { additionalWriteGrants: additionalGrants },
       manageDacls: !seamManaged,
     })
     await sandbox.init()

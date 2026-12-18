@@ -140,9 +140,9 @@ it('persists settings and reports disconnection in the detail card', async () =>
   expect(within(screen.getByLabelText(zh.language)).getAllByRole<HTMLOptionElement>('option').map(item => item.value))
     .toEqual(['auto', 'zh', 'en', 'ja', 'fr', 'it'])
   expect(within(screen.getByLabelText(zh.language)).getByRole('option', { name: zh.fr })).toBeTruthy()
-  expect(within(screen.getByLabelText(zh.language)).getByRole('option', { name: 'it' })).toBeTruthy()
+  expect(within(screen.getByLabelText(zh.language)).getByRole('option', { name: zh.it })).toBeTruthy()
   act(() => { store.set({ ...current, catalog: { ...current.catalog!, selection: { mode: 'explicit', providerId: id, language: 'it' } } }) })
-  expect(screen.getByText('Local recognition does not support it; the language will be detected automatically.')).toBeTruthy()
+  expect(screen.getByText('Local recognition does not support Italian; the language will be detected automatically.')).toBeTruthy()
   act(() => { store.set({ ...current, catalog: { ...current.catalog!, selection: { mode: 'explicit', providerId: 'cloud' as SpeechProviderId, language: 'en' } } }) })
   configure.mockRejectedValueOnce(new Error('settings are read-only'))
   fireEvent.change(screen.getByLabelText(zh.language), { target: { value: 'zh' } })
@@ -154,6 +154,23 @@ it('persists settings and reports disconnection in the detail card', async () =>
   view.rerender(<VoicePreparation {...props} />)
   expect(screen.getByText(zh.loading)).toBeTruthy()
   expect(screen.getByRole('alert').textContent).toContain('disconnected')
+})
+it('labels offered recognition languages beyond the primary list with readable names', () => {
+  const languages = ['auto', 'en', 'hi', 'ne', 'ar', 'sw', 'my', 'as', 'haw', 'yue', 'tl', 'sd', 'ba', 'su']
+  const store = createSnapshotStore<SpeechReadiness>({ connected: true, error: null, catalog: {
+    selection: { mode: 'explicit', providerId: 'cloud' as SpeechProviderId, language: 'auto' }, maxAudioBytes: 100, maxDurationSeconds: 120,
+    providers: [{ id: 'cloud' as SpeechProviderId, name: 'Cloud', location: 'cloud', languages, preparation: { phase: 'ready' } }],
+  } })
+  const props = { useSpeechReadiness: bindSnapshotSelector(store), configure: vi.fn<VoiceInputProps['configure']>(async () => {}), t,
+    useMicrophoneDevice: bindSnapshotSelector(createSnapshotStore({ id: '', label: '' })),
+    selectMicrophone: vi.fn(), createRecording: () => new Recording(() => {}),
+    prepare: vi.fn(async () => {}), cancelPreparation: vi.fn(async () => {}),
+    useAccountSignIn: bindSnapshotSelector(createSnapshotStore(false)), signIn: vi.fn() }
+  render(<VoicePreparation {...props} />)
+  const select = screen.getByLabelText(zh.language)
+  expect(within(select).getAllByRole<HTMLOptionElement>('option').map(option => option.textContent)).toEqual([
+    zh.auto, zh.en, zh.ne, zh.hi, zh.yue, zh.ar, zh.sw, zh.sd, zh.my, zh.tl, zh['as'], zh.haw, zh.ba, zh.su,
+  ])
 })
 it.each(['cancelled', 'standby', 'cancelling'] as const)('displays Host state %s', (phase) => {
   fixture(phase === 'cancelling' ? { phase, startedAt: Date.now() } : { phase })

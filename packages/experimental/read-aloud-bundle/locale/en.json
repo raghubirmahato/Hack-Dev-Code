@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "Read aloud",
-    "description": "Read assistant replies aloud offline with local Kokoro-82M speech synthesis; no cloud account or API key required.",
+    "description": "Read assistant replies aloud offline with local Kokoro English and Piper Hindi/Nepali voices; no cloud account or API key required.",
     "detail": "docs/DETAIL.md"
   }
 }

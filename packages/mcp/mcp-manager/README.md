@@ -71,7 +71,7 @@ A profile’s `cordis.patch.yml` replaces the entry’s complete `servers` map. 
 | `startupTimeoutMs` | `30,000` | Budget for template resolution, negotiation, connection, and initial tool discovery |
 | `toolCallTimeoutMs` / `closeTimeoutMs` / `reconnect` / `toolLoading` | mcp-client defaults | Per-server overrides; `toolLoading: on-demand` lets agents [load the server's tools when they need them](../mcp-client/README.md#on-demand-tool-loading) |
 
-The generated [configuration catalog](../../../docs/config-catalog.md#deepseek-aidsh-mcp-manager) is the exhaustive source for every accepted field.
+The generated [configuration catalog](../../../docs/config-catalog.md#hackdevcodedsh-mcp-manager) is the exhaustive source for every accepted field.
 
 <a id="declaring-a-server-as-its-own-row"></a>
 ### Declaring a server as its own row
@@ -216,8 +216,8 @@ Read these pages when the package-level contract is not enough.
 - [Settings package README](../../settings/settings/README.md) — the Config forms, inheritance, revision checks, and profile writes the manager uses.
 - [App-boot README](../../boot/app-boot/README.md#profiles) — the composition layers and patch files that add, edit, and switch off server rows.
 - [Credentials group README](../../credentials/README.md) — the credential references `${credential:…}` templates resolve.
-- [Generated configuration catalog](../../../docs/config-catalog.md#deepseek-aidsh-mcp-manager) — every accepted config field.
-- [MCP manager Agent Note](../../../.agents/notes/implemented/feature/2026-08-31-mcp-manager-plugin.md) — the design decisions, peer-product survey, and rejected alternatives.
+- [Generated configuration catalog](../../../docs/config-catalog.md#hackdevcodedsh-mcp-manager) — every accepted config field.
+- MCP manager Agent Note — the design decisions, peer-product survey, and rejected alternatives.
 - [Server rows Agent Note](../../../.agents/notes/implemented/architecture/2026-11-24-mcp-manager-server-rows.md) — why a server can be its own row beside `servers`, and the alternatives.
 
 -----

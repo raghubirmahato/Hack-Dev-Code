@@ -74,7 +74,7 @@ const UNAVAILABLE = {
  * directory, which another worktree would have to write; the worktree service's linked-worktree grant covers that
  * directory except on Windows. The option that shows the blocker is hidden by then.
  */
-const IN_WORKTREE = { ...UNAVAILABLE, blocker: process.platform === 'win32' ? 'outside-writable-root' as const : null }
+const IN_WORKTREE = { ...UNAVAILABLE, blocker: null }
 
 /** Matches a generated branch name with the default prefix. */
 const GENERATED_BRANCH: unknown = expect.stringMatching(/^dsh-[0-9a-f]{8}$/)
@@ -1050,9 +1050,10 @@ describe('forgePanel worktree blockers', () => {
 
     const state = await reader(opened).until(ready)
 
-    // The grant is registered at Agent creation, before the panel's first inspection; Windows gets none.
+    // The grant is registered at Agent creation, before the panel's first inspection, on every platform: the Windows
+    // sandbox now confines writes to additional roots too.
     expect(state.checkout).toMatchObject({ state: 'ready', checkout: { root: linked, branch: 'feat', linked: true } })
-    expect(state.worktree.blocker).toBe(process.platform === 'win32' ? 'outside-writable-root' : null)
+    expect(state.worktree.blocker).toBe(null)
   })
 
   it('shows no blocker after an inspection fails', async () => {
@@ -1643,7 +1644,7 @@ describe('forgePanel removed worktrees', () => {
     // and keeps the Session's grants. Creation ran an earlier `show-ref`, before the grant.
     const probe = opened.sandbox.calls.findLast(call => call.argv.includes('show-ref'))
     // The worktree service's linked-worktree grant registered the repository's Git directory when the Session entered the worktree.
-    const grants = process.platform === 'win32' ? [granted] : [join(repo, '.git'), granted]
+    const grants = [join(repo, '.git'), granted]
     expect(probe?.policy).toMatchObject({ mode: 'workspace-write', workspaceRoot: repo, additionalWritableRoots: grants })
     const pruning = hold(opened.sandbox, 'list')
     const resetting = hold(opened.sandbox, 'reset')

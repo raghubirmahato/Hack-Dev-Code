@@ -841,6 +841,7 @@ describe('Task manager catalog', () => {
 
   const RECOMMENDATION_IDS = ['dailyBrief', 'weeklyReview', 'issueScan', 'pluginCompat', 'topicTracking',
     'branchCleanup', 'weather', 'workout'] as const
+  const DAILY_IDS = ['dailyBrief', 'pluginCompat', 'topicTracking', 'weather'] as const
 
   function recommendations(dictionary: Dictionary = en): HTMLElement | null {
     return screen.queryByRole('region', { name: dictionary['recommend.heading'] })
@@ -901,6 +902,75 @@ describe('Task manager catalog', () => {
     ] }, en, {}, { startAtAll: false })
     expect(within(recommendations()!).getAllByRole('button').map(button => button.getAttribute('aria-label')))
       .toEqual(RECOMMENDATION_IDS.map(id => en[`recommend.${id}.title`]))
+  })
+
+  it('filters the recommendations while no task matches the search', () => {
+    const h = mount({ records: [] }, en, {}, { startAtAll: false })
+    const search = screen.getByRole('searchbox', { name: en['search.label'] })
+    fireEvent.change(search, { target: { value: 'daily' } })
+    expect(screen.getByRole('status').textContent).toContain(en['list.noMatches'])
+    const buttons = within(recommendations()!).getAllByRole('button')
+    expect(buttons.map(button => button.getAttribute('aria-label')))
+      .toEqual(DAILY_IDS.map(id => en[`recommend.${id}.title`]))
+    // The matching tiles keep their descriptions, schedules, icons, and prefill action.
+    const first = buttons[0]!
+    expect(first.getAttribute('aria-describedby')!.split(' ').map(ref => document.getElementById(ref)?.textContent))
+      .toEqual([en['recommend.dailyBrief.description'], en['recommend.dailyBrief.schedule']])
+    expect(first.querySelectorAll('svg[aria-hidden="true"]')).toHaveLength(3)
+    fireEvent.click(first)
+    expect(h.props.onUseRecommendation).toHaveBeenLastCalledWith(en['recommend.dailyBrief.prompt'])
+    // Shared search semantics: fuzzy title, case folding, description substring, and multiple terms.
+    fireEvent.change(search, { target: { value: 'DAILY' } })
+    expect(within(recommendations()!).getAllByRole('button').map(button => button.getAttribute('aria-label')))
+      .toEqual(DAILY_IDS.map(id => en[`recommend.${id}.title`]))
+    fireEvent.change(search, { target: { value: 'dly' } })
+    expect(within(recommendations()!).getAllByRole('button').map(button => button.getAttribute('aria-label')))
+      .toEqual([en['recommend.dailyBrief.title']])
+    fireEvent.change(search, { target: { value: 'arxiv' } })
+    expect(within(recommendations()!).getAllByRole('button').map(button => button.getAttribute('aria-label')))
+      .toEqual([en['recommend.topicTracking.title']])
+    fireEvent.change(search, { target: { value: 'daily brief' } })
+    expect(within(recommendations()!).getAllByRole('button').map(button => button.getAttribute('aria-label')))
+      .toEqual([en['recommend.dailyBrief.title']])
+    // A query matching neither tasks nor recommendations leaves the empty state alone.
+    fireEvent.change(search, { target: { value: 'no such task' } })
+    expect(recommendations()).toBeNull()
+    expect(screen.getByRole('status').textContent).toContain(en['list.noMatches'])
+    // Clearing restores the complete catalog in display order.
+    fireEvent.change(search, { target: { value: '' } })
+    expect(within(recommendations()!).getAllByRole('button').map(button => button.getAttribute('aria-label')))
+      .toEqual(RECOMMENDATION_IDS.map(id => en[`recommend.${id}.title`]))
+    expect(screen.getByRole('status').textContent).toContain(en['list.emptyActive'])
+  })
+
+  it('lists matching recommendations below matching task rows and hides them for a blank or inactive filter', () => {
+    mount({ records: [daily] }, en, {}, { startAtAll: false })
+    expect(recommendations()).toBeNull()
+    const search = screen.getByRole('searchbox', { name: en['search.label'] })
+    fireEvent.change(search, { target: { value: 'daily' } })
+    expect(taskNames()).toEqual(['Daily weather'])
+    expect(within(recommendations()!).getAllByRole('button').map(button => button.getAttribute('aria-label')))
+      .toEqual(DAILY_IDS.map(id => en[`recommend.${id}.title`]))
+    // Matching task rows precede the template section.
+    const list = screen.getByRole('list', { name: en['list.label'] })
+    expect(list.compareDocumentPosition(recommendations()!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    // Paused and ended views filter only tasks, so their matching search shows no templates.
+    for (const status of ['paused', 'ended'] as const) {
+      fireEvent.click(screen.getByRole('button', { name: en[`status.${status}`] }))
+      expect(recommendations()).toBeNull()
+    }
+    fireEvent.click(screen.getByRole('button', { name: en['statusFilter.all'] }))
+    expect(recommendations()).not.toBeNull()
+  })
+
+  it('keeps recommendations out of a search across the loading and failed catalog states', () => {
+    const h = mount({ records: [], status: 'loading' }, en, {}, { startAtAll: false })
+    fireEvent.change(screen.getByRole('searchbox', { name: en['search.label'] }), { target: { value: 'daily' } })
+    expect(recommendations()).toBeNull()
+    h.update({ status: 'error' })
+    expect(recommendations()).toBeNull()
+    h.update({ status: 'ready' })
+    expect(recommendations()).not.toBeNull()
   })
 
   it('distinguishes an empty catalog, loading, and a failed read', () => {

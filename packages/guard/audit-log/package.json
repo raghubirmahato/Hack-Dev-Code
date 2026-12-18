@@ -30,6 +30,7 @@
   ],
   "license": "MIT",
   "dependencies": {
+    "@hackdevcode/dsh-error": "workspace:*",
     "@hackdevcode/dsh-home-paths": "workspace:*",
     "@hackdevcode/schemastery": "workspace:~"
   },

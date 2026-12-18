@@ -7,7 +7,7 @@ import { workspaceWritableRoots } from '@hackdevcode/dsh-sandbox'
 import { setSandboxMode } from '@hackdevcode/dsh-sandbox-policy'
 import { renderContextSnapshot } from '@hackdevcode/dsh-system-prompt'
 import * as sandboxPolicyGit from '../src/index.ts'
-import { agentIn, announced, cleanup, compose, extraRoots, git, repository, scratch, worktree } from './harness.ts'
+import { agentIn, announced, cleanup, compose, extraRoots, git, overwrite, repository, scratch, worktree } from './harness.ts'
 
 afterEach(cleanup)
 afterEach(() => { vi.restoreAllMocks() })
@@ -219,7 +219,7 @@ describe('a Git directory that changes under a Session', () => {
 
   it('is not granted through a pointer file above the byte cap, which is reported once', async () => {
     const { ctx, linked } = await mounted()
-    await writeFile(join(linked, '.git'), 'x'.repeat(8193))
+    await overwrite(join(linked, '.git'), 'x'.repeat(8193))
     const warn = vi.spyOn(ctx.logger, 'warn').mockImplementation(() => {})
 
     const { agent } = await announced(ctx, linked, 'oversized')
@@ -276,9 +276,9 @@ describe('pointer files the Session can already write', () => {
 
     // The pointer files below lie inside the Session's root and its grant. <base>/srv also gets a Git directory's
     // entries, so only the origin of the pointer files can refuse it.
-    await writeFile(join(linked, '.git'), `gitdir: ${bare}\n`)
-    await writeFile(join(bare, 'commondir'), '../..\n')
-    await writeFile(join(bare, 'gitdir'), `${join(linked, '.git')}\n`)
+    await overwrite(join(linked, '.git'), `gitdir: ${bare}\n`)
+    await overwrite(join(bare, 'commondir'), '../..\n')
+    await overwrite(join(bare, 'gitdir'), `${join(linked, '.git')}\n`)
     await writeFile(join(base, 'srv', 'HEAD'), await readFile(join(bare, 'HEAD')))
     await mkdir(join(base, 'srv', 'objects'))
     await mkdir(join(base, 'srv', 'refs'))
@@ -397,19 +397,4 @@ describe('plugin lifetime', () => {
     expect(extraRoots(ctx, agent)).toBeUndefined()
   })
 
-  it('registers nothing on Windows, whose process confinement ignores additional writable directories', async () => {
-    const { base, repo } = await scratch()
-    const linked = await worktree(repo, base, 'linked')
-    const ctx = await compose(base)
-    const platform = vi.spyOn(process, 'platform', 'get').mockReturnValue('win32')
-    try {
-      await ctx.plugin(sandboxPolicyGit)
-    } finally {
-      platform.mockRestore()
-    }
-    const { agent } = await announced(ctx, linked, 'windows')
-    await ctx.workingDirectory.ensure(agent)
-
-    expect(extraRoots(ctx, agent)).toBeUndefined()
-  })
 })

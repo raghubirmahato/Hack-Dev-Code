@@ -11,6 +11,16 @@
   padding: 0 24px;
 }
 
+/* Full-width column inside the centered root; the subtitle's own margin sets
+   the title spacing. */
+.stack {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  width: 100%;
+  min-width: 0;
+}
+
 /* figma 34:10411: fish + title, gap 10, centered; 26/32 wt500. The preview
    badge is a product addition outside that source: a mono superscript pill
    riding the title's top-right. */

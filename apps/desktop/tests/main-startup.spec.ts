@@ -343,6 +343,7 @@ vi.mock('electron', () => ({
   nativeTheme: harness.nativeTheme,
   ipcMain: {
     on: harness.ipcOn,
+    removeListener: vi.fn(),
     handle: (channel: string, handler: InvokeHandler) => {
       if (harness.handlers.has(channel)) throw new Error(`duplicate IPC handler ${channel}`)
       harness.handlers.set(channel, handler)

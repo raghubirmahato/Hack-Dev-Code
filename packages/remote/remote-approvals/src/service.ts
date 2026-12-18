@@ -59,6 +59,14 @@ const DEFAULT_VAPID_SUBJECT = 'mailto:remote-approvals@localhost'
 const RATE_LIMIT_WINDOW_MS = 60_000
 const MAX_HTTP_BODY_BYTES = 65_536
 
+/** Refusal thrown when the sliding-window auth-failure limiter blocks a caller or device. */
+function tooManyAuthFailures(): RemoteApprovalError {
+  return new RemoteApprovalError(
+    'Too many failed remote-approval authentication attempts; try again later.',
+    'REMOTE_APPROVAL_RATE_LIMITED',
+  )
+}
+
 interface PendingApprovalRecord {
   readonly approvalId: string
   readonly callId: string
@@ -323,7 +331,7 @@ export class RemoteApprovalsService extends Service {
     ]).default('high').description('Risk tier given to a call waiting for approval when it is also sent to paired devices.'),
     allowRemoteDenyAboveCap: z.boolean().default(true).description('Allow paired devices to deny calls above maxRemoteRiskTier as a fail-safe.'),
     maxDecisionsPerMinute: z.number().min(1).max(600).default(DEFAULT_MAX_DECISIONS_PER_MINUTE).description('Maximum remote approval decisions accepted per device in a 60-second sliding window.'),
-    maxAuthFailuresPerMinute: z.number().min(1).max(120).default(DEFAULT_MAX_AUTH_FAILURES_PER_MINUTE).description('Maximum failed pairing or bearer-token attempts per source in a 60-second sliding window.'),
+    maxAuthFailuresPerMinute: z.number().min(1).max(120).default(DEFAULT_MAX_AUTH_FAILURES_PER_MINUTE).description('Maximum failed pairing or unauthenticated bearer-token attempts per caller source, and failed authenticated-device checks per device, in a 60-second sliding window.'),
     defaultApprovalTimeoutMs: z.number().min(1_000).max(86_400_000).default(DEFAULT_APPROVAL_TIMEOUT_MS).description('Default timeout in milliseconds for pending remote approval waits.'),
     defaultPairingTtlMs: z.number().min(5_000).max(3_600_000).default(DEFAULT_PAIRING_TTL_MS).description('Default lifetime in milliseconds for single-use device pairing codes.'),
     storageDir: z.string().description('Explicit directory for persisted devices and VAPID keys; defaults to <DSH_HOME>/remote-approvals.'),
@@ -550,10 +558,7 @@ export class RemoteApprovalsService extends Service {
   async completePairing(input: CompletePairingInput, sourceKey: string = 'pairing'): Promise<CompletePairingResult> {
     this.assertOperational()
     if (this.authFailureLimiter.isExceeded(sourceKey)) {
-      throw new RemoteApprovalError(
-        'Too many failed remote-approval authentication attempts; try again later.',
-        'REMOTE_APPROVAL_RATE_LIMITED',
-      )
+      throw tooManyAuthFailures()
     }
     this.purgeExpiredPairingCodes()
 
@@ -813,27 +818,29 @@ export class RemoteApprovalsService extends Service {
   private authenticateAuthorizedDevice(rawToken: string, sourceKey: string): PairedDevice {
     this.assertOperational()
 
-    if (this.authFailureLimiter.isExceeded(sourceKey)) {
-      throw new RemoteApprovalError(
-        'Too many failed remote-approval authentication attempts; try again later.',
-        'REMOTE_APPROVAL_RATE_LIMITED',
-      )
-    }
-
     const token = rawToken.trim()
     if (token === '') {
+      if (this.authFailureLimiter.isExceeded(sourceKey)) throw tooManyAuthFailures()
       this.authFailureLimiter.record(sourceKey)
       throw new RemoteApprovalError('Device bearer token is required.', 'REMOTE_APPROVAL_UNAUTHORIZED')
     }
 
     const matched = this.authenticateDeviceToken(token)
     if (matched === undefined) {
+      // Unauthenticated attempts share the caller source bucket, so an unknown client flood stays limited.
+      if (this.authFailureLimiter.isExceeded(sourceKey)) throw tooManyAuthFailures()
       this.authFailureLimiter.record(sourceKey)
       throw new RemoteApprovalError('Device token is unpaired or has been revoked.', 'REMOTE_APPROVAL_UNAUTHORIZED')
     }
 
+    // Once a device token matches, failures belong to that device rather than sharing a tunnel address.
+    const deviceKey = `device:${matched.deviceId}`
+    if (this.authFailureLimiter.isExceeded(deviceKey)) {
+      throw tooManyAuthFailures()
+    }
+
     if (!this.isDeviceAllowed(matched.deviceId)) {
-      this.authFailureLimiter.record(sourceKey)
+      this.authFailureLimiter.record(deviceKey)
       throw new RemoteApprovalError(
         `Device "${matched.deviceId}" is not on the remote approval allowlist.`,
         'REMOTE_APPROVAL_FORBIDDEN',

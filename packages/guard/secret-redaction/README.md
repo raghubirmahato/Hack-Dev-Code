@@ -7,7 +7,7 @@ kind: "package-reference"
 
 ## Summary
 
-This package keeps secrets that appear in a conversation (pasted API keys, tokens, private keys, and the values of secret-named environment variables) from leaving the Host. Before a request goes to a cloud model provider, each secret is replaced with a stable placeholder such as `[secret:github-token:1a2b3c4d]`; the session log keeps the original. When a tool call carries a placeholder, the tool gets the real value back, because tools run on the Host. Telemetry records are redacted the same way. The `dsh` base bundle enables it.
+This package keeps secrets in a conversation (pasted API keys, tokens, private keys, and secret-named environment variable values) from leaving the Host. Before a cloud model request, each secret is replaced with a stable placeholder such as `[secret:github-token:1a2b3c4d]`; the session log keeps what the person typed. Tools receive the real value back on the Host, and tool results, errors, telemetry and other echoed content are redacted again before they persist or return to the model. The `dsh` base bundle enables it.
 
 ## Table of Contents
 
@@ -42,15 +42,16 @@ Recognised shapes: PEM private keys, `sk-` API keys (OpenAI, Anthropic, DeepSeek
 <a id="understand-the-implementation"></a>
 ## Understand the implementation
 
-Three listeners share one `SecretRedactor`:
+Five listeners share one `SecretRedactor`:
 
 - `llm/outbound` (the last step before an adapter call, after file, image and tool-update projection) returns a redacted copy of `messages` and `system` for every provider not in `localProviders`. Placeholders are the secret's label and the start of its SHA-256, so the same secret gets the same placeholder every time and the provider's prompt cache keeps hitting.
-- `tools/pre-execute` replaces placeholders this process made with their values through `updatedArguments`, which the tool pipeline checks against the tool's schema. The pipeline's note to the model about the changed arguments is itself redacted on the next request.
+- `tools/pre-execute` replaces placeholders this process made with their values through `updatedArguments`, which the tool pipeline checks against the tool's schema. The pipeline's note to the model about the changed arguments omits their values.
+- `tools/execute` wraps dispatch only to redact deferred contexts registered by the tool. `tools/sanitize-result` redacts the finalized result's content, error message and error metadata, value, metadata, and additional contexts back into placeholders before the pipeline freezes it or persists it, so echo through renders, `presentationMeta`, `finalizeContent`, or raw arguments cannot write plaintext into the session log.
 - `session-telemetry/record` redacts each exported record.
 
 | File | Role |
 |---|---|
-| [`src/index.ts`](src/index.ts) | The patterns, the redactor, and the three listeners |
+| [`src/index.ts`](src/index.ts) | The shared patterns, the redactor, and the five listeners |
 
 <a id="model-experience"></a>
 ## Model Experience
@@ -81,4 +82,4 @@ Placeholders are stable, so a redacted request prefix stays the same from one re
 
 - **Detection is by shape and by environment variable.** A secret with no recognised shape that is not in a matching environment variable passes through.
 - **Placeholders are process-local.** After a restart, a placeholder from an earlier process is filled back in only once the same secret is seen again.
-- **Only messages and the system prompt are redacted.** Tool schemas and descriptions, which come from code and configuration, are sent as they are.
+- **Only messages, the system prompt, and tool results are redacted.** Tool schemas and descriptions, which come from code and configuration, are sent as they are.

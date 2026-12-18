@@ -4,10 +4,14 @@ import { useCallback, useDeferredValue, useEffect, useId, useMemo, useRef, useSt
 import type { CustomizeInstalledApp, CustomizeSnapshot } from '@hackdevcode/dsh-api-remotes/client'
 import { Button, Input, SegmentedTabs, Switch, Tag } from '@hackdevcode/dsh-client-ui-primitives/client'
 import type { HostObservable, InjectFace, PropsLocale, PropsRuntime } from '@hackdevcode/dsh-client-ui-slots/client'
+import { TextSearchIndex } from '@hackdevcode/dsh-util-text-search'
 import { describeFailure } from './apps-store.ts'
 import type { AppPendingKind, AppsStoreState } from './apps-store.ts'
 import { draftServer, folders, slug } from './forms.ts'
-import type { ConnectorConnectChoice, ConnectorRow, CustomServerDraft, ServerRow, SiteRow, SkillRow } from './forms.ts'
+import type {
+  ChromeAvatarColor, ChromeProfileRow, ChromeProfilesListing, ConnectorConnectChoice, ConnectorRow, CustomServerDraft, ServerRow,
+  SiteProfileBinding, SiteRow, SkillRow,
+} from './forms.ts'
 import { AppsPage } from './AppsPage.tsx'
 import css from './CustomizeSection.module.css'
 
@@ -25,10 +29,14 @@ export interface CustomizeSectionInjected {
   connect: (choice: ConnectorConnectChoice) => Promise<string | undefined>
   /** Sign out of a connector and remove it. */
   disconnect: (id: string) => Promise<void>
-  /** Add a website session and open its sign-in window; resolves to the session id. */
-  addSite: (site: { url: string; title?: string }) => Promise<string>
+  /** Add a website session with its selected browser profile and open its sign-in window; resolves to the session id. */
+  addSite: (site: { url: string; title?: string; profile?: SiteProfileBinding }) => Promise<string>
   /** Open a website session's sign-in window again. */
   openSite: (id: string) => Promise<void>
+  /** List the local Chrome-family profiles a website session can bind to; refresh reads Local State again. */
+  chromeProfiles: (refresh: boolean) => Promise<ChromeProfilesListing>
+  /** Change a website session's browser profile binding to a detected Chrome profile or the dedicated profile. */
+  setSiteProfile: (id: string, profile: SiteProfileBinding) => Promise<void>
   /** Remove a website session with its sign-in. */
   removeSite: (id: string) => Promise<void>
   /** List the apps installed on the Host's machine; refresh reads them again. */
@@ -142,24 +150,230 @@ function SkillsPage({ t, busy, run, face, rows }: PageProps & { rows: readonly S
   )
 }
 
-/** Website sessions: paste a link, sign in once in the window that opens, and the agent can use that account. */
+const PROFILE_SOURCE_LABELS = {
+  chrome: 'siteProfileSourceChrome',
+  chromium: 'siteProfileSourceChromium',
+  edge: 'siteProfileSourceEdge',
+} as const
+
+const AVATAR_CLASSES: Readonly<Record<ChromeAvatarColor, string>> = {
+  blue: css.avatarBlue ?? '',
+  green: css.avatarGreen ?? '',
+  purple: css.avatarPurple ?? '',
+  orange: css.avatarOrange ?? '',
+  red: css.avatarRed ?? '',
+  teal: css.avatarTeal ?? '',
+}
+
+const PROFILE_PREFIX = 'chrome:'
+
+function profileOptionKey(directory: string): string {
+  return `${PROFILE_PREFIX}${directory}`
+}
+
+function bindingValue(binding: SiteRow['profile'] | undefined): string {
+  if (binding?.kind === 'chrome') return profileOptionKey(binding.directory)
+  return 'dedicated'
+}
+
+function bindingFromSelection(listing: ChromeProfilesListing | undefined, key: string | undefined): SiteProfileBinding | undefined {
+  if (key === undefined) return undefined
+  if (key === 'dedicated') return { kind: 'dedicated' }
+  const directory = key.slice(PROFILE_PREFIX.length)
+  const profile = listing?.profiles.find(candidate => candidate.directory === directory)
+  if (profile === undefined) return undefined
+  return {
+    kind: 'chrome',
+    directory: profile.directory,
+    name: profile.name,
+    ...profile.email === '' ? {} : { email: profile.email },
+  }
+}
+
+function bindingFromSiteValue(
+  listing: ChromeProfilesListing | undefined,
+  value: string,
+  current: SiteRow['profile'] | undefined,
+): SiteProfileBinding | undefined {
+  if (value === bindingValue(current) && current !== undefined) return current
+  return bindingFromSelection(listing, value)
+}
+
+function bindingLabel(binding: SiteRow['profile'] | undefined, dedicatedLabel: string): string {
+  if (binding === undefined || binding.kind === 'dedicated') return dedicatedLabel
+  const email = binding.email ?? ''
+  return email === '' ? binding.name : `${binding.name} (${email})`
+}
+
+function profileOptionLabel(profile: ChromeProfileRow, runningLabel: string): string {
+  const parts = [profile.email === '' ? profile.name : `${profile.name} (${profile.email})`]
+  if (profile.running) parts.push(runningLabel)
+  return parts.join(' - ')
+}
+
+function selectedChromeProfile(listing: ChromeProfilesListing | undefined, selection: string | undefined): ChromeProfileRow | undefined {
+  if (listing === undefined || selection === undefined || selection === 'dedicated') return undefined
+  const directory = selection.slice(PROFILE_PREFIX.length)
+  return listing.profiles.find(profile => profile.directory === directory)
+}
+
+function listingHasProfile(listing: ChromeProfilesListing | undefined, directory: string): boolean {
+  return listing?.profiles.some(profile => profile.directory === directory) === true
+}
+
+/** Website sessions: choose a Chrome or dedicated profile, paste a link, sign in once, and the agent uses that account. */
 function SitesPanel({ t, busy, run, face, rows, note }: PageProps & {
   rows: readonly SiteRow[]
   note: (message: string) => void
 }) {
   const [url, setUrl] = useState('')
+  const [listing, setListing] = useState<ChromeProfilesListing>()
+  const [profilesLoading, setProfilesLoading] = useState(true)
+  const [profilesError, setProfilesError] = useState('')
+  const [selection, setSelection] = useState<string>()
+  const [selectionError, setSelectionError] = useState('')
+  const radioName = useId()
+  const faceRef = useRef(face)
+  const tRef = useRef(t)
+  const selectionRef = useRef(selection)
+  const mountedRef = useRef(true)
+  const profilesSeqRef = useRef(0)
+  faceRef.current = face
+  tRef.current = t
+  selectionRef.current = selection
+
+  useEffect(() => {
+    mountedRef.current = true
+    return () => { mountedRef.current = false }
+  }, [])
+
+  const loadProfiles = useCallback((refresh: boolean): void => {
+    profilesSeqRef.current += 1
+    const seq = profilesSeqRef.current
+    setProfilesLoading(true)
+    setProfilesError('')
+    void faceRef.current.chromeProfiles(refresh).then(
+      (next) => {
+        if (!mountedRef.current || seq !== profilesSeqRef.current) return
+        setListing(next)
+        setProfilesLoading(false)
+        const current = selectionRef.current
+        if (current === undefined || current === 'dedicated') return
+        const directory = current.slice(PROFILE_PREFIX.length)
+        if (listingHasProfile(next, directory)) return
+        setSelection(undefined)
+        setSelectionError(tRef.current('siteProfileRemoved'))
+      },
+      (reason: unknown) => {
+        if (!mountedRef.current || seq !== profilesSeqRef.current) return
+        setProfilesLoading(false)
+        setProfilesError(describeFailure(reason, tRef.current('siteProfileLoadFailed')).message)
+      },
+    )
+  }, [])
+
+  useEffect(() => { loadProfiles(false) }, [loadProfiles])
+
+  const choose = (value: string): void => {
+    setSelection(value)
+    setSelectionError('')
+  }
   const add = () => {
     const address = url.trim()
+    const binding = bindingFromSelection(listing, selection)
+    if (binding === undefined) {
+      setSelectionError(t('siteProfileRequired'))
+      return
+    }
+    setSelectionError('')
     run(async () => {
-      await face.addSite({ url: address })
+      await face.addSite({ url: address, profile: binding })
       note(t('siteOpened', { name: address }))
+      setUrl('')
     })
-    setUrl('')
   }
+  const changeSiteProfile = (site: SiteRow, value: string): void => {
+    if (value === bindingValue(site.profile)) return
+    const binding = bindingFromSiteValue(listing, value, site.profile)
+    if (binding === undefined) {
+      setProfilesError(t('siteProfileRemoved'))
+      return
+    }
+    run(async () => { await face.setSiteProfile(site.id, binding) })
+  }
+  const fetchingFirst = profilesLoading && listing === undefined
+  const choicesVisible = !fetchingFirst && (listing !== undefined || profilesError !== '')
+  const selectedProfile = selectedChromeProfile(listing, selection)
+  const sourceLabel = listing === undefined || listing.browser === 'none' ? '' : t(PROFILE_SOURCE_LABELS[listing.browser])
+  const refreshLabel = profilesLoading ? t('siteProfileRefreshing') : t('siteProfileRefresh')
   return (
     <>
       <h3 className={css.subheading}>{t('sitesTitle')}</h3>
       <p className={css.intro}>{t('sitesIntro')}</p>
+      <fieldset className={css.profileCard}>
+        <legend className={css.profileLegend}>{t('siteProfileTitle')}</legend>
+        <div className={css.profileMeta}>
+          {sourceLabel !== '' && <span className={css.profileSource}>{sourceLabel}</span>}
+          <Button variant="ghost" size="sm" disabled={profilesLoading} onClick={() => { loadProfiles(true) }}>
+            {refreshLabel}
+          </Button>
+        </div>
+        <p className={css.text}>{t('siteProfileHint')}</p>
+        {profilesError !== '' && (
+          <div role="alert" className={css.error}>
+            <span>{profilesError}</span>
+            <Button variant="ghost" size="sm" disabled={profilesLoading} onClick={() => { loadProfiles(true) }}>
+              {t('retry')}
+            </Button>
+          </div>
+        )}
+        {listing !== undefined && listing.note !== '' && <p className={css.warning}>{listing.note}</p>}
+        {profilesLoading && <p role="status" className={css.text}>{t('siteProfileLoading')}</p>}
+        {choicesVisible && (
+          <div role="radiogroup" aria-label={t('siteProfileChoose')} className={css.profileChoices}>
+            {(listing?.profiles ?? []).map((profile) => {
+              const key = profileOptionKey(profile.directory)
+              const selected = selection === key
+              return (
+                <label key={key} className={css.profileOption} data-selected={selected ? 'true' : 'false'}>
+                  <input
+                    type="radio"
+                    name={radioName}
+                    value={key}
+                    checked={selected}
+                    onChange={() => { choose(key) }}
+                  />
+                  <span className={`${css.avatar} ${AVATAR_CLASSES[profile.color]}`} aria-hidden="true">{profile.initials}</span>
+                  <span className={css.profileText}>
+                    <span className={css.profileName}>{profile.name}</span>
+                    <span className={css.profileEmail}>{profile.email === '' ? t('siteProfileNoEmail') : profile.email}</span>
+                  </span>
+                  {profile.running && <Tag tone="warning">{t('siteProfileRunning')}</Tag>}
+                </label>
+              )
+            })}
+            <label className={css.profileOption} data-selected={selection === 'dedicated' ? 'true' : 'false'}>
+              <input
+                type="radio"
+                name={radioName}
+                value="dedicated"
+                checked={selection === 'dedicated'}
+                onChange={() => { choose('dedicated') }}
+              />
+              <span className={`${css.avatar} ${css.avatarDedicated}`} aria-hidden="true">{t('siteProfileDedicatedInitial')}</span>
+              <span className={css.profileText}>
+                <span className={css.profileName}>{t('siteProfileDedicated')}</span>
+                <span className={css.profileEmail}>{t('siteProfileDedicatedHint')}</span>
+              </span>
+            </label>
+          </div>
+        )}
+        {listing !== undefined && listing.profiles.length === 0 && !profilesLoading && profilesError === '' && (
+          <p className={css.text}>{t('siteProfileEmpty')}</p>
+        )}
+        {selectedProfile?.running === true && <p className={css.warning}>{t('siteProfileRunningHint')}</p>}
+        {selectionError !== '' && <p role="alert" className={css.note}>{selectionError}</p>}
+      </fieldset>
       <div className={css.form}>
         <Input
           className={css.wide as string}
@@ -169,7 +383,9 @@ function SitesPanel({ t, busy, run, face, rows, note }: PageProps & {
           onChange={(event) => { setUrl(event.target.value) }}
           onKeyDown={(event) => { if (event.key === 'Enter' && !busy && url.trim() !== '') add() }}
         />
-        <Button variant="primary" size="sm" disabled={busy || url.trim() === ''} onClick={add}>{t('siteAdd')}</Button>
+        <Button variant="primary" size="sm" disabled={busy || url.trim() === '' || selection === undefined} onClick={add}>
+          {t('siteAdd')}
+        </Button>
       </div>
       {rows.length > 0 && (
         <ul className={css.cards}>
@@ -200,6 +416,29 @@ function SitesPanel({ t, busy, run, face, rows, note }: PageProps & {
               </div>
               <code className={css.code}>{site.url}</code>
               <p className={css.text}>{t('siteTools', { id: site.id })}</p>
+              <p className={css.text}>{t('siteProfileBound', { profile: bindingLabel(site.profile, t('siteProfileDedicated')) })}</p>
+              <label className={css.profileChange}>
+                <span className={css.serverLabel}>{t('siteProfileChange')}</span>
+                <select
+                  className={css.profileSelect}
+                  aria-label={t('siteProfileForSite', { name: site.title })}
+                  disabled={busy || profilesLoading}
+                  value={bindingValue(site.profile)}
+                  onChange={(event) => { changeSiteProfile(site, event.target.value) }}
+                >
+                  <option value="dedicated">{t('siteProfileDedicated')}</option>
+                  {site.profile?.kind === 'chrome' && !listingHasProfile(listing, site.profile.directory) && (
+                    <option value={bindingValue(site.profile)}>
+                      {bindingLabel(site.profile, t('siteProfileDedicated'))}
+                    </option>
+                  )}
+                  {(listing?.profiles ?? []).map(profile => (
+                    <option key={profile.directory} value={profileOptionKey(profile.directory)}>
+                      {profileOptionLabel(profile, t('siteProfileRunning'))}
+                    </option>
+                  ))}
+                </select>
+              </label>
               {site.note !== '' && <p className={css.note}>{site.note}</p>}
             </li>
           ))}
@@ -212,7 +451,7 @@ function SitesPanel({ t, busy, run, face, rows, note }: PageProps & {
 function ConnectorsPage({ t, busy, run, face, rows, connectTo, fail }: PageProps & {
   rows: readonly ConnectorRow[]
   /** Starts one sign-in and opens its link. */
-  connectTo: (choice: ConnectorConnectChoice, name: string) => void
+  connectTo: (choice: ConnectorConnectChoice, name: string, onSuccess?: () => void) => void
   fail: (message: string) => void
 }) {
   const oauthPanelId = useId()
@@ -239,12 +478,13 @@ function ConnectorsPage({ t, busy, run, face, rows, connectTo, fail }: PageProps
       title: name.trim(),
       ...trimmedClientId !== '' ? { clientId: trimmedClientId } : {},
       ...trimmedClientSecret !== '' ? { clientSecret: trimmedClientSecret } : {},
-    }, name.trim())
-    setName('')
-    setUrl('')
-    setClientId('')
-    setClientSecret('')
-    setOauthOpen(false)
+    }, name.trim(), () => {
+      setName('')
+      setUrl('')
+      setClientId('')
+      setClientSecret('')
+      setOauthOpen(false)
+    })
   }
   return (
     <>
@@ -265,7 +505,7 @@ function ConnectorsPage({ t, busy, run, face, rows, connectTo, fail }: PageProps
                     variant="outline"
                     size="sm"
                     disabled={busy}
-                    onClick={() => { connectTo({ id: connector.id }, connector.title) }}
+                    onClick={() => { connectTo({ id: connector.id, url: connector.url, title: connector.title }, connector.title) }}
                   >
                     {t(connector.added ? 'connectorSignIn' : 'connectorConnect')}
                   </Button>
@@ -416,9 +656,11 @@ function ServersPage({ t, busy, run, face, rows, fail }: PageProps & {
       fail(t('badName'))
       return
     }
-    run(() => face.saveCustom(id, draftServer(name, line)))
-    setName('')
-    setLine('')
+    run(async () => {
+      await face.saveCustom(id, draftServer(name, line))
+      setName('')
+      setLine('')
+    })
   }
   return (
     <>
@@ -532,9 +774,10 @@ export function CustomizeSection(props: CustomizeSectionProps) {
     setActionError(undefined)
   }
 
-  const connectTo = (choice: ConnectorConnectChoice, name: string) => {
+  const connectTo = (choice: ConnectorConnectChoice, name: string, onSuccess?: () => void) => {
     run(async () => {
       const link = await connect(choice)
+      onSuccess?.()
       if (link === undefined) return
       openLink(link)
       setNotice(t('connectorOpened', { name }))
@@ -543,17 +786,21 @@ export function CustomizeSection(props: CustomizeSectionProps) {
   const fail = (message: string): void => { setActionError({ message }) }
   const shared: PageProps = { t, busy, run, face: props }
 
-  // Narrow skills, connectors and servers by id, title or description; App Control uses TextSearchIndex.
-  const needle = deferredQuery.toLowerCase()
-  const { skills, connectors, servers } = useMemo(() => {
-    const match = <T extends { id: string; title: string; description: string }>(rows: readonly T[]): readonly T[] =>
-      needle === '' ? rows : rows.filter(row => `${row.id} ${row.title} ${row.description}`.toLowerCase().includes(needle))
+  // Follow the Client search rule for skills, connectors and servers, as App Control does.
+  const indexes = useMemo(() => {
+    const build = <T extends { id: string; title: string; description: string }>(rows: readonly T[]): TextSearchIndex<T> =>
+      new TextSearchIndex(rows, row => ({ fuzzy: [row.id, row.title], substring: [row.description] }))
     return {
-      skills: match(snapshot?.skills ?? []),
-      connectors: match(snapshot?.connectors ?? []),
-      servers: match(snapshot?.servers ?? []),
+      skills: build(snapshot?.skills ?? []),
+      connectors: build(snapshot?.connectors ?? []),
+      servers: build(snapshot?.servers ?? []),
     }
-  }, [needle, snapshot])
+  }, [snapshot])
+  const { skills, connectors, servers } = useMemo(() => ({
+    skills: indexes.skills.search(deferredQuery),
+    connectors: indexes.connectors.search(deferredQuery),
+    servers: indexes.servers.search(deferredQuery),
+  }), [deferredQuery, indexes])
   const shown = page === 'skills' ? skills.length : page === 'connectors' ? connectors.length : servers.length
   const tab = (value: Page, label: string) => ({ value, label, id: `${baseId}-tab-${value}`, panelId: `${baseId}-panel-${value}` })
 
@@ -561,19 +808,21 @@ export function CustomizeSection(props: CustomizeSectionProps) {
     <div className={css.section}>
       <h2 className={css.heading}>{t('title')}</h2>
       <p className={css.intro}>{t('intro')}</p>
-      <SegmentedTabs
-        size="sm"
-        className={css.tabs}
-        label={t('tabs')}
-        value={page}
-        onChange={selectPage}
-        items={[
-          tab('skills', t('tabSkills')),
-          tab('connectors', t('tabConnectors')),
-          tab('servers', t('tabServers')),
-          tab('apps', t('tabApps')),
-        ]}
-      />
+      <div className={css.tabsScroll}>
+        <SegmentedTabs
+          size="sm"
+          className={css.tabs}
+          label={t('tabs')}
+          value={page}
+          onChange={selectPage}
+          items={[
+            tab('skills', t('tabSkills')),
+            tab('connectors', t('tabConnectors')),
+            tab('servers', t('tabServers')),
+            tab('apps', t('tabApps')),
+          ]}
+        />
+      </div>
       <Input
         type="search"
         aria-label={t('search')}
@@ -611,7 +860,7 @@ export function CustomizeSection(props: CustomizeSectionProps) {
       )}
       {notice !== '' && <p role="status" className={css.notice}>{notice}</p>}
       {snapshot === undefined && readError === '' && <ListSkeleton label={t('loading')} />}
-      {snapshot !== undefined && page !== 'apps' && needle !== '' && shown === 0 && (
+      {snapshot !== undefined && page !== 'apps' && deferredQuery !== '' && shown === 0 && (
         <p className={css.intro}>{t('noMatch', { query: deferredQuery })}</p>
       )}
       {snapshot !== undefined && visited.has('skills') && (

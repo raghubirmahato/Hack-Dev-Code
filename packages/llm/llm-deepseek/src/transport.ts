@@ -1,7 +1,9 @@
 /** Normalize HTTP and in-band Messages errors into provider-neutral failures. */
 
 import { brandString } from '@hackdevcode/dsh-brand'
-import { isContextWindowExceededError, isQuotaExceededError, LlmError, type ProviderRequestId } from '@hackdevcode/dsh-llm'
+import {
+  isContextWindowExceededError, isQuotaExceededError, LlmError, redactSecrets, type ProviderRequestId,
+} from '@hackdevcode/dsh-llm'
 import type { BuiltinLlmFailureCode } from '@hackdevcode/dsh-llm'
 
 /** Read only provider error fields used by bounded Files recovery.
@@ -29,9 +31,12 @@ export function retryAfterMs(headers?: Headers): number | undefined {
  * @param raw - decoded response or in-band error event.
  * @param status - HTTP status when the error preceded streaming.
  * @param headers - response headers for retry delay and request identity.
+ * @param secrets - credential values to scrub from provider-echoed error text.
  * @returns a stable error consumed by LlmRuntime and llm-retry.
  */
-export function providerError(raw: unknown, status: number | undefined, headers?: Headers): LlmError {
+export function providerError(
+  raw: unknown, status: number | undefined, headers?: Headers, secrets: readonly string[] = [],
+): LlmError {
   const envelope = typeof raw === 'object' && raw !== null ? raw as Record<string, unknown> : {}
   const error = typeof envelope.error === 'object' && envelope.error !== null ? envelope.error as Record<string, unknown> : {}
   const message = typeof error.message === 'string' ? error.message : `DeepSeek Messages request failed (${status ?? 'stream error'})`
@@ -47,7 +52,7 @@ export function providerError(raw: unknown, status: number | undefined, headers?
   else code = status === undefined ? 'SERVER' : `HTTP_${status}`
   const delay = retryAfterMs(headers)
   const id = headers?.get('request-id') ?? headers?.get('x-request-id') ?? headers?.get('x-deepseek-request-id')
-  return new LlmError(message, code, {
+  return new LlmError(redactSecrets(message, secrets), code, {
     ...status === undefined ? {} : { status },
     ...id ? { requestId: brandString<ProviderRequestId>(id) } : {},
     ...delay !== undefined ? { providerRetryAfterMs: delay } : {},

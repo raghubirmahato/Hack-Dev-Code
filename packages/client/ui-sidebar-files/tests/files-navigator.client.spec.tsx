@@ -350,6 +350,9 @@ describe('FileNavigator beside a preview', () => {
     await endTask()
     expect(row.getAttribute('data-files-navigator-covering')).toBe('always')
     expect([...row.children].filter(child => child.hasAttribute('data-files-navigator-seat'))).toEqual([seat])
+    const covered = [...row.children].filter(child => child !== seat)
+    expect(covered.length).toBeGreaterThan(0)
+    expect(covered.every(child => child.hasAttribute('data-files-navigator-covered'))).toBe(true)
     act(() => { h.row.report(900) })
     await endTask()
     // Beside or over the preview, it covers the row only in the fullscreen viewport.
@@ -358,6 +361,7 @@ describe('FileNavigator beside a preview', () => {
     await endTask()
     expect(row.hasAttribute('data-files-navigator-covering')).toBe(false)
     expect(seat.hasAttribute('data-files-navigator-seat')).toBe(false)
+    expect([...row.children].some(child => child.hasAttribute('data-files-navigator-covered'))).toBe(false)
   })
 
   it.each(['row', 'viewport'] as const)('hands covered content that the fill blurred before the %s reported it to the open tree, and nothing the reader moved since', async (source) => {

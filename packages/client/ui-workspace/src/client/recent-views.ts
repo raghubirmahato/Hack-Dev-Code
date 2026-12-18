@@ -8,6 +8,13 @@ import type { ObservableSnapshot } from '@hackdevcode/dsh-client-store'
 import type { SessionId } from '@hackdevcode/dsh-session/types'
 
 /**
+ * Maximum number of left Sessions needing attention that stay held as recent views besides the counted ones.
+ * Running and awaiting Sessions fill this cap before unread completions, and within each group the least recently
+ * left Session is released first.
+ */
+export const ATTENTION_RECENT_VIEW_LIMIT = 10
+
+/**
  * Attention-ordered retention of non-blank Sessions left by the main view.
  *
  * The state records only what the user did: the order in which Sessions left the main view and the Session it
@@ -15,10 +22,14 @@ import type { SessionId } from '@hackdevcode/dsh-session/types'
  * Workspace, and status snapshots, then retains the missing ones before releasing the rest. Each held Session has
  * one `recentViews` reference without facets, so its history stays loaded but nothing is derived from it.
  *
- * A Session that is running, awaits the user, or has an unread completion is neither counted nor evicted; beyond
- * the limit, the least recently left unpinned Session is evicted first, then the least recently left pinned one.
- * An evicted, removed, archived, or blank Session also leaves the order, so it returns only when the main view
- * leaves it again.
+ * The main-view Session is never held or evicted here, so the currently shown Session stays protected by its
+ * main-view reference. Left Sessions needing attention (running, awaiting the user, or holding an unread
+ * completion) do not count toward the `limit`; at most {@link ATTENTION_RECENT_VIEW_LIMIT} of them are held.
+ * Running and awaiting Sessions take precedence over unread completions, and within each group the least recently
+ * left Session is evicted first. Beyond the `limit`, the least recently left unpinned Session without attention is
+ * evicted first, then the least recently left pinned one. An evicted, removed, archived, or blank Session also
+ * leaves the order, so it returns only when the main view leaves it again. Retention changes only these
+ * `recentViews` references; it never removes a Session from the list.
  */
 export class RecentSessionViews {
   /** Sessions the main view left that are still candidates, most recently left first. */
@@ -107,25 +118,33 @@ export class RecentSessionViews {
   }
 
   /**
-   * The candidates to keep, in order: every eligible Session needing attention plus the first `limit` others.
-   * No limit keeps every counted Session, which reaches the same result as the main view alone being loaded before
-   * the Host sends one.
+   * The candidates to keep, in order: eligible Sessions needing attention up to {@link ATTENTION_RECENT_VIEW_LIMIT}
+   * plus the first `limit` others. No limit keeps every counted Session, which reaches the same result as the main
+   * view alone being loaded before the Host sends one.
    */
   private selected(): SessionId[] {
     const { byId } = this.sessions.list.getSnapshot()
     const workspaces = this.workspaces.list.getSnapshot()
     const status = this.status.getSnapshot()
     const eligible = this.order.filter(id => id !== this.current && isEligible(id, byId, workspaces))
+    const attention = eligible.filter(id => needsAttention(id, byId, status))
+    const attentionIds = new Set(attention)
+    // Running and awaiting Sessions fill the attention cap before unread completions; the order is most recent first.
+    const keptAttention = new Set([
+      ...attention.filter(id => needsLiveAttention(id, byId, status)),
+      ...attention.filter(id => !needsLiveAttention(id, byId, status)),
+    ].slice(0, ATTENTION_RECENT_VIEW_LIMIT))
     // A Session the main view already retains, but has not shown yet, takes no recent-view slot.
-    const counted = eligible.filter(id => !needsAttention(id, byId, status) && (byId[id]?.retainedBy.mainView ?? 0) === 0)
+    const counted = eligible.filter(id => !attentionIds.has(id) && (byId[id]?.retainedBy.mainView ?? 0) === 0)
     const countedIds = new Set(counted)
     const pinned = new Set(workspaces.pinnedSessionIds)
     // Pinned Sessions take the limit first, so eviction reaches them only after every unpinned Session.
-    const kept = new Set([
+    const keptCounted = new Set([
       ...counted.filter(id => pinned.has(id)),
       ...counted.filter(id => !pinned.has(id)),
     ].slice(0, this.limit.getSnapshot() ?? Number.POSITIVE_INFINITY))
-    return eligible.filter(id => kept.has(id) || !countedIds.has(id))
+    return eligible.filter(id =>
+      keptAttention.has(id) || keptCounted.has(id) || (!attentionIds.has(id) && !countedIds.has(id)))
   }
 
   private acquire(sessionId: SessionId): void {
@@ -147,9 +166,13 @@ function isEligible(sessionId: SessionId, byId: SessionListState['byId'], worksp
   return row !== undefined && !row.blank && !workspaces.archivedSessionIds.includes(sessionId)
 }
 
+/** Whether a Session is running or awaits a user interaction, the live end of needing attention. */
+function needsLiveAttention(sessionId: SessionId, byId: SessionListState['byId'], status: SessionStatusSnapshot): boolean {
+  const current = status.get(sessionId)
+  return byId[sessionId]?.running === true || current?.running === true || current?.pendingInteraction !== undefined
+}
+
 /** Whether the user is likely to return to a Session: it runs, awaits the user, or has an unread completion. */
 function needsAttention(sessionId: SessionId, byId: SessionListState['byId'], status: SessionStatusSnapshot): boolean {
-  const current = status.get(sessionId)
-  return byId[sessionId]?.running === true || current?.running === true
-    || current?.pendingInteraction !== undefined || current?.completionUnread === true
+  return needsLiveAttention(sessionId, byId, status) || status.get(sessionId)?.completionUnread === true
 }

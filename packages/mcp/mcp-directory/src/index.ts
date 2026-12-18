@@ -35,8 +35,11 @@ import { credentialKey } from '@hackdevcode/dsh-credentials'
 // Type-only: the optional skill registry the built-in and website skills are provided to.
 import type { SkillCandidate, SkillProvider } from '@hackdevcode/dsh-skill'
 import { BUILTIN_SKILL_PROVIDER, BUILTIN_SKILLS } from './builtin-skills.ts'
-import { findBrowser, siteClientConfig, siteId, siteSkillBody, siteUrl } from './sites.ts'
-import type { SiteBrowser, SiteEntry } from './sites.ts'
+import { findBrowser, normalizeSiteProfileBinding, siteClientConfig, siteHostKey, siteId, siteSkillBody, siteUrl } from './sites.ts'
+import type { SiteBrowser, SiteEntry, SiteProfileBinding } from './sites.ts'
+import { discoverChromeProfiles } from './chrome-profiles.ts'
+import type { ChromeProfilesListing } from './chrome-profiles.ts'
+import { SiteError } from './site-errors.ts'
 import { SiteBrowsers } from './site-browser.ts'
 import type { BrowserLauncher, DevToolsCall } from './site-browser.ts'
 import { CONNECTORS, DIRECTORY, findServer } from './catalog.ts'
@@ -72,9 +75,23 @@ export type {
 } from './types.ts'
 export { BUILTIN_SKILL_PROVIDER, BUILTIN_SKILLS } from './builtin-skills.ts'
 export type { BuiltinSkill } from './builtin-skills.ts'
-export { browserCandidates, findBrowser, playwrightMcpCommand, PLAYWRIGHT_MCP_VERSION, siteClientConfig, siteId, siteSkillBody, siteUrl } from './sites.ts'
-export type { SiteBrowser, SiteEntry } from './sites.ts'
-export { BROWSER_LOG_FILE, callDevTools, DEVTOOLS_PORT_FILE, launchBrowser, profileLocked, siteBrowserArgs, SiteBrowsers } from './site-browser.ts'
+export {
+  browserCandidates, findBrowser, normalizeSiteProfileBinding, playwrightMcpCommand, PLAYWRIGHT_MCP_VERSION, siteClientConfig,
+  siteHostKey, siteId, siteSkillBody, siteUrl,
+} from './sites.ts'
+export type { SiteBrowser, SiteEntry, SiteProfileBinding } from './sites.ts'
+export {
+  assertSafeChromeProfileDirectory, chromeUserDataCandidates, directoryLocked, discoverChromeProfiles, isSafeChromeProfileDirectory,
+  MAX_CHROME_PROFILES,
+} from './chrome-profiles.ts'
+export type {
+  ChromeAvatarColor, ChromeBrowserSource, ChromeDiscoveryOptions, ChromeProfile, ChromeProfilesListing, ChromeUserDataCandidate,
+} from './chrome-profiles.ts'
+export { SiteError } from './site-errors.ts'
+export type { SiteErrorCode } from './site-errors.ts'
+export {
+  BROWSER_LOG_FILE, callDevTools, chromeSiteBrowserArgs, DEVTOOLS_PORT_FILE, launchBrowser, profileLocked, siteBrowserArgs, SiteBrowsers,
+} from './site-browser.ts'
 export type { BrowserExit, BrowserLauncher, DevToolsCall, LaunchedBrowser, RunningBrowser, SiteBrowsersOptions } from './site-browser.ts'
 export { appId, desktopApp, desktopDirs, innerCommand, linuxApps, mergeWindowsDiscovery, parseDesktopEntry, parseExec, splitWindowsArgs } from './app-discovery.ts'
 export type { InstalledApp, WindowsDiscovery } from './app-discovery.ts'
@@ -179,6 +196,8 @@ export interface Config {
   browserHeadless?: (() => boolean) | undefined
   /** Test seam: how long a website session's browser has to start; 30 s when unset. */
   browserStartTimeoutMs?: number | undefined
+  /** Test seam: lists the local Chrome profiles; Local State discovery across platform locations when unset. */
+  chromeDiscovery?: (() => Promise<ChromeProfilesListing>) | undefined
   /** Test seam: lists the installed apps; the Start menu (Windows) or desktop entries (Linux) when unset. */
   appLister?: (() => Promise<InstalledApp[]>) | undefined
   /** Test seam: runs the probe's commands; real processes when unset. */
@@ -226,6 +245,10 @@ export const Config: z<Config> = z.object({
     enabled: z.boolean().default(true),
     title: z.string(),
     url: z.string().required(),
+    profile: z.union([
+      z.object({ kind: z.const('dedicated') }),
+      z.object({ kind: z.const('chrome'), directory: z.string().required(), name: z.string().required(), email: z.string() }),
+    ]),
   })).default({}).volatile(),
   apps: z.dict(z.object({
     enabled: z.boolean().default(true),
@@ -307,14 +330,46 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
   const skillsDir = join(home, 'skills')
   /** Each website session keeps its browser profile and its playbook in its own folder here. */
   const sitesDir = join(home, 'site-sessions')
-  const profileOf = (id: string): string => join(sitesDir, id, 'profile')
-  const playbookOf = (id: string): string => join(sitesDir, id, 'PLAYBOOK.md')
+  /** Folder of one website session, rejecting ids that could escape the site-sessions directory. */
+  const siteDirOf = (id: string): string => {
+    if (!ID_PATTERN.test(id)) throw new SiteError(`"${id}" is not a safe website session id`, 'SITE_INVALID_ARGUMENT')
+    return join(sitesDir, id)
+  }
+  const profileOf = (id: string): string => join(siteDirOf(id), 'profile')
+  const playbookOf = (id: string): string => join(siteDirOf(id), 'PLAYBOOK.md')
   const siteBrowser = (): SiteBrowser | undefined => (config.browserFinder ?? findBrowser)()
-  const outputOf = (id: string): string => join(sitesDir, id, 'output')
+  const outputOf = (id: string): string => join(siteDirOf(id), 'output')
+  const listChromeProfiles = (): Promise<ChromeProfilesListing> => (config.chromeDiscovery ?? discoverChromeProfiles)()
+  /** Resolve and validate a profile binding input against the profiles discovered on this machine. */
+  const resolveProfileBinding = async (input: unknown): Promise<SiteProfileBinding> => {
+    const normalized = normalizeSiteProfileBinding(input)
+    if (normalized.kind === 'dedicated') return normalized
+    const listing = await listChromeProfiles()
+    const profile = listing.profiles.find(candidate => candidate.directory === normalized.directory)
+    if (profile === undefined) {
+      const detail = listing.note === '' ? '' : ` ${listing.note}`
+      throw new SiteError(
+        `Chrome profile "${normalized.name}" (${normalized.directory}) was not found. Refresh the Chrome profiles and choose one, `
+        + `or choose the dedicated isolated profile.${detail}`,
+        'SITE_PROFILE_NOT_FOUND',
+      )
+    }
+    return {
+      kind: 'chrome',
+      directory: profile.directory,
+      name: profile.name,
+      ...profile.email === '' ? {} : { email: profile.email },
+    }
+  }
   /** The one browser of each website session, shared by the person's sign-in window and the agents. */
   const siteBrowsers = new SiteBrowsers({
     browser: siteBrowser,
     profileOf,
+    profileBindingOf: (id) => {
+      const site = Object.hasOwn(config.sites.get(), id) ? config.sites.get()[id] : undefined
+      return site?.profile
+    },
+    chromeProfiles: listChromeProfiles,
     urlOf: (id) => {
       const site = Object.hasOwn(config.sites.get(), id) ? config.sites.get()[id] : undefined
       return site?.enabled === true ? siteUrl(site.url)?.href : undefined
@@ -894,7 +949,8 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
   /** Show the sign-in page of one website session: a window of its running browser, or its browser started there. */
   const openSignIn = async (id: string, site: SiteEntry): Promise<void> => {
     if (siteBrowser() === undefined) throw new Error('no Chrome, Edge or Chromium browser was found on this machine; install one to sign in to websites')
-    await mkdir(profileOf(id), { recursive: true })
+    if (site.profile?.kind === 'chrome') await mkdir(siteDirOf(id), { recursive: true })
+    else await mkdir(profileOf(id), { recursive: true })
     await siteBrowsers.open(id, site.url)
   }
   const siteOf = (id: string): SiteEntry => {
@@ -1103,15 +1159,35 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
     },
     async connect(choice) {
       const listed = CONNECTORS.find(connector => connector.id === choice.id)
+      const current = config.connectors.get()
+      const stored = Object.hasOwn(current, choice.id) ? current[choice.id] : undefined
       const taken = takenBy(choice.id, 'connectors')
       if (taken !== undefined) throw new Error(taken)
-      const url = choice.url ?? listed?.url ?? ''
+      // Re-signing in to a custom connector sends only its id: fall back to the stored row's address and title.
+      const url = choice.url ?? listed?.url ?? stored?.url ?? ''
       if (!URL.canParse(url) || !/^https?:$/u.test(new URL(url).protocol)) throw new Error('a connector needs an http or https address')
-      const title = choice.title ?? listed?.title
+      const title = choice.title ?? listed?.title ?? stored?.title
       const client = choice.clientId === undefined ? undefined : { clientId: choice.clientId, clientSecret: choice.clientSecret }
-      const result = await auth.begin(choice.id, url, client)
       const entry = { enabled: true, ...title === undefined ? {} : { title }, url }
-      await patch({ connectors: { ...config.connectors.get(), [choice.id]: entry } })
+      // Persist the connector row first so a failed authorization never leaves an OAuth grant with no connector.
+      await patch({ connectors: { ...current, [choice.id]: entry } })
+      let result: { authorizeUrl?: string }
+      try {
+        result = await auth.begin(choice.id, url, client)
+      } catch (error) {
+        const latest = config.connectors.get()
+        const rolledBack = stored === undefined ? without(latest, choice.id) : { ...latest, [choice.id]: stored }
+        await patch({ connectors: rolledBack }).catch((rollbackError: unknown) => {
+          ctx.logger.warn('mcp-directory: could not undo connector %s after its sign-in failed: %s', choice.id, rollbackError)
+        })
+        if (stored === undefined) {
+          // A brand-new connector that failed before its first sign-in leaves no registered client or attempt behind.
+          await auth.forget(choice.id).catch((forgetError: unknown) => {
+            ctx.logger.warn('mcp-directory: could not clear the failed sign-in of connector %s: %s', choice.id, forgetError)
+          })
+        }
+        throw error
+      }
       return result
     },
     async disconnect(id) {
@@ -1126,6 +1202,7 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
           id, title: site.title ?? url?.hostname ?? id, url: site.url, host: url?.hostname ?? '', enabled: site.enabled,
           note: url === undefined ? 'the address is not an http or https link' : browser === undefined ? 'needs Chrome, Edge or Chromium installed' : siteBrowsers.problem(id) ?? notes.get(id) ?? '',
           playbook: (await readPlaybook(id)).trim() !== '',
+          ...site.profile === undefined ? {} : { profile: site.profile },
         }
       }))
     },
@@ -1135,29 +1212,90 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
       const base = siteId(url)
       if (base === undefined) throw new Error(`a session cannot be named after "${url.hostname}"; use the website's domain name`)
       const current = config.sites.get()
-      // A second sign-in to the same website reuses its session; a name another server holds gets a suffix.
-      const id = Object.hasOwn(current, base) || takenBy(base, 'sites') === undefined ? base : `${base.slice(0, 27)}-site`
-      const taken = Object.hasOwn(current, id) ? undefined : takenBy(id, 'sites')
-      if (taken !== undefined) throw new Error(taken)
+      const host = siteHostKey(url)
+      // A stored session for the same host keeps its id, including ids saved before the host fingerprint existed.
+      const existing = Object.entries(current).find(([, site]) => {
+        const stored = siteUrl(site.url)
+        return stored !== undefined && siteHostKey(stored) === host
+      })
+      let id = existing?.[0] ?? base
+      if (existing === undefined) {
+        // Distinct hosts derive distinct ids; a suffix keeps a rare unrelated namespace collision apart.
+        for (let suffix = 2; Object.hasOwn(current, id) || takenBy(id, 'sites') !== undefined; suffix += 1) {
+          if (suffix > 999) throw new Error(`could not allocate a free id for "${url.hostname}"`)
+          const tail = `-${String(suffix)}`
+          id = `${base.slice(0, 32 - tail.length).replace(/-+$/u, '')}${tail}`
+        }
+      }
       const title = choice.title?.trim()
-      const entry: SiteEntry = { enabled: true, ...title === undefined || title === '' ? {} : { title }, url: url.href }
-      await openSignIn(id, entry)
+      const keptTitle = existing?.[1].title
+      const finalTitle = title === undefined || title === '' ? keptTitle : title
+      const chosenProfile = choice.profile === undefined ? undefined : await resolveProfileBinding(choice.profile)
+      const keptProfile = chosenProfile ?? existing?.[1].profile
+      const entry: SiteEntry = {
+        enabled: true,
+        ...finalTitle === undefined || finalTitle === '' ? {} : { title: finalTitle },
+        url: url.href,
+        ...keptProfile === undefined ? {} : { profile: keptProfile },
+      }
+      if (siteBrowser() === undefined) throw new Error('no Chrome, Edge or Chromium browser was found on this machine; install one to sign in to websites')
+      // Persist the binding before opening the sign-in window: the browser launch reads the stored profile binding,
+      // and settings updates are asynchronous.
       await patch({ sites: { ...current, [id]: entry } })
+      try {
+        await openSignIn(id, entry)
+      } catch (error) {
+        const latest = config.sites.get()
+        const rolledBack = existing === undefined ? without(latest, id) : { ...latest, [id]: existing[1] }
+        await patch({ sites: rolledBack }).catch((rollbackError: unknown) => {
+          ctx.logger.warn('mcp-directory: could not undo website session %s after its sign-in window failed: %s', id, rollbackError)
+        })
+        throw error
+      }
       return { id }
     },
     async openSite(id) {
       await openSignIn(id, siteOf(id))
     },
+    async siteEndpoint(id) {
+      const site = siteOf(id)
+      if (!site.enabled) throw new Error(`website session "${id}" is turned off`)
+      if (siteUrl(site.url) === undefined) throw new Error(`website session "${id}" has no valid http or https address`)
+      if (siteBrowser() === undefined) throw new Error('no Chrome, Edge or Chromium browser was found on this machine; install one to use signed-in websites')
+      return siteBrowsers.endpoint(id)
+    },
+    async chromeProfiles(refresh) {
+      void refresh
+      return listChromeProfiles()
+    },
+    async setSiteProfile(id, profile) {
+      const site = siteOf(id)
+      const binding = await resolveProfileBinding(profile)
+      const previous = site.profile
+      const previousKind = previous?.kind ?? 'dedicated'
+      const changed = previousKind !== binding.kind
+        || (previous?.kind === 'chrome' && binding.kind === 'chrome' && previous.directory !== binding.directory)
+      if (changed) {
+        // Close the running browser under the old binding before storing the new one, whichever direction it changes:
+        // once the new binding is saved, lookups for this id no longer reach the old dedicated browser.
+        await siteBrowsers.close(id).catch((error: unknown) => {
+          ctx.logger.warn('mcp-directory: could not close the browser of website session %s: %s', id, error)
+        })
+        siteBrowsers.forget(id)
+      }
+      const next: SiteEntry = { ...site, profile: binding }
+      await patch({ sites: { ...config.sites.get(), [id]: next } })
+    },
     async removeSite(id) {
       siteOf(id)
-      await patch({ sites: without(config.sites.get(), id) })
       // Its browser holds the profile open; close it so the folder can go.
       await siteBrowsers.close(id).catch((error: unknown) => {
         ctx.logger.warn('mcp-directory: could not close the browser of website session %s: %s', id, error)
       })
+      await patch({ sites: without(config.sites.get(), id) })
       siteBrowsers.forget(id)
       // A profile a browser still locks is left behind and removed with the next session of that name.
-      await rm(join(sitesDir, id), { recursive: true, force: true, maxRetries: 3, retryDelay: 200 }).catch((error: unknown) => {
+      await rm(siteDirOf(id), { recursive: true, force: true, maxRetries: 3, retryDelay: 200 }).catch((error: unknown) => {
         ctx.logger.warn('mcp-directory: could not delete the profile of website session %s: %s', id, error)
       })
       invalidateSkills()

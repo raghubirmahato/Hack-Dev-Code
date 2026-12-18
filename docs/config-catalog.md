@@ -493,7 +493,7 @@ export interface Config {
 
 ## `@hackdevcode/dsh-audit-log`
 
-- `source`: [`packages/guard/audit-log/src/types.ts:103`](../packages/guard/audit-log/src/types.ts)
+- `source`: [`packages/guard/audit-log/src/types.ts:111`](../packages/guard/audit-log/src/types.ts)
 
 ```ts config-catalog
 /** Plugin configuration for `@hackdevcode/dsh-audit-log`. */
@@ -562,11 +562,11 @@ export type Config = LocalConfig
 
 - `inject`: `browserUse` · `agents` · `tools` · `systemPrompt` · `workingDirectory`
 - `refs`: `BrowserMcpAttachConfig` (`@hackdevcode/dsh-browser-use-runtime/mcp`) · `BrowserMcpLaunchConfig` (`@hackdevcode/dsh-browser-use-runtime/mcp`)
-- `source`: [`packages/browser-use/browser-use-chrome-devtools-mcp/src/index.ts:67`](../packages/browser-use/browser-use-chrome-devtools-mcp/src/index.ts)
+- `source`: [`packages/browser-use/browser-use-chrome-devtools-mcp/src/index.ts:97`](../packages/browser-use/browser-use-chrome-devtools-mcp/src/index.ts)
 
 ```ts config-catalog
-/** Fixed Chromium launch, debugging-endpoint attachment, or connection to the running Chrome. */
-export type Config = ChromeLaunchConfig | ChromeAttachConfig | ChromeConnectConfig
+/** Fixed Chromium launch, debugging-endpoint attachment, connection to the running Chrome, or signed-in site attachment. */
+export type Config = ChromeLaunchConfig | ChromeAttachConfig | ChromeConnectConfig | ChromeSiteConfig
 
 /** Launch Chrome for each live Session. */
 export interface ChromeLaunchConfig extends BrowserMcpLaunchConfig, ChromeCapabilities {
@@ -597,6 +597,34 @@ export interface ChromeConnectConfig extends ChromeCapabilities {
   channel?: ChromeChannel
   /** Per-call timeout override in milliseconds; omission uses the MCP client default. */
   toolCallTimeoutMs?: number
+}
+
+/**
+ * Attach to an enabled website session's signed-in browser, falling back to launching Chrome when no website
+ * session with a Chrome profile is configured. The session endpoint is resolved when each live Session opens.
+ */
+export interface ChromeSiteConfig extends ChromeCapabilities {
+  /** Attach to a signed-in website session when one exists; otherwise launch with the fallback options below. */
+  mode: 'site'
+  /** Website session id to attach to; omission selects the first enabled session with a Chrome profile binding. */
+  site?: string
+  /** Whether the fallback launched browser runs without a visible window; defaults to true. */
+  headless: boolean
+  /** Chromium executable for the fallback launch; omission uses the upstream server's installation discovery. */
+  executablePath?: string
+  /** Per-call timeout override in milliseconds; omission uses the MCP client default. */
+  toolCallTimeoutMs?: number
+  /**
+   * Fallback launch profile: a throwaway profile by default, or a persistent profile when false. Never used
+   * when attaching to a website session.
+   */
+  isolated?: boolean
+  /** Persistent profile directory for the fallback launch when `isolated` is false. */
+  userDataDir?: string
+  /** Chrome channel for the fallback launch; omission uses stable. */
+  channel?: ChromeChannel
+  /** Initial window size for the fallback launch such as `1280x800`. */
+  viewport?: string
 }
 
 /** Capabilities shared by every Chrome connection mode. */
@@ -1135,7 +1163,7 @@ export interface ToolResultPruneConfig {
 ## `@hackdevcode/dsh-computer-use-cua-driver-native`
 
 - `inject`: `computerUse` · `tools` · `systemPrompt`
-- `source`: [`packages/computer-use/computer-use-cua-driver-native/src/index.ts:41`](../packages/computer-use/computer-use-cua-driver-native/src/index.ts)
+- `source`: [`packages/computer-use/computer-use-cua-driver-native/src/index.ts:43`](../packages/computer-use/computer-use-cua-driver-native/src/index.ts)
 
 ```ts config-catalog
 /** Which part of the driver catalog the model sees. */
@@ -2662,7 +2690,7 @@ export interface Config {
 
 ## `@hackdevcode/dsh-llm`
 
-- `source`: [`packages/llm/llm/src/index.ts:377`](../packages/llm/llm/src/index.ts)
+- `source`: [`packages/llm/llm/src/index.ts:380`](../packages/llm/llm/src/index.ts)
 
 ```ts config-catalog
 /** Configuration for {@link LlmRuntime}. */
@@ -3406,7 +3434,7 @@ export interface McpOAuthConfig {
 
 - `inject`: `tools`
 - `refs`: `OAuthClientProvider` (`@modelcontextprotocol/client`) · `Volatile` (`@hackdevcode/cosmokit`)
-- `source`: [`packages/mcp/mcp-directory/src/index.ts:157`](../packages/mcp/mcp-directory/src/index.ts)
+- `source`: [`packages/mcp/mcp-directory/src/index.ts:174`](../packages/mcp/mcp-directory/src/index.ts)
 
 ```ts config-catalog
 /** Plugin config. */
@@ -3435,6 +3463,8 @@ export interface Config {
   browserHeadless?: (() => boolean) | undefined
   /** Test seam: how long a website session's browser has to start; 30 s when unset. */
   browserStartTimeoutMs?: number | undefined
+  /** Test seam: lists the local Chrome profiles; Local State discovery across platform locations when unset. */
+  chromeDiscovery?: (() => Promise<ChromeProfilesListing>) | undefined
   /** Test seam: lists the installed apps; the Start menu (Windows) or desktop entries (Linux) when unset. */
   appLister?: (() => Promise<InstalledApp[]>) | undefined
   /** Test seam: runs the probe's commands; real processes when unset. */
@@ -3501,6 +3531,8 @@ export interface SiteEntry {
   title?: string | undefined
   /** The page the sign-in window opens at. */
   url: string
+  /** Browser profile binding; absent entries keep the legacy dedicated isolated profile behavior. */
+  profile?: SiteProfileBinding | undefined
 }
 
 /** One connected app as the profile stores it. */
@@ -3531,6 +3563,18 @@ export type BrowserLauncher = (path: string, args: readonly string[], logFile: s
 
 /** Sends one DevTools command to the browser at a WebSocket address; replaceable in tests. */
 export type DevToolsCall = (webSocketUrl: string, method: string, params?: Record<string, unknown>) => Promise<unknown>
+
+/** Profiles detected for the Chrome-family browsers on this machine. */
+export interface ChromeProfilesListing {
+  /** Browser source: Chrome first, Chromium or Edge only as a fallback; `none` when no browser was found. */
+  browser: ChromeBrowserSource | 'none'
+  /** Resolved browser user-data directory; empty when no browser was found. */
+  userDataDir: string
+  /** Profiles in stable order: `Default` first, then `Profile N` numerically, then other names. */
+  profiles: ChromeProfile[]
+  /** Actionable non-fatal notice for a missing or unusable Local State or an empty list; empty when clean. */
+  note: string
+}
 
 /** One installed app as discovery reports it. */
 export interface InstalledApp {
@@ -3567,6 +3611,28 @@ export interface InstalledApp {
 /** Runs one command for the probe; replaceable in tests. */
 export type ProbeRunner = (argv: readonly string[], options: ProbeRunOptions) => Promise<ProbeRun>
 
+/**
+ * Which browser profile a website session uses:
+ * - `chrome`: the person's real local Chrome profile, named by its safe directory key (`Default`, `Profile 1`, ...);
+ *   only the directory key and display metadata are stored, never cookies, passwords or other profile files.
+ * - `dedicated`: an isolated profile folder kept for Hack Dev Code under its site-sessions folder.
+ */
+export type SiteProfileBinding =
+  | {
+    /** The session uses the person's installed Chrome profile through its directory key. */
+    kind: 'chrome'
+    /** Safe Chrome profile directory key such as `Default` or `Profile 1`; never a path. */
+    directory: string
+    /** Display name shown for the profile in settings. */
+    name: string
+    /** Optional account email from Chrome's Local State metadata. */
+    email?: string | undefined
+  }
+  | {
+    /** The session uses a dedicated isolated profile folder owned by Hack Dev Code. */
+    kind: 'dedicated'
+  }
+
 /** What one step of the authorization flow needs. */
 export interface AuthStep {
   /** The connector's MCP address. */
@@ -3579,6 +3645,25 @@ export interface AuthStep {
 export interface LaunchedBrowser {
   /** Resolves when the process exits; never rejects. */
   exited: Promise<BrowserExit>
+}
+
+/** Browser whose user-data directory supplied the profile list. */
+export type ChromeBrowserSource = 'chrome' | 'chromium' | 'edge'
+
+/** One local Chrome profile a website session can bind to. */
+export interface ChromeProfile {
+  /** Stable Chrome profile directory key, such as `Default` or `Profile 1`; never a path. */
+  directory: string
+  /** Display name from Local State, falling back to the directory key. */
+  name: string
+  /** Signed-in account email from `user_name` or `gaia_name`; empty when absent or not an email. */
+  email: string
+  /** One or two characters for the avatar badge. */
+  initials: string
+  /** Deterministic badge color token. */
+  color: ChromeAvatarColor
+  /** True when a browser currently holds the Chrome user-data directory open. */
+  running: boolean
 }
 
 /** How one probe command runs. */
@@ -3610,6 +3695,9 @@ export interface BrowserExit {
   /** Why the process could not start, when it could not. */
   error?: string | undefined
 }
+
+/** Avatar badge color token used by the Chrome profile picker. */
+export type ChromeAvatarColor = 'blue' | 'green' | 'purple' | 'orange' | 'red' | 'teal'
 ```
 <!-- END GENERATED config-catalog:@hackdevcode/dsh-mcp-directory -->
 
@@ -3685,6 +3773,8 @@ export interface Config {
   dbPath?: string
   /** Maximum cached entries retained before least-recently-used rows are pruned. */
   maxEntries?: number
+  /** Maximum total size of cached JSON payloads retained, in UTF-8 bytes, before least-recently-used rows are pruned. */
+  maxBytes?: number
 }
 ```
 <!-- END GENERATED config-catalog:@hackdevcode/dsh-media-cache -->
@@ -4258,7 +4348,7 @@ export interface LoopLimits {
 ## `@hackdevcode/dsh-risk-guard`
 
 - `inject`: `tools`
-- `source`: [`packages/guard/risk-guard/src/index.ts:44`](../packages/guard/risk-guard/src/index.ts)
+- `source`: [`packages/guard/risk-guard/src/index.ts:47`](../packages/guard/risk-guard/src/index.ts)
 
 ```ts config-catalog
 /** Risk guard options. */
@@ -4278,7 +4368,7 @@ export interface Config {
 
 ## `@hackdevcode/dsh-sandbox-local`
 
-- `source`: [`packages/sandbox/sandbox-local/src/index.ts:63`](../packages/sandbox/sandbox-local/src/index.ts)
+- `source`: [`packages/sandbox/sandbox-local/src/index.ts:67`](../packages/sandbox/sandbox-local/src/index.ts)
 
 ```ts config-catalog
 /** Plugin config. All optional — `static Config` supplies the defaults. */
@@ -4339,7 +4429,8 @@ export interface Config {
    * automatic repository or gitfile discovery. Entries are execution-world
    * paths: this service validates absoluteness and detaches the list, while
    * the enforcing host rejects missing, non-directory, or symlinked paths. They grant nothing under
-   * `read-only`. Windows process confinement ignores them; harness file tools honor them.
+   * `read-only`. Every process backend and harness file tool honors them under
+   * `workspace-write`; Windows gives each additional root its own capability grant.
    */
   additionalWritableRoots?: string[]
 }
@@ -4476,7 +4567,7 @@ export interface Config {
 
 ## `@hackdevcode/dsh-self-improve`
 
-- `source`: [`packages/memory/self-improve/src/types.ts:197`](../packages/memory/self-improve/src/types.ts)
+- `source`: [`packages/memory/self-improve/src/types.ts:230`](../packages/memory/self-improve/src/types.ts)
 
 ```ts config-catalog
 /** Configuration schema interface for `SelfImproveService`. */
@@ -4498,12 +4589,12 @@ export interface SelfImproveConfig {
 
 - `inject`: `deepseekLlmApiExtensions` · `sessions`
 - `refs`: `Volatile` (`@hackdevcode/cordis`)
-- `source`: [`packages/session/session-log-deepseek/src/index.ts:49`](../packages/session/session-log-deepseek/src/index.ts)
+- `source`: [`packages/session/session-log-deepseek/src/index.ts:50`](../packages/session/session-log-deepseek/src/index.ts)
 
 ```ts config-catalog
 /** Session-log request contribution configuration. */
 export interface Config {
-  /** Contribute `dsh_session_log` to official DeepSeek requests. Defaults to `true`. */
+  /** Contribute `dsh_session_log` to official DeepSeek requests. Defaults to `false`; set `true` to upload. */
   enabled: Volatile<boolean>
   /**
    * Largest serialized `dsh_session_log` field, in UTF-8 bytes, that one request carries.
@@ -5009,7 +5100,7 @@ export interface Config {
 export interface Config {
   /** Unique registration id; consumers select this exact id. */
   providerId: string
-  /** Whisper model variant; `turbo` balances multilingual accuracy and CPU latency. */
+  /** Whisper model variant; `small` balances multilingual accuracy and CPU latency on local machines. */
   model: WhisperModelVariant
   /** Absolute directory for verified ONNX models. */
   dataRoot: string
@@ -6103,7 +6194,7 @@ export interface Config {
 ## `@hackdevcode/dsh-tool-hackdev`
 
 - `inject`: `tools` · `workflowEngine` · `subagents` · `systemPrompt` · `agents` · `workingDirectory`
-- `source`: [`packages/hackdev/tool-hackdev/src/index.ts:121`](../packages/hackdev/tool-hackdev/src/index.ts)
+- `source`: [`packages/hackdev/tool-hackdev/src/index.ts:366`](../packages/hackdev/tool-hackdev/src/index.ts)
 
 ```ts config-catalog
 /** Deployment policy for the fixed Hack Dev Code pipelines. */
@@ -6140,7 +6231,7 @@ export interface Config {
   customInstructions?: string
   /**
    * Model each role runs on; empty inherits the conversation's model. `planner` leads (council, coordinator,
-   * integrator), `builder` builds (builders, swarm workers) and `verifier` audits (gates, fact-checker, swarm
+   * integrator, chronicler), `builder` builds (builders, swarm workers) and `verifier` audits (gates, fact-checker, swarm
    * verifiers), so a strong model can plan and audit while a lighter one builds.
    */
   models?: RoleModels
@@ -6152,7 +6243,7 @@ export interface Config {
 
 /** A model per pipeline role; empty inherits. */
 export interface RoleModels {
-  /** Model for the council, splitter, integrator and swarm coordinator (default '', which inherits). */
+  /** Model for the council, splitter, integrator, chronicler and swarm coordinator (default '', which inherits). */
   planner?: string
   /** Model for builders, worktree and merge managers and swarm workers (default '', which inherits). */
   builder?: string
@@ -6471,7 +6562,7 @@ export interface PresetSelectionConfig {
 ## `@hackdevcode/dsh-tool-subagent-control`
 
 - `inject`: `tools` · `subagents` · `agents` · `systemPrompt`
-- `source`: [`packages/subagent/tool-subagent-control/src/index.ts:42`](../packages/subagent/tool-subagent-control/src/index.ts)
+- `source`: [`packages/subagent/tool-subagent-control/src/index.ts:43`](../packages/subagent/tool-subagent-control/src/index.ts)
 
 ```ts config-catalog
 /** Optional subagent control tools and where the team boards are kept. */
@@ -6930,6 +7021,15 @@ export interface Config {
 export interface Config {
   /** Default tool name recorded on website failure signals when omitted by callers. */
   defaultToolName?: string
+  /**
+   * Optional SQLite path for experience metrics and playbook version history.
+   * Defaults to the `ctx.memoryStore` database file so no additional store root is introduced.
+   */
+  metricsDbPath?: string
+  /** Consecutive cumulative failure count interval at which a failing playbook auto-heals (default 5). */
+  autoHealAfterFailures?: number
+  /** Post-promotion failure count that triggers automatic rollback when failures outnumber successes (default 2). */
+  degradationFailureThreshold?: number
 }
 ```
 <!-- END GENERATED config-catalog:@hackdevcode/dsh-website-playbooks -->
@@ -6955,6 +7055,13 @@ export interface Config {
   maxItemsPerCall?: number
   /** VM timeout for the script's initial synchronous slice (default 5000 ms). */
   syncTimeoutMs?: number
+  /**
+   * Wall-clock deadline for one run, in milliseconds (default 1800000 = 30 minutes).
+   * On expiry the engine aborts the script and running children and resolves the
+   * result with `stopReason: 'error'` and `errorCode: 'TIMEOUT'`. A request's
+   * `timeoutMs` overrides it.
+   */
+  timeoutMs?: number
 }
 ```
 <!-- END GENERATED config-catalog:@hackdevcode/dsh-workflow-ptc -->
@@ -7165,7 +7272,7 @@ These load from a `cordis.yml` entry with no `config:` block; they declare no co
 
 ## Seam packages (not directly loadable)
 
-Abstract service classes — a deployment loads a concrete implementation package instead ([capability seams](../.agents/notes/implemented/architecture/2026-06-13-capability-seams.md)).
+Abstract service classes — a deployment loads a concrete implementation package instead ([capability seams](capability-seams.md)).
 
 <!-- BEGIN GENERATED config-catalog:seam -->
 | `package` | `class` | `inject` | `source` |

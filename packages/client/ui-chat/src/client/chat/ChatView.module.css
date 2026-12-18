@@ -88,14 +88,14 @@
 }
 
 /* Process rows sit 4px apart; an Assistant response is separated from its
-   neighbours by 8px. */
+   neighbours by 12px. */
 .flowItem[data-chat-group-part="response"] {
-  --dsh-chat-flow-gap: 8px;
+  --dsh-chat-flow-gap: 12px;
 }
 
 :is(.column, :global([data-slot="conversation.chat.flow"])) > [data-chat-group-part="response"]:not([hidden]):not(:empty)
   + :not([hidden]):not(.flowItem:is(:empty, :has(> [data-slot="conversation.chat.node"]:empty))):not(.running):not(:has(> [data-slot="conversation.chat.node"] > [data-chat-steering-batch])) {
-  --dsh-chat-flow-gap: 8px;
+  --dsh-chat-flow-gap: 12px;
 }
 
 /* A message bubble below a process row takes the 12px response gap. The
@@ -155,13 +155,13 @@
   }
 }
 
-/* The Turn header has 10px clearance from its input and following content. A
+/* The Turn header has 16px clearance from its input and following content. A
    running Turn's control renders empty until the Turn closes; an echo after it
    is still an opening input of that Turn, so it keeps the input gap. */
 .flowItem[data-chat-flow-kind="turn-process"],
 :is(.column, :global([data-slot="conversation.chat.flow"])) > [data-chat-flow-kind="turn-process"]:not(:empty, :has(> [data-slot="conversation.chat.node"]:empty)) + :not([hidden]):not(.flowItem:is(:empty, :has(> [data-slot="conversation.chat.node"]:empty))):not(.running):not(:has(> [data-slot="conversation.chat.node"] > [data-chat-steering-batch])),
 :is(.column, :global([data-slot="conversation.chat.flow"])) > [data-chat-flow-kind="turn-process"] + :not([hidden]):not(.flowItem:is(:empty, :has(> [data-slot="conversation.chat.node"]:empty))):not(.running):not([data-submission-echo], [data-pending-steering]):not(:has(> [data-slot="conversation.chat.node"] > [data-chat-steering-batch])) {
-  --dsh-chat-flow-gap: 10px;
+  --dsh-chat-flow-gap: 16px;
 }
 
 /* Tail slot: the running status and a completed Turn's actions row both take
@@ -348,6 +348,13 @@
   overflow-anchor: none;
   display: flex;
   justify-content: center;
+}
+
+.windowNav {
+  overflow-anchor: none;
+  display: flex;
+  justify-content: center;
+  padding: var(--dsh-chat-flow-gap, 4px) 0;
 }
 
 .older button {

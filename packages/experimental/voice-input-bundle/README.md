@@ -7,7 +7,7 @@ kind: "package-bundle"
 
 ## Summary
 
-This optional bundle composes the speech Service Definition, the local multilingual Whisper provider (`whisper-local`), the local SenseVoice provider (`sensevoice-local`), the authenticated Remote, and the browser microphone control. Shipped profiles leave it disabled.
+This optional bundle composes the speech Service Definition, local multilingual Whisper (`whisper-local`), opt-in local SenseVoice (`sensevoice-local`), the opt-in OpenAI-compatible cloud provider, Live talk, the authenticated Remote, and the browser microphone control. The Web profile installs it by default; other profiles enable it in Plugins.
 
 ## Table of Contents
 
@@ -23,7 +23,7 @@ This optional bundle composes the speech Service Definition, the local multiling
 <a id="use-this-package"></a>
 ## Use this package
 
-Open Plugins in the Web sidebar and enable Voice Input, marked by a blue waveform icon. Recognition uses automatic local provider selection (`defaultProvider: auto`, `autoOrder: [whisper-local, sensevoice-local]`), preferring multilingual Whisper (`whisper-local`) with SenseVoice (`sensevoice-local`) available as a second local provider and no cloud account required. When the local models need first-use preparation, open the bundle details and choose Download and prepare; the collapsed current-step summary expands to the complete step list. Downloads report actual bytes; verification and loading show elapsed time. Complete caches need no setup prompt. Once ready, click the microphone between the model selector and Send, then Stop to insert a transcript. Bundle details store the recognizer and language through the Settings service. Disabling the bundle cancels active work; cached assets remain on disk.
+The Web profile installs Voice input already; in another profile open Plugins and enable Voice input, marked by a blue waveform icon. Recognition uses automatic local provider selection (`defaultProvider: auto`, `autoOrder: [whisper-local]`), preferring the multilingual Whisper model (`whisper-local`) for every spoken language, including Hindi and Nepali; SenseVoice (`sensevoice-local`) stays available as an explicit opt-in provider for its supported languages and is never selected automatically. The OpenAI-compatible cloud provider is explicit opt-in and needs a configured provider key in Settings -> Models; audio leaves the machine only when it is selected or included in `autoOrder`. When the local models need first-use preparation, open the bundle details and choose Download and prepare; the collapsed current-step summary expands to the complete step list. Downloads report actual bytes; verification and loading show elapsed time. Complete caches need no setup prompt. Once ready, click the microphone between the model selector and Send, then Stop to insert a transcript. Bundle details store the recognizer and language through the Settings service. Disabling the bundle cancels active work; cached assets remain on disk.
 
 -----
 
@@ -33,7 +33,7 @@ Open Plugins in the Web sidebar and enable Voice Input, marked by a blue wavefor
 <details>
 <summary>Maintainer details — click to expand</summary>
 
-The static `cordis.patch.yml` adds the offline voice rows, sets `defaultProvider: auto` with `autoOrder: [whisper-local, sensevoice-local]`, and supplies each local provider cache directory with `dshHomePath`. The browser contribution owns its generated Remote mount; stable API Remotes do not import experimental code.
+The static `cordis.patch.yml` adds the speech registry, Whisper, SenseVoice, OpenAI-compatible cloud, speech API, Live talk, and browser voice rows; sets `defaultProvider: auto` with `autoOrder: [whisper-local]`; and supplies each local provider cache directory with `dshHomePath`. The browser contribution owns its generated Remote mount; stable API Remotes do not import experimental code.
 
 </details>
 
@@ -59,7 +59,7 @@ No direct effect; ordinary submission owns the message content.
 
 <a id="known-limitations-and-deferred-work"></a>
 
-- The bundle supplies the local offline SenseVoice recognizer. Additional providers register with the same service under distinct ids. The bundle does not add a model tool or change the agent loop.
+- The bundle supplies offline Whisper, opt-in offline SenseVoice, and the opt-in OpenAI-compatible cloud recognizer. Additional providers register with the same service under distinct ids. The bundle does not add a model tool or change the agent loop.
 - Installing dsh also installs `sherpa-onnx-node` and its platform-specific native runtime, including ONNX Runtime, even when this bundle is disabled. Runtime installation adds disk and download costs separate from the models downloaded by Download and prepare; the native package size varies by platform and version.
 
 -----

@@ -45,34 +45,279 @@ const MISSION_TOOL_NAMES = ['hackdev', 'hackdev_swarm', 'hackdev_roundtable', 'h
 
 /**
  * Labels of the pipeline roles that plan, check or report: the council, the splitter, the fact-checker, the
- * integrator, the chronicler, the swarm coordinator and the worktree manager (which only runs one command). Builders,
- * gates, verifiers and the merge manager change files and are not listed.
+ * integrator, the chronicler, the swarm coordinator, the roundtable and the gate selector. Builders, gates,
+ * verifiers and the merge manager change files and are not listed.
  */
 export const READ_ONLY_ROLE
   = /^(?:Council: |Splitter: |Fact-checker |Integrator |Chronicler$|@coordinator: |Roundtable: |Sentinel: )/u
 
-/** What a read-only role is told when it tries to edit a project file. */
-export const READ_ONLY_REFUSAL = 'Your role does not change the project\'s files: only notes under .hackdev may be '
-  + 'written. Finish your own part and report; the builders make the changes.'
+/** What a read-only role is told when it tries to edit a project file, run an unproven command or use an unknown tool. */
+export const READ_ONLY_REFUSAL = 'Your role is read-only: it does not change the project\'s files or run commands that '
+  + 'may change them; only notes under .hackdev may be written. Finish your own part and report; the builders make the changes.'
 
-/** What a read-only role is told when it tries to hand work to other agents. */
-export const DELEGATION_REFUSAL = 'Your role does not start other agents or workflows. Finish your own part and '
-  + 'report; the pipeline starts the builders.'
+/** What a read-only role is told when it tries to hand work to, message or steer other agents. */
+export const DELEGATION_REFUSAL = 'Your role does not start, message or control other agents or workflows. Finish your '
+  + 'own part and report; the pipeline starts the builders.'
 
 /** Tools that start other agents, through which a read-only role could still have the project changed. */
-const DELEGATION_TOOLS = new Set(['workflow', 'subagent', 'subagent_fork'])
+const DELEGATION_TOOLS = new Set(['workflow', 'subagent', 'subagent_fork', 'fork_agent'])
+
+/** Tools that message, interrupt or assign work to other agents; a read-only role must not steer them either. */
+const AGENT_CONTROL_TOOLS = new Set([
+  'send_message', 'session_send_message', 'interrupt_agent', 'select_agent_model',
+  'team_task_create', 'team_task_update',
+])
+
+/** Tools proven to only read or observe; anything not listed is refused for a read-only role. */
+const READ_ONLY_TOOLS = new Set([
+  'read', 'read_image', 'read_audio', 'read_video', 'glob', 'grep', 'code_search', 'lsp',
+  'web_search', 'web_fetch', 'skill', 'load_tools', 'tool_search',
+  'list_mcp_resources', 'list_mcp_resource_templates', 'read_mcp_resource',
+  'compare_images', 'inspect_image', 'memory_recall',
+  'list_agents', 'wait_agent', 'board_wait', 'list_subagent_models', 'team_task_list', 'team_task_get',
+  'schedule_list', 'schedule_view', 'get_goal', 'job_list', 'job_output',
+])
+
+/** Shell tools whose command is checked by the read-only allowlist. */
+const SHELL_TOOLS = new Set(['bash', 'pwsh'])
 
 /**
- * Why a read-only role may not make a tool call: editing a file outside `.hackdev`, or starting other agents.
+ * Characters that introduce a second command, redirection, expansion, quoting, globbing or code execution in a shell.
+ * Globbing is refused because an expanded filename that starts with `-` becomes an option to the called program.
+ */
+const SHELL_SPECIAL = /[\0\r\n;&|<>`$(){}'"*?!\[\]]/u
+
+/** Flags of `hostname` that only print the configured name; its positional and -F/-b forms change the system. */
+const HOSTNAME_READ_FLAGS = new Set([
+  '-s', '--short', '-f', '--fqdn', '--long', '-d', '--domain', '-i', '--ip-address', '-I', '--all-ip-addresses',
+  '-y', '--yp', '--nis', '-h', '--help', '-V', '--version',
+])
+
+/** Read-only Git subcommands, before the subcommand's own arguments are screened. */
+const GIT_READ_SUBCOMMANDS = new Set([
+  'status', 'diff', 'log', 'show', 'grep', 'ls-files', 'ls-tree', 'rev-parse', 'rev-list',
+  'blame', 'annotate', 'shortlog', 'describe', 'cat-file', 'show-ref', 'for-each-ref', 'name-rev',
+  'diff-tree', 'diff-index', 'diff-files', 'merge-base', 'check-ignore', 'check-attr', 'count-objects',
+  'whatchanged', 'range-diff',
+])
+
+/** Flags that make `git branch` list branches instead of creating, moving or deleting one. */
+const GIT_BRANCH_READ_FLAGS = new Set([
+  '-a', '--all', '-r', '--remotes', '-v', '-vv', '--verbose', '--list', '-l', '--show-current',
+])
+
+/**
+ * Git options that write a file or run a configured command. Git accepts unambiguous long-option prefixes, so a
+ * candidate such as `--textc` for `--textconv` or `--out` for `--output` is refused as well as the full name.
+ */
+const GIT_FORBIDDEN_LONG = [
+  '--output', '--ext-diff', '--textconv', '--filters', '--exec', '--paginate', '--show-signature',
+  '--open-files-in-pager',
+]
+
+/** Flags that only display or search a POSIX utility's output, never write a file. */
+const POSIX_READ_TOOLS = new Set([
+  'ls', 'dir', 'pwd', 'cat', 'head', 'tail', 'wc', 'stat', 'file', 'grep', 'egrep', 'fgrep', 'rg',
+  'cut', 'tr', 'nl', 'od', 'hexdump', 'base64', 'strings', 'md5sum', 'sha1sum', 'sha256sum', 'sha512sum',
+  'diff', 'cmp', 'comm', 'tree', 'du', 'df', 'which', 'whereis', 'echo', 'printf', 'basename', 'dirname',
+  'realpath', 'readlink', 'test', 'uname', 'hostname', 'whoami', 'id', 'jq', 'find',
+])
+
+/** PowerShell cmdlets and aliases proven to read or print only, mapped to their allowed parameter names. */
+const PWSH_READ_COMMANDS: ReadonlyMap<string, ReadonlySet<string>> = new Map([
+  ['get-childitem', new Set(['path', 'literalpath', 'filter', 'include', 'exclude', 'recurse', 'depth', 'file', 'directory', 'hidden', 'force', 'name', 'attributes', 'erroraction', 'warningaction', 'informationaction', 'verbose', 'debug', 'outbuffer', 'pipelinevariable'])],
+  ['gci', new Set(['path', 'literalpath', 'filter', 'include', 'exclude', 'recurse', 'depth', 'file', 'directory', 'hidden', 'force', 'name', 'attributes', 'erroraction', 'warningaction', 'informationaction', 'verbose', 'debug', 'outbuffer', 'pipelinevariable'])],
+  ['dir', new Set(['path', 'literalpath', 'filter', 'include', 'exclude', 'recurse', 'depth', 'file', 'directory', 'hidden', 'force', 'name', 'attributes', 'erroraction', 'warningaction', 'informationaction', 'verbose', 'debug', 'outbuffer', 'pipelinevariable'])],
+  ['ls', new Set(['path', 'literalpath', 'filter', 'include', 'exclude', 'recurse', 'depth', 'file', 'directory', 'hidden', 'force', 'name', 'attributes', 'erroraction', 'warningaction', 'informationaction', 'verbose', 'debug', 'outbuffer', 'pipelinevariable'])],
+  ['get-content', new Set(['path', 'literalpath', 'raw', 'totalcount', 'head', 'tail', 'first', 'last', 'readcount', 'encoding', 'delimiter', 'force', 'asbytestream', 'erroraction', 'verbose', 'debug'])],
+  ['gc', new Set(['path', 'literalpath', 'raw', 'totalcount', 'head', 'tail', 'first', 'last', 'readcount', 'encoding', 'delimiter', 'force', 'asbytestream', 'erroraction', 'verbose', 'debug'])],
+  ['cat', new Set(['path', 'literalpath', 'raw', 'totalcount', 'head', 'tail', 'first', 'last', 'readcount', 'encoding', 'delimiter', 'force', 'asbytestream', 'erroraction', 'verbose', 'debug'])],
+  ['type', new Set(['path', 'literalpath', 'raw', 'totalcount', 'head', 'tail', 'first', 'last', 'readcount', 'encoding', 'delimiter', 'force', 'asbytestream', 'erroraction', 'verbose', 'debug'])],
+  ['get-item', new Set(['path', 'literalpath', 'force', 'erroraction', 'verbose', 'debug'])],
+  ['gi', new Set(['path', 'literalpath', 'force', 'erroraction', 'verbose', 'debug'])],
+  ['get-itemproperty', new Set(['path', 'literalpath', 'name', 'erroraction', 'verbose', 'debug'])],
+  ['gp', new Set(['path', 'literalpath', 'name', 'erroraction', 'verbose', 'debug'])],
+  ['select-string', new Set(['pattern', 'path', 'literalpath', 'simplematch', 'casesensitive', 'notmatch', 'allmatches', 'context', 'encoding', 'list', 'quiet', 'raw', 'erroraction', 'verbose'])],
+  ['sls', new Set(['pattern', 'path', 'literalpath', 'simplematch', 'casesensitive', 'notmatch', 'allmatches', 'context', 'encoding', 'list', 'quiet', 'raw', 'erroraction', 'verbose'])],
+  ['test-path', new Set(['path', 'literalpath', 'pathtype', 'isvalid', 'erroraction'])],
+  ['resolve-path', new Set(['path', 'literalpath', 'relative', 'relativebasepath', 'erroraction'])],
+  ['get-location', new Set([])],
+  ['pwd', new Set([])],
+  ['gl', new Set([])],
+  ['get-command', new Set(['name', 'all', 'commandtype', 'module', 'verb', 'noun', 'totalcount', 'erroraction'])],
+  ['gcm', new Set(['name', 'all', 'commandtype', 'module', 'verb', 'noun', 'totalcount', 'erroraction'])],
+  ['get-filehash', new Set(['path', 'literalpath', 'algorithm', 'erroraction', 'verbose'])],
+  ['get-process', new Set(['name', 'id', 'computername', 'erroraction'])],
+  ['gps', new Set(['name', 'id', 'computername', 'erroraction'])],
+  ['write-output', new Set(['inputobject', 'noenumerate'])],
+  ['echo', new Set(['inputobject', 'noenumerate'])],
+])
+
+/** A plain record argument, or undefined when the tool was called with something else. */
+function argumentsRecord(args: unknown): Record<string, unknown> | undefined {
+  return typeof args === 'object' && args !== null && !Array.isArray(args) ? args as Record<string, unknown> : undefined
+}
+
+/** Why an edit-like file tool cannot write the requested path, or undefined when it is inside .hackdev. */
+function notesWriteRefusal(args: unknown, key: string): string | undefined {
+  const argsRecord = argumentsRecord(args)
+  const path = argsRecord?.[key]
+  return typeof path === 'string' && isNotesPath(path) ? undefined : READ_ONLY_REFUSAL
+}
+
+/** Check `str_replace_editor`: views are read-only, and mutations may write only notes. */
+function editorRefusal(args: unknown): string | undefined {
+  const argsRecord = argumentsRecord(args)
+  if (argsRecord === undefined) return READ_ONLY_REFUSAL
+  const command = argsRecord['command']
+  const path = argsRecord['path']
+  if (typeof path !== 'string' || path.trim().length === 0) return READ_ONLY_REFUSAL
+  if (command === 'view') return undefined
+  if (command === 'create' || command === 'str_replace' || command === 'insert') return isNotesPath(path) ? undefined : READ_ONLY_REFUSAL
+  return READ_ONLY_REFUSAL
+}
+
+/**
+ * Check every file operation in an `apply_patch` input. The patch parser itself is strict; here a patch is allowed
+ * only when its markers are well formed and every Add, Update, Delete or Move path is a notes path.
+ */
+function patchRefusal(args: unknown): string | undefined {
+  const input = argumentsRecord(args)?.['input']
+  if (typeof input !== 'string') return READ_ONLY_REFUSAL
+  let lines = input.trim().split(/\r?\n/u).map(line => line.trim())
+  const first = lines[0]
+  const last = lines.at(-1)
+  if (first !== undefined && ['<<EOF', "<<'EOF'", '<<"EOF"'].includes(first)
+    && last !== undefined && last.endsWith('EOF') && lines.length >= 4) {
+    lines = lines.slice(1, -1)
+  }
+  if (lines[0] !== '*** Begin Patch' || lines.at(-1) !== '*** End Patch') return READ_ONLY_REFUSAL
+  const prefixes = ['*** Add File: ', '*** Update File: ', '*** Delete File: ', '*** Move to: ']
+  for (const line of lines) {
+    for (const prefix of prefixes) {
+      if (!line.startsWith(prefix)) continue
+      const target = line.slice(prefix.length).trim()
+      if (target.length === 0 || !isNotesPath(target)) return READ_ONLY_REFUSAL
+      break
+    }
+  }
+  return undefined
+}
+
+/** Whether a Git subcommand and its arguments cannot write files or run arbitrary programs. */
+function safeGitArguments(args: readonly string[]): boolean {
+  let index = 0
+  for (;;) {
+    const flag = args[index]
+    if (flag === undefined || !flag.startsWith('-')) break
+    if (flag === '--no-pager') { index += 1; continue }
+    if (flag === '--version') return args.length === index + 1
+    return false
+  }
+  const subcommand = args[index]
+  if (subcommand === undefined) return false
+  const rest = args.slice(index + 1)
+  if (subcommand === 'branch') {
+    return rest.every(arg => GIT_BRANCH_READ_FLAGS.has(arg)
+      || /^--(?:format|sort|contains|no-contains|merged|no-merged|points-at|column)=/u.test(arg))
+  }
+  if (subcommand === 'remote') return rest.length === 0 || rest.every(arg => arg === '-v' || arg === '--verbose')
+  if (subcommand === 'tag') return rest.length === 0
+  if (!GIT_READ_SUBCOMMANDS.has(subcommand)) return false
+  return rest.every((arg) => {
+    if (arg.startsWith('-O')) return false
+    if (!arg.startsWith('--')) return true
+    const name = arg.split('=', 1)[0] ?? arg
+    if (name.startsWith('---')) return false
+    if (name.length <= 2) return true
+    return !GIT_FORBIDDEN_LONG.some(option => option.startsWith(name) || name.startsWith(option))
+  })
+}
+
+/** Whether a POSIX read-only utility invocation avoids its write or execution flags. */
+function safePosixArguments(program: string, args: readonly string[]): boolean {
+  if (program === 'find') {
+    return args.every((arg) => {
+      const lower = arg.toLowerCase()
+      return !(lower === '-delete' || lower.startsWith('-exec') || lower.startsWith('-ok')
+        || lower.startsWith('-fprint') || lower === '-fls')
+    })
+  }
+  if (program === 'rg') {
+    return args.every(arg => !(arg === '--pre' || arg.startsWith('--pre=') || arg === '--pre-glob'
+      || arg.startsWith('--pre-glob=') || arg === '--search-zip' || arg === '--search-zip=true'
+      || (/^-[^-]/u.test(arg) && arg.includes('z'))))
+  }
+  if (program === 'file') {
+    return args.every(arg => arg !== '--compile' && !arg.startsWith('--compile=')
+      && !(/^-[^-]/u.test(arg) && arg.includes('C')))
+  }
+  if (program === 'tree') {
+    return args.every(arg => !arg.startsWith('--output') && !(/^-[^-]/u.test(arg) && arg.includes('o')))
+  }
+  if (program === 'base64') {
+    return args.every(arg => arg !== '--output' && !arg.startsWith('--output=') && !(/^-[^-]/u.test(arg) && arg.includes('o')))
+  }
+  if (program === 'hostname') {
+    return args.every(arg => HOSTNAME_READ_FLAGS.has(arg))
+  }
+  if (program === 'diff') {
+    // GNU diff paginates through `pr` on -l/--paginate, executing another program from PATH.
+    return args.every(arg => arg !== '--paginate' && !(/^-[^-]/u.test(arg) && arg.includes('l')))
+  }
+  return true
+}
+
+/** Whether a PowerShell command name and its parameters are on the read-only allowlist. */
+function safePwshArguments(program: string, args: readonly string[]): boolean {
+  const allowed = PWSH_READ_COMMANDS.get(program)
+  if (allowed === undefined) return false
+  return args.every((arg) => {
+    if (!arg.startsWith('-')) return true
+    const colon = arg.indexOf(':')
+    const name = (colon >= 0 ? arg.slice(0, colon) : arg).replace(/^-+/u, '').toLowerCase()
+    return allowed.has(name)
+  })
+}
+
+/** Check a bash or pwsh call: a single unquoted, unredirected allowlisted read-only command, never in the background. */
+function shellRefusal(tool: string, args: unknown): string | undefined {
+  const argsRecord = argumentsRecord(args)
+  if (argsRecord === undefined || argsRecord['run_in_background'] === true) return READ_ONLY_REFUSAL
+  const command = argsRecord['command']
+  if (typeof command !== 'string') return READ_ONLY_REFUSAL
+  const trimmed = command.trim()
+  if (trimmed.length === 0 || SHELL_SPECIAL.test(trimmed)) return READ_ONLY_REFUSAL
+  // In bash, a backslash escapes the next character, so `\-exec` or an escaped space would hide an argument or program name.
+  if (tool === 'bash' && trimmed.includes('\\')) return READ_ONLY_REFUSAL
+  const tokens = trimmed.split(/\s+/u)
+  const rawProgram = tokens[0]
+  if (rawProgram === undefined) return READ_ONLY_REFUSAL
+  if (/[\\/]/u.test(rawProgram)) return READ_ONLY_REFUSAL
+  const program = tool === 'pwsh' ? rawProgram.toLowerCase() : rawProgram
+  const rest = tokens.slice(1)
+  if (program === 'git') return safeGitArguments(rest) ? undefined : READ_ONLY_REFUSAL
+  if (tool === 'pwsh') return safePwshArguments(program, rest) ? undefined : READ_ONLY_REFUSAL
+  return POSIX_READ_TOOLS.has(program) && safePosixArguments(program, rest) ? undefined : READ_ONLY_REFUSAL
+}
+
+/**
+ * Why a read-only role may not make a tool call: editing outside `.hackdev`, starting or steering other agents, running
+ * an unproven command, or invoking any tool not proven read-only. Unknown tools are refused (fail-closed).
  * @param tool - the tool's name.
  * @param args - the call's arguments.
  * @returns the refusal, or `undefined` when the call is allowed.
  */
 export function readOnlyRefusal(tool: string, args: unknown): string | undefined {
-  if (DELEGATION_TOOLS.has(tool)) return DELEGATION_REFUSAL
-  if (tool !== 'write' && tool !== 'edit') return undefined
-  const path = (args as { file_path?: unknown } | null)?.file_path
-  return typeof path === 'string' && isNotesPath(path) ? undefined : READ_ONLY_REFUSAL
+  if (DELEGATION_TOOLS.has(tool) || AGENT_CONTROL_TOOLS.has(tool)) return DELEGATION_REFUSAL
+  if (tool === 'write' || tool === 'edit') return notesWriteRefusal(args, 'file_path')
+  if (tool === 'str_replace_editor') return editorRefusal(args)
+  if (tool === 'apply_patch') return patchRefusal(args)
+  if (SHELL_TOOLS.has(tool)) return shellRefusal(tool, args)
+  if (tool === 'team_board') {
+    return argumentsRecord(args)?.['action'] === 'read' ? undefined : DELEGATION_REFUSAL
+  }
+  return READ_ONLY_TOOLS.has(tool) ? undefined : READ_ONLY_REFUSAL
 }
 
 /**
@@ -151,7 +396,7 @@ export interface Config {
   customInstructions?: string
   /**
    * Model each role runs on; empty inherits the conversation's model. `planner` leads (council, coordinator,
-   * integrator), `builder` builds (builders, swarm workers) and `verifier` audits (gates, fact-checker, swarm
+   * integrator, chronicler), `builder` builds (builders, swarm workers) and `verifier` audits (gates, fact-checker, swarm
    * verifiers), so a strong model can plan and audit while a lighter one builds.
    */
   models?: RoleModels
@@ -163,7 +408,7 @@ export interface Config {
 
 /** A model per pipeline role; empty inherits. */
 export interface RoleModels {
-  /** Model for the council, splitter, integrator and swarm coordinator (default '', which inherits). */
+  /** Model for the council, splitter, integrator, chronicler and swarm coordinator (default '', which inherits). */
   planner?: string
   /** Model for builders, worktree and merge managers and swarm workers (default '', which inherits). */
   builder?: string
@@ -524,8 +769,8 @@ export function swarmBudget(maxWorkers: number, maxRounds: number, isolated: boo
 }
 
 /**
- * Agent budget of one roundtable: each specialist runs once per round, the captain steers between rounds and writes the
- * final answer.
+ * Agent budget of one roundtable: each specialist runs once per round, the captain steers after every round (including
+ * the last) and writes the final answer.
  * @param members - all members, captain included.
  * @param rounds - discussion rounds.
  * @returns the cap on agents the run may start.

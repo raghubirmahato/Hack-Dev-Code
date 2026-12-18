@@ -37,10 +37,19 @@
   outline-offset: 2px;
 }
 
+/* The save and discard actions stay reachable while the General page is at
+   the top of its scroll: the bar pins to the bottom of the scrolling options
+   viewport until its row scrolls away, and its surface hides the content
+   passing beneath it. */
 .footer {
+  position: sticky;
+  bottom: 0;
+  z-index: 1;
   display: flex;
   align-items: center;
   gap: 12px;
+  padding: 8px 0 10px;
+  background: var(--dsw-alias-settings-card-fill);
 }
 
 .counter {

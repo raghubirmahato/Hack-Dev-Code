@@ -1,7 +1,7 @@
 /** Turn-aware DOM scrolling and geometry, without history-loading or follow policy. */
 import { useLayoutEffect, useRef, useState, type RefObject } from 'react'
 import type { ChatScrollPosition } from '../contract/slots.ts'
-import type { ChatSnapshot } from '../contract/snapshot.ts'
+import type { TurnNavigationAnchor } from '../contract/snapshot.ts'
 import { createFlowMotion, type InputFoldBox, type InputFoldDriver } from './flow-motion.ts'
 import { scrollMetrics, ScrollFollow, type ViewportMetrics } from './use-scroll-follow.ts'
 export type { ViewportMetrics } from './use-scroll-follow.ts'
@@ -78,7 +78,7 @@ export class ChatViewport {
   private elements: ViewportElements | null = null
   private observer: ResizeObserver | null = null
   private events: ViewportEvents | null = null
-  private turns: ReturnType<ChatSnapshot['navigation']['items']> = []
+  private turns: readonly TurnNavigationAnchor[] = []
   private observation: { top: number; landing: ViewportLanding | null } = { top: 0, landing: null }
   private paging: PagingPosition | null = null
   private historyPrepend: PagingPosition | null = null
@@ -196,7 +196,7 @@ export class ChatViewport {
    * Adopt the loaded turn anchors without querying the DOM.
    * @param turns - ordered loaded turns from the committed Chat snapshot.
    */
-  updateTurns(turns: ReturnType<ChatSnapshot['navigation']['items']>): void {
+  updateTurns(turns: readonly TurnNavigationAnchor[]): void {
     this.turns = turns
   }
 

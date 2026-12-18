@@ -379,7 +379,7 @@ describe('local Kokoro TTS and offline voice with no DeepSeek account', () => {
     // Voice-input bundle defaults to local offline SenseVoice with zero cloud providers.
     const voiceInputPatch = await readFile(join(repoRoot, 'packages/experimental/voice-input-bundle/cordis.patch.yml'), 'utf8')
     expect(voiceInputPatch).toContain('defaultProvider: auto')
-    expect(voiceInputPatch).toContain('autoOrder: [whisper-local, sensevoice-local]')
+    expect(voiceInputPatch).toContain('autoOrder: [whisper-local]')
     expect(voiceInputPatch).toContain('@hackdevcode/dsh-experimental-speech-to-text')
     expect(voiceInputPatch).toContain('@hackdevcode/dsh-experimental-speech-to-text-sensevoice')
     expect(voiceInputPatch).toContain('@hackdevcode/dsh-experimental-api-speech-to-text')

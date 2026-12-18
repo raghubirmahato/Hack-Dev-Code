@@ -16,7 +16,7 @@
     - text: DSH Provide the official powered-by-DSH badge skill.
     - code: skill-badge
     - code: "@hackdevcode/dsh-skill-badge"
-    - text: Off
+    - text: "Off"
 - heading "Source" [level=4]
 - term: Code source
 - definition: Built in

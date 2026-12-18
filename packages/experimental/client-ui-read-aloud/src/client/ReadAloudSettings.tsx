@@ -70,7 +70,7 @@ export function ReadAloudSettings(props: ReadAloudSettingsProps) {
   } = props
   const state = useReadAloudStatus(status => status.state)
   const synthesis = useReadAloudStatus(status => status.synthesis)
-  const phase = useReader(reader => reader.sample?.phase)
+  const sample = useReader(reader => reader.sample)
   const notice = useReader(reader => reader.sampleNotice)
   const canSignIn = useAccountSignIn(present => present)
   const [saving, setSaving] = useState(false)
@@ -111,6 +111,9 @@ export function ReadAloudSettings(props: ReadAloudSettingsProps) {
   const allVoices = synthesis?.allVoices ?? []
   const hindiVoices = allVoices.filter(voice => voice.startsWith('hi_IN-'))
   const nepaliVoices = allVoices.filter(voice => voice.startsWith('ne_NP-'))
+  // Only the control whose voice is being auditioned shows the busy state; the others stay ready to start their own.
+  const phaseFor = (voice: string | undefined): 'loading' | 'playing' | undefined =>
+    voice !== undefined && sample?.voice === voice ? sample.phase : undefined
   return (
     <div className={css.settings}>
       {state === 'sign-in-required' && (
@@ -130,7 +133,7 @@ export function ReadAloudSettings(props: ReadAloudSettingsProps) {
             })}
           </select>
           <ReadControl
-            phase={phase}
+            phase={phaseFor(synthesis.voice)}
             idleLabel={t('settings.sample')}
             busyLabel={t('settings.sampleStop')}
             disabled={state !== 'ready'}
@@ -148,7 +151,7 @@ export function ReadAloudSettings(props: ReadAloudSettingsProps) {
             {hindiVoices.map(voice => <option key={voice} value={voice}>{voice}</option>)}
           </select>
           <ReadControl
-            phase={phase}
+            phase={phaseFor(synthesis.voiceByLanguage?.hi ?? hindiVoices[0])}
             idleLabel={t('settings.sample')}
             busyLabel={t('settings.sampleStop')}
             disabled={state !== 'ready'}
@@ -168,7 +171,7 @@ export function ReadAloudSettings(props: ReadAloudSettingsProps) {
             {nepaliVoices.map(voice => <option key={voice} value={voice}>{voice}</option>)}
           </select>
           <ReadControl
-            phase={phase}
+            phase={phaseFor(synthesis.voiceByLanguage?.ne ?? nepaliVoices[0])}
             idleLabel={t('settings.sample')}
             busyLabel={t('settings.sampleStop')}
             disabled={state !== 'ready'}
@@ -182,7 +185,6 @@ export function ReadAloudSettings(props: ReadAloudSettingsProps) {
       <p className={css.billing}>
         <span>{t('settings.billing')}</span>
         <span>{t('settings.languages')}</span>
-        <a className={css.link} href={t('settings.guideUrl')} target="_blank" rel="noopener noreferrer">{t('settings.guide')}</a>
       </p>
       {notice !== null && (
         <Toast

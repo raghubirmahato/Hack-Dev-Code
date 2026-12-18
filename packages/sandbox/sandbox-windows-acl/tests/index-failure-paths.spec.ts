@@ -8,7 +8,7 @@
  * acl.spec.ts and runner.spec.ts (win32 only).
  */
 
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { Win32Error } from '@hackdevcode/dsh-win32-process'
@@ -59,6 +59,14 @@ function scratch(): string {
   const dir = mkdtempSync(join(tmpdir(), 'dsh-acl-index-'))
   scratchDirs.push(dir)
   return dir
+}
+
+function firstCallArgs(mock: MockFn): unknown[] {
+  return mock.mock.calls.map((call: unknown[]) => call[0])
+}
+
+function constructRawAclSandbox(options: Record<string, unknown>): void {
+  Reflect.construct(AclSandbox, [options])
 }
 
 /** Stub binding table: only the members a test drives, so the rest are never called. */
@@ -223,6 +231,98 @@ describe('AclSandbox constructor validation', () => {
       mode: 'workspace-write',
     })).toThrow(/temp write SID requires a temp directory/u)
   })
+
+  it('rejects malformed, duplicate, non-directory, and read-only additional write grants', () => {
+    const workspace = scratch()
+    const extra = scratch()
+    const extra2 = scratch()
+    const temp = scratch()
+    const missing = join(scratch(), 'missing')
+    expect(() => new AclSandbox({
+      writableDirs: [workspace],
+      tempDir: null,
+      mode: 'read-only',
+      additionalWriteGrants: [{ path: extra, writeSid: 'S-1-4-9000-1' }],
+    })).toThrow(/read-only does not accept additional write grants/u)
+    expect(() => {
+      constructRawAclSandbox({
+        writableDirs: [workspace],
+        tempDir: null,
+        writeSid: 'S-1-4-9000-1',
+        mode: 'workspace-write',
+        additionalWriteGrants: 'not-an-array',
+      })
+    }).toThrow(/additionalWriteGrants must be an array/u)
+    expect(() => {
+      constructRawAclSandbox({
+        writableDirs: [workspace],
+        tempDir: null,
+        writeSid: 'S-1-4-9000-1',
+        mode: 'workspace-write',
+        additionalWriteGrants: [null],
+      })
+    }).toThrow(/must be an object with path and writeSid/u)
+    expect(() => new AclSandbox({
+      writableDirs: [workspace],
+      tempDir: null,
+      writeSid: 'S-1-4-9000-1',
+      mode: 'workspace-write',
+      additionalWriteGrants: [{ path: '', writeSid: 'S-1-4-9000-2' }],
+    })).toThrow(/requires a non-empty path string/u)
+    expect(() => new AclSandbox({
+      writableDirs: [workspace],
+      tempDir: null,
+      writeSid: 'S-1-4-9000-1',
+      mode: 'workspace-write',
+      additionalWriteGrants: [{ path: extra, writeSid: '' }],
+    })).toThrow(/requires a non-empty writeSid string/u)
+    expect(() => new AclSandbox({
+      writableDirs: [workspace],
+      tempDir: null,
+      writeSid: 'S-1-4-9000-1',
+      mode: 'workspace-write',
+      additionalWriteGrants: [{ path: missing, writeSid: 'S-1-4-9000-2' }],
+    })).toThrow(/additional writable dir does not exist or is not a directory/u)
+    expect(() => new AclSandbox({
+      writableDirs: [workspace],
+      tempDir: null,
+      writeSid: 'S-1-4-9000-1',
+      mode: 'workspace-write',
+      additionalWriteGrants: [{ path: workspace, writeSid: 'S-1-4-9000-2' }],
+    })).toThrow(/duplicates a writable directory/u)
+    expect(() => new AclSandbox({
+      writableDirs: [workspace],
+      tempDir: null,
+      writeSid: 'S-1-4-9000-1',
+      mode: 'workspace-write',
+      additionalWriteGrants: [{ path: extra, writeSid: 'S-1-4-9000-2' }, { path: extra, writeSid: 'S-1-4-9000-3' }],
+    })).toThrow(/must name distinct directories/u)
+    expect(() => new AclSandbox({
+      writableDirs: [workspace],
+      tempDir: null,
+      writeSid: 'S-1-4-9000-1',
+      mode: 'workspace-write',
+      additionalWriteGrants: [{ path: extra, writeSid: 'S-1-4-9000-1' }],
+    })).toThrow(/distinct from the workspace, temp, and each other write SIDs/u)
+    expect(() => new AclSandbox({
+      writableDirs: [workspace],
+      tempDir: null,
+      writeSid: 'S-1-4-9000-1',
+      mode: 'workspace-write',
+      additionalWriteGrants: [
+        { path: extra, writeSid: 'S-1-4-9000-5' },
+        { path: extra2, writeSid: 'S-1-4-9000-5' },
+      ],
+    })).toThrow(/distinct from the workspace, temp, and each other write SIDs/u)
+    expect(() => new AclSandbox({
+      writableDirs: [workspace],
+      tempDir: temp,
+      writeSid: 'S-1-4-9000-1',
+      tempWriteSid: 'S-1-4-9000-6-1',
+      mode: 'workspace-write',
+      additionalWriteGrants: [{ path: extra, writeSid: 'S-1-4-9000-6-1' }],
+    })).toThrow(/distinct from the workspace, temp, and each other write SIDs/u)
+  })
 })
 
 describe('AclSandbox init', () => {
@@ -266,6 +366,131 @@ describe('AclSandbox init', () => {
       mode: 'workspace-write',
     })
     await expect(sandbox.init()).rejects.toThrow(/temp dir does not exist/u)
+  })
+
+  it('parses every additional grant SID into the restricted token list and applies standing grants', async () => {
+    const { convertStringSidToSidW, createRestrictedToken, setNamedSecurityInfoW, getNamedSecurityInfoW } = state.stubs as HappyStubs
+    const workspace = scratch()
+    const extraOne = scratch()
+    const extraTwo = scratch()
+    const temp = scratch()
+    const sandbox = new AclSandbox({
+      writableDirs: [workspace],
+      tempDir: temp,
+      writeSid: 'S-1-4-9000-20',
+      additionalWriteGrants: [
+        { path: extraOne, writeSid: 'S-1-4-9000-21' },
+        { path: extraTwo, writeSid: 'S-1-4-9000-22' },
+      ],
+      tempWriteSid: 'S-1-4-9000-20-1',
+      mode: 'workspace-write',
+    })
+    await sandbox.init()
+    expect(sandbox.additionalWriteGrants).toEqual([
+      { path: resolve(extraOne), writeSid: 'S-1-4-9000-21' },
+      { path: resolve(extraTwo), writeSid: 'S-1-4-9000-22' },
+    ])
+    expect(firstCallArgs(convertStringSidToSidW)).toEqual([
+      'S-1-4-9000-20', 'S-1-4-9000-21', 'S-1-4-9000-22', 'S-1-4-9000-20-1',
+    ])
+    expect(setNamedSecurityInfoW).toHaveBeenCalledTimes(4)
+    expect(firstCallArgs(getNamedSecurityInfoW)).toEqual([
+      resolve(workspace), resolve(extraOne), resolve(extraTwo), resolve(temp),
+    ])
+    // logon + world + workspace + two additional grants + temp.
+    expect(createRestrictedToken.mock.calls[0]?.[6]).toBe(6)
+    sandbox.dispose()
+  })
+
+  it('carries additional grant SIDs in the token without applying ACEs when manageDacls is false', async () => {
+    const { createRestrictedToken, setNamedSecurityInfoW } = state.stubs as HappyStubs
+    const workspace = scratch()
+    const extra = scratch()
+    const sandbox = new AclSandbox({
+      writableDirs: [workspace],
+      tempDir: null,
+      writeSid: 'S-1-4-9000-23',
+      additionalWriteGrants: [{ path: extra, writeSid: 'S-1-4-9000-24' }],
+      mode: 'workspace-write',
+      manageDacls: false,
+    })
+    await sandbox.init()
+    expect(setNamedSecurityInfoW).not.toHaveBeenCalled()
+    // logon + world + workspace + additional grant.
+    expect(createRestrictedToken.mock.calls[0]?.[6]).toBe(4)
+    sandbox.dispose()
+  })
+
+  it('frees parsed workspace and additional SIDs when a later grant SID fails to parse', async () => {
+    const { convertStringSidToSidW, localFree, setNamedSecurityInfoW } = state.stubs as HappyStubs
+    let parseCalls = 0
+    const written: bigint[] = []
+    convertStringSidToSidW.mockImplementation((_sid: string, slot: NativePtr) => {
+      parseCalls++
+      if (parseCalls === 3) return 0
+      const pointer = 100n + BigInt(parseCalls)
+      koffi.encode(slot, PVOID, pointer)
+      written.push(pointer)
+      return 1
+    })
+    const workspace = scratch()
+    const extraOne = scratch()
+    const extraTwo = scratch()
+    const sandbox = new AclSandbox({
+      writableDirs: [workspace],
+      tempDir: null,
+      writeSid: 'S-1-4-9000-25',
+      additionalWriteGrants: [
+        { path: extraOne, writeSid: 'S-1-4-9000-26' },
+        { path: extraTwo, writeSid: 'S-1-4-9000-27' },
+      ],
+      mode: 'workspace-write',
+    })
+    await expect(sandbox.init()).rejects.toMatchObject({ api: 'ConvertStringSidToSidW' })
+    expect(written).toEqual([101n, 102n])
+    expect(firstCallArgs(localFree)).toEqual(expect.arrayContaining(written))
+    expect(setNamedSecurityInfoW).not.toHaveBeenCalled()
+  })
+
+  it('dispose frees all additional SIDs and revokes only the revocable temp grant', async () => {
+    const { localFree, getNamedSecurityInfoW } = state.stubs as HappyStubs
+    const workspace = scratch()
+    const extra = scratch()
+    const temp = scratch()
+    const sandbox = new AclSandbox({
+      writableDirs: [workspace],
+      tempDir: temp,
+      writeSid: 'S-1-4-9000-28',
+      additionalWriteGrants: [{ path: extra, writeSid: 'S-1-4-9000-29' }],
+      tempWriteSid: 'S-1-4-9000-28-1',
+      mode: 'workspace-write',
+    })
+    await sandbox.init()
+    // Parsed SIDs are the first three fresh convert outputs: workspace 3n,
+    // additional 4n, temp 5n (fresh hands 1n/2n to OpenProcess/OpenProcessToken).
+    localFree.mockClear()
+    getNamedSecurityInfoW.mockClear()
+    sandbox.dispose()
+    expect(firstCallArgs(getNamedSecurityInfoW)).toEqual([resolve(temp)])
+    expect(firstCallArgs(localFree)).toEqual(expect.arrayContaining([3n, 4n, 5n]))
+  })
+
+  it('rejects an additional root overlapping the private temp directory before applying grants', async () => {
+    const { setNamedSecurityInfoW } = state.stubs as HappyStubs
+    const workspace = scratch()
+    const extra = scratch()
+    const nestedTemp = join(extra, 'private-temp')
+    mkdirSync(nestedTemp)
+    const sandbox = new AclSandbox({
+      writableDirs: [workspace],
+      tempDir: nestedTemp,
+      writeSid: 'S-1-4-9000-30',
+      additionalWriteGrants: [{ path: extra, writeSid: 'S-1-4-9000-31' }],
+      tempWriteSid: 'S-1-4-9000-30-1',
+      mode: 'workspace-write',
+    })
+    await expect(sandbox.init()).rejects.toThrow(/private temp directory must be disjoint/u)
+    expect(setNamedSecurityInfoW).not.toHaveBeenCalled()
   })
 
   it('builds a read-only token without parsing a write SID or applying grants', async () => {

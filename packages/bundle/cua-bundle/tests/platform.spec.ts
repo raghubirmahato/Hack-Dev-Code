@@ -10,6 +10,9 @@ it.each(['darwin', 'win32', 'linux'])('loads the exported patch directly on %s a
   for (const id of ['cua-macos', 'cua-windows']) {
     expect(patch[0]!.insert.find(row => row.id === id)?.name).toBe(`@hackdevcode/dsh-${id}`)
   }
+  expect(patch[0]!.insert.find(row => row.id === 'chrome')?.config).toMatchObject({
+    mode: 'site', headless: false, isolated: false, vision: true, screenshotMaxWidth: 1280,
+  })
   const ctx = new Context()
   await ctx.plugin(Loader)
   if (!ctx.loader.internal) throw new Error('Loader module importer is unavailable')

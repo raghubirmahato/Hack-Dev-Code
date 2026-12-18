@@ -22,7 +22,8 @@
     - id: chrome
       name: '@hackdevcode/dsh-browser-use-chrome-devtools-mcp'
       config:
-        mode: launch
+        # Use the signed-in website browser when one is bound to a Chrome profile; otherwise launch a persistent browser.
+        mode: site
         headless: false
         isolated: false
         vision: true

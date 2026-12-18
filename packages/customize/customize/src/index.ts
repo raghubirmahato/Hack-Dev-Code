@@ -14,11 +14,13 @@ import type {
   CustomizeAppBuildResult,
   CustomizeAppChoice,
   CustomizeAppResult,
+  CustomizeChromeProfiles,
   CustomizeConnectResult,
   CustomizeConnectorChoice,
   CustomizeCustomServer,
   CustomizeServerChange,
   CustomizeSiteChoice,
+  CustomizeSiteProfileBinding,
   CustomizeSiteResult,
   CustomizeInstalledApp,
   CustomizeSnapshot,
@@ -147,6 +149,28 @@ export class Customize extends TypertRemoteService {
   @Remote('openSite')
   async openSite(id: string): Promise<void> {
     await this.run(directory => directory.openSite(id))
+  }
+
+  /**
+   * List the local Chrome-family profiles website sessions can use. Only Local State metadata and lock state are read.
+   * @param refresh - read the profiles again now instead of allowing a cached listing.
+   * @returns the browser source, profiles and an actionable non-fatal note when none can be listed.
+   * @throws {RemoteError} `customize/unavailable` or `customize/failed`.
+   */
+  @Remote('chromeProfiles')
+  async chromeProfiles(refresh: boolean): Promise<CustomizeChromeProfiles> {
+    return this.run(directory => directory.chromeProfiles(refresh))
+  }
+
+  /**
+   * Change a website session's browser profile binding to a detected Chrome profile or the dedicated isolated profile.
+   * @param id - the session id.
+   * @param profile - the new binding.
+   * @throws {RemoteError} `customize/unavailable` or `customize/failed`.
+   */
+  @Remote('setSiteProfile')
+  async setSiteProfile(id: string, profile: CustomizeSiteProfileBinding): Promise<void> {
+    await this.run(directory => directory.setSiteProfile(id, profile))
   }
 
   /**

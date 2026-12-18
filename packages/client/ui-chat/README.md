@@ -22,6 +22,7 @@ File-mention providers receive the viewed Session ID with the closing-turn owner
 - [Completed-turn footer](#completed-turn-footer)
 - [Turn Process Folding](#turn-process-folding)
 - [Grouped rendering](#grouped-rendering)
+- [Bounded mounted window](#bounded-mounted-window)
 - [Scroll ownership](#scroll-ownership)
 - [Model Experience](#model-experience)
 - [Known Limitations and Deferred Work](#known-limitations-and-deferred-work)
@@ -103,7 +104,7 @@ Preference menus restore focus to their trigger without scrolling before publish
 <a id="completed-turn-footer"></a>
 ## Completed-turn footer
 
-Artifact extensions can subscribe to one Turn and Node kind through `ChatNodeStore.turnDataSource`. The source includes hidden Nodes and exposes their business data in anchor order. Membership updates incrementally; only observed collections materialize ordered arrays, and unrelated Turns or kinds do not notify them.
+Artifact extensions can subscribe to one Turn and Node kind through `ChatNodeStore.turnDataSource`. The source includes hidden Nodes and exposes their business data in anchor order. Membership updates incrementally; only observed collections materialize ordered arrays, and unrelated Turns or kinds do not notify them. Per-key Node, process, and bottom sources are retained while their key is loaded or a consumer is subscribed; replacement prunes unobserved sources whose Nodes left the loaded window and empty unobserved Turn collections, so long Sessions do not keep stale keyed projections.
 
 The completed-turn action footer follows the recorded Turn end. Its action row starts 20px below preceding prose or extension content. Actions remain visible only on the latest Turn when its final visible content is a reply; other endings and historical Turns reveal actions on hover or keyboard focus. Devices without hover keep actions visible. An unavailable branch action opens its explanation on click or tap without creating a branch.
 
@@ -152,6 +153,15 @@ The session-scoped `conversation.chat.reasoning.body` single Slot offers the ori
 The Chat-node slot injects a reset-bound `useDisclosure` Hook for reasoning and tools. Intermediate renderers forward it without subscribing; each invocation owns independent open state. Source callbacks retain their receiver and stable identity. When an enclosing Turn actually hides a process member, its seat resets those disclosures without replacing component keys or changing the Hook reference. Display-mode changes preserve their open state.
 
 Process rows share one text and icon color in every Work details mode: tertiary at rest and secondary on hover, while error and warning text keeps its semantic color. Leading icons, disclosure chevrons, and their boxes scale with the content font-size delta.
+
+-----
+
+<a id="bounded-mounted-window"></a>
+## Bounded mounted window
+
+The loaded Chat transcript mounts a contiguous window of at most 120 `RenderEntry` rows, so a history with hundreds or thousands of loaded turns keeps a bounded DOM. Histories at or below the limit render completely with no window controls. Larger histories default to the tail window; **Show earlier loaded messages** and **Show later loaded messages** move the window by an overlapping 60-entry page, and the transcript scrolls to the newly revealed page. The explicit history **Load earlier** control still requests older Host pages whenever history remains; when entries are hidden before the current window, loading a page reveals the earliest loaded page. Turn-rail navigation and the back-to-bottom action reveal the target or reset the window to the tail, and own input follows the tail. Session scroll memory resolves a saved anchor when its entry is loaded.
+
+The `[data-chat-flow]` column publishes `data-chat-window-start`, `data-chat-window-end`, `data-chat-window-total`, `data-chat-window-hidden-earlier`, `data-chat-window-hidden-later`, and `data-chat-loaded-turns` (all loaded `turn-tail` Nodes, regardless of the mounted window). Older history prepends keep tail and keyed windows on their existing rows; when the window starts at the earliest loaded entry, the prepended page enters at the top and existing viewport anchoring remains in charge.
 
 -----
 

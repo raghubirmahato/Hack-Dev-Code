@@ -6,6 +6,7 @@
  */
 
 import { HarnessError } from '@hackdevcode/dsh-error'
+import { redactSecrets } from './redaction.ts'
 
 export { HarnessError }
 
@@ -214,7 +215,7 @@ export function errorChain(value: unknown): string {
       path.delete(current)
     }
   }
-  return render(value)
+  return redactSecrets(render(value))
 }
 
 /**

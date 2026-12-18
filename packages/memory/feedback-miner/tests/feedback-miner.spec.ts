@@ -426,7 +426,10 @@ describe('FeedbackMinerService', () => {
     const ctx = await createMinerHost(dbPath)
     try {
       const session = ctx.sessions.create()
-      const rawEmit = Reflect.get(ctx, 'emit') as (event: string, ...args: unknown[]) => void
+      const emit = ctx.emit.bind(ctx)
+      const rawEmit = (event: string, ...args: unknown[]): void => {
+        Reflect.apply(emit, undefined, [event, ...args])
+      }
       const updatedAt = 1_700_000_123_456
 
       // 1. Real feedback/committed negative rating creates a pending proposal card.
@@ -440,7 +443,7 @@ describe('FeedbackMinerService', () => {
           updatedAt,
         },
       }
-      rawEmit.call(ctx, 'feedback/committed', {
+      rawEmit('feedback/committed', {
         meta: { id: session.id },
         inheritedEventCount: 0,
         events: [{ type: 'feedback/message-put', data: feedbackPayload }],
@@ -453,7 +456,7 @@ describe('FeedbackMinerService', () => {
       await ctx.feedbackMiner.flush()
 
       // Positive feedback MUST NOT create a proposal card.
-      rawEmit.call(ctx, 'feedback/committed', {
+      rawEmit('feedback/committed', {
         meta: { id: session.id },
         inheritedEventCount: 0,
         events: [{

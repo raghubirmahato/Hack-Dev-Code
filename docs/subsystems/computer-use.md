@@ -2,7 +2,7 @@
 
 Computer use lets a model observe and operate the local desktop through a configured provider. The shared DSH capability is called **computer use**; **Cua Driver** names the upstream implementation.
 
-[Computer Use](../../packages/experimental/cua-bundle/README.md) is an optional experimental bundle for macOS and Windows.
+[Computer Use](../../packages/bundle/cua-bundle/README.md) is an optional experimental bundle for macOS, Windows and Linux. Its composition always selects one platform provider: native macOS CUA on Darwin, and the cross-platform Cua Driver native provider elsewhere.
 
 Both native providers use the [shared CUA library](../../packages/computer-use/cua/README.md#use-this-package) to check configured and saved application grants. When a decision is needed, the library asks the user through User Questions.
 
@@ -30,7 +30,7 @@ Mount [`dsh-computer-use`](../../packages/computer-use/computer-use/README.md) a
 | [macOS CUA](../../packages/computer-use/cua-macos/README.md) | Swift helper using macOS Accessibility |
 | [Windows CUA](../../packages/experimental/cua-windows/README.md) | .NET helper using Windows UI Automation |
 | [Cua Driver MCP](../../packages/experimental/computer-use-cua-driver-mcp/README.md) | An already installed `cua-driver` executable connected through MCP |
-| [Cua Driver native](../../packages/computer-use/computer-use-cua-driver-native/README.md) | The platform-native runtime installed with the npm dependency |
+| [Cua Driver native](../../packages/computer-use/computer-use-cua-driver-native/README.md) | The platform-native runtime installed with the npm dependency; default on Windows and Linux, including whole-desktop `desktop_*` tools |
 
 The two Cua Driver providers are public experimental npm packages. Mount one explicitly to expose its upstream tool catalog. The shared service registers only a name and rejects any second provider, including another instance with the same name. It has no common desktop-operation methods or model-controlled selector.
 
@@ -44,7 +44,7 @@ One registered provider does not reserve a desktop for a Session. Callers coordi
 
 Tools use the normal execution pipeline and Session log. Image-capable model routes with an attachment store receive durable screenshots; unsupported image routes receive the existing MCP image diagnostic. Provider READMEs own installation, permission, and platform limitations.
 
-The [decision record](../../.agents/notes/implemented/architecture/2026-09-12-computer-use-provider-registration.md) explains the registration-only service and the two Cua Driver integrations.
+The decision record explains the registration-only service and the two Cua Driver integrations.
 
 <!-- BEGIN GENERATED cordis-surface (gen-cordis-catalog.ts) — do not edit between markers -->
 
@@ -182,4 +182,98 @@ screenshotRequestTarget(image: ImageAttachmentRef): ImageRequestTarget | undefin
 Types: [Agent](core.md) · [ImageAttachmentRef](attachment.md) · [ImageRequestTarget](attachment.md)
 
 Source: [`packages/computer-use/cua/src/tool-registration.ts`](../../packages/computer-use/cua/src/tool-registration.ts)
+
+<a id="cua-events"></a>
+
+### `cua/*` events
+
+<a id="cuaaction--emit"></a>
+
+#### `cua/action` — emit
+
+A Computer Use desktop action started or finished.
+
+```ts cordis-catalog
+/**
+ * A Computer Use desktop action started or finished.
+ * @param event - Tool identity, timing, outcome and optional target bounds.
+ * @mode emit
+ */
+'cua/action'(event: CuaActionEvent): void
+```
+
+Source: [`packages/computer-use/computer-use-cua-driver-native/src/events.ts`](../../packages/computer-use/computer-use-cua-driver-native/src/events.ts)
+
+<a id="cuaaction--emit"></a>
+
+#### `cua/action` — emit
+
+A Computer Use desktop action started or finished; observed to draw overlay progress for Live talk.
+
+```ts cordis-catalog
+/**
+ * A Computer Use desktop action started or finished; observed to draw overlay progress for Live talk.
+ * @param event - Tool identity, timing, outcome and optional target bounds.
+ * @mode emit
+ */
+'cua/action'(event: LiveTalkCuaActionEvent): void
+```
+
+Source: [`packages/media/live-talk/src/index.ts`](../../packages/media/live-talk/src/index.ts)
+
+<a id="cuaaction--emit"></a>
+
+#### `cua/action` — emit
+
+Emitted by Computer Use when an action starts or finishes. Only `finish` events are recorded as `computer-use` experience metrics.
+
+```ts cordis-catalog
+/**
+ * Emitted by Computer Use when an action starts or finishes. Only `finish`
+ * events are recorded as `computer-use` experience metrics.
+ * @param event - action lifecycle payload with tool, phase, timestamp, and optional result.
+ * @mode emit
+ */
+'cua/action'(event: CuaActionEvent): void
+```
+
+Source: [`packages/memory/website-playbooks/src/index.ts`](../../packages/memory/website-playbooks/src/index.ts)
+
+<a id="cuabefore-action--waterfall"></a>
+
+#### `cua/before-action` — waterfall
+
+Gate before a Computer Use action is dispatched. A listener may throw to refuse the action (for example while the person has taken over, paused live collaboration or pressed the emergency stop); listeners that allow it call `next()`.
+
+```ts cordis-catalog
+/**
+ * Gate before a Computer Use action is dispatched. A listener may throw to refuse the action (for example while
+ * the person has taken over, paused live collaboration or pressed the emergency stop); listeners that allow it
+ * call `next()`.
+ * @param event - Tool identity, action label and optional target.
+ * @param next - Continue to the next gate listener or the action.
+ * @mode waterfall
+ */
+'cua/before-action'(event: CuaBeforeActionEvent, next: () => Promise<void>): Promise<void>
+```
+
+Source: [`packages/computer-use/computer-use-cua-driver-native/src/events.ts`](../../packages/computer-use/computer-use-cua-driver-native/src/events.ts)
+
+<a id="cuabefore-action--waterfall"></a>
+
+#### `cua/before-action` — waterfall
+
+Gate before a Computer Use action is dispatched; throws while Live talk is paused, taken over, or stopped.
+
+```ts cordis-catalog
+/**
+ * Gate before a Computer Use action is dispatched; throws while Live talk is paused, taken over, or stopped.
+ * @param event - Tool identity, action label and optional target.
+ * @param next - Continue to the next gate listener or the action.
+ * @mode waterfall
+ */
+'cua/before-action'(event: LiveTalkCuaBeforeActionEvent, next: () => Promise<void>): Promise<void>
+```
+
+Source: [`packages/media/live-talk/src/index.ts`](../../packages/media/live-talk/src/index.ts)
 <!-- END GENERATED cordis-surface -->

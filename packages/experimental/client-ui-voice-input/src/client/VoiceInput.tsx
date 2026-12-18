@@ -7,9 +7,9 @@ import type {
   SpeechPreparationOptions, SpeechProviderId, SpeechProviderView, SpeechSelection, SpeechSelectionPatch, Transcript,
 } from '@hackdevcode/dsh-experimental-speech-to-text/types'
 import type { RemoteResult } from '@hackdevcode/dsh-typert-protocol'
-import { audioBase64, type Recording } from './audio.ts'
+import { audioBase64, RecordingError, type Recording } from './audio.ts'
 import { detectVocabularyCorrections } from './correction-detector.ts'
-import { failureText } from './failure-text.ts'
+import { boundAlertText, failureText } from './failure-text.ts'
 import { canRecord, localProvider, selectedProvider, voiceGuidance } from './guidance.ts'
 import type { MicrophoneDevice } from './microphone-device.ts'
 import type { SpeechReadiness } from './readiness.ts'
@@ -25,6 +25,20 @@ export interface VoiceLiveTalkView {
   readonly phase: 'idle' | 'listening' | 'thinking' | 'working' | 'speaking'
   readonly sessionId?: string | undefined
   readonly error?: string | undefined
+  /** True while paused or taken over; the microphone and voice output stay silent. */
+  readonly paused?: boolean | undefined
+  /** True when the person took over control from the voice agent. */
+  readonly takeover?: boolean | undefined
+  /** True when Live talk was stopped and Computer Use remains gated until resume or dismissal. */
+  readonly stopped?: boolean | undefined
+  /** Optional read-only preflight status for the utterance currently being spoken. */
+  readonly speculation?: 'idle' | 'running' | 'ready' | 'stale' | 'failed' | undefined
+  /** Status line from the Host overlay contract (action progress, error, or interim transcript). */
+  readonly statusText?: string | undefined
+  /** Latest interim transcript reported before an utterance is finalized. */
+  readonly interimTranscript?: string | undefined
+  /** Bounded read-only summary prepared on speech onset. */
+  readonly prefetchSummary?: string | undefined
 }
 
 /** Host calls injected without exposing a Cordis Context to React. */
@@ -121,17 +135,32 @@ interface LiveTalkControlProps {
   readonly t: VoiceInputProps['t']
 }
 
+function liveErrorText(error: string, t: VoiceInputProps['t']): string {
+  switch (error) {
+    case 'unavailable':
+    case 'permission':
+    case 'empty':
+    case 'cancelled':
+    case 'interrupted':
+    case 'deviceMissing':
+      return failureText(new RecordingError(error), t)
+    default:
+      return boundAlertText(error)
+  }
+}
+
 function LiveTalkControl({ sessionId, usable, locked, useLiveTalk, toggleLiveTalk, t }: LiveTalkControlProps) {
   const live = useLiveTalk(value => value)
   const activeHere = live.active && (live.sessionId === undefined || live.sessionId === sessionId)
+  const errorText = live.error !== undefined && live.error.length > 0 ? liveErrorText(live.error, t) : undefined
   const phaseLabel = live.phase === 'listening' ? t('live.phase.listening')
     : live.phase === 'thinking' ? t('live.phase.thinking')
       : live.phase === 'working' ? t('live.phase.working')
         : live.phase === 'speaking' ? t('live.phase.speaking') : t('live.button')
-  const tooltipText = live.error !== undefined && live.error.length > 0
-    ? live.error
+  const tooltipText = errorText !== undefined
+    ? errorText
     : t(activeHere ? 'live.stop' : 'live.start')
-  return <Tooltip label={tooltipText} disabled={!usable && !activeHere && live.error === undefined} side="top" portal>
+  return <Tooltip label={tooltipText} disabled={!usable && !activeHere && errorText === undefined} side="top" portal>
     <span className={css.triggerAnchor}>
       <Button
         type="button"
@@ -148,8 +177,8 @@ function LiveTalkControl({ sessionId, usable, locked, useLiveTalk, toggleLiveTal
         {activeHere && <StateDot state="ongoing" />}
         <span>{activeHere ? phaseLabel : t('live.button')}</span>
       </Button>
-      {live.error !== undefined && live.error.length > 0 && (
-        <span className={css.feedbackText} role="alert">{live.error}</span>
+      {errorText !== undefined && (
+        <span className={css.feedbackText} role="alert">{errorText}</span>
       )}
     </span>
   </Tooltip>
@@ -164,6 +193,7 @@ export function VoiceInput({
   const navigable = usePluginNavigation(present => present)
   const signInPresent = useAccountSignIn(present => present)
   const provider = selectedProvider(catalog), local = localProvider(catalog)
+  const accountSignIn = signInPresent && provider?.authKind !== 'api-key'
   const vocabulary = catalog?.dictation?.vocabulary ?? []
   // A provider switch blocks recording until the catalog shows the new selection, so no recording reaches the old one.
   const [switching, setSwitching] = useState<SpeechProviderId>()
@@ -244,20 +274,7 @@ export function VoiceInput({
     active.phase = 'transcribing'
     const run = generation.current
     clearTimeout(active.timer); setPhase('transcribing')
-    try {
-      if (active.phraseCount > 0 && transcribePhrase !== undefined) {
-        const trailing = active.capture.flushPendingPhrase()
-        await disposeRecording(active.capture)
-        if (trailing !== undefined) enqueuePhrase(active, run, trailing)
-        await active.phraseQueue
-        if (run !== generation.current) return
-        if (active.liveText.trim() === '') { feedback(t('empty')); return }
-        setLastDictated(active.liveText.trim())
-        setPhase('idle')
-        return
-      }
-      const audio = await active.capture.stop(active.maxDurationSeconds)
-      if (run !== generation.current) return
+    const transcribeRecording = async (audio: Uint8Array<ArrayBuffer>): Promise<void> => {
       if (audio.byteLength > active.maxAudioBytes) { feedback(t('tooLarge')); return }
       const result = await transcribe({ audioBase64: audioBase64(audio), providerId: active.selection.providerId,
         language: active.selection.language }, active.abort.signal)
@@ -265,7 +282,7 @@ export function VoiceInput({
       if (!result.ok) {
         const code = result.error.code === 'speech/transcription-failed' ? result.error.details.code : undefined
         if (code === undefined) { feedback(t('failed', { message: result.error.message })); return }
-        feedback(t(`failure.${code}`), code === 'sign-in-required' && signInPresent ? { kind: 'sign-in' }
+        feedback(t(`failure.${code}`), code === 'sign-in-required' && accountSignIn ? { kind: 'sign-in' }
           : (code === 'service-unavailable' || code === 'quota-exceeded') && local !== undefined
             ? { kind: 'use-local', provider: local } : undefined)
         return
@@ -274,6 +291,32 @@ export function VoiceInput({
       if (!inputActions.insertText(result.value.text, active.span)) { setPending(result.value.text); feedback(t('conflict')); return }
       setLastDictated(result.value.text)
       setPhase('idle')
+    }
+    try {
+      if (active.phraseCount > 0 && transcribePhrase !== undefined) {
+        const trailing = active.capture.flushPendingPhrase()
+        if (trailing !== undefined) enqueuePhrase(active, run, trailing)
+        // Stop capture while live phrases settle so a failed or empty partial result can still recover the complete recording.
+        const stopped = active.capture.stop(active.maxDurationSeconds).then(
+          audio => ({ ok: true as const, audio }),
+          (failure: unknown) => ({ ok: false as const, failure }),
+        )
+        await active.phraseQueue
+        if (run !== generation.current) { await stopped; return }
+        if (active.liveText.trim() !== '') {
+          await stopped
+          setLastDictated(active.liveText.trim())
+          setPhase('idle')
+          return
+        }
+        const full = await stopped
+        if (!full.ok) throw full.failure
+        await transcribeRecording(full.audio)
+        return
+      }
+      const audio = await active.capture.stop(active.maxDurationSeconds)
+      if (run !== generation.current) return
+      await transcribeRecording(audio)
     } catch (failure) {
       await disposeRecording(active.capture)
       if (run === generation.current) feedback(failureText(failure, t))
@@ -294,7 +337,8 @@ export function VoiceInput({
         current.current = undefined
         clearTimeout(active.timer); active.abort.abort()
         feedback(failureText(failure, t))
-      }, transcribePhrase === undefined ? undefined : {
+      // Automatic language detection needs the complete utterance; per-phrase hints can mis-detect short or silence-padded chunks.
+      }, transcribePhrase === undefined || active.selection.language === 'auto' ? undefined : {
         onPhrase: (wav) => { enqueuePhrase(active, run, wav) },
       })
       if (run !== generation.current || current.current !== active) return
@@ -346,7 +390,7 @@ export function VoiceInput({
     <VoiceSetupDialog open={setupOpen && guidance !== null} kind={guidance ?? 'unavailable'}
       onDismiss={() => { setSetupOpen(false) }}
       onOpenDetails={navigable ? () => { setSetupOpen(false); openSettings() } : undefined}
-      onSignIn={signInPresent ? requestSignIn : undefined} onUseLocal={local === undefined ? undefined : () => { useLocal(local) }} t={t} />
+      onSignIn={accountSignIn ? requestSignIn : undefined} onUseLocal={local === undefined ? undefined : () => { useLocal(local) }} t={t} />
   </>
   return <div className={css.captureRow} data-voice-activity={phase}>
     <Button type="button" className={css.roundButton} size="sm" aria-label={t(pending ? 'discard' : 'cancel')}

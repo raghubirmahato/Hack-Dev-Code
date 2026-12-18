@@ -1,6 +1,6 @@
-- region "配对此设备":
-  - heading "配对此设备" [level=2]
-  - paragraph: 申请后，在另一台Signed in设备的“Settings → Remote connection”核对配对码并Approve，此设备将AutomaticSign in。
-  - button "正在申请配对…" [disabled]
-  - button "取消申请"
-  - status: 请求过于频繁，LaterAutomatic重试…
+- region "Pair this device":
+  - heading "Pair this device" [level=2]
+  - paragraph: After requesting, open Settings → Remote connection on another signed-in device. Match the pairing code and approve to sign in here automatically.
+  - button "Requesting approval…" [disabled]
+  - button "Cancel request"
+  - status: Too many requests. Retrying shortly…

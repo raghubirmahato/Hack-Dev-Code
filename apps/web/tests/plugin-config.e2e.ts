@@ -16,7 +16,7 @@ import {
   assertFixtureInventory, captureStableAria, compareOrRefreshGolden,
   launchWebScaffold, watchConsole, webSnapshotMode, type WebScaffold,
 } from './scaffold.ts'
-import { PLUGIN_TOGGLE_SETTLE_MS, ZH_BROWSER_LOCALE, openSettings, saveFailureShot } from './support.ts'
+import { PLUGIN_TOGGLE_SETTLE_MS, openSettings, saveFailureShot } from './support.ts'
 
 const SNAPSHOT_DIR = fileURLToPath(new URL('./expected/plugin-config', import.meta.url))
 const OFFICIAL_EXPECTED = join(SNAPSHOT_DIR, 'official.expected.md')
@@ -25,6 +25,25 @@ const BUNDLE_EXPECTED = join(SNAPSHOT_DIR, 'bundle.expected.md')
 const FIXTURE_PLUGINS = fileURLToPath(new URL('./fixtures/plugins', import.meta.url))
 const MODE = webSnapshotMode()
 const UNUSED_KEY_ENV = 'DSH_PLUGIN_CONFIG_E2E_UNUSED_KEY'
+const SHELL_ENTRY_ID = process.platform === 'win32' ? 'pwsh-sandbox' : 'bash-sandbox'
+const SHELL_TIMEOUT_DEFAULT = process.platform === 'win32' ? '120000' : '60000'
+
+/**
+ * Open the Plugins page from Settings: the workspace pages live under Tools,
+ * and opening Plugins closes the Settings dialog.
+ * @param target - the page under test.
+ * @returns the Plugins panel.
+ */
+async function openPluginsFromSettings(target: Page): Promise<Locator> {
+  await openSettings(target, 'en')
+  const settings = target.getByRole('dialog', { name: 'Settings', exact: true })
+  await settings.getByRole('button', { name: 'Tools', exact: true }).click()
+  await settings.getByRole('button', { name: 'Plugins Open', exact: true }).click()
+  await settings.waitFor({ state: 'hidden' })
+  const plugins = target.locator('[data-plugin-panel]')
+  await plugins.waitFor({ timeout: 10_000 })
+  return plugins
+}
 
 describe('web e2e: plugin configuration pages', () => {
   let scaffold: WebScaffold
@@ -43,9 +62,7 @@ describe('web e2e: plugin configuration pages', () => {
       profile: { packages: [{ dir: join(FIXTURE_PLUGINS, 'fixture-live-client') }] },
     })
     browser = await chromium.launch()
-    // Chinese browser: the pages assert the localized copy the client derives
-    // from it, as the rest of the settings surface does.
-    page = await browser.newPage({ viewport: { width: 1680, height: 1000 }, locale: ZH_BROWSER_LOCALE })
+    page = await browser.newPage({ viewport: { width: 1680, height: 1000 }, locale: 'en-US' })
     tripwire = watchConsole(page)
     await page.goto(scaffold.authenticatedUrl, { waitUntil: 'load' })
     await page.waitForSelector('[class*="frame"]', { timeout: 30_000 })
@@ -62,12 +79,14 @@ describe('web e2e: plugin configuration pages', () => {
    * dialog a previous scenario left open and leaves whatever page it opened.
    */
   async function openPlugins(): Promise<Locator> {
-    if (await page.getByRole('dialog', { name: 'Settings' }).count() > 0) {
-      await page.keyboard.press('Escape')
-      await expect.poll(() => page.getByRole('dialog', { name: 'Settings' }).count(), { timeout: 5_000 }).toBe(0)
-    }
-    await page.getByRole('navigation', { name: 'Global panels' }).getByRole('button', { name: '\u63d2\u4ef6', exact: true }).click()
     const panel = page.locator('[data-plugin-panel]')
+    if (!await panel.isVisible().catch(() => false)) {
+      if (await page.getByRole('dialog', { name: 'Settings' }).count() > 0) {
+        await page.keyboard.press('Escape')
+        await expect.poll(() => page.getByRole('dialog', { name: 'Settings' }).count(), { timeout: 5_000 }).toBe(0)
+      }
+      await openPluginsFromSettings(page)
+    }
     await panel.waitFor({ timeout: 10_000 })
     while (await panel.getByRole('button', { name: /^Back/ }).count() > 0) {
       await panel.getByRole('button', { name: /^Back/ }).first().click()
@@ -78,7 +97,7 @@ describe('web e2e: plugin configuration pages', () => {
 
   /** Open one official plugin's page from its card and wait for its form. */
   async function openPage(panel: Locator, title: string): Promise<void> {
-    await panel.getByRole('button', { name: `\u67e5\u770b ${title}`, exact: true }).click()
+    await panel.getByRole('button', { name: `View ${title}`, exact: true }).click()
     await panel.locator('[data-plugin-config]').waitFor({ timeout: 10_000 })
   }
 
@@ -93,13 +112,13 @@ describe('web e2e: plugin configuration pages', () => {
 
     // Every page the shipped web composition exposes: the shell executor, the
     // agent loop, subagent selection, and the DeepSeek search provider.
-    await panel.getByRole('button', { name: '\u67e5\u770b Web search and fetch', exact: true }).waitFor({ timeout: 20_000 })
+    await panel.getByRole('button', { name: 'View Web search and fetch', exact: true }).waitFor({ timeout: 20_000 })
     const basic = panel.locator('[data-plugin-group="basic"]')
     expect(await basic.locator('[data-plugin-item]').count()).toBe(4)
     expect(await basic.locator(':scope > ul > li').evaluateAll(cards => cards.map(card => card.getAttribute('data-plugin-item'))))
       .toEqual(['subagent', 'web-search', 'agent-loop', 'shell'])
-    for (const title of ['\u5b50Agent', 'Web search and fetch', 'Agent loop', '\u7ec8\u7aef']) {
-      expect(await basic.getByRole('button', { name: `\u67e5\u770b ${title}`, exact: true }).count()).toBe(1)
+    for (const title of ['Subagent', 'Web search and fetch', 'Agent loop', 'Shell']) {
+      expect(await basic.getByRole('button', { name: `View ${title}`, exact: true }).count()).toBe(1)
     }
     // A card carries the one-liner; the fields wait for the page.
     expect(await basic.getByText('Limit how long each command may run and how much it may output.', { exact: true }).count()).toBe(1)
@@ -125,9 +144,9 @@ describe('web e2e: plugin configuration pages', () => {
     expect(await basic.count()).toBe(0)
     expect(await extensions.count()).toBe(0)
     expect(await panel.locator('[data-plugin-group="bundles"]').count()).toBe(0)
-    await panel.getByRole('button', { name: '\u67e5\u770b Developer tools', exact: true }).click()
+    await panel.getByRole('button', { name: 'View Developer tools', exact: true }).click()
     await panel.locator('[data-plugin-detail]').waitFor()
-    await panel.getByRole('button', { name: 'Back Experimental plugins', exact: true }).click()
+    await panel.getByRole('button', { name: 'Back to Experimental plugins', exact: true }).click()
     await panel.getByRole('heading', { name: 'Experimental plugins', exact: true, level: 1 }).waitFor()
     await panel.getByRole('button', { name: 'Back to plugins', exact: true }).focus()
     await page.keyboard.press('Space')
@@ -154,7 +173,7 @@ describe('web e2e: plugin configuration pages', () => {
     const searchSection = panel.getByRole('region', { name: 'Web search provider', exact: true })
     const fetchSection = panel.getByRole('region', { name: 'Web fetch provider', exact: true })
     const count = panel.getByLabel('Results per search', { exact: true })
-    const save = panel.getByRole('button', { name: '\u4fdd\u5b58', exact: true })
+    const save = panel.getByRole('button', { name: 'Save', exact: true })
     /** Pick one entry from a menu. */
     async function choose(menu: Locator, label: string): Promise<void> {
       await menu.click()
@@ -185,7 +204,7 @@ describe('web e2e: plugin configuration pages', () => {
       'Follows the conversation\'s model: DeepSeek models use DeepSeek server-side search, which has no per-search charge; other models use DeepSeek Search API.', { exact: true },
     ).count()).toBe(1)
     expect(await searchSection.getByRole('link', { name: 'Search & Fetch guide', exact: true }).getAttribute('href'))
-      .toBe('https://api-docs.deepseek.com/zh-cn/guides/search')
+      .toBe('https://api-docs.deepseek.com/guides/search')
     expect(await searchSection.getByRole('textbox').count()).toBe(0)
     expect(await save.isDisabled()).toBe(true)
 
@@ -196,10 +215,10 @@ describe('web e2e: plugin configuration pages', () => {
     await expect.poll(settingsDocument).toContain('searchProvider: deepseek-search-api')
     expect(await panel.getByRole('button', { name: 'Web search provider DeepSeek Search API', exact: true }).count()).toBe(1)
     expect(await panel.getByRole('link', { name: 'Search & Fetch guide', exact: true }).getAttribute('href'))
-      .toBe('https://api-docs.deepseek.com/zh-cn/guides/search')
+      .toBe('https://api-docs.deepseek.com/guides/search')
     // Each section shows the description its selected provider registered with the Host, in the active language.
-    expect(await searchSection.getByText('\u4f1a\u4ea7\u751f\u8d39\u7528\uff0c\u7531\u300cBilling\u300d\u9009\u5b9a\u7684\u8d26\u53f7\u6216 API Key \u652f\u4ed8\u3002', { exact: true }).count()).toBe(1)
-    expect(await fetchSection.getByText('\u514d\u8d39\uff0c\u53ef\u8bbf\u95ee\u5185\u7f51\u548c\u672c\u673a\u3002Unsupported\u9700\u8981 JavaScript \u6216Sign in\u7684Page\uff0c\u4e5fUnsupported PDF\u3002', { exact: true }).count()).toBe(1)
+    expect(await searchSection.getByText('Incurs charges, paid by the account or API key chosen under Billing.', { exact: true }).count()).toBe(1)
+    expect(await fetchSection.getByText('Free, and can reach intranet and local addresses. Does not support pages that need JavaScript or sign-in, or PDFs.', { exact: true }).count()).toBe(1)
     // The Fetch API suggestion is text, not an action.
     expect(await fetchSection.getByRole('button').count()).toBe(1)
     expect(await save.isDisabled()).toBe(true)
@@ -217,11 +236,11 @@ describe('web e2e: plugin configuration pages', () => {
 
     // The Fetch API shows only its billing menu, and the page saves the billing with the selection.
     await choose(fetchMenu, 'DeepSeek Fetch API')
-    expect(await fetchSection.getByText('\u65e0\u6cd5\u8bbf\u95ee\u5185\u7f51\u548c\u672c\u673a\u3002\u4f1a\u4ea7\u751f\u8d39\u7528\uff0c\u7531\u300cBilling\u300d\u9009\u5b9a\u7684\u8d26\u53f7\u6216 API Key \u652f\u4ed8\u3002', { exact: true }).count()).toBe(1)
+    expect(await fetchSection.getByText("Can't reach intranet or local addresses. Incurs charges, paid by the account or API key chosen under Billing.", { exact: true }).count()).toBe(1)
     expect(await fetchSection.getByRole('textbox').count()).toBe(0)
     expect(await fetchSection.getByRole('button').count()).toBe(2)
     const fetchBilling = panel.locator('#plugin-config-web-fetch-billing')
-    await choose(fetchBilling, 'DeepSeek API Key')
+    await choose(fetchBilling, 'DeepSeek API key')
     await fetchSection.getByText('Uses the API key from the Models page; set one first.', { exact: true }).waitFor()
     await save.click()
     await expect.poll(() => save.isDisabled()).toBe(true)
@@ -280,40 +299,40 @@ describe('web e2e: plugin configuration pages', () => {
 
   it('saves subagent limits and resets them to the deployment defaults', async () => {
     const panel = await openPlugins()
-    await openPage(panel, '\u5b50Agent')
+    await openPage(panel, 'Subagent')
     const depth = panel.getByLabel('Maximum recursion depth', { exact: true })
     const capacity = panel.getByLabel('Subagent parallelism limit', { exact: true })
-    expect(await depth.inputValue()).toBe('1')
+    expect(await depth.inputValue()).toBe('3')
     expect(await capacity.inputValue()).toBe('8')
     await depth.fill('2')
     await capacity.fill('12')
-    await panel.getByRole('button', { name: '\u4fdd\u5b58', exact: true }).click()
-    await expect.poll(() => panel.getByRole('button', { name: '\u4fdd\u5b58', exact: true }).isDisabled()).toBe(true)
+    await panel.getByRole('button', { name: 'Save', exact: true }).click()
+    await expect.poll(() => panel.getByRole('button', { name: 'Save', exact: true }).isDisabled()).toBe(true)
     await expect.poll(settingsDocument).toContain('maxActiveSubagents: 12')
     await expect.poll(settingsDocument).toContain('maxDepth: 2')
     await openPlugins()
-    await openPage(panel, '\u5b50Agent')
+    await openPage(panel, 'Subagent')
     const snapshot = await captureStableAria(page, '[data-plugin-panel]', scaffold.workspaceCwd)
     await compareOrRefreshGolden(join(SNAPSHOT_DIR, 'subagent.expected.md'), snapshot, MODE)
     const controlHeight = await depth.evaluate(element => element.getBoundingClientRect().height)
     await depth.fill('1.5')
     expect(await depth.evaluate(element => element.getBoundingClientRect().height)).toBe(controlHeight)
-    expect(await panel.getByRole('button', { name: '\u4fdd\u5b58', exact: true }).isDisabled()).toBe(true)
+    expect(await panel.getByRole('button', { name: 'Save', exact: true }).isDisabled()).toBe(true)
     await depth.fill('2')
-    await panel.getByRole('button', { name: '\u6062\u590dDefault', exact: true }).first().click()
-    await panel.getByRole('button', { name: '\u6062\u590dDefault', exact: true }).first().click()
-    await panel.getByRole('button', { name: '\u4fdd\u5b58', exact: true }).click()
-    await expect.poll(() => panel.getByRole('button', { name: '\u4fdd\u5b58', exact: true }).isDisabled()).toBe(true)
+    await panel.getByRole('button', { name: 'Reset to default', exact: true }).first().click()
+    await panel.getByRole('button', { name: 'Reset to default', exact: true }).first().click()
+    await panel.getByRole('button', { name: 'Save', exact: true }).click()
+    await expect.poll(() => panel.getByRole('button', { name: 'Save', exact: true }).isDisabled()).toBe(true)
     await openPlugins()
-    await openPage(panel, '\u5b50Agent')
-    expect(await depth.inputValue()).toBe('1')
+    await openPage(panel, 'Subagent')
+    expect(await depth.inputValue()).toBe('3')
     expect(await capacity.inputValue()).toBe('8')
     await panel.getByRole('button', { name: 'Back to plugins', exact: true }).click()
   })
 
   it('opens field explanations with the keyboard and retains unsaved edits', async () => {
     const panel = await openPlugins()
-    await openPage(panel, '\u5b50Agent')
+    await openPage(panel, 'Subagent')
     const depth = panel.getByLabel('Maximum recursion depth', { exact: true })
     await depth.fill('2')
     const depthHelp = panel.getByRole('button', { name: 'About maximum recursion depth', exact: true })
@@ -333,14 +352,14 @@ describe('web e2e: plugin configuration pages', () => {
     const capacityRules = panel.getByRole('region', { name: 'About the Subagent parallelism limit', exact: true })
     expect(await capacityRules.getByText('Total live Subagents under the same main Agent, across all recursion levels. The main Agent is excluded. New start requests are rejected when the limit is reached.', { exact: true }).count()).toBe(1)
     await panel.getByRole('button', { name: 'Back to plugins', exact: true }).click()
-    await openPage(panel, '\u5b50Agent')
-    expect(await depth.inputValue()).toBe('1')
+    await openPage(panel, 'Subagent')
+    expect(await depth.inputValue()).toBe('3')
   })
 
   it('saves limits and the model allowlist together from the shared card', async () => {
     onTestFailed(() => saveFailureShot(page, 'web-e2e-plugin-config-subagent-model-selection'))
     const panel = await openPlugins()
-    await openPage(panel, '\u5b50Agent')
+    await openPage(panel, 'Subagent')
     const toggle = panel.getByRole('switch', { name: 'Allow agents to choose models for Subagents' })
 
     await panel.getByLabel('Maximum recursion depth', { exact: true }).fill('2')
@@ -351,7 +370,7 @@ describe('web e2e: plugin configuration pages', () => {
     await models.waitFor({ timeout: 10_000 })
     const firstModel = models.getByRole('checkbox').first()
     await firstModel.check()
-    const save = panel.getByRole('button', { name: '\u4fdd\u5b58', exact: true })
+    const save = panel.getByRole('button', { name: 'Save', exact: true })
     await save.click()
 
     // The Save label returns only after both namespace controllers settle.
@@ -372,7 +391,7 @@ describe('web e2e: plugin configuration pages', () => {
       .toBe(true)
     await expect.poll(() => toggle.getAttribute('aria-checked'), { timeout: 5_000 }).toBe('false')
     await openPlugins()
-    await openPage(panel, '\u5b50Agent')
+    await openPage(panel, 'Subagent')
     await panel.getByRole('button', { name: /^Default Subagent model DeepSeek-V4-Flash · / }).waitFor()
     expect(tripwire.pageErrors).toEqual([])
   }, 60_000)
@@ -380,21 +399,21 @@ describe('web e2e: plugin configuration pages', () => {
   it('stages an edit and writes it only when saved', async () => {
     onTestFailed(() => saveFailureShot(page, 'web-e2e-plugin-config-write'))
     const panel = await openPlugins()
-    await openPage(panel, '\u7ec8\u7aef')
-    const entry = [...scaffold.ctx.loader.entries()].find(row => row.options.id === 'bash-sandbox')!
+    await openPage(panel, 'Shell')
+    const entry = [...scaffold.ctx.loader.entries()].find(row => row.options.id === SHELL_ENTRY_ID)!
     const fiber = entry.fiber
 
     const timeout = panel.getByLabel('Command timeout (ms)')
     await timeout.waitFor({ timeout: 10_000 })
     // The composed default this deployment ships, before any user layer.
-    expect(await timeout.inputValue()).toBe('60000')
+    expect(await timeout.inputValue()).toBe(SHELL_TIMEOUT_DEFAULT)
     await timeout.fill('12000')
     await timeout.blur()
 
     // Nothing crosses the wire until the user saves: leaving the control is
     // not a decision to store the value.
     expect(await settingsDocument()).not.toContain('timeoutMs')
-    const save = panel.getByRole('button', { name: '\u4fdd\u5b58', exact: true })
+    const save = panel.getByRole('button', { name: 'Save', exact: true })
     await expect.poll(() => save.isEnabled(), { timeout: 5_000 }).toBe(true)
     await save.click()
 
@@ -405,7 +424,7 @@ describe('web e2e: plugin configuration pages', () => {
     // Presence in the user layer is what the badge reports, and the reset is
     // offered only for a field that has one.
     await expect.poll(() => panel.getByText('Overridden').count(), { timeout: 5_000 }).toBe(1)
-    expect(await panel.getByRole('button', { name: '\u6062\u590dDefault' }).count()).toBe(1)
+    expect(await panel.getByRole('button', { name: 'Reset to default' }).count()).toBe(1)
     // A settled form offers no save to repeat.
     await expect.poll(() => save.isDisabled(), { timeout: 5_000 }).toBe(true)
     expect(tripwire.pageErrors).toEqual([])
@@ -414,14 +433,14 @@ describe('web e2e: plugin configuration pages', () => {
   it('drops a staged edit when the page is left, without touching the document', async () => {
     onTestFailed(() => saveFailureShot(page, 'web-e2e-plugin-config-leave'))
     const panel = await openPlugins()
-    await openPage(panel, '\u7ec8\u7aef')
+    await openPage(panel, 'Shell')
     const timeout = panel.getByLabel('Command timeout (ms)')
     await timeout.waitFor({ timeout: 10_000 })
 
     await timeout.fill('7000')
     await panel.getByRole('button', { name: 'Back to plugins' }).click()
     await panel.getByRole('heading', { name: 'Built-in plugin settings', exact: true }).waitFor({ timeout: 10_000 })
-    await openPage(panel, '\u7ec8\u7aef')
+    await openPage(panel, 'Shell')
 
     await expect.poll(() => panel.getByLabel('Command timeout (ms)').inputValue(), { timeout: 5_000 }).toBe('12000')
     expect(await settingsDocument()).toContain('timeoutMs: 12000')
@@ -431,13 +450,13 @@ describe('web e2e: plugin configuration pages', () => {
   it('refuses to save a draft that is not a number', async () => {
     onTestFailed(() => saveFailureShot(page, 'web-e2e-plugin-config-invalid'))
     const panel = await openPlugins()
-    await openPage(panel, '\u7ec8\u7aef')
+    await openPage(panel, 'Shell')
     const timeout = panel.getByLabel('Command timeout (ms)')
     await timeout.waitFor({ timeout: 10_000 })
 
     await timeout.fill('soon')
 
-    const save = panel.getByRole('button', { name: '\u4fdd\u5b58', exact: true })
+    const save = panel.getByRole('button', { name: 'Save', exact: true })
     await expect.poll(() => save.isDisabled(), { timeout: 5_000 }).toBe(true)
     expect(await panel.getByText('Enter a number, or leave blank to use the default.').count()).toBe(1)
     expect(tripwire.pageErrors).toEqual([])
@@ -446,22 +465,22 @@ describe('web e2e: plugin configuration pages', () => {
   it('clears the field back to the composed default on reset', async () => {
     onTestFailed(() => saveFailureShot(page, 'web-e2e-plugin-config-reset'))
     const panel = await openPlugins()
-    await openPage(panel, '\u7ec8\u7aef')
+    await openPage(panel, 'Shell')
     const timeout = panel.getByLabel('Command timeout (ms)')
     await timeout.waitFor({ timeout: 10_000 })
     expect(await timeout.inputValue()).toBe('12000')
 
     // The reset stages the composed default; the document still carries the
     // override until the save lands.
-    await panel.getByRole('button', { name: '\u6062\u590dDefault' }).click()
-    await expect.poll(() => timeout.inputValue(), { timeout: 5_000 }).toBe('60000')
+    await panel.getByRole('button', { name: 'Reset to default' }).click()
+    await expect.poll(() => timeout.inputValue(), { timeout: 5_000 }).toBe(SHELL_TIMEOUT_DEFAULT)
     expect(await settingsDocument()).toContain('timeoutMs: 12000')
 
-    await panel.getByRole('button', { name: '\u4fdd\u5b58', exact: true }).click()
+    await panel.getByRole('button', { name: 'Save', exact: true }).click()
 
     await expect.poll(async () => (await settingsDocument()).includes('timeoutMs'), { timeout: 10_000 })
       .toBe(false)
-    expect(await timeout.inputValue()).toBe('60000')
+    expect(await timeout.inputValue()).toBe(SHELL_TIMEOUT_DEFAULT)
     expect(await panel.getByText('Overridden').count()).toBe(0)
     expect(tripwire.pageErrors).toEqual([])
   }, 60_000)
@@ -471,10 +490,10 @@ describe('web e2e: plugin configuration pages', () => {
     const panel = await openPlugins()
 
     // Off, the bundle's browser half is not loaded and the row has no configuration to open.
-    await panel.getByRole('button', { name: '\u67e5\u770b @fixture/live-client', exact: true }).click()
+    await panel.getByRole('button', { name: 'View @fixture/live-client', exact: true }).click()
     const row = panel.locator('[data-plugin-row]', { hasText: 'fixture-live-client' })
     await row.waitFor({ timeout: 10_000 })
-    expect(await panel.getByRole('button', { name: '\u914d\u7f6e @fixture/live-client' }).count()).toBe(0)
+    expect(await panel.getByRole('button', { name: 'Configure @fixture/live-client' }).count()).toBe(0)
 
     // Off, the bundle's page carries no contribution either: the browser half
     // that would make them is not loaded.
@@ -487,43 +506,43 @@ describe('web e2e: plugin configuration pages', () => {
     // page's own switch, the badge beside the title, the section after the rows.
     const toggle = panel.getByRole('switch', { name: 'Enable @fixture/live-client' })
     await toggle.click()
-    const configure = panel.getByRole('button', { name: '\u914d\u7f6e @fixture/live-client' })
+    const configure = panel.getByRole('button', { name: 'Configure @fixture/live-client' })
     await configure.waitFor({ timeout: 30_000 })
     await bundlePage.locator('[data-live-section="bundle"]').waitFor({ timeout: 10_000 })
     // The page's own view of the row follows the Host's change event, which
     // can land after the browser half mounted; the golden holds the settled page.
-    await row.getByText('Run\u4e2d', { exact: true }).waitFor({ timeout: 10_000 })
+    await row.getByText('Running', { exact: true }).waitFor({ timeout: 10_000 })
     await expect.poll(() => toggle.isEnabled(), { timeout: PLUGIN_TOGGLE_SETTLE_MS }).toBe(true)
-    expect(await bundlePage.getByRole('button', { name: '\u5939\u5177\u64cd\u4f5c' }).count()).toBe(1)
-    expect(await bundlePage.locator('[data-live-badge="bundle"]').textContent()).toBe('\u5939\u5177Labels')
-    expect(await bundlePage.getByRole('region', { name: '\u5939\u5177\u533a\u5757' }).getByText('\u6765\u81ea\u5939\u5177\u7684\u533a\u5757Content').count()).toBe(1)
-    const bundleSnapshot = await captureStableAria(page, '[data-plugin-panel]', scaffold.workspaceCwd, {
+    expect(await bundlePage.getByRole('button', { name: 'Fixture action' }).count()).toBe(1)
+    expect(await bundlePage.locator('[data-live-badge="bundle"]').textContent()).toBe('Fixture badge')
+    expect(await bundlePage.getByRole('region', { name: 'Fixture section' }).getByText('Section content from the fixture').count()).toBe(1)
+    const bundleSnapshot = (await captureStableAria(page, '[data-plugin-panel]', scaffold.workspaceCwd, {
       replacements: [[FIXTURE_PLUGINS, '{{fixtures}}']],
-    })
+    })).replaceAll('{{fixtures}}\\', '{{fixtures}}/')
     await compareOrRefreshGolden(BUNDLE_EXPECTED, bundleSnapshot, MODE)
     await configure.click()
 
     const rowPage = panel.locator('[data-plugin-row-detail="@fixture/live-client#fixture-live-client"]')
     await rowPage.waitFor({ timeout: 10_000 })
     expect(await rowPage.getByRole('heading', { level: 3 }).textContent()).toBe('@fixture/live-client')
-    expect(await rowPage.getByText('\u793a\u4f8b\u914d\u7f6e\u9879', { exact: true }).count()).toBe(1)
+    expect(await rowPage.getByText('An example setting', { exact: true }).count()).toBe(1)
     // The same entries render for the row's page, told it is about the row.
     expect(await rowPage.locator('[data-live-action="row"]').count()).toBe(1)
     expect(await rowPage.locator('[data-live-badge="row"]').count()).toBe(1)
     expect(await rowPage.locator('[data-live-section="row"]').count()).toBe(1)
-    const form = rowPage.getByRole('form', { name: 'Activity\u63d2\u4ef6\u914d\u7f6e' })
-    await form.getByLabel('\u95ee\u5019\u8bed').fill('\u4f60\u597d')
-    await form.getByRole('button', { name: '\u4fdd\u5b58' }).click()
+    const form = rowPage.getByRole('form', { name: 'Live plugin configuration' })
+    await form.getByLabel('Greeting').fill('Hello')
+    await form.getByRole('button', { name: 'Save' }).click()
     await expect.poll(() => page.evaluate(() => document.documentElement.dataset.liveSaves), { timeout: 5_000 }).toBe('1')
 
     const snapshot = await captureStableAria(page, '[data-plugin-panel]', scaffold.workspaceCwd)
     await compareOrRefreshGolden(ROW_EXPECTED, snapshot, MODE)
-    await rowPage.getByRole('button', { name: 'Back @fixture/live-client' }).click()
+    await rowPage.getByRole('button', { name: 'Back to @fixture/live-client' }).click()
     await bundlePage.waitFor({ timeout: 10_000 })
 
     // An official plugin's page is another subject; the fixture's entries render nothing for it.
     await panel.getByRole('button', { name: 'Back to plugins' }).click()
-    await openPage(panel, '\u7ec8\u7aef')
+    await openPage(panel, 'Shell')
     const itemPage = panel.locator('[data-plugin-item-detail]')
     expect(await itemPage.locator('[data-live-action], [data-live-badge], [data-live-section]').count()).toBe(0)
     expect(tripwire.pageErrors).toEqual([])
@@ -543,16 +562,15 @@ describe('web e2e: a community plugin settings page', () => {
     onTestFinished(() => scaffold.close())
     const browser = await chromium.launch()
     onTestFinished(() => browser.close())
-    const page = await browser.newPage({ viewport: { width: 1680, height: 1000 }, locale: ZH_BROWSER_LOCALE })
+    const page = await browser.newPage({ viewport: { width: 1680, height: 1000 }, locale: 'en-US' })
     const console = watchConsole(page)
     onTestFailed(() => saveFailureShot(page, 'web-e2e-plugin-config-settings-section'))
     await page.goto(scaffold.authenticatedUrl, { waitUntil: 'load' })
-    await page.getByRole('navigation', { name: 'Global panels' }).getByRole('button', { name: '\u63d2\u4ef6', exact: true }).click()
-    const panel = page.locator('[data-plugin-panel]')
-    await panel.getByRole('button', { name: '\u67e5\u770b @fixture/settings-section', exact: true }).click({ timeout: 20_000 })
+    const panel = await openPluginsFromSettings(page)
+    await panel.getByRole('button', { name: 'View @fixture/settings-section', exact: true }).click({ timeout: 20_000 })
     const row = panel.locator('[data-plugin-row]', { hasText: 'fixture-settings-section' })
     await row.waitFor({ timeout: 10_000 })
-    const configure = panel.getByRole('button', { name: '\u914d\u7f6e @fixture/settings-section' })
+    const configure = panel.getByRole('button', { name: 'Configure @fixture/settings-section' })
     expect(await configure.count()).toBe(0)
 
     // Switched on, the browser half mounts and its settings page claims the row.
@@ -565,7 +583,7 @@ describe('web e2e: a community plugin settings page', () => {
       .getByText('Settings content from the fixture', { exact: true }).waitFor({ timeout: 10_000 })
 
     // Settings keeps the same page in its navigation.
-    await openSettings(page, 'zh')
+    await openSettings(page, 'en')
     const dialog = page.getByRole('dialog', { name: 'Settings', exact: true })
     await dialog.getByRole('navigation').getByRole('button', { name: 'Fixture settings', exact: true }).click()
     await dialog.getByRole('region', { name: 'Fixture settings', exact: true })

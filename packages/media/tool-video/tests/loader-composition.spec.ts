@@ -156,7 +156,7 @@ describe.runIf(hasFfmpeg)('real Loader composition', () => {
     const [header, description, colours, footer] = described[0]?.split('\n') ?? []
     // The vision bridge adds the colours it measured from the frame's pixels.
     expect(colours).toMatch(/^Measured main colours: #[0-9a-f]{6} \d+%/u)
-    expect(header).toMatch(/^\[image sha256:[0-9a-f]{8}, 320x240, described for this text-only model\]$/u)
+    expect(header).toMatch(/^\[image sha256:[0-9a-f]{16}, 320x240, described for this text-only model\]$/u)
     expect(description).toMatch(/^A solid colour fills the frame \(description \d\)\.$/u)
     expect(footer).toBe('[end of image description]')
     expect(agent.session.deriveMessages().at(-1)).toMatchObject({

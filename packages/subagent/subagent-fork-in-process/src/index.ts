@@ -38,18 +38,23 @@ export const Config: z<Config> = z.object({
 /**
  * The balanced completed-turn prefix of `parent`'s log: every event up to and including the
  * last `turn/end`. The in-flight turn is excluded; before any completed turn the child starts
- * fresh. Because live sequence numbers equal array indexes, the result remains a valid seed
- * beginning at sequence zero.
+ * fresh. The cut is the event's array position, so it does not mistake `seq` for an array
+ * index; a live log is contiguous from zero, so the result remains a valid seed from sequence zero.
  * @param parent - the agent whose session log to slice.
  * @returns the seed events, contiguous from seq 0; empty when no turn has completed.
  */
 function completedTurnPrefix(parent: Agent): SessionEvent[] {
   // oxlint-disable-next-line typescript/no-deprecated -- Existing Session history read; migration deferred.
   const events = parent.session.snapshotEvents()
-  const lastEnd = events.findLast(e => e.type === 'turn/end')
-  if (lastEnd === undefined) return []
-  // seq === array index (the append contract), so slice up to and including it.
-  return events.slice(0, lastEnd.seq + 1)
+  let lastEndIndex = -1
+  for (let index = events.length - 1; index >= 0; index -= 1) {
+    if (events[index]?.type === 'turn/end') {
+      lastEndIndex = index
+      break
+    }
+  }
+  if (lastEndIndex < 0) return []
+  return events.slice(0, lastEndIndex + 1)
 }
 
 /**

@@ -33,6 +33,31 @@ function makeFrame(sampleCount: number, amplitude: number): Float32Array {
   return frame
 }
 
+interface DraftEdit {
+  readonly before: readonly string[]
+  readonly after: readonly string[]
+}
+
+/** Build aligned drafts from numbered filler tokens with localized edits at the given filler positions. */
+function makeEditedDrafts(
+  fillerCount: number,
+  edits: ReadonlyMap<number, DraftEdit>,
+): { readonly dictated: string; readonly edited: string } {
+  const dictated: string[] = []
+  const edited: string[] = []
+  for (let index = 0; index < fillerCount; index += 1) {
+    const edit = edits.get(index)
+    if (edit === undefined) {
+      dictated.push(`topic${index}`)
+      edited.push(`topic${index}`)
+    } else {
+      dictated.push(...edit.before)
+      edited.push(...edit.after)
+    }
+  }
+  return { dictated: dictated.join(' '), edited: edited.join(' ') }
+}
+
 describe('V3 client phrase segmentation', () => {
   it('cuts speech into phrases on VAD pauses, ignores short noise, and flushes trailing speech', () => {
     const seg = new PhraseSegmenter({
@@ -79,6 +104,113 @@ describe('V3 correction-to-vocabulary detection and confirmed RSI offer', () => 
     expect(detectVocabularyCorrections('talk to raghuveer today', 'talk to Raghubir today', ['Raghubir'])).toEqual([])
     expect(detectVocabularyCorrections('run the script now', 'run the script now')).toEqual([])
     expect(detectVocabularyCorrections('meet deepseek team', 'meet DeepSeek team')).toEqual(['DeepSeek'])
+  })
+
+  it('keeps vocabulary-correction detection fast for a long draft with a small edit in the dictated text', () => {
+    const surrounding = Array.from({ length: 4000 }, (_, index) => `context${index}`).join(' ')
+    const dictated = 'hello raghuveer please check kube control'
+    const edited = 'hello Raghubir please check kubectl'
+    const started = performance.now()
+    expect(detectVocabularyCorrections(
+      `${surrounding} ${dictated} ${surrounding}`,
+      `${surrounding} ${edited} ${surrounding}`,
+    )).toEqual(['Raghubir', 'kubectl'])
+    expect(performance.now() - started).toBeLessThan(500)
+  })
+
+  it('detects edits inside a large changed middle that exceeds the exact LCS budget', () => {
+    // After trimming 100 leading and 9 trailing common tokens the changed middle is 1492 x 1490 tokens
+    // (about 2.2M LCS cells), so alignment must use anchors or a bounded fallback instead of the exact matrix.
+    const edits = new Map<number, DraftEdit>([
+      [100, { before: ['raghuveer'], after: ['Raghubir'] }],
+      [800, { before: ['kube', 'control'], after: ['kubectl'] }],
+      [1200, { before: ['deepseek'], after: ['DeepSeek'] }],
+      [1590, { before: ['kubernetis'], after: ['Kubernetes'] }],
+    ])
+    const { dictated, edited } = makeEditedDrafts(1600, edits)
+    const started = performance.now()
+    expect(detectVocabularyCorrections(dictated, edited)).toEqual([
+      'Raghubir',
+      'kubectl',
+      'DeepSeek',
+      'Kubernetes',
+    ])
+    expect(performance.now() - started).toBeLessThan(500)
+  })
+
+  it('returns multiple replacements from large changed text in order and fast', () => {
+    const edits = new Map<number, DraftEdit>([
+      [15, { before: ['raghu', 'veer'], after: ['Raghubir'] }],
+      [240, { before: ['kube', 'control'], after: ['kubectl'] }],
+      [500, { before: ['postgres'], after: ['PostgreSQL'] }],
+      [760, { before: ['acme', 'corp'], after: ['AcmeCorp'] }],
+      [1010, { before: ['deepseek'], after: ['DeepSeek'] }],
+      [1260, { before: ['mongo', 'db'], after: ['MongoDB'] }],
+      [1485, { before: ['kubernetis'], after: ['Kubernetes'] }],
+    ])
+    const { dictated, edited } = makeEditedDrafts(1500, edits)
+    const started = performance.now()
+    expect(detectVocabularyCorrections(dictated, edited)).toEqual([
+      'Raghubir',
+      'kubectl',
+      'PostgreSQL',
+      'AcmeCorp',
+      'DeepSeek',
+      'MongoDB',
+      'Kubernetes',
+    ])
+    expect(performance.now() - started).toBeLessThan(500)
+  })
+
+  it('returns no suggestions quickly for identical large text', () => {
+    const large = Array.from({ length: 5000 }, (_, index) => `topic${index}`).join(' ')
+    const started = performance.now()
+    expect(detectVocabularyCorrections(large, large)).toEqual([])
+    expect(performance.now() - started).toBeLessThan(500)
+  })
+
+  it('does not invent suggestions for large wholly unrelated pastes', () => {
+    // 1400 x 1400 unchanged-middle candidates (about 2M cells) with no shared tokens at all.
+    const dictated = Array.from({ length: 1400 }, (_, index) => `alpha${index}`).join(' ')
+    const edited = Array.from({ length: 1400 }, (_, index) => `omega${index}`).join(' ')
+    const started = performance.now()
+    expect(detectVocabularyCorrections(dictated, edited)).toEqual([])
+    expect(performance.now() - started).toBeLessThan(500)
+  })
+
+  it('deduplicates large-middle suggestions and keeps existing-vocabulary filtering', () => {
+    // 1332 x 1330 changed-middle tokens (about 1.77M cells) with one repeated correction and one 2:1 repair.
+    const edits = new Map<number, DraftEdit>([
+      [20, { before: ['raghuveer'], after: ['Raghubir'] }],
+      [500, { before: ['raghuveer'], after: ['Raghubir'] }],
+      [1000, { before: ['kube', 'control'], after: ['kubectl'] }],
+      [1350, { before: ['kubernetis'], after: ['Kubernetes'] }],
+    ])
+    const { dictated, edited } = makeEditedDrafts(1400, edits)
+    expect(detectVocabularyCorrections(dictated, edited)).toEqual(['Raghubir', 'kubectl', 'Kubernetes'])
+    expect(detectVocabularyCorrections(dictated, edited, ['  raghubir ', 'KUBERNETES'])).toEqual(['kubectl'])
+    expect(detectVocabularyCorrections('hello raghuveer meet raghuveer', 'hello Raghubir meet Raghubir')).toEqual(['Raghubir'])
+  })
+
+  it('detects edits in large repetitive text that has no unique-token anchors', () => {
+    const sentence = ['alpha', 'bravo', 'charlie', 'delta', 'echo', 'foxtrot', 'golf', 'hotel', 'india', 'juliet']
+    const before: string[] = []
+    const after: string[] = []
+    for (let unit = 0; unit < 300; unit += 1) {
+      if (unit === 40) {
+        before.push('raghuveer')
+        after.push('Raghubir')
+      } else if (unit === 260) {
+        before.push('kube', 'control')
+        after.push('kubectl')
+      } else {
+        before.push(...sentence)
+        after.push(...sentence)
+      }
+    }
+    const started = performance.now()
+    expect(detectVocabularyCorrections(before.join(' '), after.join(' '))).toEqual(['Raghubir', 'kubectl'])
+    expect(performance.now() - started).toBeLessThan(500)
   })
 
   it('offers vocabulary addition on user edit and persists ONLY after explicit Add confirmation', async () => {
@@ -222,7 +354,12 @@ describe('V3 correction-to-vocabulary detection and confirmed RSI offer', () => 
         maxDurationSeconds: 120,
       },
     })
-    const liveStore = createSnapshotStore<{ active: boolean; phase: 'idle' | 'listening' | 'thinking' | 'working' | 'speaking'; sessionId?: string }>({
+    const liveStore = createSnapshotStore<{
+      active: boolean
+      phase: 'idle' | 'listening' | 'thinking' | 'working' | 'speaking'
+      sessionId?: string
+      error?: string
+    }>({
       active: false,
       phase: 'idle',
     })
@@ -270,5 +407,12 @@ describe('V3 correction-to-vocabulary detection and confirmed RSI offer', () => 
 
     liveStore.set({ active: true, phase: 'speaking', sessionId: 's-live-ui' })
     await waitFor(() => { expect(screen.getByText(en['live.phase.speaking'])).toBeTruthy() })
+
+    liveStore.set({ active: false, phase: 'idle', error: 'interrupted' })
+    await waitFor(() => { expect(screen.getByRole('alert').textContent).toBe(en.interrupted) })
+    liveStore.set({ active: false, phase: 'idle', error: 'Host unavailable' })
+    await waitFor(() => { expect(screen.getByRole('alert').textContent).toBe('Host unavailable') })
+    liveStore.set({ active: false, phase: 'idle', error: `${'x'.repeat(239)}\u{1f600}tail` })
+    await waitFor(() => { expect(screen.getByRole('alert').textContent).toBe('x'.repeat(239)) })
   })
 })

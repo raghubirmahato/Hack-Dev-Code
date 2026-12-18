@@ -1,7 +1,7 @@
 /**
  * Offline Cordis composition test for `@hackdevcode/dsh-experimental-voice-input-bundle`:
  * verifies `cordis.patch.yml` composes `SpeechToText` (`defaultProvider: auto`,
- * `autoOrder: [whisper-local, sensevoice-local]`), `Whisper`, `SenseVoice`, and
+ * `autoOrder: [whisper-local]`), `Whisper`, optional `SenseVoice`, and
  * `SpeechController` with zero DeepSeek account or cloud API key.
  */
 import { mkdtemp, readFile, rm } from 'node:fs/promises'
@@ -40,7 +40,7 @@ describe('voice-input-bundle offline Cordis composition', () => {
     const senseVoiceEntry = entries.find(entry => entry.name === '@hackdevcode/dsh-experimental-speech-to-text-sensevoice')
     const apiEntry = entries.find(entry => entry.name === '@hackdevcode/dsh-experimental-api-speech-to-text')
     expect(sttEntry?.config?.defaultProvider).toBe('auto')
-    expect(sttEntry?.config?.autoOrder).toEqual(['whisper-local', 'sensevoice-local'])
+    expect(sttEntry?.config?.autoOrder).toEqual(['whisper-local'])
     expect(whisperEntry).toBeDefined()
     expect(senseVoiceEntry).toBeDefined()
     expect(apiEntry).toBeDefined()

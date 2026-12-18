@@ -3,6 +3,9 @@
 /** Prompt section identifier registered during `system-prompt/assemble`. */
 export const LIVE_TALK_GUIDANCE_SECTION = 'voice:live-talk-guidance'
 
+/** Prompt section identifier carrying the per-session snapshot of learned Live voice preferences. */
+export const LIVE_TALK_PREFERENCES_SECTION = 'voice:live-talk-preferences'
+
 /**
  * Fixed Live talk system-prompt section (documented verbatim in `packages/media/live-talk/README.md`).
  * Contains zero dynamic timestamps or counters so the Session's KV prefix cache stays warm across turns.
@@ -18,6 +21,6 @@ export const LIVE_TALK_GUIDANCE_TEXT = [
   '- Your reply is read aloud automatically when the turn ends; the person never has to ask to be told. A task is finished once its effect is in place: a video or song is playing, an app or page is open, a file is saved. End the turn then; never wait for media to finish playing or keep checking it unless asked to.',
   '- When finished, say in one short sentence what was done (for example: "Done, YouTube is playing the song."). If something failed, say so in one short sentence and what you will try next.',
   '- When unsure, ask one short spoken question instead of listing many options.',
-  '- Reply in the same language the person spoke.',
+  '- Reply in the same language and script the person spoke, including Hindi, Nepali, or mixed English-Hindi/Nepali (Hinglish); do not translate or romanize unless asked.',
   '- Accept mid-turn spoken redirections immediately (such as "stop", "make it louder", or "after that open Notepad") and adapt without repeating earlier explanations.',
 ].join('\n')

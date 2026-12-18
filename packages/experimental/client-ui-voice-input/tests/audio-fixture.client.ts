@@ -4,11 +4,24 @@ import { Recording } from '../src/client/audio.ts'
 
 /**
  * Install per-test audio devices; callers restore globals and release acquired recordings.
- * @param options - device failures or an empty final recording.
+ * @param options - device failures, an empty final recording, or live phrase worklet capture.
  * @returns the recording, device controls, and resource observations.
  */
-export function captureFixture(options: { empty?: boolean; recorderError?: boolean; constructError?: boolean } = {}) {
+export function captureFixture(options: {
+  empty?: boolean
+  recorderError?: boolean
+  constructError?: boolean
+  audioWorklet?: boolean
+  sampleRate?: number
+} = {}) {
   const trackStop = vi.fn(), close = vi.fn(async () => {}), disposed = vi.fn()
+  const addModule = vi.fn(async (_url: string) => {})
+  const workletPort = { onmessage: null as ((event: { data: Float32Array }) => void) | null }
+  class WorkletNode {
+    port = workletPort
+    connect(): void {}
+    disconnect(): void {}
+  }
   const decoding = vi.fn(async (_data: ArrayBuffer) => ({ duration: 2 }))
   const rendering = vi.fn(async () => ({ getChannelData: () => new Float32Array([0.5, -0.5]) }))
   let failRecorder: () => void
@@ -44,10 +57,13 @@ export function captureFixture(options: { empty?: boolean; recorderError?: boole
   vi.stubGlobal('navigator', { mediaDevices: { getUserMedia } })
   vi.stubGlobal('MediaRecorder', Recorder)
   vi.stubGlobal('AudioContext', function Audio() { return { state: 'running', close, decodeAudioData: decoding,
+    ...options.audioWorklet ? { sampleRate: options.sampleRate ?? 48_000, audioWorklet: { addModule } } : {},
     createMediaStreamSource: () => ({ connect: vi.fn() }),
     createAnalyser: () => ({ fftSize: 256, getFloatTimeDomainData: (buffer: Float32Array) => { buffer.fill(0.25) } }),
   } })
+  if (options.audioWorklet) vi.stubGlobal('AudioWorkletNode', WorkletNode)
   vi.stubGlobal('OfflineAudioContext', offline)
   return { recording: new Recording(disposed), getUserMedia, stream, track, trackStop, close, disposed, decoding, rendering, offline,
+    addModule, emitWorkletFrame: (data: Float32Array) => { workletPort.onmessage?.({ data }) },
     failRecorder: () => { failRecorder() } }
 }

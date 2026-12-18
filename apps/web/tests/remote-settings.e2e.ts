@@ -8,12 +8,14 @@ import { chromium } from 'playwright'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import {
   acknowledgeReloadConnectionLoss,
-  launchWebScaffold, watchConsole, webSnapshotMode, WELCOME_NOTICE_COPY,
+  launchWebScaffold, watchConsole, webSnapshotMode,
   type WebScaffold,
 } from './scaffold.ts'
 import { openSettings, ZH_BROWSER_LOCALE } from './support.ts'
 
 const MODE = webSnapshotMode()
+const WELCOME_TITLE = 'Preview Notice'
+const WELCOME_CONTINUE = 'Continue'
 
 /**
  * A loading welcome store hides the notice, so absence is conclusive only
@@ -23,12 +25,12 @@ const MODE = webSnapshotMode()
  */
 async function expectOnboardingSettled(page: Page): Promise<Locator> {
   await page.waitForSelector('#root', { timeout: 30_000 })
-  await page.getByRole('textbox', { name: '\u9009\u62e9\u5de5\u4f5c\u533a' }).waitFor({ timeout: 30_000 })
+  await page.getByRole('button', { name: 'Choose workspace', exact: true }).waitFor({ timeout: 30_000 })
   await openSettings(page, 'zh')
-  const dialog = page.getByRole('dialog', { name: '\u8bbe\u7f6e' })
-  await dialog.getByRole('button', { name: '\u6a21\u578b', exact: true }).click()
-  await dialog.getByRole('button', { name: '\u6dfb\u52a0\u6a21\u578b\u63d0\u4f9b\u5546', exact: true }).waitFor({ timeout: 15_000 })
-  expect(await page.getByRole('dialog', { name: WELCOME_NOTICE_COPY.zh.title }).count()).toBe(0)
+  const dialog = page.getByRole('dialog', { name: 'Settings' })
+  await dialog.getByRole('button', { name: 'Models', exact: true }).click()
+  await dialog.getByRole('button', { name: 'Add model provider', exact: true }).waitFor({ timeout: 15_000 })
+  expect(await page.getByRole('dialog', { name: WELCOME_TITLE }).count()).toBe(0)
   return dialog
 }
 
@@ -66,11 +68,11 @@ describe.skipIf(MODE === 'record')('web e2e: trusted remote host preferences', (
   }
 
   it('persists welcome acknowledgement, model configuration, and appearance across reloads and browser contexts', async () => {
-    const welcome = page.getByRole('dialog', { name: WELCOME_NOTICE_COPY.zh.title })
+    const welcome = page.getByRole('dialog', { name: WELCOME_TITLE })
     await welcome.waitFor({ timeout: 15_000 })
     expect(await page.locator('#root').evaluate(root => (root as HTMLElement).inert)).toBe(true)
 
-    await welcome.getByRole('button', { name: WELCOME_NOTICE_COPY.zh.continueLabel }).click()
+    await welcome.getByRole('button', { name: WELCOME_CONTINUE }).click()
     await welcome.waitFor({ state: 'detached', timeout: 15_000 })
     await expect.poll(
       () => page.locator('#root').evaluate(root => (root as HTMLElement).inert),
@@ -85,22 +87,22 @@ describe.skipIf(MODE === 'record')('web e2e: trusted remote host preferences', (
     const dialog = await expectOnboardingSettled(page)
 
     await page.emulateMedia({ colorScheme: 'light' })
-    await dialog.getByRole('button', { name: '\u6dfb\u52a0\u6a21\u578b\u63d0\u4f9b\u5546', exact: true }).click()
-    await dialog.getByLabel('\u63d0\u4f9b\u5546', { exact: true }).selectOption('minimax-cn')
-    await dialog.getByRole('button', { name: '\u4fdd\u5b58', exact: true }).click()
-    await dialog.getByText('\u5df2\u4fdd\u5b58 minimax-cn\u3002', { exact: true }).waitFor({ timeout: 15_000 })
+    await dialog.getByRole('button', { name: 'Add model provider', exact: true }).click()
+    await dialog.getByLabel('Provider', { exact: true }).selectOption('minimax-cn')
+    await dialog.getByRole('button', { name: 'Apply', exact: true }).click()
+    await dialog.getByText('Saved minimax-cn.', { exact: true }).waitFor({ timeout: 15_000 })
     await expect.poll(() => readFile(settingsPath, 'utf8'), { timeout: 10_000 })
       .toContain('minimax-cn: {}')
 
-    await dialog.getByRole('button', { name: '\u901a\u7528\u8bbe\u7f6e', exact: true }).click()
-    await dialog.getByRole('button', { name: '\u6df1\u8272', exact: true }).click()
+    await dialog.getByRole('button', { name: 'General', exact: true }).click()
+    await dialog.getByRole('button', { name: 'Dark', exact: true }).click()
     await expect.poll(() => page.locator('body').getAttribute('data-ds-dark-theme')).toBe('')
     await expect.poll(() => readFile(settingsPath, 'utf8'), { timeout: 10_000 })
       .toContain('preference: dark')
 
     await reloadPage()
     await expectOnboardingSettled(page)
-    await dialog.getByRole('button', { name: '\u7f16\u8f91 minimax-cn', exact: true }).waitFor({ timeout: 15_000 })
+    await dialog.getByRole('button', { name: 'Edit minimax-cn', exact: true }).waitFor({ timeout: 15_000 })
     await expect.poll(() => page.locator('body').getAttribute('data-ds-dark-theme'), { timeout: 15_000 }).toBe('')
     expect(tripwire.warnings).toEqual([])
     expect(tripwire.pageErrors).toEqual([])
@@ -115,7 +117,7 @@ describe.skipIf(MODE === 'record')('web e2e: trusted remote host preferences', (
       const freshTripwire = watchConsole(freshPage)
       await freshPage.goto(scaffold.authenticatedUrl, { waitUntil: 'load' })
       const freshDialog = await expectOnboardingSettled(freshPage)
-      await freshDialog.getByRole('button', { name: '\u7f16\u8f91 minimax-cn', exact: true }).waitFor({ timeout: 15_000 })
+      await freshDialog.getByRole('button', { name: 'Edit minimax-cn', exact: true }).waitFor({ timeout: 15_000 })
       await expect.poll(
         () => freshPage.locator('body').getAttribute('data-ds-dark-theme'),
         { timeout: 15_000 },

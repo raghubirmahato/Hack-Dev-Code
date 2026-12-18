@@ -13,14 +13,20 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { Context } from '@hackdevcode/cordis'
-import SpeechToText from '@hackdevcode/dsh-experimental-speech-to-text'
+import SpeechToText, {
+  estimatePromptTokens,
+  MAX_PROMPT_BYTES,
+  MAX_PROMPT_TOKENS,
+} from '@hackdevcode/dsh-experimental-speech-to-text'
 import type { SpeechPreparationState, SpeechProviderId } from '@hackdevcode/dsh-experimental-speech-to-text/types'
 import LocalSubprocess from '@hackdevcode/dsh-subprocess-local'
 import * as Whisper from '../src/index.ts'
 import {
+  boundWhisperPrompt,
   buildTranscriber,
   Config,
   loadRuntimeLock,
+  MAX_INITIAL_PROMPT_BYTES,
   normalizeDetectedLanguage,
   SpeechDownloadError,
   SpeechInputError,
@@ -45,7 +51,7 @@ afterEach(async () => {
 })
 
 /** Build a valid 16 kHz mono 16-bit PCM WAV buffer of `durationSeconds`. */
-function makeWav(durationSeconds: number): Uint8Array {
+function makeWav(durationSeconds: number): Uint8Array<ArrayBuffer> {
   const sampleCount = Math.round(durationSeconds * 16000)
   const dataBytes = sampleCount * 2
   const buffer = new ArrayBuffer(44 + dataBytes)
@@ -159,6 +165,7 @@ describe('speech-to-text-whisper', () => {
     }
     expect(lock.vad.name).toBe('silero_vad_v5.onnx')
     expect(lock.vad.sha256).toMatch(/^[a-f0-9]{64}$/u)
+    expect(Config({ dataRoot: '/tmp/whisper-default' }).model).toBe('small')
     expect(WHISPER_LANGUAGES).toContain('auto')
     expect(WHISPER_LANGUAGES).toContain('en')
     expect(WHISPER_LANGUAGES).toContain('ne')
@@ -265,7 +272,16 @@ describe('speech-to-text-whisper', () => {
       + 'seg3 \u0928\u092E\u0938\u094D\u0924\u0947 seg4 \u0928\u092E\u0938\u094D\u0924\u0947',
     )
     expect(accumulated).toBeGreaterThan(0)
+    const explicitHindi = transcribe(wav, 'hi')
+    expect(explicitHindi.language).toBe('hi')
+    expect(observedConfigLanguages.at(-1)).toBe('hi')
     expect(normalizeDetectedLanguage('<|HI|>')).toBe('hi')
+    expect(normalizeDetectedLanguage('en-US')).toBe('en')
+    expect(normalizeDetectedLanguage('hi_IN')).toBe('hi')
+    expect(normalizeDetectedLanguage('<|zh|>')).toBe('zh')
+    expect(normalizeDetectedLanguage('english')).toBeUndefined()
+    expect(normalizeDetectedLanguage('xx')).toBeUndefined()
+    expect(normalizeDetectedLanguage('')).toBeUndefined()
     expect(normalizeDetectedLanguage('auto')).toBeUndefined()
     expect(splitSpeechForWhisper(new Float32Array(10), 4).map(c => c.length)).toEqual([4, 4, 2])
   })
@@ -370,6 +386,16 @@ describe('speech-to-text-whisper', () => {
     const result = await ctx.speechToText.transcribe(spec, new AbortController().signal)
     expect(result.language).toBe('ne')
     expect(result.text).toBe('heard:ne:prompt=Raghubir \u0928\u092E\u0938\u094D\u0924\u0947')
+    // Oversized user vocabulary is bounded to the worker prompt budget instead of failing recognition.
+    const longPrompt = 'a'.repeat(MAX_INITIAL_PROMPT_BYTES + 128)
+    const boundedSpec = ctx.speechToText.resolve({
+      audio: makeWav(0.25),
+      providerId,
+      language: 'auto',
+      initialPrompt: longPrompt,
+    })
+    const boundedResult = await ctx.speechToText.transcribe(boundedSpec, new AbortController().signal)
+    expect(boundedResult.text).toBe(`heard:ne:prompt=${'a'.repeat(MAX_PROMPT_TOKENS * 3)}`)
 
     // Transcribe with explicit Hindi hint -> preserves 'hi'.
     const hiSpec = ctx.speechToText.resolve({
@@ -412,6 +438,80 @@ describe('speech-to-text-whisper', () => {
     standbyWorker.inspect()
     const settled = await waitForPhase(standbyWorker, 'standby')
     expect(settled.phase).toBe('standby')
+  })
+
+  it('bounds Whisper prompts by conservative tokens and UTF-8 bytes without splitting multi-byte code points', () => {
+    expect(MAX_INITIAL_PROMPT_BYTES).toBe(MAX_PROMPT_BYTES)
+    expect(MAX_INITIAL_PROMPT_BYTES).toBe(4096)
+    expect(MAX_PROMPT_TOKENS).toBe(180)
+    expect(boundWhisperPrompt(undefined)).toBeUndefined()
+    expect(boundWhisperPrompt('  \n  ')).toBeUndefined()
+    expect(boundWhisperPrompt('  GitHub, \u0928\u0947\u092A\u093E\u0932  ')).toBe('GitHub, \u0928\u0947\u092A\u093E\u0932')
+    // 540 ASCII characters estimate 180 tokens; the 541st exceeds tokens while still fitting the byte cap.
+    const exactLatin = 'a'.repeat(MAX_PROMPT_TOKENS * 3)
+    expect(estimatePromptTokens(exactLatin)).toBe(MAX_PROMPT_TOKENS)
+    expect(boundWhisperPrompt(exactLatin)).toBe(exactLatin)
+    const boundedWholeBytePrompt = boundWhisperPrompt('a'.repeat(MAX_INITIAL_PROMPT_BYTES))
+    expect(boundedWholeBytePrompt).toBe(exactLatin)
+    expect(boundWhisperPrompt(`${exactLatin}b`)).toBe(exactLatin)
+    expect(estimatePromptTokens(boundedWholeBytePrompt ?? '')).toBeLessThanOrEqual(MAX_PROMPT_TOKENS)
+    expect(Buffer.byteLength(boundedWholeBytePrompt ?? '', 'utf8')).toBeLessThanOrEqual(MAX_INITIAL_PROMPT_BYTES)
+
+    const devanagari = '\u0928'.repeat(1500)
+    const boundedDevanagari = boundWhisperPrompt(devanagari)
+    expect(boundedDevanagari).toBe('\u0928'.repeat(60))
+    expect(Buffer.byteLength(boundedDevanagari ?? '', 'utf8')).toBeLessThanOrEqual(MAX_INITIAL_PROMPT_BYTES)
+    expect(estimatePromptTokens(boundedDevanagari ?? '')).toBe(MAX_PROMPT_TOKENS)
+    expect(boundedDevanagari?.isWellFormed()).toBe(true)
+
+    const cjk = '\u4F60'.repeat(100)
+    const boundedCjk = boundWhisperPrompt(cjk)
+    expect(boundedCjk).toBe('\u4F60'.repeat(60))
+    expect(Buffer.byteLength(boundedCjk ?? '', 'utf8')).toBeLessThanOrEqual(MAX_INITIAL_PROMPT_BYTES)
+    expect(estimatePromptTokens(boundedCjk ?? '')).toBe(MAX_PROMPT_TOKENS)
+    expect(boundedCjk?.isWellFormed()).toBe(true)
+
+    const emoji = '\uD83C\uDFA4'.repeat(1100)
+    const boundedEmoji = boundWhisperPrompt(emoji)
+    expect(boundedEmoji).toBe('\uD83C\uDFA4'.repeat(45))
+    expect(Buffer.byteLength(boundedEmoji ?? '', 'utf8')).toBeLessThanOrEqual(MAX_INITIAL_PROMPT_BYTES)
+    expect(estimatePromptTokens(boundedEmoji ?? '')).toBe(MAX_PROMPT_TOKENS)
+    expect(boundedEmoji?.isWellFormed()).toBe(true)
+  })
+
+  it('enforces the 4096-byte UTF-8 prompt cap at the worker HTTP boundary', async () => {
+    const seenPrompts: Array<string | undefined> = []
+    const { server, port } = await startRecognitionServer('secret-token', 1024 * 1024, (_audio, _language, prompt) => {
+      seenPrompts.push(prompt)
+      return { text: 'heard', audioSeconds: 0.1, inferenceSeconds: 0.01, language: 'en' }
+    })
+    cleanup.push(async () => {
+      await new Promise<void>((r) => { server.close(() => { r() }) })
+    })
+    const url = `http://127.0.0.1:${String(port)}/transcribe?language=en`
+    const headers = { authorization: 'Bearer secret-token', 'content-type': 'audio/wav' }
+    const audio = makeWav(0.1)
+    // Exactly 4096 UTF-8 bytes cross the protocol boundary and reach the recognizer.
+    const exact = Buffer.alloc(MAX_INITIAL_PROMPT_BYTES, 0x61).toString('base64')
+    const accepted = await fetch(url, {
+      method: 'POST',
+      headers: { ...headers, 'x-speech-initial-prompt': exact },
+      body: audio,
+    })
+    expect(accepted.status).toBe(200)
+    expect(seenPrompts[0]?.length).toBe(MAX_INITIAL_PROMPT_BYTES)
+    // One byte over the protocol ceiling is rejected before inference.
+    const oversized = Buffer.alloc(MAX_INITIAL_PROMPT_BYTES + 1, 0x61).toString('base64')
+    const rejected = await fetch(url, {
+      method: 'POST',
+      headers: { ...headers, 'x-speech-initial-prompt': oversized },
+      body: audio,
+    })
+    expect(rejected.status).toBe(400)
+    const body = await rejected.json() as { code?: string; error?: string }
+    expect(body.code).toBe('invalid-input')
+    expect(body.error).toContain('exceeds maximum length')
+    expect(seenPrompts).toHaveLength(1)
   })
 
   it('rejects tampered downloads with SpeechDownloadError (integrity) and supports preparation cancellation', async () => {

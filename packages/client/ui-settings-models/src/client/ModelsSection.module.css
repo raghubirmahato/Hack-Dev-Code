@@ -483,6 +483,23 @@
   gap: 8px;
 }
 
+/* Three long provider-mode labels cannot fit the narrowest titlebar settings pane.
+   Scroll the intact equal-width segments instead of letting the card clip them. */
+.addModeScroll {
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 100%;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scrollbar-width: thin;
+}
+
+.addModeControl {
+  box-sizing: border-box;
+  width: max-content;
+  min-width: 100%;
+}
+
 /* One panel per mode. Both stay mounted while the card is open; the hidden
    attribute must win over the panel's own display, or the inactive draft
    would show beneath the active one. */

@@ -15,11 +15,11 @@ export async function assertModelInputLayout(page: Page, editor: Locator): Promi
   const entry = editor.locator('[data-row-key]').first()
   const originalStyle = await entry.getAttribute('style')
   const check = async (): Promise<void> => {
-    const id = await editor.getByLabel('\u6a21\u578b ID 1', { exact: true }).boundingBox()
-    const name = await editor.getByRole('textbox', { name: '\u663e\u793a\u540d\u79f0 1', exact: true }).boundingBox()
-    const context = await editor.getByLabel('\u4e0a\u4e0b\u6587\u7a97\u53e3 1', { exact: true }).boundingBox()
-    const output = await editor.getByLabel('\u6700\u5927\u8f93\u51fa token \u6570 1', { exact: true }).boundingBox()
-    const types = await editor.getByRole('group', { name: '\u8f93\u5165\u7c7b\u578b 1' }).boundingBox()
+    const id = await editor.getByLabel('Model ID 1', { exact: true }).boundingBox()
+    const name = await editor.getByRole('textbox', { name: 'Display name 1', exact: true }).boundingBox()
+    const context = await editor.getByLabel('Context window 1', { exact: true }).boundingBox()
+    const output = await editor.getByLabel('Max output tokens 1', { exact: true }).boundingBox()
+    const types = await editor.getByRole('group', { name: 'Input types 1' }).boundingBox()
     if (id === null || name === null || context === null || output === null || types === null) {
       throw new Error('Expanded model fields are not visible')
     }
@@ -48,7 +48,7 @@ export async function assertModelInputLayout(page: Page, editor: Locator): Promi
       expect(Math.abs(id.y - name.y)).toBeLessThan(1)
       expect(name.x).toBeGreaterThanOrEqual(id.x + id.width)
     }
-    const overflowing = await editor.getByRole('region', { name: '\u6a21\u578b\u76ee\u5f55', exact: true }).evaluate((region) => {
+    const overflowing = await editor.getByRole('region', { name: 'Models', exact: true }).evaluate((region) => {
       const widths = []
       for (let element: Element | null = region; element !== null; element = element.parentElement) {
         if (element === region || /auto|scroll/.test(getComputedStyle(element).overflowY)) {

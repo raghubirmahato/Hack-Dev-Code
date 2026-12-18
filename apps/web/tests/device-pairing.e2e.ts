@@ -9,7 +9,7 @@ import {
   captureStableAria, compareOrRefreshGolden, launchWebScaffold, webSnapshotMode,
 } from './scaffold.ts'
 import { launchRemoteConnectionFixture } from './remote-connection-fixture.ts'
-import { openSettings, ZH_BROWSER_LOCALE } from './support.ts'
+import { fetchLoopback, openSettings, ZH_BROWSER_LOCALE } from './support.ts'
 
 const spoofedSourceIp = '198.51.100.42'
 const spoofedSourceHeaders = {
@@ -26,21 +26,25 @@ async function expectObservedSource(requests: Locator, authority: string): Promi
   expect(content).not.toContain(spoofedSourceIp)
 }
 
-async function readPairingCodes(page: Page, baseUrl: string): Promise<{ status: number; codes: (string | undefined)[] | undefined }> {
-  const response = await page.request.post(new URL('api/remoteConnection/pairingRequests', baseUrl).href, {
-    data: { type: 'client-request', rpcId: 'pairing-list-observation', method: 'remoteConnection/pairingRequests', payload: { args: {} } },
+async function readPairingCodes(page: Page): Promise<{ status: number; codes: (string | undefined)[] | undefined }> {
+  // Fetch from the page so Chromium's *.localhost resolution and its authenticated cookie apply.
+  const exchange = await page.evaluate(async () => {
+    const response = await fetch('api/remoteConnection/pairingRequests', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ type: 'client-request', rpcId: 'pairing-list-observation', method: 'remoteConnection/pairingRequests', payload: { args: {} } }),
+    })
+    return { status: response.status, text: await response.text() }
   })
-  try {
-    const list: unknown = await response.json()
-    const result: unknown = typeof list === 'object' && list !== null ? Reflect.get(list, 'result') : undefined
-    const value: unknown = typeof result === 'object' && result !== null ? Reflect.get(result, 'value') : undefined
-    const rows: unknown = typeof value === 'object' && value !== null ? Reflect.get(value, 'requests') : undefined
-    const codes = Array.isArray(rows) ? rows.map((row: unknown) => {
-      const code: unknown = typeof row === 'object' && row !== null ? Reflect.get(row, 'code') : undefined
-      return typeof code === 'string' ? code : undefined
-    }) : undefined
-    return { status: response.status(), codes }
-  } finally { await response.dispose() }
+  const list: unknown = JSON.parse(exchange.text)
+  const result: unknown = typeof list === 'object' && list !== null ? Reflect.get(list, 'result') : undefined
+  const value: unknown = typeof result === 'object' && result !== null ? Reflect.get(result, 'value') : undefined
+  const rows: unknown = typeof value === 'object' && value !== null ? Reflect.get(value, 'requests') : undefined
+  const codes = Array.isArray(rows) ? rows.map((row: unknown) => {
+    const code: unknown = typeof row === 'object' && row !== null ? Reflect.get(row, 'code') : undefined
+    return typeof code === 'string' ? code : undefined
+  }) : undefined
+  return { status: exchange.status, codes }
 }
 
 async function decideWithDelayedList(page: Page, requests: Locator, code: string, decision: 'allow' | 'deny'): Promise<string> {
@@ -56,14 +60,15 @@ async function decideWithDelayedList(page: Page, requests: Locator, code: string
     let handlingStarted = false
     try {
       if (stale) {
-        const response = await route.fetch()
+        const response = await fetchLoopback(route)
+        const responseBody: unknown = JSON.parse(response.body)
         staleRead = {
-          method: route.request().method(), request: route.request().postDataJSON(), response: await response.json(),
+          method: route.request().method(), request: route.request().postDataJSON(), response: responseBody,
         }
         await releaseStaleRead.promise
         handlingStarted = true
         if (route.request().failure()?.errorText === 'net::ERR_ABORTED') await route.abort('aborted')
-        else await route.fulfill({ response })
+        else await route.fulfill({ status: response.status, headers: response.headers, body: response.body })
       } else {
         freshReadStarted = true
         await releaseFreshReads.promise
@@ -88,8 +93,8 @@ async function decideWithDelayedList(page: Page, requests: Locator, code: string
     expect(staleRead?.response).toMatchObject({ result: {
       ok: true, value: { requests: [{ code: code.replace(' ', '') }] },
     } })
-    await requests.getByRole('button', { name: decision === 'allow' ? 'Approve' : '\u62d2\u7edd', exact: true }).click()
-    const notice = page.getByRole('alert').filter({ hasText: decision === 'allow' ? 'Approved\u7533\u8bf7' : '\u5df2\u62d2\u7edd\u7533\u8bf7' })
+    await requests.getByRole('button', { name: decision === 'allow' ? 'Approve' : 'Deny', exact: true }).click()
+    const notice = page.getByRole('alert').filter({ hasText: decision === 'allow' ? 'Request approved' : 'Request denied' })
     await notice.waitFor()
     expect(await requests.getByText(code, { exact: true }).count()).toBe(0)
     const snapshot = (await Promise.all([requests.ariaSnapshot(), notice.ariaSnapshot()])).join('\n')
@@ -148,7 +153,7 @@ it('lets a paired mobile browser approve another device and keeps denied or canc
     await expect.poll(() => countdown.innerText()).not.toBe(initialCountdown)
     const [replacementResponse] = await Promise.all([
       applicant.waitForResponse(response => new URL(response.url()).pathname.endsWith('/pairing/request')),
-      applicant.getByRole('button', { name: '\u91cd\u65b0\u7533\u8bf7', exact: true }).click(),
+      applicant.getByRole('button', { name: 'Request again', exact: true }).click(),
     ])
     await expect.poll(() => applicant.locator('#auth-pair-code').innerText()).not.toBe(previousCode)
     await applicant.locator('#auth-pair-panel[data-state="waiting"]').waitFor()
@@ -211,7 +216,7 @@ it('lets a paired mobile browser approve another device and keeps denied or canc
     const third = await browser.newPage({ locale: ZH_BROWSER_LOCALE, viewport: { width: 390, height: 844 } })
     third.on('pageerror', error => errors.push(error.message))
     expect((await third.goto(scaffold.baseUrl))?.status()).toBe(401)
-    await third.getByRole('button', { name: '\u7533\u8bf7\u914d\u5bf9', exact: true }).click()
+    await third.getByRole('button', { name: 'Request to pair', exact: true }).click()
     await third.locator('#auth-pair-code').waitFor()
     const thirdCode = await third.locator('#auth-pair-code').innerText()
     await mobileApprovals.getByText(thirdCode, { exact: true }).waitFor()
@@ -254,12 +259,12 @@ it('lets a paired mobile browser approve another device and keeps denied or canc
     expect(await denied.evaluate(() => '__DSH_BOOT__' in window)).toBe(false)
     expect((await denied.context().cookies()).filter(cookie => /^dsh-(?:auth|remote)-/u.test(cookie.name))).toEqual([])
 
-    await denied.getByRole('button', { name: '\u91cd\u65b0\u7533\u8bf7', exact: true }).click()
+    await denied.getByRole('button', { name: 'Request again', exact: true }).click()
     await denied.locator('#auth-pair-panel[data-state="waiting"]').waitFor()
     const cancelledCode = await denied.locator('#auth-pair-code').innerText()
     await approvals.getByText(cancelledCode, { exact: true }).waitFor()
     await denied.locator('#auth-pair-cancel').click()
-    await denied.getByRole('button', { name: '\u7533\u8bf7\u914d\u5bf9', exact: true }).waitFor()
+    await denied.getByRole('button', { name: 'Request to pair', exact: true }).waitFor()
     expect(await denied.locator('#auth-pair-panel').isHidden()).toBe(true)
     await approvals.getByText(cancelledCode, { exact: true }).waitFor({ state: 'detached' })
     expect((await denied.context().cookies()).filter(cookie => /^dsh-(?:auth|remote)-/u.test(cookie.name))).toEqual([])
@@ -270,7 +275,7 @@ it('lets a paired mobile browser approve another device and keeps denied or canc
       unconfirmed.on('pageerror', error => errors.push(error.message))
       expect((await unconfirmed.goto(scaffold.baseUrl))?.status()).toBe(401)
       const creation = unconfirmed.waitForResponse(response => new URL(response.url()).pathname.endsWith('/pairing/request') && response.status() === 200)
-      await unconfirmed.getByRole('button', { name: '\u7533\u8bf7\u914d\u5bf9', exact: true }).click()
+      await unconfirmed.getByRole('button', { name: 'Request to pair', exact: true }).click()
       await unconfirmed.locator('#auth-pair-code').waitFor()
       const unconfirmedCode = await unconfirmed.locator('#auth-pair-code').innerText()
       const created = await creation
@@ -281,12 +286,12 @@ it('lets a paired mobile browser approve another device and keeps denied or canc
       }
       expect(Reflect.get(ticket, 'id') === Reflect.get(submitted, 'id') && Reflect.get(ticket, 'secret') === Reflect.get(submitted, 'secret')).toBe(true)
       expect(Reflect.get(ticket, 'code')).toBe(unconfirmedCode.replace(' ', ''))
-      const observed = await readPairingCodes(owner, scaffold.baseUrl)
+      const observed = await readPairingCodes(owner)
       expect(observed.status).toBe(200)
       expect(observed.codes).toContain(unconfirmedCode.replace(' ', ''))
       try { await approvals.getByText(unconfirmedCode, { exact: true }).waitFor() }
       catch (error) {
-        const current = await readPairingCodes(owner, scaffold.baseUrl)
+        const current = await readPairingCodes(owner)
         console.info('pairing approval list before dropped decision', { decision, code: unconfirmedCode, ...current, content: await approvals.innerText(), errors })
         throw error
       }
@@ -297,9 +302,9 @@ it('lets a paired mobile browser approve another device and keeps denied or canc
       let committedResponse: unknown
       await owner.route('**/api/remoteConnection/decidePairing', async (route) => {
         try {
-          const response = await route.fetch()
-          committedResponse = await response.json()
-          expect(response.status()).toBe(200)
+          const response = await fetchLoopback(route)
+          committedResponse = JSON.parse(response.body)
+          expect(response.status).toBe(200)
         } catch (error) {
           routeErrors.push(error)
         } finally {
@@ -308,13 +313,13 @@ it('lets a paired mobile browser approve another device and keeps denied or canc
         }
       })
       try {
-        await approvals.getByRole('button', { name: decision === 'allow' ? 'Approve' : '\u62d2\u7edd', exact: true }).click()
+        await approvals.getByRole('button', { name: decision === 'allow' ? 'Approve' : 'Deny', exact: true }).click()
         await decisionDropped.promise
         expect(routeErrors).toEqual([])
         expect(committedResponse).toMatchObject({ result: { ok: true, value: decision === 'allow' ? 'approved' : 'denied' } })
-        await owner.getByRole('alert').filter({ hasText: '\u65e0\u6cd5ConfirmApprovalResult\uff0c\u8bf7\u5237\u65b0\u5217\u8868\u540e\u518d\u8bd5' }).waitFor()
-        expect(await owner.getByRole('alert').filter({ hasText: 'Approved\u7533\u8bf7' }).count()).toBe(0)
-        expect(await owner.getByRole('alert').filter({ hasText: '\u5df2\u62d2\u7edd\u7533\u8bf7' }).count()).toBe(0)
+        await owner.getByRole('alert').filter({ hasText: 'Could not confirm your decision. Refresh the list before trying again.' }).waitFor()
+        expect(await owner.getByRole('alert').filter({ hasText: 'Request approved' }).count()).toBe(0)
+        expect(await owner.getByRole('alert').filter({ hasText: 'Request denied' }).count()).toBe(0)
         if (decision === 'allow') {
           await unconfirmed.waitForFunction(() => '__DSH_BOOT__' in window)
           expect(unconfirmed.url()).toBe(scaffold.baseUrl)
@@ -371,7 +376,7 @@ it('keeps one Remote connection panel, its QR invitation, and login link while a
       locale: ZH_BROWSER_LOCALE, viewport: { width: 390, height: 844 }, extraHTTPHeaders: spoofedSourceHeaders,
     })
     expect((await applicant.goto(fixture.url))?.status()).toBe(401)
-    await applicant.getByRole('button', { name: '\u7533\u8bf7\u914d\u5bf9', exact: true }).click()
+    await applicant.getByRole('button', { name: 'Request to pair', exact: true }).click()
     await applicant.locator('#auth-pair-code').waitFor()
     const previousCode = await applicant.locator('#auth-pair-code').innerText()
     await approvals.getByText(previousCode, { exact: true }).waitFor()
@@ -386,7 +391,7 @@ it('keeps one Remote connection panel, its QR invitation, and login link while a
     expect(await approvals.getByText(previousCode, { exact: true }).count()).toBe(0)
     expect(await approvals.getByRole('note').count()).toBe(0)
     expect(await approvals.getByRole('status').count()).toBe(0)
-    const retry = approvals.getByRole('button', { name: '\u91cd\u8bd5', exact: true })
+    const retry = approvals.getByRole('button', { name: 'Retry', exact: true })
     expect(await retry.isEnabled()).toBe(true)
     await compareOrRefreshGolden(
       fileURLToPath(new URL('./expected/device-pairing/approval-refresh-failed.expected.md', import.meta.url)),
@@ -395,7 +400,7 @@ it('keeps one Remote connection panel, its QR invitation, and login link while a
 
     const [replacementResponse] = await Promise.all([
       applicant.waitForResponse(response => new URL(response.url()).pathname.endsWith('/pairing/request')),
-      applicant.getByRole('button', { name: '\u91cd\u65b0\u7533\u8bf7', exact: true }).click(),
+      applicant.getByRole('button', { name: 'Request again', exact: true }).click(),
     ])
     await applicant.locator('#auth-pair-panel[data-state="waiting"]').waitFor()
     await expect.poll(() => applicant.locator('#auth-pair-code').innerText()).not.toBe(previousCode)
@@ -412,18 +417,18 @@ it('keeps one Remote connection panel, its QR invitation, and login link while a
     await expectObservedSource(approvals, new URL(fixture.url).host)
     expect(await qr.innerHTML()).toBe(qrMarkup)
     expect(await section.getByRole('button', { name: 'Regenerate', exact: true }).isEnabled()).toBe(true)
-    expect(await section.getByRole('button', { name: '\u53d6\u6d88', exact: true }).isEnabled()).toBe(true)
+    expect(await section.getByRole('button', { name: 'Cancel', exact: true }).isEnabled()).toBe(true)
     expect(await navigation.count()).toBe(1)
-    expect(await approvals.getByRole('button').allTextContents()).toEqual(['Approve', '\u62d2\u7edd'])
+    expect(await approvals.getByRole('button').allTextContents()).toEqual(['Approve', 'Deny'])
     for (const width of [1440, 390]) {
       await owner.setViewportSize({ width, height: 1000 })
       await approvals.scrollIntoViewIfNeeded()
       const codeBounds = (await approvals.locator('code').boundingBox())!
       const sourceIp = (await approvals.getByText('127.0.0.1', { exact: true }).boundingBox())!
       const approve = (await approvals.getByRole('button', { name: 'Approve', exact: true }).boundingBox())!
-      const deny = (await approvals.getByRole('button', { name: '\u62d2\u7edd', exact: true }).boundingBox())!
-      expect(approve.height).toBe(28)
-      expect(deny.height).toBe(28)
+      const deny = (await approvals.getByRole('button', { name: 'Deny', exact: true }).boundingBox())!
+      expect(approve.height).toBe(30)
+      expect(deny.height).toBe(30)
       if (width === 1440) {
         expect(approve.x).toBeGreaterThan(codeBounds.x + codeBounds.width)
         expect(deny.x).toBeGreaterThan(approve.x + approve.width)
@@ -442,7 +447,7 @@ it('keeps one Remote connection panel, its QR invitation, and login link while a
       fileURLToPath(new URL('./expected/device-pairing/coexistence.expected.md', import.meta.url)),
       (await captureStableAria(owner, 'section[aria-label="Remote connection"]', fixture.root, {
         replacements: [[fixture.authenticatedUrl, '{{access-address}}?token={{login-token}}'], [fixture.url, '{{access-address}}'], [code, '{{pairing-code}}']],
-      })).replace(/\d+ \u79d2\u540e\u8fc7\u671f/gu, '{{seconds}} \u79d2\u540e\u8fc7\u671f'), webSnapshotMode(),
+      })).replace(/\bExpires in \d+s\b/gu, 'Expires in {{seconds}}s'), webSnapshotMode(),
     )
 
     await approvals.getByRole('button', { name: 'Approve', exact: true }).click()
@@ -478,17 +483,17 @@ it('shows expiry and lets the applicant start a new request without signing in',
   try {
     const applicant = await browser.newPage({ locale: ZH_BROWSER_LOCALE, viewport: { width: 390, height: 844 } })
     expect((await applicant.goto(scaffold.baseUrl))?.status()).toBe(401)
-    await applicant.getByRole('button', { name: '\u7533\u8bf7\u914d\u5bf9', exact: true }).click()
+    await applicant.getByRole('button', { name: 'Request to pair', exact: true }).click()
     await applicant.locator('#auth-pair-code').waitFor()
     const expiredCode = await applicant.locator('#auth-pair-code').innerText()
     await applicant.locator('#auth-pair-panel[data-state="expired"]').waitFor()
     expect(await applicant.evaluate(() => '__DSH_BOOT__' in window)).toBe(false)
     expect((await applicant.context().cookies()).filter(cookie => /^dsh-(?:auth|remote)-/u.test(cookie.name))).toEqual([])
-    await applicant.getByRole('button', { name: '\u91cd\u65b0\u7533\u8bf7', exact: true }).click()
+    await applicant.getByRole('button', { name: 'Request again', exact: true }).click()
     await applicant.locator('#auth-pair-code').waitFor()
     expect(await applicant.locator('#auth-pair-code').innerText()).not.toBe(expiredCode)
     await applicant.locator('#auth-pair-cancel').click()
-    await applicant.getByRole('button', { name: '\u7533\u8bf7\u914d\u5bf9', exact: true }).waitFor()
+    await applicant.getByRole('button', { name: 'Request to pair', exact: true }).waitFor()
     expect(await applicant.locator('#auth-pair-panel').isHidden()).toBe(true)
   } finally { await browser.close() }
 })
@@ -512,14 +517,14 @@ it('keeps Token and pairing usable on the same page after a QR exchange fails', 
       && new URL(response.url()).pathname === '/' && new URL(response.url()).searchParams.get('login') === 'qr')
     expect((await applicant.goto(target.href))?.status()).toBe(200)
     expect((await exchanged).status()).toBe(410)
-    const failure = applicant.getByRole('alert').filter({ hasText: '\u4e8c\u7ef4\u7801' })
+    const failure = applicant.getByRole('alert').filter({ hasText: 'QR code is invalid' })
     await failure.waitFor()
     expect(new URL(applicant.url()).hash).toBe('')
     expect(await applicant.evaluate(() => '__DSH_BOOT__' in window)).toBe(false)
     const token = applicant.locator('#token')
     expect(await token.isEnabled()).toBe(true)
     expect(await applicant.locator('#token-submit').isEnabled()).toBe(true)
-    expect(await applicant.getByRole('button', { name: '\u7533\u8bf7\u914d\u5bf9', exact: true }).isEnabled()).toBe(true)
+    expect(await applicant.getByRole('button', { name: 'Request to pair', exact: true }).isEnabled()).toBe(true)
     const screenshotDirectory = process.env.DSH_PAIRING_SCREENSHOT_DIR
     if (screenshotDirectory !== undefined) await mkdir(screenshotDirectory, { recursive: true })
     for (const scene of [
@@ -564,7 +569,7 @@ it('keeps Token and pairing usable on the same page after a QR exchange fails', 
       }
     }
     await applicant.setViewportSize({ width: 390, height: 844 })
-    await applicant.getByRole('button', { name: '\u7533\u8bf7\u914d\u5bf9', exact: true }).click()
+    await applicant.getByRole('button', { name: 'Request to pair', exact: true }).click()
     await applicant.locator('#auth-pair-code').waitFor()
     expect(await applicant.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
     if (screenshotDirectory !== undefined) {

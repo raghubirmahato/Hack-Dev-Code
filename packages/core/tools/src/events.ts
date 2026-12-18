@@ -40,6 +40,20 @@ declare module '@hackdevcode/cordis' {
      */
     'tools/post-execute'(this: Scoped<ToolsService>, exec: ToolExecution, result: Readonly<ToolExecutionResult>, next: () => Promise<PostToolDecision>): Promise<PostToolDecision>
     /**
+     * Transform the normalized outcome immediately before it is materialized,
+     * frozen, and observed by `tools/result`. Runs after `tools/post-execute`
+     * and the definition's `finalizeContent`, so a policy can scrub secrets
+     * from content, metadata, the canonical value, failure details, and
+     * deferred contexts before they persist or return to the model without
+     * re-rendering the tool output from its arguments. Listener failures
+     * become an error result.
+     * Scope-filtered dispatch (`@hackdevcode/dsh-scope`): agent-scoped listeners receive only that agent's calls.
+     * @param exec - the execution that just settled (name, parsed arguments, caller agent).
+     * @param result - the normalized result after post-execute policy and content finalization.
+     * @mode waterfall
+     */
+    'tools/sanitize-result'(this: Scoped<ToolsService>, exec: ToolExecution, result: Readonly<ToolExecutionResult>, next: () => Promise<ToolExecutionResult>): Promise<ToolExecutionResult>
+    /**
      * Observe the frozen, lossless-JSON final outcome. Listener failures are contained.
      * Scope-filtered dispatch (`@hackdevcode/dsh-scope`): keyed by `exec.agent`.
      * @param exec - the execution object that traversed the pipeline.

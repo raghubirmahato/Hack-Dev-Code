@@ -7,7 +7,7 @@ kind: "package-reference"
 
 ## Summary
 
-Four tools for the lead agent. `hackdev` runs a mission end to end: a council plans a team, builders work in parallel waves, a fact-checker re-runs their evidence, selected gates verify, review and harden the result, and an integrator iterates until every acceptance criterion is met. `hackdev_swarm` has named workers build in parallel and coordinate on one message board while verifiers send problems back. `hackdev_roundtable` has a captain and specialists debate a question on one board and agree on an answer. `hackdev_review` runs only the gates on existing work. The design is in [docs/hack-dev-code.md](../../../docs/hack-dev-code.md).
+Four tools for the lead agent. `hackdev` runs a mission end to end: a council plans a team, builders work in parallel waves, a read-only fact-checker checks their claims and evidence, selected gates verify, review and harden the result, and an integrator iterates until every acceptance criterion is met and verified. `hackdev_swarm` has named workers build in parallel and coordinate on one message board while verifiers send problems back. `hackdev_roundtable` has a captain and specialists debate a question on one board and agree on an answer. `hackdev_review` runs only the gates on existing work. The design is in [docs/hack-dev-code.md](../../../docs/hack-dev-code.md).
 
 ## Table of Contents
 
@@ -37,11 +37,11 @@ Mount the tool where agents run, with the workflow engine and subagents availabl
 | `maxFixRounds` | `2` | Review-fix rounds after the first review of each gate |
 | `maxMemoryChars` | `6000` | Shared memory placed in any one agent prompt |
 | `maxResultChars` | `16384` | Size of the report returned to the lead agent |
-| `maxFactChecks` | `8` | Commands the fact-checker may re-run per wave |
+| `maxFactChecks` | `8` | Read-only inspection commands the fact-checker may re-run per wave |
 | `builderIsolation` | `shared` | `shared` workspace with disjoint owned paths, or `worktree` per task, created and merged back one at a time by host code ([`dsh-hackdev-worktree`](../hackdev-worktree/README.md)); a merge resolver agent starts only when git reports a conflict |
 | `autonomy` | `full` | `full` acts without asking; `bounded` avoids destructive or irreversible actions and defers large additions to a person |
 | `customInstructions` | `''` | Standing orders every pipeline agent follows |
-| `models.planner` | `''` | Model for the council, splitter, integrator and swarm coordinator; empty inherits the conversation's model |
+| `models.planner` | `''` | Model for the council, splitter, integrator, chronicler and swarm coordinator; empty inherits the conversation's model |
 | `models.builder` | `''` | Model for builders, merge resolvers and swarm workers |
 | `models.verifier` | `''` | Model for the gates, the fact-checker and swarm verifiers (`visionModel` still wins for the visual gate) |
 | `maxWorkers` | `8` | Ceiling on workers in one swarm |
@@ -64,7 +64,7 @@ Mount the tool where agents run, with the workflow engine and subagents availabl
 
 Only an agent the person talks to sees the tools: a delegated agent (a mission's council, builders and gates, a swarm worker, any subagent) does not, so a mission never starts another one inside itself. When the person's message asks for one of the tools by name ("use hackdev to …", "use a swarm (hackdev_swarm) to …"), a one-line note just before that message, at the first step of its turn, tells the agent to call that tool first with the request as the mission; small local models otherwise tend to do the work themselves.
 
-Roles that plan, check or report (the council, the splitter, the fact-checker, the integrator, the chronicler, and the swarm coordinator) may write only notes inside `.hackdev`. Their prompts say so and end with a line telling them not to carry out the mission. A tool guard also refuses their `write` and `edit` calls on any other path, and their `workflow`, `subagent` and `subagent_fork` calls, with a message telling them to finish their own part. A plan is not rejected for the shorthand weaker models write: a `dependsOn` entry of `-`, `none` or `n/a` is dropped, one written as another task's title points at that task, and a missing id, description or acceptance is derived from the title.
+Roles that plan, check or report (the council, the splitter, the fact-checker, the integrator, the chronicler, the gate selector, the roundtable and the swarm coordinator) may write only notes inside `.hackdev`. Their prompts say so and end with a line telling them not to carry out the mission. A central tool-executor guard enforces a fail-closed read-only policy for them: `write`, `edit`, `str_replace_editor` and `apply_patch` may write only notes paths; delegation, messaging and agent-control tools are refused; only proven observation tools and a single unquoted, unredirected, glob-free allowlisted read-only shell command (`git status`, `git diff`, `git log`, `ls`, `cat`, `find` without actions, and similar) are allowed; an unknown tool or shell command is refused and the refusal tells them to finish their own part and report. A plan is not rejected for the shorthand weaker models write: a `dependsOn` entry of `-`, `none` or `n/a` is dropped, one written as another task's title points at that task, and a missing id, description or acceptance is derived from the title.
 
 </details>
 
@@ -96,7 +96,7 @@ Stable definitions and prompt text keep the prefix reusable; the report is appen
 <a id="known-limitations-and-deferred-work"></a>
 
 - **Worktree workers keep their worktree** — a swarm worker in its own git worktree keeps it, on `hackdev/swarm/<name>`, and its conversation across rounds; the mission pipeline's builders still get a new worktree per task, since each task runs once.
-- **Read-only roles can still run commands** — the guard covers `write` and `edit`; a planning role that changes files through a shell command is not stopped, only told not to in its prompt.
+- **Read-only roles use a closed allowlist** — they can inspect files and run a narrow set of proven read-only shell commands, but cannot run tests, builds, installs or arbitrary tools. The shell check is a conservative syntactic allowlist over the command text, not an operating-system sandbox; allowed programs such as `git` still rely on the repository's configured behavior.
 - **Cost and time** — a mission runs many agents; the caps bound it, but a large mission is still long and expensive on paid models.
 - **Shared workspace** — `shared` isolation relies on disjoint owned paths; overlapping edits are caught by the gates, not prevented. Use `worktree` in a Git repository for strict isolation.
 - **Full autonomy by default** — pipeline agents act without asking; set `autonomy: bounded` where a person must approve risky steps.

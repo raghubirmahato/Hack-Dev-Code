@@ -10,7 +10,7 @@ import { chromium, type Browser } from 'playwright'
 import { expect, it, onTestFinished } from 'vitest'
 import { startHttpMcpFixture, type HttpMcpFixture } from '../../../packages/mcp/mcp-client/tests/http-fixture.ts'
 import { launchWebScaffold, type WebScaffold } from './scaffold.ts'
-import { connectFreshWorkspaceZh, ZH_BROWSER_LOCALE } from './support.ts'
+import { connectFreshWorkspace, openSettings } from './support.ts'
 
 const BUNDLE = '@hackdevcode/dsh-client-ui-connectors'
 const ROW = 'mcp-server-fixture'
@@ -35,10 +35,14 @@ it('opens a server\'s page under the Plugins page\'s crumb, adds a remote server
   const patched = async (): Promise<unknown[]> => (yaml.load(await home('profiles', 'scaffold', 'cordis.patch.yml')) as PatchItem[])
     .flatMap(item => item.insert?.filter(row => row.id === ROW) ?? (item.id === ROW ? [item] : []))
   const browser = owned.browser = await chromium.launch()
-  const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, locale: ZH_BROWSER_LOCALE, reducedMotion: 'reduce' })
+  const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, locale: 'en-US', reducedMotion: 'reduce' })
   await page.goto(scaffold.authenticatedUrl)
-  await connectFreshWorkspaceZh(page, scaffold.workspaceCwd)
-  await page.getByRole('navigation', { name: 'Global panels' }).getByRole('button', { name: '\u63d2\u4ef6', exact: true }).click()
+  await connectFreshWorkspace(page, scaffold.workspaceCwd)
+  await openSettings(page, 'en')
+  const settings = page.getByRole('dialog', { name: 'Settings', exact: true })
+  await settings.getByRole('button', { name: 'Tools', exact: true }).click()
+  await settings.getByRole('button', { name: 'Plugins Open', exact: true }).click()
+  await settings.waitFor({ state: 'hidden' })
   const panel = page.locator('[data-plugin-panel]')
   await panel.getByRole('tab', { name: 'Connectors', exact: true }).click()
   const section = panel.locator('[data-custom-servers]')
@@ -46,11 +50,11 @@ it('opens a server\'s page under the Plugins page\'s crumb, adds a remote server
 
   await panel.getByRole('button', { name: 'Add MCP server', exact: true }).click()
   const serverPage = panel.locator('[data-custom-server-page]')
-  await serverPage.getByRole('heading', { name: 'Add MCP server' }).waitFor()
+  await serverPage.getByRole('heading', { name: 'Add an MCP server' }).waitFor()
   // The server's page stands in place of the Plugins page's title and tabs, under one crumb that names the tab.
-  const pageTitle = panel.getByRole('heading', { name: '\u63d2\u4ef6', exact: true, level: 1 })
+  const pageTitle = panel.getByRole('heading', { name: 'Plugins', exact: true, level: 1 })
   const installedTab = panel.getByRole('tab', { name: 'Installed', exact: true })
-  const crumb = panel.getByRole('button', { name: 'Back Connectors', exact: true })
+  const crumb = panel.getByRole('button', { name: 'Back to Connectors', exact: true })
   expect(await crumb.textContent()).toBe('Connectors')
   expect(await pageTitle.count()).toBe(0)
   expect(await installedTab.count()).toBe(0)
@@ -68,7 +72,7 @@ it('opens a server\'s page under the Plugins page\'s crumb, adds a remote server
   await serverPage.getByRole('textbox', { name: 'URL', exact: true }).fill(fixture.url)
   await serverPage.getByRole('tab', { name: 'Bearer token', exact: true }).click()
   await serverPage.getByLabel('Token', { exact: true }).fill('fixture-token')
-  await serverPage.getByRole('button', { name: '\u4fdd\u5b58', exact: true }).click()
+  await serverPage.getByRole('button', { name: 'Save', exact: true }).click()
   await serverPage.waitFor({ state: 'detached' })
   const row = section.locator('[data-custom-server="fixture"]')
   await row.getByText(fixture.url, { exact: true }).waitFor()
@@ -91,13 +95,13 @@ it('opens a server\'s page under the Plugins page\'s crumb, adds a remote server
   await enabled(true).waitFor()
   expect(await patched()).toEqual([added])
 
-  await row.getByRole('button', { name: 'fixture \u7684Settings', exact: true }).click()
+  await row.getByRole('button', { name: 'Settings for fixture', exact: true }).click()
   await serverPage.getByRole('button', { name: 'Test connection', exact: true }).click()
-  await serverPage.getByText('Connected\uff0c\u5171 1 \u4e2a\u5de5\u5177').waitFor()
+  await serverPage.getByText('Connected, 1 tools', { exact: true }).waitFor()
   expect(fixture.authorization).toContain('Bearer fixture-token')
 
   await serverPage.getByRole('button', { name: 'Delete', exact: true }).click()
-  await page.getByRole('dialog', { name: 'Delete fixture\uff1f' }).getByRole('button', { name: 'Delete', exact: true }).click()
+  await page.getByRole('dialog', { name: 'Delete fixture?' }).getByRole('button', { name: 'Delete', exact: true }).click()
   await section.getByText('No custom servers yet.').waitFor()
   expect(await patched()).toEqual([])
   // The removal deletes the token after the row, so the list can be empty before the token is gone.

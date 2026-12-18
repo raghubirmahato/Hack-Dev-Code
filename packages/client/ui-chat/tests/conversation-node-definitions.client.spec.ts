@@ -342,11 +342,14 @@ describe('built-in conversation node Definitions', () => {
         chunk: { type: 'text-delta', index: 0, text: 'first' },
       }),
     ])
-    const opening = snapshot(value).navigation.items()
+    const openingSnapshot = snapshot(value)
+    const opening = openingSnapshot.navigation.items()
+    const anchors = openingSnapshot.navigation.anchors?.()
     expect(opening).toHaveLength(1)
     expect(opening[0]?.turn).toBe(1)
     expect(opening[0]?.prompt).toBe('navigate here')
     expect(opening[0]?.response).toBe('first')
+    expect(anchors).toEqual([{ turn: 1, anchorKey: opening[0]?.anchorKey }])
 
     // Content-only upsert: the node keeps its key, so the rail's preview has to
     // follow the in-place update rather than the last structural publication.
@@ -356,9 +359,38 @@ describe('built-in conversation node Definitions', () => {
       chunk: { type: 'text-delta', index: 0, text: ' and more' },
     }))
     value.flush()
-    const streamed = snapshot(value).navigation.items()
+    const streamedSnapshot = snapshot(value)
+    const streamed = streamedSnapshot.navigation.items()
     expect(streamed[0]?.response).toBe('first and more')
     expect(streamed).not.toBe(opening)
+    // A preview-only update must not move the scroll owner's anchor array.
+    expect(streamedSnapshot.navigation.anchors?.()).toBe(anchors)
+  })
+
+  it('moves the scroll anchors when a Turn enters the loaded window', () => {
+    const value = assembler([
+      at(1, 'turn/start', { turn: 1 }),
+      at(2, 'user/message', textMessage('user-1', 'first prompt'), { surfaceOp: 'append' }),
+      at(3, 'step/start', { turn: 1, step: 1 }),
+      at(4, 'assistant/live-chunk', {
+        turn: 1,
+        step: 1,
+        chunk: { type: 'text-delta', index: 0, text: 'first answer' },
+      }),
+    ])
+    const before = snapshot(value)
+    const anchors = before.navigation.anchors?.()
+    expect(anchors).toEqual([{ turn: 1, anchorKey: before.navigation.items()[0]?.anchorKey }])
+
+    value.append(at(5, 'turn/start', { turn: 2 }))
+    value.append(at(6, 'user/message', textMessage('user-2', 'second prompt'), { surfaceOp: 'append' }))
+    value.flush()
+    const after = snapshot(value)
+    expect(after.navigation.anchors?.()).not.toBe(anchors)
+    expect(after.navigation.anchors?.().map(anchor => anchor.turn)).toEqual([1, 2])
+    expect(after.navigation.anchors?.().map(anchor => anchor.anchorKey)).toEqual(
+      after.navigation.items().map(item => item.anchorKey),
+    )
   })
 
   it('bounds each rail preview at its card budget instead of copying the whole transcript', () => {

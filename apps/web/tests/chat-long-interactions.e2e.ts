@@ -1,7 +1,7 @@
-// Long-history Chat behavior contract that stays valid under a virtualized
-// renderer: wheel input only navigates to the semantic target; assertions pin
-// content identity and interaction routing rather than scroll geometry or
-// mounted row counts.
+// Long-history Chat behavior contract that stays valid under a bounded,
+// virtualized renderer: wheel input or the window paging controls only navigate
+// to the semantic target; assertions pin content identity and interaction
+// routing rather than scroll geometry or mounted row counts.
 import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -103,6 +103,21 @@ async function wheelUntilMounted(page: Page, selector: string, deltaY: number): 
   await page.mouse.move(box.x + box.width / 2, box.y + Math.min(140, box.height / 3))
   for (let attempt = 0; attempt < 20; attempt += 1) {
     if (await page.locator(selector).count() > 0) return
+    // A bounded Chat window pages mounted rows explicitly before wheel scrolling
+    // can reach them. These scenarios search forward from an earliest landing;
+    // exhaust later pages first, then walk earlier pages.
+    const later = page.locator('[data-chat-window-later]').getByRole('button')
+    const earlier = page.locator('[data-chat-window-earlier]').getByRole('button')
+    if (await later.count() > 0 && await later.isEnabled()) {
+      await later.click()
+      await nextPaint(page)
+      continue
+    }
+    if (await earlier.count() > 0 && await earlier.isEnabled()) {
+      await earlier.click()
+      await nextPaint(page)
+      continue
+    }
     await page.mouse.wheel(0, deltaY)
     await nextPaint(page)
   }

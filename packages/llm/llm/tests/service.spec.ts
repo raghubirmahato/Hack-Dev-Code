@@ -1333,7 +1333,7 @@ describe('LlmRuntime', () => {
     expect(waterfall[0]?.messages[0]?.content).toEqual([{ type: 'image', attachment }])
     expect(seen[0]?.messages[0]?.content).toEqual([{
       type: 'text',
-      text: '[image omitted because this model accepts text only; attachment sha256:aaaaaaaa]',
+      text: '[image omitted because this model accepts text only; attachment sha256:aaaaaaaaaaaaaaaa]',
     }])
 
     const frozen = Object.freeze({
@@ -1391,11 +1391,11 @@ describe('LlmRuntime', () => {
     await collect(request())
     // Each distinct image is described once per request; a failed description keeps that image's placeholder.
     expect(calls).toEqual(['a:route/text-only', 'b:route/text-only'])
-    const described = '[image sha256:aaaaaaaa, 640x480, described for this text-only model]\n'
+    const described = '[image sha256:aaaaaaaaaaaaaaaa, 640x480, described for this text-only model]\n'
       + 'A login form with a Sign in button.\n[end of image description]'
     expect(seen[0]?.messages[0]?.content).toEqual([
       { type: 'text', text: described },
-      { type: 'text', text: '[image omitted because this model accepts text only; attachment sha256:bbbbbbbb]' },
+      { type: 'text', text: '[image omitted because this model accepts text only; attachment sha256:bbbbbbbbbbbbbbbb]' },
       { type: 'text', text: described },
     ])
 
@@ -1403,7 +1403,7 @@ describe('LlmRuntime', () => {
     await dispose()
     await collect(request())
     expect(seen[1]?.messages[0]?.content[0]).toEqual({
-      type: 'text', text: '[image omitted because this model accepts text only; attachment sha256:aaaaaaaa]',
+      type: 'text', text: '[image omitted because this model accepts text only; attachment sha256:aaaaaaaaaaaaaaaa]',
     })
   })
 
@@ -1491,7 +1491,7 @@ describe('LlmRuntime', () => {
     expect(ctx.llm.describesImages()).toBe(true)
     await collect(request())
     expect(seen[1]?.messages[0]?.content).toEqual([{
-      type: 'text', text: '[image sha256:cccccccc, 8x8, described for this text-only model]\nA gray square.\n[end of image description]',
+      type: 'text', text: '[image sha256:cccccccccccccccc, 8x8, described for this text-only model]\nA gray square.\n[end of image description]',
     }])
     await dispose()
     expect(ctx.llm.describesImages()).toBe(false)

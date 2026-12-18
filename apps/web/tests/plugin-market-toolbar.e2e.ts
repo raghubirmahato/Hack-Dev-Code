@@ -7,7 +7,7 @@ import { chromium, type Locator, type Page } from 'playwright'
 import { expect, it } from 'vitest'
 import type {} from '@hackdevcode/dsh-plugin-market'
 import { compareOrRefreshGolden, launchWebScaffold, watchConsole, webSnapshotMode } from './scaffold.ts'
-import { ZH_BROWSER_LOCALE } from './support.ts'
+import { connectFreshWorkspaceZh, openSettings, ZH_BROWSER_LOCALE } from './support.ts'
 
 const EXPECTED = fileURLToPath(new URL('./expected/plugin-market/toolbar-responsive.expected.md', import.meta.url))
 const INDEX = new URL('./fixtures/plugin-market/toolbar.index.json', import.meta.url)
@@ -54,7 +54,7 @@ function validLayout(layout: Awaited<ReturnType<typeof measure>>): boolean {
 }
 
 async function checkSourceForm(page: Page, toolbar: Locator): Promise<void> {
-  await toolbar.getByRole('button', { name: /^\u5207\u6362\u63d2\u4ef6\u7d22\u5f15/u }).click()
+  await toolbar.getByRole('button', { name: /^Switch plugin index/u }).click()
   await page.getByRole('menuitem', { name: 'Manage index sources…', exact: true }).click()
   const dialog = page.getByRole('dialog', { name: 'Index sources', exact: true })
   const address = dialog.getByRole('textbox', { name: 'Source address', exact: true })
@@ -121,13 +121,17 @@ it('keeps Discover controls reachable when the toolbar wraps and retains search 
         const page = await browser.newPage({ viewport: { width: 1280, height: 844 }, locale: ZH_BROWSER_LOCALE, reducedMotion: 'reduce' })
         const consoleWatch = watchConsole(page)
         await page.goto(scaffold.authenticatedUrl, { waitUntil: 'load' })
-        await page.getByRole('button', { name: '\u63d2\u4ef6', exact: true }).click()
-        await page.getByRole('tab', { name: '\u53d1\u73b0', exact: true }).click()
+        await connectFreshWorkspaceZh(page, scaffold.workspaceCwd)
+        await openSettings(page, 'zh')
+        const settings = page.getByRole('dialog', { name: 'Settings', exact: true })
+        await settings.getByRole('button', { name: 'Plugins', exact: true }).click()
+        await settings.waitFor({ state: 'hidden' })
+        await page.getByRole('tab', { name: 'Discover', exact: true }).click()
         await page.locator('[data-market-entry="dsh-toolbar-layout-fixture"]').waitFor()
-        await page.getByRole('button', { name: '\u6536\u8d77\u4fa7\u8fb9\u680f', exact: true }).click()
+        await page.getByRole('button', { name: 'Collapse sidebar', exact: true }).click()
         await page.evaluate(() => document.fonts.ready)
         const toolbar = page.locator('[data-discover-toolbar]')
-        const search = toolbar.getByRole('searchbox', { name: '\u641c\u7d22\u63d2\u4ef6' })
+        const search = toolbar.getByRole('searchbox', { name: 'Search plugins' })
         await search.focus()
         const facts: string[] = []
         for (const width of [390, 430, 768, 1280]) {

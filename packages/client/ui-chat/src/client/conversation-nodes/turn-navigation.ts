@@ -70,6 +70,19 @@ export function sameTurnNavigationItem(
 }
 
 /**
+ * One loaded Turn's rail item with the Node keys its previews came from, so a
+ * content-only update can refresh the item without rescanning every Node in
+ * the Turn.
+ */
+export interface TurnNavigationEntry {
+  readonly item: TurnNavigationItem
+  /** Visible user Node supplying the prompt preview, when the Turn has one. */
+  readonly userKey: string | undefined
+  /** Last visible assistant-step Node with response text, when the Turn has one. */
+  readonly responseKey: string | undefined
+}
+
+/**
  * Project one loaded Turn into its rail item.
  * @param turn - Turn number the item addresses.
  * @param locations - live Location index supplying the Turn's node keys.
@@ -81,17 +94,115 @@ export function turnNavigationItem(
   locations: ChatLocationNodeIndex,
   nodes: ChatNodeStore,
 ): TurnNavigationItem | undefined {
-  const loaded = locations.getTurn(turn)
-    .map(key => nodes.get(key))
-    .filter((node): node is ChatNode => node !== undefined && isVisibleChatNode(node as ChatNode))
-  const user = loaded.find(node => node.kind === 'user')
-  const anchor = user ?? loaded[0]
-  if (anchor === undefined) return undefined
-  const response = loaded.findLast(node => responseText(node) !== '')
-  return {
-    turn,
-    anchorKey: anchor.key,
-    prompt: user === undefined ? '' : promptText(user),
-    response: response === undefined ? '' : responseText(response),
+  return turnNavigationEntry(turn, locations, nodes)?.item
+}
+
+/**
+ * Project one loaded Turn and remember the Nodes its previews read from.
+ * @param turn - Turn number the item addresses.
+ * @param locations - live Location index supplying the Turn's node keys.
+ * @param nodes - live Chat node store.
+ * @returns the entry, or undefined when the Turn has no visible loaded node.
+ */
+export function turnNavigationEntry(
+  turn: number,
+  locations: ChatLocationNodeIndex,
+  nodes: ChatNodeStore,
+): TurnNavigationEntry | undefined {
+  const keys = locations.getTurn(turn)
+  let first: ChatNode | undefined
+  let user: ChatNode<'user'> | undefined
+  for (const key of keys) {
+    const raw = nodes.get(key)
+    if (raw === undefined) continue
+    const node = raw as ChatNode
+    if (!isVisibleChatNode(node)) continue
+    first ??= node
+    if (user === undefined && node.kind === 'user') {
+      user = node
+      break
+    }
   }
+  const anchor = user ?? first
+  if (anchor === undefined) return undefined
+  let responseKey: string | undefined
+  let response = ''
+  for (let index = keys.length - 1; index >= 0; index--) {
+    const raw = nodes.get(keys[index] as string)
+    if (raw === undefined) continue
+    const node = raw as ChatNode
+    if (!isVisibleChatNode(node) || node.kind !== 'assistant-step') continue
+    const text = responseText(node)
+    if (text === '') continue
+    responseKey = node.key
+    response = text
+    break
+  }
+  return {
+    item: {
+      turn,
+      anchorKey: anchor.key,
+      prompt: user === undefined ? '' : promptText(user),
+      response,
+    },
+    userKey: user?.key,
+    responseKey,
+  }
+}
+
+/**
+ * Refresh a Turn's entry for content-only Node changes. Membership, order,
+ * visibility, and kinds are fixed on that path, so a changed preview source
+ * updates directly; any change that could reorder or remove the preview
+ * source falls back to a full Turn scan.
+ * @param entry - cached entry from the last structural or preview update.
+ * @param changed - content-only changed visible Nodes of this Turn.
+ * @param locations - live Location index supplying the Turn's node keys.
+ * @param nodes - live Chat node store.
+ * @returns the updated entry, or the same entry when no preview moved.
+ */
+export function updateTurnNavigationEntry(
+  entry: TurnNavigationEntry,
+  changed: readonly ChatNode[],
+  locations: ChatLocationNodeIndex,
+  nodes: ChatNodeStore,
+): TurnNavigationEntry {
+  let item = entry.item
+  let dirty = false
+  for (const node of changed) {
+    if (node.kind === 'user') {
+      if (node.key !== entry.userKey) return recomputeTurnNavigationEntry(entry, locations, nodes)
+      const prompt = promptText(node)
+      if (prompt !== item.prompt) {
+        item = { ...item, prompt }
+        dirty = true
+      }
+      continue
+    }
+    if (node.kind !== 'assistant-step') continue
+    const response = responseText(node)
+    if (node.key === entry.responseKey) {
+      if (response === '') return recomputeTurnNavigationEntry(entry, locations, nodes)
+      if (response !== item.response) {
+        item = { ...item, response }
+        dirty = true
+      }
+      continue
+    }
+    // A different assistant step gained text; only the ordered Turn scan knows whether it is last.
+    if (response !== '') return recomputeTurnNavigationEntry(entry, locations, nodes)
+  }
+  return dirty ? { item, userKey: entry.userKey, responseKey: entry.responseKey } : entry
+}
+
+function recomputeTurnNavigationEntry(
+  previous: TurnNavigationEntry,
+  locations: ChatLocationNodeIndex,
+  nodes: ChatNodeStore,
+): TurnNavigationEntry {
+  const derived = turnNavigationEntry(previous.item.turn, locations, nodes)
+  if (derived === undefined) return previous
+  return sameTurnNavigationItem(previous.item, derived.item)
+    ? { ...derived, item: previous.item }
+    : derived
 }

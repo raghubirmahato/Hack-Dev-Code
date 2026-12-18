@@ -1,0 +1,61 @@
+/** Deterministic normalization for high-confidence speech-recognition variants of canonical technical terms. */
+
+/** Latin-script spellings and split forms commonly produced for GitHub by speech recognizers. */
+const GITHUB_LATIN = new RegExp(
+  '(?<![_-])\\b(?:github|git(?:[ \\t]+|\\s*[-\\u2013\\u2014]+\\s*)hub|git[ \\t]+hab|get(?:[ \\t]+|\\s*[-\\u2013\\u2014]+\\s*)hub|geet[ \\t]+hub|githab|githup|githib|gitub|gihub)\\b(?![_-])',
+  'giu',
+)
+
+/** Devanagari spellings for GitHub in Hindi and Nepali dictation, with an optional virama, space, or short u. */
+const GITHUB_DEVANAGARI_FORMS = [
+  '\u0917\u093f\u091f\u094d?[ \t]*\u0939\u0941?\u092c',
+  '\u0917\u0940\u091f\u094d?[ \t]*\u0939\u0941?\u092c',
+  '\u0917\u093f[\u091f\u0924\u0925\u0920]\u092c',
+  '\u0917\u0940[\u091f\u0924\u0925\u0920]\u092c',
+]
+const GITHUB_DEVANAGARI = new RegExp(`(?:${GITHUB_DEVANAGARI_FORMS.join('|')})`, 'gu')
+
+/**
+ * Ordered technical-term rewrites. Each pattern ignores hyphen/underscore/dot
+ * identifiers at its edges so dictated code names such as `deepseek-v4.1-flash`
+ * or `typescript-eslint` stay intact.
+ */
+const CANONICAL_TERM_REWRITES: readonly (readonly [RegExp, string])[] = [
+  [/(?<![._-])\bgit[ \t]*lab\b(?![._-])/giu, 'GitLab'],
+  [/(?<![._-])\bvisual[ \t]+studio[ \t]+code\b(?![._-])/giu, 'Visual Studio Code'],
+  [/(?<![._-])\bv[ \t]+s[ \t]+code\b(?![._-])/giu, 'VS Code'],
+  [/(?<![._-])\bvs[ \t]+code\b(?![._-])/giu, 'VS Code'],
+  [/(?<![._-])\bpower[ \t]*shell\b(?![._-])/giu, 'PowerShell'],
+  [/(?<![._-])\btype[ \t]*script\b(?![._-])/giu, 'TypeScript'],
+  [/(?<![._-])\bjava[ \t]*script\b(?![._-])/giu, 'JavaScript'],
+  [/(?<![._-])\bnode[ \t]*(?:dot[ \t]+js|\.js|js)\b(?![._-])/giu, 'Node.js'],
+  [/(?<![._-])\bchat[ \t]*gpt\b(?![._-])/giu, 'ChatGPT'],
+  [/(?<![._-])\bdeep[ \t]*seek\b(?![._-])/giu, 'DeepSeek'],
+  [/(?<![._-])\bopen[ \t]*ai\b(?![._-])/giu, 'OpenAI'],
+  [/(?<![._-])\bmongo[ \t]*db\b(?![._-])/giu, 'MongoDB'],
+  [/(?<![._-])\bgraph[ \t]*ql\b(?![._-])/giu, 'GraphQL'],
+  [/(?<![._-])\b(?:kube(?:[ \t]*(?:ctl|cuttle|cuddle)|[ \t]+control)|cube[ \t]+control)\b(?![._-])/giu, 'kubectl'],
+  [/(?<![._-])\bp[ \t]+n[ \t]+p[ \t]+m\b(?![._-])/giu, 'pnpm'],
+  [/(?<![._-])\bn[ \t]+p[ \t]+m\b(?![._-])/giu, 'npm'],
+  [/\bpnpm\b/giu, 'pnpm'],
+  [/\bnpm\b/giu, 'npm'],
+  [/\bGitHub[ \t]+actions\b/giu, 'GitHub Actions'],
+]
+
+/**
+ * Replace high-confidence speech-recognition variants of canonical technical terms while preserving the rest of the text.
+ * Runs for raw, live-phrase, and post-clean-up transcripts so misrecognition of names such as GitHub, GitLab, VS Code,
+ * PowerShell, TypeScript, JavaScript, Node.js, OpenAI, ChatGPT, DeepSeek, MongoDB, GraphQL, kubectl, npm, and pnpm
+ * is fixed even when dictation clean-up is disabled or no chat model is configured.
+ * @param text - recognized transcript text.
+ * @returns text with canonical spellings, preserving code identifiers at hyphens, underscores, and dots.
+ */
+export function canonicalizeDictationTerms(text: string): string {
+  let normalized = text
+    .replace(GITHUB_LATIN, 'GitHub')
+    .replace(GITHUB_DEVANAGARI, 'GitHub')
+  for (const [pattern, replacement] of CANONICAL_TERM_REWRITES) {
+    normalized = normalized.replace(pattern, replacement)
+  }
+  return normalized
+}

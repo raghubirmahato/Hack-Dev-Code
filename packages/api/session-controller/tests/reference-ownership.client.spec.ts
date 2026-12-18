@@ -4,13 +4,14 @@ import { describe, expect, onTestFinished, vi } from 'vitest'
 import type {
   SessionReference, SessionReferenceSource, SessionRetainInfo,
 } from '@hackdevcode/dsh-api-session-controller/client'
-import type { SessionId } from '@hackdevcode/dsh-session/types'
+import { SessionSeq, type SessionId } from '@hackdevcode/dsh-session/types'
 import { RemoteError } from '@hackdevcode/dsh-typert-protocol'
 import { ok, type RemoteMock } from '@hackdevcode/dsh-remote-mock'
 import { createClientTest, webApp, type TestClient } from '@hackdevcode/dsh-client-test-runtime/src/assembly/index.ts'
 import { ClientSessions } from '../src/client/sessions/service.ts'
 import { Session } from '../src/client/sessions/session.ts'
-import { FOLLOW, followScript, type HistoryAnswer } from './remote/session.client.ts'
+import { FOLLOW, PAGE, followScript, history, pageRule, type HistoryAnswer } from './remote/session.client.ts'
+import { plainTurn } from './event-script.client.ts'
 import { brandString } from '@hackdevcode/dsh-brand'
 
 declare module '@hackdevcode/dsh-api-session-controller/client' {
@@ -365,6 +366,46 @@ describe('Client connection retention', () => {
     await Promise.all([view.ready, rendered.ready])
     rendered.release()
     expect(buffered).toHaveBeenCalledOnce()
+  })
+
+  it('trims expanded pages and drops the older buffer when the last facet is released, then refetches from the Host', async ({ mock, start }) => {
+    const client = await start()
+    const ctx = new Context()
+    const svc = new ClientSessions(ctx, client.ctx.remote)
+    onTestFinished(() => ctx.fiber.dispose())
+    const all = Array.from({ length: 60 }, (_, turn) => plainTurn(
+      SessionSeq(turn * 6), turn, `ask ${turn}`, `answer ${turn}`,
+    )).flat()
+    mock.remote.session.list.mockResolvedValue(ok({
+      items: [{ sessionId: ID, updatedAt: 1, running: false, blank: true, agentAvailable: true }],
+    }))
+    await svc.refresh()
+    mock.stream(FOLLOW, followScript(history(all.slice(180), true)))
+    mock.remote.session.page.mockImplementation(pageRule(request => history(
+      all.filter(event => event.seq < (request.beforeSeq ?? 0)), false,
+    )))
+    const view = svc.retain(ID, { source: workSource })
+    const rendered = svc.retain(ID, { source: viewSource, facets: { referenceTestFacet: true } })
+    onTestFinished(() => { rendered.release(); view.release() })
+    await Promise.all([view.ready, rendered.ready])
+    const binding = view.binding
+    await binding.session.loadOlder()
+    expect(binding.eventSource.getSnapshot().entries).toHaveLength(all.length)
+    expect(mock.log.requests(PAGE)).toHaveLength(1)
+
+    rendered.release()
+
+    const trimmed = binding.eventSource.getSnapshot().entries
+    expect(trimmed.length).toBeLessThan(all.length)
+    expect(trimmed.at(-1)?.event.seq).toBe(all.at(-1)!.seq)
+    expect(binding.session.getSnapshot().openState).toBe('open')
+    const reacquired = svc.retain(ID, { source: viewSource, facets: { referenceTestFacet: true } })
+    await reacquired.ready
+    await reacquired.binding.session.loadOlder()
+    expect(mock.log.requests(PAGE)).toHaveLength(2)
+    expect(reacquired.binding.eventSource.getSnapshot().entries.map(entry => entry.event.seq))
+      .toEqual(all.map(event => event.seq))
+    reacquired.release()
   })
 })
 

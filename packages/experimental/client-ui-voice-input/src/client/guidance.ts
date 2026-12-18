@@ -55,7 +55,8 @@ export function voiceGuidance(catalog: SpeechCatalog | null, connected: boolean)
   if (canRecord(provider)) return null
   if (provider.location === 'cloud' && needsSignIn(provider)) return 'sign-in'
   if (provider.location !== 'host-local' || provider.preparation.phase !== 'unprepared') return 'unavailable'
-  const signInWouldHelp = catalog.selection.mode === 'auto' && catalog.providers.some(row => row.location === 'cloud' && needsSignIn(row))
+  const signInWouldHelp = catalog.selection.mode === 'auto'
+    && catalog.providers.some(row => row.location === 'cloud' && row.authKind !== 'api-key' && needsSignIn(row))
   return signInWouldHelp ? 'install-or-sign-in' : 'install'
 }
 

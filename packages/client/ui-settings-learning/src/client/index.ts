@@ -42,7 +42,7 @@ export async function apply(ctx: Context): Promise<void> {
   ctx.inject(['remote.learning'], (scope) => {
     const controller = new LearningSettingsController(scope.remote.learning)
     scope.effect(() => () => { controller.dispose() }, 'ui-settings-learning: controller lifetime')
-    scope.on('connection/reset', () => { void controller.load() })
+    scope.on('connection/reset', () => { controller.handleConnectionReset() })
     scope.slots.inject('settings.section', () => scope.slots.register({
       name: 'settings.section',
       id: 'learning',
@@ -51,6 +51,5 @@ export async function apply(ctx: Context): Promise<void> {
       locale: NS,
       inject: () => controller.inject(),
     }, LearningSection))
-    void controller.load()
   })
 }

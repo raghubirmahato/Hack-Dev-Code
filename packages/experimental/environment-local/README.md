@@ -44,7 +44,7 @@ Mount the registry and provider, then pass the contributed handle to the runners
 | `killGraceMs` | 2000 | Additional daemon termination grace after the negotiated `exec` process-group grace |
 | `maxStderrBytes` | 64 KiB | Retained daemon stderr |
 
-The [configuration catalog](../../../docs/config-catalog.md#deepseek-aidsh-environment-local) owns the exhaustive field reference. The default daemon is the installed `dsh-environment` bundle and requires Node 24. Provider removal removes the handle and closes its connection. Before forcing daemon termination, the provider allows the registry's negotiated `exec` process-group grace plus this provider's additional `killGraceMs`. The registry owns cancellation, result validation and origin callbacks exactly as for SSH environments.
+The [configuration catalog](../../../docs/config-catalog.md#hackdevcodedsh-environment-local) owns the exhaustive field reference. The default daemon is the installed `dsh-environment` bundle and requires Node 24. Provider removal removes the handle and closes its connection. Before forcing daemon termination, the provider allows the registry's negotiated `exec` process-group grace plus this provider's additional `killGraceMs`. The registry owns cancellation, result validation and origin callbacks exactly as for SSH environments.
 
 -----
 

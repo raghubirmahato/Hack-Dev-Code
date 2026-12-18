@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 
-import { assertPrivateTempDisjoint, assertTempRootOutsideWorkspace } from '../src/path-boundary.ts'
+import { assertPrivateTempDisjoint, assertTempRootOutsideAdditionalRoots, assertTempRootOutsideWorkspace } from '../src/path-boundary.ts'
 
 describe('Windows ACL temp path boundary', () => {
   const scratchDirs: string[] = []
@@ -60,6 +60,30 @@ describe('Windows ACL temp path boundary', () => {
     }).toThrow(/must be disjoint/u)
     expect(() => {
       assertPrivateTempDisjoint([workspace], siblingTemp)
+    }).not.toThrow()
+  })
+
+  it('rejects a temp root inside or equal to any additional writable root', () => {
+    const extra = scratch()
+    const nested = join(extra, 'temp')
+    const otherExtra = scratch()
+    const sibling = scratch()
+    mkdirSync(nested)
+
+    expect(() => {
+      assertTempRootOutsideAdditionalRoots([extra], extra)
+    }).toThrow(/must be outside every additional writable root/u)
+    expect(() => {
+      assertTempRootOutsideAdditionalRoots([extra], nested)
+    }).toThrow(/must be outside every additional writable root/u)
+    expect(() => {
+      assertTempRootOutsideAdditionalRoots([otherExtra, extra], nested)
+    }).toThrow(/must be outside every additional writable root/u)
+    expect(() => {
+      assertTempRootOutsideAdditionalRoots([extra], sibling)
+    }).not.toThrow()
+    expect(() => {
+      assertTempRootOutsideAdditionalRoots([], nested)
     }).not.toThrow()
   })
 })

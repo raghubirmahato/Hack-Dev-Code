@@ -1,6 +1,6 @@
 /** Shared fixtures: a committed repository, a composition with the policy and directory services, and announced Agents. */
 import { execFile } from 'node:child_process'
-import { mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, realpath, rename, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
@@ -67,6 +67,36 @@ export async function worktree(repo: string, base: string, name: string): Promis
   const path = join(base, name)
   await git(repo, 'worktree', 'add', '-q', '-b', name, path)
   return path
+}
+
+/**
+ * Rewrite an existing file, clearing a read-only attribute Git may leave on worktree pointer files on Windows.
+ * @param path - existing file to replace.
+ * @param content - replacement contents.
+ */
+export async function overwrite(path: string, content: string): Promise<void> {
+  if (process.platform !== 'win32') {
+    await writeFile(path, content)
+    return
+  }
+  // Git marks worktree pointer files hidden on Windows; Node cannot open a hidden file for writing, so replace it.
+  const backup = `${path}.overwrite-${process.pid}-${Date.now()}`
+  try {
+    await rename(path, backup)
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
+      await writeFile(path, content)
+      return
+    }
+    throw error
+  }
+  try {
+    await writeFile(path, content)
+  } catch (error) {
+    await rename(backup, path)
+    throw error
+  }
+  await rm(backup, { force: true })
 }
 
 /** A local filesystem provider for paths below `base`. */

@@ -49,6 +49,10 @@ async function start(): Promise<void> {
   await screen.findByRole('button', { name: zh.stop })
 }
 function stop(): void { fireEvent.click(screen.getByRole('button', { name: zh.stop })) }
+function chooseLanguage(b: ReturnType<typeof fixture>, language: string): void {
+  const state = b.readiness.getSnapshot(), catalog = state.catalog!
+  b.readiness.set({ ...state, catalog: { ...catalog, selection: { ...catalog.selection, language } } })
+}
 
 it('clicks to record, shows measured audio, and stops to insert without sending or a popup', async () => {
   const b = fixture()
@@ -65,6 +69,67 @@ it('clicks to record, shows measured audio, and stops to insert without sending 
   expect(b.inputActions.notify).not.toHaveBeenCalled()
   expect(screen.queryByRole('dialog')).toBeNull()
   expect(b.props.onActiveChange).toHaveBeenLastCalledWith(false)
+})
+
+it('inserts a live phrase and skips complete-recording transcription when capture.stop also fails', async () => {
+  const b = fixture()
+  chooseLanguage(b, 'en')
+  const phrase = vi.fn<NonNullable<VoiceInputProps['transcribePhrase']>>(async () => ({
+    ok: true, value: { text: '\u0935\u094d\u0939\u093e\u091f\u094d\u0938\u094d\u0905\u092a \u0916\u094b\u0932\u094b', audioSeconds: 1, inferenceSeconds: 0.1 },
+  }))
+  b.view.rerender(<VoiceInput {...b.props} transcribePhrase={phrase} />)
+  b.capture.start.mockImplementationOnce(async (_onError, options) => { options?.onPhrase?.(new Uint8Array(48)) })
+  b.capture.stop.mockRejectedValueOnce(new Error('decode failed'))
+  await start()
+  stop()
+  await waitFor(() => {
+    expect(b.inputActions.insertText).toHaveBeenCalledWith('\u0935\u094d\u0939\u093e\u091f\u094d\u0938\u094d\u0905\u092a \u0916\u094b\u0932\u094b', { start: 3, end: 3, draftRev: 1 })
+  })
+  await screen.findByRole('button', { name: zh.start })
+  expect(phrase).toHaveBeenCalledWith(expect.objectContaining({ phraseIndex: 0 }), expect.any(AbortSignal))
+  expect(b.capture.stop).toHaveBeenCalledOnce()
+  expect(b.transcribe).not.toHaveBeenCalled()
+  expect(screen.queryByText(zh.empty)).toBeNull()
+})
+
+it.each(['returned error', 'thrown error'])('falls back to complete recording when a live phrase reports a %s', async (kind) => {
+  const b = fixture()
+  chooseLanguage(b, 'en')
+  const phrase = vi.fn<NonNullable<VoiceInputProps['transcribePhrase']>>(async () => {
+    if (kind === 'thrown error') throw new Error('worker unavailable')
+    return { ok: false, error: new RemoteError('gateway/internal', 'offline', {}) }
+  })
+  b.view.rerender(<VoiceInput {...b.props} transcribePhrase={phrase} />)
+  b.capture.start.mockImplementationOnce(async (_onError, options) => { options?.onPhrase?.(new Uint8Array(48)) })
+  await start()
+  stop()
+  await waitFor(() => {
+    expect(b.inputActions.insertText).toHaveBeenCalledWith(transcript.text, { start: 3, end: 3, draftRev: 1 })
+  })
+  await screen.findByRole('button', { name: zh.start })
+  expect(phrase).toHaveBeenCalledOnce()
+  expect(b.capture.stop).toHaveBeenCalledOnce()
+  expect(b.transcribe).toHaveBeenCalledOnce()
+  expect(b.transcribe).toHaveBeenCalledWith(expect.objectContaining({ language: 'en' }), expect.any(AbortSignal))
+  expect(screen.queryByText(zh.empty)).toBeNull()
+})
+
+it('uses complete-recording transcription for Automatic language selection instead of live phrases', async () => {
+  const b = fixture()
+  const phrase = vi.fn<NonNullable<VoiceInputProps['transcribePhrase']>>(async () => ({
+    ok: true, value: { text: 'live phrase should not run', audioSeconds: 1, inferenceSeconds: 0.1 },
+  }))
+  b.view.rerender(<VoiceInput {...b.props} transcribePhrase={phrase} />)
+  await start()
+  stop()
+  await waitFor(() => {
+    expect(b.inputActions.insertText).toHaveBeenCalledWith(transcript.text, { start: 3, end: 3, draftRev: 1 })
+  })
+  await screen.findByRole('button', { name: zh.start })
+  expect(phrase).not.toHaveBeenCalled()
+  expect(b.capture.start).toHaveBeenCalledWith(expect.any(Function), undefined)
+  expect(b.capture.stop).toHaveBeenCalledOnce()
+  expect(b.transcribe).toHaveBeenCalledOnce()
 })
 
 it.each(['cancel', 'escape', 'blur', 'hidden'])('releases a recording without transcription on %s', async (how) => {

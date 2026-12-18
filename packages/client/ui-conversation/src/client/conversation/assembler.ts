@@ -94,6 +94,16 @@ const PUBLICATION_RANK: Record<ConversationPublication, number> = {
 }
 
 const LOCATION_DATA_SCOPES: readonly ConversationLocationDataScope[] = ['step', 'turn']
+const NO_CHANGED_SEQS: ReadonlySet<number> = new Set<number>()
+
+function isOrderedBySeq(entries: readonly SessionEventLikeEntry[]): boolean {
+  for (let index = 1; index < entries.length; index++) {
+    if ((entries[index] as SessionEventLikeEntry).event.seq < (entries[index - 1] as SessionEventLikeEntry).event.seq) {
+      return false
+    }
+  }
+  return true
+}
 
 function emptyLocationData(): Record<ConversationLocationDataScope, ConversationLocationData | null> {
   return { step: null, turn: null }
@@ -201,6 +211,8 @@ export class ConversationNodeAssembler implements ConversationViewSnapshotStore 
   private readonly contextsBySeq = new Map<number, InternalContext[]>()
   private readonly contextsByTarget = new Map<string, Set<InternalContext>>()
   private readonly inputs = new Map<number, SessionEventLikeEntry>()
+  private readonly transientsByAttempt = new Map<LlmAttemptId, Set<number>>()
+  private sortedEntries: SessionEventLikeEntry[] | undefined
   private readonly locationIndex = new ConversationLocationIndex()
   private readonly dirty = new Set<InternalContext>()
   private readonly dirtyByTarget = new Map<string, Set<InternalContext>>()
@@ -254,19 +266,26 @@ export class ConversationNodeAssembler implements ConversationViewSnapshotStore 
     this.contextsBySeq.clear()
     this.contextsByTarget.clear()
     this.inputs.clear()
+    this.transientsByAttempt.clear()
+    this.sortedEntries = undefined
     this.dirty.clear()
     this.dirtyByTarget.clear()
     this.revised.clear()
     this.dependents.clear()
     this.hasMore = hasMore
-    const sorted = [...entries].sort((left, right) => left.event.seq - right.event.seq)
-    for (const entry of sorted) this.inputs.set(entry.event.seq, entry)
+    const sorted = isOrderedBySeq(entries)
+      ? [...entries]
+      : [...entries].sort((left, right) => left.event.seq - right.event.seq)
+    this.sortedEntries = sorted
+    for (const entry of sorted) {
+      this.inputs.set(entry.event.seq, entry)
+      this.indexTransient(entry)
+    }
     this.locationIndex.rebuild(sorted)
     this.timelineDirty = true
     for (const entry of sorted) this.matchInput(entry)
     this.replayDependencies()
     this.revised.clear()
-    for (const context of this.contexts.values()) this.markDirty(context)
     this.replacePending = true
     return 'immediate'
   }
@@ -281,6 +300,13 @@ export class ConversationNodeAssembler implements ConversationViewSnapshotStore 
     if (this.inputs.has(event.seq)) return 'none'
     if (this.revised.size > 0) this.revised.clear()
     this.inputs.set(event.seq, record)
+    this.indexTransient(record)
+    const lastSorted = this.sortedEntries?.at(-1)
+    if (this.sortedEntries !== undefined && (lastSorted === undefined || lastSorted.event.seq < event.seq)) {
+      this.sortedEntries.push(record)
+    } else {
+      this.sortedEntries = undefined
+    }
     let publication: ConversationPublication = 'none'
     if (event.type !== 'assistant/live-chunk' && isLocationBoundary(event.type)) {
       const previousTimeline = this.locationIndex.snapshot()
@@ -313,25 +339,35 @@ export class ConversationNodeAssembler implements ConversationViewSnapshotStore 
     entry?: SessionAssistantSettlementEntry,
   ): ConversationPublication {
     this.revised.clear()
-    const retired = [...this.inputs.values()].filter((candidate): candidate is SessionTransientEventEntry => (
-      candidate.type === 'transient'
-      && candidate.event.data.attemptId === attemptId
-    ))
-    const retiredSeqs = new Set(retired.map(candidate => candidate.event.seq))
+    const retired: SessionTransientEventEntry[] = []
+    const retiredSeqs = new Set<number>()
     const affected = new Set<InternalContext>()
-    for (const seq of retiredSeqs) {
-      this.inputs.delete(seq)
-      for (const context of this.contextsBySeq.get(seq) ?? []) affected.add(context)
-      this.contextsBySeq.delete(seq)
-    }
-    for (const context of affected) {
-      context.matches = context.matches.filter(match => !retiredSeqs.has(match.event.seq))
+    const indexed = this.transientsByAttempt.get(attemptId)
+    if (indexed !== undefined) {
+      this.transientsByAttempt.delete(attemptId)
+      for (const seq of indexed) {
+        const candidate = this.inputs.get(seq)
+        if (candidate === undefined || candidate.type !== 'transient'
+          || candidate.event.data.attemptId !== attemptId) continue
+        retired.push(candidate)
+        retiredSeqs.add(seq)
+        this.inputs.delete(seq)
+        for (const context of this.contextsBySeq.get(seq) ?? []) affected.add(context)
+        this.contextsBySeq.delete(seq)
+      }
+      if (retiredSeqs.size > 0) {
+        for (const context of affected) {
+          context.matches = context.matches.filter(match => !retiredSeqs.has(match.event.seq))
+        }
+        this.sortedEntries = undefined
+      }
     }
     this.locationIndex.removeAssistantTransients(retired.map(candidate => candidate.event))
 
     let publication: ConversationPublication = retired.length === 0 ? 'none' : 'immediate'
     if (entry !== undefined && !this.inputs.has(entry.event.seq)) {
       this.inputs.set(entry.event.seq, entry)
+      this.sortedEntries = undefined
       this.locationIndex.insertAssistantSettlement(entry.event)
       const pending = new Map<string, PendingMatch[]>()
       publication = maximumPublication(publication, this.collectInput(entry, pending))
@@ -353,14 +389,30 @@ export class ConversationNodeAssembler implements ConversationViewSnapshotStore 
     this.revised.clear()
     let publication: ConversationPublication = 'none'
     const previousHasMore = this.hasMore
-    const fresh = entries
-      .filter(entry => !this.inputs.has(entry.event.seq))
-      .sort((left, right) => left.event.seq - right.event.seq)
-    for (const entry of fresh) this.inputs.set(entry.event.seq, entry)
+    const freshEntries = entries.filter(entry => !this.inputs.has(entry.event.seq))
+    const fresh = isOrderedBySeq(freshEntries)
+      ? freshEntries
+      : freshEntries.sort((left, right) => left.event.seq - right.event.seq)
+    const previousSorted = this.sortedEntries
+    for (const entry of fresh) {
+      this.inputs.set(entry.event.seq, entry)
+      this.indexTransient(entry)
+    }
     this.hasMore = hasMore
+    if (fresh.length > 0) {
+      const firstExisting = previousSorted?.[0]?.event.seq
+      const lastFresh = fresh[fresh.length - 1]
+      this.sortedEntries = previousSorted !== undefined && lastFresh !== undefined
+        && (firstExisting === undefined || lastFresh.event.seq < firstExisting)
+        ? fresh.concat(previousSorted)
+        : undefined
+    }
     const previousTimeline = this.locationIndex.snapshot()
-    const changedLocations = this.locationIndex.rebuild(this.sortedInputs())
-    if (this.locationIndex.snapshot() !== previousTimeline) this.timelineDirty = true
+    let changedLocations: ReadonlySet<number> = NO_CHANGED_SEQS
+    if (fresh.length > 0) {
+      changedLocations = this.locationIndex.rebuild(this.sortedInputs())
+      if (this.locationIndex.snapshot() !== previousTimeline) this.timelineDirty = true
+    }
     const affected = this.refreshMatchLocations(changedLocations)
     const pending = new Map<string, PendingMatch[]>()
     for (const entry of fresh) {
@@ -525,7 +577,22 @@ export class ConversationNodeAssembler implements ConversationViewSnapshotStore 
   }
 
   private sortedInputs(): SessionEventLikeEntry[] {
-    return [...this.inputs.values()].sort((left, right) => left.event.seq - right.event.seq)
+    if (this.sortedEntries === undefined) {
+      this.sortedEntries = [...this.inputs.values()]
+        .sort((left, right) => left.event.seq - right.event.seq)
+    }
+    return this.sortedEntries
+  }
+
+  private indexTransient(entry: SessionEventLikeEntry): void {
+    if (entry.type !== 'transient') return
+    const attemptId = entry.event.data.attemptId
+    let seqs = this.transientsByAttempt.get(attemptId)
+    if (seqs === undefined) {
+      seqs = new Set<number>()
+      this.transientsByAttempt.set(attemptId, seqs)
+    }
+    seqs.add(entry.event.seq)
   }
 
   private matchInput(input: SessionEventLikeEntry): ConversationPublication {
@@ -922,10 +989,11 @@ export class ConversationNodeAssembler implements ConversationViewSnapshotStore 
   private replayDependencies(): boolean {
     let replayed = false
     const ordered = [...this.contexts.values()]
-      .filter(context => startSeq(context) !== undefined)
+      .filter(context => startSeq(context) !== undefined
+        && context.state !== undefined
+        && context.dependencies.size > 0)
       .sort((left, right) => (startSeq(left) as number) - (startSeq(right) as number))
     for (const context of ordered) {
-      if (context.state === undefined || context.dependencies.size === 0) continue
       const before = startSeq(context)
       if (before === undefined) continue
       let changed = false

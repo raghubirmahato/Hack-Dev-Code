@@ -183,4 +183,45 @@ describe('Client Session contracts', () => {
     })
   })
 
+  it('settles an Assistant attempt without materializing the durable event window', () => {
+    const feed = new MutableSessionEventSource()
+    const base = Array.from({ length: 10_000 }, (_, index) => entry(SessionSeq(index + 1)))
+    const iterate = vi.fn(Array.prototype[Symbol.iterator].bind(base))
+    Object.defineProperty(base, Symbol.iterator, { value: iterate })
+    feed.replace(base, false)
+    feed.append(transient('attempt-one'))
+    iterate.mockClear()
+
+    const settlement = assistantSettlement(SessionSeq(10_001))
+    feed.settleAssistant(brandString<LlmAttemptId>('attempt-one'), settlement)
+
+    expect(iterate).not.toHaveBeenCalled()
+    const snapshot = feed.getSnapshot()
+    expect(snapshot).toMatchObject({
+      hasMore: false,
+      revision: 3,
+      change: { kind: 'settle-assistant', attemptId: 'attempt-one', entry: settlement },
+    })
+    expect(snapshot.entries).toHaveLength(10_001)
+    expect(snapshot.entries.at(-1)).toBe(settlement)
+    expect(iterate).toHaveBeenCalledOnce()
+    expect(snapshot.entries).toBe(snapshot.entries)
+  })
+
+  it('inserts a settlement before later entries and leaves other attempts transients intact', () => {
+    const feed = new MutableSessionEventSource()
+    const first = entry(SessionSeq(1))
+    const last = entry(SessionSeq(5))
+    const keptTransient = transient('other-attempt', 1.5)
+    const settled = assistantSettlement(SessionSeq(3))
+    feed.replace([first, transient('attempt-one', 1.25), keptTransient, last], false)
+    feed.prepend([entry(SessionSeq(0))], false)
+
+    feed.settleAssistant(brandString<LlmAttemptId>('attempt-one'), settled)
+
+    expect(feed.getSnapshot().entries.map(candidate => candidate.event.seq)).toEqual([0, 1, 1.5, 3, 5])
+    expect(feed.getSnapshot().entries[2]).toBe(keptTransient)
+    expect(feed.getSnapshot().entries[3]).toBe(settled)
+  })
+
 })

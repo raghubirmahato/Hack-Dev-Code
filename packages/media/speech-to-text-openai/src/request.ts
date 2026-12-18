@@ -1,6 +1,7 @@
 /** OpenAI-compatible `/audio/transcriptions` multipart request builder and SpeechFailureCode classifier. */
 import { z } from 'zod'
 import type { SpeechFailureCode } from '@hackdevcode/dsh-experimental-speech-to-text/types'
+import { WHISPER_LANGUAGES } from '@hackdevcode/dsh-speech-to-text-whisper'
 
 /** Classified result of one OpenAI-compatible transcription call. */
 export type CloudAttemptOutcome =
@@ -40,40 +41,68 @@ class ResponseTooLargeError extends Error {}
 
 /**
  * Normalize an OpenAI/Whisper language name or code (e.g. `english`, `nepali`, `hindi`, `en`, `ne`, `hi`)
- * to a lowercase ISO-639-1 code when recognized.
+ * including locale/region and common spelling variants (`en-US`, `zh_CN`, `Nepali (Nepal)`, `Farsi`)
+ * to a supported lowercase Whisper language code when recognized.
  * @param raw - raw language string returned by `verbose_json`.
- * @returns normalized language code or `undefined`.
+ * @returns supported language code or `undefined` when unrecognized.
  */
 export function normalizeCloudLanguage(raw: string | undefined): string | undefined {
   if (raw === undefined) return undefined
-  const lower = raw.trim().toLowerCase()
-  if (lower.length === 0 || lower === 'auto') return undefined
-  const fullNames: Readonly<Record<string, string>> = {
-    english: 'en',
-    nepali: 'ne',
-    hindi: 'hi',
-    urdu: 'ur',
-    bengali: 'bn',
-    tamil: 'ta',
-    telugu: 'te',
-    marathi: 'mr',
-    gujarati: 'gu',
-    kannada: 'kn',
-    malayalam: 'ml',
-    punjabi: 'pa',
-    sinhala: 'si',
-    chinese: 'zh',
-    japanese: 'ja',
-    korean: 'ko',
-    spanish: 'es',
-    french: 'fr',
-    german: 'de',
-    arabic: 'ar',
-    portuguese: 'pt',
-    russian: 'ru',
-    italian: 'it',
-  }
-  return fullNames[lower] ?? lower
+  const normalized = raw.trim().toLowerCase().replace(/_/gu, '-')
+  if (normalized.length === 0 || normalized === 'auto') return undefined
+  const head = normalized.split(/[,(;]/u)[0]?.trim() ?? ''
+  const firstWord = (value: string): string => value.split(/[\s/-]+/u)[0] ?? ''
+  return lookupLanguage(normalized)
+    ?? lookupLanguage(head)
+    ?? lookupLanguage(firstWord(normalized))
+    ?? lookupLanguage(firstWord(head))
+}
+
+const SUPPORTED_LANGUAGE_CODES = new Set(WHISPER_LANGUAGES.filter(code => code !== 'auto'))
+
+const WHISPER_LANGUAGE_NAMES: Readonly<Record<string, string>> = {
+  english: 'en', chinese: 'zh', german: 'de', spanish: 'es',
+  russian: 'ru', korean: 'ko', french: 'fr', japanese: 'ja',
+  portuguese: 'pt', turkish: 'tr', polish: 'pl', catalan: 'ca',
+  dutch: 'nl', arabic: 'ar', swedish: 'sv', italian: 'it',
+  indonesian: 'id', hindi: 'hi', finnish: 'fi', vietnamese: 'vi',
+  hebrew: 'he', ukrainian: 'uk', greek: 'el', malay: 'ms',
+  czech: 'cs', romanian: 'ro', danish: 'da', hungarian: 'hu',
+  tamil: 'ta', norwegian: 'no', thai: 'th', urdu: 'ur',
+  croatian: 'hr', bulgarian: 'bg', lithuanian: 'lt', latin: 'la',
+  maori: 'mi', malayalam: 'ml', welsh: 'cy', slovak: 'sk',
+  telugu: 'te', persian: 'fa', latvian: 'lv', bengali: 'bn',
+  serbian: 'sr', azerbaijani: 'az', slovenian: 'sl', kannada: 'kn',
+  estonian: 'et', macedonian: 'mk', breton: 'br', basque: 'eu',
+  icelandic: 'is', armenian: 'hy', nepali: 'ne', mongolian: 'mn',
+  bosnian: 'bs', kazakh: 'kk', albanian: 'sq', swahili: 'sw',
+  galician: 'gl', marathi: 'mr', punjabi: 'pa', sinhala: 'si',
+  khmer: 'km', shona: 'sn', yoruba: 'yo', somali: 'so',
+  afrikaans: 'af', occitan: 'oc', georgian: 'ka', belarusian: 'be',
+  tajik: 'tg', sindhi: 'sd', gujarati: 'gu', amharic: 'am',
+  yiddish: 'yi', lao: 'lo', uzbek: 'uz', faroese: 'fo',
+  'haitian creole': 'ht', pashto: 'ps', turkmen: 'tk', nynorsk: 'nn',
+  maltese: 'mt', sanskrit: 'sa', luxembourgish: 'lb', myanmar: 'my',
+  tibetan: 'bo', tagalog: 'tl', malagasy: 'mg', assamese: 'as',
+  tatar: 'tt', hawaiian: 'haw', lingala: 'ln', hausa: 'ha',
+  bashkir: 'ba', javanese: 'jw', sundanese: 'su', cantonese: 'yue',
+}
+
+const LANGUAGE_ALIASES: Readonly<Record<string, string>> = {
+  farsi: 'fa', mandarin: 'zh', cmn: 'zh', 'simplified chinese': 'zh', 'traditional chinese': 'zh',
+  burmese: 'my', haitian: 'ht', panjabi: 'pa', castilian: 'es', flemish: 'nl',
+  moldavian: 'ro', moldovan: 'ro', filipino: 'tl', 'brazilian portuguese': 'pt',
+  'european portuguese': 'pt', 'latin american spanish': 'es', 'zh-yue': 'yue',
+  iw: 'he', in: 'id', ji: 'yi', nb: 'no', mo: 'ro',
+}
+
+function lookupLanguage(candidate: string): string | undefined {
+  if (candidate.length === 0) return undefined
+  const named = Object.hasOwn(WHISPER_LANGUAGE_NAMES, candidate) ? WHISPER_LANGUAGE_NAMES[candidate] : undefined
+  const aliased = Object.hasOwn(LANGUAGE_ALIASES, candidate) ? LANGUAGE_ALIASES[candidate] : undefined
+  if (named !== undefined) return named
+  if (aliased !== undefined) return aliased
+  return SUPPORTED_LANGUAGE_CODES.has(candidate) ? candidate : undefined
 }
 
 /**

@@ -1,6 +1,64 @@
 {
   "initial": [
     {
+      "name": "app_control",
+      "description": "Take full control of an app installed on this machine (App Control). installed lists the apps (filter with query); connect probes one (its command line, automation interfaces, file types and windows), generates an MCP server for it, checks it, and starts an agent that builds and tests the app's own operations and guide; it waits until they are ready unless wait is false. Its tools load with the group mcp-<id> and its instructions are the skill app-<id>. When your task needs an installed app that is not connected, connect it yourself and carry on with its tools. list shows the connected apps; refresh probes one again; build starts an agent that builds, fixes or re-checks an app's tools (it reads the problems agents reported); issues shows those problems; save stores the tested operations and guide an App Control builder made (normally called by that builder); remove disconnects an app.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "type": "string",
+            "description": "installed, connect, list, refresh, build, issues, save or remove."
+          },
+          "query": {
+            "type": "string",
+            "description": "For installed: part of the app's name, publisher or program."
+          },
+          "app": {
+            "type": "string",
+            "description": "For connect: the key or exact name from installed. For the other actions: the id from list."
+          },
+          "map": {
+            "type": "boolean",
+            "description": "For connect and refresh: open the app once to map its main window, then close it. Default false."
+          },
+          "wait": {
+            "type": "boolean",
+            "description": "For connect and build: wait (up to 40 minutes) until the agent has built and tested the app's operations and guide. Default true for connect; its generic tools already work meanwhile."
+          },
+          "recipes": {
+            "type": "array",
+            "description": "For save: the tested operations, each { name, description, params: [{ name, description, type, required?, flag? }], and either cli: { args, cli?, stdin?, timeout_ms? } or steps: [{ tool, args }] }.",
+            "items": {}
+          },
+          "guide": {
+            "type": "string",
+            "description": "For save: the markdown guide for agents that use the app."
+          },
+          "summary": {
+            "type": "string",
+            "description": "For save: one paragraph on what the operations cover and anything that could not be made to work."
+          },
+          "mode": {
+            "type": "string",
+            "description": "For save: how the app is controlled, when the probe judged it wrongly.",
+            "enum": [
+              "cli",
+              "hybrid",
+              "gui"
+            ]
+          },
+          "resolve": {
+            "type": "boolean",
+            "description": "For save: the recorded problems are fixed; clear them."
+          }
+        },
+        "required": [
+          "action"
+        ]
+      }
+    },
+    {
       "name": "apply_patch",
       "description": "Create, update, delete, or move UTF-8 text files with one patch; prefer it over multiple edit calls when a change spans several files or separated regions.",
       "parameters": {
@@ -92,47 +150,78 @@
       }
     },
     {
-      "name": "bash",
-      "description": "Execute a bash command (`bash -c`) and return its stdout/stderr. Each call runs in a fresh shell; pass `workdir` instead of using `cd`. Managed `$DSH_*` variables expose current harness environment facts. Long output is truncated to its tail; the full output is saved to a file whose path is reported when available. Provide `description` before `command` in the arguments. Before any delete or move, verify that the resolved absolute target path is the intended one; never run it against a computed path you have not checked. An unset variable expands to an empty string, so guard variables in such paths with `${VAR:?}`. Commands may run under a file sandbox; a blocked file operation is reported as `[sandbox: file access denied under <mode> mode]`, a policy denial: do not retry another way.",
+      "name": "board_wait",
+      "description": "Wait, without spending any tokens, until the team board has something for you: a post addressed to you or to everyone, or a ready task you can start. Returns at once when something is already waiting. Use it when your work is done or blocked and you only need to hear from the others; do not poll with team_board read. Also ends when other input reaches you, which is delivered at your next step, or when the time is up.",
       "parameters": {
         "type": "object",
         "properties": {
-          "description": {
+          "timeout_ms": {
+            "type": "integer",
+            "description": "How long to wait in milliseconds, from 10000 through 3600000. Defaults to 120000."
+          }
+        }
+      }
+    },
+    {
+      "name": "code_search",
+      "description": "Find the definitions (functions, classes, interfaces, types, methods, structs) that best match a description or a partial name, ranked across the whole workspace, each with its file and line. Use it to locate code before reading it; use grep for exact text.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "query": {
             "type": "string",
-            "description": "Clear, concise description of what this command does in active voice, 5-10 words (shown in the UI). Examples: \"ls\" → \"List files in current directory\"; \"git status\" → \"Show working tree status\"; \"npm install\" → \"Install package dependencies\"."
+            "description": "What you are looking for: a short description (\"where tool arguments are validated\") or a partial or exact name."
           },
-          "command": {
+          "path": {
             "type": "string",
-            "description": "The bash command to execute."
+            "description": "Directory to search in. Defaults to the session workspace."
           },
-          "timeoutMs": {
-            "type": "number",
-            "description": "Timeout in milliseconds. The executor applies its configured default and cap; on expiry the command moves to the background as a job instead of being killed."
-          },
-          "workdir": {
-            "type": "string",
-            "description": "Working directory for this command. Defaults to the session workspace; a relative path is resolved against it."
-          },
-          "run_in_background": {
-            "type": "boolean",
-            "description": "Run in the background and return a job id immediately (collect with job_output, stop with job_kill). No timeout applies."
-          },
-          "sandbox_permissions": {
-            "type": "string",
-            "description": "The narrowest wider sandbox mode for a one-shot retry of the exact command the sandbox just denied; the retry asks the user for approval.",
-            "enum": [
-              "workspace-write",
-              "danger-full-access"
-            ]
-          },
-          "justification": {
-            "type": "string",
-            "description": "Required with sandbox_permissions: one sentence for the user explaining why this exact command needs the wider access. Use the language of the user’s current request."
+          "limit": {
+            "type": "integer",
+            "description": "Most results, 1 to 50 (default 15)."
           }
         },
         "required": [
-          "description",
-          "command"
+          "query"
+        ]
+      }
+    },
+    {
+      "name": "compare_images",
+      "description": "Compare an attempt with a reference image: a measured match score (structure and colour, 0-100), the regions that differ, and a vision model's list of differences with the concrete fix for each. Use it in a loop when rebuilding a photo as a 3D render (focus 3d) or a design as a web page (focus design): render, compare, fix the largest difference, repeat until the score stops improving. Works for text-only models.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "reference": {
+            "type": "string",
+            "description": "The image to match: a file path or sha256: handle."
+          },
+          "candidate": {
+            "type": "string",
+            "description": "The attempt: a file path or sha256: handle."
+          },
+          "focus": {
+            "type": "string",
+            "description": "What kind of match matters; default general.",
+            "enum": [
+              "general",
+              "3d",
+              "design",
+              "ui"
+            ]
+          },
+          "question": {
+            "type": "string",
+            "description": "Something particular to check, answered first."
+          },
+          "resolution": {
+            "type": "integer",
+            "description": "Side in pixels both images are scaled to for the score, 32 to 1024; default 96. Raise it to catch small details."
+          }
+        },
+        "required": [
+          "reference",
+          "candidate"
         ]
       }
     },
@@ -188,6 +277,22 @@
           "max_goal_rounds": {
             "type": "number",
             "description": "Optional positive safe-integer limit on automatic continuation rounds."
+          },
+          "auto_resume_on_restart": {
+            "type": "boolean",
+            "description": "Resume this goal automatically if the app restarts while it runs. Set it only when the user asks for that."
+          },
+          "budget_tokens": {
+            "type": "number",
+            "description": "Optional token budget; the goal is blocked once it has spent this many tokens."
+          },
+          "budget_usd": {
+            "type": "number",
+            "description": "Optional cost budget in USD, for priced models."
+          },
+          "budget_minutes": {
+            "type": "number",
+            "description": "Optional time budget in minutes from when the goal was created."
           }
         },
         "required": [
@@ -238,6 +343,65 @@
       }
     },
     {
+      "name": "feedback_proposals",
+      "description": "List recurring failures and negative feedback from earlier Sessions, or close one: \"resolve\" after you fixed its cause and stored a playbook for it with memory_store, \"dismiss\" when it is not a real problem. Closed items leave the known-pitfalls list of later Sessions.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "type": "string",
+            "description": "What to do.",
+            "enum": [
+              "list",
+              "resolve",
+              "dismiss"
+            ]
+          },
+          "id": {
+            "type": "string",
+            "description": "Required for \"resolve\" and \"dismiss\": the proposal id from \"list\"."
+          },
+          "note": {
+            "type": "string",
+            "description": "For \"resolve\" and \"dismiss\": what fixed it, or why it is not a problem."
+          }
+        },
+        "required": [
+          "action"
+        ]
+      }
+    },
+    {
+      "name": "fork_agent",
+      "description": "Start a new agent that begins with the conversation of another member of your subagent tree, up to its last finished turn, and then gets your prompt. Use it to give a second agent everything a teammate already read and decided, without repeating it. The member keeps running; its current turn is not part of the copy. The new agent is yours: you are told when it finishes. The member must be live and have finished a turn; list_agents shows the names.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "agent": {
+            "type": "string",
+            "description": "The name of the member whose conversation to start from, as shown by list_agents."
+          },
+          "prompt": {
+            "type": "string",
+            "description": "What the new agent should do. It already has the member's conversation, so say only what is new."
+          },
+          "description": {
+            "type": "string",
+            "description": "A short label for the new agent."
+          },
+          "name": {
+            "type": "string",
+            "description": "Optional name for the new agent: lower-case letters, digits or hyphens, starting with a letter."
+          }
+        },
+        "required": [
+          "agent",
+          "prompt",
+          "description"
+        ]
+      }
+    },
+    {
       "name": "get_goal",
       "description": "Read the current session goal, including the id and revision that update_goal requires.",
       "parameters": {
@@ -247,17 +411,21 @@
     },
     {
       "name": "glob",
-      "description": "Find files, not directories, whose paths match a glob pattern, including hidden and ignored files. Returns up to 100 paths in modification-time order; a larger result keeps the first paths and reports where the complete list was saved.",
+      "description": "Find files, not directories, whose paths match a glob pattern. Respects .gitignore and skips VCS metadata, node_modules, and common build output directories (dist, build, out, .next, target, coverage) by default, while still listing non-ignored hidden files; pass include_ignored: true to include ignored and skipped directories. Returns up to 100 paths in modification-time order; a larger result keeps the first paths and reports where the complete list was saved.",
       "parameters": {
         "type": "object",
         "properties": {
           "pattern": {
             "type": "string",
-            "description": "Glob pattern to match file paths against (e.g. \"**/*.ts\", \"src/**/*.test.js\"). A pattern with no \"/\" matches the basename at any depth, so \"*\" and \"*.ts\" both search the whole tree; include a separator to anchor the depth."
+            "description": "Glob pattern to match file paths against (e.g. \"**/*.ts\", \"src/**/*.test.js\"); Windows backslashes are normalized to \"/\". A pattern with no \"/\" matches the basename at any depth, so \"*\" and \"*.ts\" both search the whole tree; include a separator to anchor the depth."
           },
           "path": {
             "type": "string",
             "description": "Directory to search in. Defaults to the session workspace; a relative path resolves against it."
+          },
+          "include_ignored": {
+            "type": "boolean",
+            "description": "Include gitignored files and normally skipped dependency/build directories (node_modules, dist, build, out, .next, target, coverage). VCS metadata directories stay excluded. Defaults to false."
           }
         },
         "required": [
@@ -286,6 +454,295 @@
         },
         "required": [
           "pattern"
+        ]
+      }
+    },
+    {
+      "name": "hackdev",
+      "description": "Run the full Hack Dev Code pipeline for one mission: a planning council maps the project and decomposes the mission into a team of specialist tasks sized to its complexity; parallel builder agents execute the dependency graph with a shared blackboard, unfinished tasks are re-split, and a fact-checker re-verifies claimed files and evidence; the gate agents the work needs then verify (syntax, logic and runtime errors), review quality and UI/UX visually with screenshots, audit and harden security, or run custom checks you define, fixing what they find (the planner chooses them unless you pass gates); an integrator checks every acceptance criterion and starts follow-up waves for unmet ones. Writes .hackdev/RUN_REPORT.md, .hackdev/PROGRESS.md, .hackdev/PROJECT_MAP.md and long-term .hackdev/MEMORY.md. Use for any substantial build, feature or multi-file fix. The call blocks until the whole pipeline settles and returns an evidence-based report.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "mission": {
+            "type": "string",
+            "description": "The complete mission: what to build or change, constraints, stack preferences and acceptance expectations."
+          },
+          "maxTasks": {
+            "type": "number",
+            "description": "Optional cap on planned tasks per wave, bounded by the deployment ceiling."
+          },
+          "maxWaves": {
+            "type": "number",
+            "description": "Optional cap on build waves (follow-up waves close unmet acceptance criteria), bounded by the deployment ceiling."
+          },
+          "maxFixRounds": {
+            "type": "number",
+            "description": "Optional cap on extra review-fix rounds per gate, bounded by the deployment ceiling."
+          },
+          "gates": {
+            "type": "array",
+            "description": "Optional: the built-in gates this work needs, chosen from verifier (build, tests, runtime errors; whenever code changed), quality (code quality and screenshots of a user interface) and security (untrusted input, network, credentials, shell or dependencies). Omit to let the pipeline choose from what changed; list only the gates the work needs.",
+            "items": {
+              "type": "string",
+              "enum": [
+                "verifier",
+                "quality",
+                "security"
+              ]
+            }
+          },
+          "customGates": {
+            "type": "array",
+            "description": "Optional: up to 3 gates of your own for checks no built-in gate covers, such as a performance budget, accessibility conformance, migration correctness or API compatibility. Each reviews, fixes and re-verifies.",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "description": "Short name, such as Performance budget."
+                },
+                "check": {
+                  "type": "string",
+                  "description": "Exactly what this gate must check and prove."
+                },
+                "visual": {
+                  "type": "boolean",
+                  "description": "True when the gate must look at the interface through screenshots."
+                }
+              },
+              "required": [
+                "name",
+                "check"
+              ]
+            }
+          }
+        },
+        "required": [
+          "mission"
+        ]
+      }
+    },
+    {
+      "name": "hackdev_review",
+      "description": "Run only the Hack Dev Code gates the current workspace needs: a verifier for syntax, logic and runtime errors, a quality and UI/UX reviewer that captures and views screenshots of the interface, a security reviewer that hardens weaknesses, and up to 3 custom gates you define. Name the gates in gates, or leave it out and a gate selector inspects the changes and chooses. Each gate fixes what it finds and re-verifies; several gates audit in parallel and then fix one after the other. Use after small edits you made yourself, before declaring the work complete.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "mission": {
+            "type": "string",
+            "description": "One or two sentences on what the software is meant to do, so the gates know what to verify."
+          },
+          "focus": {
+            "type": "string",
+            "description": "Optional: the files or changes the gates should concentrate on."
+          },
+          "maxFixRounds": {
+            "type": "number",
+            "description": "Optional cap on extra review-fix rounds per gate, bounded by the deployment ceiling."
+          },
+          "gates": {
+            "type": "array",
+            "description": "Optional: the built-in gates this work needs, chosen from verifier (build, tests, runtime errors; whenever code changed), quality (code quality and screenshots of a user interface) and security (untrusted input, network, credentials, shell or dependencies). Omit to let the pipeline choose from what changed; list only the gates the work needs.",
+            "items": {
+              "type": "string",
+              "enum": [
+                "verifier",
+                "quality",
+                "security"
+              ]
+            }
+          },
+          "customGates": {
+            "type": "array",
+            "description": "Optional: up to 3 gates of your own for checks no built-in gate covers, such as a performance budget, accessibility conformance, migration correctness or API compatibility. Each reviews, fixes and re-verifies.",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "description": "Short name, such as Performance budget."
+                },
+                "check": {
+                  "type": "string",
+                  "description": "Exactly what this gate must check and prove."
+                },
+                "visual": {
+                  "type": "boolean",
+                  "description": "True when the gate must look at the interface through screenshots."
+                }
+              },
+              "required": [
+                "name",
+                "check"
+              ]
+            }
+          }
+        },
+        "required": [
+          "mission"
+        ]
+      }
+    },
+    {
+      "name": "hackdev_roundtable",
+      "description": "Put one question to a roundtable of agents that think it through together and talk until they agree: a captain leads, and specialists each take an angle (facts and evidence; logic, math and code; the contrary view), with more agents staffing each angle several times. Every member posts findings, questions, support and challenges to one shared board, reads what the others found, answers the questions put to it and revises its answer over a few rounds; the captain puts open points to the right member and ends the discussion once disagreements are settled, then writes the final answer with what was agreed, how each dispute was resolved and any dissent. Members only investigate; they never change the project. Use for hard questions, decisions, reviews of an approach, root-cause analysis and anything that benefits from several independent views checked against each other. The call blocks until the answer is ready.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "question": {
+            "type": "string",
+            "description": "The question, decision or problem, with the context the members need, in the person's own words where possible."
+          },
+          "agents": {
+            "type": "number",
+            "description": "Members including the captain, from 2 to 16 (default 4: captain, researcher, logician, contrarian). Use 8 to 16 for a hard question."
+          },
+          "rounds": {
+            "type": "number",
+            "description": "Discussion rounds, from 1 to 4 (default 3); the captain ends earlier once the members agree."
+          },
+          "notes": {
+            "type": "string",
+            "description": "Optional instructions from the person for every member, such as what to focus on or avoid."
+          },
+          "captainModel": {
+            "type": "string",
+            "description": "Optional model for the captain, when the person names one."
+          },
+          "memberModel": {
+            "type": "string",
+            "description": "Optional model for the other members, when the person names one."
+          }
+        },
+        "required": [
+          "question"
+        ]
+      }
+    },
+    {
+      "name": "hackdev_swarm",
+      "description": "Run a swarm for one mission: a coordinator maps the project, names a team of workers and gives each a brief (what it owns, what it must not touch, what done means); the workers build in parallel, each in its own worktree when isolation is on, and coordinate only through one shared message board (assignments, questions, diff summaries, test results); one adversarial verifier per two to four workers re-runs the tests, challenges every diff and sends problems back to the worker that wrote the code, which wakes it for another round; the coordinator answers questions between rounds and finally checks every acceptance criterion. Writes .hackdev/swarm/BOARD.md, .hackdev/RUN_REPORT.md and .hackdev/PROGRESS.md. Every worker is a full agent, so a swarm uses far more model quota than one conversation: use it for builds that really split into parallel pieces, or when the person asks for a swarm. The call blocks until the swarm settles.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "mission": {
+            "type": "string",
+            "description": "The complete mission: what to build or change, constraints, stack preferences and acceptance expectations."
+          },
+          "maxWorkers": {
+            "type": "number",
+            "description": "Optional cap on the workers the coordinator may add, bounded by the deployment ceiling."
+          },
+          "maxRounds": {
+            "type": "number",
+            "description": "Optional cap on rounds (the first build plus the rounds that wake workers to resolve problems), bounded by the deployment ceiling."
+          },
+          "review": {
+            "type": "boolean",
+            "description": "Also run the review gates the merged result needs once the swarm settles (default false); gates and customGates choose them."
+          },
+          "gates": {
+            "type": "array",
+            "description": "Optional: the built-in gates this work needs, chosen from verifier (build, tests, runtime errors; whenever code changed), quality (code quality and screenshots of a user interface) and security (untrusted input, network, credentials, shell or dependencies). Omit to let the pipeline choose from what changed; list only the gates the work needs.",
+            "items": {
+              "type": "string",
+              "enum": [
+                "verifier",
+                "quality",
+                "security"
+              ]
+            }
+          },
+          "customGates": {
+            "type": "array",
+            "description": "Optional: up to 3 gates of your own for checks no built-in gate covers, such as a performance budget, accessibility conformance, migration correctness or API compatibility. Each reviews, fixes and re-verifies.",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "description": "Short name, such as Performance budget."
+                },
+                "check": {
+                  "type": "string",
+                  "description": "Exactly what this gate must check and prove."
+                },
+                "visual": {
+                  "type": "boolean",
+                  "description": "True when the gate must look at the interface through screenshots."
+                }
+              },
+              "required": [
+                "name",
+                "check"
+              ]
+            }
+          },
+          "notes": {
+            "type": "string",
+            "description": "Optional instructions from the person posted on the board to every member, such as priorities or things to avoid."
+          },
+          "coordinatorModel": {
+            "type": "string",
+            "description": "Optional model for the coordinator, when the person names one."
+          },
+          "workerModel": {
+            "type": "string",
+            "description": "Optional model for the workers, when the person names one."
+          },
+          "verifierModel": {
+            "type": "string",
+            "description": "Optional model for the verifiers, when the person names one."
+          }
+        },
+        "required": [
+          "mission"
+        ]
+      }
+    },
+    {
+      "name": "inspect_image",
+      "description": "Ask a vision model a specific question about images and get exact colours measured from the pixels. Pass image files, or the sha256: handle of an image you were already shown (a screenshot, a pasted picture, a read_video frame). Use focus 3d for a brief to rebuild a photo or render in 3D, design to rebuild a web page, ui for clickable elements with pixel positions, text to transcribe, chart for values, and motion with several video frames in order. Use region to zoom into small details. Works for text-only models.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "images": {
+            "type": "array",
+            "description": "1 to 8 image file paths or sha256: handles, in the order the question refers to them.",
+            "items": {
+              "type": "string"
+            }
+          },
+          "question": {
+            "type": "string",
+            "description": "What to find out; the focus instructions apply when omitted."
+          },
+          "focus": {
+            "type": "string",
+            "description": "What the answer concentrates on; default general.",
+            "enum": [
+              "general",
+              "ui",
+              "text",
+              "3d",
+              "design",
+              "chart",
+              "motion"
+            ]
+          },
+          "region": {
+            "type": "array",
+            "description": "Zoom into [x, y, width, height] in the first image's own pixels; only with one image.",
+            "items": {
+              "type": "integer"
+            }
+          }
+        },
+        "required": [
+          "images"
         ]
       }
     },
@@ -364,6 +821,175 @@
             "description": "Exact model id; requires provider."
           }
         }
+      }
+    },
+    {
+      "name": "lsp",
+      "description": "Query a language server for precise code navigation. operation is one of goToDefinition, findReferences, goToImplementation, hover. line and character are one-based UTF-16 cursor coordinates. findReferences includes the declaration.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "operation": {
+            "type": "string",
+            "description": "goToDefinition, findReferences, goToImplementation, or hover.",
+            "enum": [
+              "goToDefinition",
+              "findReferences",
+              "goToImplementation",
+              "hover"
+            ]
+          },
+          "file_path": {
+            "type": "string",
+            "description": "The source file to query, relative to the workspace or absolute."
+          },
+          "line": {
+            "type": "number",
+            "description": "One-based line of the cursor."
+          },
+          "character": {
+            "type": "number",
+            "description": "One-based UTF-16 column of the cursor."
+          }
+        },
+        "required": [
+          "operation",
+          "file_path",
+          "line",
+          "character"
+        ]
+      }
+    },
+    {
+      "name": "mcp_directory",
+      "description": "Browse and manage the directory of well-known MCP servers (GitHub, Playwright browser, filesystem, library docs, fetch, Git, memory, Brave Search and more). list shows each server and whether it is on; add turns one on, after which its tools load with the group mcp-<id>; remove turns it off. Add a server only when the person asks for it: it downloads and runs that server's code.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "type": "string",
+            "description": "list, add or remove."
+          },
+          "server": {
+            "type": "string",
+            "description": "Directory id or title for add and remove, such as github or \"Brave Search\"."
+          },
+          "env": {
+            "type": "object",
+            "description": "For add: values for the keys the server needs, such as {\"BRAVE_API_KEY\": \"...\"}; leave out keys set in the environment.",
+            "additionalProperties": true
+          },
+          "roots": {
+            "type": "array",
+            "description": "For add: folders a folder-opening server may use.",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "action"
+        ]
+      }
+    },
+    {
+      "name": "memory_recall",
+      "description": "Search stored episodic facts and procedural playbooks relevant to a query.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string",
+            "description": "Keywords or phrase describing the fact or procedure to look up."
+          },
+          "kind": {
+            "type": "string",
+            "description": "Which memory store to search; defaults to \"all\".",
+            "enum": [
+              "all",
+              "episode",
+              "playbook"
+            ]
+          },
+          "scope": {
+            "type": "string",
+            "description": "Optional scope filter for episodic facts."
+          },
+          "domain": {
+            "type": "string",
+            "description": "Optional domain filter for procedural playbooks."
+          },
+          "limit": {
+            "type": "integer",
+            "description": "Maximum results per memory kind, from 1 to 50; defaults to 10."
+          }
+        },
+        "required": [
+          "query"
+        ]
+      }
+    },
+    {
+      "name": "memory_store",
+      "description": "Persist an episodic fact, create or update a procedural playbook, or record whether applying a playbook succeeded.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "description": "Operation kind: \"episode\" saves a fact, \"playbook\" creates or updates a reusable procedure, \"outcome\" increments a playbook success or failure count.",
+            "enum": [
+              "episode",
+              "playbook",
+              "outcome"
+            ]
+          },
+          "content": {
+            "type": "string",
+            "description": "Required for kind \"episode\". Concise fact, user preference, or observation to remember across sessions."
+          },
+          "tags": {
+            "type": "array",
+            "description": "Optional keyword tags for kind \"episode\".",
+            "items": {
+              "type": "string"
+            }
+          },
+          "scope": {
+            "type": "string",
+            "description": "Optional scope or workspace identifier for kind \"episode\"; defaults to \"global\"."
+          },
+          "importance": {
+            "type": "number",
+            "description": "Optional priority from 0 to 1 for kind \"episode\"; defaults to 0.5."
+          },
+          "name": {
+            "type": "string",
+            "description": "Required for kind \"playbook\" and kind \"outcome\". Unique playbook identifier."
+          },
+          "domain": {
+            "type": "string",
+            "description": "Optional domain or category for kind \"playbook\"; defaults to \"general\"."
+          },
+          "trigger": {
+            "type": "string",
+            "description": "Required for kind \"playbook\". Condition describing when the playbook applies."
+          },
+          "steps": {
+            "type": "array",
+            "description": "Required for kind \"playbook\". Non-empty ordered list of procedure steps.",
+            "items": {
+              "type": "string"
+            }
+          },
+          "succeeded": {
+            "type": "boolean",
+            "description": "Required for kind \"outcome\". True if applying the playbook succeeded, false if it failed."
+          }
+        },
+        "required": [
+          "kind"
+        ]
       }
     },
     {
@@ -461,6 +1087,52 @@
       }
     },
     {
+      "name": "pwsh",
+      "description": "Execute a PowerShell command (`pwsh -Command`) and return its stdout/stderr. Each call runs in a fresh pwsh process; pass `workdir` instead of using `cd`. Paths use native Windows form (`C:\\...`); read environment variables with `$env:NAME`. Managed `$env:DSH_*` variables expose current harness environment facts. Long output is truncated to its tail; the full output is saved to a file whose path is reported when available. On Windows a force-killed command settles as `[exit code: 1]` without a signal marker — treat it as an interruption, not a command failure. Provide `description` before `command` in the arguments. Before any delete or move, verify that the resolved absolute target path is the intended one; never run it against a computed path you have not checked. Do not assign to automatic variables such as `$HOME`; variable names are case-insensitive, so `$home` is the same read-only variable. Commands may run under a file sandbox; a blocked file operation is reported as `[sandbox: file access denied under <mode> mode]`, a policy denial: do not retry another way. Under the Windows sandbox, read-only pwsh runs in PowerShell ConstrainedLanguage mode, while workspace-write stays in FullLanguage unless host policy says otherwise. In read-only, prefer cmdlets and core types (`[string]`, `[datetime]`, `[regex]`, `[guid]`); .NET static calls (`[System.IO.*]::`, `[math]::`), `Add-Type`, COM objects, and reflection fail with \"only core types\" errors. `-f` formatting, property access, and core cmdlets work. In both confined modes, programs cannot open named pipes, so a command that captures another program's output through piped stdio (Node.js `child_process.spawn`/`exec` with the default `stdio: 'pipe'`) fails with EPERM, while `stdio: 'inherit'` and `stdio: 'ignore'` spawns work and PowerShell's own pipelines are unaffected. That EPERM is the documented boundary: do not retry the command another way — escalate the exact command once or restructure it to avoid capturing output.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "description": {
+            "type": "string",
+            "description": "Clear, concise description of what this command does in active voice, 5-10 words (shown in the UI). Examples: \"ls\" → \"List files in current directory\"; \"git status\" → \"Show working tree status\"; \"Get-Process\" → \"List running processes\".",
+            "default": ""
+          },
+          "command": {
+            "type": "string",
+            "description": "The PowerShell command to execute."
+          },
+          "timeoutMs": {
+            "type": "number",
+            "description": "Timeout in milliseconds. The executor applies its configured default and cap; on expiry the command moves to the background as a job instead of being killed."
+          },
+          "workdir": {
+            "type": "string",
+            "description": "Working directory for this command. Defaults to the session workspace; a relative path is resolved against it."
+          },
+          "run_in_background": {
+            "type": "boolean",
+            "description": "Run in the background and return a job id immediately (collect with job_output, stop with job_kill). No timeout applies."
+          },
+          "sandbox_permissions": {
+            "type": "string",
+            "description": "The narrowest wider sandbox mode for a one-shot retry of the exact command the sandbox just denied; the retry asks the user for approval.",
+            "enum": [
+              "workspace-write",
+              "danger-full-access"
+            ]
+          },
+          "justification": {
+            "type": "string",
+            "description": "Required with sandbox_permissions: one sentence for the user explaining why this exact command needs the wider access. Use the language of the user’s current request."
+          }
+        },
+        "required": [
+          "description",
+          "command"
+        ]
+      }
+    },
+    {
       "name": "read",
       "description": "Read a UTF-8 text file and return line-numbered content.",
       "parameters": {
@@ -485,6 +1157,34 @@
       }
     },
     {
+      "name": "read_audio",
+      "description": "Transcribe a local audio file (WAV, MP3, M4A, OGG, FLAC, WebM, Opus and other FFmpeg formats) locally using FFmpeg, voice-activity detection, and Whisper ONNX, returning timestamped speech segments. Use start and end to read one slice of a long recording.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "file_path": {
+            "type": "string",
+            "description": "Path to the audio file, resolved by the filesystem backend."
+          },
+          "start": {
+            "type": "number",
+            "description": "Seconds from the start of the audio where transcription begins; default 0."
+          },
+          "end": {
+            "type": "number",
+            "description": "Seconds from the start of the audio where transcription ends; default the end."
+          },
+          "language": {
+            "type": "string",
+            "description": "Optional ISO language hint (for example \"en\"); omit for auto-detection."
+          }
+        },
+        "required": [
+          "file_path"
+        ]
+      }
+    },
+    {
       "name": "read_image",
       "description": "Read a PNG/JPEG/WebP/GIF file and return the image itself. Large images are downscaled automatically; do not install image libraries or create thumbnails to inspect an image.",
       "parameters": {
@@ -493,6 +1193,50 @@
           "file_path": {
             "type": "string",
             "description": "Path to the image file, resolved by the filesystem backend."
+          }
+        },
+        "required": [
+          "file_path"
+        ]
+      }
+    },
+    {
+      "name": "read_video",
+      "description": "Read a video file (MP4, WebM, MOV, MKV, AVI, GIF and other formats FFmpeg decodes) as keyframes with timestamps plus aligned subtitle cues and transcribed audio speech. Use mode \"ui_change\" for screen recordings to catch subtle UI updates, and start/end to look closer at one part.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "file_path": {
+            "type": "string",
+            "description": "Path to the video file, resolved by the filesystem backend."
+          },
+          "start": {
+            "type": "number",
+            "description": "Seconds from the start of the video where sampling begins; default 0."
+          },
+          "end": {
+            "type": "number",
+            "description": "Seconds from the start of the video where sampling ends; default the end."
+          },
+          "max_frames": {
+            "type": "integer",
+            "description": "Most frames returned, from 1 to 12; default 12."
+          },
+          "mode": {
+            "type": "string",
+            "description": "Frame sampling mode: \"default\" for general video, or \"ui_change\" with a low scene-change threshold for screen recordings.",
+            "enum": [
+              "default",
+              "ui_change"
+            ]
+          },
+          "include_audio": {
+            "type": "boolean",
+            "description": "Transcribe the audio track through read_audio and align segments to frames; default true when audio exists."
+          },
+          "include_subtitles": {
+            "type": "boolean",
+            "description": "Extract embedded subtitle streams and align cues to frames; default true when subtitles exist."
           }
         },
         "required": [
@@ -526,6 +1270,25 @@
               "new_once",
               "new"
             ]
+          },
+          "budget": {
+            "type": "object",
+            "description": "Optional spending limits across deliveries (positive tokens, usd, and/or minutes); the task stops with budget-exceeded once any limit is reached.",
+            "additionalProperties": false,
+            "properties": {
+              "tokens": {
+                "type": "number",
+                "description": "Maximum cumulative tokens across deliveries."
+              },
+              "usd": {
+                "type": "number",
+                "description": "Maximum cumulative USD cost across deliveries."
+              },
+              "minutes": {
+                "type": "number",
+                "description": "Maximum elapsed minutes since task creation."
+              }
+            }
           }
         },
         "required": [
@@ -579,6 +1342,25 @@
             "type": "boolean",
             "description": "false pauses the task; true resumes only if its timing has a future occurrence. Otherwise provide a new rrule."
           },
+          "budget": {
+            "type": "object",
+            "description": "Optional replacement spending limits (tokens, usd, and/or minutes); updating clears budgetExceeded.",
+            "additionalProperties": false,
+            "properties": {
+              "tokens": {
+                "type": "number",
+                "description": "Maximum cumulative tokens across deliveries."
+              },
+              "usd": {
+                "type": "number",
+                "description": "Maximum cumulative USD cost across deliveries."
+              },
+              "minutes": {
+                "type": "number",
+                "description": "Maximum elapsed minutes since task creation."
+              }
+            }
+          },
           "expectedUpdatedAt": {
             "type": "string",
             "description": "updatedAt from the latest result that returned this task; if the task changed after that result, the result is schedule_conflict and nothing changes."
@@ -628,6 +1410,36 @@
       }
     },
     {
+      "name": "select_agent_model",
+      "description": "Choose the model a subagent that you started uses from its next step, for example a stronger one for a hard part or a faster one for routine work. `agent` is its name from list_agents; `provider` and `model` must be a route list_subagent_models shows. The agent keeps the step it is on; the choice applies to the next one. Omit `reasoning_effort` for the model's default.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "agent": {
+            "type": "string",
+            "description": "The name of an agent below you in the subagent tree, as shown by list_agents."
+          },
+          "provider": {
+            "type": "string",
+            "description": "Provider id from list_subagent_models."
+          },
+          "model": {
+            "type": "string",
+            "description": "Exact model id of that provider."
+          },
+          "reasoning_effort": {
+            "type": "string",
+            "description": "A reasoning effort that model advertises; omitted selects its default."
+          }
+        },
+        "required": [
+          "agent",
+          "provider",
+          "model"
+        ]
+      }
+    },
+    {
       "name": "send_message",
       "description": "Send a message to an agent. A working agent receives it at its next step; an idle agent starts a new turn with it. Returns delivery confirmation.",
       "parameters": {
@@ -649,6 +1461,42 @@
       }
     },
     {
+      "name": "site_connector",
+      "description": "Use websites as the person, with their own account: they sign in once in a browser window that keeps its own profile, and you then drive that signed-in browser (any website works: no API key or app registration). list shows the sessions; add opens the sign-in window for a website on the person's screen and creates its session, whose tools load with the group mcp-<id> and whose instructions are the skill site-<id>; open shows the sign-in window again (to sign in afresh); check starts the session's browser and says what is wrong when its tools cannot reach it; learn records how to do something on that website in its playbook for later sessions; remove deletes the session and its profile. Never type the person's password yourself.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "type": "string",
+            "description": "list, add, open, check, learn or remove."
+          },
+          "url": {
+            "type": "string",
+            "description": "For add: the website, such as reddit.com or https://www.reddit.com/login."
+          },
+          "title": {
+            "type": "string",
+            "description": "For add: an optional name for the session."
+          },
+          "id": {
+            "type": "string",
+            "description": "For open, check, learn and remove: the session id from list."
+          },
+          "notes": {
+            "type": "string",
+            "description": "For learn: Markdown notes on how to do a task on this website (the page, the controls, what to wait for, pitfalls)."
+          },
+          "replace": {
+            "type": "boolean",
+            "description": "For learn: replace the whole playbook with notes instead of adding to it."
+          }
+        },
+        "required": [
+          "action"
+        ]
+      }
+    },
+    {
       "name": "skill",
       "description": "Load the full instructions for a skill. Call it before acting on a task that names or clearly matches a skill in the session skill catalog.",
       "parameters": {
@@ -661,6 +1509,26 @@
         },
         "required": [
           "name"
+        ]
+      }
+    },
+    {
+      "name": "skill_directory",
+      "description": "Browse and install skills from the curated skill directory (MCP server building, web app testing with Playwright, frontend design, Word, Excel, PowerPoint and PDF files, skill writing and more). list shows each skill and whether it is installed; install adds one to the user skill folder, where it is available at once; remove deletes one the directory installed. Install a skill only when the person asks for it.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "type": "string",
+            "description": "list, install or remove."
+          },
+          "skill": {
+            "type": "string",
+            "description": "Skill id or title for install and remove, such as webapp-testing or \"Word documents\"."
+          }
+        },
+        "required": [
+          "action"
         ]
       }
     },
@@ -723,6 +1591,58 @@
         "required": [
           "description",
           "prompt"
+        ]
+      }
+    },
+    {
+      "name": "team_board",
+      "description": "The shared board of every agent working on this task: you, the agent that started you, the agents you started and their siblings. post writes a note, question, answer, warning or done notice; it reaches the agents it is for at their next step, even while they are working, so use it to steer a running subagent, to ask the agent that started you a question, or to tell a sibling about an interface it depends on. read shows the newest posts and who has claimed which files. claim records the files or folders you are about to edit and tells you when another agent already holds an overlapping path; release gives them up. Posts addressed to you arrive on their own: you do not need to poll with read.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "type": "string",
+            "description": "post, read, claim or release.",
+            "enum": [
+              "post",
+              "read",
+              "claim",
+              "release"
+            ]
+          },
+          "text": {
+            "type": "string",
+            "description": "For post: what to tell the others, at most 1200 characters."
+          },
+          "kind": {
+            "type": "string",
+            "description": "For post: note (default), question, answer, warning or done.",
+            "enum": [
+              "note",
+              "question",
+              "answer",
+              "warning",
+              "done"
+            ]
+          },
+          "to": {
+            "type": "string",
+            "description": "For post: all (default), parent, or the agent id of the one agent it is for (from list_agents or an earlier post)."
+          },
+          "as": {
+            "type": "string",
+            "description": "The short name you go by on the board, such as api or tests; kept from your first post or claim."
+          },
+          "paths": {
+            "type": "array",
+            "description": "For claim and release: files or folders, relative to the workspace.",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "action"
         ]
       }
     },
@@ -798,6 +1718,22 @@
             "type": "number",
             "description": "Replacement cap; valid only with action edit."
           },
+          "auto_resume_on_restart": {
+            "type": "boolean",
+            "description": "Turn automatic resume after an app restart on or off; valid only with action edit."
+          },
+          "budget_tokens": {
+            "type": "number",
+            "description": "Optional token budget; the goal is blocked once it has spent this many tokens."
+          },
+          "budget_usd": {
+            "type": "number",
+            "description": "Optional cost budget in USD, for priced models."
+          },
+          "budget_minutes": {
+            "type": "number",
+            "description": "Optional time budget in minutes from when the goal was created."
+          },
           "blocked_reason": {
             "type": "string",
             "description": "Required only with action blocked: the concrete condition that persisted across rounds and blocks progress."
@@ -860,7 +1796,7 @@
     },
     {
       "name": "workflow",
-      "description": "Run a JavaScript workflow script that orchestrates subagents at scale. Use this for work that fans out across many independent pieces — an audit over many files, a migration, multi-angle research, adversarial verification of findings — where you write the orchestration as a script instead of delegating turn by turn.\n\nScript-body hooks:\n- `agent(prompt, opts?): Promise<any>` — run one subagent to completion. Without `opts.schema` it resolves to the child's final text; with `opts.schema` (an object-rooted JSON Schema using ONLY type/properties/required/additionalProperties/items/enum/const/oneOf) it resolves to the validated object. Resolves `null` when the child fails (filter with `.filter(Boolean)`). Other opts: `label` (display), `phase` (progress group), and independent `provider`/`model` LLM target overrides.\n- `pipeline(items, ...stages): Promise<any[]>` — run each item through the stages independently with NO barrier between stages (prefer this for multi-stage work). Each stage receives `(prev, item, index)`. A stage throw drops that ITEM to `null` and skips its remaining stages.\n- `parallel(thunks): Promise<any[]>` — run zero-argument functions concurrently and await ALL of them (a barrier; use only when a stage genuinely needs every prior result together). A throwing thunk resolves to `null`.\n- `phase(title)` — start a progress phase; `log(message)` — narrate progress; `args` — the tool call's `args` input, verbatim.\n\nMisused hooks (bad arguments, unknown options, unsupported schemas, tripped caps) end the whole script instead of producing `null`. The script has no filesystem, network, timer, or Node.js APIs; the agents do the work.",
+      "description": "Run a JavaScript workflow script that orchestrates subagents at scale. Use this for work that fans out across many independent pieces — an audit over many files, a migration, multi-angle research, adversarial verification of findings — where you write the orchestration as a script instead of delegating turn by turn.\n\nScript-body hooks:\n- `agent(prompt, opts?): Promise<any>` — run one subagent to completion. Without `opts.schema` it resolves to the child's final text; with `opts.schema` (an object-rooted JSON Schema using ONLY type/properties/required/additionalProperties/items/enum/const/oneOf) it resolves to the validated object. Resolves `null` when the child fails (filter with `.filter(Boolean)`). Other opts: `label` (display), `phase` (progress group), independent `provider`/`model` LLM target overrides, and `session`: a name for the conversation; a later call with the same name continues that child with its whole history instead of starting a fresh one.\n- `pipeline(items, ...stages): Promise<any[]>` — run each item through the stages independently with NO barrier between stages (prefer this for multi-stage work). Each stage receives `(prev, item, index)`. A stage throw drops that ITEM to `null` and skips its remaining stages.\n- `parallel(thunks): Promise<any[]>` — run zero-argument functions concurrently and await ALL of them (a barrier; use only when a stage genuinely needs every prior result together). A throwing thunk resolves to `null`.\n- `phase(title)` — start a progress phase; `log(message)` — narrate progress; `args` — the tool call's `args` input, verbatim.\n\nMisused hooks (bad arguments, unknown options, unsupported schemas, tripped caps) end the whole script instead of producing `null`. The script has no filesystem, network, timer, or Node.js APIs; the agents do the work.",
       "parameters": {
         "type": "object",
         "properties": {

@@ -7,7 +7,7 @@ kind: "package-reference"
 
 ## Summary
 
-The Host side of the Customize settings area. It gives a settings page one Remote, `customize`, to read the directory of MCP servers, connectors and skills and to change it: turn a server on or off, store its keys and folders, add or remove a server of your own, sign in to or disconnect a connector, add, reopen or remove a website session, list the installed apps and connect, recheck, switch or disconnect one (App Control), and install or remove a skill. It keeps no state; every call goes to [mcp-directory](../../mcp/mcp-directory/README.md).
+The Host side of the Customize settings area. It gives a settings page one Remote, `customize`, to read the directory of MCP servers, connectors and skills and to change it: turn a server on or off, store its keys and folders, add or remove a server of your own, sign in to or disconnect a connector, add, reopen, profile-bind or remove a website session, list the local Chrome profiles, list the installed apps and connect, recheck, switch or disconnect one (App Control), and install or remove a skill. It keeps no state; every call goes to [mcp-directory](../../mcp/mcp-directory/README.md).
 
 ## Table of Contents
 
@@ -34,7 +34,9 @@ A browser plugin calls it through the generated face, `ctx.remote.customize`:
 | Method | What it does |
 | --- | --- |
 | `read()` | Returns `{ servers, connectors, sites, apps, skills }` as they stand now. |
-| `addSite(site)`, `openSite(id)`, `removeSite(id)` | Add a website session and open its sign-in window on the Host machine, open that window again, or remove the session with its browser profile. |
+| `addSite(site)`, `openSite(id)`, `removeSite(id)` | Add a website session (optionally with `profile: { kind: 'chrome', directory, name, email? } | { kind: 'dedicated' }`) and open its sign-in window on the Host machine, open that window again, or remove the session with its browser profile. |
+| `chromeProfiles(refresh)` | Lists the local Chrome-family profiles with directory key, display name, account email when present, initials, avatar color, lock/running state, source browser, user-data directory and an actionable note. `refresh` reads `Local State` again. |
+| `setSiteProfile(id, profile)` | Changes an existing website session's browser profile binding to a detected Chrome profile or the dedicated isolated profile, validating the key and canonicalizing metadata from discovery. |
 | `installedApps(refresh)` | Lists the apps installed on the Host machine, each with the id it is connected under; `refresh` reads the list again instead of the copy kept for two minutes. |
 | `connectApp({ key, map?, build? })`, `refreshApp(id, map)` | Connects an installed app (probe, generated MCP server, a first run that checks its tools; `map` opens it once to map its window; unless `build` is false, an agent session then builds and tests its own operations and guide), or probes a connected app again. Returns `{ id }`. |
 | `improveApp(id)` | Starts an agent session that fixes the problems agents reported with an app's tools, re-checks them after the app was updated, or builds them the first time. Returns `{ sessionId }`, the session the page opens. |
@@ -72,3 +74,4 @@ None; this package neither assembles nor sends a provider request.
 <a id="known-limitations-and-deferred-work"></a>
 
 - **Whole-snapshot reads**: `read()` returns all three lists each time; the lists are short, so there is no paging or partial update.
+- **Chrome profiles come from the Host**: `chromeProfiles` and Chrome-bound `addSite`/`setSiteProfile` validate against the Host's `Local State` discovery; a selected Chrome profile must exist locally and cannot be supplied as an arbitrary user-data directory.

@@ -15,6 +15,7 @@ import SelfImproveService, {
   sanitizeBranchSegment,
   SelfImproveError,
   SelfImproveRunner,
+  type DataMutation,
   type EvalOutcome,
 } from '../src/index.ts'
 
@@ -327,22 +328,26 @@ describe('dsh-self-improve policy and worktree runner', () => {
     expect(worktrees.split('\n').filter(line => line.startsWith('worktree '))).toHaveLength(1)
   })
 
-  it('supports evaluateDataMutation and Cordis SelfImproveService with automatic snapshot rollback', async () => {
+  it('supports evaluateDataMutation and Cordis SelfImproveService with staged evaluation and live-commit gating', async () => {
     const store = new Map<string, { readonly selector: string; readonly version: number }>([
       ['example.com', { selector: '#login-v1', version: 1 }],
     ])
 
-    const mutationFor = (selector: string, version: number) => ({
-      snapshot: () => Promise.resolve(new Map(store)),
-      apply: () => {
-        store.set('example.com', { selector, version })
+    const mutationFor = (
+      selector: string,
+      version: number,
+    ): DataMutation<Map<string, { readonly selector: string; readonly version: number }>> => ({
+      stage: () => Promise.resolve(new Map(store)),
+      apply: (staged) => {
+        staged.set('example.com', { selector, version })
         return Promise.resolve()
       },
-      restore: (snap: Map<string, { readonly selector: string; readonly version: number }>) => {
+      commit: (staged) => {
         store.clear()
-        for (const [k, v] of snap) store.set(k, v)
+        for (const [key, value] of staged) store.set(key, value)
         return Promise.resolve()
       },
+      discard: () => Promise.resolve(),
     })
 
     // 1. Passing eval keeps the updated playbook entry.
@@ -350,8 +355,10 @@ describe('dsh-self-improve policy and worktree runner', () => {
       id: 'playbook-v2',
       title: 'Update example.com login selector',
       mutation: mutationFor('#login-v2', 2),
-      evaluate: () => {
-        expect(store.get('example.com')?.selector).toBe('#login-v2')
+      evaluate: (staged) => {
+        expect(staged.get('example.com')?.selector).toBe('#login-v2')
+        // Live store must remain at v1 for the entire evaluation before commit.
+        expect(store.get('example.com')?.selector).toBe('#login-v1')
         return Promise.resolve(PASSING_EVAL)
       },
     })
@@ -365,8 +372,10 @@ describe('dsh-self-improve policy and worktree runner', () => {
       id: 'playbook-v3-bad',
       title: 'Regressing selector update',
       mutation: mutationFor('#broken-selector', 3),
-      evaluate: () => {
-        expect(store.get('example.com')?.selector).toBe('#broken-selector')
+      evaluate: (staged) => {
+        expect(staged.get('example.com')?.selector).toBe('#broken-selector')
+        // Live store remains at v2 while the candidate is evaluated and discarded.
+        expect(store.get('example.com')?.selector).toBe('#login-v2')
         return Promise.resolve({
           passed: true,
           baselineScore: 0.9,
@@ -548,7 +557,7 @@ describe('dsh-self-improve policy and worktree runner', () => {
     expect(await readFile(join(outsideDir, 'secret.json'), 'utf8')).toBe('{"secret":true}\n')
   })
 
-  it('cleans up worktree on eval throw, restores added/modified/deleted files on rollback, and restores dataMutation on apply/eval throw', async () => {
+  it('cleans up worktree on eval throw, restores added/modified/deleted files on rollback, and keeps live dataMutation untouched on apply/eval throw', async () => {
     const repoRoot = await createTempGitRepo()
     await writeFile(join(repoRoot, 'playbooks/to-delete.json'), '{"old":true}\n', 'utf8')
     await git(repoRoot, ['add', '-A'])
@@ -604,8 +613,10 @@ describe('dsh-self-improve policy and worktree runner', () => {
     expect(await readFile(join(repoRoot, 'playbooks/to-delete.json'), 'utf8')).toBe(originalDeleted)
     await expect(access(join(repoRoot, 'playbooks/added.json'))).rejects.toThrow()
 
-    // 3. Runner.run restores dataMutation even when dataMutation.apply() throws halfway through!
+    // 3. Runner.run keeps live dataMutation state untouched when staged apply() throws halfway through.
     let liveValue = 'v1'
+    let stagedCommitCalls = 0
+    let stagedDiscardCalls = 0
     await expect(
       runner.run(
         {
@@ -613,13 +624,18 @@ describe('dsh-self-improve policy and worktree runner', () => {
           title: 'Data mutation throws mid-apply',
           edits: [],
           dataMutation: {
-            snapshot: () => Promise.resolve(liveValue),
-            apply: () => {
-              liveValue = 'corrupted-partial'
+            stage: () => Promise.resolve({ value: liveValue }),
+            apply: (staged) => {
+              staged.value = 'corrupted-partial'
               return Promise.reject(new Error('partial write failure'))
             },
-            restore: (snap) => {
-              liveValue = snap
+            commit: () => {
+              stagedCommitCalls += 1
+              liveValue = 'committed-after-failure'
+              return Promise.resolve()
+            },
+            discard: () => {
+              stagedDiscardCalls += 1
               return Promise.resolve()
             },
           },
@@ -628,21 +644,29 @@ describe('dsh-self-improve policy and worktree runner', () => {
       ),
     ).rejects.toMatchObject({ name: 'SelfImproveError', code: 'SELF_IMPROVE_APPLY_FAILED' })
     expect(liveValue).toBe('v1')
+    expect(stagedCommitCalls).toBe(0)
+    expect(stagedDiscardCalls).toBe(1)
 
-    // 4. evaluateDataMutation restores state when apply() throws AND when evaluate() throws.
-    let storeState = 'initial'
+    // 4. evaluateDataMutation keeps live state untouched when apply(), evaluate(), or verify() throws.
+    const storeState = 'initial'
+    let commitCalls = 0
+    let discardCalls = 0
     await expect(
       evaluateDataMutation({
         id: 'edm-apply-throw',
         title: 'Apply throws',
         mutation: {
-          snapshot: () => Promise.resolve(storeState),
-          apply: () => {
-            storeState = 'mutated-before-throw'
+          stage: () => Promise.resolve({ value: storeState }),
+          apply: (staged) => {
+            staged.value = 'mutated-before-throw'
             return Promise.reject(new Error('boom apply'))
           },
-          restore: (snap) => {
-            storeState = snap
+          commit: () => {
+            commitCalls += 1
+            return Promise.resolve()
+          },
+          discard: () => {
+            discardCalls += 1
             return Promise.resolve()
           },
         },
@@ -650,19 +674,25 @@ describe('dsh-self-improve policy and worktree runner', () => {
       }),
     ).rejects.toMatchObject({ name: 'SelfImproveError', code: 'SELF_IMPROVE_APPLY_FAILED' })
     expect(storeState).toBe('initial')
+    expect(commitCalls).toBe(0)
+    expect(discardCalls).toBe(1)
 
     await expect(
       evaluateDataMutation({
         id: 'edm-eval-throw',
         title: 'Evaluate throws',
         mutation: {
-          snapshot: () => Promise.resolve(storeState),
-          apply: () => {
-            storeState = 'mutated-for-eval'
+          stage: () => Promise.resolve({ value: storeState }),
+          apply: (staged) => {
+            staged.value = 'mutated-for-eval'
             return Promise.resolve()
           },
-          restore: (snap) => {
-            storeState = snap
+          commit: () => {
+            commitCalls += 1
+            return Promise.resolve()
+          },
+          discard: () => {
+            discardCalls += 1
             return Promise.resolve()
           },
         },
@@ -670,6 +700,35 @@ describe('dsh-self-improve policy and worktree runner', () => {
       }),
     ).rejects.toMatchObject({ name: 'SelfImproveError', code: 'SELF_IMPROVE_EVAL_FAILED' })
     expect(storeState).toBe('initial')
+    expect(commitCalls).toBe(0)
+    expect(discardCalls).toBe(2)
+
+    await expect(
+      evaluateDataMutation({
+        id: 'edm-verify-throw',
+        title: 'Verify throws',
+        mutation: {
+          stage: () => Promise.resolve({ value: storeState }),
+          apply: (staged) => {
+            staged.value = 'mutated-for-verify'
+            return Promise.resolve()
+          },
+          commit: () => {
+            commitCalls += 1
+            return Promise.resolve()
+          },
+          discard: () => {
+            discardCalls += 1
+            return Promise.resolve()
+          },
+        },
+        evaluate: () => Promise.resolve(PASSING_EVAL),
+        verify: () => Promise.reject(new Error('boom verify')),
+      }),
+    ).rejects.toMatchObject({ name: 'SelfImproveError', code: 'SELF_IMPROVE_APPLY_FAILED' })
+    expect(storeState).toBe('initial')
+    expect(commitCalls).toBe(0)
+    expect(discardCalls).toBe(3)
   })
 
   it('blocks native/ and *-sandbox packages, Windows device names, dotfile data smuggling, symlinks into scripts/eval, and repeated .lock branch ids', async () => {

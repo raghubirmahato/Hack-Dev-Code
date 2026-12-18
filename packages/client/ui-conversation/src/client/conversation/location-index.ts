@@ -39,6 +39,11 @@ class MutableLocationDataSource implements ConversationLocationDataSource<unknow
     return () => { this.listeners.delete(listener) }
   }
 
+  /** @returns whether a mounted consumer currently subscribes to this source. */
+  isObserved(): boolean {
+    return this.listeners.size > 0
+  }
+
   publish(): void {
     const next = this.getSnapshot()
     if (this.published === next) return
@@ -56,6 +61,20 @@ class MutableLocationDataStore {
 
   get(key: string): unknown {
     return this.entries.get(key)?.value
+  }
+
+  /** @returns whether any keyed source in this store currently has a subscriber. */
+  isObserved(): boolean {
+    for (const source of this.sources.values()) {
+      if (source.isObserved()) return true
+    }
+    return false
+  }
+
+  /** Drop held values without notifying, for a store that leaves every loaded Turn and has no subscribers. */
+  clear(): void {
+    this.entries = new Map()
+    this.dirtyKeys.clear()
   }
 
   source(key: string): ConversationLocationDataSource<unknown> {
@@ -136,6 +155,87 @@ interface TurnDraft {
 
 const SESSION_LOCATION = { kind: 'session' } as const
 const UNRESOLVED_LOCATION = { kind: 'unresolved' } as const
+const EMPTY_TURN_LOCATIONS: ReadonlyMap<number, TurnLocation> = new Map()
+const TURN_MAP_OVERLAY_LIMIT = 16
+
+/**
+ * Immutable ReadonlyMap that shares its base across single-Turn boundary
+ * updates. Each update copies only a bounded overlay; reaching the overlay
+ * limit folds the entries into a fresh base once per bounded batch.
+ */
+class PersistentTurnMap implements ReadonlyMap<number, TurnLocation> {
+  private materialized: Map<number, TurnLocation> | undefined
+
+  private constructor(
+    private readonly base: ReadonlyMap<number, TurnLocation>,
+    private readonly overlay: ReadonlyMap<number, TurnLocation>,
+    private readonly added: number,
+  ) {}
+
+  static from(map: ReadonlyMap<number, TurnLocation>): PersistentTurnMap {
+    return map instanceof PersistentTurnMap
+      ? map
+      : new PersistentTurnMap(map, EMPTY_TURN_LOCATIONS, 0)
+  }
+
+  get size(): number {
+    return this.base.size + this.added
+  }
+
+  get(key: number): TurnLocation | undefined {
+    return this.overlay.get(key) ?? this.base.get(key)
+  }
+
+  has(key: number): boolean {
+    return this.overlay.has(key) || this.base.has(key)
+  }
+
+  with(key: number, value: TurnLocation): PersistentTurnMap {
+    const existed = this.overlay.has(key) || this.base.has(key)
+    if (this.overlay.size >= TURN_MAP_OVERLAY_LIMIT) {
+      const merged = new Map(this.materialize())
+      merged.set(key, value)
+      return new PersistentTurnMap(merged, EMPTY_TURN_LOCATIONS, 0)
+    }
+    const overlay = new Map(this.overlay)
+    overlay.set(key, value)
+    return new PersistentTurnMap(this.base, overlay, this.added + (existed ? 0 : 1))
+  }
+
+  entries(): MapIterator<[number, TurnLocation]> {
+    return this.materialize().entries()
+  }
+
+  keys(): MapIterator<number> {
+    return this.materialize().keys()
+  }
+
+  values(): MapIterator<TurnLocation> {
+    return this.materialize().values()
+  }
+
+  forEach(
+    callbackfn: (value: TurnLocation, key: number, map: ReadonlyMap<number, TurnLocation>) => void,
+    thisArg?: unknown,
+  ): void {
+    this.materialize().forEach((value, key) => {
+      callbackfn.call(thisArg, value, key, this)
+    })
+  }
+
+  [Symbol.iterator](): MapIterator<[number, TurnLocation]> {
+    return this.entries()
+  }
+
+  private materialize(): Map<number, TurnLocation> {
+    if (this.materialized === undefined) {
+      const merged = new Map(this.base)
+      for (const [key, value] of this.overlay) merged.set(key, value)
+      this.materialized = merged
+    }
+    return this.materialized
+  }
+}
 
 function payloadCoordinates(event: SessionEventLike): Coordinates {
   const data = event.data as unknown as { turn?: unknown; step?: unknown }
@@ -185,7 +285,7 @@ export class ConversationLocationIndex {
   private coordinates = new Map<number, Coordinates>()
   private seqsByTurn = new Map<number, Set<number>>()
   private readonly stepsByTurn = new Map<number, Map<number, StepLocation>>()
-  private timeline: ConversationTimelineSnapshot = { turnOrder: [], turns: new Map() }
+  private timeline: ConversationTimelineSnapshot = { turnOrder: [], turns: PersistentTurnMap.from(EMPTY_TURN_LOCATIONS) }
   private readonly turnDataStores = new Map<number, MutableLocationDataStore>()
   private readonly stepDataStores = new Map<string, MutableLocationDataStore>()
   private readonly dirtyDataStores = new Set<MutableLocationDataStore>()
@@ -409,7 +509,7 @@ export class ConversationLocationIndex {
     }
     this.timeline = sameMap && turnOrder === this.timeline.turnOrder
       ? this.timeline
-      : { turnOrder, turns: nextTurns }
+      : { turnOrder, turns: PersistentTurnMap.from(nextTurns) }
     this.stepsByTurn.clear()
     for (const [number, turn] of this.timeline.turns) {
       this.stepsByTurn.set(number, new Map(turn.steps.map(step => [step.step, step])))
@@ -423,6 +523,7 @@ export class ConversationLocationIndex {
     }
     this.currentTurn = currentTurn
     this.currentStep = currentStep
+    this.pruneDataStores(nextTurns)
 
     const changed = new Set<number>()
     for (const { event } of entries) {
@@ -505,8 +606,9 @@ export class ConversationLocationIndex {
       data: this.turnData(turnNumber),
     }
     const turn = sameTurn(previousTurn, candidate) ? previousTurn as TurnLocation : candidate
-    const turns = new Map(this.timeline.turns)
-    turns.set(turnNumber, turn)
+    const turns = previousTurn === undefined || turn !== previousTurn
+      ? PersistentTurnMap.from(this.timeline.turns).with(turnNumber, turn)
+      : this.timeline.turns
     const turnOrder = previousTurn === undefined
       ? [...this.timeline.turnOrder, turnNumber]
       : this.timeline.turnOrder
@@ -626,6 +728,23 @@ export class ConversationLocationIndex {
       this.dirtyDataStores.add(store)
       this.changedTurns.add(turn)
     })
+  }
+
+  private pruneDataStores(loadedTurns: ReadonlyMap<number, TurnLocation>): void {
+    const loadedSteps = new Set<string>()
+    for (const turn of loadedTurns.values()) {
+      for (const step of turn.steps) loadedSteps.add(stepDataKey(turn.turn, step.step))
+    }
+    for (const [turn, store] of this.turnDataStores) {
+      if (loadedTurns.has(turn) || store.isObserved()) continue
+      store.clear()
+      this.turnDataStores.delete(turn)
+    }
+    for (const [key, store] of this.stepDataStores) {
+      if (loadedSteps.has(key) || store.isObserved()) continue
+      store.clear()
+      this.stepDataStores.delete(key)
+    }
   }
 
   private storeFor(data: ConversationLocationData): MutableLocationDataStore {

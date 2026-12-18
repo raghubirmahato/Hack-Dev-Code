@@ -13,7 +13,12 @@ interface Registered { name: string; execute?: (args: unknown, execution: { sign
 describe.runIf(process.platform === 'win32' && process.env['HACKDEV_LIVE_DESKTOP'] === '1')('live desktop', () => {
   it('drives Calculator like a person', async () => {
     const tools = new Map<string, Registered>()
-    const ctx: Context = { tools: { register: (tool: Registered) => { tools.set(tool.name, tool) } }, effect: () => {} } as never
+    const ctx: Context = {
+      tools: { register: (tool: Registered) => { tools.set(tool.name, tool) } },
+      effect: () => {},
+      on: () => () => {},
+      logger: { warn: () => {}, debug: () => {} },
+    } as never
     const backend = windowsBackend()
     registerDisplayTools(ctx, backend)
     const signal = new AbortController().signal

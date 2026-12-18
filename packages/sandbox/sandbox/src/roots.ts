@@ -76,7 +76,7 @@ export function canonicalPath(path: string): string {
  * The workspace-owned writable roots — the policy's workspace root plus its
  * explicit extra directories, as a canonical, deduplicated allow-list. Both
  * the workspace and every extra root are included by the filesystem fence and
- * POSIX process backends; Windows process confinement ignores extra roots.
+ * every process backend, including Windows ACL workspace-write confinement.
  * This derivation is separate from each backend's platform temp policy (Seatbelt and the fs
  * fence use {@link writableRoots}; bwrap and Landlock add their own temp
  * grants).

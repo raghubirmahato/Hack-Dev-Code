@@ -1,11 +1,12 @@
 import { mountWorkingDirectoryFixture } from '../../subagent/tests/working-directory-fixture.ts'
 import { mountLocalActivations, startTestActivation as start } from '../../subagent/tests/local-activation.ts'
 import { createUserMessage } from '@hackdevcode/dsh-llm'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { Context } from '@hackdevcode/cordis'
 import Loader from '@hackdevcode/cordis-plugin-loader'
 import AgentRegistry from '@hackdevcode/dsh-agent'
-import type { SessionId } from '@hackdevcode/dsh-session'
+import { SessionSeq } from '@hackdevcode/dsh-session'
+import type { SessionEvent, SessionId } from '@hackdevcode/dsh-session'
 import AgentLoop from '@hackdevcode/dsh-agent-loop'
 import { mountAgentLoopTestDependencies } from '@hackdevcode/dsh-agent-loop-testkit'
 import SubagentRuntime from '@hackdevcode/dsh-subagent'
@@ -92,6 +93,25 @@ describe('dsh-subagent-fork-in-process', () => {
     expect(child.session.snapshotEvents().slice(0, parentPrefixLen).at(-1)?.type).toBe('turn/end')
     expect(child.session.snapshotEvents().slice(0, parentPrefixLen).filter(e => e.type === 'turn/end')).toHaveLength(2)
     await run.dispose()
+  })
+
+  it('slices the seed at the last turn/end position even when event seq values are not array indexes', async () => {
+    const { ctx, parent } = await setup([])
+    const provider = ctx.subagents.getProvider('fork')
+    if (provider?.prepareContinuable === undefined) throw new Error('expected the fork provider')
+    const sourceEvents: readonly SessionEvent[] = [
+      { type: 'turn/start', seq: SessionSeq(3), time: 3, data: { turn: 1 } },
+      { type: 'turn/end', seq: SessionSeq(4), time: 4, data: { turn: 1, reason: { kind: 'completed' } } },
+      { type: 'turn/start', seq: SessionSeq(5), time: 5, data: { turn: 2 } },
+    ]
+    vi.spyOn(parent.session, 'snapshotEvents').mockReturnValue(sourceEvents)
+    const spec = await provider.prepareContinuable({
+      cwd: '/workspace',
+      sessionId: brandString<SessionId>('seed-position-child'),
+      parent,
+      signal: new AbortController().signal,
+    })
+    expect(spec.seed).toEqual(sourceEvents.slice(0, 2))
   })
 
   it('seeds the child with the parent\'s completed-turn prefix (child inherits context)', async () => {

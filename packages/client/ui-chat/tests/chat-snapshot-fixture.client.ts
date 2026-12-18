@@ -2,7 +2,7 @@ import type {
   AssistantChatData, AssistantMessageNode, ChatConversationViewNode, ChatNode, ChatSnapshot, ConversationNode,
   ChatLocationNodeIndex, ChatNodeProcessSource, ChatNodeSource, ChatNodeStore,
   ChatTurnProcessPresentation, CompactionSummaryNode, FinalAssistantChatData, LegacyConversationSlice,
-  PartialAssistant, RunningToolCall, ToolCallBlock, TurnNavigationItem,
+  PartialAssistant, RunningToolCall, ToolCallBlock, TurnNavigationAnchor, TurnNavigationItem,
 } from '@hackdevcode/dsh-client-ui-chat/client'
 import type {
   ConversationLocationDataSource, ConversationLocationDataStore, ConversationTurnDataMap, TurnLocation,
@@ -561,13 +561,20 @@ export function chatSnapshotFixture(input: {
     && derived.every((item, index) => sameTurnNavigationItem(kept[index], item))
     ? kept
     : derived
+  const anchors = derived.map(item => ({ turn: item.turn, anchorKey: item.anchorKey }))
+  const keptAnchors = previous?.navigation.anchors?.() ?? []
+  const stableAnchors: readonly TurnNavigationAnchor[] = keptAnchors.length === anchors.length
+    && anchors.every((anchor, index) => keptAnchors[index]?.turn === anchor.turn
+      && keptAnchors[index]?.anchorKey === anchor.anchorKey)
+    ? keptAnchors
+    : anchors
   for (const data of turnData.values()) data.publish()
   store.publish()
   return {
     order,
     nodes: store,
     locations,
-    navigation: { items: () => items },
+    navigation: { items: () => items, anchors: () => stableAnchors },
     timeline,
     legacy,
   }

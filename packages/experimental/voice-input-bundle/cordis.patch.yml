@@ -3,7 +3,7 @@
       name: '@hackdevcode/dsh-experimental-speech-to-text'
       config:
         defaultProvider: auto
-        autoOrder: [whisper-local, sensevoice-local]
+        autoOrder: [whisper-local]
     - id: speech-to-text-whisper
       name: '@hackdevcode/dsh-speech-to-text-whisper'
       config:

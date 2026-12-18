@@ -60,6 +60,7 @@ describe('PlaybookProposalCard', () => {
         version: 2,
         successCount: 0,
         failureCount: 2,
+        confidence: 0.6,
         updatedAt: Date.now(),
       },
       evalOutcome: {
@@ -212,6 +213,7 @@ describe('PlaybookProposalCard', () => {
         version: 2,
         successCount: 0,
         failureCount: 2,
+        confidence: 0.6,
         updatedAt: Date.now(),
       },
       evalOutcome: {

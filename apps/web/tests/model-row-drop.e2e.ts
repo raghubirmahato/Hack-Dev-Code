@@ -13,10 +13,10 @@ it('drops a model directly into the middle of an inactive row gap', async () => 
   await page.goto(scaffold.authenticatedUrl)
   await openSettings(page, 'zh')
   const dialog = page.getByRole('dialog', { name: 'Settings' })
-  await dialog.getByRole('button', { name: '\u6a21\u578b', exact: true }).click()
+  await dialog.getByRole('button', { name: 'Models', exact: true }).click()
   await dialog.getByRole('button', { name: 'Add model provider' }).click()
   await dialog.getByLabel('Provider', { exact: true }).selectOption('minimax-cn')
-  await dialog.getByRole('button', { name: '\u4fdd\u5b58', exact: true }).click()
+  await dialog.getByRole('button', { name: 'Apply', exact: true }).click()
   await dialog.getByRole('button', { name: 'Edit minimax-cn' }).click()
   for (let position = 1; position <= 3; position++) {
     await dialog.getByRole('button', { name: 'Add model', exact: true }).click()

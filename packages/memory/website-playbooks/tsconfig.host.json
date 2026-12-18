@@ -9,7 +9,9 @@
     "src/codec.ts",
     "src/errors.ts",
     "src/index.ts",
-    "src/types.ts"
+    "src/metrics.ts",
+    "src/types.ts",
+    "src/voice-preferences.ts"
   ],
   "references": [
     {

@@ -3,13 +3,25 @@ import { createSnapshotStore, type SnapshotStore } from '@hackdevcode/dsh-client
 import type { HostObservable } from '@hackdevcode/dsh-client-ui-slots/client'
 import type { RemoteResult } from '@hackdevcode/dsh-typert-protocol'
 import type {
+  LearningApprovePlaybookProposalRequest,
+  LearningApprovePlaybookProposalValue,
   LearningDeletePlaybookRequest,
   LearningDeletePlaybookValue,
+  LearningDeleteVoicePreferenceRequest,
+  LearningDeleteVoicePreferenceValue,
+  LearningInspectPlaybookRequest,
+  LearningListErrorView,
+  LearningMetricCardView,
   LearningOverview,
+  LearningPlaybookInspection,
   LearningPlaybookView,
   LearningProposalDecisionRequest,
   LearningProposalDecisionValue,
   LearningProposalView,
+  LearningRollbackPlaybookRequest,
+  LearningRollbackPlaybookValue,
+  LearningVoicePreferenceView,
+  LearningWebsiteProposalView,
 } from '../types.ts'
 
 /** Minimal Remote contract consumed by {@link LearningSettingsController}. */
@@ -18,13 +30,23 @@ export interface LearningRemote {
   resolveProposal(request: LearningProposalDecisionRequest): Promise<RemoteResult<LearningProposalDecisionValue>>
   dismissProposal(request: LearningProposalDecisionRequest): Promise<RemoteResult<LearningProposalDecisionValue>>
   deletePlaybook(request: LearningDeletePlaybookRequest): Promise<RemoteResult<LearningDeletePlaybookValue>>
+  deleteVoicePreference(request: LearningDeleteVoicePreferenceRequest): Promise<RemoteResult<LearningDeleteVoicePreferenceValue>>
+  inspectPlaybook(request: LearningInspectPlaybookRequest): Promise<RemoteResult<LearningPlaybookInspection>>
+  approvePlaybookProposal(request: LearningApprovePlaybookProposalRequest): Promise<RemoteResult<LearningApprovePlaybookProposalValue>>
+  rollbackPlaybook(request: LearningRollbackPlaybookRequest): Promise<RemoteResult<LearningRollbackPlaybookValue>>
 }
 
 /** Immutable snapshot rendered by {@link LearningSection}. */
 export interface LearningSettingsState {
-  readonly phase: 'loading' | 'ready' | 'error'
+  readonly phase: 'idle' | 'loading' | 'ready' | 'error'
   readonly proposals: readonly LearningProposalView[]
   readonly playbooks: readonly LearningPlaybookView[]
+  readonly metrics: readonly LearningMetricCardView[]
+  readonly websiteProposals: readonly LearningWebsiteProposalView[]
+  readonly voicePreferences: readonly LearningVoicePreferenceView[]
+  readonly sourceErrors: readonly LearningListErrorView[]
+  readonly websitePlaybooksAvailable: boolean
+  readonly inspections: Readonly<Record<string, LearningPlaybookInspection>>
   readonly feedbackAvailable: boolean
   readonly memoryAvailable: boolean
   readonly busyKeys: readonly string[]
@@ -36,19 +58,43 @@ export interface LearningSectionInjected {
   readonly hooks: {
     readonly learning: HostObservable<LearningSettingsState>
   }
+  /** Mark the section opened and lazily load once when nothing has loaded yet. */
+  readonly ensure: () => void
   readonly refresh: () => void
   readonly resolveProposal: (id: string) => void
   readonly dismissProposal: (id: string) => void
   readonly deletePlaybook: (name: string) => void
+  readonly deleteVoicePreference: (key: LearningVoicePreferenceView['key'], value: string) => void
+  readonly inspectPlaybook: (domain: string) => void
+  readonly approvePlaybookProposal: (id: string) => void
+  readonly rollbackPlaybook: (domain: string) => void
 }
 
-/** Manages loading, resolving/dismissing known pitfalls, and deleting stored playbooks. */
+function errorMessageOf(error: unknown): string {
+  return error instanceof Error ? error.message : String(error)
+}
+
+function withoutInspection(
+  inspections: Readonly<Record<string, LearningPlaybookInspection>>,
+  domain: string,
+): Readonly<Record<string, LearningPlaybookInspection>> {
+  if (!(domain in inspections)) return inspections
+  return Object.fromEntries(Object.entries(inspections).filter(([key]) => key !== domain))
+}
+
+/** Manages loading, pitfall decisions, playbook inspection/approval/rollback/deletion, and metrics state. */
 export class LearningSettingsController {
   /** Observable snapshot for React and unit tests. */
   readonly store: SnapshotStore<LearningSettingsState> = createSnapshotStore<LearningSettingsState>({
-    phase: 'loading',
+    phase: 'idle',
     proposals: [],
     playbooks: [],
+    metrics: [],
+    websiteProposals: [],
+    voicePreferences: [],
+    sourceErrors: [],
+    websitePlaybooksAvailable: false,
+    inspections: {},
     feedbackAvailable: true,
     memoryAvailable: true,
     busyKeys: [],
@@ -56,7 +102,9 @@ export class LearningSettingsController {
   })
 
   private disposed = false
-  private loadSeq = 0
+  private opened = false
+  private loadPromise: Promise<void> | undefined
+  private readonly inspectSeqs = new Map<string, number>()
 
   /** @param remote - generated `ctx.remote.learning` client namespace. */
   constructor(private readonly remote: LearningRemote) {}
@@ -65,25 +113,77 @@ export class LearningSettingsController {
     return this.disposed
   }
 
-  /** Load or reload open known pitfalls and stored playbooks from the Host. */
-  async load(): Promise<void> {
-    if (this.isDisposed()) return
-    const seq = ++this.loadSeq
+  /**
+   * Mark the section opened and load once when the page has not loaded yet.
+   * Concurrent calls share the in-flight load.
+   * @returns settlement of the shared load, or immediately when already loaded.
+   */
+  ensure(): Promise<void> {
+    if (this.isDisposed()) return Promise.resolve()
+    this.opened = true
+    if (this.loadPromise !== undefined) return this.loadPromise
+    if (this.store.getSnapshot().phase !== 'idle') return Promise.resolve()
+    return this.load()
+  }
+
+  /**
+   * Reload after a connection reset only when the section has been opened before.
+   * A client that never opened Settings → Learning sends no request.
+   */
+  handleConnectionReset(): void {
+    if (this.isDisposed() || !this.opened) return
+    void this.load()
+  }
+
+  /**
+   * Load or reload pitfalls, stored playbooks, metrics cards, and pending website proposals from the Host.
+   * Concurrent calls share one in-flight request instead of issuing duplicate reads.
+   * @returns settlement of the load.
+   */
+  load(): Promise<void> {
+    if (this.isDisposed()) return Promise.resolve()
+    if (this.loadPromise !== undefined) return this.loadPromise
+    this.opened = true
+    const run = this.performLoad()
+    this.loadPromise = run
+    const clear = (): void => {
+      if (this.loadPromise === run) this.loadPromise = undefined
+    }
+    void run.then(clear, clear)
+    return run
+  }
+
+  private async performLoad(): Promise<void> {
     const current = this.store.getSnapshot()
     this.store.set({ ...current, phase: current.phase === 'ready' ? 'ready' : 'loading', error: null })
-    const result = await this.remote.list()
-    if (this.isDisposed() || seq !== this.loadSeq) return
+    let result: RemoteResult<LearningOverview>
+    try {
+      result = await this.remote.list()
+    } catch (error) {
+      if (this.isDisposed()) return
+      this.store.set({ ...this.store.getSnapshot(), phase: 'error', error: errorMessageOf(error) })
+      return
+    }
+    if (this.isDisposed()) return
     if (!result.ok) {
       this.store.set({ ...this.store.getSnapshot(), phase: 'error', error: result.error.message })
       return
     }
+    const value = result.value
+    const snap = this.store.getSnapshot()
     this.store.set({
       phase: 'ready',
-      proposals: result.value.proposals,
-      playbooks: result.value.playbooks,
-      feedbackAvailable: result.value.feedbackAvailable,
-      memoryAvailable: result.value.memoryAvailable,
-      busyKeys: this.store.getSnapshot().busyKeys,
+      proposals: value.proposals,
+      playbooks: value.playbooks,
+      metrics: value.metrics ?? [],
+      websiteProposals: value.websiteProposals ?? [],
+      voicePreferences: value.voicePreferences ?? [],
+      sourceErrors: value.errors ?? [],
+      websitePlaybooksAvailable: value.websitePlaybooksAvailable ?? false,
+      inspections: snap.inspections,
+      feedbackAvailable: value.feedbackAvailable,
+      memoryAvailable: value.memoryAvailable,
+      busyKeys: snap.busyKeys,
       error: null,
     })
   }
@@ -120,11 +220,146 @@ export class LearningSettingsController {
         return
       }
       const snap = this.store.getSnapshot()
+      const remainingPlaybooks = snap.playbooks.filter(item => item.name !== name)
+      const domain = snap.playbooks.find(item => item.name === name)?.domain
       this.store.set({
         ...snap,
-        playbooks: snap.playbooks.filter(item => item.name !== name),
+        playbooks: remainingPlaybooks,
+        inspections: domain === undefined ? snap.inspections : withoutInspection(snap.inspections, domain),
         error: null,
       })
+    } finally {
+      if (!this.isDisposed()) this.setBusy(key, false)
+    }
+  }
+
+  /**
+   * Forget one learned Live voice preference value and remove it from the page.
+   * @param key - preference family.
+   * @param value - exact value to forget.
+   */
+  async deleteVoicePreference(key: LearningVoicePreferenceView['key'], value: string): Promise<void> {
+    if (this.isDisposed()) return
+    const busyKey = `voice:${key}:${value}`
+    this.setBusy(busyKey, true)
+    try {
+      const result = await this.remote.deleteVoicePreference({ key, value })
+      if (this.isDisposed()) return
+      if (!result.ok) {
+        this.store.set({ ...this.store.getSnapshot(), error: result.error.message })
+        return
+      }
+      const snap = this.store.getSnapshot()
+      this.store.set({
+        ...snap,
+        voicePreferences: result.value.removed
+          ? snap.voicePreferences.filter(item => item.key !== key || item.value !== value)
+          : snap.voicePreferences,
+        error: null,
+      })
+    } finally {
+      if (!this.isDisposed()) this.setBusy(busyKey, false)
+    }
+  }
+
+  /**
+   * Load and display version history and metrics detail for one website playbook.
+   * @param domain - website domain.
+   */
+  async inspectPlaybook(domain: string): Promise<void> {
+    if (this.isDisposed()) return
+    const seq = (this.inspectSeqs.get(domain) ?? 0) + 1
+    this.inspectSeqs.set(domain, seq)
+    const key = `inspect:${domain}`
+    this.setBusy(key, true)
+    try {
+      const result = await this.remote.inspectPlaybook({ domain })
+      if (this.isDisposed() || this.inspectSeqs.get(domain) !== seq) return
+      if (!result.ok) {
+        this.store.set({ ...this.store.getSnapshot(), error: result.error.message })
+        return
+      }
+      const snap = this.store.getSnapshot()
+      this.store.set({
+        ...snap,
+        inspections: { ...snap.inspections, [domain]: result.value },
+        error: null,
+      })
+    } finally {
+      if (!this.isDisposed()) this.setBusy(key, false)
+    }
+  }
+
+  /**
+   * Accept one pending website playbook proposal through the Host staged eval gate; reloads
+   * the page state when applied and surfaces the rollback reason when evaluation regressed.
+   * @param id - pending website playbook proposal identifier.
+   */
+  async approvePlaybookProposal(id: string): Promise<void> {
+    if (this.isDisposed()) return
+    const key = `apply:${id}`
+    this.setBusy(key, true)
+    try {
+      const result = await this.remote.approvePlaybookProposal({ id })
+      if (this.isDisposed()) return
+      if (!result.ok) {
+        this.store.set({ ...this.store.getSnapshot(), error: result.error.message })
+        return
+      }
+      if (result.value.status !== 'applied') {
+        const snap = this.store.getSnapshot()
+        const nextProposals = snap.websiteProposals.map(item => (
+          item.id === id
+            ? { ...item, ...result.value.reason === undefined ? {} : { lastRollbackReason: result.value.reason } }
+            : item
+        ))
+        this.store.set({
+          ...snap,
+          websiteProposals: nextProposals,
+          error: result.value.reason ?? 'Playbook proposal evaluation rolled back.',
+        })
+        return
+      }
+      const snap = this.store.getSnapshot()
+      this.store.set({
+        ...snap,
+        websiteProposals: snap.websiteProposals.filter(item => item.id !== id),
+        error: null,
+      })
+      await this.load()
+    } finally {
+      if (!this.isDisposed()) this.setBusy(key, false)
+    }
+  }
+
+  /**
+   * Roll back one website playbook to its previous version through the Host staged eval gate.
+   * Reloads playbooks and refreshes any open inspection detail on success.
+   * @param domain - website domain.
+   */
+  async rollbackPlaybook(domain: string): Promise<void> {
+    if (this.isDisposed()) return
+    const key = `rollback:${domain}`
+    this.setBusy(key, true)
+    try {
+      const hadInspection = domain in this.store.getSnapshot().inspections
+      const result = await this.remote.rollbackPlaybook({ domain })
+      if (this.isDisposed()) return
+      if (!result.ok) {
+        this.store.set({ ...this.store.getSnapshot(), error: result.error.message })
+        return
+      }
+      if (result.value.status !== 'applied') {
+        this.store.set({
+          ...this.store.getSnapshot(),
+          error: result.value.reason ?? 'Playbook rollback evaluation discarded the restore candidate.',
+        })
+        return
+      }
+      const snap = this.store.getSnapshot()
+      this.store.set({ ...snap, inspections: withoutInspection(snap.inspections, domain), error: null })
+      await this.load()
+      if (hadInspection && !this.isDisposed()) await this.inspectPlaybook(domain)
     } finally {
       if (!this.isDisposed()) this.setBusy(key, false)
     }
@@ -137,16 +372,22 @@ export class LearningSettingsController {
   inject(): LearningSectionInjected {
     return {
       hooks: { learning: this.store },
+      ensure: () => { void this.ensure() },
       refresh: () => { void this.load() },
       resolveProposal: (id) => { void this.resolveProposal(id) },
       dismissProposal: (id) => { void this.dismissProposal(id) },
       deletePlaybook: (name) => { void this.deletePlaybook(name) },
+      deleteVoicePreference: (key, value) => { void this.deleteVoicePreference(key, value) },
+      inspectPlaybook: (domain) => { void this.inspectPlaybook(domain) },
+      approvePlaybookProposal: (id) => { void this.approvePlaybookProposal(id) },
+      rollbackPlaybook: (domain) => { void this.rollbackPlaybook(domain) },
     }
   }
 
   /** Stop honoring in-flight Remote replies after plugin unload. */
   dispose(): void {
     this.disposed = true
+    this.inspectSeqs.clear()
   }
 
   private async runProposalAction(

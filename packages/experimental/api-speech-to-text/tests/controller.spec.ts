@@ -1,6 +1,7 @@
 /** Authenticated speech domain methods validate audio before selecting a recognizer. */
 import { Context } from '@hackdevcode/cordis'
 import { afterEach, expect, it, vi } from 'vitest'
+import LlmRuntime, { LlmAdapter, type GenerateOptions, type StreamChunk } from '@hackdevcode/dsh-llm'
 import SpeechToText, { SpeechTranscriptionError } from '@hackdevcode/dsh-experimental-speech-to-text'
 import type { SpeechInput, SpeechProviderId } from '@hackdevcode/dsh-experimental-speech-to-text/types'
 import SpeechController from '../src/index.ts'
@@ -13,7 +14,28 @@ function fixture(maxAudioBytes = 32044, maxDurationSeconds = 1) {
   const speech = new SpeechToText(ctx, SpeechToText.Config({ defaultProvider: id, language: 'auto' }))
   const recognize = vi.fn(async (_input: SpeechInput, _signal: AbortSignal) => ({ text: '\u4f60\u597d', audioSeconds: 1, inferenceSeconds: 0.1 }))
   speech.register({ info: { id, name: 'test', location: 'host-local', languages: ['auto', 'zh', 'en', 'ja'] }, transcribe: recognize })
-  return { api: new SpeechController(ctx, { maxAudioBytes, maxDurationSeconds }), recognize }
+  return { ctx, api: new SpeechController(ctx, { maxAudioBytes, maxDurationSeconds }), recognize }
+}
+
+class PendingCleanupAdapter extends LlmAdapter {
+  onStream?: (options: GenerateOptions) => void
+
+  override async listModels(provider: string) {
+    return [{ id: 'fast-chat', provider, name: 'Fast Chat', contextWindow: 8192, maxOutputTokens: 1024 }]
+  }
+
+  stream(options: GenerateOptions): AsyncGenerator<StreamChunk> {
+    const onStream = this.onStream
+    return (async function* () {
+      onStream?.(options)
+      await new Promise<void>((_resolve, reject) => {
+        if (options.signal?.aborted) { reject(new Error('cleanup aborted')); return }
+        options.signal?.addEventListener('abort', () => { reject(new Error('cleanup aborted')) }, { once: true })
+      })
+      yield { type: 'text-delta', index: 0, text: 'late clean-up' }
+      yield { type: 'finish', reason: { kind: 'stop' } }
+    })()
+  }
 }
 function recording(): string {
   const b = Buffer.alloc(32044)
@@ -77,4 +99,24 @@ it('preserves cancellation and reports recognizer failures', async () => {
   await expect(api.transcribe({ audioBase64: recording() }, new AbortController().signal)).rejects.toMatchObject({
     code: 'speech/transcription-failed', message: 'HTTP 429', details: { reason: 'HTTP 429', code: 'rate-limited' },
   })
+})
+
+it('propagates caller cancellation during optional dictation clean-up', async () => {
+  const { ctx, api } = fixture()
+  const llm = new LlmRuntime(ctx, LlmRuntime.Config({}))
+  ctx.provide('agentDefaultModel', {
+    currentSelection: () => ({ provider: 'mock', model: 'fast-chat' }),
+    saveSelection: async () => {},
+  } as never)
+  const adapter = new PendingCleanupAdapter()
+  llm.registerAdapter(['mock'], adapter)
+  let streamed = false
+  adapter.onStream = () => { streamed = true }
+
+  const caller = new AbortController()
+  const pending = api.transcribe({ audioBase64: recording() }, caller.signal)
+  await vi.waitFor(() => { expect(streamed).toBe(true) })
+  caller.abort(new Error('cancel-cleanup'))
+  await expect(pending).rejects.toThrow('cancel-cleanup')
+  expect(api.catalog().providers).toHaveLength(1)
 })

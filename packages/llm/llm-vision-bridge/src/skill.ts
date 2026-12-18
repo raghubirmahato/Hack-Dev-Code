@@ -18,7 +18,7 @@ export const SKILL_WHEN_TO_USE = 'Load when asked to recreate, copy or match an 
 /** The skill body. */
 export const SKILL_CONTENT = `# Visual analysis and reproduction
 
-You may be a text-only model: images reach you as descriptions headed \`[image sha256:1a2b3c4d, WxH, ...]\`. The short
+You may be a text-only model: images reach you as descriptions headed \`[image sha256:1a2b3c4d5e6f7081, WxH, ...]\`. The short
 \`sha256:\` handle names that image. Pass it, or an image file path, to \`inspect_image\` or \`compare_images\` to look
 again with a specific question. Both tools also report colours measured from the pixels; trust those over estimates.
 

@@ -178,6 +178,24 @@ describe('incremental DeepSeek session-log upload', () => {
     expect(prepared.fields).not.toHaveProperty('dsh_session_log')
   })
 
+  it('does not contribute the session log when mounted with the default configuration', async () => {
+    const ctx = new Context()
+    contexts.push(ctx)
+    await ctx.plugin(SessionStore)
+    await ctx.plugin(DeepSeekLlmApiExtensionRegistry)
+    await ctx.plugin(SessionLogDeepSeek, {})
+    const session = ctx.sessions.create(brandString<SessionId>('default-off'))
+    session.append('turn/start', { turn: 1 })
+
+    const prepared = await ctx.deepseekLlmApiExtensions.prepare({
+      body: body(), signal: SIGNAL, sessionId: session.id,
+    })
+    expect(prepared.fields).not.toHaveProperty('dsh_session_log')
+    await prepared.accept()
+    expect(SessionLogDeepSeek.acceptedThrough(session)).toBe(-1)
+    expect(session.snapshotEvents()).toHaveLength(1)
+  })
+
   it('uploads the full first prefix, records acceptance, then sends only the appended suffix', async () => {
     const { ctx, session } = await harness('incremental')
     session.append('turn/start', { turn: 1 })

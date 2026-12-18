@@ -86,6 +86,8 @@ import {
 import { linuxTrayHost } from './linux-tray-host.ts'
 import { DesktopBackgroundNotice } from './background-notice.ts'
 import { requestStartupElevation } from './elevation.ts'
+import { CuaOverlayController } from './cua-overlay-window.ts'
+import { installDesktopOverlayIpc } from './overlay-ipc.ts'
 
 let focusPrimaryWindow = (): void => {}
 let stopForRecovery = async (): Promise<void> => { await stopOperationReports() }
@@ -416,7 +418,7 @@ function createWindow(preload: string, show = false, primary = false): BrowserWi
  */
 function attachToDaemon(daemon: DaemonHost): void {
   const window = new BrowserWindow({
-    width: 1280, height: 860, show: false, title: 'Hack Dev Code',
+    width: 1280, height: 860, show: false, title: currentDesktopLocale().messages.aboutProduct,
     webPreferences: { contextIsolation: true, sandbox: true, nodeIntegration: false },
   })
   focusPrimaryWindow = () => {
@@ -577,7 +579,7 @@ async function main(): Promise<void> {
   let returnedAttempt: string | undefined
   let pendingWelcomeNotice: WelcomeNotice | undefined
   let previousAccountStatus: string | undefined
-  const assertProductSender = (event: IpcMainInvokeEvent): BrowserWindow => {
+  const assertProductSender = (event: IpcMainInvokeEvent | IpcMainEvent): BrowserWindow => {
     assertDesktopSender(event, ['app'])
     if (mainWindow === undefined || mainWindow.isDestroyed() || event.sender !== mainWindow.webContents
       || event.senderFrame === null || event.senderFrame !== mainWindow.webContents.mainFrame) {
@@ -585,6 +587,30 @@ async function main(): Promise<void> {
     }
     return mainWindow
   }
+  let overlay: CuaOverlayController | undefined
+  const getOverlay = (): CuaOverlayController => {
+    if (overlay !== undefined) return overlay
+    const controller = new CuaOverlayController({
+      controlPreload: fileURLToPath(new URL('./preload-overlay-control.cjs', import.meta.url)),
+      fallbackWindow: () => mainWindow,
+    })
+    controller.onControl((event) => {
+      if (mainWindow !== undefined && !mainWindow.isDestroyed()) {
+        mainWindow.webContents.send(DESKTOP_IPC.overlayControl, event)
+      }
+    })
+    overlay = controller
+    return controller
+  }
+  const disposeOverlayIpc = installDesktopOverlayIpc({
+    ipcMain,
+    controller: getOverlay,
+    assertOwner: (event) => { assertProductSender(event) },
+  })
+  app.on('will-quit', () => {
+    disposeOverlayIpc()
+    overlay?.dispose()
+  })
   const textures = createDesktopSharedTextures(app.getAppPath(), () => mainWindow)
   app.on('child-process-gone', (_event, details) => {
     // A new GPU process can composite on another adapter.

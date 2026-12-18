@@ -1,6 +1,6 @@
 import vm from 'node:vm'
 import { describe, expect, it } from 'vitest'
-import { HACKDEV_REVIEW_SCRIPT, HACKDEV_SCRIPT } from '../src/script.ts'
+import { HACKDEV_REVIEW_SCRIPT, HACKDEV_SCRIPT, PLANNING } from '../src/script.ts'
 import { agentBudget, DELEGATION_REFUSAL, gateBudget, MAX_CUSTOM_GATES, resolveGateArgs, ENGINE_AGENT_CEILING, isNotesPath, namedToolNote, READ_ONLY_REFUSAL, READ_ONLY_ROLE, readOnlyRefusal, readReport, resolveCap } from '../src/index.ts'
 import { boundText, compactReport, PRESENTATION_VERSION, renderReport } from '../src/render.ts'
 import type { HackDevReport } from '../src/render.ts'
@@ -44,6 +44,7 @@ interface RunReport {
   tasks: RunTask[]
   criteria: { criterion: string; met: boolean }[]
   gates: RunGate[]
+  integrationError?: string
 }
 
 /** A host function the fake engine runs, recorded in order. */
@@ -114,6 +115,25 @@ const PROJECT_MAP = {
 function integrator(over: Record<string, unknown> = {}) {
   return { summary: 'all met', criteria: [{ criterion: 'c1', met: true, evidence: 'npm test: 12 passed' }], followUpTasks: [], ...over }
 }
+function confirmedClaims(prompt: string) {
+  const marker = 'Claims (JSON):\n'
+  const start = prompt.indexOf(marker)
+  if (start < 0) return { tasks: [], commandsRun: [] }
+  const end = prompt.indexOf('\n\nGrounding rules', start + marker.length)
+  if (end < 0) return { tasks: [], commandsRun: [] }
+  try {
+    const claims = JSON.parse(prompt.slice(start + marker.length, end)) as { id?: unknown }[]
+    if (!Array.isArray(claims)) return { tasks: [], commandsRun: [] }
+    return {
+      tasks: claims.filter((claim): claim is { id: string } => typeof claim.id === 'string')
+        .map(claim => ({ id: claim.id, missingFiles: [], evidenceConfirmed: true, note: '' })),
+      commandsRun: ['npm test'],
+    }
+  } catch (error) {
+    void error
+    return { tasks: [], commandsRun: [] }
+  }
+}
 
 /** Default behaviour for each agent role; individual tests override what they need (first matching prefix wins). */
 function defaultImpl(overrides: Partial<Record<string, (call: AgentCall, n: number) => unknown>> = {}, tasks: unknown[] = [task('a'), task('b', ['a']), task('c')]): AgentImpl {
@@ -125,7 +145,7 @@ function defaultImpl(overrides: Partial<Record<string, (call: AgentCall, n: numb
     if (call.label.startsWith('Council: codebase')) return PROJECT_MAP
     if (call.label.startsWith('Council: planner')) return plan(tasks)
     if (call.label.startsWith('Builder')) return worker()
-    if (call.label.startsWith('Fact-checker')) return { tasks: [], commandsRun: [] }
+    if (call.label.startsWith('Fact-checker')) return confirmedClaims(call.prompt)
     if (call.label.startsWith('Gate')) return gate()
     if (call.label.startsWith('Integrator')) return integrator()
     if (call.label === 'Chronicler') return 'recorded.'
@@ -160,6 +180,24 @@ describe('HACKDEV_SCRIPT', () => {
     expect(calls.some(c => c.label.startsWith('Fact-checker'))).toBe(true)
     expect(calls.some(c => c.label.startsWith('Integrator'))).toBe(true)
     expect(calls.at(-1)!.label).toBe('Chronicler')
+  })
+
+  it('runs a plan that lists a task before the task it depends on', async () => {
+    // A run in the installed app failed with "Cannot read properties of undefined (reading 'status')" for this order.
+    const order: string[] = []
+    const { value } = await runScript(HACKDEV_SCRIPT, ARGS, defaultImpl({
+      Builder: async (call) => {
+        const id = call.label.split(': ')[1]!
+        order.push(`start:${id}`)
+        await delay(1)
+        order.push(`end:${id}`)
+        return worker()
+      },
+    }, [task('b', ['a']), task('c', ['b']), task('a')]))
+    expect(value.status).toBe('complete')
+    expect(value.tasks.map(t => t.status)).toEqual(['done', 'done', 'done'])
+    expect(order.indexOf('start:b')).toBeGreaterThan(order.indexOf('end:a'))
+    expect(order.indexOf('start:c')).toBeGreaterThan(order.indexOf('end:b'))
   })
 
   it('sizes a specialist team: the planner gets sizing rules and builders get their role focus', async () => {
@@ -382,6 +420,39 @@ describe('HACKDEV_SCRIPT', () => {
     expect(value.tasks.find(t => t.id === 'b')!.status).toBe('done')
   })
 
+  it('runs split subtasks in dependency order even when listed out of order', async () => {
+    const { value, calls } = await runScript(HACKDEV_SCRIPT, ARGS, defaultImpl({
+      'Builder: a-model': () => worker({ handoff: 'model ready', filesChanged: ['src/a/model.ts'] }),
+      'Builder: a-api': () => worker({ filesChanged: ['src/a/api.ts'] }),
+      'Builder: a': () => worker({ status: 'partial', summary: 'ran out of room' }),
+      'Splitter: a': () => ({ reason: 'too big', subtasks: [task('api', ['model']), task('model')] }),
+    }))
+    const subtaskLabels = calls.filter(c => c.label.startsWith('Builder: a-')).map(c => c.label)
+    expect(subtaskLabels).toEqual(['Builder: a-model (subtask)', 'Builder: a-api (subtask)'])
+    expect(calls.find(c => c.label === 'Builder: a-api (subtask)')!.prompt).toContain('model ready')
+    expect(value.tasks.find(t => t.id === 'a')).toMatchObject({ status: 'done', subtasks: 2, verified: true })
+    expect(value.status).toBe('complete')
+  })
+
+  it('skips split subtasks whose dependency failed while independent subtasks still run', async () => {
+    const { value, calls } = await runScript(HACKDEV_SCRIPT, ARGS, defaultImpl({
+      'Builder: a-docs': () => worker({ filesChanged: ['docs/a.md'], handoff: 'docs written', evidence: ['ran docs: pass'] }),
+      'Builder: a-model': () => null,
+      'Builder: a': () => worker({ status: 'partial', summary: 'ran out of room' }),
+      'Splitter: a': () => ({ reason: 'too big', subtasks: [task('docs'), task('model'), task('api', ['model'])] }),
+    }))
+    expect(calls.filter(c => c.label.startsWith('Builder: a-api'))).toHaveLength(0)
+    expect(calls.filter(c => c.label.startsWith('Builder: a-model'))).toHaveLength(1)
+    expect(calls.filter(c => c.label.startsWith('Builder: a-docs'))).toHaveLength(1)
+    const a = value.tasks.find(t => t.id === 'a')!
+    expect(a.status).toBe('partial')
+    expect(a.subtasks).toBe(3)
+    expect(a.summary).toContain('a-docs [done]')
+    expect(a.summary).toContain('a-model [failed]')
+    expect(a.summary).toContain('a-api [skipped]')
+    expect(value.status).toBe('needs-attention')
+  })
+
   it('does not re-split a task blocked on a human decision', async () => {
     const { value, calls } = await runScript(HACKDEV_SCRIPT, ARGS, defaultImpl({
       'Builder: c': () => worker({ status: 'blocked', needsHuman: ['choose a payment provider'] }),
@@ -444,6 +515,42 @@ describe('HACKDEV_SCRIPT', () => {
     expect(calls.find(c => c.label.startsWith('Fact-checker'))!.prompt).toContain('ran tests: pass')
   })
 
+  it('does not report complete when the fact-checker is unavailable', async () => {
+    const { value, calls } = await runScript(HACKDEV_SCRIPT, ARGS, defaultImpl({
+      'Fact-checker': () => null,
+    }))
+    for (const t of value.tasks) {
+      expect(t.status).toBe('partial')
+      expect(t.verified).toBeNull()
+      expect(t.summary).toContain('fact-check: not verified')
+    }
+    expect(value.status).toBe('needs-attention')
+    expect(calls.find(c => c.label.startsWith('Gate 1'))!.prompt).toContain('fact-check unverified')
+  })
+
+  it('downgrades claims the fact-checker leaves without a verdict and keeps verified tasks', async () => {
+    const { value, calls } = await runScript(HACKDEV_SCRIPT, ARGS, defaultImpl({
+      'Fact-checker': () => ({
+        tasks: [{ id: 'a', missingFiles: [], evidenceConfirmed: true, note: '' }],
+        commandsRun: ['npm test'],
+      }),
+    }))
+    const byId = Object.fromEntries(value.tasks.map(t => [t.id, t])) as Record<string, RunTask>
+    expect(byId.a).toMatchObject({ status: 'done', verified: true })
+    for (const id of ['b', 'c']) {
+      expect(byId[id]!.status).toBe('partial')
+      expect(byId[id]!.verified).toBeNull()
+      expect(byId[id]!.summary).toContain('no verdict')
+    }
+    expect(value.status).toBe('needs-attention')
+    expect(calls.find(c => c.label.startsWith('Integrator'))!.prompt).toContain('c')
+  })
+
+  it('counts only fact-check-verified done tasks and replaced tasks as settled', () => {
+    const context = vm.createContext({ args: {} })
+    expect(vm.runInContext(`(function () {\n${PLANNING}\nreturn [\n  taskSettled({ status: 'done', verified: true }),\n  taskSettled({ status: 'done', verified: null }),\n  taskSettled({ status: 'done', verified: false }),\n  taskSettled({ status: 'partial', verified: true }),\n  taskSettled({ status: 'partial', verified: null, replaced: true }),\n]\n})()`, context)).toEqual([true, false, false, false, true])
+  })
+
   it('starts a follow-up wave for unmet criteria and lets it replace the unfinished task', async () => {
     let wave = 0
     const { value, calls } = await runScript(HACKDEV_SCRIPT, ARGS, defaultImpl({
@@ -465,6 +572,40 @@ describe('HACKDEV_SCRIPT', () => {
     expect(value.status).toBe('complete')
   })
 
+  it('serializes overlapping integrator follow-up tasks before the next wave', async () => {
+    const order: string[] = []
+    let integrations = 0
+    const { value, calls } = await runScript(HACKDEV_SCRIPT, ARGS, defaultImpl({
+      'Integrator': () => {
+        integrations += 1
+        if (integrations === 1) {
+          return integrator({
+            criteria: [{ criterion: 'c1', met: false, evidence: 'search is missing' }],
+            followUpTasks: [
+              { ...task('ui', [], 'frontend'), ownedPaths: ['src/shared'] },
+              { ...task('api', [], 'backend'), ownedPaths: ['src/shared'] },
+            ],
+          })
+        }
+        return integrator()
+      },
+      Builder: async (call) => {
+        const id = call.label.split(': ')[1]
+        if (id === 'ui' || id === 'api') {
+          order.push(`start:${id}`)
+          await delay(id === 'ui' ? 20 : 1)
+          order.push(`end:${id}`)
+        }
+        return worker({ handoff: `${id} ready` })
+      },
+    }))
+    expect(order).toEqual(['start:ui', 'end:ui', 'start:api', 'end:api'])
+    expect(calls.find(c => c.label === 'Builder: api')!.prompt).toContain('Handoff from the tasks you depend on')
+    expect(calls.find(c => c.label === 'Builder: api')!.prompt).toContain('- ui [done]')
+    expect(value.waves).toBe(2)
+    expect(value.status).toBe('complete')
+  })
+
   it('stops at maxWaves, tells the integrator it is the last wave and reports unmet criteria', async () => {
     const { value, calls } = await runScript(HACKDEV_SCRIPT, { ...ARGS, maxWaves: 1 }, defaultImpl({
       'Integrator': () => integrator({ criteria: [{ criterion: 'c1', met: false, evidence: 'no' }], followUpTasks: [{ ...task('more'), replaces: [] }] }),
@@ -483,6 +624,22 @@ describe('HACKDEV_SCRIPT', () => {
     // "a" is already taken by the first wave.
     expect(calls.filter(c => c.label === 'Builder: a').length).toBe(1)
     expect(value.waves).toBe(1)
+  })
+
+  it.each([
+    ['no report', null, /failed|no report/i],
+    ['no criteria list', { summary: 'all met', followUpTasks: [] }, /criteria/i],
+    ['an empty criteria list', integrator({ criteria: [] }), /empty|criteria/i],
+    ['only unusable criteria', integrator({ criteria: [{ met: true, evidence: 'x' }] }), /criteria/i],
+  ])('never reports complete when the integrator returns %s', async (_case, output, expected) => {
+    const { value, calls } = await runScript(HACKDEV_SCRIPT, ARGS, defaultImpl({
+      'Integrator': () => output,
+    }))
+    expect(value.status).toBe('needs-attention')
+    expect(value.criteria).toEqual([])
+    expect(value.integrationError).toMatch(expected)
+    expect(calls.filter(c => c.label.startsWith('Integrator'))).toHaveLength(1)
+    expect(calls.filter(c => c.label.startsWith('Builder'))).toHaveLength(3)
   })
 
   it('runs the quality/UX and security audits in parallel before their serialized fix rounds', async () => {
@@ -638,6 +795,7 @@ describe('HACKDEV_SCRIPT', () => {
     const { calls } = await runScript(HACKDEV_SCRIPT, { ...ARGS, visionModel: 'eyes', models: { planner: 'big', builder: 'small', verifier: 'strict' } }, defaultImpl())
     expect(calls.find(c => c.label.startsWith('Council: planner'))!.model).toBe('big')
     expect(calls.find(c => c.label.startsWith('Integrator'))!.model).toBe('big')
+    expect(calls.find(c => c.label === 'Chronicler')!.model).toBe('big')
     expect(calls.filter(c => c.label.startsWith('Builder')).every(c => c.model === 'small')).toBe(true)
     expect(calls.find(c => c.label.startsWith('Gate 1 Verifier'))!.model).toBe('strict')
     expect(calls.find(c => c.label.startsWith('Fact-checker'))!.model).toBe('strict')
@@ -1033,12 +1191,128 @@ describe('read-only roles', () => {
 })
 
 describe('readOnlyRefusal', () => {
-  it('refuses project edits and delegation, and allows notes and everything else', () => {
+  it('allows read-only roles to write notes through every file tool', () => {
+    expect(readOnlyRefusal('write', { file_path: '.hackdev/PROJECT_MAP.md', content: '' })).toBeUndefined()
+    expect(readOnlyRefusal('edit', { file_path: '.hackdev/PROGRESS.md', old_string: 'a', new_string: 'b' })).toBeUndefined()
+    expect(readOnlyRefusal('str_replace_editor', { command: 'view', path: 'src/a.ts' })).toBeUndefined()
+    expect(readOnlyRefusal('str_replace_editor', { command: 'create', path: '.hackdev/NOTES.md', file_text: 'x' })).toBeUndefined()
+    expect(readOnlyRefusal('str_replace_editor', { command: 'insert', path: '.hackdev/NOTES.md', insert_line: 0, new_str: 'x' })).toBeUndefined()
+    expect(readOnlyRefusal('str_replace_editor', { command: 'str_replace', path: '.hackdev/NOTES.md', old_str: 'a', new_str: 'b' })).toBeUndefined()
+    const addNote = '*** Begin Patch\n*** Add File: .hackdev/NOTES.md\n+hello\n*** Update File: .hackdev/PROGRESS.md\n@@\n-old\n+new\n*** End Patch'
+    expect(readOnlyRefusal('apply_patch', { input: addNote })).toBeUndefined()
+    expect(readOnlyRefusal('apply_patch', { input: '*** Begin Patch\n*** Delete File: .hackdev/old.md\n*** End Patch' })).toBeUndefined()
+  })
+
+  it('refuses project edits through write, edit, str_replace_editor and apply_patch', () => {
     expect(readOnlyRefusal('write', { file_path: 'textkit.js', content: '' })).toBe(READ_ONLY_REFUSAL)
     expect(readOnlyRefusal('edit', { file_path: 'src/a.ts' })).toBe(READ_ONLY_REFUSAL)
     expect(readOnlyRefusal('edit', null)).toBe(READ_ONLY_REFUSAL)
-    for (const tool of ['workflow', 'subagent', 'subagent_fork']) expect(readOnlyRefusal(tool, {})).toBe(DELEGATION_REFUSAL)
-    expect(readOnlyRefusal('write', { file_path: '.hackdev/PROJECT_MAP.md', content: '' })).toBeUndefined()
-    for (const tool of ['read', 'glob', 'grep', 'pwsh', 'team_board']) expect(readOnlyRefusal(tool, {})).toBeUndefined()
+    expect(readOnlyRefusal('write', { file_path: '.hackdev/../src/a.ts', content: '' })).toBe(READ_ONLY_REFUSAL)
+    expect(readOnlyRefusal('write', {})).toBe(READ_ONLY_REFUSAL)
+    expect(readOnlyRefusal('str_replace_editor', { command: 'create', path: 'src/a.ts', file_text: 'x' })).toBe(READ_ONLY_REFUSAL)
+    expect(readOnlyRefusal('str_replace_editor', { command: 'str_replace', path: 'src/a.ts', old_str: 'a', new_str: 'b' })).toBe(READ_ONLY_REFUSAL)
+    expect(readOnlyRefusal('str_replace_editor', { command: 'insert', path: 'src/a.ts', insert_line: 0, new_str: 'x' })).toBe(READ_ONLY_REFUSAL)
+    expect(readOnlyRefusal('str_replace_editor', { command: 'delete', path: '.hackdev/NOTES.md' })).toBe(READ_ONLY_REFUSAL)
+    expect(readOnlyRefusal('str_replace_editor', { command: 'create', path: '.hackdev/NOTES.md' })).toBeUndefined()
+    expect(readOnlyRefusal('apply_patch', { input: '*** Begin Patch\n*** Update File: src/a.ts\n@@\n-a\n+b\n*** End Patch' })).toBe(READ_ONLY_REFUSAL)
+    expect(readOnlyRefusal('apply_patch', { input: '*** Begin Patch\n*** Add File: .hackdev/NOTES.md\n+x\n*** Update File: src/a.ts\n@@\n-a\n+b\n*** End Patch' })).toBe(READ_ONLY_REFUSAL)
+    expect(readOnlyRefusal('apply_patch', { input: '*** Begin Patch\n*** Update File: .hackdev/NOTES.md\n*** Move to: src/a.ts\n@@\n-a\n+b\n*** End Patch' })).toBe(READ_ONLY_REFUSAL)
+    expect(readOnlyRefusal('apply_patch', { input: "<<'EOF'\n*** Begin Patch\n*** Add File: src/a.ts\n+x\n*** End Patch\nEOF" })).toBe(READ_ONLY_REFUSAL)
+    expect(readOnlyRefusal('apply_patch', { input: "<<'EOF'\n*** Begin Patch\n*** Add File: .hackdev/NOTES.md\n+x\n*** End Patch\nEOF" })).toBeUndefined()
+    expect(readOnlyRefusal('apply_patch', { input: 'not a patch' })).toBe(READ_ONLY_REFUSAL)
+    expect(readOnlyRefusal('apply_patch', {})).toBe(READ_ONLY_REFUSAL)
+  })
+
+  it('allows pure read and observation tools', () => {
+    const tools = [
+      'read', 'read_image', 'read_audio', 'read_video', 'glob', 'grep', 'code_search', 'lsp',
+      'web_search', 'web_fetch', 'skill', 'load_tools', 'tool_search', 'list_mcp_resources',
+      'list_mcp_resource_templates', 'read_mcp_resource', 'compare_images', 'inspect_image',
+      'memory_recall', 'list_agents', 'wait_agent', 'board_wait', 'list_subagent_models',
+      'team_task_list', 'team_task_get', 'schedule_list', 'schedule_view', 'get_goal', 'job_list', 'job_output',
+    ]
+    for (const tool of tools) expect([tool, readOnlyRefusal(tool, {})]).toEqual([tool, undefined])
+    expect(readOnlyRefusal('team_board', { action: 'read' })).toBeUndefined()
+  })
+
+  it('refuses delegation, messaging and agent-control tools', () => {
+    for (const tool of ['workflow', 'subagent', 'subagent_fork', 'fork_agent', 'send_message', 'session_send_message', 'interrupt_agent', 'select_agent_model', 'team_task_create', 'team_task_update']) {
+      expect([tool, readOnlyRefusal(tool, {})]).toEqual([tool, DELEGATION_REFUSAL])
+    }
+    for (const action of ['post', 'claim', 'release']) {
+      expect(readOnlyRefusal('team_board', { action, text: 'change src/a.ts' })).toBe(DELEGATION_REFUSAL)
+    }
+    expect(readOnlyRefusal('team_board', {})).toBe(DELEGATION_REFUSAL)
+  })
+
+  it('allows only proven read-only shell commands', () => {
+    for (const [tool, command] of [
+      ['pwsh', 'git status --porcelain'],
+      ['pwsh', 'git diff --stat'],
+      ['pwsh', 'git log -1 --oneline'],
+      ['pwsh', 'Get-ChildItem src'],
+      ['pwsh', 'Get-Content package.json'],
+      ['pwsh', 'Get-Content src\\a.ts'],
+      ['pwsh', 'Select-String -Path src/a.ts -Pattern foo'],
+      ['bash', 'git status --porcelain'],
+      ['bash', 'git diff --stat'],
+      ['bash', 'git diff -- src/a.ts'],
+      ['bash', 'ls -la src'],
+      ['bash', 'cat package.json'],
+      ['bash', 'grep -rn foo src'],
+      ['bash', 'find src -name index.ts'],
+    ] as const) {
+      expect([tool, command, readOnlyRefusal(tool, { command })]).toEqual([tool, command, undefined])
+    }
+  })
+
+  it('refuses mutating, chained, redirected and unproven shell commands', () => {
+    for (const [tool, command] of [
+      ['pwsh', 'Remove-Item src/a.ts'],
+      ['pwsh', 'Set-Content src/a.ts x'],
+      ['pwsh', 'git status; Remove-Item src/a.ts'],
+      ['pwsh', 'git status | Out-File out.txt'],
+      ['pwsh', 'Get-Content src/a.ts > out.txt'],
+      ['pwsh', 'Invoke-Expression foo'],
+      ['pwsh', 'Get-Content "$env:USERPROFILE\\.ssh\\id_rsa"'],
+      ['pwsh', 'Get-Content package.json -Wait'],
+      ['pwsh', '[System.IO.File]::Delete src/a.ts'],
+      ['pwsh', 'Get-ChildItem src/*.ts'],
+      ['pwsh', 'git diff --output=src/a.ts'],
+      ['pwsh', 'git branch --delete feature'],
+      ['pwsh', 'npm test'],
+      ['pwsh', 'node -e 1'],
+      ['bash', 'rm -rf src'],
+      ['bash', 'npm test'],
+      ['bash', 'git status > out.txt'],
+      ['bash', 'git diff --output=patch.diff'],
+      ['bash', 'git commit -am x'],
+      ['bash', 'python script.py'],
+      ['bash', 'cat x | tee y'],
+      ['bash', 'find . -delete'],
+      ['bash', 'find . -exec rm {} +'],
+      ['bash', 'sort -o out.txt a.txt'],
+      ['bash', 'git log --exec=rm'],
+      ['bash', 'git cat-file --textc HEAD:README.md'],
+      ['bash', 'git cat-file --textconv HEAD:README.md'],
+      ['bash', 'git diff --out=src/a.ts'],
+      ['bash', 'find . \\-delete'],
+      ['bash', 'find src -name *'],
+      ['bash', 'hostname newname'],
+      ['bash', 'diff --paginate a b'],
+      ['bash', 'tree -o out'],
+      ['bash', 'rg --pre cat foo'],
+      ['bash', 'file -C'],
+    ] as const) {
+      expect([tool, command, readOnlyRefusal(tool, { command })]).toEqual([tool, command, READ_ONLY_REFUSAL])
+    }
+    expect(readOnlyRefusal('pwsh', {})).toBe(READ_ONLY_REFUSAL)
+    expect(readOnlyRefusal('bash', { command: 'git status', run_in_background: true })).toBe(READ_ONLY_REFUSAL)
+  })
+
+  it('refuses run_code, terminals, document writers and unknown tools fail-closed', () => {
+    for (const tool of ['run_code', 'terminal_send', 'terminal_open', 'desktop_type', 'document_render', 'memory_store', 'todo_write', 'plugin_manager', 'mcp_some_unknown_tool']) {
+      expect([tool, readOnlyRefusal(tool, { code: 'return 1', command: 'ls' })]).toEqual([tool, READ_ONLY_REFUSAL])
+    }
   })
 })

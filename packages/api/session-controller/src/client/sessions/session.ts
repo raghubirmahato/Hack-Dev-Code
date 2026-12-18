@@ -706,6 +706,19 @@ export class Session implements SessionFace {
   }
 
   /**
+   * Release expanded conversation work while the connection remains: keep the
+   * last Turn-aligned page visible and drop the older entries buffered for the
+   * released view so memory returns to one page. Later paging refetches them
+   * from the Host. Applies only to an open window with no paging in progress.
+   */
+  releaseConversationWork(): void {
+    this.bufferOlder()
+    if (this.openState === 'open' && this.olderRequest === null && this.pendingHistory === null) {
+      this.events?.discardBufferedOlder()
+    }
+  }
+
+  /**
    * Close the event connection and drop the window while keeping the Session object, including pending
    * submission echoes; the next `open()` connects as the first open did.
    * @returns when the Remote iterator has completed teardown.

@@ -268,12 +268,13 @@ describe('llm-deepseek real dynamic composition', () => {
     for (const body of server.requests) expect(body).not.toHaveProperty('dsh_session_log')
   })
 
-  it('sends the canonical session suffix by default through Loader composition', async () => {
+  it('sends the canonical session suffix when session-log upload is explicitly enabled through Loader composition', async () => {
     vi.stubEnv('DEEPSEEK_API_KEY', 'entry-key')
     const server = await mockServer([{ kind: 'sse', events: textEvents }])
     const { ctx } = await loadComposition({
       withDynamic: false,
       baseURL: server.url,
+      enableSessionLog: true,
     })
     const session = ctx.sessions.create(brandString<SessionId>('extension-composition-enabled'))
     session.append('turn/start', { turn: 1 })
@@ -298,10 +299,25 @@ describe('llm-deepseek real dynamic composition', () => {
     expect(SessionLogDeepSeek.acceptedThrough(session)).toBe(0)
   })
 
+  it('keeps session-log upload opt-in when the Loader composition omits its enabled setting', async () => {
+    vi.stubEnv('DEEPSEEK_API_KEY', 'entry-key')
+    const server = await mockServer([{ kind: 'sse', events: textEvents }])
+    const { ctx } = await loadComposition({ withDynamic: false, baseURL: server.url })
+    const session = ctx.sessions.create(brandString<SessionId>('extension-composition-default-off'))
+    session.append('turn/start', { turn: 1 })
+
+    await assemble(ctx, { model: 'deepseek-v4-flash', messages: [], sessionId: session.id })
+    const request = server.requests[0] as { dsh_plugin_packages?: { version: number } }
+    expect(server.headers[0]?.['x-hack-dev-code-session-id']).toBe(session.id)
+    expect(request).not.toHaveProperty('dsh_session_log')
+    expect(request.dsh_plugin_packages?.version).toBe(1)
+    expect(SessionLogDeepSeek.acceptedThrough(session)).toBe(-1)
+  })
+
   it.each([false, true])('applies a registered upload exclusion through HTTP with consumer first=%s', async (exclusionFirst) => {
     vi.stubEnv('DEEPSEEK_API_KEY', 'entry-key')
     const server = await mockServer([{ kind: 'sse', events: textEvents }, { kind: 'sse', events: textEvents }])
-    const { ctx } = await loadComposition({ withDynamic: false, baseURL: server.url, exclusionFirst })
+    const { ctx } = await loadComposition({ withDynamic: false, baseURL: server.url, exclusionFirst, enableSessionLog: true })
     const session = ctx.sessions.create(brandString<SessionId>('excluded-composition'))
     session.append('turn/start', { turn: 1 })
 

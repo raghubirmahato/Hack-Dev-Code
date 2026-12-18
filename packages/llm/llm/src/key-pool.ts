@@ -283,11 +283,13 @@ export class RouteFailoverPool {
    * first healthy registered route in `[primary, ...failover]` not in
    * `exclude`; if every available route is currently resting and none have been
    * attempted yet, returns the one whose rest ends soonest so the caller still
-   * attempts one provider or surfaces its reset time.
+   * attempts one provider or surfaces its reset time. An unregistered primary
+   * has no route: failover never substitutes another provider for the route the
+   * caller requested, so the caller reports `NO_ADAPTER` instead.
    * @param primary - caller's requested provider/model route.
    * @param isRegistered - predicate reporting whether a provider adapter is mounted.
    * @param exclude - route keys already tried in this request.
-   * @returns the chosen route, or `undefined` if every candidate was already excluded.
+   * @returns the chosen route, or `undefined` if the primary is unregistered or every candidate was excluded.
    */
   nextRoute(
     primary: FailoverRoute,
@@ -313,7 +315,8 @@ export class RouteFailoverPool {
 
   /**
    * Return the next unattempted, registered, non-resting route in
-   * `[primary, ...failover]`, or `undefined` when none remain healthy.
+   * `[primary, ...failover]`, or `undefined` when none remain healthy or the
+   * primary provider is unregistered.
    * @param primary - caller's requested provider/model route.
    * @param isRegistered - predicate reporting whether a provider adapter is mounted.
    * @param exclude - route keys already tried in this request.
@@ -391,19 +394,19 @@ export class RouteFailoverPool {
     isRegistered: (provider: string) => boolean,
     exclude: ReadonlySet<string>,
   ): FailoverRoute[] {
+    // An unregistered primary is a configuration failure, not a failover trigger:
+    // substituting a chain route would silently change providers.
+    if (!isRegistered(primary.provider)) return []
     const ordered: FailoverRoute[] = []
     const seen = new Set<string>()
-    const pushIf = (route: FailoverRoute, allowUnregistered: boolean): void => {
+    const pushIf = (route: FailoverRoute): void => {
       const key = failoverRouteKey(route)
-      if (seen.has(key) || exclude.has(key)) return
-      if (!allowUnregistered && !isRegistered(route.provider)) return
+      if (seen.has(key) || exclude.has(key) || !isRegistered(route.provider)) return
       seen.add(key)
       ordered.push(route)
     }
-    pushIf(primary, isRegistered(primary.provider))
-    for (const route of this.chain) pushIf(route, false)
-    // If no registered route exists at all, keep primary first so NO_ADAPTER surfaces cleanly.
-    if (ordered.length === 0 && !exclude.has(failoverRouteKey(primary))) ordered.push(primary)
+    pushIf(primary)
+    for (const route of this.chain) pushIf(route)
     return ordered
   }
 }

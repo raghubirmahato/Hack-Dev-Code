@@ -57,7 +57,7 @@ it('captures while the page is active, keeps the meter through field blur, and r
     expect(screen.getByRole('img', { name: en.inputLevel })).toBeTruthy()
     fireEvent.change(selector(), { target: { value: 'usb' } })
     await waitFor(() => { expect(b.getUserMedia).toHaveBeenLastCalledWith({ audio: {
-      echoCancellation: true, noiseSuppression: true, deviceId: { exact: 'usb' },
+      echoCancellation: false, noiseSuppression: false, autoGainControl: false, deviceId: { exact: 'usb' },
     }, video: false }) })
     expect(b.trackStop).toHaveBeenCalledOnce()
     await screen.findByRole('img', { name: en.inputLevel })

@@ -112,6 +112,7 @@ export function apply(ctx: Context, config: Config, internals: OpenAiSpeechInter
       id: config.providerId as SpeechProviderId,
       name: 'OpenAI-compatible cloud (audio leaves this machine)',
       location: 'cloud',
+      authKind: 'api-key',
       languages: WHISPER_LANGUAGES,
     },
     preparation: readiness,

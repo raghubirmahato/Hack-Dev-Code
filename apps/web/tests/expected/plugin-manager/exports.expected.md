@@ -9,7 +9,6 @@
 - paragraph: Registry description for the fixture bundle.
 - region "Details":
   - heading "Fixture bundle" [level=1]
-  - paragraph: English | English
   - paragraph:
     - text: Registry fixture for the Web plugin-manager tests. It declares no
     - code: meta.detail
@@ -20,20 +19,20 @@
   - listitem:
     - text: "@fixture/bundle Registry description for the fixture bundle."
     - code: fixture-row
-    - text: Off
+    - text: "Off"
   - listitem:
     - text: File Search Search files in the workspace.
     - code: fixture-search
     - code: "@fixture/bundle/search"
-    - text: Off
+    - text: "Off"
   - listitem:
     - text: Code review Review changes in the workspace.
     - code: fixture-review
     - code: "@fixture/bundle/review"
-    - text: Off
+    - text: "Off"
 - heading "Source" [level=4]
 - term: Code source
 - definition:
-  - code: file:{{fixtures}}/fixture-bundle
+  - code: file:{{fixtures}}\fixture-bundle
 - term: Current version
 - definition: 0.0.1

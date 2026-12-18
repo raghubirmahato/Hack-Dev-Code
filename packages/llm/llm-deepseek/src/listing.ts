@@ -1,5 +1,5 @@
 /** DeepSeek `GET /models` listing: one authenticated request and per-entry decoding. */
-import { APP_IDENTITY, attributionHeaders, LlmError } from '@hackdevcode/dsh-llm'
+import { APP_IDENTITY, attributionHeaders, LlmError, redactErrorCause, redactSecrets, secretHeaderValues } from '@hackdevcode/dsh-llm'
 import type { LlmModelBadge, LlmModelBadgeTone, ModelModality } from '@hackdevcode/dsh-llm'
 import { timeoutOf } from '@hackdevcode/dsh-timeout'
 
@@ -241,6 +241,8 @@ export function parseModelListing(body: unknown): ModelListing {
 export async function requestModelListing(
   url: string, headers: Readonly<Record<string, string>>, signal: AbortSignal,
 ): Promise<ModelListing> {
+  const secrets = secretHeaderValues(headers)
+  const displayUrl = redactSecrets(url, secrets)
   let response: Response
   let text: string
   try {
@@ -252,18 +254,18 @@ export async function requestModelListing(
   } catch (error) {
     const expired = timeoutOf(signal, LISTING_TIMEOUT)
     if (expired !== undefined) {
-      throw new LlmError(`DeepSeek model listing request to ${url} timed out after ${expired.timeoutMs} ms`, 'TIMEOUT', { cause: error })
+      throw new LlmError(`DeepSeek model listing request to ${displayUrl} timed out after ${expired.timeoutMs} ms`, 'TIMEOUT', { cause: redactErrorCause(error, secrets) })
     }
     throw signal.aborted
-      ? new LlmError(`DeepSeek model listing request to ${url} was aborted`, 'ABORTED', { cause: error })
-      : new LlmError(`could not reach ${url}`, 'TRANSPORT', { cause: error })
+      ? new LlmError(`DeepSeek model listing request to ${displayUrl} was aborted`, 'ABORTED', { cause: redactErrorCause(error, secrets) })
+      : new LlmError(`could not reach ${displayUrl}`, 'TRANSPORT', { cause: redactErrorCause(error, secrets) })
   }
-  if (!response.ok) throw new LlmError(`${url} answered HTTP ${response.status}`, `HTTP_${response.status}`, { status: response.status })
+  if (!response.ok) throw new LlmError(`${displayUrl} answered HTTP ${response.status}`, `HTTP_${response.status}`, { status: response.status })
   let body: unknown
   try {
     body = JSON.parse(text)
   } catch (error) {
-    throw new LlmError(`${url} did not answer with JSON`, 'INVALID_RESPONSE', { cause: error })
+    throw new LlmError(`${displayUrl} did not answer with JSON`, 'INVALID_RESPONSE', { cause: redactErrorCause(error, secrets) })
   }
   return parseModelListing(body)
 }

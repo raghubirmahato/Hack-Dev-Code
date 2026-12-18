@@ -46,7 +46,7 @@ export function apply(ctx: Context, config: Config): void {
   ctx.on('credentials/reference-updated', refresh)
   ctx.on('internal/service', (service: string) => { if (service === 'deepseekAccount') refresh() })
   ctx.effect(() => ctx.speechToText.register({
-    info: { id: options.providerId, name: 'DeepSeek', location: 'cloud', languages: ['auto'] },
+    info: { id: options.providerId, name: 'DeepSeek', location: 'cloud', authKind: 'deepseek-account', languages: ['auto'] },
     preparation: readiness,
     transcribe: async (input, signal) => await transcribe(ctx, options, input, signal),
   }), 'speech-to-text-deepseek: provider')

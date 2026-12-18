@@ -17,7 +17,7 @@ import { deadline } from '@hackdevcode/dsh-timeout'
 import { z } from 'zod'
 import type { Config } from './config.ts'
 import { SpeechDownloadError } from './download-error.ts'
-import { SpeechInputError } from './input.ts'
+import { boundWhisperPrompt, SpeechInputError } from './input.ts'
 import { INITIAL_PROMPT_HEADER } from './process-server.ts'
 import { inspectRuntime, prepareRuntime, type RuntimeLock, type RuntimePaths } from './runtime.ts'
 
@@ -401,7 +401,7 @@ export class WhisperWorker {
         authorization: `Bearer ${worker.token}`,
         'content-type': 'audio/wav',
       }
-      const trimmedPrompt = input.initialPrompt?.trim()
+      const trimmedPrompt = boundWhisperPrompt(input.initialPrompt)
       if (trimmedPrompt) {
         headers[INITIAL_PROMPT_HEADER] = Buffer.from(trimmedPrompt, 'utf8').toString('base64')
       }

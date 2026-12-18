@@ -42,7 +42,8 @@ export function ToolsSection({ t, close, listTools, openTool }: ToolsSectionProp
       <ul className={css.list}>
         {tools.slice(0, PRIMARY_TOOLS).map(tool => (
           <li key={tool.id}>
-            <button type="button" className={css.row} onClick={() => { open(tool.id) }}>
+            <button type="button" className={css.row} aria-label={`${tool.label} ${t('tools.open')}`}
+              onClick={() => { open(tool.id) }}>
               <span className={css.rowLabel}>{tool.label}</span>
               <span className={css.rowAction}>{t('tools.open')}</span>
             </button>
@@ -56,7 +57,8 @@ export function ToolsSection({ t, close, listTools, openTool }: ToolsSectionProp
           <ul className={css.list}>
             {tools.slice(PRIMARY_TOOLS).map(tool => (
               <li key={tool.id}>
-                <button type="button" className={css.row} onClick={() => { open(tool.id) }}>
+                <button type="button" className={css.row} aria-label={`${tool.label} ${t('tools.open')}`}
+                  onClick={() => { open(tool.id) }}>
                   <span className={css.rowLabel}>{tool.label}</span>
                   <span className={css.rowAction}>{t('tools.open')}</span>
                 </button>

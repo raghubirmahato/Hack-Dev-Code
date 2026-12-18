@@ -1,9 +1,9 @@
-- region "自定义Remote connection":
-  - heading "自定义Remote connection" [level=2]
+- region "Custom remote connection":
+  - heading "Custom remote connection" [level=2]
   - code: {{access-address}}
-  - status: "邀请Status: pending"
-  - status "邀请编号": {{invitation-id}}
-  - button "Generation新邀请"
-  - button "取消邀请"
+  - status: "Invitation state: pending"
+  - status "Invitation ID": {{invitation-id}}
+  - button "Create invitation"
+  - button "Cancel invitation"
   - button "Reload"
-  - button "关闭Settings"
+  - button "Close settings"

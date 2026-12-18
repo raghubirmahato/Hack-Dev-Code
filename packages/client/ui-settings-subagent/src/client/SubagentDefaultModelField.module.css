@@ -4,6 +4,13 @@
   max-width: 60%;
 }
 
+@media (max-width: 767px) {
+  .anchor {
+    align-self: flex-start;
+    max-width: 100%;
+  }
+}
+
 .select {
   display: inline-flex;
   align-items: center;

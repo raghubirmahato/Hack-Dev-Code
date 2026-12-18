@@ -603,31 +603,34 @@ function Loaded({ injected, renderSlot }: { injected: ModelsSectionFace; renderS
               <div className={styles['addModes']}>
                 {bothOffered
                   ? (
-                    <SegmentedControl
-                      id={addId}
-                      label={t('addMode')}
-                      value={mode}
-                      disabled={switchLocked}
-                      options={[
-                        ...catalogOffered ? [{
-                          value: 'catalog' as const,
-                          label: t('addCatalog'),
-                          disabled: !catalogEnabled,
-                          ...catalogEnabled ? {} : { title: t('addCatalogExhausted') },
-                        }] : [],
-                        {
-                          value: 'custom',
-                          label: t('addCustom'),
-                          disabled: !customEnabled,
-                          ...customEnabled ? {} : { title: t('addCustomUnavailable') },
-                        },
-                        ...ollamaOffered ? [{ value: 'ollama' as const, label: t('addOllama') }] : [],
-                      ]}
-                      onChange={(next) => {
-                        setAddMode(next)
-                        setVisited(previous => new Set([...previous, next]))
-                      }}
-                    />
+                    <div className={styles['addModeScroll']}>
+                      <SegmentedControl
+                        id={addId}
+                        className={styles['addModeControl']}
+                        label={t('addMode')}
+                        value={mode}
+                        disabled={switchLocked}
+                        options={[
+                          ...catalogOffered ? [{
+                            value: 'catalog' as const,
+                            label: t('addCatalog'),
+                            disabled: !catalogEnabled,
+                            ...catalogEnabled ? {} : { title: t('addCatalogExhausted') },
+                          }] : [],
+                          {
+                            value: 'custom',
+                            label: t('addCustom'),
+                            disabled: !customEnabled,
+                            ...customEnabled ? {} : { title: t('addCustomUnavailable') },
+                          },
+                          ...ollamaOffered ? [{ value: 'ollama' as const, label: t('addOllama') }] : [],
+                        ]}
+                        onChange={(next) => {
+                          setAddMode(next)
+                          setVisited(previous => new Set([...previous, next]))
+                        }}
+                      />
+                    </div>
                   )
                   : (
                     // One mode alone has no switch to name it, so the card

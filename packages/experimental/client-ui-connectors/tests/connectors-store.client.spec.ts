@@ -2,7 +2,7 @@ import { Context } from '@hackdevcode/cordis'
 import type { BundleInfo, ChangeResult } from '@hackdevcode/dsh-api-remotes/client'
 import { TestRemote } from '@hackdevcode/dsh-client-test-runtime'
 import { expect, it, onTestFinished, vi } from 'vitest'
-import { ConnectorsController } from '../src/client/connectors-store.ts'
+import { ConnectorsController, type ConnectorSwitchRefusal } from '../src/client/connectors-store.ts'
 
 type Refused = { ok: false; error: { code: string; message: string } }
 type ListAnswer = { ok: true; value: BundleInfo[] } | Refused
@@ -106,24 +106,47 @@ it('switches a connector through the Host and keeps it busy until its state is r
   expect(face.hooks.connectors.getSnapshot()).toMatchObject({ status: 'ready', busy: [NOTION], connectors: { [NOTION]: 'installed' } })
   readBack.resolve({ ok: true, value: [bundle(NOTION, true, true)] })
   await vi.waitFor(() => { expect(face.hooks.connectors.getSnapshot().busy).toEqual([]) })
-  expect(face.hooks.connectors.getSnapshot()).toMatchObject({ failed: null, connectors: { [NOTION]: 'enabled' } })
+  expect(face.hooks.connectors.getSnapshot()).toMatchObject({ refusal: null, connectors: { [NOTION]: 'enabled' } })
 })
 
-it('names the connector whose switch the Host refused or could not apply, until another switch starts', async () => {
-  const bundles = [bundle(NOTION, true, true), bundle(TENCENT_DOCS, true, false)]
-  const installed = (): Promise<ListAnswer> => Promise.resolve({ ok: true, value: bundles })
-  const later = Promise.withResolvers<SwitchAnswer>()
-  const { face, setBundleEnabled } = bench(installed(), installed(), installed())
-  setBundleEnabled.mockReturnValueOnce(Promise.resolve(FAILED)).mockReturnValueOnce(later.promise)
+it('records every non-applied switch outcome with its kind, until another switch starts or one is applied', async () => {
+  const installed: ListAnswer = { ok: true, value: [bundle(NOTION, true, true), bundle(TENCENT_DOCS, true, false)] }
+  const { face, setBundleEnabled } = bench(
+    Promise.resolve(installed),
+    Promise.resolve(installed),
+    Promise.resolve(installed),
+    Promise.resolve(installed),
+    Promise.resolve(installed),
+    Promise.resolve(installed),
+    Promise.resolve(installed),
+    Promise.resolve(installed),
+  )
   face.ensure()
   await vi.waitFor(() => { expect(face.hooks.connectors.getSnapshot().status).toBe('ready') })
-  face.setEnabled(NOTION, false)
-  await vi.waitFor(() => { expect(face.hooks.connectors.getSnapshot()).toMatchObject({ busy: [], failed: NOTION }) })
+  const outcomes: Array<[SwitchAnswer, ConnectorSwitchRefusal]> = [
+    [FAILED, { kind: 'failed', packageName: NOTION }],
+    [switched(NOTION, 'failed'), { kind: 'failed', packageName: NOTION }],
+    [switched(NOTION, 'overridden'), { kind: 'overridden', packageName: NOTION }],
+    [switched(NOTION, 'cancelled'), { kind: 'cancelled', packageName: NOTION }],
+    [switched(NOTION, 'restart-required'), { kind: 'restart-required', packageName: NOTION }],
+    [{ ok: true, value: { changed: false, application: 'restart-required', restartReason: 'no-hmr', stage: 'enable', target: NOTION } },
+      { kind: 'restart-required', packageName: NOTION, restartReason: 'no-hmr' }],
+  ]
+  for (const [answer, expected] of outcomes) {
+    setBundleEnabled.mockReturnValueOnce(Promise.resolve(answer))
+    face.setEnabled(NOTION, false)
+    await vi.waitFor(() => { expect(face.hooks.connectors.getSnapshot().busy).toEqual([]) })
+    expect(face.hooks.connectors.getSnapshot().refusal).toEqual(expected)
+  }
   expect(face.hooks.connectors.getSnapshot().connectors[NOTION]).toBe('enabled')
+
+  const later = Promise.withResolvers<SwitchAnswer>()
+  setBundleEnabled.mockReturnValueOnce(later.promise)
   face.setEnabled(TENCENT_DOCS, true)
-  expect(face.hooks.connectors.getSnapshot()).toMatchObject({ busy: [TENCENT_DOCS], failed: null })
-  later.resolve(switched(TENCENT_DOCS, 'failed'))
-  await vi.waitFor(() => { expect(face.hooks.connectors.getSnapshot()).toMatchObject({ busy: [], failed: TENCENT_DOCS }) })
+  expect(face.hooks.connectors.getSnapshot()).toMatchObject({ busy: [TENCENT_DOCS], refusal: null })
+  later.resolve(switched(TENCENT_DOCS, 'applied'))
+  await vi.waitFor(() => { expect(face.hooks.connectors.getSnapshot().busy).toEqual([]) })
+  expect(face.hooks.connectors.getSnapshot().refusal).toBeNull()
 })
 
 it('publishes nothing once disposed during a switch\'s write or its read back', async () => {
@@ -134,7 +157,7 @@ it('publishes nothing once disposed during a switch\'s write or its read back', 
   writing.controller.dispose()
   write.resolve(FAILED)
   await settled()
-  expect(writing.face.hooks.connectors.getSnapshot()).toMatchObject({ busy: [NOTION], failed: null })
+  expect(writing.face.hooks.connectors.getSnapshot()).toMatchObject({ busy: [NOTION], refusal: null })
   expect(writing.listBundles).not.toHaveBeenCalled()
 
   const readBack = Promise.withResolvers<ListAnswer>()
@@ -145,5 +168,7 @@ it('publishes nothing once disposed during a switch\'s write or its read back', 
   reading.controller.dispose()
   readBack.resolve({ ok: true, value: [bundle(NOTION, true, true)] })
   await settled()
-  expect(reading.face.hooks.connectors.getSnapshot()).toMatchObject({ status: 'loading', busy: [NOTION], failed: null, connectors: {} })
+  expect(reading.face.hooks.connectors.getSnapshot()).toMatchObject({
+    status: 'loading', busy: [NOTION], refusal: { kind: 'restart-required', packageName: NOTION }, connectors: {},
+  })
 })

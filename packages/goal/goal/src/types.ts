@@ -84,8 +84,9 @@ export interface GoalSnapshot extends GoalRef {
 }
 
 /**
- * Limits on one goal, counted from when the goal is first driven in a process: tokens and USD across the Session and its
- * subagents, and wall-clock minutes since the goal was created.
+ * Limits on one goal: tokens and USD attributed to the goal across the Session and its subagents in the durable usage
+ * ledger (surviving Host restarts and including earlier spend for the goal), and wall-clock minutes since the goal was
+ * created.
  */
 export interface GoalBudget {
   /** Most tokens (input, cache and output) the goal may spend. */

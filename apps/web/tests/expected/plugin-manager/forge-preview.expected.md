@@ -1,52 +1,42 @@
-- button "Back to plugins": 插件
+- button "Back to plugins": Plugins
 - status
 - switch "Enable Change requests & worktrees"
 - heading "Change requests & worktrees" [level=3]
 - text: v{{version}} Experimental
 - paragraph:
   - code: "@hackdevcode/dsh-experimental-forge-bundle"
-- paragraph: Keep linked change requests beside your conversation, both GitHub pull requests and GitLab merge requests: follow checks and reviews, inspect diffs, and send feedback to the agent. Review local changes and use a separate worktree to isolate each task. GitHub features require the gh CLI installed and signed in on the host. GitLab merge requests require the glab CLI signed in on the host.
+- paragraph: "Keep linked change requests beside your conversation, both GitHub pull requests and GitLab merge requests: follow checks and reviews, inspect diffs, and send feedback to the agent. Review local changes and use a separate worktree to isolate each task. GitHub features require the gh CLI installed and signed in on the host. GitLab merge requests require the glab CLI signed in on the host."
 - region "Details":
   - paragraph:
-    - img "Sessions关联 GitHub PR，跟踪Checks、Review与Code差异，并用Worktree隔离任务改动"
+    - img "A conversation linked to a GitHub pull request, with checks, reviews, code diffs, and an isolated worktree"
 - heading "Components" [level=4]
-- text: 共 7 个 · 7 已停用
+- text: 5 total · 5 off
 - list:
-  - listitem:
-    - text: Worktree service Create named Git worktrees and change the current session's working directory.
-    - code: worktree
-    - code: "@hackdevcode/dsh-experimental-worktree"
-    - text: 已关闭
-  - listitem:
-    - text: Git worktrees Ask for work on a new branch, and the agent creates a separate Git worktree and continues there, leaving your current checkout as it is.
-    - code: tool-worktree
-    - code: "@hackdevcode/dsh-experimental-tool-worktree"
-    - text: 已关闭
   - listitem:
     - text: Change requests Register code host providers and poll change request status through one provider-neutral service.
     - code: forge
     - code: "@hackdevcode/dsh-experimental-forge"
-    - text: 已关闭
+    - text: "Off"
   - listitem:
     - text: GitHub change requests Read GitHub change requests for the forge registry through the GitHub CLI on the host.
     - code: forge-github
     - code: "@hackdevcode/dsh-experimental-forge-github"
-    - text: 已关闭
+    - text: "Off"
   - listitem:
     - text: GitLab change requests Read and write GitLab merge requests for the forge registry through the GitLab CLI on the host.
     - code: forge-gitlab
     - code: "@hackdevcode/dsh-forge-gitlab"
-    - text: 已关闭
+    - text: "Off"
   - listitem:
     - text: Session change requests Bind change requests to the Session that created, pushed, or tracked them, and watch their status.
     - code: forge-session
     - code: "@hackdevcode/dsh-experimental-forge-session"
-    - text: 已关闭
+    - text: "Off"
   - listitem:
     - text: Change request panel Shows a Session's change requests in the Session panel and lets a new Session start in a worktree.
     - code: forge-panel
     - code: "@hackdevcode/dsh-experimental-client-ui-forge"
-    - text: 已关闭
+    - text: "Off"
 - heading "Source" [level=4]
 - term: Code source
 - definition: Built in

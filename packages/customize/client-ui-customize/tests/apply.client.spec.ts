@@ -12,6 +12,12 @@ import { apply as hostApply } from '../src/index.ts'
 
 const emit = (ctx: Context, name: string) => { ctx.events.emit(name) }
 const SNAPSHOT = { servers: [], connectors: [], skills: [], sites: [], apps: [] }
+const CHROME_LISTING = {
+  browser: 'chrome',
+  userDataDir: '/home/me/.config/google-chrome',
+  profiles: [{ directory: 'Default', name: 'Work', email: 'work@example.com', initials: 'W', color: 'blue', running: false }],
+  note: '',
+}
 const ok = <T>(value: T) => ({ ok: true as const, value })
 
 async function bench() {
@@ -41,6 +47,8 @@ async function bench() {
     disconnect: vi.fn(async () => ok(undefined)),
     addSite: vi.fn(async () => ok({ id: 'forum' })),
     openSite: vi.fn(async () => ok(undefined)),
+    chromeProfiles: vi.fn(async () => ok(CHROME_LISTING)),
+    setSiteProfile: vi.fn(async () => ok(undefined)),
     removeSite: vi.fn(async () => ok(undefined)),
     installedApps: vi.fn(async () => ok([{
       key: 'calc', name: 'Calculator', kind: 'store', version: '', publisher: '', executable: '', description: '', connected: '',
@@ -113,9 +121,13 @@ describe('client-ui-customize browser plugin', () => {
     expect(b.remote.disconnect).toHaveBeenCalledWith('docs')
     expect(await b.face.addSite({ url: 'forum.example.com' })).toBe('forum')
     await b.face.openSite('forum')
+    expect(await b.face.chromeProfiles(true)).toEqual(CHROME_LISTING)
+    await b.face.setSiteProfile('forum', { kind: 'dedicated' })
     await b.face.removeSite('forum')
     expect(b.remote.addSite).toHaveBeenCalledWith({ url: 'forum.example.com' })
     expect(b.remote.openSite).toHaveBeenCalledWith('forum')
+    expect(b.remote.chromeProfiles).toHaveBeenCalledWith(true)
+    expect(b.remote.setSiteProfile).toHaveBeenCalledWith('forum', { kind: 'dedicated' })
     expect(b.remote.removeSite).toHaveBeenCalledWith('forum')
     expect(b.remote.installSkill).toHaveBeenCalledWith('review')
     expect(b.remote.removeSkill).toHaveBeenCalledWith('review')

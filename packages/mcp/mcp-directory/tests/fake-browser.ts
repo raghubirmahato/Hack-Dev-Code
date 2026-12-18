@@ -22,10 +22,11 @@ export interface FakeBrowser {
 /**
  * Make a fake browser. Each launch answers on a fresh port, like a real browser started with port 0.
  * @param behaviour - `answer` starts DevTools; `exit` ends at once without them (another instance took the window);
+ * `relaunch` exits cleanly first and then starts DevTools, as Chrome does on Windows when it restarts de-elevated;
  * `hang` neither answers nor exits.
  * @returns the fake.
  */
-export function fakeBrowser(behaviour: 'answer' | 'exit' | 'hang' = 'answer'): FakeBrowser {
+export function fakeBrowser(behaviour: 'answer' | 'exit' | 'hang' | 'relaunch' = 'answer'): FakeBrowser {
   let server: Server | undefined
   const launches: FakeBrowser['launches'] = []
   const quit = async (): Promise<void> => {
@@ -41,18 +42,25 @@ export function fakeBrowser(behaviour: 'answer' | 'exit' | 'hang' = 'answer'): F
     const profile = args.find(arg => arg.startsWith('--user-data-dir='))?.slice('--user-data-dir='.length) ?? ''
     if (behaviour === 'exit') return { exited: writeFile(logFile, 'Opening in existing browser session.\n').then(() => ({ code: 0 })) }
     if (behaviour === 'hang') return { exited: new Promise(() => {}) }
-    const next = createServer((req, res) => {
-      const port = (next.address() as { port: number }).port
-      res.writeHead(req.url === '/json/version' ? 200 : 404, { 'content-type': 'application/json' })
-      res.end(JSON.stringify({ Browser: 'Chrome/142.0.0.0', webSocketDebuggerUrl: `ws://127.0.0.1:${String(port)}/devtools/browser/fake` }))
-    })
-    void quit().then(() => {
-      server = next
-      next.listen(0, '127.0.0.1', () => {
+    const start = (): void => {
+      const next = createServer((req, res) => {
         const port = (next.address() as { port: number }).port
-        void writeFile(join(profile, 'DevToolsActivePort'), `${String(port)}\n/devtools/browser/fake\n`)
+        res.writeHead(req.url === '/json/version' ? 200 : 404, { 'content-type': 'application/json' })
+        res.end(JSON.stringify({ Browser: 'Chrome/142.0.0.0', webSocketDebuggerUrl: `ws://127.0.0.1:${String(port)}/devtools/browser/fake` }))
       })
-    })
+      void quit().then(() => {
+        server = next
+        next.listen(0, '127.0.0.1', () => {
+          const port = (next.address() as { port: number }).port
+          void writeFile(join(profile, 'DevToolsActivePort'), `${String(port)}\n/devtools/browser/fake\n`)
+        })
+      })
+    }
+    if (behaviour === 'relaunch') {
+      setTimeout(start, 250)
+      return { exited: Promise.resolve({ code: 0 }) }
+    }
+    start()
     return { exited: new Promise(() => {}) }
   }
   return { launcher, launches, quit, up: () => server?.listening === true }

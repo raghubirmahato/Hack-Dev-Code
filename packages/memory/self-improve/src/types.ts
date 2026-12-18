@@ -37,14 +37,32 @@ export interface FileEdit {
   readonly delete?: boolean
 }
 
-/** Transactional snapshot/apply/restore hooks for in-process data stores (e.g. SQLite or JSON playbooks). */
+/**
+ * Transactional staged hooks for evaluating an in-process data store (e.g. SQLite or JSON
+ * playbooks) without exposing candidate changes as committed live state.
+ */
 export interface DataMutation<T = unknown> {
-  /** Capture a restorable snapshot of the current data state before candidate mutation. */
-  readonly snapshot: () => Promise<T>
-  /** Apply the candidate mutation to the data store. */
-  readonly apply: () => Promise<void>
-  /** Restore a previously captured snapshot on eval regression or apply failure. */
-  readonly restore: (snapshot: T) => Promise<void>
+  /**
+   * Create an isolated staged copy of live data without modifying live state.
+   * Failures surface as `SELF_IMPROVE_STAGE_FAILED`.
+   */
+  readonly stage: () => Promise<T>
+  /**
+   * Apply the candidate mutation to the staged copy only. Live state must remain untouched.
+   * Failures surface as `SELF_IMPROVE_APPLY_FAILED`.
+   */
+  readonly apply: (staged: T) => Promise<void>
+  /**
+   * Atomically publish the staged copy to live state after evaluation and verification pass.
+   * Must leave live data either fully old or fully committed-new on a throw or crash.
+   * Failures surface as `SELF_IMPROVE_COMMIT_FAILED`.
+   */
+  readonly commit: (staged: T) => Promise<void>
+  /**
+   * Optional cleanup for staged resources (temporary files, connections). Failures are
+   * contained because staged resources never alter live state.
+   */
+  readonly discard?: (staged: T) => Promise<void>
 }
 
 /** Metadata passed to an `EvalRunner` describing the candidate proposal under evaluation. */
@@ -57,6 +75,12 @@ export interface EvalContext {
   readonly category: ChangeCategory
   /** Normalized repository-relative paths touched by file edits. */
   readonly paths: readonly string[]
+  /**
+   * Isolated staged candidate state when the proposal includes a `dataMutation`. This is
+   * never committed live state; evaluation must observe candidates through it or the
+   * worktree directory.
+   */
+  readonly stagedData?: unknown
 }
 
 /** Outcome returned by an evaluation runner for a candidate proposal. */
@@ -67,7 +91,7 @@ export interface EvalOutcome {
   readonly baselineScore: number
   /** Candidate benchmark score after applying the proposed change. */
   readonly candidateScore: number
-  /** Regression identifiers or summaries; any non-empty list triggers automatic rollback. */
+  /** Regression identifiers or summaries; any non-empty list rejects the candidate and discards staged data. */
   readonly regressions: readonly string[]
   /** Optional human-readable details from the evaluation suite. */
   readonly details?: string
@@ -86,7 +110,10 @@ export interface SelfImproveProposal<T = unknown> {
   readonly category?: ChangeCategory
   /** File edits to apply inside the isolated worktree. */
   readonly edits: readonly FileEdit[]
-  /** Optional transactional mutation for an in-process data store (allowed only for `data` proposals). */
+  /**
+   * Optional staged mutation for an in-process data store (allowed only for `data` proposals
+   * with no file edits); evaluated in isolation and committed live only after evals pass.
+   */
   readonly dataMutation?: DataMutation<T>
 }
 
@@ -106,17 +133,17 @@ export interface SelfImproveReviewBranchResult {
   readonly paths: readonly string[]
 }
 
-/** Result returned when a `data` proposal fails evaluation or regresses and is automatically rolled back. */
+/** Result returned when a `data` proposal fails evaluation or regresses and its candidate is discarded. */
 export interface SelfImproveRolledBackResult {
   /** Outcome discriminator indicating the candidate was discarded and prior state preserved. */
   readonly status: 'rolled-back'
   /** Effective category enforced for the proposal. */
   readonly category: 'data'
-  /** Evaluation outcome that triggered rollback. */
+  /** Evaluation outcome that triggered rejection. */
   readonly evalOutcome: EvalOutcome
   /** Always false: rolled-back changes are not active. */
   readonly applied: false
-  /** Actionable explanation of why rollback occurred. */
+  /** Actionable explanation of why the candidate was discarded. */
   readonly reason: string
   /** Normalized repository-relative paths from the rejected proposal. */
   readonly paths: readonly string[]
@@ -148,18 +175,24 @@ export interface EvaluateDataMutationOptions<T> {
   readonly id: string
   /** Human-readable description of the data update. */
   readonly title: string
-  /** Snapshot, apply, and restore callbacks for the target data store. */
+  /** Staged stage/apply/commit/discard hooks for the target data store. */
   readonly mutation: DataMutation<T>
-  /** Evaluation callback executed against the mutated candidate state. */
-  readonly evaluate: (context: EvalContext) => Promise<EvalOutcome>
-  /** Optional post-apply verification callback; throwing restores the snapshot. */
-  readonly verify?: () => Promise<void>
+  /**
+   * Evaluation callback receiving the isolated staged candidate state, never committed
+   * live state. Throwing or regressing discards the staged candidate without modifying live data.
+   */
+  readonly evaluate: (staged: T, context: EvalContext) => Promise<EvalOutcome>
+  /**
+   * Optional pre-commit verification of the staged candidate; throwing discards the staged
+   * candidate without modifying live data.
+   */
+  readonly verify?: (staged: T) => Promise<void>
 }
 
 /** Discriminated union of outcomes returned by `evaluateDataMutation`. */
 export type DataMutationEvalResult =
   | {
-    /** Outcome discriminator indicating the mutation passed evals and stayed applied. */
+    /** Outcome discriminator indicating the staged mutation passed evals and was committed live. */
     readonly status: 'applied'
     /** Always true when applied. */
     readonly applied: true
@@ -167,13 +200,13 @@ export type DataMutationEvalResult =
     readonly evalOutcome: EvalOutcome
   }
   | {
-    /** Outcome discriminator indicating the mutation regressed and was restored to its snapshot. */
+    /** Outcome discriminator indicating the staged mutation regressed and was discarded; live state is unchanged. */
     readonly status: 'rolled-back'
     /** Always false when rolled back. */
     readonly applied: false
     /** Failing or regressing evaluation outcome. */
     readonly evalOutcome: EvalOutcome
-    /** Actionable explanation of why rollback occurred. */
+    /** Actionable explanation of why the staged candidate was discarded. */
     readonly reason: string
   }
 
@@ -189,7 +222,7 @@ export interface SelfImproveRunnerOptions {
   readonly gitAuthorName?: string
   /** Git author email used when committing review branches. */
   readonly gitAuthorEmail?: string
-  /** Optional post-apply verification hook for data edits; throwing triggers full rollback. */
+  /** Optional post-apply verification hook for data edits; throwing triggers journaled rollback. */
   readonly postApplyVerify?: (repoRoot: string, paths: readonly string[]) => Promise<void>
 }
 

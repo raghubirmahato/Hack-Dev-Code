@@ -61,10 +61,14 @@
     "@hackdevcode/cordis": "workspace:~",
     "@hackdevcode/dsh-session": "workspace:*",
     "@hackdevcode/dsh-system-prompt": "workspace:*",
-    "@hackdevcode/dsh-typert-protocol": "workspace:*"
+    "@hackdevcode/dsh-typert-protocol": "workspace:*",
+    "@hackdevcode/dsh-website-playbooks": "workspace:*"
   },
   "peerDependenciesMeta": {
     "@hackdevcode/dsh-system-prompt": {
+      "optional": true
+    },
+    "@hackdevcode/dsh-website-playbooks": {
       "optional": true
     }
   },
@@ -83,6 +87,7 @@
     "@hackdevcode/dsh-text-to-speech": "workspace:*",
     "@hackdevcode/dsh-tool-registry-native": "workspace:*",
     "@hackdevcode/dsh-tools": "workspace:*",
-    "@hackdevcode/dsh-typert-protocol": "workspace:*"
+    "@hackdevcode/dsh-typert-protocol": "workspace:*",
+    "@hackdevcode/dsh-website-playbooks": "workspace:*"
   }
 }

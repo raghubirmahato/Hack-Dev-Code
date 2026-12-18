@@ -109,6 +109,8 @@ export interface HackDevReport {
   swarm?: HackDevSwarm
   /** Which gates ran, who chose them and why; absent when no gate stage ran. */
   gateSelection?: HackDevGateSelection
+  /** Why the integrator's acceptance-criteria check is missing or unusable; absent on success. */
+  integrationError?: string
 }
 
 /** The gates one run chose to need. */
@@ -168,8 +170,10 @@ export function renderReport(report: HackDevReport, maxChars: number): string {
   const deferred = report.gates.flatMap(g => g.issues.filter(i => i.status === 'deferred').map(i => `[${i.severity}] ${i.title} (${g.gate})`))
   const unfinished = report.tasks.filter(isUnfinished)
   const unmet = (report.criteria ?? []).filter(c => !c.met)
-  if (open.length > 0 || deferred.length > 0 || unfinished.length > 0 || unmet.length > 0 || report.needsHuman.length > 0) {
+  if (open.length > 0 || deferred.length > 0 || unfinished.length > 0 || unmet.length > 0
+    || report.needsHuman.length > 0 || report.integrationError !== undefined) {
     lines.push('', 'Needs attention:')
+    if (report.integrationError !== undefined) lines.push(`- integrator did not verify the acceptance criteria: ${report.integrationError}`)
     for (const t of unfinished) lines.push(`- task ${t.id} is ${t.status}: ${t.summary}`)
     for (const c of unmet) lines.push(`- unmet acceptance criterion: ${c.criterion}${c.evidence === '' ? '' : ` (${c.evidence})`}`)
     for (const o of open) lines.push(`- open issue ${o}`)

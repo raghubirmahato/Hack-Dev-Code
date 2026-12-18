@@ -37,6 +37,24 @@ export function assertTempRootOutsideWorkspace(workspaceRoot: string, tempRoot: 
 }
 
 /**
+ * Reject a temp parent that is inside any explicit additional writable root:
+ * a private temp child created beneath it would inherit that root's standing
+ * capability, letting a session whose policy carries the root's SID reach a
+ * sibling session's private temp tree.
+ * @param additionalRoots - canonical extra writable roots that receive standing ACEs.
+ * @param tempRoot - the existing parent beneath which a private temp child would be created.
+ */
+export function assertTempRootOutsideAdditionalRoots(additionalRoots: readonly string[], tempRoot: string): void {
+  for (const additionalRoot of additionalRoots) {
+    if (isTempRootInsideWorkspace(additionalRoot, tempRoot)) {
+      throw new Error(
+        `Windows ACL temp root must be outside every additional writable root: root=${additionalRoot}; temp=${tempRoot}`,
+      )
+    }
+  }
+}
+
+/**
  * Reject overlap between an actual private temp directory and any writable
  * directory: either inheritance direction would merge the two capabilities.
  * @param writableDirs - directories carrying the standing workspace capability.

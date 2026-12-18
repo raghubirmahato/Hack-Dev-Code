@@ -6,7 +6,7 @@ import { bindSnapshotSelector } from '@hackdevcode/dsh-client-test-runtime'
 import { createSnapshotStore } from '@hackdevcode/dsh-client-store'
 import type { PluginTabProps } from '@hackdevcode/dsh-client-ui-plugin-manager/client'
 import { ConnectorsTab, type ConnectorsActionOwnerProps, type ConnectorsTabProps } from '../src/client/ConnectorsTab.tsx'
-import type { ConnectorsState } from '../src/client/connectors-store.ts'
+import type { ConnectorsState, ConnectorSwitchRefusal } from '../src/client/connectors-store.ts'
 import type { CustomServersOwnerProps } from '../src/client/CustomServersSection.tsx'
 import { en, type ConnectorsLocaleKey } from '../src/client/locales.ts'
 
@@ -20,7 +20,7 @@ function translator(dictionary: Record<ConnectorsLocaleKey, string>): Connectors
 type TabState = Pick<ConnectorsState, 'status' | 'connectors'> & Partial<ConnectorsState>
 
 function renderTab(state: TabState, version: string | undefined) {
-  const full = (next: TabState): ConnectorsState => ({ busy: [], failed: null, ...next })
+  const full = (next: TabState): ConnectorsState => ({ busy: [], refusal: null, ...next })
   const store = createSnapshotStore<ConnectorsState>(full(state))
   // The custom servers section, reduced to a button that asks the tab for one server's page from its list and for the
   // list from a page, and the tab's actions, reduced to a button that asks for the form of a new server.
@@ -105,10 +105,44 @@ it('shows an installed connector\'s switch on or off, switches it without openin
 
 it('names the connector whose switch did not take effect until the failure clears', () => {
   const connectors = { '@hackdevcode/dsh-notion': 'installed' } as const
-  const { set } = renderTab({ status: 'ready', connectors, failed: '@hackdevcode/dsh-notion' }, '1.2.3')
+  const { set } = renderTab({
+    status: 'ready', connectors, refusal: { kind: 'failed', packageName: '@hackdevcode/dsh-notion' },
+  }, '1.2.3')
   expect(screen.getByRole('alert').textContent).toBe('Couldn’t switch Notion on or off.')
   set({ status: 'ready', connectors })
   expect(screen.queryByRole('alert')).toBeNull()
+})
+
+it('shows no refusal line for a package that is not an official connector', () => {
+  renderTab({
+    status: 'ready', connectors: {}, refusal: { kind: 'failed', packageName: '@hackdevcode/dsh-unrelated' },
+  }, '1.2.3')
+  expect(screen.queryByRole('alert')).toBeNull()
+})
+
+it.each<[string, ConnectorSwitchRefusal, string]>([
+  ['failed', { kind: 'failed', packageName: '@hackdevcode/dsh-notion' }, en.switchFailed],
+  ['overridden', { kind: 'overridden', packageName: '@hackdevcode/dsh-notion' }, en.switchOverridden],
+  ['cancelled', { kind: 'cancelled', packageName: '@hackdevcode/dsh-notion' }, en.switchCancelled],
+  ['restart without a reason', { kind: 'restart-required', packageName: '@hackdevcode/dsh-notion' },
+    en.switchRestart.replace(' {reason}', '')],
+  ['restart with no-hmr', { kind: 'restart-required', packageName: '@hackdevcode/dsh-notion', restartReason: 'no-hmr' },
+    en.switchRestart.replace('{reason}', en.switchRestartReasonNoHmr)],
+  ['restart with package-moved',
+    { kind: 'restart-required', packageName: '@hackdevcode/dsh-notion', restartReason: 'package-moved' },
+    en.switchRestart.replace('{reason}', en.switchRestartReasonPackageMoved)],
+  ['restart with host-module',
+    { kind: 'restart-required', packageName: '@hackdevcode/dsh-notion', restartReason: 'host-module' },
+    en.switchRestart.replace('{reason}', en.switchRestartReasonHostModule)],
+  ['restart with unmanaged-plugin',
+    { kind: 'restart-required', packageName: '@hackdevcode/dsh-notion', restartReason: 'unmanaged-plugin' },
+    en.switchRestart.replace('{reason}', en.switchRestartReasonUnmanagedPlugin)],
+  ['restart with module-comparison',
+    { kind: 'restart-required', packageName: '@hackdevcode/dsh-notion', restartReason: 'module-comparison' },
+    en.switchRestart.replace('{reason}', en.switchRestartReasonModuleComparison)],
+])('shows localized copy for a %s switch refusal', (_name, refusal, copy) => {
+  renderTab({ status: 'ready', connectors: { '@hackdevcode/dsh-notion': 'installed' }, refusal }, '1.2.3')
+  expect(screen.getByRole('alert').textContent).toBe(copy.replace('{name}', 'Notion'))
 })
 
 it('offers no Install when the build carries no version', () => {

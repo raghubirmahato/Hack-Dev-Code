@@ -93,7 +93,7 @@ The tool is built on four commitments:
 - **Deployment policy, not a coded rule.** `allowParallelInProgress` is a required composition choice because the tool cannot observe runtime concurrency; `reminder` is opt-in policy kept inside the owning package.
 - **Validation keeps the logged snapshot honest.** Schema-level rejection of unknown keys and `execute`-level rejection of empty or duplicate content keep the durable snapshot equal to what the model believes it wrote.
 
-The [todo_write tool Agent Note](../../../.agents/notes/archived/feature/2026-06-29-todo-write-tool.md) records the original design and alternatives; the [parallel in-progress Agent Note](../../../.agents/notes/archived/feature/2026-07-26-todo-parallel-in-progress.md) records the parallelism policy decision; the [Todo update reminder Agent Note](../../../.agents/notes/implemented/feature/2026-08-27-todo-update-reminder.md) records the reminder scheduling and opt-in default rationale.
+The todo_write tool Agent Note records the original design and alternatives; the parallel in-progress Agent Note records the parallelism policy decision; the [Todo update reminder Agent Note](../../../.agents/notes/implemented/feature/2026-08-27-todo-update-reminder.md) records the reminder scheduling and opt-in default rationale.
 
 ### Source map
 
@@ -128,8 +128,8 @@ Read these pages when the package-level contract is not enough. They move from t
 - [todo group map](../README.md) — the sibling group page and its package table.
 - [Generated tool catalog](../../../docs/tool-catalog.md#hackdevcodedsh-tool-todo) — the `todo_write` schema the model receives.
 - [Generated configuration catalog](../../../docs/config-catalog.md#hackdevcodedsh-tool-todo) — every accepted config field and its source declaration.
-- [todo_write tool Agent Note](../../../.agents/notes/archived/feature/2026-06-29-todo-write-tool.md) — the original design, alternatives, and dropped fields.
-- [parallel in-progress Agent Note](../../../.agents/notes/archived/feature/2026-07-26-todo-parallel-in-progress.md) — why the active-count cap is a deployment policy.
+- todo_write tool Agent Note — the original design, alternatives, and dropped fields.
+- parallel in-progress Agent Note — why the active-count cap is a deployment policy.
 - [Todo update reminder Agent Note](../../../.agents/notes/implemented/feature/2026-08-27-todo-update-reminder.md) — reminder scheduling, opt-in default, and package ownership rationale.
 
 -----

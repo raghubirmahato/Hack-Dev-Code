@@ -130,6 +130,22 @@ function displayTitleOf(title: string | undefined, cwd: string | undefined, id: 
   return id
 }
 
+/** Compare every displayed field of two projected list rows for identity reuse. */
+function sameSummaryRow(a: SessionSummary, b: SessionSummary): boolean {
+  return a.id === b.id
+    && a.title === b.title
+    && a.displayTitle === b.displayTitle
+    && a.cwd === b.cwd
+    && a.parentId === b.parentId
+    && a.origin === b.origin
+    && a.formatStatus === b.formatStatus
+    && a.running === b.running
+    && a.retainedBy === b.retainedBy
+    && a.blank === b.blank
+    && a.updatedAt === b.updatedAt
+    && a.projectionValues === b.projectionValues
+}
+
 /**
  * Increment the fork number until the candidate is not taken.
  * @param title - source session's durable title.
@@ -169,7 +185,7 @@ function releaseConnectionWork(session: Session, before: SessionRetainInfo, afte
     void session.disconnect()
     return
   }
-  if (before.retainedFacets !== undefined && after.retainedFacets === undefined) session.bufferOlder()
+  if (before.retainedFacets !== undefined && after.retainedFacets === undefined) session.releaseConversationWork()
 }
 
 interface ScopeRecord {
@@ -268,6 +284,9 @@ export class ClientSessions implements ISessions {
   /** Stable per-id sources retained for the Client root lifetime, including across generation replacement. */
   private readonly retainObservers = new Map<SessionId, RetentionObserver>()
   private readonly scopeDrops = new Set<Promise<void>>()
+  /** Non-item rows (catalog children and retained descendants) projected in the last list state. */
+  private extraRowIds = new Set<SessionId>()
+  private readonly displayTitleCache = new WeakMap<SessionListEntry, string>()
   private closed = false
 
   /**
@@ -677,19 +696,54 @@ export class ClientSessions implements ISessions {
 
   /** Project the manager's list snapshot into the store (title derivation is display-only). */
   private projectList(): void {
-    const previousById = this.list.getSnapshot().byId
+    const previousState = this.list.getSnapshot()
+    const previousById = previousState.byId
     const {
       items, phase, projectionsBySession,
     } = this.manager.getListSnapshot()
-    const ids: SessionId[] = []
-    const byId: Record<SessionId, SessionSummary> = {}
+    const sameIds = items.length === previousState.ids.length
+      && items.every((entry, index) => entry.sessionId === previousState.ids[index])
+    const ids: SessionId[] = sameIds ? previousState.ids : items.map(entry => entry.sessionId)
+
+    // Rows are compared against the previous publication and reused when every
+    // derived field matches, so an unrelated frame keeps every untouched row.
+    const working = new Map<SessionId, SessionSummary>()
+    const nextExtraRowIds = new Set<SessionId>()
+    let liveIds: Set<SessionId> | undefined
+    const isItemId = (id: SessionId): boolean => {
+      liveIds ??= new Set(ids)
+      return liveIds.has(id)
+    }
+    const rowOf = (id: SessionId): SessionSummary | undefined => {
+      const changed = working.get(id)
+      if (changed !== undefined) return changed
+      return isItemId(id) || nextExtraRowIds.has(id) ? previousById[id] : undefined
+    }
+
     for (const entry of items) {
-      ids.push(entry.sessionId)
-      byId[entry.sessionId] = {
-        id: entry.sessionId,
-        displayTitle: displayTitleOf(entry.title, entry.cwd, entry.sessionId),
+      const id = entry.sessionId
+      const previousRow = previousById[id]
+      const displayTitle = this.displayTitleFor(entry)
+      const retainedBy = this.retentionSnapshot(id).retainedBy
+      if (previousRow !== undefined
+        && previousRow.id === id
+        && previousRow.title === entry.title
+        && previousRow.displayTitle === displayTitle
+        && previousRow.running === entry.running
+        && previousRow.retainedBy === retainedBy
+        && previousRow.blank === entry.blank
+        && previousRow.updatedAt === entry.updatedAt
+        && previousRow.formatStatus === entry.formatStatus
+        && previousRow.projectionValues === entry.projectionValues
+        && previousRow.cwd === entry.cwd
+        && previousRow.parentId === entry.parentSessionId
+        && previousRow.origin === entry.origin
+      ) continue
+      working.set(id, {
+        id,
+        displayTitle,
         running: entry.running,
-        retainedBy: this.retentionSnapshot(entry.sessionId).retainedBy,
+        retainedBy,
         blank: entry.blank,
         updatedAt: entry.updatedAt,
         formatStatus: entry.formatStatus,
@@ -700,36 +754,72 @@ export class ClientSessions implements ISessions {
         ...(entry.cwd !== undefined ? { cwd: entry.cwd } : {}),
         ...(entry.parentSessionId !== undefined ? { parentId: entry.parentSessionId } : {}),
         ...(entry.origin !== undefined ? { origin: entry.origin } : {}),
-      }
+      })
     }
-    for (const [parentId, projection] of Object.entries(projectionsBySession)) {
-      for (const child of projection.values.subagentCatalog ?? []) {
+
+    for (const parentId of Object.keys(projectionsBySession)) {
+      const projection = projectionsBySession[parentId as SessionId]
+      if (projection === undefined) continue
+      const catalog = projection.values.subagentCatalog
+      if (catalog === undefined) continue
+      for (const child of catalog) {
         if (child.mode === 'external') continue
         const childId = child.id
-        const summary = byId[childId]
+        const summary = rowOf(childId)
         const projectionValues = summary?.projectionValues ?? this.manager.projectionValues(childId)
         const projectedTitle = projectionValues?.title
         const title = typeof projectedTitle === 'string' && projectedTitle !== '' ? projectedTitle : undefined
         const displayTitle = title ?? child.label ?? childId
         if (summary === undefined) {
-          byId[childId] = {
-            id: childId, displayTitle, parentId: parentId as SessionId,
-            origin: 'subagent', running: this.scopes.get(childId)?.session.getSnapshot().running ?? false, blank: false, updatedAt: 0,
-            retainedBy: this.retentionSnapshot(childId).retainedBy,
-            ...(projectionValues === undefined ? {} : { projectionValues }),
-            ...(title === undefined ? {} : { title }),
+          const previousRow = previousById[childId]
+          const running = this.scopes.get(childId)?.session.getSnapshot().running ?? false
+          const retainedBy = this.retentionSnapshot(childId).retainedBy
+          let row: SessionSummary
+          if (previousRow !== undefined
+            && previousRow.id === childId
+            && previousRow.title === title
+            && previousRow.displayTitle === displayTitle
+            && previousRow.cwd === undefined
+            && previousRow.formatStatus === undefined
+            && previousRow.parentId === parentId
+            && previousRow.origin === 'subagent'
+            && previousRow.running === running
+            && previousRow.retainedBy === retainedBy
+            && !previousRow.blank
+            && previousRow.updatedAt === 0
+            && previousRow.projectionValues === projectionValues
+          ) {
+            row = previousRow
+          } else {
+            row = {
+              id: childId, displayTitle, parentId: parentId as SessionId,
+              origin: 'subagent', running, blank: false, updatedAt: 0,
+              retainedBy,
+              ...(projectionValues === undefined ? {} : { projectionValues }),
+              ...(title === undefined ? {} : { title }),
+            }
           }
+          nextExtraRowIds.add(childId)
+          if (row !== previousRow) working.set(childId, row)
         } else if (summary.displayTitle !== displayTitle || summary.projectionValues !== projectionValues) {
-          byId[childId] = {
+          const previousRow = previousById[childId]
+          const updated: SessionSummary = {
             ...summary,
             displayTitle,
             ...(projectionValues === undefined ? {} : { projectionValues }),
           }
+          if (previousRow !== undefined && sameSummaryRow(previousRow, updated)) {
+            working.delete(childId)
+          } else {
+            working.set(childId, updated)
+          }
+          if (!isItemId(childId)) nextExtraRowIds.add(childId)
         }
       }
     }
+
     for (const [id, record] of this.scopes) {
-      if (byId[id] !== undefined) continue
+      if (rowOf(id) !== undefined) continue
       const address = this.manager.subagentAddress(id)
       if (address === undefined) continue
       const previous = previousById[id]
@@ -737,7 +827,7 @@ export class ClientSessions implements ISessions {
       const projectionValues = this.manager.projectionValues(id)
       const projectedTitle = projectionValues?.title
       const title = typeof projectedTitle === 'string' && projectedTitle !== '' ? projectedTitle : previous?.title
-      byId[id] = {
+      const row: SessionSummary = {
         ...(previous ?? { id, displayTitle: id, updatedAt: 0 }),
         running: snapshot.running,
         retainedBy: record.retention.retainedBy,
@@ -747,8 +837,61 @@ export class ClientSessions implements ISessions {
         ...(projectionValues === undefined ? {} : { projectionValues }),
         ...(title === undefined ? {} : { title, displayTitle: title }),
       }
+      nextExtraRowIds.add(id)
+      if (previous === undefined || !sameSummaryRow(previous, row)) working.set(id, row)
     }
+
+    let byId: Record<SessionId, SessionSummary>
+    if (sameIds) {
+      const removed: SessionId[] = []
+      for (const id of this.extraRowIds) {
+        if (!nextExtraRowIds.has(id)) removed.push(id)
+      }
+      const changed: Array<[SessionId, SessionSummary]> = []
+      for (const [id, row] of working) {
+        if (row !== previousById[id]) changed.push([id, row])
+      }
+      if (changed.length === 0 && removed.length === 0) {
+        byId = previousById
+      } else if (removed.length > 0) {
+        const removedIds = new Set(removed)
+        const next: Record<SessionId, SessionSummary> = {}
+        for (const key of Object.keys(previousById) as SessionId[]) {
+          if (removedIds.has(key)) continue
+          const row = previousById[key]
+          if (row !== undefined) next[key] = row
+        }
+        for (const [id, row] of changed) next[id] = row
+        byId = next
+      } else {
+        byId = { ...previousById }
+        for (const [id, row] of changed) byId[id] = row
+      }
+    } else {
+      const next: Record<SessionId, SessionSummary> = {}
+      for (const id of ids) {
+        const row = working.get(id) ?? previousById[id]
+        if (row !== undefined) next[id] = row
+      }
+      for (const id of nextExtraRowIds) {
+        const row = working.get(id) ?? previousById[id]
+        if (row !== undefined) next[id] = row
+      }
+      byId = next
+    }
+    this.extraRowIds = nextExtraRowIds
+    if (ids === previousState.ids && byId === previousById
+      && phase === previousState.phase && projectionsBySession === previousState.projectionsBySession) return
     this.list.set({ ids, byId, phase, projectionsBySession })
+  }
+
+  private displayTitleFor(entry: SessionListEntry): string {
+    let displayTitle = this.displayTitleCache.get(entry)
+    if (displayTitle === undefined) {
+      displayTitle = displayTitleOf(entry.title, entry.cwd, entry.sessionId)
+      this.displayTitleCache.set(entry, displayTitle)
+    }
+    return displayTitle
   }
 
   private startScopeDrop(

@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { Context } from '@hackdevcode/cordis'
 import { brandString } from '@hackdevcode/dsh-brand'
 import { mountAgentLoopTestDependencies, mountAgentLoopTestHarness } from '@hackdevcode/dsh-agent-loop-testkit'
@@ -59,6 +59,7 @@ beforeEach(async () => {
 })
 
 afterEach(async () => {
+  vi.restoreAllMocks()
   await ctx.fiber.dispose()
 })
 
@@ -72,6 +73,13 @@ function call(name: string, args: Record<string, unknown>, agent: Agent = first)
 
 function text(result: Awaited<ReturnType<typeof call>>): string {
   return JSON.stringify(result.content)
+}
+
+/** Drive Date.now deterministically for reservation lease tests. */
+function controlClock(start: number): { advance(ms: number): void } {
+  let now = start
+  vi.spyOn(Date, 'now').mockImplementation(() => now)
+  return { advance(ms: number) { now += ms } }
 }
 
 describe('waiting for the screen to settle', () => {
@@ -309,10 +317,69 @@ describe('window reservations', () => {
     expect(actions).toEqual(['type "one"', 'pointer 1300,100 left x1'])
   })
 
+  it('takes the single-action names window and then_read in sequence steps', async () => {
+    // The installed app logged models passing these, as the single-action tools take them, and being refused.
+    const { backend, actions } = fakeDesktop()
+    await mount(backend)
+    const result = await call('desktop_sequence', { steps: [{ action: 'type', window: 2, text: 'hi', then_read: true }] })
+    expect(result.isError).not.toBe(true)
+    expect(actions).toEqual(['focus 2', 'type "hi"'])
+    expect(text(result)).toContain('Now in front: handle 2')
+  })
+
   it('checks the lease limits', async () => {
     const { backend } = fakeDesktop()
     await mount(backend)
     expect(text(await call('desktop_window', { action: 'reserve', handle: 1, seconds: 5 }))).toContain('seconds must be between 10 and 600')
     expect(text(await call('desktop_window', { action: 'release' }))).toContain('This task holds no matching reservation.')
+  })
+
+  it('does not shorten a 600 s reservation when an admitted input renews it', async () => {
+    const { backend, actions } = fakeDesktop()
+    await mount(backend)
+    const clock = controlClock(1_000_000)
+    expect(text(await call('desktop_window', { action: 'reserve', handle: 1, seconds: 600 }, first))).toContain('for this task for 600 s')
+    expect((await call('desktop_type', { text: 'hello' }, first)).isError).toBe(false)
+    clock.advance(200_000)
+    const blocked = await call('desktop_keys', { keys: 'ctrl+a' }, second)
+    expect(blocked.isError).toBe(true)
+    expect(text(blocked)).toContain('reserved by another task for 400 more seconds')
+    expect(text(await call('desktop_window', { action: 'reserve', handle: 1 }, second))).toContain('already reserved by another task')
+    clock.advance(400_001)
+    expect((await call('desktop_keys', { keys: 'ctrl+a' }, second)).isError).toBe(false)
+    expect(text(await call('desktop_window', { action: 'reserve', handle: 1, seconds: 30 }, second))).toContain('Reserved')
+    expect(actions).toEqual(['type "hello"', 'keys ctrl+a'])
+  })
+
+  it('renews the default 120 s lease from each admitted input', async () => {
+    const { backend, actions } = fakeDesktop()
+    await mount(backend)
+    const clock = controlClock(2_000_000)
+    expect(text(await call('desktop_window', { action: 'reserve', handle: 1 }, first))).toContain('for this task for 120 s')
+    clock.advance(60_000)
+    expect((await call('desktop_type', { text: 'hello' }, first)).isError).toBe(false)
+    clock.advance(90_000)
+    const blocked = await call('desktop_keys', { keys: 'ctrl+a' }, second)
+    expect(blocked.isError).toBe(true)
+    expect(text(blocked)).toContain('reserved by another task for 30 more seconds')
+    clock.advance(30_001)
+    expect((await call('desktop_keys', { keys: 'ctrl+a' }, second)).isError).toBe(false)
+    expect(actions).toEqual(['type "hello"', 'keys ctrl+a'])
+  })
+
+  it('extends a lease that has less than 120 s left after admitted input', async () => {
+    const { backend, actions } = fakeDesktop()
+    await mount(backend)
+    const clock = controlClock(3_000_000)
+    expect(text(await call('desktop_window', { action: 'reserve', handle: 1, seconds: 600 }, first))).toContain('for this task for 600 s')
+    clock.advance(500_000)
+    expect((await call('desktop_type', { text: 'hello' }, first)).isError).toBe(false)
+    clock.advance(110_000)
+    const blocked = await call('desktop_keys', { keys: 'ctrl+a' }, second)
+    expect(blocked.isError).toBe(true)
+    expect(text(blocked)).toContain('reserved by another task for 10 more seconds')
+    clock.advance(10_001)
+    expect((await call('desktop_keys', { keys: 'ctrl+a' }, second)).isError).toBe(false)
+    expect(actions).toEqual(['type "hello"', 'keys ctrl+a'])
   })
 })

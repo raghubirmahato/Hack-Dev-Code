@@ -29,6 +29,50 @@ it('reports unavailable recording and denied permission', async () => {
   expect(new RecordingError('empty').message).toBe('empty')
 })
 
+it('resamples each completed live phrase from the native AudioContext rate', async () => {
+  const b = captureFixture({ audioWorklet: true, sampleRate: 44_100 })
+  const hadCreate = typeof URL.createObjectURL === 'function'
+  const hadRevoke = typeof URL.revokeObjectURL === 'function'
+  if (!hadCreate) Object.defineProperty(URL, 'createObjectURL', { configurable: true, writable: true, value: () => 'blob:worklet' })
+  if (!hadRevoke) Object.defineProperty(URL, 'revokeObjectURL', { configurable: true, writable: true, value: () => {} })
+  try {
+    const phrases: Uint8Array<ArrayBuffer>[] = []
+    await b.recording.start(undefined, { onPhrase: wav => phrases.push(wav),
+      segmenter: { speechThreshold: 0.01, minSpeechMs: 100, maxPhraseMs: 400, preRollMs: 0 } })
+    const speech = new Float32Array(128).fill(0.2)
+    for (let i = 0; i < 138; i++) b.emitWorkletFrame(speech)
+    expect(phrases).toHaveLength(1)
+    expect((phrases[0]!.byteLength - 44) / 2).toBe(6408)
+    for (let i = 0; i < 50; i++) b.emitWorkletFrame(speech)
+    const trailing = b.recording.flushPendingPhrase()
+    expect(trailing).toBeDefined()
+    expect((trailing!.byteLength - 44) / 2).toBe(2321)
+    expect(b.addModule).toHaveBeenCalledOnce()
+  } finally {
+    if (!hadCreate) Reflect.deleteProperty(URL, 'createObjectURL')
+    if (!hadRevoke) Reflect.deleteProperty(URL, 'revokeObjectURL')
+    await b.recording.dispose()
+  }
+})
+
+it('requests browser echo cancellation for Live talk but keeps dictation audio raw', async () => {
+  const live = captureFixture()
+  await live.recording.start(undefined, { echoCancellation: true })
+  expect(live.getUserMedia.mock.calls[0]?.[0]?.audio).toMatchObject({
+    echoCancellation: true, noiseSuppression: false, autoGainControl: false,
+  })
+  expect(live.getUserMedia.mock.calls[0]?.[0]?.video).toBe(false)
+  await live.recording.dispose()
+
+  const dictation = captureFixture()
+  await dictation.recording.start()
+  expect(dictation.getUserMedia.mock.calls[0]?.[0]?.audio).toMatchObject({
+    echoCancellation: false, noiseSuppression: false, autoGainControl: false,
+  })
+  expect(dictation.getUserMedia.mock.calls[0]?.[0]?.video).toBe(false)
+  await dictation.recording.dispose()
+})
+
 it('releases a microphone granted after cancellation', async () => {
   const permission = Promise.withResolvers<{ getTracks: () => { stop: () => void }[] }>()
   const stop = vi.fn(), dispose = vi.fn()
@@ -146,7 +190,7 @@ it('previews an exact microphone without creating a recorder and releases it whe
     vi.spyOn(b.stream.getAudioTracks()[0]!, 'getSettings').mockReturnValue({})
     expect(preview.deviceInfo()).toEqual({ label: 'Fixture microphone', groupId: '' })
     expect(b.getUserMedia).toHaveBeenCalledWith({ audio: { deviceId: { exact: 'usb-microphone' },
-      echoCancellation: true, noiseSuppression: true }, video: false })
+      echoCancellation: false, noiseSuppression: false, autoGainControl: false }, video: false })
     expect(preview.amplitude()).toBe(0.25)
     b.track.dispatchEvent(new Event('ended'))
     expect(failure).toHaveBeenCalledWith(expect.objectContaining({ kind: 'interrupted' }))

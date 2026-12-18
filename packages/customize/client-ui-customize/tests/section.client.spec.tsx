@@ -7,7 +7,7 @@ import { bindSnapshotSelector } from '@hackdevcode/dsh-client-test-runtime'
 import { createAppsController } from '../src/client/apps-store.ts'
 import { CustomizeSection } from '../src/client/CustomizeSection.tsx'
 import type { CustomizeSectionProps } from '../src/client/CustomizeSection.tsx'
-import type { ConnectorConnectChoice } from '../src/client/forms.ts'
+import type { ChromeProfilesListing, ConnectorConnectChoice, SiteProfileBinding } from '../src/client/forms.ts'
 import { en, type CustomizeLocaleKey } from '../src/client/locales.ts'
 
 afterEach(cleanup)
@@ -79,10 +79,60 @@ const CALC_INSTALLED: CustomizeInstalledApp = {
   executable: 'C:/Calc.exe', description: '', connected: '',
 }
 
+const EMPTY_CHROME_PROFILES: ChromeProfilesListing = {
+  browser: 'none',
+  userDataDir: '',
+  profiles: [],
+  note: 'Google Chrome was not found on this machine.',
+}
+
+const CHROME_PROFILES: ChromeProfilesListing = {
+  browser: 'chrome',
+  userDataDir: 'C:/Users/me/AppData/Local/Google/Chrome/User Data',
+  profiles: [
+    { directory: 'Default', name: 'Work', email: 'work@example.com', initials: 'W', color: 'blue', running: true },
+    { directory: 'Profile 1', name: 'Personal', email: '', initials: 'P1', color: 'green', running: false },
+  ],
+  note: '',
+}
+
+const SEARCH_SNAPSHOT: CustomizeSnapshot = {
+  ...SNAPSHOT,
+  skills: [
+    ...SNAPSHOT.skills,
+    { id: 'compact', title: 'Compact conversations', description: 'Keeps replies short.', license: 'MIT', state: 'no' },
+    { id: 'cv', title: 'R\u00e9sum\u00e9 helper', description: 'Helps with resumes.', license: 'MIT', state: 'no' },
+    { id: 'github-token-guide', title: 'GitHub token guide', description: 'Explains tokens.', license: 'MIT', state: 'no' },
+  ],
+  connectors: [
+    ...SNAPSHOT.connectors,
+    {
+      id: 'github-personal', title: 'GitHub personal token', description: 'Manages access.', homepage: '',
+      url: 'https://github.example.com/mcp', custom: false, added: true, signedIn: true,
+    },
+    {
+      id: 'notes', title: 'Caf\u00e9 notes', description: 'Keeps notes.', homepage: '',
+      url: 'https://notes.example.com/mcp', custom: true, added: true, signedIn: true,
+    },
+  ],
+  servers: [
+    ...SNAPSHOT.servers,
+    {
+      id: 'github-access', title: 'GitHub access token', description: 'Stores an access token.', homepage: '', custom: false,
+      enabled: true, note: '', requires: [], opensFolders: false, roots: [], command: 'npx github', url: '',
+    },
+    {
+      id: 'reader', title: 'Caf\u00e9 reader', description: 'Reads \uff37\uff49\uff4b\uff49 pages.', homepage: '', custom: false,
+      enabled: true, note: '', requires: [], opensFolders: false, roots: [], command: 'npx cafe', url: '',
+    },
+  ],
+}
+
 interface MountOverrides {
   read?: ReturnType<typeof vi.fn<() => Promise<CustomizeSnapshot>>>
   connect?: ReturnType<typeof vi.fn<(choice: ConnectorConnectChoice) => Promise<string | undefined>>>
   installedApps?: ReturnType<typeof vi.fn<(refresh: boolean) => Promise<CustomizeInstalledApp[]>>>
+  chromeProfiles?: ReturnType<typeof vi.fn<(refresh: boolean) => Promise<ChromeProfilesListing>>>
 }
 
 function mount(over: MountOverrides = {}) {
@@ -90,6 +140,7 @@ function mount(over: MountOverrides = {}) {
   const read = over.read ?? vi.fn(async () => SNAPSHOT)
   const connect = over.connect ?? vi.fn(async (): Promise<string | undefined> => undefined)
   const installedApps = over.installedApps ?? vi.fn(async (): Promise<CustomizeInstalledApp[]> => [])
+  const chromeProfiles = over.chromeProfiles ?? vi.fn(async (): Promise<ChromeProfilesListing> => EMPTY_CHROME_PROFILES)
   const apps = createAppsController(installedApps)
   const face = {
     t,
@@ -100,8 +151,10 @@ function mount(over: MountOverrides = {}) {
     connect,
     disconnect: vi.fn(async () => {}),
     addSite: vi.fn(async () => 'shop'),
-    openSite: vi.fn(async () => {}),
-    removeSite: vi.fn(async () => {}),
+    openSite: vi.fn(async (_id: string) => {}),
+    chromeProfiles,
+    setSiteProfile: vi.fn(async (_id: string, _profile: SiteProfileBinding) => {}),
+    removeSite: vi.fn(async (_id: string) => {}),
     installedApps,
     connectApp: vi.fn(async () => 'calculator'),
     refreshApp: vi.fn(async () => {}),
@@ -252,17 +305,28 @@ describe('CustomizeSection', () => {
     await act(async () => { lateRead.reject(new Error('after unmount')) })
   })
 
-  it('opens a website sign-in with the Enter key once an address is typed', async () => {
+  it('requires an explicit profile choice before opening a website sign-in with Enter', async () => {
     const { face } = mount()
     await open('Connectors')
+    const dedicated = await screen.findByRole('radio', { name: /Dedicated isolated profile/u })
+    expect((dedicated as HTMLInputElement).checked).toBe(false)
     const box = screen.getByLabelText(en.siteUrl)
     fireEvent.keyDown(box, { key: 'Enter' })
     expect(face.addSite).not.toHaveBeenCalled()
     type(en.siteUrl, 'shop.example.com')
+    const add = screen.getByRole('button', { name: en.siteAdd }) as HTMLButtonElement
+    expect(add.disabled).toBe(true)
+    fireEvent.keyDown(box, { key: 'Enter' })
+    expect(face.addSite).not.toHaveBeenCalled()
+    expect((await screen.findByRole('alert')).textContent).toContain(en.siteProfileRequired)
     fireEvent.keyDown(box, { key: 'a' })
     expect(face.addSite).not.toHaveBeenCalled()
+    fireEvent.click(dedicated)
+    expect(add.disabled).toBe(false)
     fireEvent.keyDown(box, { key: 'Enter' })
-    await waitFor(() => { expect(face.addSite).toHaveBeenCalledWith({ url: 'shop.example.com' }) })
+    await waitFor(() => {
+      expect(face.addSite).toHaveBeenCalledWith({ url: 'shop.example.com', profile: { kind: 'dedicated' } })
+    })
   })
 
   it('says why a kept website session cannot be used', async () => {
@@ -272,6 +336,7 @@ describe('CustomizeSection', () => {
     }
     mount({ read: vi.fn(async () => ({ ...SNAPSHOT, sites: [noted] })) })
     await open('Connectors')
+    await screen.findByRole('radio', { name: /Dedicated isolated profile/u })
     expect(screen.getByText('needs Chrome, Edge or Chromium installed')).toBeTruthy()
   })
 
@@ -287,6 +352,7 @@ describe('CustomizeSection', () => {
     const { face } = mount()
     fireEvent.click(await screen.findByRole('tab', { name: en.tabConnectors }))
     expect(await screen.findByText(en.sitesTitle)).toBeTruthy()
+    await screen.findByRole('radio', { name: /Dedicated isolated profile/u })
     const forum = screen.getByText('Forum').closest('li') as HTMLElement
     expect(forum.textContent).toContain(en.siteReady)
     expect(forum.textContent).toContain(en.sitePlaybook)
@@ -294,13 +360,147 @@ describe('CustomizeSection', () => {
     const add = screen.getByRole('button', { name: en.siteAdd }) as HTMLButtonElement
     expect(add.disabled).toBe(true)
     fireEvent.change(screen.getByLabelText(en.siteUrl), { target: { value: ' shop.example.com ' } })
+    expect(add.disabled).toBe(true)
+    fireEvent.click(screen.getByRole('radio', { name: /Dedicated isolated profile/u }))
+    expect(add.disabled).toBe(false)
     fireEvent.click(add)
-    await waitFor(() => { expect(face.addSite).toHaveBeenCalledWith({ url: 'shop.example.com' }) })
+    await waitFor(() => {
+      expect(face.addSite).toHaveBeenCalledWith({ url: 'shop.example.com', profile: { kind: 'dedicated' } })
+    })
     expect((await screen.findByRole('status')).textContent).toContain('Sign in to shop.example.com in the browser window that opened')
     fireEvent.click(screen.getByRole('button', { name: en.siteOpen }))
     await waitFor(() => { expect(face.openSite).toHaveBeenCalledWith('forum') })
     fireEvent.click(within(forum).getByRole('button', { name: en.siteRemove }))
     await waitFor(() => { expect(face.removeSite).toHaveBeenCalledWith('forum') })
+  })
+
+  it('shows Chrome profile cards, requires a selection, refreshes profiles and binds the chosen Chrome profile', async () => {
+    const chromeProfiles = vi.fn<(refresh: boolean) => Promise<ChromeProfilesListing>>(async () => CHROME_PROFILES)
+    const { face } = mount({ chromeProfiles })
+    await open('Connectors')
+    expect(await screen.findByText(en.siteProfileSourceChrome)).toBeTruthy()
+    expect(chromeProfiles).toHaveBeenNthCalledWith(1, false)
+    const group = screen.getByRole('radiogroup', { name: en.siteProfileChoose })
+    expect(within(group).getAllByRole('radio')).toHaveLength(3)
+    for (const radio of within(group).getAllByRole('radio')) expect((radio as HTMLInputElement).checked).toBe(false)
+    const work = screen.getByRole('radio', { name: /Work/u })
+    const workCard = work.closest('label') as HTMLElement
+    expect(workCard.textContent).toContain('W')
+    expect(workCard.textContent).toContain('work@example.com')
+    expect(workCard.textContent).toContain(en.siteProfileRunning)
+    const personal = screen.getByRole('radio', { name: /Personal/u })
+    expect((personal.closest('label') as HTMLElement).textContent).toContain(en.siteProfileNoEmail)
+
+    const add = screen.getByRole('button', { name: en.siteAdd }) as HTMLButtonElement
+    type(en.siteUrl, 'shop.example.com')
+    expect(add.disabled).toBe(true)
+    fireEvent.click(screen.getByRole('button', { name: en.siteProfileRefresh }))
+    await waitFor(() => { expect(chromeProfiles).toHaveBeenLastCalledWith(true) })
+    await screen.findByRole('radio', { name: /Work/u })
+    expect(add.disabled).toBe(true)
+    fireEvent.click(screen.getByRole('radio', { name: /Work/u }))
+    expect(screen.getByText(en.siteProfileRunningHint)).toBeTruthy()
+    expect(add.disabled).toBe(false)
+    fireEvent.click(add)
+    await waitFor(() => {
+      expect(face.addSite).toHaveBeenCalledWith({
+        url: 'shop.example.com',
+        profile: { kind: 'chrome', directory: 'Default', name: 'Work', email: 'work@example.com' },
+      })
+    })
+  })
+
+  it('shows profile loading and error states in place, keeps the dedicated choice available, and retries', async () => {
+    const pending = deferred<ChromeProfilesListing>()
+    const chromeProfiles = vi.fn<(refresh: boolean) => Promise<ChromeProfilesListing>>()
+      .mockImplementationOnce(() => pending.promise)
+      .mockResolvedValueOnce(CHROME_PROFILES)
+    mount({ chromeProfiles })
+    await open('Connectors')
+    expect(await screen.findByText(en.siteProfileLoading)).toBeTruthy()
+    expect(screen.queryByRole('radiogroup')).toBeNull()
+    await act(async () => { pending.reject(new Error('Local State could not be read')) })
+    const alert = await screen.findByRole('alert')
+    expect(alert.textContent).toContain('Local State could not be read')
+    expect(screen.getByRole('radio', { name: /Dedicated isolated profile/u })).toBeTruthy()
+    expect(screen.queryByRole('radio', { name: /Work/u })).toBeNull()
+    fireEvent.click(within(alert).getByRole('button', { name: en.retry }))
+    expect(await screen.findByRole('radio', { name: /Work/u })).toBeTruthy()
+    expect(chromeProfiles).toHaveBeenLastCalledWith(true)
+    expect(screen.queryByRole('alert')).toBeNull()
+  })
+
+  it('shows an empty Chrome profile list with the host note and still offers the dedicated profile', async () => {
+    const chromeProfiles = vi.fn<(refresh: boolean) => Promise<ChromeProfilesListing>>(async () => EMPTY_CHROME_PROFILES)
+    mount({ chromeProfiles })
+    await open('Connectors')
+    expect(await screen.findByText(EMPTY_CHROME_PROFILES.note)).toBeTruthy()
+    expect(screen.getByText(en.siteProfileEmpty)).toBeTruthy()
+    expect(screen.getByRole('radio', { name: /Dedicated isolated profile/u })).toBeTruthy()
+    expect(screen.queryByRole('radio', { name: /Work/u })).toBeNull()
+  })
+
+  it('shows each site profile binding, changes it, and keeps the error visible when a change fails', async () => {
+    const boundSite = {
+      id: 'forum', title: 'Forum', url: 'https://forum.example.com/login', host: 'forum.example.com',
+      enabled: true, note: '', playbook: true,
+      profile: { kind: 'chrome' as const, directory: 'Default', name: 'Work', email: 'work@example.com' },
+    }
+    const dedicatedSite = {
+      id: 'shop', title: 'Shop', url: 'https://shop.example.com/', host: 'shop.example.com',
+      enabled: true, note: '', playbook: false, profile: { kind: 'dedicated' as const },
+    }
+    let snapshot: CustomizeSnapshot = { ...SNAPSHOT, sites: [boundSite, dedicatedSite] }
+    const read = vi.fn(async () => snapshot)
+    const { face } = mount({ read, chromeProfiles: vi.fn(async () => CHROME_PROFILES) })
+    await open('Connectors')
+    await screen.findByRole('radio', { name: /Work/u })
+    const forum = screen.getByText('Forum').closest('li') as HTMLElement
+    const shop = screen.getByText('Shop').closest('li') as HTMLElement
+    expect(forum.textContent).toContain('Profile: Work (work@example.com)')
+    expect(shop.textContent).toContain(`Profile: ${en.siteProfileDedicated}`)
+    const select = within(forum).getByRole('combobox', { name: en.siteProfileForSite.replace('{name}', 'Forum') }) as HTMLSelectElement
+    expect(select.value).toBe('chrome:Default')
+    expect(within(select).getAllByRole<HTMLOptionElement>('option').map(option => option.value)).toEqual([
+      'dedicated', 'chrome:Default', 'chrome:Profile 1',
+    ])
+
+    face.setSiteProfile.mockImplementationOnce(async (id, profile) => {
+      snapshot = {
+        ...snapshot,
+        sites: snapshot.sites.map(site => site.id === id ? { ...site, profile } : site),
+      }
+    })
+    fireEvent.change(select, { target: { value: 'chrome:Profile 1' } })
+    await waitFor(() => {
+      expect(face.setSiteProfile).toHaveBeenCalledWith('forum', { kind: 'chrome', directory: 'Profile 1', name: 'Personal' })
+    })
+    await waitFor(() => { expect(forum.textContent).toContain('Profile: Personal') })
+    expect(select.value).toBe('chrome:Profile 1')
+
+    face.setSiteProfile.mockRejectedValueOnce(new Error('The profile could not be changed.'))
+    fireEvent.change(select, { target: { value: 'dedicated' } })
+    expect((await screen.findByRole('alert')).textContent).toContain('The profile could not be changed.')
+    expect(select.value).toBe('chrome:Profile 1')
+  })
+
+  it('clears a selected Chrome profile when a refresh no longer lists it', async () => {
+    const chromeProfiles = vi.fn<(refresh: boolean) => Promise<ChromeProfilesListing>>()
+      .mockResolvedValueOnce(CHROME_PROFILES)
+      .mockResolvedValueOnce({
+        ...CHROME_PROFILES,
+        profiles: [CHROME_PROFILES.profiles[1]!],
+      })
+    mount({ chromeProfiles })
+    await open('Connectors')
+    const work = await screen.findByRole('radio', { name: /Work/u })
+    fireEvent.click(work)
+    type(en.siteUrl, 'shop.example.com')
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: en.siteAdd }).disabled).toBe(false)
+    fireEvent.click(screen.getByRole('button', { name: en.siteProfileRefresh }))
+    expect((await screen.findByRole('alert')).textContent).toContain(en.siteProfileRemoved)
+    expect(screen.queryByRole('radio', { name: /Work/u })).toBeNull()
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: en.siteAdd }).disabled).toBe(true)
   })
 
   it('shows a loading skeleton, then the skills with what each one allows', async () => {
@@ -385,7 +585,7 @@ describe('CustomizeSection', () => {
 
     press('Connect')
     expect((await screen.findByRole('status')).textContent).toBe('Finish signing in to Tracker in the browser window that opened.')
-    expect(connect).toHaveBeenCalledWith({ id: 'tracker' })
+    expect(connect).toHaveBeenCalledWith({ id: 'tracker', url: 'https://tracker.example.com/mcp', title: 'Tracker' })
     expect(face.openLink).toHaveBeenCalledWith('https://tracker.example.com/authorize')
 
     // Switching tabs clears transient notices.
@@ -396,7 +596,7 @@ describe('CustomizeSection', () => {
     // A connector that needs no browser step opens nothing and leaves no notice.
     press('Sign in')
     await settled(3, face.read)
-    expect(connect).toHaveBeenLastCalledWith({ id: 'wiki' })
+    expect(connect).toHaveBeenLastCalledWith({ id: 'wiki', url: 'https://wiki.example.com/mcp', title: 'Wiki' })
     expect(screen.queryByRole('status')).toBeNull()
     expect(face.openLink).toHaveBeenCalledTimes(2)
 
@@ -404,6 +604,88 @@ describe('CustomizeSection', () => {
     press('Disconnect', 1)
     await settled(4, face.read)
     expect(face.disconnect).toHaveBeenCalledWith('mail')
+  })
+
+  it('passes the snapshot address and name when signing in again to an added custom connector', async () => {
+    const connect = vi.fn(async (): Promise<string | undefined> => 'https://wiki.example.com/authorize')
+    const { face } = mount({ connect })
+    await open('Connectors')
+    const wiki = screen.getByText('Wiki').closest('li') as HTMLElement
+    fireEvent.click(within(wiki).getByRole('button', { name: en.connectorSignIn }))
+    await waitFor(() => {
+      expect(connect).toHaveBeenCalledWith({ id: 'wiki', url: 'https://wiki.example.com/mcp', title: 'Wiki' })
+    })
+    expect(face.openLink).toHaveBeenCalledWith('https://wiki.example.com/authorize')
+  })
+
+  it('searches skills, connectors and servers with fuzzy names, multi-term queries and folding', async () => {
+    mount({ read: vi.fn(async () => SEARCH_SNAPSHOT) })
+    await screen.findByText('Code review')
+    const query = (value: string): void => {
+      fireEvent.change(screen.getByLabelText(en.search), { target: { value } })
+    }
+
+    // Fuzzy name match from a word start.
+    query('cpt')
+    expect(screen.getByText('Compact conversations')).toBeTruthy()
+    expect(screen.queryByText('Code review')).toBeNull()
+    fireEvent.click(screen.getByRole('tab', { name: en.tabConnectors }))
+    query('ghpt')
+    expect(screen.getByText('GitHub personal token')).toBeTruthy()
+    expect(screen.queryByText('Tracker')).toBeNull()
+    fireEvent.click(screen.getByRole('tab', { name: en.tabServers }))
+    query('gthb')
+    expect(screen.getByText('GitHub access token')).toBeTruthy()
+    expect(screen.queryByText('Files')).toBeNull()
+
+    // Every space-separated term must match.
+    query('github token')
+    fireEvent.click(screen.getByRole('tab', { name: en.tabSkills }))
+    expect(screen.getByText('GitHub token guide')).toBeTruthy()
+    expect(screen.queryByText('Code review')).toBeNull()
+    fireEvent.click(screen.getByRole('tab', { name: en.tabConnectors }))
+    expect(screen.getByText('GitHub personal token')).toBeTruthy()
+    expect(screen.queryByText('Tracker')).toBeNull()
+    fireEvent.click(screen.getByRole('tab', { name: en.tabServers }))
+    expect(screen.getByText('GitHub access token')).toBeTruthy()
+    expect(screen.queryByText('Files')).toBeNull()
+
+    // Diacritics and full-width text fold on both sides.
+    fireEvent.click(screen.getByRole('tab', { name: en.tabSkills }))
+    query('resume')
+    expect(screen.getByText('R\u00e9sum\u00e9 helper')).toBeTruthy()
+    expect(screen.queryByText('Code review')).toBeNull()
+    fireEvent.click(screen.getByRole('tab', { name: en.tabConnectors }))
+    query('\uff43\uff41\uff46\uff45')
+    expect(screen.getByText('Caf\u00e9 notes')).toBeTruthy()
+    expect(screen.queryByText('Tracker')).toBeNull()
+    fireEvent.click(screen.getByRole('tab', { name: en.tabServers }))
+    query('wiki')
+    expect(screen.getByText('Caf\u00e9 reader')).toBeTruthy()
+    expect(screen.queryByText('Files')).toBeNull()
+  })
+
+  it('ranks name prefixes before name substrings and descriptions, and keeps all rows for an empty query', async () => {
+    const ranked: CustomizeSnapshot = {
+      ...SNAPSHOT,
+      skills: [
+        { id: 'desc', title: 'Handbook', description: 'Explains compact writing.', license: 'MIT', state: 'no' },
+        { id: 'substring', title: 'Recompact guide', description: '', license: 'MIT', state: 'no' },
+        { id: 'prefix', title: 'Compact guide', description: '', license: 'MIT', state: 'no' },
+      ],
+    }
+    mount({ read: vi.fn(async () => ranked) })
+    await screen.findByText('Compact guide')
+    expect(screen.getAllByRole('listitem').map(item => item.textContent)).toHaveLength(3)
+
+    type(en.search, 'compact')
+    const rows = screen.getAllByRole('listitem')
+    expect(within(rows[0] as HTMLElement).getByText('Compact guide')).toBeTruthy()
+    expect(within(rows[1] as HTMLElement).getByText('Recompact guide')).toBeTruthy()
+    expect(within(rows[2] as HTMLElement).getByText('Handbook')).toBeTruthy()
+
+    type(en.search, '   ')
+    expect(screen.getAllByRole('listitem')).toHaveLength(3)
   })
 
   it('adds a connector by address and refuses a name that makes no id', async () => {
@@ -429,6 +711,52 @@ describe('CustomizeSection', () => {
     expect(Object.hasOwn(sent, 'clientId')).toBe(false)
     expect(Object.hasOwn(sent, 'clientSecret')).toBe(false)
     expect(screen.getByLabelText<HTMLInputElement>('Name').value).toBe('')
+  })
+
+  it('keeps the typed website link when adding it fails, and clears it only after success', async () => {
+    const { face } = mount()
+    face.addSite.mockRejectedValueOnce(new Error('The address was refused.'))
+    await open('Connectors')
+    fireEvent.click(await screen.findByRole('radio', { name: /Dedicated isolated profile/u }))
+    type(en.siteUrl, 'shop.example.com')
+    press(en.siteAdd)
+    const alert = await screen.findByRole('alert')
+    expect(alert.textContent).toContain('The address was refused.')
+    expect(screen.getByLabelText<HTMLInputElement>(en.siteUrl).value).toBe('shop.example.com')
+    await waitFor(() => { expect(screen.getByRole<HTMLButtonElement>('button', { name: en.siteAdd }).disabled).toBe(false) })
+    press(en.siteAdd)
+    await waitFor(() => { expect(screen.getByLabelText<HTMLInputElement>(en.siteUrl).value).toBe('') })
+  })
+
+  it('keeps typed connector fields, including the secret, when adding fails, and clears them after success', async () => {
+    const connect = vi.fn(async (): Promise<string | undefined> => 'https://oauth.example.com/authorize')
+    connect.mockRejectedValueOnce(new Error('The connector was refused.'))
+    const { face } = mount({ connect })
+    await open('Connectors')
+    fireEvent.click(screen.getByRole('button', { name: en.connectorOauthToggle }))
+    type(en.name, 'Corp MCP')
+    type(en.connectorUrl, 'https://corp.example.com/mcp')
+    type(en.connectorClientId, 'corp-client-id')
+    type(en.connectorClientSecret, 'super-secret-value')
+    press(en.connectorAdd)
+    const alert = await screen.findByRole('alert')
+    expect(alert.textContent).toContain('The connector was refused.')
+    expect(screen.getByLabelText<HTMLInputElement>(en.name).value).toBe('Corp MCP')
+    expect(screen.getByLabelText<HTMLInputElement>(en.connectorUrl).value).toBe('https://corp.example.com/mcp')
+    expect(screen.getByLabelText<HTMLInputElement>(en.connectorClientId).value).toBe('corp-client-id')
+    expect(screen.getByLabelText<HTMLInputElement>(en.connectorClientSecret).value).toBe('super-secret-value')
+    await waitFor(() => {
+      expect(screen.getByRole<HTMLButtonElement>('button', { name: en.connectorAdd }).disabled).toBe(false)
+    })
+    press(en.connectorAdd)
+    await waitFor(() => {
+      expect(screen.getByLabelText<HTMLInputElement>(en.name).value).toBe('')
+      expect(screen.getByLabelText<HTMLInputElement>(en.connectorUrl).value).toBe('')
+    })
+    fireEvent.click(screen.getByRole('button', { name: en.connectorOauthToggle }))
+    expect(screen.getByLabelText<HTMLInputElement>(en.connectorClientId).value).toBe('')
+    expect(screen.getByLabelText<HTMLInputElement>(en.connectorClientSecret).value).toBe('')
+    expect(face.openLink).toHaveBeenCalledWith('https://oauth.example.com/authorize')
   })
 
   it('supports an optional collapsed OAuth client section and omits blank credentials', async () => {
@@ -559,5 +887,24 @@ describe('CustomizeSection', () => {
     await settled(2, face.read)
     expect(face.saveCustom).toHaveBeenCalledWith('notes', { enabled: true, title: 'Notes', command: 'npx', args: ['-y', 'notes-server'] })
     expect(screen.getByLabelText<HTMLInputElement>('Command to start it, or its https address').value).toBe('')
+  })
+
+  it('keeps the typed server name and command when adding fails, and clears them only after success', async () => {
+    const { face } = mount()
+    face.saveCustom.mockRejectedValueOnce(new Error('The server was refused.'))
+    await open('MCP servers')
+    type(en.name, 'Notes')
+    type(en.serverCommand, 'npx -y notes-server')
+    press(en.serverAdd)
+    const alert = await screen.findByRole('alert')
+    expect(alert.textContent).toContain('The server was refused.')
+    expect(screen.getByLabelText<HTMLInputElement>(en.name).value).toBe('Notes')
+    expect(screen.getByLabelText<HTMLInputElement>(en.serverCommand).value).toBe('npx -y notes-server')
+    await waitFor(() => { expect(screen.getByRole<HTMLButtonElement>('button', { name: en.serverAdd }).disabled).toBe(false) })
+    press(en.serverAdd)
+    await waitFor(() => {
+      expect(screen.getByLabelText<HTMLInputElement>(en.name).value).toBe('')
+      expect(screen.getByLabelText<HTMLInputElement>(en.serverCommand).value).toBe('')
+    })
   })
 })

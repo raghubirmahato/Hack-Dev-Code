@@ -108,6 +108,18 @@ abstract stat(id: SessionId, options?: SessionPersistenceStatOptions): Promise<S
  * @returns one snapshot per stored session.
  */
 abstract list(options?: SessionPersistenceListOptions): Promise<readonly SessionPersistenceSnapshot[]>
+
+/**
+ * Permanently remove one stored session and everything this backend keeps for it. A session with an open write
+ * handle is refused, so a running Agent never loses its log. Backends that cannot delete keep this default.
+ * @param id - the stored session to remove.
+ * @param options - optional cancellation before anything is removed.
+ * @returns once the session is gone; a later {@link stat} returns `undefined`.
+ * @throws {SessionDeleteUnsupportedError} when this backend cannot delete the session.
+ * @throws {SessionPersistenceNotFoundError} when the session does not exist.
+ * @throws {SessionAlreadyOwnedError} while a write handle holds the session.
+ */
+delete(id: SessionId, options?: SessionPersistenceDeleteOptions): Promise<void>
 ```
 
 Types: [SessionId](core.md)

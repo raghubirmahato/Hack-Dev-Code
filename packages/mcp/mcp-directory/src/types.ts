@@ -5,6 +5,8 @@
  */
 
 import type { AppChoice, AppStatus, InstalledAppRow } from './apps.ts'
+import type { ChromeProfilesListing } from './chrome-profiles.ts'
+import type { SiteProfileBinding } from './sites.ts'
 
 /** One of the person's own MCP servers: a command to start, or an address to reach. */
 export interface CustomServer {
@@ -60,9 +62,12 @@ export interface ServerStatus {
 export interface ConnectorChoice {
   /** A catalog id, or a new id for the person's own connector. */
   id: string
-  /** The MCP address; required for the person's own connector. */
+  /**
+   * The MCP address; required when adding the person's own connector. When omitted for an added connector, its
+   * stored address is used, so signing in again needs only the id.
+   */
   url?: string | undefined
-  /** The name shown for the person's own connector. */
+  /** The name shown for the person's own connector; an added connector keeps its stored title when omitted. */
   title?: string | undefined
   /**
    * A client id the person registered with the connector's authorization server, for a server that does not offer
@@ -107,6 +112,11 @@ export interface SiteChoice {
   url: string
   /** The name shown for it; its host when unset. */
   title?: string | undefined
+  /**
+   * Browser profile to bind the session to. When omitted, an existing session keeps its stored binding and a new
+   * session keeps the legacy dedicated isolated profile behavior.
+   */
+  profile?: SiteProfileBinding | undefined
 }
 
 /** One website session as a settings page shows it. */
@@ -121,6 +131,8 @@ export interface SiteStatus {
   note: string
   /** True once an agent recorded how to do something on this website. */
   playbook: boolean
+  /** The session's browser profile binding; absent entries use the legacy dedicated isolated profile. */
+  profile?: SiteProfileBinding | undefined
 }
 
 /** The directory's changes for a settings page. The person makes these directly, so none asks for approval. */
@@ -156,6 +168,7 @@ export interface McpDirectoryControl {
    * Add a connector and start its sign-in.
    * @param connector - the connector.
    * @returns the link the person opens to approve access, or nothing when the stored sign-in still works.
+   *   The connector row is persisted before authorization starts; a failed or unstarted sign-in rolls it back.
    */
   connect(connector: ConnectorChoice): Promise<{ authorizeUrl?: string }>
   /**
@@ -169,7 +182,8 @@ export interface McpDirectoryControl {
    */
   sites(): Promise<SiteStatus[]>
   /**
-   * Add a website session and open its sign-in window on this machine.
+   * Add a website session and open its sign-in window on this machine. The session and its profile binding are
+   * persisted before the window opens; if the window cannot open, the stored entry is rolled back.
    * @param site - the website.
    * @returns the id the session is stored under.
    */
@@ -179,6 +193,27 @@ export interface McpDirectoryControl {
    * @param id - the session id.
    */
   openSite(id: string): Promise<void>
+  /**
+   * Return the loopback DevTools relay endpoint of an enabled website session's browser.
+   * The browser launches or attaches on the first DevTools request; no launch happens here.
+   * @param id - the session id.
+   * @returns the HTTP DevTools relay base URL that serves `/json/version`.
+   */
+  siteEndpoint(id: string): Promise<string>
+  /**
+   * List the local Chrome-family profiles website sessions can use. Only Local State metadata and lock state are read.
+   * @param refresh - read the profiles again now instead of allowing a cached listing.
+   * @returns the browser source, profiles and an actionable non-fatal note when none can be listed.
+   */
+  chromeProfiles(refresh?: boolean): Promise<ChromeProfilesListing>
+  /**
+   * Change a website session's browser profile binding, validating the directory key and resolving it against the
+   * profiles discovered for the platform's Chrome user-data directory. A browser running under the previous binding
+   * is closed before the new binding is stored.
+   * @param id - the session id.
+   * @param profile - the Chrome profile to use or the dedicated isolated profile.
+   */
+  setSiteProfile(id: string, profile: SiteProfileBinding): Promise<void>
   /**
    * Remove a website session with its browser profile and playbook.
    * @param id - the session id.

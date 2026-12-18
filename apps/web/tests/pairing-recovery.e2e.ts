@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url'
 import { chromium } from 'playwright'
 import { expect, it, onTestFinished } from 'vitest'
 import { captureStableAria, compareOrRefreshGolden, launchWebScaffold, webSnapshotMode } from './scaffold.ts'
-import { openSettings, ZH_BROWSER_LOCALE } from './support.ts'
+import { fetchLoopback, openSettings, ZH_BROWSER_LOCALE } from './support.ts'
 
 it.each(['zh', 'en'])('recovers and replaces a request from the same browser and IP after repeated failures in %s', async (language) => {
   const root = await mkdtemp(join(tmpdir(), 'dsh-pairing-recovery-'))
@@ -36,12 +36,12 @@ it.each(['zh', 'en'])('recovers and replaces a request from the same browser and
     await applicant.route('**/pairing/status', async (route) => {
       if (held) { await route.continue(); return }
       held = true
-      const response = await route.fetch()
+      const response = await fetchLoopback(route)
       oldRead.resolve(undefined)
       try {
         await releaseOldRead.promise
         if (route.request().failure()?.errorText === 'net::ERR_ABORTED') await route.abort('aborted')
-        else await route.fulfill({ response })
+        else await route.fulfill({ status: response.status, headers: response.headers, body: response.body })
       } finally { oldReadSettled.resolve(undefined) }
     })
     try {

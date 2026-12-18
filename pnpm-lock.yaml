@@ -2534,6 +2534,9 @@ importers:
       '@hackdevcode/dsh-llm':
         specifier: workspace:*
         version: link:../../llm/llm
+      '@hackdevcode/dsh-mcp-directory':
+        specifier: workspace:*
+        version: link:../../mcp/mcp-directory
       '@hackdevcode/dsh-session':
         specifier: workspace:*
         version: link:../../core/session
@@ -7077,6 +7080,9 @@ importers:
       '@hackdevcode/dsh-memory-store':
         specifier: workspace:*
         version: link:../../memory/memory-store
+      '@hackdevcode/dsh-website-playbooks':
+        specifier: workspace:*
+        version: link:../../memory/website-playbooks
       '@testing-library/react':
         specifier: ^16.3.3
         version: 16.3.3(@testing-library/dom@10.4.2)(@types/react-dom@19.3.0(@types/react@19.3.3))(@types/react@19.3.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
@@ -15209,6 +15215,9 @@ importers:
 
   packages/guard/audit-log:
     dependencies:
+      '@hackdevcode/dsh-error':
+        specifier: workspace:*
+        version: link:../../util/error
       '@hackdevcode/dsh-home-paths':
         specifier: workspace:*
         version: link:../../util/home-paths
@@ -17176,6 +17185,9 @@ importers:
       '@hackdevcode/dsh-typert-protocol':
         specifier: workspace:*
         version: link:../../typert/protocol
+      '@hackdevcode/dsh-website-playbooks':
+        specifier: workspace:*
+        version: link:../../memory/website-playbooks
 
   packages/media/media-cache:
     dependencies:

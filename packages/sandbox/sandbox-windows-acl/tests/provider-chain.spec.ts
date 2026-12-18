@@ -7,7 +7,9 @@
  * runner.spec.ts on win32 hosts.
  */
 
+import { mkdtempSync, realpathSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
 import { Context } from '@hackdevcode/cordis'
 import type { SandboxPolicy } from '@hackdevcode/dsh-sandbox'
@@ -54,5 +56,33 @@ describe('windows-acl win32 chain (LocalSandboxProvider)', () => {
     expect(confined.argv.slice(-4)).toEqual(['--mode', 'read-only', '--', 'true'])
     expect(confined.enforcement).toBe('partial')
     expect(confined.runnerFailureRules).toEqual([{ allowedExitCodes: [127], fatalSignatures: ['windows-acl-run: '] }])
+  })
+
+  it('agentless workspace-write appends validated canonical --additional-root flags', async () => {
+    const workspace = realpathSync.native(mkdtempSync(join(tmpdir(), 'dsh-acl-chain-ws-')))
+    const extra = realpathSync.native(mkdtempSync(join(tmpdir(), 'dsh-acl-chain-extra-')))
+    const sandbox = await setup({
+      platform: 'win32',
+      windowsAclRunnerArgs: ['node', 'windows-acl-runner.js'],
+    })
+    try {
+      const confined = await sandbox.confine(['pwsh', '/Command', 'x'], {
+        mode: 'workspace-write',
+        workspaceRoot: workspace,
+        additionalWritableRoots: [extra, extra],
+      })
+      expect(confined.argv).toEqual([
+        'node', 'windows-acl-runner.js',
+        '--workspace', workspace,
+        '--temp', tmpdir(),
+        '--mode', 'workspace-write',
+        '--additional-root', extra,
+        '--',
+        'pwsh', '/Command', 'x',
+      ])
+    } finally {
+      rmSync(workspace, { recursive: true, force: true })
+      rmSync(extra, { recursive: true, force: true })
+    }
   })
 })

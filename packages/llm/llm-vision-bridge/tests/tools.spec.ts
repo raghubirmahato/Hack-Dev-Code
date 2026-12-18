@@ -96,7 +96,7 @@ class ScriptedRoutes extends LlmAdapter {
     }
     if (this.chatRequests.length === 2) {
       // The second call names the first file by the handle the first result gave it.
-      const handle = /Zoomed into [^\n]* of (sha256:[0-9a-f]{8}) /u.exec(texts(options).join('\n'))?.[1] ?? 'missing'
+      const handle = /Zoomed into [^\n]* of (sha256:[0-9a-f]{16}) /u.exec(texts(options).join('\n'))?.[1] ?? 'missing'
       yield * toolCall('compare-1', 'compare_images', { reference: this.files.render, candidate: handle, focus: '3d' })
       return
     }
@@ -187,7 +187,7 @@ describe('inspect_image and compare_images', () => {
     const zoomed = inspect?.messages[0]?.content.find(block => block.type === 'image')
     expect(zoomed?.type === 'image' ? zoomed.attachment.width : 0).toBe(1280)
     const first = texts(routes.chatRequests[1]).join('\n')
-    expect(first).toMatch(/Zoomed into 0,0 50x40 of sha256:[0-9a-f]{8} \S*reference\.png \(120x80\), enlarged to 1280x1024/u)
+    expect(first).toMatch(/Zoomed into 0,0 50x40 of sha256:[0-9a-f]{16} \S*reference\.png \(120x80\), enlarged to 1280x1024/u)
     expect(first).toContain('Answer from mixed/vl (focus 3d):\nVision answer 1.')
     // The zoomed corner is all red, and the colours are measured, not described.
     expect(first).toMatch(/main colours #ff0000 100%/u)
@@ -201,7 +201,7 @@ describe('inspect_image and compare_images', () => {
     expect(second).not.toMatch(/- (top-right|right|bottom-right):/u)
     expect(second).toContain('Differences from mixed/vl (focus 3d):\nVision answer 2.')
     // The difference picture is stored and named by a handle the model can open; the vision model is not sent it.
-    expect(second).toMatch(/Compared at 96x96\. Difference image: sha256:[0-9a-f]{8} \(\d+x\d+, the reference in grey with /u)
+    expect(second).toMatch(/Compared at 96x96\. Difference image: sha256:[0-9a-f]{16} \(\d+x\d+, the reference in grey with /u)
     expect(second).toMatch(/differing pixels in red; \d+\.\d% of pixels differ\)\. Open it with inspect_image/u)
 
     // Unloading the vision bridge removes both tools and the skill.

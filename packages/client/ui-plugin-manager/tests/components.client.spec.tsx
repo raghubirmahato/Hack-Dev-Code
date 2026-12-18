@@ -868,6 +868,38 @@ describe('PluginManagerPage', () => {
     expect(locked.getAttribute('title')).toBe(en.reasonManagementRequired)
   })
 
+  it('offers the whole card description in a tooltip only when its one line is clipped', () => {
+    const description = 'A long experimental plugin description that the card clamps to one line with an ellipsis.'
+    const scrollWidth = vi.spyOn(Element.prototype, 'scrollWidth', 'get').mockReturnValue(400)
+    const clientWidth = vi.spyOn(Element.prototype, 'clientWidth', 'get').mockReturnValue(120)
+    onTestFinished(() => {
+      scrollWidth.mockRestore()
+      clientWidth.mockRestore()
+      vi.unstubAllGlobals()
+      vi.useRealTimers()
+    })
+    cleanup()
+    renderTab({ packages: [pkg({
+      name: 'dsh-long-description',
+      meta: { title: { en: 'Long description plugin' }, description: { en: description } },
+    })] })
+    expect(screen.getByText(description)).toBeTruthy()
+    const button = screen.getByRole('button', { name: en.openDetail.replace('{name}', 'Long description plugin') })
+    vi.useFakeTimers()
+    fireEvent.pointerEnter(button)
+    act(() => { vi.advanceTimersByTime(400) })
+    expect(screen.getByRole('tooltip').textContent).toBe(description)
+    vi.useRealTimers()
+    cleanup()
+    // Layout observation is optional: the card still renders its description when the API is absent.
+    vi.stubGlobal('ResizeObserver', undefined)
+    renderTab({ packages: [pkg({
+      name: 'dsh-long-description',
+      meta: { title: { en: 'Long description plugin' }, description: { en: description } },
+    })] })
+    expect(screen.getByText(description)).toBeTruthy()
+  })
+
   it('omits hidden bundles while retaining other optional and third-party bundles', () => {
     renderTab({
       packages: [
@@ -3191,4 +3223,88 @@ it('distinguishes lost results, pending acceptance, and unknown outcomes', () =>
   fireEvent.click(screen.getByRole('button', { name: dict.installEditAria }))
   expect(actions.reconcileInstall).toHaveBeenCalledTimes(1)
   expect(actions.cancelInstall).toHaveBeenCalledTimes(1)
+})
+
+it('bounds a large plugin catalog per group, pages on request, and keeps actions, status, and the More list', () => {
+  const installed = Array.from({ length: 300 }, (_, index) => pkg({
+    name: `dsh-installed-${String(index).padStart(3, '0')}`,
+    enabled: index !== 1,
+  }))
+  const official = Array.from({ length: 250 }, (_, index) => pkg({
+    name: `dsh-official-${String(index).padStart(3, '0')}`,
+    official: true, optional: true, installed: false, removable: false, enabled: false,
+  }))
+  const items = Array.from({ length: 60 }, (_, index) => ({
+    id: `item-${String(index).padStart(2, '0')}`,
+    label: `Item ${String(index).padStart(2, '0')}`,
+  }))
+  const { actions } = renderTab({ packages: [...installed, ...official] }, { items })
+  const group = (id: string): HTMLElement => document.querySelector(`[data-plugin-group="${id}"]`) as HTMLElement
+  const packageNames = (id: string): (string | null)[] =>
+    [...group(id).querySelectorAll('[data-plugin-package]')].map(card => card.getAttribute('data-plugin-package'))
+  const itemIds = (): (string | null)[] =>
+    [...group('basic').querySelectorAll('[data-plugin-item]')].map(card => card.getAttribute('data-plugin-item'))
+  // Only the first window of each group mounts, in the Host's order, with status and category intact.
+  expect(packageNames('extensions')).toEqual(official.slice(0, 50).map(entry => entry.name))
+  expect(packageNames('bundles')).toEqual(installed.slice(0, 50).map(entry => entry.name))
+  expect(itemIds()).toEqual(items.slice(0, 50).map(item => item.id))
+  expect(document.querySelectorAll('[data-plugin-package]')).toHaveLength(100)
+  expect(document.querySelectorAll('[data-plugin-item]')).toHaveLength(50)
+  expect(group('bundles').querySelector('[data-plugin-package="dsh-installed-001"]')?.getAttribute('data-plugin-status')).toBe('disabled')
+  expect(group('bundles').querySelector('[data-plugin-package="dsh-installed-000"]')?.getAttribute('data-plugin-status')).toBe('running')
+  // Actions on the mounted window work.
+  const firstCard = group('bundles').querySelector('[data-plugin-package="dsh-installed-000"]') as HTMLElement
+  fireEvent.click(within(firstCard).getByRole('switch'))
+  expect(actions.setEnabled).toHaveBeenCalledExactlyOnceWith('dsh-installed-000', false)
+  fireEvent.click(within(firstCard).getByRole('button', { name: en.openDetail.replace('{name}', 'dsh-installed-000') }))
+  expect(document.querySelector('[data-plugin-detail="dsh-installed-000"]')).not.toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: en.backToList }))
+  // Show more appends one window of that group without mounting the rest.
+  fireEvent.click(within(group('bundles')).getByRole('button', { name: en.showMorePlugins.replace('{count}', '250') }))
+  expect(packageNames('bundles')).toEqual(installed.slice(0, 100).map(entry => entry.name))
+  expect(packageNames('extensions')).toHaveLength(50)
+  fireEvent.click(within(group('basic')).getByRole('button', { name: en.showMorePlugins.replace('{count}', '10') }))
+  expect(itemIds()).toEqual(items.map(item => item.id))
+  expect(within(group('basic')).queryByRole('button', { name: /Show \d+ more plugins/ })).toBeNull()
+  // The More list uses the same bounded window.
+  fireEvent.click(screen.getByRole('button', { name: en.moreAction }))
+  expect(packageNames('more')).toEqual(official.slice(0, 50).map(entry => entry.name))
+  fireEvent.click(within(group('more')).getByRole('button', { name: en.showMorePlugins.replace('{count}', '200') }))
+  expect(packageNames('more')).toHaveLength(100)
+})
+
+it('bounds a large bundle component list, resets the window for each filter query, and keeps row actions working', () => {
+  const rows = Array.from({ length: 600 }, (_, index) => {
+    const suffix = String(index).padStart(4, '0')
+    return row({
+      rowId: `row-${suffix}`,
+      entryId: `include:row-${suffix}` as PluginEntryId,
+      moduleName: `@acme/component-${suffix}`,
+      meta: { title: { en: `Component ${suffix}` }, description: { en: `Description ${suffix}` } },
+    })
+  })
+  const { actions } = renderTab({ packages: [pkg({ rows })] })
+  fireEvent.click(screen.getByRole('button', { name: en.openDetail.replace('{name}', 'dsh-better-sidebar') }))
+  const detail = document.querySelector('[data-plugin-detail]') as HTMLElement
+  const rowIds = (): (string | null)[] =>
+    [...detail.querySelectorAll('[data-plugin-row]')].map(item => item.getAttribute('data-plugin-row'))
+  expect(rowIds()).toHaveLength(100)
+  expect(rowIds()[0]).toBe('include:row-0000')
+  expect(rowIds().at(-1)).toBe('include:row-0099')
+  fireEvent.click(within(detail).getByRole('button', { name: en.showMoreComponents.replace('{count}', '500') }))
+  expect(rowIds()).toHaveLength(200)
+  expect(rowIds().at(-1)).toBe('include:row-0199')
+  // A new query searches the shared index over every row and restarts at the first window.
+  const search = within(detail).getByRole('searchbox', { name: en.partsFilter })
+  fireEvent.change(search, { target: { value: 'row-0420' } })
+  expect(rowIds()).toEqual(['include:row-0420'])
+  expect(within(detail).queryByRole('button', { name: /Show \d+ more components/ })).toBeNull()
+  fireEvent.click(within(detail).getByRole('switch', { name: en.partToggle.replace('{name}', 'Component 0420') }))
+  expect(actions.setRowEnabled).toHaveBeenCalledExactlyOnceWith('include:row-0420', false)
+  fireEvent.change(search, { target: { value: 'component' } })
+  expect(rowIds()).toHaveLength(100)
+  expect(within(detail).getByRole('button', { name: en.showMoreComponents.replace('{count}', '500') })).toBeTruthy()
+  fireEvent.change(search, { target: { value: '' } })
+  expect(rowIds()).toHaveLength(100)
+  expect(rowIds().at(-1)).toBe('include:row-0099')
 })

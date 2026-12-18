@@ -106,7 +106,7 @@ describe('real Loader composition', () => {
     expect(adapter.received.map(options => options.model)).toEqual(['vl', 'chat'])
     expect(adapter.received.at(-1)?.messages[0]?.content[1]).toEqual({
       type: 'text',
-      text: '[image sha256:eeeeeeee, 640x480, described for this text-only model]\n'
+      text: '[image sha256:eeeeeeeeeeeeeeee, 640x480, described for this text-only model]\n'
         + 'A login form with an empty password field.\n[end of image description]',
     })
   })

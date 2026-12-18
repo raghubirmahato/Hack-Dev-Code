@@ -202,6 +202,15 @@ export class SessionEventStream extends RemoteJournalStream<
     this.releaseBefore(firstSeq)
   }
 
+  /**
+   * Forget older records buffered in memory; later page reads fetch them from
+   * the Host again from the published window's first cursor.
+   */
+  discardBufferedOlder(): void {
+    this.buffered.records = []
+    this.buffered.hostHasMore = false
+  }
+
   /** @inheritdoc */
   protected override async * follow(
     request: ClientSessionPageRequest,

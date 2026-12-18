@@ -16,7 +16,9 @@ const FAILURE_EXPECTED = fileURLToPath(new URL('./expected/default-workspace/fai
 const MODE = webSnapshotMode()
 
 describe.skipIf(MODE === 'record')('web e2e: default Workspace', () => {
-  it('prepares a blank Session on startup, reuses it after reload, and sends through the ordinary composer', async () => {
+  // The shared recording drives a POSIX bash tool call; Windows ships pwsh and
+  // therefore replays a different system prompt and tool catalog.
+  it.skipIf(process.platform === 'win32')('prepares a blank Session on startup, reuses it after reload, and sends through the ordinary composer', async () => {
     const fixture = await selectedSessionFixture(FIXTURE)
     const scaffold = await launchWebScaffold({
       firstUse: true,
@@ -160,20 +162,20 @@ describe.skipIf(MODE === 'record')('web e2e: default Workspace', () => {
       try {
         await page.goto(scaffold.authenticatedUrl)
         const input = page.locator('[data-composer-input][contenteditable="true"]').first()
-        const notice = page.getByRole('alert').filter({ hasText: '\u65e0\u6cd5\u521b\u5efa\u9ed8\u8ba4\u5de5\u4f5c\u533a' })
+        const notice = page.getByRole('alert').filter({ hasText: 'Unable to create default workspace' })
         await notice.waitFor()
         expect(scaffold.ctx.workspaceRegistry.list()).toEqual([])
         expect(scaffold.ctx.sessions.list()).toEqual([])
         await compareOrRefreshGolden(FAILURE_EXPECTED, await notice.ariaSnapshot(), MODE)
         expect(await page.getByRole('dialog').count()).toBe(0)
         expect(await input.count()).toBe(0)
-        await page.getByRole('button', { name: '\u9009\u62e9\u5de5\u4f5c\u533a', exact: true }).click()
-        const picker = page.getByRole('dialog', { name: '\u9009\u62e9\u5de5\u4f5c\u533a\u76ee\u5f55' })
+        await page.getByRole('button', { name: 'Choose workspace', exact: true }).click()
+        const picker = page.getByRole('dialog', { name: 'Select Workspace Directory' })
         await picker.waitFor()
-        await picker.getByRole('button', { name: '\u7f16\u8f91\u8def\u5f84', exact: true }).click()
-        await picker.getByRole('textbox', { name: '\u7f16\u8f91\u8def\u5f84' }).fill(chosen)
+        await picker.getByRole('button', { name: 'Edit path', exact: true }).click()
+        await picker.getByRole('textbox', { name: 'Edit path' }).fill(chosen)
         await page.keyboard.press('Enter')
-        await picker.getByRole('button', { name: '\u6253\u5f00', exact: true }).click()
+        await picker.getByRole('button', { name: 'Open', exact: true }).click()
         await picker.waitFor({ state: 'hidden' })
         await expect.poll(() => scaffold.ctx.workspaceRegistry.list().length).toBe(1)
         await input.waitFor()

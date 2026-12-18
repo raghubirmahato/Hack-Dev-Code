@@ -28,6 +28,8 @@ export interface Config {
   dbPath?: string
   /** Maximum cached entries retained before least-recently-used rows are pruned. */
   maxEntries?: number
+  /** Maximum total size of cached JSON payloads retained, in UTF-8 bytes, before least-recently-used rows are pruned. */
+  maxBytes?: number
 }
 
 /**
@@ -68,10 +70,12 @@ export class MediaCache extends Service {
   static Config: z<Config> = z.object({
     dbPath: z.string().description('SQLite file path for cached OCR, vision descriptions, and transcripts; defaults under Hack Dev Code home.'),
     maxEntries: z.natural().min(10).max(500_000).default(5_000).description('Maximum cached media entries kept before LRU eviction.'),
+    maxBytes: z.natural().min(1).max(1024 * 1024 * 1024).default(64 * 1024 * 1024).description('Maximum total UTF-8 bytes of cached JSON payloads before LRU eviction; single entries larger than this are not cached.'),
   })
 
   private readonly dbPath: string
   private readonly maxEntries: number
+  private readonly maxBytes: number
   private db: DatabaseSync | undefined
   private opening: Promise<DatabaseSync> | undefined
   private closeGeneration = 0
@@ -89,6 +93,7 @@ export class MediaCache extends Service {
       ? config.dbPath
       : join(resolveDshHome(), 'cache', 'media-cache.sqlite')
     this.maxEntries = Math.max(1, Math.floor(config.maxEntries ?? 5_000))
+    this.maxBytes = Math.max(1, Math.floor(config.maxBytes ?? 64 * 1024 * 1024))
     ctx.effect(() => () => {
       this.disposed = true
       this.close()
@@ -189,7 +194,9 @@ export class MediaCache extends Service {
   }
 
   /**
-   * Store one derived media output and enforce the configured LRU row limit.
+   * Store one derived media output and enforce the configured LRU row and byte limits.
+   * An output whose JSON payload exceeds `maxBytes` is not cached; an older value under
+   * the same key is removed so callers do not observe stale output.
    * @param contentHash - content digest.
    * @param kind - entry kind.
    * @param pipelineVersion - pipeline version string.
@@ -199,6 +206,13 @@ export class MediaCache extends Service {
     if (value === undefined || typeof value === 'function' || typeof value === 'symbol') return
     const payload: string | undefined = JSON.stringify(value)
     if (typeof payload !== 'string') return
+    const payloadBytes = Buffer.byteLength(payload, 'utf8')
+    if (payloadBytes > this.maxBytes) {
+      const db = await this.open()
+      db.prepare('DELETE FROM media_cache WHERE content_hash = ? AND kind = ? AND pipeline_version = ?')
+        .run(contentHash, kind, pipelineVersion)
+      return
+    }
     const db = await this.open()
     const now = this.nextAccessTimestamp()
     db.prepare(
@@ -207,14 +221,20 @@ export class MediaCache extends Service {
        ON CONFLICT(content_hash, kind, pipeline_version)
        DO UPDATE SET payload = excluded.payload, last_accessed_at = excluded.last_accessed_at`,
     ).run(contentHash, kind, pipelineVersion, payload, now, now)
-    const countRow = db.prepare('SELECT COUNT(*) AS count FROM media_cache').get() as { count?: number } | undefined
-    const excess = (countRow?.count ?? 0) - this.maxEntries
-    if (excess > 0) {
-      db.prepare(
-        `DELETE FROM media_cache WHERE rowid IN (
-           SELECT rowid FROM media_cache ORDER BY last_accessed_at ASC, created_at ASC, rowid ASC LIMIT ?
-         )`,
-      ).run(excess)
+    const totals = db.prepare(
+      'SELECT COUNT(*) AS count, COALESCE(SUM(LENGTH(CAST(payload AS BLOB))), 0) AS bytes FROM media_cache',
+    ).get() as { count?: number; bytes?: number } | undefined
+    let count = totals?.count ?? 0
+    let bytes = totals?.bytes ?? 0
+    while (count > this.maxEntries || bytes > this.maxBytes) {
+      const oldest = db.prepare(
+        'SELECT rowid AS id, LENGTH(CAST(payload AS BLOB)) AS bytes FROM media_cache ORDER BY last_accessed_at ASC, created_at ASC, rowid ASC LIMIT 1',
+      ).get() as { id?: number; bytes?: number } | undefined
+      if (oldest === undefined || typeof oldest.id !== 'number') break
+      db.prepare('DELETE FROM media_cache WHERE rowid = ?').run(oldest.id)
+      count -= 1
+      bytes -= typeof oldest.bytes === 'number' ? oldest.bytes : 0
+      if (bytes < 0) bytes = 0
     }
   }
 

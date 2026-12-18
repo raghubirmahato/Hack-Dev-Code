@@ -83,7 +83,10 @@ class PresentationRuntime extends PtcRuntime {
   run(): Promise<never> { return Promise.reject(new Error('Unexpected PTC execution in a presentation test')) }
 }
 
-async function load(exclusive = false, mode?: string, toolCallTimeoutMs?: number, toolOrder?: string[], rootRegistry: 'native' | 'ptc' = 'native') {
+async function load(
+  exclusive = false, mode?: string, toolCallTimeoutMs?: number, toolOrder?: string[], rootRegistry: 'native' | 'ptc' = 'native',
+  argsFor?: (root: string) => (() => Promise<string[]> | string[]),
+) {
   const root = await mkdtemp(join(tmpdir(), 'dsh-browser-mcp-'))
   roots.push(root)
   const model = new FixtureModel()
@@ -94,7 +97,12 @@ async function load(exclusive = false, mode?: string, toolCallTimeoutMs?: number
     ['fs', LocalFileSystem], ['workingDirectory', WorkingDirectory],
     ['model', { inject: ['llm'], apply(ctx: Context) { ctx.effect(() => ctx.llm.registerAdapter(['fixture'], model)) } }],
     ['browser', { inject: ['browserUse', 'agents', 'tools', 'systemPrompt', 'workingDirectory'], apply(ctx: Context) {
-      mountSessionMcp(ctx, { name: 'browser-fixture', exclusive, command: process.execPath, args: [fixture, root, ...mode === undefined ? [] : [mode]], ...toolCallTimeoutMs === undefined ? {} : { toolCallTimeoutMs, env: {} } })
+      mountSessionMcp(ctx, {
+        name: 'browser-fixture', exclusive, command: process.execPath,
+        args: argsFor === undefined ? [fixture, root, ...mode === undefined ? [] : [mode]] : [],
+        ...argsFor === undefined ? {} : { resolveArgs: argsFor(root) },
+        ...toolCallTimeoutMs === undefined ? {} : { toolCallTimeoutMs, env: {} },
+      })
     } }],
   ])
   const configPath = join(root, 'cordis.yml')
@@ -738,5 +746,22 @@ describe('Session MCP Loader composition', () => {
     expect((await warm(ctx, future.agent)).tools.some(tool => tool.name === TOOL)).toBe(true)
     expect((await execute(ctx, existing.agent)).isError).toBe(true)
     expect((await execute(ctx, future.agent)).isError).toBe(false)
+  })
+
+  it('resolves deferred browser arguments once for each new Session', async () => {
+    let calls = 0
+    const { ctx } = await load(false, undefined, undefined, undefined, 'native', root => async () => {
+      calls += 1
+      return [fixture, root]
+    })
+    expect(calls).toBe(0)
+    const first = await ctx.agents.create({ sessionId: brandString<SessionId>('deferred-first') })
+    await warm(ctx, first.agent)
+    expect(calls).toBe(1)
+    expect(ctx.tools.getAll(first.agent).some(tool => tool.name === TOOL)).toBe(true)
+    const second = await ctx.agents.create({ sessionId: brandString<SessionId>('deferred-second') })
+    await warm(ctx, second.agent)
+    expect(calls).toBe(2)
+    expect((await execute(ctx, second.agent)).isError).toBe(false)
   })
 })

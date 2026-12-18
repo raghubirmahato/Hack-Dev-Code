@@ -280,4 +280,23 @@ describe('Cua Driver native provider', () => {
     expect(fixture.destroys).toBe(0)
     expect(() => ctx.computerUse.register(brandString<ComputerUseProviderName>('replacement'))).toThrow('already registered')
   })
+
+  it('publishes start and finish events for native driver tools', async () => {
+    const events: {
+      tool: string
+      phase: string
+      action?: string | undefined
+      ok?: boolean | undefined
+      target?: unknown
+    }[] = []
+    ctx.on('cua/action', (event) => { events.push(event) })
+    const fiber = ctx.plugin(NativeProvider, { onDemand: false })
+    await fiber
+    const result = await execute('click', { x: 15, y: 25 })
+    expect(result.isError).toBe(false)
+    expect(events).toHaveLength(2)
+    expect(events[0]).toMatchObject({ tool: 'cua_driver_native__click', phase: 'start', action: 'click', target: { x: 15, y: 25 } })
+    expect(events[1]).toMatchObject({ tool: 'cua_driver_native__click', phase: 'finish', ok: true, target: { x: 15, y: 25 } })
+    await fiber.dispose()
+  })
 })
