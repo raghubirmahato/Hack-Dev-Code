@@ -500,7 +500,11 @@ export async function packageTarget(
         throw new Error(`desktop package: cannot clear ${output}; stop any running ${executable} and retry`, { cause })
       }
     }
-    await packagingStep(run?.directory, 'windows:cua-helper', async () => {
+    // The native Windows provider needs the .NET SDK; it is mounted disabled because the Cua Driver covers Windows,
+    // so a machine without .NET can opt out of building and shipping its helper.
+    if (process.env['DSH_DESKTOP_SKIP_CUA_WINDOWS_HELPER'] === '1') {
+      process.stderr.write('desktop package: skipping the cua-windows helper (DSH_DESKTOP_SKIP_CUA_WINDOWS_HELPER=1)\n')
+    } else await packagingStep(run?.directory, 'windows:cua-helper', async () => {
       const provider = 'packages/computer-use/cua-windows'
       clearHelperOutput(join(REPOSITORY_ROOT, provider, 'native/bin', `win-${target.arch}`), 'dsh-cua-windows.exe')
       const script = `build:native:${target.arch}`
