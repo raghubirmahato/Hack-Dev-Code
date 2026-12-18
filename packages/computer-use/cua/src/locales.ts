@@ -14,15 +14,6 @@ export const ja = {
   sessionDetail: '許可すると、エージェントはこのセッション中にこのアプリの内容を確認して操作できます。',
   approve: 'このセッションで許可',
 } satisfies Record<keyof typeof en, string>
-
-/** Spanish dictionary, checked against the English keys. */
-export const es = {
-  question: '¿Permitir que el agente controle esta aplicación mediante Computer Use?',
-  detail: 'Si lo permites, el agente podrá ver y controlar esta aplicación. Puedes gestionar los permisos de las aplicaciones en cualquier momento en la configuración del complemento.',
-  sessionDetail: 'Si lo permites, el agente podrá ver y controlar esta aplicación durante esta sesión.',
-  approve: 'Permitir durante esta sesión',
-} satisfies Record<keyof typeof en, string>
-
 /** French dictionary, checked against the English keys. */
 export const fr = {
   question: 'Autoriser l’agent à contrôler cette application via Computer Use ?',
@@ -30,15 +21,6 @@ export const fr = {
   sessionDetail: 'Une fois autorisé, l’agent peut consulter et utiliser cette application pendant cette session.',
   approve: 'Autoriser pour cette session',
 } satisfies Record<keyof typeof en, string>
-
-/** German dictionary, checked against the English keys. */
-export const de = {
-  question: 'Darf der Agent diese Anwendung über Computer Use steuern?',
-  detail: 'Nach der Freigabe kann der Agent diese App einsehen und bedienen. Sie können App-Berechtigungen jederzeit in den Plugin-Einstellungen verwalten.',
-  sessionDetail: 'Nach der Freigabe kann der Agent diese App für diese Sitzung einsehen und bedienen.',
-  approve: 'Für diese Sitzung zulassen',
-} satisfies Record<keyof typeof en, string>
-
 /** Russian dictionary, checked against the English keys. */
 export const ru = {
   question: 'Разрешить агенту управлять этим приложением через Computer Use?',
@@ -46,15 +28,6 @@ export const ru = {
   sessionDetail: 'После разрешения агент сможет просматривать это приложение и управлять им в этом сеансе.',
   approve: 'Разрешить для этого сеанса',
 } satisfies Record<keyof typeof en, string>
-
-/** Portuguese dictionary, checked against the English keys. */
-export const pt = {
-  question: 'Permitir que o agente controle este aplicativo via Computer Use?',
-  detail: 'Depois de permitido, o agente poderá visualizar e operar este aplicativo. Você pode gerenciar as permissões de aplicativos a qualquer momento nas configurações do plugin.',
-  sessionDetail: 'Depois de permitido, o agente poderá visualizar e operar este aplicativo nesta sessão.',
-  approve: 'Permitir nesta sessão',
-} satisfies Record<keyof typeof en, string>
-
 /** Display translations resolved by the Client; wire choices stay unchanged. */
 export const applicationAccessDisplay = {
   question: {

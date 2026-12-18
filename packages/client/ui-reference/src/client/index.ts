@@ -1,21 +1,8 @@
 /**
- * Unified Web `@` reference source. File and session discovery run through
- * the cancellable generated Remote namespaces in parallel with deterministic
- * ordering and labels.
- * Candidate requests retain an existing Client Session through completion
- * and wait for its initial history open to succeed before contacting the Host.
- *
- * Rows carry only what distinguishes them: a file names its parent directory
- * (nothing at the workspace root), a directory listing names none because its
- * breadcrumb already does, and a session names its workspace only when that
- * workspace is not the current one. A session is dated from the Host session
- * list, so the `@` menu and the session list never disagree about its age.
- *
- * A file or folder mention in sent text renders as a chip only after the
- * Session's filesystem confirms the path exists; picking a listed candidate
- * confirms it, and any other mention stays original text until a Host stat
- * answers.
- *
+ * Searches files and Sessions in parallel. Retain the Client Session until completion and await its
+ * initial history before querying the Host. Render file chips only after a pick or a successful path
+ * check.
+ * @see [Candidate flow](../../README.md#candidate-flow)
  * @module @hackdevcode/dsh-client-ui-reference/client
  */
 // Type-only: pulls the generated Remote API and ctx.remote merge through the Client assembly boundary.
@@ -26,7 +13,10 @@ import type {} from '@hackdevcode/dsh-client-ui-sidebar-right/client'
 import type {} from '@hackdevcode/dsh-client-ui-renderer/client'
 import type { Context as ClientContext } from '@hackdevcode/cordis'
 import type { ISessions } from '@hackdevcode/dsh-api-session-controller/client'
-import { sessionDirectory } from '@hackdevcode/dsh-api-session-controller/client/directories'
+import {
+  effectiveSessionDirectory,
+  sessionDirectory,
+} from '@hackdevcode/dsh-api-session-controller/client/directories'
 import { relativeTime } from '@hackdevcode/dsh-client-ui-primitives/client'
 import type { UserTextNodeProps } from '@hackdevcode/dsh-client-ui-conversation/client'
 import {
@@ -42,7 +32,7 @@ import { formatFileMention } from '@hackdevcode/dsh-file-reference/grammar'
 import type { FileReferenceCandidate } from '@hackdevcode/dsh-file-reference/types'
 import type { SessionReferenceMentionCandidate } from '@hackdevcode/dsh-session-reference/types'
 import { abbreviateHomePath, fileAddressFor, resolveWorkspacePath } from '@hackdevcode/dsh-util-workspace-path'
-import { en, ja, es, fr, de, ru, pt, NS, type ReferenceKey } from './locales.ts'
+import { en, NS, type ReferenceKey } from './locales.ts'
 import { registerReferenceMenu } from './context-menu.ts'
 import { registerSessionDrop } from './session-drop.ts'
 
@@ -64,7 +54,7 @@ export const inject = [
  * @param ctx - client root context.
  */
 export function apply(ctx: ClientContext): void {
-  ctx.effect(() => ctx.locale.register(NS, { en, ja, es, fr, de, ru, pt }), 'ui-reference: dictionaries')
+  ctx.effect(() => ctx.locale.register(NS, { en }), 'ui-reference: dictionaries')
   const t = ctx.locale.bind(NS)
   ctx.inject(['contextMenus', 'conversation'], (menuCtx) => { registerReferenceMenu(menuCtx, t) })
   ctx.inject(['conversation'], (dropCtx) => { registerSessionDrop(dropCtx, t) })
@@ -159,7 +149,7 @@ export function apply(ctx: ClientContext): void {
         if (value.fileKind === 'directory' && action === 'drill') {
           return { text: value.mention, continue: true }
         }
-        const mention = absoluteMention(value.mention, sessionDirectory(sessions, session.sessionId))
+        const mention = absoluteMention(value.mention, effectiveSessionDirectory(sessions, session.sessionId))
         // The Host has just listed this path, so its sent echo renders as a chip without a stat.
         presence.confirm(session.sessionId, mentionPath(mention))
         return {

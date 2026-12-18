@@ -1,7 +1,7 @@
 {
   "name": "@hackdevcode/dsh-base",
   "description": "The shared dsh core as a profile bundle: the first patch layer of base-backed profiles, inserting core rows over the empty profile root",
-  "version": "0.3.0-rc.2",
+  "version": "0.3.0-rc.4",
   "publishConfig": {
     "access": "public"
   },
@@ -127,7 +127,6 @@
     "@hackdevcode/dsh-tool-subagent-control": "workspace:*",
     "@hackdevcode/dsh-tool-todo": "workspace:*",
     "@hackdevcode/dsh-tool-web": "workspace:*",
-    "@hackdevcode/dsh-tool-workflow": "workspace:*",
     "@hackdevcode/dsh-tools": "workspace:*",
     "@hackdevcode/dsh-typert-loader": "workspace:*",
     "@hackdevcode/dsh-typert-registry": "workspace:*",
@@ -138,7 +137,6 @@
     "@hackdevcode/dsh-web-deepseek-api": "workspace:*",
     "@hackdevcode/dsh-web-fetch-http": "workspace:*",
     "@hackdevcode/dsh-web-search-deepseek": "workspace:*",
-    "@hackdevcode/dsh-workflow-ptc": "workspace:*",
     "@hackdevcode/dsh-working-directory": "workspace:*",
     "@hackdevcode/dsh-working-directory-context": "workspace:*"
   },

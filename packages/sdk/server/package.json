@@ -1,7 +1,7 @@
 {
   "name": "@hackdevcode/dsh-sdk-jsonrpc-server",
   "description": "Stdio JSON-RPC server plugin for out-of-process Hack Dev Code SDK clients",
-  "version": "0.3.0-rc.2",
+  "version": "0.3.0-rc.4",
   "publishConfig": {
     "access": "public"
   },

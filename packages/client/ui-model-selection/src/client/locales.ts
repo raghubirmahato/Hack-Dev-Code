@@ -11,6 +11,7 @@ export const en = {
   'trigger.fallback': 'Select model',
   'trigger.loading': 'Loading models…',
   'trigger.selectAria': 'Select model',
+  'trigger.team': 'Team',
   'trigger.aria': 'Select model, current {model}',
   'trigger.ariaEffort': 'Select model, current {model}, reasoning effort {effort}',
   'menu.aria': 'Model and reasoning effort',
@@ -38,6 +39,7 @@ export const ja = {
   'trigger.fallback': 'モデルを選択',
   'trigger.loading': 'モデルを読み込み中…',
   'trigger.selectAria': 'モデルを選択',
+  'trigger.team': 'Team',
   'trigger.aria': 'モデルを選択、現在 {model}',
   'trigger.ariaEffort': 'モデルを選択、現在 {model}、推論強度 {effort}',
   'menu.aria': 'モデルと推論強度',
@@ -55,34 +57,6 @@ export const ja = {
   'empty.models': '利用可能なモデルがありません。',
   'empty.efforts': 'このモデルには推論強度の設定がありません。',
 } satisfies Record<keyof typeof en, string>
-
-/** Spanish dictionary, checked against the English keys. */
-export const es = {
-  'provider.account': 'Cuenta DeepSeek',
-  'command.label': 'modelo',
-  'command.description': 'Selecciona el modelo para esta conversación',
-  'option.loadError': 'No se pudo cargar el catálogo: {message}',
-  'trigger.fallback': 'Seleccionar modelo',
-  'trigger.loading': 'Cargando modelos…',
-  'trigger.selectAria': 'Seleccionar modelo',
-  'trigger.aria': 'Seleccionar modelo, actual {model}',
-  'trigger.ariaEffort': 'Seleccionar modelo, {model} actual, esfuerzo de razonamiento {effort}',
-  'menu.aria': 'Esfuerzo de modelo y razonamiento.',
-  'menu.model': 'modelo',
-  'menu.effort': 'Esfuerzo',
-  'effort.providerDefault': 'Predeterminado',
-  'status.loading': 'Lista de modelos refrescante...',
-  'error.action': 'Error en la operación del modelo: {message}',
-  'error.sessionInUse': 'Esta sesión ya está en uso, posiblemente por otra instancia de DSH en ejecución (como la web dsh o la aplicación de escritorio). Salga de otras instancias de DSH en ejecución y vuelva a intentarlo.',
-  'action.reload': 'recargar',
-  'warning.groupLoad': '{name} no pudo cargar: {message}',
-  'search.placeholder': 'Buscar modelos…',
-  'search.clear': 'Borrar búsqueda',
-  'search.empty': 'No hay modelos coincidentes.',
-  'empty.models': 'No hay modelos disponibles.',
-  'empty.efforts': 'Este modelo no proporciona niveles de esfuerzo de razonamiento.',
-} satisfies Record<keyof typeof en, string>
-
 /** French dictionary, checked against the English keys. */
 export const fr = {
   'provider.account': 'Compte DeepSeek',
@@ -92,6 +66,7 @@ export const fr = {
   'trigger.fallback': 'Sélectionnez le modèle',
   'trigger.loading': 'Chargement des modèles…',
   'trigger.selectAria': 'Sélectionnez le modèle',
+  'trigger.team': 'Team',
   'trigger.aria': 'Sélectionnez le modèle, {model} actuel',
   'trigger.ariaEffort': 'Sélectionnez le modèle, {model} actuel, effort de raisonnement {effort}',
   'menu.aria': 'Effort de modélisation et de raisonnement',
@@ -109,34 +84,6 @@ export const fr = {
   'empty.models': 'Aucun modèle disponible.',
   'empty.efforts': 'Ce modèle ne fournit aucun niveau d’effort de raisonnement.',
 } satisfies Record<keyof typeof en, string>
-
-/** German dictionary, checked against the English keys. */
-export const de = {
-  'provider.account': 'DeepSeek-Konto',
-  'command.label': 'Modell',
-  'command.description': 'Wählen Sie das Modell für dieses Gespräch aus',
-  'option.loadError': 'Katalog konnte nicht geladen werden: {message}',
-  'trigger.fallback': 'Modell auswählen',
-  'trigger.loading': 'Modelle werden geladen…',
-  'trigger.selectAria': 'Modell auswählen',
-  'trigger.aria': 'Modell auswählen, aktuell {model}',
-  'trigger.ariaEffort': 'Modell auswählen, aktuell {model}, Argumentationsaufwand {effort}',
-  'menu.aria': 'Modell- und Argumentationsaufwand',
-  'menu.model': 'Modell',
-  'menu.effort': 'Aufwand',
-  'effort.providerDefault': 'Standard',
-  'status.loading': 'Erfrischende Modellliste…',
-  'error.action': 'Modellvorgang fehlgeschlagen: {message}',
-  'error.sessionInUse': 'Diese Sitzung wird bereits verwendet, möglicherweise von einer anderen laufenden DSH-Instanz (z. B. dsh Web oder der Desktop-App). Beenden Sie andere laufende DSH-Instanzen und versuchen Sie es erneut.',
-  'action.reload': 'Neu laden',
-  'warning.groupLoad': '{name} konnte nicht geladen werden: {message}',
-  'search.placeholder': 'Modelle suchen…',
-  'search.clear': 'Suche löschen',
-  'search.empty': 'Keine passenden Modelle.',
-  'empty.models': 'Keine Modelle verfügbar.',
-  'empty.efforts': 'Dieses Modell liefert keine Argumentationsaufwandsstufen.',
-} satisfies Record<keyof typeof en, string>
-
 /** Russian dictionary, checked against the English keys. */
 export const ru = {
   'provider.account': 'DeepSeek Аккаунт',
@@ -146,6 +93,7 @@ export const ru = {
   'trigger.fallback': 'Выберите модель',
   'trigger.loading': 'Загрузка моделей…',
   'trigger.selectAria': 'Выберите модель',
+  'trigger.team': 'Team',
   'trigger.aria': 'Выберите модель, текущую {model}',
   'trigger.ariaEffort': 'Выберите модель, текущую версию {model}, аргументацию {effort}',
   'menu.aria': 'Модель и рассуждения',
@@ -162,31 +110,4 @@ export const ru = {
   'search.empty': 'Нет подходящих моделей.',
   'empty.models': 'Нет доступных моделей.',
   'empty.efforts': 'Эта модель не обеспечивает обоснования уровней усилий.',
-} satisfies Record<keyof typeof en, string>
-
-/** Portuguese dictionary, checked against the English keys. */
-export const pt = {
-  'provider.account': 'DeepSeek Conta',
-  'command.label': 'Modelo',
-  'command.description': 'Selecione o modelo para esta conversa',
-  'option.loadError': 'Falha ao carregar o catálogo: {message}',
-  'trigger.fallback': 'Selecione o modelo',
-  'trigger.loading': 'Carregando modelos…',
-  'trigger.selectAria': 'Selecione o modelo',
-  'trigger.aria': 'Selecione o modelo, atual {model}',
-  'trigger.ariaEffort': 'Selecione modelo, atual {model}, esforço de raciocínio {effort}',
-  'menu.aria': 'Modelo e esforço de raciocínio',
-  'menu.model': 'Modelo',
-  'menu.effort': 'Esforço',
-  'effort.providerDefault': 'Padrão',
-  'status.loading': 'Atualizando lista de modelos…',
-  'error.action': 'Falha na operação do modelo: {message}',
-  'error.sessionInUse': 'Esta sessão já está em uso, possivelmente por outra instância DSH em execução (como dsh web ou aplicativo de desktop). Saia de outras instâncias DSH em execução e tente novamente.',
-  'action.reload': 'Recarregar',
-  'warning.groupLoad': '{name} falhou ao carregar: {message}',
-  'search.placeholder': 'Pesquisar modelos…',
-  'search.clear': 'Limpar pesquisa',
-  'search.empty': 'Não há modelos correspondentes.',
-  'empty.models': 'Nenhum modelo disponível.',
-  'empty.efforts': 'Este modelo não fornece níveis de esforço de raciocínio.',
 } satisfies Record<keyof typeof en, string>

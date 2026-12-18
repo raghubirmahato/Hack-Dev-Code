@@ -10,7 +10,7 @@ import type {} from '@hackdevcode/dsh-client-ui-layout/client'
 import type {} from '@hackdevcode/dsh-client-ui-renderer/client'
 import type {} from '@hackdevcode/dsh-client-locale/client'
 import type { StallProfileSummary } from '../../shared/stalls.ts'
-import { en, ja, es, fr, de, ru, pt } from './locales.ts'
+import { en } from './locales.ts'
 import css from './launcher.module.css'
 
 const NS = 'inspectorLauncher'
@@ -169,7 +169,7 @@ function InspectorLauncher({ t, listCaptures, markViewed, openPanel, useUnread }
  * @param openPanel - Entry-owned request that shows the bottom panel and, given a capture, loads it in Performance.
  */
 export function registerInspectorLauncher(ctx: Context, openPanel: (capture?: StallProfileSummary) => void): void {
-  ctx.effect(() => ctx.locale.register(NS, { en, ja, es, fr, de, ru, pt }))
+  ctx.effect(() => ctx.locale.register(NS, { en }))
   ctx.slots.inject('shell.overlay', () => {
     const unread = createSnapshotStore(0)
     let latest: readonly StallProfileSummary[] = []

@@ -73,43 +73,6 @@ export const ja: Record<TencentMeetingTextKey, string> = {
   'notice.connected': 'Tencent Meeting を接続しました',
   'notice.signed-out': 'Tencent Meeting からサインアウトしました',
 }
-
-/** Spanish dictionary. */
-export const es: Record<TencentMeetingTextKey, string> = {
-  'section.title': 'Cuenta de Tencent Meeting',
-  'status.checking': 'Comprobando la conexión',
-  'status.disconnected': 'No conectado',
-  'status.unavailable': 'No se puede confirmar el inicio de sesión en este momento',
-  'status.connected': 'Conectado',
-  'step.downloading': 'Descargando la habilidad de Tencent Meeting',
-  'step.authorizing': 'Esperando la autorización en la página de Tencent Meeting',
-  'step.connecting': 'Conectando',
-  'step.signing-out': 'Cerrando sesión',
-  'detail.disconnected': 'Inicie sesión en Tencent Meeting para usar reuniones, grabaciones, actas, informes de reuniones y otras funciones en las conversaciones.',
-  'detail.unavailable': 'Se conserva el inicio de sesión actual. Inténtelo de nuevo más tarde.',
-  'detail.missing': 'No se pudo descargar la habilidad de Tencent Meeting. Compruebe que esta computadora puede acceder a GitHub y vuelva a intentarlo.',
-  'detail.connected': 'Pida al agente que use Tencent Meeting directamente en una conversación.',
-  'detail.connectedAs': 'Sesión iniciada como {name}. Pida al agente que use Tencent Meeting directamente en una conversación.',
-  'detail.authorizing': 'Confirme la autorización en la página de Tencent Meeting que se abrió y luego vuelva aquí para ver el resultado. Si la página no se abrió, seleccione “Abrir página de Tencent Meeting”.',
-  hint: 'La cuenta de Tencent Meeting se comparte con tmeet en la terminal de esta computadora. Desactivar el complemento no cierra su sesión.',
-  failed: 'La acción no se completó. Inténtelo de nuevo.',
-  'action.connect': 'Conectar Tencent Meeting',
-  'action.open': 'Abrir página de Tencent Meeting',
-  'action.cancel': 'Cancelar',
-  'action.signOut': 'Cerrar sesión',
-  'action.retry': 'Reintentar',
-  'badge.connected': 'Conectado',
-  'badge.disconnected': 'No conectado',
-  'badge.connecting': 'Conectando',
-  'badge.unavailable': 'Sin confirmar',
-  'signOut.title': '¿Cerrar sesión en Tencent Meeting?',
-  'signOut.body': 'Se cerrará la sesión de tmeet, incluido tmeet en la terminal de esta computadora.',
-  'activation.title': 'Conecte su cuenta de Tencent Meeting',
-  'activation.body': 'El complemento de Tencent Meeting está activado. Conecte su cuenta de Tencent Meeting para usarlo en las conversaciones.',
-  'notice.connected': 'Tencent Meeting conectado',
-  'notice.signed-out': 'Sesión de Tencent Meeting cerrada',
-}
-
 /** French dictionary. */
 export const fr: Record<TencentMeetingTextKey, string> = {
   'section.title': 'Compte Tencent Meeting',
@@ -145,43 +108,6 @@ export const fr: Record<TencentMeetingTextKey, string> = {
   'notice.connected': 'Tencent Meeting connecté',
   'notice.signed-out': 'Déconnecté de Tencent Meeting',
 }
-
-/** German dictionary. */
-export const de: Record<TencentMeetingTextKey, string> = {
-  'section.title': 'Tencent Meeting-Konto',
-  'status.checking': 'Verbindung wird geprüft',
-  'status.disconnected': 'Nicht verbunden',
-  'status.unavailable': 'Anmeldung kann gerade nicht bestätigt werden',
-  'status.connected': 'Verbunden',
-  'step.downloading': 'Die Fertigkeit von Tencent Meeting wird heruntergeladen',
-  'step.authorizing': 'Warten auf die Autorisierung auf der Tencent Meeting-Seite',
-  'step.connecting': 'Wird verbunden',
-  'step.signing-out': 'Wird abgemeldet',
-  'detail.disconnected': 'Melden Sie sich bei Tencent Meeting an, um Besprechungen, Aufzeichnungen, Protokolle, Besprechungsberichte und weitere Funktionen in Unterhaltungen zu verwenden.',
-  'detail.unavailable': 'Die bestehende Anmeldung bleibt erhalten. Versuchen Sie es später erneut.',
-  'detail.missing': 'Die Fertigkeit von Tencent Meeting konnte nicht heruntergeladen werden. Prüfen Sie, ob dieser Computer GitHub erreichen kann, und versuchen Sie es dann erneut.',
-  'detail.connected': 'Bitten Sie den Agenten, Tencent Meeting direkt in einer Unterhaltung zu verwenden.',
-  'detail.connectedAs': 'Angemeldet als {name}. Bitten Sie den Agenten, Tencent Meeting direkt in einer Unterhaltung zu verwenden.',
-  'detail.authorizing': 'Bestätigen Sie die Autorisierung auf der geöffneten Tencent Meeting-Seite und kehren Sie dann hierher zurück, um das Ergebnis zu sehen. Falls sich die Seite nicht geöffnet hat, wählen Sie „Tencent Meeting-Seite öffnen“.',
-  hint: 'Das Tencent Meeting-Konto wird mit tmeet im Terminal dieses Computers geteilt. Wenn Sie das Plugin deaktivieren, bleibt es angemeldet.',
-  failed: 'Die Aktion wurde nicht abgeschlossen. Versuchen Sie es erneut.',
-  'action.connect': 'Tencent Meeting verbinden',
-  'action.open': 'Tencent Meeting-Seite öffnen',
-  'action.cancel': 'Abbrechen',
-  'action.signOut': 'Abmelden',
-  'action.retry': 'Erneut versuchen',
-  'badge.connected': 'Verbunden',
-  'badge.disconnected': 'Nicht verbunden',
-  'badge.connecting': 'Wird verbunden',
-  'badge.unavailable': 'Unbestätigt',
-  'signOut.title': 'Von Tencent Meeting abmelden?',
-  'signOut.body': 'Dadurch wird tmeet abgemeldet, auch tmeet im Terminal dieses Computers.',
-  'activation.title': 'Tencent Meeting-Konto verbinden',
-  'activation.body': 'Das Tencent Meeting-Plugin ist aktiviert. Verbinden Sie Ihr Tencent Meeting-Konto, um es in Unterhaltungen zu verwenden.',
-  'notice.connected': 'Tencent Meeting verbunden',
-  'notice.signed-out': 'Von Tencent Meeting abgemeldet',
-}
-
 /** Russian dictionary. */
 export const ru: Record<TencentMeetingTextKey, string> = {
   'section.title': 'Аккаунт Tencent Meeting',
@@ -217,42 +143,5 @@ export const ru: Record<TencentMeetingTextKey, string> = {
   'notice.connected': 'Tencent Meeting подключён',
   'notice.signed-out': 'Выполнен выход из Tencent Meeting',
 }
-
-/** Portuguese dictionary. */
-export const pt: Record<TencentMeetingTextKey, string> = {
-  'section.title': 'Conta do Tencent Meeting',
-  'status.checking': 'Verificando a conexão',
-  'status.disconnected': 'Não conectado',
-  'status.unavailable': 'Não é possível confirmar o login no momento',
-  'status.connected': 'Conectado',
-  'step.downloading': 'Baixando a habilidade do Tencent Meeting',
-  'step.authorizing': 'Aguardando a autorização na página do Tencent Meeting',
-  'step.connecting': 'Conectando',
-  'step.signing-out': 'Saindo',
-  'detail.disconnected': 'Entre no Tencent Meeting para usar reuniões, gravações, atas, relatórios de reunião e outros recursos nas conversas.',
-  'detail.unavailable': 'O login atual foi mantido. Tente novamente mais tarde.',
-  'detail.missing': 'Não foi possível baixar a habilidade do Tencent Meeting. Verifique se este computador consegue acessar o GitHub e tente novamente.',
-  'detail.connected': 'Peça ao agente que use o Tencent Meeting diretamente em uma conversa.',
-  'detail.connectedAs': 'Conectado como {name}. Peça ao agente que use o Tencent Meeting diretamente em uma conversa.',
-  'detail.authorizing': 'Confirme a autorização na página do Tencent Meeting que foi aberta e depois volte aqui para ver o resultado. Se a página não abriu, selecione “Abrir página do Tencent Meeting”.',
-  hint: 'A conta do Tencent Meeting é compartilhada com o tmeet no terminal deste computador. Desativar o plugin não encerra a sessão dela.',
-  failed: 'A ação não foi concluída. Tente novamente.',
-  'action.connect': 'Conectar Tencent Meeting',
-  'action.open': 'Abrir página do Tencent Meeting',
-  'action.cancel': 'Cancelar',
-  'action.signOut': 'Sair',
-  'action.retry': 'Tentar novamente',
-  'badge.connected': 'Conectado',
-  'badge.disconnected': 'Não conectado',
-  'badge.connecting': 'Conectando',
-  'badge.unavailable': 'Não confirmado',
-  'signOut.title': 'Sair do Tencent Meeting?',
-  'signOut.body': 'Isso encerra a sessão do tmeet, incluindo o tmeet no terminal deste computador.',
-  'activation.title': 'Conecte sua conta do Tencent Meeting',
-  'activation.body': 'O plugin do Tencent Meeting está ativado. Conecte sua conta do Tencent Meeting para usá-lo nas conversas.',
-  'notice.connected': 'Tencent Meeting conectado',
-  'notice.signed-out': 'Você saiu do Tencent Meeting',
-}
-
 /** The dictionary of every shipped language. */
 export const dictionaries = { zh, en, ja, es, fr, de, ru, pt }

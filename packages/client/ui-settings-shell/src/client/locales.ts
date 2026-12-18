@@ -52,25 +52,6 @@ export const ja = {
   'saveFailed': 'デプロイがこれらの値を受け付けませんでした。修正のため残されています。',
   'invalidNumber': '数値を入力するか、空欄のままにするとデフォルトが使用されます。',
 } satisfies Record<keyof typeof en, string>
-
-/** Spanish dictionary, checked against the English keys. */
-export const es = {
-  title: 'Concha',
-  description: 'Limite cuánto tiempo puede ejecutarse cada comando y cuánto puede generar.',
-  timeoutMs: 'Tiempo de espera del comando (ms)',
-  timeoutMsHint: 'Cuánto tiempo puede ejecutarse un comando antes de finalizar.',
-  maxOutputBytes: 'Límite de salida por flujo (bytes)',
-  maxOutputBytesHint: 'La salida más allá de esto se transfiere a un archivo temporal en lugar de perderse.',
-  overridden: 'Anulado',
-  reset: 'Restablecer los valores predeterminados',
-  readOnly: 'Esta implementación almacena configuraciones de solo lectura.',
-  unavailable: 'Este complemento no está cargado, por lo que no se puede configurar en este momento.',
-  save: 'Guardar',
-  saving: 'Guardando…',
-  saveFailed: 'El despliegue no aceptó estos valores; quedaron para que usted los corrigiera.',
-  invalidNumber: 'Ingrese un número o déjelo en blanco para usar el valor predeterminado.',
-} satisfies Record<keyof typeof en, string>
-
 /** French dictionary, checked against the English keys. */
 export const fr = {
   title: 'Coquille',
@@ -88,25 +69,6 @@ export const fr = {
   saveFailed: "Le déploiement n'a pas accepté ces valeurs ; ils vous ont été laissés à corriger.",
   invalidNumber: 'Entrez un numéro ou laissez ce champ vide pour utiliser la valeur par défaut.',
 } satisfies Record<keyof typeof en, string>
-
-/** German dictionary, checked against the English keys. */
-export const de = {
-  title: 'Muschel',
-  description: 'Begrenzen Sie, wie lange jeder Befehl ausgeführt werden darf und wie viel er ausgeben darf.',
-  timeoutMs: 'Befehls-Timeout (ms)',
-  timeoutMsHint: 'Wie lange ein Befehl ausgeführt werden darf, bevor er beendet wird.',
-  maxOutputBytes: 'Ausgabeobergrenze pro Stream (Byte)',
-  maxOutputBytesHint: 'Darüber hinausgehende Ausgaben werden in eine temporäre Datei übertragen und gehen nicht verloren.',
-  overridden: 'Überschrieben',
-  reset: 'Auf Standard zurücksetzen',
-  readOnly: 'Diese Bereitstellung speichert Einstellungen schreibgeschützt.',
-  unavailable: 'Dieses Plugin ist nicht geladen und kann daher derzeit nicht konfiguriert werden.',
-  save: 'Speichern',
-  saving: 'Speichern…',
-  saveFailed: 'Die Bereitstellung hat diese Werte nicht akzeptiert. Sie mussten sie korrigieren.',
-  invalidNumber: 'Geben Sie eine Zahl ein oder lassen Sie das Feld leer, um den Standardwert zu verwenden.',
-} satisfies Record<keyof typeof en, string>
-
 /** Russian dictionary, checked against the English keys. */
 export const ru = {
   title: 'Ракушка',
@@ -123,22 +85,4 @@ export const ru = {
   saving: 'Сохранение…',
   saveFailed: 'Развертывание не приняло эти значения; их оставили вам на исправление.',
   invalidNumber: 'Введите число или оставьте поле пустым, чтобы использовать значение по умолчанию.',
-} satisfies Record<keyof typeof en, string>
-
-/** Portuguese dictionary, checked against the English keys. */
-export const pt = {
-  title: 'Concha',
-  description: 'Limite quanto tempo cada comando pode ser executado e quanto ele pode gerar.',
-  timeoutMs: 'Tempo limite do comando (ms)',
-  timeoutMsHint: 'Quanto tempo um comando pode ser executado antes de ser encerrado.',
-  maxOutputBytes: 'Limite de saída por stream (bytes)',
-  maxOutputBytesHint: 'A saída além disso é transferida para um arquivo temporário em vez de ser perdida.',
-  overridden: 'Substituído',
-  reset: 'Redefinir para o padrão',
-  readOnly: 'Esta implantação armazena configurações somente leitura.',
-  unavailable: 'Este plugin não está carregado, portanto não pode ser configurado agora.',
-  save: 'Salvar',
-  saving: 'Salvando…',
-  saveFailed: 'A implantação não aceitou esses valores; eles foram deixados para você corrigir.',
-  invalidNumber: 'Insira um número ou deixe em branco para usar o padrão.',
 } satisfies Record<keyof typeof en, string>

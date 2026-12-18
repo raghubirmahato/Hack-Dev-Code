@@ -50,5 +50,31 @@
       "copyright": "",
       "iconPath": "<app icon>"
     }
+  },
+  "linux:zh-CN": {
+    "menu": [
+      { "label": "关于 Hack Dev Code" },
+      { "type": "separator" }
+    ],
+    "options": {
+      "applicationName": "Hack Dev Code",
+      "applicationVersion": "1.0.0",
+      "version": "",
+      "copyright": "",
+      "iconPath": "<app icon>"
+    }
+  },
+  "linux:en-US": {
+    "menu": [
+      { "label": "About Hack Dev Code" },
+      { "type": "separator" }
+    ],
+    "options": {
+      "applicationName": "Hack Dev Code",
+      "applicationVersion": "1.0.0",
+      "version": "",
+      "copyright": "",
+      "iconPath": "<app icon>"
+    }
   }
 }

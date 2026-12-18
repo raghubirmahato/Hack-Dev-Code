@@ -27,20 +27,6 @@ export const ja = {
   'crumbs.aria': 'フォルダナビゲーション',
   'suggestions.aria': '候補を表示',
 } satisfies Record<keyof typeof en, string>
-
-/** Spanish dictionary, checked against the English keys. */
-export const es = {
-  'command': 'Comandos',
-  'skill': 'Habilidades',
-  'subagent': 'Subagentes',
-  'loading': 'Cargando…',
-  'drill.aria': 'Explorar carpeta',
-  'drill.hint': 'Explorar carpeta',
-  'drill.key': 'Pestaña',
-  'crumbs.aria': 'Navegación de carpetas',
-  'suggestions.aria': 'Sugerencias de activación',
-} satisfies Record<keyof typeof en, string>
-
 /** French dictionary, checked against the English keys. */
 export const fr = {
   'command': 'Commandes',
@@ -53,20 +39,6 @@ export const fr = {
   'crumbs.aria': 'Navigation dans les dossiers',
   'suggestions.aria': 'Suggestions de déclenchement',
 } satisfies Record<keyof typeof en, string>
-
-/** German dictionary, checked against the English keys. */
-export const de = {
-  'command': 'Befehle',
-  'skill': 'Fähigkeiten',
-  'subagent': 'Subagenten',
-  'loading': 'Laden…',
-  'drill.aria': 'Ordner durchsuchen',
-  'drill.hint': 'Ordner durchsuchen',
-  'drill.key': 'Tab',
-  'crumbs.aria': 'Ordnernavigation',
-  'suggestions.aria': 'Trigger-Vorschläge',
-} satisfies Record<keyof typeof en, string>
-
 /** Russian dictionary, checked against the English keys. */
 export const ru = {
   'command': 'Команды',
@@ -78,17 +50,4 @@ export const ru = {
   'drill.key': 'Вкладка',
   'crumbs.aria': 'Навигация по папкам',
   'suggestions.aria': 'Триггерные предложения',
-} satisfies Record<keyof typeof en, string>
-
-/** Portuguese dictionary, checked against the English keys. */
-export const pt = {
-  'command': 'Comandos',
-  'skill': 'Habilidades',
-  'subagent': 'Subagentes',
-  'loading': 'Carregando…',
-  'drill.aria': 'Navegar na pasta',
-  'drill.hint': 'Navegar na pasta',
-  'drill.key': 'Guia',
-  'crumbs.aria': 'Navegação de pastas',
-  'suggestions.aria': 'Sugestões de gatilho',
 } satisfies Record<keyof typeof en, string>

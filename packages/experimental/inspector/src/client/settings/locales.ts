@@ -87,41 +87,6 @@ export const ja = {
   saving: '保存中…',
   saveFailed: 'デプロイがこれらの値を受け付けませんでした。修正のために残されています。',
 } satisfies Record<keyof typeof en, string>
-
-/** Spanish dictionary, checked against the English keys. */
-export const es = {
-  summary: 'Elija qué registra el inspector y cómo captura los bloqueos del Host.',
-  networkSection: 'Red',
-  stallSection: 'Captura de bloqueos',
-  invalidHeartbeatOrder: 'Debe ser menor que el umbral de bloqueo. Reduzca este valor o aumente el umbral.',
-  invalidThresholdOrder: 'Debe ser mayor que el intervalo de latido. Aumente este valor o reduzca el intervalo.',
-  captureFetch: 'Registrar las solicitudes fetch del Host',
-  captureFetchHint: 'Registra cada llamada fetch del Host con los encabezados y cuerpos de su solicitud y su respuesta para el panel Network; al desactivarlo se conservan las solicitudes ya registradas.',
-  traceSkill: 'Ofrecer la habilidad inspector-trace',
-  traceSkillHint: 'Añade la habilidad inspector-trace, que lee los bloqueos capturados, al catálogo de habilidades de cada Agent.',
-  profileStalls: 'Capturar los bloqueos del Host',
-  profileStallsHint: 'Perfila continuamente el hilo principal del Host y conserva como captura el perfil de CPU que cubre cada bloqueo. Los límites de abajo solo se aplican mientras está activado; al desactivarlo se eliminan las capturas ya conservadas.',
-  stallThreshold: 'Umbral de bloqueo (ms)',
-  stallThresholdHint: 'El hilo principal del Host se considera bloqueado cuando no responde durante más de este tiempo.',
-  stallHeartbeat: 'Intervalo de latido (ms)',
-  stallHeartbeatHint: 'Frecuencia con la que se comprueba si el hilo principal del Host está bloqueado. Debe ser menor que el umbral de bloqueo; un intervalo menor mide la duración del bloqueo con más precisión.',
-  stallWindow: 'Ventana del perfil (ms)',
-  stallWindowHint: 'Mientras no hay bloqueos, el perfil se reinicia tras este tiempo, por lo que una captura incluye como máximo aproximadamente este tiempo anterior a su bloqueo.',
-  stallMaxCapture: 'Capturar bloqueos en curso tras (ms)',
-  stallMaxCaptureHint: 'Normalmente un bloqueo se captura cuando termina. Uno que sigue en curso tras este tiempo se captura en ese momento, sin esperar a que termine.',
-  maxStallProfiles: 'Capturas conservadas',
-  maxStallProfilesHint: 'Número de capturas que conserva el inspector, como máximo {max}; al reducirlo se eliminan las capturas más antiguas.',
-  invalidDuration: 'Introduzca un número entero de milisegundos, 1 como mínimo, o déjelo en blanco para usar el valor predeterminado.',
-  invalidMaxProfiles: 'Introduzca un número entero de 1 a {max} o déjelo en blanco para usar el valor predeterminado.',
-  overridden: 'Anulado',
-  reset: 'Restablecer los valores predeterminados',
-  readOnly: 'Esta implementación almacena configuraciones de solo lectura.',
-  unavailable: 'Este complemento no está cargado, por lo que no se puede configurar en este momento.',
-  save: 'Guardar',
-  saving: 'Guardando…',
-  saveFailed: 'El despliegue no aceptó estos valores; quedaron para que usted los corrigiera.',
-} satisfies Record<keyof typeof en, string>
-
 /** French dictionary, checked against the English keys. */
 export const fr = {
   summary: "Choisissez ce que l'inspecteur enregistre et comment il capture les blocages du Host.",
@@ -155,41 +120,6 @@ export const fr = {
   saving: 'Sauvegarde…',
   saveFailed: "Le déploiement n'a pas accepté ces valeurs ; ils vous ont été laissés à corriger.",
 } satisfies Record<keyof typeof en, string>
-
-/** German dictionary, checked against the English keys. */
-export const de = {
-  summary: 'Legen Sie fest, was der Inspektor protokolliert und wie er Blockierungen des Host aufzeichnet.',
-  networkSection: 'Netzwerk',
-  stallSection: 'Aufzeichnung von Blockierungen',
-  invalidHeartbeatOrder: 'Muss kleiner als die Blockierungsschwelle sein. Verringern Sie diesen Wert oder erhöhen Sie die Schwelle.',
-  invalidThresholdOrder: 'Muss größer als das Heartbeat-Intervall sein. Erhöhen Sie diesen Wert oder verringern Sie das Intervall.',
-  captureFetch: 'Fetch-Anfragen des Host protokollieren',
-  captureFetchHint: 'Protokolliert jeden Fetch-Aufruf des Host mit den Headern und Inhalten von Anfrage und Antwort für das Network-Panel; nach dem Ausschalten bleiben bereits protokollierte Anfragen erhalten.',
-  traceSkill: 'Skill inspector-trace anbieten',
-  traceSkillHint: 'Fügt den Skill inspector-trace, der aufgezeichnete Blockierungen liest, dem Skill-Katalog jedes Agent hinzu.',
-  profileStalls: 'Blockierungen des Host aufzeichnen',
-  profileStallsHint: 'Profiliert den Host-Hauptthread fortlaufend und behält das CPU-Profil, das jede Blockierung abdeckt, als Aufzeichnung. Die Grenzwerte unten gelten nur, solange dies eingeschaltet ist; beim Ausschalten werden die bereits behaltenen Aufzeichnungen gelöscht.',
-  stallThreshold: 'Blockierungsschwelle (ms)',
-  stallThresholdHint: 'Der Host-Hauptthread gilt als blockiert, wenn er länger als diese Zeit nicht reagiert.',
-  stallHeartbeat: 'Heartbeat-Intervall (ms)',
-  stallHeartbeatHint: 'Wie oft der Host-Hauptthread auf eine Blockierung geprüft wird. Der Wert muss kleiner als die Blockierungsschwelle sein; ein kleineres Intervall misst die Dauer einer Blockierung genauer.',
-  stallWindow: 'Profilfenster (ms)',
-  stallWindowHint: 'Solange keine Blockierung auftritt, wird das Profil nach dieser Zeit neu gestartet, sodass eine Aufzeichnung höchstens etwa so viel Zeit vor ihrer Blockierung enthält.',
-  stallMaxCapture: 'Andauernde Blockierungen aufzeichnen nach (ms)',
-  stallMaxCaptureHint: 'Eine Blockierung wird normalerweise aufgezeichnet, wenn sie endet. Dauert sie nach dieser Zeit noch an, wird sie zu diesem Zeitpunkt aufgezeichnet, ohne ihr Ende abzuwarten.',
-  maxStallProfiles: 'Behaltene Aufzeichnungen',
-  maxStallProfilesHint: 'Anzahl der Aufzeichnungen, die der Inspektor behält, höchstens {max}; beim Verringern werden die ältesten Aufzeichnungen entfernt.',
-  invalidDuration: 'Geben Sie eine ganze Zahl von Millisekunden ab 1 ein oder lassen Sie das Feld leer, um den Standardwert zu verwenden.',
-  invalidMaxProfiles: 'Geben Sie eine ganze Zahl von 1 bis {max} ein oder lassen Sie das Feld leer, um den Standardwert zu verwenden.',
-  overridden: 'Überschrieben',
-  reset: 'Auf Standard zurücksetzen',
-  readOnly: 'Diese Bereitstellung speichert Einstellungen schreibgeschützt.',
-  unavailable: 'Dieses Plugin ist nicht geladen und kann daher derzeit nicht konfiguriert werden.',
-  save: 'Speichern',
-  saving: 'Speichern…',
-  saveFailed: 'Die Bereitstellung hat diese Werte nicht akzeptiert. Sie mussten sie korrigieren.',
-} satisfies Record<keyof typeof en, string>
-
 /** Russian dictionary, checked against the English keys. */
 export const ru = {
   summary: 'Выберите, что записывает инспектор и как он записывает зависания Host.',
@@ -222,38 +152,4 @@ export const ru = {
   save: 'Сохранить',
   saving: 'Сохранение…',
   saveFailed: 'Развертывание не приняло эти значения; их оставили вам на исправление.',
-} satisfies Record<keyof typeof en, string>
-
-/** Portuguese dictionary, checked against the English keys. */
-export const pt = {
-  summary: 'Escolha o que o inspetor registra e como ele captura os travamentos do Host.',
-  networkSection: 'Rede',
-  stallSection: 'Captura de travamentos',
-  invalidHeartbeatOrder: 'Deve ser menor que o limite de travamento. Reduza este valor ou aumente o limite.',
-  invalidThresholdOrder: 'Deve ser maior que o intervalo de heartbeat. Aumente este valor ou reduza o intervalo.',
-  captureFetch: 'Registrar requisições fetch do Host',
-  captureFetchHint: 'Registra cada chamada fetch do Host com os cabeçalhos e corpos da requisição e da resposta para o painel Network; ao desativar, as requisições já registradas são mantidas.',
-  traceSkill: 'Oferecer a habilidade inspector-trace',
-  traceSkillHint: 'Adiciona a habilidade inspector-trace, que lê os travamentos capturados, ao catálogo de habilidades de cada Agent.',
-  profileStalls: 'Capturar travamentos do Host',
-  profileStallsHint: 'Faz continuamente o perfil da thread principal do Host e mantém como captura o perfil de CPU que cobre cada travamento. Os limites abaixo só se aplicam enquanto esta opção está ativada; ao desativar, as capturas já mantidas são excluídas.',
-  stallThreshold: 'Limite de travamento (ms)',
-  stallThresholdHint: 'A thread principal do Host é considerada travada quando não responde por mais tempo que este.',
-  stallHeartbeat: 'Intervalo de heartbeat (ms)',
-  stallHeartbeatHint: 'Frequência com que a thread principal do Host é verificada quanto a travamentos. Deve ser menor que o limite de travamento; um intervalo menor mede a duração do travamento com mais precisão.',
-  stallWindow: 'Janela do perfil (ms)',
-  stallWindowHint: 'Enquanto não ocorre travamento, o perfil é reiniciado após este tempo, de modo que uma captura inclui no máximo cerca deste tempo antes do travamento.',
-  stallMaxCapture: 'Capturar travamentos em andamento após (ms)',
-  stallMaxCaptureHint: 'Normalmente um travamento é capturado quando termina. Um que ainda está em andamento após este tempo é capturado nesse momento, sem esperar que termine.',
-  maxStallProfiles: 'Capturas retidas',
-  maxStallProfilesHint: 'Quantas capturas o inspetor mantém, no máximo {max}; ao reduzir, as capturas mais antigas são removidas.',
-  invalidDuration: 'Insira um número inteiro de milissegundos, no mínimo 1, ou deixe em branco para usar o padrão.',
-  invalidMaxProfiles: 'Insira um número inteiro de 1 a {max} ou deixe em branco para usar o padrão.',
-  overridden: 'Substituído',
-  reset: 'Redefinir para o padrão',
-  readOnly: 'Esta implantação armazena configurações somente leitura.',
-  unavailable: 'Este plugin não está carregado, portanto não pode ser configurado agora.',
-  save: 'Salvar',
-  saving: 'Salvando…',
-  saveFailed: 'A implantação não aceitou esses valores; eles foram deixados para você corrigir.',
 } satisfies Record<keyof typeof en, string>

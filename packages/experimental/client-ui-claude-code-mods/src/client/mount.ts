@@ -11,7 +11,7 @@ import type { SurfaceSnapshot } from '@hackdevcode/dsh-experimental-claude-code-
 import type { SessionId } from '@hackdevcode/dsh-session/types'
 import type { TypertRemoteContribution } from '@hackdevcode/dsh-typert-protocol'
 import { Band, type BandInjected } from './Band.tsx'
-import { en, ja, es, fr, de, ru, pt, NS, type ModsBandKey } from './locales.ts'
+import { en, NS, type ModsBandKey } from './locales.ts'
 
 declare module '@hackdevcode/dsh-client-ui-slots/client' {
   interface LocaleNamespaceMap {
@@ -75,7 +75,7 @@ function watchSession(ctx: Context, sessionId: SessionId, onEnd: () => void): { 
 }
 
 function registerUi(ctx: Context): void {
-  ctx.effect(() => ctx.locale.register(NS, { en, ja, es, fr, de, ru, pt }), 'client-ui-claude-code-mods: dictionaries')
+  ctx.effect(() => ctx.locale.register(NS, { en }), 'client-ui-claude-code-mods: dictionaries')
   const watches = new Map<SessionId, ReturnType<typeof watchSession>>()
   ctx.effect(() => () => {
     for (const watch of watches.values()) watch.dispose()

@@ -25,20 +25,6 @@ export const ja: Record<ActionCardKey, string> = {
   'settings.detailsLabel': 'パーソナライズされたおすすめについて',
   'settings.error': '保存できませんでした。再試行してください。',
 }
-
-/** Spanish card frame, fallback and settings copy. */
-export const es: Record<ActionCardKey, string> = {
-  expandBrief: 'Mostrar más', collapseBrief: 'Mostrar menos',
-  dismiss: 'Ahora no', dismissed: 'Descartado',
-  unavailable: 'Esta acción no está disponible. Revisa el complemento en Complementos.',
-  transport: 'No se pudo confirmar el resultado. Vuelve a conectarte y revisa la tarjeta antes de reintentar.',
-  'settings.title': 'Recomendaciones personalizadas',
-  'settings.description': 'Muestra tarjetas de recomendación debajo de la respuesta para tus necesidades personalizadas en DSH',
-  'settings.details': 'Cuando quieres una página o una pequeña herramienta para conservar, propone una nueva página personalizada, que se genera en segundo plano al hacer clic en Crear; cuando preguntas cómo hacer algo en esta aplicación o dices que falta una función, recomienda el complemento integrado que la ofrece, que se activa al hacer clic en Habilitar.',
-  'settings.detailsLabel': 'Acerca de las recomendaciones personalizadas',
-  'settings.error': 'No se pudo guardar. Por favor inténtalo de nuevo.',
-}
-
 /** French card frame, fallback and settings copy. */
 export const fr: Record<ActionCardKey, string> = {
   expandBrief: 'Afficher plus', collapseBrief: 'Afficher moins',
@@ -51,20 +37,6 @@ export const fr: Record<ActionCardKey, string> = {
   'settings.detailsLabel': 'À propos des recommandations personnalisées',
   'settings.error': "Impossible d'enregistrer. Veuillez réessayer.",
 }
-
-/** German card frame, fallback and settings copy. */
-export const de: Record<ActionCardKey, string> = {
-  expandBrief: 'Mehr anzeigen', collapseBrief: 'Weniger anzeigen',
-  dismiss: 'Nicht jetzt', dismissed: 'Verworfen',
-  unavailable: 'Diese Aktion ist nicht verfügbar. Prüfen Sie das Plugin unter Plugins.',
-  transport: 'Das Ergebnis konnte nicht bestätigt werden. Verbinden Sie sich erneut und prüfen Sie die Karte, bevor Sie es erneut versuchen.',
-  'settings.title': 'Personalisierte Empfehlungen',
-  'settings.description': 'Zeigt für Ihre individuellen Anforderungen an DSH Empfehlungskarten unter der Antwort an',
-  'settings.details': 'Wenn Sie eine Seite oder ein kleines Tool zur dauerhaften Nutzung möchten, wird eine neue personalisierte Seite vorgeschlagen, die nach einem Klick auf Erstellen im Hintergrund erstellt wird; wenn Sie fragen, wie etwas in dieser App geht, oder sagen, dass eine Funktion fehlt, wird das integrierte Plugin empfohlen, das sie bereitstellt, und nach einem Klick auf Aktivieren eingeschaltet.',
-  'settings.detailsLabel': 'Über personalisierte Empfehlungen',
-  'settings.error': 'Konnte nicht gespeichert werden. Bitte versuchen Sie es erneut.',
-}
-
 /** Russian card frame, fallback and settings copy. */
 export const ru: Record<ActionCardKey, string> = {
   expandBrief: 'Показать больше', collapseBrief: 'Показать меньше',
@@ -76,17 +48,4 @@ export const ru: Record<ActionCardKey, string> = {
   'settings.details': 'Когда вам нужна страница или небольшой инструмент для постоянного использования, предлагает новую персональную страницу, которая создается в фоне после нажатия «Создать»; когда вы спрашиваете, как что-то сделать в этом приложении, или говорите, что не хватает какой-то возможности, рекомендует встроенный плагин, который ее предоставляет, и включает его после нажатия «Включить».',
   'settings.detailsLabel': 'О персональных рекомендациях',
   'settings.error': 'Не удалось сохранить. Пожалуйста, попробуйте еще раз.',
-}
-
-/** Portuguese card frame, fallback and settings copy. */
-export const pt: Record<ActionCardKey, string> = {
-  expandBrief: 'Mostrar mais', collapseBrief: 'Mostrar menos',
-  dismiss: 'Agora não', dismissed: 'Dispensado',
-  unavailable: 'Esta ação não está disponível. Verifique o plug-in em Plug-ins.',
-  transport: 'Não foi possível confirmar o resultado. Reconecte-se e verifique o cartão antes de tentar novamente.',
-  'settings.title': 'Recomendações personalizadas',
-  'settings.description': 'Mostra cartões de recomendação abaixo da resposta para suas necessidades personalizadas no DSH',
-  'settings.details': 'Quando você quer uma página ou uma pequena ferramenta para manter, propõe uma nova página personalizada, gerada em segundo plano depois que você clica em Criar; quando você pergunta como fazer algo neste aplicativo ou diz que falta um recurso, recomenda o plug-in integrado que o oferece, ativado quando você clica em Ativar.',
-  'settings.detailsLabel': 'Sobre as recomendações personalizadas',
-  'settings.error': 'Não foi possível salvar. Por favor, tente novamente.',
 }

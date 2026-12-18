@@ -9,7 +9,7 @@ import { SourceBody } from './SourceBody.tsx'
 import type { FindShortcut, SourceInjected } from './SourceBody.tsx'
 import { SettingsRow } from './SettingsRow.tsx'
 import type { NewFilePreviewSettings, SettingsRowInjected } from './SettingsRow.tsx'
-import { en, ja, es, fr, de, ru, pt } from './locales.ts'
+import { en } from './locales.ts'
 
 /** The builtin Code renderer whose keyed body this module shadows; registered by `../code/index.ts`. */
 const CODE_BODY_ID = '@hackdevcode/dsh-client-ui-sidebar-documentpreview/code'
@@ -27,7 +27,7 @@ const SHADOW_PRIORITY = -1
  * @param newFilePreview - this package's synced `newFilePreview` field; the switch writes it through the settings form.
  */
 export function apply(ctx: Context, newFilePreview: SyncedConfigRef<boolean | undefined>): void {
-  ctx.effect(() => ctx.locale.register(NS, { en, ja, es, fr, de, ru, pt }))
+  ctx.effect(() => ctx.locale.register(NS, { en }))
   const t = ctx.locale.bind(NS)
   const form = ctx.configForms.get<NewFilePreviewSettings>(SETTINGS_ENTRY)
   ctx.effect(() => ctx.configForms.whileServed([SETTINGS_ENTRY], () => ctx.slots.inject('settings.general.group.display.item', () =>

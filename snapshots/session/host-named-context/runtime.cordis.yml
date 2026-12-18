@@ -1,8 +1,9 @@
 - insert:
     - id: exec-host
       name: '@hackdevcode/dsh-exec-host'
-    - id: tool-exec-host
-      name: '@hackdevcode/dsh-tool-exec-host'
+    - id: exec-host-policy
+      name: '@hackdevcode/dsh-exec-host-policy'
       config:
         style: switch
-        allowHostSwitch: true
+    - id: snapshot-allow-hosts
+      name: '../list-host/allow-hosts.ts'

@@ -72,33 +72,6 @@ export const ja = {
   'handBack.confirmBody': 'このターミナルでプログラムが実行中の可能性があります。戻すと、エージェントの入力はそのプログラムに直接送られます。',
   'handBack.cancel': 'キャンセル', 'handBack.close': '閉じる',
 } satisfies Record<keyof typeof en, string>
-
-/** Spanish dictionary, checked against the English keys. */
-export const es = {
-  'shortcut.noSession': 'Seleccione una sesión primero',
-  recoveryFailed: 'Falló la recuperación del terminal: {message}', retryRecovery: 'Reintentar la recuperación del terminal',
-  shell: 'Elige concha', shellLoading: 'Cargando proyectiles…', shellEmpty: 'No hay conchas disponibles', description: 'Ejecutar comandos en el espacio de trabajo de sesión',
-  title: 'terminales', new: 'Nueva terminal', loading: 'Entorno de terminal de lectura...', creating: 'Empezando…',
-  connecting: 'Conectando…', disconnected: 'Desconectado.', reconnect: 'Reconectar',
-  readonly: 'Esta vista es de sólo lectura.', control: 'toma el control',
-  closed: 'Terminal cerrada.', exited: 'Proceso cerrado ({code})', failed: 'Error de terminal: {message}',
-  rename: 'Nombre del terminal', unavailable: 'No disponible', retry: 'Reintentar',
-  cleanupFailed: 'No se pudo finalizar el terminal “{title}”: {message}',
-  missingTerminal: 'Esta terminal ya no existe. Abra una nueva terminal.',
-  inputFull: 'El búfer de entrada está lleno. Vuelve a conectarte y vuelve a intentarlo.',
-  attachmentEnded: 'La conexión del terminal terminó. Vuelva a conectarse para continuar.',
-  invalidOutput: 'No se pudo recibir la pantalla del terminal. Vuelva a conectarse para recuperarlo.',
-  terminalLimit: 'Se ha alcanzado el límite terminal. Cierre los terminales no utilizados y vuelva a intentarlo. Las terminales salidas también cuentan para el límite.',
-  'badge.agent': 'Agente', 'badge.agentHint': 'Abierto por el agente. Al escribir aquí toma el control; hasta que lo devuelva, el agente solo podrá leerlo.',
-  'badge.sandbox': 'Sandbox',
-  'badge.readOnlyHint': 'Los comandos se ejecutan en el sandbox de solo lectura del agente, incluidos los que escriba aquí.',
-  'badge.workspaceWriteHint': 'Los comandos se ejecutan en el sandbox del espacio de trabajo del agente, incluidos los que escriba aquí.',
-  'handBack.action': 'Devolver al agente', 'handBack.hint': 'El agente podrá volver a escribir en este terminal; si escribe aquí, tomará el control de nuevo.',
-  'handBack.confirmTitle': '¿Devolver este terminal al agente?',
-  'handBack.confirmBody': 'Puede que haya un programa en ejecución en este terminal. Al devolverlo, lo que escriba el agente irá directamente a ese programa.',
-  'handBack.cancel': 'Cancelar', 'handBack.close': 'Cerrar',
-} satisfies Record<keyof typeof en, string>
-
 /** French dictionary, checked against the English keys. */
 export const fr = {
   'shortcut.noSession': "Sélectionnez d'abord une session",
@@ -124,33 +97,6 @@ export const fr = {
   'handBack.confirmBody': 'Un programme est peut-être en cours d’exécution dans ce terminal. Une fois le terminal rendu, la saisie de l’agent ira directement à ce programme.',
   'handBack.cancel': 'Annuler', 'handBack.close': 'Fermer',
 } satisfies Record<keyof typeof en, string>
-
-/** German dictionary, checked against the English keys. */
-export const de = {
-  'shortcut.noSession': 'Wählen Sie zunächst eine Sitzung aus',
-  recoveryFailed: 'Terminalwiederherstellung fehlgeschlagen: {message}', retryRecovery: 'Versuchen Sie die Terminalwiederherstellung erneut',
-  shell: 'Wählen Sie Shell', shellLoading: 'Granaten werden geladen…', shellEmpty: 'Keine Muscheln verfügbar', description: 'Führen Sie Befehle im Sitzungsarbeitsbereich aus',
-  title: 'Terminal', new: 'Neues Terminal', loading: 'Terminalumgebung lesen…', creating: 'Beginnend mit …',
-  connecting: 'Verbinden…', disconnected: 'Nicht verbunden.', reconnect: 'Wieder verbinden',
-  readonly: 'Diese Ansicht ist schreibgeschützt.', control: 'Übernehmen Sie die Kontrolle',
-  closed: 'Terminal geschlossen.', exited: 'Prozess beendet ({code})', failed: 'Terminalfehler: {message}',
-  rename: 'Terminalname', unavailable: 'Nicht verfügbar', retry: 'Erneut versuchen',
-  cleanupFailed: 'Terminal „{title}“ konnte nicht beendet werden: {message}',
-  missingTerminal: 'Dieses Terminal existiert nicht mehr. Öffnen Sie ein neues Terminal.',
-  inputFull: 'Der Eingabepuffer ist voll. Stellen Sie die Verbindung wieder her und versuchen Sie es erneut.',
-  attachmentEnded: 'Die Terminalverbindung wurde beendet. Stellen Sie die Verbindung wieder her, um fortzufahren.',
-  invalidOutput: 'Der Terminalbildschirm konnte nicht empfangen werden. Stellen Sie die Verbindung wieder her, um es wiederherzustellen.',
-  terminalLimit: 'Das Endlimit wurde erreicht. Schließen Sie nicht verwendete Terminals und versuchen Sie es erneut. Auch verlassene Terminals werden auf das Limit angerechnet.',
-  'badge.agent': 'Agent', 'badge.agentHint': 'Vom Agenten geöffnet. Wenn Sie hier tippen, übernehmen Sie die Kontrolle; bis Sie es zurückgeben, kann der Agent es nur lesen.',
-  'badge.sandbox': 'Sandbox',
-  'badge.readOnlyHint': 'Befehle laufen in der schreibgeschützten Sandbox des Agenten, auch Befehle, die Sie hier eingeben.',
-  'badge.workspaceWriteHint': 'Befehle laufen in der Arbeitsbereich-Sandbox des Agenten, auch Befehle, die Sie hier eingeben.',
-  'handBack.action': 'An Agent zurückgeben', 'handBack.hint': 'Der Agent kann wieder in dieses Terminal schreiben; wenn Sie hier tippen, übernehmen Sie erneut die Kontrolle.',
-  'handBack.confirmTitle': 'Dieses Terminal an den Agenten zurückgeben?',
-  'handBack.confirmBody': 'In diesem Terminal läuft möglicherweise ein Programm. Nach der Rückgabe gehen die Eingaben des Agenten direkt an dieses Programm.',
-  'handBack.cancel': 'Abbrechen', 'handBack.close': 'Schließen',
-} satisfies Record<keyof typeof en, string>
-
 /** Russian dictionary, checked against the English keys. */
 export const ru = {
   'shortcut.noSession': 'Сначала выберите сеанс',
@@ -175,30 +121,4 @@ export const ru = {
   'handBack.confirmTitle': 'Вернуть этот терминал агенту?',
   'handBack.confirmBody': 'Возможно, в этом терминале выполняется программа. После возврата ввод агента будет поступать прямо в неё.',
   'handBack.cancel': 'Отмена', 'handBack.close': 'Закрыть',
-} satisfies Record<keyof typeof en, string>
-
-/** Portuguese dictionary, checked against the English keys. */
-export const pt = {
-  'shortcut.noSession': 'Selecione uma sessão primeiro',
-  recoveryFailed: 'Falha na recuperação do terminal: {message}', retryRecovery: 'Tentar novamente a recuperação do terminal',
-  shell: 'Escolha a concha', shellLoading: 'Carregando conchas…', shellEmpty: 'Não há conchas disponíveis', description: 'Execute comandos no espaço de trabalho Sessão',
-  title: 'Terminais', new: 'Novo terminal', loading: 'Lendo o ambiente do terminal…', creating: 'Começando…',
-  connecting: 'Conectando…', disconnected: 'Desconectado.', reconnect: 'Reconectar',
-  readonly: 'Esta visualização é somente leitura.', control: 'Assuma o controle',
-  closed: 'Terminal fechado.', exited: 'Processo encerrado ({code})', failed: 'Erro de terminal: {message}',
-  rename: 'Nome do terminal', unavailable: 'Indisponível', retry: 'Tentar novamente',
-  cleanupFailed: 'O terminal “{title}” não pôde ser finalizado: {message}',
-  missingTerminal: 'Este terminal não existe mais. Abra um novo terminal.',
-  inputFull: 'O buffer de entrada está cheio. Reconecte e tente novamente.',
-  attachmentEnded: 'A conexão do terminal terminou. Reconecte para continuar.',
-  invalidOutput: 'A tela do terminal não pôde ser recebida. Reconecte para recuperá-lo.',
-  terminalLimit: 'O limite terminal foi atingido. Feche os terminais não utilizados e tente novamente. Os terminais encerrados também contam para o limite.',
-  'badge.agent': 'Agente', 'badge.agentHint': 'Aberto pelo agente. Digitar aqui assume o controle; até você devolvê-lo, o agente só poderá lê-lo.',
-  'badge.sandbox': 'Sandbox',
-  'badge.readOnlyHint': 'Os comandos são executados no sandbox somente leitura do agente, incluindo os que você digitar aqui.',
-  'badge.workspaceWriteHint': 'Os comandos são executados no sandbox do espaço de trabalho do agente, incluindo os que você digitar aqui.',
-  'handBack.action': 'Devolver ao agente', 'handBack.hint': 'O agente poderá voltar a digitar neste terminal; se você digitar aqui, assumirá o controle novamente.',
-  'handBack.confirmTitle': 'Devolver este terminal ao agente?',
-  'handBack.confirmBody': 'Pode haver um programa em execução neste terminal. Depois de devolvê-lo, o que o agente digitar irá diretamente para esse programa.',
-  'handBack.cancel': 'Cancelar', 'handBack.close': 'Fechar',
 } satisfies Record<keyof typeof en, string>

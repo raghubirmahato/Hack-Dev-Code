@@ -17,7 +17,7 @@ import { BotsPage } from './BotsPage.tsx'
 import { BotsToast, createBotToastSource, type BotsToastInjected } from './BotsToast.tsx'
 import { BundleSummary, type BundleSummaryInjected } from './BundleSummary.tsx'
 import { ImBotsModel, type DispatchChoiceReaders, type ImBotsStreamOpener } from './model.ts'
-import { de, en, es, fr, ja, NS, pt, ru } from './locales.ts'
+import { en, NS } from './locales.ts'
 
 /**
  * Services the plugin needs before it mounts its Remote. `remote.imConnector` is absent here: mounting the generated
@@ -58,7 +58,7 @@ function streamOpener(ctx: Context): ImBotsStreamOpener {
 }
 
 function registerUi(ctx: Context): void {
-  ctx.effect(() => ctx.locale.register(NS, { en, ja, es, fr, de, ru, pt }), 'im-connector-ui: dictionaries')
+  ctx.effect(() => ctx.locale.register(NS, { en }), 'im-connector-ui: dictionaries')
   const t = ctx.locale.bind(NS)
   const model = new ImBotsModel(ctx.remote.imConnector, choiceReaders(ctx), streamOpener(ctx))
   ctx.effect(() => () => { model.dispose() }, 'im-connector-ui: bot model')

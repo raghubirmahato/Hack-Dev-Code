@@ -10,8 +10,9 @@ import AgentRegistry from '@hackdevcode/dsh-agent'
 import type { Agent, AgentOptions, Inbox, InboxTarget } from '@hackdevcode/dsh-agent'
 import AgentLoop from '@hackdevcode/dsh-agent-loop'
 import LlmRuntime from '@hackdevcode/dsh-llm'
+import { createScope } from '@hackdevcode/dsh-scope'
 import SessionStore from '@hackdevcode/dsh-session-store'
-import type { SessionHeader, SessionId, UserMessage } from '@hackdevcode/dsh-session'
+import type { Session, SessionHeader, SessionId, UserMessage } from '@hackdevcode/dsh-session'
 import SessionProjectionRegistry from '@hackdevcode/dsh-session-projection'
 import PersistedSessionDataService from '@hackdevcode/dsh-session-data-persisted'
 import SystemPrompt from '@hackdevcode/dsh-system-prompt'
@@ -21,6 +22,9 @@ import * as PtcToolRegistry from '@hackdevcode/dsh-tool-registry-ptc'
 import FsLocal from '@hackdevcode/dsh-fs-local'
 import WorkingDirectory from '@hackdevcode/dsh-working-directory'
 import * as WorkingDirectoryContext from '@hackdevcode/dsh-working-directory-context'
+
+import { unsupportedInbox } from './inbox.ts'
+import { unsupportedModel } from './model.ts'
 
 export { createInboxStub, unsupportedInbox } from './inbox.ts'
 export { unsupportedModel } from './model.ts'
@@ -79,6 +83,42 @@ export function registerTestAgent(ctx: Context, agent: Agent): ReturnType<Contex
     yield ctx.agents.enter(agent)
     await ctx.agents.announce(agent, 'startup')
   }, 'registerTestAgent()')
+}
+
+/**
+ * Create an Agent over one Session whose `ctx` carries its own scope, as the Agent loop mints it, without registering
+ * it. Registrations through that `ctx`, such as a tool restriction, apply to this Agent alone.
+ * @param ctx - context with the `tools` service.
+ * @param session - the Agent's Session, whose id the Agent takes.
+ * @param options - model options of the Agent.
+ * @returns the Agent, which the caller enters and announces.
+ */
+export async function scopedAgent(ctx: Context, session: Session, options: Agent['options'] = {}): Promise<Agent> {
+  // Minted below, before the Agent leaves this function.
+  let scoped!: Context
+  const value: Agent = {
+    id: session.id, options, session, model: unsupportedModel(), inbox: unsupportedInbox(), status: 'idle',
+    get ctx(): Context { return scoped },
+    followup: () => {}, steer: () => {}, inject: () => {}, send: () => {}, cancel() {},
+    runMaintenance: task => task(new AbortController().signal),
+    whenIdle: () => Promise.resolve(),
+  }
+  // A scope inherits the dependency API of the plugin that mints it.
+  await ctx.plugin(Object.assign((inner: Context) => { scoped = createScope(inner, value).ctx }, { inject: ['tools'] }))
+  return value
+}
+
+/**
+ * Register an Agent over one Session, as {@link scopedAgent} creates it.
+ * @param ctx - context with the `agents` and `tools` services.
+ * @param session - the Agent's Session, whose id the Agent takes.
+ * @param options - model options of the Agent.
+ * @returns the registered Agent, announced with `agent/created`.
+ */
+export async function registerScopedAgent(ctx: Context, session: Session, options: Agent['options'] = {}): Promise<Agent> {
+  const value = await scopedAgent(ctx, session, options)
+  await registerTestAgent(ctx, value)
+  return value
 }
 
 /**

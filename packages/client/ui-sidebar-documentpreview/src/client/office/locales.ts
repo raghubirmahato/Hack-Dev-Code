@@ -39,26 +39,6 @@ export const ja = {
   'busy': 'Office プレビューは混雑しています。しばらくしてから再試行してください。',
   'changed': '読み込み中にファイルが変更されました。プレビューを開き直してください。',
 } satisfies Record<keyof typeof en, string>
-
-/** Spanish dictionary, checked against the English keys. */
-export const es = {
-  title: 'documento de oficina',
-  loading: 'Representando documento...',
-  retry: 'Reintentar',
-  viewMissingFonts: 'Fuentes faltantes: {count}. Haga clic para ver.',
-  missingFontsTitle: 'Fuentes faltantes',
-  missingFontsDescription: 'Estas fuentes no están disponibles para esta vista previa. El texto y el diseño pueden diferir del documento original.',
-  missingFontsCount: 'Fuentes: {count}',
-  closeDetails: 'Cerrar detalles de fuente',
-  unavailable: 'Las vistas previas de Office no están disponibles. Habilite el servicio de vista previa de documentos en la computadora que ejecuta Hack Dev Code.',
-  invalid: 'No se puede obtener una vista previa de este archivo de Office. Puede que esté dañado, protegido con contraseña o que tenga la extensión incorrecta.',
-  tooLarge: 'El archivo de Office o el PDF convertido supera el límite de tamaño de vista previa. Reduzca el tamaño del archivo o ajuste la configuración de vista previa.',
-  failed: 'La conversión de Office no produjo un PDF utilizable. Verifique el archivo e inténtelo nuevamente.',
-  timeout: 'Se agotó el tiempo de espera para la conversión de Office. Intentar otra vez.',
-  busy: 'La vista previa de Office está ocupada. Vuelve a intentarlo en breve.',
-  changed: 'El archivo cambió mientras se leía. Vuelva a abrir la vista previa.',
-} satisfies Record<keyof typeof en, string>
-
 /** French dictionary, checked against the English keys. */
 export const fr = {
   title: 'Document de bureau',
@@ -77,26 +57,6 @@ export const fr = {
   busy: 'L’aperçu Office est occupé. Réessayez sous peu.',
   changed: "Le fichier a changé lors de sa lecture. Rouvrez l'aperçu.",
 } satisfies Record<keyof typeof en, string>
-
-/** German dictionary, checked against the English keys. */
-export const de = {
-  title: 'Office-Dokument',
-  loading: 'Dokument wird gerendert...',
-  retry: 'Erneut versuchen',
-  viewMissingFonts: 'Fehlende Schriftarten: {count}. Klicken Sie zum Anzeigen.',
-  missingFontsTitle: 'Fehlende Schriftarten',
-  missingFontsDescription: 'Diese Schriftarten sind für diese Vorschau nicht verfügbar. Text und Layout können vom Originaldokument abweichen.',
-  missingFontsCount: 'Schriftarten: {count}',
-  closeDetails: 'Schriftartdetails schließen',
-  unavailable: 'Office-Vorschauen sind nicht verfügbar. Aktivieren Sie den Dokumentvorschaudienst auf dem Computer, auf dem Hack Dev Code ausgeführt wird.',
-  invalid: 'Diese Office-Datei kann nicht in der Vorschau angezeigt werden. Möglicherweise ist es beschädigt, passwortgeschützt oder hat die falsche Erweiterung.',
-  tooLarge: 'Die Office-Datei oder das konvertierte PDF überschreitet die Größenbeschränkung für die Vorschau. Reduzieren Sie die Dateigröße oder passen Sie die Vorschaukonfiguration an.',
-  failed: 'Die Office-Konvertierung ergab kein brauchbares PDF. Überprüfen Sie die Datei und versuchen Sie es erneut.',
-  timeout: 'Zeitüberschreitung bei der Office-Konvertierung. Versuchen Sie es erneut.',
-  busy: 'Die Office-Vorschau ist beschäftigt. Versuchen Sie es in Kürze noch einmal.',
-  changed: 'Die Datei wurde beim Lesen geändert. Öffnen Sie die Vorschau erneut.',
-} satisfies Record<keyof typeof en, string>
-
 /** Russian dictionary, checked against the English keys. */
 export const ru = {
   title: 'Офисный документ',
@@ -114,23 +74,4 @@ export const ru = {
   timeout: 'Время преобразования Office истекло. Попробуйте еще раз.',
   busy: 'Предварительная версия Office занята. Повторите попытку через некоторое время.',
   changed: 'Файл изменился во время чтения. Снова откройте предварительный просмотр.',
-} satisfies Record<keyof typeof en, string>
-
-/** Portuguese dictionary, checked against the English keys. */
-export const pt = {
-  title: 'Documento de escritório',
-  loading: 'Renderizando documento...',
-  retry: 'Tentar novamente',
-  viewMissingFonts: 'Fontes ausentes: {count}. Clique para visualizar.',
-  missingFontsTitle: 'Fontes ausentes',
-  missingFontsDescription: 'Essas fontes não estão disponíveis para esta visualização. O texto e o layout podem diferir do documento original.',
-  missingFontsCount: 'Fontes: {count}',
-  closeDetails: 'Fechar detalhes da fonte',
-  unavailable: 'As visualizações do Office não estão disponíveis. Ative o serviço de visualização de documentos no computador que executa Hack Dev Code.',
-  invalid: 'Este arquivo do Office não pode ser visualizado. Ele pode estar danificado, protegido por senha ou ter a extensão errada.',
-  tooLarge: 'O arquivo Office ou PDF convertido excede o limite de tamanho de visualização. Reduza o tamanho do arquivo ou ajuste a configuração de visualização.',
-  failed: 'A conversão do Office não produziu um PDF utilizável. Verifique o arquivo e tente novamente.',
-  timeout: 'A conversão do Office expirou. Tente novamente.',
-  busy: 'A visualização do Office está ocupada. Tente novamente em breve.',
-  changed: 'O arquivo foi alterado durante a leitura. Reabra a visualização.',
 } satisfies Record<keyof typeof en, string>

@@ -22,7 +22,7 @@ import type { SessionId } from '@hackdevcode/dsh-session/types'
 import type { TypertRemoteContribution } from '@hackdevcode/dsh-typert-protocol'
 import { SidechatControl } from './control.ts'
 import { SIDECHAT_SHORTCUT_ID, SidechatGuideArtwork, SidechatGuideEntry, type SidechatGuideInjected } from './guide.tsx'
-import { de, en, es, fr, ja, NS, pt, ru } from './locales.ts'
+import { en, NS } from './locales.ts'
 import { parseSidechatAddress, SIDECHAT_ADDRESS, sidechatAddress, sidechatResourceProvider } from './resource.ts'
 import { sidechatActivities, SidechatActivityIcon } from './section.tsx'
 import {
@@ -53,7 +53,7 @@ export async function mountSidechat(ctx: Context, contribution: TypertRemoteCont
 
 function registerUi(ctx: Context): void {
   const id = '@hackdevcode/dsh-client-ui-sidechat'
-  ctx.effect(() => ctx.locale.register(NS, { en, ja, es, fr, de, ru, pt }), 'sidechat: dictionaries')
+  ctx.effect(() => ctx.locale.register(NS, { en }), 'sidechat: dictionaries')
   const t = ctx.locale.bind(NS)
   const control = new SidechatControl(ctx, t)
   ctx.effect(() => () => { control.dispose() }, 'sidechat: in-flight operations')

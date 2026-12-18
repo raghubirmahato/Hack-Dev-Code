@@ -111,9 +111,8 @@ const SAFE_HOST_DEPENDENCY_EXPORTS = {
 const PEER_REQUIRED_HOST_EXPORTS = {
   // A native group registers its children in the running Loader’s entry tree.
   '@hackdevcode/cordis-plugin-loader': ['Group'],
-  // Agent notifications must use the installed Agent and scope dispatch implementation; a side conversation's
-  // setup installs model selection into the installed Agent scope.
-  '@hackdevcode/dsh-agent': ['emitAgentEvent', 'installModelSelection'],
+  // Agent notifications must use the installed Agent and scope dispatch implementation.
+  '@hackdevcode/dsh-agent': ['emitAgentEvent'],
   // File queries and launches use the Host's installed desktop integration.
   '@hackdevcode/dsh-native-command': [
     'canOpenNativePath', 'nativeFileManager', 'nativeFileApplications', 'openNativeFileApplication',
@@ -152,10 +151,10 @@ const PEER_REQUIRED_HOST_EXPORTS = {
   '@hackdevcode/dsh-fs': ['FsError'],
   '@hackdevcode/dsh-scope': ['carrierKeyOf', 'createScope', 'scopeChainOf', 'scopeOf', 'scopeTarget'],
   // The DeepSeek chat importer writes its seed header with the installed Session format version.
-  // The side conversation's fork seed and offsets follow the installed Session log's event validation.
+  // The side conversation's log offsets follow the installed Session log's event validation.
   // The Session Store declares the definition package as a peer: it checks, folds, and forks logs with the installed copy.
   '@hackdevcode/dsh-session': [
-    'SESSION_FORMAT_VERSION', 'SessionLogOffset', 'buildForkSeed',
+    'SESSION_FORMAT_VERSION', 'SessionLogOffset',
     'MESSAGE_PROJECTION_EVENT_TYPES', 'SessionSeq', 'assertSourceEventReferences', 'checkSessionLog',
     'deriveEventMessage', 'needsInheritedSeedMarker', 'validateSessionEventData', 'validateSurfaceMetadata',
   ],

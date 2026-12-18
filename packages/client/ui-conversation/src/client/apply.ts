@@ -51,7 +51,7 @@ import { todoDockEntry } from './skeleton/TodoPanel.tsx'
 import { installStopShortcut } from './stop-shortcut.ts'
 import { TRAJECTORY_VIEW_ID, resolveActiveView } from './view-selection.ts'
 import { createViewPins } from './view-pins.ts'
-import { en, ja, es, fr, de, ru, pt, NS, type ConversationKey } from './locales.ts'
+import { en, NS, type ConversationKey } from './locales.ts'
 import { CONVERSATION_SETTINGS_NAMESPACE, type ConversationSettings } from '../submission-settings.ts'
 
 declare module '@hackdevcode/dsh-client-ui-slots/client' {
@@ -186,7 +186,7 @@ export function apply(ctx: Context, config: SyncedConfig<ConversationConfig>): v
     yield slots.register({ name: 'conversation.user.text.node', key: 'session', priority: 100 }, SessionReference)
   })
 
-  ctx.effect(() => ctx.locale.register(NS, { en, ja, es, fr, de, ru, pt }), 'ui-conversation: dictionaries')
+  ctx.effect(() => ctx.locale.register(NS, { en }), 'ui-conversation: dictionaries')
   const t = ctx.locale.bind(NS)
   const conversationStore = createConversationStore()
   const submissionPolicy = new ComposerSubmissionPolicy(
@@ -344,6 +344,13 @@ export function apply(ctx: Context, config: SyncedConfig<ConversationConfig>): v
     },
   }, ConversationRoot)
 
+  // One source for every occurrence: the workspace control renders the mark list only while it holds an entry, so
+  // a composition without one keeps the control's markup.
+  const workspaceMark: ConversationInjected['hooks']['workspaceMark'] = {
+    getSnapshot: () => slots.entries('conversation.hero.workspace.mark').length > 0,
+    subscribe: listener => slots.subscribe('conversation.hero.workspace.mark', listener),
+  }
+
   const registerConversationContent = () => slots.registerFactory({
     name: 'conversation.content',
     scope: 'session-maybe',
@@ -357,6 +364,7 @@ export function apply(ctx: Context, config: SyncedConfig<ConversationConfig>): v
       'conversation.hero.brand.mark': { kind: 'single', scope: 'root' },
       'conversation.hero.headline': { kind: 'hoc', scope: 'root', inline: true },
       'conversation.hero.workspace': { kind: 'single', scope: 'root' },
+      'conversation.hero.workspace.mark': { kind: 'list', scope: 'session', inline: true },
       'conversation.hero.agentPreset': { kind: 'single', scope: 'session-maybe' },
       'conversation.hero.options': { kind: 'list', scope: 'session' },
     },
@@ -367,6 +375,7 @@ export function apply(ctx: Context, config: SyncedConfig<ConversationConfig>): v
     inject: (sessionId: SessionId | undefined): ConversationInjected => ({
       hooks: {
         composerBlock: sessionId === undefined ? ABSENT_BLOCK : composerBlocks.storeFor(sessionId),
+        workspaceMark,
       },
       moveDraft: (nextId) => {
         if (sessionId !== undefined && nextId !== sessionId) {

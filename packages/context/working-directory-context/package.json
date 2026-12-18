@@ -1,7 +1,7 @@
 {
   "name": "@hackdevcode/dsh-working-directory-context",
-  "description": "Required runtime context naming the Session's current working directory",
-  "version": "0.3.0-rc.2",
+  "description": "Session working directory validation and runtime context",
+  "version": "0.3.0-rc.4",
   "publishConfig": {
     "access": "public"
   },
@@ -34,8 +34,12 @@
   "peerDependencies": {
     "@hackdevcode/cordis": "workspace:~",
     "@hackdevcode/dsh-agent": "workspace:*",
+    "@hackdevcode/dsh-scope": "workspace:*",
     "@hackdevcode/dsh-system-prompt": "workspace:*",
     "@hackdevcode/dsh-working-directory": "workspace:*"
+  },
+  "dependencies": {
+    "@hackdevcode/schemastery": "workspace:~"
   },
   "devDependencies": {
     "@hackdevcode/cordis": "workspace:~",
@@ -47,12 +51,13 @@
     "@hackdevcode/dsh-brand": "workspace:*",
     "@hackdevcode/dsh-fs-local": "workspace:*",
     "@hackdevcode/dsh-llm": "workspace:*",
+    "@hackdevcode/dsh-scope": "workspace:*",
     "@hackdevcode/dsh-session": "workspace:*",
     "@hackdevcode/dsh-session-data-persisted": "workspace:*",
     "@hackdevcode/dsh-session-projection": "workspace:*",
     "@hackdevcode/dsh-session-store": "workspace:*",
     "@hackdevcode/dsh-system-prompt": "workspace:*",
-    "@hackdevcode/dsh-tool-exec-host": "workspace:*",
+    "@hackdevcode/dsh-exec-host-policy": "workspace:*",
     "@hackdevcode/dsh-tool-registry-native": "workspace:*",
     "@hackdevcode/dsh-tools": "workspace:*",
     "@hackdevcode/dsh-working-directory": "workspace:*"

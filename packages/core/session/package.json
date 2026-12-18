@@ -1,7 +1,7 @@
 {
   "name": "@hackdevcode/dsh-session",
   "description": "Session definitions for the Hack Dev Code: types, constants, type guards, and validators; @hackdevcode/dsh-session-store provides ctx.sessions",
-  "version": "0.3.0-rc.2",
+  "version": "0.3.0-rc.4",
   "publishConfig": {
     "access": "public"
   },

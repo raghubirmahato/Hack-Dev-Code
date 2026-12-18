@@ -18,18 +18,6 @@ export const ja = {
   'createPrompt.conversation': 'DSH 会話ビュープラグインを作成します。',
   'createPrompt.rightbar': '右サイドバーにエントリを持つ DSH プラグインを作成します。',
 } satisfies Record<keyof typeof en, string>
-
-/** Spanish dictionary, checked against the English keys. */
-export const es = {
-  'pinTooltip': 'Fijar a la barra lateral izquierda',
-  'pin': 'Fijar {name} en la barra lateral',
-  install: 'Explorar otros complementos',
-  create: 'Crea tu complemento',
-  'createPrompt.sidebar': 'Cree un complemento DSH con una entrada en la barra lateral izquierda.',
-  'createPrompt.conversation': 'Cree un complemento de vista de conversación DSH.',
-  'createPrompt.rightbar': 'Cree un complemento DSH con una entrada en la barra lateral derecha.',
-} satisfies Record<keyof typeof en, string>
-
 /** French dictionary, checked against the English keys. */
 export const fr = {
   'pinTooltip': 'Épingler sur la barre latérale gauche',
@@ -40,18 +28,6 @@ export const fr = {
   'createPrompt.conversation': "Créez un plugin d'affichage de conversation DSH.",
   'createPrompt.rightbar': 'Créez un plugin DSH avec une entrée dans la barre latérale droite.',
 } satisfies Record<keyof typeof en, string>
-
-/** German dictionary, checked against the English keys. */
-export const de = {
-  'pinTooltip': 'An die linke Seitenleiste anpinnen',
-  'pin': '{name} an der Seitenleiste anheften',
-  install: 'Durchsuchen Sie andere Plugins',
-  create: 'Erstellen Sie Ihr Plugin',
-  'createPrompt.sidebar': 'Erstellen Sie ein DSH-Plugin mit einem Eintrag in der linken Seitenleiste.',
-  'createPrompt.conversation': 'Erstellen Sie ein DSH-Plugin für die Konversationsansicht.',
-  'createPrompt.rightbar': 'Erstellen Sie ein DSH-Plugin mit einem Eintrag in der rechten Seitenleiste.',
-} satisfies Record<keyof typeof en, string>
-
 /** Russian dictionary, checked against the English keys. */
 export const ru = {
   'pinTooltip': 'Закрепить на левой боковой панели',
@@ -61,15 +37,4 @@ export const ru = {
   'createPrompt.sidebar': 'Создайте плагин DSH с записью на левой боковой панели.',
   'createPrompt.conversation': 'Создайте плагин просмотра диалога DSH.',
   'createPrompt.rightbar': 'Создайте плагин DSH с записью на правой боковой панели.',
-} satisfies Record<keyof typeof en, string>
-
-/** Portuguese dictionary, checked against the English keys. */
-export const pt = {
-  'pinTooltip': 'Fixar na barra lateral esquerda',
-  'pin': 'Fixar {name} na barra lateral',
-  install: 'Procure outros plug-ins',
-  create: 'Crie seu plug-in',
-  'createPrompt.sidebar': 'Crie um plug-in DSH com uma entrada na barra lateral esquerda.',
-  'createPrompt.conversation': 'Crie um plug-in de visualização de conversa DSH.',
-  'createPrompt.rightbar': 'Crie um plug-in DSH com uma entrada na barra lateral direita.',
 } satisfies Record<keyof typeof en, string>

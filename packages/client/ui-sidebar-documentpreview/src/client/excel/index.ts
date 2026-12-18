@@ -3,7 +3,7 @@ import type { Context } from '@hackdevcode/cordis'
 import type {} from '../index.ts'
 import type { ExcelLimits } from '../../types.ts'
 import { LazyExcelBody } from './LazyExcelBody.tsx'
-import { en, ja, es, fr, de, ru, pt } from './locales.ts'
+import { en } from './locales.ts'
 
 /**
  * Register the browser Excel viewer and its lifecycle-owned slot.
@@ -12,7 +12,7 @@ import { en, ja, es, fr, de, ru, pt } from './locales.ts'
  */
 export function apply(ctx: Context, limits: ExcelLimits): void {
   const id = '@hackdevcode/dsh-client-ui-sidebar-documentpreview/excel'
-  ctx.effect(() => ctx.locale.register('sidebarExcel', { en, ja, es, fr, de, ru, pt }))
+  ctx.effect(() => ctx.locale.register('sidebarExcel', { en }))
   const t = ctx.locale.bind('sidebarExcel')
   ctx.effect(() => ctx.documentPreviews.register({
     id, extensions: ['csv', 'tsv'], binaryExtensions: [], priority: 'builtin',

@@ -13,8 +13,10 @@ import type {} from '@hackdevcode/dsh-client-ui-layout/client'
 import type {} from '@hackdevcode/dsh-client-ui-plugin-manager/client'
 import type {} from '@hackdevcode/dsh-client-ui-settings/client'
 import type {} from '@hackdevcode/dsh-client-ui-session-panel/client'
+import type { SessionId } from '@hackdevcode/dsh-session/types'
 import type { ComposerChainProps } from '@hackdevcode/dsh-client-ui-conversation/client'
 import { ApplicationApproval, selectApplicationApproval } from './ApplicationApproval.tsx'
+import { FirstUseNotice, selectFirstUseNotice } from './FirstUseNotice.tsx'
 import { appIconResource } from './app-icon-resource.ts'
 import { PermissionController } from './controller.ts'
 import { ComputerUseControl, ComputerUseSettings } from './ComputerUseSettings.tsx'
@@ -22,7 +24,7 @@ import { readNativePlatforms } from './native-provider.ts'
 import { PermissionToast, type CuaPreferences } from './PermissionPanel.tsx'
 import { sessionAppsResource } from './session-apps-resource.ts'
 import { COMPUTER_USE_ACTIVITY_ID, observeSessionAppsActivity } from './app-activity.ts'
-import { en, ja, es, fr, de, ru, pt, NS, type CuaPermissionLocaleKey } from './locales.ts'
+import { en, NS, type CuaPermissionLocaleKey } from './locales.ts'
 
 declare module '@hackdevcode/dsh-client-ui-slots/client' {
   interface LocaleNamespaceMap {
@@ -48,7 +50,7 @@ function CuaActivityIcon(): ReactNode {
 export async function mountCuaPermissions(ctx: Context, contribution: TypertRemoteContribution): Promise<() => Promise<void>> {
   const transport = ctx.plugin(async (owner) => { await owner.remote.$mount(contribution) })
   const ui = ctx.inject(['remote.cuaAccess', 'remote.pluginInventory', 'slots', 'locale'], (ctx) => {
-    ctx.effect(() => ctx.locale.register(NS, { en, ja, es, fr, de, ru, pt }))
+    ctx.effect(() => ctx.locale.register(NS, { en }))
     const t = ctx.locale.bind(NS)
     const controller = new PermissionController(ctx.remote.cuaAccess, () => ctx.locale.getSnapshot().active, async () => {
       const result = await readNativePlatforms(ctx.remote.pluginInventory)
@@ -56,11 +58,29 @@ export async function mountCuaPermissions(ctx: Context, contribution: TypertRemo
       return { ok: true, value: result.value.includes('windows') }
     })
     const face = controller.face()
-    ctx.slots.inject('conversation.composer', () => ctx.slots.register({
-      name: 'conversation.composer', priority: -1, locale: NS,
-      select: ({ pendingInteraction }: ComposerChainProps) => selectApplicationApproval(pendingInteraction),
-      inject: () => ({ resolveText: (text: { en: string; [locale: string]: string }) => ctx.locale.resolveText(text) }),
-    }, ApplicationApproval))
+    const openDetails = () => ctx.get('pluginNavigation')?.openItem('ui-cua')
+    ctx.inject(['uiSession'], (scope) => {
+      // Both cards read the Host deadline of the pending question they render.
+      const keyedHooks = (sessionId: SessionId) => ({
+        questionCard: (key: string) => {
+          const pending = scope.uiSession.pendingInteractions.getSnapshot().get(sessionId)
+          return pending?.kind === 'question' && pending.key === key ? pending : undefined
+        },
+      })
+      scope.slots.inject('conversation.composer', () => scope.slots.register({
+        name: 'conversation.composer', priority: -1, locale: NS,
+        select: ({ pendingInteraction }: ComposerChainProps) => selectApplicationApproval(pendingInteraction),
+        inject: (sessionId: SessionId) => ({
+          keyedHooks: keyedHooks(sessionId),
+          resolveText: (text: { en: string; [locale: string]: string }) => scope.locale.resolveText(text),
+        }),
+      }, ApplicationApproval))
+      scope.slots.inject('conversation.composer', () => scope.slots.register({
+        name: 'conversation.composer', priority: -1, locale: NS,
+        select: ({ pendingInteraction }: ComposerChainProps) => selectFirstUseNotice(pendingInteraction),
+        inject: (sessionId: SessionId) => ({ keyedHooks: keyedHooks(sessionId), openDetails }),
+      }, FirstUseNotice))
+    })
     const inputForm = ctx.configForms.get<CuaPreferences>('ui-cua')
     const settings = {
       ...face,
@@ -83,7 +103,7 @@ export async function mountCuaPermissions(ctx: Context, contribution: TypertRemo
         try { return await inputForm.set('enabled', enabled) }
         finally { controller.setChanging(false, inputForm.getSnapshot().value?.enabled === true) }
       },
-      openDetails: () => ctx.get('pluginNavigation')?.openItem('ui-cua'),
+      openDetails,
     }
     ctx.slots.inject('plugins.item', () => ctx.slots.register({
       name: 'plugins.item', id: 'ui-cua', order: 50, label: () => t('computerUse'), locale: NS,

@@ -1,7 +1,7 @@
 {
   "name": "@hackdevcode/dsh-cli-account",
   "description": "Host Service of CLI app plugins: each plugin registers its third-party CLI and account, and the Service gives the model the CLI's absolute path, runs one account operation at a time, and shows the account on the Plugins page",
-  "version": "0.3.0-rc.2",
+  "version": "0.3.0-rc.4",
   "publishConfig": {
     "access": "public"
   },
@@ -52,7 +52,7 @@
     "@hackdevcode/dsh-session-projection": "workspace:*",
     "@hackdevcode/dsh-system-prompt": "workspace:*",
     "@hackdevcode/dsh-session-data-persisted": "workspace:*",
-    "@hackdevcode/dsh-tool-exec-host": "workspace:*",
+    "@hackdevcode/dsh-exec-host-policy": "workspace:*",
     "@hackdevcode/dsh-working-directory": "workspace:*"
   }
 }

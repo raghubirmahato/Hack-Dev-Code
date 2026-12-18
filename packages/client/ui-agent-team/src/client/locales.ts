@@ -62,36 +62,6 @@ export const ja = {
   'status.in_progress': '進行中',
   'status.completed': '完了',
 } satisfies Record<keyof typeof en, string>
-
-/** Spanish dictionary, checked against the English keys. */
-export const es = {
-  'command.title': 'Colaboración entre agentes',
-  'command.running': 'En ejecución',
-  'command.done': 'Completado',
-  'command.failed': 'Error',
-  'command.failedReason': 'Error: {reason}',
-  'mode.label': 'Activar colaboración entre agentes',
-  'mode.on': 'Activada',
-  'mode.off': 'Desactivada',
-  'mode.description': 'Coordina el trabajo y el progreso de varios agentes mediante un tablero de tareas compartido, con mejores resultados en tareas complejas y un coste de tokens proporcionalmente mayor.',
-  'mode.failed': 'No se pudo confirmar que se guardó la configuración de colaboración entre agentes. Inténtalo de nuevo: {message}',
-  'disable.title': '¿Desactivar la colaboración entre agentes?',
-  'disable.description': 'Desactivar la colaboración entre agentes durante una conversación detiene el uso de las herramientas de tareas compartidas y las instrucciones de coordinación del equipo.',
-  'disable.warning': 'La desactivación puede afectar a la reutilización de la caché, aumentar el consumo posterior de tokens y los costes, y afectar a la colaboración en la tarea actual.',
-  'disable.cancel': 'Cancelar',
-  'disable.confirm': 'Confirmar desactivación',
-  'disable.close': 'Cerrar',
-  failure: 'Registro de tarea persistente no válido: {message}',
-  tasks: 'Tareas compartidas',
-  owner: 'propietario',
-  unowned: 'Sin dueño',
-  'hover.owner': 'Responsable: {name}',
-  blocked: 'Bloqueado por dependencias',
-  'status.pending': 'Pendiente',
-  'status.in_progress': 'En progreso',
-  'status.completed': 'Completado',
-} satisfies Record<keyof typeof en, string>
-
 /** French dictionary, checked against the English keys. */
 export const fr = {
   'command.title': 'Collaboration entre agents',
@@ -120,36 +90,6 @@ export const fr = {
   'status.in_progress': 'En cours',
   'status.completed': 'Terminé',
 } satisfies Record<keyof typeof en, string>
-
-/** German dictionary, checked against the English keys. */
-export const de = {
-  'command.title': 'Agentenzusammenarbeit',
-  'command.running': 'Wird ausgeführt',
-  'command.done': 'Abgeschlossen',
-  'command.failed': 'Fehlgeschlagen',
-  'command.failedReason': 'Fehlgeschlagen: {reason}',
-  'mode.label': 'Agentenzusammenarbeit aktivieren',
-  'mode.on': 'Ein',
-  'mode.off': 'Aus',
-  'mode.description': 'Koordiniert die Arbeitsteilung und den Fortschritt mehrerer Agenten über eine gemeinsame Aufgabenübersicht. Erzielt bessere Ergebnisse bei komplexen Aufgaben, bei entsprechend höheren Tokenkosten.',
-  'mode.failed': 'Das Speichern der Einstellung zur Agentenzusammenarbeit konnte nicht bestätigt werden. Erneut versuchen: {message}',
-  'disable.title': 'Agentenzusammenarbeit deaktivieren?',
-  'disable.description': 'Wenn Sie die Agentenzusammenarbeit während eines Gesprächs deaktivieren, werden die Werkzeuge für gemeinsame Aufgaben und die Anweisungen zur Teamkoordination nicht mehr verwendet.',
-  'disable.warning': 'Die Deaktivierung kann die Wiederverwendung des Caches beeinträchtigen, den späteren Tokenverbrauch und die Kosten erhöhen und die Zusammenarbeit bei der aktuellen Aufgabe beeinträchtigen.',
-  'disable.cancel': 'Abbrechen',
-  'disable.confirm': 'Deaktivierung bestätigen',
-  'disable.close': 'Schließen',
-  failure: 'Ungültiger gespeicherter Aufgabeneintrag: {message}',
-  tasks: 'Geteilte Aufgaben',
-  owner: 'Besitzer',
-  unowned: 'Unbesessen',
-  'hover.owner': 'Zuständig: {name}',
-  blocked: 'Blockiert durch Abhängigkeiten',
-  'status.pending': 'Ausstehend',
-  'status.in_progress': 'In Bearbeitung',
-  'status.completed': 'Abgeschlossen',
-} satisfies Record<keyof typeof en, string>
-
 /** Russian dictionary, checked against the English keys. */
 export const ru = {
   'command.title': 'Совместная работа агентов',
@@ -177,33 +117,4 @@ export const ru = {
   'status.pending': 'Ожидается',
   'status.in_progress': 'В процессе',
   'status.completed': 'Завершено',
-} satisfies Record<keyof typeof en, string>
-
-/** Portuguese dictionary, checked against the English keys. */
-export const pt = {
-  'command.title': 'Colaboração entre agentes',
-  'command.running': 'Em execução',
-  'command.done': 'Concluído',
-  'command.failed': 'Falha',
-  'command.failedReason': 'Falha: {reason}',
-  'mode.label': 'Ativar colaboração entre agentes',
-  'mode.on': 'Ativada',
-  'mode.off': 'Desativada',
-  'mode.description': 'Coordene a divisão do trabalho e o progresso de vários agentes com um quadro de tarefas compartilhado, para melhores resultados em tarefas complexas, com custos de tokens proporcionalmente maiores.',
-  'mode.failed': 'Não foi possível confirmar que a configuração de colaboração entre agentes foi salva. Tente novamente: {message}',
-  'disable.title': 'Desativar a colaboração entre agentes?',
-  'disable.description': 'Desativar a colaboração entre agentes durante uma conversa interrompe o uso das ferramentas de tarefas compartilhadas e das instruções de coordenação da equipe.',
-  'disable.warning': 'A desativação pode afetar a reutilização do cache, aumentar o consumo posterior de tokens e os custos, e afetar a colaboração na tarefa atual.',
-  'disable.cancel': 'Cancelar',
-  'disable.confirm': 'Confirmar desativação',
-  'disable.close': 'Fechar',
-  failure: 'Registro de tarefa persistente inválido: {message}',
-  tasks: 'Tarefas compartilhadas',
-  owner: 'Proprietário',
-  unowned: 'Sem dono',
-  'hover.owner': 'Responsável: {name}',
-  blocked: 'Bloqueado por dependências',
-  'status.pending': 'Pendente',
-  'status.in_progress': 'Em andamento',
-  'status.completed': 'Concluído',
 } satisfies Record<keyof typeof en, string>

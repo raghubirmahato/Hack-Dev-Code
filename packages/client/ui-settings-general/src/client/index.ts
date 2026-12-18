@@ -1,12 +1,7 @@
 /**
- * Settings shell and ownerless-copy plugin, browser half: renders the
- * `sidebar.settings` occupant — panel chrome, section navigation, and the
- * onboarding stage — and registers everything on the Settings pages that
- * belongs to no single feature: the trigger/header chrome content,
- * local-document action, General section, `settings` dictionaries, and the
- * Host release change confirmation.
- * Feature-owned rows and sections stay with their features.
- * Export discipline: packages/client/AGENTS.md.
+ * Owns Settings navigation, onboarding, shared actions and General settings. Feature plugins supply their
+ * own rows and sections.
+ * @see [Understand the implementation](../../README.md#understand-the-implementation)
  */
 import type { Context as ClientContext } from '@hackdevcode/cordis'
 // Type-only: pulls the remoteAccess service merge (ctx.remoteAccess).
@@ -50,7 +45,7 @@ import { SettingsDocumentAction } from './SettingsDocumentAction.tsx'
 import type { SettingsDocumentActionInjected } from './SettingsDocumentAction.tsx'
 import { SettingsDocumentStore } from './settings-document-store.ts'
 import { HostReleasePrompt, type HostReleasePromptInjected } from './HostReleasePrompt.tsx'
-import { en, ja, es, fr, de, ru, pt, type SettingsKey } from './locales.ts'
+import { en, type SettingsKey } from './locales.ts'
 
 export type {
   CloseLabelProps, HeaderContentProps, TriggerContentProps,
@@ -117,7 +112,7 @@ export function apply(ctx: ClientContext): void {
       }
     },
   }, CurrentVersionRow))
-  ctx.effect(() => ctx.locale.register(NS, { en, ja, es, fr, de, ru, pt }), 'ui-settings-general: dictionaries')
+  ctx.effect(() => ctx.locale.register(NS, { en }), 'ui-settings-general: dictionaries')
   const connection = ctx.get('connection') as ConnectionHandle
   const carrier = (globalThis as typeof globalThis & { dshDesktop?: { protocolVersion: number; updates?: DesktopUpdateBridge } }).dshDesktop
   const desktopUpdate = new DesktopUpdateSource(carrier?.protocolVersion === 1 ? carrier.updates : undefined)

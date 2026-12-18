@@ -8,7 +8,7 @@ import type {} from '@hackdevcode/dsh-client-ui-renderer/client'
 import { QuoteSelectionAction, type SelectionActionOwnerProps } from './QuoteSelection.tsx'
 import { QuotedUserText } from './QuotedUserText.tsx'
 import { quoteRule } from './quote-rule.ts'
-import { en, ja, es, fr, de, ru, pt, NS, type MessageQuotesKey } from './locales.ts'
+import { en, NS, type MessageQuotesKey } from './locales.ts'
 
 export type { SelectionActionOwnerProps }
 export type {} from './quote-rule.ts'
@@ -31,7 +31,7 @@ export const inject = ['slots', 'locale', 'sessions', 'uiConversation']
  * @param ctx - Client root context owning every Quote contribution.
  */
 export function apply(ctx: Context): void {
-  ctx.effect(() => ctx.locale.register(NS, { en, ja, es, fr, de, ru, pt }), 'message-quotes: dictionaries')
+  ctx.effect(() => ctx.locale.register(NS, { en }), 'message-quotes: dictionaries')
   ctx.effect(() => ctx.uiConversation.userText.register(quoteRule), 'message-quotes: UserText rule')
   ctx.effect(() => ctx.uiConversation.interactions.register({
     id: 'quote',

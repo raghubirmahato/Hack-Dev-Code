@@ -108,41 +108,6 @@ export const ja = {
   'app.filemanager': 'ファイル',
   'app.terminal': 'ターミナル',
 } satisfies Record<keyof typeof en, string>
-
-/** Spanish dictionary, checked against the English keys. */
-export const es = {
-  'menu.openIn': 'Abrir con',
-  'menu.openInSidebar': 'Abrir en la barra lateral',
-  'menu.openInFloat': 'Abrir en un panel flotante',
-  'menu.finder': 'Mostrar en Finder',
-  'menu.reveal': 'Mostrar en la carpeta',
-  'menu.defaultApp': 'Abrir en la aplicación predeterminada',
-  'menu.external': 'Abrir en un navegador externo',
-  'menu.copyLink': 'Copiar dirección del enlace',
-  'menu.copyPath': 'Copiar ruta del archivo',
-  'menu.copyDirectoryPath': 'Copiar ruta de la carpeta',
-  'menu.copied': 'Copiado',
-  'menu.copyFailed': 'No se pudo copiar. Compruebe que el contenido esté disponible e inténtelo de nuevo.',
-  'open.title': 'Abrir en {app}',
-  'path.appDefault': '{app} (predeterminado)',
-  'path.appsError': 'No se pudieron cargar aplicaciones',
-  'shortcut.busy': 'Abrir espacio de trabajo',
-  'shortcut.unavailable': 'El espacio de trabajo actual o la aplicación local no están disponibles',
-  'open.tooltip': 'Abierto localmente',
-  'path.open': 'Abrir',
-  'path.more': 'Más formas de abrir',
-  'path.reveal': 'Mostrar ubicación del archivo',
-  'path.opened': 'Abierto en otro dispositivo',
-  'path.revealed': 'Ubicación del archivo mostrada en otro dispositivo',
-  'path.openError': 'No se pudo abrir. Intentar otra vez.',
-  'path.revealError': 'No se pudo mostrar la ubicación del archivo. Intentar otra vez.',
-  ...PRODUCT_NAMES,
-  'app.finder': 'Finder',
-  'app.explorer': 'Explorador de archivos',
-  'app.filemanager': 'Archivos',
-  'app.terminal': 'terminales',
-} satisfies Record<keyof typeof en, string>
-
 /** French dictionary, checked against the English keys. */
 export const fr = {
   'menu.openIn': 'Ouvrir avec',
@@ -176,41 +141,6 @@ export const fr = {
   'app.filemanager': 'Fichiers',
   'app.terminal': 'Borne',
 } satisfies Record<keyof typeof en, string>
-
-/** German dictionary, checked against the English keys. */
-export const de = {
-  'menu.openIn': 'Öffnen mit',
-  'menu.openInSidebar': 'In der Seitenleiste öffnen',
-  'menu.openInFloat': 'In schwebendem Panel öffnen',
-  'menu.finder': 'Im Finder anzeigen',
-  'menu.reveal': 'Im Ordner anzeigen',
-  'menu.defaultApp': 'In der Standardanwendung öffnen',
-  'menu.external': 'In einem externen Browser öffnen',
-  'menu.copyLink': 'Linkadresse kopieren',
-  'menu.copyPath': 'Dateipfad kopieren',
-  'menu.copyDirectoryPath': 'Ordnerpfad kopieren',
-  'menu.copied': 'Kopiert',
-  'menu.copyFailed': 'Kopieren fehlgeschlagen. Prüfen Sie, ob der Inhalt verfügbar ist, und versuchen Sie es erneut.',
-  'open.title': 'In {app} öffnen',
-  'path.appDefault': '{app} (Standard)',
-  'path.appsError': 'Anwendungen konnten nicht geladen werden',
-  'shortcut.busy': 'Arbeitsbereich öffnen',
-  'shortcut.unavailable': 'Aktueller Arbeitsbereich oder lokale Anwendung nicht verfügbar',
-  'open.tooltip': 'Vor Ort geöffnet',
-  'path.open': 'Öffnen',
-  'path.more': 'Mehr Möglichkeiten zum Öffnen',
-  'path.reveal': 'Dateispeicherort anzeigen',
-  'path.opened': 'Auf einem anderen Gerät geöffnet',
-  'path.revealed': 'Dateispeicherort auf einem anderen Gerät angezeigt',
-  'path.openError': 'Konnte nicht geöffnet werden. Versuchen Sie es erneut.',
-  'path.revealError': 'Der Dateispeicherort konnte nicht angezeigt werden. Versuchen Sie es erneut.',
-  ...PRODUCT_NAMES,
-  'app.finder': 'Finder',
-  'app.explorer': 'Datei-Explorer',
-  'app.filemanager': 'Dateien',
-  'app.terminal': 'Terminal',
-} satisfies Record<keyof typeof en, string>
-
 /** Russian dictionary, checked against the English keys. */
 export const ru = {
   'menu.openIn': 'Открыть с помощью',
@@ -243,38 +173,4 @@ export const ru = {
   'app.explorer': 'Проводник файлов',
   'app.filemanager': 'Файлы',
   'app.terminal': 'Терминал',
-} satisfies Record<keyof typeof en, string>
-
-/** Portuguese dictionary, checked against the English keys. */
-export const pt = {
-  'menu.openIn': 'Abrir com',
-  'menu.openInSidebar': 'Abrir na barra lateral',
-  'menu.openInFloat': 'Abrir em painel flutuante',
-  'menu.finder': 'Mostrar no Finder',
-  'menu.reveal': 'Mostrar na pasta',
-  'menu.defaultApp': 'Abrir no aplicativo padrão',
-  'menu.external': 'Abrir em um navegador externo',
-  'menu.copyLink': 'Copiar endereço do link',
-  'menu.copyPath': 'Copiar caminho do arquivo',
-  'menu.copyDirectoryPath': 'Copiar caminho da pasta',
-  'menu.copied': 'Copiado',
-  'menu.copyFailed': 'Não foi possível copiar. Verifique se o conteúdo está disponível e tente novamente.',
-  'open.title': 'Abrir em {app}',
-  'path.appDefault': '{app} (padrão)',
-  'path.appsError': 'Não foi possível carregar aplicativos',
-  'shortcut.busy': 'Abrindo espaço de trabalho',
-  'shortcut.unavailable': 'Espaço de trabalho atual ou aplicativo local indisponível',
-  'open.tooltip': 'Abrir localmente',
-  'path.open': 'Abrir',
-  'path.more': 'Mais maneiras de abrir',
-  'path.reveal': 'Mostrar localização do arquivo',
-  'path.opened': 'Aberto em outro dispositivo',
-  'path.revealed': 'Localização do arquivo exibida em outro dispositivo',
-  'path.openError': 'Não foi possível abrir. Tente novamente.',
-  'path.revealError': 'Não foi possível mostrar o local do arquivo. Tente novamente.',
-  ...PRODUCT_NAMES,
-  'app.finder': 'Finder',
-  'app.explorer': 'Explorador de arquivos',
-  'app.filemanager': 'Arquivos',
-  'app.terminal': 'Terminais',
 } satisfies Record<keyof typeof en, string>

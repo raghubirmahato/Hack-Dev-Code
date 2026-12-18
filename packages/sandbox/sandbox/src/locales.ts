@@ -14,42 +14,18 @@ export const ja = {
   escalationIn: (mode: string, host: string, directory: string, justification: string): string =>
     `${mode} 権限で ${host} の ${directory} におけるこの操作を許可します：${justification}`,
 } satisfies typeof en
-
-/** Spanish dictionary, checked against the English keys. */
-export const es = {
-  escalation: (mode: string, justification: string): string => `Permitir esta operación con permisos ${mode}: ${justification}`,
-  escalationIn: (mode: string, host: string, directory: string, justification: string): string =>
-    `Permitir esta operación en ${host} dentro de ${directory} con permisos ${mode}: ${justification}`,
-} satisfies typeof en
-
 /** French dictionary, checked against the English keys. */
 export const fr = {
   escalation: (mode: string, justification: string): string => `Autoriser cette opération avec les permissions ${mode} : ${justification}`,
   escalationIn: (mode: string, host: string, directory: string, justification: string): string =>
     `Autoriser cette opération sur ${host} dans ${directory} avec les permissions ${mode} : ${justification}`,
 } satisfies typeof en
-
-/** German dictionary, checked against the English keys. */
-export const de = {
-  escalation: (mode: string, justification: string): string => `Diesen Vorgang mit ${mode}-Berechtigungen zulassen: ${justification}`,
-  escalationIn: (mode: string, host: string, directory: string, justification: string): string =>
-    `Diesen Vorgang auf ${host} in ${directory} mit ${mode}-Berechtigungen zulassen: ${justification}`,
-} satisfies typeof en
-
 /** Russian dictionary, checked against the English keys. */
 export const ru = {
   escalation: (mode: string, justification: string): string => `Разрешить эту операцию с правами ${mode}: ${justification}`,
   escalationIn: (mode: string, host: string, directory: string, justification: string): string =>
     `Разрешить эту операцию на ${host} в ${directory} с правами ${mode}: ${justification}`,
 } satisfies typeof en
-
-/** Portuguese dictionary, checked against the English keys. */
-export const pt = {
-  escalation: (mode: string, justification: string): string => `Permitir esta operação com permissões ${mode}: ${justification}`,
-  escalationIn: (mode: string, host: string, directory: string, justification: string): string =>
-    `Permitir esta operação em ${host} dentro de ${directory} com permissões ${mode}: ${justification}`,
-} satisfies typeof en
-
 /**
  * Build translations for the existing Client localized-text resolver.
  * @param mode - requested sandbox mode.

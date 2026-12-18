@@ -54,30 +54,6 @@ export const ja = {
   'error.generic': 'フィードバックを保存できませんでした',
   'error.noteTooLarge': '説明が長すぎます。短くして再送信してください',
 } satisfies Record<keyof typeof en, string>
-
-/** Spanish dictionary, checked against the English keys. */
-export const es = {
-  'action.like': 'buena respuesta',
-  'action.likeActive': 'Eliminar calificación',
-  'action.dislike': 'Mala respuesta',
-  'action.dislikeActive': 'Eliminar calificación',
-  'dialog.title': 'Enviar comentarios',
-  'dialog.categories': 'Categoría de comentarios',
-  'dialog.detail': 'Detalles de comentarios',
-  'dialog.hint': 'Añade detalles para ayudarnos a mejorar. Su envío incluirá el registro de conversación actual.',
-  'category.task-result': 'Resultado de la tarea',
-  'category.instruction-following': 'Comprensión y seguimiento de instrucciones.',
-  'category.product-interaction': 'Características del producto e interacción.',
-  'category.service-stability': 'Estabilidad y velocidad',
-  'category.resource-cost': 'Uso y costo de recursos',
-  'category.security-privacy-permission': 'Seguridad, privacidad y permisos',
-  'category.other': 'Otro',
-  'toast.recorded': 'Gracias por tus comentarios',
-  'error.conflict': 'Esta retroalimentación cambió en otros lugares; se muestra el último estado',
-  'error.generic': 'No se pudieron guardar los comentarios',
-  'error.noteTooLarge': 'La descripción es demasiado larga; acortarlo y enviarlo de nuevo',
-} satisfies Record<keyof typeof en, string>
-
 /** French dictionary, checked against the English keys. */
 export const fr = {
   'action.like': 'Bonne réponse',
@@ -100,30 +76,6 @@ export const fr = {
   'error.generic': "Impossible d'enregistrer les commentaires",
   'error.noteTooLarge': 'La description est trop longue ; raccourcissez-le et soumettez-le à nouveau',
 } satisfies Record<keyof typeof en, string>
-
-/** German dictionary, checked against the English keys. */
-export const de = {
-  'action.like': 'Gute Resonanz',
-  'action.likeActive': 'Bewertung entfernen',
-  'action.dislike': 'Schlechte Reaktion',
-  'action.dislikeActive': 'Bewertung entfernen',
-  'dialog.title': 'Feedback abgeben',
-  'dialog.categories': 'Feedback-Kategorie',
-  'dialog.detail': 'Feedback-Details',
-  'dialog.hint': 'Fügen Sie Details hinzu, um uns bei der Verbesserung zu helfen. Ihre Einreichung enthält das aktuelle Gesprächsprotokoll.',
-  'category.task-result': 'Aufgabenergebnis',
-  'category.instruction-following': 'Anweisungen verstehen und befolgen',
-  'category.product-interaction': 'Produkteigenschaften und Interaktion',
-  'category.service-stability': 'Stabilität und Geschwindigkeit',
-  'category.resource-cost': 'Ressourcennutzung und Kosten',
-  'category.security-privacy-permission': 'Sicherheit, Datenschutz und Berechtigungen',
-  'category.other': 'Andere',
-  'toast.recorded': 'Vielen Dank für Ihr Feedback',
-  'error.conflict': 'Dieses Feedback hat sich an anderer Stelle geändert; der aktuelle Stand wird angezeigt',
-  'error.generic': 'Das Feedback konnte nicht gespeichert werden',
-  'error.noteTooLarge': 'Die Beschreibung ist zu lang; kürzen Sie es und reichen Sie es erneut ein',
-} satisfies Record<keyof typeof en, string>
-
 /** Russian dictionary, checked against the English keys. */
 export const ru = {
   'action.like': 'Хороший ответ',
@@ -145,27 +97,4 @@ export const ru = {
   'error.conflict': 'Этот отзыв изменился в другом месте; отображается последнее состояние',
   'error.generic': 'Не удалось сохранить отзыв',
   'error.noteTooLarge': 'Описание слишком длинное; сократите его и отправьте снова',
-} satisfies Record<keyof typeof en, string>
-
-/** Portuguese dictionary, checked against the English keys. */
-export const pt = {
-  'action.like': 'Boa resposta',
-  'action.likeActive': 'Remover avaliação',
-  'action.dislike': 'Resposta ruim',
-  'action.dislikeActive': 'Remover avaliação',
-  'dialog.title': 'Enviar comentários',
-  'dialog.categories': 'Categoria de comentários',
-  'dialog.detail': 'Detalhes do feedback',
-  'dialog.hint': 'Adicione detalhes para nos ajudar a melhorar. Seu envio incluirá o registro da conversa atual.',
-  'category.task-result': 'Resultado da tarefa',
-  'category.instruction-following': 'Compreensão e seguimento das instruções',
-  'category.product-interaction': 'Recursos e interação do produto',
-  'category.service-stability': 'Estabilidade e velocidade',
-  'category.resource-cost': 'Uso e custo de recursos',
-  'category.security-privacy-permission': 'Segurança, privacidade e permissões',
-  'category.other': 'Outro',
-  'toast.recorded': 'Obrigado pelo seu feedback',
-  'error.conflict': 'Este feedback mudou em outro lugar; o estado mais recente é mostrado',
-  'error.generic': 'Não foi possível salvar o feedback',
-  'error.noteTooLarge': 'A descrição é muito longa; encurte-o e envie novamente',
 } satisfies Record<keyof typeof en, string>

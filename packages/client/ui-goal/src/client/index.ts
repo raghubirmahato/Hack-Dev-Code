@@ -1,12 +1,7 @@
 /**
- * Goal surface plugin, browser half: the GoalBar entry in the
- * conversation.input.dock strip. The durable goal arrives through
- * `useProjection('goal')`. A registrant-private activation hook source owns
- * the live Remote read and event subscription; the inject face carries that
- * hook plus the four mutation verbs through the generated Goal Remote API.
- * Activation reads retain the Client Session through completion and wait
- * for its initial history open to succeed before contacting the Host.
- * This plugin does not create goals; deployments may expose /goal separately.
+ * Displays the projected goal and controls its activation. Retain the Client Session until the activation
+ * read settles and await history before contacting the Host. Creation belongs to the optional command.
+ * @see [Understand the implementation](../../README.md#understand-the-implementation)
  */
 import type { Context as ClientContext } from '@hackdevcode/cordis'
 import type { SessionId } from '@hackdevcode/dsh-session/types'
@@ -35,7 +30,7 @@ import { GoalCommandReference } from './GoalCommandReference.tsx'
 import { goalCommandInputDefinition } from './goal-command-input.ts'
 import { goalCommandReferenceRule } from './user-text-rules.ts'
 export type {} from './user-text-rules.ts'
-import { en, ja, es, fr, de, ru, pt, type GoalKey } from './locales.ts'
+import { en, type GoalKey } from './locales.ts'
 
 export { GoalBar, GoalDock } from './GoalBar.tsx'
 export type {
@@ -70,7 +65,7 @@ export const inject = ['slots', 'sessions', 'remote', 'remote.goals', 'locale', 
 export function apply(ctx: ClientContext): void {
   ctx.uiConversation.events.register(goalCommandInputDefinition)
   ctx.uiConversation.userText.register(goalCommandReferenceRule)
-  ctx.effect(() => ctx.locale.register(NS, { en, ja, es, fr, de, ru, pt }), 'ui-goal: dictionaries')
+  ctx.effect(() => ctx.locale.register(NS, { en }), 'ui-goal: dictionaries')
 
   ctx.slots.inject('conversation.user.text.node', () => ctx.slots.register({
     name: 'conversation.user.text.node',

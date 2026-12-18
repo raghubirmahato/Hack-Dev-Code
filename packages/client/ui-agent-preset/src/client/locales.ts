@@ -138,60 +138,6 @@ export const ja = {
   'createPluginUnavailable': '一時的に利用できません。このメニューを開き直して再試行してください',
   'createPluginMissing': 'この構成にはクリエイターモードが含まれていません',
 } satisfies Record<keyof typeof en, string>
-
-/** Spanish dictionary, checked against the English keys. */
-export const es = {
-  ...guideEs,
-  builtInGroup: 'Incorporado', customGroup: 'personalizado',
-  sectionIntro: 'Elija las herramientas del agente y cómo funciona. Utilice el modo Estándar para las tareas diarias o el modo Creador para agregar capacidades a DSH.',
-
-  seatHint: 'Elija el agente preestablecido para su nueva tarea',
-  composerSeatHint: 'Elija el agente preestablecido con el que continúa esta tarea',
-  composerSeatLabel: 'Agente preestablecido: {name}',
-  composerNoticeTitle: 'Puede cambiar de modo antes de iniciar la conversación',
-  composerNoticeBody:
-    'El modo define las herramientas del agente y cómo funciona. Utilice el modo Estándar para realizar tareas o el modo Chat para conversar y hacer búsquedas cotidianas.',
-  headerHint: 'El agente preestablecido elegido cuando comenzó esta tarea',
-  nav: 'Ajustes preestablecidos del agente',
-
-  setDefault: 'Establecer como nueva tarea predeterminada',
-  view: 'Ver configuración',
-
-  presetStandardName: 'Modo estándar',
-  presetStandardDescription:
-    'Trabaje con código, archivos e información. Adecuado para la mayoría de las tareas, con búsqueda, edición, comandos de terminal y otras herramientas disponibles según sea necesario.',
-  presetChatName: 'Modo chat',
-  presetChatDescription:
-    'Una conversación parecida a la de DeepSeek en la web. El agente busca en la web y lee enlaces cuando hace falta; no lee ni modifica archivos ni ejecuta comandos.',
-  presetPtcName: 'Modo PTC',
-  presetPtcDescription:
-    'Incluye todas las capacidades del modo Estándar. Más adecuado para tareas que llaman a herramientas en lotes y luego filtran, organizan, deduplican, cuentan o resumen los resultados.',
-  presetMinimalName: 'modo mínimo',
-  presetMinimalDescription:
-    'El agente utiliza un terminal y lectura de imágenes, con compactación de contexto. Útil para probar y comparar su rendimiento básico.',
-  presetCordisName: 'Modo creador',
-  presetCordisDescription:
-    'Personaliza DSH a través de la conversación. Deje que el agente escriba complementos que agreguen funciones o interfaz de usuario, o combine herramientas e indicaciones para crear su propio modo.',
-
-  inUse: 'Nueva tarea predeterminada',
-
-  noDescription: 'Sin descripción.',
-  brokenBadge: 'No se pudo cargar',
-
-  switchRefused: 'No se pudo cambiar a {name}: {reason}',
-  standardUnavailable: 'El modo estándar no está disponible. Restáuralo o elige otro modo disponible.',
-
-  close: 'Cerrar',
-
-  creatorDraft: 'Deja que el agente me ayude a crear un preset',
-  createPlugin: 'Deje que el agente cree un complemento',
-  createPluginDescription: 'Ingrese al modo Creador y cree su propio complemento DSH',
-  createPluginChecking: 'Comprobando si el modo Creador está disponible',
-  createPluginUnavailable: 'Temporalmente no disponible. Vuelve a abrir este menú para volver a intentarlo.',
-  createPluginMissing: 'El modo creador no está incluido en esta configuración.',
-
-} satisfies Record<keyof typeof en, string>
-
 /** French dictionary, checked against the English keys. */
 export const fr = {
   ...guideFr,
@@ -244,60 +190,6 @@ export const fr = {
   createPluginMissing: "Le mode Créateur n'est pas inclus dans cette configuration",
 
 } satisfies Record<keyof typeof en, string>
-
-/** German dictionary, checked against the English keys. */
-export const de = {
-  ...guideDe,
-  builtInGroup: 'Eingebaut', customGroup: 'Benutzerdefiniert',
-  sectionIntro: 'Wählen Sie die Tools des Agenten und deren Funktionsweise aus. Verwenden Sie den Standardmodus für alltägliche Aufgaben oder den Creator-Modus, um DSH Funktionen hinzuzufügen.',
-
-  seatHint: 'Wählen Sie die Agentenvoreinstellung für Ihre neue Aufgabe',
-  composerSeatHint: 'Wählen Sie die Agentenvoreinstellung, mit der diese Aufgabe fortgesetzt wird',
-  composerSeatLabel: 'Agentenvoreinstellung: {name}',
-  composerNoticeTitle: 'Sie können den Modus wechseln, bevor Sie die Unterhaltung beginnen',
-  composerNoticeBody:
-    'Der Modus legt die Tools des Agenten und seine Arbeitsweise fest. Verwenden Sie den Standardmodus für Aufgaben oder den Chatmodus für Unterhaltungen und alltägliche Suchen.',
-  headerHint: 'Die Agentenvoreinstellung, die beim Start dieser Aufgabe ausgewählt wurde',
-  nav: 'Agentenvoreinstellungen',
-
-  setDefault: 'Als Standard für neue Aufgabe festlegen',
-  view: 'Konfiguration anzeigen',
-
-  presetStandardName: 'Standardmodus',
-  presetStandardDescription:
-    'Arbeiten Sie mit Code, Dateien und Informationen. Geeignet für die meisten Aufgaben, da bei Bedarf Suche, Bearbeitung, Terminalbefehle und andere Tools verfügbar sind.',
-  presetChatName: 'Chatmodus',
-  presetChatDescription:
-    'Eine Unterhaltung ähnlich wie mit DeepSeek im Web. Der Agent sucht bei Bedarf im Web und liest Links; er liest und ändert keine Dateien und führt keine Befehle aus.',
-  presetPtcName: 'PTC-Modus',
-  presetPtcDescription:
-    'Beinhaltet alle Funktionen des Standardmodus. Besser geeignet für Aufgaben, bei denen Tools stapelweise aufgerufen und die Ergebnisse dann gefiltert, organisiert, dedupliziert, gezählt oder zusammengefasst werden.',
-  presetMinimalName: 'Minimalmodus',
-  presetMinimalDescription:
-    'Der Agent verwendet ein Terminal und das Lesen von Bildern mit Kontextkomprimierung. Nützlich zum Testen und Vergleichen der Grundleistung.',
-  presetCordisName: 'Erstellermodus',
-  presetCordisDescription:
-    'Passen Sie DSH durch Gespräche an. Lassen Sie den Agenten Plugins schreiben, die Funktionen oder Benutzeroberflächen hinzufügen, oder kombinieren Sie Tools und Eingabeaufforderungen, um Ihren eigenen Modus zu erstellen.',
-
-  inUse: 'Neuer Aufgabenstandard',
-
-  noDescription: 'Keine Beschreibung.',
-  brokenBadge: 'Laden fehlgeschlagen',
-
-  switchRefused: 'Konnte nicht zu {name} wechseln: {reason}',
-  standardUnavailable: 'Der Standardmodus ist nicht verfügbar. Stellen Sie es wieder her oder wählen Sie einen anderen verfügbaren Modus.',
-
-  close: 'Schließen',
-
-  creatorDraft: 'Lassen Sie sich vom Agenten beim Erstellen einer Voreinstellung helfen',
-  createPlugin: 'Lassen Sie den Agenten ein Plugin erstellen',
-  createPluginDescription: 'Wechseln Sie in den Erstellermodus und erstellen Sie Ihr eigenes DSH-Plugin',
-  createPluginChecking: 'Prüfen, ob der Creator-Modus verfügbar ist',
-  createPluginUnavailable: 'Vorübergehend nicht verfügbar. Öffnen Sie dieses Menü erneut, um es erneut zu versuchen',
-  createPluginMissing: 'Der Creator-Modus ist in dieser Konfiguration nicht enthalten',
-
-} satisfies Record<keyof typeof en, string>
-
 /** Russian dictionary, checked against the English keys. */
 export const ru = {
   ...guideRu,
@@ -348,58 +240,5 @@ export const ru = {
   createPluginChecking: 'Проверка доступности режима Creator',
   createPluginUnavailable: 'Временно недоступен. Откройте это меню еще раз, чтобы повторить попытку.',
   createPluginMissing: 'Режим Creator не включен в эту конфигурацию.',
-
-} satisfies Record<keyof typeof en, string>
-
-/** Portuguese dictionary, checked against the English keys. */
-export const pt = {
-  ...guidePt,
-  builtInGroup: 'Integrado', customGroup: 'Personalizado',
-  sectionIntro: 'Escolha as ferramentas do agente e como funciona. Use o modo Padrão para tarefas diárias ou o modo Criador para adicionar recursos ao DSH.',
-
-  seatHint: 'Escolha a predefinição de agente para sua nova tarefa',
-  composerSeatHint: 'Escolha a predefinição de agente com a qual esta tarefa continua',
-  composerSeatLabel: 'Predefinição de agente: {name}',
-  composerNoticeTitle: 'Você pode trocar de modo antes de começar a conversa',
-  composerNoticeBody:
-    'O modo define as ferramentas do agente e como ele funciona. Use o modo Padrão para executar tarefas ou o modo de conversa para conversar e fazer buscas do dia a dia.',
-  headerHint: 'A predefinição do agente escolhida quando esta tarefa foi iniciada',
-  nav: 'Predefinições de agente',
-
-  setDefault: 'Definir como nova tarefa padrão',
-  view: 'Ver configuração',
-
-  presetStandardName: 'Modo padrão',
-  presetStandardDescription:
-    'Trabalhe com código, arquivos e informações. Adequado para a maioria das tarefas, com pesquisa, edição, comandos de terminal e outras ferramentas disponíveis conforme necessário.',
-  presetChatName: 'Modo de conversa',
-  presetChatDescription:
-    'Uma conversa parecida com a do DeepSeek na web. O agente pesquisa na web e lê links quando necessário; ele não lê nem altera arquivos e não executa comandos.',
-  presetPtcName: 'modo PTC',
-  presetPtcDescription:
-    'Inclui todos os recursos do modo Padrão. Mais adequado para tarefas que chamam ferramentas em lotes e depois filtram, organizam, desduplicam, contam ou resumem os resultados.',
-  presetMinimalName: 'Modo mínimo',
-  presetMinimalDescription:
-    'O agente utiliza terminal e leitura de imagens, com compactação de contexto. Útil para testar e comparar seu desempenho básico.',
-  presetCordisName: 'Modo criador',
-  presetCordisDescription:
-    'Personalize DSH por meio de conversa. Deixe o agente escrever plug-ins que adicionem recursos ou UI, ou combine ferramentas e prompts para criar seu próprio modo.',
-
-  inUse: 'Novo padrão de tarefa',
-
-  noDescription: 'Nenhuma descrição.',
-  brokenBadge: 'Falha ao carregar',
-
-  switchRefused: 'Não foi possível mudar para {name}: {reason}',
-  standardUnavailable: 'O modo padrão não está disponível. Restaure-o ou escolha outro modo disponível.',
-
-  close: 'Fechar',
-
-  creatorDraft: 'Deixe o agente me ajudar a criar uma predefinição',
-  createPlugin: 'Deixe o agente criar um plugin',
-  createPluginDescription: 'Entre no modo Criador e crie seu próprio plug-in DSH',
-  createPluginChecking: 'Verificando se o modo Criador está disponível',
-  createPluginUnavailable: 'Temporariamente indisponível. Reabra este menu para tentar novamente',
-  createPluginMissing: 'O modo criador não está incluído nesta configuração',
 
 } satisfies Record<keyof typeof en, string>

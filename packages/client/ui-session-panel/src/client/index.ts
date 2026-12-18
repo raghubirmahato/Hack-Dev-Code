@@ -28,7 +28,7 @@ import type {
   ProjectRowInjected, SessionPanelInjected, SessionPanelToggleInjected,
 } from './slots.ts'
 import { SessionPanelState } from './visibility.ts'
-import { de, en, es, fr, ja, NS, pt, ru, type SessionPanelKey } from './locales.ts'
+import { en, NS, type SessionPanelKey } from './locales.ts'
 
 declare module '@hackdevcode/dsh-client-ui-slots/client' {
   interface LocaleNamespaceMap {
@@ -68,7 +68,7 @@ export const inject = ['slots', 'locale', 'remote', 'uiResponsive']
  * @param ctx - client root context.
  */
 export function apply(ctx: ClientContext): void {
-  ctx.effect(() => ctx.locale.register(NS, { en, ja, es, fr, de, ru, pt }), 'ui-session-panel: dictionaries')
+  ctx.effect(() => ctx.locale.register(NS, { en }), 'ui-session-panel: dictionaries')
   const t = ctx.locale.bind(NS)
   const state = new SessionPanelState()
   ctx.effect(() => () => { state.dispose() }, 'ui-session-panel: overlay follower and dock probes')

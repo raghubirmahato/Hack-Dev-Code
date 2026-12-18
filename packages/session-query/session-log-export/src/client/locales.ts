@@ -38,25 +38,6 @@ export const ja = {
   'dialog.close': '閉じる',
   'dialog.commandFailed': 'セッションのエクスポートを開始できませんでした。',
 } satisfies Record<keyof typeof en, string>
-
-/** Spanish dictionary, checked against the English keys. */
-export const es = {
-  'menu.copyMarkdown': 'Copiar sesión como Markdown',
-  'menu.download': 'Descargar registro de sesión',
-  'menu.feedback': 'Comentarios',
-  'toast.copied': 'Sesión copiada como Markdown.',
-  'toast.preparationFailed': 'No se pudo leer la sesión para copiarla. Intentar otra vez.',
-  'toast.clipboardFailed': 'No se pudo escribir en el portapapeles. Verifique los permisos del portapapeles e inténtelo nuevamente.',
-  'dialog.session': 'Sesión: {sessionId}',
-  'dialog.preparingTitle': 'Sesión de exportación',
-  'dialog.preparingDescription': 'Preparar un ZIP que contenga la sesión seleccionada, sus subsesiones y archivos adjuntos.',
-  'dialog.successTitle': 'Descarga de sesión iniciada',
-  'dialog.successDescription': 'El navegador está descargando el ZIP de la sesión.',
-  'dialog.errorTitle': 'Error al exportar la sesión',
-  'dialog.close': 'Cerrar',
-  'dialog.commandFailed': 'No se pudo iniciar la exportación de la sesión.',
-} satisfies Record<keyof typeof en, string>
-
 /** French dictionary, checked against the English keys. */
 export const fr = {
   'menu.copyMarkdown': 'Copier la session sous Markdown',
@@ -74,25 +55,6 @@ export const fr = {
   'dialog.close': 'Fermer',
   'dialog.commandFailed': "Impossible de démarrer l'exportation de session.",
 } satisfies Record<keyof typeof en, string>
-
-/** German dictionary, checked against the English keys. */
-export const de = {
-  'menu.copyMarkdown': 'Kopieren Sie die Sitzung als Markdown',
-  'menu.download': 'Sitzungsprotokoll herunterladen',
-  'menu.feedback': 'Rückmeldung',
-  'toast.copied': 'Sitzung als Markdown kopiert.',
-  'toast.preparationFailed': 'Die Sitzung zum Kopieren konnte nicht gelesen werden. Versuchen Sie es erneut.',
-  'toast.clipboardFailed': 'Es konnte nicht in die Zwischenablage geschrieben werden. Überprüfen Sie die Berechtigung für die Zwischenablage und versuchen Sie es erneut.',
-  'dialog.session': 'Sitzung: {sessionId}',
-  'dialog.preparingTitle': 'Sitzung exportieren',
-  'dialog.preparingDescription': 'Vorbereiten einer ZIP-Datei mit der ausgewählten Sitzung, ihren Untersitzungen und Anhängen.',
-  'dialog.successTitle': 'Sitzungsdownload gestartet',
-  'dialog.successDescription': 'Der Browser lädt die Sitzungs-ZIP herunter.',
-  'dialog.errorTitle': 'Der Sitzungsexport ist fehlgeschlagen',
-  'dialog.close': 'Schließen',
-  'dialog.commandFailed': 'Der Sitzungsexport konnte nicht gestartet werden.',
-} satisfies Record<keyof typeof en, string>
-
 /** Russian dictionary, checked against the English keys. */
 export const ru = {
   'menu.copyMarkdown': 'Скопировать сеанс как Markdown',
@@ -109,22 +71,4 @@ export const ru = {
   'dialog.errorTitle': 'Экспорт сеанса не удался',
   'dialog.close': 'Закрыть',
   'dialog.commandFailed': 'Не удалось начать экспорт сеанса.',
-} satisfies Record<keyof typeof en, string>
-
-/** Portuguese dictionary, checked against the English keys. */
-export const pt = {
-  'menu.copyMarkdown': 'Copiar sessão como Markdown',
-  'menu.download': 'Baixar registro da sessão',
-  'menu.feedback': 'Comentários',
-  'toast.copied': 'Sessão copiada como Markdown.',
-  'toast.preparationFailed': 'Não foi possível ler a sessão para cópia. Tente novamente.',
-  'toast.clipboardFailed': 'Não foi possível gravar na área de transferência. Verifique a permissão da área de transferência e tente novamente.',
-  'dialog.session': 'Sessão: {sessionId}',
-  'dialog.preparingTitle': 'Exportando Sessão',
-  'dialog.preparingDescription': 'Preparando um ZIP contendo a sessão selecionada, suas subsessões e anexos.',
-  'dialog.successTitle': 'Download da sessão iniciado',
-  'dialog.successDescription': 'O navegador está baixando o ZIP da sessão.',
-  'dialog.errorTitle': 'Falha na exportação da sessão',
-  'dialog.close': 'Fechar',
-  'dialog.commandFailed': 'Não foi possível iniciar a exportação da sessão.',
 } satisfies Record<keyof typeof en, string>

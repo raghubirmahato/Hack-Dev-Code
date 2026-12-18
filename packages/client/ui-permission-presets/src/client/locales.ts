@@ -81,23 +81,6 @@ export const ja = {
   'confirm.cancel': 'キャンセル',
   'confirm.enable': 'フルアクセスを有効にする',
 } satisfies Record<keyof typeof en, string>
-
-/** Spanish dictionary, checked against the English keys. */
-export const es = {
-  'title': 'Permiso predeterminado de sesión',
-  'description': 'Elija el modo de permiso predeterminado para nuevas sesiones',
-  'loading': 'Cargando',
-  'unavailable': 'No disponible',
-  'preset.readOnly': 'Sólo lectura',
-  'preset.workspaceWrite': 'Escritura en el espacio de trabajo',
-  'preset.fullAccess': 'Acceso completo',
-  'confirm.title': '¿Habilitar acceso completo?',
-  'confirm.description': 'El acceso completo permite que las nuevas sesiones reduzcan los pasos de confirmación y realicen más acciones directamente, incluidas operaciones confidenciales, cambios de archivos o comandos externos. Úselo sólo cuando confíe en las tareas posteriores.',
-  'confirm.acknowledge': 'Entiendo los riesgos y quiero continuar.',
-  'confirm.cancel': 'Cancelar',
-  'confirm.enable': 'Habilitar acceso completo',
-} satisfies Record<keyof typeof en, string>
-
 /** French dictionary, checked against the English keys. */
 export const fr = {
   'title': 'Autorisation par défaut des sessions',
@@ -113,23 +96,6 @@ export const fr = {
   'confirm.cancel': 'Annuler',
   'confirm.enable': "Activer l'accès complet",
 } satisfies Record<keyof typeof en, string>
-
-/** German dictionary, checked against the English keys. */
-export const de = {
-  'title': 'Standardberechtigung für Sitzungen',
-  'description': 'Wählen Sie den Standardberechtigungsmodus für neue Sitzungen',
-  'loading': 'Laden',
-  'unavailable': 'Nicht verfügbar',
-  'preset.readOnly': 'Nur lesen',
-  'preset.workspaceWrite': 'Arbeitsbereich schreiben',
-  'preset.fullAccess': 'Voller Zugriff',
-  'confirm.title': 'Vollzugriff aktivieren?',
-  'confirm.description': 'Durch den vollständigen Zugriff können neue Sitzungen die Bestätigungsschritte reduzieren und mehr Aktionen direkt ausführen, einschließlich vertraulicher Vorgänge, Dateiänderungen oder externer Befehle. Verwenden Sie es nur, wenn Sie nachfolgenden Aufgaben vertrauen.',
-  'confirm.acknowledge': 'Ich verstehe die Risiken und möchte weitermachen',
-  'confirm.cancel': 'Abbrechen',
-  'confirm.enable': 'Aktivieren Sie Vollzugriff',
-} satisfies Record<keyof typeof en, string>
-
 /** Russian dictionary, checked against the English keys. */
 export const ru = {
   'title': 'Разрешение сеанса по умолчанию',
@@ -145,23 +111,6 @@ export const ru = {
   'confirm.cancel': 'Отмена',
   'confirm.enable': 'Включить полный доступ',
 } satisfies Record<keyof typeof en, string>
-
-/** Portuguese dictionary, checked against the English keys. */
-export const pt = {
-  'title': 'Permissão padrão da sessão',
-  'description': 'Escolha o modo de permissão padrão para novas sessões',
-  'loading': 'Carregando',
-  'unavailable': 'Indisponível',
-  'preset.readOnly': 'Somente leitura',
-  'preset.workspaceWrite': 'Gravação no espaço de trabalho',
-  'preset.fullAccess': 'Acesso total',
-  'confirm.title': 'Ativar acesso total?',
-  'confirm.description': 'O acesso total permite que novas sessões reduzam as etapas de confirmação e executem mais ações diretamente, incluindo operações confidenciais, alterações de arquivos ou comandos externos. Use-o apenas quando confiar nas tarefas subsequentes.',
-  'confirm.acknowledge': 'Entendo os riscos e quero continuar',
-  'confirm.cancel': 'Cancelar',
-  'confirm.enable': 'Ativar acesso total',
-} satisfies Record<keyof typeof en, string>
-
 /** Japanese copy, checked against the English keys. */
 export const accessJa = {
   'mode': 'アクセスモード、現在: {name}',

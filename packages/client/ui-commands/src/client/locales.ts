@@ -72,39 +72,6 @@ export const ja = {
   'listbox.aria': '/{command} の一致項目',
   'notice.attachmentsUnsupported': '/{command} は添付ファイルを受け付けません。先に削除してください',
 } satisfies Record<keyof typeof en, string>
-
-/** Spanish dictionary, checked against the English keys. */
-export const es = {
-  'section.add': 'Añadir',
-  'section.commands': 'Comandos',
-  'label.goal': 'Objetivo',
-  'label.plan': 'Planificar',
-  'label.feedback': 'Comentarios',
-  'label.compact': 'Compacto',
-  'label.permission': 'Permiso',
-  'label.export': 'Exportar',
-  'description.goal': 'Establecer o ver el objetivo de una tarea de larga duración',
-  'description.plan': 'Entrar o salir del modo plan',
-  'description.feedback': 'Registrar comentarios sobre esta sesión',
-  'description.compact': 'Historial de conversaciones antiguo compacto',
-  'description.permission': 'Cambiar el ajuste preestablecido de permisos (modo sandbox + política de aprobación)',
-  'description.export': 'Descargue este registro de sesión como un archivo ZIP',
-  'token.goal': 'objetivo',
-  'token.plan': 'planear',
-  'token.feedback': 'retroalimentación',
-  'token.compact': 'compacto',
-  'token.permission': 'permiso',
-  'token.export': 'exportar',
-  'search.placeholder': 'Buscar…',
-  'search.aria': 'Opciones de filtro',
-  'status.loading': 'Cargando opciones…',
-  'status.applying': 'Aplicando…',
-  'status.empty': 'Sin opciones',
-  'overlay.aria': 'Opciones de /{command}',
-  'listbox.aria': '/{command} coincidencias',
-  'notice.attachmentsUnsupported': '/{command} no acepta archivos adjuntos; eliminarlos primero',
-} satisfies Record<keyof typeof en, string>
-
 /** French dictionary, checked against the English keys. */
 export const fr = {
   'section.add': 'Ajouter',
@@ -136,39 +103,6 @@ export const fr = {
   'listbox.aria': '/{command} correspondances',
   'notice.attachmentsUnsupported': "/{command} n'accepte pas les pièces jointes ; retirez-les d'abord",
 } satisfies Record<keyof typeof en, string>
-
-/** German dictionary, checked against the English keys. */
-export const de = {
-  'section.add': 'Hinzufügen',
-  'section.commands': 'Befehle',
-  'label.goal': 'Ziel',
-  'label.plan': 'Planen',
-  'label.feedback': 'Rückmeldung',
-  'label.compact': 'Kompakt',
-  'label.permission': 'Erlaubnis',
-  'label.export': 'Exportieren',
-  'description.goal': 'Legen Sie das Ziel für eine Aufgabe mit langer Laufzeit fest oder zeigen Sie es an',
-  'description.plan': 'Aktivieren oder verlassen Sie den Planmodus',
-  'description.feedback': 'Zeichnen Sie Feedback zu dieser Sitzung auf',
-  'description.compact': 'Kompakter älterer Gesprächsverlauf',
-  'description.permission': 'Ändern Sie die Berechtigungsvoreinstellung (Sandbox-Modus + Genehmigungsrichtlinie).',
-  'description.export': 'Laden Sie dieses Sitzungsprotokoll als ZIP-Archiv herunter',
-  'token.goal': 'Ziel',
-  'token.plan': 'planen',
-  'token.feedback': 'Rückmeldung',
-  'token.compact': 'kompakt',
-  'token.permission': 'Erlaubnis',
-  'token.export': 'exportieren',
-  'search.placeholder': 'Suchen…',
-  'search.aria': 'Filteroptionen',
-  'status.loading': 'Ladeoptionen…',
-  'status.applying': 'Wird angewendet…',
-  'status.empty': 'Keine Optionen',
-  'overlay.aria': '/{command}-Optionen',
-  'listbox.aria': '/{command} stimmt überein',
-  'notice.attachmentsUnsupported': '/{command} akzeptiert keine Anhänge; Entfernen Sie sie zuerst',
-} satisfies Record<keyof typeof en, string>
-
 /** Russian dictionary, checked against the English keys. */
 export const ru = {
   'section.add': 'Добавить',
@@ -199,36 +133,4 @@ export const ru = {
   'overlay.aria': 'Опции /{command}',
   'listbox.aria': '/{command} совпадений',
   'notice.attachmentsUnsupported': '/{command} не принимает вложения; сначала удали их',
-} satisfies Record<keyof typeof en, string>
-
-/** Portuguese dictionary, checked against the English keys. */
-export const pt = {
-  'section.add': 'Adicionar',
-  'section.commands': 'Comandos',
-  'label.goal': 'Objetivo',
-  'label.plan': 'Plano',
-  'label.feedback': 'Comentários',
-  'label.compact': 'Compacto',
-  'label.permission': 'Permissão',
-  'label.export': 'Exportar',
-  'description.goal': 'Defina ou visualize a meta para uma tarefa de longa duração',
-  'description.plan': 'Entrar ou sair do modo de plano',
-  'description.feedback': 'Registre feedback sobre esta sessão',
-  'description.compact': 'Histórico compacto de conversas antigas',
-  'description.permission': 'Alterar a predefinição de permissão (modo sandbox + política de aprovação)',
-  'description.export': 'Baixe este log de sessão como um arquivo ZIP',
-  'token.goal': 'objetivo',
-  'token.plan': 'planejar',
-  'token.feedback': 'comentários',
-  'token.compact': 'compacto',
-  'token.permission': 'permissão',
-  'token.export': 'exportar',
-  'search.placeholder': 'Pesquisar…',
-  'search.aria': 'Opções de filtro',
-  'status.loading': 'Carregando opções…',
-  'status.applying': 'Aplicando…',
-  'status.empty': 'Sem opções',
-  'overlay.aria': '/{command} opções',
-  'listbox.aria': '/{command} correspondências',
-  'notice.attachmentsUnsupported': '/{command} não aceita anexos; remova-os primeiro',
 } satisfies Record<keyof typeof en, string>

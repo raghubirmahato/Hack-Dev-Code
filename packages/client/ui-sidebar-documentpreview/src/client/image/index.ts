@@ -8,7 +8,7 @@ import type { DocumentPreviewDefinition } from '../document/registry.ts'
 import { retainDocumentTabs } from '../document/tab-lifetime.ts'
 import { createZoomStore, type ZoomStore } from '../zoom/store.ts'
 import { ImageBody, type ImageBodyInjected } from './ImageBody.tsx'
-import { en, ja, es, fr, de, ru, pt } from './locales.ts'
+import { en } from './locales.ts'
 
 /** Image implementation identity, shared by metadata and the keyed slot. */
 export const IMAGE_BODY_ID = '@hackdevcode/dsh-client-ui-sidebar-documentpreview/image'
@@ -42,7 +42,7 @@ export function imageBodyDefinition(title: () => string): DocumentPreviewDefinit
  */
 export function apply(ctx: Context): void {
   const t = ctx.locale.bind('sidebarImage')
-  ctx.effect(() => ctx.locale.register('sidebarImage', { en, ja, es, fr, de, ru, pt }), 'document-image: dictionaries')
+  ctx.effect(() => ctx.locale.register('sidebarImage', { en }), 'document-image: dictionaries')
   ctx.effect(() => ctx.documentPreviews.register(imageBodyDefinition(() => t('title'))), 'document-image: metadata')
   const store = createZoomStore()
   const retainTab = retainDocumentTabs(ctx)

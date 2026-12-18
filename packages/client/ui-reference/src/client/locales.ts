@@ -59,30 +59,6 @@ export const ja = {
   'time.months': '{n}か月',
   'time.years': '{n}年',
 } satisfies Record<keyof typeof en, string>
-
-/** Spanish dictionary, checked against the English keys. */
-export const es = {
-  'menu.addToChat': 'Añadir al chat',
-  'menu.addToChatFailed': 'No se pudo añadir el archivo. Vuelve al chat e inténtalo de nuevo.',
-  'drop.reference': 'Referenciar esta sesión',
-  'drop.referenceFailed': 'No se pudo referenciar esta sesión. Inténtalo de nuevo.',
-  'section.files': 'Archivos y carpetas',
-  'section.subagents': 'Subagentes',
-  'section.sessions': 'Sesiones',
-  'candidate.noCwd': '(sin cwd)',
-  'crumb.root': 'Espacio de trabajo',
-  'fileOpen.title': 'No se pudo abrir el archivo',
-  'fileOpen.failed': 'No se pudo abrir "{path}". Inténtalo de nuevo o cierra este mensaje.',
-  'fileOpen.close': 'Cerrar',
-  'fileOpen.retry': 'Reintentar',
-  'time.now': 'ahora',
-  'time.minutes': '{n}min',
-  'time.hours': '{n}h',
-  'time.days': '{n}d',
-  'time.months': '{n}mo',
-  'time.years': '{n}y',
-} satisfies Record<keyof typeof en, string>
-
 /** French dictionary, checked against the English keys. */
 export const fr = {
   'menu.addToChat': 'Ajouter au chat',
@@ -105,30 +81,6 @@ export const fr = {
   'time.months': '{n}mo',
   'time.years': '{n}y',
 } satisfies Record<keyof typeof en, string>
-
-/** German dictionary, checked against the English keys. */
-export const de = {
-  'menu.addToChat': 'Zum Chat hinzufügen',
-  'menu.addToChatFailed': 'Datei konnte nicht hinzugefügt werden. Kehren Sie zum Chat zurück und versuchen Sie es erneut.',
-  'drop.reference': 'Diese Sitzung referenzieren',
-  'drop.referenceFailed': 'Diese Sitzung konnte nicht referenziert werden. Versuchen Sie es erneut.',
-  'section.files': 'Dateien und Ordner',
-  'section.subagents': 'Subagenten',
-  'section.sessions': 'Sitzungen',
-  'candidate.noCwd': '(kein CWD)',
-  'crumb.root': 'Arbeitsbereich',
-  'fileOpen.title': 'Datei konnte nicht geöffnet werden',
-  'fileOpen.failed': '„{path}“ konnte nicht geöffnet werden. Versuchen Sie es erneut oder schließen Sie diese Nachricht.',
-  'fileOpen.close': 'Schließen',
-  'fileOpen.retry': 'Erneut versuchen',
-  'time.now': 'jetzt',
-  'time.minutes': '{n}min',
-  'time.hours': '{n}h',
-  'time.days': '{n}d',
-  'time.months': '{n}mo',
-  'time.years': '{n}y',
-} satisfies Record<keyof typeof en, string>
-
 /** Russian dictionary, checked against the English keys. */
 export const ru = {
   'menu.addToChat': 'Добавить в чат',
@@ -150,27 +102,4 @@ export const ru = {
   'time.days': '{n}d',
   'time.months': '{n}mo',
   'time.years': '{n}y',
-} satisfies Record<keyof typeof en, string>
-
-/** Portuguese dictionary, checked against the English keys. */
-export const pt = {
-  'menu.addToChat': 'Adicionar ao chat',
-  'menu.addToChatFailed': 'Não foi possível adicionar o arquivo. Volte ao chat e tente novamente.',
-  'drop.reference': 'Referenciar esta sessão',
-  'drop.referenceFailed': 'Não foi possível referenciar esta sessão. Tente novamente.',
-  'section.files': 'Arquivos e pastas',
-  'section.subagents': 'Subagentes',
-  'section.sessions': 'Sessões',
-  'candidate.noCwd': '(sem cwd)',
-  'crumb.root': 'Espaço de trabalho',
-  'fileOpen.title': 'Não foi possível abrir o arquivo',
-  'fileOpen.failed': 'Não foi possível abrir “{path}”. Tente novamente ou feche esta mensagem.',
-  'fileOpen.close': 'Fechar',
-  'fileOpen.retry': 'Tentar novamente',
-  'time.now': 'agora',
-  'time.minutes': '{n}min',
-  'time.hours': '{n}h',
-  'time.days': '{n}d',
-  'time.months': '{n} mês',
-  'time.years': '{n}s',
 } satisfies Record<keyof typeof en, string>

@@ -59,36 +59,6 @@ export const ja = {
   'fontFamily.placeholder': 'デフォルト',
   'fontSize.more': 'その他のフォント設定',
 } satisfies Record<keyof typeof en, string>
-
-/** Spanish dictionary, checked against the English keys. */
-export const es = {
-  'appearance.title': 'Apariencia',
-  'appearance.light': 'Claro',
-  'appearance.dark': 'Oscuro',
-  'appearance.system': 'Sistema',
-  'fontSize.text.title': 'Tamaño de fuente',
-  'fontSize.text.description': 'Sólo afecta al contenido de la conversación.',
-  'fontSize.text.increase': 'Aumentar el tamaño de fuente',
-  'fontSize.text.decrease': 'Disminuir el tamaño de fuente',
-  'fontSize.code.title': 'Tamaño de fuente del código',
-  'fontSize.code.description': 'Se utiliza para bloques de código, código en línea y salida de herramientas.',
-  'fontSize.code.increase': 'Aumentar el tamaño de fuente del código',
-  'fontSize.code.decrease': 'Disminuir el tamaño de fuente del código',
-  'fontSize.terminal.title': 'Tamaño de fuente del terminal',
-  'fontSize.terminal.description': 'Utilizado para el terminal de la barra lateral.',
-  'fontSize.terminal.increase': 'Aumentar el tamaño de fuente del terminal',
-  'fontSize.terminal.decrease': 'Disminuir el tamaño de fuente del terminal',
-  'fontSize.unit': 'píxeles',
-  'fontFamily.text.title': 'Fuente de texto',
-  'fontFamily.text.description': 'Se utiliza para la interfaz y el texto de la conversación. Separe las fuentes con comas; dejar vacío por defecto',
-  'fontFamily.code.title': 'Fuente de código',
-  'fontFamily.code.description': 'Se utiliza para bloques de código, código en línea y salida de herramientas. Separe las fuentes con comas; dejar vacío por defecto',
-  'fontFamily.terminal.title': 'Fuente terminal',
-  'fontFamily.terminal.description': 'Se utiliza para el terminal de la barra lateral. Separe las fuentes con comas; dejar vacío por defecto',
-  'fontFamily.placeholder': 'Predeterminado',
-  'fontSize.more': 'Más configuraciones de fuente',
-} satisfies Record<keyof typeof en, string>
-
 /** French dictionary, checked against the English keys. */
 export const fr = {
   'appearance.title': 'Apparence',
@@ -117,36 +87,6 @@ export const fr = {
   'fontFamily.placeholder': 'Par défaut',
   'fontSize.more': 'Plus de paramètres de police',
 } satisfies Record<keyof typeof en, string>
-
-/** German dictionary, checked against the English keys. */
-export const de = {
-  'appearance.title': 'Aussehen',
-  'appearance.light': 'Hell',
-  'appearance.dark': 'Dunkel',
-  'appearance.system': 'System',
-  'fontSize.text.title': 'Schriftgröße',
-  'fontSize.text.description': 'Betrifft nur Konversationsinhalte',
-  'fontSize.text.increase': 'Schriftgröße erhöhen',
-  'fontSize.text.decrease': 'Schriftgröße verringern',
-  'fontSize.code.title': 'Code-Schriftgröße',
-  'fontSize.code.description': 'Wird für Codeblöcke, Inline-Code und Tool-Ausgabe verwendet',
-  'fontSize.code.increase': 'Erhöhen Sie die Schriftgröße des Codes',
-  'fontSize.code.decrease': 'Verringern Sie die Schriftgröße des Codes',
-  'fontSize.terminal.title': 'Terminal-Schriftgröße',
-  'fontSize.terminal.description': 'Wird für das Sidebar-Terminal verwendet',
-  'fontSize.terminal.increase': 'Erhöhen Sie die Schriftgröße des Terminals',
-  'fontSize.terminal.decrease': 'Verringern Sie die Schriftgröße des Terminals',
-  'fontSize.unit': 'px',
-  'fontFamily.text.title': 'Textschriftart',
-  'fontFamily.text.description': 'Wird für die Benutzeroberfläche und den Konversationstext verwendet. Trennen Sie Schriftarten durch Kommas. Für die Standardeinstellung leer lassen',
-  'fontFamily.code.title': 'Codeschriftart',
-  'fontFamily.code.description': 'Wird für Codeblöcke, Inline-Code und Tool-Ausgabe verwendet. Trennen Sie Schriftarten durch Kommas. Für die Standardeinstellung leer lassen',
-  'fontFamily.terminal.title': 'Terminal-Schriftart',
-  'fontFamily.terminal.description': 'Wird für das Sidebar-Terminal verwendet. Trennen Sie Schriftarten durch Kommas. Für die Standardeinstellung leer lassen',
-  'fontFamily.placeholder': 'Standard',
-  'fontSize.more': 'Weitere Schriftarteinstellungen',
-} satisfies Record<keyof typeof en, string>
-
 /** Russian dictionary, checked against the English keys. */
 export const ru = {
   'appearance.title': 'Внешний вид',
@@ -174,33 +114,4 @@ export const ru = {
   'fontFamily.terminal.description': 'Используется для терминала боковой панели. Разделяйте шрифты запятыми; оставьте пустым по умолчанию',
   'fontFamily.placeholder': 'По умолчанию',
   'fontSize.more': 'Дополнительные настройки шрифта',
-} satisfies Record<keyof typeof en, string>
-
-/** Portuguese dictionary, checked against the English keys. */
-export const pt = {
-  'appearance.title': 'Aparência',
-  'appearance.light': 'Claro',
-  'appearance.dark': 'Escuro',
-  'appearance.system': 'Sistema',
-  'fontSize.text.title': 'Tamanho da fonte',
-  'fontSize.text.description': 'Afeta apenas o conteúdo da conversa',
-  'fontSize.text.increase': 'Aumentar o tamanho da fonte',
-  'fontSize.text.decrease': 'Diminuir o tamanho da fonte',
-  'fontSize.code.title': 'Tamanho da fonte do código',
-  'fontSize.code.description': 'Usado para blocos de código, código embutido e saída de ferramenta',
-  'fontSize.code.increase': 'Aumentar o tamanho da fonte do código',
-  'fontSize.code.decrease': 'Diminuir o tamanho da fonte do código',
-  'fontSize.terminal.title': 'Tamanho da fonte do terminal',
-  'fontSize.terminal.description': 'Usado para o terminal da barra lateral',
-  'fontSize.terminal.increase': 'Aumentar o tamanho da fonte do terminal',
-  'fontSize.terminal.decrease': 'Diminuir o tamanho da fonte do terminal',
-  'fontSize.unit': 'pixels',
-  'fontFamily.text.title': 'Fonte do texto',
-  'fontFamily.text.description': 'Usado para interface e texto de conversa. Separe as fontes com vírgulas; deixe em branco para o padrão',
-  'fontFamily.code.title': 'Fonte do código',
-  'fontFamily.code.description': 'Usado para blocos de código, código embutido e saída de ferramenta. Separe as fontes com vírgulas; deixe em branco para o padrão',
-  'fontFamily.terminal.title': 'Fonte terminal',
-  'fontFamily.terminal.description': 'Usado para o terminal da barra lateral. Separe as fontes com vírgulas; deixe em branco para o padrão',
-  'fontFamily.placeholder': 'Padrão',
-  'fontSize.more': 'Mais configurações de fonte',
 } satisfies Record<keyof typeof en, string>

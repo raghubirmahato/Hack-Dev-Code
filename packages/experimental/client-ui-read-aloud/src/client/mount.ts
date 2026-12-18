@@ -13,7 +13,7 @@ import type { TypertRemoteContribution } from '@hackdevcode/dsh-typert-protocol'
 import { ReadAloudAction, type ReadAloudActionInjected } from './ReadAloudAction.tsx'
 import { ReadAloudNotice, type ReadAloudNoticeInjected } from './ReadAloudNotice.tsx'
 import { ReadAloudSettings, type ReadAloudSettingsInjected } from './ReadAloudSettings.tsx'
-import { en, ja, es, fr, de, ru, pt, NS } from './locales.ts'
+import { en, NS } from './locales.ts'
 import { createPcmPlayer } from './player.ts'
 import { Reader } from './reader.ts'
 import { observeStatus } from './status.ts'
@@ -24,7 +24,7 @@ export const inject = ['remote', 'slots', 'locale']
 const BUNDLE = '@hackdevcode/dsh-read-aloud-bundle'
 
 function registerUi(ctx: Context): void {
-  ctx.effect(() => ctx.locale.register(NS, { en, ja, es, fr, de, ru, pt }))
+  ctx.effect(() => ctx.locale.register(NS, { en }))
   const status = observeStatus(ctx)
   ctx.effect(() => status.dispose)
   const reader = new Reader({

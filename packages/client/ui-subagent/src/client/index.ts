@@ -20,7 +20,7 @@ import type { SessionPanelActivityItem } from '@hackdevcode/dsh-client-ui-sessio
 import type {} from '@hackdevcode/dsh-client-ui-session-status/client'
 import type {} from '@hackdevcode/dsh-client-ui-sidebar-right/client'
 import type {} from '@hackdevcode/dsh-client-ui-workspace/client'
-import { en, ja, es, fr, de, ru, pt, NS, type SubagentKey } from './locales.ts'
+import { en, NS, type SubagentKey } from './locales.ts'
 
 declare module '@hackdevcode/dsh-client-ui-slots/client' {
   interface LocaleNamespaceMap {
@@ -64,7 +64,7 @@ function SubagentActivityIcon(): ReactNode {
  * @param ctx - client root context.
  */
 export function apply(ctx: ClientContext): void {
-  ctx.effect(() => ctx.locale.register(NS, { en, ja, es, fr, de, ru, pt }), 'ui-subagent: dictionaries')
+  ctx.effect(() => ctx.locale.register(NS, { en }), 'ui-subagent: dictionaries')
   const t = ctx.locale.bind(NS)
   // The Session panel provides the service; the entries below do not wait for it.
   ctx.inject(['sessionPanelActivities'], (scope) => {

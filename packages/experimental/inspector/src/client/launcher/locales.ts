@@ -37,23 +37,6 @@ export const ja = {
   time: '{hour}:{minute}:{second}',
   milliseconds: 'ms',
 } satisfies Record<keyof typeof en, string>
-
-/** Spanish dictionary, checked against the English keys. */
-export const es = {
-  launcher: 'Inspector NodeJS y capturas de CPU del Host',
-  launcherUnread: 'Inspector NodeJS y capturas de CPU del Host, {count} sin ver',
-  heading: 'Bloqueos capturados',
-  empty: 'No hay bloqueos capturados',
-  loading: 'Cargando capturas',
-  failed: 'No se pudieron cargar las capturas',
-  refresh: 'Actualizar',
-  openPanel: 'Abrir inspector NodeJS',
-  capturedAt: '{date} {time}',
-  date: '{day}/{month}/{year}',
-  time: '{hour}:{minute}:{second}',
-  milliseconds: 'ms',
-} satisfies Record<keyof typeof en, string>
-
 /** French dictionary, checked against the English keys. */
 export const fr = {
   launcher: 'Inspecteur NodeJS et captures CPU du Host',
@@ -69,23 +52,6 @@ export const fr = {
   time: '{hour}:{minute}:{second}',
   milliseconds: 'ms',
 } satisfies Record<keyof typeof en, string>
-
-/** German dictionary, checked against the English keys. */
-export const de = {
-  launcher: 'NodeJS-Inspektor und Host-CPU-Aufzeichnungen',
-  launcherUnread: 'NodeJS-Inspektor und Host-CPU-Aufzeichnungen, {count} nicht angesehen',
-  heading: 'Aufgezeichnete Blockierungen',
-  empty: 'Keine aufgezeichneten Blockierungen',
-  loading: 'Aufzeichnungen werden geladen',
-  failed: 'Aufzeichnungen konnten nicht geladen werden',
-  refresh: 'Aktualisieren',
-  openPanel: 'NodeJS-Inspektor öffnen',
-  capturedAt: '{date} {time}',
-  date: '{day}.{month}.{year}',
-  time: '{hour}:{minute}:{second}',
-  milliseconds: 'ms',
-} satisfies Record<keyof typeof en, string>
-
 /** Russian dictionary, checked against the English keys. */
 export const ru = {
   launcher: 'Инспектор NodeJS и записи CPU Host',
@@ -100,20 +66,4 @@ export const ru = {
   date: '{day}.{month}.{year}',
   time: '{hour}:{minute}:{second}',
   milliseconds: 'мс',
-} satisfies Record<keyof typeof en, string>
-
-/** Portuguese dictionary, checked against the English keys. */
-export const pt = {
-  launcher: 'Inspetor NodeJS e capturas de CPU do Host',
-  launcherUnread: 'Inspetor NodeJS e capturas de CPU do Host, não visualizadas: {count}',
-  heading: 'Travamentos capturados',
-  empty: 'Nenhum travamento capturado',
-  loading: 'Carregando capturas',
-  failed: 'Não foi possível carregar as capturas',
-  refresh: 'Atualizar',
-  openPanel: 'Abrir inspetor NodeJS',
-  capturedAt: '{date} {time}',
-  date: '{day}/{month}/{year}',
-  time: '{hour}:{minute}:{second}',
-  milliseconds: 'ms',
 } satisfies Record<keyof typeof en, string>

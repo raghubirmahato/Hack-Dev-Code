@@ -69,41 +69,6 @@ export const ja = {
   approveBuilds: 'これらのスクリプトを許可して再試行',
   'install-failed': 'インストールできませんでした。再試行するか、プラグイン画面の「コネクタ」からインストールしてください。',
 } satisfies Record<RecommendationKey, string>
-
-/** Spanish card copy. */
-export const es = {
-  heading: 'Complemento recomendado',
-  official: 'Oficial',
-  detailsFor: 'Ver detalles: {title}',
-  'version-error': 'Este complemento no es compatible con esta versión de DSH. Actualiza DSH y vuelve a intentarlo.',
-  'management-error': 'No se pudo habilitar el complemento. Abre sus detalles para revisar el error y vuelve a intentarlo.',
-  enable: 'Habilitar',
-  dismiss: 'Ahora no',
-  working: 'Procesando…',
-  scope: 'Disponible en todas las conversaciones una vez habilitado',
-  enabled: 'Habilitado',
-  'already-enabled': 'Ya está seleccionado en Complementos. Abre los detalles para ver su estado de ejecución.',
-  dismissed: 'Descartado',
-  'restart-required': 'Guardado. Reinicia DSH para aplicarlo.',
-  failed: 'No se pudo habilitar. Reintenta o revisa Complementos.',
-  retry: 'Reintentar habilitación',
-  unconfirmed: 'No se pudo confirmar si el complemento se habilitó. Reintenta para comprobarlo.',
-  'lookup-failed': 'No se pudieron cargar los detalles de este complemento. Inténtalo de nuevo.',
-  retryLookup: 'Intentar de nuevo',
-  unavailable: 'Este complemento no se puede habilitar ahora. Revisa Complementos.',
-  unknown: 'Esta recomendación no está disponible. Vuelve a abrir la conversación.',
-  'access-denied': 'No tienes permiso para cambiar este perfil.',
-  'not-live-root': 'Usa esta recomendación en su conversación original.',
-  closing: 'El servicio se está recargando. Inténtalo de nuevo en breve.',
-  transport: 'No se pudo confirmar el resultado. Actualiza e inténtalo de nuevo.',
-  install: 'Instalar y habilitar',
-  installing: 'Instalando…',
-  connect: 'Conectar cuenta',
-  'builds-blocked': 'Estos paquetes tienen scripts de instalación que pnpm no ejecutó. Una vez permitidos, los scripts se ejecutan aquí con sus permisos y el permiso se guarda en este perfil. Permita solo paquetes en los que confíe.',
-  approveBuilds: 'Permita estos scripts y vuelva a intentarlo',
-  'install-failed': 'No se pudo instalar. Reintenta o instálalo desde la pestaña Conectores de Complementos.',
-} satisfies Record<RecommendationKey, string>
-
 /** French card copy. */
 export const fr = {
   heading: 'Plugin recommandé',
@@ -137,41 +102,6 @@ export const fr = {
   approveBuilds: 'Autoriser ces scripts et réessayer',
   'install-failed': 'Impossible d’installer. Réessayez ou installez-le depuis l’onglet Connecteurs de Plugins.',
 } satisfies Record<RecommendationKey, string>
-
-/** German card copy. */
-export const de = {
-  heading: 'Empfohlenes Plugin',
-  official: 'Offiziell',
-  detailsFor: 'Details anzeigen: {title}',
-  'version-error': 'Dieses Plugin ist mit dieser DSH-Version nicht kompatibel. Aktualisieren Sie DSH und versuchen Sie es erneut.',
-  'management-error': 'Das Plugin konnte nicht aktiviert werden. Öffnen Sie die Details, um den Fehler zu prüfen, und versuchen Sie es erneut.',
-  enable: 'Aktivieren',
-  dismiss: 'Nicht jetzt',
-  working: 'Wird verarbeitet…',
-  scope: 'Nach dem Aktivieren in allen Gesprächen verfügbar',
-  enabled: 'Aktiviert',
-  'already-enabled': 'Bereits unter Plugins ausgewählt. Öffnen Sie die Details, um den Laufzeitstatus zu prüfen.',
-  dismissed: 'Verworfen',
-  'restart-required': 'Gespeichert. Starten Sie DSH neu, um die Änderung anzuwenden.',
-  failed: 'Aktivierung fehlgeschlagen. Versuchen Sie es erneut oder prüfen Sie Plugins.',
-  retry: 'Aktivierung wiederholen',
-  unconfirmed: 'Es konnte nicht bestätigt werden, ob das Plugin aktiviert wurde. Versuchen Sie es erneut, um es zu prüfen.',
-  'lookup-failed': 'Die Details dieses Plugins konnten nicht geladen werden. Versuchen Sie es erneut.',
-  retryLookup: 'Erneut versuchen',
-  unavailable: 'Dieses Plugin kann derzeit nicht aktiviert werden. Prüfen Sie Plugins.',
-  unknown: 'Diese Empfehlung ist nicht verfügbar. Öffnen Sie das Gespräch erneut.',
-  'access-denied': 'Sie haben keine Berechtigung, dieses Profil zu ändern.',
-  'not-live-root': 'Verwenden Sie diese Empfehlung in ihrem ursprünglichen Gespräch.',
-  closing: 'Der Dienst wird neu geladen. Versuchen Sie es gleich erneut.',
-  transport: 'Das Ergebnis konnte nicht bestätigt werden. Aktualisieren Sie die Seite und versuchen Sie es erneut.',
-  install: 'Installieren und aktivieren',
-  installing: 'Wird installiert…',
-  connect: 'Konto verbinden',
-  'builds-blocked': 'Diese Pakete verfügen über Installationsskripte, die pnpm nicht ausgeführt hat. Sobald sie zugelassen sind, werden die Skripte hier mit Ihren Berechtigungen ausgeführt und die Berechtigung wird in diesem Profil gespeichert. Lassen Sie nur Pakete zu, denen Sie vertrauen.',
-  approveBuilds: 'Lassen Sie diese Skripte zu und versuchen Sie es erneut',
-  'install-failed': 'Installation fehlgeschlagen. Versuchen Sie es erneut oder installieren Sie es über den Tab Konnektoren unter Plugins.',
-} satisfies Record<RecommendationKey, string>
-
 /** Russian card copy. */
 export const ru = {
   heading: 'Рекомендуемый плагин',
@@ -204,38 +134,4 @@ export const ru = {
   'builds-blocked': 'Эти пакеты содержат сценарии установки, которые pnpm не запускал. После разрешения сценарии запускаются здесь с вашими разрешениями, а разрешение сохраняется в этом профиле. Разрешите только те пакеты, которым вы доверяете.',
   approveBuilds: 'Разрешите эти сценарии и повторите попытку',
   'install-failed': 'Не удалось установить. Повторите попытку или установите его на вкладке «Коннекторы» в разделе «Плагины».',
-} satisfies Record<RecommendationKey, string>
-
-/** Portuguese card copy. */
-export const pt = {
-  heading: 'Plug-in recomendado',
-  official: 'Oficial',
-  detailsFor: 'Ver detalhes: {title}',
-  'version-error': 'Este plug-in não é compatível com esta versão do DSH. Atualize o DSH e tente novamente.',
-  'management-error': 'Não foi possível ativar o plug-in. Abra os detalhes para verificar o erro e tente novamente.',
-  enable: 'Ativar',
-  dismiss: 'Agora não',
-  working: 'Processando…',
-  scope: 'Disponível em todas as conversas após a ativação',
-  enabled: 'Ativado',
-  'already-enabled': 'Já selecionado em Plug-ins. Abra os detalhes para verificar o status de execução.',
-  dismissed: 'Dispensado',
-  'restart-required': 'Salvo. Reinicie o DSH para aplicar.',
-  failed: 'Não foi possível ativar. Tente novamente ou verifique Plug-ins.',
-  retry: 'Tentar ativar novamente',
-  unconfirmed: 'Não foi possível confirmar se o plug-in foi ativado. Tente novamente para verificar.',
-  'lookup-failed': 'Não foi possível carregar os detalhes deste plug-in. Tente novamente.',
-  retryLookup: 'Tentar novamente',
-  unavailable: 'Este plug-in não pode ser ativado agora. Verifique Plug-ins.',
-  unknown: 'Esta recomendação não está disponível. Reabra a conversa.',
-  'access-denied': 'Você não tem permissão para alterar este perfil.',
-  'not-live-root': 'Use esta recomendação na conversa original.',
-  closing: 'O serviço está sendo recarregado. Tente novamente em instantes.',
-  transport: 'Não foi possível confirmar o resultado. Atualize e tente novamente.',
-  install: 'Instalar e ativar',
-  installing: 'Instalando…',
-  connect: 'Conectar conta',
-  'builds-blocked': 'Esses pacotes possuem scripts de instalação que o pnpm não executou. Uma vez permitido, os scripts são executados aqui com suas permissões, e a permissão é salva neste perfil. Permita apenas pacotes em que você confia.',
-  approveBuilds: 'Permita esses scripts e tente novamente',
-  'install-failed': 'Não foi possível instalar. Tente novamente ou instale-o pela guia Conectores de Plug-ins.',
 } satisfies Record<RecommendationKey, string>

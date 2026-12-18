@@ -240,7 +240,6 @@ export const EXISTING_PLUGIN_ENTRY_EXPORTS = {
     'WEB_SEARCH_DEEPSEEK_SETTINGS_NAMESPACE',
   ],
   '@hackdevcode/dsh-webhook': ['WebhookDeliveryId', 'WebhookRuleId', 'WebhookSourceId'],
-  '@hackdevcode/dsh-workflow-ptc': ['materializeFromRealm', 'validateMeta'],
   '@hackdevcode/dsh-workspace': [
     'WorkspaceId', 'realpathNormalize', 'workspaceDomainSpec', 'workspaceDomainState', 'workspaceRecord',
   ],

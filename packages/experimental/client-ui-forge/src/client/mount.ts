@@ -45,7 +45,7 @@ import {
 import { HostSettings, type HostForge, type HostSettingsInjected } from './HostSettings.tsx'
 import { HostSettingsForm, type HostSettings as HostSettingsFields } from './host-settings-form.ts'
 import { HostSignInStates } from './host-sign-in.ts'
-import { de, en, es, fr, ja, NS, pt, ru, type ForgePanelKey } from './locales.ts'
+import { en, NS, type ForgePanelKey } from './locales.ts'
 import type { SessionListInjected } from './session-list.ts'
 import { SessionHoverForge } from './SessionHoverForge.tsx'
 import { SessionRowForge } from './SessionRowForge.tsx'
@@ -115,7 +115,7 @@ interface SessionStores {
 const AUTO_REFRESH_MIN_MS = 10_000
 
 function registerUi(ctx: Context): void {
-  ctx.effect(() => ctx.locale.register(NS, { en, ja, es, fr, de, ru, pt }), 'forge-panel: dictionaries')
+  ctx.effect(() => ctx.locale.register(NS, { en }), 'forge-panel: dictionaries')
   const t = ctx.locale.bind(NS)
   const notices = createNoticeSource()
   const lifetime = new AbortController()

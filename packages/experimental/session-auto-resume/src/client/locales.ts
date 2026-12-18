@@ -64,37 +64,6 @@ export const ja = {
   'session.untitled': '無題のセッション',
   'session.open': 'セッションを開く：{title}',
 } satisfies Record<SessionAutoResumeKey, string>
-
-/** Spanish dictionary, checked complete against the zh key set. */
-export const es = {
-  'panel.label': 'Recuperación de sesiones',
-  'ask.heading.one': '{count} sesión se interrumpió por un reinicio',
-  'ask.heading.other': '{count} sesiones se interrumpieron por un reinicio',
-  'ask.hint.settled': 'En cada sesión que se continúe, se informa al modelo del reinicio.',
-  'ask.hint.unsettled': 'La aplicación se cerró poco después de iniciarse la última vez, así que las sesiones no se continuaron automáticamente. Elija cuáles continuar.',
-  'ask.resume': 'Continuar las seleccionadas ({count})',
-  'ask.selectAll': 'Seleccionar todas',
-  'ask.bulkHint': 'Con tantas sesiones, solo puede continuar todas o ninguna.',
-  'ask.resumeAll': 'Continuar todas',
-  'ask.dismiss': 'No continuar',
-  'progress.running': 'Continuando sesiones {done}/{total}',
-  'progress.done.one': '{count} sesión continuada',
-  'progress.done.other': '{count} sesiones continuadas',
-  'progress.partial': '{resumed} de {total} sesiones continuadas, {failed} con error',
-  'progress.close': 'Cerrar',
-  'earlier.title': 'Reinicio del {time}',
-  'status.queued': 'En espera',
-  'status.resuming': 'Continuando',
-  'status.resumed': 'Continuada',
-  'status.failed': 'Error',
-  'failure.session/agent-busy': 'La sesión está ocupada. Intente continuarla más tarde.',
-  'failure.session/writer-held': 'Otra instancia de la aplicación está usando esta sesión.',
-  'failure.SESSION_AUTO_RESUME_UNFLUSHED': 'Es posible que el mensaje de continuación no se haya guardado.',
-  'failure.other': 'No se pudo continuar: {message}',
-  'session.untitled': 'Sesión sin título',
-  'session.open': 'Abrir sesión: {title}',
-} satisfies Record<SessionAutoResumeKey, string>
-
 /** French dictionary, checked complete against the zh key set. */
 export const fr = {
   'panel.label': 'Récupération des sessions',
@@ -124,37 +93,6 @@ export const fr = {
   'session.untitled': 'Session sans titre',
   'session.open': 'Ouvrir la session : {title}',
 } satisfies Record<SessionAutoResumeKey, string>
-
-/** German dictionary, checked complete against the zh key set. */
-export const de = {
-  'panel.label': 'Sitzungswiederherstellung',
-  'ask.heading.one': '{count} Sitzung wurde durch einen Neustart unterbrochen',
-  'ask.heading.other': '{count} Sitzungen wurden durch einen Neustart unterbrochen',
-  'ask.hint.settled': 'In jeder fortgesetzten Sitzung wird das Modell über den Neustart informiert.',
-  'ask.hint.unsettled': 'Die App wurde kurz nach dem letzten Start beendet, daher wurden Sitzungen nicht automatisch fortgesetzt. Wählen Sie aus, welche fortgesetzt werden sollen.',
-  'ask.resume': 'Auswahl fortsetzen ({count})',
-  'ask.selectAll': 'Alle auswählen',
-  'ask.bulkHint': 'Bei so vielen Sitzungen können Sie nur alle oder keine fortsetzen.',
-  'ask.resumeAll': 'Alle fortsetzen',
-  'ask.dismiss': 'Nicht fortsetzen',
-  'progress.running': 'Sitzungen werden fortgesetzt {done}/{total}',
-  'progress.done.one': '{count} Sitzung fortgesetzt',
-  'progress.done.other': '{count} Sitzungen fortgesetzt',
-  'progress.partial': '{resumed} von {total} Sitzungen fortgesetzt, {failed} fehlgeschlagen',
-  'progress.close': 'Schließen',
-  'earlier.title': 'Neustart am {time}',
-  'status.queued': 'Wartet',
-  'status.resuming': 'Wird fortgesetzt',
-  'status.resumed': 'Fortgesetzt',
-  'status.failed': 'Fehlgeschlagen',
-  'failure.session/agent-busy': 'Die Sitzung ist gerade aktiv. Versuchen Sie später, sie fortzusetzen.',
-  'failure.session/writer-held': 'Eine andere Instanz der App verwendet diese Sitzung.',
-  'failure.SESSION_AUTO_RESUME_UNFLUSHED': 'Die Fortsetzungsnachricht wurde möglicherweise nicht gespeichert.',
-  'failure.other': 'Fortsetzen nicht möglich: {message}',
-  'session.untitled': 'Unbenannte Sitzung',
-  'session.open': 'Sitzung öffnen: {title}',
-} satisfies Record<SessionAutoResumeKey, string>
-
 /** Russian dictionary, checked complete against the zh key set. */
 export const ru = {
   'panel.label': 'Восстановление сеансов',
@@ -183,34 +121,4 @@ export const ru = {
   'failure.other': 'Не удалось продолжить: {message}',
   'session.untitled': 'Сеанс без названия',
   'session.open': 'Открыть сеанс: {title}',
-} satisfies Record<SessionAutoResumeKey, string>
-
-/** Portuguese dictionary, checked complete against the zh key set. */
-export const pt = {
-  'panel.label': 'Recuperação de sessões',
-  'ask.heading.one': '{count} sessão foi interrompida por um reinício',
-  'ask.heading.other': '{count} sessões foram interrompidas por um reinício',
-  'ask.hint.settled': 'Em cada sessão continuada, o modelo é informado sobre o reinício.',
-  'ask.hint.unsettled': 'O aplicativo fechou logo após a última inicialização, então as sessões não foram continuadas automaticamente. Escolha quais continuar.',
-  'ask.resume': 'Continuar selecionadas ({count})',
-  'ask.selectAll': 'Selecionar todas',
-  'ask.bulkHint': 'Com tantas sessões, só é possível continuar todas ou nenhuma.',
-  'ask.resumeAll': 'Continuar todas',
-  'ask.dismiss': 'Não continuar',
-  'progress.running': 'Continuando sessões {done}/{total}',
-  'progress.done.one': '{count} sessão continuada',
-  'progress.done.other': '{count} sessões continuadas',
-  'progress.partial': '{resumed} de {total} sessões continuadas, {failed} com falha',
-  'progress.close': 'Fechar',
-  'earlier.title': 'Reinício em {time}',
-  'status.queued': 'Aguardando',
-  'status.resuming': 'Continuando',
-  'status.resumed': 'Continuada',
-  'status.failed': 'Falhou',
-  'failure.session/agent-busy': 'A sessão está ocupada. Tente continuá-la mais tarde.',
-  'failure.session/writer-held': 'Outra instância do aplicativo está usando esta sessão.',
-  'failure.SESSION_AUTO_RESUME_UNFLUSHED': 'A mensagem de continuação pode não ter sido salva.',
-  'failure.other': 'Não foi possível continuar: {message}',
-  'session.untitled': 'Sessão sem título',
-  'session.open': 'Abrir sessão: {title}',
 } satisfies Record<SessionAutoResumeKey, string>

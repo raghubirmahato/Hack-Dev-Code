@@ -62,36 +62,6 @@ export const ja = {
   'terminal.expand': '残り {n} 行を表示',
   'terminal.expandAria': '折りたたまれた出力 {n} 行を展開',
 } satisfies Record<keyof typeof en, string>
-
-/** Spanish dictionary, checked against the English keys. */
-export const es = {
-  'list.aria': 'Trabajos en segundo plano',
-  'hover.title.bash': 'Trabajo Bash',
-  'hover.title.pwsh': 'Trabajo PowerShell',
-  'hover.title.other': 'Trabajo {kind}',
-  'status.running': 'corriendo',
-  'status.stopping': 'parando',
-  'status.completed': 'completado',
-  'status.killed': 'cancelado',
-  'status.failed': 'falló',
-  'output.gap': '… la producción anterior cayó…',
-  'output.error': 'transmisión de salida en vivo interrumpida: {error}',
-  'terminal.signal': 'señal {signal}',
-  'terminal.exitCode': 'salir {code}',
-  'terminal.noExitCode': 'sin código de salida',
-  'terminal.commandLine': 'Línea de comando {n}',
-  'terminal.running': 'corriendo',
-  'terminal.failed': 'falló',
-  'terminal.done': 'hecho',
-  'terminal.copy': 'Copiar',
-  'terminal.copied': 'Copiado',
-  'terminal.noOutput': '(sin salida)',
-  'terminal.collapse': 'Contraer',
-  'terminal.collapseAria': 'Contraer salida',
-  'terminal.expand': 'Mostrar {n} más líneas',
-  'terminal.expandAria': 'Expandir líneas de salida colapsadas {n}',
-} satisfies Record<keyof typeof en, string>
-
 /** French dictionary, checked against the English keys. */
 export const fr = {
   'list.aria': 'Travaux en arrière-plan',
@@ -120,36 +90,6 @@ export const fr = {
   'terminal.expand': 'Afficher {n} plus de lignes',
   'terminal.expandAria': 'Développer les lignes de sortie réduites {n}',
 } satisfies Record<keyof typeof en, string>
-
-/** German dictionary, checked against the English keys. */
-export const de = {
-  'list.aria': 'Hintergrundjobs',
-  'hover.title.bash': 'Bash-Job',
-  'hover.title.pwsh': 'PowerShell-Job',
-  'hover.title.other': '{kind}-Job',
-  'status.running': 'laufen',
-  'status.stopping': 'anhalten',
-  'status.completed': 'abgeschlossen',
-  'status.killed': 'abgesagt',
-  'status.failed': 'gescheitert',
-  'output.gap': '… frühere Produktion gesunken …',
-  'output.error': 'Live-Ausgabestream unterbrochen: {error}',
-  'terminal.signal': 'Signal {signal}',
-  'terminal.exitCode': 'Beenden Sie {code}',
-  'terminal.noExitCode': 'kein Exit-Code',
-  'terminal.commandLine': 'Befehlszeile {n}',
-  'terminal.running': 'laufen',
-  'terminal.failed': 'gescheitert',
-  'terminal.done': 'erledigt',
-  'terminal.copy': 'Kopieren',
-  'terminal.copied': 'Kopiert',
-  'terminal.noOutput': '(keine Ausgabe)',
-  'terminal.collapse': 'Einklappen',
-  'terminal.collapseAria': 'Ausgabe reduzieren',
-  'terminal.expand': 'Zeige {n} weitere Zeilen',
-  'terminal.expandAria': 'Erweitern Sie die minimierten Ausgabezeilen {n}',
-} satisfies Record<keyof typeof en, string>
-
 /** Russian dictionary, checked against the English keys. */
 export const ru = {
   'list.aria': 'Фоновые задания',
@@ -177,33 +117,4 @@ export const ru = {
   'terminal.collapseAria': 'Свернуть вывод',
   'terminal.expand': 'Показать {n} больше строк',
   'terminal.expandAria': 'Развернуть свернутые выходные строки {n}',
-} satisfies Record<keyof typeof en, string>
-
-/** Portuguese dictionary, checked against the English keys. */
-export const pt = {
-  'list.aria': 'Trabalhos em segundo plano',
-  'hover.title.bash': 'Trabalho Bash',
-  'hover.title.pwsh': 'Trabalho PowerShell',
-  'hover.title.other': 'Trabalho {kind}',
-  'status.running': 'correndo',
-  'status.stopping': 'parando',
-  'status.completed': 'concluído',
-  'status.killed': 'cancelado',
-  'status.failed': 'falhou',
-  'output.gap': '… a produção anterior caiu…',
-  'output.error': 'transmissão ao vivo interrompida: {error}',
-  'terminal.signal': 'sinal {signal}',
-  'terminal.exitCode': 'sair {code}',
-  'terminal.noExitCode': 'sem código de saída',
-  'terminal.commandLine': 'Linha de comando {n}',
-  'terminal.running': 'correndo',
-  'terminal.failed': 'falhou',
-  'terminal.done': 'feito',
-  'terminal.copy': 'Copiar',
-  'terminal.copied': 'Copiado',
-  'terminal.noOutput': '(sem saída)',
-  'terminal.collapse': 'Recolher',
-  'terminal.collapseAria': 'Recolher saída',
-  'terminal.expand': 'Mostrar mais {n} linhas',
-  'terminal.expandAria': 'Expanda {n} linhas de saída recolhidas',
 } satisfies Record<keyof typeof en, string>

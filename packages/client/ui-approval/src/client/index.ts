@@ -11,7 +11,7 @@ import type { ShortcutCommandId } from '@hackdevcode/dsh-client-shortcuts/client
 import { ApprovalCard } from './ApprovalCard.tsx'
 import { ApprovalPanel } from './ApprovalPanel.tsx'
 import { PendingApproval } from './contract/slots.ts'
-import { en, ja, es, fr, de, ru, pt } from './locales.ts'
+import { en } from './locales.ts'
 
 export type {
   ApprovalCardInput,
@@ -77,7 +77,7 @@ async function answerApproval(
  * @param ctx - Client root context.
  */
 export function apply(ctx: ClientContext): void {
-  ctx.effect(() => ctx.locale.register(NS, { en, ja, es, fr, de, ru, pt }), 'ui-approval: dictionaries')
+  ctx.effect(() => ctx.locale.register(NS, { en }), 'ui-approval: dictionaries')
   ctx.inject(['shortcuts'], (scope) => {
     const t = ctx.locale.bind(NS)
     scope.effect(() => scope.shortcuts.registerFixed({

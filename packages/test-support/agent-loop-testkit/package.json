@@ -1,7 +1,7 @@
 {
   "name": "@hackdevcode/dsh-agent-loop-testkit",
   "description": "Prerequisite mounting, production AgentLoop drivers, and Inbox stubs for tests",
-  "version": "0.3.0-rc.2",
+  "version": "0.3.0-rc.4",
   "publishConfig": {
     "access": "public"
   },
@@ -38,6 +38,7 @@
     "@hackdevcode/dsh-session-persistence": "workspace:*",
     "@hackdevcode/dsh-session-store": "workspace:*",
     "@hackdevcode/dsh-session-projection": "workspace:*",
+    "@hackdevcode/dsh-scope": "workspace:*",
     "@hackdevcode/dsh-system-prompt": "workspace:*",
     "@hackdevcode/dsh-tools": "workspace:*",
     "@hackdevcode/cordis": "workspace:~",
@@ -61,6 +62,7 @@
     "@hackdevcode/dsh-session-persistence": "workspace:*",
     "@hackdevcode/dsh-session-store": "workspace:*",
     "@hackdevcode/dsh-session-projection": "workspace:*",
+    "@hackdevcode/dsh-scope": "workspace:*",
     "@hackdevcode/dsh-system-prompt": "workspace:*",
     "@hackdevcode/dsh-tools": "workspace:*",
     "@hackdevcode/cordis": "workspace:~",

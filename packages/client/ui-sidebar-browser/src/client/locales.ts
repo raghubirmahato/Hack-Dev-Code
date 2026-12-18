@@ -68,37 +68,6 @@ export const ja = {
   'load.failed.detail': 'ページの読み込みに失敗しました（{code}）: {description}',
   'address.unknown': 'ページが遷移しました。このキャリアは新しいURLを読み取れません。',
 } satisfies Record<keyof typeof en, string>
-
-/** Spanish dictionary, checked against the English keys. */
-export const es = {
-  'type.label': 'Navegador',
-  'guide.title': 'Navegador',
-  'guide.description': 'Navegar por páginas web',
-  'shortcut.noSession': 'Primero abra una sesión',
-  'address.placeholder': 'Ingrese una dirección HTTP(S)',
-  'address.changed': 'URL cambiada',
-  back: 'Atrás',
-  forward: 'Adelante',
-  reload: 'recargar',
-  go: 'ir',
-  external: 'Abrir en el navegador del sistema',
-  'sandbox.disable': 'Deshabilitar restricciones de zona de pruebas',
-  'sandbox.enable': 'Restaurar restricciones de zona de pruebas',
-  'sandbox.warning': 'Las restricciones de la zona de pruebas están deshabilitadas; la página puede navegar por la aplicación de nivel superior y usar descargas, cuadros de diálogo modales y bloqueos de entrada.',
-  start: 'Ingrese una dirección HTTP(S) para comenzar a navegar',
-  loading: 'Abriendo…',
-  'restore.previous': 'Abierto previamente',
-  'restore.action': 'Restaurar página',
-  'error.empty': 'Introduzca una dirección.',
-  'error.invalid': 'Esa dirección no es válida o es demasiado larga.',
-  'error.protocol': 'Sólo se admiten las direcciones HTTP y HTTPS; utilice la vista previa del documento para archivos locales.',
-  'error.credentials': 'Las direcciones no pueden contener un nombre de usuario o contraseña.',
-  'error.application-origin': 'El navegador integrado no puede abrir la aplicación DSH.',
-  'load.failed': 'La página no se pudo cargar; recargarlo o abrirlo en el navegador del sistema.',
-  'load.failed.detail': 'Error al cargar la página ({code}): {description}',
-  'address.unknown': 'La página navegó; este operador no puede leer su nueva URL.',
-} satisfies Record<keyof typeof en, string>
-
 /** French dictionary, checked against the English keys. */
 export const fr = {
   'type.label': 'Navigateur',
@@ -128,37 +97,6 @@ export const fr = {
   'load.failed.detail': 'Échec du chargement de la page ({code}) : {description}',
   'address.unknown': 'La page parcourue ; cet opérateur ne peut pas lire sa nouvelle URL.',
 } satisfies Record<keyof typeof en, string>
-
-/** German dictionary, checked against the English keys. */
-export const de = {
-  'type.label': 'Browser',
-  'guide.title': 'Browser',
-  'guide.description': 'Durchsuchen Sie Webseiten',
-  'shortcut.noSession': 'Öffnen Sie zunächst eine Sitzung',
-  'address.placeholder': 'Geben Sie eine HTTP(S)-Adresse ein',
-  'address.changed': 'URL geändert',
-  back: 'Zurück',
-  forward: 'Vorwärts',
-  reload: 'Neu laden',
-  go: 'Geh',
-  external: 'Im Systembrowser öffnen',
-  'sandbox.disable': 'Sandbox-Einschränkungen deaktivieren',
-  'sandbox.enable': 'Sandbox-Einschränkungen wiederherstellen',
-  'sandbox.warning': 'Sandbox-Einschränkungen sind deaktiviert; Die Seite kann durch die App der obersten Ebene navigieren und Downloads, modale Dialoge und Eingabesperren verwenden.',
-  start: 'Geben Sie eine HTTP(S)-Adresse ein, um mit dem Surfen zu beginnen',
-  loading: 'Eröffnung…',
-  'restore.previous': 'Zuvor geöffnet',
-  'restore.action': 'Seite wiederherstellen',
-  'error.empty': 'Geben Sie eine Adresse ein.',
-  'error.invalid': 'Diese Adresse ist ungültig oder zu lang.',
-  'error.protocol': 'Es werden nur die Adressen HTTP und HTTPS unterstützt. Verwenden Sie die Dokumentvorschau für lokale Dateien.',
-  'error.credentials': 'Adressen dürfen weder einen Benutzernamen noch ein Passwort enthalten.',
-  'error.application-origin': 'Der eingebettete Browser kann die DSH-Anwendung selbst nicht öffnen.',
-  'load.failed': 'Die Seite konnte nicht geladen werden; neu laden oder im Systembrowser öffnen.',
-  'load.failed.detail': 'Laden der Seite fehlgeschlagen ({code}): {description}',
-  'address.unknown': 'Die Seite wurde navigiert; Dieser Netzbetreiber kann seine neue URL nicht lesen.',
-} satisfies Record<keyof typeof en, string>
-
 /** Russian dictionary, checked against the English keys. */
 export const ru = {
   'type.label': 'Браузер',
@@ -187,34 +125,4 @@ export const ru = {
   'load.failed': 'Страница не может загрузиться; перезагрузите или откройте его в системном браузере.',
   'load.failed.detail': 'Ошибка загрузки страницы ({code}): {description}',
   'address.unknown': 'Страница перемещалась; этот оператор связи не может прочитать свой новый URL-адрес.',
-} satisfies Record<keyof typeof en, string>
-
-/** Portuguese dictionary, checked against the English keys. */
-export const pt = {
-  'type.label': 'Navegador',
-  'guide.title': 'Navegador',
-  'guide.description': 'Navegar em páginas da web',
-  'shortcut.noSession': 'Abra uma sessão primeiro',
-  'address.placeholder': 'Insira um endereço HTTP(S)',
-  'address.changed': 'URL alterado',
-  back: 'Voltar',
-  forward: 'Avançar',
-  reload: 'Recarregar',
-  go: 'Vá',
-  external: 'Abrir no navegador do sistema',
-  'sandbox.disable': 'Desativar restrições de sandbox',
-  'sandbox.enable': 'Restaurar restrições de sandbox',
-  'sandbox.warning': 'As restrições do sandbox estão desativadas; a página pode navegar no aplicativo de nível superior e usar downloads, caixas de diálogo modais e bloqueios de entrada.',
-  start: 'Insira um endereço HTTP(S) para começar a navegar',
-  loading: 'Abrindo…',
-  'restore.previous': 'Aberto anteriormente',
-  'restore.action': 'Restaurar página',
-  'error.empty': 'Insira um endereço.',
-  'error.invalid': 'Esse endereço é inválido ou muito longo.',
-  'error.protocol': 'Somente endereços HTTP e HTTPS são suportados; use a visualização do documento para arquivos locais.',
-  'error.credentials': 'Os endereços não podem conter um nome de usuário ou senha.',
-  'error.application-origin': 'O navegador incorporado não pode abrir o aplicativo DSH sozinho.',
-  'load.failed': 'A página não pôde carregar; recarregue ou abra-o no navegador do sistema.',
-  'load.failed.detail': 'Falha no carregamento da página ({code}): {description}',
-  'address.unknown': 'A página navegada; esta operadora não consegue ler seu novo URL.',
 } satisfies Record<keyof typeof en, string>

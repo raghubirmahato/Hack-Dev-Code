@@ -28,17 +28,6 @@ export const ja = {
   'code.copied': 'コピーしました',
   'footnotes': '脚注',
 } satisfies Record<keyof typeof en, string>
-
-/** Spanish dictionary, checked against the English keys. */
-export const es = {
-  'viewer.label': 'Markdown',
-  'summary.title': 'Resumen del contexto',
-  'summary.expired': 'Esta vista previa ya no está disponible. El contenido de una ventana anterior no se conserva al recargar.',
-  'code.copy': 'Copiar',
-  'code.copied': 'Copiado',
-  'footnotes': 'Notas a pie de página',
-} satisfies Record<keyof typeof en, string>
-
 /** French dictionary, checked against the English keys. */
 export const fr = {
   'viewer.label': 'Markdown',
@@ -48,17 +37,6 @@ export const fr = {
   'code.copied': 'Copié',
   'footnotes': 'Notes de bas de page',
 } satisfies Record<keyof typeof en, string>
-
-/** German dictionary, checked against the English keys. */
-export const de = {
-  'viewer.label': 'Markdown',
-  'summary.title': 'Kontextzusammenfassung',
-  'summary.expired': 'Diese Vorschau ist nicht mehr verfügbar. Inhalte aus einem früheren Fenster bleiben nach dem Neuladen nicht erhalten.',
-  'code.copy': 'Kopieren',
-  'code.copied': 'Kopiert',
-  'footnotes': 'Fußnoten',
-} satisfies Record<keyof typeof en, string>
-
 /** Russian dictionary, checked against the English keys. */
 export const ru = {
   'viewer.label': 'Markdown',
@@ -67,14 +45,4 @@ export const ru = {
   'code.copy': 'Копировать',
   'code.copied': 'Скопировано',
   'footnotes': 'Сноски',
-} satisfies Record<keyof typeof en, string>
-
-/** Portuguese dictionary, checked against the English keys. */
-export const pt = {
-  'viewer.label': 'Markdown',
-  'summary.title': 'Resumo do contexto',
-  'summary.expired': 'Esta visualização não está mais disponível. O conteúdo de uma janela anterior não é mantido após recarregar.',
-  'code.copy': 'Copiar',
-  'code.copied': 'Copiado',
-  'footnotes': 'Notas de rodapé',
 } satisfies Record<keyof typeof en, string>

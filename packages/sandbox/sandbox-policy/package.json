@@ -1,7 +1,7 @@
 {
   "name": "@hackdevcode/dsh-sandbox-policy",
   "description": "Per-call sandbox policy resolver and current model context: deployment fallbacks plus each session's mode and workspace root, shared by every enforcing capability family",
-  "version": "0.3.0-rc.2",
+  "version": "0.3.0-rc.4",
   "publishConfig": {
     "access": "public"
   },
@@ -57,6 +57,6 @@
     "@hackdevcode/dsh-user-approval": "workspace:*",
     "@hackdevcode/dsh-working-directory": "workspace:*",
     "@hackdevcode/dsh-session-data-persisted": "workspace:*",
-    "@hackdevcode/dsh-tool-exec-host": "workspace:*"
+    "@hackdevcode/dsh-exec-host-policy": "workspace:*"
   }
 }

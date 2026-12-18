@@ -1,7 +1,7 @@
 {
   "name": "@hackdevcode/dsh-client-ui-exec-host",
-  "description": "New Session option that chooses the execution host and directory the Session's tool calls run on",
-  "version": "0.3.0-rc.2",
+  "description": "Workspaces of folders on registered execution hosts, whose Sessions run their tool calls there",
+  "version": "0.3.0-rc.4",
   "icon": "./icon.svg",
   "publishConfig": {
     "access": "public"
@@ -62,12 +62,14 @@
   },
   "license": "MIT",
   "dependencies": {
+    "@hackdevcode/dsh-atomic-write": "workspace:*",
     "@hackdevcode/dsh-exec-host": "workspace:*",
     "@hackdevcode/dsh-exec-host-ssh": "workspace:*",
     "@hackdevcode/dsh-exec-host-ssh-config": "workspace:*",
     "@hackdevcode/dsh-fs-exec-host": "workspace:*",
-    "@hackdevcode/dsh-tool-exec-host": "workspace:*",
+    "@hackdevcode/dsh-exec-host-policy": "workspace:*",
     "@hackdevcode/dsh-typert-protocol": "workspace:*",
+    "@hackdevcode/schemastery": "workspace:~",
     "zod": "4.6.6"
   },
   "peerDependencies": {
@@ -76,6 +78,8 @@
   },
   "devDependencies": {
     "@hackdevcode/cordis": "workspace:~",
+    "@hackdevcode/dsh-agent": "workspace:*",
+    "@hackdevcode/dsh-api-gateway": "workspace:*",
     "@hackdevcode/dsh-api-remotes": "workspace:*",
     "@hackdevcode/dsh-agent-loop-testkit": "workspace:*",
     "@hackdevcode/dsh-client-locale": "workspace:*",
@@ -87,11 +91,13 @@
     "@hackdevcode/dsh-client-ui-renderer": "workspace:*",
     "@hackdevcode/dsh-client-ui-session-panel": "workspace:*",
     "@hackdevcode/dsh-client-ui-slots": "workspace:*",
+    "@hackdevcode/dsh-client-ui-workspace": "workspace:*",
     "@hackdevcode/dsh-error": "workspace:*",
     "@hackdevcode/dsh-fs": "workspace:*",
     "@hackdevcode/dsh-fs-local": "workspace:*",
     "@hackdevcode/dsh-session": "workspace:*",
     "@hackdevcode/dsh-session-data-persisted": "workspace:*",
+    "@hackdevcode/dsh-util-values": "workspace:*",
     "@hackdevcode/dsh-working-directory": "workspace:*",
     "@testing-library/react": "^16.3.3",
     "react": "^19.3.1",
@@ -107,7 +113,8 @@
         "@hackdevcode/dsh-client-locale",
         "@hackdevcode/dsh-client-ui-conversation",
         "@hackdevcode/dsh-client-ui-primitives",
-        "@hackdevcode/dsh-client-ui-session-panel"
+        "@hackdevcode/dsh-client-ui-session-panel",
+        "@hackdevcode/dsh-client-ui-workspace"
       ],
       "platform": "web"
     }

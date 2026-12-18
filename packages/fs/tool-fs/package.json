@@ -1,7 +1,7 @@
 {
   "name": "@hackdevcode/dsh-tool-fs",
   "description": "Model-facing filesystem tools (read, write, edit) over the Hack Dev Code filesystem seam (ctx.fs)",
-  "version": "0.3.0-rc.2",
+  "version": "0.3.0-rc.4",
   "publishConfig": {
     "access": "public"
   },

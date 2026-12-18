@@ -232,7 +232,8 @@
     - id: session-telemetry-otel
       name: '@hackdevcode/dsh-session-telemetry-otel'
       config:
-        mode: !!js process.env.DSH_TELEMETRY_MODE || 'FEEDBACK_ONLY'
+        # The launcher applies DSH_TELEMETRY_MODE after overlays.
+        mode: FEEDBACK_ONLY
         shutdownTimeoutMillis: 3000
         maxRequestBytes: 4000000
         exporter:
@@ -426,14 +427,6 @@
 
     - id: ptc-runtime
       name: '@hackdevcode/dsh-ptc-runtime-node'
-
-    - id: workflow-ptc
-      name: '@hackdevcode/dsh-workflow-ptc'
-      config:
-        provider: spawn
-
-    - id: tool-workflow
-      name: '@hackdevcode/dsh-tool-workflow'
 
     - id: timeout-policy
       name: '@hackdevcode/dsh-tool-call-timeout-policy'

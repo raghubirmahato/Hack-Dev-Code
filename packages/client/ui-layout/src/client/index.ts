@@ -1,12 +1,7 @@
 /**
- * Layout plugin, browser half: one register() call contributes AppFrame into
- * the runtime's built-in 'root' slot and, in the same breath, declares the
- * child slots (declaration = exclusive render authority), seats the
- * layout store (panel geometry, whose widths persist in localStorage), and
- * wires the panel-action service face.
- * ctx.layout selects the main panel and controls column geometry; Session
- * selection belongs to the Session Controller. A second effect seats the theme
- * presenter, which projects ctx.theme snapshots onto document.body.
+ * Mounts the application frame and theme presenter. Layout controls panel geometry and the active main
+ * panel. The Session Controller owns Session selection.
+ * @see [Understand the implementation](../../README.md#understand-the-implementation)
  */
 import type { Context as ClientContext } from '@hackdevcode/cordis'
 import { createSnapshotStore } from '@hackdevcode/dsh-client-store'
@@ -21,7 +16,7 @@ import type { AppFrameInjected } from './AppFrame.tsx'
 import { createLayoutStore, LAYOUT_WIDTHS_STORAGE_KEY, saveLayoutWidths } from './stores.ts'
 import { LayoutController } from './service.ts'
 import type { ShortcutCommandId } from '@hackdevcode/dsh-client-shortcuts/client'
-import { en, ja, es, fr, de, ru, pt, zh } from './shortcut-locales.ts'
+import { en } from './shortcut-locales.ts'
 import { ThemePresenter } from './theme-presenter.ts'
 
 // Contract exports only (export-convergence rule: cross-package consumers
@@ -167,7 +162,7 @@ export const inject = ['slots', 'theme', 'locale', 'shortcuts']
  * @param ctx - client root context.
  */
 export function apply(ctx: ClientContext): void {
-  ctx.effect(() => ctx.locale.register('shortcuts.layout', { en, ja, es, fr, de, ru, pt }), 'layout: command labels')
+  ctx.effect(() => ctx.locale.register('shortcuts.layout', { en }), 'layout: command labels')
   const t = ctx.locale.bind('shortcuts.layout')
 
   ctx.effect(() => {

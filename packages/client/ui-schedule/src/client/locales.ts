@@ -50,28 +50,6 @@ export const ja = {
   'mark.aria': '自動化タスク {count}件',
   'hover.more': '他 {count}件',
 } satisfies Record<keyof typeof en, string>
-
-/** Spanish dictionary, checked against the English keys. */
-export const es = {
-  'trigger.label': 'Tareas de automatización',
-  'list.loading': 'Cargando tareas de automatización…',
-  'list.error': 'No se pudieron cargar las tareas de automatización.',
-  'list.retry': 'Reintentar',
-  'delete.action': 'Eliminar',
-  'delete.pending': 'Eliminando…',
-  'delete.label': 'Eliminar tarea de automatización: {title}',
-  'list.open': 'Abrir detalles de la tarea de automatización: {title}',
-  'trigger.one': '{count} tarea de automatización',
-  'trigger.other': '{count} tareas de automatización',
-  'list.aria': 'Tareas de automatización habilitadas',
-  'list.nextRun': 'Próxima ejecución',
-  'frequency.once': 'una vez',
-  'frequency.every': 'Cada {value} {unit}',
-  ...frequencyEs,
-  'mark.aria': '{count} tareas de automatización',
-  'hover.more': '{count} más',
-} satisfies Record<keyof typeof en, string>
-
 /** French dictionary, checked against the English keys. */
 export const fr = {
   'trigger.label': 'Tâches d\'automatisation',
@@ -92,28 +70,6 @@ export const fr = {
   'mark.aria': '{count} tâches d\'automatisation',
   'hover.more': '{count} plus',
 } satisfies Record<keyof typeof en, string>
-
-/** German dictionary, checked against the English keys. */
-export const de = {
-  'trigger.label': 'Automatisierungsaufgaben',
-  'list.loading': 'Automatisierungsaufgaben werden geladen…',
-  'list.error': 'Automatisierungsaufgaben konnten nicht geladen werden.',
-  'list.retry': 'Erneut versuchen',
-  'delete.action': 'Löschen',
-  'delete.pending': 'Löschen…',
-  'delete.label': 'Automatisierungsaufgabe löschen: {title}',
-  'list.open': 'Details der Automatisierungsaufgabe öffnen: {title}',
-  'trigger.one': '{count} Automatisierungsaufgabe',
-  'trigger.other': '{count} Automatisierungsaufgaben',
-  'list.aria': 'Aktivierte Automatisierungsaufgaben',
-  'list.nextRun': 'Nächster Lauf',
-  'frequency.once': 'Einmal',
-  'frequency.every': 'Jeder {value} {unit}',
-  ...frequencyDe,
-  'mark.aria': '{count} Automatisierungsaufgaben',
-  'hover.more': '{count} mehr',
-} satisfies Record<keyof typeof en, string>
-
 /** Russian dictionary, checked against the English keys. */
 export const ru = {
   'trigger.label': 'Задачи автоматизации',
@@ -133,25 +89,4 @@ export const ru = {
   ...frequencyRu,
   'mark.aria': '{count} задачи автоматизации',
   'hover.more': '{count} подробнее',
-} satisfies Record<keyof typeof en, string>
-
-/** Portuguese dictionary, checked against the English keys. */
-export const pt = {
-  'trigger.label': 'Tarefas de automação',
-  'list.loading': 'Carregando tarefas de automação…',
-  'list.error': 'Não foi possível carregar as tarefas de automação.',
-  'list.retry': 'Tentar novamente',
-  'delete.action': 'Excluir',
-  'delete.pending': 'Excluindo…',
-  'delete.label': 'Excluir tarefa de automação: {title}',
-  'list.open': 'Abrir detalhes da tarefa de automação: {title}',
-  'trigger.one': '{count} tarefa de automação',
-  'trigger.other': '{count} tarefas de automação',
-  'list.aria': 'Tarefas de automação habilitadas',
-  'list.nextRun': 'Próxima execução',
-  'frequency.once': 'Uma vez',
-  'frequency.every': 'A cada {value} {unit}',
-  ...frequencyPt,
-  'mark.aria': '{count} tarefas de automação',
-  'hover.more': '{count} mais',
 } satisfies Record<keyof typeof en, string>

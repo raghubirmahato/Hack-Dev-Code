@@ -1,13 +1,14 @@
 {
   "name": "@hackdevcode/dsh-desktop",
   "description": "Electron desktop shell for a bundled dsh runtime and external plugins",
-  "version": "0.3.0-rc.2",
+  "version": "0.3.0-rc.4",
   "private": true,
   "license": "MIT",
   "author": {
     "name": "Hangzhou DeepSeek Artificial Intelligence Co., Ltd."
   },
   "type": "module",
+  "desktopName": "hack-dev-code.desktop",
   "main": "lib/main.js",
   "scripts": {
     "test:installer": "node scripts/test-windows-installer.mjs",
@@ -94,6 +95,7 @@
     "vite": "^6.4.3",
     "@hackdevcode/dsh-client-ui-theme": "workspace:*",
     "@hackdevcode/dsh-client-shortcuts": "workspace:*",
+    "@hackdevcode/dsh-subprocess": "workspace:*",
     "@hackdevcode/dsh-atomic-write": "workspace:*",
     "@hackdevcode/dsh-client-product-analytics": "workspace:*",
     "@hackdevcode/dsh-plugin-manager": "workspace:*",

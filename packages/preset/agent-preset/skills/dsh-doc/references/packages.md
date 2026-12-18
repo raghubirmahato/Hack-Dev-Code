@@ -145,7 +145,6 @@ Every package below exports a Cordis plugin that a bundle patch can name in a Lo
 | `@hackdevcode/dsh-client-ui-tool` | no | Client Tool call-tree renderer and keyed per-tool presentation slot |
 | `@hackdevcode/dsh-client-ui-trajectory` | yes | Trajectory event ledger and timing overview with live tool-result inspection |
 | `@hackdevcode/dsh-client-ui-user-questions` | no | Web ask_user_question composer takeover and plan-review presentation UI |
-| `@hackdevcode/dsh-client-ui-workflow-run` | no | Durable workflow-run Conversation Node and nested member disclosure for dsh web |
 | `@hackdevcode/dsh-client-ui-workspace` | no | Workspace picker plugin: one WorkspacePicker registered into the sidebar and empty-state workspace slots |
 
 ## compaction
@@ -188,13 +187,14 @@ Every package below exports a Cordis plugin that a bundle patch can name in a Lo
 | Package | Config | Description |
 |---|---|---|
 | `@hackdevcode/dsh-agent-instructions` | yes | Workspace context loader for AGENTS.md/CLAUDE.md instruction files |
-| `@hackdevcode/dsh-file-reference-local` | yes | Local-filesystem ctx.fileReferences provider with bounded fuzzy indexes |
+| `@hackdevcode/dsh-file-reference-local` | yes | ctx.fileReferences provider with bounded fuzzy indexes over the local filesystem or the selected execution host |
 | `@hackdevcode/dsh-harness-dev-context` | no | Model context naming the Hack Dev Code checkout and Web GUI URL without letting either change the system prompt |
 | `@hackdevcode/dsh-latest-reminder` | yes | Durable per-turn user metadata in the DeepSeek chat application's reminder format |
+| `@hackdevcode/dsh-progress-updates` | no | Prompt the agent to report progress at natural checkpoints. |
 | `@hackdevcode/dsh-session-reference` | yes | Cross-session snapshot references and durable untrusted model context (ctx.sessionReferenceResolver) |
 | `@hackdevcode/dsh-time-context` | yes | Durable per-step context with the current time and elapsed time |
 | `@hackdevcode/dsh-tmux-context` | yes | Opt-in durable per-step context with this agent's tmux pane and window location |
-| `@hackdevcode/dsh-working-directory-context` | no | Required runtime context naming the Session's current working directory |
+| `@hackdevcode/dsh-working-directory-context` | yes | Session working directory validation and runtime context |
 
 ## core
 
@@ -206,7 +206,7 @@ Every package below exports a Cordis plugin that a bundle patch can name in a Lo
 | `@hackdevcode/dsh-agent-tool-presentation` | yes | Deprecated tool presentation selector; use dsh-tool-registry-native or dsh-tool-registry-ptc directly |
 | `@hackdevcode/dsh-session-store` | no | Event-sourced session store for the Hack Dev Code: the plugin that provides ctx.sessions |
 | `@hackdevcode/dsh-system-prompt` | yes | System prompt assembly registry for the Hack Dev Code |
-| `@hackdevcode/dsh-tool-registry-native` | no | Native tool registry plugin |
+| `@hackdevcode/dsh-tool-registry-native` | yes | Native tool registry plugin |
 | `@hackdevcode/dsh-tool-registry-ptc` | yes | PTC program execution, tool bindings, and generated SDK prompts |
 | `@hackdevcode/dsh-tools` | no | Tool registry and execution pipeline for the Hack Dev Code |
 
@@ -237,7 +237,7 @@ Every package below exports a Cordis plugin that a bundle patch can name in a Lo
 | Package | Config | Description |
 |---|---|---|
 | `@hackdevcode/dsh-client-ui-connectors` | no | Plugins page tab that lists, installs, and opens the official connectors and manages custom MCP servers |
-| `@hackdevcode/dsh-client-ui-exec-host` | no | New Session option that chooses the execution host and directory the Session's tool calls run on |
+| `@hackdevcode/dsh-client-ui-exec-host` | yes | Workspaces of folders on registered execution hosts, whose Sessions run their tool calls there |
 | `@hackdevcode/dsh-client-ui-im-connector` | no | IM bots page in the sidebar: add Feishu/Lark or QQ bots by QR code or credentials in a dialog, edit access and dispatch, check readiness |
 | `@hackdevcode/dsh-client-ui-office-frame-forwarding` | yes | Experimental Desktop Office native read-only preview |
 | `@hackdevcode/dsh-client-ui-read-aloud` | no | Read assistant replies aloud from the message action row |
@@ -245,6 +245,7 @@ Every package below exports a Cordis plugin that a bundle patch can name in a Lo
 | `@hackdevcode/dsh-client-ui-slot-inspector` | no | Experimental Slot and Factory tree inspector tab in the Developer tools bottom panel |
 | `@hackdevcode/dsh-exec-host` | yes | Runs tool-owned functions in provider-managed execution processes, with calls back to host handlers |
 | `@hackdevcode/dsh-exec-host-local` | yes | Local execution host provider using a managed Node process |
+| `@hackdevcode/dsh-exec-host-policy` | yes | Limits the tool calls of a Session to the execution hosts added for it and lets the model switch among them |
 | `@hackdevcode/dsh-exec-host-ssh` | yes | OpenSSH transport for the execution host, with strict host-key checking |
 | `@hackdevcode/dsh-exec-host-ssh-config` | yes | Execution hosts contributed from OpenSSH configuration aliases |
 | `@hackdevcode/dsh-experimental-api-speech-to-text` | yes | Authenticated experimental speech transcription for browser clients |
@@ -292,8 +293,6 @@ Every package below exports a Cordis plugin that a bundle patch can name in a Lo
 | `@hackdevcode/dsh-text-to-speech` | yes | Experimental speech synthesis with independently registered providers |
 | `@hackdevcode/dsh-text-to-speech-deepseek` | yes | DeepSeek speech synthesis through the /v1/tools/tts API, authenticated by the DeepSeek account or API key |
 | `@hackdevcode/dsh-timeline` | yes | Replace Todo in long-running sessions with task trees, a live progress bar, and timed reports |
-| `@hackdevcode/dsh-tool-exec-host` | yes | Lets the model switch the host that tool calls run on among registered execution hosts |
-| `@hackdevcode/dsh-tool-ralph` | yes | Model-facing fresh-agent Ralph loop over the workflow and subagent seams |
 | `@hackdevcode/dsh-tool-session-query` | yes | Workspace-authorized model-facing session history search, trace, and event read tools |
 | `@hackdevcode/dsh-tool-terminal` | yes | Six model-facing persistent PTY tools with owner isolation and generic background-job integration |
 | `@hackdevcode/dsh-webhook` | no | Fire-and-forget webhook rule runtime that creates Workspace-backed Hack Dev Code Sessions |
@@ -605,13 +604,6 @@ Every package below exports a Cordis plugin that a bundle patch can name in a Lo
 | `@hackdevcode/dsh-web-deepseek-api` | yes | DeepSeek Search and Fetch API providers for the Hack Dev Code web capability seam (ctx.web) |
 | `@hackdevcode/dsh-web-fetch-http` | yes | Anonymous HTTP(S) fetch provider for the Hack Dev Code web capability seam (ctx.web) |
 | `@hackdevcode/dsh-web-search-deepseek` | yes | DeepSeek-backed search provider (native web_search via the Anthropic-compatible API) for the Hack Dev Code web capability seam (ctx.web) |
-
-## workflow
-
-| Package | Config | Description |
-|---|---|---|
-| `@hackdevcode/dsh-tool-workflow` | yes | Model-facing workflow tool: run a JavaScript orchestration script over ctx.workflowEngine |
-| `@hackdevcode/dsh-workflow-ptc` | yes | Workflow orchestration in the shared sandboxed Node PTC runtime |
 
 ## workspace
 

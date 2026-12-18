@@ -16,6 +16,7 @@ import type {
 } from '@hackdevcode/dsh-llm'
 import type { TypertResource } from '@hackdevcode/dsh-typert-protocol'
 import type { JsonValue } from '@hackdevcode/dsh-util-values'
+import './retired-events.ts'
 
 export * from './surface.ts'
 

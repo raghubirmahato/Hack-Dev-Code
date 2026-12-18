@@ -45,24 +45,6 @@ export const ja: Record<DirectoryBrowserLocaleKey, string> = {
   'browser.truncated': 'フォルダが多すぎて一覧表示できません。先頭のみ表示しています。',
   'browser.showHidden': '隠しファイルを表示',
 }
-
-/** Spanish dictionary. */
-export const es: Record<DirectoryBrowserLocaleKey, string> = {
-  'browser.title': 'Seleccionar carpeta de trabajo',
-  'browser.home': 'Inicio',
-  'browser.newFolder': 'Nueva carpeta',
-  'browser.folderName': 'Nombre de la carpeta',
-  'browser.createIn': 'Nueva carpeta en "{name}"',
-  'browser.untitledFolder': 'Carpeta sin título',
-  'browser.create': 'Crear',
-  'browser.cancel': 'Cancelar',
-  'browser.open': 'Abrir',
-  'browser.editPath': 'Editar ruta',
-  'browser.loading': 'Cargando…',
-  'browser.truncated': 'Hay demasiadas carpetas; solo se muestra el principio.',
-  'browser.showHidden': 'Mostrar archivos ocultos',
-}
-
 /** French dictionary. */
 export const fr: Record<DirectoryBrowserLocaleKey, string> = {
   'browser.title': 'Choisir le dossier de travail',
@@ -79,24 +61,6 @@ export const fr: Record<DirectoryBrowserLocaleKey, string> = {
   'browser.truncated': 'Trop de dossiers à afficher ; seul le début est affiché.',
   'browser.showHidden': 'Afficher les fichiers cachés',
 }
-
-/** German dictionary. */
-export const de: Record<DirectoryBrowserLocaleKey, string> = {
-  'browser.title': 'Arbeitsverzeichnis auswählen',
-  'browser.home': 'Persönlicher Ordner',
-  'browser.newFolder': 'Neuer Ordner',
-  'browser.folderName': 'Ordnername',
-  'browser.createIn': 'Neuer Ordner in „{name}“',
-  'browser.untitledFolder': 'Unbenannter Ordner',
-  'browser.create': 'Erstellen',
-  'browser.cancel': 'Abbrechen',
-  'browser.open': 'Öffnen',
-  'browser.editPath': 'Pfad bearbeiten',
-  'browser.loading': 'Laden…',
-  'browser.truncated': 'Zu viele Ordner; nur der Anfang wird angezeigt.',
-  'browser.showHidden': 'Versteckte Dateien anzeigen',
-}
-
 /** Russian dictionary. */
 export const ru: Record<DirectoryBrowserLocaleKey, string> = {
   'browser.title': 'Выбрать рабочую папку',
@@ -112,21 +76,4 @@ export const ru: Record<DirectoryBrowserLocaleKey, string> = {
   'browser.loading': 'Загрузка…',
   'browser.truncated': 'Папок слишком много; показана только начальная часть списка.',
   'browser.showHidden': 'Показать скрытые файлы',
-}
-
-/** Portuguese dictionary. */
-export const pt: Record<DirectoryBrowserLocaleKey, string> = {
-  'browser.title': 'Selecionar pasta de trabalho',
-  'browser.home': 'Pasta pessoal',
-  'browser.newFolder': 'Nova pasta',
-  'browser.folderName': 'Nome da pasta',
-  'browser.createIn': 'Nova pasta em "{name}"',
-  'browser.untitledFolder': 'Pasta sem nome',
-  'browser.create': 'Criar',
-  'browser.cancel': 'Cancelar',
-  'browser.open': 'Abrir',
-  'browser.editPath': 'Editar caminho',
-  'browser.loading': 'Carregando…',
-  'browser.truncated': 'Há pastas demais; apenas o início é exibido.',
-  'browser.showHidden': 'Mostrar arquivos ocultos',
 }

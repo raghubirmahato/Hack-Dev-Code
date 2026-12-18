@@ -28,19 +28,6 @@ export const ja = {
   'row.inspect': '検査',
   'menu.userOnly': 'ユーザー専用',
 } satisfies Record<keyof typeof en, string>
-
-/** Spanish dictionary, checked against the English keys. */
-export const es = {
-  'row.title': 'Habilidad',
-  'row.running': 'Habilidad de carga',
-  'row.preparing': 'Preparándose para cargar una habilidad',
-  'row.failed': 'La carga de habilidades falló',
-  'row.stopped': 'Carga de habilidades detenida',
-  'row.instructions': 'Instrucciones',
-  'row.inspect': 'Inspeccionar',
-  'menu.userOnly': 'solo usuario',
-} satisfies Record<keyof typeof en, string>
-
 /** French dictionary, checked against the English keys. */
 export const fr = {
   'row.title': 'Compétence',
@@ -52,19 +39,6 @@ export const fr = {
   'row.inspect': 'Inspecter',
   'menu.userOnly': 'utilisateur uniquement',
 } satisfies Record<keyof typeof en, string>
-
-/** German dictionary, checked against the English keys. */
-export const de = {
-  'row.title': 'Geschicklichkeit',
-  'row.running': 'Ladefähigkeit',
-  'row.preparing': 'Das Laden eines Skills wird vorbereitet',
-  'row.failed': 'Das Laden des Skills ist fehlgeschlagen',
-  'row.stopped': 'Das Laden der Fertigkeiten wurde gestoppt',
-  'row.instructions': 'Anweisungen',
-  'row.inspect': 'Inspizieren',
-  'menu.userOnly': 'Nur für Benutzer',
-} satisfies Record<keyof typeof en, string>
-
 /** Russian dictionary, checked against the English keys. */
 export const ru = {
   'row.title': 'Навык',
@@ -75,16 +49,4 @@ export const ru = {
   'row.instructions': 'Инструкции',
   'row.inspect': 'Осмотреть',
   'menu.userOnly': 'только для пользователей',
-} satisfies Record<keyof typeof en, string>
-
-/** Portuguese dictionary, checked against the English keys. */
-export const pt = {
-  'row.title': 'Habilidade',
-  'row.running': 'Habilidade de carregamento',
-  'row.preparing': 'Preparando-se para carregar uma habilidade',
-  'row.failed': 'Falha no carregamento da habilidade',
-  'row.stopped': 'Carga de habilidade interrompida',
-  'row.instructions': 'Instruções',
-  'row.inspect': 'Inspecionar',
-  'menu.userOnly': 'somente usuário',
 } satisfies Record<keyof typeof en, string>

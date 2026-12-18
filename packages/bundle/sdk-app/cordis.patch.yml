@@ -13,6 +13,8 @@
     packages: ['@hackdevcode/dsh-file-reference']
 
 - insert:
+    - id: progress-updates
+      name: '@hackdevcode/dsh-progress-updates'
     - id: sdk-app-startup
       name: '@hackdevcode/dsh-sdk-app'
       config:

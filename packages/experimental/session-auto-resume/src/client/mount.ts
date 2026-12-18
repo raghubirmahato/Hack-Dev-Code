@@ -10,7 +10,7 @@ import { createSnapshotStore } from '@hackdevcode/dsh-client-store'
 import type {} from '@hackdevcode/dsh-session-auto-resume/remote'
 import type { TypertRemoteContribution } from '@hackdevcode/dsh-typert-protocol'
 import type { SessionAutoResumeView } from '../types.ts'
-import { de, en, es, fr, ja, NS, pt, ru } from './locales.ts'
+import { en, NS } from './locales.ts'
 import { RecoveryCard, type SessionAutoResumeInjected } from './RecoveryCard.tsx'
 
 /** Services the browser half reads. */
@@ -82,7 +82,7 @@ function follow(ctx: Context): () => void {
  * @param ctx - Context injecting the mounted `sessionAutoResume` Remote namespace.
  */
 function registerUi(ctx: Context): void {
-  ctx.effect(() => ctx.locale.register(NS, { en, ja, es, fr, de, ru, pt }), 'session-auto-resume: dictionaries')
+  ctx.effect(() => ctx.locale.register(NS, { en }), 'session-auto-resume: dictionaries')
   ctx.remoteAccess.whenAccess('sessionAutoResume/watch', () => follow(ctx))
 }
 

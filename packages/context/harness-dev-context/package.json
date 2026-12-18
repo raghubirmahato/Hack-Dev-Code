@@ -1,7 +1,7 @@
 {
   "name": "@hackdevcode/dsh-harness-dev-context",
   "description": "Model context naming the Hack Dev Code checkout and Web GUI URL without letting either change the system prompt",
-  "version": "0.3.0-rc.2",
+  "version": "0.3.0-rc.4",
   "publishConfig": {
     "access": "public"
   },
@@ -51,7 +51,7 @@
     "@hackdevcode/dsh-session-projection": "workspace:*",
     "@hackdevcode/dsh-system-prompt": "workspace:*",
     "@hackdevcode/dsh-web-app": "workspace:*",
-    "@hackdevcode/dsh-tool-exec-host": "workspace:*",
+    "@hackdevcode/dsh-exec-host-policy": "workspace:*",
     "@hackdevcode/dsh-working-directory": "workspace:*"
   }
 }

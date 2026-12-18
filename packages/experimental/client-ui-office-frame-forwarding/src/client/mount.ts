@@ -14,7 +14,7 @@ import { PresentationAction } from './PresentationAction.tsx'
 import { createPresentationStore } from './presentation-store.ts'
 import { Preview } from './Preview.tsx'
 import { RetainedViews } from './RetainedViews.tsx'
-import { en, ja, es, fr, de, ru, pt } from './locales.ts'
+import { en } from './locales.ts'
 
 declare module '@hackdevcode/dsh-client-ui-slots/client' {
   interface LocaleNamespaceMap {
@@ -42,7 +42,7 @@ async function register(ctx: Context): Promise<void> {
   if (!unwrap(availability).local) return
   const office = new OfficePreviewClient(ctx, frames)
   const presentationStore = createPresentationStore()
-  ctx.effect(() => ctx.locale.register('desktopOffice', { en, ja, es, fr, de, ru, pt }))
+  ctx.effect(() => ctx.locale.register('desktopOffice', { en }))
   ctx.effect(() => ctx.slots.inject('shell.overlay', () => ctx.slots.register({
     name: 'shell.overlay', id: 'office.retained-views', inject: () => ({ hooks: { views: office.views } }),
   }, RetainedViews)))

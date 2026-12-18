@@ -69,41 +69,6 @@ export const ja: Record<WecomTextKey, string> = {
   'activation.body': 'WeCom プラグインがオンになりました。QR コードをスキャンして認可すると、会話の中で使用できます。',
   'notice.connected': 'WeCom を認可しました',
 }
-
-/** Spanish dictionary. */
-export const es: Record<WecomTextKey, string> = {
-  'section.title': 'Autorización de WeCom',
-  'status.checking': 'Comprobando la autorización',
-  'status.disconnected': 'Sin autorizar',
-  'status.unavailable': 'No se puede leer la autorización en este momento',
-  'status.connected': 'Autorizado',
-  'step.downloading': 'Descargando las habilidades de WeCom',
-  'step.authorizing': 'Esperando el escaneo del código QR',
-  'step.connecting': 'Confirmando la autorización',
-  'detail.disconnected': 'Escanee un código QR con WeCom para vincular un bot inteligente. Después, podrá usar en las conversaciones, a través de este bot, los documentos, el calendario, las reuniones, las tareas pendientes, los mensajes y otras funciones de WeCom.',
-  'detail.unavailable': 'No se pudo leer la autorización de wecom-cli. Inténtelo de nuevo más tarde.',
-  'detail.missing': 'No se pudieron descargar las habilidades de WeCom. Compruebe que esta computadora puede acceder a GitHub y vuelva a intentarlo.',
-  'detail.connected': 'Pida al agente que use WeCom directamente en una conversación.',
-  'detail.authorizing': 'Escanee el código QR con WeCom en la página que se abrió y confirme; luego vuelva aquí para ver el resultado. Si la página no se abrió, seleccione “Abrir página del código QR”.',
-  hint: 'La autorización se comparte con wecom-cli en la terminal de esta computadora. Desactivar el complemento no la revoca.',
-  failed: 'La acción no se completó. Inténtelo de nuevo.',
-  'action.connect': 'Conectar WeCom',
-  'action.rebind': 'Cambiar bot',
-  'rebind.title': '¿Cambiar el bot?',
-  'rebind.body': 'Escaneará un código QR para vincular otro bot inteligente. Sustituye al bot al que está vinculado wecom-cli en este equipo, incluido el wecom-cli de su terminal.',
-  'bot.bound': 'Bot vinculado: {id}',
-  'action.open': 'Abrir página del código QR',
-  'action.cancel': 'Cancelar',
-  'action.retry': 'Reintentar',
-  'badge.connected': 'Autorizado',
-  'badge.disconnected': 'Sin autorizar',
-  'badge.connecting': 'Autorizando',
-  'badge.unavailable': 'Sin confirmar',
-  'activation.title': 'Conectar WeCom',
-  'activation.body': 'El complemento de WeCom está activado. Escanee un código QR para autorizarlo y luego úselo en las conversaciones.',
-  'notice.connected': 'WeCom autorizado',
-}
-
 /** French dictionary. */
 export const fr: Record<WecomTextKey, string> = {
   'section.title': 'Autorisation WeCom',
@@ -137,41 +102,6 @@ export const fr: Record<WecomTextKey, string> = {
   'activation.body': 'Le plugin WeCom est activé. Scannez un code QR pour l’autoriser, puis utilisez-le dans les conversations.',
   'notice.connected': 'WeCom autorisé',
 }
-
-/** German dictionary. */
-export const de: Record<WecomTextKey, string> = {
-  'section.title': 'WeCom-Autorisierung',
-  'status.checking': 'Autorisierung wird geprüft',
-  'status.disconnected': 'Nicht autorisiert',
-  'status.unavailable': 'Autorisierung kann gerade nicht gelesen werden',
-  'status.connected': 'Autorisiert',
-  'step.downloading': 'Die Fertigkeiten von WeCom werden heruntergeladen',
-  'step.authorizing': 'Warten auf das Scannen des QR-Codes',
-  'step.connecting': 'Autorisierung wird bestätigt',
-  'detail.disconnected': 'Scannen Sie mit WeCom einen QR-Code, um einen smarten Bot zu verknüpfen. Danach können Sie über diesen Bot Dokumente, Kalender, Besprechungen, Aufgaben, Nachrichten und weitere Funktionen von WeCom in Unterhaltungen verwenden.',
-  'detail.unavailable': 'Die Autorisierung von wecom-cli konnte nicht gelesen werden. Versuchen Sie es später erneut.',
-  'detail.missing': 'Die Fertigkeiten von WeCom konnten nicht heruntergeladen werden. Prüfen Sie, ob dieser Computer GitHub erreichen kann, und versuchen Sie es dann erneut.',
-  'detail.connected': 'Bitten Sie den Agenten, WeCom direkt in einer Unterhaltung zu verwenden.',
-  'detail.authorizing': 'Scannen Sie auf der geöffneten Seite den QR-Code mit WeCom, bestätigen Sie und kehren Sie dann hierher zurück, um das Ergebnis zu sehen. Falls sich die Seite nicht geöffnet hat, wählen Sie „QR-Code-Seite öffnen“.',
-  hint: 'Die Autorisierung wird mit wecom-cli im Terminal dieses Computers geteilt. Wenn Sie das Plugin deaktivieren, wird sie nicht widerrufen.',
-  failed: 'Die Aktion wurde nicht abgeschlossen. Versuchen Sie es erneut.',
-  'action.connect': 'WeCom verbinden',
-  'action.rebind': 'Bot wechseln',
-  'rebind.title': 'Bot wechseln?',
-  'rebind.body': 'Sie scannen einen QR-Code, um einen anderen Smart-Bot zu binden. Er ersetzt den Bot, an den wecom-cli auf diesem Computer gebunden ist, einschließlich des wecom-cli in Ihrem Terminal.',
-  'bot.bound': 'Gebundener Bot: {id}',
-  'action.open': 'QR-Code-Seite öffnen',
-  'action.cancel': 'Abbrechen',
-  'action.retry': 'Erneut versuchen',
-  'badge.connected': 'Autorisiert',
-  'badge.disconnected': 'Nicht autorisiert',
-  'badge.connecting': 'Wird autorisiert',
-  'badge.unavailable': 'Unbestätigt',
-  'activation.title': 'WeCom verbinden',
-  'activation.body': 'Das WeCom-Plugin ist aktiviert. Scannen Sie einen QR-Code, um es zu autorisieren, und verwenden Sie es dann in Unterhaltungen.',
-  'notice.connected': 'WeCom autorisiert',
-}
-
 /** Russian dictionary. */
 export const ru: Record<WecomTextKey, string> = {
   'section.title': 'Авторизация WeCom',
@@ -205,40 +135,5 @@ export const ru: Record<WecomTextKey, string> = {
   'activation.body': 'Плагин WeCom включён. Отсканируйте QR-код, чтобы авторизовать его, и используйте его в беседах.',
   'notice.connected': 'WeCom авторизован',
 }
-
-/** Portuguese dictionary. */
-export const pt: Record<WecomTextKey, string> = {
-  'section.title': 'Autorização do WeCom',
-  'status.checking': 'Verificando a autorização',
-  'status.disconnected': 'Não autorizado',
-  'status.unavailable': 'Não é possível ler a autorização no momento',
-  'status.connected': 'Autorizado',
-  'step.downloading': 'Baixando as habilidades do WeCom',
-  'step.authorizing': 'Aguardando a leitura do código QR',
-  'step.connecting': 'Confirmando a autorização',
-  'detail.disconnected': 'Leia um código QR com o WeCom para vincular um bot inteligente. Depois disso, você poderá usar nas conversas, por meio desse bot, os documentos, a agenda, as reuniões, as tarefas, as mensagens e outros recursos do WeCom.',
-  'detail.unavailable': 'Não foi possível ler a autorização do wecom-cli. Tente novamente mais tarde.',
-  'detail.missing': 'Não foi possível baixar as habilidades do WeCom. Verifique se este computador consegue acessar o GitHub e tente novamente.',
-  'detail.connected': 'Peça ao agente que use o WeCom diretamente em uma conversa.',
-  'detail.authorizing': 'Leia o código QR com o WeCom na página que foi aberta e confirme; depois volte aqui para ver o resultado. Se a página não abriu, selecione “Abrir página do código QR”.',
-  hint: 'A autorização é compartilhada com o wecom-cli no terminal deste computador. Desativar o plugin não a revoga.',
-  failed: 'A ação não foi concluída. Tente novamente.',
-  'action.connect': 'Conectar WeCom',
-  'action.rebind': 'Trocar bot',
-  'rebind.title': 'Trocar o bot?',
-  'rebind.body': 'Você vai escanear um QR code para vincular outro bot inteligente. Ele substitui o bot ao qual o wecom-cli está vinculado neste computador, incluindo o wecom-cli do seu terminal.',
-  'bot.bound': 'Bot vinculado: {id}',
-  'action.open': 'Abrir página do código QR',
-  'action.cancel': 'Cancelar',
-  'action.retry': 'Tentar novamente',
-  'badge.connected': 'Autorizado',
-  'badge.disconnected': 'Não autorizado',
-  'badge.connecting': 'Autorizando',
-  'badge.unavailable': 'Não confirmado',
-  'activation.title': 'Conectar WeCom',
-  'activation.body': 'O plugin do WeCom está ativado. Leia um código QR para autorizá-lo e depois use-o nas conversas.',
-  'notice.connected': 'WeCom autorizado',
-}
-
 /** The dictionary of every shipped language. */
 export const dictionaries = { zh, en, ja, es, fr, de, ru, pt }

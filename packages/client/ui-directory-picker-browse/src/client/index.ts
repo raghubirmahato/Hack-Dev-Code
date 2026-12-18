@@ -1,14 +1,7 @@
 /**
- * Browser half of the browse directory-picker backend. Registers two Component
- * Factories backed by the package-local in-app directory dialog (figma
- * `Harness` 813-23126 family): `directory.browser.web` adapts it to the Host's
- * `directoryPicker/list`/`directoryPicker/createDirectory` primitives for
- * workspace directory flows, and `directory.browser.dialog` offers the same
- * dialog to an owner with its own listing source. This package occupies no
- * slot by itself: the definitions are registered unconditionally, and
- * `dsh-host-directory-picker-auto`'s browser half selects the browse provider
- * at boot. The dialog's copy is locale-registered here — the flow package
- * owns its own strings.
+ * Registers the directory browser factories for Host-backed and caller-supplied listings. The automatic
+ * picker selects the provider at boot.
+ * @see [Understand the implementation](../../README.md#understand-the-implementation)
  */
 import type { Context as ClientContext } from '@hackdevcode/cordis'
 // Type-only: pulls the SlotFactoryMap merge below and the hole owner's conversation contract.
@@ -20,7 +13,7 @@ import type {} from '@hackdevcode/dsh-client-locale/client'
 import type { TranslateNS } from '@hackdevcode/dsh-client-ui-slots/client'
 import type { BrowseFlowInjected, DirectoryBrowserDialogProps } from './flow.ts'
 import { BrowseDirectoryFlow, DirectoryBrowserDialog } from './flow.ts'
-import { de, en, es, fr, ja, NS, pt, ru } from './locales.ts'
+import { en, NS } from './locales.ts'
 
 export type { DirectoryBrowserDialogProps } from './flow.ts'
 export type { DirectoryBrowserListing } from './DirectoryBrowser.tsx'
@@ -63,7 +56,7 @@ export const inject = ['slots', 'uiWorkspace', 'locale']
  * @param ctx - client root context.
  */
 export function apply(ctx: ClientContext): void {
-  ctx.effect(() => ctx.locale.register(NS, { en, ja, es, fr, de, ru, pt }), 'directory-picker-browse: dialog dictionaries')
+  ctx.effect(() => ctx.locale.register(NS, { en }), 'directory-picker-browse: dialog dictionaries')
 
   const injected = (): BrowseFlowInjected => ({
     listDirectory: (path, signal) => ctx.uiWorkspace.listDirectory(path, signal),

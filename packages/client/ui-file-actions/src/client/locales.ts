@@ -33,23 +33,6 @@ export const ja = {
   'menu.downloaded': 'ダウンロードしました',
   'path.revealError': 'ファイルの場所を表示できませんでした。もう一度お試しください。',
 } satisfies Record<FileActionKey, string>
-
-/** es file-action labels. */
-export const es = {
-  'menu.finder': 'Mostrar en Finder',
-  'menu.reveal': 'Mostrar en la carpeta',
-  'menu.saveAs': 'Guardar como…',
-  'menu.copied': 'Copiado',
-  'menu.copyImage': 'Copiar imagen',
-  'menu.download': 'Descargar',
-  'menu.saveFailed': 'No se pudo guardar. Compruebe el origen y el destino e inténtelo de nuevo.',
-  'menu.copyFailed': 'No se pudo copiar. Compruebe que el contenido esté disponible e inténtelo de nuevo.',
-  'menu.saved': 'Guardado',
-  'menu.downloadStarted': 'Descarga iniciada',
-  'menu.downloaded': 'Descarga completada',
-  'path.revealError': 'No se pudo mostrar la ubicación del archivo. Intentar otra vez.',
-} satisfies Record<FileActionKey, string>
-
 /** fr file-action labels. */
 export const fr = {
   'menu.finder': 'Afficher dans le Finder',
@@ -65,23 +48,6 @@ export const fr = {
   'menu.downloaded': 'Téléchargement terminé',
   'path.revealError': "Impossible d'afficher l'emplacement du fichier. Essayer à nouveau.",
 } satisfies Record<FileActionKey, string>
-
-/** de file-action labels. */
-export const de = {
-  'menu.finder': 'Im Finder anzeigen',
-  'menu.reveal': 'Im Ordner anzeigen',
-  'menu.saveAs': 'Speichern unter…',
-  'menu.copied': 'Kopiert',
-  'menu.copyImage': 'Bild kopieren',
-  'menu.download': 'Herunterladen',
-  'menu.saveFailed': 'Speichern fehlgeschlagen. Prüfen Sie Quelle und Ziel und versuchen Sie es erneut.',
-  'menu.copyFailed': 'Kopieren fehlgeschlagen. Prüfen Sie, ob der Inhalt verfügbar ist, und versuchen Sie es erneut.',
-  'menu.saved': 'Gespeichert',
-  'menu.downloadStarted': 'Download gestartet',
-  'menu.downloaded': 'Download abgeschlossen',
-  'path.revealError': 'Der Dateispeicherort konnte nicht angezeigt werden. Versuchen Sie es erneut.',
-} satisfies Record<FileActionKey, string>
-
 /** ru file-action labels. */
 export const ru = {
   'menu.finder': 'Показать в Finder',
@@ -96,20 +62,4 @@ export const ru = {
   'menu.downloadStarted': 'Скачивание началось',
   'menu.downloaded': 'Скачивание завершено',
   'path.revealError': 'Не удалось показать местоположение файла. Попробуйте еще раз.',
-} satisfies Record<FileActionKey, string>
-
-/** pt file-action labels. */
-export const pt = {
-  'menu.finder': 'Mostrar no Finder',
-  'menu.reveal': 'Mostrar na pasta',
-  'menu.saveAs': 'Salvar como…',
-  'menu.copied': 'Copiado',
-  'menu.copyImage': 'Copiar imagem',
-  'menu.download': 'Baixar',
-  'menu.saveFailed': 'Não foi possível salvar. Verifique a origem e o destino e tente novamente.',
-  'menu.copyFailed': 'Não foi possível copiar. Verifique se o conteúdo está disponível e tente novamente.',
-  'menu.saved': 'Salvo',
-  'menu.downloadStarted': 'Download iniciado',
-  'menu.downloaded': 'Download concluído',
-  'path.revealError': 'Não foi possível mostrar o local do arquivo. Tente novamente.',
 } satisfies Record<FileActionKey, string>

@@ -7,7 +7,7 @@ export interface ProfileTemplate {
 }
 
 /** The shipped profile templates auto-initialized on first use, by name. */
-export const PROFILE_TEMPLATES: Record<string, ProfileTemplate> = {
+export const PROFILE_TEMPLATES = {
   acp: {
     bundles: ['@hackdevcode/dsh-base', '@hackdevcode/dsh-acp-app'],
   },
@@ -29,7 +29,7 @@ export const PROFILE_TEMPLATES: Record<string, ProfileTemplate> = {
   'cua-mcp': {
     bundles: ['@hackdevcode/dsh-cua-mcp'],
   },
-}
+} as const satisfies Record<string, ProfileTemplate>
 
 /**
  * Installation-owned bundle tuples that an earlier release wrote into a shipped profile; app-boot replaces an exact
@@ -45,6 +45,7 @@ export const RETIRED_BUNDLES: ReadonlySet<string> = new Set([
   // ([upgrade guide](../../../../docs/upgrade-guide/v0.2.0-rc.2/schedule-bundle-retired/guide.md)).
   '@hackdevcode/dsh-experimental-schedule-bundle',
   '@hackdevcode/dsh-experimental-agent-team-profile',
+  '@hackdevcode/dsh-experimental-ralph-bundle',
   // The Web composition mounts personalized recommendations itself
   // ([upgrade guide](../../../../docs/upgrade-guide/v0.2.2-rc.5/personalized-recommendations-bundle-retired/guide.md)).
   '@hackdevcode/dsh-personalized-recommendations',
@@ -64,11 +65,10 @@ export const DEFAULT_PROFILE_BUNDLES: readonly string[] = ['@hackdevcode/dsh-bas
  * ([rationale](../../../../.agents/notes/archived/process/2026-09-15-shipped-optional-bundles.md),
  * [admission](../../../../.agents/notes/implemented/architecture/2026-09-21-experimental-capabilities-as-optional-bundles.md)).
  */
-export const OPTIONAL_BUNDLES: readonly string[] = [
+export const OPTIONAL_BUNDLES = [
   '@hackdevcode/dsh-timeline',
   '@hackdevcode/dsh-office-frame-forwarding-bundle',
   '@hackdevcode/dsh-experimental-session-search',
-  '@hackdevcode/dsh-experimental-ralph-bundle',
   '@hackdevcode/dsh-experimental-terminal-bundle',
   '@hackdevcode/dsh-experimental-badge-skill-bundle',
   '@hackdevcode/dsh-experimental-session-titles-bundle',
@@ -84,20 +84,20 @@ export const OPTIONAL_BUNDLES: readonly string[] = [
   '@hackdevcode/dsh-session-auto-resume',
   '@hackdevcode/dsh-client-ui-connectors',
   '@hackdevcode/dsh-client-ui-exec-host',
-]
+] as const satisfies readonly string[]
 
 /** Public DSH release members available through the ordinary on-demand bundle installer. */
-export const ON_DEMAND_BUNDLES: readonly string[] = [
+export const ON_DEMAND_BUNDLES = [
   '@hackdevcode/dsh-subagent-claude-code',
   '@hackdevcode/dsh-subagent-codex',
-]
+] as const satisfies readonly string[]
 
 /**
  * The official connector bundles: public DSH release members published at the DSH version and installed separately.
  * The installation does not ship them, and the plugin manager does not list one until a profile installs it.
  * `OFFICIAL_CONNECTOR_CATALOG` embeds their metadata in this order.
  */
-export const CONNECTOR_BUNDLES: readonly string[] = [
+export const CONNECTOR_BUNDLES = [
   '@hackdevcode/dsh-feishu',
   '@hackdevcode/dsh-wecom',
   '@hackdevcode/dsh-dingtalk',
@@ -105,4 +105,4 @@ export const CONNECTOR_BUNDLES: readonly string[] = [
   '@hackdevcode/dsh-notion',
   '@hackdevcode/dsh-tencent-docs',
   '@hackdevcode/dsh-linear',
-]
+] as const satisfies readonly string[]

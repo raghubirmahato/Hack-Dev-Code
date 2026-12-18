@@ -1,7 +1,7 @@
 {
   "name": "@hackdevcode/dsh-im",
   "description": "Platform-neutral IM host: intake, message store, im/message waterfall, hosted sessions, send funnel and output renderers",
-  "version": "0.3.0-rc.2",
+  "version": "0.3.0-rc.4",
   "publishConfig": {
     "access": "public"
   },
@@ -84,6 +84,7 @@
     "@hackdevcode/dsh-agent-loop-testkit": "workspace:*"
   },
   "dependencies": {
+    "@hackdevcode/cordis-plugin-im-markdown": "workspace:~",
     "@hackdevcode/dsh-brand": "workspace:*",
     "@hackdevcode/schemastery": "workspace:~",
     "zod": "4.6.6"

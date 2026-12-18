@@ -76,39 +76,6 @@ export const ja = {
   'sample.unavailable': '試聴できませんでした。音声合成サービスは現在利用できません',
   'sample.credential': '試聴できませんでした。DeepSeek のサインイン、API Key、残高を確認してください',
 } satisfies Record<keyof typeof en, string>
-
-/** Spanish copy, checked against the English keys. */
-export const es = {
-  'read': 'Leer en voz alta',
-  'stop': 'Detener la lectura',
-  'notice.no-text': 'Esta respuesta no tiene texto para leer en voz alta',
-  'notice.failed': 'La lectura se interrumpió. Vuelve a pulsar Leer en voz alta para continuar',
-  'notice.rate-limited': 'Demasiadas solicitudes de síntesis de voz. Vuelve a pulsar Leer en voz alta en un momento para continuar',
-  'notice.service-unavailable': 'La síntesis de voz no está disponible ahora. Vuelve a pulsar Leer en voz alta en un momento para continuar',
-  'notice.timeout': 'La síntesis de voz agotó el tiempo de espera. Vuelve a pulsar Leer en voz alta para continuar',
-  'notice.service-error': 'La síntesis de voz falló. Vuelve a pulsar Leer en voz alta para continuar',
-  'notice.sign-in-required': 'La lectura en voz alta requiere iniciar sesión en DeepSeek o una API Key',
-  'notice.api-key-invalid': 'La DeepSeek API Key no es válida. Cámbiala en la configuración de modelos',
-  'notice.quota-exceeded': 'El saldo de DeepSeek es insuficiente para continuar la lectura',
-  'notice.text-rejected': 'Este contenido no se puede leer en voz alta',
-  'settings.signInRequired': 'Inicia sesión en DeepSeek o configura una API Key para mostrar el botón Leer en voz alta debajo de las respuestas',
-  'settings.signIn': 'Iniciar sesión en DeepSeek',
-  'settings.unavailable': 'La síntesis de voz no está lista, así que las respuestas aún no se pueden leer en voz alta',
-  'settings.billing': 'La lectura en voz alta usa la síntesis de voz en la nube de DeepSeek y se factura por carácter enviado a tu cuenta de DeepSeek o API Key. La respuesta se envía por segmentos, y al detener la lectura no se envían más segmentos.',
-  'settings.languages': 'La lectura admite mandarín, cantonés, inglés, japonés, coreano, malayo, árabe, indonesio, tailandés y vietnamita. El idioma se detecta a partir del texto de la respuesta.',
-  'settings.guide': 'Guía de síntesis de voz',
-  'settings.guideUrl': 'https://api-docs.deepseek.com/guides/tts',
-  'settings.voice': 'Voz',
-  'settings.sample': 'Escuchar',
-  'settings.sampleStop': 'Detener',
-  'settings.sampleLanguage': 'en',
-  'settings.voiceFailed': 'No se guardó la voz. Inténtalo de nuevo en un momento',
-  'voice.stella': 'Stella (femenina)',
-  'voice.tide': 'Tide (masculina)',
-  'sample.unavailable': 'No se pudo reproducir la muestra. La síntesis de voz no está disponible en este momento',
-  'sample.credential': 'No se pudo reproducir la muestra. Comprueba tu inicio de sesión en DeepSeek, la API Key o el saldo',
-} satisfies Record<keyof typeof en, string>
-
 /** French copy, checked against the English keys. */
 export const fr = {
   'read': 'Lire à voix haute',
@@ -140,39 +107,6 @@ export const fr = {
   'sample.unavailable': 'Impossible de lire l’extrait. La synthèse vocale est indisponible pour le moment',
   'sample.credential': 'Impossible de lire l’extrait. Vérifiez votre connexion à DeepSeek, votre API Key ou votre solde',
 } satisfies Record<keyof typeof en, string>
-
-/** German copy, checked against the English keys. */
-export const de = {
-  'read': 'Vorlesen',
-  'stop': 'Vorlesen beenden',
-  'notice.no-text': 'Diese Antwort enthält keinen Text zum Vorlesen',
-  'notice.failed': 'Das Vorlesen wurde unterbrochen. Wähle erneut Vorlesen, um fortzufahren',
-  'notice.rate-limited': 'Zu viele Anfragen an die Sprachsynthese. Wähle gleich erneut Vorlesen, um fortzufahren',
-  'notice.service-unavailable': 'Die Sprachsynthese ist derzeit nicht verfügbar. Wähle gleich erneut Vorlesen, um fortzufahren',
-  'notice.timeout': 'Zeitüberschreitung bei der Sprachsynthese. Wähle erneut Vorlesen, um fortzufahren',
-  'notice.service-error': 'Die Sprachsynthese ist fehlgeschlagen. Wähle erneut Vorlesen, um fortzufahren',
-  'notice.sign-in-required': 'Zum Vorlesen ist eine Anmeldung bei DeepSeek oder ein API Key erforderlich',
-  'notice.api-key-invalid': 'Der DeepSeek API Key ist ungültig. Ersetze ihn in den Modelleinstellungen',
-  'notice.quota-exceeded': 'Das DeepSeek-Guthaben reicht nicht aus, um weiter vorzulesen',
-  'notice.text-rejected': 'Dieser Inhalt kann nicht vorgelesen werden',
-  'settings.signInRequired': 'Melde dich bei DeepSeek an oder richte einen API Key ein, damit die Schaltfläche Vorlesen unter Antworten erscheint',
-  'settings.signIn': 'Bei DeepSeek anmelden',
-  'settings.unavailable': 'Die Sprachsynthese ist nicht bereit, daher können Antworten noch nicht vorgelesen werden',
-  'settings.billing': 'Vorlesen nutzt die Cloud-Sprachsynthese von DeepSeek und wird pro übermitteltem Zeichen über dein DeepSeek-Konto oder deinen API Key abgerechnet. Eine Antwort wird abschnittsweise übermittelt, und nach dem Beenden werden keine weiteren Abschnitte übermittelt.',
-  'settings.languages': 'Vorlesen unterstützt Mandarin, Kantonesisch, Englisch, Japanisch, Koreanisch, Malaiisch, Arabisch, Indonesisch, Thai und Vietnamesisch. Die Sprache wird aus dem Text der Antwort erkannt.',
-  'settings.guide': 'Leitfaden zur Sprachsynthese',
-  'settings.guideUrl': 'https://api-docs.deepseek.com/guides/tts',
-  'settings.voice': 'Stimme',
-  'settings.sample': 'Anhören',
-  'settings.sampleStop': 'Stoppen',
-  'settings.sampleLanguage': 'en',
-  'settings.voiceFailed': 'Die Stimme wurde nicht gespeichert. Versuche es gleich noch einmal',
-  'voice.stella': 'Stella (weiblich)',
-  'voice.tide': 'Tide (männlich)',
-  'sample.unavailable': 'Die Hörprobe konnte nicht abgespielt werden. Die Sprachsynthese ist gerade nicht verfügbar',
-  'sample.credential': 'Die Hörprobe konnte nicht abgespielt werden. Prüfe deine DeepSeek-Anmeldung, den API Key oder dein Guthaben',
-} satisfies Record<keyof typeof en, string>
-
 /** Russian copy, checked against the English keys. */
 export const ru = {
   'read': 'Прочитать вслух',
@@ -203,36 +137,4 @@ export const ru = {
   'voice.tide': 'Tide (мужской)',
   'sample.unavailable': 'Не удалось воспроизвести образец. Синтез речи сейчас недоступен',
   'sample.credential': 'Не удалось воспроизвести образец. Проверьте вход в DeepSeek, API Key или баланс',
-} satisfies Record<keyof typeof en, string>
-
-/** Portuguese copy, checked against the English keys. */
-export const pt = {
-  'read': 'Ler em voz alta',
-  'stop': 'Parar a leitura',
-  'notice.no-text': 'Esta resposta não tem texto para ler em voz alta',
-  'notice.failed': 'A leitura foi interrompida. Selecione Ler em voz alta novamente para continuar',
-  'notice.rate-limited': 'Demasiados pedidos de síntese de voz. Selecione Ler em voz alta novamente daqui a pouco para continuar',
-  'notice.service-unavailable': 'A síntese de voz está indisponível neste momento. Selecione Ler em voz alta novamente daqui a pouco para continuar',
-  'notice.timeout': 'A síntese de voz excedeu o tempo limite. Selecione Ler em voz alta novamente para continuar',
-  'notice.service-error': 'A síntese de voz falhou. Selecione Ler em voz alta novamente para continuar',
-  'notice.sign-in-required': 'A leitura em voz alta requer o início de sessão numa conta DeepSeek ou uma API Key',
-  'notice.api-key-invalid': 'A DeepSeek API Key é inválida. Substitua-a nas definições de modelos',
-  'notice.quota-exceeded': 'O saldo da DeepSeek é insuficiente para continuar a leitura',
-  'notice.text-rejected': 'Este conteúdo não pode ser lido em voz alta',
-  'settings.signInRequired': 'Inicie sessão na DeepSeek ou configure uma API Key para mostrar o botão Ler em voz alta por baixo das respostas',
-  'settings.signIn': 'Iniciar sessão na DeepSeek',
-  'settings.unavailable': 'A síntese de voz não está pronta, por isso as respostas ainda não podem ser lidas em voz alta',
-  'settings.billing': 'A leitura em voz alta usa a síntese de voz na nuvem da DeepSeek e é faturada por carácter enviado à sua conta DeepSeek ou API Key. A resposta é enviada segmento a segmento, e parar a leitura não envia mais segmentos.',
-  'settings.languages': 'A leitura suporta mandarim, cantonês, inglês, japonês, coreano, malaio, árabe, indonésio, tailandês e vietnamita. O idioma é detetado a partir do texto da resposta.',
-  'settings.guide': 'Guia de síntese de voz',
-  'settings.guideUrl': 'https://api-docs.deepseek.com/guides/tts',
-  'settings.voice': 'Voz',
-  'settings.sample': 'Ouvir',
-  'settings.sampleStop': 'Parar',
-  'settings.sampleLanguage': 'en',
-  'settings.voiceFailed': 'A voz não foi guardada. Tente novamente dentro de momentos',
-  'voice.stella': 'Stella (feminina)',
-  'voice.tide': 'Tide (masculina)',
-  'sample.unavailable': 'Não foi possível reproduzir a amostra. A síntese de voz está indisponível neste momento',
-  'sample.credential': 'Não foi possível reproduzir a amostra. Verifique o início de sessão na DeepSeek, a API Key ou o saldo',
 } satisfies Record<keyof typeof en, string>

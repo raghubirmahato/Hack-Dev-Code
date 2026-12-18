@@ -1,7 +1,7 @@
 {
   "name": "@hackdevcode/dsh",
   "description": "dsh CLI: profile launch, plugin management, and configuration inspection",
-  "version": "0.3.0-rc.2",
+  "version": "0.3.0-rc.4",
   "publishConfig": {
     "access": "public"
   },
@@ -55,6 +55,7 @@
     "@hackdevcode/dsh-official-bundles": "workspace:*",
     "@hackdevcode/dsh-persona": "workspace:*",
     "@hackdevcode/dsh-plan-mode": "workspace:*",
+    "@hackdevcode/dsh-progress-updates": "workspace:*",
     "@hackdevcode/dsh-pwsh-local": "workspace:*",
     "@hackdevcode/dsh-pwsh-sandbox": "workspace:*",
     "@hackdevcode/dsh-schedule": "workspace:*",
@@ -91,9 +92,7 @@
     "@hackdevcode/dsh-tool-subagent-control": "workspace:*",
     "@hackdevcode/dsh-tool-todo": "workspace:*",
     "@hackdevcode/dsh-tool-web": "workspace:*",
-    "@hackdevcode/dsh-tool-workflow": "workspace:*",
     "@hackdevcode/dsh-web-app": "workspace:*",
-    "@hackdevcode/dsh-workflow-ptc": "workspace:*",
     "@hackdevcode/schemastery": "workspace:~",
     "commander": "^15.0.0",
     "js-yaml": "^4.3.2",
@@ -108,7 +107,6 @@
     "@hackdevcode/dsh-experimental-auto-review": "workspace:*",
     "@hackdevcode/dsh-experimental-cot-translation-bundle": "workspace:*",
     "@hackdevcode/dsh-experimental-badge-skill-bundle": "workspace:*",
-    "@hackdevcode/dsh-experimental-ralph-bundle": "workspace:*",
     "@hackdevcode/dsh-experimental-session-titles-bundle": "workspace:*",
     "@hackdevcode/dsh-experimental-terminal-bundle": "workspace:*",
     "@hackdevcode/dsh-experimental-liveshare": "workspace:*",
@@ -128,7 +126,6 @@
     "@hackdevcode/dsh-skill-badge": "workspace:*",
     "@hackdevcode/dsh-webhook-github": "workspace:*",
     "@hackdevcode/dsh-webhook": "workspace:*",
-    "@hackdevcode/dsh-tool-ralph": "workspace:*",
     "@hackdevcode/dsh-hooks-codex": "workspace:*",
     "@hackdevcode/dsh-hooks-claude-code": "workspace:*",
     "@agentclientprotocol/sdk": "1.4.0",

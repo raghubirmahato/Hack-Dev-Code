@@ -56,32 +56,6 @@ export const ja = {
   'settings.title': 'ファイルプレビューの新バージョンを有効にする',
   'settings.error': 'この設定を保存できませんでした。もう一度お試しください。',
 } satisfies Record<keyof typeof en, string>
-
-/** Spanish dictionary, checked against the English keys. */
-export const es = {
-  editor: 'Código',
-  loading: 'Representando el documento...',
-  copy: 'Copiar',
-  copied: 'Copiado',
-  copyFailed: 'Error al copiar. Inténtelo de nuevo.',
-  search: 'Buscar en el archivo',
-  find: 'Buscar',
-  next: 'Siguiente',
-  previous: 'Anterior',
-  all: 'Seleccionar todas las coincidencias',
-  matchCase: 'Coincidir mayúsculas y minúsculas',
-  regexp: 'Expresión regular',
-  wholeWord: 'Solo palabras completas',
-  close: 'Cerrar búsqueda',
-  currentMatch: 'Coincidencia actual',
-  onLine: 'En la línea',
-  partial: 'La búsqueda solo incluye el contenido cargado',
-  highlightFailed: 'No se pudo cargar el resaltado de sintaxis.',
-  selectionLimited: 'Solo se seleccionaron las primeras {count} coincidencias.',
-  'settings.title': 'Habilitar la nueva vista previa de archivos',
-  'settings.error': 'No se pudo guardar esta configuración. Inténtelo de nuevo.',
-} satisfies Record<keyof typeof en, string>
-
 /** French dictionary, checked against the English keys. */
 export const fr = {
   editor: 'Code',
@@ -106,32 +80,6 @@ export const fr = {
   'settings.title': 'Activer le nouvel aperçu des fichiers',
   'settings.error': "Impossible d'enregistrer ce paramètre. Réessayez.",
 } satisfies Record<keyof typeof en, string>
-
-/** German dictionary, checked against the English keys. */
-export const de = {
-  editor: 'Code',
-  loading: 'Dokument wird gerendert...',
-  copy: 'Kopieren',
-  copied: 'Kopiert',
-  copyFailed: 'Kopieren fehlgeschlagen. Versuchen Sie es erneut.',
-  search: 'In Datei suchen',
-  find: 'Suchen',
-  next: 'Nächste',
-  previous: 'Vorherige',
-  all: 'Alle Übereinstimmungen auswählen',
-  matchCase: 'Groß- und Kleinschreibung beachten',
-  regexp: 'Regulärer Ausdruck',
-  wholeWord: 'Nur ganzes Wort suchen',
-  close: 'Suche schließen',
-  currentMatch: 'Aktuelle Übereinstimmung',
-  onLine: 'In Zeile',
-  partial: 'Die Suche umfasst nur geladene Inhalte',
-  highlightFailed: 'Syntaxhervorhebung konnte nicht geladen werden.',
-  selectionLimited: 'Nur die ersten {count} Treffer wurden ausgewählt.',
-  'settings.title': 'Neue Dateivorschau aktivieren',
-  'settings.error': 'Diese Einstellung konnte nicht gespeichert werden. Versuchen Sie es erneut.',
-} satisfies Record<keyof typeof en, string>
-
 /** Russian dictionary, checked against the English keys. */
 export const ru = {
   editor: 'Код',
@@ -155,29 +103,4 @@ export const ru = {
   selectionLimited: 'Выбраны только первые {count} совпадений.',
   'settings.title': 'Включить новый предпросмотр файлов',
   'settings.error': 'Не удалось сохранить этот параметр. Повторите попытку.',
-} satisfies Record<keyof typeof en, string>
-
-/** Portuguese dictionary, checked against the English keys. */
-export const pt = {
-  editor: 'Código',
-  loading: 'Renderizando documento...',
-  copy: 'Copiar',
-  copied: 'Copiado',
-  copyFailed: 'Falha ao copiar. Tente novamente.',
-  search: 'Localizar no arquivo',
-  find: 'Localizar',
-  next: 'Próximo',
-  previous: 'Anterior',
-  all: 'Selecionar todas as correspondências',
-  matchCase: 'Diferenciar maiúsculas de minúsculas',
-  regexp: 'Expressão regular',
-  wholeWord: 'Palavra inteira',
-  close: 'Fechar pesquisa',
-  currentMatch: 'Correspondência atual',
-  onLine: 'Na linha',
-  partial: 'A pesquisa inclui apenas o conteúdo carregado',
-  highlightFailed: 'Falha ao carregar o realce de sintaxe.',
-  selectionLimited: 'Apenas as primeiras {count} correspondências foram selecionadas.',
-  'settings.title': 'Ativar a nova visualização de arquivos',
-  'settings.error': 'Não foi possível salvar esta configuração. Tente novamente.',
 } satisfies Record<keyof typeof en, string>

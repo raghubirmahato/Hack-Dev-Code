@@ -58,35 +58,6 @@ const ja: Record<McpAccountKey, string> = {
   'badge.unavailable': '利用不可',
   'badge.connecting': '接続中',
 }
-
-/** Spanish dictionary. */
-const es: Record<McpAccountKey, string> = {
-  'status.checking': 'Comprobando la conexión',
-  'status.disconnected': 'No conectado',
-  'status.waiting-browser': 'Esperando su confirmación en el navegador',
-  'status.authorizing': 'Conectando',
-  'status.connecting': 'Conectando',
-  'status.connected': 'Conectado',
-  'status.reconnect': 'Se necesita volver a conectar',
-  'status.unavailable': 'No se puede conectar en este momento',
-  'detail.reconnect.expired': 'La autorización ha caducado. Vuelva a conectar.',
-  'detail.reconnect.binding': 'La autorización ya no coincide con la configuración actual. Vuelva a conectar.',
-  'detail.unavailable': 'Se conserva la autorización actual. Inténtelo de nuevo más tarde.',
-  hostBrowser: 'La autorización debe completarse en un navegador de la computadora donde se ejecuta DSH.',
-  failed: 'La autorización no se completó. Inténtelo de nuevo.',
-  'action.reconnect': 'Volver a conectar',
-  'action.open': 'Abrir página de autorización',
-  'action.cancel': 'Cancelar',
-  'action.signOut': 'Cerrar sesión',
-  'action.reauthorize': 'Volver a autorizar',
-  'action.retry': 'Reintentar',
-  'badge.connected': 'Conectado',
-  'badge.disconnected': 'No conectado',
-  'badge.reconnect': 'Reconectar',
-  'badge.unavailable': 'No disponible',
-  'badge.connecting': 'Conectando',
-}
-
 /** French dictionary. */
 const fr: Record<McpAccountKey, string> = {
   'status.checking': 'Vérification de la connexion',
@@ -114,35 +85,6 @@ const fr: Record<McpAccountKey, string> = {
   'badge.unavailable': 'Indisponible',
   'badge.connecting': 'Connexion en cours',
 }
-
-/** German dictionary. */
-const de: Record<McpAccountKey, string> = {
-  'status.checking': 'Verbindung wird geprüft',
-  'status.disconnected': 'Nicht verbunden',
-  'status.waiting-browser': 'Warten auf Ihre Bestätigung im Browser',
-  'status.authorizing': 'Wird verbunden',
-  'status.connecting': 'Wird verbunden',
-  'status.connected': 'Verbunden',
-  'status.reconnect': 'Erneute Verbindung erforderlich',
-  'status.unavailable': 'Verbindung gerade nicht möglich',
-  'detail.reconnect.expired': 'Die Autorisierung ist abgelaufen. Verbinden Sie erneut.',
-  'detail.reconnect.binding': 'Die Autorisierung passt nicht mehr zu den aktuellen Einstellungen. Verbinden Sie erneut.',
-  'detail.unavailable': 'Die bestehende Autorisierung bleibt erhalten. Versuchen Sie es später erneut.',
-  hostBrowser: 'Die Autorisierung muss in einem Browser auf dem Computer abgeschlossen werden, auf dem DSH läuft.',
-  failed: 'Die Autorisierung wurde nicht abgeschlossen. Versuchen Sie es erneut.',
-  'action.reconnect': 'Erneut verbinden',
-  'action.open': 'Autorisierungsseite öffnen',
-  'action.cancel': 'Abbrechen',
-  'action.signOut': 'Abmelden',
-  'action.reauthorize': 'Erneut autorisieren',
-  'action.retry': 'Erneut versuchen',
-  'badge.connected': 'Verbunden',
-  'badge.disconnected': 'Nicht verbunden',
-  'badge.reconnect': 'Neu verbinden',
-  'badge.unavailable': 'Nicht verfügbar',
-  'badge.connecting': 'Wird verbunden',
-}
-
 /** Russian dictionary. */
 const ru: Record<McpAccountKey, string> = {
   'status.checking': 'Проверка подключения',
@@ -170,35 +112,6 @@ const ru: Record<McpAccountKey, string> = {
   'badge.unavailable': 'Недоступно',
   'badge.connecting': 'Подключение',
 }
-
-/** Portuguese dictionary. */
-const pt: Record<McpAccountKey, string> = {
-  'status.checking': 'Verificando a conexão',
-  'status.disconnected': 'Não conectado',
-  'status.waiting-browser': 'Aguardando sua confirmação no navegador',
-  'status.authorizing': 'Conectando',
-  'status.connecting': 'Conectando',
-  'status.connected': 'Conectado',
-  'status.reconnect': 'É necessário reconectar',
-  'status.unavailable': 'Não é possível conectar no momento',
-  'detail.reconnect.expired': 'A autorização expirou. Conecte novamente.',
-  'detail.reconnect.binding': 'A autorização não corresponde mais às configurações atuais. Conecte novamente.',
-  'detail.unavailable': 'A autorização atual foi mantida. Tente novamente mais tarde.',
-  hostBrowser: 'A autorização deve ser concluída em um navegador no computador que executa o DSH.',
-  failed: 'A autorização não foi concluída. Tente novamente.',
-  'action.reconnect': 'Conectar novamente',
-  'action.open': 'Abrir página de autorização',
-  'action.cancel': 'Cancelar',
-  'action.signOut': 'Sair',
-  'action.reauthorize': 'Autorizar novamente',
-  'action.retry': 'Tentar novamente',
-  'badge.connected': 'Conectado',
-  'badge.disconnected': 'Não conectado',
-  'badge.reconnect': 'Reconectar',
-  'badge.unavailable': 'Indisponível',
-  'badge.connecting': 'Conectando',
-}
-
 /**
  * The shared copy of one key in every shipped language.
  * @param key - the dictionary key.
