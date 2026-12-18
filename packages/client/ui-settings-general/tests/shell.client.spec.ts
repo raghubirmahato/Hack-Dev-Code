@@ -7,6 +7,7 @@
  */
 import { describe, expect, onTestFinished, vi } from 'vitest'
 import type {} from '@hackdevcode/dsh-client-ui-renderer/client'
+import { ok } from '@hackdevcode/dsh-remote-mock'
 import { createClientTest, type TestClient, webApp } from '@hackdevcode/dsh-client-test-runtime/src/assembly/index.ts'
 import { inject } from '../src/client/index.ts'
 import type { SettingsRootInjected } from '../src/client/shell-contract.ts'
@@ -40,10 +41,11 @@ const CHILD_NAMES = Object.keys(CHILD_SPECS) as Array<keyof typeof CHILD_SPECS>
 
 /**
  * Section ids the web-app roster registers, in nav order: this package, then
- * ui-settings-models, ui-plugin-manager, and ui-agent-preset. A plugin
- * adding a section changes this list.
+ * ui-settings-models, ui-customize, ui-plugin-manager, ui-agent-preset,
+ * remote-connection, and ui-settings-learning. A plugin adding a section
+ * changes this list.
  */
-const PRODUCT_SECTIONS: readonly string[] = ['general', 'tools', 'models', 'customize', 'plugins', 'agent-presets', 'remote-connection']
+const PRODUCT_SECTIONS: readonly string[] = ['general', 'tools', 'models', 'customize', 'agent-presets', 'remote-connection', 'learning']
 /** Onboarding steps the web-app roster registers, in coordinator order; both come from ui-settings-models. */
 const PRODUCT_ONBOARDING: readonly { id: string; order: number }[] = [
   { id: 'welcome-notice', order: -100 },
@@ -114,6 +116,29 @@ describe('ui-settings-general shell', () => {
     expect(listener).toHaveBeenCalled()
     expect(sections.getSnapshot()).not.toBe(rows)
     off()
+  })
+
+  it('reads learning records only when the Learning section opens, never on roster boot', async ({ mock, start }) => {
+    const c = await start()
+    expect(c.ctx.slots.entries('settings.section').some(entry => entry.options.id === 'learning')).toBe(true)
+    expect(c.mock.log.calls('learning/list')).toHaveLength(0)
+
+    mock.unary('learning/list', ok({
+      proposals: [],
+      playbooks: [],
+      feedbackAvailable: true,
+      memoryAvailable: true,
+      metrics: [],
+      websiteProposals: [],
+      websitePlaybooksAvailable: false,
+      voicePreferences: [],
+      errors: [],
+    }))
+
+    const entry = c.ctx.slots.entries('settings.section').find(row => row.options.id === 'learning')!
+    const face = (entry.inject as () => { ensure: () => void })()
+    face.ensure()
+    await vi.waitFor(() => { expect(c.mock.log.calls('learning/list')).toHaveLength(1) })
   })
 
   it('projects the roster Connection control without copying its state; reconnect opens a new $events generation', async ({ start }) => {

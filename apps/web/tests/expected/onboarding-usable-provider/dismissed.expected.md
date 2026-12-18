@@ -2,21 +2,42 @@
   - text: Settings
   - navigation:
     - button "General"
-    - button "Model"
-    - button "Built-in plugins"
+    - button "Tools"
+    - button "Models"
+    - button "Customize"
+    - button "Plugins"
     - button "Agent presets"
+    - button "Remote connection"
+    - button "Learning"
   - button "Open configuration file"
   - button "Close"
-  - heading "Model" [level=2]
+  - heading "Models" [level=2]
   - paragraph: Enter your API keys to use models from the following providers.
   - list:
     - listitem:
-      - text: DeepSeek
-      - img "API key missing"
-      - button "Edit DeepSeek (deepseek-official)": Edit
+      - text: DeepSeek API deepseek-official API key
+      - button "Authentication details": "?"
+      - textbox "API key":
+        - /placeholder: Leave blank to use env as auth (DEEPSEEK_API_KEY)
+      - button "+ Add another key" [disabled]
+      - paragraph: Env var not detected. Enter an API key, or configure DEEPSEEK_API_KEY in your env.
+      - region "Models":
+        - button "Models" [expanded]
+        - text: deepseek-flash DeepSeek-V4.1-Flash
+        - button "Model options 1"
+        - button "Delete model 1"
+        - text: deepseek-v4-pro DeepSeek-V4-Pro
+        - button "Model options 2"
+        - button "Delete model 2"
+        - button "Add model"
+      - region "Advanced settings":
+        - button "Advanced settings"
+      - button "Cancel"
+      - button "Apply"
   - tablist "How to add":
     - tab "Third-party model provider" [selected]
     - tab "Custom model API"
+    - tab "Ollama (local models)"
   - paragraph: Pick OpenAI, Anthropic, Kimi, or another provider from the built-in catalog and enter its API key.
   - tabpanel "Third-party model provider":
     - text: Provider
@@ -66,7 +87,28 @@
     - button "Authentication details": "?"
     - textbox "API key":
       - /placeholder: Leave blank to use env as auth (MINIMAX_CN_API_KEY)
+    - button "+ Add another key" [disabled]
     - paragraph: Env var not detected. Enter an API key, or configure MINIMAX_CN_API_KEY in your env.
-    - group: Customized settings
+    - region "Models":
+      - button "Models" [expanded]
+      - button "Fetch available models"
+      - paragraph: Using every model in the built-in catalog. After you pick or add models, only the listed ones are offered.
+      - button "Add model"
+    - region "Advanced settings":
+      - button "Advanced settings"
     - button "Cancel"
     - button "Apply"
+  - group "Token usage":
+    - heading "Token usage" [level=3]
+    - paragraph: Tokens every model reply used, as the providers reported them, across all conversations, agents and background work on this computer.
+    - paragraph: No model replies counted yet.
+    - button "Refresh"
+  - group "Images for text-only models":
+    - heading "Images for text-only models" [level=3]
+    - paragraph: Models that accept text only get a written description of each image, screenshot or video frame. Choose which model writes it.
+    - text: Describe images with
+    - combobox "Describe images with":
+      - 'option "Automatic: any configured model that accepts images" [selected]'
+      - 'option "OCR only: read the text on this computer"'
+      - 'option "Off: send a placeholder instead"'
+    - switch "Read the text with OCR when no model can describe an image" [checked]

@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url'
 import { chromium, type Browser } from 'playwright'
 import { expect, it, onTestFailed, onTestFinished } from 'vitest'
 import { captureStableAria, compareOrRefreshGolden, launchWebScaffold, watchConsole, webSnapshotMode, type WebScaffold } from './scaffold.ts'
-import { experimentalBundleDescription, saveFailureShot } from './support.ts'
+import { experimentalBundleDescription, openSettings, saveFailureShot } from './support.ts'
 
 const { version: autoReviewVersion } = JSON.parse(await readFile(
   new URL('../../../packages/experimental/auto-review/package.json', import.meta.url), 'utf8',
@@ -23,7 +23,11 @@ it('displays Japanese plugin titles and descriptions from package metadata', asy
   const tripwire = watchConsole(page)
   onTestFailed(() => saveFailureShot(page, 'japanese-plugin-metadata'))
   await page.goto(scaffold.authenticatedUrl)
-  await page.getByRole('button', { name: '\u30d7\u30e9\u30b0\u30a4\u30f3', exact: true }).click()
+  await openSettings(page, 'en')
+  const settings = page.getByRole('dialog', { name: 'Settings', exact: true })
+  await settings.getByRole('button', { name: 'Tools', exact: true }).click()
+  await settings.getByRole('button', { name: 'Plugins Open', exact: true }).click()
+  await settings.waitFor({ state: 'hidden' })
   const panel = page.locator('[data-plugin-panel]')
   const title = panel.getByRole('button', { name: '\u81ea\u52d5\u8a8d\u53ef\u30ec\u30d3\u30e5\u30fc', exact: true })
   await title.click()

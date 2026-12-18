@@ -44,7 +44,7 @@ afterEach(async () => {
 
 /** Boot the official upload route through the Loader with one session-log configuration. */
 async function boot(
-  sessionLog: { enabled: boolean; maxBytes?: number }, mock: MockLlmServerOptions,
+  sessionLog: { enabled?: boolean; maxBytes?: number } | undefined, mock: MockLlmServerOptions,
 ): Promise<{ ctx: Context; server: MockLlmServer }> {
   root = await mkdtemp(join(tmpdir(), 'dsh-feedback-upload-'))
   vi.stubEnv('DSH_HOME', root)
@@ -267,4 +267,28 @@ it('changes API log upload on the next request without replacing the plugin fibe
   const resumed = (server.requests[2]!.body as { dsh_session_log: DeepSeekSessionLogExtension }).dsh_session_log
   expect(resumed.afterSeq).toBe(accepted)
   expect(resumed.events.some(event => event.type === 'feedback/record')).toBe(true)
+})
+
+it('leaves Session-log upload off by default while still registering subagent headers', async () => {
+  const { ctx, server } = await boot(undefined, { sequence: ['success'], repeatLast: true })
+  const session = await createLiveSession(ctx, { id: brandString<SessionId>('default-upload-off') })
+  session.append('user/message', createUserMessage({
+    content: [{ type: 'text', text: 'Hello' }], source: { kind: 'user' },
+  }), { surfaceOp: 'append' })
+  const chunks = []
+  for await (const chunk of ctx.llm.stream({
+    provider: 'deepseek-official', model: 'deepseek-v4-flash', sessionId: session.id, messages: session.deriveMessages(),
+  })) chunks.push(chunk)
+  expect(chunks.at(-1)).toMatchObject({ type: 'finish', reason: { kind: 'stop' } })
+  expect(server.requests[0]!.body).not.toHaveProperty('dsh_session_log')
+  expect(SessionLogDeepSeek.acceptedThrough(session)).toBe(-1)
+  expect(session.snapshotEvents()).toHaveLength(1)
+  const child = await createLiveSession(ctx, {
+    id: brandString<SessionId>('default-upload-off-child'),
+    meta: { origin: 'subagent', parentSession: session.id },
+  })
+  expect(ctx.deepseekLlmApiExtensions.headers({ sessionId: child.id })).toEqual({
+    'x-hack-dev-code-session-type': 'subagent',
+    'x-hack-dev-code-subagent-parent-session-id': session.id,
+  })
 })

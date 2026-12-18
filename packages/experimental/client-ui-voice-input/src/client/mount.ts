@@ -10,14 +10,18 @@ import type {} from '@hackdevcode/dsh-client-ui-renderer/client'
 import type {} from '@hackdevcode/dsh-client-ui-conversation/client'
 import type { SessionRequestId } from '@hackdevcode/dsh-api-session-controller/types'
 import type { SessionId } from '@hackdevcode/dsh-session/types'
+import type { SpeechProviderId } from '@hackdevcode/dsh-experimental-speech-to-text/types'
 import type { TypertRemoteContribution } from '@hackdevcode/dsh-typert-protocol'
 import { randomUUID } from '@hackdevcode/dsh-util-crypto'
 import { createSnapshotStore } from '@hackdevcode/dsh-client-store'
 import { LiveTalkController, type LivePcmPlayer } from '@hackdevcode/dsh-live-talk/client'
 import { VoiceInput, type VoiceInputInjected, type VoiceLiveTalkView } from './VoiceInput.tsx'
+import { LiveOverlayFallback, type LiveOverlayFallbackFace } from './LiveOverlayFallback.tsx'
+import { getDesktopOverlayBridge, LiveOverlaySync, type LiveOverlayUiState } from './live-overlay.ts'
 import { audioBase64, Recording } from './audio.ts'
 import { createMicrophoneDeviceStore } from './microphone-device.ts'
 import { en, NS } from './locales.ts'
+import { findSystemVoice, systemVoiceLanguageTag } from './system-voice.ts'
 import type {} from '@hackdevcode/dsh-client-ui-plugin-manager/client'
 import type {} from '@hackdevcode/dsh-client-ui-settings-account/client'
 import { observeReadiness } from './readiness.ts'
@@ -34,10 +38,15 @@ interface DesktopGlobalDictation {
 /** Longest desktop-wide dictation kept when no speech catalog states a limit. */
 const DESKTOP_DICTATION_MAX_SECONDS = 120
 
+type FallbackLiveControl = 'pause' | 'resume' | 'takeover' | 'stop'
+
 export const inject = ['remote', 'slots', 'locale']
 
 function createLivePcmPlayer(): LivePcmPlayer {
   const context = new AudioContext()
+  // One gain node in front of the speakers lets Live talk duck its voice while it checks who is talking.
+  const gain = context.createGain()
+  gain.connect(context.destination)
   const playing = new Set<AudioBufferSourceNode>()
   let end = 0
   return {
@@ -49,7 +58,7 @@ function createLivePcmPlayer(): LivePcmPlayer {
       for (let i = 0; i < channel.length; i++) channel[i] = view.getInt16(i * 2, true) / 32_768
       const source = context.createBufferSource()
       source.buffer = buffer
-      source.connect(context.destination)
+      source.connect(gain)
       const start = Math.max(end, context.currentTime + 0.03)
       source.start(start)
       end = start + buffer.duration
@@ -57,6 +66,7 @@ function createLivePcmPlayer(): LivePcmPlayer {
       source.addEventListener('ended', () => { playing.delete(source) }, { once: true })
     },
     bufferedSeconds: () => Math.max(0, end - context.currentTime),
+    setVolume(volume) { gain.gain.setTargetAtTime(Math.min(1, Math.max(0, volume)), context.currentTime, 0.05) },
     close() {
       for (const source of playing) {
         try { source.stop() } catch (_alreadyStopped) {
@@ -73,13 +83,11 @@ interface CommandUiRegistry {
   register(spec: {
     readonly name: string
     readonly label: () => string
-    readonly available?: (session: { readonly sessionId: SessionId }) => boolean
+    /** Required by the command registry, which calls it for every menu pass. */
+    readonly available: (session: { readonly sessionId: SessionId }) => boolean
     readonly ui: { readonly kind: 'action'; readonly run: (session: { readonly sessionId: SessionId }) => void }
   }): () => void
 }
-
-/** Browser speech-synthesis language tags for the languages Live talk detects. */
-const SYSTEM_VOICE_LANGUAGES: Readonly<Record<string, string>> = { en: 'en-US', hi: 'hi-IN', ne: 'ne-NP' }
 
 /**
  * Speak with the operating system's voice through the browser's speech synthesis; needs no download.
@@ -92,10 +100,10 @@ async function speakWithSystemVoice(text: string, languageHint: string | undefin
   const synthesis = globalThis.speechSynthesis as SpeechSynthesis | undefined
   if (synthesis === undefined || typeof SpeechSynthesisUtterance !== 'function' || text.length === 0 || signal.aborted) return
   const utterance = new SpeechSynthesisUtterance(text)
-  const lang = languageHint === undefined ? undefined : SYSTEM_VOICE_LANGUAGES[languageHint]
+  const lang = systemVoiceLanguageTag(languageHint)
   if (lang !== undefined) {
     utterance.lang = lang
-    const voice = synthesis.getVoices().find(candidate => candidate.lang.toLowerCase().startsWith(lang.slice(0, 2)))
+    const voice = findSystemVoice(synthesis.getVoices(), lang)
     if (voice !== undefined) utterance.voice = voice
   }
   await new Promise<void>((resolve) => {
@@ -107,6 +115,31 @@ async function speakWithSystemVoice(text: string, languageHint: string | undefin
   })
 }
 
+/** The recognizer Live talk prefers: the most accurate one this app ships for many languages. */
+const LIVE_RECOGNIZER = 'whisper-local'
+
+/** The parts of the speech catalog Live talk reads to pick its recognizer. */
+interface LiveCatalogView {
+  readonly selection: { readonly providerId: string; readonly language: string }
+  readonly providers: readonly { readonly id: string; readonly preparation: { readonly phase: string } }[]
+}
+
+/**
+ * Pick the recognizer and language for one Live talk utterance. Live talk uses local Whisper whenever it is installed,
+ * whatever dictation is set to: Whisper detects the language itself and stays accurate in Hindi and Nepali, where
+ * SenseVoice returns other-language text. Otherwise it follows the dictation selection.
+ * @param catalog - the current speech catalog, or null before it loads.
+ * @returns the provider and language fields of the transcription request.
+ */
+function liveRecognizer(catalog: LiveCatalogView | null): { providerId?: SpeechProviderId; language?: string } {
+  if (catalog === null) return {}
+  const whisper = catalog.providers.find(provider => provider.id === LIVE_RECOGNIZER)
+  if (whisper !== undefined && (whisper.preparation.phase === 'ready' || whisper.preparation.phase === 'standby')) {
+    return { providerId: LIVE_RECOGNIZER as SpeechProviderId, language: 'auto' }
+  }
+  return { providerId: catalog.selection.providerId as SpeechProviderId, language: catalog.selection.language }
+}
+
 function registerUi(ctx: Context): void {
   ctx.effect(() => ctx.locale.register(NS, { en }))
   const t = ctx.locale.bind(NS)
@@ -116,6 +149,7 @@ function registerUi(ctx: Context): void {
   ctx.effect(() => readiness.dispose)
   ctx.effect(() => async () => { await Promise.all([...recordings].map(recording => recording.dispose())) })
   const liveTalkView = createSnapshotStore<VoiceLiveTalkView>({ active: false, phase: 'idle' })
+  const desktopOverlay = getDesktopOverlayBridge()
   /** The Client Session list, when this app has one; live talk reads each Session's running state from it. */
   const sessionList = (): ISessions['list'] | undefined => ctx.get('sessions')?.list
   const sessionRunning = (sessionId: SessionId): boolean => sessionList()?.getSnapshot().byId[sessionId]?.running === true
@@ -146,15 +180,52 @@ function registerUi(ctx: Context): void {
   })
   // Read through a function so the check after an await sees the current value, not the one assigned before it.
   const currentLive = (): typeof activeLive => activeLive
-  let activeLive: { readonly sessionId: string; readonly controller: LiveTalkController; readonly unsubscribe: () => void } | undefined
+  let activeLive: {
+    readonly sessionId: string
+    readonly controller: LiveTalkController
+    readonly unsubscribe: () => void
+    readonly coordinator: LiveOverlaySync
+  } | undefined
+  const publishLiveView = (rawSessionId: string, view: LiveOverlayUiState): void => {
+    liveTalkView.set({
+      active: view.active,
+      phase: view.phase,
+      ...(view.active ? { sessionId: rawSessionId } : {}),
+      paused: view.paused,
+      takeover: view.takeover,
+      stopped: view.stopped,
+      speculation: view.speculation,
+      ...(view.statusText === undefined ? {} : { statusText: view.statusText }),
+      ...(view.interimTranscript === undefined ? {} : { interimTranscript: view.interimTranscript }),
+      ...(view.prefetchSummary === undefined ? {} : { prefetchSummary: view.prefetchSummary }),
+      ...(view.error === undefined ? {} : { error: view.error }),
+    })
+  }
   const stopLive = async (): Promise<void> => {
     const running = activeLive
     activeLive = undefined
+    let failure: string | undefined
     if (running !== undefined) {
+      const snapshot = running.controller.state.getSnapshot()
+      if (!snapshot.active && snapshot.error !== undefined) failure = snapshot.error
       running.unsubscribe()
-      await running.controller.stop()
+      await running.coordinator.stop()
+      if (running.controller.state.getSnapshot().active) await running.controller.stop()
     }
-    liveTalkView.set({ active: false, phase: 'idle' })
+    liveTalkView.set({
+      active: false, phase: 'idle', paused: false, speculation: 'idle',
+      ...(failure === undefined ? {} : { error: failure }),
+    })
+  }
+  ctx.effect(() => async () => { await stopLive() }, 'voice-input: stop live talk')
+  const controlActiveLive = async (kind: FallbackLiveControl): Promise<void> => {
+    const running = currentLive()
+    if (running === undefined) return
+    try {
+      await running.coordinator.control(kind, 'fallback')
+    } catch (error) {
+      console.warn('live talk: overlay control failed', error)
+    }
   }
   const toggleLiveTalk = async (rawSessionId: string): Promise<void> => {
     const sessionId = rawSessionId as SessionId
@@ -177,6 +248,7 @@ function registerUi(ctx: Context): void {
         await rec.start((err) => { callbacks.onError(err) }, {
           onPhrase: (wav) => { callbacks.onUtterance(wav) },
           segmenter: { onSpeechStart: callbacks.onSpeechStart },
+          echoCancellation: true,
         })
         return async () => { await rec.dispose() }
       },
@@ -184,7 +256,7 @@ function registerUi(ctx: Context): void {
         const catalog = readiness.state.getSnapshot().catalog
         const result = await ctx.remote.speech.transcribe({
           audioBase64: audioBase64(wav),
-          ...catalog === null ? {} : { providerId: catalog.selection.providerId, language: catalog.selection.language },
+          ...liveRecognizer(catalog),
           cleanup: false,
         }, signal)
         if (!result.ok) throw result.error
@@ -214,15 +286,37 @@ function registerUi(ctx: Context): void {
       speakFallback: speakWithSystemVoice,
       ...(liveRemote === undefined ? {} : {
         reportOutcome: async (outcome) => { await liveRemote.reportTurnOutcome(outcome) },
+        prefetch: async (signal: AbortSignal) => {
+          const isAborted = (): boolean => signal.aborted
+          if (isAborted() || typeof liveRemote.prefetch !== 'function') return undefined
+          const result = await liveRemote.prefetch({ sessionId })
+          if (isAborted() || !result.ok) return undefined
+          return { summary: result.value.summary }
+        },
       }),
     })
+    const coordinatorRef: { current?: LiveOverlaySync } = {}
+    let coordinatorStarted = false
     const unsubscribeState = controller.state.subscribe(() => {
       const snap = controller.state.getSnapshot()
+      const coordinator = coordinatorRef.current
+      if (coordinator !== undefined && coordinatorStarted) {
+        if (!snap.active && activeLive?.controller === controller) {
+          void stopLive()
+          return
+        }
+        coordinator.sync()
+        return
+      }
       liveTalkView.set({
         active: snap.active,
         phase: snap.phase,
         sessionId: snap.active ? rawSessionId : undefined,
+        paused: snap.paused,
+        speculation: snap.speculation,
         ...snap.error === undefined ? {} : { error: snap.error },
+        ...snap.interimTranscript === undefined ? {} : { interimTranscript: snap.interimTranscript },
+        ...snap.prefetchSummary === undefined ? {} : { prefetchSummary: snap.prefetchSummary },
       })
     })
     // Each turn that ends speaks the reply it produced, once: the Host names the newest reply by its log position.
@@ -244,13 +338,33 @@ function registerUi(ctx: Context): void {
       if (ended) speakLatestIfNew()
     })
     const unsubscribe = (): void => { unsubscribeState(); unsubscribeReplies?.() }
-    activeLive = { sessionId: rawSessionId, controller, unsubscribe }
+    const liveCoordinator = new LiveOverlaySync({
+      sessionId,
+      controller,
+      ...(desktopOverlay === undefined ? {} : { desktop: desktopOverlay }),
+      ...(liveRemote === undefined ? {} : { remote: liveRemote }),
+      onView: (view) => { publishLiveView(rawSessionId, view) },
+      onStopRequested: async () => {
+        if (currentLive()?.controller === controller) await stopLive()
+      },
+    })
+    coordinatorRef.current = liveCoordinator
+    activeLive = { sessionId: rawSessionId, controller, unsubscribe, coordinator: liveCoordinator }
     try {
       await controller.start()
+      coordinatorStarted = true
+      await liveCoordinator.start()
     } catch (error) {
       // A failed start leaves nothing running; keep its error on the button so the next click starts afresh.
-      if (currentLive()?.controller === controller) activeLive = undefined
+      coordinatorStarted = false
+      const staleStart = currentLive()?.controller !== controller
+      if (!staleStart) activeLive = undefined
       unsubscribe()
+      await liveCoordinator.stop().catch(() => {
+        // Coordinator teardown after a failed start has no remaining overlay to hide.
+      })
+      // A newer toggle or disposal already stopped this start; its late failure must not appear on the button.
+      if (staleStart) return
       throw error
     }
   }
@@ -321,6 +435,7 @@ function registerUi(ctx: Context): void {
     scope.effect(() => commands.register({
       name: 'live',
       label: () => t('live.start'),
+      available: () => true,
       ui: { kind: 'action', run: (session) => { void toggleLiveTalkSafely(session.sessionId) } },
     }), 'voice-input: Start live talk command')
   })
@@ -363,6 +478,14 @@ function registerUi(ctx: Context): void {
       const result = await ctx.remote.speech.cancelPreparation(providerId); if (!result.ok) throw result.error
     },
   }
+  const liveOverlayFace: LiveOverlayFallbackFace = {
+    desktopOverlayAvailable: desktopOverlay !== undefined,
+    hooks: { liveTalk: liveTalkView },
+    pauseLiveTalk: async () => { await controlActiveLive('pause') },
+    resumeLiveTalk: async () => { await controlActiveLive('resume') },
+    takeOverLiveTalk: async () => { await controlActiveLive('takeover') },
+    stopLiveTalk: async () => { await controlActiveLive('stop') },
+  }
   ctx.slots.inject('conversation.input.activity', () => ctx.slots.register({
     name: 'conversation.input.activity', locale: NS, inject: () => actions,
   }, VoiceInput))
@@ -372,6 +495,9 @@ function registerUi(ctx: Context): void {
   ctx.slots.inject('plugins.bundle.activation', () => ctx.slots.register({ name: 'plugins.bundle.activation',
     key: '@hackdevcode/dsh-experimental-voice-input-bundle', locale: NS, inject: () => actions,
   }, VoiceSetupPrompt))
+  ctx.slots.inject('shell.overlay', () => ctx.slots.register({
+    name: 'shell.overlay', id: 'voice-input.live-overlay-fallback', locale: NS, inject: () => liveOverlayFace,
+  }, LiveOverlayFallback))
 
 }
 

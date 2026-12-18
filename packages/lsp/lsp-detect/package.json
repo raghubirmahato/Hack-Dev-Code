@@ -1,7 +1,7 @@
 {
   "name": "@hackdevcode/dsh-lsp-detect",
   "description": "Auto-detects installed local language servers (TypeScript, Python, Go, Rust, C/C++) and returns dsh-lsp-stdio server configurations",
-  "version": "0.3.0-rc.2",
+  "version": "0.3.0-rc.4",
   "publishConfig": {
     "access": "public"
   },
@@ -28,5 +28,11 @@
     "lib/**/*.js.map",
     "src"
   ],
-  "license": "MIT"
+  "license": "MIT",
+  "peerDependencies": {
+    "@hackdevcode/cordis": "workspace:~"
+  },
+  "devDependencies": {
+    "@hackdevcode/cordis": "workspace:~"
+  }
 }

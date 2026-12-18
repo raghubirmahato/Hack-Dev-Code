@@ -1,5 +1,6 @@
 .trigger { width: 28px; padding: 0; flex: none; }
-.triggerAnchor { display: inline-flex; flex: none; }
+.triggerAnchor { display: inline-flex; align-items: center; gap: 4px; flex: none; }
+.feedbackText { max-width: 160px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 12px; color: var(--dsw-alias-state-error-primary); }
 .captureRow { display: flex; align-items: center; gap: 12px; width: 100%; min-width: 0; min-height: 34px; }
 .roundButton { width: 32px; height: 32px; padding: 0; border-radius: 50%; corner-shape: round; flex: none; background: var(--dsw-specific-selector); }
 @media (hover: hover) {
@@ -58,11 +59,14 @@
 .vocabularyForm { display: flex; gap: 8px; max-width: 392px; }
 .vocabularyForm input { flex: 1; min-width: 0; border: 0.5px solid var(--dsw-alias-border-l1); border-radius: 6px; padding: 6px 10px; background: transparent; color: inherit; font: inherit; }
 .vocabularyList { display: flex; flex-wrap: wrap; gap: 6px; list-style: none; padding: 0; margin: 0; }
-.vocabularyChip { display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; border-radius: 999px; border: 0.5px solid var(--dsw-alias-border-l1); font-size: 12px; }
+.vocabularyChip { display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; border-radius: 999px; corner-shape: round; border: 0.5px solid var(--dsw-alias-border-l1); font-size: 12px; }
 .vocabularyChip button { border: 0; background: transparent; color: inherit; cursor: pointer; padding: 0 2px; font-size: 12px; }
-.correctionOffer { display: inline-flex; align-items: center; gap: 6px; padding: 2px 8px; border-radius: 999px; border: 0.5px solid var(--dsw-alias-border-l1); font-size: 12px; color: var(--dsw-alias-label-secondary); }
+.correctionOffer { display: inline-flex; align-items: center; gap: 6px; padding: 2px 8px; border-radius: 999px; corner-shape: round; border: 0.5px solid var(--dsw-alias-border-l1); font-size: 12px; color: var(--dsw-alias-label-secondary); }
 .liveButton { height: 28px; padding: 0 8px; margin-left: 4px; flex: none; font-size: 12px; }
 .liveRow { display: flex; align-items: center; gap: 8px; flex: 1; min-width: 0; }
+.liveFallback { position: fixed; right: 16px; bottom: 16px; z-index: 40; display: flex; align-items: center; gap: 10px; max-width: min(460px, calc(100vw - 32px)); padding: 8px 10px 8px 12px; border-radius: 12px; background: var(--dsw-alias-bg-layer-2); color: var(--dsw-alias-label-primary); box-shadow: var(--dsw-shadow-lv2); font-size: 12px; }
+.liveFallbackStatus { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--dsw-alias-label-secondary); }
+.liveFallbackActions { display: inline-flex; align-items: center; gap: 4px; flex: none; }
 @media (max-width: 480px) {
   .deviceRow, .preferences label, .sourceChoice label { grid-template-columns: minmax(0, 1fr); gap: 6px; }
 

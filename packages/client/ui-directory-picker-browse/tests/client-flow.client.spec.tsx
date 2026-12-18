@@ -130,10 +130,10 @@ describe('directory-picker-browse client half', () => {
     const { runtime } = await runtimeBench()
     const injected = (await readInjected(runtime)) as () => { t: (key: string) => string }
     const { t } = injected()
-    // zh is the shipped default locale.
-    expect(t('browser.title')).toBe('选择工作区目录')
-    expect(t('browser.newFolder')).toBe('新建文件夹')
-    expect(t('browser.showHidden')).toBe('显示隐藏文件')
+    // English is the only shipped locale.
+    expect(t('browser.title')).toBe('Select Workspace Directory')
+    expect(t('browser.newFolder')).toBe('New folder')
+    expect(t('browser.showHidden')).toBe('Show hidden files')
   })
 
   it('drives the Host browse calls through its injected face', async () => {
@@ -193,7 +193,7 @@ describe('directory-picker-browse client half', () => {
     await runtime.root.declare({}, () => null)
     runtime.renderRoot()
     const injected = runtime.factoryOf('directory.browser.dialog').inject as () => { t: (key: string) => string }
-    expect(injected().t('browser.title')).toBe('选择工作区目录')
+    expect(injected().t('browser.title')).toBe('Select Workspace Directory')
   })
 
   it('serves an owner with its own listing source, without offering folder creation it did not supply', async () => {

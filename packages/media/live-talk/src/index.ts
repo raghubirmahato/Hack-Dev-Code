@@ -1,15 +1,37 @@
-/** Host service and Remote namespace owning Live talk session state, fixed prompt guidance, and outcome events. */
+/** Host service and Remote namespace owning Live talk session state, fixed prompt guidance, overlay collaboration, and outcomes. */
 import { Context } from '@hackdevcode/cordis'
 import type {} from '@hackdevcode/dsh-system-prompt'
 import type {} from '@hackdevcode/dsh-session'
+// Type-only: optional website playbooks service read through `ctx.get` for learned voice preferences.
+import type {} from '@hackdevcode/dsh-website-playbooks'
 import type { SessionId } from '@hackdevcode/dsh-session/types'
 import { Remote, TypertRemoteService } from '@hackdevcode/dsh-typert-protocol'
-import { LIVE_TALK_GUIDANCE_SECTION, LIVE_TALK_GUIDANCE_TEXT } from './guidance.ts'
+import { LIVE_TALK_GUIDANCE_SECTION, LIVE_TALK_GUIDANCE_TEXT, LIVE_TALK_PREFERENCES_SECTION } from './guidance.ts'
 import type {
+  LiveTalkCuaActionEvent,
+  LiveTalkCuaBeforeActionEvent,
+  LiveTalkCalloutAnnotation,
+  LiveTalkGuideStepAnnotation,
+  LiveTalkHighlightAnnotation,
   LiveTalkOutcomeRequest,
+  LiveTalkOverlayAnnotations,
+  LiveTalkOverlayAnnotationKind,
+  LiveTalkOverlayClearRequest,
+  LiveTalkOverlayControlAction,
+  LiveTalkOverlayControlEvent,
+  LiveTalkOverlayControlRequest,
+  LiveTalkOverlayControlSource,
+  LiveTalkOverlayControlState,
+  LiveTalkOverlaySetRequest,
+  LiveTalkOverlaySnapshot,
+  LiveTalkPointerAnnotation,
+  LiveTalkPrefetchRequest,
+  LiveTalkPrefetchResult,
   LiveTalkQueryRequest,
   LiveTalkReply,
+  LiveTalkRippleAnnotation,
   LiveTalkSessionState,
+  LiveTalkStatusPillAnnotation,
   LiveTalkToggleRequest,
 } from './types.ts'
 
@@ -35,12 +57,153 @@ declare module '@hackdevcode/cordis' {
      * @param outcome - Session, utterance, and tool details for the completed Live talk task.
      */
     'live-talk/task-completed'(outcome: LiveTalkOutcomeRequest): void
+    /**
+     * Emitted when an overlay control action changes the pause, takeover, or stop gate of a Session.
+     * @param event - Session, action, source, and updated control state.
+     * @mode emit
+     */
+    'live-talk/overlay-control'(event: LiveTalkOverlayControlEvent): void
+    /**
+     * A Computer Use desktop action started or finished; observed to draw overlay progress for Live talk.
+     * @param event - Tool identity, timing, outcome and optional target bounds.
+     * @mode emit
+     */
+    'cua/action'(event: LiveTalkCuaActionEvent): void
+    /**
+     * Gate before a Computer Use action is dispatched; throws while Live talk is paused, taken over, or stopped.
+     * @param event - Tool identity, action label and optional target.
+     * @param next - Continue to the next gate listener or the action.
+     * @mode waterfall
+     */
+    'cua/before-action'(event: LiveTalkCuaBeforeActionEvent, next: () => Promise<void>): Promise<void>
   }
+}
+
+/** How long a Computer Use ripple remains in overlay state before it is cleared. */
+export const CUA_RIPPLE_TTL_MS = 800
+
+/** Annotation identifier of the transient highlight tracking the latest Computer Use target. */
+const CUA_TARGET_HIGHLIGHT_ID = 'cua-action-target'
+
+/** Prefix of transient Computer Use ripple identifiers. */
+const CUA_RIPPLE_ID_PREFIX = 'cua-ripple-'
+
+const MAX_OVERLAY_ITEMS = 32
+const MAX_OVERLAY_TEXT = 160
+const MAX_OVERLAY_STATUS = 240
+const MAX_OVERLAY_ID = 64
+const MAX_OVERLAY_COORD = 1_000_000
+const MAX_OVERLAY_SIZE = 100_000
+const OVERLAY_KINDS: readonly LiveTalkOverlayAnnotationKind[] = ['highlights', 'ripples', 'pointers', 'callouts', 'pills', 'guides']
+
+interface OverlayEntry {
+  revision: number
+  phase: string
+  statusText: string
+  annotations: LiveTalkOverlayAnnotations
+  updatedAt: number
+}
+
+interface OverlayTimer {
+  readonly sessionId: SessionId
+  readonly rippleId: string
+  readonly timer: ReturnType<typeof setTimeout>
+}
+
+function clampText(value: string, max: number): string {
+  return value.length > max ? value.slice(0, max) : value
+}
+
+function clampNumber(value: number, min: number, max: number): number {
+  if (!Number.isFinite(value)) return min
+  return Math.min(max, Math.max(min, value))
+}
+
+function clampPoint(point: { readonly x: number; readonly y: number }): { readonly x: number; readonly y: number } {
+  return {
+    x: clampNumber(point.x, -MAX_OVERLAY_COORD, MAX_OVERLAY_COORD),
+    y: clampNumber(point.y, -MAX_OVERLAY_COORD, MAX_OVERLAY_COORD),
+  }
+}
+
+function clampRect(rect: { readonly x: number; readonly y: number; readonly width: number; readonly height: number }):
+{ readonly x: number; readonly y: number; readonly width: number; readonly height: number } {
+  return {
+    x: clampNumber(rect.x, -MAX_OVERLAY_COORD, MAX_OVERLAY_COORD),
+    y: clampNumber(rect.y, -MAX_OVERLAY_COORD, MAX_OVERLAY_COORD),
+    width: clampNumber(rect.width, 0, MAX_OVERLAY_SIZE),
+    height: clampNumber(rect.height, 0, MAX_OVERLAY_SIZE),
+  }
+}
+
+function emptyAnnotations(): LiveTalkOverlayAnnotations {
+  return { highlights: [], ripples: [], pointers: [], callouts: [], pills: [], guides: [] }
+}
+
+function boundHighlights(items: readonly LiveTalkHighlightAnnotation[]): readonly LiveTalkHighlightAnnotation[] {
+  return items.slice(0, MAX_OVERLAY_ITEMS).map(item => ({
+    id: clampText(item.id, MAX_OVERLAY_ID),
+    rect: clampRect(item.rect),
+    ...(item.label === undefined ? {} : { label: clampText(item.label, MAX_OVERLAY_TEXT) }),
+    ...(item.tone === undefined ? {} : { tone: item.tone }),
+  }))
+}
+
+function boundRipples(items: readonly LiveTalkRippleAnnotation[]): readonly LiveTalkRippleAnnotation[] {
+  return items.slice(0, MAX_OVERLAY_ITEMS).map(item => ({
+    id: clampText(item.id, MAX_OVERLAY_ID),
+    x: clampNumber(item.x, -MAX_OVERLAY_COORD, MAX_OVERLAY_COORD),
+    y: clampNumber(item.y, -MAX_OVERLAY_COORD, MAX_OVERLAY_COORD),
+    ...(item.at === undefined ? {} : { at: clampNumber(item.at, 0, 1e15) }),
+    ...(item.tone === undefined ? {} : { tone: item.tone }),
+  }))
+}
+
+function boundPointers(items: readonly LiveTalkPointerAnnotation[]): readonly LiveTalkPointerAnnotation[] {
+  return items.slice(0, MAX_OVERLAY_ITEMS).map(item => ({
+    id: clampText(item.id, MAX_OVERLAY_ID),
+    kind: item.kind,
+    ...(item.from === undefined ? {} : { from: clampPoint(item.from) }),
+    to: clampPoint(item.to),
+    ...(item.label === undefined ? {} : { label: clampText(item.label, MAX_OVERLAY_TEXT) }),
+    ...(item.tone === undefined ? {} : { tone: item.tone }),
+  }))
+}
+
+function boundCallouts(items: readonly LiveTalkCalloutAnnotation[]): readonly LiveTalkCalloutAnnotation[] {
+  return items.slice(0, MAX_OVERLAY_ITEMS).map(item => ({
+    id: clampText(item.id, MAX_OVERLAY_ID),
+    index: clampNumber(item.index, 0, 9999),
+    text: clampText(item.text, MAX_OVERLAY_TEXT),
+    ...(item.rect === undefined ? {} : { rect: clampRect(item.rect) }),
+    ...(item.at === undefined ? {} : { at: clampPoint(item.at) }),
+  }))
+}
+
+function boundPills(items: readonly LiveTalkStatusPillAnnotation[]): readonly LiveTalkStatusPillAnnotation[] {
+  return items.slice(0, MAX_OVERLAY_ITEMS).map(item => ({
+    id: clampText(item.id, MAX_OVERLAY_ID),
+    text: clampText(item.text, MAX_OVERLAY_TEXT),
+    ...(item.tone === undefined ? {} : { tone: item.tone }),
+    ...(item.x === undefined ? {} : { x: clampNumber(item.x, -MAX_OVERLAY_COORD, MAX_OVERLAY_COORD) }),
+    ...(item.y === undefined ? {} : { y: clampNumber(item.y, -MAX_OVERLAY_COORD, MAX_OVERLAY_COORD) }),
+  }))
+}
+
+function boundGuides(items: readonly LiveTalkGuideStepAnnotation[]): readonly LiveTalkGuideStepAnnotation[] {
+  return items.slice(0, MAX_OVERLAY_ITEMS).map(item => ({
+    id: clampText(item.id, MAX_OVERLAY_ID),
+    text: clampText(item.text, MAX_OVERLAY_TEXT),
+    ...(item.detail === undefined ? {} : { detail: clampText(item.detail, MAX_OVERLAY_STATUS) }),
+    ...(item.rect === undefined ? {} : { rect: clampRect(item.rect) }),
+    ...(item.done === undefined ? {} : { done: item.done }),
+  }))
 }
 
 /**
  * Tracks Sessions currently in Live talk mode, appends the fixed byte-stable Live talk guidance section
- * to `system-prompt/assemble` only for active Live talk Sessions, and broadcasts Live talk turn outcomes.
+ * to `system-prompt/assemble` only for active Live talk Sessions, owns the desktop overlay contract and
+ * Computer Use pause/takeover/stop gate, and broadcasts Live talk turn outcomes.
  */
 export default class LiveTalkService extends TypertRemoteService {
   static inject = ['typert']
@@ -57,6 +220,14 @@ export default class LiveTalkService extends TypertRemoteService {
     firstErrorDetail?: string
     hadError: boolean
   }>()
+  /** Overlay annotations and status per Session, cleared when Live talk stops. */
+  private readonly overlays = new Map<SessionId, OverlayEntry>()
+  /** Pause/takeover/stop gate per Session; kept after stop so Computer Use can observe the stop. */
+  private readonly controls = new Map<SessionId, LiveTalkOverlayControlState>()
+  /** Learned voice preference guidance captured once per active Session to keep prompt bytes stable. */
+  private readonly preferenceSnapshots = new Map<SessionId, string>()
+  /** Pending transient ripple removal timers keyed by session and ripple id. */
+  private readonly rippleTimers = new Map<string, OverlayTimer>()
 
   constructor(ctx: Context) {
     super(ctx, 'liveTalk', { namespace: 'liveTalk' })
@@ -67,17 +238,27 @@ export default class LiveTalkService extends TypertRemoteService {
         const sessionId = context.session?.id
         if (sessionId === undefined || !this.activeSessions.has(sessionId)) return result
         if (result.sections.some(section => section.name === LIVE_TALK_GUIDANCE_SECTION)) return result
+        const sections = [
+          ...result.sections,
+          {
+            name: LIVE_TALK_GUIDANCE_SECTION,
+            order,
+            text: LIVE_TALK_GUIDANCE_TEXT,
+            interpolate: false,
+          },
+        ]
+        const preferences = await this.preferencesFor(sessionId)
+        if (preferences !== undefined) {
+          sections.push({
+            name: LIVE_TALK_PREFERENCES_SECTION,
+            order: order + 1,
+            text: preferences,
+            interpolate: false,
+          })
+        }
         return {
           ...result,
-          sections: [
-            ...result.sections,
-            {
-              name: LIVE_TALK_GUIDANCE_SECTION,
-              order,
-              text: LIVE_TALK_GUIDANCE_TEXT,
-              interpolate: false,
-            },
-          ],
+          sections,
         }
       })
     })
@@ -149,10 +330,20 @@ export default class LiveTalkService extends TypertRemoteService {
         .trim()
       if (text.length > 0) this.replies.set(session.id, { sessionId: session.id, seq: Number(event.seq), text })
     })
+    ctx.on('cua/action', (event) => { this.observeCuaAction(event) })
+    ctx.on('cua/before-action', async (event, next) => {
+      this.assertCuaAllowed(event)
+      await next()
+    })
     ctx.effect(() => () => {
+      for (const pending of this.rippleTimers.values()) clearTimeout(pending.timer)
+      this.rippleTimers.clear()
       this.activeSessions.clear()
       this.replies.clear()
       this.turnProgress.clear()
+      this.overlays.clear()
+      this.controls.clear()
+      this.preferenceSnapshots.clear()
     }, 'live-talk: clear active sessions')
   }
 
@@ -167,18 +358,52 @@ export default class LiveTalkService extends TypertRemoteService {
 
   /**
    * Enable or disable Live talk voice-mode guidance for one Session.
+   * Starting resets a previous pause/takeover/stop gate; stopping clears overlay annotations while keeping the
+   * last control gate observable for Computer Use until the next start or resume.
    * @param request - Session id and desired active flag.
    * @returns updated Session state.
    */
   @Remote
   setActive(request: LiveTalkToggleRequest): LiveTalkSessionState {
-    if (request.active) this.activeSessions.add(request.sessionId)
-    else {
+    if (request.active) {
+      this.activeSessions.add(request.sessionId)
+      const control = this.controlFor(request.sessionId)
+      if (control.paused || control.takeover || control.stopped) {
+        this.applyControl(request.sessionId, 'resume', 'host')
+      }
+    } else {
       this.activeSessions.delete(request.sessionId)
       this.replies.delete(request.sessionId)
       this.turnProgress.delete(request.sessionId)
+      this.preferenceSnapshots.delete(request.sessionId)
+      this.clearSessionTimers(request.sessionId)
+      this.overlays.delete(request.sessionId)
     }
     return { sessionId: request.sessionId, active: this.activeSessions.has(request.sessionId) }
+  }
+
+  /**
+   * Read learned Live voice preference guidance once per active Session. The snapshot keeps the prompt
+   * byte-stable for the whole Session even when later corrections store new preferences.
+   * @param sessionId - active Live talk Session.
+   * @returns fixed guidance text, or undefined when no usable preference exists.
+   */
+  private async preferencesFor(sessionId: SessionId): Promise<string | undefined> {
+    if (this.preferenceSnapshots.has(sessionId)) {
+      const stored = this.preferenceSnapshots.get(sessionId) ?? ''
+      return stored.length > 0 ? stored : undefined
+    }
+    const service = this.ctx.get('websitePlaybooks')
+    if (service === undefined) return undefined
+    try {
+      const guidance = await service.voiceGuidance()
+      const text = guidance?.trim() ?? ''
+      this.preferenceSnapshots.set(sessionId, text)
+      return text.length > 0 ? text : undefined
+    } catch (error) {
+      this.ctx.logger.warn('live-talk: could not read learned voice preferences: %s', error)
+      return undefined
+    }
   }
 
   /**
@@ -214,5 +439,303 @@ export default class LiveTalkService extends TypertRemoteService {
     } else {
       this.ctx.emit('live-talk/task-completed', request)
     }
+  }
+
+  /**
+   * Safe read-only preflight called on speech onset before the final transcript is available. Reads only cached
+   * Live talk state and the latest assistant reply; never performs desktop input or destructive work.
+   * @param request - Session id to summarize.
+   * @returns bounded read-only context summary.
+   */
+  @Remote
+  prefetch(request: LiveTalkPrefetchRequest): LiveTalkPrefetchResult {
+    const active = this.activeSessions.has(request.sessionId)
+    const reply = this.replies.get(request.sessionId)
+    let summary = active
+      ? 'Live talk is active; no assistant reply is available yet.'
+      : 'Live talk is not active for this Session.'
+    if (reply !== undefined) {
+      const excerpt = reply.text.replace(/\s+/gu, ' ').trim()
+      const bounded = excerpt.length > 160 ? `${excerpt.slice(0, 159)}…` : excerpt
+      summary = `Latest assistant reply: ${bounded}`
+    }
+    return { readOnly: true, summary: clampText(summary, MAX_OVERLAY_STATUS), active, at: Date.now() }
+  }
+
+  /**
+   * Replace any supplied overlay annotation lists and optionally the status line or phase for a Session.
+   * Omitted lists keep their existing entries; lists, identifiers, and text are bounded.
+   * @param request - Session id, annotation lists, and optional status/phase.
+   * @returns the updated overlay snapshot.
+   */
+  @Remote
+  setOverlayAnnotations(request: LiveTalkOverlaySetRequest): LiveTalkOverlaySnapshot {
+    const entry = this.ensureOverlayEntry(request.sessionId)
+    const previous = entry.annotations
+    entry.annotations = {
+      highlights: request.highlights === undefined ? previous.highlights : boundHighlights(request.highlights),
+      ripples: request.ripples === undefined ? previous.ripples : boundRipples(request.ripples),
+      pointers: request.pointers === undefined ? previous.pointers : boundPointers(request.pointers),
+      callouts: request.callouts === undefined ? previous.callouts : boundCallouts(request.callouts),
+      pills: request.pills === undefined ? previous.pills : boundPills(request.pills),
+      guides: request.guides === undefined ? previous.guides : boundGuides(request.guides),
+    }
+    if (request.statusText !== undefined) entry.statusText = clampText(request.statusText, MAX_OVERLAY_STATUS)
+    if (request.phase !== undefined) entry.phase = clampText(request.phase, MAX_OVERLAY_ID)
+    entry.revision += 1
+    entry.updatedAt = Date.now()
+    return this.overlaySnapshot(request.sessionId)
+  }
+
+  /**
+   * Clear selected overlay annotation kinds for a Session, or every annotation list when `kinds` is omitted.
+   * @param request - Session id and optional kinds to clear.
+   * @returns the updated overlay snapshot.
+   */
+  @Remote
+  clearOverlayAnnotations(request: LiveTalkOverlayClearRequest): LiveTalkOverlaySnapshot {
+    const entry = this.overlays.get(request.sessionId)
+    if (entry === undefined) return this.overlaySnapshot(request.sessionId)
+    const kinds = request.kinds === undefined ? OVERLAY_KINDS : request.kinds.filter(kind => OVERLAY_KINDS.includes(kind))
+    const clearingRipples = kinds.includes('ripples')
+    if (clearingRipples) this.clearSessionRippleTimers(request.sessionId)
+    for (const kind of kinds) {
+      if (kind === 'highlights') entry.annotations = { ...entry.annotations, highlights: [] }
+      else if (kind === 'ripples') entry.annotations = { ...entry.annotations, ripples: [] }
+      else if (kind === 'pointers') entry.annotations = { ...entry.annotations, pointers: [] }
+      else if (kind === 'callouts') entry.annotations = { ...entry.annotations, callouts: [] }
+      else if (kind === 'pills') entry.annotations = { ...entry.annotations, pills: [] }
+      else entry.annotations = { ...entry.annotations, guides: [] }
+    }
+    entry.revision += 1
+    entry.updatedAt = Date.now()
+    return this.overlaySnapshot(request.sessionId)
+  }
+
+  /**
+   * Flip the pause, takeover, or stop gate for a Session and notify Host control listeners.
+   * @param request - Session id, action, and optional source.
+   * @returns the updated overlay snapshot including the new control state.
+   */
+  @Remote
+  controlOverlay(request: LiveTalkOverlayControlRequest): LiveTalkOverlaySnapshot {
+    const source = request.source ?? 'client'
+    this.applyControl(request.sessionId, request.action, source)
+    return this.overlaySnapshot(request.sessionId)
+  }
+
+  /**
+   * Poll the complete overlay state, annotations, status, and control gate for a Session.
+   * @param request - Session id to read.
+   * @returns the current overlay snapshot.
+   */
+  @Remote
+  overlayState(request: LiveTalkQueryRequest): LiveTalkOverlaySnapshot {
+    return this.overlaySnapshot(request.sessionId)
+  }
+
+  /**
+   * Read the pause/takeover/stop gate for a Session; Computer Use polls this before dispatching actions.
+   * @param request - Session id to inspect.
+   * @returns the current observable control gate.
+   */
+  @Remote
+  overlayControl(request: LiveTalkQueryRequest): LiveTalkOverlayControlState {
+    return this.controlFor(request.sessionId)
+  }
+
+  private controlFor(sessionId: SessionId): LiveTalkOverlayControlState {
+    return this.controls.get(sessionId) ?? {
+      sessionId, paused: false, takeover: false, stopped: false, revision: 0, changedAt: 0,
+    }
+  }
+
+  private ensureOverlayEntry(sessionId: SessionId): OverlayEntry {
+    const existing = this.overlays.get(sessionId)
+    if (existing !== undefined) return existing
+    const entry: OverlayEntry = {
+      revision: 0,
+      phase: this.activeSessions.has(sessionId) ? 'listening' : 'idle',
+      statusText: '',
+      annotations: emptyAnnotations(),
+      updatedAt: Date.now(),
+    }
+    this.overlays.set(sessionId, entry)
+    return entry
+  }
+
+  private overlaySnapshot(sessionId: SessionId): LiveTalkOverlaySnapshot {
+    const entry = this.overlays.get(sessionId)
+    const active = this.activeSessions.has(sessionId)
+    const phase = entry?.phase ?? (active ? 'listening' : 'idle')
+    return {
+      sessionId,
+      active,
+      revision: entry?.revision ?? 0,
+      phase,
+      ...(entry !== undefined && entry.statusText.length > 0 ? { statusText: entry.statusText } : {}),
+      control: this.controlFor(sessionId),
+      annotations: entry?.annotations ?? emptyAnnotations(),
+      updatedAt: entry?.updatedAt ?? 0,
+    }
+  }
+
+  private applyControl(sessionId: SessionId, action: LiveTalkOverlayControlAction, source: LiveTalkOverlayControlSource):
+  LiveTalkOverlayControlState {
+    const previous = this.controlFor(sessionId)
+    let paused = previous.paused
+    let takeover = previous.takeover
+    let stopped = previous.stopped
+    let reason = previous.reason
+    switch (action) {
+      case 'pause':
+        paused = true
+        if (!stopped) reason = takeover ? 'takeover' : 'paused'
+        break
+      case 'resume':
+        paused = false
+        takeover = false
+        stopped = false
+        reason = undefined
+        break
+      case 'takeover':
+        paused = true
+        takeover = true
+        stopped = false
+        reason = 'takeover'
+        break
+      case 'stop':
+        paused = true
+        takeover = false
+        stopped = true
+        reason = 'user-stop'
+        break
+      case 'emergency-stop':
+        paused = true
+        takeover = false
+        stopped = true
+        reason = 'emergency-stop'
+        break
+    }
+    if (paused === previous.paused && takeover === previous.takeover && stopped === previous.stopped
+      && reason === previous.reason) {
+      return previous
+    }
+    const now = Date.now()
+    const next: LiveTalkOverlayControlState = {
+      sessionId,
+      paused,
+      takeover,
+      stopped,
+      ...(reason === undefined ? {} : { reason }),
+      revision: previous.revision + 1,
+      changedAt: now,
+    }
+    this.controls.set(sessionId, next)
+    const entry = this.ensureOverlayEntry(sessionId)
+    entry.revision += 1
+    entry.updatedAt = now
+    const event: LiveTalkOverlayControlEvent = { sessionId, action, source, control: next, at: now }
+    this.ctx.emit('live-talk/overlay-control', event)
+    return next
+  }
+
+  private blockingControl(sessionId: string | undefined): LiveTalkOverlayControlState | undefined {
+    if (sessionId !== undefined) {
+      const control = this.controls.get(sessionId as SessionId)
+      if (control !== undefined && (control.paused || control.takeover || control.stopped)) return control
+      return undefined
+    }
+    for (const control of this.controls.values()) {
+      if (control.paused || control.takeover || control.stopped) return control
+    }
+    return undefined
+  }
+
+  private assertCuaAllowed(event: LiveTalkCuaBeforeActionEvent): void {
+    const control = this.blockingControl(event.sessionId)
+    if (control === undefined) return
+    let reason = 'Live talk is paused'
+    if (control.stopped) {
+      reason = control.reason === 'emergency-stop' ? 'emergency stop was triggered' : 'Live talk was stopped'
+    } else if (control.takeover) {
+      reason = 'the person took over'
+    }
+    throw new Error(`Computer Use is stopped: ${reason}. Resume or dismiss the overlay before continuing.`)
+  }
+
+  private resolveCuaSession(raw: string | undefined): SessionId | undefined {
+    if (raw !== undefined) return this.activeSessions.has(raw as SessionId) ? raw as SessionId : undefined
+    if (this.activeSessions.size === 1) return [...this.activeSessions][0]
+    return undefined
+  }
+
+  private observeCuaAction(event: LiveTalkCuaActionEvent): void {
+    if (event.phase !== 'finish') return
+    const sessionId = this.resolveCuaSession(event.sessionId)
+    if (sessionId === undefined) return
+    const entry = this.ensureOverlayEntry(sessionId)
+    const label = clampText((event.action ?? event.tool).trim() || event.tool, 60)
+    const errorText = event.error === undefined ? '' : clampText(event.error.replace(/\s+/gu, ' ').trim(), 80)
+    let statusText = `Done: ${label}`
+    if (event.ok === false) statusText = errorText.length > 0 ? `Action failed: ${label} — ${errorText}` : `Action failed: ${label}`
+    entry.statusText = clampText(statusText, MAX_OVERLAY_STATUS)
+    const target = event.target
+    const x = target?.x
+    const y = target?.y
+    const width = target?.width
+    const height = target?.height
+    const hasBounds = typeof x === 'number' && Number.isFinite(x) && typeof y === 'number' && Number.isFinite(y)
+      && typeof width === 'number' && Number.isFinite(width) && width > 0
+      && typeof height === 'number' && Number.isFinite(height) && height > 0
+    if (hasBounds) {
+      const rect = clampRect({ x, y, width, height })
+      const tone = event.ok === false ? 'danger' : 'accent'
+      const highlight: LiveTalkHighlightAnnotation = { id: CUA_TARGET_HIGHLIGHT_ID, rect, label, tone }
+      const highlights = entry.annotations.highlights.filter(item => item.id !== CUA_TARGET_HIGHLIGHT_ID)
+      const rippleId = `${CUA_RIPPLE_ID_PREFIX}${String(event.at)}`
+      const ripple: LiveTalkRippleAnnotation = {
+        id: rippleId, x: rect.x + rect.width / 2, y: rect.y + rect.height / 2, at: event.at, tone: event.ok === false ? 'danger' : 'info',
+      }
+      const ripples = entry.annotations.ripples.filter(item => item.id !== rippleId)
+      entry.annotations = {
+        ...entry.annotations,
+        highlights: [...highlights, highlight].slice(-MAX_OVERLAY_ITEMS),
+        ripples: [...ripples, ripple].slice(-MAX_OVERLAY_ITEMS),
+      }
+      this.scheduleRippleRemoval(sessionId, rippleId)
+    }
+    entry.revision += 1
+    entry.updatedAt = Date.now()
+  }
+
+  private scheduleRippleRemoval(sessionId: SessionId, rippleId: string): void {
+    const key = `${sessionId}\u0000${rippleId}`
+    const existing = this.rippleTimers.get(key)
+    if (existing !== undefined) clearTimeout(existing.timer)
+    const timer = setTimeout(() => {
+      this.rippleTimers.delete(key)
+      const entry = this.overlays.get(sessionId)
+      if (entry === undefined) return
+      const ripples = entry.annotations.ripples.filter(item => item.id !== rippleId)
+      if (ripples.length === entry.annotations.ripples.length) return
+      entry.annotations = { ...entry.annotations, ripples }
+      entry.revision += 1
+      entry.updatedAt = Date.now()
+    }, CUA_RIPPLE_TTL_MS)
+    this.rippleTimers.set(key, { sessionId, rippleId, timer })
+  }
+
+  private clearSessionRippleTimers(sessionId: SessionId): void {
+    const prefix = `${sessionId}\u0000`
+    for (const [key, pending] of this.rippleTimers) {
+      if (!key.startsWith(prefix)) continue
+      clearTimeout(pending.timer)
+      this.rippleTimers.delete(key)
+    }
+  }
+
+  private clearSessionTimers(sessionId: SessionId): void {
+    this.clearSessionRippleTimers(sessionId)
   }
 }

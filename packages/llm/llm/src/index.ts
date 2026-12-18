@@ -40,6 +40,7 @@ import type { ConfigureCall, LlmCallConfig, LlmCallConfigAdapterDefaults } from 
 import { HarnessError } from './error.ts'
 import type { BuiltinLlmFailureCode } from './error.ts'
 import { normalizeLlmFailure } from './adapter-failure.ts'
+import { redactErrorCause, redactSecrets } from './redaction.ts'
 import {
   contentHasFile, contentHasImage, fileHandleText, projectFilesToText, projectImagesForTextModel, projectToolUpdates,
 } from './content.ts'
@@ -49,6 +50,7 @@ export * from './attribution.ts'
 export * from './brand.ts'
 export * from './error.ts'
 export * from './key-pool.ts'
+export * from './redaction.ts'
 export type * from './types.ts'
 export * from './content.ts'
 export * from './assistant-stream.ts'
@@ -138,10 +140,11 @@ export class LlmError extends HarnessError {
       && (typeof options.requestId !== 'string' || options.requestId.length === 0)) {
       throw new Error('LlmError requestId must be a non-empty string')
     }
-    super(message, code, options)
+    const safeMessage = redactSecrets(message)
+    super(safeMessage, code, options)
     this.name = 'LlmError'
     this.failure = Object.freeze({
-      message,
+      message: safeMessage,
       code,
       ...options?.status === undefined ? {} : { status: options.status },
       ...options?.providerRetryAfterMs === undefined ? {} : { providerRetryAfterMs: options.providerRetryAfterMs },
@@ -785,14 +788,17 @@ export class LlmRuntime extends TypertRemoteService {
     try {
       return await this.discoverModels(settingsNs, request, signal)
     } catch (error: unknown) {
+      const secrets = request.apiKey === undefined ? [] : [request.apiKey]
+      const message = redactSecrets(error instanceof Error ? error.message : String(error), secrets)
+      const baseURL = request.baseURL === undefined ? undefined : redactSecrets(request.baseURL, secrets)
       throw new RemoteError(
         'llm/model-discovery-rejected',
-        error instanceof Error ? error.message : String(error),
+        message,
         {
           settingsNs,
-          ...request.baseURL === undefined ? {} : { baseURL: request.baseURL },
+          ...baseURL === undefined ? {} : { baseURL },
         },
-        { cause: error },
+        { cause: redactErrorCause(error, secrets) },
       )
     }
   }
@@ -1225,6 +1231,7 @@ export class LlmRuntime extends TypertRemoteService {
   private async * adapterStream(
     options: GenerateOptions,
     prepared?: PreparedDispatch,
+    fallback = false,
   ): AsyncGenerator<StreamChunk> {
     let iterator: AsyncIterator<StreamChunk>
     try {
@@ -1233,10 +1240,17 @@ export class LlmRuntime extends TypertRemoteService {
       let modelInfo: LlmResolvedModelInfo
       let resolvedConfig: LlmCallConfig
       let dispatch: (options: GenerateOptions) => AsyncIterable<StreamChunk>
+      let baseOptions: GenerateOptions = options
       if (prepared === undefined) {
         const adapterCall = await adapter.prepareCall(options.provider, options.model, options.signal)
         modelInfo = this.normalizeModelInfo(registration, options.model, adapterCall.model)
-        resolvedConfig = this.resolveCallWithInfo(options, modelInfo).config
+        // Failover preserves the caller's reasoning effort only where the target
+        // model advertises it; otherwise the target applies its own default.
+        if (fallback && options.reasoningEffort !== undefined
+          && !modelInfo.reasoning?.efforts.some(effort => effort.id === options.reasoningEffort)) {
+          baseOptions = withoutReasoningEffort(options)
+        }
+        resolvedConfig = this.resolveCallWithInfo(baseOptions, modelInfo).config
         dispatch = options => adapterCall.stream(options)
       } else {
         modelInfo = prepared.modelInfo
@@ -1249,11 +1263,11 @@ export class LlmRuntime extends TypertRemoteService {
           'INVALID_PREPARED_CALL',
         )
       }
-      const resolvedOptions = callConfigEquals(options, resolvedConfig)
-        ? options
-        : Object.isFrozen(options)
-          ? deepFreeze({ ...options, ...resolvedConfig })
-          : { ...options, ...resolvedConfig }
+      const resolvedOptions = callConfigEquals(baseOptions, resolvedConfig)
+        ? baseOptions
+        : Object.isFrozen(baseOptions)
+          ? deepFreeze({ ...baseOptions, ...resolvedConfig })
+          : { ...baseOptions, ...resolvedConfig }
       // Files are never dispatched natively: every route receives handle text.
       let projectedMessages: readonly RequestMessage[] = resolvedOptions.messages
       if (projectedMessages.some(message => contentHasFile(message.content))) {
@@ -1309,7 +1323,7 @@ export class LlmRuntime extends TypertRemoteService {
         }
         // End the adapter-owned try before yielding: consumer/middleware
         // failures resumed into this generator must remain thrown.
-        yield item.value
+        yield sanitizeFinishChunk(item.value)
       }
     } finally {
       if (!completed) {
@@ -1366,8 +1380,14 @@ export class LlmRuntime extends TypertRemoteService {
       ...this.failoverPool.routes().filter(entry => isRegistered(entry.provider)),
     ]
     let route = this.failoverPool.nextRoute(primary, isRegistered, attempted)
+    if (route === undefined) {
+      // The primary provider is unregistered: surface NO_ADAPTER through the
+      // normal adapter boundary instead of substituting a chain route.
+      yield* this.adapterStream(options, prepared)
+      return
+    }
 
-    while (route !== undefined) {
+    while (true) {
       attempted.add(failoverRouteKey(route))
       attemptedRoutes.push(route)
       const isPrimary = route.provider === primary.provider && route.model === primary.model
@@ -1376,7 +1396,7 @@ export class LlmRuntime extends TypertRemoteService {
 
       let emittedNonTerminal = false
       let failedOver = false
-      for await (const chunk of this.adapterStream(attemptOptions, attemptPrepared)) {
+      for await (const chunk of this.adapterStream(attemptOptions, attemptPrepared, !isPrimary)) {
         if (chunk.type === 'finish' && chunk.reason.kind === 'error' && !emittedNonTerminal) {
           const reason = isFailoverFailure(chunk.reason.failure)
           if (reason !== undefined) {
@@ -1415,11 +1435,30 @@ export class LlmRuntime extends TypertRemoteService {
   }
 }
 
-/** Build a fallback request for `route`, omitting route-specific reasoning effort so fallback models apply their own defaults. */
+/** Build a fallback request for `route`; the adapter boundary adapts reasoning effort to the target model. */
 function buildFallbackOptions(options: GenerateOptions, route: FailoverRoute): GenerateOptions {
-  const { reasoningEffort: _omitted, ...rest } = options
-  const next: GenerateOptions = { ...rest, provider: route.provider, model: route.model }
+  const next: GenerateOptions = { ...options, provider: route.provider, model: route.model }
   return Object.isFrozen(options) ? deepFreeze(next) : next
+}
+
+/** Remove a fallback request's reasoning effort when its target model does not advertise it. */
+function withoutReasoningEffort(options: GenerateOptions): GenerateOptions {
+  const { reasoningEffort: _omitted, ...rest } = options
+  const next: GenerateOptions = rest
+  return Object.isFrozen(options) ? deepFreeze(next) : next
+}
+
+/** Redact secret-shaped values from a terminal finish chunk's failure message. */
+function sanitizeFinishChunk(chunk: StreamChunk): StreamChunk {
+  if (chunk.type !== 'finish') return chunk
+  if (chunk.reason.kind !== 'error' && chunk.reason.kind !== 'aborted') return chunk
+  const failure = chunk.reason.failure
+  const message = redactSecrets(failure.message)
+  if (message === failure.message) return chunk
+  const sanitized = Object.freeze({ ...failure, message })
+  return chunk.reason.kind === 'error'
+    ? { ...chunk, reason: { kind: 'error', failure: sanitized } }
+    : { ...chunk, reason: { kind: 'aborted', failure: sanitized } }
 }
 
 /** Return the smallest positive finite millisecond delay, or `undefined`. */

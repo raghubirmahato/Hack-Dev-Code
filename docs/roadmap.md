@@ -1,6 +1,6 @@
 # Hack Dev Code: where it stands and the plan
 
-This page compares Hack Dev Code with Claude Code, Codex, Cursor, Trae and Antigravity, says plainly where it is ahead, level and behind, and sets out the work in order. It was written on 14 November 2026. The competitor columns come from their public documentation and coverage on that date and change quickly; the Hack Dev Code column is checked against this repository.
+This page compares Hack Dev Code with Claude Code, Codex, Cursor, Trae and Antigravity, says plainly where it is ahead, level and behind, and sets out the work in order. It was written on 14 November 2026 and its Plan statuses were corrected on 17 December 2026 against the repository and the current competitor research. Competitor columns come from public documentation and coverage on those dates and change quickly.
 
 "Surpass all of them in every area" is the goal, not the present state. The honest reading of the table below is: ahead on desktop control, local models, account-free connectors and verified multi-agent builds; level on skills, MCP and plugins; behind on cloud execution, editor integration depth and polish that comes from a large team.
 
@@ -18,8 +18,8 @@ This page compares Hack Dev Code with Claude Code, Codex, Cursor, Trae and Antig
 | Sign in to any website | Yes: paste a link, sign in once, the agent uses the session and keeps a playbook | Through the Chrome extension's own profile | No | No | No | Through its browser |
 | Connectors (OAuth MCP) | 66 listed, each checked to accept sign-in, plus any MCP address | Large directory | Apps and plugins | MCP directory | MCP marketplace | MCP |
 | MCP servers | 67 listed, one switch each, plus your own | Yes | Yes | Yes | Yes | Yes |
-| Skills | 6 built in, 32 installable (Anthropic and OpenAI collections), your own folders | Yes, large ecosystem | Yes | Rules and commands | Skills in agents | Knowledge items |
-| Plugins | Marketplace on by default | Yes | Yes | Extensions | Limited | Limited |
+| Skills | 7 built in, 32 installable (Anthropic and OpenAI collections), your own folders | Yes, large ecosystem | Yes | Rules and commands | Skills in agents | Knowledge items |
+| Plugins | Marketplace available; no index source configured by default (bring your own) | Yes | Yes | Extensions | Limited | Limited |
 | Local models | Ollama first-class: real context per model, tool-capability check, text tool-call recovery | No | Through compatible endpoints | Limited | No | No |
 | Runs without an account | Yes | No | No | No | No | No |
 | Cloud or background runs | Schedules and a GitHub Action; no hosted cloud | Cloud sessions | Cloud tasks and automations | Cloud agents and automations | Cloud | Cloud |
@@ -39,7 +39,7 @@ This page compares Hack Dev Code with Claude Code, Codex, Cursor, Trae and Antig
 | Custom instructions | Given to the model as its own way of working, so it acts on them without deliberating; short lists are restated before each message. |
 | Local models | Forgiving tool arguments (a missing shell description, a stray justification, a narrower sandbox request no longer fail the call). On the same task with gemma4:e2b this cut 11 steps to 3 and 171K tokens to 46K. |
 | Desktop control | `then_read`: an action and the check of its outcome in one call; guidance to deal with unexpected dialogs and carry on. |
-| Skills | Six built-in skills provided from memory; one generated skill per website session with a playbook the agent maintains; 20 more installable skills from Anthropic's and OpenAI's collections. |
+| Skills | Seven built-in skills provided from memory; one generated skill per website session with a playbook the agent maintains; 32 installable skills from Anthropic's and OpenAI's collections. |
 | Ollama | Ollama on any port or machine for Ollama routes; real context length per model; embedding models left out; tool and image support shown; tool calls written as text are recovered; a clear message when a model cannot call tools. |
 | Desktop control | `desktop_element` waits for controls that load late; `desktop_sequence` steps can be optional. |
 | Desktop control | Verify and retry: `expect` makes an input action wait for its outcome (text, a window, a change) and repeat up to 3 times when it does not show; a failed or cancelled action releases the keys and buttons it may have left pressed. |
@@ -61,19 +61,19 @@ Each item names what done means. Items in one phase are independent of each othe
 
 ### Phase 2: close the gaps to the others
 
-6. **Cloud and background runs.** Done: a mission can run on a remote machine the person registers (SSH first), survive the app closing, and report back.
-7. **Pull-request review bot.** Done: the GitHub Action posts inline findings from the three gates and can push fixes on request.
-8. **Editor depth.** Done: the VS Code extension shows diffs to accept or reject per hunk and sends selections to the composer; inline completion from a local model is optional.
-9. **Automations.** Done: a schedule or a webhook starts a mission, and results queue for review.
-10. **Signed installers.** Done: the Windows installer is code-signed and the macOS build notarized, so Smart App Control and Gatekeeper accept them.
+6. **Cloud and background runs.** Not done: runs stay on the local machine; an experimental SSH environment package is a starting point, not a shipped remote execution target.
+7. **Pull-request review bot.** Partial: the GitHub Action runs a read-only review and posts one updated PR comment; it has no inline review comments, fix commits or GitLab equivalent.
+8. **Editor depth.** Partial: the VS Code extension offers ask, selection, review, open and stop commands; it has no per-hunk accept/reject diff and no inline completion from a local model.
+9. **Automations.** Partial: schedules, goals and budgets exist; webhook-driven automation lives in experimental packages and is not presented as a unified user feature.
+10. **Signed installers.** Not done: the README documents an unsigned Windows installer and an untested macOS build; signing and notarization plumbing exists only for production release environments.
 
 ### Phase 3: lead
 
-11. **Self-improving playbooks.** Done: after a website task succeeds, the agent proposes a playbook change and the person approves it in one click; playbooks can be exported and shared.
-12. **Connector builder.** Done: for a website with a documented API, the agent writes an MCP server from the API description, tests it against the signed-in session and adds it as a custom server.
-13. **Local-model reliability.** Done: a published test set of agent tasks runs against the common Ollama models, with a per-model compatibility table shipped in the app and prompt shaping per model family.
-14. **Desktop control on macOS at the same level.** Done: the whole-desktop tools (elements, OCR, sequences) work on macOS as they do on Windows.
-15. **Measured quality.** Done: a public benchmark run (SWE-bench Verified and a UI task set) with the pipeline, the swarm and a single agent, repeated per release.
+11. **Self-improving playbooks.** Partial: opt-in learning and playbook proposals run from deterministic local heuristics; live verification remains incomplete.
+12. **Connector builder.** Not verified: no shipped API-description-to-MCP builder is documented in the README or current package docs.
+13. **Local-model reliability.** Partial: Ollama support includes prompt shaping and internal `coding-basic` scorecards; no published per-model compatibility table ships in the app.
+14. **Desktop control on macOS at the same level.** Unverified: desktop tools share cross-platform code, but macOS parity is not demonstrated by current README evidence or shipped tests.
+15. **Measured quality.** Not done: internal five-task `coding-basic` scorecards and SWE-sweep submission preparation exist; no public SWE-bench Verified or UI-task benchmark results are published.
 
 ## Sources
 

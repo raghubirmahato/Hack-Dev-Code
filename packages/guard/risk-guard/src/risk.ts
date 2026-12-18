@@ -49,22 +49,35 @@ function inside(root: string, target: string): boolean {
   return rel === '' || (!rel.startsWith('..') && !isAbsolute(rel))
 }
 
-/** The path arguments of a recursive delete in a shell command, or undefined when there is none. */
+/**
+ * Every path argument of every recursive delete in a shell command, or undefined when there is none.
+ * Newlines (LF or CRLF) end a command just like `;`, `&`, `|`, and `)`, and all matching deletes are aggregated so a
+ * later outside-workspace delete cannot be hidden behind an earlier inside-workspace one.
+ */
 function recursiveDeleteTargets(command: string): string[] | undefined {
-  const rm = /(?:^|[\s;&|(])rm\s+((?:-[A-Za-z-]+\s+)*)(.+?)(?=$|[;&|)])/gu
+  const targets: string[] = []
+  let found = false
+  const rm = /(?:^|[\s;&|(])rm\s+((?:-[A-Za-z-]+\s+)*)(.+?)(?=$|[;&|)\r\n])/gu
   for (const match of command.matchAll(rm)) {
     const flags = match[1] ?? ''
     if (!/-[A-Za-z]*[rR]|--recursive/u.test(flags)) continue
-    return (match[2] ?? '').trim().split(/\s+/u).filter(arg => arg !== '' && !arg.startsWith('-'))
+    found = true
+    const parsed = (match[2] ?? '').trim().split(/\s+/u).filter(arg => arg !== '' && !arg.startsWith('-'))
+    // A recursive delete with no visible target path cannot be proven inside the workspace.
+    if (parsed.length === 0) targets.push('*')
+    else targets.push(...parsed)
   }
-  const remove = /(?:^|[\s;&|(])(?:Remove-Item|rmdir|rd|del)\b(.+?)(?=$|[;&|)])/giu
+  const remove = /(?:^|[\s;&|(])(?:Remove-Item|rmdir|rd|del)\b(.+?)(?=$|[;&|)\r\n])/giu
   for (const match of command.matchAll(remove)) {
     const rest = match[1] ?? ''
     if (!/-Recurse\b|\/s\b/iu.test(rest)) continue
-    return rest.replace(/-(?:Recurse|Force|LiteralPath|Path)\b|\/[sq]\b/giu, ' ').trim().split(/\s+/u)
+    found = true
+    const parsed = rest.replace(/-(?:Recurse|Force|LiteralPath|Path)\b|\/[sq]\b/giu, ' ').trim().split(/\s+/u)
       .map(arg => arg.replace(/^['"]|['"]$/gu, '')).filter(arg => arg !== '')
+    if (parsed.length === 0) targets.push('*')
+    else targets.push(...parsed)
   }
-  return undefined
+  return found ? targets : undefined
 }
 
 /**

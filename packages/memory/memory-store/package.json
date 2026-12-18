@@ -1,7 +1,7 @@
 {
   "name": "@hackdevcode/dsh-memory-store",
   "description": "SQLite FTS5 episodic memory, procedural playbooks with outcome counts, model tools, and fixed per-Session prompt digest",
-  "version": "0.3.0-rc.2",
+  "version": "0.3.0-rc.4",
   "publishConfig": {
     "access": "public"
   },

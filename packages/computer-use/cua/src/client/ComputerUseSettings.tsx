@@ -4,7 +4,6 @@ import { Switch } from '@hackdevcode/dsh-client-ui-primitives/client'
 import type { PluginConfigViewProps } from '@hackdevcode/dsh-client-ui-plugin-manager/client'
 import { PermissionPanel, PermissionSetup, type PermissionPanelProps } from './PermissionPanel.tsx'
 import preview from './assets/preview.svg'
-import previewZh from './assets/preview.zh.svg'
 import css from './PermissionPanel.module.css'
 
 /** @param props Profile preferences, language, and native permission controls. @returns The card description or settings page. */
@@ -12,7 +11,7 @@ export function ComputerUseSettings(props: PermissionPanelProps & PluginConfigVi
   const enabled = props.useCuaInputPreference(state => state.value?.enabled === true)
   if (props.view === 'summary') return props.t('computerUseDescription')
   return <>
-    <div data-detail-document><img className={css.preview} alt={props.t('computerUseDescription')} src={props.chinese() ? previewZh : preview} /></div>
+    <div data-detail-document><img className={css.preview} alt={props.t('computerUseDescription')} src={preview} /></div>
     {enabled && <PermissionPanel {...props} />}
   </>
 }

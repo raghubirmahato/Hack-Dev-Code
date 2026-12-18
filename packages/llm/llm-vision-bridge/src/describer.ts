@@ -37,10 +37,10 @@ export function descriptionPrompt(image: Pick<ImageAttachmentRef, 'width' | 'hei
 /**
  * A short handle a model can name an image by.
  * @param image - the image.
- * @returns `sha256:` and the first eight hex digits of its attachment id, as text-only placeholders show it.
+ * @returns `sha256:` and the first sixteen hex digits of its attachment id, as text-only placeholders show it.
  */
 export function imageHandle(image: Pick<ImageAttachmentRef, 'attachmentId'>): string {
-  return String(image.attachmentId).slice(0, 'sha256:'.length + 8)
+  return String(image.attachmentId).slice(0, 'sha256:'.length + HANDLE_HEX_LENGTH)
 }
 
 /** What a text-only model is told before text read locally from an image. */
@@ -82,6 +82,9 @@ const MAX_CACHED_DESCRIPTIONS = 256
 
 /** Most images remembered by handle for {@link VisionDescriber.lookup}. */
 const MAX_REMEMBERED_IMAGES = 512
+
+/** Hex digits of the attachment digest used in handles and lookups. */
+const HANDLE_HEX_LENGTH = 16
 
 /** A provider route and exact model. */
 export interface VisionRoute {
@@ -173,19 +176,19 @@ export class VisionDescriber implements ImageDescriber {
 
   /**
    * Find an image this describer has seen by its handle or full attachment id.
-   * @param handle - `sha256:` and at least eight hex digits.
+   * @param handle - `sha256:` and at least sixteen hex digits.
    * @returns the image, or undefined when it has not been seen in this run; {@link find} also reads the kept list.
    */
   lookup(handle: string): ImageAttachmentRef | undefined {
     const normalized = handle.trim().toLowerCase()
-    if (!/^sha256:[0-9a-f]{8,64}$/u.test(normalized)) return undefined
-    const image = this.seen.get(normalized.slice(0, 'sha256:'.length + 8))
+    if (!/^sha256:[0-9a-f]{16,64}$/u.test(normalized)) return undefined
+    const image = this.seen.get(normalized.slice(0, 'sha256:'.length + HANDLE_HEX_LENGTH))
     return image !== undefined && String(image.attachmentId).startsWith(normalized) ? image : undefined
   }
 
   /**
    * Like {@link lookup}, but also finds images shown before a restart when a store keeps them.
-   * @param handle - `sha256:` and at least eight hex digits.
+   * @param handle - `sha256:` and at least sixteen hex digits.
    * @returns the image, or undefined when it was never seen or is no longer kept.
    */
   async find(handle: string): Promise<ImageAttachmentRef | undefined> {

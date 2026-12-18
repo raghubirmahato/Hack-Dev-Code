@@ -38,7 +38,7 @@ Generated from source by `scripts/gen-cordis-catalog.ts` (verified fresh by `pnp
 
 ### `ctx.liveTalk` — `LiveTalkService`
 
-Tracks Sessions currently in Live talk mode, appends the fixed byte-stable Live talk guidance section to `system-prompt/assemble` only for active Live talk Sessions, and broadcasts Live talk turn outcomes.
+Tracks Sessions currently in Live talk mode, appends the fixed byte-stable Live talk guidance section to `system-prompt/assemble` only for active Live talk Sessions, owns the desktop overlay contract and Computer Use pause/takeover/stop gate, and broadcasts Live talk turn outcomes.
 
 ```ts cordis-catalog
 /**
@@ -50,6 +50,8 @@ hasActiveSession(sessionId: SessionId): boolean
 
 /**
  * Enable or disable Live talk voice-mode guidance for one Session.
+ * Starting resets a previous pause/takeover/stop gate; stopping clears overlay annotations while keeping the
+ * last control gate observable for Computer Use until the next start or resume.
  * @param request - Session id and desired active flag.
  * @returns updated Session state.
  */
@@ -76,6 +78,50 @@ hasActiveSession(sessionId: SessionId): boolean
  * @param request - failure or multi-step completion details.
  */
 @Remote reportTurnOutcome(request: LiveTalkOutcomeRequest): void
+
+/**
+ * Safe read-only preflight called on speech onset before the final transcript is available. Reads only cached
+ * Live talk state and the latest assistant reply; never performs desktop input or destructive work.
+ * @param request - Session id to summarize.
+ * @returns bounded read-only context summary.
+ */
+@Remote prefetch(request: LiveTalkPrefetchRequest): LiveTalkPrefetchResult
+
+/**
+ * Replace any supplied overlay annotation lists and optionally the status line or phase for a Session.
+ * Omitted lists keep their existing entries; lists, identifiers, and text are bounded.
+ * @param request - Session id, annotation lists, and optional status/phase.
+ * @returns the updated overlay snapshot.
+ */
+@Remote setOverlayAnnotations(request: LiveTalkOverlaySetRequest): LiveTalkOverlaySnapshot
+
+/**
+ * Clear selected overlay annotation kinds for a Session, or every annotation list when `kinds` is omitted.
+ * @param request - Session id and optional kinds to clear.
+ * @returns the updated overlay snapshot.
+ */
+@Remote clearOverlayAnnotations(request: LiveTalkOverlayClearRequest): LiveTalkOverlaySnapshot
+
+/**
+ * Flip the pause, takeover, or stop gate for a Session and notify Host control listeners.
+ * @param request - Session id, action, and optional source.
+ * @returns the updated overlay snapshot including the new control state.
+ */
+@Remote controlOverlay(request: LiveTalkOverlayControlRequest): LiveTalkOverlaySnapshot
+
+/**
+ * Poll the complete overlay state, annotations, status, and control gate for a Session.
+ * @param request - Session id to read.
+ * @returns the current overlay snapshot.
+ */
+@Remote overlayState(request: LiveTalkQueryRequest): LiveTalkOverlaySnapshot
+
+/**
+ * Read the pause/takeover/stop gate for a Session; Computer Use polls this before dispatching actions.
+ * @param request - Session id to inspect.
+ * @returns the current observable control gate.
+ */
+@Remote overlayControl(request: LiveTalkQueryRequest): LiveTalkOverlayControlState
 ```
 
 Types: [SessionId](core.md)
@@ -227,6 +273,23 @@ Source: [`packages/experimental/speech-to-text/src/index.ts`](../../packages/exp
 <a id="live-talk-events"></a>
 
 ### `live-talk/*` events
+
+<a id="live-talkoverlay-control--emit"></a>
+
+#### `live-talk/overlay-control` — emit
+
+Emitted when an overlay control action changes the pause, takeover, or stop gate of a Session.
+
+```ts cordis-catalog
+/**
+ * Emitted when an overlay control action changes the pause, takeover, or stop gate of a Session.
+ * @param event - Session, action, source, and updated control state.
+ * @mode emit
+ */
+'live-talk/overlay-control'(event: LiveTalkOverlayControlEvent): void
+```
+
+Source: [`packages/media/live-talk/src/index.ts`](../../packages/media/live-talk/src/index.ts)
 
 <a id="live-talktask-completed--emit"></a>
 

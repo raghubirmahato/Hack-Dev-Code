@@ -1,5 +1,5 @@
 ---
-description: "Run workflow orchestration through the shared sandboxed PTC Node process runtime, with workflow hooks, subagent routing and caller-owned cancellation."
+description: "Run workflow orchestration through the shared sandboxed PTC Node process runtime, with workflow hooks, subagent routing, a wall-clock deadline and caller-owned cancellation."
 kind: "package-reference"
 ---
 
@@ -7,7 +7,7 @@ kind: "package-reference"
 
 ## Summary
 
-Run JavaScript workflows in fresh Node processes under the calling Session's file sandbox policy. Scripts keep the `agent()`, `parallel()`, `pipeline()`, `phase()` and `log()` hooks while subagents perform delegated work. The same execution provider serves PTC and workflows, including the opt-in Ralph loop. Runs have no overall elapsed deadline; cancellation stops the managed process and disposes child agents. The selected sandbox and subprocess providers determine enforcement and cleanup limits.
+Run JavaScript workflows in fresh Node processes under the calling Session's file sandbox policy. Scripts keep the `agent()`, `parallel()`, `pipeline()`, `phase()` and `log()` hooks while subagents perform delegated work. The same execution provider serves PTC and workflows, including the opt-in Ralph loop. Every run has a finite wall-clock deadline (30 minutes by default); expiry and cancellation stop the managed process and dispose child agents. The selected sandbox and subprocess providers determine enforcement and cleanup limits.
 
 ## Table of Contents
 
@@ -41,8 +41,9 @@ With those dependencies available, mount the engine and its model-facing consume
 | `maxTotalAgents` | `1000` | Total `agent()` calls one run may start. |
 | `maxItemsPerCall` | `4096` | Items accepted by one `parallel()` or `pipeline()` call. |
 | `syncTimeoutMs` | `5000` | VM timeout for the script's initial synchronous slice, in milliseconds. |
+| `timeoutMs` | `1800000` | Wall-clock deadline for one run, in milliseconds (30 minutes). On expiry the script and running children are aborted and the result reports `errorCode: 'TIMEOUT'`. |
 
-An owning consumer may set `WorkflowStartRequest.subagentProvider` and lower `WorkflowStartRequest.maxTotalAgents` for one run. Script hooks cannot change either choice. Process heap, output, control and termination limits belong to the Node PTC provider; the engine adds no overall elapsed timer. The generated [configuration catalog](../../../docs/config-catalog.md#hackdevcodedsh-workflow-ptc) defines accepted engine fields.
+An owning consumer may set `WorkflowStartRequest.subagentProvider`, lower `WorkflowStartRequest.maxTotalAgents`, or override `WorkflowStartRequest.timeoutMs` for one run. Script hooks cannot change those choices. The engine owns the run's wall-clock deadline and aborts the PTC process and running child agents when it expires. The Node PTC provider's own elapsed timer stays disabled (`timeoutMs: null`) so the workflow deadline can be configured above PTC's default cap and still report its distinct `TIMEOUT` outcome; process heap, output, control and termination limits belong to the Node PTC provider. The generated [configuration catalog](../../../docs/config-catalog.md#hackdevcodedsh-workflow-ptc) defines accepted engine fields.
 
 The Node PTC provider's `maxPendingCalls` also limits workflow concurrency: child startup, result waits and disposal use those slots. Progress batches use at most one additional slot. Leave headroom when setting `maxConcurrentAgents`.
 
@@ -50,15 +51,15 @@ The Node PTC provider's `maxPendingCalls` also limits workflow concurrency: chil
 
 The script runs with top-level `await`; `meta` and `args` arrive as JSON data. Every `agent()` call starts a managed subagent Activation under the run's fixed parent and waits for its text or structured result. The workflow records its own members and collects their results without adding them to the parent's subagent catalog or sending child settlement notices to the parent model. The final lossless-JSON return value becomes the run result; an ordinary child failure resolves `agent()` to `null`.
 
-`agent(prompt, { session: 'name' })` names a conversation. The first call with a name starts the child as usual; a later call with the same name continues that child instead: the subagent service restores it from its saved session with its whole history, and the new prompt becomes its next message (its directory, route and composition stay as they were; the call's `schema` applies to the new turn). A run can continue only the children it started itself. Continuing needs a session store; when the child cannot be restored the call throws, so a script can fall back to a fresh conversation.
+`agent(prompt, { session: 'name' })` names a conversation. The first call with a name starts the child as usual; a later call with the same name continues that child instead: the subagent service restores it from its saved session with its whole history, and the new prompt becomes its next message (its directory, route and composition stay as they were; the call's `schema` applies to the new turn). Concurrent calls that share a name are serialized: a later call waits for the earlier child to settle and be disposed, then continues that same child, so a name never starts two conversations. Different names and unnamed calls proceed concurrently. A run can continue only the children it started itself. Continuing needs a session store; when the child cannot be restored the call throws, so a script can fall back to a fresh conversation.
 
-Invalid metadata, an unparseable body, an unavailable provider route or a per-run cap above the ceiling is rejected before a run is published. During execution, hook misuse and tripped cooperative caps fail the workflow. Process failures, unavailable required confinement and PTC output or control limits also fail the run.
+Invalid metadata, an unparseable body, an unavailable provider route, a per-run cap above the ceiling or an invalid `timeoutMs` is rejected before a run is published. During execution, hook misuse and tripped cooperative caps fail the workflow. Process failures, unavailable required confinement and PTC output or control limits also fail the run. When the wall-clock deadline expires first, the engine aborts the script and running children and resolves the result with `stopReason: 'error'`, `errorCode: 'TIMEOUT'` and a message naming the elapsed budget; cancellation remains `stopReason: 'cancelled'`, and the first terminal cause wins.
 
 ### File policy and cancellation
 
 The engine captures the calling Session's effective working directory and standing file policy separately. The PTC process and every child started by that workflow retain the captured directory when the parent later moves. A runtime without confinement is accepted only for `danger-full-access`; `read-only` and `workspace-write` fail before execution. Node in-memory mode executes an async wrapper in a temporary environment, so workflow-local variables never join the Agent's retained REPL. Script mode uses an async function expression whose Promise completion carries the workflow result. The VM retains the documented helper API, but it is not a security boundary: code that reaches Node follows the selected runtime's file policy. The program-visible environment is empty. Network access is not restricted by the file policy.
 
-The workflow requests `timeoutMs: null` from PTC. Its initial VM slice still has `syncTimeoutMs`, and a caller's abort signal still applies, including an enclosing tool deadline. Cancellation immediately aborts the PTC process and pending or active subagents. The caller must dispose every run and await child cleanup; there is no separate workflow cleanup timer.
+The workflow requests `timeoutMs: null` from PTC because the engine owns the wall-clock deadline; its initial VM slice still has `syncTimeoutMs`, and a caller's abort signal still applies, including an enclosing tool deadline. Cancellation and deadline expiry immediately abort the PTC process and pending or active subagents; the deadline timer is cleared when the run settles or is cancelled. The caller must dispose every run and await child cleanup; cleanup follows provider contracts without a separate workflow abandonment timer.
 
 -----
 
@@ -90,11 +91,11 @@ One self-contained guest program runs the existing VM and workflow helpers insid
 
 The guest materializes outbound values as lossless JSON before PTC transport. Exotic prototypes, functions, symbols, cycles, sparse arrays, non-finite numbers and nested `undefined` are rejected. Child results cross back as JSON; same-process observer events retain their own cloning and callback-containment rules.
 
-The host tracks pending starts separately from accepted Activations. Cancellation aborts pending starts and disposes accepted Activations; a child that becomes ready after cancellation is also disposed. Each Activation's disposal addresses that execution and is shared by all cleanup paths. In-flight host bindings remain the workflow adapter's responsibility after PTC stops the program.
+The host tracks pending starts separately from accepted Activations. Cancellation and deadline expiry abort pending starts and dispose accepted Activations; a child that becomes ready after the abort is also disposed. Each Activation's disposal addresses that execution and is shared by all cleanup paths. In-flight host bindings remain the workflow adapter's responsibility after PTC stops the program. For named conversations, the guest serializes calls sharing a name before they reach the host, and the host records each in-flight fresh start by name so a concurrent second appearance waits for the one child and then resumes it; names do not lock each other.
 
 ### Cancellation and outcomes
 
-The first accepted terminal outcome owns the run result. Cancellation stops the process immediately rather than waiting for a guest acknowledgement. Process settlement and child cleanup remain separate obligations; public disposal waits for both. Existing workflow start/end pairing and child lifecycle projection remain intact.
+The first accepted terminal outcome owns the run result: script completion or failure, cancellation, or deadline expiry (`errorCode: 'TIMEOUT'`). Cancellation and deadline expiry stop the process immediately rather than waiting for a guest acknowledgement. Process settlement and child cleanup remain separate obligations; public disposal waits for both. Existing workflow start/end pairing and child lifecycle projection remain intact.
 
 </details>
 
@@ -134,7 +135,7 @@ Independent of the parent request cache and of sibling children. Each child can 
 
 #### What the model sees
 
-The tool consumer presents the final JSON value and child count, or a workflow failure. Intermediate child outputs remain available to the script. Script parsing, helper misuse, child infrastructure failures and PTC execution failures produce errors; ordinary child failure produces `null` for the script to handle.
+The tool consumer presents the final JSON value and child count, or a workflow failure. Intermediate child outputs remain available to the script. Script parsing, helper misuse, child infrastructure failures, PTC execution failures and wall-clock deadline expiry (`TIMEOUT`) produce errors; ordinary child failure produces `null` for the script to handle.
 
 #### Token effect
 
@@ -152,7 +153,7 @@ These limits qualify workflow execution and cleanup.
 
 - **File confinement and cleanup inherit provider limits** — the Node PTC and subprocess providers define enforcement completeness and the managed process range.
 - **Workflow caps are cooperative** — helper counters limit ordinary scripts; they are not host-enforced security quotas or descendant token budgets.
-- **No overall elapsed deadline** — a run can remain active until it completes, fails or is cancelled. Caller deadlines still apply.
+- **The wall-clock deadline does not bound a stuck provider cleanup** — expiry aborts the script and running children, but result settlement and `dispose()` still await provider disposal and in-flight start contracts without a separate abandonment timer. Caller deadlines still apply.
 - **Child cleanup follows provider contracts** — the adapter awaits disposal and pending starts without a separate abandonment timer.
 - **The VM is not a security boundary** — withheld globals guide script authors; OS policy governs code that reaches Node.
 - **Cross-realm errors fail `instanceof Error` inside scripts** — branch on stable fields such as `name` and `code`.

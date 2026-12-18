@@ -7,7 +7,7 @@ kind: "package-reference"
 
 ## Summary
 
-This Client plugin adds a Read aloud control to the action row under each finalized assistant reply. A click reads the reply through the [`readAloud` Remote](../read-aloud/README.md) and plays the audio in the browser. The plugin requests one segment at a time, each only when little of the received audio is still unplayed, so stopping early leaves the later segments unsynthesized and unbilled.
+This Client plugin adds a Read aloud control to the action row under each finalized assistant reply. A click reads the reply through the [`readAloud` Remote](../read-aloud/README.md) and plays the audio in the browser. The plugin requests one segment at a time, each only when little of the received audio is still unplayed, so stopping early leaves the later segments unsynthesized and avoids needless local inference.
 
 ## Table of Contents
 
@@ -25,11 +25,11 @@ This Client plugin adds a Read aloud control to the action row under each finali
 
 The [read-aloud bundle](../read-aloud-bundle/README.md) enables this row. The control shows a speaker while idle, four pulsing bars from the click until sound and while playback waits for audio, and a moving waveform in the business color while the reply is read. Its tooltip is Read aloud, or Stop reading during a reading, and a second click stops. Starting another reply stops the one in progress.
 
-The control appears only while the Host reports synthesis `ready` and the current Peer may call `readAloud/synthesize`; without a DeepSeek account sign-in or API key it is absent. It stays for the message being read, so a reading can always be stopped. A row that is otherwise shown on hover or focus stays visible while its reply is read.
+The control appears only while the Host reports synthesis `ready` and the current Peer may call `readAloud/synthesize`; while local voices are unavailable it is absent. It stays for the message being read, so a reading can always be stopped. A row that is otherwise shown on hover or focus stays visible while its reply is read.
 
 A failure ends the reading after the audio already received has played, and a toast over the composer names the cause. After a failure that may pass (a busy or unreachable service, a timeout, an interrupted reply), the next click on the same reply continues at the failed segment. Leaving the Session stops its reading and discards its notice.
 
-The bundle's details hold the voice preference: a field lists the provider's voices, and choosing one saves it on the Host for readings started afterwards; a choice that was not saved is reported under the field. The speaker beside the field plays a short sample sentence in the saved voice with the same three states as the control, and its failure is reported as a toast; it is disabled while no credential is available, and leaving the details stops it. A reading and a sample replace each other. The details also state that synthesis is billed per submitted character, list the languages the service reads and that it detects the language from the text, link DeepSeek's speech synthesis guide in the UI language, and offer sign-in while no credential is available.
+The bundle's details hold the voice preference: a field lists the provider's voices, and choosing one saves it on the Host for readings started afterwards; a choice that was not saved is reported under the field. The speaker beside the field plays a short sample sentence in the saved voice with the same three states as the control, and its failure is reported as a toast; it is disabled while synthesis is not ready, and leaving the details stops it. Only the control for the voice being auditioned shows the busy state; the other voice controls stay idle. A reading and a sample replace each other. Optional Hindi and Nepali voice selectors appear when the registered providers list such voices. The details also state that reading synthesizes one segment at a time locally without an account or cloud API key and that English, Hindi, and Nepali are supported.
 
 -----
 

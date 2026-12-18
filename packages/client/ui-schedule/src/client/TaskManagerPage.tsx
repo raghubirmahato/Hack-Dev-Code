@@ -21,7 +21,7 @@ import { useRelativeClock } from './relative-clock.ts'
 import { formatScheduleFrequency, nextRunParts, taskName, zoneLabel } from './schedule-format.ts'
 import type { FrequencyZone } from './schedule-format.ts'
 import { ScheduleEmptyIllustration } from './ScheduleEmptyIllustration.tsx'
-import { ScheduleRecommendations } from './ScheduleRecommendations.tsx'
+import { createRecommendationIndex, ScheduleRecommendations } from './ScheduleRecommendations.tsx'
 import css from './TaskManagerPage.module.css'
 
 /** Injected catalog and task actions for the management page. */
@@ -157,8 +157,13 @@ export function TaskManagerPage(props: TaskManagerPageProps) {
   ), [records, statusFilter])
   const rows = useMemo(() => rowIndex.search(search), [rowIndex, search])
 
-  const showRecommendations = status === 'ready' && rows.length === 0 && search.trim() === ''
-    && (statusFilter === 'active' || statusFilter === 'all')
+  const recommendationIndex = useMemo(() => createRecommendationIndex(t), [t])
+  const recommendations = useMemo(() => recommendationIndex.search(search), [recommendationIndex, search])
+  const recommendationStatus = status === 'ready' && (statusFilter === 'active' || statusFilter === 'all')
+  // Search filters the templates too: while the query is non-empty, every
+  // matching template stays accessible even when tasks match or none do.
+  const showRecommendations = recommendationStatus && recommendations.length > 0
+    && (rows.length === 0 || search.trim() !== '')
   const emptyTitle = search.trim() !== '' ? 'list.noMatches'
     : statusFilter === 'paused' ? 'list.emptyPaused'
       : statusFilter === 'ended' ? 'list.emptyInactive'
@@ -370,13 +375,13 @@ export function TaskManagerPage(props: TaskManagerPageProps) {
                   {t('empty.action')}
                 </Button>
               </div>}
-              {showRecommendations && <ScheduleRecommendations t={t} onUse={onUseRecommendation} />}
               <ul className={css.listRows} aria-label={t('list.label')} aria-busy={status === 'loading'}>
                 {rows.map(record => (
                   <TaskRow key={record.id} record={record} selectedId={selectedId} detailId={detailId}
                     frequencyZone={frequencyZone} now={now} t={t} onSelect={selectRow} />
                 ))}
               </ul>
+              {showRecommendations && <ScheduleRecommendations entries={recommendations} t={t} onUse={onUseRecommendation} />}
             </div>
           </div>
         </div>

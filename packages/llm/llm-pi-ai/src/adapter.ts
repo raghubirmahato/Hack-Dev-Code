@@ -6,6 +6,7 @@
  * @module dsh-llm-pi-ai/adapter
  */
 
+import { randomUUID } from 'node:crypto'
 import type {
   Api,
   AuthContext,
@@ -30,6 +31,8 @@ import {
   QUOTA_EXCEEDED_CODE,
   requestImageHandleText,
   textOnlyImageText,
+  redactErrorCause,
+  secretHeaderValues,
   waitForKey,
 } from '@hackdevcode/dsh-llm'
 import type {
@@ -326,6 +329,22 @@ function requestHeaders(
 }
 
 /**
+ * Compute the routing session id passed to provider APIs. OpenCode and OpenCode Go reject requests without
+ * `x-opencode-session`, so sessionless calls receive a fresh opaque id for the request.
+ * @param provider - configured route provider id.
+ * @param sessionId - Session id carried by the request, when present.
+ * @returns the routing id to send, or undefined when the provider does not need one.
+ */
+function routingSessionId(
+  provider: string,
+  sessionId: GenerateOptions<string>['sessionId'],
+): string | undefined {
+  if (sessionId !== undefined) return String(sessionId)
+  if (provider === 'opencode' || provider === 'opencode-go') return `dsh-${randomUUID()}`
+  return undefined
+}
+
+/**
  * pi-ai-backed multi-provider adapter. Each operation reads the current
  * profiles, so a configuration change reaches the next request without a
  * restart; model descriptors come from the collection those profiles built.
@@ -528,6 +547,8 @@ export class PiAiAdapter extends LlmAdapter {
       options.reasoningEffort ?? profile.reasoning,
     )
     let apiKey = await this.config.resolveApiKey(options.provider, profile, options.sessionId)
+    const headerSecrets = profile.headers === undefined ? [] : secretHeaderValues(profile.headers)
+    const requestSecrets = (): string[] => apiKey === undefined ? headerSecrets : [...headerSecrets, apiKey]
     const refusedKeys = new Set<string>()
     let switchedModel = false
 
@@ -593,12 +614,13 @@ export class PiAiAdapter extends LlmAdapter {
         // The last response decides: pi-ai reports each one, and a call it
         // resends ends on the response to the request it sent last.
         let lastResponse: ProviderResponse | undefined
+        const routeSessionId = routingSessionId(options.provider, options.sessionId)
         const events = snapshot.models.streamSimple(wire, adoptForeignGeminiHistory(context, model), {
           ...profileOptions(profile, reasoning, apiKey),
           onResponse: (response) => { lastResponse = response },
           ...options.temperature === undefined ? {} : { temperature: options.temperature },
           ...options.maxTokens === undefined ? {} : { maxTokens: options.maxTokens },
-          ...options.sessionId === undefined ? {} : { sessionId: String(options.sessionId) },
+          ...routeSessionId === undefined ? {} : { sessionId: routeSessionId },
           signal: watchdog.signal,
           // Profile headers are deployment-owned; attribution names are
           // Harness-owned and therefore win collisions.
@@ -610,7 +632,7 @@ export class PiAiAdapter extends LlmAdapter {
           ? new Set(tools.map(tool => tool.name))
           : undefined
         const iterator = toStreamChunks(
-          events, model.contextWindow, options.signal, model.id, digest, () => lastResponse, inlineTools,
+          events, model.contextWindow, options.signal, model.id, digest, () => lastResponse, inlineTools, requestSecrets(),
         )[Symbol.asyncIterator]()
         let exhausted = false
         const retryKeys: string[] = []
@@ -730,12 +752,13 @@ export class PiAiAdapter extends LlmAdapter {
       }
     } catch (error: unknown) {
       if (timeoutOf(watchdog.signal, 'LLM_STREAM_IDLE_TIMEOUT') !== undefined) {
-        throw new LlmError(`pi-ai stream idle timeout after ${streamIdleTimeoutMs}ms`, 'TIMEOUT', { cause: error })
+        throw new LlmError(`pi-ai stream idle timeout after ${streamIdleTimeoutMs}ms`, 'TIMEOUT', { cause: redactErrorCause(error, requestSecrets()) })
       }
       if (options.signal?.aborted) {
-        throw new LlmError('pi-ai request aborted by caller', 'ABORTED', { cause: error })
+        throw new LlmError('pi-ai request aborted by caller', 'ABORTED', { cause: redactErrorCause(error, requestSecrets()) })
       }
-      throw error
+      if (error instanceof LlmError) throw error
+      throw redactErrorCause(error, requestSecrets())
     } finally {
       consumer.abort('pi-ai stream consumer stopped')
     }

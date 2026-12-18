@@ -1209,4 +1209,31 @@ Observe the frozen, lossless-JSON final outcome. Listener failures are contained
 Types: [Scoped](scope.md)
 
 Source: [`packages/core/tools/src/events.ts`](../../packages/core/tools/src/events.ts)
+
+<a id="toolssanitize-result--waterfall"></a>
+
+#### `tools/sanitize-result` — waterfall
+
+Transform the normalized outcome immediately before it is materialized, frozen, and observed by `tools/result`. Runs after `tools/post-execute` and the definition's `finalizeContent`, so a policy can scrub secrets from content, metadata, the canonical value, failure details, and deferred contexts before they persist or return to the model without re-rendering the tool output from its arguments. Listener failures become an error result. Scope-filtered dispatch (`@hackdevcode/dsh-scope`): agent-scoped listeners receive only that agent's calls.
+
+```ts cordis-catalog
+/**
+ * Transform the normalized outcome immediately before it is materialized,
+ * frozen, and observed by `tools/result`. Runs after `tools/post-execute`
+ * and the definition's `finalizeContent`, so a policy can scrub secrets
+ * from content, metadata, the canonical value, failure details, and
+ * deferred contexts before they persist or return to the model without
+ * re-rendering the tool output from its arguments. Listener failures
+ * become an error result.
+ * Scope-filtered dispatch (`@hackdevcode/dsh-scope`): agent-scoped listeners receive only that agent's calls.
+ * @param exec - the execution that just settled (name, parsed arguments, caller agent).
+ * @param result - the normalized result after post-execute policy and content finalization.
+ * @mode waterfall
+ */
+'tools/sanitize-result'(this: Scoped<ToolsService>, exec: ToolExecution, result: Readonly<ToolExecutionResult>, next: () => Promise<ToolExecutionResult>): Promise<ToolExecutionResult>
+```
+
+Types: [Scoped](scope.md)
+
+Source: [`packages/core/tools/src/events.ts`](../../packages/core/tools/src/events.ts)
 <!-- END GENERATED cordis-surface -->

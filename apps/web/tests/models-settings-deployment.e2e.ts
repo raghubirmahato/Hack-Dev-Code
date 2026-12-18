@@ -80,7 +80,7 @@ describe('web e2e: Models settings page beside a deployment\'s provider rows', (
     await page.goto(scaffold.authenticatedUrl, { waitUntil: 'load' })
     await openSettings(page, 'zh')
     const dialog = page.getByRole('dialog', { name: 'Settings' })
-    await dialog.getByRole('button', { name: '\u6a21\u578b', exact: true }).click()
+    await dialog.getByRole('button', { name: 'Models', exact: true }).click()
     await dialog.getByRole('button', { name: 'Edit Team Gateway (team-gateway)', exact: true }).waitFor()
   }, 120_000)
 
@@ -111,14 +111,14 @@ describe('web e2e: Models settings page beside a deployment\'s provider rows', (
 
     // The row's form is a pi-ai profile, so its card is the pi-ai card, filled from the home patch.
     await edit.click()
-    await card.getByText('Env var detected.\uff08HUB_TEAM_GATEWAY_API_KEY\uff09', { exact: true }).waitFor()
+    await card.getByText('Env var detected. (HUB_TEAM_GATEWAY_API_KEY)', { exact: true }).waitFor()
     await card.getByRole('button', { name: 'Advanced settings', exact: true }).click()
     await card.getByRole('button', { name: 'Model options 1', exact: true }).click()
     expect(await card.getByLabel('Display name', { exact: true }).first().getAttribute('placeholder')).toBe('Team Gateway')
     expect(await card.getByLabel('Base URL', { exact: true }).getAttribute('placeholder')).toBe('https://hub.example/v1')
     expect(await card.getByLabel('API protocol', { exact: true }).inputValue()).toBe('openai-completions')
     expect(await card.getByLabel('Model ID 1', { exact: true }).inputValue()).toBe('team-model')
-    await card.getByRole('button', { name: '\u53d6\u6d88', exact: true }).click()
+    await card.getByRole('button', { name: 'Cancel', exact: true }).click()
   })
 
   it('stores a key typed for a deployment\'s provider and leaves both patch files as they are', async () => {
@@ -126,8 +126,8 @@ describe('web e2e: Models settings page beside a deployment\'s provider rows', (
     const profilePatch = await readFile(profilePatchPath(), 'utf8')
     await edit.click()
     await card.getByLabel('API key', { exact: true }).fill('sk-e2e-team-gateway')
-    await card.getByRole('button', { name: '\u4fdd\u5b58', exact: true }).click()
-    await dialog.getByText('Saved Team Gateway (team-gateway)\u3002', { exact: true }).waitFor()
+    await card.getByRole('button', { name: 'Apply', exact: true }).click()
+    await dialog.getByText('Saved Team Gateway (team-gateway).', { exact: true }).waitFor()
     // The key goes to the credential store under the reference the row names; no settings write is made.
     expect(await readFile(join(home, '.credentials.yaml'), 'utf8')).toContain('HUB_TEAM_GATEWAY_API_KEY: sk-e2e-team-gateway')
     expect(await readFile(homePatchPath(), 'utf8')).toBe(HOME_PATCH)
@@ -140,11 +140,11 @@ describe('web e2e: Models settings page beside a deployment\'s provider rows', (
     await edit.click()
     await card.getByRole('button', { name: 'Advanced settings', exact: true }).click()
     await card.getByLabel('Base URL', { exact: true }).fill('https://hub.example/v2')
-    await card.getByRole('button', { name: '\u4fdd\u5b58', exact: true }).click()
+    await card.getByRole('button', { name: 'Apply', exact: true }).click()
     await card.getByText('Configuration for "llm-pi-ai-dsh-hub-team-gateway" is overridden by a home patch or command-line overlay', { exact: true }).waitFor()
     expect(await readFile(homePatchPath(), 'utf8')).toBe(HOME_PATCH)
     expect(await readFile(profilePatchPath(), 'utf8')).toBe(profilePatch)
-    await card.getByRole('button', { name: '\u53d6\u6d88', exact: true }).click()
+    await card.getByRole('button', { name: 'Cancel', exact: true }).click()
   })
 
   it('refuses a new provider under an ID the deployment uses', async () => {
@@ -156,7 +156,7 @@ describe('web e2e: Models settings page beside a deployment\'s provider rows', (
     await dialog.getByRole('tab', { name: 'Custom model API' }).click()
     await dialog.getByRole('textbox', { name: 'Provider ID', exact: true }).fill('team-gateway')
     await dialog.getByText('A provider already uses this ID.', { exact: true }).waitFor()
-    await dialog.getByRole('button', { name: '\u53d6\u6d88', exact: true }).click()
+    await dialog.getByRole('button', { name: 'Cancel', exact: true }).click()
   })
 
   it('edits the person\'s own provider in the dict of the profile patch and leaves the home patch as it is', async () => {
@@ -164,8 +164,8 @@ describe('web e2e: Models settings page beside a deployment\'s provider rows', (
     await dialog.getByRole('button', { name: 'Edit My Proxy (my-proxy)', exact: true }).click()
     await dialog.getByRole('button', { name: 'Advanced settings', exact: true }).click()
     await dialog.getByLabel('Base URL', { exact: true }).fill('https://my-proxy.example/v2')
-    await dialog.getByRole('button', { name: '\u4fdd\u5b58', exact: true }).click()
-    await dialog.getByText('Saved My Proxy (my-proxy)\u3002', { exact: true }).waitFor()
+    await dialog.getByRole('button', { name: 'Apply', exact: true }).click()
+    await dialog.getByText('Saved My Proxy (my-proxy).', { exact: true }).waitFor()
     const stored = await readFile(profilePatchPath(), 'utf8')
     expect(stored).toContain('baseURL: https://my-proxy.example/v2')
     // The write stays inside the dict: the profile patch gains no provider row.

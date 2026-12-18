@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url'
 import { chromium } from 'playwright'
 import { expect, it } from 'vitest'
 import { launchWebScaffold, captureStableAria, compareOrRefreshGolden, webSnapshotMode, watchConsole, type WebScaffold } from './scaffold.ts'
-import { ZH_BROWSER_LOCALE } from './support.ts'
+import { openSettings, ZH_BROWSER_LOCALE } from './support.ts'
 
 it('reports a failed install whose pnpm printed nothing with its command line, output, and log file', async () => {
   const scratch = await mkdtemp(join(tmpdir(), 'dsh-install-silent-'))
@@ -28,23 +28,27 @@ it('reports a failed install whose pnpm printed nothing with its command line, o
       const tripwire = watchConsole(page)
       await page.goto(scaffold.authenticatedUrl)
       await page.waitForSelector('[class*="frame"]')
-      if (await page.getByRole('dialog', { name: '\u8bbe\u7f6e' }).count() > 0) await page.keyboard.press('Escape')
-      await page.getByRole('navigation', { name: '\u5168\u5c40\u9762\u677f' }).getByRole('button', { name: '\u63d2\u4ef6', exact: true }).click()
-      await page.getByRole('button', { name: '\u6dfb\u52a0\u63d2\u4ef6', exact: true }).click()
+      await openSettings(page, 'zh')
+      const settings = page.getByRole('dialog', { name: 'Settings', exact: true })
+      await settings.getByRole('button', { name: 'Tools', exact: true }).click()
+      await settings.getByRole('button', { name: 'Plugins Open', exact: true }).click()
+      await settings.waitFor({ state: 'hidden' })
+      await page.getByRole('button', { name: 'Add plugin', exact: true }).click()
       const dialog = page.getByRole('dialog')
       await dialog.getByRole('textbox').fill('silent-package')
-      await dialog.getByRole('button', { name: '\u5b89\u88c5', exact: true }).click()
-      const failure = page.getByRole('dialog', { name: '\u63d2\u4ef6\u5b89\u88c5\u5931\u8d25', exact: true })
+      await dialog.getByRole('button', { name: 'Install', exact: true }).click()
+      const failure = page.getByRole('dialog', { name: 'The plugin could not be installed', exact: true })
       await failure.waitFor({ timeout: 20_000 })
       // The sentence names the failed stage; the details carry the Host's own record of the run.
-      await failure.getByText('\u5b89\u88c5\u547d\u4ee4\u5931\u8d25\uff0c\u539f\u56e0\u89c1\u5b89\u88c5\u8be6\u60c5', { exact: true }).waitFor()
-      await failure.getByRole('button', { name: '\u67e5\u770b\u5b89\u88c5\u8be6\u60c5', exact: true }).click()
+      await failure.getByText('The install command failed; the details say why', { exact: true }).waitFor()
+      await failure.getByRole('button', { name: 'Show install details', exact: true }).click()
       await failure.getByText('pnpm add silent-package', { exact: true }).waitFor()
       await failure.getByText(/Command failed with exit code 1:/).waitFor()
-      expect(await failure.getByText(/^\u5b8c\u6574\u65e5\u5fd7\uff1a.*pnpm\.log$/).count()).toBe(1)
+      expect(await failure.getByText(/^Full log: .*pnpm\.log$/).count()).toBe(1)
       expect(await readFile(join(profile, 'package.json'), 'utf8')).not.toContain('silent-package')
       const snapshot = (await captureStableAria(page, '[role="dialog"]', scaffold.workspaceCwd))
         .split(process.execPath).join('{{node}}')
+        .split(process.execPath.replaceAll('\\', '\\\\')).join('{{node}}')
         .split(scaffold.harnessHome).join('{{harnessHome}}')
         .replace(/operation-[A-Za-z0-9]+/g, 'operation-{{suffix}}')
       await compareOrRefreshGolden(

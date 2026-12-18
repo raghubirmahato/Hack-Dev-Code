@@ -51,7 +51,7 @@ it('routes automatic selection to the first available provider and follows avail
     const { speech } = await mounted(ctx, { defaultProvider: 'auto', autoOrder: ['cloud', 'local'], language: 'zh' })
     // No registered provider lists the saved hint yet, so it is reported as automatic detection.
     expect(speech.snapshot().selection).toEqual({ mode: 'auto', providerId: 'cloud', language: 'auto' })
-    const cloud = provider('cloud', ['auto'], { phase: 'unavailable', reason: 'sign-in-required' })
+    const cloud = provider('cloud', ['auto', 'zh'], { phase: 'unavailable', reason: 'sign-in-required' })
     const local = provider('local', ['auto', 'zh'], { phase: 'unprepared' })
     speech.register(cloud.value)
     expect(speech.snapshot().selection.providerId).toBe('cloud')
@@ -62,7 +62,7 @@ it('routes automatic selection to the first available provider and follows avail
     const next = stream.next()
     cloud.set({ phase: 'ready' })
     expect((await next).value).toMatchObject({ selection: { mode: 'auto', providerId: 'cloud', language: 'zh' } })
-    expect(speech.resolve({ audio })).toEqual({ provider: cloud.value, audio, language: 'auto' })
+    expect(speech.resolve({ audio })).toEqual({ provider: cloud.value, audio, language: 'zh' })
     expect(speech.resolve({ audio, providerId: local.value.info.id })).toMatchObject({ provider: local.value, language: 'zh' })
     local.set({ phase: 'unavailable', reason: 'sign-in-required' })
     cloud.set({ phase: 'unavailable', reason: 'sign-in-required' })
@@ -85,6 +85,24 @@ it('prefers a provider that records now over an earlier one that needs preparati
       cloud.set(phase === 'standby' ? { phase } : { phase, startedAt: 0 })
       expect(speech.snapshot().selection.providerId).toBe('cloud')
     }
+  } finally { await ctx.fiber.dispose() }
+})
+
+it('selects automatic providers that list the saved language before recording readiness', async () => {
+  const ctx = new Context()
+  try {
+    const { speech } = await mounted(ctx, { defaultProvider: 'auto', autoOrder: ['english', 'multilingual'], language: 'auto' })
+    const english = provider('english', ['auto', 'en'], { phase: 'ready' })
+    const multilingual = provider('multilingual', ['auto', 'en', 'hi', 'ne'], { phase: 'unprepared' })
+    speech.register(english.value)
+    speech.register(multilingual.value)
+    expect(speech.snapshot().selection).toEqual({ mode: 'auto', providerId: 'english', language: 'auto' })
+    await speech.configure({ language: 'ne' })
+    expect(speech.snapshot().selection).toEqual({ mode: 'auto', providerId: 'multilingual', language: 'ne' })
+    multilingual.set({ phase: 'ready' })
+    expect(speech.snapshot().selection).toEqual({ mode: 'auto', providerId: 'multilingual', language: 'ne' })
+    multilingual.set({ phase: 'failed', message: 'download failed' })
+    expect(speech.snapshot().selection).toEqual({ mode: 'auto', providerId: 'multilingual', language: 'ne' })
   } finally { await ctx.fiber.dispose() }
 })
 

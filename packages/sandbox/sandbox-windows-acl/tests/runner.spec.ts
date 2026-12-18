@@ -6,7 +6,7 @@
  */
 
 import { spawnSync } from 'node:child_process'
-import { existsSync, linkSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, linkSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -32,6 +32,12 @@ function runRunner(args: string[], timeoutMs = 30_000) {
     timeout: timeoutMs,
     encoding: 'utf8',
   })
+}
+
+function makeScratchDir(base: string, name: string): string {
+  const dir = join(base, name)
+  mkdirSync(dir)
+  return realpathSync.native(dir)
 }
 
 describe.skipIf(!isWin32 || !pwshAvailable())('windows-acl runner', () => {
@@ -662,4 +668,235 @@ TryOpen 'DIRECTORY' '${child}'
       expect(result.stderr).toContain('windows-acl-run: ')
     }
   }, 15_000)
+
+  it('seam-managed additional root: the extra SID writes E for its policy only and stays inert for a sibling without it', () => {
+    const workspace = makeScratchDir(scratchRoot, 'extra-seam-workspace')
+    const extra = makeScratchDir(scratchRoot, 'extra-seam-root')
+    const outside = makeScratchDir(scratchRoot, 'extra-seam-outside')
+    const tempA = realpathSync.native(mkdtempSync(join(isolatedTemp, 'extra-seam-temp-a-')))
+    const tempB = realpathSync.native(mkdtempSync(join(isolatedTemp, 'extra-seam-temp-b-')))
+    const workspaceSid = workspaceWriteSid(workspace)
+    const extraSid = workspaceWriteSid(extra)
+    const tempSidA = tempWriteSid(tempA)
+    const tempSidB = tempWriteSid(tempB)
+    expect(extraSid).not.toBe(workspaceSid)
+    const workspaceGrant = AclWriteGrant.create(workspaceSid)
+    const extraGrant = AclWriteGrant.create(extraSid)
+    const tempGrantA = AclWriteGrant.create(tempSidA)
+    const tempGrantB = AclWriteGrant.create(tempSidB)
+    const probe = [
+      "const fs = require('node:fs');",
+      "const targets = [['WORKSPACE', process.argv[1]], ['EXTRA', process.argv[2]], ['OUTSIDE', process.argv[3]], ['TEMP', process.argv[4]]];",
+      "for (const [name, target] of targets) { try { fs.writeFileSync(target, name); console.log(name + ': OK'); } catch { console.log(name + ': DENIED'); } }",
+    ].join('')
+    try {
+      workspaceGrant.add(workspace, true)
+      extraGrant.add(extra, true)
+      tempGrantA.add(tempA)
+      tempGrantB.add(tempB)
+
+      const withExtra = runRunner([
+        '--workspace', workspace, '--temp', tempA, '--mode', 'workspace-write',
+        '--write-sid', workspaceSid, '--temp-write-sid', tempSidA,
+        '--additional-root', extra, '--additional-write-sid', extraSid,
+        '--', process.execPath, '-e', probe,
+        join(workspace, 'a-workspace.txt'), join(extra, 'a-extra.txt'),
+        join(outside, 'a-outside.txt'), join(tempA, 'a-temp.txt'),
+      ])
+      expect(withExtra.status, `stderr: ${withExtra.stderr}`).toBe(0)
+      expect(withExtra.stdout).toContain('WORKSPACE: OK')
+      expect(withExtra.stdout).toContain('EXTRA: OK')
+      expect(withExtra.stdout).toContain('OUTSIDE: DENIED')
+      expect(withExtra.stdout).toContain('TEMP: OK')
+      expect(existsSync(join(workspace, 'a-workspace.txt'))).toBe(true)
+      expect(existsSync(join(extra, 'a-extra.txt'))).toBe(true)
+      expect(existsSync(join(outside, 'a-outside.txt'))).toBe(false)
+      expect(existsSync(join(tempA, 'a-temp.txt'))).toBe(true)
+      const icacls = spawnSync('icacls', [extra], { encoding: 'utf8' })
+      expect(icacls.status, `icacls failed: ${icacls.stderr}`).toBe(0)
+      expect(icacls.stdout).toContain(extraSid)
+
+      const sibling = runRunner([
+        '--workspace', workspace, '--temp', tempB, '--mode', 'workspace-write',
+        '--write-sid', workspaceSid, '--temp-write-sid', tempSidB,
+        '--', process.execPath, '-e', probe,
+        join(workspace, 'b-workspace.txt'), join(extra, 'b-extra.txt'),
+        join(outside, 'b-outside.txt'), join(tempB, 'b-temp.txt'),
+      ])
+      expect(sibling.status, `stderr: ${sibling.stderr}`).toBe(0)
+      expect(sibling.stdout).toContain('WORKSPACE: OK')
+      expect(sibling.stdout).toContain('EXTRA: DENIED')
+      expect(sibling.stdout).toContain('OUTSIDE: DENIED')
+      expect(sibling.stdout).toContain('TEMP: OK')
+      expect(existsSync(join(workspace, 'b-workspace.txt'))).toBe(true)
+      expect(existsSync(join(extra, 'b-extra.txt'))).toBe(false)
+      expect(existsSync(join(outside, 'b-outside.txt'))).toBe(false)
+    } finally {
+      workspaceGrant.dispose()
+      extraGrant.dispose()
+      tempGrantA.dispose()
+      tempGrantB.dispose()
+      rmSync(tempA, { recursive: true, force: true })
+      rmSync(tempB, { recursive: true, force: true })
+      rmSync(workspace, { recursive: true, force: true })
+      rmSync(extra, { recursive: true, force: true })
+      rmSync(outside, { recursive: true, force: true })
+    }
+  }, 60_000)
+
+  it('agentless workspace-write --additional-root derives its own SID and a workspace-only sibling cannot write E', () => {
+    const workspace = makeScratchDir(scratchRoot, 'extra-agentless-workspace')
+    const extra = makeScratchDir(scratchRoot, 'extra-agentless-root')
+    const outside = makeScratchDir(scratchRoot, 'extra-agentless-outside')
+    const probe = [
+      "const fs = require('node:fs');",
+      "const { join } = require('node:path');",
+      "const targets = [['WORKSPACE', process.argv[1]], ['EXTRA', process.argv[2]], ['OUTSIDE', process.argv[3]], ['PRIVATE-TEMP', join(process.env.TEMP, 'private.txt')]];",
+      "for (const [name, target] of targets) { try { fs.writeFileSync(target, name); console.log(name + ': OK'); } catch { console.log(name + ': DENIED'); } }",
+      "console.log('TEMP-ENV: ' + process.env.TEMP);",
+    ].join('')
+    const withExtra = runRunner([
+      '--workspace', workspace, '--temp', isolatedTemp, '--mode', 'workspace-write',
+      '--additional-root', extra,
+      '--', process.execPath, '-e', probe,
+      join(workspace, 'a-workspace.txt'), join(extra, 'a-extra.txt'), join(outside, 'a-outside.txt'),
+    ])
+    expect(withExtra.status, `stderr: ${withExtra.stderr}`).toBe(0)
+    expect(withExtra.stdout).toContain('WORKSPACE: OK')
+    expect(withExtra.stdout).toContain('EXTRA: OK')
+    expect(withExtra.stdout).toContain('OUTSIDE: DENIED')
+    expect(withExtra.stdout).toContain('PRIVATE-TEMP: OK')
+    expect(existsSync(join(workspace, 'a-workspace.txt'))).toBe(true)
+    expect(existsSync(join(extra, 'a-extra.txt'))).toBe(true)
+    expect(existsSync(join(outside, 'a-outside.txt'))).toBe(false)
+    const tempLine = withExtra.stdout.split(/\r?\n/u).find(line => line.startsWith('TEMP-ENV: '))
+    const ownedTemp = tempLine?.slice('TEMP-ENV: '.length)
+    expect(ownedTemp).toBeDefined()
+    expect(ownedTemp).not.toBe(isolatedTemp)
+    expect(ownedTemp?.startsWith(isolatedTemp)).toBe(true)
+    expect(existsSync(ownedTemp ?? '')).toBe(false)
+    const extraSid = workspaceWriteSid(extra)
+    expect(extraSid).not.toBe(workspaceWriteSid(workspace))
+    const icacls = spawnSync('icacls', [extra], { encoding: 'utf8' })
+    expect(icacls.status, `icacls failed: ${icacls.stderr}`).toBe(0)
+    expect(icacls.stdout).toContain(extraSid)
+
+    const sibling = runRunner([
+      '--workspace', workspace, '--temp', isolatedTemp, '--mode', 'workspace-write',
+      '--', process.execPath, '-e', probe,
+      join(workspace, 'b-workspace.txt'), join(extra, 'b-extra.txt'), join(outside, 'b-outside.txt'),
+    ])
+    expect(sibling.status, `stderr: ${sibling.stderr}`).toBe(0)
+    expect(sibling.stdout).toContain('WORKSPACE: OK')
+    expect(sibling.stdout).toContain('EXTRA: DENIED')
+    expect(sibling.stdout).toContain('OUTSIDE: DENIED')
+    expect(sibling.stdout).toContain('PRIVATE-TEMP: OK')
+    expect(existsSync(join(workspace, 'b-workspace.txt'))).toBe(true)
+    expect(existsSync(join(extra, 'b-extra.txt'))).toBe(false)
+    expect(existsSync(join(outside, 'b-outside.txt'))).toBe(false)
+    rmSync(workspace, { recursive: true, force: true })
+    rmSync(extra, { recursive: true, force: true })
+    rmSync(outside, { recursive: true, force: true })
+  }, 60_000)
+})
+
+describe('windows-acl runner argv validation (before Win32 initialization)', () => {
+  let root!: string
+  let workspaceDir!: string
+  let tempRoot!: string
+  let extraDir!: string
+  let extraDir2!: string
+  let parentExtra!: string
+  let nestedTemp!: string
+  let privateInsideExtra!: string
+  let missingDir!: string
+  let filePath!: string
+  let aliasPath!: string
+
+  beforeAll(() => {
+    root = realpathSync.native(mkdtempSync(join(tmpdir(), 'dsh-acl-runner-argv-')))
+    workspaceDir = join(root, 'workspace')
+    tempRoot = join(root, 'temp-root')
+    extraDir = join(root, 'extra')
+    extraDir2 = join(root, 'extra-two')
+    parentExtra = join(root, 'parent-extra')
+    nestedTemp = join(parentExtra, 'nested-temp')
+    privateInsideExtra = join(extraDir, 'private-temp')
+    for (const dir of [workspaceDir, tempRoot, extraDir, extraDir2, parentExtra, nestedTemp, privateInsideExtra]) {
+      mkdirSync(dir)
+    }
+    filePath = join(root, 'file.txt')
+    writeFileSync(filePath, 'file')
+    missingDir = join(root, 'missing')
+    aliasPath = join(root, 'alias')
+    symlinkSync(extraDir, aliasPath, process.platform === 'win32' ? 'junction' : 'dir')
+  })
+
+  afterAll(() => {
+    rmSync(root, { recursive: true, force: true })
+  })
+
+  function refuse(flags: readonly string[], pattern: RegExp): void {
+    const result = runRunner([...flags, '--', process.execPath, '-e', 'process.exit(99)'])
+    expect(result.status, `flags: ${flags.join(' ')}\nstderr: ${result.stderr}`).toBe(127)
+    expect(result.stderr).toContain('windows-acl-run: ')
+    expect(result.stderr).toMatch(pattern)
+  }
+
+  it('rejects additional flags under read-only before spawning', () => {
+    refuse(
+      ['--workspace', workspaceDir, '--temp', tempRoot, '--mode', 'read-only', '--additional-root', extraDir],
+      /read-only does not accept --additional-root or --additional-write-sid/u,
+    )
+    refuse([
+      '--workspace', workspaceDir, '--temp', tempRoot, '--mode', 'read-only',
+      '--additional-root', extraDir, '--additional-write-sid', workspaceWriteSid(extraDir),
+    ], /read-only does not accept --additional-root or --additional-write-sid/u)
+    refuse([
+      '--workspace', workspaceDir, '--temp', tempRoot, '--mode', 'read-only',
+      '--write-sid', workspaceWriteSid(workspaceDir), '--temp-write-sid', tempWriteSid(tempRoot),
+    ], /read-only does not accept --write-sid or --temp-write-sid/u)
+  }, 30_000)
+
+  it('requires complete matching seam pairs and rejects additional SID flags without the seam pair', () => {
+    const wsSid = workspaceWriteSid(workspaceDir)
+    const tempSid = tempWriteSid(tempRoot)
+    const extraSid = workspaceWriteSid(extraDir)
+    const base = ['--workspace', workspaceDir, '--temp', tempRoot, '--mode', 'workspace-write']
+    refuse([...base, '--write-sid', wsSid, '--temp-write-sid', tempSid, '--additional-root', extraDir],
+      /missing --additional-write-sid after --additional-root/u)
+    refuse([...base, '--write-sid', wsSid, '--temp-write-sid', tempSid, '--additional-write-sid', extraSid],
+      /missing --additional-root before --additional-write-sid/u)
+    refuse([...base, '--write-sid', wsSid, '--temp-write-sid', tempSid,
+      '--additional-root', extraDir, '--additional-write-sid', 'S-1-4-1-2'],
+    /--additional-write-sid does not match --additional-root/u)
+    refuse([...base, '--write-sid', wsSid, '--additional-root', extraDir, '--additional-write-sid', extraSid],
+      /requires --write-sid and --temp-write-sid together/u)
+    refuse([...base, '--additional-root', extraDir, '--additional-write-sid', extraSid],
+      /--additional-write-sid requires --write-sid and --temp-write-sid/u)
+  }, 30_000)
+
+  it('rejects missing, non-directory, non-physical, duplicate, and workspace-colliding additional roots', () => {
+    const base = ['--workspace', workspaceDir, '--temp', tempRoot, '--mode', 'workspace-write']
+    refuse([...base, '--additional-root', missingDir], /--additional-root is not an existing directory/u)
+    refuse([...base, '--additional-root', filePath], /--additional-root is not an existing directory/u)
+    refuse([...base, '--additional-root', aliasPath], /must be the physical directory path/u)
+    refuse([...base, '--additional-root', extraDir, '--additional-root', extraDir], /duplicate --additional-root/u)
+    refuse([...base, '--additional-root', extraDir2, '--additional-root', workspaceDir],
+      /--additional-root must differ from --workspace/u)
+  }, 30_000)
+
+  it('rejects a temp root inside an additional writable root in agentless and seam-managed flows', () => {
+    refuse(
+      ['--workspace', workspaceDir, '--temp', nestedTemp, '--mode', 'workspace-write', '--additional-root', parentExtra],
+      /Windows ACL temp root must be outside every additional writable root/u,
+    )
+    refuse([
+      '--workspace', workspaceDir, '--temp', privateInsideExtra, '--mode', 'workspace-write',
+      '--write-sid', workspaceWriteSid(workspaceDir),
+      '--temp-write-sid', tempWriteSid(privateInsideExtra),
+      '--additional-root', extraDir,
+      '--additional-write-sid', workspaceWriteSid(extraDir),
+    ], /Windows ACL temp root must be outside every additional writable root/u)
+  }, 30_000)
 })

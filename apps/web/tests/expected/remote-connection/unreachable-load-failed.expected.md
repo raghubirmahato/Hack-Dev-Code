@@ -3,7 +3,7 @@
   - region "Access address":
     - heading "Access address" [level=3]
     - alert: Could not load remote connection settings. Try again.
-    - button "重试"
+    - button "Try again"
   - region "Pairing requests":
     - heading "Pairing requests" [level=3]
     - paragraph: Open this app on the other device and request pairing. Compare the codes before approving.

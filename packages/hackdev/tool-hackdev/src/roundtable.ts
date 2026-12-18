@@ -30,7 +30,7 @@ const ANGLES = [
   },
   {
     id: 'logician',
-    brief: 'Logic, math and code. Work the problem through step by step: check each inference and calculation, and where the question involves code, read it and run small commands or tests to see how it really behaves. Point out reasoning on the board that does not follow.',
+    brief: 'Logic, math and code. Work the problem through step by step: check each inference and calculation, and where the question involves code, read the files and run only small proven read-only inspection commands (such as ls, cat, grep, git diff) to see how it is written and behaves. Point out reasoning on the board that does not follow.',
   },
   {
     id: 'contrarian',
@@ -168,7 +168,7 @@ const PROTOCOL = [
   'Roundtable protocol: the roundtable has ONE shared board and no private messages. Each post has to (a member name such as researcher, logician, contrarian, captain, or all), kind, an optional ref (the number of the post it is about) and a short text.',
   '- finding: something you established, with its evidence. question: something you need another member to check. answer: your reply to a question addressed to you (ref it). support or challenge: your verdict on another member\'s claim, with the reason (ref it). revision: you changed your own answer, and why.',
   '- Answer every question addressed to you. Challenge a claim only with a concrete reason, and support one only when you checked it. Do not repeat what is already on the board.',
-  '- You investigate only: read files, search, run read-only commands and look things up, but never create, edit or delete project files.',
+  '- You investigate only: read files, search, run proven read-only inspection commands and look things up, but never create, edit or delete project files, run tests or builds, or install anything. If behavior can only be shown by running a test or build, say in your answer that it was not verified.',
   '- answer is your current full answer to the question; confidence is 0 to 1.',
 ].join('\n')
 
@@ -210,11 +210,11 @@ async function runMember(m, round) {
   } catch (error) {
     log('@' + m.name + ' failed in round ' + round + ': ' + String(error && error.message ? error.message : error))
   }
-  if (raw === null || typeof raw !== 'object') {
-    post('captain', ['all'], 'finding', '@' + m.name + ' returned nothing in round ' + round + '.', null, round)
+  if (raw === null || typeof raw !== 'object' || !isText(raw.answer)) {
+    post('captain', ['all'], 'finding', '@' + m.name + ' returned no usable answer in round ' + round + '.', null, round)
     return
   }
-  const confidence = typeof raw.confidence === 'number' && raw.confidence >= 0 && raw.confidence <= 1 ? raw.confidence : 0.5
+  const confidence = typeof raw.confidence === 'number' && Number.isFinite(raw.confidence) && raw.confidence >= 0 && raw.confidence <= 1 ? raw.confidence : 0.5
   const changed = answers[m.name] !== undefined && answers[m.name].answer !== raw.answer
   answers[m.name] = { answer: clip(raw.answer, 3000), confidence: confidence }
   addPosts(m.name, raw.posts, round)
@@ -229,8 +229,8 @@ for (let round = 1; round <= maxRounds; round++) {
   rounds = round
   phase(round === 1 ? 'Explore' : 'Discuss')
   await Promise.all(specialists.map(function (m) { return runMember(m, round) }))
-  if (round === maxRounds) break
-  // The captain steers: puts open questions to the right members and calls an end once the disagreements are settled.
+  // The captain steers after every round (the last included, so a one-round discussion can still reach consensus):
+  // it puts open questions to the right members and calls an end once the disagreements are settled.
   phase('Discuss')
   const from = shownUpTo.captain || 0
   shownUpTo.captain = board.length
@@ -244,15 +244,18 @@ for (let round = 1; round <= maxRounds; round++) {
   let steer = null
   try {
     steer = await agent(prompt + 'After round ' + round + ', the board shows:\n' + boardFor('captain', from) + '\n\nCurrent answers:\n' + answersText
-      + '\n\nAs captain: find where the members disagree or left a claim unchecked, and put each open point to the member best placed to settle it (a question or challenge addressed to that member). Set consensus to true only when the answers agree in substance and no challenge is left unanswered; then post nothing. summary is one or two sentences on where the discussion stands.',
+      + '\n\nAs captain: find where the members disagree or left a claim unchecked, and put each open point to the member best placed to settle it (a question or challenge addressed to that member). Set consensus to true only when the answers agree in substance and no challenge is left unanswered; then post nothing. summary is one or two sentences on where the discussion stands.'
+      + (round === maxRounds ? ' This is the last allowed round: set consensus true only if the members now agree, and otherwise summarize the remaining disagreement for the final answer.' : ''),
     forRole('planner', { label: 'Roundtable: @captain (after round ' + round + ')', phase: 'Discuss', schema: steerSchema, session: captain.session }))
   } catch (error) {
     log('@captain could not steer after round ' + round + ': ' + String(error && error.message ? error.message : error))
   }
-  if (steer !== null && typeof steer === 'object') {
+  if (steer !== null && typeof steer === 'object' && typeof steer.consensus === 'boolean') {
     if (isText(steer.summary)) summaries.push('Round ' + round + ': ' + clip(steer.summary, 400))
     addPosts('captain', steer.posts, round)
     if (steer.consensus === true) { consensus = true; break }
+  } else if (steer !== null) {
+    log('@captain returned no usable steering after round ' + round)
   }
 }
 
@@ -287,7 +290,7 @@ return {
   kind: 'roundtable',
   question: question,
   answer: clip(final.answer, 12000),
-  confidence: typeof final.confidence === 'number' ? Math.max(0, Math.min(1, final.confidence)) : 0.5,
+  confidence: typeof final.confidence === 'number' && Number.isFinite(final.confidence) ? Math.max(0, Math.min(1, final.confidence)) : 0.5,
   consensus: consensus,
   agreed: textList(final.agreed).map(function (s) { return clip(s, 400) }).slice(0, 20),
   disputes: (Array.isArray(final.disputes) ? final.disputes : []).filter(function (d) { return d !== null && typeof d === 'object' && isText(d.topic) })

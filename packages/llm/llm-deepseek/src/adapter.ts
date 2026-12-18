@@ -1,6 +1,8 @@
 /** Direct Messages transport with one cancellable lifecycle per model request. */
 
-import { attributionHeaders, LlmAdapter, LlmError, waitForKey } from '@hackdevcode/dsh-llm'
+import {
+  attributionHeaders, LlmAdapter, LlmError, redactErrorCause, redactSecrets, secretHeaderValues, waitForKey,
+} from '@hackdevcode/dsh-llm'
 import type { GenerateOptions, ImageAttachmentAccessResolver, PreparedAdapterCall, StreamChunk } from '@hackdevcode/dsh-llm'
 import type { DeepSeekLlmApiJson } from '@hackdevcode/dsh-deepseek-llm-api-extensions'
 import { idleWatchdog, timeoutOf } from '@hackdevcode/dsh-timeout'
@@ -82,10 +84,10 @@ export class DeepSeekAdapter<C extends Connection = Connection> extends LlmAdapt
         yield next.value
       }
     } catch (error) {
-      if (timeoutOf(watchdog.signal, 'MESSAGES_IDLE') !== undefined) throw new LlmError('DeepSeek Messages stream idle timeout', 'TIMEOUT', { cause: error })
-      if (options.signal?.aborted) throw new LlmError('DeepSeek Messages request aborted', 'ABORTED', { cause: error })
+      if (timeoutOf(watchdog.signal, 'MESSAGES_IDLE') !== undefined) throw new LlmError('DeepSeek Messages stream idle timeout', 'TIMEOUT', { cause: redactErrorCause(error) })
+      if (options.signal?.aborted) throw new LlmError('DeepSeek Messages request aborted', 'ABORTED', { cause: redactErrorCause(error) })
       if (error instanceof LlmError) throw error
-      throw new LlmError('DeepSeek Messages transport failed', 'TRANSPORT', { cause: error })
+      throw new LlmError('DeepSeek Messages transport failed', 'TRANSPORT', { cause: redactErrorCause(error) })
     } finally {
       consumer.abort()
       // The abort above owns the socket teardown. A demand the deadline abandoned
@@ -180,7 +182,8 @@ export class DeepSeekAdapter<C extends Connection = Connection> extends LlmAdapt
           }
           const detail = providerErrorDetail(raw)
           if (await files.retry(detail)) continue
-          const failure = providerError(raw, response.status, response.headers)
+          const secrets = secretHeaderValues(auth.headers)
+          const failure = providerError(raw, response.status, response.headers, secrets)
           // A refused credential is swapped for the next one and the same request is sent again,
           // so a rate limit never costs the conversation its position. Uploaded file ids belong to
           // the refused credential, so the retry carries images inline.
@@ -194,12 +197,16 @@ export class DeepSeekAdapter<C extends Connection = Connection> extends LlmAdapt
             continue
           }
           const message = files.errorMessage(response.status, failure.message, detail)
-          throw LlmError.fromFailure({ ...failure.failure, message }, { cause: new Error(text) })
+          throw LlmError.fromFailure(
+            { ...failure.failure, message: redactSecrets(message, secrets) },
+            { cause: redactErrorCause(new Error(text), secrets) },
+          )
         }
         await extensions.accept()
         if (response.body === null) throw new LlmError('DeepSeek Messages returned no response body', 'EMPTY_RESPONSE')
         try {
-          yield* translate(parseSse(response.body, activity), options.model)
+          const secrets = secretHeaderValues(auth.headers)
+          yield* translate(parseSse(response.body, activity, secrets), options.model, secrets)
         } catch (error) {
           // A refusal that arrives after output began cannot be resent in place. Rest the key so the next
           // attempt of this step takes another one, and report it as retryable so that attempt happens.

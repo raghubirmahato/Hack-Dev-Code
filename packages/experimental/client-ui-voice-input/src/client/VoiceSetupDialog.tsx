@@ -29,7 +29,7 @@ const BODY = { install: 'setupPrompt.body', 'install-or-sign-in': 'choicePrompt.
 export function VoiceSetupDialog({ open, kind, onDismiss, onOpenDetails, onSignIn, onUseLocal, t }: VoiceSetupDialogProps) {
   const offersSignIn = kind === 'sign-in' || kind === 'install-or-sign-in'
   const signIn = offersSignIn && onSignIn !== undefined
-  const details = onOpenDetails !== undefined && kind !== 'sign-in'
+  const details = onOpenDetails !== undefined && (kind !== 'sign-in' || onSignIn === undefined)
   return <Modal open={open} title={t(TITLE[kind])} closeLabel={t('cancel')} onClose={onDismiss} description={t(BODY[kind])}
     footer={<>
       {kind === 'sign-in' && onUseLocal !== undefined

@@ -309,8 +309,17 @@
   grid-area: options;
   min-width: 0;
   min-height: 0;
-  padding: 4px 28px 28px;
+  padding: 4px 28px 0;
   overflow-y: auto;
+}
+
+/* Trailing space after the last section keeps its bottom inset while allowing
+   sticky row actions to reach the dialog's bottom edge and cover the content
+   scrolling beneath them (padding on the scroll container would stop them). */
+.options::after {
+  content: '';
+  display: block;
+  height: 28px;
 }
 
 /* Browsers below 768px use the full-viewport panel and horizontal navigation.
@@ -384,7 +393,11 @@
   }
 
   :global(html:not([data-windows-titlebar]):not([data-platform='darwin'])) .options {
-    padding: 0 16px 24px;
+    padding: 0 16px 0;
+  }
+
+  :global(html:not([data-windows-titlebar]):not([data-platform='darwin'])) .options::after {
+    height: 24px;
   }
 }
 

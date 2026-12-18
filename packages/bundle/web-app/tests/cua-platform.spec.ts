@@ -34,7 +34,8 @@ it.each(['darwin', 'win32', 'linux'])('loads the exported patch directly on %s a
     await ctx.loader.await()
     const imports = imported.mock.calls.map(call => call[0])
     expect(imports.includes('@hackdevcode/dsh-computer-use')).toBe(true)
-    expect(imports.includes('@hackdevcode/dsh-computer-use-cua-driver-native')).toBe(platform !== 'darwin')
+    // Linux mounts the driver directly; on Windows it waits for the Computer use switch.
+    expect(imports.includes('@hackdevcode/dsh-computer-use-cua-driver-native')).toBe(platform === 'linux')
     expect(imports.includes('@hackdevcode/dsh-browser-use')).toBe(true)
     expect(imports.includes('@hackdevcode/dsh-browser-use-chrome-devtools-mcp')).toBe(true)
     expect(imports).not.toContain('@hackdevcode/dsh-cua-macos')
@@ -44,6 +45,7 @@ it.each(['darwin', 'win32', 'linux'])('loads the exported patch directly on %s a
     const afterEnable = imported.mock.calls.map(call => call[0])
     expect(afterEnable.includes('@hackdevcode/dsh-cua')).toBe(platform !== 'linux')
     expect(afterEnable.includes('@hackdevcode/dsh-cua-macos')).toBe(platform === 'darwin')
+    expect(afterEnable.includes('@hackdevcode/dsh-computer-use-cua-driver-native')).toBe(platform !== 'darwin')
     // cua-windows stays opt-in because cua-driver covers Windows; app-cast stays opt-in off by default.
     expect(afterEnable.includes('@hackdevcode/dsh-cua-windows')).toBe(false)
     expect(afterEnable.includes('@hackdevcode/dsh-app-cast')).toBe(false)
@@ -52,6 +54,12 @@ it.each(['darwin', 'win32', 'linux'])('loads the exported patch directly on %s a
       await Promise.resolve(disable?.())
       await ctx.loader.await()
       expect([...ctx.loader.entries()].some(entry => entry.options.id === 'cua-macos')).toBe(false)
+    }
+    if (platform === 'win32') {
+      // Turning Computer use off unmounts the Windows desktop driver with the rest of the group.
+      await Promise.resolve(disable?.())
+      await ctx.loader.await()
+      expect([...ctx.loader.entries()].some(entry => entry.options.id === 'cua-driver')).toBe(false)
     }
   } finally {
     await ctx.fiber.dispose()

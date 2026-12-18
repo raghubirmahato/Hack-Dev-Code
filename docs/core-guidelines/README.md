@@ -31,7 +31,7 @@ These guidelines are to Hack Dev Code what the C++ Core Guidelines are to C++: t
 
 A rule belongs here when it would still apply if the code implemented a different feature. Examples are rules about interfaces, types, errors, resource ownership, concurrency, state, component structure, and data formats.
 
-Business-domain rules do not belong here. A rule that describes what one feature, subsystem, or product decision must do lives with its owner: the package README, the [subsystem page](../subsystems/README.md), or an [Agent Note](../../.agents/notes/README.md). Review checks for one artifact's known bug classes live in [defensive patterns](../defensive-patterns/README.md).
+Business-domain rules do not belong here. A rule that describes what one feature, subsystem, or product decision must do lives with its owner: the package README, the [subsystem page](../subsystems/README.md), or an Agent Note. Review checks for one artifact's known bug classes live in [defensive patterns](../defensive-patterns/README.md).
 
 ## Introduction
 

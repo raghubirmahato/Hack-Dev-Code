@@ -477,6 +477,16 @@ export default class PluginMarket extends TypertRemoteService {
   private async fetchIndexBody(
     url: string, signal: AbortSignal, failed: (reason: string, cause?: unknown) => RemoteError,
   ): Promise<Uint8Array> {
+    let checked: string
+    try {
+      checked = normalizeIndexUrl(url)
+    } catch (error) {
+      if (error instanceof RemoteError) throw error
+      throw failed('invalid index URL', error)
+    }
+    if (checked !== url) {
+      throw new RemoteError('plugin-market/invalid-index-url', `Index URL is not in canonical form; use ${checked}`, { url, reason: 'configured' })
+    }
     let response: Response
     try {
       response = await fetch(url, { signal, redirect: 'error', headers: { accept: 'application/json' } })

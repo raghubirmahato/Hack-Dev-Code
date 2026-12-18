@@ -1653,3 +1653,95 @@ describe('Session summary projection replacement', () => {
     expect(entry?.title).toBe('fresh')
   })
 })
+
+describe('per-session cache pruning', () => {
+  it('prunes projection stores and list caches when a session is removed, and reappears without stale values', async ({ mock, remote }) => {
+    const manager = makeManager(mock, remote)
+    onTestFinished(() => manager.dispose())
+    remote.session.list.mockResolvedValueOnce(ok({ items: [summary(S1), summary(S2)] as never[] }))
+    await manager.refreshList()
+    manager.handleControlFrame({ type: 'projection', sessionId: S1, changes: [{ key: 'title', val: 'Stale title' }], seq: 1 })
+    manager.handleControlFrame({ type: 'projection', sessionId: S2, changes: [{ key: 'title', val: 'Kept title' }], seq: 1 })
+    expect(manager.projectionValues(S1)).toEqual({ title: 'Stale title' })
+
+    manager.handleSessionRemoved(S1)
+
+    expect(manager.projectionValues(S1)).toBeUndefined()
+    expect(manager.getListSnapshot().projectionsBySession[S1]).toBeUndefined()
+    expect(manager.projectionValues(S2)).toEqual({ title: 'Kept title' })
+
+    manager.handleSessionAdded(summary(S1))
+    const row = manager.getListSnapshot().items.find(item => item.sessionId === S1)
+    expect(row?.title).toBeUndefined()
+    expect(row?.projectionValues).toBeUndefined()
+    expect(manager.getListSnapshot().projectionsBySession[S1]).toBeUndefined()
+    expect(manager.projectionValues(S1)).toBeUndefined()
+  })
+
+  it('prunes absent projection stores and load state on a full refresh, and reappears with fresh reads', async ({ mock, remote }) => {
+    const manager = makeManager(mock, remote)
+    onTestFinished(() => manager.dispose())
+    remote.session.list.mockResolvedValueOnce(ok({ items: [summary(S1), summary(S2)] as never[] }))
+    await manager.refreshList()
+    manager.handleControlFrame({ type: 'projection', sessionId: S1, changes: [{ key: 'title', val: 'Stale title' }], seq: 1 })
+    remote.session.projections.mockResolvedValueOnce(ok({ kind: 'sequenced', asOfSeq: 2, values: { title: 'Stale title' } }))
+    await manager.refreshProjections(S1)
+    expect(manager.getListSnapshot().projectionsBySession[S1]).toMatchObject({ state: 'ready' })
+    manager.handleControlFrame({ type: 'projection', sessionId: S2, changes: [{ key: 'title', val: 'Kept title' }], seq: 1 })
+
+    remote.session.list.mockResolvedValueOnce(ok({ items: [summary(S2)] as never[] }))
+    await manager.refreshList()
+
+    expect(manager.projectionValues(S1)).toBeUndefined()
+    expect(manager.getListSnapshot().projectionsBySession[S1]).toBeUndefined()
+    expect(manager.projectionValues(S2)).toEqual({ title: 'Kept title' })
+
+    manager.handleSessionAdded(summary(S1))
+    expect(manager.projectionValues(S1)).toBeUndefined()
+    expect(manager.getListSnapshot().items.find(item => item.sessionId === S1)?.title).toBeUndefined()
+    remote.session.projections.mockResolvedValueOnce(ok({ kind: 'sequenced', asOfSeq: 1, values: { title: 'Fresh title' } }))
+    await manager.refreshProjections(S1)
+    expect(remote.session.projections).toHaveBeenCalledTimes(2)
+    expect(manager.projectionValues(S1)).toEqual({ title: 'Fresh title' })
+  })
+
+  it('replaces absent projection blocks when the refresh has the same store count', async ({ mock, remote }) => {
+    const manager = makeManager(mock, remote)
+    onTestFinished(() => manager.dispose())
+    const S3 = 'fk-m3' as SessionId
+    remote.session.list.mockResolvedValueOnce(ok({ items: [summary(S1), summary(S2)] as never[] }))
+    await manager.refreshList()
+    manager.handleControlFrame({ type: 'projection', sessionId: S1, changes: [{ key: 'title', val: 'Old title' }], seq: 1 })
+    expect(manager.getListSnapshot().projectionsBySession[S1]?.values).toEqual({ title: 'Old title' })
+
+    remote.session.list.mockResolvedValueOnce(ok({ items: [
+      summary(S2),
+      { ...summary(S3), projections: { kind: 'cached', asOfSeq: 1, values: { title: 'New title' } } },
+    ] as never[] }))
+    await manager.refreshList()
+
+    expect(manager.getListSnapshot().projectionsBySession[S1]).toBeUndefined()
+    expect(manager.projectionValues(S1)).toBeUndefined()
+    expect(manager.getListSnapshot().projectionsBySession[S3]).toEqual({
+      values: { title: 'New title' }, state: 'idle', error: null,
+    })
+  })
+
+  it('keeps a retired catalog parent store while children still resolve through it', async ({ mock, remote }) => {
+    const manager = makeManager(mock, remote)
+    onTestFinished(() => manager.dispose())
+    remote.session.list.mockResolvedValueOnce(ok({ items: [summary(S1), summary(S2)] as never[] }))
+    await manager.refreshList()
+    const catalog = [{ id: S2, createdAt: 1, mode: 'continuable' as const, label: 'worker' }]
+    manager.handleControlFrame({ type: 'projection', sessionId: S1, changes: [{ key: 'subagentCatalog', val: catalog }], seq: 1 })
+
+    remote.session.list.mockResolvedValueOnce(ok({ items: [] as never[] }))
+    await manager.refreshList()
+
+    expect(manager.subagentAddress(S2)).toEqual({
+      parentSessionId: S1, childSessionId: S2, mode: 'continuable',
+    })
+    expect(manager.getListSnapshot().projectionsBySession[S1]?.values.subagentCatalog).toEqual(catalog)
+    expect(manager.getListSnapshot().projectionsBySession[S2]).toBeUndefined()
+  })
+})

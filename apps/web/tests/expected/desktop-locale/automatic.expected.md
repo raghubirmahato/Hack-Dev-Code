@@ -35,6 +35,6 @@
   - button "Queue message"
   - text: Performance & usage Choose how much performance and usage information to show
   - button "Detailed"
-  - text: Upload Session Log when using the official model API Help improve DeepSeek models and products.
+  - text: Upload Session Log when using the official model API Sends the session log to the official DeepSeek API with model requests when enabled.
   - switch "Upload Session Log when using the official model API"
   - text: Current version: {{version}}

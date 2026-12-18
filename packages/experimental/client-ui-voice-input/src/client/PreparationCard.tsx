@@ -157,7 +157,6 @@ export function VoicePreparation({ useSpeechReadiness, useAccountSignIn, signIn,
     finally { setSaving(false) }
   }, [configureProp])
   const selected = selectedProvider(catalog)
-  const cloud = catalog?.providers.find(provider => provider.location === 'cloud')
   const cleanupEnabled = catalog?.dictation?.cleanup ?? true
   const vocabulary = catalog?.dictation?.vocabulary ?? []
   const addVocabularyTerm = useCallback((): void => {
@@ -170,13 +169,31 @@ export function VoicePreparation({ useSpeechReadiness, useAccountSignIn, signIn,
   const removeVocabularyTerm = (term: string): void => {
     void configure({ vocabulary: vocabulary.filter(item => item !== term) })
   }
-  // Automatic can pick the cloud provider, so its cost and guide show with Automatic as with an explicit cloud choice.
-  const cloudBilled = cloud !== undefined && (catalog?.selection.mode === 'auto' || selected?.location === 'cloud')
+  // Billing and the DeepSeek guide apply only while the provider a recording would use is cloud-hosted.
+  const cloudBilled = selected?.location === 'cloud'
+  const accountManagedCloud = cloudBilled && selected.authKind !== 'api-key'
   // Key order is the menu order: automatic detection, primary languages, then remaining recognition languages.
   const languageNames: Readonly<Record<string, string>> = {
     auto: props.t('auto'), zh: props.t('zh'), en: props.t('en'), ne: props.t('ne'), hi: props.t('hi'),
     ur: props.t('ur'), bn: props.t('bn'), ta: props.t('ta'), yue: props.t('yue'), ja: props.t('ja'),
     es: props.t('es'), fr: props.t('fr'), de: props.t('de'), ru: props.t('ru'), pt: props.t('pt'), ko: props.t('ko'),
+    tr: props.t('tr'), pl: props.t('pl'), ca: props.t('ca'), nl: props.t('nl'), ar: props.t('ar'),
+    sv: props.t('sv'), it: props.t('it'), id: props.t('id'), fi: props.t('fi'), vi: props.t('vi'),
+    he: props.t('he'), uk: props.t('uk'), el: props.t('el'), ms: props.t('ms'), cs: props.t('cs'),
+    ro: props.t('ro'), da: props.t('da'), hu: props.t('hu'), no: props.t('no'), th: props.t('th'),
+    hr: props.t('hr'), bg: props.t('bg'), lt: props.t('lt'), la: props.t('la'), mi: props.t('mi'),
+    ml: props.t('ml'), cy: props.t('cy'), sk: props.t('sk'), te: props.t('te'), fa: props.t('fa'),
+    lv: props.t('lv'), sr: props.t('sr'), az: props.t('az'), sl: props.t('sl'), kn: props.t('kn'),
+    et: props.t('et'), mk: props.t('mk'), br: props.t('br'), eu: props.t('eu'), is: props.t('is'),
+    hy: props.t('hy'), mn: props.t('mn'), bs: props.t('bs'), kk: props.t('kk'), sq: props.t('sq'),
+    sw: props.t('sw'), gl: props.t('gl'), mr: props.t('mr'), pa: props.t('pa'), si: props.t('si'),
+    km: props.t('km'), sn: props.t('sn'), yo: props.t('yo'), so: props.t('so'), af: props.t('af'),
+    oc: props.t('oc'), ka: props.t('ka'), be: props.t('be'), tg: props.t('tg'), sd: props.t('sd'),
+    gu: props.t('gu'), am: props.t('am'), yi: props.t('yi'), lo: props.t('lo'), uz: props.t('uz'),
+    fo: props.t('fo'), ht: props.t('ht'), ps: props.t('ps'), tk: props.t('tk'), nn: props.t('nn'),
+    mt: props.t('mt'), sa: props.t('sa'), lb: props.t('lb'), my: props.t('my'), bo: props.t('bo'),
+    tl: props.t('tl'), mg: props.t('mg'), as: props.t('as'), tt: props.t('tt'), haw: props.t('haw'),
+    ln: props.t('ln'), ha: props.t('ha'), ba: props.t('ba'), jw: props.t('jw'), su: props.t('su'),
   }
   const language = catalog?.selection.language
   const languages = offeredLanguages(catalog, Object.keys(languageNames))
@@ -199,7 +216,7 @@ export function VoicePreparation({ useSpeechReadiness, useAccountSignIn, signIn,
       </p>}
       {cloudBilled && <p className={css.billing}>
         <span>{props.t('cloudBilling')}</span>
-        <a className={css.link} href={props.t('cloudGuideUrl')} target="_blank" rel="noopener noreferrer">{props.t('cloudGuide')}</a>
+        {accountManagedCloud && <a className={css.link} href={props.t('cloudGuideUrl')} target="_blank" rel="noopener noreferrer">{props.t('cloudGuide')}</a>}
       </p>}
       <label>{props.t('language')}<select value={catalog.selection.language} disabled={!readiness.connected || saving}
         onChange={(event) => { void configure({ language: event.target.value }) }}>
@@ -238,7 +255,7 @@ export function VoicePreparation({ useSpeechReadiness, useAccountSignIn, signIn,
       {error && <p role="alert">{props.t('failed', { message: error })}</p>}
     </div>}
     {cards.map(provider => <PreparationCard key={provider.id} provider={provider} connected={readiness.connected}
-      signIn={signInPresent ? signIn : undefined} {...props} />)}
+      signIn={signInPresent && provider.authKind !== 'api-key' ? signIn : undefined} {...props} />)}
     {!catalog && <p role="status">{props.t('loading')}</p>}
     {readiness.error && <p role="alert">{props.t('failed', { message: readiness.error })}</p>}
   </div>

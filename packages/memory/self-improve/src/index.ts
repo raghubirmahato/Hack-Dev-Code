@@ -1,12 +1,14 @@
 /**
  * Sandboxed worktree self-improvement service enforcing path limits, eval gating,
- * automatic rollback for data changes, and review branches for code/prompt/AGENTS.md changes.
+ * staged data evaluation, durable journaled live commits, and review branches for
+ * code/prompt/AGENTS.md changes.
  * @module @hackdevcode/dsh-self-improve
  */
 
 import { Context, Service } from '@hackdevcode/cordis'
 import s from '@hackdevcode/schemastery'
 import { SelfImproveError } from './errors.ts'
+import { fileJournalDir, recoverPendingFileTransactions, withFileJournalLock } from './journal.ts'
 import {
   assertAllowedPath,
   classifyPath,
@@ -83,6 +85,15 @@ export class SelfImproveService extends Service {
   }
 
   /**
+   * Recover uncommitted journaled live file edits left by a crash before the service
+   * becomes available. Fails startup loudly when a journal or backup cannot be verified.
+   */
+  protected async [Service.init](): Promise<void> {
+    await withFileJournalLock(fileJournalDir(this.runner.repoRoot), () =>
+      recoverPendingFileTransactions(fileJournalDir(this.runner.repoRoot), this.runner.repoRoot))
+  }
+
+  /**
    * Validate a candidate edit path against the self-improvement sandbox policy.
    * @param relativePath - repository-relative path to verify.
    * @returns canonical POSIX relative path when allowed.
@@ -102,7 +113,10 @@ export class SelfImproveService extends Service {
 
   /**
    * Run a self-improvement proposal inside an isolated worktree under sandbox and eval limits.
-   * @param proposal - candidate file edits and/or transactional data mutation.
+   * Data file edits are evaluated on the isolated copy and committed live through a checksummed
+   * crash-recovery journal. A `dataMutation` is staged and evaluated in isolation, then committed
+   * live only after evals pass with zero regressions.
+   * @param proposal - candidate file edits or transactional data mutation.
    * @param evalRunner - injectable evaluation callback executed against the isolated worktree.
    * @returns terminal outcome (`review-branch-created`, `applied`, or `rolled-back`).
    */
@@ -114,10 +128,12 @@ export class SelfImproveService extends Service {
   }
 
   /**
-   * Evaluate a standalone transactional data-store mutation (such as website playbooks)
-   * with automatic snapshot rollback on failure or regression.
-   * @param options - proposal metadata, snapshot/apply/restore hooks, and evaluation callback.
-   * @returns `{ status: 'applied', ... }` or `{ status: 'rolled-back', ... }`.
+   * Evaluate a standalone data-store mutation (such as website playbooks) on an isolated
+   * staged copy. Live state is untouched during staging and evaluation and changes only when
+   * `commit` runs after passing evals with zero regressions and optional verification.
+   * Regression or throw discards the staged candidate without modifying live state.
+   * @param options - proposal metadata, staged stage/apply/commit/discard hooks, and evaluation callback.
+   * @returns `{ status: 'applied', ... }` after live commit or `{ status: 'rolled-back', ... }` when the staged candidate was discarded.
    */
   evaluateDataMutation<T>(options: EvaluateDataMutationOptions<T>): Promise<DataMutationEvalResult> {
     return evaluateDataMutation(options)

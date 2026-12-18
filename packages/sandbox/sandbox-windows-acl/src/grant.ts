@@ -1,5 +1,5 @@
 /**
- * Reuse standing workspace grants and revoke private temp grants on disposal. Dispose even after a partial
+ * Reuse standing workspace and additional-root grants and revoke private temp grants on disposal. Dispose even after a partial
  * grant failure and report every cleanup failure.
  * @see [Mechanism](../README.md#mechanism)
  * @module @hackdevcode/dsh-sandbox-windows-acl/grant
@@ -14,12 +14,12 @@ import * as abi from './win32-abi.ts'
 /**
  * One write SID's provider-lifetime grant materialization: the parsed SID
  * pointer plus every directory whose DACL currently carries its ACE and whose
- * label ACL carries the Low mandatory label. Workspace paths are added
- * STANDING (their security descriptor edits are the cross-session reuse cache
- * and outlive the grant — dispose() skips revoking them, or the next
- * provision would re-propagate the whole tree); temp paths are revocable
- * (dispose() revokes them — an inheritable ACE must not outlive its
- * session's temp directory). Create with {@link AclWriteGrant.create};
+ * label ACL carries the Low mandatory label. Workspace and additional-root
+ * paths are added STANDING (their security descriptor edits are the
+ * cross-session reuse cache and outlive the grant — dispose() skips revoking
+ * them, or the next provision would re-propagate the whole tree); temp paths
+ * are revocable (dispose() revokes them — an inheritable ACE must not outlive
+ * its session's temp directory). Create with {@link AclWriteGrant.create};
  * dispose revokes the revocable paths and frees every SID.
  */
 export class AclWriteGrant {
@@ -51,7 +51,7 @@ export class AclWriteGrant {
    * and the world SID their ambient-delete deny names, and open the binding
    * table (lazily, once per server). Fail-closed: any failure throws — nothing
    * is granted yet.
-   * @param writeSid - the workspace (`S-1-4-x-y`) or temp (`S-1-4-x-y-1`) capability SID string.
+   * @param writeSid - a workspace/additional-root (`S-1-4-x-y`) or temp (`S-1-4-x-y-1`) capability SID string.
    * @param api - optional already-resolved bindings (tests).
    * @returns the ready grant (no ACEs yet).
    */
@@ -91,8 +91,8 @@ export class AclWriteGrant {
    * materialization and dispose the instance to revoke the paths granted so
    * far.
    * @param path - the directory whose DACL and label gain the grant.
-   * @param standing - the edits outlive this grant (the workspace reuse
-   *   cache; dispose() skips revoking it). Default false (revoked on
+   * @param standing - the edits outlive this grant (the workspace/additional-root
+   *   reuse cache; dispose() skips revoking them). Default false (revoked on
    *   dispose — the temp-directory lifecycle).
    */
   add(path: string, standing = false): void {

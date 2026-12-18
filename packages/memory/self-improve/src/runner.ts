@@ -1,20 +1,30 @@
 /**
- * Isolated git worktree runner, evaluation gate, automatic rollback, and standalone
- * data-mutation evaluator for self-improvement proposals.
+ * Isolated git worktree runner, evaluation gate, staged data-mutation evaluator,
+ * and durable journaled live commit for self-improvement proposals.
  * @module @hackdevcode/dsh-self-improve/runner
  */
 
 import { execFile } from 'node:child_process'
-import { randomBytes } from 'node:crypto'
-import { cp, lstat, mkdir, mkdtemp, readFile, realpath, rename, rm, writeFile } from 'node:fs/promises'
+import { cp, mkdir, mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
+import { basename, join, resolve, sep } from 'node:path'
 import { promisify } from 'node:util'
 import { HarnessError } from '@hackdevcode/dsh-error'
 import { SelfImproveError } from './errors.ts'
+import {
+  applyFileEdits,
+  applyFileTransaction,
+  beginFileTransaction,
+  fileJournalDir,
+  finalizeFileTransaction,
+  recoverPendingFileTransactions,
+  rollbackFileTransaction,
+  withFileJournalLock,
+} from './journal.ts'
 import { assertAllowedPath, classifyProposalKind } from './policy.ts'
 import type {
   ChangeCategory,
+  DataMutation,
   DataMutationEvalResult,
   EvalContext,
   EvalOutcome,
@@ -39,9 +49,14 @@ interface ValidatedEdit {
   readonly delete: boolean
 }
 
+interface StagedCandidate<T> {
+  readonly value: T
+  discarded: boolean
+}
+
 /**
  * Determine whether an evaluation outcome represents a failure or regression that must
- * trigger automatic rollback for data changes.
+ * discard a staged data candidate and prevent live commit.
  * @param outcome - evaluation result returned by an `EvalRunner` or `evaluate` callback.
  * @returns regression status and an actionable reason when `regressed` is true.
  */
@@ -98,62 +113,6 @@ export function sanitizeBranchSegment(id: string): string {
   return cleaned
 }
 
-function isPathInsideRoot(rootDir: string, candidatePath: string): boolean {
-  const rel = relative(rootDir, candidatePath)
-  return rel === '' || (!rel.startsWith('..') && !isAbsolute(rel))
-}
-
-function resolveInsideRoot(rootDir: string, normalizedPosixPath: string): string {
-  const root = resolve(rootDir)
-  const target = resolve(root, normalizedPosixPath)
-  const prefix = root.endsWith(sep) ? root : `${root}${sep}`
-  if (!target.startsWith(prefix) || !isPathInsideRoot(root, target)) {
-    throw new SelfImproveError(
-      `Resolved path "${normalizedPosixPath}" escapes isolated root "${root}".`,
-      'SELF_IMPROVE_PROTECTED_PATH',
-      { path: normalizedPosixPath, ruleId: 'path-traversal' },
-    )
-  }
-  return target
-}
-
-async function assertSafeRealTarget(rootDir: string, normalizedPosixPath: string): Promise<string> {
-  const target = resolveInsideRoot(rootDir, normalizedPosixPath)
-  const realRoot = await realpath(resolve(rootDir))
-  const segments = normalizedPosixPath.split('/').filter(segment => segment.length > 0)
-  let current = realRoot
-  let deepestExisting = realRoot
-
-  for (const segment of segments) {
-    current = join(current, segment)
-    try {
-      const stats = await lstat(current)
-      if (stats.isSymbolicLink()) {
-        throw new SelfImproveError(
-          `Self-improvement sandbox denied symlink along target path "${normalizedPosixPath}".`,
-          'SELF_IMPROVE_PROTECTED_PATH',
-          { path: normalizedPosixPath, ruleId: 'symlink-denied' },
-        )
-      }
-      deepestExisting = current
-    } catch (error) {
-      if (error instanceof SelfImproveError) throw error
-      if ((error as NodeJS.ErrnoException).code === 'ENOENT') break
-      throw error
-    }
-  }
-
-  const deepestReal = await realpath(deepestExisting)
-  if (!isPathInsideRoot(realRoot, deepestReal)) {
-    throw new SelfImproveError(
-      `Self-improvement sandbox denied target path escaping real root: "${normalizedPosixPath}".`,
-      'SELF_IMPROVE_PROTECTED_PATH',
-      { path: normalizedPosixPath, ruleId: 'symlink-denied' },
-    )
-  }
-  return target
-}
-
 async function runGit(cwd: string, args: readonly string[]): Promise<{ stdout: string; stderr: string }> {
   try {
     const result = await execFileAsync('git', [...args], {
@@ -185,49 +144,6 @@ async function isGitRepository(dir: string): Promise<boolean> {
     return result.stdout.trim() === 'true'
   } catch {
     return false
-  }
-}
-
-async function writeFileAtomic(dest: string, content: string | Buffer): Promise<void> {
-  const parent = dirname(dest)
-  await mkdir(parent, { recursive: true })
-  const tempPath = join(parent, `.self-improve-${process.pid}-${randomBytes(6).toString('hex')}.tmp`)
-  try {
-    if (typeof content === 'string') {
-      await writeFile(tempPath, content, 'utf8')
-    } else {
-      await writeFile(tempPath, content)
-    }
-    await rename(tempPath, dest)
-  } catch (error) {
-    try {
-      await rm(tempPath, { force: true })
-    } catch (_tempCleanupFailed) {
-      // A leftover temp sibling file holds no live state and the primary error is rethrown.
-    }
-    throw error
-  }
-}
-
-async function applyEditsToDirectory(rootDir: string, edits: readonly ValidatedEdit[]): Promise<void> {
-  for (const edit of edits) {
-    const target = await assertSafeRealTarget(rootDir, edit.normalizedPath)
-    if (edit.delete) {
-      await rm(target, { force: true })
-    } else {
-      await writeFileAtomic(target, edit.content ?? '')
-    }
-  }
-}
-
-async function restoreFileSnapshots(rootDir: string, snapshots: ReadonlyMap<string, Buffer | null>): Promise<void> {
-  for (const [normalizedPath, original] of snapshots) {
-    const dest = await assertSafeRealTarget(rootDir, normalizedPath)
-    if (original === null) {
-      await rm(dest, { force: true })
-    } else {
-      await writeFileAtomic(dest, original)
-    }
   }
 }
 
@@ -276,6 +192,13 @@ function validateProposal<T>(proposal: SelfImproveProposal<T>): {
     normalizedPaths.push(normalizedPath)
   }
 
+  if (proposal.dataMutation !== undefined && validatedEdits.length > 0) {
+    throw new SelfImproveError(
+      `Proposal "${proposal.id}" cannot combine file edits and a dataMutation; submit separate proposals so each live commit has a single atomic target.`,
+      'SELF_IMPROVE_INVALID_PROPOSAL',
+    )
+  }
+
   // Fail-safe category: code, prompt, or AGENTS.md edits can NEVER be downgraded to 'data'.
   const inferred = classifyProposalKind(normalizedPaths)
   const effectiveCategory: ChangeCategory =
@@ -293,12 +216,84 @@ function validateProposal<T>(proposal: SelfImproveProposal<T>): {
   return { validatedEdits, normalizedPaths, effectiveCategory }
 }
 
+async function stageCandidate<T>(
+  mutation: DataMutation<T>,
+  proposalId: string,
+): Promise<StagedCandidate<T>> {
+  try {
+    const value = await mutation.stage()
+    return { value, discarded: false }
+  } catch (stageError) {
+    if (stageError instanceof HarnessError) throw stageError
+    throw new SelfImproveError(
+      `Failed to stage isolated candidate data for proposal "${proposalId}".`,
+      'SELF_IMPROVE_STAGE_FAILED',
+      { cause: stageError },
+    )
+  }
+}
+
+async function discardCandidate<T>(
+  mutation: DataMutation<T>,
+  staged: StagedCandidate<T>,
+): Promise<void> {
+  if (staged.discarded) return
+  staged.discarded = true
+  if (mutation.discard === undefined) return
+  try {
+    await mutation.discard(staged.value)
+  } catch (_discardFailed) {
+    // Staged resources are isolated from live state; cleanup failure cannot invalidate live data.
+  }
+}
+
+async function applyCandidate<T>(
+  mutation: DataMutation<T>,
+  staged: StagedCandidate<T>,
+  proposalId: string,
+): Promise<void> {
+  try {
+    await mutation.apply(staged.value)
+  } catch (applyError) {
+    await discardCandidate(mutation, staged)
+    if (applyError instanceof HarnessError) throw applyError
+    throw new SelfImproveError(
+      `Failed to apply candidate data mutation to its staged copy for proposal "${proposalId}".`,
+      'SELF_IMPROVE_APPLY_FAILED',
+      { cause: applyError },
+    )
+  }
+}
+
+async function commitCandidate<T>(
+  mutation: DataMutation<T>,
+  staged: StagedCandidate<T>,
+  proposalId: string,
+): Promise<void> {
+  try {
+    await mutation.commit(staged.value)
+  } catch (commitError) {
+    await discardCandidate(mutation, staged)
+    if (commitError instanceof HarnessError) throw commitError
+    throw new SelfImproveError(
+      `Failed to commit staged data mutation for proposal "${proposalId}".`,
+      'SELF_IMPROVE_COMMIT_FAILED',
+      { cause: commitError },
+    )
+  }
+  await discardCandidate(mutation, staged)
+}
+
 /**
- * Evaluate a standalone transactional data-store mutation (e.g. SQLite or JSON website
- * playbooks) and automatically roll back to the pre-change snapshot on any failure or
- * eval regression.
- * @param options - proposal metadata, snapshot/apply/restore hooks, and evaluator callback.
- * @returns `{ status: 'applied', applied: true, evalOutcome }` or `{ status: 'rolled-back', applied: false, evalOutcome, reason }`.
+ * Evaluate a standalone data-store mutation (e.g. SQLite or JSON website playbooks) on an
+ * isolated staged copy. Live state is untouched during staging and evaluation and changes
+ * only when `mutation.commit` runs after evals pass with zero regressions and optional
+ * pre-commit verification succeeds. A regression, evaluation throw, or verification throw
+ * discards the staged candidate without modifying live state.
+ * @param options - proposal metadata, staged stage/apply/commit/discard hooks, and evaluator callback.
+ * @returns `{ status: 'applied', applied: true, evalOutcome }` after live commit or
+ *   `{ status: 'rolled-back', applied: false, evalOutcome, reason }` when the staged candidate
+ *   was discarded and live state is unchanged.
  */
 export async function evaluateDataMutation<T>(
   options: EvaluateDataMutationOptions<T>,
@@ -310,43 +305,23 @@ export async function evaluateDataMutation<T>(
     )
   }
 
-  const snapshot = await options.mutation.snapshot()
-  const rollback = async (trigger: unknown): Promise<void> => {
-    try {
-      await options.mutation.restore(snapshot)
-    } catch (restoreError) {
-      throw new SelfImproveError(
-        `Failed to restore data snapshot after failure in proposal "${options.id}".`,
-        'SELF_IMPROVE_ROLLBACK_FAILED',
-        { cause: restoreError ?? trigger },
-      )
-    }
-  }
-
-  try {
-    await options.mutation.apply()
-  } catch (applyError) {
-    await rollback(applyError)
-    if (applyError instanceof HarnessError) throw applyError
-    throw new SelfImproveError(
-      `Failed to apply candidate data mutation for proposal "${options.id}".`,
-      'SELF_IMPROVE_APPLY_FAILED',
-      { cause: applyError },
-    )
-  }
+  const { mutation } = options
+  const staged = await stageCandidate(mutation, options.id)
+  await applyCandidate(mutation, staged, options.id)
 
   const context: EvalContext = {
     proposalId: options.id,
     title: options.title,
     category: 'data',
     paths: [],
+    stagedData: staged.value,
   }
 
   let evalOutcome: EvalOutcome
   try {
-    evalOutcome = await options.evaluate(context)
+    evalOutcome = await options.evaluate(staged.value, context)
   } catch (evalError) {
-    await rollback(evalError)
+    await discardCandidate(mutation, staged)
     if (evalError instanceof HarnessError) throw evalError
     throw new SelfImproveError(
       `Evaluation failed for data mutation proposal "${options.id}".`,
@@ -355,9 +330,15 @@ export async function evaluateDataMutation<T>(
     )
   }
 
-  const regression = isEvalRegression(evalOutcome)
+  let regression: RegressionCheck
+  try {
+    regression = isEvalRegression(evalOutcome)
+  } catch (regressionError) {
+    await discardCandidate(mutation, staged)
+    throw regressionError
+  }
   if (regression.regressed) {
-    await rollback(undefined)
+    await discardCandidate(mutation, staged)
     return {
       status: 'rolled-back',
       applied: false,
@@ -368,18 +349,19 @@ export async function evaluateDataMutation<T>(
 
   if (options.verify !== undefined) {
     try {
-      await options.verify()
+      await options.verify(staged.value)
     } catch (verifyError) {
-      await rollback(verifyError)
+      await discardCandidate(mutation, staged)
       if (verifyError instanceof HarnessError) throw verifyError
       throw new SelfImproveError(
-        `Post-apply verification failed for data mutation proposal "${options.id}".`,
+        `Pre-commit verification failed for data mutation proposal "${options.id}"; live data was not modified.`,
         'SELF_IMPROVE_APPLY_FAILED',
         { cause: verifyError },
       )
     }
   }
 
+  await commitCandidate(mutation, staged, options.id)
   return {
     status: 'applied',
     applied: true,
@@ -392,7 +374,12 @@ export async function evaluateDataMutation<T>(
  * - Unconditionally denies writes to protected eval, sandbox, permission, credential, and audit paths.
  * - Isolates candidate edits in a temporary git worktree (or temp copy for non-git data roots).
  * - Routes code, prompt, and `AGENTS.md` proposals exclusively to review branches (`self-improve/<id>`).
- * - Gates data proposals on passing evals with zero regressions and rolls back automatically on failure.
+ * - Evaluates data file edits inside the isolated copy, then commits live files through a
+ *   checksummed durable journal with crash recovery before any new run or service startup.
+ * - Serializes all runs and service-startup recovery for one root through `<journal>/run.lock`;
+ *   a live owner keeps its lock, while a dead owner's lock is taken over after crash recovery.
+ * - Evaluates `dataMutation` candidates on isolated staged state and commits them live only after
+ *   passing evals with zero regressions.
  */
 export class SelfImproveRunner {
   /** Target repository or data directory root. */
@@ -404,6 +391,7 @@ export class SelfImproveRunner {
   private readonly gitAuthorName: string
   private readonly gitAuthorEmail: string
   private readonly postApplyVerify?: (repoRoot: string, paths: readonly string[]) => Promise<void>
+  private readonly journalDir: string
 
   /**
    * @param options - runner configuration including `repoRoot` and optional branch/worktree overrides.
@@ -412,6 +400,7 @@ export class SelfImproveRunner {
     this.repoRoot = resolve(options.repoRoot ?? process.cwd())
     this.branchPrefix = options.branchPrefix ?? DEFAULT_BRANCH_PREFIX
     this.worktreeBaseDir = resolve(options.worktreeBaseDir ?? tmpdir())
+    this.journalDir = fileJournalDir(this.repoRoot)
     this.gitAuthorName = options.gitAuthorName ?? DEFAULT_GIT_AUTHOR_NAME
     this.gitAuthorEmail = options.gitAuthorEmail ?? DEFAULT_GIT_AUTHOR_EMAIL
     if (options.postApplyVerify !== undefined) {
@@ -421,7 +410,7 @@ export class SelfImproveRunner {
 
   /**
    * Execute a self-improvement proposal inside an isolated worktree under sandbox limits.
-   * @param proposal - candidate edits and/or transactional data mutation.
+   * @param proposal - candidate edits or transactional data mutation.
    * @param evalRunner - injectable evaluation callback invoked against the isolated worktree.
    * @returns outcome describing whether a review branch was created, data was applied, or data rolled back.
    */
@@ -441,27 +430,37 @@ export class SelfImproveRunner {
       )
     }
 
-    // 2. Create isolated worktree (git worktree when repoRoot is a git repo, else isolated temp copy).
+    return withFileJournalLock(this.journalDir, () =>
+      this.runLocked(proposal, evalRunner, { validatedEdits, normalizedPaths, effectiveCategory }, sanitizedId, useGit))
+  }
+
+  /** Run one proposal with the per-root journal lock held, after validation outside the lock. */
+  private async runLocked<T>(
+    proposal: SelfImproveProposal<T>,
+    evalRunner: EvalRunner,
+    validated: {
+      readonly validatedEdits: readonly ValidatedEdit[]
+      readonly normalizedPaths: readonly string[]
+      readonly effectiveCategory: ChangeCategory
+    },
+    sanitizedId: string,
+    useGit: boolean,
+  ): Promise<SelfImproveResult> {
+    const { validatedEdits, normalizedPaths, effectiveCategory } = validated
+
+    // 2. Recover any uncommitted live file transaction from a prior crash before new work starts.
+    await recoverPendingFileTransactions(this.journalDir, this.repoRoot)
+
+    // 3. Create isolated worktree (git worktree when repoRoot is a git repo, else isolated temp copy).
     await mkdir(this.worktreeBaseDir, { recursive: true })
     const tempParent = await mkdtemp(join(this.worktreeBaseDir, 'dsh-self-improve-'))
     const worktreeDir = join(tempParent, 'worktree')
     let gitWorktreeCreated = false
+    let stagedCandidate: StagedCandidate<T> | undefined
 
-    let hasDataSnapshot = false
-    let dataSnapshot: T | undefined
-
-    const restoreDataMutation = async (): Promise<void> => {
-      if (!hasDataSnapshot || proposal.dataMutation === undefined) return
-      try {
-        await proposal.dataMutation.restore(dataSnapshot as T)
-        hasDataSnapshot = false
-      } catch (restoreError) {
-        throw new SelfImproveError(
-          `Failed to restore dataMutation snapshot for proposal "${proposal.id}".`,
-          'SELF_IMPROVE_ROLLBACK_FAILED',
-          { cause: restoreError },
-        )
-      }
+    const discardStaged = async (): Promise<void> => {
+      if (stagedCandidate === undefined || proposal.dataMutation === undefined) return
+      await discardCandidate(proposal.dataMutation, stagedCandidate)
     }
 
     try {
@@ -474,45 +473,39 @@ export class SelfImproveRunner {
           recursive: true,
           verbatimSymlinks: true,
           filter: (source) => {
+            const resolvedSource = resolve(source)
+            if (resolvedSource === this.journalDir || resolvedSource.startsWith(`${this.journalDir}${sep}`)) {
+              return false
+            }
             const name = basename(source)
             return name !== '.git' && name !== 'node_modules'
           },
         })
       }
 
-      // 3. Apply candidate file edits ONLY inside the isolated worktree.
-      await applyEditsToDirectory(worktreeDir, validatedEdits)
+      // 4. Apply candidate file edits ONLY inside the isolated worktree.
+      await applyFileEdits(worktreeDir, validatedEdits)
 
-      // 4. For data proposals with an in-process dataMutation, snapshot and apply before eval.
+      // 5. Stage and apply an in-process dataMutation on isolated state; live data stays untouched.
       if (proposal.dataMutation !== undefined) {
-        dataSnapshot = await proposal.dataMutation.snapshot()
-        hasDataSnapshot = true
-        try {
-          await proposal.dataMutation.apply()
-        } catch (applyError) {
-          await restoreDataMutation()
-          if (applyError instanceof HarnessError) throw applyError
-          throw new SelfImproveError(
-            `Failed to apply candidate dataMutation for proposal "${proposal.id}".`,
-            'SELF_IMPROVE_APPLY_FAILED',
-            { cause: applyError },
-          )
-        }
+        stagedCandidate = await stageCandidate(proposal.dataMutation, proposal.id)
+        await applyCandidate(proposal.dataMutation, stagedCandidate, proposal.id)
       }
 
-      // 5. Run evaluation suite against the isolated worktree.
+      // 6. Run evaluation suite against the isolated worktree and staged candidate state.
       const evalContext: EvalContext = {
         proposalId: proposal.id,
         title: proposal.title,
         category: effectiveCategory,
         paths: normalizedPaths,
+        ...(stagedCandidate === undefined ? {} : { stagedData: stagedCandidate.value }),
       }
 
       let evalOutcome: EvalOutcome
       try {
         evalOutcome = await evalRunner(worktreeDir, evalContext)
       } catch (evalError) {
-        await restoreDataMutation()
+        await discardStaged()
         if (evalError instanceof HarnessError) throw evalError
         throw new SelfImproveError(
           `Evaluation runner failed for proposal "${proposal.id}".`,
@@ -521,7 +514,7 @@ export class SelfImproveRunner {
         )
       }
 
-      // 6. Enforce category-specific landing rule.
+      // 7. Enforce category-specific landing rule.
       if (effectiveCategory === 'review-only') {
         const branchName = `${this.branchPrefix}${sanitizedId}`
         await runGit(worktreeDir, ['checkout', '-b', branchName])
@@ -547,10 +540,10 @@ export class SelfImproveRunner {
         }
       }
 
-      // 7. Data proposal: roll back automatically on any failure or regression.
+      // 8. Data proposal: discard staged candidate on regression without touching live state.
       const regression = isEvalRegression(evalOutcome)
       if (regression.regressed) {
-        await restoreDataMutation()
+        await discardStaged()
         return {
           status: 'rolled-back',
           category: 'data',
@@ -561,50 +554,46 @@ export class SelfImproveRunner {
         }
       }
 
-      // 8. Data proposal passed evals: snapshot target files, apply atomically, verify, rollback on throw.
-      const fileSnapshots = new Map<string, Buffer | null>()
-      for (const edit of validatedEdits) {
-        if (fileSnapshots.has(edit.normalizedPath)) continue
-        let dest: string
-        try {
-          dest = await assertSafeRealTarget(this.repoRoot, edit.normalizedPath)
-        } catch (pathError) {
-          await restoreDataMutation()
-          throw pathError
+      if (proposal.dataMutation !== undefined) {
+        // validateProposal rejects combined edits and dataMutation, so this is the only live commit target.
+        if (stagedCandidate === undefined) {
+          throw new SelfImproveError(
+            `Staged dataMutation for proposal "${proposal.id}" was not available to commit.`,
+            'SELF_IMPROVE_COMMIT_FAILED',
+          )
         }
-        try {
-          fileSnapshots.set(edit.normalizedPath, await readFile(dest))
-        } catch (error) {
-          if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
-            fileSnapshots.set(edit.normalizedPath, null)
-          } else {
-            await restoreDataMutation()
-            throw new SelfImproveError(
-              `Failed to snapshot "${edit.normalizedPath}" before applying proposal "${proposal.id}".`,
-              'SELF_IMPROVE_APPLY_FAILED',
-              { path: edit.normalizedPath, cause: error },
-            )
-          }
+        await commitCandidate(proposal.dataMutation, stagedCandidate, proposal.id)
+        return {
+          status: 'applied',
+          category: 'data',
+          evalOutcome,
+          applied: true,
+          paths: normalizedPaths,
         }
       }
 
+      // 9. Data file edits passed evals: commit live files through a durable checksummed journal.
+      const transaction = await beginFileTransaction({
+        repoRoot: this.repoRoot,
+        journalDir: this.journalDir,
+        proposalId: proposal.id,
+        edits: validatedEdits,
+      })
       try {
-        await applyEditsToDirectory(this.repoRoot, validatedEdits)
+        await applyFileTransaction(transaction)
         if (this.postApplyVerify !== undefined) {
           await this.postApplyVerify(this.repoRoot, normalizedPaths)
         }
       } catch (applyError) {
         try {
-          await restoreFileSnapshots(this.repoRoot, fileSnapshots)
-        } catch (fileRestoreError) {
-          await restoreDataMutation()
+          await rollbackFileTransaction(transaction)
+        } catch (rollbackError) {
           throw new SelfImproveError(
-            `Failed to roll back target files after apply failure in proposal "${proposal.id}".`,
+            `Failed to roll back live data edits for proposal "${proposal.id}"; the journal was retained for recovery.`,
             'SELF_IMPROVE_ROLLBACK_FAILED',
-            { cause: fileRestoreError },
+            { cause: rollbackError },
           )
         }
-        await restoreDataMutation()
         if (applyError instanceof HarnessError) throw applyError
         throw new SelfImproveError(
           `Failed to apply data proposal "${proposal.id}"; previous state restored.`,
@@ -612,6 +601,7 @@ export class SelfImproveRunner {
           { cause: applyError },
         )
       }
+      await finalizeFileTransaction(transaction)
 
       return {
         status: 'applied',
@@ -621,6 +611,7 @@ export class SelfImproveRunner {
         paths: normalizedPaths,
       }
     } finally {
+      await discardStaged()
       if (gitWorktreeCreated) {
         try {
           await runGit(this.repoRoot, ['worktree', 'remove', '--force', worktreeDir])

@@ -38,6 +38,7 @@ import { ElevatedInput, opScript } from './elevated.ts'
 import type { HelperLauncher, InputOp } from './elevated.ts'
 import { CuaDriverError } from './error.ts'
 import type { CuaDriverErrorCode } from './error.ts'
+import { observeToolActions } from './events.ts'
 import {
   gvariantString, parseKdotoolGeometry, parseWindowCalls,
   WAYLAND_HELPERS, WAYLAND_PASTE, WAYLAND_SCREENSHOT, isWaylandSession, parseHyprClients, parseSwayTree, parseWlrRandr,
@@ -218,6 +219,18 @@ export interface OcrWord {
 /** Fewest and most words a line may have for {@link formatOcr} to list each word's centre point. */
 const LISTED_WORDS = [2, 8] as const
 
+/**
+ * Windows shell host processes whose foreground flyout (Start, Search, Quick settings, notification center) window
+ * activation may dismiss with one Escape. Ordinary applications are never included, so Escape never goes to the
+ * person's own work.
+ */
+export const WINDOWS_SHELL_FLYOUT_PROCESSES = [
+  'ShellHost', 'ShellExperienceHost', 'StartMenuExperienceHost', 'SearchHost', 'SearchApp', 'SearchUI',
+] as const
+
+/** C# string literals for {@link WINDOWS_SHELL_FLYOUT_PROCESSES}, compiled into the Windows helper. */
+const WINDOWS_SHELL_FLYOUT_CSHARP = WINDOWS_SHELL_FLYOUT_PROCESSES.map(name => `"${name}"`).join(', ')
+
 /** Native helper compiled once per PowerShell session; physical pixels across mixed-DPI monitors. */
 /**
  * Native input and window helper, compiled once per PowerShell session and also by the administrator helper.
@@ -265,6 +278,8 @@ public static class Desk {
   [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
   [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr h);
   [DllImport("user32.dll")] static extern bool BringWindowToTop(IntPtr h);
+  [DllImport("user32.dll")] static extern void SwitchToThisWindow(IntPtr h, bool altTab);
+  [DllImport("user32.dll", EntryPoint = "GetWindowLongW")] static extern int GetWindowLong(IntPtr h, int index);
   [DllImport("user32.dll")] static extern bool ShowWindow(IntPtr h, int cmd);
   [DllImport("user32.dll")] static extern bool IsIconic(IntPtr h);
   [DllImport("user32.dll")] static extern bool IsZoomed(IntPtr h);
@@ -273,6 +288,14 @@ public static class Desk {
   [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr h, out RECT r);
   [DllImport("user32.dll")] static extern bool AttachThreadInput(uint a, uint b, bool attach);
   [DllImport("kernel32.dll")] static extern uint GetCurrentThreadId();
+  const int GWL_EXSTYLE = -20;
+  const int WS_EX_TOPMOST = 0x00000008;
+  const int SWP_NOSIZE = 0x0001;
+  const int SWP_NOMOVE = 0x0002;
+  const int SWP_NOACTIVATE = 0x0010;
+  static readonly IntPtr HWND_TOPMOST = new IntPtr(-1);
+  static readonly IntPtr HWND_NOTOPMOST = new IntPtr(-2);
+  static readonly HashSet<string> ShellFlyoutProcesses = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { ${WINDOWS_SHELL_FLYOUT_CSHARP} };
   [DllImport("kernel32.dll", SetLastError = true)] static extern IntPtr OpenProcess(uint access, bool inherit, uint pid);
   [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr h);
   [DllImport("advapi32.dll", SetLastError = true)] static extern bool OpenProcessToken(IntPtr process, uint access, out IntPtr token);
@@ -492,17 +515,98 @@ public static class Desk {
     return result;
   }
   public static string Foreground() { IntPtr h = GetForegroundWindow(); uint pid; GetWindowThreadProcessId(h, out pid); return h.ToInt64() + "|" + pid + "|" + Title(h); }
-  public static void Focus(IntPtr h) {
-    if (!IsWindow(h)) throw new Exception("no window with handle " + h.ToInt64());
-    if (IsIconic(h)) ShowWindow(h, 9);
+  static string ForegroundProcessName() {
+    uint pid; GetWindowThreadProcessId(GetForegroundWindow(), out pid);
+    if (pid == 0) return "";
+    try { return Process.GetProcessById((int)pid).ProcessName; } catch { return ""; }
+  }
+  static string ForegroundLabel() {
+    IntPtr fg = GetForegroundWindow();
+    if (fg == IntPtr.Zero) return "no window";
+    uint pid; GetWindowThreadProcessId(fg, out pid);
+    string name = "";
+    try { name = Process.GetProcessById((int)pid).ProcessName; } catch { name = "unknown"; }
+    string title = Title(fg).Replace("\r", " ").Replace("\n", " ");
+    if (title.Length > 120) title = title.Substring(0, 120) + "...";
+    return "handle " + fg.ToInt64() + " (" + name + (title.Length > 0 ? ", \"" + title + "\"" : "") + ")";
+  }
+  static bool ShellFlyout(string name) { return name.Length > 0 && ShellFlyoutProcesses.Contains(name); }
+  static bool IsTopMost(IntPtr h) { return IsWindow(h) && (GetWindowLong(h, GWL_EXSTYLE) & WS_EX_TOPMOST) != 0; }
+  static bool WaitForeground(IntPtr h, int attempts) {
+    for (int i = 0; i < attempts; i++) {
+      if (GetForegroundWindow() == h) return true;
+      Thread.Sleep(25);
+    }
+    return GetForegroundWindow() == h;
+  }
+  static void TryActivate(IntPtr h) {
     uint ignored; uint fgThread = GetWindowThreadProcessId(GetForegroundWindow(), out ignored); uint me = GetCurrentThreadId();
     bool attached = fgThread != 0 && fgThread != me && AttachThreadInput(me, fgThread, true);
-    BringWindowToTop(h); SetForegroundWindow(h);
-    if (attached) AttachThreadInput(me, fgThread, false);
-    for (int i = 0; i < 20 && GetForegroundWindow() != h; i++) Thread.Sleep(25);
+    try { BringWindowToTop(h); SetForegroundWindow(h); }
+    finally { if (attached) AttachThreadInput(me, fgThread, false); }
+  }
+  static void AltTap() { Send(new INPUT[] { Key(0x12, 0, 0), Key(0x12, 0, 2) }); }
+  static void EscapeTap() { Send(new INPUT[] { Key(0x1B, 0, 0), Key(0x1B, 0, 2) }); }
+  /**
+   * Bring a window to the foreground with a bounded, deterministic sequence of standard attempts: attaching to the
+   * foreground thread, an Alt tap, one Escape for a known Windows shell flyout, SwitchToThisWindow, and finally a
+   * temporary topmost raise (restoring the target's original topmost state afterwards). It never minimizes, closes or
+   * kills other windows, and refuses to act while the lock screen or a UAC prompt owns the secure desktop.
+   */
+  public static void Focus(IntPtr h) {
+    if (!IsWindow(h)) throw new Exception("no window with handle " + h.ToInt64());
+    if (SecureDesktop()) throw new Exception(Blocked());
+    if (IsIconic(h)) ShowWindow(h, 9);
+    TryActivate(h);
+    if (WaitForeground(h, 20)) return;
+    AltTap();
+    SetForegroundWindow(h);
+    if (WaitForeground(h, 12)) return;
+    if (ShellFlyout(ForegroundProcessName())) {
+      // A shell flyout (Start, Search, Quick settings) owns the foreground; one Escape dismisses it.
+      EscapeTap();
+      for (int i = 0; i < 10 && ShellFlyout(ForegroundProcessName()); i++) Thread.Sleep(25);
+      TryActivate(h);
+      if (WaitForeground(h, 12)) return;
+    }
+    SwitchToThisWindow(h, true);
+    if (WaitForeground(h, 12)) return;
+    // Last resort: temporarily raise the target above always-on-top blockers, then restore its original topmost state.
+    bool wasTopmost = IsTopMost(h);
+    bool raised = SetWindowPos(h, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOSIZE | SWP_NOMOVE | SWP_NOACTIVATE);
+    Exception failure = null;
+    try {
+      TryActivate(h);
+      if (!WaitForeground(h, 12)) {
+        AltTap();
+        SetForegroundWindow(h);
+        if (!WaitForeground(h, 12)) {
+          SwitchToThisWindow(h, true);
+          WaitForeground(h, 8);
+        }
+      }
+    } catch (Exception error) {
+      failure = error;
+    }
+    int restoreError = 0;
+    bool restoreFailed = false;
+    if (raised && !wasTopmost && IsWindow(h)) {
+      for (int i = 0; i < 3 && IsTopMost(h); i++) {
+        if (!SetWindowPos(h, HWND_NOTOPMOST, 0, 0, 0, 0, SWP_NOSIZE | SWP_NOMOVE | SWP_NOACTIVATE)) restoreError = Marshal.GetLastWin32Error();
+        if (IsTopMost(h)) Thread.Sleep(25);
+      }
+      restoreFailed = IsTopMost(h);
+    }
+    if (restoreFailed) {
+      string detail = "Windows brought handle " + h.ToInt64() + " forward, but could not restore its ordinary (non-topmost) window state" + (restoreError != 0 ? " (error " + restoreError + ")" : "") + "; the window was left always-on-top. Move or restore it, then try again.";
+      if (failure != null) throw new Exception(detail + " The earlier activation failure: " + failure.Message, failure);
+      throw new Exception(detail);
+    }
+    if (failure != null) System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(failure).Throw();
+    if (!IsWindow(h)) throw new Exception("window with handle " + h.ToInt64() + " closed while it was being focused");
     if (GetForegroundWindow() != h) {
-      Send(new INPUT[] { Key(0x12, 0, 0), Key(0x12, 0, 2) }); SetForegroundWindow(h); Thread.Sleep(100);
-      if (GetForegroundWindow() != h) throw new Exception("Windows kept another window in front of handle " + h.ToInt64());
+      if (SecureDesktop()) throw new Exception(Blocked());
+      throw new Exception("Windows kept another window in front of handle " + h.ToInt64() + ": the foreground window is " + ForegroundLabel() + ". It may be an always-on-top window, an elevated app, or hold the foreground lock; dismiss it, then try again.");
     }
   }
   public static void Act(IntPtr h, string action) {
@@ -2644,6 +2748,21 @@ export async function windowOutcome(
 
 /** Text longer than this is pasted through the clipboard unless the caller asks for typing. */
 const PASTE_THRESHOLD = 500
+/**
+ * Text this long is pasted on Windows unless the caller asks for keystrokes: injected Unicode keystrokes drop and
+ * reorder characters in WinUI editors such as Windows 11 Notepad when the machine is busy (3 of 5 sentences arrived
+ * intact under load, against 5 of 5 pasted), and pasting is also faster.
+ */
+const WINDOWS_PASTE_THRESHOLD = 8
+
+/**
+ * Whether typing `text` goes through the clipboard when the caller did not say.
+ * @param text - the text to enter.
+ * @returns true to paste.
+ */
+function pastesByDefault(text: string): boolean {
+  return text.length > PASTE_THRESHOLD || (process.platform === 'win32' && text.length >= WINDOWS_PASTE_THRESHOLD)
+}
 
 /**
  * Parse the keys held during a click, such as `ctrl` or `ctrl+shift`.
@@ -2718,7 +2837,7 @@ const EXPECT_SPEC = {
   properties: {
     text: { type: 'string', description: 'Text the window shows once the action worked.' },
     window_title: { type: 'string', description: 'Title part of a window that opens once the action worked.' },
-    changed: { type: 'boolean', description: 'true: the window text changes.' },
+    changed: { type: 'boolean', description: 'true: the window changes (its text or pixels, for canvases and media).' },
     gone: { type: 'boolean', description: 'Wait for the text or window to go away instead.' },
     in: { type: 'string', description: 'Title part of the window to check text in (default: the one in front).' },
     timeout_ms: { type: 'number', description: 'Milliseconds, 500 to 60000 (default 5000).' },
@@ -2731,6 +2850,13 @@ export interface DisplayToolOptions {
   /** Override the directory storing desktop playbooks (defaults to `<home>/desktop-playbooks`). */
   readonly playbooksDir?: string | undefined
 }
+
+/** Every tool registered by {@link registerDisplayTools}. */
+const DISPLAY_TOOL_NAMES: ReadonlySet<string> = new Set([
+  'desktop_setup', 'desktop_list_displays', 'desktop_screenshot', 'desktop_pointer', 'desktop_drag', 'desktop_scroll',
+  'desktop_keys', 'desktop_type', 'desktop_window', 'desktop_open', 'desktop_element', 'desktop_ocr',
+  'desktop_sequence', 'desktop_playbook',
+])
 
 /** Schema for one step inside `desktop_sequence` and `desktop_playbook`. */
 const SEQUENCE_STEP_SPEC = {
@@ -2746,6 +2872,8 @@ const SEQUENCE_STEP_SPEC = {
     target: { type: 'string', description: 'open: path, URL or URI.' },
     title: { type: 'string', description: 'wait, read, ocr, element, focus, minimize, maximize, restore, close, move: part of the window title or the process name; keys and type: window to bring forward first.' },
     handle: { type: 'number', description: 'Window handle, instead of title.' },
+    window: { type: 'number', description: 'Same as handle, the name the single-action tools use.' },
+    then_read: { type: 'boolean', description: 'After this step, also report what the window in front shows, as the single-action tools do.' },
     gone: { type: 'boolean', description: 'wait: wait for the window (or the text) to go away.' },
     stable: { type: 'boolean', description: 'wait: wait until the window stops changing (quiet_ms, default 1000).' },
     quiet_ms: { type: 'number', description: 'wait with stable: how long it must stay the same.' },
@@ -2765,7 +2893,7 @@ const SEQUENCE_STEP_SPEC = {
     button: { type: 'string', description: 'click, drag: left (default), right or middle.' },
     count: { type: 'number', description: 'click: 1 to 3 clicks.' },
     modifiers: { type: 'string', description: 'click: keys held while clicking, such as ctrl or shift.' },
-    paste: { type: 'boolean', description: 'type: paste through the clipboard (default above 500 characters).' },
+    paste: { type: 'boolean', description: 'type: paste through the clipboard (default on Windows from 8 characters, elsewhere above 500); false types key by key.' },
     direction: { type: 'string', description: 'scroll: up, down, left or right.' },
     amount: { type: 'number', description: 'scroll: notches (default 3).' },
     ms: { type: 'number', description: 'sleep: pause, 50 to 10000 milliseconds.' },
@@ -2928,7 +3056,7 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
   /**
    * Refuse input that would land in the wrong window, before anything is sent: a window another task reserved, or,
    * while this task holds reservations, any window of another app than the ones it reserved. Admitted input renews
-   * this task's leases.
+   * this task's leases to at least {@link RESERVE_MS} from now without shortening a longer lease.
    * @param owner - the calling task.
    * @param where - the point the input acts at, the window it acts on, or undefined for the window in front.
    * @throws when the input would land in the wrong window.
@@ -2968,8 +3096,8 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
         'CUA_DRIVER_CONFLICT',
       )
     }
-    const until = Date.now() + RESERVE_MS
-    for (const held of mine) held.until = until
+    const renewed = Date.now() + RESERVE_MS
+    for (const held of mine) held.until = Math.max(held.until, renewed)
   }
   /**
    * Release what a failed or cancelled input action may have left pressed: the modifier keys and the action's mouse
@@ -3050,16 +3178,21 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
   ): Promise<string> => {
     if (expectation === undefined) return guarded(buttons, signal, run)
     // The window is chosen again at every check: the action may have opened a dialog or brought another window forward.
-    const scoped = async (): Promise<string> => windowText(await chosenWindow(undefined, expectation.kind === 'window' ? undefined : expectation.in), signal)
+    const changed = expectation.kind === 'changed'
+    const scoped = async (): Promise<string> => {
+      if (changed) return stateFingerprint(undefined, expectation.in, signal)
+      const title = expectation.kind === 'window' ? undefined : expectation.in
+      return windowText(await chosenWindow(undefined, title), signal)
+    }
     // A window that is not there (yet, or any more) reads as no text.
     const current = (): Promise<string> => scoped().catch((error: unknown) => {
       if (signal.aborted) throw error
       return ''
     })
-    const before = expectation.kind === 'changed'
+    const before = changed
       ? await scoped().catch((error: unknown) => {
         throw new CuaDriverError(
-          `expect changed needs the window's text before the action, and it could not be read: ${error instanceof Error ? error.message : String(error)}`,
+          `expect changed needs the window's state before the action, and it could not be read: ${error instanceof Error ? error.message : String(error)}`,
           'CUA_DRIVER_FAILED',
           { cause: error },
         )
@@ -3205,18 +3338,42 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
    * What one window shows, for telling whether it is still changing: its text, or a fingerprint of a small capture
    * of it when it exposes no text (a canvas, a game, a video).
    */
-  const fingerprint = async (handle: number | undefined, title: string | undefined, signal: AbortSignal): Promise<string> => {
-    const window = await chosenWindow(handle, title)
-    const text = await windowText(window, signal).catch(() => '')
-    if (text.trim().length > 0) return text
+  const captureFingerprint = async (window: WindowInfo): Promise<string> => {
     const directory = await mkdtemp(join(tmpdir(), 'hackdev-settle-'))
     try {
       const path = join(directory, 'window.png')
       await backend.capture(path, window, 160)
-      return `pixels ${createHash('sha256').update(await readFile(path)).digest('hex')}`
+      return createHash('sha256').update(await readFile(path)).digest('hex')
     } finally {
       await rm(directory, { recursive: true, force: true }).catch(() => {})
     }
+  }
+  /**
+   * What one window shows, for `wait stable`: its text when it has any, otherwise a fingerprint of a small capture.
+   */
+  const fingerprint = async (handle: number | undefined, title: string | undefined, signal: AbortSignal): Promise<string> => {
+    const window = await chosenWindow(handle, title)
+    const text = await windowText(window, signal).catch(() => '')
+    if (text.trim().length > 0) return text
+    return `pixels ${await captureFingerprint(window)}`
+  }
+  /**
+   * Combined state for `expect: changed`: readable text plus a small capture fingerprint when a capture is available,
+   * so drawing or media changes are detected even in a window that also exposes toolbar text.
+   */
+  const stateFingerprint = async (handle: number | undefined, title: string | undefined, signal: AbortSignal): Promise<string> => {
+    const window = await chosenWindow(handle, title)
+    const text = await windowText(window, signal).catch((error: unknown) => {
+      if (signal.aborted) throw error
+      return ''
+    })
+    const textPart = `text ${text.replace(/\s+/gu, ' ').trim()}`
+    const pixels = await captureFingerprint(window).catch((error: unknown) => {
+      if (signal.aborted) throw error
+      if (textPart === 'text ') throw error
+      return undefined
+    })
+    return pixels === undefined ? textPart : `${textPart}\npixels ${pixels}`
   }
   /** Move and resize a window, keeping its size or position where none is given, and report where it ended up. */
   const moveWindow = async (window: WindowInfo, to: Partial<CaptureArea>, signal?: AbortSignal): Promise<string> => {
@@ -3670,7 +3827,7 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
     description: 'Type text with the real keyboard into the focused control of the foreground window. Any characters and languages work; a newline presses Enter. Focus the right field first (click it or pass window or title).',
     parameters: {
       text: { type: 'string', required: true, description: 'Text to type, at most 100000 characters.' },
-      paste: { type: 'boolean', description: 'Paste through the clipboard instead of typing key by key: much faster for long text; the earlier clipboard text is restored. Defaults to true above 500 characters.' },
+      paste: { type: 'boolean', description: 'Paste through the clipboard instead of typing key by key: much faster for long text; the earlier clipboard text is restored. Defaults to true on Windows from 8 characters, where keystrokes can lose characters in modern editors, and above 500 characters elsewhere. Pass false for an app that refuses paste.' },
       ...focusParameters,
       ...observeParameter,
       expect: EXPECT_SPEC,
@@ -3685,7 +3842,7 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
         throw new CuaDriverError('text is longer than 100000 characters; type it in parts', 'CUA_DRIVER_INVALID_ARGUMENT')
       }
       const expectation = checkedExpectation(args.expect, NOT_REPEATABLE.type)
-      const paste = args.paste ?? args.text.length > PASTE_THRESHOLD
+      const paste = args.paste ?? pastesByDefault(args.text)
       const done = await verified(expectation, [], execution.signal, async () => {
         const receiver = await target(args.window, args.title, execution.signal)
         await admit(ownerOf(execution), undefined)
@@ -4197,8 +4354,10 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
     })
     const owner = ownerOf(execution)
     const done: string[] = []
-    for (const [index, step] of steps.entries()) {
+    for (const [index, given] of steps.entries()) {
       execution.signal.throwIfAborted()
+      // Steps take the single-action tools' names too: `window` is the handle.
+      const step: SequenceStep = given.handle === undefined && given.window !== undefined ? { ...given, handle: given.window } : given
       try {
         let result: string
         if (step.action === 'element') {
@@ -4217,7 +4376,7 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
         } else {
           result = await runStep(step, execution.signal, owner)
         }
-        done.push(`${String(index + 1)}. ${result}`)
+        done.push(`${String(index + 1)}. ${result}${await observe(step.then_read, execution.signal)}`)
       } catch (error) {
         const reason = error instanceof Error ? error.message : String(error)
         // A cancelled call stops the sequence even on an optional step.
@@ -4388,7 +4547,7 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
           throw new CuaDriverError('type needs text of 1 to 100000 characters', 'CUA_DRIVER_INVALID_ARGUMENT')
         }
         const receiver = await target(step.handle, step.title, signal)
-        const paste = step.paste ?? text.length > PASTE_THRESHOLD
+        const paste = step.paste ?? pastesByDefault(text)
         await admit(owner, undefined)
         await backend.type(text, paste, signal)
         return `${paste ? 'pasted' : 'typed'} ${String(text.length)} characters into ${receiver}`
@@ -4488,6 +4647,7 @@ ${text.length > 0 ? text : '(no readable text)'}`
         throw new CuaDriverError(`unknown action "${step.action}"`, 'CUA_DRIVER_INVALID_ARGUMENT')
     }
   }
+  observeToolActions(ctx, DISPLAY_TOOL_NAMES, execution => execution.arguments)
 }
 
 /** A window, display or region chosen by `desktop_screenshot` and `desktop_ocr`. */
@@ -4562,7 +4722,7 @@ const FOCUS_WAIT_MS = 2000
 /** How often that wait looks again. */
 const FOCUS_POLL_MS = 100
 
-/** How long a window reservation lasts without input unless told otherwise. */
+/** How long a window reservation lasts without input unless told otherwise; admitted input renews shorter leases to at least this long. */
 const RESERVE_MS = 120_000
 
 /** How long `desktop_element` waits for a control to appear unless told otherwise. */
@@ -4648,6 +4808,10 @@ export interface SequenceStep {
   target?: string
   title?: string
   handle?: number
+  /** Same as `handle`, the name the single-action tools use. */
+  window?: number
+  /** After the step, also report what the window in front shows. */
+  then_read?: boolean
   gone?: boolean
   /** wait: until the window stops changing. */
   stable?: boolean

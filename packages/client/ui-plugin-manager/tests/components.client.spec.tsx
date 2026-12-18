@@ -718,12 +718,7 @@ describe('PluginManagerPage', () => {
 
   describe('installed connector hero previews', () => {
     it.each([
-      ['@hackdevcode/dsh-feishu', 'Feishu'],
-      ['@hackdevcode/dsh-wecom', 'WeCom'],
-      ['@hackdevcode/dsh-dingtalk', 'DingTalk'],
-      ['@hackdevcode/dsh-tencent-meeting', 'Tencent Meeting'],
       ['@hackdevcode/dsh-notion', 'Notion'],
-      ['@hackdevcode/dsh-tencent-docs', 'Tencent Docs'],
       ['@hackdevcode/dsh-linear', 'Linear'],
     ] as const)('shows %s above settings without reclassifying its installed identity', (name, title) => {
       vi.stubGlobal('__DSH_OFFICIAL_PREVIEWS__', { [name]: { default: true, zh: true } })
@@ -786,7 +781,7 @@ describe('PluginManagerPage', () => {
       '# Connector guide\n\n![Connector preview](preview.svg)',
       '![First preview](preview.svg)\n\n![Second preview](another.svg)',
     ])('keeps connector document content in Overview: %s', (markdown) => {
-      const name = '@hackdevcode/dsh-feishu'
+      const name = '@hackdevcode/dsh-notion'
       vi.stubGlobal('__DSH_OFFICIAL_PREVIEWS__', { [name]: { default: true } })
       try {
         const fixture = renderTab({ packages: [pkg({ name, official: false, installed: true })] })
@@ -4339,4 +4334,40 @@ it('remembers sidebar group expansion and navigation/detail scroll offsets acros
   b.setMineCompact(true)
   expect(screen.queryByRole('separator', { name: en.mineResizeSidebar })).toBeNull()
   expect(workspace.style.getPropertyValue('--mine-sidebar-width')).toBe('')
+})
+
+it('bounds a large bundle component list, resets the window for each filter query, and keeps row actions working', () => {
+  const rows = Array.from({ length: 600 }, (_, index) => {
+    const suffix = String(index).padStart(4, '0')
+    return row({
+      rowId: `row-${suffix}`,
+      entryId: `include:row-${suffix}` as PluginEntryId,
+      moduleName: `@acme/component-${suffix}`,
+      meta: { title: { en: `Component ${suffix}` }, description: { en: `Description ${suffix}` } },
+    })
+  })
+  const { actions } = renderTab({ packages: [pkg({ rows })] })
+  fireEvent.click(screen.getByRole('button', { name: 'dsh-better-sidebar' }))
+  const detail = document.querySelector('[data-plugin-detail]') as HTMLElement
+  const rowIds = (): (string | null)[] =>
+    [...detail.querySelectorAll('[data-plugin-row]')].map(item => item.getAttribute('data-plugin-row'))
+  expect(rowIds()).toHaveLength(100)
+  expect(rowIds()[0]).toBe('include:row-0000')
+  expect(rowIds().at(-1)).toBe('include:row-0099')
+  fireEvent.click(within(detail).getByRole('button', { name: en.showMoreComponents.replace('{count}', '500') }))
+  expect(rowIds()).toHaveLength(200)
+  expect(rowIds().at(-1)).toBe('include:row-0199')
+  // A new query searches the shared index over every row and restarts at the first window.
+  const search = within(detail).getByRole('searchbox', { name: en.partsFilter })
+  fireEvent.change(search, { target: { value: 'row-0420' } })
+  expect(rowIds()).toEqual(['include:row-0420'])
+  expect(within(detail).queryByRole('button', { name: /Show \d+ more components/ })).toBeNull()
+  fireEvent.click(within(detail).getByRole('switch', { name: en.partToggle.replace('{name}', 'Component 0420') }))
+  expect(actions.setRowEnabled).toHaveBeenCalledExactlyOnceWith('include:row-0420', false)
+  fireEvent.change(search, { target: { value: 'component' } })
+  expect(rowIds()).toHaveLength(100)
+  expect(within(detail).getByRole('button', { name: en.showMoreComponents.replace('{count}', '500') })).toBeTruthy()
+  fireEvent.change(search, { target: { value: '' } })
+  expect(rowIds()).toHaveLength(100)
+  expect(rowIds().at(-1)).toBe('include:row-0099')
 })

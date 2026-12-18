@@ -414,7 +414,8 @@ async function holdHistoryPages(page: Page): Promise<() => Promise<void>> {
 async function settleHistoryPaging(page: Page): Promise<number> {
   let rows = -1
   await expect.poll(async () => {
-    if (await page.locator('[data-chat-history]').getAttribute('data-chat-history') === 'loading') return false
+    const history = page.locator('[data-chat-history]')
+    if (await history.count() > 0 && await history.getAttribute('data-chat-history') === 'loading') return false
     const current = await loadedFlowRows(page)
     const stable = current === rows
     rows = current
@@ -599,19 +600,33 @@ async function loadEarlierWithAnchor(page: Page): Promise<boolean> {
   const release = await holdHistoryPages(page)
   try {
     await wheelToHistoryStart(page)
+    const windowEarlier = page.locator('[data-chat-window-earlier]').getByRole('button')
+    if (await windowEarlier.count() > 0 && await windowEarlier.isEnabled()) {
+      const flow = page.locator('[data-chat-window-start]').first()
+      const beforeStart = Number(await flow.getAttribute('data-chat-window-start'))
+      await windowEarlier.click()
+      await release()
+      await expect.poll(async () => Number(await flow.getAttribute('data-chat-window-start')), { timeout: 15_000 })
+        .toBeLessThan(beforeStart)
+      await nextPaint(page)
+      return true
+    }
     const history = page.locator('[data-chat-history]')
+    if (await history.count() === 0) return false
     const older = history.getByRole('button')
     await older.waitFor({ timeout: 10_000 })
     if (await older.isDisabled()) return false
     const anchor = await visibleFlowAnchor(page)
-    const before = await loadedFlowRows(page)
+    const flowTotal = page.locator('[data-chat-window-total]').first()
+    const beforeTotal = Number(await flowTotal.getAttribute('data-chat-window-total'))
     await older.click()
     await release()
     await expect.poll(async () => (
-      await loadedFlowRows(page) > before && await history.getAttribute('data-chat-history') === 'idle'
+      Number(await flowTotal.getAttribute('data-chat-window-total')) > beforeTotal
     ), { timeout: 30_000 }).toBe(true)
     await nextPaint(page)
-    if (await older.isDisabled()) {
+    const loadedHistory = page.locator('[data-chat-history]')
+    if (await loadedHistory.count() === 0 || await loadedHistory.getByRole('button').isDisabled()) {
       expect(await page.locator('[data-turn-process][aria-expanded="false"]').count()).toBeGreaterThan(0)
       return true
     }
@@ -1542,7 +1557,11 @@ describe('web e2e: long Chat scroll contract', () => {
         const before = await loadedFlowRows(world.page)
         const consumed = await loadEarlierWithAnchor(world.page)
         if (consumed || await loadedFlowRows(world.page) > before) additionalPages += 1
-        if (await world.page.locator('[data-chat-history]').getByRole('button').isDisabled()) break
+        const windowEarlier = world.page.locator('[data-chat-window-earlier]').getByRole('button')
+        const historyButton = world.page.locator('[data-chat-history]').getByRole('button')
+        const windowRemaining = await windowEarlier.count() > 0 && await windowEarlier.isEnabled()
+        const historyRemaining = await historyButton.count() > 0 && !await historyButton.isDisabled()
+        if (!windowRemaining && !historyRemaining) break
       }
       expect(additionalPages).toBeGreaterThan(0)
       // The whole log is loaded: turn 1's unique marker renders in the

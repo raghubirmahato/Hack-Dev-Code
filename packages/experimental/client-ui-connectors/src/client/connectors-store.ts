@@ -1,6 +1,6 @@
 /** Each official connector's installation state for the Connectors tab, read and switched through the Host plugin manager. */
 import type { Context as ClientContext } from '@hackdevcode/cordis'
-import type { BundleInfo } from '@hackdevcode/dsh-api-remotes/client'
+import type { BundleInfo, ChangeResult, RestartReason } from '@hackdevcode/dsh-api-remotes/client'
 import type { LocaleSnapshot } from '@hackdevcode/dsh-client-locale/client'
 import { createSnapshotStore, type SnapshotStore } from '@hackdevcode/dsh-client-store'
 import type { HostObservable } from '@hackdevcode/dsh-client-ui-slots/client'
@@ -9,14 +9,24 @@ import { CONNECTORS } from './connectors.ts'
 /** Whether the profile holds a connector's bundle, and whether it is switched on. */
 export type ConnectorStatus = 'missing' | 'installed' | 'enabled'
 
+/** Why the Host did not apply a connector's latest switch. */
+export interface ConnectorSwitchRefusal {
+  /** Package name of the connector whose switch was not applied. */
+  readonly packageName: string
+  /** The outcome the Host reported; `failed` also covers a refused answer. */
+  readonly kind: 'failed' | 'overridden' | 'cancelled' | 'restart-required'
+  /** Why a `restart-required` switch waits for the next start, when the Host supplies a reason. */
+  readonly restartReason?: RestartReason | undefined
+}
+
 /** The tab's state; connectors are keyed by package name once a read succeeded. */
 export interface ConnectorsState {
   readonly status: 'idle' | 'loading' | 'ready' | 'error'
   readonly connectors: Readonly<Record<string, ConnectorStatus>>
   /** Package names of the connectors whose switch is being written or read back. */
   readonly busy: readonly string[]
-  /** Package name of the connector whose latest switch the Host did not apply; null once another switch starts. */
-  readonly failed: string | null
+  /** The latest switch the Host did not apply; null once another switch starts or one is applied. */
+  readonly refusal: ConnectorSwitchRefusal | null
 }
 
 /** The face the tab's slot entry injects. */
@@ -40,7 +50,7 @@ export interface ConnectorsFace {
 export class ConnectorsController {
   /** Tab state published to the tab. */
   readonly store: SnapshotStore<ConnectorsState> = createSnapshotStore<ConnectorsState>({
-    status: 'idle', connectors: {}, busy: [], failed: null,
+    status: 'idle', connectors: {}, busy: [], refusal: null,
   })
   private read = 0
   private disposed = false
@@ -93,10 +103,11 @@ export class ConnectorsController {
 
   /** A connector stays busy through the read that follows its write, while its switch still shows the earlier state. */
   private async setEnabled(packageName: string, enabled: boolean): Promise<void> {
-    this.patch({ busy: [...this.store.getSnapshot().busy, packageName], failed: null })
+    this.patch({ busy: [...this.store.getSnapshot().busy, packageName], refusal: null })
     const answer = await this.ctx.remote.pluginManager.setBundleEnabled(packageName, enabled)
     if (this.disposed) return
-    if (!answer.ok || answer.value.application === 'failed') this.patch({ failed: packageName })
+    const refusal = refusalOf(packageName, answer)
+    if (refusal !== undefined) this.patch({ refusal })
     await this.load()
     // oxlint-disable-next-line typescript/no-unnecessary-condition -- dispose() can run during the await.
     if (this.disposed) return
@@ -111,4 +122,24 @@ export class ConnectorsController {
 function statusOf(bundle: BundleInfo | undefined): ConnectorStatus {
   if (bundle?.installed !== true) return 'missing'
   return bundle.enabled ? 'enabled' : 'installed'
+}
+
+/** A switch that did not reach `applied`; a refused answer is reported as `failed`. */
+function refusalOf(
+  packageName: string,
+  answer: { ok: true; value: ChangeResult } | { ok: false },
+): ConnectorSwitchRefusal | undefined {
+  if (!answer.ok) return { kind: 'failed', packageName }
+  const { application, restartReason } = answer.value
+  if (application === 'applied') return undefined
+  if (application === 'restart-required') {
+    return {
+      kind: 'restart-required',
+      packageName,
+      ...restartReason === undefined ? {} : { restartReason },
+    }
+  }
+  if (application === 'overridden') return { kind: 'overridden', packageName }
+  if (application === 'cancelled') return { kind: 'cancelled', packageName }
+  return { kind: 'failed', packageName }
 }

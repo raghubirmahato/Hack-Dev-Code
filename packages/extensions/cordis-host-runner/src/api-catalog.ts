@@ -540,7 +540,7 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
   {
     key: 'auditLog',
     summary: 'Append-only hash-chained audit log service recording tool executions and trust decisions.',
-    description: 'Append-only hash-chained audit log service recording tool executions and trust decisions.',
+    description: 'Append-only hash-chained audit log service recording tool executions and trust decisions. Verifies the existing chain before the first append, records tool decisions only after their outcome settles, and exposes verification or append failures through typed AuditLogError rejections, health, `flush()`, and the error log. The chain is unkeyed: it detects post-hoc edits that do not rewrite later rows, not an attacker who can replace the whole file or truncate its tail.',
     methods: [
       {
         signature: 'readonly filePath: string',
@@ -551,19 +551,19 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         signature: 'recordToolCall(payload: AuditToolCallPayload, at: Date = new Date()): Promise<AuditRow>',
         description: 'Append one hash-chained `tool_call` row to the audit log.',
         parameters: [{ name: 'payload', description: 'tool call audit attributes (with hashed arguments).' }, { name: 'at', description: 'optional timestamp override; defaults to now.' }],
-        returns: 'the sealed audit row once appended to disk.',
+        returns: 'the sealed audit row once appended to disk; rejects with {@link AuditLogError} when the existing log failed startup verification (`AUDIT_LOG_TAMPERED` or `AUDIT_LOG_UNREADABLE`) or the append failed (`AUDIT_LOG_WRITE_FAILED`).',
       },
       {
         signature: 'recordTrustDecision(payload: AuditTrustDecisionPayload, at: Date = new Date()): Promise<AuditRow>',
         description: 'Append one hash-chained `trust_decision` row to the audit log.',
         parameters: [{ name: 'payload', description: 'trust or permission decision attributes.' }, { name: 'at', description: 'optional timestamp override; defaults to now.' }],
-        returns: 'the sealed audit row once appended to disk.',
+        returns: 'the sealed audit row once appended to disk; rejects with {@link AuditLogError} when the existing log failed startup verification (`AUDIT_LOG_TAMPERED` or `AUDIT_LOG_UNREADABLE`) or the append failed (`AUDIT_LOG_WRITE_FAILED`).',
       },
       {
         signature: 'async flush(): Promise<void>',
-        description: 'Wait until all queued audit writes have settled on disk.',
+        description: 'Wait until all queued audit writes have settled on disk and report any retained failure.',
         parameters: [],
-        returns: 'resolves after the serialized append queue drains.',
+        returns: 'resolves after the serialized append queue drains when startup verification and every append succeeded; rejects with the retained {@link AuditLogError} when the startup chain was unreadable or tampered with, or any append failed.',
       },
     ],
   },
@@ -3299,9 +3299,9 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
     methods: [
       {
         signature: '@Remote(\'list\') async list(): Promise<LearningOverview>',
-        description: 'Read open known pitfalls (pending proposals) and stored procedural playbooks.',
+        description: 'Read open known pitfalls (pending proposals), stored playbooks, aggregated experience metrics cards, and pending website playbook proposals.',
         parameters: [],
-        returns: 'current pitfalls, playbooks, and availability flags for each backing store.',
+        returns: 'current pitfalls, playbooks, metrics, proposals, and availability flags for each backing store.',
       },
       {
         signature: '@Remote(\'resolveProposal\') async resolveProposal(request: LearningProposalDecisionRequest): Promise<LearningProposalDecisionValue>',
@@ -3316,8 +3316,33 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         returns: 'the updated proposal status.',
       },
       {
+        signature: '@Remote(\'deleteVoicePreference\') async deleteVoicePreference(request: LearningDeleteVoicePreferenceRequest): Promise<LearningDeleteVoicePreferenceValue>',
+        description: 'Forget one learned Live voice preference value so future Live talk Sessions no longer apply it.',
+        parameters: [{ name: 'request', description: 'preference family and exact value to forget.' }],
+        returns: 'whether a stored preference row was removed.',
+        throws: ['{RemoteError} `learning/unavailable` when website playbooks are not mounted; a mapped action failure otherwise.'],
+      },
+      {
+        signature: '@Remote(\'inspectPlaybook\') async inspectPlaybook(request: LearningInspectPlaybookRequest): Promise<LearningPlaybookInspection>',
+        description: 'Inspect one website playbook domain: active playbook, version history, and per-key metrics.',
+        parameters: [{ name: 'request', description: 'normalized or raw domain to inspect.' }],
+        returns: 'inspection detail with typed view projections.',
+      },
+      {
+        signature: '@Remote(\'approvePlaybookProposal\') async approvePlaybookProposal(request: LearningApprovePlaybookProposalRequest): Promise<LearningApprovePlaybookProposalValue>',
+        description: 'Accept one pending website playbook proposal through the staged eval gate; a passing evaluation promotes the new version atomically and a regression leaves the live version intact.',
+        parameters: [{ name: 'request', description: 'pending proposal card identifier.' }],
+        returns: 'applied or rolled-back outcome with optional rollback reason.',
+      },
+      {
+        signature: '@Remote(\'rollbackPlaybook\') async rollbackPlaybook(request: LearningRollbackPlaybookRequest): Promise<LearningRollbackPlaybookValue>',
+        description: 'Roll back one website playbook to a prior version through the staged eval gate.',
+        parameters: [{ name: 'request', description: 'domain, optional target version, and optional reason.' }],
+        returns: 'applied or rolled-back restore outcome.',
+      },
+      {
         signature: '@Remote(\'deletePlaybook\') async deletePlaybook(request: LearningDeletePlaybookRequest): Promise<LearningDeletePlaybookValue>',
-        description: 'Permanently delete a stored procedural playbook by unique name.',
+        description: 'Permanently delete a stored procedural playbook by unique name. Website playbooks owned by `ctx.websitePlaybooks` also drop their version history; plain memory playbooks are deleted from `ctx.memoryStore`.',
         parameters: [{ name: 'request', description: 'playbook name to delete.' }],
         returns: 'deletion result.',
       },
@@ -3428,8 +3453,8 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
   },
   {
     key: 'liveTalk',
-    summary: 'Tracks Sessions currently in Live talk mode, appends the fixed byte-stable Live talk guidance section to `system-prompt/assemble` only for active Live talk Sessions, and broadcasts Live talk turn outcomes.',
-    description: 'Tracks Sessions currently in Live talk mode, appends the fixed byte-stable Live talk guidance section to `system-prompt/assemble` only for active Live talk Sessions, and broadcasts Live talk turn outcomes.',
+    summary: 'Tracks Sessions currently in Live talk mode, appends the fixed byte-stable Live talk guidance section to `system-prompt/assemble` only for active Live talk Sessions, owns the desktop overlay contract and Computer Use pause/takeover/stop gate, and broadcasts Live talk turn outcomes.',
+    description: 'Tracks Sessions currently in Live talk mode, appends the fixed byte-stable Live talk guidance section to `system-prompt/assemble` only for active Live talk Sessions, owns the desktop overlay contract and Computer Use pause/takeover/stop gate, and broadcasts Live talk turn outcomes.',
     methods: [
       {
         signature: 'hasActiveSession(sessionId: SessionId): boolean',
@@ -3439,7 +3464,7 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
       },
       {
         signature: '@Remote setActive(request: LiveTalkToggleRequest): LiveTalkSessionState',
-        description: 'Enable or disable Live talk voice-mode guidance for one Session.',
+        description: 'Enable or disable Live talk voice-mode guidance for one Session. Starting resets a previous pause/takeover/stop gate; stopping clears overlay annotations while keeping the last control gate observable for Computer Use until the next start or resume.',
         parameters: [{ name: 'request', description: 'Session id and desired active flag.' }],
         returns: 'updated Session state.',
       },
@@ -3459,6 +3484,42 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         signature: '@Remote reportTurnOutcome(request: LiveTalkOutcomeRequest): void',
         description: 'Record a Live talk turn outcome and emit the matching Host event for self-improvement consumers.',
         parameters: [{ name: 'request', description: 'failure or multi-step completion details.' }],
+      },
+      {
+        signature: '@Remote prefetch(request: LiveTalkPrefetchRequest): LiveTalkPrefetchResult',
+        description: 'Safe read-only preflight called on speech onset before the final transcript is available. Reads only cached Live talk state and the latest assistant reply; never performs desktop input or destructive work.',
+        parameters: [{ name: 'request', description: 'Session id to summarize.' }],
+        returns: 'bounded read-only context summary.',
+      },
+      {
+        signature: '@Remote setOverlayAnnotations(request: LiveTalkOverlaySetRequest): LiveTalkOverlaySnapshot',
+        description: 'Replace any supplied overlay annotation lists and optionally the status line or phase for a Session. Omitted lists keep their existing entries; lists, identifiers, and text are bounded.',
+        parameters: [{ name: 'request', description: 'Session id, annotation lists, and optional status/phase.' }],
+        returns: 'the updated overlay snapshot.',
+      },
+      {
+        signature: '@Remote clearOverlayAnnotations(request: LiveTalkOverlayClearRequest): LiveTalkOverlaySnapshot',
+        description: 'Clear selected overlay annotation kinds for a Session, or every annotation list when `kinds` is omitted.',
+        parameters: [{ name: 'request', description: 'Session id and optional kinds to clear.' }],
+        returns: 'the updated overlay snapshot.',
+      },
+      {
+        signature: '@Remote controlOverlay(request: LiveTalkOverlayControlRequest): LiveTalkOverlaySnapshot',
+        description: 'Flip the pause, takeover, or stop gate for a Session and notify Host control listeners.',
+        parameters: [{ name: 'request', description: 'Session id, action, and optional source.' }],
+        returns: 'the updated overlay snapshot including the new control state.',
+      },
+      {
+        signature: '@Remote overlayState(request: LiveTalkQueryRequest): LiveTalkOverlaySnapshot',
+        description: 'Poll the complete overlay state, annotations, status, and control gate for a Session.',
+        parameters: [{ name: 'request', description: 'Session id to read.' }],
+        returns: 'the current overlay snapshot.',
+      },
+      {
+        signature: '@Remote overlayControl(request: LiveTalkQueryRequest): LiveTalkOverlayControlState',
+        description: 'Read the pause/takeover/stop gate for a Session; Computer Use polls this before dispatching actions.',
+        parameters: [{ name: 'request', description: 'Session id to inspect.' }],
+        returns: 'the current observable control gate.',
       },
     ],
   },
@@ -3754,7 +3815,7 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         signature: 'connect(connector: ConnectorChoice): Promise<{ authorizeUrl?: string }>',
         description: 'Add a connector and start its sign-in.',
         parameters: [{ name: 'connector', description: 'the connector.' }],
-        returns: 'the link the person opens to approve access, or nothing when the stored sign-in still works.',
+        returns: 'the link the person opens to approve access, or nothing when the stored sign-in still works. The connector row is persisted before authorization starts; a failed or unstarted sign-in rolls it back.',
       },
       {
         signature: 'disconnect(id: string): Promise<void>',
@@ -3769,7 +3830,7 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
       },
       {
         signature: 'addSite(site: SiteChoice): Promise<{ id: string }>',
-        description: 'Add a website session and open its sign-in window on this machine.',
+        description: 'Add a website session and open its sign-in window on this machine. The session and its profile binding are persisted before the window opens; if the window cannot open, the stored entry is rolled back.',
         parameters: [{ name: 'site', description: 'the website.' }],
         returns: 'the id the session is stored under.',
       },
@@ -3777,6 +3838,23 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         signature: 'openSite(id: string): Promise<void>',
         description: 'Open a session\'s sign-in window again, to sign in afresh or to check the account.',
         parameters: [{ name: 'id', description: 'the session id.' }],
+      },
+      {
+        signature: 'siteEndpoint(id: string): Promise<string>',
+        description: 'Return the loopback DevTools relay endpoint of an enabled website session\'s browser. The browser launches or attaches on the first DevTools request; no launch happens here.',
+        parameters: [{ name: 'id', description: 'the session id.' }],
+        returns: 'the HTTP DevTools relay base URL that serves `/json/version`.',
+      },
+      {
+        signature: 'chromeProfiles(refresh?: boolean): Promise<ChromeProfilesListing>',
+        description: 'List the local Chrome-family profiles website sessions can use. Only Local State metadata and lock state are read.',
+        parameters: [{ name: 'refresh', description: 'read the profiles again now instead of allowing a cached listing.' }],
+        returns: 'the browser source, profiles and an actionable non-fatal note when none can be listed.',
+      },
+      {
+        signature: 'setSiteProfile(id: string, profile: SiteProfileBinding): Promise<void>',
+        description: 'Change a website session\'s browser profile binding, validating the directory key and resolving it against the profiles discovered for the platform\'s Chrome user-data directory. A browser running under the previous binding is closed before the new binding is stored.',
+        parameters: [{ name: 'id', description: 'the session id.' }, { name: 'profile', description: 'the Chrome profile to use or the dedicated isolated profile.' }],
       },
       {
         signature: 'removeSite(id: string): Promise<void>',
@@ -3933,7 +4011,7 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
       },
       {
         signature: 'async set(contentHash: string, kind: MediaCacheKind, pipelineVersion: string, value: unknown): Promise<void>',
-        description: 'Store one derived media output and enforce the configured LRU row limit.',
+        description: 'Store one derived media output and enforce the configured LRU row and byte limits. An output whose JSON payload exceeds `maxBytes` is not cached; an older value under the same key is removed so callers do not observe stale output.',
         parameters: [{ name: 'contentHash', description: 'content digest.' }, { name: 'kind', description: 'entry kind.' }, { name: 'pipelineVersion', description: 'pipeline version string.' }, { name: 'value', description: 'JSON-serializable result to cache (`undefined` is ignored).' }],
       },
       {
@@ -5052,15 +5130,15 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
       },
       {
         signature: 'run<T = unknown>( proposal: SelfImproveProposal<T>, evalRunner: EvalRunner, ): Promise<SelfImproveResult>',
-        description: 'Run a self-improvement proposal inside an isolated worktree under sandbox and eval limits.',
-        parameters: [{ name: 'proposal', description: 'candidate file edits and/or transactional data mutation.' }, { name: 'evalRunner', description: 'injectable evaluation callback executed against the isolated worktree.' }],
+        description: 'Run a self-improvement proposal inside an isolated worktree under sandbox and eval limits. Data file edits are evaluated on the isolated copy and committed live through a checksummed crash-recovery journal. A `dataMutation` is staged and evaluated in isolation, then committed live only after evals pass with zero regressions.',
+        parameters: [{ name: 'proposal', description: 'candidate file edits or transactional data mutation.' }, { name: 'evalRunner', description: 'injectable evaluation callback executed against the isolated worktree.' }],
         returns: 'terminal outcome (`review-branch-created`, `applied`, or `rolled-back`).',
       },
       {
         signature: 'evaluateDataMutation<T>(options: EvaluateDataMutationOptions<T>): Promise<DataMutationEvalResult>',
-        description: 'Evaluate a standalone transactional data-store mutation (such as website playbooks) with automatic snapshot rollback on failure or regression.',
-        parameters: [{ name: 'options', description: 'proposal metadata, snapshot/apply/restore hooks, and evaluation callback.' }],
-        returns: '`{ status: \'applied\', ... }` or `{ status: \'rolled-back\', ... }`.',
+        description: 'Evaluate a standalone data-store mutation (such as website playbooks) on an isolated staged copy. Live state is untouched during staging and evaluation and changes only when `commit` runs after passing evals with zero regressions and optional verification. Regression or throw discards the staged candidate without modifying live state.',
+        parameters: [{ name: 'options', description: 'proposal metadata, staged stage/apply/commit/discard hooks, and evaluation callback.' }],
+        returns: '`{ status: \'applied\', ... }` after live commit or `{ status: \'rolled-back\', ... }` when the staged candidate was discarded.',
       },
     ],
   },
@@ -7110,7 +7188,7 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
     methods: [
       {
         signature: 'async savePlaybook(input: SaveWebsitePlaybookInput): Promise<WebsitePlaybook>',
-        description: 'Create or update a per-domain website playbook in `ctx.memoryStore`.',
+        description: 'Create or update a per-domain website playbook in `ctx.memoryStore`, recording a version snapshot in the experience store. If version recording fails, the previous playbook is restored.',
         parameters: [{ name: 'input', description: 'domain, title, ordered steps, and optional explicit version.' }],
         returns: 'the persisted website playbook.',
       },
@@ -7118,7 +7196,7 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         signature: 'async getPlaybook(domain: string): Promise<WebsitePlaybook | undefined>',
         description: 'Look up the active website playbook for a domain.',
         parameters: [{ name: 'domain', description: 'website hostname or URL.' }],
-        returns: 'the active website playbook, or `undefined` if none exists.',
+        returns: 'the active website playbook with derived confidence and latency summary, or `undefined` if none exists.',
       },
       {
         signature: 'async listPlaybooks(domain?: string): Promise<WebsitePlaybook[]>',
@@ -7127,10 +7205,82 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         returns: 'active website playbooks ordered by effectiveness in `memoryStore`.',
       },
       {
+        signature: 'async listVoicePreferences(): Promise<VoicePreference[]>',
+        description: 'List Live voice response preferences learned from explicit spoken corrections.',
+        parameters: [],
+        returns: 'learned preferences with evidence counts and confidence, strongest first.',
+      },
+      {
+        signature: 'async voiceGuidance(): Promise<string | undefined>',
+        description: 'Build fixed prompt guidance for the currently learned Live voice preferences. Live talk snapshots this text when a Session first assembles its prompt so KV cache stability is preserved.',
+        parameters: [],
+        returns: 'model-facing guidance, or undefined when no usable preference is stored.',
+      },
+      {
+        signature: 'async forgetVoicePreference(key: VoicePreferenceKey, value?: string): Promise<number>',
+        description: 'Forget one stored voice preference value, or every value in a family when value is omitted.',
+        parameters: [{ name: 'key', description: 'preference family.' }, { name: 'value', description: 'optional exact value to forget.' }],
+        returns: 'number of removed preference rows.',
+      },
+      {
+        signature: 'async recordExperienceMetrics(sample: ExperienceMetricSample): Promise<RecordExperienceMetricsResult>',
+        description: 'Record one experience metrics sample (idempotent when `idempotencyKey` is supplied, with latency samples and duplicate keys bounded in SQLite).',
+        parameters: [{ name: 'sample', description: 'dimension key, outcome, and optional latency/retries/takeover/abort/correction/token cost/error.' }],
+        returns: 'whether the sample was recorded and the updated summary for its key.',
+      },
+      {
+        signature: 'async recordExperience(input: RecordExperienceInput): Promise<RecordExperienceMetricsResult>',
+        description: 'Simplified cross-domain experience ingestion for other packages (for example Computer Use). Maps `task` to `taskFamily`, `success` to the sample outcome, and `costTokens` to `tokenCost`.',
+        parameters: [{ name: 'input', description: 'domain, task, success flag, and optional latency/retries/cost/error/metadata.' }],
+        returns: 'whether the sample was recorded and the updated summary for its key.',
+      },
+      {
+        signature: 'async readMetrics(filter: ExperienceMetricsFilter = {}): Promise<ExperienceMetricsSummary[]>',
+        description: 'Read aggregated experience metrics rows matching optional dimension filters.',
+        parameters: [{ name: 'filter', description: 'dimension filters and bounded row limit.' }],
+        returns: 'matching metrics summaries ordered by attempts descending.',
+      },
+      {
+        signature: 'async metricsSummary(filter: ExperienceMetricsFilter = {}): Promise<ExperienceMetricsSummary>',
+        description: 'Aggregate experience metrics matching optional dimension filters into one summary.',
+        parameters: [{ name: 'filter', description: 'optional dimension filters.' }],
+        returns: 'combined metrics summary.',
+      },
+      {
+        signature: 'async listPlaybookVersions(domain: string): Promise<WebsitePlaybookVersionEntry[]>',
+        description: 'List recorded version snapshots for one website domain, newest first.',
+        parameters: [{ name: 'domain', description: 'website hostname or URL.' }],
+        returns: 'version history entries.',
+      },
+      {
+        signature: 'async inspectPlaybook(domain: string): Promise<WebsitePlaybookInspection>',
+        description: 'Inspect one website domain: active playbook, version history, per-key metrics, and summary.',
+        parameters: [{ name: 'domain', description: 'website hostname or URL.' }],
+        returns: 'full inspection view.',
+      },
+      {
+        signature: 'async deletePlaybook(domain: string): Promise<DeleteWebsitePlaybookResult>',
+        description: 'Delete one website playbook and its version history. Recorded experience metrics are retained.',
+        parameters: [{ name: 'domain', description: 'website hostname or URL.' }],
+        returns: 'deletion result with removed version count.',
+      },
+      {
+        signature: 'async healPlaybook( input: HealWebsitePlaybookInput, evalRunner: WebsitePlaybookEvalRunner = defaultHealEvalRunner, ): Promise<HealWebsitePlaybookResult>',
+        description: 'Deterministically heal a website playbook after repeated failures or an explicit failure signal. Builds a candidate with ordered fallback anchors (supplied fallbacks first, existing anchors, then inferred semantic/text/shortcut/CLI anchors), evaluates it through `ctx.selfImprove.evaluateDataMutation` shadow validation, and atomically promotes it only when the evaluation passes with no regressions; otherwise the previous live version stays active.',
+        parameters: [{ name: 'input', description: 'domain, optional failed step selector/action, fallback anchors, candidate steps, and reason.' }, { name: 'evalRunner', description: 'optional evaluation callback; defaults to deterministic structural/shadow validation.' }],
+        returns: 'applied or rolled-back healing outcome.',
+      },
+      {
+        signature: 'async rollbackPlaybook( domain: string, options: RollbackWebsitePlaybookOptions = {}, evalRunner: WebsitePlaybookEvalRunner = defaultRollbackEvalRunner, ): Promise<RollbackWebsitePlaybookResult>',
+        description: 'Explicitly rollback a website playbook to a prior version (defaults to the newest version older than the active one) through the staged evaluation gate. The restore is promoted as a new monotonic version with `restoredFromVersion` recorded in version history.',
+        parameters: [{ name: 'domain', description: 'website hostname or URL.' }, { name: 'options', description: 'optional target version and reason.' }, { name: 'evalRunner', description: 'optional verification callback; defaults to structural/version validation.' }],
+        returns: 'applied or rolled-back rollback outcome.',
+      },
+      {
         signature: 'async recordSiteOutcome(input: RecordSiteOutcomeInput): Promise<RecordSiteOutcomeResult>',
-        description: 'Record a website interaction outcome: updates `successCount`/`failureCount` in `ctx.memoryStore` and feeds failures into `ctx.feedbackMiner` to produce a pending website playbook update proposal with evidence.',
-        parameters: [{ name: 'input', description: 'domain, outcome flag, sessionId, and failure/patch details.' }],
-        returns: 'updated playbook (if present) and any mined signal/proposal.',
+        description: 'Record a website interaction outcome: stores one experience metrics sample, updates `successCount`/`failureCount` in `ctx.memoryStore`, triggers deterministic auto-rollback when post-promotion metrics degraded, optionally auto-heals on repeated failures, and feeds failures into `ctx.feedbackMiner` to produce a pending website playbook proposal.',
+        parameters: [{ name: 'input', description: 'domain, outcome flag, sessionId, failure/patch details, and optional metric fields.' }],
+        returns: 'updated playbook (if present), mined signal/proposal, and any healing/rollback outcome.',
       },
       {
         signature: 'async listPendingProposals(domain?: string): Promise<WebsitePlaybookProposal[]>',
@@ -7140,8 +7290,8 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
       },
       {
         signature: 'acceptProposal( proposalId: string, evalRunner: WebsitePlaybookEvalRunner = defaultEvalRunner, ): Promise<AcceptWebsitePlaybookResult>',
-        description: 'One-click accept for a pending website playbook proposal. Deduplicates concurrent calls for the same `proposalId`, serializes updates per domain, and runs the candidate playbook update through `ctx.selfImprove.evaluateDataMutation`: keeps the update and approves the E2 proposal only on passing evals with zero regressions, or automatically rolls back to the pre-change snapshot on regression.',
-        parameters: [{ name: 'proposalId', description: 'pending `feedbackMiner` proposal card identifier.' }, { name: 'evalRunner', description: 'optional site evaluation callback; defaults to structural validation.' }],
+        description: 'One-click accept for a pending website playbook proposal. Deduplicates concurrent calls for the same `proposalId`, serializes updates per domain, and evaluates a candidate playbook built in memory through `ctx.selfImprove.evaluateDataMutation`. The live `ctx.memoryStore` playbook is untouched during evaluation; only a passing eval with zero regressions commits the new version (a single atomic upsert) and approves the E2 proposal. A regression or thrown evaluation discards the staged candidate, leaving the previous playbook and pending proposal unchanged.',
+        parameters: [{ name: 'proposalId', description: 'pending `feedbackMiner` proposal card identifier.' }, { name: 'evalRunner', description: 'optional site evaluation callback receiving the isolated candidate and previous playbook; defaults to structural validation.' }],
         returns: '`{ status: \'applied\', ... }` or `{ status: \'rolled-back\', ... }`.',
       },
       {
@@ -7160,7 +7310,7 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
       {
         signature: 'abstract start(request: WorkflowStartRequest): WorkflowRun',
         description: 'Parse and execute a workflow script.',
-        parameters: [{ name: 'request', description: 'the script, its `args`, the parent agent, and an optional cancel signal.' }],
+        parameters: [{ name: 'request', description: 'the script, its `args`, the parent agent, an optional wall-clock `timeoutMs` override, and an optional cancel signal.' }],
         returns: 'the live run; its `result` resolves when the script settles.',
       },
     ],
@@ -7750,6 +7900,46 @@ export const EVENT_API: readonly EventApiEntry[] = [
     parameters: [{ name: 'ref', description: 'the reference whose stored value changed.' }],
   },
   {
+    name: 'cua/action',
+    mode: 'emit',
+    signature: '\'cua/action\'(event: CuaActionEvent): void',
+    summary: 'A Computer Use desktop action started or finished.',
+    description: 'A Computer Use desktop action started or finished.',
+    parameters: [{ name: 'event', description: 'Tool identity, timing, outcome and optional target bounds.' }],
+  },
+  {
+    name: 'cua/action',
+    mode: 'emit',
+    signature: '\'cua/action\'(event: LiveTalkCuaActionEvent): void',
+    summary: 'A Computer Use desktop action started or finished; observed to draw overlay progress for Live talk.',
+    description: 'A Computer Use desktop action started or finished; observed to draw overlay progress for Live talk.',
+    parameters: [{ name: 'event', description: 'Tool identity, timing, outcome and optional target bounds.' }],
+  },
+  {
+    name: 'cua/action',
+    mode: 'emit',
+    signature: '\'cua/action\'(event: CuaActionEvent): void',
+    summary: 'Emitted by Computer Use when an action starts or finishes.',
+    description: 'Emitted by Computer Use when an action starts or finishes. Only `finish` events are recorded as `computer-use` experience metrics.',
+    parameters: [{ name: 'event', description: 'action lifecycle payload with tool, phase, timestamp, and optional result.' }],
+  },
+  {
+    name: 'cua/before-action',
+    mode: 'waterfall',
+    signature: '\'cua/before-action\'(event: CuaBeforeActionEvent, next: () => Promise<void>): Promise<void>',
+    summary: 'Gate before a Computer Use action is dispatched.',
+    description: 'Gate before a Computer Use action is dispatched. A listener may throw to refuse the action (for example while the person has taken over, paused live collaboration or pressed the emergency stop); listeners that allow it call `next()`.',
+    parameters: [{ name: 'event', description: 'Tool identity, action label and optional target.' }, { name: 'next', description: 'Continue to the next gate listener or the action.' }],
+  },
+  {
+    name: 'cua/before-action',
+    mode: 'waterfall',
+    signature: '\'cua/before-action\'(event: LiveTalkCuaBeforeActionEvent, next: () => Promise<void>): Promise<void>',
+    summary: 'Gate before a Computer Use action is dispatched; throws while Live talk is paused, taken over, or stopped.',
+    description: 'Gate before a Computer Use action is dispatched; throws while Live talk is paused, taken over, or stopped.',
+    parameters: [{ name: 'event', description: 'Tool identity, action label and optional target.' }, { name: 'next', description: 'Continue to the next gate listener or the action.' }],
+  },
+  {
     name: 'cua/operation-prepare',
     mode: 'parallel',
     signature: '\'cua/operation-prepare\'(event: CuaOperationPrepareEvent): Promise<void> | void',
@@ -7988,6 +8178,14 @@ export const EVENT_API: readonly EventApiEntry[] = [
     summary: 'A message was stored: an admitted inbound message or an own outbound publication.',
     description: 'A message was stored: an admitted inbound message or an own outbound publication.',
     parameters: [{ name: 'message', description: 'the stored record with its per-chat sequence number.' }],
+  },
+  {
+    name: 'live-talk/overlay-control',
+    mode: 'emit',
+    signature: '\'live-talk/overlay-control\'(event: LiveTalkOverlayControlEvent): void',
+    summary: 'Emitted when an overlay control action changes the pause, takeover, or stop gate of a Session.',
+    description: 'Emitted when an overlay control action changes the pause, takeover, or stop gate of a Session.',
+    parameters: [{ name: 'event', description: 'Session, action, source, and updated control state.' }],
   },
   {
     name: 'live-talk/task-completed',
@@ -8316,6 +8514,14 @@ export const EVENT_API: readonly EventApiEntry[] = [
     summary: 'Observe the frozen, lossless-JSON final outcome.',
     description: 'Observe the frozen, lossless-JSON final outcome. Listener failures are contained. Scope-filtered dispatch (`@hackdevcode/dsh-scope`): keyed by `exec.agent`.',
     parameters: [{ name: 'exec', description: 'the execution object that traversed the pipeline.' }, { name: 'result', description: 'a deep-frozen snapshot of the final returned result.' }],
+  },
+  {
+    name: 'tools/sanitize-result',
+    mode: 'waterfall',
+    signature: '\'tools/sanitize-result\'(this: Scoped<ToolsService>, exec: ToolExecution, result: Readonly<ToolExecutionResult>, next: () => Promise<ToolExecutionResult>): Promise<ToolExecutionResult>',
+    summary: 'Transform the normalized outcome immediately before it is materialized, frozen, and observed by `tools/result`.',
+    description: 'Transform the normalized outcome immediately before it is materialized, frozen, and observed by `tools/result`. Runs after `tools/post-execute` and the definition\'s `finalizeContent`, so a policy can scrub secrets from content, metadata, the canonical value, failure details, and deferred contexts before they persist or return to the model without re-rendering the tool output from its arguments. Listener failures become an error result. Scope-filtered dispatch (`@hackdevcode/dsh-scope`): agent-scoped listeners receive only that agent\'s calls.',
+    parameters: [{ name: 'exec', description: 'the execution that just settled (name, parsed arguments, caller agent).' }, { name: 'result', description: 'the normalized result after post-execute policy and content finalization.' }],
   },
   {
     name: 'user-questions/request',
@@ -9154,6 +9360,22 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export type CheckState = \'pending\' | \'success\' | \'failure\' | \'neutral\' | \'skipped\' | \'cancelled\';',
   },
   {
+    name: 'ChromeAvatarColor',
+    declaration: 'export type ChromeAvatarColor = \'blue\' | \'green\' | \'purple\' | \'orange\' | \'red\' | \'teal\';',
+  },
+  {
+    name: 'ChromeBrowserSource',
+    declaration: 'export type ChromeBrowserSource = \'chrome\' | \'chromium\' | \'edge\';',
+  },
+  {
+    name: 'ChromeProfile',
+    declaration: 'export interface ChromeProfile {\n    directory: string;\n    name: string;\n    email: string;\n    initials: string;\n    color: ChromeAvatarColor;\n    running: boolean;\n}',
+  },
+  {
+    name: 'ChromeProfilesListing',
+    declaration: 'export interface ChromeProfilesListing {\n    browser: ChromeBrowserSource | \'none\';\n    userDataDir: string;\n    profiles: ChromeProfile[];\n    note: string;\n}',
+  },
+  {
     name: 'ClaimOutcome',
     declaration: 'export interface ClaimOutcome {\n    readonly claimed: number;\n    readonly skipped: number;\n}',
   },
@@ -9622,6 +9844,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface CronScheduleRecord {\n    readonly id: ScheduleId;\n    readonly kind: \'cron\';\n    readonly title: string;\n    readonly prompt: string;\n    readonly expression: string;\n    readonly timeZone: string;\n    readonly scheduledAt: string;\n}',
   },
   {
+    name: 'CuaActionTarget',
+    declaration: 'export interface CuaActionTarget {\n    readonly x?: number | undefined;\n    readonly y?: number | undefined;\n    readonly width?: number | undefined;\n    readonly height?: number | undefined;\n    readonly windowHandle?: number | undefined;\n    readonly windowTitle?: string | undefined;\n}',
+  },
+  {
     name: 'CuaApplicationGrant',
     declaration: 'export interface CuaApplicationGrant {\n    id: CuaApplicationId;\n    name: string;\n    executablePath?: string | undefined;\n    iconPath?: string | undefined;\n}',
   },
@@ -9632,6 +9858,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'CuaApplicationState',
     declaration: 'export interface CuaApplicationState {\n    allowedApps: readonly CuaApplicationGrant[];\n    blockedApps: readonly CuaApplicationGrant[];\n    persistentAvailable: boolean;\n}',
+  },
+  {
+    name: 'CuaBeforeActionEvent',
+    declaration: 'export interface CuaBeforeActionEvent {\n    readonly tool: string;\n    readonly action: string;\n    readonly at: number;\n    readonly sessionId?: string | undefined;\n    readonly target?: CuaActionTarget | undefined;\n}',
   },
   {
     name: 'CuaOperation',
@@ -9695,7 +9925,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'DataMutation',
-    declaration: 'export interface DataMutation<T = unknown> {\n    readonly snapshot: () => Promise<T>;\n    readonly apply: () => Promise<void>;\n    readonly restore: (snapshot: T) => Promise<void>;\n}',
+    declaration: 'export interface DataMutation<T = unknown> {\n    readonly stage: () => Promise<T>;\n    readonly apply: (staged: T) => Promise<void>;\n    readonly commit: (staged: T) => Promise<void>;\n    readonly discard?: (staged: T) => Promise<void>;\n}',
   },
   {
     name: 'DataMutationEvalResult',
@@ -9768,6 +9998,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'DeepSeekLlmApiJson',
     declaration: 'export type DeepSeekLlmApiJson = null | boolean | number | string | DeepSeekLlmApiJson[] | {\n    [key: string]: DeepSeekLlmApiJson;\n};',
+  },
+  {
+    name: 'DeleteWebsitePlaybookResult',
+    declaration: 'export interface DeleteWebsitePlaybookResult {\n    readonly domain: string;\n    readonly name: string;\n    readonly deleted: boolean;\n    readonly deletedVersions: number;\n}',
   },
   {
     name: 'DeliveryRetentionBounds',
@@ -10039,7 +10273,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'EvalContext',
-    declaration: 'export interface EvalContext {\n    readonly proposalId: string;\n    readonly title: string;\n    readonly category: ChangeCategory;\n    readonly paths: readonly string[];\n}',
+    declaration: 'export interface EvalContext {\n    readonly proposalId: string;\n    readonly title: string;\n    readonly category: ChangeCategory;\n    readonly paths: readonly string[];\n    readonly stagedData?: unknown;\n}',
   },
   {
     name: 'EvalOutcome',
@@ -10051,7 +10285,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'EvaluateDataMutationOptions',
-    declaration: 'export interface EvaluateDataMutationOptions<T> {\n    readonly id: string;\n    readonly title: string;\n    readonly mutation: DataMutation<T>;\n    readonly evaluate: (context: EvalContext) => Promise<EvalOutcome>;\n    readonly verify?: () => Promise<void>;\n}',
+    declaration: 'export interface EvaluateDataMutationOptions<T> {\n    readonly id: string;\n    readonly title: string;\n    readonly mutation: DataMutation<T>;\n    readonly evaluate: (staged: T, context: EvalContext) => Promise<EvalOutcome>;\n    readonly verify?: (staged: T) => Promise<void>;\n}',
   },
   {
     name: 'EventLogOptions',
@@ -10212,6 +10446,30 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'ExecutionEnvironmentSnapshot',
     declaration: 'export interface ExecutionEnvironmentSnapshot {\n    readonly shellImpl?: ShellImplementation;\n    readonly shellVersion?: string;\n    readonly sandboxMode?: SandboxMode;\n    readonly sandboxRunner?: SandboxRunner;\n    readonly sandboxEnforcement?: SandboxEnforcement;\n}',
+  },
+  {
+    name: 'ExperienceLatencySummary',
+    declaration: 'export interface ExperienceLatencySummary {\n    readonly count: number;\n    readonly p50Ms: number;\n    readonly p95Ms: number;\n}',
+  },
+  {
+    name: 'ExperienceMetricKey',
+    declaration: 'export interface ExperienceMetricKey {\n    readonly domain?: string;\n    readonly site?: string;\n    readonly app?: string;\n    readonly tool?: string;\n    readonly taskFamily?: string;\n}',
+  },
+  {
+    name: 'ExperienceMetricOutcome',
+    declaration: 'export type ExperienceMetricOutcome = \'success\' | \'failure\';',
+  },
+  {
+    name: 'ExperienceMetricSample',
+    declaration: 'export interface ExperienceMetricSample extends ExperienceMetricKey {\n    readonly outcome: ExperienceMetricOutcome;\n    readonly latencyMs?: number;\n    readonly retries?: number;\n    readonly takeover?: boolean;\n    readonly aborted?: boolean;\n    readonly corrected?: boolean;\n    readonly tokenCost?: number;\n    readonly errorMessage?: string;\n    readonly errorCode?: string;\n    readonly timestamp?: number;\n    readonly idempotencyKey?: string;\n}',
+  },
+  {
+    name: 'ExperienceMetricsFilter',
+    declaration: 'export interface ExperienceMetricsFilter extends ExperienceMetricKey {\n    readonly limit?: number;\n}',
+  },
+  {
+    name: 'ExperienceMetricsSummary',
+    declaration: 'export interface ExperienceMetricsSummary {\n    readonly key: ExperienceMetricKey;\n    readonly attempts: number;\n    readonly successes: number;\n    readonly failures: number;\n    readonly successRate: number;\n    readonly retries: number;\n    readonly latency: ExperienceLatencySummary;\n    readonly takeovers: number;\n    readonly aborts: number;\n    readonly corrections: number;\n    readonly tokenCost: number;\n    readonly lastError?: string;\n    readonly lastErrorCode?: string;\n    readonly lastErrorAt?: number;\n    readonly updatedAt: number;\n}',
   },
   {
     name: 'FailoverRoute',
@@ -10816,6 +11074,14 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'HarnessError',
     declaration: 'export class HarnessError extends Error {\n    readonly code: string;\n    constructor(message: string, code: string, options?: ErrorOptions);\n}',
+  },
+  {
+    name: 'HealWebsitePlaybookInput',
+    declaration: 'export interface HealWebsitePlaybookInput {\n    readonly domain: string;\n    readonly failedAction?: string;\n    readonly failedSelector?: string;\n    readonly fallbackAnchors?: readonly WebsitePlaybookAnchor[];\n    readonly proposedSteps?: readonly WebsitePlaybookStep[];\n    readonly reason?: string;\n}',
+  },
+  {
+    name: 'HealWebsitePlaybookResult',
+    declaration: 'export type HealWebsitePlaybookResult = {\n    readonly status: \'applied\';\n    readonly applied: true;\n    readonly playbook: WebsitePlaybook;\n    readonly previousVersion: number;\n    readonly evalOutcome: WebsitePlaybookEvalOutcome;\n    readonly addedFallbacks: number;\n} | {\n    readonly status: \'rolled-back\';\n    readonly applied: false;\n    readonly playbook: WebsitePlaybook | undefined;\n    readonly previousVersion: number;\n    readonly evalOutcome: WebsitePlaybookEvalOutcome;\n    readonly reason: string;\n    readonly addedFallbacks: number;\n};',
   },
   {
     name: 'HookBudget',
@@ -11538,6 +11804,14 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface KvUnitDescriptor {\n    readonly name: string;\n    readonly version: number;\n    readonly tables: readonly string[];\n    readonly hasGlobal: boolean;\n    readonly layout?: \'single\' | \'per-record\';\n    readonly compatibleVersions?: readonly number[];\n}',
   },
   {
+    name: 'LearningApprovePlaybookProposalRequest',
+    declaration: 'export interface LearningApprovePlaybookProposalRequest {\n    readonly id: string;\n}',
+  },
+  {
+    name: 'LearningApprovePlaybookProposalValue',
+    declaration: 'export interface LearningApprovePlaybookProposalValue {\n    readonly id: string;\n    readonly status: \'applied\' | \'rolled-back\';\n    readonly playbook?: LearningPlaybookView;\n    readonly reason?: string;\n}',
+  },
+  {
     name: 'LearningDeletePlaybookRequest',
     declaration: 'export interface LearningDeletePlaybookRequest {\n    readonly name: string;\n}',
   },
@@ -11546,12 +11820,60 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface LearningDeletePlaybookValue {\n    readonly name: string;\n    readonly deleted: boolean;\n}',
   },
   {
+    name: 'LearningDeleteVoicePreferenceRequest',
+    declaration: 'export interface LearningDeleteVoicePreferenceRequest {\n    readonly key: LearningVoicePreferenceView[\'key\'];\n    readonly value: string;\n}',
+  },
+  {
+    name: 'LearningDeleteVoicePreferenceValue',
+    declaration: 'export interface LearningDeleteVoicePreferenceValue {\n    readonly key: LearningVoicePreferenceView[\'key\'];\n    readonly value: string;\n    readonly removed: boolean;\n}',
+  },
+  {
+    name: 'LearningInspectPlaybookRequest',
+    declaration: 'export interface LearningInspectPlaybookRequest {\n    readonly domain: string;\n}',
+  },
+  {
+    name: 'LearningLatencyView',
+    declaration: 'export interface LearningLatencyView {\n    readonly count: number;\n    readonly p50Ms: number;\n    readonly p95Ms: number;\n}',
+  },
+  {
+    name: 'LearningListErrorView',
+    declaration: 'export interface LearningListErrorView {\n    readonly source: LearningListSource;\n    readonly action: string;\n    readonly code: string;\n    readonly message: string;\n}',
+  },
+  {
+    name: 'LearningListSource',
+    declaration: 'export type LearningListSource = \'feedback\' | \'memory\' | \'websitePlaybooks\' | \'metrics\' | \'websiteProposals\' | \'voicePreferences\';',
+  },
+  {
+    name: 'LearningMetricCardView',
+    declaration: 'export interface LearningMetricCardView {\n    readonly id: string;\n    readonly domain?: string;\n    readonly site?: string;\n    readonly app?: string;\n    readonly tool?: string;\n    readonly taskFamily?: string;\n    readonly attempts: number;\n    readonly successes: number;\n    readonly failures: number;\n    readonly successRate: number;\n    readonly retries: number;\n    readonly latency: LearningLatencyView;\n    readonly takeovers: number;\n    readonly aborts: number;\n    readonly corrections: number;\n    readonly tokenCost: number;\n    readonly lastError?: string;\n    readonly lastErrorCode?: string;\n    readonly updatedAt: number;\n}',
+  },
+  {
     name: 'LearningOverview',
-    declaration: 'export interface LearningOverview {\n    readonly proposals: readonly LearningProposalView[];\n    readonly playbooks: readonly LearningPlaybookView[];\n    readonly feedbackAvailable: boolean;\n    readonly memoryAvailable: boolean;\n}',
+    declaration: 'export interface LearningOverview {\n    readonly proposals: readonly LearningProposalView[];\n    readonly playbooks: readonly LearningPlaybookView[];\n    readonly feedbackAvailable: boolean;\n    readonly memoryAvailable: boolean;\n    readonly metrics?: readonly LearningMetricCardView[];\n    readonly websiteProposals?: readonly LearningWebsiteProposalView[];\n    readonly websitePlaybooksAvailable?: boolean;\n    readonly voicePreferences?: readonly LearningVoicePreferenceView[];\n    readonly errors?: readonly LearningListErrorView[];\n}',
+  },
+  {
+    name: 'LearningPlaybookAnchorView',
+    declaration: 'export interface LearningPlaybookAnchorView {\n    readonly kind: string;\n    readonly value: string;\n    readonly label?: string;\n    readonly description?: string;\n}',
+  },
+  {
+    name: 'LearningPlaybookInspection',
+    declaration: 'export interface LearningPlaybookInspection {\n    readonly domain: string;\n    readonly playbook?: LearningPlaybookView;\n    readonly versions: readonly LearningPlaybookVersionView[];\n    readonly metrics: readonly LearningMetricCardView[];\n}',
+  },
+  {
+    name: 'LearningPlaybookSource',
+    declaration: 'export type LearningPlaybookSource = \'memory\' | \'website\';',
+  },
+  {
+    name: 'LearningPlaybookStepView',
+    declaration: 'export interface LearningPlaybookStepView {\n    readonly action: string;\n    readonly selector?: string;\n    readonly notes: string;\n    readonly fallbacks: readonly LearningPlaybookAnchorView[];\n}',
+  },
+  {
+    name: 'LearningPlaybookVersionView',
+    declaration: 'export interface LearningPlaybookVersionView {\n    readonly version: number;\n    readonly title: string;\n    readonly confidence: number;\n    readonly successCount: number;\n    readonly failureCount: number;\n    readonly source: string;\n    readonly restoredFromVersion?: number;\n    readonly note?: string;\n    readonly createdAt: number;\n}',
   },
   {
     name: 'LearningPlaybookView',
-    declaration: 'export interface LearningPlaybookView {\n    readonly id: string;\n    readonly name: string;\n    readonly domain: string;\n    readonly trigger: string;\n    readonly steps: readonly string[];\n    readonly successCount: number;\n    readonly failureCount: number;\n    readonly updatedAt: number;\n}',
+    declaration: 'export interface LearningPlaybookView {\n    readonly id: string;\n    readonly name: string;\n    readonly domain: string;\n    readonly source: LearningPlaybookSource;\n    readonly trigger: string;\n    readonly steps: readonly string[];\n    readonly successCount: number;\n    readonly failureCount: number;\n    readonly updatedAt: number;\n    readonly version?: number;\n    readonly confidence?: number;\n    readonly latency?: LearningLatencyView;\n    readonly stepDetails?: readonly LearningPlaybookStepView[];\n    readonly latestSource?: string;\n}',
   },
   {
     name: 'LearningProposalDecisionRequest',
@@ -11566,6 +11888,22 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface LearningProposalView {\n    readonly id: string;\n    readonly kind: string;\n    readonly title: string;\n    readonly summary: string;\n    readonly domain?: string;\n    readonly evidenceCount: number;\n    readonly evidenceExcerpts: readonly string[];\n    readonly proposedAction: string;\n    readonly createdAt: number;\n    readonly updatedAt: number;\n}',
   },
   {
+    name: 'LearningRollbackPlaybookRequest',
+    declaration: 'export interface LearningRollbackPlaybookRequest {\n    readonly domain: string;\n    readonly toVersion?: number;\n    readonly reason?: string;\n}',
+  },
+  {
+    name: 'LearningRollbackPlaybookValue',
+    declaration: 'export interface LearningRollbackPlaybookValue {\n    readonly domain: string;\n    readonly status: \'applied\' | \'rolled-back\';\n    readonly playbook?: LearningPlaybookView;\n    readonly restoredFromVersion?: number;\n    readonly reason?: string;\n}',
+  },
+  {
+    name: 'LearningVoicePreferenceView',
+    declaration: 'export interface LearningVoicePreferenceView {\n    readonly key: \'brevity\' | \'language\' | \'confirm-before-action\';\n    readonly value: string;\n    readonly evidenceCount: number;\n    readonly confidence: number;\n    readonly sample: string;\n    readonly updatedAt: number;\n}',
+  },
+  {
+    name: 'LearningWebsiteProposalView',
+    declaration: 'export interface LearningWebsiteProposalView {\n    readonly id: string;\n    readonly domain: string;\n    readonly title: string;\n    readonly summary: string;\n    readonly proposedTitle: string;\n    readonly proposedSteps: readonly LearningPlaybookStepView[];\n    readonly rationale: string;\n    readonly evidenceCount: number;\n    readonly status: \'pending\' | \'approved\' | \'rejected\';\n    readonly lastRollbackReason?: string;\n}',
+  },
+  {
     name: 'ListBundlesOptions',
     declaration: 'export interface ListBundlesOptions {\n    readonly names?: readonly string[];\n}',
   },
@@ -11574,8 +11912,32 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface ListVersionsOptions {\n    readonly registry?: Registry;\n}',
   },
   {
+    name: 'LiveTalkCalloutAnnotation',
+    declaration: 'export interface LiveTalkCalloutAnnotation {\n    readonly id: string;\n    readonly index: number;\n    readonly text: string;\n    readonly rect?: LiveTalkOverlayRect;\n    readonly at?: LiveTalkOverlayPoint;\n}',
+  },
+  {
+    name: 'LiveTalkCuaActionEvent',
+    declaration: 'export interface LiveTalkCuaActionEvent {\n    readonly tool: string;\n    readonly phase: \'start\' | \'finish\';\n    readonly at: number;\n    readonly sessionId?: string;\n    readonly durationMs?: number;\n    readonly ok?: boolean;\n    readonly error?: string;\n    readonly action?: string;\n    readonly target?: LiveTalkCuaActionTarget;\n}',
+  },
+  {
+    name: 'LiveTalkCuaActionTarget',
+    declaration: 'export interface LiveTalkCuaActionTarget {\n    readonly x?: number;\n    readonly y?: number;\n    readonly width?: number;\n    readonly height?: number;\n    readonly windowHandle?: number;\n    readonly windowTitle?: string;\n}',
+  },
+  {
+    name: 'LiveTalkCuaBeforeActionEvent',
+    declaration: 'export interface LiveTalkCuaBeforeActionEvent {\n    readonly tool: string;\n    readonly action: string;\n    readonly at: number;\n    readonly sessionId?: string;\n    readonly target?: LiveTalkCuaActionTarget;\n}',
+  },
+  {
     name: 'LiveTalkFailureReason',
     declaration: 'export type LiveTalkFailureReason = \'tool-error\' | \'user-correction\' | \'user-stop\' | \'repeated-request\';',
+  },
+  {
+    name: 'LiveTalkGuideStepAnnotation',
+    declaration: 'export interface LiveTalkGuideStepAnnotation {\n    readonly id: string;\n    readonly text: string;\n    readonly detail?: string;\n    readonly rect?: LiveTalkOverlayRect;\n    readonly done?: boolean;\n}',
+  },
+  {
+    name: 'LiveTalkHighlightAnnotation',
+    declaration: 'export interface LiveTalkHighlightAnnotation {\n    readonly id: string;\n    readonly rect: LiveTalkOverlayRect;\n    readonly label?: string;\n    readonly tone?: LiveTalkOverlayTone;\n}',
   },
   {
     name: 'LiveTalkOutcomeKind',
@@ -11583,7 +11945,75 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'LiveTalkOutcomeRequest',
-    declaration: 'export interface LiveTalkOutcomeRequest {\n    readonly sessionId: SessionId;\n    readonly kind: LiveTalkOutcomeKind;\n    readonly utterance: string;\n    readonly reason?: LiveTalkFailureReason;\n    readonly detail?: string;\n    readonly toolNames?: readonly string[];\n    readonly stepCount?: number;\n    readonly language?: string;\n}',
+    declaration: 'export interface LiveTalkOutcomeRequest {\n    readonly sessionId: SessionId;\n    readonly kind: LiveTalkOutcomeKind;\n    readonly utterance: string;\n    readonly reason?: LiveTalkFailureReason;\n    readonly detail?: string;\n    readonly toolNames?: readonly string[];\n    readonly stepCount?: number;\n    readonly language?: string;\n    readonly deliveryMode?: \'queue\' | \'steer\';\n    readonly interruptedTurn?: boolean;\n    readonly signals?: readonly string[];\n}',
+  },
+  {
+    name: 'LiveTalkOverlayAnnotationKind',
+    declaration: 'export type LiveTalkOverlayAnnotationKind = keyof LiveTalkOverlayAnnotations;',
+  },
+  {
+    name: 'LiveTalkOverlayAnnotations',
+    declaration: 'export interface LiveTalkOverlayAnnotations {\n    readonly highlights: readonly LiveTalkHighlightAnnotation[];\n    readonly ripples: readonly LiveTalkRippleAnnotation[];\n    readonly pointers: readonly LiveTalkPointerAnnotation[];\n    readonly callouts: readonly LiveTalkCalloutAnnotation[];\n    readonly pills: readonly LiveTalkStatusPillAnnotation[];\n    readonly guides: readonly LiveTalkGuideStepAnnotation[];\n}',
+  },
+  {
+    name: 'LiveTalkOverlayAnnotationsPatch',
+    declaration: 'export interface LiveTalkOverlayAnnotationsPatch {\n    readonly highlights?: readonly LiveTalkHighlightAnnotation[];\n    readonly ripples?: readonly LiveTalkRippleAnnotation[];\n    readonly pointers?: readonly LiveTalkPointerAnnotation[];\n    readonly callouts?: readonly LiveTalkCalloutAnnotation[];\n    readonly pills?: readonly LiveTalkStatusPillAnnotation[];\n    readonly guides?: readonly LiveTalkGuideStepAnnotation[];\n}',
+  },
+  {
+    name: 'LiveTalkOverlayClearRequest',
+    declaration: 'export interface LiveTalkOverlayClearRequest {\n    readonly sessionId: SessionId;\n    readonly kinds?: readonly LiveTalkOverlayAnnotationKind[];\n}',
+  },
+  {
+    name: 'LiveTalkOverlayControlAction',
+    declaration: 'export type LiveTalkOverlayControlAction = \'pause\' | \'resume\' | \'takeover\' | \'stop\' | \'emergency-stop\';',
+  },
+  {
+    name: 'LiveTalkOverlayControlEvent',
+    declaration: 'export interface LiveTalkOverlayControlEvent {\n    readonly sessionId: SessionId;\n    readonly action: LiveTalkOverlayControlAction;\n    readonly source: LiveTalkOverlayControlSource;\n    readonly control: LiveTalkOverlayControlState;\n    readonly at: number;\n}',
+  },
+  {
+    name: 'LiveTalkOverlayControlRequest',
+    declaration: 'export interface LiveTalkOverlayControlRequest {\n    readonly sessionId: SessionId;\n    readonly action: LiveTalkOverlayControlAction;\n    readonly source?: LiveTalkOverlayControlSource;\n}',
+  },
+  {
+    name: 'LiveTalkOverlayControlSource',
+    declaration: 'export type LiveTalkOverlayControlSource = \'control-bar\' | \'double-escape\' | \'client\' | \'fallback\' | \'host\';',
+  },
+  {
+    name: 'LiveTalkOverlayControlState',
+    declaration: 'export interface LiveTalkOverlayControlState {\n    readonly sessionId: SessionId;\n    readonly paused: boolean;\n    readonly takeover: boolean;\n    readonly stopped: boolean;\n    readonly reason?: string;\n    readonly revision: number;\n    readonly changedAt: number;\n}',
+  },
+  {
+    name: 'LiveTalkOverlayPoint',
+    declaration: 'export interface LiveTalkOverlayPoint {\n    readonly x: number;\n    readonly y: number;\n}',
+  },
+  {
+    name: 'LiveTalkOverlayRect',
+    declaration: 'export interface LiveTalkOverlayRect {\n    readonly x: number;\n    readonly y: number;\n    readonly width: number;\n    readonly height: number;\n}',
+  },
+  {
+    name: 'LiveTalkOverlaySetRequest',
+    declaration: 'export interface LiveTalkOverlaySetRequest extends LiveTalkOverlayAnnotationsPatch {\n    readonly sessionId: SessionId;\n    readonly statusText?: string;\n    readonly phase?: string;\n}',
+  },
+  {
+    name: 'LiveTalkOverlaySnapshot',
+    declaration: 'export interface LiveTalkOverlaySnapshot {\n    readonly sessionId: SessionId;\n    readonly active: boolean;\n    readonly revision: number;\n    readonly phase: string;\n    readonly statusText?: string;\n    readonly control: LiveTalkOverlayControlState;\n    readonly annotations: LiveTalkOverlayAnnotations;\n    readonly updatedAt: number;\n}',
+  },
+  {
+    name: 'LiveTalkOverlayTone',
+    declaration: 'export type LiveTalkOverlayTone = \'info\' | \'accent\' | \'success\' | \'warning\' | \'danger\';',
+  },
+  {
+    name: 'LiveTalkPointerAnnotation',
+    declaration: 'export interface LiveTalkPointerAnnotation {\n    readonly id: string;\n    readonly kind: \'arrow\' | \'line\' | \'dot\';\n    readonly from?: LiveTalkOverlayPoint;\n    readonly to: LiveTalkOverlayPoint;\n    readonly label?: string;\n    readonly tone?: LiveTalkOverlayTone;\n}',
+  },
+  {
+    name: 'LiveTalkPrefetchRequest',
+    declaration: 'export interface LiveTalkPrefetchRequest {\n    readonly sessionId: SessionId;\n}',
+  },
+  {
+    name: 'LiveTalkPrefetchResult',
+    declaration: 'export interface LiveTalkPrefetchResult {\n    readonly readOnly: true;\n    readonly summary: string;\n    readonly active: boolean;\n    readonly at: number;\n}',
   },
   {
     name: 'LiveTalkQueryRequest',
@@ -11594,8 +12024,16 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface LiveTalkReply {\n    readonly sessionId: SessionId;\n    readonly seq: number;\n    readonly text: string;\n}',
   },
   {
+    name: 'LiveTalkRippleAnnotation',
+    declaration: 'export interface LiveTalkRippleAnnotation {\n    readonly id: string;\n    readonly x: number;\n    readonly y: number;\n    readonly at?: number;\n    readonly tone?: LiveTalkOverlayTone;\n}',
+  },
+  {
     name: 'LiveTalkSessionState',
     declaration: 'export interface LiveTalkSessionState {\n    readonly sessionId: SessionId;\n    readonly active: boolean;\n}',
+  },
+  {
+    name: 'LiveTalkStatusPillAnnotation',
+    declaration: 'export interface LiveTalkStatusPillAnnotation {\n    readonly id: string;\n    readonly text: string;\n    readonly tone?: LiveTalkOverlayTone;\n    readonly x?: number;\n    readonly y?: number;\n}',
   },
   {
     name: 'LiveTalkToggleRequest',
@@ -12902,12 +13340,20 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface ReconnectShareRequest {\n    readonly shareId: string;\n}',
   },
   {
+    name: 'RecordExperienceInput',
+    declaration: 'export interface RecordExperienceInput {\n    readonly domain: string;\n    readonly task?: string;\n    readonly taskFamily?: string;\n    readonly tool?: string;\n    readonly site?: string;\n    readonly app?: string;\n    readonly success: boolean;\n    readonly latencyMs?: number;\n    readonly retries?: number;\n    readonly costTokens?: number;\n    readonly error?: string;\n    readonly errorCode?: string;\n    readonly takeover?: boolean;\n    readonly aborted?: boolean;\n    readonly corrected?: boolean;\n    readonly timestamp?: number;\n    readonly idempotencyKey?: string;\n}',
+  },
+  {
+    name: 'RecordExperienceMetricsResult',
+    declaration: 'export interface RecordExperienceMetricsResult {\n    readonly recorded: boolean;\n    readonly duplicate: boolean;\n    readonly summary: ExperienceMetricsSummary;\n}',
+  },
+  {
     name: 'RecordSiteOutcomeInput',
-    declaration: 'export interface RecordSiteOutcomeInput {\n    readonly domain: string;\n    readonly succeeded: boolean;\n    readonly sessionId: string;\n    readonly tool?: string;\n    readonly action?: string;\n    readonly selector?: string;\n    readonly errorCode?: string;\n    readonly errorMessage?: string;\n    readonly userComment?: string;\n    readonly proposedTitle?: string;\n    readonly proposedSteps?: readonly WebsitePlaybookStep[];\n    readonly rationale?: string;\n}',
+    declaration: 'export interface RecordSiteOutcomeInput {\n    readonly domain: string;\n    readonly succeeded: boolean;\n    readonly sessionId: string;\n    readonly tool?: string;\n    readonly action?: string;\n    readonly selector?: string;\n    readonly errorCode?: string;\n    readonly errorMessage?: string;\n    readonly userComment?: string;\n    readonly proposedTitle?: string;\n    readonly proposedSteps?: readonly WebsitePlaybookStep[];\n    readonly rationale?: string;\n    readonly latencyMs?: number;\n    readonly retries?: number;\n    readonly takeover?: boolean;\n    readonly aborted?: boolean;\n    readonly corrected?: boolean;\n    readonly tokenCost?: number;\n    readonly fallbackAnchors?: readonly WebsitePlaybookAnchor[];\n    readonly metricsIdempotencyKey?: string;\n}',
   },
   {
     name: 'RecordSiteOutcomeResult',
-    declaration: 'export interface RecordSiteOutcomeResult {\n    readonly domain: string;\n    readonly playbook?: WebsitePlaybook;\n    readonly signalId?: string;\n    readonly proposal?: WebsitePlaybookProposal;\n}',
+    declaration: 'export interface RecordSiteOutcomeResult {\n    readonly domain: string;\n    readonly playbook?: WebsitePlaybook;\n    readonly signalId?: string;\n    readonly proposal?: WebsitePlaybookProposal;\n    readonly healing?: HealWebsitePlaybookResult;\n    readonly rollback?: RollbackWebsitePlaybookResult;\n    readonly healingError?: string;\n    readonly rollbackError?: string;\n}',
   },
   {
     name: 'RecurringScheduleRecord',
@@ -13144,6 +13590,14 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'RiskTier',
     declaration: 'export type RiskTier = \'low\' | \'medium\' | \'high\' | \'critical\';',
+  },
+  {
+    name: 'RollbackWebsitePlaybookOptions',
+    declaration: 'export interface RollbackWebsitePlaybookOptions {\n    readonly toVersion?: number;\n    readonly reason?: string;\n}',
+  },
+  {
+    name: 'RollbackWebsitePlaybookResult',
+    declaration: 'export type RollbackWebsitePlaybookResult = {\n    readonly status: \'applied\';\n    readonly applied: true;\n    readonly playbook: WebsitePlaybook;\n    readonly previousVersion: number;\n    readonly restoredFromVersion: number;\n    readonly evalOutcome: WebsitePlaybookEvalOutcome;\n} | {\n    readonly status: \'rolled-back\';\n    readonly applied: false;\n    readonly playbook: WebsitePlaybook | undefined;\n    readonly previousVersion: number;\n    readonly restoredFromVersion: number;\n    readonly evalOutcome: WebsitePlaybookEvalOutcome;\n    readonly reason: string;\n};',
   },
   {
     name: 'RpcId',
@@ -14355,11 +14809,15 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'SiteChoice',
-    declaration: 'export interface SiteChoice {\n    url: string;\n    title?: string | undefined;\n}',
+    declaration: 'export interface SiteChoice {\n    url: string;\n    title?: string | undefined;\n    profile?: SiteProfileBinding | undefined;\n}',
+  },
+  {
+    name: 'SiteProfileBinding',
+    declaration: 'export type SiteProfileBinding = {\n    kind: \'chrome\';\n    directory: string;\n    name: string;\n    email?: string | undefined;\n} | {\n    kind: \'dedicated\';\n};',
   },
   {
     name: 'SiteStatus',
-    declaration: 'export interface SiteStatus {\n    id: string;\n    title: string;\n    url: string;\n    host: string;\n    enabled: boolean;\n    note: string;\n    playbook: boolean;\n}',
+    declaration: 'export interface SiteStatus {\n    id: string;\n    title: string;\n    url: string;\n    host: string;\n    enabled: boolean;\n    note: string;\n    playbook: boolean;\n    profile?: SiteProfileBinding | undefined;\n}',
   },
   {
     name: 'SkillActivation',
@@ -14491,7 +14949,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'SpeechProviderInfo',
-    declaration: 'export interface SpeechProviderInfo {\n    readonly id: SpeechProviderId;\n    readonly name: string;\n    readonly location: \'host-local\' | \'cloud\';\n    readonly languages: readonly string[];\n    readonly setupEstimate?: SpeechSetupEstimate;\n    readonly downloadSources?: readonly string[];\n}',
+    declaration: 'export interface SpeechProviderInfo {\n    readonly id: SpeechProviderId;\n    readonly name: string;\n    readonly location: \'host-local\' | \'cloud\';\n    readonly languages: readonly string[];\n    readonly authKind?: \'deepseek-account\' | \'api-key\';\n    readonly setupEstimate?: SpeechSetupEstimate;\n    readonly downloadSources?: readonly string[];\n}',
   },
   {
     name: 'SpeechProviderView',
@@ -15570,6 +16028,14 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface ViewerPluginPolicy {\n    readonly plugin: string;\n    readonly mode: \'all\' | \'none\' | \'selected\';\n    readonly endpoints?: readonly string[];\n}',
   },
   {
+    name: 'VoicePreference',
+    declaration: 'export interface VoicePreference {\n    readonly key: VoicePreferenceKey;\n    readonly value: string;\n    readonly evidenceCount: number;\n    readonly confidence: number;\n    readonly sample: string;\n    readonly updatedAt: number;\n}',
+  },
+  {
+    name: 'VoicePreferenceKey',
+    declaration: 'export type VoicePreferenceKey = \'brevity\' | \'language\' | \'confirm-before-action\';',
+  },
+  {
     name: 'VoiceSelection',
     declaration: 'export interface VoiceSelection {\n    readonly voice?: string;\n    readonly voiceByLanguage?: Readonly<Record<string, string>>;\n}',
   },
@@ -15739,7 +16205,15 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'WebsitePlaybook',
-    declaration: 'export interface WebsitePlaybook {\n    readonly domain: string;\n    readonly name: string;\n    readonly title: string;\n    readonly steps: readonly WebsitePlaybookStep[];\n    readonly version: number;\n    readonly successCount: number;\n    readonly failureCount: number;\n    readonly updatedAt: number;\n}',
+    declaration: 'export interface WebsitePlaybook {\n    readonly domain: string;\n    readonly name: string;\n    readonly title: string;\n    readonly steps: readonly WebsitePlaybookStep[];\n    readonly version: number;\n    readonly successCount: number;\n    readonly failureCount: number;\n    readonly confidence: number;\n    readonly latencySummary?: ExperienceLatencySummary;\n    readonly updatedAt: number;\n}',
+  },
+  {
+    name: 'WebsitePlaybookAnchor',
+    declaration: 'export interface WebsitePlaybookAnchor {\n    readonly kind: WebsitePlaybookAnchorKind;\n    readonly value: string;\n    readonly label?: string;\n    readonly description?: string;\n}',
+  },
+  {
+    name: 'WebsitePlaybookAnchorKind',
+    declaration: 'export type WebsitePlaybookAnchorKind = \'selector\' | \'role\' | \'text\' | \'visual\' | \'shortcut\' | \'cli\';',
   },
   {
     name: 'WebsitePlaybookEvalOutcome',
@@ -15754,12 +16228,20 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface WebsitePlaybookEvidenceView {\n    readonly signalId: string;\n    readonly signalKind: \'thumbs-down\' | \'undo-fork\' | \'tool-error\';\n    readonly sessionId: string;\n    readonly timestamp: number;\n    readonly excerpt: string;\n}',
   },
   {
+    name: 'WebsitePlaybookInspection',
+    declaration: 'export interface WebsitePlaybookInspection {\n    readonly domain: string;\n    readonly playbook?: WebsitePlaybook;\n    readonly versions: readonly WebsitePlaybookVersionEntry[];\n    readonly metrics: readonly ExperienceMetricsSummary[];\n    readonly summary: ExperienceMetricsSummary;\n}',
+  },
+  {
     name: 'WebsitePlaybookProposal',
     declaration: 'export interface WebsitePlaybookProposal {\n    readonly id: string;\n    readonly domain: string;\n    readonly title: string;\n    readonly summary: string;\n    readonly proposedTitle: string;\n    readonly proposedSteps: readonly WebsitePlaybookStep[];\n    readonly currentSteps: readonly WebsitePlaybookStep[];\n    readonly rationale: string;\n    readonly evidence: readonly WebsitePlaybookEvidenceView[];\n    readonly status: \'pending\' | \'approved\' | \'rejected\';\n    readonly lastRollbackReason?: string;\n}',
   },
   {
     name: 'WebsitePlaybookStep',
-    declaration: 'export interface WebsitePlaybookStep {\n    readonly action: string;\n    readonly selector?: string;\n    readonly notes: string;\n}',
+    declaration: 'export interface WebsitePlaybookStep {\n    readonly action: string;\n    readonly selector?: string;\n    readonly notes: string;\n    readonly fallbacks?: readonly WebsitePlaybookAnchor[];\n}',
+  },
+  {
+    name: 'WebsitePlaybookVersionEntry',
+    declaration: 'export interface WebsitePlaybookVersionEntry {\n    readonly domain: string;\n    readonly version: number;\n    readonly title: string;\n    readonly confidence: number;\n    readonly successCount: number;\n    readonly failureCount: number;\n    readonly latencySummary?: ExperienceLatencySummary;\n    readonly steps: readonly WebsitePlaybookStep[];\n    readonly source: \'save\' | \'accept\' | \'heal\' | \'rollback\';\n    readonly restoredFromVersion?: number;\n    readonly note?: string;\n    readonly promotionBaseline?: {\n        readonly successCount: number;\n        readonly failureCount: number;\n    };\n    readonly createdAt: number;\n}',
   },
   {
     name: 'WebSource',
@@ -15799,7 +16281,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'WorkflowErrorCode',
-    declaration: 'export type WorkflowErrorCode = \'SCRIPT_PARSE\' | \'META_INVALID\' | \'INVALID_ARGUMENT\' | \'UNSUPPORTED_OPTION\' | \'UNSUPPORTED_SCHEMA\' | \'AGENT_CAP\' | \'ITEM_CAP\' | \'AGENT_START\' | \'AGENT_RESULT\' | \'RESULT_UNSERIALIZABLE\' | \'CANCELLED\' | \'RUN_FAILED\';',
+    declaration: 'export type WorkflowErrorCode = \'SCRIPT_PARSE\' | \'META_INVALID\' | \'INVALID_ARGUMENT\' | \'UNSUPPORTED_OPTION\' | \'UNSUPPORTED_SCHEMA\' | \'AGENT_CAP\' | \'ITEM_CAP\' | \'AGENT_START\' | \'AGENT_RESULT\' | \'RESULT_UNSERIALIZABLE\' | \'CANCELLED\' | \'RUN_FAILED\' | \'TIMEOUT\';',
   },
   {
     name: 'WorkflowHostFunction',
@@ -15835,7 +16317,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'WorkflowStartRequest',
-    declaration: 'export interface WorkflowStartRequest {\n    script: string;\n    meta: WorkflowMeta;\n    args?: unknown;\n    subagentProvider?: string;\n    maxTotalAgents?: number;\n    parent: Agent;\n    signal?: AbortSignal;\n    hostFunctions?: Readonly<Record<string, WorkflowHostFunction>>;\n}',
+    declaration: 'export interface WorkflowStartRequest {\n    script: string;\n    meta: WorkflowMeta;\n    args?: unknown;\n    subagentProvider?: string;\n    maxTotalAgents?: number;\n    timeoutMs?: number;\n    parent: Agent;\n    signal?: AbortSignal;\n    hostFunctions?: Readonly<Record<string, WorkflowHostFunction>>;\n}',
   },
   {
     name: 'WorkflowStopReason',

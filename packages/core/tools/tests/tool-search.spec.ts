@@ -13,6 +13,7 @@ import type { Agent } from '@hackdevcode/dsh-agent'
 import { brandString } from '@hackdevcode/dsh-brand'
 import type { ToolCallId } from '@hackdevcode/dsh-llm'
 import { SessionId } from '@hackdevcode/dsh-session'
+import { MemorySessionDataService } from '@hackdevcode/dsh-agent-loop-testkit'
 
 const contexts: Context[] = []
 afterEach(async () => {
@@ -30,6 +31,7 @@ function plainTool(name: string, description: string) {
 async function setup() {
   const ctx = new Context()
   contexts.push(ctx)
+  await ctx.plugin(MemorySessionDataService)
   await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt, {})
   await ctx.plugin(ToolRuntime)

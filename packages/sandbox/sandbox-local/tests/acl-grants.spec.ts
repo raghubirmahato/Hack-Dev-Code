@@ -1,11 +1,12 @@
 /**
  * windows-acl grant ownership through the real LocalSandboxProvider: one
- * standing capability per workspace plus one random, distinct, revocable
- * temp capability per live session/workspace pair. The Win32 grant surface
- * is mocked; native access checks live in sandbox-windows-acl's runner suite.
+ * standing capability per workspace or explicit additional writable root
+ * plus one random, distinct, revocable temp capability per live
+ * session/workspace pair. The Win32 grant surface is mocked; native access
+ * checks live in sandbox-windows-acl's runner suite.
  */
 
-import { chmodSync, existsSync, mkdtempSync, realpathSync, rmSync } from 'node:fs'
+import { chmodSync, existsSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { basename, join } from 'node:path'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
@@ -23,6 +24,8 @@ const mockState = vi.hoisted(() => ({
   addFailureStanding: undefined as boolean | undefined,
   createTempFailure: undefined as Error | undefined,
   createWorkspaceFailure: undefined as Error | undefined,
+  createFailureForSid: undefined as ((writeSid: string) => Error | undefined) | undefined,
+  addFailureForPath: undefined as ((path: string) => Error | undefined) | undefined,
   disposeFailure: undefined as Error | undefined,
 }))
 
@@ -38,6 +41,8 @@ vi.mock('@hackdevcode/dsh-sandbox-windows-acl', () => {
     static create(writeSid: string): MockAclWriteGrant {
       if (writeSid.startsWith('TEMP:') && mockState.createTempFailure !== undefined) throw mockState.createTempFailure
       if (!writeSid.startsWith('TEMP:') && mockState.createWorkspaceFailure !== undefined) throw mockState.createWorkspaceFailure
+      const failure = mockState.createFailureForSid?.(writeSid)
+      if (failure !== undefined) throw failure
       return new MockAclWriteGrant(writeSid)
     }
     add(path: string, standing = false): void {
@@ -46,6 +51,8 @@ vi.mock('@hackdevcode/dsh-sandbox-windows-acl', () => {
         && (mockState.addFailureStanding === undefined || mockState.addFailureStanding === standing)) {
         throw mockState.addFailure
       }
+      const failure = mockState.addFailureForPath?.(path)
+      if (failure !== undefined) throw failure
     }
     dispose(): void {
       if (mockState.disposeFailure !== undefined) throw mockState.disposeFailure
@@ -60,12 +67,14 @@ vi.mock('@hackdevcode/dsh-sandbox-windows-acl', () => {
       const temp = realpathSync.native(tempRoot)
       return temp === workspace || temp.startsWith(`${workspace}${process.platform === 'win32' ? '\\' : '/'}`)
     },
-    workspaceWriteSid: () => 'S-1-4-42-42',
+    workspaceWriteSid: (path: string) => `WS:${path}`,
     tempWriteSid: (path: string) => `TEMP:${path}`,
   }
 })
 
-const WORKSPACE_SID = 'S-1-4-42-42'
+function workspaceSid(path: string): string {
+  return `WS:${path}`
+}
 
 async function setup() {
   const ctx = new Context()
@@ -93,6 +102,8 @@ describe('windows-acl write grants (LocalSandboxProvider)', () => {
     mockState.addFailureStanding = undefined
     mockState.createTempFailure = undefined
     mockState.createWorkspaceFailure = undefined
+    mockState.createFailureForSid = undefined
+    mockState.addFailureForPath = undefined
     mockState.disposeFailure = undefined
   })
 
@@ -131,34 +142,244 @@ describe('windows-acl write grants (LocalSandboxProvider)', () => {
       expect(tempDir).toBeDefined()
       expect(basename(tempDir ?? '')).toMatch(/^dsh-[A-Za-z0-9_-]{6}$/u)
       expect(tempSid).toBe(`TEMP:${tempDir}`)
-      expect(tempSid).not.toBe(WORKSPACE_SID)
+      expect(tempSid).not.toBe(workspaceSid(ws))
       expect(confined.argv).toEqual([
         'node', 'windows-acl-runner.js',
         '--workspace', ws,
         '--temp', tempDir,
         '--mode', 'workspace-write',
-        '--write-sid', WORKSPACE_SID,
+        '--write-sid', workspaceSid(ws),
         '--temp-write-sid', tempSid,
         '--',
         'pwsh', '/Command', 'x',
       ])
       expect(mockState.grants).toEqual([
-        expect.objectContaining({ writeSid: WORKSPACE_SID, added: [{ path: ws, standing: true }], disposed: false }),
+        expect.objectContaining({ writeSid: workspaceSid(ws), added: [{ path: ws, standing: true }], disposed: false }),
         expect.objectContaining({ writeSid: tempSid, added: [{ path: tempDir, standing: false }], disposed: false }),
       ])
       expect(existsSync(tempDir ?? '')).toBe(true)
 
-      const extra = workspaceRoot()
-      scratch.push(extra)
-      expect((await sandbox.confine(['pwsh', '/Command', 'x'], {
-        ...policy, additionalWritableRoots: [extra],
-      })).argv).toEqual(confined.argv)
+      expect((await sandbox.confine(['pwsh', '/Command', 'x'], policy)).argv).toEqual(confined.argv)
       expect(mockState.grants).toHaveLength(2)
       expect(mockState.grants.flatMap(grant => grant.added.map(added => added.path))).toEqual([ws, tempDir])
 
       await fiber.dispose()
       expect(mockState.grants.every(grant => grant.disposed)).toBe(true)
       expect(existsSync(tempDir ?? '')).toBe(false)
+    } finally {
+      cleanup()
+    }
+  })
+
+  it('workspace-write materializes one standing grant per additional root with its own SID and pairs every root in runner argv', async () => {
+    try {
+      const { sandbox, fiber } = await setup()
+      const ws = workspaceRoot()
+      const extraOne = workspaceRoot()
+      const extraTwo = workspaceRoot()
+      scratch.push(ws, extraOne, extraTwo)
+      const policy: SandboxPolicy = {
+        mode: 'workspace-write',
+        workspaceRoot: ws,
+        sessionId: brandString<SessionId>('extras'),
+        additionalWritableRoots: [extraOne, extraTwo, extraOne],
+      }
+
+      const confined = await sandbox.confine(['pwsh', '/Command', 'x'], policy)
+      const tempDir = flag(confined.argv, '--temp')
+      const tempSid = flag(confined.argv, '--temp-write-sid')
+      const expectedSids = [workspaceSid(ws), workspaceSid(extraOne), workspaceSid(extraTwo), `TEMP:${tempDir}`]
+      expect(new Set(expectedSids).size).toBe(4)
+      expect(confined.argv).toEqual([
+        'node', 'windows-acl-runner.js',
+        '--workspace', ws,
+        '--temp', tempDir,
+        '--mode', 'workspace-write',
+        '--write-sid', workspaceSid(ws),
+        '--temp-write-sid', tempSid,
+        '--additional-root', extraOne,
+        '--additional-write-sid', workspaceSid(extraOne),
+        '--additional-root', extraTwo,
+        '--additional-write-sid', workspaceSid(extraTwo),
+        '--',
+        'pwsh', '/Command', 'x',
+      ])
+      expect(mockState.grants).toEqual([
+        expect.objectContaining({ writeSid: workspaceSid(ws), added: [{ path: ws, standing: true }], disposed: false }),
+        expect.objectContaining({ writeSid: workspaceSid(extraOne), added: [{ path: extraOne, standing: true }], disposed: false }),
+        expect.objectContaining({ writeSid: workspaceSid(extraTwo), added: [{ path: extraTwo, standing: true }], disposed: false }),
+        expect.objectContaining({ writeSid: tempSid, added: [{ path: tempDir, standing: false }], disposed: false }),
+      ])
+      expect(existsSync(tempDir ?? '')).toBe(true)
+
+      // A later call with the same extra roots (deduplicated) reuses the
+      // standing workspace/additional grants and the temp capability.
+      const reused = await sandbox.confine(['pwsh', '/Command', 'x'], {
+        ...policy, additionalWritableRoots: [extraOne, extraTwo],
+      })
+      expect(reused.argv).toEqual(confined.argv)
+      expect(mockState.grants).toHaveLength(4)
+
+      await fiber.dispose()
+      expect(mockState.grants.every(grant => grant.disposed)).toBe(true)
+      expect(existsSync(tempDir ?? '')).toBe(false)
+    } finally {
+      cleanup()
+    }
+  })
+
+  it('deduplicates an additional root that is the canonical workspace root', async () => {
+    try {
+      const { sandbox, fiber } = await setup()
+      const ws = workspaceRoot()
+      scratch.push(ws)
+      const confined = await sandbox.confine(['true'], {
+        mode: 'workspace-write',
+        workspaceRoot: ws,
+        sessionId: brandString<SessionId>('dedup-ws'),
+        additionalWritableRoots: [ws],
+      })
+      expect(confined.argv.filter(arg => arg === '--additional-root')).toHaveLength(0)
+      expect(mockState.grants.map(grant => grant.writeSid)).toEqual([
+        workspaceSid(ws), flag(confined.argv, '--temp-write-sid'),
+      ])
+      await fiber.dispose()
+    } finally {
+      cleanup()
+    }
+  })
+
+  it('read-only ignores additionalWritableRoots, even invalid ones, and grants nothing', async () => {
+    try {
+      const { sandbox, fiber } = await setup()
+      const ws = workspaceRoot()
+      scratch.push(ws)
+      const confined = await sandbox.confine(['true'], {
+        mode: 'read-only',
+        workspaceRoot: ws,
+        sessionId: brandString<SessionId>('ro-extras'),
+        additionalWritableRoots: [join(ws, 'missing'), ws],
+      })
+      expect(confined.argv).toEqual([
+        'node', 'windows-acl-runner.js',
+        '--workspace', ws,
+        '--temp', tmpdir(),
+        '--mode', 'read-only',
+        '--',
+        'true',
+      ])
+      expect(mockState.grants).toHaveLength(0)
+      await fiber.dispose()
+    } finally {
+      cleanup()
+    }
+  })
+
+  it('rejects missing, non-directory, and symlinked extra roots before any grant', async () => {
+    try {
+      const { sandbox, fiber } = await setup()
+      const ws = workspaceRoot()
+      const extra = workspaceRoot()
+      scratch.push(ws, extra)
+      const file = join(extra, 'file.txt')
+      writeFileSync(file, 'file')
+      const alias = join(ws, 'extra-alias')
+      symlinkSync(extra, alias, process.platform === 'win32' ? 'junction' : 'dir')
+      const policy: SandboxPolicy = {
+        mode: 'workspace-write', workspaceRoot: ws, sessionId: brandString<SessionId>('invalid-extras'),
+      }
+      for (const invalid of [join(ws, 'missing'), file, alias]) {
+        await expect(sandbox.confine(['true'], { ...policy, additionalWritableRoots: [invalid] }))
+          .rejects.toMatchObject({ name: 'SandboxInvalidRootError', code: 'SANDBOX_INVALID_ROOT' })
+      }
+      expect(mockState.grants).toHaveLength(0)
+      await fiber.dispose()
+    } finally {
+      cleanup()
+    }
+  })
+
+  it('rejects an additional root containing the ambient temp root before any grant', async () => {
+    try {
+      const { sandbox, fiber } = await setup()
+      const ws = workspaceRoot()
+      scratch.push(ws)
+      await expect(sandbox.confine(['true'], {
+        mode: 'workspace-write',
+        workspaceRoot: ws,
+        sessionId: brandString<SessionId>('extra-overlap'),
+        additionalWritableRoots: [realpathSync.native(tmpdir())],
+      })).rejects.toMatchObject({
+        name: 'SandboxPreparationError',
+        code: 'SANDBOX_INVALID_TEMP_ROOT',
+        message: expect.stringMatching(/temp root must be outside the workspace and additional writable roots/u) as string,
+      })
+      expect(mockState.grants).toHaveLength(0)
+      await fiber.dispose()
+    } finally {
+      cleanup()
+    }
+  })
+
+  it('extra-root grant failures are fail-closed, dispose the failed SID, and create no temp directory', async () => {
+    try {
+      const { sandbox, fiber } = await setup()
+      const ws = workspaceRoot()
+      const extraOne = workspaceRoot()
+      const extraTwo = workspaceRoot()
+      scratch.push(ws, extraOne, extraTwo)
+      const policy: SandboxPolicy = {
+        mode: 'workspace-write',
+        workspaceRoot: ws,
+        sessionId: brandString<SessionId>('extra-fail'),
+        additionalWritableRoots: [extraOne, extraTwo],
+      }
+      const failure = new Error('extra add exploded')
+      mockState.addFailureForPath = path => (path === extraTwo ? failure : undefined)
+      await expect(sandbox.confine(['true'], policy)).rejects.toMatchObject({
+        name: 'SandboxPreparationError',
+        code: 'SANDBOX_PREPARATION_FAILED',
+        cause: failure,
+        message: expect.stringContaining('additional-root grant failed: Error: extra add exploded') as string,
+      })
+      expect(mockState.grants).toHaveLength(3)
+      expect(mockState.grants.at(-1)?.writeSid).toBe(workspaceSid(extraTwo))
+      expect(mockState.grants.at(-1)?.disposed).toBe(true)
+      expect(mockState.grants.some(grant => grant.writeSid.startsWith('TEMP:'))).toBe(false)
+
+      mockState.addFailureForPath = undefined
+      const confined = await sandbox.confine(['true'], policy)
+      expect(flag(confined.argv, '--additional-write-sid')).toBe(workspaceSid(extraOne))
+      expect(mockState.grants).toHaveLength(5)
+      expect(mockState.grants.filter(grant => grant.disposed)).toHaveLength(1)
+      await fiber.dispose()
+    } finally {
+      cleanup()
+    }
+  })
+
+  it('extra-root SID allocation failure is coded and leaves no temp capability', async () => {
+    try {
+      const { sandbox, fiber } = await setup()
+      const ws = workspaceRoot()
+      const extra = workspaceRoot()
+      scratch.push(ws, extra)
+      const createFailure = new Error('extra SID creation exploded')
+      mockState.createFailureForSid = sid => (sid === workspaceSid(extra) ? createFailure : undefined)
+      await expect(sandbox.confine(['true'], {
+        mode: 'workspace-write',
+        workspaceRoot: ws,
+        sessionId: brandString<SessionId>('extra-create-fail'),
+        additionalWritableRoots: [extra],
+      })).rejects.toMatchObject({
+        name: 'SandboxPreparationError',
+        code: 'SANDBOX_PREPARATION_FAILED',
+        cause: createFailure,
+        message: expect.stringContaining('additional-root grant failed') as string,
+      })
+      expect(mockState.grants.map(grant => grant.writeSid)).toEqual([workspaceSid(ws)])
+      expect(mockState.grants.filter(grant => grant.writeSid.startsWith('TEMP:'))).toHaveLength(0)
+      await fiber.dispose()
     } finally {
       cleanup()
     }
@@ -183,7 +404,7 @@ describe('windows-acl write grants (LocalSandboxProvider)', () => {
       expect(mockState.grants).toHaveLength(0)
 
       const upgraded = await sandbox.confine(['true'], workspaceWrite)
-      expect(flag(upgraded.argv, '--temp-write-sid')).not.toBe(WORKSPACE_SID)
+      expect(flag(upgraded.argv, '--temp-write-sid')).not.toBe(workspaceSid(ws))
       expect(mockState.grants).toHaveLength(2)
       await sandbox.confine(['true'], readOnly)
       expect(mockState.grants).toHaveLength(2)
@@ -391,6 +612,34 @@ describe('windows-acl write grants (LocalSandboxProvider)', () => {
         'pwsh', '/Command', 'x',
       ])
       expect(mockState.grants).toHaveLength(0)
+      await fiber.dispose()
+    } finally {
+      cleanup()
+    }
+  })
+
+  it('agentless calls pass validated extra roots as --additional-root flags and materialize nothing', async () => {
+    try {
+      const { sandbox, fiber } = await setup()
+      const ws = workspaceRoot()
+      const extra = workspaceRoot()
+      scratch.push(ws, extra)
+      const confined = await sandbox.confine(['pwsh', '/Command', 'x'], {
+        mode: 'workspace-write', workspaceRoot: ws, additionalWritableRoots: [extra, extra],
+      })
+      expect(confined.argv).toEqual([
+        'node', 'windows-acl-runner.js',
+        '--workspace', ws,
+        '--temp', tmpdir(),
+        '--mode', 'workspace-write',
+        '--additional-root', extra,
+        '--',
+        'pwsh', '/Command', 'x',
+      ])
+      expect(mockState.grants).toHaveLength(0)
+      await expect(sandbox.confine(['true'], {
+        mode: 'workspace-write', workspaceRoot: ws, additionalWritableRoots: [join(ws, 'missing')],
+      })).rejects.toMatchObject({ name: 'SandboxInvalidRootError', code: 'SANDBOX_INVALID_ROOT' })
       await fiber.dispose()
     } finally {
       cleanup()

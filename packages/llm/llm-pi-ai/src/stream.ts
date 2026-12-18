@@ -9,7 +9,7 @@
  */
 
 import { brandString } from '@hackdevcode/dsh-brand'
-import { CONTEXT_WINDOW_EXCEEDED_CODE, EMPTY_RESPONSE_CODE, isContextWindowExceededError, isQuotaExceededError, LlmError, QUOTA_EXCEEDED_CODE } from '@hackdevcode/dsh-llm'
+import { CONTEXT_WINDOW_EXCEEDED_CODE, EMPTY_RESPONSE_CODE, isContextWindowExceededError, isQuotaExceededError, LlmError, QUOTA_EXCEEDED_CODE, redactSecrets } from '@hackdevcode/dsh-llm'
 import type { BuiltinLlmFailureCode, FinishReason, LlmFailure, ProviderRequestId, StreamChunk, TokenUsage, ToolCallId } from '@hackdevcode/dsh-llm'
 import { isContextOverflow } from '@earendil-works/pi-ai/utils/overflow'
 import type { AssistantMessage, AssistantMessageEvent, ProviderResponse, Usage as PiUsage } from '@earendil-works/pi-ai'
@@ -167,13 +167,19 @@ function responseFacts(
  * @param response - the last HTTP response pi-ai reported for the call. An error
  *   response supplies the status the failure is classified by, with its retry
  *   delay and request identifier; without one the error text is classified.
+ * @param secrets - credential values to scrub from provider-echoed error text.
  * @returns the mapped harness reason. Recognized error text, `stop` usage above
  *   `contextWindow`, and zero-output `length` usage that fills the window map
  *   to `CONTEXT_WINDOW_EXCEEDED`; a `stop` with no content blocks maps to an
  *   `EMPTY_RESPONSE` error, while terminal `pending` and `deferred` states map
  *   to non-retryable `PI_AI_ERROR` failures.
  */
-export function mapStopReason(message: AssistantMessage, contextWindow?: number, response?: ProviderResponse): FinishReason {
+export function mapStopReason(
+  message: AssistantMessage,
+  contextWindow?: number,
+  response?: ProviderResponse,
+  secrets: readonly string[] = [],
+): FinishReason {
   const piAiOverflow = isContextOverflow(message, contextWindow)
   const harnessOverflow = message.stopReason === 'error'
     && message.errorMessage !== undefined
@@ -182,7 +188,7 @@ export function mapStopReason(message: AssistantMessage, contextWindow?: number,
     return {
       kind: 'error',
       failure: {
-        message: message.errorMessage ?? `pi-ai detected context overflow for model "${message.model}"`,
+        message: redactSecrets(message.errorMessage ?? `pi-ai detected context overflow for model "${message.model}"`, secrets),
         code: CONTEXT_WINDOW_EXCEEDED_CODE,
         ...message.errorMessage === undefined ? {} : responseFacts(message.errorMessage, response),
       },
@@ -215,7 +221,7 @@ export function mapStopReason(message: AssistantMessage, contextWindow?: number,
     }
     case 'aborted': return {
       kind: 'aborted',
-      failure: { message: message.errorMessage ?? 'pi-ai stream aborted', code: 'ABORTED' satisfies BuiltinLlmFailureCode },
+      failure: { message: redactSecrets(message.errorMessage ?? 'pi-ai stream aborted', secrets), code: 'ABORTED' satisfies BuiltinLlmFailureCode },
     }
     case 'error': {
       const raw = message.errorMessage ?? 'pi-ai stream error'
@@ -226,7 +232,7 @@ export function mapStopReason(message: AssistantMessage, contextWindow?: number,
       return {
         kind: 'error',
         failure: {
-          message: text,
+          message: redactSecrets(text, secrets),
           code: classifyPiAiError(raw, failedResponse(raw, response)?.status, message.rawStopReason),
           ...responseFacts(raw, response),
         },
@@ -604,6 +610,7 @@ class TextBlockFilter {
  *   call when the stream ends in an error; see {@link mapStopReason}.
  * @param inlineTools - names of the offered tools, for a locally served model: tool calls it wrote into its answer
  *   as text become real tool calls (see {@link recoverInlineToolCalls}). Omitted for hosted providers.
+ * @param secrets - credential values to scrub from provider-echoed error text.
  * @returns the harness chunks, ending with `usage` then `finish`; throws
  *   `LlmError` (`STREAM_CLOSED`) if the source ends without a terminal event. A
  *   tool call whose completed arguments are invalid keeps the text the model sent,
@@ -618,6 +625,7 @@ export async function* toStreamChunks(
   prefixDigest?: string,
   lastResponse?: () => ProviderResponse | undefined,
   inlineTools?: ReadonlySet<string>,
+  secrets: readonly string[] = [],
 ): AsyncGenerator<StreamChunk> {
   // Output block indices start at 0 and stay contiguous even when a text block splits out an inline reasoning block.
   let nextIndex = 0
@@ -747,12 +755,12 @@ export async function* toStreamChunks(
         }
         if (extractedReasoning) {
           // No replay state: the provider message kept inline reasoning inside its text block, not as a separate block.
-          yield { type: 'finish', reason: mapStopReason(event.message, contextWindow) }
+          yield { type: 'finish', reason: mapStopReason(event.message, contextWindow, lastResponse?.(), secrets) }
           return
         }
         yield {
           type: 'finish',
-          reason: mapStopReason(event.message, contextWindow),
+          reason: mapStopReason(event.message, contextWindow, lastResponse?.(), secrets),
           replayState: toPiReplayState(event.message, requestedModel, prefixDigest),
         }
         return
@@ -767,6 +775,7 @@ export async function* toStreamChunks(
             callerSignal?.aborted ? { ...event.error, stopReason: 'aborted' } : event.error,
             contextWindow,
             lastResponse?.(),
+            secrets,
           ),
         }
         return

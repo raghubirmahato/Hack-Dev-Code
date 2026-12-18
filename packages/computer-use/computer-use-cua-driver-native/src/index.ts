@@ -16,8 +16,10 @@ import type {} from '@hackdevcode/dsh-computer-use'
 import type {} from '@hackdevcode/dsh-system-prompt'
 import type {} from '@hackdevcode/dsh-tools'
 import { CuaDriverError } from './error.ts'
+import { observeToolActions } from './events.ts'
 
 export { CuaDriverError, type CuaDriverErrorCode } from './error.ts'
+export type { CuaActionEvent, CuaActionTarget } from './events.ts'
 export {
   WaylandPortalInput,
   createFileRestoreTokenStore,
@@ -228,6 +230,7 @@ export async function apply(ctx: Context, config: Config = {}): Promise<void> {
         exec.signal = upstream
       }
     })
+    observeToolActions(inner, names, execution => execution.arguments)
     inner.systemPrompt.section({
       name: 'computer-use:cua-driver-native',
       order: inner.systemPrompt.getSectionOrder('TOOL_COMPUTER_USE'),

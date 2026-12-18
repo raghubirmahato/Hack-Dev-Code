@@ -10,8 +10,11 @@ export type SelfImproveErrorCode =
   | 'SELF_IMPROVE_PROTECTED_PATH'
   | 'SELF_IMPROVE_INVALID_PROPOSAL'
   | 'SELF_IMPROVE_GIT_ERROR'
+  | 'SELF_IMPROVE_STAGE_FAILED'
   | 'SELF_IMPROVE_APPLY_FAILED'
+  | 'SELF_IMPROVE_COMMIT_FAILED'
   | 'SELF_IMPROVE_ROLLBACK_FAILED'
+  | 'SELF_IMPROVE_RECOVERY_FAILED'
   | 'SELF_IMPROVE_EVAL_FAILED'
 
 /** Structured details attached to a `SelfImproveError`. */
@@ -24,7 +27,8 @@ export interface SelfImproveErrorOptions extends ErrorOptions {
 
 /**
  * Domain error thrown by `@hackdevcode/dsh-self-improve` for sandbox violations,
- * invalid proposals, git worktree failures, and apply/rollback failures.
+ * invalid proposals, git worktree failures, staging/commit failures, and
+ * journal recovery or rollback failures.
  */
 export class SelfImproveError extends HarnessError {
   /** Machine-routable self-improvement failure code. */

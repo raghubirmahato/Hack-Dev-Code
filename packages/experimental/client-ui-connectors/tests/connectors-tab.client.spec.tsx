@@ -19,7 +19,7 @@ function translator(dictionary: Record<ConnectorsLocaleKey, string>): ConnectorD
 type DetailState = Pick<ConnectorsState, 'status' | 'connectors'> & Partial<ConnectorsState>
 
 function renderDetail(entryId: string, state: DetailState, version: string | undefined, language = 'en') {
-  const full = (next: DetailState): ConnectorsState => ({ busy: [], failed: null, ...next })
+  const full = (next: DetailState): ConnectorsState => ({ busy: [], refusal: null, ...next })
   const store = createSnapshotStore<ConnectorsState>(full(state))
   const locale = createSnapshotStore({ active: language })
   const renderSlot = vi.fn((_name: string, owner: CustomServersOwnerProps) => (
@@ -113,12 +113,12 @@ it('renders an uninstalled official connector through the plugins.detail.shell f
   expect(actions.install).toHaveBeenCalledExactlyOnceWith({ spec: '@hackdevcode/dsh-linear@1.2.3', title: 'Linear', version: '1.2.3' })
 })
 
-it('shows a connector\'s Chinese preview in Chinese and its English preview in every other language', () => {
-  const { setLanguage } = renderDetail('official:feishu', { status: 'ready', connectors: { '@hackdevcode/dsh-feishu': 'missing' } }, '1.2.3', 'ja')
-  const preview = screen.getByRole('img', { name: 'Preview of Feishu' })
-  expect(preview.getAttribute('src')).toMatch(/previews\/feishu\.svg/)
+it('shows a connector\'s English preview in every language', () => {
+  const { setLanguage } = renderDetail('official:notion', { status: 'ready', connectors: { '@hackdevcode/dsh-notion': 'missing' } }, '1.2.3', 'ja')
+  const preview = screen.getByRole('img', { name: 'Preview of Notion' })
+  expect(preview.getAttribute('src')).toMatch(/previews\/notion\.svg/)
   setLanguage('zh')
-  expect(preview.getAttribute('src')).toMatch(/previews\/feishu\.zh\.svg/)
+  expect(preview.getAttribute('src')).toMatch(/previews\/notion\.svg/)
 })
 
 it('omits Install when no client release version is embedded', () => {
@@ -129,7 +129,7 @@ it('omits Install when no client release version is embedded', () => {
 })
 
 it('reports a failed connector state read with a retry button until the state recovers', () => {
-  const { actions, set } = renderDetail('official:feishu', { status: 'error', connectors: {} }, '1.2.3')
+  const { actions, set } = renderDetail('official:notion', { status: 'error', connectors: {} }, '1.2.3')
   expect(screen.getByRole('alert').textContent).toContain(en.loadFailed)
   fireEvent.click(screen.getByRole('button', { name: en.retry }))
   expect(actions.retry).toHaveBeenCalledOnce()

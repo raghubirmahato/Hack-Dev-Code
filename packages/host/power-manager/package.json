@@ -1,7 +1,7 @@
 {
   "name": "@hackdevcode/dsh-power-manager",
   "description": "Power manager: keeps the machine awake while agents run, and reports waking from sleep",
-  "version": "0.3.0-rc.2",
+  "version": "0.3.0-rc.4",
   "publishConfig": {
     "access": "public"
   },

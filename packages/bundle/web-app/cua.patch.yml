@@ -1,15 +1,17 @@
 - insert:
     - id: cua-provider-registry
       name: '@hackdevcode/dsh-computer-use'
-    - id: cua-driver
+    # Linux has no Computer use switch (ui-cua runs on macOS and Windows), so its driver mounts directly.
+    - id: cua-driver-linux
       name: '@hackdevcode/dsh-computer-use-cua-driver-native'
-      disabled: !!js process.platform === 'darwin'
+      disabled: !!js process.platform !== 'linux'
     - id: browser-provider-registry
       name: '@hackdevcode/dsh-browser-use'
     - id: chrome
       name: '@hackdevcode/dsh-browser-use-chrome-devtools-mcp'
       config:
-        mode: launch
+        # Use the signed-in website browser when one is bound to a Chrome profile; otherwise launch a persistent browser.
+        mode: site
         headless: false
         isolated: false
         vision: true
@@ -27,6 +29,11 @@
           disabled: !!js process.platform !== 'darwin'
           config:
             agentPreset: ptc
+        # The Windows desktop driver follows the Computer use switch.
+        - id: cua-driver
+          name: '@hackdevcode/dsh-computer-use-cua-driver-native'
+          inject: [cuaEnabled]
+          disabled: !!js process.platform !== 'win32'
         # The native Windows provider; cua-driver above already covers Windows, so this one is opt-in.
         - id: cua-windows
           name: '@hackdevcode/dsh-cua-windows'

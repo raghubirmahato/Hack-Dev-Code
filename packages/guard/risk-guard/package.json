@@ -1,7 +1,7 @@
 {
   "name": "@hackdevcode/dsh-risk-guard",
   "description": "Risk guard for unattended runs: denies destructive and credential-reading calls, asks with a time limit for risky ones, and checkpoints before destructive commands",
-  "version": "0.3.0-rc.2",
+  "version": "0.3.0-rc.4",
   "publishConfig": {
     "access": "public"
   },

@@ -271,7 +271,7 @@ export const DIRECTORY: readonly DirectoryServer[] = [
     requires: [],
   },
   {
-    id: 'tavily',
+    id: 'tavily-mcp',
     title: 'Tavily search',
     category: 'search-docs',
     description: 'Web search, page extraction and site crawling through the Tavily API.',
@@ -737,7 +737,7 @@ export const DIRECTORY: readonly DirectoryServer[] = [
     requires: [],
   },
   {
-    id: 'circleci',
+    id: 'circleci-mcp',
     title: 'CircleCI',
     category: 'developer',
     description: 'Read CircleCI build failures, flaky tests and pipeline status.',
@@ -763,7 +763,7 @@ export const DIRECTORY: readonly DirectoryServer[] = [
     ],
   },
   {
-    id: 'apify',
+    id: 'apify-mcp',
     title: 'Apify',
     category: 'search-docs',
     description: 'Run Apify actors to scrape and extract data from websites and apps.',
@@ -935,12 +935,12 @@ export const DIRECTORY: readonly DirectoryServer[] = [
     requires: [],
   },
   {
-    id: 'calendly',
+    id: 'calendly-mcp',
     title: 'Calendly',
     category: 'productivity',
     description: 'Inspect Calendly event types and scheduled meetings.',
     homepage: 'https://github.com/meAmitPatil/calendly-mcp-server#readme',
-    repository: 'https://github.com/me Amit/calendly-mcp-server',
+    repository: 'https://github.com/meAmitPatil/calendly-mcp-server',
     license: 'MIT',
     launch: { transport: 'stdio', command: 'npx', args: ['-y', 'calendly-mcp-server'] },
     requires: [],
@@ -1243,7 +1243,7 @@ export const DIRECTORY: readonly DirectoryServer[] = [
     requires: [],
   },
   {
-    id: 'replicate',
+    id: 'replicate-mcp',
     title: 'Replicate',
     category: 'ai-ml',
     description: 'Search and run Replicate AI models and inspect predictions.',
@@ -1518,7 +1518,7 @@ export const DIRECTORY: readonly DirectoryServer[] = [
     requires: [],
   },
   {
-    id: 'mux',
+    id: 'mux-mcp',
     title: 'Mux video',
     category: 'media',
     description: 'Official Mux MCP server for managing video assets, live streams and playback IDs.',
@@ -1573,7 +1573,7 @@ export const DIRECTORY: readonly DirectoryServer[] = [
     requires: [],
   },
   {
-    id: 'turso',
+    id: 'turso-mcp',
     title: 'Turso libSQL',
     category: 'data',
     description: 'Inspect and query Turso libSQL cloud databases.',

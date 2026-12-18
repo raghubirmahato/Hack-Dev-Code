@@ -2851,6 +2851,9 @@ importers:
       '@hackdevcode/dsh-llm':
         specifier: workspace:*
         version: link:../../llm/llm
+      '@hackdevcode/dsh-mcp-directory':
+        specifier: workspace:*
+        version: link:../../mcp/mcp-directory
       '@hackdevcode/dsh-session':
         specifier: workspace:*
         version: link:../../core/session
@@ -3694,6 +3697,9 @@ importers:
       '@hackdevcode/dsh-tool-ask-user':
         specifier: workspace:*
         version: link:../../interaction/tool-ask-user
+      '@hackdevcode/dsh-tool-audio':
+        specifier: workspace:*
+        version: link:../../media/tool-audio
       '@hackdevcode/dsh-tool-bash':
         specifier: workspace:*
         version: link:../../shell/tool-bash
@@ -3715,9 +3721,15 @@ importers:
       '@hackdevcode/dsh-tool-goal':
         specifier: workspace:*
         version: link:../../goal/tool-goal
+      '@hackdevcode/dsh-tool-hackdev':
+        specifier: workspace:*
+        version: link:../../hackdev/tool-hackdev
       '@hackdevcode/dsh-tool-jobs':
         specifier: workspace:*
         version: link:../../jobs/tool-jobs
+      '@hackdevcode/dsh-tool-lsp':
+        specifier: workspace:*
+        version: link:../../lsp/tool-lsp
       '@hackdevcode/dsh-tool-present':
         specifier: workspace:*
         version: link:../../deliverables/tool-present
@@ -3748,9 +3760,18 @@ importers:
       '@hackdevcode/dsh-tool-todo':
         specifier: workspace:*
         version: link:../../todo/tool-todo
+      '@hackdevcode/dsh-tool-video':
+        specifier: workspace:*
+        version: link:../../media/tool-video
       '@hackdevcode/dsh-tool-web':
         specifier: workspace:*
         version: link:../../web/tool-web
+      '@hackdevcode/dsh-tool-workflow':
+        specifier: workspace:*
+        version: link:../../workflow/tool-workflow
+      '@hackdevcode/dsh-workflow-ptc':
+        specifier: workspace:*
+        version: link:../../workflow/workflow-ptc
       '@hackdevcode/dsh-working-directory-context':
         specifier: workspace:*
         version: link:../../context/working-directory-context
@@ -7640,6 +7661,9 @@ importers:
       '@hackdevcode/dsh-memory-store':
         specifier: workspace:*
         version: link:../../memory/memory-store
+      '@hackdevcode/dsh-website-playbooks':
+        specifier: workspace:*
+        version: link:../../memory/website-playbooks
       '@testing-library/react':
         specifier: ^16.3.3
         version: 16.3.3(@testing-library/dom@10.4.2)(@types/react-dom@19.3.0(@types/react@19.3.2))(@types/react@19.3.2)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
@@ -17311,6 +17335,9 @@ importers:
 
   packages/guard/audit-log:
     dependencies:
+      '@hackdevcode/dsh-error':
+        specifier: workspace:*
+        version: link:../../util/error
       '@hackdevcode/dsh-home-paths':
         specifier: workspace:*
         version: link:../../util/home-paths
@@ -17550,6 +17577,9 @@ importers:
 
   packages/hackdev/hackdev-worktree:
     devDependencies:
+      '@hackdevcode/cordis':
+        specifier: workspace:~
+        version: link:../../../vendor/cordis
       '@hackdevcode/dsh-workflow':
         specifier: workspace:*
         version: link:../../workflow/workflow
@@ -18973,7 +19003,11 @@ importers:
         specifier: workspace:*
         version: link:../../llm/llm
 
-  packages/lsp/lsp-detect: {}
+  packages/lsp/lsp-detect:
+    devDependencies:
+      '@hackdevcode/cordis':
+        specifier: workspace:~
+        version: link:../../../vendor/cordis
 
   packages/lsp/lsp-stdio:
     dependencies:
@@ -19492,6 +19526,9 @@ importers:
       '@hackdevcode/dsh-typert-protocol':
         specifier: workspace:*
         version: link:../../typert/protocol
+      '@hackdevcode/dsh-website-playbooks':
+        specifier: workspace:*
+        version: link:../../memory/website-playbooks
 
   packages/media/media-cache:
     dependencies:

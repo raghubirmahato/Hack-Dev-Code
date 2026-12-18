@@ -6419,6 +6419,7 @@ export const CLIENT_SLOT_API: readonly ClientSlotEntry[] = [
       'client-ui-im-connector BotsToast id \'im-connector.toast\'',
       'client-ui-office-frame-forwarding RetainedViews id \'office.retained-views\'',
       'client-ui-sidechat SidechatToast id \'sidechat.notice\'',
+      'experimental-client-ui-voice-input LiveOverlayFallback id \'voice-input.live-overlay-fallback\'',
       'experimental-inspector InspectorLauncher',
       'session-auto-resume RecoveryCard id \'session-auto-resume.card\'',
       'session-log-export SessionMarkdownCopyToast id \'session-log-download.copy-toast\'',

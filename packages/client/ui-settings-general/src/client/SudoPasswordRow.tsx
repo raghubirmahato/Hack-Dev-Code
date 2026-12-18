@@ -30,6 +30,11 @@ type Activity =
   | { kind: 'removed' }
   | { kind: 'failed'; message: string }
 
+/** Whether the Host does not serve the shellSudo remote, for example on a non-Linux Host or without the plugin. */
+function unavailableSudo(error: unknown): boolean {
+  return error instanceof Error && (/\bHTTP 404\b/u.test(error.message) || error.message.includes('is no longer mounted'))
+}
+
 /**
  * Render the sudo password control: what is saved, a password field that is checked with sudo before it is saved,
  * and check and remove actions. The saved password is never shown or sent back to the page.
@@ -44,6 +49,10 @@ export function SudoPasswordRow({ loadStatus, save, check, remove, t }: SudoPass
     try {
       setStatus(await loadStatus())
     } catch (error) {
+      if (unavailableSudo(error)) {
+        setStatus(undefined)
+        return
+      }
       setActivity({ kind: 'failed', message: error instanceof Error ? error.message : String(error) })
     }
   }, [loadStatus])
@@ -56,6 +65,10 @@ export function SudoPasswordRow({ loadStatus, save, check, remove, t }: SudoPass
       setActivity(result.ok ? done : { kind: 'failed', message: result.message })
       if (result.ok) setDraft('')
     } catch (error) {
+      if (unavailableSudo(error)) {
+        setStatus(undefined)
+        return
+      }
       setActivity({ kind: 'failed', message: error instanceof Error ? error.message : String(error) })
     }
     await reload()
@@ -64,10 +77,19 @@ export function SudoPasswordRow({ loadStatus, save, check, remove, t }: SudoPass
   const checkSaved = useCallback((): void => { void outcome(check, { kind: 'checked' }) }, [check, outcome])
   const forget = useCallback((): void => {
     setActivity({ kind: 'busy' })
-    void remove().then(
-      () => { setActivity({ kind: 'removed' }) },
-      (error: unknown) => { setActivity({ kind: 'failed', message: error instanceof Error ? error.message : String(error) }) },
-    ).then(reload)
+    void (async () => {
+      try {
+        await remove()
+        setActivity({ kind: 'removed' })
+      } catch (error) {
+        if (unavailableSudo(error)) {
+          setStatus(undefined)
+          return
+        }
+        setActivity({ kind: 'failed', message: error instanceof Error ? error.message : String(error) })
+      }
+      await reload()
+    })()
   }, [reload, remove])
   const handleDraftChange = useCallback((event: ChangeEvent<HTMLInputElement>): void => {
     setDraft(event.target.value)

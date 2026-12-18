@@ -64,7 +64,7 @@ async function assertAddressLayout(section: Locator, available: boolean): Promis
   })).toEqual({ fontSize: '16px', lineHeight: '24px', fontWeight: '500' })
   const address = section.getByRole('region', { name: 'Access address', exact: true })
   if (available) {
-    const intro = section.getByText('Passed\u4ee5\u4e0b\u65b9\u5f0f\uff0c\u5728Other\u8bbe\u5907\u4e0aSign in\u5e76\u4f7f\u7528 Hack Dev Code\u3002', { exact: true })
+    const intro = section.getByText('Use the methods below to sign in to Hack Dev Code on another device.', { exact: true })
     expect(await intro.evaluate((element) => {
       const style = getComputedStyle(element)
       return { fontSize: style.fontSize, lineHeight: style.lineHeight }
@@ -91,7 +91,8 @@ async function assertAddressLayout(section: Locator, available: boolean): Promis
     expect(copyBox!.x).toBe(fieldBox!.x)
     expect(copyBox!.width).toBe(fieldBox!.width)
   } else {
-    expect(copyBox!.y).toBe(fieldBox!.y)
+    // The 30px button centers on the 28px address field, one pixel above its top edge.
+    expect(Math.abs(copyBox!.y - fieldBox!.y)).toBeLessThanOrEqual(1)
   }
   const qr = section.getByRole('region', { name: 'QR code login', exact: true })
   const buttons = [...await address.getByRole('button').all(), ...await qr.getByRole('button').all()]
@@ -103,7 +104,7 @@ async function assertAddressLayout(section: Locator, available: boolean): Promis
       const text = range.getBoundingClientRect()
       return { height: box.height, textOffset: Math.abs(text.y + text.height / 2 - box.y - box.height / 2) }
     })
-    expect(geometry.height).toBe(28)
+    expect(geometry.height).toBe(30)
     expect(geometry.textOffset).toBeLessThanOrEqual(1)
   }
 }
@@ -119,7 +120,7 @@ async function assertQrDetails(section: Locator): Promise<void> {
   expect(timerBox).not.toBeNull()
   expect(detailsBox).not.toBeNull()
   expect(bannerBox).not.toBeNull()
-  expect(await qr.getByText('\u626b\u7801\u540e\u76f4\u63a5Sign in', { exact: true }).count()).toBe(0)
+  expect(await qr.getByText('Scan the QR code to sign in', { exact: true }).count()).toBe(0)
   expect(timerBox!.y).toBeGreaterThan(code!.y + code!.height)
   expect(Math.abs(timerBox!.x + timerBox!.width / 2 - code!.x - code!.width / 2)).toBeLessThanOrEqual(1)
   expect(await timer.locator('..').evaluate(element => getComputedStyle(element).marginBottom)).toBe('16px')
@@ -158,9 +159,17 @@ async function createCode(page: Page, section: Locator): Promise<string> {
   return url
 }
 
+async function sectionRelativeBox(locator: Locator): Promise<{ x: number; y: number; width: number; height: number }> {
+  return locator.evaluate((element) => {
+    const box = element.getBoundingClientRect()
+    const root = (element.closest('section[aria-label="Remote connection"]') ?? element).getBoundingClientRect()
+    return { x: box.x - root.x, y: box.y - root.y, width: box.width, height: box.height }
+  })
+}
+
 async function waitForPairingList(pairing: Locator): Promise<void> {
   await pairing.waitFor()
-  await pairing.getByRole('status', { name: 'Loading earlierPairing requests', exact: true }).waitFor({ state: 'hidden' })
+  await expect.poll(() => pairing.getByRole('status', { name: 'Loading pairing requests', exact: true }).count()).toBe(0)
   expect(await pairing.getByRole('alert').count()).toBe(0)
 }
 
@@ -173,7 +182,7 @@ async function snapshot(page: Page, fixture: RemoteConnectionFixture, name: stri
   const aria = await captureStableAria(page, 'section[aria-label="Remote connection"]', fixture.root, {
     replacements: [[fixture.authenticatedUrl, '{{access-address}}?token={{login-token}}'], [fixture.url, '{{access-address}}']],
   })
-  await compareOrRefreshGolden(join(EXPECTED, `${name}.expected.md`), aria.replace(/\d+ \u79d2\u540e\u8fc7\u671f/gu, '{{seconds}} \u79d2\u540e\u8fc7\u671f'), MODE)
+  await compareOrRefreshGolden(join(EXPECTED, `${name}.expected.md`), aria.replace(/\bExpires in \d+s\b/gu, 'Expires in {{seconds}}s'), MODE)
 }
 
 async function snapshotDisabledAddress(page: Page, fixture: RemoteConnectionFixture): Promise<void> {
@@ -222,9 +231,9 @@ describe('web e2e: one-use QR browser login', () => {
       const body = await response!.text()
       expect(body).not.toContain(startupToken)
       expect(body).not.toContain('__DSH_BOOT__')
-      await page.getByRole('heading', { name: '\u8fde\u63a5\u5230\u6b64 Host', exact: true }).waitFor()
+      await page.getByRole('heading', { name: 'Connect to this Host', exact: true }).waitFor()
       const input = page.locator('#token')
-      const submit = page.getByRole('button', { name: '\u7ee7\u7eed', exact: true })
+      const submit = page.getByRole('button', { name: 'Continue', exact: true })
       await input.waitFor()
       const applicationUrl = new URL(secure.url)
       const tokenPlaceholder = `${applicationUrl.origin}${applicationUrl.pathname}?token=xxx`
@@ -255,9 +264,9 @@ describe('web e2e: one-use QR browser login', () => {
         expect(appearance.placeholder).not.toBe(appearance.foreground)
       }
       await expectPlaceholderColor('rgb(173, 178, 184)')
-      expect(await page.locator('#token-hint').innerText()).toBe('\u5728Signed in\u8bbe\u5907\u7684\u300cSettings → Remote connection\u300d\u4e2dCopy link\uff0cPaste\u5230\u6b64\u5904')
-      const tokenHeading = page.getByRole('heading', { name: '\u8f93\u5165Sign inToken\u6216\u94fe\u63a5', level: 2, exact: true })
-      const pairingHeading = page.getByRole('heading', { name: '\u914d\u5bf9\u6b64\u8bbe\u5907', level: 2, exact: true })
+      expect(await page.locator('#token-hint').innerText()).toBe('On a signed-in device, copy the link from Settings → Remote connection and paste it here.')
+      const tokenHeading = page.getByRole('heading', { name: 'Enter a login token or link', level: 2, exact: true })
+      const pairingHeading = page.getByRole('heading', { name: 'Pair this device', level: 2, exact: true })
       await pairingHeading.waitFor()
       const methodLayout = (heading: Locator) => heading.evaluate((title) => {
         const hint = title.nextElementSibling!
@@ -280,7 +289,7 @@ describe('web e2e: one-use QR browser login', () => {
         title: { size: '14px', height: '21px', weight: '500' },
         description: { size: '14px', height: '21px', weight: '400' }, titleGap: 12, controlGap: 12,
       })
-      expect(await page.getByRole('button', { name: '\u8d26\u53f7\u83dc\u5355', exact: true }).count()).toBe(0)
+      expect(await page.getByRole('button', { name: 'Settings', exact: true }).count()).toBe(0)
       expect(await page.evaluate(async () => {
         const reply = await fetch('./', { method: 'HEAD', credentials: 'same-origin', cache: 'no-store', redirect: 'manual' })
         return { status: reply.status, body: await reply.text() }
@@ -326,7 +335,7 @@ describe('web e2e: one-use QR browser login', () => {
       await input.fill(invalidToken)
       await submit.click()
       expect((await rejected).status()).toBe(401)
-      await page.getByRole('alert').filter({ hasText: '\u6b64Sign inToken\u65e0\u6548\u6216Outdated\uff0c\u8bf7Paste\u65b0\u7684Token\u540e\u91cd\u8bd5' }).waitFor()
+      await page.getByRole('alert').filter({ hasText: 'This login token is invalid or expired. Paste a current token and try again.' }).waitFor()
       await input.focus()
       expect(page.url()).toBe(secure.url)
       expect(await input.getAttribute('aria-invalid')).toBe('true')
@@ -353,7 +362,7 @@ describe('web e2e: one-use QR browser login', () => {
 
       await input.fill(secure.authenticatedUrl)
       await submit.click()
-      await page.getByRole('button', { name: '\u8d26\u53f7\u83dc\u5355', exact: true, includeHidden: true }).waitFor({ state: 'attached' })
+      await page.getByRole('button', { name: 'Settings', exact: true, includeHidden: true }).waitFor({ state: 'attached' })
       expect(page.url()).toBe(secure.url)
       expect((await phone.cookies()).filter(cookie => cookie.name.startsWith('dsh-auth-'))).toHaveLength(1)
       expect((await phone.cookies()).filter(cookie => cookie.name.startsWith('dsh-remote-'))).toEqual([])
@@ -362,7 +371,7 @@ describe('web e2e: one-use QR browser login', () => {
         return { status: reply.status, body: await reply.text() }
       })).toEqual({ status: 200, body: '' })
       await page.reload()
-      await page.getByRole('button', { name: '\u8d26\u53f7\u83dc\u5355', exact: true, includeHidden: true }).waitFor({ state: 'attached' })
+      await page.getByRole('button', { name: 'Settings', exact: true, includeHidden: true }).waitFor({ state: 'attached' })
       expect(console.pageErrors).toEqual([])
     } finally {
       await phone.close()
@@ -370,7 +379,7 @@ describe('web e2e: one-use QR browser login', () => {
   })
 
   it.each([
-    { language: 'zh', locale: ZH_BROWSER_LOCALE, limited: '\u8bf7\u6c42\u8fc7\u4e8e\u9891\u7e41\uff0cLaterAutomatic\u91cd\u8bd5…', creating: '\u6b63\u5728\u7533\u8bf7\u914d\u5bf9…', again: '\u91cd\u65b0\u7533\u8bf7' },
+    { language: 'zh', locale: ZH_BROWSER_LOCALE, limited: 'Too many requests. Retrying shortly…', creating: 'Requesting approval…', again: 'Request again' },
     { language: 'en', locale: 'en-US', limited: 'Too many requests. Retrying shortly…', creating: 'Requesting approval…', again: 'Request again' },
   ])('keeps the pairing action readable during rate-limit recovery in $language', async ({ language, locale, limited, creating, again }) => {
     const fixture = await launchRemoteConnectionFixture(true)
@@ -457,11 +466,8 @@ describe('web e2e: one-use QR browser login', () => {
   it.each([
     {
       name: 'unreachable', hostname: '127.0.0.1', options: {},
-      warning: '\u5f53\u524d\u5730\u5740\u65e0\u6cd5\u7528\u4e8e\u8de8\u8bbe\u5907Sign in\u3002\u8bf7\u7528\u53e6\u4e00\u53f0\u8bbe\u5907\u80fd\u8bbf\u95ee\u7684\u5730\u5740\u91cd\u65b0\u542f\u52a8Service\u3002',
-      steps: [
-        '\u4e24\u53f0\u8bbe\u5907\u5728\u540c\u4e00\u5c40\u57df\u7f51\u65f6\uff0c\u53ef\u7528\u5c40\u57df\u7f51 IP\u3002',
-        'Passed VPN \u6216\u516c\u7f51\u8bbf\u95ee\u65f6\uff0c\u53ef\u7528\u5df2\u5f00\u901a\u8bbf\u95ee\u7684 VPN \u5730\u5740\u6216\u516c\u7f51 IP\u3002',
-      ],
+      warning: 'This address cannot be used to sign in from another device; configure a reachable address, such as a LAN address or an already configured public or VPN address.',
+      steps: [],
     },
     {
       name: 'untrusted', hostname: 'untrusted-remote.test', options: { extraOverlayPath: UNTRUSTED_OVERLAY },
@@ -544,7 +550,7 @@ describe('web e2e: one-use QR browser login', () => {
           const guest = await localBrowser.newPage({ locale: ZH_BROWSER_LOCALE })
           try {
             await guest.goto(copiedAddress)
-            await guest.getByRole('button', { name: '\u8d26\u53f7\u83dc\u5355', exact: true, includeHidden: true }).waitFor({ state: 'attached' })
+            await guest.getByRole('button', { name: 'Settings', exact: true, includeHidden: true }).waitFor({ state: 'attached' })
             expect(guest.url() === new URL(plainUrl).href).toBe(true)
             expect((await guest.context().cookies()).some(cookie => cookie.name.startsWith('dsh-auth-'))).toBe(true)
           } finally {
@@ -561,9 +567,9 @@ describe('web e2e: one-use QR browser login', () => {
           const failure = address.getByRole('alert')
           await failure.waitFor()
           expect(await failure.textContent()).toBe('Could not load remote connection settings. Try again.')
-          const retry = address.getByRole('button', { name: '\u91cd\u8bd5', exact: true })
+          const retry = address.getByRole('button', { name: 'Try again', exact: true })
           expect(await retry.isEnabled()).toBe(true)
-          expect((await retry.boundingBox())!.height).toBe(28)
+          expect((await retry.boundingBox())!.height).toBe(30)
           expect(await section.getByRole('region', { name: 'QR code login', exact: true }).count()).toBe(0)
           await waitForPairingList(pairing)
           const origin = new URL(scaffold.baseUrl).origin
@@ -604,8 +610,8 @@ describe('web e2e: one-use QR browser login', () => {
         await page.setViewportSize(viewport)
         await page.emulateMedia({ colorScheme })
         await expect.poll(() => page.evaluate(() => getComputedStyle(document.documentElement).colorScheme)).toBe(colorScheme)
-        await dialog.getByRole('button', { name: '\u6a21\u578b', exact: true }).click()
-        const modelsHeading = dialog.getByRole('heading', { name: '\u6a21\u578b', level: 2, exact: true })
+        await dialog.getByRole('button', { name: 'Models', exact: true }).click()
+        const modelsHeading = dialog.getByRole('heading', { name: 'Models', level: 2, exact: true })
         await modelsHeading.locator('..').locator('..').locator(':scope > ul').waitFor({ state: 'attached' })
         const models = await headingTypography(modelsHeading, 4)
         expect(models.title).toMatchObject({ fontSize: '16px', lineHeight: '24px', fontWeight: '500' })
@@ -621,7 +627,7 @@ describe('web e2e: one-use QR browser login', () => {
         if (screenshots !== undefined) await page.screenshot({ path: join(screenshots, `typography-presets-${suffix}.png`) })
         await dialog.getByRole('button', { name: 'Remote connection', exact: true }).click()
         const section = dialog.getByRole('region', { name: 'Remote connection', exact: true })
-        await section.getByText('Passed\u4ee5\u4e0b\u65b9\u5f0f\uff0c\u5728Other\u8bbe\u5907\u4e0aSign in\u5e76\u4f7f\u7528 Hack Dev Code\u3002', { exact: true }).waitFor()
+        await section.getByText('Use the methods below to sign in to Hack Dev Code on another device.', { exact: true }).waitFor()
         expect(await headingTypography(section.getByRole('heading', { name: 'Remote connection', level: 2, exact: true }), 12)).toEqual(models)
         await assertAddressLayout(section, true)
         if (screenshots !== undefined) await page.screenshot({ path: join(screenshots, `typography-remote-${suffix}.png`) })
@@ -676,8 +682,8 @@ describe('web e2e: one-use QR browser login', () => {
       expect(await linkSection.getByRole('button').count()).toBe(1)
       expect(await linkSection.locator('code').textContent()).toBe(secure.url)
       expect(await section.getByRole('alert').count()).toBe(0)
-      expect(await section.getByRole('button', { name: '\u91cd\u8bd5', exact: true }).count()).toBe(0)
-      expect(await section.getByText('\u65e0\u6cd5\u83b7\u53d6Sign-in link\uff0c\u8bf7\u91cd\u8bd5', { exact: true }).count()).toBe(0)
+      expect(await section.getByRole('button', { name: 'Try again', exact: true }).count()).toBe(0)
+      expect(await section.getByText('Could not load login link. Try again.', { exact: true }).count()).toBe(0)
       await snapshot(page, secure, 'address-token-unavailable', secure.url)
       const readsBeforeCopy = reads
       await linkSection.getByRole('button', { name: 'Copy link', exact: true }).click()
@@ -695,7 +701,8 @@ describe('web e2e: one-use QR browser login', () => {
       const desktopCopy = await linkSection.getByRole('button', { name: 'Copy link', exact: true }).boundingBox()
       expect(desktopLinkField).not.toBeNull()
       expect(desktopCopy).not.toBeNull()
-      expect(desktopLinkField!.height).toBe(desktopCopy!.height)
+      expect(desktopLinkField!.height).toBe(28)
+      expect(desktopCopy!.height).toBe(30)
       expect(Math.abs(desktopLinkField!.y - desktopCopy!.y)).toBeLessThanOrEqual(1)
       expect(await section.getByText('Keep this code private', { exact: true }).count()).toBe(0)
       expect(await section.getByText('Keep this login link private', { exact: true }).count()).toBe(0)
@@ -720,11 +727,11 @@ describe('web e2e: one-use QR browser login', () => {
 
       const phonePage = await phone.newPage()
       await phonePage.goto(copiedUrl)
-      await phonePage.getByRole('button', { name: '\u8d26\u53f7\u83dc\u5355', exact: true, includeHidden: true }).waitFor({ state: 'attached' })
+      await phonePage.getByRole('button', { name: 'Settings', exact: true, includeHidden: true }).waitFor({ state: 'attached' })
       expect(phonePage.url()).toBe(secure.url)
       expect((await phone.cookies()).filter(cookie => cookie.name.startsWith('dsh-auth-'))).toHaveLength(1)
       await phonePage.reload()
-      await phonePage.getByRole('button', { name: '\u8d26\u53f7\u83dc\u5355', exact: true, includeHidden: true }).waitFor({ state: 'attached' })
+      await phonePage.getByRole('button', { name: 'Settings', exact: true, includeHidden: true }).waitFor({ state: 'attached' })
 
       await page.setViewportSize(MOBILE)
       await snapshot(page, secure, 'link-mobile-light')
@@ -735,7 +742,8 @@ describe('web e2e: one-use QR browser login', () => {
       expect(copyBox!.x + copyBox!.width).toBeLessThanOrEqual(MOBILE.width)
       const mobileLinkField = await linkSection.locator('code').locator('..').boundingBox()
       expect(mobileLinkField).not.toBeNull()
-      expect(mobileLinkField!.height).toBe(copyBox!.height)
+      expect(mobileLinkField!.height).toBe(28)
+      expect(copyBox!.height).toBe(30)
       expect(await qrSection.getByRole('button', { name: 'Create QR code', exact: true }).boundingBox())
         .toMatchObject({ x: copyBox!.x, width: copyBox!.width })
       expect(mobileLinkField!.y + mobileLinkField!.height).toBeLessThan(copyBox!.y)
@@ -753,7 +761,7 @@ describe('web e2e: one-use QR browser login', () => {
       if (screenshots !== undefined) await page.screenshot({ path: join(screenshots, 'both-desktop-light.png') })
       await linkSection.getByRole('button', { name: 'Copy link', exact: true }).click()
       await page.getByText('Link copied', { exact: true }).waitFor()
-      await page.getByRole('dialog', { name: 'Settings', exact: true }).getByRole('button', { name: '\u5173\u95ed', exact: true }).click()
+      await page.getByRole('dialog', { name: 'Settings', exact: true }).getByRole('button', { name: 'Close', exact: true }).click()
       expect(await page.getByRole('dialog', { name: 'Settings', exact: true }).count()).toBe(0)
       expect(await page.getByText('Link copied', { exact: true }).count()).toBe(1)
       await remoteSettings(page)
@@ -1004,7 +1012,7 @@ describe('web e2e: one-use QR browser login', () => {
         && response.request().method() === 'POST')
       await phonePage.goto(qrUrl)
       expect((await exchanged).status()).toBe(204)
-      await phonePage.getByRole('button', { name: '\u8d26\u53f7\u83dc\u5355', exact: true, includeHidden: true }).waitFor({ state: 'attached' })
+      await phonePage.getByRole('button', { name: 'Settings', exact: true, includeHidden: true }).waitFor({ state: 'attached' })
       expect(phonePage.url()).toBe(secure.url)
       expect((await phone.cookies()).filter(cookie => cookie.name.startsWith('dsh-remote-'))).toEqual([
         expect.objectContaining({ httpOnly: true, secure: true, sameSite: 'Strict', domain: 'qr-login.test' }),
@@ -1014,7 +1022,7 @@ describe('web e2e: one-use QR browser login', () => {
         method: 'HEAD', credentials: 'same-origin', cache: 'no-store', redirect: 'manual',
       })).status)).toBe(200)
       await phonePage.reload()
-      await phonePage.getByRole('button', { name: '\u8d26\u53f7\u83dc\u5355', exact: true, includeHidden: true }).waitFor({ state: 'attached' })
+      await phonePage.getByRole('button', { name: 'Settings', exact: true, includeHidden: true }).waitFor({ state: 'attached' })
       await desktopSection.getByText('Code used. Check your phone to confirm sign-in.', { exact: true }).waitFor()
       expect(await desktopSection.getByRole('img').count()).toBe(0)
       await snapshot(desktopPage, secure, 'used')
@@ -1023,7 +1031,7 @@ describe('web e2e: one-use QR browser login', () => {
       await phonePage.close()
       const returning = await phone.newPage()
       await returning.goto(secure.url)
-      await returning.getByRole('button', { name: '\u8d26\u53f7\u83dc\u5355', exact: true, includeHidden: true }).waitFor({ state: 'attached' })
+      await returning.getByRole('button', { name: 'Settings', exact: true, includeHidden: true }).waitFor({ state: 'attached' })
       expect(returning.url()).toBe(secure.url)
       const mobileSection = await remoteSettings(returning)
       await mobileSection.getByRole('button', { name: 'Create QR code', exact: true }).waitFor()
@@ -1046,7 +1054,7 @@ describe('web e2e: one-use QR browser login', () => {
       expect(mobileAction!.x).toBe(mobileTitle!.x)
       expect(mobileAction!.width).toBe(mobileTitle!.width)
       expect(mobileAction!.y + mobileAction!.height).toBeLessThan(qrBox!.y)
-      const mobileCancel = await mobileSection.getByRole('button', { name: '\u53d6\u6d88', exact: true }).boundingBox()
+      const mobileCancel = await mobileSection.getByRole('button', { name: 'Cancel', exact: true }).boundingBox()
       expect(mobileCancel).not.toBeNull()
       expect(mobileCancel!.y).toBeGreaterThan(mobileAction!.y + mobileAction!.height)
       expect(mobileCancel!.x).toBe(mobileAction!.x)
@@ -1061,8 +1069,8 @@ describe('web e2e: one-use QR browser login', () => {
       await expect.poll(() => returning.evaluate(() => getComputedStyle(document.documentElement).colorScheme)).toBe('dark')
       await snapshot(returning, secure, 'mobile-dark')
       if (screenshots !== undefined) await returning.screenshot({ path: join(screenshots, 'qr-mobile-dark.png') })
-      await mobileSection.getByRole('button', { name: '\u53d6\u6d88', exact: true }).click()
-      await mobileSection.getByRole('button', { name: '\u53d6\u6d88', exact: true }).waitFor({ state: 'detached' })
+      await mobileSection.getByRole('button', { name: 'Cancel', exact: true }).click()
+      await mobileSection.getByRole('button', { name: 'Cancel', exact: true }).waitFor({ state: 'detached' })
       expect(await mobileSection.getByRole('region', { name: 'QR code login', exact: true }).getByRole('status').count()).toBe(0)
       expect(await mobileSection.getByRole('img').count()).toBe(0)
 
@@ -1073,7 +1081,7 @@ describe('web e2e: one-use QR browser login', () => {
       expect((await refused).status()).toBe(410)
       await expect.poll(() => new URL(reusedPage.url()).hash).toBe('')
       expect((await stranger.cookies()).filter(cookie => cookie.name.startsWith('dsh-remote-'))).toEqual([])
-      expect(await reusedPage.getByRole('button', { name: '\u8d26\u53f7\u83dc\u5355', exact: true }).count()).toBe(0)
+      expect(await reusedPage.getByRole('button', { name: 'Settings', exact: true }).count()).toBe(0)
       expect(pageErrors).toEqual([])
     } finally {
       await Promise.all([desktop.close(), phone.close(), stranger.close()])
@@ -1081,7 +1089,7 @@ describe('web e2e: one-use QR browser login', () => {
   })
 
   it('keeps ordinary login choices after rejected QR exchanges and signs in through the Token form', async () => {
-    const invalidMessage = '\u6b64\u4e8c\u7ef4\u7801\u65e0\u6548\u3001Outdated\u6216\u5df2\u4f7f\u7528\uff0c\u8bf7\u5728Signed in\u7684\u8bbe\u5907\u4e0aGeneration\u65b0\u7684\u4e8c\u7ef4\u7801\uff0c\u6216\u4f7f\u7528OtherSign in\u65b9\u5f0f'
+    const invalidMessage = 'This QR code is invalid, expired, or already used. Generate a new code on a signed-in device, or use another sign-in method.'
     const phone = await browser.newContext({ ignoreHTTPSErrors: true, locale: ZH_BROWSER_LOCALE })
     try {
       const page = await phone.newPage()
@@ -1094,9 +1102,9 @@ describe('web e2e: one-use QR browser login', () => {
       expect((await refused).status()).toBe(410)
       await page.locator('#qr-notice[data-state="error"]').waitFor()
       await page.getByRole('alert').filter({ hasText: invalidMessage }).waitFor()
-      await page.getByRole('heading', { name: '\u8fde\u63a5\u5230\u6b64 Host', exact: true }).waitFor()
+      await page.getByRole('heading', { name: 'Connect to this Host', exact: true }).waitFor()
       const input = page.locator('#token')
-      const submit = page.getByRole('button', { name: '\u7ee7\u7eed', exact: true })
+      const submit = page.getByRole('button', { name: 'Continue', exact: true })
       expect(await input.isEnabled()).toBe(true)
       expect(await submit.isEnabled()).toBe(true)
       expect(new URL(page.url()).hash).toBe('')
@@ -1117,7 +1125,7 @@ describe('web e2e: one-use QR browser login', () => {
       }
       await input.fill(new URL(secure.authenticatedUrl).searchParams.get('token')!)
       await submit.click()
-      await page.getByRole('button', { name: '\u8d26\u53f7\u83dc\u5355', exact: true, includeHidden: true }).waitFor({ state: 'attached' })
+      await page.getByRole('button', { name: 'Settings', exact: true, includeHidden: true }).waitFor({ state: 'attached' })
       expect(page.url()).toBe(secure.url)
       expect((await phone.cookies()).some(cookie => cookie.name.startsWith('dsh-auth-'))).toBe(true)
     } finally {
@@ -1140,16 +1148,16 @@ describe('web e2e: one-use QR browser login', () => {
       await page.goto(invitation)
       expect((await refused).status()).toBe(410)
       await page.getByRole('alert').filter({ hasText: invalidMessage }).waitFor()
-      await page.getByRole('heading', { name: '\u8fde\u63a5\u5230\u6b64 Host', exact: true }).waitFor()
+      await page.getByRole('heading', { name: 'Connect to this Host', exact: true }).waitFor()
       const input = page.locator('#token')
-      const submit = page.getByRole('button', { name: '\u7ee7\u7eed', exact: true })
+      const submit = page.getByRole('button', { name: 'Continue', exact: true })
       expect(await input.isEnabled()).toBe(true)
       expect(await submit.isEnabled()).toBe(true)
       const screenshots = process.env['DSH_REMOTE_CONNECTION_SCREENSHOTS']
       if (screenshots !== undefined) await page.screenshot({ path: join(screenshots, 'expired-qr-mobile-light.png') })
       await input.fill(new URL(expired.authenticatedUrl).searchParams.get('token')!)
       await submit.click()
-      await page.getByRole('button', { name: '\u8d26\u53f7\u83dc\u5355', exact: true, includeHidden: true }).waitFor({ state: 'attached' })
+      await page.getByRole('button', { name: 'Settings', exact: true, includeHidden: true }).waitFor({ state: 'attached' })
       expect(page.url()).toBe(expired.url)
       expect((await applicant.cookies()).some(cookie => cookie.name.startsWith('dsh-auth-'))).toBe(true)
     } finally {
@@ -1167,14 +1175,14 @@ describe('web e2e: one-use QR browser login', () => {
       const qrUrl = await createCode(owner, settings)
       const page = await phone.newPage()
       await page.goto(secure.authenticatedUrl)
-      await page.getByRole('button', { name: '\u8d26\u53f7\u83dc\u5355', exact: true, includeHidden: true }).waitFor({ state: 'attached' })
+      await page.getByRole('button', { name: 'Settings', exact: true, includeHidden: true }).waitFor({ state: 'attached' })
       expect((await phone.cookies()).some(cookie => cookie.name.startsWith('dsh-auth-'))).toBe(true)
       expect((await phone.cookies()).some(cookie => cookie.name.startsWith('dsh-remote-'))).toBe(false)
       const exchanged = page.waitForResponse(response => new URL(response.url()).pathname === '/' && new URL(response.url()).search === '?login=qr'
         && response.request().method() === 'POST')
       await page.goto(qrUrl)
       expect((await exchanged).status()).toBe(204)
-      await page.getByRole('button', { name: '\u8d26\u53f7\u83dc\u5355', exact: true, includeHidden: true }).waitFor({ state: 'attached' })
+      await page.getByRole('button', { name: 'Settings', exact: true, includeHidden: true }).waitFor({ state: 'attached' })
       expect(page.url()).toBe(secure.url)
       expect((await phone.cookies()).some(cookie => cookie.name.startsWith('dsh-remote-'))).toBe(true)
       await settings.getByText('Code used. Check your phone to confirm sign-in.', { exact: true }).waitFor()
@@ -1193,11 +1201,10 @@ describe('web e2e: one-use QR browser login', () => {
         await createCode(page, section)
         const qr = section.getByRole('region', { name: 'QR code login', exact: true })
         const link = section.getByRole('region', { name: 'Access address', exact: true })
-        const qrBox = await qr.boundingBox()
-        const linkBox = await link.boundingBox()
-        const symbol = await qr.getByRole('img').boundingBox()
+        const qrBox = await sectionRelativeBox(qr)
+        const linkBox = await sectionRelativeBox(link)
+        const symbol = await sectionRelativeBox(qr.getByRole('img'))
         const firstSvg = await qr.getByRole('img').innerHTML()
-        expect(symbol).not.toBeNull()
         let release!: () => void
         const gate = new Promise<void>((resolve) => { release = resolve })
         await page.route('**/api/remoteConnection/create', async (route) => {
@@ -1212,13 +1219,12 @@ describe('web e2e: one-use QR browser login', () => {
           expect(await qr.getByRole('img').count()).toBe(0)
           expect(await qr.getByRole('timer').isVisible()).toBe(true)
           expect(await qr.getByText('Keep this code private', { exact: true }).isVisible()).toBe(true)
-          expect(await qr.boundingBox()).toEqual(qrBox)
-          expect(await link.boundingBox()).toEqual(linkBox)
+          expect(await sectionRelativeBox(qr)).toEqual(qrBox)
+          expect(await sectionRelativeBox(link)).toEqual(linkBox)
           expect(await link.getByRole('button', { name: 'Copy link', exact: true }).isEnabled()).toBe(true)
-          const spinner = await loading.boundingBox()
-          expect(spinner).not.toBeNull()
-          expect(Math.abs(spinner!.x + spinner!.width / 2 - symbol!.x - symbol!.width / 2)).toBeLessThanOrEqual(1)
-          expect(Math.abs(spinner!.y + spinner!.height / 2 - symbol!.y - symbol!.height / 2)).toBeLessThanOrEqual(1)
+          const spinner = await sectionRelativeBox(loading)
+          expect(Math.abs(spinner.x + spinner.width / 2 - symbol.x - symbol.width / 2)).toBeLessThanOrEqual(1)
+          expect(Math.abs(spinner.y + spinner.height / 2 - symbol.y - symbol.height / 2)).toBeLessThanOrEqual(1)
           if (viewport.width !== MOBILE.width) await snapshot(page, secure, 'regenerating')
           const screenshots = process.env['DSH_REMOTE_CONNECTION_SCREENSHOTS']
           if (screenshots !== undefined) {
@@ -1231,8 +1237,8 @@ describe('web e2e: one-use QR browser login', () => {
         }
         await qr.getByRole('img').waitFor()
         expect(await qr.getByRole('img').innerHTML()).not.toBe(firstSvg)
-        expect(await qr.boundingBox()).toEqual(qrBox)
-        expect(await link.boundingBox()).toEqual(linkBox)
+        expect(await sectionRelativeBox(qr)).toEqual(qrBox)
+        expect(await sectionRelativeBox(link)).toEqual(linkBox)
       } finally {
         await desktop.close()
       }
@@ -1304,8 +1310,8 @@ describe('web e2e: one-use QR browser login', () => {
       await page.goto(secure.authenticatedUrl)
       const section = await remoteSettings(page)
       const qrUrl = await createCode(page, section)
-      await section.getByRole('button', { name: '\u53d6\u6d88', exact: true }).click()
-      await section.getByRole('button', { name: '\u53d6\u6d88', exact: true }).waitFor({ state: 'detached' })
+      await section.getByRole('button', { name: 'Cancel', exact: true }).click()
+      await section.getByRole('button', { name: 'Cancel', exact: true }).waitFor({ state: 'detached' })
       const qr = section.getByRole('region', { name: 'QR code login', exact: true })
       expect(await qr.getByRole('status').count()).toBe(0)
       expect(await qr.getByRole('button', { name: 'Create QR code', exact: true }).isEnabled()).toBe(true)
@@ -1325,7 +1331,7 @@ describe('web e2e: one-use QR browser login', () => {
       expect((await phone.cookies()).filter(cookie => cookie.name.startsWith('dsh-remote-'))).toEqual([])
       expect(await createCode(page, section)).not.toBe(qrUrl)
       await page.reload()
-      await page.getByRole('button', { name: '\u8d26\u53f7\u83dc\u5355', exact: true, includeHidden: true }).waitFor({ state: 'attached' })
+      await page.getByRole('button', { name: 'Settings', exact: true, includeHidden: true }).waitFor({ state: 'attached' })
     } finally {
       await Promise.all([desktop.close(), phone.close()])
     }
@@ -1349,7 +1355,7 @@ describe('web e2e: one-use QR browser login', () => {
       await page.goto(scaffold.authenticatedUrl)
       await onboarding
       const section = await openRemoteSettings(page)
-      const extension = page.getByRole('region', { name: '\u8fde\u63a5Options', exact: true })
+      const extension = page.getByRole('region', { name: 'Remote connection options', exact: true })
       const additional = await scaffold.ctx.loader.create({ name: '@fixture/remote-connection-extension' })
       await extension.waitFor()
       const screenshots = process.env['DSH_REMOTE_CONNECTION_SCREENSHOTS']
@@ -1365,24 +1371,24 @@ describe('web e2e: one-use QR browser login', () => {
       const initialSvg = await svg.innerHTML()
       const nav = page.getByRole('dialog', { name: 'Settings', exact: true })
         .getByRole('button', { name: 'Remote connection', exact: true })
-      const custom = page.getByRole('region', { name: '\u81ea\u5b9a\u4e49Remote connection', exact: true })
+      const custom = page.getByRole('region', { name: 'Custom remote connection', exact: true })
       const linkCard = section.getByRole('region', { name: 'Access address', exact: true })
       await expect.poll(() => linkCard.locator('code').textContent()).toBe(scaffold.authenticatedUrl)
       expect(await nav.count()).toBe(1)
       expect(await svg.innerHTML()).toBe(initialSvg)
       expect(await section.getByRole('button', { name: 'Copy link', exact: true }).isEnabled()).toBe(true)
-      const details = extension.getByRole('checkbox', { name: '\u663e\u793a\u9080\u8bf7\u8be6\u60c5', exact: true })
-      await extension.getByText('\u5728\u6b64Browser\u67e5\u770b\u5f53\u524d\u9080\u8bf7\u7684Status\u548c\u7f16\u53f7', { exact: true }).waitFor()
-      expect(await extension.getByRole('status', { name: '\u9644\u52a0Options\u4e2d\u7684\u9080\u8bf7\u7f16\u53f7' }).count()).toBe(0)
+      const details = extension.getByRole('checkbox', { name: 'Show invitation details', exact: true })
+      await extension.getByText('View the current invitation status and ID in this browser', { exact: true }).waitFor()
+      expect(await extension.getByRole('status', { name: 'Invitation ID in additional options' }).count()).toBe(0)
       await details.check()
-      expect(await extension.getByRole('status', { name: '\u9644\u52a0Options\u4e2d\u7684\u9080\u8bf7\u7f16\u53f7' }).textContent()).toBe(invitationId)
+      expect(await extension.getByRole('status', { name: 'Invitation ID in additional options' }).textContent()).toBe(invitationId)
       expect(await extension.locator('dl dt').count()).toBe(2)
       expect(await extension.locator('dl dd').count()).toBe(2)
       expect(await extension.locator('dl code').textContent()).toBe(invitationId)
       const refreshed = page.waitForResponse(response => new URL(response.url()).pathname === '/api/remoteConnection/status')
-      await extension.getByRole('button', { name: '\u5237\u65b0\u8fde\u63a5Status', exact: true }).click()
+      await extension.getByRole('button', { name: 'Refresh connection status', exact: true }).click()
       expect((await refreshed).status()).toBe(200)
-      await extension.getByRole('status').filter({ hasText: '\u7b49\u5f85\u626b\u7801' }).waitFor()
+      await extension.getByRole('status').filter({ hasText: 'Waiting for scan' }).waitFor()
       expect(await svg.innerHTML()).toBe(initialSvg)
       const loginUrl = await section.getByRole('region', { name: 'Access address', exact: true }).locator('code').textContent()
       expect(loginUrl).not.toBeNull()
@@ -1390,7 +1396,7 @@ describe('web e2e: one-use QR browser login', () => {
       const extendedAria = await captureStableAria(page, '[data-slot="settings.section"]', scaffold.workspaceCwd, {
         replacements: [[loginUrl!, '{{access-address}}?token={{login-token}}'], [invitationId, '{{invitation-id}}']],
       })
-      await compareOrRefreshGolden(join(EXPECTED, 'extensions.expected.md'), extendedAria.replace(/\d+ \u79d2\u540e\u8fc7\u671f/gu, '{{seconds}} \u79d2\u540e\u8fc7\u671f'), MODE)
+      await compareOrRefreshGolden(join(EXPECTED, 'extensions.expected.md'), extendedAria.replace(/\bExpires in \d+s\b/gu, 'Expires in {{seconds}}s'), MODE)
       for (const viewport of [{ width: 1200, height: 1200 }, MOBILE]) {
         await page.setViewportSize(viewport)
         for (const colorScheme of ['light', 'dark'] as const) {
@@ -1449,17 +1455,17 @@ describe('web e2e: one-use QR browser login', () => {
       expect(await section.count()).toBe(0)
       expect(await page.getByRole('region', { name: 'Pairing requests', exact: true }).count()).toBe(0)
       expect(await details.isChecked()).toBe(true)
-      expect(await extension.getByRole('status', { name: '\u9644\u52a0Options\u4e2d\u7684\u9080\u8bf7\u7f16\u53f7' }).textContent()).toBe(invitationId)
-      expect(await custom.getByRole('status', { name: '\u9080\u8bf7\u7f16\u53f7' }).textContent()).toBe(invitationId)
-      await custom.getByText('\u9080\u8bf7Status: pending', { exact: true }).waitFor()
+      expect(await extension.getByRole('status', { name: 'Invitation ID in additional options' }).textContent()).toBe(invitationId)
+      expect(await custom.getByRole('status', { name: 'Invitation ID' }).textContent()).toBe(invitationId)
+      await custom.getByText('Invitation state: pending', { exact: true }).waitFor()
       await compareOrRefreshGolden(join(EXPECTED, 'replacement.expected.md'),
-        await captureStableAria(page, 'section[aria-label="\u81ea\u5b9a\u4e49Remote connection"]', scaffold.workspaceCwd, {
+        await captureStableAria(page, 'section[aria-label="Custom remote connection"]', scaffold.workspaceCwd, {
           replacements: [[`${scaffold.baseUrl}/`, '{{access-address}}'], [invitationId, '{{invitation-id}}']],
         }), MODE)
 
       await custom.getByRole('button', { name: 'Reload', exact: true }).click()
-      await custom.getByText('\u9080\u8bf7Status: pending', { exact: true }).waitFor()
-      expect(await custom.getByRole('status', { name: '\u9080\u8bf7\u7f16\u53f7' }).textContent()).toBe(invitationId)
+      await custom.getByText('Invitation state: pending', { exact: true }).waitFor()
+      expect(await custom.getByRole('status', { name: 'Invitation ID' }).textContent()).toBe(invitationId)
       scaffold.ctx.loader.remove(replacement)
       await svg.waitFor()
       await section.getByRole('region', { name: 'Pairing requests', exact: true }).waitFor()
@@ -1476,18 +1482,18 @@ describe('web e2e: one-use QR browser login', () => {
 
       const nextReplacement = await scaffold.ctx.loader.create({ name: '@fixture/remote-connection' })
       await custom.waitFor()
-      await custom.getByRole('button', { name: '\u53d6\u6d88\u9080\u8bf7', exact: true }).click()
-      await custom.getByText('\u9080\u8bf7Status: cancelled', { exact: true }).waitFor()
-      expect(await custom.getByRole('status', { name: '\u9080\u8bf7\u7f16\u53f7' }).textContent()).toBe('')
+      await custom.getByRole('button', { name: 'Cancel invitation', exact: true }).click()
+      await custom.getByText('Invitation state: cancelled', { exact: true }).waitFor()
+      expect(await custom.getByRole('status', { name: 'Invitation ID' }).textContent()).toBe('')
       const recreated = page.waitForResponse(response => new URL(response.url()).pathname === '/api/remoteConnection/create')
-      await custom.getByRole('button', { name: 'Generation\u65b0\u9080\u8bf7', exact: true }).click()
+      await custom.getByRole('button', { name: 'Create invitation', exact: true }).click()
       const response = await recreated
       expect(response.status()).toBe(200)
       const next = await response.json() as { result: { ok: boolean; value: { id: string } } }
       expect(next.result.ok).toBe(true)
       expect(next.result.value.id).not.toBe(invitationId)
-      await expect.poll(() => custom.getByRole('status', { name: '\u9080\u8bf7\u7f16\u53f7' }).textContent()).toBe(next.result.value.id)
-      await custom.getByRole('button', { name: '\u5173\u95edSettings', exact: true }).click()
+      await expect.poll(() => custom.getByRole('status', { name: 'Invitation ID' }).textContent()).toBe(next.result.value.id)
+      await custom.getByRole('button', { name: 'Close settings', exact: true }).click()
       expect(await page.getByRole('dialog', { name: 'Settings', exact: true }).count()).toBe(0)
       scaffold.ctx.loader.remove(nextReplacement)
       expect(console.pageErrors).toEqual([])
@@ -1524,7 +1530,7 @@ describe('web e2e: one-use QR browser login', () => {
         && response.request().method() === 'POST')
       await phonePage.goto(qrUrl)
       expect((await exchanged).status()).toBe(204)
-      await phonePage.getByRole('button', { name: '\u8d26\u53f7\u83dc\u5355', exact: true, includeHidden: true }).waitFor({ state: 'attached' })
+      await phonePage.getByRole('button', { name: 'Settings', exact: true, includeHidden: true }).waitFor({ state: 'attached' })
       expect(phonePage.url()).toBe(fixture.url)
       expect((await phone.cookies()).filter(cookie => cookie.name.startsWith('dsh-remote-'))).toEqual([
         expect.objectContaining({ httpOnly: true, secure: false, sameSite: 'Strict', domain: 'qr-login.test' }),
@@ -1538,7 +1544,7 @@ describe('web e2e: one-use QR browser login', () => {
       await phonePage.close()
       const returning = await phone.newPage()
       await returning.goto(fixture.url)
-      await returning.getByRole('button', { name: '\u8d26\u53f7\u83dc\u5355', exact: true, includeHidden: true }).waitFor({ state: 'attached' })
+      await returning.getByRole('button', { name: 'Settings', exact: true, includeHidden: true }).waitFor({ state: 'attached' })
       expect(returning.url()).toBe(fixture.url)
 
       const reusedPage = await stranger.newPage()
@@ -1548,7 +1554,7 @@ describe('web e2e: one-use QR browser login', () => {
       expect((await refused).status()).toBe(410)
       await expect.poll(() => new URL(reusedPage.url()).hash).toBe('')
       expect((await stranger.cookies()).filter(cookie => cookie.name.startsWith('dsh-remote-'))).toEqual([])
-      expect(await reusedPage.getByRole('button', { name: '\u8d26\u53f7\u83dc\u5355', exact: true }).count()).toBe(0)
+      expect(await reusedPage.getByRole('button', { name: 'Settings', exact: true }).count()).toBe(0)
     } finally {
       try {
         await Promise.all([desktop.close(), phone.close(), stranger.close()])

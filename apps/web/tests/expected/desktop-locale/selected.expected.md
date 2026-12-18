@@ -45,7 +45,7 @@
     - button "Edit shortcuts"
   - region "Data management":
     - heading "Data management" [level=3]
-    - text: Upload session log when using the official model API Help improve DeepSeek models and products.
+    - text: Upload session log when using the official model API Sends the session log to the official DeepSeek API with model requests when enabled.
     - switch "Upload session log when using the official model API"
     - text: Import DeepSeek chats Import your chats from your DeepSeek account or from a ZIP export of the DeepSeek website, and continue them in Hack Dev Code.
     - button "Import"

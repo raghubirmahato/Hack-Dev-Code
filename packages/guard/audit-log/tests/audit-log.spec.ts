@@ -1,4 +1,4 @@
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
@@ -13,6 +13,7 @@ import * as NativeToolRegistry from '@hackdevcode/dsh-tool-registry-native'
 import { defineContentToolFixture, executeToolFixture } from '@hackdevcode/dsh-tool-testkit'
 import ToolRuntime from '@hackdevcode/dsh-tools'
 import AuditLogService, {
+  AuditLogError,
   canonicalJson,
   defaultAuditLogPath,
   GENESIS_HASH,
@@ -260,6 +261,14 @@ describe('audit-log hash chain and service', () => {
     const emptyFile = join(home, 'empty.jsonl')
     await writeFile(emptyFile, '', 'utf8')
     expect(await verifyAuditLog(emptyFile)).toEqual({ ok: true, rows: 0 })
+
+    // 9. Extra trailing blank lines are a broken row, not silently tolerated.
+    expect(verifyAuditLines(`${originalLines.join('\n')}\n\n`)).toMatchObject({
+      ok: false,
+      rows: 4,
+      brokenRow: 5,
+      code: 'invalid_json',
+    })
   })
 
   it('serializes concurrent appends without corrupting prevHash and captures earlier-mounted guard denials', async () => {
@@ -326,14 +335,61 @@ describe('audit-log hash chain and service', () => {
     expect(await verifyAuditLog(logFile)).toEqual({ ok: true, rows: 21 })
   })
 
-  it('refuses to restart the chain over an unreadable tail, and an observer write failure does not reject', async () => {
+  it('fails closed at startup when the existing chain is tampered with or unreadable', async () => {
     const home = await makeTempHome()
     const ctx = new Context()
     contexts.push(ctx)
     await ctx.plugin(AuditLogService, { home })
     const filePath = defaultAuditLogPath(home)
-    await ctx.auditLog.recordTrustDecision({ scope: 'permission_preset', subject: 'ask', decision: 'set', approver: 'session' })
-    const damaged = `${await readFile(filePath, 'utf8')}{"seq": not json\n`
+    for (let index = 1; index <= 3; index += 1) {
+      await ctx.auditLog.recordToolCall({
+        tool: `tool_${String(index)}`,
+        argumentHash: hashArguments({ index }),
+        decision: 'allow',
+        approver: 'policy',
+        resultStatus: 'ok',
+      })
+    }
+    const originalLines = (await readFile(filePath, 'utf8')).trim().split('\n')
+
+    // Tamper with a middle row while keeping its JSON and hash shape valid.
+    const row2 = JSON.parse(originalLines[1]!) as AuditRow & { tool: string }
+    const modifiedLines = [...originalLines]
+    modifiedLines[1] = JSON.stringify({ ...row2, tool: 'tampered_tool' })
+    await writeFile(filePath, `${modifiedLines.join('\n')}\n`, 'utf8')
+    const tampered = await readFile(filePath, 'utf8')
+
+    const tamperedCtx = new Context()
+    contexts.push(tamperedCtx)
+    await tamperedCtx.plugin(AuditLogService, { home })
+    const flushFailure = await tamperedCtx.auditLog.flush().catch((error: unknown) => error)
+    expect(flushFailure).toBeInstanceOf(AuditLogError)
+    expect(flushFailure).toMatchObject({
+      name: 'AuditLogError',
+      code: 'AUDIT_LOG_TAMPERED',
+      stage: 'startup',
+      verifyCode: 'hash_mismatch',
+      brokenRow: 2,
+    })
+    expect(tamperedCtx.auditLog.health).toMatchObject({
+      ok: false,
+      state: 'degraded',
+      failedWrites: 0,
+      lastFailure: {
+        code: 'AUDIT_LOG_TAMPERED',
+        stage: 'startup',
+        verifyCode: 'hash_mismatch',
+        brokenRow: 2,
+      },
+    })
+    await expect(tamperedCtx.auditLog.recordTrustDecision({
+      scope: 'permission_preset', subject: 'ask', decision: 'set', approver: 'session',
+    })).rejects.toMatchObject({ name: 'AuditLogError', code: 'AUDIT_LOG_TAMPERED' })
+    expect(tamperedCtx.auditLog.health.failedWrites).toBe(0)
+    expect(await readFile(filePath, 'utf8')).toBe(tampered)
+
+    // Corrupt JSON at the tail is rejected as tampering at its broken row.
+    const damaged = `${originalLines.join('\n')}\n{"seq": not json\n`
     await writeFile(filePath, damaged)
 
     const ctx2 = new Context()
@@ -341,6 +397,191 @@ describe('audit-log hash chain and service', () => {
     await ctx2.plugin(AuditLogService, { home })
     await expect(ctx2.auditLog.recordTrustDecision({
       scope: 'permission_preset', subject: 'auto', decision: 'set', approver: 'session',
-    })).rejects.toThrow(/last row .* is not JSON/u)
+    })).rejects.toMatchObject({
+      name: 'AuditLogError',
+      code: 'AUDIT_LOG_TAMPERED',
+      stage: 'startup',
+      verifyCode: 'invalid_json',
+      brokenRow: 4,
+    })
     expect(await readFile(filePath, 'utf8')).toBe(damaged)
-  })})
+
+    // An existing path that cannot be read as a file fails closed as unreadable.
+    const unreadableHome = await makeTempHome()
+    const unreadablePath = defaultAuditLogPath(unreadableHome)
+    await mkdir(unreadablePath, { recursive: true })
+    const unreadableCtx = new Context()
+    contexts.push(unreadableCtx)
+    await unreadableCtx.plugin(AuditLogService, { home: unreadableHome })
+    await expect(unreadableCtx.auditLog.flush()).rejects.toMatchObject({
+      name: 'AuditLogError',
+      code: 'AUDIT_LOG_UNREADABLE',
+      stage: 'startup',
+    })
+    expect(unreadableCtx.auditLog.health).toMatchObject({
+      ok: false,
+      state: 'degraded',
+      lastFailure: { code: 'AUDIT_LOG_UNREADABLE', stage: 'startup' },
+    })
+  })
+
+  it('surfaces append failures through the API, health, and flush instead of dropping rows silently', async () => {
+    const home = await makeTempHome()
+    const ctx = new Context()
+    contexts.push(ctx)
+    await ctx.plugin(MemorySessionDataService)
+    await ctx.plugin(SessionProjectionRegistry)
+    await ctx.plugin(SystemPrompt)
+    await ctx.plugin(ToolRuntime)
+    await ctx.plugin(NativeToolRegistry)
+    await ctx.plugin(AuditLogService, { home })
+    ctx.tools.register(defineContentToolFixture({
+      name: 'echo_test',
+      description: 'Echo a value',
+      parameters: { text: { type: 'string' } },
+      execute: args => Promise.resolve([{ type: 'text', text: `ok:${args.text ?? ''}` }]),
+    }))
+    const agent: Agent = { id: 'audit-failure', session: { id: 'audit-failure' } } as never
+    let callNumber = 0
+    const call = () => executeToolFixture(ctx, {
+      callId: brandString<ToolCallId>(`fail-${String(++callNumber)}`),
+      name: 'echo_test',
+      arguments: { text: 'hello' },
+      agent,
+      signal: new AbortController().signal,
+    })
+
+    // Seed one valid row, then replace the log file with a directory so appends must fail.
+    await ctx.auditLog.recordTrustDecision({
+      scope: 'permission_preset', subject: 'ask', decision: 'set', approver: 'session',
+    })
+    const filePath = defaultAuditLogPath(home)
+    await rm(filePath, { force: true })
+    await mkdir(filePath, { recursive: true })
+
+    // The observer path cannot reject to the tool result; the tool still succeeds while the audit log degrades.
+    const toolResult = await call()
+    expect(toolResult.isError).toBe(false)
+    const observedFailure = await ctx.auditLog.flush().catch((error: unknown) => error)
+    expect(observedFailure).toBeInstanceOf(AuditLogError)
+    expect(observedFailure).toMatchObject({
+      name: 'AuditLogError',
+      code: 'AUDIT_LOG_WRITE_FAILED',
+      stage: 'append',
+    })
+    expect(ctx.auditLog.health).toMatchObject({
+      ok: false,
+      state: 'degraded',
+      failedWrites: 1,
+      lastFailure: { code: 'AUDIT_LOG_WRITE_FAILED', stage: 'append' },
+    })
+
+    // Direct callers receive the typed rejection, and the degraded log refuses further appends.
+    await expect(ctx.auditLog.recordTrustDecision({
+      scope: 'permission_preset', subject: 'auto', decision: 'set', approver: 'session',
+    })).rejects.toMatchObject({ name: 'AuditLogError', code: 'AUDIT_LOG_WRITE_FAILED', stage: 'append' })
+    expect(ctx.auditLog.health.failedWrites).toBe(2)
+    await expect(ctx.auditLog.flush()).rejects.toMatchObject({ code: 'AUDIT_LOG_WRITE_FAILED' })
+  })
+
+  it('settles ask approver and status only after the approval outcome is known', async () => {
+    const home = await makeTempHome()
+    const ctx = new Context()
+    contexts.push(ctx)
+    await ctx.plugin(MemorySessionDataService)
+    await ctx.plugin(SessionProjectionRegistry)
+    await ctx.plugin(SystemPrompt)
+    await ctx.plugin(ToolRuntime)
+    await ctx.plugin(NativeToolRegistry)
+    let outcome: 'allowed-once' | 'rejected' | 'unavailable' | 'cancelled' = 'allowed-once'
+    ctx.provide('approval', {
+      request: () => Promise.resolve(outcome),
+    } as never)
+    await ctx.plugin(AuditLogService, { home })
+    ctx.on('tools/pre-execute', async (_exec, next) => {
+      await next()
+      return { kind: 'ask', reason: 'needs confirmation' }
+    })
+    ctx.tools.register(defineContentToolFixture({
+      name: 'echo_test',
+      description: 'Echo a value',
+      parameters: { text: { type: 'string' } },
+      execute: () => Promise.resolve([{ type: 'text', text: 'ok' }]),
+    }))
+    const agent: Agent = { id: 'audit-ask', session: { id: 'audit-ask' } } as never
+    const call = (id: string) => executeToolFixture(ctx, {
+      callId: brandString<ToolCallId>(id),
+      name: 'echo_test',
+      arguments: { text: id },
+      agent,
+      signal: new AbortController().signal,
+    })
+
+    outcome = 'allowed-once'
+    const approved = await call('ask-approved')
+    expect(approved.isError).toBe(false)
+    outcome = 'rejected'
+    const rejected = await call('ask-rejected')
+    expect(rejected.isError).toBe(true)
+    expect(rejected.error?.info).toEqual({ name: 'ApprovalError', code: 'APPROVAL_REJECTED' })
+    outcome = 'unavailable'
+    const unavailable = await call('ask-unavailable')
+    expect(unavailable.error?.info).toEqual({ name: 'ApprovalError', code: 'APPROVAL_UNAVAILABLE' })
+    outcome = 'cancelled'
+    const cancelled = await call('ask-cancelled')
+    expect(cancelled.error?.info).toEqual({ name: 'ApprovalError', code: 'APPROVAL_CANCELLED' })
+
+    await ctx.auditLog.flush()
+    const rows = (await readFile(defaultAuditLogPath(home), 'utf8'))
+      .trim().split('\n').map(line => JSON.parse(line) as AuditRow)
+    expect(rows).toHaveLength(4)
+    expect(rows[0]).toMatchObject({
+      callId: 'ask-approved', decision: 'ask', approver: 'user', resultStatus: 'ok',
+    })
+    expect(rows[1]).toMatchObject({
+      callId: 'ask-rejected', decision: 'ask', approver: 'user', resultStatus: 'denied',
+    })
+    expect(rows[2]).toMatchObject({
+      callId: 'ask-unavailable', decision: 'ask', approver: 'system', resultStatus: 'denied',
+    })
+    expect(rows[3]).toMatchObject({
+      callId: 'ask-cancelled', decision: 'ask', approver: 'system', resultStatus: 'aborted',
+    })
+    expect(await verifyAuditLog(defaultAuditLogPath(home))).toEqual({ ok: true, rows: 4 })
+  })
+
+  it('continues an empty log and a row without a trailing newline without corrupting the chain', async () => {
+    const home = await makeTempHome()
+    const filePath = defaultAuditLogPath(home)
+    await mkdir(join(home, 'audit'), { recursive: true })
+    await writeFile(filePath, '', 'utf8')
+    const first = new Context()
+    contexts.push(first)
+    await first.plugin(AuditLogService, { home })
+    const row1 = await first.auditLog.recordToolCall({
+      tool: 'first',
+      argumentHash: hashArguments({ first: true }),
+      decision: 'allow',
+      approver: 'policy',
+      resultStatus: 'ok',
+    })
+    expect(row1).toMatchObject({ seq: 1, prevHash: GENESIS_HASH })
+    await first.auditLog.flush()
+
+    // Drop the trailing newline so the next service must separate the appended row itself.
+    await writeFile(filePath, (await readFile(filePath, 'utf8')).trimEnd(), 'utf8')
+    const second = new Context()
+    contexts.push(second)
+    await second.plugin(AuditLogService, { home })
+    const row2 = await second.auditLog.recordToolCall({
+      tool: 'second',
+      argumentHash: hashArguments({ second: true }),
+      decision: 'allow',
+      approver: 'policy',
+      resultStatus: 'ok',
+    })
+    expect(row2).toMatchObject({ seq: 2, prevHash: row1.hash })
+    await second.auditLog.flush()
+    expect(await verifyAuditLog(filePath)).toEqual({ ok: true, rows: 2 })
+  })
+})

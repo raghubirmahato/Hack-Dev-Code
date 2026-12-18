@@ -1,10 +1,7 @@
 - region "Remote connection":
   - heading "Remote connection" [level=2]
   - status:
-    - paragraph: 当前地址无法用于跨设备Sign in。请用另一台设备能访问的地址重新启动Service。
-    - list:
-      - listitem: 两台设备在同一局域网时，可用局域网 IP。
-      - listitem: Passed VPN 或公网访问时，可用已开通访问的 VPN 地址或公网 IP。
+    - paragraph: This address cannot be used to sign in from another device; configure a reachable address, such as a LAN address or an already configured public or VPN address.
   - region "Access address":
     - heading "Access address" [level=3]
     - code: {{access-address}}?token={{login-token}}

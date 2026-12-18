@@ -63,6 +63,9 @@ export interface TurnNavigationItem {
   readonly response: string
 }
 
+/** Scroll-relevant identity of one loaded Turn, without preview text. */
+export type TurnNavigationAnchor = Pick<TurnNavigationItem, 'turn' | 'anchorKey'>
+
 /** Stable live navigation projection of the loaded Turns. */
 export interface ChatTurnNavigationIndex {
   /**
@@ -72,6 +75,13 @@ export interface ChatTurnNavigationIndex {
    * @returns current navigation items.
    */
   items(): readonly TurnNavigationItem[]
+  /**
+   * Scroll-relevant loaded Turns, in timeline order. The array identity changes
+   * only when a Turn enters, leaves, or changes its anchor, so a scroll owner
+   * can ignore preview-only changes.
+   * @returns current navigation anchors.
+   */
+  anchors?(): readonly TurnNavigationAnchor[]
 }
 
 /** Stable live Location index for Chat nodes. */
@@ -147,6 +157,7 @@ export const EMPTY_CHAT_SNAPSHOT: ChatSnapshot = {
   },
   navigation: {
     items: () => EMPTY_LIST,
+    anchors: () => EMPTY_LIST,
   },
   timeline: EMPTY_TIMELINE,
 }

@@ -59,7 +59,8 @@ export interface WorkflowMeta {
  * Why a run settled. CLOSED union (engine-owned, consumers may exhaust):
  * `completed` = the script ran to its final `return`; `cancelled` = the run
  * was cancelled (caller `cancel()`/signal); `error` = the script threw, a
- * fatal `WorkflowError` propagated, or the result failed materialization.
+ * fatal `WorkflowError` propagated, the result failed materialization, or the
+ * engine's wall-clock deadline expired (`errorCode: 'TIMEOUT'`).
  */
 export type WorkflowStopReason = 'completed' | 'cancelled' | 'error'
 
@@ -78,15 +79,16 @@ export interface WorkflowResult {
   /** The failure message (present iff `stopReason` is not `completed`). */
   error?: string
   /**
-   * The code of the fatal {@link WorkflowError} that ended an `error` run;
-   * absent when the script's own exception or the engine runtime ended it.
+   * The code of the fatal {@link WorkflowError} that ended an `error` run, or
+   * `TIMEOUT` when the engine's wall-clock deadline ended it; absent when the
+   * script's own exception or the engine runtime ended it.
    */
   errorCode?: WorkflowErrorCode
   /**
    * How many `agent()` calls the run accepted over its whole lifetime. On a
    * graceful settlement this is the script-side count (calls still queued for
-   * a concurrency slot included); on a termination path (cancellation or
-   * process failure) it degrades to the host-observed count — calls queued
+   * a concurrency slot included); on a termination path (cancellation, timeout
+   * or process failure) it degrades to the host-observed count — calls queued
    * inside a terminated script are unknowable then.
    */
   agentsStarted: number
@@ -132,7 +134,7 @@ export interface WorkflowResultInfo {
   stopReason: WorkflowStopReason
   /** The failure message (present iff `stopReason` is not `completed`). */
   error?: string
-  /** The fatal code that ended an `error` run (see {@link WorkflowResult.errorCode}). */
+  /** The fatal code or `TIMEOUT` that ended an `error` run (see {@link WorkflowResult.errorCode}). */
   errorCode?: WorkflowErrorCode
   /** How many `agent()` calls the run accepted (see {@link WorkflowResult.agentsStarted}). */
   agentsStarted: number

@@ -27,11 +27,23 @@ const t = makeTranslate(zh, commonZh)
 const CLOUD = 'deepseek-asr' as SpeechProviderId, LOCAL = 'sensevoice-local' as SpeechProviderId
 const signedOut: SpeechPreparationState = { phase: 'unavailable', reason: 'sign-in-required' }
 
-function catalog(options: { cloud?: SpeechPreparationState; local?: SpeechPreparationState; mode?: 'auto' | 'explicit'; selected?: SpeechProviderId; language?: string }): SpeechCatalog {
+interface CatalogOptions {
+  cloud?: SpeechPreparationState
+  local?: SpeechPreparationState
+  mode?: 'auto' | 'explicit'
+  selected?: SpeechProviderId
+  language?: string
+  cloudId?: SpeechProviderId
+  cloudName?: string
+  cloudAuthKind?: 'deepseek-account' | 'api-key'
+}
+
+function catalog(options: CatalogOptions): SpeechCatalog {
   const providers: SpeechProviderView[] = []
   if (options.local) providers.push({ id: LOCAL, name: 'SenseVoiceSmall (INT8)', location: 'host-local', languages: ['auto', 'zh', 'en', 'yue', 'ja', 'ko'], preparation: options.local,
     setupEstimate: { recommendedDiskBytes: 1e9, expectedMemoryBytes: 1e9, minimumMinutes: 1, maximumMinutes: 10 } })
-  if (options.cloud) providers.push({ id: CLOUD, name: 'DeepSeek', location: 'cloud', languages: ['auto'], preparation: options.cloud })
+  if (options.cloud) providers.push({ id: options.cloudId ?? CLOUD, name: options.cloudName ?? 'DeepSeek', location: 'cloud',
+    ...(options.cloudAuthKind === undefined ? {} : { authKind: options.cloudAuthKind }), languages: ['auto'], preparation: options.cloud })
   return { providers, maxAudioBytes: 1000, maxDurationSeconds: 120,
     selection: { mode: options.mode ?? 'auto', providerId: options.selected ?? CLOUD, language: options.language ?? 'zh' } }
 }
@@ -44,6 +56,8 @@ describe('guidance', () => {
     expect(voiceGuidance(catalog({ cloud: signedOut, mode: 'explicit' }), true)).toBe('sign-in')
     expect(voiceGuidance(catalog({ cloud: { phase: 'failed', message: 'no token' } }), true)).toBe('unavailable')
     expect(voiceGuidance(catalog({ cloud: signedOut, local: { phase: 'unprepared' }, selected: LOCAL }), true)).toBe('install-or-sign-in')
+    expect(voiceGuidance(catalog({ cloud: signedOut, cloudId: 'openai-compatible-speech' as SpeechProviderId, cloudAuthKind: 'api-key',
+      local: { phase: 'unprepared' }, selected: LOCAL }), true)).toBe('install')
     expect(voiceGuidance(catalog({ cloud: signedOut, local: { phase: 'unprepared' }, selected: LOCAL, mode: 'explicit' }), true)).toBe('install')
     expect(voiceGuidance(catalog({ cloud: { phase: 'ready' }, local: { phase: 'unprepared' }, selected: LOCAL }), true)).toBe('install')
     expect(voiceGuidance(catalog({ local: { phase: 'checking', startedAt: 0 }, selected: LOCAL }), true)).toBe('unavailable')
@@ -232,12 +246,12 @@ function preferences(initial: SpeechCatalog, signIn = true) {
 describe('preferences', () => {
   const cardIds = (): (string | null)[] => [...document.querySelectorAll('[data-speech-provider]')].map(card => card.getAttribute('data-speech-provider'))
   it('offers the automatic preference and explains its current choice, cost, and guide', async () => {
-    const b = preferences(catalog({ cloud: signedOut, local: { phase: 'unprepared' }, selected: LOCAL }))
+    const b = preferences(catalog({ cloud: signedOut, local: { phase: 'unprepared' }, selected: CLOUD }))
     const service = screen.getByLabelText<HTMLSelectElement>(zh.provider)
     expect(service.value).toBe('auto')
     expect(within(service).getAllByRole('option').map(option => option.textContent))
       .toEqual([zh.providerAuto, 'SenseVoiceSmall (INT8) local recognition', 'DeepSeek cloud recognition'])
-    expect(screen.getByText('Currently using: SenseVoiceSmall (INT8) local recognition')).toBeTruthy()
+    expect(screen.getByText('Currently using: DeepSeek cloud recognition')).toBeTruthy()
     expect(screen.getByText(zh.cloudBilling)).toBeTruthy()
     const guide = screen.getByRole<HTMLAnchorElement>('link', { name: zh.cloudGuide })
     expect([guide.href, guide.target, guide.rel]).toEqual(['https://api-docs.deepseek.com/guides/asr', '_blank', 'noopener noreferrer'])
@@ -252,6 +266,34 @@ describe('preferences', () => {
     await waitFor(() => { expect(b.props.configure).toHaveBeenCalledWith({ providerId: CLOUD }) })
     fireEvent.change(service, { target: { value: 'auto' } })
     await waitFor(() => { expect(b.props.configure).toHaveBeenCalledWith({ providerId: 'auto' }) })
+  })
+
+  it('omits cloud billing when automatic selection resolves to a local recognizer', () => {
+    preferences(catalog({ cloud: { phase: 'ready' }, local: { phase: 'ready' }, selected: LOCAL }))
+    expect(screen.getByText('Currently using: SenseVoiceSmall (INT8) local recognition')).toBeTruthy()
+    expect(screen.queryByText(zh.cloudBilling)).toBeNull()
+    expect(screen.queryByRole('link', { name: zh.cloudGuide })).toBeNull()
+  })
+
+  it('describes API-key cloud recognition without DeepSeek sign-in or guide', () => {
+    preferences(catalog({ cloud: signedOut, local: { phase: 'ready' }, mode: 'explicit',
+      selected: 'openai-compatible-speech' as SpeechProviderId, cloudId: 'openai-compatible-speech' as SpeechProviderId,
+      cloudName: 'OpenAI-compatible cloud (audio leaves this machine)', cloudAuthKind: 'api-key' }))
+    expect(screen.getByText(zh.cloudBilling)).toBeTruthy()
+    expect(screen.queryByRole('link', { name: zh.cloudGuide })).toBeNull()
+    expect(screen.queryByRole('button', { name: zh.signIn })).toBeNull()
+    expect(screen.getByText(zh['unavailable.sign-in-required'])).toBeTruthy()
+  })
+
+  it('hides DeepSeek sign-in for API-key cloud recognition and still opens voice details', () => {
+    composer(catalog({ cloud: signedOut, cloudId: 'openai-compatible-speech' as SpeechProviderId,
+      cloudName: 'OpenAI-compatible cloud (audio leaves this machine)', cloudAuthKind: 'api-key', mode: 'explicit',
+      selected: 'openai-compatible-speech' as SpeechProviderId }))
+    fireEvent.click(screen.getByRole('button', { name: zh['setupPrompt.trigger'] }))
+    const dialog = screen.getByRole('dialog', { name: zh['signInPrompt.title'] })
+    const details = within(dialog).getByRole('button', { name: zh['setupPrompt.details'] })
+    expect(details).toBeTruthy()
+    expect(within(dialog).queryByRole('button', { name: zh.signIn })).toBeNull()
   })
 
   it('offers the languages some provider lists and notes that cloud recognition detects the language', async () => {

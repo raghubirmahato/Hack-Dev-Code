@@ -1,11 +1,12 @@
 /** Whisper language support and input failures that leave native inference untouched. */
 import { HarnessError } from '@hackdevcode/dsh-error'
+import { fitPromptPrefix, MAX_PROMPT_BYTES } from '@hackdevcode/dsh-experimental-speech-to-text'
 import { validateWave } from '@hackdevcode/dsh-experimental-speech-to-text/wave'
 
 /**
  * Language hints accepted by both provider metadata and native Whisper inference:
- * `auto` plus every OpenAI Whisper ISO-639-1 language code (99 languages, including
- * English `en`, Nepali `ne`, Hindi `hi`, Urdu `ur`, Bengali `bn`, Tamil `ta`, etc.).
+ * `auto` plus every OpenAI Whisper language code (100 languages, including
+ * English `en`, Nepali `ne`, Hindi `hi`, Urdu `ur`, Bengali `bn`, Tamil `ta`, Cantonese `yue`, etc.).
  */
 export const WHISPER_LANGUAGES: readonly string[] = Object.freeze([
   'auto',
@@ -22,6 +23,23 @@ export const WHISPER_LANGUAGES: readonly string[] = Object.freeze([
 ])
 
 const SUPPORTED_LANGUAGE_SET = new Set<string>(WHISPER_LANGUAGES)
+
+/** Maximum UTF-8 byte length admitted for a Whisper initial prompt across the worker boundary. */
+export const MAX_INITIAL_PROMPT_BYTES = MAX_PROMPT_BYTES
+
+/**
+ * Trim and bound a Whisper vocabulary prompt to the shared model-facing budget (180 conservative estimated
+ * tokens and 4096 UTF-8 bytes) without splitting a UTF-16 surrogate pair or UTF-8 code point. This bounds
+ * provider requests; the worker independently enforces the 4096-byte protocol ceiling on direct requests.
+ * @param raw - optional recognition vocabulary or context prompt.
+ * @returns bounded prompt, or undefined when absent or blank.
+ */
+export function boundWhisperPrompt(raw: string | undefined): string | undefined {
+  const trimmed = raw?.trim()
+  if (trimmed === undefined || trimmed.length === 0) return undefined
+  const bounded = fitPromptPrefix(trimmed).trimEnd()
+  return bounded.length > 0 ? bounded : undefined
+}
 
 /** A request rejected before native inference; the loaded worker remains reusable. */
 export class SpeechInputError extends HarnessError {

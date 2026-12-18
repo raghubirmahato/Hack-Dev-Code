@@ -1,6 +1,6 @@
 /**
  * One-click Client proposal card for accepting or rejecting self-improving
- * website playbook changes, with inline eval-pass and automatic rollback feedback.
+ * website playbook changes, with inline eval-pass and rolled-back (discarded) feedback.
  * @module @hackdevcode/dsh-website-playbooks/client/PlaybookProposalCard
  */
 
@@ -10,6 +10,7 @@ import type {
   WebsitePlaybookProposal,
   WebsitePlaybookStep,
 } from '../types.ts'
+import { tPlaybookProposal } from './locales.ts'
 
 /** Props for {@link PlaybookProposalCard}. */
 export interface PlaybookProposalCardProps {
@@ -31,13 +32,16 @@ interface CardOutcomeState {
 
 function initialOutcomeFor(proposal: WebsitePlaybookProposal): CardOutcomeState | null {
   if (proposal.status === 'approved') {
-    return { kind: 'applied', message: `Applied playbook change for ${proposal.domain}.` }
+    return { kind: 'applied', message: tPlaybookProposal('appliedInitial', { domain: proposal.domain }) }
   }
   if (proposal.status === 'rejected') {
-    return { kind: 'rejected', message: `Rejected proposal for ${proposal.domain}.` }
+    return { kind: 'rejected', message: tPlaybookProposal('rejectedInitial', { domain: proposal.domain }) }
   }
   if (proposal.lastRollbackReason !== undefined && proposal.lastRollbackReason.length > 0) {
-    return { kind: 'rolled-back', message: `Rolled back: ${proposal.lastRollbackReason}` }
+    return {
+      kind: 'rolled-back',
+      message: tPlaybookProposal('rolledBackPrefix', { reason: proposal.lastRollbackReason }),
+    }
   }
   return null
 }
@@ -113,12 +117,15 @@ export function PlaybookProposalCard({
         if (result.status === 'applied') {
           setOutcome({
             kind: 'applied',
-            message: `Applied v${result.playbook.version} for ${result.playbook.domain}.`,
+            message: tPlaybookProposal('appliedVersion', {
+              version: String(result.playbook.version),
+              domain: result.playbook.domain,
+            }),
           })
         } else {
           setOutcome({
             kind: 'rolled-back',
-            message: `Rolled back after eval check: ${result.reason}`,
+            message: tPlaybookProposal('rolledBackEval', { reason: result.reason }),
           })
         }
       })
@@ -126,7 +133,7 @@ export function PlaybookProposalCard({
         if (!mountedRef.current || activeProposalIdRef.current !== targetId) return
         setOutcome({
           kind: 'error',
-          message: error instanceof Error ? error.message : 'Failed to apply website playbook change.',
+          message: error instanceof Error ? error.message : tPlaybookProposal('applyFailed'),
         })
       })
       .finally(() => {
@@ -147,14 +154,14 @@ export function PlaybookProposalCard({
         if (!mountedRef.current || activeProposalIdRef.current !== targetId) return
         setOutcome({
           kind: 'rejected',
-          message: `Rejected proposal for ${proposal.domain}.`,
+          message: tPlaybookProposal('rejected', { domain: proposal.domain }),
         })
       })
       .catch((error: unknown) => {
         if (!mountedRef.current || activeProposalIdRef.current !== targetId) return
         setOutcome({
           kind: 'error',
-          message: error instanceof Error ? error.message : 'Failed to reject website playbook proposal.',
+          message: error instanceof Error ? error.message : tPlaybookProposal('rejectFailed'),
         })
       })
       .finally(() => {
@@ -166,11 +173,13 @@ export function PlaybookProposalCard({
   }
 
   const remainingEvidence = Math.max(0, proposal.evidence.length - 3)
+  const evidenceCount = String(proposal.evidence.length)
+  const evidenceLabelKey = proposal.evidence.length === 1 ? 'evidenceOne' : 'evidenceOther'
 
   return (
     <section
       role="region"
-      aria-label={`Website playbook proposal for ${proposal.domain}`}
+      aria-label={tPlaybookProposal('regionLabel', { domain: proposal.domain })}
       aria-busy={isBusy}
       data-proposal-id={proposal.id}
       data-domain={proposal.domain}
@@ -204,7 +213,7 @@ export function PlaybookProposalCard({
           <span style={{ fontWeight: 500 }}>{proposal.title}</span>
         </div>
         <span style={{ fontSize: '12px', opacity: 0.75 }}>
-          {proposal.evidence.length} {proposal.evidence.length === 1 ? 'evidence item' : 'evidence items'}
+          {tPlaybookProposal(evidenceLabelKey, { count: evidenceCount })}
         </span>
       </header>
 
@@ -212,7 +221,9 @@ export function PlaybookProposalCard({
 
       {proposal.currentSteps.length > 0 && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
-          <span style={{ fontSize: '12px', fontWeight: 500, opacity: 0.75 }}>Current steps</span>
+          <span style={{ fontSize: '12px', fontWeight: 500, opacity: 0.75 }}>
+            {tPlaybookProposal('currentSteps')}
+          </span>
           <ol style={{ margin: 0, paddingLeft: '18px' }}>
             {proposal.currentSteps.map((step, index) => (
               <li key={`current-${index}-${step.action}`}>{formatStepSummary(step)}</li>
@@ -222,7 +233,9 @@ export function PlaybookProposalCard({
       )}
 
       <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
-        <span style={{ fontSize: '12px', fontWeight: 500, opacity: 0.75 }}>Proposed steps</span>
+        <span style={{ fontSize: '12px', fontWeight: 500, opacity: 0.75 }}>
+          {tPlaybookProposal('proposedSteps')}
+        </span>
         <ol style={{ margin: 0, paddingLeft: '18px' }}>
           {proposal.proposedSteps.map((step, index) => (
             <li key={`proposed-${index}-${step.action}`}>{formatStepSummary(step)}</li>
@@ -232,14 +245,18 @@ export function PlaybookProposalCard({
 
       {proposal.evidence.length > 0 && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
-          <span style={{ fontSize: '12px', fontWeight: 500, opacity: 0.75 }}>Evidence</span>
+          <span style={{ fontSize: '12px', fontWeight: 500, opacity: 0.75 }}>
+            {tPlaybookProposal('evidence')}
+          </span>
           <ul style={{ margin: 0, paddingLeft: '18px' }}>
             {proposal.evidence.slice(0, 3).map(item => (
               <li key={item.signalId}>{item.excerpt}</li>
             ))}
           </ul>
           {remainingEvidence > 0 && (
-            <span style={{ fontSize: '12px', opacity: 0.75 }}>+{remainingEvidence} more</span>
+            <span style={{ fontSize: '12px', opacity: 0.75 }}>
+              {tPlaybookProposal('moreEvidence', { count: String(remainingEvidence) })}
+            </span>
           )}
         </div>
       )}
@@ -277,7 +294,7 @@ export function PlaybookProposalCard({
             cursor: isBusy || settled ? 'not-allowed' : 'pointer',
           }}
         >
-          {busyAction === 'accept' ? 'Applying...' : 'Accept change'}
+          {busyAction === 'accept' ? tPlaybookProposal('applying') : tPlaybookProposal('accept')}
         </button>
         {onReject !== undefined && (
           <button
@@ -295,7 +312,7 @@ export function PlaybookProposalCard({
               cursor: isBusy || settled ? 'not-allowed' : 'pointer',
             }}
           >
-            {busyAction === 'reject' ? 'Rejecting...' : 'Reject'}
+            {busyAction === 'reject' ? tPlaybookProposal('rejecting') : tPlaybookProposal('reject')}
           </button>
         )}
       </footer>

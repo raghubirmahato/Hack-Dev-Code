@@ -985,7 +985,7 @@ describe('plugin lifecycle', () => {
     expect(conversationEvents.entries().map(entry => entry.kind)).toEqual(['workflow-run'])
     expect(ctx.slots.entries('conversation.chat.node')).toHaveLength(1)
     const entry = ctx.slots.entries('conversation.chat.node')[0]!
-    const face = entry.inject?.() as unknown as WorkflowRunInjected
+    const face = entry.inject?.() as never as WorkflowRunInjected
     face.openSession(CHILD_ID)
     expect(openSession).toHaveBeenCalledExactlyOnceWith(CHILD_ID)
     await fiber.dispose()

@@ -1,11 +1,29 @@
-/** Client-side energy VAD phrase segmenter for live phrase-by-phrase dictation and hands-free utterances. */
+/** Client-side adaptive energy VAD phrase segmenter for live phrase-by-phrase dictation and hands-free utterances. */
 
 /** Configuration for client-side VAD pause-cut segmentation. */
 export interface PhraseSegmenterOptions {
   /** Sample rate of incoming PCM frames (default: 16000 Hz). */
   readonly sampleRate?: number
-  /** RMS amplitude above which a frame counts as active speech (default: 0.015). */
+  /**
+   * Fixed RMS speech threshold. Setting this disables adaptive noise-floor tracking and calibration.
+   * Without it, the live segmenter calibrates the room noise floor and adapts thresholds between
+   * `minSpeechThreshold` and `maxSpeechThreshold`.
+   */
   readonly speechThreshold?: number
+  /** Lowest adaptive RMS threshold for quiet rooms (default: 0.008). */
+  readonly minSpeechThreshold?: number
+  /** Highest adaptive RMS threshold for noisy rooms (default: 0.12). */
+  readonly maxSpeechThreshold?: number
+  /** Multiple of the tracked noise floor required to start speech (default: 2.2). */
+  readonly noiseMultiplier?: number
+  /** Initial noise-floor estimate before calibration frames arrive (default: 0.003). */
+  readonly initialNoiseFloor?: number
+  /** Milliseconds of pre-roll used to estimate the room noise floor without emitting speech (default: 100). */
+  readonly noiseCalibrationMs?: number
+  /** Milliseconds of active speech required before firing `onSpeechStart` (default: 40). */
+  readonly onsetConfirmMs?: number
+  /** Fraction of the start threshold still counted as active speech after onset (default: 0.6). */
+  readonly hysteresis?: number
   /** Continuous silence duration in milliseconds that ends a spoken phrase (default: 650). */
   readonly silenceMs?: number
   /** Minimum active speech duration in milliseconds required before emitting a phrase (default: 350). */
@@ -14,7 +32,7 @@ export interface PhraseSegmenterOptions {
   readonly maxPhraseMs?: number
   /** Leading audio context kept before speech onset in milliseconds (default: 200). */
   readonly preRollMs?: number
-  /** Optional callback fired immediately on silence-to-speech onset (used for Live talk barge-in). */
+  /** Optional callback fired once speech is confirmed on silence-to-speech onset (used for Live talk barge-in). */
   readonly onSpeechStart?: () => void
 }
 
@@ -75,13 +93,26 @@ function concatFrames(frames: readonly Float32Array[]): Float32Array {
  */
 export class PhraseSegmenter {
   private readonly sampleRate: number
-  private readonly speechThreshold: number
+  private readonly adaptive: boolean
+  private readonly fixedThreshold: number
+  private readonly minThreshold: number
+  private readonly maxThreshold: number
+  private readonly noiseMultiplier: number
+  private readonly initialNoiseFloor: number
+  private readonly calibrationSamples: number
+  private readonly onsetSamples: number
+  private readonly hysteresis: number
   private readonly silenceSamples: number
   private readonly minSpeechSamples: number
   private readonly maxPhraseSamples: number
   private readonly preRollSamples: number
   private readonly onSpeechStart: (() => void) | undefined
 
+  private calibrated: boolean
+  private calibrationSeen = 0
+  private calibrationMin: number | undefined
+  private calibrationMax: number | undefined
+  private noiseFloor: number
   private preRoll: Float32Array[] = []
   private preRollCount = 0
   private activeFrames: Float32Array[] = []
@@ -89,15 +120,31 @@ export class PhraseSegmenter {
   private speechSamples = 0
   private trailingSilenceSamples = 0
   private inSpeech = false
+  private onsetNotified = false
 
   /** @param options - thresholds and pause durations controlling phrase boundaries. */
   constructor(options: PhraseSegmenterOptions = {}) {
     this.sampleRate = options.sampleRate ?? 16_000
-    this.speechThreshold = options.speechThreshold ?? 0.015
-    this.silenceSamples = Math.round(((options.silenceMs ?? 650) * this.sampleRate) / 1000)
+    this.adaptive = options.speechThreshold === undefined
+    this.minThreshold = options.minSpeechThreshold ?? 0.008
+    this.maxThreshold = Math.max(this.minThreshold, options.maxSpeechThreshold ?? 0.12)
+    this.fixedThreshold = options.speechThreshold ?? this.minThreshold
+    this.noiseMultiplier = Math.max(1.1, options.noiseMultiplier ?? 2.2)
+    this.initialNoiseFloor = Math.max(0, options.initialNoiseFloor ?? 0.003)
+    this.noiseFloor = this.clampNoiseFloor(this.initialNoiseFloor)
+    this.hysteresis = Math.min(1, Math.max(0.1, options.hysteresis ?? 0.6))
     this.minSpeechSamples = Math.round(((options.minSpeechMs ?? 350) * this.sampleRate) / 1000)
+    const calibrationMs = this.adaptive ? Math.max(0, options.noiseCalibrationMs ?? 100) : 0
+    this.calibrationSamples = Math.round((calibrationMs * this.sampleRate) / 1000)
+    this.calibrated = this.calibrationSamples === 0
+    this.onsetSamples = Math.min(
+      this.minSpeechSamples,
+      Math.round((Math.max(0, options.onsetConfirmMs ?? 40) * this.sampleRate) / 1000),
+    )
+    this.silenceSamples = Math.round(((options.silenceMs ?? 650) * this.sampleRate) / 1000)
     this.maxPhraseSamples = Math.round(((options.maxPhraseMs ?? 15_000) * this.sampleRate) / 1000)
-    this.preRollSamples = Math.round(((options.preRollMs ?? 200) * this.sampleRate) / 1000)
+    const preRollMs = Math.max(options.preRollMs ?? 200, calibrationMs)
+    this.preRollSamples = Math.round((preRollMs * this.sampleRate) / 1000)
     this.onSpeechStart = options.onSpeechStart
   }
 
@@ -117,28 +164,42 @@ export class PhraseSegmenter {
   push(frame: Float32Array): Float32Array[] {
     if (frame.length === 0) return []
     const copy = frame.slice()
-    const speaking = frameRms(copy) >= this.speechThreshold
+    const rms = frameRms(copy)
     const emitted: Float32Array[] = []
 
+    if (this.adaptive && !this.calibrated) {
+      this.pushPreRoll(copy)
+      this.calibrationMin = Math.min(this.calibrationMin ?? rms, rms)
+      this.calibrationMax = Math.max(this.calibrationMax ?? rms, rms)
+      this.calibrationSeen += copy.length
+      if (this.calibrationSeen >= this.calibrationSamples) this.finishCalibration()
+      return emitted
+    }
+
     if (!this.inSpeech) {
-      if (!speaking) {
+      const trigger = this.startThreshold()
+      if (rms < trigger) {
+        if (this.adaptive) this.adaptNoiseFloor(rms, copy.length)
         this.pushPreRoll(copy)
         return emitted
       }
       this.inSpeech = true
       this.activeFrames = [...this.preRoll, copy]
       this.activeCount = this.preRollCount + copy.length
-      this.speechSamples = copy.length
+      // Speech that began inside the calibration window is buffered in pre-roll and still counts
+      // toward minimum speech duration and onset confirmation.
+      this.speechSamples = (this.adaptive ? this.activePreRollSamples(trigger) : 0) + copy.length
       this.trailingSilenceSamples = 0
       this.preRoll = []
       this.preRollCount = 0
-      this.onSpeechStart?.()
+      if (this.speechSamples >= this.onsetSamples) this.notifyOnset()
     } else {
       this.activeFrames.push(copy)
       this.activeCount += copy.length
-      if (speaking) {
+      if (rms >= this.continueThreshold()) {
         this.speechSamples += copy.length
         this.trailingSilenceSamples = 0
+        if (!this.onsetNotified && this.speechSamples >= this.onsetSamples) this.notifyOnset()
       } else {
         this.trailingSilenceSamples += copy.length
       }
@@ -167,6 +228,17 @@ export class PhraseSegmenter {
 
   /** Discard all buffered audio and return to idle silence tracking. */
   reset(): void {
+    this.clearPhrase()
+    if (this.adaptive && this.calibrationSamples > 0) {
+      this.calibrated = false
+      this.calibrationSeen = 0
+      this.calibrationMin = undefined
+      this.calibrationMax = undefined
+      this.noiseFloor = this.clampNoiseFloor(this.initialNoiseFloor)
+    }
+  }
+
+  private clearPhrase(): void {
     this.preRoll = []
     this.preRollCount = 0
     this.activeFrames = []
@@ -174,6 +246,54 @@ export class PhraseSegmenter {
     this.speechSamples = 0
     this.trailingSilenceSamples = 0
     this.inSpeech = false
+    this.onsetNotified = false
+  }
+
+  private notifyOnset(): void {
+    this.onsetNotified = true
+    this.onSpeechStart?.()
+  }
+
+  private activePreRollSamples(trigger: number): number {
+    let samples = 0
+    for (const frame of this.preRoll) {
+      if (frameRms(frame) >= trigger) samples += frame.length
+    }
+    return samples
+  }
+
+  private clampNoiseFloor(value: number): number {
+    return Math.max(0, Math.min(value, this.maxThreshold / this.noiseMultiplier))
+  }
+
+  private finishCalibration(): void {
+    const low = this.calibrationMin ?? this.initialNoiseFloor
+    const high = this.calibrationMax ?? low
+    // Speech in the calibration window swings much more than furnace, fan, or street hum.
+    const contaminated = high - low > Math.max(0.004, low * 0.5)
+    this.noiseFloor = this.clampNoiseFloor(contaminated ? Math.min(low, this.initialNoiseFloor) : low)
+    this.calibrated = true
+    this.calibrationMin = undefined
+    this.calibrationMax = undefined
+  }
+
+  private adaptNoiseFloor(rms: number, samples: number): void {
+    // Noise drops are followed quickly; rises are slower so a brief word tail cannot raise the floor.
+    const timeConstant = rms < this.noiseFloor ? 0.08 : 0.5
+    const alpha = 1 - Math.exp(-(samples / this.sampleRate) / timeConstant)
+    this.noiseFloor = this.clampNoiseFloor(this.noiseFloor + (rms - this.noiseFloor) * alpha)
+  }
+
+  private startThreshold(): number {
+    if (!this.adaptive) return this.fixedThreshold
+    return Math.max(this.minThreshold, Math.min(this.maxThreshold, this.noiseFloor * this.noiseMultiplier))
+  }
+
+  private continueThreshold(): number {
+    const trigger = this.startThreshold()
+    const lowered = trigger * this.hysteresis
+    if (!this.adaptive) return lowered
+    return Math.max(lowered, this.noiseFloor * 1.1)
   }
 
   private pushPreRoll(frame: Float32Array): void {
@@ -191,7 +311,8 @@ export class PhraseSegmenter {
     const merged = enoughSpeech ? concatFrames(this.activeFrames) : undefined
     const keepSilence = Math.min(this.trailingSilenceSamples, Math.round(0.15 * this.sampleRate))
     const trimSamples = trimTrailingSilence ? Math.max(0, this.trailingSilenceSamples - keepSilence) : 0
-    this.reset()
+    if (enoughSpeech && !this.onsetNotified) this.notifyOnset()
+    this.clearPhrase()
     if (merged === undefined) return undefined
     const end = Math.max(1, merged.length - trimSamples)
     return end < merged.length ? merged.subarray(0, end).slice() : merged

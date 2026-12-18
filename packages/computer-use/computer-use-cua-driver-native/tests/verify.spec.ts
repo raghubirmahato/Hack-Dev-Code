@@ -1,4 +1,5 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { writeFile } from 'node:fs/promises'
 import { Context } from '@hackdevcode/cordis'
 import { executeToolFixture } from '@hackdevcode/dsh-tool-testkit'
 import * as NativeToolRegistry from '@hackdevcode/dsh-tool-registry-native'
@@ -55,6 +56,7 @@ beforeEach(async () => {
 })
 
 afterEach(async () => {
+  vi.restoreAllMocks()
   await ctx.fiber.dispose()
 })
 
@@ -93,14 +95,14 @@ describe('expectation validation', () => {
   it('describes each outcome for the result', () => {
     expect(describeExpectation({ kind: 'text', text: 'Saved', gone: false, timeoutMs: 500, retries: 0 })).toBe('"Saved" shown')
     expect(describeExpectation({ kind: 'window', title: 'Save As', gone: true, timeoutMs: 500, retries: 0 })).toBe('a window titled "Save As" closed')
-    expect(describeExpectation({ kind: 'changed', in: 'Report', timeoutMs: 500, retries: 0 })).toBe('the text of "Report" changed')
+    expect(describeExpectation({ kind: 'changed', in: 'Report', timeoutMs: 500, retries: 0 })).toBe('the window "Report" changed')
   })
 
   it('waits for a change, ignoring reflowed white space', async () => {
     let value = 'a  b'
     setTimeout(() => { value = 'a b' }, 20)
     setTimeout(() => { value = 'a b c' }, 60)
-    await expect(waitForChange(async () => value, 'a b', 2000, undefined, 10)).resolves.toMatch(/^The window text changed after \d+ ms\.$/u)
+    await expect(waitForChange(async () => value, 'a b', 2000, undefined, 10)).resolves.toMatch(/^The window changed after \d+ ms\.$/u)
     await expect(waitForChange(async () => 'same', 'same', 30, undefined, 10)).rejects.toThrow('did not change within 30 ms')
   })
 })
@@ -158,7 +160,76 @@ describe('verified desktop actions', () => {
     await mount(backend)
     const result = await call('desktop_pointer', { x: 1, y: 1, expect: { changed: true, in: 'Report' } })
     expect(result.isError).toBe(false)
-    expect(text(result)).toContain('Verified: The window text changed after')
+    expect(text(result)).toContain('Verified: The window changed after')
+  })
+
+  it('detects a pixel change in a window that also exposes toolbar text, such as a canvas', async () => {
+    const { backend, state } = fakeDesktop()
+    state.text = 'Canvas tools\nBrush\nZoom'
+    let frame = 'frame-a'
+    backend.capture = async (path) => {
+      await writeFile(path, frame)
+      return { width: 160, height: 120, scale: 1 }
+    }
+    state.onPointer = () => { frame = 'frame-b' }
+    await mount(backend)
+    const result = await call('desktop_pointer', { x: 1, y: 1, expect: { changed: true, in: 'Report' } })
+    expect(result.isError).toBe(false)
+    expect(text(result)).toContain('Verified: The window changed after')
+  })
+
+  it('publishes start and finish action events with the target for observers', async () => {
+    const { backend } = fakeDesktop()
+    const events: {
+      tool: string
+      phase: string
+      action?: string | undefined
+      ok?: boolean | undefined
+      durationMs?: number | undefined
+      target?: unknown
+    }[] = []
+    ctx.on('cua/action', (event) => { events.push(event) })
+    await mount(backend)
+    const result = await call('desktop_pointer', { x: 12, y: 34, button: 'right' })
+    expect(result.isError).toBe(false)
+    expect(events).toHaveLength(2)
+    expect(events[0]).toMatchObject({ tool: 'desktop_pointer', phase: 'start', action: 'pointer_right', target: { x: 12, y: 34 } })
+    expect(events[1]).toMatchObject({ tool: 'desktop_pointer', phase: 'finish', ok: true, action: 'pointer_right', target: { x: 12, y: 34 } })
+    expect(events[1]?.durationMs).toBeGreaterThanOrEqual(0)
+  })
+
+  it('does not fail an action when an observer throws', async () => {
+    const { backend } = fakeDesktop()
+    const warn = vi.spyOn(ctx.logger, 'warn').mockImplementation(() => {})
+    ctx.on('cua/action', () => { throw new Error('observer failed') })
+    await mount(backend)
+    const result = await call('desktop_pointer', { x: 10, y: 20 })
+    expect(result.isError).toBe(false)
+    expect(warn).toHaveBeenCalled()
+  })
+
+  it('refuses an action before dispatch when a before-action gate throws', async () => {
+    const { backend, actions } = fakeDesktop()
+    ctx.on('cua/before-action', () => { throw new Error('Computer Use stopped by user') })
+    await mount(backend)
+    const result = await call('desktop_pointer', { x: 10, y: 20 })
+    expect(result.isError).toBe(true)
+    expect(text(result)).toContain('Computer Use stopped by user')
+    expect(actions).toEqual([])
+  })
+
+  it('lets a before-action gate allow the action by calling next', async () => {
+    const { backend, actions } = fakeDesktop()
+    const seen: string[] = []
+    ctx.on('cua/before-action', async (event, next) => {
+      seen.push(event.action)
+      await next()
+    })
+    await mount(backend)
+    const result = await call('desktop_pointer', { x: 10, y: 20 })
+    expect(result.isError).toBe(false)
+    expect(seen).toEqual(['pointer'])
+    expect(actions).toEqual(['pointer 10,20 left x1'])
   })
 
   it('refuses repeats of typing before any key is sent', async () => {

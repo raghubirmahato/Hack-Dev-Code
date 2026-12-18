@@ -1,5 +1,6 @@
 /**
  * Incremental session-log contribution for official DeepSeek LLM API requests.
+ * Upload is opt-in through `enabled: true`; mounting the plugin alone only registers subagent headers.
  * Accepted sequence watermarks live in the canonical log, so restart recovery
  * can conservatively resend uncertain tails without maintaining another store.
  * Subagent attribution headers are registered independently of log upload.
@@ -51,7 +52,7 @@ export const inject = ['deepseekLlmApiExtensions', 'sessions']
 
 /** Session-log request contribution configuration. */
 export interface Config {
-  /** Contribute `dsh_session_log` to official DeepSeek requests. Defaults to `true`. */
+  /** Contribute `dsh_session_log` to official DeepSeek requests. Defaults to `false`; set `true` to upload. */
   enabled: Volatile<boolean>
   /**
    * Largest serialized `dsh_session_log` field, in UTF-8 bytes, that one request carries.
@@ -67,7 +68,7 @@ export interface Config {
 
 /** Validated Session-log request contribution configuration. */
 export const Config = z.object({
-  enabled: z.boolean().default(true).volatile(),
+  enabled: z.boolean().default(false).volatile(),
   maxBytes: z.number().step(1).min(1).default(8 * 1024 * 1024),
   environmentQueryTimeoutMillis: z.number().step(1).min(1).max(2_147_483_647),
   environmentQueryMaxOutputBytes: z.number().step(1).min(1).max(2_147_483_647),

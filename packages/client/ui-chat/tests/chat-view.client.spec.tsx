@@ -628,6 +628,7 @@ function makeHarness(
   }
   return {
     set, setSession: session.set, setChat: chatSource.set, ChatView, props,
+    chatSnapshot: () => chatSource.source.getSnapshot(),
     setConnection: (state: ConnectionState) => { connection.set(state) },
     openFile, openUserFile, loadOlder, consumeOlder, prepareOlder, loadThrough, openView,
     setOutline: (value: unknown) => { outlineValue = value },
@@ -1507,6 +1508,111 @@ describe('ChatView', () => {
     expect(railRenders).toBe(afterMount)
   })
 
+  it('marks only settled closed-Turn rows and process groups for offscreen containment', () => {
+    const snapshot = chatSnapshotFixture({
+      nodes: [
+        userInTurn(1, 'closed prompt', 1),
+        assistant(2, 'closed answer', 1),
+        userInTurn(4, 'open prompt', 2),
+        assistant(5, 'open answer', 2),
+      ],
+      turnTimings: new Map([[1, { startTime: 1_000 }], [2, { startTime: 4_000 }]]),
+      turnEnds: new Map([[1, 3]]),
+    })
+    const h = makeHarness({}, {}, snapshot)
+    const closedNode = snapshot.order.find(key => snapshot.nodes.get(key)?.kind === 'user') as NodeKey
+    const openNode = snapshot.order.findLast(key => snapshot.nodes.get(key)?.kind === 'user') as NodeKey
+    const closedMember = snapshot.order.find(key => snapshot.nodes.get(key)?.kind === 'assistant-step') as NodeKey
+    const openMember = snapshot.order.findLast(key => snapshot.nodes.get(key)?.kind === 'assistant-step') as NodeKey
+    const groups = new ConversationGroupStore<ProcessGroupData>()
+    const closedGroup = 'closed-group' as GroupKey
+    const openGroup = 'open-group' as GroupKey
+    groups.prepareAndInstall({
+      entries: [
+        { kind: 'node', key: closedNode },
+        { kind: 'group', key: closedGroup },
+        { kind: 'node', key: openNode },
+        { kind: 'group', key: openGroup },
+      ],
+      groups: {
+        kind: 'replace',
+        snapshots: [
+          {
+            key: closedGroup,
+            data: { turn: 1, closed: false, summary: { counts: [], running: undefined, runningDetail: '' } },
+            members: [{ kind: 'node', key: closedMember }],
+          },
+          {
+            key: openGroup,
+            data: { turn: 2, closed: false, summary: { counts: [], running: undefined, runningDetail: '' } },
+            members: [{ kind: 'node', key: openMember }],
+          },
+        ],
+      },
+    }, id => snapshot.nodes.get(id))
+    groups.publish()
+    h.setGrouped(groups)
+    const view = render(<h.ChatView {...h.props} />)
+    const closedRow = view.container.querySelector(`[data-chat-flow-key="${closedNode}"]`) as HTMLElement
+    expect(closedRow.hasAttribute('data-chat-settled')).toBe(true)
+    const openRow = view.container.querySelector(`[data-chat-flow-key="${openNode}"]`) as HTMLElement
+    expect(openRow.hasAttribute('data-chat-settled')).toBe(false)
+    const closedRoot = view.container.querySelector(`[data-chat-group-key="${closedGroup}"]`) as HTMLElement
+    expect(closedRoot.hasAttribute('data-chat-settled')).toBe(true)
+    const openRoot = view.container.querySelector(`[data-chat-group-key="${openGroup}"]`) as HTMLElement
+    expect(openRoot.hasAttribute('data-chat-settled')).toBe(false)
+  })
+
+  it('updates the Turn rail for a preview-only change without rerunning scroll reconciliation', async () => {
+    const snapshot = chatSnapshotFixture({
+      nodes: [
+        userInTurn(1, 'first prompt', 1),
+        assistant(2, 'first response', 1),
+        userInTurn(4, 'second prompt', 2),
+        assistant(5, 'second response', 2),
+      ],
+      turnEnds: new Map([[1, 3], [2, 6]]),
+    })
+    const h = makeHarness({}, {}, snapshot)
+    let railRenders = 0
+    const translate = h.props.t
+    const counting = ((key: string, vars?: Record<string, unknown>) => {
+      if (key === 'chat.turnNavigation.label') railRenders += 1
+      return (translate as (k: string, v?: Record<string, unknown>) => string)(key, vars)
+    }) as ChatViewSlotProps['t']
+    const updateTurns = vi.spyOn(ChatViewport.prototype, 'updateTurns')
+    const reclaimBelow = vi.spyOn(ChatViewport.prototype, 'reclaimBelow')
+    const view = render(<h.ChatView {...h.props} t={counting} />)
+    await view.findByRole('button', { name: 'Jump to turn 2' })
+    const before = h.chatSnapshot()
+    const beforeItems = before.navigation.items()
+    const beforeAnchors = before.navigation.anchors?.()
+    const mounts = updateTurns.mock.calls.length
+    const reclaims = reclaimBelow.mock.calls.length
+    const rendered = railRenders
+
+    act(() => {
+      h.setChat({
+        nodes: [
+          userInTurn(1, 'first prompt', 1),
+          assistant(2, 'first response', 1),
+          userInTurn(4, 'second prompt', 2),
+          assistant(5, 'second response updated', 2),
+        ],
+        turnEnds: new Map([[1, 3], [2, 6]]),
+      })
+    })
+    const after = h.chatSnapshot()
+    expect(after.navigation.items()).not.toBe(beforeItems)
+    expect(after.navigation.items()[1]?.response).toBe('second response updated')
+    expect(after.navigation.anchors?.()).toBe(beforeAnchors)
+    expect(railRenders).toBeGreaterThan(rendered)
+    expect(updateTurns.mock.calls.length).toBe(mounts)
+    expect(reclaimBelow.mock.calls.length).toBe(reclaims)
+    fireEvent.focus(view.getByRole('button', { name: 'Jump to turn 2' }))
+    expect(view.getByRole('tooltip').textContent).toContain('second response updated')
+  })
+
   it('projects loaded turns into prompt and response navigation previews', async () => {
     const snapshot = chatSnapshotFixture({
       nodes: [
@@ -1540,7 +1646,7 @@ describe('ChatView', () => {
     const h = makeHarness({ nodes: [userInTurn(1, 'first prompt', 1), userInTurn(2, 'second prompt', 2)] })
     const view = render(<h.ChatView {...h.props} />)
     const rail = view.getByRole('navigation')
-    const mark = await view.findByRole('button', { name: '跳转到第 1 轮' })
+    const mark = await view.findByRole('button', { name: 'Jump to turn 1' })
     act(() => { mark.focus(); mark.blur() })
     expect(document.activeElement).toBe(document.body)
 
@@ -3862,7 +3968,7 @@ describe('ChatView', () => {
     const chat = new ChatSnapshotBuilder().replace({ nodes: [...base.nodes.values(), divider], timeline: base.timeline })
     const h = makeHarness({}, {}, chat, { [SID]: { id: SID, origin: 'rewind', parentId: 'source' as SessionId } as SessionListState['byId'][SessionId] })
     const view = render(<h.ChatView {...h.props} />)
-    expect(view.queryByRole('separator', { name: '以上为继承的历史消息' })).toBeNull()
+    expect(view.queryByRole('separator', { name: 'Inherited history above' })).toBeNull()
     view.getByText('inherited question')
     view.getByText('own question')
   })
@@ -3882,14 +3988,14 @@ describe('ChatView', () => {
     h.setOutline([{ turn: 1, seq: 1, prompt: 'inherited question', response: 'inherited answer' }])
     h.setInheritedHistoryFolded(true)
     const view = render(<h.ChatView {...h.props} />)
-    expect(view.queryByRole('button', { name: '加载更早' })).toBeNull()
-    const rail = within(await view.findByRole('navigation', { name: '轮次导航' }))
-    rail.getByRole('button', { name: '跳转到第 3 轮' })
-    expect(rail.queryByRole('button', { name: '加载并跳转到第 1 轮' })).toBeNull()
+    expect(view.queryByRole('button', { name: 'Load earlier' })).toBeNull()
+    const rail = within(await view.findByRole('navigation', { name: 'Turn navigation' }))
+    rail.getByRole('button', { name: 'Jump to turn 3' })
+    expect(rail.queryByRole('button', { name: 'Load and jump to turn 1' })).toBeNull()
 
     act(() => { h.setInheritedHistoryFolded(false) })
-    view.getByRole('button', { name: '加载更早' })
-    await waitFor(() => { rail.getByRole('button', { name: '加载并跳转到第 1 轮' }) })
+    view.getByRole('button', { name: 'Load earlier' })
+    await waitFor(() => { rail.getByRole('button', { name: 'Load and jump to turn 1' }) })
     expect(h.loadOlder).not.toHaveBeenCalled()
   })
 
@@ -5186,4 +5292,55 @@ it('shows no continue action without a sender', () => {
   const h = makeHarness({ nodes: [user(1, 'try'), turnError(2, 'TRANSPORT')] })
   const view = render(<h.ChatView {...h.props} />)
   expect(view.queryByRole('button', { name: 'Continue' })).toBeNull()
+})
+
+it('bounds mounted rows for a long loaded history and pages the window without losing logical turns', () => {
+  const nodes: ConversationNode[] = []
+  const turnEnds = new Map<number, number>()
+  for (let turn = 1; turn <= 80; turn += 1) {
+    nodes.push(userInTurn(turn * 3 - 2, `question ${String(turn)}`, turn))
+    nodes.push(assistant(turn * 3 - 1, `answer ${String(turn)}`, turn))
+    turnEnds.set(turn, turn * 3)
+  }
+  const h = makeHarness({ nodes, turnEnds })
+  const view = render(<h.ChatView {...h.props} />)
+  const column = view.container.querySelector<HTMLElement>('[data-chat-flow]')
+  if (column === null) throw new Error('Chat flow column missing')
+  expect(column.dataset.chatLoadedTurns).toBe('80')
+  const total = Number(column.dataset.chatWindowTotal)
+  expect(total).toBeGreaterThan(120)
+  expect(Number(column.dataset.chatWindowEnd)).toBe(total)
+  expect(column.hasAttribute('data-chat-window-hidden-earlier')).toBe(true)
+  expect(column.hasAttribute('data-chat-window-hidden-later')).toBe(false)
+  const mounted = (): number => view.container.querySelectorAll('[data-chat-flow-key]').length
+  expect(mounted()).toBeGreaterThan(0)
+  expect(mounted()).toBeLessThanOrEqual(120)
+
+  const earlier = view.getByRole('button', { name: en['chat.showEarlierLoaded'] })
+  const later = view.getByRole('button', { name: en['chat.showLaterLoaded'] })
+  const start = (): number => Number(column.dataset.chatWindowStart)
+  expect(earlier.hasAttribute('disabled')).toBe(false)
+  expect(later.hasAttribute('disabled')).toBe(true)
+  fireEvent.click(earlier)
+  expect(start()).toBeLessThan(180)
+  expect(mounted()).toBeLessThanOrEqual(120)
+  for (let click = 0; click < 4 && !earlier.hasAttribute('disabled'); click += 1) fireEvent.click(earlier)
+  expect(earlier.hasAttribute('disabled')).toBe(true)
+  expect(start()).toBe(0)
+  expect(later.hasAttribute('disabled')).toBe(false)
+  fireEvent.click(later)
+  expect(start()).toBeGreaterThan(0)
+  expect(mounted()).toBeLessThanOrEqual(120)
+  expect(column.dataset.chatLoadedTurns).toBe('80')
+
+  view.unmount()
+  const partial = makeHarness({ nodes, turnEnds }, { historyWasPartial: true })
+  const partialView = render(<partial.ChatView {...partial.props} />)
+  expect(partialView.queryByText(en['chat.historyStart'])).toBeNull()
+  const partialEarlier = partialView.getByRole('button', { name: en['chat.showEarlierLoaded'] })
+  for (let click = 0; click < 6 && !partialEarlier.hasAttribute('disabled'); click += 1) {
+    fireEvent.click(partialEarlier)
+  }
+  expect(partialEarlier.hasAttribute('disabled')).toBe(true)
+  expect(partialView.getByText(en['chat.historyStart'])).toBeDefined()
 })

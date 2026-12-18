@@ -67,6 +67,7 @@
     "@hackdevcode/dsh-terminal-bash": "workspace:*",
     "@hackdevcode/dsh-time-context": "workspace:*",
     "@hackdevcode/dsh-tool-ask-user": "workspace:*",
+    "@hackdevcode/dsh-tool-audio": "workspace:*",
     "@hackdevcode/dsh-tool-bash": "workspace:*",
     "@hackdevcode/dsh-tool-bash-persistent": "workspace:*",
     "@hackdevcode/dsh-tool-cordis": "workspace:*",
@@ -74,7 +75,9 @@
     "@hackdevcode/dsh-tool-fs": "workspace:*",
     "@hackdevcode/dsh-tool-fs-search": "workspace:*",
     "@hackdevcode/dsh-tool-goal": "workspace:*",
+    "@hackdevcode/dsh-tool-hackdev": "workspace:*",
     "@hackdevcode/dsh-tool-jobs": "workspace:*",
+    "@hackdevcode/dsh-tool-lsp": "workspace:*",
     "@hackdevcode/dsh-tool-present": "workspace:*",
     "@hackdevcode/dsh-tool-pwsh": "workspace:*",
     "@hackdevcode/dsh-tool-pwsh-persistent": "workspace:*",
@@ -85,7 +88,10 @@
     "@hackdevcode/dsh-tool-subagent": "workspace:*",
     "@hackdevcode/dsh-tool-subagent-control": "workspace:*",
     "@hackdevcode/dsh-tool-todo": "workspace:*",
+    "@hackdevcode/dsh-tool-video": "workspace:*",
     "@hackdevcode/dsh-tool-web": "workspace:*",
+    "@hackdevcode/dsh-tool-workflow": "workspace:*",
+    "@hackdevcode/dsh-workflow-ptc": "workspace:*",
     "@hackdevcode/dsh-working-directory-context": "workspace:*"
   },
   "peerDependencies": {

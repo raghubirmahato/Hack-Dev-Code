@@ -24,6 +24,7 @@ import type { SessionId } from '@hackdevcode/dsh-session'
 import * as Directory from '@hackdevcode/dsh-mcp-directory'
 import type { AppProfile } from '@hackdevcode/dsh-mcp-directory'
 import { moduleTableLoader } from '@hackdevcode/dsh-agent-loop-testkit'
+import { MemorySessionDataService } from '@hackdevcode/dsh-agent-loop-testkit'
 
 let root: string | undefined
 let context: Context | undefined
@@ -62,6 +63,7 @@ describe('App Control through a real Loader composition', () => {
     ].join('\n'))
 
     context = new Context()
+    await context.plugin(MemorySessionDataService)
     await context.plugin(SessionProjectionRegistry)
     await context.plugin(SystemPrompt)
     await context.plugin(ToolRuntime)

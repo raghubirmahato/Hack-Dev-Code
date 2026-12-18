@@ -103,6 +103,56 @@ describe('HACKDEV_ROUNDTABLE_SCRIPT', () => {
     expect(text).toContain('- per-user keys: rejected: no per-user data')
     expect(renderRoundtable(value, 300).length).toBeLessThanOrEqual(320)
   })
+
+  it('asks the captain to judge consensus after a one-round discussion', async () => {
+    const { value, calls } = await runRoundtable({ ...ARGS, rounds: 1 }, scripted({
+      'Roundtable: @captain (after round 1)': () => ({ consensus: true, summary: 'everyone agrees on tenant keys', posts: [] }),
+    }))
+    expect(calls.filter(c => c.label.startsWith('Roundtable: @captain (after round'))).toHaveLength(1)
+    expect(calls.filter(c => c.label.endsWith('(round 2)'))).toHaveLength(0)
+    expect(value).toMatchObject({
+      consensus: true,
+      rounds: 1,
+      summaries: ['Round 1: everyone agrees on tenant keys'],
+    })
+    expect(renderRoundtable(value, 4000)).toMatch(/^# Roundtable answer \(confidence 80%, agreed after 1 round\)/u)
+    expect(calls.length).toBeLessThanOrEqual(roundtableBudget(4, 1))
+  })
+
+  it('reports no consensus after a one-round discussion when the captain still sees disagreement', async () => {
+    const { value, calls } = await runRoundtable({ ...ARGS, rounds: 1 }, scripted({
+      'Roundtable: @captain (after round 1)': () => ({ consensus: false, summary: 'members disagree', posts: [] }),
+    }))
+    expect(calls.filter(c => c.label.startsWith('Roundtable: @captain (after round'))).toHaveLength(1)
+    expect(value).toMatchObject({ consensus: false, rounds: 1, summaries: ['Round 1: members disagree'] })
+    expect(renderRoundtable(value, 4000)).toMatch(/^# Roundtable answer \(confidence 80%, round limit reached after 1 round\)/u)
+  })
+
+  it('keeps the last usable member answer when a later round returns no usable answer', async () => {
+    let researcherTurns = 0
+    const { value, calls } = await runRoundtable({ ...ARGS, agents: 2, rounds: 2 }, scripted({
+      'Roundtable: @researcher': () => {
+        researcherTurns += 1
+        return researcherTurns === 1
+          ? { answer: 'Key by tenant.', confidence: 0.8, posts: [] }
+          : { answer: '   ', confidence: 0.2, posts: [] }
+      },
+      'Roundtable: @captain (final': () => null,
+    }))
+    expect(calls.filter(c => c.label === 'Roundtable: @researcher (round 2)')).toHaveLength(1)
+    expect(value.answer).toContain('Key by tenant.')
+    expect(value.answer).toContain('from @researcher')
+    expect(value.members.find(m => m.name === 'researcher')!.confidence).toBe(0.8)
+    expect(value.board.some(p => p.from === 'captain' && p.text.includes('@researcher returned no usable answer in round 2'))).toBe(true)
+  })
+
+  it('uses a finite default confidence when the captain final answer has a non-finite confidence', async () => {
+    const { value } = await runRoundtable({ ...ARGS, rounds: 1 }, scripted({
+      'Roundtable: @captain (final': () => ({ ...FINAL, confidence: Number.NaN }),
+    }))
+    expect(value.confidence).toBe(0.5)
+    expect(value.answer).toBe('Key it by tenant.')
+  })
 })
 
 describe('roundtable wiring', () => {

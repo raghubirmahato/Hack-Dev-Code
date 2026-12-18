@@ -66,6 +66,9 @@ const COVERING_ATTRIBUTE = 'data-files-navigator-covering'
 /** The attribute on the row's child that holds the navigator, which stays visible while the rest is covered. */
 const SEAT_ATTRIBUTE = 'data-files-navigator-seat'
 
+/** The attribute on the row's other children while the navigator covers the rest of the row. */
+const COVERED_ATTRIBUTE = 'data-files-navigator-covered'
+
 /** One keyboard resize step. */
 const RESIZE_STEP = 20
 
@@ -329,12 +332,17 @@ export function FileNavigator({
     const navigator = navigatorElement.current
     const row = navigator?.parentElement?.closest<HTMLElement>('[data-files-navigator-row]')
     if (covering === undefined || navigator === null || row === null || row === undefined) return undefined
-    const seat = [...row.children].find(child => child.contains(navigator))
+    const children = [...row.children]
+    const seat = children.find(child => child.contains(navigator))
     row.setAttribute(COVERING_ATTRIBUTE, covering)
     seat?.setAttribute(SEAT_ATTRIBUTE, '')
+    for (const child of children) {
+      if (child !== seat) child.setAttribute(COVERED_ATTRIBUTE, '')
+    }
     return () => {
       row.removeAttribute(COVERING_ATTRIBUTE)
       seat?.removeAttribute(SEAT_ATTRIBUTE)
+      for (const child of children) child.removeAttribute(COVERED_ATTRIBUTE)
     }
   }, [covering])
   // Also new when the container switches between the tree and the results, so

@@ -12,7 +12,8 @@
  * can steer a running one-shot child, a child can ask its parent, and siblings can warn each other. Agents also claim
  * the files they are about to edit, and a second agent that claims an overlapping path is told who holds it. Each
  * board is kept in a small file under the Hack Dev Code home, so a conversation resumed after a restart finds its
- * board, posts and claims as they were.
+ * board, posts and claims as they were. The root board is found through live or stored ancestor headers, claims must
+ * be workspace-relative, and a post addressed to a display name reaches that member once it registers the name.
  * @module @hackdevcode/dsh-tool-subagent-control
  */
 
@@ -113,6 +114,59 @@ export function claimKey(path: string): string {
 }
 
 /**
+ * Why a path cannot be claimed or released: absolute paths and `..` segments could escape the workspace, and a path
+ * that normalizes to no key names nothing. Ordinary dots inside names (`v1..2`, `.github`) are allowed.
+ * @param path - the path an agent named.
+ * @returns the reason, or `undefined` when the path is a workspace-relative target.
+ */
+function claimPathViolation(path: string): string | undefined {
+  const value = path.trim()
+  if (value.length === 0) return 'is empty'
+  if (value.startsWith('/') || value.startsWith('\\')) return 'must be relative to the workspace'
+  if (/^[A-Za-z]:/u.test(value)) return 'must not name a drive-absolute path'
+  if (value.includes('\0')) return 'must not contain a NUL character'
+  if (value.split(/[\\/]+/u).includes('..')) return 'must not contain a parent-directory ("..") segment'
+  return undefined
+}
+
+/**
+ * A path as a claim key when it is workspace-relative and non-empty, or undefined for an unusable path.
+ * @param path - candidate claim path from a tool call or stored board.
+ * @returns the normalized key, or undefined when the path is rejected.
+ */
+function usableClaimKey(path: string): string | undefined {
+  if (claimPathViolation(path) !== undefined) return undefined
+  const key = claimKey(path)
+  return key === '' ? undefined : key
+}
+
+/** Minimal Session observation used for durable lineage lookup without adding a required service dependency. */
+interface SessionLineageObservation {
+  readonly header: { readonly parentSession?: SessionId }
+  [Symbol.dispose]?: () => void
+}
+
+/** Minimal optional Session query surface for reading parents of cold ancestors. */
+interface SessionLineageQuery {
+  observeSession(
+    sessionId: SessionId,
+    options?: { readonly projectionMode?: 'none' },
+  ): Promise<SessionLineageObservation>
+}
+
+/**
+ * Look up the optional Session query service through `ctx.get` and validate its shape.
+ * @param ctx - context that may carry the Session query service.
+ * @returns the query surface, or undefined when it is not available.
+ */
+function optionalSessionLineageQuery(ctx: Context): SessionLineageQuery | undefined {
+  const candidate: unknown = ctx.get('sessionQuery')
+  if (typeof candidate !== 'object' || candidate === null) return undefined
+  if (typeof (candidate as { observeSession?: unknown }).observeSession !== 'function') return undefined
+  return candidate as SessionLineageQuery
+}
+
+/**
  * Whether two claimed paths cover the same files: the same path, or one inside the other.
  * @param a - one claim key.
  * @param b - another claim key.
@@ -141,9 +195,9 @@ export interface BoardAccess {
   /**
    * The root of an agent's family, which names its board.
    * @param agent - any member.
-   * @returns the root agent id.
+   * @returns the root agent id, following stored ancestor headers for cold members.
    */
-  rootOf(agent: Agent): SessionId
+  rootOf(agent: Agent): Promise<SessionId>
 }
 
 /**
@@ -313,14 +367,23 @@ export function parseStoredBoard(text: string): Board | undefined {
     Array.isArray(list) ? list.filter((entry): entry is [string, V] => Array.isArray(entry) && typeof entry[0] === 'string' && valid(entry[1])) : []
   const isClaim = (entry: unknown): entry is { by: SessionId; name: string; path: string } =>
     typeof entry === 'object' && entry !== null && typeof (entry as { path?: unknown }).path === 'string'
+    && usableClaimKey((entry as { path: string }).path) !== undefined
     && typeof (entry as { by?: unknown }).by === 'string' && typeof (entry as { name?: unknown }).name === 'string'
   const isText = (entry: unknown): entry is string => typeof entry === 'string'
   const isCount = (entry: unknown): entry is number => typeof entry === 'number' && Number.isSafeInteger(entry) && entry >= 0
   const count = isCount(stored.count) ? stored.count : posts.at(-1)?.n ?? 0
+  const claims = new Map<string, { by: SessionId; name: string; path: string }>()
+  if (Array.isArray(stored.claims)) {
+    for (const entry of stored.claims as unknown[]) {
+      if (!Array.isArray(entry) || typeof entry[0] !== 'string' || usableClaimKey(entry[0]) === undefined) continue
+      if (!isClaim(entry[1])) continue
+      claims.set(entry[0], entry[1])
+    }
+  }
   return {
     posts,
     count: Math.max(count, posts.at(-1)?.n ?? 0),
-    claims: new Map(pairs(stored.claims, isClaim)),
+    claims,
     names: new Map(pairs(stored.names, isText).map(([id, known]) => [id as SessionId, known])),
     read: new Map(pairs(stored.read, isCount).map(([id, n]) => [id as SessionId, n])),
   }
@@ -350,20 +413,36 @@ function registerTeamBoard(ctx: Context, boardDir: string): BoardAccess {
     return write
   }
 
-  /** The root of an agent's family: the topmost ancestor, live or not. */
-  const rootOf = (agent: Agent): SessionId => {
+  /** The parent Session recorded for one ancestor: from its live Agent or Session, else its stored header. */
+  const parentSessionOf = async (id: SessionId): Promise<SessionId | undefined> => {
+    const liveAgent = ctx.agents.get(id)
+    if (liveAgent !== undefined) return liveAgent.session.header.parentSession
+    const liveSession = ctx.get('sessions')?.get(id)
+    if (liveSession !== undefined) return liveSession.header.parentSession
+    const query = optionalSessionLineageQuery(ctx)
+    if (query === undefined) return undefined
+    try {
+      const observed = await query.observeSession(id, { projectionMode: 'none' })
+      try { return observed.header.parentSession } finally { observed[Symbol.dispose]?.() }
+    } catch (error: unknown) {
+      ctx.logger.warn('team_board: could not read the parent of session %s: %s', id, error)
+      return undefined
+    }
+  }
+  /** The root of an agent's family: the topmost ancestor, live or stored. */
+  const rootOf = async (agent: Agent): Promise<SessionId> => {
     let id = agent.id
     let parent = agent.session.header.parentSession
     // A depth bound, not a real limit: lineage is acyclic, and delegation depth is capped far below this.
     for (let hops = 0; parent !== undefined && hops < 64; hops += 1) {
       id = parent
-      parent = ctx.agents.get(parent)?.session.header.parentSession
+      parent = await parentSessionOf(parent)
     }
     return id
   }
   /** An agent's board and its root: from memory, else from its file, else a new one when `create` is set. */
   const boardOf = async (agent: Agent, create: boolean): Promise<{ root: SessionId; board: Board } | undefined> => {
-    const root = rootOf(agent)
+    const root = await rootOf(agent)
     let board = boards.get(root)
     if (board === undefined) {
       board = parseStoredBoard(await readFile(join(boardDir, boardFileName(root)), 'utf8').catch(() => ''))
@@ -398,7 +477,9 @@ function registerTeamBoard(ctx: Context, boardDir: string): BoardAccess {
    */
   const freshFor = (board: Board, agent: Agent): BoardPost[] => {
     const seen = board.read.get(agent.id) ?? 0
-    return board.posts.filter(post => post.n > seen && post.from !== agent.id && (post.to === 'all' || post.to === String(agent.id))
+    const ownName = board.names.get(agent.id)
+    return board.posts.filter(post => post.n > seen && post.from !== agent.id
+      && (post.to === 'all' || post.to === String(agent.id) || (ownName !== undefined && post.to === ownName))
       && ctx.agents.get(post.from) !== undefined)
   }
   const nameOf = (board: Board, id: SessionId): string => board.names.get(id) ?? String(id).slice(0, 12)
@@ -454,6 +535,31 @@ function registerTeamBoard(ctx: Context, boardDir: string): BoardAccess {
           claims.length === 0 ? 'No files are claimed.' : `Claimed files:\n${claims.join('\n')}`,
         ].join('\n\n')
       }
+      const paths: { path: string; key: string }[] = []
+      if (args.action === 'claim' || args.action === 'release') {
+        const violations: string[] = []
+        const rawPaths = Array.isArray(args.paths) ? args.paths : []
+        for (let index = 0; index < rawPaths.length; index += 1) {
+          const rawPath = rawPaths[index]
+          if (typeof rawPath !== 'string') {
+            violations.push(`paths[${String(index)}] must be a string`)
+            continue
+          }
+          const reason = claimPathViolation(rawPath)
+          if (reason !== undefined) {
+            violations.push(`paths[${String(index)}] ${JSON.stringify(rawPath)} ${reason}`)
+            continue
+          }
+          const key = usableClaimKey(rawPath)
+          if (key === undefined) {
+            violations.push(`paths[${String(index)}] ${JSON.stringify(rawPath)} is empty`)
+            continue
+          }
+          paths.push({ path: rawPath.trim(), key })
+        }
+        if (violations.length > 0) throw new ToolArgsError(violations)
+        if (paths.length === 0) throw new ToolArgsError([`${args.action} needs paths`])
+      }
       const { root, board } = await boardOf(agent, true) as { root: SessionId; board: Board }
       const given = (args.as ?? '').trim().replace(/^@/u, '').slice(0, 24)
       if (given !== '' && !board.names.has(agent.id)) board.names.set(agent.id, given)
@@ -482,8 +588,6 @@ function registerTeamBoard(ctx: Context, boardDir: string): BoardAccess {
         notifyPost(root)
         return `Posted #${String(post.n)} to ${to === 'all' ? 'everyone on the board' : `@${to}`}; it reaches them at their next step.`
       }
-      const paths = (args.paths ?? []).map(path => ({ path: path.trim(), key: claimKey(path) })).filter(entry => entry.key !== '')
-      if (paths.length === 0) throw new ToolArgsError([`${args.action} needs paths`])
       if (args.action === 'release') {
         pruneStaleClaims(board)
         let released = 0

@@ -1,6 +1,6 @@
 /**
- * Derive the reusable workspace SID from the canonical path so aliases share one grant. A rename changes
- * the SID. Always derive a separate SID per private temp directory to isolate sibling Sessions.
+ * Derive the reusable write SID of a workspace or an additional writable root from its canonical path, so
+ * aliases share one grant. A rename changes the SID. Always derive a separate SID per private temp directory to isolate sibling Sessions.
  * @see [Mechanism](../README.md#mechanism)
  * @module @hackdevcode/dsh-sandbox-windows-acl/workspace-sid
  */
@@ -8,9 +8,10 @@
 import { createHash } from 'node:crypto'
 
 /**
- * Derive the workspace's write SID (`S-1-4-x-y`; subauthorities 30-bit,
- * matching the workspace-capability shape the token and ACE layers carry).
- * @param workspaceRoot - the canonical workspace path.
+ * Derive one workspace or additional writable root's write SID
+ * (`S-1-4-x-y`; subauthorities 30-bit, matching the capability shape the
+ * token and ACE layers carry).
+ * @param workspaceRoot - the canonical workspace or additional root path.
  * @returns the SDDL string form.
  */
 export function workspaceWriteSid(workspaceRoot: string): string {

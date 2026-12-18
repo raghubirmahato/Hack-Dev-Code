@@ -8,9 +8,12 @@ import { providerError } from './transport.ts'
 /** Decode complete SSE frames without treating an unterminated tail as an event.
  * @param body - provider response bytes.
  * @param activity - pulse the idle watchdog for events and heartbeat comments.
+ * @param secrets - secret values to scrub from provider error messages.
  * @returns JSON events, including message_stop; the translator owns completion.
  */
-export async function* parseSse(body: ReadableStream<BufferSource>, activity: () => void): AsyncGenerator<Record<string, unknown>> {
+export async function* parseSse(
+  body: ReadableStream<BufferSource>, activity: () => void, secrets: readonly string[] = [],
+): AsyncGenerator<Record<string, unknown>> {
   const events = body.pipeThrough(new TextDecoderStream()).pipeThrough(new EventSourceParserStream({ onComment: activity }))
   for await (const frame of events) {
     activity()
@@ -22,7 +25,7 @@ export async function* parseSse(body: ReadableStream<BufferSource>, activity: ()
     if (typeof event.type !== 'string' || (frame.event !== undefined && frame.event !== event.type)) {
       throw new LlmError('DeepSeek Messages SSE event type mismatch', 'MALFORMED_RESPONSE')
     }
-    if (event.type === 'error') throw providerError(event, undefined)
+    if (event.type === 'error') throw providerError(event, undefined, undefined, secrets)
     yield event
   }
 }

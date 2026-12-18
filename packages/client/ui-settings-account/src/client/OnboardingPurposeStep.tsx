@@ -49,7 +49,7 @@ function PurposeCard({ purpose, checked, t, onToggle }: {
   }, [checked])
   const flip = useCallback((): void => { onToggle(purpose) }, [onToggle, purpose])
   const titleKey = purpose === 'office' ? 'onboardingOffice' : 'onboardingDevelopment'
-  return <div className={`${css.card} ${checked ? css.selected : ''} ${purpose === 'office' ? css.officeCard : ''}`}>
+  return <div className={`${css.card} ${checked ? css.selected : ''}`}>
     <div className={css.cardTop}>
       {checked ? <span className={`${css.fileIcons} ${entering ? css.iconsEntering : ''}`} aria-hidden="true">
         {(purpose === 'office' ? ['word', 'ppt', 'excel', 'pdf', 'image'] as const : ['typescript', 'javascript', 'sql', 'python', 'cpp'] as const)

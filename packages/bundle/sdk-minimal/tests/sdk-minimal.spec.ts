@@ -59,6 +59,7 @@ describe('dsh-sdk-minimal bundle', () => {
       ['persistent-bash', '@hackdevcode/dsh-tool-bash-persistent'],
       ['persistent-pwsh', '@hackdevcode/dsh-tool-pwsh-persistent'],
       ['sessions', '@hackdevcode/dsh-session-persistence-jsonl'],
+      ['sessions-sqlite', '@hackdevcode/dsh-session-persistence-sqlite'],
       ['session-data-persisted', '@hackdevcode/dsh-session-data-persisted'],
       ['session-checkpoint-policy', '@hackdevcode/dsh-session-checkpoint-policy'],
     ])

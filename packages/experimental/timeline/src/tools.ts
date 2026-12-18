@@ -11,6 +11,27 @@ import type { TaskReceipt, Tree } from './records.ts'
 import { taskReceipt } from './receipts.ts'
 import { parseArgument, TimelineError } from './error.ts'
 
+/** Longest task note the records keep. */
+const NOTE_LIMIT = 400
+/** Longest task details the records keep. */
+const DETAILS_LIMIT = 4000
+
+/**
+ * Keep an over-long note instead of refusing the whole call: models often write their full explanation there. The note
+ * keeps its first sentences up to the limit, and the full text moves to `details` when that is empty.
+ * @param patch - one task edit as the model sent it.
+ * @returns the edit with a note that fits.
+ */
+function fitNote<T extends { note?: unknown; details?: unknown }>(patch: T): T {
+  const note = patch.note
+  if (typeof note !== 'string' || note.length <= NOTE_LIMIT) return patch
+  const cut = note.slice(0, NOTE_LIMIT - 1)
+  const end = Math.max(cut.lastIndexOf('. '), cut.lastIndexOf('; '))
+  const short = end > NOTE_LIMIT / 3 ? cut.slice(0, end + 1) : `${cut.trimEnd()}\u2026`
+  const details = typeof patch.details === 'string' && patch.details.length > 0 ? patch.details : note.slice(0, DETAILS_LIMIT)
+  return { ...patch, note: short, details }
+}
+
 const output = {
   schema: {
     type: 'object',
@@ -196,7 +217,7 @@ export function installTools(ctx: Context, config: Config, storage: TimelineStor
           throw new TimelineError('Timeline requires durable session persistence', 'TIMELINE_PERSISTENCE')
         const patches = parseArgument(patchSchema.array(),
           args.tasks.map(({ weight, ...patch }) => ({
-            ...patch,
+            ...fitNote(patch),
             ...(weight === undefined ? {} : { timeShare: weight }),
           })),
           'tasks',

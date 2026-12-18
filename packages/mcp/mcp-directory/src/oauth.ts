@@ -11,6 +11,9 @@ import { auth as sdkAuth } from '@modelcontextprotocol/client'
 import type { OAuthClientInformationMixed, OAuthClientMetadata, OAuthClientProvider, OAuthTokens } from '@modelcontextprotocol/client'
 import { McpDirectoryError } from './errors.ts'
 
+/** How long an unfinished sign-in attempt can be finished from its browser callback. */
+export const OAUTH_ATTEMPT_TTL_MS = 10 * 60_000
+
 /** What one connector's sign-in left behind. */
 export interface ConnectorGrant {
   /** The callback address the client was registered with; a client registered for another address is not reused. */
@@ -67,6 +70,7 @@ export type AuthRunner = (
 interface Attempt {
   readonly state: string
   readonly serverUrl: string
+  readonly expiresAt: number
   verifier?: string
   authorizeUrl?: string
 }
@@ -101,7 +105,7 @@ export class ConnectorAuth {
       }
       return url
     }
-    const attempts = this.attempts
+    const attemptOf = (): Attempt | undefined => this.attemptOf(id)
     const store = this.store
     const changed = this.changed
     return {
@@ -112,7 +116,7 @@ export class ConnectorAuth {
           response_types: ['code'], token_endpoint_auth_method: 'none',
         }
       },
-      state: () => attempts.get(id)?.state ?? '',
+      state: () => attemptOf()?.state ?? '',
       async clientInformation() {
         const grant = await store.read(id)
         if (grant === undefined) return undefined
@@ -132,21 +136,39 @@ export class ConnectorAuth {
         changed(id)
       },
       redirectToAuthorization(url) {
-        const attempt = attempts.get(id)
+        const attempt = attemptOf()
         if (attempt !== undefined) attempt.authorizeUrl = url.href
       },
       saveCodeVerifier(verifier) {
-        const attempt = attempts.get(id)
+        const attempt = attemptOf()
         if (attempt !== undefined) attempt.verifier = verifier
       },
       codeVerifier() {
-        const verifier = attempts.get(id)?.verifier
+        const verifier = attemptOf()?.verifier
         if (verifier === undefined) {
           throw new McpDirectoryError('this sign-in was not started here; start it again', 'MCP_DIRECTORY_OAUTH_INVALID_STATE')
         }
         return verifier
       },
     }
+  }
+
+  /** Remove attempts whose callback can no longer finish them. */
+  private pruneAttempts(now = Date.now()): void {
+    for (const [id, attempt] of this.attempts) {
+      if (attempt.expiresAt <= now) this.attempts.delete(id)
+    }
+  }
+
+  /** One live attempt, discarding it once its callback TTL elapsed. */
+  private attemptOf(id: string): Attempt | undefined {
+    const attempt = this.attempts.get(id)
+    if (attempt === undefined) return undefined
+    if (attempt.expiresAt <= Date.now()) {
+      this.attempts.delete(id)
+      return undefined
+    }
+    return attempt
   }
 
   /**
@@ -176,14 +198,23 @@ export class ConnectorAuth {
         return { redirectUrl: redirect, client: information, preRegistered: true, ...kept }
       })
     }
-    const attempt: Attempt = { state: randomBytes(24).toString('base64url'), serverUrl }
+    const now = Date.now()
+    this.pruneAttempts(now)
+    const attempt: Attempt = { state: randomBytes(24).toString('base64url'), serverUrl, expiresAt: now + OAUTH_ATTEMPT_TTL_MS }
     this.attempts.set(id, attempt)
-    const result = await this.run(this.provider(id), { serverUrl })
+    let result: 'AUTHORIZED' | 'REDIRECT'
+    try {
+      result = await this.run(this.provider(id), { serverUrl })
+    } catch (error) {
+      this.attempts.delete(id)
+      throw error
+    }
     if (result === 'AUTHORIZED') {
       this.attempts.delete(id)
       return {}
     }
     if (attempt.authorizeUrl === undefined) {
+      this.attempts.delete(id)
       throw new McpDirectoryError('the server did not give an authorization link', 'MCP_DIRECTORY_OAUTH_FAILED')
     }
     return { authorizeUrl: attempt.authorizeUrl }
@@ -196,13 +227,18 @@ export class ConnectorAuth {
    * @returns the id of the connector that is now signed in.
    */
   async finish(state: string, code: string): Promise<string> {
+    this.pruneAttempts()
     const found = [...this.attempts].find(([, attempt]) => attempt.state === state)
     if (found === undefined) {
       throw new McpDirectoryError('this sign-in link is no longer valid; start again', 'MCP_DIRECTORY_OAUTH_INVALID_STATE')
     }
     const [id, attempt] = found
-    const result = await this.run(this.provider(id), { serverUrl: attempt.serverUrl, authorizationCode: code })
-    this.attempts.delete(id)
+    let result: 'AUTHORIZED' | 'REDIRECT'
+    try {
+      result = await this.run(this.provider(id), { serverUrl: attempt.serverUrl, authorizationCode: code })
+    } finally {
+      this.attempts.delete(id)
+    }
     if (result !== 'AUTHORIZED') {
       throw new McpDirectoryError('the server did not accept the authorization code', 'MCP_DIRECTORY_OAUTH_FAILED')
     }

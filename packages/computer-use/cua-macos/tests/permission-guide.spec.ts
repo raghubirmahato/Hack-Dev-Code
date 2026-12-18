@@ -28,7 +28,7 @@ it('serves English for every language, including a Chinese variant', () => {
   const parameters = createPermissionParameters(2000)
   expect(parameters('requestPermission', 'accessibility', 'ZH-CN')).toEqual({
     permission: 'accessibility', pollIntervalMs: 2000,
-    instruction: 'Drag {application} to the list above to allow Accessibility', backLabel: 'Back', finderLabel: 'Show in Finder',
+    instruction: 'Drag {application} to the list in System Settings to allow Accessibility', backLabel: 'Back', finderLabel: 'Show in Finder',
     unavailableMessage: 'Application unavailable. Enable Computer Use again and retry.',
     settingsMessage: 'Open System Settings > Privacy & Security > Accessibility manually.',
   })

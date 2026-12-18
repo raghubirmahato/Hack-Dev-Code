@@ -2,10 +2,12 @@
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { Context } from '@hackdevcode/cordis'
-import FeedbackMinerService from '@hackdevcode/dsh-feedback-miner'
-import MemoryStoreService from '@hackdevcode/dsh-memory-store'
+import FeedbackMinerService, { FeedbackMinerError } from '@hackdevcode/dsh-feedback-miner'
+import MemoryStoreService, { MemoryStoreError } from '@hackdevcode/dsh-memory-store'
+import SelfImproveService from '@hackdevcode/dsh-self-improve'
+import WebsitePlaybooksService, { WebsitePlaybooksError } from '@hackdevcode/dsh-website-playbooks'
 import { RemoteError } from '@hackdevcode/dsh-typert-protocol'
 import LearningController from '../src/index.ts'
 
@@ -67,12 +69,18 @@ describe('LearningController (Host)', () => {
       steps: ['Launch Notepad', 'Type the requested note'],
     })
 
-    const initial = await controller.list()
-    expect(initial.feedbackAvailable).toBe(true)
-    expect(initial.memoryAvailable).toBe(true)
-    expect(initial.proposals.map(item => item.id).sort()).toEqual([idA, idB].sort())
-    expect(initial.playbooks.map(item => item.name)).toEqual(['youtube-play-song', 'notepad-write'])
-    expect(initial.playbooks[0]?.successCount).toBe(1)
+    const overview = await controller.list()
+    expect(overview.feedbackAvailable).toBe(true)
+    expect(overview.memoryAvailable).toBe(true)
+    expect(overview.proposals.map(item => item.id).sort()).toEqual([idA, idB].sort())
+    expect(overview.playbooks.map(item => item.name)).toEqual(['youtube-play-song', 'notepad-write'])
+    expect(overview.playbooks.map(item => item.source)).toEqual(['memory', 'memory'])
+    expect(overview.playbooks[0]?.successCount).toBe(1)
+    expect(overview.playbooks[0]?.version).toBe(1)
+    expect(overview.playbooks[0]?.confidence).toBeCloseTo(2 / 3)
+    expect(overview.websitePlaybooksAvailable).toBe(false)
+    expect(overview.metrics).toEqual([])
+    expect(overview.errors).toEqual([])
 
     // Resolve pitfall A and dismiss pitfall B.
     const resolved = await controller.resolveProposal({ id: idA as string, note: 'Fixed focus handling' })
@@ -105,7 +113,283 @@ describe('LearningController (Host)', () => {
       playbooks: [],
       feedbackAvailable: false,
       memoryAvailable: false,
+      metrics: [],
+      voicePreferences: [],
+      websiteProposals: [],
+      websitePlaybooksAvailable: false,
+      errors: [],
     })
     await expect(controller.deletePlaybook({ name: 'any' })).rejects.toBeInstanceOf(RemoteError)
+    await expect(controller.deleteVoicePreference({ key: 'brevity', value: 'concise' })).rejects.toBeInstanceOf(RemoteError)
+  })
+
+  it('projects website playbooks, metrics, version history, and inspect/rollback/delete/approve actions', async () => {
+    const dir = await makeTempDir()
+    const ctx = new Context()
+    contexts.push(ctx)
+    ctx.provide('typert' as never, { register: () => () => {} } as never)
+    await ctx.plugin(FeedbackMinerService, { dbPath: join(dir, 'feedback.sqlite'), minErrorClusterSize: 1 })
+    await ctx.plugin(MemoryStoreService, { dbPath: join(dir, 'memory.sqlite') })
+    await ctx.plugin(SelfImproveService, { repoRoot: dir })
+    await ctx.plugin(WebsitePlaybooksService)
+    const controller = new LearningController(ctx)
+
+    await ctx.websitePlaybooks.savePlaybook({
+      domain: 'shop.example',
+      title: 'Checkout flow',
+      steps: [{ action: 'click', selector: '#old-checkout', notes: 'Click checkout' }],
+    })
+    await ctx.websitePlaybooks.recordExperience({
+      domain: 'shop.example',
+      site: 'shop.example',
+      tool: 'browser_click',
+      taskFamily: 'click',
+      success: true,
+      latencyMs: 120,
+      retries: 1,
+      costTokens: 12,
+    })
+    await ctx.websitePlaybooks.recordExperience({
+      domain: 'shop.example',
+      site: 'shop.example',
+      tool: 'browser_click',
+      taskFamily: 'click',
+      success: false,
+      latencyMs: 80,
+      error: 'Selector timed out',
+      errorCode: 'ELEMENT_NOT_FOUND',
+    })
+    await ctx.memoryStore.upsertPlaybook({
+      name: 'local-note',
+      domain: 'desktop',
+      trigger: 'write a local note',
+      steps: ['Open notes', 'Type the note'],
+    })
+
+    const overview = await controller.list()
+    expect(overview.websitePlaybooksAvailable).toBe(true)
+    expect(overview.playbooks.map(item => [item.name, item.source])).toEqual([
+      ['website:shop.example', 'website'],
+      ['local-note', 'memory'],
+    ])
+    expect(overview.playbooks[0]).toMatchObject({ name: 'website:shop.example', version: 1, confidence: 0.5 })
+    expect(overview.errors).toEqual([])
+    expect(overview.metrics).toHaveLength(1)
+    expect(overview.metrics?.[0]).toMatchObject({
+      domain: 'shop.example', site: 'shop.example', tool: 'browser_click', taskFamily: 'click',
+      attempts: 2, successes: 1, failures: 1, successRate: 0.5, retries: 1, tokenCost: 12,
+      lastError: 'Selector timed out', lastErrorCode: 'ELEMENT_NOT_FOUND',
+    })
+    expect(overview.metrics?.[0]?.latency).toEqual({ count: 2, p50Ms: 100, p95Ms: 118 })
+
+    ctx.emit('live-talk/turn-failed' as never, {
+      sessionId: 'voice-session',
+      kind: 'failed',
+      utterance: 'Be brief.',
+      reason: 'user-correction',
+    } as never)
+    await vi.waitFor(async () => {
+      const listed = await controller.list()
+      expect(listed.voicePreferences).toEqual([
+        expect.objectContaining({ key: 'brevity', value: 'concise', evidenceCount: 1, confidence: 0.5 }),
+      ])
+    })
+    expect(await controller.deleteVoicePreference({ key: 'brevity', value: 'concise' })).toEqual({
+      key: 'brevity', value: 'concise', removed: true,
+    })
+    expect(await controller.deleteVoicePreference({ key: 'brevity', value: 'concise' })).toEqual({
+      key: 'brevity', value: 'concise', removed: false,
+    })
+
+    // Heal through the service to create v2 with fallback anchors, then inspect history and rollback.
+    const healed = await ctx.websitePlaybooks.healPlaybook({ domain: 'shop.example', reason: 'Selector broke' })
+    expect(healed.status).toBe('applied')
+
+    const inspected = await controller.inspectPlaybook({ domain: 'shop.example' })
+    expect(inspected.domain).toBe('shop.example')
+    expect(inspected.playbook?.version).toBe(2)
+    expect(inspected.playbook?.stepDetails?.[0]?.fallbacks.length).toBeGreaterThan(0)
+    expect(inspected.versions.map(entry => entry.version)).toEqual([2, 1])
+
+    const rolledBack = await controller.rollbackPlaybook({ domain: 'shop.example', reason: 'Manual restore' })
+    expect(rolledBack).toMatchObject({ domain: 'shop.example', status: 'applied', restoredFromVersion: 1 })
+    expect(rolledBack.playbook?.version).toBe(3)
+
+    // Missing version maps to learning/not-found.
+    await expect(controller.rollbackPlaybook({ domain: 'shop.example', toVersion: 99 })).rejects.toBeInstanceOf(RemoteError)
+
+    // Deleting a website playbook removes version history as well.
+    const deleted = await controller.deletePlaybook({ name: 'website:shop.example' })
+    expect(deleted).toEqual({ name: 'website:shop.example', deleted: true })
+    await expect(controller.inspectPlaybook({ domain: 'shop.example' })).resolves.toMatchObject({ versions: [] })
+  })
+
+  it('approves a pending website playbook proposal through the staged eval gate', async () => {
+    const dir = await makeTempDir()
+    const ctx = new Context()
+    contexts.push(ctx)
+    ctx.provide('typert' as never, { register: () => () => {} } as never)
+    await ctx.plugin(FeedbackMinerService, { dbPath: join(dir, 'feedback.sqlite'), minErrorClusterSize: 1 })
+    await ctx.plugin(MemoryStoreService, { dbPath: join(dir, 'memory.sqlite') })
+    await ctx.plugin(SelfImproveService, { repoRoot: dir })
+    await ctx.plugin(WebsitePlaybooksService)
+    const controller = new LearningController(ctx)
+
+    await ctx.websitePlaybooks.savePlaybook({
+      domain: 'shop.example',
+      title: 'Checkout flow',
+      steps: [{ action: 'click', selector: '#old-checkout', notes: 'Click checkout' }],
+    })
+    const failed = await ctx.websitePlaybooks.recordSiteOutcome({
+      domain: 'shop.example',
+      succeeded: false,
+      sessionId: 'sess-1',
+      tool: 'browser_click',
+      errorCode: 'ELEMENT_NOT_FOUND',
+      errorMessage: 'Selector timed out',
+      proposedSteps: [{ action: 'click', selector: '#new-checkout', notes: 'Click new checkout' }],
+      rationale: 'Selector changed',
+    })
+    const proposalId = failed.proposal?.id
+    expect(proposalId).toBeDefined()
+
+    const overview = await controller.list()
+    expect(overview.websiteProposals?.map(item => item.id)).toEqual([proposalId])
+    expect(overview.websiteProposals?.[0]?.proposedSteps[0]).toMatchObject({
+      action: 'click', selector: '#new-checkout', notes: 'Click new checkout',
+    })
+
+    const approved = await controller.approvePlaybookProposal({ id: proposalId as string })
+    expect(approved).toMatchObject({ id: proposalId, status: 'applied' })
+    expect(approved.playbook?.version).toBe(2)
+    expect(approved.playbook?.stepDetails?.[0]?.selector).toBe('#new-checkout')
+
+    await expect(controller.approvePlaybookProposal({ id: 'missing' })).rejects.toBeInstanceOf(RemoteError)
+    await expect(controller.inspectPlaybook({ domain: 'shop.example' })).resolves.toMatchObject({
+      versions: [expect.objectContaining({ version: 2, source: 'accept' }), expect.objectContaining({ version: 1 })],
+    })
+  })
+
+  it('maps non-not-found backing-store failures to learning/action-failed with action and original code', async () => {
+    const ctx = new Context()
+    contexts.push(ctx)
+    ctx.provide('typert' as never, { register: () => () => {} } as never)
+    ctx.provide('feedbackMiner' as never, {
+      approveProposal: async () => { throw new FeedbackMinerError('Feedback database is locked', 'FEEDBACK_DB_ERROR') },
+      rejectProposal: async () => { throw new FeedbackMinerError('Feedback database is locked', 'FEEDBACK_DB_ERROR') },
+      listProposals: async () => [],
+    } as never)
+    ctx.provide('memoryStore' as never, {
+      listPlaybooks: async () => [],
+      deletePlaybook: async () => { throw new MemoryStoreError('Memory database is locked', 'MEMORY_DB_ERROR') },
+    } as never)
+    const controller = new LearningController(ctx)
+
+    await expect(controller.resolveProposal({ id: 'proposal-1' })).rejects.toMatchObject({
+      code: 'learning/action-failed',
+      details: { action: 'resolveProposal', code: 'FEEDBACK_DB_ERROR' },
+      message: 'Feedback database is locked',
+    })
+    await expect(controller.dismissProposal({ id: 'proposal-1' })).rejects.toMatchObject({
+      code: 'learning/action-failed',
+      details: { action: 'dismissProposal', code: 'FEEDBACK_DB_ERROR' },
+    })
+    await expect(controller.deletePlaybook({ name: 'local-note' })).rejects.toMatchObject({
+      code: 'learning/action-failed',
+      details: { action: 'deletePlaybook', code: 'MEMORY_DB_ERROR' },
+      message: 'Memory database is locked',
+    })
+  })
+
+  it('contains per-source list failures while returning healthy sources and their section errors', async () => {
+    const ctx = new Context()
+    contexts.push(ctx)
+    ctx.provide('typert' as never, { register: () => () => {} } as never)
+    ctx.provide('memoryStore' as never, {
+      listPlaybooks: async () => [
+        {
+          id: 'mem-1',
+          name: 'local-note',
+          domain: 'desktop',
+          trigger: 'write a local note',
+          steps: ['Open notes'],
+          successCount: 1,
+          failureCount: 0,
+          createdAt: 1,
+          updatedAt: 2,
+        },
+        {
+          id: 'web-1',
+          name: 'website:shop.example',
+          domain: 'shop.example',
+          trigger: 'Checkout flow',
+          steps: ['Click checkout'],
+          successCount: 0,
+          failureCount: 0,
+          createdAt: 1,
+          updatedAt: 2,
+        },
+      ],
+    } as never)
+    ctx.provide('websitePlaybooks' as never, {
+      listPlaybooks: async () => [
+        {
+          name: 'website:shop.example',
+          domain: 'shop.example',
+          title: 'Checkout flow',
+          steps: [{ action: 'click', selector: '#checkout', notes: 'Click checkout' }],
+          successCount: 0,
+          failureCount: 0,
+          updatedAt: 3,
+          version: 1,
+          confidence: 0.5,
+        },
+      ],
+      readMetrics: async () => { throw new WebsitePlaybooksError('Metrics database is locked', 'WEBSITE_PLAYBOOK_DB_ERROR') },
+      listPendingProposals: async () => [],
+      listVoicePreferences: async () => [],
+    } as never)
+    const controller = new LearningController(ctx)
+
+    const overview = await controller.list()
+    expect(overview.feedbackAvailable).toBe(false)
+    expect(overview.memoryAvailable).toBe(true)
+    expect(overview.websitePlaybooksAvailable).toBe(true)
+    expect(overview.playbooks.map(item => [item.name, item.source])).toEqual([
+      ['website:shop.example', 'website'],
+      ['local-note', 'memory'],
+    ])
+    expect(overview.metrics).toEqual([])
+    expect(overview.errors).toEqual([
+      {
+        source: 'metrics',
+        action: 'readMetrics',
+        code: 'WEBSITE_PLAYBOOK_DB_ERROR',
+        message: 'Metrics database is locked',
+      },
+    ])
+  })
+
+  it('reports feedback and memory list failures independently instead of failing the whole list call', async () => {
+    const ctx = new Context()
+    contexts.push(ctx)
+    ctx.provide('typert' as never, { register: () => () => {} } as never)
+    ctx.provide('feedbackMiner' as never, {
+      listProposals: async () => { throw new FeedbackMinerError('Feedback database is locked', 'FEEDBACK_DB_ERROR') },
+    } as never)
+    ctx.provide('memoryStore' as never, {
+      listPlaybooks: async () => { throw new MemoryStoreError('Memory database is locked', 'MEMORY_DB_ERROR') },
+    } as never)
+    const controller = new LearningController(ctx)
+
+    const overview = await controller.list()
+    expect(overview.proposals).toEqual([])
+    expect(overview.playbooks).toEqual([])
+    expect(overview.feedbackAvailable).toBe(true)
+    expect(overview.memoryAvailable).toBe(true)
+    expect(overview.errors).toEqual([
+      { source: 'feedback', action: 'listProposals', code: 'FEEDBACK_DB_ERROR', message: 'Feedback database is locked' },
+      { source: 'memory', action: 'listPlaybooks', code: 'MEMORY_DB_ERROR', message: 'Memory database is locked' },
+    ])
   })
 })

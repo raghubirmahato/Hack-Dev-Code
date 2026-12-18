@@ -1,6 +1,6 @@
 /** DeepSeek Files API transport. @module dsh-llm-deepseek/files-api */
 
-import { attributionHeaders, LlmError } from '@hackdevcode/dsh-llm'
+import { attributionHeaders, LlmError, redactErrorCause, redactSecrets, secretHeaderValues } from '@hackdevcode/dsh-llm'
 import type { ImageMediaType } from '@hackdevcode/dsh-attachment'
 import { brandString } from '@hackdevcode/dsh-brand'
 import { retryAfterMs } from './transport.ts'
@@ -134,6 +134,7 @@ function providerErrorDetail(value: unknown): { message?: string; detail: string
 export class DeepSeekFilesClient {
   private readonly baseURL: string
   private readonly requestHeaders: Readonly<Record<string, string>>
+  private readonly secrets: readonly string[]
   private readonly fetchImpl: typeof fetch
 
   /**
@@ -141,6 +142,7 @@ export class DeepSeekFilesClient {
    */
   constructor(options: FilesApiOptions) {
     this.requestHeaders = options.headers
+    this.secrets = secretHeaderValues(options.headers)
     this.fetchImpl = options.fetch ?? globalThis.fetch
     this.baseURL = messagesApiRoot(options.baseURL)
   }
@@ -160,7 +162,11 @@ export class DeepSeekFilesClient {
       })
     } catch (error: unknown) {
       if (signal?.aborted) throw error
-      throw new LlmError(`DeepSeek Files API request to ${this.baseURL} failed`, 'TRANSPORT', { cause: error })
+      throw new LlmError(
+        redactSecrets(`DeepSeek Files API request to ${this.baseURL} failed`, this.secrets),
+        'TRANSPORT',
+        { cause: redactErrorCause(error, this.secrets) },
+      )
     }
     if (response.ok) return response
     let parsed: unknown
@@ -171,9 +177,9 @@ export class DeepSeekFilesClient {
     }
     const { message, detail } = providerErrorDetail(parsed)
     throw new DeepSeekFilesError(
-      message ?? `DeepSeek Files API error (HTTP ${response.status})`,
+      redactSecrets(message ?? `DeepSeek Files API error (HTTP ${response.status})`, this.secrets),
       response.status,
-      detail,
+      redactSecrets(detail, this.secrets),
       response.headers,
     )
   }

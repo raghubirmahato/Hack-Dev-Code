@@ -2,7 +2,8 @@
 import { createRequire } from 'node:module'
 import type { Transcript } from '@hackdevcode/dsh-experimental-speech-to-text/types'
 import type { Config } from './config.ts'
-import { validateInput } from './input.ts'
+import { validateInput, WHISPER_LANGUAGES } from './input.ts'
+import { isDegenerateTranscript, textBeforeLoop } from './transcript-quality.ts'
 
 /** Decode budget per second of audio, high enough for scripts that need several byte tokens per letter. */
 const MAX_TOKENS_PER_SECOND = 40
@@ -72,15 +73,17 @@ export interface NativeWhisperConfig {
 }
 
 /**
- * Normalize a raw Whisper language tag (such as `en`, `<|hi|>`, or `NE`) to a lowercase ISO-639 code.
+ * Normalize a raw Whisper language tag (such as `en`, `<|hi|>`, `NE`, or `en-US`) to a supported
+ * lowercase Whisper language code; unrecognized tags are dropped rather than exposed as invalid language metadata.
  * @param raw - raw `lang` field from `sherpa-onnx`.
  * @returns normalized language code, or `undefined` when absent or empty.
  */
 export function normalizeDetectedLanguage(raw: string | undefined): string | undefined {
   if (raw === undefined) return undefined
   const stripped = raw.trim().replace(/^<\|/u, '').replace(/\|>$/u, '').trim().toLowerCase()
-  if (stripped.length === 0 || stripped === 'auto') return undefined
-  return stripped
+  const base = stripped.split(/[-_]/u)[0] ?? ''
+  if (base.length === 0 || base === 'auto' || !WHISPER_LANGUAGES.includes(base)) return undefined
+  return base
 }
 
 /**
@@ -100,10 +103,11 @@ export function splitSpeechForWhisper(speech: Float32Array, maxChunkSamples: num
 }
 
 /**
- * Choose the dominant detected language across decoded speech segments, falling back
- * to the caller's explicit non-`auto` hint when the engine reports no tag.
+ * Choose the language reported with a transcript: an explicit non-`auto` hint always wins so a misdetected
+ * language cannot reroute spoken replies or learned preferences; automatic mode takes the dominant detected tag.
  */
 function pickTranscriptLanguage(detected: readonly string[], requestedLanguage: string): string | undefined {
+  if (requestedLanguage !== 'auto') return requestedLanguage
   if (detected.length > 0) {
     const counts = new Map<string, number>()
     let winner = detected[0]
@@ -118,7 +122,7 @@ function pickTranscriptLanguage(detected: readonly string[], requestedLanguage: 
     }
     return winner
   }
-  return requestedLanguage === 'auto' ? undefined : requestedLanguage
+  return undefined
 }
 
 /**
@@ -177,7 +181,9 @@ export function buildTranscriber(
       recognizer.decode(stream)
       const result = recognizer.getResult(stream)
       const text = result.text.trim()
-      if (text.length > 0) texts.push(text)
+      // A decoding loop (one word or syllable repeated to the token limit) is cut off; the real phrase before it stays.
+      const kept = text.length > 0 && isDegenerateTranscript(text) ? textBeforeLoop(text) : text
+      if (kept.length > 0) texts.push(kept)
       const detected = normalizeDetectedLanguage(result.lang)
       if (detected !== undefined) detectedLanguages.push(detected)
     }

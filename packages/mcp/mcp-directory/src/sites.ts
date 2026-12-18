@@ -6,10 +6,35 @@
  * @module @hackdevcode/dsh-mcp-directory/sites
  */
 
+import { createHash } from 'node:crypto'
 import { existsSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import type * as McpClient from '@hackdevcode/dsh-mcp-client'
+import { assertSafeChromeProfileDirectory } from './chrome-profiles.ts'
+import { SiteError } from './site-errors.ts'
+
+/**
+ * Which browser profile a website session uses:
+ * - `chrome`: the person's real local Chrome profile, named by its safe directory key (`Default`, `Profile 1`, ...);
+ *   only the directory key and display metadata are stored, never cookies, passwords or other profile files.
+ * - `dedicated`: an isolated profile folder kept for Hack Dev Code under its site-sessions folder.
+ */
+export type SiteProfileBinding =
+  | {
+    /** The session uses the person's installed Chrome profile through its directory key. */
+    kind: 'chrome'
+    /** Safe Chrome profile directory key such as `Default` or `Profile 1`; never a path. */
+    directory: string
+    /** Display name shown for the profile in settings. */
+    name: string
+    /** Optional account email from Chrome's Local State metadata. */
+    email?: string | undefined
+  }
+  | {
+    /** The session uses a dedicated isolated profile folder owned by Hack Dev Code. */
+    kind: 'dedicated'
+  }
 
 /** One website session the person added. */
 export interface SiteEntry {
@@ -19,6 +44,50 @@ export interface SiteEntry {
   title?: string | undefined
   /** The page the sign-in window opens at. */
   url: string
+  /** Browser profile binding; absent entries keep the legacy dedicated isolated profile behavior. */
+  profile?: SiteProfileBinding | undefined
+}
+
+/** Whether a value is a plain record. */
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
+/**
+ * Validate and normalize a Chrome profile binding at a trust boundary such as a Remote call.
+ * @param input - binding supplied by a caller or stored configuration; may be malformed at runtime.
+ * @returns the binding with a safe directory key, a trimmed name and an optional non-empty email.
+ * @throws {SiteError} `SITE_PROFILE_BINDING_INVALID` for another shape; `SITE_PROFILE_UNSAFE_DIRECTORY` for a key
+ *   with a path separator, traversal or another unsafe character.
+ */
+export function normalizeSiteProfileBinding(input: unknown): SiteProfileBinding {
+  if (!isRecord(input)) throw new SiteError('the browser profile binding must be an object', 'SITE_PROFILE_BINDING_INVALID')
+  const kind = input['kind']
+  if (kind === 'dedicated') return { kind: 'dedicated' }
+  if (kind !== 'chrome') {
+    throw new SiteError('the browser profile binding must have kind "chrome" or "dedicated"', 'SITE_PROFILE_BINDING_INVALID')
+  }
+  const directory = input['directory']
+  if (typeof directory !== 'string') {
+    throw new SiteError('a Chrome profile binding needs a directory key', 'SITE_PROFILE_BINDING_INVALID')
+  }
+  const safe = assertSafeChromeProfileDirectory(directory)
+  const rawName = input['name']
+  if (rawName !== undefined && typeof rawName !== 'string') {
+    throw new SiteError('a Chrome profile binding name must be text', 'SITE_PROFILE_BINDING_INVALID')
+  }
+  const rawEmail = input['email']
+  if (rawEmail !== undefined && typeof rawEmail !== 'string') {
+    throw new SiteError('a Chrome profile binding email must be text', 'SITE_PROFILE_BINDING_INVALID')
+  }
+  const name = rawName?.trim().slice(0, 100) ?? ''
+  const email = rawEmail?.trim().slice(0, 200) ?? ''
+  return {
+    kind: 'chrome',
+    directory: safe,
+    name: name === '' ? safe : name,
+    ...email === '' ? {} : { email },
+  }
 }
 
 /** A browser found on this machine that can keep a profile and be driven afterwards. */
@@ -31,6 +100,12 @@ export interface SiteBrowser {
 
 /** Ids a session may use: also an MCP server name. */
 const ID_PATTERN = /^[a-z][a-z0-9-]{0,31}$/u
+
+/** Longest id accepted by {@link ID_PATTERN}. */
+const MAX_ID_LENGTH = 32
+
+/** Hex chars of the canonical-host hash appended to every session id. */
+const HOST_HASH_LENGTH = 12
 
 /** Second-level labels that are part of a public suffix, so `bbc.co.uk` is named `bbc`, not `bbc-co`. */
 const SUFFIX_LABELS: ReadonlySet<string> = new Set(['co', 'com', 'org', 'net', 'gov', 'edu', 'ac'])
@@ -50,17 +125,41 @@ export function siteUrl(text: string): URL | undefined {
 }
 
 /**
- * The id a website's session is stored under, made from its host: `www.reddit.com` gives `reddit`,
- * `mail.google.com` gives `mail-google`, `bbc.co.uk` gives `bbc`.
+ * The canonical host a website session belongs to: lower-case hostname without a leading `www.`.
  * @param url - the website's link.
- * @returns the id, or undefined when the host cannot make one (an IP address, for instance).
+ * @returns the host used to match stored sessions and derive the session id.
  */
-export function siteId(url: URL): string | undefined {
+export function siteHostKey(url: URL): string {
+  return url.hostname.toLowerCase().replace(/^www\./u, '')
+}
+
+/**
+ * The readable part of a website session's id, made from its host: `www.reddit.com` gives `reddit`,
+ * `mail.google.com` gives `mail-google`, `bbc.co.uk` gives `bbc`.
+ */
+function siteSlug(url: URL): string | undefined {
   const labels = url.hostname.toLowerCase().replace(/^www\./u, '').split('.')
   // Drop the top-level domain, and a public-suffix label before it.
   labels.pop()
   if (labels.length > 1 && SUFFIX_LABELS.has(labels.at(-1) ?? '')) labels.pop()
-  const id = labels.join('-').replace(/[^a-z0-9-]/gu, '-').replace(/-{2,}/gu, '-').replace(/^-+|-+$/gu, '').slice(0, 32).replace(/-+$/u, '')
+  const id = labels.join('-').replace(/[^a-z0-9-]/gu, '-').replace(/-{2,}/gu, '-').replace(/^-+|-+$/gu, '').slice(0, MAX_ID_LENGTH).replace(/-+$/u, '')
+  return ID_PATTERN.test(id) ? id : undefined
+}
+
+/**
+ * The persistent id a website's session is stored under: a readable slug from its host plus a short
+ * SHA-256 hash of the canonical host, so distinct hosts that reduce to the same slug
+ * (`mail.google.com` and `mail-google.com`, or `foo.co.uk` and `foo.com`) never share an id,
+ * browser profile or stored entry. `www.reddit.com` gives `reddit-<12 hex>`.
+ * @param url - the website's link.
+ * @returns the id, or undefined when the host cannot make one (an IP address, for instance).
+ */
+export function siteId(url: URL): string | undefined {
+  const slug = siteSlug(url)
+  if (slug === undefined) return undefined
+  const hash = createHash('sha256').update(siteHostKey(url)).digest('hex').slice(0, HOST_HASH_LENGTH)
+  const stem = slug.slice(0, MAX_ID_LENGTH - HOST_HASH_LENGTH - 1).replace(/-+$/u, '')
+  const id = `${stem}-${hash}`
   return ID_PATTERN.test(id) ? id : undefined
 }
 

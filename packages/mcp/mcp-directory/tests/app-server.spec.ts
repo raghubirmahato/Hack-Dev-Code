@@ -16,6 +16,7 @@ import { brandString } from '@hackdevcode/dsh-brand'
 import type { SessionId } from '@hackdevcode/dsh-session'
 import * as Directory from '../src/index.ts'
 import type { AppEntry, AppProfile, InstalledApp, ProbeRunner } from '../src/index.ts'
+import { MemorySessionDataService } from '@hackdevcode/dsh-agent-loop-testkit'
 
 /** Per-call limit: each window call starts PowerShell, which a loaded machine can take many seconds to compile. */
 const CALL_MS = 90_000
@@ -624,6 +625,7 @@ describe('App Control lifecycle, races, and typed tool errors', () => {
     onTestFinished(() => rm(home, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }))
     const ctx = new Context()
     onTestFinished(() => ctx.fiber.dispose())
+    await ctx.plugin(MemorySessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
     await ctx.plugin(ToolRuntime)
@@ -832,6 +834,7 @@ describe('App Control lifecycle, races, and typed tool errors', () => {
   it.skipIf(process.platform !== 'win32')('reports actionable discovery failure instead of raw JSON SyntaxError', async () => {
     const ctx = new Context()
     onTestFinished(() => ctx.fiber.dispose())
+    await ctx.plugin(MemorySessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
     await ctx.plugin(ToolRuntime)

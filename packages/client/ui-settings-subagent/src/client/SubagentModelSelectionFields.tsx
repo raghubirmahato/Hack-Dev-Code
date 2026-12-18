@@ -123,7 +123,7 @@ export function SubagentModelSelectionFields(props: SubagentModelSelectionFields
   }, [defaultKey, selectDefault])
   return (
     <>
-      <div className={css.toggleRow}>
+      <div className={[css.toggleRow, css.modelRow].filter(Boolean).join(' ')}>
         <div className={css.permission}>
           <label id={`${defaultId}-label`} htmlFor={defaultId}>{t('subagentDefaultModel')}</label>
           <p className={css.hint} id={`${defaultId}-hint`}>{t('subagentDefaultModelHint')}</p>

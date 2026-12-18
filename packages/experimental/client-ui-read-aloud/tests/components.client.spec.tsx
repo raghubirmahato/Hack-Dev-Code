@@ -113,14 +113,18 @@ it('has a sentence for every notice kind and ends the Session reading when it le
   expect(b.leave).toHaveBeenCalledOnce()
 })
 
-function settings(initial: ReadAloudStatus, account = true) {
+function settings(
+  initial: ReadAloudStatus,
+  account = true,
+  configureLanguageVoices?: ReadAloudSettingsProps['configureLanguageVoices'],
+) {
   const status = createSnapshotStore<ReadAloudStatus>(initial, { flush: 'sync' })
   const reader = createSnapshotStore<ReaderState>(IDLE, { flush: 'sync' })
   const signIn = vi.fn(), toggleSample = vi.fn(), stopSample = vi.fn(), dismissSampleNotice = vi.fn()
   let settle = Promise.withResolvers<undefined>()
   const configure = vi.fn(() => { settle = Promise.withResolvers<undefined>(); return settle.promise.then(() => {}) })
   const props: ReadAloudSettingsProps = {
-    signIn, configure, toggleSample, stopSample, dismissSampleNotice, t: makeTranslate(zh),
+    signIn, configure, configureLanguageVoices, toggleSample, stopSample, dismissSampleNotice, t: makeTranslate(zh),
     useReadAloudStatus: bindSnapshotSelector(status), useReader: bindSnapshotSelector(reader),
     useAccountSignIn: bindSnapshotSelector(createSnapshotStore(account, { flush: 'sync' })),
   }
@@ -134,13 +138,13 @@ function settings(initial: ReadAloudStatus, account = true) {
   }
 }
 
-it('states the billing and the supported languages and links the speech synthesis guide when reading is available', () => {
+it('states the local synthesis, pacing, and supported languages when reading is available', () => {
   settings({ state: 'ready', synthesis: SYNTHESIS })
   expect(screen.getByText(zh['settings.billing'])).toBeTruthy()
   expect(screen.getByText(zh['settings.languages'])).toBeTruthy()
-  const link = screen.getByRole('link', { name: 'Speech synthesis guide' })
-  expect([link.getAttribute('href'), link.getAttribute('target'), link.getAttribute('rel')])
-    .toEqual(['https://api-docs.deepseek.com/guides/tts', '_blank', 'noopener noreferrer'])
+  expect(zh['settings.billing']).toContain('run locally on this device')
+  expect(zh['settings.languages']).toContain('English, Hindi, and Nepali')
+  expect(screen.queryByRole('link')).toBeNull()
   expect(screen.queryByRole('status')).toBeNull()
 })
 
@@ -200,6 +204,26 @@ it('auditions the saved voice with the three states of the control and stops whe
   expect(b.stopSample).not.toHaveBeenCalled()
   b.view.unmount()
   expect(b.stopSample).toHaveBeenCalledOnce()
+})
+
+it('shows the busy state only on the control whose voice is being auditioned', () => {
+  const synthesis = {
+    ...SYNTHESIS,
+    allVoices: ['hi_IN-rohan-medium', 'ne_NP-google-medium'],
+    voiceByLanguage: { hi: 'hi_IN-rohan-medium', ne: 'ne_NP-google-medium' },
+  }
+  const b = settings({ state: 'ready', synthesis }, true, vi.fn())
+  const [main, hindi, nepali] = screen.getAllByRole('button', { name: 'Listen' })
+  expect([main!.dataset['readAloud'], hindi!.dataset['readAloud'], nepali!.dataset['readAloud']])
+    .toEqual(['idle', 'idle', 'idle'])
+  b.read({ ...IDLE, sample: { voice: 'hi_IN-rohan-medium', phase: 'loading' } })
+  expect([main!.dataset['readAloud'], hindi!.dataset['readAloud'], nepali!.dataset['readAloud']])
+    .toEqual(['idle', 'loading', 'idle'])
+  expect([main!.getAttribute('aria-label'), hindi!.getAttribute('aria-label'), nepali!.getAttribute('aria-label')])
+    .toEqual(['Listen', 'Stop', 'Listen'])
+  b.read({ ...IDLE, sample: { voice: 'stella', phase: 'playing' } })
+  expect([main!.dataset['readAloud'], hindi!.dataset['readAloud'], nepali!.dataset['readAloud']])
+    .toEqual(['playing', 'idle', 'idle'])
 })
 
 it('reports an audition failure as a toast that names what to check and retires it after it faded', () => {

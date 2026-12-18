@@ -13,7 +13,7 @@ import type { IntervalReport, TimelineView } from '../src/records.ts'
 // English is the only product language; the other dictionaries resolve to it.
 const zh = en
 
-vi.mock('@hackdevcode/dsh-client-ui-primitives', () => ({
+vi.mock('@hackdevcode/dsh-client-ui-primitives/client', () => ({
   Button: (props: ButtonHTMLAttributes<HTMLButtonElement>) => <button {...props} />,
   IconChevronLeftOutlineRegular: () => <span />,
   IconChevronRightOutlineRegular: () => <span />,

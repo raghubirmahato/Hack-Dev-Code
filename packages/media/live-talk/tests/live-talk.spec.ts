@@ -31,15 +31,22 @@ import TextToSpeech from '@hackdevcode/dsh-text-to-speech'
 import type { SynthesisProviderId } from '@hackdevcode/dsh-text-to-speech/types'
 import * as NativeToolRegistry from '@hackdevcode/dsh-tool-registry-native'
 import ToolRuntime from '@hackdevcode/dsh-tools'
-import LiveTalkService, { LIVE_TALK_GUIDANCE_SECTION, LIVE_TALK_GUIDANCE_TEXT } from '../src/index.ts'
+import LiveTalkService, {
+  LIVE_TALK_GUIDANCE_SECTION,
+  LIVE_TALK_GUIDANCE_TEXT,
+} from '../src/index.ts'
+import { LIVE_TALK_PREFERENCES_SECTION } from '../src/guidance.ts'
 import {
+  DUCK_VOLUME,
   FIRST_AUDIO_TIMEOUT_MS,
+  isOwnVoice,
   isStopPhrase,
   LiveTalkController,
   speakableText,
   type LiveCaptureCallbacks,
   type LivePcmPlayer,
 } from '../src/client/index.ts'
+import { classifyLiveCorrection } from '../src/client/controller.ts'
 
 const roots: Context[] = []
 afterEach(async () => {
@@ -128,12 +135,34 @@ describe('Live talk fallback voice', () => {
     }
   })
 
-  it('does not take the system voice for the person while it speaks', async () => {
+  it('bounds remembered spoken reply ids so long Live talk sessions do not grow without limit', async () => {
+    let spoken = 0
+    const controller = new LiveTalkController({
+      ...basePorts(brandString<SessionId>('fb-dedupe-bound')),
+      async* speak() { spoken += 1 },
+      speakFallback: async () => {},
+    })
+    await controller.start()
+    for (let index = 0; index < 65; index += 1) {
+      await controller.onAssistantReply(`m-${index}`, `Reply ${index}`)
+    }
+    expect(spoken).toBe(65)
+    await controller.onAssistantReply('m-64', 'Reply 64')
+    expect(spoken).toBe(65)
+    // The oldest id is the one forgotten once the 64-entry window moves on.
+    await controller.onAssistantReply('m-0', 'Reply 0 again')
+    expect(spoken).toBe(66)
+    await controller.stop()
+  })
+
+  it('drops its own system voice coming back through the microphone, and stops when the person talks', async () => {
     let release: (() => void) | undefined
-    const transcribed: number[] = []
+    const heard = ['YouTube is playing the song', 'Open Notepad instead']
+    const sent: string[] = []
     const controller = new LiveTalkController({
       ...basePorts(brandString<SessionId>('fb-5')),
-      transcribe: async () => { transcribed.push(1); return { text: 'Open Notepad' } },
+      transcribe: async () => ({ text: heard.shift() ?? '' }),
+      sendMessage: async (text) => { sent.push(text) },
       async* speak() { /* no Host voice */ },
       speakFallback: async (_text, _lang, signal) => {
         await new Promise<void>((resolve) => { release = resolve; signal.addEventListener('abort', () => { resolve() }, { once: true }) })
@@ -142,16 +171,56 @@ describe('Live talk fallback voice', () => {
     await controller.start()
     const speaking = controller.onAssistantReply('m-5', 'Done, YouTube is playing the song.')
     await vi.waitFor(() => { expect(release).toBeDefined() })
+    // Its own words: dropped, and it keeps speaking.
+    await controller.enqueueUtterance(new Uint8Array(48))
+    expect(sent).toEqual([])
+    expect(controller.state.getSnapshot().phase).toBe('speaking')
+    // The person: the voice stops and the words are sent.
+    await controller.enqueueUtterance(new Uint8Array(48))
+    await speaking
+    expect(sent).toEqual(['Open Notepad instead'])
+  })
+
+  it('ducks its Host voice on speech, restores it for its own echo, and stops for the person', async () => {
+    const volumes: number[] = []
+    let closed = 0
+    const heard = ['the song is playing on YouTube', 'wait, play something else']
+    const sent: string[] = []
+    const controller = new LiveTalkController({
+      ...basePorts(brandString<SessionId>('duck-1')),
+      transcribe: async () => ({ text: heard.shift() ?? '' }),
+      sendMessage: async (text) => { sent.push(text) },
+      async* speak(_text, _lang, signal) {
+        yield { pcm: Buffer.from(new Uint8Array(64)).toString('base64'), sampleRate: 24_000 }
+        await new Promise<void>((resolve) => { signal.addEventListener('abort', () => { resolve() }, { once: true }) })
+      },
+      createPlayer: () => ({
+        ...makePlayer(),
+        bufferedSeconds: () => 30,
+        setVolume: (volume: number) => { volumes.push(volume) },
+        close: () => { closed++ },
+      }),
+    })
+    await controller.start()
+    const speaking = controller.onAssistantReply('m-6', 'Done, the song is playing on YouTube.')
+    await vi.waitFor(() => { expect(controller.state.getSnapshot().phase).toBe('speaking') })
+    controller.bargeIn()
+    expect(volumes).toEqual([DUCK_VOLUME])
+    expect(controller.state.getSnapshot().phase).toBe('speaking')
+    await controller.enqueueUtterance(new Uint8Array(48))
+    expect(volumes).toEqual([DUCK_VOLUME, 1])
+    expect(sent).toEqual([])
     controller.bargeIn()
     await controller.enqueueUtterance(new Uint8Array(48))
-    expect(controller.state.getSnapshot().phase).toBe('speaking')
-    expect(transcribed).toHaveLength(0)
-    release?.()
     await speaking
-    // Right after it stops, its echo tail is still ignored; Live talk keeps listening for the next command.
-    await controller.enqueueUtterance(new Uint8Array(48))
-    expect(transcribed).toHaveLength(0)
-    expect(controller.state.getSnapshot()).toMatchObject({ active: true, phase: 'listening' })
+    expect(closed).toBeGreaterThan(0)
+    expect(sent).toEqual(['wait, play something else'])
+  })
+
+  it('tells its own words from the person by shared words', () => {
+    expect(isOwnVoice('YouTube is playing the song', 'Done, YouTube is playing the song.')).toBe(true)
+    expect(isOwnVoice('Open Notepad instead', 'Done, YouTube is playing the song.')).toBe(false)
+    expect(isOwnVoice('', 'anything')).toBe(false)
   })
 
   it('shortens long Markdown replies to whole sentences of plain text', () => {
@@ -162,9 +231,41 @@ describe('Live talk fallback voice', () => {
     expect(text).not.toContain('const x')
     expect(speakableText('# Title\n- [Open the page](https://example.com) now')).toBe('Title Open the page now')
   })
+
+  it('keeps fallback speech truncation on code-point boundaries', () => {
+    const spoken = speakableText(`${'a'.repeat(399)}\uD83D\uDE00tail`)
+    expect(spoken.isWellFormed()).toBe(true)
+    expect(spoken).toBe(`${'a'.repeat(399)}...`)
+    expect(speakableText(`${'b'.repeat(399)}. tail`)).toBe(`${'b'.repeat(399)}.`)
+    expect(speakableText(`${'c'.repeat(398)}? tail`)).toBe(`${'c'.repeat(398)}?`)
+  })
 })
 
 describe('V5 Live talk client state machine', () => {
+  it('recognizes polite and Romanized Hindi/Nepali stop phrases without matching ordinary requests', () => {
+    for (const phrase of [
+      'Please stop listening now.',
+      'Stop listening, please.',
+      'Stop listening\u2026',
+      'OK, goodbye!',
+      'Good-bye!',
+      'Bye',
+      'ruko',
+      'Ruk jao!',
+      'band karo please',
+      'bas karo',
+      'na band karo',
+      '\u092c\u0902\u0926 \u0917\u0930',
+      '\u092c\u0928\u094d\u0926 \u0915\u0940\u091c\u093f\u092f\u0947',
+      '\u0915\u0943\u092a\u092f\u093e \u0930\u0941\u0915\u094b',
+      '\u0930\u0941\u0915\u094b \u0928\u093e',
+      '\u0920\u0940\u0915 \u0939\u0948, \u0930\u0941\u0915\u093f\u090f\u0965',
+    ]) expect(isStopPhrase(phrase), phrase).toBe(true)
+    for (const phrase of ['stop', 'okay', 'bas', 'please stop listening to the music', 'ruko mat']) {
+      expect(isStopPhrase(phrase), phrase).toBe(false)
+    }
+  })
+
   it('handles listening, steering into a running turn, auto-speak, instant barge-in, and stop phrases', async () => {
     const sid = brandString<SessionId>('live-1')
     let captureCallbacks: LiveCaptureCallbacks | undefined
@@ -235,6 +336,8 @@ describe('V5 Live talk client state machine', () => {
     // Stop phrase ("Stop listening.") ends Live talk without sending a message.
     expect(isStopPhrase('Stop listening.')).toBe(true)
     expect(isStopPhrase('Goodbye!')).toBe(true)
+    expect(isStopPhrase('\u0930\u0941\u0915\u094b')).toBe(true)
+    expect(isStopPhrase('\u0930\u094b\u0915\u094d\u0928\u0941\u0939\u094b\u0938\u094d')).toBe(true)
     await controller.enqueueUtterance(new Uint8Array(48))
     expect(sent).toHaveLength(2)
     expect(controller.state.getSnapshot()).toMatchObject({ active: false, phase: 'idle' })
@@ -287,6 +390,147 @@ describe('V5 Live talk guidance & KV cache stability', () => {
     liveTalk.setActive({ sessionId: liveSid, active: false })
     const after = await promptSvc.assemble({ session: liveSession })
     expect(after.sections.some(section => section.name === LIVE_TALK_GUIDANCE_SECTION)).toBe(false)
+  })
+
+  it('snapshots learned voice preferences once per active Session and refreshes on the next activation', async () => {
+    const ctx = new Context()
+    roots.push(ctx)
+    ctx.provide('typert' as never, { register: () => () => {} } as never)
+    await ctx.plugin(SessionStore)
+    await ctx.plugin(MemorySessionDataService)
+    await ctx.plugin(SessionProjectionRegistry)
+    await ctx.plugin(SystemPromptService)
+    let guidance = '# Live talk learned preferences\n\n- Keep spoken replies concise.'
+    const voiceGuidance = vi.fn(async () => guidance)
+    ctx.provide('websitePlaybooks', { voiceGuidance } as never)
+    const liveTalk = new LiveTalkService(ctx)
+    await new Promise(resolve => setTimeout(resolve, 0))
+    const promptSvc = ctx.systemPrompt
+    const sessionId = brandString<SessionId>('s-voice-preferences')
+    const session = await createUnpublishedSession(ctx, { id: sessionId })
+    const otherId = brandString<SessionId>('s-other')
+    const other = await createUnpublishedSession(ctx, { id: otherId })
+
+    liveTalk.setActive({ sessionId, active: true })
+    const first = await promptSvc.assemble({ session })
+    const firstSection = first.sections.find(section => section.name === LIVE_TALK_PREFERENCES_SECTION)
+    expect(firstSection?.text).toBe(guidance)
+    expect(voiceGuidance).toHaveBeenCalledTimes(1)
+    const otherSections = (await promptSvc.assemble({ session: other })).sections
+    expect(otherSections.some(section => section.name === LIVE_TALK_PREFERENCES_SECTION)).toBe(false)
+
+    guidance = '# Live talk learned preferences\n\n- Reply in Nepali (ne) during Live talk.'
+    const second = await promptSvc.assemble({ session })
+    expect(second.sections.find(section => section.name === LIVE_TALK_PREFERENCES_SECTION)?.text)
+      .toBe('# Live talk learned preferences\n\n- Keep spoken replies concise.')
+    expect(voiceGuidance).toHaveBeenCalledTimes(1)
+
+    liveTalk.setActive({ sessionId, active: false })
+    liveTalk.setActive({ sessionId, active: true })
+    const third = await promptSvc.assemble({ session })
+    expect(third.sections.find(section => section.name === LIVE_TALK_PREFERENCES_SECTION)?.text).toBe(guidance)
+    expect(voiceGuidance).toHaveBeenCalledTimes(2)
+  })
+
+  it('keeps Live talk guidance when learned voice preferences cannot be read', async () => {
+    const ctx = new Context()
+    roots.push(ctx)
+    ctx.provide('typert' as never, { register: () => () => {} } as never)
+    await ctx.plugin(SessionStore)
+    await ctx.plugin(MemorySessionDataService)
+    await ctx.plugin(SessionProjectionRegistry)
+    await ctx.plugin(SystemPromptService)
+    ctx.provide('websitePlaybooks', {
+      voiceGuidance: async () => {
+        throw new Error('metrics database unavailable')
+      },
+    } as never)
+    const liveTalk = new LiveTalkService(ctx)
+    await new Promise(resolve => setTimeout(resolve, 0))
+    const sessionId = brandString<SessionId>('s-voice-error')
+    liveTalk.setActive({ sessionId, active: true })
+    const result = await ctx.systemPrompt.assemble({ session: await createUnpublishedSession(ctx, { id: sessionId }) })
+    expect(result.sections.find(section => section.name === LIVE_TALK_GUIDANCE_SECTION)?.text).toBe(LIVE_TALK_GUIDANCE_TEXT)
+    expect(result.sections.some(section => section.name === LIVE_TALK_PREFERENCES_SECTION)).toBe(false)
+  })
+
+  it('reports standalone spoken preference instructions as corrections for learning', () => {
+    expect(classifyLiveCorrection('Be brief.')).toBe('user-correction')
+    expect(classifyLiveCorrection('Speak in Nepali.')).toBe('user-correction')
+    expect(classifyLiveCorrection('\u0939\u093f\u0902\u0926\u0940 \u092e\u0947\u0902 \u092c\u094b\u0932\u094b'))
+      .toBe('user-correction')
+    expect(classifyLiveCorrection('nepali ma kura gara')).toBe('user-correction')
+    expect(classifyLiveCorrection('\u0935\u093f\u0938\u094d\u0924\u093e\u0930 \u0938\u0947 \u092c\u0924\u093e\u0913'))
+      .toBe('user-correction')
+    expect(classifyLiveCorrection('Stop listening.')).toBe('user-correction')
+    expect(classifyLiveCorrection('Open YouTube.')).toBeUndefined()
+  })
+
+  it('recognizes Hindi, Nepali, and Romanized correction signals without flagging questions', () => {
+    expect(classifyLiveCorrection('That is wrong, I meant the build command.')).toBe('user-correction')
+    expect(classifyLiveCorrection('No, that\u2019s wrong.')).toBe('user-correction')
+    expect(classifyLiveCorrection('That\u2019s not right')).toBe('user-correction')
+    expect(classifyLiveCorrection('No, I said three files.')).toBe('user-correction')
+    expect(classifyLiveCorrection('Ye galat hai.')).toBe('user-correction')
+    expect(classifyLiveCorrection('Sahi nahi hai')).toBe('user-correction')
+    expect(classifyLiveCorrection('Yo galat cha')).toBe('user-correction')
+    expect(classifyLiveCorrection('Tyo hoina')).toBe('user-correction')
+    expect(classifyLiveCorrection('Maile bhaneko hoina')).toBe('user-correction')
+    expect(classifyLiveCorrection('\u092f\u0947 \u0917\u0932\u0924 \u0939\u0948'))
+      .toBe('user-correction')
+    expect(classifyLiveCorrection('\u0938\u0939\u0940 \u0928\u0939\u0940\u0902 \u0939\u0948'))
+      .toBe('user-correction')
+    expect(classifyLiveCorrection('\u092f\u094b \u0917\u0932\u0924 \u091b'))
+      .toBe('user-correction')
+    expect(classifyLiveCorrection('\u0924\u094d\u092f\u094b \u0939\u094b\u0907\u0928'))
+      .toBe('user-correction')
+    expect(classifyLiveCorrection('\u092e\u0948\u0932\u0947 \u092d\u0928\u0947\u0915\u094b \u0939\u094b\u0907\u0928'))
+      .toBe('user-correction')
+    expect(classifyLiveCorrection('Is code mein galat kya hai?')).toBeUndefined()
+  })
+
+  it('recognizes corrections and preference requests after conversational lead-ins', () => {
+    expect(classifyLiveCorrection('Wait, that is wrong.')).toBe('user-correction')
+    expect(classifyLiveCorrection('Actually, that\u2019s not right.')).toBe('user-correction')
+    expect(classifyLiveCorrection('Sorry, I meant the build command.')).toBe('user-correction')
+    expect(classifyLiveCorrection('Hold on, what I meant was the second file.')).toBe('user-correction')
+    expect(classifyLiveCorrection('Actually, be brief.')).toBe('user-correction')
+    expect(classifyLiveCorrection('Well, speak in Nepali.')).toBe('user-correction')
+    expect(classifyLiveCorrection('Wait \u2014 that is wrong.')).toBe('user-correction')
+    expect(classifyLiveCorrection('Hold on... what I meant was the second file.')).toBe('user-correction')
+    expect(classifyLiveCorrection('Sorry\u2026 I meant the build command.')).toBe('user-correction')
+    expect(classifyLiveCorrection('\u2014 Actually, be brief.')).toBe('user-correction')
+    expect(classifyLiveCorrection('Wait, is that wrong?')).toBeUndefined()
+    expect(classifyLiveCorrection('Oh, what does this flag mean?')).toBeUndefined()
+    expect(classifyLiveCorrection('Wait \u2014 is that wrong?')).toBeUndefined()
+    expect(classifyLiveCorrection('Oh\u2026 what does this flag mean?')).toBeUndefined()
+  })
+
+  it('recognizes stop phrases across additional languages without matching ordinary requests', () => {
+    for (const phrase of [
+      'Deja de escuchar', 'Arr\u00eate d\'\u00e9couter', 'H\u00f6r auf', 'Pare de ouvir',
+      'Stopp', 'Detente', 'Berhenti', 'Dinlemeyi b\u0131rak',
+      '\u09a5\u09be\u09ae\u09c1\u09a8', '\u0ba8\u0bbf\u0bb1\u0bc1\u0ba4\u0bcd\u0ba4\u0bc1',
+      '\u505c\u6b62\u3002', '\u6b62\u3081\u3066\u3002', '\uba48\uccd0',
+      '\u062a\u0648\u0642\u0641', '\u0441\u0442\u043e\u043f',
+    ]) expect(isStopPhrase(phrase), phrase).toBe(true)
+    for (const phrase of ['Stop the server.', 'Open YouTube.', 'Continue with the fix.', 'Alto nivel']) {
+      expect(isStopPhrase(phrase), phrase).toBe(false)
+    }
+  })
+
+  it('recognizes correction signals in additional languages', () => {
+    for (const phrase of [
+      'Eso est\u00e1 mal', 'Eso es incorrecto', 'No dije eso',
+      'C\'est faux', 'Ce n\'est pas \u00e7a',
+      'Das ist falsch', 'Das habe ich nicht gesagt',
+      'Isso est\u00e1 errado', 'N\u00e3o disse isso',
+      '\u098f\u099f\u09be \u09ad\u09c1\u09b2', '\u0b87\u0ba4\u0bc1 \u0ba4\u0bb5\u0bb1\u0bc1',
+      '\u4e0d\u5bf9', '\u305d\u308c\u306f\u9593\u9055\u3044', '\ud2c0\ub838\uc5b4',
+      '\u0647\u0630\u0627 \u062e\u0637\u0623', '\u044d\u0442\u043e \u043d\u0435\u043f\u0440\u0430\u0432\u0438\u043b\u044c\u043d\u043e',
+      'Itu salah', 'Bu yanl\u0131\u015f', '\u00c8 sbagliato',
+    ]) expect(classifyLiveCorrection(phrase), phrase).toBe('user-correction')
+    expect(classifyLiveCorrection('Est\u00e1 mal el c\u00f3digo?')).toBeUndefined()
   })
 })
 
@@ -548,6 +792,8 @@ describe('V5 end-to-end scripted agent with two utterances (second mid-turn) and
   it('recovers phase from transcribe and sendMessage failures without getting stuck', async () => {
     const sid = brandString<SessionId>('live-recover')
     let shouldFailTranscribe = true
+    let shouldFailSend = true
+    const sent: string[] = []
     const controller = new LiveTalkController({
       sessionId: sid,
       setHostActive: async () => {},
@@ -556,7 +802,10 @@ describe('V5 end-to-end scripted agent with two utterances (second mid-turn) and
         if (shouldFailTranscribe) throw new Error('ASR timeout')
         return { text: 'Open Notepad', language: 'en' }
       },
-      sendMessage: async () => { throw new Error('Prompt rejected') },
+      sendMessage: async (text) => {
+        if (shouldFailSend) throw new Error('Prompt rejected')
+        sent.push(text)
+      },
       isTurnRunning: () => false,
       async* speak() { /* unused */ },
       createPlayer: () => makePlayer(),
@@ -569,6 +818,12 @@ describe('V5 end-to-end scripted agent with two utterances (second mid-turn) and
     shouldFailTranscribe = false
     await controller.enqueueUtterance(new Uint8Array(32))
     expect(controller.state.getSnapshot()).toMatchObject({ active: true, phase: 'listening', error: 'Prompt rejected' })
+
+    shouldFailSend = false
+    await controller.enqueueUtterance(new Uint8Array(32))
+    expect(sent).toEqual(['Open Notepad'])
+    expect(controller.state.getSnapshot()).toMatchObject({ active: true, phase: 'working', lastTranscript: 'Open Notepad' })
+    expect(controller.state.getSnapshot().error).toBeUndefined()
 
     await controller.stop()
   })

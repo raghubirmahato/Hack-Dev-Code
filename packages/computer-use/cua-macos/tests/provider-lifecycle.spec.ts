@@ -1611,7 +1611,7 @@ it('routes permission actions through the macOS provider with the Client languag
   await f.ctx.cuaAccess.requestPermission('accessibility', 'zh')
   expect(native.request).toHaveBeenLastCalledWith('requestPermission', {
     permission: 'accessibility', pollIntervalMs: 1000,
-    instruction: 'Drag {application} to the list above to allow Accessibility', backLabel: 'Back', finderLabel: 'Show in Finder',
+    instruction: 'Drag {application} to the list in System Settings to allow Accessibility', backLabel: 'Back', finderLabel: 'Show in Finder',
     unavailableMessage: 'Application unavailable. Enable Computer Use again and retry.',
     settingsMessage: 'Open System Settings > Privacy & Security > Accessibility manually.',
   }, expect.any(AbortSignal))

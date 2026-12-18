@@ -175,14 +175,14 @@ describe('vision bridge plugin', () => {
       { type: 'text', text: 'What failed?' },
       {
         type: 'text',
-        text: '[image sha256:cccccccc, 800x600, described for this text-only model]\n'
+        text: '[image sha256:cccccccccccccccc, 800x600, described for this text-only model]\n'
           + 'A terminal showing "npm test" with 3 failing tests.\n[end of image description]',
       },
     ])
     expect(adapter.received.filter(options => options.model === 'vision-model')).toHaveLength(1)
 
     await fiber.dispose()
-    expect((await ask())?.[1]).toEqual({ type: 'text', text: '[image omitted because this model accepts text only; attachment sha256:cccccccc]' })
+    expect((await ask())?.[1]).toEqual({ type: 'text', text: '[image omitted because this model accepts text only; attachment sha256:cccccccccccccccc]' })
   })
 })
 
@@ -191,11 +191,12 @@ describe('VisionDescriber questions and handles', () => {
     const { llm } = fakeLlm({ 'vision/vl-1': textReply('A photo.') })
     const describer = new VisionDescriber(llm, config({ provider: 'vision', model: 'vl-1' }))
     await describer.describe(image('a'), textOnly)
-    expect(imageHandle(image('a'))).toBe('sha256:aaaaaaaa')
-    expect(describer.lookup('SHA256:AAAAAAAA')).toEqual(image('a'))
+    expect(imageHandle(image('a'))).toBe('sha256:aaaaaaaaaaaaaaaa')
+    expect(describer.lookup('SHA256:AAAAAAAAAAAAAAAA')).toEqual(image('a'))
     expect(describer.lookup(String(image('a').attachmentId))).toEqual(image('a'))
-    expect(describer.lookup('sha256:aaaaaaaab')).toBeUndefined()
-    expect(describer.lookup('sha256:bbbbbbbb')).toBeUndefined()
+    expect(describer.lookup('sha256:aaaaaaaa')).toBeUndefined()
+    expect(describer.lookup('sha256:aaaaaaaaaaaaaaab')).toBeUndefined()
+    expect(describer.lookup('sha256:bbbbbbbbbbbbbbbb')).toBeUndefined()
     expect(describer.lookup('a.png')).toBeUndefined()
   })
 
@@ -215,7 +216,7 @@ describe('VisionDescriber questions and handles', () => {
       { type: 'text', text: 'Image 2:' }, { type: 'image', attachment: image('b') },
     ])
     // Asked images can be named by handle afterwards.
-    expect(describer.lookup('sha256:bbbbbbbb')).toEqual(image('b'))
+    expect(describer.lookup('sha256:bbbbbbbbbbbbbbbb')).toEqual(image('b'))
     const down = new VisionDescriber(llm, config({ provider: 'down', model: 'vl-0', autoSelect: false }))
     expect(await down.ask({ images: [image('c')], prompt: 'x', caller: textOnly })).toBeUndefined()
   })

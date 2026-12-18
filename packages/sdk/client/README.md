@@ -164,7 +164,7 @@ Read these pages when the client contract is not enough. They move from the wire
 
 - [SDK wire protocol](../protocol/README.md) — the JSON-RPC methods and payload shapes this client speaks.
 - [JSON-RPC serving plugin](../server/README.md) — the runtime plugin that serves this client.
-- [Python SDK](../../../python/README.md) — the design twin that shares the same runtime peer and protocol.
+- [Python SDK guide](../../../docs/user/guide/python-sdk.md) — the design twin that shares the same runtime peer and protocol.
 - [SDK subagent backend](../../subagent/subagent-dsh-sdk/README.md) — a harness-internal consumer of this client.
 - [SDK application bundle](../../bundle/sdk-app/README.md) — the `dsh --profile sdk` runtime application this client launches.
 - [SDK preset bundle](../../bundle/sdk-preset/README.md) — the `sdk-preset` profile, whose Agents mount the Web app's agent presets; select it with `profile: 'sdk-preset'`.

@@ -658,14 +658,17 @@ function Loaded({ injected, renderSlot }: { injected: ModelsSectionFace; renderS
             <div className={styles['addCard']}>
               <div className={styles['addModes']}>
                 {bothOffered && (
-                  <SegmentedControl
-                    id={addId}
-                    label={t('addMode')}
-                    value={mode}
-                    disabled={switchLocked}
-                    options={addModeOptions}
-                    onChange={changeAddMode}
-                  />
+                  <div className={styles['addModeScroll']}>
+                    <SegmentedControl
+                      id={addId}
+                      className={styles['addModeControl']}
+                      label={t('addMode')}
+                      value={mode}
+                      disabled={switchLocked}
+                      options={addModeOptions}
+                      onChange={changeAddMode}
+                    />
+                  </div>
                 )}
                 {!bothOffered && (
                   // One mode alone has no switch to name it, so the card

@@ -1,6 +1,6 @@
 - region "Remote connection":
   - heading "Remote connection" [level=2]
-  - paragraph: Passed以下方式，在Other设备上Sign in并使用 Hack Dev Code。
+  - paragraph: Use the methods below to sign in to Hack Dev Code on another device.
   - region "Access address":
     - heading "Access address" [level=3]
     - code: {{access-address}}

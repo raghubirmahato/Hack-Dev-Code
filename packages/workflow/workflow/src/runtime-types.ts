@@ -34,6 +34,14 @@ export interface WorkflowStartRequest {
   subagentProvider?: string
   /** Optional per-run total-child ceiling. */
   maxTotalAgents?: number
+  /**
+   * Optional per-run wall-clock deadline in milliseconds, overriding the
+   * engine's configured `timeoutMs`. Must be a positive safe integer within
+   * the Node timer range. On expiry the engine aborts the script and its
+   * running children and resolves the result with `stopReason: 'error'` and
+   * `errorCode: 'TIMEOUT'`.
+   */
+  timeoutMs?: number
   /** The agent on whose behalf the run executes (parent of every child). */
   parent: Agent
   /** Cancels the run when aborted. */

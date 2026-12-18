@@ -20,6 +20,9 @@
     },
     {
       "path": "../../memory/memory-store"
+    },
+    {
+      "path": "../../memory/website-playbooks/tsconfig.host.json"
     }
   ]
 }

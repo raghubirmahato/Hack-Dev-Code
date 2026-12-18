@@ -1,7 +1,7 @@
 {
   "name": "@hackdevcode/dsh-secret-redaction",
   "description": "Secret redaction: keeps API keys and private keys out of cloud model requests and telemetry, filling them back in for local tools",
-  "version": "0.3.0-rc.2",
+  "version": "0.3.0-rc.4",
   "publishConfig": {
     "access": "public"
   },

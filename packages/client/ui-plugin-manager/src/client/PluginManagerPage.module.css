@@ -483,6 +483,12 @@
   color: var(--dsw-alias-label-secondary);
 }
 
+/* A long catalog or component list reveals the remaining entries one window at a time. */
+.showMore {
+  align-self: center;
+  flex: none;
+}
+
 @media (hover: hover) {
   .groupMore:hover {
     color: var(--dsw-alias-label-secondary);

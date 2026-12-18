@@ -38,6 +38,10 @@ interface EventWindowLeaf {
   readonly kind: 'leaf'
   readonly entries: readonly SessionEventLikeEntry[]
   readonly length: number
+  /** Highest event seq in this subtree; `-Infinity` for an empty window. */
+  readonly maxSeq: number
+  /** Attempt ids with at least one transient row in this subtree. */
+  readonly transients: ReadonlySet<LlmAttemptId> | undefined
 }
 
 interface EventWindowConcat {
@@ -45,16 +49,171 @@ interface EventWindowConcat {
   readonly left: EventWindowNode
   readonly right: EventWindowNode
   readonly length: number
+  /** Highest event seq in this subtree; `-Infinity` for an empty window. */
+  readonly maxSeq: number
+  /** Attempt ids with at least one transient row in this subtree. */
+  readonly transients: ReadonlySet<LlmAttemptId> | undefined
 }
 
 type EventWindowNode = EventWindowLeaf | EventWindowConcat
 
-function leaf(entries: readonly SessionEventLikeEntry[]): EventWindowLeaf {
-  return { kind: 'leaf', entries, length: entries.length }
+const EMPTY_LEAF: EventWindowLeaf = {
+  kind: 'leaf',
+  entries: [],
+  length: 0,
+  maxSeq: -Infinity,
+  transients: undefined,
 }
 
-function concat(left: EventWindowNode, right: EventWindowNode): EventWindowConcat {
-  return { kind: 'concat', left, right, length: left.length + right.length }
+function mergeTransients(
+  left: ReadonlySet<LlmAttemptId> | undefined,
+  right: ReadonlySet<LlmAttemptId> | undefined,
+): ReadonlySet<LlmAttemptId> | undefined {
+  if (left === undefined) return right
+  if (right === undefined) return left
+  let merged: Set<LlmAttemptId> | undefined
+  for (const attemptId of right) {
+    if (!left.has(attemptId)) {
+      merged ??= new Set(left)
+      merged.add(attemptId)
+    }
+  }
+  return merged ?? left
+}
+
+function makeLeaf(entries: readonly SessionEventLikeEntry[]): EventWindowLeaf {
+  if (entries.length === 0) return EMPTY_LEAF
+  let maxSeq = -Infinity
+  let transients: Set<LlmAttemptId> | undefined
+  // Indexed traversal keeps window metadata independent from the caller's
+  // array iterator (settlement must not force a full materialization pass).
+  for (let index = 0; index < entries.length; index++) {
+    const candidate = entries[index]
+    if (candidate === undefined) continue
+    const seq = candidate.event.seq
+    if (seq > maxSeq) maxSeq = seq
+    if (candidate.type === 'transient') {
+      transients ??= new Set<LlmAttemptId>()
+      transients.add(candidate.event.data.attemptId)
+    }
+  }
+  return { kind: 'leaf', entries, length: entries.length, maxSeq, transients }
+}
+
+function concat(left: EventWindowNode, right: EventWindowNode): EventWindowNode {
+  if (left.length === 0) return right
+  if (right.length === 0) return left
+  return {
+    kind: 'concat',
+    left,
+    right,
+    length: left.length + right.length,
+    maxSeq: Math.max(left.maxSeq, right.maxSeq),
+    transients: mergeTransients(left.transients, right.transients),
+  }
+}
+
+function hasTransientAttempt(node: EventWindowNode, attemptId: LlmAttemptId): boolean {
+  return node.transients !== undefined && node.transients.has(attemptId)
+}
+
+function filterLeafAttempt(leaf: EventWindowLeaf, attemptId: LlmAttemptId): EventWindowLeaf {
+  const kept: SessionEventLikeEntry[] = []
+  for (let index = 0; index < leaf.entries.length; index++) {
+    const candidate = leaf.entries[index]
+    if (candidate === undefined) continue
+    if (candidate.type === 'transient' && candidate.event.data.attemptId === attemptId) continue
+    kept.push(candidate)
+  }
+  if (kept.length === leaf.entries.length) return leaf
+  return makeLeaf(kept)
+}
+
+/**
+ * Remove one attempt's transient rows without traversing subtrees whose
+ * metadata proves they hold none of that attempt's transients.
+ */
+function removeAttempt(root: EventWindowNode, attemptId: LlmAttemptId): EventWindowNode {
+  if (!hasTransientAttempt(root, attemptId)) return root
+  interface RemovalTask {
+    readonly node: EventWindowNode
+    readonly visited: boolean
+  }
+  const tasks: RemovalTask[] = [{ node: root, visited: false }]
+  const replaced = new Map<EventWindowNode, EventWindowNode>()
+  while (tasks.length > 0) {
+    const task = tasks.pop() as RemovalTask
+    const node = task.node
+    if (!hasTransientAttempt(node, attemptId)) {
+      replaced.set(node, node)
+      continue
+    }
+    if (node.kind === 'leaf') {
+      replaced.set(node, filterLeafAttempt(node, attemptId))
+      continue
+    }
+    if (!task.visited) {
+      tasks.push({ node, visited: true })
+      tasks.push({ node: node.right, visited: false })
+      tasks.push({ node: node.left, visited: false })
+      continue
+    }
+    const left = replaced.get(node.left) ?? node.left
+    const right = replaced.get(node.right) ?? node.right
+    replaced.set(node, left === node.left && right === node.right ? node : concat(left, right))
+  }
+  return replaced.get(root) ?? root
+}
+
+/**
+ * Insert one durable settlement at the first entry whose seq exceeds its seq,
+ * or append it when every entry is older. Subtrees with no larger seq are
+ * skipped through metadata instead of materializing the complete window.
+ */
+function insertOrdered(root: EventWindowNode, entry: SessionAssistantSettlementEntry): EventWindowNode {
+  const target = entry.event.seq
+  if (root.length === 0) return makeLeaf([entry])
+  if (root.maxSeq <= target) return concat(root, makeLeaf([entry]))
+  interface DescentStep {
+    readonly node: EventWindowConcat
+    readonly descendedLeft: boolean
+  }
+  const path: DescentStep[] = []
+  let node = root
+  while (node.kind === 'concat') {
+    if (node.left.maxSeq > target) {
+      path.push({ node, descendedLeft: true })
+      node = node.left
+    } else {
+      path.push({ node, descendedLeft: false })
+      node = node.right
+    }
+  }
+  let insertionIndex = 0
+  while (insertionIndex < node.entries.length) {
+    const candidate = node.entries[insertionIndex]
+    if (candidate !== undefined && candidate.event.seq > target) break
+    insertionIndex += 1
+  }
+  const nextEntries: SessionEventLikeEntry[] = []
+  for (let index = 0; index < insertionIndex; index++) {
+    const candidate = node.entries[index]
+    if (candidate !== undefined) nextEntries.push(candidate)
+  }
+  nextEntries.push(entry)
+  for (let index = insertionIndex; index < node.entries.length; index++) {
+    const candidate = node.entries[index]
+    if (candidate !== undefined) nextEntries.push(candidate)
+  }
+  let result: EventWindowNode = makeLeaf(nextEntries)
+  for (let index = path.length - 1; index >= 0; index--) {
+    const step = path[index]
+    if (step === undefined) continue
+    result = step.descendedLeft
+      ? concat(result, step.node.right)
+      : concat(step.node.left, result)
+  }
+  return result
 }
 
 function materialize(node: EventWindowNode): readonly SessionEventLikeEntry[] {
@@ -119,7 +278,7 @@ export type SessionEventSource = ObservableSnapshot<SessionEventWindow>
 /** Session-owned event feed; every accepted window mutation publishes synchronously. */
 export class MutableSessionEventSource implements SessionEventSource {
   private readonly listeners = new Set<() => void>()
-  private window: EventWindowNode = leaf([])
+  private window: EventWindowNode = EMPTY_LEAF
   private snapshot: SessionEventWindow = windowSnapshot(
     this.window,
     false,
@@ -146,7 +305,7 @@ export class MutableSessionEventSource implements SessionEventSource {
    * @param hasMore - whether older history remains.
    */
   replace(entries: readonly SessionEventLikeEntry[], hasMore: boolean): void {
-    this.window = leaf(entries)
+    this.window = makeLeaf(entries)
     this.publish(hasMore, { kind: 'replace', entries })
   }
 
@@ -156,7 +315,7 @@ export class MutableSessionEventSource implements SessionEventSource {
    * @param hasMore - whether still older history remains.
    */
   prepend(entries: readonly SessionEventLikeEntry[], hasMore: boolean): void {
-    this.window = concat(leaf(entries), this.window)
+    this.window = concat(makeLeaf(entries), this.window)
     this.publish(hasMore, { kind: 'prepend', entries })
   }
 
@@ -166,7 +325,7 @@ export class MutableSessionEventSource implements SessionEventSource {
    */
   append(entry: SessionEventLikeEntry): void {
     const entries = [entry]
-    this.window = concat(this.window, leaf(entries))
+    this.window = concat(this.window, makeLeaf(entries))
     this.publish(this.snapshot.hasMore, {
       kind: 'append',
       entries,
@@ -179,15 +338,9 @@ export class MutableSessionEventSource implements SessionEventSource {
    * @param entry - durable settlement committed for that attempt.
    */
   settleAssistant(attemptId: LlmAttemptId, entry?: SessionAssistantSettlementEntry): void {
-    const entries = materialize(this.window).filter(candidate => (
-      candidate.type !== 'transient' || candidate.event.data.attemptId !== attemptId
-    ))
-    if (entry !== undefined) {
-      const index = entries.findIndex(candidate => candidate.event.seq > entry.event.seq)
-      if (index < 0) entries.push(entry)
-      else entries.splice(index, 0, entry)
-    }
-    this.window = leaf(entries)
+    let window = removeAttempt(this.window, attemptId)
+    if (entry !== undefined) window = insertOrdered(window, entry)
+    this.window = window
     this.publish(this.snapshot.hasMore, {
       kind: 'settle-assistant',
       attemptId,

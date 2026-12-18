@@ -7,7 +7,7 @@ kind: "package-group"
 
 ## Summary
 
-DSH Computer Use observes and operates applications on macOS and Windows. Its shared registry allows one desktop provider per composition.
+DSH Computer Use observes and operates applications on macOS, Windows and Linux (Linux through the Cua Driver native provider). Its shared registry allows one desktop provider per composition.
 
 ## Table of Contents
 
@@ -32,6 +32,9 @@ Choose one provider and mount the shared registration service.
 | [`cua-mcp`](cua-mcp/README.md) | Computer Use as an MCP stdio server for external agent harnesses, served by the `cua-mcp` profile | — |
 | [`app-cast`](app-cast/README.md) | Preview the windows operated by a Session in Desktop | — |
 | [`cua-animations`](cua-animations/README.md) | Draw a border and pointer on the windows that Computer Use operates | — |
+| [`cua`](cua/README.md) | Shared app/window objects, `cua` and `cua_run_code` tools, application consent, and program runtime | Registers `dsh-cua` on `ctx.computerUse` |
+| [`cua-macos`](cua-macos/README.md) | macOS native provider backed by the Swift helper | Registers on `ctx.computerUse` |
+| [`computer-use-cua-driver-native`](computer-use-cua-driver-native/README.md) | Cua Driver native provider backed by the Rust SDK | Registers `cua-driver-native` on `ctx.computerUse` |
 
 <a id="related-documentation"></a>
 ## Related documentation

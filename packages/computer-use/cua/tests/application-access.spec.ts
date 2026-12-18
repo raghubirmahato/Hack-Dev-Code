@@ -261,20 +261,12 @@ it.each([
       : 'Once allowed, the agent can view and operate this app for this session.',
     intent: { kind: 'approval', approve: 'Allow for this session', reject: 'Deny',
       subject: { name: 'Test application' }, display: {
-        question: { en: 'Allow agent to control this application via computer use?',
-          zh: '允许智能体自动操作此应用吗？',
-          ja: 'エージェントが Computer Use でこのアプリを操作することを許可しますか？' },
+        question: { en: 'Allow agent to control this application via computer use?' },
         detail: writable
-          ? { en: 'Once allowed, the agent can view and operate this app. You can manage app permissions anytime in plugin settings.',
-            zh: '允许后，智能体将能够查看并操作此应用。你可随时在插件设置中管理应用权限。',
-            ja: '許可すると、エージェントはこのアプリの内容を確認して操作できます。アプリの権限はプラグイン設定からいつでも管理できます。' }
-          : { en: 'Once allowed, the agent can view and operate this app for this session.',
-            zh: '允许后，智能体将能在本会话内查看并操作此应用。',
-            ja: '許可すると、エージェントはこのセッション中にこのアプリの内容を確認して操作できます。' },
+          ? { en: 'Once allowed, the agent can view and operate this app. You can manage app permissions anytime in plugin settings.' }
+          : { en: 'Once allowed, the agent can view and operate this app for this session.' },
         ...(writable ? {} : {
-          approve: { en: 'Allow for this session', zh: '本会话允许', ja: 'このセッションで許可',
-            es: 'Permitir durante esta sesión', fr: 'Autoriser pour cette session', de: 'Für diese Sitzung zulassen',
-            ru: 'Разрешить для этого сеанса', pt: 'Permitir nesta sessão' },
+          approve: { en: 'Allow for this session' },
         }),
       },
     },

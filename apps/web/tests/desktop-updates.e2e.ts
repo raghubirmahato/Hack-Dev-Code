@@ -47,10 +47,10 @@ describe('web e2e: Desktop update workspace chrome', () => {
           await page.goto(scaffold.authenticatedUrl, { waitUntil: 'load' })
           await page.waitForSelector('[class*="frame"]')
           await expect.poll(() => page.evaluate(() => (window as FixtureWindow).updateFixture.listeners.size)).toBe(1)
-          const availableLabel = locale === 'zh-CN' ? '\u65b0\u7248\u672c' : 'Update'
-          const retryLabel = locale === 'zh-CN' ? '\u91cd\u8bd5\u66f4\u65b0' : 'Retry update'
-          const errorDetail = locale === 'zh-CN' ? '\u4e0b\u8f7d\u66f4\u65b0\u5931\u8d25\uff0c\u8bf7\u91cd\u8bd5\u3002' : 'Could not download the update. Please try again.'
-          const readyLabel = locale === 'zh-CN' ? '\u5b89\u88c5\u5e76\u91cd\u542f' : 'Install and Restart'
+          const availableLabel = 'Update'
+          const retryLabel = 'Retry update'
+          const errorDetail = 'Could not download the update. Please try again.'
+          const readyLabel = 'Install and Restart'
           const version = '0.1.5-nightly.20260911'
           // The carrier exposes semantic states; Web copy follows its own locale.
           const available = presentDesktopUpdate({ phase: 'available', version })
@@ -80,8 +80,8 @@ describe('web e2e: Desktop update workspace chrome', () => {
           await expect.poll(opens).toBe(2)
           await page.screenshot({ path: join(evidence, 'downloading.png') })
 
-          const collapse = locale === 'zh-CN' ? '\u6536\u8d77\u4fa7\u8fb9\u680f' : 'Collapse sidebar'
-          const expand = locale === 'zh-CN' ? '\u6253\u5f00\u4fa7\u8fb9\u680f' : 'Open sidebar'
+          const collapse = 'Collapse sidebar'
+          const expand = 'Open sidebar'
           await page.getByRole('button', { name: collapse, exact: true }).click()
           const toggle = page.getByRole('button', { name: expand, exact: true })
           const badge = toggle.getByRole('img', { name: '58%', exact: true })

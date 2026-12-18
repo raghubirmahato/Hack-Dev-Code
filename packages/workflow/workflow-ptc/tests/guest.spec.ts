@@ -347,6 +347,44 @@ describe('workflow child results', () => {
     await expect(active).resolves.toMatchObject({ value: ['0', '1', '2'], stopReason: 'completed' })
     expect(test.requests.map(request => request.prompt)).toEqual(['one', 'two', 'three'])
   })
+
+  it('serializes concurrent agent() calls sharing a session name while other names proceed', async () => {
+    const results = [
+      Promise.withResolvers<ChildResult>(),
+      Promise.withResolvers<ChildResult>(),
+      Promise.withResolvers<ChildResult>(),
+      Promise.withResolvers<ChildResult>(),
+    ]
+    const test = fixture(`
+      return await parallel([
+        () => agent('shared-one', { session: 'shared' }),
+        () => agent('shared-two', { session: 'shared' }),
+        () => agent('other', { session: 'other' }),
+        () => agent('unnamed'),
+      ])
+    `, { childResult: ({ callId }) => results[callId - 1]!.promise })
+    const active = runWorkflowGuest(test.host)
+    try {
+      await setImmediate()
+      // shared-two waits for shared-one to settle; other session names and unnamed calls do not.
+      expect(test.requests.map(request => request.prompt)).toEqual(['shared-one', 'other', 'unnamed'])
+      expect(test.disposed).toEqual([])
+      results[0]!.resolve({ output: [{ type: 'text', text: 'first' }], stopReason: 'completed' })
+      await setImmediate()
+      expect(test.requests.map(request => request.prompt)).toEqual(['shared-one', 'other', 'unnamed', 'shared-two'])
+      expect(test.disposed).toEqual([1])
+      results[3]!.resolve({ output: [{ type: 'text', text: 'second' }], stopReason: 'completed' })
+      results[1]!.resolve({ output: [{ type: 'text', text: 'other-reply' }], stopReason: 'completed' })
+      results[2]!.resolve({ output: [{ type: 'text', text: 'unnamed-reply' }], stopReason: 'completed' })
+      await expect(active).resolves.toMatchObject({
+        value: ['first', 'second', 'other-reply', 'unnamed-reply'],
+        stopReason: 'completed',
+      })
+    } finally {
+      for (const result of results) result.resolve({ output: [], stopReason: 'cancelled' })
+      await active
+    }
+  })
 })
 
 describe('workflow script validation', () => {

@@ -61,7 +61,7 @@ it('recognizes a delivered browser session when the pairing result crosses the l
     })
     expect((await applicant.goto(scaffold.baseUrl))?.status()).toBe(401)
     const created = applicant.waitForResponse(response => new URL(response.url()).pathname.endsWith('/pairing/request'))
-    await applicant.getByRole('button', { name: '\u7533\u8bf7\u914d\u5bf9', exact: true }).click()
+    await applicant.getByRole('button', { name: 'Request to pair', exact: true }).click()
     const ticket = await (await created).json() as { expiresInMs: number }
     await applicant.locator('#auth-pair-code').waitFor()
     const code = await applicant.locator('#auth-pair-code').innerText()
@@ -70,9 +70,11 @@ it('recognizes a delivered browser session when the pairing result crosses the l
     await expect.poll(() => applicant.evaluate(() => document.documentElement.dataset.completionHeld), { timeout: 15_000 }).toBe('true')
 
     const delivered = (await applicant.context().cookies()).some(cookie => cookie.name.startsWith('dsh-remote-') && cookie.httpOnly)
-    const protectedResponse = await applicant.request.get(scaffold.baseUrl)
-    const protectedStatus = protectedResponse.status()
-    await protectedResponse.dispose()
+    // Fetch from the page so Chromium resolves the public host and sends its cookie.
+    const protectedStatus = await applicant.evaluate(async () => {
+      const response = await fetch(document.baseURI, { method: 'GET', cache: 'no-store' })
+      return response.status
+    })
     expect(delivered).toBe(true)
     expect(protectedStatus).toBe(200)
     expect(await applicant.evaluate(() => '__DSH_BOOT__' in window)).toBe(false)

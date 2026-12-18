@@ -38,10 +38,13 @@ describe('U3 upstream 0.3.0 feature defaults and telemetry boundaries', () => {
     expect(webNames.has('@hackdevcode/dsh-device-hub')).toBe(true)
     expect(webNames.has('@hackdevcode/dsh-client-ui-device-info')).toBe(true)
 
-    // cua-driver, chrome, and cua-animations on by default in web-app cua.patch.yml
-    expect(cuaRows.some(row => row.id === 'cua-driver' && row.name === '@hackdevcode/dsh-computer-use-cua-driver-native')).toBe(true)
+    // The Cua Driver (directly on Linux, under the Computer use switch on Windows), chrome, and cua-animations on by default
+    expect(cuaRows.some(row => row.id === 'cua-driver-linux' && row.name === '@hackdevcode/dsh-computer-use-cua-driver-native')).toBe(true)
     expect(cuaRows.some(row => row.id === 'chrome' && row.name === '@hackdevcode/dsh-browser-use-chrome-devtools-mcp')).toBe(true)
     const runtimeRows = (cuaRows.find(row => row.id === 'cua-runtime')?.config ?? []) as EntryOptions[]
+    const driverRow = runtimeRows.find(row => row.id === 'cua-driver')
+    expect(driverRow?.name).toBe('@hackdevcode/dsh-computer-use-cua-driver-native')
+    expect(driverRow?.inject).toEqual(['cuaEnabled'])
     const animationsRow = runtimeRows.find(row => row.id === 'cua-animations')
     expect(animationsRow?.name).toBe('@hackdevcode/dsh-cua-animations')
     expect(animationsRow?.disabled).toBeUndefined()
@@ -51,7 +54,7 @@ describe('U3 upstream 0.3.0 feature defaults and telemetry boundaries', () => {
     expect(execHostRows.map(row => row.name)).toEqual([
       '@hackdevcode/dsh-exec-host',
       '@hackdevcode/dsh-exec-host-ssh-config',
-      '@hackdevcode/dsh-tool-exec-host',
+      '@hackdevcode/dsh-exec-host-policy',
       '@hackdevcode/dsh-client-ui-exec-host',
     ])
   })

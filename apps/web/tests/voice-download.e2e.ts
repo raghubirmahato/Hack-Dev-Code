@@ -5,10 +5,10 @@ import { createServer, type ServerResponse } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { chromium, type Browser } from 'playwright'
+import { chromium, type Browser, type Page } from 'playwright'
 import { expect, it, onTestFinished } from 'vitest'
 import { captureStableAria, compareOrRefreshGolden, launchWebScaffold, watchConsole, webSnapshotMode, type WebScaffold } from './scaffold.ts'
-import { newEnglishPage } from './support.ts'
+import { newEnglishPage, openSettings } from './support.ts'
 
 /** Model download only: the shipped cloud recognizer would change automatic selection and its setup guidance. */
 const LOCAL_ONLY = '- id: speech-to-text-deepseek\n  disabled: true\n'
@@ -17,6 +17,13 @@ const bundle = fileURLToPath(new URL('../../../packages/experimental/voice-input
 const expected = fileURLToPath(new URL('./expected/voice-download.expected.md', import.meta.url))
 // The input-device picker on the same page shows its own alert when headless Chromium offers no microphone.
 const DOWNLOAD_ALERT = '[role="alert"]:has-text("Download source")'
+
+async function openVoicePluginSettings(page: Page): Promise<void> {
+  await openSettings(page, 'en')
+  const settings = page.getByRole('dialog', { name: 'Settings', exact: true })
+  await settings.getByRole('button', { name: 'Plugins', exact: true }).click()
+  await settings.waitFor({ state: 'hidden' })
+}
 
 it('shows the failed asset, actual download source and recovery advice, then retries on request', async () => {
   const resources: { scaffold?: WebScaffold; browser?: Browser } = {}
@@ -47,10 +54,11 @@ it('shows the failed asset, actual download source and recovery advice, then ret
   resources.browser = browser
   const page = await newEnglishPage(browser), tripwire = watchConsole(page)
   await page.goto(scaffold.authenticatedUrl)
-  await page.getByRole('button', { name: 'Plugins', exact: true }).click()
+  await openVoicePluginSettings(page)
   await page.locator('[data-plugin-package="@hackdevcode/dsh-experimental-voice-input-bundle"]').getByRole('button').click()
-  await page.getByRole('button', { name: 'Download and prepare', exact: true }).click()
-  const alert = page.getByRole('alert').filter({ hasText: 'Download source' })
+  const sensevoice = page.locator('[data-speech-provider="sensevoice-local"]')
+  await sensevoice.getByRole('button', { name: 'Download and prepare', exact: true }).click()
+  const alert = sensevoice.getByRole('alert').filter({ hasText: 'Download source' })
   await alert.waitFor()
   expect(await alert.textContent()).toContain('HTTP 503')
   expect(await alert.textContent()).toContain(`Download source: ${origin}`)
@@ -59,7 +67,7 @@ it('shows the failed asset, actual download source and recovery advice, then ret
   await compareOrRefreshGolden(expected,
     (await captureStableAria(page, DOWNLOAD_ALERT, scaffold.workspaceCwd)).replaceAll(origin, 'https://model-mirror.example'), webSnapshotMode())
   status = 404
-  await page.getByRole('button', { name: 'Retry preparation', exact: true }).click()
+  await sensevoice.getByRole('button', { name: 'Retry preparation', exact: true }).click()
   await expect.poll(() => alert.textContent()).toContain('HTTP 404')
   expect(requests).toHaveLength(2)
   expect(tripwire.pageErrors).toEqual([])
@@ -107,13 +115,14 @@ it.each([{ winner: 0, manual: false }, { winner: 1, manual: false }, { winner: 0
     const browser = await chromium.launch(); resources.browser = browser
     const page = await newEnglishPage(browser), tripwire = watchConsole(page)
     await page.goto(scaffold.authenticatedUrl)
-    await page.getByRole('button', { name: 'Plugins', exact: true }).click()
+    await openVoicePluginSettings(page)
     await page.locator('[data-plugin-package="@hackdevcode/dsh-experimental-voice-input-bundle"]').getByRole('button').click()
-    const picker = page.getByLabel('Model download source', { exact: true })
+    const sensevoice = page.locator('[data-speech-provider="sensevoice-local"]')
+    const picker = sensevoice.getByLabel('Model download source', { exact: true })
     await picker.waitFor()
     if (manual) await picker.selectOption(origins[winner]!)
-    await page.getByRole('button', { name: 'Download and prepare', exact: true }).click()
-    const alert = page.getByRole('alert').filter({ hasText: 'Download source' })
+    await sensevoice.getByRole('button', { name: 'Download and prepare', exact: true }).click()
+    const alert = sensevoice.getByRole('alert').filter({ hasText: 'Download source' })
     await alert.waitFor()
     expect(downloads).toEqual(manual ? [winner] : [winner, 1 - winner])
     expect(requestedPaths).toHaveLength(manual ? 1 : 4)

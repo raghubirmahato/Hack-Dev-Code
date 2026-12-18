@@ -119,6 +119,7 @@ export const VIEWER_ENDPOINT_CLASSES = {
   'customize/addSite': 'owner-only', // owner Customize settings: opens a sign-in browser on the Host and keeps its session
   'customize/connect': 'owner-only', // owner Customize settings: servers, keys, connectors and skills
   'customize/connectApp': 'owner-only', // owner App Control: probes an installed app on the Host and gives agents full control of it
+  'customize/chromeProfiles': 'owner-only', // owner Customize settings: lists Chrome profiles on the Host
   'customize/disconnect': 'owner-only', // owner Customize settings: servers, keys, connectors and skills
   'customize/installSkill': 'owner-only', // owner Customize settings: servers, keys, connectors and skills
   'customize/installedApps': 'owner-only', // owner App Control: lists the apps installed on the Host's machine
@@ -132,6 +133,7 @@ export const VIEWER_ENDPOINT_CLASSES = {
   'customize/removeSkill': 'owner-only', // owner Customize settings: servers, keys, connectors and skills
   'customize/saveCustom': 'owner-only', // owner Customize settings: servers, keys, connectors and skills
   'customize/setApp': 'owner-only', // owner App Control: offers a connected app to agents or stops offering it
+  'customize/setSiteProfile': 'owner-only', // owner Customize settings: binds a website session to a Chrome profile
   'customize/setServer': 'owner-only', // owner Customize settings: servers, keys, connectors and skills
   'commands/execute': 'owner-only', // owner executes a slash command
   'job/kill': 'owner-only', // owner background jobs
@@ -220,8 +222,14 @@ export const VIEWER_ENDPOINT_CLASSES = {
   'speech/transcribePhrase': 'owner-only', // owner live phrase dictation
   'liveTalk/isActive': 'owner-only', // owner live talk status
   'liveTalk/latestReply': 'owner-only', // owner live talk reply text, spoken only on the owner's device
+  'liveTalk/overlayState': 'owner-only', // owner live talk overlay state on the owner's screen
+  'liveTalk/prefetch': 'owner-only', // owner live talk prefetch on the owner's device
   'liveTalk/reportTurnOutcome': 'owner-only', // owner live talk self-improvement telemetry
   'liveTalk/setActive': 'owner-only', // owner live talk voice guidance toggle
+  'liveTalk/setOverlayAnnotations': 'owner-only', // owner live talk overlay annotations on the owner's screen
+  'liveTalk/clearOverlayAnnotations': 'owner-only', // owner live talk overlay annotations on the owner's screen
+  'liveTalk/controlOverlay': 'owner-only', // owner live talk overlay controls on the owner's screen
+  'liveTalk/overlayControl': 'owner-only', // owner live talk overlay controls on the owner's screen
   'readAloud/configure': 'owner-only', // owner preference
   'readAloud/follow': 'owner-only', // owner read-aloud; synthesis is billed to the owner
   'readAloud/plan': 'owner-only', // owner read-aloud
@@ -310,6 +318,10 @@ export const VIEWER_ENDPOINT_CLASSES = {
   'learning/resolveProposal': 'owner-only',
   'learning/dismissProposal': 'owner-only',
   'learning/deletePlaybook': 'owner-only',
+  'learning/deleteVoicePreference': 'owner-only',
+  'learning/inspectPlaybook': 'owner-only',
+  'learning/approvePlaybookProposal': 'owner-only',
+  'learning/rollbackPlaybook': 'owner-only',
 } as const satisfies Readonly<Record<string, ViewerEndpointClass>>
 
 /**

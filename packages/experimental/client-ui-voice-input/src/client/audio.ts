@@ -7,6 +7,8 @@ export interface RecordingStartOptions {
   readonly onPhrase?: (wav: Uint8Array<ArrayBuffer>) => void
   /** Optional VAD pause and threshold tuning for phrase cuts. */
   readonly segmenter?: PhraseSegmenterOptions
+  /** Request browser acoustic echo cancellation (used by Live talk so playback does not self-trigger barge-in). */
+  readonly echoCancellation?: boolean
 }
 
 /** Capture failure whose message is localized by the caller. */
@@ -55,6 +57,7 @@ export class Recording {
   private worklet: AudioWorkletNode | undefined
   private workletUrl: string | undefined
   private segmenter: PhraseSegmenter | undefined
+  private phraseSampleRate = 16_000
   private samples = new Float32Array(256)
   private chunks: Blob[] = []
   private readonly lifetime = new AbortController()
@@ -67,13 +70,23 @@ export class Recording {
    * @param onError - receives device interruptions before resource release completes.
    * @returns after the level analyser starts; cancelled grants release their tracks immediately.
    */
-  async preview(onError?: (error: RecordingError) => void): Promise<void> {
+  async preview(onError?: (error: RecordingError) => void, options?: Pick<RecordingStartOptions, 'echoCancellation'>): Promise<void> {
     const devices = (navigator as Partial<Navigator>).mediaDevices
     if (!devices) throw new RecordingError('unavailable')
     let stream: MediaStream
     try {
-      stream = await devices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true,
-        ...(this.deviceId === '' ? {} : { deviceId: { exact: this.deviceId } }) }, video: false })
+      // Manual dictation keeps raw microphone PCM: call/WebRTC processing amplifies and clips quiet speech,
+      // and aggressive noise suppression smears consonants that recognition models rely on. Live talk opts
+      // into browser echo cancellation so its own spoken playback does not trigger a false barge-in.
+      stream = await devices.getUserMedia({
+        audio: {
+          echoCancellation: options?.echoCancellation === true,
+          noiseSuppression: false,
+          autoGainControl: false,
+          ...(this.deviceId === '' ? {} : { deviceId: { exact: this.deviceId } }),
+        },
+        video: false,
+      })
     } catch (error) {
       if (error instanceof DOMException) {
         if (error.name === 'NotAllowedError') throw new RecordingError('permission')
@@ -102,7 +115,7 @@ export class Recording {
    */
   async start(onError?: (error: RecordingError) => void, options?: RecordingStartOptions): Promise<void> {
     if (typeof MediaRecorder === 'undefined') throw new RecordingError('unavailable')
-    await this.preview(onError)
+    await this.preview(onError, { echoCancellation: options?.echoCancellation === true })
     if (this.lifetime.signal.aborted) throw new RecordingError('cancelled')
     try {
       if (options?.onPhrase !== undefined && this.context !== undefined && this.stream !== undefined) {
@@ -120,9 +133,10 @@ export class Recording {
     const workletHost = (context as Partial<AudioContext>).audioWorklet
     if (onPhrase === undefined || workletHost === undefined
       || typeof AudioWorkletNode !== 'function' || typeof URL.createObjectURL !== 'function') return
-    const segmenter = new PhraseSegmenter(options.segmenter)
-    this.segmenter = segmenter
     const sampleRate = context.sampleRate || 16_000
+    const segmenter = new PhraseSegmenter({ ...options.segmenter, sampleRate })
+    this.segmenter = segmenter
+    this.phraseSampleRate = sampleRate
     const workletSource = [
       'class DshPcmTap extends AudioWorkletProcessor {',
       '  process(inputs) {',
@@ -142,8 +156,8 @@ export class Recording {
       const worklet = new AudioWorkletNode(context, 'dsh-pcm-tap')
       worklet.port.onmessage = (event: MessageEvent<Float32Array>) => {
         if (this.lifetime.signal.aborted) return
-        const resampled = resampleTo16k(event.data, sampleRate)
-        for (const phrase of segmenter.push(resampled)) onPhrase(encodeWave(phrase))
+        // Resample each completed phrase as a whole so block boundaries keep phase and duration continuity.
+        for (const phrase of segmenter.push(event.data)) onPhrase(encodeWave(resampleTo16k(phrase, sampleRate)))
       }
       source.connect(worklet)
       this.worklet = worklet
@@ -160,7 +174,7 @@ export class Recording {
   flushPendingPhrase(): Uint8Array<ArrayBuffer> | undefined {
     const trailing = this.segmenter?.flush()
     if (trailing === undefined || trailing.length === 0) return undefined
-    return encodeWave(trailing)
+    return encodeWave(resampleTo16k(trailing, this.phraseSampleRate))
   }
 
   private interrupted(onError: ((error: RecordingError) => void) | undefined): void {
@@ -257,6 +271,7 @@ export class Recording {
     }
     this.segmenter?.reset()
     this.segmenter = undefined
+    this.phraseSampleRate = 16_000
     const context = this.context
     this.context = undefined
     this.analyser = undefined

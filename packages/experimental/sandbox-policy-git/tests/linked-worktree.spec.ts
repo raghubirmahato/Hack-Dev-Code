@@ -3,7 +3,7 @@ import { mkdir, readFile, rm, symlink, writeFile } from 'node:fs/promises'
 import { join, relative } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { linkedWorktree } from '../src/linked-worktree.ts'
-import { cleanup, filesystem, git, repository, scratch, worktree } from './harness.ts'
+import { cleanup, filesystem, git, overwrite, repository, scratch, worktree } from './harness.ts'
 
 const signal = new AbortController().signal
 
@@ -65,8 +65,8 @@ describe('layouts Git writes', () => {
     const { base, repo, read } = await layout()
     const linked = await worktree(repo, base, 'relative')
     const admin = join(repo, '.git', 'worktrees', 'relative')
-    await writeFile(join(linked, '.git'), `gitdir: ${relative(linked, admin)}\n`)
-    await writeFile(join(admin, 'gitdir'), `${relative(admin, join(linked, '.git'))}\n`)
+    await overwrite(join(linked, '.git'), `gitdir: ${relative(linked, admin)}\n`)
+    await overwrite(join(admin, 'gitdir'), `${relative(admin, join(linked, '.git'))}\n`)
     expect((await readFile(join(admin, 'commondir'), 'utf8')).trim()).toBe('../..')
 
     expect(await read(linked)).toBe(join(repo, '.git'))
@@ -216,11 +216,11 @@ describe('pointer file size', () => {
     const admin = join(repo, '.git', 'worktrees', 'sized')
     for (const file of [join(linked, '.git'), join(admin, 'commondir'), join(admin, 'gitdir')]) {
       const text = (await readFile(file, 'utf8')).trimEnd()
-      await writeFile(file, text.padEnd(8192, '\n'))
+      await overwrite(file, text.padEnd(8192, '\n'))
       expect(await read(linked)).toBe(join(repo, '.git'))
-      await writeFile(file, text.padEnd(8193, '\n'))
+      await overwrite(file, text.padEnd(8193, '\n'))
       await expect(read(linked)).rejects.toMatchObject({ code: 'FS_TOO_LARGE' })
-      await writeFile(file, `${text}\n`)
+      await overwrite(file, `${text}\n`)
     }
   })
 

@@ -40,7 +40,7 @@ The context group provides plugins that add model-visible context to each reques
 
 - [Session-reference subsystem](../../docs/subsystems/session-reference.md) — canonical mention URIs, snapshot semantics, and the stable error taxonomy.
 - [Working-directory subsystem](../../docs/subsystems/working-directory.md) — directory selection, recovery, and the directory context.
-- [Workspace-context decision record](../../.agents/notes/archived/feature/2026-06-24-workspace-context.md) — why instruction context is per-agent/per-session and durably logged.
+- Workspace-context decision record — why instruction context is per-agent/per-session and durably logged.
 - [Generated configuration catalog](../../docs/config-catalog.md) — every config field the group's packages accept.
 
 -----

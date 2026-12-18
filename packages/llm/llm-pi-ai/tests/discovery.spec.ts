@@ -425,6 +425,42 @@ describe('draft-provider model discovery', () => {
       .rejects.toMatchObject({ code: 'DISCOVERY_FAILED' })
   })
 
+  it('redacts credential-shaped values and the probe key from discovery failures', async () => {
+    const ctx = await harness()
+    const secret = ['sk', 'fixturevalue0123456789abcdef'].join('-')
+    const refused = await listingServer({ status: 500, body: '{}' })
+    const statusFailure = await ctx.llm.discoverModels('llm-pi-ai', {
+      baseURL: `${refused.url}/v1?token=${secret}`,
+      apiKey: secret,
+    }).catch((error: unknown) => error)
+    expect(statusFailure).toMatchObject({ code: 'DISCOVERY_FAILED' })
+    if (!(statusFailure instanceof Error)) throw new Error('expected a discovery failure')
+    expect(statusFailure.message).not.toContain(secret)
+
+    const endpoint = `https://gateway.example/v1?api_key=${secret}`
+    vi.stubGlobal('fetch', async () => {
+      throw new Error(`connect failed for ${endpoint} with ${secret}`)
+    })
+    const transportFailure = await ctx.llm.discoverModels('llm-pi-ai', {
+      baseURL: endpoint,
+      apiKey: secret,
+    }).catch((error: unknown) => error)
+    expect(transportFailure).toMatchObject({ code: 'DISCOVERY_FAILED' })
+    if (!(transportFailure instanceof Error)) throw new Error('expected a discovery failure')
+    expect(transportFailure.message).not.toContain(secret)
+    expect(String(transportFailure.cause)).not.toContain(secret)
+
+    const opaque = 'OpaqueProbeCredential-123'
+    vi.stubGlobal('fetch', async () => new Response('{}', { status: 500 }))
+    const opaqueFailure = await ctx.llm.discoverModels('llm-pi-ai', {
+      baseURL: `https://gateway.example/v1?api_key=${opaque}`,
+      apiKey: opaque,
+    }).catch((error: unknown) => error)
+    expect(opaqueFailure).toMatchObject({ code: 'DISCOVERY_FAILED' })
+    if (!(opaqueFailure instanceof Error)) throw new Error('expected a discovery failure')
+    expect(opaqueFailure.message).not.toContain(opaque)
+  })
+
   it.each(['azure-openai-responses', 'openai-codex-responses'])(
     'says it cannot interrogate %s rather than guessing a shape',
     async (api) => {

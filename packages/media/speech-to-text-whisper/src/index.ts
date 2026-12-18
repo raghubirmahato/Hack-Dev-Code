@@ -26,7 +26,7 @@ export {
   type WhisperRecognizerEngine,
   type WhisperStream,
 } from './inference.ts'
-export { SpeechInputError, validateInput, WHISPER_LANGUAGES } from './input.ts'
+export { boundWhisperPrompt, MAX_INITIAL_PROMPT_BYTES, SpeechInputError, validateInput, WHISPER_LANGUAGES } from './input.ts'
 export { orderModelSources } from './model-sources.ts'
 export { INITIAL_PROMPT_HEADER, startRecognitionServer } from './process-server.ts'
 export { readReady, readTranscript, WhisperWorker, type WhisperWorkerInternals } from './recognizer.ts'

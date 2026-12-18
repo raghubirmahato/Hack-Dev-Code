@@ -36,6 +36,8 @@ export const en = {
   extensionsTitle: 'Experimental',
   moreTitle: 'Experimental plugins',
   moreAction: 'More',
+  showMorePlugins: 'Show {count} more plugins',
+  showMoreComponents: 'Show {count} more components',
   tabsLabel: 'Plugin views',
   installedTab: 'My plugins',
   statusProblem: 'Problem',

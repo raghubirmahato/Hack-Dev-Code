@@ -15,6 +15,7 @@ import type { ToolCallId } from '@hackdevcode/dsh-llm/types'
 import { createUserMessage } from '@hackdevcode/dsh-llm'
 import AgentLoop from '@hackdevcode/dsh-agent-loop'
 import { mountAgentLoopTestDependencies } from '@hackdevcode/dsh-agent-loop-testkit'
+import { SESSION_FORMAT_VERSION } from '@hackdevcode/dsh-session'
 import type { SessionId } from '@hackdevcode/dsh-session'
 import * as JsonlSessionPersistence from '@hackdevcode/dsh-session-persistence-jsonl'
 import SubagentRuntime, { SubagentError } from '@hackdevcode/dsh-subagent'
@@ -27,7 +28,7 @@ import { MockAdapter, textResponse } from '../../../core/agent-loop/tests/mock-a
 import * as tool from '../src/index.ts'
 import { parkParent } from './park-parent.ts'
 import { TestSessionQuery } from './test-session-query.ts'
-import { loadStoredSession } from '../../subagent/tests/persistence-helpers.ts'
+import { loadStoredSession, seedStoredSession } from '../../subagent/tests/persistence-helpers.ts'
 import { bindSubagentActivation } from '../../subagent/tests/manager-internals.ts'
 
 /** One scripted response that may wait on a caller-released gate before streaming. */
@@ -496,6 +497,38 @@ describe('dsh-tool-subagent-control', () => {
     expect(tool.claimsOverlap('src/api', 'src/api-tests')).toBe(false)
   })
 
+  it('refuses absolute and parent-directory claim and release paths', async () => {
+    const { ctx, parent } = await setup([])
+    const bad = [
+      '/etc/passwd',
+      '\\server\\share\\x',
+      'C:\\src\\a.ts',
+      'c:/src',
+      '//server/share/x',
+      '../outside',
+      'src/../../outside',
+      'src\\..\\outside',
+      './..',
+      '  ../spaced  ',
+    ]
+    for (const path of bad) {
+      for (const action of ['claim', 'release']) {
+        const result = await callTool(ctx, 'team_board', { action, as: 'lead', paths: [path] }, parent)
+        expect(result.isError).toBe(true)
+        expect(result.error?.info?.name).toBe('ToolArgsError')
+        expect(text(result)).toContain(JSON.stringify(path))
+      }
+    }
+    // One invalid path rejects the whole call, even beside a valid path; nothing is claimed.
+    const mixed = await callTool(ctx, 'team_board', { action: 'claim', as: 'lead', paths: ['src/ok.ts', '../escape'] }, parent)
+    expect(mixed.isError).toBe(true)
+    expect(text(await callTool(ctx, 'team_board', { action: 'read' }, parent))).toBe('The board is empty.')
+    // Dots inside a file or folder name are not parent-directory traversal.
+    const valid = ['src/v1..2/a.ts', './src/ok.ts', 'src\\nested\\b.ts']
+    expect(text(await callTool(ctx, 'team_board', { action: 'claim', as: 'lead', paths: valid }, parent))).toBe('Claimed: src/v1..2/a.ts, ./src/ok.ts, src\\nested\\b.ts.')
+    expect(text(await callTool(ctx, 'team_board', { action: 'release', paths: ['src/v1..2/a.ts'] }, parent))).toBe('Released 1 of 1 path(s).')
+  })
+
   it('delivers a board post to a running subagent at its next step and lets it answer its parent', async () => {
     const release = Promise.withResolvers<undefined>()
     const { ctx, parent, adapter } = await setupWith(new GatedAdapter([
@@ -529,6 +562,40 @@ describe('dsh-tool-subagent-control', () => {
 
     release.resolve(undefined)
     await waitNoActivation(ctx, started.childId)
+  })
+
+  it('delivers a post addressed by display name once the member registers that name', async () => {
+    const release = Promise.withResolvers<undefined>()
+    const { ctx, parent, adapter } = await setupWith(new GatedAdapter([
+      { chunks: textResponse('child done'), gate: release.promise },
+    ]))
+    const started = await ctx.subagents.startActivation({
+      delivery: 'parent',
+      provider: 'spawn',
+      label: 'worker',
+      prompt: [{ type: 'text', text: 'build the client' }], parent,
+      signal: testToolSignal,
+    })
+    await vi.waitFor(() => { expect(adapter.requests).toHaveLength(1) })
+    const child = ctx.agents.get(started.childId)
+    if (child === undefined) throw new Error('expected a live child')
+    try {
+      // No member has registered "client" yet, so the post keeps the name as its address.
+      const posted = await callTool(ctx, 'team_board', { action: 'post', as: 'lead', to: 'client', kind: 'question', text: 'Which time zone?' }, parent)
+      expect(text(posted)).toContain('Posted #1 to @client')
+      expect(text(await callTool(ctx, 'team_board', { action: 'claim', as: 'client', paths: ['src/client'] }, child))).toContain('Claimed: src/client.')
+      // The next pre-step resolves the post's address against the name the child has now registered.
+      const decision = await agentEvents(ctx, child).waterfall('agent/pre-step', {
+        modelSelection: { provider: 'mock', model: 'mock' },
+        messages: [], turn: 2, step: 1, signal: new AbortController().signal,
+      }, () => Promise.resolve({ kind: 'enter' as const, messages: [] }))
+      const rendered = JSON.stringify(decision)
+      expect(rendered).toContain('New on the team board')
+      expect(rendered).toContain('#1 @lead -> @client (question): Which time zone?')
+    } finally {
+      release.resolve(undefined)
+      await waitNoActivation(ctx, started.childId)
+    }
   })
 
   it('does not push the posts of an agent that has finished, but keeps them on the board', async () => {
@@ -672,6 +739,51 @@ describe('dsh-tool-subagent-control', () => {
     expect(text(await callTool(ctx, 'team_board', { action: 'post', text: 'Second.' }, parent))).toContain('Posted #2')
   })
 
+  it('finds the root board of a resumed agent through stored ancestor headers', async () => {
+    const { ctx, parent, boardDir } = await setup([])
+    const middleId = brandString<SessionId>('cold-middle')
+    await seedStoredSession(ctx.sessionPersistence, {
+      version: SESSION_FORMAT_VERSION, id: middleId, createdAt: 1, isSeeded: false,
+      origin: 'subagent', parentSession: parent.id,
+    }, [])
+    const leafId = brandString<SessionId>('resumed-leaf')
+    await ctx.agents.create({
+      sessionId: leafId,
+      meta: { origin: 'subagent', parentSession: middleId },
+    })
+    const leaf = ctx.agents.get(leafId)
+    if (leaf === undefined) throw new Error('expected a live resumed leaf')
+    expect(text(await callTool(ctx, 'team_board', { action: 'post', as: 'worker', text: 'from resumed leaf' }, leaf)))
+      .toContain('Posted #1 to everyone on the board')
+    expect(text(await callTool(ctx, 'team_board', { action: 'post', as: 'lead', text: 'from the root' }, parent)))
+      .toContain('Posted #2 to everyone on the board')
+    expect(readdirSync(boardDir)).toEqual([`${String(parent.id)}.json`])
+    const board = text(await callTool(ctx, 'team_board', { action: 'read' }, leaf))
+    expect(board).toContain('#1 @worker -> @all (note): from resumed leaf')
+    expect(board).toContain('#2 @lead -> @all (note): from the root')
+
+    // A chain with two unloaded ancestors resolves to the stored root, not to the nearest loaded parent.
+    const coldRootId = brandString<SessionId>('cold-root')
+    const coldMidId = brandString<SessionId>('cold-mid')
+    await seedStoredSession(ctx.sessionPersistence, {
+      version: SESSION_FORMAT_VERSION, id: coldRootId, createdAt: 2, isSeeded: false,
+    }, [])
+    await seedStoredSession(ctx.sessionPersistence, {
+      version: SESSION_FORMAT_VERSION, id: coldMidId, createdAt: 3, isSeeded: false,
+      origin: 'subagent', parentSession: coldRootId,
+    }, [])
+    const deepLeafId = brandString<SessionId>('deep-resumed-leaf')
+    await ctx.agents.create({
+      sessionId: deepLeafId,
+      meta: { origin: 'subagent', parentSession: coldMidId },
+    })
+    const deepLeaf = ctx.agents.get(deepLeafId)
+    if (deepLeaf === undefined) throw new Error('expected a live deep leaf')
+    expect(text(await callTool(ctx, 'team_board', { action: 'post', as: 'deep', text: 'deep note' }, deepLeaf)))
+      .toContain('Posted #1 to everyone on the board')
+    expect(readdirSync(boardDir).sort()).toEqual([`${String(coldRootId)}.json`, `${String(parent.id)}.json`].sort())
+  })
+
   it('ignores a damaged board file and keeps only well-formed entries', () => {
     expect(tool.parseStoredBoard('not json')).toBeUndefined()
     expect(tool.parseStoredBoard('null')).toBeUndefined()
@@ -682,7 +794,17 @@ describe('dsh-tool-subagent-control', () => {
         'garbage',
       ],
       count: 'nine',
-      claims: [['src', { by: 'a', name: 'a', path: 'src' }], ['bad', { path: 3 }]],
+      claims: [
+        ['src', { by: 'a', name: 'a', path: 'src' }],
+        ['bad', { path: 3 }],
+        ['../escape', { by: 'a', name: 'a', path: '../escape' }],
+        ['c:/outside', { by: 'a', name: 'a', path: 'c:/outside' }],
+        ['/absolute', { by: 'a', name: 'a', path: '/absolute' }],
+        ['../key', { by: 'a', name: 'a', path: 'valid-path' }],
+        ['empty-path', { by: 'a', name: 'a', path: '' }],
+        ['./', { by: 'a', name: 'a', path: './' }],
+        ['spaced-path', { by: 'a', name: 'a', path: '   ' }],
+      ],
       names: [['a', 'api'], ['b', 4]],
       read: [['a', 1], ['b', -1]],
     }))

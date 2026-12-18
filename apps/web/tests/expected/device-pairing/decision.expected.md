@@ -1,8 +1,8 @@
 - region "Pairing requests":
   - heading "Pairing requests" [level=3]
   - paragraph: Open this app on the other device and request pairing. Compare the codes before approving.
-- alert: Approved申请
+- alert: Request approved
 - region "Pairing requests":
   - heading "Pairing requests" [level=3]
   - paragraph: Open this app on the other device and request pairing. Compare the codes before approving.
-- alert: 已拒绝申请
+- alert: Request denied

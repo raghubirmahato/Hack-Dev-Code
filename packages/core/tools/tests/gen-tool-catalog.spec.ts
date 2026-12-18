@@ -30,7 +30,7 @@ describe('gen-tool-catalog collectToolCatalog', () => {
       'apply_patch', 'ask_user_question', 'bash', 'bash', 'board_wait', 'change_host', 'code_search', 'compare_images', 'cordis_inspect',
       'create_goal', 'document_convert', 'document_recalculate', 'document_render', 'edit', 'enter_worktree', 'exit_plan_mode', 'exit_worktree', 'feedback_proposals', 'fork_agent', 'get_goal', 'glob', 'grep',
       'hackdev', 'hackdev_review', 'hackdev_roundtable', 'hackdev_swarm',
-      'im_history', 'im_members', 'im_read', 'im_read_file', 'im_read_image', 'im_reply', 'im_send', 'im_send_file', 'inspect_image',
+      'inspect_image',
       'interrupt_agent', 'job_kill', 'job_list', 'job_output',
       'list_agents', 'list_host', 'list_mcp_resource_templates', 'list_mcp_resources', 'list_session',
       'list_subagent_models', 'list_workspace', 'load_workspace_dependencies', 'lsp', 'memory_recall', 'memory_store', 'plugin_manager', 'plugin_market', 'present', 'pwsh', 'pwsh',

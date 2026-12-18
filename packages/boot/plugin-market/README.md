@@ -22,7 +22,7 @@ kind: "package-reference"
 <a id="use-this-package"></a>
 ## Use this package
 
-The optional [custom plugin indexes bundle](../../experimental/plugin-market-bundle/README.md) mounts the service as the `plugin-market` row; shipped profiles leave the bundle off. Like `plugin-manager`, the row is disabled without a profile, and it waits for `pluginManager`. No index source is configured by default, so the Host sends no index request until a user adds one.
+The [custom plugin indexes bundle](../../experimental/plugin-market-bundle/README.md) mounts the service as the `plugin-market` row and the Web Discover tab; the shipped `web` profile includes this bundle, while the other shipped profiles leave it off. Like `plugin-manager`, the row is disabled without a profile, and it waits for `pluginManager`. No index source is configured by default, so Discover stays empty and the Host sends no index request until a user adds one.
 
 | Config | Default | Meaning |
 |---|---|---|
@@ -39,7 +39,7 @@ The optional [custom plugin indexes bundle](../../experimental/plugin-market-bun
 | `detailNpmFileSources` | `['jsdelivr', 'unpkg', 'npmmirror']` | npm file CDNs read in order; a read's `npmFileSources` moves the CDNs it names first, and CDNs this list omits are not asked. |
 | `detailGitlabHosts` | `['gitlab.com']` | Hosts whose GitLab repository files API serves public repositories, compared without letter case. |
 
-An index source can be a direct JSON address such as `https://example.com/index.json` or a Git repository such as `git+https://github.com/acme/plugins.git` or `git+ssh://git@git.example.com/platform/plugins.git`. Direct JSON addresses use HTTP or HTTPS and exclude credentials and fragments. A Git source reads `index.json` at the repository root on the default branch. Add `?path=market%2Findex.json&ref=main` to select another repository-relative path or ref. The ref can be a branch name or a full lower-case SHA-1 commit ID.
+An index source can be a direct JSON address such as `https://example.com/index.json` or a Git repository such as `git+https://github.com/acme/plugins.git` or `git+ssh://git@git.example.com/platform/plugins.git`. Direct JSON addresses use HTTPS; plain HTTP is accepted only for loopback hosts `localhost`, `127.0.0.1`, and `::1`. They exclude credentials and fragments. A Git source reads `index.json` at the repository root on the default branch. Add `?path=market%2Findex.json&ref=main` to select another repository-relative path or ref. The ref can be a branch name or a full lower-case SHA-1 commit ID.
 
 Git uses the DSH Host user's Git credential helper for HTTPS or the user's SSH configuration and keys for SSH. Set up access on the machine running the Host before adding a private index. Git's `url.<base>.insteadOf` rules may rewrite the repository address to another HTTPS or SSH address. The Host reports a failed connection for the chosen address so you can correct the source or the Host's Git access.
 

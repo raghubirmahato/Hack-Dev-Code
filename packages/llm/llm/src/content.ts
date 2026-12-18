@@ -11,6 +11,9 @@ import { assertNever } from '@hackdevcode/dsh-util-values'
 
 export { requiredImageOffload } from './request-images.ts'
 
+/** Hex characters of a durable attachment digest shown in model-facing placeholders. */
+const HANDLE_DIGEST_LENGTH = 16
+
 /** Execution-world path that model tools can use to read one normalized attachment. */
 export interface ImageAttachmentAccess {
   /** Absolute path to immutable normalized bytes; callers must treat it as read-only. */
@@ -78,7 +81,7 @@ function normalizedAccessText(ref: ImageAttachmentRef, access: ImageAttachmentAc
  * @returns deterministic text-only placeholder.
  */
 export function textOnlyImageText(ref: ImageAttachmentRef, description?: string): string {
-  const digest = String(ref.attachmentId).slice('sha256:'.length, 'sha256:'.length + 8)
+  const digest = String(ref.attachmentId).slice('sha256:'.length, 'sha256:'.length + HANDLE_DIGEST_LENGTH)
   if (description === undefined || description.trim() === '') {
     return `[image omitted because this model accepts text only; attachment sha256:${digest}]`
   }
@@ -157,7 +160,7 @@ export function contentHasFile(content: readonly ContentBlock[]): boolean {
  * @returns deterministic handle text naming the file, its size, and its address.
  */
 export function fileHandleText(ref: FileAttachmentRef, readonlyPath: string | undefined): string {
-  const digest = String(ref.attachmentId).slice('sha256:'.length, 'sha256:'.length + 8)
+  const digest = String(ref.attachmentId).slice('sha256:'.length, 'sha256:'.length + HANDLE_DIGEST_LENGTH)
   const identity = `File ${quoted(ref.name)} (${ref.bytes} bytes, sha256:${digest})`
   if (readonlyPath === undefined) {
     return `[${identity} was uploaded, but the current execution environment cannot access a readable path. Report that limitation if its contents are needed; do not claim to have read it.]`

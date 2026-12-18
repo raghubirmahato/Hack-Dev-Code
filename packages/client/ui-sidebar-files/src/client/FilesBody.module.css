@@ -75,17 +75,18 @@
 }
 
 /* Covered content stays laid out but cannot receive keyboard focus. The
-   navigator marks its row with `data-files-navigator-covering` and the row's
-   child it is drawn in with `data-files-navigator-seat`; no `:has()` names the
-   row, because Chrome then restyles the whole document after any element is
-   inserted anywhere, which made streaming answers lag. */
-[data-files-navigator-covering='always'] > :not([data-files-navigator-seat]) {
+   navigator marks its row with `data-files-navigator-covering`, the child it
+   is drawn in with `data-files-navigator-seat`, and the row's other children
+   with `data-files-navigator-covered`; no `:has()` names the row, because
+   Chrome then restyles the whole document after any element is inserted
+   anywhere, which made streaming answers lag. */
+[data-files-navigator-covering='always'] > [data-files-navigator-covered] {
   visibility: hidden;
 }
 
 /* navigator-layout `FULLSCREEN_QUERY`: every layout fills the row. */
 @media (width < 768px) {
-  [data-files-navigator-covering] > :not([data-files-navigator-seat]) {
+  [data-files-navigator-covering] > [data-files-navigator-covered] {
     visibility: hidden;
   }
 

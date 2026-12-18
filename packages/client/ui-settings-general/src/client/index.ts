@@ -47,6 +47,7 @@ import { CurrentVersionRow, type CurrentVersionRowInjected } from './CurrentVers
 import { DeveloperToolsRow, type DeveloperToolsRowInjected } from './DeveloperToolsRow.tsx'
 import { CustomInstructionsRow, type CustomInstructionsRowInjected } from './CustomInstructionsRow.tsx'
 import { SudoPasswordRow, type SudoPasswordRowInjected } from './SudoPasswordRow.tsx'
+import { clientPlatform } from './sudo-platform.ts'
 import type { ObservableSnapshot } from '@hackdevcode/dsh-client-store'
 import { SettingsDocumentAction } from './SettingsDocumentAction.tsx'
 import type { SettingsDocumentActionInjected } from './SettingsDocumentAction.tsx'
@@ -127,23 +128,28 @@ export function apply(ctx: ClientContext): void {
       ),
     }),
   }, CustomInstructionsRow))), 'ui-settings-general: custom instructions row')
-  // The sudo password row shows only on a Linux Host, where the sudo plugin serves `shellSudo`.
-  ctx.inject(['remote.shellSudo'], (scope) => {
-    const unwrap = async <T>(call: Promise<{ ok: true; value: T } | { ok: false; error: { message: string } }>): Promise<T> => {
-      const result = await call
-      if (!result.ok) throw /* plain-error: Client RPC unwrap for UI settings form error display. */ new Error(result.error.message)
-      return result.value
-    }
-    const face: SudoPasswordRowInjected = {
-      loadStatus: () => unwrap(scope.remote.shellSudo.status()),
-      save: password => unwrap(scope.remote.shellSudo.save(password)),
-      check: () => unwrap(scope.remote.shellSudo.check()),
-      remove: () => unwrap(scope.remote.shellSudo.forget()),
-    }
-    scope.slots.inject('settings.general.item', () => scope.slots.register({
-      name: 'settings.general.item', id: 'sudo-password', order: 30, locale: NS, inject: () => face,
-    }, SudoPasswordRow))
-  })
+  // shell-sudo is mounted on Linux Hosts only, while the Client remotes
+  // assembly mounts the namespace everywhere; calling it from another device
+  // posts to an unclaimed endpoint. The row appears only where the visiting
+  // device is Linux, and it hides itself if the Host does not serve it.
+  if (clientPlatform(document, navigator) === 'linux') {
+    ctx.inject(['remote.shellSudo'], (scope) => {
+      const unwrap = async <T>(call: Promise<{ ok: true; value: T } | { ok: false; error: { message: string } }>): Promise<T> => {
+        const result = await call
+        if (!result.ok) throw /* plain-error: Client RPC unwrap for UI settings form error display. */ new Error(result.error.message)
+        return result.value
+      }
+      const face: SudoPasswordRowInjected = {
+        loadStatus: () => unwrap(scope.remote.shellSudo.status()),
+        save: password => unwrap(scope.remote.shellSudo.save(password)),
+        check: () => unwrap(scope.remote.shellSudo.check()),
+        remove: () => unwrap(scope.remote.shellSudo.forget()),
+      }
+      scope.slots.inject('settings.general.item', () => scope.slots.register({
+        name: 'settings.general.item', id: 'sudo-password', order: 30, locale: NS, inject: () => face,
+      }, SudoPasswordRow))
+    })
+  }
   // Version information follows the core preferences; Desktop binds hidden 5-click channel unlock.
   const inactiveChannel = createSnapshotStore<DesktopChannelSnapshot>({ failed: false })
   let channel: DesktopChannelSource | undefined

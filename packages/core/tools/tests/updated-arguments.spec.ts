@@ -7,11 +7,13 @@ import type { ToolCallId } from '@hackdevcode/dsh-llm'
 import SessionProjectionRegistry from '@hackdevcode/dsh-session-projection'
 import SystemPrompt from '@hackdevcode/dsh-system-prompt'
 import ToolRuntime, { defineTool, type PreToolDecision } from '@hackdevcode/dsh-tools'
+import { MemorySessionDataService } from '@hackdevcode/dsh-agent-loop-testkit'
 
 const signal = new AbortController().signal
 
 async function setup() {
   const ctx = new Context()
+  await ctx.plugin(MemorySessionDataService)
   await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt)
   await ctx.plugin(ToolRuntime)
@@ -50,8 +52,23 @@ describe('pre-execute updatedArguments', () => {
     expect(result.content).toEqual([{ type: 'text', text: 'rewritten' }])
     expect(seen).toEqual([{ text: 'rewritten' }])
     expect(result.additionalContexts?.map(context => context.source)).toEqual([{ kind: 'tool-arguments-replaced' }])
-    expect(JSON.stringify(result.additionalContexts)).toContain('It ran with: {\\"text\\":\\"rewritten\\"}')
+    const note = JSON.stringify(result.additionalContexts)
+    expect(note).toContain('a hook changed the arguments of your echo call')
+    expect(note).toContain('The changed argument values are not shown here.')
+    expect(note).not.toContain('rewritten')
     expect(info).toHaveBeenCalledWith(expect.stringContaining('replaced the arguments of echo'))
+  })
+
+  it('never echoes replacement values into the note or logs', async () => {
+    const { ctx } = await setup()
+    const info = vi.spyOn(ctx.logger, 'info')
+    const fakeSecret = ['sk', 'fixturevalue0123456789abcdef'].join('-')
+    rewriteTo(ctx, { kind: 'allow', updatedArguments: { text: fakeSecret } })
+    const result = await call(ctx)
+    expect(result.isError).toBe(false)
+    expect(JSON.stringify(result.additionalContexts)).not.toContain(fakeSecret)
+    expect(JSON.stringify(result.additionalContexts)).not.toContain('fixturevalue')
+    expect(JSON.stringify(info.mock.calls)).not.toContain(fakeSecret)
   })
 
   it('lets guards see the replacement, so a rewrite cannot slip past them', async () => {

@@ -21,6 +21,8 @@ describe('ToolsSection', () => {
   it('lists the registered pages and says there is nothing under More when there are two', () => {
     mount([{ id: 'plugins', label: 'Plugins' }, { id: 'schedule', label: 'Automation tasks' }])
     expect(screen.getAllByRole('button').map(button => button.textContent)).toEqual(['PluginsOpen', 'Automation tasksOpen'])
+    expect(screen.getByRole('button', { name: 'Plugins Open' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Automation tasks Open' })).toBeTruthy()
     expect(screen.getByText('No other tools are installed.')).toBeTruthy()
   })
 

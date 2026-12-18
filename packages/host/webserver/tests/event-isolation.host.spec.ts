@@ -1,11 +1,23 @@
 /** WebServer request and page events follow each instance's service isolation. */
 import { once } from 'node:events'
-import type { IncomingMessage, ServerResponse } from 'node:http'
+import { get, type IncomingMessage, type ServerResponse } from 'node:http'
 import { connect } from 'node:net'
 import { Context } from '@hackdevcode/cordis'
 import type { PeerScope } from '@hackdevcode/dsh-typert-protocol'
 import { expect, it, onTestFinished } from 'vitest'
 import WebServer from '../src/index.ts'
+
+function getText(url: string): Promise<{ readonly status: number; readonly body: string }> {
+  return new Promise((resolve, reject) => {
+    const request = get(url, (response) => {
+      let body = ''
+      response.setEncoding('utf8')
+      response.on('data', (chunk: string) => { body += chunk })
+      response.on('end', () => { resolve({ status: response.statusCode ?? 0, body }) })
+    })
+    request.on('error', reject)
+  })
+}
 
 it('filters HTTP, upgrade, and index listeners while retaining explicitly global listeners', async () => {
   const ctx = new Context()
@@ -60,8 +72,10 @@ it('filters HTTP, upgrade, and index listeners while retaining explicitly global
   for (const [index, label] of ['main', 'isolated'].entries()) {
     const server = servers[index]!
     calls.length = 0
-    const response = await fetch(`${server.getOrigin()}/probe`)
-    expect(await response.text()).toBe(label)
+    // Use node:http instead of fetch: unbounded random ephemeral ports can land on a port undici's fetch forbids.
+    const response = await getText(`${server.getOrigin()}/probe`)
+    expect(response.status).toBe(200)
+    expect(response.body).toBe(label)
     expect(calls).toEqual(['global:request', `${label}:request`, 'global:authorize', `${label}:authorize`])
 
     calls.length = 0

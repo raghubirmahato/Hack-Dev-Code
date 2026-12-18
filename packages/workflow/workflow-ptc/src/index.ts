@@ -43,9 +43,21 @@ export interface Config {
   maxItemsPerCall?: number
   /** VM timeout for the script's initial synchronous slice (default 5000 ms). */
   syncTimeoutMs?: number
+  /**
+   * Wall-clock deadline for one run, in milliseconds (default 1800000 = 30 minutes).
+   * On expiry the engine aborts the script and running children and resolves the
+   * result with `stopReason: 'error'` and `errorCode: 'TIMEOUT'`. A request's
+   * `timeoutMs` overrides it.
+   */
+  timeoutMs?: number
 }
 
 type ResolvedConfig = Required<Config>
+
+/** Default wall-clock deadline for one workflow run (30 minutes). */
+const DEFAULT_TIMEOUT_MS = 1_800_000
+/** Largest delay a Node timer accepts without clamping (2^31 - 1 ms). */
+const MAX_TIMER_DELAY_MS = 2_147_483_647
 
 /** A body that still carries the Claude Code-style meta header (meta rides the seam as data here). */
 const META_STATEMENT = /^\s*export\s+const\s+meta\b/
@@ -96,6 +108,18 @@ function resolveMaxTotalAgents(requested: number | undefined, ceiling: number): 
   return requested
 }
 
+/** Resolve one run's wall-clock deadline in milliseconds. */
+function resolveTimeoutMs(requested: number | undefined, configured: number): number {
+  if (requested === undefined) return configured
+  if (!Number.isSafeInteger(requested) || requested < 1 || requested > MAX_TIMER_DELAY_MS) {
+    throw new WorkflowError(
+      `workflow timeoutMs must be a positive safe integer within the supported timer range (at most ${MAX_TIMER_DELAY_MS})`,
+      'INVALID_ARGUMENT',
+    )
+  }
+  return requested
+}
+
 /**
  * The PTC-backed workflow engine. `start()` validates the script up front
  * (meta + a host-side body parse) and returns a {@link WorkflowRun} whose
@@ -111,6 +135,7 @@ class PtcWorkflowEngine extends WorkflowEngine {
     maxTotalAgents: z.natural().min(1).default(1000),
     maxItemsPerCall: z.natural().min(1).default(4096),
     syncTimeoutMs: z.natural().min(1).default(5000),
+    timeoutMs: z.natural().min(1).max(MAX_TIMER_DELAY_MS).default(DEFAULT_TIMEOUT_MS),
   })
 
   private readonly config: ResolvedConfig
@@ -126,11 +151,13 @@ class PtcWorkflowEngine extends WorkflowEngine {
   /**
    * Validate and execute a workflow script in a sandboxed Node process. Throws
    * {@link WorkflowError} synchronously (`META_INVALID` for a malformed meta
-   * block, `SCRIPT_PARSE` for a body that does not compile) for a request
-   * that cannot begin; once a run is returned, every failure resolves through
+   * block, `SCRIPT_PARSE` for a body that does not compile, `INVALID_ARGUMENT`
+   * for an invalid per-run limit or `timeoutMs`) for a request that cannot
+   * begin; once a run is returned, every failure resolves through
    * `result.stopReason` instead.
    * @param request - the script body, its meta data and `args`, the parent
-   *   agent, and an optional cancel signal.
+   *   agent, optional per-run limits and `timeoutMs`, and an optional cancel
+   *   signal.
    * @returns the live run (its `result` resolves when the script settles).
    */
   start(request: WorkflowStartRequest): WorkflowRun {
@@ -138,6 +165,7 @@ class PtcWorkflowEngine extends WorkflowEngine {
     assertBodyParses(request.script, meta.name)
     const subagentProvider = resolveSubagentProvider(this.ctx, this.config.provider, request.subagentProvider)
     const maxTotalAgents = resolveMaxTotalAgents(request.maxTotalAgents, this.config.maxTotalAgents)
+    const timeoutMs = resolveTimeoutMs(request.timeoutMs, this.config.timeoutMs)
     const id = brandString<WorkflowRunId>(randomUUID())
     const info: WorkflowRunInfo = { id, meta }
     const limits: WorkerLimits = {
@@ -175,6 +203,7 @@ class PtcWorkflowEngine extends WorkflowEngine {
         agentStart: (agent) => { this.emitWorkflowEvent('workflow/agent-start', info, agent) },
         agentEnd: (agent) => { this.emitWorkflowEvent('workflow/agent-end', info, agent) },
       },
+      timeoutMs,
       request.signal,
       request.hostFunctions,
     )

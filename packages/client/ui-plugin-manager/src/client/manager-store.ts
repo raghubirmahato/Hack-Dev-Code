@@ -403,6 +403,34 @@ export function failedChange(change: PluginUpdateResult['result']): boolean {
   return change.application === 'failed' || change.application === 'cancelled'
 }
 
+/** Whether a change took effect now or at the next start. */
+function changeApplied(application: ChangeResult['application']): boolean {
+  return application === 'applied' || application === 'restart-required'
+}
+
+/**
+ * Classify a Host change application for product analytics.
+ * @param application - the outcome the Host reported.
+ * @param errorCode - the Host error code when the application failed.
+ * @returns the analytics status and optional reason.
+ */
+function changeAnalytics(
+  application: ChangeResult['application'],
+  errorCode: string | undefined,
+): { readonly status: 'success' | 'failed' | 'cancelled'; readonly reason?: string } {
+  switch (application) {
+    case 'applied':
+    case 'restart-required':
+      return { status: 'success' }
+    case 'cancelled':
+      return { status: 'cancelled' }
+    case 'overridden':
+      return { status: 'failed', reason: 'overridden' }
+    case 'failed':
+      return { status: 'failed', ...errorCode === undefined ? {} : { reason: errorCode } }
+  }
+}
+
 /** What the tab renders. */
 export interface PluginManagerState {
   /** `unavailable` when the Host runs without a managed profile; `error` keeps the last packages. */
@@ -853,7 +881,7 @@ export class PluginManagerController {
         void this.run(packageName, { packageName, action: enabled ? 'enable' : 'disable' }, async () => {
           const result = await this.ctx.remote.pluginManager.setBundleEnabled(packageName, enabled)
           this.applied(result, packageName)
-          if (result.ok && (result.value.application === 'applied' || result.value.application === 'restart-required')) this.trackToggle(packageName, enabled)
+          if (result.ok && changeApplied(result.value.application)) this.trackToggle(packageName, enabled)
         })
       },
       update: (packageName) => {
@@ -890,7 +918,7 @@ export class PluginManagerController {
         void this.run(rowKey(entryId), { packageName: entryId, action: enabled ? 'rowEnable' : 'rowDisable' }, async () => {
           const result = await this.ctx.remote.pluginManager.setPluginEnabled(entryId, enabled)
           this.applied(result, entryId)
-          if (result.ok && (result.value.application === 'applied' || result.value.application === 'restart-required')) this.trackToggle(entryId, enabled, true)
+          if (result.ok && changeApplied(result.value.application)) this.trackToggle(entryId, enabled, true)
         })
       },
       dismissNotice: () => { this.patch({ notice: null }) },
@@ -1415,7 +1443,8 @@ export class PluginManagerController {
       await this.load()
       if (this.disposed) return
     }
-    this.finishAnalytics(result.application === 'failed' ? 'failed' : 'success', result.application === 'failed' ? result.error?.code : undefined, result.bundle)
+    const analytics = changeAnalytics(result.application, result.error?.code)
+    this.finishAnalytics(analytics.status, analytics.reason, result.bundle)
     const { runs, attempts } = this.getSnapshot().install
     this.request = undefined
     // The Host's answer names every registry it asked, whether or not each attempt's announcement arrived.
@@ -1448,7 +1477,7 @@ export class PluginManagerController {
     if (completed.subject?.selection !== undefined && result.bundle !== undefined) {
       this.applied({ ok: true, value: result }, result.bundle)
       this.patch({ highlight: result.bundle })
-      if (completed.subject.selection) this.trackToggle(result.bundle, true)
+      if (completed.subject.selection && changeApplied(result.application)) this.trackToggle(result.bundle, true)
     }
     this.notifyHiddenInstall('done')
   }
@@ -1560,11 +1589,13 @@ export class PluginManagerController {
     if (name !== null) {
       const result = await this.ctx.remote.pluginManager.setBundleEnabled(name, true)
       if (this.disposed) return
-      this.finishAnalytics(result.ok && result.value.application !== 'failed' ? 'success' : 'failed',
-        result.ok ? result.value.error?.code : result.error.code, name)
+      const analytics = result.ok
+        ? changeAnalytics(result.value.application, result.value.error?.code)
+        : { status: 'failed' as const, reason: result.error.code }
+      this.finishAnalytics(analytics.status, analytics.reason, name)
       try {
         this.applied(result, name)
-        if (result.ok && (result.value.application === 'applied' || result.value.application === 'restart-required')) this.trackToggle(name, true)
+        if (result.ok && changeApplied(result.value.application)) this.trackToggle(name, true)
       } catch (error) {
         this.patch({ notice: failedNotice(error, { packageName: name, action: 'enable' }, ++this.noticeSeq) })
       }

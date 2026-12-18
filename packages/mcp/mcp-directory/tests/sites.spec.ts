@@ -1,8 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { join } from 'node:path'
 import {
-  BUILTIN_SKILLS, CONNECTORS, DIRECTORY, browserCandidates, findBrowser, playwrightMcpCommand, PLAYWRIGHT_MCP_VERSION,
-  siteClientConfig, siteId, siteSkillBody, siteUrl,
+  BUILTIN_SKILLS, CONNECTORS, DIRECTORY, browserCandidates, findBrowser, normalizeSiteProfileBinding, playwrightMcpCommand,
+  PLAYWRIGHT_MCP_VERSION, siteClientConfig, siteId, siteSkillBody, siteUrl, SiteError,
 } from '../src/index.ts'
 import packageJson from '../package.json' with { type: 'json' }
 
@@ -22,14 +22,33 @@ describe('website sessions', () => {
 
   it('names a session after the website', () => {
     const id = (text: string) => siteId(siteUrl(text)!)
-    expect(id('www.reddit.com/login')).toBe('reddit')
-    expect(id('mail.google.com')).toBe('mail-google')
-    expect(id('bbc.co.uk')).toBe('bbc')
-    expect(id('news.ycombinator.com')).toBe('news-ycombinator')
-    expect(id('xn--bcher-kva.example')).toBe('xn-bcher-kva')
+    expect(id('www.reddit.com/login')).toMatch(/^reddit-[0-9a-f]{12}$/u)
+    expect(id('https://reddit.com/')).toBe(id('www.reddit.com/login'))
+    expect(id('mail.google.com')).toMatch(/^mail-google-[0-9a-f]{12}$/u)
+    expect(id('bbc.co.uk')).toMatch(/^bbc-[0-9a-f]{12}$/u)
+    expect(id('news.ycombinator.com')).toMatch(/^news-ycombinator-[0-9a-f]{12}$/u)
+    expect(id('xn--bcher-kva.example')).toMatch(/^xn-bcher-kva-[0-9a-f]{12}$/u)
     // An address made of numbers gives no name that starts with a letter.
     expect(id('192.168.1.10')).toBeUndefined()
     expect(id(`${'a'.repeat(40)}.com`)).toHaveLength(32)
+  })
+
+  it('keeps distinct hosts that share a slug on distinct persistent ids', () => {
+    const id = (text: string) => siteId(siteUrl(text)!)
+    for (const [a, b] of [
+      ['mail.google.com', 'mail-google.com'],
+      ['foo.co.uk', 'foo.com'],
+      ['www.mail.google.com', 'mail-google.com'],
+      [`${'a'.repeat(40)}.com`, `${'a'.repeat(40)}.net`],
+    ] as const) {
+      const first = id(a)
+      const second = id(b)
+      expect(first).toMatch(/^[a-z][a-z0-9-]{0,31}$/u)
+      expect(second).toMatch(/^[a-z][a-z0-9-]{0,31}$/u)
+      expect(first).not.toBe(second)
+      expect(id(a)).toBe(first)
+      expect(id(b)).toBe(second)
+    }
   })
 
   it('looks for an installed browser in each platform\'s usual places', () => {
@@ -117,5 +136,36 @@ describe('what ships in the box', () => {
     }
     expect(DIRECTORY.length).toBeGreaterThanOrEqual(60)
     expect(CONNECTORS.length).toBeGreaterThanOrEqual(60)
+  })
+
+  it('normalizes website profile bindings and rejects unsafe or malformed ones', () => {
+    expect(normalizeSiteProfileBinding({ kind: 'dedicated', extra: true })).toEqual({ kind: 'dedicated' })
+    expect(normalizeSiteProfileBinding({
+      kind: 'chrome', directory: 'Profile 1', name: '  Work  ', email: ' work@example.com ',
+    })).toEqual({ kind: 'chrome', directory: 'Profile 1', name: 'Work', email: 'work@example.com' })
+    expect(normalizeSiteProfileBinding({ kind: 'chrome', directory: 'Default' })).toEqual({
+      kind: 'chrome', directory: 'Default', name: 'Default',
+    })
+    expect(normalizeSiteProfileBinding({ kind: 'chrome', directory: 'Default', name: 'Work', email: '   ' })).toEqual({
+      kind: 'chrome', directory: 'Default', name: 'Work',
+    })
+    for (const bad of [null, 'chrome', { kind: 'firefox' }, { kind: 'chrome' }, { kind: 'chrome', directory: 1 }]) {
+      try {
+        normalizeSiteProfileBinding(bad)
+        throw new Error('expected a site profile binding error')
+      } catch (error) {
+        expect(error).toBeInstanceOf(SiteError)
+        expect((error as SiteError).code).toBe('SITE_PROFILE_BINDING_INVALID')
+      }
+    }
+    for (const directory of ['', '..', '../evil', 'Profile/1', 'Profile\\1', 'a..b', 'Profile;1']) {
+      try {
+        normalizeSiteProfileBinding({ kind: 'chrome', directory, name: 'Bad' })
+        throw new Error('expected an unsafe Chrome profile directory error')
+      } catch (error) {
+        expect(error).toBeInstanceOf(SiteError)
+        expect((error as SiteError).code).toBe('SITE_PROFILE_UNSAFE_DIRECTORY')
+      }
+    }
   })
 })

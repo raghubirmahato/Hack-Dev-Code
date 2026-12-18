@@ -9,9 +9,16 @@ import type {
   SpeechDictationPreferences, SpeechPreparationOptions, SpeechProvider, SpeechProviderId, SpeechProviderInfo,
   SpeechSelection, SpeechSnapshot, SpeechSelectionPatch, SpeechPreparationState, SpeechRequest, SpeechSpec, Transcript,
 } from './types.ts'
+import {
+  DEFAULT_PROMPT_BUDGET, estimatePromptTokens, fitPromptSuffix, promptUtf8Bytes,
+} from './prompt-budget.ts'
 
 export type * from './types.ts'
 export { SpeechTranscriptionError } from './failure.ts'
+export {
+  DEFAULT_PROMPT_BUDGET, estimatePromptTokens, fitPromptPrefix, fitPromptSuffix, MAX_PROMPT_BYTES,
+  MAX_PROMPT_TOKENS, promptFitsBudget, promptUtf8Bytes, type PromptBudget,
+} from './prompt-budget.ts'
 
 /** Maximum number of distinct personal vocabulary entries persisted and forwarded to recognizers. */
 const MAX_VOCABULARY_ENTRIES = 200
@@ -38,18 +45,61 @@ export function normalizeVocabulary(entries: readonly string[]): string[] {
 
 /**
  * Combine personal vocabulary terms with an optional caller-supplied initial prompt for speech recognizers.
+ * The complete result stays within the recognizer prompt budget: at most {@link MAX_PROMPT_TOKENS}
+ * conservative estimated tokens and {@link MAX_PROMPT_BYTES} UTF-8 bytes. Trimming follows code-point
+ * boundaries, keeps the trailing caller prompt when an oversized vocabulary would crowd out recent
+ * context, and includes only whole vocabulary terms in first-seen order so no partial malformed word is
+ * added. A vocabulary term that does not fit the remaining budget ends vocabulary inclusion; if no term
+ * fits, the trailing caller prompt alone is returned.
  * @param vocabulary - normalized personal vocabulary list.
  * @param extraPrompt - optional per-request prompt from the caller.
  * @returns combined prompt string, or undefined when both inputs are empty.
  */
 export function formatVocabularyPrompt(vocabulary: readonly string[], extraPrompt?: string): string | undefined {
-  const cleanedExtra = extraPrompt?.trim() ?? ''
+  const budget = DEFAULT_PROMPT_BUDGET
+  const cleanedExtra = fitPromptSuffix(extraPrompt?.trim() ?? '', budget).trimStart()
   const terms = normalizeVocabulary(vocabulary)
   if (terms.length === 0) return cleanedExtra.length > 0 ? cleanedExtra : undefined
-  const vocabLine = terms.join(', ')
-  if (cleanedExtra.length === 0) return vocabLine
-  if (cleanedExtra.toLowerCase().includes(vocabLine.toLowerCase())) return cleanedExtra
-  return `${vocabLine}. ${cleanedExtra}`
+  let completeTokens = 0
+  let completeBytes = 0
+  let completeFits = true
+  for (const [index, term] of terms.entries()) {
+    const separator = index === 0 ? 0 : 2
+    completeTokens += separator + estimatePromptTokens(term)
+    completeBytes += separator + promptUtf8Bytes(term)
+    if (completeTokens > budget.maxTokens || completeBytes > budget.maxBytes) {
+      completeFits = false
+      break
+    }
+  }
+  if (completeFits) {
+    const completeLine = terms.join(', ')
+    if (cleanedExtra.toLowerCase().includes(completeLine.toLowerCase())) return cleanedExtra
+  }
+  const hasExtra = cleanedExtra.length > 0
+  const extraTokens = hasExtra ? estimatePromptTokens(cleanedExtra) : 0
+  const extraBytes = hasExtra ? promptUtf8Bytes(cleanedExtra) : 0
+  const separatorTokens = hasExtra ? estimatePromptTokens('. ') : 0
+  const separatorBytes = hasExtra ? 2 : 0
+  const remainingTokens = budget.maxTokens - extraTokens - separatorTokens
+  const remainingBytes = budget.maxBytes - extraBytes - separatorBytes
+  if (remainingTokens <= 0 || remainingBytes <= 0) return hasExtra ? cleanedExtra : undefined
+  const chosen: string[] = []
+  let usedTokens = 0
+  let usedBytes = 0
+  for (const term of terms) {
+    const separator = chosen.length === 0 ? 0 : 2
+    const termTokens = estimatePromptTokens(term)
+    const termBytes = promptUtf8Bytes(term)
+    if (usedTokens + separator + termTokens > remainingTokens
+      || usedBytes + separator + termBytes > remainingBytes) break
+    chosen.push(term)
+    usedTokens += separator + termTokens
+    usedBytes += separator + termBytes
+  }
+  if (chosen.length === 0) return hasExtra ? cleanedExtra : undefined
+  const vocabLine = chosen.join(', ')
+  return hasExtra ? `${vocabLine}. ${cleanedExtra}` : vocabLine
 }
 
 /** Preference value that follows `autoOrder`; no provider may register it as an id. */
@@ -208,14 +258,15 @@ export default class SpeechToText extends Service {
 
   /**
    * Apply the saved preference: an explicit id is kept even while unregistered; `auto` takes the first registered
-   * `autoOrder` provider that records without preparation, else the first one that is neither unavailable nor failed,
-   * else the first registered one so its state explains the refusal. A saved language no registered provider lists is
-   * reported as `auto`.
+   * `autoOrder` provider that lists the saved language and records without preparation, else the first one that lists
+   * it and is neither unavailable nor failed, else the first one that lists it so its state explains the refusal. A
+   * saved language no registered provider lists is reported as `auto`.
    */
   private selection(): SpeechSelection {
     const language = this.savedLanguage(), choice = this.config.defaultProvider.get()
     if (choice !== AUTO) return { mode: 'explicit', providerId: choice as SpeechProviderId, language }
-    const registered = this.config.autoOrder.flatMap(id => this.providers.get(id as SpeechProviderId)?.provider ?? [])
+    const ordered = this.config.autoOrder.flatMap(id => this.providers.get(id as SpeechProviderId)?.provider ?? [])
+    const registered = language === AUTO ? ordered : ordered.filter(provider => provider.info.languages.includes(language))
     const phase = (provider: SpeechProvider) => provider.preparation?.snapshot().phase ?? 'ready'
     const chosen = registered.find(provider => RECORDABLE.has(phase(provider)))
       ?? registered.find(provider => !REFUSING.has(phase(provider))) ?? registered[0]

@@ -489,13 +489,19 @@ export type ScheduleCatalogEntry = ScheduleRecord & {
   readonly budgetExceeded?: ScheduleBudgetExceeded
 }
 
-/** Spending limits enforced across a scheduled task's deliveries. */
+/**
+ * Spending limits enforced before each scheduled task delivery. Minutes count from the task's creation; tokens and
+ * USD prefer the usage ledger's durable per-schedule totals and otherwise count growth since the delivery
+ * baseline recorded for each delivered Session plus carried totals from retired baselines. A configured token or USD
+ * limit fails closed when no usable usage
+ * ledger is available or reading usage fails.
+ */
 export interface ScheduleBudget {
-  /** Maximum total tokens across the task's deliveries. */
+  /** Maximum tokens attributed to the task's deliveries. */
   readonly tokens?: number
-  /** Maximum USD cost across the task's deliveries. */
+  /** Maximum USD cost attributed to the task's deliveries. */
   readonly usd?: number
-  /** Maximum elapsed minutes since the task was created. */
+  /** Maximum elapsed minutes since the task was created (or its earliest retained delivery for legacy rows). */
   readonly minutes?: number
 }
 

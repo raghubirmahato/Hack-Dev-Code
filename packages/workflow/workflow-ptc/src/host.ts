@@ -105,7 +105,7 @@ function progressBatch(value: unknown): WorkflowProgress[] {
 const WORKFLOW_ERROR_CODES: ReadonlySet<string> = new Set(Object.keys({
   SCRIPT_PARSE: true, META_INVALID: true, INVALID_ARGUMENT: true, UNSUPPORTED_OPTION: true, UNSUPPORTED_SCHEMA: true,
   AGENT_CAP: true, ITEM_CAP: true, AGENT_START: true, AGENT_RESULT: true, RESULT_UNSERIALIZABLE: true, CANCELLED: true,
-  RUN_FAILED: true,
+  RUN_FAILED: true, TIMEOUT: true,
 } satisfies Record<WorkflowErrorCode, true>))
 
 function errorCode(value: unknown): WorkflowErrorCode {
@@ -128,9 +128,9 @@ function workflowResult(value: unknown): WorkflowResult {
 }
 
 /**
- * Holder-owned workflow. Cancellation stops the program immediately; settlement waits for
- * its managed process and every admitted child startup/disposal. Engine unload does not
- * invalidate the captured runtime or subagent handles.
+ * Holder-owned workflow. Cancellation and wall-clock deadline expiry stop the program
+ * immediately; settlement waits for its managed process and every admitted child
+ * startup/disposal. Engine unload does not invalidate the captured runtime or subagent handles.
  */
 export class PtcWorkflowRun implements WorkflowRun {
   readonly result: Promise<WorkflowResult>
@@ -138,11 +138,15 @@ export class PtcWorkflowRun implements WorkflowRun {
   private readonly children = new Map<number, ChildRecord>()
   /** Named conversations this run started, so a later agent() call with the same name continues the same child. */
   private readonly sessions = new Map<string, SessionId>()
+  /** In-flight fresh starts for named conversations, so concurrent calls share the one child. */
+  private readonly sessionStarts = new Map<string, Promise<SessionId>>()
   private readonly pending = new Set<Promise<unknown>>()
   private readonly liveAgents = new Map<number, WorkflowAgentInfo>()
   private started = 0
   private terminal = false
   private cancelReason: string | undefined
+  private timedOut = false
+  private deadlineTimer: ReturnType<typeof setTimeout> | undefined
   private disposed: Promise<void> | undefined
   private readonly externalAbort: () => void
   private readonly cwd: Promise<string>
@@ -158,6 +162,7 @@ export class PtcWorkflowRun implements WorkflowRun {
     private readonly provider: string,
     private readonly policy: SandboxExecutionPolicy,
     private readonly observer: ExecutionObserver,
+    private readonly timeoutMs: number,
     private readonly signal?: AbortSignal,
     private readonly hostFunctions: Readonly<Record<string, WorkflowHostFunction>> = {},
   ) {
@@ -167,6 +172,7 @@ export class PtcWorkflowRun implements WorkflowRun {
     this.cwd = ctx.workingDirectory.ensure(parent, this.controller.signal)
     // Consumers attach durable run recording after start() returns.
     this.result = Promise.resolve().then(() => this.drive())
+    if (this.cancelReason === undefined) this.deadlineTimer = setTimeout(() => { this.expire() }, timeoutMs)
   }
 
   /**
@@ -174,10 +180,31 @@ export class PtcWorkflowRun implements WorkflowRun {
    * @param reason - Human-readable cancellation cause; the first request wins.
    */
   cancel(reason = 'workflow cancelled'): void {
-    if (this.terminal || this.cancelReason !== undefined) return
+    if (this.terminal || this.cancelReason !== undefined || this.timedOut) return
     this.cancelReason = reason
+    this.abortRun(reason)
+  }
+
+  /** Abort the script and dispose children once, shared by cancellation and deadline expiry. */
+  private abortRun(reason: string): void {
+    this.clearDeadline()
     this.controller.abort(reason)
     for (const record of this.children.values()) void this.disposeChild(record)
+  }
+
+  /** Clear the wall-clock deadline timer, if armed. */
+  private clearDeadline(): void {
+    if (this.deadlineTimer === undefined) return
+    clearTimeout(this.deadlineTimer)
+    this.deadlineTimer = undefined
+  }
+
+  /** End the run when its wall-clock deadline elapses. */
+  private expire(): void {
+    this.deadlineTimer = undefined
+    if (this.terminal || this.cancelReason !== undefined || this.timedOut) return
+    this.timedOut = true
+    this.abortRun(`workflow run timed out after ${this.timeoutMs}ms`)
   }
 
   /**
@@ -240,40 +267,9 @@ export class PtcWorkflowRun implements WorkflowRun {
   private async startChild(request: ChildStartRequest): Promise<PtcJsonValue> {
     this.requireActive()
     const callId = ++this.started
-    // A named conversation this run already started is continued, with its whole history, instead of started anew.
-    const earlier = request.session === undefined ? undefined : this.sessions.get(request.session)
-    let run: SubagentActivation
-    if (earlier !== undefined) {
-      run = await this.subagents.startActivation({
-        provider: this.provider,
-        label: `${this.meta.name} child ${callId}`,
-        delivery: 'caller',
-        childId: earlier,
-        resume: true,
-        signal: this.controller.signal,
-        prompt: [{ type: 'text', text: request.prompt }],
-        parent: this.parent,
-        ...request.schema === undefined ? {} : { outputSchema: request.schema },
-      })
-    } else {
-      const agentOptions: { provider?: string; model?: string } = {}
-      if (request.provider !== undefined) agentOptions.provider = request.provider
-      if (request.model !== undefined) agentOptions.model = request.model
-      const hasAgentOptions = request.provider !== undefined || request.model !== undefined
-      run = await this.subagents.startActivation({
-        provider: this.provider,
-        label: `${this.meta.name} child ${callId}`,
-        delivery: 'caller',
-        signal: this.controller.signal,
-        // A child may run in its own directory, such as a builder's worktree; relative paths resolve against the run's.
-        cwd: request.cwd === undefined ? await this.cwd : resolve(await this.cwd, request.cwd),
-        prompt: [{ type: 'text', text: request.prompt }],
-        parent: this.parent,
-        ...request.schema === undefined ? {} : { outputSchema: request.schema },
-        ...hasAgentOptions ? { agentOptions } : {},
-      })
-    }
-    if (request.session !== undefined && earlier === undefined) this.sessions.set(request.session, run.childId)
+    const run = request.session === undefined
+      ? await this.startFreshChild(request, callId)
+      : await this.startOrResumeSessionChild(request.session, request, callId)
     const record: ChildRecord = { callId, run }
     this.children.set(callId, record)
     // A provider can publish after the signal fired while startup was pending.
@@ -282,6 +278,87 @@ export class PtcWorkflowRun implements WorkflowRun {
       throw new Error('workflow child started after cancellation')
     }
     return { callId, childId: run.childId }
+  }
+
+  /**
+   * Start the first child for a named conversation, or wait for a concurrent
+   * start to publish it and then continue that same child.
+   */
+  private async startOrResumeSessionChild(
+    session: string, request: ChildStartRequest, callId: number,
+  ): Promise<SubagentActivation> {
+    const earlier = this.sessions.get(session)
+    if (earlier !== undefined) return await this.resumeChild(earlier, request, callId)
+    const pending = this.sessionStarts.get(session)
+    if (pending !== undefined) return await this.resumeChild(await this.awaitSessionStart(pending), request, callId)
+    // Claim creation before the first await: another call with the same name must see this start in flight.
+    const creation = Promise.withResolvers<SessionId>()
+    this.sessionStarts.set(session, creation.promise)
+    void creation.promise.catch(() => { /* the creator and waiters observe the failure */ })
+    try {
+      const run = await this.startFreshChild(request, callId)
+      if (!this.controller.signal.aborted) this.sessions.set(session, run.childId)
+      creation.resolve(run.childId)
+      return run
+    } catch (error: unknown) {
+      creation.reject(error)
+      throw error
+    } finally {
+      if (this.sessionStarts.get(session) === creation.promise) this.sessionStarts.delete(session)
+    }
+  }
+
+  /**
+   * Wait for a concurrent fresh start to publish its child, aborting with the
+   * run when cancellation or deadline expiry wins.
+   */
+  private async awaitSessionStart(pending: Promise<SessionId>): Promise<SessionId> {
+    const signal = this.controller.signal
+    signal.throwIfAborted()
+    const aborted = Promise.withResolvers<never>()
+    const onAbort = (): void => { aborted.reject(signal.reason) }
+    signal.addEventListener('abort', onAbort, { once: true })
+    try {
+      return await Promise.race([pending, aborted.promise])
+    } finally {
+      signal.removeEventListener('abort', onAbort)
+    }
+  }
+
+  /** Continue a named conversation from its saved history instead of starting a fresh child. */
+  private resumeChild(childId: SessionId, request: ChildStartRequest, callId: number): Promise<SubagentActivation> {
+    return this.subagents.startActivation({
+      provider: this.provider,
+      label: `${this.meta.name} child ${callId}`,
+      delivery: 'caller',
+      childId,
+      resume: true,
+      signal: this.controller.signal,
+      prompt: [{ type: 'text', text: request.prompt }],
+      parent: this.parent,
+      ...request.schema === undefined ? {} : { outputSchema: request.schema },
+    })
+  }
+
+  /** Publish one fresh child with the run's resolved directory and per-call options. */
+  private async startFreshChild(request: ChildStartRequest, callId: number): Promise<SubagentActivation> {
+    return await this.subagents.startActivation({
+      provider: this.provider,
+      label: `${this.meta.name} child ${callId}`,
+      delivery: 'caller',
+      signal: this.controller.signal,
+      // A child may run in its own directory, such as a builder's worktree; relative paths resolve against the run's.
+      cwd: request.cwd === undefined ? await this.cwd : resolve(await this.cwd, request.cwd),
+      prompt: [{ type: 'text', text: request.prompt }],
+      parent: this.parent,
+      ...request.schema === undefined ? {} : { outputSchema: request.schema },
+      ...request.provider === undefined && request.model === undefined ? {} : {
+        agentOptions: {
+          ...request.provider === undefined ? {} : { provider: request.provider },
+          ...request.model === undefined ? {} : { model: request.model },
+        },
+      },
+    })
   }
 
   private async childResult(record: ChildRecord): Promise<PtcJsonValue> {
@@ -335,6 +412,16 @@ export class PtcWorkflowRun implements WorkflowRun {
     return { value: null, stopReason: 'cancelled', error: `workflow run cancelled: ${this.cancelReason}`, agentsStarted: this.started }
   }
 
+  private timedOutResult(): WorkflowResult {
+    return {
+      value: null,
+      stopReason: 'error',
+      error: `workflow run timed out after ${this.timeoutMs}ms`,
+      errorCode: 'TIMEOUT',
+      agentsStarted: this.started,
+    }
+  }
+
   private async drive(): Promise<WorkflowResult> {
     let result: WorkflowResult
     try {
@@ -357,16 +444,20 @@ export class PtcWorkflowRun implements WorkflowRun {
         signal: this.controller.signal,
       }))
       this.terminal = true
-      if (this.cancelReason !== undefined) result = this.cancelled()
+      if (this.timedOut) result = this.timedOutResult()
+      else if (this.cancelReason !== undefined) result = this.cancelled()
       else if (outcome.error !== undefined) result = { value: null, stopReason: 'error', error: `workflow execution failed (${outcome.error.kind}): ${outcome.error.message}`, agentsStarted: this.started }
       else result = workflowResult(outcome.value)
     } catch (error: unknown) {
       this.terminal = true
-      result = this.cancelReason === undefined
-        ? { value: null, stopReason: 'error', error: renderThrown(error), agentsStarted: this.started }
-        : this.cancelled()
+      result = this.timedOut
+        ? this.timedOutResult()
+        : this.cancelReason === undefined
+          ? { value: null, stopReason: 'error', error: renderThrown(error), agentsStarted: this.started }
+          : this.cancelled()
     } finally {
       this.terminal = true
+      this.clearDeadline()
       this.signal?.removeEventListener('abort', this.externalAbort)
       this.controller.abort('workflow settled')
       // Disposing published children releases binding waits; pending starts may publish more.

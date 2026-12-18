@@ -114,7 +114,7 @@ Each image in a request to a text-only route becomes one text block in place of 
 ##### Described image
 
 ```markdown
-[image sha256:1a2b3c4d, 1280x800, described for this text-only model]
+[image sha256:1a2b3c4d5e6f7081, 1280x800, described for this text-only model]
 A screenshot of VS Code with a terminal panel showing three failing tests.
 [end of image description]
 ```
@@ -131,12 +131,12 @@ Descriptions are kept per attachment, so later requests of a conversation repeat
 
 #### What the model sees
 
-When no vision route works, the block holds the image's text read on this computer, labelled so the model knows only the words and roughly where they are are known: the image size, then each line with the part of the image it is in (a three-by-three grid: `top-left`, `top`, `top-right`, `left`, `centre`, `right`, `bottom-left`, `bottom`, `bottom-right`) and its centre point in image pixels. A line of two to eight words, such as a menu bar or a row of buttons, also lists each word's centre; longer lines do not, to keep the block short. The boxes come from the reused Windows OCR process, which reports every word, and from tesseract's TSV output. When OCR finds no text the model is told so; with no OCR either it sees the existing placeholder, `[image omitted because this model accepts text only; attachment sha256:1a2b3c4d]`.
+When no vision route works, the block holds the image's text read on this computer, labelled so the model knows only the words and roughly where they are are known: the image size, then each line with the part of the image it is in (a three-by-three grid: `top-left`, `top`, `top-right`, `left`, `centre`, `right`, `bottom-left`, `bottom`, `bottom-right`) and its centre point in image pixels. A line of two to eight words, such as a menu bar or a row of buttons, also lists each word's centre; longer lines do not, to keep the block short. The boxes come from the reused Windows OCR process, which reports every word, and from tesseract's TSV output. When OCR finds no text the model is told so; with no OCR either it sees the existing placeholder, `[image omitted because this model accepts text only; attachment sha256:1a2b3c4d5e6f7081]`.
 
 ##### OCR text
 
 ```markdown
-[image sha256:1a2b3c4d, 1280x800, described for this text-only model]
+[image sha256:1a2b3c4d5e6f7081, 1280x800, described for this text-only model]
 No vision model could describe this image, so its text was read on this computer with OCR. Only the text and roughly where it is are known, not the pictures or colours:
 1280x800 px; each line with the part of the image it is in and its centre (x, y) in pixels:
 [top-left @(214,96)] Save changes to report.docx? (words: Save@(66,96) changes@(140,96) to@(196,96) report.docx?@(290,96))
@@ -163,8 +163,8 @@ OCR of the same file gives the same text, and the result is kept per attachment 
 ##### Inspected region
 
 ```markdown
-Images: 1. sha256:5e6f7a8b sha256:5e6f7a8b (region of /work/reference.png)
-Zoomed into 0,0 400x300 of sha256:1a2b3c4d /work/reference.png (1600x1200), enlarged to 1280x960; a position (x, y) in the answer is (0 + x*0.313, 0 + y*0.313) in the original.
+Images: 1. sha256:5e6f7a8b9c0d1e2f sha256:5e6f7a8b9c0d1e2f (region of /work/reference.png)
+Zoomed into 0,0 400x300 of sha256:1a2b3c4d5e6f7081 /work/reference.png (1600x1200), enlarged to 1280x960; a position (x, y) in the answer is (0 + x*0.313, 0 + y*0.313) in the original.
 Answer from openrouter/qwen/qwen2.5-vl-72b-instruct (focus 3d):
 1. Scene: a product shot of a ceramic mug on a wooden table, photoreal, 4:3.
 ...
@@ -177,7 +177,7 @@ Average colour by region: top-left #f3f0ea, top #f1eee8, ...
 ##### Comparison
 
 ```markdown
-Reference: sha256:1a2b3c4d /work/reference.png; candidate: sha256:9c0d1e2f /work/render.png.
+Reference: sha256:1a2b3c4d5e6f7081 /work/reference.png; candidate: sha256:9c0d1e2f3a4b5c6d /work/render.png.
 Measured match: overall 82.4/100 (structure 79.0, colour 87.5).
 - bottom: differs 14% (reference #8b5a2b, candidate #a06a3a); candidate is brighter by 7%
 - top-right: differs 9% (reference #f3f0ea, candidate #dfe6f0); candidate is cooler tint

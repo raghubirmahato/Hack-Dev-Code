@@ -121,10 +121,10 @@ describe('descriptions across restarts', () => {
 
     const after = new VisionDescriber(llm, config, undefined, undefined, new FileDescriptionStore(directory, DESCRIPTION_PROMPT))
     // The kept list is read on the first lookup that may need it.
-    expect(after.lookup('sha256:eeeeeeee')).toBeUndefined()
+    expect(after.lookup('sha256:eeeeeeeeeeeeeeee')).toBeUndefined()
     after.remember(image)
-    expect(await after.find('sha256:eeeeeeee')).toEqual(image)
-    expect(await after.find('sha256:ffffffff')).toEqual(other)
+    expect(await after.find('sha256:eeeeeeeeeeeeeeee')).toEqual(image)
+    expect(await after.find('sha256:ffffffffffffffff')).toEqual(other)
     await after.flushSeen()
     // The image shown again since the restart is now the newest, and the restart's list was not dropped.
     expect(await new FileDescriptionStore(directory, DESCRIPTION_PROMPT).readSeen()).toEqual([other, image])
@@ -154,7 +154,7 @@ describe('descriptions across restarts', () => {
     const describer = new VisionDescriber(llm, config, (message) => { warnings.push(message) }, undefined, broken)
     describer.remember(image)
     await describer.flushSeen()
-    expect(await describer.find('sha256:eeeeeeee')).toEqual(image)
+    expect(await describer.find('sha256:eeeeeeeeeeeeeeee')).toEqual(image)
     expect(warnings).toEqual([
       'vision bridge: the list of images shown before could not be read: disk gone',
       'vision bridge: the list of images shown could not be kept: disk full',

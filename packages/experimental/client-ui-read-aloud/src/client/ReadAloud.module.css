@@ -167,15 +167,3 @@
   font-size: 12px;
   color: var(--dsw-alias-label-tertiary);
 }
-
-.link {
-  justify-self: start;
-  color: var(--dsw-alias-link);
-  text-decoration: none;
-}
-
-@media (hover: hover) {
-  .link:hover {
-    text-decoration: underline;
-  }
-}

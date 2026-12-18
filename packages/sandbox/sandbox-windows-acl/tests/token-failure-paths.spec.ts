@@ -489,4 +489,37 @@ describe('createRestrictedToken failure paths', () => {
     expect(caught).toBeInstanceOf(Win32Error)
     expect((caught as Win32Error).api).toBe('CreateRestrictedToken')
   })
+
+  it('places additional write SIDs between the workspace and temp SIDs in the restricting list', () => {
+    let passedCount = 0
+    let restrictingSids: Buffer | undefined
+    const api = stubBindings({
+      createRestrictedToken: vi.fn((
+        _existing: NativePtr, _flags: number, _disableCount: number, _disableSids: null,
+        _privilegeCount: number, _privileges: null, count: number, sids: Buffer, slot: NativePtr,
+      ): number => {
+        passedCount = count
+        restrictingSids = sids
+        koffi.encode(slot, PVOID, 9n)
+        return 1
+      }),
+    })
+    const logon = allocBytes(12)
+    const world = allocBytes(12)
+    const workspace = allocBytes(12)
+    const extra = allocBytes(12)
+    const temp = allocBytes(12)
+
+    expect(createRestrictedToken(
+      api, 1n as NativePtr, logon, [workspace, extra, temp], { world }, 'workspace-write',
+    )).toBe(9n)
+    expect(passedCount).toBe(5)
+    const sids = restrictingSids
+    if (sids === undefined) throw new Error('restricting SID buffer was not captured')
+    expect(sids.length).toBe(5 * abi.SID_AND_ATTRIBUTES_SIZE)
+    const expected = [logon, world, workspace, extra, temp]
+    expected.forEach((sid, index) => {
+      expect(sids.readBigUInt64LE(index * abi.SID_AND_ATTRIBUTES_SIZE)).toBe(koffi.address(sid))
+    })
+  })
 })

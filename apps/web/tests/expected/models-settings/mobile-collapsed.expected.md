@@ -2,13 +2,16 @@
   - text: Settings
   - navigation:
     - button "General"
-    - button "模型"
+    - button "Tools"
+    - button "Models"
+    - button "Customize"
     - button "Plugins"
     - button "Agent presets"
     - button "Remote connection"
+    - button "Learning"
   - button "Open configuration file"
-  - button "关闭"
-  - heading "模型" [level=2]
+  - button "Close"
+  - heading "Models" [level=2]
   - paragraph: Enter your API keys to use models from the following providers.
   - list:
     - listitem:
@@ -17,15 +20,16 @@
       - button "Edit minimax-cn": Edit
       - button "Delete minimax-cn": Delete
     - listitem:
-      - text: Acme 网关 acme-gateway 自定义
-      - button "Delete Acme 网关 (acme-gateway)": Delete
+      - text: Acme Gateway acme-gateway Custom
+      - button "Delete Acme Gateway (acme-gateway)": Delete
       - text: API key
       - textbox "API key":
-        - /placeholder: 输入 API key
-      - region "模型":
-        - button "模型" [expanded]
+        - /placeholder: Enter your API key
+      - button "+ Add another key" [disabled]
+      - region "Models":
+        - button "Models" [expanded]
         - text: Customized
-        - button "恢复Default"
+        - button "Restore defaults"
         - button "Fetch available models"
         - text: order-second
         - button "Model options 1"
@@ -39,6 +43,20 @@
         - button "Add model"
       - region "Advanced settings":
         - button "Advanced settings"
-      - button "取消"
-      - button "保存"
+      - button "Cancel"
+      - button "Apply"
   - button "Add model provider"
+  - group "Token usage":
+    - heading "Token usage" [level=3]
+    - paragraph: Tokens every model reply used, as the providers reported them, across all conversations, agents and background work on this computer.
+    - paragraph: No model replies counted yet.
+    - button "Refresh"
+  - group "Images for text-only models":
+    - heading "Images for text-only models" [level=3]
+    - paragraph: Models that accept text only get a written description of each image, screenshot or video frame. Choose which model writes it.
+    - text: Describe images with
+    - combobox "Describe images with":
+      - 'option "Automatic: any configured model that accepts images" [selected]'
+      - 'option "OCR only: read the text on this computer"'
+      - 'option "Off: send a placeholder instead"'
+    - switch "Read the text with OCR when no model can describe an image" [checked]

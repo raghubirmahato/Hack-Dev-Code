@@ -69,7 +69,7 @@ Other clients take the same `command`, `args`, and `env` under `mcpServers`. The
 
 A client that allows tools by name must allow all three: without `cua_get_api_reference` its model has no `cua` API reference. Give the server a Harness home that no profile with uncompressed Session logs shares: this profile writes zstd-compressed logs under `sessions`, and a profile that sets `compression: none`, such as `sdk-minimal`, fails Session queries on a directory that holds them.
 
-On macOS the profile prepares the signed Computer Use helper on first start and needs Accessibility and Screen Recording permissions for it; the [macOS provider](../cua-macos/README.md) owns that setup. This profile has no permission page, so grant both in System Settings → Privacy & Security by adding the helper application: a source checkout prepares `DSH Computer Use Dev.app` under the macOS provider package's `native/.build/prepared/<arch>/<build>/` directory, where `current.json` names the selected build; an installed package ships `DSH Computer Use.app`. Until both are granted, `await cua.getCapabilities()` reports the missing flags and application operations fail; a locked desktop fails them with `SESSION_LOCKED`.
+On macOS the profile prepares the signed Computer Use helper on first start and needs Accessibility and Screen Recording permissions for it; the [macOS provider](../../computer-use/cua-macos/README.md) owns that setup. This profile has no permission page, so grant both in System Settings → Privacy & Security by adding the helper application: a source checkout prepares `DSH Computer Use Dev.app` under the macOS provider package's `native/.build/prepared/<arch>/<build>/` directory, where `current.json` names the selected build; an installed package ships `DSH Computer Use.app`. Until both are granted, `await cua.getCapabilities()` reports the missing flags and application operations fail; a locked desktop fails them with `SESSION_LOCKED`.
 
 On native Windows the profile mounts the [Windows provider](../cua-windows/README.md), which owns helper setup: a source checkout builds the helper with the .NET 10 SDK on PATH, and the npm package includes the win-x64 helper. On Windows ARM64, set `helperPath` on the `cua-mcp-provider-windows` row in the profile's `cordis.patch.yml` to the absolute path of an ARM64 build of `dsh-cua-windows.exe`. A patch replaces the row's whole config, so restate the bundle's fields:
 
@@ -130,8 +130,8 @@ The [patch](cordis.patch.yml) composes the whole profile over the empty root: se
 <a id="further-exploration"></a>
 ## Further Exploration
 
-- [Shared CUA package](../cua/README.md) — the object API, consent rules, and `cua_run_code`.
-- [macOS provider](../cua-macos/README.md) — helper preparation, permissions, and platform guidance.
+- [Shared CUA package](../../computer-use/cua/README.md) — the object API, consent rules, and `cua_run_code`.
+- [macOS provider](../../computer-use/cua-macos/README.md) — helper preparation, permissions, and platform guidance.
 - [Windows provider](../cua-windows/README.md) — helper setup, interaction rules, and platform limits.
 - [Computer use](../../../docs/subsystems/computer-use.md) and [MCP](../../../docs/subsystems/mcp.md) — subsystem references.
 - [Profile composition](../../boot/app-boot/README.md) — bundle layers and patch lifetimes.

@@ -138,7 +138,7 @@ describe('acting and checking in one call', () => {
     expect(checked.isError).toBe(false)
     expect(checked.text).toContain('Now in front: handle 10')
     expect(checked.text).toContain('[3] Button \\\"Save\\\" @(700,560)')
-    const typed = await call('desktop_type', { text: 'report.txt', then_read: true })
+    const typed = await call('desktop_type', { text: 'report.txt', paste: false, then_read: true })
     expect(typed.text).toContain('Typed 10 characters into')
     expect(typed.text).toContain('Now in front: handle 10')
     const keys = await call('desktop_keys', { keys: 'enter', then_read: true })

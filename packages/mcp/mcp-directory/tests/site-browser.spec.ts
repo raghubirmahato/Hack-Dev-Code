@@ -1,10 +1,12 @@
 import { describe, expect, it, onTestFinished } from 'vitest'
-import { mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises'
-import { request } from 'node:http'
+import { mkdir, mkdtemp, readFile, rm, stat, symlink, writeFile } from 'node:fs/promises'
+import { createServer, request } from 'node:http'
 import { hostname, tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { BROWSER_LOG_FILE, DEVTOOLS_PORT_FILE, profileLocked, siteBrowserArgs, SiteBrowsers } from '../src/index.ts'
-import type { DevToolsCall, SiteBrowsersOptions } from '../src/index.ts'
+import {
+  BROWSER_LOG_FILE, chromeSiteBrowserArgs, DEVTOOLS_PORT_FILE, profileLocked, siteBrowserArgs, SiteBrowsers, SiteError,
+} from '../src/index.ts'
+import type { ChromeProfilesListing, DevToolsCall, SiteBrowsersOptions, SiteProfileBinding } from '../src/index.ts'
 import { fakeBrowser } from './fake-browser.ts'
 
 async function folder(): Promise<string> {
@@ -83,6 +85,25 @@ describe('website session browsers', () => {
     const second = await browsers.ensure('reddit')
     expect(second.port).not.toBe(first.port)
     expect(fake.launches).toHaveLength(2)
+  })
+
+  it('waits for a cleanly exited launcher to be followed by a relaunched browser', async () => {
+    const fake = fakeBrowser('relaunch')
+    const { browsers } = await manager({
+      launcher: fake.launcher,
+      devTools: (_url, method) => {
+        if (method === 'Browser.close') void fake.quit()
+        return Promise.resolve({})
+      },
+    })
+    const started = Date.now()
+    const running = await browsers.ensure('reddit')
+    expect(running.port).toBeGreaterThan(0)
+    expect(fake.up()).toBe(true)
+    expect(Date.now() - started).toBeGreaterThanOrEqual(200)
+    expect(fake.launches).toHaveLength(1)
+    await browsers.close('reddit')
+    expect(fake.up()).toBe(false)
   })
 
   it('serves a stable local address that starts the browser and answers with its DevTools socket', async () => {
@@ -215,6 +236,367 @@ describe('a profile held by a browser without DevTools', () => {
     await mkdir(profileOf('reddit'), { recursive: true })
     await symlink(`${hostname()}-${String(process.pid)}`, join(profileOf('reddit'), 'SingletonLock'))
     await expect(browsers.ensure('reddit')).rejects.toThrow('cannot be driven')
+    expect(fake.launches).toEqual([])
+  })
+})
+
+/** Answers `/json/version` on a free local port and advertises it in a user-data directory's DevToolsActivePort. */
+async function runningDevTools(userDataDir: string): Promise<{ port: number; close(): Promise<void> }> {
+  let closed = false
+  const server = createServer((req, res) => {
+    const port = (server.address() as { port: number }).port
+    res.writeHead(req.url === '/json/version' ? 200 : 404, { 'content-type': 'application/json' })
+    res.end(JSON.stringify({
+      Browser: 'Chrome/142.0.0.0',
+      webSocketDebuggerUrl: `ws://127.0.0.1:${String(port)}/devtools/browser/running-user-chrome`,
+    }))
+  })
+  await new Promise<void>((resolve) => { server.listen(0, '127.0.0.1', () => { resolve() }) })
+  const port = (server.address() as { port: number }).port
+  await writeFile(join(userDataDir, DEVTOOLS_PORT_FILE), `${String(port)}\n/devtools/browser/running-user-chrome\n`)
+  const close = async (): Promise<void> => {
+    if (closed) return
+    closed = true
+    server.closeAllConnections()
+    await new Promise<void>((resolve) => { server.close(() => { resolve() }) })
+  }
+  onTestFinished(close)
+  return { port, close }
+}
+
+describe('Chrome-profile-backed website session browsers', () => {
+  const binding = { kind: 'chrome' as const, directory: 'Default', name: 'Work', email: 'work@example.com' }
+
+  async function chromeManager(options: Partial<SiteBrowsersOptions> = {}) {
+    const root = await folder()
+    const userDataDir = join(root, 'Chrome', 'User Data')
+    await mkdir(join(userDataDir, 'Default'), { recursive: true })
+    await writeFile(join(userDataDir, 'Default', 'Bookmarks'), 'keep-me')
+    await writeFile(join(userDataDir, 'Local State'), JSON.stringify({ profile: { info_cache: { Default: { name: 'Work' } } } }))
+    const listing: ChromeProfilesListing = {
+      browser: 'chrome',
+      userDataDir,
+      profiles: [{
+        directory: 'Default', name: 'Work', email: 'work@example.com', initials: 'W', color: 'blue', running: false,
+      }],
+      note: '',
+    }
+    const result = await manager({
+      profileBindingOf: id => id === 'reddit' ? binding : undefined,
+      chromeProfiles: async () => listing,
+      locked: async () => false,
+      ...options,
+    })
+    return { ...result, userDataDir, listing }
+  }
+
+  it('builds real-profile arguments without cookie-store flags and rejects unsafe directory keys', () => {
+    const args = chromeSiteBrowserArgs('/home/me/.config/google-chrome', 'Profile 1', 'https://www.reddit.com/login')
+    expect(args).toEqual([
+      '--user-data-dir=/home/me/.config/google-chrome', '--profile-directory=Profile 1',
+      '--remote-debugging-port=0', '--remote-debugging-address=127.0.0.1',
+      '--no-first-run', '--no-default-browser-check', 'https://www.reddit.com/login',
+    ])
+    expect(args).not.toContain('--password-store=basic')
+    expect(args).not.toContain('--use-mock-keychain')
+    expect(chromeSiteBrowserArgs('/p', 'Default', undefined, true).slice(-2)).toEqual(['--headless=new', 'about:blank'])
+    expect(() => chromeSiteBrowserArgs('/p', '../Default', undefined)).toThrow(SiteError)
+    try {
+      chromeSiteBrowserArgs('/p', 'Profile/1', undefined)
+    } catch (error) {
+      expect((error as SiteError).code).toBe('SITE_PROFILE_UNSAFE_DIRECTORY')
+    }
+  })
+
+  it('launches the installed browser on the real Chrome profile and leaves the profile files alone', async () => {
+    const fake = fakeBrowser()
+    const { browsers, root, profileOf, userDataDir, calls } = await chromeManager({
+      launcher: fake.launcher,
+      devTools: (_url, method) => {
+        calls.push({ method })
+        if (method === 'Browser.close') void fake.quit()
+        return Promise.resolve({ targetId: 'T1' })
+      },
+    })
+    const running = await browsers.ensure('reddit', 'https://www.reddit.com/')
+    expect(running.product).toBe('Chrome/142.0.0.0')
+    expect(fake.launches).toEqual([{
+      path: '/opt/chrome',
+      args: chromeSiteBrowserArgs(userDataDir, 'Default', 'https://www.reddit.com/'),
+      logFile: join(root, 'reddit', BROWSER_LOG_FILE),
+    }])
+    const launchedArgs = fake.launches[0]!.args
+    expect(launchedArgs).toContain(`--user-data-dir=${userDataDir}`)
+    expect(launchedArgs).toContain('--profile-directory=Default')
+    expect(launchedArgs).not.toContain('--password-store=basic')
+    expect(launchedArgs).not.toContain('--use-mock-keychain')
+    expect(await readFile(join(userDataDir, 'Default', 'Bookmarks'), 'utf8')).toBe('keep-me')
+    expect(await readFile(join(userDataDir, 'Local State'), 'utf8')).toContain('info_cache')
+    // The dedicated profile folder is never created for a Chrome-bound session.
+    await expect(stat(profileOf('reddit'))).rejects.toThrow()
+    // Closing the browser this Host launched closes the owned instance.
+    await browsers.close('reddit')
+    expect(calls.some(call => call.method === 'Browser.close')).toBe(true)
+    expect(fake.up()).toBe(false)
+  })
+
+  it('owns a Chrome-profile browser that relaunches after the launcher exits cleanly', async () => {
+    const fake = fakeBrowser('relaunch')
+    const { browsers, calls } = await chromeManager({
+      launcher: fake.launcher,
+      devTools: (_url, method) => {
+        calls.push({ method })
+        if (method === 'Browser.close') void fake.quit()
+        return Promise.resolve({})
+      },
+    })
+    const running = await browsers.ensure('reddit')
+    expect(running.port).toBeGreaterThan(0)
+    expect(fake.launches).toHaveLength(1)
+    expect(fake.up()).toBe(true)
+    await browsers.close('reddit')
+    expect(calls.some(call => call.method === 'Browser.close')).toBe(true)
+    expect(fake.up()).toBe(false)
+  })
+
+  it('attaches to an already-running Chrome with a valid DevTools port and never closes it', async () => {
+    const root = await folder()
+    const userDataDir = join(root, 'Chrome', 'User Data')
+    await mkdir(join(userDataDir, 'Default'), { recursive: true })
+    const server = await runningDevTools(userDataDir)
+    const fake = fakeBrowser()
+    const listing: ChromeProfilesListing = {
+      browser: 'chrome',
+      userDataDir,
+      profiles: [{ directory: 'Default', name: 'Work', email: 'work@example.com', initials: 'W', color: 'blue', running: true }],
+      note: '',
+    }
+    const { browsers, calls } = await manager({
+      launcher: fake.launcher,
+      profileBindingOf: id => id === 'reddit' ? binding : undefined,
+      chromeProfiles: async () => listing,
+      locked: async () => true,
+    })
+    const running = await browsers.ensure('reddit')
+    expect(running.port).toBe(server.port)
+    expect(running.webSocketDebuggerUrl).toContain('running-user-chrome')
+    expect(fake.launches).toEqual([])
+    await browsers.open('reddit', 'https://www.reddit.com/login')
+    expect(calls.filter(call => call.method === 'Target.createTarget').map(call => call.params)).toEqual([
+      { url: 'https://www.reddit.com/login', newWindow: true },
+    ])
+    await browsers.close('reddit')
+    expect(calls.some(call => call.method === 'Browser.close')).toBe(false)
+    // The user's Chrome kept running.
+    expect((await browsers.running('reddit'))?.port).toBe(server.port)
+  })
+
+  it('explains how to proceed when Chrome is open without remote debugging, keeping a stale port file intact', async () => {
+    const root = await folder()
+    const chromeDir = join(root, 'Google', 'Chrome', 'User Data')
+    await mkdir(join(chromeDir, 'Default'), { recursive: true })
+    const stale = '1\n/devtools/browser/stale\n'
+    await writeFile(join(chromeDir, DEVTOOLS_PORT_FILE), stale)
+    const staleListing: ChromeProfilesListing = {
+      browser: 'chrome',
+      userDataDir: chromeDir,
+      profiles: [{ directory: 'Default', name: 'Work', email: '', initials: 'W', color: 'blue', running: true }],
+      note: '',
+    }
+    const fake2 = fakeBrowser()
+    const lockedManager = await manager({
+      launcher: fake2.launcher,
+      profileBindingOf: id => id === 'reddit' ? binding : undefined,
+      chromeProfiles: async () => staleListing,
+      locked: async () => true,
+    })
+    const error = await lockedManager.browsers.ensure('reddit').catch((reason: unknown) => reason)
+    expect(error).toBeInstanceOf(SiteError)
+    expect((error as SiteError).code).toBe('SITE_BROWSER_LOCKED')
+    expect((error as SiteError).message).toContain('Chrome is open on profile "Work"')
+    expect((error as SiteError).message).toContain('Close every Chrome window')
+    expect((error as SiteError).message).toContain('dedicated isolated profile')
+    expect(fake2.launches).toEqual([])
+    expect(await readFile(join(chromeDir, DEVTOOLS_PORT_FILE), 'utf8')).toBe(stale)
+    const openError = await lockedManager.browsers.open('reddit', 'https://www.reddit.com/login').catch((reason: unknown) => reason)
+    expect(openError).toBeInstanceOf(SiteError)
+    expect((openError as SiteError).code).toBe('SITE_BROWSER_LOCKED')
+    expect(fake2.launches).toEqual([])
+    expect(lockedManager.browsers.problem('reddit') ?? '').toContain('Chrome is open on profile "Work"')
+  })
+
+  it('handles a stale DevToolsActivePort on an unlocked directory by launching Chrome', async () => {
+    const fake = fakeBrowser()
+    const root = await folder()
+    const userDataDir = join(root, 'Chrome', 'User Data')
+    await mkdir(join(userDataDir, 'Default'), { recursive: true })
+    await writeFile(join(userDataDir, DEVTOOLS_PORT_FILE), '1\n/devtools/browser/stale\n')
+    const listing: ChromeProfilesListing = {
+      browser: 'chrome',
+      userDataDir,
+      profiles: [{ directory: 'Default', name: 'Work', email: '', initials: 'W', color: 'blue', running: false }],
+      note: '',
+    }
+    const { browsers } = await manager({
+      launcher: fake.launcher,
+      profileBindingOf: id => id === 'reddit' ? binding : undefined,
+      chromeProfiles: async () => listing,
+      locked: async () => false,
+    })
+    expect(await browsers.running('reddit')).toBeUndefined()
+    const running = await browsers.ensure('reddit')
+    expect(running.port).toBeGreaterThan(0)
+    expect(fake.launches).toHaveLength(1)
+  })
+
+  it('keeps sessions on different Chrome profiles apart when they share one user-data directory', async () => {
+    const root = await folder()
+    const userDataDir = join(root, 'Chrome', 'User Data')
+    await mkdir(join(userDataDir, 'Default'), { recursive: true })
+    await mkdir(join(userDataDir, 'Profile 1'), { recursive: true })
+    const listing: ChromeProfilesListing = {
+      browser: 'chrome',
+      userDataDir,
+      profiles: [
+        { directory: 'Default', name: 'Work', email: '', initials: 'W', color: 'blue', running: false },
+        { directory: 'Profile 1', name: 'Personal', email: '', initials: 'P', color: 'green', running: false },
+      ],
+      note: '',
+    }
+    const bindings: Record<string, SiteProfileBinding> = {
+      work: { kind: 'chrome', directory: 'Default', name: 'Work' },
+      personal: { kind: 'chrome', directory: 'Profile 1', name: 'Personal' },
+    }
+    const fake = fakeBrowser()
+    const methods: string[] = []
+    let locked = false
+    const { browsers } = await manager({
+      launcher: fake.launcher,
+      profileBindingOf: id => bindings[id],
+      chromeProfiles: async () => listing,
+      locked: async () => locked,
+      devTools: (_url, method) => {
+        methods.push(method)
+        if (method === 'Browser.close') void fake.quit()
+        return Promise.resolve(method === 'Target.createTarget' ? { targetId: 'T1' } : {})
+      },
+    })
+    const running = await browsers.ensure('work')
+    expect(fake.launches).toHaveLength(1)
+    expect(fake.launches[0]!.args).toContain('--profile-directory=Default')
+
+    // The shared DevToolsActivePort belongs to the Default browser; the Profile 1 session never attaches to it.
+    locked = true
+    expect(await browsers.running('personal')).toBeUndefined()
+    const error = await browsers.ensure('personal').catch((reason: unknown) => reason)
+    expect(error).toBeInstanceOf(SiteError)
+    expect((error as SiteError).code).toBe('SITE_BROWSER_LOCKED')
+    expect((error as SiteError).message).toContain('Personal')
+    await expect(browsers.open('personal', 'https://www.reddit.com/login')).rejects.toThrow('Chrome is open on profile "Personal"')
+    // Closing the other profile never closes or interrupts the Default browser.
+    await browsers.close('personal')
+    expect(methods).not.toContain('Browser.close')
+    expect(await browsers.running('work')).toEqual(running)
+    expect(fake.launches).toHaveLength(1)
+  })
+
+  it('never attaches a second Chrome profile to a user Chrome claimed by the first profile or closes it', async () => {
+    const root = await folder()
+    const userDataDir = join(root, 'Chrome', 'User Data')
+    await mkdir(join(userDataDir, 'Default'), { recursive: true })
+    await mkdir(join(userDataDir, 'Profile 1'), { recursive: true })
+    const server = await runningDevTools(userDataDir)
+    const listing: ChromeProfilesListing = {
+      browser: 'chrome',
+      userDataDir,
+      profiles: [
+        { directory: 'Default', name: 'Work', email: '', initials: 'W', color: 'blue', running: true },
+        { directory: 'Profile 1', name: 'Personal', email: '', initials: 'P', color: 'green', running: true },
+      ],
+      note: '',
+    }
+    const bindings: Record<string, SiteProfileBinding> = {
+      work: { kind: 'chrome', directory: 'Default', name: 'Work' },
+      personal: { kind: 'chrome', directory: 'Profile 1', name: 'Personal' },
+    }
+    const methods: string[] = []
+    const { browsers } = await manager({
+      profileBindingOf: id => bindings[id],
+      chromeProfiles: async () => listing,
+      locked: async () => true,
+      devTools: (_url, method) => {
+        methods.push(method)
+        return Promise.resolve(method === 'Target.createTarget' ? { targetId: 'T1' } : {})
+      },
+    })
+    const attached = await browsers.ensure('work')
+    expect(attached.port).toBe(server.port)
+    expect(await browsers.running('personal')).toBeUndefined()
+    await expect(browsers.ensure('personal')).rejects.toThrow('Chrome is open on profile "Personal"')
+    await browsers.close('personal')
+    await browsers.close('work')
+    expect(methods).not.toContain('Browser.close')
+    expect(await fetch(`http://127.0.0.1:${String(server.port)}/json/version`).then(response => response.ok)).toBe(true)
+  })
+
+  it('keeps a shared Host-launched Chrome alive until the last session using it closes', async () => {
+    const root = await folder()
+    const userDataDir = join(root, 'Chrome', 'User Data')
+    await mkdir(join(userDataDir, 'Default'), { recursive: true })
+    const listing: ChromeProfilesListing = {
+      browser: 'chrome',
+      userDataDir,
+      profiles: [{ directory: 'Default', name: 'Work', email: '', initials: 'W', color: 'blue', running: false }],
+      note: '',
+    }
+    const binding = { kind: 'chrome' as const, directory: 'Default', name: 'Work' }
+    const fake = fakeBrowser()
+    const methods: string[] = []
+    let locked = false
+    const { browsers } = await manager({
+      launcher: fake.launcher,
+      profileBindingOf: id => id === 'work' || id === 'mail' ? binding : undefined,
+      chromeProfiles: async () => listing,
+      locked: async () => locked,
+      devTools: (_url, method) => {
+        methods.push(method)
+        if (method === 'Browser.close') void fake.quit()
+        return Promise.resolve(method === 'Target.createTarget' ? { targetId: 'T1' } : {})
+      },
+    })
+    await browsers.ensure('work')
+    locked = true
+    const mail = await browsers.ensure('mail')
+    expect(mail.webSocketDebuggerUrl).toContain('/fake')
+    expect(fake.launches).toHaveLength(1)
+    await browsers.close('work')
+    expect(methods).not.toContain('Browser.close')
+    expect(await browsers.running('mail')).toBeDefined()
+    await browsers.close('mail')
+    expect(methods).toContain('Browser.close')
+    expect(await browsers.running('mail')).toBeUndefined()
+    expect(fake.up()).toBe(false)
+  })
+
+  it('reports missing Chrome profiles and unsafe stored bindings with typed actionable errors', async () => {
+    const fake = fakeBrowser()
+    const missing = await chromeManager({
+      launcher: fake.launcher,
+      profileBindingOf: () => ({ kind: 'chrome', directory: 'Profile 9', name: 'Missing' }),
+    })
+    const missingError = await missing.browsers.ensure('reddit').catch((reason: unknown) => reason)
+    expect(missingError).toBeInstanceOf(SiteError)
+    expect((missingError as SiteError).code).toBe('SITE_PROFILE_NOT_FOUND')
+    expect((missingError as SiteError).message).toContain('Profile 9')
+    expect((missingError as SiteError).message).toContain('dedicated isolated profile')
+
+    const unsafe = await chromeManager({
+      launcher: fake.launcher,
+      profileBindingOf: () => ({ kind: 'chrome', directory: '../escape', name: 'Evil' }),
+    })
+    const unsafeError = await unsafe.browsers.ensure('reddit').catch((reason: unknown) => reason)
+    expect(unsafeError).toBeInstanceOf(SiteError)
+    expect((unsafeError as SiteError).code).toBe('SITE_PROFILE_UNSAFE_DIRECTORY')
     expect(fake.launches).toEqual([])
   })
 })

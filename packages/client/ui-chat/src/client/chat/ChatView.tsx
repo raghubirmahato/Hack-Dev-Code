@@ -1,7 +1,7 @@
 // An enclosing `[data-conversation-scroll]` owns scrolling when present;
 // otherwise this view owns it. Each row subscribes to one stable node key.
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type {
   NodeKey, RenderEntry,
 } from '@hackdevcode/dsh-client-ui-conversation/client'
@@ -15,11 +15,14 @@ import { isAtOrOutside } from '../contract/group-tree.ts'
 import type { ChatFlowHookContext, ChatViewSlotProps, OpenFileOptions } from '../contract/slots.ts'
 import type { ChatSnapshot } from '../contract/snapshot.ts'
 import { markdownLabels } from '../markdown-labels.ts'
-import { TurnNavigator } from './TurnNavigator.tsx'
 import { ChatAside } from './ChatAside.tsx'
-import { mergeTurnRailItems } from './turn-rail-items.ts'
+import { ChatTurnRail } from './ChatTurnRail.tsx'
+import {
+  CHAT_WINDOW_LIMIT, chatEntryIdentity, useChatWindow,
+} from './chat-window.ts'
 import { useTextInteraction } from './text-interaction.ts'
 import { useChatScroll } from './use-chat-scroll.ts'
+import type { TurnRailItem } from './turn-rail-items.ts'
 import { fileMediaUrl, resolveWorkspacePath, sessionFileAddress } from '@hackdevcode/dsh-util-workspace-path'
 import { selectSessionDirectory } from '@hackdevcode/dsh-api-session-controller/client/directories'
 import css from './ChatView.module.css'
@@ -51,6 +54,26 @@ function observedInputs(
       && 'rpcId' in source && typeof source.rpcId === 'string') observed.add(source.rpcId)
   }
   return { rpcIds: observed, lastInputTurn }
+}
+
+/** The element that actually scrolls a Chat transcript, standalone or inside a Conversation host. */
+function chatScroller(list: HTMLDivElement): HTMLElement {
+  return list.closest<HTMLElement>('[data-conversation-scroll]') ?? list
+}
+
+/**
+ * Align the rendered row with the given Chat anchor key to the transcript viewport's top edge.
+ * @param list - Chat scroll element.
+ * @param key - flow or anchor identity carried by the row.
+ * @returns whether a matching rendered row was found.
+ */
+function alignChatRow(list: HTMLDivElement, key: string): boolean {
+  const row = [...list.querySelectorAll<HTMLElement>('[data-chat-anchor-key], [data-chat-flow-key]')]
+    .find(element => element.dataset.chatAnchorKey === key || element.dataset.chatFlowKey === key)
+  if (row === undefined) return false
+  const scroller = chatScroller(list)
+  scroller.scrollTop += row.getBoundingClientRect().top - scroller.getBoundingClientRect().top
+  return true
 }
 
 type PendingInput = PendingSubmission | InboxState['next-step'][number]
@@ -88,20 +111,22 @@ export function ChatView({
   // A folded Conversation withholds inherited history: the Chat requests no older pages and shows no history control.
   const inheritedFolded = useConversation(snapshot => snapshot.inheritedHistoryFolded === true)
   const hasMore = useSession(s => s.hasMore) && !inheritedFolded
+  const savedScrollKey = chatScroll.read()?.anchorKey
+  const chatWindow = useChatWindow(entries, savedScrollKey)
+  const loadedTurns = useMemo(() => {
+    let count = 0
+    for (const entry of entries) {
+      if (entry.kind === 'node' && nodeStore.get(entry.key)?.kind === 'turn-tail') count += 1
+    }
+    return count
+  }, [entries, nodeStore])
   const deferCompletedTurns = usePresentation(policy => policy.collapseTiming === 'next-input')
   const transcriptView = usePresentation(policy => policy.mode)
-  // The rail's items are accumulated in the Chat snapshot, so this selector is
-  // both the data and its change signal: the array identity moves only when a
-  // Turn enters, leaves, or changes its preview.
-  const turnNavigationItems = useChat(s => s.navigation.items())
-  // Host-computed whole-log outline; the merge is view-layer only (the
-  // conversation snapshot never carries projection values). A folded
-  // Conversation keeps the whole-log outline out: it points into the withheld history.
-  const turnOutline = useProjection('turnOutline')
-  const railItems = useMemo(
-    () => mergeTurnRailItems(turnNavigationItems, inheritedFolded ? undefined : turnOutline),
-    [turnNavigationItems, turnOutline, inheritedFolded],
-  )
+  // Scroll reconciliation reads turn identities and anchors, never preview text:
+  // the anchors array keeps its identity while only a streaming preview moves.
+  const scrollTurns = useChat(s => (
+    s.navigation.anchors === undefined ? s.navigation.items() : s.navigation.anchors()
+  ))
   const inbox = useProjection('inbox') as InboxState | undefined
   // Workspace root off the session list row: path summaries display relative to it.
   const cwd = useSessions(s => s.byId[sessionId]?.cwd)
@@ -227,15 +252,82 @@ export function ChatView({
     isOpen: openState === 'open',
     order, firstSeq, lastKey, running, loadingOlder, historyLoadStatus, hasMore, chatScroll,
     loadOlder, consumeOlder, loadThrough, deferCompletedTurns,
+    windowKey: chatWindow.windowKey,
     lastIsUser: lastKey !== null && nodeStore.get(lastKey)?.kind === 'user',
     steeringId,
     submissionId: visibleSubmissions.at(-1)?.requestId ?? null,
     submissionSteers: visibleSubmissions.at(-1)?.placement === 'steering',
-    loadedTurns: turnNavigationItems,
+    loadedTurns: scrollTurns,
     transcriptView,
   })
   const { listRef } = scroll
   const focusTranscript = useCallback(() => { listRef.current?.focus({ preventScroll: true }) }, [listRef])
+  const [pendingNavigation, setPendingNavigation] = useState<TurnRailItem | null>(null)
+  const isAnchorVisible = useCallback((anchorKey: string): boolean => (
+    chatWindow.visibleEntries.some(entry => chatEntryIdentity(entry) === anchorKey
+      || (entry.kind === 'node' && entry.key === anchorKey))
+  ), [chatWindow.visibleEntries])
+  const showEarlierLoaded = useCallback((): void => {
+    scroll.shiftWindow()
+    chatWindow.showEarlier()
+  }, [chatWindow, scroll])
+  const showLaterLoaded = useCallback((): void => {
+    scroll.shiftWindow()
+    chatWindow.showLater()
+  }, [chatWindow, scroll])
+  const navigateToTurn = useCallback((item: TurnRailItem): void => {
+    if (item.anchor.kind === 'loaded') {
+      if (isAnchorVisible(item.anchor.key)) {
+        chatWindow.clearManualHistoryLoad()
+        scroll.navigateToTurn(item)
+        return
+      }
+      if (chatWindow.revealEntry(item.anchor.key)) {
+        scroll.shiftWindow()
+        setPendingNavigation(item)
+        return
+      }
+      scroll.navigateToTurn(item)
+      return
+    }
+    chatWindow.prepareRemoteJump()
+    scroll.shiftWindow()
+    scroll.navigateToTurn(item)
+  }, [chatWindow, isAnchorVisible, scroll])
+  useLayoutEffect(() => {
+    if (pendingNavigation === null) return
+    const anchor = pendingNavigation.anchor
+    if (anchor.kind !== 'loaded' || !isAnchorVisible(anchor.key)) return
+    setPendingNavigation(null)
+    scroll.navigateToTurn(pendingNavigation)
+  }, [isAnchorVisible, pendingNavigation, scroll])
+  useLayoutEffect(() => {
+    if (scroll.busyTurn === null) return
+    const anchor = scrollTurns.find(item => item.turn === scroll.busyTurn)
+    if (anchor !== undefined) chatWindow.revealEntry(anchor.anchorKey)
+  }, [chatWindow, scroll.busyTurn, scrollTurns])
+  useEffect(() => {
+    if (scroll.followingTail && chatWindow.anchor.kind !== 'tail') chatWindow.resetTail()
+  }, [chatWindow, scroll.followingTail])
+  useLayoutEffect(() => {
+    const pending = chatWindow.pendingScroll.current
+    if (pending === null) return
+    const list = scroll.listRef.current
+    if (pending.kind === 'top') {
+      if (chatWindow.range.start !== pending.start || list === null) return
+      chatScroller(list).scrollTop = 0
+      chatWindow.pendingScroll.current = null
+      return
+    }
+    if (pending.kind === 'tail') {
+      if (chatWindow.range.end !== pending.end) return
+      chatWindow.pendingScroll.current = null
+      scroll.returnToBottom()
+      return
+    }
+    if (chatWindow.range.start !== pending.start || list === null) return
+    if (alignChatRow(list, pending.key)) chatWindow.pendingScroll.current = null
+  }, [chatWindow, scroll])
   const interactionSurfaceRef = useRef<HTMLDivElement>(null)
   const interactionIds = useInteractionIds(ids => ids)
   const textInteraction = useTextInteraction(scroll.columnRef, interactionSurfaceRef, dispatchInteraction, interactionIds)
@@ -244,12 +336,14 @@ export function ChatView({
   return (
     <div className={css.frame}>
       {scroll.initialized && (
-        <TurnNavigator
-          items={railItems}
+        <ChatTurnRail
+          useChat={useChat}
+          useProjection={useProjection}
           activeTurn={scroll.activeTurn}
           busyTurn={scroll.busyTurn}
-          onNavigate={scroll.navigateToTurn}
+          onNavigate={navigateToTurn}
           onHiddenBlur={focusTranscript}
+          inheritedFolded={inheritedFolded}
           t={t}
         />
       )}
@@ -258,6 +352,12 @@ export function ChatView({
         data-conversation-overscroll="none" data-conversation-scroll-anchor={scroll.followingTail ? 'none' : undefined}>
         <div ref={listRef} className={css.scroll} tabIndex={-1}>
           <div ref={scroll.columnRef} className={css.column} data-chat-flow=""
+            data-chat-loaded-turns={String(loadedTurns)}
+            data-chat-window-start={String(chatWindow.range.start)}
+            data-chat-window-end={String(chatWindow.range.end)}
+            data-chat-window-total={String(chatWindow.range.total)}
+            data-chat-window-hidden-earlier={chatWindow.range.hiddenEarlier > 0 ? '' : undefined}
+            data-chat-window-hidden-later={chatWindow.range.hiddenLater > 0 ? '' : undefined}
             data-chat-motion={deferCompletedTurns && scroll.initialized
               && (running || motionTail || pendingInputs.length > 0) ? '' : undefined}>
             {openState === 'loading' && <div className={css.hint}>{t('chat.loadingHistory')}</div>}
@@ -266,10 +366,21 @@ export function ChatView({
                 {t('chat.loadError', { message: openError.message, code: openError.code })}
               </div>
             )}
-            {!inheritedFolded && (hasMore || historyWasPartial) && (
+            {chatWindow.range.total > CHAT_WINDOW_LIMIT && (
+              <div className={css.windowNav} data-chat-window-earlier="">
+                <Button variant="ghost" size="sm" disabled={chatWindow.range.hiddenEarlier === 0}
+                  onClick={showEarlierLoaded}>
+                  {t('chat.showEarlierLoaded')}
+                </Button>
+              </div>
+            )}
+            {!inheritedFolded && (hasMore || (historyWasPartial && chatWindow.range.hiddenEarlier === 0)) && (
               <div className={css.older} ref={scroll.historyEdgeRef} data-chat-history={historyLoadStatus}>
                 <button type="button" disabled={!hasMore}
-                  onClick={scroll.loadEarlier}>
+                  onClick={() => {
+                    if (chatWindow.range.hiddenEarlier > 0) chatWindow.noteManualHistoryLoad()
+                    scroll.loadEarlier()
+                  }}>
                   {([
                     ['more', t('chat.loadOlder')],
                     ['loading', t('chat.loadingOlder')],
@@ -295,10 +406,18 @@ export function ChatView({
               renderCode={renderCode}
             >
               {renderSlot('conversation.chat.flow', {
-                entries, pendingInputs, lastInputTurn, deferCollapse,
+                entries: chatWindow.visibleEntries, pendingInputs, lastInputTurn, deferCollapse,
                 cwd, openFile: requestOpenFile, inspectCall, inspectRequest, forkAt, continueTask, undoLastPrompt, loadImage,
               }, { hookContext: flowContext })}
             </MarkdownDelegateProvider>
+            {chatWindow.range.total > CHAT_WINDOW_LIMIT && (
+              <div className={css.windowNav} data-chat-window-later="">
+                <Button variant="ghost" size="sm" disabled={chatWindow.range.hiddenLater === 0}
+                  onClick={showLaterLoaded}>
+                  {t('chat.showLaterLoaded')}
+                </Button>
+              </div>
+            )}
             <div ref={interactionSurfaceRef} className={css.textInteraction} data-text-interaction-surface=""
               aria-hidden={textInteraction.active === null}>
               {textInteraction.active !== null && renderSlot('conversation.chat.text-interaction', {

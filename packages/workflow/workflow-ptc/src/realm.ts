@@ -110,10 +110,12 @@ function materializeArray(value: unknown[], path: string, seen: Set<object>): un
     out.push(materialize(value[index], `${path}[${index}]`, seen))
   }
   // Own enumerable props beyond the indices (e.g. `arr.total = 3`) would be
-  // silently dropped by JSON — reject them instead.
+  // silently dropped by JSON — reject them instead. Only canonical index keys
+  // (no leading zeros or signs) are array indices; `arr['01'] = 9` is a named
+  // property that JSON would drop, so it must be rejected too.
   for (const key of Object.keys(value)) {
     const index = Number(key)
-    if (!Number.isInteger(index) || index < 0 || index >= value.length) {
+    if (!Number.isInteger(index) || String(index) !== key || index < 0 || index >= value.length) {
       throw new MaterializeError(`${path}.${key}`, 'arrays with non-index properties are not JSON data')
     }
   }

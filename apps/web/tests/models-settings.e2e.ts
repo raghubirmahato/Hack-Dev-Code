@@ -106,7 +106,7 @@ describe('web e2e: Models settings page configures a dormant provider', () => {
     await openSettings(page, 'zh')
     const dialog = page.getByRole('dialog', { name: 'Settings' })
     await dialog.waitFor({ timeout: 10_000 })
-    await dialog.getByRole('button', { name: '\u6a21\u578b', exact: true }).click()
+    await dialog.getByRole('button', { name: 'Models', exact: true }).click()
     await dialog.getByText('Enter your API keys to use models from the following providers.').waitFor({ timeout: 10_000 })
     // The dormant pi-ai adapter contributes its whole installed catalog; no
     // provider is configured yet, so the page is one add button.
@@ -141,7 +141,7 @@ describe('web e2e: Models settings page configures a dormant provider', () => {
     onTestFailed(() => saveFailureShot(page, 'web-e2e-models-illegal-key'))
     const dialog = page.getByRole('dialog', { name: 'Settings' })
     const key = dialog.getByLabel('API key')
-    const save = dialog.getByRole('button', { name: '\u4fdd\u5b58', exact: true })
+    const save = dialog.getByRole('button', { name: 'Apply', exact: true })
 
     // A key no HTTP header can carry would save cleanly and fail the first
     // turn with a ByteString TypeError; the form names the offending field
@@ -171,10 +171,10 @@ describe('web e2e: Models settings page configures a dormant provider', () => {
   it('saves a blank key as a reference-free provider-native profile', async () => {
     onTestFailed(() => saveFailureShot(page, 'web-e2e-models-native-auth'))
     const dialog = page.getByRole('dialog', { name: 'Settings' })
-    await dialog.getByRole('button', { name: '\u4fdd\u5b58', exact: true }).click()
+    await dialog.getByRole('button', { name: 'Apply', exact: true }).click()
     const row = dialog.getByText('minimax-cn', { exact: true }).first()
     await row.waitFor({ timeout: 10_000 })
-    await dialog.getByText('Saved minimax-cn\u3002', { exact: true }).waitFor({ timeout: 10_000 })
+    await dialog.getByText('Saved minimax-cn.', { exact: true }).waitFor({ timeout: 10_000 })
     expect(await dialog.getByRole('img', { name: 'API key configured' }).count()).toBe(0)
     expect(await dialog.getByText('API key missing', { exact: true }).count()).toBe(0)
     const document = await readFile(join(scaffold.harnessHome, 'profiles', 'scaffold', 'cordis.patch.yml'), 'utf8')
@@ -186,15 +186,15 @@ describe('web e2e: Models settings page configures a dormant provider', () => {
     onTestFailed(() => saveFailureShot(page, 'web-e2e-models-native-delete'))
     const settingsDialog = page.getByRole('dialog', { name: 'Settings' })
     await settingsDialog.getByRole('button', { name: 'Delete minimax-cn', exact: true }).click()
-    const deleteDialog = page.getByRole('dialog', { name: 'Delete minimax-cn\uff1f' })
+    const deleteDialog = page.getByRole('dialog', { name: 'Delete minimax-cn?' })
     await deleteDialog.waitFor({ timeout: 10_000 })
     const snapshot = await captureStableAria(
       page,
-      '[role="dialog"][aria-label="Delete minimax-cn\uff1f"]',
+      '[role="dialog"][aria-label="Delete minimax-cn?"]',
       scaffold.workspaceCwd,
     )
     await compareOrRefreshGolden(NATIVE_DELETE_EXPECTED, snapshot, MODE)
-    await deleteDialog.getByRole('button', { name: '\u53d6\u6d88', exact: true }).click()
+    await deleteDialog.getByRole('button', { name: 'Cancel', exact: true }).click()
   }, 60_000)
 
   it('stores the key under the derived reference and keeps the route live', async () => {
@@ -202,7 +202,7 @@ describe('web e2e: Models settings page configures a dormant provider', () => {
     const dialog = page.getByRole('dialog', { name: 'Settings' })
     await dialog.getByRole('button', { name: 'Edit minimax-cn' }).click()
     await dialog.getByRole('textbox', { name: 'API key', exact: true }).fill('sk-e2e-minimax')
-    await dialog.getByRole('button', { name: '\u4fdd\u5b58', exact: true }).click()
+    await dialog.getByRole('button', { name: 'Apply', exact: true }).click()
     // The profile lands in cordis.patch.yml with only the derived reference, the
     // key value lands in the harness home's .credentials.yaml, the dormant route
     // registers, and the topology frame invalidates the page into the row.
@@ -211,7 +211,7 @@ describe('web e2e: Models settings page configures a dormant provider', () => {
       { timeout: 10_000 },
     ).toBe(0)
     await dialog.getByRole('img', { name: 'API key configured' }).waitFor({ timeout: 10_000 })
-    await dialog.getByText('Saved minimax-cn\u3002', { exact: true }).waitFor({ timeout: 10_000 })
+    await dialog.getByText('Saved minimax-cn.', { exact: true }).waitFor({ timeout: 10_000 })
     const document = await readFile(join(scaffold.harnessHome, 'profiles', 'scaffold', 'cordis.patch.yml'), 'utf8')
     expect(document).toContain('minimax-cn:')
     expect(document).toContain('apiKeyEnv: MINIMAX_CN_API_KEY')
@@ -228,8 +228,11 @@ describe('web e2e: Models settings page configures a dormant provider', () => {
     onTestFailed(() => saveFailureShot(page, 'web-e2e-models-customized'))
     const dialog = page.getByRole('dialog', { name: 'Settings' })
     await dialog.getByRole('button', { name: 'Edit minimax-cn' }).click()
-    await dialog.getByText('•'.repeat('sk-e2e-minimax'.length), { exact: true }).waitFor({ timeout: 10_000 })
-    expect(await dialog.textContent()).not.toContain('API keySource\uff1a')
+    const savedKey = dialog.getByRole('textbox', { name: 'Saved API key 1', exact: true })
+    await savedKey.waitFor({ state: 'visible', timeout: 10_000 })
+    expect(await savedKey.getAttribute('readonly')).not.toBeNull()
+    expect(await savedKey.inputValue()).not.toContain('sk-e2e-minimax')
+    expect(await dialog.textContent()).not.toContain('API keySource:')
     expect(await dialog.textContent()).not.toMatch(/oauth/i)
     await dialog.getByRole('button', { name: 'Advanced settings', exact: true }).click()
     const url = dialog.getByLabel('Base URL')
@@ -237,11 +240,11 @@ describe('web e2e: Models settings page configures a dormant provider', () => {
     await url.fill('https://gateway.minimax.example/v1')
     await dialog.getByRole('combobox', { name: 'Retry policy', exact: true }).selectOption('normal')
     await dialog.getByLabel('Max retries', { exact: true }).fill('3')
-    await dialog.getByRole('button', { name: '\u4fdd\u5b58', exact: true }).click()
+    await dialog.getByRole('button', { name: 'Apply', exact: true }).click()
     // The editor closes back to the row; the fold's write merged into the
     // stored profile beside the reference.
     await expect.poll(async () => dialog.getByLabel('Base URL').count(), { timeout: 10_000 }).toBe(0)
-    await dialog.getByText('Saved minimax-cn\u3002', { exact: true }).waitFor({ timeout: 10_000 })
+    await dialog.getByText('Saved minimax-cn.', { exact: true }).waitFor({ timeout: 10_000 })
     const document = await readFile(join(scaffold.harnessHome, 'profiles', 'scaffold', 'cordis.patch.yml'), 'utf8')
     expect(document).toContain('baseURL: https://gateway.minimax.example/v1')
     expect(document).toContain('apiKeyEnv: MINIMAX_CN_API_KEY')
@@ -279,8 +282,8 @@ describe('web e2e: Models settings page configures a dormant provider', () => {
     const restored = await boxes.evaluateAll(nodes => nodes.map(node => (node as HTMLInputElement).checked))
     expect(restored.filter(checked => !checked)).toHaveLength(1)
     expect(await picker.getByRole('checkbox', { name: 'MiniMax-M2.7-highspeed', exact: true }).isChecked()).toBe(false)
-    await picker.getByRole('button', { name: '\u5168\u9009' }).waitFor()
-    await picker.getByRole('button', { name: '\u5168\u9009' }).click()
+    await picker.getByRole('button', { name: 'Select all' }).waitFor()
+    await picker.getByRole('button', { name: 'Select all' }).click()
     const snapshot = await captureStableAria(
       page,
       '[role="dialog"][aria-label="Choose models"]',
@@ -291,8 +294,8 @@ describe('web e2e: Models settings page configures a dormant provider', () => {
     expect(await boxes.evaluateAll(nodes => nodes.map(node => (node as HTMLInputElement).checked))).toEqual(
       Array.from({ length: count }, () => true),
     )
-    await picker.getByRole('button', { name: '\u53d6\u6d88', exact: true }).click()
-    await settingsDialog.getByRole('button', { name: '\u53d6\u6d88', exact: true }).click()
+    await picker.getByRole('button', { name: 'Cancel', exact: true }).click()
+    await settingsDialog.getByRole('button', { name: 'Cancel', exact: true }).click()
   }, 60_000)
 
   it('declares a route the adapter does not ship', async () => {
@@ -324,7 +327,7 @@ describe('web e2e: Models settings page configures a dormant provider', () => {
     // No provider-scoped reasoning control: effort is a per-model capability
     // and the models under one provider disagree about it, so each model row
     // declares its own levels instead.
-    expect(await dialog.getByLabel('Reasoning\u5f3a\u5ea6').count()).toBe(0)
+    expect(await dialog.getByLabel('Reasoning strength').count()).toBe(0)
     await custom.getByRole('button', { name: 'Add model', exact: true }).click()
     await custom.getByLabel('Model ID 1').fill('acme-large')
     // An added row starts unfolded.
@@ -362,8 +365,8 @@ describe('web e2e: Models settings page configures a dormant provider', () => {
     // The tag follows the adapter's installed catalog: this route is in no
     // catalog, while minimax-cn is — even though both now have profiles.
     const rowCard = (name: string) => dialog.locator('li').filter({ hasText: name }).first()
-    await expect.poll(async () => rowCard('Acme Gateway').getByText('\u81ea\u5b9a\u4e49').count(), { timeout: 10_000 }).toBe(1)
-    expect(await rowCard('minimax-cn').getByText('\u81ea\u5b9a\u4e49').count()).toBe(0)
+    await expect.poll(async () => rowCard('Acme Gateway').getByText('Custom').count(), { timeout: 10_000 }).toBe(1)
+    expect(await rowCard('minimax-cn').getByText('Custom').count()).toBe(0)
 
     const snapshot = await captureStableAria(page, '[role="dialog"]', scaffold.workspaceCwd)
     await compareOrRefreshGolden(DECLARED_EXPECTED, snapshot, MODE)
@@ -386,7 +389,7 @@ describe('web e2e: Models settings page configures a dormant provider', () => {
     await dialog.getByRole('button', { name: 'Model options 1' }).click()
     expect(await dialog.getByRole('group', { name: 'Input types 1' }).getByRole('checkbox', { name: 'Image' }).isChecked()).toBe(true)
     // The stored levels come back as rows beside the values they send.
-    const reasoning = dialog.getByRole('group', { name: 'Reasoning\u7b49\u7ea7 1' })
+    const reasoning = dialog.getByRole('group', { name: 'Reasoning levels 1' })
     expect(await reasoning.getByRole('combobox').evaluateAll(selects => selects.map(select => (select as HTMLSelectElement).value)))
       .toEqual(['low', 'high', 'off'])
     expect(await reasoning.getByLabel('high API value').inputValue()).toBe('high')
@@ -396,23 +399,23 @@ describe('web e2e: Models settings page configures a dormant provider', () => {
     await compareOrRefreshGolden(DECLARED_EDIT_EXPECTED, snapshot, MODE)
 
     await protocol.selectOption('anthropic-messages')
-    await name.fill('Acme \u7f51\u5173')
+    await name.fill('Acme Gateway')
     await dialog.getByRole('group', { name: 'Input types 1' }).getByRole('checkbox', { name: 'Image' }).uncheck()
     // A gateway with its own spelling for the top level.
     await reasoning.getByLabel('high API value').fill('deep')
-    await dialog.getByRole('button', { name: '\u4fdd\u5b58', exact: true }).click()
+    await dialog.getByRole('button', { name: 'Apply', exact: true }).click()
     await expect.poll(async () => dialog.getByLabel('API protocol').count(), { timeout: 10_000 }).toBe(0)
     // The adapter re-resolved the route under the new protocol and re-registered
     // it under the new name: an unserviceable profile would have been refused
     // at the write instead, and a rename that did not re-register would leave
     // the old label on the row.
-    await dialog.getByText('Acme \u7f51\u5173', { exact: true }).first().waitFor({ timeout: 10_000 })
+    await dialog.getByText('Acme Gateway', { exact: true }).first().waitFor({ timeout: 10_000 })
     // The status line names the route as the refreshed directory reports it;
     // the target captured when the card opened still carries the old name.
-    await dialog.getByText('Saved Acme \u7f51\u5173 (acme-gateway)\u3002', { exact: true }).waitFor({ timeout: 10_000 })
+    await dialog.getByText('Saved Acme Gateway (acme-gateway).', { exact: true }).waitFor({ timeout: 10_000 })
     const document = await readFile(join(scaffold.harnessHome, 'profiles', 'scaffold', 'cordis.patch.yml'), 'utf8')
     expect(document).toContain('api: anthropic-messages')
-    expect(document).toContain('displayName: Acme \u7f51\u5173')
+    expect(document).toContain('displayName: Acme Gateway')
     expect(document).toContain('high: deep')
     // The level keeps its id and name; only its wire spelling changed.
     await expect(scaffold.ctx.llm.resolveModelInfo('acme-gateway', 'acme-large')).resolves.toMatchObject({
@@ -425,7 +428,7 @@ describe('web e2e: Models settings page configures a dormant provider', () => {
   it('saves image-only input and reopens the same selection', async () => {
     onTestFailed(() => saveFailureShot(page, 'web-e2e-models-input-types'))
     const dialog = page.getByRole('dialog', { name: 'Settings' })
-    await dialog.getByRole('button', { name: 'Edit Acme \u7f51\u5173 (acme-gateway)' }).click()
+    await dialog.getByRole('button', { name: 'Edit Acme Gateway (acme-gateway)' }).click()
     await dialog.getByRole('button', { name: 'Model options 1' }).click()
     expect(await dialog.getByRole('group', { name: 'Input types 1' }).getByRole('checkbox', { name: 'Image' }).isChecked()).toBe(false)
     const inputs = dialog.getByRole('group', { name: 'Input types 1' })
@@ -455,7 +458,7 @@ describe('web e2e: Models settings page configures a dormant provider', () => {
     }
     await page.route('**/api/credentials/describe', intercept)
     try {
-      await dialog.getByRole('button', { name: '\u4fdd\u5b58', exact: true }).click()
+      await dialog.getByRole('button', { name: 'Apply', exact: true }).click()
       await dialog.getByLabel('Model ID 1').waitFor({ state: 'detached', timeout: 10_000 })
       await expect(scaffold.ctx.llm.resolveModelInfo('acme-gateway', 'acme-large')).resolves.toMatchObject({
         inputModalities: ['image'],
@@ -479,8 +482,8 @@ describe('web e2e: Models settings page configures a dormant provider', () => {
       for (const read of obsolete) read.release()
       await Promise.all(oldResponses.map(async (response) => { await (await response).finished() }))
       await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => { requestAnimationFrame(() => { resolve() }) })))
-      const saved = dialog.getByText('Saved Acme \u7f51\u5173 (acme-gateway)\u3002', { exact: true })
-      const edit = dialog.getByRole('button', { name: 'Edit Acme \u7f51\u5173 (acme-gateway)' })
+      const saved = dialog.getByText('Saved Acme Gateway (acme-gateway).', { exact: true })
+      const edit = dialog.getByRole('button', { name: 'Edit Acme Gateway (acme-gateway)' })
       expect(await saved.count()).toBe(0)
       expect(await edit.isDisabled()).toBe(true)
       await compareOrRefreshGolden(join(SNAPSHOT_DIR, 'refreshing.expected.md'),
@@ -495,7 +498,7 @@ describe('web e2e: Models settings page configures a dormant provider', () => {
       expect(await inputs.getByRole('checkbox', { name: 'Image' }).isDisabled()).toBe(true)
       await compareOrRefreshGolden(join(SNAPSHOT_DIR, 'image-only.expected.md'),
         await captureStableAria(page, '[role="dialog"]', scaffold.workspaceCwd), MODE)
-      await dialog.getByRole('button', { name: '\u53d6\u6d88', exact: true }).click()
+      await dialog.getByRole('button', { name: 'Cancel', exact: true }).click()
     } finally {
       releaseAll()
       await page.unrouteAll({ behavior: 'wait' })
@@ -521,7 +524,7 @@ describe('web e2e: Models settings page configures a dormant provider', () => {
       const before = await readFile(join(scaffold.harnessHome, 'profiles', 'scaffold', 'cordis.patch.yml'), 'utf8')
       await compareOrRefreshGolden(join(SNAPSHOT_DIR, 'catalog-inputs.expected.md'),
         await captureStableAria(page, '[role="dialog"]', scaffold.workspaceCwd), MODE)
-      await dialog.getByRole('button', { name: '\u4fdd\u5b58', exact: true }).click()
+      await dialog.getByRole('button', { name: 'Apply', exact: true }).click()
       await types.waitFor({ state: 'detached' })
       expect(await readFile(join(scaffold.harnessHome, 'profiles', 'scaffold', 'cordis.patch.yml'), 'utf8')).toBe(before)
 
@@ -529,13 +532,13 @@ describe('web e2e: Models settings page configures a dormant provider', () => {
       await dialog.getByRole('button', { name: 'Model options 1' }).click()
       await expect.poll(() => image.isEnabled()).toBe(true)
       await image.uncheck()
-      await dialog.getByRole('button', { name: '\u4fdd\u5b58', exact: true }).click()
+      await dialog.getByRole('button', { name: 'Apply', exact: true }).click()
       await types.waitFor({ state: 'detached' })
       await expect(scaffold.ctx.llm.resolveModelInfo('openai', 'gpt-6-astra')).resolves.toMatchObject({ inputModalities: ['text'] })
       // The saved notice confirms the browser directory refresh after the editor closes.
       // Reopening before it copies the previous selection into a new draft, which
       // checkbox polling cannot correct.
-      await dialog.getByText('Saved openai\u3002', { exact: true }).waitFor({ timeout: 10_000 })
+      await dialog.getByText('Saved openai.', { exact: true }).waitFor({ timeout: 10_000 })
       await edit.click()
       await dialog.getByRole('button', { name: 'Model options 1' }).click()
       await expect.poll(() => image.isEnabled()).toBe(true)
@@ -550,7 +553,7 @@ describe('web e2e: Models settings page configures a dormant provider', () => {
       await picker.getByRole('button', { name: 'Update list' }).click()
       await dialog.getByRole('button', { name: 'Model options 1' }).click()
       expect(await image.isChecked()).toBe(true)
-      await dialog.getByRole('button', { name: '\u4fdd\u5b58', exact: true }).click()
+      await dialog.getByRole('button', { name: 'Apply', exact: true }).click()
       await types.waitFor({ state: 'detached' })
       await expect(scaffold.ctx.llm.resolveModelInfo('openai', 'gpt-6-astra')).resolves.toMatchObject({ inputModalities: ['text', 'image'] })
     } finally {
@@ -568,7 +571,7 @@ describe('web e2e: Models settings page configures a dormant provider', () => {
     }])
     const dialog = page.getByRole('dialog', { name: 'Settings' })
     const edit = dialog.getByRole('button', { name: 'Edit openai', exact: true })
-    const toggle = dialog.getByRole('switch', { name: 'Reasoning\u7b49\u7ea7 1' })
+    const toggle = dialog.getByRole('switch', { name: 'Reasoning levels 1' })
     const efforts = async (): Promise<string[]> =>
       (await scaffold.ctx.llm.resolveModelInfo('openai', 'gpt-6-astra')).reasoning?.efforts.map(effort => String(effort.id)) ?? []
     const openModelOptions = async (): Promise<void> => {
@@ -581,16 +584,16 @@ describe('web e2e: Models settings page configures a dormant provider', () => {
       await openModelOptions()
       expect(await toggle.getAttribute('aria-checked')).toBe('false')
       await toggle.click()
-      await dialog.getByRole('button', { name: '\u4fdd\u5b58', exact: true }).click()
+      await dialog.getByRole('button', { name: 'Apply', exact: true }).click()
       await toggle.waitFor({ state: 'detached' })
       expect(await efforts()).toEqual(['low', 'medium', 'high'])
       // The saved notice confirms the browser directory refresh, so the reopened draft holds the stored levels.
-      await dialog.getByText('Saved openai\u3002', { exact: true }).waitFor({ timeout: 10_000 })
+      await dialog.getByText('Saved openai.', { exact: true }).waitFor({ timeout: 10_000 })
 
       await openModelOptions()
       await expect.poll(() => toggle.getAttribute('aria-checked')).toBe('true')
       await toggle.click()
-      await dialog.getByRole('button', { name: '\u4fdd\u5b58', exact: true }).click()
+      await dialog.getByRole('button', { name: 'Apply', exact: true }).click()
       await toggle.waitFor({ state: 'detached' })
       expect(await efforts()).toEqual(inherited)
     } finally {
@@ -603,7 +606,7 @@ describe('web e2e: Models settings page configures a dormant provider', () => {
   it('saves model drag order, discards canceled moves, and preserves the other provider', async () => {
     onTestFailed(() => saveFailureShot(page, 'web-e2e-models-order'))
     const dialog = page.getByRole('dialog', { name: 'Settings' })
-    const edit = dialog.getByRole('button', { name: 'Edit Acme \u7f51\u5173 (acme-gateway)' })
+    const edit = dialog.getByRole('button', { name: 'Edit Acme Gateway (acme-gateway)' })
     const settings = () => scaffold.ctx.settings.describe({ redactSecrets: true }).find(row => row.ns === 'llm-pi-ai')?.value
     const rows = dialog.locator('[data-row-key]')
     // A folded row shows its model ID, then its display name when it has one.
@@ -614,8 +617,8 @@ describe('web e2e: Models settings page configures a dormant provider', () => {
       await dialog.getByLabel(`Model ID ${String(position)}`, { exact: true }).fill(id)
       await dialog.getByLabel(`Display name ${String(position)}`, { exact: true }).fill(id)
     }
-    await dialog.getByRole('button', { name: '\u4fdd\u5b58', exact: true }).click()
-    await dialog.getByText('Saved Acme \u7f51\u5173 (acme-gateway)\u3002', { exact: true }).waitFor()
+    await dialog.getByRole('button', { name: 'Apply', exact: true }).click()
+    await dialog.getByText('Saved Acme Gateway (acme-gateway).', { exact: true }).waitFor()
     const before = structuredClone(settings())
     const path = join(scaffold.harnessHome, 'profiles', 'scaffold', 'cordis.patch.yml')
     const document = await readFile(path, 'utf8')
@@ -650,12 +653,12 @@ describe('web e2e: Models settings page configures a dormant provider', () => {
         : ['order-second order-second', 'acme-large', 'order-third order-third'])
       await expect.poll(() => rows.evaluateAll(rows => rows.flatMap(row => row.getAnimations()).length)).toBe(0)
       expect(await readFile(path, 'utf8')).toBe(document)
-      await dialog.getByRole('button', { name: save ? '\u4fdd\u5b58' : '\u53d6\u6d88', exact: true }).click()
+      await dialog.getByRole('button', { name: save ? 'Apply' : 'Cancel', exact: true }).click()
       await rows.first().waitFor({ state: 'detached' })
       if (!save) expect(settings()).toEqual(before)
     }
 
-    await dialog.getByText('Saved Acme \u7f51\u5173 (acme-gateway)\u3002', { exact: true }).waitFor()
+    await dialog.getByText('Saved Acme Gateway (acme-gateway).', { exact: true }).waitFor()
     expect(settings()).toMatchObject({ providers: {
       'acme-gateway': { models: [
         { id: 'order-second', name: 'order-second' },
@@ -694,28 +697,28 @@ describe('web e2e: Models settings page configures a dormant provider', () => {
       }
       await toggle.click()
       await name.waitFor({ state: 'visible' })
-      await name.fill('\u624b\u673a\u4e0a\u7684\u5b8c\u6574Display name')
+      await name.fill('Full display name on phone')
       await toggle.click()
       await name.waitFor({ state: 'hidden' })
       // The folded row keeps the drafted name; a narrow row shows only the ID.
-      expect((await rowTexts())[0]).toBe('order-second \u624b\u673a\u4e0a\u7684\u5b8c\u6574Display name')
-      expect(await rows.first().getByText('\u624b\u673a\u4e0a\u7684\u5b8c\u6574Display name', { exact: true }).isVisible()).toBe(false)
+      expect((await rowTexts())[0]).toBe('order-second Full display name on phone')
+      expect(await rows.first().getByText('Full display name on phone', { exact: true }).isVisible()).toBe(false)
       await toggle.click()
-      expect(await name.inputValue()).toBe('\u624b\u673a\u4e0a\u7684\u5b8c\u6574Display name')
+      expect(await name.inputValue()).toBe('Full display name on phone')
       const expandedName = await name.boundingBox()
       // Expanding can scroll the dialog, so the ID is measured again in the same frame.
       const expandedId = await id.boundingBox()
       if (expandedName === null || expandedId === null) throw new Error('Expanded model fields are not visible')
       expect(expandedName.y).toBeGreaterThanOrEqual(expandedId.y + expandedId.height)
       expect(expandedName.width).toBeGreaterThan(expandedId.width)
-      expect(await dialog.getByRole('region', { name: '\u6a21\u578b', exact: true })
+      expect(await dialog.getByRole('region', { name: 'Models', exact: true })
         .evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true)
       await compareOrRefreshGolden(join(SNAPSHOT_DIR, 'mobile-expanded.expected.md'),
         await captureStableAria(page, '[data-shortcut-modal="settings"]', scaffold.workspaceCwd), MODE)
     } finally {
       await page.setViewportSize(viewport)
     }
-    await dialog.getByRole('button', { name: '\u53d6\u6d88', exact: true }).click()
+    await dialog.getByRole('button', { name: 'Cancel', exact: true }).click()
     expect(tripwire.pageErrors).toEqual([])
   })
 
@@ -727,7 +730,7 @@ describe('web e2e: Models settings page configures a dormant provider', () => {
         await scaffold.ctx.settings.mutate('llm-pi-ai', [{
           op: 'set', path: ['providers', provider], value: {
             api: 'anthropic-messages', baseURL: 'https://layout.example',
-            models: [{ id: 'layout-model', name: '\u5b8c\u6574Display name' }, { id: 'next-model', name: '\u4e0b\u4e00\u6a21\u578b' }],
+            models: [{ id: 'layout-model', name: 'Layout display name' }, { id: 'next-model', name: 'Next model' }],
           },
         }])
         mobileBrowser = await engine.launch()
@@ -737,7 +740,7 @@ describe('web e2e: Models settings page configures a dormant provider', () => {
         await mobilePage.goto(scaffold.authenticatedUrl)
         await openSettings(mobilePage, 'zh')
         const dialog = mobilePage.getByRole('dialog', { name: 'Settings' })
-        await dialog.getByRole('button', { name: '\u6a21\u578b', exact: true }).click()
+        await dialog.getByRole('button', { name: 'Models', exact: true }).click()
         const edit = dialog.getByRole('button', { name: `Edit ${provider}`, exact: true })
         await edit.click()
         const id = dialog.getByRole('textbox', { name: 'Model ID 1', exact: true })
@@ -746,7 +749,7 @@ describe('web e2e: Models settings page configures a dormant provider', () => {
         const nextToggle = dialog.getByRole('button', { name: 'Model options 2', exact: true })
         await toggle.click()
         await assertModelInputLayout(mobilePage, dialog)
-        await name.fill('\u7f29\u7a84\u540e\u7ee7\u7eedEdit')
+        await name.fill('Continue edit after narrowing')
         const input = await name.elementHandle()
         if (input === null) throw new Error('Model name input is missing')
         await mobilePage.setViewportSize({ width: 390, height: 844 })
@@ -755,13 +758,13 @@ describe('web e2e: Models settings page configures a dormant provider', () => {
         expect(await nextToggle.getAttribute('aria-expanded')).toBe('true')
         expect(await toggle.getAttribute('aria-expanded')).toBe('true')
         await nextToggle.click()
-        await name.fill('\u624b\u673a\u4fdd\u5b58\u540e\u7684Name')
-        await dialog.getByRole('button', { name: '\u4fdd\u5b58', exact: true }).click()
+        await name.fill('Name saved on phone')
+        await dialog.getByRole('button', { name: 'Apply', exact: true }).click()
         await id.waitFor({ state: 'detached' })
         expect(scaffold.ctx.settings.describe().find(row => row.ns === 'llm-pi-ai')?.value).toMatchObject({
-          providers: { [provider]: { models: [{ id: 'layout-model', name: '\u624b\u673a\u4fdd\u5b58\u540e\u7684Name' }, { id: 'next-model', name: '\u4e0b\u4e00\u6a21\u578b' }] } },
+          providers: { [provider]: { models: [{ id: 'layout-model', name: 'Name saved on phone' }, { id: 'next-model', name: 'Next model' }] } },
         })
-        await dialog.getByText(`Saved ${provider}\u3002`, { exact: true }).waitFor()
+        await dialog.getByText(`Saved ${provider}.`, { exact: true }).waitFor()
         await edit.click()
         await name.waitFor({ state: 'hidden' })
         await toggle.focus()
@@ -773,16 +776,16 @@ describe('web e2e: Models settings page configures a dormant provider', () => {
         await mobilePage.keyboard.press(tab)
         expect(await dialog.getByLabel('Context window 1', { exact: true })
           .evaluate(element => element.ownerDocument.activeElement === element)).toBe(true)
-        await name.fill('\u76f4\u63a5\u70b9\u51fb\u6536\u8d77\u540e\u4fdd\u7559')
+        await name.fill('Retained after direct collapse')
         await toggle.click()
         await name.waitFor({ state: 'hidden' })
         expect(await toggle.getAttribute('aria-expanded')).toBe('false')
         expect(await toggle.evaluate(button => button.ownerDocument.activeElement === button)).toBe(true)
         await toggle.click()
-        expect(await name.inputValue()).toBe('\u76f4\u63a5\u70b9\u51fb\u6536\u8d77\u540e\u4fdd\u7559')
-        const region = dialog.getByRole('region', { name: '\u6a21\u578b', exact: true })
+        expect(await name.inputValue()).toBe('Retained after direct collapse')
+        const region = dialog.getByRole('region', { name: 'Models', exact: true })
         expect(await region.evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true)
-        await dialog.getByRole('button', { name: '\u53d6\u6d88', exact: true }).click()
+        await dialog.getByRole('button', { name: 'Cancel', exact: true }).click()
         expect(errors.pageErrors).toEqual([])
 
         const touchPage = await mobileBrowser.newPage({
@@ -792,26 +795,26 @@ describe('web e2e: Models settings page configures a dormant provider', () => {
         await touchPage.goto(scaffold.authenticatedUrl)
         await openSettings(touchPage, 'zh')
         const touchDialog = touchPage.getByRole('dialog', { name: 'Settings' })
-        await touchDialog.getByRole('button', { name: '\u6a21\u578b', exact: true }).tap()
+        await touchDialog.getByRole('button', { name: 'Models', exact: true }).tap()
         await touchDialog.getByRole('button', { name: `Edit ${provider}`, exact: true }).tap()
         const touchToggle = touchDialog.getByRole('button', { name: 'Model options 1', exact: true })
         const touchName = touchDialog.getByRole('textbox', { name: 'Display name 1', exact: true })
         await touchToggle.tap()
         expect(await touchName.evaluate(element => element.ownerDocument.activeElement === element)).toBe(false)
-        await touchName.fill('\u89e6\u5c4fEdit\u540e\u7684Name')
+        await touchName.fill('Name after touch edit')
         await touchToggle.tap()
         await touchName.waitFor({ state: 'hidden' })
         expect(await touchToggle.getAttribute('aria-expanded')).toBe('false')
         await touchToggle.tap()
-        expect(await touchName.inputValue()).toBe('\u89e6\u5c4fEdit\u540e\u7684Name')
-        await touchName.fill('\u89e6\u5c4f\u4fdd\u5b58\u540e\u7684Name')
+        expect(await touchName.inputValue()).toBe('Name after touch edit')
+        await touchName.fill('Name saved after touch')
         const touchNext = touchDialog.getByRole('button', { name: 'Model options 2', exact: true })
         await touchNext.tap()
         expect(await touchNext.getAttribute('aria-expanded')).toBe('true')
-        await touchDialog.getByRole('button', { name: '\u4fdd\u5b58', exact: true }).tap()
+        await touchDialog.getByRole('button', { name: 'Apply', exact: true }).tap()
         await touchName.waitFor({ state: 'detached' })
         expect(scaffold.ctx.settings.describe().find(row => row.ns === 'llm-pi-ai')?.value).toMatchObject({
-          providers: { [provider]: { models: [{ id: 'layout-model', name: '\u89e6\u5c4f\u4fdd\u5b58\u540e\u7684Name' }, { id: 'next-model', name: '\u4e0b\u4e00\u6a21\u578b' }] } },
+          providers: { [provider]: { models: [{ id: 'layout-model', name: 'Name saved after touch' }, { id: 'next-model', name: 'Next model' }] } },
         })
         expect(touchErrors.pageErrors).toEqual([])
       } finally {
@@ -826,19 +829,19 @@ describe('web e2e: Models settings page configures a dormant provider', () => {
     expect(await readFile(join(scaffold.harnessHome, 'profiles', 'scaffold', 'cordis.patch.yml'), 'utf8')).not.toContain('openai:')
     const settingsDialog = page.getByRole('dialog', { name: 'Settings' })
     await settingsDialog.getByRole('button', { name: 'Delete minimax-cn', exact: true }).click()
-    const deleteDialog = page.getByRole('dialog', { name: 'Delete minimax-cn\uff1f' })
+    const deleteDialog = page.getByRole('dialog', { name: 'Delete minimax-cn?' })
     await deleteDialog.waitFor({ timeout: 10_000 })
     const snapshot = await captureStableAria(
       page,
-      '[role="dialog"][aria-label="Delete minimax-cn\uff1f"]',
+      '[role="dialog"][aria-label="Delete minimax-cn?"]',
       scaffold.workspaceCwd,
     )
     await compareOrRefreshGolden(DELETE_EXPECTED, snapshot, MODE)
 
-    await deleteDialog.getByRole('button', { name: '\u53d6\u6d88', exact: true }).click()
+    await deleteDialog.getByRole('button', { name: 'Cancel', exact: true }).click()
     expect(await readFile(join(scaffold.harnessHome, 'profiles', 'scaffold', 'cordis.patch.yml'), 'utf8')).toContain('minimax-cn:')
     await settingsDialog.getByRole('button', { name: 'Delete minimax-cn', exact: true }).click()
-    await page.getByRole('dialog', { name: 'Delete minimax-cn\uff1f' })
+    await page.getByRole('dialog', { name: 'Delete minimax-cn?' })
       .getByRole('button', { name: 'Delete minimax-cn', exact: true }).click()
     await expect.poll(
       async () => readFile(join(scaffold.harnessHome, 'profiles', 'scaffold', 'cordis.patch.yml'), 'utf8'),
@@ -847,7 +850,7 @@ describe('web e2e: Models settings page configures a dormant provider', () => {
     expect(await readFile(join(scaffold.harnessHome, '.credentials.yaml'), 'utf8'))
       .not.toContain('MINIMAX_CN_API_KEY')
     await expect.poll(
-      async () => page.getByRole('dialog', { name: 'Delete minimax-cn\uff1f' }).count(),
+      async () => page.getByRole('dialog', { name: 'Delete minimax-cn?' }).count(),
       { timeout: 10_000 },
     ).toBe(0)
     await page.keyboard.press('Escape')

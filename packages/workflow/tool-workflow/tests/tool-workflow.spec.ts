@@ -114,7 +114,7 @@ async function setup(config?: { toolName?: string; maxResultChars?: number }) {
   await ctx.plugin(toolWorkflow, config ?? {})
   const engine = ctx.workflowEngine as StubEngine
   const session = await createUnpublishedSession(ctx, { id: brandString<SessionId>('caller') })
-  const parent = { id: session.id, options: {}, session } as unknown as Agent
+  const parent = { id: session.id, options: {}, session } as never as Agent
   return { ctx, engine, parent, session }
 }
 
@@ -679,7 +679,7 @@ describe('dsh-tool-workflow', () => {
       await ctx.plugin(PtcWorkflowEngine, {})
       await ctx.plugin(toolWorkflow, {})
       const session = await createUnpublishedSession(ctx, { id: brandString<SessionId>('caller') })
-      const parent = { id: session.id, options: {}, session } as unknown as Agent
+      const parent = { id: session.id, options: {}, session } as never as Agent
       const controller = new AbortController()
       const ready = Promise.withResolvers<undefined>()
       ctx.on('workflow/log', () => { ready.resolve(undefined) })

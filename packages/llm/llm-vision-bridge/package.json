@@ -1,7 +1,7 @@
 {
   "name": "@hackdevcode/dsh-llm-vision-bridge",
   "description": "Describes images for text-only models through a vision model the installation has",
-  "version": "0.3.0-rc.2",
+  "version": "0.3.0-rc.4",
   "publishConfig": {
     "access": "public"
   },

@@ -6,7 +6,11 @@
 /** Outcome of a tool call recorded in the audit log. */
 export type AuditToolResultStatus = 'ok' | 'error' | 'denied' | 'aborted'
 
-/** Pre-execution policy decision captured for a tool call. */
+/**
+ * Pre-execution policy decision captured for a tool call. An `ask` row records the settled approval outcome through
+ * `approver` (`user` after a grant or rejection, `system` when no approval channel was available or the request was
+ * cancelled) and `resultStatus`.
+ */
 export type AuditToolDecision = 'allow' | 'deny' | 'ask' | 'cancel'
 
 /** Tool-call payload fields stored inside a `tool_call` audit row. */
@@ -17,7 +21,11 @@ export interface AuditToolCallPayload {
   readonly argumentHash: string
   /** Policy decision reached before execution. */
   readonly decision: AuditToolDecision
-  /** Entity that approved or denied the call (for example `policy`, `user`, `auto-review`, or `guard`). */
+  /**
+   * Entity that settled the call after execution: `policy` for an allowed call, `guard` for a denied one, `user` when
+   * an `ask` was granted or rejected through the approval channel, or `system` when an `ask` could not reach a person
+   * or was cancelled before a decision.
+   */
   readonly approver: string
   /** Final execution status. */
   readonly resultStatus: AuditToolResultStatus
@@ -105,4 +113,39 @@ export interface AuditLogConfig {
   readonly filePath?: string
   /** Test seam: overrides the Hack Dev Code home directory when `filePath` is omitted. */
   readonly home?: string
+}
+
+/** Machine-readable failure codes raised by the audit log service. */
+export type AuditLogErrorCode =
+  | 'AUDIT_LOG_UNREADABLE'
+  | 'AUDIT_LOG_TAMPERED'
+  | 'AUDIT_LOG_WRITE_FAILED'
+
+/** Operation stage in which the audit log failed. */
+export type AuditLogFailureStage = 'startup' | 'append'
+
+/** Snapshot of the most recent failure that degraded the audit log service. */
+export interface AuditLogFailure {
+  /** Stable machine-readable failure class. */
+  readonly code: AuditLogErrorCode
+  /** Human-readable explanation of the failure and the safe next step. */
+  readonly message: string
+  /** Whether verification of the existing log at startup or a later append failed. */
+  readonly stage: AuditLogFailureStage
+  /** Verification failure code when startup verification found the existing log broken. */
+  readonly verifyCode?: AuditVerifyErrorCode
+  /** 1-based broken row when startup verification found the existing log broken. */
+  readonly brokenRow?: number
+}
+
+/** Health snapshot of the audit log service. */
+export interface AuditLogHealth {
+  /** True only while the existing log verified cleanly and every append attempt has succeeded. */
+  readonly ok: boolean
+  /** `'ok'` before any failure, `'degraded'` from the first startup or append failure onward. */
+  readonly state: 'ok' | 'degraded'
+  /** Number of row appends that failed or were refused after the log became degraded. */
+  readonly failedWrites: number
+  /** Most recent failure, retained for diagnostics for the lifetime of the service instance. */
+  readonly lastFailure?: AuditLogFailure
 }

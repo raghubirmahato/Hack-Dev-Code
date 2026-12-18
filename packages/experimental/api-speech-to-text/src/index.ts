@@ -7,9 +7,13 @@ import type { SpeechPreparationOptions, SpeechProviderId, SpeechSelectionPatch, 
 import type { PhraseTranscriptionRequest, SpeechCatalog, TranscriptionRequest } from './types.ts'
 import { validateWave } from '@hackdevcode/dsh-experimental-speech-to-text/wave'
 import { cleanDictationTranscript, DEFAULT_CLEANUP_TIMEOUT_MS } from './cleanup.ts'
+import { canonicalizeDictationTerms } from './glossary.ts'
 
 export type * from './types.ts'
-export { buildCleanupUserMessage, cleanDictationTranscript, DEFAULT_CLEANUP_TIMEOUT_MS, DICTATION_CLEANUP_PROMPT } from './cleanup.ts'
+export {
+  buildCleanupUserMessage, cleanDictationTranscript, DEFAULT_CLEANUP_TIMEOUT_MS, DICTATION_CLEANUP_PROMPT,
+  MIN_CLEANUP_MAX_TOKENS,
+} from './cleanup.ts'
 export type { CleanupOptions, CleanupResult } from './cleanup.ts'
 
 declare module '@hackdevcode/cordis' {
@@ -117,16 +121,22 @@ export default class SpeechController extends TypertRemoteService {
         ...combinedPrompt.length === 0 ? {} : { initialPrompt: combinedPrompt },
       })
       const transcript = await this.ctx.speechToText.transcribe(spec, signal)
+      signal.throwIfAborted()
+      const normalized = canonicalizeDictationTerms(transcript.text)
+      const canonicalTranscript = normalized === transcript.text ? transcript : { ...transcript, text: normalized }
       const prefs = this.ctx.speechToText.dictationPreferences()
       const shouldClean = request.cleanup ?? (defaultCleanup && prefs.cleanup)
-      if (!shouldClean || transcript.text.trim().length === 0) return transcript
-      const cleaned = await cleanDictationTranscript(this.ctx, transcript.text, {
+      if (!shouldClean || canonicalTranscript.text.trim().length === 0) return canonicalTranscript
+      const cleaned = await cleanDictationTranscript(this.ctx, canonicalTranscript.text, {
         vocabulary: prefs.vocabulary,
-        ...transcript.language === undefined ? {} : { language: transcript.language },
+        ...canonicalTranscript.language === undefined ? {} : { language: canonicalTranscript.language },
         timeoutMs: this.config.cleanupTimeoutMs ?? DEFAULT_CLEANUP_TIMEOUT_MS,
         signal,
       })
-      return cleaned.cleaned ? { ...transcript, text: cleaned.text } : transcript
+      signal.throwIfAborted()
+      return cleaned.cleaned
+        ? { ...canonicalTranscript, text: canonicalizeDictationTerms(cleaned.text) }
+        : canonicalTranscript
     } catch (error) {
       signal.throwIfAborted()
       const reason = error instanceof Error ? error.message : String(error)

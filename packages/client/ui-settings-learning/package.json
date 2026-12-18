@@ -1,7 +1,7 @@
 {
   "name": "@hackdevcode/dsh-client-ui-settings-learning",
   "description": "Settings Learning page listing open known pitfalls from feedback-miner and stored procedural playbooks from memory-store with resolve, dismiss, and delete actions",
-  "version": "0.3.0-rc.2",
+  "version": "0.3.0-rc.4",
   "publishConfig": {
     "access": "public"
   },
@@ -86,6 +86,7 @@
     "@hackdevcode/dsh-client-ui-slots": "workspace:*",
     "@hackdevcode/dsh-feedback-miner": "workspace:*",
     "@hackdevcode/dsh-memory-store": "workspace:*",
+    "@hackdevcode/dsh-website-playbooks": "workspace:*",
     "@testing-library/react": "^16.3.3",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"

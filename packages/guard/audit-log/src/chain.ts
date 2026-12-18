@@ -117,7 +117,7 @@ function isValidRowStructure(parsed: unknown): parsed is AuditRow {
 export function verifyAuditLines(content: string): AuditVerifyResult {
   const rawLines = content.split(/\r?\n/u)
   // Ignore a single trailing empty line after the final newline.
-  while (rawLines.length > 0 && rawLines.at(-1) === '') rawLines.pop()
+  if (rawLines.at(-1) === '') rawLines.pop()
 
   let expectedSeq = 1
   let expectedPrevHash = GENESIS_HASH

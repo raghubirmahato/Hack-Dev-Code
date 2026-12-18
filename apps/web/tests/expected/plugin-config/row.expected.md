@@ -9,7 +9,7 @@
 - paragraph: An example setting
 - form "Live plugin configuration":
   - text: Greeting
-  - textbox "Greeting": hello
+  - textbox "Greeting": Hello
   - button "Save"
 - region "Fixture section":
   - heading "Fixture section" [level=4]

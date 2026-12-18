@@ -8,6 +8,7 @@ import { ToolCallId } from '@hackdevcode/dsh-llm'
 import ToolRuntime, { defineTool } from '../src/index.ts'
 import { argumentSignature, coerceToSchema, parseToolArguments, similarToolNames } from '../src/repair.ts'
 import type { JsonSchemaNode } from '../src/index.ts'
+import { MemorySessionDataService } from '@hackdevcode/dsh-agent-loop-testkit'
 
 describe('parseToolArguments', () => {
   it('passes valid JSON through unchanged and maps empty text to no arguments', () => {
@@ -96,6 +97,7 @@ describe('error help', () => {
 describe('through the tool runtime', () => {
   async function setup(): Promise<Context> {
     const ctx = new Context()
+    await ctx.plugin(MemorySessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
     await ctx.plugin(ToolRuntime)

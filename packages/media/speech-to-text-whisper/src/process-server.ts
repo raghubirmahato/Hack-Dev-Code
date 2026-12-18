@@ -3,13 +3,10 @@ import { createServer, type Server } from 'node:http'
 import { timingSafeEqual } from 'node:crypto'
 import type { Transcript } from '@hackdevcode/dsh-experimental-speech-to-text/types'
 import { SpeechWhisperError } from './error.ts'
-import { SpeechInputError } from './input.ts'
+import { MAX_INITIAL_PROMPT_BYTES, SpeechInputError } from './input.ts'
 
 /** HTTP header carrying an optional UTF-8 base64-encoded Whisper initial prompt. */
 export const INITIAL_PROMPT_HEADER = 'x-speech-initial-prompt'
-
-/** Maximum decoded UTF-8 byte length admitted for `initialPrompt`. */
-const MAX_INITIAL_PROMPT_BYTES = 4096
 
 function decodeInitialPrompt(rawHeader: string | string[] | undefined): string | undefined {
   if (typeof rawHeader !== 'string' || rawHeader.trim().length === 0) return undefined

@@ -1,7 +1,7 @@
 {
   "name": "@hackdevcode/dsh-tool-audio",
   "description": "The read_audio tool: local FFmpeg + VAD + Whisper ONNX speech transcription with timestamps",
-  "version": "0.3.0-rc.2",
+  "version": "0.3.0-rc.4",
   "publishConfig": {
     "access": "public"
   },

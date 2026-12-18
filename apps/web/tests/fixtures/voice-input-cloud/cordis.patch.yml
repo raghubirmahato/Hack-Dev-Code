@@ -1,19 +1,18 @@
-# The cloud dictation scenario points the shipped account service, the account model route, and therefore the
-# account deployment that `ctx.deepseekAuth` sends the cloud recognizer to, at one loopback double. The scenario
-# substitutes {{origin}} after the listener binds, so no port is ever committed here.
-- id: deepseek-account
+# The cloud dictation scenario points the shipped OpenAI-compatible cloud recognizer at one loopback double. The
+# scenario substitutes {{origin}} after the listener binds, so no port is ever committed here. A process-local
+# test credential reference authenticates the double; no credential is written into the profile or a log.
+- id: speech-to-text-openai
   config:
-    platformOrigin: "{{origin}}"
-    harnessOrigin: "{{origin}}"
-    inferenceOrigin: "{{origin}}"
-    allowLoopbackHttp: true
-- id: llm-deepseek-account
+    llmProvider: openai
+    model: gpt-4o-transcribe
+    baseURL: "{{origin}}/v1"
+    apiKeyEnv: DSH_WEB_E2E_CLOUD_SPEECH_KEY
+- id: speech-to-text
   config:
-    baseURL: "{{origin}}/anthropic"
-- id: ui-settings-account
-  config:
-    step: done
-    completion: completed
-# Automatic selection then has only the cloud recognizer to choose.
+    defaultProvider: openai-compatible-speech
+    autoOrder: [openai-compatible-speech]
+# Automatic selection has only the cloud recognizer to choose; local providers stay out of this scenario.
+- id: speech-to-text-whisper
+  disabled: true
 - id: speech-to-text-sensevoice
   disabled: true

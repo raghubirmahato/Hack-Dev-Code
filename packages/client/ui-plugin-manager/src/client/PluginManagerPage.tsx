@@ -233,6 +233,8 @@ interface RowConfigure {
 
 /** Rows beyond this count get a filter box above the list. */
 const ROW_FILTER_THRESHOLD = 10
+/** Component rows a bundle mounts before its Show more control reveals the next window. */
+const ROW_WINDOW_SIZE = 100
 
 /** The artwork of the official plugins that registered their configuration, by registration id. */
 const ITEM_ARTWORK = new Map<string, (props: IconProps) => ReactNode>([
@@ -296,7 +298,8 @@ function RuntimeError({ error, t }: { readonly error: string | undefined; readon
  * A pack's rows as a list in the order the pack declares them: a state dot,
  * the row id, one line saying its state, a configure control for a row that
  * registered a page, and, when the pack is on, a switch. A pack like base
- * carries close to a hundred rows, so a long list gets a filter.
+ * carries close to a hundred rows, so a long list gets a filter, and a match
+ * list longer than one window mounts the rest through Show more.
  */
 function RowsSection({ rows, t, resolveText, toggle, configure }: {
   readonly rows: readonly PackageRow[]
@@ -306,13 +309,20 @@ function RowsSection({ rows, t, resolveText, toggle, configure }: {
   readonly configure?: RowConfigure | undefined
 }): ReactNode {
   const [filter, setFilter] = useState('')
-  const onFilterChange = useCallback((event: ChangeEvent<HTMLInputElement>) => { setFilter(event.target.value) }, [])
+  const [visible, setVisible] = useState(ROW_WINDOW_SIZE)
+  const onFilterChange = useCallback((event: ChangeEvent<HTMLInputElement>) => {
+    setFilter(event.target.value)
+    setVisible(ROW_WINDOW_SIZE)
+  }, [])
+  const showMore = useCallback(() => { setVisible(count => count + ROW_WINDOW_SIZE) }, [])
   // Rows display one language; matching covers every language a value carries.
   const rowIndex = useMemo(() => new TextSearchIndex(rows, row => ({
     fuzzy: [row.rowId, row.moduleName, ...localizedValues(row.meta?.title)],
     substring: localizedValues(row.meta?.description),
   })), [rows])
-  const shown = rowIndex.search(filter).map(row => ({ row, ...rowText(row, resolveText) }))
+  const matched = rowIndex.search(filter)
+  const shown = matched.slice(0, visible).map(row => ({ row, ...rowText(row, resolveText) }))
+  const hidden = matched.length - shown.length
   return (
     <section className={css.detailSection} data-plugin-rows>
       <div className={css.sectionHead}>
@@ -375,6 +385,13 @@ function RowsSection({ rows, t, resolveText, toggle, configure }: {
               </li>
             ))}
           </ul>
+        )}
+      {hidden <= 0
+        ? null
+        : (
+          <Button variant="ghost" size="sm" className={css.showMore} onClick={showMore}>
+            {t('showMoreComponents', { count: String(hidden) })}
+          </Button>
         )}
     </section>
   )

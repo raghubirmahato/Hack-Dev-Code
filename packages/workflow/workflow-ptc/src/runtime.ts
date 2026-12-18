@@ -50,6 +50,8 @@ export class WorkflowExecution {
   private started = 0
   private activeSlots = 0
   private readonly slotWaiters: (() => void)[] = []
+  /** Per-session-name queues: one named conversation runs one call at a time in call order. */
+  private readonly sessionTails = new Map<string, Promise<void>>()
   private currentPhase: string | undefined
   private readonly context: vm.Context
   private readonly compiled: vm.Script
@@ -176,58 +178,76 @@ export class WorkflowExecution {
     const label = opts.label ?? defaultLabel(rawPrompt)
     const phase = opts.phase ?? this.currentPhase
 
-    await this.acquireSlot()
-    try {
-      let run: ChildHandle
+    const execute = async (): Promise<unknown> => {
+      await this.acquireSlot()
       try {
-        run = await this.children.startAgent({
-          prompt: rawPrompt,
-          ...opts.schema !== undefined ? { schema: opts.schema } : {},
-          ...opts.provider !== undefined ? { provider: opts.provider } : {},
-          ...opts.model !== undefined ? { model: opts.model } : {},
-          ...opts.cwd !== undefined ? { cwd: opts.cwd } : {},
-          ...opts.session !== undefined ? { session: opts.session } : {},
-        })
-      } catch (error: unknown) {
-        throw new WorkflowError(`agent() could not start a child: ${renderThrown(error)}`, 'AGENT_START', { cause: error })
-      }
-      const info: WorkflowAgentInfo = { seq, label, ...phase !== undefined ? { phase } : {}, childId: brandString<SessionId>(run.id) }
-      this.observer.agentStart(info)
-      try {
-        let result
+        let run: ChildHandle
         try {
-          result = await run.result
+          run = await this.children.startAgent({
+            prompt: rawPrompt,
+            ...opts.schema !== undefined ? { schema: opts.schema } : {},
+            ...opts.provider !== undefined ? { provider: opts.provider } : {},
+            ...opts.model !== undefined ? { model: opts.model } : {},
+            ...opts.cwd !== undefined ? { cwd: opts.cwd } : {},
+            ...opts.session !== undefined ? { session: opts.session } : {},
+          })
         } catch (error: unknown) {
-          // A rejected child result is an INFRASTRUCTURE fault relayed by the
-          // host — distinct from a child that failed and resolved. Pair the
-          // lifecycle before propagating, and propagate FATAL: an ordinary
-          // throw would dissolve to a per-item null inside the combinators,
-          // and a broken provider must not read as a failed child.
-          this.observer.agentEnd({ ...info, outcome: 'failed' })
-          throw new WorkflowError(`child agent run failed: ${renderThrown(error)}`, 'AGENT_RESULT', { cause: error })
+          throw new WorkflowError(`agent() could not start a child: ${renderThrown(error)}`, 'AGENT_START', { cause: error })
         }
-        if (result.stopReason === 'completed') {
-          if (opts.schema !== undefined) {
-            // The provider honored outputSchema (capability-gated at start), so
-            // a completed run without a structured value is a child failure.
-            if (result.structured === undefined) {
-              this.observer.agentEnd({ ...info, outcome: 'failed' })
-              return null
+        const info: WorkflowAgentInfo = { seq, label, ...phase !== undefined ? { phase } : {}, childId: brandString<SessionId>(run.id) }
+        this.observer.agentStart(info)
+        try {
+          let result
+          try {
+            result = await run.result
+          } catch (error: unknown) {
+            // A rejected child result is an INFRASTRUCTURE fault relayed by the
+            // host — distinct from a child that failed and resolved. Pair the
+            // lifecycle before propagating, and propagate FATAL: an ordinary
+            // throw would dissolve to a per-item null inside the combinators,
+            // and a broken provider must not read as a failed child.
+            this.observer.agentEnd({ ...info, outcome: 'failed' })
+            throw new WorkflowError(`child agent run failed: ${renderThrown(error)}`, 'AGENT_RESULT', { cause: error })
+          }
+          if (result.stopReason === 'completed') {
+            if (opts.schema !== undefined) {
+              // The provider honored outputSchema (capability-gated at start), so
+              // a completed run without a structured value is a child failure.
+              if (result.structured === undefined) {
+                this.observer.agentEnd({ ...info, outcome: 'failed' })
+                return null
+              }
+              this.observer.agentEnd({ ...info, outcome: 'completed' })
+              return result.structured
             }
             this.observer.agentEnd({ ...info, outcome: 'completed' })
-            return result.structured
+            return extractTextContent(result.output)
           }
-          this.observer.agentEnd({ ...info, outcome: 'completed' })
-          return extractTextContent(result.output)
+          this.observer.agentEnd({ ...info, outcome: 'failed' })
+          return null
+        } finally {
+          await run.dispose()
         }
-        this.observer.agentEnd({ ...info, outcome: 'failed' })
-        return null
       } finally {
-        await run.dispose()
+        this.releaseSlot()
       }
-    } finally {
-      this.releaseSlot()
     }
+    return opts.session === undefined ? await execute() : await this.serializeSession(opts.session, execute)
+  }
+
+  /**
+   * Run one named-session call after earlier calls for the same name settle.
+   * Different names and unnamed calls proceed independently.
+   */
+  private serializeSession(name: string, execute: () => Promise<unknown>): Promise<unknown> {
+    const previous = this.sessionTails.get(name)
+    const current = previous === undefined ? execute() : previous.then(execute)
+    const settled = current.then(() => undefined, () => undefined)
+    this.sessionTails.set(name, settled)
+    void settled.then(() => {
+      if (this.sessionTails.get(name) === settled) this.sessionTails.delete(name)
+    })
+    return current
   }
 
   /** Materialize + validate the `agent()` options bag from the realm. */

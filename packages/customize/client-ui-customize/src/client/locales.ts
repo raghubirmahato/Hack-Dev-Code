@@ -7,7 +7,12 @@ export type CustomizeLocaleKey =
   | 'website' | 'badName' | 'name' | 'search' | 'noMatch'
   | 'skillsIntro' | 'skillsCount' | 'skillsCountOne' | 'skillInstall' | 'skillRemove' | 'skillInstalled' | 'skillOther' | 'skillBuiltin'
   | 'sitesTitle' | 'sitesIntro' | 'siteUrl' | 'siteAdd' | 'siteOpened' | 'siteOpen' | 'siteRemove' | 'siteReady'
-  | 'sitePlaybook' | 'siteTools'
+  | 'sitePlaybook' | 'siteTools' | 'siteProfileTitle' | 'siteProfileHint' | 'siteProfileChoose' | 'siteProfileRefresh'
+  | 'siteProfileRefreshing' | 'siteProfileLoading' | 'siteProfileLoadFailed' | 'siteProfileEmpty' | 'siteProfileNoEmail'
+  | 'siteProfileRunning' | 'siteProfileRunningHint' | 'siteProfileDedicated' | 'siteProfileDedicatedHint'
+  | 'siteProfileDedicatedInitial'
+  | 'siteProfileSourceChrome' | 'siteProfileSourceChromium' | 'siteProfileSourceEdge' | 'siteProfileRequired'
+  | 'siteProfileRemoved' | 'siteProfileBound' | 'siteProfileForSite' | 'siteProfileChange'
   | 'connectorsIntro' | 'connectorsCount' | 'connectorsCountOne' | 'connectorConnect' | 'connectorSignIn' | 'connectorDisconnect' | 'connectorConnected'
   | 'connectorPending' | 'connectorOpened' | 'connectorAddTitle' | 'connectorUrl' | 'connectorAdd'
   | 'connectorOauthToggle' | 'connectorOauthHint' | 'connectorClientId' | 'connectorClientSecret'
@@ -67,7 +72,7 @@ export const en = {
   skillOther: 'Installed separately',
   skillBuiltin: 'Built in',
   sitesTitle: 'Sign in to any website',
-  sitesIntro: 'Paste a link. A browser window opens with its own profile; sign in there. '
+  sitesIntro: 'Choose a Chrome profile or the dedicated isolated profile, then paste a link. A browser window opens; sign in there. '
     + 'The agent then uses that same signed-in browser when a task needs your account, so you can leave the window open. '
     + 'Your password is never seen or stored by Hack Dev Code.',
   siteUrl: 'Website, such as reddit.com',
@@ -78,6 +83,30 @@ export const en = {
   siteReady: 'Session kept',
   sitePlaybook: 'Playbook recorded',
   siteTools: 'Tools: mcp-{id} · Skill: site-{id}',
+  siteProfileTitle: 'Choose a browser profile',
+  siteProfileHint: 'Pick the Chrome profile to sign in with, or use a dedicated isolated profile just for Hack Dev Code. '
+    + 'No profile is selected by default.',
+  siteProfileChoose: 'Browser profile for this sign-in',
+  siteProfileRefresh: 'Refresh profiles',
+  siteProfileRefreshing: 'Refreshing…',
+  siteProfileLoading: 'Looking for Chrome profiles…',
+  siteProfileLoadFailed: 'Could not read the Chrome profile list.',
+  siteProfileEmpty: 'No Chrome profiles were found. Choose the dedicated isolated profile, or open Chrome once and refresh.',
+  siteProfileNoEmail: 'Not signed in',
+  siteProfileRunning: 'Running',
+  siteProfileRunningHint: 'Chrome is open on this profile. If remote debugging is off, close Chrome before signing in, '
+    + 'or choose the dedicated isolated profile.',
+  siteProfileDedicated: 'Dedicated isolated profile',
+  siteProfileDedicatedInitial: 'D',
+  siteProfileDedicatedHint: 'A separate browser profile kept for Hack Dev Code. Nothing from your main Chrome is shared.',
+  siteProfileSourceChrome: 'Google Chrome',
+  siteProfileSourceChromium: 'Chromium (fallback)',
+  siteProfileSourceEdge: 'Microsoft Edge (fallback)',
+  siteProfileRequired: 'Choose a Chrome profile or the dedicated isolated profile before opening sign-in.',
+  siteProfileRemoved: 'The profile you selected is no longer available. Choose another profile.',
+  siteProfileBound: 'Profile: {profile}',
+  siteProfileForSite: 'Browser profile for {name}',
+  siteProfileChange: 'Change profile',
   connectorsIntro: 'A connector signs in to a service in your browser and lets the agent use it. '
     + 'The sign-in is kept in the credential store.',
   connectorsCount: '{count} connectors',

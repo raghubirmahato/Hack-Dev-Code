@@ -702,7 +702,7 @@ it.each([[true, true], [false, true], [false, false], [null, true]] as const)('o
   } else expect(onDismiss).toHaveBeenCalledOnce()
 })
 
-it('shows the built-in description and the localized preview, and hides permissions when the switch is off', () => {
+it('shows the built-in description and the English preview, and hides permissions when the switch is off', () => {
   const f = fixture()
   const view = render(<ComputerUseSettings {...f.props} view="summary" chinese={() => false} />)
   expect(screen.getByText(en.computerUseDescription)).toBeTruthy()
@@ -712,7 +712,7 @@ it('shows the built-in description and the localized preview, and hides permissi
   expect(preview.getAttribute('src')).toContain('preview.svg')
   act(() => { f.input.set({ ...f.input.getSnapshot(), value: { ...f.input.getSnapshot().value, enabled: false } }) })
   view.rerender(<ComputerUseSettings {...f.props} view="page" chinese={() => true} />)
-  expect(preview.getAttribute('src')).toContain('preview.zh.svg')
+  expect(preview.getAttribute('src')).toContain('preview.svg')
   expect(document.querySelector('[data-cua-settings]')).toBeNull()
 })
 

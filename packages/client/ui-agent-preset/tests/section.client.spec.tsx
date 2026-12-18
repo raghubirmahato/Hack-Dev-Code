@@ -1,4 +1,6 @@
 // @vitest-environment jsdom
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { contextMenuHook, responsiveHooks, themeHooks } from '@hackdevcode/dsh-client-test-runtime'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
@@ -97,6 +99,30 @@ it('omits an empty group instead of leaving a heading behind', () => {
   view({ rows: [{ id: 'standard', isDefault: true }] })
   expect(screen.getByRole('heading', { name: en.builtInGroup })).toBeTruthy()
   expect(screen.queryByRole('heading', { name: en.customGroup })).toBeNull()
+})
+it('keeps the whole default title and badge, and the whole name of a long custom preset, visible in the markup', () => {
+  const longName = 'Workspace inspection preset with a long descriptive name'
+  view({ rows: [
+    { id: 'standard', isDefault: true },
+    { id: 'ptc', isDefault: false },
+    { id: 'minimal', isDefault: false },
+    { id: 'mine', name: longName, isDefault: false },
+  ] })
+  const standard = rowFor('standard')
+  expect(within(standard).getByText(en.presetStandardName).textContent).toBe(en.presetStandardName)
+  expect(within(standard).getByText(en.inUse).textContent).toBe(en.inUse)
+  expect(within(standard).queryByText(en.builtInGroup)).toBeNull()
+  expect(within(rowFor('mine')).getByText(longName).textContent).toBe(longName)
+  expect(rowFor('mine').textContent).toContain('mine')
+})
+it('wraps titles and badges instead of ellipsizing the title', () => {
+  const stylesheet = readFileSync(resolve(import.meta.dirname, '../src/client/AgentPresetSection.module.css'), 'utf8')
+  const identity = /\.cardIdentity\s*\{([^}]*)\}/.exec(stylesheet)?.[1] ?? ''
+  const name = /\.cardName\s*\{([^}]*)\}/.exec(stylesheet)?.[1] ?? ''
+  expect(identity).toMatch(/flex-wrap:\s*wrap;/)
+  expect(identity).toMatch(/gap:\s*4px 6px;/)
+  expect(name).toMatch(/overflow-wrap:\s*anywhere;/)
+  expect(name).not.toMatch(/text-overflow:\s*ellipsis|white-space:\s*nowrap|overflow:\s*hidden/)
 })
 it('keeps the custom group and its Creator entry while the roster has none', () => {
   view({ rows: [{ id: 'cordis', isDefault: true }] }, vi.fn())

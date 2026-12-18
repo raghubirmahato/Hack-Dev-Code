@@ -95,6 +95,11 @@ describe('materializeFromRealm', () => {
     expect(rejection(inRealm('[1, , 3]'))).toContain('sparse')
     expect(rejection(inRealm('(() => { const a = [1]; a.total = 3; return a })()')))
       .toContain('non-index')
+    // Non-canonical numeric-looking keys are named properties JSON would drop, not indices.
+    expect(rejection(inRealm("(() => { const a = [1, 2]; a['01'] = 9; return a })()")))
+      .toContain('non-index')
+    expect(rejection(inRealm("(() => { const a = [1, 2]; a['1e0'] = 9; return a })()")))
+      .toContain('non-index')
     expect(materializeFromRealm(inRealm('(() => { const a = [1]; Object.defineProperty(a, 0, { get: () => 7, enumerable: true }); return a })()')))
       .toEqual([7])
   })

@@ -8,7 +8,7 @@
  */
 
 import { spawnSync } from 'node:child_process'
-import { mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -407,7 +407,7 @@ describe('the default seatbelt probe (sandbox-exec contract)', () => {
 })
 
 describe('the windows-acl probe (runner invocation contract)', () => {
-  it.each([RO, WW])('ignores extra directory grants in $mode runner arguments', async (policy) => {
+  it('read-only ignores extra directory grants, even invalid ones, in runner arguments', async () => {
     const { ctx, sandbox } = await setup({}, {
       chain: ['windows-acl'],
       probeWindowsAcl: () => true,
@@ -418,13 +418,68 @@ describe('the windows-acl probe (runner invocation contract)', () => {
     const file = join(extra, 'file.txt')
     writeFileSync(file, 'file')
     try {
-      const original = await sandbox.confine(['true'], policy)
-      await expect(sandbox.confine(['true'], {
-        ...policy, additionalWritableRoots: [extra, join(extra, 'missing'), file],
-      })).resolves.toEqual(original)
+      const original = await sandbox.confine(['true'], RO)
+      const confined = await sandbox.confine(['true'], {
+        ...RO, additionalWritableRoots: [extra, join(extra, 'missing'), file],
+      })
+      expect(confined).toEqual(original)
     } finally {
       await ctx.fiber.dispose()
-      rmSync(extra, { recursive: true, force: true })
+    }
+  })
+
+  it('workspace-write validates canonical extra roots and appends --additional-root flags for agentless calls', async () => {
+    const { ctx, sandbox } = await setup({}, {
+      chain: ['windows-acl'],
+      probeWindowsAcl: () => true,
+      windowsAclRunnerArgs: ['node', 'windows-acl-runner.js'],
+    })
+    const ws = realpathSync.native(mkdtempSync(join(tmpdir(), 'dsh-acl-ws-')))
+    const extra = realpathSync.native(mkdtempSync(join(tmpdir(), 'dsh-extra-acl-')))
+    tempDirs.push(ws, extra)
+    try {
+      const confined = await sandbox.confine(['true'], {
+        mode: 'workspace-write',
+        workspaceRoot: ws,
+        additionalWritableRoots: [extra, extra],
+      })
+      expect(confined.argv).toEqual([
+        'node', 'windows-acl-runner.js',
+        '--workspace', ws,
+        '--temp', tmpdir(),
+        '--mode', 'workspace-write',
+        '--additional-root', extra,
+        '--',
+        'true',
+      ])
+    } finally {
+      await ctx.fiber.dispose()
+    }
+  })
+
+  it('workspace-write rejects missing, non-directory, and symlinked extra roots before selecting the runner', async () => {
+    const probeWindowsAcl = vi.fn(() => true)
+    const { ctx, sandbox } = await setup({}, {
+      chain: ['windows-acl'],
+      probeWindowsAcl,
+      windowsAclRunnerArgs: ['node', 'windows-acl-runner.js'],
+    })
+    const ws = realpathSync.native(mkdtempSync(join(tmpdir(), 'dsh-acl-ws-')))
+    const extra = realpathSync.native(mkdtempSync(join(tmpdir(), 'dsh-extra-acl-')))
+    tempDirs.push(ws, extra)
+    const file = join(extra, 'file.txt')
+    writeFileSync(file, 'file')
+    const alias = join(ws, 'extra-alias')
+    symlinkSync(extra, alias, process.platform === 'win32' ? 'junction' : 'dir')
+    try {
+      for (const invalid of [join(ws, 'missing'), file, alias]) {
+        await expect(sandbox.confine(['true'], {
+          mode: 'workspace-write', workspaceRoot: ws, additionalWritableRoots: [invalid],
+        })).rejects.toMatchObject({ name: 'SandboxInvalidRootError', code: 'SANDBOX_INVALID_ROOT' })
+      }
+      expect(probeWindowsAcl).not.toHaveBeenCalled()
+    } finally {
+      await ctx.fiber.dispose()
     }
   })
   // The product chain reaches windows-acl only unprobed (win32's sole

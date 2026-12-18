@@ -1974,7 +1974,93 @@ describe('desktop analytics outcomes', () => {
     b.plugins.setBundleEnabled.mockResolvedValueOnce(ok({ ...APPLIED, application: 'cancelled' }))
     b.face.setEnabled(BUNDLE.name, false)
     await vi.waitFor(() => { expect(b.state().busy).toEqual([]) })
+    b.plugins.setBundleEnabled.mockResolvedValueOnce(ok({ ...APPLIED, application: 'overridden' }))
+    b.face.setEnabled(BUNDLE.name, false)
+    await vi.waitFor(() => { expect(b.state().busy).toEqual([]) })
+    b.plugins.setPluginEnabled.mockResolvedValueOnce(ok({ ...APPLIED, application: 'cancelled' }))
+    b.face.setRowEnabled(ROW_ENTRY, false)
+    await vi.waitFor(() => { expect(b.state().busy).toEqual([]) })
     expect(b.track.mock.calls.filter(call => call[0] === 'plugin_toggle')).toHaveLength(2)
+  })
+
+  it.each<[ChangeResult['application'], boolean, string | undefined]>([
+    ['applied', true, undefined],
+    ['restart-required', true, undefined],
+    ['overridden', false, 'overridden'],
+    ['cancelled', false, 'user_cancelled'],
+  ])('classifies an install application of %s in analytics', async (application, success, reason) => {
+    const result: ChangeResult = { ...APPLIED, application, bundle: 'dsh-new' }
+    const b = bench({ installBundle: vi.fn(() => Promise.resolve(ok(result))) })
+    b.face.openInstall()
+    b.face.editInstallSpec('dsh-new')
+    b.face.runInstall()
+    await vi.waitFor(() => {
+      expect(b.track.mock.calls.filter(([name]) => name === 'install_plugin_result')).toHaveLength(1)
+    })
+    expect(b.track).toHaveBeenCalledWith('install_plugin_result', expect.objectContaining({
+      input_value: 'dsh-new', is_success: success, plugin_name: 'dsh-new',
+      ...reason === undefined ? {} : { error_reason: reason },
+    }))
+  })
+
+  it('reports a failed install application with its error code and does not track an overridden selection toggle', async () => {
+    const b = bench({ installBundle: vi.fn(() => Promise.resolve(ok(failed({ code: 'operation-error', diagnostic: 'no' })))) })
+    b.face.openInstall()
+    b.face.editInstallSpec('dsh-new')
+    b.face.runInstall()
+    await vi.waitFor(() => {
+      expect(b.track).toHaveBeenCalledWith('install_plugin_result', expect.objectContaining({
+        is_success: false, error_reason: 'operation-error',
+      }))
+    })
+
+    const catalog = bench({
+      listBundles: vi.fn().mockResolvedValue(ok([CATALOG])),
+      installBundle: vi.fn().mockResolvedValue(ok({ ...APPLIED, application: 'overridden', bundle: CATALOG.name })),
+    })
+    await catalog.controller.load()
+    catalog.face.setEnabled(CATALOG.name, true)
+    await vi.waitFor(() => { expect(catalog.state().install.phase).toBe('done') })
+    expect(catalog.track.mock.calls.filter(([name]) => name === 'plugin_toggle')).toEqual([])
+    expect(catalog.track).toHaveBeenCalledWith('install_plugin_result', expect.objectContaining({
+      is_success: false, error_reason: 'overridden',
+    }))
+  })
+
+  it.each<[ChangeResult['application'] | 'refused', boolean, string | undefined]>([
+    ['applied', true, undefined],
+    ['restart-required', true, undefined],
+    ['overridden', false, 'overridden'],
+    ['cancelled', false, 'user_cancelled'],
+    ['failed', false, 'operation-error'],
+    ['refused', false, 'gateway/internal'],
+  ])('classifies an enableInstalled outcome of %s', async (application, success, reason) => {
+    const shipped: BundleInfo = {
+      ...BUNDLE, name: '@acme/shipped-exploration', installed: false, official: true, availability: 'installation',
+      optional: true, removable: false, listedByDefault: false, enabled: false, rows: [],
+    }
+    const answer = application === 'refused'
+      ? refused('gateway/internal', 'offline')
+      : ok({
+        ...APPLIED, application,
+        ...application === 'failed' ? { error: { code: 'operation-error', diagnostic: 'no' } } : {},
+      })
+    const b = bench({
+      listBundles: vi.fn().mockResolvedValue(ok([shipped])),
+      setBundleEnabled: vi.fn().mockResolvedValue(answer),
+    })
+    await b.controller.load()
+    b.face.openInstall()
+    b.face.editInstallSpec(shipped.name)
+    b.face.runInstall()
+    expect(b.state().install).toMatchObject({ phase: 'done', installed: shipped.name })
+    b.face.enableInstalled()
+    await vi.waitFor(() => {
+      expect(b.track).toHaveBeenCalledWith('install_plugin_result', expect.objectContaining({
+        input_value: shipped.name, is_success: success, plugin_name: shipped.name,
+        ...reason === undefined ? {} : { error_reason: reason },
+      }))
+    })
   })
 })
 

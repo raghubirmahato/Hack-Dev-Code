@@ -1,7 +1,7 @@
 {
   "name": "@hackdevcode/dsh-feedback-miner",
   "description": "Mines thumbs-down feedback, undo forks, and clusters of tool errors into persisted proposal cards with evidence for human approval",
-  "version": "0.3.0-rc.2",
+  "version": "0.3.0-rc.4",
   "publishConfig": {
     "access": "public"
   },

@@ -187,7 +187,7 @@ let tasks = []
 let planErrors = []
 for (let attempt = 1; attempt <= 3 && plan === null; attempt += 1) {
   const raw = await agent([
-    'You are the COORDINATOR of a swarm: a team of named agents that work in parallel and coordinate on one shared message board. You split the mission, brief the workers and report; you do not do the technical work yourself. Read-only: inspect the workspace, but the only file you may write is .hackdev/PROJECT_MAP.md.',
+    'You are the COORDINATOR of a swarm: a team of named agents that work in parallel and coordinate on one shared message board. You split the mission, brief the workers and report; you do not do the technical work yourself. Read-only: inspect the workspace by reading files and running only proven read-only inspection commands (such as ls, cat, grep, git status, git diff); never run tests, builds or installs or commands that write files, and the only file you may write is .hackdev/PROJECT_MAP.md.',
     'Mission:\n' + missionText,
     'First inspect the workspace: what the project is, its stack, the exact install, build, test and run commands, its conventions and its key files. Read .hackdev/PROJECT_MAP.md, .hackdev/MEMORY.md and .hackdev/PROGRESS.md if they exist and plan only the remaining work. Write what you found to .hackdev/PROJECT_MAP.md.',
     'Then form the swarm, with at most ' + maxWorkers + ' workers (up to ' + args.maxParallel + ' run at once). Rules:',
@@ -312,8 +312,9 @@ function continuePrompt(task, round) {
 
 /**
  * The worker's own worktree: created on its first isolated round on the branch hackdev/swarm/<name>, then kept for
- * every later round, which first brings in what the other workers merged meanwhile. A worker that never got one (a
- * lone worker, or a workspace that is not a git repository) shares the workspace.
+ * every later round, which first brings in what the other workers merged meanwhile. A multi-worker swarm retries
+ * creation when a later round wakes one worker alone; only a single-worker swarm or a workspace that is not a git
+ * repository shares the workspace.
  */
 async function workerTree(task, isolated, round) {
   const m = member(task.id)
@@ -412,7 +413,8 @@ async function runWorker(task, round, isolated) {
 /** Round one follows the dependency graph; later rounds wake only the workers the board calls on. */
 async function runRound(names, round) {
   phase('Swarm')
-  const isolated = args.builderIsolation === 'worktree' && names.length > 1
+  // Isolation follows the swarm's size, not how many workers a later round wakes: a lone woken worker keeps or retries its own worktree.
+  const isolated = args.builderIsolation === 'worktree' && tasks.length > 1
   if (round > 1) return Promise.all(names.map(function (n) { return runWorker(tasks.find(function (t) { return t.id === n }), round, isolated) }))
   const promises = {}
   const order = function (task) {
@@ -449,7 +451,7 @@ async function steer(round) {
   c.state = 'active'
   c.rounds += 1
   const raw = await agent([
-    'You are the COORDINATOR of the swarm "' + swarmName + '". Workers asked you the questions below on the message board. Answer each one with a post addressed to the worker that asked (kind answer), deciding scope, priority and interfaces so the worker can continue without asking again. Post a decision to all when an answer changes a shared contract. Read-only: inspect the workspace if you need to, but do not modify files.',
+    'You are the COORDINATOR of the swarm "' + swarmName + '". Workers asked you the questions below on the message board. Answer each one with a post addressed to the worker that asked (kind answer), deciding scope, priority and interfaces so the worker can continue without asking again. Post a decision to all when an answer changes a shared contract. Read-only: inspect the workspace if you need to and run only proven read-only inspection commands (never tests, builds, installs or commands that write files), but do not modify files.',
     'Mission:\n' + missionText,
     'Plan: ' + clip(plan.summary, 1500),
     'The swarm:\n' + rosterText(''),
@@ -639,7 +641,7 @@ const final = await agent([
   'Acceptance criteria:\n' + (plan.acceptanceCriteria.length === 0 ? '(none listed: derive them from the mission)' : plan.acceptanceCriteria.map(function (c) { return '- ' + clip(c, 300) }).join('\n')),
   'Workers:\n' + tasks.map(function (t) { const r = results[t.id]; return '- @' + t.id + ' [' + (r === undefined ? 'not run' : r.status) + (verdicts[t.id] === true ? ', verified' : verdicts[t.id] === false ? ', verifier found problems' : ', unverified') + ']: ' + (r === undefined ? '' : clip(r.summary, 300)) }).join('\n'),
   'Verifiers:\n' + groups.map(function (g) { const open = g.issues.filter(function (i) { return i.status === 'open' }); return '- @' + g.name + ': ' + clip(g.summary, 300) + (open.length === 0 ? '' : '\n' + open.map(function (i) { return '  open [' + i.severity + '] ' + i.title }).join('\n')) }).join('\n'),
-  'For EVERY acceptance criterion decide met or unmet, verifying in the workspace (run the check where cheap) and citing evidence. Then write .hackdev/PROGRESS.md: the progress ledger (workers with status, criteria met/unmet, remaining work) a rerun resumes from. In summary, tell the person what was built, what is unfinished and what they should look at.',
+  'For EVERY acceptance criterion decide met or unmet, verifying in the workspace by reading files and running only proven read-only inspection commands (such as git status, git diff, ls, cat, grep; never tests, builds, installs or commands that write files) and citing evidence. Then write .hackdev/PROGRESS.md: the progress ledger (workers with status, criteria met/unmet, remaining work) a rerun resumes from. In summary, tell the person what was built, what is unfinished and what they should look at.',
   GROUNDING,
 ].join('\n\n'), forRole('planner', { label: '@coordinator: final report', phase: 'Report', schema: finalSchema }))
 member('coordinator').state = 'done'

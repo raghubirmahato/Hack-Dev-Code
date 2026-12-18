@@ -107,7 +107,6 @@ This package contributes no prompt text. The sandbox policy's context changes wh
 
 <a id="known-limitations-and-deferred-work"></a>
 
-- **Windows** — the plugin registers nothing on Windows, where process confinement ignores additional writable directories. Git commands that write the repository from a worktree Session need an approved escalation or `danger-full-access` there.
 - **Top-level directory only** — a Session whose directory is a subdirectory of a worktree, or a submodule checkout, receives no grant.
 - **No narrower grant** — the registration interface accepts directories, so `hooks` and `config` cannot be excluded from the grant.
 - **Between reads** — a Git directory that is removed stays registered until the next read, and the Session's confined operations fail with `SANDBOX_INVALID_ROOT` until then. An operation that resolved its policy before a move committed keeps the permissions it resolved, and one that resolves it between the commit and the end of the read of the entered directory holds no grant.

@@ -8,18 +8,21 @@ import type { ChatConversationViewNode, ChatNode, ChatNodeDataMap, ChatNodeKind 
 import { isVisibleChatNode } from '../contract/chat-visibility.ts'
 import type {
   ChatLocationNodeIndex, ChatNodeProcessSource, ChatNodeSource, ChatNodeStore, ChatSnapshot,
-  ChatTurnNavigationIndex, ChatTurnProcessPresentation, TurnNavigationItem,
+  ChatTurnNavigationIndex, ChatTurnProcessPresentation, TurnNavigationAnchor, TurnNavigationItem,
 } from '../contract/snapshot.ts'
 import { isAtOrOutside } from '../contract/group-tree.ts'
 import { locationCoordinates } from './common.ts'
 import { sessionRecallLabels, skillInvocationName } from './event-projection.ts'
 import { GroupTreeSegments } from './group-tree-segments.ts'
-import { sameTurnNavigationItem, turnNavigationItem } from './turn-navigation.ts'
+import {
+  sameTurnNavigationItem, turnNavigationEntry, updateTurnNavigationEntry, type TurnNavigationEntry,
+} from './turn-navigation.ts'
 import { ChatTurnProcessProjector } from './turn-process-presentation.ts'
 
 const EMPTY_KEYS: readonly string[] = []
 const EMPTY_TURNS: readonly number[] = []
 const EMPTY_ITEMS: readonly TurnNavigationItem[] = []
+const EMPTY_ANCHORS: readonly TurnNavigationAnchor[] = []
 const EMPTY_LIST: readonly never[] = []
 
 function sameReferences<T>(left: readonly T[], right: readonly T[]): boolean {
@@ -58,6 +61,11 @@ class MutableChatSource<Value> {
     return () => { this.listeners.delete(listener) }
   }
 
+  /** @returns whether a mounted consumer currently subscribes to this source. */
+  isObserved(): boolean {
+    return this.listeners.size > 0
+  }
+
   publish(): void {
     const next = this.getSnapshot()
     if (this.published === next) return
@@ -88,6 +96,16 @@ class TurnKindNodes {
   delete(key: string): void {
     this.nodes.delete(key)
     this.dirty = true
+  }
+
+  /** @returns whether the collection currently holds no Members. */
+  isEmpty(): boolean {
+    return this.nodes.size === 0
+  }
+
+  /** @returns whether a mounted consumer observes this collection's source. */
+  isObserved(): boolean {
+    return this.observable?.isObserved() ?? false
   }
 
   publish(): void {
@@ -165,12 +183,39 @@ class MutableChatNodeStore implements ChatNodeStore {
     if (previous !== undefined && before !== undefined && (before !== after || previous.kind !== next?.kind)) {
       const collection = this.turnKind(before, previous.kind)
       collection.delete(previous.key)
-      this.dirtyTurnKinds.add(collection)
+      if (collection.isEmpty() && !collection.isObserved()) this.deleteTurnKind(before, previous.kind, collection)
+      else this.dirtyTurnKinds.add(collection)
     }
     if (next !== undefined && after !== undefined) {
       const collection = this.turnKind(after, next.kind)
       collection.set(next)
       this.dirtyTurnKinds.add(collection)
+    }
+  }
+
+  private deleteTurnKind(turn: number, kind: string, collection: TurnKindNodes): void {
+    const kinds = this.turnKinds.get(turn)
+    if (kinds?.get(kind) === collection) {
+      kinds.delete(kind)
+      if (kinds.size === 0) this.turnKinds.delete(turn)
+    }
+    this.dirtyTurnKinds.delete(collection)
+  }
+
+  private pruneSources<Value>(sources: Map<string, MutableChatSource<Value>>): void {
+    for (const [key, source] of sources) {
+      if (!this.byKey.has(key) && !source.isObserved()) sources.delete(key)
+    }
+  }
+
+  private pruneTurnKinds(): void {
+    for (const [turn, kinds] of this.turnKinds) {
+      for (const [kind, collection] of kinds) {
+        if (!collection.isEmpty() || collection.isObserved()) continue
+        kinds.delete(kind)
+        this.dirtyTurnKinds.delete(collection)
+      }
+      if (kinds.size === 0) this.turnKinds.delete(turn)
     }
   }
 
@@ -212,6 +257,10 @@ class MutableChatNodeStore implements ChatNodeStore {
       this.dirtyKeys.add(key)
       this.dirtyProcessKeys.add(key)
     }
+    this.pruneSources(this.sources)
+    this.pruneSources(this.processSources)
+    this.pruneSources(this.bottomSources)
+    this.pruneTurnKinds()
     this.valuesCache = [...this.byKey.values()]
     this.valuesDirty = false
   }
@@ -365,10 +414,16 @@ function updateIndex<Key>(
  */
 class MutableTurnNavigationIndex implements ChatTurnNavigationIndex {
   private current: readonly TurnNavigationItem[] = EMPTY_ITEMS
+  private currentAnchors: readonly TurnNavigationAnchor[] = EMPTY_ANCHORS
   private byTurn = new Map<number, TurnNavigationItem>()
+  private entries = new Map<number, TurnNavigationEntry>()
 
   items(): readonly TurnNavigationItem[] {
     return this.current
+  }
+
+  anchors(): readonly TurnNavigationAnchor[] {
+    return this.currentAnchors
   }
 
   /** Re-derive the whole Turn set; runs only when the loaded structure moves. */
@@ -379,35 +434,75 @@ class MutableTurnNavigationIndex implements ChatTurnNavigationIndex {
   ): void {
     const next: TurnNavigationItem[] = []
     const byTurn = new Map<number, TurnNavigationItem>()
+    const entries = new Map<number, TurnNavigationEntry>()
     for (const turn of timeline.turnOrder) {
-      const derived = turnNavigationItem(turn, locations, nodes)
+      const derived = turnNavigationEntry(turn, locations, nodes)
       if (derived === undefined) continue
       const previous = this.byTurn.get(turn)
-      const item = previous !== undefined && sameTurnNavigationItem(previous, derived) ? previous : derived
+      const item = previous !== undefined && sameTurnNavigationItem(previous, derived.item) ? previous : derived.item
       next.push(item)
       byTurn.set(turn, item)
+      entries.set(turn, item === derived.item ? derived : { ...derived, item })
     }
     this.byTurn = byTurn
+    this.entries = entries
     const unchanged = next.length === this.current.length
       && next.every((item, index) => item === this.current[index])
     if (!unchanged) this.current = next
+    this.refreshAnchors()
   }
 
-  /** Re-derive only the Turns a content-only upsert touched. */
+  /** Re-derive only the Turns a content-only upsert touched, without rescanning settled Turns. */
   touch(
-    turns: ReadonlySet<number>,
+    changed: readonly ChatConversationViewNode[],
     locations: ChatLocationNodeIndex,
     nodes: ChatNodeStore,
   ): void {
-    if (turns.size === 0) return
-    const next = this.current.map((item) => {
-      if (!turns.has(item.turn)) return item
-      const derived = turnNavigationItem(item.turn, locations, nodes)
-      if (derived === undefined || sameTurnNavigationItem(item, derived)) return item
-      this.byTurn.set(item.turn, derived)
-      return derived
-    })
-    if (next.some((item, index) => item !== this.current[index])) this.current = next
+    if (changed.length === 0) return
+    const byTurn = new Map<number, ChatNode[]>()
+    for (const raw of changed) {
+      const node = raw as ChatNode
+      const location = node.location
+      if (location.kind !== 'turn' && location.kind !== 'step') continue
+      const group = byTurn.get(location.turn.turn)
+      if (group === undefined) byTurn.set(location.turn.turn, [node])
+      else group.push(node)
+    }
+    if (byTurn.size === 0) return
+    let itemsChanged = false
+    let anchorsChanged = false
+    for (const [turn, nodesInTurn] of byTurn) {
+      const item = this.byTurn.get(turn)
+      const entry = this.entries.get(turn)
+      if (item === undefined || entry === undefined) continue
+      const updated = updateTurnNavigationEntry(entry, nodesInTurn, locations, nodes)
+      if (updated.item !== item) {
+        this.entries.set(turn, updated)
+        this.byTurn.set(turn, updated.item)
+        itemsChanged = true
+        if (updated.item.anchorKey !== item.anchorKey) anchorsChanged = true
+      } else if (updated !== entry) this.entries.set(turn, updated)
+    }
+    if (itemsChanged) {
+      this.current = this.current.map(item => this.byTurn.get(item.turn) ?? item)
+    }
+    if (anchorsChanged) this.refreshAnchors()
+  }
+
+  private refreshAnchors(): void {
+    const previous = this.currentAnchors
+    const next: TurnNavigationAnchor[] = []
+    let same = previous.length === this.current.length
+    for (const [index, item] of this.current.entries()) {
+      const before = previous[index]
+      if (before !== undefined && before.turn === item.turn && before.anchorKey === item.anchorKey) {
+        next.push(before)
+      } else {
+        same = false
+        next.push({ turn: item.turn, anchorKey: item.anchorKey })
+      }
+    }
+    if (!same) this.currentAnchors = next.length === 0 ? EMPTY_ANCHORS : next
   }
 }
 
@@ -926,7 +1021,7 @@ export class ChatSnapshotBuilder implements ConversationViewBuilder<ChatConversa
     if (structural || input.timeline !== this.timeline) {
       this.navigation.rebuild(input.timeline, this.locations, this.store)
     } else {
-      this.navigation.touch(turnsOf(contentOnly), this.locations, this.store)
+      this.navigation.touch(contentOnly, this.locations, this.store)
     }
     this.timeline = input.timeline
     this.latestGroupInput = {
@@ -960,16 +1055,6 @@ export class ChatSnapshotBuilder implements ConversationViewBuilder<ChatConversa
       timeline,
     }
   }
-}
-
-/** Turns owning the given nodes, for the content-only navigation update. */
-function turnsOf(nodes: readonly ChatConversationViewNode[]): ReadonlySet<number> {
-  const turns = new Set<number>()
-  for (const node of nodes) {
-    const turn = locationCoordinates(node.location).turn
-    if (turn !== undefined) turns.add(turn)
-  }
-  return turns
 }
 
 function locationIdentity(location: ConversationLocation): string {

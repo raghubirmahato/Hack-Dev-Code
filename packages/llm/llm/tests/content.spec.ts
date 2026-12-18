@@ -72,7 +72,7 @@ describe('projectOffloadedImages', () => {
       { role: 'user', content: [{ type: 'text', text: OMITTED }] },
     ])
     expect(projectImagesForTextModel([input])).toEqual([
-      { role: 'user', content: [{ type: 'text', text: '[image omitted because this model accepts text only; attachment sha256:aaaaaaaa]' }] },
+      { role: 'user', content: [{ type: 'text', text: '[image omitted because this model accepts text only; attachment sha256:aaaaaaaaaaaaaaaa]' }] },
     ])
     expect(input.content).toEqual([image(3, true)])
   })
@@ -306,12 +306,12 @@ describe('projectImagesForTextModel', () => {
     expect(projected[0]).toBe(plain)
     expect(projected[1]?.content).toEqual([
       { type: 'text', text: 'lead' },
-      { type: 'text', text: '[image omitted because this model accepts text only; attachment sha256:aaaaaaaa]' },
+      { type: 'text', text: '[image omitted because this model accepts text only; attachment sha256:aaaaaaaaaaaaaaaa]' },
     ])
     expect(projected[2]).toBe(unchangedTool)
     expect(projected[3]?.content).toEqual([
       { type: 'text', text: 'before' },
-      { type: 'text', text: '[image omitted because this model accepts text only; attachment sha256:aaaaaaaa]' },
+      { type: 'text', text: '[image omitted because this model accepts text only; attachment sha256:aaaaaaaaaaaaaaaa]' },
       { type: 'text', text: 'after' },
     ])
   })
@@ -362,7 +362,7 @@ describe('file projection', () => {
     const withPath = fileHandleText(fileBlock('notes.pdf').attachment, '/home/.dsh/attachments/v1/files/ab/x/notes.pdf')
     expect(withPath).toContain('"notes.pdf"')
     expect(withPath).toContain('42 bytes')
-    expect(withPath).toContain('sha256:abababab')
+    expect(withPath).toContain('sha256:abababababababab')
     expect(withPath).toContain('"/home/.dsh/attachments/v1/files/ab/x/notes.pdf"')
     expect(withPath).toContain('include this saved path in the delegation prompt')
     expect(withPath).toContain('only subagents sharing this execution environment can read it')

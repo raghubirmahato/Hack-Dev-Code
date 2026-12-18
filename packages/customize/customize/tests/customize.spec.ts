@@ -28,7 +28,23 @@ function fakeDirectory(calls: unknown[][]): McpDirectoryControl {
       return { id: 'reddit' }
     },
     openSite: record('openSite'),
+    siteEndpoint: async (id) => {
+      calls.push(['siteEndpoint', id])
+      return `http://127.0.0.1:4567/token/${id}`
+    },
     removeSite: record('removeSite'),
+    chromeProfiles: async (refresh) => {
+      calls.push(['chromeProfiles', refresh])
+      return {
+        browser: 'chrome',
+        userDataDir: '/home/me/.config/google-chrome',
+        profiles: [
+          { directory: 'Default', name: 'Work', email: 'work@example.com', initials: 'W', color: 'blue', running: false },
+        ],
+        note: '',
+      }
+    },
+    setSiteProfile: record('setSiteProfile'),
     installedApps: async (refresh) => {
       calls.push(['installedApps', refresh])
       return [{ key: 'calc', name: 'Calculator', kind: 'store', version: '11', publisher: 'Microsoft', executable: 'calc.exe', description: '', connected: '' }]
@@ -84,9 +100,8 @@ describe('Customize', () => {
   it('declares the Remote methods a settings page calls', async () => {
     const customize = await harness(fakeDirectory([]))
     expect(remoteMethods(customize).map(entry => entry.method).sort()).toEqual([
-      'addSite', 'connect', 'connectApp', 'disconnect', 'improveApp', 'installSkill', 'installedApps', 'openSite', 'read', 'refreshApp', 'removeApp',
-      'removeCustom',
-      'removeSite', 'removeSkill', 'saveCustom', 'setApp', 'setServer',
+      'addSite', 'chromeProfiles', 'connect', 'connectApp', 'disconnect', 'improveApp', 'installSkill', 'installedApps', 'openSite', 'read',
+      'refreshApp', 'removeApp', 'removeCustom', 'removeSite', 'removeSkill', 'saveCustom', 'setApp', 'setServer', 'setSiteProfile',
     ])
   })
 
@@ -124,6 +139,25 @@ describe('Customize', () => {
     await customize.openSite('reddit')
     await customize.removeSite('reddit')
     expect(calls).toEqual([['addSite', { url: 'reddit.com' }], ['openSite', 'reddit'], ['removeSite', 'reddit']])
+  })
+
+  it('lists Chrome profiles and changes a site profile binding through the directory', async () => {
+    const calls: unknown[][] = []
+    const customize = await harness(fakeDirectory(calls))
+    const listing = await customize.chromeProfiles(true)
+    expect(listing.profiles.map(profile => [profile.directory, profile.name, profile.email])).toEqual([
+      ['Default', 'Work', 'work@example.com'],
+    ])
+    const binding = { kind: 'chrome', directory: 'Default', name: 'Work', email: 'work@example.com' } as const
+    expect(await customize.addSite({ url: 'reddit.com', profile: binding })).toEqual({ id: 'reddit' })
+    await customize.setSiteProfile('reddit', binding)
+    await customize.setSiteProfile('reddit', { kind: 'dedicated' })
+    expect(calls).toEqual([
+      ['chromeProfiles', true],
+      ['addSite', { url: 'reddit.com', profile: binding }],
+      ['setSiteProfile', 'reddit', binding],
+      ['setSiteProfile', 'reddit', { kind: 'dedicated' }],
+    ])
   })
 
   it('lists installed apps and connects, rechecks, switches and disconnects one', async () => {

@@ -1,7 +1,7 @@
 {
   "name": "@hackdevcode/dsh-tool-video",
   "description": "The read_video tool: keyframes of a video file with their timestamps",
-  "version": "0.3.0-rc.2",
+  "version": "0.3.0-rc.4",
   "publishConfig": {
     "access": "public"
   },

@@ -2,4 +2,5 @@
   - menuitem "Read Only"
   - menuitem "Workspace Write"
   - menuitem "Full access"
+  - menuitem "Unattended Safe"
   - menuitem "Auto review EXP"

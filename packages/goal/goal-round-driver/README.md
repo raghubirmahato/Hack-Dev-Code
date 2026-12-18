@@ -52,7 +52,7 @@ A round starts only at whole-agent idle and, when the subagent service is loaded
 
 ### Budgets
 
-Before each round the driver checks the goal's `budget`. Minutes count from the goal's creation. Tokens and USD count the Session and its subagents in `dsh-llm-usage-ledger`, from the first time this process drives the goal (the ledger keeps Session totals, so spending before a restart is not counted after it); without the ledger only the time budget applies. A goal over budget is blocked with the code `budget-exceeded` and a message naming the limit, which the goal chip and `get_goal` show, and continues only when a person resumes or edits it.
+Before each round the driver checks the goal's `budget`. Minutes count from the goal's creation. Tokens and USD count every reply attributed to the goal across its Session and subagents in `dsh-llm-usage-ledger`, using the ledger's durable per-goal total (`goalUsage(goalId)`), so budgets survive Host restarts and include the goal's earlier spend. A goal over budget is blocked with the code `budget-exceeded` and a message naming the limit, which the goal chip and `get_goal` show, and continues only when a person resumes or edits it. When the goal sets a token or USD limit but the ledger or its per-goal total is unavailable or cannot be read, the driver fails closed: it blocks the goal with `budget-exceeded` and a message explaining that the budget could not be verified, rather than continuing without enforcement.
 
 ### After resume, fork, or unload
 
@@ -80,6 +80,7 @@ This section explains how the driver schedules rounds without races; the observa
 | File | Role |
 |---|---|
 | [`src/index.ts`](src/index.ts) | Plugin entry: driver state machine, race fences, teardown |
+| [`src/budget.ts`](src/budget.ts) | Budget check: wall-clock limit and durable per-goal ledger usage with fail-closed handling |
 | [`src/prompt.ts`](src/prompt.ts) | The retained `<goal_round>` continuation prompt |
 
 ### The round prompt
@@ -147,7 +148,7 @@ These limits define when the driver is a poor fit or needs special care. They ar
 - **No independent evaluator** — the model-facing goal policy decides when evidence is sufficient for completion and whether a blocker is semantically unchanged; evaluator-backed certification remains deferred.
 - **Same-session execution only** — each round continues the goal in the Agent's existing Session.
 - **Accepted-queue unload race** — Cordis plugin unload is asynchronous. A goal prompt already accepted by the agent inbox can begin and consume its round before unload starts; teardown then cancels the request, disarms the goal, and awaits quiescence. No later round starts.
-- **Round cap, not resource budget** — token, currency, time, and provider quota policies remain independent. Their session events are not attributed to the goal message or mapped into goal blocker codes.
+- **Budgets checked between rounds** — token, cost, and time budgets are evaluated before each round, so one round can overshoot a limit before the next check stops the goal; provider quota policies remain separate. Token and cost totals depend on `dsh-llm-usage-ledger` attribution: replies without reported usage are not counted, and replies without a provider price contribute no USD cost to a cost limit.
 - **No abnormal auto-retry** — transient provider and persistence failures require a later human-authorized resume rather than an implicit retry policy.
 
 <a id="dev-note"></a>

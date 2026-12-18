@@ -4,7 +4,10 @@ import type { FileSaveResult } from '@hackdevcode/dsh-client-ui-file-actions/typ
 import type { DesktopChannelState, DesktopChannelChangeResult } from '@hackdevcode/dsh-client-ui-settings-general/types'
 import type { DesktopShortcutInput, ShortcutConfigSnapshot, ShortcutSaveResult } from '@hackdevcode/dsh-client-shortcuts/protocol'
 import { contextBridge, ipcRenderer, webUtils } from 'electron'
-import { DESKTOP_IPC, SCHEME, type DshDesktopProductApi, type DesktopUpdatePresentation } from './ipc.ts'
+import {
+  DESKTOP_IPC, SCHEME, type DesktopOverlayApi, type DesktopUpdatePresentation, type DshDesktopProductApi,
+} from './ipc.ts'
+import { isDesktopOverlayControlEvent } from './overlay-types.ts'
 import { PLATFORM_IPC } from './platform-ipc.ts'
 import { markDocumentPlatform, syncWindowFullscreen } from './preload-platform.ts'
 import { syncNativeTheme } from './preload-theme.ts'
@@ -17,6 +20,18 @@ import { createSharedTextureClientExport } from './shared-texture/preload.ts'
 function createProductApi(): DshDesktopProductApi {
   return {
     protocolVersion: 1,
+    overlay: {
+      show: state => ipcRenderer.invoke(DESKTOP_IPC.overlayShow, state) as Promise<void>,
+      hide: () => ipcRenderer.invoke(DESKTOP_IPC.overlayHide) as Promise<void>,
+      update: patch => ipcRenderer.invoke(DESKTOP_IPC.overlayUpdate, patch) as Promise<void>,
+      subscribeControl: (listener) => {
+        const handle = (_event: Electron.IpcRendererEvent, event: unknown): void => {
+          if (isDesktopOverlayControlEvent(event)) listener(event)
+        }
+        ipcRenderer.on(DESKTOP_IPC.overlayControl, handle)
+        return () => { ipcRenderer.off(DESKTOP_IPC.overlayControl, handle) }
+      },
+    } satisfies DesktopOverlayApi,
     fileActions: {
       save: request => ipcRenderer.invoke(DESKTOP_IPC.fileSave, request) as Promise<FileSaveResult>,
       readClipboardImage: url => ipcRenderer.invoke(DESKTOP_IPC.clipboardImageRead, url) as

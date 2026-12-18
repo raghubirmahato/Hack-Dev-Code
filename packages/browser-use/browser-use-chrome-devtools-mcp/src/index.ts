@@ -5,6 +5,8 @@ import type { Context } from '@hackdevcode/cordis'
 import Schema from '@hackdevcode/schemastery'
 import { mountSessionMcp, validateBrowserMcpConfig } from '@hackdevcode/dsh-browser-use-runtime/mcp'
 import type { BrowserMcpAttachConfig, BrowserMcpLaunchConfig } from '@hackdevcode/dsh-browser-use-runtime/mcp'
+// Type-only: the optional website-session directory resolved through `ctx.get`.
+import type { McpDirectoryControl, SiteStatus } from '@hackdevcode/dsh-mcp-directory'
 import type {} from '@hackdevcode/dsh-working-directory'
 import { CdpRelay, chromeUserDataDir, readChromeEndpoint } from './relay.ts'
 
@@ -63,8 +65,36 @@ export interface ChromeConnectConfig extends ChromeCapabilities {
   toolCallTimeoutMs?: number
 }
 
-/** Fixed Chromium launch, debugging-endpoint attachment, or connection to the running Chrome. */
-export type Config = ChromeLaunchConfig | ChromeAttachConfig | ChromeConnectConfig
+/**
+ * Attach to an enabled website session's signed-in browser, falling back to launching Chrome when no website
+ * session with a Chrome profile is configured. The session endpoint is resolved when each live Session opens.
+ */
+export interface ChromeSiteConfig extends ChromeCapabilities {
+  /** Attach to a signed-in website session when one exists; otherwise launch with the fallback options below. */
+  mode: 'site'
+  /** Website session id to attach to; omission selects the first enabled session with a Chrome profile binding. */
+  site?: string
+  /** Whether the fallback launched browser runs without a visible window; defaults to true. */
+  headless: boolean
+  /** Chromium executable for the fallback launch; omission uses the upstream server's installation discovery. */
+  executablePath?: string
+  /** Per-call timeout override in milliseconds; omission uses the MCP client default. */
+  toolCallTimeoutMs?: number
+  /**
+   * Fallback launch profile: a throwaway profile by default, or a persistent profile when false. Never used
+   * when attaching to a website session.
+   */
+  isolated?: boolean
+  /** Persistent profile directory for the fallback launch when `isolated` is false. */
+  userDataDir?: string
+  /** Chrome channel for the fallback launch; omission uses stable. */
+  channel?: ChromeChannel
+  /** Initial window size for the fallback launch such as `1280x800`. */
+  viewport?: string
+}
+
+/** Fixed Chromium launch, debugging-endpoint attachment, connection to the running Chrome, or signed-in site attachment. */
+export type Config = ChromeLaunchConfig | ChromeAttachConfig | ChromeConnectConfig | ChromeSiteConfig
 
 const channel = Schema.union(['stable', 'beta', 'dev', 'canary'] as const)
 
@@ -75,7 +105,11 @@ export const CHROME_GROUP = {
 }
 
 /** Accepted input: a launch may leave `headless` out, which means true. */
-export type ConfigInput = (Omit<ChromeLaunchConfig, 'headless'> & { headless?: boolean }) | ChromeAttachConfig | ChromeConnectConfig
+export type ConfigInput =
+  | (Omit<ChromeLaunchConfig, 'headless'> & { headless?: boolean })
+  | ChromeAttachConfig
+  | ChromeConnectConfig
+  | (Omit<ChromeSiteConfig, 'headless'> & { headless?: boolean })
 
 /** Validate the launch, attachment or connection configuration before activation. */
 export const Config: Schema<ConfigInput, Config> = Schema.union([
@@ -108,6 +142,22 @@ export const Config: Schema<ConfigInput, Config> = Schema.union([
     mode: Schema.const('connect').required(),
     channel,
     toolCallTimeoutMs: Schema.number().min(1),
+    vision: Schema.boolean(),
+    screenshotMaxWidth: Schema.natural().min(320),
+    performanceTools: Schema.boolean(),
+    emulationTools: Schema.boolean(),
+    onDemand: Schema.boolean(),
+  }),
+  Schema.object({
+    mode: Schema.const('site').required(),
+    site: Schema.string().pattern(/^[a-z][a-z0-9-]{0,31}$/u),
+    headless: Schema.boolean().default(true),
+    executablePath: Schema.string().pattern(/\S/u),
+    toolCallTimeoutMs: Schema.number().min(1),
+    isolated: Schema.boolean(),
+    userDataDir: Schema.string().pattern(/\S/u),
+    channel,
+    viewport: Schema.string().pattern(/^\d+x\d+$/u),
     vision: Schema.boolean(),
     screenshotMaxWidth: Schema.natural().min(320),
     performanceTools: Schema.boolean(),
@@ -158,6 +208,10 @@ export function chromeArgs(config: Config, relay?: string): string[] {
  */
 export function apply(ctx: Context, config: Config): void | Promise<void> {
   if (config.mode === 'attach') validateBrowserMcpConfig(config)
+  if (config.mode === 'site') {
+    mountSite(ctx, config)
+    return
+  }
   if (config.mode !== 'connect') {
     mount(ctx, config)
     return
@@ -183,4 +237,161 @@ function mount(ctx: Context, config: Config, relay?: string): void {
     ...config.onDemand === false ? {} : { toolGroup: CHROME_GROUP },
     ...config.toolCallTimeoutMs === undefined ? {} : { toolCallTimeoutMs: config.toolCallTimeoutMs },
   })
+}
+
+/**
+ * Mount the Chrome server with arguments resolved for each new Session. A configured or automatically selected
+ * signed-in website session supplies its browser WebSocket endpoint; without one, the fallback launch is used.
+ * @param ctx - provider context supplying browser use, Agents, and tools.
+ * @param config - website-session mode and fallback launch settings.
+ */
+function mountSite(ctx: Context, config: ChromeSiteConfig): void {
+  const cli = fileURLToPath(import.meta.resolve('chrome-devtools-mcp/build/src/bin/chrome-devtools-mcp.js'))
+  mountSessionMcp(ctx, {
+    name: 'chrome-devtools-mcp',
+    // Website sessions share one signed-in browser; fallback launches own their browser per Session.
+    exclusive: false,
+    command: process.execPath,
+    args: [],
+    resolveArgs: async () => {
+      const websocket = await siteWebSocketUrl(ctx, config)
+      if (websocket === undefined) return [cli, ...chromeArgs(launchConfigFromSite(config))]
+      return [cli, ...chromeArgs(attachConfigFromSite(config, websocket))]
+    },
+    ...config.onDemand === false ? {} : { toolGroup: CHROME_GROUP },
+    ...config.toolCallTimeoutMs === undefined ? {} : { toolCallTimeoutMs: config.toolCallTimeoutMs },
+  })
+}
+
+/**
+ * Resolve the browser WebSocket URL of the selected signed-in website session, starting its browser if needed.
+ * @param ctx - provider context whose optional `mcpDirectory` owns website sessions.
+ * @param config - site mode configuration with an optional explicit site id.
+ * @returns a browser WebSocket URL, or undefined when no website session should be used.
+ */
+async function siteWebSocketUrl(ctx: Context, config: ChromeSiteConfig): Promise<string | undefined> {
+  const directory = ctx.get('mcpDirectory')
+  if (config.site !== undefined) {
+    if (directory === undefined) {
+      throw new Error(`browser-use: website session "${config.site}" was selected, but the MCP directory service is not mounted`)
+    }
+    return connectSiteWebSocket(directory, config.site)
+  }
+  if (directory === undefined) return undefined
+  let sites: SiteStatus[]
+  try {
+    sites = await directory.sites()
+  } catch (error) {
+    throw new Error(`browser-use: could not read website sessions: ${errorMessage(error)}`, { cause: error })
+  }
+  const selected = sites.find(site => site.enabled && site.profile !== undefined)
+  if (selected === undefined) return undefined
+  return connectSiteWebSocket(directory, selected.id)
+}
+
+/**
+ * Get the signed-in website browser's DevTools WebSocket URL from its loopback relay.
+ * @param directory - website-session control service.
+ * @param siteId - enabled website session id.
+ * @returns the browser WebSocket URL.
+ */
+async function connectSiteWebSocket(directory: McpDirectoryControl, siteId: string): Promise<string> {
+  let endpoint: string
+  try {
+    endpoint = await directory.siteEndpoint(siteId)
+  } catch (error) {
+    throw new Error(`browser-use: could not attach to website session "${siteId}": ${errorMessage(error)}`, { cause: error })
+  }
+  let response: Response
+  try {
+    response = await fetch(`${endpoint.replace(/\/$/u, '')}/json/version`, { signal: AbortSignal.timeout(90_000) })
+  } catch (error) {
+    throw new Error(`browser-use: website session "${siteId}" browser endpoint did not answer: ${errorMessage(error)}`, { cause: error })
+  }
+  if (!response.ok) {
+    const text = (await response.text()).trim().slice(0, 300)
+    const detail = text.length > 0 ? text : 'no detail'
+    throw new Error(`browser-use: website session "${siteId}" browser did not start (HTTP ${String(response.status)}): ${detail}`)
+  }
+  let body: unknown
+  try {
+    body = await response.json()
+  } catch (error) {
+    throw new Error(`browser-use: website session "${siteId}" returned an unreadable browser version: ${errorMessage(error)}`, { cause: error })
+  }
+  const websocket = websocketUrlFromVersion(body)
+  if (websocket === undefined) {
+    throw new Error(`browser-use: website session "${siteId}" did not return a valid browser WebSocket URL`)
+  }
+  return websocket
+}
+
+/**
+ * Read a valid DevTools WebSocket URL from a `/json/version` response body.
+ * @param body - decoded response body.
+ * @returns the browser WebSocket URL, or undefined when missing or malformed.
+ */
+function websocketUrlFromVersion(body: unknown): string | undefined {
+  if (typeof body !== 'object' || body === null) return undefined
+  const value = (body as { webSocketDebuggerUrl?: unknown }).webSocketDebuggerUrl
+  if (typeof value !== 'string' || value.length > 2048 || /\s/u.test(value) || !/^wss?:\/\//u.test(value)) return undefined
+  return value
+}
+
+/**
+ * Extract the capability flags shared by every Chrome mode.
+ * @param config - any Chrome provider configuration.
+ * @returns only the defined capability flags.
+ */
+function capabilitiesOf(config: ChromeCapabilities): ChromeCapabilities {
+  return {
+    ...config.vision === undefined ? {} : { vision: config.vision },
+    ...config.screenshotMaxWidth === undefined ? {} : { screenshotMaxWidth: config.screenshotMaxWidth },
+    ...config.performanceTools === undefined ? {} : { performanceTools: config.performanceTools },
+    ...config.emulationTools === undefined ? {} : { emulationTools: config.emulationTools },
+    ...config.onDemand === undefined ? {} : { onDemand: config.onDemand },
+  }
+}
+
+/**
+ * Build the fallback launch configuration from site mode settings.
+ * @param config - valid site mode configuration.
+ * @returns an equivalent launch configuration.
+ */
+function launchConfigFromSite(config: ChromeSiteConfig): ChromeLaunchConfig {
+  return {
+    mode: 'launch',
+    headless: config.headless,
+    ...config.executablePath === undefined ? {} : { executablePath: config.executablePath },
+    ...config.toolCallTimeoutMs === undefined ? {} : { toolCallTimeoutMs: config.toolCallTimeoutMs },
+    ...config.isolated === undefined ? {} : { isolated: config.isolated },
+    ...config.userDataDir === undefined ? {} : { userDataDir: config.userDataDir },
+    ...config.channel === undefined ? {} : { channel: config.channel },
+    ...config.viewport === undefined ? {} : { viewport: config.viewport },
+    ...capabilitiesOf(config),
+  }
+}
+
+/**
+ * Build an attach configuration for a signed-in website browser's WebSocket endpoint.
+ * @param config - valid site mode configuration.
+ * @param websocket - browser WebSocket URL from the site's DevTools relay.
+ * @returns an equivalent attach configuration.
+ */
+function attachConfigFromSite(config: ChromeSiteConfig, websocket: string): ChromeAttachConfig {
+  return {
+    mode: 'attach',
+    endpoint: websocket,
+    ...config.toolCallTimeoutMs === undefined ? {} : { toolCallTimeoutMs: config.toolCallTimeoutMs },
+    ...capabilitiesOf(config),
+  }
+}
+
+/**
+ * Format an unknown failure cause for a provider error message.
+ * @param error - thrown value.
+ * @returns message text.
+ */
+function errorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : String(error)
 }

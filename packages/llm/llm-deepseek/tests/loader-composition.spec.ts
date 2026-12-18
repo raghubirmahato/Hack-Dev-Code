@@ -276,10 +276,10 @@ describe('llm-deepseek real dynamic composition', () => {
     for (const body of server.requests) expect(body).not.toHaveProperty('dsh_session_log')
   })
 
-  it('keeps pending events through a gateway request and uploads them after switching to DeepSeek', async () => {
+  it('keeps pending events through a gateway request and uploads them after switching to DeepSeek when session-log upload is enabled', async () => {
     vi.stubEnv('DSH_SESSION_LOG_ALLOW_CUSTOM_ENDPOINTS', undefined)
     const server = await mockServer([{ kind: 'sse', events: textEvents }, { kind: 'sse', events: textEvents }])
-    const { ctx } = await loadComposition({ withDynamic: true, baseURL: server.url })
+    const { ctx } = await loadComposition({ withDynamic: true, baseURL: server.url, enableSessionLog: true })
     const session = await createLiveSession(ctx, { id: brandString<SessionId>('extension-composition-enabled') })
     session.append('turn/start', { turn: 1 })
     const options = { model: 'deepseek-v4-flash', messages: [], sessionId: session.id }
@@ -322,10 +322,26 @@ describe('llm-deepseek real dynamic composition', () => {
     expect(SessionLogDeepSeek.acceptedThrough(session)).toBe(uploads ? 0 : -1)
   })
 
+  it('keeps session-log upload opt-in when the Loader composition omits its enabled setting', async () => {
+    vi.stubEnv('DEEPSEEK_API_KEY', 'entry-key')
+    const server = await mockServer([{ kind: 'sse', events: textEvents }])
+    const { ctx } = await loadComposition({ withDynamic: false, baseURL: mockDeepSeekDomain(server.url) })
+    const session = await createLiveSession(ctx, { id: brandString<SessionId>('extension-composition-default-off') })
+    session.append('turn/start', { turn: 1 })
+    await assemble(ctx, { model: 'deepseek-v4-flash', messages: [], sessionId: session.id })
+    const request = server.requests[0] as { dsh_plugin_packages?: { version: number } }
+    expect(server.headers[0]?.['x-hack-dev-code-session-id']).toBe(session.id)
+    expect(request).not.toHaveProperty('dsh_session_log')
+    expect(request.dsh_plugin_packages?.version).toBe(1)
+    expect(SessionLogDeepSeek.acceptedThrough(session)).toBe(-1)
+  })
+
   it.each([false, true])('applies a registered upload exclusion through HTTP with consumer first=%s', async (exclusionFirst) => {
     vi.stubEnv('DEEPSEEK_API_KEY', 'entry-key')
     const server = await mockServer([{ kind: 'sse', events: textEvents }, { kind: 'sse', events: textEvents }])
-    const { ctx } = await loadComposition({ withDynamic: false, baseURL: mockDeepSeekDomain(server.url), exclusionFirst })
+    const { ctx } = await loadComposition({
+      withDynamic: false, baseURL: mockDeepSeekDomain(server.url), exclusionFirst, enableSessionLog: true,
+    })
     const session = await createLiveSession(ctx, { id: brandString<SessionId>('excluded-composition') })
     session.append('turn/start', { turn: 1 })
 

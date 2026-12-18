@@ -6,13 +6,14 @@
  */
 
 import { spawn } from 'node:child_process'
-import { mkdtemp, rm } from 'node:fs/promises'
+import { mkdir, mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Client } from '@modelcontextprotocol/client'
 import { StdioClientTransport } from '@modelcontextprotocol/client/stdio'
 import { afterAll, describe, expect, it } from 'vitest'
 import { findBrowser, profileLocked, siteClientConfig, SiteBrowsers } from '../src/index.ts'
+import type { ChromeProfilesListing } from '../src/index.ts'
 
 const live = process.env['HACKDEV_LIVE_SITE_BROWSER'] === '1' && findBrowser() !== undefined
 const PAGE = `data:text/html,${encodeURIComponent('<title>Site session check</title><h1 id="h">Signed-in page</h1><button>Go</button>')}`
@@ -29,13 +30,14 @@ describe.skipIf(!live)('website session browser (live)', () => {
     const browsers = new SiteBrowsers({ browser: () => findBrowser(), profileOf: () => profile, urlOf: id => id === 'live' ? 'about:blank' : undefined })
     cleanups.push(() => rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 300 }))
     cleanups.push(() => browsers.dispose())
-    cleanups.push(() => browsers.close('live'))
     const config = siteClientConfig('live', { enabled: true, url: 'https://example.com/' }, await browsers.endpoint('live'), join(root, 'output'))
     if (config.transport !== 'stdio') throw new Error('website sessions run over stdio')
     const client = new Client({ name: 'site-live', version: '0.0.1' }, { capabilities: {} })
     const env = { ...process.env as Record<string, string>, ...config.env }
     await client.connect(new StdioClientTransport({ command: config.command, args: config.args, env }))
     cleanups.push(() => client.close())
+    // Cleanups run in reverse: close the browser before ending the MCP server that holds its connection.
+    cleanups.push(() => browsers.close('live'))
     const call = async (name: string, args: Record<string, unknown> = {}) => {
       const result = await client.callTool({ name, arguments: args }) as { isError?: boolean; content: { type: string; text?: string }[] }
       return { isError: result.isError === true, text: result.content.map(part => part.text ?? '').join('\n') }
@@ -74,10 +76,53 @@ describe.skipIf(!live)('website session browser (live)', () => {
     expect(tabs.text.match(/Site session check/gu)?.length ?? 0).toBeGreaterThanOrEqual(2)
   }, 120_000)
 
+  it('launches and closes the real browser on a temporary bound Chrome profile', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'hackdev-site-live-chrome-'))
+    const userDataDir = join(root, 'User Data')
+    const sessionProfile = join(root, 'session', 'profile')
+    await mkdir(join(userDataDir, 'Default'), { recursive: true })
+    const listing: ChromeProfilesListing = {
+      browser: 'chrome',
+      userDataDir,
+      profiles: [{
+        directory: 'Default', name: 'Live Test', email: '', initials: 'L', color: 'blue', running: false,
+      }],
+      note: '',
+    }
+    const browsers = new SiteBrowsers({
+      browser: () => findBrowser(),
+      profileOf: () => sessionProfile,
+      profileBindingOf: () => ({ kind: 'chrome', directory: 'Default', name: 'Live Test' }),
+      chromeProfiles: async () => listing,
+      urlOf: id => id === 'live' ? 'about:blank' : undefined,
+    })
+    cleanups.push(() => rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 300 }))
+    cleanups.push(() => browsers.dispose())
+    const config = siteClientConfig('live', { enabled: true, url: 'https://example.com/' }, await browsers.endpoint('live'), join(root, 'session', 'output'))
+    if (config.transport !== 'stdio') throw new Error('website sessions run over stdio')
+    const client = new Client({ name: 'site-live-chrome', version: '0.0.1' }, { capabilities: {} })
+    const env = { ...process.env as Record<string, string>, ...config.env }
+    await client.connect(new StdioClientTransport({ command: config.command, args: config.args, env }))
+    cleanups.push(() => client.close())
+    cleanups.push(() => browsers.close('live'))
+    const navigate = await client.callTool({ name: 'browser_navigate', arguments: { url: PAGE } }) as {
+      isError?: boolean
+      content: { type: string; text?: string }[]
+    }
+    const text = navigate.content.map(part => part.text ?? '').join('\n')
+    expect(navigate.isError === true, text).toBe(false)
+    expect(text).toContain('Page Title: Site session check')
+    expect((await browsers.running('live'))?.product).toContain('Chrome/')
+    await browsers.close('live')
+    expect(await browsers.running('live')).toBeUndefined()
+  }, 120_000)
+
   it('reports a window on the profile that was started without DevTools', async () => {
     const { profile, browsers } = await session()
     const path = findBrowser()!.path
-    const child = spawn(path, [`--user-data-dir=${profile}`, '--no-first-run', '--no-default-browser-check', 'about:blank'], { detached: true, stdio: 'ignore' })
+    // Keep Chrome in this process when it runs elevated; otherwise Windows Chrome restarts itself de-elevated and
+    // the child handle below names only the exited launcher.
+    const child = spawn(path, [`--user-data-dir=${profile}`, '--no-first-run', '--no-default-browser-check', '--do-not-de-elevate', 'about:blank'], { detached: true, stdio: 'ignore' })
     child.unref()
     cleanups.push(async () => {
       child.kill()

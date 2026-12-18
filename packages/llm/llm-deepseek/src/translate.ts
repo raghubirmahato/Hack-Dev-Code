@@ -1,7 +1,7 @@
 /** Translate Messages events while preserving block order and cumulative usage. */
 
 import { brandString } from '@hackdevcode/dsh-brand'
-import { LlmError, type ToolCallId } from '@hackdevcode/dsh-llm'
+import { LlmError, redactSecrets, type ToolCallId } from '@hackdevcode/dsh-llm'
 import type { ContentBlock, FinishReason, StreamChunk, TokenUsage } from '@hackdevcode/dsh-llm'
 import { object, replayState } from './replay.ts'
 import type { ReplayBlock } from './replay.ts'
@@ -89,9 +89,9 @@ function deltaChunk(block: Block, raw: unknown): StreamChunk | undefined {
 }
 
 /** Build the failure for a `refusal` stop, keeping the provider's explanation such as blocked images. */
-function refusal(details: unknown): LlmError {
+function refusal(details: unknown, secrets: readonly string[]): LlmError {
   const explanation = typeof details === 'object' && details !== null && 'explanation' in details ? details.explanation : undefined
-  return new LlmError(`DeepSeek refused to answer under its content safety review${typeof explanation === 'string' && explanation ? `: ${explanation}` : ''}`, 'CONTENT_REFUSED')
+  return new LlmError(`DeepSeek refused to answer under its content safety review${typeof explanation === 'string' && explanation ? `: ${redactSecrets(explanation, secrets)}` : ''}`, 'CONTENT_REFUSED')
 }
 
 function stopReason(raw: unknown): FinishReason {
@@ -106,10 +106,13 @@ function stopReason(raw: unknown): FinishReason {
 /** Translate decoded SSE data into the Harness stream protocol.
  * @param events - framed, decoded provider events in arrival order.
  * @param model - requested model id stored in durable replay state.
+ * @param secrets - credential values to scrub from provider-echoed refusal text.
  * @returns blocks, then final usage and a finish chunk on completion. A refusal yields final usage before throwing `CONTENT_REFUSED`;
  *   completed tool arguments that are not one JSON object throw `INVALID_TOOL_ARGUMENTS`.
  */
-export async function* translate(events: AsyncIterable<Record<string, unknown>>, model: string): AsyncGenerator<StreamChunk> {
+export async function* translate(
+  events: AsyncIterable<Record<string, unknown>>, model: string, secrets: readonly string[] = [],
+): AsyncGenerator<StreamChunk> {
   const blocks = new Map<number, Block>()
   const usage: TokenUsage = { inputTokens: 0, outputTokens: 0 }
   let started = false
@@ -151,7 +154,7 @@ export async function* translate(events: AsyncIterable<Record<string, unknown>>,
       }
     } else if (event.type === 'message_delta') {
       const delta = object(event.delta)
-      if (delta.stop_reason === 'refusal') refused = refusal(delta.stop_details)
+      if (delta.stop_reason === 'refusal') refused = refusal(delta.stop_details, secrets)
       else if (delta.stop_reason != null) reason = stopReason(delta.stop_reason)
       if (event.usage !== undefined) updateUsage(usage, event.usage)
     } else {

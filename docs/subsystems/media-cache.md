@@ -27,7 +27,9 @@ Persistent SQLite cache for derived media outputs (OCR text, image descriptions,
 async get<T>(contentHash: string, kind: MediaCacheKind, pipelineVersion: string): Promise<T | undefined>
 
 /**
- * Store one derived media output and enforce the configured LRU row limit.
+ * Store one derived media output and enforce the configured LRU row and byte limits.
+ * An output whose JSON payload exceeds `maxBytes` is not cached; an older value under
+ * the same key is removed so callers do not observe stale output.
  * @param contentHash - content digest.
  * @param kind - entry kind.
  * @param pipelineVersion - pipeline version string.

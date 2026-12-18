@@ -2,39 +2,60 @@
   - text: Settings
   - navigation:
     - button "General"
-    - button "Model"
-    - button "Built-in plugins"
+    - button "Tools"
+    - button "Models"
+    - button "Customize"
+    - button "Plugins"
     - button "Agent presets"
+    - button "Remote connection"
+    - button "Learning"
   - button "Open configuration file"
   - button "Close"
-  - text: Permission Choose the default permission mode for new sessions
-  - button "Workspace Write"
-  - text: Language
-  - button "English"
-  - text: Appearance
-  - button "Light"
-  - button "Dark"
-  - button "System" [pressed]
-  - text: Font size Only affects conversation content 14
-  - button "Increase font size"
-  - button "Decrease font size"
-  - text: px
-  - button "More font settings"
-  - text: Work details Choose how much detail to show for tool calls
-  - button "Detailed"
-  - text: When to Collapse Work Details Choose when to automatically collapse work details
-  - button "On completion"
-  - text: Replies After Collapse Choose which assistant replies stay visible when work details collapse
-  - button "All replies"
-  - text: Show coding view Shows trajectory, code diffs, and all Agent presets
-  - switch "Show coding view"
-  - text: Keyboard shortcuts
-  - paragraph: View and edit available shortcuts and input actions
-  - button "Edit shortcuts"
-  - text: Send behavior while busy What Enter and the Send button do while the agent is running; Cmd/Ctrl+Enter uses the other behavior
-  - button "Queue message"
-  - text: Performance & usage Choose how much performance and usage information to show
-  - button "Detailed"
-  - text: Upload Session Log when using the official model API Help improve DeepSeek models and products.
-  - switch "Upload Session Log when using the official model API"
-  - text: Current version: {{version}}
+  - heading "General" [level=2]
+  - region "Preferences":
+    - heading "Preferences" [level=3]
+    - text: Language
+    - button "English"
+    - text: Appearance
+    - button "Light"
+    - button "Dark"
+    - button "System" [pressed]
+    - text: Font size Only affects conversation content 14
+    - button "Increase font size"
+    - button "Decrease font size"
+    - text: px
+    - button "More font settings"
+    - text: "Custom instructions Who the agent is and how it works. When set, this text opens the agent's instructions and replaces its built-in coding-agent identity: describe a role or persona to take on, coding style, languages, frameworks, things to avoid. Leave it empty to use the built-in coding agent. Changes apply from the next request."
+    - textbox "Custom instructions":
+      - /placeholder: "For example: You are a senior TypeScript engineer. Use tabs, never add new dependencies without asking, and explain trade-offs briefly."
+    - text: The agent receives this text exactly as you write it; its tool and safety guidance stay in place. Subagents and missions keep their own roles and follow it as standing instructions. For rules that apply to one project only, use that project's AGENTS.md. 0 / 400000
+    - button "Discard" [disabled]
+    - button "Save" [disabled]
+  - region "Chat experience":
+    - heading "Chat experience" [level=3]
+    - text: Default session permission Choose the default permission mode for new sessions
+    - button "Full access"
+    - text: Work details Choose how much detail to show for tool calls
+    - button "Detailed"
+    - text: When to Collapse Work Details Choose when to automatically collapse work details
+    - button "On completion"
+    - text: Replies After Collapse Choose which assistant replies stay visible when work details collapse
+    - button "All replies"
+    - text: Show coding view Shows trajectory, code diffs, and all Agent presets
+    - switch "Show coding view"
+    - text: Performance & usage Choose how much performance and usage information to show
+    - button "Detailed"
+  - region "Interaction and shortcuts":
+    - heading "Interaction and shortcuts" [level=3]
+    - text: Send behavior while busy What Enter and the Send button do while the agent is running; Cmd/Ctrl+Enter uses the other behavior
+    - button "Queue"
+    - text: Keyboard shortcuts
+    - paragraph: View and edit available shortcuts and input actions
+    - button "Edit shortcuts"
+  - region "Data management":
+    - heading "Data management" [level=3]
+    - text: Upload session log when using the official model API Sends the session log to the official DeepSeek API with model requests when enabled.
+    - switch "Upload session log when using the official model API"
+  - region "Version and updates":
+    - heading "Version and updates" [level=3]
+    - text: "Current version: {{version}}"

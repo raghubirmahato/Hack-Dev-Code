@@ -55,6 +55,17 @@ const targetSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('new'), create: createSpecSchema.default({}) }).strict(),
 ])
 
+/** Finite non-negative usage total stored in a fallback budget baseline. */
+const usageBaselineValueSchema = z.number().refine(value => Number.isFinite(value) && value >= 0, {
+  message: 'Usage baseline values must be finite and non-negative',
+})
+
+/** Session usage totals captured before a budgeted task's first fallback-attributed delivery to that Session. */
+const budgetBaselineSchema = z.object({
+  tokens: usageBaselineValueSchema,
+  usd: usageBaselineValueSchema,
+}).strict()
+
 /** Stable reservation for a task without a saved destination; reads never allocate or persist a Session. */
 function defaultSessionId(id: ScheduleId): SessionId {
   return brandString<SessionId>(`session-schedule-${createHash('sha256').update(id).digest('hex')}`)
@@ -91,6 +102,9 @@ export const scheduleTaskSchema = z.object({
     value => value.tokens !== undefined || value.usd !== undefined || value.minutes !== undefined,
     { message: 'Schedule budget must include at least one positive limit' },
   ).optional(),
+  /** Fallback spend frozen when delivery-history pruning retired a baseline whose Session is no longer retained. */
+  budgetCarry: budgetBaselineSchema.optional(),
+  budgetBaselines: z.record(z.string().min(1), budgetBaselineSchema).optional(),
   budgetExceeded: z.object({
     code: z.literal('budget-exceeded'),
     limit: z.enum(['tokens', 'usd', 'minutes']),

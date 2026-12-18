@@ -9,7 +9,7 @@ export type WhisperModelVariant = 'turbo' | 'large-v3' | 'medium' | 'small'
 export interface Config {
   /** Unique registration id; consumers select this exact id. */
   providerId: string
-  /** Whisper model variant; `turbo` balances multilingual accuracy and CPU latency. */
+  /** Whisper model variant; `small` balances multilingual accuracy and CPU latency on local machines. */
   model: WhisperModelVariant
   /** Absolute directory for verified ONNX models. */
   dataRoot: string
@@ -60,7 +60,7 @@ export interface Config {
 /** Validate deployment-varying runtime choices at plugin activation. */
 export const Config: z<Partial<Config>, Config> = z.object({
   providerId: z.string().min(1).default('whisper-local'),
-  model: z.union(['turbo', 'large-v3', 'medium', 'small']).default('turbo'),
+  model: z.union(['turbo', 'large-v3', 'medium', 'small']).default('small'),
   dataRoot: z.string().min(1).required(),
   modelDirectory: z.union([z.string().min(1), z.const(undefined)]),
   vadModelPath: z.union([z.string().min(1), z.const(undefined)]),
@@ -68,7 +68,7 @@ export const Config: z<Partial<Config>, Config> = z.object({
   modelOrigins: z.array(z.string().pattern(/^https?:\/\/[^/\s?#@]+\/?$/)).min(1)
     .default(['https://huggingface.co', 'https://hf-mirror.com']),
   modelProbeTimeoutMs: z.natural().min(1).max(MAX_TIMER_DELAY_MS).default(3000),
-  threads: z.natural().min(1).default(2),
+  threads: z.natural().min(1).default(4),
   segmentSeconds: z.number().min(1).max(30).default(30),
   vadThreshold: z.number().min(0).max(1).default(0.5),
   minSpeechSeconds: z.number().min(0).default(0.25),

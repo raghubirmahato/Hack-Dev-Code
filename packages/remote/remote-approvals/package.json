@@ -1,7 +1,7 @@
 {
   "name": "@hackdevcode/dsh-remote-approvals",
   "description": "Opt-in remote status notifications and tool-call approvals over Web Push through the user's own tunnel",
-  "version": "0.3.0-rc.2",
+  "version": "0.3.0-rc.4",
   "publishConfig": {
     "access": "public"
   },

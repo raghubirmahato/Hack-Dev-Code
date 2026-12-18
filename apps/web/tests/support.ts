@@ -1,10 +1,11 @@
 // Shared plumbing for the web smoke tests (dist location, free port, failure shots).
 import { existsSync, mkdirSync, readFileSync } from 'node:fs'
+import { request as httpRequest } from 'node:http'
 import { createServer } from 'node:net'
 import { createRequire } from 'node:module'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import type { Browser, Locator, Page, Request } from 'playwright'
+import type { Browser, Locator, Page, Request, Route } from 'playwright'
 import { expect, vi, type MockInstance } from 'vitest'
 import type { RegionRect } from '@hackdevcode/dsh-client-web/src/window-drag/regions.ts'
 
@@ -12,6 +13,48 @@ import type { RegionRect } from '@hackdevcode/dsh-client-web/src/window-drag/reg
 export const DIST_INDEX = fileURLToPath(new URL('../dist/index.html', import.meta.url))
 
 export const REPO_ROOT = fileURLToPath(new URL('../../..', import.meta.url))
+
+/** A plain-text upstream response returned to an intercepted browser route. */
+export interface LoopbackResponse {
+  readonly status: number
+  readonly headers: Record<string, string>
+  readonly body: string
+}
+
+/**
+ * Forward a public-mount request to IPv4 loopback while keeping the browser's Host header.
+ * Chromium resolves *.localhost through its host resolver, but Node's route.fetch does not on Windows.
+ * @param route - intercepted browser request on the public host.
+ * @returns the upstream response to fulfill on the intercepted route.
+ */
+export function fetchLoopback(route: Route): Promise<LoopbackResponse> {
+  const url = new URL(route.request().url())
+  return new Promise((resolve, reject) => {
+    const outbound = httpRequest({
+      hostname: '127.0.0.1',
+      port: Number(url.port),
+      path: `${url.pathname}${url.search}`,
+      method: route.request().method(),
+      headers: { ...route.request().headers(), host: url.host, 'accept-encoding': 'identity' },
+    }, (response) => {
+      let body = ''
+      response.setEncoding('utf8')
+      response.on('data', (chunk: string) => { body += chunk })
+      response.on('end', () => {
+        const headers: Record<string, string> = {}
+        for (const [name, value] of Object.entries(response.headers)) {
+          if (value === undefined || name === 'content-encoding' || name === 'transfer-encoding') continue
+          headers[name] = Array.isArray(value) ? value.join(', ') : value
+        }
+        resolve({ status: response.statusCode ?? 500, headers, body })
+      })
+    })
+    outbound.on('error', reject)
+    const body = route.request().postDataBuffer()
+    if (body !== null) outbound.write(body)
+    outbound.end()
+  })
+}
 
 /** A visible control, including controls that declare no native window region. */
 interface WindowControlBox extends Omit<RegionRect, 'draggable'> {
@@ -433,16 +476,15 @@ export async function connectFreshWorkspaceZh(page: Page, root: string, name = '
   mkdirSync(join(root, name), { recursive: true })
   await revealNavigationDrawer(page, 'zh')
   await page.getByRole('button', { name: 'Add workspace', exact: true }).click()
-  const dialog = page.getByRole('dialog', { name: 'Choose workspaceDirectory' })
+  const dialog = page.getByRole('dialog', { name: 'Select Workspace Directory' })
   await dialog.waitFor({ timeout: 10_000 })
-  await dialog.getByRole('button', { name: 'Edit\u8def\u5f84' }).click()
-  const pathInput = dialog.getByRole('textbox', { name: 'Edit\u8def\u5f84' })
+  await dialog.getByRole('button', { name: 'Edit path' }).click()
+  const pathInput = dialog.getByRole('textbox', { name: 'Edit path' })
   await pathInput.fill(join(root, name))
   await pathInput.press('Enter')
   await dialog.getByRole('button', { name: 'Open', exact: true }).click()
   const editable = modelAvailable ? '[contenteditable="true"]' : ''
-  await page.locator(`[data-composer-input]${editable}[data-placeholder="Describe what you want to build, / commands, @ files or sessions"]`)
-    .waitFor({ timeout: 15_000 })
+  await page.locator(`[data-composer-input]${editable}`).waitFor({ timeout: 15_000 })
 }
 
 /**
@@ -541,7 +583,7 @@ export function credentialOnboardingStarted(page: Page): Promise<Request> {
   return page.waitForRequest(request => new URL(request.url()).pathname === '/api/llm/listConfigurableProviders')
 }
 
-/** Open Settings through the sidebar account menu.
+/** Open Settings through the sidebar's Settings launcher, falling back to the account menu.
  * A panel opened before the first Session-list pull lands closes again when
  * the onboarding coordinator mounts its first-run steps on that pull (#9234),
  * so a caller that opens Settings right after loading first waits for a state
@@ -552,15 +594,17 @@ export function credentialOnboardingStarted(page: Page): Promise<Request> {
  */
 export async function openSettings(page: Page, locale: 'en' | 'zh' | 'ja'): Promise<void> {
   const labels = { en: ['Account menu', 'Settings'], zh: ['\u8d26\u53f7\u83dc\u5355', 'Settings'], ja: ['\u30a2\u30ab\u30a6\u30f3\u30c8\u30e1\u30cb\u30e5ー', '\u8a2d\u5b9a'] } as const
-  const trigger = page.getByRole('button', {
+  const direct = page.getByRole('button', { name: labels[locale][1], exact: true, includeHidden: true })
+  const account = page.getByRole('button', {
     name: labels[locale][0], exact: true, includeHidden: true,
   })
-  await trigger.waitFor({ state: 'attached' })
   await revealNavigationDrawer(page, locale)
-  if (!await trigger.isVisible()) {
+  const trigger = await direct.count() > 0 ? direct : account
+  if (!await trigger.first().isVisible()) {
     await page.getByRole('button', { name: { en: 'Open sidebar', zh: 'Open sidebar', ja: '\u30b5\u30a4\u30c9\u30d0ー\u3092\u958b\u304f' }[locale], exact: true }).click()
   }
-  await trigger.click()
+  await trigger.first().click()
+  if (trigger === direct) return
   await page.getByRole('menuitem', { name: labels[locale][1], exact: true }).click()
 }
 

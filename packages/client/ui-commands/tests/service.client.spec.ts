@@ -752,6 +752,23 @@ describe('matchEnter (enter column)', () => {
     expect(executeCalls).toEqual([])
   })
 
+  it('leaves out a contribution with a broken filter instead of emptying the menu', async () => {
+    // A contribution registered without available() made every '/' pass throw, so the menu showed no commands.
+    const { command, source } = await bench({ commands: () => Promise.resolve({ commands: S1_CMDS }) })
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    command.register({ name: 'broken', ui: { kind: 'action', run: vi.fn() } } as never)
+    command.register({ name: 'throws', available: () => { throw new Error('filter boom') }, ui: { kind: 'action', run: vi.fn() } })
+    command.register({ name: 'file', label: () => 'file', available: () => true, ui: { kind: 'action', run: vi.fn() } })
+    const rows = await source.candidates(proj('s1'), req(''))
+    const names = rows.map(row => row.name)
+    expect(names).toContain('goal')
+    expect(names).toContain('file')
+    expect(names).not.toContain('broken')
+    expect(names).not.toContain('throws')
+    expect(warn).toHaveBeenCalledTimes(2)
+    warn.mockRestore()
+  })
+
   it('matchClaim rejects when warmup fails', async () => {
     const { source } = await bench({
       commands: () => Promise.reject(new Error('warmup boom')),

@@ -7,7 +7,7 @@ kind: "package-reference"
 
 ## Summary
 
-This opt-in plugin maintains an append-only JSONL audit log under the Hack Dev Code home (`<DSH_HOME>/audit/audit.jsonl`). Every tool call records its tool name, SHA-256 argument hash (never raw arguments), policy decision, approver, and final status; every durable permission or trust change records its scope, subject, decision, and approver. Each row carries a 1-based sequence number (`seq`), the previous row's hash (`prevHash`), and its own SHA-256 hash (`hash`) over canonical JSON so modifying, deleting, or reordering any row is detected offline by `hackdev audit verify [--file <path>]`.
+This opt-in plugin maintains an append-only JSONL audit log under `<DSH_HOME>/audit/audit.jsonl`, recording every tool call and permission or trust change with hashes, decisions and outcomes. Each row carries a sequence number, previous hash and SHA-256 hash over canonical JSON, so modification, deletion or reordering is detected offline by `hackdev audit verify`. Before appending, the service verifies the complete chain from row 1 and fails closed on tampering or read failure; `health` reports degraded state and write failures surface as typed `AuditLogError`s.
 
 ## Use this package
 
@@ -32,6 +32,19 @@ hackdev audit verify --file /path/to/audit.jsonl
 | `filePath` | `<DSH_HOME>/audit/audit.jsonl` | Explicit output path for the append-only JSONL log. |
 | `home` | Hack Dev Code home | Test seam overriding the home folder when `filePath` is unset. |
 
+### Failure and health behavior
+
+| Condition | This package does |
+|---|---|
+| Existing log fails startup hash-chain verification | Fails closed: nothing is appended, `health.ok` is false with `lastFailure.code` `AUDIT_LOG_TAMPERED` (plus `verifyCode` and `brokenRow`), an error is logged, direct writes and `flush()` reject with `AuditLogError` `AUDIT_LOG_TAMPERED`. |
+| Existing log cannot be read at startup (other than missing) | Fails closed with `AuditLogError` `AUDIT_LOG_UNREADABLE`; `health` and the error log carry the failure. |
+| Appending a row fails (for example permissions or disk full) | Direct writes reject with `AuditLogError` `AUDIT_LOG_WRITE_FAILED`; `health.ok` becomes false, `failedWrites` counts dropped rows, and later appends are refused until restart so the chain is not continued after an uncertain write. |
+| Observer-driven write (tool result or session event) fails | The tool result is not failed and has no caller to reject; the failure is logged at error level, `health` is degraded, and `flush()` rejects with the retained `AuditLogError`. |
+
+`ctx.get('auditLog')?.health` returns `{ ok, state, failedWrites, lastFailure? }`, and `await auditLog.flush()` waits for queued writes and rejects with the retained `AuditLogError` while the service is degraded.
+
+An `ask` tool-call row is appended after execution settles and attributes approval to `user` when the approval channel granted or the user rejected it, and to `system` when no approval channel was available or the request was cancelled; no row records `user` before the decision exists.
+
 ## Model Experience
 
 None, as the audit log only appends records on this computer and adds no tools, prompts or messages to model requests.
@@ -42,6 +55,8 @@ Independent: it never alters a request prefix.
 
 ## Known Limitations and Deferred Work
 
-- **Local file integrity only.** Hash chaining detects post-hoc modification, deletion, or reordering of rows after they are written, but an attacker with write access who rewrites the entire file from row 1 with fresh hashes requires an external anchor (such as periodic hash export) to detect total replacement. Deleting the newest rows from the end of the file also leaves a valid chain; only an exported tip hash shows it.
-- **A damaged tail stops recording.** When the existing file cannot be read or its last row has no valid `seq` and `hash`, appends are refused and logged instead of starting a new chain mid-file; archive the file to resume.
+- **Local, unkeyed file integrity only.** The SHA-256 chain is unkeyed and stored in the same local file, so it detects post-hoc modification, middle deletion, reordering, or corruption that does not rewrite later rows, but it proves nothing against an attacker with write access who recomputes the whole file from row 1 or truncates the newest rows. There is no HMAC key or external witness; export the file or its tip hash to an append-only external location to detect total replacement or tail truncation. Startup verification reads and hashes the entire existing file.
+- **A degraded log stays degraded until restart.** Startup verification or append failures are retained for the lifetime of the service instance; rows are not retried, and after an append failure no later row is written because the on-disk tail may be partial or uncertain. Fix the cause (archive a tampered file or restore it from a trusted copy, fix the path or permissions) and restart the service.
+- **Observer write failures cannot fail the tool call.** Tool results and session events do not depend on audit persistence, so an observer failure is surfaced through the error log, `health`, and `flush()` rather than by rejecting the tool call; only direct `recordToolCall` and `recordTrustDecision` callers receive a rejection.
+- **A pending approval is held in memory only.** An `ask` row is written at `tools/result`; if the process exits while the approval request is still pending, that row is never appended.
 - **No automatic log rotation.** The file grows monotonically until archived externally.

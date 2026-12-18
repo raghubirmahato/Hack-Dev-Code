@@ -14,14 +14,16 @@ Generated from source by `scripts/gen-cordis-catalog.ts` (verified fresh by `pnp
 
 ### `ctx.auditLog` — `AuditLogService`
 
-Append-only hash-chained audit log service recording tool executions and trust decisions.
+Append-only hash-chained audit log service recording tool executions and trust decisions. Verifies the existing chain before the first append, records tool decisions only after their outcome settles, and exposes verification or append failures through typed AuditLogError rejections, health, `flush()`, and the error log. The chain is unkeyed: it detects post-hoc edits that do not rewrite later rows, not an attacker who can replace the whole file or truncate its tail.
 
 ```ts cordis-catalog
 /**
  * Append one hash-chained `tool_call` row to the audit log.
  * @param payload - tool call audit attributes (with hashed arguments).
  * @param at - optional timestamp override; defaults to now.
- * @returns the sealed audit row once appended to disk.
+ * @returns the sealed audit row once appended to disk; rejects with {@link AuditLogError} when the existing log
+ * failed startup verification (`AUDIT_LOG_TAMPERED` or `AUDIT_LOG_UNREADABLE`) or the append failed
+ * (`AUDIT_LOG_WRITE_FAILED`).
  */
 recordToolCall(payload: AuditToolCallPayload, at: Date = new Date()): Promise<AuditRow>
 
@@ -29,13 +31,17 @@ recordToolCall(payload: AuditToolCallPayload, at: Date = new Date()): Promise<Au
  * Append one hash-chained `trust_decision` row to the audit log.
  * @param payload - trust or permission decision attributes.
  * @param at - optional timestamp override; defaults to now.
- * @returns the sealed audit row once appended to disk.
+ * @returns the sealed audit row once appended to disk; rejects with {@link AuditLogError} when the existing log
+ * failed startup verification (`AUDIT_LOG_TAMPERED` or `AUDIT_LOG_UNREADABLE`) or the append failed
+ * (`AUDIT_LOG_WRITE_FAILED`).
  */
 recordTrustDecision(payload: AuditTrustDecisionPayload, at: Date = new Date()): Promise<AuditRow>
 
 /**
- * Wait until all queued audit writes have settled on disk.
- * @returns resolves after the serialized append queue drains.
+ * Wait until all queued audit writes have settled on disk and report any retained failure.
+ * @returns resolves after the serialized append queue drains when startup verification and every append succeeded;
+ * rejects with the retained {@link AuditLogError} when the startup chain was unreadable or tampered with, or any
+ * append failed.
  */
 async flush(): Promise<void>
 ```

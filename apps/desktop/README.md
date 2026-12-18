@@ -11,6 +11,7 @@ Desktop runs the Harness workspace in a native application. This reference cover
 ## Table of Contents
 
 - [Application overview](#application-overview)
+- [Live talk visual overlay](#live-talk-visual-overlay)
 - [Terminal command](#terminal-command)
 - [Closing the window and quitting](#closing-the-window-and-quitting)
 - [Key technical decisions](#key-technical-decisions)
@@ -56,6 +57,18 @@ A server-expired account credential returns to Welcome when no official API key 
 Desktop microphone access is restricted to audio requests from the primary `dsh-app://app` frame. macOS uses system microphone authorization, a packaged usage description, and `com.apple.security.device.audio-input` in the main application and Helper signatures.
 
 Press F12 (Fn+F12 on media-key keyboards), Command+Option+I on macOS, or Ctrl+Shift+I on Windows and Linux to toggle DevTools for the focused application page, including in packaged builds. The application menu shows a localized “Developer tools” command in a separate group before Hide and Quit (before Exit on Windows). Windows and Linux expose it in the titlebar application popup; their hidden native application menus register the shortcuts. macOS keeps a hidden F12 shortcut alias in its application menu. Update overlays and packaged embedded browser guests disable DevTools.
+
+<a id="live-talk-visual-overlay"></a>
+
+## Live talk visual overlay
+
+The workspace preload exposes `window.dshDesktop.overlay` only to the trusted `dsh-app://app` main frame. Its `show(state)`, `update(patch)`, and `hide()` calls control a native click-through visual overlay for Live talk; `subscribeControl(listener)` delivers validated control events `{ kind, source, at, paused, takeover, stopped, sessionId? }`. On the first overlay IPC use the main process lazily creates a transparent, frameless, always-on-top, non-focusable canvas window covering the union of all displays plus a separate 520×56 floating control bar window centered near the bottom of the primary work area. Both use `showInactive()` and `skipTaskbar: true`, so opening or updating the overlay never steals focus. The canvas calls `setIgnoreMouseEvents(true, { forward: true })` with a plain `setIgnoreMouseEvents(true)` fallback; only the control bar accepts pointer input through the sandboxed `preload-overlay-control.cjs` script, which forwards only `pause`, `resume`, `takeover`, and `stop`. The renderer document is inline with `default-src 'none'` CSP, theme-aware light/dark palettes, reduced-motion support, and high-DPI canvas scaling; it carries only bounded validated overlay state, never credentials.
+
+Show and update payloads are strictly validated: annotation lists hold at most 32 items, identifiers 64 characters, labels 160, status lines 240, coordinates stay within ±1,000,000, rectangle sizes stay within 100,000, and unknown fields are rejected; `update` rejects the reserved `visible` field. Only the owned application main frame may invoke show, update, or hide. Control-bar messages are accepted only from the control-bar window itself, and `emergency-stop` is not accepted from the bar preload.
+
+While the overlay is visible, main registers the `Escape` global shortcut; when registration fails it falls back to `before-input-event` on the main window. Two non-repeat Escape presses within 600 ms dispatch an `emergency-stop` control event, after which the guard is released. `stop` and `emergency-stop` hide the windows and clear annotations, status pills, highlights, and ripples, leaving status `Stopped`. Display add, remove, and metrics-change events reposition the canvas and bar. `will-quit` removes IPC handlers, destroys the overlay windows, and unregisters the shortcut.
+
+The overlay contract is owned by the `liveTalk` Host Remote as described in [Live talk](../../packages/media/live-talk/README.md); Computer Use action observation and its pre-action pause/takeover/stop gate are enforced by that package's `cua/action` and `cua/before-action` listeners. The voice plugin falls back to a DOM control element in `shell.overlay` when the Desktop bridge is absent.
 
 <a id="terminal-command"></a>
 
@@ -407,6 +420,8 @@ Embedded Platform views remain hidden until document loading completes so the re
 Private Platform deployment headers are injected by the embedded browser session only for its configured origin, including document and API requests. Cookie overrides merge by name. Cross-origin requests discard deployment headers; bootstrap exposes only origin, token, and resolved language.
 
 The account provider’s `embeddedPageDist` configuration adds a `dist` query parameter to embedded Usage and Top-up URLs. Its default is empty; private frontend branch selectors belong in the local profile patch. It does not change API URLs or credential delivery.
+
+- The Live talk overlay does not detect physical operating-system mouse takeover; takeover comes from the control bar, double-Escape emergency stop, or an explicit Host control call. A single virtual-screen canvas can misalign annotations on multi-monitor setups with mixed display scale factors until per-display windows are introduced.
 
 <a id="dev-note"></a>
 

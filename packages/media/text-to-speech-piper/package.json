@@ -1,7 +1,7 @@
 {
   "name": "@hackdevcode/dsh-text-to-speech-piper",
   "description": "Local offline Piper (VITS) int8 Hindi and Nepali text-to-speech provider through sherpa-onnx-node",
-  "version": "0.3.0-rc.2",
+  "version": "0.3.0-rc.4",
   "publishConfig": {
     "access": "public"
   },

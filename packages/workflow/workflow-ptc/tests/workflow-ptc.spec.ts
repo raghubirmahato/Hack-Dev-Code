@@ -6,7 +6,8 @@ import { Context } from '@hackdevcode/cordis'
 import Loader from '@hackdevcode/cordis-plugin-loader'
 import type { Agent } from '@hackdevcode/dsh-agent'
 import SubagentRuntime from '@hackdevcode/dsh-subagent'
-import type { SubagentCapabilities, SubagentProvider, SubagentResult, SubagentRun, SubagentStartRequest } from '@hackdevcode/dsh-subagent'
+import type { SubagentActivationSpec, SubagentCapabilities, SubagentProvider, SubagentResult, SubagentRun, SubagentStartRequest } from '@hackdevcode/dsh-subagent'
+import { WorkflowError } from '@hackdevcode/dsh-workflow'
 import type { WorkflowMeta, WorkflowResult, WorkflowResultInfo, WorkflowRun, WorkflowRunInfo } from '@hackdevcode/dsh-workflow'
 import * as ptcEngineModule from '../src/index.ts'
 import PtcWorkflowEngine, { type Config } from '../src/index.ts'
@@ -535,7 +536,7 @@ describe('dsh-workflow-ptc', { timeout: 120_000 }, () => {
         output: [],
         structured: () => { /* deliberately outside lossless JSON */ },
         stopReason: 'completed',
-      } as unknown as SubagentResult
+      } as never as SubagentResult
       const start = vi.spyOn(ctx.subagents, 'startActivation').mockResolvedValue({
         childId: brandString<SessionId>('raw-invalid-child'), name: 'raw-invalid-child',
         result: Promise.resolve(invalid),
@@ -609,12 +610,43 @@ describe('dsh-workflow-ptc', { timeout: 120_000 }, () => {
       const { ctx, parent } = await setup()
       // Meta is DATA — shape violations reject loud, every one named.
       expect(() => ctx.workflowEngine.start({ script: 'return 1', meta: { name: '', description: 'd' }, parent })).toThrow(/meta\.name must be a non-empty string/)
-      expect(() => ctx.workflowEngine.start({ script: 'return 1', meta: { name: 'x', description: 'd', extra: 1 } as unknown as WorkflowMeta, parent })).toThrow(/META_INVALID|not a recognized field/)
+      expect(() => ctx.workflowEngine.start({ script: 'return 1', meta: { name: 'x', description: 'd', extra: 1 } as never as WorkflowMeta, parent })).toThrow(/META_INVALID|not a recognized field/)
       expect(() => ctx.workflowEngine.start({ ...scripted('return ((('), parent })).toThrow(/does not parse/)
       // The likeliest authoring slip — a Claude Code-style meta header in the
       // body — gets a pointed message, not a bare SyntaxError.
       expect(() => ctx.workflowEngine.start({ ...scripted("export const meta = { name: 'x', description: 'd' }\nreturn 1"), parent })).toThrow(/meta rides the `meta` request field/)
     })
+
+    it('start() rejects invalid per-run timeoutMs values with INVALID_ARGUMENT', async () => {
+      const { ctx, parent } = await setup()
+      for (const timeoutMs of [0, -5, 1.5, Number.NaN, Number.POSITIVE_INFINITY, 2_147_483_648]) {
+        let thrown: unknown
+        try {
+          ctx.workflowEngine.start({ ...scripted('return 1'), parent, timeoutMs })
+        } catch (error: unknown) {
+          thrown = error
+        }
+        expect(thrown).toBeInstanceOf(WorkflowError)
+        expect((thrown as WorkflowError).code).toBe('INVALID_ARGUMENT')
+        expect((thrown as WorkflowError).message).toContain('timeoutMs')
+      }
+    })
+
+    it('enforces the configured wall-clock deadline by aborting a parked script and reporting TIMEOUT', async () => {
+      const { ctx, parent } = await setup({ config: { timeoutMs: 500 } })
+      const handle = ctx.workflowEngine.start({
+        ...scripted("log('before')\nawait new Promise(() => {})\nreturn 'unreachable'"),
+        parent,
+      })
+      try {
+        const result = await handle.result
+        expect(result.stopReason).toBe('error')
+        expect(result.errorCode).toBe('TIMEOUT')
+        expect(result.error).toContain('timed out after 500ms')
+        expect(result.value).toBeNull()
+        expect(result.agentsStarted).toBe(0)
+      } finally { await handle.dispose() }
+    }, 30_000)
 
     it('cancel() aborts in-flight children and settles after their cleanup', async () => {
       const { ctx, parent, provider } = await setup({ manual: true })
@@ -637,6 +669,55 @@ describe('dsh-workflow-ptc', { timeout: 120_000 }, () => {
       // workflow/end is an observer's only death signal: it fires for a
       // cancelled run too, mirroring the settled outcome data.
       expect(runEnds).toEqual([{ stopReason: 'cancelled', error: result.error, agentsStarted: result.agentsStarted }])
+    })
+
+    it('serializes concurrent same-session agent() calls over one cold-resumed child', async () => {
+      const { ctx, parent } = await setup()
+      const firstResult = Promise.withResolvers<SubagentResult>()
+      const secondResult = Promise.withResolvers<SubagentResult>()
+      const calls: SubagentActivationSpec[] = []
+      const disposed: string[] = []
+      vi.spyOn(ctx.subagents, 'startActivation').mockImplementation(async (spec: SubagentActivationSpec) => {
+        calls.push(spec)
+        const fresh = spec.resume !== true
+        const result = fresh ? firstResult : secondResult
+        return {
+          childId: fresh ? brandString<SessionId>('shared-child') : spec.childId!,
+          name: 'shared-child',
+          result: result.promise,
+          dispose: () => {
+            disposed.push(fresh ? 'first' : 'second')
+            return Promise.resolve()
+          },
+        }
+      })
+      const handle = ctx.workflowEngine.start({
+        ...scripted(`const values = await parallel([
+          () => agent('first', { session: 'shared' }),
+          () => agent('second', { session: 'shared' }),
+        ])
+        return values`),
+        parent,
+      })
+      try {
+        await waitFor(() => { expect(calls).toHaveLength(1) })
+        expect(calls[0]!.resume).toBeUndefined()
+        expect((calls[0]!.prompt[0] as { text: string }).text).toBe('first')
+        firstResult.resolve(text('one'))
+        await waitFor(() => { expect(calls).toHaveLength(2) })
+        expect(calls[1]).toMatchObject({ childId: brandString<SessionId>('shared-child'), resume: true })
+        expect((calls[1]!.prompt[0] as { text: string }).text).toBe('second')
+        // The first child finished and was disposed before the continue started.
+        expect(disposed).toEqual(['first'])
+        secondResult.resolve(text('two'))
+        const result = await handle.result
+        expect(result).toMatchObject({ stopReason: 'completed', value: ['one', 'two'], agentsStarted: 2 })
+        expect(disposed).toEqual(['first', 'second'])
+      } finally {
+        firstResult.resolve({ output: [], stopReason: 'aborted' })
+        secondResult.resolve({ output: [], stopReason: 'aborted' })
+        await handle.dispose()
+      }
     })
 
     it('an already-aborted request signal prevents script execution', async () => {

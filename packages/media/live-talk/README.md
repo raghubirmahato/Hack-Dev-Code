@@ -7,11 +7,27 @@ kind: "package-reference"
 
 ## Summary
 
-`@hackdevcode/dsh-live-talk` provides the Host `liveTalk` Remote service, fixed live-talk system-prompt guidance, and client state machine for hands-free two-way voice control. While Live talk is active, client-side VAD sends utterances into the active turn via the existing inbox path (`steer`/`queue`), assistant replies are spoken automatically with concise summaries, speech onset barges in immediately, and stop phrases end the session.
+`@hackdevcode/dsh-live-talk` provides the Host `liveTalk` Remote service, fixed live-talk system-prompt guidance, and client state machine for hands-free two-way voice control. While Live talk is active, client-side VAD sends utterances into the active turn via the existing inbox path (`steer`/`queue`), assistant replies are spoken automatically with concise summaries, speech onset barges in immediately, and stop phrases end the session. Starting a new utterance or resuming capture clears the previous error so a successful retry does not leave a stale failure on the Live control.
 
 ## Speaking replies
 
-The Client follows the conversation's running state from the Session list. When a turn ends, it asks the Host for `liveTalk.latestReply({ sessionId })` and speaks the answer once; a reply already spoken is skipped. The Host notes the newest assistant message with text, and its log position, as it is appended while Live talk is on, and forgets it when Live talk stops. A new utterance while a turn runs is sent as `steer`, otherwise as `queue`. When the Host voice gives no audio within six seconds (for example, Kokoro still downloading on first use) or fails, the reply is spoken with the system voice instead (the browser's speech synthesis), shortened to plain text of about 400 characters.
+The Client follows the conversation's running state from the Session list. When a turn ends, it asks the Host for `liveTalk.latestReply({ sessionId })` and speaks the answer once; a reply already spoken is skipped, remembering only the newest 64 reply ids so a long session stays bounded. The Host notes the newest assistant message with text, and its log position, as it is appended while Live talk is on, and forgets it when Live talk stops. A new utterance while a turn runs is sent as `steer`, otherwise as `queue`. When the Host voice gives no audio within six seconds (for example, Kokoro still downloading on first use) or fails, the reply is spoken with the system voice instead (the browser's speech synthesis), shortened to plain text of about 400 characters, keeping sentence boundaries and not duplicating terminal punctuation at the cap.
+
+## Listening while it speaks
+
+Live talk keeps listening while it works and while it speaks. Speech heard during its own reply ducks the voice to 15% instead of stopping it, and the utterance is transcribed. When most of its words are in what Live talk is saying, or said in the last 2.5 seconds, it is Live talk's own voice coming back through the microphone (browser echo cancellation misses this on many laptops), so it is dropped and the volume comes back. Anything else stops the voice and is handled as the person's next request; a stop phrase still ends Live talk first. A duck with no utterance after four seconds restores the volume. The system voice cannot duck, so it keeps speaking until an utterance that is not its own words stops it.
+
+Each utterance is transcribed with local Whisper when it is installed, with language detection, whatever voice input is set to: Whisper Small stays accurate in English and keeps Hindi and Nepali in Devanagari, where SenseVoice returns other-language text. Without Whisper the dictation selection is used.
+
+## Overlay collaboration and control gate
+
+The Host `liveTalk` Remote also owns the bounded visual overlay contract and the Computer Use gate:
+
+- **Overlay annotations** — `setOverlayAnnotations({ sessionId, statusText?, phase?, highlights?, ripples?, pointers?, callouts?, pills?, guides? })`, `clearOverlayAnnotations({ sessionId, kinds? })`, and `overlayState({ sessionId })` return a `LiveTalkOverlaySnapshot`. Lists are bounded to 32 entries, identifiers to 64 characters, labels to 160, status lines to 240, coordinates to ±1,000,000, and sizes to 100,000; omitted annotation lists keep their previous entries.
+- **Control gate** — `controlOverlay({ sessionId, action, source? })` applies `pause`, `resume`, `takeover`, `stop`, or `emergency-stop` and emits `live-talk/overlay-control`; `overlayControl({ sessionId })` polls the observable `LiveTalkOverlayControlState`. Stop and emergency-stop remain observable after `setActive({ active: false })` until `resume` or the next `setActive({ active: true })`, so Computer Use cannot silently resume after the overlay is dismissed. Starting Live talk resets a blocked gate and emits a host-sourced `resume` event.
+- **Computer Use integration** — finish events on `cua/action` for the active Session draw a bounded target highlight and an 800 ms ripple, or update status only when no target bounds exist. `cua/before-action` throws `Computer Use is stopped: <reason>. Resume or dismiss the overlay before continuing.` while the Session gate is paused, taken over, or stopped; allowed actions continue through `next()`. Events without a Session identifier apply only when exactly one Live talk Session is active.
+- **Read-only prefetch** — `prefetch({ sessionId })` returns a bounded summary of cached Live talk state and the latest assistant reply. The Client starts it synchronously on speech onset, marks stale results cancelled, and ignores failures without interrupting voice flow.
+- **Client behaviour** — the Client forwards pause, resume, takeover, and stop from the Desktop overlay bar, double-Escape guard, or DOM fallback to `controlOverlay`, mirrors Host gate changes while polling `overlayState` roughly every 250 ms, stops capture and speech while paused or taken over, and includes `deliveryMode`, `interruptedTurn`, and `signals` (`mid-task-steer`, `voice-correction`, `repeated-request`) in outcome reports. Stop phrases accept English, Devanagari, and Romanized Hindi/Nepali variants plus polite edge words such as "please", "now", or "ruko na" without matching longer ordinary requests, and whole-utterance stop commands in Spanish, French, German, Portuguese, Bengali, Tamil, Telugu, Chinese, Japanese, Korean, Arabic, Russian, Indonesian, Turkish, Italian, and Dutch. Spoken matching normalizes curly apostrophes, hyphens/dashes, ellipses, curly quotes, zero-width joiners, single/double danda, and CJK/Arabic punctuation so recognition punctuation does not hide a stop phrase or correction. Spoken corrections in those languages, such as "that is wrong", "ye galat hai", or "\u092f\u094b \u0917\u0932\u0924 \u091b", are reported as `voice-correction` without flagging ordinary questions about what is wrong. Fallback speech previews stop at a whole code point when the 400-character preview limit would split a surrogate pair (for example an emoji).
 
 ## Model Experience
 
@@ -19,7 +35,7 @@ The Client follows the conversation's running state from the Session list. When 
 
 #### What the model sees
 
-While Live talk is active for a Session (`liveTalk.setActive({ sessionId, active: true })`), the Host appends one fixed, non-interpolated system-prompt section (`voice:live-talk-guidance`) during `system-prompt/assemble`. Sessions where Live talk is inactive receive nothing.
+While Live talk is active for a Session (`liveTalk.setActive({ sessionId, active: true })`), the Host appends one fixed, non-interpolated system-prompt section (`voice:live-talk-guidance`) during `system-prompt/assemble`. Sessions where Live talk is inactive receive nothing. When the optional `websitePlaybooks` service has learned Live voice preferences, a second non-interpolated section (`voice:live-talk-preferences`) carries the guidance snapshot taken the first time that active Session assembles its prompt; the snapshot stays fixed until Live talk stops and restarts, preserving KV cache stability. Spoken preference instructions such as "be brief" or "speak in Nepali" are reported as user corrections so RSI can learn them.
 
 ##### Live talk guidance section
 
@@ -34,7 +50,7 @@ The person is speaking to you by voice and may not be looking at the screen.
 - Your reply is read aloud automatically when the turn ends; the person never has to ask to be told. A task is finished once its effect is in place: a video or song is playing, an app or page is open, a file is saved. End the turn then; never wait for media to finish playing or keep checking it unless asked to.
 - When finished, say in one short sentence what was done (for example: "Done, YouTube is playing the song."). If something failed, say so in one short sentence and what you will try next.
 - When unsure, ask one short spoken question instead of listing many options.
-- Reply in the same language the person spoke.
+- Reply in the same language and script the person spoke, including Hindi, Nepali, or mixed English-Hindi/Nepali (Hinglish); do not translate or romanize unless asked.
 - Accept mid-turn spoken redirections immediately (such as "stop", "make it louder", or "after that open Notepad") and adapt without repeating earlier explanations.
 ```
 
@@ -48,7 +64,9 @@ Byte-for-byte identical across every turn while Live talk stays active (`interpo
 
 ## Known Limitations and Deferred Work
 
-- **Client-side acoustic echo cancellation** — barge-in relies on browser microphone echo cancellation (`echoCancellation: true`) to separate speaker playback from user speech; in noisy rooms headphones give the cleanest barge-in.
+- **Client-side acoustic echo cancellation** — barge-in relies on browser microphone echo cancellation (`echoCancellation: true`), which the voice input plugin requests for Live talk while keeping click-to-record dictation raw, to separate speaker playback from user speech; in noisy rooms headphones give the cleanest barge-in.
 - **Desktop and browser tools** — hands-free desktop actions require the Desktop/CUA bundle (`@hackdevcode/dsh-cua-bundle`), which is enabled by default in Web profiles.
 - **One reply per turn** — only the turn's final assistant message is spoken; progress messages in between are shown, not read out.
 - **Learning is offered, not automatic** — a failed turn becomes a known pitfall, and a completed task with two or more successful tool calls leads the memory store to suggest saving a playbook on the next turn; the agent decides whether the procedure is worth storing.
+- **Physical OS mouse takeover detection** — takeover is driven by overlay controls, double-Escape, or an explicit `controlOverlay` call; detecting a real operating-system mouse movement for takeover is not implemented here.
+- **Mixed-DPI multi-monitor overlay** — the Desktop renderer uses one virtual-screen DIP window/canvas; monitors with different scale factors can offset highlights until per-display windows are used.

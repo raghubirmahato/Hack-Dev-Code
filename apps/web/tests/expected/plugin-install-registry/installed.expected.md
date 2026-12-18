@@ -4,7 +4,7 @@
   - paragraph: mirrored-package
   - paragraph: Version 2.0.0
   - button "Hide install details" [expanded]
-  - paragraph: Installs into {{cwd}}/.dsh-home/profiles/scaffold
+  - paragraph: Installs into {{cwd}}\.dsh-home\profiles\scaffold
   - paragraph: Attempt 1 · Mainland China mirror
   - text: Failed $
   - group "Command line 1": pnpm add mirrored-package --registry=https://registry.npmmirror.com/
@@ -12,7 +12,8 @@
   - button "Copy"
   - text: "ERR_PNPM_META_FETCH_FAIL GET https://registry.npmmirror.com/mirrored-package: socket hang up"
   - paragraph: Attempt 2 · Official npm registry
-  - text: Completed $ pnpm add mirrored-package
+  - text: Done $ pnpm add mirrored-package
   - button "Copy"
   - text: Installed from the registry pnpm names
+  - paragraph: "Full log: {{cwd}}\\.dsh-home\\profiles\\scaffold\\.plugin-manager\\logs\\operation-{{suffix}}\\pnpm.log"
   - button "Enable now"
