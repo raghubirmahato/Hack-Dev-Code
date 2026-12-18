@@ -3,7 +3,7 @@ import { createRequire } from 'node:module'
 import type { Transcript } from '@hackdevcode/dsh-experimental-speech-to-text/types'
 import type { Config } from './config.ts'
 import { validateInput, WHISPER_LANGUAGES } from './input.ts'
-import { isDegenerateTranscript } from './transcript-quality.ts'
+import { isDegenerateTranscript, textBeforeLoop } from './transcript-quality.ts'
 
 /** Decode budget per second of audio, high enough for scripts that need several byte tokens per letter. */
 const MAX_TOKENS_PER_SECOND = 40
@@ -181,8 +181,9 @@ export function buildTranscriber(
       recognizer.decode(stream)
       const result = recognizer.getResult(stream)
       const text = result.text.trim()
-      // Drop low-SNR decoding loops (one word repeated many times) instead of inserting hallucinated text.
-      if (text.length > 0 && !isDegenerateTranscript(text)) texts.push(text)
+      // A decoding loop (one word or syllable repeated to the token limit) is cut off; the real phrase before it stays.
+      const kept = text.length > 0 && isDegenerateTranscript(text) ? textBeforeLoop(text) : text
+      if (kept.length > 0) texts.push(kept)
       const detected = normalizeDetectedLanguage(result.lang)
       if (detected !== undefined) detectedLanguages.push(detected)
     }

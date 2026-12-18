@@ -84,3 +84,31 @@ export function isDegenerateTranscript(text: string): boolean {
   }
   return false
 }
+
+/** Shortest text kept in front of a decoding loop; less than this is noise, not speech. */
+const MIN_KEPT_PREFIX = 4
+
+/**
+ * Keep the words a decoder produced before it fell into a loop. Whisper often decodes a real phrase and then repeats a
+ * syllable until the token limit ("... मेरी आवावावा..."); dropping the whole segment loses the phrase. Finds the
+ * earliest unit of 1 to 12 code points that repeats, back to back, to the end of the text at least
+ * {@link MIN_REPEATED_TOKENS} times, and returns the text before it.
+ * @param text - one decoded segment that {@link isDegenerateTranscript} flagged.
+ * @returns the text before the loop, trimmed, or an empty string when no real phrase precedes it.
+ */
+export function textBeforeLoop(text: string): string {
+  const points = Array.from(text.trim())
+  for (let start = 0; start < points.length; start += 1) {
+    for (let unit = 1; unit <= 12 && start + unit * MIN_REPEATED_TOKENS <= points.length; unit += 1) {
+      let end = start + unit
+      while (end + unit <= points.length && points.slice(end, end + unit).join('') === points.slice(start, start + unit).join('')) end += unit
+      const repeats = (end - start) / unit
+      // The loop must run to the end of the segment (a partial last unit is allowed).
+      if (repeats >= MIN_REPEATED_TOKENS && points.length - end < unit) {
+        const kept = points.slice(0, start).join('').replace(/[\s\p{P}]+$/u, '').trim()
+        return Array.from(kept).length >= MIN_KEPT_PREFIX ? kept : ''
+      }
+    }
+  }
+  return ''
+}

@@ -2614,6 +2614,21 @@ export async function windowOutcome(
 
 /** Text longer than this is pasted through the clipboard unless the caller asks for typing. */
 const PASTE_THRESHOLD = 500
+/**
+ * Text this long is pasted on Windows unless the caller asks for keystrokes: injected Unicode keystrokes drop and
+ * reorder characters in WinUI editors such as Windows 11 Notepad when the machine is busy (3 of 5 sentences arrived
+ * intact under load, against 5 of 5 pasted), and pasting is also faster.
+ */
+const WINDOWS_PASTE_THRESHOLD = 8
+
+/**
+ * Whether typing `text` goes through the clipboard when the caller did not say.
+ * @param text - the text to enter.
+ * @returns true to paste.
+ */
+function pastesByDefault(text: string): boolean {
+  return text.length > PASTE_THRESHOLD || (process.platform === 'win32' && text.length >= WINDOWS_PASTE_THRESHOLD)
+}
 
 /**
  * Parse the keys held during a click, such as `ctrl` or `ctrl+shift`.
@@ -2744,7 +2759,7 @@ const SEQUENCE_STEP_SPEC = {
     button: { type: 'string', description: 'click, drag: left (default), right or middle.' },
     count: { type: 'number', description: 'click: 1 to 3 clicks.' },
     modifiers: { type: 'string', description: 'click: keys held while clicking, such as ctrl or shift.' },
-    paste: { type: 'boolean', description: 'type: paste through the clipboard (default above 500 characters).' },
+    paste: { type: 'boolean', description: 'type: paste through the clipboard (default on Windows from 8 characters, elsewhere above 500); false types key by key.' },
     direction: { type: 'string', description: 'scroll: up, down, left or right.' },
     amount: { type: 'number', description: 'scroll: notches (default 3).' },
     ms: { type: 'number', description: 'sleep: pause, 50 to 10000 milliseconds.' },
@@ -3565,7 +3580,7 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
     description: 'Type text with the real keyboard into the focused control of the foreground window. Any characters and languages work; a newline presses Enter. Focus the right field first (click it or pass window or title).',
     parameters: {
       text: { type: 'string', required: true, description: 'Text to type, at most 100000 characters.' },
-      paste: { type: 'boolean', description: 'Paste through the clipboard instead of typing key by key: much faster for long text; the earlier clipboard text is restored. Defaults to true above 500 characters.' },
+      paste: { type: 'boolean', description: 'Paste through the clipboard instead of typing key by key: much faster for long text; the earlier clipboard text is restored. Defaults to true on Windows from 8 characters, where keystrokes can lose characters in modern editors, and above 500 characters elsewhere. Pass false for an app that refuses paste.' },
       ...focusParameters,
       ...observeParameter,
       expect: EXPECT_SPEC,
@@ -3578,7 +3593,7 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
       if (args.text.length === 0) throw new Error('text is empty')
       if (args.text.length > 100_000) throw new Error('text is longer than 100000 characters; type it in parts')
       const expectation = checkedExpectation(args.expect, NOT_REPEATABLE.type)
-      const paste = args.paste ?? args.text.length > PASTE_THRESHOLD
+      const paste = args.paste ?? pastesByDefault(args.text)
       const done = await verified(expectation, [], execution.signal, async () => {
         const receiver = await target(args.window, args.title, execution.signal)
         await admit(ownerOf(execution), undefined)
@@ -4194,7 +4209,7 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
         const text = step.text ?? ''
         if (text.length === 0 || text.length > 100_000) throw new Error('type needs text of 1 to 100000 characters')
         const receiver = await target(step.handle, step.title, signal)
-        const paste = step.paste ?? text.length > PASTE_THRESHOLD
+        const paste = step.paste ?? pastesByDefault(text)
         await admit(owner, undefined)
         await backend.type(text, paste, signal)
         return `${paste ? 'pasted' : 'typed'} ${String(text.length)} characters into ${receiver}`

@@ -64,7 +64,7 @@ Numbered controls and OCR give exact points, so a model that cannot see images (
 
 A window named by `title` instead of its handle is chosen among the matches in this order: an exact title; the app's own windows (process name, or a title ending in ` - <title>`), so `Notepad` never picks a browser tab titled "Open Notepad and ..."; then the window in front, usually the one just launched. Only a tie that none of these breaks asks for a handle. A window read shows an editor's text as its value (`Document "Text editor" = "..."`, up to 2000 characters), taken from UI Automation's text pattern when the control has no plain value, as in Windows 11 Notepad, so typing can be checked without relying on the title, which lags behind the keys.
 
-On Windows, `desktop_type` sends one character at a time, a few milliseconds apart and longer after a space or line break; a burst of characters lost everything after the first word in WinUI editors such as Windows 11 Notepad. Text over 500 characters is pasted through the clipboard instead.
+On Windows, `desktop_type` pastes text of eight characters or more through the clipboard (the earlier clipboard content is restored), because injected keystrokes drop and reorder characters in WinUI editors such as Windows 11 Notepad when the machine is busy: under load 3 of 5 sentences arrived intact when typed and 5 of 5 when pasted. Shorter text, and any call with `paste: false` for an app that refuses paste, is typed one character at a time, a few milliseconds apart and longer after a space or line break. On other platforms text over 500 characters is pasted.
 
 #### Several tasks at once
 

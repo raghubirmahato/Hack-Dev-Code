@@ -27,7 +27,7 @@ function fakeDesktop(): { backend: DisplayBackend; actions: string[]; windows: W
     drag: async (x1, y1, x2, y2) => { actions.push(`drag ${String(x1)},${String(y1)} -> ${String(x2)},${String(y2)}`) },
     scroll: async () => { actions.push('scroll') },
     keys: async (chords) => { actions.push(`keys ${chords.map(chord => chord.names.join('+')).join(' ')}`) },
-    type: async (text) => { actions.push(`type ${JSON.stringify(text)}`) },
+    type: async (text, paste) => { actions.push(`${paste === true ? 'paste' : 'type'} ${JSON.stringify(text)}`) },
     windows: async () => windows.map(window => ({ ...window })),
     window: async (handle, action) => {
       actions.push(`${action} ${String(handle)}`)
@@ -325,6 +325,18 @@ describe('window reservations', () => {
     expect(result.isError).not.toBe(true)
     expect(actions).toEqual(['focus 2', 'type "hi"'])
     expect(text(result)).toContain('Now in front: handle 2')
+  })
+
+  it('pastes by default on Windows from eight characters and types shorter text or when asked', async () => {
+    const { backend, actions } = fakeDesktop()
+    await mount(backend)
+    await call('desktop_type', { text: 'hello world' })
+    await call('desktop_type', { text: 'ok' })
+    await call('desktop_type', { text: 'hello world', paste: false })
+    const pasted = process.platform === 'win32'
+    expect(actions.filter(action => action.startsWith('type') || action.startsWith('paste'))).toEqual([
+      pasted ? 'paste "hello world"' : 'type "hello world"', 'type "ok"', 'type "hello world"',
+    ])
   })
 
   it('checks the lease limits', async () => {

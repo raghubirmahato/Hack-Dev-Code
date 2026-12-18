@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest'
 import { Config } from '../src/config.ts'
 import { buildTranscriber, type NativeWhisperConfig, type VadEngine, type WhisperRecognizerEngine, type WhisperStream } from '../src/inference.ts'
-import { isDegenerateTranscript } from '../src/transcript-quality.ts'
+import { isDegenerateTranscript, textBeforeLoop } from '../src/transcript-quality.ts'
 
 function makeWav(durationSeconds: number): Uint8Array {
   const sampleCount = Math.round(durationSeconds * 16000)
@@ -27,6 +27,21 @@ function makeWav(durationSeconds: number): Uint8Array {
   view.setUint32(40, dataBytes, true)
   return new Uint8Array(buffer)
 }
+
+describe('textBeforeLoop', () => {
+  it('keeps the phrase a decoder produced before falling into a syllable loop', () => {
+    // Whisper turbo on a Hindi clip: "बिटहप खोलो और मेरी आवा" followed by "वा" to the token limit.
+    const phrase = '\u092c\u093f\u091f\u0939\u092a \u0916\u094b\u0932\u094b \u0914\u0930 \u092e\u0947\u0930\u0940 \u0906'
+    const looped = `${phrase}${'\u0935\u093e'.repeat(40)}`
+    expect(isDegenerateTranscript(looped)).toBe(true)
+    expect(textBeforeLoop(looped)).toBe(phrase)
+  })
+
+  it('keeps the words before a repeated word, and nothing when the loop starts the segment', () => {
+    expect(textBeforeLoop(`Open the settings page ${'thank you '.repeat(12)}`)).toBe('Open the settings page')
+    expect(textBeforeLoop('na '.repeat(20))).toBe('')
+  })
+})
 
 describe('isDegenerateTranscript', () => {
   it('keeps ordinary speech and short emphasis repetitions', () => {
