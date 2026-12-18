@@ -9,14 +9,14 @@ import { ToolRegistryUnavailableError } from './registry.ts'
 import type { ToolRegistry, ToolBatchInput, ToolBatchResult } from './registry.ts'
 import './events.ts'
 import { projectToolSchema } from './schema.ts'
-import { RUN_CODE_NAME, ToolCompositionError, ToolNotFoundError } from './contracts.ts'
+import { RUN_CODE_NAME, ToolCompositionError, ToolContextUnavailableError, ToolNotFoundError } from './contracts.ts'
 import type { ToolDefinition, ToolGuidance, ToolRestriction, ToolExecution, ToolGuard, ToolGuardDenial } from './contracts.ts'
 import { assertToolDefinition, collectToolCandidates, findToolCandidate, listToolCandidates, mergeToolCandidate, resolveToolCandidate, resolveToolList } from './entries.ts'
 import type { ToolCandidate, ToolSource } from './entries.ts'
 import type { ToolStep } from './step.ts'
 import { ToolExecutionPipeline } from './pipeline.ts'
 import { executeToolBatch } from './batch.ts'
-import { defineTool } from './schema.ts'
+import { defineTool, ToolArgsError } from './schema.ts'
 import { groupsLoadedIn, loadedGroupsLine, LOAD_TOOLS_NAME, splitGroupNames, ToolGroups } from './groups.ts'
 import type { ToolGroup, ToolRegistrationOptions } from './groups.ts'
 import {
@@ -321,12 +321,15 @@ export class ToolsService extends Service implements ToolRegistry {
         render: (_args, value) => [{ type: 'text', text: value.result }],
       },
       execute: (args: { group: string }, exec) => {
-        if (exec.agent === undefined) return Promise.reject(new Error(`${LOAD_TOOLS_NAME} needs a calling agent`))
+        if (exec.agent === undefined) {
+          return Promise.reject(new ToolContextUnavailableError(`${LOAD_TOOLS_NAME} needs a calling agent`))
+        }
         const names = splitGroupNames(args.group)
         const unknown = names.filter(name => !this.groups.has(name))
         if (names.length === 0 || unknown.length > 0) {
           const missing = unknown.length > 0 ? unknown.map(name => `"${name}"`).join(', ') : `"${args.group}"`
-          return Promise.reject(new Error(`no tool group ${missing}; nothing was loaded. Available groups:\n${this.groups.describe(exec.agent) || '(none)'}`))
+          const available = this.groups.describe(exec.agent) || '(none)'
+          return Promise.reject(new ToolArgsError([`no tool group ${missing}; nothing was loaded. Available groups:\n${available}`]))
         }
         for (const name of names) this.groups.load(exec.agent, name)
         this.notifyChange()
@@ -437,10 +440,12 @@ export class ToolsService extends Service implements ToolRegistry {
         render: (_args, value) => [{ type: 'text', text: value.result }],
       },
       execute: (args: { query: string; limit?: number }, exec) => {
-        if (exec.agent === undefined) return Promise.reject(new Error(`${TOOL_SEARCH_NAME} needs a calling agent`))
+        if (exec.agent === undefined) {
+          return Promise.reject(new ToolContextUnavailableError(`${TOOL_SEARCH_NAME} needs a calling agent`))
+        }
         const limit = args.limit ?? DEFAULT_SEARCH_RESULTS
         if (!Number.isInteger(limit) || limit < 1 || limit > MAX_SEARCH_RESULTS) {
-          return Promise.reject(new Error(`limit must be an integer from 1 to ${String(MAX_SEARCH_RESULTS)}`))
+          return Promise.reject(new ToolArgsError([`limit must be an integer from 1 to ${String(MAX_SEARCH_RESULTS)}`]))
         }
         const entries = this.searchEntries(exec.agent)
         const found = rankToolSearch(entries, args.query, limit)

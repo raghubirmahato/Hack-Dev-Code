@@ -321,7 +321,10 @@ export function FileNavigator({
   // viewport. It marks the row, and the row's child it is drawn in (the slot renderer may wrap it in a box-less
   // element), so CSS hides the covered content with plain attribute selectors. A `:has()` on the row made Chrome
   // restyle the whole page after every element inserted anywhere, such as each streamed chunk of an answer.
-  const covering = cwd === undefined || !open || page ? undefined : mode === 'fill' ? 'always' : 'narrow'
+  let covering: 'always' | 'narrow' | undefined
+  if (cwd !== undefined && open && !page) {
+    covering = mode === 'fill' ? 'always' : 'narrow'
+  }
   useLayoutEffect(() => {
     const navigator = navigatorElement.current
     const row = navigator?.parentElement?.closest<HTMLElement>('[data-files-navigator-row]')

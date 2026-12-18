@@ -89,13 +89,16 @@ it('loads from cordis.yml and logs the native screenshot before the next model r
   context.baseUrl = pathToFileURL(root).href + '/'
   await context.plugin(Loader)
   context.loader.builtins.include = Include
-  context.loader.internal = {
-    version: 'v2',
-    async import(specifier: string) {
-      if (!modules.has(specifier)) throw new Error(`Unexpected fixture module: ${specifier}`)
-      return modules.get(specifier)
+  Object.defineProperty(context.loader, 'internal', {
+    configurable: true,
+    value: {
+      version: 'v2',
+      async import(specifier: string) {
+        if (!modules.has(specifier)) throw new Error(`Unexpected fixture module: ${specifier}`)
+        return modules.get(specifier)
+      },
     },
-  } as unknown as NonNullable<typeof context.loader.internal>
+  })
   await context.loader.create({ name: 'cordis:include', config: { path: pathToFileURL(configPath).href } })
   await context.loader.await()
   for (const entry of context.loader.entries()) await entry.fiber?.await()

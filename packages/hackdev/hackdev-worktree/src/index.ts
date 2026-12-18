@@ -103,7 +103,10 @@ function git(cwd: string, args: readonly string[], options: GitOptions = {}): Pr
     child.on('close', (code) => {
       const result = { code: code ?? 1, stdout: Buffer.concat(out), stderr: Buffer.concat(err).toString('utf8').trim() }
       if (options.check === true && result.code !== 0) {
-        reject(new Error(`git ${args.filter(arg => !arg.startsWith('user.') && arg !== '-c').join(' ')} failed: ${result.stderr || `exit ${result.code}`}`))
+        const command = args.filter(arg => !arg.startsWith('user.') && arg !== '-c').join(' ')
+        reject(/* plain-error: Git subprocess failure helper; package has no dsh-error dependency. */ new Error(
+          `git ${command} failed: ${result.stderr || `exit ${result.code}`}`,
+        ))
         return
       }
       resolvePromise(result)
@@ -120,10 +123,18 @@ const nulList = (result: GitResult): string[] => result.stdout.toString('utf8').
  * @throws when the path is absolute or leaves that folder.
  */
 function worktreePath(root: string, path: string): string {
-  if (isAbsolute(path)) throw new Error(`worktree path ${path} must be relative to the workspace`)
+  if (isAbsolute(path)) {
+    throw /* plain-error: Worktree path containment invariant; package has no dsh-error dependency. */ new Error(
+      `worktree path ${path} must be relative to the workspace`,
+    )
+  }
   const full = resolve(root, path)
   const inside = relative(resolve(root, WORKTREES_DIR), full)
-  if (inside === '' || inside.startsWith('..') || isAbsolute(inside)) throw new Error(`worktree path ${path} must be inside ${WORKTREES_DIR}`)
+  if (inside === '' || inside.startsWith('..') || isAbsolute(inside)) {
+    throw /* plain-error: Worktree directory boundary invariant; package has no dsh-error dependency. */ new Error(
+      `worktree path ${path} must be inside ${WORKTREES_DIR}`,
+    )
+  }
   return full
 }
 
@@ -160,7 +171,11 @@ async function withTemporaryIndex<T>(use: (env: NodeJS.ProcessEnv) => Promise<T>
  */
 export async function addWorktree(root: string, path: string, options: WorktreeAddOptions | AbortSignal = {}): Promise<WorktreeAddResult> {
   const { branch, signal } = options instanceof AbortSignal ? { branch: undefined, signal: options } : options
-  if (branch !== undefined && !branch.startsWith(BRANCH_PREFIX)) throw new Error(`worktree branch ${branch} must start with ${BRANCH_PREFIX}`)
+  if (branch !== undefined && !branch.startsWith(BRANCH_PREFIX)) {
+    throw /* plain-error: Worktree branch prefix invariant; package has no dsh-error dependency. */ new Error(
+      `worktree branch ${branch} must start with ${BRANCH_PREFIX}`,
+    )
+  }
   const gitOptions = signal === undefined ? {} : { signal }
   if ((await git(root, ['rev-parse', '--verify', 'HEAD'], gitOptions)).code !== 0) {
     return { created: false, path, reason: 'the workspace is not a git repository with at least one commit' }
@@ -348,7 +363,11 @@ export async function syncWorktree(root: string, path: string, signal?: AbortSig
 
 function pathArgument(input: unknown): string {
   const path = (input as { path?: unknown } | null)?.path
-  if (typeof path !== 'string' || path.length === 0) throw new Error('worktree functions take { path: string }')
+  if (typeof path !== 'string' || path.length === 0) {
+    throw /* plain-error: Workflow host-function input invariant; package has no dsh-error dependency. */ new Error(
+      'worktree functions take { path: string }',
+    )
+  }
   return normalize(path).split(sep).join('/')
 }
 

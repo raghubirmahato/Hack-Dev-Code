@@ -31,6 +31,12 @@
             name: '@hackdevcode/dsh-tool-fs-search'
             config:
               sampleOverCapGlobResults: false
+          - id: tool-lsp
+            name: '@hackdevcode/dsh-tool-lsp'
+          - id: tool-audio
+            name: '@hackdevcode/dsh-tool-audio'
+          - id: tool-video
+            name: '@hackdevcode/dsh-tool-video'
           - id: tool-jobs
             name: '@hackdevcode/dsh-tool-jobs'
           - id: tool-schedule
@@ -114,6 +120,11 @@
               - id: tool-workflow
                 name: '@hackdevcode/dsh-tool-workflow'
                 disabled: true
+              - id: tool-hackdev
+                name: '@hackdevcode/dsh-tool-hackdev'
+                disabled: true
+                config:
+                  subagentProvider: spawn
           - id: tool-ask-user
             name: '@hackdevcode/dsh-tool-ask-user'
           - id: tool-todo

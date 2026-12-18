@@ -132,8 +132,10 @@ function resolveDistIndex(): string {
   try {
     return join(dirname(require.resolve('@hackdevcode/dsh-web-frontend/package.json')), 'dist', 'index.html')
   } catch {
-    /* v8 ignore next 2 -- reachable only when the frontend package is absent from the checkout */
-    throw new Error('web-app: @hackdevcode/dsh-web-frontend is not resolvable from this composition')
+    /* v8 ignore next 3 -- reachable only when the frontend package is absent from the checkout */
+    throw /* plain-error: Web-app boot invariant when frontend package is absent. */ new Error(
+      'web-app: @hackdevcode/dsh-web-frontend is not resolvable from this composition',
+    )
   }
 }
 

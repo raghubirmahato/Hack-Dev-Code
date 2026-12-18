@@ -1,5 +1,5 @@
 /** General Settings control for the sudo password agents use on a Linux Host. */
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useState, type ChangeEvent, type KeyboardEvent } from 'react'
 import { Button, Input } from '@hackdevcode/dsh-client-ui-primitives/client'
 import type { InjectFace, PropsLocale, PropsRuntime } from '@hackdevcode/dsh-client-ui-slots/client'
 import type { SudoCheckResult, SudoStatus } from '@hackdevcode/dsh-shell-sudo/types'
@@ -49,7 +49,7 @@ export function SudoPasswordRow({ loadStatus, save, check, remove, t }: SudoPass
   }, [loadStatus])
   useEffect(() => { void reload() }, [reload])
   const busy = activity.kind === 'busy'
-  const outcome = async (run: () => Promise<SudoCheckResult>, done: Activity): Promise<void> => {
+  const outcome = useCallback(async (run: () => Promise<SudoCheckResult>, done: Activity): Promise<void> => {
     setActivity({ kind: 'busy' })
     try {
       const result = await run()
@@ -59,15 +59,26 @@ export function SudoPasswordRow({ loadStatus, save, check, remove, t }: SudoPass
       setActivity({ kind: 'failed', message: error instanceof Error ? error.message : String(error) })
     }
     await reload()
-  }
-  const submit = (): void => { void outcome(() => save(draft), { kind: 'saved' }) }
-  const forget = (): void => {
+  }, [reload])
+  const submit = useCallback((): void => { void outcome(() => save(draft), { kind: 'saved' }) }, [draft, outcome, save])
+  const checkSaved = useCallback((): void => { void outcome(check, { kind: 'checked' }) }, [check, outcome])
+  const forget = useCallback((): void => {
     setActivity({ kind: 'busy' })
     void remove().then(
       () => { setActivity({ kind: 'removed' }) },
       (error: unknown) => { setActivity({ kind: 'failed', message: error instanceof Error ? error.message : String(error) }) },
     ).then(reload)
-  }
+  }, [reload, remove])
+  const handleDraftChange = useCallback((event: ChangeEvent<HTMLInputElement>): void => {
+    setDraft(event.target.value)
+    setActivity({ kind: 'idle' })
+  }, [])
+  const handleKeyDown = useCallback((event: KeyboardEvent<HTMLInputElement>): void => {
+    if (event.key === 'Enter' && draft.length > 0 && !busy) {
+      event.preventDefault()
+      submit()
+    }
+  }, [busy, draft.length, submit])
   if (status === undefined || status.state === 'no-sudo') {
     return status?.state === 'no-sudo'
       ? <div className={css.row}>
@@ -77,11 +88,14 @@ export function SudoPasswordRow({ loadStatus, save, check, remove, t }: SudoPass
       : null
   }
   const saved = status.state !== 'unconfigured'
+  let stateKey: 'sudo.state.ready' | 'sudo.state.rejected' | 'sudo.state.unconfigured' = 'sudo.state.unconfigured'
+  if (status.state === 'ready') stateKey = 'sudo.state.ready'
+  else if (status.state === 'rejected') stateKey = 'sudo.state.rejected'
   return <div className={css.row}>
     <div className={css.title}>{t('sudo.title')}</div>
     <div className={css.description}>{t('sudo.description', { user: status.user })}</div>
     <div role="status" className={status.state === 'rejected' ? css.counterOver : css.counter}>
-      {t(status.state === 'ready' ? 'sudo.state.ready' : status.state === 'rejected' ? 'sudo.state.rejected' : 'sudo.state.unconfigured')}
+      {t(stateKey)}
     </div>
     <Input
       type="password"
@@ -90,13 +104,8 @@ export function SudoPasswordRow({ loadStatus, save, check, remove, t }: SudoPass
       placeholder={t(saved ? 'sudo.placeholderReplace' : 'sudo.placeholder')}
       value={draft}
       disabled={busy}
-      onChange={(event) => { setDraft(event.target.value); setActivity({ kind: 'idle' }) }}
-      onKeyDown={(event) => {
-        if (event.key === 'Enter' && draft.length > 0 && !busy) {
-          event.preventDefault()
-          submit()
-        }
-      }}
+      onChange={handleDraftChange}
+      onKeyDown={handleKeyDown}
     />
     <div className={css.hint}>{t('sudo.hint')}</div>
     <div className={css.footer}>
@@ -107,7 +116,7 @@ export function SudoPasswordRow({ loadStatus, save, check, remove, t }: SudoPass
       {activity.kind === 'failed' && <span role="alert" className={css.counterOver}>{activity.message}</span>}
       <span className={css.actions}>
         <Button variant="ghost" size="sm" disabled={!saved || busy} onClick={forget}>{t('sudo.remove')}</Button>
-        <Button variant="ghost" size="sm" disabled={!saved || busy} onClick={() => { void outcome(check, { kind: 'checked' }) }}>
+        <Button variant="ghost" size="sm" disabled={!saved || busy} onClick={checkSaved}>
           {t('sudo.check')}
         </Button>
         <Button variant="primary" size="sm" disabled={draft.length === 0 || busy} onClick={submit}>{t('sudo.save')}</Button>

@@ -8,6 +8,7 @@ import { mkdir, readdir, readFile, rename, stat, unlink, writeFile } from 'node:
 import { join } from 'node:path'
 import { resolveDshHome } from '@hackdevcode/dsh-home-paths'
 import type { SequenceStep } from './displays.ts'
+import { CuaDriverError } from './error.ts'
 import type { Expectation } from './verify.ts'
 
 /** Subdirectory under the Hack Dev Code home storing saved desktop playbooks. */
@@ -133,7 +134,10 @@ export function defaultPlaybooksDir(): string {
  */
 export function validatePlaybookName(name: string): string {
   if (!PLAYBOOK_NAME_PATTERN.test(name)) {
-    throw new Error(`invalid playbook name "${name}": use 1 to 64 letters, digits, "-" or "_"`)
+    throw new CuaDriverError(
+      `invalid playbook name "${name}": use 1 to 64 letters, digits, "-" or "_"`,
+      'CUA_DRIVER_INVALID_ARGUMENT',
+    )
   }
   return name
 }
@@ -158,7 +162,10 @@ function scanPlaceholders(text: string, seen: Set<string>): void {
   for (const match of text.matchAll(RAW_PLACEHOLDER)) {
     const raw = match[1] ?? ''
     if (!PLAYBOOK_PARAM_PATTERN.test(raw)) {
-      throw new Error(`invalid placeholder "${match[0]}": parameter names must be 1 to 64 letters, digits, "-" or "_"`)
+      throw new CuaDriverError(
+        `invalid placeholder "${match[0]}": parameter names must be 1 to 64 letters, digits, "-" or "_"`,
+        'CUA_DRIVER_INVALID_ARGUMENT',
+      )
     }
     seen.add(raw)
   }
@@ -195,22 +202,30 @@ export function extractPlaceholders(steps: readonly SequenceStep[]): string[] {
  * @throws when the expectation has invalid shape or field types.
  */
 function validateExpect(raw: unknown, stepIndex: number): Expectation {
-  if (!isRecord(raw)) throw new Error(`step ${String(stepIndex)}: expect must be an object`)
+  if (!isRecord(raw)) {
+    throw new CuaDriverError(`step ${String(stepIndex)}: expect must be an object`, 'CUA_DRIVER_INVALID_ARGUMENT')
+  }
   for (const key of Object.keys(raw)) {
-    if (!EXPECT_ALLOWED_KEYS.has(key)) throw new Error(`step ${String(stepIndex)}: unknown expect field "${key}"`)
+    if (!EXPECT_ALLOWED_KEYS.has(key)) {
+      throw new CuaDriverError(`step ${String(stepIndex)}: unknown expect field "${key}"`, 'CUA_DRIVER_INVALID_ARGUMENT')
+    }
   }
   const clean: Expectation = {}
   for (const field of EXPECT_STRING_FIELDS) {
     const value = raw[field]
     if (value !== undefined) {
-      if (typeof value !== 'string') throw new Error(`step ${String(stepIndex)}: expect.${field} must be a string`)
+      if (typeof value !== 'string') {
+        throw new CuaDriverError(`step ${String(stepIndex)}: expect.${field} must be a string`, 'CUA_DRIVER_INVALID_ARGUMENT')
+      }
       clean[field] = value
     }
   }
   for (const field of EXPECT_BOOLEAN_FIELDS) {
     const value = raw[field]
     if (value !== undefined) {
-      if (typeof value !== 'boolean') throw new Error(`step ${String(stepIndex)}: expect.${field} must be a boolean`)
+      if (typeof value !== 'boolean') {
+        throw new CuaDriverError(`step ${String(stepIndex)}: expect.${field} must be a boolean`, 'CUA_DRIVER_INVALID_ARGUMENT')
+      }
       clean[field] = value
     }
   }
@@ -218,7 +233,10 @@ function validateExpect(raw: unknown, stepIndex: number): Expectation {
     const value = raw[field]
     if (value !== undefined) {
       if (typeof value !== 'number' || !Number.isFinite(value)) {
-        throw new Error(`step ${String(stepIndex)}: expect.${field} must be a finite number`)
+        throw new CuaDriverError(
+          `step ${String(stepIndex)}: expect.${field} must be a finite number`,
+          'CUA_DRIVER_INVALID_ARGUMENT',
+        )
       }
       clean[field] = value
     }
@@ -233,24 +251,37 @@ function validateExpect(raw: unknown, stepIndex: number): Expectation {
  * @throws when step count, action names, field types, or placeholders are invalid.
  */
 export function validatePlaybookSteps(raw: unknown): SequenceStep[] {
-  if (!Array.isArray(raw) || raw.length === 0) throw new Error('steps must be a non-empty array')
-  if (raw.length > PLAYBOOK_MAX_STEPS) throw new Error(`at most ${String(PLAYBOOK_MAX_STEPS)} steps per playbook`)
+  if (!Array.isArray(raw) || raw.length === 0) {
+    throw new CuaDriverError('steps must be a non-empty array', 'CUA_DRIVER_INVALID_ARGUMENT')
+  }
+  if (raw.length > PLAYBOOK_MAX_STEPS) {
+    throw new CuaDriverError(`at most ${String(PLAYBOOK_MAX_STEPS)} steps per playbook`, 'CUA_DRIVER_INVALID_ARGUMENT')
+  }
   const steps: SequenceStep[] = []
   for (const [index, entry] of raw.entries()) {
     const number = index + 1
-    if (!isRecord(entry)) throw new Error(`step ${String(number)} must be an object`)
+    if (!isRecord(entry)) {
+      throw new CuaDriverError(`step ${String(number)} must be an object`, 'CUA_DRIVER_INVALID_ARGUMENT')
+    }
     for (const key of Object.keys(entry)) {
-      if (!STEP_ALLOWED_KEYS.has(key)) throw new Error(`step ${String(number)}: unknown field "${key}"`)
+      if (!STEP_ALLOWED_KEYS.has(key)) {
+        throw new CuaDriverError(`step ${String(number)}: unknown field "${key}"`, 'CUA_DRIVER_INVALID_ARGUMENT')
+      }
     }
     const action = entry.action
     if (typeof action !== 'string' || !SEQUENCE_ACTIONS.has(action)) {
-      throw new Error(`step ${String(number)}: unknown action "${typeof action === 'string' ? action : String(action)}"`)
+      throw new CuaDriverError(
+        `step ${String(number)}: unknown action "${typeof action === 'string' ? action : String(action)}"`,
+        'CUA_DRIVER_INVALID_ARGUMENT',
+      )
     }
     const clean: SequenceStep = { action }
     for (const field of STEP_STRING_FIELDS) {
       const value = entry[field]
       if (value !== undefined) {
-        if (typeof value !== 'string') throw new Error(`step ${String(number)}: ${field} must be a string`)
+        if (typeof value !== 'string') {
+          throw new CuaDriverError(`step ${String(number)}: ${field} must be a string`, 'CUA_DRIVER_INVALID_ARGUMENT')
+        }
         clean[field] = value
       }
     }
@@ -258,7 +289,7 @@ export function validatePlaybookSteps(raw: unknown): SequenceStep[] {
       const value = entry[field]
       if (value !== undefined) {
         if (typeof value !== 'number' || !Number.isFinite(value)) {
-          throw new Error(`step ${String(number)}: ${field} must be a finite number`)
+          throw new CuaDriverError(`step ${String(number)}: ${field} must be a finite number`, 'CUA_DRIVER_INVALID_ARGUMENT')
         }
         clean[field] = value
       }
@@ -266,7 +297,9 @@ export function validatePlaybookSteps(raw: unknown): SequenceStep[] {
     for (const field of STEP_BOOLEAN_FIELDS) {
       const value = entry[field]
       if (value !== undefined) {
-        if (typeof value !== 'boolean') throw new Error(`step ${String(number)}: ${field} must be a boolean`)
+        if (typeof value !== 'boolean') {
+          throw new CuaDriverError(`step ${String(number)}: ${field} must be a boolean`, 'CUA_DRIVER_INVALID_ARGUMENT')
+        }
         clean[field] = value
       }
     }
@@ -291,14 +324,20 @@ function resolvePlaybookParams(declared: readonly string[] | undefined, steps: r
   const seen = new Set<string>()
   for (const param of declared) {
     if (!PLAYBOOK_PARAM_PATTERN.test(param)) {
-      throw new Error(`invalid parameter name "${param}": use 1 to 64 letters, digits, "-" or "_"`)
+      throw new CuaDriverError(
+        `invalid parameter name "${param}": use 1 to 64 letters, digits, "-" or "_"`,
+        'CUA_DRIVER_INVALID_ARGUMENT',
+      )
     }
-    if (seen.has(param)) throw new Error(`duplicate parameter name "${param}"`)
+    if (seen.has(param)) throw new CuaDriverError(`duplicate parameter name "${param}"`, 'CUA_DRIVER_INVALID_ARGUMENT')
     seen.add(param)
   }
   for (const placeholder of used) {
     if (!seen.has(placeholder)) {
-      throw new Error(`step placeholder "{{${placeholder}}}" is not listed in params`)
+      throw new CuaDriverError(
+        `step placeholder "{{${placeholder}}}" is not listed in params`,
+        'CUA_DRIVER_INVALID_ARGUMENT',
+      )
     }
   }
   return [...seen]
@@ -313,10 +352,13 @@ function resolvePlaybookParams(declared: readonly string[] | undefined, steps: r
 function replacePlaceholders(text: string, resolved: ReadonlyMap<string, string>): string {
   return text.replace(RAW_PLACEHOLDER, (full, key: string) => {
     if (!PLAYBOOK_PARAM_PATTERN.test(key)) {
-      throw new Error(`invalid placeholder "${full}": parameter names must be 1 to 64 letters, digits, "-" or "_"`)
+      throw new CuaDriverError(
+        `invalid placeholder "${full}": parameter names must be 1 to 64 letters, digits, "-" or "_"`,
+        'CUA_DRIVER_INVALID_ARGUMENT',
+      )
     }
     const value = resolved.get(key)
-    if (value === undefined) throw new Error(`missing required parameter: ${key}`)
+    if (value === undefined) throw new CuaDriverError(`missing required parameter: ${key}`, 'CUA_DRIVER_INVALID_ARGUMENT')
     return value
   })
 }
@@ -343,18 +385,24 @@ export function substitutePlaybookSteps(
       unknownKeys.push(key)
       continue
     }
-    if (typeof val !== 'string') throw new Error(`parameter "${key}" must be a string`)
+    if (typeof val !== 'string') throw new CuaDriverError(`parameter "${key}" must be a string`, 'CUA_DRIVER_INVALID_ARGUMENT')
     resolved.set(key, val)
   }
   if (unknownKeys.length > 0) {
     const hint = declaredParams.length > 0
       ? ` (expected: ${declaredParams.join(', ')})`
       : ' (this playbook takes no parameters)'
-    throw new Error(`unknown parameter${unknownKeys.length === 1 ? '' : 's'}: ${unknownKeys.join(', ')}${hint}`)
+    throw new CuaDriverError(
+      `unknown parameter${unknownKeys.length === 1 ? '' : 's'}: ${unknownKeys.join(', ')}${hint}`,
+      'CUA_DRIVER_INVALID_ARGUMENT',
+    )
   }
   const missingKeys = declaredParams.filter(param => !resolved.has(param))
   if (missingKeys.length > 0) {
-    throw new Error(`missing required parameter${missingKeys.length === 1 ? '' : 's'}: ${missingKeys.join(', ')}`)
+    throw new CuaDriverError(
+      `missing required parameter${missingKeys.length === 1 ? '' : 's'}: ${missingKeys.join(', ')}`,
+      'CUA_DRIVER_INVALID_ARGUMENT',
+    )
   }
   return steps.map((step) => {
     const next: SequenceStep = { ...step }
@@ -429,7 +477,10 @@ export async function savePlaybook(dir: string, input: SavePlaybookInput): Promi
   const name = validatePlaybookName(input.name)
   const description = (input.description ?? '').trim()
   if (description.length > PLAYBOOK_MAX_DESCRIPTION_CHARS) {
-    throw new Error(`description is ${String(description.length)} characters (limit is ${String(PLAYBOOK_MAX_DESCRIPTION_CHARS)})`)
+    throw new CuaDriverError(
+      `description is ${String(description.length)} characters (limit is ${String(PLAYBOOK_MAX_DESCRIPTION_CHARS)})`,
+      'CUA_DRIVER_INVALID_ARGUMENT',
+    )
   }
   const steps = validatePlaybookSteps(input.steps)
   const params = resolvePlaybookParams(input.params, steps)
@@ -443,7 +494,10 @@ export async function savePlaybook(dir: string, input: SavePlaybookInput): Promi
   const serialized = `${JSON.stringify(playbook, null, 2)}\n`
   const bytes = Buffer.byteLength(serialized, 'utf8')
   if (bytes > PLAYBOOK_MAX_BYTES) {
-    throw new Error(`playbook "${name}" is ${String(bytes)} bytes (limit is ${String(PLAYBOOK_MAX_BYTES)} bytes)`)
+    throw new CuaDriverError(
+      `playbook "${name}" is ${String(bytes)} bytes (limit is ${String(PLAYBOOK_MAX_BYTES)} bytes)`,
+      'CUA_DRIVER_INVALID_ARGUMENT',
+    )
   }
   await mkdir(dir, { recursive: true })
   const target = playbookPath(dir, name)
@@ -477,22 +531,31 @@ export async function loadPlaybook(dir: string, rawName: string): Promise<Deskto
   try {
     const info = await stat(target)
     if (!info.isFile()) {
-      throw new Error(`playbook "${name}" is unavailable: stored entry is malformed and treated as absent`)
+      throw new CuaDriverError(
+        `playbook "${name}" is unavailable: stored entry is malformed and treated as absent`,
+        'CUA_DRIVER_UNAVAILABLE',
+      )
     }
     infoSize = info.size
   } catch (error) {
-    if (isMissingError(error)) throw new Error(`playbook "${name}" not found`, { cause: error })
+    if (isMissingError(error)) {
+      throw new CuaDriverError(`playbook "${name}" not found`, 'CUA_DRIVER_NOT_FOUND', { cause: error })
+    }
     throw error
   }
   if (infoSize > PLAYBOOK_MAX_BYTES) {
-    throw new Error(
+    throw new CuaDriverError(
       `playbook "${name}" is unavailable: stored file exceeds ${String(PLAYBOOK_MAX_BYTES)} bytes and is treated as absent`,
+      'CUA_DRIVER_UNAVAILABLE',
     )
   }
   const raw = await readFile(target, 'utf8')
   const playbook = parseStoredPlaybook(raw, name)
   if (playbook === undefined) {
-    throw new Error(`playbook "${name}" is unavailable: stored file is malformed and treated as absent`)
+    throw new CuaDriverError(
+      `playbook "${name}" is unavailable: stored file is malformed and treated as absent`,
+      'CUA_DRIVER_UNAVAILABLE',
+    )
   }
   return playbook
 }
@@ -557,7 +620,9 @@ export async function deletePlaybook(dir: string, rawName: string): Promise<void
   try {
     await unlink(target)
   } catch (error) {
-    if (isMissingError(error)) throw new Error(`playbook "${name}" not found`, { cause: error })
+    if (isMissingError(error)) {
+      throw new CuaDriverError(`playbook "${name}" not found`, 'CUA_DRIVER_NOT_FOUND', { cause: error })
+    }
     throw error
   }
 }

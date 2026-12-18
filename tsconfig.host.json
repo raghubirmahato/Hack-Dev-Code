@@ -19,6 +19,7 @@
     "apps/plugin-market-generator/tests/**/*.ts",
     "apps/desktop/scripts/**/*.ts",
     "apps/desktop-publisher/src/**/*.ts",
+    "apps/desktop-publisher/src/**/*.d.mts",
     "apps/desktop-publisher/tests/**/*.ts",
     "apps/desktop/native/**/*.ts",
     "apps/desktop/tests/**/*.ts",

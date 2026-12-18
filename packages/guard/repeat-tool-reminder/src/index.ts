@@ -202,10 +202,14 @@ function stoppedReminder(what: string): string {
 /** Validate one loop limit pair. */
 function validateLimits(name: string, limits: LoopLimits): LoopLimits {
   if (!Number.isInteger(limits.remind) || limits.remind < 1) {
-    throw new Error(`repeat-tool-reminder: invalid ${name}.remind ${limits.remind} — must be an integer >= 1`)
+    throw /* plain-error: Plugin load-time config validation invariant. */ new Error(
+      `repeat-tool-reminder: invalid ${name}.remind ${limits.remind} — must be an integer >= 1`,
+    )
   }
   if (!Number.isInteger(limits.stop) || limits.stop < 0 || (limits.stop > 0 && limits.stop < limits.remind)) {
-    throw new Error(`repeat-tool-reminder: invalid ${name}.stop ${limits.stop} — must be 0 or an integer >= remind`)
+    throw /* plain-error: Plugin load-time config validation invariant. */ new Error(
+      `repeat-tool-reminder: invalid ${name}.stop ${limits.stop} — must be 0 or an integer >= remind`,
+    )
   }
   return limits
 }
@@ -259,7 +263,9 @@ export function apply(ctx: Context, config: Config): void {
 
   const stopAt = config.stopAt as number
   if (!Number.isInteger(stopAt) || stopAt < 0 || (stopAt > 0 && stopAt <= (thresholds[0] ?? 0))) {
-    throw new Error(`repeat-tool-reminder: invalid stopAt ${stopAt} — must be 0 or an integer above the first threshold`)
+    throw /* plain-error: Plugin load-time config validation invariant. */ new Error(
+      `repeat-tool-reminder: invalid stopAt ${stopAt} — must be 0 or an integer above the first threshold`,
+    )
   }
   const editRevert = validateLimits('editRevert', config.editRevert as LoopLimits)
   const repeatedErrors = validateLimits('repeatedErrors', config.repeatedErrors as LoopLimits)

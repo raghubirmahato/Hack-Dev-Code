@@ -25,6 +25,8 @@ Choose one provider and mount the shared registration service.
 | Package | Role | ctx key |
 |---|---|---|
 | [`browser-use`](browser-use/README.md) | Exclusive named provider registration | `ctx.browserUse` |
+| [`browser-use-chrome-devtools-mcp`](browser-use-chrome-devtools-mcp/README.md) | Chrome DevTools browser control and multiplexed CDP relay over MCP | registers on `ctx.browserUse` |
+| [`browser-use-runtime`](browser-use-runtime/README.md) | Session-owned browser resources shared by browser providers | — |
 
 <a id="related-documentation"></a>
 ## Related documentation

@@ -7,7 +7,7 @@ kind: "package-reference"
 
 ## Summary
 
-Use `dsh-tool-fs-search` to give models `glob` file discovery, `grep` content search, and `code_search` definition search over a local workspace. Searches need no host `rg` installation or filesystem provider, return workdir-relative results, and by default respect `.gitignore` while excluding VCS metadata, `node_modules`, and common build output directories (`glob` still lists non-ignored hidden files and accepts `include_ignored: true` to search ignored and dependency/build paths). Configurable caps bound inline output; with an optional spill store, capped results remain fully recoverable. A call that targets a non-local execution host searches that exec host's files instead. Choose the sibling `dsh-tool-fs` package for reading, writing, or editing files.
+Use `dsh-tool-fs-search` to give models `glob` file discovery, `grep` content search, and `code_search` definition search over a local workspace. Searches need no host `rg` or filesystem provider, return workdir-relative paths, and respect `.gitignore` by default while excluding VCS metadata, `node_modules`, and common build outputs (`glob` still lists non-ignored hidden files and accepts `include_ignored: true`). Configurable caps bound inline output; with a spill store, capped results remain recoverable. Calls targeting a remote execution host search that host's files instead. Use `dsh-tool-fs` to read, write, or edit files.
 
 ## Table of Contents
 

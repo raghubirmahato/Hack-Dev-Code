@@ -1417,9 +1417,12 @@ async function main(): Promise<void> {
   refreshApplicationMenu()
   // Linux trays read PNG, not ICO.
   const linux = process.platform === 'linux'
-  const trayIconPath = development
-    ? join(app.getAppPath(), 'resources', linux ? 'tray-linux.png' : 'tray-windows.ico')
-    : join(process.resourcesPath, linux ? 'tray.png' : 'tray.ico')
+  let trayIconPath: string
+  if (development) {
+    trayIconPath = join(app.getAppPath(), 'resources', linux ? 'tray-linux.png' : 'tray-windows.ico')
+  } else {
+    trayIconPath = join(process.resourcesPath, linux ? 'tray.png' : 'tray.ico')
+  }
   const dictationIndicator = createFloatingDictationIndicator()
   const tellDictationWindow = (command: 'start' | 'stop' | 'cancel'): void => {
     if (mainWindow !== undefined && !mainWindow.isDestroyed()) mainWindow.webContents.send(DESKTOP_IPC.globalDictationToggle, command)

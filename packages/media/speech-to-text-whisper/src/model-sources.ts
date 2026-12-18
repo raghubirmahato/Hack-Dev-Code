@@ -28,7 +28,11 @@ export async function orderModelSources(
   try {
     preferred = await Promise.any(requests.map(async (request) => {
       const { url, response } = await request
-      if (!response.ok) throw new Error(`Model source probe returned HTTP ${response.status}`)
+      if (!response.ok) {
+        throw /* plain-error: Internal Promise.any probe rejection caught locally when all HEAD probes fail. */ new Error(
+          `Model source probe returned HTTP ${response.status}`,
+        )
+      }
       return url
     }))
   } catch (_unavailableSources) {

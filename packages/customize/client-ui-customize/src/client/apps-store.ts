@@ -5,7 +5,7 @@ import { createSnapshotStore } from '@hackdevcode/dsh-client-store'
 import type { HostObservable } from '@hackdevcode/dsh-client-ui-slots/client'
 
 /** Error thrown when a Customize Remote call returns a Host refusal, preserving its machine code. */
-export class CustomizeRemoteError extends Error {
+export class CustomizeRemoteError extends /* plain-error: Browser UI remote error wrapper; package has no dsh-error dep. */ Error {
   /** Machine error code returned by the Host. */
   readonly code: string
 
@@ -29,11 +29,9 @@ export class CustomizeRemoteError extends Error {
  */
 export function describeFailure(reason: unknown, fallback: string): { readonly message: string; readonly code: string } {
   const code = reason instanceof CustomizeRemoteError ? reason.code : ''
-  const raw = reason instanceof Error
-    ? reason.message
-    : typeof reason === 'string'
-      ? reason
-      : ''
+  let raw = ''
+  if (reason instanceof Error) raw = reason.message
+  else if (typeof reason === 'string') raw = reason
   const message = raw.trim()
   return { message: message !== '' ? message : fallback, code }
 }

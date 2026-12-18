@@ -122,16 +122,24 @@ interface LiveTalkControlProps {
   readonly t: VoiceInputProps['t']
 }
 
+function livePhaseLabel(phase: VoiceLiveTalkView['phase'], t: VoiceInputProps['t']): string {
+  switch (phase) {
+    case 'listening': return t('live.phase.listening')
+    case 'thinking': return t('live.phase.thinking')
+    case 'working': return t('live.phase.working')
+    case 'speaking': return t('live.phase.speaking')
+    default: return t('live.button')
+  }
+}
+
 function LiveTalkControl({ sessionId, usable, locked, useLiveTalk, toggleLiveTalk, t }: LiveTalkControlProps) {
   const live = useLiveTalk(value => value)
   const activeHere = live.active && (live.sessionId === undefined || live.sessionId === sessionId)
-  const phaseLabel = live.phase === 'listening' ? t('live.phase.listening')
-    : live.phase === 'thinking' ? t('live.phase.thinking')
-      : live.phase === 'working' ? t('live.phase.working')
-        : live.phase === 'speaking' ? t('live.phase.speaking') : t('live.button')
-  const tooltipText = live.error !== undefined && live.error.length > 0
-    ? live.error
-    : t(activeHere ? 'live.stop' : 'live.start')
+  const phaseLabel = livePhaseLabel(live.phase, t)
+  const actionLabel = t(activeHere ? 'live.stop' : 'live.start')
+  const tooltipText = live.error !== undefined && live.error.length > 0 ? live.error : actionLabel
+  const preventMouseDown = useCallback((event: MouseEvent<HTMLButtonElement>): void => { event.preventDefault() }, [])
+  const handleToggle = useCallback((): void => { void toggleLiveTalk(sessionId) }, [sessionId, toggleLiveTalk])
   return <Tooltip label={tooltipText} disabled={!usable && !activeHere && live.error === undefined} side="top" portal>
     <span className={css.triggerAnchor}>
       <Button
@@ -143,8 +151,8 @@ function LiveTalkControl({ sessionId, usable, locked, useLiveTalk, toggleLiveTal
         aria-label={t(activeHere ? 'live.stop' : 'live.start')}
         aria-pressed={activeHere}
         data-live-phase={activeHere ? live.phase : 'idle'}
-        onMouseDown={(event) => { event.preventDefault() }}
-        onClick={() => { void toggleLiveTalk(sessionId) }}
+        onMouseDown={preventMouseDown}
+        onClick={handleToggle}
       >
         {activeHere && <StateDot state="ongoing" />}
         <span>{activeHere ? phaseLabel : t('live.button')}</span>
@@ -327,7 +335,15 @@ export function VoiceInput({
       if (target.preparation.phase === 'unprepared' && navigable) openSettings()
     }, (failure: unknown) => { setSwitching(undefined); feedback(failureText(failure, t)) })
   }, [configure, feedback, navigable, openSettings, t])
-  const requestSignIn = (): void => { setSetupOpen(false); setAction(undefined); setPhase('idle'); signIn() }
+  const requestSignIn = useCallback((): void => {
+    setSetupOpen(false); setAction(undefined); setPhase('idle'); signIn()
+  }, [signIn])
+  const acceptCurrentOffer = useCallback((): void => {
+    if (vocabularyOffer !== undefined) acceptVocabularyOffer(vocabularyOffer)
+  }, [acceptVocabularyOffer, vocabularyOffer])
+  const dismissCurrentOffer = useCallback((): void => {
+    if (vocabularyOffer !== undefined) dismissVocabularyOffer(vocabularyOffer)
+  }, [dismissVocabularyOffer, vocabularyOffer])
   const preventTriggerMouseDown = useCallback((event: MouseEvent<HTMLButtonElement>): void => { event.preventDefault() }, [])
   const startOrSetup = useCallback((): void => { if (usable) void start(); else setSetupOpen(true) }, [start, usable])
   const dismissSetup = useCallback((): void => { setSetupOpen(false) }, [])
@@ -352,9 +368,9 @@ export function VoiceInput({
       lastDictated={lastDictated} vocabulary={vocabulary} dismissed={dismissedWords} onCandidate={setVocabularyOffer} />}
     {vocabularyOffer !== undefined && <span className={css.correctionOffer} role="status">
       <span>{t('vocabularyOffer', { word: vocabularyOffer })}</span>
-      <Button type="button" size="sm" variant="ghost" onClick={() => { acceptVocabularyOffer(vocabularyOffer) }}>
+      <Button type="button" size="sm" variant="ghost" onClick={acceptCurrentOffer}>
         {t('vocabularyOfferAdd')}</Button>
-      <Button type="button" size="sm" variant="ghost" onClick={() => { dismissVocabularyOffer(vocabularyOffer) }}>
+      <Button type="button" size="sm" variant="ghost" onClick={dismissCurrentOffer}>
         {t('vocabularyOfferDismiss')}</Button>
     </span>}
     <Tooltip label={t(cloud ? 'dictateCloud' : 'dictate')} disabled={!usable} side="top" portal>

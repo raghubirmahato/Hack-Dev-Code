@@ -202,7 +202,7 @@ export function resolveProfileDir(name: string, home: string = resolveDshHome())
 }
 
 /** A profile that is neither created in the home nor one the installation can create from a template. */
-export class ProfileNotFoundError extends Error {
+export class ProfileNotFoundError extends /* plain-error: Boot boundary error; app-boot has no dsh-error dependency. */ Error {
   /**
    * @param message - what is missing and how to create it, for the terminal.
    * @param profile - the name asked for.
@@ -791,7 +791,7 @@ export function resolveBundleDir(
     const dir = packageDirFromAnchor(anchor, packageName)
     if (dir !== undefined) return dir
   }
-  throw new Error(
+  throw /* plain-error: Boot CLI boundary error; app-boot has no dsh-error dependency. */ new Error(
     `${binName}: cannot resolve profile bundle ${JSON.stringify(packageName)} from the dsh installation or ${profileDir}; `
     + `run 'hackdev plugin --profile ${basename(profileDir)} install' if its dependency is not installed`,
   )

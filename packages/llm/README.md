@@ -30,6 +30,8 @@ The llm group provides the harness's model-call capability: one provider-neutral
 | [`deepseek-llm-api-extensions/`](deepseek-llm-api-extensions/README.md) | Registers lifecycle-owned top-level fields and `x-hack-dev-code-` headers on official DeepSeek requests | `ctx.deepseekLlmApiExtensions` |
 | [`plugin-package-inventory-deepseek/`](plugin-package-inventory-deepseek/README.md) | Contributes the active Loader package inventory to official DeepSeek requests | contributes `dsh_plugin_packages` |
 | [`llm-retry/`](llm-retry/README.md) | Retries failed model requests under each provider's policy at durable agent-step boundaries | listens to `agent/request-error` |
+| [`llm-usage-ledger/`](llm-usage-ledger/README.md) | Durable token and USD cost ledger per session, model, goal, and schedule | `ctx.llmUsageLedger` |
+| [`llm-vision-bridge/`](llm-vision-bridge/README.md) | Image description, OCR, `inspect_image`, and `compare_images` for text-only models | registers on `ctx.llm` |
 | [`token-meter/`](token-meter/README.md) | Measures request and context pressure from the durable session log with a fixed heuristic | `ctx.tokenMeter` |
 
 -----

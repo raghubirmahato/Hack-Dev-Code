@@ -50,8 +50,11 @@ interface RunReport {
 type HostImpl = (name: string, input: { path: string }) => unknown
 
 /** Host worktree functions that always succeed. */
-const okHost: HostImpl = (name, input) => name === 'worktree.add' ? { created: true, path: input.path }
-  : name === 'worktree.merge' ? { merged: true, conflicts: [], summary: 'merged', files: [], removed: true } : null
+const okHost: HostImpl = (name, input) => {
+  if (name === 'worktree.add') return { created: true, path: input.path }
+  if (name === 'worktree.merge') return { merged: true, conflicts: [], summary: 'merged', files: [], removed: true }
+  return null
+}
 
 /** Execute a guest script with the same hook surface the workflow engine provides. */
 async function runScript(

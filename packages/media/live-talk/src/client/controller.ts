@@ -218,7 +218,9 @@ export class LiveTalkController {
    * Leave Live talk mode cleanly: stop microphone, silence any playing speech, and disable Host guidance.
    */
   async stop(): Promise<void> {
-    this.sessionAbort?.abort(new Error('Live talk ended'))
+    this.sessionAbort?.abort(
+      /* plain-error: AbortSignal cancellation reason for stopping Live talk. */ new Error('Live talk ended'),
+    )
     this.sessionAbort = undefined
     this.stopSpeaking()
     const disposer = this.stopCapture
@@ -359,7 +361,13 @@ export class LiveTalkController {
         heard = false
       } finally {
         abort.signal.removeEventListener('abort', forward)
-        if (!heard) hostSpeech.abort(new Error('Host voice gave no audio in time'))
+        if (!heard) {
+          hostSpeech.abort(
+            /* plain-error: AbortSignal cancellation reason for Host TTS fallback timeout. */ new Error(
+              'Host voice gave no audio in time',
+            ),
+          )
+        }
       }
       if (!heard && !abort.signal.aborted) {
         this.systemVoiceSpeaking = true
@@ -484,7 +492,11 @@ export class LiveTalkController {
       this.drainTimer = undefined
     }
     if (this.speakAbort !== undefined) {
-      this.speakAbort.abort(new Error('Barge-in stopped speech playback'))
+      this.speakAbort.abort(
+        /* plain-error: AbortSignal cancellation reason for barge-in playback stop. */ new Error(
+          'Barge-in stopped speech playback',
+        ),
+      )
       this.speakAbort = undefined
     }
     if (this.activePlayer !== undefined) {

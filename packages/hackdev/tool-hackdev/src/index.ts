@@ -14,9 +14,10 @@ import z from '@hackdevcode/schemastery'
 import type { JsonValue } from '@hackdevcode/dsh-util-values'
 import type { SubagentProvider } from '@hackdevcode/dsh-subagent'
 import { delegationDepthOf } from '@hackdevcode/dsh-subagent'
-import { defineTool } from '@hackdevcode/dsh-tools'
+import { defineTool, ToolArgsError, ToolContextUnavailableError } from '@hackdevcode/dsh-tools'
 import type { ToolCallView, ToolResultView } from '@hackdevcode/dsh-tools'
 import { AgentToolRegistry } from '@hackdevcode/dsh-tools/pipeline'
+import { WorkflowError } from '@hackdevcode/dsh-workflow'
 import type { WorkflowResult, WorkflowRun } from '@hackdevcode/dsh-workflow'
 import type {} from '@hackdevcode/dsh-working-directory'
 import type { Agent } from '@hackdevcode/dsh-agent'
@@ -279,28 +280,36 @@ export type ResolvedGateArgs = {
  * @param args - the tool arguments.
  * @param needsOne - whether an explicit choice must name at least one gate (a review that runs none does nothing).
  * @returns the choice to pass on; absent fields leave the choice to the pipeline.
- * @throws {TypeError} when a gate name is unknown, a custom gate lacks a name or check, or too many custom gates are given.
+ * @throws {ToolArgsError} when a gate name is unknown, a custom gate lacks a name or check, or too many custom gates are given.
  */
 export function resolveGateArgs(args: GateArgs, needsOne = false): ResolvedGateArgs {
   const out: ResolvedGateArgs = {}
   if (args.gates !== undefined) {
     const unknown = args.gates.filter(gate => !(BUILTIN_GATES as readonly string[]).includes(gate))
     if (unknown.length > 0) {
-      throw new TypeError(`unknown gate ${unknown.join(', ')}; choose from ${BUILTIN_GATES.join(', ')} or add a custom gate`)
+      throw new ToolArgsError([
+        `unknown gate ${unknown.join(', ')}; choose from ${BUILTIN_GATES.join(', ')} or add a custom gate`,
+      ])
     }
     out.gates = [...new Set(args.gates)]
   }
   if (args.customGates !== undefined) {
     if (args.customGates.length > MAX_CUSTOM_GATES) {
-      throw new TypeError(`at most ${String(MAX_CUSTOM_GATES)} custom gates may be added, got ${String(args.customGates.length)}`)
+      throw new ToolArgsError([
+        `at most ${String(MAX_CUSTOM_GATES)} custom gates may be added, got ${String(args.customGates.length)}`,
+      ])
     }
     for (const gate of args.customGates) {
-      if (gate.name.trim() === '' || gate.check.trim() === '') throw new TypeError('every custom gate needs a name and a check')
+      if (gate.name.trim() === '' || gate.check.trim() === '') {
+        throw new ToolArgsError(['every custom gate needs a name and a check'])
+      }
     }
     out.customGates = args.customGates.map(gate => ({ name: gate.name.trim(), check: gate.check.trim(), visual: gate.visual === true }))
   }
   if (needsOne && out.gates?.length === 0 && (out.customGates?.length ?? 0) === 0) {
-    throw new TypeError('gates is empty and no custom gate was given: name at least one gate, or omit gates to let the review choose')
+    throw new ToolArgsError([
+      'gates is empty and no custom gate was given: name at least one gate, or omit gates to let the review choose',
+    ])
   }
   return out
 }
@@ -408,34 +417,54 @@ function resolveConfig(config: Config): ResolvedConfig {
     maxSwarmRounds: config.maxSwarmRounds ?? 3,
   }
   if (!Number.isSafeInteger(resolved.maxWorkers) || resolved.maxWorkers < 1) {
-    throw new TypeError('maxWorkers must be a positive safe integer')
+    throw /* plain-error: Plugin load-time config validation contract. */ new TypeError(
+      'maxWorkers must be a positive safe integer',
+    )
   }
   if (!Number.isSafeInteger(resolved.maxSwarmRounds) || resolved.maxSwarmRounds < 1) {
-    throw new TypeError('maxSwarmRounds must be a positive safe integer')
+    throw /* plain-error: Plugin load-time config validation contract. */ new TypeError(
+      'maxSwarmRounds must be a positive safe integer',
+    )
   }
   if (resolved.subagentProvider.length === 0 || resolved.subagentProvider !== resolved.subagentProvider.trim()) {
-    throw new TypeError('subagentProvider must be a non-empty normalized string')
+    throw /* plain-error: Plugin load-time config validation contract. */ new TypeError(
+      'subagentProvider must be a non-empty normalized string',
+    )
   }
   if (!Number.isSafeInteger(resolved.maxTasks) || resolved.maxTasks < 1) {
-    throw new TypeError('maxTasks must be a positive safe integer')
+    throw /* plain-error: Plugin load-time config validation contract. */ new TypeError(
+      'maxTasks must be a positive safe integer',
+    )
   }
   if (!Number.isSafeInteger(resolved.maxParallel) || resolved.maxParallel < 1) {
-    throw new TypeError('maxParallel must be a positive safe integer')
+    throw /* plain-error: Plugin load-time config validation contract. */ new TypeError(
+      'maxParallel must be a positive safe integer',
+    )
   }
   if (!Number.isSafeInteger(resolved.maxWaves) || resolved.maxWaves < 1) {
-    throw new TypeError('maxWaves must be a positive safe integer')
+    throw /* plain-error: Plugin load-time config validation contract. */ new TypeError(
+      'maxWaves must be a positive safe integer',
+    )
   }
   if (resolved.visionModel !== resolved.visionModel.trim()) {
-    throw new TypeError('visionModel must be a normalized string')
+    throw /* plain-error: Plugin load-time config validation contract. */ new TypeError(
+      'visionModel must be a normalized string',
+    )
   }
   if (!Number.isSafeInteger(resolved.maxFixRounds) || resolved.maxFixRounds < 0) {
-    throw new TypeError('maxFixRounds must be a non-negative safe integer')
+    throw /* plain-error: Plugin load-time config validation contract. */ new TypeError(
+      'maxFixRounds must be a non-negative safe integer',
+    )
   }
   if (!Number.isSafeInteger(resolved.maxMemoryChars) || resolved.maxMemoryChars < 1) {
-    throw new TypeError('maxMemoryChars must be a positive safe integer')
+    throw /* plain-error: Plugin load-time config validation contract. */ new TypeError(
+      'maxMemoryChars must be a positive safe integer',
+    )
   }
   if (!Number.isSafeInteger(resolved.maxResultChars) || resolved.maxResultChars < 1) {
-    throw new TypeError('maxResultChars must be a positive safe integer')
+    throw /* plain-error: Plugin load-time config validation contract. */ new TypeError(
+      'maxResultChars must be a positive safe integer',
+    )
   }
   return resolved
 }
@@ -447,15 +476,15 @@ function resolveConfig(config: Config): ResolvedConfig {
  * @param ceiling - the deployment's ceiling, used when nothing was asked.
  * @param min - the smallest value accepted.
  * @returns the cap to run with.
- * @throws {TypeError} when the request is not an integer of at least `min` or exceeds the ceiling.
+ * @throws {ToolArgsError} when the request is not an integer of at least `min` or exceeds the ceiling.
  */
 export function resolveCap(label: string, requested: number | undefined, ceiling: number, min: number): number {
   const value = requested ?? ceiling
   if (!Number.isSafeInteger(value) || value < min) {
-    throw new TypeError(`${label} must be a safe integer of at least ${min}`)
+    throw new ToolArgsError([`${label} must be a safe integer of at least ${min}`])
   }
   if (value > ceiling) {
-    throw new TypeError(`${label} ${value} exceeds the deployment ceiling ${ceiling}`)
+    throw new ToolArgsError([`${label} ${value} exceeds the deployment ceiling ${ceiling}`])
   }
   return value
 }
@@ -538,29 +567,40 @@ export function roundtableBudget(members: number, rounds: number): number {
 function requireFreshProvider(ctx: Context, providerName: string): SubagentProvider {
   const provider = ctx.subagents.getProvider(providerName)
   if (provider === undefined) {
-    throw new Error(`Hack Dev Code subagent provider "${providerName}" is not registered`)
+    throw new ToolContextUnavailableError(`Hack Dev Code subagent provider "${providerName}" is not registered`)
   }
   if (!provider.capabilities.outputSchema) {
-    throw new Error(`Hack Dev Code subagent provider "${providerName}" does not support structured output`)
+    throw new ToolContextUnavailableError(`Hack Dev Code subagent provider "${providerName}" does not support structured output`)
   }
   if (provider.inheritsParentContext) {
-    throw new Error(`Hack Dev Code subagent provider "${providerName}" inherits parent context; a fresh provider is required`)
+    throw new ToolContextUnavailableError(
+      `Hack Dev Code subagent provider "${providerName}" inherits parent context; a fresh provider is required`,
+    )
   }
   return provider
 }
 
 /** A non-clean workflow finish is an error, never a partial success. */
-function stopReasonError(result: WorkflowResult): string | undefined {
+function stopReasonError(result: WorkflowResult): WorkflowError | undefined {
   switch (result.stopReason) {
     case 'completed':
       return undefined
     case 'cancelled':
-      return `Hack Dev Code workflow was cancelled${result.error === undefined ? '' : ` (${result.error})`}`
+      return new WorkflowError(
+        `Hack Dev Code workflow was cancelled${result.error === undefined ? '' : ` (${result.error})`}`,
+        'CANCELLED',
+      )
     case 'error':
-      return `Hack Dev Code workflow failed: ${result.error ?? 'unknown error'}`
+      return new WorkflowError(
+        `Hack Dev Code workflow failed: ${result.error ?? 'unknown error'}`,
+        result.errorCode ?? 'RUN_FAILED',
+      )
     /* v8 ignore start -- WorkflowStopReason is closed; a future variant must fail loud here. */
     default:
-      return `Hack Dev Code workflow ended abnormally (${String(result.stopReason satisfies never)})`
+      return new WorkflowError(
+        `Hack Dev Code workflow ended abnormally (${String(result.stopReason satisfies never)})`,
+        'RUN_FAILED',
+      )
     /* v8 ignore stop */
   }
 }
@@ -578,10 +618,10 @@ function readsSetting(value: unknown): value is { get(): unknown } {
  * Defensively check the fixed script's terminal value before rendering it.
  * @param value - what the script returned.
  * @returns the report.
- * @throws {Error} when the value is not a report.
+ * @throws {WorkflowError} when the value is not a report.
  */
 export function readReport(value: unknown): HackDevReport {
-  if (!isReport(value)) throw new Error('Hack Dev Code workflow returned a malformed report')
+  if (!isReport(value)) throw new WorkflowError('Hack Dev Code workflow returned a malformed report', 'RUN_FAILED')
   return value
 }
 
@@ -602,7 +642,7 @@ function isReport(value: unknown): value is HackDevReport {
  * @throws when the script returned something else.
  */
 export function readRoundtable(value: unknown): RoundtableReport {
-  if (!isRoundtable(value)) throw new Error('Hack Dev Code roundtable returned a malformed result')
+  if (!isRoundtable(value)) throw new WorkflowError('Hack Dev Code roundtable returned a malformed result', 'RUN_FAILED')
   return value
 }
 
@@ -709,7 +749,7 @@ export function apply(ctx: Context, config: Config): void {
   ): Promise<{ runId: string; agentsStarted: number; result: JsonValue }> {
     const parent = exec.agent
     if (parent === undefined) {
-      throw new Error('Hack Dev Code tools require a calling agent (exec.agent was undefined)')
+      throw new ToolContextUnavailableError('Hack Dev Code tools require a calling agent (exec.agent was undefined)')
     }
     void requireFreshProvider(ctx, resolved.subagentProvider)
     const run: WorkflowRun = ctx.workflowEngine.start({
@@ -734,7 +774,7 @@ export function apply(ctx: Context, config: Config): void {
     try {
       settled = await run.result
       const error = stopReasonError(settled)
-      if (error !== undefined) throw new Error(error)
+      if (error !== undefined) throw error
       const report = read(settled.value)
       return { runId: run.id, agentsStarted: settled.agentsStarted, result: report as JsonValue }
     } finally {
@@ -788,7 +828,7 @@ export function apply(ctx: Context, config: Config): void {
     },
     async execute(args: MissionArgs, exec) {
       const mission = args.mission.trim()
-      if (mission.length === 0) throw new Error('Hack Dev Code mission must be a non-empty string')
+      if (mission.length === 0) throw new ToolArgsError(['Hack Dev Code mission must be a non-empty string'])
       const maxTasks = resolveCap('maxTasks', args.maxTasks, resolved.maxTasks, 1)
       const maxFixRounds = resolveCap('maxFixRounds', args.maxFixRounds, resolved.maxFixRounds, 0)
       const maxWaves = resolveCap('maxWaves', args.maxWaves, resolved.maxWaves, 1)
@@ -857,7 +897,7 @@ export function apply(ctx: Context, config: Config): void {
     },
     async execute(args: SwarmArgs, exec) {
       const mission = args.mission.trim()
-      if (mission.length === 0) throw new Error('Hack Dev Code swarm mission must be a non-empty string')
+      if (mission.length === 0) throw new ToolArgsError(['Hack Dev Code swarm mission must be a non-empty string'])
       const maxWorkers = resolveCap('maxWorkers', args.maxWorkers, resolved.maxWorkers, 1)
       const maxRounds = resolveCap('maxRounds', args.maxRounds, resolved.maxSwarmRounds, 1)
       const gateChoice = resolveGateArgs(args)
@@ -922,7 +962,7 @@ export function apply(ctx: Context, config: Config): void {
     },
     async execute(args: RoundtableArgs, exec) {
       const question = args.question.trim()
-      if (question.length === 0) throw new Error('Hack Dev Code roundtable question must be a non-empty string')
+      if (question.length === 0) throw new ToolArgsError(['Hack Dev Code roundtable question must be a non-empty string'])
       const agents = resolveCap('agents', args.agents, 16, 2)
       const rounds = resolveCap('rounds', args.rounds, 4, 1)
       const pick = (asked: string | undefined, configured: string): string => (asked ?? '').trim() || configured
@@ -981,7 +1021,7 @@ export function apply(ctx: Context, config: Config): void {
     },
     async execute(args: ReviewArgs, exec) {
       const mission = args.mission.trim()
-      if (mission.length === 0) throw new Error('Hack Dev Code review mission must be a non-empty string')
+      if (mission.length === 0) throw new ToolArgsError(['Hack Dev Code review mission must be a non-empty string'])
       const maxFixRounds = resolveCap('maxFixRounds', args.maxFixRounds, resolved.maxFixRounds, 0)
       const gateChoice = resolveGateArgs(args, true)
       return runPipeline(

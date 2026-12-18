@@ -296,7 +296,11 @@ describe('paste safety', () => {
   })
 
   it('reports a paste whose clipboard could not be put back', async () => {
-    const backend = windowsBackend(async script => script.includes('GetDataObject') ? 'SAVED' : script.includes('SetDataObject') ? 'LOST' : '')
+    const backend = windowsBackend(async (script) => {
+      if (script.includes('GetDataObject')) return 'SAVED'
+      if (script.includes('SetDataObject')) return 'LOST'
+      return ''
+    })
     await expect(backend.type('hello', true)).rejects.toThrow('could not be put back')
   })
 

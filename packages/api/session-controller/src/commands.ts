@@ -497,12 +497,12 @@ export class SessionCommandController {
       : SessionSeq(Math.max(undo.boundary, 0))
     // oxlint-disable-next-line typescript/no-deprecated -- Existing Session history read; migration deferred.
     if (boundary === undefined || (!blank && source.events[boundary]?.seq !== boundary)) {
+      const lastSeq = source.cursor >= 0 ? String(source.cursor) : 'none'
       throw new RemoteError(
         'session/fork-unavailable',
         request.atSeq === undefined
           ? `session "${request.sessionId}" has no completed turn to fork from`
-          // oxlint-disable-next-line typescript/no-deprecated -- Existing Session history read; migration deferred.
-          : `event ${String(request.atSeq)} does not exist in session "${request.sessionId}" (last seq: ${String(source.events.at(-1)?.seq ?? 'none')})`,
+          : `event ${String(request.atSeq)} does not exist in session "${request.sessionId}" (last seq: ${lastSeq})`,
         { sessionId: request.sessionId },
       )
     }

@@ -691,14 +691,15 @@ export class LlmUsageLedger extends TypertRemoteService {
       }
     } finally {
       if (usage !== undefined) {
-        const attribution: LlmUsageAttribution | undefined = sessionId === undefined && goalId === undefined && scheduleId === undefined
-          ? undefined
-          : {
+        let attribution: LlmUsageAttribution | undefined
+        if (sessionId !== undefined || goalId !== undefined || scheduleId !== undefined) {
+          attribution = {
             ...sessionId === undefined ? {} : { sessionId },
             ...parentSessionId === undefined ? {} : { parentSessionId },
             ...goalId === undefined ? {} : { goalId },
             ...scheduleId === undefined ? {} : { scheduleId },
           }
+        }
         this.record(options.provider, options.model, usage, new Date(), attribution)
       }
     }

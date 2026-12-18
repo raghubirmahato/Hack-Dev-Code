@@ -12,6 +12,7 @@ import { closeSync, existsSync, openSync, readdirSync, readFileSync, readSync, r
 import { homedir } from 'node:os'
 import { basename, dirname, extname, join, posix, resolve } from 'node:path'
 import type { InstalledApp } from './app-discovery.ts'
+import { McpDirectoryError } from './errors.ts'
 
 /** One subcommand a help text lists. */
 export interface AppCommand {
@@ -179,7 +180,7 @@ function scrubEnvironment(environment: Readonly<Record<string, string | undefine
  */
 export function quoteForCmd(arg: string): string {
   if (/[\r\n\0]/u.test(arg)) {
-    throw new Error('Windows batch arguments cannot contain CR, LF, or NUL characters')
+    throw new McpDirectoryError('Windows batch arguments cannot contain CR, LF, or NUL characters', 'MCP_DIRECTORY_INVALID_ARGUMENT')
   }
   if (/^[\w.:\\/-]+$/u.test(arg)) return arg
   const escaped = arg
@@ -282,8 +283,11 @@ export function programKind(head: Uint8Array): Pick<AppBinary, 'format' | 'subsy
     const pe = view.getUint32(0x3c, true)
     // The optional header starts 24 bytes after "PE\0\0"; its Subsystem field is at offset 68 in both PE32 and PE32+.
     if (pe + 24 + 70 <= head.length && view.getUint32(pe, true) === 0x00004550) {
-      const subsystem = view.getUint16(pe + 24 + 68, true)
-      return { format: 'pe', subsystem: subsystem === 2 ? 'gui' : subsystem === 3 ? 'console' : undefined }
+      const subsystemCode = view.getUint16(pe + 24 + 68, true)
+      let subsystem: AppBinary['subsystem']
+      if (subsystemCode === 2) subsystem = 'gui'
+      else if (subsystemCode === 3) subsystem = 'console'
+      return { format: 'pe', subsystem }
     }
     return { format: 'pe' }
   }
@@ -933,13 +937,10 @@ export function rankClis(clis: readonly AppCli[], app: InstalledApp): AppCli[] {
   const score = (cli: AppCli): number => {
     const stem = basename(cli.label.replaceAll('\\', '/'), extname(cli.label)).toLowerCase()
     const normStem = normalizeStem(stem)
-    const named = (own !== undefined && (stem === own || normStem === normOwn)) || normStem === normName
-      ? 3_000
-      : words.has(stem)
-        ? 2_000
-        : [...words].some(word => stem.startsWith(word) || word.startsWith(stem))
-          ? 1_000
-          : 0
+    let named = 0
+    if ((own !== undefined && (stem === own || normStem === normOwn)) || normStem === normName) named = 3_000
+    else if (words.has(stem)) named = 2_000
+    else if ([...words].some(word => stem.startsWith(word) || word.startsWith(stem))) named = 1_000
     return named + cli.commands.length * 2 + cli.options.length
   }
   return [...clis].sort((a, b) => score(b) - score(a)).slice(0, 4)
@@ -983,14 +984,18 @@ export async function probeApp(app: InstalledApp, options: ProbeOptions): Promis
       fileTypes.push(mime)
     }
   }
+  let accessibility: AppProfile['accessibility']
+  if (platform === 'win32') {
+    accessibility = { api: 'uia', ready: true, note: 'Windows UI Automation reads and operates the app\'s windows.' }
+  } else if (platform === 'linux') {
+    accessibility = { api: 'atspi', ready: false, note: '' }
+  } else {
+    accessibility = { api: 'none', ready: false, note: 'Window automation is not available on this platform.' }
+  }
   const profile: AppProfile = {
     format: 1, id: options.id, name: probedApp.name, platform, probedAt: new Date().toISOString(), app: probedApp,
     clis: [], fileTypes, protocols, com: [], dbus: [], dataDirs: [],
-    accessibility: platform === 'win32'
-      ? { api: 'uia', ready: true, note: 'Windows UI Automation reads and operates the app\'s windows.' }
-      : platform === 'linux'
-        ? { api: 'atspi', ready: false, note: '' }
-        : { api: 'none', ready: false, note: 'Window automation is not available on this platform.' },
+    accessibility,
     running: [], checks: [], notes,
   }
   const binary = probedApp.executable === undefined ? undefined : readBinary(probedApp.executable)
@@ -1171,17 +1176,16 @@ export async function probeApp(app: InstalledApp, options: ProbeOptions): Promis
       const atspi = await run(['python3', '-c', checkScript], { timeoutMs })
       const count = Number(atspi.stdout.trim())
       const ready = atspi.code === 0 && Number.isFinite(count) && count > 0
-      profile.accessibility = ready
-        ? { api: 'atspi', ready: true, note: 'AT-SPI reads and operates the app\'s windows.' }
-        : {
-          api: 'atspi',
-          ready: false,
-          note: atspi.code === 0
-            ? 'AT-SPI is installed, but no desktop apps appear on the accessibility bus'
-              + ' (turn on assistive technologies); only the command line and launch tools work.'
-            : 'AT-SPI is not available (install python3-gi and gir1.2-atspi-2.0 and turn on'
-              + ' assistive technologies); only the command line and launch tools work.',
-        }
+      if (ready) {
+        profile.accessibility = { api: 'atspi', ready: true, note: 'AT-SPI reads and operates the app\'s windows.' }
+      } else {
+        const note = atspi.code === 0
+          ? 'AT-SPI is installed, but no desktop apps appear on the accessibility bus'
+            + ' (turn on assistive technologies); only the command line and launch tools work.'
+          : 'AT-SPI is not available (install python3-gi and gir1.2-atspi-2.0 and turn on'
+            + ' assistive technologies); only the command line and launch tools work.'
+        profile.accessibility = { api: 'atspi', ready: false, note }
+      }
     }
     // D-Bus activation (including Flatpak service exports).
     const dataDirs = (environment['XDG_DATA_DIRS'] || '/usr/local/share:/usr/share').split(':').filter(dir => dir !== '')

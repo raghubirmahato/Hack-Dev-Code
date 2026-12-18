@@ -224,9 +224,17 @@ export class OllamaContext {
 
   private async resolve(root: string, model: string, contextWindow: number | undefined): Promise<string> {
     // Failures throw, so they are not cached and the next request tries again; only a settled answer is kept.
-    if (!await this.isOllama(root)) throw new Error('no Ollama server answered')
+    if (!await this.isOllama(root)) {
+      throw /* plain-error: Internal cache-eviction rejection caught by modelFor(). */ new Error(
+        'no Ollama server answered',
+      )
+    }
     const original = await this.show(root, model)
-    if (original === undefined) throw new Error('Ollama did not describe the model')
+    if (original === undefined) {
+      throw /* plain-error: Internal cache-eviction rejection caught by modelFor(). */ new Error(
+        'Ollama did not describe the model',
+      )
+    }
     const { trained, numCtx } = contextOf(original)
     const wanted = Math.min(contextWindow ?? OLLAMA_DEFAULT_NUM_CTX, trained ?? Number.POSITIVE_INFINITY)
     // The model already asks for enough context, or more would not help.
@@ -239,7 +247,11 @@ export class OllamaContext {
       body: JSON.stringify({ model: variant, from: model, parameters: { num_ctx: wanted }, stream: false }),
       signal: AbortSignal.timeout(60_000),
     })
-    if (!created.ok) throw new Error('Ollama did not create the variant')
+    if (!created.ok) {
+      throw /* plain-error: Internal cache-eviction rejection caught by modelFor(). */ new Error(
+        'Ollama did not create the variant',
+      )
+    }
     return variant
   }
 }

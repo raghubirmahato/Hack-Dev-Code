@@ -250,12 +250,13 @@ export function registerMemoryTools(ctx: Context, service: MemoryStoreService): 
         throw new ToolArgsError(['limit must be an integer between 1 and 50'])
       }
       const kind = args.kind ?? 'all'
+      const episodeOptions = {
+        limit,
+        ...args.scope === undefined ? {} : { scope: args.scope },
+      }
       const rawEpisodes = kind === 'playbook'
         ? []
-        : await service.recallEpisodes(args.query, {
-          limit,
-          ...args.scope === undefined ? {} : { scope: args.scope },
-        })
+        : await service.recallEpisodes(args.query, episodeOptions)
       const episodes = rawEpisodes.map(hit => ({
         id: hit.memory.id,
         content: hit.memory.content,
@@ -264,13 +265,14 @@ export function registerMemoryTools(ctx: Context, service: MemoryStoreService): 
         importance: hit.memory.importance,
         score: Number(hit.score.toFixed(4)),
       }))
+      const playbookOptions = {
+        query: args.query,
+        limit,
+        ...args.domain === undefined ? {} : { domain: args.domain },
+      }
       const rawPlaybooks = kind === 'episode'
         ? []
-        : await service.listPlaybooks({
-          query: args.query,
-          limit,
-          ...args.domain === undefined ? {} : { domain: args.domain },
-        })
+        : await service.listPlaybooks(playbookOptions)
       const playbooks = rawPlaybooks.map(playbook => ({
         id: playbook.id,
         name: playbook.name,

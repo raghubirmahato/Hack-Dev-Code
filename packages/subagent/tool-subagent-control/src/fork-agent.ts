@@ -46,8 +46,8 @@ export function registerForkAgent(ctx: Context, providerName: string): void {
       if (source === undefined) {
         throw new SubagentError(`agent "${args.agent}" is not running, so there is no live conversation to fork; message it to wake it first`, 'CONTINUATION_UNAVAILABLE')
       }
-      // oxlint-disable-next-line typescript/no-deprecated -- Existing Session history read; migration deferred.
-      if (!source.session.snapshotEvents().some(event => event.type === 'turn/end')) {
+      const sourceEvents = await source.session.readEvents()
+      if (!sourceEvents.some(event => event.type === 'turn/end')) {
         throw new SubagentError(`agent "${args.agent}" has not finished a turn yet, so it has no conversation to fork`, 'CONTINUATION_UNAVAILABLE')
       }
       const maxDepth = ctx.subagents.resolveMaxDepth()

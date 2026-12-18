@@ -604,12 +604,11 @@ export class PiAiAdapter extends LlmAdapter {
           watchdog.signal.throwIfAborted()
         }
         // An Ollama server answers with a variant of the model that holds the whole prompt.
-        const wireId = model.api === 'openai-completions'
-          ? await this.ollama.modelFor(
-            model.baseUrl, model.id, model.contextWindow === DEFAULT_CONTEXT_WINDOW ? undefined : model.contextWindow,
-            isOllamaRoute(options.provider),
-          )
-          : model.id
+        let wireId = model.id
+        if (model.api === 'openai-completions') {
+          const requestedWindow = model.contextWindow === DEFAULT_CONTEXT_WINDOW ? undefined : model.contextWindow
+          wireId = await this.ollama.modelFor(model.baseUrl, model.id, requestedWindow, isOllamaRoute(options.provider))
+        }
         const wire = wireId === model.id ? model : { ...model, id: wireId }
         // The last response decides: pi-ai reports each one, and a call it
         // resends ends on the response to the request it sent last.

@@ -101,7 +101,11 @@ function decodeSnapshot(value: unknown): GoalSnapshot {
   }
   const phase = value['phase'] as GoalPhase
   const autoResume = value['autoResume']
-  if (autoResume !== undefined && autoResume !== 'on-boot') throw new Error('goal change goal.autoResume must be on-boot when present')
+  if (autoResume !== undefined && autoResume !== 'on-boot') {
+    throw /* plain-error: Goal replay fold invariant; corrupt log fails loudly. */ new Error(
+      'goal change goal.autoResume must be on-boot when present',
+    )
+  }
   const budget = value['budget'] === undefined ? undefined : decodeBudget(value['budget'])
   const expectedKeys = [
     ...autoResume === undefined ? [] : ['autoResume'],
@@ -126,14 +130,24 @@ function decodeSnapshot(value: unknown): GoalSnapshot {
 
 /** Decode a goal budget: at least one of `tokens`, `usd`, `minutes`, each positive. */
 function decodeBudget(value: unknown): GoalBudget {
-  if (!isRecord(value)) throw new Error('goal change goal.budget must be a record')
+  if (!isRecord(value)) {
+    throw /* plain-error: Goal replay fold invariant; corrupt log fails loudly. */ new Error(
+      'goal change goal.budget must be a record',
+    )
+  }
   const keys = Object.keys(value)
   if (keys.length === 0 || keys.some(key => key !== 'tokens' && key !== 'usd' && key !== 'minutes')) {
-    throw new Error('goal change goal.budget must have only tokens, usd and minutes, and at least one')
+    throw /* plain-error: Goal replay fold invariant; corrupt log fails loudly. */ new Error(
+      'goal change goal.budget must have only tokens, usd and minutes, and at least one',
+    )
   }
   for (const key of keys) {
     const limit = value[key]
-    if (typeof limit !== 'number' || !Number.isFinite(limit) || limit <= 0) throw new Error(`goal change goal.budget.${key} must be positive`)
+    if (typeof limit !== 'number' || !Number.isFinite(limit) || limit <= 0) {
+      throw /* plain-error: Goal replay fold invariant; corrupt log fails loudly. */ new Error(
+        `goal change goal.budget.${key} must be positive`,
+      )
+    }
   }
   return value
 }
@@ -210,7 +224,9 @@ function goalSource(source: MessageSource): GoalMessageSource | undefined {
 function requireSameDefinition(current: GoalSnapshot, next: GoalSnapshot, operation: GoalOperation): void {
   if (next.objective !== current.objective || next.maxGoalRounds !== current.maxGoalRounds
     || next.autoResume !== current.autoResume || JSON.stringify(next.budget) !== JSON.stringify(current.budget)) {
-    throw new Error(`goal ${operation} cannot change objective, maxGoalRounds, autoResume or budget`)
+    throw /* plain-error: Goal replay fold invariant; corrupt log fails loudly. */ new Error(
+      `goal ${operation} cannot change objective, maxGoalRounds, autoResume or budget`,
+    )
   }
 }
 

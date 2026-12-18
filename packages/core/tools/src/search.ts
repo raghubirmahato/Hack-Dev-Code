@@ -61,7 +61,11 @@ export function rankToolSearch(entries: readonly ToolSearchEntry[], query: strin
     }
     if (score > 0) scored.push({ entry, score })
   }
-  scored.sort((a, b) => b.score - a.score || (a.entry.name < b.entry.name ? -1 : a.entry.name > b.entry.name ? 1 : 0))
+  scored.sort((a, b) => {
+    if (b.score !== a.score) return b.score - a.score
+    if (a.entry.name < b.entry.name) return -1
+    return a.entry.name > b.entry.name ? 1 : 0
+  })
   return scored.slice(0, limit).map(item => item.entry)
 }
 

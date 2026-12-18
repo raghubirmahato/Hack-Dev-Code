@@ -185,7 +185,7 @@ export function apply(ctx: ClientContext, config: SyncedConfig<ModelsConfig>): v
     const face: TokenUsageFace = {
       loadUsage: async () => {
         const result = await scope.remote.llmUsage.summary()
-        if (!result.ok) throw new Error(result.error.message)
+        if (!result.ok) throw /* plain-error: Client RPC unwrap for UI token usage error display. */ new Error(result.error.message)
         return result.value
       },
     }

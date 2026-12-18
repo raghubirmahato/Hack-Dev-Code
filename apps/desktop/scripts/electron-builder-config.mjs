@@ -122,9 +122,25 @@ export function createElectronBuilderConfig(
   if (github !== undefined && unsigned && env.DSH_DESKTOP_UPDATE_UNSIGNED !== '1') {
     throw new Error('desktop package: an unsigned build updates from GitHub only with DSH_DESKTOP_UPDATE_UNSIGNED=1, since no signature protects its updates')
   }
-  const update = github !== undefined
-    ? { channel: env.DSH_DESKTOP_UPDATE_CHANNEL ?? (buildVersion.includes('-') ? 'nightly' : 'latest'), github }
-    : unsigned ? undefined : resolveDesktopAutoUpdateConfig(env, resolvedPlatform, resolvedArch)
+  let update
+  if (github !== undefined) {
+    const fallbackChannel = buildVersion.includes('-') ? 'nightly' : 'latest'
+    update = { channel: env.DSH_DESKTOP_UPDATE_CHANNEL ?? fallbackChannel, github }
+  } else if (!unsigned) {
+    update = resolveDesktopAutoUpdateConfig(env, resolvedPlatform, resolvedArch)
+  }
+  let publish = null
+  if (update !== undefined) {
+    if (update.github !== undefined) {
+      // The channel names the feed file (nightly.yml or latest.yml) the installed app's updater asks for.
+      publish = [{
+        provider: 'github', owner: update.github.owner, repo: update.github.repo, channel: update.channel,
+        releaseType: update.channel === 'nightly' ? 'prerelease' : 'release',
+      }]
+    } else {
+      publish = [{ provider: 'generic', url: update.publicUrl, channel: update.channel }]
+    }
+  }
   const packaged = resolveDesktopBuildCommit(env)
   return {
     appId,
@@ -300,15 +316,7 @@ export function createElectronBuilderConfig(
       differentialPackage: true,
     },
     detectUpdateChannel: false,
-    publish: update === undefined
-      ? null
-      : update.github !== undefined
-        // The channel names the feed file (nightly.yml or latest.yml) the installed app's updater asks for.
-        ? [{
-            provider: 'github', owner: update.github.owner, repo: update.github.repo, channel: update.channel,
-            releaseType: update.channel === 'nightly' ? 'prerelease' : 'release',
-          }]
-        : [{ provider: 'generic', url: update.publicUrl, channel: update.channel }],
+    publish,
   }
 }
 

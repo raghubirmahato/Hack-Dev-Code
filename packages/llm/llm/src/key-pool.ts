@@ -155,8 +155,10 @@ export class ApiKeyPool {
    * @param refusal - why it failed; a refused key rests far longer than a throttled one unless the provider named a wait.
    */
   report(key: string, retryAfterMs?: number, refusal: KeyRefusal = 'rate-limit'): void {
-    const rest = retryAfterMs !== undefined && retryAfterMs > 0 ? retryAfterMs
-      : refusal === 'key' ? Math.max(this.cooldownMs, KEY_REFUSED_REST_MS) : this.cooldownMs
+    let rest: number
+    if (retryAfterMs !== undefined && retryAfterMs > 0) rest = retryAfterMs
+    else if (refusal === 'key') rest = Math.max(this.cooldownMs, KEY_REFUSED_REST_MS)
+    else rest = this.cooldownMs
     this.restingUntil.set(key, this.now() + rest)
     if (refusal === 'key') this.refusedKeys.add(key)
     else this.refusedKeys.delete(key)
@@ -341,9 +343,10 @@ export class RouteFailoverPool {
     const key = failoverRouteKey(route)
     const at = this.now()
     const hasHint = retryAfterMs !== undefined && Number.isFinite(retryAfterMs) && retryAfterMs > 0
-    const rest = hasHint
-      ? retryAfterMs
-      : reason === 'quota' ? this.quotaCooldownMs : this.rateLimitCooldownMs
+    let rest: number
+    if (hasHint) rest = retryAfterMs
+    else if (reason === 'quota') rest = this.quotaCooldownMs
+    else rest = this.rateLimitCooldownMs
     this.restingUntil.set(key, at + rest)
     if (hasHint) this.explicitResetUntil.set(key, at + retryAfterMs)
     else this.explicitResetUntil.delete(key)

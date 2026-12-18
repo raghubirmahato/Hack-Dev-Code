@@ -431,10 +431,12 @@ class UiWorkspaceService extends Service implements UiWorkspace {
 
   async deleteSession(sessionId: SessionId): Promise<void> {
     if (this.sessions.delete === undefined) {
-      throw new Error(this.ctx.locale.bind('workspace')('delete.unavailable'))
+      throw /* plain-error: Client UI navigation error when session deletion is unavailable. */ new Error(
+        this.ctx.locale.bind('workspace')('delete.unavailable'),
+      )
     }
     const result = await this.sessions.delete(sessionId)
-    if (!result.ok) throw new Error(result.error.message)
+    if (!result.ok) throw /* plain-error: Client RPC unwrap for UI session delete error display. */ new Error(result.error.message)
     if (this.mainReference?.sessionId === sessionId) this.clearMain()
   }
 

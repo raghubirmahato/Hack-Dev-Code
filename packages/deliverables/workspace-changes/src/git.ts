@@ -314,7 +314,11 @@ export async function restoreTree(git: GitRunner, workspace: GitWorkspace, targe
   const listing = ok(await git.run(['diff-tree', '-r', '--no-renames', '-z', '--name-status', target, backup], {
     cwd: workspace.root, env: workspace.env, signal,
   }), 'git diff-tree')
-  if (listing.truncated) throw new Error('git diff-tree output exceeded the configured cap')
+  if (listing.truncated) {
+    throw /* plain-error: Truncated git diff-tree output guard; package has no dsh-error dependency. */ new Error(
+      'git diff-tree output exceeded the configured cap',
+    )
+  }
   const fields = listing.stdout.split('\0')
   const restored: string[] = []
   const removed: string[] = []

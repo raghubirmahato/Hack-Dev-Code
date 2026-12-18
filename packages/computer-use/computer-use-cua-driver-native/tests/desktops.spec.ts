@@ -130,7 +130,11 @@ describe('GNOME on Wayland without the extension or ydotoold', () => {
       if (file === 'wmctrl' && args[0] === '-lpG') return '0x02a00004  0 4100   105 181  700 480  kali  Untitled 1 - Mousepad\n'
       if (file === 'xprop') return '_NET_CLIENT_LIST_STACKING: window id # 0x2a00004\n'
       // The shell (GNOME's placeholder window) has the keyboard, or Mousepad does.
-      if (file === 'xdotool' && args[0] === 'getactivewindow') return String(covered.popup ? 0x2a00099 : covered.keyboard ? 0x400003 : 0x2a00004)
+      if (file === 'xdotool' && args[0] === 'getactivewindow') {
+        if (covered.popup) return String(0x2a00099)
+        if (covered.keyboard) return String(0x400003)
+        return String(0x2a00004)
+      }
       // Mousepad's own popup belongs to its process; GNOME's placeholder window to none of the listed ones.
       if (file === 'xdotool' && args[0] === 'getwindowpid') return args[1] === String(0x2a00099) ? '4100\n' : ''
       // X reports the root window under the pointer where a native Wayland window covers the point.

@@ -220,7 +220,11 @@ export class PtcWorkflowRun implements WorkflowRun {
     const request = object(value)
     const name = text(request.name, 'host function name')
     const fn = Object.hasOwn(this.hostFunctions, name) ? this.hostFunctions[name] : undefined
-    if (fn === undefined) throw new Error(`workflow host function "${name}" is not available in this run`)
+    if (fn === undefined) {
+      throw /* plain-error: PTC binding error crosses guest boundary; workflow reports structured result. */ new Error(
+        `workflow host function "${name}" is not available in this run`,
+      )
+    }
     return json(await fn(request.input ?? null, { signal: this.controller.signal }))
   }
 
@@ -238,8 +242,9 @@ export class PtcWorkflowRun implements WorkflowRun {
     const callId = ++this.started
     // A named conversation this run already started is continued, with its whole history, instead of started anew.
     const earlier = request.session === undefined ? undefined : this.sessions.get(request.session)
-    const run = earlier !== undefined
-      ? await this.subagents.startActivation({
+    let run: SubagentActivation
+    if (earlier !== undefined) {
+      run = await this.subagents.startActivation({
         provider: this.provider,
         label: `${this.meta.name} child ${callId}`,
         delivery: 'caller',
@@ -250,7 +255,12 @@ export class PtcWorkflowRun implements WorkflowRun {
         parent: this.parent,
         ...request.schema === undefined ? {} : { outputSchema: request.schema },
       })
-      : await this.subagents.startActivation({
+    } else {
+      const agentOptions: { provider?: string; model?: string } = {}
+      if (request.provider !== undefined) agentOptions.provider = request.provider
+      if (request.model !== undefined) agentOptions.model = request.model
+      const hasAgentOptions = request.provider !== undefined || request.model !== undefined
+      run = await this.subagents.startActivation({
         provider: this.provider,
         label: `${this.meta.name} child ${callId}`,
         delivery: 'caller',
@@ -260,13 +270,9 @@ export class PtcWorkflowRun implements WorkflowRun {
         prompt: [{ type: 'text', text: request.prompt }],
         parent: this.parent,
         ...request.schema === undefined ? {} : { outputSchema: request.schema },
-        ...request.provider === undefined && request.model === undefined ? {} : {
-          agentOptions: {
-            ...request.provider === undefined ? {} : { provider: request.provider },
-            ...request.model === undefined ? {} : { model: request.model },
-          },
-        },
+        ...hasAgentOptions ? { agentOptions } : {},
       })
+    }
     if (request.session !== undefined && earlier === undefined) this.sessions.set(request.session, run.childId)
     const record: ChildRecord = { callId, run }
     this.children.set(callId, record)

@@ -327,15 +327,17 @@ export class WebsitePlaybooksService extends Service {
         && trimmedUserComment.length > 0
         && (input.errorMessage === undefined || input.errorMessage.trim().length === 0)
 
-      const mined = hasUserCommentOnly
-        ? await this.ctx.feedbackMiner.ingestThumbsDown({
+      let mined
+      if (hasUserCommentOnly) {
+        mined = await this.ctx.feedbackMiner.ingestThumbsDown({
           sessionId,
           messageId: `${domain}:${input.action?.trim() || 'interaction'}`,
           category: 'website-playbook',
           comment: trimmedUserComment,
           domain,
         })
-        : await this.ctx.feedbackMiner.ingestToolError({
+      } else {
+        mined = await this.ctx.feedbackMiner.ingestToolError({
           sessionId,
           tool: input.tool?.trim() || this.defaultToolName,
           ...input.errorCode === undefined ? {} : { errorCode: input.errorCode },
@@ -345,6 +347,7 @@ export class WebsitePlaybooksService extends Service {
             : { argsSummary: JSON.stringify({ domain, action: input.action, selector: input.selector }) },
           domain,
         })
+      }
 
       if (mined.proposal === undefined) {
         return {

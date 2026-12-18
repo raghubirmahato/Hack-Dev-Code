@@ -283,7 +283,9 @@ export function apply(ctx: Context, config: Config, internals: ToolVideoInternal
             // saveImages returns one reference per input, in input order.
             const ref = refs[index] as ImageAttachmentRef
             if (ref.mediaType === 'image/gif') {
-              throw new Error(`cannot read "${target.displayPath}": the attachment service stored a JPEG frame as GIF`)
+              throw /* plain-error: Invariant guard; saveImages never converts JPEG frames to GIF. */ new Error(
+                `cannot read "${target.displayPath}": the attachment service stored a JPEG frame as GIF`,
+              )
             }
             const { attachmentId, mediaType, bytes, width, height } = ref
             return { time: frame.timeSeconds, attachmentId, mediaType, bytes, width, height }

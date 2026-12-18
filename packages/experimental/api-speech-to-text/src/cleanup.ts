@@ -116,7 +116,9 @@ export async function cleanDictationTranscript(
   const timeoutMs = Math.max(50, options.timeoutMs ?? DEFAULT_CLEANUP_TIMEOUT_MS)
   const timeoutController = new AbortController()
   const timer = setTimeout(() => {
-    timeoutController.abort(new Error('Dictation clean-up timed out'))
+    timeoutController.abort(
+      /* plain-error: AbortController timeout reason for dictation cleanup. */ new Error('Dictation clean-up timed out'),
+    )
   }, timeoutMs)
 
   const combined = options.signal === undefined

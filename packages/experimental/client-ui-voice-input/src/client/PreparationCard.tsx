@@ -150,22 +150,23 @@ export function VoicePreparation({ useSpeechReadiness, useAccountSignIn, signIn,
   const signInPresent = useAccountSignIn(present => present)
   const [saving, setSaving] = useState(false), [error, setError] = useState('')
   const [vocabInput, setVocabInput] = useState('')
-  const configure = async (patch: SpeechSelectionPatch): Promise<void> => {
+  const configureProp = props.configure
+  const configure = useCallback(async (patch: SpeechSelectionPatch): Promise<void> => {
     setSaving(true); setError('')
-    try { await props.configure(patch) } catch (failure) { setError(failure instanceof Error ? failure.message : String(failure)) }
+    try { await configureProp(patch) } catch (failure) { setError(failure instanceof Error ? failure.message : String(failure)) }
     finally { setSaving(false) }
-  }
+  }, [configureProp])
   const selected = selectedProvider(catalog)
   const cloud = catalog?.providers.find(provider => provider.location === 'cloud')
   const cleanupEnabled = catalog?.dictation?.cleanup ?? true
   const vocabulary = catalog?.dictation?.vocabulary ?? []
-  const addVocabularyTerm = (): void => {
+  const addVocabularyTerm = useCallback((): void => {
     const trimmed = vocabInput.trim()
     if (trimmed === '') return
     setVocabInput('')
     if (vocabulary.some(term => term.toLowerCase() === trimmed.toLowerCase())) return
     void configure({ vocabulary: [...vocabulary, trimmed] })
-  }
+  }, [configure, vocabInput, vocabulary])
   const removeVocabularyTerm = (term: string): void => {
     void configure({ vocabulary: vocabulary.filter(item => item !== term) })
   }

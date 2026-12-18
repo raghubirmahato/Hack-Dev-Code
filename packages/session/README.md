@@ -37,6 +37,7 @@ The group covers durable storage (Session data service, persistence seam, backen
 | [`session-persistence/`](session-persistence/README.md) | Defines the durable session-storage service and the shared write coordination every backend composes | `ctx.sessionPersistence` |
 | [`session-persistence-jsonl/`](session-persistence-jsonl/README.md) | Shipped backend: immutable canonical generation filenames per Session with exclusive successor publication, optionally Zstandard-compressed | registers on `ctx.sessionPersistence` |
 | [`session-persistence-sqlite/`](session-persistence-sqlite/README.md) | SQLite backend: stores one row per Session event with SQL queries, legacy JSONL import, and concurrent reader/writer coordination | registers on `ctx.sessionPersistence` |
+| [`session-store-switch/`](session-store-switch/README.md) | Migrates a home between JSONL and SQLite session storage (`hackdev sessions store`) with backups | library — no ctx key |
 | [`session-checkpoint-policy/`](session-checkpoint-policy/README.md) | Makes model requests, top-level tool side effects, and completed steps durable before the next action | wraps `ctx.llm` and `ctx.tools` |
 | [`session-log-deepseek/`](session-log-deepseek/README.md) | Uploads the incremental canonical log as optional official DeepSeek request metadata | contributes `dsh_session_log` |
 

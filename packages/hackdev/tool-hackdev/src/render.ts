@@ -143,11 +143,14 @@ function isUnfinished(task: HackDevTask): boolean {
 }
 
 function taskLine(t: HackDevTask): string {
+  let verifiedTag: string | undefined
+  if (t.verified === true) verifiedTag = 'fact-checked'
+  else if (t.verified === false) verifiedTag = 'fact-check FAILED'
   const tags = [
     t.status,
     t.role,
     t.wave !== undefined && t.wave > 1 ? `wave ${t.wave}` : undefined,
-    t.verified === true ? 'fact-checked' : t.verified === false ? 'fact-check FAILED' : undefined,
+    verifiedTag,
     t.subtasks !== undefined ? `split into ${t.subtasks}` : undefined,
     t.replaced === true ? 'replaced by a follow-up' : undefined,
   ].filter((tag): tag is string => tag !== undefined)

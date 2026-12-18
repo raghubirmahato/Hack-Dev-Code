@@ -176,9 +176,12 @@ export class LearningSettingsController {
 
   private setBusy(key: string, busy: boolean): void {
     const snap = this.store.getSnapshot()
-    const next = busy
-      ? (snap.busyKeys.includes(key) ? snap.busyKeys : [...snap.busyKeys, key])
-      : snap.busyKeys.filter(entry => entry !== key)
+    let next = snap.busyKeys
+    if (busy) {
+      if (!snap.busyKeys.includes(key)) next = [...snap.busyKeys, key]
+    } else {
+      next = snap.busyKeys.filter(entry => entry !== key)
+    }
     if (next !== snap.busyKeys) this.store.set({ ...snap, busyKeys: next })
   }
 }

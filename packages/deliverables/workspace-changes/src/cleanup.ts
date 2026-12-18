@@ -81,7 +81,9 @@ export async function existingSessions(sessionsDir: string): Promise<Set<string>
   const ids = new Set<string>()
   // The SQLite store keeps Sessions as rows in `.segments`, with no folder each: every one would read as deleted.
   if ((await readdir(sessionsDir)).includes('.segments')) {
-    throw new Error(`Sessions under ${sessionsDir} are stored in SQLite; the checkpoint cleanup reads only JSONL Session folders, so it deletes nothing`)
+    throw /* plain-error: Cleanup guard refusing SQLite session store; no dsh-error dependency. */ new Error(
+      `Sessions under ${sessionsDir} are stored in SQLite; the checkpoint cleanup reads only JSONL Session folders, so it deletes nothing`,
+    )
   }
   for (const project of await readdir(sessionsDir, { withFileTypes: true })) {
     if (!project.isDirectory()) continue

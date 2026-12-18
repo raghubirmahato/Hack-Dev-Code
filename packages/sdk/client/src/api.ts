@@ -85,7 +85,7 @@ export class HackDevCode implements AsyncDisposable {
         try {
           await this.clientInstance.close()
         } catch (cleanupError: unknown) {
-          throw new AggregateError(
+          throw /* plain-error: Public start() contract exposes init and cleanup failures via AggregateError. */ new AggregateError(
             [error, cleanupError],
             'Hack Dev Code initialization and cleanup failed',
           )

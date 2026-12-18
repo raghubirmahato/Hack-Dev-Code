@@ -395,10 +395,16 @@ describe('pinned SHA-256 first-use model downloads', () => {
       vad: makeAsset('vad.onnx'),
     }
 
+    const requestUrl = (input: Parameters<typeof fetch>[0]): string => {
+      if (typeof input === 'string') return input
+      if (input instanceof URL) return input.href
+      return input.url
+    }
+
     let fetchCount = 0
     const fakeFetch: typeof fetch = (input) => {
       fetchCount += 1
-      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url
+      const url = requestUrl(input)
       const name = url.split('/').at(-1) ?? ''
       const body = payloads[name]
       if (body === undefined) return Promise.resolve(new Response(null, { status: 404 }))
@@ -447,7 +453,7 @@ describe('pinned SHA-256 first-use model downloads', () => {
     let p1InFlight = 0
     const allP1Started = Promise.withResolvers<undefined>()
     const raceFetch: typeof fetch = (input, init) => {
-      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url
+      const url = requestUrl(input)
       const name = url.split('/').at(-1) ?? ''
       const body = payloads[name]
       if (body === undefined) return Promise.resolve(new Response(null, { status: 404 }))

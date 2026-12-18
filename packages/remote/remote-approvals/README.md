@@ -9,9 +9,9 @@ kind: "package-reference"
 
 This opt-in plugin delivers remote status notifications and tool-call approval requests from the installable Web app over direct RFC 8292 Web Push (`ES256` VAPID) with no custom relay server. Remote devices pair through short-lived single-use codes, authenticate with SHA-256-hashed bearer tokens, and are bounded by a sender allowlist, a configurable risk-tier approval cap, sliding-window rate limits, and a persistent immediate kill switch.
 
-It complements (and does not overlap with) `@hackdevcode/dsh-device-hub` and `@hackdevcode/dsh-client-ui-device-info`: Device Hub tracks live connected browser peers and remote logout inside the Host with no external push transport, whereas Remote Approvals delivers out-of-band Web Push notifications and phone-side tool-call decisions through the user's own HTTPS tunnel when enabled.
-
 ## Use this package
+
+This plugin complements `@hackdevcode/dsh-device-hub` and `@hackdevcode/dsh-client-ui-device-info`: Device Hub tracks live connected browser peers and remote logout inside the Host with no external push transport, whereas Remote Approvals delivers out-of-band Web Push notifications and phone-side tool-call decisions through the user's own HTTPS tunnel when enabled.
 
 The Web app bundle mounts `@hackdevcode/dsh-remote-approvals` disabled by default (`disabled: true`), and `enabled` also defaults to `false` inside the plugin configuration. Enable it in a profile patch and supply your own HTTPS tunnel URL (for example Tailscale Funnel, Cloudflare Tunnel, or a reverse proxy):
 

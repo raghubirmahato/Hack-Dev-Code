@@ -199,7 +199,7 @@ function registerUi(ctx: Context): void {
           mode,
           content: [{ type: 'text', text }],
         })
-        if (!result.ok) throw new Error(result.error.message)
+        if (!result.ok) throw /* plain-error: Client RPC unwrap for live-talk prompt send failure. */ new Error(result.error.message)
       },
       isTurnRunning: () => sessionRunning(sessionId),
       async* speak(text, languageHint, signal) {

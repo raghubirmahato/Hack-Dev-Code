@@ -465,13 +465,21 @@ export class DesktopHostProcess {
         'desktop liveness',
         abort.signal,
       )
-      if (response.type !== 'ping') throw new Error('desktop liveness: Host answered with a different control response')
+      if (response.type !== 'ping') {
+        throw /* plain-error: Electron host liveness watchdog control protocol mismatch. */ new Error(
+          'desktop liveness: Host answered with a different control response',
+        )
+      }
       if (!this.livenessInactive()) this.missedPings = 0
     } catch {
       if (this.livenessInactive() || abort.signal.aborted) return
       this.missedPings += 1
       if (this.missedPings >= HOST_LIVENESS_MAX_MISSES) {
-        this.fail(new Error('desktop Host stopped responding'))
+        this.fail(
+          /* plain-error: Electron host liveness watchdog failure at desktop process boundary. */ new Error(
+            'desktop Host stopped responding',
+          ),
+        )
       }
     } finally {
       if (this.livenessAbort === abort) this.livenessAbort = undefined

@@ -34,6 +34,12 @@
             name: '@hackdevcode/dsh-tool-fs-search'
             config:
               sampleOverCapGlobResults: false
+          - id: tool-lsp
+            name: '@hackdevcode/dsh-tool-lsp'
+          - id: tool-audio
+            name: '@hackdevcode/dsh-tool-audio'
+          - id: tool-video
+            name: '@hackdevcode/dsh-tool-video'
           - id: tool-jobs
             name: '@hackdevcode/dsh-tool-jobs'
           - id: tool-schedule
@@ -108,6 +114,15 @@
                   provider: spawn
               - id: tool-workflow
                 name: '@hackdevcode/dsh-tool-workflow'
+              - id: tool-hackdev
+                name: '@hackdevcode/dsh-tool-hackdev'
+                config:
+                  subagentProvider: spawn
+                  maxTasks: 24
+                  maxParallel: 6
+                  maxWaves: 6
+                  maxFixRounds: 4
+                  builderIsolation: worktree
           - id: tool-ask-user
             name: '@hackdevcode/dsh-tool-ask-user'
           - id: tool-todo

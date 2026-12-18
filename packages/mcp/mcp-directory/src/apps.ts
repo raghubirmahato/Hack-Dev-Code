@@ -214,25 +214,32 @@ export function appSkillBody(
     const commands = cli.commands.slice(0, 40).map(command => command.name).join(', ')
     return `- ${cli.label}${cli.version === undefined ? '' : ` (${cli.version})`}${commands === '' ? '' : `: ${commands}`}`
   })
-  const second = profile.com.length > 0
-    ? `${tool('com')} with COM (${profile.com.slice(0, 4).join(', ')}): a PowerShell script with \`$app\` bound to the app's object`
-    : profile.dbus.length > 0
-      ? `${tool('dbus')} with D-Bus (${profile.dbus.join(', ')}): introspect, then call methods`
-      : mode === 'cli' ? '' : `${tool('launch')} with arguments or a file to open`
+  let second = ''
+  if (profile.com.length > 0) {
+    second = `${tool('com')} with COM (${profile.com.slice(0, 4).join(', ')}): a PowerShell script with \`$app\` bound to the app's object`
+  } else if (profile.dbus.length > 0) {
+    second = `${tool('dbus')} with D-Bus (${profile.dbus.join(', ')}): introspect, then call methods`
+  } else if (mode !== 'cli') {
+    second = `${tool('launch')} with arguments or a file to open`
+  }
   const failed = profile.checks.filter(check => !check.ok)
   const windows = `${tool('launch')} or ${tool('windows')}, then ${tool('ui_tree')} to read the numbered controls, then ${tool('ui_act')} (invoke, click, set_value, toggle, expand, select, focus), ${tool('keys')} and ${tool('type')}. Read ${tool('ui_tree')} again after every change; use ${tool('screenshot')} only when layout or pictures matter. ${tool('close')} closes only what you launched; it asks before losing work unless forced.`
+  const secondPrefix = mode !== 'gui' && clis.length > 0 ? 'Next, ' : 'Use '
+  const windowTiming = mode === 'hybrid' ? 'only when neither can do it' : 'to drive the interface'
   const steps = [
     `Call ${tool('info')} first: it lists every command, option, file type, automation interface, the window map, the guide and the playbook.`,
     ...recipes.length > 0 ? ['Prefer the tested operations (the `do_` tools below): they were built and checked for this app.'] : [],
     ...mode !== 'gui' && clis.length > 0
       ? [`Use ${tool('cli')} whenever the task can be done from the command line; ${tool('help')} reads the help of any subcommand.`]
       : [],
-    ...second === '' ? [] : [`${mode !== 'gui' && clis.length > 0 ? 'Next, ' : 'Use '}${second}.`],
-    ...mode === 'cli' ? [] : [`Use the window tools ${mode === 'hybrid' ? 'only when neither can do it' : 'to drive the interface'}: ${windows}`],
+    ...second === '' ? [] : [`${secondPrefix}${second}.`],
+    ...mode === 'cli' ? [] : [`Use the window tools ${windowTiming}: ${windows}`],
     `When you work out how a task is done, record it with ${tool('learn')} so the next session repeats it.`,
     `When a tool fails, gives a wrong result or a feature you need is missing, call ${tool('report_issue')}; the person can then have it fixed.`,
   ].map((step, index) => `${String(index + 1)}. ${step}`)
-  const modeText = mode === 'cli' ? 'a command-line program (it has no windows to drive)' : mode === 'gui' ? 'driven through its windows' : 'driven through its command line and its windows'
+  let modeText = 'driven through its command line and its windows'
+  if (mode === 'cli') modeText = 'a command-line program (it has no windows to drive)'
+  else if (mode === 'gui') modeText = 'driven through its windows'
   return [
     `# ${profile.name} (App Control)`,
     '',

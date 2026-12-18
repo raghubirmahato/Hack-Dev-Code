@@ -173,7 +173,10 @@ export class DeepSeekLlmApiExtensionRegistry extends Service {
   ): () => Promise<void> {
     const headerName = name as string
     if (!HEADER_NAME.test(headerName)) {
-      throw new Error(`deepseek-llm-api-extensions: header ${JSON.stringify(headerName)} must be a lowercase x-hack-dev-code- name of hyphen-separated ASCII letters and digits`)
+      throw /* plain-error: Plugin header-registration contract invariant matching sibling checks. */ new Error(
+        `deepseek-llm-api-extensions: header ${JSON.stringify(headerName)} must be a lowercase x-hack-dev-code- `
+        + 'name of hyphen-separated ASCII letters and digits',
+      )
     }
     if (ADAPTER_HEADERS.has(headerName)) {
       throw new Error(`deepseek-llm-api-extensions: header ${JSON.stringify(headerName)} is reserved by the adapter`)

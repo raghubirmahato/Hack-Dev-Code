@@ -235,11 +235,9 @@ function revisedTask(
   if (patch.active === false) status = 'paused'
   else if (patch.active === true || changedRule && current.status === 'ended') status = 'active'
   const { pendingDelivery, budget: currentBudget, budgetExceeded: currentBudgetExceeded, ...kept } = current
-  const nextBudget = patch.budget === undefined
-    ? currentBudget
-    : patch.budget === null
-      ? undefined
-      : resolveScheduleBudget(patch.budget)
+  let nextBudget = currentBudget
+  if (patch.budget === null) nextBudget = undefined
+  else if (patch.budget !== undefined) nextBudget = resolveScheduleBudget(patch.budget)
   const clearBudgetExceeded = patch.budget !== undefined || patch.active === true
   return scheduleTaskSchema.parse({
     ...kept, record, target: nextTarget,

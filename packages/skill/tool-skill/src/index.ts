@@ -391,9 +391,9 @@ const FILE_ACTIVATION_TOOLS = new Set([
 function extractFilePath(args: unknown): string | undefined {
   if (typeof args !== 'object' || args === null || Array.isArray(args)) return undefined
   const record = args as Record<string, unknown>
-  const raw = typeof record.file_path === 'string' ? record.file_path
-    : typeof record.path === 'string' ? record.path
-      : undefined
+  let raw: string | undefined
+  if (typeof record.file_path === 'string') raw = record.file_path
+  else if (typeof record.path === 'string') raw = record.path
   if (raw === undefined) return undefined
   const trimmed = raw.trim()
   return trimmed.length > 0 ? trimmed : undefined

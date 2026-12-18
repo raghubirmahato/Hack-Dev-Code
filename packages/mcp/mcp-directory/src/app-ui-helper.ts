@@ -281,11 +281,9 @@ export class PersistentJsonLinesHelper {
       if (active.timer !== undefined) clearTimeout(active.timer)
       active.cleanupSignal?.()
       const rawError = parsed['error']
-      const errorText = typeof rawError === 'string'
-        ? rawError
-        : rawError !== undefined && rawError !== null
-          ? JSON.stringify(rawError)
-          : ''
+      let errorText = ''
+      if (typeof rawError === 'string') errorText = rawError
+      else if (rawError !== undefined && rawError !== null) errorText = JSON.stringify(rawError)
       if (errorText.length > 0) {
         active.reject(new HarnessError(errorText, 'APP_UI_HELPER_REQUEST_FAILED'))
       } else if (hasId && typeof parsed['result'] === 'object' && parsed['result'] !== null) {
@@ -339,7 +337,7 @@ export class PersistentJsonLinesHelper {
     } catch (error) {
       this.current = undefined
       next.cleanupSignal?.()
-      next.reject(error instanceof Error ? error : new Error(String(error)))
+      next.reject(error instanceof Error ? error : new HarnessError(String(error), 'APP_UI_HELPER_START_FAILED'))
       this.pump()
       return
     }

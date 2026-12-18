@@ -3,7 +3,8 @@
  * tested operations and guide an agent session then builds; Update has an agent fix reported problems or re-check them.
  */
 
-import { useDeferredValue, useEffect, useMemo, useState } from 'react'
+import { useCallback, useDeferredValue, useEffect, useMemo, useState } from 'react'
+import type { ReactNode } from 'react'
 import { Button, Modal, StateDot, Switch, Tag, Toast, useClipboardCopy } from '@hackdevcode/dsh-client-ui-primitives/client'
 import { TextSearchIndex } from '@hackdevcode/dsh-util-text-search'
 import { normalizeAppKey } from './apps-store.ts'
@@ -114,11 +115,14 @@ function isCheckingApp(app: AppRow, pending: AppPendingEntry | undefined): boole
 
 /** What a connected app offers, in one line. */
 function summary(t: AppsPageProps['t'], app: AppRow): string {
-  const cliText = app.clis.length === 0
-    ? t('appNoCli')
-    : app.commands === 0
-      ? t('appCliNoCommands', { list: app.clis.join(', ') })
-      : t(app.commands === 1 ? 'appCliOne' : 'appCli', { list: app.clis.join(', '), count: app.commands })
+  let cliText: string
+  if (app.clis.length === 0) {
+    cliText = t('appNoCli')
+  } else if (app.commands === 0) {
+    cliText = t('appCliNoCommands', { list: app.clis.join(', ') })
+  } else {
+    cliText = t(app.commands === 1 ? 'appCliOne' : 'appCli', { list: app.clis.join(', '), count: app.commands })
+  }
   const parts = [cliText]
   if (app.recipes !== undefined && app.recipes > 0) {
     parts.unshift(t(app.recipes === 1 ? 'appRecipesOne' : 'appRecipes', { count: app.recipes }))
@@ -136,6 +140,40 @@ function summary(t: AppsPageProps['t'], app: AppRow): string {
     parts.push(t(app.controls === 1 ? 'appControlsOne' : 'appControls', { count: app.controls }))
   }
   return parts.join(' · ')
+}
+
+function connectedStatusBadge(
+  t: AppsPageProps['t'],
+  options: {
+    readonly checking: boolean
+    readonly enabled: boolean
+    readonly startFailed: boolean
+    readonly errorNote: string
+    readonly anyCheckFailed: boolean
+    readonly hasA11yIssue: boolean
+  },
+): { readonly tone: 'neutral' | 'danger' | 'warning' | 'success'; readonly label: string } {
+  if (options.checking) return { tone: 'neutral', label: t('appStatusChecking') }
+  if (!options.enabled) return { tone: 'neutral', label: t('appOff') }
+  if (options.startFailed || options.errorNote !== '') return { tone: 'danger', label: t('appStatusUnavailable') }
+  if (options.anyCheckFailed || options.hasA11yIssue) return { tone: 'warning', label: t('appStatusLimited') }
+  return { tone: 'success', label: t('appReady') }
+}
+
+function installedStatusBadge(
+  t: AppsPageProps['t'],
+  connected: AppRow,
+  missingProfile: boolean,
+): { readonly tone: 'warning' | 'neutral' | 'success'; readonly label: string } {
+  if (missingProfile) return { tone: 'warning', label: t('appNeedsReconnect') }
+  if (!connected.enabled) return { tone: 'neutral', label: t('appOff') }
+  return { tone: 'success', label: t('appConnected') }
+}
+
+function recheckConfirmKey(mapChoice: boolean, missingProfile: boolean): 'appRecheckAndMap' | 'appReconnect' | 'appRefresh' {
+  if (mapChoice) return 'appRecheckAndMap'
+  if (missingProfile) return 'appReconnect'
+  return 'appRefresh'
 }
 
 /** Labeled MCP server path with a one-click copy action. */
@@ -171,10 +209,10 @@ function ConnectedAppCard({
   readonly t: AppsPageProps['t']
   readonly app: AppRow
   readonly pending: AppPendingEntry | undefined
-  readonly onToggle: (enabled: boolean) => void
-  readonly onRecheck: (missingProfile: boolean) => void
-  readonly onDisconnect: () => void
-  readonly onImprove: () => void
+  readonly onToggle: (app: AppRow, enabled: boolean) => void
+  readonly onRecheck: (app: AppRow, missingProfile: boolean) => void
+  readonly onDisconnect: (app: AppRow) => void
+  readonly onImprove: (app: AppRow) => void
   readonly onOpenSession: (sessionId: string) => void
 }) {
   const [detailsOpen, setDetailsOpen] = useState(false)
@@ -198,23 +236,51 @@ function ConnectedAppCard({
   const probeNotes = app.probeNotes ?? []
   const hasDetails = passingDetails.length > 0 || probeNotes.length > 0 || recentIssues.length > 0
   const busy = pending !== undefined
+  const status = connectedStatusBadge(t, {
+    checking,
+    enabled: app.enabled,
+    startFailed,
+    errorNote,
+    anyCheckFailed,
+    hasA11yIssue: a11yIssue !== undefined,
+  })
+
+  const handleToggle = useCallback((enabled: boolean) => { onToggle(app, enabled) }, [app, onToggle])
+  const handleRecheck = useCallback(() => { onRecheck(app, missingProfile) }, [app, missingProfile, onRecheck])
+  const handleDisconnect = useCallback(() => { onDisconnect(app) }, [app, onDisconnect])
+  const handleImprove = useCallback(() => { onImprove(app) }, [app, onImprove])
+  const handleOpenSession = useCallback(() => {
+    if (build !== undefined) onOpenSession(build.sessionId)
+  }, [build, onOpenSession])
+  const toggleDetails = useCallback(() => { setDetailsOpen(open => !open) }, [])
+
+  let buildStatusNode: ReactNode = null
+  if (build !== undefined) {
+    if (building) {
+      buildStatusNode = (
+        <span role="status" className={css.inlineStatus}>
+          <StateDot state="ongoing" size={12} />
+          {t(BUILDING_LABELS[build.kind] ?? 'appBuildingBuild')}
+        </span>
+      )
+    } else if (queued) {
+      buildStatusNode = (
+        <span role="status" className={css.inlineStatus}>
+          <StateDot state="idle" size={12} />
+          {t('appBuildQueued')}
+        </span>
+      )
+    } else {
+      buildStatusNode = <span className={css.warning}>{t('appBuildFailed', { note: build.note })}</span>
+    }
+  }
 
   return (
     <li className={css.card}>
       <div className={css.head}>
         <span className={css.name}>{app.title}</span>
         {app.version !== '' && <Tag tone="neutral">{app.version}</Tag>}
-        {checking ? (
-          <Tag tone="neutral">{t('appStatusChecking')}</Tag>
-        ) : !app.enabled ? (
-          <Tag tone="neutral">{t('appOff')}</Tag>
-        ) : startFailed || errorNote !== '' ? (
-          <Tag tone="danger">{t('appStatusUnavailable')}</Tag>
-        ) : anyCheckFailed || a11yIssue !== undefined ? (
-          <Tag tone="warning">{t('appStatusLimited')}</Tag>
-        ) : (
-          <Tag tone="success">{t('appReady')}</Tag>
-        )}
+        <Tag tone={status.tone}>{status.label}</Tag>
         {modeKey !== undefined && <Tag tone="neutral">{t(modeKey)}</Tag>}
         {app.playbook && <Tag tone="neutral">{t('appPlaybook')}</Tag>}
         {issues > 0 && <Tag tone="warning">{t(issues === 1 ? 'appIssuesOne' : 'appIssues', { count: issues })}</Tag>}
@@ -227,7 +293,7 @@ function ConnectedAppCard({
             </span>
           )}
           {needsUpdate && (
-            <Button variant="primary" size="sm" disabled={busy} onClick={onImprove}>
+            <Button variant="primary" size="sm" disabled={busy} onClick={handleImprove}>
               {t('appUpdate')}
             </Button>
           )}
@@ -235,17 +301,17 @@ function ConnectedAppCard({
             checked={app.enabled}
             disabled={busy}
             label={t('appSwitch', { name: app.title })}
-            onChange={onToggle}
+            onChange={handleToggle}
           />
           <Button
             variant={missingProfile ? 'primary' : 'outline'}
             size="sm"
             disabled={busy}
-            onClick={() => { onRecheck(missingProfile) }}
+            onClick={handleRecheck}
           >
             {t(missingProfile ? 'appReconnect' : 'appRefresh')}
           </Button>
-          <Button variant="ghost" size="sm" disabled={busy} onClick={onDisconnect}>
+          <Button variant="ghost" size="sm" disabled={busy} onClick={handleDisconnect}>
             {t('appRemove')}
           </Button>
         </span>
@@ -253,21 +319,9 @@ function ConnectedAppCard({
       <p className={css.text}>{summary(t, app)}</p>
       {build !== undefined && (
         <div className={css.head}>
-          {building ? (
-            <span role="status" className={css.inlineStatus}>
-              <StateDot state="ongoing" size={12} />
-              {t(BUILDING_LABELS[build.kind] ?? 'appBuildingBuild')}
-            </span>
-          ) : queued ? (
-            <span role="status" className={css.inlineStatus}>
-              <StateDot state="idle" size={12} />
-              {t('appBuildQueued')}
-            </span>
-          ) : (
-            <span className={css.warning}>{t('appBuildFailed', { note: build.note })}</span>
-          )}
+          {buildStatusNode}
           {build.sessionId !== '' && (
-            <Button variant="ghost" size="sm" onClick={() => { onOpenSession(build.sessionId) }}>
+            <Button variant="ghost" size="sm" onClick={handleOpenSession}>
               {t('appOpenSession')}
             </Button>
           )}
@@ -282,7 +336,7 @@ function ConnectedAppCard({
             </Tag>
           ))}
           {hasDetails && (
-            <Button variant="ghost" size="sm" onClick={() => { setDetailsOpen(open => !open) }}>
+            <Button variant="ghost" size="sm" onClick={toggleDetails}>
               {t(detailsOpen ? 'appDetailsHide' : 'appDetailsShow')}
             </Button>
           )}
@@ -310,6 +364,61 @@ function ConnectedAppCard({
       <p className={css.text}>{t('appTools', { id: app.id })}</p>
       <ServerPathRow t={t} path={app.server} />
       {errorNote !== '' && <p className={css.note}>{errorNote}</p>}
+    </li>
+  )
+}
+
+function InstalledAppCard({
+  t, app, connected, pending, onConnect, onReconnect,
+}: {
+  readonly t: AppsPageProps['t']
+  readonly app: InstalledAppRow
+  readonly connected: AppRow | undefined
+  readonly pending: AppPendingEntry | undefined
+  readonly onConnect: (app: InstalledAppRow) => void
+  readonly onReconnect: (app: AppRow, missingProfile: boolean) => void
+}) {
+  const missingProfile = connected !== undefined && isMissingProfileNote(connected.note)
+  const badge = connected === undefined ? undefined : installedStatusBadge(t, connected, missingProfile)
+  const handleConnect = useCallback(() => { onConnect(app) }, [app, onConnect])
+  const handleReconnect = useCallback(() => {
+    if (connected !== undefined) onReconnect(connected, true)
+  }, [connected, onReconnect])
+
+  let actionNode: ReactNode = null
+  if (pending !== undefined) {
+    actionNode = (
+      <span role="status" className={css.inlineStatus}>
+        <StateDot state="ongoing" size={12} />
+        {t(PENDING_LABELS[pending.kind])}
+      </span>
+    )
+  } else if (missingProfile) {
+    actionNode = (
+      <Button variant="primary" size="sm" onClick={handleReconnect}>
+        {t('appReconnect')}
+      </Button>
+    )
+  } else if (connected === undefined) {
+    actionNode = (
+      <Button variant="primary" size="sm" onClick={handleConnect}>
+        {t('appConnect')}
+      </Button>
+    )
+  }
+
+  return (
+    <li className={css.card}>
+      <div className={css.head}>
+        <span className={css.name}>{app.name}</span>
+        {app.version !== '' && <Tag tone="neutral">{app.version}</Tag>}
+        <Tag tone="neutral">{kindLabel(t, app.kind)}</Tag>
+        {badge !== undefined && <Tag tone={badge.tone}>{badge.label}</Tag>}
+        {actionNode !== null && <span className={css.actions}>{actionNode}</span>}
+      </div>
+      {app.publisher !== '' && <p className={css.text}>{app.publisher}</p>}
+      {app.description !== '' && <p className={css.text}>{app.description}</p>}
+      {app.executable !== '' && <code className={css.code}>{app.executable}</code>}
     </li>
   )
 }
@@ -371,17 +480,17 @@ export function AppsPage({
   const visibleInstalled = shownInstalled.slice(0, visibleLimit)
   const remainingCount = shownInstalled.length - visibleInstalled.length
 
-  const openRecheck = (app: AppRow, missingProfile: boolean): void => {
+  const openRecheck = useCallback((app: AppRow, missingProfile: boolean): void => {
     setMapChoice(false)
     setModal({ kind: 'recheck', app, missingProfile })
-  }
-  const openDisconnect = (app: AppRow): void => {
+  }, [])
+  const openDisconnect = useCallback((app: AppRow): void => {
     setModal({ kind: 'disconnect', app })
-  }
-  const closeModal = (): void => { setModal(undefined) }
+  }, [])
+  const closeModal = useCallback((): void => { setModal(undefined) }, [])
 
   // Connect is one click: the command line and interfaces are read without opening the app; Check again maps windows.
-  const connect = (app: InstalledAppRow): void => {
+  const connect = useCallback((app: InstalledAppRow): void => {
     runAction(
       app.key,
       'connect',
@@ -393,9 +502,9 @@ export function AppsPage({
       },
       fallbackError,
     )
-  }
+  }, [connectApp, fallbackError, refreshSnapshot, runAction, t])
 
-  const confirmRecheck = (app: AppRow): void => {
+  const confirmRecheck = useCallback((app: AppRow): void => {
     const map = mapChoice
     closeModal()
     runAction(
@@ -409,10 +518,10 @@ export function AppsPage({
       },
       fallbackError,
     )
-  }
+  }, [closeModal, fallbackError, mapChoice, refreshApp, refreshSnapshot, runAction, t])
 
   // An agent session fixes the reported problems, re-checks the tools after an app update, or builds them.
-  const improve = (app: AppRow): void => {
+  const improve = useCallback((app: AppRow): void => {
     runAction(
       app.id,
       'improve',
@@ -424,9 +533,9 @@ export function AppsPage({
       },
       fallbackError,
     )
-  }
+  }, [fallbackError, improveApp, refreshSnapshot, runAction, t])
 
-  const confirmDisconnect = (app: AppRow): void => {
+  const confirmDisconnect = useCallback((app: AppRow): void => {
     closeModal()
     runAction(
       app.id,
@@ -439,9 +548,9 @@ export function AppsPage({
       },
       fallbackError,
     )
-  }
+  }, [closeModal, fallbackError, refreshSnapshot, removeApp, runAction, t])
 
-  const toggleApp = (app: AppRow, enabled: boolean): void => {
+  const toggleApp = useCallback((app: AppRow, enabled: boolean): void => {
     runAction(
       app.id,
       'toggle',
@@ -453,14 +562,36 @@ export function AppsPage({
       },
       fallbackError,
     )
-  }
+  }, [fallbackError, refreshSnapshot, runAction, setApp])
+
+  const handleRefreshInstalled = useCallback(() => {
+    loadInstalled(true, fallbackError)
+  }, [fallbackError, loadInstalled])
+
+  const handleShowMore = useCallback(() => {
+    setPagination({ query: deferredNeedle, limit: visibleLimit + INSTALLED_PAGE_SIZE })
+  }, [deferredNeedle, visibleLimit])
+
+  const handleConfirmRecheck = useCallback(() => {
+    if (modal?.kind === 'recheck') confirmRecheck(modal.app)
+  }, [confirmRecheck, modal])
+
+  const handleConfirmDisconnect = useCallback(() => {
+    if (modal?.kind === 'disconnect') confirmDisconnect(modal.app)
+  }, [confirmDisconnect, modal])
+
+  const handleChooseCliMode = useCallback(() => { setMapChoice(false) }, [])
+  const handleChooseMapMode = useCallback(() => { setMapChoice(true) }, [])
 
   const totalInstalled = installedList?.length ?? 0
-  const countText = installedList === undefined
-    ? ''
-    : visibleInstalled.length < shownInstalled.length || shownInstalled.length < totalInstalled
-      ? t('appsShowingCount', { shown: visibleInstalled.length, total: shownInstalled.length })
-      : t(totalInstalled === 1 ? 'appsCountOne' : 'appsCount', { count: totalInstalled })
+  let countText = ''
+  if (installedList !== undefined) {
+    if (visibleInstalled.length < shownInstalled.length || shownInstalled.length < totalInstalled) {
+      countText = t('appsShowingCount', { shown: visibleInstalled.length, total: shownInstalled.length })
+    } else {
+      countText = t(totalInstalled === 1 ? 'appsCountOne' : 'appsCount', { count: totalInstalled })
+    }
+  }
 
   const outcome = appsState.outcome
   const nothingMatched = active && deferredNeedle !== '' && installedList !== undefined
@@ -496,10 +627,10 @@ export function AppsPage({
                 t={t}
                 app={app}
                 pending={appsState.pending[normalizeAppKey(app.id)]}
-                onToggle={(enabled) => { toggleApp(app, enabled) }}
-                onRecheck={(missingProfile) => { openRecheck(app, missingProfile) }}
-                onDisconnect={() => { openDisconnect(app) }}
-                onImprove={() => { improve(app) }}
+                onToggle={toggleApp}
+                onRecheck={openRecheck}
+                onDisconnect={openDisconnect}
+                onImprove={improve}
                 onOpenSession={openSession}
               />
             ))}
@@ -520,7 +651,7 @@ export function AppsPage({
             variant="ghost"
             size="sm"
             disabled={appsState.loading}
-            onClick={() => { loadInstalled(true, fallbackError) }}
+            onClick={handleRefreshInstalled}
           >
             {t('appListRefresh')}
           </Button>
@@ -529,7 +660,7 @@ export function AppsPage({
       {appsState.loadError !== '' && (
         <div role="alert" className={css.error}>
           <span>{appsState.loadError}</span>
-          <Button variant="ghost" size="sm" onClick={() => { loadInstalled(true, fallbackError) }}>
+          <Button variant="ghost" size="sm" onClick={handleRefreshInstalled}>
             {t('retry')}
           </Button>
         </div>
@@ -548,58 +679,23 @@ export function AppsPage({
             const connected = connectedBy.get(normalizedKey)
             const pending = appsState.pending[normalizedKey]
               ?? (connected !== undefined ? appsState.pending[normalizeAppKey(connected.id)] : undefined)
-            const missingProfile = connected !== undefined && isMissingProfileNote(connected.note)
             return (
-              <li key={app.key} className={css.card}>
-                <div className={css.head}>
-                  <span className={css.name}>{app.name}</span>
-                  {app.version !== '' && <Tag tone="neutral">{app.version}</Tag>}
-                  <Tag tone="neutral">{kindLabel(t, app.kind)}</Tag>
-                  {connected !== undefined && (
-                    missingProfile ? (
-                      <Tag tone="warning">{t('appNeedsReconnect')}</Tag>
-                    ) : !connected.enabled ? (
-                      <Tag tone="neutral">{t('appOff')}</Tag>
-                    ) : (
-                      <Tag tone="success">{t('appConnected')}</Tag>
-                    )
-                  )}
-                  {(pending !== undefined || connected === undefined || missingProfile) && (
-                    <span className={css.actions}>
-                      {pending !== undefined ? (
-                        <span role="status" className={css.inlineStatus}>
-                          <StateDot state="ongoing" size={12} />
-                          {t(PENDING_LABELS[pending.kind])}
-                        </span>
-                      ) : missingProfile ? (
-                        <Button variant="primary" size="sm" onClick={() => { openRecheck(connected, true) }}>
-                          {t('appReconnect')}
-                        </Button>
-                      ) : (
-                        <Button variant="primary" size="sm" onClick={() => { connect(app) }}>
-                          {t('appConnect')}
-                        </Button>
-                      )}
-                    </span>
-                  )}
-                </div>
-                {app.publisher !== '' && <p className={css.text}>{app.publisher}</p>}
-                {app.description !== '' && <p className={css.text}>{app.description}</p>}
-                {app.executable !== '' && <code className={css.code}>{app.executable}</code>}
-              </li>
+              <InstalledAppCard
+                key={app.key}
+                t={t}
+                app={app}
+                connected={connected}
+                pending={pending}
+                onConnect={connect}
+                onReconnect={openRecheck}
+              />
             )
           })}
         </ul>
       )}
       {remainingCount > 0 && (
         <div className={css.pagination}>
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => {
-              setPagination({ query: deferredNeedle, limit: visibleLimit + INSTALLED_PAGE_SIZE })
-            }}
-          >
+          <Button variant="outline" size="sm" onClick={handleShowMore}>
             {t('appShowMore', { remaining: remainingCount })}
           </Button>
         </div>
@@ -613,8 +709,8 @@ export function AppsPage({
           footer={(
             <>
               <Button variant="outline" onClick={closeModal}>{t('cancel')}</Button>
-              <Button variant="primary" onClick={() => { confirmRecheck(modal.app) }}>
-                {t(mapChoice ? 'appRecheckAndMap' : modal.missingProfile ? 'appReconnect' : 'appRefresh')}
+              <Button variant="primary" onClick={handleConfirmRecheck}>
+                {t(recheckConfirmKey(mapChoice, modal.missingProfile))}
               </Button>
             </>
           )}
@@ -632,7 +728,7 @@ export function AppsPage({
                   type="radio"
                   name="app-recheck-mode"
                   checked={!mapChoice}
-                  onChange={() => { setMapChoice(false) }}
+                  onChange={handleChooseCliMode}
                 />
                 <span className={css.choiceText}>
                   <span className={css.choiceTitle}>{t('appModeCliTitle')}</span>
@@ -644,7 +740,7 @@ export function AppsPage({
                   type="radio"
                   name="app-recheck-mode"
                   checked={mapChoice}
-                  onChange={() => { setMapChoice(true) }}
+                  onChange={handleChooseMapMode}
                 />
                 <span className={css.choiceText}>
                   <span className={css.choiceTitle}>{t('appRecheckMapTitle')}</span>
@@ -665,7 +761,7 @@ export function AppsPage({
           footer={(
             <>
               <Button variant="outline" onClick={closeModal}>{t('cancel')}</Button>
-              <Button variant="primary" onClick={() => { confirmDisconnect(modal.app) }}>{t('appRemove')}</Button>
+              <Button variant="primary" onClick={handleConfirmDisconnect}>{t('appRemove')}</Button>
             </>
           )}
         >

@@ -115,7 +115,9 @@ export function resolveReconnectPolicy(config: ReconnectConfig | undefined, path
     throw new Error(`${path}.maxAttempts must be a positive integer`)
   }
   /* jscpd:ignore-end */
-  if (typeof probe !== 'boolean') throw new Error(`${path}.probe must be a boolean`)
+  if (typeof probe !== 'boolean') {
+    throw /* plain-error: Programmatic reconnect config invariant at load time. */ new Error(`${path}.probe must be a boolean`)
+  }
   return Object.freeze({ enabled, initialDelayMs, maxDelayMs, maxAttempts, probe })
 }
 

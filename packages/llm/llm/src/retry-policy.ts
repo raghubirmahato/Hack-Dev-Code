@@ -188,7 +188,9 @@ export function resolveRetryPolicy(
       const maxRetries = config.maxRetries ?? DEFAULT_MAX_RETRIES
       const networkRetries = config.networkRetries ?? DEFAULT_NETWORK_RETRIES
       if (!Number.isSafeInteger(networkRetries) || networkRetries < 0) {
-        throw new Error(`${path}.networkRetries must be a non-negative safe integer`)
+        throw /* plain-error: Provider retry-policy config validation invariant matching sibling checks. */ new Error(
+          `${path}.networkRetries must be a non-negative safe integer`,
+        )
       }
       const retryableCodes = config.retryableCodes ?? [...DEFAULT_RETRYABLE_CODES]
       if (!Number.isSafeInteger(maxRetries) || maxRetries < 0) {

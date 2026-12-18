@@ -546,20 +546,42 @@ export function ProviderEditor(props: ProviderEditorProps): ReactNode {
         setFailure(undefined)
       }
       : undefined
-    const credentialHint = props.credentialRequired === true
-      ? undefined
-      : removedCount > 0 ? t('keyEditPending').replace('{removed}', String(removedCount)).replace('{added}', String(addedCount))
-        : keyText.length > 0 ? keyRemoval === undefined && saved?.writable === true ? t('keyAddPending')
-          : savedCredential || keyRemoval !== undefined ? t('keyReplacePending') : undefined
-          : keyRemoval !== undefined ? keyRemoval.removed === true ? t('keyRemoveApplied')
-            : keyHint === undefined ? t('keyRemovePending')
-              : t('keyRemovePendingEnvironment').replace('{hint}', () => keyHint)
-            : keyHint === undefined ? undefined
-              : savedCredential
-                ? saved.masked.length > 1 ? t('keySavedMany').replace('{count}', String(saved.masked.length)) : t('keySaved')
-                : t(detectedRef === undefined ? missingRefs ? 'keyFallbackMissing' : 'keyFallbackUnchecked'
-                  : detectedVisibleRef === undefined ? 'keyFallbackDetectedHidden' : 'keyFallbackDetected')
-                  .replace('{hint}', () => detectedVisibleRef ?? keyHint)
+    let credentialHint: string | undefined
+    if (props.credentialRequired === true) {
+      credentialHint = undefined
+    } else if (removedCount > 0) {
+      credentialHint = t('keyEditPending')
+        .replace('{removed}', String(removedCount))
+        .replace('{added}', String(addedCount))
+    } else if (keyText.length > 0) {
+      if (keyRemoval === undefined && saved?.writable === true) {
+        credentialHint = t('keyAddPending')
+      } else if (savedCredential || keyRemoval !== undefined) {
+        credentialHint = t('keyReplacePending')
+      }
+    } else if (keyRemoval !== undefined) {
+      if (keyRemoval.removed === true) {
+        credentialHint = t('keyRemoveApplied')
+      } else if (keyHint === undefined) {
+        credentialHint = t('keyRemovePending')
+      } else {
+        credentialHint = t('keyRemovePendingEnvironment').replace('{hint}', () => keyHint)
+      }
+    } else if (keyHint !== undefined) {
+      if (savedCredential) {
+        credentialHint = saved.masked.length > 1
+          ? t('keySavedMany').replace('{count}', String(saved.masked.length))
+          : t('keySaved')
+      } else {
+        let fallbackKey: 'keyFallbackMissing' | 'keyFallbackUnchecked' | 'keyFallbackDetectedHidden' | 'keyFallbackDetected'
+        if (detectedRef === undefined) {
+          fallbackKey = missingRefs ? 'keyFallbackMissing' : 'keyFallbackUnchecked'
+        } else {
+          fallbackKey = detectedVisibleRef === undefined ? 'keyFallbackDetectedHidden' : 'keyFallbackDetected'
+        }
+        credentialHint = t(fallbackKey).replace('{hint}', () => detectedVisibleRef ?? keyHint)
+      }
+    }
     const keyHelp = visibleRefs.length === 0
       ? undefined
       : t('keyHelp').replace('{env}', () => visibleRefs.join(' / '))
@@ -570,10 +592,24 @@ export function ProviderEditor(props: ProviderEditorProps): ReactNode {
     )
     // A provider with no native key authentication has no key for this field to store.
     const keylessNativeAuth = nativeAuth?.env.length === 0 && nativeAuth.oauth
-    const keyPlaceholder = keptSaved !== undefined && keptSaved.length > 0 ? t('keyAddPlaceholder')
-      : keyHint === undefined || props.credentialRequired === true
-        ? t('keyPlaceholder')
-        : t('keyPlaceholderFallback').replace('{hint}', () => keyHint)
+    let keyPlaceholder: string
+    if (keptSaved !== undefined && keptSaved.length > 0) {
+      keyPlaceholder = t('keyAddPlaceholder')
+    } else if (keyHint === undefined || props.credentialRequired === true) {
+      keyPlaceholder = t('keyPlaceholder')
+    } else {
+      keyPlaceholder = t('keyPlaceholderFallback').replace('{hint}', () => keyHint)
+    }
+    const removeProp = removeSaved === undefined ? {} : { remove: removeSaved }
+    const savedInputProps = keptSaved === undefined ? {} : { saved: { entries: keptSaved, ...removeProp } }
+    let credentialHintTone: 'notice' | 'advancedHint' | 'savedNotice'
+    if (keyRemoval !== undefined || missingRefs || removedCount > 0) {
+      credentialHintTone = 'notice'
+    } else if (keyText.length > 0 || detectedRef === undefined) {
+      credentialHintTone = 'advancedHint'
+    } else {
+      credentialHintTone = 'savedNotice'
+    }
     /** What both family editors take: the rows, whose layer owns them, and the two writes. */
     const catalogProps = {
       models,
@@ -597,9 +633,7 @@ export function ProviderEditor(props: ProviderEditorProps): ReactNode {
             <ApiKeyInput
               t={t}
               value={keyText}
-              {...keptSaved === undefined ? {} : {
-                saved: { entries: keptSaved, ...removeSaved === undefined ? {} : { remove: removeSaved } },
-              }}
+              {...savedInputProps}
               placeholder={keyPlaceholder}
               aria-label={t('keyInput')}
               invalid={shownKeyFailure !== undefined && !keyRequirementQuiet}
@@ -609,7 +643,9 @@ export function ProviderEditor(props: ProviderEditorProps): ReactNode {
               disabled={disabled || keyRemoval?.removed === true}
               onChange={changeKey}
             />
-            {credentialHint !== undefined && <p id={`${props.provider}-credential-hint`} className={styles[keyRemoval !== undefined || missingRefs || removedCount > 0 ? 'notice' : keyText.length > 0 || detectedRef === undefined ? 'advancedHint' : 'savedNotice']}>{credentialHint}</p>}
+            {credentialHint !== undefined && (
+              <p id={`${props.provider}-credential-hint`} className={styles[credentialHintTone]}>{credentialHint}</p>
+            )}
             {/* A key the protocol requires is a requirement still to meet, and a fault once a save was refused for it. */}
             {shownKeyFailure !== undefined
               && <p className={styles[keyRequirementQuiet ? 'advancedHint' : 'error']}>{t(shownKeyFailure)}</p>}

@@ -11,6 +11,7 @@ import type { SpeechPreparationState } from '@hackdevcode/dsh-experimental-speec
 import { timeoutOf } from '@hackdevcode/dsh-timeout'
 import type { Config, WhisperModelVariant } from './config.ts'
 import { classifyDownloadFailure, SpeechDownloadError } from './download-error.ts'
+import { SpeechWhisperError } from './error.ts'
 import { orderModelSources } from './model-sources.ts'
 
 /** Release-pinned downloadable file verified by exact byte length and SHA-256 digest. */
@@ -71,7 +72,9 @@ async function matchesAsset(path: string, asset: Asset, signal: AbortSignal): Pr
   signal.throwIfAborted()
   try {
     const info = await stat(path)
-    if (!info.isFile()) throw new Error(`Speech asset is not a regular file: ${path}`)
+    if (!info.isFile()) {
+      throw new SpeechWhisperError(`Speech asset is not a regular file: ${path}`, 'SPEECH_WHISPER_VERIFICATION_FAILED')
+    }
     if (info.size !== asset.bytes) return false
     const digest = createHash('sha256')
     for await (const chunk of createReadStream(path, { signal })) digest.update(chunk as Buffer)
@@ -85,7 +88,10 @@ async function matchesAsset(path: string, asset: Asset, signal: AbortSignal): Pr
 function resolveRuntime(config: Config, lockOverride?: RuntimeLock): { lock: RuntimeLock; modelRoot: string; paths: RuntimePaths } {
   const supported = ['darwin-arm64', 'darwin-x64', 'linux-arm64', 'linux-x64', 'win32-x64']
   if (!supported.includes(`${process.platform}-${process.arch}`)) {
-    throw new Error(`Local speech is unavailable for ${process.platform}-${process.arch}`)
+    throw new SpeechWhisperError(
+      `Local speech is unavailable for ${process.platform}-${process.arch}`,
+      'SPEECH_WHISPER_UNSUPPORTED_PLATFORM',
+    )
   }
   const lock = lockOverride ?? loadRuntimeLock()
   const entry = lock.models[config.model]
@@ -257,7 +263,10 @@ export async function prepareRuntime(
   }
   report({ phase: 'checking', step: 'verify', startedAt: Date.now() })
   if (!await verifyRuntime(config, paths, lock, signal)) {
-    throw new Error('Speech model verification failed: missing or corrupted Whisper model files')
+    throw new SpeechWhisperError(
+      'Speech model verification failed: missing or corrupted Whisper model files',
+      'SPEECH_WHISPER_VERIFICATION_FAILED',
+    )
   }
   return paths
 }

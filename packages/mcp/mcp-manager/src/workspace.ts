@@ -86,7 +86,12 @@ export function parseWorkspaceServers(document: unknown, prefix: string, cwd: st
     ? (document as { mcpServers?: unknown }).mcpServers
     : undefined
   if (typeof map !== 'object' || map === null || Array.isArray(map)) return { servers, skipped: ['the file has no "mcpServers" object'] }
-  for (const [key, raw] of Object.entries(map).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0)) {
+  const entries = Object.entries(map).sort(([a], [b]) => {
+    if (a < b) return -1
+    if (a > b) return 1
+    return 0
+  })
+  for (const [key, raw] of entries) {
     const serverName = `${prefix}${key.toLowerCase()}`
     if (!SERVER_NAME.test(serverName)) {
       skipped.push(`${key}: the name must use letters, digits, "-" or "_"`)

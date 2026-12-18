@@ -22,6 +22,7 @@ This group declares Agent capabilities through ordinary Cordis configuration and
 |---|---|---|
 | [agent-preset-registry](agent-preset-registry/README.md) | Selection, revision retention and profile editing | `ctx.agentPresets` |
 | [agent-preset](agent-preset/README.md) | Declarative child plugins and metadata | — |
+| [frontier-method](frontier-method/README.md) | Fixed prompt section guiding first-principles work on unprecedented tasks | — |
 | [persona](persona/README.md) | Composable Agent persona | — |
 
 <a id="related-documentation"></a>

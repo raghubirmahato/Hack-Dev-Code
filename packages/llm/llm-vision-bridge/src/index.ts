@@ -120,9 +120,11 @@ export interface VisionBridgeInternals {
  */
 export function apply(ctx: Context, config: Config, internals: VisionBridgeInternals = {}): void {
   const directory = config.descriptionDir
-  const fileStore = directory === 'off'
-    ? undefined
-    : new FileDescriptionStore(directory === '' ? join(resolveDshHome(), 'vision-descriptions') : directory, DESCRIPTION_PROMPT)
+  let fileStore: FileDescriptionStore | undefined
+  if (directory !== 'off') {
+    const resolvedDir = directory === '' ? join(resolveDshHome(), 'vision-descriptions') : directory
+    fileStore = new FileDescriptionStore(resolvedDir, DESCRIPTION_PROMPT)
+  }
   const mediaCache = (): OptionalMediaCache | undefined =>
     (ctx.get as (name: string) => unknown)('mediaCache') as OptionalMediaCache | undefined
   const store: DescriptionStore | undefined = fileStore === undefined

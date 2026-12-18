@@ -573,7 +573,11 @@ async function resolveImageAdmission(ctx: Context, exec: ToolExecution): Promise
   }
   // A registered image describer turns images into text for a text-only route.
   if (llm.describesImages()) {
-    if (exec.signal.aborted) throw new Error('the tool call was canceled before image storage')
+    if (exec.signal.aborted) {
+      throw /* plain-error: Internal image-admission refusal caught locally by prepareImageProjection. */ new Error(
+        'the tool call was canceled before image storage',
+      )
+    }
     return attachments
   }
   let info: Awaited<ReturnType<typeof llm.resolveModelInfo>>
@@ -585,7 +589,11 @@ async function resolveImageAdmission(ctx: Context, exec: ToolExecution): Promise
   if (info.inputModalities === undefined || !info.inputModalities.includes('image')) {
     throw new Error(`model "${model}" does not declare image input`)
   }
-  if (exec.signal.aborted) throw new Error('the tool call was canceled before image storage')
+  if (exec.signal.aborted) {
+    throw /* plain-error: Internal image-admission refusal caught locally by prepareImageProjection. */ new Error(
+      'the tool call was canceled before image storage',
+    )
+  }
   return attachments
 }
 

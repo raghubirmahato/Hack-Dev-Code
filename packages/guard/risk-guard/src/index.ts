@@ -61,7 +61,9 @@ const run = promisify(execFile)
 /** Normalize an unknown throw or abort reason into an `Error` instance. */
 function toError(value: unknown, fallback: string): Error {
   if (value instanceof Error) return value
-  return new Error(typeof value === 'string' && value !== '' ? value : fallback)
+  return /* plain-error: Normalizes unknown abort/rejection reason inside internal signal race. */ new Error(
+    typeof value === 'string' && value !== '' ? value : fallback,
+  )
 }
 
 /** Read live abort state across awaits without relying on stale narrowing. */
@@ -141,9 +143,9 @@ export function apply(ctx: Context, config: Config): void {
     let nextDecision: PreToolDecision = decision
     const needsReview = risk.level === 'review' || decision.kind === 'ask'
     if (needsReview) {
-      const reviewReason = risk.level === 'review'
-        ? risk.reason
-        : (decision.kind === 'ask' ? decision.reason : 'requires review')
+      let reviewReason = 'requires review'
+      if (risk.level === 'review') reviewReason = risk.reason
+      else if (decision.kind === 'ask' && decision.reason !== undefined) reviewReason = decision.reason
       const reviewer = ctx.get('riskAutoReviewer')
       if (reviewer !== undefined) {
         if (exec.signal.aborted) return { kind: 'cancel' }

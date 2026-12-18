@@ -1,6 +1,7 @@
 /** Customize settings section: skills, connectors, MCP servers and App Control, each on its own page. */
 
 import { useCallback, useDeferredValue, useEffect, useId, useMemo, useRef, useState } from 'react'
+import type { ChangeEvent, KeyboardEvent } from 'react'
 import type { CustomizeInstalledApp, CustomizeSnapshot } from '@hackdevcode/dsh-api-remotes/client'
 import { Button, Input, SegmentedTabs, Switch, Tag } from '@hackdevcode/dsh-client-ui-primitives/client'
 import type { HostObservable, InjectFace, PropsLocale, PropsRuntime } from '@hackdevcode/dsh-client-ui-slots/client'
@@ -117,7 +118,54 @@ function countSummary(
   return total === 1 ? t(oneKey) : t(manyKey, { count: total })
 }
 
+function skillStateKey(state: SkillRow['state']): 'skillBuiltin' | 'skillInstalled' | 'skillOther' {
+  if (state === 'builtin') return 'skillBuiltin'
+  if (state === 'directory') return 'skillInstalled'
+  return 'skillOther'
+}
+
+function SkillCard({
+  t, busy, skill, onInstall, onRemove,
+}: {
+  readonly t: Translate
+  readonly busy: boolean
+  readonly skill: SkillRow
+  readonly onInstall: (id: string) => void
+  readonly onRemove: (id: string) => void
+}) {
+  const handleInstall = useCallback(() => { onInstall(skill.id) }, [onInstall, skill.id])
+  const handleRemove = useCallback(() => { onRemove(skill.id) }, [onRemove, skill.id])
+  return (
+    <li className={css.card}>
+      <div className={css.head}>
+        <span className={css.name}>{skill.title}</span>
+        <Tag tone="neutral">{skill.license}</Tag>
+        {skill.state !== 'no' && (
+          <Tag tone="success">
+            {t(skillStateKey(skill.state))}
+          </Tag>
+        )}
+        <span className={css.actions}>
+          {skill.state === 'no' && (
+            <Button variant="outline" size="sm" disabled={busy} onClick={handleInstall}>
+              {t('skillInstall')}
+            </Button>
+          )}
+          {skill.state === 'directory' && (
+            <Button variant="ghost" size="sm" disabled={busy} onClick={handleRemove}>
+              {t('skillRemove')}
+            </Button>
+          )}
+        </span>
+      </div>
+      <p className={css.text}>{skill.description}</p>
+    </li>
+  )
+}
+
 function SkillsPage({ t, busy, run, face, rows, total }: PageProps & { rows: readonly SkillRow[]; total: number }) {
+  const handleInstall = useCallback((id: string) => { run(() => face.installSkill(id)) }, [face, run])
+  const handleRemove = useCallback((id: string) => { run(() => face.removeSkill(id)) }, [face, run])
   return (
     <>
       <div className={css.head}>
@@ -126,33 +174,50 @@ function SkillsPage({ t, busy, run, face, rows, total }: PageProps & { rows: rea
       </div>
       <ul className={css.cards}>
         {rows.map(skill => (
-          <li key={skill.id} className={css.card}>
-            <div className={css.head}>
-              <span className={css.name}>{skill.title}</span>
-              <Tag tone="neutral">{skill.license}</Tag>
-              {skill.state !== 'no' && (
-                <Tag tone="success">
-                  {t(skill.state === 'builtin' ? 'skillBuiltin' : skill.state === 'directory' ? 'skillInstalled' : 'skillOther')}
-                </Tag>
-              )}
-              <span className={css.actions}>
-                {skill.state === 'no' && (
-                  <Button variant="outline" size="sm" disabled={busy} onClick={() => { run(() => face.installSkill(skill.id)) }}>
-                    {t('skillInstall')}
-                  </Button>
-                )}
-                {skill.state === 'directory' && (
-                  <Button variant="ghost" size="sm" disabled={busy} onClick={() => { run(() => face.removeSkill(skill.id)) }}>
-                    {t('skillRemove')}
-                  </Button>
-                )}
-              </span>
-            </div>
-            <p className={css.text}>{skill.description}</p>
-          </li>
+          <SkillCard
+            key={skill.id}
+            t={t}
+            busy={busy}
+            skill={skill}
+            onInstall={handleInstall}
+            onRemove={handleRemove}
+          />
         ))}
       </ul>
     </>
+  )
+}
+
+function SiteCard({
+  t, busy, site, onOpen, onRemove,
+}: {
+  readonly t: Translate
+  readonly busy: boolean
+  readonly site: SiteRow
+  readonly onOpen: (id: string, title: string) => void
+  readonly onRemove: (id: string) => void
+}) {
+  const handleOpen = useCallback(() => { onOpen(site.id, site.title) }, [onOpen, site.id, site.title])
+  const handleRemove = useCallback(() => { onRemove(site.id) }, [onRemove, site.id])
+  return (
+    <li className={css.card}>
+      <div className={css.head}>
+        <span className={css.name}>{site.title}</span>
+        {site.note === '' && <Tag tone="success">{t('siteReady')}</Tag>}
+        {site.playbook && <Tag tone="neutral">{t('sitePlaybook')}</Tag>}
+        <span className={css.actions}>
+          <Button variant="outline" size="sm" disabled={busy} onClick={handleOpen}>
+            {t('siteOpen')}
+          </Button>
+          <Button variant="ghost" size="sm" disabled={busy} onClick={handleRemove}>
+            {t('siteRemove')}
+          </Button>
+        </span>
+      </div>
+      <code className={css.code}>{site.url}</code>
+      <p className={css.text}>{t('siteTools', { id: site.id })}</p>
+      {site.note !== '' && <p className={css.note}>{site.note}</p>}
+    </li>
   )
 }
 
@@ -162,14 +227,27 @@ function SitesPanel({ t, busy, run, face, rows, note }: PageProps & {
   note: (message: string) => void
 }) {
   const [url, setUrl] = useState('')
-  const add = () => {
+  const add = useCallback(() => {
     const address = url.trim()
     run(async () => {
       await face.addSite({ url: address })
       note(t('siteOpened', { name: address }))
     })
     setUrl('')
-  }
+  }, [face, note, run, t, url])
+  const handleUrlChange = useCallback((event: ChangeEvent<HTMLInputElement>) => { setUrl(event.target.value) }, [])
+  const handleUrlKeyDown = useCallback((event: KeyboardEvent<HTMLInputElement>) => {
+    if (event.key === 'Enter' && !busy && url.trim() !== '') add()
+  }, [add, busy, url])
+  const handleOpenSite = useCallback((id: string, title: string) => {
+    run(async () => {
+      await face.openSite(id)
+      note(t('siteOpened', { name: title }))
+    })
+  }, [face, note, run, t])
+  const handleRemoveSite = useCallback((id: string) => {
+    run(() => face.removeSite(id))
+  }, [face, run])
   return (
     <>
       <h3 className={css.subheading}>{t('sitesTitle')}</h3>
@@ -180,46 +258,66 @@ function SitesPanel({ t, busy, run, face, rows, note }: PageProps & {
           aria-label={t('siteUrl')}
           placeholder={t('siteUrl')}
           value={url}
-          onChange={(event) => { setUrl(event.target.value) }}
-          onKeyDown={(event) => { if (event.key === 'Enter' && !busy && url.trim() !== '') add() }}
+          onChange={handleUrlChange}
+          onKeyDown={handleUrlKeyDown}
         />
         <Button variant="primary" size="sm" disabled={busy || url.trim() === ''} onClick={add}>{t('siteAdd')}</Button>
       </div>
       {rows.length > 0 && (
         <ul className={css.cards}>
           {rows.map(site => (
-            <li key={site.id} className={css.card}>
-              <div className={css.head}>
-                <span className={css.name}>{site.title}</span>
-                {site.note === '' && <Tag tone="success">{t('siteReady')}</Tag>}
-                {site.playbook && <Tag tone="neutral">{t('sitePlaybook')}</Tag>}
-                <span className={css.actions}>
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    disabled={busy}
-                    onClick={() => {
-                      run(async () => {
-                        await face.openSite(site.id)
-                        note(t('siteOpened', { name: site.title }))
-                      })
-                    }}
-                  >
-                    {t('siteOpen')}
-                  </Button>
-                  <Button variant="ghost" size="sm" disabled={busy} onClick={() => { run(() => face.removeSite(site.id)) }}>
-                    {t('siteRemove')}
-                  </Button>
-                </span>
-              </div>
-              <code className={css.code}>{site.url}</code>
-              <p className={css.text}>{t('siteTools', { id: site.id })}</p>
-              {site.note !== '' && <p className={css.note}>{site.note}</p>}
-            </li>
+            <SiteCard
+              key={site.id}
+              t={t}
+              busy={busy}
+              site={site}
+              onOpen={handleOpenSite}
+              onRemove={handleRemoveSite}
+            />
           ))}
         </ul>
       )}
     </>
+  )
+}
+
+function ConnectorCard({
+  t, busy, connector, onOpenLink, onConnect, onDisconnect,
+}: {
+  readonly t: Translate
+  readonly busy: boolean
+  readonly connector: ConnectorRow
+  readonly onOpenLink: (url: string) => void
+  readonly onConnect: (choice: ConnectorConnectChoice, name: string) => void
+  readonly onDisconnect: (id: string) => void
+}) {
+  const handleWebsite = useCallback(() => { onOpenLink(connector.homepage) }, [connector.homepage, onOpenLink])
+  const handleConnect = useCallback(() => { onConnect({ id: connector.id }, connector.title) }, [connector.id, connector.title, onConnect])
+  const handleDisconnect = useCallback(() => { onDisconnect(connector.id) }, [connector.id, onDisconnect])
+  return (
+    <li className={css.card}>
+      <div className={css.head}>
+        <span className={css.name}>{connector.title}</span>
+        {connector.signedIn && <Tag tone="success">{t('connectorConnected')}</Tag>}
+        {connector.added && !connector.signedIn && <Tag tone="warning">{t('connectorPending')}</Tag>}
+        <span className={css.actions}>
+          {connector.homepage !== '' && (
+            <Button variant="ghost" size="sm" onClick={handleWebsite}>{t('website')}</Button>
+          )}
+          {!connector.signedIn && (
+            <Button variant="outline" size="sm" disabled={busy} onClick={handleConnect}>
+              {t(connector.added ? 'connectorSignIn' : 'connectorConnect')}
+            </Button>
+          )}
+          {connector.added && (
+            <Button variant="ghost" size="sm" disabled={busy} onClick={handleDisconnect}>
+              {t('connectorDisconnect')}
+            </Button>
+          )}
+        </span>
+      </div>
+      <p className={css.text}>{connector.description}</p>
+    </li>
   )
 }
 
@@ -236,7 +334,7 @@ function ConnectorsPage({ t, busy, run, face, rows, total, connectTo, fail }: Pa
   const [oauthOpen, setOauthOpen] = useState(false)
   const [clientId, setClientId] = useState('')
   const [clientSecret, setClientSecret] = useState('')
-  const add = () => {
+  const add = useCallback(() => {
     const id = slug(name)
     if (id === undefined) {
       fail(t('badName'))
@@ -260,7 +358,13 @@ function ConnectorsPage({ t, busy, run, face, rows, total, connectTo, fail }: Pa
     setClientId('')
     setClientSecret('')
     setOauthOpen(false)
-  }
+  }, [clientId, clientSecret, connectTo, fail, name, t, url])
+  const handleDisconnect = useCallback((id: string) => { run(() => face.disconnect(id)) }, [face, run])
+  const handleNameChange = useCallback((event: ChangeEvent<HTMLInputElement>) => { setName(event.target.value) }, [])
+  const handleUrlChange = useCallback((event: ChangeEvent<HTMLInputElement>) => { setUrl(event.target.value) }, [])
+  const handleToggleOauth = useCallback(() => { setOauthOpen(open => !open) }, [])
+  const handleClientIdChange = useCallback((event: ChangeEvent<HTMLInputElement>) => { setClientId(event.target.value) }, [])
+  const handleClientSecretChange = useCallback((event: ChangeEvent<HTMLInputElement>) => { setClientSecret(event.target.value) }, [])
   return (
     <>
       <div className={css.head}>
@@ -269,45 +373,26 @@ function ConnectorsPage({ t, busy, run, face, rows, total, connectTo, fail }: Pa
       </div>
       <ul className={css.cards}>
         {rows.map(connector => (
-          <li key={connector.id} className={css.card}>
-            <div className={css.head}>
-              <span className={css.name}>{connector.title}</span>
-              {connector.signedIn && <Tag tone="success">{t('connectorConnected')}</Tag>}
-              {connector.added && !connector.signedIn && <Tag tone="warning">{t('connectorPending')}</Tag>}
-              <span className={css.actions}>
-                {connector.homepage !== '' && (
-                  <Button variant="ghost" size="sm" onClick={() => { face.openLink(connector.homepage) }}>{t('website')}</Button>
-                )}
-                {!connector.signedIn && (
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    disabled={busy}
-                    onClick={() => { connectTo({ id: connector.id }, connector.title) }}
-                  >
-                    {t(connector.added ? 'connectorSignIn' : 'connectorConnect')}
-                  </Button>
-                )}
-                {connector.added && (
-                  <Button variant="ghost" size="sm" disabled={busy} onClick={() => { run(() => face.disconnect(connector.id)) }}>
-                    {t('connectorDisconnect')}
-                  </Button>
-                )}
-              </span>
-            </div>
-            <p className={css.text}>{connector.description}</p>
-          </li>
+          <ConnectorCard
+            key={connector.id}
+            t={t}
+            busy={busy}
+            connector={connector}
+            onOpenLink={face.openLink}
+            onConnect={connectTo}
+            onDisconnect={handleDisconnect}
+          />
         ))}
       </ul>
       <h3 className={css.subheading}>{t('connectorAddTitle')}</h3>
       <div className={css.form}>
-        <Input aria-label={t('name')} placeholder={t('name')} value={name} onChange={(event) => { setName(event.target.value) }} />
+        <Input aria-label={t('name')} placeholder={t('name')} value={name} onChange={handleNameChange} />
         <Input
           className={css.wide as string}
           aria-label={t('connectorUrl')}
           placeholder={t('connectorUrl')}
           value={url}
-          onChange={(event) => { setUrl(event.target.value) }}
+          onChange={handleUrlChange}
         />
         <Button variant="primary" size="sm" disabled={busy || name.trim() === '' || url.trim() === ''} onClick={add}>
           {t('connectorAdd')}
@@ -319,7 +404,7 @@ function ConnectorsPage({ t, busy, run, face, rows, total, connectTo, fail }: Pa
           size="sm"
           aria-expanded={oauthOpen}
           aria-controls={oauthPanelId}
-          onClick={() => { setOauthOpen(open => !open) }}
+          onClick={handleToggleOauth}
         >
           {t('connectorOauthToggle')}
         </Button>
@@ -333,7 +418,7 @@ function ConnectorsPage({ t, busy, run, face, rows, total, connectTo, fail }: Pa
                 aria-label={t('connectorClientId')}
                 placeholder={t('connectorClientId')}
                 value={clientId}
-                onChange={(event) => { setClientId(event.target.value) }}
+                onChange={handleClientIdChange}
               />
               <Input
                 className={css.wide as string}
@@ -342,7 +427,7 @@ function ConnectorsPage({ t, busy, run, face, rows, total, connectTo, fail }: Pa
                 aria-label={t('connectorClientSecret')}
                 placeholder={t('connectorClientSecret')}
                 value={clientSecret}
-                onChange={(event) => { setClientSecret(event.target.value) }}
+                onChange={handleClientSecretChange}
               />
             </div>
           </div>
@@ -352,11 +437,35 @@ function ConnectorsPage({ t, busy, run, face, rows, total, connectTo, fail }: Pa
   )
 }
 
+function ServerKeyInput({
+  keyName, description, value, onChangeKey,
+}: {
+  readonly keyName: string
+  readonly description: string
+  readonly value: string
+  readonly onChangeKey: (name: string, value: string) => void
+}) {
+  const handleChange = useCallback((event: ChangeEvent<HTMLInputElement>) => {
+    onChangeKey(keyName, event.target.value)
+  }, [keyName, onChangeKey])
+  return (
+    <Input
+      className={css.wide as string}
+      type="password"
+      autoComplete="off"
+      aria-label={keyName}
+      placeholder={`${keyName}: ${description}`}
+      value={value}
+      onChange={handleChange}
+    />
+  )
+}
+
 function ServerCard({ t, busy, run, face, server }: PageProps & { server: ServerRow }) {
   const [keys, setKeys] = useState<Record<string, string>>({})
   const [roots, setRoots] = useState(() => server.roots.join(', '))
   const missing = server.requires.filter(key => !key.set)
-  const save = () => {
+  const save = useCallback(() => {
     const filled = Object.fromEntries(Object.entries(keys).filter(([, value]) => value !== ''))
     run(async () => {
       await face.setServer(server.id, {
@@ -366,7 +475,16 @@ function ServerCard({ t, busy, run, face, server }: PageProps & { server: Server
       })
       setKeys({})
     })
-  }
+  }, [face, keys, roots, run, server.enabled, server.id, server.opensFolders])
+  const handleToggle = useCallback((enabled: boolean) => {
+    run(() => face.setServer(server.id, { enabled }))
+  }, [face, run, server.id])
+  const handleWebsite = useCallback(() => { face.openLink(server.homepage) }, [face, server.homepage])
+  const handleRemove = useCallback(() => { run(() => face.removeCustom(server.id)) }, [face, run, server.id])
+  const handleKeyChange = useCallback((keyName: string, value: string) => {
+    setKeys(current => ({ ...current, [keyName]: value }))
+  }, [])
+  const handleRootsChange = useCallback((event: ChangeEvent<HTMLInputElement>) => { setRoots(event.target.value) }, [])
   return (
     <li className={css.card}>
       <div className={css.head}>
@@ -374,16 +492,16 @@ function ServerCard({ t, busy, run, face, server }: PageProps & { server: Server
           checked={server.enabled}
           disabled={busy}
           label={t('serverSwitch', { name: server.title })}
-          onChange={(enabled) => { run(() => face.setServer(server.id, { enabled })) }}
+          onChange={handleToggle}
         />
         <span className={css.name}>{server.title}</span>
         {server.custom && <Tag tone="neutral">{t('serverCustom')}</Tag>}
         <span className={css.actions}>
           {server.homepage !== '' && (
-            <Button variant="ghost" size="sm" onClick={() => { face.openLink(server.homepage) }}>{t('website')}</Button>
+            <Button variant="ghost" size="sm" onClick={handleWebsite}>{t('website')}</Button>
           )}
           {server.custom && (
-            <Button variant="ghost" size="sm" disabled={busy} onClick={() => { run(() => face.removeCustom(server.id)) }}>
+            <Button variant="ghost" size="sm" disabled={busy} onClick={handleRemove}>
               {t('serverRemove')}
             </Button>
           )}
@@ -395,15 +513,12 @@ function ServerCard({ t, busy, run, face, server }: PageProps & { server: Server
       {(missing.length > 0 || server.opensFolders) && (
         <div className={css.form}>
           {missing.map(key => (
-            <Input
+            <ServerKeyInput
               key={key.name}
-              className={css.wide as string}
-              type="password"
-              autoComplete="off"
-              aria-label={key.name}
-              placeholder={`${key.name}: ${key.description}`}
+              keyName={key.name}
+              description={key.description}
               value={keys[key.name] ?? ''}
-              onChange={(event) => { setKeys({ ...keys, [key.name]: event.target.value }) }}
+              onChangeKey={handleKeyChange}
             />
           ))}
           {server.opensFolders && (
@@ -412,7 +527,7 @@ function ServerCard({ t, busy, run, face, server }: PageProps & { server: Server
               aria-label={t('serverFolders')}
               placeholder={t('serverFolders')}
               value={roots}
-              onChange={(event) => { setRoots(event.target.value) }}
+              onChange={handleRootsChange}
             />
           )}
           <Button variant="outline" size="sm" disabled={busy} onClick={save}>{t('serverSave')}</Button>
@@ -429,7 +544,7 @@ function ServersPage({ t, busy, run, face, rows, total, fail }: PageProps & {
 }) {
   const [name, setName] = useState('')
   const [line, setLine] = useState('')
-  const add = () => {
+  const add = useCallback(() => {
     const id = slug(name)
     if (id === undefined) {
       fail(t('badName'))
@@ -438,7 +553,9 @@ function ServersPage({ t, busy, run, face, rows, total, fail }: PageProps & {
     run(() => face.saveCustom(id, draftServer(name, line)))
     setName('')
     setLine('')
-  }
+  }, [face, fail, line, name, run, t])
+  const handleNameChange = useCallback((event: ChangeEvent<HTMLInputElement>) => { setName(event.target.value) }, [])
+  const handleLineChange = useCallback((event: ChangeEvent<HTMLInputElement>) => { setLine(event.target.value) }, [])
   return (
     <>
       <div className={css.head}>
@@ -450,13 +567,13 @@ function ServersPage({ t, busy, run, face, rows, total, fail }: PageProps & {
       </ul>
       <h3 className={css.subheading}>{t('serverAddTitle')}</h3>
       <div className={css.form}>
-        <Input aria-label={t('name')} placeholder={t('name')} value={name} onChange={(event) => { setName(event.target.value) }} />
+        <Input aria-label={t('name')} placeholder={t('name')} value={name} onChange={handleNameChange} />
         <Input
           className={css.wide as string}
           aria-label={t('serverCommand')}
           placeholder={t('serverCommand')}
           value={line}
-          onChange={(event) => { setLine(event.target.value) }}
+          onChange={handleLineChange}
         />
         <Button variant="primary" size="sm" disabled={busy || name.trim() === '' || line.trim() === ''} onClick={add}>
           {t('serverAdd')}
@@ -525,7 +642,8 @@ export function CustomizeSection(props: CustomizeSectionProps) {
     void refreshSnapshot()
   }, [refreshSnapshot, revision])
 
-  const run: Run = (change) => {
+  const runRef = useRef<Run>(() => {})
+  const run: Run = useCallback((change) => {
     busyCountRef.current += 1
     setBusy(true)
     setActionError(undefined)
@@ -537,7 +655,7 @@ export function CustomizeSection(props: CustomizeSectionProps) {
           if (!mountedRef.current) return
           setActionError({
             message: describeFailure(reason, fallbackRef.current).message,
-            retry: () => { run(change) },
+            retry: () => { runRef.current(change) },
           })
         },
       )
@@ -545,24 +663,36 @@ export function CustomizeSection(props: CustomizeSectionProps) {
         busyCountRef.current -= 1
         if (mountedRef.current && busyCountRef.current === 0) setBusy(false)
       })
-  }
+  }, [refreshSnapshot])
+  runRef.current = run
 
-  const selectPage = (next: Page): void => {
+  const selectPage = useCallback((next: Page): void => {
     setPage(next)
     setVisited(prev => prev.has(next) ? prev : new Set([...prev, next]))
     setNotice('')
     setActionError(undefined)
-  }
+  }, [])
 
-  const connectTo = (choice: ConnectorConnectChoice, name: string) => {
+  const connectTo = useCallback((choice: ConnectorConnectChoice, name: string) => {
     run(async () => {
       const link = await connect(choice)
       if (link === undefined) return
       openLink(link)
       setNotice(t('connectorOpened', { name }))
     })
-  }
-  const fail = (message: string): void => { setActionError({ message }) }
+  }, [connect, openLink, run, t])
+  const fail = useCallback((message: string): void => { setActionError({ message }) }, [])
+  const handleQueryChange = useCallback((event: ChangeEvent<HTMLInputElement>) => { setQuery(event.target.value) }, [])
+  const handleRetryRead = useCallback(() => {
+    setReadError('')
+    void refreshSnapshot()
+  }, [refreshSnapshot])
+  const handleDismissActionError = useCallback(() => { setActionError(undefined) }, [])
+  const handleOpenSession = useCallback((sessionId: string) => {
+    openSession(sessionId)
+    close()
+  }, [close, openSession])
+
   const shared: PageProps = { t, busy, run, face: props }
 
   // Pre-index lowercase search text once per snapshot so filtering 100+ skills, connectors or servers stays fast.
@@ -585,7 +715,9 @@ export function CustomizeSection(props: CustomizeSectionProps) {
       servers: filterIndexed(searchIndex.servers),
     }
   }, [needle, searchIndex])
-  const shown = page === 'skills' ? skills.length : page === 'connectors' ? connectors.length : servers.length
+  let shown = servers.length
+  if (page === 'skills') shown = skills.length
+  else if (page === 'connectors') shown = connectors.length
   const tab = (value: Page, label: string) => ({ value, label, id: `${baseId}-tab-${value}`, panelId: `${baseId}-panel-${value}` })
 
   return (
@@ -610,19 +742,12 @@ export function CustomizeSection(props: CustomizeSectionProps) {
         aria-label={t('search')}
         placeholder={t('search')}
         value={query}
-        onChange={(event) => { setQuery(event.target.value) }}
+        onChange={handleQueryChange}
       />
       {readError !== '' && (
         <div role="alert" className={css.error}>
           <span>{readError}</span>
-          <Button
-            variant="ghost"
-            size="sm"
-            onClick={() => {
-              setReadError('')
-              void refreshSnapshot()
-            }}
-          >
+          <Button variant="ghost" size="sm" onClick={handleRetryRead}>
             {t('retry')}
           </Button>
         </div>
@@ -635,7 +760,7 @@ export function CustomizeSection(props: CustomizeSectionProps) {
               {t('retry')}
             </Button>
           )}
-          <Button variant="ghost" size="sm" onClick={() => { setActionError(undefined) }}>
+          <Button variant="ghost" size="sm" onClick={handleDismissActionError}>
             {t('dismiss')}
           </Button>
         </div>
@@ -700,7 +825,7 @@ export function CustomizeSection(props: CustomizeSectionProps) {
             connectApp={connectApp}
             refreshApp={refreshApp}
             improveApp={improveApp}
-            openSession={(sessionId) => { openSession(sessionId); close() }}
+            openSession={handleOpenSession}
             setApp={setApp}
             removeApp={removeApp}
             refreshSnapshot={refreshSnapshot}

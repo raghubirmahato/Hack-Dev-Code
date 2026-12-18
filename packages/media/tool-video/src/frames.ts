@@ -129,7 +129,10 @@ function decoderFailure(
 
 /** A positive finite number from an FFprobe field, or undefined. */
 function positive(value: unknown): number | undefined {
-  const number = typeof value === 'number' ? value : typeof value === 'string' ? Number(value) : Number.NaN
+  let number: number
+  if (typeof value === 'number') number = value
+  else if (typeof value === 'string') number = Number(value)
+  else number = Number.NaN
   return Number.isFinite(number) && number > 0 ? number : undefined
 }
 

@@ -182,9 +182,17 @@ export function apply(ctx: Context, config: Config): void {
       const outcome: WorkspaceRestore = { restored: [], removed: [] }
       if (target !== undefined) {
         const git = await gitRunner()
-        if (git === null) throw new Error('putting files back needs git, which is not available on this Host')
+        if (git === null) {
+          throw /* plain-error: Missing git executable on restore; package has no dsh-error dependency. */ new Error(
+            'putting files back needs git, which is not available on this Host',
+          )
+        }
         const workspace = await locateGitWorkspace(git, cwd, () => Promise.resolve(directory), signal)
-        if (workspace === null) throw new Error(`${cwd} is no longer inside a git repository`)
+        if (workspace === null) {
+          throw /* plain-error: Workspace left git repo on restore; package has no dsh-error dependency. */ new Error(
+            `${cwd} is no longer inside a git repository`,
+          )
+        }
         const tree = await restoreTree(git, workspace, target, signal)
         outcome.restored.push(...tree.restored)
         outcome.removed.push(...tree.removed)

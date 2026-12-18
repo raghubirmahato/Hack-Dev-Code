@@ -31,7 +31,7 @@ export interface DirectoryServer {
   description: string
   /** Where the server is documented. */
   homepage: string
-  /** Source repository URL for verification and provenance. */
+  /** Source repository URL for verification and source attribution. */
   repository: string
   /** SPDX license identifier, or `Proprietary` for hosted commercial endpoints. */
   license: string

@@ -118,7 +118,9 @@ export function assessCommand(command: string, cwd: string): RiskAssessment {
 export function assessCall(toolName: string, args: unknown, cwd: string): RiskAssessment {
   const record = typeof args === 'object' && args !== null && !Array.isArray(args) ? args as Record<string, unknown> : {}
   if (SHELL_TOOLS.has(toolName) && typeof record.command === 'string') return assessCommand(record.command, cwd)
-  const path = typeof record.file_path === 'string' ? record.file_path : typeof record.path === 'string' ? record.path : undefined
+  let path: string | undefined
+  if (typeof record.file_path === 'string') path = record.file_path
+  else if (typeof record.path === 'string') path = record.path
   if (path === undefined) return ALLOW
   if ((READ_TOOLS.has(toolName) || WRITE_TOOLS.has(toolName)) && CREDENTIAL_PATH.test(path)) {
     return { level: 'deny', reason: 'the call touches a credential file', destructive: false }

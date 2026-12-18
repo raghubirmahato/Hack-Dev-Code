@@ -131,16 +131,15 @@ export class AuditLogService extends Service {
       // Prepend so the audit observer wraps downstream guards (risk-guard, auto-review, permissions) and sees the final decision.
       scope.on('tools/pre-execute', async (exec, next) => {
         const decision = await next()
-        const approver = decision.kind === 'deny'
-          ? 'guard'
-          : decision.kind === 'ask'
-            ? 'user'
-            : 'policy'
-        const reason = decision.kind === 'deny'
-          ? nonEmpty(decision.reason)
-          : decision.kind === 'ask'
-            ? nonEmpty((decision as { readonly reason?: unknown }).reason)
-            : undefined
+        let approver = 'policy'
+        let reason: string | undefined
+        if (decision.kind === 'deny') {
+          approver = 'guard'
+          reason = nonEmpty(decision.reason)
+        } else if (decision.kind === 'ask') {
+          approver = 'user'
+          reason = nonEmpty((decision as { readonly reason?: unknown }).reason)
+        }
         const sessionId = nonEmpty((exec.agent?.session as { readonly id?: unknown } | undefined)?.id)
         this.pending.set(pendingKey(sessionId, exec.callId), {
           decision: decision.kind,
@@ -157,10 +156,16 @@ export class AuditLogService extends Service {
         this.pending.delete(key)
         const errorInfo = result.isError ? (result.error.info as { readonly code?: unknown } | undefined) : undefined
         const errorCode = nonEmpty(errorInfo?.code)
-        const decision: AuditToolDecision = captured?.decision
-          ?? (errorCode !== undefined && ABORTED_ERROR_CODES.has(errorCode)
-            ? 'cancel'
-            : errorCode !== undefined && DENIED_ERROR_CODES.has(errorCode) ? 'deny' : 'allow')
+        let decision: AuditToolDecision
+        if (captured !== undefined) {
+          decision = captured.decision
+        } else if (errorCode !== undefined && ABORTED_ERROR_CODES.has(errorCode)) {
+          decision = 'cancel'
+        } else if (errorCode !== undefined && DENIED_ERROR_CODES.has(errorCode)) {
+          decision = 'deny'
+        } else {
+          decision = 'allow'
+        }
         const approver = captured?.approver ?? (decision === 'deny' ? 'guard' : 'policy')
         const resultStatus = classifyResultStatus(result.isError, errorCode, decision)
         const reason = captured?.reason ?? (result.isError ? nonEmpty(result.error.message) : undefined)
@@ -237,7 +242,10 @@ export class AuditLogService extends Service {
         return
       }
       // Appending without the chain tip would restart the chain mid-file; refuse until the file is readable.
-      throw new Error(`audit-log: cannot read the existing log ${this.filePath} to continue its chain`, { cause: error })
+      throw /* plain-error: Audit-log chain continuity guard; package has no dsh-error dependency. */ new Error(
+        `audit-log: cannot read the existing log ${this.filePath} to continue its chain`,
+        { cause: error },
+      )
     }
     const lines = content.split(/\r?\n/u).filter(line => line.trim() !== '')
     const last = lines.at(-1)
@@ -246,11 +254,16 @@ export class AuditLogService extends Service {
       try {
         parsed = JSON.parse(last) as { seq?: unknown; hash?: unknown }
       } catch (error) {
-        throw new Error(`audit-log: the last row of ${this.filePath} is not JSON; run "hackdev audit verify" and archive the file`, { cause: error })
+        throw /* plain-error: Audit-log tail corruption guard; package has no dsh-error dependency. */ new Error(
+          `audit-log: the last row of ${this.filePath} is not JSON; run "hackdev audit verify" and archive the file`,
+          { cause: error },
+        )
       }
       if (typeof parsed.seq !== 'number' || !Number.isInteger(parsed.seq) || parsed.seq < 1
         || typeof parsed.hash !== 'string' || !SHA256_HEX.test(parsed.hash)) {
-        throw new Error(`audit-log: the last row of ${this.filePath} has no valid seq and hash; run "hackdev audit verify" and archive the file`)
+        throw /* plain-error: Audit-log tail schema guard; package has no dsh-error dependency. */ new Error(
+          `audit-log: the last row of ${this.filePath} has no valid seq and hash; run "hackdev audit verify" and archive the file`,
+        )
       }
       this.tailSeq = parsed.seq
       this.tailHash = parsed.hash
@@ -281,7 +294,11 @@ export class AuditLogService extends Service {
       this.ctx.logger.warn('audit-log: failed to append to %s: %s', this.filePath, error)
     })
     return next.then(() => {
-      if (sealed === undefined) throw new Error('audit-log: row was not written')
+      if (sealed === undefined) {
+        throw /* plain-error: Internal append queue invariant; sealed is assigned before next resolves. */ new Error(
+          'audit-log: row was not written',
+        )
+      }
       return sealed
     })
   }

@@ -92,7 +92,9 @@ export abstract class JobRegistry extends Service {
     // would register a ctx.jobs with no method implementations and fail far
     // from the misconfiguration. Fail loud at load instead.
     if (new.target === JobRegistry) {
-      throw new Error('@hackdevcode/dsh-jobs is the abstract job registry seam; load an implementation such as @hackdevcode/dsh-jobs-local instead')
+      throw /* plain-error: Abstract service base-class instantiation guard at plugin load. */ new Error(
+        '@hackdevcode/dsh-jobs is the abstract job registry seam; load an implementation such as @hackdevcode/dsh-jobs-local instead',
+      )
     }
     super(ctx, 'jobs')
     // Archive admission: the Workspace registry asks what still runs for a

@@ -152,16 +152,24 @@ function applyTask(
   }
   if (release !== undefined) {
     if (prior === undefined) {
-      throw new Error(`team task "${task.id}" ownership release requires an existing task`)
+      throw /* plain-error: Caught by applyProjectionEvent and recorded into state.failure. */ new Error(
+        `team task "${task.id}" ownership release requires an existing task`,
+      )
     }
     if (prior.ownerId !== release.ownerId) {
-      throw new Error(`team task "${task.id}" ownership release owner "${release.ownerId}" does not match current owner`)
+      throw /* plain-error: Caught by applyProjectionEvent and recorded into state.failure. */ new Error(
+        `team task "${task.id}" ownership release owner "${release.ownerId}" does not match current owner`,
+      )
     }
     if (prior.status === 'completed' || prior.status === 'deleted') {
-      throw new Error(`team task "${task.id}" cannot release ownership while ${prior.status}`)
+      throw /* plain-error: Caught by applyProjectionEvent and recorded into state.failure. */ new Error(
+        `team task "${task.id}" cannot release ownership while ${prior.status}`,
+      )
     }
     if (task.status !== 'pending' || task.ownerId !== undefined || task.ownerName !== undefined) {
-      throw new Error(`team task "${task.id}" ownership release must leave an unowned pending task`)
+      throw /* plain-error: Caught by applyProjectionEvent and recorded into state.failure. */ new Error(
+        `team task "${task.id}" ownership release must leave an unowned pending task`,
+      )
     }
   }
   assertTaskGraphCandidate(state.tasks, task)

@@ -1,5 +1,5 @@
 /** General Settings control for the standing instructions every agent follows. */
-import { useState } from 'react'
+import { useCallback, useState } from 'react'
 import { Button } from '@hackdevcode/dsh-client-ui-primitives/client'
 import type { ObservableSnapshot } from '@hackdevcode/dsh-client-store'
 import type { InjectFace, PropsLocale, PropsRuntime } from '@hackdevcode/dsh-client-ui-slots/client'
@@ -29,13 +29,17 @@ export function CustomInstructionsRow({ useCustomInstructions, save, limit, t }:
   const dirty = text !== accepted
   const tooLong = text.length > limit
   const canSave = dirty && !tooLong && status !== 'saving'
-  const submit = (): void => {
+  const submit = useCallback((): void => {
     setStatus('saving')
     void save(text.trim()).then((ok) => {
       setStatus(ok ? 'saved' : 'failed')
       if (ok) setDraft(undefined)
     }).catch(() => { setStatus('failed') })
-  }
+  }, [save, text])
+  const discard = useCallback((): void => {
+    setDraft(undefined)
+    setStatus('idle')
+  }, [])
   return <div className={css.row}>
     <div className={css.title}>{t('customInstructions.title')}</div>
     <div className={css.description}>{t('customInstructions.description')}</div>
@@ -60,7 +64,7 @@ export function CustomInstructionsRow({ useCustomInstructions, save, limit, t }:
       {status === 'saved' && !dirty && <span role="status" className={css.counter}>{t('customInstructions.saved')}</span>}
       {status === 'failed' && <span role="alert" className={css.counterOver}>{t('customInstructions.error')}</span>}
       <span className={css.actions}>
-        <Button variant="ghost" size="sm" disabled={!dirty || status === 'saving'} onClick={() => { setDraft(undefined); setStatus('idle') }}>
+        <Button variant="ghost" size="sm" disabled={!dirty || status === 'saving'} onClick={discard}>
           {t('customInstructions.discard')}
         </Button>
         <Button variant="primary" size="sm" disabled={!canSave} onClick={submit}>

@@ -62,8 +62,14 @@ export function DesktopOnboardingEntry({ useOnboarding, useAccount, useMediaQuer
   const visible = displayed !== null || state.status === 'loading'
   useLayoutEffect(() => { setVisible(visible) }, [setVisible, visible])
   if (!visible) return null
-  return <Portal>{displayed === null
-    ? <OnboardingSurface><div role="status">{props.t('onboardingLoading')}</div></OnboardingSurface>
-    : <DesktopOnboarding {...props} colorScheme={colorScheme} state={pendingCompletion ? { ...displayed, status: 'saving' } : displayed}
-      account={account} exiting={exiting} reducedMotion={reducedMotion} />}</Portal>
+  if (displayed === null) {
+    return <Portal><OnboardingSurface><div role="status">{props.t('onboardingLoading')}</div></OnboardingSurface></Portal>
+  }
+  const onboardingState = pendingCompletion ? { ...displayed, status: 'saving' as const } : displayed
+  return (
+    <Portal>
+      <DesktopOnboarding {...props} colorScheme={colorScheme} state={onboardingState}
+        account={account} exiting={exiting} reducedMotion={reducedMotion} />
+    </Portal>
+  )
 }

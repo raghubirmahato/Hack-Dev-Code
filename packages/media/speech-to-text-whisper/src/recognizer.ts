@@ -17,6 +17,7 @@ import { deadline } from '@hackdevcode/dsh-timeout'
 import { z } from 'zod'
 import type { Config } from './config.ts'
 import { SpeechDownloadError } from './download-error.ts'
+import { SpeechWhisperError } from './error.ts'
 import { SpeechInputError } from './input.ts'
 import { INITIAL_PROMPT_HEADER } from './process-server.ts'
 import { inspectRuntime, prepareRuntime, type RuntimeLock, type RuntimePaths } from './runtime.ts'
@@ -46,7 +47,13 @@ function waitFor<T>(pending: Promise<T>, signal: AbortSignal): Promise<T> {
   signal.throwIfAborted()
   return new Promise((resolve, reject) => {
     const abort = (): void => {
-      reject(signal.reason instanceof Error ? signal.reason : new Error('Speech operation cancelled'))
+      reject(
+        signal.reason instanceof Error
+          ? signal.reason
+          : /* plain-error: AbortSignal fallback cancellation error when signal.reason is not an Error. */ new Error(
+            'Speech operation cancelled',
+          ),
+      )
     }
     signal.addEventListener('abort', abort, { once: true })
     void pending.then(resolve, reject).finally(() => { signal.removeEventListener('abort', abort) })
@@ -61,7 +68,9 @@ function waitFor<T>(pending: Promise<T>, signal: AbortSignal): Promise<T> {
  * @returns dynamically allocated loopback port.
  */
 export async function readReady(handle: SubprocessHandle, limit: number, signal: AbortSignal): Promise<number> {
-  if (!handle.stdout) throw new Error('Speech worker stdout is unavailable')
+  if (!handle.stdout) {
+    throw new SpeechWhisperError('Speech worker stdout is unavailable', 'SPEECH_WHISPER_WORKER_FAILED')
+  }
   signal.throwIfAborted()
   const stdout = handle.stdout
   let text = ''
@@ -69,7 +78,7 @@ export async function readReady(handle: SubprocessHandle, limit: number, signal:
   const data = (chunk: Buffer): void => {
     text += chunk.toString('utf8')
     if (Buffer.byteLength(text) > limit) {
-      pending.reject(new Error('Speech worker readiness exceeded its byte limit'))
+      pending.reject(new SpeechWhisperError('Speech worker readiness exceeded its byte limit', 'SPEECH_WHISPER_WORKER_FAILED'))
       return
     }
     const end = text.indexOf('\n')
@@ -78,13 +87,14 @@ export async function readReady(handle: SubprocessHandle, limit: number, signal:
       const value = z.object({ port: z.number().int().min(1).max(65535) }).strict().parse(JSON.parse(text.slice(0, end)))
       pending.resolve(value.port)
     } catch (error) {
-      pending.reject(new Error('Invalid speech worker readiness', { cause: error }))
+      pending.reject(new SpeechWhisperError('Invalid speech worker readiness', 'SPEECH_WHISPER_WORKER_FAILED', { cause: error }))
     }
   }
   stdout.on('data', data)
   stdout.on('error', pending.reject)
   void handle.done.then(() => {
-    pending.reject(new Error(`Speech worker exited before readiness: ${handle.collected.stderr?.readFrom(0).text ?? ''}`))
+    const stderr = handle.collected.stderr?.readFrom(0).text ?? ''
+    pending.reject(new SpeechWhisperError(`Speech worker exited before readiness: ${stderr}`, 'SPEECH_WHISPER_WORKER_FAILED'))
   }, pending.reject)
   try {
     return await waitFor(pending.promise, signal)
@@ -102,7 +112,9 @@ export async function readReady(handle: SubprocessHandle, limit: number, signal:
  * @returns validated final transcript; marked input rejections throw {@link SpeechInputError}.
  */
 export async function readTranscript(response: Response, limit: number): Promise<Transcript> {
-  if (!response.body) throw new Error('Speech worker returned no response')
+  if (!response.body) {
+    throw new SpeechWhisperError('Speech worker returned no response', 'SPEECH_WHISPER_WORKER_FAILED')
+  }
   const reader = response.body.getReader()
   const chunks: Uint8Array[] = []
   let length = 0
@@ -111,7 +123,9 @@ export async function readTranscript(response: Response, limit: number): Promise
       const { done, value } = await reader.read()
       if (done) break
       length += value.length
-      if (length > limit) throw new Error('Speech transcript exceeded its byte limit')
+      if (length > limit) {
+        throw new SpeechWhisperError('Speech transcript exceeded its byte limit', 'SPEECH_WHISPER_RESPONSE_TOO_LARGE')
+      }
       chunks.push(value)
     }
   } finally {
@@ -124,7 +138,7 @@ export async function readTranscript(response: Response, limit: number): Promise
     if ((response.status === 400 || response.status === 413) && failure.code === 'invalid-input') {
       throw new SpeechInputError(failure.error)
     }
-    throw new Error(failure.error)
+    throw new SpeechWhisperError(failure.error, 'SPEECH_WHISPER_WORKER_FAILED')
   }
   const parsed = transcriptSchema.parse(value)
   return {
@@ -166,9 +180,12 @@ export class WhisperWorker {
     private readonly config: Config,
     private readonly internals: WhisperWorkerInternals = {},
   ) {
-    this.downloadSources = config.modelDirectory !== undefined && config.vadModelPath !== undefined
-      ? []
-      : [...new Set((config.modelOrigin === undefined ? config.modelOrigins : [config.modelOrigin]).map(origin => new URL(origin).origin))]
+    if (config.modelDirectory !== undefined && config.vadModelPath !== undefined) {
+      this.downloadSources = []
+    } else {
+      const configuredOrigins = config.modelOrigin === undefined ? config.modelOrigins : [config.modelOrigin]
+      this.downloadSources = [...new Set(configuredOrigins.map(origin => new URL(origin).origin))]
+    }
     const kinds: SpeechPreparationStepKind[] = ['check']
     if (config.modelDirectory === undefined) kinds.push('model')
     if (config.vadModelPath === undefined) kinds.push('vad')
@@ -250,7 +267,7 @@ export class WhisperWorker {
   prepare(options: SpeechPreparationOptions = {}): void {
     const source = options.downloadSource
     if (source !== undefined && !this.downloadSources.includes(source)) {
-      throw new Error('Speech download source is unavailable')
+      throw new SpeechWhisperError('Speech download source is unavailable', 'SPEECH_WHISPER_INVALID_SOURCE')
     }
     const config = source === undefined ? this.config : Object.assign({}, this.config, { modelOrigin: source })
     this.runPreparation('prepare', async (signal) => { await this.start(signal, config) }, source)
@@ -262,7 +279,7 @@ export class WhisperWorker {
     downloadSource?: string,
   ): void {
     if (this.preparing?.kind === 'prepare' && this.preparing.downloadSource !== downloadSource) {
-      throw new Error('Cancel preparation before changing its download source')
+      throw new SpeechWhisperError('Cancel preparation before changing its download source', 'SPEECH_WHISPER_CONFLICT')
     }
     if (this.worker) return
     if (this.preparing && (kind === 'inspect' || this.preparing.kind === 'prepare')) return
@@ -273,13 +290,15 @@ export class WhisperWorker {
     task.settled = this.enqueue(run, abort.signal)
       .catch((error: unknown) => {
         if (this.lifetime.signal.aborted) return
-        this.publish(abort.signal.aborted
-          ? { phase: 'cancelled' }
-          : {
-            phase: 'failed',
-            message: error instanceof Error ? error.message : String(error),
-            ...error instanceof SpeechDownloadError ? { download: error.download } : {},
-          })
+        if (abort.signal.aborted) {
+          this.publish({ phase: 'cancelled' })
+          return
+        }
+        this.publish({
+          phase: 'failed',
+          message: error instanceof Error ? error.message : String(error),
+          ...error instanceof SpeechDownloadError ? { download: error.download } : {},
+        })
       }).finally(() => { if (this.preparing === task) this.preparing = undefined })
   }
 
@@ -292,7 +311,11 @@ export class WhisperWorker {
     if (!task) return
     if (!task.completed) {
       this.publish({ phase: 'cancelling', startedAt: Date.now() })
-      task.abort.abort(new Error('Speech preparation cancelled'))
+      task.abort.abort(
+        /* plain-error: AbortSignal cancellation reason for cancelling Whisper preparation. */ new Error(
+          'Speech preparation cancelled',
+        ),
+      )
     }
     await task.settled
   }
@@ -311,7 +334,9 @@ export class WhisperWorker {
   private async enqueue<T>(run: (signal: AbortSignal) => Promise<T>, signal: AbortSignal): Promise<T> {
     const combined = AbortSignal.any([signal, this.lifetime.signal])
     combined.throwIfAborted()
-    if (this.pending >= this.config.maxPending) throw new Error('Speech transcription queue is full')
+    if (this.pending >= this.config.maxPending) {
+      throw new SpeechWhisperError('Speech transcription queue is full', 'SPEECH_WHISPER_QUEUE_FULL')
+    }
     clearTimeout(this.idle)
     this.pending++
     const job = this.tail.then(async () => {
@@ -349,11 +374,12 @@ export class WhisperWorker {
     await mkdir(this.config.dataRoot, { recursive: true })
     const token = randomBytes(32).toString('hex')
     const workerEntry = this.internals.workerEntry ?? runtime.worker
-    const tsxLoader = workerEntry.endsWith('.ts')
-      ? (typeof import.meta.resolve === 'function'
+    let tsxLoader: string | undefined
+    if (workerEntry.endsWith('.ts')) {
+      tsxLoader = typeof import.meta.resolve === 'function'
         ? import.meta.resolve('tsx/esm')
-        : pathToFileURL(createRequire(import.meta.url).resolve('tsx/esm')).href)
-      : undefined
+        : pathToFileURL(createRequire(import.meta.url).resolve('tsx/esm')).href
+    }
     const handle = this.ctx.subprocess.spawn({
       argv: [
         process.execPath,
@@ -390,9 +416,9 @@ export class WhisperWorker {
     const phase = this.state.phase
     if (phase !== 'ready' && phase !== 'standby') {
       if (phase === 'failed' && this.state.message) {
-        throw new Error(`Local Whisper preparation failed: ${this.state.message}`)
+        throw new SpeechWhisperError(`Local Whisper preparation failed: ${this.state.message}`, 'SPEECH_WHISPER_NOT_READY')
       }
-      throw new Error('Prepare the local Whisper speech provider before recording')
+      throw new SpeechWhisperError('Prepare the local Whisper speech provider before recording', 'SPEECH_WHISPER_NOT_READY')
     }
     try {
       const worker = await this.start(signal)
@@ -441,7 +467,11 @@ export class WhisperWorker {
    */
   async dispose(): Promise<void> {
     this.listeners.clear()
-    this.lifetime.abort(new Error('Whisper provider disposed'))
+    this.lifetime.abort(
+      /* plain-error: AbortSignal cancellation reason for disposing the Whisper provider. */ new Error(
+        'Whisper provider disposed',
+      ),
+    )
     clearTimeout(this.idle)
     try {
       await this.tail

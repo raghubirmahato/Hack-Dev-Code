@@ -42,7 +42,10 @@ interface Entry<T> {
 
 /** The cancellation thrown for a non-`Error` abort reason; the tool registry records it as `ABORTED`. */
 function operationCanceled(reason: unknown): Error {
-  const error = new Error('browser operation canceled', { cause: reason })
+  const error = /* plain-error: AbortError contract for non-Error abort reasons; tool registry records ABORTED. */ new Error(
+    'browser operation canceled',
+    { cause: reason },
+  )
   error.name = 'AbortError'
   return error
 }
@@ -57,7 +60,13 @@ function awaitOperation<T>(operation: Promise<T>, signal: AbortSignal): Promise<
       resolve(value)
     }, (error: unknown) => {
       signal.removeEventListener('abort', aborted)
-      reject(error instanceof Error ? error : new Error(String(error), { cause: error }))
+      const rejection = error instanceof Error
+        ? error
+        : /* plain-error: Normalize non-Error foreign rejection value into an Error with cause. */ new Error(
+          String(error),
+          { cause: error },
+        )
+      reject(rejection)
     })
   })
 }
@@ -149,11 +158,17 @@ export class SessionResources<T> {
   dispose(): Promise<void> {
     return this.disposing ??= Promise.resolve().then(async () => {
       const settled = await Promise.allSettled([...this.entries].map(([agent, entry]) => this.closeEntry(agent, entry)))
-      const errors = settled.flatMap(result => result.status === 'rejected' ? [result.reason as unknown] : [])
+      const errors: unknown[] = []
+      for (const result of settled) {
+        if (result.status === 'rejected') errors.push(result.reason)
+      }
       if (errors.length > 0) {
-        throw new BrowserSessionError(`${this.options.label}: browser cleanup failed`, 'BROWSER_CLEANUP_FAILED', {
-          cause: new AggregateError(errors, `${this.options.label}: browser cleanup failed`),
-        })
+        const message = `${this.options.label}: browser cleanup failed`
+        const cause = /* plain-error: AggregateError collects multiple cleanup failures as BrowserSessionError cause. */ new AggregateError(
+          errors,
+          message,
+        )
+        throw new BrowserSessionError(message, 'BROWSER_CLEANUP_FAILED', { cause })
       }
       await Promise.all([...this.ownerCleanups.values()].map(close => close()))
     })

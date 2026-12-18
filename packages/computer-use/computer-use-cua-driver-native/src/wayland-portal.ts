@@ -1084,21 +1084,23 @@ export class WaylandPortalInput {
     if (typeof returnedToken === 'string' && returnedToken.trim().length > 0) {
       await this.tokenStore.save(returnedToken.trim(), this.env['XDG_CURRENT_DESKTOP'])
     }
-    const xkbLayout = this.run !== undefined
-      ? await detectXkbLayout(this.run, this.env)
-      : this.env['XKB_DEFAULT_LAYOUT'] !== undefined && this.env['XKB_DEFAULT_LAYOUT'].trim().length > 0
-        ? { ...normalizeXkbLayout(this.env['XKB_DEFAULT_LAYOUT'], this.env['XKB_DEFAULT_VARIANT']), source: 'env' as const }
-        : { layout: 'us', source: 'default' as const }
+    let xkbLayout: XkbLayoutInfo
+    if (this.run !== undefined) {
+      xkbLayout = await detectXkbLayout(this.run, this.env)
+    } else if (this.env['XKB_DEFAULT_LAYOUT'] !== undefined && this.env['XKB_DEFAULT_LAYOUT'].trim().length > 0) {
+      xkbLayout = { ...normalizeXkbLayout(this.env['XKB_DEFAULT_LAYOUT'], this.env['XKB_DEFAULT_VARIANT']), source: 'env' }
+    } else {
+      xkbLayout = { layout: 'us', source: 'default' }
+    }
     if (gen !== this.generation) {
       await this.bus.closeSession(sessionHandle).catch(() => {})
       throw new HarnessError('Wayland RemoteDesktop portal session was closed while opening', 'WAYLAND_PORTAL_CLOSED')
     }
     const firstStream = startReply.results.streams?.[0]
-    const streamId: number = firstStream === undefined
-      ? 0
-      : 'node_id' in firstStream
-        ? firstStream.node_id
-        : firstStream[0]
+    let streamId = 0
+    if (firstStream !== undefined) {
+      streamId = 'node_id' in firstStream ? firstStream.node_id : firstStream[0]
+    }
     const devices = typeof startReply.results.devices === 'number'
       ? startReply.results.devices
       : PORTAL_DEVICE_KEYBOARD | PORTAL_DEVICE_POINTER

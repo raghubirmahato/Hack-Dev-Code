@@ -1280,14 +1280,17 @@ function parseActivation(data: Record<string, unknown>): SkillActivation | undef
   const hasTopLevelGlobs = Object.hasOwn(data, 'globs')
   if (!hasActivation && !hasTopLevelGlobs) return undefined
   if (hasActivation && hasTopLevelGlobs) {
-    throw new Error('frontmatter cannot specify both "activation" and top-level "globs"')
+    throw new SkillError('frontmatter cannot specify both "activation" and top-level "globs"', 'SKILL_INVALID_DEFINITION')
   }
   if (hasTopLevelGlobs) {
     const raw = data.globs
     if (typeof raw === 'string') {
       const trimmed = raw.trim()
       if (trimmed.length === 0) {
-        throw new TypeError('frontmatter field "globs" must be a non-empty string or a list of non-empty strings')
+        throw new SkillError(
+          'frontmatter field "globs" must be a non-empty string or a list of non-empty strings',
+          'SKILL_INVALID_DEFINITION',
+        )
       }
       return { globs: [trimmed] }
     }
@@ -1295,11 +1298,11 @@ function parseActivation(data: Record<string, unknown>): SkillActivation | undef
   }
   const raw = data.activation
   if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) {
-    throw new TypeError('frontmatter field "activation" must be an object')
+    throw new SkillError('frontmatter field "activation" must be an object', 'SKILL_INVALID_DEFINITION')
   }
   const record = raw as Record<string, unknown>
   if (!Object.hasOwn(record, 'globs')) {
-    throw new TypeError('frontmatter field "activation.globs" must be a list of non-empty strings')
+    throw new SkillError('frontmatter field "activation.globs" must be a list of non-empty strings', 'SKILL_INVALID_DEFINITION')
   }
   return { globs: parseNonEmptyStringList(record.globs, 'activation.globs') }
 }
@@ -1308,23 +1311,23 @@ function parseRequires(data: Record<string, unknown>): SkillRequirements | undef
   if (!Object.hasOwn(data, 'requires')) return undefined
   const raw = data.requires
   if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) {
-    throw new TypeError('frontmatter field "requires" must be an object')
+    throw new SkillError('frontmatter field "requires" must be an object', 'SKILL_INVALID_DEFINITION')
   }
   const record = raw as Record<string, unknown>
   if (!Object.hasOwn(record, 'toolGroups')) {
-    throw new TypeError('frontmatter field "requires.toolGroups" must be a list of non-empty strings')
+    throw new SkillError('frontmatter field "requires.toolGroups" must be a list of non-empty strings', 'SKILL_INVALID_DEFINITION')
   }
   return { toolGroups: parseNonEmptyStringList(record.toolGroups, 'requires.toolGroups') }
 }
 
 function parseNonEmptyStringList(raw: unknown, field: string): string[] {
   if (!Array.isArray(raw)) {
-    throw new TypeError(`frontmatter field "${field}" must be a list of non-empty strings`)
+    throw new SkillError(`frontmatter field "${field}" must be a list of non-empty strings`, 'SKILL_INVALID_DEFINITION')
   }
   const result: string[] = []
   for (const entry of raw) {
     if (typeof entry !== 'string' || entry.trim().length === 0) {
-      throw new TypeError(`frontmatter field "${field}" must contain only non-empty strings`)
+      throw new SkillError(`frontmatter field "${field}" must contain only non-empty strings`, 'SKILL_INVALID_DEFINITION')
     }
     result.push(entry.trim())
   }

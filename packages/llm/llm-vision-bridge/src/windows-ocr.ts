@@ -116,7 +116,11 @@ export class WindowsOcrWorker {
    * @throws when the image cannot be read, Windows has no OCR language, the worker fails, or the time runs out.
    */
   recognize(path: string, signal?: AbortSignal): Promise<OcrPage> {
-    if (this.disposed) return Promise.reject(new Error('local OCR has stopped'))
+    if (this.disposed) {
+      return Promise.reject(/* plain-error: OS OCR worker subprocess lifecycle error. */ new Error(
+        'local OCR has stopped',
+      ))
+    }
     signal?.throwIfAborted()
     const running = this.running ?? this.launch()
     if (this.idle !== undefined) clearTimeout(this.idle)
@@ -131,11 +135,23 @@ export class WindowsOcrWorker {
         action()
       }
       const timer = setTimeout(() => {
-        finish(() => { reject(new Error(`text recognition took longer than ${String(this.timeoutMs / 1000)} seconds`)) })
+        finish(() => {
+          reject(/* plain-error: OS OCR worker request timeout. */ new Error(
+            `text recognition took longer than ${String(this.timeoutMs / 1000)} seconds`,
+          ))
+        })
         // A stuck worker would hold every later request, so it is replaced.
-        this.stop(running, new Error('the OCR worker was replaced after a request timed out'))
+        this.stop(running, /* plain-error: OS OCR worker reset after request timeout. */ new Error(
+          'the OCR worker was replaced after a request timed out',
+        ))
       }, this.timeoutMs)
-      const onAbort = (): void => { finish(() => { reject(signal?.reason instanceof Error ? signal.reason : new Error('aborted')) }) }
+      const onAbort = (): void => {
+        finish(() => {
+          reject(signal?.reason instanceof Error
+            ? signal.reason
+            : /* plain-error: Normalizes non-Error AbortSignal.reason in OCR worker. */ new Error('aborted'))
+        })
+      }
       signal?.addEventListener('abort', onAbort, { once: true })
       running.queue.push({
         id, lines: [], width: 0, height: 0,
@@ -149,7 +165,9 @@ export class WindowsOcrWorker {
   /** Stop the worker and fail what it still owes. */
   dispose(): void {
     this.disposed = true
-    if (this.running !== undefined) this.stop(this.running, new Error('local OCR has stopped'))
+    if (this.running !== undefined) {
+      this.stop(this.running, /* plain-error: OS OCR worker disposal error. */ new Error('local OCR has stopped'))
+    }
   }
 
   private launch(): Running {
@@ -163,7 +181,11 @@ export class WindowsOcrWorker {
     process.on('error', (error) => { this.stop(running, error) })
     process.on('exit', (code) => {
       const detail = running.stderr.trim().split(/\r?\n/u).slice(-2).join(' ')
-      this.stop(running, new Error(`the OCR worker exited${code === null ? '' : ` with code ${String(code)}`}${detail === '' ? '' : `: ${detail}`}`))
+      const exitSuffix = code === null ? '' : ` with code ${String(code)}`
+      const detailSuffix = detail === '' ? '' : `: ${detail}`
+      this.stop(running, /* plain-error: OS OCR subprocess unexpected exit. */ new Error(
+        `the OCR worker exited${exitSuffix}${detailSuffix}`,
+      ))
     })
     // Writing to a worker that already exited is reported through its exit, not as an unhandled stream error.
     process.stdin.on('error', () => undefined)
@@ -204,7 +226,11 @@ export class WindowsOcrWorker {
       if (end === null || Number(end[1]) !== current.id) continue
       running.queue.shift()
       if (end[2] === 'ok') current.resolve({ width: current.width, height: current.height, lines: current.lines })
-      else current.reject(new Error(end[3] ?? 'text recognition failed'))
+      else {
+        current.reject(/* plain-error: OS OCR worker reported recognition failure. */ new Error(
+          end[3] ?? 'text recognition failed',
+        ))
+      }
     }
   }
 
@@ -221,7 +247,11 @@ export class WindowsOcrWorker {
   private armIdle(running: Running): void {
     if (this.idle !== undefined) clearTimeout(this.idle)
     if (running.queue.length > 0 || this.running !== running) return
-    this.idle = setTimeout(() => { this.stop(running, new Error('the OCR worker stopped after being idle')) }, this.idleMs)
+    this.idle = setTimeout(() => {
+      this.stop(running, /* plain-error: OS OCR worker idle shutdown. */ new Error(
+        'the OCR worker stopped after being idle',
+      ))
+    }, this.idleMs)
     this.idle.unref()
   }
 }

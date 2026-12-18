@@ -311,10 +311,11 @@ export async function withOllamaFacts(
     const can = known.capabilities
     // An embedding model answers no chat request.
     if (can !== undefined && !can.includes('completion')) return []
+    const inputModalities = can?.includes('vision') ? ['text', 'image'] as const : ['text'] as const
     return [{
       ...model,
       ...known.trained === undefined ? {} : { contextWindow: Math.min(known.trained, model.contextWindow ?? OLLAMA_DEFAULT_NUM_CTX) },
-      ...can === undefined ? {} : { inputModalities: can.includes('vision') ? ['text', 'image'] as const : ['text'] as const, toolCalling: can.includes('tools') },
+      ...can === undefined ? {} : { inputModalities, toolCalling: can.includes('tools') },
     }]
   })
 }

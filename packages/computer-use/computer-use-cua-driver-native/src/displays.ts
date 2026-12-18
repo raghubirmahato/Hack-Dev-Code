@@ -36,6 +36,8 @@ import { PowerShellHost } from './powershell.ts'
 import type { ScriptRunner } from './powershell.ts'
 import { ElevatedInput, opScript } from './elevated.ts'
 import type { HelperLauncher, InputOp } from './elevated.ts'
+import { CuaDriverError } from './error.ts'
+import type { CuaDriverErrorCode } from './error.ts'
 import {
   gvariantString, parseKdotoolGeometry, parseWindowCalls,
   WAYLAND_HELPERS, WAYLAND_PASTE, WAYLAND_SCREENSHOT, isWaylandSession, parseHyprClients, parseSwayTree, parseWlrRandr,
@@ -114,8 +116,9 @@ export type CommandRunner = (file: string, args: readonly string[], timeoutMs?: 
  */
 export const runCommand: CommandRunner = (file, args, timeoutMs = 30_000) => new Promise((resolve, reject) => {
   execFile(file, [...args], { timeout: timeoutMs, windowsHide: true, maxBuffer: 8 * 1024 * 1024 }, (error, stdout, stderr) => {
-    if (error !== null) reject(new Error(`${file} failed: ${stderr.trim() || error.message}`))
-    else resolve(stdout)
+    if (error !== null) {
+      reject(new CuaDriverError(`${file} failed: ${stderr.trim() || error.message}`, 'CUA_DRIVER_FAILED', { cause: error }))
+    } else resolve(stdout)
   })
 })
 
@@ -1072,13 +1075,18 @@ export function uacLauncher(verb: 'RunAs' | 'Open' = 'RunAs'): HelperLauncher {
           timeout: ELEVATION_PROMPT_MS, windowsHide: true, ...signal === undefined ? {} : { signal },
         }, (error, stdout, stderr) => {
           if (error === null) resolve(stdout)
-          else reject(new Error(stderr.trim() || error.message, { cause: error }))
+          else reject(new CuaDriverError(stderr.trim() || error.message, 'CUA_DRIVER_FAILED', { cause: error }))
         })
       })
-      if (id.trim() === 'DECLINED') throw new Error(DECLINED)
+      if (id.trim() === 'DECLINED') throw new CuaDriverError(DECLINED, 'CUA_DRIVER_REJECTED')
       return Number(id.trim())
     } catch (error) {
-      if (signal?.aborted === true) throw signal.reason instanceof Error ? signal.reason : new Error('the administrator prompt wait was cancelled')
+      if (signal?.aborted === true) {
+        if (signal.reason instanceof Error) throw signal.reason
+        throw /* plain-error: Fallback cancellation Error when AbortSignal carries a non-Error reason. */ new Error(
+          'the administrator prompt wait was cancelled',
+        )
+      }
       throw error
     } finally {
       // The helper reads the script once at start; give it a moment, then remove the file.
@@ -1141,11 +1149,10 @@ export function windowsBackend(run?: ScriptRunner, options: WindowsBackendOption
   ): Promise<void> => {
     // Typing paces each character (a few milliseconds, longer after a word break), so long text needs more time.
     const typed = ops.reduce((sum, op) => sum + (op.op === 'text' ? op.text.length : 0), 0)
-    const check = at === undefined
-      ? '[HackDev.Desk]::ForegroundNeedsElevation()'
-      : 'handle' in at
-        ? `[HackDev.Desk]::WindowNeedsElevation(${int(at.handle)})`
-        : `[HackDev.Desk]::PointNeedsElevation(${int(at.x)}, ${int(at.y)})`
+    let check: string
+    if (at === undefined) check = '[HackDev.Desk]::ForegroundNeedsElevation()'
+    else if ('handle' in at) check = `[HackDev.Desk]::WindowNeedsElevation(${int(at.handle)})`
+    else check = `[HackDev.Desk]::PointNeedsElevation(${int(at.x)}, ${int(at.y)})`
     stayAwake()
     const out = await ps(`if (${check}) { '${NEEDS_ELEVATION}' } else { ${ops.map(opScript).join('; ')} }`, 30_000 + typed * 30, signal)
     if (out.trim() !== NEEDS_ELEVATION) return
@@ -1154,7 +1161,11 @@ export function windowsBackend(run?: ScriptRunner, options: WindowsBackendOption
   /** The administrator helper client, or a refusal when the helper is turned off. */
   const helper = (): ElevatedInput => {
     if (options.elevation === 'off') {
-      throw new Error('the target window belongs to an app running as administrator, and the administrator helper is turned off; ask the person to do this step or to run Hack Dev Code as administrator')
+      throw new CuaDriverError(
+        'the target window belongs to an app running as administrator, and the administrator helper is turned off; '
+        + 'ask the person to do this step or to run Hack Dev Code as administrator',
+        'CUA_DRIVER_REJECTED',
+      )
     }
     elevated ??= new ElevatedInput(DESK_CSHARP, options.launchHelper ?? uacLauncher(), ps, options.helper)
     return elevated
@@ -1224,13 +1235,24 @@ export function windowsBackend(run?: ScriptRunner, options: WindowsBackendOption
           // Slow apps (Electron, remote sessions, large pastes) read the clipboard after the key press returns.
           await input([{ op: 'chord', vks: [0x11, 0x56] }, { op: 'sleep', ms: 600 + Math.min(2400, Math.round(text.length / 20)) }])
         } catch (error) {
-          failure = error instanceof Error ? error : new Error(String(error))
+          failure = error instanceof Error
+            ? error
+            : /* plain-error: Normalize non-Error thrown value into an Error. */ new Error(String(error))
         }
         const restored = (await ps(CLIPBOARD_RESTORE).catch(() => '')).trim() === 'RESTORED'
         if (failure !== undefined) {
-          throw new Error(`the paste failed (${failure.message})${restored ? '' : ', and the clipboard\'s earlier content could not be put back'}`, { cause: failure })
+          throw new CuaDriverError(
+            `the paste failed (${failure.message})${restored ? '' : ', and the clipboard\'s earlier content could not be put back'}`,
+            'CUA_DRIVER_FAILED',
+            { cause: failure },
+          )
         }
-        if (!restored) throw new Error('the text was pasted, but the clipboard\'s earlier content could not be put back')
+        if (!restored) {
+          throw new CuaDriverError(
+            'the text was pasted, but the clipboard\'s earlier content could not be put back',
+            'CUA_DRIVER_FAILED',
+          )
+        }
       })
       pasting = next.catch(() => {})
       return next
@@ -1268,7 +1290,9 @@ export function windowsBackend(run?: ScriptRunner, options: WindowsBackendOption
     },
     async elementPoint(handle, index) {
       const [x, y] = (await ps(`${UIA_CHECK}[HackDev.Uia]::Point(${int(handle)}, ${int(index)})`)).trim().split(/\s+/u).map(Number)
-      if (x === undefined || y === undefined || !Number.isFinite(x) || !Number.isFinite(y)) throw new Error(`element [${String(index)}] has no position on screen`)
+      if (x === undefined || y === undefined || !Number.isFinite(x) || !Number.isFinite(y)) {
+        throw new CuaDriverError(`element [${String(index)}] has no position on screen`, 'CUA_DRIVER_UNAVAILABLE')
+      }
       return { x, y }
     },
     async ocr(area) {
@@ -1452,12 +1476,23 @@ export function topWindowAt(windows: readonly WindowInfo[], stacking: readonly n
 function untilCancelled<T>(operation: Promise<T>, signal?: AbortSignal): Promise<T> {
   if (signal === undefined) return operation
   return new Promise<T>((resolve, reject) => {
-    const abort = (): void => { reject(signal.reason instanceof Error ? signal.reason : new Error('the desktop step was cancelled')) }
+    const abort = (): void => {
+      const reason = signal.reason instanceof Error
+        ? signal.reason
+        : /* plain-error: Fallback cancellation Error when AbortSignal carries a non-Error reason. */ new Error('the desktop step was cancelled')
+      reject(reason)
+    }
     if (signal.aborted) abort()
     else signal.addEventListener('abort', abort, { once: true })
     operation.then(
       (value) => { signal.removeEventListener('abort', abort); resolve(value) },
-      (error: unknown) => { signal.removeEventListener('abort', abort); reject(error instanceof Error ? error : new Error(String(error))) },
+      (error: unknown) => {
+        signal.removeEventListener('abort', abort)
+        const failure = error instanceof Error
+          ? error
+          : /* plain-error: Normalize non-Error rejection value into an Error. */ new Error(String(error))
+        reject(failure)
+      },
     )
   })
 }
@@ -1562,19 +1597,25 @@ export function linuxBackend(
 ): DisplayBackend {
   const wayland = isWaylandSession(env)
   const portalDisabled = options.usePortal === false || env['HACKDEV_WAYLAND_PORTAL'] === '0'
-  const portalCandidate: WaylandPortalInput | undefined = !wayland || portalDisabled
-    ? undefined
-    : options.portal ?? (
-      options.portalBus !== undefined || options.usePortal === true || env['HACKDEV_WAYLAND_PORTAL'] === '1' || run === runCommand
-        ? new WaylandPortalInput({
-          bus: options.portalBus,
-          tokenStore: options.tokenStore,
-          run,
-          env,
-          keyboardMode: options.portalKeyboardMode,
-        })
-        : undefined
-    )
+  let portalCandidate: WaylandPortalInput | undefined
+  if (wayland && !portalDisabled) {
+    if (options.portal !== undefined) {
+      portalCandidate = options.portal
+    } else if (
+      options.portalBus !== undefined
+      || options.usePortal === true
+      || env['HACKDEV_WAYLAND_PORTAL'] === '1'
+      || run === runCommand
+    ) {
+      portalCandidate = new WaylandPortalInput({
+        bus: options.portalBus,
+        tokenStore: options.tokenStore,
+        run,
+        env,
+        keyboardMode: options.portalKeyboardMode,
+      })
+    }
+  }
   let portalReady: Promise<WaylandPortalInput | undefined> | undefined
   const activePortal = async (): Promise<WaylandPortalInput | undefined> => {
     if (portalCandidate === undefined) return undefined
@@ -1592,8 +1633,11 @@ export function linuxBackend(
     signal?.throwIfAborted()
     try { return await untilCancelled(run(file, args, timeoutMs), signal) } catch (error) {
       if (signal?.aborted === true) throw error
-      throw new Error(`${String(error instanceof Error ? error.message : error)}. Install the helpers with: ${wayland ? WAYLAND_HELPERS : LINUX_HELPERS}`,
-        { cause: error })
+      throw new CuaDriverError(
+        `${String(error instanceof Error ? error.message : error)}. Install the helpers with: ${wayland ? WAYLAND_HELPERS : LINUX_HELPERS}`,
+        'CUA_DRIVER_FAILED',
+        { cause: error },
+      )
     }
   }
   const int = (value: number): string => String(Math.round(value))
@@ -1659,7 +1703,9 @@ export function linuxBackend(
   }
   const kdeId = (handle: number): string => {
     const uuid = kdeIds.get(Math.trunc(handle))
-    if (uuid === undefined) throw new Error(`no window with handle ${String(handle)}; list the windows again`)
+    if (uuid === undefined) {
+      throw new CuaDriverError(`no window with handle ${String(handle)}; list the windows again`, 'CUA_DRIVER_NOT_FOUND')
+    }
     return uuid
   }
   /** Every KWin window kdotool finds, with its title, process and geometry. */
@@ -1686,7 +1732,10 @@ export function linuxBackend(
       if (outputs !== undefined && outputs.length > 0) return outputs.map((display, index) => ({ index, ...display }))
       // GNOME and KDE report their monitors to XWayland apps.
       if ((env['DISPLAY'] ?? '').length === 0) {
-        throw new Error(`the displays of this Wayland session could not be listed; install wlr-randr or enable XWayland. ${WAYLAND_HELPERS}`)
+        throw new CuaDriverError(
+          `the displays of this Wayland session could not be listed; install wlr-randr or enable XWayland. ${WAYLAND_HELPERS}`,
+          'CUA_DRIVER_UNAVAILABLE',
+        )
       }
     }
     return parseXrandr(await helper('xrandr', ['--query']))
@@ -1703,8 +1752,12 @@ export function linuxBackend(
     const whole = join(await mkdtemp(join(tmpdir(), 'hackdev-shot-')), 'desktop.png')
     try {
       await run('sh', ['-c', WAYLAND_SCREENSHOT, 'sh', whole]).catch((error: unknown) => {
-        throw new Error(`no screenshot tool worked in this Wayland session (${String(error instanceof Error ? error.message : error)}); `
-          + 'install grim (Sway, Hyprland and other wlroots compositors), gnome-screenshot (GNOME) or spectacle (KDE)', { cause: error })
+        throw new CuaDriverError(
+          `no screenshot tool worked in this Wayland session (${String(error instanceof Error ? error.message : error)}); `
+          + 'install grim (Sway, Hyprland and other wlroots compositors), gnome-screenshot (GNOME) or spectacle (KDE)',
+          'CUA_DRIVER_UNAVAILABLE',
+          { cause: error },
+        )
       })
       // Screenshot tools capture physical pixels, while display positions are logical (scaled) pixels: bring the
       // capture to the logical desktop size first, then crop relative to the desktop's top-left corner.
@@ -1749,9 +1802,17 @@ export function linuxBackend(
     return line?.slice('PROMPT '.length).trim()
   }
   /** The refusal while GNOME's prompt holds simulated input; `held` marks it, so typing can go another way. */
-  const refuse = (prompt: string): Error & { held: true } => Object.assign(new Error(`GNOME is asking the person to allow remote interaction ("${prompt}"); until they answer, simulated keys and clicks are held and delivered later to whatever window has focus then, so nothing was pressed or typed. Ask them to answer it (denying discards what is held), then continue. `
-    + 'Its Allow Remote Interaction switch must be on before Share: sharing with the switch off starts a session that drops every key and click. '
-    + 'Meanwhile desktop_element still sets text fields (set_value) and presses buttons (invoke) without that permission.'), { held: true as const })
+  const refuse = (prompt: string): Error & { held: true } => Object.assign(
+    new CuaDriverError(
+      `GNOME is asking the person to allow remote interaction ("${prompt}"); until they answer, simulated keys and clicks are held and `
+      + 'delivered later to whatever window has focus then, so nothing was pressed or typed. Ask them to answer it (denying discards '
+      + 'what is held), then continue. Its Allow Remote Interaction switch must be on before Share: sharing with the switch off starts a '
+      + 'session that drops every key and click. Meanwhile desktop_element still sets text fields (set_value) and presses buttons '
+      + '(invoke) without that permission.',
+      'CUA_DRIVER_REJECTED',
+    ),
+    { held: true as const },
+  )
   /** The focused text field's text in a process's active window, through AT-SPI; undefined without one. */
   const fieldText = async (pid: number, insert?: string): Promise<string | undefined> => {
     const out = await run('python3', ['-c', ATSPI_FOCUSED_TEXT, insert === undefined ? 'read' : 'insert', String(pid), ...insert === undefined ? [] : [insert]], 15_000)
@@ -1790,8 +1851,12 @@ export function linuxBackend(
     const asking = await portalPrompt()
     if (asking !== undefined) throw refuse(asking)
     if (await fieldText(pid, text) === undefined) {
-      throw new Error('the keys were sent but nothing reached the focused text field, and it does not take text through the accessibility bus either; '
-        + 'GNOME may be dropping simulated input (a remote desktop session shared with Allow Remote Interaction off): ask the person to stop it from the top bar')
+      throw new CuaDriverError(
+        'the keys were sent but nothing reached the focused text field, and it does not take text through the accessibility bus either; '
+        + 'GNOME may be dropping simulated input (a remote desktop session shared with Allow Remote Interaction off): ask the person to '
+        + 'stop it from the top bar',
+        'CUA_DRIVER_REJECTED',
+      )
     }
   }
   /** When simulated input was last sent, to tell the first input after a quiet spell. */
@@ -1831,7 +1896,11 @@ export function linuxBackend(
     const rootId = await rootWindow.catch(() => 0)
     const under = Number(/WINDOW=(\d+)/u.exec(await run('xdotool', ['getmouselocation', '--shell']).catch(() => ''))?.[1] ?? Number.NaN)
     if (!Number.isFinite(under) || under === 0 || under === rootId) {
-      throw new Error(`at (${int(x)}, ${int(y)}) a window these tools cannot see is on top, such as a native Wayland app or the shell's panel; the pointer moved there but nothing was pressed`)
+      throw new CuaDriverError(
+        `at (${int(x)}, ${int(y)}) a window these tools cannot see is on top, such as a native Wayland app or the shell's panel; `
+        + 'the pointer moved there but nothing was pressed',
+        'CUA_DRIVER_REJECTED',
+      )
     }
   }
   /**
@@ -1849,7 +1918,11 @@ export function linuxBackend(
     // leaves out: they count when they belong to the process of a listed window.
     const owner = Number.isFinite(active) && active > 0 ? Number((await run('xdotool', ['getwindowpid', String(active)]).catch(() => '')).trim()) : 0
     if (owner > 0 && listed.some(window => window.pid === owner)) return owner
-    throw new Error('the keyboard is with a window these tools cannot reach (a native Wayland app or the shell), so nothing was typed; bring one of the listed windows to the front first')
+    throw new CuaDriverError(
+      'the keyboard is with a window these tools cannot reach (a native Wayland app or the shell), so nothing was typed; '
+      + 'bring one of the listed windows to the front first',
+      'CUA_DRIVER_REJECTED',
+    )
   }
   /** Run xdotool with its arguments when input goes through it, else ydotool with the other set. */
   const tool = async (ydotool: readonly string[], xdotool: readonly string[], signal?: AbortSignal, timeoutMs?: number): Promise<string> =>
@@ -1867,9 +1940,13 @@ export function linuxBackend(
       if (kind === 'kde') return kdeWindows()
       // Other compositors keep native windows private; XWayland windows are still listed through wmctrl.
       if ((env['DISPLAY'] ?? '').length === 0) {
-        throw new Error('this Wayland compositor does not let programs list its windows; Sway and Hyprland do, GNOME does with the '
+        throw new CuaDriverError(
+          'this Wayland compositor does not let programs list its windows; Sway and Hyprland do, GNOME does with the '
           + 'Window Calls extension and KDE with kdotool (desktop_setup says how to add them), and otherwise windows of X11 apps are '
-          + 'listed when XWayland runs. Use desktop_screenshot and desktop_ocr to see the screen, and desktop_pointer and desktop_keys to act')
+          + 'listed when XWayland runs. Use desktop_screenshot and desktop_ocr to see the screen, and desktop_pointer and desktop_keys '
+          + 'to act',
+          'CUA_DRIVER_UNAVAILABLE',
+        )
       }
     }
     const active = await run('xdotool', ['getactivewindow']).then(out => Number(out.trim()), () => undefined)
@@ -1904,15 +1981,21 @@ export function linuxBackend(
   /** Read or operate the controls of one window through AT-SPI; see ATSPI_CONTROLS. */
   const accessible = async (handle: number, mode: 'read' | 'find' | 'point' | 'act', ...rest: string[]): Promise<string> => {
     const window = (await windows()).find(candidate => candidate.handle === handle)
-    if (window === undefined) throw new Error(`no window with handle ${String(handle)}`)
+    if (window === undefined) throw new CuaDriverError(`no window with handle ${String(handle)}`, 'CUA_DRIVER_NOT_FOUND')
     try {
       return await run('python3', atspiArgs(mode, window.pid, window.title, ...rest), 15_000)
     } catch (error) {
       const reason = String(error instanceof Error ? error.message : error)
       // The script's own refusals (an unknown element, a control off screen) need no install hint.
-      if (/element \[\d+\]|unknown (?:element action|mode)/u.test(reason)) throw new Error(reason, { cause: error })
-      throw new Error(`${reason}. Window controls use the accessibility bus: install it with ${ATSPI_HELPERS} and make sure `
-        + 'assistive technologies are enabled in the desktop settings, or capture the window with desktop_screenshot.', { cause: error })
+      if (/element \[\d+\]|unknown (?:element action|mode)/u.test(reason)) {
+        throw new CuaDriverError(reason, 'CUA_DRIVER_FAILED', { cause: error })
+      }
+      throw new CuaDriverError(
+        `${reason}. Window controls use the accessibility bus: install it with ${ATSPI_HELPERS} and make sure `
+        + 'assistive technologies are enabled in the desktop settings, or capture the window with desktop_screenshot.',
+        'CUA_DRIVER_UNAVAILABLE',
+        { cause: error },
+      )
     }
   }
   /** Run a window command through the compositor (Sway, Hyprland) or wmctrl. */
@@ -2006,7 +2089,9 @@ export function linuxBackend(
       }
       await consented(async () => {
         if (await useXdotool()) {
-          const wheel = horizontal ? (clicks > 0 ? '7' : '6') : (clicks > 0 ? '4' : '5')
+          let wheel: string
+          if (horizontal) wheel = clicks > 0 ? '7' : '6'
+          else wheel = clicks > 0 ? '4' : '5'
           if (await throughXWayland()) await pointAtX11(x, y, signal)
           await helper('xdotool', ['mousemove', '--sync', int(x), int(y), 'click', '--repeat', String(Math.abs(Math.round(clicks))), wheel], signal)
           return
@@ -2148,7 +2233,9 @@ export function linuxBackend(
     },
     async elementPoint(handle, index) {
       const [x, y] = (await accessible(handle, 'point', String(Math.trunc(index)))).trim().split(/\s+/u).map(Number)
-      if (x === undefined || y === undefined || !Number.isFinite(x) || !Number.isFinite(y)) throw new Error(`element [${String(index)}] has no position on screen`)
+      if (x === undefined || y === undefined || !Number.isFinite(x) || !Number.isFinite(y)) {
+        throw new CuaDriverError(`element [${String(index)}] has no position on screen`, 'CUA_DRIVER_UNAVAILABLE')
+      }
       return { x, y }
     },
     async elementAction(handle, index, action, value) {
@@ -2183,8 +2270,11 @@ export function linuxBackend(
       // list, read and operate them.
       const asX11 = wayland && (env['DISPLAY'] ?? '').length > 0 && await whichCompositor() === 'xwayland'
       await run('sh', ['-c', LAUNCH_SCRIPT, 'sh', accessibleLaunch(name), ...asX11 ? X11_APP_ENV : [], ...ACCESSIBLE_APP_ENV]).catch((error: unknown) => {
-        throw new Error(`could not start "${name}": ${String(error instanceof Error ? error.message : error)}. Pass the command (with its arguments) or the .desktop id of the app`,
-          { cause: error })
+        throw new CuaDriverError(
+          `could not start "${name}": ${String(error instanceof Error ? error.message : error)}. Pass the command (with its arguments) or the .desktop id of the app`,
+          'CUA_DRIVER_FAILED',
+          { cause: error },
+        )
       })
       return asX11 ? `Started ${name} as an X11 app, so its windows can be listed and operated` : `Started ${name}`
     },
@@ -2217,7 +2307,12 @@ export function linuxBackend(
       try {
         if (!await run('import', ['-window', hex(window.handle), file]).then(() => true, () => false)) return undefined
         const tsv = await run('tesseract', [file, '-', 'tsv']).catch((error: unknown) => {
-          throw new Error(`${String(error instanceof Error ? error.message : error)}. Reading text from the screen uses tesseract: install it with sudo apt-get install -y tesseract-ocr`, { cause: error })
+          throw new CuaDriverError(
+            `${String(error instanceof Error ? error.message : error)}. Reading text from the screen uses tesseract: `
+            + 'install it with sudo apt-get install -y tesseract-ocr',
+            'CUA_DRIVER_UNAVAILABLE',
+            { cause: error },
+          )
         })
         const content = clients.get(window.handle) ?? window
         return parseTesseractTsv(tsv, content.x, content.y)
@@ -2230,7 +2325,12 @@ export function linuxBackend(
       try {
         await shoot(file, area)
         const tsv = await run('tesseract', [file, '-', 'tsv']).catch((error: unknown) => {
-          throw new Error(`${String(error instanceof Error ? error.message : error)}. Reading text from the screen uses tesseract: install it with sudo apt-get install -y tesseract-ocr`, { cause: error })
+          throw new CuaDriverError(
+            `${String(error instanceof Error ? error.message : error)}. Reading text from the screen uses tesseract: `
+            + 'install it with sudo apt-get install -y tesseract-ocr',
+            'CUA_DRIVER_UNAVAILABLE',
+            { cause: error },
+          )
         })
         return parseTesseractTsv(tsv, area.x, area.y)
       } finally {
@@ -2261,7 +2361,12 @@ export function displayBackend(
 /** Find a display by index; throws a model-readable error for an unknown one. */
 function pick(displays: readonly DisplayInfo[], index: number): DisplayInfo {
   const display = displays.find(candidate => candidate.index === index)
-  if (display === undefined) throw new Error(`no display ${String(index)}; connected displays: ${displays.map(d => String(d.index)).join(', ') || 'none'}`)
+  if (display === undefined) {
+    throw new CuaDriverError(
+      `no display ${String(index)}; connected displays: ${displays.map(d => String(d.index)).join(', ') || 'none'}`,
+      'CUA_DRIVER_NOT_FOUND',
+    )
+  }
   return display
 }
 
@@ -2293,10 +2398,17 @@ export function describeWindow(window: WindowInfo): string {
 export function selectWindow(windows: readonly WindowInfo[], handle?: number, title?: string): WindowInfo {
   if (handle !== undefined) {
     const found = windows.find(window => window.handle === handle)
-    if (found === undefined) throw new Error(`no visible top-level window with handle ${String(handle)}; call desktop_window with action list`)
+    if (found === undefined) {
+      throw new CuaDriverError(
+        `no visible top-level window with handle ${String(handle)}; call desktop_window with action list`,
+        'CUA_DRIVER_NOT_FOUND',
+      )
+    }
     return found
   }
-  if (title === undefined || title.trim().length === 0) throw new Error('pass handle or title')
+  if (title === undefined || title.trim().length === 0) {
+    throw new CuaDriverError('pass handle or title', 'CUA_DRIVER_INVALID_ARGUMENT')
+  }
   const needle = title.trim().toLowerCase()
   let matches = windows.filter(window => window.title.toLowerCase().includes(needle))
   // A process name such as "notepad" or "chrome" also finds the app's window when no title contains it.
@@ -2304,7 +2416,9 @@ export function selectWindow(windows: readonly WindowInfo[], handle?: number, ti
   const exact = matches.filter(window => window.title.toLowerCase() === needle)
   if (exact.length === 1 && exact[0] !== undefined) return exact[0]
   if (matches.length === 1 && matches[0] !== undefined) return matches[0]
-  if (matches.length === 0) throw new Error(`no window title contains "${title}"; open windows:\n${windowList(windows)}`)
+  if (matches.length === 0) {
+    throw new CuaDriverError(`no window title contains "${title}"; open windows:\n${windowList(windows)}`, 'CUA_DRIVER_NOT_FOUND')
+  }
   // "notepad" names the app: its own windows outrank others that merely mention it, such as a browser tab titled
   // "Open Notepad and ...". Among several of its windows, the one in front, usually the one just launched, wins.
   const app = needle.replace(/\.exe$/u, '')
@@ -2314,7 +2428,10 @@ export function selectWindow(windows: readonly WindowInfo[], handle?: number, ti
   const front = (own.length > 0 ? own : matches).find(window => window.foreground)
   if (front !== undefined) return front
   if (own.length > 0) matches = own
-  throw new Error(`${String(matches.length)} windows match "${title}"; pass handle:\n${windowList(matches)}`)
+  throw new CuaDriverError(
+    `${String(matches.length)} windows match "${title}"; pass handle:\n${windowList(matches)}`,
+    'CUA_DRIVER_CONFLICT',
+  )
 }
 
 /** Window lines for an error message, at most 15 so a crowded desktop does not flood the model. */
@@ -2338,8 +2455,10 @@ export async function waitForWindow(
   backend: Pick<DisplayBackend, 'windows'>, title: string | undefined, gone: boolean, timeoutMs: number, signal?: AbortSignal, intervalMs = 250,
 ): Promise<string> {
   const needle = (title ?? '').trim().toLowerCase()
-  if (needle.length === 0) throw new Error('wait needs title')
-  if (!Number.isFinite(timeoutMs) || timeoutMs < 500 || timeoutMs > 60_000) throw new Error('timeout_ms must be between 500 and 60000')
+  if (needle.length === 0) throw new CuaDriverError('wait needs title', 'CUA_DRIVER_INVALID_ARGUMENT')
+  if (!Number.isFinite(timeoutMs) || timeoutMs < 500 || timeoutMs > 60_000) {
+    throw new CuaDriverError('timeout_ms must be between 500 and 60000', 'CUA_DRIVER_INVALID_ARGUMENT')
+  }
   const deadline = Date.now() + timeoutMs
   for (;;) {
     signal?.throwIfAborted()
@@ -2347,9 +2466,17 @@ export async function waitForWindow(
     if (gone && match === undefined) return `No window title contains "${title ?? ''}" any more.`
     if (!gone && match !== undefined) return `Appeared: ${describeWindow(match)}`
     if (Date.now() >= deadline) {
-      throw new Error(gone
-        ? `a window titled "${title ?? ''}" is still open after ${String(timeoutMs)} ms: ${match === undefined ? '' : describeWindow(match)}`
-        : `no window title contained "${title ?? ''}" within ${String(timeoutMs)} ms`)
+      if (gone) {
+        const detail = match === undefined ? '' : describeWindow(match)
+        throw new CuaDriverError(
+          `a window titled "${title ?? ''}" is still open after ${String(timeoutMs)} ms: ${detail}`,
+          'CUA_DRIVER_TIMEOUT',
+        )
+      }
+      throw new CuaDriverError(
+        `no window title contained "${title ?? ''}" within ${String(timeoutMs)} ms`,
+        'CUA_DRIVER_TIMEOUT',
+      )
     }
     await new Promise(resolve => setTimeout(resolve, intervalMs))
   }
@@ -2372,8 +2499,10 @@ export async function waitForText(
 ): Promise<string> {
   const squash = (value: string): string => value.replace(/\s+/gu, ' ').trim().toLowerCase()
   const needle = squash(text ?? '')
-  if (needle.length === 0) throw new Error('wait for text needs text')
-  if (!Number.isFinite(timeoutMs) || timeoutMs < 500 || timeoutMs > 60_000) throw new Error('timeout_ms must be between 500 and 60000')
+  if (needle.length === 0) throw new CuaDriverError('wait for text needs text', 'CUA_DRIVER_INVALID_ARGUMENT')
+  if (!Number.isFinite(timeoutMs) || timeoutMs < 500 || timeoutMs > 60_000) {
+    throw new CuaDriverError('timeout_ms must be between 500 and 60000', 'CUA_DRIVER_INVALID_ARGUMENT')
+  }
   const started = Date.now()
   for (;;) {
     signal?.throwIfAborted()
@@ -2381,7 +2510,12 @@ export async function waitForText(
     const waited = Date.now() - started
     if (found !== gone) return `${gone ? 'The text is gone' : 'Found the text'} "${text ?? ''}" after ${String(waited)} ms.`
     if (waited >= timeoutMs) {
-      throw new Error(gone ? `"${text ?? ''}" was still shown after ${String(timeoutMs)} ms` : `"${text ?? ''}" did not appear within ${String(timeoutMs)} ms; read the window to see what it shows instead`)
+      throw new CuaDriverError(
+        gone
+          ? `"${text ?? ''}" was still shown after ${String(timeoutMs)} ms`
+          : `"${text ?? ''}" did not appear within ${String(timeoutMs)} ms; read the window to see what it shows instead`,
+        'CUA_DRIVER_TIMEOUT',
+      )
     }
     await new Promise(resolve => setTimeout(resolve, intervalMs))
   }
@@ -2655,7 +2789,12 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
   const onDisplay = async (x: number, y: number): Promise<DisplayInfo> => {
     const displays = await backend.list()
     const on = displays.find(d => x >= d.x && x < d.x + d.width && y >= d.y && y < d.y + d.height)
-    if (on === undefined) throw new Error(`(${String(x)}, ${String(y)}) is on no display; displays: ${displays.map(describe).join('; ')}`)
+    if (on === undefined) {
+      throw new CuaDriverError(
+        `(${String(x)}, ${String(y)}) is on no display; displays: ${displays.map(describe).join('; ')}`,
+        'CUA_DRIVER_INVALID_ARGUMENT',
+      )
+    }
     return on
   }
   /** The task a call belongs to: the session of the calling agent. */
@@ -2663,7 +2802,9 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
     execution.agent === undefined ? 'unattributed' : `session ${execution.agent.session.id}`
   const button = (value: string | undefined): PointerButton => {
     const chosen = value ?? 'left'
-    if (chosen !== 'left' && chosen !== 'right' && chosen !== 'middle') throw new Error('button must be left, right or middle')
+    if (chosen !== 'left' && chosen !== 'right' && chosen !== 'middle') {
+      throw new CuaDriverError('button must be left, right or middle', 'CUA_DRIVER_INVALID_ARGUMENT')
+    }
     return chosen
   }
   /** Bring the requested window to the front, then report where real input will go. */
@@ -2691,7 +2832,12 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
       const front = (await backend.windows()).find(candidate => candidate.foreground)
       if (front !== undefined && (front.handle === window.handle || front.pid === window.pid)) return front
       if (Date.now() >= deadline) {
-        throw new Error(`"${window.title}" did not come to the front within ${String(FOCUS_WAIT_MS)} ms; ${front === undefined ? 'no window' : describeWindow(front)} stayed in front, so nothing was sent. Try desktop_window focus again, or click inside the window.`)
+        throw new CuaDriverError(
+          `"${window.title}" did not come to the front within ${String(FOCUS_WAIT_MS)} ms; `
+          + `${front === undefined ? 'no window' : describeWindow(front)} stayed in front, so nothing was sent. `
+          + 'Try desktop_window focus again, or click inside the window.',
+          'CUA_DRIVER_TIMEOUT',
+        )
       }
       await pause(FOCUS_POLL_MS, signal ?? new AbortController().signal)
     }
@@ -2751,7 +2897,12 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
     inputTurn = previous.then(() => mine)
     try {
       await new Promise<void>((resolve, reject) => {
-        const stop = (): void => { reject(signal.reason instanceof Error ? signal.reason : new Error('the call was cancelled')) }
+        const stop = (): void => {
+          const reason = signal.reason instanceof Error
+            ? signal.reason
+            : /* plain-error: Fallback cancellation Error when AbortSignal carries a non-Error reason. */ new Error('the call was cancelled')
+          reject(reason)
+        }
         if (signal.aborted) {
           stop()
           return
@@ -2794,17 +2945,28 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
       handle = at ?? windows.find(window => window.foreground)?.handle ?? 0
     }
     const receiving = windows.find(window => window.handle === handle)
-    const label = receiving === undefined ? (handle === 0 ? 'the desktop' : `an unlisted window (handle ${String(handle)})`) : describeWindow(receiving)
+    let label: string
+    if (receiving !== undefined) label = describeWindow(receiving)
+    else if (handle === 0) label = 'the desktop'
+    else label = `an unlisted window (handle ${String(handle)})`
     const other = reservations.get(handle)
     if (other !== undefined && other.owner !== owner) {
-      throw new Error(`${label} is reserved by another task for ${String(Math.ceil((other.until - Date.now()) / 1000))} more seconds. Nothing was sent; wait for it, or work in another window.`)
+      throw new CuaDriverError(
+        `${label} is reserved by another task for ${String(Math.ceil((other.until - Date.now()) / 1000))} more seconds. `
+        + 'Nothing was sent; wait for it, or work in another window.',
+        'CUA_DRIVER_CONFLICT',
+      )
     }
     const mine = [...reservations.values()].filter(held => held.owner === owner)
     if (mine.length === 0) return
     const allowed = mine.some(held => held.window.handle === handle || (receiving !== undefined && held.window.pid === receiving.pid))
     if (!allowed) {
       const names = mine.map(held => `"${held.window.title}" (handle ${String(held.window.handle)})`).join(', ')
-      throw new Error(`this task reserved ${names}, but the input would go to ${label}. Nothing was sent; bring the reserved window forward with desktop_window focus, or release it first.`)
+      throw new CuaDriverError(
+        `this task reserved ${names}, but the input would go to ${label}. Nothing was sent; `
+        + 'bring the reserved window forward with desktop_window focus, or release it first.',
+        'CUA_DRIVER_CONFLICT',
+      )
     }
     const until = Date.now() + RESERVE_MS
     for (const held of mine) held.until = until
@@ -2856,7 +3018,8 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
         if (sent === before || unsent) throw error
         const note = await releaseLeftover(buttons)
         if (signal.aborted) throw error
-        throw new Error(`${error instanceof Error ? error.message : String(error)}${note}`, { cause: error })
+        const code: CuaDriverErrorCode = error instanceof CuaDriverError ? error.code : 'CUA_DRIVER_FAILED'
+        throw new CuaDriverError(`${error instanceof Error ? error.message : String(error)}${note}`, code, { cause: error })
       }
     })
   /** Alternate-route self-healing hook tried once when every primary `expect` attempt misses. */
@@ -2895,14 +3058,22 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
     })
     const before = expectation.kind === 'changed'
       ? await scoped().catch((error: unknown) => {
-        throw new Error(`expect changed needs the window's text before the action, and it could not be read: ${error instanceof Error ? error.message : String(error)}`, { cause: error })
+        throw new CuaDriverError(
+          `expect changed needs the window's text before the action, and it could not be read: ${error instanceof Error ? error.message : String(error)}`,
+          'CUA_DRIVER_FAILED',
+          { cause: error },
+        )
       })
       : ''
-    const checkExpectation = (): Promise<string> => expectation.kind === 'text'
-      ? waitForText(current, expectation.text, expectation.gone, expectation.timeoutMs, signal)
-      : expectation.kind === 'window'
-        ? waitForWindow(backend, expectation.title, expectation.gone, expectation.timeoutMs, signal)
-        : waitForChange(current, before, expectation.timeoutMs, signal)
+    const checkExpectation = (): Promise<string> => {
+      if (expectation.kind === 'text') {
+        return waitForText(current, expectation.text, expectation.gone, expectation.timeoutMs, signal)
+      }
+      if (expectation.kind === 'window') {
+        return waitForWindow(backend, expectation.title, expectation.gone, expectation.timeoutMs, signal)
+      }
+      return waitForChange(current, before, expectation.timeoutMs, signal)
+    }
     const aborted = (): boolean => signal.aborted
     const misses: string[] = []
     for (let attempt = 0; ; attempt++) {
@@ -2923,10 +3094,11 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
               if (aborted()) throw fallbackError
               const reason = fallbackError instanceof Error ? fallbackError.message : String(fallbackError)
               const hint = await backend.inputHint?.().catch(() => undefined)
-              throw new Error(
+              throw new CuaDriverError(
                 `${done}, but ${describeExpectation(expectation)} did not show via ${fallback.primaryLabel} `
                 + `(${misses.join('; ')}); could not switch to ${fallback.alternateLabel}: ${reason}. `
                 + `Check the window before repeating it.${hint === undefined ? '' : ` ${hint}`}${await observe(true, signal)}`,
+                'CUA_DRIVER_TIMEOUT',
                 { cause: fallbackError },
               )
             }
@@ -2937,16 +3109,22 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
               if (aborted()) throw altMiss
               const altMissText = altMiss instanceof Error ? altMiss.message : String(altMiss)
               const hint = await backend.inputHint?.().catch(() => undefined)
-              throw new Error(
+              throw new CuaDriverError(
                 `${altDone}, but ${describeExpectation(expectation)} did not show after trying both `
                 + `${fallback.primaryLabel} (${misses.join('; ')}) and ${fallback.alternateLabel} (${altMissText}). `
                 + `Both actions were sent; check the window before repeating it.${hint === undefined ? '' : ` ${hint}`}${await observe(true, signal)}`,
+                'CUA_DRIVER_TIMEOUT',
                 { cause: altMiss },
               )
             }
           }
           const hint = await backend.inputHint?.().catch(() => undefined)
-          throw new Error(`${done}, but ${describeExpectation(expectation)} did not show (${misses.join('; ')}). The action was sent; check the window before repeating it.${hint === undefined ? '' : ` ${hint}`}${await observe(true, signal)}`, { cause: miss })
+          throw new CuaDriverError(
+            `${done}, but ${describeExpectation(expectation)} did not show (${misses.join('; ')}). `
+            + `The action was sent; check the window before repeating it.${hint === undefined ? '' : ` ${hint}`}${await observe(true, signal)}`,
+            'CUA_DRIVER_TIMEOUT',
+            { cause: miss },
+          )
         }
       }
     }
@@ -2956,17 +3134,33 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
   /** A desktop point from x and y, or from image_x and image_y in the latest screenshot. */
   const point = (args: { x?: number; y?: number; image_x?: number; image_y?: number }): { x: number; y: number } => {
     if (args.image_x !== undefined || args.image_y !== undefined) {
-      if (args.image_x === undefined || args.image_y === undefined) throw new Error('pass both image_x and image_y')
-      if (lastCapture === undefined) throw new Error('image_x and image_y refer to the latest desktop_screenshot, and none was taken yet')
+      if (args.image_x === undefined || args.image_y === undefined) {
+        throw new CuaDriverError('pass both image_x and image_y', 'CUA_DRIVER_INVALID_ARGUMENT')
+      }
+      if (lastCapture === undefined) {
+        throw new CuaDriverError(
+          'image_x and image_y refer to the latest desktop_screenshot, and none was taken yet',
+          'CUA_DRIVER_INVALID_ARGUMENT',
+        )
+      }
       if (args.image_x < 0 || args.image_y < 0 || args.image_x > lastCapture.width || args.image_y > lastCapture.height) {
-        throw new Error(`(${String(args.image_x)}, ${String(args.image_y)}) is outside the latest screenshot, which is ${String(lastCapture.width)}x${String(lastCapture.height)}`)
+        throw new CuaDriverError(
+          `(${String(args.image_x)}, ${String(args.image_y)}) is outside the latest screenshot, which is `
+          + `${String(lastCapture.width)}x${String(lastCapture.height)}`,
+          'CUA_DRIVER_INVALID_ARGUMENT',
+        )
       }
       return {
         x: Math.round(lastCapture.originX + args.image_x / lastCapture.scale),
         y: Math.round(lastCapture.originY + args.image_y / lastCapture.scale),
       }
     }
-    if (args.x === undefined || args.y === undefined) throw new Error('pass x and y (desktop pixels), or image_x and image_y (a point in the latest screenshot)')
+    if (args.x === undefined || args.y === undefined) {
+      throw new CuaDriverError(
+        'pass x and y (desktop pixels), or image_x and image_y (a point in the latest screenshot)',
+        'CUA_DRIVER_INVALID_ARGUMENT',
+      )
+    }
     return { x: args.x, y: args.y }
   }
   /** The window chosen by handle or title, or the foreground window when neither is given. */
@@ -2974,12 +3168,14 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
     const windows = await backend.windows()
     if (handle !== undefined || title !== undefined) return selectWindow(windows, handle, title)
     const front = windows.find(window => window.foreground)
-    if (front === undefined) throw new Error('no window has focus; pass window or title')
+    if (front === undefined) throw new CuaDriverError('no window has focus; pass window or title', 'CUA_DRIVER_NOT_FOUND')
     return front
   }
   /** Recognize the text of one window, bringing it to the front first so what is read is the window itself. */
   const windowOcr = async (window: WindowInfo, signal?: AbortSignal): Promise<OcrLine[]> => {
-    if (backend.ocr === undefined) throw new Error('reading text from the screen is not available on this platform')
+    if (backend.ocr === undefined) {
+      throw new CuaDriverError('reading text from the screen is not available on this platform', 'CUA_DRIVER_UNAVAILABLE')
+    }
     // A window behind others is read as it draws itself, without taking the person's focus.
     if (!window.foreground && !window.minimized && backend.ocrWindow !== undefined) {
       const drawn = await backend.ocrWindow(window)
@@ -3026,8 +3222,12 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
   const moveWindow = async (window: WindowInfo, to: Partial<CaptureArea>, signal?: AbortSignal): Promise<string> => {
     const width = Math.round(to.width ?? window.width)
     const height = Math.round(to.height ?? window.height)
-    if (width < 50 || height < 30) throw new Error('width must be at least 50 and height at least 30')
-    if (to.x === undefined && to.y === undefined && to.width === undefined && to.height === undefined) throw new Error('move needs x and y, width and height, or both')
+    if (width < 50 || height < 30) {
+      throw new CuaDriverError('width must be at least 50 and height at least 30', 'CUA_DRIVER_INVALID_ARGUMENT')
+    }
+    if (to.x === undefined && to.y === undefined && to.width === undefined && to.height === undefined) {
+      throw new CuaDriverError('move needs x and y, width and height, or both', 'CUA_DRIVER_INVALID_ARGUMENT')
+    }
     const x = Math.round(to.x ?? window.x)
     const y = Math.round(to.y ?? window.y)
     await onDisplay(x + Math.min(40, width - 1), y + Math.min(10, height - 1))
@@ -3045,7 +3245,7 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
   /** Start an app by name and report the window it opened. */
   const launchApp = async (app: string, signal?: AbortSignal): Promise<string> => {
     const trimmed = app.trim()
-    if (trimmed.length === 0) throw new Error('app is empty')
+    if (trimmed.length === 0) throw new CuaDriverError('app is empty', 'CUA_DRIVER_INVALID_ARGUMENT')
     const name = assertSafeOpenTarget(trimmed)
     const before = new Set((await backend.windows()).map(window => window.handle))
     const started = await backend.launch(name)
@@ -3083,7 +3283,12 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
     const windowAt = backend.windowAt?.bind(backend)
     const first = windowAt === undefined ? undefined : await windowAt(Math.round(fromX), Math.round(fromY))
     if (windowAt === undefined || first === undefined) {
-      if (onto !== undefined) throw new Error('this session cannot tell which window is under a point, so onto cannot be checked; drag without it and check the result')
+      if (onto !== undefined) {
+        throw new CuaDriverError(
+          'this session cannot tell which window is under a point, so onto cannot be checked; drag without it and check the result',
+          'CUA_DRIVER_UNAVAILABLE',
+        )
+      }
       return ''
     }
     const windows = await backend.windows()
@@ -3102,7 +3307,11 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
       const wanted = onto.trim().toLowerCase()
       const label = `${drop.window?.title ?? ''} ${drop.window?.process ?? ''}`.toLowerCase()
       if (wanted.length === 0 || !label.includes(wanted)) {
-        throw new Error(`the drop point (${String(toX)}, ${String(toY)}) is over ${name(drop)}, not "${onto}"; bring that window forward or pick a point inside it. Nothing was dragged.`)
+        throw new CuaDriverError(
+          `the drop point (${String(toX)}, ${String(toY)}) is over ${name(drop)}, not "${onto}"; `
+          + 'bring that window forward or pick a point inside it. Nothing was dragged.',
+          'CUA_DRIVER_REJECTED',
+        )
       }
     }
     const ends = new Set([start.handle, drop.handle])
@@ -3177,19 +3386,27 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
     async call(raw, execution) {
       const args = raw as AreaArgs & { max_dimension?: number; ocr?: boolean; controls?: boolean }
       const maxDimension = Math.round(args.max_dimension ?? 1280)
-      if (!Number.isFinite(maxDimension) || maxDimension < 200 || maxDimension > 4096) throw new Error('max_dimension must be between 200 and 4096')
+      if (!Number.isFinite(maxDimension) || maxDimension < 200 || maxDimension > 4096) {
+        throw new CuaDriverError('max_dimension must be between 200 and 4096', 'CUA_DRIVER_INVALID_ARGUMENT')
+      }
       const displays = await backend.list()
       let area: CaptureArea | undefined
       let captured: WindowInfo | undefined
       let label: string
       if (args.x !== undefined || args.y !== undefined || args.width !== undefined || args.height !== undefined) {
-        if (args.x === undefined || args.y === undefined || args.width === undefined || args.height === undefined) throw new Error('a region needs x, y, width and height')
-        if (args.width < 8 || args.height < 8) throw new Error('a region must be at least 8 pixels wide and high')
+        if (args.x === undefined || args.y === undefined || args.width === undefined || args.height === undefined) {
+          throw new CuaDriverError('a region needs x, y, width and height', 'CUA_DRIVER_INVALID_ARGUMENT')
+        }
+        if (args.width < 8 || args.height < 8) {
+          throw new CuaDriverError('a region must be at least 8 pixels wide and high', 'CUA_DRIVER_INVALID_ARGUMENT')
+        }
         area = { x: args.x, y: args.y, width: args.width, height: args.height }
         label = `region ${String(args.width)}x${String(args.height)} at (${String(args.x)}, ${String(args.y)})`
       } else if (args.window !== undefined || args.title !== undefined) {
         const window = selectWindow(await backend.windows(), args.window, args.title)
-        if (window.minimized) throw new Error(`"${window.title}" is minimized; restore it before capturing it`)
+        if (window.minimized) {
+          throw new CuaDriverError(`"${window.title}" is minimized; restore it before capturing it`, 'CUA_DRIVER_FAILED')
+        }
         area = window
         captured = window
         label = `window ${describeWindow(window)}`
@@ -3283,8 +3500,15 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
       execution,
     ) {
       if (args.press !== undefined) {
-        if (args.expect !== undefined) throw new Error('expect does not apply to press down or up; check the outcome once the button is released')
-        if (args.press !== 'down' && args.press !== 'up') throw new Error('press must be down or up')
+        if (args.expect !== undefined) {
+          throw new CuaDriverError(
+            'expect does not apply to press down or up; check the outcome once the button is released',
+            'CUA_DRIVER_INVALID_ARGUMENT',
+          )
+        }
+        if (args.press !== 'down' && args.press !== 'up') {
+          throw new CuaDriverError('press must be down or up', 'CUA_DRIVER_INVALID_ARGUMENT')
+        }
         const which = button(args.button)
         const at = point(args)
         await onDisplay(at.x, at.y)
@@ -3300,12 +3524,20 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
       }
       const pressed = args.button === 'none' ? 'none' : button(args.button)
       const count = args.count ?? 1
-      if (!Number.isInteger(count) || count < 1 || count > 3) throw new Error('count must be 1, 2 or 3')
+      if (!Number.isInteger(count) || count < 1 || count > 3) {
+        throw new CuaDriverError('count must be 1, 2 or 3', 'CUA_DRIVER_INVALID_ARGUMENT')
+      }
       const { x, y } = point(args)
       const on = await onDisplay(x, y)
       const held = heldKeys(args.modifiers)
       const expectation = checkedExpectation(args.expect, true)
-      const how = pressed === 'none' ? 'Moved to' : `${held === undefined ? '' : `${held.names.join('+')}+`}${pressed} click x${String(count)} at`
+      let how: string
+      if (pressed === 'none') {
+        how = 'Moved to'
+      } else {
+        const modPrefix = held === undefined ? '' : `${held.names.join('+')}+`
+        how = `${modPrefix}${pressed} click x${String(count)} at`
+      }
       const owner = ownerOf(execution)
       const done = await verified(expectation, pressed === 'none' ? [] : [pressed], execution.signal, async () => {
         await admit(owner, { x, y })
@@ -3360,9 +3592,13 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
     output: { schema: DONE_SCHEMA, render: (_args, value) => [{ type: 'text', text: value.done }] },
     async execute(args: { x: number; y: number; direction: string; amount?: number; expect?: Expectation }, execution) {
       const amount = Math.round(args.amount ?? 3)
-      if (!Number.isFinite(amount) || amount < 1 || amount > 50) throw new Error('amount must be between 1 and 50')
+      if (!Number.isFinite(amount) || amount < 1 || amount > 50) {
+        throw new CuaDriverError('amount must be between 1 and 50', 'CUA_DRIVER_INVALID_ARGUMENT')
+      }
       const sign = { up: 1, down: -1, right: 1, left: -1 }[args.direction]
-      if (sign === undefined) throw new Error('direction must be up, down, left or right')
+      if (sign === undefined) {
+        throw new CuaDriverError('direction must be up, down, left or right', 'CUA_DRIVER_INVALID_ARGUMENT')
+      }
       await onDisplay(args.x, args.y)
       const expectation = checkedExpectation(args.expect, true)
       return { done: await verified(expectation, [], execution.signal, async () => {
@@ -3391,10 +3627,19 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
     ) {
       const chords = parseKeys(args.keys)
       if (args.hold !== undefined) {
-        if (args.expect !== undefined) throw new Error('expect does not apply to hold down or up; check the outcome once the keys are released')
-        if (args.hold !== 'down' && args.hold !== 'up') throw new Error('hold must be down or up')
+        if (args.expect !== undefined) {
+          throw new CuaDriverError(
+            'expect does not apply to hold down or up; check the outcome once the keys are released',
+            'CUA_DRIVER_INVALID_ARGUMENT',
+          )
+        }
+        if (args.hold !== 'down' && args.hold !== 'up') {
+          throw new CuaDriverError('hold must be down or up', 'CUA_DRIVER_INVALID_ARGUMENT')
+        }
         const chord = chords[0]
-        if (chords.length !== 1 || chord === undefined) throw new Error('hold takes one chord, such as shift or ctrl+alt')
+        if (chords.length !== 1 || chord === undefined) {
+          throw new CuaDriverError('hold takes one chord, such as shift or ctrl+alt', 'CUA_DRIVER_INVALID_ARGUMENT')
+        }
         return { done: await exclusive(execution.signal, async () => {
           const receiver = await target(args.window, args.title, execution.signal)
           if (args.hold === 'down') await admit(ownerOf(execution), undefined)
@@ -3406,7 +3651,9 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
         }) }
       }
       const repeat = Math.round(args.repeat ?? 1)
-      if (!Number.isFinite(repeat) || repeat < 1 || repeat > 50) throw new Error('repeat must be between 1 and 50')
+      if (!Number.isFinite(repeat) || repeat < 1 || repeat > 50) {
+        throw new CuaDriverError('repeat must be between 1 and 50', 'CUA_DRIVER_INVALID_ARGUMENT')
+      }
       const expectation = checkedExpectation(args.expect, true)
       const done = await verified(expectation, [], execution.signal, async () => {
         const receiver = await target(args.window, args.title, execution.signal)
@@ -3433,8 +3680,10 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
       args: { text: string; paste?: boolean; window?: number; title?: string; then_read?: boolean; expect?: Expectation },
       execution,
     ) {
-      if (args.text.length === 0) throw new Error('text is empty')
-      if (args.text.length > 100_000) throw new Error('text is longer than 100000 characters; type it in parts')
+      if (args.text.length === 0) throw new CuaDriverError('text is empty', 'CUA_DRIVER_INVALID_ARGUMENT')
+      if (args.text.length > 100_000) {
+        throw new CuaDriverError('text is longer than 100000 characters; type it in parts', 'CUA_DRIVER_INVALID_ARGUMENT')
+      }
       const expectation = checkedExpectation(args.expect, NOT_REPEATABLE.type)
       const paste = args.paste ?? args.text.length > PASTE_THRESHOLD
       const done = await verified(expectation, [], execution.signal, async () => {
@@ -3473,7 +3722,12 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
         const timeout = args.timeout_ms ?? 15_000
         const gone = args.gone === true
         if (args.stable === true) {
-          if (args.text !== undefined || gone) throw new Error('stable waits for the window to stop changing; pass text or gone in a separate wait')
+          if (args.text !== undefined || gone) {
+            throw new CuaDriverError(
+              'stable waits for the window to stop changing; pass text or gone in a separate wait',
+              'CUA_DRIVER_INVALID_ARGUMENT',
+            )
+          }
           const read = (): Promise<string> => fingerprint(args.handle, args.title, execution.signal)
           return { done: await waitForStable(read, args.quiet_ms ?? 1000, timeout, execution.signal) }
         }
@@ -3500,7 +3754,10 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
       }
       const action = args.action
       if (action !== 'focus' && action !== 'minimize' && action !== 'maximize' && action !== 'restore' && action !== 'close') {
-        throw new Error('action must be list, read, focus, minimize, maximize, restore, close, move, wait, reserve or release')
+        throw new CuaDriverError(
+          'action must be list, read, focus, minimize, maximize, restore, close, move, wait, reserve or release',
+          'CUA_DRIVER_INVALID_ARGUMENT',
+        )
       }
       const window = selectWindow(windows, args.handle, args.title)
       await exclusive(execution.signal, async () => {
@@ -3526,7 +3783,9 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
     async execute(args: { app?: string; target?: string }, execution) {
       if (args.app !== undefined && args.app.trim().length > 0) return { done: await launchApp(args.app, execution.signal) }
       const raw = (args.target ?? '').trim()
-      if (raw.length === 0) throw new Error('pass app (an app name) or target (a path, URL or URI)')
+      if (raw.length === 0) {
+        throw new CuaDriverError('pass app (an app name) or target (a path, URL or URI)', 'CUA_DRIVER_INVALID_ARGUMENT')
+      }
       const opened = assertSafeOpenTarget(raw)
       await backend.open(opened)
       return { done: `Opened ${opened}. Use desktop_window wait or list to find its window.` }
@@ -3557,7 +3816,9 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
     output: { schema: DONE_SCHEMA, render: (_args, value) => [{ type: 'text', text: value.done }] },
     async execute(args: ElementArgs & { then_read?: boolean; expect?: Expectation }, execution) {
       if (args.action === 'find') {
-        if (args.expect !== undefined) throw new Error('expect does not apply to find, which only looks')
+        if (args.expect !== undefined) {
+          throw new CuaDriverError('expect does not apply to find, which only looks', 'CUA_DRIVER_INVALID_ARGUMENT')
+        }
         return { done: await elementStep(args, execution.signal, ownerOf(execution)) }
       }
       const expectation = checkedExpectation(args.expect, elementRepeatable(args.action))
@@ -3582,12 +3843,18 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
     },
     output: { schema: DONE_SCHEMA, render: (_args, value) => [{ type: 'text', text: value.done }] },
     async execute(args: AreaArgs & { all?: boolean }, execution) {
-      if (backend.ocr === undefined) throw new Error('reading text from the screen is not available on this platform')
+      if (backend.ocr === undefined) {
+        throw new CuaDriverError('reading text from the screen is not available on this platform', 'CUA_DRIVER_UNAVAILABLE')
+      }
       let lines: OcrLine[]
       let label: string
       if (args.x !== undefined || args.y !== undefined || args.width !== undefined || args.height !== undefined) {
-        if (args.x === undefined || args.y === undefined || args.width === undefined || args.height === undefined) throw new Error('a region needs x, y, width and height')
-        if (args.width < 8 || args.height < 8) throw new Error('a region must be at least 8 pixels wide and high')
+        if (args.x === undefined || args.y === undefined || args.width === undefined || args.height === undefined) {
+          throw new CuaDriverError('a region needs x, y, width and height', 'CUA_DRIVER_INVALID_ARGUMENT')
+        }
+        if (args.width < 8 || args.height < 8) {
+          throw new CuaDriverError('a region must be at least 8 pixels wide and high', 'CUA_DRIVER_INVALID_ARGUMENT')
+        }
         lines = await backend.ocr({ x: args.x, y: args.y, width: args.width, height: args.height })
         label = `region ${String(args.width)}x${String(args.height)} at (${String(args.x)}, ${String(args.y)})`
       } else if (args.display !== undefined || args.all === true) {
@@ -3618,11 +3885,16 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
       return mine.length === 0 ? 'This task holds no matching reservation.' : `Released ${mine.map(([, held]) => `"${held.window.title}"`).join(', ')}.`
     }
     const lease = Math.round((seconds ?? RESERVE_MS / 1000) * 1000)
-    if (!Number.isFinite(lease) || lease < 10_000 || lease > 600_000) throw new Error('seconds must be between 10 and 600')
+    if (!Number.isFinite(lease) || lease < 10_000 || lease > 600_000) {
+      throw new CuaDriverError('seconds must be between 10 and 600', 'CUA_DRIVER_INVALID_ARGUMENT')
+    }
     const window = selectWindow(windows, handle, title)
     const held = reservations.get(window.handle)
     if (held !== undefined && held.owner !== owner) {
-      throw new Error(`${describeWindow(window)} is already reserved by another task for ${String(Math.ceil((held.until - Date.now()) / 1000))} more seconds`)
+      throw new CuaDriverError(
+        `${describeWindow(window)} is already reserved by another task for ${String(Math.ceil((held.until - Date.now()) / 1000))} more seconds`,
+        'CUA_DRIVER_CONFLICT',
+      )
     }
     reservations.set(window.handle, { owner, window, until: Date.now() + lease })
     return `Reserved ${describeWindow(window)} for this task for ${String(lease / 1000)} s; each action renews it. Until you release it, input that would land in another app's window is refused, and other tasks cannot act in it.`
@@ -3666,7 +3938,9 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
     const windows = await backend.windows()
     const window = (previousHandle === undefined ? undefined : windows.find(candidate => candidate.handle === previousHandle))
       ?? (args.window !== undefined || args.title !== undefined ? selectWindow(windows, args.window, args.title) : undefined)
-    if (window === undefined) throw new Error('the target window is no longer open after re-reading')
+    if (window === undefined) {
+      throw new CuaDriverError('the target window is no longer open after re-reading', 'CUA_DRIVER_NOT_FOUND')
+    }
     await admit(owner, { handle: window.handle })
     if (window.minimized) await backend.window(window.handle, 'restore', signal)
     let freshIndex: number
@@ -3680,25 +3954,35 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
         ...(args.name === undefined ? {} : { name: args.name }),
         ...(args.role === undefined ? {} : { role: args.role }),
       })
-      if (resolved.status !== 'found') throw new Error(resolved.reason)
+      if (resolved.status !== 'found') throw new CuaDriverError(resolved.reason, 'CUA_DRIVER_NOT_FOUND')
       freshIndex = resolved.index
     } else if ((args.automation_id ?? '').trim().length > 0 && backend.findElements !== undefined) {
       const found = (await backend.findElements(window.handle, { automationId: args.automation_id })).trim()
       const candidates = parseControlLines(found.split('\n'))
       const only = candidates[0]
-      if (only === undefined) throw new Error(`control with automation_id "${args.automation_id ?? ''}" is no longer present`)
-      if (candidates.length > 1) throw new Error(`${String(candidates.length)} controls match after re-reading; pass index`)
+      if (only === undefined) {
+        throw new CuaDriverError(
+          `control with automation_id "${args.automation_id ?? ''}" is no longer present`,
+          'CUA_DRIVER_NOT_FOUND',
+        )
+      }
+      if (candidates.length > 1) {
+        throw new CuaDriverError(`${String(candidates.length)} controls match after re-reading; pass index`, 'CUA_DRIVER_CONFLICT')
+      }
       freshIndex = only.index
     } else {
-      throw new Error('control could not be re-resolved after re-reading the window')
+      throw new CuaDriverError('control could not be re-resolved after re-reading the window', 'CUA_DRIVER_NOT_FOUND')
     }
     if (backend.elementPoint === undefined || backend.elementAction === undefined) {
-      throw new Error('controls are not available on this platform')
+      throw new CuaDriverError('controls are not available on this platform', 'CUA_DRIVER_UNAVAILABLE')
     }
     if (route === 'invoke') {
       const out = (await backend.elementAction(window.handle, freshIndex, 'invoke')).trim()
       if (/^(CLICK|TYPE) /u.test(out)) {
-        throw new Error(`[${String(freshIndex)}] does not support an accessible invoke action`)
+        throw new CuaDriverError(
+          `[${String(freshIndex)}] does not support an accessible invoke action`,
+          'CUA_DRIVER_UNAVAILABLE',
+        )
       }
       return `invoke [${String(freshIndex)}] (switched from ${args.action}); now ${out}`
     }
@@ -3717,7 +4001,9 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
     onAttempt?: (attempt: ElementAttempt) => void,
   ): Promise<string> {
     const action = args.action
-    if (!ELEMENT_ACTIONS.has(action)) throw new Error(`action must be one of ${[...ELEMENT_ACTIONS].join(', ')}`)
+    if (!ELEMENT_ACTIONS.has(action)) {
+      throw new CuaDriverError(`action must be one of ${[...ELEMENT_ACTIONS].join(', ')}`, 'CUA_DRIVER_INVALID_ARGUMENT')
+    }
     const window = await chosenWindow(args.window, args.title)
     if (action !== 'find') await admit(owner, { handle: window.handle })
     if (window.minimized) await backend.window(window.handle, 'restore', signal)
@@ -3727,9 +4013,16 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
     if (index === undefined) {
       const query = { name: args.name, role: args.role, automationId: args.automation_id }
       const nameQuery = (query.name ?? '').trim()
-      if ((query.name ?? query.role ?? query.automationId ?? '').trim().length === 0) throw new Error('pass index (from desktop_window read) or name, role or automation_id')
+      if ((query.name ?? query.role ?? query.automationId ?? '').trim().length === 0) {
+        throw new CuaDriverError(
+          'pass index (from desktop_window read) or name, role or automation_id',
+          'CUA_DRIVER_INVALID_ARGUMENT',
+        )
+      }
       const waitMs = Math.round(args.timeout_ms ?? ELEMENT_WAIT_MS)
-      if (!Number.isFinite(waitMs) || waitMs < 0 || waitMs > 30_000) throw new Error('timeout_ms must be between 0 and 30000')
+      if (!Number.isFinite(waitMs) || waitMs < 0 || waitMs > 30_000) {
+        throw new CuaDriverError('timeout_ms must be between 0 and 30000', 'CUA_DRIVER_INVALID_ARGUMENT')
+      }
       const look = async (): Promise<{ lines: string[]; ranked: ScoredControlMatch[] }> => {
         const found = backend.findElements === undefined ? '' : (await backend.findElements(window.handle, query)).trim()
         const lines = found.split('\n').map(line => line.trim()).filter(line => line.length > 0)
@@ -3765,35 +4058,53 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
         result = await look()
       }
       if (!hasMatch(result)) {
-        throw new Error(backend.findElements === undefined
-          ? 'controls are not available on this platform; use desktop_ocr to find text and desktop_pointer to click it'
-          : `no control in "${window.title}" matches ${JSON.stringify(query)}${backend.ocr === undefined ? '' : ', and no such text was recognized on screen'}${waitMs > 0 ? ` after waiting ${String(waitMs)} ms` : ''}; read the window to see its controls`)
+        if (backend.findElements === undefined) {
+          throw new CuaDriverError(
+            'controls are not available on this platform; use desktop_ocr to find text and desktop_pointer to click it',
+            'CUA_DRIVER_UNAVAILABLE',
+          )
+        }
+        const ocrNote = backend.ocr === undefined ? '' : ', and no such text was recognized on screen'
+        const waitNote = waitMs > 0 ? ` after waiting ${String(waitMs)} ms` : ''
+        throw new CuaDriverError(
+          `no control in "${window.title}" matches ${JSON.stringify(query)}${ocrNote}${waitNote}; read the window to see its controls`,
+          'CUA_DRIVER_NOT_FOUND',
+        )
       }
       if (nameQuery.length > 0 && result.ranked.length > 0) {
         const shown = result.ranked.map(entry => entry.candidate.rawLine)
         if (action === 'find') return `Controls of ${describeWindow(window)} matching ${JSON.stringify(query)}:\n${shown.join('\n')}`
         const selection = selectControlMatch(result.ranked)
         if (selection.status === 'tied') {
-          throw new Error(
+          throw new CuaDriverError(
             `${String(result.ranked.length)} controls match; pass index (top matches tied at score ${String(selection.score)}):\n${shown.join('\n')}`,
+            'CUA_DRIVER_CONFLICT',
           )
         }
-        if (selection.status !== 'matched') throw new Error(`${String(result.ranked.length)} controls match; pass index:\n${shown.join('\n')}`)
+        if (selection.status !== 'matched') {
+          throw new CuaDriverError(`${String(result.ranked.length)} controls match; pass index:\n${shown.join('\n')}`, 'CUA_DRIVER_CONFLICT')
+        }
         index = selection.match.candidate.index
         if (selection.match.kind !== 'exact') matchNote = formatMatchNote(selection.match, selection.runnerUp)
       } else {
         const shown = result.lines.map(line => line.replace(/^[=~]/u, ''))
         if (action === 'find') return `Controls of ${describeWindow(window)} matching ${JSON.stringify(query)}:\n${shown.join('\n')}`
         const exact = result.lines.filter(line => line.startsWith('='))
-        const chosen = exact.length === 1 ? exact[0] : result.lines.length === 1 ? result.lines[0] : undefined
-        if (chosen === undefined) throw new Error(`${String(result.lines.length)} controls match; pass index:\n${shown.join('\n')}`)
+        let chosen: string | undefined
+        if (exact.length === 1) chosen = exact[0]
+        else if (result.lines.length === 1) chosen = result.lines[0]
+        if (chosen === undefined) {
+          throw new CuaDriverError(`${String(result.lines.length)} controls match; pass index:\n${shown.join('\n')}`, 'CUA_DRIVER_CONFLICT')
+        }
         index = Number(/\[(\d+)\]/u.exec(chosen)?.[1])
       }
     } else if (action === 'find') {
-      throw new Error('find needs name, role or automation_id')
+      throw new CuaDriverError('find needs name, role or automation_id', 'CUA_DRIVER_INVALID_ARGUMENT')
     }
     const withNote = (done: string): string => matchNote === undefined ? done : `${done} (${matchNote})`
-    if (backend.elementPoint === undefined || backend.elementAction === undefined) throw new Error('controls are not available on this platform')
+    if (backend.elementPoint === undefined || backend.elementAction === undefined) {
+      throw new CuaDriverError('controls are not available on this platform', 'CUA_DRIVER_UNAVAILABLE')
+    }
     // Real input lands on whatever is on top at the point, so the window comes to the front first.
     const front = async (): Promise<void> => { await bringForward(window, signal) }
     if (clicks !== undefined) {
@@ -3806,7 +4117,12 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
       })
       if (at === undefined) {
         const out = (await backend.elementAction(window.handle, index, 'invoke')).trim()
-        if (/^(CLICK|TYPE) /u.test(out)) throw new Error(`[${String(index)}] has no screen position and no action to press; use desktop_ocr to find it on screen`)
+        if (/^(CLICK|TYPE) /u.test(out)) {
+          throw new CuaDriverError(
+            `[${String(index)}] has no screen position and no action to press; use desktop_ocr to find it on screen`,
+            'CUA_DRIVER_UNAVAILABLE',
+          )
+        }
         onAttempt?.({ route: 'invoke', windowHandle: window.handle })
         return withNote(`click [${String(index)}] pressed through its accessible action (the app gives no screen position); now ${out}`)
       }
@@ -3821,14 +4137,21 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
       })
       if (covered) {
         const out = (await backend.elementAction(window.handle, index, 'invoke')).trim()
-        if (/^(CLICK|TYPE) /u.test(out)) throw new Error(`[${String(index)}] is covered by a window these tools cannot see and has no action to press; bring its window above the others first`)
+        if (/^(CLICK|TYPE) /u.test(out)) {
+          throw new CuaDriverError(
+            `[${String(index)}] is covered by a window these tools cannot see and has no action to press; bring its window above the others first`,
+            'CUA_DRIVER_REJECTED',
+          )
+        }
         onAttempt?.({ route: 'invoke', windowHandle: window.handle })
         return withNote(`[${String(index)}] is covered by a window these tools cannot see, so it was pressed through its accessible action; now ${out}`)
       }
       onAttempt?.({ route: 'click', windowHandle: window.handle })
       return withNote(`${action.replace('_', ' ')} on [${String(index)}] at (${String(at.x)}, ${String(at.y)}) in "${window.title}"`)
     }
-    if (action === 'set_value' && args.value === undefined) throw new Error('set_value needs value')
+    if (action === 'set_value' && args.value === undefined) {
+      throw new CuaDriverError('set_value needs value', 'CUA_DRIVER_INVALID_ARGUMENT')
+    }
     const out = (await backend.elementAction(window.handle, index, action as ElementPatternAction, args.value)).trim()
     const fallback = /^(CLICK|TYPE) (-?\d+) (-?\d+)$/u.exec(out)
     if (fallback === null) {
@@ -3855,14 +4178,21 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
 
   /** Execute validated `desktop_sequence` steps in order, shared by `desktop_sequence` and `desktop_playbook`. */
   async function runSequence(steps: readonly SequenceStep[], execution: ToolExecution): Promise<{ done: string }> {
-    if (steps.length === 0) throw new Error('steps is empty')
-    if (steps.length > PLAYBOOK_MAX_STEPS) throw new Error(`at most ${String(PLAYBOOK_MAX_STEPS)} steps per sequence`)
+    if (steps.length === 0) throw new CuaDriverError('steps is empty', 'CUA_DRIVER_INVALID_ARGUMENT')
+    if (steps.length > PLAYBOOK_MAX_STEPS) {
+      throw new CuaDriverError(`at most ${String(PLAYBOOK_MAX_STEPS)} steps per sequence`, 'CUA_DRIVER_INVALID_ARGUMENT')
+    }
     // Every expectation is checked before the first step, so a malformed one never leaves the sequence half done.
     const expectations = steps.map((step, index) => {
       try {
         return stepExpectation(step)
       } catch (error) {
-        throw new Error(`step ${String(index + 1)} (${step.action}): ${error instanceof Error ? error.message : String(error)}`, { cause: error })
+        const code: CuaDriverErrorCode = error instanceof CuaDriverError ? error.code : 'CUA_DRIVER_INVALID_ARGUMENT'
+        throw new CuaDriverError(
+          `step ${String(index + 1)} (${step.action}): ${error instanceof Error ? error.message : String(error)}`,
+          code,
+          { cause: error },
+        )
       }
     })
     const owner = ownerOf(execution)
@@ -3870,8 +4200,9 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
     for (const [index, step] of steps.entries()) {
       execution.signal.throwIfAborted()
       try {
-        const result = step.action === 'element'
-          ? await verifiedElement({
+        let result: string
+        if (step.action === 'element') {
+          result = await verifiedElement({
             action: step.element_action ?? '',
             index: step.index,
             name: step.name,
@@ -3881,9 +4212,11 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
             title: step.title,
             timeout_ms: step.timeout_ms,
           }, expectations[index], execution.signal, owner)
-          : INPUT_STEPS.has(step.action)
-            ? await verified(expectations[index], stepButtons(step), execution.signal, () => runStep(step, execution.signal, owner))
-            : await runStep(step, execution.signal, owner)
+        } else if (INPUT_STEPS.has(step.action)) {
+          result = await verified(expectations[index], stepButtons(step), execution.signal, () => runStep(step, execution.signal, owner))
+        } else {
+          result = await runStep(step, execution.signal, owner)
+        }
         done.push(`${String(index + 1)}. ${result}`)
       } catch (error) {
         const reason = error instanceof Error ? error.message : String(error)
@@ -3893,7 +4226,8 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
           continue
         }
         const before = done.length > 0 ? `\nCompleted before it:\n${done.join('\n')}` : ''
-        throw new Error(`step ${String(index + 1)} (${step.action}) failed: ${reason}${before}`, { cause: error })
+        const code: CuaDriverErrorCode = error instanceof CuaDriverError ? error.code : 'CUA_DRIVER_FAILED'
+        throw new CuaDriverError(`step ${String(index + 1)} (${step.action}) failed: ${reason}${before}`, code, { cause: error })
       }
     }
     const front = (await backend.windows()).find(window => window.foreground)
@@ -3977,8 +4311,10 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
             try {
               stepExpectation(step)
             } catch (error) {
-              throw new Error(
+              const code: CuaDriverErrorCode = error instanceof CuaDriverError ? error.code : 'CUA_DRIVER_INVALID_ARGUMENT'
+              throw new CuaDriverError(
                 `step ${String(index + 1)} (${step.action}): ${error instanceof Error ? error.message : String(error)}`,
+                code,
                 { cause: error },
               )
             }
@@ -4006,7 +4342,7 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
           return { done: `Deleted playbook "${name}".` }
         }
         default:
-          throw new Error(`unknown playbook action "${String(args.action)}"`)
+          throw new CuaDriverError(`unknown playbook action "${String(args.action)}"`, 'CUA_DRIVER_INVALID_ARGUMENT')
       }
     },
   }), options)
@@ -4034,7 +4370,7 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
       }
       case 'open': {
         const raw = (step.target ?? '').trim()
-        if (raw.length === 0) throw new Error('open needs target')
+        if (raw.length === 0) throw new CuaDriverError('open needs target', 'CUA_DRIVER_INVALID_ARGUMENT')
         const opened = assertSafeOpenTarget(raw)
         await backend.open(opened)
         return `opened ${opened}`
@@ -4048,7 +4384,9 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
       }
       case 'type': {
         const text = step.text ?? ''
-        if (text.length === 0 || text.length > 100_000) throw new Error('type needs text of 1 to 100000 characters')
+        if (text.length === 0 || text.length > 100_000) {
+          throw new CuaDriverError('type needs text of 1 to 100000 characters', 'CUA_DRIVER_INVALID_ARGUMENT')
+        }
         const receiver = await target(step.handle, step.title, signal)
         const paste = step.paste ?? text.length > PASTE_THRESHOLD
         await admit(owner, undefined)
@@ -4057,7 +4395,12 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
       }
       case 'wait': {
         if (step.stable === true) {
-          if (step.text !== undefined || step.gone === true) throw new Error('stable waits for the window to stop changing; pass text or gone in a separate wait')
+          if (step.text !== undefined || step.gone === true) {
+            throw new CuaDriverError(
+              'stable waits for the window to stop changing; pass text or gone in a separate wait',
+              'CUA_DRIVER_INVALID_ARGUMENT',
+            )
+          }
           return waitForStable(() => fingerprint(step.handle, step.title, signal), step.quiet_ms ?? 1000, step.timeout_ms ?? 15_000, signal)
         }
         if (step.text === undefined) return waitForWindow(backend, step.title, step.gone === true, step.timeout_ms ?? 15_000, signal)
@@ -4078,8 +4421,12 @@ ${text.length > 0 ? text : '(no readable text)'}`
       }
       case 'click': {
         const count = step.count ?? 1
-        if (!Number.isInteger(count) || count < 1 || count > 3) throw new Error('count must be 1, 2 or 3')
-        if (step.x === undefined || step.y === undefined) throw new Error('click needs x and y')
+        if (!Number.isInteger(count) || count < 1 || count > 3) {
+          throw new CuaDriverError('count must be 1, 2 or 3', 'CUA_DRIVER_INVALID_ARGUMENT')
+        }
+        if (step.x === undefined || step.y === undefined) {
+          throw new CuaDriverError('click needs x and y', 'CUA_DRIVER_INVALID_ARGUMENT')
+        }
         await onDisplay(step.x, step.y)
         const pressed = button(step.button)
         const held = heldKeys(step.modifiers)
@@ -4088,7 +4435,9 @@ ${text.length > 0 ? text : '(no readable text)'}`
         return `${held === undefined ? '' : `${held.names.join('+')}+`}${pressed} click x${String(count)} at (${String(step.x)}, ${String(step.y)})`
       }
       case 'drag': {
-        if (step.x === undefined || step.y === undefined || step.to_x === undefined || step.to_y === undefined) throw new Error('drag needs x, y, to_x and to_y')
+        if (step.x === undefined || step.y === undefined || step.to_x === undefined || step.to_y === undefined) {
+          throw new CuaDriverError('drag needs x, y, to_x and to_y', 'CUA_DRIVER_INVALID_ARGUMENT')
+        }
         await onDisplay(step.x, step.y)
         await onDisplay(step.to_x, step.to_y)
         const pressed = button(step.button)
@@ -4099,11 +4448,17 @@ ${text.length > 0 ? text : '(no readable text)'}`
         return `dragged from (${String(step.x)}, ${String(step.y)}) to (${String(step.to_x)}, ${String(step.to_y)})${plan}`
       }
       case 'scroll': {
-        if (step.x === undefined || step.y === undefined) throw new Error('scroll needs x and y')
+        if (step.x === undefined || step.y === undefined) {
+          throw new CuaDriverError('scroll needs x and y', 'CUA_DRIVER_INVALID_ARGUMENT')
+        }
         const amount = Math.round(step.amount ?? 3)
-        if (!Number.isFinite(amount) || amount < 1 || amount > 50) throw new Error('amount must be between 1 and 50')
+        if (!Number.isFinite(amount) || amount < 1 || amount > 50) {
+          throw new CuaDriverError('amount must be between 1 and 50', 'CUA_DRIVER_INVALID_ARGUMENT')
+        }
         const sign = { up: 1, down: -1, right: 1, left: -1 }[step.direction ?? '']
-        if (sign === undefined) throw new Error('direction must be up, down, left or right')
+        if (sign === undefined) {
+          throw new CuaDriverError('direction must be up, down, left or right', 'CUA_DRIVER_INVALID_ARGUMENT')
+        }
         await onDisplay(step.x, step.y)
         await admit(owner, { x: step.x, y: step.y })
         await backend.scroll(step.x, step.y, sign * amount, step.direction === 'left' || step.direction === 'right', signal)
@@ -4111,16 +4466,26 @@ ${text.length > 0 ? text : '(no readable text)'}`
       }
       case 'sleep': {
         const ms = Math.round(step.ms ?? 500)
-        if (!Number.isFinite(ms) || ms < 50 || ms > 10_000) throw new Error('ms must be between 50 and 10000')
+        if (!Number.isFinite(ms) || ms < 50 || ms > 10_000) {
+          throw new CuaDriverError('ms must be between 50 and 10000', 'CUA_DRIVER_INVALID_ARGUMENT')
+        }
         await new Promise<void>((resolve, reject) => {
           const timer = setTimeout(() => { signal.removeEventListener('abort', stop); resolve() }, ms)
-          const stop = (): void => { clearTimeout(timer); reject(signal.reason instanceof Error ? signal.reason : new Error('the sequence was cancelled')) }
+          const stop = (): void => {
+            clearTimeout(timer)
+            const reason = signal.reason instanceof Error
+              ? signal.reason
+              : /* plain-error: Fallback cancellation Error when AbortSignal carries a non-Error reason. */ new Error(
+                'the sequence was cancelled',
+              )
+            reject(reason)
+          }
           signal.addEventListener('abort', stop, { once: true })
         })
         return `waited ${String(ms)} ms`
       }
       default:
-        throw new Error(`unknown action "${step.action}"`)
+        throw new CuaDriverError(`unknown action "${step.action}"`, 'CUA_DRIVER_INVALID_ARGUMENT')
     }
   }
 }
@@ -4217,7 +4582,10 @@ function pause(ms: number, signal: AbortSignal): Promise<void> {
   return new Promise<void>((resolve, reject) => {
     const stop = (): void => {
       clearTimeout(timer)
-      reject(signal.reason instanceof Error ? signal.reason : new Error('the call was cancelled'))
+      const reason = signal.reason instanceof Error
+        ? signal.reason
+        : /* plain-error: Fallback cancellation Error when AbortSignal carries a non-Error reason. */ new Error('the call was cancelled')
+      reject(reason)
     }
     const timer = setTimeout(() => {
       signal.removeEventListener('abort', stop)
@@ -4315,10 +4683,18 @@ const INPUT_STEPS: ReadonlySet<string> = new Set(['keys', 'type', 'element', 'cl
  */
 function stepExpectation(step: SequenceStep): CheckedExpectation | undefined {
   if (step.expect === undefined) return undefined
-  if (!INPUT_STEPS.has(step.action)) throw new Error(`expect is not available for ${step.action} steps, which already report what they find`)
-  const repeatable = step.action === 'type' || step.action === 'launch' || step.action === 'open'
-    ? NOT_REPEATABLE[step.action]
-    : step.action === 'element' ? elementRepeatable(step.element_action ?? '') : true
+  if (!INPUT_STEPS.has(step.action)) {
+    throw new CuaDriverError(
+      `expect is not available for ${step.action} steps, which already report what they find`,
+      'CUA_DRIVER_INVALID_ARGUMENT',
+    )
+  }
+  let repeatable: true | string = true
+  if (step.action === 'type' || step.action === 'launch' || step.action === 'open') {
+    repeatable = NOT_REPEATABLE[step.action]
+  } else if (step.action === 'element') {
+    repeatable = elementRepeatable(step.element_action ?? '')
+  }
   return checkedExpectation(step.expect, repeatable)
 }
 

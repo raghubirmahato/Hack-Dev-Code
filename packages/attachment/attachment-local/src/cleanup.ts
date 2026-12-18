@@ -104,7 +104,9 @@ async function refuseSqliteStore(sessionsDir: string): Promise<void> {
     if ((error as { code?: unknown }).code === 'ENOENT') return
     throw error
   }
-  throw new Error(`Sessions under ${sessionsDir} are stored in SQLite; the attachment cleanup reads only JSONL logs, so it deletes nothing`)
+  throw /* plain-error: Cleanup guard refusing SQLite session store; no dsh-error dependency. */ new Error(
+    `Sessions under ${sessionsDir} are stored in SQLite; the attachment cleanup reads only JSONL logs, so it deletes nothing`,
+  )
 }
 
 /** The stored image and file objects, each with its size and age. */

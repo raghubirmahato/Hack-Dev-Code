@@ -643,13 +643,13 @@ export class FeedbackMinerService extends Service {
         const timestamp = signal.timestamp ?? now
         const signalId = randomUUID()
         const fingerprint = thumbsDownFingerprint(signal)
-        const excerpt = truncateExcerpt(
-          signal.comment && signal.comment.trim().length > 0
-            ? `Thumbs-down on ${messageId}: ${signal.comment}`
-            : signal.context && signal.context.trim().length > 0
-              ? `Thumbs-down on ${messageId}: ${signal.context}`
-              : `Thumbs-down on message ${messageId}`,
-        )
+        let excerptText = `Thumbs-down on message ${messageId}`
+        if (signal.comment && signal.comment.trim().length > 0) {
+          excerptText = `Thumbs-down on ${messageId}: ${signal.comment}`
+        } else if (signal.context && signal.context.trim().length > 0) {
+          excerptText = `Thumbs-down on ${messageId}: ${signal.context}`
+        }
+        const excerpt = truncateExcerpt(excerptText)
         const metadata: Record<string, ProposalMetadataValue> = {
           messageId,
           ...signal.category === undefined ? {} : { category: signal.category },
@@ -705,13 +705,13 @@ export class FeedbackMinerService extends Service {
         const signalId = randomUUID()
         const fingerprint = undoForkFingerprint(signal)
         const tools = (signal.revertedTools ?? []).map(t => t.trim()).filter(t => t.length > 0)
-        const excerpt = truncateExcerpt(
-          signal.reason && signal.reason.trim().length > 0
-            ? `Undo/fork turn ${turnId}: ${signal.reason}`
-            : tools.length > 0
-              ? `Undo/fork turn ${turnId} reverting ${tools.join(', ')}`
-              : `Undo/fork turn ${turnId}`,
-        )
+        let excerptText = `Undo/fork turn ${turnId}`
+        if (signal.reason && signal.reason.trim().length > 0) {
+          excerptText = `Undo/fork turn ${turnId}: ${signal.reason}`
+        } else if (tools.length > 0) {
+          excerptText = `Undo/fork turn ${turnId} reverting ${tools.join(', ')}`
+        }
+        const excerpt = truncateExcerpt(excerptText)
         const metadata: Record<string, ProposalMetadataValue> = {
           turnId,
           ...tools.length > 0 ? { revertedTools: tools } : {},

@@ -62,7 +62,12 @@ Every package lives in exactly one group; new packages join existing groups, and
 | [`todo/`](todo/README.md) | The model-facing `todo_write` tool and opt-in stale-list update reminders |
 | [`plan/`](plan/README.md) | Plan collaboration state with a direct entry command and reviewed exit |
 | [`preset/`](preset/README.md) | Per-session agent composition from preset `cordis.yml` files |
-| [`guard/`](guard/README.md) | Loop-hygiene guards: advisory repeat-call reminders + the `tools/execute` deadline enforcer |
+| [`guard/`](guard/README.md) | Loop-hygiene and safety guards: repeat-call reminders, timeout policy, secret redaction, risk guard, and audit log |
+| [`customize/`](customize/README.md) | Settings → Customize gateway and UI for skills, connectors, MCP servers, and App Control |
+| [`hackdev/`](hackdev/README.md) | Multi-agent mission pipeline, swarm, roundtable, builder worktrees, and Web cards |
+| [`media/`](media/README.md) | Local video/audio reading, media cache, offline speech-to-text, text-to-speech, and Live talk |
+| [`memory/`](memory/README.md) | Local SQLite episodic/procedural memory, feedback miner, self-improvement, and website playbooks |
+| [`remote/`](remote/README.md) | Opt-in out-of-band Web Push status notifications and phone-side tool-call approvals |
 | [`bundle/`](bundle/README.md) | Installable `hackdev --profile` patch layers |
 | [`extensions/`](extensions/README.md) | Agent runtime self-modification: live plugin/service inspection and model-written mount/unmount |
 | [`mcp/`](mcp/README.md) | External Model Context Protocol servers exposed as native tools |

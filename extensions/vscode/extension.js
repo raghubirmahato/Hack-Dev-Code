@@ -83,8 +83,15 @@ function runTask(task, options) {
     return Promise.resolve('')
   }
   const configured = String(settings().get('permissionMode') ?? '')
-  const mode = options.readOnly === true ? 'read-only' : PERMISSION_MODES.has(configured) ? configured : ''
-  const args = ['headless', ...mode === '' ? [] : ['--permission-mode', mode, ...options.readOnly === true ? ['--approval-policy', 'never'] : []], '-']
+  let mode = ''
+  if (options.readOnly === true) mode = 'read-only'
+  else if (PERMISSION_MODES.has(configured)) mode = configured
+  const args = ['headless']
+  if (mode !== '') {
+    args.push('--permission-mode', mode)
+    if (options.readOnly === true) args.push('--approval-policy', 'never')
+  }
+  args.push('-')
   const out = channel()
   out.show(true)
   out.appendLine(`\n── ${options.title} · ${new Date().toLocaleTimeString()} ──`)

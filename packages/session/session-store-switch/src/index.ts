@@ -207,7 +207,12 @@ export async function exportSessionsToJsonl(options: ExportOptions): Promise<Ses
   } finally {
     const results = await Promise.allSettled([source.fiber.dispose(), target.fiber.dispose()])
     const failures = results.filter(result => result.status === 'rejected').map((result): unknown => result.reason)
-    if (failures.length > 0) throw new AggregateError(failures, 'closing the session stores after the export failed')
+    if (failures.length > 0) {
+      throw /* plain-error: Teardown preserves multiple disposal rejections via AggregateError. */ new AggregateError(
+        failures,
+        'closing the session stores after the export failed',
+      )
+    }
   }
 }
 

@@ -66,10 +66,17 @@ export function validateBrowserMcpConfig(config: BrowserMcpConfig): void {
   try {
     endpoint = new URL(config.endpoint)
   } catch (error) {
-    throw new Error('browser endpoint must be a valid HTTP(S) or WS(S) URL', { cause: error })
+    throw new BrowserSessionError(
+      'browser endpoint must be a valid HTTP(S) or WS(S) URL',
+      'BROWSER_INVALID_CONFIG',
+      { cause: error },
+    )
   }
   if (!['http:', 'https:', 'ws:', 'wss:'].includes(endpoint.protocol) || /\s/u.test(config.endpoint)) {
-    throw new Error('browser endpoint must be a valid HTTP(S) or WS(S) URL without whitespace')
+    throw new BrowserSessionError(
+      'browser endpoint must be a valid HTTP(S) or WS(S) URL without whitespace',
+      'BROWSER_INVALID_CONFIG',
+    )
   }
 }
 
@@ -132,7 +139,12 @@ function rootEntries(ctx: Context, agent: Agent): readonly ToolDefinition[] {
  */
 export function mountSessionMcp(ctx: Context, options: SessionMcpOptions): void {
   const workingDirectory = ctx.get('workingDirectory')
-  if (workingDirectory === undefined) throw new Error(`${options.name}: browser MCP requires a working-directory provider`)
+  if (workingDirectory === undefined) {
+    throw new BrowserSessionError(
+      `${options.name}: browser MCP requires a working-directory provider`,
+      'BROWSER_UNAVAILABLE',
+    )
+  }
   let resources!: SessionResources<SessionClient>
   const clients = new Map<Agent, ClientState>()
   const toolPrefix = `mcp__${options.name}__`

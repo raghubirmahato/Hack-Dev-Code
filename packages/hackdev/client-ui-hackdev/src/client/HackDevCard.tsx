@@ -53,6 +53,12 @@ function issueTone(status: IssueStatus, severity: Severity): TagTone {
   return status === 'fixed' ? 'success' : severityTone(severity)
 }
 
+function postTone(kind: string): TagTone {
+  if (kind === 'problem') return 'danger'
+  if (kind === 'question') return 'warning'
+  return 'neutral'
+}
+
 function textOf(content: readonly { readonly type: string; readonly text?: string }[]): string {
   return content.flatMap(block => block.type === 'text' && typeof block.text === 'string' ? [block.text] : []).join('\n')
 }
@@ -69,6 +75,7 @@ function attentionText(item: AttentionItem, t: T): string {
 
 function GateSection({ gate, t }: { gate: ViewGate; t: T }) {
   const passed = gate.checks.filter(c => c.outcome === 'pass').length
+  const uiStatus = gate.uiVerified ? t('gate.uiVerified', { count: gate.screenshotCount }) : t('gate.uiNotVerified')
   const detail = [
     t('gate.rounds', { count: gate.rounds }),
     gate.fixedIssues > 0 ? t('gate.fixed', { count: gate.fixedIssues }) : null,
@@ -109,7 +116,7 @@ function GateSection({ gate, t }: { gate: ViewGate; t: T }) {
             ))}
           </ul>
         )}
-        {gate.hasUi ? <span className={css.rowMeta}>{gate.uiVerified ? t('gate.uiVerified', { count: gate.screenshotCount }) : t('gate.uiNotVerified')}</span> : null}
+        {gate.hasUi ? <span className={css.rowMeta}>{uiStatus}</span> : null}
         {gate.screenshots.length === 0 ? null : (
           <ul className={css.limitations} data-testid="hackdev-screenshots">
             {gate.screenshots.map((shot, index) => (
@@ -141,6 +148,7 @@ function SwarmSection({ swarm, t }: { swarm: ViewSwarm; t: T }) {
   const hidden = Math.max(0, swarm.board.length - BOARD_PREVIEW)
   // The newest posts say where the swarm ended up, so the preview is the tail of the board.
   const visible = showAll ? swarm.board : swarm.board.slice(-BOARD_PREVIEW)
+  const toggleLabel = showAll ? t('attention.showFewer') : t('attention.showAll', { count: hidden })
   return (
     <>
       <section className={css.section} data-testid="hackdev-swarm">
@@ -165,25 +173,27 @@ function SwarmSection({ swarm, t }: { swarm: ViewSwarm; t: T }) {
           ))}
         </ul>
       </section>
-      {swarm.board.length === 0 ? null : (
+      {swarm.board.length > 0 && (
         <section className={css.section} data-testid="hackdev-board">
           <h4 className={css.sectionTitle}>{t('board', { count: swarm.posts })}</h4>
-          {swarm.posts > swarm.board.length ? <span className={css.rowMeta}>{t('board.showing', { shown: swarm.board.length })}</span> : null}
+          {swarm.posts > swarm.board.length && (
+            <span className={css.rowMeta}>{t('board.showing', { shown: swarm.board.length })}</span>
+          )}
           <ol className={css.board}>
             {visible.map(post => (
               <li key={post.n} className={css.post} data-kind={post.kind}>
                 <span className={css.postHead}>
                   <span className={css.mono}>#{post.n} @{post.from} → {post.to.map(name => `@${name}`).join(' ')}</span>
-                  <Tag tone={post.kind === 'problem' ? 'danger' : post.kind === 'question' ? 'warning' : 'neutral'}>{post.kind}</Tag>
+                  <Tag tone={postTone(post.kind)}>{post.kind}</Tag>
                   <span className={css.rowMeta}>{t('board.round', { count: post.round })}</span>
                 </span>
                 <span className={css.postText}>{post.text}</span>
               </li>
             ))}
           </ol>
-          {hidden === 0 ? null : (
+          {hidden > 0 && (
             <button type="button" className={css.linkButton} aria-expanded={showAll} onClick={() => { setShowAll(open => !open) }}>
-              {showAll ? t('attention.showFewer') : t('attention.showAll', { count: hidden })}
+              {toggleLabel}
             </button>
           )}
         </section>
@@ -193,15 +203,15 @@ function SwarmSection({ swarm, t }: { swarm: ViewSwarm; t: T }) {
 }
 
 function taskMeta(task: ViewTask, t: T, swarm: boolean): string {
-  return [
-    t(`taskStatus.${task.status}`),
-    task.role === '' ? null : t('task.role', { role: task.role }),
-    task.wave > 1 ? t(swarm ? 'task.rounds' : 'task.wave', { count: task.wave }) : null,
-    task.verified === true ? t(swarm ? 'task.verifiedSwarm' : 'task.verified') : task.verified === false ? t(swarm ? 'task.unverifiedSwarm' : 'task.unverified') : null,
-    task.replaced ? t('task.replaced') : null,
-    t('task.files', { count: task.files }),
-    t('task.evidence', { count: task.evidenceCount }),
-  ].filter((part): part is string => part !== null).join(' · ')
+  const parts: string[] = [t(`taskStatus.${task.status}`)]
+  if (task.role !== '') parts.push(t('task.role', { role: task.role }))
+  if (task.wave > 1) parts.push(t(swarm ? 'task.rounds' : 'task.wave', { count: task.wave }))
+  if (task.verified === true) parts.push(t(swarm ? 'task.verifiedSwarm' : 'task.verified'))
+  else if (task.verified === false) parts.push(t(swarm ? 'task.unverifiedSwarm' : 'task.unverified'))
+  if (task.replaced) parts.push(t('task.replaced'))
+  parts.push(t('task.files', { count: task.files }))
+  parts.push(t('task.evidence', { count: task.evidenceCount }))
+  return parts.join(' · ')
 }
 
 function Report({ view, t }: { view: HackDevView; t: T }) {
@@ -209,22 +219,23 @@ function Report({ view, t }: { view: HackDevView; t: T }) {
   const [showAll, setShowAll] = useState(false)
   const hidden = Math.max(0, attention.length - ATTENTION_PREVIEW)
   const visible = showAll ? attention : attention.slice(0, ATTENTION_PREVIEW)
+  const toggleLabel = showAll ? t('attention.showFewer') : t('attention.showAll', { count: hidden })
   return (
     <>
-      {attention.length === 0 ? null : (
+      {attention.length > 0 && (
         <section className={`${css.section} ${css.attention}`} data-testid="hackdev-attention">
           <h4 className={css.sectionTitle}>{t('attention')}</h4>
           <ul className={css.list}>
             {visible.map((item, index) => <li key={index} className={css.rowTitle}>{attentionText(item, t)}</li>)}
           </ul>
-          {hidden === 0 ? null : (
+          {hidden > 0 && (
             <button type="button" className={css.linkButton} aria-expanded={showAll} onClick={() => { setShowAll(open => !open) }}>
-              {showAll ? t('attention.showFewer') : t('attention.showAll', { count: hidden })}
+              {toggleLabel}
             </button>
           )}
         </section>
       )}
-      {view.plan.summary === '' ? null : (
+      {view.plan.summary !== '' && (
         <section className={css.section}>
           <h4 className={css.sectionTitle}>{t('plan')}</h4>
           <p className={css.gateSummary}>{view.plan.summary}</p>
@@ -251,7 +262,7 @@ function Report({ view, t }: { view: HackDevView; t: T }) {
           </ul>
         </section>
       )}
-      {view.tasks.length === 0 ? null : (
+      {view.tasks.length > 0 && (
         <section className={css.section}>
           <h4 className={css.sectionTitle}>{t(view.swarm === null ? 'tasks' : 'workers')}</h4>
           <ul className={css.list} data-testid="hackdev-tasks">
@@ -269,7 +280,7 @@ function Report({ view, t }: { view: HackDevView; t: T }) {
           </ul>
         </section>
       )}
-      {view.gates.length === 0 ? null : (
+      {view.gates.length > 0 && (
         <section className={css.section}>
           <h4 className={css.sectionTitle}>{t(view.swarm === null ? 'gates' : 'verifiers')}</h4>
           {view.gates.map(gate => <GateSection key={gate.gate} gate={gate} t={t} />)}
@@ -297,7 +308,10 @@ export const HackDevCard = memo(function HackDevCard(props: HackDevCardProps) {
   const { expanded, toggle } = useDisclosure()
   const isReview = toolName === 'hackdev_review'
   const icon = isReview ? <IconShieldOutlineRegular /> : <IconUsersOutlineRegular />
-  const title = t(isReview ? 'title.review' : toolName === 'hackdev_swarm' ? 'title.swarm' : 'title.mission')
+  let titleKey: 'title.review' | 'title.swarm' | 'title.mission' = 'title.mission'
+  if (isReview) titleKey = 'title.review'
+  else if (toolName === 'hackdev_swarm') titleKey = 'title.swarm'
+  const title = t(titleKey)
 
   const view = useMemo(() => phase === 'result' && !block.isError ? readHackDevMeta(block.meta) : null, [phase, block])
 

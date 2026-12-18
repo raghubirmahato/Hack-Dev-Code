@@ -50,13 +50,16 @@ export function PlanReviewPanel({ pending, review, t, renderSlot }: PlanReviewPa
   }, [pending, review.id, settle])
   const onDiscuss = useCallback((): void => { settle(() => pending.dismiss()) }, [pending, settle])
   const onApprove = useCallback((): void => { decide(review.approve.label) }, [decide, review.approve.label])
+  const team = review.team
+  const teamLabel = team?.label
+  const onRunAsTeam = useCallback((): void => {
+    if (teamLabel !== undefined) decide(teamLabel)
+  }, [decide, teamLabel])
   const summary = useMemo(() => {
     const title = extractMarkdownPlainText(review.plan, { mode: 'first-line' })
     const description = extractMarkdownPlainText(review.plan, { mode: 'first-paragraph' })
     return { title, description: description === title ? '' : description }
   }, [review.plan])
-
-  const team = review.team
 
   return (
     <div className={css.frame} data-plan-review-key={pending.key}>
@@ -84,7 +87,7 @@ export function PlanReviewPanel({ pending, review, t, renderSlot }: PlanReviewPa
             {team !== undefined && (
               <Button
                 variant="outline" {...tooltip(team.description)}
-                disabled={busy} onClick={() => { decide(team.label) }}
+                disabled={busy} onClick={onRunAsTeam}
               >
                 {t('plan.runAsTeam')}
               </Button>

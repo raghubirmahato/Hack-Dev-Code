@@ -429,7 +429,9 @@ export class VisionDescriber implements ImageDescriber {
     })) {
       if (chunk.type === 'text-delta') text += chunk.text
       else if (chunk.type === 'finish' && (chunk.reason.kind === 'error' || chunk.reason.kind === 'aborted')) {
-        throw new Error(chunk.reason.failure.message)
+        throw /* plain-error: Internal stream finish failure caught by route fallback loop. */ new Error(
+          chunk.reason.failure.message,
+        )
       }
     }
     return text.trim()

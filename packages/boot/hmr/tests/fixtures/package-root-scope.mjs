@@ -11,9 +11,11 @@ const source = join(root, 'missing', 'entry.js')
 const url = pathToFileURL(source).href
 // Values, not object shapes: Node returns its cached manifest (null prototype, getters) once and a plain object
 // after re-reading, which only shows when a package.json exists above the fixture (for example in the temp folder).
-const plain = value => value !== null && typeof value === 'object'
-  ? { ...value, ...value.data !== null && typeof value.data === 'object' ? { data: { ...value.data } } : {} }
-  : value
+const plain = (value) => {
+  if (value === null || typeof value !== 'object') return value
+  const extra = value.data !== null && typeof value.data === 'object' ? { data: { ...value.data } } : {}
+  return { ...value, ...extra }
+}
 const expectedScope = plain(reader.getPackageScopeConfig(url))
 const expectedNearest = plain(reader.getNearestParentPackageJSON(source))
 const manifests = new PackageManifests()

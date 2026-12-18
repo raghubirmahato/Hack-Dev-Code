@@ -352,7 +352,10 @@ function hueOf(r: number, g: number, b: number): number {
   const min = Math.min(r, g, b)
   if (max === min) return 0
   const delta = max - min
-  const hue = max === r ? ((g - b) / delta) % 6 : max === g ? (b - r) / delta + 2 : (r - g) / delta + 4
+  let hue: number
+  if (max === r) hue = ((g - b) / delta) % 6
+  else if (max === g) hue = (b - r) / delta + 2
+  else hue = (r - g) / delta + 4
   return (hue * 60 + 360) % 360
 }
 
@@ -407,7 +410,9 @@ export async function compareImages(
   reference: Uint8Array | string, candidate: Uint8Array | string, size: number = COMPARE_SIZE,
 ): Promise<ImageComparison> {
   if (!Number.isInteger(size) || size < COMPARE_SIZE_RANGE[0] || size > COMPARE_SIZE_RANGE[1]) {
-    throw new RangeError(`the comparison resolution must be a whole number from ${COMPARE_SIZE_RANGE[0]} to ${COMPARE_SIZE_RANGE[1]}`)
+    throw /* plain-error: Public pixel-geometry API contracts RangeError for out-of-range size. */ new RangeError(
+      `the comparison resolution must be a whole number from ${COMPARE_SIZE_RANGE[0]} to ${COMPARE_SIZE_RANGE[1]}`,
+    )
   }
   const [left, right] = await Promise.all([pixels(reference, size, true), pixels(candidate, size, true)])
   let difference = 0
@@ -491,7 +496,9 @@ export async function cropRegion(
   const right = Math.min(width, Math.ceil(region.x + region.width))
   const bottom = Math.min(height, Math.ceil(region.y + region.height))
   if (right - left < 1 || bottom - top < 1) {
-    throw new RangeError(`the region ${region.x},${region.y} ${region.width}x${region.height} is outside the ${width}x${height} image`)
+    throw /* plain-error: Public pixel-geometry API contracts RangeError for out-of-bounds crop. */ new RangeError(
+      `the region ${region.x},${region.y} ${region.width}x${region.height} is outside the ${width}x${height} image`,
+    )
   }
   const clipped = { x: left, y: top, width: right - left, height: bottom - top }
   const data = await sharpen(bytes, { failOn: 'none' })

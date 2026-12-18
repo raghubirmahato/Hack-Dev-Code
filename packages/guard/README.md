@@ -26,6 +26,9 @@ Two small plugins cover the two patterns; each README below explains when to kee
 |---|---|
 | [`repeat-tool-reminder/`](repeat-tool-reminder/README.md) | Reminds the model when it repeats the same tool call, so it changes approach or finishes |
 | [`timeout-policy/`](timeout-policy/README.md) | Times out tool calls that declare a limit, so the model gets a clear error instead of waiting forever |
+| [`audit-log/`](audit-log/README.md) | Opt-in append-only SHA-256 hash-chained JSONL audit log for tool calls and trust decisions |
+| [`risk-guard/`](risk-guard/README.md) | Deterministic risk scoring and fail-closed unattended-safe guard for tool calls |
+| [`secret-redaction/`](secret-redaction/README.md) | Redacts recognized secrets with placeholders before outbound cloud model requests |
 
 -----
 

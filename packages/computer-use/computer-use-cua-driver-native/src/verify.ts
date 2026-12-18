@@ -4,6 +4,8 @@
  * @module @hackdevcode/dsh-computer-use-cua-driver-native/verify
  */
 
+import { CuaDriverError } from './error.ts'
+
 /** The `expect` argument of an action, as the model writes it. */
 export interface Expectation {
   /** Text the window shows once the action has worked (with `gone`, text it no longer shows). */
@@ -46,21 +48,39 @@ export function checkedExpectation(raw: Expectation | undefined, repeatable: tru
   const text = raw.text?.trim() ?? ''
   const title = raw.window_title?.trim() ?? ''
   const kinds = [text.length > 0, title.length > 0, raw.changed === true].filter(Boolean).length
-  if (kinds !== 1) throw new Error('expect needs exactly one of text, window_title or changed: true')
+  if (kinds !== 1) {
+    throw new CuaDriverError('expect needs exactly one of text, window_title or changed: true', 'CUA_DRIVER_INVALID_ARGUMENT')
+  }
   const timeoutMs = Math.round(raw.timeout_ms ?? EXPECT_TIMEOUT_MS)
-  if (!Number.isFinite(timeoutMs) || timeoutMs < 500 || timeoutMs > 60_000) throw new Error('expect.timeout_ms must be between 500 and 60000')
+  if (!Number.isFinite(timeoutMs) || timeoutMs < 500 || timeoutMs > 60_000) {
+    throw new CuaDriverError('expect.timeout_ms must be between 500 and 60000', 'CUA_DRIVER_INVALID_ARGUMENT')
+  }
   const retries = raw.retries ?? 0
-  if (!Number.isInteger(retries) || retries < 0 || retries > MAX_RETRIES) throw new Error(`expect.retries must be a whole number from 0 to ${String(MAX_RETRIES)}`)
-  if (retries > 0 && repeatable !== true) throw new Error(`expect.retries is not available here: ${repeatable}; check the outcome and fix it instead`)
+  if (!Number.isInteger(retries) || retries < 0 || retries > MAX_RETRIES) {
+    throw new CuaDriverError(
+      `expect.retries must be a whole number from 0 to ${String(MAX_RETRIES)}`,
+      'CUA_DRIVER_INVALID_ARGUMENT',
+    )
+  }
+  if (retries > 0 && repeatable !== true) {
+    throw new CuaDriverError(
+      `expect.retries is not available here: ${repeatable}; check the outcome and fix it instead`,
+      'CUA_DRIVER_INVALID_ARGUMENT',
+    )
+  }
   const where = raw.in?.trim()
   const scope = where === undefined || where.length === 0 ? undefined : where
   const gone = raw.gone === true
   if (title.length > 0) {
-    if (scope !== undefined) throw new Error('expect.in applies to text and changed, not to window_title')
+    if (scope !== undefined) {
+      throw new CuaDriverError('expect.in applies to text and changed, not to window_title', 'CUA_DRIVER_INVALID_ARGUMENT')
+    }
     return { kind: 'window', title, gone, timeoutMs, retries }
   }
   if (text.length > 0) return { kind: 'text', text, gone, in: scope, timeoutMs, retries }
-  if (gone) throw new Error('expect.gone applies to text and window_title, not to changed')
+  if (gone) {
+    throw new CuaDriverError('expect.gone applies to text and window_title, not to changed', 'CUA_DRIVER_INVALID_ARGUMENT')
+  }
   return { kind: 'changed', in: scope, timeoutMs, retries }
 }
 
@@ -85,7 +105,9 @@ export async function waitForChange(
     signal?.throwIfAborted()
     const waited = Date.now() - started
     if (squash(await read()) !== original) return `The window text changed after ${String(waited)} ms.`
-    if (waited >= timeoutMs) throw new Error(`the window text did not change within ${String(timeoutMs)} ms`)
+    if (waited >= timeoutMs) {
+      throw new CuaDriverError(`the window text did not change within ${String(timeoutMs)} ms`, 'CUA_DRIVER_TIMEOUT')
+    }
     await new Promise(resolve => setTimeout(resolve, intervalMs))
   }
 }
@@ -120,8 +142,12 @@ export function describeExpectation(expectation: CheckedExpectation): string {
 export async function waitForStable(
   read: () => Promise<string>, quietMs: number, timeoutMs: number, signal?: AbortSignal, intervalMs = 300,
 ): Promise<string> {
-  if (!Number.isFinite(quietMs) || quietMs < 200 || quietMs > 10_000) throw new Error('quiet_ms must be between 200 and 10000')
-  if (!Number.isFinite(timeoutMs) || timeoutMs < 500 || timeoutMs > 60_000) throw new Error('timeout_ms must be between 500 and 60000')
+  if (!Number.isFinite(quietMs) || quietMs < 200 || quietMs > 10_000) {
+    throw new CuaDriverError('quiet_ms must be between 200 and 10000', 'CUA_DRIVER_INVALID_ARGUMENT')
+  }
+  if (!Number.isFinite(timeoutMs) || timeoutMs < 500 || timeoutMs > 60_000) {
+    throw new CuaDriverError('timeout_ms must be between 500 and 60000', 'CUA_DRIVER_INVALID_ARGUMENT')
+  }
   const squash = (value: string): string => value.replace(/\s+/gu, ' ').trim()
   const started = Date.now()
   let last = squash(await read())
@@ -129,7 +155,9 @@ export async function waitForStable(
   for (;;) {
     signal?.throwIfAborted()
     if (Date.now() - since >= quietMs) return `The window stayed the same for ${String(quietMs)} ms, ${String(Date.now() - started)} ms after the wait began.`
-    if (Date.now() - started >= timeoutMs) throw new Error(`the window was still changing after ${String(timeoutMs)} ms`)
+    if (Date.now() - started >= timeoutMs) {
+      throw new CuaDriverError(`the window was still changing after ${String(timeoutMs)} ms`, 'CUA_DRIVER_TIMEOUT')
+    }
     await new Promise(resolve => setTimeout(resolve, Math.min(intervalMs, Math.max(1, quietMs - (Date.now() - since)))))
     const now = squash(await read())
     if (now !== last) {

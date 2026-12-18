@@ -11,6 +11,7 @@ import type { ChildProcessWithoutNullStreams } from 'node:child_process'
 import { createInterface } from 'node:readline'
 import type { Interface } from 'node:readline'
 import type { AppCheck, AppProfile } from './app-probe.ts'
+import { McpDirectoryError } from './errors.ts'
 
 /** One tool result as the server returned it. */
 interface ToolResult {
@@ -89,7 +90,7 @@ export class StdioMcp {
       const waiter = message.id === undefined ? undefined : this.waiting.get(message.id)
       if (waiter === undefined || message.id === undefined) return
       this.waiting.delete(message.id)
-      if (message.error !== undefined) waiter.reject(new Error(message.error.message))
+      if (message.error !== undefined) waiter.reject(new McpDirectoryError(message.error.message, 'MCP_DIRECTORY_VERIFY_FAILED'))
       else waiter.resolve(message.result)
     })
     const end = (why: string) => {
@@ -98,7 +99,7 @@ export class StdioMcp {
       this.lines.close()
       const tail = this.stderr.trim().slice(0, 600)
       const detail = `the server stopped (${why})${tail === '' ? '' : `: ${tail}`}`
-      for (const waiter of this.waiting.values()) waiter.reject(new Error(detail))
+      for (const waiter of this.waiting.values()) waiter.reject(new McpDirectoryError(detail, 'MCP_DIRECTORY_VERIFY_FAILED'))
       this.waiting.clear()
     }
     this.child.on('error', (error) => { end(error.message) })
@@ -126,13 +127,17 @@ export class StdioMcp {
    * @returns the result.
    */
   request(method: string, params: unknown, timeoutMs: number): Promise<unknown> {
-    if (this.exited !== undefined) return Promise.reject(new Error(`the server stopped (${this.exited})`))
-    if (!this.child.stdin.writable) return Promise.reject(new Error('the server input stream is closed'))
+    if (this.exited !== undefined) {
+      return Promise.reject(new McpDirectoryError(`the server stopped (${this.exited})`, 'MCP_DIRECTORY_VERIFY_FAILED'))
+    }
+    if (!this.child.stdin.writable) {
+      return Promise.reject(new McpDirectoryError('the server input stream is closed', 'MCP_DIRECTORY_VERIFY_FAILED'))
+    }
     const id = this.next++
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => {
         this.waiting.delete(id)
-        reject(new Error(`${method} did not answer within ${String(Math.round(timeoutMs / 1000))} s`))
+        reject(new McpDirectoryError(`${method} did not answer within ${String(Math.round(timeoutMs / 1000))} s`, 'MCP_DIRECTORY_TIMEOUT'))
       }, timeoutMs)
       this.waiting.set(id, {
         resolve: (value) => { clearTimeout(timer); resolve(value) },
@@ -221,13 +226,15 @@ export async function verifyApp(profile: AppProfile, options: VerifyOptions): Pr
     if (!started) return { ...profile, checks }
     await check('info', async () => {
       const info = await server.call('info', {}, 30_000)
-      if (info.isError) throw new Error(info.text)
+      if (info.isError) throw new McpDirectoryError(info.text, 'MCP_DIRECTORY_VERIFY_FAILED')
       return `${String(info.text.split('\n').length)} lines`
     })
     if (profile.clis.length > 0) {
       await check('cli', async () => {
         const result = await server.call('cli', { args: ['--version'], timeout_ms: 20_000 }, 40_000)
-        if (/exit code: (?:null|stopped)/u.test(result.text)) throw new Error(result.text.slice(0, 300))
+        if (/exit code: (?:null|stopped)/u.test(result.text)) {
+          throw new McpDirectoryError(result.text.slice(0, 300), 'MCP_DIRECTORY_VERIFY_FAILED')
+        }
         if (result.isError) {
           // Tools such as 7z, john, aircrack-ng, arping and The Sleuth Kit's blk* have no --version flag; fall back to
           // their probed help flag. Many of those also reject that flag ("invalid option") yet print their usage, which
@@ -237,7 +244,7 @@ export async function verifyApp(profile: AppProfile, options: VerifyOptions): Pr
           const nonEmpty = fallback.text.split('\n').slice(2).filter(line => line.trim() !== '')
           const looksLikeUsage = nonEmpty.length >= 3 && /\busage\b|\boptions?\b|\bcommands?\b|\bsyntax\b/iu.test(fallback.text)
           if (/exit code: (?:null|stopped)/u.test(fallback.text) || (fallback.isError && !looksLikeUsage)) {
-            throw new Error(fallback.text.slice(0, 300))
+            throw new McpDirectoryError(fallback.text.slice(0, 300), 'MCP_DIRECTORY_VERIFY_FAILED')
           }
           const usage = nonEmpty.find(line => /\busage\b/iu.test(line))
           return usage === undefined ? fallback.text.split('\n').slice(2, 4).join(' ').trim() || 'ran' : `prints its usage: ${usage.trim().slice(0, 160)}`
@@ -249,7 +256,9 @@ export async function verifyApp(profile: AppProfile, options: VerifyOptions): Pr
     if (options.map && profile.mode !== 'cli') {
       const launched = await check('launch', async () => {
         const result = await server.call('launch', { wait_seconds: 25 }, 60_000)
-        if (result.isError || /no window of the app appeared/u.test(result.text)) throw new Error(result.text)
+        if (result.isError || /no window of the app appeared/u.test(result.text)) {
+          throw new McpDirectoryError(result.text, 'MCP_DIRECTORY_VERIFY_FAILED')
+        }
         return result.text.split('\n').slice(0, 3).join(' ')
       })
       if (!launched) {
@@ -258,13 +267,13 @@ export async function verifyApp(profile: AppProfile, options: VerifyOptions): Pr
       } else {
         await check('windows', async () => {
           const result = await server.call('windows', {}, 45_000)
-          if (result.isError) throw new Error(result.text)
+          if (result.isError) throw new McpDirectoryError(result.text, 'MCP_DIRECTORY_VERIFY_FAILED')
           return result.text.split('\n')[0] ?? ''
         })
         let tree = ''
         const read = await check('ui_tree', async () => {
           const result = await server.call('ui_tree', { depth: 25, max: 300 }, 90_000)
-          if (result.isError) throw new Error(result.text)
+          if (result.isError) throw new McpDirectoryError(result.text, 'MCP_DIRECTORY_VERIFY_FAILED')
           tree = result.text
           const controlCount = result.text.split('\n').slice(1).filter(line => !line.startsWith('[more controls exist')).length
           return `${String(controlCount)} controls`
@@ -277,7 +286,7 @@ export async function verifyApp(profile: AppProfile, options: VerifyOptions): Pr
         await check('close', async () => {
           const count = async () => {
             const listed = await server.call('windows', {}, 45_000)
-            if (listed.isError) throw new Error(listed.text)
+            if (listed.isError) throw new McpDirectoryError(listed.text, 'MCP_DIRECTORY_VERIFY_FAILED')
             return listed.text.split('\n').filter(line => line.startsWith('- ')).length
           }
           const before = await count()
@@ -285,7 +294,7 @@ export async function verifyApp(profile: AppProfile, options: VerifyOptions): Pr
           if (result.isError) {
             // No graceful close on this desktop: stop the instance opened for this check and report verified status.
             const stopped = await forceStopForVerify(server)
-            throw new Error(`${result.text}${stopped}`)
+            throw new McpDirectoryError(`${result.text}${stopped}`, 'MCP_DIRECTORY_VERIFY_FAILED')
           }
           // An instance the person opened themselves is left alone, so there is nothing to wait for.
           if (/not started by launch/u.test(result.text)) return result.text
@@ -298,7 +307,7 @@ export async function verifyApp(profile: AppProfile, options: VerifyOptions): Pr
             await new Promise(resolve => setTimeout(resolve, 500))
           }
           const stopped = await forceStopForVerify(server)
-          throw new Error(`${result.text} The window was still open 10 seconds later.${stopped}`)
+          throw new McpDirectoryError(`${result.text} The window was still open 10 seconds later.${stopped}`, 'MCP_DIRECTORY_TIMEOUT')
         })
       }
     }

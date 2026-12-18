@@ -6,6 +6,7 @@
 
 import { spawn } from 'node:child_process'
 import type { ChildProcessWithoutNullStreams } from 'node:child_process'
+import { CuaDriverError } from './error.ts'
 
 /** Runs one PowerShell script and resolves with its output text. */
 export type ScriptRunner = (script: string) => Promise<string>
@@ -76,12 +77,23 @@ export class PowerShellHost {
     this.queue = next.catch(() => {})
     if (signal === undefined) return next
     return new Promise<string>((resolve, reject) => {
-      const abort = (): void => { reject(signal.reason instanceof Error ? signal.reason : new Error('the desktop step was cancelled')) }
+      const abort = (): void => {
+        const reason = signal.reason instanceof Error
+          ? signal.reason
+          : /* plain-error: Fallback cancellation Error when AbortSignal carries a non-Error reason. */ new Error('the desktop step was cancelled')
+        reject(reason)
+      }
       if (signal.aborted) abort()
       else signal.addEventListener('abort', abort, { once: true })
       next.then(
         (output) => { signal.removeEventListener('abort', abort); resolve(output) },
-        (error: unknown) => { signal.removeEventListener('abort', abort); reject(error instanceof Error ? error : new Error(String(error))) },
+        (error: unknown) => {
+          signal.removeEventListener('abort', abort)
+          const failure = error instanceof Error
+            ? error
+            : /* plain-error: Normalize non-Error rejection value into an Error. */ new Error(String(error))
+          reject(failure)
+        },
       )
     })
   }
@@ -89,11 +101,11 @@ export class PowerShellHost {
   /** Stop the process; later calls fail. */
   close(): void {
     this.closed = true
-    this.stop(new Error('the desktop helper was closed'))
+    this.stop(new CuaDriverError('the desktop helper was closed', 'CUA_DRIVER_UNAVAILABLE'))
   }
 
   private async execute(script: string, timeoutMs = this.timeoutMs, signal?: AbortSignal): Promise<string> {
-    if (this.closed) throw new Error('the desktop helper was closed')
+    if (this.closed) throw new CuaDriverError('the desktop helper was closed', 'CUA_DRIVER_UNAVAILABLE')
     signal?.throwIfAborted()
     if (this.child === undefined) {
       this.start()
@@ -114,16 +126,22 @@ export class PowerShellHost {
     // A write to a session that is exiting fails with EPIPE; the exit handler settles the pending step.
     child.stdin.on('error', () => {})
     child.on('error', (error) => { if (this.child === child) this.stop(error) })
-    child.on('exit', (code) => { if (this.child === child) this.stop(new Error(`the desktop helper exited with ${String(code)}`)) })
+    child.on('exit', (code) => {
+      if (this.child === child) {
+        this.stop(new CuaDriverError(`the desktop helper exited with ${String(code)}`, 'CUA_DRIVER_FAILED'))
+      }
+    })
   }
 
   private send(script: string, timeoutMs: number): Promise<string> {
     const child = this.child
-    if (child === undefined) return Promise.reject(new Error('the desktop helper is not running'))
+    if (child === undefined) {
+      return Promise.reject(new CuaDriverError('the desktop helper is not running', 'CUA_DRIVER_UNAVAILABLE'))
+    }
     const id = this.nextId++
     return new Promise<string>((resolve, reject) => {
       const timer = setTimeout(() => {
-        this.stop(new Error(`a desktop helper step took longer than ${String(timeoutMs / 1000)} s`))
+        this.stop(new CuaDriverError(`a desktop helper step took longer than ${String(timeoutMs / 1000)} s`, 'CUA_DRIVER_TIMEOUT'))
       }, timeoutMs)
       this.waiter = {
         id,
@@ -147,7 +165,7 @@ export class PowerShellHost {
         this.waiter = undefined
         const text = Buffer.from(match[1] ?? '', 'base64').toString('utf8').trimEnd()
         if (match[2] === 'OK') waiter.resolve(text)
-        else waiter.reject(new Error(text.length > 0 ? text : 'the desktop helper step failed'))
+        else waiter.reject(new CuaDriverError(text.length > 0 ? text : 'the desktop helper step failed', 'CUA_DRIVER_FAILED'))
       }
       newline = this.buffer.indexOf('\n')
     }

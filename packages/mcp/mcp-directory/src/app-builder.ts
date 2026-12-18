@@ -95,12 +95,15 @@ export function builderPrompt(brief: BuildBrief): string {
   const mode = profile.mode ?? 'hybrid'
   const tool = (name: string) => `mcp__${id}__${name}`
   const recipes = brief.recipes?.recipes ?? []
-  const task = kind === 'build'
-    ? `Build the complete set of tools and the skill for ${title}, so any agent can operate every feature of it on its own.`
-    : kind === 'improve'
-      ? `Fix the problems agents hit while using ${title}'s tools, then improve its tools and skill further.`
-      : `${title} was updated from version ${brief.previousVersion ?? 'unknown'} to ${profile.app.version ?? 'unknown'}. `
-        + 'Check whether its tools and skill still work and fit the new version, and bring them up to date.'
+  let task: string
+  if (kind === 'build') {
+    task = `Build the complete set of tools and the skill for ${title}, so any agent can operate every feature of it on its own.`
+  } else if (kind === 'improve') {
+    task = `Fix the problems agents hit while using ${title}'s tools, then improve its tools and skill further.`
+  } else {
+    task = `${title} was updated from version ${brief.previousVersion ?? 'unknown'} to ${profile.app.version ?? 'unknown'}. `
+      + 'Check whether its tools and skill still work and fit the new version, and bring them up to date.'
+  }
   return [
     `You are the App Control builder for ${title}${profile.app.version === undefined ? '' : ` ${profile.app.version}`}.`,
     task,

@@ -5,12 +5,14 @@ import type {} from '@hackdevcode/dsh-experimental-speech-to-text'
 import type {} from '@hackdevcode/dsh-subprocess'
 import type { SpeechProviderId } from '@hackdevcode/dsh-experimental-speech-to-text/types'
 import { Config } from './config.ts'
+import { SpeechWhisperError } from './error.ts'
 import { WHISPER_LANGUAGES } from './input.ts'
 import { WhisperWorker, type WhisperWorkerInternals } from './recognizer.ts'
 import { estimateVariantBytes } from './runtime.ts'
 
 export { Config, type WhisperModelVariant } from './config.ts'
 export { classifyDownloadFailure, SpeechDownloadError } from './download-error.ts'
+export { SPEECH_WHISPER_ERROR_CODES, SpeechWhisperError, type SpeechWhisperErrorCode } from './error.ts'
 export {
   buildTranscriber,
   createTranscriber,
@@ -60,7 +62,9 @@ const VARIANT_LABELS: Readonly<Record<Config['model'], string>> = {
  */
 export function apply(ctx: Context, config: Config, internals?: WhisperWorkerInternals): void {
   for (const path of [config.dataRoot, config.modelDirectory, config.vadModelPath]) {
-    if (path !== undefined && !isAbsolute(path)) throw new Error(`Whisper paths must be absolute: ${path}`)
+    if (path !== undefined && !isAbsolute(path)) {
+      throw new SpeechWhisperError(`Whisper paths must be absolute: ${path}`, 'SPEECH_WHISPER_INVALID_CONFIG')
+    }
   }
   for (const origin of config.modelOrigin === undefined ? config.modelOrigins : [config.modelOrigin]) new URL(origin)
   const worker = new WhisperWorker(ctx, config, internals)

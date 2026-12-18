@@ -143,7 +143,7 @@ export function ApiKeyInput(props: ApiKeyInputProps): ReactNode {
                     write(rows.map((existing, at) => at === index ? event.target.value.replace(/[,;]/g, '') : existing))
                   }}
                 />
-                {!canReveal ? null : <button
+                {canReveal && <button
                   type="button"
                   className={styles['keyToggle']}
                   aria-label={t(shown ? 'keyHide' : 'keyReveal')}

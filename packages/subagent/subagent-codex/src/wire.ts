@@ -304,7 +304,9 @@ export class CodexAppServerWire {
       }, signal), signal), 'thread/resume response')
       const resumed = object(response.thread, 'thread/resume thread')
       if (string(resumed.id, 'thread/resume thread id') !== thread.resumeThreadId) {
-        throw new Error('subagent-codex: app-server resumed a different thread than requested')
+        throw /* plain-error: Wire protocol violation converted by the Codex run lifecycle. */ new Error(
+          'subagent-codex: app-server resumed a different thread than requested',
+        )
       }
       this.threadId = thread.resumeThreadId
       return
@@ -317,7 +319,9 @@ export class CodexAppServerWire {
     const started = object(response.thread, 'thread/start thread')
     const id = string(started.id, 'thread/start thread id')
     if (started.ephemeral !== !persist) {
-      throw new Error(`subagent-codex: app-server did not create a${persist ? ' persistent' : 'n ephemeral'} thread`)
+      throw /* plain-error: Wire protocol violation converted by the Codex run lifecycle. */ new Error(
+        `subagent-codex: app-server did not create a${persist ? ' persistent' : 'n ephemeral'} thread`,
+      )
     }
     this.threadId = id
   }

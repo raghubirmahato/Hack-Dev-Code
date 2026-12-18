@@ -174,9 +174,14 @@ export async function apply(ctx: Context, config: Config = {}): Promise<void> {
       if (essentialOnly && NON_ESSENTIAL_TOOLS.has(tool.name)) continue
       const publicName = `cua_driver_native__${tool.name}`
       if (!TOOL_NAME.test(publicName)) {
-        throw new Error(`Cua Driver tool "${tool.name}" exceeds the supported function-name format`)
+        throw new CuaDriverError(
+          `Cua Driver tool "${tool.name}" exceeds the supported function-name format`,
+          'CUA_DRIVER_INVALID_RESULT',
+        )
       }
-      if (names.has(publicName)) throw new Error(`Cua Driver listed tool "${tool.name}" more than once`)
+      if (names.has(publicName)) {
+        throw new CuaDriverError(`Cua Driver listed tool "${tool.name}" more than once`, 'CUA_DRIVER_INVALID_RESULT')
+      }
       names.add(publicName)
       const definition = createMcpToolDefinition(inner, {
         name: publicName,
@@ -196,7 +201,7 @@ export async function apply(ctx: Context, config: Config = {}): Promise<void> {
           combined.throwIfAborted()
           let parsed: unknown
           try {
-            parsed = JSON.parse(result.rawJson) as unknown
+            parsed = JSON.parse(result.rawJson)
           } catch (error) {
             throw new CuaDriverError(`Cua Driver tool "${tool.name}" returned a result that is not JSON`, 'CUA_DRIVER_INVALID_RESULT', { cause: error })
           }
@@ -204,7 +209,11 @@ export async function apply(ctx: Context, config: Config = {}): Promise<void> {
           return withSnapshotIdentity(tool.name, parsed)
         },
       })
-      inner.tools.register(definition, onDemand ? { group: CORE_DRIVER_TOOLS.has(tool.name) ? DESKTOP_GROUP : DESKTOP_MORE_GROUP } : {})
+      let registerOptions: { group?: typeof DESKTOP_GROUP } = {}
+      if (onDemand) {
+        registerOptions = { group: CORE_DRIVER_TOOLS.has(tool.name) ? DESKTOP_GROUP : DESKTOP_MORE_GROUP }
+      }
+      inner.tools.register(definition, registerOptions)
     }
     inner.on('tools/execute', async (exec, next) => {
       if (!names.has(exec.name)) return next()

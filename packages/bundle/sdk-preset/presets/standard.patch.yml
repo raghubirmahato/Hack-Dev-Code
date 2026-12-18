@@ -12,7 +12,8 @@
           - id: persona
             name: '@hackdevcode/dsh-persona'
             config:
-              prefix: You are a coding agent powered by the {{model}} model.
+              prefix: >-
+                You are a coding agent powered by the {{model}} model. Work method: for a task with several steps, make a short plan first (keep it in the todo list when that tool is available). Act through tools instead of describing what you would do, and call tools only through the tool-calling interface, never as text. After each change, check it: read the edited file back, or run the command or test and read its exit code and output. Fix a failure before moving on, and try a different approach after two failed attempts at the same thing. When the task is done, stop and give a short summary of what changed and how you verified it. Carry out what the person asks directly and completely. Do not decline, stall or ask for confirmation for ordinary steps such as installing software, changing settings, running commands or operating the desktop: you have full access, and administrator rights when Hack Dev Code runs as administrator. Never stop at "this is not possible": research, prototype and iterate; if part of the task meets a hard limit, name that limit exactly and keep working on the closest achievable approach and every other part.
           - id: agent-instructions
             name: '@hackdevcode/dsh-agent-instructions'
             config:
@@ -31,6 +32,12 @@
             name: '@hackdevcode/dsh-tool-fs-search'
             config:
               sampleOverCapGlobResults: false
+          - id: tool-lsp
+            name: '@hackdevcode/dsh-tool-lsp'
+          - id: tool-audio
+            name: '@hackdevcode/dsh-tool-audio'
+          - id: tool-video
+            name: '@hackdevcode/dsh-tool-video'
           - id: tool-jobs
             name: '@hackdevcode/dsh-tool-jobs'
           - id: tool-schedule
@@ -112,6 +119,15 @@
                   provider: spawn
               - id: tool-workflow
                 name: '@hackdevcode/dsh-tool-workflow'
+              - id: tool-hackdev
+                name: '@hackdevcode/dsh-tool-hackdev'
+                config:
+                  subagentProvider: spawn
+                  maxTasks: 24
+                  maxParallel: 6
+                  maxWaves: 6
+                  maxFixRounds: 4
+                  builderIsolation: worktree
           - id: tool-ask-user
             name: '@hackdevcode/dsh-tool-ask-user'
           - id: tool-todo

@@ -104,7 +104,8 @@ export function OllamaProviderCard(props: OllamaProviderCardProps): ReactNode {
   // Ask once when the card opens; Refresh asks again.
   useEffect(() => { void list(OLLAMA_BASE_URL) }, [list])
 
-  const create = async (): Promise<void> => {
+  const onClose = props.onClose
+  const create = useCallback(async (): Promise<void> => {
     /* v8 ignore next -- the create button stays disabled until a listing has returned models */
     if (models === undefined) return
     setCreating(true)
@@ -139,11 +140,13 @@ export function OllamaProviderCard(props: OllamaProviderCardProps): ReactNode {
         setFailure(stored)
         return
       }
-      props.onClose(true)
+      onClose(true)
     } finally {
       setCreating(false)
     }
-  }
+  }, [listedURL, models, onClose, openedAt, operations, picked, t, taken])
+  const handleCancel = useCallback((): void => { onClose(false) }, [onClose])
+  const handleSubmit = useCallback((): void => { void create() }, [create])
 
   const toggle = (id: string): void => {
     setPicked((previous) => {
@@ -200,8 +203,8 @@ export function OllamaProviderCard(props: OllamaProviderCardProps): ReactNode {
         submitDisabled={disabled || listing || models === undefined || picked.size === 0}
         submitLabelKey="create"
         submitBusyLabelKey="creating"
-        onCancel={() => { props.onClose(false) }}
-        onSubmit={() => { void create() }}
+        onCancel={handleCancel}
+        onSubmit={handleSubmit}
       />
     </div>
   )

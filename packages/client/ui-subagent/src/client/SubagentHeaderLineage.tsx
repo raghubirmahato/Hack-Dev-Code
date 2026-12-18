@@ -294,6 +294,24 @@ function CountDropdown({
   }, [shown, open])
   useEffect(() => cancelHover, [cancelHover])
 
+  const hoverOut = useCallback((): void => {
+    scheduleHoverDismiss(open, cancelHover, hoverTimer, setOpen)
+  }, [cancelHover, open])
+  const handleMenuKeyDown = useCallback((event: React.KeyboardEvent<HTMLDivElement>): void => {
+    if (event.target !== event.currentTarget) return
+    const items = treeItems(event.currentTarget)
+    let row: HTMLElement | undefined
+    if (event.key === 'ArrowDown' || event.key === 'Home') row = items[0]
+    else if (event.key === 'ArrowUp' || event.key === 'End') row = items.at(-1)
+    if (row === undefined) return
+    event.preventDefault()
+    row.focus()
+  }, [])
+  const handleMenuPointerEnter = useCallback((event: React.PointerEvent<HTMLDivElement>): void => {
+    if (event.pointerType !== 'touch') cancelHover()
+  }, [cancelHover])
+  const handleOpened = useCallback((): void => { close() }, [close])
+
   if (!visible) return null
 
   const allowsHoverOpen = (): boolean =>
@@ -307,7 +325,6 @@ function CountDropdown({
       if (allowsHoverOpen()) setOpen('hover')
     }, 150)
   }
-  const hoverOut = (): void => { scheduleHoverDismiss(open, cancelHover, hoverTimer, setOpen) }
 
   return (
     <div className={css.root} ref={rootRef} data-subagent-action="" onPointerLeave={hoverOut}>
@@ -364,16 +381,8 @@ function CountDropdown({
           tabIndex={-1}
           aria-label={t('tree.aria')}
           data-subagent-panel=""
-          onKeyDown={(event) => {
-            if (event.target !== event.currentTarget) return
-            const items = treeItems(event.currentTarget)
-            const row = event.key === 'ArrowDown' || event.key === 'Home' ? items[0]
-              : event.key === 'ArrowUp' || event.key === 'End' ? items.at(-1) : undefined
-            if (row === undefined) return
-            event.preventDefault()
-            row.focus()
-          }}
-          onPointerEnter={(event) => { if (event.pointerType !== 'touch') cancelHover() }}
+          onKeyDown={handleMenuKeyDown}
+          onPointerEnter={handleMenuPointerEnter}
           onPointerLeave={hoverOut}
         >
           <div className={css.menuBody}>
@@ -385,7 +394,7 @@ function CountDropdown({
               openChild={openChild}
               openChildAside={openChildAside}
               prepareLevel={prepareLevel}
-              onOpened={() => { close() }}
+              onOpened={handleOpened}
               focusFirst={open === 'keyboard'}
               t={t}
             />

@@ -11,6 +11,7 @@ import { access, cp, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { withFileLock, writeFileAtomic } from '@hackdevcode/dsh-atomic-write'
+import { McpDirectoryError } from './errors.ts'
 
 /** One skill the directory offers. */
 export interface DirectorySkill {
@@ -1270,7 +1271,13 @@ export type GitRunner = (args: readonly string[], cwd: string) => Promise<string
 export const runGit: GitRunner = (args, cwd) => new Promise((resolve, reject) => {
   execFile('git', [...args], { cwd, timeout: 120_000, windowsHide: true, env: { ...process.env, GIT_TERMINAL_PROMPT: '0' } }, (error, stdout, stderr) => {
     if (error === null) resolve(stdout)
-    else reject(new Error(`git ${args[0] ?? ''} failed: ${stderr.trim().split(/\r?\n/u).at(-1) ?? error.message}`))
+    else {
+      reject(new McpDirectoryError(
+        `git ${args[0] ?? ''} failed: ${stderr.trim().split(/\r?\n/u).at(-1) ?? error.message}`,
+        'MCP_DIRECTORY_SKILL_INSTALL_FAILED',
+        { cause: error },
+      ))
+    }
   })
 })
 
@@ -1293,16 +1300,28 @@ async function exists(path: string): Promise<boolean> {
  */
 export async function installSkill(skill: DirectorySkill, skillsDir: string, git: GitRunner = runGit): Promise<string> {
   const target = join(skillsDir, skill.id)
-  if (await exists(target)) throw new Error(`a skill folder named ${skill.id} already exists in ${skillsDir}; remove it first`)
+  if (await exists(target)) {
+    throw new McpDirectoryError(
+      `a skill folder named ${skill.id} already exists in ${skillsDir}; remove it first`,
+      'MCP_DIRECTORY_ALREADY_EXISTS',
+    )
+  }
   const scratch = await mkdtemp(join(tmpdir(), 'hackdev-skill-'))
   try {
     const checkout = join(scratch, 'repo')
     await git(['clone', '--depth', '1', '--filter=blob:none', '--sparse', '--quiet', skill.repository, checkout], scratch)
     await git(['sparse-checkout', 'set', '--no-cone', `/${skill.path}/`], checkout)
     const source = join(checkout, ...skill.path.split('/'))
-    if (!await exists(join(source, 'SKILL.md'))) throw new Error(`${skill.repository} has no ${skill.path}/SKILL.md; the directory entry is out of date`)
+    if (!await exists(join(source, 'SKILL.md'))) {
+      throw new McpDirectoryError(
+        `${skill.repository} has no ${skill.path}/SKILL.md; the directory entry is out of date`,
+        'MCP_DIRECTORY_NOT_FOUND',
+      )
+    }
     const commit = (await git(['rev-parse', 'HEAD'], checkout)).trim()
-    if (!/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/u.test(commit)) throw new Error(`git did not report the commit of ${skill.repository}`)
+    if (!/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/u.test(commit)) {
+      throw new McpDirectoryError(`git did not report the commit of ${skill.repository}`, 'MCP_DIRECTORY_SKILL_INSTALL_FAILED')
+    }
     await cp(source, target, { recursive: true, errorOnExist: true, force: false })
     await writeFile(join(target, INSTALLED_MARKER), `${skill.repository} ${skill.path} ${commit}\n`)
     const installedAt = new Date().toISOString()

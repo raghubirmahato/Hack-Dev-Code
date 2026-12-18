@@ -503,9 +503,17 @@ export class ShellSudo extends TypertRemoteService {
    */
   private ensureRuntime(): Promise<Runtime> {
     this.runtime ??= (async (): Promise<Runtime> => {
-      if (this.closed) throw new Error('shell-sudo is stopping')
+      if (this.closed) {
+        throw /* plain-error: Private ensureRuntime() failure is caught internally by environment() and verify(). */ new Error(
+          'shell-sudo is stopping',
+        )
+      }
       const sudo = await this.sudoProgram()
-      if (sudo === undefined) throw new Error('sudo is not installed')
+      if (sudo === undefined) {
+        throw /* plain-error: Private ensureRuntime() failure is caught internally by environment() and verify(). */ new Error(
+          'sudo is not installed',
+        )
+      }
       // mkdtemp makes the folder readable only by this user, so no other user can reach the socket.
       const dir = await mkdtemp(join(this.config.runtimeRoot ?? tmpdir(), 'hdc-sudo-'))
       const socketPath = join(dir, 'askpass.sock')

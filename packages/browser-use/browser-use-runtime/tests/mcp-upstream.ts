@@ -73,13 +73,16 @@ export async function verifyMcpBrowser(
     ctx.baseUrl = pathToFileURL(root).href + '/'
     await ctx.plugin(Loader)
     ctx.loader.builtins.include = Include
-    ctx.loader.internal = {
-      version: 'v2',
-      async import(specifier: string) {
-        if (!modules.has(specifier)) throw new Error(`Unexpected smoke module ${specifier}`)
-        return modules.get(specifier)
+    Object.defineProperty(ctx.loader, 'internal', {
+      configurable: true,
+      value: {
+        version: 'v2',
+        async import(specifier: string) {
+          if (!modules.has(specifier)) throw new Error(`Unexpected smoke module ${specifier}`)
+          return modules.get(specifier)
+        },
       },
-    } as unknown as NonNullable<typeof ctx.loader.internal>
+    })
     await ctx.loader.create({ name: 'cordis:include', config: { path: pathToFileURL(configPath).href } })
     await ctx.loader.await()
     const owner = await ctx.agents.create({ sessionId: brandString<SessionId>('browser-upstream'), meta: { cwd: root } })

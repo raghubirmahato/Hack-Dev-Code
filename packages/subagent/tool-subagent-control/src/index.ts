@@ -22,7 +22,7 @@ import { join } from 'node:path'
 import z from '@hackdevcode/schemastery'
 import { writeFileAtomic } from '@hackdevcode/dsh-atomic-write'
 import { resolveDshHome } from '@hackdevcode/dsh-home-paths'
-import { defineTool, ToolContextUnavailableError } from '@hackdevcode/dsh-tools'
+import { defineTool, ToolArgsError, ToolContextUnavailableError } from '@hackdevcode/dsh-tools'
 import { createUserMessage } from '@hackdevcode/dsh-llm'
 import type { ContentBlock, ContextFormed } from '@hackdevcode/dsh-llm'
 import type { Agent, PreStepDecision } from '@hackdevcode/dsh-agent'
@@ -425,7 +425,7 @@ function registerTeamBoard(ctx: Context, boardDir: string): BoardAccess {
     output: { schema: { type: 'string' }, render: (_args, value) => [{ type: 'text', text: value }] },
     async execute(args, exec) {
       const agent = exec.agent
-      if (!agent) throw new Error('team_board requires a calling agent (exec.agent was undefined)')
+      if (!agent) throw new ToolContextUnavailableError('team_board requires a calling agent (exec.agent was undefined)')
       /** Drop claims whose holder agent has already ended so finished agents never block live ones. */
       const pruneStaleClaims = (board: Board): boolean => {
         let pruned = false
@@ -460,15 +460,20 @@ function registerTeamBoard(ctx: Context, boardDir: string): BoardAccess {
       const myName = nameOf(board, agent.id)
       if (args.action === 'post') {
         const text = (args.text ?? '').trim()
-        if (text === '') throw new Error('post needs text')
+        if (text === '') throw new ToolArgsError(['post needs text'])
         const kind = BOARD_KINDS.find(candidate => candidate === args.kind) ?? 'note'
         const asked = (args.to ?? 'all').trim().replace(/^@/u, '')
         const parent = agent.session.header.parentSession
-        if (asked === 'parent' && parent === undefined) throw new Error('you have no parent agent; post to all, or to an agent id')
+        if (asked === 'parent' && parent === undefined) {
+          throw new ToolArgsError(['you have no parent agent; post to all, or to an agent id'])
+        }
         // A name another member goes by on the board works as well as its id.
         const named = [...board.names].find(([, known]) => known === asked)?.[0]
-        const to = asked === '' || asked === 'all' ? 'all' : asked === 'parent' ? String(parent) : named ?? asked
-        if (to === String(agent.id)) throw new Error('a post cannot be addressed to yourself')
+        let to: string
+        if (asked === '' || asked === 'all') to = 'all'
+        else if (asked === 'parent') to = String(parent)
+        else to = named ?? asked
+        if (to === String(agent.id)) throw new ToolArgsError(['a post cannot be addressed to yourself'])
         board.count += 1
         const post: BoardPost = { n: board.count, from: agent.id, name: myName, to, kind, text: text.slice(0, MAX_POST_CHARS) }
         board.posts.push(post)
@@ -478,7 +483,7 @@ function registerTeamBoard(ctx: Context, boardDir: string): BoardAccess {
         return `Posted #${String(post.n)} to ${to === 'all' ? 'everyone on the board' : `@${to}`}; it reaches them at their next step.`
       }
       const paths = (args.paths ?? []).map(path => ({ path: path.trim(), key: claimKey(path) })).filter(entry => entry.key !== '')
-      if (paths.length === 0) throw new Error(`${args.action} needs paths`)
+      if (paths.length === 0) throw new ToolArgsError([`${args.action} needs paths`])
       if (args.action === 'release') {
         pruneStaleClaims(board)
         let released = 0

@@ -88,12 +88,19 @@ export function formatVideoReadOutput(value: VideoReadValue): string {
   const length = value.duration === undefined ? 'length not recorded' : `${formatTimestamp(value.duration)} long`
   const first = value.frames[0]
   const last = value.frames.at(-1)
-  const span = first === undefined || last === undefined ? 'no frames' : value.frames.length === 1
-    ? `1 frame at ${formatTimestamp(first.time)}`
-    : `${value.frames.length} frames from ${formatTimestamp(first.time)} to ${formatTimestamp(last.time)}`
-  const window = value.start > 0 || value.end !== undefined
-    ? `; window ${formatTimestamp(value.start)} to ${value.end === undefined ? 'the end' : formatTimestamp(value.end)}`
-    : ''
+  let span: string
+  if (first === undefined || last === undefined) {
+    span = 'no frames'
+  } else if (value.frames.length === 1) {
+    span = `1 frame at ${formatTimestamp(first.time)}`
+  } else {
+    span = `${value.frames.length} frames from ${formatTimestamp(first.time)} to ${formatTimestamp(last.time)}`
+  }
+  let window = ''
+  if (value.start > 0 || value.end !== undefined) {
+    const windowEnd = value.end === undefined ? 'the end' : formatTimestamp(value.end)
+    window = `; window ${formatTimestamp(value.start)} to ${windowEnd}`
+  }
   const thinned = value.thinned
     ? '\nThe picture changed more often than the frames returned show; read a shorter window with start and end to see every change.'
     : ''

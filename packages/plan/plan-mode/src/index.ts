@@ -339,14 +339,17 @@ export class PlanModeController extends Service {
             },
           },
         },
-        render: (_args, { approved, tasks }) => [{
-          type: 'text',
-          text: tasks !== undefined
-            ? teamRunText(tasks)
-            : approved
-              ? 'Plan approved — plan mode exited; carry out the plan starting with your next step.'
-              : 'The user dismissed the plan review to reply in their own words; plan mode remains active.',
-        }],
+        render: (_args, { approved, tasks }) => {
+          let text: string
+          if (tasks !== undefined) {
+            text = teamRunText(tasks)
+          } else if (approved) {
+            text = 'Plan approved — plan mode exited; carry out the plan starting with your next step.'
+          } else {
+            text = 'The user dismissed the plan review to reply in their own words; plan mode remains active.'
+          }
+          return [{ type: 'text', text }]
+        },
       },
       execute: async (args, exec) => {
         const agent = exec.agent

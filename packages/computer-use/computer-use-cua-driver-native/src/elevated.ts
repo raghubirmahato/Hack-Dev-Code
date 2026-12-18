@@ -10,6 +10,7 @@
 
 import { randomBytes } from 'node:crypto'
 import { gzipSync } from 'node:zlib'
+import { CuaDriverError } from './error.ts'
 
 /** One input operation, the same for the normal session and the administrator helper. */
 export type InputOp =
@@ -179,12 +180,23 @@ function quote(value: string): string {
 function untilAborted(operation: Promise<void>, signal?: AbortSignal): Promise<void> {
   if (signal === undefined) return operation
   return new Promise<void>((resolve, reject) => {
-    const abort = (): void => { reject(signal.reason instanceof Error ? signal.reason : new Error('the wait was cancelled')) }
+    const abort = (): void => {
+      const reason = signal.reason instanceof Error
+        ? signal.reason
+        : /* plain-error: Fallback cancellation Error when AbortSignal carries a non-Error reason. */ new Error('the wait was cancelled')
+      reject(reason)
+    }
     if (signal.aborted) abort()
     else signal.addEventListener('abort', abort, { once: true })
     operation.then(
       () => { signal.removeEventListener('abort', abort); resolve() },
-      (error: unknown) => { signal.removeEventListener('abort', abort); reject(error instanceof Error ? error : new Error(String(error))) },
+      (error: unknown) => {
+        signal.removeEventListener('abort', abort)
+        const failure = error instanceof Error
+          ? error
+          : /* plain-error: Normalize non-Error rejection value into an Error. */ new Error(String(error))
+        reject(failure)
+      },
     )
   })
 }
@@ -279,7 +291,9 @@ foreach ($line in @(${lines.map(quote).join(', ')})) {
   }
 
   private ensure(signal?: AbortSignal): Promise<void> {
-    if (this.closed) return Promise.reject(new Error('the administrator helper was closed'))
+    if (this.closed) {
+      return Promise.reject(new CuaDriverError('the administrator helper was closed', 'CUA_DRIVER_UNAVAILABLE'))
+    }
     if (this.connected) return Promise.resolve()
     this.starting ??= this.start().finally(() => { this.starting = undefined })
     return untilAborted(this.starting, signal)
@@ -289,10 +303,14 @@ foreach ($line in @(${lines.map(quote).join(', ')})) {
     const pipeName = `hackdev-desk-${randomBytes(12).toString('hex')}`
     const secret = randomBytes(24).toString('hex')
     const clientPid = Number((await this.session('$PID')).trim())
-    if (!Number.isInteger(clientPid) || clientPid <= 0) throw new Error('could not identify the desktop session process')
+    if (!Number.isInteger(clientPid) || clientPid <= 0) {
+      throw new CuaDriverError('could not identify the desktop session process', 'CUA_DRIVER_FAILED')
+    }
     const helperPid = await this.launch(helperScript(this.deskSource, pipeName, secret, clientPid))
-    if (!Number.isInteger(helperPid) || helperPid <= 0) throw new Error('could not identify the administrator helper process')
-    if (this.isClosed()) throw new Error('the administrator helper was closed')
+    if (!Number.isInteger(helperPid) || helperPid <= 0) {
+      throw new CuaDriverError('could not identify the administrator helper process', 'CUA_DRIVER_FAILED')
+    }
+    if (this.isClosed()) throw new CuaDriverError('the administrator helper was closed', 'CUA_DRIVER_UNAVAILABLE')
     const timeout = this.options.connectTimeoutMs ?? 20_000
     await this.session(`$global:hackdevAdmin = $null
 $c = [System.IO.Pipes.NamedPipeClientStream]::new('.', '${pipeName}', [System.IO.Pipes.PipeDirection]::InOut)
@@ -312,7 +330,7 @@ try {
     // close() may run while the connection is being set up.
     if (this.isClosed()) {
       void this.session('if ($null -ne $global:hackdevAdmin) { $global:hackdevAdmin.pipe.Dispose(); $global:hackdevAdmin = $null }').catch(() => {})
-      throw new Error('the administrator helper was closed')
+      throw new CuaDriverError('the administrator helper was closed', 'CUA_DRIVER_UNAVAILABLE')
     }
     this.connected = true
   }

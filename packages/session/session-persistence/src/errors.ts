@@ -37,7 +37,7 @@ export class SessionAlreadyOwnedError extends Error {
 }
 
 /** This backend cannot delete the stored session, or cannot delete it from where it is stored. */
-export class SessionDeleteUnsupportedError extends Error {
+export class SessionDeleteUnsupportedError extends /* plain-error: Uncoded persistence error matching sibling classes. */ Error {
   /**
    * @param sessionId - the session that was asked to be deleted.
    * @param reason - why it cannot be deleted, phrased for the person.

@@ -308,7 +308,9 @@ async function listDirFromNode(
     } else if (entry.isSymbolicLink()) {
       try {
         const info = await stat(entryPath)
-        type = info.isDirectory() ? 'directory' : info.isFile() ? 'file' : 'other'
+        if (info.isDirectory()) type = 'directory'
+        else if (info.isFile()) type = 'file'
+        else type = 'other'
       } catch (error) {
         ctx.logger.warn(`rule entry ${entryPath} ignored: failed to follow symbolic link: ${String(error)}`)
         continue
@@ -391,7 +393,7 @@ function parseOptionalFrontmatter(raw: string): { data: Record<string, unknown>;
     return { data: {}, body: raw.slice(closing.bodyStart) }
   }
   if (typeof parsed !== 'object' || Array.isArray(parsed)) {
-    throw new TypeError('YAML frontmatter must be a mapping')
+    throw new SkillError('YAML frontmatter must be a mapping', 'SKILL_INVALID_DEFINITION')
   }
   return { data: parsed as Record<string, unknown>, body: raw.slice(closing.bodyStart) }
 }
@@ -416,7 +418,7 @@ function parseOptionalDescription(data: Record<string, unknown>): string | undef
   const value = data.description
   if (value === null || value === undefined) return undefined
   if (typeof value !== 'string') {
-    throw new TypeError('frontmatter field "description" must be a string')
+    throw new SkillError('frontmatter field "description" must be a string', 'SKILL_INVALID_DEFINITION')
   }
   const trimmed = value.trim()
   return trimmed.length > 0 ? trimmed : undefined
@@ -426,7 +428,7 @@ function parseCursorFrontmatterGlobs(data: Record<string, unknown>): string[] | 
   if (Object.hasOwn(data, 'alwaysApply')) {
     const rawAlways = data.alwaysApply
     if (rawAlways !== null && rawAlways !== undefined && typeof rawAlways !== 'boolean') {
-      throw new TypeError('frontmatter field "alwaysApply" must be a boolean')
+      throw new SkillError('frontmatter field "alwaysApply" must be a boolean', 'SKILL_INVALID_DEFINITION')
     }
   }
   return parseRuleGlobField(data, 'globs')
@@ -448,14 +450,14 @@ function parseRuleGlobField(data: Record<string, unknown>, key: 'globs' | 'paths
     const globs: string[] = []
     for (const item of value) {
       if (typeof item !== 'string') {
-        throw new TypeError(`frontmatter field "${key}" must contain only strings`)
+        throw new SkillError(`frontmatter field "${key}" must contain only strings`, 'SKILL_INVALID_DEFINITION')
       }
       const trimmed = item.trim()
       if (trimmed.length > 0) globs.push(trimmed)
     }
     return globs.length > 0 ? globs : undefined
   }
-  throw new TypeError(`frontmatter field "${key}" must be a string or a list of strings`)
+  throw new SkillError(`frontmatter field "${key}" must be a string or a list of strings`, 'SKILL_INVALID_DEFINITION')
 }
 
 async function readRuleText(

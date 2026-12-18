@@ -245,7 +245,9 @@ export class GlobalDictationController {
 
   /** Abort active capture or transcription without touching the user's clipboard. */
   async cancel(): Promise<void> {
-    this.activeAbort?.abort(new Error('Global dictation cancelled'))
+    this.activeAbort?.abort(
+      /* plain-error: AbortController cancellation reason for global dictation cancel. */ new Error('Global dictation cancelled'),
+    )
     this.activeAbort = undefined
     if (this.phase === 'listening') {
       try { await this.deps.capture.cancel() } catch (_cancelError) {
@@ -265,7 +267,9 @@ export class GlobalDictationController {
       this.registeredAccelerator = undefined
       this.registeredShortcut = undefined
     }
-    this.activeAbort?.abort(new Error('Global dictation disposed'))
+    this.activeAbort?.abort(
+      /* plain-error: AbortController cancellation reason for global dictation dispose. */ new Error('Global dictation disposed'),
+    )
     this.activeAbort = undefined
     this.phase = 'idle'
     this.deps.indicator.dispose()
@@ -321,7 +325,13 @@ export function sendPlatformPasteKeystroke(platform: NodeJS.Platform = process.p
     child.once('error', reject)
     child.once('exit', (code) => {
       if (code === 0 || code === null) resolve()
-      else reject(new Error(`Paste helper ${command} exited with status ${code}`))
+      else {
+        reject(
+          /* plain-error: Electron paste helper child exit error at OS boundary. */ new Error(
+            `Paste helper ${command} exited with status ${code}`,
+          ),
+        )
+      }
     })
   })
 }
@@ -368,10 +378,18 @@ export function createFloatingDictationIndicator(): DictationIndicator {
         if (win !== undefined && !win.isDestroyed()) win.hide()
         return
       }
-      const label = state === 'listening' ? 'Listening...'
-        : state === 'transcribing' ? 'Transcribing...'
-          : detail ? `Dictation error: ${detail}` : 'Dictation failed'
-      const dotColor = state === 'listening' ? '#ef4444' : state === 'transcribing' ? '#3b82f6' : '#f59e0b'
+      let label: string
+      let dotColor: string
+      if (state === 'listening') {
+        label = 'Listening...'
+        dotColor = '#ef4444'
+      } else if (state === 'transcribing') {
+        label = 'Transcribing...'
+        dotColor = '#3b82f6'
+      } else {
+        label = detail ? `Dictation error: ${detail}` : 'Dictation failed'
+        dotColor = '#f59e0b'
+      }
       const html = `<!doctype html><html><body style="margin:0;display:flex;align-items:center;justify-content:center;height:100vh;background:transparent;font:600 13px/1 system-ui,sans-serif;color:#f8fafc"><div style="display:flex;align-items:center;gap:8px;padding:8px 14px;border-radius:999px;background:rgba(15,23,42,0.92);box-shadow:0 6px 20px rgba(0,0,0,0.35)"><span style="width:8px;height:8px;border-radius:50%;background:${dotColor};display:inline-block"></span><span>${escapeHtml(label)}</span></div></body></html>`
       const target = ensureWindow()
       void target.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(html)}`)

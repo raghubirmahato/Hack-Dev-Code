@@ -4,6 +4,8 @@
  * @module @hackdevcode/dsh-computer-use-cua-driver-native/keys
  */
 
+import { CuaDriverError } from './error.ts'
+
 /** One named key on both platforms. */
 interface KeyCode {
   /** Windows virtual-key code. */
@@ -66,14 +68,19 @@ export interface Chord {
 export function parseKeys(keys: string): Chord[] {
   const chords = keys.trim().split(/\s+/u).filter(part => part.length > 0).map((expression) => {
     const names = expression.split('+').filter(part => part.length > 0)
-    if (names.length === 0) throw new Error(`empty key chord in "${keys}"`)
+    if (names.length === 0) throw new CuaDriverError(`empty key chord in "${keys}"`, 'CUA_DRIVER_INVALID_ARGUMENT')
     const codes = names.map((name) => {
       const code = lookup(name)
-      if (code === undefined) throw new Error(`unknown key "${name}"; use names like ctrl, shift, alt, win, enter, tab, esc, up, f5, a, 1`)
+      if (code === undefined) {
+        throw new CuaDriverError(
+          `unknown key "${name}"; use names like ctrl, shift, alt, win, enter, tab, esc, up, f5, a, 1`,
+          'CUA_DRIVER_INVALID_ARGUMENT',
+        )
+      }
       return code
     })
     return { names, vk: codes.map(code => code.vk), x11: codes.map(code => code.x11).join('+') }
   })
-  if (chords.length === 0) throw new Error('keys is empty')
+  if (chords.length === 0) throw new CuaDriverError('keys is empty', 'CUA_DRIVER_INVALID_ARGUMENT')
   return chords
 }

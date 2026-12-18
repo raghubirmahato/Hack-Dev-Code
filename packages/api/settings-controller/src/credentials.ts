@@ -135,7 +135,9 @@ export class CredentialsController extends TypertRemoteService {
       const stored = await credentials.resolve(branded)
       const next = editCredentialEntries(stored?.value, request.remove, request.add, request.expectedCount)
       if (next === undefined) {
-        throw new Error(`the keys saved for ${request.ref} changed since this page listed them; reopen the provider and edit them again`)
+        throw /* plain-error: Caught by this.write() and wrapped in RemoteError('credential/rejected'). */ new Error(
+          `the keys saved for ${request.ref} changed since this page listed them; reopen the provider and edit them again`,
+        )
       }
       await (next.length === 0 ? credentials.unset(branded) : credentials.set(branded, next))
     })

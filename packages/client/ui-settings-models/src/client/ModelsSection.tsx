@@ -427,9 +427,34 @@ function Loaded({ injected, renderSlot }: { injected: ModelsSectionFace; renderS
   // Local Ollama models go through the same adapter as a custom API, over its OpenAI-compatible endpoint.
   const ollamaOffered = customOffered && protocols.includes('openai-completions')
   const bothOffered = [catalogOffered, customOffered, ollamaOffered].filter(Boolean).length > 1
-  const mode: AddMode = bothOffered
-    ? addMode === 'catalog' && !catalogOffered ? 'custom' : addMode
-    : customOffered ? 'custom' : 'catalog'
+  let mode: AddMode
+  if (bothOffered) {
+    mode = addMode === 'catalog' && !catalogOffered ? 'custom' : addMode
+  } else {
+    mode = customOffered ? 'custom' : 'catalog'
+  }
+  const addModeOptions: { value: AddMode; label: string; disabled?: boolean; title?: string }[] = []
+  if (catalogOffered) {
+    addModeOptions.push({
+      value: 'catalog',
+      label: t('addCatalog'),
+      disabled: !catalogEnabled,
+      ...catalogEnabled ? {} : { title: t('addCatalogExhausted') },
+    })
+  }
+  addModeOptions.push({
+    value: 'custom',
+    label: t('addCustom'),
+    disabled: !customEnabled,
+    ...customEnabled ? {} : { title: t('addCustomUnavailable') },
+  })
+  if (ollamaOffered) {
+    addModeOptions.push({ value: 'ollama', label: t('addOllama') })
+  }
+  let addModeHintKey: 'addCatalogHint' | 'addOllamaHint' | 'addCustomHint'
+  if (mode === 'catalog') addModeHintKey = 'addCatalogHint'
+  else if (mode === 'ollama') addModeHintKey = 'addOllamaHint'
+  else addModeHintKey = 'addCustomHint'
   const mounted = (candidate: AddMode): boolean => mode === candidate || visited.has(candidate)
   const switchLocked = catalogBusy || customBusy
   // The catalog draft: the row the user chose, kept through a refresh that
@@ -656,21 +681,7 @@ function Loaded({ injected, renderSlot }: { injected: ModelsSectionFace; renderS
                     label={t('addMode')}
                     value={mode}
                     disabled={switchLocked}
-                    options={[
-                      ...catalogOffered ? [{
-                        value: 'catalog' as const,
-                        label: t('addCatalog'),
-                        disabled: !catalogEnabled,
-                        ...catalogEnabled ? {} : { title: t('addCatalogExhausted') },
-                      }] : [],
-                      {
-                        value: 'custom',
-                        label: t('addCustom'),
-                        disabled: !customEnabled,
-                        ...customEnabled ? {} : { title: t('addCustomUnavailable') },
-                      },
-                      ...ollamaOffered ? [{ value: 'ollama' as const, label: t('addOllama') }] : [],
-                    ]}
+                    options={addModeOptions}
                     onChange={changeAddMode}
                   />
                 )}
@@ -682,7 +693,7 @@ function Loaded({ injected, renderSlot }: { injected: ModelsSectionFace; renderS
                   </div>
                 )}
                 <p className={styles['advancedHint']}>
-                  {t(mode === 'catalog' ? 'addCatalogHint' : mode === 'ollama' ? 'addOllamaHint' : 'addCustomHint')}
+                  {t(addModeHintKey)}
                 </p>
               </div>
               {mounted('catalog') && draft !== undefined

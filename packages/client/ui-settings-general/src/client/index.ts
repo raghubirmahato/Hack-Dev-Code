@@ -136,7 +136,7 @@ export function apply(ctx: ClientContext): void {
   ctx.inject(['remote.shellSudo'], (scope) => {
     const unwrap = async <T>(call: Promise<{ ok: true; value: T } | { ok: false; error: { message: string } }>): Promise<T> => {
       const result = await call
-      if (!result.ok) throw new Error(result.error.message)
+      if (!result.ok) throw /* plain-error: Client RPC unwrap for UI settings form error display. */ new Error(result.error.message)
       return result.value
     }
     const face: SudoPasswordRowInjected = {

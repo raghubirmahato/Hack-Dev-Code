@@ -10,7 +10,7 @@ import { CompactionEngine, ManualCompactionError } from '@hackdevcode/dsh-compac
 import type { CompactionResult, CompactionTrigger } from '@hackdevcode/dsh-compaction'
 import type { EpochHeader, Session, SessionSeq } from '@hackdevcode/dsh-session'
 import type { ProjectionHandle } from '@hackdevcode/dsh-session-projection'
-import { CONTEXT_WINDOW_EXCEEDED_CODE, LlmError } from '@hackdevcode/dsh-llm'
+import { CONTEXT_WINDOW_EXCEEDED_CODE, HarnessError, LlmError } from '@hackdevcode/dsh-llm'
 import type { LlmCallConfig } from '@hackdevcode/dsh-llm'
 import { assertNever } from '@hackdevcode/dsh-util-values'
 import type { Agent, ModelSelection, PreStepDecision } from '@hackdevcode/dsh-agent'
@@ -361,7 +361,12 @@ export class BasicCompactionEngine extends CompactionEngine {
         // Both routes failed; the first reason is usually the one to fix, so it leads.
         const first = error instanceof Error ? error.message : String(error)
         const second = fallbackError instanceof Error ? fallbackError.message : String(fallbackError)
-        throw new Error(`${first}; summarizing on ${fallback.provider}/${fallback.model} also failed: ${second}`, { cause: error })
+        const code = error instanceof HarnessError ? error.code : 'COMPACTION_SUMMARY_FAILED'
+        throw new HarnessError(
+          `${first}; summarizing on ${fallback.provider}/${fallback.model} also failed: ${second}`,
+          code,
+          { cause: error },
+        )
       }
     }
   }

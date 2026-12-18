@@ -371,7 +371,9 @@ export class GoalService extends TypertRemoteService {
     }
     const { autoResume: _previous, budget: _budget, ...rest } = current
     const autoResume = request.autoResume === undefined ? current.autoResume : resolveAutoResume(request.autoResume)
-    const budget = request.budget === undefined ? current.budget : request.budget === null ? undefined : resolveBudget(request.budget)
+    let budget = current.budget
+    if (request.budget === null) budget = undefined
+    else if (request.budget !== undefined) budget = resolveBudget(request.budget)
     const goal: GoalSnapshot = {
       ...rest,
       revision: current.revision + 1,

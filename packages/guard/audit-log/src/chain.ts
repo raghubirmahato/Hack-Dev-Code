@@ -38,7 +38,11 @@ export function canonicalJson(value: unknown): string {
     const record = value as Record<string, unknown>
     const keys = Object.keys(record)
       .filter(key => record[key] !== undefined)
-      .sort((left, right) => (left < right ? -1 : left > right ? 1 : 0))
+      .sort((left, right) => {
+        if (left < right) return -1
+        if (left > right) return 1
+        return 0
+      })
     return `{${keys.map(key => `${JSON.stringify(key)}:${canonicalJson(record[key])}`).join(',')}}`
   }
   return 'null'

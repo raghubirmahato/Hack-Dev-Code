@@ -165,14 +165,17 @@ export function registerBoardWait(ctx: Context, board: BoardAccess): void {
           text: { type: 'string' },
         },
       },
-      render: (_args, value) => [{
-        type: 'text',
-        text: value.reason === 'board'
-          ? value.text ?? ''
-          : value.reason === 'input'
-            ? 'Other input arrived for you; it reaches you at your next step.'
-            : 'Nothing new on the board before the time was up.',
-      }],
+      render: (_args, value) => {
+        let text: string
+        if (value.reason === 'board') {
+          text = value.text ?? ''
+        } else if (value.reason === 'input') {
+          text = 'Other input arrived for you; it reaches you at your next step.'
+        } else {
+          text = 'Nothing new on the board before the time was up.'
+        }
+        return [{ type: 'text', text }]
+      },
     },
     async execute(args, exec) {
       const timeoutMs = args.timeout_ms ?? DEFAULT_WAIT_MS

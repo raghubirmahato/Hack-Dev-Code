@@ -4,6 +4,8 @@
  * @module @hackdevcode/dsh-computer-use-cua-driver-native/open-target
  */
 
+import { CuaDriverError } from './error.ts'
+
 /** Protocol schemes refused because their handlers execute scripts or are known OS exploit vectors. */
 const BLOCKED_SCHEMES: ReadonlySet<string> = new Set([
   // Known OS and Office protocol-handler exploit vectors.
@@ -50,15 +52,17 @@ function assertNotMshtaOrHta(pathValue: string, displayTarget: string): void {
   const lastSep = Math.max(normalized.lastIndexOf('/'), normalized.lastIndexOf('\\'))
   const base = lastSep >= 0 ? normalized.slice(lastSep + 1) : normalized
   if (/^mshta(?:\.exe)?$/iu.test(base) || /^mshta(?:\.exe)?(?:\s|$)/iu.test(unquoted)) {
-    throw new Error(
+    throw new CuaDriverError(
       `Refused to open "${displayTarget}": mshta executes arbitrary scripts and is a common exploit vector. `
       + 'If you trust this target, open it yourself.',
+      'CUA_DRIVER_REJECTED',
     )
   }
   if (/\.hta$/iu.test(base)) {
-    throw new Error(
+    throw new CuaDriverError(
       `Refused to open "${displayTarget}": .hta files launch mshta to execute scripts. `
       + 'If you trust this file, open it yourself.',
+      'CUA_DRIVER_REJECTED',
     )
   }
 }
@@ -72,19 +76,23 @@ function assertNotMshtaOrHta(pathValue: string, displayTarget: string): void {
  */
 export function assertSafeOpenTarget(target: string): string {
   const trimmed = target.trim()
-  if (trimmed.length === 0) throw new Error('target must be a non-empty path, URL or URI')
+  if (trimmed.length === 0) {
+    throw new CuaDriverError('target must be a non-empty path, URL or URI', 'CUA_DRIVER_INVALID_ARGUMENT')
+  }
 
   if (/[\u0000-\u001f\u007f]/u.test(trimmed)) {
-    throw new Error(
+    throw new CuaDriverError(
       'Refused to open target containing control characters: control characters can alter how the OS parses a path or URI. '
       + 'If you trust this target, open it yourself.',
+      'CUA_DRIVER_REJECTED',
     )
   }
 
   if (/^[/\\]{2}/u.test(trimmed)) {
-    throw new Error(
+    throw new CuaDriverError(
       `Refused to open "${trimmed}": UNC and network paths are blocked because opening them can send your Windows NTLM `
       + 'credentials to a remote host. If you trust this location, open it yourself.',
+      'CUA_DRIVER_REJECTED',
     )
   }
 
@@ -102,23 +110,26 @@ export function assertSafeOpenTarget(target: string): string {
       try {
         parsed = new URL(trimmed)
       } catch (error) {
-        throw new Error(
+        throw new CuaDriverError(
           `Refused to open "${trimmed}": malformed file:// URL. If you trust this file, open it yourself.`,
+          'CUA_DRIVER_REJECTED',
           { cause: error },
         )
       }
       const host = parsed.hostname.toLowerCase()
       if (host !== '' && host !== 'localhost') {
-        throw new Error(
+        throw new CuaDriverError(
           `Refused to open "${trimmed}": file:// URLs with a non-local host ("${host}") are blocked because opening them `
           + 'can send your Windows NTLM credentials to that host. If you trust this location, open it yourself.',
+          'CUA_DRIVER_REJECTED',
         )
       }
       const decodedPath = decodePath(parsed.pathname)
       if (parsed.pathname.startsWith('//') || /^\/?[/\\]{2}/u.test(decodedPath)) {
-        throw new Error(
+        throw new CuaDriverError(
           `Refused to open "${trimmed}": file:// URLs targeting a UNC or network path are blocked because opening them `
           + 'can send your Windows NTLM credentials to a remote host. If you trust this location, open it yourself.',
+          'CUA_DRIVER_REJECTED',
         )
       }
       assertNotMshtaOrHta(decodedPath, trimmed)
@@ -126,9 +137,10 @@ export function assertSafeOpenTarget(target: string): string {
     }
 
     if (BLOCKED_SCHEMES.has(scheme)) {
-      throw new Error(
+      throw new CuaDriverError(
         `Refused to open "${trimmed}": the "${scheme}:" protocol handler is blocked because it can execute scripts `
         + 'or trigger known OS handler exploits when steered by untrusted text. If you trust this target, open it yourself.',
+        'CUA_DRIVER_REJECTED',
       )
     }
 

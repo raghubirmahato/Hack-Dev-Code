@@ -54,7 +54,11 @@ export async function checkpointDir(root: string, cwd: string): Promise<string> 
 
 /** Session ids are file names here; anything else is refused rather than escaped. */
 function indexFile(directory: string, sessionId: string): string {
-  if (!/^[\w.-]+$/u.test(sessionId)) throw new Error(`unsupported session id for checkpoints: ${sessionId}`)
+  if (!/^[\w.-]+$/u.test(sessionId)) {
+    throw /* plain-error: Invalid checkpoint session id; package has no dsh-error dependency. */ new Error(
+      `unsupported session id for checkpoints: ${sessionId}`,
+    )
+  }
   return join(directory, 'sessions', `${sessionId}.jsonl`)
 }
 
@@ -206,9 +210,16 @@ export interface FilesRestore {
  */
 export async function restoreFiles(directory: string, cwd: string, files: ReadonlyMap<string, FileBefore>): Promise<FilesRestore> {
   const outcome: FilesRestore = { restored: [], removed: [], skipped: [] }
-  const entries = [...files].sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0)
+  const entries = [...files].sort(([a], [b]) => {
+    if (a < b) return -1
+    return a > b ? 1 : 0
+  })
   for (const [path] of entries) {
-    if (!isInside(cwd, resolve(cwd, path))) throw new Error(`refusing to put back "${path}": it is outside ${cwd}`)
+    if (!isInside(cwd, resolve(cwd, path))) {
+      throw /* plain-error: Path traversal guard on checkpoint restore; no dsh-error dependency. */ new Error(
+        `refusing to put back "${path}": it is outside ${cwd}`,
+      )
+    }
   }
   for (const [path, before] of entries) {
     const absolute = resolve(cwd, path)
@@ -241,6 +252,10 @@ async function currentContent(absolute: string): Promise<Buffer | undefined> {
     if ((error as { code?: unknown }).code === 'ENOENT') return undefined
     throw error
   }
-  if (!info.isFile()) throw new Error(`refusing to put back "${absolute}": it is no longer a regular file`)
+  if (!info.isFile()) {
+    throw /* plain-error: Non-regular file guard on checkpoint restore; no dsh-error dependency. */ new Error(
+      `refusing to put back "${absolute}": it is no longer a regular file`,
+    )
+  }
   return readFile(absolute)
 }

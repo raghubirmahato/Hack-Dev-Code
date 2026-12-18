@@ -1,5 +1,6 @@
 /** The Models page row that chooses how images reach models that accept text only. */
 
+import { useCallback } from 'react'
 import { Switch } from '@hackdevcode/dsh-client-ui-primitives/client'
 import type { InjectFace, PropsLocale } from '@hackdevcode/dsh-client-ui-slots/client'
 import {
@@ -16,8 +17,9 @@ export type ImageDescriberRowProps = PropsLocale<'settings.models'> & InjectFace
  * @returns the row.
  */
 export function ImageDescriberRow(props: ImageDescriberRowProps) {
-  const { t } = props
+  const { t, setOcrFallback } = props
   const state = props.useImageDescriber(snapshot => snapshot)
+  const onOcrFallbackChange = useCallback((on: boolean) => { setOcrFallback(on) }, [setOcrFallback])
   if (!state.available) return null
   const disabled = !state.writable || state.saving
   const modelChosen = state.choice !== CHOICE_AUTO && state.choice !== CHOICE_OCR && state.choice !== CHOICE_OFF
@@ -58,7 +60,7 @@ export function ImageDescriberRow(props: ImageDescriberRowProps) {
               checked={state.ocrFallback}
               label={t('imageDescriberOcrFallback')}
               disabled={disabled}
-              onChange={(on) => { props.setOcrFallback(on) }}
+              onChange={onOcrFallbackChange}
             />
             <span aria-hidden="true">{t('imageDescriberOcrFallback')}</span>
           </div>

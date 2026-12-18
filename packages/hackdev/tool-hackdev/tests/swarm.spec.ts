@@ -33,11 +33,13 @@ async function runSwarm(
     host: (name: string, input: { path: string; branch?: string; keep?: boolean }) => {
       logs.push(`host ${name} ${input.path}${input.branch === undefined ? '' : ` ${input.branch}`}${input.keep === true ? ' keep' : ''}`)
       if (name === 'worktree.sync') return Promise.resolve({ synced: true, conflicts: [], summary: 'synced' })
-      return Promise.resolve(name === 'worktree.add' ? { created: true, path: input.path }
-        : name === 'worktree.merge'
-          ? merges === 'clean' ? { merged: true, conflicts: [], summary: 'merged', files: [], removed: true }
-            : { merged: false, conflicts: ['src/x.ts'], summary: 'conflict', files: [], removed: false }
-          : null)
+      if (name === 'worktree.add') return Promise.resolve({ created: true, path: input.path })
+      if (name === 'worktree.merge') {
+        return Promise.resolve(merges === 'clean'
+          ? { merged: true, conflicts: [], summary: 'merged', files: [], removed: true }
+          : { merged: false, conflicts: ['src/x.ts'], summary: 'conflict', files: [], removed: false })
+      }
+      return Promise.resolve(null)
     },
     phase: () => {},
     log: (message: string) => { logs.push(message) },

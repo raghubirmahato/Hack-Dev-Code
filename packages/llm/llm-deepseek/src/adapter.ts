@@ -204,7 +204,10 @@ export class DeepSeekAdapter<C extends Connection = Connection> extends LlmAdapt
           // A refusal that arrives after output began cannot be resent in place. Rest the key so the next
           // attempt of this step takes another one, and report it as retryable so that attempt happens.
           if (error instanceof LlmError && MIDSTREAM_REFUSALS.has(error.code) && auth.rotate !== undefined) {
-            const status = error.failure.status ?? (error.code === 'QUOTA' ? 402 : error.code === 'AUTH' ? 401 : 429)
+            let fallbackStatus = 429
+            if (error.code === 'QUOTA') fallbackStatus = 402
+            else if (error.code === 'AUTH') fallbackStatus = 401
+            const status = error.failure.status ?? fallbackStatus
             const next = await auth.rotate({
               status,
               ...error.failure.providerRetryAfterMs === undefined ? {} : { retryAfterMs: error.failure.providerRetryAfterMs },

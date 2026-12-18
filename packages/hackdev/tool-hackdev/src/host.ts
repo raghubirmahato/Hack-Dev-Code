@@ -161,13 +161,16 @@ export function isDebianFamily(facts: HostFacts): boolean {
  * @returns the system prompt section text.
  */
 export function describeHost(facts: HostFacts): string {
+  let elevatedNote = ''
+  if (facts.elevated !== undefined) {
+    elevatedNote = ` Running as ${facts.elevated ? 'root' : 'a regular user'}.`
+  }
   const lines = [
     'Host machine (detected when Hack Dev Code started):',
     `- System: ${facts.system}, ${facts.arch}, ${String(facts.cpus)} CPUs, ${String(facts.memoryGiB)} GiB memory.`,
     `- Command shell: ${facts.shell}. Home directory: ${facts.home}.`,
     `- Package managers: ${facts.packageManagers.length === 0 ? 'none found on PATH' : facts.packageManagers.join(', ')}.`,
-    `- Graphical desktop: ${facts.desktop ? 'available' : 'not detected (no DISPLAY or WAYLAND_DISPLAY)'}.`
-      + (facts.elevated === undefined ? '' : ` Running as ${facts.elevated ? 'root' : 'a regular user'}.`),
+    `- Graphical desktop: ${facts.desktop ? 'available' : 'not detected (no DISPLAY or WAYLAND_DISPLAY)'}.${elevatedNote}`,
   ]
   if (facts.platform === 'win32') {
     lines.push('- Use PowerShell syntax and Windows paths (C:\\...). Prefer winget for installs when available; quote paths that contain spaces.')

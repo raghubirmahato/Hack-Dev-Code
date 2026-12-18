@@ -148,7 +148,9 @@ export default class TextToSpeech extends Service {
     for (const { provider } of this.providers.values()) {
       if (provider.info.voices.includes(voice)) return voice
     }
-    throw new Error(`No registered speech synthesis provider offers voice ${voice}`)
+    throw /* plain-error: Voice configuration validation; package has no dsh-error dependency. */ new Error(
+      `No registered speech synthesis provider offers voice ${voice}`,
+    )
   }
 
   /**

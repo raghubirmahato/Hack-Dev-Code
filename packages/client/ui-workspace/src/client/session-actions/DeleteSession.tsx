@@ -1,5 +1,5 @@
 /** Confirmation dialog for deleting a Session permanently. */
-import { useState } from 'react'
+import { useCallback, useState } from 'react'
 import { Button, Modal } from '@hackdevcode/dsh-client-ui-primitives/client'
 import type { SessionDeleteConfirmInjected, SessionDeleteConfirmProps, SessionDeleteConfirmRequest } from '../contract/slots.ts'
 import browserCss from '../rows/WorkspaceBrowser.module.css'
@@ -25,11 +25,11 @@ function DeleteConfirmForm({ request, deleteSession, onSettle, t }: {
 }) {
   const [deleting, setDeleting] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const close = () => {
+  const close = useCallback((): void => {
     if (deleting) return
     onSettle()
-  }
-  const confirm = () => {
+  }, [deleting, onSettle])
+  const confirm = useCallback((): void => {
     setDeleting(true)
     setError(null)
     deleteSession(request.sessionId).then(() => {
@@ -39,7 +39,7 @@ function DeleteConfirmForm({ request, deleteSession, onSettle, t }: {
       setDeleting(false)
       setError(reason instanceof Error ? reason.message : String(reason))
     })
-  }
+  }, [deleteSession, onSettle, request.sessionId])
   return (
     <Modal
       open

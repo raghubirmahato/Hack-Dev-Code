@@ -144,20 +144,25 @@ function createSherpaPiperSynthesizer(paths: VerifiedPiperVoicePaths, threads: n
   }
 }
 
+function coerceError(value: unknown): Error {
+  if (value instanceof Error) return value
+  return /* plain-error: Wrap non-Error abort reason or rejection for Error-only promise rejection. */ new Error(String(value))
+}
+
 function raceWithAbort<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> {
   if (signal.aborted) {
-    return Promise.reject(signal.reason instanceof Error ? signal.reason : new Error(String(signal.reason)))
+    return Promise.reject(coerceError(signal.reason))
   }
   return new Promise<T>((resolvePromise, rejectPromise) => {
     const onAbort = (): void => {
-      rejectPromise(signal.reason instanceof Error ? signal.reason : new Error(String(signal.reason)))
+      rejectPromise(coerceError(signal.reason))
     }
     signal.addEventListener('abort', onAbort, { once: true })
     promise.then(
       (value) => { signal.removeEventListener('abort', onAbort); resolvePromise(value) },
       (error: unknown) => {
         signal.removeEventListener('abort', onAbort)
-        rejectPromise(error instanceof Error ? error : new Error(String(error)))
+        rejectPromise(coerceError(error))
       },
     )
   })

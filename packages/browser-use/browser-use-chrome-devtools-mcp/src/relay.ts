@@ -23,6 +23,7 @@ import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { WebSocket, WebSocketServer } from 'ws'
 import type { RawData } from 'ws'
+import { BrowserSessionError } from '@hackdevcode/dsh-browser-use-runtime'
 
 /** Chrome release channels chrome-devtools-mcp accepts. */
 export type ChromeChannel = 'stable' | 'beta' | 'dev' | 'canary'
@@ -67,13 +68,16 @@ export async function readChromeEndpoint(userDataDir: string): Promise<string> {
   try {
     text = await readFile(join(userDataDir, 'DevToolsActivePort'), 'utf8')
   } catch (error) {
-    throw new Error('Chrome is not running with remote debugging allowed; open chrome://inspect/#remote-debugging in Chrome and turn it on',
-      { cause: error })
+    throw new BrowserSessionError(
+      'Chrome is not running with remote debugging allowed; open chrome://inspect/#remote-debugging in Chrome and turn it on',
+      'BROWSER_UNAVAILABLE',
+      { cause: error },
+    )
   }
   const [rawPort, path] = text.split('\n').map(line => line.trim()).filter(line => line.length > 0)
   const port = Number(rawPort)
   if (!Number.isInteger(port) || port <= 0 || port > 65_535 || path?.startsWith('/') !== true) {
-    throw new Error(`Chrome's DevToolsActivePort is invalid: ${JSON.stringify(text)}`)
+    throw new BrowserSessionError(`Chrome's DevToolsActivePort is invalid: ${JSON.stringify(text)}`, 'BROWSER_UNAVAILABLE')
   }
   return `ws://127.0.0.1:${String(port)}${path}`
 }
@@ -246,7 +250,9 @@ export class CdpRelay {
     })
     server.on('connection', (socket) => { this.accept(socket) })
     const address = server.address()
-    if (address === null || typeof address === 'string') throw new Error('the Chrome relay did not get a port')
+    if (address === null || typeof address === 'string') {
+      throw new BrowserSessionError('the Chrome relay did not get a port', 'BROWSER_UNAVAILABLE')
+    }
     return `ws://127.0.0.1:${String(address.port)}${path}`
   }
 
@@ -317,12 +323,12 @@ export class CdpRelay {
 
   /** The upstream connection, opened once and reused until Chrome closes it. */
   private open(): Promise<WebSocket> {
-    if (this.isClosed()) return Promise.reject(new Error('Chrome relay closed'))
+    if (this.isClosed()) return Promise.reject(new BrowserSessionError('Chrome relay closed', 'BROWSER_CLOSED'))
     if (this.upstream?.readyState === WebSocket.OPEN) return Promise.resolve(this.upstream)
     this.opening ??= (async () => {
       // The endpoint is read again on every connection: Chrome publishes a new port each time it starts.
       const url = await this.endpoint()
-      if (this.isClosed()) throw new Error('Chrome relay closed')
+      if (this.isClosed()) throw new BrowserSessionError('Chrome relay closed', 'BROWSER_CLOSED')
       const socket = this.connect(url)
       await new Promise<void>((resolve, reject) => {
         const cleanup = (): void => {
@@ -334,12 +340,18 @@ export class CdpRelay {
         // A port file left by a Chrome that has quit points at nothing: say what to do rather than how it failed.
         const onError = (error: Error): void => {
           cleanup()
-          reject(new Error('Chrome is not running or remote debugging is off; open Chrome and allow it at chrome://inspect/#remote-debugging',
-            { cause: error }))
+          reject(new BrowserSessionError(
+            'Chrome is not running or remote debugging is off; open Chrome and allow it at chrome://inspect/#remote-debugging',
+            'BROWSER_UNAVAILABLE',
+            { cause: error },
+          ))
         }
         const onClose = (code: number): void => {
           cleanup()
-          reject(new Error(`Chrome declined the connection (${String(code)}); click Allow in Chrome's prompt`))
+          reject(new BrowserSessionError(
+            `Chrome declined the connection (${String(code)}); click Allow in Chrome's prompt`,
+            'BROWSER_UNAVAILABLE',
+          ))
         }
         socket.once('open', onOpen)
         socket.once('error', onError)
@@ -347,7 +359,7 @@ export class CdpRelay {
       })
       if (this.isClosed()) {
         socket.close()
-        throw new Error('Chrome relay closed')
+        throw new BrowserSessionError('Chrome relay closed', 'BROWSER_CLOSED')
       }
       this.connections++
       socket.on('message', (data: RawData) => { this.deliver(textOf(data)) })
@@ -814,7 +826,9 @@ export class CdpRelay {
   /** Send a relay-owned command and await its CDP response. */
   private request(method: string, params: Record<string, unknown>): Promise<CdpMessage> {
     const upstream = this.upstream
-    if (upstream?.readyState !== WebSocket.OPEN) return Promise.reject(new Error('Chrome connection is not open'))
+    if (upstream?.readyState !== WebSocket.OPEN) {
+      return Promise.reject(new BrowserSessionError('Chrome connection is not open', 'BROWSER_CLOSED'))
+    }
     const id = this.nextRelayId++
     return new Promise<CdpMessage>((resolve, reject) => {
       this.relayPending.set(id, { resolve, reject })
@@ -858,7 +872,7 @@ export class CdpRelay {
   }
 
   private rejectRelayPending(reason: string): void {
-    const error = new Error(reason)
+    const error = new BrowserSessionError(reason, 'BROWSER_CLOSED')
     for (const pending of this.relayPending.values()) pending.reject(error)
     this.relayPending.clear()
   }

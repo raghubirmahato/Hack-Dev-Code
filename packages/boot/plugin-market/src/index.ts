@@ -432,9 +432,10 @@ export default class PluginMarket extends TypertRemoteService {
     const signal = AbortSignal.any([this.lifetime.signal, AbortSignal.timeout(timeoutMs)])
     const failed = (reason: string, cause?: unknown): RemoteError =>
       new RemoteError('plugin-market/fetch-failed', `Could not fetch ${url}: ${reason}`, { url, reason }, { cause })
-    const bytes = url === BUILTIN_CURATED_INDEX_URL
-      ? await this.readBuiltinIndex(failed)
-      : git ? await this.readGitIndex(url, signal, failed) : await this.fetchIndexBody(url, signal, failed)
+    let bytes: Uint8Array
+    if (url === BUILTIN_CURATED_INDEX_URL) bytes = await this.readBuiltinIndex(failed)
+    else if (git) bytes = await this.readGitIndex(url, signal, failed)
+    else bytes = await this.fetchIndexBody(url, signal, failed)
     const result = await parseIndexInWorker(bytes, url, this.lifetime.signal).catch((error: unknown) => {
       throw failed(messageOf(error), error)
     })

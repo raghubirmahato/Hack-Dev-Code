@@ -699,7 +699,9 @@ export class HarnessSdkJsonRpcServer {
       case 'shutdown':
         return this.shutdown()
       default:
-        throw new Error(`unknown Hack Dev Code SDK runtime method: ${method}`)
+        throw /* plain-error: JSON-RPC transport converts unknown method errors into protocol error responses. */ new Error(
+          `unknown Hack Dev Code SDK runtime method: ${method}`,
+        )
     }
   }
 

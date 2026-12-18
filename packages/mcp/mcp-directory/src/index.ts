@@ -57,6 +57,7 @@ import { MAX_GUIDE_CHARS, validateRecipes } from './app-recipes.ts'
 import type { AppRecipes } from './app-recipes.ts'
 import { builderPrompt, builderReminder } from './app-builder.ts'
 import type { AppIssue, BuildKind } from './app-builder.ts'
+import { McpDirectoryError } from './errors.ts'
 import { boundContextSummary, createUserMessage } from '@hackdevcode/dsh-llm'
 import type {} from '@hackdevcode/dsh-agent'
 import type {} from '@hackdevcode/dsh-api-session-controller'
@@ -95,6 +96,8 @@ export { scrubbedVerifyEnv, StdioMcp, verifyApp } from './app-verify.ts'
 export type { VerifyOptions } from './app-verify.ts'
 export { appClientConfig, appSkillBody, appStatus } from './apps.ts'
 export type { AppBuildStatus, AppChoice, AppEntry, AppStatus, InstalledAppRow } from './apps.ts'
+export { MCP_DIRECTORY_ERROR_CODES, McpDirectoryError } from './errors.ts'
+export type { McpDirectoryErrorCode } from './errors.ts'
 
 declare module '@hackdevcode/dsh-llm' {
   interface MessageSourceMap {
@@ -425,9 +428,16 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
     const workspace = await registry.resolveByPath(appsDir) ?? await registry.create(appsDir, 'App Control')
     const { sessionId } = await controller.create({ workspaceId: workspace.id })
     const resolved = await controller.resolveAgent(sessionId)
-    if ('error' in resolved) throw new Error(`the builder session for ${title} could not start: ${resolved.error.message}`)
+    if ('error' in resolved) {
+      throw new McpDirectoryError(
+        `the builder session for ${title} could not start: ${resolved.error.message}`,
+        'MCP_DIRECTORY_BUILDER_FAILED',
+      )
+    }
     const agent = resolved.agent
-    const verb = kind === 'build' ? 'Build' : kind === 'improve' ? 'Fix and improve' : 'Re-check'
+    let verb = 'Re-check'
+    if (kind === 'build') verb = 'Build'
+    else if (kind === 'improve') verb = 'Fix and improve'
     try {
       ctx.get('sessionTitle')?.rename(agent.session, `App Control: ${verb} ${title}`)
     } catch (error) {
@@ -473,8 +483,12 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
     sessionServices()
     const [recipes, issues] = await Promise.all([readRecipes(id), readIssues(id)])
     const version = profile.app.version ?? ''
-    const kind: BuildKind = requested
-      ?? (issues.length > 0 ? 'improve' : recipes === undefined ? 'build' : recipes.appVersion !== version ? 'update' : 'improve')
+    let kind: BuildKind
+    if (requested !== undefined) kind = requested
+    else if (issues.length > 0) kind = 'improve'
+    else if (recipes === undefined) kind = 'build'
+    else if (recipes.appVersion !== version) kind = 'update'
+    else kind = 'improve'
     const queued = runningBuilders() >= maxBuilders
     const run: BuildRun = { status: { state: queued ? 'queued' : 'building', kind, sessionId: '', note: '' }, reminded: false, error: '', done: Promise.withResolvers<boolean>() }
     builds.set(id, run)
@@ -623,11 +637,19 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
           '-EncodedCommand', Buffer.from(WINDOWS_DISCOVERY, 'utf16le').toString('base64')],
         { timeoutMs: 120_000 },
       )
-      if (result.timedOut) throw new Error('Reading the installed Windows apps timed out after 120 s; try refreshing the list.')
+      if (result.timedOut) {
+        throw new McpDirectoryError(
+          'Reading the installed Windows apps timed out after 120 s; try refreshing the list.',
+          'MCP_DIRECTORY_TIMEOUT',
+        )
+      }
       const jsonLine = result.stdout.trim().split(/\r?\n/u).filter(line => line.startsWith('{')).pop()
       if (result.code !== 0 || jsonLine === undefined) {
         const detail = result.stderr.trim().slice(0, 400)
-        throw new Error(`Could not read the installed Windows apps (exit code ${String(result.code)})${detail === '' ? '' : `: ${detail}`}`)
+        throw new McpDirectoryError(
+          `Could not read the installed Windows apps (exit code ${String(result.code)})${detail === '' ? '' : `: ${detail}`}`,
+          'MCP_DIRECTORY_DISCOVERY_FAILED',
+        )
       }
       return mergeWindowsDiscovery(JSON.parse(jsonLine) as WindowsDiscovery)
     })()
@@ -658,7 +680,7 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
     },
     async write(id, change) {
       const credentials = ctx.get('credentials')
-      if (credentials === undefined) throw new Error('no credential store is available to keep the sign-in')
+      if (credentials === undefined) throw new ToolContextUnavailableError('no credential store is available to keep the sign-in')
       await credentials.modifyRecord(credentialKey(name, id), current => Promise.resolve({
         kind: 'grant', payload: change(current?.kind === 'grant' ? current.payload as ConnectorGrant : undefined),
       }))
@@ -792,14 +814,19 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
   const save = async (next: Record<string, ServerChoice>): Promise<void> => {
     const settings = ctx.get('settings')
     if (settings === undefined || entryId === undefined) {
-      throw new Error('settings are not available in this profile; add the server under the mcp-directory entry\'s servers in the profile patch')
+      throw new ToolContextUnavailableError(
+        'settings are not available in this profile; add the server under the mcp-directory entry\'s servers in the profile patch',
+      )
     }
     await settings.update(entryId, { servers: next })
   }
 
   const describe = (server: DirectoryServer): string => {
     const choice = choices()[server.id]
-    const state = choice?.enabled === true ? notes.has(server.id) ? `on, ${notes.get(server.id) ?? ''}` : 'on' : 'off'
+    let state = 'off'
+    if (choice?.enabled === true) {
+      state = notes.has(server.id) ? `on, ${notes.get(server.id) ?? ''}` : 'on'
+    }
     const keys = server.requires.length === 0 ? '' : ` Needs ${server.requires.map(key => key.name).join(', ')}.`
     return `${server.id} (${server.title}) [${state}]: ${server.description}${keys}`
   }
@@ -818,9 +845,11 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
     output: { schema: { type: 'string' }, render: (_args, value) => [{ type: 'text', text: value }] },
     async execute(args, exec) {
       if (args.action === 'list') return DIRECTORY.map(describe).join('\n')
-      if (args.action !== 'add' && args.action !== 'remove') throw new Error('action must be list, add or remove')
+      if (args.action !== 'add' && args.action !== 'remove') throw new ToolArgsError(['action must be list, add or remove'])
       const server = args.server === undefined ? undefined : findServer(args.server)
-      if (server === undefined) throw new Error(`no directory server is named "${args.server ?? ''}"; call mcp_directory with action list`)
+      if (server === undefined) {
+        throw new ToolArgsError([`no directory server is named "${args.server ?? ''}"; call mcp_directory with action list`])
+      }
       const current = { ...choices() }
       const previous = current[server.id]
       if (args.action === 'remove') {
@@ -857,10 +886,14 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
     if (given.length === 0) return
     const credentials = ctx.get('credentials')
     if (credentials === undefined) {
-      throw new Error('no credential store is available to keep the key; ask the person to set it in the environment instead')
+      throw new ToolContextUnavailableError(
+        'no credential store is available to keep the key; ask the person to set it in the environment instead',
+      )
     }
     for (const [key, value] of given) {
-      if (!server.requires.some(required => required.name === key)) throw new Error(`${server.title} does not use a key named ${key}`)
+      if (!server.requires.some(required => required.name === key)) {
+        throw new ToolArgsError([`${server.title} does not use a key named ${key}`])
+      }
       await credentials.set(credentialRef(key), value)
     }
   }
@@ -893,13 +926,18 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
 
   /** Show the sign-in page of one website session: a window of its running browser, or its browser started there. */
   const openSignIn = async (id: string, site: SiteEntry): Promise<void> => {
-    if (siteBrowser() === undefined) throw new Error('no Chrome, Edge or Chromium browser was found on this machine; install one to sign in to websites')
+    if (siteBrowser() === undefined) {
+      throw new McpDirectoryError(
+        'no Chrome, Edge or Chromium browser was found on this machine; install one to sign in to websites',
+        'MCP_DIRECTORY_UNAVAILABLE',
+      )
+    }
     await mkdir(profileOf(id), { recursive: true })
     await siteBrowsers.open(id, site.url)
   }
   const siteOf = (id: string): SiteEntry => {
     const site = config.sites.get()[id]
-    if (site === undefined) throw new Error(`no website session has the id "${id}"`)
+    if (site === undefined) throw new ToolArgsError([`no website session has the id "${id}"`])
     return site
   }
 
@@ -948,7 +986,10 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
         return candidate
       }
     }
-    throw new Error(`could not allocate a free id for "${app.name}"; disconnect an unused app or pass a different title`)
+    throw new McpDirectoryError(
+      `could not allocate a free id for "${app.name}"; disconnect an unused app or pass a different title`,
+      'MCP_DIRECTORY_CONFLICT',
+    )
   }
   const connectApp = async (choice: AppChoice, preserveEnabled = false): Promise<{ id: string; profile: AppProfile }> => {
     const app = await findInstalled(choice.key)
@@ -974,7 +1015,7 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
     const work = (async (): Promise<{ id: string; profile: AppProfile }> => {
       const built = await buildApp(id, app, map)
       if ((removedGen.get(id) ?? 0) !== startGen) {
-        throw new Error(`app "${id}" was disconnected while being checked`)
+        throw new McpDirectoryError(`app "${id}" was disconnected while being checked`, 'MCP_DIRECTORY_CONFLICT')
       }
       built.serverVersion = APP_SERVER_VERSION
       // A builder that found the app is controlled differently than the probe judged keeps its finding.
@@ -992,7 +1033,7 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
       try {
         await patchApps((latest) => {
           if ((removedGen.get(id) ?? 0) !== startGen) {
-            throw new Error(`app "${id}" was disconnected while being checked`)
+            throw new McpDirectoryError(`app "${id}" was disconnected while being checked`, 'MCP_DIRECTORY_CONFLICT')
           }
           const prev = latest[id]
           const title = choice.title?.trim() || prev?.title
@@ -1052,7 +1093,7 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
       if (server === undefined) {
         const custom = config.custom.get()
         const own = custom[id]
-        if (own === undefined) throw new Error(`no server has the id "${id}"`)
+        if (own === undefined) throw new McpDirectoryError(`no server has the id "${id}"`, 'MCP_DIRECTORY_NOT_FOUND')
         await patch({ custom: { ...custom, [id]: { ...own, enabled: change.enabled } } })
         return
       }
@@ -1075,9 +1116,9 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
     },
     async saveCustom(id, server) {
       const taken = takenBy(id, 'custom')
-      if (taken !== undefined) throw new Error(taken)
+      if (taken !== undefined) throw new McpDirectoryError(taken, 'MCP_DIRECTORY_CONFLICT')
       const built = customConfig(id, server)
-      if ('note' in built) throw new Error(`the server ${built.note}`)
+      if ('note' in built) throw new McpDirectoryError(`the server ${built.note}`, 'MCP_DIRECTORY_INVALID_ARGUMENT')
       await patch({ custom: { ...config.custom.get(), [id]: server } })
     },
     async removeCustom(id) {
@@ -1104,9 +1145,11 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
     async connect(choice) {
       const listed = CONNECTORS.find(connector => connector.id === choice.id)
       const taken = takenBy(choice.id, 'connectors')
-      if (taken !== undefined) throw new Error(taken)
+      if (taken !== undefined) throw new McpDirectoryError(taken, 'MCP_DIRECTORY_CONFLICT')
       const url = choice.url ?? listed?.url ?? ''
-      if (!URL.canParse(url) || !/^https?:$/u.test(new URL(url).protocol)) throw new Error('a connector needs an http or https address')
+      if (!URL.canParse(url) || !/^https?:$/u.test(new URL(url).protocol)) {
+        throw new McpDirectoryError('a connector needs an http or https address', 'MCP_DIRECTORY_INVALID_ARGUMENT')
+      }
       const title = choice.title ?? listed?.title
       const client = choice.clientId === undefined ? undefined : { clientId: choice.clientId, clientSecret: choice.clientSecret }
       const result = await auth.begin(choice.id, url, client)
@@ -1122,23 +1165,31 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
       const browser = siteBrowser()
       return Promise.all(Object.entries(config.sites.get()).map(async ([id, site]): Promise<SiteStatus> => {
         const url = siteUrl(site.url)
+        let note: string
+        if (url === undefined) note = 'the address is not an http or https link'
+        else if (browser === undefined) note = 'needs Chrome, Edge or Chromium installed'
+        else note = siteBrowsers.problem(id) ?? notes.get(id) ?? ''
         return {
           id, title: site.title ?? url?.hostname ?? id, url: site.url, host: url?.hostname ?? '', enabled: site.enabled,
-          note: url === undefined ? 'the address is not an http or https link' : browser === undefined ? 'needs Chrome, Edge or Chromium installed' : siteBrowsers.problem(id) ?? notes.get(id) ?? '',
+          note,
           playbook: (await readPlaybook(id)).trim() !== '',
         }
       }))
     },
     async addSite(choice) {
       const url = siteUrl(choice.url)
-      if (url === undefined) throw new Error('enter the website\'s address, such as reddit.com or https://www.reddit.com/login')
+      if (url === undefined) {
+        throw new ToolArgsError(['enter the website\'s address, such as reddit.com or https://www.reddit.com/login'])
+      }
       const base = siteId(url)
-      if (base === undefined) throw new Error(`a session cannot be named after "${url.hostname}"; use the website's domain name`)
+      if (base === undefined) {
+        throw new ToolArgsError([`a session cannot be named after "${url.hostname}"; use the website's domain name`])
+      }
       const current = config.sites.get()
       // A second sign-in to the same website reuses its session; a name another server holds gets a suffix.
       const id = Object.hasOwn(current, base) || takenBy(base, 'sites') === undefined ? base : `${base.slice(0, 27)}-site`
       const taken = Object.hasOwn(current, id) ? undefined : takenBy(id, 'sites')
-      if (taken !== undefined) throw new Error(taken)
+      if (taken !== undefined) throw new McpDirectoryError(taken, 'MCP_DIRECTORY_CONFLICT')
       const title = choice.title?.trim()
       const entry: SiteEntry = { enabled: true, ...title === undefined || title === '' ? {} : { title }, url: url.href }
       await openSignIn(id, entry)
@@ -1241,14 +1292,19 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
     },
     async installSkill(id) {
       const skill = findSkill(id)
-      if (skill === undefined) throw new Error(`no directory skill is named "${id}"`)
+      if (skill === undefined) throw new McpDirectoryError(`no directory skill is named "${id}"`, 'MCP_DIRECTORY_NOT_FOUND')
       await installSkill(skill, skillsDir)
       ctx.emit('mcp-directory/changed')
     },
     async removeSkill(id) {
       const skill = findSkill(id)
-      if (skill === undefined) throw new Error(`no directory skill is named "${id}"`)
-      if (!await removeSkill(skill, skillsDir)) throw new Error(`the ${skill.title} skill was not installed by the directory, so it was left in place`)
+      if (skill === undefined) throw new McpDirectoryError(`no directory skill is named "${id}"`, 'MCP_DIRECTORY_NOT_FOUND')
+      if (!await removeSkill(skill, skillsDir)) {
+        throw new McpDirectoryError(
+          `the ${skill.title} skill was not installed by the directory, so it was left in place`,
+          'MCP_DIRECTORY_NOT_FOUND',
+        )
+      }
       ctx.emit('mcp-directory/changed')
     },
   }
@@ -1309,12 +1365,14 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
           : rows.map(row => `${row.id} (${row.title}, ${row.host}) [${row.note === '' ? 'ready' : row.note}]: tools in group mcp-${row.id}, instructions in skill site-${row.id}${row.playbook ? ', playbook recorded' : ''}`).join('\n')
       }
       if (args.action === 'add') {
-        if (args.url === undefined || args.url.trim() === '') throw new Error('add needs url, the website to sign in to')
+        if (args.url === undefined || args.url.trim() === '') throw new ToolArgsError(['add needs url, the website to sign in to'])
         await approve(exec, `open a sign-in window for ${args.url.trim()} and keep its browser session`)
         const { id } = await control.addSite({ url: args.url, title: args.title })
         return `A browser window opened at ${siteOf(id).url} on the person's screen. Ask them to sign in there and to tell you when they are done; do not continue until they say so. They can leave the window open: you work in the same browser. Then load the tools with the group mcp-${id} and read the skill site-${id}. After you have worked out how the website's main tasks are done, record them with action learn so later sessions can repeat them.`
       }
-      if (args.action !== 'open' && args.action !== 'check' && args.action !== 'learn' && args.action !== 'remove') throw new Error('action must be list, add, open, check, learn or remove')
+      if (args.action !== 'open' && args.action !== 'check' && args.action !== 'learn' && args.action !== 'remove') {
+        throw new ToolArgsError(['action must be list, add, open, check, learn or remove'])
+      }
       const id = (args.id ?? '').trim()
       const site = siteOf(id)
       if (args.action === 'open') {
@@ -1322,7 +1380,12 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
         return `The sign-in window for ${site.url} opened on the person's screen. Ask them to finish signing in there and to tell you when they are done; they can leave it open.`
       }
       if (args.action === 'check') {
-        if (!site.enabled) throw new Error(`the website session ${id} is turned off; the person turns it on in Customize`)
+        if (!site.enabled) {
+          throw new McpDirectoryError(
+            `the website session ${id} is turned off; the person turns it on in Customize`,
+            'MCP_DIRECTORY_UNAVAILABLE',
+          )
+        }
         const running = await siteBrowsers.ensure(id, site.url)
         const state = notes.get(id) ?? ''
         return `The browser of ${id} is running (${running.product === '' ? 'Chromium' : running.product}, DevTools on 127.0.0.1:${String(running.port)}).`
@@ -1334,11 +1397,14 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
         return `Removed the website session ${id}; its sign-in and playbook are gone.`
       }
       const text = (args.notes ?? '').trim()
-      if (text === '') throw new Error('learn needs notes')
+      if (text === '') throw new ToolArgsError(['learn needs notes'])
       const before = args.replace === true ? '' : (await readPlaybook(id)).trim()
       const next = before === '' ? text : `${before}\n\n${text}`
       if (next.length > MAX_PLAYBOOK_CHARS) {
-        throw new Error(`the playbook would be ${String(next.length)} characters; the limit is ${String(MAX_PLAYBOOK_CHARS)}. Call learn with replace and a condensed playbook.`)
+        throw new ToolArgsError([
+          `the playbook would be ${String(next.length)} characters; the limit is ${String(MAX_PLAYBOOK_CHARS)}. `
+          + 'Call learn with replace and a condensed playbook.',
+        ])
       }
       await mkdir(join(sitesDir, id), { recursive: true })
       if (args.replace === true || before === '') await writeFile(playbookOf(id), `${text}\n`)
@@ -1455,7 +1521,10 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
         if (rows.length === 0) return 'No apps are connected yet. List the installed ones with action installed, then connect one.'
         return rows.map((row) => {
           const failed = row.checks.filter(check => !check.ok).map(check => check.name)
-          const state = row.checking === true ? 'checking' : row.note === '' ? row.enabled ? 'ready' : 'off' : row.note
+          let state: string
+          if (row.checking === true) state = 'checking'
+          else if (row.note !== '') state = row.note
+          else state = row.enabled ? 'ready' : 'off'
           return `${row.id} (${row.title}${row.version === '' ? '' : ` ${row.version}`}) [${state}]: `
             + `tools in group mcp-${row.id}, instructions in skill app-${row.id}; command line: ${row.clis.join(', ') || 'none'}; `
             + `automation: ${row.automation.slice(0, 3).join(', ') || 'none'}${failed.length === 0 ? '' : `; failed checks: ${failed.join(', ')}`}`
@@ -1473,10 +1542,17 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
         )
         const { id, profile } = await connectApp({ key: found.key, map: args.map === true })
         const failed = profile.checks.filter(check => !check.ok)
+        let modeSummary = 'command line and windows'
+        if (profile.mode === 'cli') modeSummary = 'command line only'
+        else if (profile.mode === 'gui') modeSummary = 'windows only'
+        let automationLine = ''
+        if (profile.com.length > 0) automationLine = `COM: ${profile.com.slice(0, 5).join(', ')}.`
+        else if (profile.dbus.length > 0) automationLine = `D-Bus: ${profile.dbus.join(', ')}.`
         const lines = [
-          `Connected ${profile.name} as ${id} (${profile.mode === 'cli' ? 'command line only' : profile.mode === 'gui' ? 'windows only' : 'command line and windows'}). Load its tools with the group mcp-${id} and read the skill app-${id}; call mcp__${id}__info first.`,
+          `Connected ${profile.name} as ${id} (${modeSummary}). Load its tools with the group mcp-${id}`
+            + ` and read the skill app-${id}; call mcp__${id}__info first.`,
           `Command line: ${profile.clis.map(cli => `${cli.label} (${String(cli.commands.length)} commands)`).join(', ') || 'none answered --help'}.`,
-          profile.com.length > 0 ? `COM: ${profile.com.slice(0, 5).join(', ')}.` : profile.dbus.length > 0 ? `D-Bus: ${profile.dbus.join(', ')}.` : '',
+          automationLine,
           `Checks: ${profile.checks.map(check => `${check.name} ${check.ok ? 'ok' : 'failed'}`).join(', ')}.`,
           ...failed.map(check => `- ${check.name}: ${check.detail}`),
         ]
@@ -1622,14 +1698,18 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
       if (args.action === 'list') {
         const rows = await Promise.all(SKILLS.map(async (skill) => {
           const state = await skillState(skill, skillsDir)
-          const label = state === 'directory' ? 'installed' : state === 'other' ? 'a folder of this name exists' : 'not installed'
+          let label = 'not installed'
+          if (state === 'directory') label = 'installed'
+          else if (state === 'other') label = 'a folder of this name exists'
           return `${skill.id} (${skill.title}) [${label}]: ${skill.description} (${skill.license})`
         }))
         return [...BUILTIN_SKILLS.map(skill => `${skill.name} (${skill.title}) [built in, always available]: ${skill.description}`), ...rows].join('\n')
       }
-      if (args.action !== 'install' && args.action !== 'remove') throw new Error('action must be list, install or remove')
+      if (args.action !== 'install' && args.action !== 'remove') throw new ToolArgsError(['action must be list, install or remove'])
       const skill = args.skill === undefined ? undefined : findSkill(args.skill)
-      if (skill === undefined) throw new Error(`no directory skill is named "${args.skill ?? ''}"; call skill_directory with action list`)
+      if (skill === undefined) {
+        throw new ToolArgsError([`no directory skill is named "${args.skill ?? ''}"; call skill_directory with action list`])
+      }
       await approve(exec, `${args.action} the ${skill.title} skill`)
       if (args.action === 'remove') {
         return await removeSkill(skill, skillsDir)

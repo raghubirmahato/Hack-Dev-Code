@@ -111,7 +111,11 @@ export class MediaCache extends Service {
   }
 
   private async open(): Promise<DatabaseSync> {
-    if (this.disposed) throw new Error('MediaCache has been disposed')
+    if (this.disposed) {
+      throw /* plain-error: MediaCache lifecycle invariant; caller invoked a disposed cache. */ new Error(
+        'MediaCache has been disposed',
+      )
+    }
     if (this.db !== undefined) return this.db
     if (this.opening !== undefined) return this.opening
     const generation = this.closeGeneration
@@ -120,17 +124,23 @@ export class MediaCache extends Service {
         await mkdir(dirname(this.dbPath), { recursive: true })
       }
       if (this.isStaleOpen(generation)) {
-        throw new Error('MediaCache was closed while opening')
+        throw /* plain-error: MediaCache lifecycle cancellation when closed mid-open. */ new Error(
+          'MediaCache was closed while opening',
+        )
       }
       const sqlite = await import('node:sqlite')
       if (this.isStaleOpen(generation)) {
-        throw new Error('MediaCache was closed while opening')
+        throw /* plain-error: MediaCache lifecycle cancellation when closed mid-open. */ new Error(
+          'MediaCache was closed while opening',
+        )
       }
       const db = new sqlite.DatabaseSync(this.dbPath)
       try {
         if (this.isStaleOpen(generation)) {
           db.close()
-          throw new Error('MediaCache was closed while opening')
+          throw /* plain-error: MediaCache lifecycle cancellation when closed mid-open. */ new Error(
+            'MediaCache was closed while opening',
+          )
         }
         db.exec('PRAGMA busy_timeout = 5000;')
         db.exec('PRAGMA journal_mode = WAL;')

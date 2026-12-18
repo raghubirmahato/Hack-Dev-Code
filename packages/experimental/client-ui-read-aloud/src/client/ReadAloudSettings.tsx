@@ -129,11 +129,19 @@ export function ReadAloudSettings(props: ReadAloudSettingsProps) {
   const allVoices = synthesis?.allVoices ?? []
   const hindiVoices = allVoices.filter(voice => voice.startsWith('hi_IN-'))
   const nepaliVoices = allVoices.filter(voice => voice.startsWith('ne_NP-'))
+  const hindiSampleVoice = synthesis?.voiceByLanguage?.hi ?? hindiVoices[0]
+  const nepaliSampleVoice = synthesis?.voiceByLanguage?.ne ?? nepaliVoices[0]
   const audition = useCallback((): void => {
     /* v8 ignore next -- the audition control renders only while the Host reports voices */
     if (synthesis === undefined) return
     toggleSample({ voice: synthesis.voice, language: t('settings.sampleLanguage'), sampleRate: synthesis.sampleRate })
   }, [synthesis, t, toggleSample])
+  const auditionHindi = useCallback((): void => {
+    if (hindiSampleVoice !== undefined) toggleSample({ voice: hindiSampleVoice, language: 'hi', sampleRate: 22_050 })
+  }, [hindiSampleVoice, toggleSample])
+  const auditionNepali = useCallback((): void => {
+    if (nepaliSampleVoice !== undefined) toggleSample({ voice: nepaliSampleVoice, language: 'ne', sampleRate: 22_050 })
+  }, [nepaliSampleVoice, toggleSample])
   return (
     <div className={css.settings}>
       {state === 'sign-in-required' && (
@@ -175,10 +183,7 @@ export function ReadAloudSettings(props: ReadAloudSettingsProps) {
             idleLabel={t('settings.sample')}
             busyLabel={t('settings.sampleStop')}
             disabled={state !== 'ready'}
-            onToggle={() => {
-              const voice = synthesis.voiceByLanguage?.hi ?? hindiVoices[0]
-              if (voice !== undefined) toggleSample({ voice, language: 'hi', sampleRate: 22_050 })
-            }}
+            onToggle={auditionHindi}
           />
         </div>
       )}
@@ -195,10 +200,7 @@ export function ReadAloudSettings(props: ReadAloudSettingsProps) {
             idleLabel={t('settings.sample')}
             busyLabel={t('settings.sampleStop')}
             disabled={state !== 'ready'}
-            onToggle={() => {
-              const voice = synthesis.voiceByLanguage?.ne ?? nepaliVoices[0]
-              if (voice !== undefined) toggleSample({ voice, language: 'ne', sampleRate: 22_050 })
-            }}
+            onToggle={auditionNepali}
           />
         </div>
       )}

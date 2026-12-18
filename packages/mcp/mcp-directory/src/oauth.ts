@@ -9,6 +9,7 @@
 import { randomBytes } from 'node:crypto'
 import { auth as sdkAuth } from '@modelcontextprotocol/client'
 import type { OAuthClientInformationMixed, OAuthClientMetadata, OAuthClientProvider, OAuthTokens } from '@modelcontextprotocol/client'
+import { McpDirectoryError } from './errors.ts'
 
 /** What one connector's sign-in left behind. */
 export interface ConnectorGrant {
@@ -95,7 +96,9 @@ export class ConnectorAuth {
   provider(id: string): OAuthClientProvider {
     const redirect = (): string => {
       const url = this.redirectUrl()
-      if (url === undefined) throw new Error('signing in needs the Web UI, which is not running')
+      if (url === undefined) {
+        throw new McpDirectoryError('signing in needs the Web UI, which is not running', 'MCP_DIRECTORY_UNAVAILABLE')
+      }
       return url
     }
     const attempts = this.attempts
@@ -138,7 +141,9 @@ export class ConnectorAuth {
       },
       codeVerifier() {
         const verifier = attempts.get(id)?.verifier
-        if (verifier === undefined) throw new Error('this sign-in was not started here; start it again')
+        if (verifier === undefined) {
+          throw new McpDirectoryError('this sign-in was not started here; start it again', 'MCP_DIRECTORY_OAUTH_INVALID_STATE')
+        }
         return verifier
       },
     }
@@ -155,11 +160,15 @@ export class ConnectorAuth {
   async begin(id: string, serverUrl: string, client?: PreRegisteredClient): Promise<{ authorizeUrl?: string }> {
     if (client !== undefined) {
       const clientId = client.clientId.trim()
-      if (clientId === '') throw new Error('a pre-registered client needs its client id')
+      if (clientId === '') {
+        throw new McpDirectoryError('a pre-registered client needs its client id', 'MCP_DIRECTORY_INVALID_ARGUMENT')
+      }
       const secret = client.clientSecret?.trim()
       const information: OAuthClientInformationMixed = { client_id: clientId, ...secret === undefined || secret === '' ? {} : { client_secret: secret } }
       const redirect = this.redirectUrl()
-      if (redirect === undefined) throw new Error('signing in needs the Web UI, which is not running')
+      if (redirect === undefined) {
+        throw new McpDirectoryError('signing in needs the Web UI, which is not running', 'MCP_DIRECTORY_UNAVAILABLE')
+      }
       await this.store.write(id, (current) => {
         const same = current?.preRegistered === true && current.client?.client_id === information.client_id
           && (current.client as { client_secret?: string }).client_secret === information.client_secret
@@ -174,7 +183,9 @@ export class ConnectorAuth {
       this.attempts.delete(id)
       return {}
     }
-    if (attempt.authorizeUrl === undefined) throw new Error('the server did not give an authorization link')
+    if (attempt.authorizeUrl === undefined) {
+      throw new McpDirectoryError('the server did not give an authorization link', 'MCP_DIRECTORY_OAUTH_FAILED')
+    }
     return { authorizeUrl: attempt.authorizeUrl }
   }
 
@@ -186,11 +197,15 @@ export class ConnectorAuth {
    */
   async finish(state: string, code: string): Promise<string> {
     const found = [...this.attempts].find(([, attempt]) => attempt.state === state)
-    if (found === undefined) throw new Error('this sign-in link is no longer valid; start again')
+    if (found === undefined) {
+      throw new McpDirectoryError('this sign-in link is no longer valid; start again', 'MCP_DIRECTORY_OAUTH_INVALID_STATE')
+    }
     const [id, attempt] = found
     const result = await this.run(this.provider(id), { serverUrl: attempt.serverUrl, authorizationCode: code })
     this.attempts.delete(id)
-    if (result !== 'AUTHORIZED') throw new Error('the server did not accept the authorization code')
+    if (result !== 'AUTHORIZED') {
+      throw new McpDirectoryError('the server did not accept the authorization code', 'MCP_DIRECTORY_OAUTH_FAILED')
+    }
     return id
   }
 

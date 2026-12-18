@@ -9,7 +9,7 @@
  */
 
 import type { Context } from '@hackdevcode/cordis'
-import { defineTool } from '@hackdevcode/dsh-tools'
+import { defineTool, ToolArgsError } from '@hackdevcode/dsh-tools'
 import type { ToolExecution } from '@hackdevcode/dsh-tools'
 import { runRipgrep } from './search-core.ts'
 
@@ -304,11 +304,11 @@ export function applyCodeSearchTool(ctx: Context, caps: CodeSearchCaps): void {
     },
     async execute(args, exec) {
       const query = args.query.trim()
-      if (query.length === 0) throw new Error('query is empty')
+      if (query.length === 0) throw new ToolArgsError(['query is empty'])
       const limit = args.limit ?? 15
-      if (!Number.isInteger(limit) || limit < 1 || limit > 50) throw new Error('limit must be an integer from 1 to 50')
+      if (!Number.isInteger(limit) || limit < 1 || limit > 50) throw new ToolArgsError(['limit must be an integer from 1 to 50'])
       const terms = codeTerms(query, true)
-      if (terms.length === 0) throw new Error('the query has no searchable words; name what you are looking for')
+      if (terms.length === 0) throw new ToolArgsError(['the query has no searchable words; name what you are looking for'])
       const key = `${exec.agent === undefined ? process.cwd() : await ctx.workingDirectory.ensure(exec.agent, exec.signal)}\0${args.path ?? ''}`
       let index = indexes.get(key)
       if (index === undefined || Date.now() - index.at > caps.indexTtlMs) {

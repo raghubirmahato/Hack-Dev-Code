@@ -69,12 +69,11 @@ declare module '@hackdevcode/dsh-llm' {
  * @returns its text blocks joined, or an empty string.
  */
 function lastAnswerText(agent: Agent): string {
-  // oxlint-disable-next-line typescript/no-deprecated -- Existing Session history read; migration deferred.
-  const events = agent.session.snapshotEvents()
-  for (let index = events.length - 1; index >= 0; index -= 1) {
-    const event = events[index]
-    if (event?.type !== 'assistant/message') continue
-    return event.data.message.content.map(block => block.type === 'text' ? block.text : '').join('\n')
+  const messages = agent.session.deriveMessages()
+  for (let index = messages.length - 1; index >= 0; index -= 1) {
+    const message = messages[index]
+    if (message?.role !== 'assistant') continue
+    return message.content.map(block => block.type === 'text' ? block.text : '').join('\n')
   }
   return ''
 }

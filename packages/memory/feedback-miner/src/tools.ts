@@ -51,9 +51,12 @@ export function registerProposalTools(ctx: Context, service: FeedbackMinerServic
       const card = await service.getProposal(id)
       if (card === undefined) throw new ToolArgsError([`no proposal "${id}"; call feedback_proposals with action "list"`])
       const note = args.note?.trim()
-      const decided = args.action === 'resolve'
-        ? await service.approveProposal(id, note === undefined || note === '' ? 'resolved by an agent' : note)
-        : await service.rejectProposal(id, note === undefined || note === '' ? 'dismissed by an agent' : note)
+      const hasNote = note !== undefined && note !== ''
+      if (args.action === 'resolve') {
+        const decided = await service.approveProposal(id, hasNote ? note : 'resolved by an agent')
+        return { text: `Proposal ${decided.id} is now ${decided.status}.` }
+      }
+      const decided = await service.rejectProposal(id, hasNote ? note : 'dismissed by an agent')
       return { text: `Proposal ${decided.id} is now ${decided.status}.` }
     },
   }))

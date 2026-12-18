@@ -66,7 +66,11 @@ export class TeamJournal {
     root.session.append('team/task', { version: 2, teamId: brandString<TeamId>(root.id), task })
     try {
       const participated = await this.ctx.sessions.flush(root.session)
-      if (!participated) throw new Error('No session durability listener participated')
+      if (!participated) {
+        throw /* plain-error: Caught immediately below and wrapped as TeamError cause. */ new Error(
+          'No session durability listener participated',
+        )
+      }
     } catch (error: unknown) {
       throw new TeamError(
         `task "${task.id}" revision ${task.revision} is visible, but persistence was not confirmed; read the task before retrying`,
@@ -96,7 +100,11 @@ export class TeamJournal {
     root.session.append(inputs)
     try {
       const participated = await this.ctx.sessions.flush(root.session)
-      if (!participated) throw new Error('No session durability listener participated')
+      if (!participated) {
+        throw /* plain-error: Caught immediately below and wrapped as TeamError cause. */ new Error(
+          'No session durability listener participated',
+        )
+      }
     } catch (error: unknown) {
       const summary = tasks.map(task => `"${task.id}" revision ${task.revision}`).join(', ')
       throw new TeamError(

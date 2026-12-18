@@ -25,6 +25,7 @@ export function summarize(results: readonly EvalResult[]): EvalModeSummary[] {
     const memberOutputTokens = withMembers.length === 0
       ? undefined
       : withMembers.reduce((sum, row) => sum + row.memberUsage.outputTokens, 0)
+    const normalizedCost = costUsd === 0 ? 0 : costUsd
     return {
       mode,
       passed,
@@ -35,7 +36,7 @@ export function summarize(results: readonly EvalResult[]): EvalModeSummary[] {
       outputTokens: rows.reduce((sum, row) => sum + row.usage.outputTokens, 0),
       ...memberInputTokens === undefined ? {} : { memberInputTokens },
       ...memberOutputTokens === undefined ? {} : { memberOutputTokens },
-      ...costUsd === undefined ? {} : { costUsd: costUsd === 0 ? 0 : costUsd },
+      ...normalizedCost === undefined ? {} : { costUsd: normalizedCost },
     }
   })
 }
@@ -52,11 +53,14 @@ export function renderSummary(summary: readonly EvalModeSummary[]): string {
     : 'mode      passed  rate    time     input tokens  output tokens  cost'
   const lines = [header]
   for (const row of summary) {
-    const cost = row.costUsd === undefined
-      ? 'unpriced'
-      : row.costUsd > 0 && row.costUsd < 0.0001
-        ? `$${row.costUsd.toFixed(6).replace(/0+$/u, '')}`
-        : `$${row.costUsd.toFixed(4)}`
+    let cost: string
+    if (row.costUsd === undefined) {
+      cost = 'unpriced'
+    } else if (row.costUsd > 0 && row.costUsd < 0.0001) {
+      cost = `$${row.costUsd.toFixed(6).replace(/0+$/u, '')}`
+    } else {
+      cost = `$${row.costUsd.toFixed(4)}`
+    }
     const memberCol = `${row.memberInputTokens ?? 0}/${row.memberOutputTokens ?? 0}`.padEnd(15)
     lines.push([
       row.mode.padEnd(9),

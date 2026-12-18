@@ -119,13 +119,20 @@ export function linuxSetup(
     // Each compositor family has its own screen capture: grim only works on wlroots compositors such as Sway.
     const gnomeDesktop = desktop.includes('gnome')
     const kdeDesktop = desktop.includes('kde')
-    const tool = gnomeDesktop ? 'gnome-screenshot' : kdeDesktop ? 'spectacle' : 'grim'
+    let tool = 'grim'
+    if (gnomeDesktop) tool = 'gnome-screenshot'
+    else if (kdeDesktop) tool = 'spectacle'
     const shot = has(tool) && has('convert')
     const windowsOnly = !shot && xwayland && has('import')
+    let shotPackages: Packages
+    if (has(tool)) shotPackages = IMAGEMAGICK
+    else if (gnomeDesktop) shotPackages = GNOME_SCREENSHOT
+    else if (kdeDesktop) shotPackages = SPECTACLE
+    else shotPackages = GRIM
     need('Screenshots', shot || windowsOnly,
       shot ? `${tool} and ImageMagick` : `X11 windows only, through XWayland, which include the apps the agent starts; the whole screen needs ${tool}`,
       has(tool) ? 'ImageMagick is missing' : `${tool} is missing`,
-      has(tool) ? IMAGEMAGICK : gnomeDesktop ? GNOME_SCREENSHOT : kdeDesktop ? SPECTACLE : GRIM)
+      shotPackages)
     const paste = xinput ? has('xclip') : has('wl-copy')
     need('Long text through the clipboard', paste, xinput ? 'xclip through XWayland' : 'wl-clipboard',
       `${xinput ? 'xclip' : 'wl-clipboard'} is missing; long text is typed instead`, same(xinput ? 'xclip' : 'wl-clipboard'))
@@ -135,15 +142,24 @@ export function linuxSetup(
     const hypr = (env['HYPRLAND_INSTANCE_SIGNATURE'] ?? '').length > 0 && has('hyprctl')
     const kde = desktop.includes('kde') && has('kdotool')
     const gnome = desktop.includes('gnome') && has('windowcalls')
-    const lists = sway ? 'Sway' : hypr ? 'Hyprland' : kde ? 'KWin through kdotool' : gnome ? 'GNOME Shell through the Window Calls extension' : undefined
+    let lists: string | undefined
+    if (sway) lists = 'Sway'
+    else if (hypr) lists = 'Hyprland'
+    else if (kde) lists = 'KWin through kdotool'
+    else if (gnome) lists = 'GNOME Shell through the Window Calls extension'
+    let privacyNote = 'this compositor keeps its windows private'
+    let windowStep: string | undefined
+    if (desktop.includes('kde')) {
+      privacyNote = 'KDE keeps its windows private without kdotool'
+      windowStep = 'install kdotool (cargo install kdotool, or the kdotool package where the distribution has one)'
+    } else if (desktop.includes('gnome')) {
+      privacyNote = 'GNOME keeps its windows private without the Window Calls extension'
+      windowStep = 'install the Window Calls extension from https://extensions.gnome.org/extension/4724/window-calls/ and log in again'
+    }
     need('Listing and moving every window', lists !== undefined, lists ?? '',
-      `${desktop.includes('kde') ? 'KDE keeps its windows private without kdotool' : desktop.includes('gnome')
-        ? 'GNOME keeps its windows private without the Window Calls extension' : 'this compositor keeps its windows private'}; `
-        + 'only X11 apps are listed, which include the apps the agent starts (they open under XWayland)',
+      `${privacyNote}; only X11 apps are listed, which include the apps the agent starts (they open under XWayland)`,
       undefined,
-      desktop.includes('kde')
-        ? 'install kdotool (cargo install kdotool, or the kdotool package where the distribution has one)'
-        : desktop.includes('gnome') ? 'install the Window Calls extension from https://extensions.gnome.org/extension/4724/window-calls/ and log in again' : undefined)
+      windowStep)
   } else {
     need('Real mouse and keyboard input', has('xdotool'), 'xdotool', 'xdotool is missing', same('xdotool'))
     need('Listing and moving windows', has('wmctrl'), 'wmctrl', 'wmctrl is missing', same('wmctrl'))
@@ -159,7 +175,11 @@ export function linuxSetup(
     `AT-SPI through Python${a11yOff ? '; Qt apps also need assistive technologies on: gsettings set org.gnome.desktop.interface toolkit-accessibility true, then restart them' : ''}`,
     'Python cannot load AT-SPI', ATSPI)
   need('Opening files, folders and links', has('xdg-open'), 'xdg-open', 'xdg-open is missing', same('xdg-utils'))
-  const manager: PackageManager | undefined = has('apt-get') ? 'apt' : has('dnf') ? 'dnf' : has('pacman') ? 'pacman' : has('zypper') ? 'zypper' : undefined
+  let manager: PackageManager | undefined
+  if (has('apt-get')) manager = 'apt'
+  else if (has('dnf')) manager = 'dnf'
+  else if (has('pacman')) manager = 'pacman'
+  else if (has('zypper')) manager = 'zypper'
   const missing = checks.filter(check => !check.ok)
   const wanted = manager === undefined ? [] : [...new Set(missing.flatMap(check => check.packages?.[manager] ?? []))]
   const install = wanted.length === 0 || manager === undefined ? undefined : {

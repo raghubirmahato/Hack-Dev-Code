@@ -16,6 +16,7 @@ import type { IncomingMessage, Server, ServerResponse } from 'node:http'
 import { hostname } from 'node:os'
 import { dirname, join } from 'node:path'
 import type { SiteBrowser } from './sites.ts'
+import { McpDirectoryError } from './errors.ts'
 
 /** How a launched browser process ended. */
 export interface BrowserExit {
@@ -140,7 +141,10 @@ async function logTail(logFile: string): Promise<string> {
  */
 export const callDevTools: DevToolsCall = (webSocketUrl, method, params = {}) => new Promise((resolve, reject) => {
   const socket = new WebSocket(webSocketUrl)
-  const timer = setTimeout(() => { socket.close(); reject(new Error(`the browser did not answer ${method} within 10 s`)) }, 10_000)
+  const timer = setTimeout(() => {
+    socket.close()
+    reject(new McpDirectoryError(`the browser did not answer ${method} within 10 s`, 'MCP_DIRECTORY_TIMEOUT'))
+  }, 10_000)
   socket.addEventListener('open', () => { socket.send(JSON.stringify({ id: 1, method, params })) })
   socket.addEventListener('message', (event) => {
     const message = JSON.parse(String(event.data)) as { id?: number; result?: unknown; error?: { message?: string } }
@@ -148,10 +152,21 @@ export const callDevTools: DevToolsCall = (webSocketUrl, method, params = {}) =>
     clearTimeout(timer)
     socket.close()
     if (message.error === undefined) resolve(message.result)
-    else reject(new Error(`the browser refused ${method}: ${message.error.message ?? 'unknown error'}`))
+    else {
+      reject(new McpDirectoryError(
+        `the browser refused ${method}: ${message.error.message ?? 'unknown error'}`,
+        'MCP_DIRECTORY_BROWSER_FAILED',
+      ))
+    }
   })
-  socket.addEventListener('error', () => { clearTimeout(timer); reject(new Error('could not reach the browser\'s DevTools')) })
-  socket.addEventListener('close', () => { clearTimeout(timer); reject(new Error(`the browser closed the connection before answering ${method}`)) })
+  socket.addEventListener('error', () => {
+    clearTimeout(timer)
+    reject(new McpDirectoryError('could not reach the browser\'s DevTools', 'MCP_DIRECTORY_BROWSER_FAILED'))
+  })
+  socket.addEventListener('close', () => {
+    clearTimeout(timer)
+    reject(new McpDirectoryError(`the browser closed the connection before answering ${method}`, 'MCP_DIRECTORY_BROWSER_FAILED'))
+  })
 })
 
 /**
@@ -271,9 +286,14 @@ export class SiteBrowsers {
     const current = await this.running(id)
     if (current !== undefined) return current
     const profile = this.#options.profileOf(id)
-    if (await profileLocked(profile)) throw new Error(LOCKED)
+    if (await profileLocked(profile)) throw new McpDirectoryError(LOCKED, 'MCP_DIRECTORY_CONFLICT')
     const browser = this.#options.browser()
-    if (browser === undefined) throw new Error('no Chrome, Edge or Chromium browser was found on this machine; install one to use website sessions')
+    if (browser === undefined) {
+      throw new McpDirectoryError(
+        'no Chrome, Edge or Chromium browser was found on this machine; install one to use website sessions',
+        'MCP_DIRECTORY_UNAVAILABLE',
+      )
+    }
     await mkdir(profile, { recursive: true })
     // A port file from a browser that crashed would point at a dead port until the new browser replaces it.
     await rm(join(profile, DEVTOOLS_PORT_FILE), { force: true })
@@ -289,15 +309,25 @@ export class SiteBrowsers {
       if (exit !== undefined) break
       await new Promise(resolve => setTimeout(resolve, 150))
     }
-    if (this.#disposed) throw new Error('website sessions stopped while the browser was starting')
+    if (this.#disposed) {
+      throw new McpDirectoryError('website sessions stopped while the browser was starting', 'MCP_DIRECTORY_CANCELLED')
+    }
     const late = await this.running(id)
     if (late !== undefined) return late
-    if (await profileLocked(profile)) throw new Error(LOCKED)
+    if (await profileLocked(profile)) throw new McpDirectoryError(LOCKED, 'MCP_DIRECTORY_CONFLICT')
     const detail = exit?.error ?? await logTail(logFile)
     const said = detail === '' ? '' : `: ${detail}`
-    throw new Error(exit === undefined
-      ? `${browser.path} did not open its DevTools port within ${String(Math.round((this.#options.startTimeoutMs ?? 30_000) / 1_000))} s${said}`
-      : `${browser.path} exited (code ${String(exit.code)}) before opening its DevTools port${said}`)
+    if (exit === undefined) {
+      const timeoutSeconds = String(Math.round((this.#options.startTimeoutMs ?? 30_000) / 1_000))
+      throw new McpDirectoryError(
+        `${browser.path} did not open its DevTools port within ${timeoutSeconds} s${said}`,
+        'MCP_DIRECTORY_TIMEOUT',
+      )
+    }
+    throw new McpDirectoryError(
+      `${browser.path} exited (code ${String(exit.code)}) before opening its DevTools port${said}`,
+      'MCP_DIRECTORY_BROWSER_FAILED',
+    )
   }
 
   /**
@@ -306,7 +336,12 @@ export class SiteBrowsers {
    * @param url - the page to show.
    */
   async open(id: string, url: string): Promise<void> {
-    if (this.#headless()) throw new Error('there is no screen to show the sign-in window on (no DISPLAY or WAYLAND_DISPLAY); sign in from a desktop session')
+    if (this.#headless()) {
+      throw new McpDirectoryError(
+        'there is no screen to show the sign-in window on (no DISPLAY or WAYLAND_DISPLAY); sign in from a desktop session',
+        'MCP_DIRECTORY_UNAVAILABLE',
+      )
+    }
     const current = await this.running(id)
     if (current === undefined) {
       // The browser starts on the page; how that went shows in the session's status.
@@ -359,7 +394,7 @@ export class SiteBrowsers {
    * @returns an http address on 127.0.0.1 that stays the same while this Host runs.
    */
   async endpoint(id: string): Promise<string> {
-    if (this.#disposed) throw new Error('website sessions have stopped')
+    if (this.#disposed) throw new McpDirectoryError('website sessions have stopped', 'MCP_DIRECTORY_UNAVAILABLE')
     this.#server ??= this.#listen()
     const { origin } = await this.#server
     return `${origin}/${this.#token}/${id}`
@@ -374,7 +409,7 @@ export class SiteBrowsers {
         server.unref()
         const address = server.address()
         if (address === null || typeof address === 'string') {
-          reject(new Error('the website session address did not get a port'))
+          reject(new McpDirectoryError('the website session address did not get a port', 'MCP_DIRECTORY_BROWSER_FAILED'))
           return
         }
         resolve({ server, origin: `http://127.0.0.1:${String(address.port)}` })

@@ -246,10 +246,11 @@ export function detectLanguageServers(options: DetectLanguageServersOptions = {}
   const isExecutable = options.isExecutable
     ?? (options.fileExists !== undefined ? () => true : defaultIsExecutable)
 
+  const defaultPathExt = process.platform === 'win32' ? process.env['PATHEXT'] : undefined
   const env: DetectionEnv = {
     isWindows,
     pathApi,
-    pathExts: isWindows ? parsePathExt(options.pathExt ?? (process.platform === 'win32' ? process.env['PATHEXT'] : undefined)) : [],
+    pathExts: isWindows ? parsePathExt(options.pathExt ?? defaultPathExt) : [],
     fileExists,
     isExecutable,
   }
@@ -257,11 +258,8 @@ export function detectLanguageServers(options: DetectLanguageServersOptions = {}
   let workspaceRoot: string | undefined
   if (options.workspaceRoot !== undefined && options.workspaceRoot.trim() !== '') {
     const trimmed = options.workspaceRoot.trim()
-    workspaceRoot = pathApi.isAbsolute(trimmed)
-      ? pathApi.normalize(trimmed)
-      : useProcessCwd
-        ? pathApi.resolve(trimmed)
-        : undefined
+    if (pathApi.isAbsolute(trimmed)) workspaceRoot = pathApi.normalize(trimmed)
+    else if (useProcessCwd) workspaceRoot = pathApi.resolve(trimmed)
   }
 
   const rawPath = options.pathEnv

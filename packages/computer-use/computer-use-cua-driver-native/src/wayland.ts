@@ -6,6 +6,7 @@
  */
 
 import type { DisplayInfo, WindowInfo } from './displays.ts'
+import { CuaDriverError } from './error.ts'
 
 /** Packages for desktop control in a Wayland session (Debian and Ubuntu names). */
 export const WAYLAND_HELPERS = 'sudo apt-get install -y ydotool wl-clipboard grim imagemagick xdg-utils, then start the ydotoold service '
@@ -60,7 +61,9 @@ export function evdevCodes(name: string): readonly number[] {
     if (n >= 13 && n <= 24) return [170 + n]
   }
   const codes = EVDEV[name]
-  if (codes === undefined) throw new Error(`the key "${name}" cannot be sent in a Wayland session`)
+  if (codes === undefined) {
+    throw new CuaDriverError(`the key "${name}" cannot be sent in a Wayland session`, 'CUA_DRIVER_INVALID_ARGUMENT')
+  }
   return codes
 }
 
@@ -102,7 +105,10 @@ export const YDOTOOL_BUTTONS = { left: 0, right: 1, middle: 2 } as const
  * @returns the hexadecimal code.
  */
 export function ydotoolClickCode(button: keyof typeof YDOTOOL_BUTTONS, press: 'click' | 'down' | 'up'): string {
-  const flags = press === 'click' ? 0xC0 : press === 'down' ? 0x40 : 0x80
+  let flags: number
+  if (press === 'click') flags = 0xC0
+  else if (press === 'down') flags = 0x40
+  else flags = 0x80
   return `0x${(flags | YDOTOOL_BUTTONS[button]).toString(16).toUpperCase()}`
 }
 
@@ -244,7 +250,9 @@ export function parseWlrRandr(json: string): Array<Omit<DisplayInfo, 'index'>> {
  */
 export function gvariantString(reply: string): string {
   const match = /^\s*\(\s*'((?:[^'\\]|\\.)*)',?\s*\)\s*$/su.exec(reply)
-  if (match?.[1] === undefined) throw new Error(`unexpected reply from GNOME Shell: ${reply.slice(0, 120)}`)
+  if (match?.[1] === undefined) {
+    throw new CuaDriverError(`unexpected reply from GNOME Shell: ${reply.slice(0, 120)}`, 'CUA_DRIVER_INVALID_RESULT')
+  }
   return match[1].replace(/\\(.)/gsu, '$1')
 }
 

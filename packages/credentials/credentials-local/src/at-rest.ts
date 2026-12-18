@@ -46,7 +46,13 @@ export const runPowerShell: PowerShellRunner = (script, input) => new Promise((r
     clearTimeout(timer)
     // The error text never includes the input: it is base64 on stdin, and the script prints no data on failure.
     if (code === 0) resolve(out.trim())
-    else reject(new Error(`the Windows data protection step failed (exit ${String(code)}): ${err.trim().split(/\r?\n/u)[0] ?? ''}`))
+    else {
+      reject(
+        /* plain-error: DPAPI PowerShell child exit error; package has no dsh-error dependency. */ new Error(
+          `the Windows data protection step failed (exit ${String(code)}): ${err.trim().split(/\r?\n/u)[0] ?? ''}`,
+        ),
+      )
+    }
   })
   child.stdin.end(input)
 })
@@ -72,7 +78,11 @@ export function dpapiCodec(run: PowerShellRunner = runPowerShell): AtRestCodec {
   return {
     async seal(text) {
       const sealed = await run(dpapiScript('Protect'), Buffer.from(text, 'utf8').toString('base64'))
-      if (!/^[A-Za-z0-9+/=]+$/u.test(sealed)) throw new Error('the Windows data protection step returned no sealed data')
+      if (!/^[A-Za-z0-9+/=]+$/u.test(sealed)) {
+        throw /* plain-error: DPAPI seal output validation error; package has no dsh-error dependency. */ new Error(
+          'the Windows data protection step returned no sealed data',
+        )
+      }
       return `${SEALED_PREFIX}${sealed}\n`
     },
     async open(sealed) {
@@ -80,8 +90,11 @@ export function dpapiCodec(run: PowerShellRunner = runPowerShell): AtRestCodec {
       try {
         return Buffer.from(await run(dpapiScript('Unprotect'), body), 'base64').toString('utf8')
       } catch (error) {
-        throw new Error('credentials-local: the credentials document is sealed for another Windows account or machine, '
-          + 'or is damaged; restore a backup made on this account, or delete it and enter the keys again', { cause: error })
+        throw /* plain-error: DPAPI unprotect wrapper error; package has no dsh-error dependency. */ new Error(
+          'credentials-local: the credentials document is sealed for another Windows account or machine, '
+          + 'or is damaged; restore a backup made on this account, or delete it and enter the keys again',
+          { cause: error },
+        )
       }
     },
   }

@@ -11,7 +11,13 @@ export type RunProgram = (file: string, args: readonly string[]) => Promise<stri
 const runProgram: RunProgram = (file, args) => new Promise((resolve, reject) => {
   execFile(file, [...args], { timeout: 2_000, windowsHide: true }, (error, stdout) => {
     if (error === null) resolve(stdout)
-    else reject(new Error(`${file} failed: ${error.message}`))
+    else {
+      reject(
+        /* plain-error: Electron Linux session-bus probe failure caught locally in linuxTrayHost. */ new Error(
+          `${file} failed: ${error.message}`,
+        ),
+      )
+    }
   })
 })
 

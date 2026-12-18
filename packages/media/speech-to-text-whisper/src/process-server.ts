@@ -2,6 +2,7 @@
 import { createServer, type Server } from 'node:http'
 import { timingSafeEqual } from 'node:crypto'
 import type { Transcript } from '@hackdevcode/dsh-experimental-speech-to-text/types'
+import { SpeechWhisperError } from './error.ts'
 import { SpeechInputError } from './input.ts'
 
 /** HTTP header carrying an optional UTF-8 base64-encoded Whisper initial prompt. */
@@ -88,7 +89,7 @@ export async function startRecognitionServer(
   const address = server.address()
   if (address === null || typeof address === 'string') {
     server.close()
-    throw new Error('Speech worker failed to bind a TCP loopback port')
+    throw new SpeechWhisperError('Speech worker failed to bind a TCP loopback port', 'SPEECH_WHISPER_WORKER_FAILED')
   }
   return { server, port: address.port }
 }

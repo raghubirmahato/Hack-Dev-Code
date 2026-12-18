@@ -36,7 +36,7 @@ const errorSchema = z.object({
   }),
 })
 
-class ResponseTooLargeError extends Error {}
+class ResponseTooLargeError extends /* plain-error: Private sentinel caught locally and mapped to CloudAttemptOutcome. */ Error {}
 
 /**
  * Normalize an OpenAI/Whisper language name or code (e.g. `english`, `nepali`, `hindi`, `en`, `ne`, `hi`)

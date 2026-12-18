@@ -316,10 +316,14 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
       const ref = goalRef(args.goal_id, args.revision)
       if (args.action === 'edit') {
         requireDirectHuman(ctx, execution)
+        let autoResume: 'on-boot' | 'manual' | undefined
+        if (args.auto_resume_on_restart !== undefined) {
+          autoResume = args.auto_resume_on_restart ? 'on-boot' : 'manual'
+        }
         const goal = ctx.goals.edit(execution.agent, ref, {
           ...hasText(args.objective) ? { objective: args.objective } : {},
           ...hasRoundCap(args.max_goal_rounds) ? { maxGoalRounds: args.max_goal_rounds } : {},
-          ...args.auto_resume_on_restart === undefined ? {} : { autoResume: args.auto_resume_on_restart ? 'on-boot' as const : 'manual' as const },
+          ...autoResume === undefined ? {} : { autoResume },
           ...budgetField(args),
         })
         return Promise.resolve(goalValue(goal))
