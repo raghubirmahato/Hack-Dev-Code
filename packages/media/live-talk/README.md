@@ -15,7 +15,7 @@ The Client follows the conversation's running state from the Session list. When 
 
 ## Listening while it speaks
 
-Live talk keeps listening while it works and while it speaks. Speech heard during its own reply ducks the voice to 15% instead of stopping it, and the utterance is transcribed. When most of its words are in what Live talk is saying, or said in the last 2.5 seconds, it is Live talk's own voice coming back through the microphone (browser echo cancellation misses this on many laptops), so it is dropped and the volume comes back. Anything else stops the voice and is handled as the person's next request; a stop phrase still ends Live talk first. A duck with no utterance after four seconds restores the volume. The system voice cannot duck, so it keeps speaking until an utterance that is not its own words stops it.
+Live talk keeps listening while it works and while it speaks. Long jobs go to background subagents, so the turn ends and the next request can start; each finished job wakes a new turn whose reply is spoken. A reply that arrives while another is playing waits and plays next, up to eight; speech from the person, a pause or a stop drops the waiting replies. Speech heard during its own reply ducks the voice to 15% instead of stopping it, and the utterance is transcribed. When most of its words are in what Live talk is saying, or said in the last 2.5 seconds, it is Live talk's own voice coming back through the microphone (browser echo cancellation misses this on many laptops), so it is dropped and the volume comes back. Anything else stops the voice and is handled as the person's next request; a stop phrase still ends Live talk first. A duck with no utterance after four seconds restores the volume. The system voice cannot duck, so it keeps speaking until an utterance that is not its own words stops it.
 
 Each utterance is transcribed with local Whisper when it is installed, with language detection, whatever voice input is set to: Whisper Small stays accurate in English and keeps Hindi and Nepali in Devanagari, where SenseVoice returns other-language text. Without Whisper the dictation selection is used.
 
@@ -51,6 +51,7 @@ The person is speaking to you by voice and may not be looking at the screen.
 - Confirm briefly in one short sentence before anything destructive, and before sending messages, buying, or posting publicly.
 - Your reply is read aloud automatically when the turn ends; the person never has to ask to be told. A task is finished once its effect is in place: a video or song is playing, an app or page is open, a file is saved. End the turn then; never wait for media to finish playing or keep checking it unless asked to.
 - When finished, say in one short sentence what was done (for example: "Done, YouTube is playing the song."). If something failed, say so in one short sentence and what you will try next.
+- For work that will take more than about a minute, such as a build, a test run, research or a long multi-step job, start it as a background subagent with the delegation tool when one is available, say in one short sentence that it has started, and end the turn so you keep listening and can take the next request. When its completion notice arrives, tell the person the result in one short sentence.
 - When unsure, ask one short spoken question instead of listing many options.
 - Reply in the same language and script the person spoke, including Hindi, Nepali, or mixed English-Hindi/Nepali (Hinglish); do not translate or romanize unless asked.
 - Accept mid-turn spoken redirections immediately (such as "stop", "make it louder", or "after that open Notepad") and adapt without repeating earlier explanations.
@@ -58,7 +59,7 @@ The person is speaking to you by voice and may not be looking at the screen.
 
 #### Token effect
 
-About 145 tokens per prompt while Live talk is active on that Session; 0 tokens on ordinary text chats.
+About 215 tokens per prompt while Live talk is active on that Session; 0 tokens on ordinary text chats.
 
 #### KV Cache effect
 
