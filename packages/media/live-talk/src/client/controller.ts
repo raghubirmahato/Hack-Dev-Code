@@ -69,13 +69,32 @@ export interface LiveSpeculationResult {
   readonly summary?: string
 }
 
+/** Context sent with one Live talk recognition so each phrase is not decoded alone. */
+export interface LiveTranscriptionContext {
+  /** The previous recognized phrase, used as the recognizer prompt for continuity (names, topic, language). */
+  readonly previousText?: string
+}
+
+/** How long a recognized phrase stays useful as context for the next one. */
+const PREVIOUS_PHRASE_CONTEXT_MS = 2 * 60_000
+
+/** Longest previous-phrase context sent, keeping the end of the phrase, which sits next to the new speech. */
+const PREVIOUS_PHRASE_CONTEXT_CHARS = 240
+
 /** Injectable browser & Remote ports driving {@link LiveTalkController}. */
 export interface LiveTalkPorts {
   readonly sessionId: SessionId
   setHostActive(sessionId: SessionId, active: boolean): Promise<void>
   startCapture(callbacks: LiveCaptureCallbacks): Promise<() => Promise<void>>
-  /** Transcribe one utterance with dictation clean-up turned OFF for minimum latency. */
-  transcribe(wav: Uint8Array, signal: AbortSignal): Promise<{ readonly text: string; readonly language?: string }>
+  /**
+   * Transcribe one utterance with dictation clean-up turned OFF for minimum latency. `context` carries the previous
+   * phrase, which the port passes to the recognizer as its prompt.
+   */
+  transcribe(
+    wav: Uint8Array,
+    signal: AbortSignal,
+    context?: LiveTranscriptionContext,
+  ): Promise<{ readonly text: string; readonly language?: string }>
   /**
    * Optional: load the speech model now and keep it loaded, so the next utterance does not wait for it. Called when
    * Live talk starts and every few minutes while it runs; failures are ignored.
@@ -531,6 +550,8 @@ export class LiveTalkController {
   private spokenMessages = new Set<string>()
   private utteranceQueue: Promise<void> = Promise.resolve()
   private lastUserUtterance = ''
+  /** When {@link lastUserUtterance} was recognized, so stale phrases stop serving as context. */
+  private lastUserUtteranceAt = 0
   private lastSpokenLanguage: string | undefined
   private captureGeneration = 0
   /** Recognition started at a short pause, used by the utterance that pause ends unless speech resumes. */
@@ -891,7 +912,7 @@ export class LiveTalkController {
     const abort = new AbortController()
     // The session listener lives only as long as this recognition: aborting `abort` removes it.
     session.addEventListener('abort', () => { abort.abort(session.reason) }, { once: true, signal: abort.signal })
-    const result = this.ports.transcribe(wav, abort.signal)
+    const result = this.ports.transcribe(wav, abort.signal, this.transcriptionContext())
     // An unused early result is dropped; its failure is handled where it is used, or never matters.
     result.catch(() => {})
     // Once the recognition has settled, release its session listener.
@@ -900,6 +921,16 @@ export class LiveTalkController {
       () => { abort.abort(/* plain-error: AbortSignal reason releasing a settled early recognition. */ new Error('settled')) },
     )
     this.early = { result, abort }
+  }
+
+  /**
+   * The previous phrase as recognition context while it is recent, trimmed to its end.
+   * @returns context for the next recognition; empty when there is no recent phrase.
+   */
+  private transcriptionContext(): LiveTranscriptionContext {
+    if (this.lastUserUtterance.length === 0 || Date.now() - this.lastUserUtteranceAt > PREVIOUS_PHRASE_CONTEXT_MS) return {}
+    const previous = this.lastUserUtterance
+    return { previousText: previous.length > PREVIOUS_PHRASE_CONTEXT_CHARS ? previous.slice(-PREVIOUS_PHRASE_CONTEXT_CHARS) : previous }
   }
 
   private dropEarlyTranscription(): void {
@@ -918,9 +949,10 @@ export class LiveTalkController {
     let transcript: LiveTranscript
     try {
       // A failed early recognition is not a failed utterance: recognize the whole utterance instead.
+      const context = this.transcriptionContext()
       transcript = early === undefined
-        ? await this.ports.transcribe(wav, signal)
-        : await early.catch(() => this.ports.transcribe(wav, signal))
+        ? await this.ports.transcribe(wav, signal, context)
+        : await early.catch(() => this.ports.transcribe(wav, signal, context))
     } catch (error) {
       const latest = this.state.getSnapshot()
       if (isAborted(signal) || !latest.active) return
@@ -982,6 +1014,7 @@ export class LiveTalkController {
       })
     }
     this.lastUserUtterance = text
+    this.lastUserUtteranceAt = Date.now()
 
     const beforeSend = this.state.getSnapshot()
     this.state.set({

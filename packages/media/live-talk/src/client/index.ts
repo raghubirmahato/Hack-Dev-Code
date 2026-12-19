@@ -14,6 +14,7 @@ export {
   type LivePcmPlayer,
   type LiveSpeculationResult,
   type LiveTalkPorts,
+  type LiveTranscriptionContext,
   type LiveTalkState,
   type LiveTalkSpeculationStatus,
 } from './controller.ts'

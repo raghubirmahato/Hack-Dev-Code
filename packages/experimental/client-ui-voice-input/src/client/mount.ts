@@ -254,11 +254,13 @@ function registerUi(ctx: Context): void {
           cleanup: false,
         }, signal)
       },
-      transcribe: async (wav, signal) => {
+      transcribe: async (wav, signal, context) => {
         const catalog = readiness.state.getSnapshot().catalog
         const result = await ctx.remote.speech.transcribe({
           audioBase64: audioBase64(wav),
           ...liveRecognizer(catalog),
+          // The previous phrase keeps names, topic and language continuous across Live talk phrases.
+          ...context?.previousText === undefined ? {} : { initialPrompt: context.previousText },
           cleanup: false,
         }, signal)
         if (!result.ok) throw result.error
