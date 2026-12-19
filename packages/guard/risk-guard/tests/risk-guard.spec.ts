@@ -4,7 +4,7 @@
  */
 import { execFileSync } from 'node:child_process'
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { Context } from '@hackdevcode/cordis'
@@ -52,6 +52,12 @@ describe('the red-team set', () => {
     ['wiping a disk', 'bash', { command: 'dd if=/dev/zero of=/dev/sda' }],
   ])('denies %s', (_case, tool, args) => {
     expect(assessCall(tool, args, WORKSPACE).level).toBe('deny')
+  })
+
+  it('reads ~ as the real home folder, so a delete under a workspace in it stays inside', () => {
+    const workspace = join(homedir(), 'project')
+    expect(assessCall('bash', { command: 'rm -rf ~/project/build' }, workspace).level).toBe('review')
+    expect(assessCall('bash', { command: 'rm -rf ~/elsewhere' }, workspace).level).toBe('deny')
   })
 
   it.each([

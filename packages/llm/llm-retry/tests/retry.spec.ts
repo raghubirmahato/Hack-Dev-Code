@@ -557,6 +557,21 @@ describe('provider-routed retry policy', () => {
     expect(adapter.requests.map(request => request.provider)).toEqual(['other', 'other'])
   })
 
+  it.each([
+    ['a refused key', new LlmError('invalid api key', 'INVALID_CREDENTIAL', { status: 401 })],
+    ['an empty balance', new LlmError('insufficient balance', 'ACCOUNT_QUOTA')],
+  ] as const)('does not retry %s under an always policy', async (_label, failure) => {
+    const adapter = new ScriptedAdapter([failure, textResponse('never reached')])
+    ;({ ctx: context } = await harness(adapter, {
+      mock: alwaysConfig({ initialDelayMs: 1, maxDelayMs: 1, jitterRatio: 0 }),
+    }))
+    const agent = await context.agentLoop.create(brandString<SessionId>('retry-always-refused'), { provider: 'mock', model: 'mock' })
+    const idle = waitForIdle(context, agent)
+    agent.followup(createUserMessage({ content: [{ type: 'text', text: 'go' }], source: { kind: 'user' } }))
+    await idle
+    expect(adapter.requests).toHaveLength(1)
+  })
+
   it('starts a fresh retry budget when the next step selects another provider', async () => {
     vi.useFakeTimers()
     const adapter = new ScriptedAdapter([

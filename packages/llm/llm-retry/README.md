@@ -7,7 +7,7 @@ kind: "package-reference"
 
 ## Summary
 
-Mount `@hackdevcode/dsh-llm-retry` to retry failed model requests at durable agent-step boundaries. Provider `retryPolicy` settings choose bounded normal-mode retries or unlimited always-mode retries; scheduled attempts reach the session log before backoff, and cancellation leaves consistent history. Retries re-run the failed step in the same open turn, while direct `ctx.llm.stream()` calls remain single-attempt. Each retry is another billed provider request, and always mode continues until success, cancellation, or disposal.
+Mount `@hackdevcode/dsh-llm-retry` to retry failed model requests at durable agent-step boundaries. Provider `retryPolicy` settings choose bounded normal-mode retries or unlimited always-mode retries; scheduled attempts reach the session log before backoff, and cancellation leaves consistent history. Retries re-run the failed step in the same open turn, while direct `ctx.llm.stream()` calls remain single-attempt. Each retry is another billed provider request, and always mode continues until success, cancellation, or disposal, except for failures waiting cannot fix.
 
 ## Table of Contents
 
@@ -45,7 +45,7 @@ Choose it when a composition runs the agent loop and wants durable request recov
 - name: '@hackdevcode/dsh-llm-retry'
 ```
 
-Omission of `retryPolicy` uses normal mode: five retries for `EMPTY_RESPONSE`, `RATE_LIMIT`, `STREAM_CLOSED`, `SERVER`, `TIMEOUT`, and `TRANSPORT`, with bounded exponential backoff from 500 ms and 10 percent jitter. A provider's own `Retry-After` is honoured up to 60 seconds, the wait free tiers commonly ask for. A failed connection (`TRANSPORT`, `STREAM_CLOSED`) gets the separate `networkRetries` budget, 40 by default: with the 60-second delay cap that waits out about half an hour offline, and the failed step then runs again from where it stopped. Normal mode can change its finite budgets, eligible codes, and backoff; always mode asks downstream recovery first, then retries every model-request failure without an attempt limit, stopping only on success, cancellation, or plugin disposal.
+Omission of `retryPolicy` uses normal mode: five retries for `EMPTY_RESPONSE`, `RATE_LIMIT`, `STREAM_CLOSED`, `SERVER`, `TIMEOUT`, and `TRANSPORT`, with bounded exponential backoff from 500 ms and 10 percent jitter. A provider's own `Retry-After` is honoured up to 60 seconds, the wait free tiers commonly ask for. A failed connection (`TRANSPORT`, `STREAM_CLOSED`) gets the separate `networkRetries` budget, 40 by default: with the 60-second delay cap that waits out about half an hour offline, and the failed step then runs again from where it stopped. Normal mode can change its finite budgets, eligible codes, and backoff; always mode asks downstream recovery first, then retries every model-request failure without an attempt limit, stopping only on success, cancellation, or plugin disposal. It never retries a refused or missing key (`INVALID_CREDENTIAL`, `MISSING_CREDENTIAL`, `NO_CREDENTIAL_STORE`, HTTP 401 or 403), an empty balance (`ACCOUNT_QUOTA`), or a request the provider rejects (`INVALID_REQUEST`, `CONTENT_REFUSED`, `CONTEXT_WINDOW_EXCEEDED`, `MODEL_UNSUPPORTED`, `NO_ADAPTER`, `INVALID_CONFIG`): those go to the next recovery, such as failover.
 
 ### What you can observe
 

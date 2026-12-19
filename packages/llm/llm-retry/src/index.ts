@@ -58,6 +58,12 @@ async function settleDownstream(
   }
 }
 
+/** Failures the `always` policy never retries, since only a person or a different route can fix them. */
+const NEVER_RETRIED: ReadonlySet<string> = new Set([
+  'INVALID_CREDENTIAL', 'MISSING_CREDENTIAL', 'NO_CREDENTIAL_STORE', 'ACCOUNT_QUOTA', 'INVALID_REQUEST',
+  'CONTENT_REFUSED', 'CONTEXT_WINDOW_EXCEEDED', 'MODEL_UNSUPPORTED', 'NO_ADAPTER', 'INVALID_CONFIG',
+])
+
 function localDelay(config: ResolvedRetryPolicy, retry: number, random: () => number): number {
   const exponent = Math.min(retry - 1, 1024)
   const exponential = Math.min(config.initialDelayMs * 2 ** exponent, config.maxDelayMs)
@@ -198,6 +204,9 @@ export async function apply(ctx: Context, config: Config = {}, internals: RetryI
     const llmRetryProjectionHandle = await projectionReady
     if (signal.aborted || ctx.fiber.uid === null || lifetime.signal.aborted) return
     if (policy.mode === 'always') {
+      // Waiting cannot fix a refused key, an empty balance or a request the provider rejects: hand these to the next
+      // recovery (failover) instead of retrying them forever.
+      if (NEVER_RETRIED.has(failure.code) || failure.status === 401 || failure.status === 403) return next()
       const fusedSignal = AbortSignal.any([signal, lifetime.signal])
       // The loop and plugin lifetime stay open until delegated recovery settles.
       // An abort then wins before the decision or fallback can mutate later state.

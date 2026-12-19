@@ -3162,6 +3162,11 @@ export interface LlmRuntimeConfig {
    * outage or exhausted quota does not stop the run. Defaults to true.
    */
   localFallback?: boolean
+  /**
+   * Model the local fallback uses, as `model` or `route/model` (for example `ollama/qwen3:14b`); without it, the first
+   * listed model of an Ollama route that is not an embedding or reranking model.
+   */
+  localFallbackModel?: string
 }
 
 /** One provider and exact model route in an ordered failover chain. */

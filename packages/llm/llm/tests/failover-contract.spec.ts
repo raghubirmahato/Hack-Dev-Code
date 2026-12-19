@@ -128,6 +128,27 @@ describe('failover on outages, ending at local Ollama', () => {
     expect(primary.calls).toHaveLength(1)
   })
 
+  it('skips embedding models for the local fallback, or uses the pinned localFallbackModel', async () => {
+    const ctx = new Context()
+    contexts.push(ctx)
+    await ctx.plugin(LlmRuntime, {})
+    const primary = new RecordingAdapter(undefined, outage())
+    const local = new LocalAdapter(['nomic-embed-text', 'gemma4', 'qwen3'], () => okText('served locally'))
+    ctx.llm.registerAdapter(['primary'], primary)
+    ctx.llm.registerAdapter(['ollama'], local)
+    await collect(ctx.llm.stream({ provider: 'primary', model: 'p-1', messages: [message()] }))
+    expect(local.calls.map(call => call.model)).toEqual(['gemma4'])
+
+    const pinnedCtx = new Context()
+    contexts.push(pinnedCtx)
+    await pinnedCtx.plugin(LlmRuntime, { localFallbackModel: 'ollama/qwen3' })
+    const pinnedLocal = new LocalAdapter(['gemma4', 'qwen3'], () => okText('served locally'))
+    pinnedCtx.llm.registerAdapter(['primary'], new RecordingAdapter(undefined, outage()))
+    pinnedCtx.llm.registerAdapter(['ollama'], pinnedLocal)
+    await collect(pinnedCtx.llm.stream({ provider: 'primary', model: 'p-1', messages: [message()] }))
+    expect(pinnedLocal.calls.map(call => call.model)).toEqual(['qwen3'])
+  })
+
   it('keeps a failure the provider gives on the merits, and honours localFallback: false', async () => {
     const ctx = new Context()
     contexts.push(ctx)

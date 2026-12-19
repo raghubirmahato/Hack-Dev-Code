@@ -389,7 +389,15 @@ export interface LlmRuntimeConfig {
    * outage or exhausted quota does not stop the run. Defaults to true.
    */
   localFallback?: boolean
+  /**
+   * Model the local fallback uses, as `model` or `route/model` (for example `ollama/qwen3:14b`); without it, the first
+   * listed model of an Ollama route that is not an embedding or reranking model.
+   */
+  localFallbackModel?: string
 }
+
+/** Model ids of local models that cannot hold a chat: embedding, reranking and speech models. */
+const NON_CHAT_MODEL = /embed|rerank|bge-|minilm|mxbai|whisper|e5-/iu
 
 const failoverRouteSchema: s<FailoverRoute> = s.object({
   provider: s.string().required().description('Registered provider route id to try next (for example "deepseek-api-key" or "ollama").'),
@@ -409,6 +417,8 @@ export class LlmRuntime extends TypertRemoteService {
     localFallback: s.boolean()
       .default(true)
       .description('When every route is down or out of quota, try a configured local Ollama route (ollama, ollama-2, ...) last.'),
+    localFallbackModel: s.string()
+      .description('Model the local fallback uses, as model or route/model; defaults to the first chat model listed.'),
   })
 
   private adapters = new Map<string, AdapterRegistration>()
@@ -429,7 +439,12 @@ export class LlmRuntime extends TypertRemoteService {
     super(ctx, 'llm')
     this.failoverPool = new RouteFailoverPool(config.failover ?? [])
     this.localFallback = config.localFallback ?? true
+    const pinned = config.localFallbackModel?.trim()
+    this.localFallbackModel = pinned === undefined || pinned === '' ? undefined : pinned
   }
+
+  /** The pinned local fallback model, as `model` or `route/model`. */
+  private readonly localFallbackModel: string | undefined
 
   /** Whether a configured local Ollama route ends every failover chain. */
   private readonly localFallback: boolean
@@ -455,7 +470,10 @@ export class LlmRuntime extends TypertRemoteService {
         this.ctx.logger.debug(`llm: local fallback "${provider}" has no models: ${String(error)}`)
         continue
       }
-      const model = models.find(entry => !attempted.has(failoverRouteKey({ provider, model: entry.id })))
+      const pinned = this.localFallbackModel
+      const usable = (entry: LlmModelInfo): boolean => !attempted.has(failoverRouteKey({ provider, model: entry.id }))
+        && (pinned === undefined ? !NON_CHAT_MODEL.test(entry.id) : pinned === entry.id || pinned === `${provider}/${entry.id}`)
+      const model = models.find(usable)
       if (model !== undefined) return { provider, model: model.id }
     }
     return undefined
