@@ -3141,6 +3141,30 @@ export interface Config {
 ```
 <!-- END GENERATED config-catalog:@hackdevcode/dsh-linear -->
 
+<!-- BEGIN GENERATED config-catalog:@hackdevcode/dsh-live-talk -->
+<a id="hackdevcodedsh-live-talk"></a>
+
+## `@hackdevcode/dsh-live-talk`
+
+- `inject`: `typert`
+- `source`: [`packages/media/live-talk/src/index.ts`](../packages/media/live-talk/src/index.ts)
+
+```ts config-catalog
+/** Live talk settings. */
+export interface Config {
+  /**
+   * Reasoning effort used while Live talk is on, so spoken requests are answered quickly; the Session's previous
+   * effort comes back when Live talk stops. `keep` leaves the effort alone.
+   */
+  reasoningEffort: 'off' | 'low' | 'keep'
+  /** Tool groups loaded when Live talk starts, so the first spoken request does not spend a step loading them. */
+  preloadToolGroups: string[]
+  /** Sample the computer's speaker output (Windows), so speech heard while music or video plays needs the wake phrase. */
+  outputMeter: boolean
+}
+```
+<!-- END GENERATED config-catalog:@hackdevcode/dsh-live-talk -->
+
 <!-- BEGIN GENERATED config-catalog:@hackdevcode/dsh-llm -->
 <a id="hackdevcodedsh-llm"></a>
 
@@ -7964,7 +7988,6 @@ These load from a `cordis.yml` entry with no `config:` block; they declare no co
 | `@hackdevcode/dsh-im-connector` | `im` · `satori` · `storageDomain` · `credentials` | [`packages/experimental/im-connector/src/index.ts`](../packages/experimental/im-connector/src/index.ts) |
 | `@hackdevcode/dsh-im-connector-lark` | `imConnector` · `http` | [`packages/experimental/im-connector-lark/src/index.ts`](../packages/experimental/im-connector-lark/src/index.ts) |
 | `@hackdevcode/dsh-im-telegram-store` | `credentials` · `storageDomain` | [`packages/experimental/im-telegram-store/src/index.ts`](../packages/experimental/im-telegram-store/src/index.ts) |
-| `@hackdevcode/dsh-live-talk` | `typert` | [`packages/media/live-talk/src/index.ts`](../packages/media/live-talk/src/index.ts) |
 | `@hackdevcode/dsh-lsp` | — | [`packages/lsp/lsp/src/index.ts`](../packages/lsp/lsp/src/index.ts) |
 | `@hackdevcode/dsh-mcp-account` | `mcpManager` · `connectorAccounts` | [`packages/mcp/mcp-account/src/index.ts`](../packages/mcp/mcp-account/src/index.ts) |
 | `@hackdevcode/dsh-mcp-resources` | `tools` | [`packages/mcp/mcp-resources/src/index.ts`](../packages/mcp/mcp-resources/src/index.ts) |

@@ -225,6 +225,7 @@ export const VIEWER_ENDPOINT_CLASSES = {
   'liveTalk/overlayState': 'owner-only', // owner live talk overlay state on the owner's screen
   'liveTalk/prefetch': 'owner-only', // owner live talk prefetch on the owner's device
   'liveTalk/reportTurnOutcome': 'owner-only', // owner live talk self-improvement telemetry
+  'liveTalk/outputPeak': 'owner-only', // owner live talk computer output level, read for the owner's microphone
   'liveTalk/setActive': 'owner-only', // owner live talk voice guidance toggle
   'liveTalk/setOverlayAnnotations': 'owner-only', // owner live talk overlay annotations on the owner's screen
   'liveTalk/clearOverlayAnnotations': 'owner-only', // owner live talk overlay annotations on the owner's screen

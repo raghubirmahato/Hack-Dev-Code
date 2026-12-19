@@ -291,6 +291,12 @@ function registerUi(ctx: Context): void {
       speakFallback: speakWithSystemVoice,
       ...(liveRemote === undefined ? {} : {
         reportOutcome: async (outcome) => { await liveRemote.reportTurnOutcome(outcome) },
+        outputPeak: async (from: number, to: number) => {
+          // An older Host without the meter, or one that cannot read the level, leaves media detection off.
+          if (typeof liveRemote.outputPeak !== 'function') return undefined
+          const result = await liveRemote.outputPeak({ sessionId, from, to })
+          return result.ok && result.value.peak !== null ? result.value.peak : undefined
+        },
         prefetch: async (signal: AbortSignal) => {
           const isAborted = (): boolean => signal.aborted
           if (isAborted() || typeof liveRemote.prefetch !== 'function') return undefined

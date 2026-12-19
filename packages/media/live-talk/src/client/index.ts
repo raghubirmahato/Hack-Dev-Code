@@ -6,6 +6,8 @@ export {
   isNonSpeechTranscript,
   silentWave,
   isOwnVoice,
+  afterWakePhrase,
+  MEDIA_PEAK,
   speakableText,
   isStopPhrase,
   LiveTalkController,

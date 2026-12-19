@@ -10,6 +10,18 @@ export interface LiveTalkToggleRequest {
   readonly active: boolean
 }
 
+/** Request for the loudest computer output during a span, in milliseconds since the epoch. */
+export interface LiveTalkOutputPeakRequest {
+  readonly sessionId: SessionId
+  readonly from: number
+  readonly to: number
+}
+
+/** The loudest computer output during a span, from 0 to 1, or null where it cannot be read. */
+export interface LiveTalkOutputPeak {
+  readonly peak: number | null
+}
+
 /** Query request checking whether Live talk is active for one Session. */
 export interface LiveTalkQueryRequest {
   readonly sessionId: SessionId

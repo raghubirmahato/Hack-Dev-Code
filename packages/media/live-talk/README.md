@@ -15,9 +15,15 @@ The Client follows the conversation's running state from the Session list. When 
 
 ## Listening while it speaks
 
-Live talk keeps listening while it works and while it speaks. Long jobs go to background subagents, so the turn ends and the next request can start; each finished job wakes a new turn whose reply is spoken. A reply that arrives while another is playing waits and plays next, up to eight; speech from the person, a pause or a stop drops the waiting replies. Speech heard during its own reply ducks the voice to 15% instead of stopping it, and the utterance is transcribed. When most of its words are in what Live talk is saying, or said in the last 2.5 seconds, it is Live talk's own voice coming back through the microphone (browser echo cancellation misses this on many laptops), so it is dropped and the volume comes back. Anything else stops the voice and is handled as the person's next request; a stop phrase still ends Live talk first. A duck with no utterance after four seconds restores the volume. The system voice cannot duck, so it keeps speaking until an utterance that is not its own words stops it.
+Live talk keeps listening while it works and while it speaks. Long jobs go to background subagents, so the turn ends and the next request can start; each finished job wakes a new turn whose reply is spoken. A reply that arrives while another is playing waits and plays next, up to eight; speech from the person, a pause or a stop drops the waiting replies. Speech heard during its own reply ducks the voice to 15% instead of stopping it, and the utterance is transcribed. When most of its words are in what Live talk was saying while that speech was heard, or up to 2.5 seconds after (measured from when the speech was heard, so a transcript that arrives seconds later is still recognized), it is Live talk's own voice coming back through the microphone (browser echo cancellation misses this on many laptops), so it is dropped and the volume comes back. Anything else stops the voice and is handled as the person's next request; a stop phrase still ends Live talk first. A duck with no utterance after four seconds restores the volume. The system voice cannot duck, so it keeps speaking until an utterance that is not its own words stops it.
 
 Each utterance is transcribed with local Whisper when it is installed, with language detection, whatever voice input is set to: Whisper Small stays accurate in English and keeps Hindi and Nepali in Devanagari, where SenseVoice returns other-language text. Without Whisper the dictation selection is used.
+
+## Music, video and speed
+
+On Windows the Host samples the computer's speaker output every 100 ms through Core Audio while Live talk is on (`outputMeter`, default on). Speech heard while the computer plays music or video (a peak of at least 0.02, outside Live talk's own replies) counts only when it starts with the wake phrase, "Hack Dev" (also "hey Hack Dev", "Hack Dev Code"); the request after it is sent and lyrics or a video's speech are ignored, with a note on the Live button. Stop phrases still end Live talk. Elsewhere, or where the level cannot be read, every utterance counts as before.
+
+When Live talk starts on a Session it loads the `desktop` and `chrome` tool groups (`preloadToolGroups`), so the first spoken request does not spend a model step loading them, and switches the Session to `low` reasoning effort (`reasoningEffort`; `off` or `keep` also work) when its model offers it. The previous effort comes back when Live talk stops, unless another model was chosen meanwhile. In a recorded Live session, model thinking took 4 to 27 seconds per step while the tools themselves took under 3 seconds.
 
 ## Overlay collaboration and control gate
 
@@ -59,7 +65,7 @@ The person is speaking to you by voice and may not be looking at the screen.
 
 #### Token effect
 
-About 215 tokens per prompt while Live talk is active on that Session; 0 tokens on ordinary text chats.
+About 215 tokens per prompt while Live talk is active on that Session; 0 tokens on ordinary text chats. The preloaded `desktop` and `chrome` tool groups add their tool definitions to every request while Live talk is on, which a spoken desktop or browser task would otherwise load in its first step anyway.
 
 #### KV Cache effect
 

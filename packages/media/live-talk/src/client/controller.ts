@@ -115,6 +115,11 @@ export interface LiveTalkPorts {
    * no audio in time (still downloading, not set up, failed). Resolves when speech ends or `signal` aborts.
    */
   speakFallback?: (text: string, languageHint: string | undefined, signal: AbortSignal) => Promise<void>
+  /**
+   * Optional: the loudest sound the computer itself played between two moments (milliseconds since the epoch), from
+   * 0 to 1, or undefined where it cannot be read. Speech heard while music or video plays then needs the wake phrase.
+   */
+  outputPeak?: (from: number, to: number) => Promise<number | undefined>
   /** Optional outcome reporter for V7 self-improvement ingestion. */
   reportOutcome?: (outcome: LiveTalkOutcomeRequest) => Promise<void>
   /**
@@ -135,6 +140,31 @@ export const DUCK_VOLUME = 0.15
 const DUCK_RELEASE_MS = 4_000
 /** How long after Live talk stops speaking an utterance can still be its own voice coming back. */
 const ECHO_TAIL_MS = 2_500
+/** How long Live talk remembers what it said, for recognizing its own voice in a late transcript. */
+const SPOKEN_MEMORY_MS = 60_000
+/** Output level above which the computer is playing music or video rather than being quiet. */
+export const MEDIA_PEAK = 0.02
+/** Pause the phrase detector waits after speech before it ends an utterance, in milliseconds. */
+const UTTERANCE_SILENCE_MS = 650
+
+/**
+ * The wake phrase at the start of a transcript, such as "Hack Dev" or "hey Hack Dev Code", with what follows it. Common
+ * mishearings count too ("Hacked Dev", "Hackdev", "Hack Def"), because recognizers rarely write the name exactly.
+ * Speech heard while the computer plays music or video counts as a request only with it.
+ */
+const WAKE_PHRASE
+  = /^\s*(?:(?:hey|hi|ok|okay)[\s,]+)?h[ae](?:cked|ck|g|k|x)[\s-]*(?:dev|deb|def|death|tape|dave)(?:[\s-]*code)?\b[\s,.!?:;-]*/iu
+
+/**
+ * Split off the wake phrase.
+ * @param text - the transcript.
+ * @returns the request after the wake phrase, or undefined when the transcript does not start with it.
+ */
+export function afterWakePhrase(text: string): string | undefined {
+  const match = WAKE_PHRASE.exec(text)
+  return match === null ? undefined : text.slice(match[0].length).trim()
+}
+
 /** Share of an utterance's words found in what Live talk is saying that marks it as its own voice. */
 const ECHO_WORD_SHARE = 0.6
 
@@ -546,6 +576,8 @@ export class LiveTalkController {
   private spokenText = ''
   /** When Live talk last stopped speaking. */
   private spokeUntil = 0
+  /** What Live talk said recently and when; `until` is infinite while it is still speaking. */
+  private readonly recentReplies: { text: string; from: number; until: number }[] = []
   /** Restores the volume when heard speech never became an utterance. */
   private duckTimer: ReturnType<typeof setTimeout> | undefined
   private activePlayer: LivePcmPlayer | undefined
@@ -763,6 +795,9 @@ export class LiveTalkController {
     const abort = new AbortController()
     this.speakAbort = abort
     this.spokenText = markdown
+    const said = { text: markdown, from: Date.now(), until: Number.POSITIVE_INFINITY }
+    this.recentReplies.push(said)
+    while (this.recentReplies.length > 0 && Date.now() - (this.recentReplies[0]?.until ?? 0) > SPOKEN_MEMORY_MS) this.recentReplies.shift()
     const player = this.ports.createPlayer()
     this.activePlayer = player
     this.state.set({ ...this.state.getSnapshot(), phase: 'speaking' })
@@ -780,6 +815,7 @@ export class LiveTalkController {
       }
       if (this.speakAbort === abort) this.speakAbort = undefined
       this.spokeUntil = Date.now()
+      said.until = this.spokeUntil
       if (this.duckTimer !== undefined) { clearTimeout(this.duckTimer); this.duckTimer = undefined }
       const current = this.state.getSnapshot()
       if (current.active && !current.paused && current.phase === 'speaking') {
@@ -888,6 +924,9 @@ export class LiveTalkController {
   enqueueUtterance(wav: Uint8Array): Promise<void> {
     const snap = this.state.getSnapshot()
     if (!snap.active || snap.paused) return this.utteranceQueue
+    // When the speech was heard: it ended a pause ago, and lasted as long as the 16 kHz 16-bit WAV after its header.
+    const heardTo = Date.now() - UTTERANCE_SILENCE_MS
+    const heard = { from: heardTo - Math.max(0, wav.byteLength - 44) / 32, to: heardTo }
     this.cancelSpeculation('stale')
     // The utterance a pause ended reuses the recognition that started early in that same pause.
     const early = this.early
@@ -895,7 +934,7 @@ export class LiveTalkController {
     this.pendingCount += 1
     this.state.set({ ...this.state.getSnapshot(), pendingUtterances: this.pendingCount })
     this.utteranceQueue = this.utteranceQueue
-      .then(() => this.processUtterance(wav, early?.result))
+      .then(() => this.processUtterance(wav, early?.result, heard))
       .catch(() => {
         // Keep the serialized utterance queue alive after an individual transcription failure.
       })
@@ -969,7 +1008,7 @@ export class LiveTalkController {
     this.early = undefined
   }
 
-  private async processUtterance(wav: Uint8Array, early?: Promise<LiveTranscript>): Promise<void> {
+  private async processUtterance(wav: Uint8Array, early?: Promise<LiveTranscript>, heard?: { from: number; to: number }): Promise<void> {
     const signal = this.sessionAbort?.signal
     const initial = this.state.getSnapshot()
     if (signal === undefined || signal.aborted || !initial.active || initial.paused) return
@@ -991,7 +1030,7 @@ export class LiveTalkController {
     }
     const afterTranscribe = this.state.getSnapshot()
     if (isAborted(signal) || !afterTranscribe.active || afterTranscribe.paused) return
-    const text = transcript.text.trim()
+    let text = transcript.text.trim()
     // Music, room noise and recognizer phantoms become text too; none of it is a request. Stop phrases still count.
     if (text.length === 0 || (isNonSpeechTranscript(text) && !isStopPhrase(text))) {
       this.unduck()
@@ -1009,11 +1048,34 @@ export class LiveTalkController {
     }
 
     // Live talk's own voice coming back through the microphone is dropped; the person talking over it stops it.
-    if (this.speakingRecently() && isOwnVoice(text, this.spokenText)) {
+    // Measured from when the speech was heard, not when its transcript arrived: a slow transcript of its own reply
+    // can arrive seconds after the reply ended.
+    const span = heard ?? { from: Date.now(), to: Date.now() }
+    const echoes = this.recentReplies.filter(said => span.from <= said.until + ECHO_TAIL_MS && span.to >= said.from)
+    if ((this.speakingRecently() && isOwnVoice(text, this.spokenText)) || echoes.some(said => isOwnVoice(text, said.text))) {
       this.unduck()
       const latest = this.state.getSnapshot()
       if (latest.phase === 'thinking') this.state.set({ ...latest, phase: this.activePlayer !== undefined ? 'speaking' : this.ports.isTurnRunning() ? 'working' : 'listening' })
       return
+    }
+    // Music or video the computer plays is heard as speech too: while it plays, only a request that starts with the
+    // wake phrase counts. Speech overlapping Live talk's own voice is judged by the echo check above instead.
+    if (echoes.length === 0 && this.ports.outputPeak !== undefined) {
+      const peak = await this.ports.outputPeak(span.from, span.to).catch(() => undefined)
+      if (peak !== undefined && peak >= MEDIA_PEAK) {
+        const request = afterWakePhrase(text)
+        if (request === undefined || request.length === 0) {
+          this.unduck()
+          const latest = this.state.getSnapshot()
+          this.state.set({
+            ...latest,
+            phase: this.activePlayer !== undefined ? 'speaking' : this.ports.isTurnRunning() ? 'working' : 'listening',
+            error: 'Music or video is playing, so speech was ignored. Start with "Hack Dev" to give a request.',
+          })
+          return
+        }
+        text = request
+      }
     }
     if (this.activePlayer !== undefined || this.speakAbort !== undefined) this.stopSpeaking()
 

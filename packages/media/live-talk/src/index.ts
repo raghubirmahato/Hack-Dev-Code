@@ -1,5 +1,10 @@
 /** Host service and Remote namespace owning Live talk session state, fixed prompt guidance, overlay collaboration, and outcomes. */
 import { Context } from '@hackdevcode/cordis'
+import type {} from '@hackdevcode/dsh-agent'
+import type { ModelSelection } from '@hackdevcode/dsh-agent'
+import type {} from '@hackdevcode/dsh-llm'
+import type {} from '@hackdevcode/dsh-tools'
+import z from '@hackdevcode/schemastery'
 import type {} from '@hackdevcode/dsh-system-prompt'
 import type {} from '@hackdevcode/dsh-session'
 // Type-only: optional website playbooks service read through `ctx.get` for learned voice preferences.
@@ -7,6 +12,7 @@ import type {} from '@hackdevcode/dsh-website-playbooks'
 import type { SessionId } from '@hackdevcode/dsh-session/types'
 import { Remote, TypertRemoteService } from '@hackdevcode/dsh-typert-protocol'
 import { LIVE_TALK_GUIDANCE_SECTION, LIVE_TALK_GUIDANCE_TEXT, LIVE_TALK_PREFERENCES_SECTION } from './guidance.ts'
+import { OutputMeter } from './output-meter.ts'
 import type {
   LiveTalkCuaActionEvent,
   LiveTalkCuaBeforeActionEvent,
@@ -27,6 +33,8 @@ import type {
   LiveTalkPointerAnnotation,
   LiveTalkPrefetchRequest,
   LiveTalkPrefetchResult,
+  LiveTalkOutputPeak,
+  LiveTalkOutputPeakRequest,
   LiveTalkQueryRequest,
   LiveTalkReply,
   LiveTalkRippleAnnotation,
@@ -78,6 +86,25 @@ declare module '@hackdevcode/cordis' {
     'cua/before-action'(event: LiveTalkCuaBeforeActionEvent, next: () => Promise<void>): Promise<void>
   }
 }
+
+/** Live talk settings. */
+export interface Config {
+  /**
+   * Reasoning effort used while Live talk is on, so spoken requests are answered quickly; the Session's previous
+   * effort comes back when Live talk stops. `keep` leaves the effort alone.
+   */
+  reasoningEffort: 'off' | 'low' | 'keep'
+  /** Tool groups loaded when Live talk starts, so the first spoken request does not spend a step loading them. */
+  preloadToolGroups: string[]
+  /** Sample the computer's speaker output (Windows), so speech heard while music or video plays needs the wake phrase. */
+  outputMeter: boolean
+}
+
+export const Config: z<Partial<Config>, Config> = z.object({
+  reasoningEffort: z.union(['off', 'low', 'keep']).default('low'),
+  preloadToolGroups: z.array(z.string().min(1)).default(['desktop', 'chrome']),
+  outputMeter: z.boolean().default(true),
+})
 
 /** How long a Computer Use ripple remains in overlay state before it is cleared. */
 export const CUA_RIPPLE_TTL_MS = 800
@@ -230,9 +257,14 @@ export default class LiveTalkService extends TypertRemoteService {
   private readonly preferenceSnapshots = new Map<SessionId, string>()
   /** Pending transient ripple removal timers keyed by session and ripple id. */
   private readonly rippleTimers = new Map<string, OverlayTimer>()
+  /** Each active Session's model selection from before Live talk lowered its reasoning effort. */
+  private readonly previousSelections = new Map<SessionId, ModelSelection>()
+  private readonly meter = new OutputMeter()
+  private readonly config: Config
 
-  constructor(ctx: Context) {
+  constructor(ctx: Context, config?: Config) {
     super(ctx, 'liveTalk', { namespace: 'liveTalk' })
+    this.config = config ?? Config({})
     ctx.inject(['systemPrompt'], (scope) => {
       const order = scope.systemPrompt.getSectionOrder('CUSTOM_INSTRUCTIONS') + 40
       scope.on('system-prompt/assemble', async (_assembly, context, next) => {
@@ -357,6 +389,7 @@ export default class LiveTalkService extends TypertRemoteService {
       await next()
     })
     ctx.effect(() => () => {
+      this.meter.stop()
       for (const pending of this.rippleTimers.values()) clearTimeout(pending.timer)
       this.rippleTimers.clear()
       this.activeSessions.clear()
@@ -392,8 +425,12 @@ export default class LiveTalkService extends TypertRemoteService {
       if (control.paused || control.takeover || control.stopped) {
         this.applyControl(request.sessionId, 'resume', 'host')
       }
+      if (this.config.outputMeter) this.meter.start()
+      this.prepareAgent(request.sessionId)
     } else {
       this.activeSessions.delete(request.sessionId)
+      if (this.activeSessions.size === 0) this.meter.stop()
+      this.restoreEffort(request.sessionId)
       this.replies.delete(request.sessionId)
       this.turnProgress.delete(request.sessionId)
       this.preferenceSnapshots.delete(request.sessionId)
@@ -401,6 +438,57 @@ export default class LiveTalkService extends TypertRemoteService {
       this.overlays.delete(request.sessionId)
     }
     return { sessionId: request.sessionId, active: this.activeSessions.has(request.sessionId) }
+  }
+
+  /**
+   * Make a Session's agent quick to answer by voice: lower its reasoning effort and load the tool groups spoken
+   * requests use. Either step is skipped where it does not apply; neither failure stops Live talk.
+   * @param sessionId - the Session Live talk started on.
+   */
+  private prepareAgent(sessionId: SessionId): void {
+    const agent = this.ctx.get('agents')?.get(sessionId)
+    if (agent === undefined) return
+    const tools = this.ctx.get('tools')
+    if (tools !== undefined && this.config.preloadToolGroups.length > 0) tools.loadGroups(agent, this.config.preloadToolGroups)
+    const effort = this.config.reasoningEffort
+    const current = agent.model.current()
+    if (effort === 'keep' || current === undefined || current.reasoningEffort === effort || this.previousSelections.has(sessionId)) return
+    const lowered: ModelSelection = { ...current, reasoningEffort: effort as ModelSelection['reasoningEffort'] & string }
+    const llm = this.ctx.get('llm')
+    // Only a route that accepts the lower effort gets it; the Session keeps its own effort otherwise.
+    void (llm === undefined ? Promise.resolve() : llm.resolveCallConfig(lowered).then(() => undefined)).then(() => {
+      if (!this.activeSessions.has(sessionId) || this.ctx.get('agents')?.get(sessionId) !== agent) return
+      this.previousSelections.set(sessionId, { ...current })
+      agent.model.select(lowered)
+    }, (error: unknown) => {
+      this.ctx.logger.debug('live-talk: keeping the Session reasoning effort, the route refused %s: %s', effort, error)
+    })
+  }
+
+  /**
+   * Give a Session back the reasoning effort it had before Live talk, unless someone chose another model since.
+   * @param sessionId - the Session Live talk stopped on.
+   */
+  private restoreEffort(sessionId: SessionId): void {
+    const previous = this.previousSelections.get(sessionId)
+    this.previousSelections.delete(sessionId)
+    if (previous === undefined) return
+    const agent = this.ctx.get('agents')?.get(sessionId)
+    const current = agent?.model.current()
+    if (agent === undefined || current === undefined) return
+    if (current.provider !== previous.provider || current.model !== previous.model) return
+    agent.model.select(previous)
+  }
+
+  /**
+   * The loudest sound the computer played between two moments, for telling music or video from speech in the room.
+   * @param request - the Session and the span, in milliseconds since the epoch.
+   * @returns the peak level from 0 to 1, or null where the level cannot be read.
+   */
+  @Remote
+  outputPeak(request: LiveTalkOutputPeakRequest): LiveTalkOutputPeak {
+    if (!this.activeSessions.has(request.sessionId) || !this.config.outputMeter) return { peak: null }
+    return { peak: this.meter.peak(request.from, request.to) ?? null }
   }
 
   /**

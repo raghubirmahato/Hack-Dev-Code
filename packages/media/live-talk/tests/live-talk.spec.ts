@@ -23,6 +23,7 @@ import LlmRuntime, {
 } from '@hackdevcode/dsh-llm'
 import ReadAloudController from '@hackdevcode/dsh-read-aloud'
 import { type SessionId } from '@hackdevcode/dsh-session'
+import type { ReasoningEffortId } from '@hackdevcode/dsh-llm/types'
 import SessionStore from '@hackdevcode/dsh-session-store'
 import { createLiveSession, createUnpublishedSession, MemorySessionDataService } from '@hackdevcode/dsh-agent-loop-testkit'
 import SessionProjectionRegistry from '@hackdevcode/dsh-session-projection'
@@ -30,8 +31,9 @@ import SystemPromptService from '@hackdevcode/dsh-system-prompt'
 import TextToSpeech from '@hackdevcode/dsh-text-to-speech'
 import type { SynthesisProviderId } from '@hackdevcode/dsh-text-to-speech/types'
 import * as NativeToolRegistry from '@hackdevcode/dsh-tool-registry-native'
-import ToolRuntime from '@hackdevcode/dsh-tools'
+import ToolRuntime, { defineTool } from '@hackdevcode/dsh-tools'
 import LiveTalkService, {
+  Config as LiveTalkConfig,
   LIVE_TALK_GUIDANCE_SECTION,
   LIVE_TALK_GUIDANCE_TEXT,
 } from '../src/index.ts'
@@ -937,5 +939,48 @@ describe('V5 end-to-end scripted agent with two utterances (second mid-turn) and
     expect(controller.state.getSnapshot().error).toBeUndefined()
 
     await controller.stop()
+  })
+})
+
+describe('making a Session quick to answer by voice', () => {
+  it('lowers the reasoning effort and loads the desktop tools while Live talk is on, then restores the effort', async () => {
+    const ctx = new Context()
+    roots.push(ctx)
+    ctx.provide('typert' as never, { register: () => () => {} } as never)
+    await ctx.plugin(LlmRuntime)
+    await ctx.plugin(SessionStore)
+    await ctx.plugin(MemorySessionDataService)
+    await ctx.plugin(SessionProjectionRegistry)
+    await ctx.plugin(SystemPromptService)
+    await ctx.plugin(ToolRuntime)
+    await ctx.plugin(NativeToolRegistry)
+    await ctx.plugin(AgentRegistry)
+    await ctx.plugin(AgentLoop, { agents: [] })
+    // A model that offers low and high reasoning effort.
+    class ReasoningAdapter extends ScriptedLiveTalkAdapter {
+      override resolveModel(provider: string, model: string): Promise<LlmResolvedModelInfo> {
+        return Promise.resolve({
+          id: model, provider, name: 'Scripted',
+          reasoning: { efforts: ['low', 'high'].map(id => ({ id: brandString<ReasoningEffortId>(id), name: id })) },
+        } as LlmResolvedModelInfo)
+      }
+    }
+    ctx.llm.registerAdapter(['mock'], new ReasoningAdapter())
+    ctx.tools.register(defineTool({
+      name: 'screen', description: 'The screen operation.', parameters: {},
+      output: { schema: { type: 'string' }, render: (_args, value) => [{ type: 'text', text: value }] },
+      execute() { return Promise.resolve('ran') },
+    }), { group: { name: 'desktop', description: 'operate the desktop' } })
+    const liveTalk = new LiveTalkService(ctx, LiveTalkConfig({ outputMeter: false }))
+    const sid = brandString<SessionId>('quick-voice')
+    const agent = await ctx.agentLoop.create(sid, { provider: 'mock', model: 'scripted' })
+    agent.model.select({ provider: 'mock', model: 'scripted', reasoningEffort: brandString<ReasoningEffortId>('high') })
+
+    liveTalk.setActive({ sessionId: sid, active: true })
+    await vi.waitFor(() => { expect(agent.model.current()?.reasoningEffort).toBe('low') })
+    expect(ctx.tools.groups.isLoaded(agent, 'desktop')).toBe(true)
+
+    liveTalk.setActive({ sessionId: sid, active: false })
+    expect(agent.model.current()?.reasoningEffort).toBe('high')
   })
 })
