@@ -6837,10 +6837,17 @@ export interface Config {
   /** Minimum admitted goal rounds before the model may self-report `blocked`. */
   blockedAfterConsecutiveRounds?: number
   /**
-   * Whether an automatic goal round must report the checks it ran (`completion_evidence`) to mark its goal complete.
-   * Defaults to true; a direct human request to mark it complete never needs evidence.
+   * Whether an automatic goal round must pass a check before it marks its goal complete. Defaults to true; a direct
+   * human request to mark it complete never needs one.
    */
   requireCompletionEvidence?: boolean
+  /**
+   * The workspace's own completion check (for example `pnpm test`). When set, it is the one run, whatever command the
+   * agent names; otherwise the agent's `check_command` is run.
+   */
+  completionCheckCommand?: string
+  /** Time limit for a completion check, in seconds. Defaults to 900. */
+  completionCheckTimeoutSeconds?: number
 }
 ```
 <!-- END GENERATED config-catalog:@hackdevcode/dsh-tool-goal -->
@@ -7636,6 +7643,25 @@ export interface Config {
 ```
 <!-- END GENERATED config-catalog:@hackdevcode/dsh-web-search-deepseek -->
 
+<!-- BEGIN GENERATED config-catalog:@hackdevcode/dsh-webhook -->
+<a id="hackdevcodedsh-webhook"></a>
+
+## `@hackdevcode/dsh-webhook`
+
+- `inject`: `agents` · `agentDefaultModel` · `agentPresets` · `permissionPresets` · `sessionTitle` · `workspaceRegistry`
+- `source`: [`packages/experimental/webhook/src/index.ts`](../packages/experimental/webhook/src/index.ts)
+
+```ts config-catalog
+/** Delivery journal settings of the webhook runtime. */
+export interface WebhookRuntimeConfig {
+  /** Journal file; defaults to `<DSH_HOME>/webhook/deliveries.json`. */
+  readonly journalPath?: string
+  /** False keeps no journal: deliveries are then neither deduplicated nor replayed after a restart. */
+  readonly journal?: boolean
+}
+```
+<!-- END GENERATED config-catalog:@hackdevcode/dsh-webhook -->
+
 <!-- BEGIN GENERATED config-catalog:@hackdevcode/dsh-webhook-github -->
 <a id="hackdevcodedsh-webhook-github"></a>
 
@@ -7960,7 +7986,6 @@ These load from a `cordis.yml` entry with no `config:` block; they declare no co
 | `@hackdevcode/dsh-tool-session-list` | `tools` · `sessions` · `sessionQuery` · `workspaceRegistry` · `sessionProjections` | [`packages/session-query/tool-session-list/src/index.ts`](../packages/session-query/tool-session-list/src/index.ts) |
 | `@hackdevcode/dsh-tools` | `systemPrompt` | [`packages/core/tools/src/index.ts`](../packages/core/tools/src/index.ts) |
 | `@hackdevcode/dsh-user-questions` | — | [`packages/interaction/user-questions/src/index.ts`](../packages/interaction/user-questions/src/index.ts) |
-| `@hackdevcode/dsh-webhook` | `agents` · `agentDefaultModel` · `agentPresets` · `permissionPresets` · `sessionTitle` · `workspaceRegistry` | [`packages/experimental/webhook/src/index.ts`](../packages/experimental/webhook/src/index.ts) |
 <!-- END GENERATED config-catalog:no-config -->
 
 ## Seam packages (not directly loadable)

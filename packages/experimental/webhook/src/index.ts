@@ -57,6 +57,14 @@ function snapshotDelivery(delivery: VerifiedWebhookDelivery): VerifiedWebhookDel
   return deepFreeze(snapshot)
 }
 
+/** Delivery journal settings of the webhook runtime. */
+export interface WebhookRuntimeConfig {
+  /** Journal file; defaults to `<DSH_HOME>/webhook/deliveries.json`. */
+  readonly journalPath?: string
+  /** False keeps no journal: deliveries are then neither deduplicated nor replayed after a restart. */
+  readonly journal?: boolean
+}
+
 /** Fire-and-forget rule runtime. Session creation is the only built-in action. */
 export class WebhookRuntime extends Service {
   static inject = [
@@ -80,7 +88,7 @@ export class WebhookRuntime extends Service {
    * @param config - `journalPath` for the delivery journal (default `<DSH_HOME>/webhook/deliveries.json`), or
    * `journal: false` to keep none (deliveries are then neither deduplicated nor replayed after a restart).
    */
-  constructor(ctx: Context, config: { readonly journalPath?: string; readonly journal?: boolean } = {}) {
+  constructor(ctx: Context, config: WebhookRuntimeConfig = {}) {
     super(ctx, 'webhookRuntime')
     this.selfCtx = ctx
     if (config.journal !== false) {
