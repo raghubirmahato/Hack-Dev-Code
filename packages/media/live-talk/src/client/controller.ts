@@ -71,7 +71,7 @@ export interface LiveSpeculationResult {
 
 /** Context sent with one Live talk recognition so each phrase is not decoded alone. */
 export interface LiveTranscriptionContext {
-  /** The previous recognized phrase, used as the recognizer prompt for continuity (names, topic, language). */
+  /** The previous recognized phrase, sent as the recognizer prompt for recognizers that use one (names, topic). */
   readonly previousText?: string
 }
 

@@ -259,7 +259,8 @@ function registerUi(ctx: Context): void {
         const result = await ctx.remote.speech.transcribe({
           audioBase64: audioBase64(wav),
           ...liveRecognizer(catalog),
-          // The previous phrase keeps names, topic and language continuous across Live talk phrases.
+          // The previous phrase goes to the recognizer as its prompt. The bundled Whisper build ignores the prompt; a
+          // recognizer that uses it keeps names and topic continuous across phrases.
           ...context?.previousText === undefined ? {} : { initialPrompt: context.previousText },
           cleanup: false,
         }, signal)
