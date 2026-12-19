@@ -20,7 +20,7 @@ import { SpeechDownloadError } from './download-error.ts'
 import { SpeechWhisperError } from './error.ts'
 import { boundWhisperPrompt, SpeechInputError } from './input.ts'
 import { INITIAL_PROMPT_HEADER } from './process-server.ts'
-import { inspectRuntime, prepareRuntime, type RuntimeLock, type RuntimePaths } from './runtime.ts'
+import { inspectRuntime, prepareRouter, prepareRuntime, type RuntimeLock, type RuntimePaths } from './runtime.ts'
 
 const transcriptSchema = z.object({
   text: z.string(),
@@ -242,6 +242,19 @@ export class WhisperWorker {
     for (const listener of this.listeners) listener()
   }
 
+  /**
+   * Download the fast English route in the background for an install prepared before it existed; the next worker
+   * start uses it. Recognition keeps using the main model meanwhile, and a failure only leaves the route off.
+   */
+  private fetchRouter(): void {
+    void prepareRouter(this.config, this.lifetime.signal, this.internals.lockOverride).then((router) => {
+      if (router === undefined || this.runtime === undefined || this.lifetime.signal.aborted) return
+      this.runtime = { ...this.runtime, ...router }
+    }, (error: unknown) => {
+      this.ctx.logger.warn('Speech fast English route could not be downloaded; the main model transcribes everything', error)
+    })
+  }
+
   /** Inspect disk caches on activation; valid resources enter standby without starting a worker. */
   inspect(): void {
     this.runPreparation('inspect', async (signal) => {
@@ -250,6 +263,7 @@ export class WhisperWorker {
       const runtime = await inspectRuntime(this.config, inspection.signal, this.internals.lockOverride)
       inspection.signal.throwIfAborted()
       this.runtime = runtime
+      if (runtime !== undefined && runtime.routerEncoder === undefined && this.config.fastEnglish) this.fetchRouter()
       this.publish({
         phase: runtime ? 'standby' : 'unprepared',
         steps: this.state.steps.map(({ kind }) => ({

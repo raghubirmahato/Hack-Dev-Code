@@ -11,6 +11,11 @@ export interface Config {
   providerId: string
   /** Whisper model variant; `small` balances multilingual accuracy and CPU latency on local machines. */
   model: WhisperModelVariant
+  /**
+   * Transcribe with Whisper tiny first and keep its text for plausible English, so English answers in about 0.15 s;
+   * other languages and doubtful English use `model`. Downloads tiny (about 104 MB) beside the main model.
+   */
+  fastEnglish: boolean
   /** Absolute directory for verified ONNX models. */
   dataRoot: string
   /** Existing directory containing encoder, decoder, and tokens files; omission downloads verified files. */
@@ -61,6 +66,7 @@ export interface Config {
 export const Config: z<Partial<Config>, Config> = z.object({
   providerId: z.string().min(1).default('whisper-local'),
   model: z.union(['turbo', 'large-v3', 'medium', 'small']).default('small'),
+  fastEnglish: z.boolean().default(true),
   dataRoot: z.string().min(1).required(),
   modelDirectory: z.union([z.string().min(1), z.const(undefined)]),
   vadModelPath: z.union([z.string().min(1), z.const(undefined)]),

@@ -5711,6 +5711,11 @@ export interface Config {
   providerId: string
   /** Whisper model variant; `small` balances multilingual accuracy and CPU latency on local machines. */
   model: WhisperModelVariant
+  /**
+   * Transcribe with Whisper tiny first and keep its text for plausible English, so English answers in about 0.15 s;
+   * other languages and doubtful English use `model`. Downloads tiny (about 104 MB) beside the main model.
+   */
+  fastEnglish: boolean
   /** Absolute directory for verified ONNX models. */
   dataRoot: string
   /** Existing directory containing encoder, decoder, and tokens files; omission downloads verified files. */

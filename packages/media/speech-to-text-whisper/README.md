@@ -25,6 +25,8 @@ This provider registers `whisper-local` on `ctx.speechToText` using multilingual
 
 The [voice input bundle](../../experimental/voice-input-bundle/README.md) supplies an absolute `dataRoot` under the Hack Dev Code home and lists `whisper-local` as the automatic recognizer. Choose `model` from `small` (default), `turbo`, `medium`, or `large-v3`. `small` is the default because it recognizes English, Hindi, and Nepali quickly on CPU; local INT8 tests on this repository's machine showed `turbo` repeating Devanagari speech, while `medium` and `large-v3` were several times slower. Activation inspects the local cache without downloading or loading weights; explicit preparation downloads revision-pinned INT8 encoder, decoder, tokens, and `silero_vad_v5.onnx`, verifies exact byte lengths and SHA-256 hashes, then starts the private worker.
 
+With `fastEnglish` (default `true`), the worker first transcribes with Whisper `tiny` and keeps that text when the language is English and the transcript is plausible (non-empty, not a decoding loop, a human speaking rate); every other language, and doubtful English, is transcribed by `model` with automatic detection. On the eval clips this took English from 1.2–1.5 s to 0.15–0.17 s with identical text, while Hindi and Nepali keep `model`'s accuracy. It downloads `tiny` (about 104 MB) into `models/whisper-tiny`; a custom `modelDirectory` turns it off.
+
 Before each missing file is downloaded, the Host compares `modelOrigins` (default `https://huggingface.co` and `https://hf-mirror.com`) via concurrent HEAD probes; an explicit `modelOrigin` disables probing and fallback. `modelDirectory` and `vadModelPath` allow offline deployments with pre-installed files.
 
 -----
@@ -34,7 +36,7 @@ Before each missing file is downloaded, the Host compares `modelOrigins` (defaul
 
 | Asset | Upstream source | License |
 |---|---|---|
-| Whisper `turbo`, `large-v3`, `medium`, `small` weights | OpenAI Whisper / `k2-fsa/sherpa-onnx` ONNX exports | MIT (weights) / Apache-2.0 (export tooling) |
+| Whisper `turbo`, `large-v3`, `medium`, `small`, `tiny` weights | OpenAI Whisper / `k2-fsa/sherpa-onnx` ONNX exports | MIT (weights) / Apache-2.0 (export tooling) |
 | `silero_vad_v5.onnx` | Silero VAD v5 via `k2-fsa/sherpa-onnx` | MIT |
 
 -----

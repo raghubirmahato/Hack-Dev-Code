@@ -17,6 +17,50 @@ export interface InferenceConfig extends Config {
   readonly decoder: string
   readonly tokens: string
   readonly vad: string
+  /** Whisper tiny files for the fast English route; absent when `fastEnglish` is off. */
+  readonly routerEncoder?: string | undefined
+  readonly routerDecoder?: string | undefined
+  readonly routerTokens?: string | undefined
+}
+
+/** One synchronous transcription call: WAV bytes, language hint, optional prompt. */
+export type Transcribe = (audio: Uint8Array, language: string, initialPrompt?: string) => Transcript
+
+/** Words per second outside which a fast English transcript is treated as a likely miss and decoded again. */
+const FAST_ROUTE_WORD_RATE = { min: 0.6, max: 6 } as const
+
+/**
+ * Whether a fast-route transcript is plausible enough to keep: non-empty, not a decoding loop, and, for audio of a
+ * second and a half or more, a speaking rate a person can produce. Anything else is decoded by the main model.
+ * @param transcript - fast-route result.
+ * @returns true when the transcript can be returned as is.
+ */
+export function plausibleFastTranscript(transcript: Transcript): boolean {
+  const text = transcript.text.trim()
+  if (text.length === 0 || isDegenerateTranscript(text)) return false
+  if (transcript.audioSeconds < 1.5) return true
+  const rate = text.split(/\s+/u).length / transcript.audioSeconds
+  return rate >= FAST_ROUTE_WORD_RATE.min && rate <= FAST_ROUTE_WORD_RATE.max
+}
+
+/**
+ * Route speech by language: a small model transcribes first and its text is kept for plausible English; every
+ * other language, and English it may have misheard, is transcribed by the main model. English then costs one small
+ * decode (about 0.15 s) instead of a large one (over a second), while other languages keep the main model's accuracy.
+ * @param fast - Whisper tiny transcriber, which also identifies the language.
+ * @param main - main-model transcriber.
+ * @returns transcriber with the same contract as `main`.
+ */
+export function routeTranscriber(fast: Transcribe, main: Transcribe): Transcribe {
+  return (audio, language, initialPrompt) => {
+    if (language !== 'auto' && language !== 'en') return main(audio, language, initialPrompt)
+    const first = fast(audio, language, initialPrompt)
+    const english = language === 'en' || first.language === 'en'
+    if (english && plausibleFastTranscript(first)) return first
+    // The main model detects the language itself: the small model can confuse close languages such as Hindi and Nepali.
+    const second = main(audio, language, initialPrompt)
+    return { ...second, inferenceSeconds: first.inferenceSeconds + second.inferenceSeconds }
+  }
 }
 
 /** Minimal stream handle exposed by `sherpa-onnx-node` `OfflineRecognizer`. */
@@ -270,5 +314,17 @@ export function createTranscriber(
     debug: 0,
   }, effectiveSegmentSeconds + config.minSilenceSeconds + 1)
 
-  return buildTranscriber(config, nativeConfig, recognizer, detector)
+  const main = buildTranscriber(config, nativeConfig, recognizer, detector)
+  if (config.routerEncoder === undefined || config.routerDecoder === undefined || config.routerTokens === undefined) return main
+  const routerConfig: NativeWhisperConfig = {
+    ...nativeConfig,
+    modelConfig: {
+      ...nativeConfig.modelConfig,
+      whisper: { ...nativeConfig.modelConfig.whisper, encoder: config.routerEncoder, decoder: config.routerDecoder },
+      tokens: config.routerTokens,
+    },
+  }
+  // Both transcribers run in turn on one process, so they share the voice activity detector, which each call resets.
+  const fast = buildTranscriber(config, routerConfig, new sherpa.OfflineRecognizer(routerConfig), detector)
+  return routeTranscriber(fast, main)
 }

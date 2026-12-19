@@ -33,6 +33,8 @@ export interface WhisperModelAssets {
 /** Complete asset lockfile structure loaded from `runtime/assets.json`. */
 export interface RuntimeLock {
   readonly models: Readonly<Record<WhisperModelVariant, WhisperModelAssets>>
+  /** Whisper tiny, used by `fastEnglish` to transcribe English and identify other languages; absent in older locks. */
+  readonly router?: WhisperModelAssets
   readonly vad: Asset
 }
 
@@ -43,6 +45,10 @@ export interface RuntimePaths {
   readonly tokens: string
   readonly vad: string
   readonly worker: string
+  /** Whisper tiny files when the fast English route is on. */
+  readonly routerEncoder?: string | undefined
+  readonly routerDecoder?: string | undefined
+  readonly routerTokens?: string | undefined
 }
 
 /**
@@ -61,7 +67,8 @@ export function loadRuntimeLock(): RuntimeLock {
 export function estimateVariantBytes(variant: WhisperModelVariant): { readonly diskBytes: number; readonly memoryBytes: number } {
   const lock = loadRuntimeLock()
   const entry = lock.models[variant]
-  const raw = entry.encoder.bytes + entry.decoder.bytes + entry.tokens.bytes + lock.vad.bytes
+  const router = lock.router === undefined ? 0 : lock.router.encoder.bytes + lock.router.decoder.bytes + lock.router.tokens.bytes
+  const raw = entry.encoder.bytes + entry.decoder.bytes + entry.tokens.bytes + lock.vad.bytes + router
   return {
     diskBytes: Math.ceil(raw * 1.15),
     memoryBytes: Math.ceil(raw * 1.4),
@@ -85,6 +92,22 @@ async function matchesAsset(path: string, asset: Asset, signal: AbortSignal): Pr
   }
 }
 
+/** Directory holding the Whisper tiny files of the fast English route. */
+function routerRoot(config: Config): string {
+  return join(config.dataRoot, 'models', 'whisper-tiny')
+}
+
+/** Fast English route files, when it is on and the lock pins them; a custom model directory turns it off. */
+function routerPaths(config: Config, lock: RuntimeLock): Pick<RuntimePaths, 'routerEncoder' | 'routerDecoder' | 'routerTokens'> {
+  if (!config.fastEnglish || lock.router === undefined || config.modelDirectory !== undefined) return {}
+  const root = routerRoot(config)
+  return {
+    routerEncoder: join(root, lock.router.encoder.name),
+    routerDecoder: join(root, lock.router.decoder.name),
+    routerTokens: join(root, lock.router.tokens.name),
+  }
+}
+
 function resolveRuntime(config: Config, lockOverride?: RuntimeLock): { lock: RuntimeLock; modelRoot: string; paths: RuntimePaths } {
   const supported = ['darwin-arm64', 'darwin-x64', 'linux-arm64', 'linux-x64', 'win32-x64']
   if (!supported.includes(`${process.platform}-${process.arch}`)) {
@@ -103,8 +126,16 @@ function resolveRuntime(config: Config, lockOverride?: RuntimeLock): { lock: Run
     vad: config.vadModelPath ?? join(config.dataRoot, 'models', 'silero-v5', lock.vad.name),
     /* v8 ignore next -- built worker resolution is exercised by real Node and Electron process smokes */
     worker: fileURLToPath(new URL(import.meta.url.endsWith('.ts') ? './worker.ts' : './worker.js', import.meta.url)),
+    ...routerPaths(config, lock),
   }
   return { lock, modelRoot, paths }
+}
+
+/** The fast English route's files paired with their pinned assets, when it is on. */
+function routerAssets(paths: RuntimePaths, lock: RuntimeLock): readonly (readonly [string, Asset])[] {
+  const { routerEncoder, routerDecoder, routerTokens } = paths
+  if (routerEncoder === undefined || routerDecoder === undefined || routerTokens === undefined || lock.router === undefined) return []
+  return [[routerEncoder, lock.router.encoder], [routerDecoder, lock.router.decoder], [routerTokens, lock.router.tokens]]
 }
 
 async function verifyRuntime(config: Config, paths: RuntimePaths, lock: RuntimeLock, signal: AbortSignal): Promise<boolean> {
@@ -130,6 +161,85 @@ async function verifyRuntime(config: Config, paths: RuntimePaths, lock: RuntimeL
 }
 
 /**
+ * Download one pinned asset unless a matching copy exists, trying each reachable origin in order.
+ * @param config - origin settings.
+ * @param asset - pinned file.
+ * @param root - destination directory.
+ * @param signal - cancellation.
+ * @param report - download progress.
+ */
+async function downloadPinned(
+  config: Config,
+  asset: Asset,
+  root: string,
+  signal: AbortSignal,
+  report: (state: SpeechPreparationState) => void,
+): Promise<void> {
+  if (await matchesAsset(join(root, asset.name), asset, signal)) return
+  const origins = config.modelOrigin === undefined ? config.modelOrigins : [config.modelOrigin]
+  const urls = await orderModelSources(asset.url, origins, config.modelProbeTimeoutMs, signal)
+  for (const [index, url] of urls.entries()) {
+    try {
+      await downloadAsset({ ...asset, url }, root, signal, report)
+      return
+    } catch (error) {
+      if (
+        signal.aborted
+        || !(error instanceof SpeechDownloadError)
+        || error.download.reason === 'storage'
+        || error.download.reason === 'unknown'
+        || index === urls.length - 1
+      ) {
+        throw error
+      }
+    }
+  }
+}
+
+/**
+ * Fetch the fast English route's files for an install whose main model is already prepared, so an existing install
+ * gains the route without a new preparation. Runs in the background; the main model keeps working meanwhile.
+ * @param config - selected variant and origins.
+ * @param signal - cancellation.
+ * @param lockOverride - optional lock for tests.
+ * @returns the router paths once all three files are present and verified, or undefined when the route is off.
+ */
+export async function prepareRouter(
+  config: Config,
+  signal: AbortSignal,
+  lockOverride?: RuntimeLock,
+): Promise<Pick<RuntimePaths, 'routerEncoder' | 'routerDecoder' | 'routerTokens'> | undefined> {
+  const { lock, paths } = resolveRuntime(config, lockOverride)
+  if (lock.router === undefined || paths.routerEncoder === undefined) return undefined
+  for (const asset of [lock.router.encoder, lock.router.decoder, lock.router.tokens]) {
+    await downloadPinned(config, asset, routerRoot(config), signal, () => {})
+  }
+  const verified = await withVerifiedRouter(paths, lock, signal)
+  if (verified.routerEncoder === undefined) return undefined
+  return { routerEncoder: verified.routerEncoder, routerDecoder: verified.routerDecoder, routerTokens: verified.routerTokens }
+}
+
+/**
+ * Keep the fast English route only when its files are present and match their pins. It is optional: without it the
+ * main model transcribes everything, so an install that predates it, or a failed tiny download, still works.
+ * @param paths - resolved paths, possibly with router files.
+ * @param lock - pinned assets.
+ * @param signal - cancellation.
+ * @returns paths with the router files, or without them when any is missing or does not match.
+ */
+async function withVerifiedRouter(paths: RuntimePaths, lock: RuntimeLock, signal: AbortSignal): Promise<RuntimePaths> {
+  const assets = routerAssets(paths, lock)
+  if (assets.length === 0) return paths
+  for (const [path, asset] of assets) {
+    if (!await matchesAsset(path, asset, signal)) {
+      const { routerEncoder: _encoder, routerDecoder: _decoder, routerTokens: _tokens, ...mainOnly } = paths
+      return mainOnly
+    }
+  }
+  return paths
+}
+
+/**
  * Inspect existing models without downloading, writing files or starting the worker.
  * @param config - model paths and selected Whisper variant.
  * @param signal - provider cancellation or inspection deadline.
@@ -142,7 +252,7 @@ export async function inspectRuntime(
   lockOverride?: RuntimeLock,
 ): Promise<RuntimePaths | undefined> {
   const { lock, paths } = resolveRuntime(config, lockOverride)
-  return await verifyRuntime(config, paths, lock, signal) ? paths : undefined
+  return await verifyRuntime(config, paths, lock, signal) ? await withVerifiedRouter(paths, lock, signal) : undefined
 }
 
 /**
@@ -231,31 +341,23 @@ export async function prepareRuntime(
   const { lock, modelRoot, paths } = resolveRuntime(config, lockOverride)
   const entry = lock.models[config.model]
   const download = async (asset: Asset, root: string, step: 'model' | 'vad'): Promise<void> => {
-    if (await matchesAsset(join(root, asset.name), asset, signal)) return
-    const origins = config.modelOrigin === undefined ? config.modelOrigins : [config.modelOrigin]
-    const urls = await orderModelSources(asset.url, origins, config.modelProbeTimeoutMs, signal)
-    for (const [index, url] of urls.entries()) {
-      try {
-        await downloadAsset({ ...asset, url }, root, signal, (state) => { report({ ...state, step }) })
-        return
-      } catch (error) {
-        if (
-          signal.aborted
-          || !(error instanceof SpeechDownloadError)
-          || error.download.reason === 'storage'
-          || error.download.reason === 'unknown'
-          || index === urls.length - 1
-        ) {
-          throw error
-        }
-      }
-    }
+    await downloadPinned(config, asset, root, signal, (state) => { report({ ...state, step }) })
   }
   if (config.modelDirectory === undefined) {
     report({ phase: 'checking', step: 'model', startedAt: Date.now() })
     await download(entry.encoder, modelRoot, 'model')
     await download(entry.decoder, modelRoot, 'model')
     await download(entry.tokens, modelRoot, 'model')
+    if (paths.routerEncoder !== undefined && lock.router !== undefined) {
+      const router = lock.router
+      try {
+        await Promise.all([router.encoder, router.decoder, router.tokens].map(asset => download(asset, routerRoot(config), 'model')))
+      } catch (_routerDownloadError) {
+        // The fast English route is optional; the main model alone transcribes every language, so a failed tiny
+        // download leaves recognition working and the next preparation retries it. Cancellation still stops here.
+        signal.throwIfAborted()
+      }
+    }
   }
   if (config.vadModelPath === undefined) {
     report({ phase: 'checking', step: 'vad', startedAt: Date.now() })
@@ -268,5 +370,5 @@ export async function prepareRuntime(
       'SPEECH_WHISPER_VERIFICATION_FAILED',
     )
   }
-  return paths
+  return await withVerifiedRouter(paths, lock, signal)
 }
