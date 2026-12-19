@@ -77,7 +77,6 @@ describe('U3 upstream 0.3.0 feature defaults and telemetry boundaries', () => {
     // opt-in bundles stay out of all shipped profile templates
     for (const optIn of [
       '@hackdevcode/dsh-im-bundle',
-      '@hackdevcode/dsh-session-auto-resume',
       '@hackdevcode/dsh-experimental-inspector-profile',
     ]) {
       expect(OPTIONAL_BUNDLES).toContain(optIn)
@@ -85,6 +84,10 @@ describe('U3 upstream 0.3.0 feature defaults and telemetry boundaries', () => {
         expect(template.bundles).not.toContain(optIn)
       }
     }
+
+    // Sessions cut off by a crash or restart resume on their own in the Web profile.
+    expect(PROFILE_TEMPLATES.web.bundles).toContain('@hackdevcode/dsh-session-auto-resume')
+    expect(OPTIONAL_BUNDLES).not.toContain('@hackdevcode/dsh-session-auto-resume')
 
     // No QQ package anywhere in templates or optional bundles
     const allBundleNames = [

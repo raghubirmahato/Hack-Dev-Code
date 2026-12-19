@@ -13,6 +13,7 @@ Persistent episodic memory (SQLite FTS5 with optional cosine vector blending) an
 - **Retired lessons**: a playbook whose failures reach its successes plus two leaves the digest, so a lesson that stopped working stops spreading; `memory_recall` still finds it.
 - **Learning guidance**: a fixed `# Learning from experience` section (`MEMORY_GUIDANCE_SECTION`, about 200 tokens) tells every agent to recall before complex or familiar work, store a playbook after solving something non-obvious, record outcomes, and store durable facts but never secrets.
 - **On by default**: the base bundle mounts it; data stays in `<DSH_HOME>/memory/memory-store.sqlite`.
+- **Scheduled tidy**: Every `tidyIntervalHours` (default 24, first run ten minutes after start; 0 turns it off) the store tidies itself through `tidyMemory()`: exact duplicates in one scope (same text once case and spacing are ignored) merge into the most important, most recently used copy; memories below importance 0.5 not recalled for `staleDays` (default 180) are dropped; and the least important beyond `maxEpisodes` (default 5000) go.
 
 ## Model Experience
 

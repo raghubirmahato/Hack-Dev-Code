@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-Continue the conversations a Host restart or crash interrupted. After you enable this optional bundle, the Host marks every ordinary Session whose Turn is running. At the next start it restores each interrupted Session and sends it a logged continuation message; when the previous Host process stopped soon after it started, as a crash loop does, it lists the Sessions in a Web recovery card and waits for your decision.
+Continue the conversations a Host restart or crash interrupted. The Web profile ships it switched on: the Host marks every ordinary Session whose Turn is running. At the next start it restores each interrupted Session and sends it a logged continuation message; when the previous Host process stopped soon after it started, as a crash loop does, it lists the Sessions in a Web recovery card and waits for your decision.
 
 ## Table of Contents
 
@@ -23,7 +23,7 @@ Continue the conversations a Host restart or crash interrupted. After you enable
 <a id="use-this-package"></a>
 ## Use this package
 
-In the GUI, open the Plugins page, click "More" to open "Experimental plugins", and switch on "Session auto-resume". The installation ships the bundle switched off; the [plugin manager page](../../client/ui-plugin-manager/README.md#use-this-package) owns how More bundles are listed and enabled. Sessions gain markers only while the bundle is on, so a Session already running when you switch it on is not resumed. Switching it off removes the card and stops marking; stored markers and reports stay for the next time it is on. If you installed the out-of-tree `@turtle1999/session-auto-resume` plugin, switch it off first: both register the `sessionAutoResume` service and open the same `session_auto_resume` storage domain.
+The Web profile includes the bundle, so it is on by default, and the Plugins page lists it so you can switch it off; a profile that still has the previous default bundle list gets it on upgrade. The [plugin manager page](../../client/ui-plugin-manager/README.md#use-this-package) owns how More bundles are listed and enabled. Sessions gain markers only while the bundle is on, so a Session already running when you switch it on is not resumed. Switching it off removes the card and stops marking; stored markers and reports stay for the next time it is on. If you installed the out-of-tree `@turtle1999/session-auto-resume` plugin, switch it off first: both register the `sessionAutoResume` service and open the same `session_auto_resume` storage domain.
 
 The bundle inserts one Host row, which an explicit composition can also mount:
 

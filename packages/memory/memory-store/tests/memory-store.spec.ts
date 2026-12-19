@@ -737,6 +737,24 @@ describe('MemoryStoreService', () => {
 })
 
 describe('memory-store learning loop', () => {
+  it('tidies memory: merges duplicates and keeps the cap', async () => {
+    const dbPath = await makeTempDbPath()
+    const ctx = await createRuntimeHost(dbPath, { tidyIntervalHours: 0, maxEpisodes: 2 })
+    try {
+      await ctx.memoryStore.storeEpisode({ content: 'The user prefers  Firefox.', tags: ['preference'], importance: 0.9 })
+      await ctx.memoryStore.storeEpisode({ content: 'the user prefers firefox.', tags: ['preference'], importance: 0.4 })
+      await ctx.memoryStore.storeEpisode({ content: 'Builds use pnpm.', tags: ['tooling'], importance: 0.8 })
+      await ctx.memoryStore.storeEpisode({ content: 'A one-off note.', tags: ['misc'], importance: 0.1 })
+      const result = await ctx.memoryStore.tidyMemory()
+      expect(result).toEqual({ mergedDuplicates: 1, droppedStale: 1, remaining: 2 })
+      const left = (await ctx.memoryStore.recallEpisodes('prefers firefox pnpm')).map(hit => hit.memory.content)
+      expect(left).toContain('The user prefers  Firefox.')
+      expect(left).not.toContain('the user prefers firefox.')
+    } finally {
+      await ctx.fiber.dispose()
+    }
+  })
+
   it('tells every agent when to recall, store and score, retires failing playbooks, and keeps a released Session digest', async () => {
     const dbPath = await makeTempDbPath()
     const ctx = await createRuntimeHost(dbPath)

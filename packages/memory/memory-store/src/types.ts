@@ -22,6 +22,22 @@ export interface Config {
   digestMaxPlaybooks?: number
   /** Maximum character budget for a Session's fixed prompt digest (default 2400). */
   digestMaxChars?: number
+  /** Hours between automatic memory tidies (merge duplicates, drop stale entries); 0 turns them off. Default 24. */
+  tidyIntervalHours?: number
+  /** Days without recall after which a low-importance memory is dropped by the tidy (default 180). */
+  staleDays?: number
+  /** Most episodic memories kept; the tidy drops the least important beyond it (default 5000). */
+  maxEpisodes?: number
+}
+
+/** What one memory tidy removed. */
+export interface TidyMemoryResult {
+  /** Exact duplicates merged into the copy kept. */
+  readonly mergedDuplicates: number
+  /** Stale or excess memories dropped. */
+  readonly droppedStale: number
+  /** Episodic memories left. */
+  readonly remaining: number
 }
 
 /** One persisted episodic memory record. */

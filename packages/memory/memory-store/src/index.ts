@@ -38,6 +38,7 @@ import type {
   ProceduralPlaybook,
   RecallEpisodesOptions,
   StoreEpisodeInput,
+  TidyMemoryResult,
   UpsertPlaybookInput,
 } from './types.ts'
 
@@ -276,6 +277,9 @@ function runInTransaction<T>(db: DatabaseSync, fn: () => T): T {
   }
 }
 
+/** Delay before the first tidy after start, so it does not compete with startup work. */
+const TIDY_FIRST_DELAY_MS = 10 * 60_000
+
 /**
  * Cordis service owning persistent episodic memories (SQLite FTS5 + optional vectors),
  * procedural playbooks with success/failure tracking, model-facing memory tools,
@@ -291,6 +295,9 @@ export class MemoryStoreService extends Service {
     digestMaxEpisodes: s.natural().min(0).max(100).default(10).description('Maximum episodic facts included in each Session fixed prompt digest.'),
     digestMaxPlaybooks: s.natural().min(0).max(100).default(8).description('Maximum procedural playbooks included in each Session fixed prompt digest.'),
     digestMaxChars: s.natural().min(100).max(20_000).default(2_400).description('Maximum character length of each Session fixed prompt digest.'),
+    tidyIntervalHours: s.natural().max(24 * 30).default(24).description('Hours between automatic memory tidies (merge duplicates, drop stale entries); 0 turns them off.'),
+    staleDays: s.natural().min(1).default(180).description('Days without recall after which a low-importance memory is dropped by the tidy.'),
+    maxEpisodes: s.natural().min(1).default(5_000).description('Most episodic memories kept; the tidy drops the least important beyond it.'),
   })
 
   /** Path of the SQLite file backing this store. */
@@ -301,6 +308,9 @@ export class MemoryStoreService extends Service {
   private readonly digestMaxEpisodes: number
   private readonly digestMaxPlaybooks: number
   private readonly digestMaxChars: number
+  private readonly tidyIntervalHours: number
+  private readonly staleDays: number
+  private readonly maxEpisodes: number
   private db: DatabaseSync | undefined
   private opening: Promise<DatabaseSync> | undefined
   private openEpoch = 0
@@ -324,9 +334,37 @@ export class MemoryStoreService extends Service {
     this.digestMaxEpisodes = config.digestMaxEpisodes ?? 10
     this.digestMaxPlaybooks = config.digestMaxPlaybooks ?? 8
     this.digestMaxChars = config.digestMaxChars ?? 2_400
+    this.tidyIntervalHours = config.tidyIntervalHours ?? 24
+    this.staleDays = config.staleDays ?? 180
+    this.maxEpisodes = config.maxEpisodes ?? 5_000
   }
 
   protected [Service.init](): void {
+    // Tidy a while after start, then on the interval, so memory does not fill with copies and long-unused trivia.
+    if (this.tidyIntervalHours > 0) {
+      const tidy = (): void => {
+        void this.tidyMemory().then(
+          (result) => {
+            if (result.mergedDuplicates + result.droppedStale > 0) {
+              this.ctx.logger.info('memory-store: tidy merged %d duplicates and dropped %d stale memories; %d remain',
+                result.mergedDuplicates, result.droppedStale, result.remaining)
+            }
+          },
+          (error: unknown) => { this.ctx.logger.warn('memory-store: tidy failed: %s', error instanceof Error ? error.message : String(error)) },
+        )
+      }
+      this.ctx.effect(() => {
+        const first = setTimeout(tidy, TIDY_FIRST_DELAY_MS)
+        const every = setInterval(tidy, this.tidyIntervalHours * 3_600_000)
+        first.unref()
+        every.unref()
+        return () => {
+          clearTimeout(first)
+          clearInterval(every)
+        }
+      }, 'memory-store: scheduled tidy')
+    }
+
     this.ctx.inject(['tools'], (scope) => {
       const dispose = registerMemoryTools(scope, this)
       scope.effect(() => dispose, 'memory-store: unregister tools')
@@ -716,6 +754,38 @@ export class MemoryStoreService extends Service {
       const info = db.prepare('DELETE FROM episodic_memories WHERE id = ?').run(id)
       return Number(info.changes) > 0
     })
+  }
+
+  /**
+   * Tidy episodic memory: merge exact duplicates (same scope and the same text once case and spacing are ignored) into
+   * the most important, most recently used copy, then drop memories below importance 0.5 not recalled for `staleDays`,
+   * and the least important beyond `maxEpisodes`.
+   * @returns what was merged and dropped.
+   */
+  async tidyMemory(): Promise<TidyMemoryResult> {
+    const mergedDuplicates = await this.runDb('tidyMemory', db => runInTransaction(db, () => {
+      const rows = db.prepare(
+        'SELECT id, scope, content FROM episodic_memories ORDER BY importance DESC, accessed_at DESC, id ASC',
+      ).all() as { id: string; scope: string; content: string }[]
+      const seen = new Set<string>()
+      const remove = db.prepare('DELETE FROM episodic_memories WHERE id = ?')
+      let merged = 0
+      for (const row of rows) {
+        const key = `${row.scope}\0${row.content.toLowerCase().replace(/\s+/gu, ' ').trim()}`
+        if (!seen.has(key)) {
+          seen.add(key)
+          continue
+        }
+        merged += Number(remove.run(row.id).changes)
+      }
+      return merged
+    }))
+    const compacted = await this.compactEpisodes({
+      olderThanMs: this.staleDays * 86_400_000,
+      minImportance: 0.5,
+      maxEntries: this.maxEpisodes,
+    })
+    return { mergedDuplicates, droppedStale: compacted.deletedCount, remaining: compacted.remainingCount }
   }
 
   /**

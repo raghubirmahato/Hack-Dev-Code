@@ -20,6 +20,7 @@ export const PROFILE_TEMPLATES = {
       '@hackdevcode/dsh-read-aloud-bundle',
       '@hackdevcode/dsh-experimental-terminal-bundle',
       '@hackdevcode/dsh-client-ui-exec-host',
+      '@hackdevcode/dsh-session-auto-resume',
     ],
   },
   headless: {
@@ -75,6 +76,16 @@ export const INSTALLATION_OWNED_PROFILE_TUPLES: Readonly<Record<string, readonly
       '@hackdevcode/dsh-read-aloud-bundle',
       '@hackdevcode/dsh-experimental-terminal-bundle',
     ],
+    // Web profiles from before Sessions cut off by a crash or restart resumed on their own.
+    [
+      '@hackdevcode/dsh-base', '@hackdevcode/dsh-web-app',
+      '@hackdevcode/dsh-experimental-plugin-market-bundle', '@hackdevcode/dsh-experimental-session-search',
+      '@hackdevcode/dsh-experimental-tool-worktree',
+      '@hackdevcode/dsh-experimental-voice-input-bundle',
+      '@hackdevcode/dsh-read-aloud-bundle',
+      '@hackdevcode/dsh-experimental-terminal-bundle',
+      '@hackdevcode/dsh-client-ui-exec-host',
+    ],
     // Web profiles from before remote SSH execution hosts were on by default.
     [
       '@hackdevcode/dsh-base', '@hackdevcode/dsh-web-app',
@@ -125,7 +136,6 @@ export const OPTIONAL_BUNDLES = [
   '@hackdevcode/dsh-experimental-inspector-profile',
   '@hackdevcode/dsh-experimental-liveshare',
   '@hackdevcode/dsh-experimental-forge-bundle',
-  '@hackdevcode/dsh-session-auto-resume',
   '@hackdevcode/dsh-client-ui-connectors',
   '@hackdevcode/dsh-hooks-claude-code',
   '@hackdevcode/dsh-hooks-codex',

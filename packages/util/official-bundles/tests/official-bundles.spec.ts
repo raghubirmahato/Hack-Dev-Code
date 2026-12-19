@@ -56,6 +56,7 @@ describe('Shipped profile templates', () => {
           '@hackdevcode/dsh-read-aloud-bundle',
           '@hackdevcode/dsh-experimental-terminal-bundle',
           '@hackdevcode/dsh-client-ui-exec-host',
+          '@hackdevcode/dsh-session-auto-resume',
         ],
       },
       headless: { bundles: ['@hackdevcode/dsh-base', '@hackdevcode/dsh-headless'] },
@@ -74,6 +75,7 @@ describe('Shipped profile templates', () => {
       '@hackdevcode/dsh-experimental-voice-input-bundle',
       '@hackdevcode/dsh-read-aloud-bundle',
       '@hackdevcode/dsh-experimental-terminal-bundle',
+      '@hackdevcode/dsh-session-auto-resume',
     ])
     for (const name of Object.values(PROFILE_TEMPLATES).flatMap(template => template.bundles)) {
       if (!visibleDefaultOn.has(name)) expect(HIDDEN_BUNDLES.has(name)).toBe(true)
