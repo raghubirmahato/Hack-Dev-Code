@@ -72,3 +72,18 @@ Scorecards are JSON files under `docs/evals/`. Each records the commit, the over
 | [baseline-2026-12-04-gemma4-e2b](evals/baseline-2026-12-04-gemma4-e2b.json) | gemma4:e2b (local Ollama) | 5/5, 848 s | not run | not run |
 | [baseline-2026-12-04-deepseek-v4.1-flash](evals/baseline-2026-12-04-deepseek-v4.1-flash.json) | DeepSeek V4.1 Flash free (Token Harbor) | 5/5, 905 s | 5/5, 1716 s | 5/5, 1957 s |
 | [lsp-2026-12-05-deepseek-flash](evals/lsp-2026-12-05-deepseek-flash.json) | `deepseek-flash` (official DeepSeek API), LSP on (item 2.4) | 5/5, 862 s | 5/5, 1337 s | 5/5, 1408 s |
+
+## Self-improvement loop
+
+`pnpm run improve` runs one round of the self-improvement loop against this repository. It needs the built CLI (`pnpm run build:artifacts`) and the same model `--patch` overlays and provider keys as `pnpm run eval`.
+
+1. **Failure.** It takes the open failure the feedback miner saw most often (`<DSH_HOME>/memory/feedback-miner.sqlite`), or the text given with `--failure`.
+2. **Parent.** It reads `<DSH_HOME>/self-improve/lineage.jsonl` and builds on the newest kept change, or one time in five on an older kept change, so the search does not only climb from the current best. With nothing kept yet it builds on the current commit.
+3. **Draft.** The agent works in a fresh git worktree on a `self-improve/<id>` branch and is asked for the smallest fix with a test.
+4. **Scorer guard.** A change to `scripts/eval`, `scripts/improve*`, `packages/guard`, `packages/memory/self-improve`, `packages/memory/feedback-miner`, the vitest configuration or `.github` is refused, so the improver cannot change how it is scored.
+5. **Outside checks.** The worktree is installed, the changed packages' tests run, the artifacts are built, and the eval set is scored with the candidate's own CLI on two splits: the tasks the improver may see and about 30% held out from it (a fixed hash of each task id, `scripts/eval/split.ts`).
+6. **Verdict.** The change is kept only when neither split's pass rate drops and at least one rises. A jump of more than a third of the tasks at once is kept as `needs-review` instead of `accepted`, since that is more often a gamed scorer than real progress. A kept change stays on its branch for a person to review and merge; main is never changed. A dropped one is removed with its worktree and branch.
+
+Every round is recorded in the lineage with its parent, commit and both scores. `pnpm run improve -- --rollback` retires the newest kept change, so the next round builds on the one before it. `pnpm run improve -- --compare a.yml,b.yml` scores model overlays on both splits and writes `<DSH_HOME>/self-improve/model-routing.json`, naming the overlay that did best on the held-out split.
+
+To run it unattended, start it on a schedule from the operating system (Task Scheduler, cron or a systemd timer) in this checkout. The model runtime does not read `model-routing.json` yet.
