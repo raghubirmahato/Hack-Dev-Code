@@ -23,6 +23,14 @@ const LAUNCH_AGENT = 'com.hackdevcode.webhost'
 export const DEFAULT_DAEMON_PRESET = 'unattended-safe'
 /** Seconds the Windows logon script waits before restarting a Host that exited with an error. */
 const RESTART_DELAY_SECONDS = 10
+/** Longest wait between restarts once the delay has doubled after repeated crashes. */
+const MAX_RESTART_DELAY_SECONDS = 300
+/** Crashes in a row after which the Host is no longer restarted until the next login or `hackdev daemon start`. */
+const MAX_RESTARTS = 10
+/** A Host that ran this long before exiting counts as having started fine: the backoff starts over. */
+const HEALTHY_RUN_SECONDS = 600
+/** macOS restarts at a fixed pace; a longer one than the first delay keeps a crash loop from churning. */
+const LAUNCHD_THROTTLE_SECONDS = 60
 
 /** One command the daemon action runs. */
 export interface DaemonCommand {
@@ -73,13 +81,19 @@ function psQuote(value: string): string {
 
 /**
  * The PowerShell script the logon entry runs, hidden: it sets the runtime's environment and runs the Host in the
- * foreground, restarting it after a crash. A clean exit (code 0, such as a shutdown the Host chose) ends the loop.
+ * foreground, restarting it after a crash with a delay that doubles up to five minutes, and giving up after ten crashes
+ * in a row. A run longer than ten minutes resets both. A clean exit (code 0, such as a shutdown the Host chose) ends the
+ * loop.
  */
 function windowsHostScript(launch: HostLaunch): string {
   const [program = '', ...args] = hostArgs(launch)
   const env = Object.entries(launch.env ?? {}).map(([name, value]) => `$env:${name}=${psQuote(value)}; `).join('')
-  return `${env}while ($true) { & ${[program, ...args].map(psQuote).join(' ')}; `
-    + `if ($LASTEXITCODE -eq 0) { break }; Start-Sleep -Seconds ${String(RESTART_DELAY_SECONDS)} }`
+  return `${env}$delay = ${String(RESTART_DELAY_SECONDS)}; $failures = 0; `
+    + `while ($true) { $started = Get-Date; & ${[program, ...args].map(psQuote).join(' ')}; `
+    + 'if ($LASTEXITCODE -eq 0) { break }; '
+    + `if (((Get-Date) - $started).TotalSeconds -gt ${String(HEALTHY_RUN_SECONDS)}) { $delay = ${String(RESTART_DELAY_SECONDS)}; $failures = 0 }; `
+    + `$failures++; if ($failures -ge ${String(MAX_RESTARTS)}) { break }; `
+    + `Start-Sleep -Seconds $delay; $delay = [Math]::Min($delay * 2, ${String(MAX_RESTART_DELAY_SECONDS)}) }`
 }
 
 /** Escape text for an XML property list. */
@@ -116,7 +130,7 @@ function launchAgentPlist(launch: HostLaunch, logDir: string): string {
     // Restart after a crash or a non-zero exit, not after a clean shutdown the Host chose.
     '  <key>KeepAlive</key>',
     '  <dict><key>SuccessfulExit</key><false/></dict>',
-    `  <key>ThrottleInterval</key><integer>${String(RESTART_DELAY_SECONDS)}</integer>`,
+    `  <key>ThrottleInterval</key><integer>${String(LAUNCHD_THROTTLE_SECONDS)}</integer>`,
     `  <key>StandardOutPath</key><string>${xmlText(join(logDir, 'daemon.out.log'))}</string>`,
     `  <key>StandardErrorPath</key><string>${xmlText(join(logDir, 'daemon.err.log'))}</string>`,
     '</dict>',
@@ -126,17 +140,40 @@ function launchAgentPlist(launch: HostLaunch, logDir: string): string {
 }
 
 /**
+ * Environment the daemon's Host needs beyond what its service manager gives it: Electron's Node mode when the installed
+ * command runs as the Desktop executable, and on macOS and Linux the installing shell's PATH, since launchd and systemd
+ * start services with a minimal one that misses Homebrew and `~/.local/bin` tools (git, ollama, python).
+ * @param platform - the platform the daemon is installed on.
+ * @param env - the installing process's environment.
+ * @returns the variables to set, or undefined when none are needed.
+ */
+export function daemonEnv(platform: NodeJS.Platform, env: NodeJS.ProcessEnv): Record<string, string> | undefined {
+  const vars: Record<string, string> = {}
+  if (env.ELECTRON_RUN_AS_NODE === '1') vars.ELECTRON_RUN_AS_NODE = '1'
+  if (platform !== 'win32' && env.PATH !== undefined && env.PATH !== '') vars.PATH = env.PATH
+  return Object.keys(vars).length === 0 ? undefined : vars
+}
+
+/**
  * A PowerShell command that ends the daemon: first the logon script's restart loop, so it cannot start the Host again,
  * then the Host itself.
  */
 function windowsStopHost(launch: HostLaunch, scriptPath: string): DaemonCommand {
-  const stop = (match: string): string => 'Get-CimInstance Win32_Process | Where-Object { $_.ProcessId -ne $PID -and '
-    + `$_.CommandLine -like ${psQuote(match)} } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }`
+  const stop = (flag: string, path: string): string => 'Get-CimInstance Win32_Process | Where-Object { $_.ProcessId -ne $PID -and '
+    + `$_.CommandLine -like ${likeLiteral(flag, path)} } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }`
   return {
     command: 'powershell.exe',
     args: ['-NoProfile', '-NonInteractive', '-Command',
-      `${stop(`*-File*${scriptPath}*`)}; ${stop(`*--url-file*${launch.urlFile}*`)}`],
+      `${stop('-File', scriptPath)}; ${stop('--url-file', launch.urlFile)}`],
   }
+}
+
+/**
+ * A PowerShell `-like` pattern matching a command line that has `flag` and then `path` taken literally: `[`, `]`, `*`
+ * and `?` in the path are escaped instead of read as wildcards.
+ */
+function likeLiteral(flag: string, path: string): string {
+  return `('*${flag}*' + [System.Management.Automation.WildcardPattern]::Escape(${psQuote(path)}) + '*')`
 }
 
 /**
@@ -184,12 +221,13 @@ export function daemonPlan(
     const startNow: DaemonCommand = {
       command: 'powershell.exe',
       args: ['-NoProfile', '-NonInteractive', '-Command',
-        `Start-Process -FilePath powershell.exe -WindowStyle Hidden -ArgumentList @(${runArgs.map(psQuote).join(', ')})`],
+        // One pre-quoted string: Windows PowerShell joins an array without quoting, which breaks a path with a space.
+        `Start-Process -FilePath powershell.exe -WindowStyle Hidden -ArgumentList ${psQuote(runArgs.map(winQuote).join(' '))}`],
     }
     const status: DaemonCommand = {
       command: 'powershell.exe',
       args: ['-NoProfile', '-NonInteractive', '-Command',
-        `$p = @(Get-CimInstance Win32_Process | Where-Object { $_.ProcessId -ne $PID -and $_.CommandLine -like ${psQuote(`*--url-file*${launch.urlFile}*`)} }); `
+        `$p = @(Get-CimInstance Win32_Process | Where-Object { $_.ProcessId -ne $PID -and $_.CommandLine -like ${likeLiteral('--url-file', launch.urlFile)} }); `
         + `$login = $null -ne (Get-ItemProperty -Path ${psQuote(RUN_KEY)} -Name ${psQuote(DAEMON_NAME)} -ErrorAction SilentlyContinue); `
         + "'Web Host: ' + $(if ($p.Count -gt 0) { 'running (process ' + ($p.ProcessId -join ', ') + ')' } else { 'not running' }); "
         + "'Starts at login: ' + $(if ($login) { 'yes' } else { 'no' })"],
@@ -225,12 +263,18 @@ export function daemonPlan(
             '[Unit]',
             'Description=Hack Dev Code Web Host',
             'After=network-online.target',
+            // Ten crashes within an hour stop the restarts instead of looping forever.
+            'StartLimitIntervalSec=3600',
+            `StartLimitBurst=${String(MAX_RESTARTS)}`,
             '',
             '[Service]',
             ...Object.entries(launch.env ?? {}).map(([name, value]) => `Environment=${unitQuote(`${name}=${value}`)}`),
             `ExecStart=${hostArgs(launch).map(unitQuote).join(' ')}`,
             'Restart=on-failure',
-            'RestartSec=10',
+            `RestartSec=${String(RESTART_DELAY_SECONDS)}`,
+            // systemd 254 and later double the delay up to five minutes; older versions ignore these two lines.
+            'RestartSteps=5',
+            `RestartMaxDelaySec=${String(MAX_RESTART_DELAY_SECONDS)}`,
             '',
             '[Install]',
             'WantedBy=default.target',
@@ -294,10 +338,11 @@ export async function runDaemon(invocation: DaemonInvocation): Promise<number> {
   const urlFile = daemonUrlFile(process.env, homedir())
   if (invocation.action === 'url') return await printUrl(urlFile)
   // The command installed with Desktop runs as the Desktop executable in Node mode; the Host must start the same way.
+  const env = daemonEnv(process.platform, process.env)
   const launch: HostLaunch = {
     node: process.execPath,
     nodeArgs: process.execArgv,
-    ...process.env.ELECTRON_RUN_AS_NODE === '1' ? { env: { ELECTRON_RUN_AS_NODE: '1' } } : {},
+    ...env === undefined ? {} : { env },
     bin: process.argv[1] ?? '',
     urlFile,
     ...invocation.preset === undefined ? {} : { preset: invocation.preset },

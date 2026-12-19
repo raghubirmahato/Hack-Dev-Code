@@ -1,7 +1,7 @@
 /** Save original startup diagnostics while keeping the terminal report concise. */
 
 import { randomUUID } from 'node:crypto'
-import { mkdir, writeFile } from 'node:fs/promises'
+import { mkdir, readdir, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { inspect } from 'node:util'
 import type { StartupError } from '@hackdevcode/dsh-app-boot'
@@ -65,4 +65,29 @@ export async function reportStartupFailure(
     return
   }
   await write(`\nFull diagnostics: ${logPath}\n`)
+  await pruneStartupLogs(logDir)
+}
+
+/** Startup reports kept; a crash loop writes one per failed start and would otherwise fill the disk. */
+const KEPT_STARTUP_LOGS = 20
+
+/**
+ * Delete all but the newest startup reports. Their names start with the ISO time, so name order is time order.
+ * A failed delete leaves that report in place.
+ */
+async function pruneStartupLogs(logDir: string): Promise<void> {
+  let names: string[]
+  try {
+    names = (await readdir(logDir)).filter(name => name.startsWith('startup-') && name.endsWith('.log')).sort()
+  } catch (error) {
+    // An unlistable folder keeps every report; the one just written was already reported.
+    void error
+    return
+  }
+  for (const name of names.slice(0, Math.max(0, names.length - KEPT_STARTUP_LOGS))) {
+    await rm(join(logDir, name), { force: true }).catch((error: unknown) => {
+      // A report another process still holds open is removed on a later start.
+      void error
+    })
+  }
 }
