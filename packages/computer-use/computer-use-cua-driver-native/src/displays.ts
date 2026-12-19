@@ -151,6 +151,8 @@ export interface DisplayBackend {
   open(target: string): Promise<void>
   /** The visible text of one window: control types, names and values, indented by depth and bounded in size. */
   readText(handle: number): Promise<string>
+  /** How many tabs a window holds, counted over its whole accessibility tree; absent where the platform cannot count them. */
+  tabCount?(handle: number): Promise<number>
   /** Move and resize one window in virtual-desktop pixels. */
   place(handle: number, x: number, y: number, width: number, height: number, signal?: AbortSignal): Promise<void>
   /** Start an installed app by its name (as in the Start menu or application menu) or by its command; returns what was started. */
@@ -266,7 +268,7 @@ public static class Desk {
   [DllImport("user32.dll")] static extern bool PrintWindow(IntPtr h, IntPtr hdc, uint flags);
   /** Draw a window, even one behind others, into a device context (PW_RENDERFULLCONTENT). */
   public static bool PrintTo(long handle, IntPtr hdc) { return IsWindow(new IntPtr(handle)) && PrintWindow(new IntPtr(handle), hdc, 2); }
-  public static string ClassName(IntPtr h) { StringBuilder s = new StringBuilder(256); GetClassName(h, s, s.Capacity); return s.ToString(); }
+  static string ClassName(IntPtr h) { StringBuilder s = new StringBuilder(256); GetClassName(h, s, s.Capacity); return s.ToString(); }
   /** Titles for the untitled shell windows a person uses every day. */
   static string ShellName(string className) {
     if (className == "Shell_TrayWnd") return "Taskbar";
@@ -819,6 +821,11 @@ public static class Uia {
       throw new Exception("element [" + index + "] is unknown for this window; read the window or find the element first");
     return numbered[index];
   }
+  /** Tab items anywhere in a window, including WinUI tab strips that the numbered read does not reach. */
+  public static int CountTabs(long handle) {
+    AutomationElement root = AutomationElement.FromHandle(new IntPtr(handle));
+    return root.FindAll(TreeScope.Descendants, new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.TabItem)).Count;
+  }
   /** The centre of a numbered element as x y, for a real click. */
   public static string Point(long handle, int index) {
     AutomationElement e = Element(handle, index);
@@ -852,7 +859,7 @@ public static class Uia {
         // A standard Win32 dialog (Save As, Open, Run) reads its edit boxes from typed input: a value set through UI
         // Automation shows in the box but the dialog does not notice it, and Save As then saves under the old name.
         // Typing goes through the keyboard, which the dialog does notice.
-        if (e.Current.ControlType == ControlType.Edit && Desk.ClassName(new IntPtr(handle)) == "#32770") return "TYPE " + Point(handle, index);
+        if (e.Current.ControlType == ControlType.Edit && AutomationElement.FromHandle(new IntPtr(handle)).Current.ClassName == "#32770") return "TYPE " + Point(handle, index);
         if (e.TryGetCurrentPattern(ValuePattern.Pattern, out p) && !((ValuePattern)p).Current.IsReadOnly) ((ValuePattern)p).SetValue(value ?? "");
         else if (e.TryGetCurrentPattern(RangeValuePattern.Pattern, out p) && !((RangeValuePattern)p).Current.IsReadOnly) ((RangeValuePattern)p).SetValue(double.Parse(value ?? "0", System.Globalization.CultureInfo.InvariantCulture));
         else return "TYPE " + Point(handle, index);
@@ -1388,6 +1395,9 @@ export function windowsBackend(run?: ScriptRunner, options: WindowsBackendOption
     },
     async readText(handle) {
       return ps(`${UIA_CHECK}[HackDev.Uia]::Read(${int(handle)}, 300, 8000, 4000)`)
+    },
+    async tabCount(handle) {
+      return Number((await ps(`${UIA_CHECK}[HackDev.Uia]::CountTabs(${int(handle)})`)).trim())
     },
     async place(handle, x, y, width, height, signal) {
       await input([{ op: 'place', handle, x, y, width, height }], { handle }, signal)
@@ -3375,8 +3385,9 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
    */
   const refuseTabbedClose = async (window: WindowInfo): Promise<void> => {
     if (!TABBED_APPS.test(window.process)) return
-    const text = await backend.readText(window.handle).catch(() => '')
-    const tabs = text.match(/\bTabItem "/gu)?.length ?? 0
+    const tabs = backend.tabCount === undefined
+      ? (await backend.readText(window.handle).catch(() => '')).match(/\bTabItem "/gu)?.length ?? 0
+      : await backend.tabCount(window.handle).catch(() => 0)
     if (tabs < 2) return
     throw new CuaDriverError(
       `${describeWindow(window)} has ${String(tabs)} tabs, and this app opens files and pages as tabs in windows that may `

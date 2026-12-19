@@ -199,6 +199,13 @@ describe.runIf(process.platform === 'win32')('administrator helper connection', 
     await expect(silent.run([{ op: 'sleep', ms: 50 }])).rejects.toThrow('did not start in time')
   }, 60_000)
 
+  it.runIf(process.platform === 'win32')('compiles the UI Automation helper in the real desktop session', async () => {
+    session = new PowerShellHost(WINDOWS_PRELUDE)
+    // The helper loads silently; a compile error would only show later as "UI Automation is not available".
+    expect((await session.run("[bool]('HackDev.Uia' -as [type])")).trim()).toBe('True')
+    expect((await session.run("[bool]('HackDev.Desk' -as [type])")).trim()).toBe('True')
+  }, 60_000)
+
   it('shows no new prompt for a while after one was declined or went unanswered', async () => {
     let prompts = 0
     const pid = (): Promise<string> => Promise.resolve('1234')
