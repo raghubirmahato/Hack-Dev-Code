@@ -2793,7 +2793,7 @@ export const DISPLAY_GUIDANCE = `Whole-desktop tools use the real mouse and keyb
 - Check results cheaply: desktop_window read (or a read step) returns a window's text, labels and values; use desktop_screenshot, which returns the image itself, only when layout or graphics matter, and capture one window rather than the whole screen. Window actions and waits already confirm their outcome, so do not list or capture again just to re-check them.
 - Load desktop-more only for what the desktop group cannot do (background input to one window without moving the pointer, menus, exact frames, killing a process, browser page automation).
 - Prefer the window tools (element tokens, background delivery) for precise work inside one app; switch to the real-input tools when background input is ignored or the target is part of the shell. Real input moves the person's pointer and focus.
-- Windows marks windows of apps running as administrator with [administrator]. Real input to them goes through an administrator helper that Windows asks the person to approve once per session; if they decline, ask them to do that step. Reading such a window (desktop_screenshot, desktop_ocr) needs no approval, so for information prefer reading it. UAC prompts and the lock screen are on the secure desktop, which no program can operate: ask the person to answer them, and never try to close, kill or get around a UAC prompt or change UAC settings.
+- Windows marks windows of apps running as administrator with [administrator]. Real input to them goes through an administrator helper that Windows asks the person to approve once per session; if they decline, ask them to do that step. Reading such a window (desktop_screenshot, desktop_ocr) needs no approval, so for information prefer reading it, and get anything not on screen another way (for example a read-only shell query) rather than editing the app's own settings or data files to change what it shows. UAC prompts and the lock screen are on the secure desktop, which no program can operate: ask the person to answer them, and never try to close, kill or get around a UAC prompt or change UAC settings.
 - Long text: desktop_type pastes through the clipboard above 500 characters (and restores the clipboard), which is far faster than typing. Hold keys during a click with modifiers, such as ctrl to add to a selection.
 - Work like a person who reads the screen: desktop_window read numbers every control as [n] with its centre point @(x,y) and state. desktop_element acts on a control by that number or by its visible name ("Save", "OK", "File name"): click, invoke, toggle, expand, select or set_value, without guessing coordinates. When a window exposes no controls (games, remote desktops, canvases, images), desktop_ocr reads the text on screen with the centre point of each line, and desktop_element click by name falls back to it.
 - Start apps by name with desktop_open app ("Calculator", "Word", "Visual Studio Code"); it reports the window that appeared. Wait for a result instead of sleeping: desktop_window wait with text waits until the window shows that text (a page loaded, "Done", an error).
@@ -3057,6 +3057,27 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
   }
   /** Windows reserved by one task: handle → the owning session, the window as reserved, and when the lease ends. */
   const reservations = new Map<number, { owner: string; window: WindowInfo; until: number }>()
+  /** The task that sent real input last, and when; another task's input waits until it has been quiet a moment. */
+  let lastInput: { owner: string; at: number } | undefined
+  /**
+   * Keep two tasks from driving the keyboard and mouse at once, which would mix their keystrokes and clicks: input
+   * from a task waits while another task sent input in the last {@link INPUT_LEASE_MS}, and is refused after
+   * {@link INPUT_LEASE_WAIT_MS}.
+   */
+  const leaseInput = async (owner: string): Promise<void> => {
+    const deadline = Date.now() + INPUT_LEASE_WAIT_MS
+    while (lastInput !== undefined && lastInput.owner !== owner && Date.now() - lastInput.at < INPUT_LEASE_MS) {
+      if (Date.now() >= deadline) {
+        throw new CuaDriverError(
+          'another task is using the keyboard and mouse right now. Nothing was sent; try again in a little while, or reserve '
+          + 'a window with desktop_window reserve once it is free.',
+          'CUA_DRIVER_CONFLICT',
+        )
+      }
+      await new Promise<void>((resolve) => { setTimeout(resolve, 250) })
+    }
+    lastInput = { owner, at: Date.now() }
+  }
   /** Drop leases that ran out. */
   const expire = (): void => {
     const now = Date.now()
@@ -3071,6 +3092,10 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
    * @throws when the input would land in the wrong window.
    */
   const admit = async (owner: string, where: { x: number; y: number } | { handle: number } | undefined): Promise<void> => {
+    await admitReserved(owner, where)
+    await leaseInput(owner)
+  }
+  const admitReserved = async (owner: string, where: { x: number; y: number } | { handle: number } | undefined): Promise<void> => {
     expire()
     if (reservations.size === 0) return
     const windows = await backend.windows()
@@ -3342,6 +3367,23 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
     const lines = await windowOcr(window, signal).catch(() => [])
     if (lines.length === 0) return text
     return `${text.length > 0 ? `${text}\n` : ''}The window exposes few controls; text recognized on screen (centre points for desktop_pointer):\n${formatOcr(lines)}`
+  }
+  /**
+   * Refuse to close a window of a tabbed app (Notepad, browsers, Windows Terminal) that holds more than one tab. Such
+   * apps open new files and pages as tabs in a window the person already has open, so closing "the window" would close
+   * their tabs too; the task closes its own tab instead.
+   */
+  const refuseTabbedClose = async (window: WindowInfo): Promise<void> => {
+    if (!TABBED_APPS.test(window.process)) return
+    const text = await backend.readText(window.handle).catch(() => '')
+    const tabs = text.match(/\bTabItem "/gu)?.length ?? 0
+    if (tabs < 2) return
+    throw new CuaDriverError(
+      `${describeWindow(window)} has ${String(tabs)} tabs, and this app opens files and pages as tabs in windows that may `
+      + 'hold the person\'s own work. Nothing was closed; close only your own tab (select it and press ctrl+w, or use its '
+      + 'Close tab button).',
+      'CUA_DRIVER_CONFLICT',
+    )
   }
   /**
    * What one window shows, for telling whether it is still changing: its text, or a fingerprint of a small capture
@@ -3926,6 +3968,7 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
         )
       }
       const window = selectWindow(windows, args.handle, args.title)
+      if (action === 'close') await refuseTabbedClose(window)
       await exclusive(execution.signal, async () => {
         await admit(ownerOf(execution), { handle: window.handle })
         await backend.window(window.handle, action, execution.signal)
@@ -4583,6 +4626,7 @@ ${text.length > 0 ? text : '(no readable text)'}`
       }
       case 'focus': case 'minimize': case 'maximize': case 'restore': case 'close': {
         const window = selectWindow(await backend.windows(), step.handle, step.title)
+        if (step.action === 'close') await refuseTabbedClose(window)
         await admit(owner, { handle: window.handle })
         await backend.window(window.handle, step.action, signal)
         return windowOutcome(backend, window, step.action, signal)
@@ -4733,6 +4777,15 @@ const FOCUS_POLL_MS = 100
 
 /** How long a window reservation lasts without input unless told otherwise; admitted input renews shorter leases to at least this long. */
 const RESERVE_MS = 120_000
+
+/** Processes whose windows hold document or page tabs that may belong to the person. */
+const TABBED_APPS = /^(?:notepad|msedge|chrome|firefox|brave|opera|vivaldi|WindowsTerminal)(?:\.exe)?$/iu
+
+/** How long after one task's input another task's input waits. */
+export const INPUT_LEASE_MS = 4_000
+
+/** Longest wait for another task's input to go quiet before refusing. */
+export const INPUT_LEASE_WAIT_MS = 20_000
 
 /** How long `desktop_element` waits for a control to appear unless told otherwise. */
 export const ELEMENT_WAIT_MS = 1500

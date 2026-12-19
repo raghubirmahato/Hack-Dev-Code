@@ -6,7 +6,7 @@ import type { Agent } from '@hackdevcode/dsh-agent'
 import { executeToolFixture } from '@hackdevcode/dsh-tool-testkit'
 import { ToolCallId } from '@hackdevcode/dsh-llm'
 import type { SessionId } from '@hackdevcode/dsh-session'
-import { parseStacking, registerDisplayTools, topWindowAt } from '../src/displays.ts'
+import { INPUT_LEASE_MS, parseStacking, registerDisplayTools, topWindowAt } from '../src/displays.ts'
 import type { DisplayBackend, WindowInfo } from '../src/displays.ts'
 import { waitForStable } from '../src/verify.ts'
 
@@ -282,6 +282,34 @@ describe('window reservations', () => {
     expect(text(stray)).toContain('this task reserved \\"Report - Editor\\" (handle 1), but the input would go to handle 3 pid 30 Toaster')
     expect(text(stray)).toContain('Nothing was sent')
     expect(actions).toEqual(['type "hello"', 'pointer 300,250 left x1'])
+  })
+
+  it('makes a second task wait until the first task\'s input goes quiet, so keystrokes never mix', async () => {
+    const { backend, actions } = fakeDesktop()
+    await mount(backend)
+    expect((await call('desktop_type', { text: 'one' }, first)).isError).toBe(false)
+    const started = Date.now()
+    expect((await call('desktop_keys', { keys: 'ctrl+a' }, second)).isError).toBe(false)
+    expect(Date.now() - started).toBeGreaterThanOrEqual(INPUT_LEASE_MS - 300)
+    // The same task is never held up by its own input.
+    const again = Date.now()
+    expect((await call('desktop_keys', { keys: 'ctrl+c' }, second)).isError).toBe(false)
+    expect(Date.now() - again).toBeLessThan(1000)
+    expect(actions).toEqual(['type "one"', 'keys ctrl+a', 'keys ctrl+c'])
+  }, 30_000)
+
+  it('refuses to close a Notepad window holding several tabs, but closes a single-tab one', async () => {
+    const { backend, actions, windows, state } = fakeDesktop()
+    windows[0] = { ...windows[0]!, process: 'Notepad', title: 'numbers.txt - Notepad' }
+    state.text[1] = '[1] Window "numbers.txt - Notepad"\n  [2] TabItem "notes. Modified."\n  [3] TabItem "numbers.txt. Unmodified."'
+    await mount(backend)
+    const refused = await call('desktop_window', { action: 'close', handle: 1 })
+    expect(refused.isError).toBe(true)
+    expect(text(refused)).toContain('has 2 tabs')
+    expect(text(refused)).toContain('Nothing was closed')
+    state.text[1] = '[1] Window "numbers.txt - Notepad"\n  [2] TabItem "numbers.txt. Unmodified."'
+    expect((await call('desktop_window', { action: 'close', handle: 1 })).isError).toBe(false)
+    expect(actions.filter(action => action === 'close 1')).toHaveLength(1)
   })
 
   it('refuses input from the task that does not hold the window, until it is released', async () => {
