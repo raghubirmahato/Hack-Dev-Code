@@ -541,6 +541,10 @@ export interface AuditLogConfig {
   readonly filePath?: string
   /** Test seam: overrides the Hack Dev Code home directory when `filePath` is omitted. */
   readonly home?: string
+  /** Size in bytes past which the active log is archived and a new one continues the chain; defaults to 20 MiB. */
+  readonly maxBytes?: number
+  /** Archived logs kept next to the active one; older archives are deleted. Defaults to 10. */
+  readonly keepFiles?: number
 }
 ```
 <!-- END GENERATED config-catalog:@hackdevcode/dsh-audit-log -->

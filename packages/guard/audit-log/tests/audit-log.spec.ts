@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
@@ -38,6 +38,38 @@ async function makeTempHome(): Promise<string> {
 }
 
 describe('audit-log hash chain and service', () => {
+  it('archives the log past maxBytes, keeps the chain verifiable across files, and prunes old archives', async () => {
+    const home = await makeTempHome()
+    const filePath = join(home, 'audit', 'audit.jsonl')
+    const start = async () => {
+      const ctx = new Context()
+      contexts.push(ctx)
+      await ctx.plugin(AuditLogService, { filePath, maxBytes: 1024, keepFiles: 2 })
+      return ctx
+    }
+    const ctx = await start()
+    const decide = (subject: string) => ctx.auditLog.recordTrustDecision({
+      scope: 'workspace_mcp', subject, decision: 'allow', approver: 'user', sessionId: 'rotation-session',
+    })
+    let last: AuditRow | undefined
+    for (let index = 0; index < 30; index += 1) last = await decide(`server-${String(index)}`)
+    await ctx.auditLog.flush()
+    const names = (await readdir(join(home, 'audit'))).sort()
+    const archives = names.filter(name => /^audit\.\d{10}\.jsonl$/u.test(name))
+    expect(archives).toHaveLength(2)
+    expect(names).toContain('audit.jsonl.start.json')
+    // The active file verifies on its own from the recorded start, and so does each kept archive.
+    expect((await verifyAuditLog(filePath)).ok).toBe(true)
+    for (const name of archives) expect((await verifyAuditLog(join(home, 'audit', name))).ok).toBe(true)
+    // A restart continues the same chain.
+    const restarted = await start()
+    const next = await restarted.auditLog.recordTrustDecision({
+      scope: 'workspace_mcp', subject: 'after-restart', decision: 'allow', approver: 'user', sessionId: 'rotation-session',
+    })
+    expect(next.seq).toBe((last?.seq ?? 0) + 1)
+    expect(next.prevHash).toBe(last?.hash)
+  })
+
   it('hashes arguments deterministically regardless of key order', () => {
     expect(canonicalJson({ b: 2, a: 1, c: undefined })).toBe('{"a":1,"b":2}')
     expect(hashArguments({ b: 2, a: 1 })).toBe(hashArguments({ a: 1, b: 2 }))

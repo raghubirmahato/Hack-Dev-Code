@@ -3,16 +3,18 @@
  * @module @hackdevcode/dsh-audit-log
  */
 
-import { appendFile, mkdir, readFile } from 'node:fs/promises'
-import { dirname } from 'node:path'
+import { appendFile, mkdir, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
+import { basename, dirname, join } from 'node:path'
 import { Context, Service } from '@hackdevcode/cordis'
 import { HarnessError } from '@hackdevcode/dsh-error'
 import s from '@hackdevcode/schemastery'
 import type {} from '@hackdevcode/dsh-tools'
 import {
   canonicalJson,
+  chainStartPath,
   computeRowHash,
   defaultAuditLogPath,
+  readChainStart,
   GENESIS_HASH,
   hashArguments,
   sealAuditRow,
@@ -20,6 +22,7 @@ import {
   verifyAuditLog,
 } from './chain.ts'
 import type {
+  AuditChainStart,
   AuditLogConfig,
   AuditLogErrorCode,
   AuditLogFailure,
@@ -36,7 +39,9 @@ import type {
 
 export {
   canonicalJson,
+  chainStartPath,
   computeRowHash,
+  readChainStart,
   defaultAuditLogPath,
   GENESIS_HASH,
   hashArguments,
@@ -174,6 +179,20 @@ function pendingKey(sessionId: string | undefined, callId: string): string {
   return `${sessionId ?? ''}\u0000${callId}`
 }
 
+/** Default size of the active log before it is archived. */
+const DEFAULT_MAX_BYTES = 20 * 1024 * 1024
+/** Default number of archived logs kept. */
+const DEFAULT_KEEP_FILES = 10
+
+/**
+ * File-name prefix of the archives of an audit log: `audit.jsonl` archives as `audit.0000000001.jsonl`.
+ * @param filePath - the active log.
+ * @returns the prefix shared by its archives.
+ */
+function archivePrefix(filePath: string): string {
+  return `${basename(filePath).replace(/\.jsonl$/u, '')}.`
+}
+
 /**
  * Append-only hash-chained audit log service recording tool executions and trust decisions.
  * Verifies the existing chain before the first append, records tool decisions only after their outcome settles, and
@@ -186,6 +205,9 @@ export class AuditLogService extends Service {
   static Config: s<AuditLogConfig> = s.object({
     filePath: s.string().description('Explicit JSONL audit log path; defaults to <DSH_HOME>/audit/audit.jsonl.'),
     home: s.string().description('Test seam: overrides the Hack Dev Code home directory when filePath is unset.'),
+    maxBytes: s.natural().min(1024).default(DEFAULT_MAX_BYTES)
+      .description('Size in bytes past which the active log is archived and a new file continues the chain.'),
+    keepFiles: s.natural().default(DEFAULT_KEEP_FILES).description('Archived logs kept; older archives are deleted.'),
   })
 
   /** Path of the JSONL audit log file owned by this service. */
@@ -201,6 +223,10 @@ export class AuditLogService extends Service {
   private writeError: AuditLogError | undefined
   private lastError: AuditLogError | undefined
   private failedWrites = 0
+  private readonly maxBytes: number
+  private readonly keepFiles: number
+  private activeBytes = 0
+  private chainStart: AuditChainStart | undefined
 
   /**
    * @param ctx - Host Cordis context.
@@ -211,6 +237,8 @@ export class AuditLogService extends Service {
     this.filePath = config.filePath !== undefined && config.filePath.length > 0
       ? config.filePath
       : defaultAuditLogPath(config.home)
+    this.maxBytes = config.maxBytes ?? DEFAULT_MAX_BYTES
+    this.keepFiles = config.keepFiles ?? DEFAULT_KEEP_FILES
   }
 
   /**
@@ -366,17 +394,26 @@ export class AuditLogService extends Service {
   private async loadExistingChain(): Promise<void> {
     let content: string
     try {
+      this.chainStart = await readChainStart(this.filePath)
+    } catch (error) {
+      throw toAuditLogError(error, 'startup', this.filePath)
+    }
+    const startSeq = (this.chainStart?.seq ?? 1) - 1
+    const startHash = this.chainStart?.prevHash ?? GENESIS_HASH
+    try {
       content = await readFile(this.filePath, 'utf8')
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
-        this.tailSeq = 0
-        this.tailHash = GENESIS_HASH
+        this.tailSeq = startSeq
+        this.tailHash = startHash
+        this.activeBytes = 0
         return
       }
       // Appending without verifying the existing chain would restart it mid-file; refuse until the file is readable.
       throw toAuditLogError(error, 'startup', this.filePath)
     }
-    const verification = verifyAuditLines(content)
+    this.activeBytes = Buffer.byteLength(content, 'utf8')
+    const verification = verifyAuditLines(content, this.chainStart)
     if (!verification.ok) {
       throw new AuditLogError(
         `audit-log: existing log ${this.filePath} failed integrity verification at row ${String(verification.brokenRow ?? 1)} (${verification.code ?? 'invalid_row'}): ${verification.reason ?? 'the hash chain is broken'}. Archive or restore the file from a trusted copy, then restart the service.`,
@@ -389,8 +426,8 @@ export class AuditLogService extends Service {
       )
     }
     if (verification.rows === 0) {
-      this.tailSeq = 0
-      this.tailHash = GENESIS_HASH
+      this.tailSeq = startSeq
+      this.tailHash = startHash
       return
     }
     const trimmed = content.trimEnd()
@@ -400,6 +437,51 @@ export class AuditLogService extends Service {
     this.tailSeq = parsed.seq
     this.tailHash = parsed.hash
     this.needsNewlineSeparator = !content.endsWith('\n')
+  }
+
+  /**
+   * Archive the active log under its first sequence number and start a new one that continues the chain, so startup
+   * verification reads one bounded file; then delete the oldest archives past `keepFiles`. A rotation failure is logged
+   * and leaves the active log growing; it does not refuse the row already written.
+   */
+  private async rotate(): Promise<void> {
+    const firstSeq = this.chainStart?.seq ?? 1
+    const archive = join(dirname(this.filePath), `${archivePrefix(this.filePath)}${String(firstSeq).padStart(10, '0')}.jsonl`)
+    try {
+      await rename(this.filePath, archive)
+      if (this.chainStart !== undefined) await rename(chainStartPath(this.filePath), chainStartPath(archive))
+      const next: AuditChainStart = { seq: this.tailSeq + 1, prevHash: this.tailHash }
+      await writeFile(chainStartPath(this.filePath), `${JSON.stringify(next)}\n`, { encoding: 'utf8', mode: 0o600 })
+      this.chainStart = next
+      this.activeBytes = 0
+    } catch (error) {
+      this.ctx.logger.warn('audit-log: could not archive %s: %s', this.filePath, error instanceof Error ? error.message : String(error))
+      return
+    }
+    await this.pruneArchives()
+  }
+
+  /** Delete archives beyond `keepFiles`, oldest first; a failed delete only logs. */
+  private async pruneArchives(): Promise<void> {
+    const prefix = archivePrefix(this.filePath)
+    let names: string[]
+    try {
+      // Only `<prefix><ten digits>.jsonl`: never the active log, whose name shares the prefix.
+      names = (await readdir(dirname(this.filePath)))
+        .filter(name => name.startsWith(prefix) && /^\d{10}\.jsonl$/u.test(name.slice(prefix.length))).sort()
+    } catch (error) {
+      this.ctx.logger.warn('audit-log: could not list archives: %s', error instanceof Error ? error.message : String(error))
+      return
+    }
+    for (const name of names.slice(0, Math.max(0, names.length - this.keepFiles))) {
+      const path = join(dirname(this.filePath), name)
+      try {
+        await rm(path, { force: true })
+        await rm(chainStartPath(path), { force: true })
+      } catch (error) {
+        this.ctx.logger.warn('audit-log: could not delete archive %s: %s', path, error instanceof Error ? error.message : String(error))
+      }
+    }
   }
 
   /** Record a row from an event observer, which cannot reject; failures stay visible through `health` and the log. */
@@ -422,10 +504,13 @@ export class AuditLogService extends Service {
         const row = sealAuditRow(build(this.tailSeq + 1, this.tailHash))
         await mkdir(dirname(this.filePath), { recursive: true })
         const separator = this.needsNewlineSeparator ? '\n' : ''
-        await appendFile(this.filePath, `${separator}${JSON.stringify(row)}\n`, { encoding: 'utf8', mode: 0o600 })
+        const line = `${separator}${JSON.stringify(row)}\n`
+        await appendFile(this.filePath, line, { encoding: 'utf8', mode: 0o600 })
         this.needsNewlineSeparator = false
         this.tailSeq = row.seq
         this.tailHash = row.hash
+        this.activeBytes += Buffer.byteLength(line, 'utf8')
+        if (this.activeBytes >= this.maxBytes) await this.rotate()
         return row
       } catch (error) {
         const failure = toAuditLogError(error, 'append', this.filePath)

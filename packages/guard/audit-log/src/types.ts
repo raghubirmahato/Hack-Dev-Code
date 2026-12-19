@@ -113,6 +113,18 @@ export interface AuditLogConfig {
   readonly filePath?: string
   /** Test seam: overrides the Hack Dev Code home directory when `filePath` is omitted. */
   readonly home?: string
+  /** Size in bytes past which the active log is archived and a new one continues the chain; defaults to 20 MiB. */
+  readonly maxBytes?: number
+  /** Archived logs kept next to the active one; older archives are deleted. Defaults to 10. */
+  readonly keepFiles?: number
+}
+
+/** Where a log file's chain starts: row 1 of a fresh chain, or the row after the archive it continues. */
+export interface AuditChainStart {
+  /** Sequence number of the file's first row. */
+  readonly seq: number
+  /** Hash its first row must name as `prevHash`. */
+  readonly prevHash: string
 }
 
 /** Machine-readable failure codes raised by the audit log service. */

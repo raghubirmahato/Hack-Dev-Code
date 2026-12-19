@@ -31,6 +31,8 @@ hackdev audit verify --file /path/to/audit.jsonl
 |---|---|---|
 | `filePath` | `<DSH_HOME>/audit/audit.jsonl` | Explicit output path for the append-only JSONL log. |
 | `home` | Hack Dev Code home | Test seam overriding the home folder when `filePath` is unset. |
+| `maxBytes` | `20971520` (20 MiB) | Once the active log reaches this size it is renamed to `audit.<first seq>.jsonl` and a new file continues the chain; `audit.jsonl.start.json` records the sequence number and hash the new file starts from, so startup verification reads one bounded file. |
+| `keepFiles` | `10` | Archived logs kept; the oldest archive and its start file are deleted past this count, so the chain starts at the oldest kept archive. |
 
 ### Failure and health behavior
 

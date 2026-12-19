@@ -7,7 +7,7 @@ import { createHash } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { resolveDshHome } from '@hackdevcode/dsh-home-paths'
-import type { AuditRow, AuditRowBody, AuditVerifyResult } from './types.ts'
+import type { AuditChainStart, AuditRow, AuditRowBody, AuditVerifyResult } from './types.ts'
 
 /** Sentinel `prevHash` of row 1 (64 hexadecimal zeros). */
 export const GENESIS_HASH = '0'.repeat(64)
@@ -114,13 +114,13 @@ function isValidRowStructure(parsed: unknown): parsed is AuditRow {
  * @param content - raw UTF-8 content of an audit JSONL file.
  * @returns verification summary naming the first broken 1-based row on failure.
  */
-export function verifyAuditLines(content: string): AuditVerifyResult {
+export function verifyAuditLines(content: string, start?: AuditChainStart): AuditVerifyResult {
   const rawLines = content.split(/\r?\n/u)
   // Ignore a single trailing empty line after the final newline.
   if (rawLines.at(-1) === '') rawLines.pop()
 
-  let expectedSeq = 1
-  let expectedPrevHash = GENESIS_HASH
+  let expectedSeq = start?.seq ?? 1
+  let expectedPrevHash = start?.prevHash ?? GENESIS_HASH
   let verified = 0
 
   for (let index = 0; index < rawLines.length; index += 1) {
@@ -199,6 +199,7 @@ export function verifyAuditLines(content: string): AuditVerifyResult {
  * @returns verification result naming the first broken row when tampered or missing.
  */
 export async function verifyAuditLog(filePath: string): Promise<AuditVerifyResult> {
+  const start = await readChainStart(filePath)
   let content: string
   try {
     content = await readFile(filePath, 'utf8')
@@ -211,5 +212,35 @@ export async function verifyAuditLog(filePath: string): Promise<AuditVerifyResul
       reason: `Could not read audit log at ${filePath}: ${error instanceof Error ? error.message : String(error)}`,
     }
   }
-  return verifyAuditLines(content)
+  return verifyAuditLines(content, start)
+}
+
+/**
+ * Path of the small file recording where a log file's chain starts, written when an earlier file was archived.
+ * @param filePath - audit log file.
+ * @returns the start file path.
+ */
+export function chainStartPath(filePath: string): string {
+  return `${filePath}.start.json`
+}
+
+/**
+ * Read where a log file's chain starts.
+ * @param filePath - audit log file.
+ * @returns the recorded start, or undefined for a file whose chain starts at row 1.
+ */
+export async function readChainStart(filePath: string): Promise<AuditChainStart | undefined> {
+  let text: string
+  try {
+    text = await readFile(chainStartPath(filePath), 'utf8')
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return undefined
+    throw error
+  }
+  const parsed = JSON.parse(text) as Partial<AuditChainStart>
+  if (typeof parsed.seq !== 'number' || !Number.isInteger(parsed.seq) || parsed.seq < 1
+    || typeof parsed.prevHash !== 'string' || !/^[0-9a-f]{64}$/u.test(parsed.prevHash)) {
+    throw new Error(`Malformed chain start in ${chainStartPath(filePath)}`)
+  }
+  return { seq: parsed.seq, prevHash: parsed.prevHash }
 }
