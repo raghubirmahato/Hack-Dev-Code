@@ -31,9 +31,10 @@ Any composition that calls a model provider — an agent loop, a session-title g
 
 | Key | Type | Default | Description |
 |---|---|---|---|
-| `failover` | `Array<{ provider: string; model: string }>` | `[]` | Ordered failover routes tried when a request hits HTTP 429 (`RATE_LIMIT`) or a quota failure (`QUOTA`, `ACCOUNT_QUOTA`). Place a local Ollama route last when configured. |
+| `failover` | `Array<{ provider: string; model: string }>` | `[]` | Ordered failover routes tried when a request hits HTTP 429 (`RATE_LIMIT`), a quota failure (`QUOTA`, `ACCOUNT_QUOTA`), or an outage: an HTTP 5xx status, `SERVER`, `OVERLOADED`, a network failure (`TRANSPORT`, `STREAM_CLOSED`) or `TIMEOUT`. |
+| `localFallback` | `boolean` | `true` | After the chain, try a configured local Ollama route (`ollama`, `ollama-2`, ...) with its first listed model, so an outage or exhausted quota does not stop the run. |
 
-When `failover` is non-empty, `LlmRuntime` tracks route cooldowns in `RouteFailoverPool` (`src/key-pool.ts`), moves pre-output 429/quota failures to the next healthy registered route in order, and surfaces the soonest provider reset delay (`providerRetryAfterMs`) if every route in the chain is exhausted.
+When `failover` is non-empty, or `localFallback` is on and an Ollama route is registered, `LlmRuntime` tracks route cooldowns in `RouteFailoverPool` (`src/key-pool.ts`), moves pre-output 429, quota and outage failures to the next healthy registered route in order (an outage rests the route for 30 seconds), then to the local Ollama route, and surfaces the soonest provider reset delay (`providerRetryAfterMs`) if every route is exhausted. A request the provider rejects on its merits (a bad key, an invalid request, a refusal) never fails over.
 
 Failover starts only from a registered primary provider. A request whose primary provider has no registered adapter reports `NO_ADAPTER` through both `stream()` and `prepareCall()`; the failover chain never silently substitutes another provider for it. An unregistered failover route in the chain is skipped. When a fallback request is built, its `reasoningEffort` is preserved if the target model advertises that effort and omitted otherwise so the target model applies its own default.
 

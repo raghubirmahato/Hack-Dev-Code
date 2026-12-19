@@ -1,6 +1,6 @@
 /**
  * Round-robin rotation over several API keys stored under one credential reference,
- * plus ordered provider/model failover routing for rate limits and quota exhaustion.
+ * plus ordered provider/model failover routing for rate limits, quota exhaustion, server errors and timeouts.
  *
  * @module @hackdevcode/dsh-llm/key-pool
  */
@@ -195,7 +195,7 @@ export interface FailoverRoute {
 }
 
 /** Failure category that triggers failover to the next configured route. */
-export type FailoverReason = 'rate-limit' | 'quota'
+export type FailoverReason = 'rate-limit' | 'quota' | 'outage'
 
 /** Options for {@link RouteFailoverPool}. */
 export interface RouteFailoverOptions {
@@ -205,17 +205,28 @@ export interface RouteFailoverOptions {
   readonly rateLimitCooldownMs?: number
   /** Rest duration after `QUOTA` or `ACCOUNT_QUOTA` without a provider hint. */
   readonly quotaCooldownMs?: number
+  /** Rest duration after a server error, network failure or timeout without a provider hint. */
+  readonly outageCooldownMs?: number
 }
 
+/** Default rest after an outage: long enough to stop hammering a down provider, short enough to come back soon. */
+const OUTAGE_REST_MS = 30_000
+
+/** Failure codes of a provider that is down or unreachable rather than refusing the request itself. */
+const OUTAGE_CODES = new Set(['SERVER', 'TRANSPORT', 'TIMEOUT', 'STREAM_CLOSED', 'OVERLOADED'])
+
 /**
- * Classify whether a normalized LLM failure should move the request to the
- * next failover route: HTTP 429 / `RATE_LIMIT`, or `QUOTA` / `ACCOUNT_QUOTA`.
+ * Classify whether a normalized LLM failure should move the request to the next failover route: HTTP 429 /
+ * `RATE_LIMIT`, `QUOTA` / `ACCOUNT_QUOTA`, or an outage (an HTTP 5xx status, `SERVER`, a network failure or a
+ * timeout). A request the provider rejects on its merits (bad key, invalid request, refusal) does not fail over.
  * @param failure - failure code and optional HTTP status from the terminal stream chunk.
- * @returns `'rate-limit'`, `'quota'`, or `undefined` when failover does not apply.
+ * @returns `'rate-limit'`, `'quota'`, `'outage'`, or `undefined` when failover does not apply.
  */
 export function isFailoverFailure(failure: Pick<LlmFailure, 'code' | 'status'>): FailoverReason | undefined {
   if (failure.code === 'QUOTA' || failure.code === 'ACCOUNT_QUOTA') return 'quota'
   if (failure.code === 'RATE_LIMIT' || failure.status === 429) return 'rate-limit'
+  if (OUTAGE_CODES.has(failure.code) || /^HTTP_5\d\d$/u.test(failure.code)) return 'outage'
+  if (failure.status !== undefined && failure.status >= 500 && failure.status <= 599) return 'outage'
   return undefined
 }
 
@@ -238,6 +249,7 @@ export class RouteFailoverPool {
   private readonly now: () => number
   private readonly rateLimitCooldownMs: number
   private readonly quotaCooldownMs: number
+  private readonly outageCooldownMs: number
   private readonly restingUntil = new Map<string, number>()
   private readonly explicitResetUntil = new Map<string, number>()
 
@@ -249,6 +261,7 @@ export class RouteFailoverPool {
     this.now = options.now ?? Date.now
     this.rateLimitCooldownMs = options.rateLimitCooldownMs ?? DEFAULT_COOLDOWN_MS
     this.quotaCooldownMs = options.quotaCooldownMs ?? KEY_REFUSED_REST_MS
+    this.outageCooldownMs = options.outageCooldownMs ?? OUTAGE_REST_MS
     this.setRoutes(routes)
   }
 
@@ -337,9 +350,9 @@ export class RouteFailoverPool {
   }
 
   /**
-   * Mark a route as resting after a 429 or quota failure.
+   * Mark a route as resting after a 429, quota failure or outage.
    * @param route - route that failed.
-   * @param reason - whether the provider rate-limited or exhausted quota.
+   * @param reason - whether the provider rate-limited, exhausted quota, or was down.
    * @param retryAfterMs - optional provider reset hint in milliseconds.
    */
   report(route: FailoverRoute, reason: FailoverReason, retryAfterMs?: number): void {
@@ -349,6 +362,7 @@ export class RouteFailoverPool {
     let rest: number
     if (hasHint) rest = retryAfterMs
     else if (reason === 'quota') rest = this.quotaCooldownMs
+    else if (reason === 'outage') rest = this.outageCooldownMs
     else rest = this.rateLimitCooldownMs
     this.restingUntil.set(key, at + rest)
     if (hasHint) this.explicitResetUntil.set(key, at + retryAfterMs)

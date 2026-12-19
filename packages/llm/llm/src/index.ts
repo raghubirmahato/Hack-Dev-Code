@@ -379,11 +379,16 @@ export interface DirectoryRegistrationHandle {
 /** Configuration for {@link LlmRuntime}. */
 export interface LlmRuntimeConfig {
   /**
-   * Ordered failover routes tried when a request hits HTTP 429 (`RATE_LIMIT`) or a
-   * quota failure (`QUOTA`, `ACCOUNT_QUOTA`). Place a local Ollama route last when
-   * configured. Empty by default.
+   * Ordered failover routes tried when a request hits HTTP 429 (`RATE_LIMIT`), a
+   * quota failure (`QUOTA`, `ACCOUNT_QUOTA`), a server error (HTTP 5xx, `SERVER`),
+   * a network failure or a timeout. Empty by default.
    */
   failover?: FailoverRoute[]
+  /**
+   * After the chain, try a configured local Ollama route (`ollama`, `ollama-2`, ...) with its first model, so an
+   * outage or exhausted quota does not stop the run. Defaults to true.
+   */
+  localFallback?: boolean
 }
 
 const failoverRouteSchema: s<FailoverRoute> = s.object({
@@ -400,7 +405,10 @@ export class LlmRuntime extends TypertRemoteService {
   static Config: s<LlmRuntimeConfig> = s.object({
     failover: s.array(failoverRouteSchema)
       .default([])
-      .description('Ordered provider/model failover routes tried on HTTP 429 or quota errors; place local Ollama last when configured.'),
+      .description('Ordered provider/model failover routes tried on HTTP 429, quota, server, network and timeout errors.'),
+    localFallback: s.boolean()
+      .default(true)
+      .description('When every route is down or out of quota, try a configured local Ollama route (ollama, ollama-2, ...) last.'),
   })
 
   private adapters = new Map<string, AdapterRegistration>()
@@ -420,6 +428,37 @@ export class LlmRuntime extends TypertRemoteService {
   constructor(ctx: Context, config: LlmRuntimeConfig = {}) {
     super(ctx, 'llm')
     this.failoverPool = new RouteFailoverPool(config.failover ?? [])
+    this.localFallback = config.localFallback ?? true
+  }
+
+  /** Whether a configured local Ollama route ends every failover chain. */
+  private readonly localFallback: boolean
+
+  /** Registered local Ollama routes, which run on this machine and need no provider account. */
+  private localRoutes(): string[] {
+    return [...this.adapters.keys()].filter(provider => provider.toLowerCase().startsWith('ollama'))
+  }
+
+  /**
+   * The local last resort: the first model of a registered Ollama route not tried yet.
+   * @param attempted - route keys already tried for this request.
+   * @returns the route, or undefined when local fallback is off or no Ollama route has a model.
+   */
+  private async localFallbackRoute(attempted: ReadonlySet<string>): Promise<FailoverRoute | undefined> {
+    if (!this.localFallback) return undefined
+    for (const provider of this.localRoutes()) {
+      let models: readonly LlmModelInfo[]
+      try {
+        models = await this.listModels(provider)
+      } catch (error: unknown) {
+        // An Ollama server that is not running is no fallback; try the next route.
+        this.ctx.logger.debug(`llm: local fallback "${provider}" has no models: ${String(error)}`)
+        continue
+      }
+      const model = models.find(entry => !attempted.has(failoverRouteKey({ provider, model: entry.id })))
+      if (model !== undefined) return { provider, model: model.id }
+    }
+    return undefined
   }
 
   /**
@@ -1356,7 +1395,7 @@ export class LlmRuntime extends TypertRemoteService {
       this,
       'llm/stream',
       options,
-      () => this.failoverPool.routes().length > 0
+      () => this.failoverPool.routes().length > 0 || this.hasLocalFallbackFor(options.provider)
         ? this.failoverStream(options, prepared)
         : this.adapterStream(options, prepared),
     )
@@ -1367,6 +1406,11 @@ export class LlmRuntime extends TypertRemoteService {
    * fail over across configured routes in order. When every route is exhausted,
    * surface the soonest provider reset delay on the terminal failure chunk.
    */
+  /** Whether a request to `provider` has a local Ollama route to fall back to. */
+  private hasLocalFallbackFor(provider: string): boolean {
+    return this.localFallback && !provider.toLowerCase().startsWith('ollama') && this.localRoutes().length > 0
+  }
+
   private async * failoverStream(
     options: GenerateOptions,
     prepared?: PreparedDispatch,
@@ -1403,7 +1447,7 @@ export class LlmRuntime extends TypertRemoteService {
             this.failoverPool.report(route, reason, chunk.reason.failure.providerRetryAfterMs)
             const next = options.signal?.aborted === true
               ? undefined
-              : this.failoverPool.nextHealthyRoute(primary, isRegistered, attempted)
+              : this.failoverPool.nextHealthyRoute(primary, isRegistered, attempted) ?? await this.localFallbackRoute(attempted)
             if (next !== undefined) {
               this.ctx.logger.warn(
                 `llm: route "${route.provider}/${route.model}" hit ${chunk.reason.failure.code}; `

@@ -156,6 +156,16 @@ describe('RouteFailoverPool', () => {
     expect(isFailoverFailure({ code: 'AUTH', status: 401 })).toBeUndefined()
   })
 
+  it('classifies server errors, network failures and timeouts as an outage, but not bad requests', () => {
+    for (const failure of [{ code: 'SERVER', status: 500 }, { code: 'HTTP_503', status: 503 }, { code: 'TRANSPORT' },
+      { code: 'TIMEOUT' }, { code: 'STREAM_CLOSED' }, { code: 'OVERLOADED' }, { code: 'X', status: 502 }]) {
+      expect(isFailoverFailure(failure)).toBe('outage')
+    }
+    for (const failure of [{ code: 'INVALID_REQUEST', status: 400 }, { code: 'CONTENT_REFUSED' }, { code: 'MISSING_CREDENTIAL' }]) {
+      expect(isFailoverFailure(failure)).toBeUndefined()
+    }
+  })
+
   it('orders primary then configured failover routes ending at Ollama and skips resting routes', () => {
     let now = 1_000
     const pool = new RouteFailoverPool([

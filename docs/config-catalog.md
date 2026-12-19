@@ -3148,11 +3148,16 @@ export interface Config {
 /** Configuration for {@link LlmRuntime}. */
 export interface LlmRuntimeConfig {
   /**
-   * Ordered failover routes tried when a request hits HTTP 429 (`RATE_LIMIT`) or a
-   * quota failure (`QUOTA`, `ACCOUNT_QUOTA`). Place a local Ollama route last when
-   * configured. Empty by default.
+   * Ordered failover routes tried when a request hits HTTP 429 (`RATE_LIMIT`), a
+   * quota failure (`QUOTA`, `ACCOUNT_QUOTA`), a server error (HTTP 5xx, `SERVER`),
+   * a network failure or a timeout. Empty by default.
    */
   failover?: FailoverRoute[]
+  /**
+   * After the chain, try a configured local Ollama route (`ollama`, `ollama-2`, ...) with its first model, so an
+   * outage or exhausted quota does not stop the run. Defaults to true.
+   */
+  localFallback?: boolean
 }
 
 /** One provider and exact model route in an ordered failover chain. */

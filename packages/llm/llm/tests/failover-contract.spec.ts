@@ -83,6 +83,65 @@ function lastFinish(chunks: readonly StreamChunk[]) {
   return last
 }
 
+function outage(): (options: GenerateOptions) => AsyncIterable<StreamChunk> {
+  return async function* () {
+    throw new LlmError('service unavailable', 'SERVER', { status: 503 })
+  }
+}
+
+/** An Ollama route whose server lists the given models. */
+class LocalAdapter extends RecordingAdapter {
+  constructor(private readonly models: readonly string[], handler: (options: GenerateOptions) => AsyncIterable<StreamChunk>) {
+    super(undefined, handler)
+  }
+
+  override listModels(provider: string): Promise<readonly { provider: string; id: string; name: string }[]> {
+    return Promise.resolve(this.models.map(id => ({ provider, id, name: id })))
+  }
+}
+
+describe('failover on outages, ending at local Ollama', () => {
+  it('fails over to the next route on a server error before any output', async () => {
+    const ctx = new Context()
+    contexts.push(ctx)
+    await ctx.plugin(LlmRuntime, { failover: [{ provider: 'backup', model: 'backup-1' }] })
+    const primary = new RecordingAdapter(undefined, outage())
+    const backup = new RecordingAdapter(undefined, () => okText('served by backup'))
+    ctx.llm.registerAdapter(['primary'], primary)
+    ctx.llm.registerAdapter(['backup'], backup)
+    const chunks = await collect(ctx.llm.stream({ provider: 'primary', model: 'p-1', messages: [message()] }))
+    expect(lastFinish(chunks).reason).toEqual({ kind: 'stop' })
+    expect(backup.calls.map(call => call.model)).toEqual(['backup-1'])
+  })
+
+  it('falls back to a local Ollama route with no chain configured, and only after the outage', async () => {
+    const ctx = new Context()
+    contexts.push(ctx)
+    await ctx.plugin(LlmRuntime, {})
+    const primary = new RecordingAdapter(undefined, outage())
+    const local = new LocalAdapter(['gemma4', 'qwen3'], () => okText('served locally'))
+    ctx.llm.registerAdapter(['primary'], primary)
+    ctx.llm.registerAdapter(['ollama'], local)
+    const chunks = await collect(ctx.llm.stream({ provider: 'primary', model: 'p-1', messages: [message()] }))
+    expect(lastFinish(chunks).reason).toEqual({ kind: 'stop' })
+    expect(local.calls.map(call => `${call.provider}/${call.model}`)).toEqual(['ollama/gemma4'])
+    expect(primary.calls).toHaveLength(1)
+  })
+
+  it('keeps a failure the provider gives on the merits, and honours localFallback: false', async () => {
+    const ctx = new Context()
+    contexts.push(ctx)
+    await ctx.plugin(LlmRuntime, { localFallback: false })
+    const primary = new RecordingAdapter(undefined, outage())
+    const local = new LocalAdapter(['gemma4'], () => okText('served locally'))
+    ctx.llm.registerAdapter(['primary'], primary)
+    ctx.llm.registerAdapter(['ollama'], local)
+    const chunks = await collect(ctx.llm.stream({ provider: 'primary', model: 'p-1', messages: [message()] }))
+    expect(lastFinish(chunks).reason).toMatchObject({ kind: 'error', failure: { code: 'SERVER' } })
+    expect(local.calls).toEqual([])
+  })
+})
+
 describe('failover route selection contract', () => {
   it.each(['stream', 'prepareCall'] as const)(
     'never substitutes a chain route for an unregistered primary through %s',
