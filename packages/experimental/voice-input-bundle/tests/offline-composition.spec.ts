@@ -42,11 +42,11 @@ describe('voice-input-bundle offline Cordis composition', () => {
     expect(sttEntry?.config?.defaultProvider).toBe('auto')
     expect(sttEntry?.config?.autoOrder).toEqual(['whisper-local'])
     expect(whisperEntry).toBeDefined()
-    // Accuracy defaults: product names are spelled exactly in transcripts, turbo is the main model, mixed Hindi-English
-    // speech is never cut short by the Whisper tiny English shortcut, and detection chooses among English, Hindi and Nepali.
+    // Accuracy defaults: product names are spelled exactly in transcripts, the fast small model and its English route
+    // stay on, and detection chooses among English, Hindi and Nepali.
     expect(sttEntry?.config?.vocabulary).toEqual(expect.arrayContaining(['Hack Dev Code', 'HackDev']))
-    expect(whisperEntry?.config?.model).toBe('turbo')
-    expect(whisperEntry?.config?.fastEnglish).toBe(false)
+    expect(whisperEntry?.config?.model).toBeUndefined()
+    expect(whisperEntry?.config?.fastEnglish).toBeUndefined()
     expect(whisperEntry?.config?.languageCandidates).toEqual(['en', 'hi', 'ne'])
     expect(senseVoiceEntry).toBeDefined()
     expect(apiEntry).toBeDefined()
