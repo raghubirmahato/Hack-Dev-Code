@@ -34,17 +34,28 @@ export const inject = ['agents', 'goals', 'tools', 'systemPrompt', 'sessionProje
 export interface Config {
   /** Minimum admitted goal rounds before the model may self-report `blocked`. */
   blockedAfterConsecutiveRounds?: number
+  /**
+   * Whether an automatic goal round must report the checks it ran (`completion_evidence`) to mark its goal complete.
+   * Defaults to true; a direct human request to mark it complete never needs evidence.
+   */
+  requireCompletionEvidence?: boolean
 }
 
 /** Schemastery config for the goal-tool policy. */
 export const Config: z<Config> = z.object({
   blockedAfterConsecutiveRounds: z.number().step(1).min(1).default(3),
+  requireCompletionEvidence: z.boolean().default(true)
+    .description('Require an automatic goal round to report the checks it ran before it marks the goal complete.'),
 })
 
 /** Fully materialized tool policy. */
 interface ResolvedConfig {
   readonly blockedAfterConsecutiveRounds: number
+  readonly requireCompletionEvidence: boolean
 }
+
+/** Shortest completion evidence accepted: enough to name a check and its result. */
+const MIN_EVIDENCE_LENGTH = 20
 
 type UpdateAction = 'edit' | 'pause' | 'resume' | 'complete' | 'blocked'
 
@@ -126,7 +137,9 @@ function guidance(blockedAfter: number): string {
   return 'create_goal may infer goal intent from a direct human request in any language. '
     + 'After session resume or fork, an active goal is disarmed: when '
     + 'a human asks to continue or resume in any wording or language, use update_goal action '
-    + 'resume to rearm it. Mark complete only when the objective is actually achieved. Mark '
+    + 'resume to rearm it. Mark complete only when the objective is actually achieved and you have checked it: run '
+    + 'the task\'s tests, build or other checks first, and during an automatic goal round pass what you ran and its '
+    + 'results as completion_evidence. Mark '
     + `blocked only after the same blocking condition persists for at least ${blockedAfter} `
     + 'consecutive goal rounds, and report that concrete condition in blocked_reason; difficulty, uncertainty, '
     + 'or useful remaining work is not blocked.'
@@ -138,7 +151,7 @@ function resolveConfig(config: Config): ResolvedConfig {
   if (!Number.isSafeInteger(blockedAfter) || blockedAfter < 1) {
     throw new TypeError('blockedAfterConsecutiveRounds must be a positive safe integer')
   }
-  return { blockedAfterConsecutiveRounds: blockedAfter }
+  return { blockedAfterConsecutiveRounds: blockedAfter, requireCompletionEvidence: config.requireCompletionEvidence ?? true }
 }
 
 /** Whether optional text is meaningful rather than a strict-schema empty filler. */
@@ -309,6 +322,11 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
         type: 'string',
         description: 'Required only with action blocked: the concrete condition that persisted across rounds and blocks progress.',
       },
+      completion_evidence: {
+        type: 'string',
+        description: 'Required with action complete during an automatic goal round: the checks you ran that prove the '
+          + 'objective is met, such as test or build commands and their results, or the files and outputs you verified.',
+      },
     },
     output: GOAL_OUTPUT,
     execute(args, exec) {
@@ -354,6 +372,14 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
           `blocked requires at least ${resolved.blockedAfterConsecutiveRounds} consecutive goal rounds; `
           + `current round is ${authority.goal.roundsStarted}`,
           'GOAL_TOOL_BLOCK_THRESHOLD',
+        )
+      }
+      if (args.action === 'complete' && authority.kind === 'goal-round' && resolved.requireCompletionEvidence
+        && (args.completion_evidence?.trim().length ?? 0) < MIN_EVIDENCE_LENGTH) {
+        throw new HarnessError(
+          'complete needs completion_evidence during an automatic goal round: run the task\'s tests, build or other '
+          + 'checks first, then call update_goal again with what you ran and its results. If a check fails, keep working.',
+          'GOAL_TOOL_COMPLETION_UNVERIFIED',
         )
       }
       const goal = args.action === 'complete'

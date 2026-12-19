@@ -556,7 +556,7 @@ describe('goal tool execution authority', () => {
     const restored = await stubAgent(coldId, cold, ctx)
     await registerTestAgent(ctx, restored.agent)
     const complete = await execute(ctx, 'update_goal', {
-      goal_id: created.id, revision: created.revision, action: 'complete',
+      goal_id: created.id, revision: created.revision, action: 'complete', completion_evidence: 'ran the tests: 12 passed, 0 failed',
     }, restored.agent)
     expect(resultGoal(complete)).toMatchObject({ phase: 'complete', roundsStarted: 1 })
     expect(complete.additionalContexts).toHaveLength(1)
@@ -654,7 +654,7 @@ describe('goal tool state transitions', () => {
       kind: 'goal', goalId: created.id, revision: resumed['revision'], round: 1,
     })
     const complete = await execute(ctx, 'update_goal', {
-      goal_id: created.id, revision: resumed['revision'], action: 'complete',
+      goal_id: created.id, revision: resumed['revision'], action: 'complete', completion_evidence: 'ran the tests: 12 passed, 0 failed',
     }, root.agent)
     expect(resultGoal(complete)).toMatchObject({ phase: 'complete' })
     expect(complete.concludesTurn).toBeUndefined()
@@ -855,13 +855,26 @@ describe('goal tool state transitions', () => {
     }, root.agent)
     expect(edit.error?.info?.code).toBe('GOAL_TOOL_AUTHORITY_REQUIRED')
     const complete = await execute(ctx, 'update_goal', {
-      goal_id: created.id, revision: created.revision, action: 'complete',
+      goal_id: created.id, revision: created.revision, action: 'complete', completion_evidence: 'ran the tests: 12 passed, 0 failed',
       objective: 'ignored', max_goal_rounds: 12, blocked_reason: 'ignored',
     }, root.agent)
     expect(resultGoal(complete)).toMatchObject({
       phase: 'complete', revision: 2, roundsStarted: 1,
       objective: 'round-owned', maxGoalRounds: created.maxGoalRounds,
     })
+  })
+
+  it('refuses an automatic round marking its goal complete without the checks it ran', async () => {
+    const { ctx, root } = await harness()
+    const humanTurn = openTurn(root, { kind: 'user' })
+    const created = ctx.goals.create(root.agent, { objective: 'prove it works' })
+    closeTurn(root, humanTurn)
+    openTurn(root, { kind: 'goal', goalId: created.id, revision: created.revision, round: 1 })
+    const unverified = await execute(ctx, 'update_goal', {
+      goal_id: created.id, revision: created.revision, action: 'complete', completion_evidence: 'done',
+    }, root.agent)
+    expect(unverified.error?.info?.code).toBe('GOAL_TOOL_COMPLETION_UNVERIFIED')
+    expect(ctx.goals.get(root.agent)?.phase).toBe('active')
   })
 
   it('enforces the configured model self-block lower bound across admitted rounds', async () => {

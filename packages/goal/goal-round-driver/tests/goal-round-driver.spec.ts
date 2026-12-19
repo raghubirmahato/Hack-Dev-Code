@@ -247,8 +247,15 @@ describe('same-session goal driving', () => {
     expect(adapter.requests).toHaveLength(1)
   })
 
+  it('keeps the goal armed to resume on its own after a rate limit without a reset time', async () => {
+    const test = await harness([new LlmError('slow down', 'RATE_LIMIT')])
+    test.ctx.goals.create(test.agent, { objective: 'wait out a passing limit', maxGoalRounds: 8 })
+    await vi.waitFor(() => { expect(test.adapter.requests).toHaveLength(1) })
+    await vi.waitFor(() => { expect(test.agent.status).toBe('idle') })
+    expect(test.ctx.goals.get(test.agent)).toMatchObject({ phase: 'active', activation: 'armed' })
+  })
+
   it.each([
-    ['rate limit', new LlmError('slow down', 'RATE_LIMIT')],
     ['request error', new Error('provider broke')],
     ['max tokens', maxTokensResponse('unfinished')],
   ] as const)('disarms automatic continuation after a %s', async (_label, response) => {

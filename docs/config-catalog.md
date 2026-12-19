@@ -6825,6 +6825,11 @@ export interface Config {
 export interface Config {
   /** Minimum admitted goal rounds before the model may self-report `blocked`. */
   blockedAfterConsecutiveRounds?: number
+  /**
+   * Whether an automatic goal round must report the checks it ran (`completion_evidence`) to mark its goal complete.
+   * Defaults to true; a direct human request to mark it complete never needs evidence.
+   */
+  requireCompletionEvidence?: boolean
 }
 ```
 <!-- END GENERATED config-catalog:@hackdevcode/dsh-tool-goal -->
