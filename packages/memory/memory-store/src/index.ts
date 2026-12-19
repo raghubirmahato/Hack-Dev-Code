@@ -153,7 +153,13 @@ export function formatPlaybookCandidateOffer(raw: unknown): PlaybookCandidateOff
     : []
   const toolNames = [...new Set(rawTools)]
   const toolNote = toolNames.length > 0 ? `; tools: ${toolNames.join(', ')}` : ''
-  const message = `${PLAYBOOK_OFFER_PREFIX} Your previous multi-step Live talk task ("${utterance}"${toolNote}) succeeded. `
+  const recovered = Array.isArray(outcome['signals']) && outcome['signals'].includes('recovered-after-error')
+  const detail = typeof outcome['detail'] === 'string' ? outcome['detail'].replace(/\s+/gu, ' ').trim().slice(0, 240) : ''
+  // A task that recovered from a failed step teaches its fix: the pitfall is what failed first.
+  const recoveryNote = recovered
+    ? ` It recovered after a failed step${detail.length > 0 ? ` (${detail})` : ''}; record that failure and its fix as the playbook's pitfall.`
+    : ''
+  const message = `${PLAYBOOK_OFFER_PREFIX} Your previous multi-step Live talk task ("${utterance}"${toolNote}) succeeded.${recoveryNote} `
     + 'Following your learning guidance, if this procedure is reusable, store it as a playbook with `memory_store` '
     + '(kind: "playbook", trigger, steps, pitfalls). When it was a fixed series of desktop steps, also save them with '
     + '`desktop_playbook` so the next request replays them in one call.'

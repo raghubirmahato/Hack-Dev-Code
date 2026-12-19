@@ -784,6 +784,16 @@ describe('memory-store learning loop', () => {
       // Invalid payloads are ignored safely.
       expect(formatPlaybookCandidateOffer(null)).toBeUndefined()
       expect(formatPlaybookCandidateOffer({ sessionId: 's-1', utterance: '   ' })).toBeUndefined()
+      const recovered = formatPlaybookCandidateOffer({
+        sessionId: 's-2',
+        utterance: 'open Calculator',
+        toolNames: ['desktop_open'],
+        signals: ['recovered-after-error'],
+        detail: 'Recovered after desktop_element failed: no window',
+      })
+      expect(recovered?.message).toContain('recovered after a failed step (Recovered after desktop_element failed: no window)')
+      expect(recovered?.message).toContain("record that failure and its fix as the playbook's pitfall")
+      expect(formatPlaybookCandidateOffer({ sessionId: 's-3', utterance: 'open Notepad' })?.message).not.toContain('recovered')
 
       // Emitting `live-talk/task-completed` stages a playbook candidate offer via `agent.inject`.
       ctx.emit('live-talk/task-completed' as never, {

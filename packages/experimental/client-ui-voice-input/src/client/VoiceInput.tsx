@@ -1,4 +1,5 @@
 /** Click-to-record toolbar activity; transcripts remain in the original Session draft. */
+import { isNonSpeechTranscript } from '@hackdevcode/dsh-live-talk/client'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { MouseEvent } from 'react'
 import type { HostObservable, InjectFace, PropsLocale, PropsRuntime } from '@hackdevcode/dsh-client-ui-slots/client'
@@ -268,7 +269,8 @@ export function VoiceInput({
       }, active.abort.signal)
       if (run !== generation.current || !result.ok) return
       const trimmed = result.value.text.trim()
-      if (trimmed === '') return
+      // A pause in silence or background music comes back as phantom text; never type it.
+      if (trimmed === '' || isNonSpeechTranscript(trimmed)) return
       const piece = active.liveText === '' ? trimmed : ` ${trimmed}`
       if (inputActions.insertText(piece, active.span)) {
         active.span = inputActions.captureInsertion()
@@ -298,7 +300,7 @@ export function VoiceInput({
             ? { kind: 'use-local', provider: local } : undefined)
         return
       }
-      if (result.value.text === '') { feedback(t('empty')); return }
+      if (result.value.text.trim() === '' || isNonSpeechTranscript(result.value.text)) { feedback(t('empty')); return }
       if (!inputActions.insertText(result.value.text, active.span)) { setPending(result.value.text); feedback(t('conflict')); return }
       setLastDictated(result.value.text)
       setPhase('idle')

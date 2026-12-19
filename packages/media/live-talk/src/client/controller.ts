@@ -120,6 +120,39 @@ export function isOwnVoice(heard: string, spoken: string): boolean {
   return shared / heardWords.length >= ECHO_WORD_SHARE
 }
 
+/**
+ * Whole transcripts Whisper-style recognizers emit for non-speech audio: subtitle credits and sign-offs learned
+ * from video captions, which they produce for music, silence and room noise. Matched only as the entire text.
+ */
+const PHANTOM_TRANSCRIPTS = new Set([
+  'thank you', 'thank you very much', 'thanks for watching', 'thank you for watching', 'thanks for listening',
+  'please subscribe', 'subscribe', 'like and subscribe', 'see you next time', 'you',
+])
+
+/** Filler sounds that carry no request on their own. */
+const FILLER_WORDS = new Set(['um', 'umm', 'uh', 'uhh', 'hmm', 'hm', 'mm', 'mmm', 'ah', 'eh', 'er', 'oh'])
+
+/**
+ * Whether a transcript is non-speech the recognizer turned into text rather than something the person said:
+ * only bracketed or parenthesized tags such as `[Music]` or `(applause)`, lyrics between music notes, filler
+ * sounds, a subtitle credit, or a phantom sign-off. Live talk drops these instead of sending them as requests,
+ * so a song the agent started playing cannot steer the running task.
+ * @param text - Recognized transcript.
+ * @returns true when the transcript should be ignored.
+ */
+export function isNonSpeechTranscript(text: string): boolean {
+  // Recognizers wrap sung lyrics in music notes, so a span between notes is lyrics, not a request.
+  const withoutTags = text.normalize('NFC')
+    .replace(/[\u266a\u266b\u{1f3b5}\u{1f3b6}][^\u266a\u266b\u{1f3b5}\u{1f3b6}]*[\u266a\u266b\u{1f3b5}\u{1f3b6}]/gu, ' ')
+    .replace(/\[[^\]]*\]|\([^)]*\)|\*[^*]*\*/gu, ' ')
+  const words = withoutTags.toLowerCase().split(/[^\p{L}\p{N}']+/u).filter(word => word.length > 0)
+  if (words.length === 0) return true
+  if (words.every(word => FILLER_WORDS.has(word))) return true
+  const phrase = words.join(' ')
+  if (PHANTOM_TRANSCRIPTS.has(phrase)) return true
+  return /^(?:subtitles?|captions?|transcri(?:bed|pt|ption)) by\b/u.test(phrase)
+}
+
 /** Longest reply text the fallback voice reads; the full reply stays on screen. */
 const FALLBACK_SPEECH_CHARS = 400
 
@@ -795,7 +828,8 @@ export class LiveTalkController {
     const afterTranscribe = this.state.getSnapshot()
     if (isAborted(signal) || !afterTranscribe.active || afterTranscribe.paused) return
     const text = transcript.text.trim()
-    if (text.length === 0) {
+    // Music, room noise and recognizer phantoms become text too; none of it is a request. Stop phrases still count.
+    if (text.length === 0 || (isNonSpeechTranscript(text) && !isStopPhrase(text))) {
       this.unduck()
       this.state.set({ ...afterTranscribe, phase: this.activePlayer !== undefined ? 'speaking' : this.ports.isTurnRunning() ? 'working' : 'listening' })
       return

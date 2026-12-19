@@ -219,6 +219,8 @@ export default class LiveTalkService extends TypertRemoteService {
     failedTools: string[]
     firstErrorDetail?: string
     hadError: boolean
+    /** A tool succeeded after the latest failure, so the turn recovered from it. */
+    recovered: boolean
   }>()
   /** Overlay annotations and status per Session, cleared when Live talk stops. */
   private readonly overlays = new Map<SessionId, OverlayEntry>()
@@ -270,7 +272,9 @@ export default class LiveTalkService extends TypertRemoteService {
           .join(' ')
           .trim()
         if (utterance.length > 0) {
-          this.turnProgress.set(session.id, { utterance, callNames: new Map(), tools: [], failedTools: [], hadError: false })
+          this.turnProgress.set(session.id, {
+            utterance, callNames: new Map(), tools: [], failedTools: [], hadError: false, recovered: false,
+          })
         }
         return
       }
@@ -285,6 +289,7 @@ export default class LiveTalkService extends TypertRemoteService {
         const toolName = progress.callNames.get(event.data.message.toolCallId)?.trim()
         if (event.data.message.isError === true) {
           progress.hadError = true
+          progress.recovered = false
           if (toolName !== undefined && toolName.length > 0) progress.failedTools.push(toolName)
           if (progress.firstErrorDetail === undefined) {
             const detail = event.data.message.content
@@ -293,8 +298,9 @@ export default class LiveTalkService extends TypertRemoteService {
               .trim()
             if (detail.length > 0) progress.firstErrorDetail = detail.slice(0, 200)
           }
-        } else if (toolName !== undefined && toolName.length > 0) {
-          progress.tools.push(toolName)
+        } else {
+          if (progress.hadError) progress.recovered = true
+          if (toolName !== undefined && toolName.length > 0) progress.tools.push(toolName)
         }
         return
       }
@@ -302,6 +308,21 @@ export default class LiveTalkService extends TypertRemoteService {
         const progress = this.turnProgress.get(session.id)
         this.turnProgress.delete(session.id)
         if (progress === undefined || progress.utterance.length === 0) return
+        const completed = event.data.reason.kind === 'completed'
+        // A failed step the turn worked around and finished is a success that learned something, not a failure.
+        if (progress.hadError && progress.recovered && completed && progress.tools.length > 0) {
+          const failedNames = [...new Set(progress.failedTools)]
+          this.ctx.emit('live-talk/task-completed', {
+            sessionId: session.id,
+            kind: 'completed-multi-step',
+            utterance: progress.utterance,
+            toolNames: [...new Set(progress.tools)],
+            signals: ['recovered-after-error'],
+            detail: `Recovered after ${failedNames.join(', ') || 'a tool'} failed`
+              + (progress.firstErrorDetail === undefined ? '' : `: ${progress.firstErrorDetail}`),
+          })
+          return
+        }
         if (progress.hadError) {
           const failedNames = [...new Set(progress.failedTools)]
           this.ctx.emit('live-talk/turn-failed', {
@@ -314,7 +335,7 @@ export default class LiveTalkService extends TypertRemoteService {
           })
           return
         }
-        if (event.data.reason.kind !== 'completed' || progress.tools.length < 2) return
+        if (!completed || progress.tools.length < 2) return
         this.ctx.emit('live-talk/task-completed', {
           sessionId: session.id,
           kind: 'completed-multi-step',

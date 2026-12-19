@@ -39,6 +39,7 @@ import { LIVE_TALK_PREFERENCES_SECTION } from '../src/guidance.ts'
 import {
   DUCK_VOLUME,
   FIRST_AUDIO_TIMEOUT_MS,
+  isNonSpeechTranscript,
   isOwnVoice,
   isStopPhrase,
   LiveTalkController,
@@ -215,6 +216,33 @@ describe('Live talk fallback voice', () => {
     await speaking
     expect(closed).toBeGreaterThan(0)
     expect(sent).toEqual(['wait, play something else'])
+  })
+
+  it('tells recognizer output for music and noise from speech', () => {
+    for (const noise of ['[Music]', '(applause)', '\u266a\u266a\u266a', '*soft music*', 'Um...', 'Thank you.',
+      'Thanks for watching!', 'Subtitles by the Amara.org community', '  ']) {
+      expect(isNonSpeechTranscript(noise)).toBe(true)
+    }
+    for (const speech of ['Open Notepad', 'Play some music', 'Thank you, now open YouTube', 'no', 'stop',
+      '[Music] open Notepad', 'Bye']) {
+      expect(isNonSpeechTranscript(speech)).toBe(false)
+    }
+  })
+
+  it('ignores music and phantom transcripts while it works, and still stops on a stop phrase', async () => {
+    const heard = ['[Music]', '\u266a la la la \u266a', 'Thanks for watching!', 'open Notepad next', 'bye']
+    const sent: string[] = []
+    const controller = new LiveTalkController({
+      ...basePorts(brandString<SessionId>('fb-music')),
+      transcribe: async () => ({ text: heard.shift() ?? '' }),
+      sendMessage: async (text) => { sent.push(text) },
+      async* speak() { /* no Host voice */ },
+    })
+    await controller.start()
+    for (let index = 0; index < 4; index += 1) await controller.enqueueUtterance(new Uint8Array(48))
+    expect(sent).toEqual(['open Notepad next'])
+    await controller.enqueueUtterance(new Uint8Array(48))
+    expect(controller.state.getSnapshot().active).toBe(false)
   })
 
   it('tells its own words from the person by shared words', () => {
@@ -718,13 +746,21 @@ describe('V5 end-to-end scripted agent with two utterances (second mid-turn) and
     await ctx.plugin(SessionProjectionRegistry)
     const liveTalkSvc = new LiveTalkService(ctx)
 
-    const completed: Array<{ sessionId: string; utterance: string; toolNames?: readonly string[] }> = []
+    const completed: Array<{
+      sessionId: string
+      utterance: string
+      toolNames?: readonly string[]
+      signals?: readonly string[]
+      detail?: string
+    }> = []
     const failed: Array<{ sessionId: string; utterance: string; reason?: string; toolNames?: readonly string[]; detail?: string }> = []
     ctx.on('live-talk/task-completed', (outcome) => {
       completed.push({
         sessionId: outcome.sessionId,
         utterance: outcome.utterance,
         ...outcome.toolNames === undefined ? {} : { toolNames: outcome.toolNames },
+        ...outcome.signals === undefined ? {} : { signals: outcome.signals },
+        ...outcome.detail === undefined ? {} : { detail: outcome.detail },
       })
     })
     ctx.on('live-talk/turn-failed', (outcome) => {
@@ -775,10 +811,37 @@ describe('V5 end-to-end scripted agent with two utterances (second mid-turn) and
     }, { surfaceOp: 'append' })
     session.append('turn/end', { turn: 2, reason: { kind: 'completed' } })
 
+    // Turn 3: a step fails, the next one works around it and the turn finishes -> a recovered success.
+    const c4 = brandString<ToolCallId>('c-4')
+    const c5 = brandString<ToolCallId>('c-5')
+    session.append('user/message', createUserMessage({
+      content: [{ type: 'text', text: 'Open Calculator' }],
+      source: { kind: 'user' },
+    }), { surfaceOp: 'append' })
+    session.append('tool/call', { turn: 3, step: 1, callId: c4, name: 'desktop_element', arguments: '{}' })
+    session.append('tool/result', {
+      turn: 3,
+      step: 1,
+      message: createToolResultMessage({ callId: c4, isError: true, content: [{ type: 'text', text: 'no window' }] }),
+    }, { surfaceOp: 'append' })
+    session.append('tool/call', { turn: 3, step: 2, callId: c5, name: 'desktop_open', arguments: '{}' })
+    session.append('tool/result', {
+      turn: 3,
+      step: 2,
+      message: createToolResultMessage({ callId: c5, isError: false, content: [{ type: 'text', text: 'opened' }] }),
+    }, { surfaceOp: 'append' })
+    session.append('turn/end', { turn: 3, reason: { kind: 'completed' } })
+
     expect(completed).toEqual([{
       sessionId: session.id,
       utterance: 'Open YouTube and play a song by Arijit Singh',
       toolNames: ['chrome_navigate', 'desktop_click'],
+    }, {
+      sessionId: session.id,
+      utterance: 'Open Calculator',
+      toolNames: ['desktop_open'],
+      signals: ['recovered-after-error'],
+      detail: 'Recovered after desktop_element failed: no window',
     }])
     expect(failed).toEqual([{
       sessionId: session.id,

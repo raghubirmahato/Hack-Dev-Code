@@ -3,6 +3,7 @@ export {
   classifyLiveCorrection,
   DUCK_VOLUME,
   FIRST_AUDIO_TIMEOUT_MS,
+  isNonSpeechTranscript,
   isOwnVoice,
   speakableText,
   isStopPhrase,
