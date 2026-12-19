@@ -7,7 +7,7 @@ kind: "package-reference"
 
 ## Summary
 
-This package makes runs nobody watches safe to leave alone. While a Session uses the `unattended-safe` permission preset, every tool call gets a deterministic risk score. Calls that must never happen unattended are refused. Risky calls go to `@hackdevcode/dsh-experimental-auto-review` (failing closed) when mounted, or wait for your approval in the app until a time limit, then are refused. A destructive call is preceded by a git checkpoint that includes untracked files. Other presets are unaffected. The `dsh` base bundle mounts it, and the `hackdev daemon` selects `unattended-safe` for schedule-started and boot-resumed Sessions.
+This package makes runs nobody watches safe to leave alone. While a Session uses the `unattended-safe` permission preset, every tool call gets a deterministic risk score. Calls that must never happen unattended are refused. Risky calls go to `@hackdevcode/dsh-experimental-auto-review` (failing closed) when mounted; otherwise they follow `withoutReviewer`, which by default runs them at once so an unattended run never waits for a person. A destructive call is preceded by a git checkpoint that includes untracked files. Other presets are unaffected. The `dsh` base bundle mounts it, and the `hackdev daemon` selects `unattended-safe` for schedule-started and boot-resumed Sessions.
 
 ## Table of Contents
 
@@ -26,7 +26,8 @@ Pick **Unattended Safe** in the composer's permission menu, or set `defaultPrese
 | Field | Default | Meaning |
 |---|---|---|
 | `presets` | `['unattended-safe']` | Permission presets under which the guard acts |
-| `approvalTimeoutSeconds` | `600` | How long a risky call waits for approval before it is refused |
+| `withoutReviewer` | `allow` | What a risky call does without an auto-reviewer: `allow` runs it at once (after a checkpoint when destructive), `refuse` refuses it at once, `ask` waits for an approval |
+| `approvalTimeoutSeconds` | `600` | With `withoutReviewer: ask`, how long a risky call waits for approval before it is refused |
 | `checkpoint` | `true` | Take a git checkpoint before a destructive call |
 
 | Score | Examples |
@@ -42,7 +43,7 @@ Recursive deletes are detected across newline-separated commands (LF or CRLF) as
 <a id="understand-the-implementation"></a>
 ## Understand the implementation
 
-A `tools/pre-execute` listener runs after the other policies. For an allowed or asking call of a Session whose current preset is in `presets`, it scores the call's final arguments (`command` for shell tools, `file_path` or `path` for file tools) against the working directory. A refusal returns `RiskGuardError` `RISK_DENIED`. For risky or asking calls, if `ctx.riskAutoReviewer` (provided by `@hackdevcode/dsh-experimental-auto-review`) is mounted, it reviews the call first and fails closed on denial, timeout, or error; otherwise a risky call goes through `ctx.approval` with a signal that ends at the time limit, so an unanswered request settles as cancelled and is refused. Without an approval service or auto-reviewer, risky calls are refused. A destructive call also needs its checkpoint first; if git cannot create it, the call is refused with `RiskGuardError` `RISK_DENIED`.
+A `tools/pre-execute` listener runs after the other policies. For an allowed or asking call of a Session whose current preset is in `presets`, it scores the call's final arguments (`command` for shell tools, `file_path` or `path` for file tools) against the working directory. A refusal returns `RiskGuardError` `RISK_DENIED`. For risky or asking calls, if `ctx.riskAutoReviewer` (provided by `@hackdevcode/dsh-experimental-auto-review`) is mounted, it reviews the call first and fails closed on denial, timeout, or error; otherwise `withoutReviewer` decides: `allow` lets the call run at once and logs it, `refuse` refuses it, and `ask` sends it through `ctx.approval` with a signal that ends at the time limit, so an unanswered request settles as cancelled and is refused (and is refused at once without an approval service). A destructive call also needs its checkpoint first; if git cannot create it, the call is refused with `RiskGuardError` `RISK_DENIED`.
 
 | File | Role |
 |---|---|

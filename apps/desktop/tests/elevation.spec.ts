@@ -2,8 +2,9 @@ import { describe, expect, it } from 'vitest'
 import { ELEVATION_ATTEMPT_ARG, isElevated, relaunchScript, requestStartupElevation } from '../src/elevation.ts'
 import type { ElevationRequest, SyncRunner } from '../src/elevation.ts'
 
+/** A packaged Windows app whose user opted in to administrator rights. */
 const base: ElevationRequest = {
-  platform: 'win32', packaged: true, argv: ['C:\\Apps\\Hack Dev Code\\Hack Dev Code.exe'], env: {},
+  platform: 'win32', packaged: true, argv: ['C:\\Apps\\Hack Dev Code\\Hack Dev Code.exe'], env: { HACKDEV_RUN_AS_ADMIN: '1' },
   execPath: 'C:\\Apps\\Hack Dev Code\\Hack Dev Code.exe', cwd: 'C:\\Users\\me',
 }
 
@@ -22,6 +23,15 @@ function runner(elevated: boolean, answer = 'STARTED'): { run: SyncRunner; calls
 }
 
 describe('administrator rights at startup', () => {
+  it('asks for nothing unless the person opted in, so an unattended restart never waits on a prompt', () => {
+    const { run, calls } = runner(false)
+    expect(requestStartupElevation({ ...base, env: {} }, run)).toBe('not-needed')
+    expect(calls).toEqual([])
+    const flag = runner(false)
+    expect(requestStartupElevation({ ...base, env: {}, argv: [...base.argv, '--admin'] }, flag.run)).toBe('relaunched')
+    expect(flag.calls).toEqual(['net', 'powershell.exe'])
+  })
+
   it('relaunches a packaged, unelevated Windows app once, through the UAC prompt', () => {
     const { run, calls } = runner(false)
     expect(requestStartupElevation(base, run)).toBe('relaunched')
@@ -40,7 +50,7 @@ describe('administrator rights at startup', () => {
     expect(requestStartupElevation(base, runner(true).run)).toBe('elevated')
     for (const request of [
       { ...base, packaged: false }, { ...base, platform: 'linux' as const },
-      { ...base, env: { HACKDEV_RUN_AS_ADMIN: '0' } }, { ...base, argv: [...base.argv, '--no-admin'] },
+      { ...base, env: { HACKDEV_RUN_AS_ADMIN: '0' } }, { ...base, argv: [...base.argv, '--admin', '--no-admin'] },
     ]) {
       const { run, calls } = runner(false)
       expect(requestStartupElevation(request, run)).toBe('not-needed')

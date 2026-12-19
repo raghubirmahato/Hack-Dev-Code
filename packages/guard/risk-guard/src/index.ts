@@ -1,7 +1,8 @@
 /**
  * Risk guard for unattended runs. While a Session uses one of the configured permission presets (`unattended-safe` by
- * default), every tool call is scored: `deny` calls are refused, `review` calls wait for the person's approval up to a
- * time limit and are refused when it passes, and a destructive call is preceded by a git checkpoint of the workspace.
+ * default), every tool call is scored: `deny` calls are refused, and `review` calls go to the automated reviewer when one
+ * is mounted, otherwise follow `withoutReviewer` (run now by default, so a run never stalls; or refuse; or wait for the
+ * person's approval up to a time limit). A destructive call is preceded by a git checkpoint of the workspace.
  * @module @hackdevcode/dsh-risk-guard
  */
 
@@ -51,12 +52,19 @@ export interface Config {
   approvalTimeoutSeconds?: number
   /** Take a git checkpoint of the workspace before a destructive call. Defaults to true. */
   checkpoint?: boolean
+  /**
+   * What a risky (`review`) call does when no automated reviewer is mounted. `allow` (default) runs it at once, after
+   * a checkpoint when it is destructive, so an unattended run never waits for a person; `refuse` turns it down at once;
+   * `ask` waits up to `approvalTimeoutSeconds` for an approval, such as one from a phone. `deny` calls are always refused.
+   */
+  withoutReviewer?: 'allow' | 'refuse' | 'ask'
 }
 
 export const Config: z<Config> = z.object({
   presets: z.array(z.string()).default(['unattended-safe']),
   approvalTimeoutSeconds: z.number().min(1).max(86_400).default(600),
   checkpoint: z.boolean().default(true),
+  withoutReviewer: z.union(['allow', 'refuse', 'ask']).default('allow'),
 })
 
 const run = promisify(execFile)
@@ -206,6 +214,14 @@ export function apply(ctx: Context, config: Config): void {
         if (outcome.decision !== 'allow') {
           return deny(exec, `auto-review rejected: ${outcome.reason ?? reviewReason}`)
         }
+        nextDecision = decision.updatedArguments === undefined
+          ? { kind: 'allow' }
+          : { kind: 'allow', updatedArguments: decision.updatedArguments }
+      } else if ((config.withoutReviewer ?? 'allow') === 'refuse') {
+        return deny(exec, `${reviewReason}, and unattended runs refuse risky calls without a reviewer`)
+      } else if ((config.withoutReviewer ?? 'allow') === 'allow') {
+        // Nobody is there to answer: the call runs now instead of holding the run for an approval.
+        ctx.logger.info(`risk-guard: allowed ${exec.name} (${exec.callId}) without waiting: ${reviewReason}`)
         nextDecision = decision.updatedArguments === undefined
           ? { kind: 'allow' }
           : { kind: 'allow', updatedArguments: decision.updatedArguments }

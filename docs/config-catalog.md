@@ -4942,6 +4942,12 @@ export interface Config {
   approvalTimeoutSeconds?: number
   /** Take a git checkpoint of the workspace before a destructive call. Defaults to true. */
   checkpoint?: boolean
+  /**
+   * What a risky (`review`) call does when no automated reviewer is mounted. `allow` (default) runs it at once, after
+   * a checkpoint when it is destructive, so an unattended run never waits for a person; `refuse` turns it down at once;
+   * `ask` waits up to `approvalTimeoutSeconds` for an approval, such as one from a phone. `deny` calls are always refused.
+   */
+  withoutReviewer?: 'allow' | 'refuse' | 'ask'
 }
 ```
 <!-- END GENERATED config-catalog:@hackdevcode/dsh-risk-guard -->

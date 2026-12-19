@@ -33,6 +33,16 @@ describe('fast English route', () => {
     expect(calls).toEqual(['tiny:auto', 'small:auto'])
   })
 
+  it('sends a short automatic-language clip to the main model even when the small model says English', () => {
+    const calls: string[] = []
+    const route = routeTranscriber(
+      scripted({ text: 'Nam a stay', language: 'en', audioSeconds: 0.9 }, 0.1, calls, 'tiny'),
+      scripted({ text: '\u0928\u092e\u0938\u094d\u0924\u0947', language: 'ne', audioSeconds: 0.9 }, 0.8, calls, 'small'),
+    )
+    expect(route(audio, 'auto').text).toBe('\u0928\u092e\u0938\u094d\u0924\u0947')
+    expect(calls).toEqual(['tiny:auto', 'small:auto'])
+  })
+
   it('goes straight to the main model for an explicit non-English language', () => {
     const calls: string[] = []
     const route = routeTranscriber(
@@ -56,7 +66,9 @@ describe('fast English route', () => {
   })
 
   it('judges plausibility by speaking rate only for audio long enough to measure it', () => {
-    expect(plausibleFastTranscript({ text: 'Yes', audioSeconds: 0.8, inferenceSeconds: 0.1 })).toBe(true)
+    // A short clip is too little for the small model's language label: kept only when English was asked for.
+    expect(plausibleFastTranscript({ text: 'Yes', audioSeconds: 0.8, inferenceSeconds: 0.1 })).toBe(false)
+    expect(plausibleFastTranscript({ text: 'Yes', audioSeconds: 0.8, inferenceSeconds: 0.1 }, true)).toBe(true)
     expect(plausibleFastTranscript({ text: 'Yes', audioSeconds: 5, inferenceSeconds: 0.1 })).toBe(false)
     expect(plausibleFastTranscript({ text: 'Open YouTube and play a song', audioSeconds: 2.5, inferenceSeconds: 0.1 })).toBe(true)
     expect(plausibleFastTranscript({ text: '   ', audioSeconds: 1, inferenceSeconds: 0.1 })).toBe(false)
@@ -105,5 +117,15 @@ describe('fast English route files', () => {
     } finally {
       await rm(root, { recursive: true, force: true })
     }
+  })
+})
+
+describe('size estimate', () => {
+  it('counts Whisper tiny only when the fast English route is on', async () => {
+    const { estimateVariantBytes } = await import('../src/runtime.ts')
+    const off = estimateVariantBytes('small', false)
+    const on = estimateVariantBytes('small', true)
+    expect(on.diskBytes - off.diskBytes).toBeGreaterThan(100_000_000)
+    expect(estimateVariantBytes('small')).toEqual(off)
   })
 })

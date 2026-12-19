@@ -1,7 +1,8 @@
 /**
  * `hackdev daemon install|uninstall|start|stop|status`: run the Web Host in the background for this user, so closing
  * the window keeps agents, goals and schedules going and the Web UI reattaches at the same address. Windows registers a
- * login entry in the user's own Run key (no administrator rights); Linux a `systemd --user` unit. Nothing is installed
+ * login entry in the user's own Run key (no administrator rights) whose script restarts the Host after a crash; macOS a
+ * LaunchAgent with `KeepAlive`; Linux a `systemd --user` unit with `Restart=on-failure`. Nothing is installed
  * system-wide.
  * @module
  */
@@ -16,11 +17,19 @@ import type { DaemonInvocation } from './args.ts'
 /** Name of the scheduled task and the systemd unit. */
 export const DAEMON_NAME = 'HackDevCode'
 const UNIT = 'hackdevcode.service'
+/** launchd label of the macOS LaunchAgent. */
+const LAUNCH_AGENT = 'com.hackdevcode.webhost'
+/** Permission preset the daemon applies to the runs it starts when none is chosen. */
+export const DEFAULT_DAEMON_PRESET = 'unattended-safe'
+/** Seconds the Windows logon script waits before restarting a Host that exited with an error. */
+const RESTART_DELAY_SECONDS = 10
 
 /** One command the daemon action runs. */
 export interface DaemonCommand {
   readonly command: string
   readonly args: readonly string[]
+  /** The step may fail harmlessly, such as unloading a LaunchAgent that is not loaded before loading it again. */
+  readonly mayFail?: true
 }
 
 /** What one action does on one platform: files to write or remove, then commands, then advice for the person. */
@@ -42,16 +51,18 @@ export interface HostLaunch {
   readonly bin: string
   /** Where the Host writes its sign-in URL lines once ready. */
   readonly urlFile: string
+  /** Permission preset for the runs the daemon starts (schedules, boot-resumed goals); defaults to `unattended-safe`. */
+  readonly preset?: string
 }
 
 /**
- * The Web Host's own arguments: no browser at login, the sign-in URL written where `daemon url` reads it, and
- * `unattended-safe` applied to runs started by the daemon (schedules and boot-resumed goals).
+ * The Web Host's own arguments: no browser at login, the sign-in URL written where `daemon url` reads it, and the
+ * chosen preset (`unattended-safe` unless another was installed) applied to runs started by the daemon.
  */
 function hostArgs(launch: HostLaunch): string[] {
   return [
     launch.node, ...launch.nodeArgs ?? [], launch.bin, 'web',
-    '--no-open', '--url-file', launch.urlFile, '--unattended-preset', 'unattended-safe',
+    '--no-open', '--url-file', launch.urlFile, '--unattended-preset', launch.preset ?? DEFAULT_DAEMON_PRESET,
   ]
 }
 
@@ -61,23 +72,70 @@ function psQuote(value: string): string {
 }
 
 /**
- * The PowerShell script the logon task runs, hidden: it sets the runtime's environment and runs the Host in the
- * foreground, so the task lives as long as the Host and no console window shows at login.
+ * The PowerShell script the logon entry runs, hidden: it sets the runtime's environment and runs the Host in the
+ * foreground, restarting it after a crash. A clean exit (code 0, such as a shutdown the Host chose) ends the loop.
  */
 function windowsHostScript(launch: HostLaunch): string {
   const [program = '', ...args] = hostArgs(launch)
   const env = Object.entries(launch.env ?? {}).map(([name, value]) => `$env:${name}=${psQuote(value)}; `).join('')
-  return `${env}& ${[program, ...args].map(psQuote).join(' ')}; exit $LASTEXITCODE`
+  return `${env}while ($true) { & ${[program, ...args].map(psQuote).join(' ')}; `
+    + `if ($LASTEXITCODE -eq 0) { break }; Start-Sleep -Seconds ${String(RESTART_DELAY_SECONDS)} }`
 }
 
-/** A PowerShell command that ends the daemon's Host, which ending the task may leave running. */
-function windowsStopHost(launch: HostLaunch): DaemonCommand {
-  const match = `*--url-file*${launch.urlFile}*`
+/** Escape text for an XML property list. */
+function xmlText(value: string): string {
+  return value.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;')
+}
+
+/**
+ * The macOS LaunchAgent: launchd starts the Host at login and restarts it whenever it exits with an error.
+ * @param launch - how to start the Web Host.
+ * @param logDir - where launchd writes the Host's output.
+ * @returns the property list.
+ */
+function launchAgentPlist(launch: HostLaunch, logDir: string): string {
+  const strings = (values: readonly string[]): string => values.map(value => `    <string>${xmlText(value)}</string>`).join('\n')
+  const env = Object.entries(launch.env ?? {})
+  return [
+    '<?xml version="1.0" encoding="UTF-8"?>',
+    '<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">',
+    '<plist version="1.0">',
+    '<dict>',
+    `  <key>Label</key><string>${LAUNCH_AGENT}</string>`,
+    '  <key>ProgramArguments</key>',
+    '  <array>',
+    strings(hostArgs(launch)),
+    '  </array>',
+    ...env.length === 0 ? [] : [
+      '  <key>EnvironmentVariables</key>',
+      '  <dict>',
+      ...env.map(([name, value]) => `    <key>${xmlText(name)}</key><string>${xmlText(value)}</string>`),
+      '  </dict>',
+    ],
+    '  <key>RunAtLoad</key><true/>',
+    // Restart after a crash or a non-zero exit, not after a clean shutdown the Host chose.
+    '  <key>KeepAlive</key>',
+    '  <dict><key>SuccessfulExit</key><false/></dict>',
+    `  <key>ThrottleInterval</key><integer>${String(RESTART_DELAY_SECONDS)}</integer>`,
+    `  <key>StandardOutPath</key><string>${xmlText(join(logDir, 'daemon.out.log'))}</string>`,
+    `  <key>StandardErrorPath</key><string>${xmlText(join(logDir, 'daemon.err.log'))}</string>`,
+    '</dict>',
+    '</plist>',
+    '',
+  ].join('\n')
+}
+
+/**
+ * A PowerShell command that ends the daemon: first the logon script's restart loop, so it cannot start the Host again,
+ * then the Host itself.
+ */
+function windowsStopHost(launch: HostLaunch, scriptPath: string): DaemonCommand {
+  const stop = (match: string): string => 'Get-CimInstance Win32_Process | Where-Object { $_.ProcessId -ne $PID -and '
+    + `$_.CommandLine -like ${psQuote(match)} } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }`
   return {
     command: 'powershell.exe',
     args: ['-NoProfile', '-NonInteractive', '-Command',
-      `Get-CimInstance Win32_Process | Where-Object { $_.ProcessId -ne $PID -and $_.CommandLine -like ${psQuote(match)} } | `
-      + 'ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }'],
+      `${stop(`*-File*${scriptPath}*`)}; ${stop(`*--url-file*${launch.urlFile}*`)}`],
   }
 }
 
@@ -146,13 +204,13 @@ export function daemonPlan(
       }
       case 'uninstall': return {
         commands: [
-          windowsStopHost(launch),
+          windowsStopHost(launch, scriptPath),
           { command: 'reg', args: ['delete', RUN_KEY_REG, '/v', DAEMON_NAME, '/f'] },
         ],
         remove: scriptPath,
       }
       case 'start': return { commands: [startNow] }
-      case 'stop': return { commands: [windowsStopHost(launch)] }
+      case 'stop': return { commands: [windowsStopHost(launch, scriptPath)] }
       case 'status': return { commands: [status] }
     }
   }
@@ -191,6 +249,22 @@ export function daemonPlan(
       case 'status': return { commands: [systemctl('status', '--no-pager', UNIT)] }
     }
   }
+  if (platform === 'darwin') {
+    const plistPath = join(home, 'Library', 'LaunchAgents', `${LAUNCH_AGENT}.plist`)
+    const launchctl = (...args: string[]): DaemonCommand => ({ command: 'launchctl', args })
+    switch (action) {
+      case 'install': return {
+        write: { path: plistPath, content: launchAgentPlist(launch, dirname(launch.urlFile)) },
+        // Unloading first lets a reinstall pick up a changed property list; a missing agent fails harmlessly.
+        commands: [{ ...launchctl('unload', plistPath), mayFail: true }, launchctl('load', '-w', plistPath)],
+      }
+      case 'uninstall': return { commands: [launchctl('unload', '-w', plistPath)], remove: plistPath }
+      case 'start': return { commands: [launchctl('load', '-w', plistPath)] }
+      // With KeepAlive, stopping the job would restart it; unloading stops it until the next start or login.
+      case 'stop': return { commands: [launchctl('unload', plistPath)] }
+      case 'status': return { commands: [launchctl('list', LAUNCH_AGENT)] }
+    }
+  }
   return undefined
 }
 
@@ -226,6 +300,7 @@ export async function runDaemon(invocation: DaemonInvocation): Promise<number> {
     ...process.env.ELECTRON_RUN_AS_NODE === '1' ? { env: { ELECTRON_RUN_AS_NODE: '1' } } : {},
     bin: process.argv[1] ?? '',
     urlFile,
+    ...invocation.preset === undefined ? {} : { preset: invocation.preset },
   }
   const plan = daemonPlan(invocation.action, process.platform, launch, homedir())
   if (plan === undefined) {
@@ -243,7 +318,7 @@ export async function runDaemon(invocation: DaemonInvocation): Promise<number> {
       if (stdout.trim() !== '') process.stdout.write(`${stdout.trim()}\n`)
     } catch (error: unknown) {
       // Ending a task that is not running, or disabling a unit that is gone, is not a failure of uninstall or stop.
-      const benign = invocation.action === 'uninstall' && step !== plan.commands.at(-1)
+      const benign = step.mayFail === true || (invocation.action === 'uninstall' && step !== plan.commands.at(-1))
       const message = error instanceof Error ? error.message : String(error)
       if (!benign) {
         process.stderr.write(`hackdev daemon: ${step.command} ${step.args.join(' ')} failed: ${message}\n`)

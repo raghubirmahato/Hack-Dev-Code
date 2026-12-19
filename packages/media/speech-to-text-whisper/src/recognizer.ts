@@ -156,6 +156,8 @@ export class WhisperWorker {
   private pending = 0
   private readonly lifetime = new AbortController()
   private idle: ReturnType<typeof setTimeout> | undefined
+  /** The background Whisper tiny download in flight, so a second inspection reuses it. */
+  private routerFetch: Promise<void> | undefined
   private runtime: RuntimePaths | undefined
   private state: SpeechPreparationState & { readonly steps: readonly SpeechPreparationStep[] }
   private readonly listeners = new Set<() => void>()
@@ -247,12 +249,14 @@ export class WhisperWorker {
    * start uses it. Recognition keeps using the main model meanwhile, and a failure only leaves the route off.
    */
   private fetchRouter(): void {
-    void prepareRouter(this.config, this.lifetime.signal, this.internals.lockOverride).then((router) => {
+    // One download at a time: each inspection would otherwise start another 104 MB fetch of the same files.
+    if (this.routerFetch !== undefined) return
+    this.routerFetch = prepareRouter(this.config, this.lifetime.signal, this.internals.lockOverride).then((router) => {
       if (router === undefined || this.runtime === undefined || this.lifetime.signal.aborted) return
       this.runtime = { ...this.runtime, ...router }
     }, (error: unknown) => {
       this.ctx.logger.warn('Speech fast English route could not be downloaded; the main model transcribes everything', error)
-    })
+    }).finally(() => { this.routerFetch = undefined })
   }
 
   /** Inspect disk caches on activation; valid resources enter standby without starting a worker. */

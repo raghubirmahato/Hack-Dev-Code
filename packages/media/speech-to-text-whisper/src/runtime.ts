@@ -62,12 +62,17 @@ export function loadRuntimeLock(): RuntimeLock {
 /**
  * Compute estimated disk/memory footprint for a Whisper model variant.
  * @param variant - configured Whisper model variant.
+ * @param fastEnglish - whether the Whisper tiny fast English route is on; its files count only then.
  * @returns recommended disk and memory estimates in bytes.
  */
-export function estimateVariantBytes(variant: WhisperModelVariant): { readonly diskBytes: number; readonly memoryBytes: number } {
+export function estimateVariantBytes(
+  variant: WhisperModelVariant,
+  fastEnglish = false,
+): { readonly diskBytes: number; readonly memoryBytes: number } {
   const lock = loadRuntimeLock()
   const entry = lock.models[variant]
-  const router = lock.router === undefined ? 0 : lock.router.encoder.bytes + lock.router.decoder.bytes + lock.router.tokens.bytes
+  const tiny = fastEnglish ? lock.router : undefined
+  const router = tiny === undefined ? 0 : tiny.encoder.bytes + tiny.decoder.bytes + tiny.tokens.bytes
   const raw = entry.encoder.bytes + entry.decoder.bytes + entry.tokens.bytes + lock.vad.bytes + router
   return {
     diskBytes: Math.ceil(raw * 1.15),

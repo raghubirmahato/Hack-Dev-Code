@@ -70,6 +70,8 @@ export type SessionsInvocation = SessionsStoreInvocation | SessionsExportInvocat
 export interface DaemonInvocation {
   mode: 'daemon'
   action: 'install' | 'uninstall' | 'start' | 'stop' | 'status' | 'url'
+  /** `install --preset <name>`: permission preset for the runs the daemon starts; `unattended-safe` when absent. */
+  preset?: string
 }
 
 /** `hackdev audit verify [--file <path>]`: verify the hash-chained JSONL audit log. */
@@ -264,8 +266,17 @@ export function parseDshArgs(argv: readonly string[], version: string, manageDes
     const daemon = program.command('daemon')
       .description('run the Web Host in the background for this user, so closing the window keeps runs going')
       .helpOption('-h, --help', 'show this help')
+    daemon.command('install')
+      .description('start the Web Host now and whenever you log in, restarting it after a crash '
+        + '(a per-user login entry on Windows, a LaunchAgent on macOS, systemd --user on Linux)')
+      .option('--preset <name>', 'permission preset for runs the daemon starts (default: unattended-safe)')
+      .helpOption('-h, --help', 'show this help')
+      .action((options: { preset?: string }) => {
+        const preset = options.preset?.trim()
+        if (options.preset !== undefined && preset === '') program.error('error: --preset requires a non-empty preset name')
+        resolved = { mode: 'daemon', action: 'install', ...preset === undefined ? {} : { preset } }
+      })
     for (const [action, description] of [
-      ['install', 'start the Web Host now and whenever you log in (a per-user login entry on Windows, systemd --user on Linux)'],
       ['uninstall', 'stop it and remove the login start'],
       ['start', 'start the installed Web Host'],
       ['stop', 'stop the installed Web Host'],

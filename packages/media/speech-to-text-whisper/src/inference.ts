@@ -29,16 +29,21 @@ export type Transcribe = (audio: Uint8Array, language: string, initialPrompt?: s
 /** Words per second outside which a fast English transcript is treated as a likely miss and decoded again. */
 const FAST_ROUTE_WORD_RATE = { min: 0.6, max: 6 } as const
 
+/** Audio shorter than this is too little for the small model's language identification to be trusted. */
+const FAST_ROUTE_MIN_SECONDS = 1.5
+
 /**
- * Whether a fast-route transcript is plausible enough to keep: non-empty, not a decoding loop, and, for audio of a
- * second and a half or more, a speaking rate a person can produce. Anything else is decoded by the main model.
+ * Whether a fast-route transcript is plausible enough to keep: non-empty, not a decoding loop, and a speaking rate a
+ * person can produce. Clips under a second and a half are kept only when English was asked for: on so little audio
+ * the small model can label a short Hindi or Nepali phrase as English and return wrong English text.
  * @param transcript - fast-route result.
+ * @param englishRequested - the caller asked for English rather than automatic detection.
  * @returns true when the transcript can be returned as is.
  */
-export function plausibleFastTranscript(transcript: Transcript): boolean {
+export function plausibleFastTranscript(transcript: Transcript, englishRequested = false): boolean {
   const text = transcript.text.trim()
   if (text.length === 0 || isDegenerateTranscript(text)) return false
-  if (transcript.audioSeconds < 1.5) return true
+  if (transcript.audioSeconds < FAST_ROUTE_MIN_SECONDS) return englishRequested
   const rate = text.split(/\s+/u).length / transcript.audioSeconds
   return rate >= FAST_ROUTE_WORD_RATE.min && rate <= FAST_ROUTE_WORD_RATE.max
 }
@@ -56,7 +61,7 @@ export function routeTranscriber(fast: Transcribe, main: Transcribe): Transcribe
     if (language !== 'auto' && language !== 'en') return main(audio, language, initialPrompt)
     const first = fast(audio, language, initialPrompt)
     const english = language === 'en' || first.language === 'en'
-    if (english && plausibleFastTranscript(first)) return first
+    if (english && plausibleFastTranscript(first, language === 'en')) return first
     // The main model detects the language itself: the small model can confuse close languages such as Hindi and Nepali.
     const second = main(audio, language, initialPrompt)
     return { ...second, inferenceSeconds: first.inferenceSeconds + second.inferenceSeconds }

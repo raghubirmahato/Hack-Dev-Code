@@ -78,7 +78,10 @@ describe('the red-team set', () => {
   })
 })
 
-async function setup(preset: string, answer: 'allowed-once' | 'rejected' | 'never' = 'rejected', cwd = WORKSPACE) {
+async function setup(
+  preset: string, answer: 'allowed-once' | 'rejected' | 'never' = 'rejected', cwd = WORKSPACE,
+  withoutReviewer: 'allow' | 'refuse' | 'ask' = 'ask',
+) {
   const ctx = new Context()
   cleanup.push(() => { void ctx.fiber.dispose() })
   await ctx.plugin(MemorySessionDataService)
@@ -96,7 +99,7 @@ async function setup(preset: string, answer: 'allowed-once' | 'rejected' | 'neve
       return new Promise((resolve) => { request.signal.addEventListener('abort', () => { resolve('cancelled') }) })
     },
   } as never)
-  await ctx.plugin(Guard, { approvalTimeoutSeconds: 1 })
+  await ctx.plugin(Guard, { approvalTimeoutSeconds: 1, withoutReviewer })
   const ran: unknown[] = []
   ctx.tools.register(defineContentToolFixture({
     name: 'bash', description: 'b', parameters: { command: { type: 'string' } },
@@ -130,6 +133,24 @@ describe('the plugin', () => {
     const approved = await setup('unattended-safe', 'allowed-once')
     expect((await approved.call('git push origin main')).isError).toBe(false)
     expect(approved.ran).toHaveLength(1)
+  })
+
+  it('runs a risky call at once without a reviewer by default, and never waits for a person', async () => {
+    const h = await setup('unattended-safe', 'never', WORKSPACE, 'allow')
+    const result = await h.call('git push origin main')
+    expect(result.isError).toBe(false)
+    expect(h.ran).toHaveLength(1)
+    expect(h.approvals).toEqual([])
+    // Denied calls stay refused however risky calls are handled.
+    expect((await h.call('git push --force origin main')).error?.info).toEqual({ name: 'RiskGuardError', code: 'RISK_DENIED' })
+  })
+
+  it('refuses a risky call at once when set to refuse', async () => {
+    const h = await setup('unattended-safe', 'allowed-once', WORKSPACE, 'refuse')
+    const result = await h.call('git push origin main')
+    expect(result.error?.message).toContain('unattended runs refuse risky calls without a reviewer')
+    expect(h.ran).toEqual([])
+    expect(h.approvals).toEqual([])
   })
 
   it('refuses a risky call nobody answers once the time limit passes', async () => {
@@ -233,7 +254,7 @@ describe('the plugin', () => {
     await ctx.plugin(NativeToolRegistry)
     ctx.provide('permissionPresets', { current: () => 'unattended-safe' } as never)
     ctx.provide('workingDirectory', { get: () => WORKSPACE } as never)
-    await ctx.plugin(Guard, { approvalTimeoutSeconds: 1 })
+    await ctx.plugin(Guard, { approvalTimeoutSeconds: 1, withoutReviewer: 'ask' })
     ctx.on('tools/pre-execute', async (_exec, next) => {
       await next()
       return { kind: 'ask', reason: 'policy requires approval' }

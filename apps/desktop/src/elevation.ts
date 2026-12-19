@@ -1,8 +1,9 @@
 /**
- * Start with administrator rights on Windows. A packaged app that is not elevated asks once at startup, through
- * Windows' own UAC prompt, to restart itself as administrator, so the agent and everything it starts (shells,
- * installers, administrator apps it drives) have full control of the machine. Declining keeps the app running
- * without elevation. `HACKDEV_RUN_AS_ADMIN=0` or the `--no-admin` argument turns the request off.
+ * Optionally start with administrator rights on Windows. With `HACKDEV_RUN_AS_ADMIN=1` or the `--admin` argument, a
+ * packaged app that is not elevated asks once at startup, through Windows' own UAC prompt, to restart itself as
+ * administrator, so the agent and everything it starts (shells, installers, administrator apps it drives) have full
+ * control of the machine. It is opt-in because a UAC prompt waits for a person, which would stall an unattended
+ * restart. Declining keeps the app running without elevation; `--no-admin` always wins.
  */
 
 import { execFileSync } from 'node:child_process'
@@ -78,6 +79,8 @@ export function relaunchScript(execPath: string, args: readonly string[], cwd: s
 export function requestStartupElevation(request: ElevationRequest, run: SyncRunner = runSync): ElevationOutcome {
   if (request.platform !== 'win32' || !request.packaged) return 'not-needed'
   if (request.env['HACKDEV_RUN_AS_ADMIN'] === '0' || request.argv.includes('--no-admin')) return 'not-needed'
+  const optedIn = request.env['HACKDEV_RUN_AS_ADMIN'] === '1' || request.argv.includes('--admin')
+  if (!optedIn) return 'not-needed'
   if (request.argv.includes(ELEVATION_ATTEMPT_ARG)) return isElevated(run) ? 'elevated' : 'not-needed'
   if (isElevated(run)) return 'elevated'
   const script = relaunchScript(request.execPath, [...request.argv.slice(1), ELEVATION_ATTEMPT_ARG], request.cwd)

@@ -54,7 +54,7 @@ The agent runtime is the upstream DeepSeek Harness (agent loop, subagents, sessi
 Download the installer from the [Releases](https://github.com/raghubirmahato/Hack-Dev-Code/releases) page and run it. It installs for the current user and adds the `hackdev` command to your terminal.
 
 - The installer is not code-signed yet, so Windows SmartScreen may ask you to confirm: choose **More info → Run anyway**.
-- The app asks for administrator rights when it starts, so the agent can install software and operate apps that run as administrator. Decline and it keeps running with normal rights. To never ask, set `HACKDEV_RUN_AS_ADMIN=0` or start it with `--no-admin`.
+- The app runs with normal rights by default, so an unattended restart never stops at a Windows administrator prompt. To let the agent install software and operate apps that run as administrator, set `HACKDEV_RUN_AS_ADMIN=1` or start it with `--admin`: it then asks once at startup.
 - If Hack Dev Code is running when you install, update or uninstall, the installer offers to close it. Quit it from the system tray if the installer reports it is still running.
 - Installers built by the release workflow update themselves from GitHub Releases. An installer built on your own machine without `DSH_DESKTOP_UPDATE_GITHUB` does not update; install the next one over it.
 
@@ -206,7 +206,7 @@ Ask for a roundtable ("use a roundtable to answer ...") when a question needs mo
 
 ## Running while you are away
 
-- **Daemon.** `hackdev daemon install` runs the Web Host in the background and at every login (a login entry in your user account on Windows, needing no administrator rights; `systemd --user` on Linux). Closing the window keeps runs going, and the desktop app attaches to the running daemon instead of starting a second Host. `hackdev daemon status`, `start`, `stop`, `url` and `uninstall` manage it.
+- **Daemon.** `hackdev daemon install` runs the Web Host in the background and at every login, and restarts it after a crash (a login entry in your user account on Windows, needing no administrator rights; a LaunchAgent on macOS; `systemd --user` on Linux). `--preset <name>` picks the permission preset for the runs it starts (default `unattended-safe`, whose risky steps run without waiting for anyone). Closing the window keeps runs going, and the desktop app attaches to the running daemon instead of starting a second Host. `hackdev daemon status`, `start`, `stop`, `url` and `uninstall` manage it.
 - **Schedules.** Ask for a recurring or one-time task ("every Monday at 8:00 ..."). A schedule can retry a failed delivery with capped backoff and can carry a `budget` of tokens, USD and minutes; one that goes over pauses and says which limit it hit.
 - **Goals.** A goal keeps the agent working across turns until it is done, with the same kind of budget. With `autoResume: 'on-boot'` it resumes after a restart with a recovery note.
 - **Runs nobody watches.** Schedule and goal runs started by the daemon use the `unattended-safe` preset. Every tool call gets a deterministic risk score: calls that must never happen unattended (destructive commands outside the workspace, force pushes, credential reads) are refused, risky calls wait for your approval up to a time limit, and a git checkpoint is taken before destructive ones. A loop breaker stops edit-revert cycles and repeated errors.

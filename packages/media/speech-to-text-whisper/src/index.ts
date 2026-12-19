@@ -68,7 +68,7 @@ export function apply(ctx: Context, config: Config, internals?: WhisperWorkerInt
   }
   for (const origin of config.modelOrigin === undefined ? config.modelOrigins : [config.modelOrigin]) new URL(origin)
   const worker = new WhisperWorker(ctx, config, internals)
-  const { diskBytes, memoryBytes } = estimateVariantBytes(config.model)
+  const { diskBytes, memoryBytes } = estimateVariantBytes(config.model, config.fastEnglish)
   ctx.effect(() => {
     const unregister = ctx.speechToText.register({
       info: {

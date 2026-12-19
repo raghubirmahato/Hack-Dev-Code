@@ -889,10 +889,16 @@ export class LiveTalkController {
     const snap = this.state.getSnapshot()
     if (session === undefined || session.aborted || !snap.active || snap.paused) return
     const abort = new AbortController()
-    session.addEventListener('abort', () => { abort.abort(session.reason) }, { once: true })
+    // The session listener lives only as long as this recognition: aborting `abort` removes it.
+    session.addEventListener('abort', () => { abort.abort(session.reason) }, { once: true, signal: abort.signal })
     const result = this.ports.transcribe(wav, abort.signal)
     // An unused early result is dropped; its failure is handled where it is used, or never matters.
     result.catch(() => {})
+    // Once the recognition has settled, release its session listener.
+    void result.then(
+      () => { abort.abort(/* plain-error: AbortSignal reason releasing a settled early recognition. */ new Error('settled')) },
+      () => { abort.abort(/* plain-error: AbortSignal reason releasing a settled early recognition. */ new Error('settled')) },
+    )
     this.early = { result, abort }
   }
 
