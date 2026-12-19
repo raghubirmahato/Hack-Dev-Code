@@ -9,6 +9,7 @@ import type { KvUnit, KvUnitDescriptor } from '@hackdevcode/dsh-storage'
 import { runKvBackendContract } from '../../storage/tests/contract.ts'
 import * as StorageSqlite from '../src/index.ts'
 import { Config, SqliteStorageBackend, STORAGE_SQLITE_SCHEMA_VERSION } from '../src/index.ts'
+import { openDatabase } from '../src/schema.ts'
 
 /** Mirror the loader: resolve schemastery defaults before construction. */
 function backendAt(path: string): SqliteStorageBackend {
@@ -55,6 +56,12 @@ function mutateUnit(unit: KvUnit, operation: 'putRecord' | 'deleteRecords'): Pro
 }
 
 describe('sqlite backend specifics', () => {
+  it('waits for a lock another process holds instead of failing at once', async () => {
+    const db = await openDatabase(await freshDbPath(), 'wal')
+    expect(db.prepare('PRAGMA busy_timeout').get()).toEqual({ timeout: 5000 })
+    db.close()
+  })
+
   it('opens an in-memory database', async () => {
     const backend = backendAt(':memory:')
     const unit = await backend.kv.open(DESCRIPTOR)

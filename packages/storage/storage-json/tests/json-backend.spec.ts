@@ -30,6 +30,23 @@ runKvBackendContract('json', async () => {
 describe('json backend specifics', () => {
   const descriptor = { name: 'shape', version: 1, tables: ['t'], hasGlobal: true }
 
+  it('keeps the records of two processes that share a unit file', async () => {
+    const root = await freshRoot()
+    // Two backends over one folder stand for the daemon and the desktop app.
+    const daemon = await new JsonStorageBackend(root).kv.open(descriptor)
+    const app = await new JsonStorageBackend(root).kv.open(descriptor)
+    await daemon.putRecord('t', 'from-daemon', 1)
+    await app.putRecord('t', 'from-app', 2)
+    await daemon.setGlobal({ owner: 'daemon' })
+    const text = JSON.parse(await readFile(join(root, 'shape.json'), 'utf8')) as { tables: { t: unknown }; global: unknown }
+    expect(text.tables.t).toEqual({ 'from-daemon': 1, 'from-app': 2 })
+    expect(text.global).toEqual({ owner: 'daemon' })
+    // Each write also brings the other process's records into memory.
+    expect((await daemon.loadAll()).tables['t']).toEqual({ 'from-daemon': 1, 'from-app': 2 })
+    await daemon.close()
+    await app.close()
+  })
+
   it('publishes a human-readable pretty-printed file', async () => {
     const root = await freshRoot()
     const backend = new JsonStorageBackend(root)

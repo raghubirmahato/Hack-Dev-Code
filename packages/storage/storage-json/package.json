@@ -36,6 +36,7 @@
     "@hackdevcode/cordis": "workspace:~"
   },
   "dependencies": {
+    "@hackdevcode/dsh-atomic-write": "workspace:~",
     "@hackdevcode/schemastery": "workspace:~"
   },
   "devDependencies": {

@@ -1,8 +1,8 @@
 import { spawn } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { once } from 'node:events'
-import { lstat, mkdir, mkdtemp, readFile, readdir, rm, stat, symlink, writeFile } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
+import { lstat, mkdir, mkdtemp, readFile, readdir, rm, stat, symlink, utimes, writeFile } from 'node:fs/promises'
+import { tmpdir, uptime } from 'node:os'
 import { dirname, join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { FileLockError, withFileLock, writeFileAtomic } from '../src/index.ts'
@@ -410,6 +410,26 @@ describe('withFileLock', () => {
 
     await expect(withFileLock(target, operation, { waitMs: 50 })).rejects.toThrow(/timed out waiting for the writer lock/)
     expect(operation).not.toHaveBeenCalled()
+  })
+
+  it('takes over a lock whose record a crash left empty, once it is a minute old', async () => {
+    const dir = await scratch()
+    const target = join(dir, 'document')
+    await writeFile(`${target}.lock`, '')
+    await expect(withFileLock(target, async () => {}, { waitMs: 50 })).rejects.toThrow(/timed out waiting for the writer lock/)
+    const old = new Date(Date.now() - 120_000)
+    await utimes(`${target}.lock`, old, old)
+    await expect(withFileLock(target, async () => 'acquired', { waitMs: 0 })).resolves.toBe('acquired')
+  })
+
+  it('takes over a lock written before this boot even when its PID is now in use', async () => {
+    const dir = await scratch()
+    const target = join(dir, 'document')
+    // The parent process is alive, as a reused PID would be.
+    await writeFile(`${target}.lock`, record(process.ppid))
+    const beforeBoot = new Date(Date.now() - uptime() * 1000 - 60_000)
+    await utimes(`${target}.lock`, beforeBoot, beforeBoot)
+    await expect(withFileLock(target, async () => 'acquired', { waitMs: 0 })).resolves.toBe('acquired')
   })
 
   it('waits for a lock it cannot read', async () => {

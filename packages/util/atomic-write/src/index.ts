@@ -7,6 +7,7 @@
 
 import { createHash, randomBytes } from 'node:crypto'
 import { lstat, mkdir, open, readFile, rename, rm, writeFile } from 'node:fs/promises'
+import { uptime } from 'node:os'
 import { dirname } from 'node:path'
 import { setTimeout as wait } from 'node:timers/promises'
 import { HarnessError } from '@hackdevcode/dsh-error'
@@ -128,11 +129,27 @@ async function isLockContention(error: unknown, lockPath: string): Promise<boole
   }
 }
 
-/** Whether the holder a `<pid>\n` record names is proven gone: a signal probe finds no such process. */
-function holderExited(record: string): boolean {
-  // Any other content is being written or was cut short, which proves nothing about its holder.
-  if (!/^\d+\n$/.test(record)) return false
-  const pid = Number(record.trim())
+/** How long a lock may hold an empty or cut-short record before it counts as left by a crash mid-write. */
+const PARTIAL_RECORD_STALE_MS = 60_000
+/** Margin for clock and uptime rounding when judging whether a lock predates this boot. */
+const BOOT_SLACK_MS = 5_000
+
+/** One read of a lock file: its record and when it was last written. */
+interface LockRecord {
+  readonly text: string
+  readonly mtimeMs: number
+}
+
+/**
+ * Whether the holder of a lock is proven gone: the lock was written before this boot (no process from then still runs,
+ * whatever PID now has its number), its record stayed empty or cut short past {@link PARTIAL_RECORD_STALE_MS} (its
+ * writer crashed between creating and filling it), or a signal probe finds no process with its `<pid>\n`.
+ */
+function holderExited(lock: LockRecord, now = Date.now()): boolean {
+  if (lock.mtimeMs < now - uptime() * 1000 - BOOT_SLACK_MS) return true
+  // Other content is being written or was cut short; only its age can prove the writer gone.
+  if (!/^\d+\n$/.test(lock.text)) return now - lock.mtimeMs > PARTIAL_RECORD_STALE_MS
+  const pid = Number(lock.text.trim())
   // PID 0 addresses the caller's process group, and the probe accepts only positive int32 PIDs.
   if (pid === 0 || pid > 0x7fffffff) return false
   // This process is running; a runtime whose probe cannot see itself must not take over its own lock.
@@ -146,10 +163,11 @@ function holderExited(record: string): boolean {
   }
 }
 
-/** The lock file's content, or undefined when it cannot be read. */
-async function readLockRecord(lockPath: string): Promise<string | undefined> {
+/** The lock file's content and write time, or undefined when it cannot be read. */
+async function readLockRecord(lockPath: string): Promise<LockRecord | undefined> {
   try {
-    return await readFile(lockPath, 'utf8')
+    const [text, info] = await Promise.all([readFile(lockPath, 'utf8'), lstat(lockPath)])
+    return { text, mtimeMs: info.mtimeMs }
   } catch (error) {
     // A lock that vanished, or that Windows is still deleting, proves nothing about a holder.
     void error
@@ -170,7 +188,7 @@ async function readLockRecord(lockPath: string): Promise<string | undefined> {
 async function takeOverExitedLock(lockPath: string): Promise<boolean> {
   const record = await readLockRecord(lockPath)
   if (record === undefined || !holderExited(record)) return false
-  const claim = `${lockPath}.takeover-${createHash('sha256').update(record).digest('hex').slice(0, 16)}`
+  const claim = `${lockPath}.takeover-${createHash('sha256').update(record.text).digest('hex').slice(0, 16)}`
   try {
     await writeFile(claim, `${process.pid}\n`, { mode: 0o600, flag: 'wx' })
   } catch (error) {
@@ -180,7 +198,8 @@ async function takeOverExitedLock(lockPath: string): Promise<boolean> {
     throw error
   }
   try {
-    if (await readLockRecord(lockPath) !== record || !holderExited(record)) return false
+    const current = await readLockRecord(lockPath)
+    if (current?.text !== record.text || current.mtimeMs !== record.mtimeMs || !holderExited(current)) return false
     try {
       await rm(lockPath, { force: true })
     } catch (error) {

@@ -48,6 +48,9 @@ async function createDatabaseFile(path: string): Promise<void> {
   }
 }
 
+/** How long a statement waits for another process's lock on the database before failing with SQLITE_BUSY. */
+const BUSY_TIMEOUT_MS = 5_000
+
 /**
  * Open the database and apply its schema and pragmas. Missing directories and
  * database files are created owner-only (`:memory:` skips filesystem setup).
@@ -74,6 +77,9 @@ export async function openDatabase(path: string, journalMode: JournalMode): Prom
 }
 
 function configureDatabase(db: DatabaseSync, path: string, journalMode: JournalMode): void {
+  // The daemon and the desktop app can open the same database: wait for the other's write lock instead of failing at
+  // once with SQLITE_BUSY. Writes are short, so the wait stays well under this bound.
+  db.exec(`PRAGMA busy_timeout = ${String(BUSY_TIMEOUT_MS)}`)
   db.exec('PRAGMA foreign_keys = ON')
   // The validated union is safe to interpolate into a non-bindable PRAGMA.
   db.exec(`PRAGMA journal_mode = ${journalMode.toUpperCase()}`)
