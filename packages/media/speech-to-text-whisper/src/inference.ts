@@ -23,8 +23,16 @@ export interface InferenceConfig extends Config {
   readonly routerTokens?: string | undefined
 }
 
+/**
+ * A worker transcript. `promptRejected` marks a call whose vocabulary prompt the engine refused, so the Host can report
+ * that the personal vocabulary is not reaching recognition instead of losing it silently.
+ */
+export interface WhisperTranscript extends Transcript {
+  readonly promptRejected?: true
+}
+
 /** One synchronous transcription call: WAV bytes, language hint, optional prompt. */
-export type Transcribe = (audio: Uint8Array, language: string, initialPrompt?: string) => Transcript
+export type Transcribe = (audio: Uint8Array, language: string, initialPrompt?: string) => WhisperTranscript
 
 /** Words per second outside which a fast English transcript is treated as a likely miss and decoded again. */
 const FAST_ROUTE_WORD_RATE = { min: 0.6, max: 6 } as const
@@ -182,14 +190,15 @@ function pickTranscriptLanguage(detected: readonly string[], requestedLanguage: 
  * @param nativeConfig - mutable recognizer config updated with the active language hint.
  * @param recognizer - offline Whisper recognizer instance.
  * @param detector - Silero VAD v5 detector instance.
- * @returns synchronous transcription function accepting WAV bytes, language hint, and optional prompt.
+ * @returns synchronous transcription function accepting WAV bytes, language hint, and optional prompt; its result
+ *   carries `promptRejected` when the engine refused the prompt.
  */
 export function buildTranscriber(
   config: InferenceConfig,
   nativeConfig: NativeWhisperConfig,
   recognizer: WhisperRecognizerEngine,
   detector: VadEngine,
-): (audio: Uint8Array, language: string, initialPrompt?: string) => Transcript {
+): Transcribe {
   const maxChunkSamples = Math.min(WHISPER_MAX_WINDOW_SECONDS, config.segmentSeconds) * 16000
   const onsetPadding = Math.round(config.vadOnsetPaddingSeconds * 16000)
 
@@ -202,10 +211,15 @@ export function buildTranscriber(
     detector.reset()
 
     const trimmedPrompt = initialPrompt?.trim()
+    // Language candidates narrow automatic detection only; an explicit language is passed as the language itself.
+    const knownCandidates = config.languageCandidates.filter(code => code !== 'auto' && WHISPER_LANGUAGES.includes(code))
+    const candidates = language === 'auto' && knownCandidates.length > 0 ? [...new Set(knownCandidates)].join(',') : undefined
     const started = performance.now()
     const texts: string[] = []
     const detectedLanguages: string[] = []
     let isFirstSegment = true
+    // Set inside the decode callback, which control-flow analysis cannot follow, so it lives on an object.
+    const prompt = { rejected: false }
 
     const decodeChunk = (chunk: Float32Array): void => {
       if (chunk.length === 0) return
@@ -219,11 +233,23 @@ export function buildTranscriber(
           // Builds before sherpa-onnx 2.0 have no token budget option and decode until end-of-text.
         }
       }
-      if (trimmedPrompt && typeof stream.setOption === 'function') {
+      if (trimmedPrompt && typeof stream.setOption !== 'function') {
+        // A build without stream options cannot take the vocabulary at all; say so like a refusal.
+        prompt.rejected = true
+      } else if (trimmedPrompt) {
         try {
-          stream.setOption('initial_prompt', trimmedPrompt)
+          stream.setOption?.('initial_prompt', trimmedPrompt)
         } catch (_unsupportedStreamOption) {
-          // Some sherpa-onnx Whisper builds ignore or reject stream-level initial_prompt; recognition still runs.
+          // Some sherpa-onnx Whisper builds reject stream-level initial_prompt. Recognition still runs, but the personal
+          // vocabulary is lost, so the transcript says so and the Host reports it.
+          prompt.rejected = true
+        }
+      }
+      if (candidates !== undefined && typeof stream.setOption === 'function') {
+        try {
+          stream.setOption('language_candidates', candidates)
+        } catch (_unsupportedCandidates) {
+          // Builds before sherpa-onnx 2.0 have no language candidates and detect among every language.
         }
       }
       stream.acceptWaveform({ sampleRate: 16000, samples: chunk })
@@ -272,6 +298,7 @@ export function buildTranscriber(
       audioSeconds,
       inferenceSeconds: (performance.now() - started) / 1000,
       ...resolvedLanguage === undefined ? {} : { language: resolvedLanguage },
+      ...prompt.rejected ? { promptRejected: true } : {},
     }
   }
 }
@@ -283,7 +310,7 @@ export function buildTranscriber(
  */
 export function createTranscriber(
   config: InferenceConfig,
-): (audio: Uint8Array, language: string, initialPrompt?: string) => Transcript {
+): Transcribe {
   // sherpa-onnx-node publishes a CommonJS Node-API binding with JSDoc but no TypeScript declarations.
   const sherpa = createRequire(import.meta.url)('sherpa-onnx-node') as SherpaModule
   const effectiveSegmentSeconds = Math.min(WHISPER_MAX_WINDOW_SECONDS, config.segmentSeconds)

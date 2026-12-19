@@ -11,7 +11,7 @@ import { createServer, type Server } from 'node:http'
 import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi, type MockInstance } from 'vitest'
 import { Context } from '@hackdevcode/cordis'
 import SpeechToText, {
   estimatePromptTokens,
@@ -324,6 +324,7 @@ describe('speech-to-text-whisper', () => {
     })
 
     const workerFixture = resolve(import.meta.dirname, './worker.fixture.mjs')
+    let promptWarnings: MockInstance | undefined
     const ctx = new Context()
     cleanup.push(async () => {
       await ctx.fiber.dispose()
@@ -335,6 +336,7 @@ describe('speech-to-text-whisper', () => {
       name: 'whisper-test-mount',
       inject: Whisper.inject,
       apply(scope) {
+        promptWarnings = vi.spyOn(scope.logger, 'warn')
         Whisper.apply(
           scope,
           Config({
@@ -396,6 +398,16 @@ describe('speech-to-text-whisper', () => {
     })
     const boundedResult = await ctx.speechToText.transcribe(boundedSpec, new AbortController().signal)
     expect(boundedResult.text).toBe(`heard:ne:prompt=${'a'.repeat(MAX_PROMPT_TOKENS * 3)}`)
+
+    // An engine that refuses the vocabulary prompt still transcribes; the Host warns once per worker and keeps the
+    // worker-only mark out of the public transcript.
+    const refusedSpec = ctx.speechToText.resolve({ audio: makeWav(0.25), providerId, language: 'auto', initialPrompt: 'REFUSE-PROMPT' })
+    const refused = await ctx.speechToText.transcribe(refusedSpec, new AbortController().signal)
+    expect(refused).toMatchObject({ text: 'heard:ne:prompt=REFUSE-PROMPT', inferenceSeconds: 0.01, language: 'ne' })
+    expect(Object.keys(refused).sort()).toEqual(['audioSeconds', 'inferenceSeconds', 'language', 'text'])
+    await ctx.speechToText.transcribe(refusedSpec, new AbortController().signal)
+    const refusalWarnings = promptWarnings?.mock.calls.filter(([message]) => String(message).includes('vocabulary prompt')) ?? []
+    expect(refusalWarnings).toHaveLength(1)
 
     // Transcribe with explicit Hindi hint -> preserves 'hi'.
     const hiSpec = ctx.speechToText.resolve({

@@ -18,6 +18,7 @@ import { z } from 'zod'
 import type { Config } from './config.ts'
 import { SpeechDownloadError } from './download-error.ts'
 import { SpeechWhisperError } from './error.ts'
+import type { WhisperTranscript } from './inference.ts'
 import { boundWhisperPrompt, SpeechInputError } from './input.ts'
 import { INITIAL_PROMPT_HEADER } from './process-server.ts'
 import { inspectRuntime, prepareRouter, prepareRuntime, type RuntimeLock, type RuntimePaths } from './runtime.ts'
@@ -27,6 +28,7 @@ const transcriptSchema = z.object({
   audioSeconds: z.number().nonnegative(),
   inferenceSeconds: z.number().nonnegative(),
   language: z.string().min(1).optional(),
+  promptRejected: z.literal(true).optional(),
 }).strict()
 
 interface Worker {
@@ -111,7 +113,7 @@ export async function readReady(handle: SubprocessHandle, limit: number, signal:
  * @param limit - maximum bytes retained before JSON parsing.
  * @returns validated final transcript; marked input rejections throw {@link SpeechInputError}.
  */
-export async function readTranscript(response: Response, limit: number): Promise<Transcript> {
+export async function readTranscript(response: Response, limit: number): Promise<WhisperTranscript> {
   if (!response.body) {
     throw new SpeechWhisperError('Speech worker returned no response', 'SPEECH_WHISPER_WORKER_FAILED')
   }
@@ -146,12 +148,15 @@ export async function readTranscript(response: Response, limit: number): Promise
     audioSeconds: parsed.audioSeconds,
     inferenceSeconds: parsed.inferenceSeconds,
     ...parsed.language === undefined ? {} : { language: parsed.language },
+    ...parsed.promptRejected === true ? { promptRejected: true } : {},
   }
 }
 
 /** Own one local Whisper worker across recordings, and join every accepted job on disposal. */
 export class WhisperWorker {
   private worker: Worker | undefined
+  /** Whether a refused vocabulary prompt has already been reported for this worker's lifetime. */
+  private promptRejectionReported = false
   private tail: Promise<void> = Promise.resolve()
   private pending = 0
   private readonly lifetime = new AbortController()
@@ -455,11 +460,16 @@ export class WhisperWorker {
         body: Buffer.from(input.audio),
         signal: call.signal,
       })
-      const result = await readTranscript(response, this.config.maxResponseBytes).catch((error: unknown) => {
+      const { promptRejected, ...result } = await readTranscript(response, this.config.maxResponseBytes).catch((error: unknown) => {
         call.signal.throwIfAborted()
         throw error
       })
       call.signal.throwIfAborted()
+      if (promptRejected === true && !this.promptRejectionReported) {
+        // Without the prompt, names such as "Hack Dev Code" are not biased into recognition; say so once per worker.
+        this.promptRejectionReported = true
+        this.ctx.logger.warn('Speech recognition engine refused the vocabulary prompt (initial_prompt); personal vocabulary is not applied to recognition')
+      }
       return result
     } catch (error) {
       if (error instanceof SpeechInputError) throw error

@@ -22,6 +22,7 @@ export const LIVE_TALK_GUIDANCE_TEXT = [
   '- Confirm briefly in one short sentence before anything destructive, and before sending messages, buying, or posting publicly.',
   '- Your reply is read aloud automatically when the turn ends; the person never has to ask to be told. A task is finished once its effect is in place: a video or song is playing, an app or page is open, a file is saved. End the turn then; never wait for media to finish playing or keep checking it unless asked to.',
   '- When finished, say in one short sentence what was done (for example: "Done, YouTube is playing the song."). If something failed, say so in one short sentence and what you will try next.',
+  '- For work that will take more than about a minute, such as a build, a test run, research or a long multi-step job, start it as a background subagent with the delegation tool when one is available, say in one short sentence that it has started, and end the turn so you keep listening and can take the next request. When its completion notice arrives, tell the person the result in one short sentence.',
   '- When unsure, ask one short spoken question instead of listing many options.',
   '- Reply in the same language and script the person spoke, including Hindi, Nepali, or mixed English-Hindi/Nepali (Hinglish); do not translate or romanize unless asked.',
   '- Accept mid-turn spoken redirections immediately (such as "stop", "make it louder", or "after that open Notepad") and adapt without repeating earlier explanations.',

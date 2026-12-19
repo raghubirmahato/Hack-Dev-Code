@@ -69,13 +69,35 @@ export interface LiveSpeculationResult {
   readonly summary?: string
 }
 
+/** Context sent with one Live talk recognition so each phrase is not decoded alone. */
+export interface LiveTranscriptionContext {
+  /** The previous recognized phrase, sent as the recognizer prompt for recognizers that use one (names, topic). */
+  readonly previousText?: string
+}
+
+/** Most replies kept waiting to be spoken while another reply plays. */
+const MAX_PENDING_REPLIES = 8
+
+/** How long a recognized phrase stays useful as context for the next one. */
+const PREVIOUS_PHRASE_CONTEXT_MS = 2 * 60_000
+
+/** Longest previous-phrase context sent, keeping the end of the phrase, which sits next to the new speech. */
+const PREVIOUS_PHRASE_CONTEXT_CHARS = 240
+
 /** Injectable browser & Remote ports driving {@link LiveTalkController}. */
 export interface LiveTalkPorts {
   readonly sessionId: SessionId
   setHostActive(sessionId: SessionId, active: boolean): Promise<void>
   startCapture(callbacks: LiveCaptureCallbacks): Promise<() => Promise<void>>
-  /** Transcribe one utterance with dictation clean-up turned OFF for minimum latency. */
-  transcribe(wav: Uint8Array, signal: AbortSignal): Promise<{ readonly text: string; readonly language?: string }>
+  /**
+   * Transcribe one utterance with dictation clean-up turned OFF for minimum latency. `context` carries the previous
+   * phrase, which the port passes to the recognizer as its prompt.
+   */
+  transcribe(
+    wav: Uint8Array,
+    signal: AbortSignal,
+    context?: LiveTranscriptionContext,
+  ): Promise<{ readonly text: string; readonly language?: string }>
   /**
    * Optional: load the speech model now and keep it loaded, so the next utterance does not wait for it. Called when
    * Live talk starts and every few minutes while it runs; failures are ignored.
@@ -531,6 +553,10 @@ export class LiveTalkController {
   private spokenMessages = new Set<string>()
   private utteranceQueue: Promise<void> = Promise.resolve()
   private lastUserUtterance = ''
+  /** Replies that arrived while another was being spoken, oldest first. */
+  private readonly pendingReplies: string[] = []
+  /** When {@link lastUserUtterance} was recognized, so stale phrases stop serving as context. */
+  private lastUserUtteranceAt = 0
   private lastSpokenLanguage: string | undefined
   private captureGeneration = 0
   /** Recognition started at a short pause, used by the utterance that pause ends unless speech resumes. */
@@ -708,8 +734,32 @@ export class LiveTalkController {
       const oldest = this.spokenMessages.values().next().value
       if (oldest !== undefined) this.spokenMessages.delete(oldest)
     }
-    this.stopSpeaking()
+    if (this.isSpeaking()) {
+      // Another reply is being spoken, such as a finished background job: let it finish and speak this one next,
+      // instead of cutting it off. Speech from the person, a pause or a stop clears what is waiting.
+      if (this.pendingReplies.length < MAX_PENDING_REPLIES) this.pendingReplies.push(markdown)
+      return
+    }
+    let next: string | undefined = markdown
+    while (next !== undefined) {
+      await this.speakReply(next)
+      const current = this.state.getSnapshot()
+      next = current.active && !current.paused && !this.isSpeaking()
+        ? this.pendingReplies.shift()
+        : undefined
+    }
+  }
 
+  /** Whether a reply is playing or being prepared; read through a method so each read sees the current state. */
+  private isSpeaking(): boolean {
+    return this.speakAbort !== undefined || this.activePlayer !== undefined
+  }
+
+  /**
+   * Speak one reply to the end or until barge-in, then return to listening or working.
+   * @param markdown - assistant reply text.
+   */
+  private async speakReply(markdown: string): Promise<void> {
     const abort = new AbortController()
     this.speakAbort = abort
     this.spokenText = markdown
@@ -891,7 +941,7 @@ export class LiveTalkController {
     const abort = new AbortController()
     // The session listener lives only as long as this recognition: aborting `abort` removes it.
     session.addEventListener('abort', () => { abort.abort(session.reason) }, { once: true, signal: abort.signal })
-    const result = this.ports.transcribe(wav, abort.signal)
+    const result = this.ports.transcribe(wav, abort.signal, this.transcriptionContext())
     // An unused early result is dropped; its failure is handled where it is used, or never matters.
     result.catch(() => {})
     // Once the recognition has settled, release its session listener.
@@ -900,6 +950,16 @@ export class LiveTalkController {
       () => { abort.abort(/* plain-error: AbortSignal reason releasing a settled early recognition. */ new Error('settled')) },
     )
     this.early = { result, abort }
+  }
+
+  /**
+   * The previous phrase as recognition context while it is recent, trimmed to its end.
+   * @returns context for the next recognition; empty when there is no recent phrase.
+   */
+  private transcriptionContext(): LiveTranscriptionContext {
+    if (this.lastUserUtterance.length === 0 || Date.now() - this.lastUserUtteranceAt > PREVIOUS_PHRASE_CONTEXT_MS) return {}
+    const previous = this.lastUserUtterance
+    return { previousText: previous.length > PREVIOUS_PHRASE_CONTEXT_CHARS ? previous.slice(-PREVIOUS_PHRASE_CONTEXT_CHARS) : previous }
   }
 
   private dropEarlyTranscription(): void {
@@ -918,9 +978,10 @@ export class LiveTalkController {
     let transcript: LiveTranscript
     try {
       // A failed early recognition is not a failed utterance: recognize the whole utterance instead.
+      const context = this.transcriptionContext()
       transcript = early === undefined
-        ? await this.ports.transcribe(wav, signal)
-        : await early.catch(() => this.ports.transcribe(wav, signal))
+        ? await this.ports.transcribe(wav, signal, context)
+        : await early.catch(() => this.ports.transcribe(wav, signal, context))
     } catch (error) {
       const latest = this.state.getSnapshot()
       if (isAborted(signal) || !latest.active) return
@@ -982,6 +1043,7 @@ export class LiveTalkController {
       })
     }
     this.lastUserUtterance = text
+    this.lastUserUtteranceAt = Date.now()
 
     const beforeSend = this.state.getSnapshot()
     this.state.set({
@@ -1142,6 +1204,9 @@ export class LiveTalkController {
   }
 
   private stopSpeaking(): void {
+    // Whatever stops the current reply (the person speaking, a pause or a stop) also drops the replies waiting behind it;
+    // they stay on screen.
+    this.pendingReplies.length = 0
     if (this.duckTimer !== undefined) { clearTimeout(this.duckTimer); this.duckTimer = undefined }
     if (this.drainTimer !== undefined) {
       clearTimeout(this.drainTimer)

@@ -42,6 +42,12 @@ describe('voice-input-bundle offline Cordis composition', () => {
     expect(sttEntry?.config?.defaultProvider).toBe('auto')
     expect(sttEntry?.config?.autoOrder).toEqual(['whisper-local'])
     expect(whisperEntry).toBeDefined()
+    // Accuracy defaults: product names are spelled exactly in transcripts, the fast small model and its English route
+    // stay on, and detection chooses among English, Hindi and Nepali.
+    expect(sttEntry?.config?.vocabulary).toEqual(expect.arrayContaining(['Hack Dev Code', 'HackDev']))
+    expect(whisperEntry?.config?.model).toBeUndefined()
+    expect(whisperEntry?.config?.fastEnglish).toBeUndefined()
+    expect(whisperEntry?.config?.languageCandidates).toEqual(['en', 'hi', 'ne'])
     expect(senseVoiceEntry).toBeDefined()
     expect(apiEntry).toBeDefined()
     expect(entries.some(entry => entry.name.includes('deepseek'))).toBe(false)
