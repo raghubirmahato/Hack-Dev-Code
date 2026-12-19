@@ -75,6 +75,9 @@ export interface LiveTranscriptionContext {
   readonly previousText?: string
 }
 
+/** Most replies kept waiting to be spoken while another reply plays. */
+const MAX_PENDING_REPLIES = 8
+
 /** How long a recognized phrase stays useful as context for the next one. */
 const PREVIOUS_PHRASE_CONTEXT_MS = 2 * 60_000
 
@@ -550,6 +553,8 @@ export class LiveTalkController {
   private spokenMessages = new Set<string>()
   private utteranceQueue: Promise<void> = Promise.resolve()
   private lastUserUtterance = ''
+  /** Replies that arrived while another was being spoken, oldest first. */
+  private readonly pendingReplies: string[] = []
   /** When {@link lastUserUtterance} was recognized, so stale phrases stop serving as context. */
   private lastUserUtteranceAt = 0
   private lastSpokenLanguage: string | undefined
@@ -729,8 +734,27 @@ export class LiveTalkController {
       const oldest = this.spokenMessages.values().next().value
       if (oldest !== undefined) this.spokenMessages.delete(oldest)
     }
-    this.stopSpeaking()
+    if (this.speakAbort !== undefined || this.activePlayer !== undefined) {
+      // Another reply is being spoken, such as a finished background job: let it finish and speak this one next,
+      // instead of cutting it off. Speech from the person, a pause or a stop clears what is waiting.
+      if (this.pendingReplies.length < MAX_PENDING_REPLIES) this.pendingReplies.push(markdown)
+      return
+    }
+    let next: string | undefined = markdown
+    while (next !== undefined) {
+      await this.speakReply(next)
+      const current = this.state.getSnapshot()
+      next = current.active && !current.paused && this.speakAbort === undefined && this.activePlayer === undefined
+        ? this.pendingReplies.shift()
+        : undefined
+    }
+  }
 
+  /**
+   * Speak one reply to the end or until barge-in, then return to listening or working.
+   * @param markdown - assistant reply text.
+   */
+  private async speakReply(markdown: string): Promise<void> {
     const abort = new AbortController()
     this.speakAbort = abort
     this.spokenText = markdown
@@ -1175,6 +1199,9 @@ export class LiveTalkController {
   }
 
   private stopSpeaking(): void {
+    // Whatever stops the current reply (the person speaking, a pause or a stop) also drops the replies waiting behind it;
+    // they stay on screen.
+    this.pendingReplies.length = 0
     if (this.duckTimer !== undefined) { clearTimeout(this.duckTimer); this.duckTimer = undefined }
     if (this.drainTimer !== undefined) {
       clearTimeout(this.drainTimer)
