@@ -734,7 +734,7 @@ export class LiveTalkController {
       const oldest = this.spokenMessages.values().next().value
       if (oldest !== undefined) this.spokenMessages.delete(oldest)
     }
-    if (this.speakAbort !== undefined || this.activePlayer !== undefined) {
+    if (this.isSpeaking()) {
       // Another reply is being spoken, such as a finished background job: let it finish and speak this one next,
       // instead of cutting it off. Speech from the person, a pause or a stop clears what is waiting.
       if (this.pendingReplies.length < MAX_PENDING_REPLIES) this.pendingReplies.push(markdown)
@@ -744,10 +744,15 @@ export class LiveTalkController {
     while (next !== undefined) {
       await this.speakReply(next)
       const current = this.state.getSnapshot()
-      next = current.active && !current.paused && this.speakAbort === undefined && this.activePlayer === undefined
+      next = current.active && !current.paused && !this.isSpeaking()
         ? this.pendingReplies.shift()
         : undefined
     }
+  }
+
+  /** Whether a reply is playing or being prepared; read through a method so each read sees the current state. */
+  private isSpeaking(): boolean {
+    return this.speakAbort !== undefined || this.activePlayer !== undefined
   }
 
   /**

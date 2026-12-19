@@ -4,7 +4,7 @@ import type { SessionId } from '@hackdevcode/dsh-session'
 import { describe, expect, it, vi } from 'vitest'
 import { LiveTalkController } from '../src/client/index.ts'
 
-interface Speech { readonly text: string, finished: boolean, aborted: boolean, readonly release: () => void }
+interface Speech { readonly text: string; finished: boolean; aborted: boolean; readonly release: () => void }
 
 function ports(speeches: Speech[], heard: string[] = []) {
   return {
@@ -43,8 +43,8 @@ describe('Live talk reply queue', () => {
     await vi.waitFor(() => { expect(speeches).toHaveLength(3) })
     speeches[2]?.release()
     await first
-    expect(speeches.map((speech) => speech.text)).toEqual(['The build finished.', 'The tests passed.', 'The pull request is open.'])
-    expect(speeches.every((speech) => speech.finished)).toBe(true)
+    expect(speeches.map(speech => speech.text)).toEqual(['The build finished.', 'The tests passed.', 'The pull request is open.'])
+    expect(speeches.every(speech => speech.finished)).toBe(true)
     expect(controller.state.getSnapshot().phase).toBe('listening')
     await controller.stop()
   })
