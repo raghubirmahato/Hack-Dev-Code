@@ -1611,6 +1611,7 @@ export const TYPE_LINK_EXEMPTIONS: Readonly<Record<string, string>> = {
   RecallEpisodesOptions: 'episodic memory recall options are owned by packages/memory/memory-store/README.md',
   CompactEpisodesOptions: 'episodic memory compaction options are owned by packages/memory/memory-store/README.md',
   CompactEpisodesResult: 'episodic memory compaction result is owned by packages/memory/memory-store/README.md',
+  TidyMemoryResult: 'memory tidy result is owned by packages/memory/memory-store/README.md',
   ProceduralPlaybook: 'stored procedural playbook is owned by packages/memory/memory-store/README.md',
   UpsertPlaybookInput: 'procedural playbook upsert input is owned by packages/memory/memory-store/README.md',
   PlaybookFilter: 'procedural playbook filter is owned by packages/memory/memory-store/README.md',

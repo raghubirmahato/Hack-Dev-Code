@@ -4084,6 +4084,12 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         returns: '`true` if a row was deleted, `false` if no matching row existed.',
       },
       {
+        signature: 'async tidyMemory(): Promise<TidyMemoryResult>',
+        description: 'Tidy episodic memory: merge exact duplicates (same scope and the same text once case and spacing are ignored) into the most important, most recently used copy, then drop memories below importance 0.5 not recalled for `staleDays`, and the least important beyond `maxEpisodes`.',
+        parameters: [],
+        returns: 'what was merged and dropped.',
+      },
+      {
         signature: 'async compactEpisodes(options: CompactEpisodesOptions = {}): Promise<CompactEpisodesResult>',
         description: 'Prune old or excess low-importance episodic memories while keeping the FTS5 index synchronized.',
         parameters: [{ name: 'options', description: 'retention limits (`maxEntries`, `olderThanMs`, `minImportance`, `scope`).' }],
@@ -7116,6 +7122,11 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         description: 'Start every currently matching rule and return before any callback settles.',
         parameters: [{ name: 'delivery', description: 'authenticated provider data; snapshotted before dispatch.' }],
         throws: ['synchronously when the runtime is closing or the delivery is malformed.'],
+      },
+      {
+        signature: 'async flushJournal(): Promise<void>',
+        description: 'Wait until the delivery journal is written, for shutdown paths and tests.',
+        parameters: [],
       },
     ],
   },
@@ -12137,7 +12148,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'LlmRuntimeConfig',
-    declaration: 'export interface LlmRuntimeConfig {\n    failover?: FailoverRoute[];\n}',
+    declaration: 'export interface LlmRuntimeConfig {\n    failover?: FailoverRoute[];\n    localFallback?: boolean;\n    localFallbackModel?: string;\n}',
   },
   {
     name: 'LlmScheduleUsage',
@@ -15534,6 +15545,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'ThumbsDownSignal',
     declaration: 'export interface ThumbsDownSignal {\n    readonly sessionId: string;\n    readonly messageId: string;\n    readonly comment?: string;\n    readonly category?: string;\n    readonly context?: string;\n    readonly domain?: string;\n    readonly timestamp?: number;\n}',
+  },
+  {
+    name: 'TidyMemoryResult',
+    declaration: 'export interface TidyMemoryResult {\n    readonly mergedDuplicates: number;\n    readonly droppedStale: number;\n    readonly remaining: number;\n}',
   },
   {
     name: 'TimedUserQuestionResult',

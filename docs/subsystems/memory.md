@@ -209,6 +209,14 @@ async recallEpisodes(query: string, options: RecallEpisodesOptions = {}): Promis
 async deleteEpisode(id: string): Promise<boolean>
 
 /**
+ * Tidy episodic memory: merge exact duplicates (same scope and the same text once case and spacing are ignored) into
+ * the most important, most recently used copy, then drop memories below importance 0.5 not recalled for `staleDays`,
+ * and the least important beyond `maxEpisodes`.
+ * @returns what was merged and dropped.
+ */
+async tidyMemory(): Promise<TidyMemoryResult>
+
+/**
  * Prune old or excess low-importance episodic memories while keeping the FTS5 index synchronized.
  * @param options - retention limits (`maxEntries`, `olderThanMs`, `minImportance`, `scope`).
  * @returns counts of deleted and remaining episodic records.

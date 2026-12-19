@@ -30,6 +30,9 @@ register<K extends string>(rule: WebhookRule<K>): () => Promise<void>
  * @throws synchronously when the runtime is closing or the delivery is malformed.
  */
 dispatch<K extends string>(delivery: VerifiedWebhookDelivery<K>): void
+
+/** Wait until the delivery journal is written, for shutdown paths and tests. */
+async flushJournal(): Promise<void>
 ```
 
 Source: [`packages/experimental/webhook/src/index.ts`](../../packages/experimental/webhook/src/index.ts)
