@@ -368,6 +368,8 @@ export interface ChatViewInjected {
   loadOlder: () => void
   /** Consume the prepared page synchronously; false when none is ready. */
   consumeOlder: () => boolean
+  /** Drop history before the last page while following the live tail; paging back refetches it. */
+  releaseOlder?: () => void
   /** Jump loader: page history back through seq; resolves when the window covers it. */
   loadThrough: (seq: SessionSeq) => Promise<void>
   loadImage: MessageImageLoader

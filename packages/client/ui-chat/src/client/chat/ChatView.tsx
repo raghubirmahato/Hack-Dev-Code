@@ -80,6 +80,8 @@ type PendingInput = PendingSubmission | InboxState['next-step'][number]
 
 /** How long fold transitions stay enabled after a Turn stops running. */
 const MOTION_TAIL_MS = 800
+/** Loaded chat nodes past which a chat following its live tail drops back to the last page of history. */
+const RELEASE_OLDER_AT_NODES = 400
 
 /**
  * The chat view slot entry: pure component over the composed props; each
@@ -88,8 +90,8 @@ const MOTION_TAIL_MS = 800
 export function ChatView({
   useSession, useChat, useConversation, useSessions, renderSlot,
   sessionId, openFile, openExternalLink, resolveFilePath, useContextMenu,
-  loadOlder, consumeOlder, loadThrough, loadImage, inspectCall, inspectRequest, chatScroll, forkAt, continueTask, undoLastPrompt,
-  usePresentation, useProjection, useInteractionIds, dispatchInteraction, t, fileDrag,
+  loadOlder, consumeOlder, releaseOlder, loadThrough, loadImage, inspectCall, inspectRequest, chatScroll, forkAt, continueTask,
+  undoLastPrompt, usePresentation, useProjection, useInteractionIds, dispatchInteraction, t, fileDrag,
 }: ChatViewSlotProps) {
   const { getTriggerProps } = useContextMenu()
   const getMarkdownTriggerProps = useCallback((target: MarkdownMenuTarget) => getTriggerProps(() => {
@@ -309,6 +311,11 @@ export function ChatView({
   useEffect(() => {
     if (scroll.followingTail && chatWindow.anchor.kind !== 'tail') chatWindow.resetTail()
   }, [chatWindow, scroll.followingTail])
+  // A chat followed at its live tail for hours sheds old history instead of keeping every event: past the cap it
+  // drops back to the last page, and scrolling up loads the rest again.
+  useEffect(() => {
+    if (scroll.followingTail && !loadingOlder && order.length > RELEASE_OLDER_AT_NODES) releaseOlder?.()
+  }, [loadingOlder, order.length, releaseOlder, scroll.followingTail])
   useLayoutEffect(() => {
     const pending = chatWindow.pendingScroll.current
     if (pending === null) return

@@ -39,6 +39,11 @@ export const Config: z<Partial<Config>, ResolvedConfig> = z.object({
   logoutCloseTimeoutMs: z.natural().min(1).max(2_147_483_647).default(3000),
 })
 
+/** How long an API Peer with no open socket may go unused before it is released. */
+const API_PEER_IDLE_MS = 10 * 60_000
+/** How often idle API Peers are looked for. */
+const API_PEER_SWEEP_MS = 60_000
+
 /**
  * Register the token provider and its optional Web transport integration.
  * @param ctx - plugin scope owning browser and API Peers and registrations.
@@ -48,6 +53,10 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
   const resolved = Config(config)
   const auth = await BrowserAuth.create(ctx[Context.root], ctx.credentials, resolved.cookieMaxAgeDays)
   const apiPeers = new Map<PeerScope['id'], PeerScope>()
+  /** When each API Peer last authenticated a request; one that never opens a socket is dropped once idle. */
+  const apiPeerUsed = new Map<PeerScope['id'], number>()
+  /** API Peers holding an open socket; they live as long as it does. */
+  const apiPeersWithSocket = new Set<PeerScope['id']>()
   const peers = new TokenLoginPeers(ctx, resolved.logoutCloseTimeoutMs)
   const directory = (): string => {
     const web = ctx.get('webServer')
@@ -82,12 +91,31 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
         return peers.admit(request, browser, browserDeviceIdentity(browser, request, secure))
       }
       const id = auth.authenticateApi(request, secure)
-      return id === undefined ? undefined : apiPeers.get(id)
+      if (id === undefined) return undefined
+      const peer = apiPeers.get(id)
+      if (peer !== undefined) apiPeerUsed.set(id, Date.now())
+      return peer
     },
   })
   ctx.inject(['webServer'], (webCtx) => {
     let active = true
     const sockets = new Map<PeerScope, () => Promise<void>>()
+    // A client that signed in through /connect but never opened its socket, or stopped using the credential, would
+    // otherwise keep its Peer until the Host stops.
+    webCtx.effect(() => {
+      const sweep = setInterval(() => {
+        const idleBefore = Date.now() - API_PEER_IDLE_MS
+        for (const [id, peer] of apiPeers) {
+          if (apiPeersWithSocket.has(id) || (apiPeerUsed.get(id) ?? 0) > idleBefore) continue
+          apiPeers.delete(id)
+          void peer.dispose().catch((error: unknown) => {
+            ctx.logger.warn('authentication-token: could not release an idle API Peer', error)
+          })
+        }
+      }, API_PEER_SWEEP_MS)
+      sweep.unref()
+      return () => { clearInterval(sweep) }
+    }, 'host-authentication-token: idle API Peers')
     webCtx.effect(() => async () => {
       active = false
       apiPeers.clear()
@@ -117,7 +145,12 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
         auth.authorizeConnect(request, response, webCtx.webServer.protocol === 'https:', (interactions) => {
           const apiPeer = webCtx.connection.createPeer({ principal: { kind: 'owner' }, interactions })
           apiPeers.set(apiPeer.id, apiPeer)
-          apiPeer.ctx.effect(() => () => { apiPeers.delete(apiPeer.id) }, 'authentication-token: API credential')
+          apiPeerUsed.set(apiPeer.id, Date.now())
+          apiPeer.ctx.effect(() => () => {
+            apiPeers.delete(apiPeer.id)
+            apiPeerUsed.delete(apiPeer.id)
+            apiPeersWithSocket.delete(apiPeer.id)
+          }, 'authentication-token: API credential')
           return apiPeer.id
         })
       },
@@ -150,6 +183,7 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
         ].join('\r\n'))
         return
       }
+      apiPeersWithSocket.add(admittedPeer.id)
       const closed = Promise.withResolvers<undefined>()
       let released: Promise<void> | undefined
       const release = (): Promise<void> => {

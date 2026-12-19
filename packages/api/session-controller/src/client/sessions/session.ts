@@ -700,6 +700,13 @@ export class Session implements SessionFace {
    * released view so memory returns to one page. Later paging refetches them
    * from the Host. Applies only to an open window with no paging in progress.
    */
+  releaseOlder(): void {
+    this.releaseConversationWork()
+  }
+
+  /**
+   * Release expanded conversation work; see {@link releaseOlder}, which the open chat calls while it follows the tail.
+   */
   releaseConversationWork(): void {
     this.bufferOlder()
     if (this.openState === 'open' && this.olderRequest === null && this.pendingHistory === null) {

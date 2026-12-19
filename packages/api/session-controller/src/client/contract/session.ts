@@ -145,6 +145,11 @@ export interface ISession {
    */
   consumeOlder(): boolean
   /**
+   * Drop the entries before the last Turn-aligned page while the reader follows the live tail, so a chat left open for
+   * hours does not keep every event in memory; paging back refetches them from the Host. Does nothing while paging.
+   */
+  releaseOlder?(): void
+  /**
    * Page history backwards until the window covers `seq` (inclusive) — the
    * turn-jump loader. Repeated calls while a jump is paging lower its shared
    * target and return the in-flight completion; `snapshot.loadingOlder` is
