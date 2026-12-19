@@ -7,7 +7,7 @@ import type { SpeechPreparationOptions, SpeechProviderId, SpeechSelectionPatch, 
 import type { PhraseTranscriptionRequest, SpeechCatalog, TranscriptionRequest } from './types.ts'
 import { validateWave } from '@hackdevcode/dsh-experimental-speech-to-text/wave'
 import { cleanDictationTranscript, DEFAULT_CLEANUP_TIMEOUT_MS } from './cleanup.ts'
-import { canonicalizeDictationTerms } from './glossary.ts'
+import { applyVocabularySpellings, canonicalizeDictationTerms } from './glossary.ts'
 
 export type * from './types.ts'
 export {
@@ -122,9 +122,9 @@ export default class SpeechController extends TypertRemoteService {
       })
       const transcript = await this.ctx.speechToText.transcribe(spec, signal)
       signal.throwIfAborted()
-      const normalized = canonicalizeDictationTerms(transcript.text)
-      const canonicalTranscript = normalized === transcript.text ? transcript : { ...transcript, text: normalized }
       const prefs = this.ctx.speechToText.dictationPreferences()
+      const normalized = applyVocabularySpellings(canonicalizeDictationTerms(transcript.text), prefs.vocabulary)
+      const canonicalTranscript = normalized === transcript.text ? transcript : { ...transcript, text: normalized }
       const shouldClean = request.cleanup ?? (defaultCleanup && prefs.cleanup)
       if (!shouldClean || canonicalTranscript.text.trim().length === 0) return canonicalTranscript
       const cleaned = await cleanDictationTranscript(this.ctx, canonicalTranscript.text, {
@@ -135,7 +135,7 @@ export default class SpeechController extends TypertRemoteService {
       })
       signal.throwIfAborted()
       return cleaned.cleaned
-        ? { ...canonicalTranscript, text: canonicalizeDictationTerms(cleaned.text) }
+        ? { ...canonicalTranscript, text: applyVocabularySpellings(canonicalizeDictationTerms(cleaned.text), prefs.vocabulary) }
         : canonicalTranscript
     } catch (error) {
       signal.throwIfAborted()
