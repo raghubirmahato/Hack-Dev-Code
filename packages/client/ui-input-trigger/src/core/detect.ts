@@ -7,7 +7,7 @@ import { activeAtToken } from '@hackdevcode/dsh-file-reference/grammar'
 import type { TriggerChar } from '../types.ts'
 import type { DetectTrigger } from './contract.ts'
 
-const WORD_CHAR = /[\p{L}\p{N}_]/u
+const WORD_CHAR = /[\p{L}\p{M}\p{N}_]/u
 const WHITESPACE = /\s/u
 
 /**

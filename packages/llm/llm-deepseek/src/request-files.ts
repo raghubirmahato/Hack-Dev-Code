@@ -44,8 +44,8 @@ function detailNamesFileId(detail: string, fileId: DeepSeekFileId): boolean {
   while (index >= 0) {
     const before = detail[index - 1]
     const after = detail[index + fileId.length]
-    if ((before === undefined || !/[\p{L}\p{N}_-]/u.test(before))
-      && (after === undefined || !/[\p{L}\p{N}_-]/u.test(after))) return true
+    if ((before === undefined || !/[\p{L}\p{M}\p{N}_-]/u.test(before))
+      && (after === undefined || !/[\p{L}\p{M}\p{N}_-]/u.test(after))) return true
     index = detail.indexOf(fileId, index + 1)
   }
   return false

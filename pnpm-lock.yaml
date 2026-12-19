@@ -184,6 +184,9 @@ importers:
       '@hackdevcode/dsh-working-directory':
         specifier: workspace:*
         version: link:packages/session/working-directory
+      '@jridgewell/gen-mapping':
+        specifier: ^0.3.13
+        version: 0.3.13
       '@stylistic/eslint-plugin':
         specifier: ^5.10.0
         version: 5.10.0(eslint@10.5.0(jiti@2.7.0)(supports-color@9.4.0))

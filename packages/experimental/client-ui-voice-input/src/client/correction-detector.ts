@@ -7,7 +7,7 @@ const COMMON_STOP_WORDS = new Set([
   'please', 'thanks', 'thank', 'hello', 'okay', 'sure', 'good', 'need', 'want', 'open', 'close',
 ])
 
-const WORD_PATTERN = /[\p{L}\p{N}][\p{L}\p{N}_'-]*/gu
+const WORD_PATTERN = /[\p{L}\p{N}][\p{L}\p{M}\p{N}_'-]*/gu
 /** Upper bound for one exact LCS matrix; larger regions align through anchors instead. */
 const MAX_LCS_CELLS = 1_000_000
 /** Total exact LCS cells one comparison may spend across all aligned regions. */

@@ -67,7 +67,7 @@ function cleanLabel(text: string): string {
 
 /** Normalize text for punctuation-insensitive matching (`Save As…` -> `save as`, `Sign-in` -> `sign in`). */
 function plainLabel(text: string): string {
-  return cleanLabel(text).replace(/[^\p{L}\p{N}]+/gu, ' ').trim()
+  return cleanLabel(text).replace(/[^\p{L}\p{M}\p{N}]+/gu, ' ').trim()
 }
 
 /**

@@ -35,7 +35,7 @@ export const DEFAULT_SEARCH_RESULTS = 8
 
 /** Lower-case words of at least two characters or with a digit, split on anything that is not a letter or digit. */
 function words(text: string): string[] {
-  return text.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(word => word.length >= 2 || /\p{N}/u.test(word))
+  return text.toLowerCase().split(/[^\p{L}\p{M}\p{N}]+/u).filter(word => word.length >= 2 || /\p{N}/u.test(word))
 }
 
 /**

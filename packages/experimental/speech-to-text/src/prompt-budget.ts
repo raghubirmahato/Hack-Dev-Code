@@ -87,7 +87,7 @@ export function promptFitsBudget(text: string, budget: PromptBudget = DEFAULT_PR
   return estimatePromptTokens(text) <= budget.maxTokens && promptUtf8Bytes(text) <= budget.maxBytes
 }
 
-const WORD_LIKE = /[\p{L}\p{N}_]/u
+const WORD_LIKE = /[\p{L}\p{M}\p{N}_]/u
 const WHITESPACE_LIKE = /\s/u
 
 function codePointBefore(text: string, index: number): number | undefined {

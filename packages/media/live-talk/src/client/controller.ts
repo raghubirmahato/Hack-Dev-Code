@@ -124,7 +124,7 @@ const ECHO_WORD_SHARE = 0.6
  * @returns true for its own voice.
  */
 export function isOwnVoice(heard: string, spoken: string): boolean {
-  const words = (text: string): string[] => text.normalize('NFC').toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(word => word.length > 0)
+  const words = (text: string): string[] => text.normalize('NFC').toLowerCase().split(/[^\p{L}\p{M}\p{N}]+/u).filter(word => word.length > 0)
   const heardWords = words(heard)
   if (heardWords.length === 0) return false
   const spokenWords = new Set(words(spoken))
@@ -157,7 +157,7 @@ export function isNonSpeechTranscript(text: string): boolean {
   const withoutTags = text.normalize('NFC')
     .replace(/[\u266a\u266b\u{1f3b5}\u{1f3b6}][^\u266a\u266b\u{1f3b5}\u{1f3b6}]*[\u266a\u266b\u{1f3b5}\u{1f3b6}]/gu, ' ')
     .replace(/\[[^\]]*\]|\([^)]*\)|\*[^*]*\*/gu, ' ')
-  const words = withoutTags.toLowerCase().split(/[^\p{L}\p{N}']+/u).filter(word => word.length > 0)
+  const words = withoutTags.toLowerCase().split(/[^\p{L}\p{M}\p{N}']+/u).filter(word => word.length > 0)
   if (words.length === 0) return true
   if (words.every(word => FILLER_WORDS.has(word))) return true
   const phrase = words.join(' ')

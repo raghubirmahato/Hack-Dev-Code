@@ -1541,7 +1541,7 @@ export function parsePsNames(text: string): Map<number, string> {
 export function launchWords(command: string): string[] {
   const [program = '', ...rest] = command.trim().split(/\s+/u)
   const names = [program.split('/').at(-1) ?? program, ...rest.filter(part => !part.startsWith('-') && !part.includes('/'))]
-  return [...new Set(names.flatMap(name => name.toLowerCase().split(/[^\p{L}\p{N}]+/u)).filter(word => word.length > 2))]
+  return [...new Set(names.flatMap(name => name.toLowerCase().split(/[^\p{L}\p{M}\p{N}]+/u)).filter(word => word.length > 2))]
 }
 
 /**

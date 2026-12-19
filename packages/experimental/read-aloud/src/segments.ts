@@ -10,7 +10,7 @@ const STRONG_MARKS = '。！？；.!?;\n'
 const WEAK_MARKS = '，,'
 /** Longest run, in UTF-16 code units, kept as one unit when it holds no pausing mark. */
 const UNIT_CAP = 100
-const READABLE = /[\p{L}\p{N}]/u
+const READABLE = /[\p{L}\p{M}\p{N}]/u
 
 /** A half-open range of UTF-16 code units in the read-aloud text. */
 export interface TextRange {

@@ -83,7 +83,7 @@ export function normalizePatternText(text: string, maxLen = 120): string {
     .replace(/\b0x[0-9a-f]+\b/gu, '<hex>')
     .replace(/\b[0-9a-f]{16,}\b/gu, '<hash>')
     .replace(/\d+(?:\.\d+)?/gu, '<num>')
-    .replace(/[^\p{L}\p{N}<>_ -]+/gu, ' ')
+    .replace(/[^\p{L}\p{M}\p{N}<>_ -]+/gu, ' ')
     .replace(/\s+/gu, ' ')
     .trim()
     .slice(0, maxLen)

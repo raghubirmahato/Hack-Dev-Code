@@ -33,7 +33,7 @@ export function localizedValues(text: LocalizedText | undefined): readonly strin
   return typeof text === 'string' ? [text] : Object.values(text)
 }
 
-const WORD_CHAR = /[\p{L}\p{N}]/u
+const WORD_CHAR = /[\p{L}\p{M}\p{N}]/u
 const UPPER = /\p{Lu}/u
 const LOWER = /\p{Ll}/u
 /** Scripts written without spaces between words; each of their characters starts a word. */

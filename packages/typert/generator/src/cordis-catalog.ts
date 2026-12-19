@@ -1062,7 +1062,7 @@ function typeLinks(signature: string, onPage: string, linkedTypePages: Readonly<
  * resolve identically on GitHub and the published site.
  */
 function githubSlug(heading: string): string {
-  return heading.toLowerCase().replace(/[^\p{L}\p{N} -]/gu, '').replaceAll(' ', '-')
+  return heading.toLowerCase().replace(/[^\p{L}\p{M}\p{N} -]/gu, '').replaceAll(' ', '-')
 }
 
 /** The explicit-anchor line emitted before one generated heading. */
