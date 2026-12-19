@@ -207,6 +207,14 @@ const HELPER_GONE = 'the administrator helper exited'
 /** Error text from a session that lost the connection (it restarted) before anything was sent. */
 const NOT_CONNECTED = 'the desktop session has no administrator helper connection'
 
+/** How long no new UAC prompt is shown after one was declined or went unanswered. */
+export const PROMPT_REST_MS = 10 * 60_000
+
+/** Model-facing refusal while prompts rest after a declined or unanswered one. */
+const PROMPT_RESTING = 'the administrator prompt was declined or not answered a few minutes ago, so no new prompt was shown and '
+  + 'nothing was sent to the administrator window; read it with desktop_screenshot or desktop_ocr, get the information '
+  + 'another way, or ask the person to do this step'
+
 /**
  * Client for one administrator helper. The connection lives in the normal PowerShell session, which checks that
  * the pipe is served by exactly the process started through the UAC prompt before sending anything, so a same-user
@@ -217,6 +225,8 @@ export class ElevatedInput {
   private connected = false
   private closed = false
   private starting: Promise<void> | undefined
+  /** Until when no new UAC prompt is shown, after one was declined or went unanswered. */
+  private promptRestUntil = 0
 
   /**
    * @param deskSource - the `HackDev.Desk` C# source for the helper.
@@ -295,6 +305,10 @@ foreach ($line in @(${lines.map(quote).join(', ')})) {
       return Promise.reject(new CuaDriverError('the administrator helper was closed', 'CUA_DRIVER_UNAVAILABLE'))
     }
     if (this.connected) return Promise.resolve()
+    if (Date.now() < this.promptRestUntil) {
+      // Asking again right after a refusal only makes the agent wait for another prompt nobody answers.
+      return Promise.reject(new CuaDriverError(PROMPT_RESTING, 'CUA_DRIVER_REJECTED'))
+    }
     this.starting ??= this.start().finally(() => { this.starting = undefined })
     return untilAborted(this.starting, signal)
   }
@@ -306,7 +320,14 @@ foreach ($line in @(${lines.map(quote).join(', ')})) {
     if (!Number.isInteger(clientPid) || clientPid <= 0) {
       throw new CuaDriverError('could not identify the desktop session process', 'CUA_DRIVER_FAILED')
     }
-    const helperPid = await this.launch(helperScript(this.deskSource, pipeName, secret, clientPid))
+    let helperPid: number
+    try {
+      helperPid = await this.launch(helperScript(this.deskSource, pipeName, secret, clientPid))
+    } catch (error) {
+      // A declined or unanswered prompt; a cancelled wait is the caller's own choice and does not count.
+      if (error instanceof CuaDriverError && error.code === 'CUA_DRIVER_REJECTED') this.promptRestUntil = Date.now() + PROMPT_REST_MS
+      throw error
+    }
     if (!Number.isInteger(helperPid) || helperPid <= 0) {
       throw new CuaDriverError('could not identify the administrator helper process', 'CUA_DRIVER_FAILED')
     }

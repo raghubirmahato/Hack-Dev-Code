@@ -2,7 +2,8 @@ import { connect, createServer } from 'node:net'
 import type { Server, Socket } from 'node:net'
 import { gunzipSync } from 'node:zlib'
 import { afterEach, describe, expect, it } from 'vitest'
-import { ElevatedInput, helperScript, opCommand, opScript } from '../src/elevated.ts'
+import { ElevatedInput, PROMPT_REST_MS, helperScript, opCommand, opScript } from '../src/elevated.ts'
+import { CuaDriverError } from '../src/error.ts'
 import type { InputOp } from '../src/elevated.ts'
 import { DESK_CSHARP, WINDOWS_PRELUDE, helperBootstrap, helperStartCommand, uacLauncher, windowsBackend } from '../src/displays.ts'
 import { parseKeys } from '../src/keys.ts'
@@ -197,6 +198,26 @@ describe.runIf(process.platform === 'win32')('administrator helper connection', 
     const silent = new ElevatedInput(DESK_CSHARP, async () => 4, runner, { connectTimeoutMs: 500 })
     await expect(silent.run([{ op: 'sleep', ms: 50 }])).rejects.toThrow('did not start in time')
   }, 60_000)
+
+  it('shows no new prompt for a while after one was declined or went unanswered', async () => {
+    let prompts = 0
+    const pid = (): Promise<string> => Promise.resolve('1234')
+    const input = new ElevatedInput(DESK_CSHARP, async () => {
+      prompts += 1
+      throw new CuaDriverError('nobody answered the administrator prompt in time', 'CUA_DRIVER_REJECTED')
+    }, pid)
+    await expect(input.run([{ op: 'sleep', ms: 1 }])).rejects.toThrow('nobody answered')
+    await expect(input.run([{ op: 'sleep', ms: 1 }])).rejects.toThrow('no new prompt was shown')
+    expect(prompts).toBe(1)
+    const realNow = Date.now
+    Date.now = () => realNow() + PROMPT_REST_MS + 1
+    try {
+      await expect(input.run([{ op: 'sleep', ms: 1 }])).rejects.toThrow('nobody answered')
+    } finally {
+      Date.now = realNow
+    }
+    expect(prompts).toBe(2)
+  })
 
   it('runs the real helper script end to end, unelevated', async () => {
     session = new PowerShellHost(WINDOWS_PRELUDE)

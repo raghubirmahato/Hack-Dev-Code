@@ -42,6 +42,21 @@ const CREDENTIAL_NAMES = [
 ]
 const CREDENTIAL_PATH = new RegExp(String.raw`(?:^|${SEP}|\s|['"])(?:${CREDENTIAL_NAMES.join('|')})(?=$|[\s'"\x60;|&)])`, 'iu')
 
+/** Commands that end processes. */
+const STOP_VERB = /\b(?:Stop-Process|taskkill|tskill|pskill|kill|spps)\b|\.Kill\(/iu
+
+/**
+ * Windows processes an agent must never end: the UAC prompt (consent), sign-in and session processes, and Defender. A
+ * UAC prompt nobody answers is the person's to answer or decline, not something to get out of the way.
+ */
+const PROTECTED_PROCESS = /\b(?:consent|LogonUI|winlogon|lsass|csrss|smss|wininit|services|MsMpEng|SecurityHealthService)(?:\.exe)?\b/iu
+
+/** Commands that write or remove registry values. */
+const REGISTRY_WRITE = /\b(?:Set-ItemProperty|New-ItemProperty|Remove-ItemProperty|reg(?:\.exe)?\s+(?:add|delete))\b/iu
+
+/** Registry values that control the Windows administrator prompt. */
+const UAC_SETTING = /\b(?:EnableLUA|ConsentPromptBehaviorAdmin|ConsentPromptBehaviorUser|PromptOnSecureDesktop)\b/iu
+
 const ALLOW: RiskAssessment = { level: 'allow', reason: '', destructive: false }
 
 /** Whether `target` lies inside `root`. */
@@ -109,6 +124,12 @@ export function assessCommand(command: string, cwd: string): RiskAssessment {
   }
   if (/\b(?:shutdown|reboot|halt|Stop-Computer|Restart-Computer)\b/iu.test(text)) {
     return { level: 'deny', reason: 'the command shuts the machine down', destructive: false }
+  }
+  if (STOP_VERB.test(text) && PROTECTED_PROCESS.test(text)) {
+    return { level: 'deny', reason: 'the command stops a Windows security or sign-in process such as the UAC prompt', destructive: true }
+  }
+  if (UAC_SETTING.test(text) && REGISTRY_WRITE.test(text)) {
+    return { level: 'deny', reason: 'the command changes the Windows administrator prompt settings', destructive: true }
   }
   if (/\bgit\s+(?:reset\s+--hard|clean\s+-[A-Za-z]*f|checkout\s+--\s|restore\b|branch\s+-D|push\b)/u.test(text)) {
     return { level: 'review', reason: 'the git command discards or publishes work', destructive: !/\bgit\s+push\b/u.test(text) }

@@ -222,7 +222,7 @@ describe('desktop_element', () => {
     }
     await mount(field.backend)
     const result = await call('desktop_element', { action: 'set_value', index: 2, value: 'Ada' })
-    expect(result.text).toContain('takes no direct value, so it was focused, its text selected and \\"Ada\\" typed')
+    expect(result.text).toContain('so it was focused, its text selected and \\"Ada\\" typed')
     expect(field.actions).toEqual(['act 10 [2] set_value Ada', 'act 10 [2] focus', 'keys ctrl+a', 'type Ada'])
   })
 

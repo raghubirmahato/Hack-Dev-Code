@@ -266,7 +266,7 @@ public static class Desk {
   [DllImport("user32.dll")] static extern bool PrintWindow(IntPtr h, IntPtr hdc, uint flags);
   /** Draw a window, even one behind others, into a device context (PW_RENDERFULLCONTENT). */
   public static bool PrintTo(long handle, IntPtr hdc) { return IsWindow(new IntPtr(handle)) && PrintWindow(new IntPtr(handle), hdc, 2); }
-  static string ClassName(IntPtr h) { StringBuilder s = new StringBuilder(256); GetClassName(h, s, s.Capacity); return s.ToString(); }
+  public static string ClassName(IntPtr h) { StringBuilder s = new StringBuilder(256); GetClassName(h, s, s.Capacity); return s.ToString(); }
   /** Titles for the untitled shell windows a person uses every day. */
   static string ShellName(string className) {
     if (className == "Shell_TrayWnd") return "Taskbar";
@@ -849,6 +849,10 @@ public static class Uia {
       } else if (action == "select") {
         if (e.TryGetCurrentPattern(SelectionItemPattern.Pattern, out p)) ((SelectionItemPattern)p).Select(); else return "CLICK " + Point(handle, index);
       } else if (action == "set_value") {
+        // A standard Win32 dialog (Save As, Open, Run) reads its edit boxes from typed input: a value set through UI
+        // Automation shows in the box but the dialog does not notice it, and Save As then saves under the old name.
+        // Typing goes through the keyboard, which the dialog does notice.
+        if (e.Current.ControlType == ControlType.Edit && Desk.ClassName(new IntPtr(handle)) == "#32770") return "TYPE " + Point(handle, index);
         if (e.TryGetCurrentPattern(ValuePattern.Pattern, out p) && !((ValuePattern)p).Current.IsReadOnly) ((ValuePattern)p).SetValue(value ?? "");
         else if (e.TryGetCurrentPattern(RangeValuePattern.Pattern, out p) && !((RangeValuePattern)p).Current.IsReadOnly) ((RangeValuePattern)p).SetValue(double.Parse(value ?? "0", System.Globalization.CultureInfo.InvariantCulture));
         else return "TYPE " + Point(handle, index);
@@ -1098,6 +1102,9 @@ export interface WindowsBackendOptions {
 /** Model-facing message for a declined UAC prompt. */
 const DECLINED = 'the person declined the administrator prompt, so input to the administrator window was not sent'
 
+/** Model-facing message for a UAC prompt nobody answered in time. */
+const UNANSWERED = 'nobody answered the administrator prompt in time, so input to the administrator window was not sent'
+
 /**
  * Load PowerShell modules only from the system folder, which only administrators can change. A module in the user's
  * own module folder could otherwise stand in for a built-in command such as Start-Process.
@@ -1179,7 +1186,9 @@ export function uacLauncher(verb: 'RunAs' | 'Open' = 'RunAs'): HelperLauncher {
           timeout: ELEVATION_PROMPT_MS, windowsHide: true, ...signal === undefined ? {} : { signal },
         }, (error, stdout, stderr) => {
           if (error === null) resolve(stdout)
-          else reject(new CuaDriverError(stderr.trim() || error.message, 'CUA_DRIVER_FAILED', { cause: error }))
+          else if (error.killed && signal?.aborted !== true) reject(new CuaDriverError(UNANSWERED, 'CUA_DRIVER_REJECTED', { cause: error }))
+          // The command line holds the whole encoded helper bootstrap, so only stderr or the exit code is reported.
+          else reject(new CuaDriverError(stderr.trim() || `the administrator helper did not start (exit code ${String(error.code)})`, 'CUA_DRIVER_FAILED', { cause: error }))
         })
       })
       if (id.trim() === 'DECLINED') throw new CuaDriverError(DECLINED, 'CUA_DRIVER_REJECTED')
@@ -2784,7 +2793,7 @@ export const DISPLAY_GUIDANCE = `Whole-desktop tools use the real mouse and keyb
 - Check results cheaply: desktop_window read (or a read step) returns a window's text, labels and values; use desktop_screenshot, which returns the image itself, only when layout or graphics matter, and capture one window rather than the whole screen. Window actions and waits already confirm their outcome, so do not list or capture again just to re-check them.
 - Load desktop-more only for what the desktop group cannot do (background input to one window without moving the pointer, menus, exact frames, killing a process, browser page automation).
 - Prefer the window tools (element tokens, background delivery) for precise work inside one app; switch to the real-input tools when background input is ignored or the target is part of the shell. Real input moves the person's pointer and focus.
-- Windows marks windows of apps running as administrator with [administrator]. Real input to them goes through an administrator helper that Windows asks the person to approve once per session; if they decline, ask them to do that step. UAC prompts and the lock screen are on the secure desktop, which no program can operate: ask the person to answer them.
+- Windows marks windows of apps running as administrator with [administrator]. Real input to them goes through an administrator helper that Windows asks the person to approve once per session; if they decline, ask them to do that step. Reading such a window (desktop_screenshot, desktop_ocr) needs no approval, so for information prefer reading it. UAC prompts and the lock screen are on the secure desktop, which no program can operate: ask the person to answer them, and never try to close, kill or get around a UAC prompt or change UAC settings.
 - Long text: desktop_type pastes through the clipboard above 500 characters (and restores the clipboard), which is far faster than typing. Hold keys during a click with modifiers, such as ctrl to add to a selection.
 - Work like a person who reads the screen: desktop_window read numbers every control as [n] with its centre point @(x,y) and state. desktop_element acts on a control by that number or by its visible name ("Save", "OK", "File name"): click, invoke, toggle, expand, select or set_value, without guessing coordinates. When a window exposes no controls (games, remote desktops, canvases, images), desktop_ocr reads the text on screen with the centre point of each line, and desktop_element click by name falls back to it.
 - Start apps by name with desktop_open app ("Calculator", "Word", "Visual Studio Code"); it reports the window that appeared. Wait for a result instead of sleeping: desktop_window wait with text waits until the window shows that text (a page loaded, "Done", an error).
@@ -4330,7 +4339,7 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
     await backend.keys(parseKeys('ctrl+a'), signal)
     await backend.type(args.value ?? '', (args.value ?? '').length > PASTE_THRESHOLD, signal)
     const how = focused ? 'focused' : `clicked at (${String(x)}, ${String(y)})`
-    return withNote(`[${String(index)}] takes no direct value, so it was ${how}, its text selected and "${(args.value ?? '').slice(0, 80)}" typed.`)
+    return withNote(`[${String(index)}] takes no direct value or belongs to a dialog that reads only typed input, so it was ${how}, its text selected and "${(args.value ?? '').slice(0, 80)}" typed.`)
   }
 
   /** Execute validated `desktop_sequence` steps in order, shared by `desktop_sequence` and `desktop_playbook`. */
