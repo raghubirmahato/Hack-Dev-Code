@@ -8,7 +8,6 @@ import { createSnapshotStore } from '@hackdevcode/dsh-client-store'
 import type { SessionId } from '@hackdevcode/dsh-session/types'
 import { mountVoiceInput, inject } from '../src/client/mount.ts'
 import { VoiceInput, type VoiceInputInjected } from '../src/client/VoiceInput.tsx'
-import { LiveOverlayFallback, type LiveOverlayFallbackFace } from '../src/client/LiveOverlayFallback.tsx'
 import type {
   DesktopOverlayBridge,
   DesktopOverlayBridgeState,
@@ -70,14 +69,6 @@ function assertLiveTalkActions(value: Record<string, unknown>): asserts value is
   if (typeof value.hooks !== 'object' || value.hooks === null) throw new Error('missing action hooks')
 }
 
-function assertFallbackFace(value: Record<string, unknown>): asserts value is Record<string, unknown> & LiveOverlayFallbackFace {
-  if (typeof value.desktopOverlayAvailable !== 'boolean') throw new Error('missing desktopOverlayAvailable')
-  if (typeof value.hooks !== 'object' || value.hooks === null) throw new Error('missing fallback hooks')
-  if (typeof value.pauseLiveTalk !== 'function' || typeof value.resumeLiveTalk !== 'function'
-    || typeof value.takeOverLiveTalk !== 'function' || typeof value.stopLiveTalk !== 'function') {
-    throw new Error('missing fallback control actions')
-  }
-}
 
 afterEach(() => {
   audio.FakeRecording.instances.length = 0
@@ -159,17 +150,11 @@ async function fixture(liveTalk: ReturnType<typeof liveTalkRemote>) {
   return { ctx, fiber, actions }
 }
 
-it('wires prefetch and fallback DOM controls through the Host overlay contract', async () => {
+it('keeps Live talk off-screen: no overlay bar, prefetch on speech, and stop from the Live button', async () => {
   const liveTalk = liveTalkRemote()
   const b = await fixture(liveTalk)
   try {
-    const fallback = b.ctx.slots.entries('shell.overlay').find(item => item.component === LiveOverlayFallback)
-    expect(fallback).toBeDefined()
-    const face = fallback!.inject!()
-    assertFallbackFace(face)
-    expect(face.desktopOverlayAvailable).toBe(false)
-    expect(b.actions.toggleLiveTalk).toBeTypeOf('function')
-
+    expect(b.ctx.slots.entries('shell.overlay')).toHaveLength(0)
     await expect(b.actions.toggleLiveTalk!(SID)).resolves.toBeUndefined()
     expect(b.actions.hooks.liveTalk.getSnapshot()).toMatchObject({ active: true, phase: 'listening', paused: false })
     expect(audio.FakeRecording.instances).toHaveLength(1)
@@ -184,21 +169,7 @@ it('wires prefetch and fallback DOM controls through the Host overlay contract',
       })
     })
 
-    await face.pauseLiveTalk()
-    expect(liveTalk.controlOverlay).toHaveBeenLastCalledWith({ sessionId: SID, action: 'pause', source: 'fallback' })
-    await vi.waitFor(() => { expect(b.actions.hooks.liveTalk.getSnapshot().paused).toBe(true) })
-
-    await face.resumeLiveTalk()
-    expect(liveTalk.controlOverlay).toHaveBeenLastCalledWith({ sessionId: SID, action: 'resume', source: 'fallback' })
-    await vi.waitFor(() => { expect(b.actions.hooks.liveTalk.getSnapshot().paused).toBe(false) })
-    expect(audio.FakeRecording.instances).toHaveLength(2)
-
-    await face.takeOverLiveTalk()
-    expect(liveTalk.controlOverlay).toHaveBeenLastCalledWith({ sessionId: SID, action: 'takeover', source: 'fallback' })
-    await vi.waitFor(() => { expect(b.actions.hooks.liveTalk.getSnapshot().takeover).toBe(true) })
-
-    await face.stopLiveTalk()
-    expect(liveTalk.controlOverlay).toHaveBeenLastCalledWith({ sessionId: SID, action: 'stop', source: 'fallback' })
+    await b.actions.toggleLiveTalk!(SID)
     await vi.waitFor(() => { expect(b.actions.hooks.liveTalk.getSnapshot().active).toBe(false) })
     expect(liveTalk.setActive).toHaveBeenLastCalledWith({ sessionId: SID, active: false })
     expect(audio.FakeRecording.instances.at(-1)?.disposed).toBe(true)
@@ -207,49 +178,23 @@ it('wires prefetch and fallback DOM controls through the Host overlay contract',
   }
 })
 
-it('shows the native Desktop overlay, forwards control events, and cleans up on stop and disposal', async () => {
-  let controlListener: ((event: DesktopOverlayControlEvent) => void) | undefined
-  const unsubscribeControl = vi.fn()
+it('never opens the floating Desktop overlay window, even where the Desktop bridge exists', async () => {
   const show = vi.fn(async (_state: DesktopOverlayBridgeState) => {})
   const hide = vi.fn(async () => {})
   const update = vi.fn(async (_patch: DesktopOverlayBridgeUpdate) => {})
-  const subscribeControl = vi.fn((listener: (event: DesktopOverlayControlEvent) => void) => {
-    controlListener = listener
-    return unsubscribeControl
-  })
+  const subscribeControl = vi.fn((_listener: (event: DesktopOverlayControlEvent) => void) => () => {})
   const desktop: DesktopOverlayBridge = { show, hide, update, subscribeControl }
   vi.stubGlobal('dshDesktop', { overlay: desktop })
   const liveTalk = liveTalkRemote()
   const b = await fixture(liveTalk)
   try {
     await b.actions.toggleLiveTalk!(SID)
-    expect(show).toHaveBeenCalledTimes(1)
-    expect(show.mock.calls[0]?.[0]).toMatchObject({
-      visible: true, sessionId: 's-live', phase: 'listening', paused: false, takeover: false, stopped: false,
-    })
-    expect(controlListener).toBeDefined()
-
-    controlListener?.({
-      kind: 'pause', source: 'control-bar', at: 1, paused: true, takeover: false, stopped: false, sessionId: 's-live',
-    })
-    await vi.waitFor(() => {
-      expect(liveTalk.controlOverlay).toHaveBeenLastCalledWith({ sessionId: SID, action: 'pause', source: 'control-bar' })
-    })
-    await vi.waitFor(() => { expect(b.actions.hooks.liveTalk.getSnapshot().paused).toBe(true) })
-
-    controlListener?.({
-      kind: 'emergency-stop', source: 'double-escape', at: 2, paused: true, takeover: false, stopped: true, sessionId: 's-live',
-    })
-    await vi.waitFor(() => {
-      expect(liveTalk.controlOverlay).toHaveBeenLastCalledWith({
-        sessionId: SID, action: 'emergency-stop', source: 'double-escape',
-      })
-    })
+    expect(b.actions.hooks.liveTalk.getSnapshot()).toMatchObject({ active: true, phase: 'listening' })
+    await b.actions.toggleLiveTalk!(SID)
     await vi.waitFor(() => { expect(b.actions.hooks.liveTalk.getSnapshot().active).toBe(false) })
-    expect(hide).toHaveBeenCalled()
-    expect(unsubscribeControl).toHaveBeenCalled()
-    expect(audio.FakeRecording.instances[0]?.disposed).toBe(true)
-    expect(liveTalk.setActive).toHaveBeenLastCalledWith({ sessionId: SID, active: false })
+    expect(show).not.toHaveBeenCalled()
+    expect(update).not.toHaveBeenCalled()
+    expect(subscribeControl).not.toHaveBeenCalled()
   } finally {
     await b.ctx.fiber.dispose()
   }
@@ -268,7 +213,7 @@ it('stops active Live talk overlay polling and capture when the Client plugin is
   expect(b.actions.hooks.liveTalk.getSnapshot().active).toBe(true)
   await b.fiber.dispose()
   await vi.waitFor(() => { expect(b.actions.hooks.liveTalk.getSnapshot().active).toBe(false) })
-  expect(hide).toHaveBeenCalled()
+  expect(show).not.toHaveBeenCalled()
   expect(audio.FakeRecording.instances[0]?.disposed).toBe(true)
   expect(liveTalk.setActive).toHaveBeenLastCalledWith({ sessionId: SID, active: false })
   await b.ctx.fiber.dispose()

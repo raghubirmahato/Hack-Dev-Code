@@ -5,6 +5,10 @@ import { PhraseSegmenter, resampleTo16k, type PhraseSegmenterOptions } from './p
 export interface RecordingStartOptions {
   /** Called with a 16 kHz mono PCM16 WAV whenever client-side VAD cuts a finished spoken phrase. */
   readonly onPhrase?: (wav: Uint8Array<ArrayBuffer>) => void
+  /** Optional early copy of the phrase so far, offered when a pause reaches `segmenter.earlyPauseMs`. */
+  readonly onEarlyPause?: (wav: Uint8Array<ArrayBuffer>) => void
+  /** Optional notice that speech resumed after `onEarlyPause`. */
+  readonly onEarlyPauseCancelled?: () => void
   /** Optional VAD pause and threshold tuning for phrase cuts. */
   readonly segmenter?: PhraseSegmenterOptions
   /** Request browser acoustic echo cancellation (used by Live talk so playback does not self-trigger barge-in). */
@@ -134,7 +138,15 @@ export class Recording {
     if (onPhrase === undefined || workletHost === undefined
       || typeof AudioWorkletNode !== 'function' || typeof URL.createObjectURL !== 'function') return
     const sampleRate = context.sampleRate || 16_000
-    const segmenter = new PhraseSegmenter({ ...options.segmenter, sampleRate })
+    const onEarlyPause = options.onEarlyPause
+    const segmenter = new PhraseSegmenter({
+      ...options.segmenter,
+      sampleRate,
+      ...onEarlyPause === undefined ? {} : {
+        onEarlyPause: (phrase: Float32Array) => { onEarlyPause(encodeWave(resampleTo16k(phrase, sampleRate))) },
+      },
+      ...options.onEarlyPauseCancelled === undefined ? {} : { onEarlyPauseCancelled: options.onEarlyPauseCancelled },
+    })
     this.segmenter = segmenter
     this.phraseSampleRate = sampleRate
     const workletSource = [

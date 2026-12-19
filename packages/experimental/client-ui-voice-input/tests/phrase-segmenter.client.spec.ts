@@ -20,6 +20,55 @@ function feed(segmenter: PhraseSegmenter, amplitude: number, ms: number): Float3
 }
 
 describe('adaptive live phrase segmenter', () => {
+  it('offers the phrase early at a short pause with the same audio the final phrase carries', () => {
+    const early: Float32Array[] = []
+    const cancelled = vi.fn()
+    const segmenter = new PhraseSegmenter({
+      sampleRate: RATE, earlyPauseMs: 300, onEarlyPause: (phrase) => { early.push(phrase) }, onEarlyPauseCancelled: cancelled,
+    })
+    feed(segmenter, 0, 100)
+    feed(segmenter, 0.1, 600)
+    expect(feed(segmenter, 0, 320)).toEqual([])
+    expect(early).toHaveLength(1)
+    const final = feed(segmenter, 0, 400)
+    expect(final).toHaveLength(1)
+    expect(final[0]!.length).toBe(early[0]!.length)
+    expect(Array.from(final[0]!)).toEqual(Array.from(early[0]!))
+    expect(cancelled).not.toHaveBeenCalled()
+  })
+
+  it('cancels an early offer when speech resumes, and offers again at the next pause', () => {
+    const early: Float32Array[] = []
+    const cancelled = vi.fn()
+    const segmenter = new PhraseSegmenter({
+      sampleRate: RATE, earlyPauseMs: 300, onEarlyPause: (phrase) => { early.push(phrase) }, onEarlyPauseCancelled: cancelled,
+    })
+    feed(segmenter, 0, 100)
+    feed(segmenter, 0.1, 600)
+    feed(segmenter, 0, 350)
+    expect(early).toHaveLength(1)
+    feed(segmenter, 0.1, 400)
+    expect(cancelled).toHaveBeenCalledTimes(1)
+    const final = feed(segmenter, 0, 700)
+    expect(early).toHaveLength(2)
+    expect(final).toHaveLength(1)
+    expect(final[0]!.length).toBe(early[1]!.length)
+    expect(final[0]!.length).toBeGreaterThan(early[0]!.length)
+  })
+
+  it('makes no early offer for a click too short to be a phrase, or when the early pause is not shorter', () => {
+    const early = vi.fn()
+    const short = new PhraseSegmenter({ sampleRate: RATE, earlyPauseMs: 300, onEarlyPause: early })
+    feed(short, 0, 100)
+    feed(short, 0.1, 100)
+    feed(short, 0, 700)
+    const late = new PhraseSegmenter({ sampleRate: RATE, earlyPauseMs: 650, onEarlyPause: early })
+    feed(late, 0, 100)
+    feed(late, 0.1, 600)
+    feed(late, 0, 700)
+    expect(early).not.toHaveBeenCalled()
+  })
+
   it('calibrates steady background noise and does not emit a phrase from it', () => {
     const onSpeechStart = vi.fn()
     const segmenter = new PhraseSegmenter({ sampleRate: RATE, onSpeechStart })

@@ -48,7 +48,14 @@ export interface LiveCaptureCallbacks {
   readonly onError: (error: Error) => void
   /** Optional interim transcript text reported while speech is still in progress. */
   readonly onPartialTranscript?: (text: string) => void
+  /** Optional early copy of the utterance so far, offered at a short pause before the utterance ends. */
+  readonly onEarlyPause?: (wav: Uint8Array) => void
+  /** Optional notice that speech resumed after `onEarlyPause`, so the early copy is incomplete. */
+  readonly onEarlyPauseCancelled?: () => void
 }
+
+/** One recognition result. */
+type LiveTranscript = { readonly text: string; readonly language?: string }
 
 /** Audio frame yielded by Host speech synthesis for live playback. */
 export interface LiveAudioFrame {
@@ -69,6 +76,11 @@ export interface LiveTalkPorts {
   startCapture(callbacks: LiveCaptureCallbacks): Promise<() => Promise<void>>
   /** Transcribe one utterance with dictation clean-up turned OFF for minimum latency. */
   transcribe(wav: Uint8Array, signal: AbortSignal): Promise<{ readonly text: string; readonly language?: string }>
+  /**
+   * Optional: load the speech model now and keep it loaded, so the next utterance does not wait for it. Called when
+   * Live talk starts and every few minutes while it runs; failures are ignored.
+   */
+  warmRecognizer?(signal: AbortSignal): Promise<void>
   /** Send transcribed speech into the active conversation (`steer` when running, `queue` when idle). */
   sendMessage(text: string, mode: 'queue' | 'steer'): Promise<void>
   /** Whether the active conversation currently has a running agent turn. */
@@ -151,6 +163,37 @@ export function isNonSpeechTranscript(text: string): boolean {
   const phrase = words.join(' ')
   if (PHANTOM_TRANSCRIPTS.has(phrase)) return true
   return /^(?:subtitles?|captions?|transcri(?:bed|pt|ption)) by\b/u.test(phrase)
+}
+
+/** Keep-warm period, under the recognizer's default five-minute idle shutdown. */
+const KEEP_WARM_INTERVAL_MS = 4 * 60_000
+
+/**
+ * A 16 kHz mono PCM16 WAV of silence.
+ * @param ms - Length in milliseconds.
+ * @returns WAV bytes.
+ */
+export function silentWave(ms: number): Uint8Array {
+  const samples = Math.max(1, Math.round((ms * 16_000) / 1000))
+  const bytes = new Uint8Array(44 + samples * 2)
+  const view = new DataView(bytes.buffer)
+  const text = (offset: number, value: string): void => {
+    for (let index = 0; index < value.length; index += 1) view.setUint8(offset + index, value.charCodeAt(index))
+  }
+  text(0, 'RIFF')
+  view.setUint32(4, 36 + samples * 2, true)
+  text(8, 'WAVE')
+  text(12, 'fmt ')
+  view.setUint32(16, 16, true)
+  view.setUint16(20, 1, true)
+  view.setUint16(22, 1, true)
+  view.setUint32(24, 16_000, true)
+  view.setUint32(28, 32_000, true)
+  view.setUint16(32, 2, true)
+  view.setUint16(34, 16, true)
+  text(36, 'data')
+  view.setUint32(40, samples * 2, true)
+  return bytes
 }
 
 /** Longest reply text the fallback voice reads; the full reply stays on screen. */
@@ -490,6 +533,8 @@ export class LiveTalkController {
   private lastUserUtterance = ''
   private lastSpokenLanguage: string | undefined
   private captureGeneration = 0
+  /** Recognition started at a short pause, used by the utterance that pause ends unless speech resumes. */
+  private early: { readonly result: Promise<LiveTranscript>; readonly abort: AbortController } | undefined
   private speculationAbort: AbortController | undefined
   private speculationToken = 0
   private pendingCount = 0
@@ -506,6 +551,7 @@ export class LiveTalkController {
     this.sessionAbort = abort
     this.pendingCount = 0
     this.state.set({ active: true, phase: 'listening', paused: false, speculation: 'idle', pendingUtterances: 0 })
+    this.keepRecognizerWarm(abort.signal)
     try {
       await this.ports.setHostActive(this.ports.sessionId, true)
       if (abort.signal.aborted) return
@@ -528,6 +574,7 @@ export class LiveTalkController {
    */
   async stop(): Promise<void> {
     this.cancelSpeculation('idle')
+    this.dropEarlyTranscription()
     this.sessionAbort?.abort(
       /* plain-error: AbortSignal cancellation reason for stopping Live talk. */ new Error('Live talk ended'),
     )
@@ -792,10 +839,13 @@ export class LiveTalkController {
     const snap = this.state.getSnapshot()
     if (!snap.active || snap.paused) return this.utteranceQueue
     this.cancelSpeculation('stale')
+    // The utterance a pause ended reuses the recognition that started early in that same pause.
+    const early = this.early
+    this.early = undefined
     this.pendingCount += 1
     this.state.set({ ...this.state.getSnapshot(), pendingUtterances: this.pendingCount })
     this.utteranceQueue = this.utteranceQueue
-      .then(() => this.processUtterance(wav))
+      .then(() => this.processUtterance(wav, early?.result))
       .catch(() => {
         // Keep the serialized utterance queue alive after an individual transcription failure.
       })
@@ -809,15 +859,62 @@ export class LiveTalkController {
     return this.utteranceQueue
   }
 
-  private async processUtterance(wav: Uint8Array): Promise<void> {
+  /**
+   * Load the speech model while the person starts talking, and keep it loaded while Live talk runs: a recognizer
+   * worker that idled out would make the next request wait for the model to load.
+   * @param signal - Live talk session signal; aborting it stops the keep-warm timer.
+   */
+  private keepRecognizerWarm(signal: AbortSignal): void {
+    const port = this.ports.warmRecognizer?.bind(this.ports)
+    if (port === undefined) return
+    const warm = (): void => {
+      if (signal.aborted) return
+      port(signal).catch(() => {
+        // Warming is best effort; a real utterance reports recognizer failures.
+      })
+    }
+    warm()
+    const timer = setInterval(warm, KEEP_WARM_INTERVAL_MS)
+    signal.addEventListener('abort', () => { clearInterval(timer) }, { once: true })
+  }
+
+  /**
+   * Start recognizing the utterance so far at a short pause, so the result is ready, or nearly, when the pause
+   * goes on long enough to end the utterance. A later early pause replaces it.
+   * @param wav - 16 kHz mono WAV of the utterance up to the pause.
+   */
+  private startEarlyTranscription(wav: Uint8Array): void {
+    this.dropEarlyTranscription()
+    const session = this.sessionAbort?.signal
+    const snap = this.state.getSnapshot()
+    if (session === undefined || session.aborted || !snap.active || snap.paused) return
+    const abort = new AbortController()
+    session.addEventListener('abort', () => { abort.abort(session.reason) }, { once: true })
+    const result = this.ports.transcribe(wav, abort.signal)
+    // An unused early result is dropped; its failure is handled where it is used, or never matters.
+    result.catch(() => {})
+    this.early = { result, abort }
+  }
+
+  private dropEarlyTranscription(): void {
+    this.early?.abort.abort(
+      /* plain-error: AbortSignal cancellation reason for a superseded early recognition. */ new Error('speech resumed'),
+    )
+    this.early = undefined
+  }
+
+  private async processUtterance(wav: Uint8Array, early?: Promise<LiveTranscript>): Promise<void> {
     const signal = this.sessionAbort?.signal
     const initial = this.state.getSnapshot()
     if (signal === undefined || signal.aborted || !initial.active || initial.paused) return
     // A retried utterance begins with a clean slate; a stale failure from the previous turn must not linger.
     this.state.set({ ...coreState(initial, false), phase: 'thinking' })
-    let transcript: { readonly text: string; readonly language?: string }
+    let transcript: LiveTranscript
     try {
-      transcript = await this.ports.transcribe(wav, signal)
+      // A failed early recognition is not a failed utterance: recognize the whole utterance instead.
+      transcript = early === undefined
+        ? await this.ports.transcribe(wav, signal)
+        : await early.catch(() => this.ports.transcribe(wav, signal))
     } catch (error) {
       const latest = this.state.getSnapshot()
       if (isAborted(signal) || !latest.active) return
@@ -909,6 +1006,14 @@ export class LiveTalkController {
       onUtterance: (wav) => {
         if (generation !== this.captureGeneration) return
         void this.enqueueUtterance(wav)
+      },
+      onEarlyPause: (wav) => {
+        if (generation !== this.captureGeneration) return
+        this.startEarlyTranscription(wav)
+      },
+      onEarlyPauseCancelled: () => {
+        if (generation !== this.captureGeneration) return
+        this.dropEarlyTranscription()
       },
       onPartialTranscript: (text) => {
         if (generation !== this.captureGeneration) return

@@ -218,6 +218,54 @@ describe('Live talk fallback voice', () => {
     expect(sent).toEqual(['wait, play something else'])
   })
 
+  it('reuses the recognition started at a short pause, and recognizes afresh when speech resumed', async () => {
+    let callbacks: LiveCaptureCallbacks | undefined
+    const recognized: number[] = []
+    const sent: string[] = []
+    const controller = new LiveTalkController({
+      ...basePorts(brandString<SessionId>('fb-early')),
+      startCapture: async (cb) => { callbacks = cb; return async () => {} },
+      transcribe: async (wav) => { recognized.push(wav.length); return { text: `heard ${String(wav.length)}` } },
+      sendMessage: async (text) => { sent.push(text) },
+      async* speak() { /* no Host voice */ },
+    })
+    await controller.start()
+    // The pause continued: the early result is the utterance's result, recognized once.
+    callbacks!.onEarlyPause!(new Uint8Array(100))
+    await controller.enqueueUtterance(new Uint8Array(140))
+    expect(recognized).toEqual([100])
+    expect(sent).toEqual(['heard 100'])
+    // Speech resumed: the early copy was incomplete, so the whole utterance is recognized.
+    callbacks!.onEarlyPause!(new Uint8Array(60))
+    callbacks!.onEarlyPauseCancelled!()
+    await controller.enqueueUtterance(new Uint8Array(200))
+    expect(recognized).toEqual([100, 60, 200])
+    expect(sent).toEqual(['heard 100', 'heard 200'])
+    await controller.stop()
+  })
+
+  it('warms the recognizer when it starts and keeps it warm until it stops', async () => {
+    vi.useFakeTimers()
+    try {
+      const warmed: AbortSignal[] = []
+      const controller = new LiveTalkController({
+        ...basePorts(brandString<SessionId>('fb-warm')),
+        warmRecognizer: async (signal) => { warmed.push(signal) },
+        async* speak() { /* no Host voice */ },
+      })
+      await controller.start()
+      expect(warmed).toHaveLength(1)
+      await vi.advanceTimersByTimeAsync(4 * 60_000)
+      expect(warmed).toHaveLength(2)
+      await controller.stop()
+      expect(warmed[0]!.aborted).toBe(true)
+      await vi.advanceTimersByTimeAsync(8 * 60_000)
+      expect(warmed).toHaveLength(2)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('tells recognizer output for music and noise from speech', () => {
     for (const noise of ['[Music]', '(applause)', '\u266a\u266a\u266a', '*soft music*', 'Um...', 'Thank you.',
       'Thanks for watching!', 'Subtitles by the Amara.org community', '  ']) {

@@ -34,6 +34,18 @@ export interface PhraseSegmenterOptions {
   readonly preRollMs?: number
   /** Optional callback fired once speech is confirmed on silence-to-speech onset (used for Live talk barge-in). */
   readonly onSpeechStart?: () => void
+  /**
+   * Silence in milliseconds after which the phrase so far is offered early through `onEarlyPause`, before
+   * `silenceMs` ends it (default: off). Lets a consumer start recognition while the pause is still being confirmed.
+   */
+  readonly earlyPauseMs?: number
+  /**
+   * Fired once per pause when trailing silence reaches `earlyPauseMs`, with the phrase trimmed exactly as the final
+   * phrase will be. When silence goes on to `silenceMs`, the emitted phrase carries the same speech.
+   */
+  readonly onEarlyPause?: (phrase: Float32Array) => void
+  /** Fired when speech resumes after `onEarlyPause`, so the early phrase is no longer the whole phrase. */
+  readonly onEarlyPauseCancelled?: () => void
 }
 
 /**
@@ -107,6 +119,9 @@ export class PhraseSegmenter {
   private readonly maxPhraseSamples: number
   private readonly preRollSamples: number
   private readonly onSpeechStart: (() => void) | undefined
+  private readonly earlyPauseSamples: number | undefined
+  private readonly onEarlyPause: ((phrase: Float32Array) => void) | undefined
+  private readonly onEarlyPauseCancelled: (() => void) | undefined
 
   private calibrated: boolean
   private calibrationSeen = 0
@@ -121,6 +136,8 @@ export class PhraseSegmenter {
   private trailingSilenceSamples = 0
   private inSpeech = false
   private onsetNotified = false
+  /** Whether the current pause already offered the phrase early. */
+  private earlyOffered = false
 
   /** @param options - thresholds and pause durations controlling phrase boundaries. */
   constructor(options: PhraseSegmenterOptions = {}) {
@@ -146,6 +163,11 @@ export class PhraseSegmenter {
     const preRollMs = Math.max(options.preRollMs ?? 200, calibrationMs)
     this.preRollSamples = Math.round((preRollMs * this.sampleRate) / 1000)
     this.onSpeechStart = options.onSpeechStart
+    this.onEarlyPause = options.onEarlyPause
+    this.onEarlyPauseCancelled = options.onEarlyPauseCancelled
+    // An early offer only helps when it comes before the pause that ends the phrase.
+    const early = options.earlyPauseMs === undefined ? undefined : Math.round((options.earlyPauseMs * this.sampleRate) / 1000)
+    this.earlyPauseSamples = early !== undefined && early > 0 && early < this.silenceSamples ? early : undefined
   }
 
   /**
@@ -200,8 +222,13 @@ export class PhraseSegmenter {
         this.speechSamples += copy.length
         this.trailingSilenceSamples = 0
         if (!this.onsetNotified && this.speechSamples >= this.onsetSamples) this.notifyOnset()
+        if (this.earlyOffered) {
+          this.earlyOffered = false
+          this.onEarlyPauseCancelled?.()
+        }
       } else {
         this.trailingSilenceSamples += copy.length
+        this.offerEarly()
       }
     }
 
@@ -247,6 +274,18 @@ export class PhraseSegmenter {
     this.trailingSilenceSamples = 0
     this.inSpeech = false
     this.onsetNotified = false
+    this.earlyOffered = false
+  }
+
+  private offerEarly(): void {
+    if (this.earlyOffered || this.earlyPauseSamples === undefined || this.onEarlyPause === undefined) return
+    if (this.trailingSilenceSamples < this.earlyPauseSamples || this.trailingSilenceSamples >= this.silenceSamples) return
+    if (this.speechSamples < this.minSpeechSamples) return
+    this.earlyOffered = true
+    const merged = concatFrames(this.activeFrames)
+    const keepSilence = Math.min(this.trailingSilenceSamples, Math.round(0.15 * this.sampleRate))
+    const end = Math.max(1, merged.length - Math.max(0, this.trailingSilenceSamples - keepSilence))
+    this.onEarlyPause(end < merged.length ? merged.subarray(0, end).slice() : merged)
   }
 
   private notifyOnset(): void {

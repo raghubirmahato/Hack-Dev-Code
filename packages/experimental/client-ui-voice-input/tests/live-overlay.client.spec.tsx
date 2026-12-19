@@ -1,10 +1,7 @@
 // @vitest-environment jsdom
-/** Overlay sync, Host control feedback, Desktop bridge discovery, and the DOM fallback overlay. */
+/** Overlay sync, Host control feedback, and Desktop bridge discovery. */
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
-import { bindSnapshotSelector, makeTranslate } from '@hackdevcode/dsh-client-test-runtime'
-import { createSnapshotStore } from '@hackdevcode/dsh-client-store'
-import { en as commonEn } from '@hackdevcode/dsh-client-locale/src/locales/en.ts'
+import { act, cleanup } from '@testing-library/react'
 import type { SessionId } from '@hackdevcode/dsh-session/types'
 import type { RemoteResult } from '@hackdevcode/dsh-typert-protocol'
 import {
@@ -15,7 +12,6 @@ import {
   type LiveTalkOverlaySnapshot,
   type LiveTalkOverlayAnnotations,
 } from '@hackdevcode/dsh-live-talk/client'
-import { en } from '../src/client/locales.ts'
 import {
   getDesktopOverlayBridge,
   LiveOverlaySync,
@@ -24,8 +20,6 @@ import {
   type DesktopOverlayControlEvent,
   type LiveOverlayUiState,
 } from '../src/client/live-overlay.ts'
-import { LiveOverlayFallback } from '../src/client/LiveOverlayFallback.tsx'
-import type { VoiceLiveTalkView } from '../src/client/VoiceInput.tsx'
 
 afterEach(() => {
   cleanup()
@@ -446,76 +440,5 @@ describe('LiveOverlaySync', () => {
     expect(getDesktopOverlayBridge()).toBe(bridge)
     vi.stubGlobal('dshDesktop', { overlay: { show: async () => {}, hide: async () => {} } })
     expect(getDesktopOverlayBridge()).toBeUndefined()
-  })
-})
-
-describe('LiveOverlayFallback', () => {
-  const t = makeTranslate(en, commonEn)
-  function renderFallback(initial: VoiceLiveTalkView, desktopOverlayAvailable = false) {
-    const live = createSnapshotStore<VoiceLiveTalkView>(initial)
-    const actions = {
-      pauseLiveTalk: vi.fn(async () => {}),
-      resumeLiveTalk: vi.fn(async () => {}),
-      takeOverLiveTalk: vi.fn(async () => {}),
-      stopLiveTalk: vi.fn(async () => {}),
-    }
-    const props: Parameters<typeof LiveOverlayFallback>[0] = {
-      useLiveTalk: bindSnapshotSelector(live),
-      desktopOverlayAvailable,
-      t,
-      ...actions,
-    } as never
-    render(<LiveOverlayFallback {...props} />)
-    return { live, actions }
-  }
-
-  it('renders nothing in the Desktop shell or while Live talk is inactive', () => {
-    const { live } = renderFallback({ active: true, phase: 'listening' }, true)
-    expect(screen.queryByRole('region', { name: en['live.overlay.label'] })).toBeNull()
-    act(() => { live.set({ active: false, phase: 'idle' }) })
-    cleanup()
-    renderFallback({ active: false, phase: 'idle' })
-    expect(screen.queryByRole('region', { name: en['live.overlay.label'] })).toBeNull()
-  })
-
-  it('shows phase status and wires pause, resume, takeover, and stop controls', () => {
-    const { live, actions } = renderFallback({ active: true, phase: 'listening', paused: false })
-    const region = screen.getByRole('region', { name: en['live.overlay.label'] })
-    expect(region.getAttribute('data-live-overlay')).toBe('fallback')
-    expect(screen.getByRole('status').textContent).toBe(en['live.phase.listening'])
-    const pause = screen.getByRole('button', { name: en['live.pause'] }) as HTMLButtonElement
-    const resume = screen.getByRole('button', { name: en['live.resume'] }) as HTMLButtonElement
-    const takeover = screen.getByRole('button', { name: en['live.takeover'] }) as HTMLButtonElement
-    const stop = screen.getByRole('button', { name: en['live.stop'] }) as HTMLButtonElement
-    expect(pause.disabled).toBe(false)
-    expect(resume.disabled).toBe(true)
-    expect(takeover.disabled).toBe(false)
-    expect(stop.disabled).toBe(false)
-    fireEvent.click(pause)
-    fireEvent.click(takeover)
-    fireEvent.click(stop)
-    expect(actions.pauseLiveTalk).toHaveBeenCalledTimes(1)
-    expect(actions.takeOverLiveTalk).toHaveBeenCalledTimes(1)
-    expect(actions.stopLiveTalk).toHaveBeenCalledTimes(1)
-
-    act(() => { live.set({ active: true, phase: 'listening', paused: true }) })
-    expect(screen.getByRole('status').textContent).toBe(en['live.status.paused'])
-    expect(screen.getByRole('button', { name: en['live.pause'] }).hasAttribute('disabled')).toBe(true)
-    const enabledResume = screen.getByRole('button', { name: en['live.resume'] }) as HTMLButtonElement
-    expect((enabledResume).disabled).toBe(false)
-    fireEvent.click(enabledResume)
-    expect(actions.resumeLiveTalk).toHaveBeenCalledTimes(1)
-
-    act(() => { live.set({ active: true, phase: 'working', paused: true, takeover: true }) })
-    expect(screen.getByRole('status').textContent).toBe(en['live.status.takeover'])
-    expect(screen.getByRole('button', { name: en['live.takeover'] }).hasAttribute('disabled')).toBe(true)
-
-    act(() => { live.set({ active: true, phase: 'idle', paused: false, speculation: 'running' }) })
-    expect(screen.getByRole('status').textContent).toBe(en['live.status.speculating'])
-    act(() => { live.set({ active: true, phase: 'listening', statusText: 'Done: click' }) })
-    expect(screen.getByRole('status').textContent).toBe('Done: click')
-    act(() => { live.set({ active: true, phase: 'listening', stopped: true }) })
-    expect(screen.getByRole('status').textContent).toBe(en['live.status.stopped'])
-    expect(screen.getByRole('button', { name: en['live.stop'] }).hasAttribute('disabled')).toBe(true)
   })
 })

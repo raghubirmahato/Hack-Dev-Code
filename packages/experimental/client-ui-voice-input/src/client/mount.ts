@@ -14,10 +14,9 @@ import type { SpeechProviderId } from '@hackdevcode/dsh-experimental-speech-to-t
 import type { TypertRemoteContribution } from '@hackdevcode/dsh-typert-protocol'
 import { randomUUID } from '@hackdevcode/dsh-util-crypto'
 import { createSnapshotStore } from '@hackdevcode/dsh-client-store'
-import { LiveTalkController, type LivePcmPlayer } from '@hackdevcode/dsh-live-talk/client'
+import { LiveTalkController, silentWave, type LivePcmPlayer } from '@hackdevcode/dsh-live-talk/client'
 import { VoiceInput, type VoiceInputInjected, type VoiceLiveTalkView } from './VoiceInput.tsx'
-import { LiveOverlayFallback, type LiveOverlayFallbackFace } from './LiveOverlayFallback.tsx'
-import { getDesktopOverlayBridge, LiveOverlaySync, type LiveOverlayUiState } from './live-overlay.ts'
+import { LiveOverlaySync, type LiveOverlayUiState } from './live-overlay.ts'
 import { audioBase64, Recording } from './audio.ts'
 import { createMicrophoneDeviceStore } from './microphone-device.ts'
 import { en, NS } from './locales.ts'
@@ -38,7 +37,6 @@ interface DesktopGlobalDictation {
 /** Longest desktop-wide dictation kept when no speech catalog states a limit. */
 const DESKTOP_DICTATION_MAX_SECONDS = 120
 
-type FallbackLiveControl = 'pause' | 'resume' | 'takeover' | 'stop'
 
 export const inject = ['remote', 'slots', 'locale']
 
@@ -117,6 +115,8 @@ async function speakWithSystemVoice(text: string, languageHint: string | undefin
 
 /** The recognizer Live talk prefers: the most accurate one this app ships for many languages. */
 const LIVE_RECOGNIZER = 'whisper-local'
+/** Pause after which Live talk starts recognizing the phrase so far, before the 650 ms pause that ends it. */
+const LIVE_EARLY_PAUSE_MS = 300
 
 /** The parts of the speech catalog Live talk reads to pick its recognizer. */
 interface LiveCatalogView {
@@ -149,7 +149,6 @@ function registerUi(ctx: Context): void {
   ctx.effect(() => readiness.dispose)
   ctx.effect(() => async () => { await Promise.all([...recordings].map(recording => recording.dispose())) })
   const liveTalkView = createSnapshotStore<VoiceLiveTalkView>({ active: false, phase: 'idle' })
-  const desktopOverlay = getDesktopOverlayBridge()
   /** The Client Session list, when this app has one; live talk reads each Session's running state from it. */
   const sessionList = (): ISessions['list'] | undefined => ctx.get('sessions')?.list
   const sessionRunning = (sessionId: SessionId): boolean => sessionList()?.getSnapshot().byId[sessionId]?.running === true
@@ -218,15 +217,6 @@ function registerUi(ctx: Context): void {
     })
   }
   ctx.effect(() => async () => { await stopLive() }, 'voice-input: stop live talk')
-  const controlActiveLive = async (kind: FallbackLiveControl): Promise<void> => {
-    const running = currentLive()
-    if (running === undefined) return
-    try {
-      await running.coordinator.control(kind, 'fallback')
-    } catch (error) {
-      console.warn('live talk: overlay control failed', error)
-    }
-  }
   const toggleLiveTalk = async (rawSessionId: string): Promise<void> => {
     const sessionId = rawSessionId as SessionId
     if (activeLive !== undefined && activeLive.sessionId === rawSessionId) {
@@ -247,10 +237,22 @@ function registerUi(ctx: Context): void {
         recordings.add(rec)
         await rec.start((err) => { callbacks.onError(err) }, {
           onPhrase: (wav) => { callbacks.onUtterance(wav) },
-          segmenter: { onSpeechStart: callbacks.onSpeechStart },
+          ...callbacks.onEarlyPause === undefined ? {} : { onEarlyPause: callbacks.onEarlyPause },
+          ...callbacks.onEarlyPauseCancelled === undefined ? {} : { onEarlyPauseCancelled: callbacks.onEarlyPauseCancelled },
+          // Recognition starts at a 300 ms pause and is kept when the pause reaches 650 ms, so a reply starts sooner.
+          segmenter: { onSpeechStart: callbacks.onSpeechStart, earlyPauseMs: LIVE_EARLY_PAUSE_MS },
           echoCancellation: true,
         })
         return async () => { await rec.dispose() }
+      },
+      // A short silent clip loads the recognizer without producing text, so speech after a pause is not slowed.
+      warmRecognizer: async (signal) => {
+        const catalog = readiness.state.getSnapshot().catalog
+        await ctx.remote.speech.transcribe({
+          audioBase64: audioBase64(silentWave(300)),
+          ...liveRecognizer(catalog),
+          cleanup: false,
+        }, signal)
       },
       transcribe: async (wav, signal) => {
         const catalog = readiness.state.getSnapshot().catalog
@@ -341,7 +343,7 @@ function registerUi(ctx: Context): void {
     const liveCoordinator = new LiveOverlaySync({
       sessionId,
       controller,
-      ...(desktopOverlay === undefined ? {} : { desktop: desktopOverlay }),
+      // No floating overlay window: the Live button shows the phase and stops Live talk, and "stop" ends it by voice.
       ...(liveRemote === undefined ? {} : { remote: liveRemote }),
       onView: (view) => { publishLiveView(rawSessionId, view) },
       onStopRequested: async () => {
@@ -478,14 +480,6 @@ function registerUi(ctx: Context): void {
       const result = await ctx.remote.speech.cancelPreparation(providerId); if (!result.ok) throw result.error
     },
   }
-  const liveOverlayFace: LiveOverlayFallbackFace = {
-    desktopOverlayAvailable: desktopOverlay !== undefined,
-    hooks: { liveTalk: liveTalkView },
-    pauseLiveTalk: async () => { await controlActiveLive('pause') },
-    resumeLiveTalk: async () => { await controlActiveLive('resume') },
-    takeOverLiveTalk: async () => { await controlActiveLive('takeover') },
-    stopLiveTalk: async () => { await controlActiveLive('stop') },
-  }
   ctx.slots.inject('conversation.input.activity', () => ctx.slots.register({
     name: 'conversation.input.activity', locale: NS, inject: () => actions,
   }, VoiceInput))
@@ -495,9 +489,6 @@ function registerUi(ctx: Context): void {
   ctx.slots.inject('plugins.bundle.activation', () => ctx.slots.register({ name: 'plugins.bundle.activation',
     key: '@hackdevcode/dsh-experimental-voice-input-bundle', locale: NS, inject: () => actions,
   }, VoiceSetupPrompt))
-  ctx.slots.inject('shell.overlay', () => ctx.slots.register({
-    name: 'shell.overlay', id: 'voice-input.live-overlay-fallback', locale: NS, inject: () => liveOverlayFace,
-  }, LiveOverlayFallback))
 
 }
 
