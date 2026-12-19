@@ -30,6 +30,8 @@ const server = createServer((req, res) => {
         audioSeconds: Math.max(0, (audio.byteLength - 44) / 32000),
         inferenceSeconds: 0.01,
         language: detected,
+        // A prompt of exactly REFUSE-PROMPT simulates an engine build that rejects stream-level initial_prompt.
+        ...prompt === 'REFUSE-PROMPT' ? { promptRejected: true } : {},
       }))
     }
     if (delayMs > 0) setTimeout(finish, delayMs)

@@ -4,6 +4,9 @@
       config:
         defaultProvider: auto
         autoOrder: [whisper-local]
+        # Product and tool names Whisper otherwise mishears (for example "Hack Tape Code"); each request carries them
+        # as the vocabulary prompt. People add their own names under Voice input settings.
+        vocabulary: [Hack Dev Code, HackDev, hackdev_swarm, hackdev_roundtable, GitHub]
     - id: speech-to-text-whisper
       name: '@hackdevcode/dsh-speech-to-text-whisper'
       config:

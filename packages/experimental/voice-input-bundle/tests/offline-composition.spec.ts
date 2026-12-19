@@ -42,6 +42,8 @@ describe('voice-input-bundle offline Cordis composition', () => {
     expect(sttEntry?.config?.defaultProvider).toBe('auto')
     expect(sttEntry?.config?.autoOrder).toEqual(['whisper-local'])
     expect(whisperEntry).toBeDefined()
+    // Product names reach Whisper as the vocabulary prompt.
+    expect(sttEntry?.config?.vocabulary).toEqual(expect.arrayContaining(['Hack Dev Code', 'HackDev']))
     expect(senseVoiceEntry).toBeDefined()
     expect(apiEntry).toBeDefined()
     expect(entries.some(entry => entry.name.includes('deepseek'))).toBe(false)
