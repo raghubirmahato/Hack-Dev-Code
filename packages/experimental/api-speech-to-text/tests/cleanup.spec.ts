@@ -246,6 +246,16 @@ describe('V3 dictation clean-up, vocabulary plumbing, and phrase transcription',
     )
   })
 
+  it('canonicalizes misrecognitions of the product name Hack Dev Code', () => {
+    expect(canonicalizeDictationTerms('open hack tape code and check hack deb code')).toBe('open Hack Dev Code and check Hack Dev Code')
+    expect(canonicalizeDictationTerms('dive into my hackdev code repo')).toBe('dive into my Hack Dev Code repo')
+    expect(canonicalizeDictationTerms('\u0939\u0948\u0915 \u091f\u0947\u092a \u0915\u094b\u0921 \u0916\u094b\u0932\u094b')).toBe(
+      'Hack Dev Code \u0916\u094b\u0932\u094b',
+    )
+    // Identifiers and ordinary phrases stay as they are.
+    expect(canonicalizeDictationTerms('hack-dev-code and hack the code')).toBe('hack-dev-code and hack the code')
+  })
+
   it('canonicalizes GitHub misrecognitions in raw, live-phrase and cleaned dictation', async () => {
     expect(canonicalizeDictationTerms('push git hub and get hub issues')).toBe('push GitHub and GitHub issues')
     expect(canonicalizeDictationTerms('open git-hub, get-hub, and geet hub')).toBe('open GitHub, GitHub, and GitHub')
