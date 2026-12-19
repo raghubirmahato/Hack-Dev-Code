@@ -16,6 +16,8 @@
         # Whisper tiny labels mixed Hindi-English speech as English and keeps English-only text, so every clip goes to
         # the main model.
         fastEnglish: false
+        # Automatic detection chooses among these, so Hindi or Nepali speech is not labelled as a neighbouring language.
+        languageCandidates: [en, hi, ne]
     - id: speech-to-text-sensevoice
       name: '@hackdevcode/dsh-experimental-speech-to-text-sensevoice'
       config:

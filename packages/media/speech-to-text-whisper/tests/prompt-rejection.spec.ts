@@ -1,4 +1,4 @@
-/** A vocabulary prompt the engine refuses is reported on the transcript and across the worker boundary. */
+/** Vocabulary prompt refusal and language candidates in the Whisper transcriber. */
 import { describe, expect, it } from 'vitest'
 import { Config } from '../src/config.ts'
 import { buildTranscriber, type NativeWhisperConfig, type VadEngine, type WhisperRecognizerEngine, type WhisperStream } from '../src/inference.ts'
@@ -29,7 +29,7 @@ function makeWav(durationSeconds: number): Uint8Array {
 }
 
 /** A transcriber over fake engines whose stream refuses `initial_prompt` when `refusePrompt` is set. */
-function transcriber(refusePrompt: boolean) {
+function transcriber(refusePrompt: boolean, withOptions = true, languageCandidates: string[] = []) {
   const segments: Array<{ start: number; samples: Float32Array }> = []
   const vad: VadEngine = {
     acceptWaveform() {},
@@ -50,18 +50,20 @@ function transcriber(refusePrompt: boolean) {
     },
   }
   const prompts: string[] = []
+  const options: Array<[string, string]> = []
   const recognizer: WhisperRecognizerEngine = {
     setConfig() {},
     createStream() {
       const stream: WhisperStream = {
         setOption(key, value) {
+          options.push([key, value])
           if (key !== 'initial_prompt') return
           if (refusePrompt) throw new Error('unknown option initial_prompt')
           prompts.push(value)
         },
         acceptWaveform() {},
       }
-      return stream
+      return withOptions ? stream : { acceptWaveform() {} }
     },
     decode() {},
     getResult: () => ({ text: 'open Hack Dev Code', lang: '<|en|>' }),
@@ -71,14 +73,21 @@ function transcriber(refusePrompt: boolean) {
     decoder: '/d',
     tokens: '/t',
     vad: '/v',
+    languageCandidates,
   })
-  return { transcribe: buildTranscriber(config, nativeConfig, recognizer, vad), prompts }
+  return { transcribe: buildTranscriber(config, nativeConfig, recognizer, vad), prompts, options }
 }
 
 describe('vocabulary prompt refusal', () => {
   it('marks a transcript whose prompt the engine refused and still returns its text', () => {
     const { transcribe } = transcriber(true)
     const transcript = transcribe(makeWav(1), 'en', 'Hack Dev Code')
+    expect(transcript.text).toBe('open Hack Dev Code')
+    expect(transcript.promptRejected).toBe(true)
+  })
+
+  it('marks a transcript when the engine has no stream options to take the prompt', () => {
+    const transcript = transcriber(false, false).transcribe(makeWav(1), 'en', 'Hack Dev Code')
     expect(transcript.text).toBe('open Hack Dev Code')
     expect(transcript.promptRejected).toBe(true)
   })
@@ -94,5 +103,16 @@ describe('vocabulary prompt refusal', () => {
     const body = JSON.stringify({ text: 'hi', audioSeconds: 1, inferenceSeconds: 0.1, promptRejected: true })
     const transcript = await readTranscript(new Response(body, { status: 200 }), 4096)
     expect(transcript).toEqual({ text: 'hi', audioSeconds: 1, inferenceSeconds: 0.1, promptRejected: true })
+  })
+
+  it('narrows automatic language detection to the configured candidates only', () => {
+    const { transcribe, options } = transcriber(false, true, ['en', 'hi', 'ne', 'hi', 'xx', 'auto'])
+    transcribe(makeWav(1), 'auto')
+    transcribe(makeWav(1), 'ne')
+    const candidates = options.filter(([key]) => key === 'language_candidates')
+    expect(candidates).toEqual([['language_candidates', 'en,hi,ne']])
+    const none = transcriber(false, true, [])
+    none.transcribe(makeWav(1), 'auto')
+    expect(none.options.some(([key]) => key === 'language_candidates')).toBe(false)
   })
 })

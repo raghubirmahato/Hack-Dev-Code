@@ -211,11 +211,15 @@ export function buildTranscriber(
     detector.reset()
 
     const trimmedPrompt = initialPrompt?.trim()
+    // Language candidates narrow automatic detection only; an explicit language is passed as the language itself.
+    const knownCandidates = config.languageCandidates.filter(code => code !== 'auto' && WHISPER_LANGUAGES.includes(code))
+    const candidates = language === 'auto' && knownCandidates.length > 0 ? [...new Set(knownCandidates)].join(',') : undefined
     const started = performance.now()
     const texts: string[] = []
     const detectedLanguages: string[] = []
     let isFirstSegment = true
-    let promptRejected = false
+    // Set inside the decode callback, which control-flow analysis cannot follow, so it lives on an object.
+    const prompt = { rejected: false }
 
     const decodeChunk = (chunk: Float32Array): void => {
       if (chunk.length === 0) return
@@ -229,13 +233,23 @@ export function buildTranscriber(
           // Builds before sherpa-onnx 2.0 have no token budget option and decode until end-of-text.
         }
       }
-      if (trimmedPrompt && typeof stream.setOption === 'function') {
+      if (trimmedPrompt && typeof stream.setOption !== 'function') {
+        // A build without stream options cannot take the vocabulary at all; say so like a refusal.
+        prompt.rejected = true
+      } else if (trimmedPrompt) {
         try {
-          stream.setOption('initial_prompt', trimmedPrompt)
+          stream.setOption?.('initial_prompt', trimmedPrompt)
         } catch (_unsupportedStreamOption) {
           // Some sherpa-onnx Whisper builds reject stream-level initial_prompt. Recognition still runs, but the personal
           // vocabulary is lost, so the transcript says so and the Host reports it.
-          promptRejected = true
+          prompt.rejected = true
+        }
+      }
+      if (candidates !== undefined && typeof stream.setOption === 'function') {
+        try {
+          stream.setOption('language_candidates', candidates)
+        } catch (_unsupportedCandidates) {
+          // Builds before sherpa-onnx 2.0 have no language candidates and detect among every language.
         }
       }
       stream.acceptWaveform({ sampleRate: 16000, samples: chunk })
@@ -284,7 +298,7 @@ export function buildTranscriber(
       audioSeconds,
       inferenceSeconds: (performance.now() - started) / 1000,
       ...resolvedLanguage === undefined ? {} : { language: resolvedLanguage },
-      ...promptRejected ? { promptRejected: true } : {},
+      ...prompt.rejected ? { promptRejected: true } : {},
     }
   }
 }

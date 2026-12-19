@@ -47,6 +47,7 @@ describe('voice-input-bundle offline Cordis composition', () => {
     expect(sttEntry?.config?.vocabulary).toEqual(expect.arrayContaining(['Hack Dev Code', 'HackDev']))
     expect(whisperEntry?.config?.model).toBe('turbo')
     expect(whisperEntry?.config?.fastEnglish).toBe(false)
+    expect(whisperEntry?.config?.languageCandidates).toEqual(['en', 'hi', 'ne'])
     expect(senseVoiceEntry).toBeDefined()
     expect(apiEntry).toBeDefined()
     expect(entries.some(entry => entry.name.includes('deepseek'))).toBe(false)

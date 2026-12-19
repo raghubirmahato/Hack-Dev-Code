@@ -16,6 +16,12 @@ export interface Config {
    * other languages and doubtful English use `model`. Downloads tiny (about 104 MB) beside the main model.
    */
   fastEnglish: boolean
+  /**
+   * Languages automatic detection may choose from, as Whisper codes such as `en`, `hi` and `ne`; empty lets it choose
+   * any language. Applies only when the language is `auto`, so speech that switches between these languages is not
+   * labelled as a neighbouring one.
+   */
+  languageCandidates: string[]
   /** Absolute directory for verified ONNX models. */
   dataRoot: string
   /** Existing directory containing encoder, decoder, and tokens files; omission downloads verified files. */
@@ -67,6 +73,7 @@ export const Config: z<Partial<Config>, Config> = z.object({
   providerId: z.string().min(1).default('whisper-local'),
   model: z.union(['turbo', 'large-v3', 'medium', 'small']).default('small'),
   fastEnglish: z.boolean().default(true),
+  languageCandidates: z.array(z.string().pattern(/^[a-z]{2,3}$/)).default([]),
   dataRoot: z.string().min(1).required(),
   modelDirectory: z.union([z.string().min(1), z.const(undefined)]),
   vadModelPath: z.union([z.string().min(1), z.const(undefined)]),

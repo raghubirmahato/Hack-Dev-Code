@@ -403,7 +403,8 @@ describe('speech-to-text-whisper', () => {
     // worker-only mark out of the public transcript.
     const refusedSpec = ctx.speechToText.resolve({ audio: makeWav(0.25), providerId, language: 'auto', initialPrompt: 'REFUSE-PROMPT' })
     const refused = await ctx.speechToText.transcribe(refusedSpec, new AbortController().signal)
-    expect(refused).toEqual({ text: 'heard:ne:prompt=REFUSE-PROMPT', audioSeconds: expect.any(Number), inferenceSeconds: 0.01, language: 'ne' })
+    expect(refused).toMatchObject({ text: 'heard:ne:prompt=REFUSE-PROMPT', inferenceSeconds: 0.01, language: 'ne' })
+    expect(Object.keys(refused).sort()).toEqual(['audioSeconds', 'inferenceSeconds', 'language', 'text'])
     await ctx.speechToText.transcribe(refusedSpec, new AbortController().signal)
     const refusalWarnings = promptWarnings?.mock.calls.filter(([message]) => String(message).includes('vocabulary prompt')) ?? []
     expect(refusalWarnings).toHaveLength(1)

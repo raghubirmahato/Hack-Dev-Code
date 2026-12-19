@@ -5747,6 +5747,12 @@ export interface Config {
    * other languages and doubtful English use `model`. Downloads tiny (about 104 MB) beside the main model.
    */
   fastEnglish: boolean
+  /**
+   * Languages automatic detection may choose from, as Whisper codes such as `en`, `hi` and `ne`; empty lets it choose
+   * any language. Applies only when the language is `auto`, so speech that switches between these languages is not
+   * labelled as a neighbouring one.
+   */
+  languageCandidates: string[]
   /** Absolute directory for verified ONNX models. */
   dataRoot: string
   /** Existing directory containing encoder, decoder, and tokens files; omission downloads verified files. */
