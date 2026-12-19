@@ -11,6 +11,11 @@
       name: '@hackdevcode/dsh-speech-to-text-whisper'
       config:
         dataRoot: !!js dshHomePath('speech-to-text', 'whisper')
+        # large-v3-turbo is far more accurate than small for Hindi, Nepali and mixed Hindi-English speech, and still fast.
+        model: turbo
+        # Whisper tiny labels mixed Hindi-English speech as English and keeps English-only text, so every clip goes to
+        # the main model.
+        fastEnglish: false
     - id: speech-to-text-sensevoice
       name: '@hackdevcode/dsh-experimental-speech-to-text-sensevoice'
       config:
