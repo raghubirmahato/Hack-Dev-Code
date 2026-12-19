@@ -366,6 +366,8 @@ describe('website-playbooks versioned persistence and self-healing', () => {
         expect(previous?.version).toBe(1)
         expect(candidate.version).toBe(2)
         expect(candidate.steps[0]?.fallbacks?.length).toBeGreaterThan(0)
+        // A healed version starts at the neutral score, not the old version's record.
+        expect(candidate.confidence).toBe(0.5)
         return {
           passed: true,
           baselineScore: previous?.confidence ?? 0.5,

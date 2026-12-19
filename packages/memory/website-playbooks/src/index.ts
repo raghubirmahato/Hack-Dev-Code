@@ -237,16 +237,20 @@ function defaultHealEvalRunner(
   if (!valid) regressions.push('invalid-playbook-steps')
   if (!changed) regressions.push('no-heal-change')
   if (previous !== undefined && candidateFallbacks <= previousFallbacks) regressions.push('no-new-fallback-anchor')
+  // A healed version has no results of its own yet, so its score cannot be compared with the old version's: it passes
+  // on structure alone and starts on probation, and the post-promotion check rolls it back if it then fails more than
+  // it succeeds.
   const baselineScore = previous?.confidence ?? 0.5
-  const passed = regressions.length === 0 && candidate.confidence >= baselineScore
+  const passed = regressions.length === 0
   return Promise.resolve({
     passed,
     baselineScore,
     candidateScore: passed ? candidate.confidence : 0,
     regressions,
     details: passed
-      ? `Deterministic fallback healing validated with ${String(candidateFallbacks)} fallback anchor(s).`
-      : `Healing candidate rejected: ${regressions.join(', ') || 'confidence regressed'}.`,
+      ? `Deterministic fallback healing validated with ${String(candidateFallbacks)} fallback anchor(s); `
+        + 'on probation until its own results arrive.'
+      : `Healing candidate rejected: ${regressions.join(', ')}.`,
   })
 }
 
@@ -976,7 +980,8 @@ export class WebsitePlaybooksService extends Service {
             version: nextVersion,
             successCount: previous.successCount,
             failureCount: previous.failureCount,
-            confidence: derivePlaybookConfidence(previous.successCount, previous.failureCount),
+            // The old version's record says nothing about the healed steps: the candidate starts at the neutral score.
+            confidence: derivePlaybookConfidence(0, 0),
             updatedAt: Date.now(),
           }
           for (const step of candidate.steps) encodeWebsiteStep(step)
