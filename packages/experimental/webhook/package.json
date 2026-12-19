@@ -61,7 +61,9 @@
     "@hackdevcode/dsh-workspace": "workspace:*"
   },
   "dependencies": {
+    "@hackdevcode/dsh-atomic-write": "workspace:*",
     "@hackdevcode/dsh-brand": "workspace:*",
+    "@hackdevcode/dsh-home-paths": "workspace:*",
     "@hackdevcode/dsh-util-values": "workspace:*"
   }
 }

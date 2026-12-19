@@ -1,5 +1,7 @@
 import { Context } from '@hackdevcode/cordis'
-import { readFileSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { brandString } from '@hackdevcode/dsh-brand'
 import WebhookRuntime, {
@@ -19,7 +21,7 @@ afterEach(async () => {
 function harness(): { ctx: Context; runtime: WebhookRuntime } {
   const ctx = new Context()
   contexts.push(ctx)
-  return { ctx, runtime: new WebhookRuntime(ctx) }
+  return { ctx, runtime: new WebhookRuntime(ctx, { journal: false }) }
 }
 
 /** One valid generic delivery. */
@@ -257,7 +259,7 @@ describe('WebhookRuntime', () => {
         }
       },
     } as never)
-    const runtime = new WebhookRuntime(ctx)
+    const runtime = new WebhookRuntime(ctx, { journal: false })
     runtime.register({
       id: brandString<WebhookRuleId>('creates'),
       kind: 'fixture',
@@ -278,5 +280,56 @@ describe('WebhookRuntime', () => {
       content: [{ type: 'text', text: 'Work' }],
       source: { kind: 'webhook', ruleId: 'creates' },
     })
+  })
+})
+
+describe('delivery journal', () => {
+  const dirs: string[] = []
+  afterEach(() => { for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true }) })
+  const journalPath = (): string => {
+    const dir = mkdtempSync(join(tmpdir(), 'dsh-webhook-journal-'))
+    dirs.push(dir)
+    return join(dir, 'deliveries.json')
+  }
+  const started = async (path: string) => {
+    const ctx = new Context()
+    contexts.push(ctx)
+    const runtime = new WebhookRuntime(ctx, { journalPath: path })
+    await vi.waitFor(() => { expect(runtime.flushJournal()).toBeDefined() })
+    await new Promise(resolve => setTimeout(resolve, 20))
+    return runtime
+  }
+
+  it('skips a delivery the provider sends again with the same id', async () => {
+    const runtime = await started(journalPath())
+    const run = vi.fn(() => null)
+    runtime.register({ id: brandString<WebhookRuleId>('once'), kind: 'fixture', run })
+    runtime.dispatch(delivery('repeat'))
+    await vi.waitFor(() => { expect(run).toHaveBeenCalledTimes(1) })
+    runtime.dispatch(delivery('repeat'))
+    runtime.dispatch(delivery('other'))
+    await vi.waitFor(() => { expect(run).toHaveBeenCalledTimes(2) })
+    expect(run.mock.calls.map(call => (call as unknown[])[0])).toMatchObject([{ deliveryId: 'repeat' }, { deliveryId: 'other' }])
+  })
+
+  it('replays a delivery a restart interrupted once its rule registers again', async () => {
+    const path = journalPath()
+    const first = await started(path)
+    first.register({
+      id: brandString<WebhookRuleId>('slow'),
+      kind: 'fixture',
+      // Still working when the Host stops: only its abort ends it.
+      run: (_delivery, signal) => new Promise<null>((_resolve, reject) => {
+        signal.addEventListener('abort', () => { reject(signal.reason as Error) }, { once: true })
+      }),
+    })
+    first.dispatch(delivery('interrupted'))
+    await first.flushJournal()
+
+    const second = await started(path)
+    const run = vi.fn(() => null)
+    second.register({ id: brandString<WebhookRuleId>('slow'), kind: 'fixture', run })
+    await vi.waitFor(() => { expect(run).toHaveBeenCalledTimes(1) })
+    expect((run.mock.calls[0] as unknown[])[0]).toMatchObject({ deliveryId: 'interrupted' })
   })
 })

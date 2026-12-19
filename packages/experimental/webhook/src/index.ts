@@ -4,6 +4,9 @@ import { Context, Service } from '@hackdevcode/cordis'
 import { errorChain } from '@hackdevcode/dsh-llm'
 import { deepFreeze, snapshotJsonValue } from '@hackdevcode/dsh-util-values'
 import type { WebhookRuleId } from './brand.ts'
+import { join } from 'node:path'
+import { resolveDshHome } from '@hackdevcode/dsh-home-paths'
+import { DeliveryJournal, deliveryKey, MAX_REPLAYS } from './journal.ts'
 import { createWebhookSession } from './session.ts'
 import type { VerifiedWebhookDelivery, WebhookRule, WebhookSessionRequest } from './types.ts'
 
@@ -68,10 +71,28 @@ export class WebhookRuntime extends Service {
   private readonly rules = new Map<WebhookRuleId, RuleRegistration>()
   private readonly selfCtx: Context
   private closing = false
+  /** Deliveries in progress and recently handled; absent when the runtime keeps no journal. */
+  private readonly journal: DeliveryJournal | undefined
+  private journalLoaded = false
 
-  constructor(ctx: Context) {
+  /**
+   * @param ctx - owning context.
+   * @param config - `journalPath` for the delivery journal (default `<DSH_HOME>/webhook/deliveries.json`), or
+   * `journal: false` to keep none (deliveries are then neither deduplicated nor replayed after a restart).
+   */
+  constructor(ctx: Context, config: { readonly journalPath?: string; readonly journal?: boolean } = {}) {
     super(ctx, 'webhookRuntime')
     this.selfCtx = ctx
+    if (config.journal !== false) {
+      this.journal = new DeliveryJournal(
+        config.journalPath ?? join(resolveDshHome(), 'webhook', 'deliveries.json'),
+        (message) => { ctx.logger.warn(message) },
+      )
+      void this.journal.load().then(() => {
+        this.journalLoaded = true
+        for (const registration of this.rules.values()) this.replayFor(registration)
+      })
+    }
     ctx.effect(() => async () => {
       this.closing = true
       /* v8 ignore next -- caller-owned registration effects normally dispose first; this covers provider-first unload. */
@@ -113,6 +134,7 @@ export class WebhookRuntime extends Service {
         closing: false,
       }
       this.rules.set(rule.id, registration)
+      if (this.journalLoaded) this.replayFor(registration)
       return () => this.disposeRegistration(registration)
     }, `webhookRuntime.register(${rule.id})`)
     return async () => { await disposeEffect() }
@@ -126,9 +148,36 @@ export class WebhookRuntime extends Service {
   dispatch<K extends string>(delivery: VerifiedWebhookDelivery<K>): void {
     if (this.closing) throw new Error('webhook runtime is closing')
     const snapshot = snapshotDelivery(delivery)
-    for (const registration of [...this.rules.values()]) {
-      if (registration.closing || registration.rule.kind !== snapshot.kind) continue
-      this.startInvocation(registration, snapshot)
+    const key = deliveryKey(snapshot)
+    // Providers resend a delivery with the same id after a timeout; a second copy would start a repeat chat.
+    if (this.journal?.has(key) === true) {
+      this.selfCtx.logger.info(`webhook: skipped duplicate delivery ${JSON.stringify(snapshot.deliveryId)} from ${snapshot.kind}`)
+      return
+    }
+    const matching = [...this.rules.values()].filter(registration => !registration.closing && registration.rule.kind === snapshot.kind)
+    this.journal?.begin(snapshot, matching.map(registration => registration.rule.id))
+    for (const registration of matching) this.startInvocation(registration, snapshot)
+  }
+
+  /** Wait until the delivery journal is written, for shutdown paths and tests. */
+  async flushJournal(): Promise<void> {
+    await this.journal?.flush()
+  }
+
+  /** Run the deliveries a crash or restart interrupted that this rule had not finished. */
+  private replayFor(registration: RuleRegistration): void {
+    const journal = this.journal
+    if (journal === undefined) return
+    for (const [key, entry] of [...journal.pending]) {
+      if (entry.delivery.kind !== registration.rule.kind || !entry.remaining.includes(registration.rule.id)) continue
+      if (entry.replays >= MAX_REPLAYS) {
+        this.selfCtx.logger.warn(`webhook: giving up delivery ${JSON.stringify(entry.delivery.deliveryId)} after ${String(MAX_REPLAYS)} replays`)
+        journal.giveUp(key)
+        continue
+      }
+      entry.replays += 1
+      this.selfCtx.logger.info(`webhook: replaying delivery ${JSON.stringify(entry.delivery.deliveryId)} interrupted by a restart`)
+      this.startInvocation(registration, entry.delivery)
     }
   }
 
@@ -147,6 +196,7 @@ export class WebhookRuntime extends Service {
           registration.controller.signal,
         )
       }
+      this.journal?.finish(deliveryKey(delivery), registration.rule.id)
     }).catch((error: unknown) => {
       const invocation = `webhook: provider=${JSON.stringify(delivery.kind)} source=${JSON.stringify(delivery.source)} `
         + `delivery=${JSON.stringify(delivery.deliveryId)} rule=${JSON.stringify(registration.rule.id)}`
@@ -154,6 +204,8 @@ export class WebhookRuntime extends Service {
         this.selfCtx.logger.debug(`${invocation} stopped after disposal: ${errorChain(error)}`)
       } else {
         this.selfCtx.logger.warn(`${invocation} failed: ${errorChain(error)}`)
+        // A rule that failed on its own is done with this delivery; only an interrupted one is replayed.
+        this.journal?.finish(deliveryKey(delivery), registration.rule.id)
       }
     }).finally(() => {
       registration.active.delete(tracked)

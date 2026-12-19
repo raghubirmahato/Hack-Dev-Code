@@ -66,8 +66,8 @@ The initial prompt begins a new Session, so it establishes rather than invalidat
 
 <a id="known-limitations-and-deferred-work"></a>
 
-- **Process-local fire-and-forget only** — a crash loses rule calls that have not admitted a prompt; there is no queue, replay, or retry.
-- **No built-in deduplication** — repeated provider deliveries may create repeated Sessions; rules that need idempotency own it.
+- **Replay after a restart, not a retry loop** — every delivery is recorded in `<DSH_HOME>/webhook/deliveries.json` (`journalPath`; `journal: false` keeps none) before its rules run. A rule a crash or restart interrupted runs the delivery again when it registers after the restart, up to 3 times; a rule that failed on its own is not retried.
+- **Deduplication by delivery id** — a delivery whose `kind`, `source` and `deliveryId` match one handled in the last 7 days (up to 2,000 remembered) or still running is skipped, so a provider resending after a timeout does not start a repeat chat. A provider that gives a resend a new id is not caught.
 - **No completion result** — HTTP acceptance and rule settlement do not report Agent success, idle, or output.
 - **Trusted callbacks must cooperate with cancellation** — runtime teardown aborts and awaits them but cannot terminate arbitrary same-process code.
 - **Workspace creation may outlive a failed Session attempt** — an empty Workspace is retained because another concurrent caller may already use it.

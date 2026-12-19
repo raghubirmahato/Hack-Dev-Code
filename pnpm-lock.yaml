@@ -15998,9 +15998,15 @@ importers:
 
   packages/experimental/webhook:
     dependencies:
+      '@hackdevcode/dsh-atomic-write':
+        specifier: workspace:*
+        version: link:../../util/atomic-write
       '@hackdevcode/dsh-brand':
         specifier: workspace:*
         version: link:../../util/brand
+      '@hackdevcode/dsh-home-paths':
+        specifier: workspace:*
+        version: link:../../util/home-paths
       '@hackdevcode/dsh-util-values':
         specifier: workspace:*
         version: link:../../util/values
