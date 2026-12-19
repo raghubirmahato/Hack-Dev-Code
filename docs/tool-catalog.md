@@ -1979,9 +1979,13 @@ Update the current goal.
       "type": "string",
       "description": "Required only with action blocked: the concrete condition that persisted across rounds and blocks progress."
     },
+    "check_command": {
+      "type": "string",
+      "description": "Required with action complete during an automatic goal round: the shell command that proves the objective is met (the tests or build). The tool runs it in the workspace and completes the goal only if it exits with code 0; a command that proves nothing, such as echo or true, is refused."
+    },
     "completion_evidence": {
       "type": "string",
-      "description": "Required with action complete during an automatic goal round: the checks you ran that prove the objective is met, such as test or build commands and their results, or the files and outputs you verified."
+      "description": "Optional with action complete: what else you verified, such as files or outputs."
     }
   },
   "required": [

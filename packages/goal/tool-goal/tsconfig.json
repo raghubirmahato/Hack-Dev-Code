@@ -43,6 +43,9 @@
     },
     {
       "path": "../goal"
+    },
+    {
+      "path": "../../session/working-directory"
     }
   ]
 }

@@ -17289,6 +17289,9 @@ importers:
       '@hackdevcode/dsh-brand':
         specifier: workspace:*
         version: link:../../util/brand
+      '@hackdevcode/dsh-working-directory':
+        specifier: workspace:*
+        version: link:../../session/working-directory
       '@hackdevcode/schemastery':
         specifier: link:../../../vendor/schemastery
         version: link:../../../vendor/schemastery

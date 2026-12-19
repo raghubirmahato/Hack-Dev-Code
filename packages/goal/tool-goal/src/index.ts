@@ -26,6 +26,8 @@ import {
 import type { GoalToolTurnReader } from './authority.ts'
 import { goalToolTurnProjectionDefinition } from './projection.ts'
 import { renderWrapupContext } from './wrapup.ts'
+import { isTrivialCheck, runCompletionCheck } from './completion-check.ts'
+import type {} from '@hackdevcode/dsh-working-directory'
 
 export const name = 'tool-goal'
 export const inject = ['agents', 'goals', 'tools', 'systemPrompt', 'sessionProjections']
@@ -35,27 +37,38 @@ export interface Config {
   /** Minimum admitted goal rounds before the model may self-report `blocked`. */
   blockedAfterConsecutiveRounds?: number
   /**
-   * Whether an automatic goal round must report the checks it ran (`completion_evidence`) to mark its goal complete.
-   * Defaults to true; a direct human request to mark it complete never needs evidence.
+   * Whether an automatic goal round must pass a check before it marks its goal complete. Defaults to true; a direct
+   * human request to mark it complete never needs one.
    */
   requireCompletionEvidence?: boolean
+  /**
+   * The workspace's own completion check (for example `pnpm test`). When set, it is the one run, whatever command the
+   * agent names; otherwise the agent's `check_command` is run.
+   */
+  completionCheckCommand?: string
+  /** Time limit for a completion check, in seconds. Defaults to 900. */
+  completionCheckTimeoutSeconds?: number
 }
 
 /** Schemastery config for the goal-tool policy. */
 export const Config: z<Config> = z.object({
   blockedAfterConsecutiveRounds: z.number().step(1).min(1).default(3),
   requireCompletionEvidence: z.boolean().default(true)
-    .description('Require an automatic goal round to report the checks it ran before it marks the goal complete.'),
+    .description('Require an automatic goal round to pass a check, run by the tool itself, before it marks the goal complete.'),
+  completionCheckCommand: z.string()
+    .description('Completion check run for every automatic goal completion (for example pnpm test); overrides the agent\'s command.'),
+  completionCheckTimeoutSeconds: z.number().step(1).min(1).max(7_200).default(900)
+    .description('Time limit for a completion check, in seconds.'),
 })
 
 /** Fully materialized tool policy. */
 interface ResolvedConfig {
   readonly blockedAfterConsecutiveRounds: number
   readonly requireCompletionEvidence: boolean
+  readonly completionCheckCommand: string | undefined
+  readonly completionCheckTimeoutMs: number
 }
 
-/** Shortest completion evidence accepted: enough to name a check and its result. */
-const MIN_EVIDENCE_LENGTH = 20
 
 type UpdateAction = 'edit' | 'pause' | 'resume' | 'complete' | 'blocked'
 
@@ -138,8 +151,8 @@ function guidance(blockedAfter: number): string {
     + 'After session resume or fork, an active goal is disarmed: when '
     + 'a human asks to continue or resume in any wording or language, use update_goal action '
     + 'resume to rearm it. Mark complete only when the objective is actually achieved and you have checked it: run '
-    + 'the task\'s tests, build or other checks first, and during an automatic goal round pass what you ran and its '
-    + 'results as completion_evidence. Mark '
+    + 'the task\'s tests, build or other checks first. During an automatic goal round, pass the command that proves '
+    + 'it as check_command: the tool runs it itself and completes the goal only when it exits with code 0. Mark '
     + `blocked only after the same blocking condition persists for at least ${blockedAfter} `
     + 'consecutive goal rounds, and report that concrete condition in blocked_reason; difficulty, uncertainty, '
     + 'or useful remaining work is not blocked.'
@@ -151,7 +164,13 @@ function resolveConfig(config: Config): ResolvedConfig {
   if (!Number.isSafeInteger(blockedAfter) || blockedAfter < 1) {
     throw new TypeError('blockedAfterConsecutiveRounds must be a positive safe integer')
   }
-  return { blockedAfterConsecutiveRounds: blockedAfter, requireCompletionEvidence: config.requireCompletionEvidence ?? true }
+  const checkCommand = config.completionCheckCommand?.trim()
+  return {
+    blockedAfterConsecutiveRounds: blockedAfter,
+    requireCompletionEvidence: config.requireCompletionEvidence ?? true,
+    completionCheckCommand: checkCommand === undefined || checkCommand === '' ? undefined : checkCommand,
+    completionCheckTimeoutMs: (config.completionCheckTimeoutSeconds ?? 900) * 1000,
+  }
 }
 
 /** Whether optional text is meaningful rather than a strict-schema empty filler. */
@@ -322,14 +341,19 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
         type: 'string',
         description: 'Required only with action blocked: the concrete condition that persisted across rounds and blocks progress.',
       },
+      check_command: {
+        type: 'string',
+        description: 'Required with action complete during an automatic goal round: the shell command that proves the '
+          + 'objective is met (the tests or build). The tool runs it in the workspace and completes the goal only if it '
+          + 'exits with code 0; a command that proves nothing, such as echo or true, is refused.',
+      },
       completion_evidence: {
         type: 'string',
-        description: 'Required with action complete during an automatic goal round: the checks you ran that prove the '
-          + 'objective is met, such as test or build commands and their results, or the files and outputs you verified.',
+        description: 'Optional with action complete: what else you verified, such as files or outputs.',
       },
     },
     output: GOAL_OUTPUT,
-    execute(args, exec) {
+    async execute(args, exec) {
       const execution = goalToolExecution(ctx, exec, turnOf)
       const ref = goalRef(args.goal_id, args.revision)
       if (args.action === 'edit') {
@@ -374,13 +398,37 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
           'GOAL_TOOL_BLOCK_THRESHOLD',
         )
       }
-      if (args.action === 'complete' && authority.kind === 'goal-round' && resolved.requireCompletionEvidence
-        && (args.completion_evidence?.trim().length ?? 0) < MIN_EVIDENCE_LENGTH) {
-        throw new HarnessError(
-          'complete needs completion_evidence during an automatic goal round: run the task\'s tests, build or other '
-          + 'checks first, then call update_goal again with what you ran and its results. If a check fails, keep working.',
-          'GOAL_TOOL_COMPLETION_UNVERIFIED',
-        )
+      if (args.action === 'complete' && authority.kind === 'goal-round' && resolved.requireCompletionEvidence) {
+        // The agent's own report proves nothing: the tool runs the check and reads its exit code.
+        const command = resolved.completionCheckCommand ?? args.check_command?.trim()
+        if (command === undefined || command === '') {
+          throw new HarnessError(
+            'complete needs check_command during an automatic goal round: name the command that proves the objective '
+            + '(the tests or build); the tool runs it and completes the goal only if it exits with code 0.',
+            'GOAL_TOOL_COMPLETION_UNVERIFIED',
+          )
+        }
+        if (resolved.completionCheckCommand === undefined && isTrivialCheck(command)) {
+          throw new HarnessError(
+            `check_command "${command}" succeeds whatever the state of the work; name the tests or build that prove the objective.`,
+            'GOAL_TOOL_CHECK_TRIVIAL',
+          )
+        }
+        const workingDirectory = ctx.get('workingDirectory')
+        const cwd = workingDirectory !== undefined && exec.agent !== undefined
+          ? await workingDirectory.ensure(exec.agent, exec.signal)
+          : process.cwd()
+        const result = await runCompletionCheck(command, cwd, resolved.completionCheckTimeoutMs, exec.signal)
+        if (result.exitCode !== 0) {
+          const why = result.timedOut
+            ? `timed out after ${String(resolved.completionCheckTimeoutMs / 1000)} s`
+            : `exited with code ${String(result.exitCode)}`
+          throw new HarnessError(
+            `The completion check "${command}" ${why}, so the goal is not complete; fix the failures and try again.\n`
+            + `Last output:\n${result.output}`,
+            'GOAL_TOOL_CHECK_FAILED',
+          )
+        }
       }
       const goal = args.action === 'complete'
         ? ctx.goals.complete(execution.agent, ref)
