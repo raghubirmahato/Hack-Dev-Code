@@ -95,12 +95,39 @@ export interface KokoroInternals extends EnsureKokoroOptions {
   readonly synthesizer?: KokoroSynthesizer
 }
 
-interface SherpaOfflineTts {
+/** The parts of a `sherpa-onnx-node` `OfflineTts` this provider uses. */
+export interface SherpaKokoroTts {
   generate(config: { text: string; sid: number; speed: number }): { samples: Float32Array; sampleRate: number }
+  /** Synthesizes on the native thread pool, leaving the Host's JavaScript thread free; absent in older builds. */
+  generateAsync?(config: { text: string; sid: number; speed: number }): Promise<{ samples: Float32Array; sampleRate: number }>
 }
 
 interface SherpaTtsModule {
-  OfflineTts: new (config: object) => SherpaOfflineTts
+  OfflineTts: (new (config: object) => SherpaKokoroTts) & {
+    /** Loads the model on the native thread pool; absent in older builds. */
+    createAsync?(config: object): Promise<SherpaKokoroTts>
+  }
+}
+
+/**
+ * Wrap a sherpa-onnx engine so synthesis does not block the Host. With `generateAsync` each sentence is synthesized on
+ * the native thread pool, one at a time because the engine handle is shared; the synchronous call that froze the Host
+ * for every spoken sentence remains only for builds without it.
+ * @param tts - loaded sherpa-onnx `OfflineTts`.
+ * @returns the provider's synthesizer.
+ */
+export function nonBlockingKokoroSynthesizer(tts: SherpaKokoroTts): KokoroSynthesizer {
+  let previous: Promise<unknown> = Promise.resolve()
+  return {
+    generate: (request) => {
+      const generateAsync = tts.generateAsync?.bind(tts)
+      if (generateAsync === undefined) return tts.generate({ text: request.text, sid: request.sid, speed: request.speed })
+      const run = previous.then(() => generateAsync({ text: request.text, sid: request.sid, speed: request.speed }))
+      // The next sentence waits for this one to settle, whether it succeeded or not; the caller handles the failure.
+      previous = run.then(() => undefined, () => undefined)
+      return run
+    },
+  }
 }
 
 /**
@@ -119,7 +146,7 @@ export function float32ToPcm16le(samples: Float32Array): Uint8Array {
   return out
 }
 
-function createSherpaKokoroSynthesizer(paths: VerifiedKokoroModelPaths, threads: number): KokoroSynthesizer {
+async function createSherpaKokoroSynthesizer(paths: VerifiedKokoroModelPaths, threads: number): Promise<KokoroSynthesizer> {
   let sherpa: SherpaTtsModule
   try {
     sherpa = createRequire(import.meta.url)('sherpa-onnx-node') as SherpaTtsModule
@@ -130,7 +157,7 @@ function createSherpaKokoroSynthesizer(paths: VerifiedKokoroModelPaths, threads:
       { cause: error },
     )
   }
-  const tts = new sherpa.OfflineTts({
+  const ttsConfig = {
     model: {
       kokoro: {
         model: paths.model,
@@ -143,10 +170,12 @@ function createSherpaKokoroSynthesizer(paths: VerifiedKokoroModelPaths, threads:
       debug: 0,
     },
     maxNumSentences: 1,
-  })
-  return {
-    generate: ({ text, sid, speed }) => tts.generate({ text, sid, speed }),
   }
+  // Loading the model off the Host thread too keeps the first spoken reply from freezing the Host.
+  const tts = typeof sherpa.OfflineTts.createAsync === 'function'
+    ? await sherpa.OfflineTts.createAsync(ttsConfig)
+    : new sherpa.OfflineTts(ttsConfig)
+  return nonBlockingKokoroSynthesizer(tts)
 }
 
 function coerceError(value: unknown): Error {
