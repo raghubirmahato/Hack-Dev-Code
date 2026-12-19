@@ -17,7 +17,7 @@ afterEach(async () => {
   await Promise.all(tests.splice(0).map(test => test.ctx.fiber.dispose()))
   vi.useRealTimers()
 })
-async function setup() { const test = await harness(); tests.push(test); return test }
+async function setup(options: Parameters<typeof harness>[0] = {}) { const test = await harness(options); tests.push(test); return test }
 /** Stored value of a task that the shared management API created at the test clock and never delivered. */
 function createdValue(sessionId: SessionId, rule: ScheduleCatalogEntry) {
   return {
@@ -465,7 +465,8 @@ describe('retained Schedule delivery', () => {
   })
 
   it.each(['flush', 'write'] as const)('keeps an active task without a receipt or change notification after %s failure', async (failure) => {
-    const test = await setup()
+    // With retries off, a failed delivery changes nothing stored.
+    const test = await setup({ config: { retry: { attempts: 0 } } })
     const sessionId = brandString<SessionId>('failed-delivery')
     const agent = await agentFor(test.ctx, sessionId)
     const followup = vi.spyOn(agent, 'followup')

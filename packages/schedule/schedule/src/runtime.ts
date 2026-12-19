@@ -10,6 +10,7 @@ declare module '@hackdevcode/dsh-llm' {
 }
 import { brandString } from '@hackdevcode/dsh-brand'
 import type { SessionId as SessionIdType } from '@hackdevcode/dsh-session/types'
+import { SessionLogOffset } from '@hackdevcode/dsh-session/types'
 import type { Context } from '@hackdevcode/cordis'
 import type { Agent } from '@hackdevcode/dsh-agent'
 import { SourceError } from './source-error.ts'
@@ -67,6 +68,42 @@ export interface ScheduleRuntimeLimits {
   readonly retry?: ScheduleRetryLimits
   /** Permission preset applied to Sessions started or delivered to by this runtime, when configured. */
   readonly unattendedPreset?: string
+  /** Most runs of `new`-target tasks working at once; absent means no cap. */
+  readonly maxConcurrentRuns?: number
+}
+
+/** How many of a target Session's latest events are searched for a reminder a crash left without a receipt. */
+const RECENT_EVENTS_CHECKED = 400
+
+/**
+ * Find a schedule-sourced user message carrying exactly `text` anywhere inside a value (an inbox message or an event).
+ * @param value - message or event to search.
+ * @param text - reminder text to match.
+ * @returns the message id, or undefined.
+ */
+function findScheduleMessage(value: unknown, text: string, depth = 0): string | undefined {
+  if (depth > 6 || typeof value !== 'object' || value === null) return undefined
+  if (Array.isArray(value)) {
+    for (const entry of value) {
+      const found = findScheduleMessage(entry, text, depth + 1)
+      if (found !== undefined) return found
+    }
+    return undefined
+  }
+  const record = value as Record<string, unknown>
+  const source = record['source']
+  const content = record['content']
+  if (record['role'] === 'user' && typeof record['id'] === 'string'
+    && typeof source === 'object' && source !== null && (source as Record<string, unknown>)['kind'] === 'schedule'
+    && Array.isArray(content) && content.some(part => typeof part === 'object' && part !== null
+      && (part as Record<string, unknown>)['text'] === text)) {
+    return record['id']
+  }
+  for (const entry of Object.values(record)) {
+    const found = findScheduleMessage(entry, text, depth + 1)
+    if (found !== undefined) return found
+  }
+  return undefined
 }
 
 /** Capped exponential backoff for failed deliveries. */
@@ -127,6 +164,8 @@ function batchSessionOf(task: ScheduleTask): SessionIdType | undefined {
 export class ScheduleRuntime {
   private readonly time: TimeSource
   private readonly executing = new Set<ScheduleId>()
+  /** Runs of `new`-target deliveries still working, counted against `maxConcurrentRuns`. */
+  private readonly newRuns = new Set<Promise<void>>()
   private stopping = false
 
   /**
@@ -224,6 +263,12 @@ export class ScheduleRuntime {
         }
         return { task, admitted: false }
       }
+      if (this.atRunCap(task)) {
+        if (source !== undefined) {
+          throw new SourceError(`Automation task "${id}" waits: too many scheduled runs are working.`, 'SOURCE_TASK_BUSY')
+        }
+        return { task, admitted: false }
+      }
       const overrun = await scheduleBudgetOverrun(this.ctx, task, Date.now())
       if (overrun !== undefined) {
         const stopped = this.stoppedOverBudget(task, overrun)
@@ -253,6 +298,7 @@ export class ScheduleRuntime {
         })
         await this.commit(delivered)
         committed.add(id)
+        if (task.target.kind === 'new') this.trackNewRun(target.agent)
         return { task: delivered, admitted: true }
       } finally {
         this.settle(held, committed, sent.execution)
@@ -322,6 +368,7 @@ export class ScheduleRuntime {
       const candidates: ScheduleTask[] = []
       for (const member of group) {
         if (this.nextAdmissionAt(member) > Date.now()) continue
+        if (this.atRunCap(member)) continue
         const overrun = await scheduleBudgetOverrun(this.ctx, member, Date.now())
         if (overrun !== undefined) {
           this.ctx.logger.warn(`schedule: task "${member.record.id}" stopped (${overrun.code}): ${overrun.reason}`)
@@ -359,7 +406,8 @@ export class ScheduleRuntime {
         })))
         : renderReminderFraming({ ...single.task.record, scheduledAt: single.occurrence.occurrenceAt })
       const held = deliveries.filter(({ task }) => task.target.kind !== 'new').map(({ task }) => task.record.id)
-      const sent = await this.send(target.agent, text, held)
+      // A crash between the enqueue and the receipt leaves this exact reminder in the Session: record it, do not resend.
+      const sent = await this.alreadySent(target.agent, text, held) ?? await this.send(target.agent, text, held)
       try {
         for (const { task, occurrence } of deliveries) {
           await this.commit(await this.advanced(task, occurrence, {
@@ -368,6 +416,7 @@ export class ScheduleRuntime {
           }))
           committed.add(task.record.id)
         }
+        if (deliveries.some(({ task }) => task.target.kind === 'new')) this.trackNewRun(target.agent)
       } finally {
         this.settle(held, committed, sent.execution)
       }
@@ -380,9 +429,10 @@ export class ScheduleRuntime {
       this.ctx.logger.warn(`schedule: reminders ${JSON.stringify(ids)} were not acknowledged: ${String(error)}`)
       const failed = pending.filter(member => Date.parse(member.record.scheduledAt) <= failedAt)
       const reason = error instanceof Error ? error.message : String(error)
-      // Without retries, a failed task stays exactly as stored, as it always has.
+      // Without retries, a failed task stays exactly as stored, as it always has. Without a Session controller the Host
+      // is not ready to deliver at all: that is no failed attempt, and the controller's arrival drives the task again.
       const retry = this.limits.retry
-      if (retry !== undefined && retry.attempts > 0) {
+      if (retry !== undefined && retry.attempts > 0 && await this.sessionController() !== undefined) {
         for (const member of failed) {
           // The failure is shown with the task; a write that fails too leaves only the log line above.
           try {
@@ -482,6 +532,56 @@ export class ScheduleRuntime {
       for (const id of held) this.executing.delete(id)
       throw error
     }
+  }
+
+  /**
+   * Find this exact reminder already enqueued in the target Session, as a crash after the enqueue and before the receipt
+   * leaves it, by looking in the inbox and the most recent events.
+   * @param agent - target Agent.
+   * @param text - the reminder text about to be sent.
+   * @param held - task ids that hold the target's slot, held again as a fresh send would hold them.
+   * @returns the earlier send, or undefined when it has to be sent.
+   */
+  private async alreadySent(agent: Agent, text: string, held: readonly ScheduleId[]): Promise<SentReminder | undefined> {
+    const matches = (value: unknown): string | undefined => findScheduleMessage(value, text)
+    let messageId = [...agent.inbox.nextTurn, ...agent.inbox.nextStep].map(matches).find(id => id !== undefined)
+    if (messageId === undefined) {
+      try {
+        const end = Number(agent.session.seq)
+        const events = await agent.session.readEvents(SessionLogOffset(Math.max(0, end - RECENT_EVENTS_CHECKED)))
+        messageId = events.map(matches).find(id => id !== undefined)
+      } catch (error: unknown) {
+        // Without the recent history the reminder is sent: a duplicate is better than a lost reminder.
+        this.ctx.logger.debug(`schedule: could not read recent events of Session ${agent.id}: ${String(error)}`)
+        return undefined
+      }
+    }
+    if (messageId === undefined) return undefined
+    this.ctx.logger.info(`schedule: reminder already in Session ${agent.id} after a restart; recording it without resending`)
+    for (const id of held) this.executing.add(id)
+    return {
+      messageId: messageId as SentReminder['messageId'],
+      deliveredAt: new Date(Date.now()).toISOString(),
+      execution: held.length > 0 ? agent.whenIdle() : undefined,
+    }
+  }
+
+  /** Whether a `new`-target task must wait because `maxConcurrentRuns` such runs are working. */
+  private atRunCap(task: ScheduleTask): boolean {
+    const cap = this.limits.maxConcurrentRuns
+    return task.target.kind === 'new' && cap !== undefined && this.newRuns.size >= cap
+  }
+
+  /** Count a `new`-target run until its Agent is idle, then let waiting tasks in. */
+  private trackNewRun(agent: Agent): void {
+    if (this.limits.maxConcurrentRuns === undefined) return
+    const run = agent.whenIdle()
+    this.newRuns.add(run)
+    const finish = (): void => {
+      this.newRuns.delete(run)
+      if (!this.stopping) this.requestDrive()
+    }
+    void run.then(finish, finish)
   }
 
   /** Release each uncommitted held slot now and each committed one at the target Agent's whole-agent idle boundary. */

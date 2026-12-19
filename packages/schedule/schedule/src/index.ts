@@ -104,13 +104,13 @@ export interface Config {
    */
   newSessionIntervalSeconds?: number
   /**
-   * Automatic retries after a failed delivery, with capped exponential backoff. `attempts` defaults to 0: a failed task
-   * then stays stored with its failure shown and waits for the next drive request (a change, a wake, a restart), as
-   * before. With retries, the failed task is delivered again after `initialDelaySeconds`, doubling up to
-   * `maxDelaySeconds`; once they are spent its failure is shown as dead-lettered.
+   * Automatic retries after a failed delivery, with capped exponential backoff. A failed task is delivered again after
+   * `initialDelaySeconds`, doubling up to `maxDelaySeconds`; once the attempts are spent its failure is shown as
+   * dead-lettered. `attempts: 0` turns retries off: a failed task then stays stored with its failure shown and waits for
+   * the next drive request (a change, a wake, a restart).
    */
   retry?: {
-    /** Retries after the first failure before the task is dead-lettered; 0 (default) turns retries off. */
+    /** Retries after the first failure before the task is dead-lettered; defaults to 5, and 0 turns retries off. */
     attempts?: number
     /** Seconds before the first retry, doubled after each further failure; defaults to 60. */
     initialDelaySeconds?: number
@@ -122,6 +122,11 @@ export interface Config {
    * `unattended-safe` in a daemon Host). Interactive Sessions created outside Schedule keep the Host default.
    */
   unattendedPreset?: string
+  /**
+   * Most scheduled runs that create a new Session working at the same time; a due task over the cap waits until one
+   * finishes. Defaults to 4.
+   */
+  maxConcurrentRuns?: number
 }
 
 /** Retained delivery-history window applied when the deployment states none. */
@@ -264,11 +269,13 @@ export class ScheduleService extends TypertRemoteService {
     newSessionIntervalSeconds: z.number().step(1).min(MIN_EVERY_INTERVAL_SECONDS).max(604_800)
       .default(DEFAULT_NEW_SESSION_INTERVAL_SECONDS),
     retry: z.object({
-      attempts: z.number().step(1).min(0).max(100).default(0),
+      attempts: z.number().step(1).min(0).max(100).default(5),
       initialDelaySeconds: z.number().step(1).min(1).max(86_400).default(60),
       maxDelaySeconds: z.number().step(1).min(1).max(604_800).default(3_600),
-    }).default({ attempts: 0, initialDelaySeconds: 60, maxDelaySeconds: 3_600 }),
+    }).default({ attempts: 5, initialDelaySeconds: 60, maxDelaySeconds: 3_600 }),
     unattendedPreset: z.string(),
+    maxConcurrentRuns: z.number().step(1).min(1).max(64).default(4)
+      .description('Most scheduled runs that create a new Session working at the same time.'),
   })
 
   /** Resolved retention and admission limits shared with the runtime that appends acknowledgments. */
@@ -312,10 +319,11 @@ export class ScheduleService extends TypertRemoteService {
       },
       newSessionIntervalMs: (config.newSessionIntervalSeconds ?? DEFAULT_NEW_SESSION_INTERVAL_SECONDS) * 1_000,
       retry: {
-        attempts: config.retry?.attempts ?? 0,
+        attempts: config.retry?.attempts ?? 5,
         initialDelayMs: (config.retry?.initialDelaySeconds ?? 60) * 1_000,
         maxDelayMs: Math.max(config.retry?.initialDelaySeconds ?? 60, config.retry?.maxDelaySeconds ?? 3_600) * 1_000,
       },
+      maxConcurrentRuns: config.maxConcurrentRuns ?? 4,
       ...config.unattendedPreset !== undefined && config.unattendedPreset.trim() !== ''
         ? { unattendedPreset: config.unattendedPreset.trim() }
         : {},

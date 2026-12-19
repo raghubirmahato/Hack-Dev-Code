@@ -154,6 +154,30 @@ it.each(['new_once', 'new'] as const)('keeps a stored %s task and reports failur
   }
 })
 
+it('holds a fresh-Session task while maxConcurrentRuns runs are working, then delivers it', async () => {
+  const rrule = 'DTSTART:20260916T000001Z\nRRULE:FREQ=DAILY;COUNT=1'
+  const tasks = ['first', 'second'].map(id => seededTask(
+    createRRuleScheduleRecord(brandString<ScheduleId>(id), id, 'Do work', rrule, Date.now()), { kind: 'new', create: {} }, {},
+  ))
+  const test = await setup(tasks, { ...LIMITS, maxConcurrentRuns: 1 })
+  let finish: () => void = () => {}
+  const working = new Promise<void>((resolve) => { finish = resolve })
+  test.createSession.mockImplementation(async (request) => {
+    if (request.sessionId === undefined) throw new Error('expected reserved Session id')
+    const agent = await agentFor(test.ctx, request.sessionId)
+    agent.whenIdle = () => working
+    test.agents.set(request.sessionId, agent)
+    return { sessionId: request.sessionId }
+  })
+  test.runtime.requestDrive()
+  await vi.advanceTimersByTimeAsync(1000)
+  expect(test.createSession).toHaveBeenCalledOnce()
+  finish()
+  await vi.advanceTimersByTimeAsync(1000)
+  expect(test.createSession).toHaveBeenCalledTimes(2)
+  expect(tasks.every(item => item.lastDelivery !== undefined)).toBe(true)
+})
+
 it('persists a pending identity before creating a new Session for an occurrence', async () => {
   const tasks = [task({ kind: 'new', create: {} })]
   const test = await setup(tasks)

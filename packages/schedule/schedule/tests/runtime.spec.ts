@@ -311,6 +311,24 @@ describe('Host Schedule timer', () => {
     expect(test.followup).toHaveBeenCalledTimes(1)
   })
 
+  it('records a reminder a crash left in the Session instead of sending it again', async () => {
+    const tasks = [task(createAfterScheduleRecord(brandString<ScheduleId>('once'), 'Water plants', 1, Date.now() - 2000, 'Water plants'))]
+    const test = await setup(tasks)
+    test.flush.mockRejectedValueOnce(new Error('crash after enqueue'))
+    test.runtime.requestDrive()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(test.followup).toHaveBeenCalledTimes(1)
+    expect(test.commit).not.toHaveBeenCalled()
+    // The enqueued reminder survived in the Session; the receipt did not.
+    const queued = test.followup.mock.calls[0]![0]
+    Object.defineProperty(test.agent, 'inbox', { value: { nextTurn: [queued], nextStep: [], remove: vi.fn() } })
+    test.runtime.requestDrive()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(test.followup).toHaveBeenCalledTimes(1)
+    expect(test.commit).toHaveBeenCalledTimes(1)
+    expect(tasks[0]!.lastDelivery?.messageId).toBe(queued.id)
+  })
+
   it('keeps the task when Session durability fails after enqueue', async () => {
     const tasks = [task(createAfterScheduleRecord(brandString<ScheduleId>('uncertain'), 'Uncertain', 1, Date.now() - 2000, 'Uncertain'))]
     const test = await setup(tasks)

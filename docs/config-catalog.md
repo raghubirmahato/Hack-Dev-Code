@@ -5058,13 +5058,13 @@ export interface Config {
    */
   newSessionIntervalSeconds?: number
   /**
-   * Automatic retries after a failed delivery, with capped exponential backoff. `attempts` defaults to 0: a failed task
-   * then stays stored with its failure shown and waits for the next drive request (a change, a wake, a restart), as
-   * before. With retries, the failed task is delivered again after `initialDelaySeconds`, doubling up to
-   * `maxDelaySeconds`; once they are spent its failure is shown as dead-lettered.
+   * Automatic retries after a failed delivery, with capped exponential backoff. A failed task is delivered again after
+   * `initialDelaySeconds`, doubling up to `maxDelaySeconds`; once the attempts are spent its failure is shown as
+   * dead-lettered. `attempts: 0` turns retries off: a failed task then stays stored with its failure shown and waits for
+   * the next drive request (a change, a wake, a restart).
    */
   retry?: {
-    /** Retries after the first failure before the task is dead-lettered; 0 (default) turns retries off. */
+    /** Retries after the first failure before the task is dead-lettered; defaults to 5, and 0 turns retries off. */
     attempts?: number
     /** Seconds before the first retry, doubled after each further failure; defaults to 60. */
     initialDelaySeconds?: number
@@ -5076,6 +5076,11 @@ export interface Config {
    * `unattended-safe` in a daemon Host). Interactive Sessions created outside Schedule keep the Host default.
    */
   unattendedPreset?: string
+  /**
+   * Most scheduled runs that create a new Session working at the same time; a due task over the cap waits until one
+   * finishes. Defaults to 4.
+   */
+  maxConcurrentRuns?: number
 }
 ```
 <!-- END GENERATED config-catalog:@hackdevcode/dsh-schedule -->

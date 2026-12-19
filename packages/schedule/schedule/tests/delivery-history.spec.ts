@@ -174,7 +174,8 @@ it.each(['every', 'daily'] as const)('retains real %s receipts and immutable pro
 })
 
 it.each(['flush-false', 'flush-reject', 'put'] as const)('publishes no additional history or notification after %s failure', async (failure) => {
-  const test = await setup()
+  // With retries off, a failed delivery changes nothing stored.
+  const test = await setup({ config: { retry: { attempts: 0 } } })
   const agent = await agentFor(test.ctx, sessionId)
   const followup = vi.spyOn(agent, 'followup')
   test.resolve.mockResolvedValue({ agent })
