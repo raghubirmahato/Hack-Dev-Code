@@ -6,6 +6,7 @@ import { executeToolFixture } from '@hackdevcode/dsh-tool-testkit'
 import * as NativeToolRegistry from '@hackdevcode/dsh-tool-registry-native'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { Context } from '@hackdevcode/cordis'
+import { sessionEnded } from '../src/index.ts'
 import ComputerUseRegistry from '@hackdevcode/dsh-computer-use'
 import { brandString } from '@hackdevcode/dsh-brand'
 import type { ComputerUseProviderName } from '@hackdevcode/dsh-computer-use/types'
@@ -300,5 +301,19 @@ describe('Cua Driver native provider', () => {
     expect(events[0]).toMatchObject({ tool: 'cua_driver_native__click', phase: 'start', action: 'click', target: { x: 15, y: 25 } })
     expect(events[1]).toMatchObject({ tool: 'cua_driver_native__click', phase: 'finish', ok: true, target: { x: 15, y: 25 } })
     await fiber.dispose()
+  })
+})
+
+describe('an ended Cua Driver session', () => {
+  it('is recognized from the refusal the driver returns, by its code or its text', () => {
+    const refusal = {
+      content: [{ type: 'text', text: 'this session has ended; call start_session explicitly to reuse its label' }],
+      isError: true,
+      structuredContent: { refusal: { code: 'session_ended', message: 'this session has ended' } },
+    }
+    expect(sessionEnded(refusal)).toBe(true)
+    expect(sessionEnded({ ...refusal, structuredContent: undefined })).toBe(true)
+    expect(sessionEnded({ ...refusal, isError: false })).toBe(false)
+    expect(sessionEnded({ content: [{ type: 'text', text: 'window not found' }], isError: true })).toBe(false)
   })
 })

@@ -132,6 +132,40 @@ export const WAYLAND_SCREENSHOT = 'f="$1"; '
   + 'elif command -v spectacle >/dev/null 2>&1 && spectacle -b -n -f -o "$f" 2>/dev/null; then echo spectacle; '
   + 'else exit 3; fi'
 
+/**
+ * Python that takes a screenshot through the desktop portal (`org.freedesktop.portal.Screenshot`, non-interactive) and
+ * moves it to argv[1]; prints `portal`. GNOME offers no other capture route to ordinary programs: grim needs wlroots and
+ * gnome-screenshot is often absent. GNOME asks the person once to allow screenshots and remembers the answer; a capture
+ * then takes about 0.75 s on Kali with GNOME 51.
+ */
+export const PORTAL_SCREENSHOT = [
+  'import shutil, sys, urllib.parse, urllib.request',
+  'from gi.repository import Gio, GLib',
+  'out = sys.argv[1]',
+  'bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)',
+  'sender = bus.get_unique_name()[1:].replace(\'.\', \'_\')',
+  'token = \'hackdev%d\' % GLib.random_int_range(0, 1 << 30)',
+  'path = \'/org/freedesktop/portal/desktop/request/%s/%s\' % (sender, token)',
+  'loop = GLib.MainLoop()',
+  'result = {}',
+  'def on_response(_c, _s, _p, _i, _n, params):',
+  '    code, data = params.unpack()',
+  '    result[\'code\'] = code',
+  '    result[\'uri\'] = data.get(\'uri\')',
+  '    loop.quit()',
+  'bus.signal_subscribe(\'org.freedesktop.portal.Desktop\', \'org.freedesktop.portal.Request\', \'Response\', path, None, Gio.DBusSignalFlags.NO_MATCH_RULE, on_response)',
+  'bus.call_sync(\'org.freedesktop.portal.Desktop\', \'/org/freedesktop/portal/desktop\', \'org.freedesktop.portal.Screenshot\', \'Screenshot\',',
+  '              GLib.Variant(\'(sa{sv})\', (\'\', {\'handle_token\': GLib.Variant(\'s\', token), \'interactive\': GLib.Variant(\'b\', False)})),',
+  '              None, Gio.DBusCallFlags.NONE, 30000, None)',
+  'GLib.timeout_add_seconds(60, loop.quit)',
+  'loop.run()',
+  'if result.get(\'code\') != 0 or not result.get(\'uri\'):',
+  '    print(\'PORTAL_FAILED %s\' % result.get(\'code\')); sys.exit(4)',
+  'src = urllib.request.url2pathname(urllib.parse.urlparse(result[\'uri\']).path)',
+  'shutil.move(src, out)',
+  'print(\'portal\')',
+].join('\n')
+
 /** Shell script that pastes $1 through the Wayland clipboard with ydotool and restores the earlier text; prints PASTED. */
 export const WAYLAND_PASTE = 'command -v wl-copy >/dev/null 2>&1 || exit 3; '
   + 'old=$(wl-paste --no-newline 2>/dev/null); had=$?; '

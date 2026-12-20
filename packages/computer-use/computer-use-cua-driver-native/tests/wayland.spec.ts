@@ -177,7 +177,13 @@ describe('Linux backend in a Wayland session', () => {
     const convert = calls.find(call => call[0] === 'convert')
     // The physical capture is first brought to the logical desktop size.
     expect(convert?.slice(2)).toEqual(['-resize', '1920x1080!', '-resize', '960x960>', '/tmp/out.png'])
-    const failing = recorder({ 'wlr-randr': JSON.stringify([{ name: 'eDP-1', modes: [{ width: 800, height: 600, current: true }] }]), sh: new Error('exit 3') })
+    const display = JSON.stringify([{ name: 'eDP-1', modes: [{ width: 800, height: 600, current: true }] }])
+    // GNOME: grim and the other tools fail, and the desktop portal takes the screenshot.
+    const portal = recorder({ 'wlr-randr': display, sh: new Error('exit 3'), python3: 'portal\n' })
+    await linuxBackend(portal.run, WAYLAND).capture('/tmp/p.png', undefined, 800)
+    const asked = portal.calls.find(call => call[0] === 'python3')
+    expect(asked?.[2]).toContain('org.freedesktop.portal.Screenshot')
+    const failing = recorder({ 'wlr-randr': display, sh: new Error('exit 3'), python3: new Error('exit 4') })
     await expect(linuxBackend(failing.run, WAYLAND).capture('/tmp/x.png', undefined, 1280)).rejects.toThrow('install grim')
   })
 

@@ -123,6 +123,17 @@ On macOS, cursor-overlay operations may return facility_unavailable even when sc
  * @param ctx - context providing the exclusive registration and tool services.
  * @returns after native import, runtime creation, and tool discovery complete.
  */
+/**
+ * Whether a driver result is the refusal for a labelled session that has ended.
+ * @param parsed - the tool result.
+ * @returns true when the driver asks for start_session to reuse the label.
+ */
+export function sessionEnded(parsed: unknown): boolean {
+  if (typeof parsed !== 'object' || parsed === null || (parsed as { readonly isError?: unknown }).isError !== true) return false
+  const refusal = (parsed as { readonly structuredContent?: { readonly refusal?: { readonly code?: unknown } } }).structuredContent?.refusal
+  return refusal?.code === 'session_ended' || /this session has ended/iu.test(JSON.stringify(parsed))
+}
+
 export async function apply(ctx: Context, config: Config = {}): Promise<void> {
   const essentialOnly = (config.toolset ?? 'essential') === 'essential'
   const onDemand = config.onDemand !== false
@@ -196,16 +207,25 @@ export async function apply(ctx: Context, config: Config = {}): Promise<void> {
           combined.throwIfAborted()
           const sent = withSnapshotDefaults(tool.name, snapshots.complete(args))
           const payload = JSON.stringify(sent)
-          const result = await activeDriver.callTool(tool.name, payload, { signal: combined }).catch((error: unknown) => {
+          const invoke = async (name: string, body: string): Promise<unknown> => {
+            const result = await activeDriver.callTool(name, body, { signal: combined }).catch((error: unknown) => {
+              combined.throwIfAborted()
+              throw new CuaDriverError(error instanceof Error ? error.message : String(error), 'CUA_DRIVER_FAILED', { cause: error })
+            })
             combined.throwIfAborted()
-            throw new CuaDriverError(error instanceof Error ? error.message : String(error), 'CUA_DRIVER_FAILED', { cause: error })
-          })
-          combined.throwIfAborted()
-          let parsed: unknown
-          try {
-            parsed = JSON.parse(result.rawJson)
-          } catch (error) {
-            throw new CuaDriverError(`Cua Driver tool "${tool.name}" returned a result that is not JSON`, 'CUA_DRIVER_INVALID_RESULT', { cause: error })
+            try {
+              return JSON.parse(result.rawJson) as unknown
+            } catch (error) {
+              throw new CuaDriverError(`Cua Driver tool "${name}" returned a result that is not JSON`, 'CUA_DRIVER_INVALID_RESULT', { cause: error })
+            }
+          }
+          let parsed = await invoke(tool.name, payload)
+          // A labelled session ends when the driver cleans it up (idle, a restart, an end_session); the driver then refuses
+          // every call that names the label until start_session reuses it. Start it again and repeat the call once.
+          const label = (sent as { readonly session?: unknown }).session
+          if (typeof label === 'string' && label !== '' && tool.name !== 'start_session' && tool.name !== 'end_session' && sessionEnded(parsed)) {
+            await invoke('start_session', JSON.stringify({ session: label }))
+            parsed = await invoke(tool.name, payload)
           }
           snapshots.remember(tool.name, sent, parsed)
           return withSnapshotIdentity(tool.name, parsed)

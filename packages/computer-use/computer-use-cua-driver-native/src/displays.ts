@@ -41,7 +41,7 @@ import type { CuaDriverErrorCode } from './error.ts'
 import { observeToolActions } from './events.ts'
 import {
   gvariantString, parseKdotoolGeometry, parseWindowCalls,
-  WAYLAND_HELPERS, WAYLAND_PASTE, WAYLAND_SCREENSHOT, isWaylandSession, parseHyprClients, parseSwayTree, parseWlrRandr,
+  PORTAL_SCREENSHOT, WAYLAND_HELPERS, WAYLAND_PASTE, WAYLAND_SCREENSHOT, isWaylandSession, parseHyprClients, parseSwayTree, parseWlrRandr,
   ydotoolClickCode, ydotoolHoldArgs, ydotoolKeyArgs, ydotoolMoveArgs,
 } from './wayland.ts'
 import {
@@ -1918,10 +1918,14 @@ export function linuxBackend(
     // Wayland compositors do not let a client read the screen through X11; their own screenshot tool does.
     const whole = join(await mkdtemp(join(tmpdir(), 'hackdev-shot-')), 'desktop.png')
     try {
-      await run('sh', ['-c', WAYLAND_SCREENSHOT, 'sh', whole]).catch((error: unknown) => {
+      // GNOME and KDE also capture through the desktop portal, which needs no extra package; it asks the person once.
+      const capture = (): Promise<string> => run('sh', ['-c', WAYLAND_SCREENSHOT, 'sh', whole])
+        .catch(() => run('python3', ['-c', PORTAL_SCREENSHOT, whole], 75_000))
+      await capture().catch((error: unknown) => {
         throw new CuaDriverError(
-          `no screenshot tool worked in this Wayland session (${String(error instanceof Error ? error.message : error)}); `
-          + 'install grim (Sway, Hyprland and other wlroots compositors), gnome-screenshot (GNOME) or spectacle (KDE)',
+          `no screenshot tool worked in this Wayland session (${String(error instanceof Error ? error.message : error).slice(0, 300)}); `
+          + 'on GNOME or KDE allow screenshots when the desktop asks; elsewhere install grim (Sway, Hyprland and other wlroots '
+          + 'compositors), gnome-screenshot (GNOME) or spectacle (KDE)',
           'CUA_DRIVER_UNAVAILABLE',
           { cause: error },
         )
