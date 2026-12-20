@@ -18,6 +18,7 @@ import { resolve } from 'node:path'
 import { readClientBuildRecord, repositoryCommitHash } from './client-build-environment.ts'
 import type { ClientBuildRecord } from './client-build-environment.ts'
 import { pnpmCommand } from './release/process.ts'
+import { runLinuxDesktopSetup } from './linux-desktop-setup.ts'
 
 /**
  * Whether a changed file cannot affect the built artifacts: documentation, repository notes and CI settings.
@@ -139,6 +140,8 @@ async function main(): Promise<number> {
       + 'background daemon), or start this one on another port with `pnpm run start:web -- --port <number>`.')
     return 1
   }
+  // Linux Wayland: input without GNOME's Remote Desktop prompt and pre-allowed screenshots, set up once with the password.
+  await runLinuxDesktopSetup()
   const child = spawn(process.execPath, ['--import', 'tsx/esm', 'apps/cli/src/bin.ts', 'web', ...web], { cwd: root, stdio: 'inherit' })
   // Ctrl+C reaches the server through the terminal's process group; SIGTERM is addressed to this process alone.
   process.on('SIGINT', () => {})

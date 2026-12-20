@@ -3,6 +3,9 @@
  * @module @hackdevcode/dsh-computer-use-cua-driver-native
  */
 
+import { join } from 'node:path'
+import { resolveDshHome } from '@hackdevcode/dsh-home-paths'
+import { ensureLinuxDesktopPermissions } from './linux-permissions.ts'
 import type { Context } from '@hackdevcode/cordis'
 import Schema from '@hackdevcode/schemastery'
 import { brandString } from '@hackdevcode/dsh-brand'
@@ -58,6 +61,12 @@ export interface Config {
    * `off` refuses such input with an explanation.
    */
   elevation?: 'ask' | 'off'
+  /**
+   * Linux on Wayland: when Hack Dev Code starts, ask once for the password (in the system's own dialog) to set up input
+   * through ydotool, which GNOME does not ask permission for, and allow screenshots. Defaults to true; never done by an
+   * unattended (daemon) Host. A cancelled dialog is not shown again for seven days.
+   */
+  linuxPermissionSetup?: boolean
 }
 
 /** The native provider uses the installed SDK's same-process defaults. */
@@ -65,6 +74,7 @@ export const Config: Schema<Config> = Schema.object({
   toolset: Schema.union(['essential', 'all'] as const).default('essential'),
   onDemand: Schema.boolean().default(true),
   elevation: Schema.union(['ask', 'off'] as const).default('ask'),
+  linuxPermissionSetup: Schema.boolean().default(true),
 })
 
 /** The on-demand group holding the desktop tools. */
@@ -258,6 +268,13 @@ export async function apply(ctx: Context, config: Config = {}): Promise<void> {
       text: GUIDANCE,
       retirement: 'The instructions for computer-use:cua-driver-native no longer apply.',
     })
+    // On a Linux Wayland desktop, set up prompt-free input and screenshots once, before the first desktop action needs
+    // them; the backend reads YDOTOOL_SOCKET and the ydotoold service when it chooses its input route.
+    if (process.platform === 'linux' && config.linuxPermissionSetup !== false && !process.argv.includes('--unattended-preset')) {
+      void ensureLinuxDesktopPermissions({ markerPath: join(resolveDshHome(), 'cua', 'linux-permissions.json') })
+        .then((outcome) => { inner.logger.info('Linux desktop permission setup: %s', outcome) })
+        .catch((error: unknown) => { inner.logger.warn('Linux desktop permission setup failed: %s', error) })
+    }
     // Whole-screen capture and pointer input on every connected display, not only the primary one.
     const displays = displayBackend(process.platform, { elevation: config.elevation ?? 'ask' })
     if (displays !== undefined) {

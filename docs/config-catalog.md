@@ -1277,6 +1277,12 @@ export interface Config {
    * `off` refuses such input with an explanation.
    */
   elevation?: 'ask' | 'off'
+  /**
+   * Linux on Wayland: when Hack Dev Code starts, ask once for the password (in the system's own dialog) to set up input
+   * through ydotool, which GNOME does not ask permission for, and allow screenshots. Defaults to true; never done by an
+   * unattended (daemon) Host. A cancelled dialog is not shown again for seven days.
+   */
+  linuxPermissionSetup?: boolean
 }
 ```
 <!-- END GENERATED config-catalog:@hackdevcode/dsh-computer-use-cua-driver-native -->
