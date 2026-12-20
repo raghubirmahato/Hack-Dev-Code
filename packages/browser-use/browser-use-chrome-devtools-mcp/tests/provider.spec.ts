@@ -1,4 +1,7 @@
-import { existsSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { createServer } from 'node:net'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { Context } from '@hackdevcode/cordis'
 import { afterEach, expect, it, vi } from 'vitest'
 import { mountSessionMcp } from '@hackdevcode/dsh-browser-use-runtime/mcp'
@@ -88,6 +91,38 @@ it('falls back to a persistent launch in site mode when no website profile sessi
     '--no-usage-statistics', '--headless=false', '--experimental-vision', '--screenshot-max-width', '1280',
     '--category-performance=false', '--category-emulation=false',
   ])
+})
+
+// macOS keeps Chrome's folder under the home directory, which the test cannot point elsewhere.
+it.skipIf(process.platform === 'darwin')('uses the person\'s running Chrome through the shared relay when it allows remote debugging, and the fallback when it does not', async () => {
+  // A Chrome user data folder whose DevToolsActivePort names a port that answers, as a running Chrome writes it.
+  const home = mkdtempSync(join(tmpdir(), 'hackdev-chrome-home-'))
+  const userData = process.platform === 'win32' ? join(home, 'Google', 'Chrome', 'User Data') : join(home, 'google-chrome')
+  mkdirSync(userData, { recursive: true })
+  const server = createServer(() => {})
+  await new Promise<void>((resolve) => { server.listen(0, '127.0.0.1', resolve) })
+  const saved = { LOCALAPPDATA: process.env['LOCALAPPDATA'], XDG_CONFIG_HOME: process.env['XDG_CONFIG_HOME'] }
+  process.env['LOCALAPPDATA'] = home
+  process.env['XDG_CONFIG_HOME'] = home
+  const ctx = new Context()
+  try {
+    await Provider.apply(ctx, Provider.Config({ mode: 'site', headless: false, isolated: false, preferRunningChrome: true }))
+    const options = vi.mocked(mountSessionMcp).mock.calls.at(-1)![1]
+    // Not allowed yet: the fallback launch.
+    expect((await options.resolveArgs!()).slice(1)).toContain('--headless=false')
+    writeFileSync(join(userData, 'DevToolsActivePort'), `${String((server.address() as { port: number }).port)}\n/devtools/browser/abc\n`)
+    const args = (await options.resolveArgs!()).slice(1)
+    expect(args[1]).toBe('--ws-endpoint')
+    expect(args[2]).toMatch(/^ws:\/\/127\.0\.0\.1:\d+\/devtools\/browser\/[0-9a-f]+$/u)
+    // Every Session shares the one relay, so Chrome asks the person once.
+    expect((await options.resolveArgs!()).slice(1)[2]).toBe(args[2])
+  } finally {
+    await ctx.fiber.dispose()
+    process.env['LOCALAPPDATA'] = saved.LOCALAPPDATA
+    process.env['XDG_CONFIG_HOME'] = saved.XDG_CONFIG_HOME
+    await new Promise<void>((resolve) => { server.close(() => { resolve() }) })
+    rmSync(home, { recursive: true, force: true })
+  }
 })
 
 it('attaches site mode to the signed-in website browser profile selected from the directory', async () => {

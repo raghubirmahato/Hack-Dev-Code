@@ -668,6 +668,17 @@ export interface ChromeSiteConfig extends ChromeCapabilities {
   channel?: ChromeChannel
   /** Initial window size for the fallback launch such as `1280x800`. */
   viewport?: string
+  /**
+   * Use the person's own running Chrome, in their own profile with its sign-ins, whenever it allows remote debugging
+   * (Chrome 144 or newer, switched on once at chrome://inspect/#remote-debugging); a website session or the fallback
+   * launch is used otherwise. Checked when each Session opens.
+   */
+  preferRunningChrome?: boolean
+  /**
+   * When Hack Dev Code starts and Chrome is installed but does not allow remote debugging, open that settings page in
+   * Chrome once so the person can allow it. Never done for unattended (daemon) runs.
+   */
+  askForRemoteDebugging?: boolean
 }
 
 /** Capabilities shared by every Chrome connection mode. */

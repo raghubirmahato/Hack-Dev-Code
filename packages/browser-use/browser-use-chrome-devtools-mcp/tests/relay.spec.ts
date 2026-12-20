@@ -621,3 +621,29 @@ describe('Chrome relay multi-client isolation', () => {
     await clientD.close()
   })
 })
+
+describe('Chrome relay in the person\'s own profile', () => {
+  it('opens new tabs without a private context, so they get the profile\'s sign-ins, and keeps each tab with its client', async () => {
+    const chrome = await fakeMultiContextChrome({})
+    cleanups.push(chrome.close)
+    const relay = new CdpRelay(async () => chrome.url, undefined, { isolateContexts: false })
+    const url = await relay.start()
+    cleanups.push(() => relay.close())
+
+    const first = await client(url)
+    const second = await client(url)
+    first.send({ id: 1, method: 'Target.createTarget', params: { url: 'https://mail.example' } })
+    await first.until(() => first.inbox.some(message => message['id'] === 1))
+    const created = chrome.received.find(message => message.method === 'Target.createTarget')
+    expect(created?.params?.['browserContextId']).toBeUndefined()
+    expect(chrome.received.some(message => message.method === 'Target.createBrowserContext')).toBe(false)
+    const targetId = (first.inbox.find(message => message['id'] === 1)?.['result'] as { targetId?: string } | undefined)?.targetId
+    expect(typeof targetId).toBe('string')
+    // The other client cannot take over the first client's tab.
+    second.send({ id: 7, method: 'Target.attachToTarget', params: { targetId, flatten: true } })
+    await second.until(() => second.inbox.some(message => message['id'] === 7))
+    expect(second.inbox.find(message => message['id'] === 7)?.['error']).toBeDefined()
+    await first.close()
+    await second.close()
+  })
+})

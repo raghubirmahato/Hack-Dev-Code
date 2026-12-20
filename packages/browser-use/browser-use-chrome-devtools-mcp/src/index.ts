@@ -8,6 +8,7 @@ import type { BrowserMcpAttachConfig, BrowserMcpLaunchConfig } from '@hackdevcod
 // Type-only: the optional website-session directory resolved through `ctx.get`.
 import type { McpDirectoryControl, SiteStatus } from '@hackdevcode/dsh-mcp-directory'
 import type {} from '@hackdevcode/dsh-working-directory'
+import { chromeExecutable, openRemoteDebuggingPage, remoteDebuggingAllowed } from './chrome-access.ts'
 import { CdpRelay, chromeUserDataDir, readChromeEndpoint } from './relay.ts'
 
 /** Cordis identity for the Chrome DevTools MCP browser provider. */
@@ -91,6 +92,17 @@ export interface ChromeSiteConfig extends ChromeCapabilities {
   channel?: ChromeChannel
   /** Initial window size for the fallback launch such as `1280x800`. */
   viewport?: string
+  /**
+   * Use the person's own running Chrome, in their own profile with its sign-ins, whenever it allows remote debugging
+   * (Chrome 144 or newer, switched on once at chrome://inspect/#remote-debugging); a website session or the fallback
+   * launch is used otherwise. Checked when each Session opens.
+   */
+  preferRunningChrome?: boolean
+  /**
+   * When Hack Dev Code starts and Chrome is installed but does not allow remote debugging, open that settings page in
+   * Chrome once so the person can allow it. Never done for unattended (daemon) runs.
+   */
+  askForRemoteDebugging?: boolean
 }
 
 /** Fixed Chromium launch, debugging-endpoint attachment, connection to the running Chrome, or signed-in site attachment. */
@@ -101,7 +113,7 @@ const channel = Schema.union(['stable', 'beta', 'dev', 'canary'] as const)
 /** The on-demand group holding the Chrome tools. */
 export const CHROME_GROUP = {
   name: 'chrome',
-  description: 'control Google Chrome: open, read and switch tabs, click, fill forms, run page scripts, take screenshots, read console and network.',
+  description: 'control Google Chrome, the person\'s own signed-in Chrome when it allows remote debugging: open, read and switch tabs, click, fill forms, run page scripts, take screenshots, read console and network. Prefer it to desktop control for anything on a website.',
 }
 
 /** Accepted input: a launch may leave `headless` out, which means true. */
@@ -151,6 +163,8 @@ export const Config: Schema<ConfigInput, Config> = Schema.union([
   Schema.object({
     mode: Schema.const('site').required(),
     site: Schema.string().pattern(/^[a-z][a-z0-9-]{0,31}$/u),
+    preferRunningChrome: Schema.boolean(),
+    askForRemoteDebugging: Schema.boolean(),
     headless: Schema.boolean().default(true),
     executablePath: Schema.string().pattern(/\S/u),
     toolCallTimeoutMs: Schema.number().min(1),
@@ -247,6 +261,22 @@ function mount(ctx: Context, config: Config, relay?: string): void {
  */
 function mountSite(ctx: Context, config: ChromeSiteConfig): void {
   const cli = fileURLToPath(import.meta.resolve('chrome-devtools-mcp/build/src/bin/chrome-devtools-mcp.js'))
+  const userDataDir = chromeUserDataDir(config.channel)
+  // One relay for every Session, so Chrome asks the person to allow the connection once.
+  let relay: Promise<string> | undefined
+  const runningChrome = (): Promise<string> => {
+    if (relay !== undefined) return relay
+    const opened = new CdpRelay(() => readChromeEndpoint(userDataDir), undefined, { isolateContexts: false })
+    ctx.effect(() => () => { void opened.close() }, 'chrome.running-relay')
+    relay = opened.start().catch((error: unknown) => {
+      relay = undefined
+      throw error
+    })
+    return relay
+  }
+  if (config.askForRemoteDebugging === true && !unattendedHost()) {
+    void askForRemoteDebugging(ctx, config.channel, userDataDir)
+  }
   mountSessionMcp(ctx, {
     name: 'chrome-devtools-mcp',
     // Website sessions share one signed-in browser; fallback launches own their browser per Session.
@@ -254,6 +284,10 @@ function mountSite(ctx: Context, config: ChromeSiteConfig): void {
     command: process.execPath,
     args: [],
     resolveArgs: async () => {
+      if (config.preferRunningChrome === true && await remoteDebuggingAllowed(userDataDir)) {
+        const endpoint = await runningChrome()
+        return [cli, ...chromeArgs({ ...capabilitiesOf(config), mode: 'connect' }, endpoint)]
+      }
       const websocket = await siteWebSocketUrl(ctx, config)
       if (websocket === undefined) return [cli, ...chromeArgs(launchConfigFromSite(config))]
       return [cli, ...chromeArgs(attachConfigFromSite(config, websocket))]
@@ -261,6 +295,28 @@ function mountSite(ctx: Context, config: ChromeSiteConfig): void {
     ...config.onDemand === false ? {} : { toolGroup: CHROME_GROUP },
     ...config.toolCallTimeoutMs === undefined ? {} : { toolCallTimeoutMs: config.toolCallTimeoutMs },
   })
+}
+
+/**
+ * Whether this Host runs unattended (the background daemon starts it with `--unattended-preset`), where nobody is
+ * there to answer a Chrome settings page.
+ * @returns true for an unattended Host.
+ */
+function unattendedHost(): boolean {
+  return process.argv.includes('--unattended-preset')
+}
+
+/**
+ * Ask the person, once per start, to allow remote debugging in Chrome when it is installed and does not allow it.
+ * @param ctx - provider context for logging.
+ * @param channel - Chrome release channel.
+ * @param userDataDir - Chrome's user data folder.
+ */
+async function askForRemoteDebugging(ctx: Context, channel: ChromeChannel | undefined, userDataDir: string): Promise<void> {
+  const executable = chromeExecutable(channel)
+  if (executable === undefined || await remoteDebuggingAllowed(userDataDir)) return
+  ctx.logger.info('browser-use: Chrome does not allow remote debugging; opening chrome://inspect/#remote-debugging so the person can allow it')
+  openRemoteDebuggingPage(executable)
 }
 
 /**

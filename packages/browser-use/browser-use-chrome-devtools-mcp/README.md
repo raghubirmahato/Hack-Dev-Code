@@ -37,6 +37,8 @@ Use `mode: attach` and set `endpoint` to an HTTP(S) debugging URL or WS(S) brows
 
 Use `mode: site` to attach each new Session to a signed-in website session from the MCP directory when one is enabled with a Chrome profile binding. By default the first such session is selected; set `site` to pin one website session id. The provider fetches the website's loopback `/json/version` endpoint when the Session opens, so the site browser starts or reattaches then, and passes its browser WebSocket URL to Chrome DevTools MCP. When no website session with a profile binding exists, or the MCP directory service is not mounted, `mode: site` falls back to a normal launch using the same `headless`, `isolated`, `userDataDir`, `channel`, `viewport`, `executablePath`, and capability fields. An explicitly pinned `site` that is missing or fails to start is reported as a browser startup failure for that Session. The CUA bundle uses `mode: site` with `headless: false`, `isolated: false`, and vision enabled, so a signed-in site profile is reused automatically and otherwise a persistent Chrome is launched.
 
+With `preferRunningChrome: true` (the CUA bundle sets it), each new Session first checks whether the person's own Chrome allows remote debugging: Chrome 144 and newer writes `DevToolsActivePort` in its user data folder after the person ticks "Allow remote debugging for this browser instance" at chrome://inspect/#remote-debugging, and the port must answer. When it does, the Session uses that Chrome through one relay shared by every Session (Chrome asks the person to allow the connection once), and the agent's new tabs open in the person's own profile, with their sign-ins, instead of a private context; each tab still belongs to the Session that opened it. Otherwise the website session or fallback launch above is used. With `askForRemoteDebugging: true` (also set by the bundle), starting Hack Dev Code opens that chrome://inspect page in Chrome once when Chrome is installed but does not allow remote debugging yet; an unattended Host (the daemon, started with `--unattended-preset`) never does.
+
 | Field | Default | Meaning |
 |---|---|---|
 | `mode` | required | `launch`, `attach`, `connect` or `site`, fixed for this provider activation |
@@ -44,6 +46,8 @@ Use `mode: site` to attach each new Session to a signed-in website session from 
 | `executablePath` | upstream discovery | Chromium executable for launch |
 | `endpoint` | required for attach | Existing browser debugging endpoint |
 | `site` | first enabled profile-bound site | Website session id to attach to in `site` mode |
+| `preferRunningChrome` | `false` | In `site` mode, use the person's running Chrome, in their own profile, whenever it allows remote debugging |
+| `askForRemoteDebugging` | `false` | In `site` mode, open chrome://inspect/#remote-debugging once at start when Chrome does not allow it yet |
 | `toolCallTimeoutMs` | MCP client default | Per-call timeout in milliseconds |
 
 The [configuration catalog](../../../docs/config-catalog.md#hackdevcodedsh-experimental-browser-use-chrome-devtools-mcp) lists accepted fields. The profile or preset selects the browser mode.
@@ -82,7 +86,7 @@ Browser state survives turns while its live Session remains attached. The MCP se
 
 #### What the model sees
 
-Tools retain upstream descriptions and JSON schemas under `mcp__chrome-devtools-mcp__<tool>` names. Text and screenshots use the normal tool-result pipeline and Session log. Screenshots require an attachment store and an image-capable model route; other routes receive the MCP image diagnostic. The MCP client also exposes resource helpers and attributed server instructions. Browser instructions are shown only after this Session owns a connection; targeted resource requests enforce the same ownership.
+Tools retain upstream descriptions and JSON schemas under `mcp__chrome-devtools-mcp__<tool>` names. The `chrome` group's description tells the model the tools drive the person's own signed-in Chrome when it allows remote debugging, and to prefer them to desktop control for anything on a website. Text and screenshots use the normal tool-result pipeline and Session log. Screenshots require an attachment store and an image-capable model route; other routes receive the MCP image diagnostic. The MCP client also exposes resource helpers and attributed server instructions. Browser instructions are shown only after this Session owns a connection; targeted resource requests enforce the same ownership.
 
 #### Token effect
 

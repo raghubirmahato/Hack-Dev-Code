@@ -209,11 +209,15 @@ export class CdpRelay {
   /**
    * @param endpoint - resolves Chrome's browser WebSocket endpoint when the first client arrives.
    * @param connect - opens the upstream socket; replaceable in tests.
+   * @param options - `isolateContexts` (default true) opens each client's new tabs in its own private browser context;
+   *   false opens them in the person's own profile, with its sign-ins, while each tab still belongs to the client
+   *   that opened it.
    */
   constructor(
     private readonly endpoint: () => Promise<string>,
     private readonly connect: (url: string) => WebSocket = url =>
       new WebSocket(url, { perMessageDeflate: false, maxPayload: 256 * 1024 * 1024 }),
+    private readonly options: { readonly isolateContexts?: boolean } = {},
   ) {}
 
   /**
@@ -488,6 +492,8 @@ export class CdpRelay {
           this.replyError(state, message.id, -32001, 'Browser context belongs to another client')
           return undefined
         }
+      } else if (this.options.isolateContexts === false) {
+        // The person's own profile: the tab gets their sign-ins and is recorded as this client's when created.
       } else if (state.browserContextId !== undefined) {
         message.params = { ...message.params, browserContextId: state.browserContextId }
       } else {
