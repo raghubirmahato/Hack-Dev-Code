@@ -291,7 +291,12 @@ export function typeScriptNodeOptions(
 async function main(): Promise<number> {
   // tsdown.config.ts loads only through Node type stripping (`--config-loader native`); this names the cause before tsdown fails.
   if (!process.features.typescript) {
-    throw new Error('build: Node.js TypeScript type stripping is unavailable in this Node.js process; remove --no-experimental-strip-types from NODE_OPTIONS or use a Node.js build with TypeScript support')
+    // Debian, Ubuntu and Kali package Node.js without it (built without Amaro), whatever NODE_OPTIONS says.
+    const cause = (process.env.NODE_OPTIONS ?? '').includes('--no-experimental-strip-types')
+      ? 'remove --no-experimental-strip-types from NODE_OPTIONS'
+      : `this Node.js build (${process.execPath}) was compiled without it, as the Node.js packages of Debian, Ubuntu and Kali are; `
+        + 'install the official Node.js build from https://nodejs.org (or with nvm or fnm) and put it first on PATH'
+    throw new Error(`build: Node.js TypeScript type stripping is unavailable in this Node.js process: ${cause}`)
   }
   const { scope, profile, serial, stageDshDocs, crossCheck } = parseBuildArguments(process.argv.slice(2))
   const root = resolve(import.meta.dirname, '..')

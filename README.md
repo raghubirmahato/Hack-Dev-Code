@@ -320,7 +320,7 @@ docs/                                design docs, plans and generated references
 
 ## Build from source
 
-Requirements: Node.js 24.22.3 or newer in the 24.x line, or Node.js 26.13.1 or newer (see `engines.node` in `package.json`), and pnpm 11 (the repository pins its version in `packageManager`; Corepack uses it for `pnpm install`). Building on Linux also needs a C compiler and the Node.js headers (`sudo apt install build-essential`; with Debian, Ubuntu or Kali's `nodejs`, also `libnode-dev`). The build and the Web UI run on the distribution's `nodejs`; for the tests, use the official Node.js build from nodejs.org, since Debian and Kali build Node without TypeScript support.
+Requirements: Node.js 24.22.3 or newer in the 24.x line, or Node.js 26.13.1 or newer (see `engines.node` in `package.json`), and pnpm 11 (the repository pins its version in `packageManager`; Corepack uses it for `pnpm install`). Building on Linux also needs a C compiler and the Node.js headers (`sudo apt install build-essential`; with Debian, Ubuntu or Kali's `nodejs`, also `libnode-dev`). Use the official Node.js build from nodejs.org (or nvm or fnm) and put it first on `PATH`: Debian, Ubuntu and Kali package Node without TypeScript type stripping, which the build, `pnpm run start:web` and the tests need, and the build stops with a message naming this.
 
 ```sh
 pnpm install
