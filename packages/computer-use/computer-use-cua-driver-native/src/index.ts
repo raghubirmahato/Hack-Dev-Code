@@ -214,7 +214,8 @@ export async function apply(ctx: Context, config: Config = {}): Promise<void> {
             })
             combined.throwIfAborted()
             try {
-              return JSON.parse(result.rawJson) as unknown
+              const value: unknown = JSON.parse(result.rawJson)
+              return value
             } catch (error) {
               throw new CuaDriverError(`Cua Driver tool "${name}" returned a result that is not JSON`, 'CUA_DRIVER_INVALID_RESULT', { cause: error })
             }
