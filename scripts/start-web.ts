@@ -13,6 +13,7 @@
  */
 
 import { spawn, spawnSync } from 'node:child_process'
+import { connect } from 'node:net'
 import { resolve } from 'node:path'
 import { readClientBuildRecord, repositoryCommitHash } from './client-build-environment.ts'
 import type { ClientBuildRecord } from './client-build-environment.ts'
@@ -72,6 +73,34 @@ export function parseStartArguments(args: readonly string[]): { skipBuild: boole
   return { skipBuild: args.includes('--skip-build'), web: args.filter(arg => arg !== '--skip-build') }
 }
 
+/**
+ * The port `dsh web` will listen on: `--port <n>` or `--port=<n>` among its arguments, else 3080.
+ * @param web - the `dsh web` arguments.
+ * @returns the port number.
+ */
+export function webPort(web: readonly string[]): number {
+  const index = web.findIndex(arg => arg === '--port' || arg.startsWith('--port='))
+  const flag = index === -1 ? undefined : web[index]
+  const value = flag === undefined ? undefined : flag.includes('=') ? flag.split('=')[1] : web[index + 1]
+  const port = Number(value)
+  return Number.isInteger(port) && port > 0 && port < 65_536 ? port : 3080
+}
+
+/**
+ * Whether something already listens on a loopback port.
+ * @param port - the port.
+ * @returns true when a connection succeeds.
+ */
+export function portInUse(port: number): Promise<boolean> {
+  return new Promise((resolve) => {
+    const socket = connect({ host: '127.0.0.1', port })
+    const done = (inUse: boolean): void => { socket.destroy(); resolve(inUse) }
+    socket.setTimeout(1000, () => { done(false) })
+    socket.once('connect', () => { done(true) })
+    socket.once('error', () => { done(false) })
+  })
+}
+
 function checkoutCommit(root: string): string | undefined {
   try {
     return repositoryCommitHash(root)
@@ -101,6 +130,14 @@ async function main(): Promise<number> {
       console.error('start:web: the build failed, so the Web UI was not started. Fix the error above and run pnpm run start:web again.')
       return built.status ?? 1
     }
+  }
+  const port = webPort(web)
+  if (await portInUse(port)) {
+    // Usually another Hack Dev Code (another terminal, or the background daemon) is already serving this port.
+    console.error(`start:web: port ${String(port)} is already in use, most likely by another Hack Dev Code. Open http://127.0.0.1:${String(port)} `
+      + 'if it is yours; otherwise stop it first (Ctrl+C in its terminal, `pkill -f scripts/start-web.ts`, or `hackdev daemon uninstall` for the '
+      + 'background daemon), or start this one on another port with `pnpm run start:web -- --port <number>`.')
+    return 1
   }
   const child = spawn(process.execPath, ['--import', 'tsx/esm', 'apps/cli/src/bin.ts', 'web', ...web], { cwd: root, stdio: 'inherit' })
   // Ctrl+C reaches the server through the terminal's process group; SIGTERM is addressed to this process alone.

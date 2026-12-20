@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { ClientBuildRecord } from './client-build-environment.ts'
-import { buildReason, isDocumentation, parseStartArguments } from './start-web.ts'
+import { createServer } from 'node:net'
+import { buildReason, isDocumentation, parseStartArguments, portInUse, webPort } from './start-web.ts'
 
 function record(commit: string | undefined): () => ClientBuildRecord {
   return () => ({
@@ -40,5 +41,23 @@ describe('start:web build check', () => {
   it('keeps its own option out of the dsh web arguments', () => {
     expect(parseStartArguments(['--skip-build', '--port', '3090'])).toEqual({ skipBuild: true, web: ['--port', '3090'] })
     expect(parseStartArguments(['--no-open'])).toEqual({ skipBuild: false, web: ['--no-open'] })
+  })
+})
+
+describe('start:web port check', () => {
+  it('reads the port from the web arguments', () => {
+    expect(webPort([])).toBe(3080)
+    expect(webPort(['--port', '3195'])).toBe(3195)
+    expect(webPort(['--no-open', '--port=4000'])).toBe(4000)
+    expect(webPort(['--port', 'nope'])).toBe(3080)
+  })
+
+  it('tells a port something listens on from a free one', async () => {
+    const server = createServer()
+    await new Promise<void>((resolve) => { server.listen(0, '127.0.0.1', resolve) })
+    const port = (server.address() as { port: number }).port
+    expect(await portInUse(port)).toBe(true)
+    await new Promise<void>((resolve) => { server.close(() => { resolve() }) })
+    expect(await portInUse(port)).toBe(false)
   })
 })
