@@ -1,3 +1,4 @@
+import { EventEmitter } from 'node:events'
 import { existsSync, statSync } from 'node:fs'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -34,6 +35,29 @@ describe('Linux displays', () => {
       ['import', '-window', 'root', '-crop', '2560x1440+1920+0', '-resize', '1600x1600>', '/tmp/s.png'],
       ['xdotool', 'mousemove', '--sync', '2000', '100', 'click', '--repeat', '2', '1'],
     ])
+  })
+
+  it('keeps the desktop session from going idle while it sends input, with one inhibitor', async () => {
+    const run: CommandRunner = async () => ''
+    const started: string[][] = []
+    const children: Array<EventEmitter & { exitCode: number | null; kill: () => void }> = []
+    const backend = linuxBackend(run, { DISPLAY: ':0' }, {
+      keepAwakeMs: 60_000,
+      spawnInhibitor: (command, args) => {
+        started.push([command, ...args])
+        const child = Object.assign(new EventEmitter(), { exitCode: null as number | null, kill: () => { child.exitCode = 0 } })
+        children.push(child)
+        return child as never
+      },
+    })
+    await backend.pointer(10, 10, 'left', 1)
+    await backend.pointer(20, 20, 'left', 1)
+    expect(started).toEqual([['gnome-session-inhibit', '--inhibit', 'idle', '--reason', 'Hack Dev Code is operating the desktop', 'sleep', 'infinity']])
+    // Without gnome-session-inhibit the systemd inhibitor holds idle off instead.
+    children[0]!.emit('error', Object.assign(new Error('spawn gnome-session-inhibit ENOENT'), { code: 'ENOENT' }))
+    expect(started[1]?.[0]).toBe('systemd-inhibit')
+    expect(started[1]).toContain('--what=idle')
+    children.forEach((child) => { child.kill() })
   })
 
   it('tells how to install a missing helper on X11 and on Wayland', async () => {

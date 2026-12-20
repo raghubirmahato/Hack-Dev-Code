@@ -6,7 +6,7 @@
  * @module @hackdevcode/dsh-computer-use-cua-driver-native/displays
  */
 
-import { execFile } from 'node:child_process'
+import { execFile, spawn, type ChildProcess } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { rmSync } from 'node:fs'
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
@@ -1690,6 +1690,9 @@ export const LINUX_PASTE = 'command -v xclip >/dev/null 2>&1 || exit 3; '
   + 'xdotool key --clearmodifiers ctrl+v; sleep 0.6; '
   + 'if [ "$had" = 0 ]; then printf %s "$old" | xclip -selection clipboard; fi; echo PASTED'
 
+/** xdotool and ydotool commands that send input, which keep the desktop session from going idle. */
+const INPUT_COMMANDS = new Set(['key', 'keydown', 'keyup', 'type', 'mousemove', 'mousemove_relative', 'click', 'mousedown', 'mouseup'])
+
 /** Optional configuration for {@link linuxBackend}, including Wayland RemoteDesktop portal input. */
 export interface LinuxBackendOptions {
   /** Pre-configured Wayland RemoteDesktop portal input driver. */
@@ -1702,6 +1705,14 @@ export interface LinuxBackendOptions {
   readonly usePortal?: boolean
   /** Keyboard dispatch mode when using the Wayland RemoteDesktop portal. */
   readonly portalKeyboardMode?: PortalKeyboardMode
+  /**
+   * How long after the last input the desktop session is kept from going idle, in milliseconds: no dimming, screen
+   * blanking or idle lock while the agent works. Defaults to 10 minutes with the built-in command runner and 0 (off)
+   * with a replaced runner.
+   */
+  readonly keepAwakeMs?: number
+  /** Starts the idle inhibitor process; replaceable in tests. */
+  readonly spawnInhibitor?: (command: string, args: readonly string[]) => ChildProcess
 }
 
 /**
@@ -1750,10 +1761,43 @@ export function linuxBackend(
     portalReady ??= portalCandidate.isAvailable().then(ok => (ok ? portalCandidate : undefined), () => undefined)
     return await portalReady
   }
+  // While the agent operates the desktop the session must not go idle under it: GNOME dims, blanks or locks an idle
+  // screen, and simulated input does not count as activity. One inhibitor process holds that off until keepAwakeMs
+  // after the last input; gnome-session-inhibit on GNOME, systemd-inhibit elsewhere.
+  const keepAwakeMs = options.keepAwakeMs ?? (run === runCommand ? 10 * 60_000 : 0)
+  const spawnInhibitor = options.spawnInhibitor ?? ((command: string, args: readonly string[]) => spawn(command, [...args], { stdio: 'ignore' }))
+  let inhibitor: ChildProcess | undefined
+  let inhibitTimer: ReturnType<typeof setTimeout> | undefined
+  const release = (): void => {
+    if (inhibitor !== undefined && inhibitor.exitCode === null) inhibitor.kill()
+    inhibitor = undefined
+  }
+  const startInhibitor = (fallback: boolean): ChildProcess => {
+    const why = 'Hack Dev Code is operating the desktop'
+    const child = fallback
+      ? spawnInhibitor('systemd-inhibit', ['--what=idle', '--who=Hack Dev Code', `--why=${why}`, '--mode=block', 'sleep', 'infinity'])
+      : spawnInhibitor('gnome-session-inhibit', ['--inhibit', 'idle', '--reason', why, 'sleep', 'infinity'])
+    // Without gnome-session-inhibit the systemd one is tried; without either, the desktop may go idle as before.
+    child.on('error', (error: NodeJS.ErrnoException) => {
+      if (inhibitor === child) inhibitor = !fallback && error.code === 'ENOENT' ? startInhibitor(true) : undefined
+    })
+    return child
+  }
+  const stayAwake = (): void => {
+    if (keepAwakeMs <= 0) return
+    if (inhibitTimer !== undefined) clearTimeout(inhibitTimer)
+    inhibitTimer = setTimeout(release, keepAwakeMs)
+    inhibitTimer.unref()
+    if (inhibitor === undefined || inhibitor.exitCode !== null) {
+      inhibitor = startInhibitor(false)
+      process.once('exit', release)
+    }
+  }
   const helper = async (file: string, args: readonly string[], signal?: AbortSignal, timeoutMs?: number): Promise<string> => {
     // A cancelled caller stops waiting at once, but xdotool and ydotool are never killed midway: that could leave a
     // key or mouse button held down.
     signal?.throwIfAborted()
+    if ((file === 'xdotool' || file === 'ydotool') && INPUT_COMMANDS.has(args[0] ?? '')) stayAwake()
     try { return await untilCancelled(run(file, args, timeoutMs), signal) } catch (error) {
       if (signal?.aborted === true) throw error
       throw new CuaDriverError(
@@ -1918,11 +1962,19 @@ export function linuxBackend(
     gated ??= run('sh', ['-c', 'ps -o args= -C Xwayland 2>/dev/null | grep -q enable-ei-portal && echo yes']).then(out => out.trim() === 'yes', () => false)
     return gated
   }
+  /** When the portal prompt check last found nothing; a clear answer is reused for {@link PROMPT_CLEAR_MS}. */
+  let promptClearAt = 0
   /** The title of a prompt the desktop portal is showing, or undefined. */
-  const portalPrompt = async (): Promise<string | undefined> => {
+  const portalPrompt = async (fresh = false): Promise<string | undefined> => {
+    // Each check starts Python with AT-SPI (about 160 ms). Before an action in a burst, input is flowing, so GNOME has
+    // no prompt to show between two of them and a clear answer from a moment ago still holds; a check after input,
+    // which looks for a prompt that input just caused, is always fresh.
+    if (!fresh && Date.now() - promptClearAt < PROMPT_CLEAR_MS) return undefined
     const out = await run('python3', ['-c', PORTAL_PROMPT], 5000).catch(() => 'NONE')
     const line = out.split(/\r?\n/u).find(row => row.startsWith('PROMPT '))
-    return line?.slice('PROMPT '.length).trim()
+    const title = line?.slice('PROMPT '.length).trim()
+    promptClearAt = title === undefined ? Date.now() : 0
+    return title
   }
   /** The refusal while GNOME's prompt holds simulated input; `held` marks it, so typing can go another way. */
   const refuse = (prompt: string): Error & { held: true } => Object.assign(
@@ -1971,7 +2023,7 @@ export function linuxBackend(
       if (await fieldText(pid) !== before) return
       await new Promise(resolve => setTimeout(resolve, 200))
     }
-    const asking = await portalPrompt()
+    const asking = await portalPrompt(true)
     if (asking !== undefined) throw refuse(asking)
     if (await fieldText(pid, text) === undefined) {
       throw new CuaDriverError(
@@ -1999,7 +2051,7 @@ export function linuxBackend(
       await run('xdotool', ['mousemove_relative', '--', '-1', '0']).catch(() => '')
       lastInput = Date.now()
       await new Promise(resolve => setTimeout(resolve, CONSENT_SETTLE_MS))
-      const asked = await portalPrompt()
+      const asked = await portalPrompt(true)
       if (asked !== undefined) throw refuse(asked)
     }
     try {
@@ -2406,7 +2458,7 @@ export function linuxBackend(
     },
     async inputHint() {
       if (!await isGated()) return undefined
-      const asking = await portalPrompt()
+      const asking = await portalPrompt(true)
       return asking !== undefined
         ? `GNOME is asking the person to allow remote interaction ("${asking}"); the input is held until they answer and then delivered to whatever window has focus. Ask them to answer it, then check the windows. Its Allow Remote Interaction switch must be on before Share: sharing with the switch off starts a session that drops every key and click.`
         : 'This GNOME desktop holds simulated keys and clicks until the person allows remote interaction in a prompt on the screen, and asks again after a while; if nothing reacts, ask them to check the screen. '
@@ -2801,6 +2853,7 @@ export const DISPLAY_GUIDANCE = `Whole-desktop tools use the real mouse and keyb
 - desktop_window lists top-level windows and dialogs with handles and processes; focuses, minimizes, maximizes, restores or closes one (close asks the app to close, so it may show a save prompt); and waits for a window to appear or close, which beats repeated screenshots after launching or opening something. desktop_open opens a file, folder, URL or settings page such as ms-settings:display with its default app.
 - Work in few steps; each tool call costs a full model round trip. Put actions whose outcome you can predict into one desktop_sequence call (open or launch, wait for the window, focus, type, press keys) and end it with a read step to check the result in the same call.
 - Check results cheaply: desktop_window read (or a read step) returns a window's text, labels and values; use desktop_screenshot, which returns the image itself, only when layout or graphics matter, and capture one window rather than the whole screen. Window actions and waits already confirm their outcome, so do not list or capture again just to re-check them.
+- When a dialog you did not expect blocks the work (an app's crash-recovery question, "save changes?", an update or tip window), read it and answer it in the way that keeps the person's data: restore or keep rather than discard, and cancel when unsure. Close apps you opened through their window (desktop_window close), never by killing them, so they do not ask to recover next time. System permission prompts (GNOME's "Remote Desktop / Allow Remote Interaction", UAC, keyring) are the person's to answer: tell them what is waiting and continue once they have.
 - For anything on a website, load the chrome group and use its tools (the person's own signed-in Chrome when it allows remote debugging) rather than clicking a browser window with desktop tools; use desktop tools for native apps and the browser's own windows.
 - Load desktop-more only for what the desktop group cannot do (background input to one window without moving the pointer, menus, exact frames, killing a process, browser page automation).
 - Prefer the window tools (element tokens, background delivery) for precise work inside one app; switch to the real-input tools when background input is ignored or the target is part of the shell. Real input moves the person's pointer and focus.
@@ -4780,6 +4833,9 @@ const ACCESSIBLE_TYPE_LIMIT = 100_000
 
 /** How long GNOME takes to show its consent prompt after the first input. */
 const CONSENT_SETTLE_MS = 400
+
+/** How long a portal prompt check that found nothing is reused, so a burst of actions checks once. */
+const PROMPT_CLEAR_MS = 3_000
 
 /** How long input waits for its window to come to the front before sending nothing. */
 const FOCUS_WAIT_MS = 2000
