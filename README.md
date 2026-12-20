@@ -69,7 +69,7 @@ sudo apt-get install -y x11-xserver-utils x11-utils xdotool imagemagick wmctrl x
   python3-gi gir1.2-atspi-2.0 at-spi2-core
 ```
 
-On a Linux Wayland desktop, `pnpm install` and `pnpm run start:web` (and the desktop tools when Hack Dev Code starts) ask once for your password, in the system's password dialog or the terminal, to run the ydotool input service (`hackdev-ydotoold.service`), and they allow screenshots in your desktop permission store. After that the agent's mouse and keyboard input needs no "Allow Remote Interaction" answer and screenshots need no approval. The trade-off: any program running as you can also send input through that service. Cancelling is remembered for seven days; set `HACKDEV_SKIP_LINUX_SETUP=1` to skip it, or turn off `linuxPermissionSetup` in the native driver's settings.
+On a Linux Wayland desktop, `pnpm install` (when it installs something; an install that finds everything up to date skips it), `pnpm run start:web`, `pnpm run setup:linux` and the desktop tools when Hack Dev Code starts ask once for your password, in the system's password dialog or the terminal, to run the ydotool input service (`hackdev-ydotoold.service`), and they allow screenshots in your desktop permission store. After that the agent's mouse and keyboard input needs no "Allow Remote Interaction" answer and screenshots need no approval. The trade-off: any program running as you can also send input through that service. Cancelling is remembered for seven days; set `HACKDEV_SKIP_LINUX_SETUP=1` to skip it, or turn off `linuxPermissionSetup` in the native driver's settings.
 
 In a Wayland session, apps the agent starts open under XWayland so these tools can reach them. Native Wayland windows need ydotool and the clipboard tools:
 
