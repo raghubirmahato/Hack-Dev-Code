@@ -265,7 +265,7 @@ Open **Settings → Customize**. It has four pages:
 - **MCP servers.** A searchable directory of **140** verified servers across developer tools, productivity, communication, finance, analytics, AI & ML, media, security, IoT & home, Windows/OS tools, data, cloud and search/docs. Switch one on, store the keys or folders it needs, or add your own from a command or an address. Keys are stored encrypted and never shown again.
 - **App Control.** Lists the apps installed on the computer and connects one with a click, so the agent operates it through a generated MCP server.
 
-The **plugin marketplace** is the **Discover** tab of the Plugins page, pre-loaded offline with a **148-entry** curated index (`builtin://hackdev-curated/index.json`) of Hack Dev Code bundles, verified npm MCP servers, and commit-pinned skills; you can add or remove custom index URLs at any time. All four catalogs are checked by `npx tsx scripts/verify-plugin-catalogs.ts` (and `--network` for live upstream verification).
+The **plugin marketplace** is the **Discover** tab of the Plugins page, pre-loaded offline with a curated index (`builtin://hackdev-curated/index.json`) of the Hack Dev Code bundles; you can add or remove custom index URLs at any time. MCP servers (140) and skills (128) install from Customize, under MCP servers and Skills: the plugin installer takes only Hack Dev Code bundles, and the catalog check refuses anything else in the index. All four catalogs are checked by `npx tsx scripts/verify-plugin-catalogs.ts` (and `--network` for live upstream verification).
 
 ---
 

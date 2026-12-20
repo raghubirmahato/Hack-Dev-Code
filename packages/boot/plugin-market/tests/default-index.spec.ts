@@ -48,13 +48,15 @@ it('loads the default curated index offline on a fresh profile and allows adding
     const market = ctx.get('pluginMarket')!
     expect(market.listIndexes()).toEqual([{ url: BUILTIN_CURATED_INDEX_URL }])
 
-    // Search the default curated index offline: Discover is populated with >= 100 entries.
-    const page = await market.search(BUILTIN_CURATED_INDEX_URL, { sort: { kind: 'index' }, offset: 0, limit: 20 })
-    expect(page.total).toBeGreaterThanOrEqual(100)
-    expect(page.entries).toHaveLength(20)
-    expect(page.nextOffset).toBe(20)
+    // Search the default curated index offline: Discover lists the Hack Dev Code bundles, and only bundles, since the
+    // plugin installer cannot install anything else.
+    const page = await market.search(BUILTIN_CURATED_INDEX_URL, { sort: { kind: 'index' }, offset: 0, limit: 10 })
+    expect(page.total).toBeGreaterThanOrEqual(10)
+    expect(page.entries).toHaveLength(10)
+    expect(page.nextOffset).toBe(10)
+    expect(page.entries.every(entry => entry.name.startsWith('@hackdevcode/dsh-'))).toBe(true)
 
-    const filtered = await market.search(BUILTIN_CURATED_INDEX_URL, { text: 'playwright', sort: { kind: 'relevance' }, offset: 0, limit: 20 })
+    const filtered = await market.search(BUILTIN_CURATED_INDEX_URL, { text: 'timeline', sort: { kind: 'relevance' }, offset: 0, limit: 20 })
     expect(filtered.total).toBeGreaterThanOrEqual(1)
 
     // The person can still add another index or remove the default index.

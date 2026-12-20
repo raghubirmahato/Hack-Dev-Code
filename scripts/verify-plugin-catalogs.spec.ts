@@ -10,7 +10,7 @@ async function readCuratedIndex(): Promise<unknown> {
 }
 
 describe('verify-plugin-catalogs', () => {
-  it('passes on the shipped catalogs and satisfies all 100+/120+ minimums', async () => {
+  it('passes on the shipped catalogs and satisfies their minimums', async () => {
     const result = validateCatalogs({
       servers: DIRECTORY,
       connectors: CONNECTORS,
@@ -51,5 +51,22 @@ describe('verify-plugin-catalogs', () => {
     expect(result.errors.some(err => err.includes('commit must be a 40-hex SHA'))).toBe(true)
     expect(result.errors.some(err => err.includes('must be MIT or Apache-2.0'))).toBe(true)
     expect(result.errors.some(err => err.includes('plugin-market index invalid'))).toBe(true)
+  })
+
+  it('refuses plugin-market entries the plugin installer cannot install', async () => {
+    const index = JSON.parse(await readFile(new URL('../packages/boot/plugin-market/curated-index.json', import.meta.url), 'utf8')) as {
+      plugins: Array<{ name: string; versions: Array<{ version: string }> }>
+    }
+    const bundle = index.plugins[0]!
+    const result = validateCatalogs({
+      servers: DIRECTORY, connectors: CONNECTORS, skills: SKILLS,
+      marketIndexRaw: { ...index, plugins: [
+        bundle,
+        { ...bundle, name: 'mcp-server-fetch', versions: [{ ...bundle.versions[0]!, version: '0.0.1-security' }] },
+      ] },
+      minimums: { servers: 1, connectors: 1, skills: 1, marketPlugins: 1 },
+    })
+    expect(result.errors.some(err => err.includes('mcp-server-fetch is not a Hack Dev Code bundle'))).toBe(true)
+    expect(result.errors.some(err => err.includes('mcp-server-fetch@0.0.1-security is an npm security placeholder'))).toBe(true)
   })
 })

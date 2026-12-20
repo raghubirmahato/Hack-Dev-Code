@@ -29,7 +29,8 @@ export const CATALOG_MINIMUMS = {
   servers: 120,
   connectors: 100,
   skills: 100,
-  marketPlugins: 100,
+  // Only Hack Dev Code bundles can be installed through the plugin market; MCP servers and skills have their own pages.
+  marketPlugins: 10,
 } as const
 
 /** Allowed SPDX license identifiers plus Proprietary for hosted commercial services. */
@@ -227,6 +228,17 @@ export function validateCatalogs(input: CatalogCheckInput): CatalogCheckResult {
     marketPlugins = parsed.plugins.length
     if (marketPlugins < mins.marketPlugins) {
       errors.push(`plugin-market index: expected at least ${String(mins.marketPlugins)} plugins, found ${String(marketPlugins)}`)
+    }
+    for (const plugin of parsed.plugins) {
+      // The plugin installer accepts only packages that declare a Hack Dev Code bundle: an MCP server or a skill listed
+      // here fails with "declares no dsh.bundle". They belong in the MCP directory and the skills directory.
+      if (!plugin.name.startsWith('@hackdevcode/dsh-')) {
+        errors.push(`plugin-market index: ${plugin.name} is not a Hack Dev Code bundle; list MCP servers and skills in the MCP directory instead`)
+      }
+      // npm replaces a package taken down for security with a "0.0.1-security" placeholder that installs nothing.
+      for (const version of plugin.versions) {
+        if (/-security$/u.test(version.version)) errors.push(`plugin-market index: ${plugin.name}@${version.version} is an npm security placeholder`)
+      }
     }
   } catch (error) {
     errors.push(`plugin-market index invalid: ${error instanceof Error ? error.message : String(error)}`)
