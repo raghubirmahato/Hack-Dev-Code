@@ -62,21 +62,28 @@ Download the installer from the [Releases](https://github.com/raghubirmahato/Hac
 
 Use the Web UI and the command line from source (see [Build from source](#build-from-source)). The macOS desktop app can be built from source too, but it has not been tested on a Mac.
 
-On Linux, desktop control uses X11 tools and the accessibility bus. Run `desktop_setup` (or ask the agent to) for the exact command for your distribution; on Debian, Ubuntu and Kali it is:
+On Linux, set up desktop control once, after [building from source](#build-from-source):
 
-```sh
-sudo apt-get install -y x11-xserver-utils x11-utils xdotool imagemagick wmctrl xdg-utils xclip tesseract-ocr \
-  python3-gi gir1.2-atspi-2.0 at-spi2-core
-```
+1. Install the desktop tools. Run `desktop_setup` (or ask the agent to) for the exact command for your distribution; on Debian, Ubuntu and Kali it is:
 
-On a Linux Wayland desktop, `pnpm install` (when it installs something; an install that finds everything up to date skips it), `pnpm run start:web`, `pnpm run setup:linux` and the desktop tools when Hack Dev Code starts ask once for your password, in the system's password dialog or the terminal, to run the ydotool input service (`hackdev-ydotoold.service`), and they allow screenshots in your desktop permission store. After that the agent's mouse and keyboard input needs no "Allow Remote Interaction" answer and screenshots need no approval. The trade-off: any program running as you can also send input through that service. Cancelling is remembered for seven days; set `HACKDEV_SKIP_LINUX_SETUP=1` to skip it, or turn off `linuxPermissionSetup` in the native driver's settings.
+   ```sh
+   sudo apt-get install -y x11-xserver-utils x11-utils xdotool imagemagick wmctrl xdg-utils xclip tesseract-ocr \
+     python3-gi gir1.2-atspi-2.0 at-spi2-core wl-clipboard grim
+   ```
 
-In a Wayland session, apps the agent starts open under XWayland so these tools can reach them. Native Wayland windows need ydotool and the clipboard tools:
+2. On a Wayland desktop (GNOME, KDE and most current distributions), run this from a terminal in your desktop session and enter your password when asked:
 
-```sh
-sudo apt-get install -y ydotool wl-clipboard grim
-sudo systemctl enable --now ydotoold
-```
+   ```sh
+   pnpm run setup:linux
+   ```
+
+   It installs ydotool when missing, runs its input service as `hackdev-ydotoold.service` (started at every boot), and allows screenshots in your desktop permission store. Without it, GNOME asks you to "Allow Remote Interaction" before the agent's clicks and typing reach apps, and asks before screenshots. It prints `desktop input and screenshots are set up` when done. Running it again does nothing once the service is running.
+
+   `pnpm run start:web` and the desktop tools at start run the same check and ask for the password if this step was skipped; `pnpm install` runs it too when it installs something (an install that finds everything up to date skips it). It needs a desktop terminal: over SSH no password dialog can be shown. The trade-off: any program running as you can also send input through that service. Cancelling is remembered for seven days; set `HACKDEV_SKIP_LINUX_SETUP=1` to skip it, or turn off `linuxPermissionSetup` in the native driver's settings. Background (daemon) runs never ask.
+
+3. Start Hack Dev Code with `pnpm run start:web`.
+
+In a Wayland session, apps the agent starts open under XWayland so the X11 tools can read and arrange their windows; input goes through the ydotool service from step 2.
 
 ---
 
@@ -326,6 +333,7 @@ Requirements: Node.js 24.22.3 or newer in the 24.x line, or Node.js 26.13.1 or n
 
 ```sh
 pnpm install
+pnpm run setup:linux              # Linux desktop only, once: prompt-free input and screenshots (asks for your password)
 pnpm run start:web                # Web UI at http://127.0.0.1:3080
 node apps/cli/lib/bin.js "..."    # CLI
 ```
