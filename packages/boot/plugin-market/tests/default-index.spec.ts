@@ -50,10 +50,10 @@ it('loads the default curated index offline on a fresh profile and allows adding
 
     // Search the default curated index offline: Discover lists the Hack Dev Code bundles, and only bundles, since the
     // plugin installer cannot install anything else.
-    const page = await market.search(BUILTIN_CURATED_INDEX_URL, { sort: { kind: 'index' }, offset: 0, limit: 10 })
-    expect(page.total).toBeGreaterThanOrEqual(10)
-    expect(page.entries).toHaveLength(10)
-    expect(page.nextOffset).toBe(10)
+    const page = await market.search(BUILTIN_CURATED_INDEX_URL, { sort: { kind: 'index' }, offset: 0, limit: 5 })
+    expect(page.total).toBeGreaterThanOrEqual(5)
+    expect(page.entries).toHaveLength(5)
+    expect(page.nextOffset).toBe(5)
     expect(page.entries.every(entry => entry.name.startsWith('@hackdevcode/dsh-'))).toBe(true)
 
     const filtered = await market.search(BUILTIN_CURATED_INDEX_URL, { text: 'timeline', sort: { kind: 'relevance' }, offset: 0, limit: 20 })

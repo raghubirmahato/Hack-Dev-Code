@@ -23,14 +23,16 @@ import {
 import { SKILLS, type DirectorySkill } from '../packages/mcp/mcp-directory/src/skills.ts'
 import { BUILTIN_SKILLS } from '../packages/mcp/mcp-directory/src/builtin-skills.ts'
 import { BUILTIN_CURATED_INDEX_URL } from '../packages/boot/plugin-market/src/index-url.ts'
+import { OPTIONAL_BUNDLES } from '../packages/util/official-bundles/src/bundles.ts'
 
 /** Minimum entry counts required by the catalog policy. */
 export const CATALOG_MINIMUMS = {
   servers: 120,
   connectors: 100,
   skills: 100,
-  // Only Hack Dev Code bundles can be installed through the plugin market; MCP servers and skills have their own pages.
-  marketPlugins: 10,
+  // Only optional bundles the app ships can be switched on from the plugin market; MCP servers and skills have their own
+  // pages, and a bundle fetched from a Git folder cannot resolve its workspace dependencies.
+  marketPlugins: 5,
 } as const
 
 /** Allowed SPDX license identifiers plus Proprietary for hosted commercial services. */
@@ -234,6 +236,10 @@ export function validateCatalogs(input: CatalogCheckInput): CatalogCheckResult {
       // here fails with "declares no dsh.bundle". They belong in the MCP directory and the skills directory.
       if (!plugin.name.startsWith('@hackdevcode/dsh-')) {
         errors.push(`plugin-market index: ${plugin.name} is not a Hack Dev Code bundle; list MCP servers and skills in the MCP directory instead`)
+      } else if (!(OPTIONAL_BUNDLES as readonly string[]).includes(plugin.name)) {
+        // Anything else would be fetched from its Git folder or npm, which fails: the bundles' workspace dependencies
+        // resolve only inside the repository, and this fork publishes no packages.
+        errors.push(`plugin-market index: ${plugin.name} is not an optional bundle the app ships, so it cannot be installed from the market`)
       }
       // npm replaces a package taken down for security with a "0.0.1-security" placeholder that installs nothing.
       for (const version of plugin.versions) {

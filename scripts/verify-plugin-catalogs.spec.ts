@@ -68,5 +68,11 @@ describe('verify-plugin-catalogs', () => {
     })
     expect(result.errors.some(err => err.includes('mcp-server-fetch is not a Hack Dev Code bundle'))).toBe(true)
     expect(result.errors.some(err => err.includes('mcp-server-fetch@0.0.1-security is an npm security placeholder'))).toBe(true)
+    const retired = validateCatalogs({
+      servers: DIRECTORY, connectors: CONNECTORS, skills: SKILLS,
+      marketIndexRaw: { ...index, plugins: [bundle, { ...bundle, name: '@hackdevcode/dsh-experimental-ralph-bundle' }] },
+      minimums: { servers: 1, connectors: 1, skills: 1, marketPlugins: 1 },
+    })
+    expect(retired.errors.some(err => err.includes('dsh-experimental-ralph-bundle is not an optional bundle the app ships'))).toBe(true)
   })
 })
