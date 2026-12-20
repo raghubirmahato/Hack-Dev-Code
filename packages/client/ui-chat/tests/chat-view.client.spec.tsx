@@ -5288,6 +5288,19 @@ it('offers undo on the newest prompt only', () => {
   expect(view.queryByRole('button', { name: 'Undo this prompt to edit and resend it' })).toBeNull()
 })
 
+it('keeps undo on the newest prompt when a later Turn was woken without one', () => {
+  // A background job's notice woke Turn 3, which has no message from the person; the Host still undoes "second".
+  const h = makeHarness({ nodes: [
+    userInTurn(1, 'first', 1), assistant(2, 'reply', 1), userInTurn(3, 'second', 2), assistant(4, 'again', 2),
+    assistant(5, 'the background job finished', 3),
+  ] })
+  const view = render(<h.ChatView {...h.props} undoLastPrompt={vi.fn()} />)
+  const undo = view.getAllByRole('button', { name: 'Undo this prompt to edit and resend it' })
+  expect(undo).toHaveLength(1)
+  expect(view.getByText('second').compareDocumentPosition(undo[0]!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  expect(undo[0]!.compareDocumentPosition(view.getByText('again')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+})
+
 it('shows no continue action without a sender', () => {
   const h = makeHarness({ nodes: [user(1, 'try'), turnError(2, 'TRANSPORT')] })
   const view = render(<h.ChatView {...h.props} />)

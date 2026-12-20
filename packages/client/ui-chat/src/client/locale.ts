@@ -236,6 +236,7 @@ export const en = {
   'clock.md': '{m}/{d}',
   'clock.ymd': '{y}-{m}-{d}',
   'message.undo': 'Undo this prompt to edit and resend it',
+  'message.undoConfirmRunning': 'Stop the running task and undo your last prompt? The task stops first; then the conversation goes back to before the prompt, files the agent changed since then are put back, and the prompt returns to the message box so you can edit it and send it again. The current conversation is archived, not deleted.',
   'message.undoConfirm': 'Undo your last prompt? The conversation goes back to before it, files the agent changed since then are put back, and the prompt returns to the message box so you can edit it and send it again. The current conversation is archived, not deleted.',
   'message.undoFailed': 'Could not undo: {reason}',
   'message.continue': 'Continue',

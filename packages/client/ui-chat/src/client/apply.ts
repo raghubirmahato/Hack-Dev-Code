@@ -160,6 +160,8 @@ export function apply(ctx: Context): void {
   const t = ctx.locale.bind(NS)
   const chatStore = createChatStore()
   const chatScrollPositions = new Map<SessionId, ChatScrollPosition>()
+  /** Sessions with an undo under way, so a second click does not undo the prompt before it too. */
+  const undoing = new Set<SessionId>()
   const chatSettings = ctx.configForms.get<ChatSettings>(CHAT_SETTINGS_NAMESPACE)
   const linkOpening = createSnapshotStore(chatSettings.getSnapshot().value?.linkOpening ?? DEFAULT_LINK_OPENING)
   ctx.effect(() => chatSettings.subscribe(() => {
@@ -326,9 +328,12 @@ export function apply(ctx: Context): void {
           // before the prompt, which keeps the inherited title, with the prompt back in its composer. The old Session
           // is archived, so the undo reads as happening in place and stays recoverable.
           undoLastPrompt: () => {
-            if (!globalThis.confirm(t('message.undoConfirm'))) return
-            // A running turn stops first, so it cannot write files after they are put back.
+            // A second click while one undo is under way would undo the prompt before it as well.
+            if (undoing.has(sessionId)) return
+            // A running turn stops first, so it cannot write files after they are put back; the question says so.
             const running = ctx.sessions.list.getSnapshot().byId[sessionId]?.running === true
+            if (!globalThis.confirm(t(running ? 'message.undoConfirmRunning' : 'message.undoConfirm'))) return
+            undoing.add(sessionId)
             void (running ? session.cancel() : Promise.resolve())
               .then(() => ctx.sessions.undo(sessionId))
               .then(async ({ sessionId: childId, prompt }) => {
@@ -340,6 +345,7 @@ export function apply(ctx: Context): void {
               .catch((error: unknown) => {
                 globalThis.alert(t('message.undoFailed', { reason: error instanceof Error ? error.message : String(error) }))
               })
+              .finally(() => { undoing.delete(sessionId) })
           },
           forkAt: (seq) => {
             const turn = [...chat.getSnapshot().timeline.turns.values()].find(turn => turn.end?.seq === seq)

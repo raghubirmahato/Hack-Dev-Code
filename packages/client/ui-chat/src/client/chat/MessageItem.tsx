@@ -414,7 +414,8 @@ export const UserMessageNodeView = memo(function UserMessageNodeView({
 
 /**
  * The undo action on the person's newest message, the one an undo takes back; nothing on older ones or without
- * the fork permission.
+ * the fork permission. That message may sit in an earlier Turn than the last: Turns a background job, a subagent or
+ * crash resume woke carry no message from the person, and the Host still undoes the newest one they sent.
  * @param props - the message, the undo callback, the view's chat and access seats, and its locale seat.
  * @returns the action, or null.
  */
@@ -425,15 +426,33 @@ function NewestPromptUndo({ node, onUndo, useAccess, useChat, t }: {
   const turn = node.location.kind === 'turn' || node.location.kind === 'step' ? node.location.turn.turn : undefined
   const allowed = useAccess('session/fork')
   const newest = useChat((snapshot) => {
-    if (turn === undefined || snapshot.timeline.turnOrder.at(-1) !== turn) return false
-    const keys = snapshot.locations.getTurn(turn)
-    for (let index = keys.length - 1; index >= 0; index--) {
-      const candidate = snapshot.nodes.get(keys[index] as string) as ChatNode | undefined
-      if (candidate?.kind === 'user' || candidate?.kind === 'steering') return candidate.anchorSeq === node.anchorSeq
+    if (turn === undefined) return false
+    const order = snapshot.timeline.turnOrder
+    // Newest Turn first; the scan stops at the first message the person sent, usually in the last Turn or two.
+    for (let at = order.length - 1; at >= 0; at--) {
+      const keys = snapshot.locations.getTurn(order[at] as number)
+      for (let index = keys.length - 1; index >= 0; index--) {
+        const candidate = snapshot.nodes.get(keys[index] as string) as ChatNode | undefined
+        if ((candidate?.kind === 'user' || candidate?.kind === 'steering') && sentByPerson(candidate)) {
+          return candidate.anchorSeq === node.anchorSeq
+        }
+      }
+      if (order[at] === turn) return false
     }
     return false
   })
   return newest && allowed ? <UndoPromptAction onUndo={onUndo} t={t} /> : null
+}
+
+/**
+ * Whether a message row is one the person sent, as the Host's undo counts it: a user message whose source is the
+ * person, not a message relayed from another agent or a channel.
+ * @param node - a user or steering row.
+ * @returns true for the person's own message.
+ */
+function sentByPerson(node: ChatNode): boolean {
+  const source = (node.data as { readonly source?: { readonly kind?: unknown } } | undefined)?.source
+  return source?.kind === undefined || source.kind === 'user'
 }
 
 /** Injected-context keyed Chat renderer. */
