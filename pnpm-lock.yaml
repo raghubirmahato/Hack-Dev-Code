@@ -2823,6 +2823,9 @@ importers:
       '@hackdevcode/dsh-browser-use-runtime':
         specifier: workspace:*
         version: link:../browser-use-runtime
+      '@hackdevcode/dsh-home-paths':
+        specifier: workspace:*
+        version: link:../../util/home-paths
       '@hackdevcode/schemastery':
         specifier: link:../../../vendor/schemastery
         version: link:../../../vendor/schemastery

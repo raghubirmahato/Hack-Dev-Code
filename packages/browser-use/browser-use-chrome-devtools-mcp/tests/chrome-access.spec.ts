@@ -4,7 +4,7 @@ import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
-import { chromeExecutable, openRemoteDebuggingPage, REMOTE_DEBUGGING_PAGE, remoteDebuggingAllowed } from '../src/chrome-access.ts'
+import { ASK_REST_MS, chromeExecutable, chromeRunning, openRemoteDebuggingPage, REMOTE_DEBUGGING_PAGE, remoteDebuggingAllowed, shouldAskForRemoteDebugging } from '../src/chrome-access.ts'
 
 const cleanups: Array<() => void | Promise<void>> = []
 afterEach(async () => { for (const cleanup of cleanups.splice(0).reverse()) await cleanup() })
@@ -58,5 +58,28 @@ describe('asking the person', () => {
       return child
     }) as never)
     expect(calls).toEqual([{ command: '/opt/google/chrome/chrome', args: [REMOTE_DEBUGGING_PAGE], detached: true }])
+  })
+})
+
+describe('asking for remote debugging', () => {
+  it('tells a running Chrome by the lock it holds in its user data folder', () => {
+    const dir = folder()
+    expect(chromeRunning(dir)).toBe(false)
+    writeFileSync(join(dir, 'lockfile'), '')
+    expect(chromeRunning(dir)).toBe(true)
+  })
+
+  it('asks only in a running Chrome that does not allow it yet, and at most once a week', async () => {
+    const dir = folder()
+    const markerPath = join(dir, 'browser', 'asked.json')
+    const base = { userDataDir: dir, markerPath, allowed: async () => false }
+    // Chrome is not running: asking would start it on its sign-in screen.
+    expect(await shouldAskForRemoteDebugging({ ...base, running: () => false, now: () => 0 })).toBe(false)
+    // Remote debugging is already allowed.
+    expect(await shouldAskForRemoteDebugging({ ...base, allowed: async () => true, running: () => true, now: () => 0 })).toBe(false)
+    expect(await shouldAskForRemoteDebugging({ ...base, running: () => true, now: () => 1000 })).toBe(true)
+    // Restarts and settings reloads within the week do not ask again.
+    expect(await shouldAskForRemoteDebugging({ ...base, running: () => true, now: () => 1000 + ASK_REST_MS - 1 })).toBe(false)
+    expect(await shouldAskForRemoteDebugging({ ...base, running: () => true, now: () => 1000 + ASK_REST_MS })).toBe(true)
   })
 })

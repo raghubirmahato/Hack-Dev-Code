@@ -33,6 +33,7 @@
   "license": "MIT",
   "dependencies": {
     "@hackdevcode/dsh-browser-use-runtime": "workspace:*",
+    "@hackdevcode/dsh-home-paths": "workspace:*",
     "@hackdevcode/schemastery": "workspace:~",
     "chrome-devtools-mcp": "1.9.0",
     "ws": "^8.21.3"

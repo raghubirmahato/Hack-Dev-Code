@@ -5,10 +5,10 @@
  */
 import { spawn } from 'node:child_process'
 import { existsSync } from 'node:fs'
-import { readFile } from 'node:fs/promises'
+import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { connect } from 'node:net'
 import { homedir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import type { ChromeChannel } from './relay.ts'
 
 /** The page where the person allows remote debugging for their running Chrome (version 144 or newer). */
@@ -78,6 +78,48 @@ export async function remoteDebuggingAllowed(userDataDir: string, timeoutMs = 80
   const port = Number(text.split('\n')[0]?.trim())
   if (!Number.isInteger(port) || port <= 0 || port > 65_535) return false
   return portOpen(port, timeoutMs)
+}
+
+/** How long after opening the remote debugging page it is not opened again. */
+export const ASK_REST_MS = 7 * 24 * 60 * 60_000
+
+/**
+ * Whether Chrome is running on its user data folder: it holds `lockfile` (Windows) or the `SingletonLock` link (Linux
+ * and macOS) there while it runs.
+ * @param userDataDir - Chrome's user data folder.
+ * @returns true while Chrome runs.
+ */
+export function chromeRunning(userDataDir: string): boolean {
+  return existsSync(join(userDataDir, 'lockfile')) || existsSync(join(userDataDir, 'SingletonLock'))
+}
+
+/** Options for {@link shouldAskForRemoteDebugging}. */
+export interface AskOptions {
+  /** Chrome's user data folder. */
+  readonly userDataDir: string
+  /** File that remembers when the page was last opened. */
+  readonly markerPath: string
+  readonly now?: () => number
+  readonly allowed?: (userDataDir: string) => Promise<boolean>
+  readonly running?: (userDataDir: string) => boolean
+}
+
+/**
+ * Whether to open the remote debugging page now, and remember it when so. It is opened only in a Chrome that is already
+ * running (starting Chrome just to ask showed its sign-in screen and a blank tab), only when remote debugging is not yet
+ * allowed, and at most once a week however often Hack Dev Code starts or reloads its settings.
+ * @param options - folders, marker file and injectable checks.
+ * @returns true when the caller should open the page.
+ */
+export async function shouldAskForRemoteDebugging(options: AskOptions): Promise<boolean> {
+  const now = options.now ?? Date.now
+  if (!(options.running ?? chromeRunning)(options.userDataDir)) return false
+  if (await (options.allowed ?? remoteDebuggingAllowed)(options.userDataDir)) return false
+  const askedAt = await readFile(options.markerPath, 'utf8').then(text => Number((JSON.parse(text) as { askedAt?: unknown }).askedAt), () => Number.NaN)
+  if (Number.isFinite(askedAt) && now() - askedAt < ASK_REST_MS) return false
+  await mkdir(dirname(options.markerPath), { recursive: true })
+  await writeFile(options.markerPath, JSON.stringify({ askedAt: now() }))
+  return true
 }
 
 /**

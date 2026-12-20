@@ -18,6 +18,9 @@
       "path": "../browser-use-runtime"
     },
     {
+      "path": "../../util/home-paths"
+    },
+    {
       "path": "../../mcp/mcp-directory"
     },
     {

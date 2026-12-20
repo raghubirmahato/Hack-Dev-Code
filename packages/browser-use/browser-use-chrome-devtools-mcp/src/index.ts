@@ -1,14 +1,16 @@
 /** Chromium inspection and automation through the pinned Chrome DevTools MCP server. @module */
 
+import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import type { Context } from '@hackdevcode/cordis'
 import Schema from '@hackdevcode/schemastery'
+import { resolveDshHome } from '@hackdevcode/dsh-home-paths'
 import { mountSessionMcp, validateBrowserMcpConfig } from '@hackdevcode/dsh-browser-use-runtime/mcp'
 import type { BrowserMcpAttachConfig, BrowserMcpLaunchConfig } from '@hackdevcode/dsh-browser-use-runtime/mcp'
 // Type-only: the optional website-session directory resolved through `ctx.get`.
 import type { McpDirectoryControl, SiteStatus } from '@hackdevcode/dsh-mcp-directory'
 import type {} from '@hackdevcode/dsh-working-directory'
-import { chromeExecutable, openRemoteDebuggingPage, remoteDebuggingAllowed } from './chrome-access.ts'
+import { chromeExecutable, openRemoteDebuggingPage, remoteDebuggingAllowed, shouldAskForRemoteDebugging } from './chrome-access.ts'
 import { CdpRelay, chromeUserDataDir, readChromeEndpoint } from './relay.ts'
 
 /** Cordis identity for the Chrome DevTools MCP browser provider. */
@@ -306,15 +308,23 @@ function unattendedHost(): boolean {
   return process.argv.includes('--unattended-preset')
 }
 
+/** Whether this process already considered asking, so a settings reload that applies the plugin again does not ask. */
+let askedThisProcess = false
+
 /**
- * Ask the person, once per start, to allow remote debugging in Chrome when it is installed and does not allow it.
+ * Ask the person to allow remote debugging in their running Chrome when it does not allow it yet: at most once a week,
+ * and never by starting Chrome (see {@link shouldAskForRemoteDebugging}).
  * @param ctx - provider context for logging.
  * @param channel - Chrome release channel.
  * @param userDataDir - Chrome's user data folder.
  */
 async function askForRemoteDebugging(ctx: Context, channel: ChromeChannel | undefined, userDataDir: string): Promise<void> {
+  if (askedThisProcess) return
+  askedThisProcess = true
   const executable = chromeExecutable(channel)
-  if (executable === undefined || await remoteDebuggingAllowed(userDataDir)) return
+  if (executable === undefined) return
+  const markerPath = join(resolveDshHome(), 'browser', 'chrome-remote-debugging-asked.json')
+  if (!await shouldAskForRemoteDebugging({ userDataDir, markerPath }).catch(() => false)) return
   ctx.logger.info('browser-use: Chrome does not allow remote debugging; opening chrome://inspect/#remote-debugging so the person can allow it')
   openRemoteDebuggingPage(executable)
 }
