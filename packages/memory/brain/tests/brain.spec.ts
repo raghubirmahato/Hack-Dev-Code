@@ -4,11 +4,11 @@ import { join } from 'node:path'
 import { strToU8, zipSync } from 'fflate'
 import { describe, expect, it, onTestFinished } from 'vitest'
 import { htmlSections } from '../src/html.ts'
-import { parseNotes } from '../src/notes.ts'
+import { parseNotes, sectionsOf } from '../src/notes.ts'
 import { readPdf } from '../src/pdf.ts'
 import { captionTrack, readFileSource, readSubtitles, readYoutube, speechSections, textSections, youtubeId } from '../src/sources.ts'
 import { KnowledgeStore } from '../src/store.ts'
-import { mentionsOf, passagesOf, stem } from '../src/text.ts'
+import { gistOf, mentionsOf, passagesOf, stem } from '../src/text.ts'
 
 const signal = new AbortController().signal
 
@@ -137,9 +137,39 @@ describe('knowledge', () => {
     const before = await store.recall('remove duplicate values', 1)
     expect(before).toEqual([])
     const passage = (await store.passagesOf('hand')).find(one => one.text.includes('thin tool'))
-    const notes = parseNotes(`{"${String(passage?.id)}": ["How do I remove duplicate values?", 5], "999": ["other"]}`, new Set([passage?.id ?? 0]))
+    const sections = sectionsOf(await store.passagesOf('hand'))
+    const at = sections.findIndex(section => section.ids.includes(passage?.id ?? 0))
+    const notes = parseNotes(`{"${String(at)}": ["How do I remove duplicate values?", 5], "999": ["other"]}`, sections)
     await store.addHints(notes)
     expect((await store.recall('remove duplicate values', 1))[0]?.passageId).toBe(passage?.id)
+  })
+
+  it('explains how two things in different sources are connected, or that they are not', async () => {
+    const store = await studied()
+    const chain = await store.connect('station Kelda', 'tessel lock')
+    expect(chain.map(step => step.hit.title)).toEqual(['Stations', 'Handbook'])
+    expect(chain[0]?.via).toContain('marn')
+    expect(chain[1]?.hit.gist).toContain('tessel lock')
+    expect(await store.connect('station Kelda', 'purple elephants')).toEqual([])
+  })
+
+  it('learns the words a person asks with, but not words that say nothing', async () => {
+    const store = await studied()
+    const [hit] = await store.recall('furrow lift', 1)
+    await store.learnCue([hit?.passageId ?? 0], 'how do I escape from the pump merry-go-round')
+    expect((await store.recall('escape the merry thing', 1))[0]?.passageId).toBe(hit?.passageId)
+    expect(hit?.gist.length).toBeLessThanOrEqual(hit?.text.length ?? 0)
+  })
+
+  it('gives the sentences that answer instead of the whole passage, and one of two equal texts', async () => {
+    const long = Array.from({ length: 12 }, (_, i) => i === 7 ? 'The quell valve opens at dawn.' : `Sentence number ${String(i)} tells about the weather in the valley.`).join('\n')
+    const gist = gistOf(long, 120, word => word === stem('quell') || word === stem('valve') ? 1 : 0)
+    expect(gist).toContain('The quell valve opens at dawn.')
+    expect(gist).toContain('...')
+    expect(gist.length).toBeLessThan(260)
+    const store = await studied()
+    await store.add({ id: 'copy', kind: 'text', title: 'Copy', location: '/c.md' }, passagesOf(textSections(HANDBOOK)))
+    expect((await store.recall('furrow', 5)).filter(one => one.text.includes('furrow'))).toHaveLength(1)
   })
 
   it('makes used passages easier to recall, links their concepts and lets unused links fade', async () => {
@@ -163,6 +193,20 @@ describe('knowledge', () => {
     expect(await store.forget('hand')).toBe(true)
     expect(await store.forget('hand')).toBe(false)
     expect(await store.recall('quell valve', 3)).toEqual([])
+  })
+
+  it('names the words that occur nowhere, in any form', async () => {
+    const store = await studied()
+    expect(await store.absent(['leaving loops with furrows', 'print text on the screen'])).toEqual(['leaving', 'loops', 'print', 'text', 'screen'].filter(word => !['leaving', 'loops'].includes(word)))
+    expect(await store.absent(['furrow'], 'stat')).toEqual(['furrow'])
+  })
+
+  it('finds a source by name and gives its table of contents', async () => {
+    const store = await studied()
+    expect((await store.find('handbook'))?.id).toBe('hand')
+    expect((await store.find('stat'))?.id).toBe('stat')
+    expect(await store.find('nothing like it')).toBeUndefined()
+    expect((await store.contents('hand')).map(chapter => chapter.heading)).toEqual(['Couplings', 'Loops', 'Lists'])
   })
 
   it('reads on around a passage', async () => {

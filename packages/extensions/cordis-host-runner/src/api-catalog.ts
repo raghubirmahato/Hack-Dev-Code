@@ -627,6 +627,12 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         parameters: [{ name: 'session', description: 'the Session.' }, { name: 'hits', description: 'the passages.' }],
       },
       {
+        signature: 'countLook(session: Session): number',
+        description: 'Count a lookup for the running request.',
+        parameters: [{ name: 'session', description: 'the Session.' }],
+        returns: 'how many there were, this one included.',
+      },
+      {
         signature: 'async study(source: string, exec: ToolExecution, options: { title?: string; deep?: boolean } = {}): Promise<StudyResult>',
         description: 'Study a file or address.',
         parameters: [{ name: 'source', description: 'path or address.' }, { name: 'exec', description: 'the calling tool execution.' }, { name: 'options', description: 'a title of the person\'s choice, and whether a large source gets notes too.' }],
@@ -9266,6 +9272,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export type BindingOrigin = \'created\' | \'referenced\' | \'discovered\' | \'tracked\';',
   },
   {
+    name: 'Box',
+    declaration: 'export interface Box {\n    readonly x: number;\n    readonly y: number;\n    readonly width: number;\n    readonly height: number;\n}',
+  },
+  {
     name: 'BoxProps',
     declaration: 'export interface BoxProps {\n    readonly flexDirection?: \'row\' | \'column\' | undefined;\n    readonly paddingX?: number | undefined;\n    readonly paddingY?: number | undefined;\n    readonly padding?: number | undefined;\n    readonly gap?: number | undefined;\n    readonly border?: boolean | string | undefined;\n    readonly borderColor?: string | undefined;\n    readonly children?: UiNode | undefined;\n}',
   },
@@ -11871,7 +11881,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'KnowledgeStore',
-    declaration: 'export class KnowledgeStore {\n    constructor(readonly path: string);\n    close(): void;\n    async add(source: Pick<StudiedSource, \'id\' | \'kind\' | \'title\' | \'location\'>, passages: readonly Passage[]): Promise<StudiedSource>;\n    async sources(): Promise<StudiedSource[]>;\n    async overview(most: number, concepts: number): Promise<{\n        id: string;\n        title: string;\n        passages: number;\n        about: string[];\n    }[]>;\n    async forget(id: string): Promise<boolean>;\n    async read(passageId: number, around: number): Promise<Page>;\n    async recall(question: string, limit: number, sourceId?: string, associate: boolean = true): Promise<Recalled[]>;\n    async remind(request: string, limit: number): Promise<Recalled[]>;\n    async reinforce(passageIds: readonly number[]): Promise<void>;\n    async sleep(): Promise<number>;\n    async addHints(hints: ReadonlyMap<number, string>): Promise<void>;\n    async setNoting(sourceId: string, wanted: boolean): Promise<void>;\n    async unfinished(): Promise<string[]>;\n    async passagesOf(sourceId: string, bare: boolean = false): Promise<{\n        id: number;\n        heading: string;\n        text: string;\n    }[]>;\n}',
+    declaration: 'export class KnowledgeStore {\n    constructor(readonly path: string);\n    close(): void;\n    async add(source: Pick<StudiedSource, \'id\' | \'kind\' | \'title\' | \'location\'>, passages: readonly Passage[]): Promise<StudiedSource>;\n    async sources(): Promise<StudiedSource[]>;\n    async overview(most: number, concepts: number): Promise<{\n        id: string;\n        title: string;\n        passages: number;\n        about: string[];\n    }[]>;\n    async forget(id: string): Promise<boolean>;\n    async find(name: string): Promise<StudiedSource | undefined>;\n    async absent(questions: readonly string[], sourceId?: string): Promise<string[]>;\n    async contents(sourceId: string): Promise<{\n        passage: number;\n        heading: string;\n        locator: string;\n    }[]>;\n    async read(passageId: number, around: number): Promise<Page>;\n    async recall(question: string, limit: number, sourceId?: string, associate: boolean = true): Promise<Recalled[]>;\n    async remind(request: string, limit: number): Promise<Recalled[]>;\n    async connect(from: string, to: string): Promise<{\n        hit: Recalled;\n        via: string;\n    }[]>;\n    async reinforce(passageIds: readonly number[]): Promise<void>;\n    async sleep(): Promise<number>;\n    async addHints(hints: ReadonlyMap<number, string>): Promise<void>;\n    async learnCue(passageIds: readonly number[], request: string): Promise<void>;\n    async setNoting(sourceId: string, wanted: boolean): Promise<void>;\n    async unfinished(): Promise<strin /* …truncated — full shape in source */',
   },
   {
     name: 'KnownSubagentCatalogFields',
@@ -13431,7 +13441,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'Recalled',
-    declaration: 'export interface Recalled {\n    readonly passageId: number;\n    readonly sourceId: string;\n    readonly title: string;\n    readonly heading: string;\n    readonly locator: string;\n    readonly text: string;\n    readonly score: number;\n    readonly coverage: number;\n    readonly evidence: number;\n    readonly shared: number;\n    readonly linked: boolean;\n}',
+    declaration: 'export interface Recalled {\n    readonly passageId: number;\n    readonly sourceId: string;\n    readonly title: string;\n    readonly heading: string;\n    readonly locator: string;\n    readonly text: string;\n    readonly gist: string;\n    readonly score: number;\n    readonly coverage: number;\n    readonly evidence: number;\n    readonly shared: number;\n    readonly linked: boolean;\n}',
   },
   {
     name: 'RecallEpisodesOptions',

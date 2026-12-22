@@ -11,8 +11,9 @@ Persistent episodic memory (SQLite FTS5 with optional cosine vector blending) an
 - **Procedural playbooks**: unique named playbooks persist `domain`, `trigger`, `steps`, `successCount`, and `failureCount` across restarts.
 - **Prompt-cache-safe Session digest**: `getSessionDigest(sessionId)` builds a bounded Markdown snapshot once per Session and keeps it in a bounded cache (512 Sessions) that survives the Session's release for idleness, so a resumed Session reads the same prompt prefix; it is injected through `system-prompt/assemble` without mutating mid-session.
 - **Retired lessons**: a playbook whose failures reach its successes plus two leaves the digest, so a lesson that stopped working stops spreading; `memory_recall` still finds it.
-- **Lessons from finished tasks**: after a turn that completed with at least `lessonMinToolCalls` tool calls (default 3), one short call to the Session's own model, at its lowest reasoning effort, decides whether a later task would go better knowing something this one found out, and stores it as a playbook. It sees the request, the tool calls with typed text and file contents replaced by their length, the messages of failed calls and the answer. What tools returned stays out, so a web page or file cannot plant a lesson, and a lesson that looks like it holds a credential is dropped. The lessons already kept go along with their steps, so the same thing is not written down twice. Lessons about one folder show up only in that folder's Sessions, first in the digest. Subagents, and turns whose agent stored something itself, are skipped. `finishLessons()` waits for the ones being written; the one-shot `headless` runner calls it after printing its answer. Set `learnFromTasks: false` to turn it off.
-- **Preferences**: when a person's message sounds like a lasting preference, a correction or a fact about them ("always", "I prefer", "no, use", "call me"), one short call to the Session's model after the turn decides what to remember, tagged `preference` with importance 0.9, and which known facts it makes wrong; those are forgotten, so a changed mind leaves no contradiction. Messages that do not sound like one cost nothing, and facts that look like credentials are dropped. Set `learnPreferences: false` to turn it off.
+- **Reflection**: when a conversation has rested for `reflectAfterSeconds` (default 45), or after four finished tasks, one short call to the Session's own model, at its lowest reasoning effort, looks back and keeps what makes later work go better. It takes in turns that completed with at least `lessonMinToolCalls` tool calls (default 3) and messages that state something lasting ("always", "I prefer", "no, use", "call me"); a conversation with neither costs nothing.
+- **Lessons** are stored as playbooks. The call sees the request, the tool calls with typed text and file contents replaced by their length, the messages of failed calls and the answer. What tools returned stays out, so a web page or file cannot plant a lesson, and a lesson that looks like it holds a credential is dropped. Known lessons go along, so the same thing is not written down twice. Lessons about one folder show up only in that folder's Sessions, first in the digest and with their steps. Subagents, and turns whose agent stored something itself, are skipped. `finishLessons()` waits for a reflection under way; `learnFromTasks: false` turns lessons off.
+- **Preferences** are stored tagged `preference` with importance 0.9. The call also names known facts that a message makes wrong; those are forgotten, so a changed mind leaves no contradiction. `learnPreferences: false` turns them off.
 - **Learning guidance**: a fixed `# Learning from experience` section (`MEMORY_GUIDANCE_SECTION`, about 200 tokens) tells every agent to recall before complex or familiar work, store a playbook after solving something non-obvious, record outcomes, and store durable facts but never secrets.
 - **On by default**: the base bundle mounts it; data stays in `<DSH_HOME>/memory/memory-store.sqlite`.
 - **Scheduled tidy**: Every `tidyIntervalHours` (default 24, first run ten minutes after start; 0 turns it off) the store tidies itself through `tidyMemory()`: exact duplicates in one scope (same text once case and spacing are ignored) merge into the most important, most recently used copy; memories below importance 0.5 not recalled for `staleDays` (default 180) are dropped; and the least important beyond `maxEpisodes` (default 5000) go.
@@ -52,41 +53,21 @@ About 200 tokens on every request.
 
 The text is fixed, so it stays in the cached prefix.
 
-### Lesson request
+### Reflection request
 
 #### What the model sees
 
-A separate request (purpose `lesson`), outside the conversation, with a fixed system prompt that asks for one reusable lesson or none as JSON, and one user message with the record of the finished task as JSON.
+A separate request (purpose `reflection`), outside the conversation: a fixed system prompt that asks for lessons, lasting facts and facts that are no longer true, and one user message as JSON. The parts about tasks or about what was said are left out when there are none.
 
-##### Lesson request
+##### Reflection request
 
 ```markdown
-{"folder": "<working directory>", "known": [{"name": "...", "trigger": "...", "steps": "..."}], "request": "...", "actions": ["<tool> <arguments> -> ok"], "answer": "..."}
+{"folder": "<working directory>", "knownLessons": [{"name": "...", "trigger": "...", "steps": "..."}], "tasks": [{"request": "...", "actions": ["<tool> <arguments> -> ok"], "answer": "..."}], "knownFacts": [{"id": "<8 characters>", "fact": "..."}], "said": ["<message>"]}
 ```
 
 #### Token effect
 
-One request per finished task with enough tool calls: about 300 tokens of instructions plus up to about 7,000 of record, and up to 3,000 of output. The conversation itself does not grow.
-
-#### KV Cache effect
-
-None on the conversation, which this request is not part of.
-
-### Preference request
-
-#### What the model sees
-
-A separate request (purpose `preference`), outside the conversation, only after a message that sounds like a preference: a fixed system prompt and one user message as JSON.
-
-##### Preference request
-
-```markdown
-{"known": [{"id": "<8 characters>", "fact": "..."}], "message": "<what the person said>"}
-```
-
-#### Token effect
-
-About 500 tokens of instructions, up to 60 known facts and the message; a short answer.
+One request per conversation that rests, not per task or message: about 550 tokens of instructions plus up to about 7,000 of record, and up to 3,000 of output. The conversation itself does not grow.
 
 #### KV Cache effect
 

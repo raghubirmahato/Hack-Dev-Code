@@ -42,7 +42,7 @@ Nothing to enable: the base bundle mounts `llm-vision-bridge`. Without configura
 | `ocr` | `true` | Read an image's text on this computer: beside the model's view of a screen or page, and alone when no vision model can describe the image. Live setting. |
 | `descriptionDir` | `''` | Directory that keeps vision model descriptions and the handles of shown images across restarts; empty uses `vision-descriptions` in the Hack Dev Code home, `off` keeps them in memory only. |
 
-A screen or page with at least four lines of text is seen in two parts. Its text and the centre of every line are read on this computer, which takes about 0.05 seconds and is exact for printed text, and a vision model adds in at most 120 words what the list cannot show: what it is, which texts are buttons or fields, what is selected, and icons. A route that has not answered after 6 seconds is given up for the next one, and after 15 seconds the texts are given alone. A screen of which at most 6% differs from one of the last six needs no model: its meaning is reused with the area and the texts that changed.
+A screen or page with at least four lines of text is seen in two parts. Its text and the centre of every line are read on this computer, which takes about 0.05 seconds and is exact for printed text, and a vision model adds in at most 120 words what the list cannot show: what it is, which texts are buttons or fields, what is selected, and icons. Before any model is asked, the pixels themselves are read: buttons, fields and highlighted items with their colours, tables with the centre of every row and column, areas of one colour, and icons without text. Small print is read a second time at twice the size. When that explains the screen, no vision model is asked at all. A route that has not answered after 6 seconds is given up for the next one, and after 15 seconds the texts are given alone. A screen of which at most 6% differs from one of the last six needs no model: its meaning is reused with the area and the texts that changed.
 
 Every other image is described in full. Each description asks for what an agent acting on or recreating the image needs, with positions in that image's pixels:
 - what the image is;
@@ -133,19 +133,19 @@ Descriptions are kept per attachment, so later requests of a conversation repeat
 
 #### What the model sees
 
-When no vision route works, the block holds the image's text read on this computer, labelled so the model knows only the words and roughly where they are are known: the image size, then each line with the part of the image it is in (a three-by-three grid: `top-left`, `top`, `top-right`, `left`, `centre`, `right`, `bottom-left`, `bottom`, `bottom-right`) and its centre point in image pixels. A line of two to eight words, such as a menu bar or a row of buttons, also lists each word's centre; longer lines do not, to keep the block short. The boxes come from the reused Windows OCR process, which reports every word, and from tesseract's TSV output. When OCR finds no text the model is told so; with no OCR either it sees the existing placeholder, `[image omitted because this model accepts text only; attachment sha256:1a2b3c4d5e6f7081]`.
+When no vision route works, the block holds what this computer reads from the pixels: the image size, then each line with the part of the image it is in (a three-by-three grid from `top-left` to `bottom-right`) and its centre point in image pixels. A line of two to eight words, such as a menu bar, also lists each word's centre. A text inside a button, field or highlighted strip says so, with the colours; the cells of a table are joined into rows, with the centres of its rows and columns; areas of one colour and icons without text follow. The boxes come from the Windows OCR process, or from tesseract's TSV output. When no text is found the model is told so; with no OCR either it sees the existing placeholder, `[image omitted because this model accepts text only; attachment sha256:1a2b3c4d5e6f7081]`.
 
 ##### OCR text
 
 ```markdown
-[image sha256:1a2b3c4d5e6f7081, 1280x800, described for this text-only model]
-No vision model could describe this image, so its text was read on this computer with OCR. Only the text and roughly where it is are known, not the pictures or colours:
+Read on this computer from the pixels. Texts, positions, controls, colours and icon counts are measured, so there is no need to check them with a script; a single letter may be misread.
 1280x800 px; each line with the part of the image it is in and its centre (x, y) in pixels:
 [top-left @(214,96)] Save changes to report.docx? (words: Save@(66,96) changes@(140,96) to@(196,96) report.docx?@(290,96))
-[centre @(640,400)] Your changes will be lost if you do not save them.
-[bottom-right @(1046,742)] Save
-[bottom-right @(1170,742)] Cancel
-[end of image description]
+[bottom-right @(1046,742)] Save {button, fill #2563eb, text #ffffff}
+Table; column centres x 120, 340; row centres y 300, 332:
+| Name | Size |
+| report.docx | 24 KB |
+Icons and pictures without text: 24x24 @(1240,40) mostly #6b7280
 ```
 
 #### Token effect
@@ -203,7 +203,7 @@ A tool result is ordinary history: it enters once and repeats unchanged in later
 
 <a id="known-limitations-and-deferred-work"></a>
 
-- **Without a vision model only words, positions and colours are known.** OCR gives an image's words and which ninth of the image each line is in. The measurements add the main colours and each region's colour. The pictures themselves, and the state of controls, are not known.
+- **Without a vision model, pictures are only boxes.** Words, controls, tables, colours and the place and size of icons are known; what an icon or a photo shows is not. On test screens all 24 buttons, 6 fields and 12 icons and 57 of 60 table cells were found.
 - **tesseract is optional on Linux and macOS** — without it and without a vision model, images stay placeholders.
 - **Admission does not know whether a description will succeed** — while this plugin is mounted every image is admitted for a text-only route; when no vision route answers and OCR is off or reads nothing useful, the model receives the placeholder or the OCR note instead.
 - **Kept descriptions are never pruned** — each kept description is one small file (usually under 2 KB) in `descriptionDir`; deleting the directory only costs fresh descriptions.

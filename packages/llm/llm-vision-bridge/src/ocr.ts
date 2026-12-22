@@ -180,6 +180,29 @@ const runProgram: RunProgram = async (file, args, options) => {
 }
 
 /**
+ * Read the lines of an image file with their boxes.
+ * @param path - the image file on this machine.
+ * @param signal - cancellation.
+ * @param platform - the operating system, for tests.
+ * @param run - runs the OCR program, for tests.
+ * @param windows - the reused Windows OCR process.
+ * @returns the page, or undefined when this machine cannot say where text stands.
+ */
+export async function recognizePage(
+  path: string, signal?: AbortSignal, platform: NodeJS.Platform = process.platform, run: RunProgram = runProgram,
+  windows?: LineRecognizer,
+): Promise<OcrPage | undefined> {
+  if (platform === 'win32') return await windows?.recognize(path.replaceAll('/', '\\'), signal)
+  try {
+    return parseTesseractTsv(await run('tesseract', [path, '-', 'tsv'], signal === undefined ? {} : { signal }))
+  } catch (error) {
+    // Without tesseract there is no text to find shapes around.
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return undefined
+    throw error
+  }
+}
+
+/**
  * Read the text in an image file locally.
  * @param path - the image file on this machine.
  * @param signal - cancellation of the request the text is for.

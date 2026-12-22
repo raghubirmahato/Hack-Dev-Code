@@ -226,6 +226,7 @@
     "@hackdevcode/dsh-schedule": "workspace:*",
     "@hackdevcode/dsh-session-data-persisted": "workspace:*",
     "@hackdevcode/dsh-session-store": "workspace:*",
+    "@hackdevcode/dsh-skill-cinematic": "workspace:*",
     "@hackdevcode/dsh-skill-office": "workspace:*",
     "@hackdevcode/dsh-subagent-dsh-sdk": "workspace:*",
     "@hackdevcode/dsh-terminal-panel": "workspace:*",

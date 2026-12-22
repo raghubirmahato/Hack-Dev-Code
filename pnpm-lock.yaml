@@ -148,6 +148,9 @@ importers:
       '@hackdevcode/dsh-session-store':
         specifier: workspace:*
         version: link:packages/core/session-store
+      '@hackdevcode/dsh-skill-cinematic':
+        specifier: workspace:*
+        version: link:packages/skill/skill-cinematic
       '@hackdevcode/dsh-skill-office':
         specifier: workspace:*
         version: link:packages/skill/skill-office
@@ -556,6 +559,9 @@ importers:
       '@hackdevcode/dsh-skill':
         specifier: workspace:*
         version: link:../../packages/skill/skill
+      '@hackdevcode/dsh-skill-cinematic':
+        specifier: workspace:*
+        version: link:../../packages/skill/skill-cinematic
       '@hackdevcode/dsh-skill-filesystem':
         specifier: workspace:*
         version: link:../../packages/skill/skill-filesystem
@@ -4244,6 +4250,9 @@ importers:
       '@hackdevcode/dsh-shared-texture':
         specifier: workspace:*
         version: link:../../shared-texture/shared-texture
+      '@hackdevcode/dsh-skill-cinematic':
+        specifier: workspace:*
+        version: link:../../skill/skill-cinematic
       '@hackdevcode/dsh-skill-filesystem':
         specifier: workspace:*
         version: link:../../skill/skill-filesystem
@@ -22803,6 +22812,25 @@ importers:
       '@hackdevcode/dsh-scope':
         specifier: workspace:*
         version: link:../../core/scope
+
+  packages/skill/skill-cinematic:
+    dependencies:
+      '@hackdevcode/dsh-home-paths':
+        specifier: workspace:*
+        version: link:../../util/home-paths
+      '@hackdevcode/schemastery':
+        specifier: link:../../../vendor/schemastery
+        version: link:../../../vendor/schemastery
+      yaml:
+        specifier: ^2.4.2
+        version: 2.9.0
+    devDependencies:
+      '@hackdevcode/cordis':
+        specifier: workspace:~
+        version: link:../../../vendor/cordis
+      '@hackdevcode/dsh-skill':
+        specifier: workspace:*
+        version: link:../skill
 
   packages/skill/skill-filesystem:
     dependencies:

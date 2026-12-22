@@ -213,6 +213,7 @@
     "@hackdevcode/dsh-session-turn-outline": "workspace:*",
     "@hackdevcode/dsh-shared-texture": "workspace:*",
     "@hackdevcode/dsh-skill-filesystem": "workspace:*",
+    "@hackdevcode/dsh-skill-cinematic": "workspace:*",
     "@hackdevcode/dsh-skill-office": "workspace:*",
     "@hackdevcode/dsh-subprocess": "workspace:*",
     "@hackdevcode/dsh-terminal": "workspace:*",

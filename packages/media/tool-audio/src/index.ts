@@ -23,6 +23,7 @@ import {
   type VoiceActivityDetector,
 } from './transcribe.ts'
 import type { RunAudioProgram } from './decode.ts'
+import { registerSpeechTool, type SpeechService } from './speech.ts'
 
 export { AUDIO_ERROR_CODES, AudioError, type AudioErrorCode } from './error.ts'
 export {
@@ -57,6 +58,8 @@ export {
   type TranscribeAudioOptions,
   type VoiceActivityDetector,
 } from './transcribe.ts'
+
+export { chooseVoice, registerSpeechTool, type SpeechService, type SpeechValue } from './speech.ts'
 
 /** Cordis plugin name used by Loader diagnostics. */
 export const name = 'tool-audio'
@@ -147,6 +150,11 @@ function validateWindow(args: { start?: number; end?: number }): { start: number
  * @param internals - optional deterministic test seams (decoder, VAD, recognizer, fetch).
  */
 export function apply(ctx: Context, config: Config, internals: ToolAudioInternals = {}): void {
+  // Speech is an optional plugin: the tool exists only while it is mounted.
+  ctx.inject(['textToSpeech'], (scope) => {
+    registerSpeechTool(scope, (scope.get as (name: string) => unknown)('textToSpeech') as SpeechService)
+  })
+
   const resolvedModelDir = config.modelDir ?? join(resolveDshHome(), 'models', 'whisper-tiny')
 
   ctx.tools.register(defineTool({

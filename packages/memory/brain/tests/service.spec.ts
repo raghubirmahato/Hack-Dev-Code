@@ -29,8 +29,7 @@ class StudyAdapter extends MockAdapter {
       return
     }
     this.notes.push(options)
-    const ids = [...JSON.stringify(options.messages).matchAll(/\[(\d+)\] /gu)].map(match => match[1])
-    yield { type: 'text-delta', index: 0, text: JSON.stringify(Object.fromEntries(ids.map(id => [id, [`How do I quit repeating number ${String(id)}?`]]))) }
+    yield { type: 'text-delta', index: 0, text: '{"0": ["How do I quit repeating?"], "1": ["How do I quit repeating?"]}' }
     yield { type: 'finish', reason: { kind: 'stop' } }
   }
 }
@@ -65,12 +64,15 @@ const sent = (request: GenerateOptions | undefined): string => JSON.stringify([r
 
 it('studies a file with notes, then remembers it unasked in a later Session and strengthens what was used', async () => {
   const { ctx, adapter, open } = await harness([
-    toolCallResponse('c1', 'study', { source: 'handbook.md', title: 'handbook.md' }), textResponse('Learned it.'),
+    toolCallResponse('c1', 'study', { source: 'handbook.md', title: 'handbook.md', deep: true }), textResponse('Learned it.'),
     textResponse('Hold the tessel lock before you open the Marn coupling, or the pump answers with code 88 and refuses commands for ten minutes.'),
     textResponse('ok'),
   ])
   const first = await open()
+  // Nothing was studied yet, so there is nothing to look into.
+  expect(ctx.tools.get('knowledge')).toBeUndefined()
   await ask(first, 'Study the handbook')
+  expect(ctx.tools.get('knowledge')).toBeDefined()
   expect(sent(adapter.requests[1])).toContain('Learned \\"handbook\\"')
   await ctx.brain.finishNotes(5_000)
   expect(adapter.notes).toHaveLength(1)
@@ -80,12 +82,14 @@ it('studies a file with notes, then remembers it unasked in a later Session and 
   const strength = async (): Promise<number> => (await ctx.brain.store.recall('Marn coupling', 1))[0]?.score ?? 0
   const before = await strength()
   const later = await open()
-  await ask(later, 'What must be held before the Marn coupling is opened? Answer in one sentence.')
+  await ask(later, 'What must be held before the Marn coupling is opened? My grandma asks.')
   const request = sent(adapter.requests[2])
   expect(request).toContain('## What you studied')
   expect(request).toContain('brought to mind')
   expect(request).toContain('tessel lock')
   await expect.poll(strength).toBeGreaterThan(before)
+  // The person's own words lead to the passage from now on.
+  await expect.poll(async () => (await ctx.brain.store.recall('opened beforehand grandma', 1)).length).toBeGreaterThan(0)
   // What was shown once in a Session is not repeated.
   await ask(later, 'Tell me again what must be held before the Marn coupling is opened.')
   expect(sent(adapter.requests[3]).split('brought to mind').length).toBe(2)

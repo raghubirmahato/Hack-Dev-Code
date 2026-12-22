@@ -30,6 +30,8 @@ export interface Config {
   learnFromTasks?: boolean
   /** Let the Session's model remember lasting preferences and corrections the person states (default true). */
   learnPreferences?: boolean
+  /** Quiet seconds after which one call looks back on a conversation (default 45); 0 looks back after every turn. */
+  reflectAfterSeconds?: number
   /** Tool calls a task needs before a lesson is looked for (default 3). */
   lessonMinToolCalls?: number
   /** Most episodic memories kept; the tidy drops the least important beyond it (default 5000). */

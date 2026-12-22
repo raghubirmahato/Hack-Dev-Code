@@ -1,5 +1,5 @@
 ---
-description: "Local audio transcription tool (`read_audio`) using FFmpeg, Silero VAD, and Whisper tiny ONNX via sherpa-onnx-node."
+description: "Local transcription (`read_audio`) and narration (`create_speech`) tools using FFmpeg, Silero VAD, and Whisper tiny ONNX via sherpa-onnx-node."
 kind: "package-reference"
 ---
 
@@ -8,6 +8,8 @@ kind: "package-reference"
 ## Summary
 
 `@hackdevcode/dsh-tool-audio` registers the model-facing `read_audio` tool. It decodes local audio files with FFmpeg to 16 kHz mono PCM, segments speech with voice-activity detection in bounded chunks (so long recordings stay inside Whisper's 30-second window), and transcribes each chunk locally via `sherpa-onnx-node`, returning timestamped `[start, end, text]` segments.
+
+It also registers `create_speech` while a `textToSpeech` service is mounted: it speaks text line by line with a local voice (English, Hindi or Nepali), saves one WAV file, and returns when each line starts and ends, for captions and cuts.
 
 ## Configuration
 
@@ -45,6 +47,27 @@ One schema while the tool is mounted, plus a transcript proportional to the leng
 #### KV Cache effect
 
 The schema is fixed, and transcripts arrive as ordinary tool results appended to history, so earlier prefixes stay cached.
+
+### create_speech schema and line times
+
+#### What the model sees
+
+The model calls `create_speech` (see the [generated schema](../../../docs/tool-catalog.md#hackdevcodedsh-tool-audio)) with `text`, `file_path` and optional `language` and `voice`:
+
+##### Line times
+
+```markdown
+Saved <seconds> s of speech (<voice>) to <path>
+<start>-<end> <line>
+```
+
+#### Token effect
+
+One schema of about 230 tokens while a speech service is mounted, plus one short line per spoken line.
+
+#### KV Cache effect
+
+The schema is fixed while the service stays mounted; results are appended to history.
 
 ## Known Limitations and Deferred Work
 

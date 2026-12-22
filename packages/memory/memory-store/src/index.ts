@@ -14,9 +14,10 @@ import { resolveDshHome } from '@hackdevcode/dsh-home-paths'
 import type {} from '@hackdevcode/dsh-system-prompt'
 import type {} from '@hackdevcode/dsh-tools'
 import { formatMemoryDigest, MEMORY_DIGEST_SECTION } from './digest.ts'
-import { folderDomain, LessonWriter } from './lessons.ts'
+import { folderDomain } from './lessons.ts'
 import { MemoryStoreError } from './errors.ts'
-import { PREFERENCE_TAG, PreferenceWriter } from './preferences.ts'
+import { PREFERENCE_TAG } from './preferences.ts'
+import { Reflector } from './reflection.ts'
 import type { MemoryStoreErrorCode } from './errors.ts'
 import {
   buildFts5Query,
@@ -302,8 +303,9 @@ export class MemoryStoreService extends Service {
     digestMaxChars: s.natural().min(100).max(20_000).default(2_400).description('Maximum character length of each Session fixed prompt digest.'),
     tidyIntervalHours: s.natural().max(24 * 30).default(24).description('Hours between automatic memory tidies (merge duplicates, drop stale entries); 0 turns them off.'),
     staleDays: s.natural().min(1).default(180).description('Days without recall after which a low-importance memory is dropped by the tidy.'),
-    learnFromTasks: s.boolean().default(true).description('After a finished task that took some work, let one short call to the Session\'s model store what a later task should know as a playbook.'),
-    learnPreferences: s.boolean().default(true).description('When a message sounds like a lasting preference or correction, let one short call to the Session\'s model remember it and replace what it changes.'),
+    learnFromTasks: s.boolean().default(true).description('After a finished task that took some work, store what a later task should know as a playbook.'),
+    learnPreferences: s.boolean().default(true).description('Remember lasting preferences and corrections a person states, and replace what they change.'),
+    reflectAfterSeconds: s.natural().max(3600).default(45).description('Quiet seconds after which one short call looks back on a conversation for lessons and preferences; 0 looks back after every turn.'),
     lessonMinToolCalls: s.natural().min(1).default(3).description('Tool calls a task needs before a lesson is looked for.'),
     maxEpisodes: s.natural().min(1).default(5_000).description('Most episodic memories kept; the tidy drops the least important beyond it.'),
   })
@@ -322,8 +324,8 @@ export class MemoryStoreService extends Service {
   private readonly learnFromTasks: boolean
   private readonly learnPreferences: boolean
   private readonly lessonMinToolCalls: number
-  private lessons: LessonWriter | undefined
-  private preferenceWriter: PreferenceWriter | undefined
+  private readonly reflectAfterSeconds: number
+  private reflector: Reflector | undefined
   private db: DatabaseSync | undefined
   private opening: Promise<DatabaseSync> | undefined
   private openEpoch = 0
@@ -352,6 +354,7 @@ export class MemoryStoreService extends Service {
     this.maxEpisodes = config.maxEpisodes ?? 5_000
     this.learnFromTasks = config.learnFromTasks ?? true
     this.learnPreferences = config.learnPreferences ?? true
+    this.reflectAfterSeconds = config.reflectAfterSeconds ?? 45
     this.lessonMinToolCalls = config.lessonMinToolCalls ?? 3
   }
 
@@ -424,29 +427,20 @@ export class MemoryStoreService extends Service {
       })
     })
 
-    if (this.learnPreferences) {
+    if (this.learnFromTasks || this.learnPreferences) {
       this.ctx.inject(['llm', 'sessions'], (scope) => {
-        const writer = new PreferenceWriter(scope, this)
-        scope.on('session/event', (session, event) => { writer.observe(session, event) })
-        this.preferenceWriter = writer
+        const reflector = new Reflector(scope, this, {
+          lessons: this.learnFromTasks, preferences: this.learnPreferences, minCalls: this.lessonMinToolCalls,
+          restMs: this.reflectAfterSeconds * 1000,
+        })
+        scope.on('session/event', (session, event) => { reflector.observe(session, event) })
+        this.reflector = reflector
         scope.effect(() => () => {
-          this.preferenceWriter = undefined
-          writer.close()
-        }, 'memory-store: stop learning preferences')
+          this.reflector = undefined
+          reflector.close()
+        }, 'memory-store: stop looking back')
       })
     }
-    if (this.learnFromTasks) {
-      this.ctx.inject(['llm', 'sessions'], (scope) => {
-        const writer = new LessonWriter(scope, this, this.lessonMinToolCalls)
-        scope.on('session/event', (session, event) => { writer.observe(session, event) })
-        this.lessons = writer
-        scope.effect(() => () => {
-          this.lessons = undefined
-          writer.close()
-        }, 'memory-store: stop lessons')
-      })
-    }
-
     // Digests outlive a Session's disposal: an idle Session released from memory and resumed later must read the same
     // prompt prefix, or its prompt cache is lost. The cache is bounded instead (MAX_CACHED_DIGESTS).
     this.ctx.effect(() => () => {
@@ -504,10 +498,7 @@ export class MemoryStoreService extends Service {
    * @param timeoutMs - longest wait.
    */
   async finishLessons(timeoutMs: number = 20_000): Promise<void> {
-    let timer: ReturnType<typeof setTimeout> | undefined
-    const late = new Promise<void>((resolve) => { timer = setTimeout(resolve, timeoutMs) })
-    await Promise.all([this.lessons?.settle(timeoutMs), Promise.race([this.preferenceWriter?.settle(), late])])
-    clearTimeout(timer)
+    await this.reflector?.settle(timeoutMs)
   }
 
   /**

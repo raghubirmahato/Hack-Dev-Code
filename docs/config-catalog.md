@@ -615,8 +615,6 @@ export interface Config {
   autoRecall?: boolean
   /** Most characters added to one request. */
   recallChars?: number
-  /** Passages up to which a source gets notes from the Session's model without being asked; larger ones need `deep`. */
-  notePassages?: number
   /** Hours between clean-ups; 0 turns them off. */
   sleepHours?: number
 }
@@ -4418,6 +4416,8 @@ export interface Config {
   learnFromTasks?: boolean
   /** Let the Session's model remember lasting preferences and corrections the person states (default true). */
   learnPreferences?: boolean
+  /** Quiet seconds after which one call looks back on a conversation (default 45); 0 looks back after every turn. */
+  reflectAfterSeconds?: number
   /** Tool calls a task needs before a lesson is looked for (default 3). */
   lessonMinToolCalls?: number
   /** Most episodic memories kept; the tidy drops the least important beyond it (default 5000). */
@@ -5672,6 +5672,23 @@ export interface Config {
 }
 ```
 <!-- END GENERATED config-catalog:@hackdevcode/dsh-skill -->
+
+<!-- BEGIN GENERATED config-catalog:@hackdevcode/dsh-skill-cinematic -->
+<a id="hackdevcodedsh-skill-cinematic"></a>
+
+## `@hackdevcode/dsh-skill-cinematic`
+
+- `inject`: `skills`
+- `source`: [`packages/skill/skill-cinematic/src/index.ts`](../packages/skill/skill-cinematic/src/index.ts)
+
+```ts config-catalog
+/** Where the kit is unpacked. */
+export interface Config {
+  /** Absolute folder that receives the kit's scripts; defaults to `<home>/skill-kits/video-studio`. */
+  kitRoot?: string
+}
+```
+<!-- END GENERATED config-catalog:@hackdevcode/dsh-skill-cinematic -->
 
 <!-- BEGIN GENERATED config-catalog:@hackdevcode/dsh-skill-filesystem -->
 <a id="hackdevcodedsh-skill-filesystem"></a>

@@ -15,7 +15,7 @@ This table connects model-visible tool names to the plugin package and service s
 
 | Tool package | Model-visible names | Requires | Writes / affects | Shipped aliases | Deployment note |
 | --- | --- | --- | --- | --- | --- |
-| `@hackdevcode/dsh-tool-audio` | `read_audio` | `ctx.workingDirectory`, `ctx.tools`, `ctx.fs`, `FFmpeg on the host (execution)`, `sherpa-onnx-node + Whisper tiny ONNX weights downloaded on first use (execution)` | `tool/call`, `fs/observed after read presence/absence`, `cached model files on first use`, `tool/result` | - | Decodes audio to 16 kHz mono via FFmpeg, runs Silero VAD and chunked Whisper tiny ONNX locally via `sherpa-onnx-node` (MIT weights downloaded on first use with pinned SHA-256 checks). |
+| `@hackdevcode/dsh-tool-audio` | `create_speech`, `read_audio` | `ctx.workingDirectory`, `ctx.tools`, `ctx.fs`, `ctx.textToSpeech (create_speech)`, `FFmpeg on the host (execution)`, `sherpa-onnx-node + Whisper tiny ONNX weights downloaded on first use (execution)` | `tool/call`, `fs/observed after read presence/absence`, `cached model files on first use`, `the spoken WAV file`, `tool/result` | - | Decodes audio to 16 kHz mono via FFmpeg, runs Silero VAD and chunked Whisper tiny ONNX locally via `sherpa-onnx-node` (MIT weights downloaded on first use with pinned SHA-256 checks). |
 | `@hackdevcode/dsh-tool-video` | `read_video` | `ctx.workingDirectory`, `ctx.tools`, `ctx.fs`, `ctx.attachments (registration)`, `ctx.llm + an image-capable route or an image describer (execution)`, `FFmpeg on the host (execution)` | `tool/call`, `fs/observed after read presence/absence`, `durable attachments (one per frame)`, `tool/result` | - | Not registered without `ctx.attachments`. A text-only route may call it while an image describer is registered (`@hackdevcode/dsh-llm-vision-bridge` in the base bundle): each frame then reaches the model as a description or OCR text. Without FFmpeg on the host every call fails with `VIDEO_DECODER_UNAVAILABLE`. |
 | `@hackdevcode/dsh-llm-vision-bridge` | `compare_images`, `inspect_image` | `ctx.llm`, `ctx.tools`, `ctx.fs`, `ctx.attachments (registration)`, `ctx.workingDirectory (relative paths)`, `a vision-capable route for answers (execution)` | `tool/call`, `fs/observed after read presence/absence`, `durable attachments (read files and zoomed regions)`, `tool/result` | - | Registered by the vision bridge (base bundle) while an attachment store and filesystem are mounted. Both tools work on text-only routes: the answer comes from the configured or a discovered vision route, or the calling route when it accepts images, and the colours, regions and match scores are measured from the pixels on the host, so they are returned even when no vision route answers. A `sha256:` handle names an image the vision bridge has seen since the host started. The package also registers the `visual-reproduction` skill. |
 | `@hackdevcode/dsh-tool-session-control` | `session_send_message` | `ctx.tools`, `ctx.sessionController`, `ctx.workspaceRegistry`, `a calling Agent` | `tool/call`, `agent/inbox/spliced in the recipient`, `tool/result` | - | The dsh-web-app bundle mounts this package on a disabled row; the Web Session controller activates each target. |
@@ -56,13 +56,47 @@ This table connects model-visible tool names to the plugin package and service s
 | `@hackdevcode/dsh-tool-workflow` | `workflow` | `ctx.tools`, `ctx.workflowEngine`, `ctx.systemPrompt`, `a calling Agent (exec.agent parents the script children)` | `tool/call`, `tool/result` | - | - |
 | `@hackdevcode/dsh-tool-workspace-dependencies` | `load_workspace_dependencies` | `ctx.tools` | `tool/call`, `tool/result` | - | - |
 | `@hackdevcode/dsh-tool-web` | `web_fetch`, `web_search` | `ctx.tools`, `ctx.web`, `ctx.systemPrompt`, `ctx.agents` | `tool/call`, `tool/result` | - | web_search and web_fetch keep provider selection behind ctx.web so model-visible schemas stay stable across backend swaps. |
-| `@hackdevcode/dsh-brain` | `knowledge`, `study` | `ctx.tools`, `ctx.fs`, `ctx.workingDirectory`, `optional ctx.web for web pages`, `optional ctx.llm for study notes` | `tool/call`, `tool/result`, `SQLite knowledge base in the Hack Dev Code home` | - | study learns a file, page or video for every later Session; knowledge recalls passages, reads on, lists and forgets. |
+| `@hackdevcode/dsh-brain` | `study` | `ctx.tools`, `ctx.fs`, `ctx.workingDirectory`, `optional ctx.web for web pages`, `optional ctx.llm for study notes` | `tool/call`, `tool/result`, `SQLite knowledge base in the Hack Dev Code home` | - | study learns a file, page or video for every later Session; knowledge recalls passages, reads on, lists and forgets. |
 | `@hackdevcode/dsh-memory-store` | `memory_recall`, `memory_store` | `ctx.tools`, `optional ctx.systemPrompt for the fixed once-per-Session digest` | `tool/call`, `tool/result`, `SQLite episodic_memories and procedural_playbooks tables` | - | memory_store and memory_recall expose SQLite FTS5 episodic memory (optional vectors off by default) and procedural playbooks with outcome counts, alongside a fixed once-per-Session prompt digest that preserves LLM prompt-cache stability. |
 | `@hackdevcode/dsh-feedback-miner` | `feedback_proposals` | `ctx.tools`, `optional ctx.systemPrompt for the fixed once-per-Session known-pitfalls section` | `tool/call`, `tool/result`, `SQLite proposal_cards status` | - | feedback_proposals lists recurring failures mined from earlier Sessions and closes one once fixed (resolve) or not a problem (dismiss), so it leaves the known-pitfalls section of later Sessions. |
 
 <a id="hackdevcodedsh-tool-audio"></a>
 
 ## `@hackdevcode/dsh-tool-audio`
+
+### `create_speech`
+
+Speak text and save it as a WAV file: a narrator or dialogue for a video, a presentation or an app. Put each sentence or caption on its own line: the result gives the start and end second of every line, for captions and cuts. Speaks English, Hindi and Nepali on this computer; the first use of a voice downloads it.
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "text": {
+      "type": "string",
+      "description": "What to say, one line per sentence or caption. Write numbers and abbreviations the way they are spoken."
+    },
+    "file_path": {
+      "type": "string",
+      "description": "Where to save the .wav file."
+    },
+    "language": {
+      "type": "string",
+      "description": "ISO language such as \"en\", \"hi\" or \"ne\"; Devanagari text without one is spoken as Hindi."
+    },
+    "voice": {
+      "type": "string",
+      "description": "A voice id. Omit it to use the voice chosen in Settings."
+    }
+  },
+  "required": [
+    "text",
+    "file_path"
+  ]
+}
+```
+
+Source: [`packages/media/tool-audio/src/index.ts`](../packages/media/tool-audio/src/index.ts)
 
 ### `read_audio`
 
@@ -3682,55 +3716,9 @@ web_search and web_fetch keep provider selection behind ctx.web so model-visible
 
 ## `@hackdevcode/dsh-brain`
 
-### `knowledge`
-
-Look into what you studied. "recall" finds passages: give one to four wordings of the question in "queries", including the terms the source itself may use; for a question that needs several facts, recall each one. "read" shows the passages around one. "sources" lists what was studied. "forget" removes a source, only when the person asks.
-
-```json
-{
-  "type": "object",
-  "properties": {
-    "action": {
-      "type": "string",
-      "description": "What to do.",
-      "enum": [
-        "recall",
-        "read",
-        "sources",
-        "forget"
-      ]
-    },
-    "queries": {
-      "type": "array",
-      "description": "For \"recall\": one to four wordings of the question.",
-      "items": {
-        "type": "string"
-      }
-    },
-    "source": {
-      "type": "string",
-      "description": "A source id: limits \"recall\" to it; required for \"forget\"."
-    },
-    "passage": {
-      "type": "integer",
-      "description": "For \"read\": the passage number."
-    },
-    "limit": {
-      "type": "integer",
-      "description": "For \"recall\": most passages, 1 to 20; 6 by default."
-    }
-  },
-  "required": [
-    "action"
-  ]
-}
-```
-
-Source: [`packages/memory/brain/src/tools.ts`](../packages/memory/brain/src/tools.ts)
-
 ### `study`
 
-Learn a source for good, so every later Session can use it: a book or paper (PDF, EPUB, Word), a text, Markdown or HTML file, a web page, a YouTube video, or an audio or video file. Use it when the person asks you to learn, study, read, train on or remember a source. What was learned comes to mind by itself later; it needs no reading into the conversation.
+Learn a source for good when the person asks you to learn, study or remember it: a PDF, EPUB, Word, text or HTML file, a web page, a YouTube video, or a recording. Later Sessions can use it without reading it again.
 
 ```json
 {
@@ -3742,11 +3730,11 @@ Learn a source for good, so every later Session can use it: a book or paper (PDF
     },
     "title": {
       "type": "string",
-      "description": "A title the person chose. Leave it out otherwise: the source's own title is used."
+      "description": "Only a title the person chose."
     },
     "deep": {
       "type": "boolean",
-      "description": "Also have the model take notes on every passage, so it is found by everyday words. Decided by itself for sources up to about 100 pages. Pass true for a larger one only after the person agreed: it costs about one model call per 7 pages."
+      "description": "Only when the person asks for deep study: a model also notes everyday questions, which costs credit."
     }
   },
   "required": [

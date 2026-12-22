@@ -614,3 +614,26 @@ export async function changedRegion(before: Uint8Array, after: Uint8Array): Prom
   }
   return { ...box, share: box.width * box.height / (b.width * b.height) }
 }
+
+/**
+ * Decode an image to raw RGB at its own size.
+ * @param input - the image's bytes.
+ * @returns its pixels.
+ */
+export async function rasterOf(input: Uint8Array): Promise<{ data: Uint8Array; width: number; height: number }> {
+  const sharpen = requireSharp()
+  const { data, info } = await sharpen(input, { failOn: 'none' }).flatten({ background: '#ffffff' }).removeAlpha().toColourspace('srgb')
+    .raw().toBuffer({ resolveWithObject: true })
+  return { data: new Uint8Array(data.buffer, data.byteOffset, data.byteLength), width: info.width, height: info.height }
+}
+
+/**
+ * Enlarge an image so that small text in it can be read.
+ * @param input - the image's bytes.
+ * @param width - the new width in pixels.
+ * @returns the enlarged image as PNG.
+ */
+export async function enlarge(input: Uint8Array, width: number): Promise<Uint8Array> {
+  const sharpen = requireSharp()
+  return await sharpen(input, { failOn: 'none' }).removeAlpha().resize(width, null, { kernel: 'lanczos3' }).png({ compressionLevel: 1 }).toBuffer()
+}

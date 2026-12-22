@@ -1,0 +1,114 @@
+---
+description: Make or edit any video, animation, 3D scene or render - films, ads, product shots, explainers, nature, cities, people, charts - with Blender and FFmpeg, plus original music, sound effects, voice-over and captions. Also studies a reference video.
+---
+
+# Video studio
+
+You direct, build, shoot, score and cut. Everything runs through one command in this skill's folder (`KIT` below):
+
+```sh
+python KIT/kit.py doctor                       # Blender, FFmpeg, numpy: what is there
+python KIT/kit.py help tree rain               # building blocks that match, with their arguments
+python KIT/kit.py still scene.py harbour       # one draft picture in seconds
+python KIT/kit.py shot scene.py harbour        # all frames, into frames/harbour_%04d.png
+python KIT/kit.py run film.py                  # sound and edit
+python KIT/kit.py check film.mp4               # test the result
+```
+
+Run `doctor` first. `help` and `example` tell everything needed; reading the kit's own code only costs time. Start from the nearest `example` (`woods`, `living`, `night`, `product`, `chart`): they are tested, and list the assets they need. If something is missing, say what and how large it is, and ask before installing it. No `python`? Blender brings one: `<Blender folder>/<version>/python/bin/python`. Without Blender you can still edit footage, make motion graphics with titles, and make sound.
+
+## How to work
+
+1. **Understand.** With a reference video, run `kit.py brief video.mp4 study` and look at every contact sheet with `read_image`: note light direction, palette, lens, camera moves, shot lengths, what each cut or sound marks. Copy the *craft*, not protected characters, logos, music or a real person's face.
+2. **Write the shot list** in a file: for each shot its seconds, what is seen, the one thing the eye should land on, light, lens, camera move, and its sound. A 15 s film needs 5-9 shots. Vary size: wide, medium, close, detail. Change only what the person has not decided.
+3. **Build** one function per shot in `scene.py`. Start from the building blocks, then add what makes it *this* place.
+4. **Look.** Render a still of every shot and open it with `read_image`. Compare it with the shot list and judge it hard (list below). Fix and repeat; two to four rounds is normal. Never render frames of a shot whose still you have not seen.
+5. **Shoot** at `--quality good` in the background; use `final` once the cut is right. Frames already made are kept, so a stopped render continues. `shot` prints seconds per frame: tell the person if it will take long.
+6. **Score and cut** in `film.py`, then `check` it, take a few frames with `edit.frame()`, look at them, and fix what is wrong.
+7. **Deliver** the file with its length and size, and say honestly what is not as good as asked.
+
+## Photoreal means scanned
+
+Math alone looks like a game. For anything meant to look real, use scans of real things: `kit.py find model fern`, `find texture brick`, `find hdri sunset` list free ones (Poly Haven, CC0) with their sizes. Pick the few the shot list needs (often 100-400 MB), tell the person the names, source and total size, and fetch them after a yes with `get NAME ... --yes`. `have` lists what is here already. `get people` brings the bodies for `people.person`.
+
+```python
+library.sky('kloofendal_48d_partly_cloudy_puresky', turn=40)              # light from a real sky
+library.ground('forest_ground_04', 120, relief=.07, at=at, centre=(0, 2)) # every stone is geometry near the camera
+library.dress(wall, 'red_brick_03', size=2)                               # true size, on any object
+cine.scatter('ferns', library.pieces('fern_02'), [((x, y, z), (0, 0, random.uniform(0, 6)), random.uniform(.7, 1.6)) for x, y, z in places])
+library.model('sofa_02', (0, 2, 0), turn=10)
+```
+
+Mix kinds and sizes: a forest floor is ground + leaves + ferns + grass + rocks + fallen wood, densest away from the path. Without downloads, stay with looks that suit math: graphics, night, fog, silhouettes, stone, metal, glass.
+
+## Scene file
+
+```python
+import math, random, cine, world, library, people
+SIZE, FPS = (1920, 1080), 24          # (1080, 1920) for phones
+
+def harbour(frames=96, mood=-0.2):    # mood: stops darker or brighter than a neutral exposure
+    world.sky(17.4, haze=2, clouds=.5, turn=12)     # low sun nearly behind the subject
+    world.ocean(200, wave=.8)
+    boat = world.import_model('boat.glb', height=6, loc=(2, 16, 0))[0]
+    cam = cine.camera((-2, -2, 2), (1.5, 20, 2.2), lens=38, fstop=4, focus=(2, 16, 1))
+    cine.move(cam, {1: (-2, -2, 2), 96: (0, 1, 1.7)})
+    return dict(bloom=.4)
+```
+
+Metres, z up, things face -y towards the camera; a person is 1.75. `help` lists everything. The main blocks:
+
+| Need | Blocks |
+|---|---|
+| Sky, weather | `world.sky(hour)`, `space`, `weather('rain'/'snow')`, `clouds`, `cine.dusk_sky`, `haze`, `dust` |
+| Land, plants, water | `terrain(kind)` gives `(land, at)`; `stand(at, x, y)`; `spots` + `grass` / `plant([tree(...)], ...)`; `ocean`, `cine.dark_water`, `rock` |
+| Buildings | `street` and `building` to walk past (real windows, rooms, shops), `city`, `tower`, `facade` for far away, `car`, `neon`; `cine.palace`, `arcade`, `column`, `ruins`, `dome` |
+| Inside | `room` + `furnish(kind)`; `studio` for products and portraits |
+| People | `people.person('female', top=..., hair_length=.25)` + `world.act(p, 'walk')` (run, talk, sit, wave, dance); `world.person` is a simple figure without downloads; `cine.human` for faces |
+| Materials | `surface`, `glass`, `brushed`, `planks`, `tiles`, `cloth`, `asphalt`, `cine.stone`, `gold`, `skin`, `glow` |
+| Effects | `cine.particles` + `burst`, `energy`, `sigil`, `scatter`, `cover`, `flock`, `shake` |
+| Graphics | `words(letters=True)` + `pop`, `bars`, `planet` |
+| Camera | `cine.camera`, `move`, `world.orbit`, `cine.key` for any property |
+
+**Nothing fits?** Build it: `cine.lathe` for round things, `slab` for cut-out shapes, `box`, `mesh_object` for points and faces, `Nodes` for materials, or any `bpy` call. Work out the real object's parts and sizes first, model the outline, then the edges and joints, then wear. Every edge needs a small bevel; nothing real is perfectly sharp, clean or evenly coloured. For a hero character, animal or vehicle, ask for a model file or permission to download a free (CC0) one: modelling those from numbers looks like a toy, and you should say so.
+
+## What makes a picture look real
+
+- **Light first.** One clear key light from the side or behind, a weaker fill of another colour, darkness somewhere. Front light looks flat.
+- **Depth.** Something near and out of focus, the subject, something far in haze.
+- **Lens.** 24-35 mm for places, 50-85 for people and products, 90+ for details. `fstop` 1.8-2.8 blurs, 8 keeps all sharp. Put the camera at a height where a person would hold it.
+- **Scale cues**: people, birds, steps, windows, grass.
+- **Three sizes of detail** everywhere: big form, middle parts, fine surface.
+- **Motion** in every shot: the camera *or* the subject leads; add small life such as dust, leaves, water, cloth.
+
+Judge each still: Where does the eye go first? Is anything floating, cut off, repeated, too clean, too dark? Would you guess it is made by a computer, and what gives it away? Fix that first.
+
+## Sound and edit
+
+```python
+from edit import *; import sound
+
+film = Film(1920, 1080, 24)
+music_, beats = sound.music('epic', 15, hits=(5.0,))          # styles: python KIT/sound.py
+film.until(beats[4], 'frames/harbour_%04d.png', into='dip')   # shots end on beats
+film.until(5.0, 'frames/storm_%04d.png')
+film.shot('frames/wave_%04d.png', 10 - film.at, into='whip', punch=.06, shake=.02)
+film.title('THE CROSSING', 11, 3, gold=True, small='a short film')
+mix = sound.Mix(film.at)
+mix.add(music_, 0, .7, bus='music').add(sound.place('sea', film.at), 0, .4, bus='place')
+mix.add(sound.whoosh(), film.cuts[1], .5, peak_at=.6).add(sound.impact(), 5.0, .9)
+mix.add(sound.voice('voice.wav'), 1.0, bus='voice'); film.captions(lines, at=1.0)
+film.save('film.mp4', mix.save('mix.wav'), look='teal orange', letterbox=.06)
+print(check('film.mp4', film.cuts))
+```
+
+- **Sync is two things:** put cuts on `beats`, and put a sound on every visible action (a step, a landing, a flash) at its own frame: time = shot start + (frame - 1) / fps.
+- **Layers:** music, the sound of the place, effects, voice. Always give a place its sound. Let it go quiet just before the biggest moment.
+- **Voice:** use the `create_speech` tool (English, Hindi, Nepali), one caption per line; it returns the times for `captions`. The music moves out of the way of the `'voice'` bus by itself. `sound.say` is a plainer stand-in.
+- **Pace:** calm 3-5 s a shot, trailer 1-2 s, action under 1 s. Mostly plain cuts; a flash, whip or wipe only where it means something.
+- **The person's own footage or music:** `film.shot('clip.mp4', 3, start=12, keep=.8)` with `film.own_sound(mix)`; `listen('song.mp3')` gives beats and hits. Never overwrite their files.
+- You cannot hear the result. `check` measures loudness, peaks and how far sounds are from cuts; say that you measured rather than listened.
+
+## Limits to be honest about
+
+People walk, talk with their hands and look around, but their faces do not act or speak. Acting faces, fur, cloth that folds in a fight, and animals that move like film characters need animated models or a video-generation service. Smoke and water that splash need a slow Blender simulation. Say so early, and offer the closest thing you can do well.

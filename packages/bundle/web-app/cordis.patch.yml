@@ -402,6 +402,9 @@
         source: !!js process.env.DSH_PRIMARY_RUNTIME
         root: !!js dshHomePath('dsh-runtimes', 'dsh-primary-runtime')
 
+    - id: skill-cinematic
+      name: '@hackdevcode/dsh-skill-cinematic'
+
     - id: skill-office
       name: '@hackdevcode/dsh-skill-office'
       config:

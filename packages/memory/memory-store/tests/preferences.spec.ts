@@ -1,4 +1,4 @@
-import { describe, expect, it, onTestFinished } from 'vitest'
+import { describe, expect, it, onTestFinished, vi } from 'vitest'
 import { Context } from '@hackdevcode/cordis'
 import { brandString } from '@hackdevcode/dsh-brand'
 import LlmRuntime, { createUserMessage, LlmAdapter } from '@hackdevcode/dsh-llm'
@@ -8,6 +8,7 @@ import SessionStore from '@hackdevcode/dsh-session-store'
 import SessionProjectionRegistry from '@hackdevcode/dsh-session-projection'
 import { createLiveSession, MemorySessionDataService } from '@hackdevcode/dsh-agent-loop-testkit'
 import MemoryStoreService from '../src/index.ts'
+import type { Config } from '../src/types.ts'
 import { mayHoldPreference, parsePreferences } from '../src/preferences.ts'
 
 class ScriptedAdapter extends LlmAdapter {
@@ -25,7 +26,7 @@ class ScriptedAdapter extends LlmAdapter {
 }
 
 let sessions = 0
-async function host(): Promise<{ ctx: Context; adapter: ScriptedAdapter; say: (text: string) => Promise<void> }> {
+async function host(config: Config = {}): Promise<{ ctx: Context; adapter: ScriptedAdapter; say: (text: string) => Promise<void> }> {
   const ctx = new Context()
   onTestFinished(() => ctx.fiber.dispose())
   await ctx.plugin(LlmRuntime)
@@ -34,7 +35,7 @@ async function host(): Promise<{ ctx: Context; adapter: ScriptedAdapter; say: (t
   await ctx.plugin(SessionProjectionRegistry)
   const adapter = new ScriptedAdapter()
   ctx.llm.registerAdapter(['fixture'], adapter)
-  await ctx.plugin(MemoryStoreService, { dbPath: ':memory:', tidyIntervalHours: 0 })
+  await ctx.plugin(MemoryStoreService, { dbPath: ':memory:', tidyIntervalHours: 0, reflectAfterSeconds: 0, ...config })
   const say = async (text: string): Promise<void> => {
     const session = await createLiveSession(ctx, { id: brandString<SessionId>(`said-${String(++sessions)}`) })
     session.append('turn/start', { turn: 1 })
@@ -67,13 +68,37 @@ describe('preferences from what a person says', () => {
     expect(adapter.requests).toHaveLength(0)
     expect(mayHoldPreference('call me Raghu')).toBe(true)
     expect(mayHoldPreference("I'm a teacher in Pokhara")).toBe(true)
+    // Wishes for the task at hand cost nothing.
+    for (const wish of ['make sure it works on linux too', "don't push it yet", 'I want a landing page', 'why is it slow, I need it faster', 'the button is wrong, fix it']) {
+      expect(mayHoldPreference(wish)).toBe(false)
+    }
   })
 
   it('keeps no credentials and nothing malformed', () => {
-    const reply = (fact: unknown): string => JSON.stringify({ remember: [{ fact, topic: 'x' }] })
+    const reply = (fact: unknown) => ({ remember: [{ fact, topic: 'x' }] })
     expect(parsePreferences(reply('The person uses the password: hunter2'), new Set()).remember).toEqual([])
     expect(parsePreferences(reply(7), new Set()).remember).toEqual([])
-    expect(parsePreferences('nothing to remember', new Set()).remember).toEqual([])
-    expect(parsePreferences(`Sure: ${reply('The person lives in Kathmandu.')}`, new Set()).remember).toEqual([{ fact: 'The person lives in Kathmandu.', topic: 'x' }])
+    expect(parsePreferences(undefined, new Set()).remember).toEqual([])
+    expect(parsePreferences(reply('The person lives in Kathmandu.'), new Set()).remember).toEqual([{ fact: 'The person lives in Kathmandu.', topic: 'x' }])
+  })
+
+  it('looks back once on a whole conversation when it rests, not after every message', async () => {
+    vi.useFakeTimers()
+    onTestFinished(() => { vi.useRealTimers() })
+    const { ctx, adapter } = await host({ reflectAfterSeconds: 45 })
+    const session = await createLiveSession(ctx, { id: brandString<SessionId>('long') })
+    session.append('request/header', { reason: 'initial', header: { config: { provider: 'fixture', model: 'small' } } })
+    for (const [i, text] of ['I use Firefox', 'fix the menu', 'I prefer dark themes', 'and the footer', 'thanks'].entries()) {
+      session.append('turn/start', { turn: i + 1 })
+      session.append('user/message', createUserMessage({ content: [{ type: 'text', text }], source: { kind: 'user' } }), { surfaceOp: 'append' })
+      session.append('turn/end', { turn: i + 1, reason: { kind: 'completed' } })
+      await vi.advanceTimersByTimeAsync(20_000)
+    }
+    expect(adapter.requests).toHaveLength(0)
+    await vi.advanceTimersByTimeAsync(30_000)
+    expect(adapter.requests).toHaveLength(1)
+    const sent = JSON.stringify(adapter.requests[0]?.messages)
+    expect(sent).toContain('I use Firefox')
+    expect(sent).toContain('dark themes')
   })
 })

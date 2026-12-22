@@ -174,3 +174,34 @@ export function mentionsOf(passage: Pick<Passage, 'heading' | 'text'>, rarity?: 
     key, label, weight: (1 + Math.log(count)) * (rarity?.(key) ?? 1) * (name ? 1.3 : 1),
   })).filter(mention => mention.weight > 0).sort((a, b) => b.weight - a.weight || a.key.localeCompare(b.key)).slice(0, MAX_MENTIONS)
 }
+
+/**
+ * The part of a passage that matters, as a person recalls the point before the wording: its most telling sentences in
+ * their order, up to a length.
+ * @param text - the passage.
+ * @param max - most characters.
+ * @param weight - how much a word stem matters, such as for the question asked; 0 for one that does not.
+ * @returns the sentences, with ` ... ` where something was left out.
+ */
+export function gistOf(text: string, max: number, weight: (stem: string) => number): string {
+  if (text.length <= max * 1.2) return text
+  const lines = text.split('\n').filter(line => line.trim() !== '')
+  const scored = lines.map((line, at) => ({
+    line, at, score: [...new Set(contentStems(line))].reduce((sum, word) => sum + weight(word), 0),
+  }))
+  // A line gains from what stands beside it: a heading or the sentence before often names what the next one explains.
+  const value = scored.map(({ score }, at) => score + 0.35 * ((scored[at - 1]?.score ?? 0) + (scored[at + 1]?.score ?? 0)))
+  const kept = new Set<number>()
+  let used = 0
+  for (const { at, line } of scored.toSorted((a, b) => (value[b.at] ?? 0) - (value[a.at] ?? 0) || a.at - b.at)) {
+    if (used >= max) break
+    kept.add(at)
+    used += Math.min(line.length, max)
+  }
+  let out = '', last = -1
+  for (const at of [...kept].sort((a, b) => a - b)) {
+    out += (at === last + 1 ? (out === '' ? '' : '\n') : ' ... ') + (lines[at] ?? '').slice(0, max)
+    last = at
+  }
+  return (last < lines.length - 1 ? `${out} ...` : out).trim()
+}

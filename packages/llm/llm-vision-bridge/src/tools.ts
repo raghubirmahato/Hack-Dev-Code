@@ -154,10 +154,9 @@ function callerRoute(exec: ToolExecution): VisionRoute | undefined {
  * Register the image tools while the attachment store and filesystem are mounted.
  * @param ctx - registration scope with `tools`, `fs` and `attachments`; disposing it removes the tools.
  * @param describer - the vision bridge's describer: its routes answer, and it knows the images models were shown.
- * @param readText - reads an image file's text on this computer when no vision route answers.
  */
 export function applyVisionTools(
-  ctx: Context, describer: VisionDescriber, readText: (path: string, signal?: AbortSignal) => Promise<string | undefined>,
+  ctx: Context, describer: VisionDescriber,
 ): void {
   /** Read a file or find a shown image, and store it as an attachment the vision route can receive. */
   async function resolveImage(spec: string, exec: ToolExecution): Promise<ResolvedImage> {
@@ -331,13 +330,9 @@ export function applyVisionTools(
       } else if (answer !== undefined) {
         lines.push(`Answer from ${answer.route.provider}/${answer.route.model} (focus ${focus}):`, answer.text)
       } else {
-        lines.push('No vision model could look at the images (none is configured, discovered or reachable); only the measurements below, and any text read with OCR, are known.')
-        const path = images.length === 1 && images[0] !== undefined ? ctx.get('attachments')?.imageHostPath(images[0].ref) : undefined
-        const read = path === undefined ? undefined : await readText(path, exec.signal).catch((error: unknown) => {
-          if (exec.signal.aborted) throw error
-          return undefined
-        })
-        if (read !== undefined && read !== '') lines.push('Text read with OCR:', read)
+        lines.push('No vision model could look at the images (none is configured, discovered or reachable); what this computer reads from the pixels is all there is.')
+        const seen = only === undefined ? '' : await describer.glance(only.ref, exec.signal)
+        if (seen !== '') lines.push(seen)
       }
       lines.push('Measured on this computer from the pixels (exact):', await measurements(images))
       return {

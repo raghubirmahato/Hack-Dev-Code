@@ -748,6 +748,7 @@
       "@hackdevcode/dsh-shell-sudo": ["./packages/shell/shell-sudo/src"],
       "@hackdevcode/dsh-skill": ["./packages/skill/skill/src"],
       "@hackdevcode/dsh-skill-badge": ["./packages/experimental/skill-badge/src"],
+      "@hackdevcode/dsh-skill-cinematic": ["./packages/skill/skill-cinematic/src"],
       "@hackdevcode/dsh-skill-filesystem": ["./packages/skill/skill-filesystem/src"],
       "@hackdevcode/dsh-skill-office": ["./packages/skill/skill-office/src"],
       "@hackdevcode/dsh-speech-to-text-openai": ["./packages/media/speech-to-text-openai/src"],

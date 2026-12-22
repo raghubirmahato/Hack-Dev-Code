@@ -8,7 +8,7 @@ import { mkdir } from 'node:fs/promises'
 import { dirname } from 'node:path'
 import type { DatabaseSync, SQLOutputValue } from 'node:sqlite'
 import { BrainError } from './errors.ts'
-import { contentStems, contentWords, mentionsOf, stem, type Passage } from './text.ts'
+import { contentStems, contentWords, gistOf, mentionsOf, stem, type Passage } from './text.ts'
 
 /** A source that was studied. */
 export interface StudiedSource {
@@ -32,6 +32,8 @@ export interface Recalled {
   readonly heading: string
   readonly locator: string
   readonly text: string
+  /** The part of the text that answers the question. */
+  readonly gist: string
   /** Rank score, higher is better; comparable within one recall only. */
   readonly score: number
   /** Share of the question's telling words the passage holds, from 0 to 1. */
@@ -93,6 +95,15 @@ const int = (row: Row, key: string): number => typeof row[key] === 'number' ? ro
 
 /** Passages the question's own words find, before the best are chosen. */
 const SEEDS = 40
+/** Share of a thing's telling words a passage must hold to be about it, and most steps between two things. */
+const CONNECT_COVERAGE = 0.6
+const CONNECT_STEPS = 4
+const BOTH_COVERAGE = 0.95
+/** Words of one request that become cues, and most characters of cues a passage keeps. */
+const CUE_WORDS = 10
+const MAX_HINT_CHARS = 600
+/** Length of the gist of a recalled passage. */
+const GIST_CHARS = 300
 /** How sure recall must be before it speaks up unasked, measured on questions and unrelated requests. */
 const SURE_COVERAGE = 0.7
 const SURE_EVIDENCE = 1.2
@@ -253,6 +264,44 @@ export class KnowledgeStore {
   }
 
   /**
+   * Find a source by its id or its title.
+   * @param name - id, title or part of a title.
+   * @returns the source, or undefined when none or several fit.
+   */
+  async find(name: string): Promise<StudiedSource | undefined> {
+    const wanted = name.trim().toLowerCase(), sources = await this.sources()
+    const exact = sources.find(source => source.id === wanted || source.title.toLowerCase() === wanted)
+    const partly = sources.filter(source => source.title.toLowerCase().includes(wanted))
+    return exact ?? (partly.length === 1 ? partly[0] : undefined)
+  }
+
+  /**
+   * The telling words of some questions that occur nowhere in what was studied, in any form: proof that it is not there.
+   * @param questions - the questions.
+   * @param sourceId - only this source.
+   * @returns the words, at most sixteen.
+   */
+  async absent(questions: readonly string[], sourceId?: string): Promise<string[]> {
+    const db = await this.open()
+    const held = db.prepare(`SELECT 1 FROM passages_fts JOIN passages p ON p.id = passages_fts.rowid
+      WHERE passages_fts MATCH ?${sourceId === undefined ? '' : ' AND p.source_id = ?'} LIMIT 1`)
+    const args = sourceId === undefined ? [] : [sourceId]
+    return [...new Set(questions.flatMap(contentWords))].filter(word => held.get(`{heading text} : "${word}"`, ...args) === undefined).slice(0, 16)
+  }
+
+  /**
+   * The table of contents of a source.
+   * @param sourceId - the source.
+   * @returns each heading with its first passage and place, in order.
+   */
+  async contents(sourceId: string): Promise<{ passage: number; heading: string; locator: string }[]> {
+    const db = await this.open()
+    return db.prepare(`SELECT id, heading, locator FROM passages p WHERE source_id = ? AND heading <> ''
+      AND NOT EXISTS (SELECT 1 FROM passages q WHERE q.source_id = p.source_id AND q.seq = p.seq - 1 AND q.heading = p.heading) ORDER BY seq`)
+      .all(sourceId).map(row => ({ passage: int(row, 'id'), heading: text(row, 'heading'), locator: text(row, 'locator') }))
+  }
+
+  /**
    * Read a passage with its neighbours, as turning back to the page does.
    * @param passageId - the passage.
    * @param around - how many passages before and after.
@@ -317,16 +366,27 @@ export class KnowledgeStore {
       const strength = int(row, 'uses') === 0 ? 0 : Math.log(1 + int(row, 'uses') * days ** -DECAY)
       return {
         passageId: int(row, 'id'), sourceId: text(row, 'source_id'), title: text(row, 'title'), heading: text(row, 'heading'),
-        locator: text(row, 'locator'), text: text(row, 'text'), score: base * (linked ? 1 : 0.15 + coverage) * (1 + 0.15 * strength), coverage, evidence, shared, linked,
+        locator: text(row, 'locator'), text: text(row, 'text'),
+        gist: gistOf(text(row, 'text'), GIST_CHARS, word => weights.get(word) ?? 0.02), score: base * (linked ? 1 : 0.15 + coverage) * (1 + 0.15 * strength), coverage, evidence, shared, linked,
       }
     }
-    const direct = seeds.map(({ row, base }) => recalled(row, base, false)).sort((a, b) => b.score - a.score)
+    const seen = new Set<string>()
+    // The same text in two sources is one memory.
+    const fresh = (hit: Recalled): boolean => {
+      const key = hit.text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '').slice(0, 400)
+      if (seen.has(key)) return false
+      seen.add(key)
+      return true
+    }
+    const direct = seeds.map(({ row, base }) => recalled(row, base, false)).sort((a, b) => b.score - a.score).filter(fresh)
     const places = associate && limit >= 3 ? Math.max(1, Math.floor(limit / 4)) : 0
     const kept = direct.slice(0, limit - places)
     if (places === 0) return kept
-    const ids = kept.map(hit => hit.passageId)
+    const ids = kept.map(hit => hit.passageId), matched = new Set(direct.map(hit => hit.passageId))
     const linked = this.associated(db, ids.slice(0, 2), new Set(weights.keys()), new Set(ids), sourceId)
-      .slice(0, places).map(({ row, strength }) => recalled(row, strength * (kept[0]?.score ?? 1), true))
+      .map(({ row, strength }) => recalled(row, strength * (kept[0]?.score ?? 1), true))
+      // One that also matched directly was counted as seen there and may still be the link.
+      .filter(hit => matched.has(hit.passageId) || fresh(hit)).slice(0, places)
     const rest = direct.slice(limit - places).filter(hit => !linked.some(one => one.passageId === hit.passageId))
     return [...kept, ...linked, ...rest].slice(0, limit)
   }
@@ -406,6 +466,64 @@ export class KnowledgeStore {
   }
 
   /**
+   * Find how two things are connected: the shortest chain of passages from one to the other, each sharing a telling
+   * concept with the next, through any source.
+   * @param from - the one thing.
+   * @param to - the other.
+   * @returns the chain with the concept that leads on from each passage, empty when nothing links them.
+   */
+  async connect(from: string, to: string): Promise<{ hit: Recalled; via: string }[]> {
+    const db = await this.open()
+    const starts = await this.recall(from, 3, undefined, false), ends = await this.recall(to, 3, undefined, false)
+    // One passage about both is the shortest connection there is.
+    const both = (await this.recall(`${from} ${to}`, 6, undefined, false)).find(hit => hit.coverage >= BOTH_COVERAGE)
+    if (both !== undefined) return [{ hit: both, via: '' }]
+    const goals = new Map(ends.filter(hit => hit.coverage >= CONNECT_COVERAGE).map(hit => [hit.passageId, hit]))
+    const near = starts.filter(hit => hit.coverage >= CONNECT_COVERAGE)
+    if (goals.size === 0 || near.length === 0) return []
+    const own = db.prepare('SELECT m.concept_id, c.label FROM mentions m JOIN concepts c ON c.id = m.concept_id WHERE m.passage_id = ? ORDER BY m.weight DESC')
+    const holders = db.prepare('SELECT passage_id FROM mentions WHERE concept_id = ? ORDER BY weight DESC LIMIT ?')
+    const cameFrom = new Map<number, { previous: number; via: string } | undefined>(near.map(hit => [hit.passageId, undefined]))
+    const followed = new Set<number>()
+    let edge = near.map(hit => hit.passageId), end = edge.find(id => goals.has(id))
+    for (let step = 0; end === undefined && step < CONNECT_STEPS && edge.length > 0; step += 1) {
+      const next: number[] = []
+      for (const id of edge) {
+        for (const row of own.all(id)) {
+          const concept = int(row, 'concept_id')
+          if (followed.has(concept)) continue
+          followed.add(concept)
+          const others = holders.all(concept, FAN_OUT + 1)
+          if (others.length > FAN_OUT) continue
+          for (const other of others) {
+            const passage = int(other, 'passage_id')
+            if (cameFrom.has(passage)) continue
+            cameFrom.set(passage, { previous: id, via: text(row, 'label') })
+            next.push(passage)
+          }
+        }
+      }
+      end = next.find(id => goals.has(id))
+      edge = next
+    }
+    if (end === undefined) return []
+    const chain: { id: number; via: string }[] = [{ id: end, via: '' }]
+    for (let at = cameFrom.get(end); at !== undefined; at = cameFrom.get(at.previous)) chain.unshift({ id: at.previous, via: at.via })
+    const one = db.prepare('SELECT p.*, s.title FROM passages p JOIN sources s ON s.id = p.source_id WHERE p.id = ?')
+    const known = new Map([...near, ...goals.values()].map(hit => [hit.passageId, hit]))
+    return chain.flatMap(({ id, via }, at) => {
+      const row = one.get(id)
+      if (row === undefined) return []
+      const words = new Set(contentStems(`${chain[at - 1]?.via ?? ''} ${via} ${from} ${to}`))
+      const hit = known.get(id) ?? {
+        passageId: id, sourceId: text(row, 'source_id'), title: text(row, 'title'), heading: text(row, 'heading'), locator: text(row, 'locator'),
+        text: text(row, 'text'), gist: '', score: 0, coverage: 0, evidence: 0, shared: 0, linked: true,
+      }
+      return [{ hit: { ...hit, gist: gistOf(hit.text, GIST_CHARS, word => words.has(word) ? 1 : 0.02) }, via }]
+    })
+  }
+
+  /**
    * Strengthen what proved useful: the passages used, and the links between concepts that were used together.
    * @param passageIds - passages an answer relied on.
    */
@@ -455,6 +573,31 @@ export class KnowledgeStore {
     this.write(db, () => {
       const set = db.prepare('UPDATE passages SET hints = ? WHERE id = ?')
       for (const [id, hint] of hints) set.run(hint, id)
+    })
+  }
+
+  /**
+   * Let passages be found by the words a person used when they helped: recalling something strengthens its cues.
+   * @param passageIds - the passages an answer drew on.
+   * @param request - what the person asked.
+   */
+  async learnCue(passageIds: readonly number[], request: string): Promise<void> {
+    const db = await this.open()
+    const total = int(db.prepare('SELECT COUNT(*) AS n FROM passages').get() ?? {}, 'n')
+    const count = db.prepare('SELECT COUNT(*) AS n FROM passages_fts WHERE passages_fts MATCH ?')
+    // Words that many passages hold tell none of them apart.
+    const words = contentWords(request).slice(0, 40).filter(word => int(count.get(`"${word}"`) ?? {}, 'n') <= Math.max(3, total * 0.03)).slice(0, CUE_WORDS)
+    if (words.length === 0) return
+    const read = db.prepare('SELECT heading, text, hints FROM passages WHERE id = ?')
+    this.write(db, () => {
+      const set = db.prepare('UPDATE passages SET hints = ? WHERE id = ?')
+      for (const id of passageIds) {
+        const row = read.get(id)
+        if (row === undefined) continue
+        const held = new Set(contentStems(`${text(row, 'heading')} ${text(row, 'text')} ${text(row, 'hints')}`))
+        const fresh = words.filter(word => !held.has(stem(word)))
+        if (fresh.length > 0) set.run(`${text(row, 'hints')}\n${fresh.join(' ')}`.trim().slice(-MAX_HINT_CHARS), id)
+      }
     })
   }
 

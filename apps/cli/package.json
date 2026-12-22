@@ -94,6 +94,7 @@
     "@hackdevcode/dsh-session-store-switch": "workspace:*",
     "@hackdevcode/dsh-skill": "workspace:*",
     "@hackdevcode/dsh-skill-filesystem": "workspace:*",
+    "@hackdevcode/dsh-skill-cinematic": "workspace:*",
     "@hackdevcode/dsh-skill-office": "workspace:*",
     "@hackdevcode/dsh-terminal": "workspace:*",
     "@hackdevcode/dsh-terminal-bash": "workspace:*",

@@ -5,8 +5,9 @@
 import { AsyncLocalStorage } from 'node:async_hooks'
 import type { ImageAttachmentRef } from '@hackdevcode/dsh-attachment'
 import type { ContentBlock, ImageDescriber, ImageDescriptionRequest, LlmRuntime, ReasoningEffortId } from '@hackdevcode/dsh-llm'
-import { changedTexts, compactPage, MEANING_LATE, MEANING_PROMPT, MEANING_TOKENS, MIN_TEXT_LINES, textLines, TEXTS_INTRO } from './screen.ts'
+import { changedTexts, compactPage, MEANING_LATE, SCREEN_INTRO, MEANING_PROMPT, MEANING_TOKENS, MIN_TEXT_LINES, textLines, TEXTS_INTRO } from './screen.ts'
 import type { DescriptionStore } from './store.ts'
+import { isExplained, withStructure, type ScreenStructure } from './structure.ts'
 
 /**
  * What the vision model is asked. It targets what an agent acting on the screen needs: exact visible text, the
@@ -60,6 +61,12 @@ export interface LocalReader {
   /** The image's main colours measured from its pixels, as one line, or undefined when they cannot be measured. */
   measure?(path: string): Promise<string | undefined>
   /**
+   * Find controls, tables, panels and pictures from the pixels.
+   * @param path - the image file.
+   * @returns what stands on it, or undefined when this machine cannot tell.
+   */
+  structure?(path: string, signal?: AbortSignal): Promise<ScreenStructure | undefined>
+  /**
    * Find where two images of the same size differ.
    * @param before - the earlier image file.
    * @param after - the later image file.
@@ -90,6 +97,9 @@ const PATIENCE_MS = 6_000
 
 /** How long a route that gave no answer about an image is asked last. */
 const AVOID_MS = 10 * 60_000
+
+/** Names this computer where a vision route would be named. */
+export const LOCAL_ROUTE: VisionRoute = { provider: 'this computer', model: 'pixels and text' }
 
 /** Images whose texts are kept. */
 const MAX_PAGES = 32
@@ -330,6 +340,19 @@ export class VisionDescriber implements ImageDescriber {
   }
 
   /**
+   * What this computer sees by itself: texts, controls, tables, areas and icons.
+   * @param image - the image.
+   * @param signal - cancellation.
+   * @returns the view, empty for an image without text.
+   */
+  async glance(image: ImageAttachmentRef, signal?: AbortSignal): Promise<string> {
+    const page = await this.texts(image, signal)
+    if (textLines(page).length === 0) return ''
+    const structure = await this.structure(image, signal)
+    return `${SCREEN_INTRO}\n${structure === undefined ? compactPage(page) : withStructure(compactPage(page), structure)}`
+  }
+
+  /**
    * See a screen or page: its texts are read here, and a vision model adds what they mean. A screen that hardly differs
    * from one seen a moment ago needs no model at all.
    * @param image - the image.
@@ -340,7 +363,13 @@ export class VisionDescriber implements ImageDescriber {
   async view(image: ImageAttachmentRef, caller: ImageDescriptionRequest, preferred?: VisionRoute): Promise<VisionAnswer | undefined> {
     const page = await this.texts(image, caller.signal)
     if (textLines(page).length < MIN_TEXT_LINES) return undefined
-    const known = await this.similar(image, page)
+    const structure = await this.structure(image, caller.signal)
+    const full = structure === undefined ? compactPage(page) : withStructure(compactPage(page), structure)
+    // The pixels already say what a person sees at a glance; what it means, the reading model can tell from the texts.
+    if (structure !== undefined && isExplained(structure, image.width, image.height)) {
+      return { text: `${SCREEN_INTRO}\n${full}`, route: LOCAL_ROUTE }
+    }
+    const known = await this.similar(image, page, full)
     if (known !== undefined) return known
     const prompt = MEANING_PROMPT.replace('{width}', String(image.width)).replace('{height}', String(image.height))
       .replace('{texts}', () => compactPage(page, true))
@@ -358,12 +387,24 @@ export class VisionDescriber implements ImageDescriber {
       const slow = preferred ?? (await this.candidates(caller))[0]
       if (slow === undefined) return undefined
       this.avoid(slow)
-      return { text: `${MEANING_LATE}\n\n${TEXTS_INTRO}\n${compactPage(page)}`, route: slow }
+      return { text: `${MEANING_LATE}\n\n${TEXTS_INTRO}\n${full}`, route: slow }
     }
     if (answer === undefined) return undefined
     this.views.unshift({ image, page, meaning: answer.text, route: answer.route })
     this.views.length = Math.min(this.views.length, MAX_VIEWS)
-    return { text: `${answer.text}\n\n${TEXTS_INTRO}\n${compactPage(page)}`, route: answer.route }
+    return { text: `${answer.text}\n\n${TEXTS_INTRO}\n${full}`, route: answer.route }
+  }
+
+  private async structure(image: ImageAttachmentRef, signal?: AbortSignal): Promise<ScreenStructure | undefined> {
+    const path = this.local?.imagePath(image)
+    if (path === undefined || this.local?.structure === undefined) return undefined
+    try {
+      return await this.local.structure(path, signal)
+    } catch (error) {
+      if (signal?.aborted === true) throw error
+      this.warn(`vision bridge: the shapes of a screen could not be found: ${error instanceof Error ? error.message : String(error)}`)
+      return undefined
+    }
   }
 
   private avoid(route: VisionRoute): void {
@@ -371,7 +412,7 @@ export class VisionDescriber implements ImageDescriber {
   }
 
   /** Reuse what a nearly identical screen meant, and say what changed since. */
-  private async similar(image: ImageAttachmentRef, page: string): Promise<VisionAnswer | undefined> {
+  private async similar(image: ImageAttachmentRef, page: string, full: string): Promise<VisionAnswer | undefined> {
     const path = this.local?.imagePath(image)
     if (path === undefined || this.local?.changed === undefined) return undefined
     for (const view of this.views) {
@@ -384,7 +425,7 @@ export class VisionDescriber implements ImageDescriber {
         const texts = changedTexts(view.page, page)
         const where = change.share === 0 ? 'Nothing visible changed since then.'
           : `Since then only the area ${String(change.x)},${String(change.y)} ${String(change.width)}x${String(change.height)} changed${texts === '' ? '' : ` (${texts})`}; look at that region for details.`
-        return { text: `Nearly the same screen as ${imageHandle(view.image)}, seen before: ${view.meaning}\n${where}\n\n${TEXTS_INTRO}\n${compactPage(page)}`, route: view.route }
+        return { text: `Nearly the same screen as ${imageHandle(view.image)}, seen before: ${view.meaning}\n${where}\n\n${TEXTS_INTRO}\n${full}`, route: view.route }
       } catch (error) {
         // An image that cannot be compared is simply looked at.
         this.warn(`vision bridge: two screens could not be compared: ${error instanceof Error ? error.message : String(error)}`)

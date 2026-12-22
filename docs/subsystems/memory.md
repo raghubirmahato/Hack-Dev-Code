@@ -33,6 +33,13 @@ async bringToMind(session: Session, cue: string): Promise<string>
 consider(session: Session, hits: readonly Recalled[]): void
 
 /**
+ * Count a lookup for the running request.
+ * @param session - the Session.
+ * @returns how many there were, this one included.
+ */
+countLook(session: Session): number
+
+/**
  * Study a file or address.
  * @param source - path or address.
  * @param exec - the calling tool execution.

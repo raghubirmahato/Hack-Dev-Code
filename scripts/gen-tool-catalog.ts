@@ -231,9 +231,11 @@ const TOOL_PACKAGES: ToolPackage[] = [
     pkg: '@hackdevcode/dsh-tool-audio',
     dir: 'tool-audio',
     source: 'packages/media/tool-audio/src/index.ts',
-    requires: ['ctx.workingDirectory', 'ctx.tools', 'ctx.fs', 'FFmpeg on the host (execution)', 'sherpa-onnx-node + Whisper tiny ONNX weights downloaded on first use (execution)'],
-    writes: ['tool/call', 'fs/observed after read presence/absence', 'cached model files on first use', 'tool/result'],
+    requires: ['ctx.workingDirectory', 'ctx.tools', 'ctx.fs', 'ctx.textToSpeech (create_speech)', 'FFmpeg on the host (execution)', 'sherpa-onnx-node + Whisper tiny ONNX weights downloaded on first use (execution)'],
+    writes: ['tool/call', 'fs/observed after read presence/absence', 'cached model files on first use', 'the spoken WAV file', 'tool/result'],
     async mount(ctx) {
+      // create_speech joins only while a speech service is mounted; its schema does not depend on the provider.
+      ;(ctx.provide as (name: string, value: unknown) => void)('textToSpeech', {})
       await ctx.plugin(ToolAudio)
     },
     note:

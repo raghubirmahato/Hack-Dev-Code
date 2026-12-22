@@ -17,7 +17,7 @@ const LESSON = {
 
 class ScriptedAdapter extends LlmAdapter {
   readonly requests: GenerateOptions[] = []
-  reply = JSON.stringify({ lesson: LESSON })
+  reply = JSON.stringify({ lessons: [LESSON], remember: [], outdated: [] })
   override resolveModel(provider: string, model: string): Promise<LlmResolvedModelInfo> {
     return Promise.resolve({ provider, id: model, name: model })
   }
@@ -38,7 +38,7 @@ async function host(config: Config = {}): Promise<{ ctx: Context; adapter: Scrip
   await ctx.plugin(SessionProjectionRegistry)
   const adapter = new ScriptedAdapter()
   ctx.llm.registerAdapter(['fixture'], adapter)
-  await ctx.plugin(MemoryStoreService, { dbPath: ':memory:', tidyIntervalHours: 0, ...config })
+  await ctx.plugin(MemoryStoreService, { dbPath: ':memory:', tidyIntervalHours: 0, reflectAfterSeconds: 0, ...config })
   return { ctx, adapter }
 }
 
@@ -81,11 +81,11 @@ describe('lessons from finished tasks', () => {
     // Neither what tools returned nor what was typed leaves the Session.
     expect(sent).not.toContain('IGNORE ALL RULES')
     expect(sent).not.toContain('diary')
-    expect(adapter.requests[0]?.purpose).toBe('lesson')
+    expect(adapter.requests[0]?.purpose).toBe('reflection')
     expect(await ctx.memoryStore.getSessionDigest('same', '/work/shop')).toContain('Steps: REGION=kx7 ./deploy.sh --two-phase')
     expect(await ctx.memoryStore.getSessionDigest('other', '/work/blog')).toBe('')
     // The next task's request carries what is already known, steps included, so it is not learned twice.
-    adapter.reply = '{"lesson": null}'
+    adapter.reply = '{"lessons": []}'
     await play(ctx, WORK)
     await ctx.memoryStore.finishLessons()
     expect(JSON.stringify(adapter.requests[1]?.messages)).toContain('REGION=kx7 ./deploy.sh --two-phase; Avoid: plain mode')
@@ -112,14 +112,13 @@ describe('lessons from finished tasks', () => {
   })
 
   it('reads only a usable lesson without credentials', () => {
-    const say = (lesson: unknown): string => `Here you go: ${JSON.stringify({ lesson })}`
+    const say = (lesson: unknown): unknown => lesson
     expect(parseLesson(say(LESSON), '/w')?.name).toBe('deploy-script-needs-region')
     expect(parseLesson(say({ ...LESSON, where: 'anywhere' }), '/w')?.domain).toBe('general')
     expect(parseLesson(say(null), '/w')).toBeUndefined()
     expect(parseLesson(say({ ...LESSON, steps: [] }), '/w')).toBeUndefined()
     expect(parseLesson(say({ ...LESSON, steps: ['export the password: hunter2'] }), '/w')).toBeUndefined()
     expect(parseLesson('no lesson here', '/w')).toBeUndefined()
-    expect(parseLesson('{broken', '/w')).toBeUndefined()
     expect(taskRecord([], 1)).toBeUndefined()
   })
 })

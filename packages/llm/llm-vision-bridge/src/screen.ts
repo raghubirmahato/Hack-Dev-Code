@@ -11,6 +11,10 @@ export const MIN_TEXT_LINES = 4
 /** Introduces the texts in what the reader of a description sees. */
 export const TEXTS_INTRO = 'Text read on this computer, exact, each with its centre in pixels:'
 
+/** Introduces a screen that was read without a vision model. */
+export const SCREEN_INTRO = 'Read on this computer from the pixels. Texts, positions, controls, colours and icon counts are measured, '
+  + 'so there is no need to check them with a script; a single letter may be misread.'
+
 /** Stands in for the meaning when no model gave it in time. */
 export const MEANING_LATE = 'The vision model took too long, so only the texts are known. Ask a question about the image when icons, colours or states matter.'
 

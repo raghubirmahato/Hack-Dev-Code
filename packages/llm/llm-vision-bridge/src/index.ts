@@ -13,12 +13,14 @@ import type {} from '@hackdevcode/dsh-attachment'
 import { resolveDshHome } from '@hackdevcode/dsh-home-paths'
 import type {} from '@hackdevcode/dsh-settings'
 import type {} from '@hackdevcode/dsh-skill'
-import { changedRegion, formatPalette, measureImage } from './analysis.ts'
+import { changedRegion, formatPalette, measureImage, rasterOf } from './analysis.ts'
 import { DESCRIPTION_PROMPT, VisionDescriber, type DescriberSettings } from './describer.ts'
-import { recognizeText } from './ocr.ts'
+import { formatPage, MAX_OCR_CHARS, recognizePage, type OcrPage } from './ocr.ts'
+import { readCarefully } from './reading.ts'
 import { SKILL_CONTENT, SKILL_DESCRIPTION, SKILL_NAME, SKILL_WHEN_TO_USE } from './skill.ts'
 import { FileDescriptionStore, type DescriptionStore } from './store.ts'
 import { MEANING_PROMPT } from './screen.ts'
+import { screenStructure } from './structure.ts'
 import { applyVisionTools } from './tools.ts'
 import { WindowsOcrWorker } from './windows-ocr.ts'
 
@@ -104,8 +106,11 @@ interface OptionalMediaCache {
 /** Pipeline version key for cached image descriptions in `mediaCache`. */
 export const DESCRIPTION_PIPELINE_VERSION = `vision-desc:${createHash('sha256').update(DESCRIPTION_PROMPT + MEANING_PROMPT).digest('hex').slice(0, 16)}`
 
+/** Readings kept for finding shapes. */
+const MAX_PAGES = 8
+
 /** Pipeline version key for cached OCR results in `mediaCache`. */
-export const OCR_PIPELINE_VERSION = `ocr:${process.platform}:v1`
+export const OCR_PIPELINE_VERSION = `ocr:${process.platform}:v2`
 
 /** Optional deterministic test seams accepted by {@link apply}. */
 export interface VisionBridgeInternals {
@@ -168,12 +173,27 @@ export function apply(ctx: Context, config: Config, internals: VisionBridgeInter
   // One reused OCR process on Windows, stopped with the plugin; started only when an image is first read.
   const windows = internals.recognizeText === undefined && process.platform === 'win32' ? new WindowsOcrWorker() : undefined
   if (windows !== undefined) ctx.effect(() => () => { windows.dispose() }, 'llm-vision-bridge.windowsOcr')
+  // The shapes of a screen are found around the same texts, so the last readings are kept.
+  const pages = new Map<string, Promise<OcrPage | undefined>>()
+  const readPage = (path: string, signal?: AbortSignal): Promise<OcrPage | undefined> => {
+    let page = pages.get(path)
+    if (page === undefined) {
+      page = readCarefully(path, file => recognizePage(file, signal, process.platform, undefined, windows))
+      pages.set(path, page)
+      page.catch(() => { pages.delete(path) })
+      const oldest = pages.keys().next().value
+      if (pages.size > MAX_PAGES && oldest !== undefined) pages.delete(oldest)
+    }
+    return page
+  }
   const readText = (path: string, signal?: AbortSignal): Promise<string | undefined> => {
     signal?.throwIfAborted()
     const cache = mediaCache()
-    const compute = (): Promise<string | undefined> => internals.recognizeText === undefined
-      ? recognizeText(path, signal, process.platform, undefined, windows)
-      : internals.recognizeText(path, signal)
+    const compute = async (): Promise<string | undefined> => {
+      if (internals.recognizeText !== undefined) return await internals.recognizeText(path, signal)
+      const page = await readPage(path, signal)
+      return page === undefined ? undefined : formatPage(page).slice(0, MAX_OCR_CHARS)
+    }
     return cache === undefined ? compute() : cache.getOrComputeFile(path, 'ocr_text', OCR_PIPELINE_VERSION, compute)
   }
   const describer = new VisionDescriber(ctx.llm, liveSettings(config), (message) => { ctx.logger.warn(message) }, {
@@ -181,11 +201,15 @@ export function apply(ctx: Context, config: Config, internals: VisionBridgeInter
     imagePath: image => ctx.get('attachments')?.imageHostPath(image),
     readText,
     measure: async path => formatPalette(await measureImage(await readFile(path))),
+    structure: async (path, signal) => {
+      const page = internals.recognizeText === undefined ? await readPage(path, signal) : undefined
+      return page === undefined ? undefined : screenStructure(await rasterOf(await readFile(path)), page)
+    },
     changed: async (before, after) => changedRegion(...await Promise.all([readFile(before), readFile(after)])),
   }, store)
   ctx.effect(() => ctx.llm.registerImageDescriber(describer), 'llm-vision-bridge.describer')
   // inspect_image and compare_images need files and stored images; they exist while both services are mounted.
-  ctx.inject(['tools', 'fs', 'attachments'], (scope) => { applyVisionTools(scope, describer, readText) })
+  ctx.inject(['tools', 'fs', 'attachments'], (scope) => { applyVisionTools(scope, describer) })
   // The skill's registration belongs to the scope, so it goes when the skill registry or this plugin does.
   ctx.inject(['skills'], (scope) => {
     scope.skills.register({ name: SKILL_NAME, description: SKILL_DESCRIPTION, whenToUse: SKILL_WHEN_TO_USE, content: SKILL_CONTENT, source: 'bundled' })
