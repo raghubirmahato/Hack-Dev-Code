@@ -25,6 +25,18 @@ const PIXEL = Buffer.from(
 )
 
 describe('scored control matching (src/match.ts)', () => {
+  it('prefers what is on screen and can be pressed when several controls share a name', () => {
+    const pick = (lines: string[], name: string): number | undefined => {
+      const chosen = selectControlMatch(rankControlMatches(parseControlLines(lines), name))
+      return chosen.status === 'matched' ? chosen.match.candidate.index : undefined
+    }
+    expect(pick(['=[13] MenuItem "Save As..."', '=[259] Button "Save As..." @(722,292)'], 'Save As...')).toBe(259)
+    expect(pick(['~[3] ListItem "alpha.txt. File" @(350,192)', '~[5] Text "alpha.txt selected" @(776,619)'], 'alpha.txt')).toBe(3)
+    // Neither gives a position, or both do: the person decides.
+    expect(pick(['=[1] Button "OK"', '=[2] Button "OK"'], 'OK')).toBeUndefined()
+    expect(pick(['=[1] Button "OK" @(1,1)', '=[2] Button "OK" @(9,9)'], 'OK')).toBeUndefined()
+  })
+
   it('strips single accelerator ampersands while keeping escaped && and spaced &', () => {
     expect(stripAccelerators('&Save')).toBe('Save')
     expect(stripAccelerators('S&ave')).toBe('Save')
@@ -199,6 +211,38 @@ describe('desktop_element scored matching integration', () => {
     expect(res.text).toContain('click on [3] at (30, 50) in \\"Dialog\\"')
     expect(res.text).not.toContain('matched \'')
     expect(actions).toEqual(['pointer 30,50 left x1'])
+  })
+
+  it('scrolls a control into view before clicking it, and says so when the list does not move', async () => {
+    for (const moves of [true, false]) {
+      const { backend, actions } = desktop({ find: '=[7] ListItem "System" @(100,1081)\n' })
+      let y = 1081
+      // The row gets a new number as the list creates rows.
+      const row = (): string => `[${y === 1081 ? '7' : '9'}] ListItem "System" @(100,${String(y)})`
+      const scrolling: DisplayBackend = {
+        ...backend,
+        elementPoint: async () => ({ x: 100, y: 1081 }),
+        readText: async () => `[2] ListItem "Wi-Fi" @(100,80)\n${row()}\n`,
+        windowAt: async () => 0,
+        scroll: async (_x, at, clicks) => { actions.push(`scroll ${String(at)} ${String(clicks)}`); if (moves) y += clicks * 80 },
+      }
+      const res = await call(scrolling, { action: 'click', name: 'System' })
+      if (moves) {
+        expect(res.text).toContain('after scrolling it into view')
+        expect(actions).toEqual(['scroll 300 -9', 'pointer 100,361 left x1'])
+      } else {
+        expect(res.isError).toBe(true)
+        expect(res.text).toContain('scroll to it with desktop_scroll')
+        expect(actions.some(action => action.startsWith('pointer'))).toBe(false)
+      }
+      await ctx.fiber.dispose()
+      ctx = new Context()
+      await ctx.plugin(MemorySessionDataService)
+      await ctx.plugin(SessionProjectionRegistry)
+      await ctx.plugin(SystemPrompt)
+      await ctx.plugin(ToolRuntime)
+      await ctx.plugin(NativeToolRegistry)
+    }
   })
 
   it('acts on a clear non-exact winner and reports the score and runner-up', async () => {

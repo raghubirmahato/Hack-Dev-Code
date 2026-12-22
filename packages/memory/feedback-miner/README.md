@@ -7,7 +7,8 @@ Mines thumbs-down message feedback, undo/fork turn reversals, and clusters of re
 ## Key behaviors
 
 - **Known pitfalls**: each new Session's prompt gets a fixed `# Known pitfalls` section (`PITFALLS_SECTION`) listing up to three open proposals with the most evidence, so the agent avoids repeating a recurring failure; it is computed once per Session and kept in a bounded cache.
-- **Learned fixes**: when a call fails and a later call to the same tool in that Session works, the change of arguments is recorded against the failure. After it has ended the same failure twice, and more often than it failed, it is appended to that failure's result in every Session and to its pitfall. Only parameter names, switches and fixed choices such as `action` are recorded, never typed text or paths.
+- **Learned fixes**: when a call fails and a later call to the same tool in that Session works, the change of arguments is recorded against the failure. After it has ended the same failure twice, and more often than it failed, it is appended to that failure's result in every Session and to its pitfall. Only parameter names, switches, fixed choices such as `action` and names of programs such as `app` are recorded, never typed text or paths.
+- **Playbook reminder**: when a tool works after two or more failed calls, its result asks the agent to store what made the difference with `memory_store`, once per tool and Session and only when the agent has that tool.
 - **Failures that return or fade**: a failure seen again after it was resolved is listed with the earlier fix that did not hold; one not seen for 30 days leaves the list.
 - **`feedback_proposals` tool**: an agent lists the open recurring failures and closes one with `resolve` (after fixing it and storing a playbook) or `dismiss`; a closed item leaves later Sessions' pitfalls. Every decision is recorded in the audit log as a `feedback_proposal` trust decision when the audit log is mounted.
 - **On by default**: the base bundle mounts it; data stays in the Hack Dev Code home.
@@ -58,6 +59,26 @@ What ended this failure in earlier Sessions: <change of arguments, such as: leav
 #### Token effect
 
 About 30 tokens on a failed call with a known fix; nothing otherwise.
+
+#### KV Cache effect
+
+Part of the tool result when it is appended to history; it never changes afterwards.
+
+### Playbook reminder on a result
+
+#### What the model sees
+
+After two or more failed calls of a tool, one more text block follows the result of the call that works:
+
+##### Playbook reminder
+
+```markdown
+This worked after <n> failed calls of <tool>. If what made the difference would help in a later Session, store it now with memory_store as a playbook: the trigger, the steps that worked, and the pitfall.
+```
+
+#### Token effect
+
+About 50 tokens, at most once per tool and Session.
 
 #### KV Cache effect
 

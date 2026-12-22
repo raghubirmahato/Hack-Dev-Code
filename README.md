@@ -73,7 +73,7 @@ On Debian, Ubuntu, Kali and other Debian-based Linux (x64), install the desktop 
 2. Open **Hack Dev Code** from the app menu. The `hackdev` command works in terminals too.
 3. On GNOME, log out and in once. The app installs a small GNOME extension at its first start, and GNOME loads extensions at login. From then on the agent sees every window and uses the mouse, keyboard and screen without permission prompts.
 
-The package does not update itself: install a newer `.deb` over it. `sudo apt remove hack-dev-code` removes the app and keeps your data in `~/.hackdevcode`. On other distributions, build the AppImage from source (`pnpm run package:desktop:linux:x64:local`).
+The package does not update itself: install a newer `.deb` over it (add `--reinstall` to the command when the version number is the same). `sudo apt remove hack-dev-code` removes the app and keeps your data in `~/.hackdevcode`. On other distributions, build the AppImage from source (`pnpm run package:desktop:linux:x64:local`).
 
 To run it from source on Linux instead, set up desktop control once, after [building from source](#build-from-source):
 

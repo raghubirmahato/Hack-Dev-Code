@@ -15,6 +15,8 @@ import { executeToolFixture } from '@hackdevcode/dsh-tool-testkit'
 import * as NativeToolRegistry from '@hackdevcode/dsh-tool-registry-native'
 import ToolRuntime from '@hackdevcode/dsh-tools'
 import SystemPrompt from '@hackdevcode/dsh-system-prompt'
+import { MemorySessionDataService } from '@hackdevcode/dsh-agent-loop-testkit'
+import SessionStore from '@hackdevcode/dsh-session-store'
 import SessionProjectionRegistry from '@hackdevcode/dsh-session-projection'
 import { ToolCallId } from '@hackdevcode/dsh-llm'
 import { linuxBackend, registerDisplayTools } from '../src/displays.ts'
@@ -26,6 +28,8 @@ describe.runIf(process.platform === 'linux' && process.env['HACKDEV_LIVE_DESKTOP
   // No retries: each attempt opens a window, and a failed attempt may leave one the next cannot see.
   it('drives its own editor window like a person', { timeout: 240_000, retry: 0 }, async () => {
     const ctx = new Context()
+    await ctx.plugin(SessionStore)
+    await ctx.plugin(MemorySessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
     await ctx.plugin(ToolRuntime)

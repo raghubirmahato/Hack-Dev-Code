@@ -619,6 +619,8 @@ describe('learned fixes', () => {
     expect(describeFix({ action: 'click', name: 'Save' }, { action: 'invoke', name: 'Save as' })).toBe('use "action": invoke instead of click')
     expect(describeFix({ text: 'a' }, { text: 'a', password: 'hunter2', paste: true })).toBe('add "password", "paste": true')
     expect(describeFix({ a: 1 }, { a: 1 })).toContain('once more')
+    expect(describeFix({ app: 'Calculator' }, { app: 'gnome-calculator' })).toBe('use "app": gnome-calculator instead of Calculator')
+    expect(describeFix({ app: 'mousepad /home/ada/diary.txt' }, { app: 'mousepad' })).toBeUndefined()
     expect(describeFix({ path: 'one' }, { path: 'two' })).toBeUndefined()
     expect(describeFix({}, { a: 1, b: 2, c: 3, d: 4, e: 5 })).toBeUndefined()
   })
@@ -659,6 +661,37 @@ describe('learned fixes', () => {
         await ctx.feedbackMiner.noteFailure({ ...signal, sessionId: `worse-${String(round)}` }, { target: 'a' })
       }
       expect(await press(await nextTestSession(ctx), { target: 'x', pid: 9 })).not.toContain('earlier Sessions')
+    } finally {
+      await ctx.fiber.dispose()
+    }
+  })
+
+  it('asks once for a playbook when a tool works after several failures', async () => {
+    const ctx = await createMinerHost(await makeTempDbPath())
+    try {
+      const output = { schema: { type: 'string' as const }, render: (_args: unknown, value: string) => [{ type: 'text' as const, text: value }] }
+      ctx.tools.register(defineTool({
+        name: 'open', description: 'Open.', parameters: { path: { type: 'string', required: true } }, output,
+        execute: async (args) => { if (args.path !== 'c') throw new Error('no such thing'); return 'opened' },
+      }))
+      const session = await nextTestSession(ctx)
+      const open = async (path: string): Promise<string> => {
+        const batch = await ctx.tools.execute({
+          calls: [{ type: 'tool-call', id: brandString<ToolCallId>(`c-${String(Math.random())}`), name: 'open', arguments: JSON.stringify({ path }) }],
+          agent: stubAgent(session), signal: new AbortController().signal,
+        })
+        return JSON.stringify(batch.results[0]?.result)
+      }
+      // Without the memory tool there is nothing to ask for.
+      for (const path of ['a', 'b']) await open(path)
+      expect(await open('c')).not.toContain('memory_store')
+      ctx.tools.register(defineTool({ name: 'memory_store', description: 'Store.', parameters: {}, output, execute: async () => 'stored' }))
+      await open('a')
+      expect(await open('c')).not.toContain('memory_store')
+      for (const path of ['a', 'b']) await open(path)
+      expect(await open('c')).toContain('This worked after 2 failed calls of open')
+      for (const path of ['a', 'b']) await open(path)
+      expect(await open('c')).not.toContain('memory_store')
     } finally {
       await ctx.fiber.dispose()
     }

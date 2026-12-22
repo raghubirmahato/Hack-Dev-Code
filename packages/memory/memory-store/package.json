@@ -36,10 +36,18 @@
   },
   "peerDependencies": {
     "@hackdevcode/cordis": "workspace:~",
+    "@hackdevcode/dsh-llm": "workspace:*",
+    "@hackdevcode/dsh-session": "workspace:*",
     "@hackdevcode/dsh-system-prompt": "workspace:*",
     "@hackdevcode/dsh-tools": "workspace:*"
   },
   "peerDependenciesMeta": {
+    "@hackdevcode/dsh-llm": {
+      "optional": true
+    },
+    "@hackdevcode/dsh-session": {
+      "optional": true
+    },
     "@hackdevcode/dsh-system-prompt": {
       "optional": true
     }
@@ -47,10 +55,12 @@
   "devDependencies": {
     "@hackdevcode/cordis": "workspace:~",
     "@hackdevcode/dsh-agent": "workspace:*",
+    "@hackdevcode/dsh-agent-loop-testkit": "workspace:*",
     "@hackdevcode/dsh-brand": "workspace:*",
     "@hackdevcode/dsh-llm": "workspace:*",
     "@hackdevcode/dsh-session": "workspace:*",
     "@hackdevcode/dsh-session-projection": "workspace:*",
+    "@hackdevcode/dsh-session-store": "workspace:*",
     "@hackdevcode/dsh-system-prompt": "workspace:*",
     "@hackdevcode/dsh-tool-registry-native": "workspace:*",
     "@hackdevcode/dsh-tools": "workspace:*"

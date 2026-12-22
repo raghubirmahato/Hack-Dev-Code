@@ -55,6 +55,7 @@ export function formatMemoryDigest(
     for (const playbook of playbooks) {
       const counts = `${playbook.successCount} ok / ${playbook.failureCount} fail`
       lines.push(`- **${playbook.name}** (${playbook.domain}, ${counts}): ${condenseLine(playbook.trigger, 160)}`)
+      if (playbook.steps.length > 0) lines.push(`  Steps: ${condenseLine(playbook.steps.join('; '), 320)}`)
     }
   }
 

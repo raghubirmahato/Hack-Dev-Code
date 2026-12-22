@@ -153,8 +153,20 @@ const MIN_FIX_SUCCESSES = 2
 /** A success this long after the failure is a different task rather than its correction. */
 const RECOVERY_WINDOW_MS = 10 * 60_000
 
+/** Failures of one tool in a row after which a success is worth keeping as a playbook. */
+const PLAYBOOK_AFTER_TRIES = 2
+
 /** Sessions whose last failures are remembered while waiting for the call that works. */
 const MAX_WAITING_SESSIONS = 256
+
+/** A failed call whose correction has not been seen yet. */
+interface WaitingFailure {
+  readonly fingerprint: string
+  readonly args: unknown
+  readonly at: number
+  /** Failed calls of the tool in a row. */
+  tries: number
+}
 
 /** Collapse text to one bounded line. */
 function condense(text: string, max: number): string {
@@ -335,7 +347,9 @@ export class FeedbackMinerService extends Service {
   /** The pitfalls section of each Session, fixed at its first request; bounded by MAX_CACHED_PITFALLS. */
   private readonly sessionPitfalls = new Map<string, string>()
   /** By Session, then tool: the last failure whose correction has not been seen yet. */
-  private readonly waiting = new Map<string, Map<string, { fingerprint: string; args: unknown; at: number }>>()
+  private readonly waiting = new Map<string, Map<string, WaitingFailure>>()
+  /** Session and tool pairs that were already asked for a playbook. */
+  private readonly asked = new Set<string>()
 
   /**
    * Create the feedback miner service.
@@ -388,8 +402,13 @@ export class FeedbackMinerService extends Service {
           const sessionId = nonEmpty((exec.agent?.session as { readonly id?: unknown } | undefined)?.id)
           if (sessionId === undefined) return result
           if (!result.isError) {
-            await this.noteRecovery(sessionId, exec.name, exec.arguments)
-            return result
+            const tries = await this.noteRecovery(sessionId, exec.name, exec.arguments)
+            const key = `${sessionId}\0${exec.name}`
+            if (tries < PLAYBOOK_AFTER_TRIES || this.asked.has(key) || scope.tools.get('memory_store', exec.agent) === undefined) return result
+            this.asked.add(key)
+            const lesson = `This worked after ${String(tries)} failed calls of ${exec.name}. If what made the difference would help in a later Session, `
+              + 'store it now with memory_store as a playbook: the trigger, the steps that worked, and the pitfall.'
+            return { ...result, content: [...result.content, { type: 'text', text: lesson }] }
           }
           const errorCode = nonEmpty((result.error.info as { readonly code?: unknown } | undefined)?.code)
           if (errorCode !== undefined && IGNORED_ABORT_CODES.has(errorCode)) return result
@@ -486,6 +505,8 @@ export class FeedbackMinerService extends Service {
       disposeLiveTalk()
       await this.flush()
       this.recentFeedbackEvents.clear()
+      this.asked.clear()
+      this.waiting.clear()
       this.close()
     }, 'feedback-miner: flush and close sqlite')
   }
@@ -871,7 +892,7 @@ export class FeedbackMinerService extends Service {
    */
   async noteFailure(signal: ToolErrorSignal, args: unknown): Promise<string | undefined> {
     const fingerprint = toolErrorFingerprint(signal)
-    const tools = this.waiting.get(signal.sessionId) ?? new Map<string, { fingerprint: string; args: unknown; at: number }>()
+    const tools = this.waiting.get(signal.sessionId) ?? new Map<string, WaitingFailure>()
     const earlier = tools.get(signal.tool)
     this.waiting.delete(signal.sessionId)
     this.waiting.set(signal.sessionId, tools)
@@ -881,8 +902,9 @@ export class FeedbackMinerService extends Service {
     }
     // The first failure of a row stays the one to compare with: the correction may take several tries.
     if (earlier?.fingerprint !== fingerprint || Date.now() - earlier.at > RECOVERY_WINDOW_MS) {
-      tools.set(signal.tool, { fingerprint, args, at: Date.now() })
+      tools.set(signal.tool, { fingerprint, args, at: Date.now(), tries: (earlier?.tries ?? 0) + 1 })
     } else {
+      earlier.tries++
       const tried = describeFix(earlier.args, args)
       if (tried !== undefined) {
         await this.enqueue(() => this.runDb('noteFailure', (db) => {
@@ -898,20 +920,22 @@ export class FeedbackMinerService extends Service {
    * @param sessionId - Session the call belongs to.
    * @param tool - the tool that just worked.
    * @param args - the arguments that worked.
+   * @returns how many calls of the tool failed before it, 0 when none did lately.
    */
-  async noteRecovery(sessionId: string, tool: string, args: unknown): Promise<void> {
+  async noteRecovery(sessionId: string, tool: string, args: unknown): Promise<number> {
     const failure = this.waiting.get(sessionId)?.get(tool)
-    if (failure === undefined) return
+    if (failure === undefined) return 0
     this.waiting.get(sessionId)?.delete(tool)
-    if (Date.now() - failure.at > RECOVERY_WINDOW_MS) return
+    if (Date.now() - failure.at > RECOVERY_WINDOW_MS) return 0
     const fix = describeFix(failure.args, args)
-    if (fix === undefined) return
+    if (fix === undefined) return failure.tries
     await this.enqueue(() => this.runDb('noteRecovery', (db) => {
       db.prepare(
         `INSERT INTO learned_fixes (fingerprint, fix, tool, successes, failures, last_at) VALUES (?, ?, ?, 1, 0, ?)
          ON CONFLICT (fingerprint, fix) DO UPDATE SET successes = successes + 1, last_at = excluded.last_at`,
       ).run(failure.fingerprint, fix, tool, this.nextTimestamp())
     }))
+    return failure.tries
   }
 
   /**

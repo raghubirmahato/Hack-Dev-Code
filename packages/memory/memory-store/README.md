@@ -11,6 +11,7 @@ Persistent episodic memory (SQLite FTS5 with optional cosine vector blending) an
 - **Procedural playbooks**: unique named playbooks persist `domain`, `trigger`, `steps`, `successCount`, and `failureCount` across restarts.
 - **Prompt-cache-safe Session digest**: `getSessionDigest(sessionId)` builds a bounded Markdown snapshot once per Session and keeps it in a bounded cache (512 Sessions) that survives the Session's release for idleness, so a resumed Session reads the same prompt prefix; it is injected through `system-prompt/assemble` without mutating mid-session.
 - **Retired lessons**: a playbook whose failures reach its successes plus two leaves the digest, so a lesson that stopped working stops spreading; `memory_recall` still finds it.
+- **Lessons from finished tasks**: after a turn that completed with at least `lessonMinToolCalls` tool calls (default 3), one short call to the Session's own model, at its lowest reasoning effort, decides whether a later task would go better knowing something this one found out, and stores it as a playbook. It sees the request, the tool calls with typed text and file contents replaced by their length, the messages of failed calls and the answer. What tools returned stays out, so a web page or file cannot plant a lesson, and a lesson that looks like it holds a credential is dropped. Lessons about one folder show up only in that folder's Sessions, first in the digest. Subagents, and turns whose agent stored something itself, are skipped. `finishLessons()` waits for the ones being written; the one-shot `headless` runner calls it after printing its answer. Set `learnFromTasks: false` to turn it off.
 - **Learning guidance**: a fixed `# Learning from experience` section (`MEMORY_GUIDANCE_SECTION`, about 200 tokens) tells every agent to recall before complex or familiar work, store a playbook after solving something non-obvious, record outcomes, and store durable facts but never secrets.
 - **On by default**: the base bundle mounts it; data stays in `<DSH_HOME>/memory/memory-store.sqlite`.
 - **Scheduled tidy**: Every `tidyIntervalHours` (default 24, first run ten minutes after start; 0 turns it off) the store tidies itself through `tidyMemory()`: exact duplicates in one scope (same text once case and spacing are ignored) merge into the most important, most recently used copy; memories below importance 0.5 not recalled for `staleDays` (default 180) are dropped; and the least important beyond `maxEpisodes` (default 5000) go.
@@ -49,6 +50,26 @@ About 200 tokens on every request.
 #### KV Cache effect
 
 The text is fixed, so it stays in the cached prefix.
+
+### Lesson request
+
+#### What the model sees
+
+A separate request (purpose `lesson`), outside the conversation, with a fixed system prompt that asks for one reusable lesson or none as JSON, and one user message with the record of the finished task as JSON.
+
+##### Lesson request
+
+```markdown
+{"folder": "<working directory>", "known": [{"name": "...", "trigger": "..."}], "request": "...", "actions": ["<tool> <arguments> -> ok"], "answer": "..."}
+```
+
+#### Token effect
+
+One request per finished task with enough tool calls: about 300 tokens of instructions plus up to about 7,000 of record, and up to 3,000 of output. The conversation itself does not grow.
+
+#### KV Cache effect
+
+None on the conversation, which this request is not part of.
 
 ### Memory digest system prompt section
 

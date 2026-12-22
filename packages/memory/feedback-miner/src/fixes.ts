@@ -23,13 +23,20 @@ const CHOICE_PARAMETER = /^(?:action|mode|button|kind|type|role|format|method|st
 /** A fixed choice is one short word. */
 const CHOICE_VALUE = /^[a-z][a-z0-9_-]{0,31}$/u
 
+/** Parameters that name a program or a setting, whose corrected spelling is the fix itself (gnome-calculator for Calculator). */
+const NAME_PARAMETER = /^(?:app|group|program|package|provider|model|language|preset|profile)$/u
+
+/** A name is short and has nothing of a path, a command line or a sentence in it. */
+const NAME_VALUE = /^[\p{L}\p{M}\p{N}][\p{L}\p{M}\p{N}.+_-]*(?: [\p{L}\p{M}\p{N}.+_-]+){0,2}$/u
+
 /** Most differences named; calls that differ in more are different requests rather than a correction. */
 const MAX_CHANGES = 4
 
-/** A parameter's value when it can be shown: a switch, or a fixed choice. */
+/** A parameter's value when it can be shown: a switch, a fixed choice, or the name of a program. */
 function shown(name: string, value: unknown): string | undefined {
   if (typeof value === 'boolean') return String(value)
   if (typeof value === 'string' && CHOICE_PARAMETER.test(name) && CHOICE_VALUE.test(value)) return value
+  if (typeof value === 'string' && value.length <= 48 && NAME_PARAMETER.test(name) && NAME_VALUE.test(value)) return value
   return undefined
 }
 

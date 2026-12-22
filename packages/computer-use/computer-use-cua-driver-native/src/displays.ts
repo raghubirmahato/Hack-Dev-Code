@@ -19,6 +19,8 @@ import type { ToolExecution } from '@hackdevcode/dsh-tools'
 import { parseKeys } from './keys.ts'
 import type { Chord } from './keys.ts'
 import { formatMatchNote, parseControlLines, rankControlMatches, selectControlMatch } from './match.ts'
+import { desktopApps, matchApps } from './desktop-apps.ts'
+import { menuArea, nameItems, unnamedItems, type NamedItem } from './menu-names.ts'
 import type { ScoredControlMatch } from './match.ts'
 import { elementRoutePlan, reResolveFromRead } from './heal.ts'
 import type { ElementRoute } from './heal.ts'
@@ -119,7 +121,9 @@ export type CommandRunner = (file: string, args: readonly string[], timeoutMs?: 
 export const runCommand: CommandRunner = (file, args, timeoutMs = 30_000) => new Promise((resolve, reject) => {
   execFile(file, [...args], { timeout: timeoutMs, windowsHide: true, maxBuffer: 8 * 1024 * 1024 }, (error, stdout, stderr) => {
     if (error !== null) {
-      reject(new CuaDriverError(`${file} failed: ${stderr.trim() || error.message}`, 'CUA_DRIVER_FAILED', { cause: error }))
+      // The message of a failed command repeats all of its arguments, a whole script among them.
+      const why = error.killed === true ? `timed out after ${String(timeoutMs)} ms` : stderr.trim() || (error.code === undefined ? error.message : `exit ${String(error.code)}`)
+      reject(new CuaDriverError(`${file} failed: ${why}`, 'CUA_DRIVER_FAILED', { cause: error }))
     } else resolve(stdout)
   })
 })
@@ -1552,6 +1556,44 @@ export function parsePsNames(text: string): Map<number, string> {
   return names
 }
 
+/** Turns of the wheel to bring one control into view, each up to ten notches. */
+const MAX_SCROLL_TURNS = 15
+
+/** About how far one notch of the wheel moves a list. */
+const PIXELS_PER_NOTCH = 90
+
+/** How long a list takes to come to rest after the wheel. */
+const SCROLL_SETTLE_MS = 200
+
+/** A control this close to the edge of its window may still be half hidden. */
+const VIEW_MARGIN = 12
+
+/** How long after the last input a window is read at the earliest. */
+const READ_SETTLE_MS = 250
+
+/** How long the names read off a menu stand for its items; a menu is used right after it is read. */
+const MENU_NAMES_MS = 20_000
+
+/** Farthest a menu item's text may be from where the app puts the item. */
+const MENU_SHIFT = 40
+
+/**
+ * Put the names read off the screen into the rows of a read or find, with the positions of their text.
+ * @param text - the rows.
+ * @param names - names by item number.
+ * @returns the rows, without the sizes that were only needed to find the names.
+ */
+function withMenuNames(text: string, names: ReadonlyMap<number, NamedItem>): string {
+  return text.replace(/\[(\d+)\] MenuItem @\((-?\d+),(-?\d+)\) \{\d+x\d+\}/gu, (_all, index: string, x: string, y: string) => {
+    const item = names.get(Number(index))
+    return item === undefined ? `[${index}] MenuItem @(${x},${y})`
+      : `[${index}] MenuItem "${item.name.replaceAll('"', '\'')}" @(${String(item.x)},${String(item.y)})`
+  })
+}
+
+/** Programs that run other apps, so their name says nothing about the window. */
+const INTERPRETERS = /^(?:python[\d.]*|gjs(?:-console)?|java|node|electron[\d]*|perl|ruby|mono|wine.*|bwrap|sh|bash|env)$/u
+
 /**
  * The words that identify an app in a launch command, for finding its window: the command's name split on
  * punctuation (gnome-calculator gives gnome and calculator), without its options or paths.
@@ -1773,12 +1815,17 @@ export function linuxBackend(
   const gnomeShell = async (): Promise<GnomeShellDesktop | undefined> =>
     shellCandidate !== undefined && await shellCandidate.available() ? shellCandidate : undefined
   /** Send one input operation through the extension; false when it is not loaded and another route is needed. */
+  /** When input last went through the shell. */
+  let lastInputAt = 0
   const shellInput = async (method: string, args: object, signal?: AbortSignal): Promise<boolean> => {
     signal?.throwIfAborted()
     const shell = await gnomeShell()
     if (shell === undefined) return false
     stayAwake()
     await untilCancelled(shell.call(method, args), signal)
+    lastInputAt = Date.now()
+    // The input may have moved what the last search found.
+    foundPoints = undefined
     return true
   }
   let portalReady: Promise<WaylandPortalInput | undefined> | undefined
@@ -2158,6 +2205,21 @@ export function linuxBackend(
   const tool = async (ydotool: readonly string[], xdotool: readonly string[], signal?: AbortSignal, timeoutMs?: number): Promise<string> =>
     await useXdotool() ? helper('xdotool', xdotool, signal, timeoutMs) : helper('ydotool', ydotool, signal, timeoutMs)
   const ydoMove = async (x: number, y: number, signal?: AbortSignal): Promise<void> => { await helper('ydotool', ydotoolMoveArgs(x, y), signal) }
+  /** Program names of the processes that own the windows last listed by GNOME Shell. */
+  let programNames: ReadonlyMap<number, string> = new Map()
+  /**
+   * GNOME names a window by its app id (org.gnome.Calculator); the program (gnome-calculator) is what was launched and
+   * what other desktops report. A script's interpreter says less than the app id, which then stays.
+   */
+  const nameProcesses = async (found: readonly { pid: number; wm_class: string }[]): Promise<void> => {
+    const pids = [...new Set(found.map(window => window.pid).filter(pid => pid > 0))]
+    if (pids.every(pid => programNames.has(pid))) return
+    const read = parsePsNames(await run('ps', ['-o', 'pid=,args=', '-p', pids.join(',')]).catch(() => ''))
+    programNames = new Map(found.map((window) => {
+      const name = read.get(window.pid)
+      return [window.pid, name === undefined || INTERPRETERS.test(name) ? window.wm_class : name]
+    }))
+  }
   const windows = async (): Promise<WindowInfo[]> => {
     if (wayland) {
       const kind = await whichCompositor()
@@ -2165,8 +2227,9 @@ export function linuxBackend(
       if (shell !== undefined) {
         const found = await shell.windows()
         shellWindows = new Map(found.map(window => [window.id, window]))
+        await nameProcesses(found)
         return found.map(window => ({
-          handle: window.id, pid: window.pid, process: window.wm_class, title: window.title,
+          handle: window.id, pid: window.pid, process: programNames.get(window.pid) ?? window.wm_class, title: window.title,
           x: window.x, y: window.y, width: window.width, height: window.height, minimized: window.minimized, foreground: window.focus,
         }))
       }
@@ -2219,6 +2282,35 @@ export function linuxBackend(
   let frames: ReadonlyMap<number, FrameExtents> = new Map()
   /** Where the last element search found its matches. */
   let foundPoints: { handle: number; at: number; points: ReadonlyMap<number, { x: number; y: number }> } | undefined
+  /** Text on one part of the screen. */
+  const recognize = async (area: CaptureArea): Promise<OcrLine[]> => {
+    const file = join(await mkdtemp(join(tmpdir(), 'hackdev-ocr-')), 'area.png')
+    try {
+      await shoot(file, area)
+      const tsv = await run('tesseract', [file, '-', 'tsv']).catch((error: unknown) => {
+        throw new CuaDriverError(
+          `${String(error instanceof Error ? error.message : error)}. Reading text from the screen uses tesseract: `
+          + 'install it with sudo apt-get install -y tesseract-ocr',
+          'CUA_DRIVER_UNAVAILABLE',
+          { cause: error },
+        )
+      })
+      return parseTesseractTsv(tsv, area.x, area.y)
+    } finally {
+      await rm(join(file, '..'), { recursive: true, force: true }).catch(() => {})
+    }
+  }
+  /** The names last read off an open menu whose items have none. */
+  let menuNames: { handle: number; at: number; names: ReadonlyMap<number, NamedItem> } | undefined
+  /** Read the names of an open menu's items off the screen when the app gives none; empty otherwise. */
+  const namesOfMenu = async (handle: number, text: string): Promise<ReadonlyMap<number, NamedItem>> => {
+    const items = unnamedItems(text)
+    if (items.length === 0) return new Map()
+    // Without text recognition the items stay unnamed, as the app lists them.
+    const names = nameItems(items, await recognize(menuArea(items)).catch((): OcrLine[] => []))
+    menuNames = { handle, at: Date.now(), names }
+    return names
+  }
   /** Read or operate the controls of one window through AT-SPI; see ATSPI_CONTROLS. */
   const accessible = async (handle: number, mode: 'read' | 'find' | 'point' | 'act', ...rest: string[]): Promise<string> => {
     const window = (await windows()).find(candidate => candidate.handle === handle)
@@ -2236,6 +2328,13 @@ export function linuxBackend(
           `"${window.title}" exposes no controls (some Java, game and older apps do not); work with its text instead: `
           + 'desktop_ocr with the window to read it with positions, then desktop_pointer to click',
           'CUA_DRIVER_NOT_FOUND',
+          { cause: error },
+        )
+      }
+      if (/timed? ?out|killed/iu.test(reason)) {
+        throw new CuaDriverError(
+          `"${window.title}" did not answer in time; it may be busy or showing a dialog. List the windows, or look at it with desktop_screenshot`,
+          'CUA_DRIVER_FAILED',
           { cause: error },
         )
       }
@@ -2494,14 +2593,27 @@ export function linuxBackend(
       await helper('xdg-open', [safe])
     },
     async readText(handle) {
-      return accessible(handle, 'read')
+      // An app needs a moment to show what was typed or pressed; reading at once would return the state before it.
+      const early = READ_SETTLE_MS - (Date.now() - lastInputAt)
+      if (early > 0) await new Promise(resolve => setTimeout(resolve, early))
+      const text = await accessible(handle, 'read')
+      const names = await namesOfMenu(handle, text)
+      return withMenuNames(text, names)
     },
     async findElements(handle, query) {
-      const rows = await accessible(handle, 'find', query.name ?? '', query.role ?? '', query.automationId ?? '', '15').catch((error: unknown) => {
+      const found = await accessible(handle, 'find', query.name ?? '', query.role ?? '', query.automationId ?? '', '15').catch((error: unknown) => {
         // An app without controls has no match, so the caller looks for the name in the text on screen instead.
         if (error instanceof CuaDriverError && error.code === 'CUA_DRIVER_NOT_FOUND' && error.message.includes('exposes no controls')) return ''
         throw error
       })
+      const names = await namesOfMenu(handle, found)
+      const wanted = (query.name ?? '').trim().toLowerCase()
+      const rows = withMenuNames(found, names).split('\n').flatMap((line) => {
+        if (!line.startsWith('?')) return [line]
+        const name = names.get(Number(/^\?\[(\d+)\]/u.exec(line)?.[1]))?.name.toLowerCase()
+        if (name === undefined || !name.includes(wanted)) return []
+        return [`${name === wanted || wanted === '' ? '=' : '~'}${line.slice(1)}`]
+      }).join('\n')
       // A click right after the search uses the positions it found instead of walking the window again.
       foundPoints = { handle, at: Date.now(), points: new Map(rows.trim().split('\n').flatMap((line) => {
         const match = /^[=~]\[(\d+)\] .* @\((-?\d+),(-?\d+)\)/u.exec(line)
@@ -2517,7 +2629,10 @@ export function linuxBackend(
       if (x === undefined || y === undefined || !Number.isFinite(x) || !Number.isFinite(y)) {
         throw new CuaDriverError(`element [${String(index)}] has no position on screen`, 'CUA_DRIVER_UNAVAILABLE')
       }
-      return { x, y }
+      // Still the open menu that was read: its items are where their text was seen.
+      const open = menuNames?.handle === handle && Date.now() - menuNames.at < MENU_NAMES_MS
+      const item = open ? menuNames?.names.get(Math.trunc(index)) : undefined
+      return item !== undefined && Math.abs(item.y - y) <= MENU_SHIFT ? { x: item.x, y: item.y } : { x, y }
     },
     async elementAction(handle, index, action, value) {
       return accessible(handle, 'act', String(Math.trunc(index)), action, value ?? '')
@@ -2551,13 +2666,25 @@ export function linuxBackend(
       // In a Wayland session that keeps its windows private, apps start as X11 apps under XWayland, so these tools can
       // list, read and operate them.
       const asX11 = wayland && (env['DISPLAY'] ?? '').length > 0 && await whichCompositor() === 'xwayland'
-      await run('sh', ['-c', LAUNCH_SCRIPT, 'sh', accessibleLaunch(name), ...asX11 ? X11_APP_ENV : [], ...ACCESSIBLE_APP_ENV]).catch((error: unknown) => {
+      const start = (command: string): Promise<string> =>
+        run('sh', ['-c', LAUNCH_SCRIPT, 'sh', accessibleLaunch(command), ...asX11 ? X11_APP_ENV : [], ...ACCESSIBLE_APP_ENV])
+      try {
+        await start(name)
+      } catch (error) {
+        // Not a command or an id: the name shown in the app menu, such as Calculator.
+        const [app, ...others] = matchApps(await desktopApps(env), name)
+        if (app !== undefined && (others.length === 0 || app.name.toLowerCase() === name.toLowerCase())) {
+          await start(app.id)
+          return `Started ${app.name} (${app.id})`
+        }
+        const choices = app === undefined ? '' : ` Apps like it: ${[app, ...others].slice(0, 6).map(one => `${one.name} (${one.id})`).join(', ')}.`
         throw new CuaDriverError(
-          `could not start "${name}": ${String(error instanceof Error ? error.message : error)}. Pass the command (with its arguments) or the .desktop id of the app`,
+          `could not start "${name}": ${String(error instanceof Error ? error.message : error)}. `
+          + `Pass the app's name from the app menu, its command (with arguments) or its .desktop id.${choices}`,
           'CUA_DRIVER_FAILED',
           { cause: error },
         )
-      })
+      }
       return asX11 ? `Started ${name} as an X11 app, so its windows can be listed and operated` : `Started ${name}`
     },
     async setup() {
@@ -2620,24 +2747,9 @@ export function linuxBackend(
         await rm(join(file, '..'), { recursive: true, force: true }).catch(() => {})
       }
     },
-    async ocr(area) {
-      const file = join(await mkdtemp(join(tmpdir(), 'hackdev-ocr-')), 'area.png')
-      try {
-        await shoot(file, area)
-        const tsv = await run('tesseract', [file, '-', 'tsv']).catch((error: unknown) => {
-          throw new CuaDriverError(
-            `${String(error instanceof Error ? error.message : error)}. Reading text from the screen uses tesseract: `
-            + 'install it with sudo apt-get install -y tesseract-ocr',
-            'CUA_DRIVER_UNAVAILABLE',
-            { cause: error },
-          )
-        })
-        return parseTesseractTsv(tsv, area.x, area.y)
-      } finally {
-        await rm(join(file, '..'), { recursive: true, force: true }).catch(() => {})
-      }
-    },
+    ocr: recognize,
     close() {
+      release()
       void portalCandidate?.close()
     },
   }
@@ -4393,6 +4505,55 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
   }
 
   /** Find, click or operate one control of a window; shared by desktop_element and the sequence step. */
+  /**
+   * Scroll until a control that is scrolled out of its window's view can be clicked, as a person would.
+   * @param window - the control's window, in front.
+   * @param index - the control's number.
+   * @param at - where the app says it is.
+   * @param signal - stops between turns of the wheel.
+   * @returns the point to click.
+   */
+  async function intoView(
+    window: WindowInfo, index: number, at: { x: number; y: number }, signal: AbortSignal,
+  ): Promise<{ x: number; y: number }> {
+    const right = window.x + window.width, bottom = window.y + window.height
+    const inside = (point: { x: number; y: number }): boolean =>
+      point.x >= window.x && point.x < right && point.y >= window.y + VIEW_MARGIN && point.y < bottom - VIEW_MARGIN
+    if (at.x >= window.x && at.x < right && at.y >= window.y && at.y < bottom || backend.windowAt === undefined) return at
+    // Menus and lists of choices may reach beyond their window; there the control is on top at its point.
+    if (await backend.windowAt(at.x, at.y).catch(() => undefined) === window.handle) return at
+    /** What identifies the control while its place changes. */
+    const labelled = async (): Promise<Map<number, { label: string; x: number; y: number }>> => new Map(
+      parseControlLines((await backend.readText(window.handle)).split('\n')).flatMap((row) => {
+        const place = /@\((-?\d+),(-?\d+)\)/u.exec(row.rawLine)
+        return place === null ? [] : [[row.index, { label: `${row.role}\0${row.name}`, x: Number(place[1]), y: Number(place[2]) }] as const]
+      }),
+    )
+    const label = (await labelled()).get(index)?.label
+    let point = at, stuck = 0
+    for (let turn = 0; turn < MAX_SCROLL_TURNS && label !== undefined; turn++) {
+      const sideways = point.y >= window.y + VIEW_MARGIN && point.y < bottom - VIEW_MARGIN
+      const beyond = sideways ? point.x - (window.x + right) / 2 : point.y - (window.y + bottom) / 2
+      const notches = Math.min(10, Math.max(1, Math.round(Math.abs(beyond) / PIXELS_PER_NOTCH)))
+      const x = Math.min(right - 20, Math.max(window.x + 20, point.x))
+      await backend.scroll(x, Math.round((window.y + bottom) / 2), beyond > 0 === sideways ? notches : -notches, sideways, signal)
+      await pause(SCROLL_SETTLE_MS, signal)
+      const rows = await labelled()
+      // Lists that create rows as they scroll renumber them: the control is the row with its name nearest its number.
+      const [, next] = [...rows].filter(([, row]) => row.label === label)
+        .toSorted(([a], [b]) => Math.abs(a - index) - Math.abs(b - index))[0] ?? []
+      if (next === undefined) break
+      if (inside(next)) return { x: next.x, y: next.y }
+      stuck = next.x === point.x && next.y === point.y ? stuck + 1 : 0
+      if (stuck === 2) break
+      point = { x: next.x, y: next.y }
+    }
+    throw new CuaDriverError(
+      `[${String(index)}] is scrolled out of view and turning the wheel over its list did not bring it in; scroll to it with desktop_scroll, then read the window again`,
+      'CUA_DRIVER_UNAVAILABLE',
+    )
+  }
+
   async function elementStep(
     args: ElementArgs,
     signal: AbortSignal,
@@ -4466,7 +4627,7 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
         const ocrNote = backend.ocr === undefined ? '' : ', and no such text was recognized on screen'
         const waitNote = waitMs > 0 ? ` after waiting ${String(waitMs)} ms` : ''
         throw new CuaDriverError(
-          `no control in "${window.title}" matches ${JSON.stringify(query)}${ocrNote}${waitNote}; read the window to see its controls`,
+          `no control in "${window.title}" matches ${JSON.stringify(query)}${ocrNote}${waitNote}; read the window to see its controls, and scroll or use the app's search when a long list shows only a part`,
           'CUA_DRIVER_NOT_FOUND',
         )
       }
@@ -4525,9 +4686,10 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
         onAttempt?.({ route: 'invoke', windowHandle: window.handle })
         return withNote(`click [${String(index)}] pressed through its accessible action (the app gives no screen position); now ${out}`)
       }
-      await onDisplay(at.x, at.y)
       await front()
-      const clicked = backend.pointer(at.x, at.y, clicks.button, clicks.count, undefined, signal)
+      const point = await intoView(window, index, at, signal)
+      await onDisplay(point.x, point.y)
+      const clicked = backend.pointer(point.x, point.y, clicks.button, clicks.count, undefined, signal)
       const covered = await clicked.then(() => false, (error: unknown) => {
         // A window these tools cannot see covers the control (GNOME keeps a native window above it): a plain click is
         // pressed through the control's accessible action instead; anything else fails as it is.
@@ -4546,7 +4708,8 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
         return withNote(`[${String(index)}] is covered by a window these tools cannot see, so it was pressed through its accessible action; now ${out}`)
       }
       onAttempt?.({ route: 'click', windowHandle: window.handle })
-      return withNote(`${action.replace('_', ' ')} on [${String(index)}] at (${String(at.x)}, ${String(at.y)}) in "${window.title}"`)
+      const scrolled = point.x === at.x && point.y === at.y ? '' : ', after scrolling it into view'
+      return withNote(`${action.replace('_', ' ')} on [${String(index)}] at (${String(point.x)}, ${String(point.y)}) in "${window.title}"${scrolled}`)
     }
     if (action === 'set_value' && args.value === undefined) {
       throw new CuaDriverError('set_value needs value', 'CUA_DRIVER_INVALID_ARGUMENT')
@@ -4557,9 +4720,8 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
       if (action === 'invoke') onAttempt?.({ route: 'invoke', windowHandle: window.handle })
       return withNote(`${action} [${String(index)}] done; now ${out}`)
     }
-    const x = Number(fallback[2])
-    const y = Number(fallback[3])
     await front()
+    const { x, y } = await intoView(window, index, { x: Number(fallback[2]), y: Number(fallback[3]) }, signal)
     if (fallback[1] === 'CLICK') {
       await backend.pointer(x, y, 'left', 1, undefined, signal)
       onAttempt?.({ route: 'click', windowHandle: window.handle })
@@ -4887,7 +5049,11 @@ ${text.length > 0 ? text : '(no readable text)'}`
         return `waited ${String(ms)} ms`
       }
       default:
-        throw new CuaDriverError(`unknown action "${step.action}"`, 'CUA_DRIVER_INVALID_ARGUMENT')
+        throw new CuaDriverError(
+          `unknown action "${step.action}"; a sequence takes launch, open, element, click, drag, scroll, keys, type, move, focus, minimize, maximize, `
+          + 'restore, close, reserve, release, wait, sleep, read and ocr (call desktop_screenshot on its own to look)',
+          'CUA_DRIVER_INVALID_ARGUMENT',
+        )
     }
   }
   observeToolActions(ctx, DISPLAY_TOOL_NAMES, execution => execution.arguments)

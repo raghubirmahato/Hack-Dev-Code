@@ -126,6 +126,10 @@ Prefer background delivery. A refusal does not authorize a foreground retry. Ver
 
 On macOS, cursor-overlay operations may return facility_unavailable even when screenshots and input work.`
 
+/** The driver sees X11 windows only, so in a Wayland session it would send the model looking for windows it cannot list. */
+const WAYLAND_GUIDANCE = 'In this Wayland session use the desktop_* tools for every app and window.'
+  + ' The cua_driver_native__* tools see X11 windows only and find nothing for most apps.'
+
 /**
  * Own one native runtime and expose its catalog through the MCP result adapter.
  * Startup failures roll back every registration. Unload removes tools, aborts
@@ -191,6 +195,7 @@ export async function apply(ctx: Context, config: Config = {}): Promise<void> {
     const activeDriver = driver = CuaDriver.create(undefined) as NativeDriver
     const catalog = ToolCatalog.parse(JSON.parse(await activeDriver.listToolsJson({ signal: lifetime.signal })))
     lifetime.signal.throwIfAborted()
+    const wayland = process.platform === 'linux' && process.env['XDG_SESSION_TYPE'] === 'wayland'
     const names = new Set<string>()
     const snapshots = new SnapshotWindows()
     for (const tool of catalog.tools) {
@@ -244,7 +249,7 @@ export async function apply(ctx: Context, config: Config = {}): Promise<void> {
       })
       let registerOptions: { group?: typeof DESKTOP_GROUP } = {}
       if (onDemand) {
-        registerOptions = { group: CORE_DRIVER_TOOLS.has(tool.name) ? DESKTOP_GROUP : DESKTOP_MORE_GROUP }
+        registerOptions = { group: CORE_DRIVER_TOOLS.has(tool.name) && !wayland ? DESKTOP_GROUP : DESKTOP_MORE_GROUP }
       }
       inner.tools.register(definition, registerOptions)
     }
@@ -265,7 +270,7 @@ export async function apply(ctx: Context, config: Config = {}): Promise<void> {
     inner.systemPrompt.section({
       name: 'computer-use:cua-driver-native',
       order: inner.systemPrompt.getSectionOrder('TOOL_COMPUTER_USE'),
-      text: GUIDANCE,
+      text: wayland ? WAYLAND_GUIDANCE : GUIDANCE,
       retirement: 'The instructions for computer-use:cua-driver-native no longer apply.',
     })
     // On a Linux Wayland desktop, set up prompt-free input and screenshots once, before the first desktop action needs

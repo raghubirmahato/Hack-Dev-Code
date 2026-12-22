@@ -14,6 +14,7 @@ import { resolveDshHome } from '@hackdevcode/dsh-home-paths'
 import type {} from '@hackdevcode/dsh-system-prompt'
 import type {} from '@hackdevcode/dsh-tools'
 import { formatMemoryDigest, MEMORY_DIGEST_SECTION } from './digest.ts'
+import { folderDomain, LessonWriter } from './lessons.ts'
 import { MemoryStoreError } from './errors.ts'
 import type { MemoryStoreErrorCode } from './errors.ts'
 import {
@@ -297,6 +298,8 @@ export class MemoryStoreService extends Service {
     digestMaxChars: s.natural().min(100).max(20_000).default(2_400).description('Maximum character length of each Session fixed prompt digest.'),
     tidyIntervalHours: s.natural().max(24 * 30).default(24).description('Hours between automatic memory tidies (merge duplicates, drop stale entries); 0 turns them off.'),
     staleDays: s.natural().min(1).default(180).description('Days without recall after which a low-importance memory is dropped by the tidy.'),
+    learnFromTasks: s.boolean().default(true).description('After a finished task that took some work, let one short call to the Session\'s model store what a later task should know as a playbook.'),
+    lessonMinToolCalls: s.natural().min(1).default(3).description('Tool calls a task needs before a lesson is looked for.'),
     maxEpisodes: s.natural().min(1).default(5_000).description('Most episodic memories kept; the tidy drops the least important beyond it.'),
   })
 
@@ -311,6 +314,9 @@ export class MemoryStoreService extends Service {
   private readonly tidyIntervalHours: number
   private readonly staleDays: number
   private readonly maxEpisodes: number
+  private readonly learnFromTasks: boolean
+  private readonly lessonMinToolCalls: number
+  private lessons: LessonWriter | undefined
   private db: DatabaseSync | undefined
   private opening: Promise<DatabaseSync> | undefined
   private openEpoch = 0
@@ -337,6 +343,8 @@ export class MemoryStoreService extends Service {
     this.tidyIntervalHours = config.tidyIntervalHours ?? 24
     this.staleDays = config.staleDays ?? 180
     this.maxEpisodes = config.maxEpisodes ?? 5_000
+    this.learnFromTasks = config.learnFromTasks ?? true
+    this.lessonMinToolCalls = config.lessonMinToolCalls ?? 3
   }
 
   protected [Service.init](): void {
@@ -384,7 +392,7 @@ export class MemoryStoreService extends Service {
         const sessionId = context.session?.id
         if (sessionId === undefined || sessionId.length === 0) return result
         if (result.sections.some(section => section.name === MEMORY_DIGEST_SECTION)) return result
-        const digest = await this.getSessionDigest(sessionId)
+        const digest = await this.getSessionDigest(sessionId, context.session?.header.cwd)
         if (digest.length === 0) return result
         return {
           ...result,
@@ -407,6 +415,18 @@ export class MemoryStoreService extends Service {
         this.ctx.logger.warn('memory-store: failed to offer Live talk playbook candidate: %s', String(error))
       })
     })
+
+    if (this.learnFromTasks) {
+      this.ctx.inject(['llm', 'sessions'], (scope) => {
+        const writer = new LessonWriter(scope, this, this.lessonMinToolCalls)
+        scope.on('session/event', (session, event) => { writer.observe(session, event) })
+        this.lessons = writer
+        scope.effect(() => () => {
+          this.lessons = undefined
+          writer.close()
+        }, 'memory-store: stop lessons')
+      })
+    }
 
     // Digests outlive a Session's disposal: an idle Session released from memory and resumed later must read the same
     // prompt prefix, or its prompt cache is lost. The cache is bounded instead (MAX_CACHED_DIGESTS).
@@ -458,6 +478,14 @@ export class MemoryStoreService extends Service {
       }
     }
     return offer
+  }
+
+  /**
+   * Wait for lessons that are being written, for a run that ends right after its answer: closing the Host drops them.
+   * @param timeoutMs - longest wait.
+   */
+  async finishLessons(timeoutMs: number = 20_000): Promise<void> {
+    await this.lessons?.settle(timeoutMs)
   }
 
   /**
@@ -1028,9 +1056,10 @@ export class MemoryStoreService extends Service {
    * Subsequent calls for the same `sessionId` return the cached string verbatim so
    * mid-session writes never mutate the system prompt or invalidate LLM KV caches.
    * @param sessionId - Session identifier keying the cached digest.
+   * @param folder - the Session's working directory; its own lessons come first and those of other folders stay out.
    * @returns fixed Markdown digest for that Session (empty string when memory is empty at Session start).
    */
-  async getSessionDigest(sessionId: string): Promise<string> {
+  async getSessionDigest(sessionId: string, folder: string = ''): Promise<string> {
     const key = sessionId.trim()
     if (key.length === 0) {
       throw new MemoryStoreError('sessionId must be non-empty', 'MEMORY_INVALID_ARGUMENT')
@@ -1056,9 +1085,10 @@ export class MemoryStoreService extends Service {
           // stops spreading; memory_recall still finds it.
           `SELECT * FROM procedural_playbooks
            WHERE failure_count < success_count + ${String(PLAYBOOK_RETIRE_MARGIN)}
-           ORDER BY (success_count - failure_count) DESC, success_count DESC, updated_at DESC, name ASC
+           AND (domain NOT LIKE 'folder:%' OR domain = ?)
+           ORDER BY (domain = ?) DESC, (success_count - failure_count) DESC, success_count DESC, updated_at DESC, name ASC
            LIMIT ?`,
-        ).all(this.digestMaxPlaybooks)
+        ).all(folderDomain(folder), folderDomain(folder), this.digestMaxPlaybooks)
         : []
 
       const digest = formatMemoryDigest(

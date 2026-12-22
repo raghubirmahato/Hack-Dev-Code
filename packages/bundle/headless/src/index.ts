@@ -75,6 +75,11 @@ interface RunOutcome {
   reason: SessionEvent<'turn/end'>['data']['reason'] | undefined
 }
 
+/** The memory store, when the profile mounts it, as far as this runner uses it. */
+function finishesLessons(service: unknown): service is { finishLessons(): Promise<void> } {
+  return typeof service === 'object' && service !== null && 'finishLessons' in service && typeof service.finishLessons === 'function'
+}
+
 /** Process-facing effects of one run: output streams plus the launcher's bounded exit request. */
 interface HeadlessIo {
   stdout: { write(chunk: string): unknown }
@@ -427,6 +432,9 @@ async function run(ctx: Context, config: Config, io: HeadlessIo): Promise<void> 
     if (outcome.reason?.kind === 'error') {
       io.stderr.write(`dsh: ${outcome.reason.error.code}: ${outcome.reason.error.message}\n`)
     }
+    // The answer is out; what the task taught is still being written down, and exiting would drop it.
+    const memory: unknown = ctx.get('memoryStore')
+    if (finishesLessons(memory)) await memory.finishLessons()
     io.exit(outcome.reason?.kind === 'completed' ? 0 : 1)
   } finally {
     stopErrors()

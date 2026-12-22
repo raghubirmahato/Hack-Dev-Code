@@ -26,6 +26,10 @@ export interface Config {
   tidyIntervalHours?: number
   /** Days without recall after which a low-importance memory is dropped by the tidy (default 180). */
   staleDays?: number
+  /** Let the Session's model store what a finished task found out as a playbook (default true). */
+  learnFromTasks?: boolean
+  /** Tool calls a task needs before a lesson is looked for (default 3). */
+  lessonMinToolCalls?: number
   /** Most episodic memories kept; the tidy drops the least important beyond it (default 5000). */
   maxEpisodes?: number
 }

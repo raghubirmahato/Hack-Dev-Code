@@ -42,6 +42,232 @@ if sys.argv[-1].startswith('\x01'):
     RECTS = [int(n) for n in sys.argv.pop()[1:].split(',')]
 ORIGIN = None
 
+class States:
+    """The state bits of one element, asked like Atspi.StateSet."""
+    def __init__(self, words):
+        self.bits = words[0] | (words[1] << 32 if len(words) > 1 else 0) if words else 0
+    def contains(self, state):
+        return bool(self.bits >> int(state) & 1)
+
+class Node:
+    """
+    One element read over the accessibility bus directly. Atspi asks for every property in its own round trip, about a
+    thousand for a file manager; here all elements of one level are asked at once, which takes a fraction of the time.
+    """
+    __slots__ = ('ref', 'at', 'parent', 'name', 'role', 'states', 'boxes', 'kids', 'value')
+    def __init__(self, ref, at, parent):
+        self.ref, self.at, self.parent = ref, at, parent
+        self.name, self.role, self.states, self.boxes, self.kids, self.value = '', '', States(None), {}, [], ''
+    def get_name(self):
+        return self.name
+    def get_role_name(self):
+        return self.role
+    def get_state_set(self):
+        return self.states
+    def get_accessible_id(self):
+        return BUS.one((self.ref, PROPS, 'Get', ('(ss)', (ACC, 'AccessibleId')))) or ''
+
+ACC, PROPS = 'org.a11y.atspi.Accessible', 'org.freedesktop.DBus.Properties'
+TEXT, VALUE, COMPONENT = 'org.a11y.atspi.Text', 'org.a11y.atspi.Value', 'org.a11y.atspi.Component'
+ROOT = ('org.a11y.atspi.Registry', '/org/a11y/atspi/accessible/root')
+
+class Bus:
+    """The accessibility bus, with many calls in flight at once."""
+    def __init__(self):
+        from gi.repository import Gio, GLib
+        self.Gio, self.GLib = Gio, GLib
+        session = Gio.bus_get_sync(Gio.BusType.SESSION, None)
+        address = session.call_sync('org.a11y.Bus', '/org/a11y/bus', 'org.a11y.Bus', 'GetAddress', None, None, 0, 2000, None).unpack()[0]
+        flags = Gio.DBusConnectionFlags.AUTHENTICATION_CLIENT | Gio.DBusConnectionFlags.MESSAGE_BUS_CONNECTION
+        self.connection = Gio.DBusConnection.new_for_address_sync(address, flags, None, None)
+        self.end = time.time() + 8
+    def one(self, call):
+        return self.all([call])[0]
+    def all(self, calls):
+        """The first value of each reply in order; None for a call that failed, as one for a missing interface does."""
+        out, left, loop = [None] * len(calls), [len(calls)], self.GLib.MainLoop()
+        def done(connection, result, index):
+            try:
+                out[index] = connection.call_finish(result).unpack()[0]
+            except Exception:
+                pass
+            left[0] -= 1
+            if left[0] == 0:
+                loop.quit()
+        wait = max(200, int((self.end - time.time()) * 1000))
+        for index, (ref, interface, method, args) in enumerate(calls):
+            packed = self.GLib.Variant(*args) if args else None
+            self.connection.call(ref[0], ref[1], interface, method, packed, None, self.Gio.DBusCallFlags.NO_AUTO_START, wait, None, done, index)
+        if calls:
+            loop.run()
+        return out
+
+BUS = None
+
+def fast_frame(pid, title):
+    """The window as a Node with everything in it read, or None when it has to be read through Atspi."""
+    global BUS
+    try:
+        BUS = Bus()
+        apps = [ref for ref in BUS.one((ROOT, ACC, 'GetChildren', None)) or []]
+        dbus = ('org.freedesktop.DBus', '/org/freedesktop/DBus')
+        pids = BUS.all([(dbus, 'org.freedesktop.DBus', 'GetConnectionUnixProcessID', ('(s)', (ref[0],))) for ref in apps])
+        mine = [ref for ref, owner in zip(apps, pids) if owner == pid]
+        frames = []
+        for ref in mine:
+            app = Node(ref, 0, None)
+            frames += [Node(child, at, app) for at, child in enumerate(BUS.one((ref, ACC, 'GetChildren', None)) or [])]
+        for frame, name in zip(frames, BUS.all([(f.ref, PROPS, 'Get', ('(ss)', (ACC, 'Name'))) for f in frames])):
+            frame.name = name or ''
+        frame = pick(frames, title)
+        if frame is None:
+            return None
+        load(frame)
+        return frame if frame.role else None
+    except Exception:
+        return None
+
+# Roles whose number says nothing: invalid, unknown and extended.
+OWN_ROLES = (int(Atspi.Role.INVALID), int(Atspi.Role.UNKNOWN), int(Atspi.Role.EXTENDED)) if hasattr(Atspi, 'Role') else ()
+
+def load(frame):
+    """
+    Read the tree below a window, level by level: first everything on screen, then what is hidden or scrolled away while
+    the limit allows, so a long web page never crowds out what the person sees. Pages of other tabs are not entered.
+    """
+    coord = int(Atspi.CoordType.SCREEN if RECTS is None else Atspi.CoordType.WINDOW)
+    level, later, total = [frame], [], 0
+    while level and total < 4000 and time.time() < BUS.end:
+        total += len(level)
+        size = len(level)
+        out = BUS.all([(n.ref, ACC, 'GetRole', None) for n in level] + [(n.ref, ACC, 'GetState', None) for n in level]
+            + [(n.ref, PROPS, 'Get', ('(ss)', (ACC, 'Name'))) for n in level] + [(n.ref, ACC, 'GetChildren', None) for n in level])
+        # Toolkits word their role names differently (table cell, grid cell); the number means the same everywhere.
+        own = [i for i in range(size) if out[i] in OWN_ROLES]
+        words = dict(zip(own, BUS.all([(level[i].ref, ACC, 'GetRoleName', None) for i in own])))
+        for i, node in enumerate(level):
+            node.role = words.get(i) or (Atspi.role_get_name(Atspi.Role(out[i])) if out[i] is not None else '') or ''
+            node.states, node.name = States(out[size + i]), out[2 * size + i] or ''
+            closed = node is not frame and kind(node) == 'Document' and not showing(node)
+            node.kids = [] if closed else [Node(ref, at, node) for at, ref in enumerate((out[3 * size + i] or [])[:300])]
+        shown = [n for n in level if showing(n) or n is frame]
+        for node, box in zip(shown, BUS.all([(n.ref, COMPONENT, 'GetExtents', ('(u)', (coord,))) for n in shown])):
+            node.boxes[coord] = box
+        valued = [n for n in (shown if showing(frame) else level) if kind(n) not in NO_VALUE]
+        read_values(valued)
+        later += [kid for node in level if not showing(node) for kid in node.kids]
+        level = [kid for node in level if showing(node) for kid in node.kids]
+        if not level:
+            level, later = later, []
+
+def read_values(nodes):
+    counts = BUS.all([(n.ref, PROPS, 'Get', ('(ss)', (TEXT, 'CharacterCount'))) for n in nodes])
+    texts = [(n, c) for n, c in zip(nodes, counts) if isinstance(c, int)]
+    parts = [(n, a, b) for n, c in texts for a, b in ([(0, c)] if c <= 4000 else [(0, 2000), (c - 2000, c)]) if c > 0]
+    for (node, start, end), text in zip(parts, BUS.all([(n.ref, TEXT, 'GetText', ('(ii)', (a, b))) for n, a, b in parts])):
+        node.value = clean(text) if not node.value else node.value + ' ... ' + clean(text)
+    numbers = [n for n, c in zip(nodes, counts) if not isinstance(c, int)]
+    for node, number in zip(numbers, BUS.all([(n.ref, PROPS, 'Get', ('(ss)', (VALUE, 'CurrentValue'))) for n in numbers])):
+        if number is not None:
+            node.value = str(int(number)) if number == int(number) else str(number)
+
+def gtk3(node):
+    """
+    Whether this is a GTK 3 app. One that opens a dialog while it answers an accessibility request stops answering all
+    of them and then hangs, so its controls are pressed with the mouse.
+    """
+    while node.parent is not None:
+        node = node.parent
+    name, version = BUS.all([(node.ref, PROPS, 'Get', ('(ss)', ('org.a11y.atspi.Application', key))) for key in ('ToolkitName', 'Version')])
+    return (name or '').lower() == 'gtk' and str(version or '').startswith('3')
+
+def refresh(node):
+    """Read one element again after it was used; its place in the window is known already."""
+    name, state = BUS.all([(node.ref, PROPS, 'Get', ('(ss)', (ACC, 'Name'))), (node.ref, ACC, 'GetState', None)])
+    if state is None:
+        raise ValueError('gone')
+    node.name, node.states, node.value = name or '', States(state), ''
+    if kind(node) not in NO_VALUE:
+        read_values([node])
+
+def reveal(node):
+    """Have the app scroll a hidden element into view, which browsers do for what is further down a page; its point after."""
+    if not isinstance(node, Node) or showing(node):
+        return None
+    window = node
+    while window.parent.parent is not None:
+        window = window.parent
+    try:
+        frame, box = extents(window, Atspi.CoordType.WINDOW), extents(node, Atspi.CoordType.WINDOW)
+        middle, anywhere = frame.y + frame.height // 2, 6
+        if not BUS.one((node.ref, COMPONENT, 'ScrollToPoint', ('(uii)', (int(Atspi.CoordType.WINDOW), box.x, middle)))):
+            if not BUS.one((node.ref, COMPONENT, 'ScrollTo', ('(u)', (anywhere,)))):
+                return None
+        time.sleep(0.4)
+        # Chrome goes on calling the element hidden for a while, so its place tells whether it can be clicked now.
+        node.boxes.clear()
+        box = extents(node, Atspi.CoordType.WINDOW)
+        x, y = box.x + box.width // 2, box.y + box.height // 2
+        if box.width <= 0 or not (frame.x <= x < frame.x + frame.width and frame.y <= y < frame.y + frame.height):
+            return None
+        if ORIGIN is not None:
+            return (ORIGIN[0] + x, ORIGIN[1] + y)
+        box = extents(node, Atspi.CoordType.SCREEN)
+        return (box.x + box.width // 2, box.y + box.height // 2)
+    except Exception:
+        return None
+
+def real(node):
+    """The Atspi element of a Node, which carries out actions; refuses when something else is in its place by now."""
+    if not isinstance(node, Node):
+        return node
+    path, top = [], node
+    while top.parent is not None:
+        path.append(top.at)
+        top = top.parent
+    owner = BUS.one((('org.freedesktop.DBus', '/org/freedesktop/DBus'), 'org.freedesktop.DBus', 'GetConnectionUnixProcessID', ('(s)', (top.ref[0],))))
+    desktop = Atspi.get_desktop(0)
+    for i in range(desktop.get_child_count()):
+        try:
+            found = desktop.get_child_at_index(i)
+            if found is None or found.get_process_id() != owner:
+                continue
+            for at in reversed(path):
+                found = found.get_child_at_index(at)
+            if found is not None and found.get_role_name() == node.role and (found.get_name() or '') == node.name:
+                return found
+        except Exception:
+            continue
+    sys.exit('element [?] changed while it was being used; read the window again')
+
+def extents(node, coord):
+    """A rectangle with x, y, width and height."""
+    if isinstance(node, Node):
+        key = int(coord)
+        if key not in node.boxes:
+            node.boxes[key] = BUS.one((node.ref, COMPONENT, 'GetExtents', ('(u)', (key,))))
+        x, y, width, height = node.boxes[key]
+        return Box(x, y, width, height)
+    return Atspi.Component.get_extents(node.get_component_iface(), coord)
+
+class Box:
+    __slots__ = ('x', 'y', 'width', 'height')
+    def __init__(self, x, y, width, height):
+        self.x, self.y, self.width, self.height = x, y, width, height
+
+def children_of(node):
+    if isinstance(node, Node):
+        return node.kids
+    return [node.get_child_at_index(k) for k in range(min(node.get_child_count(), 300))]
+
+def pick(frames, title):
+    """The window with this title among an app's windows, else its first."""
+    named = [f for f in frames if (f.get_name() or '') == title]
+    if not named and title:
+        # Chrome adds the profile's name to the title it tells accessibility.
+        named = [f for f in frames if f.get_name() and (f.get_name().startswith(title) or title.startswith(f.get_name()))]
+    return (named or frames or [None])[0]
+
 def set_origin(frame):
     """Whether this toolkit counts from the frame or from the buffer shows in the size it reports for the window."""
     global ORIGIN
@@ -49,7 +275,7 @@ def set_origin(frame):
         return
     fx, fy, fw, bx, by = RECTS
     try:
-        box = Atspi.Component.get_extents(frame.get_component_iface(), Atspi.CoordType.WINDOW)
+        box = extents(frame, Atspi.CoordType.WINDOW)
         shadowed = fx != bx and abs(box.width - (fw + 2 * (fx - bx))) < abs(box.width - fw)
         ORIGIN = (bx - box.x, by - box.y) if shadowed else (fx - box.x, fy - box.y)
     except Exception:
@@ -84,7 +310,15 @@ def quote(text, limit=200):
         text = text[:limit // 2] + ' ... ' + text[-(limit // 2):]
     return '"' + text.replace('"', "'") + '"'
 
+# Roles whose text or value, if any, is only their label again or the text of what is inside them.
+NO_VALUE = set(['Panel', 'Filler', 'ScrollPane', 'Viewport', 'ToolBar', 'Button', 'MenuItem', 'Menu', 'MenuBar', 'Image', 'Icon',
+    'Separator', 'Frame', 'Window', 'LayeredPane', 'SplitPane', 'TabList', 'CheckBox', 'RadioButton', 'Grouping'])
+
 def value_of(node):
+    if kind(node) in NO_VALUE:
+        return ''
+    if isinstance(node, Node):
+        return node.value
     try:
         text = node.get_text_iface()
         if text is not None:
@@ -135,7 +369,7 @@ BOXES, SHIFTS = {}, {}
 def inside(node):
     """The rectangle of a control inside its window, with the offsets GTK 4 counts twice taken out."""
     if node not in BOXES:
-        box = Atspi.Component.get_extents(node.get_component_iface(), Atspi.CoordType.WINDOW)
+        box = extents(node, Atspi.CoordType.WINDOW)
         BOXES[node] = (box.x, box.y, box.width, box.height)
     x, y, width, height = BOXES[node]
     dx, dy = SHIFTS.get(node, (0, 0))
@@ -167,18 +401,17 @@ def centre(node):
         s = state_set(node)
         if not s.contains(Atspi.StateType.SHOWING):
             return None
-        component = node.get_component_iface()
         if ORIGIN is not None:
             x, y, width, height = inside(node)
             if width <= 0 or height <= 0:
                 return None
             return (int(round(ORIGIN[0] + x + width / 2.0)), int(round(ORIGIN[1] + y + height / 2.0)))
-        box = Atspi.Component.get_extents(component, Atspi.CoordType.SCREEN)
+        box = extents(node, Atspi.CoordType.SCREEN)
         if box.width <= 0 or box.height <= 0:
             return None
         if box.x == 0 and box.y == 0:
             # GTK 4 knows positions inside its window only and reports (0, 0) on screen for every control.
-            inner = Atspi.Component.get_extents(component, Atspi.CoordType.WINDOW)
+            inner = extents(node, Atspi.CoordType.WINDOW)
             if inner.x != 0 or inner.y != 0:
                 return None
         return (int(round(box.x + box.width / 2.0)), int(round(box.y + box.height / 2.0)))
@@ -197,6 +430,13 @@ def describe(node):
     point = centre(node)
     if point is not None:
         line += ' @(' + str(point[0]) + ',' + str(point[1]) + ')'
+        if role == 'MenuItem' and not name:
+            # GTK 4 menus name none of their items: the caller reads the names off the screen, inside this size.
+            try:
+                box = inside(node) if ORIGIN is not None else None
+                line += ' {' + str(box[2]) + 'x' + str(box[3]) + '}' if box else ''
+            except Exception:
+                pass
     return line + states(node), bool(name or value or role in CONTROLS)
 
 def accessible_id(node):
@@ -225,29 +465,42 @@ def frame_of(pid, title):
             continue
         frames = [app.get_child_at_index(j) for j in range(app.get_child_count())]
         frames = [f for f in frames if f is not None]
-        named = [f for f in frames if (f.get_name() or '') == title]
         if frames:
-            return (named or frames)[0]
+            return pick(frames, title)
     return other
+
+def repeats(node, owner):
+    """Whether this part of a control only says again what the control around it says: its label, icon or inner button."""
+    if not owner:
+        return False
+    role = kind(node)
+    if role == 'Image':
+        return True
+    if role not in ('Text', 'Button'):
+        return False
+    return (clean(node.get_name()) or (value_of(node) if role == 'Text' else '')) == owner
 
 def walk(frame):
     """Every useful element with its depth and number, in the order all modes share."""
-    start, numbered, stack, visited = time.time(), [], [(frame, 0, None)], 0
+    start, numbered, stack, visited = time.time(), [], [(frame, 0, None, '')], 0
     while stack and visited < 4000 and time.time() - start < 8:
-        node, depth, parent = stack.pop()
+        node, depth, parent, owner = stack.pop()
+        if isinstance(node, Node) and not node.role:
+            continue
         visited += 1
         try:
             settle(node, parent)
             line, useful = describe(node)
-            if node is not frame and useful:
+            if node is not frame and useful and not repeats(node, owner):
                 numbered.append((node, depth, line))
+            if kind(node) in CONTROLS and kind(node) != 'Document':
+                owner = clean(node.get_name()) or owner
             # A web page that is not showing (a browser's background tab) can hold thousands of elements: it is listed
             # but not walked, so the window's own controls fit in the walk.
             if kind(node) == 'Document' and node is not frame and not showing(node):
                 continue
-            children = [node.get_child_at_index(k) for k in range(min(node.get_child_count(), 300))]
-            for child in reversed([c for c in children if c is not None]):
-                stack.append((child, depth + 1, node))
+            for child in reversed([c for c in children_of(node) if c is not None]):
+                stack.append((child, depth + 1, node, owner))
         except Exception:
             continue
     return numbered, bool(stack)
@@ -273,7 +526,7 @@ def run_action(node, names):
 
 def main():
     mode, pid, title = sys.argv[1], int(sys.argv[2]), sys.argv[3]
-    frame = frame_of(pid, title)
+    frame = fast_frame(pid, title) or frame_of(pid, title)
     if frame is None:
         sys.exit('no accessible window for this process; the app may not expose accessibility')
     set_origin(frame)
@@ -304,7 +557,7 @@ def main():
         print('\n'.join(out))
     elif mode == 'find':
         name, role, wanted_id, limit = clean(sys.argv[4]).lower(), sys.argv[5].strip().lower(), sys.argv[6].strip(), int(sys.argv[7])
-        same, partial = [], []
+        same, partial, unnamed = [], [], []
         for index, (node, depth, line) in enumerate(numbered, 1):
             if role and kind(node).lower() != role and (role_name(node) or '').replace(' ', '').lower() != role:
                 continue
@@ -315,11 +568,13 @@ def main():
                 same.append((index, line))
             elif name in own or name in value_of(node).lower():
                 partial.append((index, line))
+            elif not own and kind(node) == 'MenuItem' and showing(node):
+                unnamed.append((index, line))
         rows = ['=[' + str(i) + '] ' + l for i, l in same] + ['~[' + str(i) + '] ' + l for i, l in partial]
-        print('\n'.join(rows[:limit]))
+        print('\n'.join(rows[:limit] + ['?[' + str(i) + '] ' + l for i, l in unnamed]))
     elif mode == 'point':
         node = element(numbered, int(sys.argv[4]))
-        point = centre(node)
+        point = centre(node) or reveal(node)
         if point is None:
             if showing(node):
                 sys.exit('element [' + sys.argv[4] + '] has no screen position (the app reports positions inside its window only); press it with invoke')
@@ -330,6 +585,13 @@ def main():
         node = element(numbered, index)
         fallback = centre(node)
         click = 'CLICK ' + str(fallback[0]) + ' ' + str(fallback[1]) if fallback else None
+        listed = node
+        if isinstance(node, Node) and action in ('invoke', 'toggle', 'expand', 'collapse', 'select') and gtk3(node):
+            if click is None:
+                sys.exit('element [' + str(index) + '] is off screen or hidden; open its menu or scroll to it first, then click it')
+            print(click)
+            return
+        node = real(node)
         done = False
         if action == 'invoke':
             done = run_action(node, ('click', 'press', 'activate', 'jump', 'toggle', 'open'))
@@ -376,9 +638,12 @@ def main():
             return
         time.sleep(0.15)
         STATE_SETS.clear()
-        BOXES.clear()
         try:
-            line, useful = describe(node)
+            if isinstance(listed, Node):
+                refresh(listed)
+            else:
+                BOXES.clear()
+            line, useful = describe(listed)
         except Exception:
             line = ''
         print(line or 'done; the element is gone now (a dialog or menu may have closed)')
@@ -397,7 +662,7 @@ main()
  * @returns the arguments after `python3`.
  */
 export function atspiArgs(mode: 'read' | 'find' | 'point' | 'act', pid: number, title: string, ...rest: readonly string[]): string[] {
-  return ['-c', ATSPI_CONTROLS, mode, String(pid), title, ...rest]
+  return ['-W', 'ignore', '-c', ATSPI_CONTROLS, mode, String(pid), title, ...rest]
 }
 
 /**

@@ -41,6 +41,18 @@ export type ControlSelection =
 /** Role bonus chosen below the minimum gap (10) between tiers so role breaks ties without inverting tiers. */
 const ROLE_BONUS = 5
 
+/** Roles that only show something. Their name loses a tie against a control's, which is what a person would press. */
+const PASSIVE_ROLES: ReadonlySet<string> = new Set(['text', 'image', 'label', 'pane', 'panel', 'group', 'grouping', 'statusbar'])
+
+/** What a control loses that is not on screen, such as the item of a closed menu beside the toolbar button that is. */
+const HIDDEN_PENALTY = 2
+
+/** What a passive role loses; below the role bonus and the gap between tiers. */
+const PASSIVE_PENALTY = 1
+
+/** A control's line gives its centre while it is on screen. */
+const ON_SCREEN = /@\(-?\d+,-?\d+\)/u
+
 const TIER_LABELS: Readonly<Record<MatchKind, string>> = {
   exact: 'exact match',
   close: 'close match',
@@ -144,6 +156,7 @@ function scoreCandidate(
   cleanQuery: string,
   plainQuery: string,
   wantedRole: string,
+  positioned: boolean,
 ): ScoredControlMatch | undefined {
   const cleanName = cleanLabel(candidate.name)
   const plainName = plainLabel(candidate.name)
@@ -190,7 +203,10 @@ function scoreCandidate(
   }
 
   if (base === undefined || kind === undefined) return undefined
-  const roleBonus = wantedRole.length > 0 && candidate.role.toLowerCase() === wantedRole ? ROLE_BONUS : 0
+  const role = candidate.role.toLowerCase()
+  let roleBonus = PASSIVE_ROLES.has(role) ? -PASSIVE_PENALTY : 0
+  if (wantedRole.length > 0 && role === wantedRole) roleBonus = ROLE_BONUS
+  if (positioned && !ON_SCREEN.test(candidate.rawLine)) roleBonus -= HIDDEN_PENALTY
   return {
     candidate,
     score: base + roleBonus,
@@ -216,8 +232,10 @@ export function rankControlMatches(
   const plainQuery = plainLabel(name)
   const wantedRole = (role ?? '').trim().toLowerCase()
   const matches: ScoredControlMatch[] = []
+  // An app that gives no positions at all says nothing about what is on screen.
+  const positioned = candidates.some(candidate => ON_SCREEN.test(candidate.rawLine))
   for (const candidate of candidates) {
-    const scored = scoreCandidate(candidate, cleanQuery, plainQuery, wantedRole)
+    const scored = scoreCandidate(candidate, cleanQuery, plainQuery, wantedRole, positioned)
     if (scored !== undefined) matches.push(scored)
   }
   return matches.toSorted((a, b) => b.score - a.score)
