@@ -23,7 +23,7 @@ Run `doctor` first. `help` and `example` tell everything needed; reading the kit
 2. **Write the shot list** in a file: for each shot its seconds, what is seen, the one thing the eye should land on, light, lens, camera move, and its sound. A 15 s film needs 5-9 shots. Vary size: wide, medium, close, detail. Change only what the person has not decided.
 3. **Build** one function per shot in `scene.py`. Start from the building blocks, then add what makes it *this* place.
 4. **Look.** Render a still of every shot and open it with `read_image`. Compare it with the shot list and judge it hard (list below). Fix and repeat; two to four rounds is normal. Never render frames of a shot whose still you have not seen.
-5. **Shoot** at `--quality good` in the background; use `final` once the cut is right. Frames already made are kept, so a stopped render continues. `shot` prints seconds per frame: tell the person if it will take long.
+5. **Shoot** at `--quality good` in the background; use `final` once the cut is right. Frames already made are kept, so a stopped render continues. Settle light and camera on stills first: changing them later means shooting again. `shot` prints seconds per frame: tell the person if it will take long.
 6. **Score and cut** in `film.py`, then `check` it, take a few frames with `edit.frame()`, look at them, and fix what is wrong.
 7. **Deliver** the file with its length and size, and say honestly what is not as good as asked.
 

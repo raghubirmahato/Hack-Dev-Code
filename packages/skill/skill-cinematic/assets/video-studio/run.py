@@ -1,11 +1,37 @@
 """Runs inside Blender: builds one shot of a scene file and renders it. Started by kit.py."""
-import importlib.util, inspect, json, os, random, sys, time
+import importlib.util, inspect, json, os, random, sys, threading, time
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import cine
 
 job = json.loads(sys.argv[sys.argv.index('--') + 1])
+
+
+def still_wanted():
+    """Whether kit.py is still there. When it was cancelled, Blender must not go on using the graphics card alone."""
+    pid = job['kit']
+    if sys.platform == 'win32':
+        import ctypes
+        k = ctypes.windll.kernel32
+        k.OpenProcess.restype = ctypes.c_void_p
+        h = k.OpenProcess(0x1000, False, pid)
+        if not h:
+            return k.GetLastError() == 5  # It exists, but may not be asked.
+        code = ctypes.c_ulong()
+        k.GetExitCodeProcess(ctypes.c_void_p(h), ctypes.byref(code))
+        k.CloseHandle(ctypes.c_void_p(h))
+        return code.value == 259
+    return os.getppid() == pid
+
+
+def watch():
+    while still_wanted():
+        time.sleep(2)
+    os._exit(4)
+
+
+threading.Thread(target=watch, daemon=True).start()
 sys.path.insert(1, os.path.dirname(job['scene']))
 spec = importlib.util.spec_from_file_location('scene', job['scene'])
 scene = importlib.util.module_from_spec(spec)

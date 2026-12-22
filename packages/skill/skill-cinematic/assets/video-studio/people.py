@@ -63,7 +63,7 @@ def fabric(name, colour, kind='cotton', folds=1.0):
     col = t.mix(t.ramp(big, [(.3, 0.0), (.7, 1.0)]), tuple(c * .8 for c in base[:3]) + (1,), colour)
     col = t.mix(t.math('MULTIPLY', t.math('SUBTRACT', 1.0, weave), .55), col, dark)
     if kind == 'denim':
-        col = t.mix(t.math('MULTIPLY', t.ramp(t.noise(v, 11, 9, .7), [(.5, 0.0), (.75, 1.0)]), .45), col, pale)
+        col = t.mix(t.math('MULTIPLY', t.ramp(t.noise(v, 11, 9, .7), [(.5, 0.0), (.8, 1.0)]), .16), col, pale)
     t.l.new(col, p.inputs['Base Color'])
     p.inputs['Roughness'].default_value = .42 if kind == 'leather' else .92
     p.inputs['Sheen Weight'].default_value, p.inputs['Sheen Roughness'].default_value = 0 if kind == 'leather' else .35, .5

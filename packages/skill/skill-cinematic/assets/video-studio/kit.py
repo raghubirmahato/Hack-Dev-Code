@@ -99,7 +99,7 @@ def render(args, one):
     if not exe:
         return doctor()
     os.makedirs(out, exist_ok=True)
-    job = json.dumps({'scene': os.path.abspath(plain[0]), 'shot': plain[1], 'frames': [int(v) for v in plain[2:4]], 'one': one, 'quality': QUALITY[q], 'name': q, 'out': os.path.abspath(out), 'fresh': '--fresh' in args})
+    job = json.dumps({'scene': os.path.abspath(plain[0]), 'shot': plain[1], 'frames': [int(v) for v in plain[2:4]], 'one': one, 'kit': os.getpid(), 'quality': QUALITY[q], 'name': q, 'out': os.path.abspath(out), 'fresh': '--fresh' in args})
     start, log = time.time(), []
     p = subprocess.Popen([exe, '--background', '--factory-startup', '--python-exit-code', '3', '--python', os.path.join(HERE, 'run.py'), '--', job], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding='utf8', errors='replace')
     for line in p.stdout:
