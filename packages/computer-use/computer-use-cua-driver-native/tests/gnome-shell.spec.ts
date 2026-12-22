@@ -74,6 +74,17 @@ describe('the desktop through the GNOME Shell extension', () => {
     expect(others).toEqual([])
   })
 
+  it('names a window by the program it runs, also when its path has spaces', async () => {
+    const files: Record<string, string | undefined> = { spaced: '/opt/Hack Dev Code/hack-dev-code', updated: '/usr/bin/mousepad (deleted)', script: '/usr/bin/python3.13', hidden: undefined }
+    const seen: string[] = []
+    for (const file of Object.values(files)) {
+      const { shell } = fakeShell()
+      seen.push((await linuxBackend(async () => '', GNOME, { shell, programFile: async () => file }).windows())[0]?.process ?? '')
+    }
+    // An interpreter says nothing about the app, and neither does a process that cannot be seen: its app id stays.
+    expect(seen).toEqual(['hack-dev-code', 'mousepad', 'org.gnome.TextEditor', 'org.gnome.TextEditor'])
+  })
+
   it('lists native windows and displays, tells the window under a point and manages windows', async () => {
     const { backend, calls } = fakeShell()
     expect(await backend.windows()).toEqual([expect.objectContaining({ handle: 7, pid: 42, title: 'Bob\'s notes', foreground: true, x: 100 })])

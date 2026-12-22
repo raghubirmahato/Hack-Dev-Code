@@ -9,7 +9,7 @@
 import { execFile, spawn, type ChildProcess } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { rmSync } from 'node:fs'
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { mkdtemp, readFile, readlink, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { Context } from '@hackdevcode/cordis'
@@ -1758,6 +1758,8 @@ export interface LinuxBackendOptions {
   readonly keepAwakeMs?: number
   /** Starts the idle inhibitor process; replaceable in tests. */
   readonly spawnInhibitor?: (command: string, args: readonly string[]) => ChildProcess
+  /** Gives the file a process runs, or undefined when it cannot be seen; tests with their own `run` pass their own. */
+  readonly programFile?: (pid: number) => Promise<string | undefined>
 }
 
 /** How long a position found by an element search is used for a click without asking again. */
@@ -1771,6 +1773,11 @@ function boundsOf(displays: readonly DisplayInfo[]): CaptureArea {
     width: Math.max(...displays.map(display => display.x + display.width)) - x,
     height: Math.max(...displays.map(display => display.y + display.height)) - y,
   }
+}
+
+/** The file a process runs, when this account may see it. */
+async function programFile(pid: number): Promise<string | undefined> {
+  return readlink(`/proc/${String(pid)}/exe`).catch(() => undefined)
 }
 
 /**
@@ -2205,6 +2212,24 @@ export function linuxBackend(
   const tool = async (ydotool: readonly string[], xdotool: readonly string[], signal?: AbortSignal, timeoutMs?: number): Promise<string> =>
     await useXdotool() ? helper('xdotool', xdotool, signal, timeoutMs) : helper('ydotool', ydotool, signal, timeoutMs)
   const ydoMove = async (x: number, y: number, signal?: AbortSignal): Promise<void> => { await helper('ydotool', ydotoolMoveArgs(x, y), signal) }
+  const fileOf = options.programFile ?? (run === runCommand ? programFile : undefined)
+  /**
+   * Program names by process id: the file each one runs, else the first word of its command line, which is all ps shows
+   * of another person's process and falls short when the path has spaces (/opt/Hack Dev Code/hack-dev-code).
+   */
+  const namesOf = async (pids: readonly number[]): Promise<Map<number, string>> => {
+    const names = new Map<number, string>()
+    await Promise.all(pids.map(async (pid) => {
+      const file = await fileOf?.(pid)
+      if (file !== undefined) names.set(pid, file.replace(/ \(deleted\)$/u, '').split('/').at(-1) ?? file)
+    }))
+    const rest = pids.filter(pid => !names.has(pid))
+    if (rest.length > 0) {
+      const listed = parsePsNames(await run('ps', ['-o', 'pid=,args=', '-p', rest.join(',')]).catch(() => ''))
+      for (const [pid, name] of listed) names.set(pid, name)
+    }
+    return names
+  }
   /** Program names of the processes that own the windows last listed by GNOME Shell. */
   let programNames: ReadonlyMap<number, string> = new Map()
   /**
@@ -2214,7 +2239,7 @@ export function linuxBackend(
   const nameProcesses = async (found: readonly { pid: number; wm_class: string }[]): Promise<void> => {
     const pids = [...new Set(found.map(window => window.pid).filter(pid => pid > 0))]
     if (pids.every(pid => programNames.has(pid))) return
-    const read = parsePsNames(await run('ps', ['-o', 'pid=,args=', '-p', pids.join(',')]).catch(() => ''))
+    const read = await namesOf(pids)
     programNames = new Map(found.map((window) => {
       const name = read.get(window.pid)
       return [window.pid, name === undefined || INTERPRETERS.test(name) ? window.wm_class : name]
@@ -2273,7 +2298,7 @@ export function linuxBackend(
     // wmctrl names no process; ps does, so windows can be chosen by app name as on Windows. The command line is used
     // rather than comm, which the kernel cuts at 15 characters (gnome-calculato).
     const pids = [...new Set(placed.windows.map(window => window.pid).filter(pid => pid > 0))]
-    const names = pids.length === 0 ? new Map<number, string>() : parsePsNames(await run('ps', ['-o', 'pid=,args=', '-p', pids.join(',')]).catch(() => ''))
+    const names = await namesOf(pids)
     return placed.windows.map(window => window.process.length > 0 ? window : { ...window, process: names.get(window.pid) ?? '' })
   }
   /** The content area of each X11 window as last listed, which captures and text recognition of a window cover. */
