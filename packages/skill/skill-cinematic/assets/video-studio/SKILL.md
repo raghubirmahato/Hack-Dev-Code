@@ -15,7 +15,7 @@ python KIT/kit.py run film.py                  # sound and edit
 python KIT/kit.py check film.mp4               # test the result
 ```
 
-Run `doctor` first. `help` and `example` tell everything needed; reading the kit's own code only costs time. Start from the nearest `example` (`walk`, `ferns`, `dawn` in one forest; `living`, `night`, `product`, `chart`): they are tested, and list the assets they need. If something is missing, say what and how large it is, and ask before installing it. No `python`? Blender brings one: `<Blender folder>/<version>/python/bin/python`. Without Blender you can still edit footage, make motion graphics with titles, and make sound.
+Run `doctor` first. `help` and `example` tell everything needed; reading the kit's own code only costs time. Start from the nearest `example` (`walk`, `close`, `ferns`, `dawn` in one forest; `street`, `night`, `living`, `kitchen`, `talk`, `coast`, `product`, `chart`): they are tested, and list the assets they need. If something is missing, say what and how large it is, and ask before installing it. No `python`? Blender brings one: `<Blender folder>/<version>/python/bin/python`. Without Blender you can still edit footage, make motion graphics with titles, and make sound.
 
 ## How to work
 
@@ -29,7 +29,7 @@ Run `doctor` first. `help` and `example` tell everything needed; reading the kit
 
 ## Photoreal means scanned
 
-Math alone looks like a game. For anything meant to look real, use scans of real things: `kit.py find model fern`, `find texture brick`, `find hdri sunset` list free ones (Poly Haven, CC0) with their sizes. Pick the few the shot list needs (often 100-400 MB), tell the person the names, source and total size, and fetch them after a yes with `get NAME ... --yes`. `have` lists what is here already. `get people` brings the bodies for `people.person`.
+Math alone looks like a game. For anything meant to look real, use scans of real things: `kit.py find model fern`, `find texture brick`, `find hdri sunset` list free ones (Poly Haven, CC0) with their sizes. Pick the few the shot list needs (often 100-400 MB), tell the person the names, source and total size, and fetch them after a yes with `get NAME ... --yes`. `have` lists what is here already, also what came with the app. `get cast` brings the people.
 
 ```python
 library.sky('kloofendal_48d_partly_cloudy_puresky', turn=40)              # light from a real sky
@@ -40,6 +40,21 @@ library.model('sofa_02', (0, 2, 0), turn=10)
 ```
 
 Use `library.pieces(NAME, far=True)` beyond about 25 m: a dense forest otherwise overflows a 6 GB graphics card and gets slow. A scanned rock or wall fills a frame well only at its real size; stay two metres or more away.
+
+## People
+
+Ten finished people with photographed skin, grown hair, fitted clothes and faces that act: ana, maya, amara, mei, ingrid (older), leo, raj, kofi, kenji, walter (older). No one is a real person.
+
+```python
+p = people.meet('ana', hair='wavy', loc=(0, 3, 0), detail=3)              # styles: hair.STYLES, colours: hair.COLOURS or hex; strands=20000, cloth=False far away
+motion.act(p, 'walk', path=[(0, 3, 0), (0.4, 0, 0), (0, -4, 0)])          # recorded from real people; motion.moves() lists all
+people.face(p, 'calm'); people.face(p, 'smile', frame=50); people.blink(p) # looks: people.LOOKS, or any of the 52 standard shapes
+motion.look(p, cam, frame=30)                                             # eyes, then head
+people.talk(p, lines, start=1, sound='voice.wav')                         # lips follow create_speech's lines (English, Hindi, Nepali)
+cine.follow(cam, p)                                                       # keeps the face sharp
+```
+
+Clothes and long hair are simulated before the first frame (10-40 s a person): at most five simulated people in a shot. Light a face from the side with a soft `cine.area`, 65-90 mm, `fstop` 2.8.
 
 Mix kinds and sizes: a forest floor is ground + leaves + ferns + grass + rocks + fallen wood, densest away from the path. Without downloads, stay with looks that suit math: graphics, night, fog, silhouettes, stone, metal, glass.
 
@@ -65,14 +80,15 @@ Metres, z up, things face -y towards the camera; a person is 1.75. `help` lists 
 | Sky, weather | `world.sky(hour)`, `space`, `weather('rain'/'snow')`, `clouds`, `cine.dusk_sky`, `haze`, `dust` |
 | Land, plants, water | `terrain(kind)` gives `(land, at)`; `stand(at, x, y)`; `spots` + `grass` / `plant([tree(...)], ...)`; `ocean`, `cine.dark_water`, `rock` |
 | Buildings | `street` and `building` to walk past (real windows, rooms, shops), `city`, `tower`, `facade` for far away, `car`, `neon`; `cine.palace`, `arcade`, `column`, `ruins`, `dome` |
+| Places from scans | `places.avenue()` (day; night with lit=.5, wet=.95), `places.living_room`, `kitchen_room`, `interior`, `shopfront`, `coast`, `passer_by`; `places.put(NAME, loc)` for one thing |
 | Inside | `room` + `furnish(kind)`; `studio` for products and portraits |
-| People | `people.person('female', top=..., hair_length=.25)` + `world.act(p, 'walk')` (run, talk, sit, wave, dance); `world.person` is a simple figure without downloads; `cine.human` for faces |
+| People | `people.meet` + `motion.act`, `look`, `people.face`, `blink`, `talk`; `world.person` + `world.act` is a simple figure without downloads, for crowds far away |
 | Materials | `surface`, `glass`, `brushed`, `planks`, `tiles`, `cloth`, `asphalt`, `cine.stone`, `gold`, `skin`, `glow` |
 | Effects | `cine.particles` + `burst`, `energy`, `sigil`, `scatter`, `cover`, `flock`, `shake` |
 | Graphics | `words(letters=True)` + `pop`, `bars`, `planet` |
 | Camera | `cine.camera`, `move`, `world.orbit`, `cine.key` for any property |
 
-**Nothing fits?** Build it: `cine.lathe` for round things, `slab` for cut-out shapes, `box`, `mesh_object` for points and faces, `Nodes` for materials, or any `bpy` call. Work out the real object's parts and sizes first, model the outline, then the edges and joints, then wear. Every edge needs a small bevel; nothing real is perfectly sharp, clean or evenly coloured. For a hero character, animal or vehicle, ask for a model file or permission to download a free (CC0) one: modelling those from numbers looks like a toy, and you should say so.
+**Nothing fits?** Build it: `cine.lathe` for round things, `slab` for cut-out shapes, `box`, `mesh_object` for points and faces, `Nodes` for materials, or any `bpy` call. Work out the real object's parts and sizes first, model the outline, then the edges and joints, then wear. Every edge needs a small bevel; nothing real is perfectly sharp, clean or evenly coloured. For an animal, a vehicle or a particular character, ask for a model file or permission to download a free (CC0) one: modelling those from numbers looks like a toy, and you should say so.
 
 ## What makes a picture look real
 
@@ -113,4 +129,4 @@ print(check('film.mp4', film.cuts, film))
 
 ## Limits to be honest about
 
-People walk, talk with their hands and look around in clothes that fold, but their faces do not act or speak; shoes and hands do not hold up in close-ups. Acting faces, fur, cloth that folds in a fight, and animals that move like film characters need animated models or a video-generation service. Smoke and water that splash need a slow Blender simulation. Say so early, and offer the closest thing you can do well.
+People hold up in close-ups, walk, gesture, smile and speak, but they do not pick things up, touch each other or cry, and their outfits are fixed apart from hair. Fights, fur, and animals that move like film characters need animated models or a video-generation service. Smoke and water that splash need a slow Blender simulation. Say so early, and offer the closest thing you can do well.

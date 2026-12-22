@@ -8,7 +8,8 @@ Find and fetch them with kit.py; ask the person before fetching. In a scene:
     library.dress(wall, 'brick_wall_10', size=2)
     pines = library.pieces('fir_tree_01');  cine.scatter('wood', pines, places)
 """
-import hashlib, json, math, os, re, shutil, sys, time, urllib.request, zipfile
+import errno, hashlib, http.client, json, math, os, re, shutil, sys, time, urllib.request, zipfile
+import zlib
 from concurrent.futures import ThreadPoolExecutor
 
 try:
@@ -22,37 +23,94 @@ API = 'https://api.polyhaven.com'
 AGENT = {'User-Agent': 'video-studio-kit/1.0'}
 _here = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.environ.get('STUDIO_LIBRARY') or (os.path.join(os.path.dirname(_here), 'library') if os.path.basename(os.path.dirname(_here)) == 'skill-kits' else os.path.expanduser('~/.hackdevcode/skill-kits/library'))
+
+
+def _bundle():
+    """The folder with the people and scans that came with the app, or None. index.ts writes its place beside the kit. It is
+    only read: an installed app may lie where nobody can write."""
+    d = os.environ.get('STUDIO_BUNDLE')
+    if not d:
+        try:
+            d = _read(os.path.join(_here, 'bundle.json'))['library']
+        except (OSError, ValueError, KeyError, TypeError):
+            return None
+    return d if isinstance(d, str) and os.path.isdir(d) else None  # The app may have been removed or moved since.
+
+
+def _read(file):
+    with open(file, encoding='utf8') as f:
+        return json.load(f)
+
+
+def _write(file, value):
+    """Write JSON so that another kit running at the same time never reads half of it."""
+    part = f'{file}.{os.getpid()}.part'
+    with open(part, 'w', encoding='utf8') as f:
+        json.dump(value, f)
+    os.replace(part, file)
+
+
+BUNDLE = _bundle()
 KINDS = ('hdris', 'textures', 'models')
 # Blender's Human Base Meshes, free of copyright (CC0), from the Blender Foundation's own server.
 PEOPLE = {'url': 'https://download.blender.org/demo/asset-bundles/human-base-meshes/human-base-meshes-bundle-v1.4.1.zip', 'size': 50643039,
           'sha256': '811f43accbb31a88266d932f8f5563b2d13586fca0ba2693aad1f5fe582b3515'}
 
+# The ten people of people.meet(), made for this kit from MakeHuman's CC0 assets; free of copyright. Until size and sha256
+# (printed by tools/bundle.py) are filled in, there is nothing to fetch, and `get cast` says so.
+CAST = {'url': 'https://github.com/raghubirmahato/Hack-Dev-Code/releases/download/video-library-1/video-studio-cast.zip', 'size': 243598752,
+        'sha256': '46d9e8f72c758d22dee634f75f27a92315e00f0e977a7b70fa0ac639873e51a2'}
+
 # ---------------------------------------------------------------- finding and fetching
 
+BROKEN = (OSError, http.client.HTTPException)  # How a connection fails.
+_offline = []
+
+
 def _json(path):
-    for attempt in range(5):
+    """Ask Poly Haven. Once it could not be reached, further questions fail at once."""
+    for attempt in range(4):
+        if _offline:
+            break
         try:
             with urllib.request.urlopen(urllib.request.Request(API + path, headers=AGENT), timeout=45) as r:
                 return json.load(r)
-        except OSError as error:
-            if attempt == 4 or getattr(error, 'code', 500) == 404:
-                raise
-            time.sleep(2 ** attempt)
+        except BROKEN as error:
+            if getattr(error, 'code', 500) == 404:
+                raise ValueError(f'Poly Haven does not know {path}') from error
+            if attempt == 3:
+                _offline.append(error)
+            else:
+                time.sleep(2 ** attempt)
+    raise ConnectionError(f'polyhaven.com cannot be reached ({_offline[0]}); "python kit.py have" lists what works without it')
 
 
 def _index():
-    file = os.path.join(ROOT, 'index.json')
-    try:
-        return json.load(open(file, encoding='utf8'))
-    except (OSError, ValueError):
-        pass
+    for root in (ROOT, BUNDLE):
+        try:
+            return _read(os.path.join(root, 'index.json'))
+        except (OSError, ValueError, TypeError):
+            pass  # Not there, damaged, or no bundle: the next one, or a new one.
     out = {}
     for t in KINDS:
         for k, v in _json('/assets?t=' + t).items():
             out[k] = {'kind': t[:-1], 'name': v['name'], 'words': ' '.join([*v.get('categories', []), *v.get('tags', [])]).lower(), 'size': [round(x / 1000, 2) for x in v.get('dimensions') or []], 'used': v.get('download_count', 0)}
     os.makedirs(ROOT, exist_ok=True)
-    json.dump(out, open(file, 'w', encoding='utf8'))
+    _write(os.path.join(ROOT, 'index.json'), out)
     return out
+
+
+def here(name, res=None):
+    """The folder of an asset that is on this computer, whole and in this size (None: any), or None."""
+    for root in (ROOT, BUNDLE):
+        if root and re.fullmatch(r'[A-Za-z0-9_-]+', name):
+            d = os.path.join(root, name)
+            try:
+                if _read(os.path.join(d, 'asset.json'))['res'] == res or res is None:
+                    return d
+            except (OSError, ValueError, KeyError, TypeError):
+                pass  # Not in this library, or not finished.
+    return None
 
 
 def find(words, kind=None, most=20):
@@ -96,22 +154,34 @@ def _res(sizes, wanted):
 
 
 def _load_file(url, part, size):
-    """Load a file, going on where a broken connection stopped."""
-    for attempt in range(12):
+    """Load a file, going on where a broken connection stopped, also in a later run."""
+    idle, error = 0, None
+    while True:
         have = os.path.getsize(part) if os.path.exists(part) else 0
         if have >= size:
             return
+        if idle == 8:
+            raise ConnectionError(f'the connection broke at {have / 1e6:.0f} of {size / 1e6:.0f} MB ({error or "no more data"}); what is here is kept, and the next try goes on from there')
+        if idle:
+            time.sleep(min(20, 2 ** idle))
         try:
             with urllib.request.urlopen(urllib.request.Request(url, headers={**AGENT, 'Range': f'bytes={have}-'}), timeout=45) as src, open(part, 'ab' if src.status == 206 else 'wb') as out:
-                while True:
-                    block = src.read(1 << 18)
-                    if not block:
-                        break
-                    out.write(block)
-        except OSError as error:
-            if attempt == 11 or getattr(error, 'code', 500) in (403, 404):
-                raise
-            time.sleep(min(20, 2 ** attempt))
+                shutil.copyfileobj(src, out, 1 << 18)
+        except BROKEN as problem:
+            if getattr(problem, 'code', 500) in (403, 404, 410) or getattr(problem, 'errno', None) in (errno.ENOSPC, errno.EACCES, errno.EROFS):
+                raise  # Trying again would not help.
+            error = problem
+        idle = 0 if os.path.exists(part) and os.path.getsize(part) > have else idle + 1
+
+
+def _checked(part, digest, wanted, what):
+    """Compare a loaded file with its published checksum; a damaged one is removed, so the next try starts anew."""
+    with open(part, 'rb') as f:
+        for block in iter(lambda: f.read(1 << 20), b''):
+            digest.update(block)
+    if digest.hexdigest() != wanted:
+        os.remove(part)
+        raise ValueError(f'{what} arrived damaged; try again')
 
 
 def fetch(name, res=None):
@@ -126,14 +196,12 @@ def fetch(name, res=None):
         if os.path.exists(target) and os.path.getsize(target) == f['size']:
             continue
         os.makedirs(os.path.dirname(target), exist_ok=True)
-        part = target + '.part'
+        part = f"{target}.{f['md5'][:8]}.part"  # Another size of the same picture must not go on from this one.
         _load_file(f['url'], part, f['size'])
-        if hashlib.md5(open(part, 'rb').read()).hexdigest() != f['md5']:
-            os.remove(part)
-            raise ValueError(f'{name}: {path} arrived damaged; try again')
+        _checked(part, hashlib.md5(), f['md5'], path)
         os.replace(part, target)
         new += f['size']
-    json.dump({'res': r, 'kind': _index()[name]['kind']}, open(os.path.join(folder, 'asset.json'), 'w'))
+    _write(os.path.join(folder, 'asset.json'), {'res': r, 'kind': _index()[name]['kind']})
     return folder, new
 
 
@@ -146,9 +214,7 @@ def fetch_people():
     os.makedirs(folder, exist_ok=True)
     part = os.path.join(folder, 'bundle.zip.part')
     _load_file(PEOPLE['url'], part, PEOPLE['size'])
-    if hashlib.sha256(open(part, 'rb').read()).hexdigest() != PEOPLE['sha256']:
-        os.remove(part)
-        raise ValueError('the bodies arrived damaged; try again')
+    _checked(part, hashlib.sha256(), PEOPLE['sha256'], 'the file with the bodies')
     with zipfile.ZipFile(part) as z:
         name = next(n for n in z.namelist() if n.endswith('/human_base_meshes_bundle.blend'))
         with z.open(name) as src, open(target + '.part', 'wb') as out:
@@ -158,27 +224,106 @@ def fetch_people():
     return folder, PEOPLE['size']
 
 
+def _cast(root):
+    """The names of the people in a library."""
+    d = os.path.join(root, 'cast') if root else ''
+    return sorted(f[:-6] for f in os.listdir(d) if re.fullmatch(r'[a-z]+\.blend', f)) if os.path.isdir(d) else []
+
+
+def fetch_cast():
+    """The people people.meet() brings into a scene."""
+    for root in (ROOT, BUNDLE):
+        if 'ana' in _cast(root):
+            return os.path.join(root, 'cast'), 0
+    if not CAST['size'] or not CAST['sha256']:
+        raise ValueError('the people cannot be fetched yet, this version names no download for them. They come with the desktop app; without them, build scenes with the simpler world.person()')
+    folder = os.path.join(ROOT, 'cast')
+    new = folder + '.part'  # The folder appears only with everybody in it.
+    os.makedirs(new, exist_ok=True)
+    part = os.path.join(ROOT, 'cast.zip.part')
+    _load_file(CAST['url'], part, CAST['size'])
+    _checked(part, hashlib.sha256(), CAST['sha256'], 'the file with the people')
+    with zipfile.ZipFile(part) as z:
+        for n in z.namelist():
+            if re.fullmatch(r'[a-z]+\.blend', n):
+                with z.open(n) as src, open(os.path.join(new, n), 'wb') as out:
+                    shutil.copyfileobj(src, out)
+    if os.path.isdir(folder):
+        for n in os.listdir(new):
+            os.replace(os.path.join(new, n), os.path.join(folder, n))
+        os.rmdir(new)
+    else:
+        os.rename(new, folder)
+    os.remove(part)
+    return folder, CAST['size']
+
+
+EXTRA = {'people': (PEOPLE, fetch_people, 'blender.org'), 'cast': (CAST, fetch_cast, 'github.com/raghubirmahato/Hack-Dev-Code')}
+
+
+def _have():
+    """What scenes can use at once, in few lines, by kind."""
+    found, cast = {}, set()
+    for root in (BUNDLE, ROOT):  # What was fetched wins over what came with the app.
+        for n in sorted(os.listdir(root)) if root and os.path.isdir(root) else []:
+            try:
+                found[n] = {**_read(os.path.join(root, n, 'asset.json')), 'app': root == BUNDLE}
+            except (OSError, ValueError):
+                pass  # No asset, or one that is not finished.
+        cast.update(_cast(root))
+    for kind, title in (('hdri', 'skies'), ('texture', 'materials'), ('model', 'models')):
+        names = [f"{n} ({v['res']})" if v.get('res') not in (None, {'hdri': '2k', 'texture': '2k', 'model': '1k'}[kind]) else n for n, v in sorted(found.items()) if v.get('kind') == kind]
+        if names:
+            print(f'{title}: ' + ', '.join(names))
+    if cast:
+        print('cast: ' + ', '.join(sorted(cast)))
+    if os.path.exists(os.path.join(ROOT, 'human-base-meshes', 'human_base_meshes_bundle.blend')):
+        print('people: the bodies of people.person()')
+    came = sum(v['app'] for v in found.values())
+    print(f'{len(found)} scans, {came} of them came with the app; more are kept in {ROOT}' if found or cast else f'nothing yet; "find" and "get" bring scans into {ROOT}')
+    return 0
+
+
 def command(what, words):
     """kit.py find / get / have."""
     if what == 'have':
-        for n in sorted(os.listdir(ROOT)) if os.path.isdir(ROOT) else []:
-            if os.path.exists(os.path.join(ROOT, n, 'asset.json')):
-                print(n, json.load(open(os.path.join(ROOT, n, 'asset.json'))))
-        return 0
+        return _have()
     res = next((w for w in words if re.fullmatch(r'\d+k', w)), None)
-    words = [w for w in words if w != res and w != '--yes']
+    words = list(dict.fromkeys(w for w in words if w != res and w != '--yes'))
     if what == 'find':
         kind = words.pop(0) if words and words[0] in ('hdri', 'texture', 'model') else None
         hits = find(words, kind)
+
+        def load(name):
+            if here(name, res):
+                return 'here'
+            try:
+                return f"{sum(f['size'] for _, f in files(name, res)[0]) / 1e6:.1f} MB"
+            except (ValueError, *BROKEN):
+                return '? MB'
         with ThreadPoolExecutor(5) as ex:
-            loads = list(ex.map(lambda q: sum(f['size'] for _, f in files(q[0], res)[0]), hits))
+            loads = list(ex.map(load, [k for k, _ in hits]))
         for (k, v), b in zip(hits, loads):
-            print(f"{v['kind']:8}{k:38}{b / 1e6:7.1f} MB  {'x'.join(map(str, v['size'])) + ' m  ' if v['size'] else ''}{v['words'][:90]}")
+            print(f"{v['kind']:8}{k:38}{b:>10}  {'x'.join(map(str, v['size'])) + ' m  ' if v['size'] else ''}{v['words'][:90]}")
         print('From Poly Haven, free to use (CC0).' if hits else 'nothing found; use fewer or other words')
+        if '? MB' in loads:
+            print('Poly Haven cannot be reached now; only what is marked "here" can be used.')
         return 0
-    plans = [(w, files(w, res)) for w in words if w != 'people']
-    total = sum(f['size'] for _, (fs, _) in plans for _, f in fs) + (PEOPLE['size'] if 'people' in words else 0)
-    print(f'{len(words)} assets, {total / 1e6:.0f} MB from Poly Haven{" and blender.org" if "people" in words else ""} into {ROOT}')
+    if not words:
+        print('Name what to fetch; "find" lists the names.')
+        return 2
+    if 'cast' in words and not CAST['size'] and not any('ana' in _cast(r) for r in (ROOT, BUNDLE)):
+        fetch_cast()  # Says why, before anybody is asked.
+    ready = [w for w in words if here(w, res) or (w == 'cast' and any('ana' in _cast(r) for r in (ROOT, BUNDLE)))]
+    for w in ready:
+        print(f'{w}: already there')
+    words = [w for w in words if w not in ready]
+    if not words:
+        return 0
+    plans = [(w, files(w, res)) for w in words if w not in EXTRA]
+    total = sum(f['size'] for _, (fs, _) in plans for _, f in fs) + sum(EXTRA[w][0]['size'] for w in words if w in EXTRA)
+    sources = (['Poly Haven'] if plans else []) + [EXTRA[w][2] for w in words if w in EXTRA]
+    print(f'{len(words)} assets, {total / 1e6:.0f} MB from {", ".join(sources)} into {ROOT}')
     if '--yes' not in sys.argv:
         print('Ask the person, then run this again with --yes.')
         return 0
@@ -186,9 +331,9 @@ def command(what, words):
 
     def one(w):
         try:
-            b = (fetch_people() if w == 'people' else fetch(w, res))[1]
+            b = (EXTRA[w][1]() if w in EXTRA else fetch(w, res))[1]
             print(f'{w}: ' + (f'{b / 1e6:.0f} MB' if b else 'already there'), flush=True)
-        except (ValueError, OSError) as error:
+        except (ValueError, zipfile.BadZipFile, *BROKEN) as error:
             failed.append(w)
             print(f'{w}: failed: {error}', flush=True)
     with ThreadPoolExecutor(6) as ex:
@@ -201,8 +346,8 @@ def command(what, words):
 # ---------------------------------------------------------------- using them in a scene
 
 def _folder(name):
-    d = os.path.join(ROOT, name)
-    if not os.path.exists(os.path.join(d, 'asset.json')):
+    d = here(name)
+    if d is None:
         raise ValueError(f'"{name}" is not in the library yet: python kit.py get {name}')
     return d
 
@@ -212,8 +357,7 @@ def sky(name, strength=1.0, turn=0.0, tint=None):
     img = bpy.data.images.load(os.path.join(_folder(name), name + '.hdr'), check_existing=True)
     w = bpy.data.worlds.new(name)
     bpy.context.scene.world = w
-    w.use_nodes = True
-    t = cine.Nodes(w.node_tree)
+    t = cine.Nodes(cine.nodes_of(w))
     t.n.clear()
     v = t.add('ShaderNodeMapping', {'Vector': t.add('ShaderNodeTexCoord').outputs['Generated'], 'Rotation': (0, 0, math.radians(turn))}).outputs[0]
     col = t.add('ShaderNodeTexEnvironment', {'Vector': v}, image=img).outputs[0]
@@ -300,7 +444,7 @@ def unwrap(obj, spin=0.0):
     me.uv_layers.active = uv
     uv.active_render = True
     s = obj.matrix_world.to_scale()
-    off = (abs(hash(obj.name)) % 97) / 9.7
+    off = (zlib.crc32(obj.name.encode()) % 97) / 9.7   # The same in every run, so a resumed shot matches.
     for poly in me.polygons:
         n = poly.normal
         a = max(range(3), key=lambda k: abs(n[k]))
@@ -316,7 +460,7 @@ def unwrap(obj, spin=0.0):
 
 def has(name):
     """Whether an asset is here, for scenes that should also work without it."""
-    return os.path.exists(os.path.join(ROOT, name, 'asset.json'))
+    return here(name) is not None
 
 
 def dress(obj, name, size=2.0, spin=0.0, vary=False, **how):
@@ -366,6 +510,11 @@ def _load(name, far=False):
     keep = 1 if far and any(level(o) == 1 for o in found) else 0
     objs = [o for o in found if level(o) == keep]
     whole = [o for o in objs if not part.search(o.name.replace(name, ''))]
+    # The leaves of a potted plant stand in its pot; the leaves a plant is grown from lie beside it.
+    spot = lambda o: o.matrix_world.translation
+    body = [o for o in whole if o.type == 'MESH']
+    grown = [o for o in objs if o.type == 'MESH' and o not in whole and re.search(r'_leaf|_leaves|_stem|_petal|trunk|branch', o.name, re.I) and not re.search(r'geonode|geometry_nodes|needle|twig', o.name, re.I)]
+    whole += [o for o in grown if any((spot(o) - spot(b)).to_2d().length < .02 and max(o.dimensions) > .5 * max(b.dimensions[:2]) for b in body)]
     objs = whole if any(o.type == 'MESH' for o in whole) else objs
     for img in bpy.data.images:
         if img.filepath and img.library is None and not os.path.exists(bpy.path.abspath(img.filepath)):

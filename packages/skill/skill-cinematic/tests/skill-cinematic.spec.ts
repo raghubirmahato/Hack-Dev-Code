@@ -1,4 +1,4 @@
-import { mkdtemp, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { spawnSync } from 'node:child_process'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -18,6 +18,10 @@ async function folder(): Promise<string> {
   return dir
 }
 
+async function noted(kit: string): Promise<unknown> {
+  return JSON.parse(await readFile(join(kit, 'bundle.json'), 'utf8'))
+}
+
 const python = ['python3', 'python'].find(exe => spawnSync(exe, ['-c', 'print(1)'], { stdio: 'ignore' }).status === 0)
 
 describe('video studio skill', () => {
@@ -34,7 +38,9 @@ describe('video studio skill', () => {
     const skill = await ctx.skills.get('video-studio')
     expect(skill?.content).toContain(kitRoot.split('\\').join('/'))
     expect(Math.ceil((skill?.content.length ?? 0) / 4)).toBeLessThanOrEqual(3_000)
-    expect((await readdir(kitRoot)).sort()).toEqual(['cine.py', 'edit.py', 'examples.py', 'kit.py', 'library.py', 'people.py', 'run.py', 'sound.py', 'world.py'])
+    const unpacked = await readdir(kitRoot)
+    expect(unpacked).toEqual(expect.arrayContaining(['bundle.json', 'cine.py', 'kit.py', 'library.py', 'moves.npz', 'people.py', 'places.py', 'run.py']))
+    expect(unpacked.filter(file => !/\.(?:py|npz)$|^bundle\.json$/u.test(file))).toEqual([])
     await fiber.dispose()
     expect(await ctx.skills.list()).toEqual([])
   })
@@ -49,6 +55,59 @@ describe('video studio skill', () => {
     expect((await stat(join(kit, 'cine.py'))).mtimeMs).toBe(before)
   })
 
+  it.each([
+    ['Windows', ['Hack Dev Code', 'resources', 'app.asar', 'dsh', 'node_modules', 'skill']],
+    ['macOS', ['Hack Dev Code.app', 'Contents', 'Resources', 'app.asar', 'dsh', 'node_modules', 'skill']],
+    ['Linux, unpacked', ['opt', 'Hack Dev Code', 'resources', 'app.asar.unpacked', 'dsh', 'node_modules', 'skill']],
+  ])('names the library that came with a packaged app (%s)', async (_layout, parts) => {
+    const root = await folder()
+    const kit = await folder()
+    const packaged = join(root, ...parts, 'assets', 'video-studio')
+    const library = join(root, ...parts.slice(0, parts.findIndex(part => part.startsWith('app.asar'))), 'video-library')
+    await SkillCinematic.noteBundle(packaged, kit)
+    expect(await noted(kit)).toEqual({})
+    await mkdir(library, { recursive: true })
+    await SkillCinematic.noteBundle(packaged, kit)
+    expect(await noted(kit)).toEqual({ library })
+    // A checkout or npm install shares the kit folder and must not take the library away from the app.
+    await SkillCinematic.noteBundle(assets, kit)
+    expect(await noted(kit)).toEqual({ library })
+    await rm(library, { recursive: true })
+    await SkillCinematic.noteBundle(assets, kit)
+    expect(await noted(kit)).toEqual({})
+  })
+
+  it('replaces a damaged note', async () => {
+    const kit = await folder()
+    for (const damaged of ['{"libr', '[]', 'null', '{"library":7}']) {
+      await writeFile(join(kit, 'bundle.json'), damaged)
+      await SkillCinematic.noteBundle(assets, kit)
+      expect(await noted(kit)).toEqual({})
+    }
+  })
+
+  it('unpacks completely when several sessions load it at once', async () => {
+    const kit = await folder()
+    await Promise.all(Array.from({ length: 6 }, async () => {
+      await SkillCinematic.unpackKit(assets, kit)
+      await SkillCinematic.noteBundle(assets, kit)
+    }))
+    const scripts = (await readdir(assets)).filter(file => /\.(?:py|npz)$/u.test(file))
+    expect((await readdir(kit)).sort()).toEqual([...scripts, 'bundle.json'].sort())
+    for (const file of scripts) expect((await readFile(join(kit, file))).equals(await readFile(join(assets, file)))).toBe(true)
+  })
+
+  it('names the file it cannot write, and leaves nothing half done', async () => {
+    const kit = await folder()
+    await mkdir(join(kit, 'cine.py'))
+    await expect(SkillCinematic.unpackKit(assets, kit)).rejects.toMatchObject({
+      name: 'SkillError', code: 'SKILL_READ_FAILED', message: expect.stringContaining('cine.py') as string,
+    })
+    expect((await readdir(kit)).filter(file => file.endsWith('.part'))).toEqual([])
+    await writeFile(join(kit, 'file'), '')
+    await expect(SkillCinematic.unpackKit(assets, join(kit, 'file', 'kit'))).rejects.toMatchObject({ code: 'SKILL_READ_FAILED' })
+  })
+
   it('rejects a relative kit folder', async () => {
     const ctx = new Context()
     cleanups.push(() => ctx.fiber.dispose())
@@ -56,15 +115,24 @@ describe('video studio skill', () => {
     await expect((async () => { await ctx.plugin(SkillCinematic, { kitRoot: 'kit' }) })()).rejects.toThrow(/absolute/)
   })
 
+  it.skipIf(python === undefined)('finds, lists and fetches scans safely (Python tests)', () => {
+    const tests = fileURLToPath(new URL('library_test.py', import.meta.url))
+    const run = spawnSync(python ?? '', ['-B', tests], { encoding: 'utf8', env: { ...process.env, PYTHONUTF8: '1' } })
+    expect(run.stderr).toMatch(/Ran 1[0-9] tests[\s\S]*\nOK/u)
+    expect(run.status).toBe(0)
+  }, 60_000)
+
   it.skipIf(python === undefined)('names only building blocks that exist', async () => {
-    const listed = spawnSync(python ?? '', [join(assets, 'kit.py'), 'help'], { encoding: 'utf8', env: { ...process.env, PYTHONUTF8: '1' } })
+    const listed = spawnSync(python ?? '', ['-B', join(assets, 'kit.py'), 'help'], { encoding: 'utf8', env: { ...process.env, PYTHONUTF8: '1' } })
     expect(listed.status).toBe(0)
-    const blocks = new Set([...listed.stdout.matchAll(/^(?:cine|world|library|people|sound|edit)\.([\w.]+)/gm)].map(match => match[1]))
+    const named = listed.stdout.matchAll(/^(?:cine|world|library|people|places|hair|motion|sound|edit)\.([\w.]+)/gm)
+    const blocks = new Set([...named].map(match => match[1]))
     const guide = await readFile(join(assets, 'SKILL.md'), 'utf8')
-    const used = [...guide.matchAll(/\b(?:cine|world|library|people|sound|edit)\.([a-zA-Z_]+)\(/g)].map(match => match[1])
+    const calls = guide.matchAll(/\b(?:cine|world|library|people|places|hair|motion|sound|edit)\.([a-zA-Z_]+)\(/g)
+    const used = [...calls].map(match => match[1])
     expect(used.length).toBeGreaterThan(10)
     expect(used.filter(block => block !== undefined && !blocks.has(block))).toEqual([])
-    const table = [...guide.matchAll(/^\| [A-Z][^|]*\| (.*) \|$/gm)].flatMap(row => [...(row[1] ?? '').matchAll(/`(?:cine\.|world\.|people\.)?([a-z_]+)/g)])
+    const table = [...guide.matchAll(/^\| [A-Z][^|]*\| (.*) \|$/gm)].flatMap(row => [...(row[1] ?? '').matchAll(/`(?:cine\.|world\.|people\.|places\.|motion\.|hair\.)?([a-z_]+)/g)])
     expect(table.map(match => match[1]).filter(block => block !== undefined && !blocks.has(block))).toEqual([])
   })
 })

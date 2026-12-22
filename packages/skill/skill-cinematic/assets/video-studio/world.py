@@ -153,8 +153,7 @@ def sky(hour=10.0, haze=1.0, strength=1.0, clouds=0.35, turn=40.0, stars=1.0, cl
     w = bpy.data.worlds.new('sky')
     s = bpy.context.scene
     s.world = w
-    w.use_nodes = True
-    t = Nodes(w.node_tree)
+    t = Nodes(cine.nodes_of(w))
     t.n.clear()
     height = math.sin((hour - 6) / 12 * math.pi) * math.radians(62)
     d = t.add('ShaderNodeTexCoord').outputs['Generated']
@@ -231,8 +230,7 @@ def studio(colour='#e9e9ec', size=14.0, mat=None, light=1.0, warm='#fff1e0', coo
     mesh_object('backdrop', v, [(i, i + 1, k + i + 1, k + i) for i in range(k - 1)], mat or surface('backdrop', colour, .6, vary=.02), smooth=True)
     w = bpy.data.worlds.new('studio')
     bpy.context.scene.world = w
-    w.use_nodes = True
-    bg = w.node_tree.nodes.get('Background') or w.node_tree.nodes.new('ShaderNodeBackground')
+    bg = cine.nodes_of(w).nodes.get('Background') or cine.nodes_of(w).nodes.new('ShaderNodeBackground')
     bg.inputs[0].default_value, bg.inputs[1].default_value = rgb('#aab4c0'), .16 * light
     k = size / 14
     return [cine.area('key', (-4 * k, -4 * k, 5 * k), (0, 0, .5 * k), 3 * k, 520 * light * k * k, warm), cine.area('rim', (3.4 * k, 3 * k, 4 * k), (0, 0, .6 * k), 1.6 * k, 420 * light * k * k, cool),
@@ -252,7 +250,11 @@ def weather(kind='rain', centre=(0, 0, 0), size=(16, 16, 9), amount=1.0, wind=(.
         bits = collection_of('drops', [mesh_object('drop', [(-.0007, 0, -.09), (.0007, 0, -.09), (.0004, 0, .09), (-.0004, 0, .09)], [(0, 1, 2, 3)], q) for q in (g, g, m)])
     else:
         m = surface('snow flake', '#ffffff', .6, vary=0, through=.4)
-        bits = collection_of('flakes', [cine.rock('flake', .011, m, k, 1) for k in range(3)])
+        flakes = [cine.rock('flake', .011, m, k, 1) for k in range(3)]
+        for q in flakes:  # Copies keep the shape of a piece but not its scale, so the size goes into the shape.
+            q.data.transform(Matrix.Diagonal((*q.scale, 1)))
+            q.scale = (1, 1, 1)
+        bits = collection_of('flakes', flakes)
     count = int(count * amount)
     # Two copies of the same block follow each other down, so the fall never ends.
     places = [((rnd.uniform(-.5, .5) * size[0], rnd.uniform(-.5, .5) * size[1], rnd.uniform(0, 1) * size[2]), (0 if rain else rnd.uniform(0, 6), -math.atan(wind[0] / speed) if rain else 0, rnd.uniform(0, TAU) if not rain else 0), rnd.uniform(.5, 1.5)) for _ in range(count)]
@@ -273,8 +275,7 @@ def clouds(count=7, spread=(120, 60), height=30, size=14, density=.25, seed=3):
     """Real, lit volumes: slow, but the camera can fly through them. Use sky(clouds=...) when they stay far away."""
     rnd = random.Random(seed)
     m = bpy.data.materials.new('cloud')
-    m.use_nodes = True
-    t = Nodes(m.node_tree)
+    t = Nodes(cine.nodes_of(m))
     t.n.clear()
     v = t.add('ShaderNodeTexCoord').outputs['Object']
     far = t.add('ShaderNodeVectorMath', {0: v}, operation='LENGTH').outputs['Value']
@@ -1281,8 +1282,7 @@ def space(stars=1.0, nebula=0.5, colours=('#1a2a6a', '#8a2a6a', '#e08a4a'), sun=
     """Black sky with stars and coloured gas, and one hard sun. sun: (degrees around, degrees up) it shines from; 0 is behind the camera."""
     w = bpy.data.worlds.new('space')
     bpy.context.scene.world = w
-    w.use_nodes = True
-    t = Nodes(w.node_tree)
+    t = Nodes(cine.nodes_of(w))
     t.n.clear()
     d = t.add('ShaderNodeTexCoord').outputs['Generated']
     total = None
@@ -1445,6 +1445,9 @@ def person(height=1.75, skin_='#8a5a42', shirt='#2f4a6a', trousers='#2a2a30', ha
 def act(rig, what='walk', start=1, end=None, speed=1.0, path=None, seed=0):
     """Animate person(): 'walk', 'run', 'stand', 'wave', 'talk', 'sit', 'dance' or 'cheer'. path: [(x, y, z), ...] to walk along;
     without it a walk goes 1.35 m/s towards where the figure faces. The feet match the distance, so they do not slide."""
+    if 'parts' in rig:   # A person of the cast moves by recorded motion.
+        import motion
+        return motion.act(rig, what, start, end, speed, path, seed)
     s = bpy.context.scene
     end = end or s.frame_end
     fps, root = s.render.fps, rig.parent

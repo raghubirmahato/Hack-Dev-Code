@@ -170,6 +170,29 @@ Function InstallerPreflight
     IntOp $2 ${APP_64_UNPACKED_SIZE} + 65536
     System::Int64Op $2 * 1024
     Pop $2
+    ; The archive, nearly as large as this file, is first unpacked to the temporary folder. On the same drive both must fit.
+    StrCpy $4 0
+    FileOpen $3 "$EXEPATH" r
+    ${If} $3 != ""
+        FileSeek $3 0 END $4
+        FileClose $3
+    ${EndIf}
+    StrCpy $5 $INSTDIR 2
+    StrCpy $6 $PLUGINSDIR 2
+    ${If} $5 == $6
+        System::Int64Op $2 + $4
+        Pop $2
+    ${Else}
+        System::Call 'kernel32::GetDiskFreeSpaceExW(w "$PLUGINSDIR", *l .r3, p 0, p 0) i.r1'
+        ${If} $1 != 0
+            System::Int64Op $3 < $4
+            Pop $3
+            ${If} $3 != 0
+                StrCpy $InstallerError "$(INSTALLER_TEMP_SPACE)"
+                Return
+            ${EndIf}
+        ${EndIf}
+    ${EndIf}
     System::Int64Op $0 < $2
     Pop $0
     ${If} $0 != 0

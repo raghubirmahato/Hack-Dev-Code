@@ -24,6 +24,7 @@
     "INSTALLER_PATH_INVALID": "Choose a full local folder path. Drive roots, system folders, links and special characters are not supported.",
     "INSTALLER_PATH_OWNERSHIP": "Choose an empty folder or the registered Hack Dev Code installation folder.",
     "INSTALLER_PATH_WRITABLE": "This location is not writable. Choose a folder available to the current user.",
+    "INSTALLER_TEMP_SPACE": "There is not enough free disk space for temporary files. Free some space on the drive that holds your user folder, then try again.",
     "INSTALLER_DISK_SPACE": "There is not enough free disk space. Choose another location.",
     "INSTALLER_PER_USER": "This installer supports the current user only. Uninstall the existing all-users installation first.",
     "INSTALLER_EXTRACT_FAILED": "The application files could not be extracted.",

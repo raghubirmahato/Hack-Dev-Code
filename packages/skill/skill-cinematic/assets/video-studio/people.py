@@ -8,6 +8,7 @@ The bodies are Blender's free Human Base Meshes (CC0, 49 MB): python kit.py get 
 import bpy, bmesh, math, os, random
 import numpy as np
 from mathutils import Vector, noise
+from mathutils.kdtree import KDTree
 import cine, library
 
 # Where the joints are, as shares of the height, in the pose the bodies are sculpted in: arms and feet a little apart.
@@ -87,7 +88,7 @@ def woven(colour, kind='cotton', rib=False):
         return fabric(name, colour, kind)
     m = library.material(scan, size, dye=colour, vary=False, bumps=1.3)
     m.name = name
-    t = cine.Nodes(m.node_tree)
+    t = cine.Nodes(cine.nodes_of(m))
     p = next(n for n in t.n if n.type == 'BSDF_PRINCIPLED')
     p.inputs['Sheen Weight'].default_value, p.inputs['Sheen Roughness'].default_value = .30 if kind != 'denim' else .08, .5
     p.inputs['Specular IOR Level'].default_value = .18
@@ -106,6 +107,233 @@ def woven(colour, kind='cotton', rib=False):
         col = p.inputs['Base Color'].links[0].from_socket
         t.l.new(t.mix(t.math('MULTIPLY', t.math('SUBTRACT', 1.0, line), .5), col, '#000000'), p.inputs['Base Color'])
     return m
+
+
+def flesh(name, image, tone=None, oil=.5, age=.0, sweat=0.0, hair=None):
+    """Skin from a photograph: pores and fine lines, oil on forehead and nose, blood and fat under the surface, down that
+    catches light at the edges. image: a picture that fits the UV map. tone: (saturation, brightness) to change it."""
+    m, t, p, out = cine.material(name)
+    img = image if not isinstance(image, str) else bpy.data.images.load(image, check_existing=True)
+    uv = t.add('ShaderNodeUVMap').outputs[0]
+    col = t.add('ShaderNodeTexImage', {'Vector': uv}, image=img, interpolation='Cubic').outputs[0]
+    sat, val = tone or (1.0, .86)
+    col = t.add('ShaderNodeHueSaturation', {'Color': col, 'Saturation': sat, 'Value': val, 'Fac': 1.0}).outputs[0]
+    v = t.coords('Object')
+    # Blood is not spread evenly: blotches, and small marks.
+    blotch = t.ramp(t.noise(v, 22, 7, .6), [(.35, 0.0), (.7, 1.0)])
+    col = t.mix(t.math('MULTIPLY', blotch, .10), col, '#a4473a', 'SOFT_LIGHT')
+    # Fine unevenness of colour, which is what makes skin look like skin and not like wax.
+    fleck = t.ramp(t.noise(v, 260, 6, .75), [(.30, .80), (.70, 1.16)])
+    col = t.mix(.75, col, fleck, 'MULTIPLY')
+    freckle = t.ramp(t.noise(v, 420, 2, .5), [(.68, 0.0), (.74, 1.0)])
+    col = t.mix(t.math('MULTIPLY', freckle, .10), col, '#6a3a22', 'MULTIPLY')
+    # Under hair the scalp is darker: roots and shade.
+    roots = t.add('ShaderNodeAttribute', attribute_name='roots').outputs['Fac']
+    col = t.mix(t.math('MULTIPLY', roots, .62), col, hair or '#2a1a12', 'MIX')
+    t.l.new(col, p.inputs['Base Color'])
+    p.inputs['Subsurface Weight'].default_value = .16
+    p.inputs['Subsurface Radius'].default_value = (.0062, .0024, .0013)
+    p.inputs['Subsurface Scale'].default_value = 1.0
+    if 'Subsurface Anisotropy' in p.inputs:
+        p.inputs['Subsurface Anisotropy'].default_value = .7
+    pore = t.add('ShaderNodeTexVoronoi', {'Vector': v, 'Scale': 1150.0, 'Randomness': 1.0}).outputs[0]
+    pore = t.ramp(pore, [(.0, 0.0), (.38, 1.0)])
+    size = t.ramp(t.noise(v, 45, 4), [(.35, .25), (.65, 1.0)])
+    warp = t.add('ShaderNodeVectorMath', {0: v, 1: t.add('ShaderNodeVectorMath', {0: t.noise(v, 300, 3, .6, 0, 'Color'), 'Scale': .0016}, operation='SCALE').outputs[0]}, operation='ADD').outputs[0]
+    line = t.ramp(t.add('ShaderNodeTexVoronoi', {'Vector': warp, 'Scale': 520.0}, feature='DISTANCE_TO_EDGE').outputs[0], [(.0, 0.0), (.09, 1.0)])
+    rough = t.noise(v, 900, 4, .7)
+    h = t.math('ADD', t.math('MULTIPLY', t.math('MULTIPLY', pore, size), .55), t.math('ADD', t.math('MULTIPLY', line, .13 + .3 * age), t.math('MULTIPLY', rough, .22)))
+    fold = t.noise(t.add('ShaderNodeMapping', {'Vector': v, 'Scale': (60, 60, 190)}).outputs[0], 1, 5, .6, .4)
+    n = t.bump(fold, .10 + .5 * age, .0012)
+    n = t.bump(h, .62, .0008, n)
+    t.l.new(n, p.inputs['Normal'])
+    grease = t.math('MULTIPLY', t.ramp(t.noise(v, 30, 5), [(.35, 0.0), (.65, 1.0)]), .5)
+    r = t.math('SUBTRACT', .60 - .10 * oil, t.math('MULTIPLY', grease, .16 * oil + .12 * sweat))
+    r = t.math('ADD', r, t.math('MULTIPLY', t.math('SUBTRACT', 1.0, pore), .10))
+    t.l.new(r, p.inputs['Roughness'])
+    p.inputs['Specular IOR Level'].default_value = .42
+    p.inputs['IOR'].default_value = 1.4
+    p.inputs['Coat Weight'].default_value, p.inputs['Coat Roughness'].default_value, p.inputs['Coat IOR'].default_value = .10 + .5 * sweat, .30 - .15 * sweat, 1.45
+    p.inputs['Sheen Weight'].default_value, p.inputs['Sheen Roughness'].default_value = .06, .35
+    return m
+
+
+def wet_eye(name, image, calm=(.5, .9, .8)):
+    """An eye from a photograph of an iris: clear wet front, soft white with a little blood, darker towards the lids."""
+    m, t, p, out = cine.material(name)
+    pic = t.add('ShaderNodeTexImage', {'Vector': t.add('ShaderNodeUVMap').outputs[0]}, image=image, interpolation='Cubic')
+    # The coloured part stays as it is photographed, a little calmer; the white is never pure white.
+    hsv = t.add('ShaderNodeSeparateColor', {0: pic.outputs[0]}, mode='HSV')
+    white = t.math('MULTIPLY', t.ramp(hsv.outputs[1], [(.12, 1.0), (.30, 0.0)]), t.ramp(hsv.outputs[2], [(.35, 0.0), (.60, 1.0)]))
+    iris = t.add('ShaderNodeHueSaturation', {'Color': pic.outputs[0], 'Hue': calm[0], 'Saturation': calm[1], 'Value': calm[2]}).outputs[0]
+    col = t.mix(white, iris, t.mix(1.0, pic.outputs[0], '#7c6f69', 'MULTIPLY'))
+    dull = t.math('SUBTRACT', 1.0, white)   # The coloured part lies behind the clear front, which does the shining.
+    t.l.new(col, p.inputs['Base Color'])
+    p.inputs['Roughness'].default_value, p.inputs['Specular IOR Level'].default_value = .30, .4
+    p.inputs['Subsurface Weight'].default_value, p.inputs['Subsurface Radius'].default_value, p.inputs['Subsurface Scale'].default_value = .10, (.002, .001, .0008), 1.0
+    p.inputs['Coat Weight'].default_value, p.inputs['Coat Roughness'].default_value, p.inputs['Coat IOR'].default_value = 1.0, .015, 1.38
+    t.l.new(white, p.inputs['Coat Weight'])
+    t.l.new(t.math('ADD', .30, t.math('MULTIPLY', dull, .5)), p.inputs['Roughness'])
+    t.l.new(t.math('MULTIPLY', white, .4), p.inputs['Specular IOR Level'])
+    # The front of the eye is a clear shell: it only shows reflections.
+    geo = t.add('ShaderNodeNewGeometry')
+    cos = t.math('ABSOLUTE', t.add('ShaderNodeVectorMath', {0: geo.outputs['Incoming'], 1: geo.outputs['Normal']}, operation='DOT_PRODUCT').outputs['Value'])
+    fres = t.math('ADD', .028, t.math('MULTIPLY', .97, t.math('POWER', t.math('SUBTRACT', 1.0, cos), 5.0)))
+    clear = t.add('ShaderNodeMixShader', {0: fres, 1: t.add('ShaderNodeBsdfTransparent').outputs[0], 2: t.add('ShaderNodeBsdfGlossy', {'Roughness': .01}).outputs[0]})
+    solid = t.math('GREATER_THAN', pic.outputs['Alpha'], .5)
+    t.l.new(t.add('ShaderNodeMixShader', {0: solid, 1: clear.outputs[0], 2: p.outputs[0]}).outputs[0], out.inputs['Surface'])
+    return m
+
+
+def photo_cloth(o, tint=None):
+    """Clothes that come with photographs: the picture stays, and the surface gets weave, soft edges and folds. tint: a colour to
+    dye them with, or (hue 0-1 with .5 unchanged, saturation, brightness)."""
+    for k, old in enumerate(o.data.materials):
+        if not old or not old.node_tree:
+            continue
+        pics = [n for n in old.node_tree.nodes if n.type == 'TEX_IMAGE' and n.image]
+        find = lambda *w: next((n.image for n in pics if any(x in n.image.name.lower() or x in (n.label + n.name).lower() for x in w)), None)
+        normal = find('normal', '_nrm', '_nor', '-norm', 'bump')
+        flat = None
+        if normal is not None:   # A true normal map is mostly blue; a grey picture says heights instead.
+            q = np.empty(normal.size[0] * normal.size[1] * normal.channels, np.float32)
+            normal.pixels.foreach_get(q)
+            q = q.reshape(-1, normal.channels)[::97]
+            if q.shape[1] < 3 or float((q[:, 2] - q[:, 0]).mean()) < .15:
+                flat = normal
+        colour = next((n.image for n in pics if n.image is not normal and not any(x in n.image.name.lower() for x in ('spec', 'rough', 'normal', 'bump', '_ao', 'alpha'))), None)
+        if colour is None:
+            continue
+        see_through = any(l.from_socket.name == 'Alpha' for l in old.node_tree.links)
+        m, t, p, out = cine.material(old.name)
+        uv = t.add('ShaderNodeUVMap').outputs[0]
+        pic = t.add('ShaderNodeTexImage', {'Vector': uv}, image=colour, interpolation='Cubic')
+        col = pic.outputs[0]
+        if isinstance(tint, tuple):
+            col = t.add('ShaderNodeHueSaturation', {'Color': col, 'Hue': tint[0], 'Saturation': tint[1], 'Value': tint[2]}).outputs[0]
+        elif tint:   # Dyed: the cloth takes this colour, and its picture gives only the light and dark threads.
+            w_, h_ = colour.size
+            px = np.empty(w_ * h_ * colour.channels, np.float32)
+            colour.pixels.foreach_get(px)
+            px = px.reshape(h_, w_, -1)[::8, ::8]
+            on = px[..., 3] > .5 if colour.channels > 3 else np.ones(px.shape[:2], bool)
+            uv_ = np.empty(len(o.data.loops) * 2)
+            o.data.uv_layers.active.data.foreach_get('uv', uv_)
+            uv_ = (uv_.reshape(-1, 2) % 1 * (px.shape[1] - 1, px.shape[0] - 1)).astype(int)
+            lum = px[..., :3] @ (.2126, .7152, .0722)
+            used = lum[uv_[:, 1], uv_[:, 0]][on[uv_[:, 1], uv_[:, 0]]]
+            used = np.where(used < .04045, used / 12.92, ((used + .055) / 1.055) ** 2.4)
+            level = t.math('DIVIDE', t.add('ShaderNodeRGBToBW', {0: col}).outputs[0], max(.004, float(np.median(used))))
+            level = t.math('MINIMUM', t.math('ADD', .35, t.math('MULTIPLY', level, .65)), 1.7)
+            col = t.mix(1.0, tint, level, 'MULTIPLY')
+        v = t.coords('Object')
+        if leather_ := any(w in (o.name + old.name).lower() for w in ('shoe', 'boot', 'flats', 'bootie')):
+            see_through = False
+        leather = leather_ or any(w in (o.name + old.name).lower() for w in ('shoe', 'boot', 'leather', 'belt', 'flats', 'bootie'))
+        worn = t.ramp(t.noise(v, 7, 7, .6), [(.35, .86), (.65, 1.06)])
+        t.l.new(t.mix(1.0, col, worn, 'MULTIPLY'), p.inputs['Base Color'])
+        p.inputs['Roughness'].default_value = .42 if leather else .88
+        p.inputs['Specular IOR Level'].default_value = .45 if leather else .16
+        p.inputs['Sheen Weight'].default_value, p.inputs['Sheen Roughness'].default_value = 0 if leather else .22, .5
+        n = None
+        if normal is not None:
+            normal.colorspace_settings.name = 'Non-Color'
+            relief = t.add('ShaderNodeTexImage', {'Vector': uv}, image=normal).outputs[0]
+            n = t.bump(relief, .35, .0015) if flat else t.add('ShaderNodeNormalMap', {'Color': relief, 'Strength': 1.0}).outputs[0]
+        # The picture's own light and dark threads stand up a little; under them runs the weave.
+        grey = t.add('ShaderNodeRGBToBW', {0: pic.outputs[0]}).outputs[0]
+        n = t.bump(grey, .30 if not leather else .12, .0012, n)
+        if not leather:
+            a = t.add('ShaderNodeTexWave', {'Vector': v, 'Scale': 210.0, 'Distortion': .7}, bands_direction='X').outputs[1]
+            b = t.add('ShaderNodeTexWave', {'Vector': v, 'Scale': 210.0, 'Distortion': .7}, bands_direction='Z').outputs[1]
+            n = t.bump(t.math('MAXIMUM', a, b), .22, .0004, n)
+        t.l.new(n, p.inputs['Normal'])
+        if see_through:
+            t.l.new(pic.outputs['Alpha'], p.inputs['Alpha'])
+        o.data.materials[k] = m
+
+
+def brows(card, colour, name, count=1500, seed=3):
+    """Eyebrows as hairs, grown where a painted pair of brows is dark, lying outwards along it."""
+    import hair
+    rng = np.random.default_rng(seed)
+    me = card.data
+    me.calc_loop_triangles()
+    w = card.matrix_world
+    co = np.array([w @ v.co for v in me.vertices])
+    uvl = np.empty(len(me.loops) * 2)
+    me.uv_layers.active.data.foreach_get('uv', uvl)
+    uvl = uvl.reshape(-1, 2)
+    tri = np.array([t.vertices[:] for t in me.loop_triangles])
+    lop = np.array([t.loops[:] for t in me.loop_triangles])
+    img = next(n.image for m in me.materials for n in m.node_tree.nodes if n.type == 'TEX_IMAGE' and n.image and n.image.channels == 4)
+    W, H = img.size
+    px = np.empty(W * H * 4, np.float32)
+    img.pixels.foreach_get(px)
+    alpha = px.reshape(H, W, 4)[..., 3]
+    a, b, c = co[tri[:, 0]], co[tri[:, 1]], co[tri[:, 2]]
+    nrm = np.cross(b - a, c - a)
+    size = np.linalg.norm(nrm, axis=1)
+    want = count * 40
+    i = rng.choice(len(tri), want, p=size / size.sum())
+    u, v = rng.random(want), rng.random(want)
+    f = u + v > 1
+    u, v = np.where(f, 1 - u, u)[:, None], np.where(f, 1 - v, v)[:, None]
+    P = a[i] * (1 - u - v) + b[i] * u + c[i] * v
+    T = uvl[lop[i, 0]] * (1 - u - v) + uvl[lop[i, 1]] * u + uvl[lop[i, 2]] * v
+    dark = alpha[np.clip((T[:, 1] % 1 * H).astype(int), 0, H - 1), np.clip((T[:, 0] % 1 * W).astype(int), 0, W - 1)]
+    ok = np.flatnonzero(rng.random(want) < np.clip(dark, 0, 1) ** 1.5)[:count]
+    P, N = P[ok], nrm[i[ok]] / size[i[ok]][:, None]
+    N = np.where((N[:, 1] > 0)[:, None], -N, N)
+    s = np.sign(P[:, 0])
+    out_ = np.abs(P[:, 0])
+    f = np.clip((out_ - out_.min()) / (out_.max() - out_.min()), 0, 1)
+    lift = np.interp(f, (0, .25, .6, 1), (1.5, .75, .15, -.35)) + rng.normal(0, .16, len(P))
+    D = np.c_[s * np.interp(f, (0, .3), (.45, 1)), np.zeros(len(P)), lift]
+    D -= N * (D * N).sum(1)[:, None]
+    D /= np.linalg.norm(D, axis=1)[:, None]
+    L = rng.uniform(.0055, .0095, len(P)) * np.interp(f, (0, .3, 1), (.85, 1.05, .7))
+    M = 6
+    x = np.linspace(0, 1, M)
+    Q = P[:, None] - N[:, None] * .0006 + D[:, None] * (L[:, None] * x[None])[..., None] + N[:, None] * (np.sin(x * math.pi * .62)[None] * L[:, None] * .17)[..., None]
+    Q[..., 2] -= (x ** 2)[None] * L[:, None] * .12
+    # A mesh of thin strips moves with the face; a curve object could not.
+    side = np.cross(D, N)
+    wide = (.000048 * np.interp(x, (0, .5, 1), (1, .8, .08)))[None, :, None]
+    V = np.stack([Q - side[:, None] * wide, Q + side[:, None] * wide], 2).reshape(-1, 3)
+    k = np.arange(len(P))[:, None] * M * 2 + np.arange(M - 1)[None] * 2
+    F = np.stack([k, k + 1, k + 3, k + 2], -1).reshape(-1, 4)
+    m, t, p, _ = cine.material(f'{name} brows')
+    dark_, _red = hair.COLOURS.get(colour, (.8, .4))
+    p.inputs['Base Color'].default_value = cine.rgb({'grey': '#6a625a', 'white': '#a89e92', 'blonde': '#7a5a34', 'light blonde': '#96784c', 'red': '#6a3418', 'auburn': '#3a1c10', 'light brown': '#3e2818'}.get(colour, '#1c120c'))
+    p.inputs['Roughness'].default_value, p.inputs['Alpha'].default_value = .45, .92
+    o = cine.mesh_object(f'{name} brows', [tuple(q) for q in V], [tuple(int(j) for j in q) for q in F], m)
+    # Follow the card: its bones and its expressions.
+    tree = KDTree(len(co))
+    for j, q in enumerate(co):
+        tree.insert(q, j)
+    tree.balance()
+    near = [tree.find(P[j])[1] for j in range(len(P))]
+    names = [g.name for g in card.vertex_groups]
+    for g in names:
+        o.vertex_groups.new(name=g)
+    for j, q in enumerate(near):
+        ids = list(range(j * M * 2, (j + 1) * M * 2))
+        for g in me.vertices[q].groups:
+            o.vertex_groups[g.group].add(ids, g.weight, 'REPLACE')
+    if me.shape_keys:
+        o.shape_key_add(name='Basis')
+        base = np.array([w @ d.co for d in me.shape_keys.reference_key.data])
+        for key in me.shape_keys.key_blocks[1:]:
+            move = np.array([w @ d.co for d in key.data])[near] - base[near]
+            q = o.shape_key_add(name=key.name)
+            q.data.foreach_set('co', (V.reshape(len(P), -1, 3) + move[:, None]).reshape(-1))
+            q.value = 0
+    o.parent = card.parent
+    arm = next((m_ for m_ in card.modifiers if m_.type == 'ARMATURE'), None)
+    if arm:
+        o.modifiers.new('bones', 'ARMATURE').object = arm.object
+    return o
 
 
 def _bands(bm, w, h, bands):
@@ -245,10 +473,59 @@ def _hang(o, h, pinned, collider, weight=.3, stiff=8.0, loose=.035):
     return m
 
 
+def _drape(o, weight=.35, loose=.055, over=False):
+    """Ready-made clothes as real cloth: held at the edges that sit tight, elsewhere only led by the body, so they fold and swing."""
+    me = o.data
+    used = {}
+    for p in me.polygons:
+        for k in p.edge_keys:
+            used[k] = used.get(k, 0) + 1
+    rim = {i for k, c in used.items() if c == 1 for i in k}
+    zs = [(o.matrix_world @ v.co).z for v in me.vertices]
+    top, low = max(zs), min(zs)
+    g = o.vertex_groups.new(name='held')
+    trousers = low < .45 and top < 1.2 * .95
+    suit = bool(o.get('layers'))   # Several layers in one: they must keep together.
+    for v, z in zip(me.vertices, zs):
+        far = (top - z) / (top - low)
+        x = max(0, 1 - far / (.16 if trousers else .10)) if (trousers or far < .3) else 0
+        out_ = abs((o.matrix_world @ v.co).x)
+        if v.index in rim and not trousers and (out_ > .3 or (far < .32 and out_ < .19)):
+            x = 1.0   # Cuffs and collars.
+        sleeve = 0 if trousers else .62 * min(1, max(0, out_ - .17) / .08)   # Sleeves go with the arm, or it would slip out.
+        g.add([v.index], max(.45 if suit else .03, sleeve, min(1, x)), 'REPLACE')
+    m = o.modifiers.new('cloth', 'CLOTH')
+    c = m.settings
+    swing = bool(o.get('open'))   # Skirts are heavy cloth that the air slows, so they do not fly.
+    c.quality, c.mass, c.air_damping = 14, weight * (1.6 if swing else 1), .7 if swing else .12
+    c.tension_stiffness = c.compression_stiffness = 22
+    c.shear_stiffness, c.bending_stiffness = 8, .35
+    c.tension_damping = c.compression_damping = c.shear_damping = 9
+    c.bending_damping = .7
+    c.vertex_group_mass, c.pin_stiffness = 'held', 1.0
+    c.shrink_min = -loose if not suit else -.01
+    # Over a waistband the cloth keeps a finger's breadth from the body.
+    m.collision_settings.distance_min, m.collision_settings.collision_quality = .012 if over else .003, 4
+    m.collision_settings.use_self_collision = False
+    s = bpy.context.scene
+    m.point_cache.frame_start, m.point_cache.frame_end = s.frame_start - 22, s.frame_end + 1
+    return m
+
+
 def settle(last=None):
     """Work out the cloth from before the first frame up to `last`. kit.py does this before it renders."""
     s = bpy.context.scene
     cloth = [(o, m) for o in s.objects for m in o.modifiers if m.type == 'CLOTH']
+    if _LONG:
+        import hair as hairs
+        off = [m for o in s.objects if o.type == 'MESH' for m in o.modifiers if m.type in ('CLOTH', 'SUBSURF', 'SOLIDIFY') and m.show_viewport]
+        for m in off:
+            m.show_viewport = False
+        for o, rig, shape in _LONG:
+            hairs.sway(o, rig, shape, s.frame_start - 14, (last or s.frame_end) + 1)
+        for m in off:
+            m.show_viewport = True
+        _LONG.clear()
     if not cloth:
         return 0
     now = s.frame_current
@@ -403,6 +680,202 @@ def _hair(body, h, colour, length, seed, rig, parting=.35):
     inside = cine.stone(f'under hair {colour}', colour, colour, colour, 60, .2, .7)
     cap = cine.mesh_object('under hair', [tuple(q) for q in co[used] + lift * .0012], [tuple(int(i) for i in q) for q in index.reshape(-1, 3)], inside, smooth=True)
     return [o, cap]
+
+
+_LONG = []   # Hair that may swing.
+
+
+def cast_folder():
+    """Where the finished people are: in the library, or in what came with the app."""
+    for d in (os.environ.get('STUDIO_CAST'), os.path.join(library.ROOT, 'cast'), library.BUNDLE and os.path.join(library.BUNDLE, 'cast')):
+        if d and os.path.exists(os.path.join(d, 'ana.blend')):
+            return d
+    raise ValueError('the cast is not here yet: python kit.py get cast')
+
+
+def names():
+    """Who is there to be cast."""
+    return sorted(f[:-6] for f in os.listdir(cast_folder()) if f.endswith('.blend') and not f.startswith('_'))
+
+
+def meet(who='ana', loc=(0, 0, 0), turn=0.0, hair=None, colour=None, height=None, strands=90000, detail=2, seed=1, cloth=True, **style):
+    """A finished, dressed person from the cast, standing at loc and facing -y: photographed skin, eyes, grown hair, fitted
+    clothes, fingers, and a face that can act. hair: a style of hair.STYLES (None: their own), colour: of hair.COLOURS or hex;
+    cloth: their clothes fall and fold by simulation (False for people far away). More hair settings may follow, such as part=-.4. Move them with motion.act(), and the face with face(), blink(), talk().
+    Returns the rig."""
+    path = os.path.join(cast_folder(), who + '.blend')
+    if not os.path.exists(path):
+        raise ValueError(f'nobody is called "{who}"; there are: {", ".join(names())}')
+    with bpy.data.libraries.load(path) as (src, dst):
+        dst.objects = list(src.objects)
+    got = [o for o in dst.objects if o]
+    rig = next(o for o in got if o.type == 'ARMATURE')
+    root = cine.empty('person')
+    shape = next((o for o in got if o.name.split('.')[0].endswith(' shape')), None)
+    for o in got:
+        cine.link(o)
+        if o is shape:
+            o.hide_render = True
+            o.display_type = 'WIRE'
+            if cloth:
+                m = o.modifiers.new('solid', 'COLLISION')
+                o.collision.thickness_outer, o.collision.cloth_friction = .003, 10
+        elif o.type == 'MESH':
+            if ' wear ' in o.name and not o.get('solid'):
+                if cloth and shape:
+                    kind = o.name.split(' wear ')[1][0]
+                    _drape(o, over=kind == '0' and any(' wear 1' in q.name and not q.get('solid') for q in got))
+                m = o.modifiers.new('thick', 'SOLIDIFY')
+                m.thickness, m.offset, m.use_rim = .0022, -1, True
+            skin = o.data.shape_keys and any(k.name.startswith('face ') for k in o.data.shape_keys.key_blocks)
+            m = o.modifiers.new('fine', 'SUBSURF')
+            m.levels, m.render_levels = 0, 0 if 'brows' in o.name else detail if skin or 'eyes' in o.name else 1
+    rig.parent = root
+    bpy.context.view_layer.update()
+    body = next(o for o in got if o.type == 'MESH' and 'scalp' in o.vertex_groups)
+    rig['parts'] = [o.name for o in got if o.type == 'MESH' and o is not shape]
+    rig['body'] = body.name
+    import hair as hairs
+    style_ = hair or rig.get('hair', 'short')
+    if style_ != 'none':
+        reach = hairs.STYLES[style_]['back'] if style_ in hairs.STYLES else 0
+        solids = [o for o in got if ' wear ' in o.name and reach > .15][:1]
+        strands_ = hairs.grow(body, 'scalp', style_, colour or rig.get('colour', 'brown'), strands, seed, solids, **style)
+        keep = strands_.matrix_world.copy()
+        strands_.parent, strands_.parent_type, strands_.parent_bone = rig, 'BONE', 'head'
+        bpy.context.view_layer.update()
+        strands_.matrix_world = keep
+        if shape:
+            _LONG.append((strands_, rig, shape))
+    if height:
+        tall = max((body.matrix_world @ v.co).z for v in body.data.vertices)
+        root.scale = (height / tall,) * 3
+    root.location, root.rotation_euler = loc, (0, 0, math.radians(turn))
+    bpy.context.view_layer.update()
+    return rig
+
+
+def _keys(rig):
+    return [bpy.data.objects[n].data.shape_keys for n in rig['parts'] if n in bpy.data.objects and bpy.data.objects[n].data.shape_keys]
+
+
+LOOKS = {'smile': {'mouthSmile': .55, 'cheekSquint': .35, 'eyeSquint': .18, 'mouthDimple': .15}, 'laugh': {'mouthSmile': .85, 'jawOpen': .32, 'cheekSquint': .7, 'eyeSquint': .5, 'mouthUpperUp': .25},
+         'sad': {'browInnerUp': .7, 'mouthFrown': .5, 'mouthShrugLower': .3, 'eyeSquint': .15}, 'angry': {'browDown': .8, 'noseSneer': .35, 'mouthPress': .5, 'eyeSquint': .35},
+         'surprised': {'browInnerUp': .7, 'browOuterUp': .7, 'eyeWide': .6, 'jawOpen': .3}, 'worried': {'browInnerUp': .6, 'browDown': .2, 'mouthPress': .3, 'mouthStretch': .15},
+         'calm': {'mouthSmile': .14, 'eyeSquint': .06, 'browInnerUp': .07, 'browOuterUp': .04}, 'neutral': {}}
+
+
+def face(rig, look='smile', frame=None, strength=1.0, ease=10):
+    """An expression: a name from LOOKS, or {'mouthSmile': .5, 'browInnerUp': .3, ...} in the names of the 52 standard face
+    shapes, without Left or Right for both sides. With a frame it changes there, over `ease` frames."""
+    want = LOOKS[look] if isinstance(look, str) else look
+    for keys in _keys(rig):
+        for k in keys.key_blocks[1:]:
+            if not k.name.startswith('face ') or k.name.startswith(('face eyeBlink', 'face eyeLook')):
+                continue
+            n = k.name[5:]
+            v = want.get(n, want.get(n.replace('Left', '').replace('Right', ''), 0)) * strength
+            if frame is None:
+                k.value = v
+            elif v or k.value or k.id_data.animation_data:
+                k.keyframe_insert('value', frame=frame - ease)
+                k.value = v
+                k.keyframe_insert('value', frame=frame)
+
+
+def blink(rig, start=1, end=None, every=3.6, seed=1):
+    """Blinks at uneven moments, as people do, and small moves of the eyes."""
+    s = bpy.context.scene
+    end, rnd, fps = end or s.frame_end, random.Random(seed), s.render.fps
+    at = start + rnd.uniform(.3, every) * fps
+    times = []
+    while at < end:
+        times.append(at)
+        at += max(.8, rnd.gauss(every, every * .35)) * fps
+    for keys in _keys(rig):
+        for n in ('face eyeBlinkLeft', 'face eyeBlinkRight'):
+            k = keys.key_blocks.get(n)
+            if not k:
+                continue
+            for t in times:
+                for f, v in ((-2.2, 0), (0, 1), (1, 1), (4.5, 0)):
+                    k.value = v
+                    k.keyframe_insert('value', frame=t + f * fps / 24)
+    return rig
+
+
+# Which mouth shape speaks which letters; enough for a face in a film.
+_SOUNDS = [('sh', 'CH'), ('ch', 'CH'), ('th', 'TH'), ('ph', 'FF'), ('oo', 'U'), ('ou', 'U'), ('ow', 'O'), ('ee', 'I'), ('ea', 'I'), ('ai', 'E'), ('ay', 'E'), ('qu', 'kk'), ('ck', 'kk'), ('ng', 'nn'),
+           ('a', 'aa'), ('e', 'E'), ('i', 'I'), ('o', 'O'), ('u', 'U'), ('y', 'I'), ('b', 'PP'), ('p', 'PP'), ('m', 'PP'), ('f', 'FF'), ('v', 'FF'), ('w', 'U'), ('d', 'DD'), ('t', 'DD'), ('l', 'nn'), ('n', 'nn'), ('r', 'RR'), ('s', 'SS'), ('z', 'SS'), ('c', 'kk'), ('k', 'kk'), ('g', 'kk'), ('x', 'kk'), ('j', 'CH'), ('h', 'sil')]
+
+
+def _spoken(text):
+    """The mouth shapes of a text with how long each lasts: Latin letters, and the letters of Hindi and Nepali."""
+    word, i, parts = text.lower(), 0, []
+    vowels = ('aa', 'E', 'I', 'O', 'U')
+    while i < len(word):
+        c = ord(word[i])
+        if 0x0900 <= c <= 0x097F:
+            shape = next((b for a, z, b in _DEVA if a <= c <= z), None)
+            if shape:
+                parts.append((shape, 1.35 if shape in vowels else .8))
+            after = ord(word[i + 1]) if i + 1 < len(word) else 0
+            if 0x0915 <= c <= 0x0939 and not (0x093E <= after <= 0x094D) and 0x0900 <= after:   # A bare consonant is followed by a short a.
+                parts.append(('aa', .9))
+            i += 1
+            continue
+        m = next(((a, b) for a, b in _SOUNDS if word.startswith(a, i)), None)
+        if m:
+            parts.append((m[1], 1.35 if m[1] in vowels else .8))
+            i += len(m[0])
+        else:
+            parts.append(('sil', .55 if word[i] == ' ' else 2.2 if word[i] in ',.;:!?\u0964' else .4))
+            i += 1
+    return parts
+
+
+_DEVA = [(0x0905, 0x0906, 'aa'), (0x0907, 0x0908, 'I'), (0x0909, 0x090A, 'U'), (0x090F, 0x0910, 'E'), (0x0913, 0x0914, 'O'), (0x0915, 0x0919, 'kk'), (0x091A, 0x091E, 'CH'), (0x0923, 0x0923, 'nn'), (0x091F, 0x0927, 'DD'),
+         (0x0928, 0x0928, 'nn'), (0x092B, 0x092B, 'FF'), (0x092A, 0x092E, 'PP'), (0x092F, 0x092F, 'I'), (0x0930, 0x0931, 'RR'), (0x0932, 0x0934, 'nn'), (0x0935, 0x0935, 'FF'), (0x0936, 0x0937, 'CH'), (0x0938, 0x0938, 'SS'),
+         (0x093E, 0x093E, 'aa'), (0x093F, 0x0940, 'I'), (0x0941, 0x0943, 'U'), (0x0947, 0x0948, 'E'), (0x0949, 0x094C, 'O'), (0x0964, 0x0964, 'sil')]
+
+
+def talk(rig, lines, start=1, sound=None, strength=1.1):
+    """The mouth speaks: lines [{'start', 'end', 'text'}, ...] in seconds, as create_speech gives them, from frame `start`.
+    sound: the WAV file of the voice, so the mouth opens as far as the voice is loud."""
+    s = bpy.context.scene
+    fps = s.render.fps
+    loud = None
+    if sound:
+        import wave
+        with wave.open(sound) as w:
+            rate, ch = w.getframerate(), w.getnchannels()
+            x = np.frombuffer(w.readframes(w.getnframes()), np.int16).reshape(-1, ch).mean(1) / 32768
+        h = rate // 50
+        e = np.sqrt((x[:len(x) // h * h].reshape(-1, h) ** 2).mean(1))
+        loud = np.clip(e / (np.percentile(e, 92) + 1e-6), 0, 1.15)
+    track = []
+    for q in lines:
+        parts = _spoken(q['text'])
+        total, t = sum(p[1] for p in parts) or 1, q['start']
+        for shape, long_ in parts:
+            d = long_ / total * (q['end'] - q['start'])
+            track.append((t + d * .4, shape))
+            t += d
+        track.append((q['end'] + .12, 'sil'))
+    for keys in _keys(rig):
+        shapes = {k.name[4:]: k for k in keys.key_blocks if k.name.startswith('say ')}
+        for name, k in shapes.items():
+            if name == 'sil':
+                continue
+            for t, shape in track:
+                v = 0.0
+                if shape == name:
+                    v = strength
+                    if loud is not None and name in ('aa', 'E', 'I', 'O', 'U'):
+                        v *= .25 + .75 * float(loud[min(len(loud) - 1, int(t * 50))])
+                k.value = v
+                k.keyframe_insert('value', frame=start + t * fps)
+    return rig
 
 
 def person(sex='male', height=None, skin='#9a6248', hair='#1c110b', hair_length=.045, eyes='#5a3414', top='#2f4a6a', bottom='#23262e', shoes='#1b1816', sleeves='long',

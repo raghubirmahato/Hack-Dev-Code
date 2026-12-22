@@ -1,5 +1,5 @@
-"""Runs inside Blender: builds one shot of a scene file and renders it. Started by kit.py."""
-import importlib.util, inspect, json, os, random, sys, threading, time
+"""Runs inside Blender: builds one shot of a scene file and renders it, or tests the kit itself. Started by kit.py."""
+import importlib.util, inspect, json, os, random, shutil, sys, threading, time, traceback
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -31,7 +31,142 @@ def watch():
     os._exit(4)
 
 
+def metered(mood, frame):
+    """cine.meter(), the first render of all; it says why when that takes long."""
+    slow = threading.Timer(25, print, ['studio: a new Blender or a new kind of scene has to be prepared for the graphics card, up to five minutes, but only once'], {'flush': True})
+    slow.daemon = True
+    slow.start()
+    try:
+        return cine.meter(mood, frame)
+    finally:
+        slow.cancel()
+
+
+def selftest():
+    """Every main kind of block once, as small as it gets, then one picture of them. Returns how many failed."""
+    import warnings
+    import bpy, world, library, people, motion
+    where = cine.scratch('selftest')
+    s, end = cine.reset(320, 180, 24, 4), 4
+    random.seed(1)
+    failed, old = [], {}
+
+    def seen(o):
+        """The object as it is after its modifiers, and how many copies of some size it makes."""
+        dg = bpy.context.evaluated_depsgraph_get()
+        ev = o.evaluated_get(dg)
+        return ev, sum(i.is_instance and i.parent == ev and min(i.matrix_world.to_scale()) > 1e-4 for i in dg.object_instances)
+
+    def need(true, what):
+        if not true:
+            raise RuntimeError(what)
+
+    def shapes():
+        o = cine.lathe('turned', [(0, 0), (.3, 0), (.3, .8), (0, .8)], cine.gold(), 24, flutes=6, flute_depth=.1)
+        o.location = (-1.2, 0, 0)
+        cine.slab('cut', [[(-.3, 0), (.3, 0), (0, .8)], [(-.08, .15), (.08, .15), (0, .35)]], .1, cine.stone())
+        b = cine.box('block', (.5, .5, .5), (1.2, 0, .25), cine.skin(cracks=1), .03)
+        need(len(seen(b)[0].to_mesh().vertices) > 8, 'the bevel does nothing')
+        world.words('OK', .5, loc=(0, 1, .9), letters=True)
+
+    def copies():
+        bits = cine.petal_pieces(cine.petal_material(), .05, 2)
+        o = cine.scatter('bits', bits, [((x * .1 - 1, -.8, .02), (0, 0, x), 1.0) for x in range(20)])
+        need(seen(o)[1] == 20, f'{seen(o)[1]} of 20 copies')
+
+    def flying():
+        o = cine.particles('sparks', cine.spark_pieces(), cine.burst([(0, 0, 1)], -4, 30, life=(30, 60)))
+        s.frame_set(3)
+        need(seen(o)[1] > 0, 'nothing flies')
+
+    def nature():
+        land, at = world.terrain('hills', 30, 1, segments=30)
+        world.plant([world.tree('broad', 3, density=.2)], [(-3, 5, at(-3, 5)), (3, 6, at(3, 6))])
+        world.grass(world.spots(60, (-3, 1, 3, 5), at))
+        o = world.ocean(20, .3, detail=6, level=-3)
+        world.weather('snow', (0, 1, 0), (3, 3, 3), .02)
+        world.sky(17)
+
+    def figure():
+        rig = world.person(loc=(-2, 1, 0))
+        world.act(rig, 'walk', path=[(-2, 1, 0), (-2, 0, 0)])
+
+    def cloth():
+        o = cine.mesh_object('cloth', [(x * .1, 2 + y * .1, 1) for y in range(9) for x in range(9)], [(y * 9 + x, y * 9 + x + 1, y * 9 + x + 10, y * 9 + x + 9) for y in range(8) for x in range(8)], world.cloth())
+        o.modifiers.new('cloth', 'CLOTH').point_cache.frame_end = end
+        bpy.ops.ptcache.bake_all(bake=True)
+        s.frame_set(end)
+        need(min(v.co.z for v in seen(o)[0].data.vertices) < .999, 'the cloth does not fall')
+
+    def cast():
+        p = people.meet(people.names()[0], loc=(2, .5, 0), strands=1500, detail=1)
+        motion.act(p, 'walk', path=[(2, .5, 0), (2, -.5, 0)])
+        people.face(p, 'smile')
+        people.blink(p)
+        motion.look(p, (0, -5, 1.6))
+        people.settle(end)
+
+    def scans():
+        names = [n for r in (library.ROOT, library.BUNDLE) if r and os.path.isdir(r) for n in sorted(os.listdir(r)) if library.has(n)]
+        surface = next((n for n in names if os.path.exists(os.path.join(library._folder(n), 'color.jpg'))), None)
+        thing = next((n for n in ('fern_02', 'periwinkle_plant', 'moss_01', 'sofa_02') if n in names), None)
+        need(surface or thing, 'SKIP')
+        if surface:
+            library.dress(cine.box('scan', (.5, .5, .5), (0, 0, .25)), surface, .5)
+        if thing:
+            library.pieces(thing)
+
+    def moves():
+        cam = cine.camera((0, -7, 1.6), (0, 0, .8), 35, 4)
+        cine.move(cam, {1: (0, -7, 1.6), end: (.2, -6.8, 1.6)}, 'LINEAR')
+        cine.key(cine.area('key', (-3, -4, 4), (0, 0, .5), 2, 400).data, 'energy', {1: 300, end: 500})
+        s.frame_set(1)
+        first = cam.matrix_world.translation.copy()
+        s.frame_set(end)
+        need((cam.matrix_world.translation - first).length > .1, 'the camera does not move')
+
+    def picture():
+        cine.haze((20, 20, 6), (0, 0, 3), .004)
+        cine._finish(bloom=.4, dispersion=.01)
+        way = cine.render_settings(8, 100, motion_blur=True)
+        metered(0, 2)
+        img = bpy.data.images.load(cine.render(os.path.join(where, 'x.png'), 2))
+        light = list(img.pixels)[::4]
+        need(max(light) - min(light) > .2, 'the picture is empty')
+        need(way != 'CPU' or not cine.cards(), 'the graphics card is not used')
+
+    for block in (shapes, copies, flying, nature, figure, cloth, scans, cast, moves, picture):
+        began = time.time()
+        try:
+            with warnings.catch_warnings(record=True) as told:
+                warnings.simplefilter('always')
+                if block is cast and not people.cast_folder():
+                    raise RuntimeError('SKIP')
+                block()
+            print(f'studio: {block.__name__} ok, {time.time() - began:.1f} s', flush=True)
+        except Exception as error:
+            if str(error) == 'SKIP':
+                print(f'studio: {block.__name__} not tried: its assets are not here', flush=True)
+                continue
+            failed.append(block.__name__)
+            at = traceback.extract_tb(error.__traceback__)[-1]
+            print(f'studio: {block.__name__} FAILED: {type(error).__name__}: {error} ({os.path.basename(at.filename)} line {at.lineno})', flush=True)
+        for w in told:
+            if issubclass(w.category, DeprecationWarning):
+                old[str(w.message)] = f'{os.path.basename(w.filename)} line {w.lineno}'
+    for text, place in old.items():
+        print(f'studio: works, but will not for ever: {text} ({place})')
+    shutil.rmtree(where, ignore_errors=True)
+    return len(failed)
+
+
 threading.Thread(target=watch, daemon=True).start()
+if 'doctor' in job:
+    cine.reset()
+    print('studio: rendering will be on', cine.use_gpu()[1], flush=True)
+    sys.exit(0)
+if 'selftest' in job:
+    sys.exit(1 if selftest() else 0)
 sys.path.insert(1, os.path.dirname(job['scene']))
 spec = importlib.util.spec_from_file_location('scene', job['scene'])
 scene = importlib.util.module_from_spec(spec)
@@ -49,10 +184,12 @@ finish = make() or {}
 if s.camera is None:
     raise SystemExit('studio: the shot has no camera; end it with cine.camera(...) or world.orbit(...)')
 last = (job['frames'][0] if job['frames'] else frames // 2) if job['one'] else (job['frames'][1] if len(job['frames']) == 2 else frames)
-if any(m.type == 'CLOTH' for o in s.objects for m in o.modifiers):
+if 'people' in sys.modules:
     import people
     began = time.time()
-    print(f'studio: {people.settle(last)} pieces of cloth worked out in {time.time() - began:.0f} s', flush=True)
+    pieces = people.settle(last)
+    if time.time() - began > 1:
+        print(f'studio: clothes and hair worked out in {time.time() - began:.0f} s', flush=True)
 print(f'studio: built in {time.time() - start:.1f} s, {len(s.objects)} objects')
 percent, samples = job['quality']
 mood = finish.pop('mood', given.get('mood', 0.0))
@@ -67,7 +204,7 @@ saved = json.load(open(note)) if os.path.exists(note) and not job['one'] and not
 if exposure is None:
     exposure = saved.get('exposure') if saved.get('quality') == job['name'] else None
 if exposure is None:
-    exposure = cine.meter(mood, frames // 2)
+    exposure = metered(mood, frames // 2)
 s.view_settings.exposure = exposure
 if job['one']:
     f = job['frames'][0] if job['frames'] else frames // 2
@@ -83,6 +220,8 @@ else:
     todo = [f for f in range(first, last + 1) if not os.path.exists(f'{stem}_{f:04d}.png')]
     start = time.time()
     for i, f in enumerate(todo):
+        # Cycles keeps the scene between frames. Up to Blender 5.3.0 materials could turn black after many hundreds of them, so it starts anew at times.
+        s.render.use_persistent_data = i % 100 != 99
         cine.render(f'{stem}_{f:04d}.part.png', f)
         os.replace(f'{stem}_{f:04d}.part.png', f'{stem}_{f:04d}.png')
         if i in (0, len(todo) - 1) or i % 12 == 11:

@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process'
 import { join } from 'node:path'
 import { readInstallerLocales } from '../scripts/installer-locales.mjs'
 import { tmpdir } from 'node:os'
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { Arch, Platform } from 'electron-builder'
 import { AppInfo, Packager } from 'app-builder-lib'
 import { expandMacro } from 'app-builder-lib/out/util/macroExpander.js'
@@ -18,6 +18,32 @@ vi.mock('node:child_process', async (importOriginal) => {
 vi.mock('node:fs/promises', async importOriginal => ({
   ...await importOriginal<typeof import('node:fs/promises')>(), writeFile: write,
 }))
+
+describe('video library beside the archive', () => {
+  it('is copied when complete, left out when absent or refused, and never packaged in part', async () => {
+    const { createElectronBuilderConfig, videoLibraryResources } = await import('../scripts/electron-builder-config.mjs')
+    const root = mkdtempSync(join(tmpdir(), 'dsh video library '))
+    try {
+      const library = join(root, 'bundle')
+      expect(videoLibraryResources({}, library)).toEqual([])
+      expect(() => videoLibraryResources({ HACKDEV_VIDEO_LIBRARY: library })).toThrow(/not a complete video library/u)
+      mkdirSync(join(library, 'cast'), { recursive: true })
+      writeFileSync(join(library, 'index.json'), '{}')
+      expect(() => videoLibraryResources({}, library)).toThrow('no LICENSE.txt')
+      writeFileSync(join(library, 'LICENSE.txt'), 'CC0')
+      const resource = { from: library, to: 'video-library' }
+      expect(videoLibraryResources({}, library)).toEqual([resource])
+      expect(videoLibraryResources({ HACKDEV_VIDEO_LIBRARY: 'none' }, library)).toEqual([])
+      const environment = { DSH_DESKTOP_APP_ID: 'dev.hackdevcode.app', DSH_DESKTOP_UNSIGNED: '1' }
+      expect(createElectronBuilderConfig({ ...environment, HACKDEV_VIDEO_LIBRARY: library }, 'linux', 'x64').extraResources)
+        .toContainEqual(resource)
+      expect(createElectronBuilderConfig({ ...environment, HACKDEV_VIDEO_LIBRARY: 'none' }, 'linux', 'x64').extraResources)
+        .not.toContainEqual(expect.objectContaining({ to: 'video-library' }))
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+})
 
 describe('installer preparation preserves application dependencies', () => {
   it('stages a local Linux AppImage and deb package with a named executable and no publish provider', async () => {

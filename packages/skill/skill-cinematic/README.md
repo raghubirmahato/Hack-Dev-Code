@@ -21,13 +21,24 @@ The catalog lists one `video-studio` skill. Its instructions load on demand and 
 <a id="use-this-package"></a>
 ## Use this package
 
-Ask an agent for a video, an animation, a render or a soundtrack, or type `/video-studio`. 3D needs [Blender](https://www.blender.org) 4.2 or later, sound and editing need FFmpeg; the skill checks and asks before anything is installed. The base of the Web and desktop apps mounts it.
+Ask an agent for a video, an animation, a render or a soundtrack, or type `/video-studio`. 3D needs [Blender](https://www.blender.org) 4.5 LTS or later, sound and editing need FFmpeg; the skill checks and asks before anything is installed. The base of the Web and desktop apps mounts it.
 
 | Option | Default | Meaning |
 |---|---|---|
 | `kitRoot` | `<home>/skill-kits/video-studio` | Absolute folder that receives the scripts. |
 
-Scanned assets come from [Poly Haven](https://polyhaven.com) and Blender's Human Base Meshes, both CC0. The skill tells an agent to name them with their size and to ask before `get ... --yes` fetches them; they stay in `<home>/skill-kits/library` (`STUDIO_LIBRARY` names another folder).
+A desktop app packaged with the library brings ten finished people and 82 scans, 1.14 GB in `resources/video-library`: skies, grounds, walls, floors, trees, plants, rocks, house fronts, furniture and small things. They work offline and are only read. More comes from [Poly Haven](https://polyhaven.com), CC0: the skill tells an agent to name the assets with their size and to ask before `get ... --yes` fetches them. A stopped download goes on where it broke off, and every file is checked against its published checksum. What is fetched stays in `<home>/skill-kits/library` and wins over a scan of the same name from the app.
+
+| Command | What it does |
+|---|---|
+| `python kit.py have` | Lists what scenes can use at once, by kind |
+| `python kit.py find model fern` | Searches Poly Haven's list; marks what is `here`, else gives the size |
+| `python kit.py get NAME ... [4k] [--yes]` | Says the total size; with `--yes`, fetches |
+
+| Variable | Meaning |
+|---|---|
+| `STUDIO_LIBRARY` | Another folder for what is fetched |
+| `STUDIO_BUNDLE` | Another folder for what came with the app; it is only read |
 
 Films are rendered in Full HD on the graphics card (NVIDIA, AMD, Intel or Apple) and encoded on it when it can; a computer without one works, 10 to 30 times slower. Draft frames are only for judging stills, and the editor and the final test reject films made from them.
 
@@ -36,7 +47,7 @@ The kit also works by hand: `python kit.py doctor`, `python kit.py help`, `pytho
 <a id="understand-the-implementation"></a>
 ## Understand the implementation
 
-A packaged app keeps its resources inside one archive that Python and Blender cannot open, so loading the skill writes the scripts to a real folder. A script that already matches is left alone.
+A packaged app keeps its resources inside one archive that Python and Blender cannot open, so loading the skill writes the scripts to a real folder. A script that already matches is left alone, and each new one appears complete, also when several sessions or apps load the skill at once. `bundle.json` beside the scripts names the app's library. A development checkout or npm install that shares the folder keeps that note, and it is dropped once the installation is gone. A script that cannot be written fails the load with a `SkillError` that names the file.
 
 | File | Role |
 |---|---|
@@ -44,11 +55,25 @@ A packaged app keeps its resources inside one archive that Python and Blender ca
 | [kit.py](assets/video-studio/kit.py), [run.py](assets/video-studio/run.py) | One command: finds Blender and a Python with numpy, renders shots by name, resumes stopped renders, lists the building blocks |
 | [cine.py](assets/video-studio/cine.py) | Shapes, scattering, materials, architecture, faces, moving effects, light, lens, exposure |
 | [world.py](assets/video-studio/world.py) | Sky, weather, land, plants, sea, towns, rooms, furniture, planets, people, letters and charts |
-| [people.py](assets/video-studio/people.py) | People with anatomy, a skeleton, grown hair and simulated clothes |
+| [places.py](assets/video-studio/places.py) | Whole places from scans: streets, shops, rooms, a kitchen, a coast, with wear and clutter |
+| [people.py](assets/video-studio/people.py), [hair.py](assets/video-studio/hair.py) | The cast: skin, eyes, clothes as simulated cloth, faces that act and speak, hair that is grown and swings |
+| [motion.py](assets/video-studio/motion.py), `moves.npz` | Recorded human motion fitted to the cast, with feet that do not slide |
 | [examples.py](assets/video-studio/examples.py) | Tested scenes to start from |
-| [library.py](assets/video-studio/library.py) | Scanned plants, furniture, materials and skies from Poly Haven, fetched on request, checked and kept |
+| [library.py](assets/video-studio/library.py) | Scanned plants, furniture, materials and skies: those that came with the app, and those fetched from Poly Haven on request |
 | [sound.py](assets/video-studio/sound.py) | Instruments, music in 18 styles, places, effects, voices and the mix |
 | [edit.py](assets/video-studio/edit.py) | Shot-by-shot analysis, beats, cuts, transitions, titles, captions, grades and a final test |
+
+## Rebuild the people and moves
+
+The people are made once, by a developer, and shipped as plain Blender files, so nobody needs an add-on and every Blender from 4.5 LTS on can open them.
+
+```sh
+blender --background --python tools/cast.py -- .hackdev/assets/cast        # needs the MPFB add-on and MakeHuman's CC0 asset packs; use the oldest supported Blender
+python tools/moves.py <folder of BVH files> assets/video-studio/moves.npz  # recordings from the CMU Motion Capture Database
+python tools/bundle.py .hackdev/assets [release folder]                    # what the installer takes along
+```
+
+`tools/bundle.py` holds the list of scans, needs all of them in `.hackdev/assets/polyhaven`, and refuses a result over 1.5 GB. [Desktop packaging](../../../apps/desktop/packaging/README.md) copies `.hackdev/assets/bundle` when it exists. With a release folder it also writes `video-studio-cast.zip` and prints the size and checksum that `CAST` in `library.py` needs. The motion data was obtained from [mocap.cs.cmu.edu](http://mocap.cs.cmu.edu), created with funding from NSF EIA-0196217. People and clothes come from [MakeHuman](https://static.makehumancommunity.org)'s CC0 packs.
 
 <a id="model-experience"></a>
 ## Model Experience
@@ -77,6 +102,8 @@ The catalog line is fixed, and the instructions arrive as a tool result behind t
 
 <a id="known-limitations-and-deferred-work"></a>
 
-- Faces do not speak or act, and shoes and hands do not hold up in close-ups; fur, animals and fighting cloth need animated models or a video-generation service.
+- People do not pick things up or touch each other, and a person's outfit is fixed. Fur, animals and fights need animated models or a video-generation service.
+- `get cast` has no download yet and says so: until `CAST` in `library.py` names a published file, the ten people come only with a desktop app packaged with the library.
+- An AppImage mounts its library at a new place on every start, so the kit finds it again only after the skill is loaded once more.
 - Splashing water and thick smoke need a Blender simulation the kit does not set up.
 - Nobody listens to the sound: the kit measures loudness, peaks and timing.

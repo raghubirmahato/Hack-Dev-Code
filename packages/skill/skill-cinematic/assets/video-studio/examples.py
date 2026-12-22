@@ -1,13 +1,13 @@
 """Scenes that are known to work: print one with kit.py example NAME, and change it into yours."""
-import math, random
-import bpy, cine, world, library, people
+import json, math, os, random
+import bpy, cine, world, library, people, motion, places
 from mathutils import Vector
 SIZE, FPS = (1920, 1080), 24
 
 def forest(frames, near=22, centre=(0, 4)):
     """The old forest itself, for several shots. Returns (at, way)."""
     # needs: forest_leaves_02 mossy_forest fir_tree_01 fir_sapling_medium tree_small_02 fern_02 grass_medium_01 periwinkle_plant
-    # nettle_plant dry_branches_medium_01 moss_01 rock_moss_set_01 rock_moss_set_02 tree_stump_01 dead_tree_trunk people
+    # nettle_plant dry_branches_medium_01 moss_01 rock_moss_set_01 rock_moss_set_02 tree_stump_01 dead_tree_trunk cast
     land, at = world.terrain('hills', 160, 4, flat=6, seed=3); land.hide_render = True
     way = lambda y: math.sin(y * .16) * 1.5
     off = lambda x, y: abs(x - way(y))
@@ -43,12 +43,26 @@ def forest(frames, near=22, centre=(0, 4)):
 def walk(frames=96, mood=-.15):
     """A woman walks an old forest path into the sunrise."""
     at, way = forest(frames)
-    p = people.person('female', top='#a8402a', bottom='#2c3648', hair='#3a2012', hair_length=.27, shoes='#3a2618', loc=(way(3), 3, at(way(3), 3)), detail=3)
-    world.act(p, 'walk', path=[(way(y), y, at(way(y), y)) for y in [2.6 + k * .7 for k in range(16)]])
-    cine.area('rim', (3.4, 9.5, 4.2), (0, 4, 1.3), .8, 260, '#ffc890')
-    a, b = (way(-1) + .95, -.9, at(1, -.9) + 1.25), (way(3) + .75, 3.0, at(1, 3) + 1.35)
-    cam = cine.camera(a, (way(9) - .35, 9, at(0, 9) + 1.35), 45, 2.8); cine.move(cam, {1: a, frames: b}, 'LINEAR'); cine.follow(cam, p)
+    p = people.meet('ana', hair='long', detail=3)
+    motion.act(p, 'walk', path=[(way(y), y, at(way(y), y)) for y in [6.4 - k * .7 for k in range(14)]], begin=0); people.face(p, 'calm'); people.blink(p)
+    motion.look(p, (way(-2) + 2.2, -3, at(0, -3) + 1.9), 1, 1, .4)
+    cine.area('rim', (3.4, 9.5, 4.2), (0, 4, 1.3), .8, 260, '#ffc890'); cine.area('bounce', (-2.5, -1.5, 2.2), (0, 3.5, 1.4), 1.8, 170, '#ffcf9e')
+    a, b = (way(0) + .95, .1, at(1, .1) + 1.30), (way(-1) + .85, -1.2, at(1, -1) + 1.36)
+    cam = cine.camera(a, (way(9) - .35, 9, at(0, 9) + 1.35), 50, 2.8); cine.move(cam, {1: a, frames: b}, 'LINEAR'); cine.follow(cam, p)
     return dict(bloom=.3)
+
+
+def close(frames=72, mood=-.05):
+    """She stops, turns her eyes to us and smiles."""
+    at, way = forest(frames, 12, (0, 3))
+    x, y = way(3), 3.0; z = at(x, y)
+    p = people.meet('ana', hair='long', detail=3, loc=(x, y, z), turn=28); motion.act(p, 'talk', begin=9, speed=.6)
+    people.face(p, 'calm'); people.face(p, 'smile', 46, ease=20); people.blink(p, seed=4)
+    a, b = (x + .62, y - 1.75, z + 1.52), (x + .50, y - 1.45, z + 1.51)
+    cam = cine.camera(a, (x, y, z + 1.44), 70, 2.8); cine.move(cam, {1: a, frames: b}, 'LINEAR'); cine.follow(cam, p)
+    motion.look(p, (x - 1.6, y - 3, z + 1.3), 1, 1, .6, until=22); motion.look(p, cam, 26, 9, .7)
+    cine.area('rim', (x - .9, y + 1.6, z + 2.3), (x, y, z + 1.45), .7, 120, '#ffc890'); cine.area('key', (x + 1.9, y - 1.6, z + 2.2), (x, y, z + 1.45), 1.2, 65, '#ffe0bc')
+    return dict(bloom=.25)
 
 
 def ferns(frames=54, mood=-.25):
@@ -67,33 +81,76 @@ def dawn(frames=66, mood=-.2):
     return dict(bloom=.35, motion_blur=False)
 
 
-def living(frames=72, mood=.35):
-    """A living room with afternoon sun through the window."""
-    # needs: kloofendal_48d_partly_cloudy_puresky wood_floor plastered_wall sofa_02 mid_century_lounge_chair modern_coffee_table_01
-    library.sky('kloofendal_48d_partly_cloudy_puresky', 1.0, turn=-128)
-    rm = world.room((6.4, 5.4, 2.9), window=(3.0, 1.9), sun=70)
-    for o in rm.children_recursive:
-        if o.name.startswith('floor'): library.dress(o, 'wood_floor', 2.2)
-        elif 'wall' in o.name: library.dress(o, 'plastered_wall', 2.6, tint='#fff4e4')
-    world.sun(5.5, 32, -68, '#ffe9ce')
-    library.model('sofa_02', (.75, 1.95, 0), turn=0)
-    library.model('mid_century_lounge_chair', (-1.65, 1.2, 0), turn=48); library.model('modern_coffee_table_01', (.45, .55, .012), turn=4)
-    world.furnish('rug', (.2, .75, 0), 3, '#b9a78c'); world.furnish('cup', (.25, .5, .42), 30); world.furnish('books', (.8, .62, .42), 12); world.furnish('lamp', (2.25, 2.2, 0)); world.furnish('shelf', (-2.35, 2.48, 0)); world.furnish('plant', (2.75, .9, 0), 0, '#a8927c')
-    for x in (.35, 1.2): world.furnish('frame', (x, 2.66, 1.75))
-    for y in (-1.85, 1.15): world.furnish('curtain', (-3.05, y, .15), colour='#efe6d6')
-    cam = cine.camera((1.9, -3.4, 1.35), (-.15, 1.4, .85), 27, 5.6, focus=(.4, .8, .6)); cine.move(cam, {1: (2.1, -3.5, 1.35), frames: (1.5, -3.0, 1.3)})
-    return dict(bloom=.25)
+def living(frames=72, mood=.0):
+    """A lived-in flat with tall windows, in the sun of a clear afternoon."""
+    # needs: kloofendal_48d_partly_cloudy_puresky wood_floor plastered_wall sofa_02 mid_century_lounge_chair Ottoman_01 modern_coffee_table_01 drawer_cabinet
+    # modern_wooden_cabinet side_table_tall_01 pachira_aquatica_01 potted_plant_01 potted_plant_04 planter_pot_clay throw_pillows_01 decorative_book_set_01 tea_set_01 Ukulele_01
+    # fancy_picture_frame_01 fancy_picture_frame_02 hanging_picture_frame_03 standing_picture_frame_02 wall_clock wicker_basket_02 modular_urban_apartments_facade tree_small_02
+    # and small things that are left out when missing: magnifying_glass_01 anthurium_botany_01 calathea_orbifolia_01 boombox ceramic_vase_02 antique_ceramic_vase_01 mantel_clock_01 ornate_mirror_01
+    places.living_room()
+    cam = cine.camera((2.0, -2.35, 1.32), (-.35, 1.6, .95), 25, 5.6, focus=(.4, 1.2, .6)); cine.move(cam, {1: (2.15, -2.45, 1.32), frames: (1.75, -2.1, 1.28)})
+    return dict(bloom=.2)
 
-def night(frames=72, mood=-.8):
+
+def kitchen(frames=72, mood=.0):
+    """Breakfast on a wooden table in an old kitchen, in low morning sun."""
+    # needs: kloofendal_48d_partly_cloudy_puresky floor_tiles_06 plastered_wall wood_table_001 wooden_table_02 painted_wooden_chair_01 painted_wooden_cabinet electric_stove
+    # brass_pan_01 brass_pot_01 brass_pot_02 jug_01 tea_set_01 croissant wooden_cutting_board wooden_bowl_01 food_apple_01 lemon food_pears_asian_01 food_lime_01 food_pomegranate_01
+    # food_avocado_01 ceramic_vase_01 ceramic_vase_02 ceramic_vase_04 wicker_basket_01 wicker_basket_02 modern_ceiling_lamp_01 shrub_04 planter_pot_clay calathea_orbifolia_01
+    # tree_small_02 shrub_02 leafy_grass brass_goblets brass_vase_02 antique_ceramic_vase_01 mantel_clock_01 wall_clock CheeseBox_01
+    places.kitchen_room()
+    cam = cine.camera((1.05, -1.75, 1.32), (-.15, 1.2, .98), 30, 3.5, focus=(.2, -.05, .85)); cine.move(cam, {1: (1.15, -1.85, 1.34), frames: (.90, -1.6, 1.28)})
+    return dict(bloom=.2)
+
+
+def talk(frames=96, mood=.1):
+    """Someone speaks to us at home. voice.wav and voice.json (the lines create_speech returned) lie beside the scene file."""
+    # needs: cast and what living() needs
+    living(frames)
+    p = people.meet('amara', loc=(-.2, -.6, 0), turn=6, detail=3); motion.act(p, 'talk', begin=2, speed=.8)
+    people.face(p, {'mouthSmile': .22, 'browInnerUp': .08}); people.blink(p, seed=2)
+    if os.path.exists('voice.json'): people.talk(p, json.load(open('voice.json', encoding='utf8')), 6, 'voice.wav')
+    a, b = (.25, -2.35, 1.50), (.18, -2.10, 1.50)
+    cam = cine.camera(a, (-.12, -.6, 1.44), 55, 2.8); cine.move(cam, {1: a, frames: b}, 'LINEAR'); cine.follow(cam, p); motion.look(p, cam, 1, 1, .7)
+    cine.area('key', (-1.3, -2.3, 1.9), (-.2, -.6, 1.5), 1.2, 38, '#fff0dc')
+    return dict(bloom=.15)
+
+
+def street(frames=96, mood=-.25):
+    """A quiet city street of old town houses in the morning sun; two people walk by."""
+    # needs: kloofendal_48d_partly_cloudy_puresky modular_urban_apartments_facade red_brick_03 red_bricks_04 brick_4 asphalt_02 concrete_floor_worn_001 forest_ground_04 cast
+    # tree_small_02 grass_medium_01 weed_plant_02 street_lamp_01 covered_car fire_hydrant metal_trash_can trashbag utility_box_01 utility_box_02 cardboard_box_01 planter_box_01 water_manhole_cover
+    # and in the shop windows: decorative_book_set_01 wooden_bookshelf_worn potted_plant_01 potted_plant_04 dining_chair_02 jug_01 mantel_clock_01 ceramic_vase_02
+    places.daylight('kloofendal_48d_partly_cloudy_puresky', (-.8, .55), 1.35, 5.5)
+    places.avenue()
+    places.passer_by('kofi', [(5.6, 8, .13), (5.6, 2, .13), (5.6, -6, .13)])
+    places.passer_by('mei', [(-5.3, 9 + k * 2, .13) for k in range(6)], cloth=False, strands=20000)
+    cam = cine.camera((1.6, -5.2, 1.5), (.6, 14, 2.6), 30, 5.6, focus=(5.4, 4, 1.3)); cine.move(cam, {1: (1.6, -5.4, 1.5), frames: (1.3, -4.0, 1.5)}, 'LINEAR')
+    cine.haze((90, 200, 40), (0, 70, 18), .0016, '#ffe9cc', .7)
+    return dict(bloom=.2)
+
+
+def night(frames=72, mood=-.9):
     """A wet shopping street at night, with rain."""
-    # needs: asphalt_02 red_brick_03 plastered_wall street_lamp_01 people; what is missing is replaced by built-in materials
-    world.sky(20.6, clouds=.6, stars=.2, strength=.6); world.street(lit=.45, wet=.75, signs=('RAMEN', 'HOTEL', 'BOOKS', 'CAFE'))
-    for k, (x, y) in enumerate(((2.9, 6), (-2.9, 13), (2.9, 24))):
-        c = world.car(('#7a1212', '#d8d8dc', '#1a2a44')[k], lights=k == 1, seed=k); c.location = (x, y, 0); c.rotation_euler = (0, 0, 0 if x > 0 else math.pi)
-    p = people.person('male', top='#23272e', bottom='#1a1c20', trousers='wool', fabric_='wool', hair_length=.05, loc=(-.6, -4.2, 0), turn=180); world.act(p, 'walk')
-    world.weather('rain', (0, 1.5, 0), (13, 18, 8), 1.0); cine.haze((60, 160, 30), (0, 60, 14), .004, '#a8b8e0')
+    # needs: moonless_golf and what street() needs; what is missing is replaced by built-in materials
+    library.sky('moonless_golf', .035, tint='#7f9cff') if library.has('moonless_golf') else world.sky(20.6, clouds=.6, stars=.2, strength=.6)
+    places.avenue(lit=.5, wet=.95, shops=1.0, signs=('RAMEN', 'HOTEL', 'BOOKS', 'CAFE', 'JAZZ'), seed=8)
+    places.passer_by('leo', [(-.6, -4.2 + k * 2, 0) for k in range(5)])
+    world.weather('rain', (0, 1.5, 0), (13, 18, 8), .8, light=.6); cine.haze((60, 160, 30), (0, 60, 14), .004, '#a8b8e0')
     cam = cine.camera((-1.1, -9.2, 1.35), (.3, 8, 2.7), 30, 2.0, focus=(-.6, -4.2, 1.3)); cine.move(cam, {1: (-1.1, -9.4, 1.35), frames: (-1.0, -8.2, 1.35)}, 'LINEAR')
-    return dict(bloom=.5)
+    return dict(bloom=.45)
+
+
+def coast(frames=96, mood=.45):
+    """Turf and flowers high above the sea; the cliffs curve away into the haze."""
+    # needs: kloppenheim_06_puresky coastal_cliff_01 rock_face_01 rock_face_02 rock_2 leafy_grass grass_medium_01 grass_medium_02 flower_empodium flower_ursinia dandelion_01 wild_rooibos_bush shrub_02
+    # rock_moss_set_01 rock_moss_set_02 namaqualand_boulder_02 namaqualand_boulder_03 namaqualand_boulder_04 boulder_01
+    places.daylight('kloppenheim_06_puresky', (.75, -.35), .8, 11, '#ffd6a8', height=22)
+    at = places.coast()
+    cine.haze((1400, 1400, 1400), (0, 250, 0), .0006, '#dfe6ee', .5)
+    a = (-1.2, -5.0, at(-1.2, -5) + 1.55)
+    cam = cine.camera(a, (2, 60, at(0, 0) - 5.0), 26, 8, focus=(2, 8, at(2, 8) + .3)); cam.data.clip_end = 12000; cine.move(cam, {1: a, frames: (-.6, -4.0, at(-.6, -4) + 1.55)})
+    return dict(bloom=.25)
 
 
 def product(frames=96, mood=.6):

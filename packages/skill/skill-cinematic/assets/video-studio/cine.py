@@ -1,4 +1,4 @@
-"""Cinematic building blocks for Blender 5: materials, architecture, petals, water, sky, light, lens, film finish.
+"""Cinematic building blocks for Blender 4.5 and newer: materials, architecture, petals, water, sky, light, lens, film finish.
 
 Use it from a scene script run with:  blender --background --python scene.py
     import sys; sys.path.insert(0, r"<this folder>"); import cine
@@ -30,27 +30,47 @@ def reset(width=1080, height=1920, fps=24, frames=96):
     return s
 
 
-def render_settings(samples=192, percent=100, exposure=0.0, look='AgX - Medium High Contrast', motion_blur=False, bounces=7):
-    """Cycles on the best device here, adaptive sampling, denoising, filmic colour."""
+def nodes_of(owner):
+    """The node tree of a material, world or light. Blender 4 has to be asked for one; later versions always have it."""
+    if owner.node_tree is None:
+        owner.use_nodes = True
+    return owner.node_tree
+
+
+def cards(way=None):
+    """The graphics cards Cycles can use here in one way, or in any."""
+    prefs = bpy.context.preferences.addons['cycles'].preferences
+    prefs.get_devices()
+    return [d.name for d in prefs.devices if d.type != 'CPU' and way in (None, d.type)]
+
+
+def use_gpu():
+    """Let Cycles render on the graphics card, by the fastest way it knows here. Returns (way, a sentence that says so)."""
     s = bpy.context.scene
     s.render.engine = 'CYCLES'
     prefs = bpy.context.preferences.addons['cycles'].preferences
-    device = 'CPU'
-    for kind in ('OPTIX', 'CUDA', 'HIP', 'METAL', 'ONEAPI'):
+    for way in ('OPTIX', 'CUDA', 'HIP', 'METAL', 'ONEAPI'):
         try:
-            prefs.compute_device_type = kind
-        except TypeError:
+            prefs.compute_device_type = way
+        except TypeError:  # This Blender or this system does not know it.
             continue
-        prefs.get_devices()
-        found = [d for d in prefs.devices if d.type == kind]
+        found = cards(way)
         if found:
             for d in prefs.devices:
-                d.use = d.type == kind
-            device = kind
-            break
-    s.cycles.device = 'CPU' if device == 'CPU' else 'GPU'
-    s.cycles.samples, s.cycles.use_adaptive_sampling, s.cycles.adaptive_threshold = samples, True, 0.02 if samples < 100 else 0.012
-    s.cycles.adaptive_min_samples = min(samples, 32)
+                d.use = d.type == way
+            s.cycles.device = 'GPU'
+            return way, f"the graphics card, {' + '.join(found)} ({way})"
+    s.cycles.device = 'CPU'
+    return 'CPU', 'the PROCESSOR: no usable graphics card was found, so this is 10 to 30 times slower. A newer graphics driver often helps'
+
+
+def render_settings(samples=192, percent=100, exposure=0.0, look='AgX - Medium High Contrast', motion_blur=False, bounces=None):
+    """Cycles on the best device here, adaptive sampling, denoising, filmic colour. bounces: how often light may turn; by itself
+    more where there is solid glass, which goes dark without."""
+    s = bpy.context.scene
+    device, said = use_gpu()
+    s.cycles.samples, s.cycles.use_adaptive_sampling, s.cycles.adaptive_threshold = samples, True, 0.04 if samples < 100 else 0.012
+    s.cycles.adaptive_min_samples = min(samples, 16)
     s.cycles.use_denoising = True
     try:
         s.cycles.denoiser = 'OPENIMAGEDENOISE'
@@ -64,10 +84,13 @@ def render_settings(samples=192, percent=100, exposure=0.0, look='AgX - Medium H
             s.cycles.denoising_use_gpu = True
         if hasattr(s.render, 'compositor_device'):
             s.render.compositor_device = 'GPU'
-    if hasattr(s.cycles, 'volume_biased'):
-        s.cycles.volume_biased, s.cycles.volume_step_rate, s.cycles.volume_max_steps = True, 2, 128
+    if hasattr(s.cycles, 'volume_biased'):  # From Blender 5. Before, all volumes were drawn in steps.
+        s.cycles.volume_biased = True
+    s.cycles.volume_step_rate, s.cycles.volume_max_steps = 2, 128
+    s.cycles.volume_bounces = 0  # Said aloud because the usual value differs between versions, and with it how bright haze is.
+    bounces = bounces or (8 if _solid_glass() else 5)
     s.cycles.max_bounces, s.cycles.transparent_max_bounces = bounces, 12
-    s.cycles.diffuse_bounces, s.cycles.glossy_bounces, s.cycles.transmission_bounces = min(3, bounces), min(4, bounces), bounces
+    s.cycles.diffuse_bounces, s.cycles.glossy_bounces, s.cycles.transmission_bounces = min(3, bounces), min(3, bounces), bounces
     s.cycles.caustics_reflective = s.cycles.caustics_refractive = False
     s.cycles.sample_clamp_indirect = 6
     s.render.use_persistent_data = True
@@ -79,9 +102,20 @@ def render_settings(samples=192, percent=100, exposure=0.0, look='AgX - Medium H
     except TypeError:
         s.view_settings.look = 'None'
     s.view_settings.exposure = exposure
-    name_ = next((d.name for d in prefs.devices if d.use and d.type == device), '')
-    print('cine: rendering on', f'the graphics card, {name_} ({device})' if device != 'CPU' else 'the PROCESSOR: no usable graphics card was found, so this is 10 to 30 times slower')
+    print('cine: rendering on', said)
     return device
+
+
+def _solid_glass():
+    """Whether anything bends light on its way through."""
+    for m in bpy.data.materials:
+        for n in m.node_tree.nodes if m.users and m.node_tree else ():
+            if n.type in ('BSDF_GLASS', 'BSDF_REFRACTION'):
+                return True
+            through = n.inputs.get('Transmission Weight')
+            if through is not None and (through.is_linked or through.default_value > 0):
+                return True
+    return False
 
 
 def scratch(name='studio'):
@@ -132,7 +166,11 @@ def render(path, frame=None):
     s.render.image_settings.file_format = 'PNG'
     s.render.image_settings.color_depth = '8'
     s.render.filepath = path
+    if os.path.exists(path):
+        os.remove(path)
     bpy.ops.render.render(write_still=True)
+    if not os.path.exists(path):  # Blender reports a full graphics card, but goes on.
+        raise RuntimeError(f'Blender made no picture of frame {s.frame_current}; often the graphics card is full: use fewer or lighter things')
     return path
 
 # ---------------------------------------------------------------- objects
@@ -297,12 +335,10 @@ def scatter(name, pieces, places, parent=None):
     """Put pieces (a collection) at places [(position, euler, scale), ...]; tens of thousands are fine."""
     me = bpy.data.meshes.new(name)
     me.from_pydata([tuple(p[0]) for p in places], [], [])
-    rot = me.attributes.new('rot', 'FLOAT_VECTOR', 'POINT')
-    scl = me.attributes.new('scl', 'FLOAT_VECTOR', 'POINT')
-    pick = me.attributes.new('pick', 'INT', 'POINT')
-    rot.data.foreach_set('vector', [v for p in places for v in p[1]])
-    scl.data.foreach_set('vector', [v for p in places for v in (p[2] if hasattr(p[2], '__len__') else (p[2],) * 3)])
-    pick.data.foreach_set('value', [random.randrange(1 << 16) for _ in places])
+    # Fill each one before making the next: in Blender 4 a new one moves the others, and what points to them is lost.
+    me.attributes.new('rot', 'FLOAT_VECTOR', 'POINT').data.foreach_set('vector', [v for p in places for v in p[1]])
+    me.attributes.new('scl', 'FLOAT_VECTOR', 'POINT').data.foreach_set('vector', [v for p in places for v in (p[2] if hasattr(p[2], '__len__') else (p[2],) * 3)])
+    me.attributes.new('pick', 'INT', 'POINT').data.foreach_set('value', [random.randrange(1 << 16) for _ in places])
     o = link(bpy.data.objects.new(name, me), parent)
     m = o.modifiers.new('instances', 'NODES')
     m.node_group = _instancer(pieces)
@@ -374,7 +410,7 @@ class Nodes:
         return n.outputs[0]
 
     def ramp(self, fac, stops, mode='LINEAR'):
-        n = self.add('ShaderNodeValToRGB', {'Fac': fac})
+        n = self.add('ShaderNodeValToRGB', {0: fac})
         r = n.color_ramp
         r.interpolation = mode
         while len(r.elements) < len(stops):
@@ -406,8 +442,7 @@ class Nodes:
 
 def material(name):
     m = bpy.data.materials.new(name)
-    m.use_nodes = True
-    t = Nodes(m.node_tree)
+    t = Nodes(nodes_of(m))
     t.n.clear()
     out = t.add('ShaderNodeOutputMaterial')
     p = t.add('ShaderNodeBsdfPrincipled')
@@ -1195,16 +1230,16 @@ def rock(name, size, mat, seed=0, detail=5):
     bm = bmesh.new()
     bmesh.ops.create_icosphere(bm, subdivisions=detail, radius=1)
     off = Vector((seed * 13.7, seed * 5.1, seed * 9.3))
+    big = Vector(size if hasattr(size, '__len__') else (size,) * 3)  # In the mesh: scatter() would drop an object's own scale.
     for v in bm.verts:
         d = v.co.normalized()
         cut = min(1.0, .72 + .5 * abs(noise.cell(d * 1.7 + off)))
-        v.co = d * (cut + .28 * noise.noise(d * 1.4 + off) + .10 * noise.noise(d * 4 + off) + .035 * noise.noise(d * 13 + off))
+        v.co = big * (d * (cut + .28 * noise.noise(d * 1.4 + off) + .10 * noise.noise(d * 4 + off) + .035 * noise.noise(d * 13 + off)))
     me = bpy.data.meshes.new(name)
     bm.to_mesh(me)
     bm.free()
     me.materials.append(mat)
     o = link(bpy.data.objects.new(name, me))
-    o.scale = size if hasattr(size, '__len__') else (size,) * 3
     with bpy.context.temp_override(object=o, active_object=o, selected_objects=[o], selected_editable_objects=[o]):
         bpy.ops.object.shade_smooth_by_angle(angle=math.radians(32))
     return o
@@ -1250,8 +1285,7 @@ def dust(size, loc, density=0.05, colour='#ff9a55', drift=(0.4, 0, 0.02), height
     """Low rolling dust: thick near the ground, torn into clouds, drifting with time."""
     o = box('dust', size, loc, bevel=0)
     m = bpy.data.materials.new('dust')
-    m.use_nodes = True
-    t = Nodes(m.node_tree)
+    t = Nodes(nodes_of(m))
     t.n.clear()
     w = t.add('ShaderNodeNewGeometry').outputs['Position']
     mp = t.add('ShaderNodeMapping', {'Vector': w})
@@ -1379,8 +1413,7 @@ def dusk_sky(horizon='#f2b796', mid='#b8502f', top='#3a1512', clouds=0.6, streng
     """A burning sky with torn cloud layers."""
     w = bpy.data.worlds.new('dusk')
     bpy.context.scene.world = w
-    w.use_nodes = True
-    t = Nodes(w.node_tree)
+    t = Nodes(nodes_of(w))
     t.n.clear()
     d = t.add('ShaderNodeTexCoord').outputs['Generated']
     z = t.add('ShaderNodeSeparateXYZ', {0: d}).outputs[2]
@@ -1430,8 +1463,7 @@ def haze(size, loc, density=0.01, colour='#ffb088', anisotropy=0.6):
     """Thin air that shows the light; keep the density low."""
     o = box('haze', size, loc, bevel=0)
     m = bpy.data.materials.new('haze')
-    m.use_nodes = True
-    t = Nodes(m.node_tree)
+    t = Nodes(nodes_of(m))
     t.n.clear()
     s = t.add('ShaderNodeVolumeScatter', {'Color': rgb(colour), 'Density': density, 'Anisotropy': anisotropy})
     t.l.new(s.outputs[0], t.add('ShaderNodeOutputMaterial').inputs['Volume'])
@@ -1464,7 +1496,7 @@ def follow(cam, target, height=None):
     e = empty('focus')
     e.parent = target
     if target.type == 'ARMATURE':
-        e.parent_type, e.parent_bone = 'BONE', 'chest'
+        e.parent_type, e.parent_bone = 'BONE', next(b for b in ('head', 'chest') if b in target.data.bones)
     elif height is not None:
         e.location = (0, 0, height)
     cam.data.dof.focus_object = e
@@ -1485,36 +1517,68 @@ def move(obj, keys, ease='BEZIER'):
 
 def finish(bloom=0.35, threshold=1.0, vignette=0.35, grain=0.03, dispersion=0.0):
     """What a lens and film add: glow around lights, darker corners, a hint of colour fringing."""
-    s = bpy.context.scene
     try:
-        if hasattr(s, 'compositing_node_group'):
-            tree = bpy.data.node_groups.new('finish', 'CompositorNodeTree')
-            tree.interface.new_socket('Image', in_out='OUTPUT', socket_type='NodeSocketColor')
-            s.compositing_node_group = tree
-            out = tree.nodes.new('NodeGroupOutput')
-        else:
-            s.use_nodes = True
-            tree = s.node_tree
-            tree.nodes.clear()
-            out = tree.nodes.new('CompositorNodeComposite')
-        n, l = tree.nodes, tree.links
-        img = n.new('CompositorNodeRLayers').outputs['Image']
-        g = n.new('CompositorNodeGlare')
-        for key, value in (('Type', 'Bloom'), ('Threshold', threshold), ('Strength', bloom), ('Size', .6), ('Quality', 'High')):
-            if key in g.inputs:
-                try:
-                    g.inputs[key].default_value = value
-                except TypeError:
-                    pass
-        l.new(img, g.inputs['Image'])
-        img = g.outputs['Image']
-        if dispersion:
-            d = n.new('CompositorNodeLensdist')
-            if 'Dispersion' in d.inputs:
-                d.inputs['Dispersion'].default_value = dispersion
-            l.new(img, d.inputs['Image'])
-            img = d.outputs['Image']
-        l.new(img, out.inputs[0])
-        s.render.use_compositing = True
+        _finish(bloom, threshold, dispersion)
     except Exception as error:  # A changed compositor only costs the finish, not the render.
         print('cine: no compositor finish:', error)
+
+
+def _strands(t):
+    """The picture with crisp hair. Cleaning smooths what guides it first, and strands thinner than a pixel look like noise to it.
+    So the hair is cleaned once more with the raw guides, and only the hair, which the shaders mark in a pass of its own."""
+    bpy.context.scene.render.engine = 'CYCLES'  # Only then does it offer its passes.
+    view = bpy.context.view_layer
+    hairy = [m.node_tree for m in bpy.data.materials if m.users and m.node_tree and any(n.bl_idname == 'ShaderNodeBsdfHairPrincipled' for n in m.node_tree.nodes)]
+    if not hairy:
+        return t.add('CompositorNodeRLayers').outputs['Image']
+    view.cycles.denoising_store_passes = True
+    if 'hair' not in view.aovs:
+        aov = view.aovs.add()
+        aov.name, aov.type = 'hair', 'VALUE'
+    for tree in hairy:
+        mark = tree.nodes.new('ShaderNodeOutputAOV')
+        mark.aov_name = 'hair'
+        mark.inputs['Value'].default_value = 1
+    out = t.add('CompositorNodeRLayers').outputs
+    d = t.add('CompositorNodeDenoise', {'Image': out['Noisy Image'], 'Albedo': out['Denoising Albedo'], 'Normal': out['Denoising Normal']})
+    if hasattr(d, 'prefilter'):  # Before Blender 5 this was not a socket.
+        d.prefilter = 'NONE'
+    else:
+        d.inputs['Prefilter'].default_value = 'None'
+    return t.mix(t.math('MULTIPLY', out['hair'], .9, True), out['Image'], d.outputs[0])
+
+
+def _finish(bloom=0.35, threshold=1.0, dispersion=0.0):
+    s = bpy.context.scene
+    stack = hasattr(s, 'compositor_effects')  # From Blender 5.3; one tree for a scene in 5.0; the scene's own nodes before.
+    if stack or hasattr(s, 'compositing_node_group'):
+        tree = bpy.data.node_groups.new('finish', 'CompositorNodeTree')
+        tree.interface.new_socket('Image', in_out='OUTPUT', socket_type='NodeSocketColor')
+        if stack:
+            s.compositor_effects.clear()
+            s.compositor_effects.new('finish').node_group = tree
+        else:
+            s.compositing_node_group = tree
+        out = tree.nodes.new('NodeGroupOutput')
+    else:
+        s.use_nodes = True
+        tree = s.node_tree
+        tree.nodes.clear()
+        out = tree.nodes.new('CompositorNodeComposite')
+    n, l = tree.nodes, tree.links
+    img = _strands(Nodes(tree))
+    g = n.new('CompositorNodeGlare')
+    if hasattr(g, 'glare_type'):  # Before Blender 5 these two were not sockets.
+        g.glare_type, g.quality = 'BLOOM', 'HIGH'
+    for key, value in (('Type', 'Bloom'), ('Threshold', threshold), ('Strength', bloom), ('Size', .6), ('Quality', 'High')):
+        if key in g.inputs:
+            g.inputs[key].default_value = value
+    l.new(img, g.inputs['Image'])
+    img = g.outputs['Image']
+    if dispersion:
+        d = n.new('CompositorNodeLensdist')
+        d.inputs['Dispersion'].default_value = dispersion
+        l.new(img, d.inputs['Image'])
+        img = d.outputs['Image']
+    l.new(img, out.inputs[0])
+    s.render.use_compositing = True

@@ -20,6 +20,8 @@ export function desktopRuntimeFileExclusion(
   if (/\.(?:[cm]?[jt]s|css)\.map$/u.test(file)) return 'source map'
   if (/\.d\.[cm]?ts$/u.test(file)) return 'TypeScript declaration'
   if (/\.tsbuildinfo$/u.test(file)) return 'TypeScript build cache'
+  // Running a skill's scripts in the checkout leaves these beside them; Python writes its own where it can.
+  if (parts.includes('__pycache__')) return 'Python bytecode cache'
   const packageParts = parts.slice(parts.lastIndexOf('node_modules') + 1)
   const nameParts = packageParts[0]?.startsWith('@') ? 2 : 1
   const name = packageParts.slice(0, nameParts).join('/')

@@ -2,9 +2,9 @@ import { readInstallerLocales, renderInstallerStrings } from './installer-locale
 import { officePackageDirectories } from '../../../scripts/libreoffice-packages.mjs'
 import { sharedTextureAddonNames, verifySharedTextureAddons } from './verify-shared-texture.mjs'
 import { X509Certificate } from 'node:crypto'
-import { readFileSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import { readFile, writeFile } from 'node:fs/promises'
-import { join, relative, sep } from 'node:path'
+import { join, relative, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
@@ -79,6 +79,7 @@ export function createElectronBuilderConfig(
   let dshDestination
   let windowsCode = []
   const receiverBase = `lib/native/${resolvedPlatform}-${resolvedArch}/frame-forwarding`
+  const videoLibrary = videoLibraryResources(env)
   const unpack = [`${receiverBase}.json`, '**/*.{node,dylib,dll,so,exe}', '**/*.so.*', '**/spawn-helper', '**/@hackdevcode/node-addon-system-linux-x64/bin/landlock-run', '**/@vscode/ripgrep-*/bin/rg',
     `**/node_modules/@deepseek-ai/libreoffice-kit-${resolvedPlatform}-${resolvedArch}/**/*`,
     // LaunchServices opens the Computer Use helper as an application, so every file of its bundles stays on disk.
@@ -201,6 +202,7 @@ export function createElectronBuilderConfig(
       { from: buildPaths.runtime, to: 'runtime' },
       // On-demand Official bundles install from these files; the registry does not carry them.
       { from: buildPaths.officialBundles, to: 'official-bundles' },
+      ...videoLibrary,
       { from: fileURLToPath(new URL('../resources/icon-windows.png', import.meta.url)), to: 'icon.png' },
       // Tray icons: Windows bitmaps and the Linux PNG; macOS keeps the Dock and ships no menu bar icon.
       ...(packagesWindows ? [{ from: fileURLToPath(new URL('../resources/tray-windows.ico', import.meta.url)), to: 'tray.ico' }] : []),
@@ -231,6 +233,9 @@ export function createElectronBuilderConfig(
       writeUpdateInfo: false,
     },
     beforePack: async context => {
+      process.stderr.write(videoLibrary.length === 0
+        ? 'desktop package: no video library; the video studio will have to download people and scans\n'
+        : `desktop package: video library from ${videoLibrary[0].from}\n`)
       await verifySharedTextureAddons(fileURLToPath(new URL('..', import.meta.url)), { platform: resolvedPlatform, arch: resolvedArch })
       const office = await officePackageDirectories(buildPaths.dsh, { platform: resolvedPlatform, arch: resolvedArch })
       const patterns = office.map(directory => `**/${relative(buildPaths.dsh, directory).split(sep).join('/')}/**/*`)
@@ -334,6 +339,25 @@ export function createElectronBuilderConfig(
     detectUpdateChannel: false,
     publish,
   }
+}
+
+/**
+ * Find the people and scans for the video studio, about 1.5 GB that skill-cinematic/tools/bundle.py gathers. They go beside
+ * the archive, because Blender cannot read inside one. A checkout that has not built them packages without them.
+ * @param {NodeJS.ProcessEnv} env - HACKDEV_VIDEO_LIBRARY names another folder, or `none` to leave the library out.
+ * @param {string} [built] - where this checkout builds the library.
+ * @returns {{ from: string, to: string }[]} the resource to copy, or none.
+ * @throws when the named folder is missing, or a folder holds only part of a library.
+ */
+export function videoLibraryResources(env, built = fileURLToPath(new URL('../../../.hackdev/assets/bundle', import.meta.url))) {
+  const named = env.HACKDEV_VIDEO_LIBRARY || undefined
+  if (named === 'none' || (named === undefined && !existsSync(built))) return []
+  const from = resolve(named ?? built)
+  const missing = ['index.json', 'LICENSE.txt', 'cast'].filter(entry => !existsSync(join(from, entry)))
+  if (missing.length > 0) {
+    throw new Error(`desktop package: ${from} is not a complete video library (no ${missing.join(', ')}); build it with skill-cinematic/tools/bundle.py, or set HACKDEV_VIDEO_LIBRARY=none`)
+  }
+  return [{ from, to: 'video-library' }]
 }
 
 /**

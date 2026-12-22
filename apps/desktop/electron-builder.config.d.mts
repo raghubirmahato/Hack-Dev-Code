@@ -25,7 +25,7 @@ export interface DesktopElectronBuilderConfig {
   ]
   readonly extraMetadata: { readonly dshDesktopAppId: string; readonly dshDesktopUpdateChannel: string }
   readonly asarUnpack: readonly string[]
-  readonly extraResources: readonly { readonly from: string, readonly to: 'runtime' | 'official-bundles' | 'icon.png' | 'tray.ico' | 'tray.png' }[]
+  readonly extraResources: readonly { readonly from: string, readonly to: 'runtime' | 'official-bundles' | 'video-library' | 'icon.png' | 'tray.ico' | 'tray.png' }[]
   readonly mac: {
     readonly extendInfo: {
       readonly CFBundleLocalizations: readonly string[]
