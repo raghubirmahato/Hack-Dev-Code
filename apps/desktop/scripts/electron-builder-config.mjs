@@ -314,7 +314,7 @@ export function createElectronBuilderConfig(
       // What the desktop tools use; apt installs these too unless told not to, and the app runs without them.
       recommends: [
         'python3-gi', 'gir1.2-atspi-2.0', 'at-spi2-core', 'imagemagick', 'tesseract-ocr', 'libglib2.0-bin',
-        'xdotool', 'wmctrl', 'xclip', 'x11-utils', 'wl-clipboard', 'ydotool',
+        'xdotool', 'wmctrl', 'xclip', 'x11-utils', 'wl-clipboard', 'ydotool', 'bubblewrap',
       ],
       afterInstall: fileURLToPath(new URL('./linux/after-install.tpl', import.meta.url)),
       afterRemove: fileURLToPath(new URL('./linux/after-remove.tpl', import.meta.url)),

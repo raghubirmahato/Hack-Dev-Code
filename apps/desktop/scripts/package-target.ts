@@ -544,6 +544,12 @@ export async function packageTarget(
       '--pack-destination',
       buildPaths.packedLandlock,
     ], buildEnv, REPOSITORY_ROOT)
+    if (target.platform === 'win32') return
+    await executePreparation(['run', 'build:native-system'], buildEnv, REPOSITORY_ROOT)
+    await executePreparation([
+      'exec', 'tsx', 'apps/desktop/scripts/pack-system-addon.ts',
+      '--target', `${target.platform}-${target.arch}`, '--out', buildPaths.packedLandlock,
+    ], buildEnv, REPOSITORY_ROOT)
   }
   const prepareRuntime = () => executePreparation(
     ['run', 'prepare:runtime', ...(signPrimaryRuntime ? ['--defer-primary-runtime-smoke'] : [])], downloadEnv)

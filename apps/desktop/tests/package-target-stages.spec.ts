@@ -60,6 +60,7 @@ it.each([false, true])('smokes the local Linux payload after packaging with dir=
   const invocation = parseDesktopPackageInvocation(directory ? ['--dir', '--unsigned'] : ['--unsigned'], 'linux', 'x64')
   await packageTarget(invocation, {}, run)
   expect(stages[0]).toBe('run build --profile local')
+  expect(stages.findIndex(stage => stage.startsWith('exec tsx apps/desktop/scripts/pack-system-addon.ts --target linux-x64 '))).toBeGreaterThan(0)
   expect(stages.slice(-5)).toEqual([
     'run prepare:runtime', 'run prepare:packages', 'run prepare:dsh',
     `exec electron-builder --config electron-builder.config.mjs --linux --x64 --publish never${directory ? ' --dir' : ''}`,
@@ -86,6 +87,8 @@ it.each(['mac-arm64', 'mac-x64', 'win-x64'] as const)('builds %s native addons b
     const native = `run build:native --arch ${invocation.target.arch}`
     expect(stages.filter(stage => stage.startsWith('run build'))).toEqual([
       mode === '--unsigned' ? 'run build --profile local' : 'run build:official', native,
+      // The Session lock's addon, which Windows does without.
+      ...target === 'win-x64' ? [] : ['run build:native-system'],
     ])
     const pack = mode === '--unsigned' ? 'exec tsx apps/desktop/scripts/pack-local-packages.ts' : 'run release:pack'
     const packIndex = stages.findIndex(stage => stage.startsWith(pack))

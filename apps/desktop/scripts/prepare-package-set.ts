@@ -35,6 +35,7 @@ const REPOSITORY_ROOT = resolve(APP_ROOT, '..', '..')
 
 const REQUIRED_DEPENDENCY_SECTIONS = ['dependencies', 'peerDependencies'] as const
 const OPTIONAL_DEPENDENCY_SECTION = 'optionalDependencies'
+const SYSTEM_ADDON_PACKAGE = '@hackdevcode/node-addon-system'
 
 /** Packed package information needed to form the local Desktop closure. */
 export interface PackedDesktopPackage {
@@ -144,6 +145,18 @@ export function assertDesktopHostPackageFiles(files: readonly string[]): void {
 }
 
 /**
+ * Require the platform half of the Session lock. It is an optional dependency, so an install without it succeeds and
+ * the app fails only when a person starts a Session. Windows locks without it.
+ * @param names - Selected package names.
+ * @param target - Platform and architecture of the installer payload.
+ */
+export function assertSystemAddon(names: readonly unknown[], target: ReturnType<typeof desktopTargetPlatform>): void {
+  if (target.platform === 'win32' || !names.includes(SYSTEM_ADDON_PACKAGE)) return
+  const needed = `${SYSTEM_ADDON_PACKAGE}-${target.platform}-${target.arch}`
+  if (!names.includes(needed)) throw new Error(`desktop package set: packed inputs omit ${needed}, without which no Session can start`)
+}
+
+/**
  * Prepare a package set from release tarball directories.
  * @param inputs - Release tarball directories.
  * @param output - Destination package-set directory.
@@ -156,6 +169,7 @@ export function prepareDesktopPackageSet(
   const host = selected.find(packed => packed.manifest.name === DESKTOP_HOST_PACKAGE)
   if (host === undefined) throw new Error(`desktop package set: selected closure omits ${DESKTOP_HOST_PACKAGE}`)
   assertDesktopHostPackageFiles(tarballFiles(host.tarball))
+  assertSystemAddon(selected.map(packed => packed.manifest.name), target)
   rmSync(output, { recursive: true, force: true })
   const packageDir = join(output, DESKTOP_PACKAGES_DIR)
   mkdirSync(packageDir, { recursive: true })

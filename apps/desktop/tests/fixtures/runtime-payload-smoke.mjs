@@ -21,6 +21,23 @@ const resourcesRuntime = process.argv[3] ?? join(dirname(root), 'runtime')
 const requireRuntime = createRequire(join(root, 'package.json'))
 const scratch = mkdtempSync(join(tmpdir(), 'dsh-runtime-payload-'))
 
+/** A Session starts only once its log is locked; Windows locks without the addon. */
+async function checkSessionLock() {
+  if (process.platform === 'win32') return
+  const { open } = await import('node:fs/promises')
+  const { tryLockExclusive } = await import(pathToFileURL(requireRuntime.resolve('@hackdevcode/node-addon-system/flock')).href)
+  const path = join(scratch, 'session.lock')
+  const first = await open(path, 'w'), second = await open(path, 'r+')
+  try {
+    await tryLockExclusive(first.fd)
+    await assert.rejects(tryLockExclusive(second.fd), { syscall: 'flock' })
+  } finally {
+    await first.close()
+    await second.close()
+  }
+  console.log('runtime payload: Session lock acquired and enforced')
+}
+
 /** Spawn only a fixed Node program and await the terminal's drained exit event. */
 async function checkPty() {
   const pty = requireRuntime('node-pty')
@@ -151,6 +168,7 @@ try {
   console.error('runtime payload: html')
   checkHtml()
   console.error('runtime payload: pty')
+  await checkSessionLock()
   await checkPty()
   console.error('runtime payload: search')
   await checkSearch()

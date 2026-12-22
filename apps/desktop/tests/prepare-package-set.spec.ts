@@ -6,12 +6,14 @@ import { join } from 'node:path'
 import { DESKTOP_HOST_RUNTIME_FILES, DESKTOP_PACKAGES_DIR } from '../src/core-package-set.ts'
 import {
   assertDesktopHostPackageFiles,
+  assertSystemAddon,
   prepareDesktopPackageSet,
   prepareOfficialBundleTarballs,
   selectDesktopPackageClosure,
   type PackedDesktopPackage,
 } from '../scripts/prepare-package-set.ts'
-import { tarExecutable } from '../../../scripts/release/tarball.ts'
+import { packSystemAddon } from '../scripts/pack-system-addon.ts'
+import { packedManifest, tarballFiles, tarExecutable } from '../../../scripts/release/tarball.ts'
 
 function packed(name: string, manifest: Record<string, unknown> = {}): PackedDesktopPackage {
   return { tarball: `${name}.tgz`, manifest: { name, version: '1.0.0', ...manifest } }
@@ -187,4 +189,27 @@ it('stages the on-demand bundle tarballs Desktop installs from', () => {
   expect(readdirSync(output)).toEqual(['hackdevcode-dsh-subagent-codex-1.0.0.tgz'])
   expect(() => prepareOfficialBundleTarballs([inputs], output, ['@hackdevcode/dsh-missing']))
     .toThrow('packed inputs omit on-demand bundle @hackdevcode/dsh-missing')
+})
+
+it('refuses a payload whose Sessions could not be locked', () => {
+  const entry = '@hackdevcode/node-addon-system'
+  expect(() => { assertSystemAddon([entry], { platform: 'linux', arch: 'x64' }) }).toThrow('omit @hackdevcode/node-addon-system-linux-x64')
+  expect(() => { assertSystemAddon([entry, `${entry}-linux-x64`], { platform: 'linux', arch: 'x64' }) }).not.toThrow()
+  expect(() => { assertSystemAddon([entry], { platform: 'win32', arch: 'x64' }) }).not.toThrow()
+})
+
+it('packs the platform package with the binaries that were built', () => {
+  const root = mkdtempSync(join(tmpdir(), 'desktop-system-addon-test-'))
+  onTestFinished(() => { rmSync(root, { recursive: true, force: true }) })
+  const source = join(root, 'linux-x64')
+  mkdirSync(join(source, 'bin', 'glibc'), { recursive: true })
+  writeFileSync(join(source, 'package.json'), JSON.stringify({ name: '@hackdevcode/addon-linux-x64', version: '1.2.3', scripts: { prepack: 'false' } }))
+  const glibc = { kind: 'node-api', libc: 'glibc', path: 'bin/glibc/system.node' }
+  writeFileSync(join(source, 'prebuilds.json'), JSON.stringify({ platform: 'linux-x64', binaries: [{ kind: 'static-musl', path: 'bin/landlock-run' }, glibc] }))
+  expect(() => packSystemAddon(source, root)).toThrow('has no built Session lock')
+  writeFileSync(join(source, glibc.path), 'addon')
+  const tarball = packSystemAddon(source, root)
+  expect(tarball).toBe(join(root, 'hackdevcode-addon-linux-x64-1.2.3.tgz'))
+  expect(tarballFiles(tarball).filter(file => !file.endsWith('/')).sort()).toEqual(['package/bin/glibc/system.node', 'package/package.json', 'package/prebuilds.json'])
+  expect(packedManifest(tarball)).not.toHaveProperty('scripts')
 })
