@@ -69,6 +69,7 @@ describe('dsh-base bundle', () => {
     // The learning loop is on by default.
     for (const [id, pkgName] of [
       ['memory-store', '@hackdevcode/dsh-memory-store'],
+      ['brain', '@hackdevcode/dsh-brain'],
       ['feedback-miner', '@hackdevcode/dsh-feedback-miner'],
       ['frontier-method', '@hackdevcode/dsh-frontier-method'],
     ] as const) {

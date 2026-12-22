@@ -577,6 +577,11 @@
     - id: memory-store
       name: '@hackdevcode/dsh-memory-store'
 
+    # Long-term knowledge (on by default): the study tool learns books, pages and videos, the knowledge tool looks
+    # into them, and what a request brings to mind is added to it.
+    - id: brain
+      name: '@hackdevcode/dsh-brain'
+
     # Feedback miner (on by default): thumbs-down feedback, undo forks and clusters of repeated tool errors become
     # proposals, and the most frequent open failures are shown to each new Session as known pitfalls.
     - id: feedback-miner

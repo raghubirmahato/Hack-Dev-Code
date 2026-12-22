@@ -28,6 +28,8 @@ export interface Config {
   staleDays?: number
   /** Let the Session's model store what a finished task found out as a playbook (default true). */
   learnFromTasks?: boolean
+  /** Let the Session's model remember lasting preferences and corrections the person states (default true). */
+  learnPreferences?: boolean
   /** Tool calls a task needs before a lesson is looked for (default 3). */
   lessonMinToolCalls?: number
   /** Most episodic memories kept; the tidy drops the least important beyond it (default 5000). */

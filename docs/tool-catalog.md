@@ -56,6 +56,7 @@ This table connects model-visible tool names to the plugin package and service s
 | `@hackdevcode/dsh-tool-workflow` | `workflow` | `ctx.tools`, `ctx.workflowEngine`, `ctx.systemPrompt`, `a calling Agent (exec.agent parents the script children)` | `tool/call`, `tool/result` | - | - |
 | `@hackdevcode/dsh-tool-workspace-dependencies` | `load_workspace_dependencies` | `ctx.tools` | `tool/call`, `tool/result` | - | - |
 | `@hackdevcode/dsh-tool-web` | `web_fetch`, `web_search` | `ctx.tools`, `ctx.web`, `ctx.systemPrompt`, `ctx.agents` | `tool/call`, `tool/result` | - | web_search and web_fetch keep provider selection behind ctx.web so model-visible schemas stay stable across backend swaps. |
+| `@hackdevcode/dsh-brain` | `knowledge`, `study` | `ctx.tools`, `ctx.fs`, `ctx.workingDirectory`, `optional ctx.web for web pages`, `optional ctx.llm for study notes` | `tool/call`, `tool/result`, `SQLite knowledge base in the Hack Dev Code home` | - | study learns a file, page or video for every later Session; knowledge recalls passages, reads on, lists and forgets. |
 | `@hackdevcode/dsh-memory-store` | `memory_recall`, `memory_store` | `ctx.tools`, `optional ctx.systemPrompt for the fixed once-per-Session digest` | `tool/call`, `tool/result`, `SQLite episodic_memories and procedural_playbooks tables` | - | memory_store and memory_recall expose SQLite FTS5 episodic memory (optional vectors off by default) and procedural playbooks with outcome counts, alongside a fixed once-per-Session prompt digest that preserves LLM prompt-cache stability. |
 | `@hackdevcode/dsh-feedback-miner` | `feedback_proposals` | `ctx.tools`, `optional ctx.systemPrompt for the fixed once-per-Session known-pitfalls section` | `tool/call`, `tool/result`, `SQLite proposal_cards status` | - | feedback_proposals lists recurring failures mined from earlier Sessions and closes one once fixed (resolve) or not a problem (dismiss), so it leaves the known-pitfalls section of later Sessions. |
 
@@ -3676,6 +3677,87 @@ Search the web for current information. Returns an optional summary answer and a
 Source: [`packages/web/tool-web/src/index.ts`](../packages/web/tool-web/src/index.ts)
 
 web_search and web_fetch keep provider selection behind ctx.web so model-visible schemas stay stable across backend swaps.
+
+<a id="hackdevcodedsh-brain"></a>
+
+## `@hackdevcode/dsh-brain`
+
+### `knowledge`
+
+Look into what you studied. "recall" finds passages: give one to four wordings of the question in "queries", including the terms the source itself may use; for a question that needs several facts, recall each one. "read" shows the passages around one. "sources" lists what was studied. "forget" removes a source, only when the person asks.
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "action": {
+      "type": "string",
+      "description": "What to do.",
+      "enum": [
+        "recall",
+        "read",
+        "sources",
+        "forget"
+      ]
+    },
+    "queries": {
+      "type": "array",
+      "description": "For \"recall\": one to four wordings of the question.",
+      "items": {
+        "type": "string"
+      }
+    },
+    "source": {
+      "type": "string",
+      "description": "A source id: limits \"recall\" to it; required for \"forget\"."
+    },
+    "passage": {
+      "type": "integer",
+      "description": "For \"read\": the passage number."
+    },
+    "limit": {
+      "type": "integer",
+      "description": "For \"recall\": most passages, 1 to 20; 6 by default."
+    }
+  },
+  "required": [
+    "action"
+  ]
+}
+```
+
+Source: [`packages/memory/brain/src/tools.ts`](../packages/memory/brain/src/tools.ts)
+
+### `study`
+
+Learn a source for good, so every later Session can use it: a book or paper (PDF, EPUB, Word), a text, Markdown or HTML file, a web page, a YouTube video, or an audio or video file. Use it when the person asks you to learn, study, read, train on or remember a source. What was learned comes to mind by itself later; it needs no reading into the conversation.
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "source": {
+      "type": "string",
+      "description": "File path or web address."
+    },
+    "title": {
+      "type": "string",
+      "description": "A title the person chose. Leave it out otherwise: the source's own title is used."
+    },
+    "deep": {
+      "type": "boolean",
+      "description": "Also have the model take notes on every passage, so it is found by everyday words. Decided by itself for sources up to about 100 pages. Pass true for a larger one only after the person agreed: it costs about one model call per 7 pages."
+    }
+  },
+  "required": [
+    "source"
+  ]
+}
+```
+
+Source: [`packages/memory/brain/src/tools.ts`](../packages/memory/brain/src/tools.ts)
+
+study learns a file, page or video for every later Session; knowledge recalls passages, reads on, lists and forgets.
 
 <a id="hackdevcodedsh-memory-store"></a>
 

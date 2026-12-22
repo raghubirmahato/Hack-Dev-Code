@@ -10,6 +10,57 @@ The services and events this area of Hack Dev Code adds to the Cordis context, g
 
 Generated from source by `scripts/gen-cordis-catalog.ts` (verified fresh by `pnpm run verify-cordis-catalog` in doc-sync; regenerate with `pnpm run gen-cordis-catalog`) — the language sides differ only in locale-specific paired document paths. Signature blocks use a `ts cordis-catalog` fence and keep the original source JSDoc; dispatch modes are defined in the [primer](../cordis-primer.md#dispatch-modes), and the framework-inherited `ctx` API lives in [cordis-api/inherited.md](../cordis-api/inherited.md).
 
+<a id="ctxbrain--brainservice"></a>
+
+### `ctx.brain` — `BrainService`
+
+Host service behind `ctx.brain`.
+
+```ts cordis-catalog
+/**
+ * What a request brings to mind, as text for the model.
+ * @param session - the Session; what it was shown before is left out.
+ * @param cue - the request.
+ * @returns the text, empty when nothing fits well enough.
+ */
+async bringToMind(session: Session, cue: string): Promise<string>
+
+/**
+ * Remember that passages were looked up on purpose, so an answer that draws on them strengthens them.
+ * @param session - the Session.
+ * @param hits - the passages.
+ */
+consider(session: Session, hits: readonly Recalled[]): void
+
+/**
+ * Study a file or address.
+ * @param source - path or address.
+ * @param exec - the calling tool execution.
+ * @param options - a title of the person's choice, and whether a large source gets notes too.
+ * @returns what was learned.
+ */
+async study(source: string, exec: ToolExecution, options: { title?: string; deep?: boolean } = {}): Promise<StudyResult>
+
+/**
+ * Wait for the notes being taken, for a process about to end.
+ * @param timeoutMs - longest wait.
+ */
+async finishNotes(timeoutMs: number): Promise<void>
+
+/**
+ * Recall by several wordings of one question; a passage found by more than one counts more.
+ * @param questions - the wordings.
+ * @param limit - most passages.
+ * @param sourceId - only this source.
+ * @returns passages, the best first.
+ */
+async recall(questions: readonly string[], limit: number, sourceId?: string): Promise<Recalled[]>
+```
+
+Types: [Session](session.md) · [ToolExecution](tools.md)
+
+Source: [`packages/memory/brain/src/index.ts`](../../packages/memory/brain/src/index.ts)
+
 <a id="ctxfeedbackminer--feedbackminerservice"></a>
 
 ### `ctx.feedbackMiner` — `FeedbackMinerService`
@@ -39,6 +90,30 @@ ingestUndoFork(signal: UndoForkSignal): Promise<IngestSignalResult>
  * @returns stored signal id plus the proposal card once the cluster meets threshold.
  */
 ingestToolError(signal: ToolErrorSignal): Promise<IngestSignalResult>
+
+/**
+ * Remember a failed call until the same tool works in this Session, and look up what ended this failure before.
+ * @param signal - the failure.
+ * @param args - the failed call's arguments, kept in memory only.
+ * @returns the change that has ended this failure before, or undefined when none is established.
+ */
+async noteFailure(signal: ToolErrorSignal, args: unknown): Promise<string | undefined>
+
+/**
+ * Record the change of arguments that ended this Session's last failure of a tool.
+ * @param sessionId - Session the call belongs to.
+ * @param tool - the tool that just worked.
+ * @param args - the arguments that worked.
+ * @returns how many calls of the tool failed before it, 0 when none did lately.
+ */
+async noteRecovery(sessionId: string, tool: string, args: unknown): Promise<number>
+
+/**
+ * The change that ended a failure most often, once it did so repeatedly and more often than it failed.
+ * @param fingerprint - the failure.
+ * @returns the change in words, or undefined.
+ */
+async learnedFix(fingerprint: string): Promise<string | undefined>
 
 /**
  * The known-pitfalls section for one Session: the open proposals with the most evidence, computed once per Session.
@@ -178,6 +253,12 @@ Cordis service owning persistent episodic memories (SQLite FTS5 + optional vecto
 async offerPlaybookCandidate(raw: unknown): Promise<PlaybookCandidateOffer | undefined>
 
 /**
+ * Wait for lessons that are being written, for a run that ends right after its answer: closing the Host drops them.
+ * @param timeoutMs - longest wait.
+ */
+async finishLessons(timeoutMs: number = 20_000): Promise<void>
+
+/**
  * Configure or clear the optional runtime embedder used when vector recall is enabled.
  * @param embedder - embedding callback, or `undefined` to unset.
  */
@@ -200,6 +281,12 @@ async storeEpisode(input: StoreEpisodeInput): Promise<EpisodicMemory>
  * @returns ranked episodic recall hits ordered by descending score.
  */
 async recallEpisodes(query: string, options: RecallEpisodesOptions = {}): Promise<EpisodicRecallHit[]>
+
+/**
+ * Every remembered preference, the latest first, also those an agent stored without the tag.
+ * @returns episodic memories tagged as preferences or stored as important as one.
+ */
+async preferences(): Promise<EpisodicMemory[]>
 
 /**
  * Delete one episodic memory by identifier.
@@ -274,9 +361,10 @@ async recall( query: string, options: RecallEpisodesOptions & { readonly domain?
  * Subsequent calls for the same `sessionId` return the cached string verbatim so
  * mid-session writes never mutate the system prompt or invalidate LLM KV caches.
  * @param sessionId - Session identifier keying the cached digest.
+ * @param folder - the Session's working directory; its own lessons come first and those of other folders stay out.
  * @returns fixed Markdown digest for that Session (empty string when memory is empty at Session start).
  */
-async getSessionDigest(sessionId: string): Promise<string>
+async getSessionDigest(sessionId: string, folder: string = ''): Promise<string>
 
 /**
  * Close the underlying SQLite connection, if open, and invalidate any in-flight open.

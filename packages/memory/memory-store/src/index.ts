@@ -16,6 +16,7 @@ import type {} from '@hackdevcode/dsh-tools'
 import { formatMemoryDigest, MEMORY_DIGEST_SECTION } from './digest.ts'
 import { folderDomain, LessonWriter } from './lessons.ts'
 import { MemoryStoreError } from './errors.ts'
+import { PREFERENCE_TAG, PreferenceWriter } from './preferences.ts'
 import type { MemoryStoreErrorCode } from './errors.ts'
 import {
   buildFts5Query,
@@ -48,6 +49,9 @@ export { MemoryStoreError } from './errors.ts'
 export type { MemoryStoreErrorCode }
 export { buildFts5Query, normalizeBm25Score, normalizedCosineSimilarity, normalizeTags, tokenizeSearchTerms } from './schema.ts'
 export { registerMemoryTools } from './tools.ts'
+export { answeredObject, askModel } from './ask.ts'
+export type { ModelQuestion } from './ask.ts'
+export { holdsSecret } from './lessons.ts'
 export type * from './types.ts'
 
 declare module '@hackdevcode/cordis' {
@@ -299,6 +303,7 @@ export class MemoryStoreService extends Service {
     tidyIntervalHours: s.natural().max(24 * 30).default(24).description('Hours between automatic memory tidies (merge duplicates, drop stale entries); 0 turns them off.'),
     staleDays: s.natural().min(1).default(180).description('Days without recall after which a low-importance memory is dropped by the tidy.'),
     learnFromTasks: s.boolean().default(true).description('After a finished task that took some work, let one short call to the Session\'s model store what a later task should know as a playbook.'),
+    learnPreferences: s.boolean().default(true).description('When a message sounds like a lasting preference or correction, let one short call to the Session\'s model remember it and replace what it changes.'),
     lessonMinToolCalls: s.natural().min(1).default(3).description('Tool calls a task needs before a lesson is looked for.'),
     maxEpisodes: s.natural().min(1).default(5_000).description('Most episodic memories kept; the tidy drops the least important beyond it.'),
   })
@@ -315,8 +320,10 @@ export class MemoryStoreService extends Service {
   private readonly staleDays: number
   private readonly maxEpisodes: number
   private readonly learnFromTasks: boolean
+  private readonly learnPreferences: boolean
   private readonly lessonMinToolCalls: number
   private lessons: LessonWriter | undefined
+  private preferenceWriter: PreferenceWriter | undefined
   private db: DatabaseSync | undefined
   private opening: Promise<DatabaseSync> | undefined
   private openEpoch = 0
@@ -344,6 +351,7 @@ export class MemoryStoreService extends Service {
     this.staleDays = config.staleDays ?? 180
     this.maxEpisodes = config.maxEpisodes ?? 5_000
     this.learnFromTasks = config.learnFromTasks ?? true
+    this.learnPreferences = config.learnPreferences ?? true
     this.lessonMinToolCalls = config.lessonMinToolCalls ?? 3
   }
 
@@ -416,6 +424,17 @@ export class MemoryStoreService extends Service {
       })
     })
 
+    if (this.learnPreferences) {
+      this.ctx.inject(['llm', 'sessions'], (scope) => {
+        const writer = new PreferenceWriter(scope, this)
+        scope.on('session/event', (session, event) => { writer.observe(session, event) })
+        this.preferenceWriter = writer
+        scope.effect(() => () => {
+          this.preferenceWriter = undefined
+          writer.close()
+        }, 'memory-store: stop learning preferences')
+      })
+    }
     if (this.learnFromTasks) {
       this.ctx.inject(['llm', 'sessions'], (scope) => {
         const writer = new LessonWriter(scope, this, this.lessonMinToolCalls)
@@ -485,7 +504,10 @@ export class MemoryStoreService extends Service {
    * @param timeoutMs - longest wait.
    */
   async finishLessons(timeoutMs: number = 20_000): Promise<void> {
-    await this.lessons?.settle(timeoutMs)
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const late = new Promise<void>((resolve) => { timer = setTimeout(resolve, timeoutMs) })
+    await Promise.all([this.lessons?.settle(timeoutMs), Promise.race([this.preferenceWriter?.settle(), late])])
+    clearTimeout(timer)
   }
 
   /**
@@ -770,6 +792,17 @@ export class MemoryStoreService extends Service {
       }
       return top
     })
+  }
+
+  /**
+   * Every remembered preference, the latest first, also those an agent stored without the tag.
+   * @returns episodic memories tagged as preferences or stored as important as one.
+   */
+  async preferences(): Promise<EpisodicMemory[]> {
+    return this.runDb('preferences', db => db.prepare(
+      `SELECT m.* FROM episodic_memories AS m WHERE m.importance >= 0.9 OR EXISTS (SELECT 1 FROM json_each(m.tags_json) WHERE value = ?)
+       ORDER BY m.updated_at DESC, m.id ASC`,
+    ).all(PREFERENCE_TAG).map(rowToEpisode))
   }
 
   /**

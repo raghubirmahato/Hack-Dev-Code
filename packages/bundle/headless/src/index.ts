@@ -75,6 +75,14 @@ interface RunOutcome {
   reason: SessionEvent<'turn/end'>['data']['reason'] | undefined
 }
 
+/** Longest wait for the notes on a source studied in this run. */
+const NOTES_WAIT_MS = 300_000
+
+/** Whether a service can wait for the notes it is taking; the brain plugin is optional here. */
+function finishesNotes(service: unknown): service is { finishNotes(timeoutMs: number): Promise<void> } {
+  return typeof service === 'object' && service !== null && 'finishNotes' in service && typeof service.finishNotes === 'function'
+}
+
 /** The memory store, when the profile mounts it, as far as this runner uses it. */
 function finishesLessons(service: unknown): service is { finishLessons(): Promise<void> } {
   return typeof service === 'object' && service !== null && 'finishLessons' in service && typeof service.finishLessons === 'function'
@@ -435,6 +443,9 @@ async function run(ctx: Context, config: Config, io: HeadlessIo): Promise<void> 
     // The answer is out; what the task taught is still being written down, and exiting would drop it.
     const memory: unknown = ctx.get('memoryStore')
     if (finishesLessons(memory)) await memory.finishLessons()
+    // A source studied in this run keeps its notes only if they are taken before the process ends.
+    const brain: unknown = ctx.get('brain')
+    if (finishesNotes(brain)) await brain.finishNotes(NOTES_WAIT_MS)
     io.exit(outcome.reason?.kind === 'completed' ? 0 : 1)
   } finally {
     stopErrors()

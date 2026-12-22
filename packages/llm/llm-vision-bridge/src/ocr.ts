@@ -195,6 +195,8 @@ export async function recognizeText(
   windows?: LineRecognizer,
 ): Promise<string | undefined> {
   let text: string
+  // Windows' own file API takes no forward slashes.
+  if (platform === 'win32') path = path.replaceAll('/', '\\')
   try {
     if (platform === 'win32' && windows !== undefined) text = formatPage(await windows.recognize(path, signal))
     else if (platform === 'win32') {

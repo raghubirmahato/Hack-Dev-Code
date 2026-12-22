@@ -58,6 +58,13 @@ hasActiveSession(sessionId: SessionId): boolean
 @Remote setActive(request: LiveTalkToggleRequest): LiveTalkSessionState
 
 /**
+ * The loudest sound the computer played between two moments, for telling music or video from speech in the room.
+ * @param request - the Session and the span, in milliseconds since the epoch.
+ * @returns the peak level from 0 to 1, or null where the level cannot be read.
+ */
+@Remote outputPeak(request: LiveTalkOutputPeakRequest): LiveTalkOutputPeak
+
+/**
  * Query whether Live talk is currently enabled for one Session.
  * @param request - Session id to inspect.
  * @returns current active state.

@@ -50,6 +50,7 @@
     "@hackdevcode/dsh-audit-log": "workspace:*",
     "@hackdevcode/dsh-authorization": "workspace:*",
     "@hackdevcode/dsh-bash-sandbox": "workspace:*",
+    "@hackdevcode/dsh-brain": "workspace:*",
     "@hackdevcode/dsh-cli-account": "workspace:*",
     "@hackdevcode/dsh-command-compact": "workspace:*",
     "@hackdevcode/dsh-command-feedback": "workspace:*",

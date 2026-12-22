@@ -13,11 +13,12 @@ import type {} from '@hackdevcode/dsh-attachment'
 import { resolveDshHome } from '@hackdevcode/dsh-home-paths'
 import type {} from '@hackdevcode/dsh-settings'
 import type {} from '@hackdevcode/dsh-skill'
-import { formatPalette, measureImage } from './analysis.ts'
+import { changedRegion, formatPalette, measureImage } from './analysis.ts'
 import { DESCRIPTION_PROMPT, VisionDescriber, type DescriberSettings } from './describer.ts'
 import { recognizeText } from './ocr.ts'
 import { SKILL_CONTENT, SKILL_DESCRIPTION, SKILL_NAME, SKILL_WHEN_TO_USE } from './skill.ts'
 import { FileDescriptionStore, type DescriptionStore } from './store.ts'
+import { MEANING_PROMPT } from './screen.ts'
 import { applyVisionTools } from './tools.ts'
 import { WindowsOcrWorker } from './windows-ocr.ts'
 
@@ -101,7 +102,7 @@ interface OptionalMediaCache {
 }
 
 /** Pipeline version key for cached image descriptions in `mediaCache`. */
-export const DESCRIPTION_PIPELINE_VERSION = `vision-desc:${createHash('sha256').update(DESCRIPTION_PROMPT).digest('hex').slice(0, 16)}`
+export const DESCRIPTION_PIPELINE_VERSION = `vision-desc:${createHash('sha256').update(DESCRIPTION_PROMPT + MEANING_PROMPT).digest('hex').slice(0, 16)}`
 
 /** Pipeline version key for cached OCR results in `mediaCache`. */
 export const OCR_PIPELINE_VERSION = `ocr:${process.platform}:v1`
@@ -123,7 +124,7 @@ export function apply(ctx: Context, config: Config, internals: VisionBridgeInter
   let fileStore: FileDescriptionStore | undefined
   if (directory !== 'off') {
     const resolvedDir = directory === '' ? join(resolveDshHome(), 'vision-descriptions') : directory
-    fileStore = new FileDescriptionStore(resolvedDir, DESCRIPTION_PROMPT)
+    fileStore = new FileDescriptionStore(resolvedDir, DESCRIPTION_PROMPT + MEANING_PROMPT)
   }
   const mediaCache = (): OptionalMediaCache | undefined =>
     (ctx.get as (name: string) => unknown)('mediaCache') as OptionalMediaCache | undefined
@@ -180,6 +181,7 @@ export function apply(ctx: Context, config: Config, internals: VisionBridgeInter
     imagePath: image => ctx.get('attachments')?.imageHostPath(image),
     readText,
     measure: async path => formatPalette(await measureImage(await readFile(path))),
+    changed: async (before, after) => changedRegion(...await Promise.all([readFile(before), readFile(after)])),
   }, store)
   ctx.effect(() => ctx.llm.registerImageDescriber(describer), 'llm-vision-bridge.describer')
   // inspect_image and compare_images need files and stored images; they exist while both services are mounted.

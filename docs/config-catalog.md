@@ -598,6 +598,31 @@ export type Config = LocalConfig
 ```
 <!-- END GENERATED config-catalog:@hackdevcode/dsh-bash-sandbox -->
 
+<!-- BEGIN GENERATED config-catalog:@hackdevcode/dsh-brain -->
+<a id="hackdevcodedsh-brain"></a>
+
+## `@hackdevcode/dsh-brain`
+
+- `inject`: `fs` · `workingDirectory`
+- `source`: [`packages/memory/brain/src/index.ts`](../packages/memory/brain/src/index.ts)
+
+```ts config-catalog
+/** Configuration of {@link BrainService}. */
+export interface Config {
+  /** The knowledge base file; empty uses `memory/brain.sqlite` in the Hack Dev Code home. */
+  dbPath?: string
+  /** Add what a request brings to mind to it. */
+  autoRecall?: boolean
+  /** Most characters added to one request. */
+  recallChars?: number
+  /** Passages up to which a source gets notes from the Session's model without being asked; larger ones need `deep`. */
+  notePassages?: number
+  /** Hours between clean-ups; 0 turns them off. */
+  sleepHours?: number
+}
+```
+<!-- END GENERATED config-catalog:@hackdevcode/dsh-brain -->
+
 <!-- BEGIN GENERATED config-catalog:@hackdevcode/dsh-browser-use-chrome-devtools-mcp -->
 <a id="hackdevcodedsh-browser-use-chrome-devtools-mcp"></a>
 
@@ -4391,6 +4416,8 @@ export interface Config {
   staleDays?: number
   /** Let the Session's model store what a finished task found out as a playbook (default true). */
   learnFromTasks?: boolean
+  /** Let the Session's model remember lasting preferences and corrections the person states (default true). */
+  learnPreferences?: boolean
   /** Tool calls a task needs before a lesson is looked for (default 3). */
   lessonMinToolCalls?: number
   /** Most episodic memories kept; the tidy drops the least important beyond it (default 5000). */

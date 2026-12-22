@@ -578,3 +578,39 @@ export async function convertToPng(data: Uint8Array): Promise<Uint8Array> {
   const png = await requireSharp()(data, { failOn: 'none' }).rotate().png().toBuffer()
   return new Uint8Array(png.buffer, png.byteOffset, png.byteLength)
 }
+
+/** Pixels of the original that one cell of a change check covers. */
+const CHANGE_CELL = 8
+/** Brightness step, of 255, from which a cell counts as changed. */
+const CHANGE_STEP = 10
+
+/**
+ * Find where two pictures of the same size differ, as a person notices what changed on a screen.
+ * @param before - the earlier picture.
+ * @param after - the later picture.
+ * @returns the smallest box around every change in pixels and its share of the picture, or undefined when the sizes differ;
+ *   a share of 0 means nothing visible changed.
+ */
+export async function changedRegion(before: Uint8Array, after: Uint8Array): Promise<(PixelRegion & { share: number }) | undefined> {
+  const sharpen = requireSharp()
+  const [a, b] = await Promise.all([sharpen(before).metadata(), sharpen(after).metadata()])
+  if (a.width !== b.width || a.height !== b.height) return undefined
+  const width = Math.max(1, Math.ceil(b.width / CHANGE_CELL)), height = Math.max(1, Math.ceil(b.height / CHANGE_CELL))
+  const cells = (data: Uint8Array): Promise<Uint8Array> => sharpen(data).flatten({ background: '#ffffff' })
+    .resize(width, height, { fit: 'fill' }).greyscale().raw().toBuffer()
+  const [one, two] = await Promise.all([cells(before), cells(after)])
+  let left = width, top = height, right = -1, bottom = -1
+  for (let i = 0; i < one.length; i += 1) {
+    if (Math.abs((one[i] ?? 0) - (two[i] ?? 0)) < CHANGE_STEP) continue
+    const x = i % width, y = Math.floor(i / width)
+    left = Math.min(left, x)
+    right = Math.max(right, x)
+    top = Math.min(top, y)
+    bottom = Math.max(bottom, y)
+  }
+  if (right < 0) return { x: 0, y: 0, width: 0, height: 0, share: 0 }
+  const box = {
+    x: left * CHANGE_CELL, y: top * CHANGE_CELL, width: (right - left + 1) * CHANGE_CELL, height: (bottom - top + 1) * CHANGE_CELL,
+  }
+  return { ...box, share: box.width * box.height / (b.width * b.height) }
+}

@@ -1,0 +1,111 @@
+import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { expect, it, onTestFinished } from 'vitest'
+import { Context } from '@hackdevcode/cordis'
+import type { Agent } from '@hackdevcode/dsh-agent'
+import AgentLoop from '@hackdevcode/dsh-agent-loop'
+import { mountAgentLoopTestDependencies, provideWorkingDirectoryFixture } from '@hackdevcode/dsh-agent-loop-testkit'
+import { brandString } from '@hackdevcode/dsh-brand'
+import LocalFileSystem from '@hackdevcode/dsh-fs-local'
+import { createUserMessage } from '@hackdevcode/dsh-llm'
+import type { GenerateOptions, StreamChunk } from '@hackdevcode/dsh-llm'
+import MemoryStoreService from '@hackdevcode/dsh-memory-store'
+import type { SessionId } from '@hackdevcode/dsh-session'
+import BrainService, { DIGEST_SECTION, studiedDigest } from '../src/index.ts'
+import { MockAdapter, textResponse, toolCallResponse } from '../../../core/agent-loop/tests/mock-adapter.ts'
+
+const BOOK = `# Couplings
+The Marn coupling needs the tessel lock to be held before it is opened. Otherwise the pump answers with code 88 and refuses commands for ten minutes. The lock is released by itself when the program ends or after one hour.
+# Loops
+Repetition is written with the word furrow. To leave a furrow before its end, write lift. To skip to the next round, write hop. A furrow without a condition runs until it is left by hand.`
+
+/** Answers note requests by itself and everything else from the script. */
+class StudyAdapter extends MockAdapter {
+  readonly notes: GenerateOptions[] = []
+  override async * stream(options: GenerateOptions): AsyncIterable<StreamChunk> {
+    if (String(options.purpose) !== 'study-notes') {
+      yield* super.stream(options)
+      return
+    }
+    this.notes.push(options)
+    const ids = [...JSON.stringify(options.messages).matchAll(/\[(\d+)\] /gu)].map(match => match[1])
+    yield { type: 'text-delta', index: 0, text: JSON.stringify(Object.fromEntries(ids.map(id => [id, [`How do I quit repeating number ${String(id)}?`]]))) }
+    yield { type: 'finish', reason: { kind: 'stop' } }
+  }
+}
+
+async function harness(script: StreamChunk[][]) {
+  const folder = await mkdtemp(join(tmpdir(), 'dsh-brain-service-'))
+  const ctx = new Context()
+  onTestFinished(async () => {
+    await ctx.fiber.dispose()
+    await rm(folder, { recursive: true, force: true })
+  })
+  await writeFile(join(folder, 'handbook.md'), BOOK)
+  await mountAgentLoopTestDependencies(ctx)
+  if (ctx.get('workingDirectory') === undefined) provideWorkingDirectoryFixture(ctx, folder)
+  await ctx.plugin(LocalFileSystem, { cwd: folder })
+  await ctx.plugin(AgentLoop, {})
+  const adapter = new StudyAdapter(script)
+  ctx.llm.registerAdapter(['mock'], adapter)
+  await ctx.plugin(MemoryStoreService, { dbPath: ':memory:', tidyIntervalHours: 0, learnFromTasks: false, learnPreferences: false })
+  await ctx.plugin(BrainService, { dbPath: ':memory:', sleepHours: 0 })
+  let made = 0
+  const open = (): Promise<Agent> => ctx.agentLoop.create(brandString<SessionId>(`brain-${String(++made)}`), { provider: 'mock', model: 'mock' })
+  return { ctx, adapter, folder, open }
+}
+
+async function ask(agent: Agent, text: string): Promise<void> {
+  agent.followup(createUserMessage({ content: [{ type: 'text', text }], source: { kind: 'user' } }))
+  await agent.whenIdle()
+}
+
+const sent = (request: GenerateOptions | undefined): string => JSON.stringify([request?.system, request?.messages])
+
+it('studies a file with notes, then remembers it unasked in a later Session and strengthens what was used', async () => {
+  const { ctx, adapter, open } = await harness([
+    toolCallResponse('c1', 'study', { source: 'handbook.md', title: 'handbook.md' }), textResponse('Learned it.'),
+    textResponse('Hold the tessel lock before you open the Marn coupling, or the pump answers with code 88 and refuses commands for ten minutes.'),
+    textResponse('ok'),
+  ])
+  const first = await open()
+  await ask(first, 'Study the handbook')
+  expect(sent(adapter.requests[1])).toContain('Learned \\"handbook\\"')
+  await ctx.brain.finishNotes(5_000)
+  expect(adapter.notes).toHaveLength(1)
+  // The notes join everyday words to the passage.
+  expect((await ctx.brain.recall(['quit repeating'], 2)).length).toBe(2)
+
+  const strength = async (): Promise<number> => (await ctx.brain.store.recall('Marn coupling', 1))[0]?.score ?? 0
+  const before = await strength()
+  const later = await open()
+  await ask(later, 'What must be held before the Marn coupling is opened? Answer in one sentence.')
+  const request = sent(adapter.requests[2])
+  expect(request).toContain('## What you studied')
+  expect(request).toContain('brought to mind')
+  expect(request).toContain('tessel lock')
+  await expect.poll(strength).toBeGreaterThan(before)
+  // What was shown once in a Session is not repeated.
+  await ask(later, 'Tell me again what must be held before the Marn coupling is opened.')
+  expect(sent(adapter.requests[3]).split('brought to mind').length).toBe(2)
+})
+
+it('stays quiet on requests that have nothing to do with what was studied, and recalls stored facts that do', async () => {
+  const { ctx, adapter, folder, open } = await harness([textResponse('ok'), textResponse('ok')])
+  await ctx.brain.store.add({ id: 'x', kind: 'text', title: 'T', location: folder }, [{ heading: '', locator: '', text: BOOK, seq: 0 }])
+  await ctx.memoryStore.storeEpisode({ content: 'Invoices for the bakery go to the folder Ledger.', importance: 0.2 })
+  const agent = await open()
+  await ask(agent, 'Please play some quiet music')
+  expect(sent(adapter.requests[0])).not.toContain('brought to mind')
+  await ask(agent, 'File the bakery invoices')
+  expect(sent(adapter.requests[1])).toContain('You remember from earlier work')
+})
+
+it('names what was studied and how much more there is', () => {
+  expect(studiedDigest([], 0)).toBe('')
+  const text = studiedDigest([{ title: 'A\nBook', about: ['pumps', 'locks'] }], 3)
+  expect(text).toContain('- "A Book": pumps, locks')
+  expect(text).toContain('and 2 earlier ones')
+  expect(DIGEST_SECTION).toBe('brain:studied')
+})

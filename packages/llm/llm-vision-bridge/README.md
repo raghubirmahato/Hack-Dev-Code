@@ -39,10 +39,12 @@ Nothing to enable: the base bundle mounts `llm-vision-bridge`. Without configura
 | `provider`, `model` | `''` | The vision route tried first; empty for none. Live setting. |
 | `autoSelect` | `true` | Also try discovered vision models when none is configured or it fails. Live setting. |
 | `maxTokens` | `1200` | Most tokens one description may use. |
-| `ocr` | `true` | Read the image's text on this computer when no vision model can describe it. Live setting. |
+| `ocr` | `true` | Read an image's text on this computer: beside the model's view of a screen or page, and alone when no vision model can describe the image. Live setting. |
 | `descriptionDir` | `''` | Directory that keeps vision model descriptions and the handles of shown images across restarts; empty uses `vision-descriptions` in the Hack Dev Code home, `off` keeps them in memory only. |
 
-Each description asks for what an agent acting on or recreating the image needs, with positions in that image's pixels:
+A screen or page with at least four lines of text is seen in two parts. Its text and the centre of every line are read on this computer, which takes about 0.05 seconds and is exact for printed text, and a vision model adds in at most 120 words what the list cannot show: what it is, which texts are buttons or fields, what is selected, and icons. A route that has not answered after 6 seconds is given up for the next one, and after 15 seconds the texts are given alone. A screen of which at most 6% differs from one of the last six needs no model: its meaning is reused with the area and the texts that changed.
+
+Every other image is described in full. Each description asks for what an agent acting on or recreating the image needs, with positions in that image's pixels:
 - what the image is;
 - all readable text, verbatim;
 - the layout;
@@ -61,7 +63,7 @@ Both tools are registered while an attachment store and a filesystem are mounted
   | Focus | What it asks for |
   |---|---|
   | `ui` | Every interactive element, with its state and its centre and size in pixels. |
-  | `text` | A verbatim transcription; tables as Markdown. |
+  | `text` | A verbatim transcription; tables as Markdown. Printed text without a question is read on this computer in a moment; code and other text with many signs goes to the model. |
   | `3d` | A reproduction brief: objects as simple forms with sizes in metres, PBR materials, lights (azimuth, elevation, kelvin), camera (focal length, height, tilt) and finish. |
   | `design` | A page spec: grid, sections in pixels, typography, `#rrggbb` colours, component styles and spacing. |
   | `chart` | The values as a table. |

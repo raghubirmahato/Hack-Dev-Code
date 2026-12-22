@@ -606,6 +606,46 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
     ],
   },
   {
+    key: 'brain',
+    summary: 'Host service behind `ctx.brain`.',
+    description: 'Host service behind `ctx.brain`.',
+    methods: [
+      {
+        signature: 'readonly store: KnowledgeStore',
+        description: 'The knowledge base.',
+        parameters: [],
+      },
+      {
+        signature: 'async bringToMind(session: Session, cue: string): Promise<string>',
+        description: 'What a request brings to mind, as text for the model.',
+        parameters: [{ name: 'session', description: 'the Session; what it was shown before is left out.' }, { name: 'cue', description: 'the request.' }],
+        returns: 'the text, empty when nothing fits well enough.',
+      },
+      {
+        signature: 'consider(session: Session, hits: readonly Recalled[]): void',
+        description: 'Remember that passages were looked up on purpose, so an answer that draws on them strengthens them.',
+        parameters: [{ name: 'session', description: 'the Session.' }, { name: 'hits', description: 'the passages.' }],
+      },
+      {
+        signature: 'async study(source: string, exec: ToolExecution, options: { title?: string; deep?: boolean } = {}): Promise<StudyResult>',
+        description: 'Study a file or address.',
+        parameters: [{ name: 'source', description: 'path or address.' }, { name: 'exec', description: 'the calling tool execution.' }, { name: 'options', description: 'a title of the person\'s choice, and whether a large source gets notes too.' }],
+        returns: 'what was learned.',
+      },
+      {
+        signature: 'async finishNotes(timeoutMs: number): Promise<void>',
+        description: 'Wait for the notes being taken, for a process about to end.',
+        parameters: [{ name: 'timeoutMs', description: 'longest wait.' }],
+      },
+      {
+        signature: 'async recall(questions: readonly string[], limit: number, sourceId?: string): Promise<Recalled[]>',
+        description: 'Recall by several wordings of one question; a passage found by more than one counts more.',
+        parameters: [{ name: 'questions', description: 'the wordings.' }, { name: 'limit', description: 'most passages.' }, { name: 'sourceId', description: 'only this source.' }],
+        returns: 'passages, the best first.',
+      },
+    ],
+  },
+  {
     key: 'browserUse',
     summary: 'Owns one optional provider registration in the shared browser-use service.',
     description: 'Owns one optional provider registration in the shared browser-use service.',
@@ -1787,6 +1827,24 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         description: 'Ingest a tool error signal and cluster matching failures by `(tool, normalizedSignature)`. A proposal card is created only once the active cluster reaches `minErrorClusterSize`, carrying every clustered failure as evidence.',
         parameters: [{ name: 'signal', description: 'tool execution failure details.' }],
         returns: 'stored signal id plus the proposal card once the cluster meets threshold.',
+      },
+      {
+        signature: 'async noteFailure(signal: ToolErrorSignal, args: unknown): Promise<string | undefined>',
+        description: 'Remember a failed call until the same tool works in this Session, and look up what ended this failure before.',
+        parameters: [{ name: 'signal', description: 'the failure.' }, { name: 'args', description: 'the failed call\'s arguments, kept in memory only.' }],
+        returns: 'the change that has ended this failure before, or undefined when none is established.',
+      },
+      {
+        signature: 'async noteRecovery(sessionId: string, tool: string, args: unknown): Promise<number>',
+        description: 'Record the change of arguments that ended this Session\'s last failure of a tool.',
+        parameters: [{ name: 'sessionId', description: 'Session the call belongs to.' }, { name: 'tool', description: 'the tool that just worked.' }, { name: 'args', description: 'the arguments that worked.' }],
+        returns: 'how many calls of the tool failed before it, 0 when none did lately.',
+      },
+      {
+        signature: 'async learnedFix(fingerprint: string): Promise<string | undefined>',
+        description: 'The change that ended a failure most often, once it did so repeatedly and more often than it failed.',
+        parameters: [{ name: 'fingerprint', description: 'the failure.' }],
+        returns: 'the change in words, or undefined.',
       },
       {
         signature: 'async getSessionPitfalls(sessionId: string): Promise<string>',
@@ -3469,6 +3527,12 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         returns: 'updated Session state.',
       },
       {
+        signature: '@Remote outputPeak(request: LiveTalkOutputPeakRequest): LiveTalkOutputPeak',
+        description: 'The loudest sound the computer played between two moments, for telling music or video from speech in the room.',
+        parameters: [{ name: 'request', description: 'the Session and the span, in milliseconds since the epoch.' }],
+        returns: 'the peak level from 0 to 1, or null where the level cannot be read.',
+      },
+      {
         signature: '@Remote isActive(request: LiveTalkQueryRequest): LiveTalkSessionState',
         description: 'Query whether Live talk is currently enabled for one Session.',
         parameters: [{ name: 'request', description: 'Session id to inspect.' }],
@@ -4061,6 +4125,11 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         returns: 'the staged candidate offer, or `undefined` when ignored or deduplicated.',
       },
       {
+        signature: 'async finishLessons(timeoutMs: number = 20_000): Promise<void>',
+        description: 'Wait for lessons that are being written, for a run that ends right after its answer: closing the Host drops them.',
+        parameters: [{ name: 'timeoutMs', description: 'longest wait.' }],
+      },
+      {
         signature: 'setEmbedder(embedder: MemoryEmbedder | undefined): void',
         description: 'Configure or clear the optional runtime embedder used when vector recall is enabled.',
         parameters: [{ name: 'embedder', description: 'embedding callback, or `undefined` to unset.' }],
@@ -4076,6 +4145,12 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         description: 'Search episodic memories via SQLite FTS5 BM25 ranking, optionally blended with cosine similarity when vector mode is enabled.',
         parameters: [{ name: 'query', description: 'search phrase or keywords.' }, { name: 'options', description: 'result limit, scope/tag/importance filters, and optional vector override.' }],
         returns: 'ranked episodic recall hits ordered by descending score.',
+      },
+      {
+        signature: 'async preferences(): Promise<EpisodicMemory[]>',
+        description: 'Every remembered preference, the latest first, also those an agent stored without the tag.',
+        parameters: [],
+        returns: 'episodic memories tagged as preferences or stored as important as one.',
       },
       {
         signature: 'async deleteEpisode(id: string): Promise<boolean>',
@@ -4132,9 +4207,9 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         returns: 'combined episodic hits and matching procedural playbooks.',
       },
       {
-        signature: 'async getSessionDigest(sessionId: string): Promise<string>',
+        signature: 'async getSessionDigest(sessionId: string, folder: string = \'\'): Promise<string>',
         description: 'Compute and cache a deterministic, bounded Markdown digest for `sessionId` ONCE. Subsequent calls for the same `sessionId` return the cached string verbatim so mid-session writes never mutate the system prompt or invalidate LLM KV caches.',
-        parameters: [{ name: 'sessionId', description: 'Session identifier keying the cached digest.' }],
+        parameters: [{ name: 'sessionId', description: 'Session identifier keying the cached digest.' }, { name: 'folder', description: 'the Session\'s working directory; its own lessons come first and those of other folders stay out.' }],
         returns: 'fixed Markdown digest for that Session (empty string when memory is empty at Session start).',
       },
       {
@@ -11795,6 +11870,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface KillSwitchState {\n    readonly active: boolean;\n    readonly reason?: string;\n    readonly activatedAt?: string;\n}',
   },
   {
+    name: 'KnowledgeStore',
+    declaration: 'export class KnowledgeStore {\n    constructor(readonly path: string);\n    close(): void;\n    async add(source: Pick<StudiedSource, \'id\' | \'kind\' | \'title\' | \'location\'>, passages: readonly Passage[]): Promise<StudiedSource>;\n    async sources(): Promise<StudiedSource[]>;\n    async overview(most: number, concepts: number): Promise<{\n        id: string;\n        title: string;\n        passages: number;\n        about: string[];\n    }[]>;\n    async forget(id: string): Promise<boolean>;\n    async read(passageId: number, around: number): Promise<Page>;\n    async recall(question: string, limit: number, sourceId?: string, associate: boolean = true): Promise<Recalled[]>;\n    async remind(request: string, limit: number): Promise<Recalled[]>;\n    async reinforce(passageIds: readonly number[]): Promise<void>;\n    async sleep(): Promise<number>;\n    async addHints(hints: ReadonlyMap<number, string>): Promise<void>;\n    async setNoting(sourceId: string, wanted: boolean): Promise<void>;\n    async unfinished(): Promise<string[]>;\n    async passagesOf(sourceId: string, bare: boolean = false): Promise<{\n        id: number;\n        heading: string;\n        text: string;\n    }[]>;\n}',
+  },
+  {
     name: 'KnownSubagentCatalogFields',
     declaration: 'export type KnownSubagentCatalogFields = {\n    readonly mode: \'one-shot\';\n    readonly label?: string;\n} | {\n    readonly mode: \'external\';\n    readonly label?: string;\n    readonly name?: string;\n} | {\n    readonly mode: \'continuable\';\n    readonly label: string;\n    readonly name?: string;\n};',
   },
@@ -11957,6 +12036,14 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'LiveTalkOutcomeRequest',
     declaration: 'export interface LiveTalkOutcomeRequest {\n    readonly sessionId: SessionId;\n    readonly kind: LiveTalkOutcomeKind;\n    readonly utterance: string;\n    readonly reason?: LiveTalkFailureReason;\n    readonly detail?: string;\n    readonly toolNames?: readonly string[];\n    readonly stepCount?: number;\n    readonly language?: string;\n    readonly deliveryMode?: \'queue\' | \'steer\';\n    readonly interruptedTurn?: boolean;\n    readonly signals?: readonly string[];\n}',
+  },
+  {
+    name: 'LiveTalkOutputPeak',
+    declaration: 'export interface LiveTalkOutputPeak {\n    readonly peak: number | null;\n}',
+  },
+  {
+    name: 'LiveTalkOutputPeakRequest',
+    declaration: 'export interface LiveTalkOutputPeakRequest {\n    readonly sessionId: SessionId;\n    readonly from: number;\n    readonly to: number;\n}',
   },
   {
     name: 'LiveTalkOverlayAnnotationKind',
@@ -12771,6 +12858,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface PackageResult {\n    exitCode: number;\n    output: string;\n    truncated: boolean;\n    logPath: string;\n    kind?: PluginInstallFailureKind;\n    timedOut?: boolean;\n    incompatible?: IncompatiblePlugin[];\n    unmet?: \'unexpected-package\' | \'not-bundle\';\n}',
   },
   {
+    name: 'Page',
+    declaration: 'export interface Page {\n    readonly title: string;\n    readonly passages: readonly {\n        readonly id: number;\n        readonly heading: string;\n        readonly locator: string;\n        readonly text: string;\n    }[];\n}',
+  },
+  {
     name: 'PaidTranslationProvider',
     declaration: 'export type PaidTranslationProvider = \'deepseek-account\' | \'deepseek-official\';',
   },
@@ -12813,6 +12904,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'PaneOpenResult',
     declaration: 'export interface PaneOpenResult {\n    id: string;\n    isPlaced: boolean;\n    reason?: string;\n}',
+  },
+  {
+    name: 'Passage',
+    declaration: 'export interface Passage extends Section {\n    readonly seq: number;\n}',
   },
   {
     name: 'PatchHunk',
@@ -13335,6 +13430,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export type ReasoningEffortId = Branded<\'ReasoningEffortId\'>;',
   },
   {
+    name: 'Recalled',
+    declaration: 'export interface Recalled {\n    readonly passageId: number;\n    readonly sourceId: string;\n    readonly title: string;\n    readonly heading: string;\n    readonly locator: string;\n    readonly text: string;\n    readonly score: number;\n    readonly coverage: number;\n    readonly evidence: number;\n    readonly shared: number;\n    readonly linked: boolean;\n}',
+  },
+  {
     name: 'RecallEpisodesOptions',
     declaration: 'export interface RecallEpisodesOptions {\n    readonly limit?: number;\n    readonly scope?: string;\n    readonly tags?: readonly string[];\n    readonly minImportance?: number;\n    readonly embedding?: readonly number[];\n    readonly useVectors?: boolean;\n}',
   },
@@ -13825,6 +13924,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'SearchResultView',
     declaration: 'export type SearchResultView = SearchMatchesResultView | SearchPathsResultView;',
+  },
+  {
+    name: 'Section',
+    declaration: 'export interface Section {\n    readonly heading: string;\n    readonly locator: string;\n    readonly text: string;\n}',
   },
   {
     name: 'SegmentRequest',
@@ -15065,6 +15168,14 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'StreamChunk',
     declaration: 'export type StreamChunk = {\n    type: \'block-start\';\n    index: number;\n    blockType: ContentBlockType;\n} | {\n    type: \'text-delta\';\n    index: number;\n    text: string;\n} | {\n    type: \'reasoning-delta\';\n    index: number;\n    text: string;\n} | {\n    type: \'tool-call-delta\';\n    index: number;\n    id: ToolCallId;\n    name?: string;\n    argumentsDelta: string;\n} | {\n    type: \'block-end\';\n    index: number;\n    block: ContentBlock;\n} | {\n    type: \'usage\';\n    usage: TokenUsage;\n} | {\n    type: \'finish\';\n    reason: FinishReason;\n    replayState?: ReplayEnvelope;\n};',
+  },
+  {
+    name: 'StudiedSource',
+    declaration: 'export interface StudiedSource {\n    readonly id: string;\n    readonly kind: string;\n    readonly title: string;\n    readonly location: string;\n    readonly passages: number;\n    readonly characters: number;\n    readonly studiedAt: number;\n}',
+  },
+  {
+    name: 'StudyResult',
+    declaration: 'export interface StudyResult extends StudiedSource {\n    readonly notes: boolean;\n    readonly remark?: string;\n}',
   },
   {
     name: 'SubagentActivation',

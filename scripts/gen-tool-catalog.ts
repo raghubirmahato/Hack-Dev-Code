@@ -85,6 +85,7 @@ import * as ToolTodo from '@hackdevcode/dsh-tool-todo'
 import * as ToolAudio from '@hackdevcode/dsh-tool-audio'
 import * as ToolVideo from '@hackdevcode/dsh-tool-video'
 import FeedbackMinerService from '@hackdevcode/dsh-feedback-miner'
+import BrainService from '@hackdevcode/dsh-brain'
 import MemoryStoreService from '@hackdevcode/dsh-memory-store'
 import * as VisionBridge from '@hackdevcode/dsh-llm-vision-bridge'
 import type PluginManager from '@hackdevcode/dsh-plugin-manager'
@@ -872,6 +873,18 @@ const TOOL_PACKAGES: ToolPackage[] = [
     },
     note:
       'web_search and web_fetch keep provider selection behind ctx.web so model-visible schemas stay stable across backend swaps.',
+  },
+  {
+    pkg: '@hackdevcode/dsh-brain',
+    dir: 'brain',
+    source: 'packages/memory/brain/src/tools.ts',
+    requires: ['ctx.tools', 'ctx.fs', 'ctx.workingDirectory', 'optional ctx.web for web pages', 'optional ctx.llm for study notes'],
+    writes: ['tool/call', 'tool/result', 'SQLite knowledge base in the Hack Dev Code home'],
+    async mount(ctx) {
+      await ctx.plugin(BrainService, { dbPath: ':memory:', sleepHours: 0 })
+    },
+    note:
+      'study learns a file, page or video for every later Session; knowledge recalls passages, reads on, lists and forgets.',
   },
   {
     pkg: '@hackdevcode/dsh-memory-store',

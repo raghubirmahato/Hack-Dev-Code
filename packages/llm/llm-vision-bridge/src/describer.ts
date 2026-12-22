@@ -4,7 +4,8 @@
  */
 import { AsyncLocalStorage } from 'node:async_hooks'
 import type { ImageAttachmentRef } from '@hackdevcode/dsh-attachment'
-import type { ContentBlock, ImageDescriber, ImageDescriptionRequest, LlmRuntime } from '@hackdevcode/dsh-llm'
+import type { ContentBlock, ImageDescriber, ImageDescriptionRequest, LlmRuntime, ReasoningEffortId } from '@hackdevcode/dsh-llm'
+import { changedTexts, compactPage, MEANING_LATE, MEANING_PROMPT, MEANING_TOKENS, MIN_TEXT_LINES, textLines, TEXTS_INTRO } from './screen.ts'
 import type { DescriptionStore } from './store.ts'
 
 /**
@@ -58,6 +59,13 @@ export interface LocalReader {
   readText(path: string, signal?: AbortSignal): Promise<string | undefined>
   /** The image's main colours measured from its pixels, as one line, or undefined when they cannot be measured. */
   measure?(path: string): Promise<string | undefined>
+  /**
+   * Find where two images of the same size differ.
+   * @param before - the earlier image file.
+   * @param after - the later image file.
+   * @returns the box around the changes and its share of the image, or undefined when they cannot be compared.
+   */
+  changed?(before: string, after: string): Promise<{ x: number; y: number; width: number; height: number; share: number } | undefined>
 }
 
 /** What the describer reads from the configuration; it reads it again for every image. */
@@ -73,6 +81,27 @@ export interface DescriberSettings {
   /** Read the image's text on this machine when no vision model can describe it. */
   readonly ocr: boolean
 }
+
+/** Longest wait for the meaning of a screen whose texts are already known. */
+const MEANING_WAIT_MS = 15_000
+
+/** How long one route may take for it while another one could be asked. */
+const PATIENCE_MS = 6_000
+
+/** How long a route that gave no answer about an image is asked last. */
+const AVOID_MS = 10 * 60_000
+
+/** Images whose texts are kept. */
+const MAX_PAGES = 32
+
+/** Screens kept to recognize one that hardly changed. */
+const MAX_VIEWS = 6
+
+/** Largest share of a screen that may differ for its meaning to be reused. */
+const SAME_SCREEN_SHARE = 0.06
+
+/** Extra output tokens for a model that thinks before it answers. */
+const THINKING_TOKENS = 4_000
 
 /** Most routes tried for one image before it is left to the placeholder. */
 const MAX_ROUTES_PER_IMAGE = 3
@@ -106,6 +135,8 @@ export interface VisionQuestion {
   readonly prompt: string
   /** Most tokens the answer may use; the configured description limit by default. */
   readonly maxTokens?: number
+  /** Milliseconds after which a route that has not answered is given up for the next one. */
+  readonly patienceMs?: number
   /** The calling route, so a text-only caller is not asked to look at its own images. */
   readonly caller: ImageDescriptionRequest
   /** A route tried first, such as the caller's own when it accepts images. */
@@ -126,6 +157,13 @@ interface Produced {
 export class VisionDescriber implements ImageDescriber {
   private readonly cache = new Map<string, Promise<string | undefined>>()
   private routes: Promise<VisionRoute[]> | undefined
+  /** Routes that lately gave no answer about an image, with when to trust them again. */
+  private readonly avoided = new Map<string, number>()
+  /** Texts of the images read last. */
+  private readonly pages = new Map<string, Promise<string | undefined>>()
+  /** The screens seen last, the latest first. */
+  private readonly views: { image: ImageAttachmentRef; page: string; meaning: string; route: VisionRoute }[] = []
+  private readonly efforts = new Map<string, Promise<ReasoningEffortId | undefined>>()
   /** The images whose description is being produced in this async context, so a nested request never loops. */
   private readonly describing = new AsyncLocalStorage<ReadonlySet<string>>()
   /** Images seen by this describer, by handle, so a text-only model can ask about one again. */
@@ -144,7 +182,7 @@ export class VisionDescriber implements ImageDescriber {
    * @param store - keeps vision model descriptions across restarts.
    */
   constructor(
-    private readonly llm: Pick<LlmRuntime, 'stream' | 'listProviders' | 'listModels'>,
+    private readonly llm: Pick<LlmRuntime, 'stream' | 'listProviders' | 'listModels'> & Partial<Pick<LlmRuntime, 'resolveModelInfo'>>,
     private readonly config: DescriberSettings,
     private readonly warn: (message: string) => void = () => {},
     private readonly local?: LocalReader,
@@ -154,6 +192,7 @@ export class VisionDescriber implements ImageDescriber {
   /** Forget the discovered routes after providers or models change. */
   forgetRoutes(): void {
     this.routes = undefined
+    this.efforts.clear()
   }
 
   /**
@@ -256,6 +295,105 @@ export class VisionDescriber implements ImageDescriber {
   }
 
   /**
+   * Read the text of an image on this computer.
+   * @param image - the image.
+   * @param signal - cancellation.
+   * @returns the page with positions, empty when there is none or no text reader.
+   */
+  async texts(image: ImageAttachmentRef, signal?: AbortSignal): Promise<string> {
+    return await this.page(image, signal) ?? ''
+  }
+
+  /** The recognized page of an image, read once; undefined when this machine cannot read it. */
+  private page(image: ImageAttachmentRef, signal?: AbortSignal): Promise<string | undefined> {
+    const key = String(image.attachmentId), path = this.local?.imagePath(image)
+    if (path === undefined || !this.config.ocr) return Promise.resolve(undefined)
+    let known = this.pages.get(key)
+    if (known === undefined) {
+      known = (async () => {
+        try {
+          return await this.local?.readText(path, signal)
+        } catch (error) {
+          if (signal?.aborted === true) {
+            this.pages.delete(key)
+            throw error
+          }
+          this.warn(`vision bridge: local OCR could not read an image: ${error instanceof Error ? error.message : String(error)}`)
+          return undefined
+        }
+      })()
+      this.pages.set(key, known)
+      const oldest = this.pages.keys().next().value
+      if (this.pages.size > MAX_PAGES && oldest !== undefined) this.pages.delete(oldest)
+    }
+    return known
+  }
+
+  /**
+   * See a screen or page: its texts are read here, and a vision model adds what they mean. A screen that hardly differs
+   * from one seen a moment ago needs no model at all.
+   * @param image - the image.
+   * @param caller - the request it is for.
+   * @param preferred - a route to try first.
+   * @returns the view with the route that answered, or undefined for an image without enough text or when no model answered.
+   */
+  async view(image: ImageAttachmentRef, caller: ImageDescriptionRequest, preferred?: VisionRoute): Promise<VisionAnswer | undefined> {
+    const page = await this.texts(image, caller.signal)
+    if (textLines(page).length < MIN_TEXT_LINES) return undefined
+    const known = await this.similar(image, page)
+    if (known !== undefined) return known
+    const prompt = MEANING_PROMPT.replace('{width}', String(image.width)).replace('{height}', String(image.height))
+      .replace('{texts}', () => compactPage(page, true))
+    const late = AbortSignal.timeout(MEANING_WAIT_MS)
+    const signal = caller.signal === undefined ? late : AbortSignal.any([caller.signal, late])
+    let answer: VisionAnswer | undefined
+    try {
+      answer = await this.ask({
+        images: [image], prompt, maxTokens: MEANING_TOKENS, patienceMs: PATIENCE_MS, caller: { ...caller, signal },
+        ...preferred === undefined ? {} : { preferred },
+      })
+    } catch (error) {
+      if (caller.signal?.aborted === true || !late.aborted) throw error
+      // The exact texts are worth more now than their meaning later.
+      const slow = preferred ?? (await this.candidates(caller))[0]
+      if (slow === undefined) return undefined
+      this.avoid(slow)
+      return { text: `${MEANING_LATE}\n\n${TEXTS_INTRO}\n${compactPage(page)}`, route: slow }
+    }
+    if (answer === undefined) return undefined
+    this.views.unshift({ image, page, meaning: answer.text, route: answer.route })
+    this.views.length = Math.min(this.views.length, MAX_VIEWS)
+    return { text: `${answer.text}\n\n${TEXTS_INTRO}\n${compactPage(page)}`, route: answer.route }
+  }
+
+  private avoid(route: VisionRoute): void {
+    this.avoided.set(`${route.provider}/${route.model}`, Date.now() + AVOID_MS)
+  }
+
+  /** Reuse what a nearly identical screen meant, and say what changed since. */
+  private async similar(image: ImageAttachmentRef, page: string): Promise<VisionAnswer | undefined> {
+    const path = this.local?.imagePath(image)
+    if (path === undefined || this.local?.changed === undefined) return undefined
+    for (const view of this.views) {
+      if (view.image.width !== image.width || view.image.height !== image.height) continue
+      const before = this.local.imagePath(view.image)
+      if (before === undefined) continue
+      try {
+        const change = await this.local.changed(before, path)
+        if (change === undefined || change.share > SAME_SCREEN_SHARE) continue
+        const texts = changedTexts(view.page, page)
+        const where = change.share === 0 ? 'Nothing visible changed since then.'
+          : `Since then only the area ${String(change.x)},${String(change.y)} ${String(change.width)}x${String(change.height)} changed${texts === '' ? '' : ` (${texts})`}; look at that region for details.`
+        return { text: `Nearly the same screen as ${imageHandle(view.image)}, seen before: ${view.meaning}\n${where}\n\n${TEXTS_INTRO}\n${compactPage(page)}`, route: view.route }
+      } catch (error) {
+        // An image that cannot be compared is simply looked at.
+        this.warn(`vision bridge: two screens could not be compared: ${error instanceof Error ? error.message : String(error)}`)
+      }
+    }
+    return undefined
+  }
+
+  /**
    * Ask a vision model a question about images: the preferred route first, then the configured and discovered ones.
    * @param question - the images, the prompt and the calling route.
    * @returns the first non-empty answer, or undefined when no route answered.
@@ -269,22 +407,32 @@ export class VisionDescriber implements ImageDescriber {
     const routes = preferred === undefined
       ? candidates
       : [preferred, ...candidates.filter(route => route.provider !== preferred.provider || route.model !== preferred.model)]
+    const now = Date.now()
+    // A route that lately had nothing to say about a picture is asked last.
+    const avoided = (route: VisionRoute): boolean => (this.avoided.get(`${route.provider}/${route.model}`) ?? 0) > now
+    const ordered = [...routes.filter(route => !avoided(route)), ...routes.filter(avoided)]
     const keys = question.images.map(image => String(image.attachmentId))
     const content: ContentBlock[] = [{ type: 'text', text: question.prompt }]
     for (const [index, image] of question.images.entries()) {
       if (question.images.length > 1) content.push({ type: 'text', text: `Image ${index + 1}:` })
       content.push({ type: 'image', attachment: image })
     }
-    for (const route of routes.slice(0, MAX_ROUTES_PER_IMAGE)) {
+    const tried = ordered.slice(0, MAX_ROUTES_PER_IMAGE)
+    for (const [index, route] of tried.entries()) {
       signal?.throwIfAborted()
+      // Another route is worth trying before a slow one has finished thinking; the last one gets all the time there is.
+      const slow = question.patienceMs === undefined || index === tried.length - 1 ? undefined : AbortSignal.timeout(question.patienceMs)
       try {
         // Like a description, the question must not wait on a description of its own images.
         const nested = new Set([...this.describing.getStore() ?? [], ...keys])
         const text = await this.describing.run(nested, () =>
-          this.streamText(route, content, question.maxTokens ?? this.config.maxTokens, signal))
+          this.streamText(route, content, question.maxTokens ?? this.config.maxTokens,
+            slow === undefined ? signal : AbortSignal.any([slow, ...signal === undefined ? [] : [signal]])))
         if (text !== '') return { text, route }
+        this.avoid(route)
       } catch (error) {
         if (signal?.aborted === true) throw error
+        if (slow?.aborted === true) this.avoid(route)
         this.warn(`vision bridge: ${route.provider}/${route.model} could not answer about an image: ${error instanceof Error ? error.message : String(error)}`)
       }
     }
@@ -337,6 +485,8 @@ export class VisionDescriber implements ImageDescriber {
 
   private async produce(image: ImageAttachmentRef, request: ImageDescriptionRequest): Promise<Produced | undefined> {
     const key = String(image.attachmentId)
+    const view = await this.view(image, request)
+    if (view !== undefined) return { text: await this.withPalette(image, view.text), fromVision: true }
     const routes = (await this.candidates(request)).slice(0, MAX_ROUTES_PER_IMAGE)
     for (const route of routes) {
       request.signal?.throwIfAborted()
@@ -356,17 +506,8 @@ export class VisionDescriber implements ImageDescriber {
 
   /** The image's text read on this machine, labelled as OCR so the model knows what it is missing. */
   private async readLocally(image: ImageAttachmentRef, signal?: AbortSignal): Promise<string | undefined> {
-    const path = this.local?.imagePath(image)
-    if (this.local === undefined || path === undefined) return undefined
-    try {
-      const text = await this.local.readText(path, signal)
-      if (text === undefined) return undefined
-      return await this.withPalette(image, text === '' ? OCR_EMPTY : `${OCR_INTRO}\n${text}`)
-    } catch (error) {
-      if (signal?.aborted === true) throw error
-      this.warn(`vision bridge: local OCR could not read an image: ${error instanceof Error ? error.message : String(error)}`)
-      return undefined
-    }
+    const text = await this.page(image, signal)
+    return text === undefined ? undefined : await this.withPalette(image, text === '' ? OCR_EMPTY : `${OCR_INTRO}\n${text}`)
   }
 
   /** The text followed by the image's measured main colours, when they can be measured. */
@@ -420,13 +561,32 @@ export class VisionDescriber implements ImageDescriber {
     return this.streamText(route, content, this.config.maxTokens, signal)
   }
 
+  /** The least thinking a route offers: looking at a picture needs none, and it costs most of the time. */
+  private lowestEffort(route: VisionRoute, signal?: AbortSignal): Promise<ReasoningEffortId | undefined> {
+    const key = `${route.provider}/${route.model}`
+    let known = this.efforts.get(key)
+    if (known === undefined) {
+      known = (async () => (await this.llm.resolveModelInfo?.(route.provider, route.model, signal))?.reasoning?.efforts[0]?.id)()
+        .catch(() => {
+          // A route that does not say what it offers is asked with its defaults.
+          this.efforts.delete(key)
+          return undefined
+        })
+      this.efforts.set(key, known)
+    }
+    return known
+  }
+
   private async streamText(route: VisionRoute, content: ContentBlock[], maxTokens: number, signal?: AbortSignal): Promise<string> {
     let text = ''
+    const effort = await this.lowestEffort(route, signal)
     for await (const chunk of this.llm.stream({
       provider: route.provider,
       model: route.model,
       purpose: 'image-description',
-      maxTokens,
+      // A reasoning model thinks out of the same budget; without room for it, it ends before it has said anything.
+      maxTokens: effort === undefined ? maxTokens : maxTokens + THINKING_TOKENS,
+      ...effort === undefined ? {} : { reasoningEffort: effort },
       messages: [{ role: 'user', content }],
       ...signal === undefined ? {} : { signal },
     })) {

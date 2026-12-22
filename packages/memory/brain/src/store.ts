@@ -1,0 +1,491 @@
+/**
+ * Long-term knowledge in SQLite: sources, their passages, the concepts passages mention, and the links between
+ * concepts that use has formed. Passages keep the exact wording; the concept network joins them across sources.
+ * @module @hackdevcode/dsh-brain/store
+ */
+
+import { mkdir } from 'node:fs/promises'
+import { dirname } from 'node:path'
+import type { DatabaseSync, SQLOutputValue } from 'node:sqlite'
+import { BrainError } from './errors.ts'
+import { contentStems, contentWords, mentionsOf, stem, type Passage } from './text.ts'
+
+/** A source that was studied. */
+export interface StudiedSource {
+  readonly id: string
+  /** `pdf`, `epub`, `docx`, `web`, `youtube`, `audio`, `video` or `text`. */
+  readonly kind: string
+  readonly title: string
+  /** File path or address it came from. */
+  readonly location: string
+  readonly passages: number
+  readonly characters: number
+  /** Epoch milliseconds. */
+  readonly studiedAt: number
+}
+
+/** A recalled passage. */
+export interface Recalled {
+  readonly passageId: number
+  readonly sourceId: string
+  readonly title: string
+  readonly heading: string
+  readonly locator: string
+  readonly text: string
+  /** Rank score, higher is better; comparable within one recall only. */
+  readonly score: number
+  /** Share of the question's telling words the passage holds, from 0 to 1. */
+  readonly coverage: number
+  /** Evidence: how many telling words it shares with the question, a rare one counting up to 1 and a common one near 0. */
+  readonly evidence: number
+  /** How many telling words it shares with the question. */
+  readonly shared: number
+  /** Whether it was reached through linked concepts rather than the question's own words. */
+  readonly linked: boolean
+}
+
+/** Passages that follow each other in a source. */
+export interface Page {
+  readonly title: string
+  readonly passages: readonly { readonly id: number; readonly heading: string; readonly locator: string; readonly text: string }[]
+}
+
+const SCHEMA = `
+CREATE TABLE IF NOT EXISTS sources (
+  id TEXT PRIMARY KEY, kind TEXT NOT NULL, title TEXT NOT NULL, location TEXT NOT NULL,
+  passages INTEGER NOT NULL, characters INTEGER NOT NULL, studied_at INTEGER NOT NULL,
+  noting INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS passages (
+  id INTEGER PRIMARY KEY, source_id TEXT NOT NULL REFERENCES sources(id) ON DELETE CASCADE, seq INTEGER NOT NULL,
+  heading TEXT NOT NULL, locator TEXT NOT NULL, text TEXT NOT NULL, hints TEXT NOT NULL DEFAULT '',
+  uses INTEGER NOT NULL DEFAULT 0, used_at INTEGER
+);
+CREATE INDEX IF NOT EXISTS idx_passages_source ON passages (source_id, seq);
+CREATE VIRTUAL TABLE IF NOT EXISTS passages_fts USING fts5(
+  heading, text, hints, content='passages', content_rowid='id', tokenize='porter unicode61 remove_diacritics 2'
+);
+CREATE TRIGGER IF NOT EXISTS passages_ai AFTER INSERT ON passages BEGIN
+  INSERT INTO passages_fts(rowid, heading, text, hints) VALUES (new.id, new.heading, new.text, new.hints);
+END;
+CREATE TRIGGER IF NOT EXISTS passages_ad AFTER DELETE ON passages BEGIN
+  INSERT INTO passages_fts(passages_fts, rowid, heading, text, hints) VALUES ('delete', old.id, old.heading, old.text, old.hints);
+END;
+CREATE TRIGGER IF NOT EXISTS passages_au AFTER UPDATE OF hints ON passages BEGIN
+  INSERT INTO passages_fts(passages_fts, rowid, heading, text, hints) VALUES ('delete', old.id, old.heading, old.text, old.hints);
+  INSERT INTO passages_fts(rowid, heading, text, hints) VALUES (new.id, new.heading, new.text, new.hints);
+END;
+CREATE TABLE IF NOT EXISTS concepts (id INTEGER PRIMARY KEY, key TEXT NOT NULL UNIQUE, label TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS mentions (
+  passage_id INTEGER NOT NULL REFERENCES passages(id) ON DELETE CASCADE, concept_id INTEGER NOT NULL, weight REAL NOT NULL,
+  PRIMARY KEY (passage_id, concept_id)
+) WITHOUT ROWID;
+CREATE INDEX IF NOT EXISTS idx_mentions_concept ON mentions (concept_id, passage_id, weight);
+CREATE TABLE IF NOT EXISTS links (
+  a INTEGER NOT NULL, b INTEGER NOT NULL, weight REAL NOT NULL, used_at INTEGER NOT NULL, PRIMARY KEY (a, b)
+) WITHOUT ROWID;
+CREATE INDEX IF NOT EXISTS idx_links_b ON links (b, a, weight);
+`
+
+type Row = Record<string, SQLOutputValue>
+const text = (row: Row, key: string): string => typeof row[key] === 'string' ? row[key] : ''
+const int = (row: Row, key: string): number => typeof row[key] === 'number' ? row[key] : 0
+
+/** Passages the question's own words find, before the best are chosen. */
+const SEEDS = 40
+/** How sure recall must be before it speaks up unasked, measured on questions and unrelated requests. */
+const SURE_COVERAGE = 0.7
+const SURE_EVIDENCE = 1.2
+/** Two shared words are often chance: "do not search the web" would wake every book about the web. */
+const SURE_WORDS = 3
+/** What the notes count beside the source's own words. */
+const NOTES_SHARE = 0.8
+/** Weight of a question's word that nothing studied holds. */
+const UNKNOWN_WORD = 0.25
+/** A concept in more passages than this says too little to follow. */
+const FAN_OUT = 60
+/** Decay of the strength a passage gains by being used (the power law of ACT-R). */
+const DECAY = 0.5
+const DAY_MS = 86_400_000
+
+/** The knowledge base. */
+export class KnowledgeStore {
+  private db: DatabaseSync | undefined
+  private opening: Promise<DatabaseSync> | undefined
+
+  /** @param path - database file, or `:memory:`. */
+  constructor(readonly path: string) {}
+
+  private async open(): Promise<DatabaseSync> {
+    if (this.db !== undefined) return this.db
+    this.opening ??= (async () => {
+      try {
+        if (this.path !== ':memory:') await mkdir(dirname(this.path), { recursive: true })
+        const sqlite = await import('node:sqlite')
+        const db = new sqlite.DatabaseSync(this.path)
+        db.exec('PRAGMA busy_timeout = 5000; PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; PRAGMA foreign_keys = ON;')
+        db.exec(SCHEMA)
+        this.db = db
+        return db
+      } catch (error) {
+        throw new BrainError(
+          `Cannot open the knowledge base at "${this.path}": ${error instanceof Error ? error.message : String(error)}`,
+          'BRAIN_DB_ERROR', { cause: error },
+        )
+      }
+    })().finally(() => { this.opening = undefined })
+    return this.opening
+  }
+
+  /** Close the database; the next call opens it again. */
+  close(): void {
+    this.db?.close()
+    this.db = undefined
+  }
+
+  private write<T>(db: DatabaseSync, change: () => T): T {
+    db.exec('BEGIN IMMEDIATE;')
+    try {
+      const result = change()
+      db.exec('COMMIT;')
+      return result
+    } catch (error) {
+      db.exec('ROLLBACK;')
+      throw error
+    }
+  }
+
+  /**
+   * Store a source with its passages and concepts, replacing an earlier study of the same id.
+   * @param source - what was studied.
+   * @param passages - its passages in order.
+   * @returns the stored source.
+   */
+  async add(source: Pick<StudiedSource, 'id' | 'kind' | 'title' | 'location'>, passages: readonly Passage[]): Promise<StudiedSource> {
+    const db = await this.open()
+    // How many passages hold a key tells how much it says; what nearly every passage holds says nothing.
+    const holders = new Map<string, number>()
+    for (const passage of passages) {
+      for (const { key } of mentionsOf(passage)) holders.set(key, (holders.get(key) ?? 0) + 1)
+    }
+    const rarity = (key: string): number => {
+      const count = holders.get(key) ?? 0
+      if (count === 0) return 0.6
+      return passages.length < 8 ? 1 : Math.log(1 + passages.length / count) / Math.log(1 + passages.length)
+    }
+    const characters = passages.reduce((sum, passage) => sum + passage.text.length, 0)
+    const studiedAt = Date.now()
+    this.write(db, () => {
+      db.prepare('DELETE FROM sources WHERE id = ?').run(source.id)
+      db.prepare('INSERT INTO sources (id, kind, title, location, passages, characters, studied_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
+        .run(source.id, source.kind, source.title, source.location, passages.length, characters, studiedAt)
+      const addPassage = db.prepare('INSERT INTO passages (source_id, seq, heading, locator, text) VALUES (?, ?, ?, ?, ?)')
+      const addConcept = db.prepare('INSERT INTO concepts (key, label) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET key = key RETURNING id')
+      const addMention = db.prepare('INSERT OR REPLACE INTO mentions VALUES (?, ?, ?)')
+      const ids = new Map<string, number>()
+      for (const passage of passages) {
+        const passageId = addPassage.run(source.id, passage.seq, passage.heading, passage.locator, passage.text).lastInsertRowid
+        for (const mention of mentionsOf(passage, rarity)) {
+          let id = ids.get(mention.key)
+          if (id === undefined) {
+            id = int(addConcept.get(mention.key, mention.label) ?? {}, 'id')
+            ids.set(mention.key, id)
+          }
+          addMention.run(passageId, id, mention.weight)
+        }
+      }
+    })
+    return { ...source, passages: passages.length, characters, studiedAt }
+  }
+
+  /**
+   * Everything studied, the latest first.
+   * @returns the sources.
+   */
+  async sources(): Promise<StudiedSource[]> {
+    const db = await this.open()
+    return db.prepare('SELECT * FROM sources ORDER BY studied_at DESC').all().map(row => ({
+      id: text(row, 'id'), kind: text(row, 'kind'), title: text(row, 'title'), location: text(row, 'location'),
+      passages: int(row, 'passages'), characters: int(row, 'characters'), studiedAt: int(row, 'studied_at'),
+    }))
+  }
+
+  /**
+   * What each source is about, for knowing that one knows something.
+   * @param most - most sources, the latest first.
+   * @param concepts - concepts per source.
+   * @returns titles with their main concepts.
+   */
+  async overview(most: number, concepts: number): Promise<{ id: string; title: string; passages: number; about: string[] }[]> {
+    const db = await this.open()
+    const main = db.prepare(`SELECT c.key, c.label, SUM(m.weight) AS w FROM mentions m JOIN passages p ON p.id = m.passage_id JOIN concepts c ON c.id = m.concept_id
+      WHERE p.source_id = ? GROUP BY c.id ORDER BY w DESC, c.id LIMIT ?`)
+    return db.prepare('SELECT id, title, passages FROM sources ORDER BY studied_at DESC, id LIMIT ?').all(most).map((row) => {
+      const about: string[] = [], keys: string[] = []
+      for (const concept of main.all(text(row, 'id'), concepts * 4)) {
+        const key = text(concept, 'key')
+        // "virtual environment" says what "virtual" and "environment" would say again.
+        if (about.length >= concepts || keys.some(known => known.includes(key) || key.includes(known))) continue
+        keys.push(key)
+        about.push(text(concept, 'label'))
+      }
+      return { id: text(row, 'id'), title: text(row, 'title'), passages: int(row, 'passages'), about }
+    })
+  }
+
+  /**
+   * Forget a source and what only it taught.
+   * @param id - source id.
+   * @returns whether it existed.
+   */
+  async forget(id: string): Promise<boolean> {
+    const db = await this.open()
+    return this.write(db, () => {
+      const gone = Number(db.prepare('DELETE FROM sources WHERE id = ?').run(id).changes) > 0
+      if (gone) this.dropOrphans(db)
+      return gone
+    })
+  }
+
+  private dropOrphans(db: DatabaseSync): void {
+    db.exec(`DELETE FROM concepts WHERE NOT EXISTS (SELECT 1 FROM mentions WHERE concept_id = concepts.id);
+      DELETE FROM links WHERE a NOT IN (SELECT id FROM concepts) OR b NOT IN (SELECT id FROM concepts);`)
+  }
+
+  /**
+   * Read a passage with its neighbours, as turning back to the page does.
+   * @param passageId - the passage.
+   * @param around - how many passages before and after.
+   * @returns the passages in order.
+   */
+  async read(passageId: number, around: number): Promise<Page> {
+    const db = await this.open()
+    const at = db.prepare('SELECT p.source_id, p.seq, s.title FROM passages p JOIN sources s ON s.id = p.source_id WHERE p.id = ?').get(passageId)
+    if (at === undefined) throw new BrainError(`There is no passage ${String(passageId)}.`, 'BRAIN_NOT_FOUND')
+    const rows = db.prepare('SELECT * FROM passages WHERE source_id = ? AND seq BETWEEN ? AND ? ORDER BY seq')
+      .all(text(at, 'source_id'), int(at, 'seq') - around, int(at, 'seq') + around)
+    return {
+      title: text(at, 'title'),
+      passages: rows.map(row => ({ id: int(row, 'id'), heading: text(row, 'heading'), locator: text(row, 'locator'), text: text(row, 'text') })),
+    }
+  }
+
+  /**
+   * Recall what a question brings to mind. Its words find passages directly; then the most telling concepts of the best
+   * ones lead on to a passage that need not share a word with the question, the way one thought calls up the next.
+   * @param question - the question or request.
+   * @param limit - most passages.
+   * @param sourceId - only this source.
+   * @param associate - whether one place in four goes to linked passages; off gives plain word search.
+   * @returns passages, the best first, linked ones last.
+   */
+  async recall(question: string, limit: number, sourceId?: string, associate: boolean = true): Promise<Recalled[]> {
+    const db = await this.open()
+    const words = contentWords(question).slice(0, 48)
+    if (words.length === 0) return []
+    const only = sourceId === undefined ? '' : ' AND p.source_id = ?'
+    const args = sourceId === undefined ? [] : [sourceId]
+    const match = words.map(word => `"${word}"`).join(' OR ')
+    // The source's own words and the notes in everyday words are two memories of one passage: each is searched by itself,
+    // or long notes would drown the text and the other way round.
+    const search = (columns: string): Row[] => db.prepare(`SELECT p.*, s.title, bm25(passages_fts, 2.0, 1.0, 1.0) AS rank FROM passages_fts
+      JOIN passages p ON p.id = passages_fts.rowid JOIN sources s ON s.id = p.source_id
+      WHERE passages_fts MATCH ?${only} ORDER BY rank LIMIT ?`).all(`{${columns}} : (${match})`, ...args, SEEDS)
+    const found = new Map<number, { row: Row; base: number }>()
+    for (const [columns, share] of [['heading text', 1], ['hints', NOTES_SHARE]] as const) {
+      const rows = search(columns)
+      const best = -int(rows[0] ?? {}, 'rank') || 1
+      for (const row of rows) {
+        const known = found.get(int(row, 'id')), base = -int(row, 'rank') / best * share
+        if (known === undefined) found.set(int(row, 'id'), { row, base })
+        else known.base += base
+      }
+    }
+    const seeds = [...found.values()]
+    if (seeds.length === 0) return []
+    const total = int(db.prepare('SELECT COUNT(*) AS n FROM passages').get() ?? {}, 'n')
+    const weights = this.wordWeights(db, words, total)
+    const all = [...weights.values()].reduce((sum, weight) => sum + weight, 0) || 1
+    const rarest = Math.log(1 + total / 2)
+    const now = Date.now()
+    const recalled = (row: Row, base: number, linked: boolean): Recalled => {
+      const held = new Set(contentStems(`${text(row, 'heading')} ${text(row, 'text')} ${text(row, 'hints')}`))
+      const coverage = [...weights].reduce((sum, [word, weight]) => held.has(word) ? sum + weight : sum, 0) / all
+      const evidence = [...weights].reduce((sum, [word, weight]) => held.has(word) ? sum + weight / rarest : sum, 0)
+      const shared = [...weights.keys()].filter(word => held.has(word)).length
+      const days = Math.max(1, (now - int(row, 'used_at')) / DAY_MS)
+      const strength = int(row, 'uses') === 0 ? 0 : Math.log(1 + int(row, 'uses') * days ** -DECAY)
+      return {
+        passageId: int(row, 'id'), sourceId: text(row, 'source_id'), title: text(row, 'title'), heading: text(row, 'heading'),
+        locator: text(row, 'locator'), text: text(row, 'text'), score: base * (linked ? 1 : 0.15 + coverage) * (1 + 0.15 * strength), coverage, evidence, shared, linked,
+      }
+    }
+    const direct = seeds.map(({ row, base }) => recalled(row, base, false)).sort((a, b) => b.score - a.score)
+    const places = associate && limit >= 3 ? Math.max(1, Math.floor(limit / 4)) : 0
+    const kept = direct.slice(0, limit - places)
+    if (places === 0) return kept
+    const ids = kept.map(hit => hit.passageId)
+    const linked = this.associated(db, ids.slice(0, 2), new Set(weights.keys()), new Set(ids), sourceId)
+      .slice(0, places).map(({ row, strength }) => recalled(row, strength * (kept[0]?.score ?? 1), true))
+    const rest = direct.slice(limit - places).filter(hit => !linked.some(one => one.passageId === hit.passageId))
+    return [...kept, ...linked, ...rest].slice(0, limit)
+  }
+
+  /**
+   * What a request brings to mind unasked. Each of its sentences is a cue of its own, since a request also says how to
+   * answer; a passage counts only when it holds most of a sentence's telling words, and enough of them.
+   * @param request - the request.
+   * @param limit - most passages.
+   * @returns passages that surely fit, the best first, linked ones last.
+   */
+  async remind(request: string, limit: number): Promise<Recalled[]> {
+    const cues = request.split(/(?<=[.!?;\u0964\u3002])\s+|\n+/u).map(part => part.trim()).filter(part => part !== '').slice(0, 8)
+    const found = new Map<number, Recalled>()
+    for (const cue of cues) {
+      const hits = await this.recall(cue, 4)
+      const sure = hits.filter(hit => !hit.linked && hit.shared >= SURE_WORDS
+        && hit.coverage >= SURE_COVERAGE && hit.evidence >= SURE_EVIDENCE)
+      // What a sure memory leads on to comes along with it.
+      for (const hit of sure.length === 0 ? [] : [...sure, ...hits.filter(one => one.linked).slice(0, 1)]) {
+        const known = found.get(hit.passageId)
+        if (known === undefined || known.score < hit.score) found.set(hit.passageId, hit)
+      }
+    }
+    return [...found.values()].sort((a, b) => Number(a.linked) - Number(b.linked) || b.evidence - a.evidence).slice(0, limit)
+  }
+
+  /** Passages that share telling concepts with the ones found, apart from what the question itself named. */
+  private associated(
+    db: DatabaseSync, from: readonly number[], asked: ReadonlySet<string>, exclude: ReadonlySet<number>, sourceId: string | undefined,
+  ): { row: Row; strength: number }[] {
+    const concepts = new Map<number, number>()
+    const own = db.prepare('SELECT m.concept_id, m.weight, c.key FROM mentions m JOIN concepts c ON c.id = m.concept_id WHERE m.passage_id = ?')
+    const learned = db.prepare('SELECT b AS other, weight FROM links WHERE a = ? UNION ALL SELECT a AS other, weight FROM links WHERE b = ?')
+    for (const [at, id] of from.entries()) {
+      for (const row of own.all(id)) {
+        if (text(row, 'key').split(' ').every(word => asked.has(word))) continue
+        const concept = int(row, 'concept_id'), weight = int(row, 'weight') / (at + 1)
+        concepts.set(concept, Math.max(concepts.get(concept) ?? 0, weight))
+        // Concepts that were useful together before call each other up too.
+        for (const link of learned.all(concept, concept)) {
+          const other = int(link, 'other')
+          concepts.set(other, Math.max(concepts.get(other) ?? 0, weight * int(link, 'weight') / (int(link, 'weight') + 4)))
+        }
+      }
+    }
+    const holders = db.prepare('SELECT passage_id, weight FROM mentions WHERE concept_id = ? LIMIT ?')
+    const strengths = new Map<number, number>()
+    for (const [concept, weight] of concepts) {
+      const rows = holders.all(concept, FAN_OUT + 1)
+      // What very many passages mention leads nowhere in particular.
+      if (rows.length > FAN_OUT) continue
+      for (const row of rows) {
+        const id = int(row, 'passage_id')
+        if (!exclude.has(id)) strengths.set(id, (strengths.get(id) ?? 0) + weight * int(row, 'weight') / Math.log(1 + rows.length))
+      }
+    }
+    const one = db.prepare('SELECT p.*, s.title FROM passages p JOIN sources s ON s.id = p.source_id WHERE p.id = ?')
+    const top = [...strengths].sort((a, b) => b[1] - a[1]).slice(0, 12)
+    const most = top[0]?.[1] ?? 1
+    return top.flatMap(([id, strength]) => {
+      const row = one.get(id)
+      return row === undefined || (sourceId !== undefined && text(row, 'source_id') !== sourceId) ? [] : [{ row, strength: strength / most * 0.5 }]
+    })
+  }
+
+  /**
+   * How telling each word of a question is: the rarer in what was studied, the more. A word never studied counts little,
+   * since most requests also hold words that have nothing to do with their subject ("answer in one sentence").
+   */
+  private wordWeights(db: DatabaseSync, words: readonly string[], total: number): Map<string, number> {
+    const count = db.prepare('SELECT COUNT(*) AS n FROM passages_fts WHERE passages_fts MATCH ?')
+    return new Map(words.map((word) => {
+      const holders = int(count.get(`"${word}"`) ?? {}, 'n')
+      return [stem(word), Math.log(1 + total / (1 + holders)) * (holders === 0 ? UNKNOWN_WORD : 1)]
+    }))
+  }
+
+  /**
+   * Strengthen what proved useful: the passages used, and the links between concepts that were used together.
+   * @param passageIds - passages an answer relied on.
+   */
+  async reinforce(passageIds: readonly number[]): Promise<void> {
+    if (passageIds.length === 0) return
+    const db = await this.open()
+    const now = Date.now()
+    this.write(db, () => {
+      const use = db.prepare('UPDATE passages SET uses = uses + 1, used_at = ? WHERE id = ?')
+      for (const id of passageIds) use.run(now, id)
+      if (passageIds.length < 2) return
+      const top = db.prepare('SELECT concept_id FROM mentions WHERE passage_id = ? ORDER BY weight DESC LIMIT 4')
+      const groups = passageIds.slice(0, 6).map(id => top.all(id).map(row => int(row, 'concept_id')))
+      const link = db.prepare(`INSERT INTO links VALUES (?, ?, 1, ?)
+        ON CONFLICT(a, b) DO UPDATE SET weight = MIN(weight + 1, 20), used_at = excluded.used_at`)
+      for (const [i, left] of groups.entries()) {
+        for (const right of groups.slice(i + 1)) {
+          for (const a of left) for (const b of right) if (a !== b) link.run(Math.min(a, b), Math.max(a, b), now)
+        }
+      }
+    })
+  }
+
+  /**
+   * What sleep does: links nobody used fade and disappear, concepts nothing mentions go, and the index is put in order.
+   * Studied passages are never dropped, only {@link KnowledgeStore.forget} removes them.
+   * @returns links that disappeared.
+   */
+  async sleep(): Promise<number> {
+    const db = await this.open()
+    const faded = this.write(db, () => {
+      db.prepare('UPDATE links SET weight = weight * 0.9 WHERE used_at < ?').run(Date.now() - 7 * DAY_MS)
+      const gone = Number(db.prepare('DELETE FROM links WHERE weight < 0.3').run().changes)
+      this.dropOrphans(db)
+      return gone
+    })
+    db.exec("INSERT INTO passages_fts(passages_fts) VALUES ('optimize'); PRAGMA optimize;")
+    return faded
+  }
+
+  /**
+   * Add search hints to passages: other words for what they say.
+   * @param hints - passage id and hint text.
+   */
+  async addHints(hints: ReadonlyMap<number, string>): Promise<void> {
+    const db = await this.open()
+    this.write(db, () => {
+      const set = db.prepare('UPDATE passages SET hints = ? WHERE id = ?')
+      for (const [id, hint] of hints) set.run(hint, id)
+    })
+  }
+
+  /**
+   * Say whether a source is still to get notes; a process may end while they are taken.
+   * @param sourceId - the source.
+   * @param wanted - whether notes are missing.
+   */
+  async setNoting(sourceId: string, wanted: boolean): Promise<void> {
+    const db = await this.open()
+    db.prepare('UPDATE sources SET noting = ? WHERE id = ?').run(wanted ? 1 : 0, sourceId)
+  }
+
+  /**
+   * Sources whose notes were not finished.
+   * @returns their ids.
+   */
+  async unfinished(): Promise<string[]> {
+    const db = await this.open()
+    return db.prepare('SELECT id FROM sources WHERE noting = 1 ORDER BY studied_at').all().map(row => text(row, 'id'))
+  }
+
+  /**
+   * The passages of a source in order.
+   * @param sourceId - the source.
+   * @param bare - only those without notes.
+   * @returns ids and texts.
+   */
+  async passagesOf(sourceId: string, bare: boolean = false): Promise<{ id: number; heading: string; text: string }[]> {
+    const db = await this.open()
+    return db.prepare(`SELECT id, heading, text FROM passages WHERE source_id = ?${bare ? " AND hints = ''" : ''} ORDER BY seq`).all(sourceId)
+      .map(row => ({ id: int(row, 'id'), heading: text(row, 'heading'), text: text(row, 'text') }))
+  }
+}

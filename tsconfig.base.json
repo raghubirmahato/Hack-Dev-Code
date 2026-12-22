@@ -586,6 +586,7 @@
       "@hackdevcode/dsh-base": ["./packages/bundle/base/src"],
       "@hackdevcode/dsh-bash-local": ["./packages/shell/bash-local/src"],
       "@hackdevcode/dsh-bash-sandbox": ["./packages/shell/bash-sandbox/src"],
+      "@hackdevcode/dsh-brain": ["./packages/memory/brain/src"],
       "@hackdevcode/dsh-brand": ["./packages/util/brand/src"],
       "@hackdevcode/dsh-chunked-list": ["./packages/util/chunked-list/src"],
       "@hackdevcode/dsh-client-ui-customize": ["./packages/customize/client-ui-customize/src"],

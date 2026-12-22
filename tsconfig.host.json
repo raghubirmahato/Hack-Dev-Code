@@ -477,6 +477,7 @@
     { "path": "./packages/mcp/mcp-directory" },
     { "path": "./packages/memory/feedback-miner" },
     { "path": "./packages/memory/memory-store" },
+    { "path": "./packages/memory/brain" },
     { "path": "./packages/memory/self-improve" },
     { "path": "./packages/memory/website-playbooks/tsconfig.host.json" },
     { "path": "./packages/remote/remote-approvals" },

@@ -16,7 +16,8 @@ import {
   COMPARE_SIZE, compareImages, convertToPng, cropRegion, differenceImage, formatComparison, formatMeasurement, measureImage,
   type PixelRegion,
 } from './analysis.ts'
-import { imageHandle, type VisionDescriber, type VisionRoute } from './describer.ts'
+import { compactPage, looksLikeCode, MIN_TEXT_LINES, textLines } from './screen.ts'
+import { imageHandle, type VisionAnswer, type VisionDescriber, type VisionRoute } from './describer.ts'
 
 /** What the answer should concentrate on. */
 export const FOCUS_VALUES = ['general', 'ui', 'text', '3d', 'design', 'chart', 'motion'] as const
@@ -298,15 +299,25 @@ export function applyVisionTools(
         images = [{ ref, data: cropped.data, label: `${imageHandle(ref)} (region of ${first.label})` }]
       }
 
+      const only = images.length === 1 ? images[0] : undefined
+      const page = only === undefined ? '' : await describer.texts(only.ref, exec.signal)
+      const readable = textLines(page).length >= MIN_TEXT_LINES
+      const preferred = await preferredRoute(exec, caller)
+      let answer: VisionAnswer | undefined
+      // Printed text is read here in a moment and to the letter; only code and questions need a model.
+      const local = focus === 'text' && args.question === undefined && readable && !looksLikeCode(page) ? page : undefined
+      if (local === undefined && only !== undefined && args.question === undefined && (focus === 'ui' || focus === 'general')) {
+        answer = await describer.view(only.ref, { ...caller, signal: exec.signal }, preferred)
+      }
       const sizes = images.map((image, index) => `${images.length > 1 ? `image ${index + 1} ` : ''}${image.ref.width}x${image.ref.height} px`).join(', ')
       const prompt = [
         FOCUS_PROMPTS[focus],
         `Size: ${sizes}.`,
         ...args.question === undefined ? [] : [`Question to answer first: ${args.question}`],
+        ...readable ? [`Texts read on this computer with their exact centres, for reference:\n${compactPage(page, true)}`] : [],
         'No preamble. Say "unreadable" or "not visible" rather than guessing.',
       ].join('\n')
-      const preferred = await preferredRoute(exec, caller)
-      const answer = await describer.ask({
+      if (local === undefined) answer ??= await describer.ask({
         images: images.map(image => image.ref), prompt, maxTokens: FOCUS_TOKENS[focus],
         caller: { ...caller, signal: exec.signal },
         ...preferred === undefined ? {} : { preferred },
@@ -315,7 +326,9 @@ export function applyVisionTools(
       const handles = images.map(image => imageHandle(image.ref))
       const lines = [`Images: ${images.map((image, index) => `${index + 1}. ${handles[index]} ${image.label}`).join('; ')}`]
       if (zoom !== '') lines.push(zoom)
-      if (answer !== undefined) {
+      if (local !== undefined) {
+        lines.push('Text read on this computer, about 99% exact for printed text; pass a question to have a vision model look as well:', compactPage(local))
+      } else if (answer !== undefined) {
         lines.push(`Answer from ${answer.route.provider}/${answer.route.model} (focus ${focus}):`, answer.text)
       } else {
         lines.push('No vision model could look at the images (none is configured, discovered or reachable); only the measurements below, and any text read with OCR, are known.')
