@@ -276,18 +276,27 @@ export function parseWlrRandr(json: string): Array<Omit<DisplayInfo, 'index'>> {
     })
 }
 
+/** Control characters GVariant text writes as one-letter escapes. */
+const GVARIANT_ESCAPES: Readonly<Record<string, string>> = { a: '\u0007', b: '\b', f: '\f', n: '\n', r: '\r', t: '\t', v: '\v' }
+
 /**
- * The string inside a GVariant text reply such as `('[{"id": 1}]',)` from `gdbus call`, with its escapes undone.
+ * The string inside a GVariant text reply such as `('[{"id": 1}]',)` from `gdbus call`, with its escapes undone. A
+ * string holding an apostrophe is printed between double quotes instead.
  * @param reply - gdbus output.
  * @returns the string.
  * @throws when the reply holds no single string.
  */
 export function gvariantString(reply: string): string {
-  const match = /^\s*\(\s*'((?:[^'\\]|\\.)*)',?\s*\)\s*$/su.exec(reply)
-  if (match?.[1] === undefined) {
+  const match = /^\s*\(\s*(?:'((?:[^'\\]|\\.)*)'|"((?:[^"\\]|\\.)*)"),?\s*\)\s*$/su.exec(reply)
+  const text = match?.[1] ?? match?.[2]
+  if (text === undefined) {
     throw new CuaDriverError(`unexpected reply from GNOME Shell: ${reply.slice(0, 120)}`, 'CUA_DRIVER_INVALID_RESULT')
   }
-  return match[1].replace(/\\(.)/gsu, '$1')
+  const escape = /\\(?:u([0-9a-f]{4})|U([0-9a-f]{8})|(.))/gsu
+  return text.replace(escape, (_all, short: string | undefined, long: string | undefined, char: string | undefined) => {
+    const code = short ?? long
+    return code === undefined ? GVARIANT_ESCAPES[char ?? ''] ?? char ?? '' : String.fromCodePoint(Number.parseInt(code, 16))
+  })
 }
 
 /** One window from the GNOME Window Calls extension, reduced to the fields used here. */

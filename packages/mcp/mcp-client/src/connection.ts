@@ -245,7 +245,7 @@ export function startConnection(
           serverName: config.serverName,
           toolCallTimeoutMs: config.toolCallTimeoutMs,
           signal,
-          recovery: { refusal: error => refusal(record, error), publish: (next) => { sends = next } },
+          recovery: { refusal: error => refusal(record, error), publish: (next) => { sends = next }, reconnect: reconnectNow },
           ...binding.redacting ? { redact: (text: string) => binding.redact(text) } : {},
           ...loader === undefined ? {} : { loader },
           ...config.toolGroup === undefined ? {} : { toolGroup: config.toolGroup },
@@ -353,6 +353,25 @@ export function startConnection(
     })
     lifetime.signal.addEventListener('abort', cancel, { once: true })
     return outcome.promise
+  }
+
+  /**
+   * Bring the pending reconnect forward for a call that found the server disconnected.
+   * @returns the next connection's tool call attempts, or undefined when no attempt is pending or it fails.
+   */
+  function reconnectNow(): Promise<ReadonlyMap<string, McpToolSend> | undefined> {
+    if (isStopped() || !policy.enabled) return Promise.resolve(undefined)
+    // Reconnected since the call's own definition was looked up.
+    if (current?.connectedAt !== undefined && current.expired === undefined) return Promise.resolve(sends)
+    const next = replacement()
+    // The delay starts only once the lost connection finished closing.
+    void settling.then(() => {
+      if (isStopped() || current !== undefined || reconnectTimer === undefined) return
+      clearTimeout(reconnectTimer)
+      reconnectTimer = undefined
+      settling = connectGeneration()
+    })
+    return next
   }
 
   /**

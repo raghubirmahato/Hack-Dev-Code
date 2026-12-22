@@ -370,7 +370,19 @@ describe('linuxBackend Wayland portal integration', () => {
     }
     const backend = linuxBackend(run, WAYLAND_ENV, { portalBus: fake.bus })
     await backend.keys(parseKeys('enter'))
-    expect(calls).toEqual([['ydotool', 'key', '28:1', '28:0']])
+    expect(calls.filter(call => call[0] !== 'sh')).toEqual([['ydotool', 'key', '28:1', '28:0']])
+  })
+
+  it('leaves the portal alone while ydotoold runs, since GNOME refuses its pointer positions', async () => {
+    const fake = createFakePortalBus()
+    const calls: string[][] = []
+    const run: CommandRunner = async (file, args) => {
+      calls.push([file, ...args])
+      return file === 'sh' && String(args[1]).startsWith('pgrep -x ydotoold') ? 'yes' : ''
+    }
+    await linuxBackend(run, WAYLAND_ENV, { portalBus: fake.bus }).pointer(30, 40, 'left', 1)
+    expect(calls.some(call => call[0] === 'ydotool' && call[1] === 'mousemove')).toBe(true)
+    expect(fake.events).toEqual([])
   })
 
   it('deduplicates concurrent ensureSession calls and closes sessions opened during close()', async () => {

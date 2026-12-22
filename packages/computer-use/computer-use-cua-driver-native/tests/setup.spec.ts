@@ -44,10 +44,10 @@ describe('Linux setup report', () => {
     // grim is installed, but it only captures wlroots compositors, not GNOME.
     expect(text).toContain('ready: Screenshots (X11 windows only, through XWayland, which include the apps the agent starts; the whole screen needs gnome-screenshot)')
     expect(text).toContain('ready: Displays (XWayland)')
-    expect(text).toContain('missing: Listing and moving every window (GNOME keeps its windows private without the Window Calls extension; '
+    expect(text).toContain('missing: Listing and moving every window (GNOME keeps its windows private until the Hack Dev Code extension is loaded; '
       + 'only X11 apps are listed, which include the apps the agent starts (they open under XWayland))')
     expect(text).toContain('ready: Window text and controls by name (AT-SPI through Python; Qt apps also need assistive technologies on')
-    expect(text).toContain('- install the Window Calls extension from https://extensions.gnome.org/extension/4724/window-calls/')
+    expect(text).toContain('- log out and in once, so GNOME loads the "Hack Dev Code desktop control" extension')
     expect(report.install).toBeUndefined()
   })
 

@@ -2,6 +2,15 @@ import type { AfterPackContext, BeforePackContext } from 'app-builder-lib'
 
 /** Electron-builder fields asserted by the Desktop release tests. */
 export interface DesktopElectronBuilderConfig {
+  /** Debian package metadata, recommended packages and maintainer scripts. */
+  deb: {
+    packageName: string
+    recommends: string[]
+    /** Path of the script template run after an install. */
+    afterInstall: string
+    /** Path of the script template run after a removal. */
+    afterRemove: string
+  }
   readonly appId: string
   readonly copyright: string
   readonly artifactName: string

@@ -60,9 +60,22 @@ Download the installer from the [Releases](https://github.com/raghubirmahato/Hac
 
 ### macOS and Linux
 
-Use the Web UI and the command line from source (see [Build from source](#build-from-source)). The macOS desktop app can be built from source too, but it has not been tested on a Mac.
+On macOS, use the Web UI and the command line from source (see [Build from source](#build-from-source)). The desktop app can be built from source too, but it has not been tested on a Mac.
 
-On Linux, set up desktop control once, after [building from source](#build-from-source):
+On Debian, Ubuntu, Kali and other Debian-based Linux (x64), install the desktop app:
+
+1. Download the `.deb` file from the [releases page](https://github.com/raghubirmahato/Hack-Dev-Code/releases) and install it from the folder it is in. `apt` also installs the tools desktop control uses:
+
+   ```sh
+   sudo apt install ./hack-dev-code-*-linux-amd64-unsigned.deb
+   ```
+
+2. Open **Hack Dev Code** from the app menu. The `hackdev` command works in terminals too.
+3. On GNOME, log out and in once. The app installs a small GNOME extension at its first start, and GNOME loads extensions at login. From then on the agent sees every window and uses the mouse, keyboard and screen without permission prompts.
+
+The package does not update itself: install a newer `.deb` over it. `sudo apt remove hack-dev-code` removes the app and keeps your data in `~/.hackdevcode`. On other distributions, build the AppImage from source (`pnpm run package:desktop:linux:x64:local`).
+
+To run it from source on Linux instead, set up desktop control once, after [building from source](#build-from-source):
 
 1. Install the desktop tools. Run `desktop_setup` (or ask the agent to) for the exact command for your distribution; on Debian, Ubuntu and Kali it is:
 
@@ -71,19 +84,21 @@ On Linux, set up desktop control once, after [building from source](#build-from-
      python3-gi gir1.2-atspi-2.0 at-spi2-core wl-clipboard grim
    ```
 
-2. On a Wayland desktop (GNOME, KDE and most current distributions), run this from a terminal in your desktop session and enter your password when asked:
+2. On a Wayland desktop (GNOME, KDE and most current distributions), run this from a terminal in your desktop session:
 
    ```sh
    pnpm run setup:linux
    ```
 
-   It installs ydotool when missing, runs its input service as `hackdev-ydotoold.service` (started at every boot), and allows screenshots in your desktop permission store. Without it, GNOME asks you to "Allow Remote Interaction" before the agent's clicks and typing reach apps, and asks before screenshots. It prints `desktop input and screenshots are set up` when done. Running it again does nothing once the service is running.
+   On GNOME it installs the "Hack Dev Code desktop control" extension, without a password; log out and in once afterwards. The trade-off: a program running as you that reads the extension's token could control your desktop too. You can turn it off in the Extensions app.
+
+   On other desktops it asks for your password, installs ydotool when missing, runs its input service as `hackdev-ydotoold.service` (started at every boot), and allows screenshots in your desktop permission store. Without this step, GNOME asks you to "Allow Remote Interaction" before the agent's clicks and typing reach apps, and asks before screenshots. It prints `desktop input and screenshots are set up` when done. Running it again does nothing once the service is running.
 
    `pnpm run start:web` and the desktop tools at start run the same check and ask for the password if this step was skipped; `pnpm install` runs it too when it installs something (an install that finds everything up to date skips it). It needs a desktop terminal: over SSH no password dialog can be shown. The trade-off: any program running as you can also send input through that service. Cancelling is remembered for seven days; set `HACKDEV_SKIP_LINUX_SETUP=1` to skip it, or turn off `linuxPermissionSetup` in the native driver's settings. Background (daemon) runs never ask.
 
 3. Start Hack Dev Code with `pnpm run start:web`.
 
-In a Wayland session, apps the agent starts open under XWayland so the X11 tools can read and arrange their windows; input goes through the ydotool service from step 2.
+In a Wayland session without the GNOME extension, apps the agent starts open under XWayland so the X11 tools can read and arrange their windows; input goes through the ydotool service from step 2.
 
 ---
 
@@ -333,7 +348,7 @@ Requirements: Node.js 24.22.3 or newer in the 24.x line, or Node.js 26.13.1 or n
 
 ```sh
 pnpm install
-pnpm run setup:linux              # Linux desktop only, once: prompt-free input and screenshots (asks for your password)
+pnpm run setup:linux              # Linux desktop only, once: prompt-free input and screenshots
 pnpm run start:web                # Web UI at http://127.0.0.1:3080
 node apps/cli/lib/bin.js "..."    # CLI
 ```

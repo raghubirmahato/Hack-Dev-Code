@@ -117,7 +117,7 @@ describe('window snapshot defaults', () => {
 describe('essential tool set', () => {
   it('leaves out recording, cursor-overlay, configuration and session bookkeeping tools by default', async () => {
     const provider = await import('../src/index.ts')
-    expect(provider.Config({})).toEqual({ toolset: 'essential', onDemand: true, elevation: 'ask' })
+    expect(provider.Config({})).toEqual({ toolset: 'essential', onDemand: true, elevation: 'ask', linuxPermissionSetup: true })
     expect(provider.DESKTOP_GROUP.name).toBe('desktop')
     for (const name of ['start_recording', 'set_agent_cursor_theme', 'set_config', 'end_session', 'install_ffmpeg']) {
       expect(provider.NON_ESSENTIAL_TOOLS.has(name)).toBe(true)
@@ -140,6 +140,8 @@ describe('snapshot windows', () => {
     // A call that names its own window or target, or an unknown snapshot, is sent as it is.
     expect(snapshots.complete({ element_token: 's00000001:0', pid: 7 })).toEqual({ element_token: 's00000001:0', pid: 7 })
     expect(snapshots.complete({ element_token: 's00000001:0', target: { app: 'Notepad' } })).not.toHaveProperty('pid')
+    expect(snapshots.complete({ target: { window_id: 5 }, pid: 7, window_id: 5, scope: 'window', x: 1 })).toEqual({ target: { window_id: 5 }, x: 1 })
+    expect(snapshots.complete({ target: { window_id: 5 }, window_id: 6 })).toHaveProperty('window_id', 6)
     expect(snapshots.complete({ element_token: 's00000009:0' })).toEqual({ element_token: 's00000009:0' })
     // Only window snapshots are remembered.
     snapshots.remember('click', { pid: 1 }, { structuredContent: { snapshot_id: 's00000002' } })

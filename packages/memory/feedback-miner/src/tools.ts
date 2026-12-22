@@ -24,7 +24,7 @@ export function registerProposalTools(ctx: Context, service: FeedbackMinerServic
     parameters: {
       action: { type: 'string', required: true, enum: ['list', 'resolve', 'dismiss'], description: 'What to do.' },
       id: { type: 'string', description: 'Required for "resolve" and "dismiss": the proposal id from "list".' },
-      note: { type: 'string', description: 'For "resolve" and "dismiss": what fixed it, or why it is not a problem.' },
+      note: { type: 'string', description: 'Required for "resolve": what fixed it. For "dismiss": why it is not a problem.' },
     },
     output: {
       schema: {
@@ -53,7 +53,9 @@ export function registerProposalTools(ctx: Context, service: FeedbackMinerServic
       const note = args.note?.trim()
       const hasNote = note !== undefined && note !== ''
       if (args.action === 'resolve') {
-        const decided = await service.approveProposal(id, hasNote ? note : 'resolved by an agent')
+        // The note is shown if the failure returns, so a failure cannot be closed without saying what was done.
+        if (!hasNote) throw new ToolArgsError(['"note" is required for action "resolve": say what fixed it'])
+        const decided = await service.approveProposal(id, note)
         return { text: `Proposal ${decided.id} is now ${decided.status}.` }
       }
       const decided = await service.rejectProposal(id, hasNote ? note : 'dismissed by an agent')

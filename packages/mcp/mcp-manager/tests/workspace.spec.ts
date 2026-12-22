@@ -10,6 +10,8 @@ import { Context } from '@hackdevcode/cordis'
 import type { Agent } from '@hackdevcode/dsh-agent'
 import { brandString } from '@hackdevcode/dsh-brand'
 import type { ToolCallId } from '@hackdevcode/dsh-llm'
+import { MemorySessionDataService } from '@hackdevcode/dsh-agent-loop-testkit'
+import SessionStore from '@hackdevcode/dsh-session-store'
 import SessionProjectionRegistry from '@hackdevcode/dsh-session-projection'
 import SystemPrompt from '@hackdevcode/dsh-system-prompt'
 import { executeToolFixture } from '@hackdevcode/dsh-tool-testkit'
@@ -56,6 +58,8 @@ async function setup(file: unknown, answer: 'allowed-once' | 'rejected') {
   if (file !== undefined) await writeFile(join(cwd, '.mcp.json'), JSON.stringify(file))
   const ctx = new Context()
   cleanup.push(() => ctx.fiber.dispose())
+  await ctx.plugin(SessionStore)
+  await ctx.plugin(MemorySessionDataService)
   await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt)
   await ctx.plugin(ToolRuntime)

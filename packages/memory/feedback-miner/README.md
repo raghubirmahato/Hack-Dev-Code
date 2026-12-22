@@ -7,6 +7,8 @@ Mines thumbs-down message feedback, undo/fork turn reversals, and clusters of re
 ## Key behaviors
 
 - **Known pitfalls**: each new Session's prompt gets a fixed `# Known pitfalls` section (`PITFALLS_SECTION`) listing up to three open proposals with the most evidence, so the agent avoids repeating a recurring failure; it is computed once per Session and kept in a bounded cache.
+- **Learned fixes**: when a call fails and a later call to the same tool in that Session works, the change of arguments is recorded against the failure. After it has ended the same failure twice, and more often than it failed, it is appended to that failure's result in every Session and to its pitfall. Only parameter names, switches and fixed choices such as `action` are recorded, never typed text or paths.
+- **Failures that return or fade**: a failure seen again after it was resolved is listed with the earlier fix that did not hold; one not seen for 30 days leaves the list.
 - **`feedback_proposals` tool**: an agent lists the open recurring failures and closes one with `resolve` (after fixing it and storing a playbook) or `dismiss`; a closed item leaves later Sessions' pitfalls. Every decision is recorded in the audit log as a `feedback_proposal` trust decision when the audit log is mounted.
 - **On by default**: the base bundle mounts it; data stays in the Hack Dev Code home.
 
@@ -30,16 +32,36 @@ When open proposals exist, a `feedback-miner:known-pitfalls` system prompt secti
 # Known pitfalls
 Failures that recurred in earlier Sessions; avoid repeating them, and store a playbook when you find the fix.
 
-- <title, up to 120 characters> (seen <n> times): <summary, up to 200 characters>
+- <title, up to 120 characters> (seen <n> times): <summary, up to 200 characters> What ended it before: <change of arguments>.
 ```
 
 #### Token effect
 
-Up to about 150 tokens per request; nothing when no proposal is open.
+Up to about 300 tokens per request; nothing when no proposal is open.
 
 #### KV Cache effect
 
 Computed once per Session and kept, so it never changes mid-Session.
+
+### Learned fix on a failed result
+
+#### What the model sees
+
+When a failure has an established fix, one more text block follows the tool's error:
+
+##### Learned fix
+
+```markdown
+What ended this failure in earlier Sessions: <change of arguments, such as: leave out "pid"; add "target">.
+```
+
+#### Token effect
+
+About 30 tokens on a failed call with a known fix; nothing otherwise.
+
+#### KV Cache effect
+
+Part of the tool result when it is appended to history; it never changes afterwards.
 
 ### feedback_proposals schema
 

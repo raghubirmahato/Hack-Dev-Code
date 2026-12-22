@@ -35,8 +35,41 @@ ROLES = {
 }
 CONTROLS = set(['Edit', 'Document', 'ComboBox', 'Button', 'CheckBox', 'RadioButton', 'Slider', 'Spinner', 'MenuItem', 'TabItem', 'ListItem', 'TreeItem', 'Hyperlink'])
 
+# A native Wayland app knows positions inside its window only. The compositor's rectangles of the window (its frame, and
+# its buffer with the shadow around it) come as a last argument, and turn those into desktop positions.
+RECTS = None
+if sys.argv[-1].startswith('\x01'):
+    RECTS = [int(n) for n in sys.argv.pop()[1:].split(',')]
+ORIGIN = None
+
+def set_origin(frame):
+    """Whether this toolkit counts from the frame or from the buffer shows in the size it reports for the window."""
+    global ORIGIN
+    if RECTS is None:
+        return
+    fx, fy, fw, bx, by = RECTS
+    try:
+        box = Atspi.Component.get_extents(frame.get_component_iface(), Atspi.CoordType.WINDOW)
+        shadowed = fx != bx and abs(box.width - (fw + 2 * (fx - bx))) < abs(box.width - fw)
+        ORIGIN = (bx - box.x, by - box.y) if shadowed else (fx - box.x, fy - box.y)
+    except Exception:
+        ORIGIN = (fx, fy)
+
+# Every property is a round trip to the app (about 0.5 ms), so roles and states are asked for once per element.
+ROLE_NAMES, STATE_SETS = {}, {}
+
+def role_name(node):
+    if node not in ROLE_NAMES:
+        ROLE_NAMES[node] = node.get_role_name()
+    return ROLE_NAMES[node]
+
+def state_set(node):
+    if node not in STATE_SETS:
+        STATE_SETS[node] = node.get_state_set()
+    return STATE_SETS[node]
+
 def kind(node):
-    raw = (node.get_role_name() or '').title().replace(' ', '')
+    raw = (role_name(node) or '').title().replace(' ', '')
     return ROLES.get(raw, raw)
 
 # Web content fills container values with object replacement characters, one per embedded child: noise to drop.
@@ -73,7 +106,7 @@ def value_of(node):
 def states(node):
     out = []
     try:
-        s = node.get_state_set()
+        s = state_set(node)
         if not s.contains(Atspi.StateType.SENSITIVE):
             out.append('disabled')
         if s.contains(Atspi.StateType.FOCUSED):
@@ -92,16 +125,54 @@ def states(node):
 
 def showing(node):
     try:
-        return node.get_state_set().contains(Atspi.StateType.SHOWING)
+        return state_set(node).contains(Atspi.StateType.SHOWING)
     except Exception:
         return False
 
+# Rectangles inside the window as reported, and how far each is moved back, by element.
+BOXES, SHIFTS = {}, {}
+
+def inside(node):
+    """The rectangle of a control inside its window, with the offsets GTK 4 counts twice taken out."""
+    if node not in BOXES:
+        box = Atspi.Component.get_extents(node.get_component_iface(), Atspi.CoordType.WINDOW)
+        BOXES[node] = (box.x, box.y, box.width, box.height)
+    x, y, width, height = BOXES[node]
+    dx, dy = SHIFTS.get(node, (0, 0))
+    return (x - dx, y - dy, width, height)
+
+def surplus(start, size, parent_start, parent_size):
+    # A child no larger than its parent that would stick out past its end: that much of its offset is not real.
+    offset = start - parent_start
+    return max(0, min(offset, offset + size - parent_size)) if offset > 0 and size <= parent_size else 0
+
+def settle(node, parent):
+    """
+    GTK 4 adds some margins twice when it reports positions, and hit testing over the bus has the same error. It shows
+    where a control as wide as its parent claims to start inside it; everything below that control is off as well.
+    """
+    if ORIGIN is None or parent is None or not showing(node):
+        return
+    try:
+        inside(node)
+        inside(parent)
+        (x, y, w, h), (px, py, pw, ph) = BOXES[node], BOXES[parent]
+        dx, dy = SHIFTS.get(parent, (0, 0))
+        SHIFTS[node] = (dx + surplus(x, w, px, pw), dy + surplus(y, h, py, ph))
+    except Exception:
+        pass
+
 def centre(node):
     try:
-        s = node.get_state_set()
+        s = state_set(node)
         if not s.contains(Atspi.StateType.SHOWING):
             return None
         component = node.get_component_iface()
+        if ORIGIN is not None:
+            x, y, width, height = inside(node)
+            if width <= 0 or height <= 0:
+                return None
+            return (int(round(ORIGIN[0] + x + width / 2.0)), int(round(ORIGIN[1] + y + height / 2.0)))
         box = Atspi.Component.get_extents(component, Atspi.CoordType.SCREEN)
         if box.width <= 0 or box.height <= 0:
             return None
@@ -136,26 +207,37 @@ def accessible_id(node):
 
 def frame_of(pid, title):
     desktop = Atspi.get_desktop(0)
+    other = None
     for i in range(desktop.get_child_count()):
         app = desktop.get_child_at_index(i)
         try:
-            if app is None or app.get_process_id() != pid:
+            if app is None:
+                continue
+            if app.get_process_id() != pid:
+                # A sandboxed app or a terminal's server has another process id: its window is known by its title.
+                if title and other is None:
+                    for j in range(min(app.get_child_count(), 50)):
+                        child = app.get_child_at_index(j)
+                        if child is not None and (child.get_name() or '') == title:
+                            other = child
                 continue
         except Exception:
             continue
         frames = [app.get_child_at_index(j) for j in range(app.get_child_count())]
         frames = [f for f in frames if f is not None]
         named = [f for f in frames if (f.get_name() or '') == title]
-        return (named or frames or [None])[0]
-    return None
+        if frames:
+            return (named or frames)[0]
+    return other
 
 def walk(frame):
     """Every useful element with its depth and number, in the order all modes share."""
-    start, numbered, stack, visited = time.time(), [], [(frame, 0)], 0
+    start, numbered, stack, visited = time.time(), [], [(frame, 0, None)], 0
     while stack and visited < 4000 and time.time() - start < 8:
-        node, depth = stack.pop()
+        node, depth, parent = stack.pop()
         visited += 1
         try:
+            settle(node, parent)
             line, useful = describe(node)
             if node is not frame and useful:
                 numbered.append((node, depth, line))
@@ -165,7 +247,7 @@ def walk(frame):
                 continue
             children = [node.get_child_at_index(k) for k in range(min(node.get_child_count(), 300))]
             for child in reversed([c for c in children if c is not None]):
-                stack.append((child, depth + 1))
+                stack.append((child, depth + 1, node))
         except Exception:
             continue
     return numbered, bool(stack)
@@ -194,6 +276,7 @@ def main():
     frame = frame_of(pid, title)
     if frame is None:
         sys.exit('no accessible window for this process; the app may not expose accessibility')
+    set_origin(frame)
     numbered, more = walk(frame)
     if mode == 'read':
         # Toolkits such as GTK expose every closed menu's items too; a read lists what is on screen (keeping the
@@ -221,18 +304,18 @@ def main():
         print('\n'.join(out))
     elif mode == 'find':
         name, role, wanted_id, limit = clean(sys.argv[4]).lower(), sys.argv[5].strip().lower(), sys.argv[6].strip(), int(sys.argv[7])
-        exact, partial = [], []
+        same, partial = [], []
         for index, (node, depth, line) in enumerate(numbered, 1):
-            if role and kind(node).lower() != role and (node.get_role_name() or '').replace(' ', '').lower() != role:
+            if role and kind(node).lower() != role and (role_name(node) or '').replace(' ', '').lower() != role:
                 continue
             if wanted_id and accessible_id(node) != wanted_id:
                 continue
             own = clean(node.get_name()).lower()
             if not name or own == name:
-                exact.append((index, line))
+                same.append((index, line))
             elif name in own or name in value_of(node).lower():
                 partial.append((index, line))
-        rows = ['=[' + str(i) + '] ' + l for i, l in exact] + ['~[' + str(i) + '] ' + l for i, l in partial]
+        rows = ['=[' + str(i) + '] ' + l for i, l in same] + ['~[' + str(i) + '] ' + l for i, l in partial]
         print('\n'.join(rows[:limit]))
     elif mode == 'point':
         node = element(numbered, int(sys.argv[4]))
@@ -292,6 +375,8 @@ def main():
             print(click)
             return
         time.sleep(0.15)
+        STATE_SETS.clear()
+        BOXES.clear()
         try:
             line, useful = describe(node)
         except Exception:

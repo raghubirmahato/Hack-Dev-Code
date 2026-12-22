@@ -44,6 +44,7 @@ import {
   PORTAL_SCREENSHOT, WAYLAND_HELPERS, WAYLAND_PASTE, WAYLAND_SCREENSHOT, isWaylandSession, parseHyprClients, parseSwayTree, parseWlrRandr,
   ydotoolClickCode, ydotoolHoldArgs, ydotoolKeyArgs, ydotoolMoveArgs,
 } from './wayland.ts'
+import { GnomeShellDesktop, type ShellWindow } from './gnome-shell.ts'
 import {
   WaylandPortalInput,
   type PortalBus,
@@ -1695,6 +1696,8 @@ const INPUT_COMMANDS = new Set(['key', 'keydown', 'keyup', 'type', 'mousemove', 
 
 /** Optional configuration for {@link linuxBackend}, including Wayland RemoteDesktop portal input. */
 export interface LinuxBackendOptions {
+  /** The GNOME Shell extension client; by default one is made for the built-in command runner only. */
+  readonly shell?: GnomeShellDesktop
   /** Pre-configured Wayland RemoteDesktop portal input driver. */
   readonly portal?: WaylandPortalInput
   /** Injectable D-Bus portal transport used to construct a {@link WaylandPortalInput}. */
@@ -1715,8 +1718,22 @@ export interface LinuxBackendOptions {
   readonly spawnInhibitor?: (command: string, args: readonly string[]) => ChildProcess
 }
 
+/** How long a position found by an element search is used for a click without asking again. */
+const FOUND_POINT_MS = 1000
+
+/** The rectangle around every display. */
+function boundsOf(displays: readonly DisplayInfo[]): CaptureArea {
+  const x = Math.min(...displays.map(display => display.x)), y = Math.min(...displays.map(display => display.y))
+  return {
+    x, y,
+    width: Math.max(...displays.map(display => display.x + display.width)) - x,
+    height: Math.max(...displays.map(display => display.y + display.height)) - y,
+  }
+}
+
 /**
- * Linux backend: on X11 through xrandr, ImageMagick, xdotool, wmctrl and xdg-open; on Wayland through the
+ * Linux backend: on GNOME through the Hack Dev Code shell extension, when it is loaded; on X11 through xrandr,
+ * ImageMagick, xdotool, wmctrl and xdg-open; on Wayland through the
  * `xdg-desktop-portal` RemoteDesktop portal when available (with persistent restore token and XKB-aware keys),
  * falling back to ydotool/xdotool, the compositor's screenshot tool, wl-clipboard, and Sway/Hyprland/GNOME/KDE.
  * @param run - helper runner.
@@ -1750,14 +1767,28 @@ export function linuxBackend(
       })
     }
   }
+  const shellCandidate = options.shell ?? (wayland && run === runCommand && (env['XDG_CURRENT_DESKTOP'] ?? '').toLowerCase().includes('gnome')
+    ? new GnomeShellDesktop(run, env) : undefined)
+  /** The GNOME Shell extension when it is loaded: exact input, every window and captures, without permission prompts. */
+  const gnomeShell = async (): Promise<GnomeShellDesktop | undefined> =>
+    shellCandidate !== undefined && await shellCandidate.available() ? shellCandidate : undefined
+  /** Send one input operation through the extension; false when it is not loaded and another route is needed. */
+  const shellInput = async (method: string, args: object, signal?: AbortSignal): Promise<boolean> => {
+    signal?.throwIfAborted()
+    const shell = await gnomeShell()
+    if (shell === undefined) return false
+    stayAwake()
+    await untilCancelled(shell.call(method, args), signal)
+    return true
+  }
   let portalReady: Promise<WaylandPortalInput | undefined> | undefined
   const activePortal = async (): Promise<WaylandPortalInput | undefined> => {
     if (portalCandidate === undefined) return undefined
     if (options.portal !== undefined) return portalCandidate
     // xdotool through XWayland is the proven route to the X11 apps these tools start; the portal is the route for a
     // Wayland desktop without it. GNOME also refuses absolute pointer positions from a portal session that shares no
-    // screen-cast stream, which this one does not.
-    if (await useXdotool()) return undefined
+    // screen-cast stream, which this one does not, so a running ydotoold goes first too.
+    if (await useXdotool() || await daemonRuns()) return undefined
     portalReady ??= portalCandidate.isAvailable().then(ok => (ok ? portalCandidate : undefined), () => undefined)
     return await portalReady
   }
@@ -1767,6 +1798,7 @@ export function linuxBackend(
   const keepAwakeMs = options.keepAwakeMs ?? (run === runCommand ? 10 * 60_000 : 0)
   const spawnInhibitor = options.spawnInhibitor ?? ((command: string, args: readonly string[]) => spawn(command, [...args], { stdio: 'ignore' }))
   let inhibitor: ChildProcess | undefined
+  let exitHooked = false
   let inhibitTimer: ReturnType<typeof setTimeout> | undefined
   const release = (): void => {
     if (inhibitor !== undefined && inhibitor.exitCode === null) inhibitor.kill()
@@ -1790,7 +1822,8 @@ export function linuxBackend(
     inhibitTimer.unref()
     if (inhibitor === undefined || inhibitor.exitCode !== null) {
       inhibitor = startInhibitor(false)
-      process.once('exit', release)
+      if (!exitHooked) process.once('exit', release)
+      exitHooked = true
     }
   }
   const helper = async (file: string, args: readonly string[], signal?: AbortSignal, timeoutMs?: number): Promise<string> => {
@@ -1817,24 +1850,32 @@ export function linuxBackend(
    * but XWayland is. There xdotool reaches X11 apps, which include the apps these tools start (see launch). The answer
    * is kept for 30 seconds, so starting ydotoold takes effect without a restart.
    */
-  let route: { until: number; xdotool: Promise<boolean> } | undefined
+  let route: { until: number; xdotool: Promise<boolean>; daemon: () => Promise<boolean> } | undefined
   const useXdotool = (): Promise<boolean> => {
     if (!wayland) return Promise.resolve(true)
     if (route === undefined || route.until < Date.now()) {
-      route = { until: Date.now() + 30_000, xdotool: (async () => {
+      let asked: Promise<boolean> | undefined
+      const daemon = (): Promise<boolean> =>
+        asked ??= run('sh', ['-c', 'pgrep -x ydotoold >/dev/null 2>&1 && echo yes']).then(out => out.trim() === 'yes', () => false)
+      route = { until: Date.now() + 30_000, daemon, xdotool: (async () => {
         if ((env['DISPLAY'] ?? '').length === 0) return false
-        const daemon = await run('sh', ['-c', 'pgrep -x ydotoold >/dev/null 2>&1 && echo yes']).then(out => out.trim() === 'yes', () => false)
-        return !daemon && await has('xdotool')
+        return !await daemon() && await has('xdotool')
       })() }
     }
     return route.xdotool
+  }
+  /** Whether the ydotoold service runs, as last checked with the input route. */
+  const daemonRuns = async (): Promise<boolean> => {
+    await useXdotool()
+    return await (route?.daemon() ?? Promise.resolve(false))
   }
   /**
    * The Wayland compositor whose own commands list and move windows, if any: Sway, Hyprland, GNOME Shell with the
    * Window Calls extension, or KWin through kdotool; otherwise only XWayland windows are reachable.
    */
   let compositor: Promise<'sway' | 'hyprland' | 'gnome' | 'kde' | 'xwayland'> | undefined
-  const whichCompositor = (): Promise<'sway' | 'hyprland' | 'gnome' | 'kde' | 'xwayland'> => {
+  const whichCompositor = async (): Promise<'shell' | 'sway' | 'hyprland' | 'gnome' | 'kde' | 'xwayland'> => {
+    if (await gnomeShell() !== undefined) return 'shell'
     compositor ??= (async () => {
       const desktop = (env['XDG_CURRENT_DESKTOP'] ?? '').toLowerCase()
       if ((env['SWAYSOCK'] ?? '').length > 0 && await has('swaymsg')) return 'sway'
@@ -1843,7 +1884,7 @@ export function linuxBackend(
       if (desktop.includes('kde') && await has('kdotool')) return 'kde'
       return 'xwayland'
     })()
-    return compositor
+    return await compositor
   }
   /**
    * Call one method of the GNOME Window Calls extension and return the string it replies with; the actions reply
@@ -1892,7 +1933,11 @@ export function linuxBackend(
       }
     }))
   }
+  /** The windows as the GNOME Shell extension last listed them, for what the common window list leaves out. */
+  let shellWindows: ReadonlyMap<number, ShellWindow> = new Map()
   const list = async (): Promise<DisplayInfo[]> => {
+    const shell = await gnomeShell()
+    if (shell !== undefined) return (await shell.monitors()).map((monitor, index) => ({ index, ...monitor }))
     if (wayland) {
       // Output that is not the expected JSON counts as no answer, like a missing wlr-randr.
       const outputs = await run('wlr-randr', ['--json']).then(parseWlrRandr).catch(() => undefined)
@@ -1919,8 +1964,14 @@ export function linuxBackend(
     const whole = join(await mkdtemp(join(tmpdir(), 'hackdev-shot-')), 'desktop.png')
     try {
       // GNOME and KDE also capture through the desktop portal, which needs no extra package; it asks the person once.
-      const capture = (): Promise<string> => run('sh', ['-c', WAYLAND_SCREENSHOT, 'sh', whole])
-        .catch(() => run('python3', ['-c', PORTAL_SCREENSHOT, whole], 75_000))
+      const shell = await gnomeShell()
+      const capture = async (): Promise<string> => {
+        if (shell !== undefined) {
+          await shell.call('capture', { path: whole, ...boundsOf(await list()) })
+          return 'shell'
+        }
+        return run('sh', ['-c', WAYLAND_SCREENSHOT, 'sh', whole]).catch(() => run('python3', ['-c', PORTAL_SCREENSHOT, whole], 75_000))
+      }
       await capture().catch((error: unknown) => {
         throw new CuaDriverError(
           `no screenshot tool worked in this Wayland session (${String(error instanceof Error ? error.message : error).slice(0, 300)}); `
@@ -2110,6 +2161,15 @@ export function linuxBackend(
   const windows = async (): Promise<WindowInfo[]> => {
     if (wayland) {
       const kind = await whichCompositor()
+      const shell = kind === 'shell' ? await gnomeShell() : undefined
+      if (shell !== undefined) {
+        const found = await shell.windows()
+        shellWindows = new Map(found.map(window => [window.id, window]))
+        return found.map(window => ({
+          handle: window.id, pid: window.pid, process: window.wm_class, title: window.title,
+          x: window.x, y: window.y, width: window.width, height: window.height, minimized: window.minimized, foreground: window.focus,
+        }))
+      }
       if (kind === 'sway') return parseSwayTree(await helper('swaymsg', ['-t', 'get_tree', '--raw']))
       if (kind === 'hyprland') {
         const active = await run('hyprctl', ['activewindow', '-j']).catch(() => '')
@@ -2157,14 +2217,28 @@ export function linuxBackend(
   let clients: ReadonlyMap<number, CaptureArea> = new Map()
   /** The frame each X11 window had as last listed; a move asks for the outer size, wmctrl sets the content size. */
   let frames: ReadonlyMap<number, FrameExtents> = new Map()
+  /** Where the last element search found its matches. */
+  let foundPoints: { handle: number; at: number; points: ReadonlyMap<number, { x: number; y: number }> } | undefined
   /** Read or operate the controls of one window through AT-SPI; see ATSPI_CONTROLS. */
   const accessible = async (handle: number, mode: 'read' | 'find' | 'point' | 'act', ...rest: string[]): Promise<string> => {
     const window = (await windows()).find(candidate => candidate.handle === handle)
     if (window === undefined) throw new CuaDriverError(`no window with handle ${String(handle)}`, 'CUA_DRIVER_NOT_FOUND')
+    // A native Wayland app does not know where its window is; the shell does.
+    const native = shellWindows.get(handle)
+    const rects = native?.wayland === true
+      ? [`\u0001${[native.x, native.y, native.width, native.bufferX, native.bufferY].map(int).join(',')}`] : []
     try {
-      return await run('python3', atspiArgs(mode, window.pid, window.title, ...rest), 15_000)
+      return await run('python3', [...atspiArgs(mode, window.pid, window.title, ...rest), ...rects], 15_000)
     } catch (error) {
       const reason = String(error instanceof Error ? error.message : error)
+      if (/no accessible window/u.test(reason)) {
+        throw new CuaDriverError(
+          `"${window.title}" exposes no controls (some Java, game and older apps do not); work with its text instead: `
+          + 'desktop_ocr with the window to read it with positions, then desktop_pointer to click',
+          'CUA_DRIVER_NOT_FOUND',
+          { cause: error },
+        )
+      }
       // The script's own refusals (an unknown element, a control off screen) need no install hint.
       if (/element \[\d+\]|unknown (?:element action|mode)/u.test(reason)) {
         throw new CuaDriverError(reason, 'CUA_DRIVER_FAILED', { cause: error })
@@ -2201,6 +2275,7 @@ export function linuxBackend(
       return { width: Math.round((area?.width ?? 0) * scale), height: Math.round((area?.height ?? 0) * scale), scale }
     },
     async pointer(x, y, button, count, modifiers, signal) {
+      if (await shellInput('pointer', { x: Math.round(x), y: Math.round(y), button, count, hold: modifiers?.x11.split('+') ?? [] }, signal)) return
       const portal = await activePortal()
       if (portal !== undefined) {
         await portal.pointer(x, y, button, count, modifiers, signal)
@@ -2234,6 +2309,7 @@ export function linuxBackend(
       })
     },
     async drag(fromX, fromY, toX, toY, button, signal) {
+      if (await shellInput('drag', { fromX, fromY, toX, toY, button }, signal)) return
       const portal = await activePortal()
       if (portal !== undefined) {
         await portal.drag(fromX, fromY, toX, toY, button, signal)
@@ -2261,6 +2337,7 @@ export function linuxBackend(
       })
     },
     async scroll(x, y, clicks, horizontal, signal) {
+      if (await shellInput('scroll', { x: Math.round(x), y: Math.round(y), clicks: Math.round(clicks), horizontal }, signal)) return
       const portal = await activePortal()
       if (portal !== undefined) {
         await portal.scroll(x, y, clicks, horizontal, signal)
@@ -2282,6 +2359,7 @@ export function linuxBackend(
       })
     },
     async keys(chords, signal) {
+      if (await shellInput('keys', { chords: chords.map(chord => chord.x11.split('+')) }, signal)) return
       const portal = await activePortal()
       if (portal !== undefined) {
         await portal.keys(chords, signal)
@@ -2293,6 +2371,7 @@ export function linuxBackend(
       })
     },
     async pressButton(x, y, pressed, down, signal) {
+      if (await shellInput('button', { x, y, button: pressed, down }, signal)) return
       const portal = await activePortal()
       if (portal !== undefined) {
         await portal.pressButton(x, y, pressed, down, signal)
@@ -2314,6 +2393,7 @@ export function linuxBackend(
       })
     },
     async holdKeys(chord, down, signal) {
+      if (await shellInput('hold', { chord: chord.x11.split('+'), down }, signal)) return
       const portal = await activePortal()
       if (portal !== undefined) {
         await portal.holdKeys(chord, down, signal)
@@ -2326,6 +2406,12 @@ export function linuxBackend(
       })
     },
     async type(text, paste, signal) {
+      const shell = await gnomeShell()
+      if (shell !== undefined) {
+        stayAwake()
+        await untilCancelled(shell.type(text, paste === true, signal), signal)
+        return
+      }
       const portal = await activePortal()
       if (portal !== undefined) {
         if (paste === true) {
@@ -2364,6 +2450,8 @@ export function linuxBackend(
     },
     windows,
     async windowAt(x, y) {
+      const shell = await gnomeShell()
+      if (shell !== undefined) return Number(await shell.call('windowAt', { x: Math.round(x), y: Math.round(y) }))
       // X11 keeps a stacking order of its own windows. Wayland compositors keep theirs private, so there it answers
       // only while input goes to X11 apps through XWayland and the window list is the X11 one.
       if (wayland && (await whichCompositor() !== 'xwayland' || !await useXdotool())) return undefined
@@ -2371,6 +2459,7 @@ export function linuxBackend(
       return topWindowAt(await windows(), stacking, x, y)
     },
     async window(handle, action, signal) {
+      if (await shellInput('act', { id: Math.trunc(handle), action }, signal)) return
       const kind = wayland ? await whichCompositor() : 'xwayland'
       if (kind === 'gnome') {
         const method = { focus: 'Activate', restore: 'Activate', minimize: 'Minimize', maximize: 'Maximize', close: 'Close' }[action]
@@ -2408,9 +2497,22 @@ export function linuxBackend(
       return accessible(handle, 'read')
     },
     async findElements(handle, query) {
-      return accessible(handle, 'find', query.name ?? '', query.role ?? '', query.automationId ?? '', '15')
+      const rows = await accessible(handle, 'find', query.name ?? '', query.role ?? '', query.automationId ?? '', '15').catch((error: unknown) => {
+        // An app without controls has no match, so the caller looks for the name in the text on screen instead.
+        if (error instanceof CuaDriverError && error.code === 'CUA_DRIVER_NOT_FOUND' && error.message.includes('exposes no controls')) return ''
+        throw error
+      })
+      // A click right after the search uses the positions it found instead of walking the window again.
+      foundPoints = { handle, at: Date.now(), points: new Map(rows.trim().split('\n').flatMap((line) => {
+        const match = /^[=~]\[(\d+)\] .* @\((-?\d+),(-?\d+)\)/u.exec(line)
+        return match === null ? [] : [[Number(match[1]), { x: Number(match[2]), y: Number(match[3]) }] as const]
+      })) }
+      return rows
     },
     async elementPoint(handle, index) {
+      const known = foundPoints !== undefined && foundPoints.handle === handle && Date.now() - foundPoints.at < FOUND_POINT_MS
+        ? foundPoints.points.get(Math.trunc(index)) : undefined
+      if (known !== undefined) return known
       const [x, y] = (await accessible(handle, 'point', String(Math.trunc(index)))).trim().split(/\s+/u).map(Number)
       if (x === undefined || y === undefined || !Number.isFinite(x) || !Number.isFinite(y)) {
         throw new CuaDriverError(`element [${String(index)}] has no position on screen`, 'CUA_DRIVER_UNAVAILABLE')
@@ -2421,6 +2523,7 @@ export function linuxBackend(
       return accessible(handle, 'act', String(Math.trunc(index)), action, value ?? '')
     },
     async place(handle, x, y, width, height, signal) {
+      if (await shellInput('place', { id: Math.trunc(handle), x: Math.round(x), y: Math.round(y), width: Math.round(width), height: Math.round(height) }, signal)) return
       const kind = wayland ? await whichCompositor() : 'xwayland'
       if (kind === 'gnome') {
         await gnome('Unmaximize', [String(Math.trunc(handle))], signal).catch(() => '')
@@ -2458,10 +2561,12 @@ export function linuxBackend(
       return asX11 ? `Started ${name} as an X11 app, so its windows can be listed and operated` : `Started ${name}`
     },
     async setup() {
-      return linuxSetup(parseProbe(await run('sh', ['-c', LINUX_PROBE], 30_000)), env, wayland)
+      const probe = new Map(parseProbe(await run('sh', ['-c', LINUX_PROBE], 30_000)))
+      probe.set('hackdevshell', await gnomeShell() === undefined ? 'no' : 'yes')
+      return linuxSetup(probe, env, wayland)
     },
     async inputHint() {
-      if (!await isGated()) return undefined
+      if (await gnomeShell() !== undefined || !await isGated()) return undefined
       const asking = await portalPrompt(true)
       return asking !== undefined
         ? `GNOME is asking the person to allow remote interaction ("${asking}"); the input is held until they answer and then delivered to whatever window has focus. Ask them to answer it, then check the windows. Its Allow Remote Interaction switch must be on before Share: sharing with the switch off starts a session that drops every key and click.`
@@ -2471,6 +2576,17 @@ export function linuxBackend(
         + 'ask the person to stop it from the top bar, then turn the switch on when the prompt returns.'
     },
     async captureWindow(path, window, maxDimension) {
+      const shell = await gnomeShell()
+      if (shell !== undefined) {
+        if (window.minimized) return undefined
+        const drawn = await shell.call('captureWindow', { id: window.handle, path }).then(() => true, () => false)
+        if (!drawn) return undefined
+        const scale = fitScale(window.width, window.height, maxDimension)
+        // The capture is in physical pixels; bring it to the window's logical size, scaled to fit.
+        const width = Math.round(window.width * scale), height = Math.round(window.height * scale)
+        await helper('convert', [path, '-resize', `${int(width)}x${int(height)}!`, path])
+        return { width, height, scale, x: window.x, y: window.y }
+      }
       if (!await drawsX11(window)) return undefined
       // ImageMagick captures the content area, without the title bar the window manager draws.
       const content = clients.get(window.handle) ?? window
@@ -2481,10 +2597,15 @@ export function linuxBackend(
       return { width: Math.round(content.width * scale), height: Math.round(content.height * scale), scale, x: content.x, y: content.y }
     },
     async ocrWindow(window) {
-      if (!await drawsX11(window)) return undefined
+      const shell = await gnomeShell()
+      if (shell === undefined ? !await drawsX11(window) : window.minimized) return undefined
       const file = join(await mkdtemp(join(tmpdir(), 'hackdev-ocr-')), 'window.png')
       try {
-        if (!await run('import', ['-window', hex(window.handle), file]).then(() => true, () => false)) return undefined
+        const drawing = shell === undefined
+          ? run('import', ['-window', hex(window.handle), file])
+          : shell.call('captureWindow', { id: window.handle, path: file })
+            .then(() => helper('convert', [file, '-resize', `${int(window.width)}x${int(window.height)}!`, file]))
+        if (!await drawing.then(() => true, () => false)) return undefined
         const tsv = await run('tesseract', [file, '-', 'tsv']).catch((error: unknown) => {
           throw new CuaDriverError(
             `${String(error instanceof Error ? error.message : error)}. Reading text from the screen uses tesseract: `
@@ -2493,7 +2614,7 @@ export function linuxBackend(
             { cause: error },
           )
         })
-        const content = clients.get(window.handle) ?? window
+        const content = shell === undefined ? clients.get(window.handle) ?? window : window
         return parseTesseractTsv(tsv, content.x, content.y)
       } finally {
         await rm(join(file, '..'), { recursive: true, force: true }).catch(() => {})

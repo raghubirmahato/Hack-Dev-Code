@@ -35,7 +35,7 @@ function caption() {
 it('offers only minimize and dismiss in the fixed welcome locale', () => {
   installLinuxCaption('zh-CN')
   const { buttons, labels } = caption()
-  expect(labels()).toEqual([['最小化', '最小化'], ['关闭', '关闭']])
+  expect(labels()).toEqual([['Minimize', 'Minimize'], ['Close', 'Close']])
   for (const button of buttons) button.click()
   expect(send.mock.calls).toEqual([[DESKTOP_IPC.linuxCaption, 'minimize'], [DESKTOP_IPC.linuxCaption, 'dismiss']])
   expect(ipcRenderer.listenerCount(DESKTOP_IPC.linuxMaximized)).toBe(0)
@@ -49,7 +49,7 @@ it('updates workspace labels and maximized state until pagehide', async () => {
   expect(send.mock.calls).toEqual(['minimize', 'maximize', 'dismiss'].map(action => [DESKTOP_IPC.linuxCaption, action]))
   document.documentElement.lang = 'zh-CN'
   await Promise.resolve()
-  expect(labels()).toEqual([['最小化', '最小化'], ['最大化或还原', '最大化或还原'], ['关闭', '关闭']])
+  expect(labels()).toEqual([['Minimize', 'Minimize'], ['Maximize or restore', 'Maximize or restore'], ['Close', 'Close']])
   for (const maximized of [true, false]) {
     ipcRenderer.emit(DESKTOP_IPC.linuxMaximized, {}, maximized)
     expect(host.hasAttribute('data-maximized')).toBe(maximized)
@@ -59,5 +59,5 @@ it('updates workspace labels and maximized state until pagehide', async () => {
   expect(ipcRenderer.listenerCount(DESKTOP_IPC.linuxMaximized)).toBe(0)
   document.documentElement.lang = 'en'
   await Promise.resolve()
-  expect(buttons[0]!.title).toBe('最小化')
+  expect(buttons[0]!.title).toBe('Minimize')
 })

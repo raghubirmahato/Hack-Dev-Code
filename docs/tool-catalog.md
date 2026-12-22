@@ -3820,7 +3820,7 @@ List recurring failures and negative feedback from earlier Sessions, or close on
     },
     "note": {
       "type": "string",
-      "description": "For \"resolve\" and \"dismiss\": what fixed it, or why it is not a problem."
+      "description": "Required for \"resolve\": what fixed it. For \"dismiss\": why it is not a problem."
     }
   },
   "required": [

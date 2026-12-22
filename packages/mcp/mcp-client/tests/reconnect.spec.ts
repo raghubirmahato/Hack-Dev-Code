@@ -390,6 +390,24 @@ describe('reconnect supervisor', () => {
     }
   })
 
+  it('reconnects at once for a call made during an outage and sends it on the new connection', async () => {
+    // Without the call, the reconnect would wait a minute.
+    const config = stdioConfig({ initialDelayMs: 60_000, maxDelayMs: 60_000, maxAttempts: 3 })
+    const handle = startConnection(ctx, config, resolveReconnectPolicy(config.reconnect, 'test'), new McpStatusCell(() => {}))
+    try {
+      await handle.ready
+      mockCallTool.mockResolvedValue({ content: [{ type: 'text', text: 'done' }] })
+      instances[0]!.transport?.onclose?.()
+      const execute = () => executeToolFixture(ctx, { name: 'mcp__srv__remote', arguments: {}, callId: nextCallId(), signal: testToolSignal })
+      const both = await Promise.all([execute(), execute()])
+      expect(both.map(result => result.isError)).toEqual([false, false])
+      expect(instances).toHaveLength(2)
+      expect(mockCallTool).toHaveBeenCalledTimes(2)
+    } finally {
+      await handle.dispose()
+    }
+  })
+
   const quickReconnect = (): Config => httpConfig({ initialDelayMs: 5, maxDelayMs: 40, maxAttempts: 5 })
 
   /** Connect over HTTP with a session id. */

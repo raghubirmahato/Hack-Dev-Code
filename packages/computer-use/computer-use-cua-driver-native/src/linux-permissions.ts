@@ -1,6 +1,9 @@
 /**
  * One-time Linux desktop permission setup, so the agent operates the desktop without permission prompts.
  *
+ * On GNOME it installs the Hack Dev Code shell extension, which needs no password and loads at the next login. Elsewhere,
+ * and where the extension cannot be installed, it sets up ydotool:
+ *
  * GNOME asks the person to allow "remote interaction" before simulated input from XWayland reaches apps, and offers
  * no way to answer that for them. Input through ydotool goes through a virtual keyboard and mouse in the kernel
  * (/dev/uinput), which GNOME does not ask about. With the person's password, entered once in the system's own password
@@ -15,6 +18,8 @@ import { execFile } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { dirname } from 'node:path'
+import { installGnomeExtension, type ExtensionOutcome } from './gnome-extension.ts'
+import { shellTokenPath } from './gnome-shell.ts'
 
 /** The socket the Hack Dev Code ydotool daemon listens on. */
 export const YDOTOOL_SOCKET_PATH = '/run/hackdev-ydotool/socket'
@@ -69,8 +74,8 @@ const runFile: SetupRunner = (file, args, timeoutMs) => new Promise((resolve, re
   })
 })
 
-/** What the setup found or did. */
-export type SetupOutcome = 'ready' | 'set-up' | 'declined' | 'resting' | 'unavailable' | 'not-applicable'
+/** What the setup found or did; `relogin` means the GNOME extension is installed and loads at the next login. */
+export type SetupOutcome = 'ready' | 'relogin' | 'set-up' | 'declined' | 'resting' | 'unavailable' | 'not-applicable'
 
 /** Options for {@link ensureLinuxDesktopPermissions}. */
 export interface SetupOptions {
@@ -83,6 +88,8 @@ export interface SetupOptions {
   readonly uid?: number
   readonly gid?: number
   readonly now?: () => number
+  /** Installs the GNOME Shell extension; replaceable in tests. */
+  readonly installExtension?: (env: NodeJS.ProcessEnv) => Promise<ExtensionOutcome>
 }
 
 /**
@@ -101,10 +108,12 @@ export async function ensureLinuxDesktopPermissions(options: SetupOptions): Prom
   const wayland = (env['XDG_SESSION_TYPE'] ?? '').toLowerCase() === 'wayland' || (env['WAYLAND_DISPLAY'] ?? '') !== ''
   if (platform !== 'linux' || !wayland) return 'not-applicable'
   await allowScreenshots(run)
-  if (socketExists(YDOTOOL_SOCKET_PATH)) {
-    env['YDOTOOL_SOCKET'] = YDOTOOL_SOCKET_PATH
-    return 'ready'
-  }
+  const daemon = socketExists(YDOTOOL_SOCKET_PATH)
+  if (daemon) env['YDOTOOL_SOCKET'] = YDOTOOL_SOCKET_PATH
+  // On GNOME the shell extension does everything ydotool does and more, exactly and without the password.
+  const extension = await (options.installExtension ?? (current => installGnomeExtension({ env: current })))(env).catch((): ExtensionOutcome => 'unavailable')
+  if (extension === 'installed' || extension === 'current') return socketExists(shellTokenPath(env)) ? 'ready' : 'relogin'
+  if (daemon) return 'ready'
   const declinedAt = await readFile(options.markerPath, 'utf8').then(text => Number((JSON.parse(text) as { declinedAt?: unknown }).declinedAt), () => Number.NaN)
   if (Number.isFinite(declinedAt) && now() - declinedAt < DECLINED_REST_MS) return 'resting'
   const uid = options.uid ?? process.getuid?.() ?? 1000

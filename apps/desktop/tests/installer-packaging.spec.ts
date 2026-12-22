@@ -20,10 +20,13 @@ vi.mock('node:fs/promises', async importOriginal => ({
 }))
 
 describe('installer preparation preserves application dependencies', () => {
-  it('stages a local Linux AppImage with a named executable and no publish provider', async () => {
+  it('stages a local Linux AppImage and deb package with a named executable and no publish provider', async () => {
     const { createElectronBuilderConfig } = await import('../scripts/electron-builder-config.mjs')
     const config = createElectronBuilderConfig({ DSH_DESKTOP_APP_ID: 'dev.hackdevcode.app', DSH_DESKTOP_UNSIGNED: '1' }, 'linux', 'x64')
-    expect(config).toMatchObject({ toolsets: { appimage: '1.0.3' }, linux: { syncDesktopName: true, target: ['AppImage'], executableName: 'hack-dev-code', executableArgs: [] }, publish: null })
+    expect(config).toMatchObject({ toolsets: { appimage: '1.0.3' }, linux: { syncDesktopName: true, target: ['AppImage', 'deb'], executableName: 'hack-dev-code', executableArgs: [] }, publish: null })
+    expect(config.deb.packageName).toBe('hack-dev-code')
+    expect(config.deb.recommends).toEqual(expect.arrayContaining(['gir1.2-atspi-2.0', 'tesseract-ocr']))
+    for (const script of [config.deb.afterInstall, config.deb.afterRemove]) expect(readFileSync(script, 'utf8')).toContain('/usr/bin/hackdev')
     expect(config.files).toContainEqual(expect.objectContaining({ to: 'dsh' }))
     expect(config.files).toContainEqual(expect.objectContaining({ to: 'dsh/node_modules' }))
     expect(config.extraResources).not.toContainEqual(expect.objectContaining({ to: 'dsh' }))

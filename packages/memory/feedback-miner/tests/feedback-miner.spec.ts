@@ -14,7 +14,7 @@ import SystemPrompt from '@hackdevcode/dsh-system-prompt'
 import ToolRuntime, { defineTool } from '@hackdevcode/dsh-tools'
 import * as NativeToolRegistryPlugin from '@hackdevcode/dsh-tool-registry-native'
 import type { Agent } from '@hackdevcode/dsh-agent'
-import FeedbackMinerService, { FeedbackMinerError, liveTalkFailureSignal, normalizeErrorSignature, PITFALLS_SECTION } from '../src/index.ts'
+import FeedbackMinerService, { describeFix, FeedbackMinerError, liveTalkFailureSignal, normalizeErrorSignature, PITFALLS_SECTION } from '../src/index.ts'
 import type { Config } from '../src/index.ts'
 
 const tempDirs: string[] = []
@@ -613,6 +613,75 @@ describe('feedback-miner known pitfalls', () => {
   })
 })
 
+describe('learned fixes', () => {
+  it('names a change of arguments without repeating typed text', () => {
+    expect(describeFix({ pid: 4, window_id: 7, x: 1 }, { target: 'w7', x: 1 })).toBe('leave out "pid", "window_id"; add "target"')
+    expect(describeFix({ action: 'click', name: 'Save' }, { action: 'invoke', name: 'Save as' })).toBe('use "action": invoke instead of click')
+    expect(describeFix({ text: 'a' }, { text: 'a', password: 'hunter2', paste: true })).toBe('add "password", "paste": true')
+    expect(describeFix({ a: 1 }, { a: 1 })).toContain('once more')
+    expect(describeFix({ path: 'one' }, { path: 'two' })).toBeUndefined()
+    expect(describeFix({}, { a: 1, b: 2, c: 3, d: 4, e: 5 })).toBeUndefined()
+  })
+
+  it('shows what ended a failure twice with the same failure later, and stops when it no longer helps', async () => {
+    const dbPath = await makeTempDbPath()
+    const ctx = await createMinerHost(dbPath)
+    try {
+      ctx.tools.register(defineTool({
+        name: 'press', description: 'Press.', parameters: { target: { type: 'string' }, pid: { type: 'number' } },
+        output: { schema: { type: 'string' }, render: (_args, value) => [{ type: 'text', text: value }] },
+        execute: async (args) => {
+          if (args.pid !== undefined) throw new HarnessError('target cannot be combined with pid', 'BAD_TARGET')
+          return 'pressed'
+        },
+      }))
+      const press = async (session: Session, args: Record<string, unknown>): Promise<string> => {
+        const batch = await ctx.tools.execute({
+          calls: [{ type: 'tool-call', id: brandString<ToolCallId>(`c-${String(Math.random())}`), name: 'press', arguments: JSON.stringify(args) }],
+          agent: stubAgent(session), signal: new AbortController().signal,
+        })
+        return JSON.stringify(batch.results[0]?.result)
+      }
+      for (let round = 0; round < 2; round++) {
+        const session = await nextTestSession(ctx)
+        expect(await press(session, { target: 'secret-window', pid: 4 })).not.toContain('earlier Sessions')
+        expect(await press(session, { target: 'secret-window' })).toContain('pressed')
+      }
+      const later = await press(await nextTestSession(ctx), { target: 'x', pid: 9 })
+      expect(later).toContain('What ended this failure in earlier Sessions: leave out')
+      expect(later).not.toContain('secret-window')
+      const prompt = await ctx.systemPrompt.assemble({ session: await nextTestSession(ctx) })
+      expect(prompt.sections.find(section => section.name === PITFALLS_SECTION)?.text).toContain('What ended it before: leave out "pid"')
+
+      const signal = { sessionId: 'worse', tool: 'press', errorCode: 'BAD_TARGET', errorMessage: 'target cannot be combined with pid' }
+      for (let round = 0; round < 3; round++) {
+        await ctx.feedbackMiner.noteFailure({ ...signal, sessionId: `worse-${String(round)}` }, { pid: 1, target: 'a' })
+        await ctx.feedbackMiner.noteFailure({ ...signal, sessionId: `worse-${String(round)}` }, { target: 'a' })
+      }
+      expect(await press(await nextTestSession(ctx), { target: 'x', pid: 9 })).not.toContain('earlier Sessions')
+    } finally {
+      await ctx.fiber.dispose()
+    }
+  })
+
+  it('shows the earlier fix of a failure that came back', async () => {
+    const dbPath = await makeTempDbPath()
+    const ctx = await createMinerHost(dbPath)
+    try {
+      const fail = async (): Promise<void> => {
+        for (const sessionId of ['s1', 's2']) await ctx.feedbackMiner.ingestToolError({ sessionId, tool: 'bash', errorCode: 'ENOSPC', errorMessage: 'no space left' })
+      }
+      await fail()
+      const [open] = await ctx.feedbackMiner.listProposals({ status: 'pending' })
+      await ctx.feedbackMiner.approveProposal(open!.id, 'cleared the temp folder')
+      await fail()
+      expect(await ctx.feedbackMiner.getSessionPitfalls('new')).toContain('It came back after this fix: cleared the temp folder')
+    } finally {
+      await ctx.fiber.dispose()
+    }
+  })
+})
+
 describe('feedback_proposals tool', () => {
   it('lists recurring failures and closes one, which then leaves the pitfalls of later Sessions', async () => {
     const dbPath = await makeTempDbPath()
@@ -638,6 +707,7 @@ describe('feedback_proposals tool', () => {
       const [open] = await ctx.feedbackMiner.listProposals({ status: 'pending' })
       const audited: unknown[] = []
       ctx.provide('auditLog' as never, { recordTrustDecision: (payload: unknown) => { audited.push(payload); return Promise.resolve() } } as never)
+      expect(await call({ action: 'resolve', id: open!.id })).toContain('say what fixed it')
       expect(await call({ action: 'resolve', id: open!.id, note: 'cleaned the temp folder; playbook disk-full' })).toContain('approved')
       expect(audited).toEqual([expect.objectContaining({ scope: 'feedback_proposal', subject: open!.id, decision: 'approved' })])
       expect(await call({ action: 'resolve' })).toContain('is required for action')

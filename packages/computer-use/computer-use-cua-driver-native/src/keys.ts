@@ -81,6 +81,6 @@ export function parseKeys(keys: string): Chord[] {
     })
     return { names, vk: codes.map(code => code.vk), x11: codes.map(code => code.x11).join('+') }
   })
-  if (chords.length === 0) throw new CuaDriverError('keys is empty', 'CUA_DRIVER_INVALID_ARGUMENT')
+  if (chords.length === 0) throw new CuaDriverError('keys is empty; name the keys to press, such as "enter", "ctrl+s" or "down down enter"', 'CUA_DRIVER_INVALID_ARGUMENT')
   return chords
 }

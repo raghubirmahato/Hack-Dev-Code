@@ -11,6 +11,8 @@ import { prepareWindowsSignatureCacheDirectory } from '../scripts/windows-signat
 vi.mock('../scripts/macos-notarization-proxy.ts', () => ({
   withMacOSNotarizationProxy: vi.fn(async (_proxy: string | undefined, action: () => Promise<void>) => action()),
 }))
+// No installer is built here to test.
+vi.mock('../scripts/verify-windows-installer.ts', () => ({ verifyWindowsInstallers: vi.fn(async () => {}) }))
 vi.mock('../scripts/notarize-macos.mjs', () => ({ notarizeMacOS: vi.fn(async () => {}) }))
 vi.mock('../scripts/package-macos.ts', () => ({ packageMacOSArtifacts: vi.fn(async () => {}) }))
 

@@ -87,6 +87,21 @@ export interface McpCallRecovery {
    * @param sends - one attempt function per raw tool name.
    */
   publish(sends: ReadonlyMap<string, McpToolSend>): void
+  /**
+   * Reconnect now instead of after the pending delay, for a call made while the server is disconnected.
+   * @returns the new connection's attempts once it is connected, or undefined when no reconnect will come.
+   */
+  reconnect(): Promise<ReadonlyMap<string, McpToolSend> | undefined>
+}
+
+/** Longest a call made during an outage waits for the server to come back. */
+const RECONNECT_WAIT_MS = 15_000
+
+/** The call was not sent, because the connection had closed before it (`MCP_SERVER_UNAVAILABLE`). */
+class McpDisconnected extends McpToolError {
+  constructor(serverName: string) {
+    super(`mcp-client(${serverName}): server is disconnected`, 'MCP_SERVER_UNAVAILABLE')
+  }
 }
 
 /**
@@ -225,7 +240,7 @@ export async function syncTools(
     const send: McpToolSend = async (args, execution) => {
       // The generation closed and its tools await re-sync; the SDK would refuse the request unsent.
       if (opts.signal.aborted) {
-        throw new McpToolError(`mcp-client(${opts.serverName}): server is disconnected`, 'MCP_SERVER_UNAVAILABLE')
+        throw new McpDisconnected(opts.serverName)
       }
       if (outputCheck !== undefined && 'compileError' in outputCheck) {
         throw invalidResult(`its output schema cannot be compiled: ${outputCheck.compileError}`)
@@ -264,8 +279,15 @@ export async function syncTools(
         try {
           return await send(args, execution)
         } catch (error) {
-          if (!(error instanceof McpSessionRefused)) throw error
-          return await sendAgain(tool.name, error, args, execution, opts.toolCallTimeoutMs)
+          if (error instanceof McpSessionRefused) {
+            return await sendAgain(tool.name, error, error.replacement, args, execution, opts.toolCallTimeoutMs)
+          }
+          // Nothing was sent, so sending it on the next connection cannot run it twice.
+          if (error instanceof McpDisconnected && opts.recovery !== undefined) {
+            const wait = Math.min(RECONNECT_WAIT_MS, opts.toolCallTimeoutMs)
+            return await sendAgain(tool.name, error, opts.recovery.reconnect(), args, execution, wait)
+          }
+          throw error
         }
       },
     }) })
@@ -299,10 +321,12 @@ export async function syncTools(
 }
 
 /**
- * Send a call the server refused for its session once more, on the connection that replaces the refused one. The
+ * Send a call once more that the server refused for its session, or that found the connection closed, on the
+ * connection that replaces it. The
  * wait for that connection ends with the caller's cancellation or after `timeoutMs`.
  * @param rawName - the refused call's upstream tool name.
  * @param refused - the first attempt's rejection.
+ * @param replacement - resolves to the next connection's attempts.
  * @param args - the refused call's arguments, sent unchanged.
  * @param execution - the refused call's ToolRuntime invocation.
  * @param timeoutMs - longest wait for the replacement connection.
@@ -312,7 +336,8 @@ export async function syncTools(
  */
 async function sendAgain(
   rawName: string,
-  refused: McpSessionRefused,
+  refused: McpToolError,
+  replacement: Promise<ReadonlyMap<string, McpToolSend> | undefined>,
   args: Record<string, unknown>,
   execution: ToolExecution,
   timeoutMs: number,
@@ -323,7 +348,7 @@ async function sendAgain(
   const waited: PromiseWithResolvers<undefined> = Promise.withResolvers()
   const stop = (): void => { waited.resolve(undefined) }
   ended.addEventListener('abort', stop, { once: true })
-  const sends = await Promise.race([refused.replacement, waited.promise])
+  const sends = await Promise.race([replacement, waited.promise])
   ended.removeEventListener('abort', stop)
   execution.signal.throwIfAborted()
   const send = sends?.get(rawName)

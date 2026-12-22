@@ -19395,6 +19395,9 @@ importers:
       '@hackdevcode/dsh-agent':
         specifier: workspace:*
         version: link:../../core/agent
+      '@hackdevcode/dsh-agent-loop-testkit':
+        specifier: workspace:*
+        version: link:../../test-support/agent-loop-testkit
       '@hackdevcode/dsh-app-boot':
         specifier: workspace:*
         version: link:../../boot/app-boot
@@ -19419,6 +19422,9 @@ importers:
       '@hackdevcode/dsh-session-projection':
         specifier: workspace:*
         version: link:../../session/session-projection
+      '@hackdevcode/dsh-session-store':
+        specifier: workspace:*
+        version: link:../../core/session-store
       '@hackdevcode/dsh-settings':
         specifier: workspace:*
         version: link:../../settings/settings

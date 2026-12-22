@@ -50,6 +50,9 @@ export function withSnapshotIdentity(name: string, result: unknown): unknown {
 /** Snapshots remembered per driver; older ones are forgotten first. */
 const REMEMBERED_SNAPSHOTS = 64
 
+/** Fields that name a window the older way, which the driver refuses beside `target`. */
+const LEGACY_WINDOW_FIELDS: ReadonlySet<string> = new Set(['scope', 'pid', 'window_id'])
+
 /**
  * Which window each recent snapshot came from, so a call that names an element only by its `element_token` (or
  * `snapshot_id`) still reaches the right window. The driver requires `pid` with a token and refuses the call
@@ -80,12 +83,21 @@ export class SnapshotWindows {
 
   /**
    * Add the snapshot's `pid` and `window_id` to a call that addresses an element only by token or snapshot id.
-   * Calls that name a `target` or a `pid` themselves are left alone.
+   * Calls that name a `pid` themselves are left alone. A `target` wins over the older `scope`, `pid` and `window_id`
+   * fields, which the driver refuses beside it; fields that name another window than the target stay, so it still refuses.
    * @param args - the model's arguments.
    * @returns the arguments to send.
    */
   complete(args: unknown): unknown {
-    if (!isRecord(args) || args['pid'] !== undefined || args['target'] !== undefined) return args
+    if (!isRecord(args)) return args
+    const target = args['target']
+    if (target !== undefined) {
+      const differs = (key: string): boolean =>
+        isRecord(target) && args[key] !== undefined && target[key] !== undefined && target[key] !== args[key]
+      if (differs('pid') || differs('window_id')) return args
+      return Object.fromEntries(Object.entries(args).filter(([key]) => !LEGACY_WINDOW_FIELDS.has(key)))
+    }
+    if (args['pid'] !== undefined) return args
     const token = args['element_token']
     const id = typeof token === 'string' ? token.split(':')[0] : args['snapshot_id']
     if (typeof id !== 'string') return args

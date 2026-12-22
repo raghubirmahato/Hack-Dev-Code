@@ -14,6 +14,7 @@ import { resolveDshHome } from '@hackdevcode/dsh-home-paths'
 import type {} from '@hackdevcode/dsh-system-prompt'
 import type {} from '@hackdevcode/dsh-tools'
 import { FeedbackMinerError } from './errors.ts'
+import { describeFix, LEARNED_FIXES_SCHEMA_SQL } from './fixes.ts'
 import { registerProposalTools } from './tools.ts'
 import type { FeedbackMinerErrorCode } from './errors.ts'
 import {
@@ -55,6 +56,7 @@ export {
   undoForkFingerprint,
 } from './schema.ts'
 export type * from './types.ts'
+export { describeFix } from './fixes.ts'
 
 declare module '@hackdevcode/cordis' {
   interface Context {
@@ -141,6 +143,18 @@ const MAX_PITFALLS = 3
 
 /** Most Session pitfall sections kept in memory. */
 const MAX_CACHED_PITFALLS = 512
+
+/** A recurring failure not seen for this long leaves the pitfalls list; it returns when it happens again. */
+const PITFALL_MAX_AGE_MS = 30 * 24 * 60 * 60_000
+
+/** How many times a change of arguments must have ended a failure before it is shown as its fix. */
+const MIN_FIX_SUCCESSES = 2
+
+/** A success this long after the failure is a different task rather than its correction. */
+const RECOVERY_WINDOW_MS = 10 * 60_000
+
+/** Sessions whose last failures are remembered while waiting for the call that works. */
+const MAX_WAITING_SESSIONS = 256
 
 /** Collapse text to one bounded line. */
 function condense(text: string, max: number): string {
@@ -320,6 +334,8 @@ export class FeedbackMinerService extends Service {
   private readonly recentFeedbackEvents = new Set<string>()
   /** The pitfalls section of each Session, fixed at its first request; bounded by MAX_CACHED_PITFALLS. */
   private readonly sessionPitfalls = new Map<string, string>()
+  /** By Session, then tool: the last failure whose correction has not been seen yet. */
+  private readonly waiting = new Map<string, Map<string, { fingerprint: string; args: unknown; at: number }>>()
 
   /**
    * Create the feedback miner service.
@@ -360,6 +376,33 @@ export class FeedbackMinerService extends Service {
           })
         } catch (error) {
           this.ctx.logger.warn('feedback-miner: unexpected error in tools/result listener: %s', error)
+        }
+      })
+    })
+
+    // Learn what ends a failure, and show it with the same failure the next time.
+    this.ctx.inject(['tools'], (scope) => {
+      scope.on('tools/sanitize-result', async (exec, _result, next) => {
+        const result = await next()
+        try {
+          const sessionId = nonEmpty((exec.agent?.session as { readonly id?: unknown } | undefined)?.id)
+          if (sessionId === undefined) return result
+          if (!result.isError) {
+            await this.noteRecovery(sessionId, exec.name, exec.arguments)
+            return result
+          }
+          const errorCode = nonEmpty((result.error.info as { readonly code?: unknown } | undefined)?.code)
+          if (errorCode !== undefined && IGNORED_ABORT_CODES.has(errorCode)) return result
+          const fix = await this.noteFailure({
+            sessionId, tool: exec.name, errorMessage: nonEmpty(result.error.message) ?? 'Tool execution failed',
+            ...errorCode === undefined ? {} : { errorCode },
+          }, exec.arguments)
+          if (fix === undefined) return result
+          return { ...result, content: [...result.content, { type: 'text', text: `What ended this failure in earlier Sessions: ${fix}.` }] }
+        } catch (error) {
+          // Learning must never change the outcome of a call.
+          this.ctx.logger.warn('feedback-miner: could not learn from a %s result: %s', exec.name, error)
+          return result
         }
       })
     })
@@ -513,6 +556,7 @@ export class FeedbackMinerService extends Service {
         db.exec('PRAGMA journal_mode = WAL;')
         db.exec('PRAGMA synchronous = NORMAL;')
         db.exec(FEEDBACK_MINER_SCHEMA_SQL)
+        db.exec(LEARNED_FIXES_SCHEMA_SQL)
         const maxRow = db.prepare(
           `SELECT MAX(ts) AS max_ts FROM (
              SELECT MAX(created_at) AS ts FROM feedback_signals
@@ -820,6 +864,93 @@ export class FeedbackMinerService extends Service {
   }
 
   /**
+   * Remember a failed call until the same tool works in this Session, and look up what ended this failure before.
+   * @param signal - the failure.
+   * @param args - the failed call's arguments, kept in memory only.
+   * @returns the change that has ended this failure before, or undefined when none is established.
+   */
+  async noteFailure(signal: ToolErrorSignal, args: unknown): Promise<string | undefined> {
+    const fingerprint = toolErrorFingerprint(signal)
+    const tools = this.waiting.get(signal.sessionId) ?? new Map<string, { fingerprint: string; args: unknown; at: number }>()
+    const earlier = tools.get(signal.tool)
+    this.waiting.delete(signal.sessionId)
+    this.waiting.set(signal.sessionId, tools)
+    if (this.waiting.size > MAX_WAITING_SESSIONS) {
+      const oldest = this.waiting.keys().next().value
+      if (oldest !== undefined) this.waiting.delete(oldest)
+    }
+    // The first failure of a row stays the one to compare with: the correction may take several tries.
+    if (earlier?.fingerprint !== fingerprint || Date.now() - earlier.at > RECOVERY_WINDOW_MS) {
+      tools.set(signal.tool, { fingerprint, args, at: Date.now() })
+    } else {
+      const tried = describeFix(earlier.args, args)
+      if (tried !== undefined) {
+        await this.enqueue(() => this.runDb('noteFailure', (db) => {
+          db.prepare('UPDATE learned_fixes SET failures = failures + 1 WHERE fingerprint = ? AND fix = ?').run(fingerprint, tried)
+        }))
+      }
+    }
+    return this.learnedFix(fingerprint)
+  }
+
+  /**
+   * Record the change of arguments that ended this Session's last failure of a tool.
+   * @param sessionId - Session the call belongs to.
+   * @param tool - the tool that just worked.
+   * @param args - the arguments that worked.
+   */
+  async noteRecovery(sessionId: string, tool: string, args: unknown): Promise<void> {
+    const failure = this.waiting.get(sessionId)?.get(tool)
+    if (failure === undefined) return
+    this.waiting.get(sessionId)?.delete(tool)
+    if (Date.now() - failure.at > RECOVERY_WINDOW_MS) return
+    const fix = describeFix(failure.args, args)
+    if (fix === undefined) return
+    await this.enqueue(() => this.runDb('noteRecovery', (db) => {
+      db.prepare(
+        `INSERT INTO learned_fixes (fingerprint, fix, tool, successes, failures, last_at) VALUES (?, ?, ?, 1, 0, ?)
+         ON CONFLICT (fingerprint, fix) DO UPDATE SET successes = successes + 1, last_at = excluded.last_at`,
+      ).run(failure.fingerprint, fix, tool, this.nextTimestamp())
+    }))
+  }
+
+  /**
+   * The change that ended a failure most often, once it did so repeatedly and more often than it failed.
+   * @param fingerprint - the failure.
+   * @returns the change in words, or undefined.
+   */
+  async learnedFix(fingerprint: string): Promise<string | undefined> {
+    await this.flush()
+    return this.runDb('learnedFix', (db) => {
+      const row = db.prepare(
+        `SELECT fix FROM learned_fixes WHERE fingerprint = ? AND successes >= ? AND successes > failures
+         ORDER BY successes - failures DESC, last_at DESC LIMIT 1`,
+      ).get(fingerprint, MIN_FIX_SUCCESSES)
+      return row === undefined ? undefined : sqlString(row, 'fix')
+    })
+  }
+
+  /** The note of the last fix recorded for a failure that has come back since. */
+  private failedFixNote(fingerprint: string): Promise<string | undefined> {
+    return this.runDb('failedFixNote', (db) => {
+      const row = db.prepare(
+        `SELECT decision_note FROM proposal_cards WHERE fingerprint = ? AND status = 'approved' AND decision_note IS NOT NULL
+         ORDER BY decided_at DESC LIMIT 1`,
+      ).get(fingerprint)
+      return row === undefined ? undefined : sqlNullableString(row, 'decision_note')
+    })
+  }
+
+  /** One line of the pitfalls list: the failure, what ends it, and an earlier fix that did not hold. */
+  private async pitfallLine(card: ProposalCard): Promise<string> {
+    const fix = await this.learnedFix(card.fingerprint)
+    const note = fix === undefined ? await this.failedFixNote(card.fingerprint) : undefined
+    return `- ${condense(card.title, 120)} (seen ${String(card.evidence.length)} times): ${condense(card.summary, 200)}`
+      + (fix === undefined ? '' : ` What ended it before: ${condense(fix, 200)}.`)
+      + (note === undefined ? '' : ` It came back after this fix: ${condense(note, 160)}`)
+  }
+
+  /**
    * The known-pitfalls section for one Session: the open proposals with the most evidence, computed once per Session.
    * @param sessionId - Session the section belongs to.
    * @returns the fixed Markdown section, or an empty string when nothing recurs.
@@ -828,14 +959,14 @@ export class FeedbackMinerService extends Service {
     const cached = this.sessionPitfalls.get(sessionId)
     if (cached !== undefined) return cached
     const open = await this.listProposals({ status: 'pending', limit: 50 })
-    const top = [...open]
+    const top = open.filter(card => Date.now() - card.updatedAt < PITFALL_MAX_AGE_MS)
       .sort((left, right) => right.evidence.length - left.evidence.length || left.id.localeCompare(right.id))
       .slice(0, MAX_PITFALLS)
     const text = top.length === 0 ? '' : [
       '# Known pitfalls',
       'Failures that recurred in earlier Sessions; avoid repeating them, and store a playbook when you find the fix.',
       '',
-      ...top.map(card => `- ${condense(card.title, 120)} (seen ${String(card.evidence.length)} times): ${condense(card.summary, 200)}`),
+      ...await Promise.all(top.map(card => this.pitfallLine(card))),
     ].join('\n')
     this.sessionPitfalls.set(sessionId, text)
     if (this.sessionPitfalls.size > MAX_CACHED_PITFALLS) {

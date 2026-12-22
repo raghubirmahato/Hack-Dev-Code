@@ -6,6 +6,7 @@ import { afterEach, expect, it, vi } from 'vitest'
 import { Context } from '@hackdevcode/cordis'
 import type { Agent } from '@hackdevcode/dsh-agent'
 import { ToolCallId } from '@hackdevcode/dsh-llm'
+import { MemorySessionDataService } from '@hackdevcode/dsh-agent-loop-testkit'
 import { createScope } from '@hackdevcode/dsh-scope'
 import SessionProjectionRegistry from '@hackdevcode/dsh-session-projection'
 import SystemPrompt from '@hackdevcode/dsh-system-prompt'
@@ -22,6 +23,7 @@ afterEach(async () => { await Promise.all(roots.splice(0).map(ctx => ctx.fiber.d
 async function host(): Promise<Context> {
   const ctx = new Context()
   roots.push(ctx)
+  await ctx.plugin(MemorySessionDataService)
   await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt)
   await ctx.plugin(ToolRuntime)

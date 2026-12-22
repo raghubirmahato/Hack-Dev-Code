@@ -103,7 +103,14 @@ export function linuxSetup(
     }
     checks.push({ feature, ok, detail: missing, ...packages === undefined ? {} : { packages }, ...step === undefined ? {} : { step } })
   }
-  if (wayland) {
+  if (has('hackdevshell')) {
+    const provider = 'the Hack Dev Code GNOME extension, without permission prompts'
+    need('Real mouse and keyboard input', true, provider, '')
+    need('Screenshots', has('convert'), provider, 'ImageMagick is missing', IMAGEMAGICK)
+    need('Long text through the clipboard', true, provider, '')
+    need('Displays', true, provider, '')
+    need('Listing and moving every window', true, provider, '')
+  } else if (wayland) {
     const xwayland = (env['DISPLAY'] ?? '').length > 0
     // Without ydotoold, input goes through xdotool to X11 apps under XWayland, which include the apps the agent starts.
     const xinput = !has('ydotoold') && xwayland && has('xdotool')
@@ -153,8 +160,8 @@ export function linuxSetup(
       privacyNote = 'KDE keeps its windows private without kdotool'
       windowStep = 'install kdotool (cargo install kdotool, or the kdotool package where the distribution has one)'
     } else if (desktop.includes('gnome')) {
-      privacyNote = 'GNOME keeps its windows private without the Window Calls extension'
-      windowStep = 'install the Window Calls extension from https://extensions.gnome.org/extension/4724/window-calls/ and log in again'
+      privacyNote = 'GNOME keeps its windows private until the Hack Dev Code extension is loaded'
+      windowStep = 'log out and in once, so GNOME loads the "Hack Dev Code desktop control" extension this app installed (then no permission prompt is needed either); if it stays off, switch it on in the Extensions app'
     }
     need('Listing and moving every window', lists !== undefined, lists ?? '',
       `${privacyNote}; only X11 apps are listed, which include the apps the agent starts (they open under XWayland)`,
