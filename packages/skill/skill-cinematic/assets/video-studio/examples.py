@@ -110,8 +110,8 @@ def talk(frames=96, mood=.1):
     p = people.meet('amara', loc=(-.2, -.6, 0), turn=6, detail=3); motion.act(p, 'talk', begin=2, speed=.8)
     people.face(p, {'mouthSmile': .22, 'browInnerUp': .08}); people.blink(p, seed=2)
     if os.path.exists('voice.json'): people.talk(p, json.load(open('voice.json', encoding='utf8')), 6, 'voice.wav')
-    a, b = (.25, -2.35, 1.50), (.18, -2.10, 1.50)
-    cam = cine.camera(a, (-.12, -.6, 1.44), 55, 2.8); cine.move(cam, {1: a, frames: b}, 'LINEAR'); cine.follow(cam, p); motion.look(p, cam, 1, 1, .7)
+    a, b = (.25, -2.45, 1.50), (.18, -2.22, 1.50)
+    cam = cine.camera(a, (-.10, -.6, 1.50), 52, 2.8); cine.move(cam, {1: a, frames: b}, 'LINEAR'); cine.follow(cam, p); motion.look(p, cam, 1, 1, .7)
     cine.area('key', (-1.3, -2.3, 1.9), (-.2, -.6, 1.5), 1.2, 38, '#fff0dc')
     return dict(bloom=.15)
 

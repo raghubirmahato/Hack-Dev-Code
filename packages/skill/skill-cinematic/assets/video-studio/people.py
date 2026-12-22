@@ -490,8 +490,8 @@ def _drape(o, weight=.35, loose=.055, over=False):
         far = (top - z) / (top - low)
         x = max(0, 1 - far / (.16 if trousers else .10)) if (trousers or far < .3) else 0
         out_ = abs((o.matrix_world @ v.co).x)
-        if v.index in rim and not trousers and (out_ > .3 or (far < .32 and out_ < .19)):
-            x = 1.0   # Cuffs and collars.
+        if v.index in rim and not trousers and (out_ > .3 or (far < .32 and out_ < .26)):
+            x = 1.0   # Cuffs, collars and armholes.
         sleeve = 0 if trousers else .62 * min(1, max(0, out_ - .17) / .08)   # Sleeves go with the arm, or it would slip out.
         g.add([v.index], max(.45 if suit else .03, sleeve, min(1, x)), 'REPLACE')
     m = o.modifiers.new('cloth', 'CLOTH')
