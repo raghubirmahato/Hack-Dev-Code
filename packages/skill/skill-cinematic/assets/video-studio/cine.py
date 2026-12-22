@@ -96,6 +96,7 @@ def render_settings(samples=192, percent=100, exposure=0.0, look='AgX - Medium H
     s.render.use_persistent_data = True
     s.render.resolution_percentage = percent
     s.render.use_motion_blur = motion_blur
+    s.render.motion_blur_position = 'START'   # Around the frame, frame 1 would look back into frame 0, for which Blender keeps no cloth.
     s.view_settings.view_transform = 'AgX'
     try:
         s.view_settings.look = look

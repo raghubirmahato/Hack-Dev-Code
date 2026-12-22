@@ -187,7 +187,8 @@ last = (job['frames'][0] if job['frames'] else frames // 2) if job['one'] else (
 if 'people' in sys.modules:
     import people
     began = time.time()
-    pieces = people.settle(last)
+    # The exposure is measured in the middle of the shot: beyond the last frame worked out, cloth would fall apart.
+    pieces = people.settle(max(last, frames // 2))
     if time.time() - began > 1:
         print(f'studio: clothes and hair worked out in {time.time() - began:.0f} s', flush=True)
 print(f'studio: built in {time.time() - start:.1f} s, {len(s.objects)} objects')

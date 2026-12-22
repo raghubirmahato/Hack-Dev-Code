@@ -17,7 +17,7 @@ def probe(path):
     d = json.loads(r.stdout)
     v = next((s for s in d['streams'] if s['codec_type'] == 'video'), {})
     a, b = (v.get('r_frame_rate') or '0/1').split('/')
-    return {'duration': float(d['format']['duration']), 'width': v.get('width'), 'height': v.get('height'), 'fps': float(a) / float(b or 1),
+    return {'duration': float(d['format'].get('duration') or 0), 'width': v.get('width'), 'height': v.get('height'), 'fps': float(a) / float(b or 1),
             'sound': any(s['codec_type'] == 'audio' for s in d['streams'])}
 
 # ---------------------------------------------------------------- listening

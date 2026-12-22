@@ -1,5 +1,6 @@
 """Tests of the kit's library and of tools/bundle.py, without Blender, numpy or a network. skill-cinematic.spec.ts runs them."""
-import ast, contextlib, hashlib, importlib.util, io, json, os, shutil, sys, tempfile, tokenize, unittest, urllib.error, zipfile
+import ast, contextlib, hashlib, importlib.util, io, json, os, shutil, sys, tempfile, tokenize, types, unittest, urllib.error, zipfile
+from unittest import mock
 
 sys.dont_write_bytecode = True
 PACKAGE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -249,6 +250,20 @@ class SyntaxTest(unittest.TestCase):
                     outer.append(t.string.lstrip('rRfF')[0] if not t.string.endswith(('"""', "'''")) else t.string.lstrip('rRfF'))
                 if kind == 'FSTRING_END':
                     outer.pop()
+
+
+
+class CutTest(unittest.TestCase):
+    def test_a_rendered_frame_has_no_duration(self):
+        """A film is cut from numbered pictures, and FFprobe 9 names no duration for a picture."""
+        sound = types.ModuleType('sound')
+        for name in ('RATE', 'Mix', 'ff', 'load', 'loudness', 'music', 'place', 'say', 'scratch', 'voice'):
+            setattr(sound, name, None)
+        said = {'streams': [{'codec_type': 'video', 'width': 1920, 'height': 1080, 'r_frame_rate': '25/1'}], 'format': {'format_name': 'png_pipe'}}
+        with mock.patch.dict(sys.modules, {'numpy': types.ModuleType('numpy'), 'sound': sound}):
+            edit = load(os.path.join(KIT, 'edit.py'))
+        with mock.patch.object(edit.subprocess, 'run', return_value=types.SimpleNamespace(stdout=json.dumps(said).encode())):
+            self.assertEqual(edit.probe('shot_0001.png'), {'duration': 0.0, 'width': 1920, 'height': 1080, 'fps': 25.0, 'sound': False})
 
 
 if __name__ == '__main__':

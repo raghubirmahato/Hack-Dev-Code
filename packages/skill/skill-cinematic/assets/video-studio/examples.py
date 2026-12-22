@@ -56,11 +56,11 @@ def close(frames=72, mood=-.05):
     """She stops, turns her eyes to us and smiles."""
     at, way = forest(frames, 12, (0, 3))
     x, y = way(3), 3.0; z = at(x, y)
-    p = people.meet('ana', hair='long', detail=3, loc=(x, y, z), turn=28); motion.act(p, 'talk', begin=9, speed=.6)
+    p = people.meet('ana', hair='long', detail=3, loc=(x, y, z), turn=28); motion.act(p, 'wait', begin=2, speed=.8)
     people.face(p, 'calm'); people.face(p, 'smile', 46, ease=20); people.blink(p, seed=4)
     a, b = (x + .62, y - 1.75, z + 1.52), (x + .50, y - 1.45, z + 1.51)
     cam = cine.camera(a, (x, y, z + 1.44), 70, 2.8); cine.move(cam, {1: a, frames: b}, 'LINEAR'); cine.follow(cam, p)
-    motion.look(p, (x - 1.6, y - 3, z + 1.3), 1, 1, .6, until=22); motion.look(p, cam, 26, 9, .7)
+    motion.look(p, (x - 1.6, y - 3, z + 1.3), 1, 1, .6, until=22); motion.look(p, cam, 26, 15, .7)
     cine.area('rim', (x - .9, y + 1.6, z + 2.3), (x, y, z + 1.45), .7, 120, '#ffc890'); cine.area('key', (x + 1.9, y - 1.6, z + 2.2), (x, y, z + 1.45), 1.2, 65, '#ffe0bc')
     return dict(bloom=.25)
 

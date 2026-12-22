@@ -306,6 +306,8 @@ def look(rig, at, frame=1, ease=9, head=.55, until=None):
         goal.location = at
     P = rig.pose.bones
     s = bpy.context.scene
+    if frame <= s.frame_start:   # Already looking when the shot begins: a head that snaps round then would whip the hair.
+        frame, ease = s.frame_start - 20, 1
     now, most = s.frame_current, {'neck02': .35, 'head': .85, 'eye.L': .42, 'eye.R': .42}   # Radians: nobody turns further.
     for n, part, late, quick in (('neck02', head * .3, 3, ease), ('head', head, 3, ease), ('eye.L', 1.0, 0, max(2, ease // 4)), ('eye.R', 1.0, 0, max(2, ease // 4))):
         b = P.get(n)

@@ -47,7 +47,7 @@ Ten finished people with photographed skin, grown hair, fitted clothes and faces
 
 ```python
 p = people.meet('ana', hair='wavy', loc=(0, 3, 0), detail=3)              # styles: hair.STYLES, colours: hair.COLOURS or hex; strands=20000, cloth=False far away
-motion.act(p, 'walk', path=[(0, 3, 0), (0.4, 0, 0), (0, -4, 0)])          # recorded from real people; motion.moves() lists all
+motion.act(p, 'walk', path=[(0, 3, 0), (0.4, 0, 0), (0, -4, 0)])          # recorded from real people; motion.moves() lists all. Calm people: 'wait', 'listen'; 'talk' and 'argue' wave both arms
 people.face(p, 'calm'); people.face(p, 'smile', frame=50); people.blink(p) # looks: people.LOOKS, or any of the 52 standard shapes
 motion.look(p, cam, frame=30)                                             # eyes, then head
 people.talk(p, lines, start=1, sound='voice.wav')                         # lips follow create_speech's lines (English, Hindi, Nepali)

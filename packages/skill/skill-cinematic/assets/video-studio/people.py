@@ -473,6 +473,16 @@ def _hang(o, h, pinned, collider, weight=.3, stiff=8.0, loose=.035):
     return m
 
 
+def _armless(shape):
+    """Cloth does not meet the arms: caught between an arm and the body it is pushed both ways and bursts. Sleeves follow the arm anyway."""
+    arm = {g.index for g in shape.vertex_groups if g.name.startswith(('upperarm', 'lowerarm', 'wrist', 'metacarpal', 'finger'))}
+    keep = shape.vertex_groups.new(name='no arms')
+    keep.add([v.index for v in shape.data.vertices if sum(g.weight for g in v.groups if g.group in arm) < .5], 1, 'REPLACE')
+    m = shape.modifiers.new('no arms', 'MASK')
+    m.vertex_group = keep.name
+    shape.modifiers.move(len(shape.modifiers) - 1, 0)
+
+
 def _drape(o, weight=.35, loose=.055, over=False):
     """Ready-made clothes as real cloth: held at the edges that sit tight, elsewhere only led by the body, so they fold and swing."""
     me = o.data
@@ -492,7 +502,7 @@ def _drape(o, weight=.35, loose=.055, over=False):
         out_ = abs((o.matrix_world @ v.co).x)
         if v.index in rim and not trousers and (out_ > .3 or (far < .32 and out_ < .26)):
             x = 1.0   # Cuffs, collars and armholes.
-        sleeve = 0 if trousers else .62 * min(1, max(0, out_ - .17) / .08)   # Sleeves go with the arm, or it would slip out.
+        sleeve = 0 if trousers else .97 * min(1, max(0, out_ - .17) / .08)   # Sleeves go with the arm, or it would slip out.
         g.add([v.index], max(.45 if suit else .03, sleeve, min(1, x)), 'REPLACE')
     m = o.modifiers.new('cloth', 'CLOTH')
     c = m.settings
@@ -718,6 +728,7 @@ def meet(who='ana', loc=(0, 0, 0), turn=0.0, hair=None, colour=None, height=None
             o.hide_render = True
             o.display_type = 'WIRE'
             if cloth:
+                _armless(o)
                 m = o.modifiers.new('solid', 'COLLISION')
                 o.collision.thickness_outer, o.collision.cloth_friction = .003, 10
         elif o.type == 'MESH':
