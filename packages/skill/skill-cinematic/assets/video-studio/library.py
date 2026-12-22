@@ -223,9 +223,20 @@ def sky(name, strength=1.0, turn=0.0, tint=None):
     return w
 
 
-def material(name, size=2.0, relief=0.0, tint=None, shine=0.0, wet=0.0, vary=True, bumps=1.0):
+def _mean(img):
+    """The average brightness of a picture, in linear light."""
+    if 'mean' not in img:
+        import numpy as np
+        px = np.empty(len(img.pixels), np.float32)
+        img.pixels.foreach_get(px)
+        img['mean'] = float((px.reshape(-1, 4)[::37, :3] @ np.array([.2126, .7152, .0722])).mean())
+    return max(.02, img['mean'])
+
+
+def material(name, size=2.0, relief=0.0, tint=None, shine=0.0, wet=0.0, vary=True, bumps=1.0, dye=None):
     """A scanned surface, `size` metres to one tile. relief: real height in metres, for objects with fine geometry (see ground()).
-    wet: 0-1, darker and with puddles in the low places. It reads the UV map, which dress() and ground() make."""
+    wet: 0-1, darker and with puddles in the low places. dye: a new colour that keeps the pattern, for cloth.
+    It reads the UV map, which dress() and ground() make."""
     d = _folder(name)
     m, t, p, out = cine.material(name)
     uv = t.add('ShaderNodeUVMap').outputs[0]
@@ -245,6 +256,10 @@ def material(name, size=2.0, relief=0.0, tint=None, shine=0.0, wet=0.0, vary=Tru
         return a if patch is None or file == 'normal' else t.mix(patch, a, picture(file, two, data))
     has = lambda f: os.path.exists(os.path.join(d, f + '.jpg'))
     col = layer('color', False)
+    if dye:
+        grey = t.add('ShaderNodeRGBToBW', {0: col}).outputs[0]
+        k = t.math('DIVIDE', grey, _mean(bpy.data.images.load(os.path.join(d, 'color.jpg'), check_existing=True)))
+        col = t.add('ShaderNodeVectorMath', {0: cine.rgb(dye)[:3], 'Scale': t.math('POWER', k, .8)}, operation='SCALE').outputs[0]
     if has('ao'):
         col = t.mix(.55, col, layer('ao'), 'MULTIPLY')
     big = t.ramp(t.noise(uv, .23 / size, 4), [(.3, .82), (.7, 1.1)])

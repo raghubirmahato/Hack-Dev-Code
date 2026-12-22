@@ -49,10 +49,14 @@ def render_settings(samples=192, percent=100, exposure=0.0, look='AgX - Medium H
             device = kind
             break
     s.cycles.device = 'CPU' if device == 'CPU' else 'GPU'
-    s.cycles.samples, s.cycles.use_adaptive_sampling, s.cycles.adaptive_threshold = samples, True, 0.015
+    s.cycles.samples, s.cycles.use_adaptive_sampling, s.cycles.adaptive_threshold = samples, True, 0.015 if samples < 100 else 0.006
+    s.cycles.adaptive_min_samples = min(samples, 48)
     s.cycles.use_denoising = True
     try:
         s.cycles.denoiser = 'OPENIMAGEDENOISE'
+        s.cycles.denoising_input_passes, s.cycles.denoising_prefilter = 'RGB_ALBEDO_NORMAL', 'ACCURATE'  # Keeps leaves and cloth crisp.
+        if hasattr(s.cycles, 'denoising_quality'):
+            s.cycles.denoising_quality = 'HIGH'
     except TypeError:
         pass
     if device != 'CPU':  # The clean-up and the lens finish are half of a frame's time on the processor.
@@ -74,7 +78,8 @@ def render_settings(samples=192, percent=100, exposure=0.0, look='AgX - Medium H
     except TypeError:
         s.view_settings.look = 'None'
     s.view_settings.exposure = exposure
-    print('cine: rendering on', device)
+    name_ = next((d.name for d in prefs.devices if d.use and d.type == device), '')
+    print('cine: rendering on', f'the graphics card, {name_} ({device})' if device != 'CPU' else 'the PROCESSOR: no usable graphics card was found, so this is 10 to 30 times slower')
     return device
 
 
@@ -514,9 +519,9 @@ def skin(name='skin', tone='#6b3a28', blood='#a02818', cracks=0.0, crack_scale=9
     m, t, p, out = material(name)
     v = t.coords('Object')
     blotch = t.noise(v, 6, 6)
-    col = t.mix(t.math('MULTIPLY', t.ramp(blotch, [(0.4, 0.0), (0.7, 1.0)]), 0.35), tone, blood)
+    col = t.mix(t.math('MULTIPLY', t.ramp(blotch, [(0.4, 0.0), (0.7, 1.0)]), 0.16), tone, blood)
     t.l.new(col, p.inputs['Base Color'])
-    p.inputs['Subsurface Weight'].default_value = 0.35
+    p.inputs['Subsurface Weight'].default_value = 0.22
     p.inputs['Subsurface Radius'].default_value = (1.0, 0.35, 0.2)
     p.inputs['Subsurface Scale'].default_value = 0.008 * size
     p.inputs['Coat Weight'].default_value, p.inputs['Coat Roughness'].default_value = 0.05 + 0.7 * wet, 0.22
@@ -1453,6 +1458,18 @@ def camera(loc, target, lens=35, fstop=2.8, focus=None, roll=0.0):
     return o
 
 
+def follow(cam, target, height=None):
+    """Keep a moving subject sharp: target is an object, or the rig of a person (its chest is used)."""
+    e = empty('focus')
+    e.parent = target
+    if target.type == 'ARMATURE':
+        e.parent_type, e.parent_bone = 'BONE', 'chest'
+    elif height is not None:
+        e.location = (0, 0, height)
+    cam.data.dof.focus_object = e
+    return cam
+
+
 def move(obj, keys, ease='BEZIER'):
     """Animate a location: keys {frame: (x, y, z)}; eased like a dolly unless told otherwise."""
     for f, loc in keys.items():
@@ -1465,7 +1482,7 @@ def move(obj, keys, ease='BEZIER'):
             k.interpolation = ease
 
 
-def finish(bloom=0.35, threshold=1.0, vignette=0.35, grain=0.03, dispersion=0.006):
+def finish(bloom=0.35, threshold=1.0, vignette=0.35, grain=0.03, dispersion=0.0):
     """What a lens and film add: glow around lights, darker corners, a hint of colour fringing."""
     s = bpy.context.scene
     try:

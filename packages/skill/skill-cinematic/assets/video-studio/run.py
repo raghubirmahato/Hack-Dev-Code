@@ -48,6 +48,11 @@ random.seed(1)
 finish = make() or {}
 if s.camera is None:
     raise SystemExit('studio: the shot has no camera; end it with cine.camera(...) or world.orbit(...)')
+last = (job['frames'][0] if job['frames'] else frames // 2) if job['one'] else (job['frames'][1] if len(job['frames']) == 2 else frames)
+if any(m.type == 'CLOTH' for o in s.objects for m in o.modifiers):
+    import people
+    began = time.time()
+    print(f'studio: {people.settle(last)} pieces of cloth worked out in {time.time() - began:.0f} s', flush=True)
 print(f'studio: built in {time.time() - start:.1f} s, {len(s.objects)} objects')
 percent, samples = job['quality']
 mood = finish.pop('mood', given.get('mood', 0.0))

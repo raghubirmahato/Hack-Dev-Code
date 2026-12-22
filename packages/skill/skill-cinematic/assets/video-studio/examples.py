@@ -4,29 +4,66 @@ import bpy, cine, world, library, people
 from mathutils import Vector
 SIZE, FPS = (1920, 1080), 24
 
-def woods(frames=72, mood=-.1):
-    """A person walks a foggy forest path towards the morning sun."""
-    # needs: forest_ground_04 mossy_forest fir_sapling_medium tree_small_02 fern_02 grass_medium_01 nettle_plant rock_moss_set_01 tree_stump_01 people
-    land, at = world.terrain('hills', 120, 3.2, flat=5, seed=3); land.hide_render = True
-    way = lambda y: math.sin(y * .16) * 1.6
-    path = lambda x, y: abs(x - way(y))
-    library.ground('forest_ground_04', 120, .07, 2.4, at, near=20, centre=(0, 2))
-    library.sky('mossy_forest', 1.0, turn=140)
-    cine.area('sun', (14, 26, 13), (0, 4, 0), 1.2, 26000, '#ffc98a')
-    r = random.Random(4); up = lambda k=1.0: (0, 0, r.uniform(0, 6.283))
-    put = lambda name, coll, pts, lo, hi, lift=0: cine.scatter(name, coll, [((x, y, z - lift), (r.gauss(0, .05), r.gauss(0, .05), r.uniform(0, 6.283)), r.uniform(lo, hi)) for x, y, z in pts])
-    firs = library.pieces('fir_sapling_medium'); put('firs', firs, world.spots(90, (-34, 3, 34, 70), at, lambda x, y: path(x, y) > 3.4, 2.6, 5), 1.0, 1.9, .05)
-    if library.has('tree_small_02'): put('small trees', library.pieces('tree_small_02', least=1.5), world.spots(26, (-26, 5, 26, 50), at, lambda x, y: path(x, y) > 3.0, 3.5, 8), 1.2, 2.3, .05)
-    put('ferns', library.pieces('fern_02'), world.spots(1500, (-16, -5, 16, 34), at, lambda x, y: path(x, y) > 1.3 + r.random() * 1.5, 0, 6), .7, 1.7)
-    put('grass', library.pieces('grass_medium_01', least=.1), world.spots(9000, (-9, -6, 9, 16), at, lambda x, y: path(x, y) > .7 + r.random() ** 2 * 1.2, 0, 7), .6, 1.4)
-    put('nettles', library.pieces('nettle_plant', least=.15), world.spots(260, (-10, -4, 10, 18), at, lambda x, y: path(x, y) > 1.2, 0, 9), .8, 1.5)
-    put('rocks', library.pieces('rock_moss_set_01'), world.spots(26, (-14, 0, 14, 26), at, lambda x, y: path(x, y) > 1.8, 2, 10), .25, .8, .12)
-    put('stumps', library.pieces('tree_stump_01'), [(2.3, 3.2, at(2.3, 3.2))], 1, 1)
-    p = people.person('female', top='#b8442e', hair='#2a160c', hair_length=.22, loc=(way(5), 5, at(way(5), 5)))
-    world.act(p, 'walk', path=[(way(y), y, at(way(y), y)) for y in [4.5 + k * .8 for k in range(9)]])
-    cine.haze((90, 110, 24), (0, 40, 10), .010, '#ffe6c4', .7)
-    cam = cine.camera((way(-1.6) - .2, -1.6, at(0, -1.6) + 1.15), (way(6), 6, at(0, 6) + 1.35), 32, 2.4, focus=(way(5), 5, at(0, 5) + 1.2)); cine.move(cam, {1: tuple(cam.location), frames: tuple(cam.location + Vector((.1, .9, .05)))}, 'LINEAR')
-    return dict(bloom=.45)
+def forest(frames, near=22, centre=(0, 4)):
+    """The old forest itself, for several shots. Returns (at, way)."""
+    # needs: forest_leaves_02 mossy_forest fir_tree_01 fir_sapling_medium tree_small_02 fern_02 grass_medium_01 periwinkle_plant
+    # nettle_plant dry_branches_medium_01 moss_01 rock_moss_set_01 rock_moss_set_02 tree_stump_01 dead_tree_trunk people
+    land, at = world.terrain('hills', 160, 4, flat=6, seed=3); land.hide_render = True
+    way = lambda y: math.sin(y * .16) * 1.5
+    off = lambda x, y: abs(x - way(y))
+    library.ground('forest_leaves_02', 160, .05, 1.6, at, near=near, centre=centre)
+    library.sky('mossy_forest', .75, turn=140)
+    cine.area('sunrise', (13, 46, 15), (0, 6, 0), 1.0, 90000, '#ffbe78'); cine.area('sky', (-9, -6, 13), (0, 6, 0), 9, 900, '#a8c4e8')
+    r = random.Random(11)
+    def put(name, asset, pts, lo, hi, sink=0.0, lean=.05, **kw):
+        if library.has(asset): cine.scatter(name, library.pieces(asset, **kw), [((x, y, z - sink), (r.gauss(0, lean), r.gauss(0, lean), r.uniform(0, 6.283)), r.uniform(lo, hi)) for x, y, z in pts])
+    put('old firs', 'fir_tree_01', world.spots(120, (-40, 7, 40, 92), at, lambda x, y: off(x, y) > 2.7, 3.2, 5), .85, 1.25, .1)
+    put('young firs', 'fir_sapling_medium', world.spots(46, (-26, 5, 26, 60), at, lambda x, y: off(x, y) > 3.4, 2.4, 6), .45, 1.05, .05)
+    put('undergrowth', 'tree_small_02', world.spots(14, (-20, 9, 20, 44), at, lambda x, y: off(x, y) > 3.4, 4, 8), .6, 1.1, .05, least=1.5)
+    edge = lambda a, b: lambda x, y: off(x, y) > a + r.random() ** 1.5 * b
+    put('ferns', 'fern_02', world.spots(3600, (-16, -3, 16, 30), at, edge(1.25, 2.0), 0, 6), .7, 1.9); put('far ferns', 'fern_02', world.spots(9000, (-46, 26, 46, 90), at, edge(1.3, 1.0), 0, 61), 1.2, 2.8)
+    put('grass', 'grass_medium_01', world.spots(12000, (-10, -4, 10, 18), at, edge(.75, 1.3), 0, 7), .6, 1.5, least=.1)
+    put('low plants', 'periwinkle_plant', world.spots(900, (-9, -3, 9, 14), at, edge(.95, 1.6), 0, 9), .8, 1.6)
+    put('nettles', 'nettle_plant', world.spots(700, (-10, -3, 10, 18), at, edge(1.1, 1.6), 0, 19), .8, 1.7, least=.1)
+    put('twigs', 'dry_branches_medium_01', world.spots(420, (-9, -3, 9, 18), at, None, 0, 23), .25, .9, .02, .1)
+    put('moss', 'moss_01', world.spots(9000, (-5, -2, 5, 9), at, edge(.6, .9), 0, 29), 1.0, 2.4)
+    put('stones', 'rock_moss_set_01', world.spots(34, (-13, -1, 13, 26), at, lambda x, y: off(x, y) > 1.6, 1.6, 10), .18, .7, .10)
+    put('pebbles', 'rock_moss_set_02', world.spots(420, (-6, -3, 6, 14), at, None, 0, 33), .015, .06, .005)
+    put('stumps', 'tree_stump_01', [(2.5, 4.4, at(2.5, 4.4)), (-3.4, 9.5, at(-3.4, 9.5))], .8, 1.1, .04)
+    put('fallen', 'dead_tree_trunk', [(-2.6, 5.6, at(-2.6, 5.6)), (4.2, 11, at(4.2, 11))], 1.1, 1.5, .05)
+    # Leaves in the air, lit from behind.
+    leaf = cine.petal_pieces(world.leaf_material('falling leaf', '#b8741e', '#d8a83a'), .035)
+    cine.particles('falling leaves', leaf, [((r.uniform(-5, 5), r.uniform(0, 14), r.uniform(1, 6)), (r.uniform(-.3, .3), r.uniform(-.2, .2), -.35), r.uniform(-90, frames), r.uniform(70, 160), r.uniform(.6, 1.3)) for _ in range(90)], gravity=-.12, drag=1.2, turbulence=.8, fade=False)
+    cine.haze((120, 120, 30), (0, 48, 13), .0065, '#ffdcb0', .75)
+    return at, way
+
+
+def walk(frames=96, mood=-.15):
+    """A woman walks an old forest path into the sunrise."""
+    at, way = forest(frames)
+    p = people.person('female', top='#a8402a', bottom='#2c3648', hair='#3a2012', hair_length=.27, shoes='#3a2618', loc=(way(3), 3, at(way(3), 3)), detail=3)
+    world.act(p, 'walk', path=[(way(y), y, at(way(y), y)) for y in [2.6 + k * .7 for k in range(16)]])
+    cine.area('rim', (3.4, 9.5, 4.2), (0, 4, 1.3), .8, 260, '#ffc890')
+    a, b = (way(-1) + .95, -.9, at(1, -.9) + 1.25), (way(3) + .75, 3.0, at(1, 3) + 1.35)
+    cam = cine.camera(a, (way(9) - .35, 9, at(0, 9) + 1.35), 45, 2.8); cine.move(cam, {1: a, frames: b}, 'LINEAR'); cine.follow(cam, p)
+    return dict(bloom=.3)
+
+
+def ferns(frames=72, mood=-.25):
+    """Close to the ground: ferns against the light, the path soft behind."""
+    at, way = forest(frames, 9, (.2, 2.4))
+    a, b = (way(1) - .75, 1.0, at(-.7, 1) + .42), (way(1) - .55, 1.7, at(-.5, 1.7) + .50)
+    cam = cine.camera(a, (way(3) - 2.1, 3.6, at(-2, 3.6) + .55), 40, 4.0, focus=(way(3) - 1.75, 2.9, at(-1.7, 2.9) + .35)); cine.move(cam, {1: a, frames: b}, 'LINEAR')
+    return dict(bloom=.35)
+
+
+def dawn(frames=84, mood=-.2):
+    """The whole forest wakes: a slow rise over the path."""
+    at, way = forest(frames, 22, (0, 4))
+    a, b = (way(-2) - .4, -3.0, at(0, -3) + 1.1), (way(-1) - .2, -1.0, at(0, -1) + 2.6)
+    cam = cine.camera(a, (way(14), 14, at(0, 14) + 4.2), 26, 5.6, focus=(way(9), 9, at(0, 9) + 1.5)); cine.move(cam, {1: a, frames: b})
+    return dict(bloom=.35)
+
 
 def living(frames=72, mood=.35):
     """A living room with afternoon sun through the window."""

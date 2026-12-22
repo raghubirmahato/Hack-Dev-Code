@@ -15,7 +15,7 @@ python KIT/kit.py run film.py                  # sound and edit
 python KIT/kit.py check film.mp4               # test the result
 ```
 
-Run `doctor` first. `help` and `example` tell everything needed; reading the kit's own code only costs time. Start from the nearest `example` (`woods`, `living`, `night`, `product`, `chart`): they are tested, and list the assets they need. If something is missing, say what and how large it is, and ask before installing it. No `python`? Blender brings one: `<Blender folder>/<version>/python/bin/python`. Without Blender you can still edit footage, make motion graphics with titles, and make sound.
+Run `doctor` first. `help` and `example` tell everything needed; reading the kit's own code only costs time. Start from the nearest `example` (`walk`, `ferns`, `dawn` in one forest; `living`, `night`, `product`, `chart`): they are tested, and list the assets they need. If something is missing, say what and how large it is, and ask before installing it. No `python`? Blender brings one: `<Blender folder>/<version>/python/bin/python`. Without Blender you can still edit footage, make motion graphics with titles, and make sound.
 
 ## How to work
 
@@ -23,7 +23,7 @@ Run `doctor` first. `help` and `example` tell everything needed; reading the kit
 2. **Write the shot list** in a file: for each shot its seconds, what is seen, the one thing the eye should land on, light, lens, camera move, and its sound. A 15 s film needs 5-9 shots. Vary size: wide, medium, close, detail. Change only what the person has not decided.
 3. **Build** one function per shot in `scene.py`. Start from the building blocks, then add what makes it *this* place.
 4. **Look.** Render a still of every shot and open it with `read_image`. Compare it with the shot list and judge it hard (list below). Fix and repeat; two to four rounds is normal. Never render frames of a shot whose still you have not seen.
-5. **Shoot** at `--quality good` in the background; use `final` once the cut is right. Frames already made are kept, so a stopped render continues. Settle light and camera on stills first: changing them later means shooting again. `shot` prints seconds per frame: tell the person if it will take long.
+5. **Shoot** at `--quality good` (Full HD) in the background, `final` for the version you deliver. Draft is half size and only for stills: a film from drafts looks blurry and will be rejected. Always deliver at least 1080p at 24 fps, also for a "quick" video; make it shorter instead. It renders on the graphics card; if `shot` reports the processor, say so. Frames already made are kept, so a stopped render continues. Settle light and camera on stills first: changing them later means shooting again. `shot` prints seconds per frame: tell the person if it will take long.
 6. **Score and cut** in `film.py`, then `check` it, take a few frames with `edit.frame()`, look at them, and fix what is wrong.
 7. **Deliver** the file with its length and size, and say honestly what is not as good as asked.
 
@@ -81,7 +81,7 @@ Metres, z up, things face -y towards the camera; a person is 1.75. `help` lists 
 - **Three sizes of detail** everywhere: big form, middle parts, fine surface.
 - **Motion** in every shot: the camera *or* the subject leads; add small life such as dust, leaves, water, cloth.
 
-Judge each still: Where does the eye go first? Is anything floating, cut off, repeated, too clean, too dark? Would you guess it is made by a computer, and what gives it away? Fix that first.
+Judge each still: Where does the eye go first? Is anything floating, cut off, repeated, too clean, too dark? Would you guess it is made by a computer, and what gives it away? Fix that first. Look at one frame at full size before shooting: bare ground, plain surfaces, empty edges and soft focus on the subject (`cine.follow`) are the usual faults. Fill ground with six or more kinds of things, from pebbles to trees.
 
 ## Sound and edit
 
@@ -99,7 +99,7 @@ mix.add(music_, 0, .7, bus='music').add(sound.place('sea', film.at), 0, .4, bus=
 mix.add(sound.whoosh(), film.cuts[1], .5, peak_at=.6).add(sound.impact(), 5.0, .9)
 mix.add(sound.voice('voice.wav'), 1.0, bus='voice'); film.captions(lines, at=1.0)
 film.save('film.mp4', mix.save('mix.wav'), look='teal orange', letterbox=.06)
-print(check('film.mp4', film.cuts))
+print(check('film.mp4', film.cuts, film))
 ```
 
 - **Sync is two things:** put cuts on `beats`, and put a sound on every visible action (a step, a landing, a flash) at its own frame: time = shot start + (frame - 1) / fps.
@@ -111,4 +111,4 @@ print(check('film.mp4', film.cuts))
 
 ## Limits to be honest about
 
-People walk, talk with their hands and look around, but their faces do not act or speak. Acting faces, fur, cloth that folds in a fight, and animals that move like film characters need animated models or a video-generation service. Smoke and water that splash need a slow Blender simulation. Say so early, and offer the closest thing you can do well.
+People walk, talk with their hands and look around in clothes that fold, but their faces do not act or speak; shoes and hands do not hold up in close-ups. Acting faces, fur, cloth that folds in a fight, and animals that move like film characters need animated models or a video-generation service. Smoke and water that splash need a slow Blender simulation. Say so early, and offer the closest thing you can do well.

@@ -183,7 +183,7 @@ class Film:
 
     def __init__(self, width=1080, height=1920, fps=24):
         self.w, self.h, self.fps, self.shots, self.titles, self.at = width, height, fps, [], [], 0.0
-        self.cuts = []
+        self.cuts, self.soft = [], []
 
     def shot(self, source, length, start=0.0, speed=1.0, into='cut', punch=0.0, shake=0.0, flip=False, keep=0.0):
         """source: a film, a still, or a frame pattern such as 'sea_%04d.png'. speed: a rate, or (first, last) for a ramp.
@@ -241,6 +241,11 @@ class Film:
 
     def save(self, path, sound=None, grain=5, vignette=True, look='film', letterbox=0.0, quality=17):
         """Render the film. look: a name from LOOKS, FFmpeg filters, or None. letterbox: black bars, as a share of the height each."""
+        for i, x in enumerate(self.shots):
+            w = probe(x['source'] % (1 + round(x['start'] * self.fps)) if '%' in x['source'] else x['source'])['width'] or self.w
+            if w < self.w * .9:
+                self.soft.append(f"shot {i + 1} is only {w} pixels wide in a film of {self.w}: it will look blurry; render it at --quality good or final")
+                print('edit: WARNING:', self.soft[-1])
         tmp = scratch('film')
         try:
             parts = []
@@ -292,6 +297,7 @@ class Film:
             fin = []
             if look:
                 fin.append(LOOKS.get(look, look))
+            fin.append('cas=0.25')  # A touch of sharpness, as film scans get.
             if vignette:
                 fin.append('vignette=PI/9')
             if grain:
@@ -317,16 +323,24 @@ class Film:
             gain = max(-20, min(20, -14 - loudness(sound)['loudness'])) if sound else 0
             tail = ['-map', f'{len(parts)}:a', '-af', f'volume={gain:.2f}dB,alimiter=limit=0.82:level=disabled', '-ar', RATE, '-c:a', 'aac', '-b:a', '256k'] if sound else []
             rate_ = round(self.w * self.h * self.fps * .00026)  # Film grain must not make a file nobody can send.
-            ff(*args, *music, '-filter_complex', ';'.join(graph), '-map', '[out]', *tail, '-t', f'{self.at:.4f}', '-c:v', 'libx264', '-preset', 'slow', '-crf', quality, '-maxrate', f'{rate_}k', '-bufsize', f'{rate_ * 2}k', '-movflags', '+faststart', path)
+            made = [*args, *music, '-filter_complex', ';'.join(graph), '-map', '[out]', *tail, '-t', f'{self.at:.4f}']
+            end = ['-maxrate', f'{rate_}k', '-bufsize', f'{rate_ * 2}k', '-movflags', '+faststart', path]
+            try:  # The graphics card encodes; the processor steps in where there is none.
+                ff(*made, '-c:v', 'h264_nvenc', '-preset', 'p7', '-tune', 'hq', '-rc', 'vbr', '-cq', quality + 1, '-b:v', 0, '-spatial-aq', 1, *end)
+            except RuntimeError:
+                ff(*made, '-c:v', 'libx264', '-preset', 'slow', '-crf', quality, *end)
         finally:
             shutil.rmtree(tmp, ignore_errors=True)
         return str(path)
 
 
-def check(path, cuts=None):
+def check(path, cuts=None, film=None):
     """Look and listen before you say it is done: size, length, black or frozen stretches, loudness, and how far the sound is
-    from the picture's cuts. Pass film.cuts to test those; otherwise the cuts are found. Returns the facts and a list of problems."""
-    info, bad = probe(path), []
+    from the picture's cuts. Pass film.cuts to test those, and film=film to
+    hear about shots that are too small. Returns the facts and a list of problems."""
+    info, bad = probe(path), list(film.soft) if film else []
+    if min(info['width'], info['height']) < 1080 or info['fps'] < 23:
+        bad.append(f"{info['width']}x{info['height']} at {info['fps']:.0f} frames a second is a draft, not a finished film")
     r = subprocess.run(['ffmpeg', '-hide_banner', '-nostats', '-i', str(path), '-an', '-vf', 'blackdetect=d=0.4:pix_th=0.06,freezedetect=n=0.0008:d=1.2', '-f', 'null', '-'], capture_output=True).stderr.decode('utf8', 'replace')
     black = [(float(a), float(b)) for a, b in re.findall(r'black_start:([\d.]+) black_end:([\d.]+)', r)]
     frozen = [float(a) for a in re.findall(r'freeze_start: ([\d.]+)', r)]

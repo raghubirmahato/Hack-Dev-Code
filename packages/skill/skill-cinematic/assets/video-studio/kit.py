@@ -2,9 +2,9 @@
 
     python kit.py doctor                              what is installed, and what is missing
     python kit.py help [word ...]                     every building block, or only those that match, with its arguments
-    python kit.py example [NAME]                      a tested scene to start from: woods, living, night, product, chart
+    python kit.py example [NAME]                      a tested scene to start from; without a name, the list
     python kit.py still scene.py SHOT [frame] [--quality draft|good|final]      one picture, to look at
-    python kit.py shot scene.py SHOT [first last] [--quality ...] [--out DIR]   all frames; finished frames are kept
+    python kit.py shot scene.py SHOT [first last] [--quality good|final] [--out DIR]   all frames; finished ones are kept
     python kit.py find [hdri|texture|model] word ...  scanned real plants, rocks, furniture, materials and skies, with sizes
     python kit.py get NAME ... [2k] [--yes]           fetch them; ask the person first. "people" fetches the bodies
     python kit.py have                                what is already here
@@ -24,7 +24,8 @@ scene.py holds one function per shot. Its defaults say how long the shot is; it 
 import ast, glob, json, os, re, shutil, subprocess, sys, tempfile, time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-QUALITY = {'draft': (34, 20), 'good': (67, 48), 'final': (100, 96)}
+# Size in percent, light samples. Only 'draft' is smaller than the film: it is for judging stills, never for a film.
+QUALITY = {'draft': (50, 32), 'good': (100, 64), 'final': (100, 144)}
 
 
 def blender():
@@ -95,6 +96,9 @@ def render(args, one):
     if len(plain) < 2 or q not in QUALITY:
         print(__doc__)
         return 2
+    if q == 'draft' and not one and '--test' not in args:
+        print('Draft frames are half size and would make a soft, blurry film. Use --quality good or final, or --test to try out a movement.')
+        return 2
     exe = blender()
     if not exe:
         return doctor()
@@ -162,10 +166,13 @@ def main(argv):
         parts = re.split(r'\n\n\n(?=def )|\n\n(?=def )', text)
         named = {p.split('(')[0][4:]: p for p in parts[1:]}
         if rest and rest[0] in named:
-            print(parts[0].split('\n', 1)[1] + '\n\n' + named[rest[0]].strip())
+            body = named[rest[0]].strip()
+            shared = named['forest'].strip() + '\n\n' if 'forest(' in body and rest[0] != 'forest' else ''
+            print(parts[0].split('\n', 1)[1] + '\n\n' + shared + body)
             return 0
         for k, p in named.items():
-            print(f"{k}: {re.search(chr(34) * 3 + '(.*?)' + chr(34) * 3, p).group(1)}")
+            if k != 'forest':
+                print(f"{k}: {re.search(chr(34) * 3 + '(.*?)' + chr(34) * 3, p).group(1)}")
         return 0
     if what in ('find', 'get', 'have'):
         sys.path.insert(0, HERE)

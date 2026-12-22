@@ -76,7 +76,75 @@ def fabric(name, colour, kind='cotton', folds=1.0):
     return m
 
 
-def _garment(name, body, h, keep, out, mat, smooth, parent, thick=.004, loose=None, folds=.006, seed=1, cuts=()):
+def woven(colour, kind='cotton', rib=False):
+    """Scanned cloth in any colour when the library has it, else fabric(). rib: the stretchy knit of collars and cuffs."""
+    scan, size = {'cotton': ('knitted_fleece', .27), 'wool': ('knitted_fleece', .34), 'denim': ('denmin_fabric_02', .10), 'leather': (None, 0)}[kind]
+    name = f'{kind} {colour}{" rib" if rib else ""}'
+    old = bpy.data.materials.get(name)
+    if old:
+        return old
+    if not scan or not library.has(scan):
+        return fabric(name, colour, kind)
+    m = library.material(scan, size, dye=colour, vary=False, bumps=1.3)
+    m.name = name
+    t = cine.Nodes(m.node_tree)
+    p = next(n for n in t.n if n.type == 'BSDF_PRINCIPLED')
+    p.inputs['Sheen Weight'].default_value, p.inputs['Sheen Roughness'].default_value = .30 if kind != 'denim' else .08, .5
+    p.inputs['Specular IOR Level'].default_value = .18
+    for link in list(p.inputs['Roughness'].links):
+        t.l.new(t.math('ADD', .45, t.math('MULTIPLY', link.from_socket, .55)), p.inputs['Roughness'])
+    if kind == 'denim':  # Paler where it rubs, and lighter threads.
+        old_ = p.inputs['Base Color'].links[0].from_socket
+        worn = t.ramp(t.noise(t.coords('Object'), 5, 7, .62), [(.45, 0.0), (.8, 1.0)])
+        pale = tuple(min(1, c * 1.9 + .03) for c in cine.rgb(colour)[:3]) + (1,)
+        t.l.new(t.mix(t.math('MULTIPLY', worn, .28), old_, pale), p.inputs['Base Color'])
+    if rib:
+        u = t.add('ShaderNodeSeparateXYZ', {0: t.add('ShaderNodeUVMap').outputs[0]}).outputs[0]
+        line = t.math('ABSOLUTE', t.math('SINE', t.math('MULTIPLY', u, math.pi / .0048)))
+        n = p.inputs['Normal'].links[0].from_socket
+        t.l.new(t.bump(line, .9, .0016, n), p.inputs['Normal'])
+        col = p.inputs['Base Color'].links[0].from_socket
+        t.l.new(t.mix(t.math('MULTIPLY', t.math('SUBTRACT', 1.0, line), .5), col, '#000000'), p.inputs['Base Color'])
+    return m
+
+
+def _bands(bm, w, h, bands):
+    """Ribbed collar, cuffs and hem, grown from the open edges: [(which(point), direction, length, narrowing), ...]."""
+    made, inv = [], w.inverted()
+    left = {e for e in bm.edges if e.is_boundary}
+    while left:
+        loop, todo = set(), [left.pop()]
+        while todo:
+            e = todo.pop()
+            loop.add(e)
+            for v in e.verts:
+                for q in v.link_edges:
+                    if q in left:
+                        left.discard(q)
+                        todo.append(q)
+        pts = [(w @ v.co) / h for e in loop for v in e.verts]
+        mid = sum(pts, Vector()) / len(pts)
+        band = next((b for b in bands if b[0](mid)), None)
+        if band is None or len(loop) < 8:
+            continue
+        _, along, length, narrow = band
+        edges = list(loop)
+        for k, (step, squeeze, swell) in enumerate(((.12, 1.0, .0022), (.38, narrow, .0026), (.38, narrow, .0022), (.12, narrow, -.001))):
+            out = bmesh.ops.extrude_edge_only(bm, edges=edges)['geom']
+            verts = [g for g in out if isinstance(g, bmesh.types.BMVert)]
+            edges = [g for g in out if isinstance(g, bmesh.types.BMEdge) and g.is_boundary]
+            made += [g for g in out if isinstance(g, bmesh.types.BMFace)]
+            mid = sum(((w @ v.co) for v in verts), Vector()) / len(verts)
+            pull = 1 + (squeeze - 1) / 2
+            for v in verts:
+                q = w @ v.co
+                side = q - mid
+                side -= along * side.dot(along)
+                v.co = inv @ (mid + along * (q - mid).dot(along) + side * pull + side.normalized() * swell + along * length * step)
+    return made
+
+
+def _garment(name, body, h, keep, out, mat, smooth, parent, thick=.004, loose=None, folds=.006, seed=1, cuts=(), bands=(), rib=None):
     """Clothes cut from the body itself: the chosen part, eased away from the skin, smoothed, creased and given thickness."""
     o = body.copy()
     o.data = body.data.copy()
@@ -124,17 +192,72 @@ def _garment(name, body, h, keep, out, mat, smooth, parent, thick=.004, loose=No
             gather = max(math.exp(-((q.z - c) / d) ** 2) for c, d in ((.60, .04), (.505, .035), (.29, .04), (.075, .035)))
             ease += (max(0, a) ** 1.5 * 1.6 + max(0, b) * .5 * gather) * (.35 + .9 * gather) * folds * h / 1.75
         v.co += v.normal * ease / k
+    ribs = _bands(bm, w, h, bands)
+    for f in ribs:
+        f.material_index = 1
+    # New points move with the skin they grew from.
+    layer = bm.verts.layers.deform.verify()
+    for f in ribs:
+        full = [v for v in f.verts if len(v[layer])]
+        for v in f.verts:
+            if not len(v[layer]) and full:
+                for g, x in full[0][layer].items():
+                    v[layer][g] = x
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
     bm.to_mesh(o.data)
     bm.free()
     o.data.materials.clear()
     o.data.materials.append(mat)
+    o.data.materials.append(rib or mat)
     for poly in o.data.polygons:
         poly.use_smooth = True
+    library.unwrap(o)
     m = o.modifiers.new('thick', 'SOLIDIFY')
     m.thickness, m.offset = thick / k, 1
     m = o.modifiers.new('round', 'SUBSURF')
     m.levels, m.render_levels = 1, 1
     return o
+
+
+def _hang(o, h, pinned, collider, weight=.3, stiff=8.0, loose=.035):
+    """Let cloth fall, swing and fold by simulation. pinned(point): 0-1, how firmly a place is held, such as at the shoulders."""
+    g = o.vertex_groups.new(name='held')
+    w = o.matrix_world
+    for v in o.data.vertices:
+        x = pinned((w @ v.co) / h)
+        if x > 0:
+            g.add([v.index], x, 'REPLACE')
+    m = o.modifiers.new('cloth', 'CLOTH')
+    c = m.settings
+    c.quality, c.mass, c.air_damping = 7, weight, 1.2
+    c.tension_stiffness = c.compression_stiffness = 18
+    c.shear_stiffness, c.bending_stiffness = 6, stiff * .04
+    c.tension_damping = c.compression_damping = c.shear_damping = 8
+    c.bending_damping = .8
+    c.vertex_group_mass, c.pin_stiffness = 'held', 1.0
+    c.shrink_min = -loose  # More cloth than body: this is what makes folds.
+    m.collision_settings.distance_min, m.collision_settings.collision_quality = .004, 3
+    m.collision_settings.use_self_collision = False
+    m.point_cache.frame_start = bpy.context.scene.frame_start - 22
+    m.point_cache.frame_end = bpy.context.scene.frame_end + 1
+    names = [q.name for q in o.modifiers]
+    o.modifiers.move(names.index('cloth'), names.index('thick'))
+    return m
+
+
+def settle(last=None):
+    """Work out the cloth from before the first frame up to `last`. kit.py does this before it renders."""
+    s = bpy.context.scene
+    cloth = [(o, m) for o in s.objects for m in o.modifiers if m.type == 'CLOTH']
+    if not cloth:
+        return 0
+    now = s.frame_current
+    for _, m in cloth:
+        m.point_cache.frame_end = (last or s.frame_end) + 1
+    bpy.ops.ptcache.free_bake_all()
+    bpy.ops.ptcache.bake_all(bake=True)
+    s.frame_set(now)
+    return len(cloth)
 
 
 def _shoe(rig, side, J, h, mat, sole):
@@ -244,9 +367,10 @@ def _hair(body, h, colour, length, seed, rig, parting=.35):
             q[face, 0] = side * (.050 + .006 * np.abs(lock[face, 1] % 1)) * h
             q[face, 1] = np.maximum(q[face, 1], (-.074 + .010 * (lock[face, 2] % 1)) * h)
         # On the shoulders hair falls behind or in front of them; it does not spread out along them.
-        low = q[:, 2] < .850 * h
-        q[low, 0] = np.clip(q[low, 0], -.070 * h, .070 * h)
-        room_ = .058 * h * np.sqrt(1 - np.clip(q[low, 0] / (.112 * h), -1, 1) ** 2)
+        low = q[:, 2] < .930 * h
+        ease_ = np.clip((.930 - q[low, 2] / h) / .115, 0, 1)
+        q[low, 0] = np.clip(q[low, 0], -(.0555 + .014 * ease_) * h, (.0555 + .014 * ease_) * h)
+        room_ = (.021 + .034 * ease_) * h * np.sqrt(1 - np.clip(q[low, 0] / (.112 * h), -1, 1) ** 2)
         off_ = q[low, 1] - .008 * h
         q[low, 1] = np.where(np.abs(off_) < room_, .008 * h + np.where(off_ < -.030 * h, -1, 1) * room_, q[low, 1])
         d = q - pos[:, k - 1]
@@ -282,9 +406,10 @@ def _hair(body, h, colour, length, seed, rig, parting=.35):
 
 
 def person(sex='male', height=None, skin='#9a6248', hair='#1c110b', hair_length=.045, eyes='#5a3414', top='#2f4a6a', bottom='#23262e', shoes='#1b1816', sleeves='long',
-           fabric_='cotton', trousers='denim', loc=(0, 0, 0), turn=0.0, detail=2, seed=1):
+           fabric_='cotton', trousers='denim', loc=(0, 0, 0), turn=0.0, detail=2, seed=1, simulate=True):
     """A dressed person who stands at loc and faces -y; turn in degrees. sleeves: 'long' or 'short'. fabric_ and trousers: see
-    fabric(). hair_length in metres; hair=None for none. detail 3 for close-ups. Returns the rig for world.act()."""
+    fabric(). hair_length in metres; hair=None for none. detail 3 for close-ups. simulate: cloth that
+    really falls and folds, worked out before rendering (about a second a frame); False for people far away. Returns the rig for world.act()."""
     if sex not in JOINTS:
         raise ValueError("sex is 'male' or 'female': the two bodies that exist")
     file = os.path.join(library.ROOT, 'human-base-meshes', 'human_base_meshes_bundle.blend')
@@ -360,10 +485,33 @@ def person(sex='male', height=None, skin='#9a6248', hair='#1c110b', hair_length=
     def ease_top(q):
         a = down_arm(q)
         return .003 + .002 * max(0, min(1, a - .2)) if a >= 0 else .004 + .010 * max(0, min(1, (.70 - q.z) / .15))
-    upper = _garment('top', body, h, in_top, .010, fabric(f'top {top}', top, fabric_), 30, rig, loose=ease_top, seed=seed,
-                     cuts=[((0, 0, waist), (0, 0, -1), trunk), ((0, 0, neck + .002), (0, -.42, 1), lambda q: q.z > .78 and abs(q.x) < .085), sleeve(1), sleeve(-1)])
-    lower = _garment('trousers', body, h, in_bottom, .008, fabric(f'trousers {bottom}', bottom, trousers), 26, rig, loose=lambda q: .003 + .013 * max(0, min(1, (.44 - q.z) / .25)), folds=.007, seed=seed + 3,
-                     cuts=[((0, 0, .030), (0, 0, -1), trunk), ((0, 0, waist + .05), (0, 0, 1), trunk)])
+    upper = _garment('top', body, h, in_top, .010, woven(top, fabric_), 30, rig, loose=ease_top, seed=seed,
+                     cuts=[((0, 0, waist), (0, 0, -1), trunk), ((0, 0, neck + .002), (0, -.42, 1), lambda q: q.z > .78 and abs(q.x) < .085), sleeve(1), sleeve(-1)],
+                     bands=[(lambda q: q.z > .78, Vector((0, -.10, 1)).normalized(), .022, .80), (lambda q: abs(q.x) < .06 and q.z < .6, Vector((0, 0, -1)), .038, .955),
+                            (lambda q: q.x > .06, sleeve(1)[1], .036 if cuff > 1 else .018, .82), (lambda q: q.x < -.06, sleeve(-1)[1], .036 if cuff > 1 else .018, .82)], rib=woven(top, fabric_, rib=True))
+    lower = _garment('trousers', body, h, in_bottom, .008, woven(bottom, trousers), 26, rig, loose=lambda q: .003 + .013 * max(0, min(1, (.44 - q.z) / .25)), folds=.007, seed=seed + 3,
+                     cuts=[((0, 0, .030), (0, 0, -1), trunk), ((0, 0, waist + .05), (0, 0, 1), trunk)],
+                     bands=[(lambda q: q.z < .1, Vector((0, 0, -1)), .014, 1.0)], rib=woven(bottom, trousers))
+    if simulate:
+        skin_ = body.copy()
+        skin_.data = body.data.copy()
+        skin_.name = 'collider'
+        cine.link(skin_, rig)
+        skin_.matrix_world = body.matrix_world.copy()
+        for m in list(skin_.modifiers):
+            if m.type != 'ARMATURE':
+                skin_.modifiers.remove(m)
+        skin_.hide_render = True
+        m = skin_.modifiers.new('solid', 'COLLISION')
+        skin_.collision.thickness_outer, skin_.collision.cloth_friction = .006, 8
+
+        def hold_top(q):
+            a = down_arm(q)
+            if a >= 0:
+                return .75 if a > cuff - .10 else max(0, .55 - a * 1.6)
+            return min(1, max(0, (q.z - .775) / .03)) + (.25 if q.z < waist + .012 else 0)
+        _hang(upper, h, hold_top, skin_, .28, 6 if fabric_ != 'leather' else 40, .045)
+        _hang(lower, h, lambda q: min(1, max(0, (q.z - .47) / .03)) + (.35 if q.z < .06 else 0), skin_, .4, 14, .03)
     leather, rubber = fabric(f'shoes {shoes}', shoes, 'leather', 0), cine.stone(f'sole {seed}', '#2a2622', '#141210', '#4a443c', 8, .2, .8)
     for s in 'LR':
         _shoe(rig, s, J, h, leather, rubber)
