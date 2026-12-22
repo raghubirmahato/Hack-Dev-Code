@@ -208,6 +208,7 @@ def _hair(body, h, colour, length, seed, rig, parting=.35):
     # Combed: away from the crown, and to both sides of a parting in front.
     flow = root - crown
     flow[:, 0] += (root[:, 0] - parting * .05 * h) * 1.6
+    flow[:, 1] += .018 * h  # Over the crown it goes back, so no spot is left bare.
     flow -= n * (flow * n).sum(1)[:, None]
     flow /= np.linalg.norm(flow, axis=1)[:, None] + 1e-9
     # Locks: strands near each other share a wave, so hair falls in groups.
@@ -242,9 +243,12 @@ def _hair(body, h, colour, length, seed, rig, parting=.35):
             side = np.where(q[face, 0] >= parting * .05 * h * (root[face, 1] < -.05 * h), 1, -1)
             q[face, 0] = side * (.050 + .006 * np.abs(lock[face, 1] % 1)) * h
             q[face, 1] = np.maximum(q[face, 1], (-.074 + .010 * (lock[face, 2] % 1)) * h)
-        s_ = np.sqrt((q[:, 0] / (.112 * h)) ** 2 + ((q[:, 1] - .008 * h) / (.056 * h)) ** 2)
-        low = q[:, 2] < .835 * h
-        q[low, :2] = np.where((s_[low] < 1)[:, None], q[low, :2] / (s_[low][:, None] + 1e-6), q[low, :2])
+        # On the shoulders hair falls behind or in front of them; it does not spread out along them.
+        low = q[:, 2] < .850 * h
+        q[low, 0] = np.clip(q[low, 0], -.070 * h, .070 * h)
+        room_ = .058 * h * np.sqrt(1 - np.clip(q[low, 0] / (.112 * h), -1, 1) ** 2)
+        off_ = q[low, 1] - .008 * h
+        q[low, 1] = np.where(np.abs(off_) < room_, .008 * h + np.where(off_ < -.030 * h, -1, 1) * room_, q[low, 1])
         d = q - pos[:, k - 1]
         d /= np.linalg.norm(d, axis=1)[:, None] + 1e-9
         pos[:, k] = q
@@ -265,7 +269,16 @@ def _hair(body, h, colour, length, seed, rig, parting=.35):
     cu.points.foreach_set('radius', np.tile(thin * (1.6 if length < .08 else 1.4), count))
     cu.materials.append(m)
     o = cine.link(bpy.data.objects.new('hair', cu))
-    return o
+    # Between strands one sees more hair, not skin.
+    used, index = np.unique(tri[on], return_inverse=True)
+    lift = np.zeros((len(co), 3))
+    unit = nrm / size[:, None]
+    for k in range(3):
+        np.add.at(lift, tri[on, k], unit)
+    lift = lift[used] / (np.linalg.norm(lift[used], axis=1)[:, None] + 1e-9)
+    inside = cine.stone(f'under hair {colour}', colour, colour, colour, 60, .2, .7)
+    cap = cine.mesh_object('under hair', [tuple(q) for q in co[used] + lift * .0012], [tuple(int(i) for i in q) for q in index.reshape(-1, 3)], inside, smooth=True)
+    return [o, cap]
 
 
 def person(sex='male', height=None, skin='#9a6248', hair='#1c110b', hair_length=.045, eyes='#5a3414', top='#2f4a6a', bottom='#23262e', shoes='#1b1816', sleeves='long',

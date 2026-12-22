@@ -1489,7 +1489,10 @@ def act(rig, what='walk', start=1, end=None, speed=1.0, path=None, seed=0):
             ahead = q - p
             if i + 2 < len(pts) and lens[i + 1] - gone < .6:
                 ahead = ahead.normalized().lerp((pts[i + 2] - q).normalized(), (1 - (lens[i + 1] - gone) / .6) * .5)
-            root.rotation_euler.z = math.atan2(ahead.x, -ahead.y)
+            face = math.atan2(ahead.x, -ahead.y)
+            if f > start:  # The short way round: 179 to -179 degrees is a step of 2, not a full spin between two keys.
+                face = before_ + (face - before_ + math.pi) % TAU - math.pi
+            before_ = root.rotation_euler.z = face
             root.keyframe_insert('location', frame=f)
             root.keyframe_insert('rotation_euler', frame=f)
             w = TAU * gone / stride + phase0
