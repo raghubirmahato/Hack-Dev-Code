@@ -53,6 +53,11 @@ export interface Config {
   policy: SessionAutoResumePolicy
   /** What to do with interrupted Sessions after a previous Host process that stopped before settling. */
   unsettledPolicy: SessionAutoResumePolicy
+  /**
+   * On a Host nobody watches (`--unattended-preset`, which the background daemon passes), how many times in a row a
+   * Session is resumed although the Host stopped before settling; after that `unsettledPolicy` applies.
+   */
+  unattendedAttempts: number
   /** Milliseconds after startup and after the latest restoration start before the process counts as settled. */
   settleMs: number
   /** Most Sessions restored at the same time. */
@@ -65,13 +70,21 @@ const policySchema = Schema.union(['resume', 'ask', 'off'] as const)
 
 type AutoResumeDomain = Domain<typeof autoResumeDomain>
 
-/** A marker carrying `title` when there is one. */
-const titled = (title: string | undefined): RunningMarker => (title === undefined ? {} : { title })
+/** A marker carrying `title` and the count of unsettled resumptions when there are any. */
+const titled = (title: string | undefined, attempts?: number): RunningMarker => ({
+  ...title === undefined ? {} : { title },
+  ...attempts === undefined ? {} : { attempts },
+})
 
 /** Stable failure code of a thrown value, when it carries one. */
 function codeOf(error: unknown): string | undefined {
   if (!(error instanceof Error) || !('code' in error)) return undefined
   return typeof error.code === 'string' ? error.code : undefined
+}
+
+/** Whether nobody watches this Host: the background daemon starts it with `--unattended-preset`. */
+function runsUnattended(): boolean {
+  return process.argv.includes('--unattended-preset')
 }
 
 /** Host service behind the `sessionAutoResume` Remote namespace. */
@@ -82,6 +95,8 @@ export default class SessionAutoResume extends TypertRemoteService {
       .description('Interrupted Sessions after a previous Host process that settled: resume, ask, or off.'),
     unsettledPolicy: policySchema.default('ask')
       .description('Interrupted Sessions after a previous Host process that stopped before settling: resume, ask, or off.'),
+    unattendedAttempts: Schema.natural().default(3)
+      .description('Times in a row a Host started with --unattended-preset resumes a Session after stopping before it settled; then unsettledPolicy applies.'),
     settleMs: Schema.natural().default(60_000)
       .description('Milliseconds after startup and after the latest restoration start before the process counts as settled.'),
     concurrency: Schema.natural().min(1).default(2)
@@ -94,6 +109,8 @@ export default class SessionAutoResume extends TypertRemoteService {
   private readonly queue: SessionId[] = []
   private readonly workers = new Set<Promise<void>>()
   private readonly listeners = new Set<() => void>()
+  /** Sessions this unattended Host resumes after a run that did not settle, with how often in a row that happened. */
+  private readonly attempts = new Map<SessionId, number>()
   /** Resuming Sessions in which a Turn this service did not start has opened. */
   private readonly continued = new Set<SessionId>()
   private readonly runId = brandString<SessionAutoResumeRunId>(`${String(Date.now())}-${Math.random().toString(36).slice(2, 8)}`)
@@ -246,7 +263,7 @@ export default class SessionAutoResume extends TypertRemoteService {
         return
       }
       // Read when the write runs, which is after startup registered the projection.
-      this.mark(session.id, () => titled(this.turns.stateOf(session).title ?? undefined))
+      this.mark(session.id, () => titled(this.turns.stateOf(session).title ?? undefined, this.attempts.get(session.id)))
     } else if (event.type === 'turn/end') {
       const reason = event.data.reason
       if (reason.kind !== 'aborted' || reason.reason.kind !== 'disposed') this.mark(session.id, () => undefined)
@@ -273,7 +290,15 @@ export default class SessionAutoResume extends TypertRemoteService {
     const candidates = [...markers.entries()].filter(([sessionId]) => this.ctx.agents.get(sessionId)?.status !== 'running')
     const selected = previousRun === 'settled' ? this.config.policy : this.config.unsettledPolicy
     for (const [sessionId, marker] of candidates) {
-      const policy = marker.awaitingDecision === true && selected === 'resume' ? 'ask' : selected
+      const attempt = (previousRun === 'settled' ? 0 : marker.attempts ?? 0) + 1
+      // Nobody is there to answer the card, and one crash soon after another is often a power cut or an update.
+      const alone = marker.awaitingDecision !== true && previousRun === 'unsettled' && selected === 'ask'
+        && runsUnattended() && attempt <= this.config.unattendedAttempts
+      if (alone) {
+        this.attempts.set(sessionId, attempt)
+        this.mark(sessionId, current => titled(current?.title, attempt))
+      }
+      const policy = alone ? 'resume' : marker.awaitingDecision === true && selected === 'resume' ? 'ask' : selected
       if (policy === 'off') {
         this.mark(sessionId, () => undefined)
         continue
@@ -384,6 +409,7 @@ export default class SessionAutoResume extends TypertRemoteService {
       unsettled = this.store(async (domain) => { if (domain.global.get().settled) await domain.global.set({ settled: false }) })
     }
     this.settleTimer = setTimeout(() => {
+      this.attempts.clear()
       this.write(domain => domain.global.set({ settled: true }))
     }, this.config.settleMs)
     return unsettled
@@ -429,7 +455,8 @@ export default class SessionAutoResume extends TypertRemoteService {
       const marker = next(current)
       if (marker === undefined) {
         if (current !== undefined) await table.delete(sessionId)
-      } else if (current === undefined || current.title !== marker.title || current.awaitingDecision !== marker.awaitingDecision) {
+      } else if (current === undefined || current.title !== marker.title || current.awaitingDecision !== marker.awaitingDecision
+        || current.attempts !== marker.attempts) {
         await table.put(sessionId, marker)
       }
     })

@@ -28,6 +28,8 @@ export const UNFLUSHED_CODE = 'SESSION_AUTO_RESUME_UNFLUSHED'
 export interface RunningMarker {
   readonly title?: string
   readonly awaitingDecision?: true
+  /** How often in a row an unattended Host resumed this Session and stopped again before settling. */
+  readonly attempts?: number
 }
 
 /** One Host run's settled outcomes, kept until the user closes the report. */
@@ -37,7 +39,9 @@ export interface RunReport {
 }
 
 const running: DomainTableSpec<SessionId, RunningMarker> = {
-  valueSchema: z.object({ title: z.string().exactOptional(), awaitingDecision: z.literal(true).exactOptional() }).strict(),
+  valueSchema: z.object({
+    title: z.string().exactOptional(), awaitingDecision: z.literal(true).exactOptional(), attempts: z.number().int().min(1).exactOptional(),
+  }).strict(),
 }
 
 const runs: DomainTableSpec<SessionAutoResumeRunId, RunReport> = {

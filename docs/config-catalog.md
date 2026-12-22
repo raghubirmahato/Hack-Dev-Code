@@ -5256,6 +5256,11 @@ export interface Config {
   policy: SessionAutoResumePolicy
   /** What to do with interrupted Sessions after a previous Host process that stopped before settling. */
   unsettledPolicy: SessionAutoResumePolicy
+  /**
+   * On a Host nobody watches (`--unattended-preset`, which the background daemon passes), how many times in a row a
+   * Session is resumed although the Host stopped before settling; after that `unsettledPolicy` applies.
+   */
+  unattendedAttempts: number
   /** Milliseconds after startup and after the latest restoration start before the process counts as settled. */
   settleMs: number
   /** Most Sessions restored at the same time. */

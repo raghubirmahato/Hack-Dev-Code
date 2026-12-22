@@ -13,13 +13,14 @@ import type { ComputerUseProviderName } from '@hackdevcode/dsh-computer-use/type
 import { createMcpToolDefinition } from '@hackdevcode/dsh-mcp-client'
 import { z } from 'zod'
 import type { CuaDriver as NativeDriver } from '@trycua/cua-driver'
-import { DISPLAY_GUIDANCE, displayBackend, registerDisplayTools } from './displays.ts'
+import { DISPLAY_GUIDANCE, displayBackend, registerDisplayTools, runCommand } from './displays.ts'
 import { SnapshotWindows, withSnapshotDefaults, withSnapshotIdentity } from './snapshot.ts'
 import type {} from '@hackdevcode/dsh-computer-use'
 import type {} from '@hackdevcode/dsh-system-prompt'
 import type {} from '@hackdevcode/dsh-tools'
 import { CuaDriverError } from './error.ts'
 import { observeToolActions } from './events.ts'
+import { adoptDesktopSession, waitForDesktopSession } from './session-env.ts'
 
 export { CuaDriverError, type CuaDriverErrorCode } from './error.ts'
 export type { CuaActionEvent, CuaActionTarget } from './events.ts'
@@ -158,6 +159,10 @@ export async function apply(ctx: Context, config: Config = {}): Promise<void> {
   ctx.on('internal/plugin', (fiber) => {
     if (fiber === ctx.fiber && fiber.uid === null) lifetime.abort()
   }, { global: true })
+  // A Host started over SSH or as a service takes the display from the person's running desktop session. A service that
+  // starts with the login, or at boot, comes before the desktop: its tools are added once the desktop is there.
+  const desktopMissing = process.platform === 'linux' && !await adoptDesktopSession(process.env, runCommand)
+  const late = desktopMissing && process.argv.includes('--unattended-preset')
   let ready: Promise<void> = Promise.resolve()
   const dispose = ctx.effect(function* () {
     yield ctx.computerUse.register(brandString<ComputerUseProviderName>('cua-driver-native'))
@@ -171,11 +176,24 @@ export async function apply(ctx: Context, config: Config = {}): Promise<void> {
         driver.uniffiDestroy()
       }
     }
-    const child = ctx.plugin({
+    const mount = () => ctx.plugin({
       name: 'computer-use-cua-driver-native-runtime',
       inject: ['tools', 'systemPrompt'],
       apply: mountRuntime,
     })
+    if (late) {
+      let child: ReturnType<typeof mount> | undefined
+      yield async () => { await child?.dispose() }
+      void waitForDesktopSession(process.env, runCommand, lifetime.signal).then(async (found) => {
+        if (!found) return
+        child = mount()
+        ready = Promise.resolve(child).then(() => {})
+        await ready
+        ctx.logger.info('desktop control: the desktop session started, its tools are available')
+      }).catch((error: unknown) => { ctx.logger.warn('desktop control did not start with the desktop session', error) })
+      return
+    }
+    const child = mount()
     yield child.dispose
     ready = Promise.resolve(child).then(() => {})
   }, 'computer-use-cua-driver-native.runtime')

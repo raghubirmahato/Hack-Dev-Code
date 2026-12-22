@@ -4,6 +4,8 @@
 export const MAX_IMAGE_BYTES = 32 * 1024 * 1024
 /** Default maximum idle interval while an adapter stream read is outstanding. */
 export const DEFAULT_STREAM_IDLE_TIMEOUT_MS = 300_000
+/** Longest silence once a reply has begun: the API streams every token, so a longer pause is a dead connection. */
+export const STREAM_STALL_TIMEOUT_MS = 90_000
 /** Default combined request/response context capacity. */
 export const DEFAULT_CONTEXT_WINDOW = 1_000_000
 /** Default per-request output-token cap. */

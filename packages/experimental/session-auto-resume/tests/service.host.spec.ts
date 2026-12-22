@@ -1,5 +1,5 @@
 /** Startup resumption follows the stored markers, the previous run's settle state, and user decisions. */
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi, onTestFinished } from 'vitest'
 import type { Context } from '@hackdevcode/cordis'
 import { SessionId, SessionSeq, type SessionEvent, type TurnEndReason } from '@hackdevcode/dsh-session'
 import type { Domain } from '@hackdevcode/dsh-storage-domain'
@@ -431,6 +431,22 @@ describe('startup', () => {
     await vi.waitFor(() => { expect(statuses(watch.latest())).toEqual({ c: 'awaiting-decision' }) })
     expect(run.resolveAgent).toHaveBeenCalledTimes(1)
     await watch.stop()
+  })
+
+  it('resumes a Session three times in a row on a Host nobody watches, then waits', async () => {
+    process.argv.push('--unattended-preset', 'unattended-safe')
+    onTestFinished(() => { process.argv.splice(-2) })
+    let pool: Awaited<ReturnType<typeof start>>['pool'] | undefined
+    for (const expected of ['resumed', 'resumed', 'resumed', 'awaiting-decision']) {
+      const run = await start({ ...pool === undefined ? { seed: { running: ['a'], settled: false } } : { pool }, logs: { a: 'open' } })
+      const watch = frames(run.service)
+      await vi.waitFor(() => { expect(statuses(watch.latest())).toEqual({ a: expected }) })
+      await watch.stop()
+      // The process ends before the settle interval.
+      await run.fiber.dispose()
+      pool = run.pool
+    }
+    expect((await stored(pool!)).markers).toEqual({ a: { attempts: 3, awaitingDecision: true } })
   })
 
   it('skips and forgets at restoration a Session whose latest Turn was not interrupted', async () => {

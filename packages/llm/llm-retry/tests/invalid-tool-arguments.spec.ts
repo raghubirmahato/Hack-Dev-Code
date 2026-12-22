@@ -1,4 +1,7 @@
-/** Invalid completed tool arguments from the DeepSeek Messages adapter are retried under the default retry codes. */
+/**
+ * Invalid completed tool arguments from the DeepSeek Messages adapter reach the tool runtime, which repairs or
+ * answers them; no retry is spent.
+ */
 import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { afterEach, expect, it, vi } from 'vitest'
@@ -55,7 +58,7 @@ async function messagesServer(responses: object[][]): Promise<{ url: string; req
   return { url: `http://127.0.0.1:${(server.address() as AddressInfo).port}`, requests }
 }
 
-it('retries invalid DeepSeek tool arguments under the default retry codes and completes the turn', async () => {
+it('completes a turn with invalid DeepSeek tool arguments without retrying the request', async () => {
   const server = await messagesServer([toolUse('{"tasks": [{"id": "probe"'), toolUse('{}'), text('counted once')])
   vi.stubEnv('DEEPSEEK_API_KEY', 'mock-key')
   const ctx = new Context()
@@ -79,10 +82,9 @@ it('retries invalid DeepSeek tool arguments under the default retry codes and co
 
   const events = agent.session.snapshotEvents()
   expect(server.requests).toHaveLength(3)
-  expect(executions).toBe(1)
   const failures = events.filter(event => event.type === 'llm/retry').map(event => event.data.failure)
-  expect(failures.map(failure => failure.code)).toEqual(['INVALID_TOOL_ARGUMENTS'])
-  expect(failures[0]?.message).toMatch(/^Tool call "count": .*JSON.*\n\nReceived arguments:\n\{"tasks": \[\{"id": "probe"$/s)
-  expect(events.filter(event => event.type === 'tool/result')).toHaveLength(1)
+  expect(failures).toEqual([])
+  expect(events.filter(event => event.type === 'tool/result')).toHaveLength(2)
+  expect(executions).toBeGreaterThan(0)
   expect(events.find(event => event.type === 'turn/end')).toMatchObject({ data: { reason: { kind: 'completed' } } })
 })

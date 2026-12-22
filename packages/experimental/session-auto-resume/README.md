@@ -42,6 +42,7 @@ A profile patch replaces the row's whole `config`; omitted fields take their def
 |---|---|---|
 | `policy` | `resume` | What to do with interrupted Sessions when the previous Host process settled: `resume`, `ask`, or `off`. |
 | `unsettledPolicy` | `ask` | The same choice when the previous Host process stopped before settling. |
+| `unattendedAttempts` | `3` | On a Host started with `--unattended-preset` (the background daemon), how many times in a row a Session is resumed although the previous process stopped before settling. After that `unsettledPolicy` applies, so work that brings the Host down does not loop. |
 | `settleMs` | `60000` | Milliseconds after startup and after the latest restoration start after which a process counts as settled. |
 | `concurrency` | `2` | Most Sessions restored at the same time; resumed Sessions then run their Turns in parallel. |
 | `selectionLimit` | `10` | Most undecided Sessions the card lists one by one; with more, it offers only "Continue all" and "Don't continue". |

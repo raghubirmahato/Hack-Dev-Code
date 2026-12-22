@@ -82,6 +82,11 @@ export interface IdleWatchdog {
   next<T>(iterator: AsyncIterator<T>): Promise<IteratorResult<T>>
   /** Rearm an outstanding demand after transport activity that yields no iterator value; otherwise a no-op. */
   pulse(): void
+  /**
+   * Allow at most this much silence from the next demand or activity on.
+   * @param timeoutMs - the new interval; one longer than the current interval is ignored.
+   */
+  tighten(timeoutMs: number): void
   /** Clear an armed timer; safe to call once at the owning stream's exit. */
   [Symbol.dispose](): void
 }
@@ -146,7 +151,8 @@ export function idleWatchdog(
   // aborted pending forever (undici drops the error when the abort lands on an
   // in-flight body read), so waiting for the iterator to observe the signal
   // would leave the caller waiting past its own deadline.
-  const reason = new TimeoutReason(code, timeoutMs)
+  let limitMs = timeoutMs
+  let reason = new TimeoutReason(code, limitMs)
   let timer: ReturnType<typeof setTimeout> | undefined
   let outstanding = false
   let disposed = false
@@ -155,7 +161,7 @@ export function idleWatchdog(
     if (timer !== undefined) clearTimeout(timer)
     timer = setTimeout(() => {
       timeout.abort(reason)
-    }, timeoutMs)
+    }, limitMs)
   }
 
   return {
@@ -184,6 +190,12 @@ export function idleWatchdog(
     pulse(): void {
       if (disposed || !outstanding) return
       arm()
+    },
+    tighten(next: number): void {
+      assertTimerDelay(next, 'idleWatchdog timeoutMs')
+      if (next >= limitMs) return
+      limitMs = next
+      reason = new TimeoutReason(code, limitMs)
     },
     [Symbol.dispose](): void {
       if (disposed) return

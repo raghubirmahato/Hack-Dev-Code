@@ -15,7 +15,7 @@ import SessionAutoResume, { type Config } from '../../src/index.ts'
 import { autoResumeDomain, type RunReport, type RunningMarker } from '../../src/domain.ts'
 
 /** The schema defaults, which the Loader would fill in. */
-export const DEFAULT_CONFIG: Config = { policy: 'resume', unsettledPolicy: 'ask', settleMs: 60_000, concurrency: 2, selectionLimit: 10 }
+export const DEFAULT_CONFIG: Config = { policy: 'resume', unsettledPolicy: 'ask', unattendedAttempts: 3, settleMs: 60_000, concurrency: 2, selectionLimit: 10 }
 
 /** The latest Turn of a Session the previous Host process left: still open, or ended with one reason. */
 export type LatestTurn = 'open' | TurnEndReason

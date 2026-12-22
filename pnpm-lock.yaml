@@ -4124,6 +4124,9 @@ importers:
       '@hackdevcode/dsh-customize':
         specifier: workspace:*
         version: link:../../customize/customize
+      '@hackdevcode/dsh-deepseek-chat-import':
+        specifier: workspace:*
+        version: link:../../account/deepseek-chat-import
       '@hackdevcode/dsh-deliverable-file-references':
         specifier: workspace:*
         version: link:../../deliverables/deliverable-file-references

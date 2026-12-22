@@ -231,6 +231,22 @@ describe('idleWatchdog', () => {
     expect(await secondOutcome).toBe(stableSignal.reason)
   })
 
+  it('allows less silence once tightened, and never more', async () => {
+    vi.useFakeTimers()
+    const iterator: AsyncIterator<number> = {
+      next: vi.fn().mockResolvedValueOnce({ done: false, value: 1 }).mockReturnValueOnce(new Promise(() => {})),
+    }
+    using watchdog = idleWatchdog(undefined, 300, 'LLM_STREAM_IDLE_TIMEOUT')
+    await watchdog.next(iterator)
+    watchdog.tighten(90)
+    watchdog.tighten(200)
+    const outcome = watchdog.next(iterator).catch((error: unknown) => error)
+    await vi.advanceTimersByTimeAsync(89)
+    expect(watchdog.signal.aborted).toBe(false)
+    await vi.advanceTimersByTimeAsync(1)
+    expect(await outcome).toMatchObject({ timeoutMs: 90 })
+  })
+
   it('rearms outstanding demand on an out-of-band activity pulse', async () => {
     vi.useFakeTimers()
     const pending = Promise.withResolvers<IteratorResult<number>>()

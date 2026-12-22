@@ -150,6 +150,11 @@ function launchAgentPlist(launch: HostLaunch, logDir: string): string {
 export function daemonEnv(platform: NodeJS.Platform, env: NodeJS.ProcessEnv): Record<string, string> | undefined {
   const vars: Record<string, string> = {}
   if (env.ELECTRON_RUN_AS_NODE === '1') vars.ELECTRON_RUN_AS_NODE = '1'
+  // A Host for a home other than the usual one must find it again without this terminal's environment.
+  for (const name of ['HACKDEVCODE_HOME', 'DSH_HOME'] as const) {
+    const home = env[name]
+    if (home !== undefined && home.trim() !== '') vars[name] = home
+  }
   if (platform !== 'win32' && env.PATH !== undefined && env.PATH !== '') vars.PATH = env.PATH
   return Object.keys(vars).length === 0 ? undefined : vars
 }
@@ -178,12 +183,13 @@ function likeLiteral(flag: string, path: string): string {
 
 /**
  * The file the daemon's Web Host writes its sign-in URL to.
- * @param env - the environment, for `DSH_HOME`.
+ * @param env - the environment, for `HACKDEVCODE_HOME` and `DSH_HOME`.
  * @param home - the user's home directory.
  * @returns the path under the Hack Dev Code home.
  */
 export function daemonUrlFile(env: NodeJS.ProcessEnv, home: string): string {
-  return join(env.DSH_HOME ?? join(home, '.hackdevcode'), 'daemon-url.txt')
+  const chosen = [env.HACKDEVCODE_HOME, env.DSH_HOME].find(value => value !== undefined && value.trim() !== '')
+  return join(chosen ?? join(home, '.hackdevcode'), 'daemon-url.txt')
 }
 
 /** The user's own login start list, in PowerShell and `reg` spelling. */

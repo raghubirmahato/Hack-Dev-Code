@@ -44,6 +44,8 @@ Use an attachment store and a model route that explicitly declares image input t
 
 ### Whole-desktop tools
 
+On Linux a Host without a display in its environment (started over SSH or by `systemd --user`) takes it from the person's running desktop session. The background daemon, which can start before the desktop does, adds the desktop tools once the session is there.
+
 On Windows and Linux the provider adds tools that act on the whole desktop with real input, beside the window-targeted driver tools:
 
 | Tool | Does |
@@ -134,6 +136,7 @@ The provider reserves the shared computer-use registration before loading native
 | [src/keys.ts](src/keys.ts) | Key names to Windows virtual keys and X11 keysyms |
 | [src/verify.ts](src/verify.ts) | The `expect` argument (validation, the change wait, its description in results) and the wait for a window to stop changing |
 | [src/atspi.ts](src/atspi.ts) | The AT-SPI script that reads, finds and operates Linux window controls in the Windows line format |
+| [src/session-env.ts](src/session-env.ts) | Finds the desktop session for a Linux Host started over SSH or as a service |
 | [src/setup.ts](src/setup.ts) | The setup probes for Linux and Windows and the report with its install command |
 | [src/powershell.ts](src/powershell.ts) | The reused PowerShell session with a line protocol and timeout restart |
 | [src/elevated.ts](src/elevated.ts) | Input operations and the administrator helper: its command table, launch and pipe client |

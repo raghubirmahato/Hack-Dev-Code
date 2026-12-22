@@ -6,6 +6,7 @@ import {
 import type { GenerateOptions, ImageAttachmentAccessResolver, PreparedAdapterCall, StreamChunk } from '@hackdevcode/dsh-llm'
 import type { DeepSeekLlmApiJson } from '@hackdevcode/dsh-deepseek-llm-api-extensions'
 import { idleWatchdog, timeoutOf } from '@hackdevcode/dsh-timeout'
+import { STREAM_STALL_TIMEOUT_MS } from './defaults.ts'
 import { modelInfo } from './model-info.ts'
 import type { DeepSeekAdapterOptions, DeepSeekConnectionOptions as Connection, DeepSeekRequestAuth } from './types.ts'
 import { DeepSeekFileStore } from './file-store.ts'
@@ -81,6 +82,8 @@ export class DeepSeekAdapter<C extends Connection = Connection> extends LlmAdapt
       while (true) {
         const next = await watchdog.next(iterator)
         if (next.done) return
+        // Before the first token the request may wait its turn at the provider; after it, silence means it is gone.
+        watchdog.tighten(STREAM_STALL_TIMEOUT_MS)
         yield next.value
       }
     } catch (error) {

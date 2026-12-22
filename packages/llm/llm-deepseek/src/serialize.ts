@@ -148,6 +148,15 @@ export function serialize(
   if (!['off', 'low', 'high', 'max'].includes(effort) || (connection.defaults.thinking === 'disabled' && effort !== 'off')) {
     throw new LlmError(`DeepSeek Messages does not support reasoning effort ${effort}`, 'UNSUPPORTED_REASONING_EFFORT')
   }
+  if (effort !== 'off') {
+    // While reasoning is on, the API refuses a request whose tool calls have none, which history made with reasoning
+    // off or by another model does not. An empty block is accepted; without it that Session could not go on.
+    for (const message of messages) {
+      const bare = message.role === 'assistant' && message.content.some(block => block.type === 'tool_use')
+        && !message.content.some(block => block.type === 'thinking')
+      if (bare) message.content.unshift({ type: 'thinking', thinking: '' })
+    }
+  }
   const system = [options.system, historySystem].filter(Boolean).join('\n\n')
   return {
     model: options.model, stream: true, messages,

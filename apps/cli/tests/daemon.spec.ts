@@ -32,6 +32,8 @@ describe('daemonPlan', () => {
     expect(daemonEnv('linux', { PATH: '/home/me/.local/bin:/usr/bin', ELECTRON_RUN_AS_NODE: '1' }))
       .toEqual({ PATH: '/home/me/.local/bin:/usr/bin', ELECTRON_RUN_AS_NODE: '1' })
     expect(daemonEnv('win32', { PATH: 'C:\\Windows' })).toBeUndefined()
+    // A Host installed for another home must not start on the usual one.
+    expect(daemonEnv('win32', { HACKDEVCODE_HOME: 'D:\\hdc', DSH_HOME: ' ' })).toEqual({ HACKDEVCODE_HOME: 'D:\\hdc' })
   })
 
   it('adds a hidden login entry to the user\'s Run key on Windows that runs the Web Host without a browser, and starts it now', () => {
@@ -119,6 +121,7 @@ describe('daemonPlan', () => {
   it('keeps the sign-in file under the Hack Dev Code home', () => {
     expect(posix(daemonUrlFile({}, '/home/me'))).toBe('/home/me/.hackdevcode/daemon-url.txt')
     expect(posix(daemonUrlFile({ DSH_HOME: '/data/dsh' }, '/home/me'))).toBe('/data/dsh/daemon-url.txt')
+    expect(posix(daemonUrlFile({ DSH_HOME: '/data/dsh', HACKDEVCODE_HOME: '/data/hdc' }, '/home/me'))).toBe('/data/hdc/daemon-url.txt')
   })
 
   it('applies the chosen preset to the runs the daemon starts', () => {

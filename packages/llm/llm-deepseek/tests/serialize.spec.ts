@@ -222,11 +222,18 @@ describe('Messages request conversion', () => {
     }
   })
 
+  it('gives tool calls without reasoning an empty block while reasoning is on, which the API requires', () => {
+    const history = [user(), assistant([{ type: 'text', text: 'Reading.' }, call()]), result()]
+    expect(body(history).messages[1]?.content.map(block => block.type)).toEqual(['thinking', 'text', 'tool_use'])
+    expect(body(history, { reasoningEffort: brandString<ReasoningEffortId>('off') }).messages[1]?.content.map(block => block.type)).toEqual(['text', 'tool_use'])
+    expect(body([user(), assistant([{ type: 'text', text: 'Hi' }])]).messages[1]?.content).toEqual([{ type: 'text', text: 'Hi' }])
+  })
+
   it('groups parallel results before ordinary text and keeps tool failure content', () => {
     const messages = [user(), assistant([call(), call('b')]), user('follow-up'), result(), createToolResultMessage({ callId: brandString<ToolCallId>('b'), content: [{ type: 'text', text: 'permission denied' }], isError: true })]
     expect(body(messages).messages).toEqual([
       { role: 'user', content: [{ type: 'text', text: 'hello' }] },
-      { role: 'assistant', content: ['a', 'b'].map(id => ({ type: 'tool_use', id, name: 'read', input: { path: 'a' } })) },
+      { role: 'assistant', content: [{ type: 'thinking', thinking: '' }, ...['a', 'b'].map(id => ({ type: 'tool_use', id, name: 'read', input: { path: 'a' } }))] },
       { role: 'user', content: [
         { type: 'tool_result', tool_use_id: 'a', content: [{ type: 'text', text: 'result' }], is_error: false },
         { type: 'tool_result', tool_use_id: 'b', content: [{ type: 'text', text: 'permission denied' }], is_error: true },
@@ -376,7 +383,7 @@ describe('Messages request conversion', () => {
     const restored = JSON.parse(saved) as Message[]
     expect(body(restored).messages).toEqual([
       { role: 'user', content: [{ type: 'text', text: 'hello' }] },
-      { role: 'assistant', content: [{ type: 'tool_use', id: 'a', name: 'read', input: {} }] },
+      { role: 'assistant', content: [{ type: 'thinking', thinking: '' }, { type: 'tool_use', id: 'a', name: 'read', input: {} }] },
       { role: 'user', content: [
         { type: 'tool_result', tool_use_id: 'a', content: [{ type: 'text', text: 'Invalid arguments' }], is_error: true },
         { type: 'text', text: 'Continue' },
@@ -453,7 +460,7 @@ describe('Messages request conversion', () => {
     const saved = JSON.stringify(message)
     const onDegrade = vi.fn()
     const request = serialize(options(), connection, [message, result()], new Map(), () => undefined, onDegrade)
-    expect(request.messages[0]?.content).toEqual([{ type: 'tool_use', id: 'a', name: 'read', input: {} }])
+    expect(request.messages[0]?.content).toEqual([{ type: 'thinking', thinking: '' }, { type: 'tool_use', id: 'a', name: 'read', input: {} }])
     expect(onDegrade).toHaveBeenCalledTimes(version === 1 ? 0 : 1)
     expect(JSON.stringify(message)).toBe(saved)
   })
