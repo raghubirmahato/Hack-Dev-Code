@@ -84,6 +84,12 @@ describe('lessons from finished tasks', () => {
     expect(adapter.requests[0]?.purpose).toBe('lesson')
     expect(await ctx.memoryStore.getSessionDigest('same', '/work/shop')).toContain('Steps: REGION=kx7 ./deploy.sh --two-phase')
     expect(await ctx.memoryStore.getSessionDigest('other', '/work/blog')).toBe('')
+    // The next task's request carries what is already known, steps included, so it is not learned twice.
+    adapter.reply = '{"lesson": null}'
+    await play(ctx, WORK)
+    await ctx.memoryStore.finishLessons()
+    expect(JSON.stringify(adapter.requests[1]?.messages)).toContain('REGION=kx7 ./deploy.sh --two-phase; Avoid: plain mode')
+    expect(await ctx.memoryStore.listPlaybooks()).toHaveLength(1)
   })
 
   it('makes no request for small, failed or already noted tasks, or when it is turned off', async () => {
