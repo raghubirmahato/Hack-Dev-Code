@@ -30,7 +30,7 @@ def reset(width=1080, height=1920, fps=24, frames=96):
     return s
 
 
-def render_settings(samples=192, percent=100, exposure=0.0, look='AgX - Medium High Contrast', motion_blur=False, bounces=10):
+def render_settings(samples=192, percent=100, exposure=0.0, look='AgX - Medium High Contrast', motion_blur=False, bounces=7):
     """Cycles on the best device here, adaptive sampling, denoising, filmic colour."""
     s = bpy.context.scene
     s.render.engine = 'CYCLES'
@@ -49,8 +49,8 @@ def render_settings(samples=192, percent=100, exposure=0.0, look='AgX - Medium H
             device = kind
             break
     s.cycles.device = 'CPU' if device == 'CPU' else 'GPU'
-    s.cycles.samples, s.cycles.use_adaptive_sampling, s.cycles.adaptive_threshold = samples, True, 0.015 if samples < 100 else 0.006
-    s.cycles.adaptive_min_samples = min(samples, 48)
+    s.cycles.samples, s.cycles.use_adaptive_sampling, s.cycles.adaptive_threshold = samples, True, 0.02 if samples < 100 else 0.012
+    s.cycles.adaptive_min_samples = min(samples, 32)
     s.cycles.use_denoising = True
     try:
         s.cycles.denoiser = 'OPENIMAGEDENOISE'
@@ -66,7 +66,8 @@ def render_settings(samples=192, percent=100, exposure=0.0, look='AgX - Medium H
             s.render.compositor_device = 'GPU'
     if hasattr(s.cycles, 'volume_biased'):
         s.cycles.volume_biased, s.cycles.volume_step_rate, s.cycles.volume_max_steps = True, 2, 128
-    s.cycles.max_bounces, s.cycles.transparent_max_bounces = bounces, 16
+    s.cycles.max_bounces, s.cycles.transparent_max_bounces = bounces, 12
+    s.cycles.diffuse_bounces, s.cycles.glossy_bounces, s.cycles.transmission_bounces = min(3, bounces), min(4, bounces), bounces
     s.cycles.caustics_reflective = s.cycles.caustics_refractive = False
     s.cycles.sample_clamp_indirect = 6
     s.render.use_persistent_data = True

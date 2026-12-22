@@ -25,7 +25,7 @@ import ast, glob, json, os, re, shutil, subprocess, sys, tempfile, time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 # Size in percent, light samples. Only 'draft' is smaller than the film: it is for judging stills, never for a film.
-QUALITY = {'draft': (50, 32), 'good': (100, 64), 'final': (100, 144)}
+QUALITY = {'draft': (50, 24), 'good': (100, 40), 'final': (100, 72)}
 
 
 def blender():

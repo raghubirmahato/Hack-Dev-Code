@@ -39,6 +39,8 @@ cine.scatter('ferns', library.pieces('fern_02'), [((x, y, z), (0, 0, random.unif
 library.model('sofa_02', (0, 2, 0), turn=10)
 ```
 
+Use `library.pieces(NAME, far=True)` beyond about 25 m: a dense forest otherwise overflows a 6 GB graphics card and gets slow. A scanned rock or wall fills a frame well only at its real size; stay two metres or more away.
+
 Mix kinds and sizes: a forest floor is ground + leaves + ferns + grass + rocks + fallen wood, densest away from the path. Without downloads, stay with looks that suit math: graphics, night, fog, silhouettes, stone, metal, glass.
 
 ## Scene file

@@ -354,14 +354,17 @@ def ground(name, size=60.0, relief=0.05, tile=2.5, at=None, near=14.0, centre=(0
     return made
 
 
-def _load(name):
+def _load(name, far=False):
     """The objects of a model file, one copy of the data for the whole scene."""
     path = os.path.join(_folder(name), name + '.blend')
     with bpy.data.libraries.load(path, link=False) as (src, dst):
         dst.objects = list(src.objects)
     # Files also hold simpler copies for a distance, the parts plants are grown from, and handles for animators.
     part = re.compile(r'needle|twig|trunk|branch|geonode|geometry_nodes|_leaf|_leaves|_stem|_petal', re.I)
-    objs = [o for o in dst.objects if o is not None and o.type in ('MESH', 'CURVE', 'EMPTY', 'ARMATURE', 'LATTICE') and not re.search(r'_?lod[1-9]', o.name, re.I) and not re.match(r'wdg_|hlp_', o.name)]
+    level = lambda o: int((re.search(r'_lod(\d)', o.name, re.I) or [0, 0])[1])
+    found = [o for o in dst.objects if o is not None and o.type in ('MESH', 'CURVE', 'EMPTY', 'ARMATURE', 'LATTICE') and not re.match(r'wdg_|hlp_', o.name)]
+    keep = 1 if far and any(level(o) == 1 for o in found) else 0
+    objs = [o for o in found if level(o) == keep]
     whole = [o for o in objs if not part.search(o.name.replace(name, ''))]
     objs = whole if any(o.type == 'MESH' for o in whole) else objs
     for img in bpy.data.images:
@@ -372,10 +375,11 @@ def _load(name):
     return objs
 
 
-def pieces(name, only=None, least=0.0):
+def pieces(name, only=None, least=0.0, far=False):
     """Every separate plant, rock or part of a scanned model as a collection for cine.scatter(), each standing at the origin.
-    only: part of a name, to choose some; least: leave out pieces lower than this many metres."""
-    objs = _load(name)
+    only: part of a name, to choose some; least: leave out pieces lower than this many metres.
+    far: the light version for things more than about 25 m away; it saves much graphics memory."""
+    objs = _load(name, far)
     coll = bpy.data.collections.new(f'{name} pieces')
     tops = [o for o in objs if o.type == 'MESH' and (o.parent is None or o.parent.type == 'EMPTY')]
     for o in tops:

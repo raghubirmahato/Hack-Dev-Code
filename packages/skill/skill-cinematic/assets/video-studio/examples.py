@@ -17,17 +17,19 @@ def forest(frames, near=22, centre=(0, 4)):
     r = random.Random(11)
     def put(name, asset, pts, lo, hi, sink=0.0, lean=.05, **kw):
         if library.has(asset): cine.scatter(name, library.pieces(asset, **kw), [((x, y, z - sink), (r.gauss(0, lean), r.gauss(0, lean), r.uniform(0, 6.283)), r.uniform(lo, hi)) for x, y, z in pts])
-    put('old firs', 'fir_tree_01', world.spots(120, (-40, 7, 40, 92), at, lambda x, y: off(x, y) > 2.7, 3.2, 5), .85, 1.25, .1)
-    put('young firs', 'fir_sapling_medium', world.spots(46, (-26, 5, 26, 60), at, lambda x, y: off(x, y) > 3.4, 2.4, 6), .45, 1.05, .05)
+    firs = world.spots(120, (-40, 7, 40, 92), at, lambda x, y: off(x, y) > 2.7, 3.2, 5); close = [q for q in firs if q[1] < 26]
+    put('old firs', 'fir_tree_01', close, .85, 1.25, .1, only='_b_'); put('far firs', 'fir_tree_01', [q for q in firs if q not in close], .85, 1.25, .1, far=True)
+    young = world.spots(46, (-26, 5, 26, 60), at, lambda x, y: off(x, y) > 3.4, 2.4, 6)
+    put('young firs', 'fir_sapling_medium', [q for q in young if q[1] < 24], .45, 1.05, .05); put('far young firs', 'fir_sapling_medium', [q for q in young if q[1] >= 24], .45, 1.05, .05, far=True)
     put('undergrowth', 'tree_small_02', world.spots(14, (-20, 9, 20, 44), at, lambda x, y: off(x, y) > 3.4, 4, 8), .6, 1.1, .05, least=1.5)
     edge = lambda a, b: lambda x, y: off(x, y) > a + r.random() ** 1.5 * b
-    put('ferns', 'fern_02', world.spots(3600, (-16, -3, 16, 30), at, edge(1.25, 2.0), 0, 6), .7, 1.9); put('far ferns', 'fern_02', world.spots(9000, (-46, 26, 46, 90), at, edge(1.3, 1.0), 0, 61), 1.2, 2.8)
+    put('ferns', 'fern_02', world.spots(3600, (-16, -3, 16, 30), at, edge(1.25, 2.0), 0, 6), .7, 1.9); put('far ferns', 'fern_02', world.spots(9000, (-46, 26, 46, 90), at, edge(1.3, 1.0), 0, 61), 1.2, 2.8, far=True)
     put('grass', 'grass_medium_01', world.spots(12000, (-10, -4, 10, 18), at, edge(.75, 1.3), 0, 7), .6, 1.5, least=.1)
     put('low plants', 'periwinkle_plant', world.spots(900, (-9, -3, 9, 14), at, edge(.95, 1.6), 0, 9), .8, 1.6)
     put('nettles', 'nettle_plant', world.spots(700, (-10, -3, 10, 18), at, edge(1.1, 1.6), 0, 19), .8, 1.7, least=.1)
     put('twigs', 'dry_branches_medium_01', world.spots(420, (-9, -3, 9, 18), at, None, 0, 23), .25, .9, .02, .1)
     put('moss', 'moss_01', world.spots(9000, (-5, -2, 5, 9), at, edge(.6, .9), 0, 29), 1.0, 2.4)
-    put('stones', 'rock_moss_set_01', world.spots(34, (-13, -1, 13, 26), at, lambda x, y: off(x, y) > 1.6, 1.6, 10), .18, .7, .10)
+    put('stones', 'rock_moss_set_01', world.spots(34, (-13, -1, 13, 26), at, lambda x, y: off(x, y) > 1.6 and not (-4 < x < 0 and y < 5), 1.6, 10), .18, .7, .10)
     put('pebbles', 'rock_moss_set_02', world.spots(420, (-6, -3, 6, 14), at, None, 0, 33), .015, .06, .005)
     put('stumps', 'tree_stump_01', [(2.5, 4.4, at(2.5, 4.4)), (-3.4, 9.5, at(-3.4, 9.5))], .8, 1.1, .04)
     put('fallen', 'dead_tree_trunk', [(-2.6, 5.6, at(-2.6, 5.6)), (4.2, 11, at(4.2, 11))], 1.1, 1.5, .05)
@@ -49,20 +51,20 @@ def walk(frames=96, mood=-.15):
     return dict(bloom=.3)
 
 
-def ferns(frames=72, mood=-.25):
+def ferns(frames=54, mood=-.25):
     """Close to the ground: ferns against the light, the path soft behind."""
     at, way = forest(frames, 9, (.2, 2.4))
     a, b = (way(1) - .75, 1.0, at(-.7, 1) + .42), (way(1) - .55, 1.7, at(-.5, 1.7) + .50)
     cam = cine.camera(a, (way(3) - 2.1, 3.6, at(-2, 3.6) + .55), 40, 4.0, focus=(way(3) - 1.75, 2.9, at(-1.7, 2.9) + .35)); cine.move(cam, {1: a, frames: b}, 'LINEAR')
-    return dict(bloom=.35)
+    return dict(bloom=.35, motion_blur=False)
 
 
-def dawn(frames=84, mood=-.2):
+def dawn(frames=66, mood=-.2):
     """The whole forest wakes: a slow rise over the path."""
     at, way = forest(frames, 22, (0, 4))
     a, b = (way(-2) - .4, -3.0, at(0, -3) + 1.1), (way(-1) - .2, -1.0, at(0, -1) + 2.6)
     cam = cine.camera(a, (way(14), 14, at(0, 14) + 4.2), 26, 5.6, focus=(way(9), 9, at(0, 9) + 1.5)); cine.move(cam, {1: a, frames: b})
-    return dict(bloom=.35)
+    return dict(bloom=.35, motion_blur=False)
 
 
 def living(frames=72, mood=.35):
