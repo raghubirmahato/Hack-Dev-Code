@@ -234,7 +234,7 @@ class Film:
             self.titles.append(dict(text=small, at=at + .12, length=length - .12, y=y + size * .95, x=x, size=size * .42, colour='white', script='deva' if re.search(r'[\u0900-\u097f]', small) else 'plain', bold=False, box=False))
         return self
 
-    def write(self, text, at, length, x=.5, y=.72, size=.050, colour='#f6dc9c', writing=None, hand=True, shade='soft'):
+    def write(self, text, at, length, x=.5, y=.72, size=.062, colour='#f6dc9c', writing=None, hand=True, shade='soft'):
         """Words that a pen writes from left to right, as in song films, and that fade at the end. A line break starts a second row,
         set in a little. at, length: seconds; writing: how long the pen takes (by itself about as fast as one sings); x, y: their
         middle, as shares of the picture; hand: lettering by hand, also for Devanagari."""
