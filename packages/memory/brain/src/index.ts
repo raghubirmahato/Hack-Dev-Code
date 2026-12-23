@@ -70,6 +70,18 @@ export interface StudyResult extends StudiedSource {
   readonly remark?: string
 }
 
+/** Files so common that sharing one says nothing about what a request needs. */
+const EVERYDAY = new Set(['package.json', 'readme.md', 'index.js', 'index.ts', 'index.html', 'main.py', 'main.js', 'main.ts', 'app.py', 'app.js', 'app.ts', 'tsconfig.json', 'test.js', 'test.py', 'config.json', 'style.css', '.env'])
+/** A name that many lessons share tells none of them apart. */
+const MAX_NAMED_LESSONS = 6
+const MAX_NAMED_SEARCH = 400
+
+/** Programs and files a text names, such as `courier.js`; the last part of a path counts. */
+function namedThings(text: string): Set<string> {
+  const names = text.toLowerCase().match(/[\p{L}\p{N}_-]+(?:\.[\p{L}\p{N}_-]+)*\.[a-z][a-z0-9]{0,5}(?![\p{L}\p{N}])/gu) ?? []
+  return new Set(names.filter(name => !EVERYDAY.has(name)))
+}
+
 /** Words a remembered fact or playbook must share with the request. */
 const MIN_WORDS = 2
 /** Longest part of a request that is used as a cue. */
@@ -258,7 +270,7 @@ export class BrainService extends Service {
     this.asked.set(session, cue)
     this.looks.delete(session)
     const passages = lines.splice(0)
-    await this.recallExperience(cue, take)
+    await this.recallExperience(cue, take, session.header.cwd ?? '')
     const parts: string[] = []
     if (lines.length > 0) parts.push(`You remember from earlier work:\n${lines.join('\n')}`)
     if (passages.length === 0) return parts.join('')
@@ -268,10 +280,25 @@ export class BrainService extends Service {
   }
 
   /** Facts and playbooks that fit the request; the fixed digest holds only the most important few. */
-  private async recallExperience(cue: string, take: (key: string, line: string) => boolean): Promise<void> {
+  private async recallExperience(cue: string, take: (key: string, line: string) => boolean, folder: string): Promise<void> {
     const memory = this.ctx.get('memoryStore')
     const asked = new Set(contentStems(cue))
-    if (memory === undefined || asked.size < MIN_WORDS) return
+    if (memory === undefined) return
+    // The name of a thing brings back what was learned about it, however differently the request is worded.
+    const named = namedThings(cue)
+    if (named.size > 0) {
+      const all = (await memory.listPlaybooks({ limit: MAX_NAMED_SEARCH })).map(book => ({ book, names: namedThings(`${book.name} ${book.trigger} ${book.steps.join(' ')}`) }))
+      const telling = [...named].filter(name => all.filter(one => one.names.has(name)).length <= MAX_NAMED_LESSONS)
+      const known = all.filter(({ book, names }) => book.failureCount < book.successCount + 2 && telling.some(name => names.has(name)))
+      const here = (book: { domain: string }): number => book.domain === `folder:${folder}` ? 1 : 0
+      known.sort((a, b) => here(b.book) - here(a.book)
+        || b.book.successCount - b.book.failureCount - (a.book.successCount - a.book.failureCount))
+      for (const { book } of known.slice(0, 3)) {
+        const elsewhere = book.domain.startsWith('folder:') && here(book) === 0 ? ' (learned in another folder: check that it holds here)' : ''
+        take(`b${book.id}`, `- Playbook "${book.name}"${elsewhere}: ${book.trigger} Steps: ${book.steps.join('; ')}`)
+      }
+    }
+    if (asked.size < MIN_WORDS) return
     const fits = (text: string): boolean => {
       const shared = [...new Set(contentStems(text))].filter(word => asked.has(word)).length
       return shared >= MIN_WORDS && shared >= Math.min(4, asked.size * 0.4)

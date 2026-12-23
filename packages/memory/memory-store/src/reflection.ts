@@ -55,7 +55,7 @@ const MAX_OUTPUT_TOKENS = 3_000
 
 const SYSTEM = `You keep the memory of an agent that works on a computer for one person. Look back on a piece of conversation and keep only what makes LATER, other work go better. Most conversations hold nothing: then all lists stay empty.
 
-"lessons": something reusable a task had to find out that is not obvious: the option or value that made a command work, where something is kept, the order that works, an app's quirk, a dead end. Exact commands and values included. A lesson must make later work shorter or surer. How a long search was done, that something was not found, or advice to check more, look further or be careful is no lesson; neither is a fact that a studied source or a file already holds.
+"lessons": something reusable a task had to find out that is not obvious: the option or value that made a command work, where something is kept, the order that works, an app's quirk, a dead end. Several tries of one command or program before it did its work always hold a lesson: what the last one had that the others lacked. Exact commands and values included, in one lesson for one program. A lesson must make later work shorter or surer. How a long search was done, that something was not found, or advice to check more, look further or be careful is no lesson; neither is a fact that a studied source or a file already holds.
 "remember": a lasting preference, a correction of how things are done, or a durable fact about the person, from "said". A wish for the task at hand is none.
 "outdated": ids of "knownFacts" that something in "said" makes wrong.
 

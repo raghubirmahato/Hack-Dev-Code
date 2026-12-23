@@ -48,6 +48,8 @@ const SECRETS = [
 export const RECORDED: ReadonlySet<string> = new Set(['user/message', 'tool/call', 'tool/result', 'assistant/message'])
 
 const MAX_ACTIONS = 60
+/** A line of a program's output that says it did not do its work. */
+const COMPLAINT = /^\s*(?:\w*error|fatal|failed|usage)\b\s*:/imu
 const MAX_STEPS = 8
 
 /**
@@ -105,8 +107,9 @@ export function taskRecord(events: readonly SessionEvent[], minCalls: number): T
     } else if (event.type === 'tool/result') {
       const call = calls.get(event.data.message.toolCallId)
       if (call === undefined) continue
-      const failed = event.data.message.isError === true
-        ? `failed: ${cut(extractTextContent(event.data.message.content, { separator: ' ' }), 240)}` : 'ok'
+      const text = extractTextContent(event.data.message.content, { separator: ' ' })
+      // A shell call can end well although its program did not; that it complained is told, not what it said.
+      const failed = event.data.message.isError === true ? `failed: ${cut(text, 240)}` : COMPLAINT.test(text) ? 'done, but it reported an error' : 'ok'
       actions.push(`${call} -> ${failed}`)
     } else if (event.type === 'assistant/message') {
       const text = extractTextContent(event.data.message.content, { separator: ' ' })
