@@ -177,8 +177,9 @@ class Studio:
         """Do it; when the card is fuller than it seemed, let go of what stayed for speed and do it again."""
         try:
             return work()
-        except self.torch.OutOfMemoryError:
-            pass
+        except RuntimeError as error:   # The driver has its own kind of this error when the whole computer is short of memory.
+            if 'out of memory' not in str(error):
+                raise
         self.say('the card is full: going on with less')
         net.store.give_way()
         return work()

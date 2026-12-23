@@ -103,7 +103,13 @@ def make(what, jobs, folder):
         return
     path = os.path.join(folder, what + '.json')
     json.dump(jobs, open(path, 'w', encoding='utf-8'), indent=1)
-    if subprocess.run([sys.executable, os.path.join(HERE, 'kit.py'), what, '--jobs', path]).returncode or not all(os.path.exists(j['out']) for j in jobs):
+    for wait in (0, 45, 120):   # Another program may hold the memory for a while; what is made already is not made again.
+        time.sleep(wait)
+        left = [j for j in jobs if not os.path.exists(j['out'])]
+        json.dump(left, open(path, 'w', encoding='utf-8'), indent=1)
+        if not left or not subprocess.run([sys.executable, os.path.join(HERE, 'kit.py'), what, '--jobs', path]).returncode:
+            break
+    if not all(os.path.exists(j['out']) for j in jobs):
         raise SystemExit(f'story: "{what}" did not finish; what was made is kept, so the same command goes on from there')
 
 
