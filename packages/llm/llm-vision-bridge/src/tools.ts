@@ -16,11 +16,12 @@ import {
   COMPARE_SIZE, compareImages, convertToPng, cropRegion, differenceImage, formatComparison, formatMeasurement, measureImage,
   type PixelRegion,
 } from './analysis.ts'
+import { detailSheet, findDetails, formatDetails } from './detail.ts'
 import { compactPage, looksLikeCode, MIN_TEXT_LINES, textLines } from './screen.ts'
 import { imageHandle, type VisionAnswer, type VisionDescriber, type VisionRoute } from './describer.ts'
 
 /** What the answer should concentrate on. */
-export const FOCUS_VALUES = ['general', 'ui', 'text', '3d', 'design', 'chart', 'motion'] as const
+export const FOCUS_VALUES = ['general', 'ui', 'text', '3d', 'design', 'chart', 'motion', 'detail'] as const
 
 /** One focus of {@link FOCUS_VALUES}. */
 export type Focus = typeof FOCUS_VALUES[number]
@@ -92,6 +93,11 @@ export const FOCUS_PROMPTS: Readonly<Record<Focus, string>> = {
     'which direction and how fast, what appears, disappears or changes between which frames, camera movement (pan,',
     'tilt, zoom, cut), on-screen text as it changes, and the sequence of actions or events. Refer to frames by number.',
   ].join(' '),
+  detail: [
+    'Image 1 is a whole picture. Image 2 is a sheet of small places in it, enlarged and numbered. For every number say in',
+    'a few words what it is (a scratch, a screw, a stitch, a reflection, dust, a letter, ...) and to what it belongs.',
+    'Group numbers that are the same thing. Then name anything among them that looks like a fault or does not belong.',
+  ].join(' '),
 }
 
 /** The instructions for each comparison focus; image 1 is the reference and image 2 the candidate. */
@@ -114,7 +120,7 @@ const COMPARE_INSTRUCTIONS = 'List the differences that matter most first, one p
 
 /** Most tokens an answer may use, by focus; the reproduction briefs need room. */
 const FOCUS_TOKENS: Readonly<Record<Focus, number>> = {
-  general: 1200, ui: 1600, text: 2400, '3d': 2400, design: 2400, chart: 1600, motion: 1600,
+  general: 1200, ui: 1600, text: 2400, '3d': 2400, design: 2400, chart: 1600, motion: 1600, detail: 2400,
 }
 
 /** Most tokens a comparison may use. */
@@ -234,7 +240,8 @@ export function applyVisionTools(
       + 'Pass image files, or the sha256: handle of an image you were already shown (a screenshot, a pasted picture, a '
       + 'read_video frame). Use focus 3d for a brief to rebuild a photo or render in 3D, design to rebuild a web page, '
       + 'ui for clickable elements with pixel positions, text to transcribe, chart for values, and motion with several '
-      + 'video frames in order. Use region to zoom into small details. Works for text-only models.',
+      + 'video frames in order. Focus detail searches every pixel for small things (from 2 px), lists where they are and looks '
+      + 'at them enlarged. Use region to zoom into one place. Works for text-only models.',
     parameters: {
       images: {
         type: 'array', required: true, items: { type: 'string' },
@@ -268,6 +275,7 @@ export function applyVisionTools(
         problems.push('region must be [x, y, width, height] with a positive width and height')
       }
       if (args.region !== undefined && specs.length > 1) problems.push('region works with one image only')
+      if (args.focus === 'detail' && specs.length > 1) problems.push('focus detail works with one image only')
       if (problems.length > 0) throw new ToolArgsError(problems)
       const caller = callerRoute(exec)
       if (caller === undefined) throw new ToolContextUnavailableError('cannot inspect images: the current model route could not be resolved')
@@ -298,6 +306,22 @@ export function applyVisionTools(
         images = [{ ref, data: cropped.data, label: `${imageHandle(ref)} (region of ${first.label})` }]
       }
 
+      let found = ''
+      const whole = images[0]
+      if (focus === 'detail' && whole !== undefined) {
+        const { details } = await findDetails(whole.data)
+        found = details.length === 0
+          ? 'Nothing small stands out from its surroundings.'
+          : `Small things found by searching every pixel, positions in ${zoom === '' ? 'the image' : 'the enlarged region'}:\n${formatDetails(details)}`
+        const attachments = ctx.get('attachments')
+        if (details.length > 0 && attachments !== undefined) {
+          const sheet = await detailSheet(whole.data, details)
+          const ref = await attachments.saveImage({ data: sheet, mediaType: 'image/png', name: 'details.png' })
+          describer.remember(ref)
+          images = [whole, { ref, data: sheet, label: 'details, enlarged and numbered' }]
+        }
+      }
+
       const only = images.length === 1 ? images[0] : undefined
       const page = only === undefined ? '' : await describer.texts(only.ref, exec.signal)
       const readable = textLines(page).length >= MIN_TEXT_LINES
@@ -313,6 +337,7 @@ export function applyVisionTools(
         FOCUS_PROMPTS[focus],
         `Size: ${sizes}.`,
         ...args.question === undefined ? [] : [`Question to answer first: ${args.question}`],
+        ...found === '' ? [] : [found],
         ...readable ? [`Texts read on this computer with their exact centres, for reference:\n${compactPage(page, true)}`] : [],
         'No preamble. Say "unreadable" or "not visible" rather than guessing.',
       ].join('\n')
@@ -325,6 +350,7 @@ export function applyVisionTools(
       const handles = images.map(image => imageHandle(image.ref))
       const lines = [`Images: ${images.map((image, index) => `${index + 1}. ${handles[index]} ${image.label}`).join('; ')}`]
       if (zoom !== '') lines.push(zoom)
+      if (found !== '') lines.push(found)
       if (local !== undefined) {
         lines.push('Text read on this computer, about 99% exact for printed text; pass a question to have a vision model look as well:', compactPage(local))
       } else if (answer !== undefined) {
@@ -334,7 +360,7 @@ export function applyVisionTools(
         const seen = only === undefined ? '' : await describer.glance(only.ref, exec.signal)
         if (seen !== '') lines.push(seen)
       }
-      lines.push('Measured on this computer from the pixels (exact):', await measurements(images))
+      lines.push('Measured on this computer from the pixels (exact):', await measurements(found === '' ? images : images.slice(0, 1)))
       return {
         text: lines.join('\n'),
         images: handles,

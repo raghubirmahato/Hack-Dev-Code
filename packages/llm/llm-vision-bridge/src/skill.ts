@@ -31,6 +31,8 @@ again with a specific question. Both tools also report colours measured from the
   - \`3d\`: a reproduction brief covering geometry, PBR materials, lights, camera and finish.
   - \`chart\`: the values.
   - \`motion\`: several video frames in order.
+  - \`detail\`: every small thing from 2 pixels up, found by searching all pixels, listed with position, size and colour,
+    and looked at enlarged. Use it for faults, marks, texture, materials and before copying something exactly.
 - Small details (small text, an icon, a material texture): pass \`region: [x, y, width, height]\` in the image's own
   pixels. The region is enlarged before the vision model sees it.
 - Ask one concrete question at a time ("what is the exact label of the button at about 840,96?") rather than asking
