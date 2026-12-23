@@ -182,7 +182,26 @@ def selftest():
         need(max(light) - min(light) > .2, 'the picture is empty')
         need(way != 'CPU' or not cine.cards(), 'the graphics card is not used')
 
-    for block in (shapes, copies, flying, nature, figure, cloth, scans, cast, speaking, moves, picture):
+    def modelling():
+        import model, review
+        for o in list(s.objects):
+            o.hide_render = True
+        steel, red = model.stuff('steel', scale=6), model.stuff('paint', '#a02018', scale=6)
+        body = model.loft('body', [(0, y * .1, .1, .1, .08, 4) for y in range(-1, 2)], red)
+        lens = model.turned('lens', [(0, 0), (.02, 0), (.02, .02), (0, .02)], steel)
+        lens.location = (0, -.09, .1)
+        clay = model.Clay(.01)
+        clay.ball((.25, 0, .05), .05)
+        clay.limb([(.25, 0, .08, .02), (.25, 0, .16, .015)])
+        soft = clay.mesh('soft', red)
+        holed = model.cut(model.block('plate', (.1, .02, .1), steel, (-.25, 0, .05)), model.block('hole', (.04, .06, .04), steel, (-.25, 0, .05)))
+        lost = model.block('lost', (.03, .03, .03), steel, (0, 0, .5))
+        bpy.context.view_layer.update()
+        need(min(len(seen(o)[0].to_mesh().polygons) for o in (body, lens, soft, holed)) > 5, 'a shape is empty')
+        facts, bad = review.faults([body, lens, soft, holed, lost])
+        need(any('FLOATING' in b and 'lost' in b for b in bad), 'the inspector does not see a floating part')
+
+    for block in (shapes, copies, flying, nature, figure, cloth, scans, cast, speaking, moves, picture, modelling):
         began = time.time()
         try:
             with warnings.catch_warnings(record=True) as told:

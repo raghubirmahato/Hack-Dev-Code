@@ -4,7 +4,7 @@
     python kit.py selftest                            try the main blocks with this Blender, in about a minute: "OK", or what fails
     python kit.py help [word ...]                     every building block, or only those that match, with its arguments
     python kit.py example [NAME]                      a tested scene or model to start from; without a name, the list
-    python kit.py guide                               how to model things that no asset exists for
+    python kit.py guide [edit]                        how to model what no asset exists for; with edit: how to finish a film like a studio
     python kit.py still scene.py SHOT [frame] [--quality draft|good|final]      one picture, to look at
     python kit.py shot scene.py SHOT [first last] [--quality good|final] [--out DIR]   all frames; finished ones are kept
     python kit.py model thing.py NAME [--like photo.jpg] [--tall 0.3] [--glb] [--out DIR]   build and inspect one model from all sides
@@ -135,7 +135,7 @@ def doctor():
 def helps(words_):
     """Signatures and first lines, read from the files, so nothing has to be imported."""
     shown = 0
-    for name in ('model', 'cine', 'world', 'places', 'people', 'hair', 'motion', 'library', 'sound', 'edit'):
+    for name in ('model', 'cine', 'world', 'places', 'people', 'hair', 'motion', 'library', 'sound', 'edit', 'review', 'post', 'desk'):
         if not os.path.exists(os.path.join(HERE, name + '.py')):
             continue
         tree = ast.parse(open(os.path.join(HERE, name + '.py'), encoding='utf8').read())
@@ -282,6 +282,9 @@ def selftest():
     code, log = inside(exe, {'selftest': True, 'kit': os.getpid()})
     if code and not any('FAILED' in line for line in log):  # Blender itself went down.
         print(''.join(log)[-1800:])
+    exe = python()
+    if exe and shutil.which('ffmpeg'):   # The editing side needs no Blender.
+        code = subprocess.run([exe, os.path.join(HERE, 'post.py'), 'selftest'], env={**os.environ, 'PYTHONPATH': HERE, 'PYTHONDONTWRITEBYTECODE': '1'}).returncode or code
     print(f'{"FAILED" if code else "OK"} in {time.time() - start:.0f} s')
     return code
 
@@ -332,7 +335,8 @@ def main(argv):
     if what == 'help':
         return helps(rest)
     if what == 'guide':
-        print(ast.literal_eval(ast.parse(open(os.path.join(HERE, 'guide.py'), encoding='utf8').read()).body[1].value))
+        told = {n.targets[0].id: n.value for n in ast.parse(open(os.path.join(HERE, 'guide.py'), encoding='utf8').read()).body if isinstance(n, ast.Assign)}
+        print(ast.literal_eval(told['EDIT' if rest[:1] == ['edit'] else 'TEXT']))
         return 0
     if what == 'example':
         def read(file):

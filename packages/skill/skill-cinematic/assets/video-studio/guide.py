@@ -1,4 +1,4 @@
-"""How to model anything from nothing. `kit.py guide` prints it."""
+"""How to model anything from nothing, and how to finish a film. `kit.py guide` and `kit.py guide edit` print them."""
 
 TEXT = """\
 # Modelling anything from nothing
@@ -68,4 +68,85 @@ Everything the same colour and gloss; perfectly sharp edges; parts that float or
 ## Using it
 
 `model.load('models/NAME.blend', loc, turn, height)` puts it into a scene. `--glb` writes a file for games, the web and other programs; `model.export()` writes FBX, OBJ, STL (for printing: one closed body, use `fuse`) and USD. Moving parts: `group()` them round their hinge, then turn the handle with `cine.key`.
+"""
+
+EDIT = """\
+# Editing and finishing like a studio
+
+`python KIT/kit.py guide edit` prints this; `kit.py help post` and `kit.py help desk` list every tool. All of it runs in an editing script with `kit.py run film.py`. The person's own files are never changed.
+
+## The order professionals work in
+
+1. **Watch and log.** `kit.py brief clip.mp4 study` for each source: look at the sheets, write down the good parts with times. Listen in numbers: `desk.measure(desk.load('clip.mp4'))`.
+2. **Line up.** Several cameras or a separate recorder: `desk.sync('camera.mp4', 'recorder.wav')`; a whole talk: `desk.cameras([...])`.
+3. **Cut for sense**, with raw pictures: story first. `desk.talking()` finds the speech, `desk.jumpcut(film, 'talk.mp4', zoom=.05)` drops the pauses. Let the sound of the next shot begin 0.3-0.6 s before its picture (a J-cut): add that sound to the Mix earlier.
+4. **Repair pictures**: steady, denoise, size. Then **match** all shots of one scene to its best one, then give the whole film one **grade**.
+5. **Sound**: repair and level voices (`desk.voice`), then places, effects, music, then the mix.
+6. **Words**: names, captions, titles.
+7. **Check and deliver** for the place it goes to.
+
+## Pictures: post.Clip
+
+```python
+from post import Clip, Words, scopes, follow, wall
+from edit import *
+import desk
+
+hero = Clip('raw.mp4', start=12, length=4).steady().denoise(.4)
+print(scopes('raw.mp4', 'scopes.png'))                        # what is clipped, cast, flat; then open the picture
+hero.grade('film print', exposure=.2, shadows=.15, amount=.8).save('01.mkv')
+Clip('phone.mp4', 3, 5).match('01.mkv').save('02.mkv')         # now both look like one camera
+
+spot = follow('01.mkv', .52, .40, size=.08)                    # a point with a clear pattern; read spot.lost
+Clip('01.mkv').blur(.02, inside=Clip('01.mkv').window(w=.12, h=.2, track=spot)).save('hidden.mkv')
+
+film = Film(1920, 1080, 24)
+film.shot('01.mkv', 4); film.shot('02.mkv', 5, into='dissolve')
+```
+
+| To do | Tool |
+|---|---|
+| Colour of everything | `grade(look, exposure, contrast, temperature, tint, saturation, vibrance, blacks, shadows, highlights, whites, lift, gamma, gain, shadow_tint, light_tint, curve)` |
+| One colour only: bluer sky, calmer leaves, better skin | `grade(only='sky', saturation=1.3)`, `only='skin'`, `hue=` turns it |
+| One place only: brighten a face, darken the edges | `grade(exposure=.5, inside=clip.window(.5, .4, .25, .4))`, `outside=True`, `track=` |
+| Two cameras alike | `match('other.mkv')`; any `.cube` file with `lut()` |
+| Green or blue screen | `key('background.mp4')`; keeps hair. Then `match` or `grade` the subject to the new light, blur the background a little, and give both the same grain |
+| Shake, grain, pumping light | `steady()`, `denoise()`, `deflicker()` |
+| Slow motion, speed changes | `slow(.5)`, `ramp((0, 1), (1, 1), (1.3, .3), (2.2, .3), (2.6, 1.5))`, `freeze(1.2, .8)`, `reverse()` |
+| Tall from wide | `reframe(1080, 1920)` follows the subject; `size(1080, 1920, 'whole')` keeps everything over a blur |
+| Several pictures | `beside('face.mp4')`, `wall([...], 'grid.mkv')`, `pin('label.png', track)` |
+| Moods | `effect('glow' | 'halation' | 'split' | 'vhs' | 'old film' | 'tilt shift' | 'trails' | 'zoom blur' | 'leak', amount, at, length)`: seldom, and for a reason |
+
+Rules of thumb: skin sits near hue 55 whatever the person's colour; if `scopes` says it does not, repair that before any look. Blacks near 0.01-0.03, whites below 0.95. A look at `amount=.6` is usually better than at 1. Stills before and after, side by side, at full size: is it better, or only different?
+
+## Words: post.Words
+
+`Words(1080, 1920).live(lines, 'pop').burn('film.mp4', 'done.mp4')`: captions that light up word by word (`pop`, `karaoke`, `clean`, `bold`, `soft`), for `lines` from `create_speech` or `read_audio`. `strap('Name', 'What they do', at, length)`, `count(0, 1250000, form='${:,.0f}')`, `typed(...)`, `letters('TITLE')`, `credits(['Directed by|Name', ...])`. On phones 85 % watch without sound: caption anything spoken, big, in the lower middle, clear of the buttons at the bottom and right.
+
+## Sound: desk
+
+```python
+talk = desk.voice(desk.load('talk.mp4'), 'podcast')            # measures first, repairs only what is wrong, then levels
+mix = Mix(film.at)
+mix.add(talk, 0, bus='voice'); mix.add(place('street', film.at), 0, .3, bus='place'); mix.add(song, 0, .5, bus='music')
+film.save('film.mp4', mix.save('mix.wav'))                     # the music makes room for the voice by itself
+desk.deliver(desk.load('mix.wav', mono=False), 'podcast.mp3', 'podcast')
+```
+
+| Heard or measured | Tool |
+|---|---|
+| Hiss, fan, traffic / hum / clicks / distortion | `denoise(x, .85)` / `dehum` / `declick` / `declip` |
+| Sharp s / loud and quiet sentences / noisy pauses | `deess` / `ride` / `gate` |
+| Muddy, boxy, dull, thin | `eq(x, (300, -3), (3000, 2), (11000, 2), low=80)` |
+| Two microphones that differ | `match(x, like)` |
+| A master that falls apart | `bands`, then `sound.limit`, then `deliver` |
+| Heard through a phone, a wall, water, in a dream | `through(x, 'phone')` |
+| Too long, or another pitch | `stretch(x, speed=1.06, pitch=0)` |
+| Files for a mixer or a dubbed version | `stems(mix, 'stems')` |
+
+Loudness: YouTube and the web -14 LUFS, podcasts -16, European television -23, American -24, cinema -27; `deliver` measures and hits them. Never boost what is broken: repair, then level, then tone, then loudness.
+
+## Cutting that works
+
+Cut on movement, on a look, on a word, on a beat, never at random; every cut shows something new. Hold a wide shot longer than a close one. Two shots of the same thing differ clearly in size or angle, or they jump. Vary the rhythm: three short ones make the long one that follows strong. Leave a second of silence before the most important moment. Open with the best picture, and end one beat earlier than feels safe.
 """
