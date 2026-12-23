@@ -185,7 +185,7 @@ def selftest():
     def cutouts():
         import collage, paint
         s.render.film_transparent = True
-        box = cine.box('paper', (.6, .6, .6), (0, -4, 1.4))
+        box = cine.box('paper', (.6, .6, .6), (0, 1, .9))
         shot = collage.paint_cutout(cine.render(os.path.join(where, 'cut.png'), 1))
         s.render.film_transparent = False
         bpy.data.objects.remove(box)

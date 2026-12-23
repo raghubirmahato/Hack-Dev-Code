@@ -21,7 +21,7 @@ How such films are made:
 - Two people close together: motion.act(p, 'listen', begin=2) or 'shift weight', turned 40 to 55
   degrees to each other, .7 m apart; 'stand' and 'wait' take steps and wander off.
 - Two or three colours for clothes, taken from the place, and one that stands out.
-- Things: umbrella, lantern, hold, thing (any mesh of yours), photo (a framed picture), thought (a picture in a cloud).
+- Things: jewels (earrings, a bindi), umbrella, lantern, hold, thing (any mesh of yours), photo (a framed picture), thought (a picture in a cloud).
 - In film.py: into='ink', 'brush' or 'dissolve', and film.write() for words that a pen writes. look=None, grain=0: the pictures are graded.
 - Say 'in the manner of hand-drawn films'. Never copy the characters, places or pictures of a studio or an artist."""
 import math, os, random, sys, time
@@ -74,7 +74,7 @@ def ink_shade(name, colour=None, kind='cloth', image=None, shade=None, ident=Non
         pic = t.add('ShaderNodeTexImage', {'Vector': t.add('ShaderNodeUVMap').outputs[0]}, image=image, interpolation='Cubic').outputs[0]
         lum = t.add('ShaderNodeRGBToBW', {0: pic}).outputs[0]
         level = t.math('ADD', 1 - pattern * .55, t.math('MULTIPLY', t.math('DIVIDE', lum, max(.004, _median(image))), pattern * .55))
-        base = t.mix(1.0, base, t.math('MINIMUM', level, 1.45), 'MULTIPLY')
+        base = t.mix(1.0, base, t.math('MAXIMUM', t.math('MINIMUM', level, 1.4), .80), 'MULTIPLY')   # Photographed seams would look like dirt.
     dark = t.mix(1.0, base, _linear(shade or ('#c98a76' if kind == 'skin' else '#8d6a78')), 'MULTIPLY')
     dark.node.name = 'shade'
     step = t.add('ShaderNodeMapRange', {0: d, 1: .05 - soft + fold, 2: .05 + soft + fold}, interpolation_type='SMOOTHSTEP').outputs[0]
@@ -445,9 +445,9 @@ def _locks(st, seed=1):
             B.append((c, .105 * (1 - .35 * t)))
         for c, q in B:   # Cut into pieces of the same number of points.
             for i in range(0, 60, 15):
-                j = np.linspace(i, min(65, i + 17), N)
+                j = np.linspace(max(0, i - 4), min(65, i + 21), N)
                 P = np.vstack([P, np.stack([np.interp(j, np.arange(66), c[:, a]) for a in range(3)], 1)[None]])
-                w = np.vstack([w, np.interp(j, np.arange(66), q)[None]])
+                w = np.vstack([w, (np.interp(j, np.arange(66), q) * np.interp(np.linspace(0, 1, N), (0, .22, .70, 1), (.45, 1, 1, .12)))[None]])
         end = goal + np.array([-braid * .10, -.72, -st['long'] * .62])
         for _ in range(16):
             o = r.normal(0, .035, 3)
@@ -1050,6 +1050,37 @@ def scarf(rig, colour='#a8342f', length=1.5, width=.26, side=1, border='#d9a441'
     return end
 
 
+def jewels(rig, earrings='#e2ae4a', bindi='#8f1f1c', size=.13):
+    """Hoops in the ears and a dot on the brow; None leaves one out. size: of the hoops, in half heads."""
+    p = next(q for q in _PEOPLE if q.rig is rig)
+    H = p.head['H']
+    if earrings:
+        for s in (-1, 1):
+            a = np.linspace(0, math.tau, 40)
+            path = np.stack([np.cos(a) * .75, np.cos(a) * -.66 * s, np.sin(a)], 1) * size * H
+            o = _own(_rod('earring', path, .016 * H, earrings, 6))
+            o.location = p.head.matrix_world @ (Vector((s * .90, .06, -.38 - size)) * H)
+            _hang(o, rig)
+    if bindi:
+        old, y = p.extra, p.style['at'][1] + p.style['eye'][1] * .62 + .13
+
+        def marks(c):
+            if old:
+                old(c)
+            c.oval((0, y), .026, .026, bindi)
+        p.extra = marks
+    return rig
+
+
+def _hang(o, rig, bone='head'):
+    """Fixes a thing to a bone where it is now."""
+    bpy.context.view_layer.update()
+    m = o.matrix_world.copy()
+    o.parent, o.parent_type, o.parent_bone = rig, 'BONE', bone
+    bpy.context.view_layer.update()
+    o.matrix_world = m
+
+
 def umbrella(colour='#2f3440', radius=.60, handle='#5a3a24', spots=None):
     """An open umbrella, upright, its grip at the origin: give it to someone with drawn.hold()."""
     root = cine.empty('umbrella')
@@ -1436,7 +1467,7 @@ def _inked(P, line, drawing, sun, look, size):
 
 LOOKS = {
     # shadows and lights are pulled towards two colours, by `pull`; then paper, grain, glow and dark corners
-    'lamplight': dict(dark='#2a130c', lit='#ffc87c', pull=.32, sat=1.08, paper=.9, glow=.50, corner=.50, gain=.98, people='#efb47c', warm=.62),
+    'lamplight': dict(dark='#38160a', lit='#ffb660', pull=.40, sat=1.16, paper=.9, glow=.46, corner=.46, gain=1.06, people='#e8a066', warm=.72),
     'golden hour': dict(dark='#5a2612', lit='#ffbb62', pull=.46, sat=1.18, paper=.9, glow=.60, corner=.38, gain=1.12, people='#ffd49a', warm=.50),
     'garden': dict(dark='#2c2c14', lit='#fff0b8', pull=.20, sat=1.05, paper=.8, glow=.35, corner=.28, gain=1.04, people='#fff0cc', warm=.12),
     'moonlit': dict(dark='#0c1430', lit='#c9d4f0', pull=.28, sat=.98, paper=.7, glow=.55, corner=.48, gain=1.0, people='#b9c4e6', warm=.30),
