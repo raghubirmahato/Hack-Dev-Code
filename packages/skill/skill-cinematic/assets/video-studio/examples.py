@@ -60,7 +60,7 @@ def close(frames=72, mood=-.05):
     people.face(p, 'calm'); people.face(p, 'smile', 46, ease=20); people.blink(p, seed=4)
     a, b = (x + .62, y - 1.75, z + 1.52), (x + .50, y - 1.45, z + 1.51)
     cam = cine.camera(a, (x, y, z + 1.44), 70, 2.8); cine.move(cam, {1: a, frames: b}, 'LINEAR'); cine.follow(cam, p)
-    motion.look(p, (x - 1.6, y - 3, z + 1.3), 1, 1, .6, until=22); motion.look(p, cam, 26, 15, .7)
+    motion.look(p, (x - 1.6, y - 3, z + 1.3), 1, 1, .6, until=22); motion.look(p, cam, 26, 15, .95)
     cine.area('rim', (x - .9, y + 1.6, z + 2.3), (x, y, z + 1.45), .7, 120, '#ffc890'); cine.area('key', (x + 1.9, y - 1.6, z + 2.2), (x, y, z + 1.45), 1.2, 65, '#ffe0bc')
     return dict(bloom=.25)
 

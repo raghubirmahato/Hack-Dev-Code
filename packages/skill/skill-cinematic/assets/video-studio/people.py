@@ -111,49 +111,72 @@ def woven(colour, kind='cotton', rib=False):
 
 def flesh(name, image, tone=None, oil=.5, age=.0, sweat=0.0, hair=None):
     """Skin from a photograph: pores and fine lines, oil on forehead and nose, blood and fat under the surface, down that
-    catches light at the edges. image: a picture that fits the UV map. tone: (saturation, brightness) to change it."""
+    catches light at the edges. image: a picture that fits the UV map. tone: (saturation, brightness) to change it.
+    Where the mesh says so (see _zones), lips are creased and moist, cheeks and nose fuller of blood, lids thin and calm."""
     m, t, p, out = cine.material(name)
+    m['crisp'] = .85
+    m['age'], m['oil'], m['tone'], m['under hair'] = age, oil, tone or (1.0, .86), hair or '#2a1a12'
     img = image if not isinstance(image, str) else bpy.data.images.load(image, check_existing=True)
     uv = t.add('ShaderNodeUVMap').outputs[0]
+    zone = lambda n: t.add('ShaderNodeAttribute', attribute_name=n).outputs['Fac']
+    lips, flush, lids, shine = zone('zone lips'), zone('zone flush'), zone('zone lids'), zone('zone shine')
     col = t.add('ShaderNodeTexImage', {'Vector': uv}, image=img, interpolation='Cubic').outputs[0]
     sat, val = tone or (1.0, .86)
-    col = t.add('ShaderNodeHueSaturation', {'Color': col, 'Saturation': sat, 'Value': val, 'Fac': 1.0}).outputs[0]
+    # Painted eye shadow in the photograph would glow like a burn. Dark skin has none, and would turn grey.
+    pale = t.ramp(t.add('ShaderNodeSeparateColor', {0: col}, mode='HSV').outputs[2], [(.45, 0.0), (.85, 1.0)])
+    col = t.add('ShaderNodeHueSaturation', {'Color': col, 'Saturation': t.math('SUBTRACT', sat, t.math('MULTIPLY', t.math('MULTIPLY', lids, pale), .37)), 'Value': val, 'Fac': 1.0}).outputs[0]
     v = t.coords('Object')
     # Blood is not spread evenly: blotches, and small marks.
     blotch = t.ramp(t.noise(v, 22, 7, .6), [(.35, 0.0), (.7, 1.0)])
     col = t.mix(t.math('MULTIPLY', blotch, .10), col, '#a4473a', 'SOFT_LIGHT')
+    warm = t.math('MULTIPLY', flush, t.math('ADD', .55, t.math('MULTIPLY', t.noise(v, 60, 5, .65), .9)))
+    col = t.mix(t.math('MULTIPLY', warm, t.math('ADD', .16, t.math('MULTIPLY', pale, .26))), col, (1.0, .62, .56, 1), 'MULTIPLY')   # Takes light away and adds none: right for every skin.
+    col = t.mix(t.math('MULTIPLY', lids, .5), col, (.88, .80, .78, 1), 'MULTIPLY')
     # Fine unevenness of colour, which is what makes skin look like skin and not like wax.
     fleck = t.ramp(t.noise(v, 260, 6, .75), [(.30, .80), (.70, 1.16)])
     col = t.mix(.75, col, fleck, 'MULTIPLY')
-    freckle = t.ramp(t.noise(v, 420, 2, .5), [(.68, 0.0), (.74, 1.0)])
-    col = t.mix(t.math('MULTIPLY', freckle, .10), col, '#6a3a22', 'MULTIPLY')
+    freckle = t.ramp(t.noise(v, 420, 2, .5), [(.66, 0.0), (.74, 1.0)])
+    col = t.mix(t.math('MULTIPLY', freckle, .16), col, '#6a3a22', 'MULTIPLY')
+    # A few moles and spots, each at its own size.
+    cell = t.add('ShaderNodeTexVoronoi', {'Vector': v, 'Scale': 34.0, 'Randomness': 1.0})
+    pick = t.add('ShaderNodeSeparateColor', {0: cell.outputs['Color']})
+    spot = t.math('LESS_THAN', cell.outputs['Distance'], t.math('MULTIPLY', t.math('SUBTRACT', pick.outputs[0], .80), .19))
+    col = t.mix(t.math('MULTIPLY', spot, t.math('ADD', .25, t.math('MULTIPLY', pick.outputs[1], .5))), col, '#5a3424', 'MULTIPLY')
     # Under hair the scalp is darker: roots and shade.
-    roots = t.add('ShaderNodeAttribute', attribute_name='roots').outputs['Fac']
+    roots = zone('roots')
     col = t.mix(t.math('MULTIPLY', roots, .62), col, hair or '#2a1a12', 'MIX')
+    # Lips: creases that run up and down, darker inside.
+    crease = t.noise(t.add('ShaderNodeMapping', {'Vector': v, 'Scale': (900, 300, 130)}).outputs[0], 1, 4, .6, .5)
+    col = t.mix(t.math('MULTIPLY', lips, t.ramp(crease, [(.35, .55), (.6, 0.0)])), col, '#7a3a3a', 'MULTIPLY')
     t.l.new(col, p.inputs['Base Color'])
-    p.inputs['Subsurface Weight'].default_value = .16
-    p.inputs['Subsurface Radius'].default_value = (.0062, .0024, .0013)
+    # Lids are thin and lie on the eye: light does not travel through them as through a cheek.
+    t.l.new(t.math('SUBTRACT', .15, t.math('MULTIPLY', lids, .06)), p.inputs['Subsurface Weight'])
+    p.inputs['Subsurface Radius'].default_value = (.0038, .0015, .0009)
     p.inputs['Subsurface Scale'].default_value = 1.0
     if 'Subsurface Anisotropy' in p.inputs:
         p.inputs['Subsurface Anisotropy'].default_value = .7
-    pore = t.add('ShaderNodeTexVoronoi', {'Vector': v, 'Scale': 1150.0, 'Randomness': 1.0}).outputs[0]
-    pore = t.ramp(pore, [(.0, 0.0), (.38, 1.0)])
-    size = t.ramp(t.noise(v, 45, 4), [(.35, .25), (.65, 1.0)])
-    warp = t.add('ShaderNodeVectorMath', {0: v, 1: t.add('ShaderNodeVectorMath', {0: t.noise(v, 300, 3, .6, 0, 'Color'), 'Scale': .0016}, operation='SCALE').outputs[0]}, operation='ADD').outputs[0]
-    line = t.ramp(t.add('ShaderNodeTexVoronoi', {'Vector': warp, 'Scale': 520.0}, feature='DISTANCE_TO_EDGE').outputs[0], [(.0, 0.0), (.09, 1.0)])
-    rough = t.noise(v, 900, 4, .7)
-    h = t.math('ADD', t.math('MULTIPLY', t.math('MULTIPLY', pore, size), .55), t.math('ADD', t.math('MULTIPLY', line, .13 + .3 * age), t.math('MULTIPLY', rough, .22)))
+    # Pores are pits with smooth skin between them, larger on nose and cheeks; the net of fine lines is under half a millimetre wide.
+    pit = t.ramp(t.add('ShaderNodeTexVoronoi', {'Vector': v, 'Scale': 1050.0, 'Randomness': 1.0}).outputs[0], [(.05, 0.0), (.30, 1.0)])
+    size = t.math('ADD', t.ramp(t.noise(v, 70, 4), [(.35, .15), (.65, .60)]), t.math('MULTIPLY', flush, .55))
+    warp = t.add('ShaderNodeVectorMath', {0: v, 1: t.add('ShaderNodeVectorMath', {0: t.noise(v, 700, 3, .6, 0, 'Color'), 'Scale': .0011}, operation='SCALE').outputs[0]}, operation='ADD').outputs[0]
+    net = t.ramp(t.add('ShaderNodeTexVoronoi', {'Vector': warp, 'Scale': 2300.0}, feature='DISTANCE_TO_EDGE').outputs[0], [(.0, 0.0), (.22, 1.0)])
+    grain = t.noise(v, 1500, 3, .6)
+    uneven = t.noise(v, 430, 4, .62, .3)   # What is left of it all from a step away.
+    h = t.math('ADD', t.math('MULTIPLY', t.math('MULTIPLY', pit, size), .60), t.math('ADD', t.math('MULTIPLY', net, .10 + .10 * age), t.math('ADD', t.math('MULTIPLY', grain, .20), t.math('MULTIPLY', uneven, .85))))
+    smooth = t.math('SUBTRACT', 1.0, t.math('MULTIPLY', t.math('MAXIMUM', lips, lids), .75))
     fold = t.noise(t.add('ShaderNodeMapping', {'Vector': v, 'Scale': (60, 60, 190)}).outputs[0], 1, 5, .6, .4)
     n = t.bump(fold, .10 + .5 * age, .0012)
-    n = t.bump(h, .62, .0008, n)
+    n = t.bump(t.math('MULTIPLY', h, smooth), .60, .0006, n)
+    n = t.bump(t.math('MULTIPLY', crease, lips), .55, .0011, n)
     t.l.new(n, p.inputs['Normal'])
-    grease = t.math('MULTIPLY', t.ramp(t.noise(v, 30, 5), [(.35, 0.0), (.65, 1.0)]), .5)
-    r = t.math('SUBTRACT', .60 - .10 * oil, t.math('MULTIPLY', grease, .16 * oil + .12 * sweat))
-    r = t.math('ADD', r, t.math('MULTIPLY', t.math('SUBTRACT', 1.0, pore), .10))
-    t.l.new(r, p.inputs['Roughness'])
-    p.inputs['Specular IOR Level'].default_value = .42
+    grease = t.math('ADD', t.math('MULTIPLY', t.ramp(t.noise(v, 30, 5), [(.35, 0.0), (.65, 1.0)]), .5), t.math('MULTIPLY', shine, .55))
+    rough = t.math('SUBTRACT', .60 - .10 * oil, t.math('MULTIPLY', grease, .18 * oil + .12 * sweat))
+    rough = t.math('ADD', rough, t.math('MULTIPLY', t.math('SUBTRACT', 1.0, pit), .10))
+    t.l.new(t.math('SUBTRACT', rough, t.math('MULTIPLY', lips, .04)), p.inputs['Roughness'])
+    t.l.new(t.math('SUBTRACT', .42, t.math('MULTIPLY', lips, .22)), p.inputs['Specular IOR Level'])   # The upper side of a lip mirrors the sky.
     p.inputs['IOR'].default_value = 1.4
-    p.inputs['Coat Weight'].default_value, p.inputs['Coat Roughness'].default_value, p.inputs['Coat IOR'].default_value = .10 + .5 * sweat, .30 - .15 * sweat, 1.45
+    t.l.new(t.math('ADD', .08 + .5 * sweat, t.math('MULTIPLY', lips, .08)), p.inputs['Coat Weight'])
+    p.inputs['Coat Roughness'].default_value, p.inputs['Coat IOR'].default_value = .30 - .15 * sweat, 1.45
     p.inputs['Sheen Weight'].default_value, p.inputs['Sheen Roughness'].default_value = .06, .35
     return m
 
@@ -167,6 +190,12 @@ def wet_eye(name, image, calm=(.5, .9, .8)):
     white = t.math('MULTIPLY', t.ramp(hsv.outputs[1], [(.12, 1.0), (.30, 0.0)]), t.ramp(hsv.outputs[2], [(.35, 0.0), (.60, 1.0)]))
     iris = t.add('ShaderNodeHueSaturation', {'Color': pic.outputs[0], 'Hue': calm[0], 'Saturation': calm[1], 'Value': calm[2]}).outputs[0]
     col = t.mix(white, iris, t.mix(1.0, pic.outputs[0], '#7c6f69', 'MULTIPLY'))
+    # Round the iris runs a dark ring, and the white grows redder and darker towards the corners.
+    turn = t.add('ShaderNodeAttribute', attribute_name='gaze').outputs['Fac']
+    col = t.mix(t.math('MULTIPLY', t.ramp(turn, [(.31, 0.0), (.41, 1.0), (.445, .85), (.485, 0.0)]), .72), col, '#14100e')
+    col = t.mix(t.math('MULTIPLY', t.ramp(turn, [(.48, 0.0), (.95, 1.0)]), .60), col, '#7a3c34', 'MULTIPLY')
+    vein = t.ramp(t.noise(t.coords('Object'), 520, 5, .7, .9), [(.56, 0.0), (.66, 1.0)])
+    col = t.mix(t.math('MULTIPLY', t.math('MULTIPLY', vein, t.ramp(turn, [(.5, 0.0), (.9, 1.0)])), .30), col, '#a03a30', 'MULTIPLY')
     dull = t.math('SUBTRACT', 1.0, white)   # The coloured part lies behind the clear front, which does the shining.
     t.l.new(col, p.inputs['Base Color'])
     p.inputs['Roughness'].default_value, p.inputs['Specular IOR Level'].default_value = .30, .4
@@ -695,6 +724,106 @@ def _hair(body, h, colour, length, seed, rig, parting=.35):
 _LONG = []   # Hair that may swing.
 
 
+def _zones(body, rig):
+    """Marks lips, lids, the places blood fills and those that shine, from the mesh's own groups and expressions."""
+    me = body.data
+    n = len(me.vertices)
+    keys = me.shape_keys.key_blocks if me.shape_keys else {}
+
+    def points(k):
+        a = np.empty(n * 3)
+        k.data.foreach_get('co', a)
+        return a.reshape(-1, 3)
+    rest = points(keys[0]) if keys else np.array([v.co for v in me.vertices])
+
+    def moved(*names, full=.5):
+        """Where these expressions pull, 0 to 1."""
+        far = np.zeros(n)
+        for q in names:
+            if f'face {q}' in keys:
+                d = np.linalg.norm(points(keys[f'face {q}']) - rest, axis=1)
+                far = np.maximum(far, d / max(d.max(), 1e-6))
+        return np.clip(far / full, 0, 1)
+
+    def group(name):
+        g, out = body.vertex_groups.get(name), np.zeros(n)
+        for v in me.vertices if g else ():
+            out[v.index] = next((q.weight for q in v.groups if q.group == g.index), 0.0)
+        return out
+    lips = np.clip(group('lips'), 0, 1)
+    e = np.empty(len(me.edges) * 2, int)
+    me.edges.foreach_get('vertices', e)
+    e = e.reshape(-1, 2)
+    for _ in range(2):   # The group reaches past the red of the lips: take its outer rings away.
+        low = lips.copy()
+        np.minimum.at(low, e[:, 0], lips[e[:, 1]])
+        np.minimum.at(low, e[:, 1], lips[e[:, 0]])
+        lips = low
+    lids = moved('eyeBlinkLeft', 'eyeBlinkRight', full=.45)
+    for name in ('eye.L', 'eye.R'):   # The wet edge that lies on the eye belongs to the lid as well.
+        if name in rig.data.bones:
+            ball = np.array(body.matrix_world.inverted() @ rig.matrix_world @ rig.data.bones[name].head_local)
+            lids = np.maximum(lids, np.clip((.0185 - np.linalg.norm(rest - ball, axis=1)) / .003, 0, 1))
+    nose = moved('noseSneerLeft', 'noseSneerRight', full=.6)
+    flush = np.clip(moved('cheekSquintLeft', 'cheekSquintRight', full=.7) * .8 + nose * .7 + group('ears') * .7, 0, 1) * (1 - lids) * (1 - lips)
+    shine = nose.copy()
+    if lids.any():
+        eye = np.average(rest, axis=0, weights=lids)   # The middle between both eyes.
+        x, y, z = (rest - eye).T
+        brow = np.exp(-(x / .038) ** 2) * np.clip((z - .018) / .012, 0, 1) * np.clip((.075 - z) / .02, 0, 1) * (y < .03)
+        shine = np.clip(shine + brow * .8 + np.exp(-(x / .012) ** 2) * ((z < .01) & (z > -.05) & (y < 0)), 0, 1)
+    for name, value in (('zone lips', lips), ('zone lids', lids), ('zone flush', flush), ('zone shine', shine)):
+        a = me.attributes.get(name) or me.attributes.new(name, 'FLOAT', 'POINT')
+        a.data.foreach_set('value', value.astype(np.float32))
+
+
+def _gaze(eyes, rig):
+    """How far each point of the eyes lies from the middle of the pupil, 1 at a right angle."""
+    bones = rig.data.bones
+    if 'eye.L' not in bones:
+        return
+    co = np.empty(len(eyes.data.vertices) * 3)
+    eyes.data.vertices.foreach_get('co', co)
+    w = np.array(rig.matrix_world.inverted() @ eyes.matrix_world)
+    co = co.reshape(-1, 3) @ w[:3, :3].T + w[:3, 3]
+    turn = np.zeros(len(co))
+    for side, name in ((co[:, 0] > 0, 'eye.L'), (co[:, 0] <= 0, 'eye.R')):
+        ball = co[side]
+        d = ball - (ball.min(0) + ball.max(0)) / 2 + (0, .0008, 0)
+        turn[side] = np.arccos(np.clip(-d[:, 1] / np.linalg.norm(d, axis=1), -1, 1)) / math.pi * 2
+    a = eyes.data.attributes.get('gaze') or eyes.data.attributes.new('gaze', 'FLOAT', 'POINT')
+    a.data.foreach_set('value', turn.astype(np.float32))
+
+
+def _screen(c):
+    """A linear colour value as it is written in a hex colour."""
+    return c * 12.92 if c <= .0031308 else 1.055 * c ** (1 / 2.4) - .055
+
+
+def _renew(m):
+    """The people were built once, their skin and eyes improve with the studio: the same photograph under today's nodes."""
+    nodes = m.node_tree.nodes
+    pic = next((q.image for q in nodes if q.type == 'TEX_IMAGE' and q.image), None)
+    if not pic:
+        return m
+    name = m.name
+    if 'eyes' in name:
+        calm = next((q for q in nodes if q.type == 'HUE_SAT'), None)
+        calm = tuple(calm.inputs[k].default_value for k in ('Hue', 'Saturation', 'Value')) if calm else (.5, .9, .8)
+        new = wet_eye(name, pic, (calm[0], calm[1] * .85, calm[2]) if calm[0] <= .5 else (calm[0], calm[1] * 1.15, calm[2] * .72))
+    else:
+        tone, age, under = m.get('tone'), m.get('age'), m.get('under hair')
+        if tone is None:   # From before these were written down: read them from the nodes.
+            q = next(q for q in nodes if q.type == 'HUE_SAT')
+            tone = [q.inputs[k].default_value for k in ('Saturation', 'Value')]
+            age = max(0.0, (min(q.inputs['Strength'].default_value for q in nodes if q.type == 'BUMP') - .10) / .5)
+            dark = [q.inputs[7].default_value for q in nodes if q.type == 'MIX' and q.blend_type == 'MIX' and not q.inputs[7].is_linked and q.inputs[0].is_linked]
+            under = '#' + ''.join(f'{round(max(0, min(1, v)) * 255):02x}' for v in (_screen(c) for c in dark[-1][:3])) if dark else '#2a1a12'
+        new = flesh(name, pic, tuple(tone), age=age, hair=under)
+    m.user_remap(new)
+    return new
+
+
 def cast_folder():
     """Where the finished people are: in the library, or in what came with the app."""
     for d in (os.environ.get('STUDIO_CAST'), os.path.join(library.ROOT, 'cast'), library.BUNDLE and os.path.join(library.BUNDLE, 'cast')):
@@ -744,6 +873,20 @@ def meet(who='ana', loc=(0, 0, 0), turn=0.0, hair=None, colour=None, height=None
     rig.parent = root
     bpy.context.view_layer.update()
     body = next(o for o in got if o.type == 'MESH' and 'scalp' in o.vertex_groups)
+    seen = next((o for o in got if o.type == 'MESH' and o is not shape and 'scalp' in o.vertex_groups), body)   # The body under the clothes is cut away.
+    _zones(seen, rig)
+    for o in got:
+        kind = o.name.split('.')[0]
+        if (o is seen or kind.endswith(' eyes')) and len(o.data.materials):
+            _renew(o.data.materials[0])
+        if kind.endswith(' eyes'):
+            _gaze(o, rig)
+        elif kind.endswith(' eyelashes'):
+            q = next(q for q in o.data.materials[0].node_tree.nodes if q.type == 'BSDF_PRINCIPLED')
+            for link in list(q.inputs['Base Color'].links):
+                o.data.materials[0].node_tree.links.remove(link)
+            q.inputs['Base Color'].default_value, q.inputs['Roughness'].default_value = cine.rgb('#0a0705'), .75
+            q.inputs['Specular IOR Level'].default_value = .1
     rig['parts'] = [o.name for o in got if o.type == 'MESH' and o is not shape]
     rig['body'] = body.name
     import hair as hairs

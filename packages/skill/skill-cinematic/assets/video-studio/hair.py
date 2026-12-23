@@ -58,6 +58,23 @@ def shade(colour='brown'):
     return m
 
 
+def _smooth(x):
+    """From 0 to 1 without a corner at either end."""
+    x = np.clip(x, 0, 1)
+    return x * x * (3 - 2 * x)
+
+
+def _even(P, rounds=3):
+    """Guides without the small zigzags that pulling and pushing leave, with pieces of one length."""
+    P = P.copy()
+    for _ in range(rounds):
+        P[:, 2:-1] += ((P[:, 1:-2] + P[:, 3:]) / 2 - P[:, 2:-1]) * .5
+    G, N = P.shape[:2]
+    at = np.concatenate([np.zeros((G, 1)), np.cumsum(np.linalg.norm(P[:, 1:] - P[:, :-1], axis=2), 1)], 1)
+    x = np.linspace(0, 1, N)
+    return np.stack([np.stack([np.interp(x * at[g, -1], at[g], P[g, :, j]) for j in range(3)], -1) for g in range(G)])
+
+
 def _frame(body, scalp):
     """The scalp's triangles and the head's measures, in the world."""
     dg = bpy.context.evaluated_depsgraph_get()
@@ -205,6 +222,9 @@ def grow(body, scalp='scalp', style='long', colour='brown', strands=90000, seed=
         away = np.where(root[:, 0] >= line, 1.0, -1.0)
         comb = np.c_[away * wide * (1.0 + .3 * np.clip(front, 0, 1)), deep * (.55 + .35 * np.clip(front, 0, 1)), np.full(G, .0)]
         comb[:, 2] = -deep * .25 * (1 - top)
+        # A parting ends at the crown; behind it hair falls back from the whorl.
+        behind = _smooth((root[:, 1] - mid[1] - deep * .05) / (deep * .45))[:, None]
+        comb = comb * (1 - behind) + np.c_[rel[:, 0] * 1.1, np.full(G, deep * .9), -deep * .35 * (1 - top)] * behind
         low = high < .15
         comb[low] = np.c_[rel[low, 0] * .15, np.where(front[low] > .1, deep * .35, 0), np.full(low.sum(), -deep)]
     comb = comb - n * (comb * n).sum(1)[:, None]
@@ -222,6 +242,14 @@ def grow(body, scalp='scalp', style='long', colour='brown', strands=90000, seed=
         out /= np.linalg.norm(out, axis=1)[:, None]
         P = root[:, None] + out[:, None] * (L[:, None] * s[None])[..., None]
     lift = .35 + .65 * rng.random(G)   # Some locks lie high, some close to the head.
+    parted = isinstance(st['part'], (int, float)) and not tie
+
+    def flat(p):
+        """Hair lies low at the parting and rises away from it; without this both halves stand up beside a groove."""
+        if not parted:
+            return 1.0
+        near_ = 1 - _smooth(np.abs(p[..., 0] - mid[0] - st['part'] * wide * .5) / .110)
+        return 1 - .85 * near_ * _smooth((p[..., 2] - head[2]) / .05)
     for i in range(2, N if not st.get('stand') else 0):
         reach = np.clip((seg * i) / .11, 0, 1)
         d = d + down * ((.10 + .75 * reach) * (1 - .75 * np.clip(stiff - .3, 0, 1)))[:, None] * (0 if tie and i < N * .4 else 1)
@@ -231,7 +259,7 @@ def grow(body, scalp='scalp', style='long', colour='brown', strands=90000, seed=
             d = np.where((far > .012)[:, None] & (i < N * .62), to / far[:, None], d)
         d /= np.linalg.norm(d, axis=1)[:, None]
         P[:, i] = P[:, i - 1] + d * seg[:, None]
-        gap = .0025 + vol * np.sin(np.clip(s[i] * 3.0, 0, 1) * math.pi / 2) * lift
+        gap = .0025 + vol * np.sin(np.clip(s[i] * 3.0, 0, 1) * math.pi / 2) * lift * flat(P[:, i])
         P[:, i] = skin.push(P[:, i], gap)
         d = P[:, i] - P[:, i - 1]
         d /= np.linalg.norm(d, axis=1)[:, None] + 1e-9
@@ -248,8 +276,10 @@ def grow(body, scalp='scalp', style='long', colour='brown', strands=90000, seed=
                 fix = e * (1 - seg[:, None, None] / (l + 1e-9))
                 P[:, 2:] -= fix[:, 1:] * .55
                 P[:, 2:-1] += fix[:, 2:] * .42
-            P[:, 2:] = skin.push(P[:, 2:], .003 + vol * .75 * lift[:, None] * np.clip(s[2:] * 4, 0, 1)[None])
+            P[:, 2:] = skin.push(P[:, 2:], .003 + vol * .75 * lift[:, None] * np.clip(s[2:] * 4, 0, 1)[None] * flat(P[:, 2:]))
             V[:, 2:] = (P - old)[:, 2:] * .82
+        P = _even(P)
+        P[:, 2:] = skin.push(P[:, 2:], .003)
     # ---------------------------------------------------- strands: each follows its nearest guides
     r2 = np.random.default_rng(seed + 7)
     R, rn, rw = sow(strands, r2)
@@ -265,7 +295,8 @@ def grow(body, scalp='scalp', style='long', colour='brown', strands=90000, seed=
         if isinstance(st['part'], (int, float)) and not tie:
             edge = mid[0] + st['part'] * wide * .5
             over = stray[i:i + 4000] & (np.abs(R[i:i + 4000, 0] - edge) < .007)
-            q = q + (((R[i:i + 4000, 0] >= edge) ^ over)[:, None] != (root[None, :, 0] >= line[None])) * .05 * (R[i:i + 4000, None, 2] > head[2])
+            fore = 1 - _smooth((R[i:i + 4000, None, 1] - mid[1] - deep * .45) / (deep * .20))   # Until both sides are combed the same way.
+            q = q + (((R[i:i + 4000, 0] >= edge) ^ over)[:, None] != (root[None, :, 0] >= line[None])) * .05 * (R[i:i + 4000, None, 2] > head[2]) * fore
         near[i:i + 4000] = np.argpartition(q, 3, axis=1)[:, :3]
         dist[i:i + 4000] = np.take_along_axis(q, near[i:i + 4000], 1)
     order = np.argsort(dist, axis=1)
@@ -306,6 +337,9 @@ def grow(body, scalp='scalp', style='long', colour='brown', strands=90000, seed=
     Q += wob * (.0011 + .0075 * fly[:, None, None]) * x[None, :, None] * (1 if long_ else .5)
     # Uneven ends: cut each strand at its own length by sliding its points.
     cut = np.clip(r2.normal(.93, .07, S), .62, 1.0)[:, None] * np.where(rw < .5, .55 + rw, 1)[:, None]
+    if long_ and not st.get('fringe'):   # New short hairs along the hairline, which no comb catches.
+        baby = (rw < .55) & (r2.random(S) < .30)
+        cut[baby] *= r2.uniform(.05, .22, (int(baby.sum()), 1))
     pos = x[None] * cut * (M - 1)
     i0 = np.minimum(pos.astype(int), M - 2)
     f = (pos - i0)[..., None]
@@ -355,7 +389,7 @@ def sway(o, rig, shape, first, last, still=None):
     s = bpy.context.scene
     now = s.frame_current
     chest = rig.pose.bones.get('spine01')
-    P0, seg = k['P'], k['seg']
+    P0 = k['P']
     G, N = P0.shape[:2]
     s.frame_set(first)
     place = lambda ob: ob.matrix_world.copy()
@@ -383,10 +417,15 @@ def sway(o, rig, shape, first, last, still=None):
     sub = 3
     fps = s.render.fps
     fall = np.array([0, 0, -9.81]) * (1 / (fps * sub)) ** 2
-    seg_ = (seg * size)[:, None, None]
+    seg_ = np.linalg.norm(P0[:, 1:] - P0[:, :-1], axis=2, keepdims=True) * size
+    # What lies on the head is held there by the hair around it; only the loose lengths swing.
+    lies = 1 - _smooth((skull._at(skull.d, P0.reshape(-1, 3)).reshape(G, N) - .016) / .026)
+    lies *= np.interp(x, (.35, .6), (1, 0))[None]
+    hold = np.maximum(hold, lies[..., None] * .5)
     M0 = np.array(place(o))
     P = on(M0, P0)
     V = np.zeros_like(P)
+    set_ = (P0[:, 1:-3] + P0[:, 3:-1]) / 2 - P0[:, 2:-2]
     before, chest0 = M0, np.array(spine())
     out = np.empty((last - first + 1, G * N, 3), np.float32)
     for fi, f in enumerate(range(first, last + 1)):
@@ -414,8 +453,8 @@ def sway(o, rig, shape, first, last, still=None):
                 w_ = on(frame_, got.reshape(-1, 3)).reshape(G, N - 2, 3)
                 P[:, 2:] = np.where(moved[..., None], w_, P[:, 2:])
                 old[:, 2:] = np.where(moved[..., None], old[:, 2:] + (P[:, 2:] - old[:, 2:]) * (.35 if grid is skull else .12), old[:, 2:])   # Hair rubs on cloth and skin.
-            bend = (P[:, 1:-3] + P[:, 3:-1]) / 2 - P[:, 2:-2]   # Hair springs back instead of folding up.
-            P[:, 2:-2] += bend * .22
+            bend = (P[:, 1:-3] + P[:, 3:-1]) / 2 - P[:, 2:-2]   # Hair springs back to the curve it was combed in; towards a
+            P[:, 2:-2] += (bend - set_ @ H[:3, :3].T) * .22       # straight line it would stand up beside its parting.
             V = P - old
             far = np.linalg.norm(V, axis=2, keepdims=True)
             V *= np.minimum(1, .06 / (far + 1e-9))

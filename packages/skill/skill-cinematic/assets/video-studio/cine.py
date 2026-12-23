@@ -1493,11 +1493,17 @@ def camera(loc, target, lens=35, fstop=2.8, focus=None, roll=0.0):
 
 
 def follow(cam, target, height=None):
-    """Keep a moving subject sharp: target is an object, or the rig of a person (its chest is used)."""
+    """Keep a moving subject sharp: target is an object, or the rig of a person (sharp at the eyes)."""
     e = empty('focus')
     e.parent = target
     if target.type == 'ARMATURE':
-        e.parent_type, e.parent_bone = 'BONE', next(b for b in ('head', 'chest') if b in target.data.bones)
+        bones = target.data.bones
+        b = next(bones[n] for n in ('head', 'chest') if n in bones)
+        e.parent_type, e.parent_bone = 'BONE', b.name
+        eyes = [bones[n].head_local for n in ('eye.L', 'eye.R') if n in bones]
+        if eyes:   # The bone ends in the crown, a hand's breadth behind the eyes: in a close-up that blurs the whole face.
+            front = sum(eyes, Vector()) / len(eyes) + Vector((0, -.012, 0))
+            e.location = b.matrix_local.inverted() @ front - Vector((0, b.length, 0))
     elif height is not None:
         e.location = (0, 0, height)
     cam.data.dof.focus_object = e
@@ -1525,21 +1531,22 @@ def finish(bloom=0.35, threshold=1.0, vignette=0.35, grain=0.03, dispersion=0.0)
 
 
 def _strands(t):
-    """The picture with crisp hair. Cleaning smooths what guides it first, and strands thinner than a pixel look like noise to it.
-    So the hair is cleaned once more with the raw guides, and only the hair, which the shaders mark in a pass of its own."""
+    """The picture with crisp hair and skin. Cleaning smooths what guides it first, and strands thinner than a pixel, or pores, look
+    like noise to it. So they are cleaned once more with the raw guides, and only they, which the shaders mark in a pass of its own."""
     bpy.context.scene.render.engine = 'CYCLES'  # Only then does it offer its passes.
     view = bpy.context.view_layer
-    hairy = [m.node_tree for m in bpy.data.materials if m.users and m.node_tree and any(n.bl_idname == 'ShaderNodeBsdfHairPrincipled' for n in m.node_tree.nodes)]
+    hairy = [(m.node_tree, m.get('crisp', 1.0)) for m in bpy.data.materials if m.users and m.node_tree and (
+        'crisp' in m or any(n.bl_idname == 'ShaderNodeBsdfHairPrincipled' for n in m.node_tree.nodes))]
     if not hairy:
         return t.add('CompositorNodeRLayers').outputs['Image']
     view.cycles.denoising_store_passes = True
     if 'hair' not in view.aovs:
         aov = view.aovs.add()
         aov.name, aov.type = 'hair', 'VALUE'
-    for tree in hairy:
+    for tree, much in hairy:
         mark = tree.nodes.new('ShaderNodeOutputAOV')
         mark.aov_name = 'hair'
-        mark.inputs['Value'].default_value = 1
+        mark.inputs['Value'].default_value = much
     out = t.add('CompositorNodeRLayers').outputs
     d = t.add('CompositorNodeDenoise', {'Image': out['Noisy Image'], 'Albedo': out['Denoising Albedo'], 'Normal': out['Denoising Normal']})
     if hasattr(d, 'prefilter'):  # Before Blender 5 this was not a socket.
