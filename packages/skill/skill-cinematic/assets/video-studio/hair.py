@@ -11,7 +11,7 @@ import cine
 
 # length on top, at the sides and at the back (metres), volume, curl radius and turns, how strongly locks gather, parting (-1 to 1, None: back)
 STYLES = {
-    'long': dict(top=.40, side=.42, back=.45, volume=.024, curl=(.007, 1.7), clump=.62, part=.35, layers=.38),
+    'long': dict(top=.40, side=.42, back=.45, volume=.020, curl=(.007, 1.7), clump=.62, part=.35, layers=.38),
     'long straight': dict(top=.46, side=.46, back=.48, volume=.008, curl=(0, 0), clump=.40, part=0.0),
     'wavy': dict(top=.36, side=.37, back=.40, volume=.032, curl=(.016, 2.8), clump=.74, part=.45, layers=.40),
     'curly': dict(top=.26, side=.26, back=.28, volume=.040, curl=(.011, 9.0), clump=.85, part=.3, layers=.30),
@@ -137,7 +137,7 @@ class _Skin:
         p = p.reshape(-1, 3)
         gap = np.broadcast_to(gap, shape[:-1]).reshape(-1)
         d = self._at(self.d, p)
-        hit = d < gap
+        hit = (d < gap) & ((p >= self.lo) & (p <= self.lo + (self.n - 1) * self.step)).all(1)   # Beyond the grid nothing is known.
         if hit.any():
             n = self._at(self.grad, p[hit])
             n /= np.linalg.norm(n, axis=1)[:, None] + 1e-9
@@ -279,6 +279,17 @@ def grow(body, scalp='scalp', style='long', colour='brown', strands=90000, seed=
             P[:, 2:] = skin.push(P[:, 2:], .003 + vol * .75 * lift[:, None] * np.clip(s[2:] * 4, 0, 1)[None] * flat(P[:, 2:]))
             V[:, 2:] = (P - old)[:, 2:] * .82
         P = _even(P)
+        if parted:
+            # Combed straight away from the parting, hair would leave the head where the skull curves down: lay it on again.
+            for _ in range(3):
+                far = skin._at(skin.d, P.reshape(-1, 3)).reshape(G, N)
+                n_ = skin._at(skin.grad, P.reshape(-1, 3))
+                n_ = (n_ / (np.linalg.norm(n_, axis=1)[:, None] + 1e-9)).reshape(G, N, 3)
+                want = .003 + np.minimum(vol, .012) * .7 * lift[:, None] * flat(P)
+                sink = np.clip(far - want, 0, .02) * _smooth((P[..., 2] - head[2] + .01) / .05)
+                sink[:, 0] = 0
+                P -= n_ * (sink * .8)[..., None]
+            P = _even(P, 1)
         P[:, 2:] = skin.push(P[:, 2:], .003)
     # ---------------------------------------------------- strands: each follows its nearest guides
     r2 = np.random.default_rng(seed + 7)
@@ -406,11 +417,15 @@ def sway(o, rig, shape, first, last, still=None):
         q[..., 2] = np.where(q[..., 2] < 0, q[..., 2] * .55, q[..., 2])
         skull.d = np.minimum(skull.d, (np.linalg.norm(q / r, axis=-1) - 1) * r.min()).astype(np.float32)
         skull.grad = np.stack(np.gradient(skull.d, skull.step), -1)
-    up = np.array(spine())[:3, 3]
-    inv = np.array(spine().inverted())
-    top = (inv[:3, :3] @ (np.array(place(o) @ Vector((0, 0, neck + .05)))) + inv[:3, 3])
-    del up, top
-    torso = _solid(shape, spine(), lambda c: np.linalg.norm(c, axis=1) < .52 / 1.0, 52, .013)
+    # Shoulders and chest without the head: their margin for thick clothes would lift the hair off the crown.
+    back = spine().inverted() @ place(o)
+    edge = np.array(back @ Vector((k['mid'][0], k['mid'][1], neck)))
+    rise = np.array(back.to_3x3() @ Vector((0, 0, 1)))
+    torso = _solid(shape, spine(), lambda c: (np.linalg.norm(c, axis=1) < .52) & ((c - edge) @ rise < 0), 52, .013)
+    ax = [torso.lo[j] + np.arange(torso.n[j]) * torso.step for j in range(3)]
+    above = (np.stack(np.meshgrid(*ax, indexing='ij'), -1) - edge) @ rise > -.004   # Over the open neck nothing is inside or outside.
+    torso.d[above] = .1
+    torso.grad = np.stack(np.gradient(torso.d, torso.step), -1)
     on = lambda m, p: p @ m[:3, :3].T + m[:3, 3]
     x = np.linspace(0, 1, N)
     hold = np.interp(x, (0, .08, .25, .6, 1), (1, .55, .10, .020, .010)) [None, :, None]

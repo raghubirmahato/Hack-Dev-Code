@@ -330,5 +330,18 @@ def look(rig, at, frame=1, ease=9, head=.55, until=None):
             c.keyframe_insert('influence', frame=until + late)
             c.influence = 0
             c.keyframe_insert('influence', frame=until + quick + late)
+        if n == 'head':
+            # Whoever looks at someone holds the head nearly level; recorded moves alone would leave it lying on a shoulder.
+            above = cine.empty('above')
+            above.location = (0, 0, 10000)
+            c = b.constraints.new('LOCKED_TRACK')
+            c.target = above
+            up = b.bone.matrix_local.to_3x3().inverted() @ Vector((0, 0, 1))
+            j = max((q for q in range(3) if q != k), key=lambda q: abs(up[q]))
+            c.track_axis = ('TRACK_' if up[j] > 0 else 'TRACK_NEGATIVE_') + 'XYZ'[j]
+            c.lock_axis = 'LOCK_' + 'XYZ'[k]
+            for at_, v in ((frame - quick + late, 0), (frame + late, .75)) + (((until + late, .75), (until + quick + late, 0)) if until else ()):
+                c.influence = v
+                c.keyframe_insert('influence', frame=at_)
     s.frame_set(now)
     return rig

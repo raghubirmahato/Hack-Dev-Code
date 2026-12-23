@@ -110,13 +110,15 @@ def selftest():
         s.frame_set(end)
         eyes = [p.matrix_world @ p.pose.bones[b].head for b in ('eye.L', 'eye.R')]
         need((focus.matrix_world.translation - sum(eyes, Vector()) / 2).length < .03, 'the focus is not on the eyes')
+        tilt = eyes[0] - eyes[1]
+        need(abs(tilt.z) < .3 * tilt.length, 'the head hangs to one side')
         need(any('zone lips' in o.data.attributes and o.data.materials[0].get('crisp') for o in s.objects if o.type == 'MESH' and len(o.data.materials)), 'the skin is not renewed')
         # Beside a parting the hair lies low, also after it has been moved.
         guides = next(o for o in s.objects if o.name.startswith('hair guides')).data
         combed, moved = ([k.co.copy() for k in b.data] for b in (guides.shape_keys.key_blocks[0], guides.shape_keys.key_blocks[-1]))
         crown = max(v.z for v in combed)
         rise = [b.z - a.z for a, b in zip(combed, moved) if a.z > crown - .03]
-        need(max(rise) < .012, f'the hair rises {max(rise) * 1000:.0f} mm off the head')
+        need(max(rise) < .007, f'the hair rises {max(rise) * 1000:.0f} mm off the head')
 
     def scans():
         names = [n for r in (library.ROOT, library.BUNDLE) if r and os.path.isdir(r) for n in sorted(os.listdir(r)) if library.has(n)]

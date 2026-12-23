@@ -124,14 +124,14 @@ def flesh(name, image, tone=None, oil=.5, age=.0, sweat=0.0, hair=None):
     sat, val = tone or (1.0, .86)
     # Painted eye shadow in the photograph would glow like a burn. Dark skin has none, and would turn grey.
     pale = t.ramp(t.add('ShaderNodeSeparateColor', {0: col}, mode='HSV').outputs[2], [(.45, 0.0), (.85, 1.0)])
-    col = t.add('ShaderNodeHueSaturation', {'Color': col, 'Saturation': t.math('SUBTRACT', sat, t.math('MULTIPLY', t.math('MULTIPLY', lids, pale), .37)), 'Value': val, 'Fac': 1.0}).outputs[0]
+    col = t.add('ShaderNodeHueSaturation', {'Color': col, 'Saturation': t.math('SUBTRACT', sat, t.math('MULTIPLY', t.math('MULTIPLY', lids, pale), .55)), 'Value': val, 'Fac': 1.0}).outputs[0]
     v = t.coords('Object')
     # Blood is not spread evenly: blotches, and small marks.
     blotch = t.ramp(t.noise(v, 22, 7, .6), [(.35, 0.0), (.7, 1.0)])
     col = t.mix(t.math('MULTIPLY', blotch, .10), col, '#a4473a', 'SOFT_LIGHT')
     warm = t.math('MULTIPLY', flush, t.math('ADD', .55, t.math('MULTIPLY', t.noise(v, 60, 5, .65), .9)))
     col = t.mix(t.math('MULTIPLY', warm, t.math('ADD', .16, t.math('MULTIPLY', pale, .26))), col, (1.0, .62, .56, 1), 'MULTIPLY')   # Takes light away and adds none: right for every skin.
-    col = t.mix(t.math('MULTIPLY', lids, .5), col, (.88, .80, .78, 1), 'MULTIPLY')
+    col = t.mix(t.math('MULTIPLY', lids, .5), col, (.90, .88, .88, 1), 'MULTIPLY')
     # Fine unevenness of colour, which is what makes skin look like skin and not like wax.
     fleck = t.ramp(t.noise(v, 260, 6, .75), [(.30, .80), (.70, 1.16)])
     col = t.mix(.75, col, fleck, 'MULTIPLY')
