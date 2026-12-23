@@ -131,7 +131,7 @@ def selftest():
     def speaking():
         import math, struct, tempfile, wave
         # Two loud words and a pause between them stand in for a voice.
-        voice = os.path.join(tempfile.gettempdir(), 'studio-selftest-voice.wav')
+        voice = os.path.join(tempfile.gettempdir(), f'studio-selftest-{os.getpid()}.wav')   # Several self-tests may run at once.
         with wave.open(voice, 'wb') as w:
             w.setparams((1, 2, 8000, 0, 'NONE', ''))
             w.writeframes(b''.join(struct.pack('<h', int(9000 * math.sin(i * .5) * max(0, math.sin(i / 8000 * 5)))) for i in range(16000)))
