@@ -290,8 +290,9 @@ class Film:
         _raw(np.stack(frames), self.fps, out, 'rgba')
         return out, round(q['x'] * self.w - a.shape[1] / 2), round(q['y'] * self.h - a.shape[0] / 2)
 
-    def save(self, path, sound=None, grain=5, vignette=True, look='film', letterbox=0.0, quality=17):
-        """Render the film. look: a name from LOOKS, FFmpeg filters, or None. letterbox: black bars, as a share of the height each."""
+    def save(self, path, sound=None, grain=5, vignette=True, look='film', letterbox=0.0, quality=17, fade=0.0):
+        """Render the film. look: a name from LOOKS, FFmpeg filters, or None. letterbox: black bars, as a share of the height each.
+        fade: seconds in which the end goes to black."""
         for i, x in enumerate(self.shots):
             w = probe(x['source'] % (1 + round(x['start'] * self.fps)) if '%' in x['source'] else x['source'])['width'] or self.w
             if w < self.w * .9:
@@ -386,7 +387,8 @@ class Film:
                 args += ['-i', film_]
                 graph.append(f"[{len(parts) + masks + j}:v]setpts=PTS-STARTPTS+{q['at']:.4f}/TB,format=rgba[t{j}]")
                 graph.append(f"[w{j}][t{j}]overlay={x}:{y}:eof_action=pass:enable='between(t,{q['at']:.4f},{q['at'] + q['length']:.4f})'[w{j + 1}]")
-            graph.append(f'[w{len(self.written)}]format=yuv420p[out]')
+            out_ = f'fade=t=out:st={self.at - fade:.4f}:d={fade},' if fade else ''
+            graph.append(f'[w{len(self.written)}]{out_}format=yuv420p[out]')
             music = ['-i', sound] if sound else []
             # One steady gain to -14 LUFS, then catch peaks: the balance of quiet and loud stays as it was mixed.
             gain = max(-20, min(20, -14 - loudness(sound)['loudness'])) if sound else 0

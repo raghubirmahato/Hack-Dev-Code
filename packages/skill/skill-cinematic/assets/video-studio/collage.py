@@ -35,6 +35,9 @@ def paint_cutout(path, brush=1.0, thick=1.0, colours=1.15, edge=None):
     h, w = a.shape[:2]
     al = a[..., 3:]
     solid = a[..., :3] / np.maximum(al, 1e-3)
+    off = [n for n, e in (('top', al[0]), ('left', al[:, 0]), ('right', al[:, -1])) if .04 < (e > .5).mean() < .9]
+    if off:   # A straight cut through a head cannot be hidden later.
+        print(f'studio: the figure is cut off at the {" and ".join(off)}; move the camera back if that shall not show', flush=True)
     # Colours run on beyond the edge, so that no stroke picks up the emptiness.
     out, m = solid * al, al.copy()
     for r in (6, 24, 90):
@@ -44,12 +47,13 @@ def paint_cutout(path, brush=1.0, thick=1.0, colours=1.15, edge=None):
     u = max(w, h) / 1920
     fine = paint.gouache(np.clip(out, 0, 1), max(2.5, 6 * u * brush), .2)
     fat = paint.strokes(fine, tuple(max(4, s * u * brush) for s in (34, 16, 8)), 4, dry=.8, relief=.05, colour=.025, detail=.035)
-    k = min(1.0, .46 * thick)
+    k = min(1.0, .55 * thick)
     fine = fine * (1 - k) + fat * k
-    g = paint.grey(fine)[..., None]
-    fine = np.clip(g + (fine - g) * colours, 0, 1)
+    fine = _rich(fine, colours)
     # Scissors, not a pixel edge.
     cut = paint.smooth(paint.blur(al[..., 0], 1.6 * u) + (paint.noise(w, h, 26 * u, 3, 2) - .5) * .10, .36, .66)
+    rim = paint.smooth(paint.blur(cut, 3.2 * u), .62, .98)[..., None]
+    fine = fine * (.62 + .38 * rim)   # A painter closes a figure with a darker line.
     if edge:
         wide = paint.smooth(paint.blur(cut, 7 * u), .03, .20)
         fine = fine * cut[..., None] + paint.hexed(edge) * paint.paper(w, h, 3) * (1 - cut[..., None])
@@ -60,6 +64,13 @@ def paint_cutout(path, brush=1.0, thick=1.0, colours=1.15, edge=None):
     (y0, x0), (y1, x1) = np.maximum(b.min(0) - 3, 0), b.max(0) + 4
     paint.save(np.dstack([fine, cut])[y0:y1, x0:x1], path)
     return path
+
+
+def _rich(a, colours=1.15):
+    """Paint is bolder than a photograph: deeper darks, fuller skin, stronger colours."""
+    a = a ** 1.25 * .5 + paint.smooth(a, .02, 1.08) * .5
+    g = paint.grey(a)[..., None]
+    return np.clip(g + (a - g) * colours, 0, 1)
 
 
 def _sheet(w, h, scale, origin=None):
@@ -119,6 +130,30 @@ def polaroid(picture, tape='#d9c48a', size=640, colour='#f2ebdc', centre=(.5, .5
         c.fill([(size * .36, h + 34), (size * .64, h + 56), (size * .66, h - 10), (size * .38, h - 34)], tape, .72)
         a = c.a
     return a
+
+
+def tear(picture, border=.018, colour='#efe7d8', seed=1, centre=(.5, .5), zoom=1.0):
+    """A picture torn out of a page: ragged edges with the white of the paper. border: how wide that is, as a share of its width."""
+    p = paint.load(picture) if isinstance(picture, str) else np.asarray(picture, np.float32)
+    H, W = p.shape[:2]
+    if zoom > 1:
+        h, w = int(H / zoom), int(W / zoom)
+        y, x = int(np.clip(centre[1] * H - h / 2, 0, H - h)), int(np.clip(centre[0] * W - w / 2, 0, W - w))
+        p = p[y:y + h, x:x + w]
+    h, w = p.shape[:2]
+    if w > 1400:
+        p = paint.resize(p, 1400, round(1400 * h / w))
+        h, w = p.shape[:2]
+    y, x = np.mgrid[0:h, 0:w].astype(np.float32)
+    rough = (paint.noise(w, h, w / 9, seed, 3) - .5) * .085 + (paint.noise(w, h, w / 55, seed + 1, 3) - .5) * .022
+    d = np.minimum.reduce([x, w - 1 - x, y, h - 1 - y]) / w - .030 + rough
+    inner = d - border * (.35 + 1.3 * paint.noise(w, h, w / 24, seed + 2, 3))
+    k = paint.smooth(inner, 0, .0022)[..., None]
+    page = paint.hexed(colour) * paint.paper(w, h, seed + 4, 1.6)
+    out = p[..., :3] * k + page * (1 - k)
+    if p.shape[2] == 4:
+        out = out * p[..., 3:] + page * (1 - p[..., 3:])
+    return np.dstack([np.clip(out, 0, 1), paint.smooth(d, 0, .0022)]).astype(np.float32)
 
 
 def cloud(size=900, colour='#f4f1ea', shade='#9fb4c4', seed=2):

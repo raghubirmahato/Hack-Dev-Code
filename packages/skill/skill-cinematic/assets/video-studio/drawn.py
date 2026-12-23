@@ -861,7 +861,7 @@ def _grow(st, H, centre, name, seed):
     one = np.zeros((S, 3))
     one[:, 0] = 1
     hairs._GROWN[o.name] = dict(P=P, near=np.repeat(np.arange(S)[:, None], 3, 1), w=one, along=np.repeat(np.linspace(0, N - 1, N)[None], S, 0).astype(np.float32), seg=np.linalg.norm(np.diff(P, axis=1), axis=2).mean(1),
-                                long=st.get('long', 0) * H, tie=False, wide=.84 * H, deep=.9 * H, lo=c - np.array([.84, .78, 1.0]) * H, hi=c + np.array([.84, .98, 1.0]) * H, mid=c, fringe=True, face=(1.0, 1.0, 1.0), ease=5, gap=.010 + st.get('wave', (0,))[0] * H * .55)
+                                long=st.get('long', 0) * H, tie=False, wide=.84 * H, deep=.9 * H, lo=c - np.array([.84, .78, 1.0]) * H, hi=c + np.array([.84, .98, 1.0]) * H, mid=c, fringe=True, face=(1.0, 1.0, 1.0), ease=5, gap=.022 + st.get('wave', (0,))[0] * H * .75)   # Over a thick sweater and not through it.
     return o
 
 
