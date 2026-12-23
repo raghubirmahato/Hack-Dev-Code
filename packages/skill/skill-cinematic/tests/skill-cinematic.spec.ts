@@ -133,6 +133,7 @@ describe('video studio skill', () => {
     }
     expect(kit('guide').stdout).toContain('# Modelling anything')
     expect(kit('guide', 'edit').stdout).toContain('# Editing and finishing')
+    expect(kit('guide', 'paint').stdout).toContain('# Pictures and clips')
   }, 60_000)
 
   it.skipIf(python === undefined)('names only building blocks that exist', async () => {

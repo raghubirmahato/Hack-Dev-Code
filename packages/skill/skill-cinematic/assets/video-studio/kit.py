@@ -4,11 +4,13 @@
     python kit.py selftest                            try the main blocks with this Blender, in about a minute: "OK", or what fails
     python kit.py help [word ...]                     every building block, or only those that match, with its arguments
     python kit.py example [NAME]                      a tested scene or model to start from; without a name, the list
-    python kit.py guide [edit]                        how to model what no asset exists for; with edit: how to finish a film like a studio
+    python kit.py guide [edit|paint]                  how to model what no asset exists for; to finish a film like a studio; to paint and animate pictures
     python kit.py still scene.py SHOT [frame] [--quality draft|good|final]      one picture, to look at
     python kit.py shot scene.py SHOT [first last] [--quality good|final] [--out DIR]   all frames; finished ones are kept
     python kit.py model thing.py NAME [--like photo.jpg] [--tall 0.3] [--glb] [--out DIR]   build and inspect one model from all sides
     python kit.py sculpt photo.png --name owl [--tall 0.3] [--fine] [--seed 1] [--glb]   one picture into a solid, coloured model
+    python kit.py paint "words" [--from still.png] [--out x.png] [--size 1280x720]   a picture painted by a model on this computer; --from repaints a 3D frame
+    python kit.py animate picture.png "what moves" [--out x.mp4] [--seconds 2]        brings a picture to life; both need 2 GB on the card, and use more if it is free
     python kit.py find [hdri|texture|model] word ...  scanned real plants, rocks, furniture, materials and skies, with sizes
     python kit.py get NAME ... [2k] [--yes]           fetch them; ask the person first. "cast" fetches the ten people
     python kit.py have                                what is already here
@@ -326,7 +328,7 @@ def driver_cache():
 
 
 def main(argv):
-    if not argv or argv[0] not in ('doctor', 'selftest', 'help', 'guide', 'still', 'shot', 'model', 'sculpt', 'reel', 'talk', 'run', 'brief', 'check', 'find', 'get', 'have', 'example'):
+    if not argv or argv[0] not in ('doctor', 'selftest', 'help', 'guide', 'still', 'shot', 'model', 'sculpt', 'paint', 'animate', 'reel', 'talk', 'run', 'brief', 'check', 'find', 'get', 'have', 'example'):
         print(__doc__)
         return 2
     what, rest = argv[0], argv[1:]
@@ -341,7 +343,7 @@ def main(argv):
         return helps(rest)
     if what == 'guide':
         told = {n.targets[0].id: n.value for n in ast.parse(open(os.path.join(HERE, 'guide.py'), encoding='utf8').read()).body if isinstance(n, ast.Assign)}
-        print(ast.literal_eval(told['EDIT' if rest[:1] == ['edit'] else 'TEXT']))
+        print(ast.literal_eval(told[{'edit': 'EDIT', 'paint': 'PAINT'}.get(rest[0] if rest else '', 'TEXT')]))
         return 0
     if what == 'example':
         def read(file):
@@ -371,6 +373,12 @@ def main(argv):
         except (ValueError, OSError) as error:
             print(error)
             return 1
+    if what in ('paint', 'animate'):
+        py = torch_python()
+        if not py:
+            print('This needs a Python with PyTorch (about 3 GB), transformers and accelerate; ask the person before installing it, then set STUDIO_TORCH to that Python.')
+            return 2
+        return subprocess.run([py, os.path.join(HERE, 'painter.py'), what, *rest], env={**os.environ, 'PYTHONDONTWRITEBYTECODE': '1'}).returncode
     if what == 'sculpt':
         driver_cache()
         return sculpt(rest)

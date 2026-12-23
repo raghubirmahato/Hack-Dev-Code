@@ -154,3 +154,27 @@ Loudness: YouTube and the web -14 LUFS, podcasts -16, European television -23, A
 
 Cut on movement, on a look, on a word, on a beat, never at random; every cut shows something new. Hold a wide shot longer than a close one. Two shots of the same thing differ clearly in size or angle, or they jump. Vary the rhythm: three short ones make the long one that follows strong. Leave a second of silence before the most important moment. Open with the best picture, and end one beat earlier than feels safe.
 """
+
+PAINT = """\
+# Pictures and clips at the level of a photograph or a painted film
+
+`python KIT/kit.py guide paint` prints this. `paint` and `animate` run two free models on this computer (`kit.py get painter` once, 14.6 GB: ask first; an NVIDIA card with 2 GB free is enough, more is faster).
+
+## Why both, 3D and the painter
+
+The 3D scene decides camera, pose, place, light and who is who, and keeps them the same from shot to shot. The painter gives what geometry never will: living skin, single hairs, cloth, brushwork, designed places. So:
+
+1. Build the shot and render one still: `kit.py still scene.py SHOT 1`. No titles in it: the painter would paint them too.
+2. `kit.py paint "..." --from still.png --out shot1.png --seed 7`. Say first what stays ("the same woman, pose, camera and street as image 1"), then what it becomes. Look at it with `read_image`; another `--seed` gives another try in seconds.
+3. The same people in the next shot: give their first painted picture as a second `--from` and write "the woman of image 2".
+4. `kit.py animate shot1.png "what moves" --seconds 3 --out shot1.mp4`: name one or two movements of the person, one of the surroundings, one of the camera. About two minutes for each second of film; five seconds are the most. Movement drifts in long clips: cut more, as films do.
+5. Cut with `edits.reel`, or `edit.Film` with `post.Clip(...).size(1920, 1080)`; sound and titles come here.
+
+## Words that work
+
+Subject and action, then place, then light, then medium: "85 mm photograph, natural skin with visible pores, fine hair in backlight", or "hand-painted animated film, soft gouache, thin brown contour lines, warm lamplight, paper grain". Describe the medium, never the name of a studio, a living artist or a real person. Name what matters twice in different words; what is not named is made up. Hands, writing and the number of things go wrong most: look at them first.
+
+Several pictures at once load the models once: `kit.py paint --jobs jobs.json` with `[{"prompt": "...", "refs": ["still.png"], "out": "a.png", "seed": 7}, ...]`; the same for `animate` with `image`, `prompt`, `out`, `seconds`.
+
+A real person's picture is painted or animated only with their consent, never undressed, never to deceive, and never a public figure. Say that a film was made with these models when somebody asks.
+"""

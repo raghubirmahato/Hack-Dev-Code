@@ -28,9 +28,11 @@ Run `doctor` first. `help` and `example` tell everything needed; reading the kit
 2. **Write the shot list** in a file: for each shot its seconds, what is seen, the one thing the eye should land on, light, lens, camera move, and its sound. A 15 s film needs 5-9 shots. Vary size: wide, medium, close, detail.
 3. **Build** one function per shot in `scene.py`. Start from the building blocks, then add what makes it *this* place.
 4. **Look.** Render a still of every shot and open it with `read_image`. Compare it with the shot list and judge it hard (list below). Fix and repeat; two to four rounds is normal.
-5. **Shoot** at `--quality good` (Full HD) in the background, `final` for the version you deliver. Draft is half size and only for stills: a film from drafts looks blurry and will be rejected. Always deliver at least 1080p at 24 fps. If `shot` reports the processor, say so. Frames already made are kept, so a stopped render continues. `shot` prints seconds per frame: tell the person if it will take long.
+5. **Shoot** at `--quality good` (Full HD) in the background, `final` for the version you deliver. Draft is half size and only for stills: a film from drafts looks blurry and will be rejected. Always deliver at least 1080p at 24 fps. If `shot` reports the processor, say so. Frames already made are kept, so a stopped render continues.
 6. **Score and cut** in `film.py`, then `check` it, take a few frames with `edit.frame()`, look at them, and fix what is wrong.
 7. **Deliver** the file with its length and size, and say honestly what is not as good as asked.
+
+**The best look:** one 3D still per shot, repainted with `kit.py paint` and brought to life with `kit.py animate`: living photographs, painted films. See `kit.py guide paint`; it needs 2 GB on the card.
 
 ## Pick the style
 
@@ -114,7 +116,6 @@ Metres, z up, things face -y towards the camera; a person is 1.75. `help` lists 
 - **Light first.** One clear key light from the side or behind, a weaker fill of another colour, darkness somewhere. Front light looks flat.
 - **Depth.** Something near and out of focus, the subject, something far in haze.
 - **Lens.** 24-35 mm for places, 50-85 for people and products, 90+ for details. `fstop` 1.8-2.8 blurs, 8 keeps all sharp.
-- **Motion** in every shot: the camera *or* the subject leads; add small life such as dust, leaves, water, cloth.
 
 Judge each still: Where does the eye go first? Is anything floating, cut off, repeated, too clean, too dark? What gives it away as made by a computer? Fix that first. Look at one frame at full size before shooting: bare ground, plain surfaces, empty edges and a soft subject (`cine.follow`) are the usual faults.
 

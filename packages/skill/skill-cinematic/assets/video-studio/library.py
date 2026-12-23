@@ -280,8 +280,40 @@ def fetch_image3d():
     return folder, new
 
 
+def _painter():
+    import painter
+    return painter
+
+
+def fetch_painter():
+    """The painter and the mover of `kit.py paint` and `animate`, at the versions they were tested with, and two small Python packages."""
+    import subprocess
+    p, new = _painter(), 0
+    where = p.folder() or os.path.join(ROOT, 'painter')
+    for path, (repo, size, sha) in p.FILES.items():
+        target = os.path.join(where, path)
+        if os.path.exists(target) and os.path.getsize(target) == size:
+            continue
+        os.makedirs(os.path.dirname(target), exist_ok=True)
+        name, version = p.REPOS[repo]
+        inside = path.split('/', 1)[1] if not path.endswith('.gguf') else path.rsplit('/', 1)[1]
+        _load_file(f'https://huggingface.co/{name}/resolve/{version}/{inside}', target + '.part', size)
+        _checked(target + '.part', hashlib.sha256(), sha, path)
+        os.replace(target + '.part', target)
+        new += size
+    packages = os.path.join(where, 'python')
+    if not os.path.isdir(packages) and not os.environ.get('STUDIO_PAINTER_PYTHON'):
+        import kit
+        py = kit.torch_python()
+        if not py:
+            raise OSError('the models are here, but they need a Python with PyTorch, transformers and accelerate: set STUDIO_TORCH to one')
+        subprocess.run([py, '-m', 'pip', 'install', '--quiet', '--no-deps', '--target', packages, *p.NEEDS], check=True)
+    return where, new
+
+
 IMAGE3D = {'size': 8124215284}   # TripoSG by VAST-AI and BiRefNet_lite by Peng Zheng, both under the MIT licence.
-EXTRA = {'image3d': (IMAGE3D, fetch_image3d, 'huggingface.co (TripoSG and BiRefNet_lite, MIT licence)'), 'people': (PEOPLE, fetch_people, 'blender.org'), 'cast': (CAST, fetch_cast, 'github.com/raghubirmahato/Hack-Dev-Code')}
+PAINTER = {'size': 14609544094}   # FLUX.2-klein-4B by Black Forest Labs and Wan2.2-TI2V-5B by Wan-AI, both under the Apache 2.0 licence.
+EXTRA = {'painter': (PAINTER, fetch_painter, 'huggingface.co (FLUX.2-klein-4B and Wan2.2-TI2V-5B, Apache 2.0 licence)'), 'image3d': (IMAGE3D, fetch_image3d, 'huggingface.co (TripoSG and BiRefNet_lite, MIT licence)'), 'people': (PEOPLE, fetch_people, 'blender.org'), 'cast': (CAST, fetch_cast, 'github.com/raghubirmahato/Hack-Dev-Code')}
 
 
 def _have():
@@ -337,7 +369,7 @@ def command(what, words):
         return 2
     if 'cast' in words and not CAST['size'] and not any('ana' in _cast(r) for r in (ROOT, BUNDLE)):
         fetch_cast()  # Says why, before anybody is asked.
-    ready = [w for w in words if (w == 'image3d' and all(_image3d().ready(k) for k in _image3d().FILES)) or here(w, res) or (w == 'cast' and any('ana' in _cast(r) for r in (ROOT, BUNDLE)))]
+    ready = [w for w in words if (w == 'painter' and _painter().ready()) or (w == 'image3d' and all(_image3d().ready(k) for k in _image3d().FILES)) or here(w, res) or (w == 'cast' and any('ana' in _cast(r) for r in (ROOT, BUNDLE)))]
     for w in ready:
         print(f'{w}: already there')
     words = [w for w in words if w not in ready]
