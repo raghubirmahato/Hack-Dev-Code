@@ -464,7 +464,7 @@ class Studio:
                     if i == 1:
                         self.say(f'about {(time.time() - a) / 2 * steps / 60:.1f} minutes for {count} frames of {w}x{h}, and one more to develop them')
                     return more
-                z = self.sure(net, lambda: pipe(image=first, prompt_embeds=yes.to('cuda'), negative_prompt_embeds=no.to('cuda'), width=w, height=h, num_frames=count, num_inference_steps=steps,
+                z = self.sure(net, lambda: torch.manual_seed(j.get('seed') or 1) and pipe(image=first, prompt_embeds=yes.to('cuda'), negative_prompt_embeds=no.to('cuda'), width=w, height=h, num_frames=count, num_inference_steps=steps,
                          guidance_scale=j.get('hold') or (1.0 if quick else 5.0), generator=torch.Generator('cuda').manual_seed(j.get('seed') or 1), output_type='latent', callback_on_step_end=tick).frames)
                 net.store.give_way()
                 if j.get('quick'):
