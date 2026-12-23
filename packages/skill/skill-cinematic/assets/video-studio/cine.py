@@ -1510,14 +1510,20 @@ def follow(cam, target, height=None):
     return cam
 
 
+def curves(owner):
+    """All animation curves of an object, a mesh's shapes, a material ... in every version of Blender."""
+    act = owner.animation_data and owner.animation_data.action
+    if not act:
+        return []
+    return list(act.fcurves) if hasattr(act, 'fcurves') else [c for layer in act.layers for strip in layer.strips for bag in strip.channelbags for c in bag.fcurves]
+
+
 def move(obj, keys, ease='BEZIER'):
     """Animate a location: keys {frame: (x, y, z)}; eased like a dolly unless told otherwise."""
     for f, loc in keys.items():
         obj.location = loc
         obj.keyframe_insert('location', frame=f)
-    act = obj.animation_data.action
-    curves = act.fcurves if hasattr(act, 'fcurves') else [c for layer in act.layers for strip in layer.strips for bag in strip.channelbags for c in bag.fcurves]
-    for c in curves:
+    for c in curves(obj):
         for k in c.keyframe_points:
             k.interpolation = ease
 

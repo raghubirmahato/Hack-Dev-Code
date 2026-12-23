@@ -15,7 +15,7 @@ python KIT/kit.py run film.py                  # sound and edit
 python KIT/kit.py check film.mp4               # test the result
 ```
 
-Run `doctor` first. `help` and `example` tell everything needed; reading the kit's own code only costs time. Start from the nearest `example` (`walk`, `close`, `ferns`, `dawn` in one forest; `street`, `night`, `living`, `kitchen`, `talk`, `coast`, `product`, `chart`): they are tested, and list the assets they need. If something is missing, say what and how large it is, and ask before installing it. No `python`? Blender brings one: `<Blender folder>/<version>/python/bin/python`. Without Blender you can still edit footage, make motion graphics with titles, and make sound.
+Run `doctor` first. `help` and `example` tell everything needed; reading the kit's own code only costs time. Start from the nearest `example` (`walk`, `close`, `ferns`, `dawn` in one forest; `street`, `stroll`, `night`, `living`, `kitchen`, `talk`, `coast`, `product`, `chart`): they are tested, and list the assets they need. If something is missing, say what and how large it is, and ask before installing it. No `python`? Blender brings one: `<Blender folder>/<version>/python/bin/python`. Without Blender you can still edit footage, make motion graphics with titles, and make sound.
 
 ## How to work
 
@@ -47,14 +47,14 @@ Ten finished people with photographed skin, grown hair, fitted clothes and faces
 
 ```python
 p = people.meet('ana', hair='wavy', loc=(0, 3, 0), detail=3)              # styles: hair.STYLES, colours: hair.COLOURS or hex; strands=20000, cloth=False far away
-motion.act(p, 'walk', path=[(0, 3, 0), (0.4, 0, 0), (0, -4, 0)])          # recorded from real people; motion.moves() lists all. Calm people: 'wait', 'listen'; 'talk' and 'argue' wave both arms
+motion.act(p, 'walk', path=[(0, 3, 0), (0.4, 0, 0), (0, -4, 0)])          # recorded from real people; motion.moves() lists all. Calm people: 'stand', 'wait', 'listen', 'shift weight', 'look around'; 'talk' and 'argue' gesture without a voice
 people.face(p, 'calm'); people.face(p, 'smile', frame=50); people.blink(p) # looks: people.LOOKS, or any of the 52 standard shapes
 motion.look(p, cam, frame=30)                                             # eyes, then head
-people.talk(p, lines, start=1, sound='voice.wav')                         # lips follow create_speech's lines (English, Hindi, Nepali)
+people.talk(p, lines, start=1, sound='voice.wav')                         # after act(): lips, hands, head and brows follow the voice (English, Hindi, Nepali); gestures=0 still hands, 1.5 a stage; also while walking
 cine.follow(cam, p)                                                       # keeps the face sharp
 ```
 
-Clothes and long hair are simulated before the first frame (10-40 s a person): at most five simulated people in a shot. Light a face from the side with a soft `cine.area`, 65-90 mm, `fstop` 2.8.
+Clothes and long hair are simulated before the first frame (20-60 s a person): at most five simulated people in a shot. Light a face from the side with a soft `cine.area`, 65-90 mm, `fstop` 2.8.
 
 Mix kinds and sizes: a forest floor is ground + leaves + ferns + grass + rocks + fallen wood, densest away from the path. Without downloads, stay with looks that suit math: graphics, night, fog, silhouettes, stone, metal, glass.
 

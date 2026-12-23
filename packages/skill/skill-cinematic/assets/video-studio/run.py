@@ -128,6 +128,31 @@ def selftest():
         rise = [b.z - a.z for a, b in zip(combed, moved) if a.z > crown - .03]
         need(max(rise) < .007, f'the hair rises {max(rise) * 1000:.0f} mm off the head')
 
+    def speaking():
+        import math, struct, tempfile, wave
+        # Two loud words and a pause between them stand in for a voice.
+        voice = os.path.join(tempfile.gettempdir(), 'studio-selftest-voice.wav')
+        with wave.open(voice, 'wb') as w:
+            w.setparams((1, 2, 8000, 0, 'NONE', ''))
+            w.writeframes(b''.join(struct.pack('<h', int(9000 * math.sin(i * .5) * max(0, math.sin(i / 8000 * 5)))) for i in range(16000)))
+        last, s.frame_end = s.frame_end, 48
+        p = people.meet(people.names()[1], loc=(4, .5, 0), hair='none', cloth=False, detail=1)
+        motion.act(p, 'stand')
+        people.talk(p, [{'start': .1, 'end': 1.9, 'text': 'this is a test'}], 1, voice)
+        hand, foot = [], []
+        for f in range(1, 49, 3):
+            s.frame_set(f)
+            at = lambda n: p.matrix_world @ p.pose.bones[n].head
+            hand.append(max(at(f'wrist.{q}').z for q in 'LR'))
+            foot.append(at('toe3-1.L'))
+            need(all(at(f'lowerarm01.{q}').z < at(f'upperarm01.{q}').z + .02 for q in 'LR'), 'the elbows fly up')
+        s.frame_end = last
+        os.remove(voice)
+        need(max(hand) - min(hand) > .06, 'the hands do not speak along')
+        slide = max((a - b).length for a, b in zip(foot, foot[1:]))
+        need(slide < .004, f'a standing foot slides {slide * 1000:.0f} mm')
+        need(abs(min(list(p['soles'])[3::3]) + p['soles'][0]) < .001, 'the shoes stand in the ground')
+
     def scans():
         names = [n for r in (library.ROOT, library.BUNDLE) if r and os.path.isdir(r) for n in sorted(os.listdir(r)) if library.has(n)]
         surface = next((n for n in names if os.path.exists(os.path.join(library._folder(n), 'color.jpg'))), None)
@@ -157,7 +182,7 @@ def selftest():
         need(max(light) - min(light) > .2, 'the picture is empty')
         need(way != 'CPU' or not cine.cards(), 'the graphics card is not used')
 
-    for block in (shapes, copies, flying, nature, figure, cloth, scans, cast, moves, picture):
+    for block in (shapes, copies, flying, nature, figure, cloth, scans, cast, speaking, moves, picture):
         began = time.time()
         try:
             with warnings.catch_warnings(record=True) as told:

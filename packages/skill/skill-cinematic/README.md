@@ -57,7 +57,7 @@ A packaged app keeps its resources inside one archive that Python and Blender ca
 | [world.py](assets/video-studio/world.py) | Sky, weather, land, plants, sea, towns, rooms, furniture, planets, people, letters and charts |
 | [places.py](assets/video-studio/places.py) | Whole places from scans: streets, shops, rooms, a kitchen, a coast, with wear and clutter |
 | [people.py](assets/video-studio/people.py), [hair.py](assets/video-studio/hair.py) | The cast: skin, eyes, clothes as simulated cloth, faces that act and speak, hair that is grown and swings |
-| [motion.py](assets/video-studio/motion.py), `moves.npz` | Recorded human motion fitted to the cast, with feet that do not slide |
+| [motion.py](assets/video-studio/motion.py), `moves.npz` | Recorded human motion fitted to the cast, with feet that stand still on the ground, and gestures that follow a voice |
 | [examples.py](assets/video-studio/examples.py) | Tested scenes to start from |
 | [library.py](assets/video-studio/library.py) | Scanned plants, furniture, materials and skies: those that came with the app, and those fetched from Poly Haven on request |
 | [sound.py](assets/video-studio/sound.py) | Instruments, music in 18 styles, places, effects, voices and the mix |

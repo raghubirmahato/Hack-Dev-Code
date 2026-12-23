@@ -535,7 +535,183 @@ def _armless(shape):
     shape.modifiers.move(len(shape.modifiers) - 1, 0)
 
 
-def _drape(o, weight=.35, loose=.055, over=False):
+def _pieces(n, e):
+    """Which points hang together, as one number for every piece."""
+    label = np.arange(n)
+    while True:
+        least = label.copy()
+        np.minimum.at(least, e[:, 0], label[e[:, 1]])
+        np.minimum.at(least, e[:, 1], label[e[:, 0]])
+        if (least == label).all():
+            return label
+        label = least
+
+
+def _stand(rig, got, shape):
+    """Notes where the soles are, shoes included, and lifts the person so that they stand on the ground and not in it."""
+    B = rig.data.bones
+    if 'foot.L' not in B or 'toe3-1.L' not in B:
+        return
+    low = [o for o in got if o.type == 'MESH' and ' wear ' in o.name and o.get('solid')]
+    into, sets = rig.matrix_world.inverted(), []
+    for o in low + ([shape] if shape else []):
+        q = np.array([into @ o.matrix_world @ v.co for v in o.data.vertices])
+        if q[:, 2].min() < .06:
+            sets.append(q)
+            break
+    if not sets:
+        return
+    q, out = sets[0], []
+    for s in 'LR':
+        ball = B[f'toe3-1.{s}'].head_local
+        m = q[(np.sign(q[:, 0]) == np.sign(ball.x)) & (q[:, 2] < q[:, 2].min() + .10)]
+        back, front = np.percentile(m[:, 1], 97), np.percentile(m[:, 1], 3)   # They face -y.
+        for y in (back, ball.y, front):
+            near = m[abs(m[:, 1] - y) < .018]
+            out.append((float(near[:, 0].mean()), float(y), float(near[:, 2].min())))
+    up = -min(p[2] for p in out)
+    rig.location.z += up
+    rig['soles'] = [up] + [v for p in out for v in p]
+
+
+def _tailor(o, tree, rig, fine=True):
+    """Ready-made clothes copy the body like a second skin. Real ones bridge its hollows, hang from what stands out, and have room:
+    trousers fall straight from the knee. Then the mesh gets fine enough to fold. tree: the resting body."""
+    from mathutils.bvhtree import BVHTree
+    me, w = o.data, o.matrix_world.copy()
+    n = len(me.vertices)
+    co = np.array([w @ v.co for v in me.vertices])
+    e = np.empty(len(me.edges) * 2, int)
+    me.edges.foreach_get('vertices', e)
+    e = e.reshape(-1, 2)
+    if o.get('layers'):   # What lies hidden under another layer is cut away, or it would come through when they move.
+        label = _pieces(n, e)
+        ids, size = np.unique(label, return_counts=True)
+        gone, normal = set(), np.array([p.normal for p in me.polygons]) @ np.array(w.to_3x3().inverted_safe())
+        faces = [tuple(p.vertices) for p in me.polygons]
+        own = np.array([label[f[0]] for f in faces])
+        trees = {i: BVHTree.FromPolygons([tuple(c) for c in co], [f for f, j in zip(faces, own) if j == i]) for i in ids[size > 150]}
+        under = np.zeros(n, bool)
+        for k, f in enumerate(faces):
+            c, d = co[list(f)].mean(0), Vector(normal[k]).normalized()
+            if any(i != own[k] and t.ray_cast(Vector(c) + d * .0005, d, .045)[0] is not None for i, t in trees.items()):
+                under[list(f)] = True
+        open_ = ~under
+        for _ in range(max(2, round(.10 / float(np.median(np.linalg.norm(co[e[:, 0]] - co[e[:, 1]], axis=1)))))):   # A hand's breadth from the edge of the upper layer everything stays.
+            grow = open_.copy()
+            np.logical_or.at(grow, e[:, 0], open_[e[:, 1]])
+            np.logical_or.at(grow, e[:, 1], open_[e[:, 0]])
+            open_ = grow
+        gone = set(np.flatnonzero(~open_))
+        inward = np.zeros((n, 3))   # What stays under the edge lies closer to the body.
+        for k, f in enumerate(faces):
+            inward[list(f)] -= normal[k]
+        inward /= np.linalg.norm(inward, axis=1, keepdims=True) + 1e-9
+        push = under.astype(float)
+        for _ in range(2):
+            m = np.zeros(n)
+            np.add.at(m, e[:, 0], push[e[:, 1]])
+            np.add.at(m, e[:, 1], push[e[:, 0]])
+            push = np.minimum(push, m / np.bincount(e.reshape(-1), minlength=n).clip(1))
+        back = np.array(w.inverted())
+        me.vertices.foreach_set('co', ((co + inward * (.017 * push)[:, None]) @ back[:3, :3].T + back[:3, 3]).astype(np.float32).reshape(-1))
+        if gone:
+            bm = bmesh.new()
+            bm.from_mesh(me)
+            bm.verts.ensure_lookup_table()
+            bmesh.ops.delete(bm, geom=[bm.verts[i] for i in gone], context='VERTS')
+            bm.to_mesh(me)
+            bm.free()
+    elif o.get('open'):   # Dresses: caps and straps lie on the shoulder and do not stand off it.
+        joints = [np.array(rig.matrix_world @ rig.data.bones[f'upperarm01.{q}'].head_local) for q in 'LR' if f'upperarm01.{q}' in rig.data.bones]
+        new = co.copy()
+        for i, c in enumerate(co):
+            close = max((np.clip((.17 - np.linalg.norm(c - j)) / .07, 0, 1) for j in joints), default=0)
+            hit = tree.find_nearest(Vector(c), .2) if close else (None,)
+            if hit[0] is not None:
+                gap = (Vector(c) - hit[0]).dot(hit[1])
+                if gap > .012:
+                    new[i] = c - np.array(hit[1]) * (gap - .012) * close * .85
+        for _ in range(3):   # Without dents.
+            m, deg = np.zeros_like(new), np.bincount(e.reshape(-1), minlength=n).clip(1)[:, None]
+            np.add.at(m, e[:, 0], new[e[:, 1]])
+            np.add.at(m, e[:, 1], new[e[:, 0]])
+            moved = np.clip(np.linalg.norm(new - co, axis=1) / .01, 0, 1)[:, None]
+            new += (m / deg - new) * .5 * moved
+        back = np.array(w.inverted())
+        me.vertices.foreach_set('co', (new @ back[:3, :3].T + back[:3, 3]).astype(np.float32).reshape(-1))
+    else:
+        near = [tree.find_nearest(Vector(c), .4) for c in co]
+        out_ = np.array([tuple(q[1]) if q[0] is not None else (0, 0, 0) for q in near])
+        used = np.zeros(len(me.edges), int)
+        at = {tuple(sorted(k)): i for i, k in enumerate(map(tuple, e))}
+        for f in me.polygons:
+            for k in f.edge_keys:
+                used[at[tuple(sorted(k))]] += 1
+        rim = np.zeros(n, bool)
+        rim[e[used == 1].reshape(-1)] = True
+        far = np.where(rim, 0.0, 9.0)   # Steps from the nearest hem.
+        for _ in range(8):
+            low = far.copy()
+            np.minimum.at(low, e[:, 0], far[e[:, 1]] + 1)
+            np.minimum.at(low, e[:, 1], far[e[:, 0]] + 1)
+            far = low
+        free = np.clip(far / 4, 0, 1)
+        legs = {}
+        for s_ in 'LR':
+            q = [rig.data.bones.get(f'{b}.{s_}') for b in ('upperleg01', 'lowerleg01', 'foot')]
+            if all(q):
+                legs[s_] = [np.array(rig.matrix_world @ b.head_local) for b in q]
+        trousers = legs and co[:, 2].min() < legs['L'][2][2] + .10 and co[:, 2].max() < legs['L'][0][2] + .25
+        if not trousers and 'neck01' in rig.data.bones:   # A collar keeps the shape it was sewn in.
+            neck = np.array(rig.matrix_world @ rig.data.bones['neck01'].head_local)
+            free *= np.clip((np.linalg.norm(co - neck, axis=1) - .11) / .07, 0, 1)
+        deg = np.bincount(e.reshape(-1), minlength=n).clip(1)[:, None]
+
+        def mean(x):
+            m = np.zeros_like(x)
+            np.add.at(m, e[:, 0], x[e[:, 1]])
+            np.add.at(m, e[:, 1], x[e[:, 0]])
+            return m / deg
+        new = co.copy()
+        for k in range(60):
+            d = mean(new) - new
+            up = (d * out_).sum(1)
+            new += out_ * (np.maximum(up, up * .25 if k < 6 else 0) * free * .8)[:, None]   # Hollows fill, and what stands out stays.
+        room = .007 if trousers else .012 if 'sweater' in o.name else .007
+        new += out_ * (room * free)[:, None]
+        if trousers:
+            tall = legs['L'][0][2] / .92
+            for s_, (hip, knee, ankle) in legs.items():
+                mine = (np.sign(co[:, 0]) == np.sign(knee[0])) & (co[:, 2] < knee[2] + .20 * tall)
+                z = new[mine, 2]
+                f = np.clip((z - ankle[2]) / (knee[2] - ankle[2]), -.3, 2)
+                axis = np.where(f[:, None] < 1, ankle + (knee - ankle) * f[:, None], knee + (hip - knee) * ((z - knee[2]) / (hip[2] - knee[2]))[:, None])[:, :2]
+                ray = new[mine, :2] - axis
+                rad = np.linalg.norm(ray, axis=1)
+                want = np.interp(z, [ankle[2], knee[2], knee[2] + .20 * tall], [.074 * tall, .080 * tall, 0])
+                order = np.argsort(z)
+                k = np.ones(max(5, len(z) // 24))
+                level = np.empty(len(z))
+                level[order] = np.convolve(rad[order], k, 'same') / np.convolve(np.ones(len(z)), k, 'same')   # The mean width at this height.
+                new[mine, :2] = axis + ray * np.clip(want / level, 1, 1.6)[:, None]
+        back = np.array(w.inverted())
+        me.vertices.foreach_set('co', (new @ back[:3, :3].T + back[:3, 3]).astype(np.float32).reshape(-1))
+    me.update()
+    if fine and len(me.edges) and len(me.vertices) < 5000:
+        L = np.array([(w.to_3x3() @ (me.vertices[a].co - me.vertices[b].co)).length for a, b in (q.vertices for q in me.edges)])
+        if np.median(L) > .0175:   # Folds need points a finger's breadth apart.
+            bm = bmesh.new()
+            bm.from_mesh(me)
+            bmesh.ops.subdivide_edges(bm, edges=bm.edges[:], cuts=1, use_grid_fill=True, smooth=.35)
+            bm.to_mesh(me)
+            bm.free()
+            me.update()
+    for f in me.polygons:
+        f.use_smooth = True
+
+
+def _drape(o, weight=.35, loose=.055, over=False, neck=None):
     """Ready-made clothes as real cloth: held at the edges that sit tight, elsewhere only led by the body, so they fold and swing."""
     me = o.data
     used = {}
@@ -554,14 +730,16 @@ def _drape(o, weight=.35, loose=.055, over=False):
         out_ = abs((o.matrix_world @ v.co).x)
         if v.index in rim and not trousers and (out_ > .3 or (far < .32 and out_ < .26)):
             x = 1.0   # Cuffs, collars and armholes.
-        sleeve = 0 if trousers else .97 * min(1, max(0, out_ - .17) / .08)   # Sleeves go with the arm, or it would slip out.
-        g.add([v.index], max(.45 if suit else .03, sleeve, min(1, x)), 'REPLACE')
+        sleeve = 0 if trousers else (.80 if suit else .42) * min(1, max(0, out_ - .17) / .08)   # Sleeves are led by the arm, and free enough to crease.
+        collar = min(1, max(0, (.165 - (o.matrix_world @ v.co - neck).length) / .04)) if neck else 0   # Collars are stiff.
+        g.add([v.index], max(.45 if suit else .03, sleeve, min(1, x), collar), 'REPLACE')
     m = o.modifiers.new('cloth', 'CLOTH')
     c = m.settings
     swing = bool(o.get('open'))   # Skirts are heavy cloth that the air slows, so they do not fly.
     c.quality, c.mass, c.air_damping = 14, weight * (1.6 if swing else 1), .7 if swing else .12
     c.tension_stiffness = c.compression_stiffness = 22
-    c.shear_stiffness, c.bending_stiffness = 8, .35
+    knit = any(q in o.name for q in ('sweater', 'jumper', 'cardigan'))
+    c.shear_stiffness, c.bending_stiffness = 8, 1.6 if knit else .35 if swing or suit else .16   # Wool folds softly and wide, thin cloth sharply.
     c.tension_damping = c.compression_damping = c.shear_damping = 9
     c.bending_damping = .7
     c.vertex_group_mass, c.pin_stiffness = 'held', 1.0
@@ -971,6 +1149,16 @@ def meet(who='ana', loc=(0, 0, 0), turn=0.0, hair=None, colour=None, height=None
     shape = next((o for o in got if o.name.split('.')[0].endswith(' shape')), None)
     for o in got:
         cine.link(o)
+    bpy.context.view_layer.update()
+    _stand(rig, got, shape)
+    bpy.context.view_layer.update()
+    if shape:
+        from mathutils.bvhtree import BVHTree
+        skin_ = BVHTree.FromPolygons([shape.matrix_world @ v.co for v in shape.data.vertices], [tuple(p.vertices) for p in shape.data.polygons])
+        for o in got:
+            if o.type == 'MESH' and ' wear ' in o.name and not o.get('solid'):
+                _tailor(o, skin_, rig, cloth)
+    for o in got:
         if o is shape:
             o.hide_render = True
             o.display_type = 'WIRE'
@@ -982,7 +1170,7 @@ def meet(who='ana', loc=(0, 0, 0), turn=0.0, hair=None, colour=None, height=None
             if ' wear ' in o.name and not o.get('solid'):
                 if cloth and shape:
                     kind = o.name.split(' wear ')[1][0]
-                    _drape(o, over=kind == '0' and any(' wear 1' in q.name and not q.get('solid') for q in got))
+                    _drape(o, neck=rig.matrix_world @ rig.data.bones['neck01'].head_local if 'neck01' in rig.data.bones else None, over=kind == '0' and any(' wear 1' in q.name and not q.get('solid') for q in got))
                 m = o.modifiers.new('thick', 'SOLIDIFY')
                 m.thickness, m.offset, m.use_rim = .0022, -1, True
             skin = o.data.shape_keys and any(k.name.startswith('face ') for k in o.data.shape_keys.key_blocks)
@@ -1115,20 +1303,40 @@ _DEVA = [(0x0905, 0x0906, 'aa'), (0x0907, 0x0908, 'I'), (0x0909, 0x090A, 'U'), (
          (0x093E, 0x093E, 'aa'), (0x093F, 0x0940, 'I'), (0x0941, 0x0943, 'U'), (0x0947, 0x0948, 'E'), (0x0949, 0x094C, 'O'), (0x0964, 0x0964, 'sil')]
 
 
-def talk(rig, lines, start=1, sound=None, strength=1.1):
+def _brows(rig, lines, start, loud, seed=0):
+    """The brows go up with a few of the loud words."""
+    if loud is None:
+        return
+    fps, rnd, last, peaks = bpy.context.scene.render.fps, random.Random(seed + 3), -9, []
+    for i in range(5, len(loud) - 5):
+        if loud[i] == loud[i - 5:i + 6].max() and loud[i] > .8 and i / 50 - last > 1.1 and any(q['start'] <= i / 50 <= q['end'] for q in lines):
+            last = i / 50
+            peaks.append((last, rnd.uniform(.12, .30)))
+    for keys in _keys(rig):
+        moving = {c.data_path for c in cine.curves(keys)}
+        for n, much in (('browInnerUp', 1.0), ('browOuterUpLeft', .7), ('browOuterUpRight', .7)):
+            k = keys.key_blocks.get('face ' + n)
+            if not k or f'key_blocks["{k.name}"].value' in moving:
+                continue
+            rest = k.value
+            for t, a in peaks:
+                for dt, v in ((-.16, 0), (.0, a), (.22, a * .8), (.50, 0)):
+                    k.value = rest + v * much
+                    k.keyframe_insert('value', frame=start + (t + dt) * fps)
+            k.value = rest
+
+
+def talk(rig, lines, start=1, sound=None, strength=1.1, gestures=1.0, seed=0):
     """The mouth speaks: lines [{'start', 'end', 'text'}, ...] in seconds, as create_speech gives them, from frame `start`.
-    sound: the WAV file of the voice, so the mouth opens as far as the voice is loud."""
+    sound: the WAV file of the voice, so the mouth opens as far as the voice is loud, and hands, head and brows go with the loud
+    words. gestures: 0 keeps the hands down, 1 is a conversation, 1.5 a stage; act() must come first. seed: other gestures."""
+    import motion
     s = bpy.context.scene
     fps = s.render.fps
-    loud = None
-    if sound:
-        import wave
-        with wave.open(sound) as w:
-            rate, ch = w.getframerate(), w.getnchannels()
-            x = np.frombuffer(w.readframes(w.getnframes()), np.int16).reshape(-1, ch).mean(1) / 32768
-        h = rate // 50
-        e = np.sqrt((x[:len(x) // h * h].reshape(-1, h) ** 2).mean(1))
-        loud = np.clip(e / (np.percentile(e, 92) + 1e-6), 0, 1.15)
+    loud = motion.loudness(sound) if sound else None
+    if gestures > 0:
+        motion.gesture(rig, lines, start, sound, gestures, seed)
+        _brows(rig, lines, start, loud, seed)
     track = []
     for q in lines:
         parts = _spoken(q['text'])

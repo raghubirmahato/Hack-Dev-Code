@@ -107,13 +107,30 @@ def talk(frames=96, mood=.1):
     """Someone speaks to us at home. voice.wav and voice.json (the lines create_speech returned) lie beside the scene file."""
     # needs: cast and what living() needs
     living(frames)
-    p = people.meet('amara', loc=(-.2, -.6, 0), turn=6, detail=3); motion.act(p, 'talk', begin=2, speed=.8)
+    p = people.meet('amara', loc=(-.2, -.6, 0), turn=6, detail=3); motion.act(p, 'talk', begin=2, speed=.9)
     people.face(p, {'mouthSmile': .22, 'browInnerUp': .08}); people.blink(p, seed=2)
     if os.path.exists('voice.json'): people.talk(p, json.load(open('voice.json', encoding='utf8')), 6, 'voice.wav')
-    a, b = (.25, -2.45, 1.50), (.18, -2.22, 1.50)
-    cam = cine.camera(a, (-.10, -.6, 1.50), 52, 3.5); cine.move(cam, {1: a, frames: b}, 'LINEAR'); cine.follow(cam, p); motion.look(p, cam, 1, 1, .85)
+    a, b = (.30, -3.05, 1.42), (.22, -2.75, 1.42)   # From the waist up: hands speak too.
+    cam = cine.camera(a, (-.10, -.6, 1.31), 47, 3.5); cine.move(cam, {1: a, frames: b}, 'LINEAR'); cine.follow(cam, p); motion.look(p, cam, 1, 1, .85)
     cine.area('key', (-1.3, -2.3, 1.9), (-.2, -.6, 1.5), 1.2, 38, '#fff0dc')
     return dict(bloom=.15)
+
+
+def stroll(frames=96, mood=-.2):
+    """Two people walk towards us along the street in the morning; she tells him something, and he looks at her."""
+    # needs: what street() needs, and voice.wav and voice.json as in talk()
+    places.daylight('kloofendal_48d_partly_cloudy_puresky', (-.8, .55), 1.35, 5.5)
+    places.avenue()
+    way = lambda x: [(x, 3.5, .13), (x, -2.5, .13), (x, -9, .13)]
+    she, he = people.meet('ana', detail=3), people.meet('raj', detail=3)
+    motion.act(she, 'stroll', path=way(-5.1), begin=.2); motion.act(he, 'stroll', path=way(-5.95), begin=1.3)
+    people.face(she, 'calm'); people.face(he, 'calm'); people.blink(she, seed=3); people.blink(he, seed=8)
+    if os.path.exists('voice.json'): people.talk(she, json.load(open('voice.json', encoding='utf8')), 6, 'voice.wav')
+    motion.look(she, he, 30, 12, .5, until=74); motion.look(he, she, 12, 14, .6)
+    a = (-5.75, -4.2, 1.42); cam = cine.camera(a, (-5.5, 3, 1.05), 42, 4)
+    cine.move(cam, {1: a, frames: (-5.75, -7.4, 1.42)}, 'LINEAR'); cine.follow(cam, she)
+    cine.area('fill', (-3.2, -3.5, 2.6), (-5.4, 1, 1.4), 2.0, 90, '#ffeede')
+    return dict(bloom=.2)
 
 
 def street(frames=96, mood=-.25):
