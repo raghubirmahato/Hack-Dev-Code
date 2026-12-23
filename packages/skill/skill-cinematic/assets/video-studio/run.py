@@ -113,6 +113,14 @@ def selftest():
         tilt = eyes[0] - eyes[1]
         need(abs(tilt.z) < .3 * tilt.length, 'the head hangs to one side')
         need(any('zone lips' in o.data.attributes and o.data.materials[0].get('crisp') for o in s.objects if o.type == 'MESH' and len(o.data.materials)), 'the skin is not renewed')
+        # A tooth keeps its shape when the mouth opens, and the lower row goes down with the jaw.
+        teeth = next(o for o in s.objects if o.type == 'MESH' and 'tooth' in o.data.attributes)
+        rest, wide = teeth.data.shape_keys.key_blocks[0].data, teeth.data.shape_keys.key_blocks['say aa'].data
+        solid = [q.value > .5 for q in teeth.data.attributes['tooth'].data]
+        bent = max(abs((wide[a].co - wide[b].co).length - (rest[a].co - rest[b].co).length) for a, b in (e.vertices for e in teeth.data.edges) if solid[a] and solid[b])
+        need(bent < 2e-5, f'the teeth are stretched by {bent * 1000:.2f} mm')
+        drop = [(teeth.matrix_world.to_3x3() @ (wide[i].co - rest[i].co)).z for i in range(len(rest)) if solid[i]]
+        need(min(drop) < -.004 and max(drop) < 1e-5, 'the lower teeth do not follow the jaw')
         # Beside a parting the hair lies low, also after it has been moved.
         guides = next(o for o in s.objects if o.name.startswith('hair guides')).data
         combed, moved = ([k.co.copy() for k in b.data] for b in (guides.shape_keys.key_blocks[0], guides.shape_keys.key_blocks[-1]))

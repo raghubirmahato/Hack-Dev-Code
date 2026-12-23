@@ -119,12 +119,13 @@ def flesh(name, image, tone=None, oil=.5, age=.0, sweat=0.0, hair=None):
     img = image if not isinstance(image, str) else bpy.data.images.load(image, check_existing=True)
     uv = t.add('ShaderNodeUVMap').outputs[0]
     zone = lambda n: t.add('ShaderNodeAttribute', attribute_name=n).outputs['Fac']
-    lips, flush, lids, shine = zone('zone lips'), zone('zone flush'), zone('zone lids'), zone('zone shine')
+    lips, flush, lids, shine, socket = zone('zone lips'), zone('zone flush'), zone('zone lids'), zone('zone shine'), zone('zone socket')
     col = t.add('ShaderNodeTexImage', {'Vector': uv}, image=img, interpolation='Cubic').outputs[0]
     sat, val = tone or (1.0, .86)
     # Painted eye shadow in the photograph would glow like a burn. Dark skin has none, and would turn grey.
     pale = t.ramp(t.add('ShaderNodeSeparateColor', {0: col}, mode='HSV').outputs[2], [(.45, 0.0), (.85, 1.0)])
-    col = t.add('ShaderNodeHueSaturation', {'Color': col, 'Saturation': t.math('SUBTRACT', sat, t.math('MULTIPLY', t.math('MULTIPLY', lids, pale), .55)), 'Value': val, 'Fac': 1.0}).outputs[0]
+    calm = t.math('ADD', t.math('MULTIPLY', lids, .46), t.math('MULTIPLY', socket, .28))   # In the hollow round the eye light bounces from skin to skin and deepens its colour.
+    col = t.add('ShaderNodeHueSaturation', {'Color': col, 'Hue': t.math('SUBTRACT', .5, t.math('MULTIPLY', t.math('MULTIPLY', socket, pale), .012)), 'Saturation': t.math('SUBTRACT', sat, t.math('MULTIPLY', calm, pale)), 'Value': val, 'Fac': 1.0}).outputs[0]
     v = t.coords('Object')
     # Blood is not spread evenly: blotches, and small marks.
     blotch = t.ramp(t.noise(v, 22, 7, .6), [(.35, 0.0), (.7, 1.0)])
@@ -146,8 +147,8 @@ def flesh(name, image, tone=None, oil=.5, age=.0, sweat=0.0, hair=None):
     roots = zone('roots')
     col = t.mix(t.math('MULTIPLY', roots, .62), col, hair or '#2a1a12', 'MIX')
     # Lips: creases that run up and down, darker inside.
-    crease = t.noise(t.add('ShaderNodeMapping', {'Vector': v, 'Scale': (900, 300, 130)}).outputs[0], 1, 4, .6, .5)
-    col = t.mix(t.math('MULTIPLY', lips, t.ramp(crease, [(.35, .55), (.6, 0.0)])), col, '#7a3a3a', 'MULTIPLY')
+    crease = t.noise(t.add('ShaderNodeMapping', {'Vector': v, 'Scale': (620, 260, 150)}).outputs[0], 1, 4, .6, .5)
+    col = t.mix(t.math('MULTIPLY', lips, t.ramp(crease, [(.35, .36), (.6, 0.0)])), col, '#7a3a3a', 'MULTIPLY')
     t.l.new(col, p.inputs['Base Color'])
     # Lids are thin and lie on the eye: light does not travel through them as through a cheek.
     t.l.new(t.math('SUBTRACT', .15, t.math('MULTIPLY', lids, .06)), p.inputs['Subsurface Weight'])
@@ -167,7 +168,7 @@ def flesh(name, image, tone=None, oil=.5, age=.0, sweat=0.0, hair=None):
     fold = t.noise(t.add('ShaderNodeMapping', {'Vector': v, 'Scale': (60, 60, 190)}).outputs[0], 1, 5, .6, .4)
     n = t.bump(fold, .10 + .5 * age, .0012)
     n = t.bump(t.math('MULTIPLY', h, smooth), .60, .0006, n)
-    n = t.bump(t.math('MULTIPLY', crease, lips), .55, .0011, n)
+    n = t.bump(t.math('MULTIPLY', crease, lips), .42, .0011, n)
     t.l.new(n, p.inputs['Normal'])
     grease = t.math('ADD', t.math('MULTIPLY', t.ramp(t.noise(v, 30, 5), [(.35, 0.0), (.65, 1.0)]), .5), t.math('MULTIPLY', shine, .55))
     rough = t.math('SUBTRACT', .60 - .10 * oil, t.math('MULTIPLY', grease, .18 * oil + .12 * sweat))
@@ -178,6 +179,28 @@ def flesh(name, image, tone=None, oil=.5, age=.0, sweat=0.0, hair=None):
     t.l.new(t.math('ADD', .08 + .5 * sweat, t.math('MULTIPLY', lips, .08)), p.inputs['Coat Weight'])
     p.inputs['Coat Roughness'].default_value, p.inputs['Coat IOR'].default_value = .30 - .15 * sweat, 1.45
     p.inputs['Sheen Weight'].default_value, p.inputs['Sheen Roughness'].default_value = .06, .35
+    return m
+
+
+def enamel(name, image):
+    """Teeth and gums. image: the picture of the gums. The mesh says what is tooth, how near the biting edge, and which tooth (see _teeth)."""
+    m, t, p, out = cine.material(name)
+    fac = lambda n: t.add('ShaderNodeAttribute', attribute_name=n).outputs['Fac']
+    tooth, edge, own, v = fac('tooth'), fac('tooth edge'), fac('tooth own'), t.coords('Object')
+    # Ivory at the neck, whiter in the middle, greyer and clearer at the edge; no two teeth have quite the same colour.
+    white = t.mix(t.ramp(edge, [(.05, 0.0), (.55, 1.0)]), '#d8c7a8', '#ebe3d5')
+    white = t.mix(t.math('MULTIPLY', t.ramp(edge, [(.72, 0.0), (1.0, 1.0)]), .55), white, '#c3c2bd')
+    white = t.mix(t.math('MULTIPLY', own, .30), white, '#e2d3b6', 'MULTIPLY')
+    white = t.mix(t.math('MULTIPLY', t.ramp(t.noise(v, 420, 4, .6), [(.4, 0.0), (.7, 1.0)]), .16), white, '#e4d8c0', 'MULTIPLY')
+    pic = t.add('ShaderNodeTexImage', {'Vector': t.add('ShaderNodeUVMap').outputs[0]}, image=image, interpolation='Cubic').outputs[0]
+    gum = t.add('ShaderNodeHueSaturation', {'Color': pic, 'Saturation': .72, 'Value': 1.15}).outputs[0]
+    t.l.new(t.mix(tooth, gum, white), p.inputs['Base Color'])
+    t.l.new(t.math('ADD', .30, t.math('MULTIPLY', tooth, -.10)), p.inputs['Roughness'])
+    p.inputs['IOR'].default_value = 1.5
+    p.inputs['Subsurface Weight'].default_value, p.inputs['Subsurface Radius'].default_value, p.inputs['Subsurface Scale'].default_value = .30, (.0016, .0010, .0007), 1.0
+    p.inputs['Coat Weight'].default_value, p.inputs['Coat Roughness'].default_value, p.inputs['Coat IOR'].default_value = .45, .06, 1.34   # Always wet.
+    ridge = t.noise(t.add('ShaderNodeMapping', {'Vector': v, 'Scale': (700, 700, 110)}).outputs[0], 1, 3, .5)
+    t.l.new(t.bump(ridge, .10, .0004), p.inputs['Normal'])
     return m
 
 
@@ -759,11 +782,12 @@ def _zones(body, rig):
         np.minimum.at(low, e[:, 0], lips[e[:, 1]])
         np.minimum.at(low, e[:, 1], lips[e[:, 0]])
         lips = low
-    lids = moved('eyeBlinkLeft', 'eyeBlinkRight', full=.45)
+    lids, socket = moved('eyeBlinkLeft', 'eyeBlinkRight', full=.45), np.zeros(n)
     for name in ('eye.L', 'eye.R'):   # The wet edge that lies on the eye belongs to the lid as well.
         if name in rig.data.bones:
             ball = np.array(body.matrix_world.inverted() @ rig.matrix_world @ rig.data.bones[name].head_local)
-            lids = np.maximum(lids, np.clip((.0185 - np.linalg.norm(rest - ball, axis=1)) / .003, 0, 1))
+            far = np.linalg.norm(rest - ball, axis=1)
+            lids, socket = np.maximum(lids, np.clip((.0185 - far) / .003, 0, 1)), np.maximum(socket, np.clip((.038 - far) / .016, 0, 1))
     nose = moved('noseSneerLeft', 'noseSneerRight', full=.6)
     flush = np.clip(moved('cheekSquintLeft', 'cheekSquintRight', full=.7) * .8 + nose * .7 + group('ears') * .7, 0, 1) * (1 - lids) * (1 - lips)
     shine = nose.copy()
@@ -772,9 +796,101 @@ def _zones(body, rig):
         x, y, z = (rest - eye).T
         brow = np.exp(-(x / .038) ** 2) * np.clip((z - .018) / .012, 0, 1) * np.clip((.075 - z) / .02, 0, 1) * (y < .03)
         shine = np.clip(shine + brow * .8 + np.exp(-(x / .012) ** 2) * ((z < .01) & (z > -.05) & (y < 0)), 0, 1)
-    for name, value in (('zone lips', lips), ('zone lids', lids), ('zone flush', flush), ('zone shine', shine)):
+    for name, value in (('zone lips', lips), ('zone lids', lids), ('zone flush', flush), ('zone shine', shine), ('zone socket', socket)):
         a = me.attributes.get(name) or me.attributes.new(name, 'FLOAT', 'POINT')
         a.data.foreach_set('value', value.astype(np.float32))
+
+
+def _teeth(part, body, rig):
+    """Teeth are bone: the upper row stays with the skull and the lower one swings with the jaw, whatever the lips do. The
+    tongue lies on the jaw and lifts its tip for the sounds it makes. Also marks tooth and gum, and closes the rows."""
+    me, bones = part.data, rig.data.bones
+    group = part.vertex_groups.get('jaw')
+    if 'jaw' not in bones or not (group or 'tongue' in part.name) or not (body.data.shape_keys and me.shape_keys):
+        return
+    into = np.array(rig.matrix_world.inverted() @ part.matrix_world)
+    back = np.linalg.inv(into)
+    skin_into = np.array(rig.matrix_world.inverted() @ body.matrix_world)
+
+    def points(k, m):
+        a = np.empty(len(k.data) * 3)
+        k.data.foreach_get('co', a)
+        return a.reshape(-1, 3) @ m[:3, :3].T + m[:3, 3]
+    ref = me.shape_keys.reference_key
+    own, skin = points(ref, into), points(body.data.shape_keys.reference_key, skin_into)
+    n, tongue = len(own), 'tongue' in part.name
+    low = np.ones(n)
+    if not tongue:
+        low = np.zeros(n)
+        for v in me.vertices:
+            low[v.index] = next((q.weight for q in v.groups if q.group == group.index), 0.0)
+        e = np.empty(len(me.edges) * 2, int)
+        me.edges.foreach_get('vertices', e)
+        e, label = e.reshape(-1, 2), np.arange(n)
+        while True:   # Which points hang together: every tooth is a piece of its own, the gums are the largest.
+            least = label.copy()
+            np.minimum.at(least, e[:, 0], label[e[:, 1]])
+            np.minimum.at(least, e[:, 1], label[e[:, 0]])
+            if (least == label).all():
+                break
+            label = least
+        ids, size = np.unique(label, return_counts=True)
+        tooth, edge, tint = np.zeros(n), np.zeros(n), np.zeros(n)
+        rows = {True: [], False: []}
+        for i in ids[ids != ids[size.argmax()]]:
+            w = np.flatnonzero(label == i)
+            rows[bool(low[w].mean() > .5)].append(w)
+        rng = np.random.default_rng(len(part.name))
+        for lower, row in rows.items():
+            row.sort(key=lambda w: math.atan2(own[w, 0].mean(), own[:, 1].max() - own[w, 1].mean()))
+            mid = np.array([own[w].mean(0) for w in row])
+            for k, w in enumerate(row):
+                along = (mid[min(k + 1, len(row) - 1)] - mid[max(k - 1, 0)]) * (1, 1, 0)
+                along /= np.linalg.norm(along) + 1e-9
+                d = own[w] - mid[k]
+                h = d[:, 2] if lower else -d[:, 2]
+                h = (h - h.min()) / (np.ptp(h) + 1e-9)
+                own[w] += np.outer(d @ along, along) * (TIGHT * (.35 + .65 * h))[:, None]   # Neighbours touch near the edge and part at the gum.
+                tooth[w], edge[w], tint[w] = 1, h, rng.random()
+        for name, value in (('tooth', tooth), ('tooth edge', edge), ('tooth own', tint)):
+            a = me.attributes.get(name) or me.attributes.new(name, 'FLOAT', 'POINT')
+            a.data.foreach_set('value', value.astype(np.float32))
+    hinge, end = np.array(bones['jaw'].head_local), np.array(bones['jaw'].tail_local)
+    chin = (abs(skin[:, 0]) < .012) & (skin[:, 1] < end[1] - .012) & (abs(skin[:, 2] - end[2] - .011) < .013)   # Skin that lies on the bone, clear of the lip.
+    if not chin.any():
+        return
+    at = skin[chin].mean(0)
+    tip = np.clip((own[:, 1].min() + .022 - own[:, 1]) / .018, 0, 1) ** 1.5
+
+    def put(k, co):
+        k.data.foreach_set('co', ((co - into[:3, 3]) @ np.linalg.inv(into[:3, :3]).T).reshape(-1).astype(np.float32))
+    put(ref, own)
+    me.vertices.foreach_set('co', ((own - into[:3, 3]) @ np.linalg.inv(into[:3, :3]).T).reshape(-1).astype(np.float32))
+    for k in body.data.shape_keys.key_blocks:
+        if not k.name.startswith(('face ', 'say ')):
+            continue
+        mine = me.shape_keys.key_blocks.get(k.name)
+        new = own.copy()
+        if k.name.startswith(('face jaw', 'say ')):
+            go = (points(k, skin_into) - skin)[chin].mean(0)
+            r = at - hinge
+            turn = -go[2] / max(-r[1], .02)   # The chin goes down as the jaw turns about its hinge; what is left is a slide.
+            c, q = math.cos(turn), math.sin(turn)
+            spin = np.array([[1, 0, 0], [0, c, -q], [0, q, c]])
+            slide = go - (spin @ r - r)
+            new += ((own - hinge) @ spin.T + hinge + slide - own) * low[:, None]
+        if tongue and k.name[4:] in _TIP:
+            new += np.outer(tip, _TIP[k.name[4:]])
+        if mine is None:
+            if np.abs(new - own).max() < 2e-5:
+                continue
+            mine = part.shape_key_add(name=k.name)
+            mine.value = 0
+        put(mine, new)
+
+
+TIGHT = .09   # How much wider the teeth are than the model has them.
+_TIP = {'TH': (0, -.007, .003), 'DD': (0, -.001, .006), 'nn': (0, -.001, .006), 'RR': (0, .003, .004)}   # Where the tip of the tongue goes.
 
 
 def _gaze(eyes, rig):
@@ -811,6 +927,8 @@ def _renew(m):
         calm = next((q for q in nodes if q.type == 'HUE_SAT'), None)
         calm = tuple(calm.inputs[k].default_value for k in ('Hue', 'Saturation', 'Value')) if calm else (.5, .9, .8)
         new = wet_eye(name, pic, (calm[0], calm[1] * .85, calm[2]) if calm[0] <= .5 else (calm[0], calm[1] * 1.15, calm[2] * .72))
+    elif 'teeth' in name:
+        new = enamel(name, pic)
     else:
         tone, age, under = m.get('tone'), m.get('age'), m.get('under hair')
         if tone is None:   # From before these were written down: read them from the nodes.
@@ -869,7 +987,7 @@ def meet(who='ana', loc=(0, 0, 0), turn=0.0, hair=None, colour=None, height=None
                 m.thickness, m.offset, m.use_rim = .0022, -1, True
             skin = o.data.shape_keys and any(k.name.startswith('face ') for k in o.data.shape_keys.key_blocks)
             m = o.modifiers.new('fine', 'SUBSURF')
-            m.levels, m.render_levels = 0, 0 if 'brows' in o.name else detail if skin or 'eyes' in o.name else 1
+            m.levels, m.render_levels = 0, 0 if 'brows' in o.name else detail if skin or 'eyes' in o.name else 2 if 'teeth' in o.name and detail > 1 else 1
     rig.parent = root
     bpy.context.view_layer.update()
     body = next(o for o in got if o.type == 'MESH' and 'scalp' in o.vertex_groups)
@@ -881,6 +999,10 @@ def meet(who='ana', loc=(0, 0, 0), turn=0.0, hair=None, colour=None, height=None
             _renew(o.data.materials[0])
         if kind.endswith(' eyes'):
             _gaze(o, rig)
+        elif kind.endswith((' teeth', ' tongue')):
+            _teeth(o, seen, rig)
+            if kind.endswith(' teeth') and 'tooth' in o.data.attributes:
+                _renew(o.data.materials[0])
         elif kind.endswith(' eyelashes'):
             q = next(q for q in o.data.materials[0].node_tree.nodes if q.type == 'BSDF_PRINCIPLED')
             for link in list(q.inputs['Base Color'].links):
