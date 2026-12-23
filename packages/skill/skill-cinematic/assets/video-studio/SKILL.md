@@ -13,19 +13,22 @@ python KIT/kit.py still scene.py harbour       # one draft picture in seconds
 python KIT/kit.py shot scene.py harbour        # all frames, into frames/harbour_%04d.png
 python KIT/kit.py model thing.py kettle        # build one 3D model, inspect it, see it from all sides
 python KIT/kit.py sculpt photo.png --name owl  # a picture into a solid 3D model
+python KIT/kit.py reel raw --voice memo.wav --say "What is said."   # raw clips into a finished film
 python KIT/kit.py run film.py                  # sound and edit
 python KIT/kit.py check film.mp4               # test the result
 ```
 
 Run `doctor` first. `help` and `example` tell everything needed; reading the kit's own code only costs time. Start from the nearest `example` (`walk`, `close`, `ferns`, `dawn` in one forest; `street`, `stroll`, `night`, `living`, `kitchen`, `talk`, `coast`, `product`, `chart`): they are tested, and list the assets they need. If something is missing, say what and how large it is, and ask before installing it. No `python`? Blender brings one: `<Blender folder>/<version>/python/bin/python`.
 
+**Clips or a recording to edit?** `kit.py reel` (or `talk`) is your first step after `read_audio`, before any study: it repairs, cuts, grades, captions and delivers in a minute. Hand that over, then improve it with `kit.py guide edit`.
+
 ## How to work
 
 1. **Understand.** With a reference video, run `kit.py brief video.mp4 study` and look at every contact sheet with `read_image`: note light direction, palette, lens, camera moves, shot lengths, what each cut or sound marks. Copy the *craft*, not protected characters, logos, music or a real person's face.
-2. **Write the shot list** in a file: for each shot its seconds, what is seen, the one thing the eye should land on, light, lens, camera move, and its sound. A 15 s film needs 5-9 shots. Vary size: wide, medium, close, detail. Change only what the person has not decided.
+2. **Write the shot list** in a file: for each shot its seconds, what is seen, the one thing the eye should land on, light, lens, camera move, and its sound. A 15 s film needs 5-9 shots. Vary size: wide, medium, close, detail.
 3. **Build** one function per shot in `scene.py`. Start from the building blocks, then add what makes it *this* place.
 4. **Look.** Render a still of every shot and open it with `read_image`. Compare it with the shot list and judge it hard (list below). Fix and repeat; two to four rounds is normal. Never render frames of a shot whose still you have not seen.
-5. **Shoot** at `--quality good` (Full HD) in the background, `final` for the version you deliver. Draft is half size and only for stills: a film from drafts looks blurry and will be rejected. Always deliver at least 1080p at 24 fps; a "quick" video is a shorter one. If `shot` reports the processor instead of the graphics card, say so. Frames already made are kept, so a stopped render continues. Settle light and camera on stills first: changing them later means shooting again. `shot` prints seconds per frame: tell the person if it will take long.
+5. **Shoot** at `--quality good` (Full HD) in the background, `final` for the version you deliver. Draft is half size and only for stills: a film from drafts looks blurry and will be rejected. Always deliver at least 1080p at 24 fps. If `shot` reports the processor instead of the graphics card, say so. Frames already made are kept, so a stopped render continues. Settle light and camera on stills first: changing them later means shooting again. `shot` prints seconds per frame: tell the person if it will take long.
 6. **Score and cut** in `film.py`, then `check` it, take a few frames with `edit.frame()`, look at them, and fix what is wrong.
 7. **Deliver** the file with its length and size, and say honestly what is not as good as asked.
 
@@ -130,7 +133,6 @@ print(check('film.mp4', film.cuts, film))
 - **Sync is two things:** put cuts on `beats`, and put a sound on every visible action (a step, a landing, a flash) at its own frame: time = shot start + (frame - 1) / fps.
 - **Layers:** music, the sound of the place, effects, voice. Always give a place its sound. Let it go quiet just before the biggest moment.
 - **Voice:** use the `create_speech` tool (English, Hindi, Nepali), one caption per line; it returns the times for `captions`. The music moves out of the way of the `'voice'` bus by itself. `sound.say` is a plainer stand-in.
-- **The person's raw clips or voice:** `kit.py guide edit` first. `edits.reel()` or `edits.talk()` makes a repaired, graded, captioned film in one call; then improve it (green screen, tracking, slow motion, matching).
 - **Pace:** calm 3-5 s a shot, trailer 1-2 s, action under 1 s. Mostly plain cuts.
 - **The person's own footage or music:** `film.shot('clip.mp4', 3, start=12, keep=.8)` with `film.own_sound(mix)`; `listen('song.mp3')` gives beats and hits. Never overwrite their files.
 - You cannot hear the result: say that you measured it with `check`.

@@ -12,6 +12,9 @@
     python kit.py find [hdri|texture|model] word ...  scanned real plants, rocks, furniture, materials and skies, with sizes
     python kit.py get NAME ... [2k] [--yes]           fetch them; ask the person first. "cast" fetches the ten people
     python kit.py have                                what is already here
+    python kit.py reel CLIPS|FOLDER [--voice memo.wav] [--say "what is said"] [--out reel.mp4] [--size 1080x1920] [--look "film print"] [--tune calm | --song x.mp3] [--title T]
+                                                      raw clips into a finished film: repairs, matching, cuts, clean voice, music, captions
+    python kit.py talk FILM [--name N --what W] [--say "..."] [--out talk.mp4]      the same for somebody who speaks to the camera
     python kit.py run film.py                         run an editing script that imports edit, sound
     python kit.py brief FILM FOLDER [frames]          take a film apart, shot by shot
     python kit.py check FILM                          test a finished film
@@ -321,7 +324,7 @@ def driver_cache():
 
 
 def main(argv):
-    if not argv or argv[0] not in ('doctor', 'selftest', 'help', 'guide', 'still', 'shot', 'model', 'sculpt', 'run', 'brief', 'check', 'find', 'get', 'have', 'example'):
+    if not argv or argv[0] not in ('doctor', 'selftest', 'help', 'guide', 'still', 'shot', 'model', 'sculpt', 'reel', 'talk', 'run', 'brief', 'check', 'find', 'get', 'have', 'example'):
         print(__doc__)
         return 2
     what, rest = argv[0], argv[1:]
@@ -377,7 +380,7 @@ def main(argv):
     exe = python()
     if not exe or not shutil.which('ffmpeg'):
         return doctor()
-    command = rest if what == 'run' else [os.path.join(HERE, 'edit.py'), what, *rest]
+    command = rest if what == 'run' else [os.path.join(HERE, 'edits.py'), what, *rest] if what in ('reel', 'talk') else [os.path.join(HERE, 'edit.py'), what, *rest]
     return subprocess.run([exe, *command], env={**os.environ, 'PYTHONPATH': HERE + os.pathsep + os.environ.get('PYTHONPATH', ''), 'PYTHONDONTWRITEBYTECODE': '1'}).returncode
 
 

@@ -75,20 +75,9 @@ EDIT = """\
 
 `python KIT/kit.py guide edit` prints this; `kit.py help post` and `kit.py help desk` list every tool. All of it runs in an editing script with `kit.py run film.py`. The person's own files are never changed.
 
-## A finished first version first
+## A finished film first
 
-Before any fine work, make a whole film in one call and look at it. It repairs shake, light, colour and voice, matches the shots, cuts on the speech, adds quiet music and live captions, checks itself, and writes a sheet of pictures:
-
-```python
-from edits import reel, talk                                     # save as film.py; run with: kit.py run film.py
-lines = 'What is said. Word for word.'                         # plain text; the times of the words are found by themselves
-reel(['raw/sea.mp4', ('raw/street.mp4', 2.5)], voice='raw/memo.wav', lines=lines, out='reel.mp4', look='film print', tune='calm')
-talk('raw/interview.mp4', name='Ana Lind', what='Marine biologist', lines=lines, out='talk.mp4')
-```
-
-What is said comes from the person or from `read_audio`; if that hears a noisy recording wrong, clean it first (`python KIT/desk.py voice raw/memo.wav clean.wav`) and correct odd words by sense. No speech recogniser needs to be installed, and the kit's source need not be read.
-
-Open the sheet, name the two or three weakest things, change those, and deliver. `kit.py example reel` prints the whole edit, to copy when it must become something else. Three rounds are usual; people wait for a film, not for a study of their files.
+`python KIT/kit.py reel raw --voice memo.wav --say "What is said." --out reel.mp4` (or `talk` for somebody who speaks to the camera) makes the whole film in about a minute: it splits, repairs and matches the shots, cuts on the speech, cleans the voice, adds music and live captions, checks itself and writes a sheet of pictures. Run it as soon as you know what is said (`read_audio`; correct odd words by sense). It finds the times of the words by itself, so no speech recogniser is needed. **That film is the delivery.** Then change what is clearly wrong or what the person asked for beyond it, one thing at a time, for at most three rounds. `kit.py example reel` prints the edit, to copy when it must become something else. What follows is for that.
 
 ## The order professionals work in
 
