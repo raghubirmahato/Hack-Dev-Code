@@ -101,7 +101,7 @@ export class BrainService extends Service {
   static Config: s<Config> = s.object({
     dbPath: s.string().description('The knowledge base file; empty uses memory/brain.sqlite in the Hack Dev Code home.'),
     autoRecall: s.boolean().default(true).description('Add what a request brings to mind (studied passages, facts, playbooks) to it.'),
-    recallChars: s.natural().min(200).max(20_000).default(1_200).description('Most characters added to one request.'),
+    recallChars: s.natural().min(200).max(20_000).default(2_400).description('Most characters added to one request.'),
     sleepHours: s.natural().max(24 * 30).default(24).description('Hours between clean-ups of unused links; 0 turns them off.'),
   })
 
@@ -255,7 +255,7 @@ export class BrainService extends Service {
   async bringToMind(session: Session, cue: string): Promise<string> {
     const shown = this.shown.get(session) ?? new Set<string>()
     this.shown.set(session, shown)
-    let left = this.config.recallChars ?? 1_200
+    let left = this.config.recallChars ?? 2_400
     const lines: string[] = []
     const take = (key: string, line: string): boolean => {
       if (shown.has(key) || line.length > left) return false
@@ -293,7 +293,7 @@ export class BrainService extends Service {
       const here = (book: { domain: string }): number => book.domain === `folder:${folder}` ? 1 : 0
       known.sort((a, b) => here(b.book) - here(a.book)
         || b.book.successCount - b.book.failureCount - (a.book.successCount - a.book.failureCount))
-      for (const { book } of known.slice(0, 3)) {
+      for (const { book } of known.slice(0, 6)) {
         const elsewhere = book.domain.startsWith('folder:') && here(book) === 0 ? ' (learned in another folder: check that it holds here)' : ''
         take(`b${book.id}`, `- Playbook "${book.name}"${elsewhere}: ${book.trigger} Steps: ${book.steps.join('; ')}`)
       }

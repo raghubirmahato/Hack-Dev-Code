@@ -29,7 +29,7 @@ Ask an agent to learn something: "study this book: D:/books/python.pdf", or "lea
 |---|---|---|
 | `dbPath` | `''` | The knowledge base file; empty uses `memory/brain.sqlite` in the Hack Dev Code home. |
 | `autoRecall` | `true` | Add what a request brings to mind to it. |
-| `recallChars` | `1200` | Most characters added to one request. |
+| `recallChars` | `2400` | Most characters added to one request. |
 | `sleepHours` | `24` | Hours between clean-ups of unused links; `0` turns them off. |
 
 - **YouTube** needs [yt-dlp](https://github.com/yt-dlp/yt-dlp) on the search path. Captions in the spoken language are used; without them the sound is transcribed here, which also needs FFmpeg.
@@ -115,7 +115,7 @@ This request brought to mind the following from sources the person had you study
 
 #### Token effect
 
-At most about 350 tokens (`recallChars`), and nothing for most requests.
+At most about 700 tokens (`recallChars`), and nothing for most requests.
 
 #### KV Cache effect
 
