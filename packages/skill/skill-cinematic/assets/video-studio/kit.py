@@ -139,7 +139,24 @@ def doctor():
         print('Blender: missing. Free from blender.org; ask the person before installing it (about 400 MB).')
     print('FFmpeg:', shutil.which('ffmpeg') or 'missing. It is needed for sound and editing; ask the person before installing it.')
     print('Python with numpy:', python() or 'missing. Install numpy, or Blender, which brings its own.')
+    painted()
     return 0 if fine and shutil.which('ffmpeg') and python() else 1
+
+
+def painted():
+    """Say whether films can be painted here, so that nobody has to search the disk for models."""
+    sys.path.insert(0, HERE)
+    import painter
+    import recordist
+    lack = [f'{what} (kit.py get {name}, {size / 1e9:.1f} GB, ask the person first)' for what, name, there, size in
+            (('the painter', 'painter', painter.ready(), painter.SIZE), ('sound and music', 'sounds', recordist.ready(), recordist.SIZE)) if not there]
+    if not torch_python():
+        lack.append('a Python with PyTorch, transformers and accelerate (set STUDIO_TORCH to it)')
+    if lack:
+        print('Painted and photographic films: not yet; missing:', '; '.join(lack))
+    else:
+        print(f'Painted and photographic films: READY, everything is in {painter.folder()}\n  Write film.json (kit.py story prints the form) and run: kit.py story film.json [--quick]. It paints, animates, checks,\n'
+              '  adds sound and music and cuts, all by itself: start it in the background and wait for it. Use its parts only for what it cannot do.')
 
 
 def helps(words_):
