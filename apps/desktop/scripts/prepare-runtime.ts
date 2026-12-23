@@ -4,6 +4,7 @@ import { execFileSync } from 'node:child_process'
 import { chmodSync, cpSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { join } from 'node:path'
+import { setTimeout } from 'node:timers/promises'
 import { parseArgs } from 'node:util'
 import { downloadArtifact } from '@electron/get'
 import extractZip from 'extract-zip'
@@ -19,12 +20,26 @@ const RUNTIME_ROOT = BUILD_PATHS.runtime
 
 type DesktopTarget = ReturnType<typeof desktopTargetPlatform>
 
+/** Get Electron, trying again when the connection drops: even a cached copy is checked against checksums fetched from GitHub. */
+async function downloadElectron(details: Parameters<typeof downloadArtifact>[0]): Promise<string> {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await downloadArtifact(details)
+    } catch (error) {
+      // Only a failed request is worth repeating; a wrong checksum is not.
+      if (attempt === 4 || !(error instanceof TypeError && error.message === 'fetch failed')) throw error
+      console.warn(`desktop runtime: Electron download attempt ${attempt} failed, trying again`)
+      await setTimeout(attempt * 5_000)
+    }
+  }
+}
+
 /** Extract the target Electron distribution and return its embedded Node version. */
 async function prepareElectron({ platform, arch }: DesktopTarget): Promise<string> {
   const require = createRequire(import.meta.url)
   const { version } = require('electron/package.json') as { version: string }
   const archive = await packagingStep(process.env.DSH_DESKTOP_PACKAGING_RUN_DIR, 'download:electron',
-    () => downloadArtifact({ version, platform, arch, artifactName: 'electron', cacheRoot: BUILD_PATHS.downloads }))
+    () => downloadElectron({ version, platform, arch, artifactName: 'electron', cacheRoot: BUILD_PATHS.downloads }))
   rmSync(BUILD_PATHS.electron, { recursive: true, force: true })
   await packagingStep(process.env.DSH_DESKTOP_PACKAGING_RUN_DIR, 'extract:electron', () => extractZip(archive, { dir: BUILD_PATHS.electron }))
   const executable = preparedElectronExecutable(BUILD_PATHS.electron, platform)
