@@ -217,5 +217,12 @@ def learn(model, path, before='diffusion_model.'):
     return done
 
 
+def aside(model, where):
+    """Send what `learn` laid over a network off the card, or back."""
+    for m in model.modules():
+        if getattr(m, 'add', None) is not None:
+            m.add = tuple(None if t is None else t.to(where) for t in m.add)
+
+
 def drop():
     gc.collect(); torch.cuda.empty_cache()

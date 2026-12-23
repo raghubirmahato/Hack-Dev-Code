@@ -2,7 +2,7 @@
 
     python kit.py paint "a tea stall at dusk, oil painting" --out tea.png
     python kit.py paint "a real photograph of the same woman, visible pores" --from frames/close-still.png --out real.png
-    python kit.py animate real.png "she blinks and turns her head, leaves move" --out real.mp4 [--seconds 2] [--size 3840x2160]
+    python kit.py animate real.png "she blinks and turns her head, leaves move" --out real.mp4 [--quick] [--seconds 2] [--size 3840x2160]
     python kit.py enlarge film.mp4 --out film-4k.mp4                     any picture or film, to 3840x2160 or --size
 
 The painter is FLUX.2-klein-4B by Black Forest Labs, the mover Wan2.2-TI2V-5B by Wan-AI, both Apache 2.0; `kit.py get painter` fetches them once.
@@ -350,6 +350,37 @@ class Studio:
         v.enable_tiling(tile_sample_min_height=side, tile_sample_min_width=side, tile_sample_stride_height=side - 32, tile_sample_stride_width=side - 32)
         return v.eval()
 
+    def sketcher(self):
+        """A tiny network that turns the mover's numbers into frames, many times faster (TAEHV by Ollin Boer Bohan, MIT licence)."""
+        torch, F = self.torch, self.torch.nn.functional
+        from safetensors.torch import load_file
+        w = {k[8:]: v.to('cuda', torch.float16) for k, v in load_file(self.d + 'fast/taew2_2.safetensors').items() if k.startswith('decoder.')}
+        conv = lambda n, x: F.conv2d(x, w[n + '.weight'], w.get(n + '.bias'), padding=w[n + '.weight'].shape[-1] // 2)
+
+        def frames(z):
+            """z: (48, t, h, w) as the mover leaves them; yields frames (3, 16 h, 16 w) from 0 to 1."""
+            past, skip = {}, [3]
+
+            def go(x, b):
+                if b == 3:
+                    x = F.pixel_shuffle(conv('conv_out', F.relu(x)), 2)[0]
+                    if skip[0]:
+                        skip[0] -= 1
+                    else:
+                        yield x.float().clamp(0, 1)
+                    return
+                for i in range(3):
+                    n = f'blocks.{b}.mem_blocks.{i}.conv'
+                    old = past.get(n, x * 0)
+                    past[n] = x
+                    x = F.relu(conv(n + '3', F.relu(conv(n + '2', F.relu(conv(n + '1', torch.cat([x, old], 1)))))) + x)
+                x = conv(f'blocks.{b}.time_grow', F.interpolate(x, scale_factor=2))
+                for part in x.chunk(x.shape[1] // w[f'blocks.{b}.conv_out.weight'].shape[1], 1):
+                    yield from go(conv(f'blocks.{b}.conv_out', part), b + 1)
+            for t in range(z.shape[1]):
+                yield from go(F.relu(conv('conv_in', torch.tanh(z[None, :, t].to(torch.float16) / 3) * 3)), 0)
+        return frames
+
     def animate(self, jobs):
         """jobs: [{'image', 'prompt', 'out', 'seconds', 'w', 'h', 'steps', 'seed'}, ...]; 24 frames a second."""
         torch, d, studio = self.torch, self.d, self
@@ -362,7 +393,13 @@ class Studio:
         plumbing.ftfy = types.SimpleNamespace(fix_text=lambda s: s)
         tok = AutoTokenizer.from_pretrained(d + 'wan/tokenizer')
         quick = not any(j.get('steps') and j['steps'] > 8 for j in jobs)   # Trained to need four steps and no second look.
-        sched = FlowMatchEulerDiscreteScheduler(shift=5.0) if quick else UniPCMultistepScheduler.from_pretrained(d + 'wan/scheduler')
+
+        class Quick(FlowMatchEulerDiscreteScheduler):   # The steps it was trained with, and fresh noise after each: other steps leave marks on skin.
+            def set_timesteps(self, n=None, device=None, **k):
+                t = torch.linspace(1, 0, n + 1)
+                self.sigmas = (5 * t / (1 + 4 * t)).to(device)
+                self.timesteps, self.num_inference_steps, self._step_index, self._begin_index = self.sigmas[:-1] * 1000, n, None, None
+        sched = Quick(shift=5.0, stochastic_sampling=True) if quick else UniPCMultistepScheduler.from_pretrained(d + 'wan/scheduler')
 
         class Visitor(torch.nn.Module):
             device, dtype = torch.device('cuda'), torch.bfloat16
@@ -373,13 +410,21 @@ class Studio:
                     self.config = AutoencoderKLWan.from_config(AutoencoderKLWan.load_config(d + 'wan/vae')).config
 
             def visit(self, what, x, **k):
-                if what == 'decode':   # The mover has done its work.
-                    net.store.give_way()
+                studio.stream.aside(net, 'cpu')   # Room for the frames; the mover's own layers wait outside anyway.
                 studio.drop()
                 v = studio.developer('decoder' if what == 'decode' else 'encoder')
-                out = getattr(v, what)(x.to(torch.bfloat16), **k)
+                try:
+                    out = getattr(v, what)(x.to(torch.bfloat16), **k)
+                except torch.OutOfMemoryError:
+                    out = None
+                if out is None:   # Only this step again, not the movement.
+                    studio.say('the card is full: going on with smaller pieces')
+                    net.store.give_way()
+                    v.enable_tiling(tile_sample_min_height=192, tile_sample_min_width=192, tile_sample_stride_height=160, tile_sample_stride_width=160)
+                    out = getattr(v, what)(x.to(torch.bfloat16), **k)
                 del v
                 studio.drop()
+                studio.stream.aside(net, 'cuda')
                 return out
 
             def encode(self, x, **k):
@@ -403,7 +448,7 @@ class Studio:
                 a, steps = time.time(), j.get('steps') or (4 if quick else 20)
                 wide, high = (j.get(k) or q for k, q in (('w', 1280), ('h', 704)))
                 w, h = wide // 32 * 32, high // 32 * 32
-                if w * h > 1280 * 736:   # What the model was made for; more comes from the enlarger.
+                if not .9 < w * h / (1280 * 704) < 1.05:   # The size it was made for; smaller leaves marks, and more comes from the enlarger.
                     k = (1280 * 720 / (wide * high)) ** .5
                     w, h = round(wide * k / 32) * 32, int(high * k // 32) * 32
                 count = int(min(5.0, max(.5, j.get('seconds') or 2)) * 24) // 4 * 4 + 1
@@ -418,10 +463,18 @@ class Studio:
                         self.say(f'about {(time.time() - a) / 2 * steps / 60:.1f} minutes for {count} frames of {w}x{h}, and one more to develop them')
                     return more
                 z = self.sure(net, lambda: pipe(image=first, prompt_embeds=yes.to('cuda'), negative_prompt_embeds=no.to('cuda'), width=w, height=h, num_frames=count, num_inference_steps=steps,
-                         guidance_scale=j.get('hold') or (1.0 if quick else 5.0), generator=torch.Generator('cuda').manual_seed(j.get('seed') or 1), output_type='pt', callback_on_step_end=tick).frames[0])
+                         guidance_scale=j.get('hold') or (1.0 if quick else 5.0), generator=torch.Generator('cuda').manual_seed(j.get('seed') or 1), output_type='latent', callback_on_step_end=tick).frames)
                 net.store.give_way()
+                if j.get('quick'):
+                    z = self.sketcher()(z[0].float())
+                else:
+                    c = pipe.vae.config
+                    z = pipe.vae.decode(z.float() * torch.tensor(c.latents_std, device='cuda').view(1, -1, 1, 1, 1) + torch.tensor(c.latents_mean, device='cuda').view(1, -1, 1, 1, 1), return_dict=False)[0][0].transpose(0, 1)
+                    z = (f.float() / 2 + .5 for f in z)
                 more = self.enlarger() if wide * high > w * h * 1.3 else None
-                p = self.film(j['out'], wide, high) if more else self.film(j['out'], w, h)
+                p = self.film(j['out'], wide, high) if more or wide * high < w * h * .8 else self.film(j['out'], w, h)
+                if wide * high < w * h * .8:
+                    z = (torch.nn.functional.interpolate(f[None].float(), size=(high, wide), mode='bicubic', antialias=True)[0] for f in z)
                 for i, f in enumerate(z):   # A frame at a time: a whole clip in full precision would double the memory.
                     p.stdin.write(more(f.float().clamp(0, 1), wide, high, new=SOFTER, seed=i).tobytes() if more else (f.float().clamp(0, 1) * 255).round().byte().permute(1, 2, 0).cpu().numpy().astype(np.uint8).tobytes())
                 p.stdin.close()
@@ -451,7 +504,7 @@ def main(args):
     elif what == 'enlarge' and plain:
         jobs = [dict(image=plain[0], out=given('--out', '4k-' + os.path.basename(plain[0])), w=w, h=h)]
     elif what == 'animate' and len(plain) > 1:
-        jobs = [dict(image=plain[0], prompt=plain[1], out=given('--out', 'animated.mp4'), w=w, h=h, seconds=float(given('--seconds', 2)), seed=int(given('--seed', 1)), steps=int(given('--steps', 0)), bad=given('--not'))]
+        jobs = [dict(image=plain[0], prompt=plain[1], out=given('--out', 'animated.mp4'), w=w, h=h, seconds=float(given('--seconds', 2)), seed=int(given('--seed', 1)), steps=int(given('--steps', 0)), quick='--quick' in args, bad=given('--not'))]
     else:
         print(__doc__)
         return 2
