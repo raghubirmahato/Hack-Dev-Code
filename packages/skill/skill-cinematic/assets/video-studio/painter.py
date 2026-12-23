@@ -438,6 +438,8 @@ class Studio:
             words = [[x.cpu() for x in pipe.encode_prompt(j['prompt'], j.get('bad') or BAD, True, max_sequence_length=256, device='cuda', dtype=torch.bfloat16)] for j in jobs]
             del reader, pipe
             self.drop()
+            longest = max(min(5.0, j.get('seconds') or 2) for j in jobs)
+            self.stay = min(self.stay, max(0.0, self.card - 1.6 - 9e-5 * 880 * (6 * longest + 1)))   # A long clip needs the room itself; finding out by failing costs half a minute.
             net = self.network(lambda: WanTransformer3DModel.from_config(WanTransformer3DModel.load_config(d + 'wan/transformer')), 'wan/Wan2.2-TI2V-5B-Q4_K_M.gguf', wan)
             self.stream.thrift(net)
             if quick:
@@ -487,6 +489,16 @@ class Studio:
                 self.say(f"{j['out']} made in {(time.time() - a) / 60:.1f} minutes")
 
 
+def packages():
+    """Make the small packages that came with the models importable, and the libraries quiet."""
+    d = folder() + 'python'
+    sys.path[:0] = [HERE] + ([d] if os.path.isdir(d) else [os.environ['STUDIO_PAINTER_PYTHON']] if os.environ.get('STUDIO_PAINTER_PYTHON') else [])
+    import logging
+    import warnings
+    warnings.filterwarnings('ignore')
+    logging.disable(logging.WARNING)
+
+
 def main(args):
     what, args = args[0], args[1:]
     flags = ('--out', '--from', '--size', '--seed', '--steps', '--seconds', '--memory', '--ram', '--jobs', '--not')
@@ -512,12 +524,7 @@ def main(args):
     if lost:
         print('painter: there is no picture', ', '.join(lost))
         return 2
-    d = folder() + 'python'
-    sys.path[:0] = [HERE] + ([d] if os.path.isdir(d) else [os.environ['STUDIO_PAINTER_PYTHON']] if os.environ.get('STUDIO_PAINTER_PYTHON') else [])
-    import logging
-    import warnings
-    warnings.filterwarnings('ignore')
-    logging.disable(logging.WARNING)
+    packages()
     studio = Studio(*(float(given(f)) if given(f) else None for f in ('--memory', '--ram')))
     getattr(studio, what)(jobs)
     return 0

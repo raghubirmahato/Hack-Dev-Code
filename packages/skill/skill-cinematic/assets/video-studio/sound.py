@@ -920,6 +920,30 @@ def glitch(sec=.35):
 
 # ---------------------------------------------------------------- voices
 
+def _made(what, prompt, sec, more):
+    """Ask `kit.py hear` or `score` once and keep the answer."""
+    import hashlib
+    here = os.path.dirname(os.path.abspath(__file__))
+    args = [what, prompt, '--seconds', str(sec), *(str(m) for m in more)]
+    path = os.path.join(tempfile.gettempdir(), 'studio-' + hashlib.sha1('|'.join(args).encode()).hexdigest()[:16] + '.wav')
+    if not os.path.exists(path):
+        done = subprocess.run([sys.executable, os.path.join(here, 'kit.py'), *args, '--out', path])
+        if done.returncode or not os.path.exists(path):
+            raise RuntimeError(f'kit.py {what} made no sound: {prompt}')
+    return load(path, mono=False)
+
+
+def heard(prompt, sec=10.0, wide=False, seed=0):
+    """A real-sounding effect or place from a sentence, by a model on this computer (`kit.py get sounds`); far better than `place` and the effects here.
+    Say what makes the sound, on what, how close: "leather boots walk slowly on wet stone, close". wide for places."""
+    return _made('hear', prompt, sec, ['--seed', seed] + (['--wide'] if wide else []))
+
+
+def composed(prompt, sec=30.0, bpm=None, seed=1):
+    """Film music from a sentence, by a model on this computer (`kit.py get sounds`): mood, instruments, tempo, "studio recording"."""
+    return _made('score', prompt, sec, ['--seed', seed] + (['--bpm', bpm] if bpm else []))
+
+
 def say(text, speaker=None, speed=1.0, language='en'):
     """A spoken line from the voice built into this computer. The app's create_speech tool sounds more human and speaks Hindi
     and Nepali too: make its file first and load it with voice(). Raises when this computer has no voice for the language."""

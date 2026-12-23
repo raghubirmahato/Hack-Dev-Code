@@ -168,7 +168,8 @@ The 3D scene decides camera, pose, place, light and who is who, and keeps them t
 2. `kit.py paint "..." --from still.png --out shot1.png --seed 7`. Say first what stays ("the same woman, pose, camera and street as image 1"), then what it becomes. Look at it with `read_image`; another `--seed` gives another try in seconds. `--size 3840x2160` gives real 4K in about a minute; `kit.py enlarge` brings any picture or film there.
 3. The same people in the next shot: give their first painted picture as a second `--from` and write "the woman of image 2".
 4. `kit.py animate shot1.png "what moves" --seconds 3 --out shot1.mp4`: name one or two movements of the person, one of the surroundings, one of the camera. First `--quick`: three seconds take about two minutes, a little soft. The same words, seconds and `--seed` without it give the same movement in full quality (about four minutes; more with `--size 3840x2160`). Five seconds are the most. Movement drifts in long clips: cut more, as films do.
-5. Cut with `edits.reel`, or `edit.Film` with `post.Clip(...).size(1920, 1080)`; sound and titles come here.
+5. Sound decides whether a picture is believed. `kit.py get sounds` once (12.2 GB: ask first), then `kit.py hear "soft shoes on a stone pavement, dry leaves, close" --seconds 6 --out steps.wav` for each thing that is seen to move, `--wide` for the place itself, and `kit.py score "tender ballad, solo bansuri, warm strings, slow, studio recording" --seconds 40 --out music.wav`. In a script: `sound.heard(...)`, `sound.composed(...)`. Always a place, then the near things, then music under both.
+6. Cut with `edits.reel`, or `edit.Film` with `post.Clip(...).size(1920, 1080)`; sound and titles come here.
 
 ## Words that work
 

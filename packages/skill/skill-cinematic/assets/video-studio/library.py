@@ -285,9 +285,42 @@ def _painter():
     return painter
 
 
+def _painter_packages(where):
+    import subprocess
+    p = _painter()
+    packages = os.path.join(where, 'python')
+    if not os.path.isdir(packages) and not os.environ.get('STUDIO_PAINTER_PYTHON'):
+        import kit
+        py = kit.torch_python()
+        if not py:
+            raise OSError('the models are here, but they need a Python with PyTorch, transformers and accelerate: set STUDIO_TORCH to one')
+        subprocess.run([py, '-m', 'pip', 'install', '--quiet', '--no-deps', '--target', packages, *p.NEEDS], check=True)
+
+
+def fetch_sounds():
+    """What `kit.py hear` and `score` need; it lives beside the painter and shares its two small packages."""
+    import recordist as r
+    where, new = _painter().folder() or os.path.join(ROOT, 'painter'), 0
+    for path, (repo, inside, size, sha) in r.FILES.items():
+        target = os.path.join(where, 'sound', path)
+        if os.path.exists(target) and os.path.getsize(target) == size:
+            continue
+        os.makedirs(os.path.dirname(target), exist_ok=True)
+        _load_file(f'https://huggingface.co/{r.REPOS[repo][0]}/resolve/{r.REPOS[repo][1]}/{inside}', target + '.part', size)
+        _checked(target + '.part', hashlib.sha256(), sha, path)
+        os.replace(target + '.part', target)
+        new += size
+    _painter_packages(where)
+    return os.path.join(where, 'sound'), new
+
+
+def _recordist():
+    import recordist
+    return recordist
+
+
 def fetch_painter():
     """The painter and the mover of `kit.py paint` and `animate`, at the versions they were tested with, and two small Python packages."""
-    import subprocess
     p, new = _painter(), 0
     where = p.folder() or os.path.join(ROOT, 'painter')
     for path, (repo, size, sha) in p.FILES.items():
@@ -301,19 +334,14 @@ def fetch_painter():
         _checked(target + '.part', hashlib.sha256(), sha, path)
         os.replace(target + '.part', target)
         new += size
-    packages = os.path.join(where, 'python')
-    if not os.path.isdir(packages) and not os.environ.get('STUDIO_PAINTER_PYTHON'):
-        import kit
-        py = kit.torch_python()
-        if not py:
-            raise OSError('the models are here, but they need a Python with PyTorch, transformers and accelerate: set STUDIO_TORCH to one')
-        subprocess.run([py, '-m', 'pip', 'install', '--quiet', '--no-deps', '--target', packages, *p.NEEDS], check=True)
+    _painter_packages(where)
     return where, new
 
 
 IMAGE3D = {'size': 8124215284}   # TripoSG by VAST-AI and BiRefNet_lite by Peng Zheng, both under the MIT licence.
 PAINTER = {'size': 15054437515}   # FLUX.2-klein-4B by Black Forest Labs and Wan2.2-TI2V-5B by Wan-AI, both under the Apache 2.0 licence.
-EXTRA = {'painter': (PAINTER, fetch_painter, 'huggingface.co (FLUX.2-klein-4B and Wan2.2-TI2V-5B, Apache 2.0 licence)'), 'image3d': (IMAGE3D, fetch_image3d, 'huggingface.co (TripoSG and BiRefNet_lite, MIT licence)'), 'people': (PEOPLE, fetch_people, 'blender.org'), 'cast': (CAST, fetch_cast, 'github.com/raghubirmahato/Hack-Dev-Code')}
+SOUNDS = {'size': 12200522838}   # MOSS-SoundEffect v2.0 by OpenMOSS (Apache 2.0) and ACE-Step 1.5 XL turbo by ACE Studio (MIT).
+EXTRA = {'sounds': (SOUNDS, fetch_sounds, 'huggingface.co (MOSS-SoundEffect v2.0, Apache 2.0 licence, and ACE-Step 1.5 XL turbo, MIT licence)'), 'painter': (PAINTER, fetch_painter, 'huggingface.co (FLUX.2-klein-4B and Wan2.2-TI2V-5B, Apache 2.0 licence)'), 'image3d': (IMAGE3D, fetch_image3d, 'huggingface.co (TripoSG and BiRefNet_lite, MIT licence)'), 'people': (PEOPLE, fetch_people, 'blender.org'), 'cast': (CAST, fetch_cast, 'github.com/raghubirmahato/Hack-Dev-Code')}
 
 
 def _have():
@@ -369,7 +397,7 @@ def command(what, words):
         return 2
     if 'cast' in words and not CAST['size'] and not any('ana' in _cast(r) for r in (ROOT, BUNDLE)):
         fetch_cast()  # Says why, before anybody is asked.
-    ready = [w for w in words if (w == 'painter' and _painter().ready()) or (w == 'image3d' and all(_image3d().ready(k) for k in _image3d().FILES)) or here(w, res) or (w == 'cast' and any('ana' in _cast(r) for r in (ROOT, BUNDLE)))]
+    ready = [w for w in words if (w == 'painter' and _painter().ready()) or (w == 'sounds' and _recordist().ready()) or (w == 'image3d' and all(_image3d().ready(k) for k in _image3d().FILES)) or here(w, res) or (w == 'cast' and any('ana' in _cast(r) for r in (ROOT, BUNDLE)))]
     for w in ready:
         print(f'{w}: already there')
     words = [w for w in words if w not in ready]
