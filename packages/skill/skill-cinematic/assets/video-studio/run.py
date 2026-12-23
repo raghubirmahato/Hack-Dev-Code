@@ -185,9 +185,10 @@ def selftest():
     def cutouts():
         import collage, paint
         s.render.film_transparent = True
-        cine.box('paper', (.6, .6, .6), (0, -4, 1.4))
+        box = cine.box('paper', (.6, .6, .6), (0, -4, 1.4))
         shot = collage.paint_cutout(cine.render(os.path.join(where, 'cut.png'), 1))
         s.render.film_transparent = False
+        bpy.data.objects.remove(box)
         a = paint.load(shot)
         need(a.shape[2] == 4 and a[..., 3].max() > .9, 'a cut-out is not see-through')
         table = collage.Stage('sky')

@@ -27,15 +27,15 @@ Run `doctor` first. `help` and `example` tell everything needed; reading the kit
 6. **Score and cut** in `film.py`, then `check` it, take a few frames with `edit.frame()`, look at them, and fix what is wrong.
 7. **Deliver** the file with its length and size, and say honestly what is not as good as asked.
 
-## Pick the style first
+## Pick the style
 
 | They ask for | Do this |
 |---|---|
 | Real, cinematic, an ad | The next two sections |
-| Ghibli-like, anime, hand-drawn, storybook, a painted love story | Read `kit.py help drawn`: the same people and places, but inked, flat-shaded and painted, on every second frame |
-| Painted cut-outs, paper, a surreal music video | Read `kit.py help collage`: paint cut-outs as stills, then lay them on a `Stage` with shadows, parallax and flashes |
+| Ghibli-like, anime, hand-drawn, storybook, a painted love story | Read `KIT/kit.py help drawn`: the same people and places, inked and painted, on every second frame |
+| Painted cut-outs, paper, a surreal music video | Read `KIT/kit.py help collage`: paint cut-outs as stills, then lay them on a `Stage` with shadows, parallax and flashes |
 
-A song film cuts on `beats` (style `ballad`), writes its lines with `film.write()` in any script, and gives every line its own picture. Own characters, story and words, also when a studio or film is named: take its craft, not its figures or lyrics.
+A song film cuts on `beats` (style `ballad`), writes its lines with `film.write()` in any script, one picture a line. Own characters, story and words, also when a studio or film is named: take its craft, not its figures or lyrics.
 
 ## Photoreal means scanned
 

@@ -48,7 +48,9 @@ def save(a, path):
     a = np.asarray(a)
     a = np.ascontiguousarray((np.clip(a, 0, 1) * 255 + .5).astype(np.uint8))
     f = oiio.ImageOutput.create(path)
-    if not f or not f.open(path, oiio.ImageSpec(a.shape[1], a.shape[0], a.shape[2], 'uint8')):
+    spec = oiio.ImageSpec(a.shape[1], a.shape[0], a.shape[2], 'uint8')
+    spec.attribute('png:compressionLevel', 3)
+    if not f or not f.open(path, spec):
         raise RuntimeError(f'cannot write {path}: {oiio.geterror()}')
     f.write_image(a)
     f.close()
@@ -121,32 +123,26 @@ def framed(a, zoom=1.0, x=0.0, y=0.0, size=None, turn=0.0):
         return ((a[i, j] * (1 - fx) + a[i, j + 1] * fx) * (1 - fy) + (a[i + 1, j] * (1 - fx) + a[i + 1, j + 1] * fx) * fy).astype(np.float32)
     i, j = Y[:, 0].astype(int), X[0].astype(int)
     fy, fx = (Y[:, 0] - i)[:, None, None].astype(np.float32), (X[0] - j)[None, :, None].astype(np.float32)
-    b = a[i] * (1 - fy) + a[i + 1] * fy
-    return b[:, j] * (1 - fx) + b[:, j + 1] * fx
+    out = np.empty((h, w, a.shape[2]), np.float32)
+
+    def job(y0, y1):
+        b = a[i[y0:y1]] * (1 - fy[y0:y1]) + a[i[y0:y1] + 1] * fy[y0:y1]
+        out[y0:y1] = b[:, j] * (1 - fx) + b[:, j + 1] * fx
+    _shared(job, h)
+    return out
 
 
 # ---------------------------------------------------------------- softening
 
-def _box(a, r, axis):
-    """Mean over 2r+1 pixels along one axis; r may be a fraction."""
-    n = a.shape[axis]
-    k = int(r)
-    f = r - k
-    c = np.cumsum(np.concatenate([np.zeros_like(np.take(a, [0], axis)), a], axis), axis, dtype=np.float64)
-    i = np.arange(n)
-
-    def total(k):
-        lo, hi = np.clip(i - k, 0, n), np.clip(i + k + 1, 0, n)
-        t = np.take(c, hi, axis) - np.take(c, lo, axis)
-        # Outside the picture its edge goes on.
-        shape = [1] * a.ndim
-        shape[axis] = n
-        t += np.take(a, [0], axis) * np.maximum(0, k - i).reshape(shape) + np.take(a, [n - 1], axis) * np.maximum(0, i + k - n + 1).reshape(shape)
-        return t
-    t = total(k)
-    if f > 1e-3:
-        t = t * (1 - f) + total(k + 1) * f
-    return (t / (2 * r + 1)).astype(np.float32)
+def _shared(job, rows, least=120):
+    """Lets the processor's cores each do some rows: job(first, last). numpy frees them while it counts."""
+    from concurrent.futures import ThreadPoolExecutor
+    n = max(1, min(os.cpu_count() or 1, 8, rows // least))
+    if n == 1:
+        return job(0, rows)
+    cut = [rows * k // n for k in range(n + 1)]
+    with ThreadPoolExecutor(n) as pool:
+        list(pool.map(job, cut[:-1], cut[1:]))
 
 
 def blur(a, radius):
@@ -155,17 +151,42 @@ def blur(a, radius):
         return a
     a = np.asarray(a, np.float32)
     H, W = a.shape[:2]
-    k = int(min(radius // 5, 8))
-    if k >= 2 and min(H, W) > 40 * k:   # Large ones on a smaller copy, which looks the same and is far quicker.
-        h, w = H // k, W // k
+    k = int(min(radius // 2, 16))
+    if k >= 2 and min(H, W) > 12 * k:   # Large ones on a smaller copy, which looks the same and is far quicker.
+        h, w = -(-H // k), -(-W // k)
         flat = a[..., None] if a.ndim == 2 else a
-        small = flat[:h * k, :w * k].reshape(h, k, w, k, -1).mean((1, 3))
-        big = _grow(blur(small, radius / k), W, H, w * k, h * k)
+        if H % k or W % k:
+            flat = np.pad(flat, ((0, h * k - H), (0, w * k - W), (0, 0)), 'edge')
+        small = np.empty((h, w, flat.shape[2]), np.float32)
+
+        def shrink(y0, y1):
+            part = flat[y0 * k:y1 * k]
+            t = part[::k].copy()
+            for q in range(1, k):
+                t += part[q::k]
+            t = t[:, :w * k].reshape(y1 - y0, w, k, -1).sum(2)
+            small[y0:y1] = t / (k * k)
+        _shared(shrink, h, 40)
+        big = _grow(blur(small, math.sqrt(max(.1, (radius / k) ** 2 - .15))), W, H, w * k, h * k)
         return big[..., 0] if a.ndim == 2 else big
-    r = math.sqrt(12 * radius * radius / 3 + 1) / 2 - .5
-    for _ in range(3):
-        a = _box(_box(a, r, 0), r, 1)
-    return a
+    n = max(1, int(math.ceil(radius * 2.6)))
+    g = np.exp(-.5 * (np.arange(n + 1) / radius) ** 2)
+    g = (g / (g[0] + 2 * g[1:].sum())).astype(np.float32)
+    pad = [(0, 0)] * (a.ndim - 1)
+    tall = np.pad(a, [(n, n)] + pad, 'edge')
+    out = np.empty_like(a)
+
+    def job(y0, y1):
+        t = tall[y0 + n:y1 + n] * g[0]
+        for d in range(1, n + 1):
+            t += (tall[y0 + n - d:y1 + n - d] + tall[y0 + n + d:y1 + n + d]) * g[d]
+        t = np.pad(t, [(0, 0), (n, n)] + pad[1:], 'edge')
+        o = t[:, n:W + n] * g[0]
+        for d in range(1, n + 1):
+            o += (t[:, n - d:W + n - d] + t[:, n + d:W + n + d]) * g[d]
+        out[y0:y1] = o
+    _shared(job, H)
+    return out
 
 
 def _grow(a, W, H, w, h):
@@ -173,8 +194,13 @@ def _grow(a, W, H, w, h):
     y = np.clip((np.arange(H) + .5) / h * a.shape[0] - .5, 0, a.shape[0] - 1)
     i, j = np.minimum(y.astype(int), a.shape[0] - 2), np.minimum(x.astype(int), a.shape[1] - 2)
     fy, fx = (y - i)[:, None, None].astype(np.float32), (x - j)[None, :, None].astype(np.float32)
-    b = a[i] * (1 - fy) + a[i + 1] * fy
-    return b[:, j] * (1 - fx) + b[:, j + 1] * fx
+    out = np.empty((H, W, a.shape[2]), np.float32)
+
+    def job(y0, y1):
+        b = a[i[y0:y1]] * (1 - fy[y0:y1]) + a[i[y0:y1] + 1] * fy[y0:y1]
+        out[y0:y1] = b[:, j] * (1 - fx) + b[:, j + 1] * fx
+    _shared(job, H)
+    return out
 
 
 def noise(w, h, cell, seed=1, octaves=1, stretch=1.0):

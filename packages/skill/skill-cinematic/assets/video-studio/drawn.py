@@ -18,7 +18,8 @@ How such films are made:
   Night: deep blue or brown and warm lamps. LOOKS: lamplight, golden hour, garden, moonlit, rain, daylight, old paper.
 - Something moves in the air in every shot: petals, leaves, embers, rain, snow, bokeh; drawn.wind() moves hair and a scarf().
 - Faces fill the picture often: 65-85 mm, 1.2 to 1.6 m away, turned 20 to 50 degrees. Straight from the front is the weakest view.
-- Two people close together: motion.act(p, 'wait') or 'listen', turned 40 to 55 degrees to each other, .7 m apart; 'stand' takes steps.
+- Two people close together: motion.act(p, 'listen', begin=2) or 'shift weight', turned 40 to 55
+  degrees to each other, .7 m apart; 'stand' and 'wait' take steps and wander off.
 - Two or three colours for clothes, taken from the place, and one that stands out.
 - Things: umbrella, lantern, hold, thing (any mesh of yours), photo (a framed picture), thought (a picture in a cloud).
 - In film.py: into='ink', 'brush' or 'dissolve', and film.write() for words that a pen writes. look=None, grain=0: the pictures are graded.
@@ -31,6 +32,7 @@ import cine, paint
 from cine import Nodes, rgb
 
 _PEOPLE, _FX, _LIGHT, _FRONT = [], [], {}, []
+_HALOS = []   # (object, middle, radius, colour) of what shines by itself.
 LINE = '#34180e'   # Lines are never black: they are the darkest brown of the picture.
 
 
@@ -670,7 +672,7 @@ class _Person:
                             n.inputs[i].default_value = L[i]
 
 
-def meet(who='maya', loc=(0, 0, 0), turn=0.0, hair=None, colour=None, skin=None, face=None, dress=None, height=None, head=1.17, cloth=True, seed=1, extra=None, **style):
+def meet(who='maya', loc=(0, 0, 0), turn=0.0, hair=None, colour=None, skin=None, face=None, dress=None, height=None, head=1.2, cloth=True, seed=1, extra=None, **style):
     """One of the cast, redrawn: inked, in flat colours, with a drawn face. hair: drawn.HAIRS, or 'none'; colour: of the hair, hex or hair.COLOURS.
     skin: hex. face: a name from drawn.FACES, or changes to it such as dict(iris='#2f5d3a', eye=(.42, .37)). dress: colours for
     what they wear, by a part of its name or as 'top' and 'bottom': {'sweater': '#a8433a', 'bottom': '#d9a441'}. head: how
@@ -815,10 +817,11 @@ def _neck(rig, chin, H, thick):
         t = i / (rows - 1)
         z = zs[0] - .035 + t * (chin + .75 * H - zs[0] + .035)
         c = [np.interp(z, zs, [p[k] for p in P]) for k in (0, 1)]
-        r = thick * (1 + .45 * max(0, .22 - t) / .22 * .8)
+        low = max(0, .30 - t) / .30   # Low down it widens a little and leans back, under the collar.
+        r = thick * (1 + .12 * low)
         for j in range(cols):
             a = j / cols * math.tau
-            v.append((c[0] + math.cos(a) * r, c[1] - .010 + math.sin(a) * r * 1.08, z))
+            v.append((c[0] + math.cos(a) * r, c[1] - .010 + .020 * low + math.sin(a) * r * 1.08, z))
     for i in range(rows - 1):
         for j in range(cols):
             q = (j + 1) % cols
@@ -992,7 +995,7 @@ def scarf(rig, colour='#a8342f', length=1.5, width=.26, side=1, border='#d9a441'
         for j in range(cols):
             b = j / (cols - 1) * math.pi * 1.25 - .4
             r = (.088 + .034 * math.sin(b) + .012 * (y < 0)) * size
-            z = (.012 - .052 * math.cos(b) - .035 * (-y > 0) * -y) * size
+            z = (-.014 - .046 * math.cos(b) - .035 * (-y > 0) * -y) * size
             q = Vector((x * r, y * r * 1.08, z + .004 * math.sin(a * 5) * size))
             v.append(base.lerp(neck, .02) + (rig.matrix_world.to_3x3().normalized() @ q))
     loop = _part('scarf', v, _sheet(rows, cols), colour, 'cloth')
@@ -1072,19 +1075,23 @@ def umbrella(colour='#2f3440', radius=.60, handle='#5a3a24', spots=None):
     return root
 
 
-def lantern(colour='#ff9d3c', size=.16, frame='#4a2a1a'):
-    """A paper lantern that hangs from its handle at the origin and glows by itself."""
+def lantern(colour='#ff9d3c', size=.105, frame='#4a2a1a', heart='#ffd68a'):
+    """A paper lantern that hangs from its handle at the origin and shines by itself. heart: its colour round the flame."""
     root = cine.empty('lantern')
-    rows, cols = 14, 24
-    v = [(size * math.sin(t * math.pi * .86 + .22) * math.cos(a) * (1 + .03 * (i % 2)), size * math.sin(t * math.pi * .86 + .22) * math.sin(a) * (1 + .03 * (i % 2)), -.20 - t * size * 2.3) for i, t in enumerate(np.linspace(0, 1, rows)) for a in np.linspace(0, math.tau, cols)]
-    body = _part('lantern paper', v, _sheet(rows, cols), colour, 'thing', shade='#e8a070', lines=.6)
-    body['lamp'] = True
-    lo = -.20 - size * 2.3
-    bits = [body, _rod('ring', [(0, 0, -.20), (0, 0, -.17)], size * .30, frame, 14), _rod('foot', [(0, 0, lo), (0, 0, lo - .03)], size * .30, frame, 14), _rod('cord', [(0, 0, 0), (0, 0, -.18)], .004, frame, 6),
-            _rod('tassel', [(0, 0, lo - .02), (.004, 0, lo - .09), (0, 0, lo - .20)], np.array([.004, .012, .016]), '#b03028', 8)]
+    rows, cols = 40, 48
+    top, tall = -.15, size * 2.25
+    t = np.linspace(0, 1, rows)
+    r = size * np.sin(t * math.pi * .84 + .25) * (1 + .018 * np.cos(t * math.tau * 10))   # Ten hoops hold the paper.
+    v = [(r[i] * math.cos(a), r[i] * math.sin(a), top - t[i] * tall) for i in range(rows) for a in np.linspace(0, math.tau, cols)]
+    body = _part('lantern paper', v, _sheet(rows, cols), colour, 'thing', shade='#fff0e0', lines=.7, dye=heart)
+    body.data.attributes.new('below', 'FLOAT', 'POINT').data.foreach_set('value', np.repeat(np.clip(1.15 - np.abs(t - .56) * 3.4, 0, 1), cols).astype(np.float32))
+    lo = top - tall
+    bits = [body, _rod('ring', [(0, 0, top + .004), (0, 0, top + .02)], size * .36, frame, 20), _rod('foot', [(0, 0, lo - .004), (0, 0, lo - .018)], size * .36, frame, 20), _rod('cord', [(0, 0, 0), (0, 0, top + .01)], .0028, frame, 6),
+            _rod('tassel', [(0, 0, lo - .01), (.003, 0, lo - .05), (0, 0, lo - .13)], np.array([.003, .008, .011]), '#b03028', 8)]
     for o in bits:
         o.parent = root
         _own(o)
+    _HALOS.append((body, Vector((0, 0, top - tall * .55)), size * 5.5, colour))
     return root
 
 
@@ -1141,6 +1148,7 @@ def photo(path, loc, width=.9, turn=0.0, frame='#4a2c18', grey=.0):
     root.rotation_euler = (0, 0, math.radians(turn))
     m, t, p, out = cine.material('photo')
     pic = t.add('ShaderNodeTexImage', {'Vector': t.add('ShaderNodeUVMap').outputs[0]}, image=img).outputs[0]
+    pic = t.mix(1.0, pic, (.62, .60, .58, 1), 'MULTIPLY')   # As dull as a print behind glass, or a lamp bleaches it.
     t.l.new(pic, p.inputs['Base Color'])
     p.inputs['Roughness'].default_value = .5
     t.l.new(pic, p.inputs['Emission Color'])
@@ -1429,7 +1437,7 @@ def _inked(P, line, drawing, sun, look, size):
 LOOKS = {
     # shadows and lights are pulled towards two colours, by `pull`; then paper, grain, glow and dark corners
     'lamplight': dict(dark='#2a130c', lit='#ffc87c', pull=.32, sat=1.08, paper=.9, glow=.50, corner=.50, gain=.98, people='#efb47c', warm=.62),
-    'golden hour': dict(dark='#5a2612', lit='#ffbb62', pull=.54, sat=1.14, paper=.9, glow=.60, corner=.38, gain=1.12, people='#ffd49a', warm=.50),
+    'golden hour': dict(dark='#5a2612', lit='#ffbb62', pull=.46, sat=1.18, paper=.9, glow=.60, corner=.38, gain=1.12, people='#ffd49a', warm=.50),
     'garden': dict(dark='#2c2c14', lit='#fff0b8', pull=.20, sat=1.05, paper=.8, glow=.35, corner=.28, gain=1.04, people='#fff0cc', warm=.12),
     'moonlit': dict(dark='#0c1430', lit='#c9d4f0', pull=.28, sat=.98, paper=.7, glow=.55, corner=.48, gain=1.0, people='#b9c4e6', warm=.30),
     'rain': dict(dark='#1c1e26', lit='#c8c4b8', pull=.34, sat=.72, paper=.9, glow=.25, corner=.44, gain=.96, people='#c6c6cc', warm=.26),
@@ -1625,6 +1633,14 @@ class Table:
         ink[..., :3] *= (1 - k) + k * paint.hexed(o['look']['people'])
         pre = np.dstack([ink[..., :3] * ink[..., 3:], ink[..., 3:]])
         pre = paint.resize(pre, self.w, self.h)
+        for o_, mid, wide, colour in _HALOS:   # What shines by itself lights the air round it.
+            m = o_.matrix_world @ mid
+            c, e = seen(s, cam, m), seen(s, cam, m + cam.matrix_world.to_3x3() @ Vector((wide, 0, 0)))
+            r = abs(e.x - c.x) * self.w
+            if c.z > 0 and r > 2:
+                Y, X = np.mgrid[0:self.h, 0:self.w].astype(np.float32)
+                q = np.sqrt((X - c.x * self.w) ** 2 + (Y - (1 - c.y) * self.h) ** 2) / r
+                pre[..., :3] += (np.exp(-q * 3.2) * .55 + np.exp(-(q * 1.4) ** 2) * .16)[..., None] * paint.hexed(colour) * (1 - pre[..., :3])
         self.over = pre
         # Where they stand, the ground is darker.
         self.feet = []

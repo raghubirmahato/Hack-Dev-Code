@@ -193,7 +193,7 @@ def evening(frames=96, mood=.15):
     # needs: cast kloofendal_48d_partly_cloudy_puresky and what street() needs
     places.daylight('kloofendal_48d_partly_cloudy_puresky', (.55, -.85), 1.0, 5.5, '#ffb066', height=15); places.avenue()
     drawn.wind((3.2, 1.6, .5))
-    p = drawn.meet('maya', hair='flowing', loc=(-5.35, 2.4, .13), dress={'sweater': '#f0dfbd', 'skirt': '#a8352f'})
+    p = drawn.meet('maya', hair='flowing', loc=(-5.35, 2.4, .13), head=1.3, dress={'sweater': '#f0dfbd', 'skirt': '#a8352f'})
     motion.act(p, 'stroll', path=[(-5.35, 2.4, .13), (-5.4, -2, .13), (-5.5, -8, .13)], begin=.3)
     people.face(p, 'calm'); people.blink(p); motion.look(p, (-6.4, -8, 1.6), 1, 1, .4); drawn.scarf(p, '#c4502f')
     cine.camera((-6.15, -4.4, 1.15), (-5.15, 3, 1.28), 36, 8)
@@ -205,7 +205,7 @@ def glance(frames=72, mood=-.35):
     """Hand-drawn: a close-up at night before blurred lamps; she sees someone, and smiles."""
     # needs: cast and what street() needs
     places.avenue(lit=.8); drawn.wind((2.6, .4, .3))
-    p = drawn.meet('maya', hair='flowing', loc=(-5.2, 0, .13), turn=32, dress={'sweater': '#f0dfbd'}); motion.act(p, 'wait', begin=1)
+    p = drawn.meet('maya', hair='flowing', loc=(-5.2, 0, .13), turn=32, dress={'sweater': '#f0dfbd'}); motion.act(p, 'listen', begin=2)
     people.face(p, 'calm'); people.face(p, 'smile', 36, ease=10); people.blink(p, seed=7)
     motion.look(p, (-7.2, -1.6, 1.62), 1, 1, .35); motion.look(p, (-4.6, -3, 1.7), 26, 8, .5)
     cam = cine.camera((-5, -1.55, 1.55), (-5.17, 0, 1.53), 70, 1.0); cine.follow(cam, p)
@@ -219,7 +219,7 @@ def umbrella(frames=96, mood=-.45):
     places.avenue(lit=.75, wet=.95); x, y = -5.55, -1.6
     a = drawn.meet('maya', hair='flowing', loc=(x - .33, y, .13), turn=52, dress={'sweater': '#f0dfbd', 'skirt': '#a8352f'})
     b = drawn.meet('raj', hair='tousled', loc=(x + .33, y, .13), turn=-52, dress={'top': '#e6d6b8', 'bottom': '#4a3a34'})
-    motion.act(a, 'wait', begin=1); motion.act(b, 'wait', begin=4)
+    motion.act(a, 'listen', begin=3); motion.act(b, 'shift weight', begin=1)
     for p, q in ((a, b), (b, a)): people.face(p, 'smile', strength=.6); people.blink(p, seed=len(p.name)); motion.look(p, q, 1, 1, .6)
     drawn.hold(b, drawn.umbrella('#a3342e'), 'R', (-.26, -.26, .10))
     cine.camera((x + .05, y - 3.9, 1.5), (x + .05, y, 1.5), 40, 5)
@@ -238,7 +238,7 @@ def cut_her(frames=2):
 
 def cut_him(frames=2):
     """The other cut-out: a man from the waist up."""
-    p = people.meet('raj', hair='swept', detail=3, turn=18); motion.act(p, 'wait', begin=1); people.face(p, 'sad', strength=.7)
+    p = people.meet('raj', hair='swept', detail=3, turn=18); motion.act(p, 'listen', begin=2); people.face(p, 'sad', strength=.7)
     z = (p.matrix_world @ p.data.bones['head'].head_local).z
     cine.area('key', (1.5, -1.6, z + .7), (0, 0, z), .9, 70, '#ffe2c0'); cine.area('rim', (-1.2, 1.2, z + .6), (0, 0, z), .6, 60, '#cfe0ff')
     motion.look(p, (1.5, -1.2, z + .1), 1, 1, .7); cine.camera((0, -2.3, z - .05), (0, 0, z - .16), 70, 11)
