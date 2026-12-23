@@ -277,6 +277,8 @@ class Studio:
             self.drop()
             vae = AutoencoderKLFlux2.from_pretrained(d + 'flux/vae', torch_dtype=torch.bfloat16).to('cuda')
             vae.enable_tiling()
+            most = max(min(2.2, (j.get('w') or 1280) * (j.get('h') or 720) / 1e6) + .3 * max(0, len(j.get('refs') or []) - 1) for j in jobs)
+            self.stay = min(self.stay, max(0.0, self.card - 2.6 - 1.2 * max(0.0, most - 1)))   # Large pictures need the room themselves.
             net = self.network(lambda: Flux2Transformer2DModel.from_config(Flux2Transformer2DModel.load_config(d + 'flux/transformer')), 'flux/flux-2-klein-4b-Q6_K.gguf', flux)
             inner = net.norm_out.linear
 
@@ -439,7 +441,7 @@ class Studio:
             del reader, pipe
             self.drop()
             longest = max(min(5.0, j.get('seconds') or 2) for j in jobs)
-            self.stay = min(self.stay, max(0.0, self.card - 1.6 - 9e-5 * 880 * (6 * longest + 1)))   # A long clip needs the room itself; finding out by failing costs half a minute.
+            self.stay = min(self.stay, max(0.0, self.card - 2.1 - 9e-5 * 880 * (6 * longest + 1)))   # A long clip needs the room itself; finding out by failing costs half a minute.
             net = self.network(lambda: WanTransformer3DModel.from_config(WanTransformer3DModel.load_config(d + 'wan/transformer')), 'wan/Wan2.2-TI2V-5B-Q4_K_M.gguf', wan)
             self.stream.thrift(net)
             if quick:
