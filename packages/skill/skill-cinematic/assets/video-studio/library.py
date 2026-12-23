@@ -296,7 +296,7 @@ def fetch_painter():
             continue
         os.makedirs(os.path.dirname(target), exist_ok=True)
         name, version = p.REPOS[repo]
-        inside = path.split('/', 1)[1] if not path.endswith('.gguf') else path.rsplit('/', 1)[1]
+        inside = p.INSIDE.get(path) or (path.rsplit('/', 1)[1] if path.endswith('.gguf') or path.startswith('fast/') else path.split('/', 1)[1])
         _load_file(f'https://huggingface.co/{name}/resolve/{version}/{inside}', target + '.part', size)
         _checked(target + '.part', hashlib.sha256(), sha, path)
         os.replace(target + '.part', target)
@@ -312,7 +312,7 @@ def fetch_painter():
 
 
 IMAGE3D = {'size': 8124215284}   # TripoSG by VAST-AI and BiRefNet_lite by Peng Zheng, both under the MIT licence.
-PAINTER = {'size': 14609544094}   # FLUX.2-klein-4B by Black Forest Labs and Wan2.2-TI2V-5B by Wan-AI, both under the Apache 2.0 licence.
+PAINTER = {'size': 15054437515}   # FLUX.2-klein-4B by Black Forest Labs and Wan2.2-TI2V-5B by Wan-AI, both under the Apache 2.0 licence.
 EXTRA = {'painter': (PAINTER, fetch_painter, 'huggingface.co (FLUX.2-klein-4B and Wan2.2-TI2V-5B, Apache 2.0 licence)'), 'image3d': (IMAGE3D, fetch_image3d, 'huggingface.co (TripoSG and BiRefNet_lite, MIT licence)'), 'people': (PEOPLE, fetch_people, 'blender.org'), 'cast': (CAST, fetch_cast, 'github.com/raghubirmahato/Hack-Dev-Code')}
 
 

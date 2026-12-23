@@ -10,7 +10,8 @@
     python kit.py model thing.py NAME [--like photo.jpg] [--tall 0.3] [--glb] [--out DIR]   build and inspect one model from all sides
     python kit.py sculpt photo.png --name owl [--tall 0.3] [--fine] [--seed 1] [--glb]   one picture into a solid, coloured model
     python kit.py paint "words" [--from still.png] [--out x.png] [--size 1280x720]   a picture painted by a model on this computer; --from repaints a 3D frame
-    python kit.py animate picture.png "what moves" [--out x.mp4] [--seconds 2]        brings a picture to life; both need 2 GB on the card, and use more if it is free
+    python kit.py animate picture.png "what moves" [--out x.mp4] [--seconds 2] [--size 3840x2160]   brings a picture to life; 2 GB on the card are enough, up to 4 are used
+    python kit.py enlarge film.mp4|picture.png [--out x] [--size 3840x2160]           to 4K, with new fine detail
     python kit.py find [hdri|texture|model] word ...  scanned real plants, rocks, furniture, materials and skies, with sizes
     python kit.py get NAME ... [2k] [--yes]           fetch them; ask the person first. "cast" fetches the ten people
     python kit.py have                                what is already here
@@ -328,7 +329,7 @@ def driver_cache():
 
 
 def main(argv):
-    if not argv or argv[0] not in ('doctor', 'selftest', 'help', 'guide', 'still', 'shot', 'model', 'sculpt', 'paint', 'animate', 'reel', 'talk', 'run', 'brief', 'check', 'find', 'get', 'have', 'example'):
+    if not argv or argv[0] not in ('doctor', 'selftest', 'help', 'guide', 'still', 'shot', 'model', 'sculpt', 'paint', 'animate', 'enlarge', 'reel', 'talk', 'run', 'brief', 'check', 'find', 'get', 'have', 'example'):
         print(__doc__)
         return 2
     what, rest = argv[0], argv[1:]
@@ -373,7 +374,7 @@ def main(argv):
         except (ValueError, OSError) as error:
             print(error)
             return 1
-    if what in ('paint', 'animate'):
+    if what in ('paint', 'animate', 'enlarge'):
         py = torch_python()
         if not py:
             print('This needs a Python with PyTorch (about 3 GB), transformers and accelerate; ask the person before installing it, then set STUDIO_TORCH to that Python.')

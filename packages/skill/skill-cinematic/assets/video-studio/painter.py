@@ -2,7 +2,8 @@
 
     python kit.py paint "a tea stall at dusk, oil painting" --out tea.png
     python kit.py paint "a real photograph of the same woman, visible pores" --from frames/close-still.png --out real.png
-    python kit.py animate real.png "she blinks and turns her head, leaves move" --out real.mp4 [--seconds 2]
+    python kit.py animate real.png "she blinks and turns her head, leaves move" --out real.mp4 [--seconds 2] [--size 3840x2160]
+    python kit.py enlarge film.mp4 --out film-4k.mp4                     any picture or film, to 3840x2160 or --size
 
 The painter is FLUX.2-klein-4B by Black Forest Labs, the mover Wan2.2-TI2V-5B by Wan-AI, both Apache 2.0; `kit.py get painter` fetches them once.
 With --from it keeps camera, pose, people and place of a 3D frame and repaints them: scenes stay under control and faces stay the same.
@@ -24,6 +25,9 @@ REPOS = {
     3: ('city96/umt5-xxl-encoder-gguf', 'b535255bee98c2b0a59ea7c0ae2dcd0c6657b3b7'),
     4: ('unsloth/FLUX.2-klein-4B-GGUF', 'a09d5bb51ac4000ccd9643d10e9db3ed14200508'),
     5: ('unsloth/Qwen3-4B-GGUF', '22c9fc8a8c7700b76a1789366280a6a5a1ad1120'),
+    6: ('hum-ma/Wan2.2-TI2V-5B-Turbo-GGUF', '9873ba175b4b204a81f4a43c9644e6c385ee4459'),
+    7: ('Comfy-Org/Real-ESRGAN', '5fd49b7b278836f48af63ecd314d0f98ab336105'),
+    8: ('YiYiXu/taew2_2-diffusers', '2b4de064728e915926a856b26a668147525d0ffb'),
 }
 FILES = {   # where it goes: (which repository, bytes, SHA-256)
     'flux/LICENSE.md': (2, 9584, 'ca02bc51900ab07789d1b70283329e7137f5af98f5161c23a1c81fc38a4af1fe'),
@@ -52,8 +56,14 @@ FILES = {   # where it goes: (which repository, bytes, SHA-256)
     'wan/transformer/config.json': (1, 495, 'dc00d9866e72cf77db6b531aaa33be4dc7148fef9338442bd0ae9181f7075e9b'),
     'wan/umt5-xxl-encoder-Q4_K_M.gguf': (3, 3655145312, '17cf97a5bbbc60a646d6105b832b6f657ce904a8a1ad970e4b59df0c67584a40'),
     'wan/vae/config.json': (1, 1701, 'd996c340fe9a7df5d7371f76a7d8d6956f6c98256080074d8434fa5eeac11360'),
+    'fast/Wan22_TI2V_5B_Turbo_lora_rank_64_fp16.safetensors': (6, 332348584, '0ace5244e3d1256f884662c261b017249796cf5b95f05d5ed93cc02a478967b8'),
+    'fast/RealESRGAN_x4plus.safetensors': (7, 66857836, '37f9a931c215f040aa6d50f711f2cb115f713c46df1d0d6469a8bd7bfe9a60bb'),
+    'fast/taew2_2.safetensors': (8, 45686592, 'a2104c680fc345cf4c7f486144b55e36663d93158654278fc86c318f7e84f356'),
+    'fast/taew2_2.json': (8, 409, 'c17540d314555951dcbbcd7f0c14d66e08635b5c77509c7809988e26a3ea3827'),
 }
+INSIDE = {'fast/taew2_2.safetensors': 'diffusion_pytorch_model.safetensors', 'fast/taew2_2.json': 'config.json'}   # Where a file has another name at its source.
 SIZE = sum(v[1] for v in FILES.values())
+SOFTER = .4   # Found detail in films: motion blur looks carved when it is sharpened like a still.
 NEEDS = ('diffusers==0.43.0', 'gguf==0.19.0')
 BAD = 'blurry, distorted face, extra fingers, deformed hands, warping, flicker, jitter, text, watermark, low quality, still picture'
 
@@ -133,8 +143,8 @@ class Studio:
         if not torch.cuda.is_available():
             raise SystemExit('painter: this needs an NVIDIA graphics card')
         card, free = stream.room()
-        self.card = max(1.9, min(memory or 99.0, card - .3))
-        self.ram = ram or max(4.0, free)
+        self.card = max(1.9, min(memory or 4.0, card - .3))
+        self.ram = ram or min(6.0, max(4.0, free))
         total = torch.cuda.get_device_properties(0).total_memory / 1e9
         torch.cuda.set_per_process_memory_fraction(min(1.0, (self.card - .22) / total))   # The driver itself takes about .2 GB.
         self.stay = max(0.0, self.card - 2.6)
@@ -149,7 +159,7 @@ class Studio:
             net = make().to(self.torch.bfloat16)
         if before:
             before(net)
-        net.store = self.stream.Store(self.d + file, self.stay)
+        net.store = self.stream.Store(self.d + file, self.stay, near=max(0.0, self.ram - 3.2))
         return self.stream.fit(net, net.store, names)
 
     def sure(self, net, work):
@@ -164,6 +174,87 @@ class Studio:
 
     def drop(self):
         self.stream.drop()
+
+    def enlarger(self):
+        """Four times larger with new fine detail (Real-ESRGAN by Xintao Wang, BSD licence): give frames, get frames of any size."""
+        torch, F = self.torch, self.torch.nn.functional
+        import numpy as np
+        from safetensors.torch import load_file
+        w = {k: (v.to('cuda', torch.float16).to(memory_format=torch.channels_last) if v.ndim == 4 else v.to('cuda', torch.float16)) for k, v in load_file(self.d + 'fast/RealESRGAN_x4plus.safetensors').items()}
+        soft = lambda x: F.leaky_relu(x, .2)
+        layer = lambda n, x: F.conv2d(x, w[n + '.weight'], w[n + '.bias'], padding=1)
+
+        def big(x):
+            first = f = layer('conv_first', x)
+            for b in range(23):
+                start = f
+                for r in (1, 2, 3):
+                    q = [f]
+                    for k in range(1, 5):
+                        q.append(soft(layer(f'body.{b}.rdb{r}.conv{k}', torch.cat(q, 1))))
+                    f = f + .2 * layer(f'body.{b}.rdb{r}.conv5', torch.cat(q, 1))
+                f = start + .2 * f
+            f = first + layer('conv_body', f)
+            for k in ('conv_up1', 'conv_up2'):
+                f = soft(layer(k, F.interpolate(f, scale_factor=2)))
+            return layer('conv_last', soft(layer('conv_hr', f)))
+
+        def enlarge(frame, wide, high, new=.8, grain=.006, seed=0):
+            """frame: (3, h, w) from 0 to 1, on the card. new: how much of the found detail; the rest keeps the skin from looking carved."""
+            h, w_ = frame.shape[1:]
+            k = max(wide / w_, high / h)
+            x = frame[None].to('cuda', torch.float32)
+            small = min(1.0, k / 4)   # What four times enlarging would make too large is made smaller first.
+            y = x if small > .98 else F.interpolate(x, scale_factor=small, mode='bicubic', antialias=True, align_corners=False)
+            y = y.to(torch.float16).to(memory_format=torch.channels_last)
+            H, W, step, rim = *y.shape[2:], 288, 16
+            out = torch.empty(1, 3, H * 4, W * 4, dtype=torch.float16, device='cuda')
+            for a in range(0, H, step):
+                for b in range(0, W, step):
+                    a0, b0 = max(0, a - rim), max(0, b - rim)
+                    part = big(y[:, :, a0:a + step + rim, b0:b + step + rim])
+                    a1, b1 = min(H, a + step), min(W, b + step)
+                    out[:, :, a * 4:a1 * 4, b * 4:b1 * 4] = part[:, :, (a - a0) * 4:(a1 - a0) * 4, (b - b0) * 4:(b1 - b0) * 4]
+            size = (round(h * k), round(w_ * k))
+            fine = F.interpolate(out.float(), size=size, mode='bicubic', antialias=True, align_corners=False)
+            plain = F.interpolate(x, size=size, mode='bicubic', align_corners=False)
+            got = fine * new + plain * (1 - new)
+            t, l = (size[0] - high) // 2, (size[1] - wide) // 2
+            got = got[0, :, t:t + high, l:l + wide]
+            g = torch.Generator('cuda').manual_seed(seed)
+            got = got + torch.randn(1, *got.shape[1:], device='cuda', generator=g) * grain
+            return (got.clamp(0, 1) * 255).round().byte().permute(1, 2, 0).cpu().numpy()
+        enlarge.numbers = lambda im: torch.from_numpy(np.array(im.convert('RGB'))).to('cuda').permute(2, 0, 1).float() / 255
+        return enlarge
+
+    def film(self, path, wide, high):
+        """A film file that takes frames one by one."""
+        end = ['-c:v', 'libx264', '-preset', 'medium', '-crf', '14'] if wide * high < 4_000_000 else ['-c:v', 'hevc_nvenc', '-preset', 'p6', '-rc', 'vbr', '-cq', '18', '-b:v', '0', '-tag:v', 'hvc1']
+        return subprocess.Popen(['ffmpeg', '-v', 'error', '-y', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-s', f'{wide}x{high}', '-r', '24', '-i', '-', *end, '-pix_fmt', 'yuv420p', path], stdin=subprocess.PIPE)
+
+    def enlarge(self, jobs):
+        """jobs: [{'image' (a picture or a film), 'out', 'w', 'h'}, ...]."""
+        from PIL import Image
+        torch = self.torch
+        with torch.no_grad():
+            big = self.enlarger()
+            for j in jobs:
+                a, wide, high, n = time.time(), j.get('w') or 3840, j.get('h') or 2160, 1
+                if j['image'].lower().endswith(('.png', '.jpg', '.jpeg', '.webp')):
+                    Image.fromarray(big(big.numbers(Image.open(j['image'])), wide, high)).save(j['out'])
+                else:
+                    size = subprocess.run(['ffprobe', '-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=width,height', '-of', 'csv=p=0', j['image']], capture_output=True, text=True).stdout.strip().split(',')
+                    w, h, n = int(size[0]), int(size[1]), 0
+                    film = self.film(j['out'], wide, high)
+                    read = subprocess.Popen(['ffmpeg', '-v', 'error', '-i', j['image'], '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-r', '24', '-'], stdout=subprocess.PIPE)
+                    while len(raw := read.stdout.read(w * h * 3)) == w * h * 3:
+                        frame = torch.frombuffer(bytearray(raw), dtype=torch.uint8).to('cuda').view(h, w, 3).permute(2, 0, 1).float() / 255
+                        film.stdin.write(big(frame, wide, high, new=SOFTER, seed=n).tobytes())
+                        n += 1
+                    film.stdin.close()
+                    film.wait()
+                self.say(f"{j['out']}: {n} at {wide}x{high} in {time.time() - a:.0f} s")
+        self.drop()
 
     def paint(self, jobs):
         """jobs: [{'prompt', 'out', 'refs': [pictures], 'w', 'h', 'seed', 'steps'}, ...]."""
@@ -196,17 +287,24 @@ class Studio:
             net.norm_out.linear = Turned()
             pipe = Flux2KleinPipeline(scheduler=sched, vae=vae, text_encoder=None, tokenizer=tok, transformer=net, is_distilled=True)
             pipe.set_progress_bar_config(disable=True)
+            large = []
             for j, w in zip(jobs, words):
                 a = time.time()
                 refs = [Image.open(p).convert('RGB') for p in j.get('refs') or []]
                 wide, high = (j.get(k) or q for k, q in (('w', 1280), ('h', 720)))
+                full, less = (wide, high), min(1.0, (2_200_000 / (wide * high)) ** .5)   # Painted as large as the model can, then enlarged.
+                wide, high = round(wide * less), round(high * less)
                 got = self.sure(net, lambda: pipe(image=refs or None, prompt_embeds=w.to('cuda'), width=wide // 16 * 16, height=high // 16 * 16, num_inference_steps=j.get('steps') or 4,
                            guidance_scale=1.0, generator=torch.Generator('cuda').manual_seed(j.get('seed') or 1)).images[0])
                 got = got if got.size == (wide, high) else got.resize((wide, high), Image.LANCZOS)
                 got.save(j['out'])
                 self.say(f"{j['out']} painted in {time.time() - a:.0f} s")
+                if less < 1:
+                    large.append(dict(image=j['out'], out=j['out'], w=full[0], h=full[1]))
             del pipe, net, vae
             self.drop()
+        if large:
+            self.enlarge(large)
 
     def developer(self, part):
         """The network between frames and numbers: only the half that is needed; its larger layers wait outside while memory is short."""
@@ -248,7 +346,8 @@ class Studio:
         for m in v.modules():
             if type(m).__name__ == 'WanUpsample':   # Copying pixels needs no full precision.
                 m.forward = types.MethodType(torch.nn.Upsample.forward, m)
-        v.enable_tiling(tile_sample_min_height=192, tile_sample_min_width=192, tile_sample_stride_height=160, tile_sample_stride_width=160)
+        side = 256 if self.card >= 3.7 else 192
+        v.enable_tiling(tile_sample_min_height=side, tile_sample_min_width=side, tile_sample_stride_height=side - 32, tile_sample_stride_width=side - 32)
         return v.eval()
 
     def animate(self, jobs):
@@ -258,10 +357,12 @@ class Studio:
         from PIL import Image
         import diffusers.pipelines.wan.pipeline_wan_i2v as plumbing
         from accelerate import init_empty_weights
-        from diffusers import AutoencoderKLWan, UniPCMultistepScheduler, WanImageToVideoPipeline, WanTransformer3DModel
+        from diffusers import AutoencoderKLWan, FlowMatchEulerDiscreteScheduler, UniPCMultistepScheduler, WanImageToVideoPipeline, WanTransformer3DModel
         from transformers import AutoConfig, AutoTokenizer, UMT5EncoderModel
         plumbing.ftfy = types.SimpleNamespace(fix_text=lambda s: s)
-        tok, sched = AutoTokenizer.from_pretrained(d + 'wan/tokenizer'), UniPCMultistepScheduler.from_pretrained(d + 'wan/scheduler')
+        tok = AutoTokenizer.from_pretrained(d + 'wan/tokenizer')
+        quick = not any(j.get('steps') and j['steps'] > 8 for j in jobs)   # Trained to need four steps and no second look.
+        sched = FlowMatchEulerDiscreteScheduler(shift=5.0) if quick else UniPCMultistepScheduler.from_pretrained(d + 'wan/scheduler')
 
         class Visitor(torch.nn.Module):
             device, dtype = torch.device('cuda'), torch.bfloat16
@@ -293,12 +394,17 @@ class Studio:
             del reader, pipe
             self.drop()
             net = self.network(lambda: WanTransformer3DModel.from_config(WanTransformer3DModel.load_config(d + 'wan/transformer')), 'wan/Wan2.2-TI2V-5B-Q4_K_M.gguf', wan)
+            if quick:
+                self.stream.learn(net, d + 'fast/Wan22_TI2V_5B_Turbo_lora_rank_64_fp16.safetensors')
             pipe = WanImageToVideoPipeline(tokenizer=tok, text_encoder=None, vae=Visitor(), scheduler=sched, transformer=net, expand_timesteps=True)
             pipe.set_progress_bar_config(disable=True)
             for j, (yes, no) in zip(jobs, words):
-                a, steps = time.time(), j.get('steps') or 20
-                wide, high = (j.get(k) or q for k, q in (('w', 832), ('h', 480)))
+                a, steps = time.time(), j.get('steps') or (4 if quick else 20)
+                wide, high = (j.get(k) or q for k, q in (('w', 1280), ('h', 704)))
                 w, h = wide // 32 * 32, high // 32 * 32
+                if w * h > 1280 * 736:   # What the model was made for; more comes from the enlarger.
+                    k = (1280 * 720 / (wide * high)) ** .5
+                    w, h = round(wide * k / 32) * 32, int(high * k // 32) * 32
                 count = int(min(5.0, max(.5, j.get('seconds') or 2)) * 24) // 4 * 4 + 1
                 first = Image.open(j['image']).convert('RGB')
                 k = max(w / first.width, h / first.height)
@@ -311,12 +417,15 @@ class Studio:
                         self.say(f'about {(time.time() - a) / 2 * steps / 60:.1f} minutes for {count} frames of {w}x{h}, and one more to develop them')
                     return more
                 z = self.sure(net, lambda: pipe(image=first, prompt_embeds=yes.to('cuda'), negative_prompt_embeds=no.to('cuda'), width=w, height=h, num_frames=count, num_inference_steps=steps,
-                         guidance_scale=j.get('hold') or 5.0, generator=torch.Generator('cuda').manual_seed(j.get('seed') or 1), output_type='pt', callback_on_step_end=tick).frames[0])
-                p = subprocess.Popen(['ffmpeg', '-v', 'error', '-y', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-s', f'{w}x{h}', '-r', '24', '-i', '-', '-vf', f'scale={wide}:{high}:flags=lanczos,setsar=1',
-                                      '-c:v', 'libx264', '-crf', '12', '-pix_fmt', 'yuv420p', j['out']], stdin=subprocess.PIPE)
-                for f in z:   # A frame at a time: a whole clip in full precision would double the memory.
-                    p.stdin.write((f.float().clamp(0, 1) * 255).round().byte().permute(1, 2, 0).cpu().numpy().astype(np.uint8).tobytes())
+                         guidance_scale=j.get('hold') or (1.0 if quick else 5.0), generator=torch.Generator('cuda').manual_seed(j.get('seed') or 1), output_type='pt', callback_on_step_end=tick).frames[0])
+                net.store.give_way()
+                more = self.enlarger() if wide * high > w * h * 1.3 else None
+                p = self.film(j['out'], wide, high) if more else self.film(j['out'], w, h)
+                for i, f in enumerate(z):   # A frame at a time: a whole clip in full precision would double the memory.
+                    p.stdin.write(more(f.float().clamp(0, 1), wide, high, new=SOFTER, seed=i).tobytes() if more else (f.float().clamp(0, 1) * 255).round().byte().permute(1, 2, 0).cpu().numpy().astype(np.uint8).tobytes())
                 p.stdin.close()
+                if more:
+                    more = None
                 if p.wait():
                     raise SystemExit('painter: FFmpeg could not write ' + j['out'])
                 del z
@@ -338,8 +447,10 @@ def main(args):
         jobs = json.load(open(given('--jobs'), encoding='utf8'))
     elif what == 'paint' and plain:
         jobs = [dict(prompt=plain[0], out=given('--out', 'painted.png'), refs=refs, w=w, h=h, seed=int(given('--seed', 1)), steps=int(given('--steps', 4)))]
+    elif what == 'enlarge' and plain:
+        jobs = [dict(image=plain[0], out=given('--out', '4k-' + os.path.basename(plain[0])), w=w, h=h)]
     elif what == 'animate' and len(plain) > 1:
-        jobs = [dict(image=plain[0], prompt=plain[1], out=given('--out', 'animated.mp4'), w=w, h=h, seconds=float(given('--seconds', 2)), seed=int(given('--seed', 1)), steps=int(given('--steps', 20)), bad=given('--not'))]
+        jobs = [dict(image=plain[0], prompt=plain[1], out=given('--out', 'animated.mp4'), w=w, h=h, seconds=float(given('--seconds', 2)), seed=int(given('--seed', 1)), steps=int(given('--steps', 0)), bad=given('--not'))]
     else:
         print(__doc__)
         return 2
@@ -354,7 +465,7 @@ def main(args):
     warnings.filterwarnings('ignore')
     logging.disable(logging.WARNING)
     studio = Studio(*(float(given(f)) if given(f) else None for f in ('--memory', '--ram')))
-    (studio.paint if what == 'paint' else studio.animate)(jobs)
+    getattr(studio, what)(jobs)
     return 0
 
 

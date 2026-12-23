@@ -31,13 +31,14 @@ def room():
 
 
 class Store:
-    def __init__(self, path, stay=0.0, dtype=torch.bfloat16):
+    def __init__(self, path, stay=0.0, dtype=torch.bfloat16, near=0.0):
         # Only the table of contents is kept: a file that is mapped into memory fills it as it is read.
         g = gguf.GGUFReader(path)
         self.t = {t.name: (Q(t.tensor_type), tuple(int(v) for v in reversed(t.shape)), int(t.data_offset), int(t.n_bytes)) for t in g.tensors}
         del g
         gc.collect()
         self.file = open(path, 'rb', buffering=0)
+        self.near, self.shelf = int(near * 1e9), {}   # What may wait in ordinary memory instead of on the disk.
         self.stay, self.home, self.dtype, self.moved = int(stay * 1e9), {}, dtype, 0
 
     def shape(self, name):
@@ -54,6 +55,11 @@ class Store:
             self.home[name] = self.read(at, size).view(shape[0], wide)
             return self.home[name][a:b]
         self.moved += (b - a) * wide
+        if name not in self.shelf and size <= self.near and a == 0 and shape[0] > 1:
+            self.near -= size
+            self.shelf[name] = self.read(at, size, 'cpu').view(shape[0], wide)
+        if name in self.shelf:
+            return self.shelf[name][a:b].to('cuda', non_blocking=True)
         return self.read(at + a * wide, (b - a) * wide).view(b - a, wide)
 
     def give_way(self):
@@ -62,13 +68,13 @@ class Store:
         self.stay = 0
         drop()
 
-    def read(self, at, size):
+    def read(self, at, size, where='cuda'):
         buffer = np.empty(size, np.uint8)
         self.file.seek(at)
         view, done = memoryview(buffer), 0
         while done < size:
             done += self.file.readinto(view[done:done + (1 << 26)])
-        return torch.from_numpy(buffer).to('cuda')
+        return torch.from_numpy(buffer).to(where)
 
     def rows(self, name, a, b):
         wide = int(np.prod(self.shape(name)[1:]) or 1)
@@ -98,6 +104,7 @@ class Wide(torch.nn.Module):
         self.a, self.b, self.step = rows * part // parts, rows * (part + 1) // parts, max(16, PIECE // store.shape(name)[1])
         self.in_features, self.out_features = store.shape(name)[1], self.b - self.a
         self.weight = torch.nn.Parameter(torch.empty(0, dtype=store.dtype, device='cuda'), requires_grad=False)
+        self.add = None   # What later training changed: (down, up, change of the bias).
 
     def forward(self, x):
         x = x.to(self.store.dtype)
@@ -108,6 +115,11 @@ class Wide(torch.nn.Module):
             for r in range(self.a, self.b, self.step):
                 e = min(self.b, r + self.step)
                 y[..., r - self.a:e - self.a] = F.linear(x, self.store.rows(self.name, r, e))
+        if self.add is not None:
+            down, up, more = self.add
+            y = y + F.linear(F.linear(x, down), up)
+            if more is not None:
+                y = y + more
         return y if self.bias is None else y + self.store.whole(self.bias).to(y)
 
 
@@ -146,6 +158,22 @@ def fit(model, store, where):
         for k, b in list(m.named_buffers(recurse=False)):
             m._buffers[k] = b.to('cuda')
     return model.eval()
+
+
+def learn(model, path, before='diffusion_model.'):
+    """Lay later training (a LoRA) over a network without touching its files. Returns how many layers it changed."""
+    from safetensors import safe_open
+    done = 0
+    with safe_open(path, 'pt') as f:
+        keys = set(f.keys())
+        get = lambda k: f.get_tensor(k).to('cuda', torch.bfloat16) if k in keys else None
+        for m in model.modules():
+            if isinstance(m, Wide):
+                n = before + m.name.removesuffix('.weight')
+                if n + '.lora_down.weight' in keys:
+                    m.add = (get(n + '.lora_down.weight'), get(n + '.lora_up.weight'), get(n + '.diff_b'))
+                    done += 1
+    return done
 
 
 def drop():
