@@ -31,6 +31,17 @@ export interface EvalUsage {
   unreportedSteps: number
 }
 
+/** What the lead session's tools did during one task. */
+export interface EvalTools {
+  calls: number
+  /** Calls whose result was an error. */
+  failed: number
+  /** Calls with the same tool and the same input as an earlier one. */
+  repeated: number
+  /** Calls per tool. */
+  byName: Record<string, number>
+}
+
 /** Token counts used by spawned member/subagent sessions during `hackdev` or `swarm` runs. */
 export interface EvalMemberUsage {
   inputTokens: number
@@ -49,6 +60,8 @@ export interface EvalResult {
   reason: string
   durationMs: number
   usage: EvalUsage
+  /** Tool calls of the lead session; omitted when the task never started. */
+  tools?: EvalTools
   /** Member/subagent tokens recorded for multi-agent (`hackdev` / `swarm`) runs; omitted when none ran. */
   memberUsage?: EvalMemberUsage
   /** USD cost recorded by `llm-usage-ledger` for this task, rounded to 6 decimals; omitted when unpriced. */

@@ -21,6 +21,7 @@ import { prepareSubmission } from './eval/swesweep.ts'
 import { codingBasic } from './eval/tasks/coding-basic.ts'
 import { codingHard } from './eval/tasks/coding-hard.ts'
 import { localModel } from './eval/tasks/local-model.ts'
+import { toolUse } from './eval/tasks/tool-use.ts'
 import { runAgent, runTask, type RunOptions } from './eval/runner.ts'
 import { EVAL_MODES, type EvalMode, type EvalResult, type EvalScorecard, type EvalTask } from './eval/types.ts'
 
@@ -31,6 +32,7 @@ export const TASK_SETS: Readonly<Record<string, readonly EvalTask[]>> = {
   'coding-basic': codingBasic,
   'coding-hard': codingHard,
   'local-model': localModel,
+  'tool-use': toolUse,
 }
 
 function parseModes(value: string): EvalMode[] {
@@ -60,6 +62,7 @@ async function main(): Promise<void> {
       'timeout-min': { type: 'string', default: '15' },
       out: { type: 'string' },
       'keep-failed': { type: 'boolean', default: false },
+      parallel: { type: 'string', default: '1' },
       swesweep: { type: 'string' },
       diff: { type: 'string' },
     },
@@ -94,11 +97,16 @@ async function main(): Promise<void> {
   const label = values.label ?? `${values.set}-${startedAt.slice(0, 10)}`
   const results: EvalResult[] = []
   for (const mode of modes) {
-    for (const task of tasks) {
-      const result = await runTask(task, mode, options)
-      results.push(result)
-      console.log(`${result.passed ? 'PASS' : 'FAIL'} ${mode} ${task.id} (${Math.round(result.durationMs / 1000)}s) ${result.passed ? '' : result.reason}`)
+    const waiting = [...tasks]
+    const work = async (): Promise<void> => {
+      for (let task = waiting.shift(); task !== undefined; task = waiting.shift()) {
+        const result = await runTask(task, mode, options)
+        results.push(result)
+        const tools = result.tools === undefined ? '' : `, ${result.usage.steps} steps, ${result.tools.calls} calls, ${result.tools.failed} failed, ${result.tools.repeated} repeated`
+        console.log(`${result.passed ? 'PASS' : 'FAIL'} ${mode} ${task.id} (${Math.round(result.durationMs / 1000)}s${tools}) ${result.passed ? '' : result.reason}`)
+      }
     }
+    await Promise.all(Array.from({ length: Math.max(1, Number(values.parallel)) }, work))
   }
   const commit = commitOf()
   const scorecard: EvalScorecard = {

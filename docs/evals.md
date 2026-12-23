@@ -14,11 +14,12 @@ pnpm run eval -- --set coding-basic --mode single,hackdev,swarm --label baseline
 
 | Option | Meaning |
 |---|---|
-| `--set <name>` | Task set; today only `coding-basic`. |
+| `--set <name>` | Task set: `coding-basic`, `coding-hard`, `tool-use` or `local-model`. |
 | `--mode <list>` | `single`, `hackdev`, `swarm`, separated by commas or spaces. Default `single`. |
 | `--patch <file>` | A profile overlay passed to the CLI as `--patch`, usually to choose the model (repeatable). Without one, the headless profile's default model is used. |
 | `--tasks <ids>` | Run only these task ids. |
 | `--timeout-min <n>` | Limit per task; default 15. |
+| `--parallel <n>` | Tasks at the same time; default 1. |
 | `--label <name>` | Scorecard name; default `<set>-<date>`. |
 | `--out <file>` | Scorecard path; default `docs/evals/<label>.json`. |
 | `--keep-failed` | Keep a failed run's workspace in the system temp folder (`hackdev-eval/`) for inspection. |
@@ -47,6 +48,8 @@ Token counts are summed from the `step_end` events of the CLI's `--json` stream.
 ## Task sets
 
 - **`coding-basic`**: five small Node.js tasks (fix a bug, fix two off-by-one errors, implement a function to a specification, rename a function across files, add a command-line flag). [scripts/eval/tasks/coding-basic.ts](../scripts/eval/tasks/coding-basic.ts). The harness tests prove each fixture fails before the fix and passes with a reference solution.
+
+- **`tool-use`**: nine jobs that are easy to understand and easy to do clumsily: a large log, look-alike passages, 36 files, quoted CSV, a long module, Windows line endings, odd paths, a background server, and a program that explains its own mistakes. The report counts steps, tool calls, failed calls and repeated calls.
 
 Add a set by writing an array of `EvalTask` and listing it in `TASK_SETS` in [scripts/eval.ts](../scripts/eval.ts).
 

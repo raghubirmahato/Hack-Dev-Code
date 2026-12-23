@@ -8,7 +8,7 @@
 import { spawn, spawnSync } from 'node:child_process'
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
-import type { EvalMemberUsage, EvalMode, EvalResult, EvalTask, EvalUsage } from './types.ts'
+import type { EvalMemberUsage, EvalMode, EvalResult, EvalTask, EvalTools, EvalUsage } from './types.ts'
 
 /** Where and how to start the agent. */
 export interface RunOptions {
@@ -40,6 +40,36 @@ const MODE_PREFIX: Record<EvalMode, string> = {
  */
 export function modePrompt(task: EvalTask, mode: EvalMode): string {
   return `${MODE_PREFIX[mode]}${task.prompt}`
+}
+
+/**
+ * Count the tool calls in a headless `--json` stream.
+ * @param ndjson - the CLI's stdout.
+ * @returns how many calls there were, how many failed and how many repeated an earlier one.
+ */
+export function countTools(ndjson: string): EvalTools {
+  const tools: EvalTools = { calls: 0, failed: 0, repeated: 0, byName: {} }
+  const seen = new Set<string>()
+  for (const line of ndjson.split('\n')) {
+    if (!line.startsWith('{')) continue
+    let event: { type?: unknown; tool?: unknown; input?: unknown; status?: unknown }
+    try {
+      event = JSON.parse(line) as typeof event
+    } catch {
+      // A line that is not JSON is diagnostic noise on stdout, not an event.
+      continue
+    }
+    if (event.type === 'tool_call' && typeof event.tool === 'string') {
+      tools.calls++
+      tools.byName[event.tool] = (tools.byName[event.tool] ?? 0) + 1
+      const call = `${event.tool} ${JSON.stringify(event.input)}`
+      if (seen.has(call)) tools.repeated++
+      seen.add(call)
+    } else if (event.type === 'tool_result' && event.status === 'error') {
+      tools.failed++
+    }
+  }
+  return tools
 }
 
 /**
@@ -321,6 +351,7 @@ export async function runTask(task: EvalTask, mode: EvalMode, options: RunOption
       reason,
       durationMs,
       usage,
+      tools: countTools(agent.stdout),
       ...includeMembers === undefined ? {} : { memberUsage: includeMembers },
       ...costUsd === undefined ? {} : { costUsd },
       agentExit: agent.exit,
