@@ -428,7 +428,7 @@ class Clip:
     # -- repair
 
     def shaking(self):
-        """How far the picture jumps from frame to frame beside its smooth movement, as a share of the width; a hand is .002 to .02."""
+        """How far the picture jumps from frame to frame beside its smooth movement, as a share of the width; a hand is .004 to .02."""
         i = self.info
         W, H = 384, round(384 * i['height'] / i['width'] / 2) * 2
         raw = ff('-i', self.path, '-t', 4, '-an', '-vf', f'scale={W}:{H}:flags=area,format=gray', '-f', 'rawvideo', '-', binary=True)
@@ -455,7 +455,7 @@ class Clip:
     def repair(self):
         """Measures shake, light and colour, and repairs only what is off. Returns what it did, in words."""
         did, shake = [], self.shaking()
-        if shake > .0025:
+        if shake > .004:
             self.steady(min(1, .4 + shake * 20))
             did.append(f'steadied (it shook by {shake * 100:.1f} % of the width)')
         for _ in range(3):
@@ -484,7 +484,7 @@ class Clip:
         try:   # vid.stab cannot read a path with a drive letter.
             os.chdir(self.tmp)
             ff('-i', src, '-vf', f'format=yuv420p,vidstabdetect=shakiness=8:accuracy=15:result={name}', '-f', 'null', '-')
-            ff('-i', src, '-vf', f"format=yuv420p,vidstabtransform=input={name}:smoothing={max(3, int(i['fps'] * (.4 + strength * 1.6)))}:optzoom=1:interpol=bicubic,unsharp=5:5:.35:3:3:.0", *(['-c:a', 'copy'] if self.sound else ['-an']), *self._good(), out)
+            ff('-i', src, '-vf', f"format=yuv420p,vidstabtransform=input={name}:smoothing={max(3, int(i['fps'] * (.4 + strength * 1.6)))}:optzoom=1:maxangle=.02:interpol=bicubic,unsharp=5:5:.35:3:3:.0", *(['-c:a', 'copy'] if self.sound else ['-an']), *self._good(), out)
         finally:
             os.chdir(here)
         self.path = out

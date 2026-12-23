@@ -81,10 +81,12 @@ Before any fine work, make a whole film in one call and look at it. It repairs s
 
 ```python
 from edits import reel, talk                                     # save as film.py; run with: kit.py run film.py
-lines = [{'start': 0, 'end': 2.8, 'text': '...'}]              # from the read_audio tool
+lines = 'What is said. Word for word.'                         # plain text; the times of the words are found by themselves
 reel(['raw/sea.mp4', ('raw/street.mp4', 2.5)], voice='raw/memo.wav', lines=lines, out='reel.mp4', look='film print', tune='calm')
 talk('raw/interview.mp4', name='Ana Lind', what='Marine biologist', lines=lines, out='talk.mp4')
 ```
+
+What is said comes from the person or from `read_audio`; if that hears a noisy recording wrong, clean it first (`python KIT/desk.py voice raw/memo.wav clean.wav`) and correct odd words by sense. No speech recogniser needs to be installed, and the kit's source need not be read.
 
 Open the sheet, name the two or three weakest things, change those, and deliver. `kit.py example reel` prints the whole edit, to copy when it must become something else. Three rounds are usual; people wait for a film, not for a study of their files.
 
@@ -134,7 +136,7 @@ Rules of thumb: skin sits near hue 55 whatever the person's colour; if `scopes` 
 
 ## Words: post.Words
 
-`Words(1080, 1920).live(lines, 'pop').burn('film.mp4', 'done.mp4')`: captions that light up word by word (`pop`, `karaoke`, `clean`, `bold`, `soft`), for `lines` from `create_speech` or `read_audio`. `strap('Name', 'What they do', at, length)`, `count(0, 1250000, form='${:,.0f}')`, `typed(...)`, `letters('TITLE')`, `credits(['Directed by|Name', ...])`. On phones 85 % watch without sound: caption anything spoken, big, in the lower middle, clear of the buttons at the bottom and right.
+`Words(1080, 1920).live(lines, 'pop').burn('film.mp4', 'done.mp4')`: captions that light up word by word (`pop`, `karaoke`, `clean`, `bold`, `soft`), for `lines` from `create_speech`, `read_audio` or `desk.timed(text, 'voice.wav')`, which finds the time of every word. `strap('Name', 'What they do', at, length)`, `count(0, 1250000, form='${:,.0f}')`, `typed(...)`, `letters('TITLE')`, `credits(['Directed by|Name', ...])`. On phones 85 % watch without sound: caption anything spoken, big, in the lower middle, clear of the buttons at the bottom and right.
 
 ## Sound: desk
 

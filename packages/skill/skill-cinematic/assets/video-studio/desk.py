@@ -405,6 +405,59 @@ def talking(x, pause=0.45, before=0.10, after=0.18):
     return [(round(float(max(0, p - before)), 3), round(float(min(len(x) / RATE, q + after)), 3)) for p, q in zip(a, b) if q - p > .09]
 
 
+def timed(text, x):
+    """When each word of a known text is said: [{'start', 'end', 'text', 'words': [...]}, ...], one per sentence, for Words.live() and captions().
+    Needs no speech recognition: the words are laid along the sounding parts, sentence ends on the pauses, word ends on the dips between."""
+    x = load(x) if isinstance(x, (str, os.PathLike)) else _mono(x)
+    h = RATE // 100
+    lev = np.convolve(_rms(band(x, 150, 4500), h), np.hanning(7) / np.hanning(7).sum(), 'same')
+    db = _db(lev)
+    lo, hi = np.percentile(db, 6), np.percentile(db, 95)
+    on = db > lo + (hi - lo) * .42
+    on = np.array([on[max(0, i - 4):i + 5].any() for i in range(len(on))]) & (db > lo + (hi - lo) * .22)
+    if not on.any() or not text.split():
+        return []
+    first, last = np.flatnonzero(on)[[0, -1]]
+    edge = np.flatnonzero(np.diff(np.r_[1, on[first:last + 1], 1]))   # Pauses inside: (begin, end).
+    gaps = [(first + a, first + b) for a, b in zip(edge[::2], edge[1::2]) if b - a >= 9]
+    words_ = text.split()
+    vowels = 'aeiouy\u0905\u0906\u0907\u0908\u0909\u090a\u090f\u0910\u0913\u0914'
+    size = np.array([len(w.strip('.,!?;:')) * .55 + 1.1 + sum(c.lower() in vowels or '\u093e' <= c <= '\u094c' for c in w) * .8 for w in words_])
+    ends = np.array([w.endswith(('.', '!', '?', '\u0964')) * 2 + w.endswith((',', ';', ':')) * 1 for w in words_])
+    # Words between two pauses share the time between them: try which word each long pause follows, best first.
+    n, best = len(words_), [(0.0, [])]
+    sound_ = np.cumsum(np.r_[0, on.astype(float)])
+    whole, share = sound_[last + 1] - sound_[first], np.r_[0, np.cumsum(size)] / size.sum()
+    big = sorted(sorted(gaps, key=lambda g: g[0] - g[1])[:max(1, min(8, n - 1))])
+    for a, b in big:
+        at, grown = (sound_[a] - sound_[first]) / whole, []
+        for cost, cut in best:
+            for k in [None, *range((cut[-1][0] + 1) if cut else 1, n)]:
+                if k is None:
+                    grown.append((cost + (b - a) * .012, cut))
+                elif abs(share[k] - at) < .16:
+                    grown.append((cost + (abs(share[k] - at) * 9) ** 2 - min(.5, (b - a) * .012) * ends[k - 1] * .8, cut + [(k, a, b)]))
+        best = sorted(grown, key=lambda g: g[0])[:60]
+    cuts = [(0, first, first), *best[0][1], (n, last + 1, last + 1)]
+    times = []
+    for (i, _, begin), (j, stop, _) in zip(cuts, cuts[1:]):
+        part = np.r_[0, np.cumsum(size[i:j])] / size[i:j].sum()
+        run = np.r_[0, np.cumsum(on[begin:stop].astype(float) + 1e-3)]
+        marks = np.interp(part * run[-1], run, np.arange(len(run))) + begin
+        for k in range(1, len(marks) - 1):   # A word ends in the nearest dip.
+            a, b = int(max(marks[k - 1] + 6, marks[k] - 8)), int(min(marks[k] + 9, stop - 3))
+            if b - a > 3:
+                marks[k] = a + int(np.argmin(db[a:b] + .35 * np.abs(np.arange(a, b) - marks[k])))
+        times += [(p / 100, q / 100) for p, q in zip(marks, marks[1:])]
+    out, row = [], []
+    for w, (a, b), e in zip(words_, times, ends):
+        row.append(dict(start=round(float(a), 3), end=round(float(b), 3), text=w))
+        if e == 2:
+            out.append(dict(start=row[0]['start'], end=row[-1]['end'], text=' '.join(q['text'] for q in row), words=row))
+            row = []
+    return out + ([dict(start=row[0]['start'], end=row[-1]['end'], text=' '.join(q['text'] for q in row), words=row)] if row else [])
+
+
 def jumpcut(film, path, pause=0.45, zoom=0.0, bus_gain=1.0, start=0.0, end=None):
     """Lay a talking shot into an edit.Film without its pauses. zoom: such as .05 to jump nearer on every second cut, which hides
     the joins. Returns the parts used; call film.own_sound(mix, 'voice') for the sound."""

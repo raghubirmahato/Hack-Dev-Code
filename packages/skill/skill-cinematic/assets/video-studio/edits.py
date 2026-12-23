@@ -1,7 +1,7 @@
 """Whole edits in one call: a finished first version in a minute or two. Look at it, then change its words, or copy the function and change it.
 
     from edits import reel, talk            # a script for: kit.py run film.py
-    reel(['raw/sea.mp4', ('raw/street.mp4', 2.5)], voice='raw/memo.wav', lines=[{'start': 0, 'end': 2.8, 'text': '...'}], out='reel.mp4')
+    reel(['raw/sea.mp4', ('raw/street.mp4', 2.5)], voice='raw/memo.wav', lines='What is said. Word for word.', out='reel.mp4')
 """
 import os
 
@@ -13,7 +13,8 @@ from sound import RATE
 
 def reel(clips, voice=None, lines=(), out='reel.mp4', size=(1080, 1920), look='film print', amount=.6, tune='calm', captions='pop', like=None, song=None, length=None, title=None, tight=2.6):
     """Raw clips and a spoken voice become one film: repairs, one look, cuts on the speech, clean voice, quiet music, live captions.
-    clips: files, or (file, start) for the good moment, in order. lines: what is said, with times, from read_audio. like: the number of the clip
+    clips: files, or (file, start) for the good moment, in order. lines: what is said, as plain text: the times of the words are found in the
+    recording (or a list with 'start', 'end', 'text'). like: the number of the clip
     the others are matched to (found by itself). song: a music file instead of tune. tight: longest shot in seconds. Prints what was repaired."""
     clips = [c if isinstance(c, (tuple, list)) else (c, None) for c in clips]
     said, talk_ = [], None
@@ -21,6 +22,7 @@ def reel(clips, voice=None, lines=(), out='reel.mp4', size=(1080, 1920), look='f
         raw = load(voice)
         said.append(f"voice: {', '.join(desk.measure(raw)['problems']) or 'nothing broken'}; cleaned and levelled")
         talk_ = desk.voice(raw, 'podcast')
+        lines = desk.timed(lines, talk_) if isinstance(lines, str) else lines
     total = length or (len(talk_) / RATE + .7 if voice else min(15, 2.2 * len(clips)))
     # Cuts: where sentences begin, and more where a shot would get long; without a voice on the beat.
     lead = .25 if voice else 0
@@ -73,8 +75,8 @@ def reel(clips, voice=None, lines=(), out='reel.mp4', size=(1080, 1920), look='f
 
 
 def talk(path, out='talk.mp4', name=None, what='', lines=(), size=None, look='clean', start=0.0, end=None, tune=None, captions='clean', zoom=.06):
-    """Someone who speaks to the camera: pauses cut out, light and colour repaired, clean voice, a name strap, captions. lines: as from
-    read_audio of the whole file; their times are moved with the cuts. zoom: jumps nearer on every second cut to hide the joins."""
+    """Someone who speaks to the camera: pauses cut out, light and colour repaired, clean voice, a name strap, captions. lines: what is
+    said, as plain text, or with times of the whole file; they are moved with the cuts. zoom: jumps nearer on every second cut to hide the joins."""
     d = scratch('talk')
     try:
         c = Clip(path, start, (end - start) if end else None)
@@ -88,6 +90,8 @@ def talk(path, out='talk.mp4', name=None, what='', lines=(), size=None, look='cl
         x, film = desk.voice(x, 'podcast'), Film(w, h, round(c.info['fps']) or 24)
         near = Clip(good).filter(f'crop=iw/{1 + zoom}:ih/{1 + zoom}:(iw-ow)/2:(ih-oh)*.35,scale={w}:{h}:flags=lanczos').save(os.path.join(d, 'near.mkv')) if zoom else good
         spoken = desk.talking(good)
+        if isinstance(lines, str):
+            lines = [dict(q, start=q['start'] + start, end=q['end'] + start) for s in desk.timed(lines, x) for q in s['words']]
         for i, (a, b) in enumerate(spoken):
             film.shot(near if i % 2 else good, b - a, start=a)
         mix = Mix(film.at)
