@@ -75,6 +75,19 @@ EDIT = """\
 
 `python KIT/kit.py guide edit` prints this; `kit.py help post` and `kit.py help desk` list every tool. All of it runs in an editing script with `kit.py run film.py`. The person's own files are never changed.
 
+## A finished first version first
+
+Before any fine work, make a whole film in one call and look at it. It repairs shake, light, colour and voice, matches the shots, cuts on the speech, adds quiet music and live captions, checks itself, and writes a sheet of pictures:
+
+```python
+from edits import reel, talk                                     # save as film.py; run with: kit.py run film.py
+lines = [{'start': 0, 'end': 2.8, 'text': '...'}]              # from the read_audio tool
+reel(['raw/sea.mp4', ('raw/street.mp4', 2.5)], voice='raw/memo.wav', lines=lines, out='reel.mp4', look='film print', tune='calm')
+talk('raw/interview.mp4', name='Ana Lind', what='Marine biologist', lines=lines, out='talk.mp4')
+```
+
+Open the sheet, name the two or three weakest things, change those, and deliver. `kit.py example reel` prints the whole edit, to copy when it must become something else. Three rounds are usual; people wait for a film, not for a study of their files.
+
 ## The order professionals work in
 
 1. **Watch and log.** `kit.py brief clip.mp4 study` for each source: look at the sheets, write down the good parts with times. Listen in numbers: `desk.measure(desk.load('clip.mp4'))`.

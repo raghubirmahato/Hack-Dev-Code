@@ -135,7 +135,7 @@ def doctor():
 def helps(words_):
     """Signatures and first lines, read from the files, so nothing has to be imported."""
     shown = 0
-    for name in ('model', 'cine', 'world', 'places', 'people', 'hair', 'motion', 'library', 'sound', 'edit', 'review', 'post', 'desk'):
+    for name in ('model', 'cine', 'world', 'places', 'people', 'hair', 'motion', 'library', 'sound', 'edit', 'review', 'post', 'desk', 'edits'):
         if not os.path.exists(os.path.join(HERE, name + '.py')):
             continue
         tree = ast.parse(open(os.path.join(HERE, name + '.py'), encoding='utf8').read())
@@ -344,9 +344,9 @@ def main(argv):
             return parts, {p.split('(')[0][4:]: p for p in parts[1:]}
         parts, named = read('examples.py')
         if rest and rest[0] not in named:
-            parts, named = read('models.py')
+            parts, named = read('edits.py' if rest[0] in ('reel', 'talk') and rest[0] not in named else 'models.py')
         elif not rest:
-            named.update({k: p for k, p in read('models.py')[1].items() if not k.startswith('_')})
+            named.update({k: p for file in ('models.py', 'edits.py') for k, p in read(file)[1].items() if not k.startswith('_')})
         if rest and rest[0] in named:
             body = named[rest[0]].strip()
             shared = named['forest'].strip() + '\n\n' if 'forest(' in body and rest[0] != 'forest' else ''

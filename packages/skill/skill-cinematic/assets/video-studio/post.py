@@ -427,6 +427,54 @@ class Clip:
 
     # -- repair
 
+    def shaking(self):
+        """How far the picture jumps from frame to frame beside its smooth movement, as a share of the width; a hand is .002 to .02."""
+        i = self.info
+        W, H = 384, round(384 * i['height'] / i['width'] / 2) * 2
+        raw = ff('-i', self.path, '-t', 4, '-an', '-vf', f'scale={W}:{H}:flags=area,format=gray', '-f', 'rawvideo', '-', binary=True)
+        v = np.frombuffer(raw, np.uint8).reshape(-1, H, W).astype(np.float32)
+        win = np.outer(np.hanning(H), np.hanning(W))
+        F = np.fft.rfft2((v - v.mean((1, 2), keepdims=True)) * win)
+        r = np.conj(F[:-1]) * F[1:]
+        r = np.fft.irfft2(r / (np.abs(r) + 1e-3), (H, W))
+        y, x = np.unravel_index(r.reshape(len(r), -1).argmax(1), (H, W))
+        step = np.stack([np.where(x > W / 2, x - W, x), np.where(y > H / 2, y - H, y)], 1).astype(float)
+        step[np.hypot(*step.T) > W * .09] = 0   # A cut, not a hand.
+        way = np.cumsum(step, 0)
+        if len(way) < 12:
+            return 0.0
+        k = np.ones(9) / 9
+        calm = np.stack([np.convolve(np.pad(way[:, q], 4, 'edge'), k, 'valid') for q in (0, 1)], 1)
+        return float(np.hypot(*(way - calm).T).mean() / W)
+
+    def worth(self):
+        """How good its light is as it stands: to choose the shot the others are matched to."""
+        s = scopes(self.path)
+        return s['white'] - s['black'] - abs(s['middle'] - .28) - 6 * math.hypot(*s['cast']) - s['crushed'] / 40 - s['burnt'] / 20 + min(.1, s['saturation'])
+
+    def repair(self):
+        """Measures shake, light and colour, and repairs only what is off. Returns what it did, in words."""
+        did, shake = [], self.shaking()
+        if shake > .0025:
+            self.steady(min(1, .4 + shake * 20))
+            did.append(f'steadied (it shook by {shake * 100:.1f} % of the width)')
+        for _ in range(3):
+            s, how = scopes(self.path), {}
+            a, b = s['cast']
+            if math.hypot(a, b) > .012:
+                how.update(temperature=float(np.clip(-b * 6, -.5, .5)), tint=float(np.clip(-a * 7, -.5, .5)))
+            if s['middle'] < .13 and s['white'] < .75 or s['white'] < .5:
+                how['exposure'] = float(np.clip(math.log2(.80 / max(s['white'], .2)), .1, 1.2))
+            elif s['burnt'] > 4:
+                how.update(highlights=-.35, whites=-.25)
+            if s['white'] - s['black'] < .5 and 'exposure' not in how:
+                how['contrast'] = .2
+            if not how:
+                break
+            self.grade(**how)
+            did.append('corrected ' + ', '.join({'temperature': 'the colour of the light', 'tint': 'its tint', 'exposure': 'the exposure', 'highlights': 'burnt parts', 'whites': 'burnt parts', 'contrast': 'the contrast'}[k] for k in how))
+        return list(dict.fromkeys(did))
+
     def steady(self, strength=.5):
         """Take the shake out of a hand-held shot. It has to zoom in a little to hide the edges."""
         i, trf = self.info, self._next('trf').replace('\\', '/')
@@ -788,6 +836,14 @@ class Words:
         finally:
             shutil.rmtree(d, ignore_errors=True)
         return str(out)
+
+
+def sheet(film, out, many=12, wide=300):
+    """One picture of a whole film, for a last look."""
+    i = probe(film)
+    cols = 6 if i['width'] < i['height'] else 4
+    ff('-i', film, '-vf', f"fps={many / i['duration']:.5f}:start_time=0:round=down,scale={wide}:-2,tile={cols}x{math.ceil(many / cols)}:padding=4", '-frames:v', 1, out)
+    return str(out)
 
 
 def label(text, path, size=90, colour='#ffffff', bold=True):

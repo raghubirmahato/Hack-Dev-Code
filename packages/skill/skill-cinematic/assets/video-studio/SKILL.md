@@ -130,7 +130,7 @@ print(check('film.mp4', film.cuts, film))
 - **Sync is two things:** put cuts on `beats`, and put a sound on every visible action (a step, a landing, a flash) at its own frame: time = shot start + (frame - 1) / fps.
 - **Layers:** music, the sound of the place, effects, voice. Always give a place its sound. Let it go quiet just before the biggest moment.
 - **Voice:** use the `create_speech` tool (English, Hindi, Nepali), one caption per line; it returns the times for `captions`. The music moves out of the way of the `'voice'` bus by itself. `sound.say` is a plainer stand-in.
-- **Real footage, colour, repair:** `kit.py guide edit` first: grading, matching, green screen, tracking, steadying, slow motion, live captions, voice clean-up, delivery.
+- **The person's raw clips or voice:** `kit.py guide edit` first. `edits.reel()` or `edits.talk()` makes a repaired, graded, captioned film in one call; then improve it (green screen, tracking, slow motion, matching).
 - **Pace:** calm 3-5 s a shot, trailer 1-2 s, action under 1 s. Mostly plain cuts.
 - **The person's own footage or music:** `film.shot('clip.mp4', 3, start=12, keep=.8)` with `film.own_sound(mix)`; `listen('song.mp3')` gives beats and hits. Never overwrite their files.
 - You cannot hear the result: say that you measured it with `check`.
