@@ -422,7 +422,8 @@ STYLES = {  # beats a minute, scale, root, chord roots as scale steps (one bar e
     'epic': (100, 'minor', 50, (0, 5, 2, 6)), 'calm': (72, 'major', 53, (0, 4, 5, 3)), 'piano': (76, 'major', 48, (0, 4, 5, 3, 0, 4, 3, 3)), 'sad': (66, 'minor', 50, (0, 5, 3, 4)),
     'happy': (118, 'major', 55, (0, 4, 5, 3)), 'corporate': (112, 'major', 50, (0, 4, 5, 3)), 'lofi': (80, 'dorian', 50, (0, 3, 6, 2)), 'house': (124, 'minor', 45, (0, 5, 2, 6)), 'synthwave': (104, 'minor', 45, (0, 5, 2, 6)),
     'trap': (140, 'phrygian', 45, (0, 0, 1, 0)), 'tense': (90, 'phrygian', 45, (0, 0, 1, 0)), 'horror': (60, 'phrygian', 38, (0, 1)), 'ambient': (60, 'lydian', 50, (0, 4, 1, 4)), 'space': (60, 'lydian', 45, (0, 1)),
-    'indian': (92, 'bhairav', 50, (0, 0, 3, 0)), 'indian calm': (70, 'yaman', 50, (0,)), 'folk': (104, 'major', 55, (0, 3, 0, 4)), 'action': (138, 'minor', 45, (0, 0, 5, 6))}
+    'indian': (92, 'bhairav', 50, (0, 0, 3, 0)), 'indian calm': (70, 'yaman', 50, (0,)), 'folk': (104, 'major', 55, (0, 3, 0, 4)), 'action': (138, 'minor', 45, (0, 0, 5, 6)),
+    'ballad': (84, 'minor', 50, (0, 5, 2, 6, 3, 5, 4, 0))}
 
 
 def music(style, length, bpm=None, root=None, hits=(), build=None, seed=1, swing=None, melody=True):
@@ -521,6 +522,24 @@ def music(style, length, bpm=None, root=None, hits=(), build=None, seed=1, swing
                 for n in ch:
                     m.add(pad(n, bar, .5), at, .16, bus='music wet')
             tune((lambda n, d, h: bell(n, d + .8, h)) if style == 'corporate' else (lambda n, d, h: flute(n, d, h)) if style == 'folk' else (lambda n, d, h: mallet(n + 12, d, h)), i, .26)
+        elif style == 'ballad':   # A love song: picked guitar, low strings, a bamboo flute, hand drums.
+            for k in range(8 if e < .45 else 16):
+                g = 8 if e < .45 else 16
+                n = (low(ch[0]), ch[1], ch[2], ch[0] + 12, ch[2], ch[1], ch[0] + 12, ch[2])[k % 8]
+                if not last or k == 0:
+                    m.add(pluck(n, beat * 1.8, round(.34 + .16 * e + .12 * (k % 4 == 0), 1)), at + k * bar / g + rnd.normal(0, .005), .30 if g == 8 else .24, -.22 + .1 * (k % 3), bus='music wet')
+            for n in [low(ch[0])] + (ch if e > .4 else []):
+                m.add(strings(n, bar * 1.12, .4), at, .10 + .11 * e, (n % 5 - 2) * .16, bus='music wet')
+            if e > .55:
+                m.add(bass(low(ch[0]), beat * 1.4), at, .34, bus='music')
+                m.add(bass(low(ch[0]), beat * .8), step(10), .28, bus='music')
+                beatline('dha', (0, 10), .30 * e, -.1)
+                beatline('tabla', (3, 4, 7, 8, 12, 14), .22 * e, .2)
+                beatline('shaker', range(0, 16, 2), .09, .35)
+            if e > .85:
+                beatline('kick', (0, 8), .30)
+                m.add(choir(ch[2], bar, .5), at, .10 * e, .1, bus='music wet')
+            tune(lambda n, d, h: flute(n, d * 1.15, h), i, .20 + .08 * e, 1, -.05)
         elif style == 'lofi':
             seven = chord(i, 5)
             for k in (0, 7) if i % 2 else (0, 10):

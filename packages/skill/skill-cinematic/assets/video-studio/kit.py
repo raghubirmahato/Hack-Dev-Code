@@ -138,14 +138,16 @@ def doctor():
 def helps(words_):
     """Signatures and first lines, read from the files, so nothing has to be imported."""
     shown = 0
-    for name in ('model', 'cine', 'world', 'places', 'people', 'hair', 'motion', 'library', 'sound', 'edit', 'review', 'post', 'desk', 'edits'):
+    for name in ('model', 'cine', 'world', 'places', 'people', 'hair', 'motion', 'drawn', 'collage', 'letters', 'paint', 'library', 'sound', 'edit', 'review', 'post', 'desk', 'edits'):
         if not os.path.exists(os.path.join(HERE, name + '.py')):
             continue
         tree = ast.parse(open(os.path.join(HERE, name + '.py'), encoding='utf8').read())
+        if words_ == [name]:   # The whole guide to one part, before its blocks.
+            print((ast.get_docstring(tree) or '') + '\n')
         items = [(n, '') for n in tree.body if isinstance(n, (ast.FunctionDef, ast.ClassDef))]
         items += [(m, n.name + '.') for n, _ in items if isinstance(n, ast.ClassDef) and n.name != 'Nodes' for m in n.body if isinstance(m, ast.FunctionDef)]
         for n, owner in items:
-            if n.name.startswith('_'):
+            if (owner or n.name).startswith('_'):
                 continue
             doc = ast.get_docstring(n) or ''
             if words_ and not any(w.lower() in (name + ' ' + owner + n.name + ' ' + doc).lower() for w in words_):
@@ -349,16 +351,17 @@ def main(argv):
         if rest and rest[0] not in named:
             parts, named = read('edits.py' if rest[0] in ('reel', 'talk') and rest[0] not in named else 'models.py')
         elif not rest:
-            named.update({k: p for file in ('models.py', 'edits.py') for k, p in read(file)[1].items() if not k.startswith('_')})
+            named.update({k: p for k, p in read('models.py')[1].items() if not k.startswith('_')})
+            named['reel'] = read('edits.py')[1]['reel']
         if rest and rest[0] in named:
             body = named[rest[0]].strip()
-            shared = named['forest'].strip() + '\n\n' if 'forest(' in body and rest[0] != 'forest' else ''
+            shared = ''.join(named[k].strip() + '\n\n\n' for k in named if k != rest[0] and (k == 'forest' and 'forest(' in body or k.startswith('cut_') and k + '-still' in body))
             shared += ''.join(p.strip() + '\n\n' for k, p in named.items() if k.startswith('_') and k + '(' in body)
             print(parts[0].split('\n', 1)[1] + '\n\n' + shared + body)
             return 0
         for k, p in named.items():
-            if k != 'forest':
-                print(f"{k}: {re.search(chr(34) * 3 + '(.*?)' + chr(34) * 3, p).group(1)}")
+            if k != 'forest' and not k.startswith('cut_'):
+                print(f"{k}: {re.search(chr(34) * 3 + '(.*?)' + chr(34) * 3, p, re.S).group(1).split(chr(10))[0]}")
         return 0
     if what in ('find', 'get', 'have'):
         sys.path.insert(0, HERE)

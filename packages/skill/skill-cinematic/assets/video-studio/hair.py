@@ -187,8 +187,9 @@ def grow(body, scalp='scalp', style='long', colour='brown', strands=90000, seed=
     if not st.get('fringe'):
         ax = [box_lo[k] + np.arange(skin.n[k]) * skin.step for k in range(3)]
         gx, gy, gz = np.meshgrid(*ax, indexing='ij')
-        c0 = np.array([mid[0], lo[1] - .004, hi[2] - .150])
-        r0 = np.array([wide * .86, .060, .112])
+        big, open_, deep_ = st.get('face', (1.0, 1.0, 1.0))   # A drawn head has a larger face than a real one.
+        c0 = np.array([mid[0], lo[1] - .004, hi[2] - .150 * big])
+        r0 = np.array([wide * .86 * open_, .060 * big * deep_, .112 * big])
         q0 = np.stack([gx, gy, gz], -1) - c0
         q0[..., 2] = np.where(q0[..., 2] < 0, q0[..., 2] * .55, q0[..., 2])
         far0 = np.linalg.norm(q0 / r0, axis=-1)
@@ -365,7 +366,7 @@ def grow(body, scalp='scalp', style='long', colour='brown', strands=90000, seed=
     cu.points.foreach_set('radius', (thick * (1.25 if strands < 60000 else 1.0)).reshape(-1).astype(np.float32))
     cu.materials.append(shade(colour))
     o = cine.link(bpy.data.objects.new('hair', cu))
-    _GROWN[o.name] = dict(P=P, near=near, w=w, along=(pos / (M - 1) * (N - 1)).astype(np.float32), seg=seg, long=float(L.max()), tie=bool(tie), wide=wide, deep=deep, lo=lo, hi=hi, mid=mid, fringe=bool(st.get('fringe')))
+    _GROWN[o.name] = dict(P=P, near=near, w=w, along=(pos / (M - 1) * (N - 1)).astype(np.float32), seg=seg, long=float(L.max()), tie=bool(tie), wide=wide, deep=deep, lo=lo, hi=hi, mid=mid, fringe=bool(st.get('fringe')), face=st.get('face', (1.0, 1.0, 1.0)))
     print(f'hair: {S} strands, {style}, {colour}')
     return o
 
@@ -391,6 +392,9 @@ def _solid(o, frame_, keep, cells=44, grow_=0.0):
     return g
 
 
+WIND = [0.0, 0.0, 0.0]   # Metres a second, each second: about 3 is a breeze, 9 a storm. It comes in gusts.
+
+
 def sway(o, rig, shape, first, last, still=None):
     """Works out how long hair swings, lies on the shoulders and lags behind a turning head, from frame first to last, while
     the person moves as animated. still: with a single frame wanted, the frame before which steps may be coarse."""
@@ -412,8 +416,8 @@ def sway(o, rig, shape, first, last, still=None):
     skull = _solid(body, place(o), lambda c: c[:, 2] > neck, 48)
     if not k['fringe']:   # The unseen shape before the face, as when it was combed.
         ax = [skull.lo[j] + np.arange(skull.n[j]) * skull.step for j in range(3)]
-        q = np.stack(np.meshgrid(*ax, indexing='ij'), -1) - np.array([k['mid'][0], k['lo'][1] - .004, k['hi'][2] - .150])
-        r = np.array([k['wide'] * .86, .060, .112])
+        q = np.stack(np.meshgrid(*ax, indexing='ij'), -1) - np.array([k['mid'][0], k['lo'][1] - .004, k['hi'][2] - .150 * k['face'][0]])
+        r = np.array([k['wide'] * .86 * k['face'][1], .060 * k['face'][0] * k['face'][2], .112 * k['face'][0]])
         q[..., 2] = np.where(q[..., 2] < 0, q[..., 2] * .55, q[..., 2])
         skull.d = np.minimum(skull.d, (np.linalg.norm(q / r, axis=-1) - 1) * r.min()).astype(np.float32)
         skull.grad = np.stack(np.gradient(skull.d, skull.step), -1)
@@ -446,12 +450,16 @@ def sway(o, rig, shape, first, last, still=None):
     for fi, f in enumerate(range(first, last + 1)):
         s.frame_set(f)
         M1, C1 = np.array(place(o)), np.array(spine())
+        t_ = f / fps
+        gust = .55 + .30 * math.sin(t_ * 1.7) + .22 * math.sin(t_ * 3.9 + 1.3)
+        ripple = 1 + .5 * np.sin(x[None, 2:] * 5 - t_ * 7.5 + np.arange(G)[:, None] * .7) * np.any(WIND)
+        push_ = fall + np.array(WIND) * (1 / (fps * sub)) ** 2 * gust * ripple[..., None] * x[None, 2:, None]
         for q in range(sub * (14 if fi == 0 else 1)):
             t = min(1.0, (q + 1) / sub) if fi else 1.0
             H, C = before + (M1 - before) * t, chest0 + (C1 - chest0) * t
             home = on(H, P0)
             old = P.copy()
-            P[:, 2:] += V[:, 2:] * .965 + fall
+            P[:, 2:] += V[:, 2:] * .965 + push_
             P += (home - P) * hold
             for _ in range(4):
                 P[:, :2] = home[:, :2]
@@ -460,7 +468,7 @@ def sway(o, rig, shape, first, last, still=None):
                 fix = e * (1 - seg_ / (l + 1e-9))
                 P[:, 2:] -= fix[:, 1:] * .55
                 P[:, 2:-1] += fix[:, 2:] * .42
-            for grid, frame_, gap in ((skull, H, .004), (torso, C, .003)):
+            for grid, frame_, gap in ((skull, H, .004), (torso, C, k.get('gap', .003))):
                 back = np.linalg.inv(frame_)
                 loc = on(back, P[:, 2:].reshape(-1, 3)).reshape(G, N - 2, 3)
                 got = grid.push(loc, gap)
@@ -474,7 +482,10 @@ def sway(o, rig, shape, first, last, still=None):
             far = np.linalg.norm(V, axis=2, keepdims=True)
             V *= np.minimum(1, .06 / (far + 1e-9))
         before, chest0 = M1, C1
-        out[fi] = on(np.linalg.inv(M1), P.reshape(-1, 3))
+        L_ = on(np.linalg.inv(M1), P.reshape(-1, 3)).reshape(G, N, 3)
+        for _ in range(k.get('ease', 0)):   # Thick drawn locks bend; they do not break over a shoulder.
+            L_[:, 2:-1] = L_[:, 2:-1] * .5 + (L_[:, 1:-2] + L_[:, 3:]) * .25
+        out[fi] = L_.reshape(-1, 3)
     s.frame_set(now)
     # The guides as an unseen mesh, one shape for each frame; the strands follow them.
     me = bpy.data.meshes.new('hair guides')

@@ -182,6 +182,43 @@ def selftest():
         need(max(light) - min(light) > .2, 'the picture is empty')
         need(way != 'CPU' or not cine.cards(), 'the graphics card is not used')
 
+    def cutouts():
+        import collage, paint
+        s.render.film_transparent = True
+        box = cine.box('paper', (.6, .6, .6), (0, 1, .9))
+        shot = collage.paint_cutout(cine.render(os.path.join(where, 'cut.png'), 1))
+        s.render.film_transparent = False
+        bpy.data.objects.remove(box)
+        a = paint.load(shot)
+        need(a.shape[2] == 4 and a[..., 3].max() > .9, 'a cut-out is not see-through')
+        table = collage.Stage('sky')
+        table.layer(shot, width=.3, z=.9, keys={1: dict(x=-.3), 3: dict(x=.1)})
+        table.layer(collage.heart(size=200), width=.1, y=.1)
+        table.scribbles().flash(4, 1, 'whole').projector(4)
+        if shutil.which('ffmpeg'):
+            table.words('\u0928\u092e\u0938\u094d\u0924\u0947', 0, 5)
+        look = table.finish()['look']
+        one, two = (paint.load(collage.shoot(table, look, 320, 180, 24, f, os.path.join(where, f'c{f}.png'))) for f in (3, 4))
+        need(one.std() > .03 and abs(one - two).mean() > .1, 'the cut-outs or the flash are missing')
+
+    def drawing():
+        import drawn, paint
+        p = drawn.meet(people.names()[0], loc=(0, -3, 0), turn=25, cloth=False)
+        motion.act(p, 'stand')
+        people.face(p, 'smile')
+        drawn.scarf(p)
+        drawn.hold(p, drawn.umbrella())
+        drawn.light((1.5, -4, 2))
+        drawn.petals(5)
+        people.settle(end)
+        cine.camera((0, -5.4, 1.5), (0, -3, 1.4), 50, 4)
+        table = drawn.Table(drawn.finish('lamplight', push=1.05)['drawn'], 100, 8, 0, where, end)
+        a = paint.load(table.frame(3, os.path.join(where, 'd.png')))
+        over = table.over[..., 3]
+        need(.05 < over.mean() < .9, 'nobody is drawn, or nothing else')
+        need(a.std() > .03, 'the drawing is empty')
+        need(table.z.min() < 50, 'the place has no depth')
+
     def modelling():
         import model, review
         for o in list(s.objects):
@@ -201,12 +238,12 @@ def selftest():
         facts, bad = review.faults([body, lens, soft, holed, lost])
         need(any('FLOATING' in b and 'lost' in b for b in bad), 'the inspector does not see a floating part')
 
-    for block in (shapes, copies, flying, nature, figure, cloth, scans, cast, speaking, moves, picture, modelling):
+    for block in (shapes, copies, flying, nature, figure, cloth, scans, cast, speaking, moves, picture, cutouts, drawing, modelling):   # Modelling hides everything else, so it comes last.
         began = time.time()
         try:
             with warnings.catch_warnings(record=True) as told:
                 warnings.simplefilter('always')
-                if block is cast and not people.cast_folder():
+                if block in (cast, speaking, drawing) and not people.cast_folder():
                     raise RuntimeError('SKIP')
                 block()
             print(f'studio: {block.__name__} ok, {time.time() - began:.1f} s', flush=True)
@@ -299,7 +336,7 @@ start = time.time()
 s = cine.reset(width, height, getattr(scene, 'FPS', 24), frames)
 random.seed(1)
 finish = make() or {}
-if s.camera is None:
+if s.camera is None and 'collage' not in finish:
     raise SystemExit('studio: the shot has no camera; end it with cine.camera(...) or world.orbit(...)')
 last = (job['frames'][0] if job['frames'] else frames // 2) if job['one'] else (job['frames'][1] if len(job['frames']) == 2 else frames)
 if 'people' in sys.modules:
@@ -314,7 +351,14 @@ percent, samples = job['quality']
 mood = finish.pop('mood', given.get('mood', 0.0))
 exposure = finish.pop('exposure', None)
 blur = finish.pop('motion_blur', True)
-cine.finish(**finish)
+hand = finish.pop('drawn', None)   # A drawn film is painted and inked after it is rendered: drawn.py.
+table = finish.pop('collage', None)      # A film of cut-outs is laid by collage.py and needs no renderer.
+paper = finish.pop('cutout', None)       # A picture with nothing behind it, for collage.py.
+if hand:
+    finish.setdefault('bloom', .15)
+laid = finish.pop('look', None) if table else None
+if not table:
+    cine.finish(**finish)
 cine.render_settings(samples, percent, motion_blur=blur)
 stem = os.path.join(job['out'], job['shot'])
 # One exposure for the whole shot, kept beside its frames, so parts rendered later match.
@@ -322,12 +366,30 @@ note = f"{stem}.json"
 saved = json.load(open(note)) if os.path.exists(note) and not job['one'] and not job['fresh'] else {}
 if exposure is None:
     exposure = saved.get('exposure') if saved.get('quality') == job['name'] else None
+if table:
+    exposure = 0.0
+if paper:
+    s.render.film_transparent = True
 if exposure is None:
     exposure = metered(mood, frames // 2)
 s.view_settings.exposure = exposure
+picture = cine.render
+if table:
+    import collage
+    size = round(width * percent / 100), round(height * percent / 100)
+    picture = lambda path, f: collage.shoot(table, laid, *size, s.render.fps, f, path)
+if paper:
+    import collage
+    s.render.film_transparent, s.render.use_compositing = True, False
+    s.render.image_settings.color_mode = 'RGBA'
+    picture = lambda path, f: collage.paint_cutout(cine.render(path, f), **paper)
+if hand:
+    import drawn
+    desk = drawn.Table(hand, percent, samples, exposure, job['out'], frames)
+    picture = lambda path, f: desk.frame(f, path)
 if job['one']:
     f = job['frames'][0] if job['frames'] else frames // 2
-    path = cine.render(f'{stem}-still.png', f)
+    path = picture(f'{stem}-still.png', f)
     print(f'studio: frame {f} of {frames}: {path}')
 else:
     if saved.get('quality') != job['name'] or job['fresh']:  # Frames of another quality must not mix in.
@@ -341,7 +403,7 @@ else:
     for i, f in enumerate(todo):
         # Cycles keeps the scene between frames. Up to Blender 5.3.0 materials could turn black after many hundreds of them, so it starts anew at times.
         s.render.use_persistent_data = i % 100 != 99
-        cine.render(f'{stem}_{f:04d}.part.png', f)
+        picture(f'{stem}_{f:04d}.part.png', f)
         os.replace(f'{stem}_{f:04d}.part.png', f'{stem}_{f:04d}.png')
         if i in (0, len(todo) - 1) or i % 12 == 11:
             each = (time.time() - start) / (i + 1)

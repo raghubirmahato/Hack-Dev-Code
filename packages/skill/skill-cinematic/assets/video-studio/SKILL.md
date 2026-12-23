@@ -1,5 +1,5 @@
 ---
-description: Make or edit any video, animation, 3D scene, 3D model or render with Blender and FFmpeg, plus music, sound, voice-over and captions. Models anything from scratch, turns a photo into a 3D model, and studies a reference video.
+description: Make or edit any video, animation, 3D scene or 3D model with Blender and FFmpeg - films, ads, anime- or Ghibli-like and collage stories, raw clips into reels, a photo into a 3D model - plus music, sound, voice, captions. Studies reference videos.
 ---
 
 # Video studio
@@ -18,7 +18,7 @@ python KIT/kit.py run film.py                  # sound and edit
 python KIT/kit.py check film.mp4               # test the result
 ```
 
-Run `doctor` first. `help` and `example` tell everything needed; reading the kit's own code only costs time. Start from the nearest `example` (`walk`, `close`, `ferns`, `dawn` in one forest; `street`, `stroll`, `night`, `living`, `kitchen`, `talk`, `coast`, `product`, `chart`): they are tested, and list the assets they need. If something is missing, say what and how large it is, and ask before installing it. No `python`? Blender brings one: `<Blender folder>/<version>/python/bin/python`.
+Run `doctor` first. `help` and `example` tell everything needed; reading the kit's own code only costs time. Start from the nearest `example` (forest: `walk`, `close`, `ferns`, `dawn`; `street`, `stroll`, `night`, `living`, `kitchen`, `talk`, `coast`, `product`, `chart`; drawn: `evening`, `glance`, `umbrella`; `cutouts`): they are tested, and list the assets they need. If something is missing, say what and how large it is, and ask before installing it. No `python`? Blender brings one: `<Blender folder>/<version>/python/bin/python`.
 
 **Clips or a recording to edit?** `kit.py reel` (or `talk`) is your first step after `read_audio`, before any study: it repairs, cuts, grades, captions and delivers in a minute. Hand that over, then improve it with `kit.py guide edit`.
 
@@ -27,14 +27,24 @@ Run `doctor` first. `help` and `example` tell everything needed; reading the kit
 1. **Understand.** With a reference video, run `kit.py brief video.mp4 study` and look at every contact sheet with `read_image`: note light direction, palette, lens, camera moves, shot lengths, what each cut or sound marks. Copy the *craft*, not protected characters, logos, music or a real person's face.
 2. **Write the shot list** in a file: for each shot its seconds, what is seen, the one thing the eye should land on, light, lens, camera move, and its sound. A 15 s film needs 5-9 shots. Vary size: wide, medium, close, detail.
 3. **Build** one function per shot in `scene.py`. Start from the building blocks, then add what makes it *this* place.
-4. **Look.** Render a still of every shot and open it with `read_image`. Compare it with the shot list and judge it hard (list below). Fix and repeat; two to four rounds is normal. Never render frames of a shot whose still you have not seen.
-5. **Shoot** at `--quality good` (Full HD) in the background, `final` for the version you deliver. Draft is half size and only for stills: a film from drafts looks blurry and will be rejected. Always deliver at least 1080p at 24 fps. If `shot` reports the processor instead of the graphics card, say so. Frames already made are kept, so a stopped render continues. Settle light and camera on stills first: changing them later means shooting again. `shot` prints seconds per frame: tell the person if it will take long.
+4. **Look.** Render a still of every shot and open it with `read_image`. Compare it with the shot list and judge it hard (list below). Fix and repeat; two to four rounds is normal.
+5. **Shoot** at `--quality good` (Full HD) in the background, `final` for the version you deliver. Draft is half size and only for stills: a film from drafts looks blurry and will be rejected. Always deliver at least 1080p at 24 fps. If `shot` reports the processor, say so. Frames already made are kept, so a stopped render continues. `shot` prints seconds per frame: tell the person if it will take long.
 6. **Score and cut** in `film.py`, then `check` it, take a few frames with `edit.frame()`, look at them, and fix what is wrong.
 7. **Deliver** the file with its length and size, and say honestly what is not as good as asked.
 
+## Pick the style
+
+| They ask for | Do this |
+|---|---|
+| Real, cinematic, an ad | The next two sections |
+| Ghibli-like, anime, hand-drawn, storybook, a painted love story | Read `KIT/kit.py help drawn`: the same people and places, inked and painted, on every second frame |
+| Painted cut-outs, paper, a surreal music video | Read `KIT/kit.py help collage`: paint cut-outs as stills, then lay them on a `Stage` with shadows, parallax and flashes |
+
+A song film cuts on `beats` (style `ballad`), writes its lines with `film.write()` in any script, one picture a line. Own characters, story and words, also when a studio or film is named: take its craft, not its figures or lyrics.
+
 ## Photoreal means scanned
 
-Math alone looks like a game. For anything meant to look real, use scans of real things: `kit.py find model fern`, `find texture brick`, `find hdri sunset` list free ones (Poly Haven, CC0) with their sizes. Pick the few the shot list needs (often 100-400 MB), tell the person the names, source and total size, and fetch them after a yes with `get NAME ... --yes`. `have` lists what is here already, also what came with the app. `get cast` brings the people.
+Math alone looks like a game. For anything meant to look real, use scans of real things: `kit.py find model fern`, `find texture brick`, `find hdri sunset` list free ones (Poly Haven, CC0) with their sizes. Pick the few the shot list needs (often 100-400 MB), tell the person the names, source and total size, and fetch them after a yes with `get NAME ... --yes`. `get cast` brings the people.
 
 ```python
 library.sky('kloofendal_48d_partly_cloudy_puresky', turn=40)              # light from a real sky
@@ -55,13 +65,11 @@ p = people.meet('ana', hair='wavy', loc=(0, 3, 0), detail=3)              # styl
 motion.act(p, 'walk', path=[(0, 3, 0), (0.4, 0, 0), (0, -4, 0)])          # recorded from real people; motion.moves() lists all. Calm people: 'stand', 'wait', 'listen', 'shift weight', 'look around'; 'talk' and 'argue' gesture without a voice
 people.face(p, 'calm'); people.face(p, 'smile', frame=50); people.blink(p) # looks: people.LOOKS, or any of the 52 standard shapes
 motion.look(p, cam, frame=30)                                             # eyes, then head
-people.talk(p, lines, start=1, sound='voice.wav')                         # after act(): lips, hands, head and brows follow the voice (English, Hindi, Nepali); gestures=0 still hands, 1.5 a stage; also while walking
+people.talk(p, lines, start=1, sound='voice.wav')                         # after act(): lips, hands, head and brows follow the voice (English, Hindi, Nepali)
 cine.follow(cam, p)                                                       # keeps the face sharp
 ```
 
 Clothes and long hair are simulated before the first frame (20-60 s a person): at most five simulated people in a shot. Light a face from the side with a soft `cine.area`, 65-90 mm, `fstop` 2.8.
-
-Mix kinds and sizes: a forest floor is ground + leaves + ferns + grass + rocks + fallen wood, densest away from the path.
 
 ## Scene file
 
@@ -105,11 +113,10 @@ Metres, z up, things face -y towards the camera; a person is 1.75. `help` lists 
 
 - **Light first.** One clear key light from the side or behind, a weaker fill of another colour, darkness somewhere. Front light looks flat.
 - **Depth.** Something near and out of focus, the subject, something far in haze.
-- **Lens.** 24-35 mm for places, 50-85 for people and products, 90+ for details. `fstop` 1.8-2.8 blurs, 8 keeps all sharp. Put the camera at a height where a person would hold it.
-- **Three sizes of detail** everywhere: big form, middle parts, fine surface.
+- **Lens.** 24-35 mm for places, 50-85 for people and products, 90+ for details. `fstop` 1.8-2.8 blurs, 8 keeps all sharp.
 - **Motion** in every shot: the camera *or* the subject leads; add small life such as dust, leaves, water, cloth.
 
-Judge each still: Where does the eye go first? Is anything floating, cut off, repeated, too clean, too dark? What gives it away as made by a computer? Fix that first. Look at one frame at full size before shooting: bare ground, plain surfaces, empty edges and soft focus on the subject (`cine.follow`) are the usual faults.
+Judge each still: Where does the eye go first? Is anything floating, cut off, repeated, too clean, too dark? What gives it away as made by a computer? Fix that first. Look at one frame at full size before shooting: bare ground, plain surfaces, empty edges and a soft subject (`cine.follow`) are the usual faults.
 
 ## Sound and edit
 
@@ -132,11 +139,11 @@ print(check('film.mp4', film.cuts, film))
 
 - **Sync is two things:** put cuts on `beats`, and put a sound on every visible action (a step, a landing, a flash) at its own frame: time = shot start + (frame - 1) / fps.
 - **Layers:** music, the sound of the place, effects, voice. Always give a place its sound. Let it go quiet just before the biggest moment.
-- **Voice:** use the `create_speech` tool (English, Hindi, Nepali), one caption per line; it returns the times for `captions`. The music moves out of the way of the `'voice'` bus by itself. `sound.say` is a plainer stand-in.
-- **Pace:** calm 3-5 s a shot, trailer 1-2 s, action under 1 s. Mostly plain cuts.
-- **The person's own footage or music:** `film.shot('clip.mp4', 3, start=12, keep=.8)` with `film.own_sound(mix)`; `listen('song.mp3')` gives beats and hits. Never overwrite their files.
+- **Voice:** use the `create_speech` tool (English, Hindi, Nepali), one caption per line; it returns the times for `captions`. The music moves out of the way of the `'voice'` bus by itself.
+- **Pace:** calm 3-5 s a shot, trailer 1-2 s, action under 1 s.
+- **Their own music:** `listen('song.mp3')` gives beats and hits. Never overwrite their files.
 - You cannot hear the result: say that you measured it with `check`.
 
 ## Limits to be honest about
 
-People hold up in close-ups, walk, gesture, smile and speak, but they do not pick things up, touch each other or cry, and their outfits are fixed apart from hair. Animals can be modelled with real fur, but not yet walk by themselves; fights and animals that act need animated models or a video-generation service. Say so early, and offer the closest thing you can do well.
+People hold up in close-ups, walk, gesture, smile and speak, but photoreal ones do not pick things up, touch each other or cry (drawn ones can hold an umbrella or lantern), and their outfits are fixed apart from hair. Animals can be modelled with real fur, but not yet walk by themselves; fights and animals that act need animated models or a video-generation service. Say so early.

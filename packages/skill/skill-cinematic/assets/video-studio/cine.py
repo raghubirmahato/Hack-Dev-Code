@@ -136,7 +136,7 @@ def meter(mood=0.0, frame=None, highlights=5.0):
         s.frame_set(frame)
     path = os.path.join(scratch('meter'), 'meter.exr')
     s.render.resolution_percentage, s.cycles.samples, s.render.use_motion_blur = max(4, round(16000 / s.render.resolution_x)), 24, False
-    s.render.image_settings.file_format = 'OPEN_EXR'
+    s.render.image_settings.file_format, s.render.image_settings.color_mode = 'OPEN_EXR', 'RGBA'
     s.render.filepath = path
     bpy.ops.render.render(write_still=True)
     img = bpy.data.images.load(path)
@@ -145,7 +145,8 @@ def meter(mood=0.0, frame=None, highlights=5.0):
     bpy.data.images.remove(img)
     os.remove(path)
     os.rmdir(os.path.dirname(path))
-    lum = sorted(max(1e-4, .2126 * px[i] + .7152 * px[i + 1] + .0722 * px[i + 2]) for i in range(0, len(px), 4))
+    bare = s.render.film_transparent   # Then only what is there counts, not the emptiness round it.
+    lum = sorted(max(1e-4, .2126 * px[i] + .7152 * px[i + 1] + .0722 * px[i + 2]) for i in range(0, len(px), 4) if not bare or px[i + 3] > .6) or [.16]
     # The middle of the picture's tones decides; pitch black and blazing tenths do not count.
     n = len(lum)
     core = lum[n // 10:n - n // 10]
