@@ -30,6 +30,8 @@ export interface TaskRecord {
   readonly request: string
   readonly actions: readonly string[]
   readonly answer: string
+  /** Set while the task still runs or when it was broken off. */
+  readonly unfinished?: true
 }
 
 /** Arguments that hold what was typed or written, which belongs to the person. */
@@ -49,7 +51,9 @@ export const RECORDED: ReadonlySet<string> = new Set(['user/message', 'tool/call
 
 const MAX_ACTIONS = 60
 /** A line of a program's output that says it did not do its work. */
-const COMPLAINT = /^\s*(?:\w*error|fatal|failed|usage)\b\s*:/imu
+const COMPLAINT = /^\s*(?:\w*error|fatal|failed|usage)\b\s*:.*$/imu
+/** Tools that run a program, whose complaint is as good as a failed call's message. */
+const SHELLS: ReadonlySet<string> = new Set(['bash', 'pwsh', 'shell'])
 const MAX_STEPS = 8
 
 /**
@@ -108,8 +112,9 @@ export function taskRecord(events: readonly SessionEvent[], minCalls: number): T
       const call = calls.get(event.data.message.toolCallId)
       if (call === undefined) continue
       const text = extractTextContent(event.data.message.content, { separator: ' ' })
-      // A shell call can end well although its program did not; that it complained is told, not what it said.
-      const failed = event.data.message.isError === true ? `failed: ${cut(text, 240)}` : COMPLAINT.test(text) ? 'done, but it reported an error' : 'ok'
+      // A shell call can end well although its program did not. Its one line of complaint is shown, nothing else it printed.
+      const complaint = SHELLS.has(call.slice(0, call.indexOf(' '))) ? COMPLAINT.exec(text)?.[0] : undefined
+      const failed = event.data.message.isError === true ? `failed: ${cut(text, 240)}` : complaint === undefined ? 'ok' : `the program said: ${cut(complaint, 200)}`
       actions.push(`${call} -> ${failed}`)
     } else if (event.type === 'assistant/message') {
       const text = extractTextContent(event.data.message.content, { separator: ' ' })

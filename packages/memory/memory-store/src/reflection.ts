@@ -23,6 +23,10 @@ export interface ReflectionStore {
   listPlaybooks(filter: { query?: string; limit: number }): Promise<ProceduralPlaybook[]>
   /** Store a fact. */
   storeEpisode(input: StoreEpisodeInput): Promise<EpisodicMemory>
+  /** Read one playbook. */
+  getPlaybook(name: string): Promise<ProceduralPlaybook | undefined>
+  /** Remove a playbook. */
+  deletePlaybook(name: string): Promise<boolean>
   /** Forget a fact. */
   deleteEpisode(id: string): Promise<boolean>
   /** Every remembered preference, the latest first. */
@@ -44,6 +48,11 @@ export interface ReflectionOptions {
 /** Tasks and statements after which it looks back without waiting for a rest. */
 const MAX_TASKS = 4
 const MAX_SAID = 8
+/**
+ * Tool calls of one running task after which it notes down what it knows so far, so a task that is broken off teaches
+ * too. The gaps grow: a long task repeats itself more than it finds out.
+ */
+const NOTE_AT: ReadonlySet<number> = new Set([6, 14, 30, 70, 150, 300])
 /** Most events kept of one turn; of a longer one the latest count. */
 const MAX_EVENTS = 400
 const SAID_CHARS = 700
@@ -55,7 +64,7 @@ const MAX_OUTPUT_TOKENS = 3_000
 
 const SYSTEM = `You keep the memory of an agent that works on a computer for one person. Look back on a piece of conversation and keep only what makes LATER, other work go better. Most conversations hold nothing: then all lists stay empty.
 
-"lessons": something reusable a task had to find out that is not obvious: the option or value that made a command work, where something is kept, the order that works, an app's quirk, a dead end. Several tries of one command or program before it did its work always hold a lesson: what the last one had that the others lacked. Exact commands and values included, in one lesson for one program. A lesson must make later work shorter or surer. How a long search was done, that something was not found, or advice to check more, look further or be careful is no lesson; neither is a fact that a studied source or a file already holds.
+"lessons": something reusable a task had to find out that is not obvious: the option or value that made a command work, where something is kept, the order that works, an app's quirk, a dead end. Several tries of one command or program before it did its work always hold a lesson: what the last one had that the others lacked. Exact commands and values included, in one lesson for one program. An "unfinished" task was still running: write only what the record proves (a call that did its work, or what a program said it needs), nothing about what might work. A lesson must make later work shorter or surer. How a long search was done, that something was not found, or advice to check more, look further or be careful is no lesson; neither is a fact that a studied source or a file already holds.
 "remember": a lasting preference, a correction of how things are done, or a durable fact about the person, from "said". A wish for the task at hand is none.
 "outdated": ids of "knownFacts" that something in "said" makes wrong.
 
@@ -66,6 +75,8 @@ Answer with only this JSON:
 
 /** What one conversation gave since it was last looked back on. */
 interface Pending {
+  /** Tool calls of the running turn that have ended. */
+  done: number
   events: SessionEvent[]
   spoken: string
   tasks: TaskRecord[]
@@ -80,6 +91,9 @@ export class Reflector {
   private readonly active = new Set<Promise<void>>()
   private readonly stop = new AbortController()
   private readonly pending = new Map<Session, Pending>()
+  /** Lessons noted while a task still ran; the look back at its end replaces them. */
+  private readonly provisional = new WeakMap<Session, Set<string>>()
+  private readonly latest = new WeakMap<Session, Promise<void>>()
 
   /**
    * @param ctx - context with the `llm` service.
@@ -98,7 +112,7 @@ export class Reflector {
     if (event.type !== 'turn/end' && !RECORDED.has(event.type)) return
     let state = this.pending.get(session)
     if (state === undefined) {
-      state = { events: [], spoken: '', tasks: [], said: [], lasting: false, timer: undefined }
+      state = { done: 0, events: [], spoken: '', tasks: [], said: [], lasting: false, timer: undefined }
       this.pending.set(session, state)
     }
     if (event.type !== 'turn/end') {
@@ -106,13 +120,15 @@ export class Reflector {
       clearTimeout(state.timer)
       state.events.push(event)
       if (state.events.length > MAX_EVENTS) state.events.shift()
+      if (event.type === 'tool/result' && this.options.lessons && NOTE_AT.has(++state.done)) this.noteDown(session, state)
       if (event.type === 'user/message' && event.data.source.kind === 'user') {
         state.spoken = `${state.spoken}\n${extractTextContent(event.data.content, { separator: ' ' })}`.trim()
       }
       return
     }
-    const task = this.options.lessons && event.data.reason.kind === 'completed' ? taskRecord(state.events, this.options.minCalls) : undefined
-    if (task !== undefined) state.tasks.push(task)
+    const task = this.options.lessons ? taskRecord(state.events, this.options.minCalls) : undefined
+    if (task !== undefined) state.tasks.push(event.data.reason.kind === 'completed' ? task : { ...task, unfinished: true })
+    state.done = 0
     if (this.options.preferences && state.spoken !== '') {
       state.said.push(cut(state.spoken, SAID_CHARS))
       if (state.said.length > MAX_SAID) state.said.shift()
@@ -128,18 +144,31 @@ export class Reflector {
     }
   }
 
+  /** Keep what a long task found out so far, while it goes on. */
+  private noteDown(session: Session, state: Pending): void {
+    const task = taskRecord(state.events, this.options.minCalls)
+    if (task === undefined) return
+    this.start(session, { ...state, tasks: [{ ...task, unfinished: true }], said: [], lasting: false })
+  }
+
   private lookBack(session: Session): void {
     const state = this.pending.get(session)
     this.pending.delete(session)
     clearTimeout(state?.timer)
     if (state === undefined || (state.tasks.length === 0 && !state.lasting)) return
-    const work = this.reflect(session, state)
+    this.start(session, state)
+  }
+
+  private start(session: Session, state: Pending): void {
+    // One after the other: a note from the middle of a task must not arrive after the look back at its end.
+    const work = (this.latest.get(session) ?? Promise.resolve()).then(() => this.reflect(session, state))
       .catch((error: unknown) => {
         // Memory is a bonus: without it, the next conversation just starts as this one did.
         if (!this.stop.signal.aborted) this.ctx.logger.warn('memory-store: nothing learned from session %s: %s', session.id, error)
       })
       .finally(() => { this.active.delete(work) })
     this.active.add(work)
+    this.latest.set(session, work)
   }
 
   /**
@@ -181,11 +210,20 @@ export class Reflector {
     })
     const answer = reply === undefined ? undefined : answeredObject(reply)
     const found: unknown = answer?.['lessons']
+    const kept = new Set<string>(), fresh = new Set<string>()
     for (const item of tasks.length > 0 && Array.isArray(found) ? found.slice(0, MAX_TASKS) : []) {
       const lesson = parseLesson(item, folder)
       if (lesson === undefined) continue
+      if (await this.store.getPlaybook(lesson.name) === undefined) fresh.add(lesson.name)
       await this.store.upsertPlaybook(lesson)
+      kept.add(lesson.name)
       this.ctx.logger.info('memory-store: learned "%s" from session %s', lesson.name, session.id)
+    }
+    const early = this.provisional.get(session) ?? new Set<string>()
+    if (tasks.some(task => task.unfinished === true)) this.provisional.set(session, new Set([...early, ...fresh]))
+    else if (kept.size > 0) {
+      for (const name of early) if (!kept.has(name)) await this.store.deletePlaybook(name)
+      this.provisional.delete(session)
     }
     if (!lasting) return
     const { remember, outdated } = parsePreferences(answer, new Set(facts.map(({ id }) => id.slice(0, 8))))

@@ -3,7 +3,7 @@ import { Context } from '@hackdevcode/cordis'
 import { brandString } from '@hackdevcode/dsh-brand'
 import LlmRuntime, { createUserMessage, LlmAdapter, ToolCallId } from '@hackdevcode/dsh-llm'
 import type { GenerateOptions, LlmResolvedModelInfo, StreamChunk } from '@hackdevcode/dsh-llm'
-import type { Session, SessionId } from '@hackdevcode/dsh-session'
+import type { Session, SessionId, SessionEvent } from '@hackdevcode/dsh-session'
 import SessionStore from '@hackdevcode/dsh-session-store'
 import SessionProjectionRegistry from '@hackdevcode/dsh-session-projection'
 import { createLiveSession, MemorySessionDataService } from '@hackdevcode/dsh-agent-loop-testkit'
@@ -92,16 +92,55 @@ describe('lessons from finished tasks', () => {
     expect(await ctx.memoryStore.listPlaybooks()).toHaveLength(1)
   })
 
-  it('makes no request for small, failed or already noted tasks, or when it is turned off', async () => {
+  it('makes no request for small or already noted tasks, or when it is turned off', async () => {
     const { ctx, adapter } = await host()
     await play(ctx, WORK.slice(0, 2))
-    await play(ctx, WORK, { kind: 'aborted' })
     await play(ctx, [...WORK, ['memory_store', { kind: 'playbook' }]])
     const off = await host({ learnFromTasks: false })
     await play(off.ctx, WORK)
     await new Promise(resolve => setTimeout(resolve, 50))
     expect(adapter.requests).toHaveLength(0)
     expect(off.adapter.requests).toHaveLength(0)
+  })
+
+  it('learns from a task that was broken off, and from a long one while it runs', async () => {
+    const { ctx, adapter } = await host()
+    await play(ctx, WORK, { kind: 'aborted' })
+    await ctx.memoryStore.finishLessons()
+    expect(JSON.stringify(adapter.requests[0]?.messages)).toContain('unfinished')
+    expect(await ctx.memoryStore.listPlaybooks()).toHaveLength(1)
+    // Eight calls: one note after the sixth, one look back at the end.
+    await play(ctx, [...WORK, ...WORK])
+    await ctx.memoryStore.finishLessons()
+    expect(adapter.requests).toHaveLength(3)
+    expect(JSON.stringify(adapter.requests[1]?.messages)).toContain('unfinished')
+    expect(JSON.stringify(adapter.requests[2]?.messages)).not.toContain('unfinished')
+  })
+
+  it('replaces what it noted on the way by what it knows at the end, but keeps what it knew before', async () => {
+    const { ctx, adapter } = await host()
+    await ctx.memoryStore.upsertPlaybook({ name: 'known-before', trigger: 'always', steps: ['old way'] })
+    const guesses = [{ ...LESSON, name: 'a-guess' }, { ...LESSON, name: 'known-before' }]
+    const scripted = adapter.stream.bind(adapter)
+    adapter.stream = (options) => {
+      adapter.reply = JSON.stringify({ lessons: JSON.stringify(options.messages).includes('unfinished') ? guesses : [LESSON] })
+      return scripted(options)
+    }
+    await play(ctx, [...WORK, ...WORK])
+    await ctx.memoryStore.finishLessons()
+    expect((await ctx.memoryStore.listPlaybooks()).map(({ name }) => name).toSorted()).toEqual(['deploy-script-needs-region', 'known-before'])
+  })
+
+  it('shows the one line a program complained with, and nothing else it printed', () => {
+    const call = (name: string, output: string): SessionEvent[] => [
+      { type: 'user/message', data: createUserMessage({ content: [{ type: 'text', text: 'Send it' }], source: { kind: 'user' } }) },
+      { type: 'tool/call', data: { callId: 'c', name, arguments: '{"command":"send"}' } },
+      { type: 'tool/result', data: { message: { role: 'tool', toolCallId: 'c', content: [{ type: 'text', text: output }] } } },
+    ] as unknown as SessionEvent[]
+    const output = 'secret diary\nerror: --to must look like AB-123\nmore diary'
+    expect(taskRecord(call('pwsh', output), 1)?.actions[0]).toBe('pwsh {"command":"send"} -> the program said: error: --to must look like AB-123')
+    // A page or file that merely contains such a line stays out.
+    expect(taskRecord(call('read', output), 1)?.actions[0]).toMatch(/-> ok$/u)
   })
 
   it('can be waited for by a run that ends right after its answer', async () => {
