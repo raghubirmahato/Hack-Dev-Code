@@ -117,10 +117,14 @@ class Wide(torch.nn.Module):
                 y[..., r - self.a:e - self.a] = F.linear(x, self.store.rows(self.name, r, e))
         if self.add is not None:
             down, up, more = self.add
-            y = y + F.linear(F.linear(x, down), up)
+            flat_x, flat_y = x.reshape(-1, x.shape[-1]), y.view(-1, y.shape[-1])
+            for r in range(0, len(flat_x), 4096):   # In slices and in place: a long clip has no room for a second copy.
+                flat_y[r:r + 4096] += F.linear(F.linear(flat_x[r:r + 4096], down), up)
             if more is not None:
-                y = y + more
-        return y if self.bias is None else y + self.store.whole(self.bias).to(y)
+                y += more
+        if self.bias is not None:
+            y += self.store.whole(self.bias).to(y)
+        return y
 
 
 class Words(torch.nn.Module):
@@ -158,6 +162,43 @@ def fit(model, store, where):
         for k, b in list(m.named_buffers(recurse=False)):
             m._buffers[k] = b.to('cuda')
     return model.eval()
+
+
+def thrift(net, step=8192):
+    """Let the movement model work on long, large clips: it kept timings for every patch, though a clip has only two."""
+    embed = net.condition_embedder.forward
+    where = {}
+
+    def once(timestep, words, picture=None, timestep_seq_len=None):
+        if timestep_seq_len is None:
+            return embed(timestep, words, picture)
+        some, where['of'] = torch.unique(timestep, return_inverse=True)
+        temb, proj, words, picture = embed(some, words, picture, timestep_seq_len=len(some))
+        return temb[:, where['of']], proj, words, picture
+
+    def work(b, x, words, temb, turn):
+        table, of, n = (b.scale_shift_table.unsqueeze(0) + temb.float())[0], where['of'], x.shape[1]
+        seen = torch.empty_like(x)
+        for r in range(0, n, step):
+            m = table[of[r:r + step]]
+            seen[:, r:r + step] = b.norm1(x[:, r:r + step].float()) * (1 + m[:, 1]) + m[:, 0]
+        got = b.attn1(seen, None, None, turn)
+        del seen
+        x = x.clone()
+        for r in range(0, n, step):
+            x[:, r:r + step] = x[:, r:r + step].float() + got[:, r:r + step] * table[of[r:r + step]][:, 2]
+        del got
+        x += b.attn2(b.norm2(x.float()).type_as(x), words, None, None)
+        for r in range(0, n, step):
+            m = table[of[r:r + step]]
+            y = b.ffn((b.norm3(x[:, r:r + step].float()) * (1 + m[:, 4]) + m[:, 3]).type_as(x))
+            x[:, r:r + step] = x[:, r:r + step].float() + y.float() * m[:, 5]
+        return x
+
+    net.condition_embedder.forward = once
+    for b in net.blocks:
+        old = b.forward
+        b.forward = lambda x, words, temb, turn, b=b, old=old: work(b, x, words, temb, turn) if temb.ndim == 4 else old(x, words, temb, turn)
 
 
 def learn(model, path, before='diffusion_model.'):

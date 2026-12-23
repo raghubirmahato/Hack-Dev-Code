@@ -394,6 +394,7 @@ class Studio:
             del reader, pipe
             self.drop()
             net = self.network(lambda: WanTransformer3DModel.from_config(WanTransformer3DModel.load_config(d + 'wan/transformer')), 'wan/Wan2.2-TI2V-5B-Q4_K_M.gguf', wan)
+            self.stream.thrift(net)
             if quick:
                 self.stream.learn(net, d + 'fast/Wan22_TI2V_5B_Turbo_lora_rank_64_fp16.safetensors')
             pipe = WanImageToVideoPipeline(tokenizer=tok, text_encoder=None, vae=Visitor(), scheduler=sched, transformer=net, expand_timesteps=True)
