@@ -123,7 +123,7 @@ def make(stem, name, tall=None, up='y'):
     known = trust > .3
     said.append(f'{(trust > .05).mean():.0%} of the skin was in the picture; the rest is painted to match')
     # What the picture does not show: the mirrored place, if the thing is alike on both sides and that one was seen. The rest takes over
-    # the colours that meet it, step by step over the skin, so that hair goes on as hair and cloth as cloth.
+    # the colour nearest to it over the skin.
     C2, have = C.copy(), known.copy()
     mirror = _mirror(co, size)
     if mirror:
@@ -139,16 +139,7 @@ def make(stem, name, tall=None, up='y'):
     e = np.empty(len(me.edges) * 2, int)
     me.edges.foreach_get('vertices', e)
     e = e.reshape(-1, 2)
-    e = np.concatenate([e, e[:, ::-1]])
-    for _ in range(3000):
-        go = have[e[:, 0]] & ~have[e[:, 1]]
-        if not go.any():
-            break
-        to, by = e[go, 1], e[go, 0]
-        m = np.bincount(to, minlength=n)
-        for q in range(3):
-            C2[:, q] = np.where(m > 0, np.bincount(to, C2[by, q], n) / np.maximum(m, 1), C2[:, q])
-        have |= m > 0
+    C2[~have] = C2[_nearest(co, e, have)[~have]]
     rows = np.flatnonzero(sil.any(1))
     if np.ptp(rows) > 2.1 * np.ptp(np.flatnonzero(sil.any(0))) and tall and .5 < tall < 2.4:
         # Someone who stands: the back of the head has the colour of its top, hair, hat or scalp, and not that of the ears.
@@ -157,7 +148,7 @@ def make(stem, name, tall=None, up='y'):
         z = (co[:, 2] - co[:, 2].min()) / np.ptp(co[:, 2])
         back = np.clip((z - .885) / .02, 0, 1) * np.clip((.45 - trust) / .3, 0, 1) * np.clip(.55 - face * 1.4, 0, 1) / .55
         C2 = C2 * (1 - back)[:, None] + crown * back[:, None]
-    soft = _spread(me, C2, trust < .3, 40)
+    soft = _spread(me, C2, trust < .3, 60)
     base = C * trust[:, None] + soft * (1 - trust)[:, None]
     a = me.color_attributes.new('paint', 'FLOAT_COLOR', 'POINT')
     a.data.foreach_set('color', np.c_[base, np.ones(n)].astype(np.float32).reshape(-1))
@@ -217,6 +208,30 @@ def _mirror(co, size):
         return p - 2 * ((p - mid) @ n - s) * n
     across.normal = lambda v: v - 2 * (v @ n) * n
     return across
+
+
+def _nearest(co, e, have, up=4.0):
+    """For every point the known one that is nearest over the skin. Going up or down counts four times: shirt, belt, trousers and shoes
+    lie in level bands, and hair does not run down a back."""
+    import heapq
+    d = co[e[:, 1]] - co[e[:, 0]]
+    far = np.sqrt(d[:, 0] ** 2 + d[:, 1] ** 2 + (d[:, 2] * up) ** 2)
+    a, b, w = np.r_[e[:, 0], e[:, 1]], np.r_[e[:, 1], e[:, 0]], np.r_[far, far]
+    order = np.argsort(a, kind='stable')
+    b, w, start = b[order].tolist(), w[order].tolist(), np.searchsorted(a[order], np.arange(len(co) + 1)).tolist()
+    best, of = np.where(have, 0.0, np.inf).tolist(), np.arange(len(co)).tolist()
+    rim = np.unique(a[have[a] & ~have[np.r_[e[:, 1], e[:, 0]]]])
+    heap = [(0.0, int(i)) for i in rim]
+    while heap:
+        r, i = heapq.heappop(heap)
+        if r > best[i]:
+            continue
+        for k in range(start[i], start[i + 1]):
+            t = r + w[k]
+            if t < best[b[k]]:
+                best[b[k]], of[b[k]] = t, of[i]
+                heapq.heappush(heap, (t, b[k]))
+    return np.array(of)
 
 
 def _spread(me, C, where, rounds):
