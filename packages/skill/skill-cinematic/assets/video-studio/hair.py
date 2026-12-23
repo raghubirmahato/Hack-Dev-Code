@@ -187,8 +187,9 @@ def grow(body, scalp='scalp', style='long', colour='brown', strands=90000, seed=
     if not st.get('fringe'):
         ax = [box_lo[k] + np.arange(skin.n[k]) * skin.step for k in range(3)]
         gx, gy, gz = np.meshgrid(*ax, indexing='ij')
-        c0 = np.array([mid[0], lo[1] - .004, hi[2] - .150])
-        r0 = np.array([wide * .86, .060, .112])
+        big, open_, deep_ = st.get('face', (1.0, 1.0, 1.0))   # A drawn head has a larger face than a real one.
+        c0 = np.array([mid[0], lo[1] - .004, hi[2] - .150 * big])
+        r0 = np.array([wide * .86 * open_, .060 * big * deep_, .112 * big])
         q0 = np.stack([gx, gy, gz], -1) - c0
         q0[..., 2] = np.where(q0[..., 2] < 0, q0[..., 2] * .55, q0[..., 2])
         far0 = np.linalg.norm(q0 / r0, axis=-1)
@@ -365,7 +366,7 @@ def grow(body, scalp='scalp', style='long', colour='brown', strands=90000, seed=
     cu.points.foreach_set('radius', (thick * (1.25 if strands < 60000 else 1.0)).reshape(-1).astype(np.float32))
     cu.materials.append(shade(colour))
     o = cine.link(bpy.data.objects.new('hair', cu))
-    _GROWN[o.name] = dict(P=P, near=near, w=w, along=(pos / (M - 1) * (N - 1)).astype(np.float32), seg=seg, long=float(L.max()), tie=bool(tie), wide=wide, deep=deep, lo=lo, hi=hi, mid=mid, fringe=bool(st.get('fringe')))
+    _GROWN[o.name] = dict(P=P, near=near, w=w, along=(pos / (M - 1) * (N - 1)).astype(np.float32), seg=seg, long=float(L.max()), tie=bool(tie), wide=wide, deep=deep, lo=lo, hi=hi, mid=mid, fringe=bool(st.get('fringe')), face=st.get('face', (1.0, 1.0, 1.0)))
     print(f'hair: {S} strands, {style}, {colour}')
     return o
 
@@ -412,8 +413,8 @@ def sway(o, rig, shape, first, last, still=None):
     skull = _solid(body, place(o), lambda c: c[:, 2] > neck, 48)
     if not k['fringe']:   # The unseen shape before the face, as when it was combed.
         ax = [skull.lo[j] + np.arange(skull.n[j]) * skull.step for j in range(3)]
-        q = np.stack(np.meshgrid(*ax, indexing='ij'), -1) - np.array([k['mid'][0], k['lo'][1] - .004, k['hi'][2] - .150])
-        r = np.array([k['wide'] * .86, .060, .112])
+        q = np.stack(np.meshgrid(*ax, indexing='ij'), -1) - np.array([k['mid'][0], k['lo'][1] - .004, k['hi'][2] - .150 * k['face'][0]])
+        r = np.array([k['wide'] * .86 * k['face'][1], .060 * k['face'][0] * k['face'][2], .112 * k['face'][0]])
         q[..., 2] = np.where(q[..., 2] < 0, q[..., 2] * .55, q[..., 2])
         skull.d = np.minimum(skull.d, (np.linalg.norm(q / r, axis=-1) - 1) * r.min()).astype(np.float32)
         skull.grad = np.stack(np.gradient(skull.d, skull.step), -1)

@@ -243,6 +243,9 @@ percent, samples = job['quality']
 mood = finish.pop('mood', given.get('mood', 0.0))
 exposure = finish.pop('exposure', None)
 blur = finish.pop('motion_blur', True)
+hand = finish.pop('drawn', None)   # A drawn film is painted and inked after it is rendered: drawn.py.
+if hand:
+    finish.setdefault('bloom', .15)
 cine.finish(**finish)
 cine.render_settings(samples, percent, motion_blur=blur)
 stem = os.path.join(job['out'], job['shot'])
@@ -254,9 +257,14 @@ if exposure is None:
 if exposure is None:
     exposure = metered(mood, frames // 2)
 s.view_settings.exposure = exposure
+picture = cine.render
+if hand:
+    import drawn
+    table = drawn.Table(hand, percent, samples, exposure, job['out'], frames)
+    picture = lambda path, f: table.frame(f, path)
 if job['one']:
     f = job['frames'][0] if job['frames'] else frames // 2
-    path = cine.render(f'{stem}-still.png', f)
+    path = picture(f'{stem}-still.png', f)
     print(f'studio: frame {f} of {frames}: {path}')
 else:
     if saved.get('quality') != job['name'] or job['fresh']:  # Frames of another quality must not mix in.
@@ -270,7 +278,7 @@ else:
     for i, f in enumerate(todo):
         # Cycles keeps the scene between frames. Up to Blender 5.3.0 materials could turn black after many hundreds of them, so it starts anew at times.
         s.render.use_persistent_data = i % 100 != 99
-        cine.render(f'{stem}_{f:04d}.part.png', f)
+        picture(f'{stem}_{f:04d}.part.png', f)
         os.replace(f'{stem}_{f:04d}.part.png', f'{stem}_{f:04d}.png')
         if i in (0, len(todo) - 1) or i % 12 == 11:
             each = (time.time() - start) / (i + 1)

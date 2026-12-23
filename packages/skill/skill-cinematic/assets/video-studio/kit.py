@@ -132,7 +132,7 @@ def doctor():
 def helps(words_):
     """Signatures and first lines, read from the files, so nothing has to be imported."""
     shown = 0
-    for name in ('cine', 'world', 'places', 'people', 'hair', 'motion', 'library', 'sound', 'edit'):
+    for name in ('cine', 'world', 'places', 'people', 'hair', 'motion', 'drawn', 'collage', 'paint', 'library', 'sound', 'edit'):
         if not os.path.exists(os.path.join(HERE, name + '.py')):
             continue
         tree = ast.parse(open(os.path.join(HERE, name + '.py'), encoding='utf8').read())
