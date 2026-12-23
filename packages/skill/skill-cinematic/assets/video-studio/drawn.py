@@ -1059,7 +1059,7 @@ def jewels(rig, earrings='#e2ae4a', bindi='#8f1f1c', size=.13):
             a = np.linspace(0, math.tau, 40)
             path = np.stack([np.cos(a) * .75, np.cos(a) * -.66 * s, np.sin(a)], 1) * size * H
             o = _own(_rod('earring', path, .016 * H, earrings, 6))
-            o.location = p.head.matrix_world @ (Vector((s * .90, .06, -.38 - size)) * H)
+            o.location = p.head.matrix_world @ (Vector((s * .94, -.16, -.42 - size)) * H)   # Before the hair, not in it.
             _hang(o, rig)
     if bindi:
         old, y = p.extra, p.style['at'][1] + p.style['eye'][1] * .62 + .13
