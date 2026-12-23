@@ -46,3 +46,20 @@ Measured on 2026-12-22 with DeepSeek V4.1 Flash, a 332-page Python book, 70 ques
 | Sight without a vision model | Buttons 24 of 24, fields 6 of 6, icons 12 of 12, table cells 57 of 60; small print 35 of 42 labels instead of 25. A text-only model answered 4 of 4 questions about screens |
 | Tiles for detail | Dropped: a single look already named 40 of 40 details, and tiles cost five times as much |
 | Asking for what is not there | 24 seconds and 7 calls instead of 242 and 31, because recall says which words a source never uses |
+
+## Meaning without a model (2026-12-23)
+
+Words alone miss what is said in other words. A table of meanings (potion-base-8M by minishlab, MIT, 8 MB in the package) gives every word a direction; passages and lessons are compared with a request as a whole and word by word. No model runs, no tokens are used and no graphics card is needed.
+
+| Test | Before | After |
+|---|---|---|
+| Right passage among the first five, 54 questions that played no part in tuning | 23 | 33 |
+| Right passage first, the same 54 | 11 | 12 |
+| Right passage first, 18 questions in everyday words (half of them used for tuning) | 3 | 7 |
+| Lesson among the first three when the later task words it differently, 24 used while building | 5 | 23 |
+| The same for 16 further lessons, judged once | 2 | 12 |
+| Lesson first when only three are stored, as for a new user, those 16 | not measured | 12 |
+| Wrong lessons brought up by 6 unrelated requests | 10 to 15 | 1 |
+| One look into a 332-page book | 10 ms | 40 ms |
+
+A linked passage now comes in addition to the answers. In place of one of them it had pushed 4 of 54 right answers out of the list. The larger table potion-retrieval-32M (131 MB) was tried and was not better.

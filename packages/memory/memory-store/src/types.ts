@@ -4,6 +4,16 @@
  */
 
 /** Callback that computes a numeric embedding vector for optional vector recall. */
+/** Tells how near texts are to a question in meaning, whatever words they use. */
+export interface MeaningReader {
+  /**
+   * @param question - what is looked for.
+   * @param texts - the texts to judge.
+   * @returns for each text its nearness: 0 for unrelated, about 1 for the same.
+   */
+  nearness: (question: string, texts: readonly string[]) => readonly number[]
+}
+
 export type MemoryEmbedder = (text: string) => Promise<readonly number[]> | readonly number[]
 
 /** Configuration for {@link MemoryStoreService}. */

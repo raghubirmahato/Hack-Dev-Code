@@ -22,6 +22,7 @@
     "./package.json": "./package.json"
   },
   "files": [
+    "assets",
     "lib/index.js",
     "lib/types/**/*.d.ts",
     "lib/types/**/*.d.ts.map",

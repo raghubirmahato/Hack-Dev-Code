@@ -35,6 +35,7 @@ import type {
   Config,
   EpisodicMemory,
   EpisodicRecallHit,
+  MeaningReader,
   MemoryEmbedder,
   MemoryRecallResult,
   PlaybookFilter,
@@ -85,6 +86,13 @@ function sqlNullableNumber(row: SqlRow, key: string): number | undefined {
 
 /** Most Session digests kept in memory; the oldest is dropped first. */
 const MAX_CACHED_DIGESTS = 512
+
+/** Newest memories judged by meaning in one recall. */
+const MOST_JUDGED = 4000
+/** A memory less near than this in meaning is unrelated. */
+const LEAST_NEARNESS = 0.2
+/** How much shared words add to what is near in meaning anyway. */
+const WORDS_SHARE = 0.25
 
 /** A playbook whose failures reach its successes plus this margin leaves the digest. */
 const PLAYBOOK_RETIRE_MARGIN = 2
@@ -330,6 +338,7 @@ export class MemoryStoreService extends Service {
   private opening: Promise<DatabaseSync> | undefined
   private openEpoch = 0
   private embedder: MemoryEmbedder | undefined
+  private meaning: MeaningReader | undefined
   private readonly sessionDigests = new Map<string, string>()
   private readonly offeredPlaybooks = new Set<string>()
 
@@ -507,6 +516,14 @@ export class MemoryStoreService extends Service {
    */
   setEmbedder(embedder: MemoryEmbedder | undefined): void {
     this.embedder = embedder
+  }
+
+  /**
+   * Let memories be found by what they mean, not only by the words they share with a request.
+   * @param reader - judges nearness in meaning, or `undefined` to go by words alone.
+   */
+  setMeaning(reader: MeaningReader | undefined): void {
+    this.meaning = reader
   }
 
   private async open(): Promise<DatabaseSync> {
@@ -738,12 +755,33 @@ export class MemoryStoreService extends Service {
         }
       }
 
+      // A lesson written in other words than the request counts by its meaning.
+      const nearness = new Map<string, number>()
+      if (this.meaning !== undefined && queryEmbedding === undefined && ftsQuery !== undefined) {
+        const rows = db.prepare(
+          `SELECT m.* FROM episodic_memories AS m ${whereClauses.length > 0 ? `WHERE ${whereClauses.join(' AND ')}` : ''}
+           ORDER BY m.updated_at DESC LIMIT ?`,
+        ).all(...filterParams, MOST_JUDGED).map(rowToEpisode)
+        const values = this.meaning.nearness(query, rows.map(memory => memory.content))
+        for (const [index, memory] of rows.entries()) {
+          const value = values[index] ?? 0
+          const known = candidates.has(memory.id)
+          if (!known && value < LEAST_NEARNESS) continue
+          nearness.set(memory.id, value)
+          if (!known) candidates.set(memory.id, { memory, ftsScore: 0 })
+        }
+      }
+      const bestWords = Math.max(0, ...[...candidates.values()].map(entry => entry.ftsScore)) || 1
+
       const ranked: EpisodicRecallHit[] = []
       for (const entry of candidates.values()) {
         const vectorScore = entry.vectorScore
+        const near = nearness.get(entry.memory.id)
+        // One shared word that means something else here brings nothing back.
+        if (near !== undefined && near < LEAST_NEARNESS / 2) continue
         const baseScore = vectorScore !== undefined
           ? (1 - this.vectorWeight) * entry.ftsScore + this.vectorWeight * vectorScore
-          : entry.ftsScore
+          : near !== undefined ? Math.min(1, near * (1 + WORDS_SHARE * entry.ftsScore / bestWords)) : entry.ftsScore
         const importanceBoost = 1 + entry.memory.importance * 0.1
         const score = Math.min(1, baseScore * importanceBoost)
         ranked.push({

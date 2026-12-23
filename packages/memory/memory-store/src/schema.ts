@@ -87,6 +87,14 @@ export function tokenizeSearchTerms(query: string): string[] {
   return tokens
 }
 
+/** Words that say nothing about a subject. */
+const FILLER_WORDS: ReadonlySet<string> = new Set((
+  'a about after all also am an and any are as at be been before being but by can could did do does doing for from had has have having he her '
+  + 'here him his how i if in into is it its just me more most my no not of off on once only or other our out over own same she should so some '
+  + 'such than that the their them then there these they this those to too under until up very was we were what when where which while who whom '
+  + 'why will with would you your yours'
+).split(' '))
+
 /**
  * Build a sanitized SQLite FTS5 `MATCH` expression from free-form text.
  * Uses `OR` across quoted terms so BM25 naturally rewards rows matching more terms
@@ -95,7 +103,10 @@ export function tokenizeSearchTerms(query: string): string[] {
  * @returns FTS5 `MATCH` expression, or `undefined` when no searchable tokens exist.
  */
 export function buildFts5Query(query: string): string | undefined {
-  const tokens = tokenizeSearchTerms(query).slice(0, MAX_FTS5_TOKENS)
+  const all = tokenizeSearchTerms(query)
+  // "the" in a request and in a lesson says nothing about either; a query of filler words alone is searched as it is.
+  const telling = all.filter(token => !FILLER_WORDS.has(token))
+  const tokens = (telling.length > 0 ? telling : all).slice(0, MAX_FTS5_TOKENS)
   if (tokens.length === 0) return undefined
   return tokens.map(token => `"${token.replace(/"/gu, '""')}"`).join(' OR ')
 }

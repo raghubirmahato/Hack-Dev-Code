@@ -22,6 +22,7 @@ import type { ToolExecution } from '@hackdevcode/dsh-tools'
 import type {} from '@hackdevcode/dsh-web'
 import type {} from '@hackdevcode/dsh-working-directory'
 import { BrainError } from './errors.ts'
+import { Meaning, meaningReader } from './meaning.ts'
 import { htmlSections } from './html.ts'
 import { takeNotes } from './notes.ts'
 import { readFileSource, readYoutube, textSections, youtubeId, type MediaReader, type ReadSource } from './sources.ts'
@@ -132,7 +133,26 @@ export class BrainService extends Service {
     })
     if (this.config.autoRecall !== false) this.rememberUnasked()
     this.knowWhatIsKnown()
+    this.lendMeaning()
     this.scheduleSleep()
+  }
+
+  /** Let lessons and preferences be found by what they mean too, with the same table. */
+  private lendMeaning(): void {
+    this.ctx.inject(['memoryStore'], (scope) => {
+      scope.effect(() => {
+        let open = true
+        void Meaning.load().then((table) => {
+          if (open) scope.memoryStore.setMeaning(meaningReader(table))
+        }).catch((error: unknown) => {
+          scope.logger('brain').warn(`lessons are found by their words only: ${error instanceof Error ? error.message : String(error)}`)
+        })
+        return () => {
+          open = false
+          scope.memoryStore.setMeaning(undefined)
+        }
+      }, 'brain: lend meaning to the memory store')
+    })
   }
 
   /** Tell each Session what was studied; the text is fixed for the Session, so its cached prompt prefix stays valid. */

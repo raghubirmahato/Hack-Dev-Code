@@ -8,6 +8,7 @@ import { mkdir } from 'node:fs/promises'
 import { dirname } from 'node:path'
 import type { DatabaseSync, SQLOutputValue } from 'node:sqlite'
 import { BrainError } from './errors.ts'
+import { alike, Meaning, UNLIKE } from './meaning.ts'
 import { contentStems, contentWords, gistOf, mentionsOf, stem, type Passage } from './text.ts'
 
 /** A source that was studied. */
@@ -89,6 +90,19 @@ CREATE TABLE IF NOT EXISTS links (
 CREATE INDEX IF NOT EXISTS idx_links_b ON links (b, a, weight);
 `
 
+/** Passages near in meaning that join those the words found. */
+const NEAR = 60
+/** Words of a passage that one direction stands for. */
+const DIRECTION_WORDS = 160
+/** How much nearness of the whole and of the single words adds to what the words say; chosen on 20 questions, judged on others. */
+const NEAR_SHARE = 0.5
+/** A passage less near than this, as a whole or word by word, has nothing to do with the question. */
+const LEAST_WHOLE = 0.3
+const LEAST_SINGLE = 0.3
+/** Bounds of what one word of a question can weigh; a commoner one says nothing. */
+const LEAST_TELLING = 1.6
+const MOST_TELLING = 5
+
 type Row = Record<string, SQLOutputValue>
 const text = (row: Row, key: string): string => typeof row[key] === 'string' ? row[key] : ''
 const int = (row: Row, key: string): number => typeof row[key] === 'number' ? row[key] : 0
@@ -120,9 +134,35 @@ const DECAY = 0.5
 const DAY_MS = 86_400_000
 
 /** The knowledge base. */
+/** What the passages mean: directions of their stretches, and of every word they use. */
+interface Directions {
+  readonly version: string
+  readonly ids: number[]
+  readonly all: Int8Array[][]
+  /** For each passage the places of its words in `words`. */
+  readonly holds: Uint32Array[]
+  readonly words: { readonly places: Map<string, number>; readonly to: (Int8Array | undefined)[] }
+  /** How many passages use each word. */
+  readonly users: Uint32Array
+}
+
+/** The directions of a passage, one for each stretch of it. */
+function directionsOf(table: Meaning, heading: string, body: string): Int8Array[] {
+  const words = body.split(/\s+/u)
+  const out: Int8Array[] = []
+  for (let at = 0; at === 0 || at < words.length - DIRECTION_WORDS / 2; at += DIRECTION_WORDS / 2) {
+    const direction = table.direction(`${heading} ${words.slice(at, at + DIRECTION_WORDS).join(' ')}`)
+    if (direction !== undefined) out.push(direction)
+  }
+  return out
+}
+
 export class KnowledgeStore {
   private db: DatabaseSync | undefined
   private opening: Promise<DatabaseSync> | undefined
+  private meaning: Promise<Meaning | undefined> | undefined
+  /** Directions of all passages, kept while the knowledge base stays as it is. */
+  private directions: Directions | undefined
 
   /** @param path - database file, or `:memory:`. */
   constructor(readonly path: string) {}
@@ -152,6 +192,7 @@ export class KnowledgeStore {
   close(): void {
     this.db?.close()
     this.db = undefined
+    this.directions = undefined
   }
 
   private write<T>(db: DatabaseSync, change: () => T): T {
@@ -332,6 +373,7 @@ export class KnowledgeStore {
     const db = await this.open()
     const words = contentWords(question).slice(0, 48)
     if (words.length === 0) return []
+    const table = await this.table()
     const only = sourceId === undefined ? '' : ' AND p.source_id = ?'
     const args = sourceId === undefined ? [] : [sourceId]
     const match = words.map(word => `"${word}"`).join(' OR ')
@@ -350,24 +392,34 @@ export class KnowledgeStore {
         else known.base += base
       }
     }
-    const seeds = [...found.values()]
-    if (seeds.length === 0) return []
     const total = int(db.prepare('SELECT COUNT(*) AS n FROM passages').get() ?? {}, 'n')
     const weights = this.wordWeights(db, words, total)
+    const near = table === undefined ? undefined : this.near(db, table, question, sourceId)
+    if (near !== undefined) {
+      const one = db.prepare('SELECT p.*, s.title FROM passages p JOIN sources s ON s.id = p.source_id WHERE p.id = ?')
+      for (const id of near.keys()) {
+        const row = found.has(id) ? undefined : one.get(id)
+        if (row !== undefined) found.set(id, { row, base: 0 })
+      }
+    }
+    const seeds = [...found.values()]
+    if (seeds.length === 0) return []
     const all = [...weights.values()].reduce((sum, weight) => sum + weight, 0) || 1
     const rarest = Math.log(1 + total / 2)
     const now = Date.now()
+    // What proved useful before comes to mind more easily.
+    const stronger = new Map<number, number>()
     const recalled = (row: Row, base: number, linked: boolean): Recalled => {
       const held = new Set(contentStems(`${text(row, 'heading')} ${text(row, 'text')} ${text(row, 'hints')}`))
       const coverage = [...weights].reduce((sum, [word, weight]) => held.has(word) ? sum + weight : sum, 0) / all
       const evidence = [...weights].reduce((sum, [word, weight]) => held.has(word) ? sum + weight / rarest : sum, 0)
       const shared = [...weights.keys()].filter(word => held.has(word)).length
       const days = Math.max(1, (now - int(row, 'used_at')) / DAY_MS)
-      const strength = int(row, 'uses') === 0 ? 0 : Math.log(1 + int(row, 'uses') * days ** -DECAY)
+      stronger.set(int(row, 'id'), int(row, 'uses') === 0 ? 1 : 1 + 0.15 * Math.log(1 + int(row, 'uses') * days ** -DECAY))
       return {
         passageId: int(row, 'id'), sourceId: text(row, 'source_id'), title: text(row, 'title'), heading: text(row, 'heading'),
         locator: text(row, 'locator'), text: text(row, 'text'),
-        gist: gistOf(text(row, 'text'), GIST_CHARS, word => weights.get(word) ?? 0.02), score: base * (linked ? 1 : 0.15 + coverage) * (1 + 0.15 * strength), coverage, evidence, shared, linked,
+        gist: gistOf(text(row, 'text'), GIST_CHARS, word => weights.get(word) ?? 0.02), score: base * (linked ? 1 : 0.15 + coverage), coverage, evidence, shared, linked,
       }
     }
     const seen = new Set<string>()
@@ -378,17 +430,112 @@ export class KnowledgeStore {
       seen.add(key)
       return true
     }
-    const direct = seeds.map(({ row, base }) => recalled(row, base, false)).sort((a, b) => b.score - a.score).filter(fresh)
+    let ranked = seeds.map(({ row, base }) => recalled(row, base, false))
+    if (near !== undefined) {
+      const best = Math.max(...ranked.map(hit => hit.score)) || 1
+      ranked = ranked.map(hit => ({ ...hit, score: hit.score / best + NEAR_SHARE * (near.get(hit.passageId) ?? 0) }))
+    }
+    ranked = ranked.map(hit => ({ ...hit, score: hit.score * (stronger.get(hit.passageId) ?? 1) }))
+    const direct = ranked.sort((a, b) => b.score - a.score).filter(fresh)
     const places = associate && limit >= 3 ? Math.max(1, Math.floor(limit / 4)) : 0
-    const kept = direct.slice(0, limit - places)
+    const kept = direct.slice(0, limit)
     if (places === 0) return kept
     const ids = kept.map(hit => hit.passageId), matched = new Set(direct.map(hit => hit.passageId))
     const linked = this.associated(db, ids.slice(0, 2), new Set(weights.keys()), new Set(ids), sourceId)
       .map(({ row, strength }) => recalled(row, strength * (kept[0]?.score ?? 1), true))
       // One that also matched directly was counted as seen there and may still be the link.
       .filter(hit => matched.has(hit.passageId) || fresh(hit)).slice(0, places)
-    const rest = direct.slice(limit - places).filter(hit => !linked.some(one => one.passageId === hit.passageId))
-    return [...kept, ...linked, ...rest].slice(0, limit)
+    // What is linked comes on top: in place of an answer it cost 4 of 54 of them.
+    return [...kept, ...linked]
+  }
+
+  /** The table of meanings, or undefined when it cannot be read: recall then goes by words alone. */
+  private async table(): Promise<Meaning | undefined> {
+    this.meaning ??= Meaning.load().catch((error: unknown) => {
+      // A package without its table still remembers, only less well.
+      void error
+      return undefined
+    })
+    return await this.meaning
+  }
+
+  /** The directions of all passages; only new passages are worked out. */
+  private directionsNow(db: DatabaseSync, table: Meaning): Directions {
+    const state = db.prepare('SELECT COUNT(*) AS n, COALESCE(MAX(id), 0) AS last, COALESCE(SUM(id), 0) AS sum FROM passages').get() ?? {}
+    const version = `${int(state, 'n')}:${int(state, 'last')}:${int(state, 'sum')}`
+    const before = this.directions
+    if (before?.version === version) return before
+    const known = new Map(before?.ids.map((id, i) => [id, i]))
+    const words: Directions['words'] = before?.words ?? { places: new Map(), to: [] }
+    const ids: number[] = []
+    const all: Int8Array[][] = []
+    const holds: Uint32Array[] = []
+    for (const row of db.prepare('SELECT id, heading, text FROM passages').iterate()) {
+      const id = int(row, 'id')
+      const old = known.get(id)
+      ids.push(id)
+      all.push((old === undefined ? undefined : before?.all[old]) ?? directionsOf(table, text(row, 'heading'), text(row, 'text')))
+      holds.push((old === undefined ? undefined : before?.holds[old])
+        ?? Uint32Array.from(new Set(contentWords(`${text(row, 'heading')} ${text(row, 'text')}`)), (word) => {
+          let place = words.places.get(word)
+          if (place === undefined) {
+            place = words.to.push(table.direction(word)) - 1
+            words.places.set(word, place)
+          }
+          return place
+        }))
+    }
+    const users = new Uint32Array(words.to.length)
+    for (const own of holds) for (const place of own) users[place] = (users[place] ?? 0) + 1
+    this.directions = { version, ids, all, holds, words, users }
+    return this.directions
+  }
+
+  /**
+   * The passages nearest to a question in meaning: as a whole, and word by word, where a word is also answered by one
+   * that means the same.
+   * @returns nearness by passage, the two views added, each from 0 to 1; undefined when the table cannot say.
+   */
+  private near(db: DatabaseSync, table: Meaning, question: string, sourceId: string | undefined): Map<number, number> | undefined {
+    const asked = table.direction(question)
+    if (asked === undefined) return undefined
+    const { ids, all, holds, words, users } = this.directionsNow(db, table)
+    const inside = sourceId === undefined ? undefined
+      : new Set(db.prepare('SELECT id FROM passages WHERE source_id = ?').all(sourceId).map(row => int(row, 'id')))
+    const singles = [...new Set(contentWords(question))].flatMap((word) => {
+      const to = table.direction(word)
+      // The rarer the more telling; a word the sources never use is the very one that needs another word for the same.
+      const weight = Math.min(MOST_TELLING, Math.log(1 + ids.length / (1 + (users[words.places.get(word) ?? -1] ?? 0))))
+      if (to === undefined || (weight < LEAST_TELLING && ids.length > NEAR)) return []
+      const answers = Float32Array.from(words.to, other => other === undefined ? 0 : Math.max(0, alike(to, other) - UNLIKE) / (1 - UNLIKE))
+      return [{ answers, weight }]
+    })
+    const total = singles.reduce((sum, one) => sum + one.weight, 0) || 1
+    const whole = new Float32Array(ids.length)
+    const single = new Float32Array(ids.length)
+    for (const [i, id] of ids.entries()) {
+      if (inside !== undefined && !inside.has(id)) continue
+      for (const direction of all[i] ?? []) whole[i] = Math.max(whole[i] ?? 0, alike(asked, direction))
+      const own = holds[i] ?? new Uint32Array()
+      let sum = 0
+      for (const { answers, weight } of singles) {
+        let most = 0
+        for (const place of own) most = Math.max(most, answers[place] ?? 0)
+        sum += weight * most
+      }
+      single[i] = sum / total
+    }
+    const out = new Map<number, number>()
+    for (const [values, floor] of [[whole, LEAST_WHOLE], [single, LEAST_SINGLE]] as const) {
+      const order = Array.from(values, (value, i) => ({ value, i })).sort((a, b) => b.value - a.value)
+      const least = order[NEAR]?.value ?? 0
+      const span = (order[0]?.value ?? 0) - least + 1e-6
+      for (const { value, i } of order.slice(0, NEAR)) {
+        const id = ids[i] ?? 0
+        if (value > least && value >= floor) out.set(id, (out.get(id) ?? 0) + (value - least) / span)
+      }
+    }
+    return out
   }
 
   /**
