@@ -1,15 +1,28 @@
 """Films that look drawn: people with inked lines, flat shades and large eyes before painted places, moving on every second frame.
 
     def lamp(frames=72):
-        places.living_room(...)                                    # any place, scanned or built: it becomes a painting
-        p = drawn.meet('maya', hair='wavy', dress={'sweater': '#a8433a'})   # one of the cast, redrawn
-        motion.act(p, 'wait'); people.face(p, 'smile'); people.blink(p); motion.look(p, (1, -2, 1.3))
-        cine.camera((0, -2.6, 1.4), (0, 0, 1.4), 50)
-        drawn.light((1.2, -.6, 1.3), '#ffb45a')                    # the lamp all people are shaded by
+        places.living_room()                                       # any place, scanned or built: it becomes a painting
+        p = drawn.meet('maya', hair='flowing', dress={'sweater': '#a8433a'})   # one of the cast, redrawn
+        motion.act(p, 'stand'); people.face(p, 'smile'); people.blink(p); motion.look(p, (1, -2, 1.3))
+        cine.camera((0, -2.6, 1.4), (0, 0, 1.4), 50, 2)            # a small fstop paints the place out of focus
+        drawn.light((1.2, -.6, 1.3), '#ffb45a')                    # the lamp that shades all people
         drawn.embers(30)
         return drawn.finish('lamplight', push=1.05)                # always the last line
 
-motion, people.face, blink, talk and motion.look work on them as on the photographed cast."""
+motion.act, look, people.face, blink and talk work as on the photographed cast. Ink is drawn anew on every second frame.
+
+How such films are made:
+- A shot is a painting that comes alive: 3 to 6 seconds, one slow push= or pan=, and one small act such as a glance, a smile, a turn
+  of the head. Keep the 3D camera still: the place is then painted once and a frame takes seconds. A moving one paints it every time.
+- One lamp tells the story. Put drawn.light() where the picture shows it, to the side of or behind the people, so edges shine.
+  Night: deep blue or brown and warm lamps. LOOKS: lamplight, golden hour, garden, moonlit, rain, daylight, old paper.
+- Something moves in the air in every shot: petals, leaves, embers, rain, snow, bokeh; drawn.wind() moves hair and a scarf().
+- Faces fill the picture often: 65-85 mm, 1.2 to 1.6 m away, turned 20 to 50 degrees. Straight from the front is the weakest view.
+- Two people close together: motion.act(p, 'wait') or 'listen', turned 40 to 55 degrees to each other, .7 m apart; 'stand' takes steps.
+- Two or three colours for clothes, taken from the place, and one that stands out.
+- Things: umbrella, lantern, hold, thing (any mesh of yours), photo (a framed picture), thought (a picture in a cloud).
+- In film.py: into='ink', 'brush' or 'dissolve', and film.write() for words that a pen writes. look=None, grain=0: the pictures are graded.
+- Say 'in the manner of hand-drawn films'. Never copy the characters, places or pictures of a studio or an artist."""
 import math, os, random, sys, time
 import bpy
 import numpy as np
@@ -54,7 +67,7 @@ def ink_shade(name, colour=None, kind='cloth', image=None, shade=None, ident=Non
         base = t.add('ShaderNodeRGB').outputs[0]
         base.default_value = _linear(colour or '#8a7a70')
     if dye:
-        base = t.mix(t.add('ShaderNodeAttribute', attribute_name='below').outputs['Fac'], base, _linear(dye))
+        base = t.mix(t.math('GREATER_THAN', t.add('ShaderNodeAttribute', attribute_name='below').outputs['Fac'], .5), base, _linear(dye))
     if image is not None and pattern:
         pic = t.add('ShaderNodeTexImage', {'Vector': t.add('ShaderNodeUVMap').outputs[0]}, image=image, interpolation='Cubic').outputs[0]
         lum = t.add('ShaderNodeRGBToBW', {0: pic}).outputs[0]
@@ -189,7 +202,7 @@ _B = np.array([.0, .19, .37, .57, .76, .91, .985, .955, .86, .68, .48, .22, -.02
 
 FACES = {
     'girl': dict(eye=(.40, .345), at=(.355, -.135), iris='#5b3418', brow=.040, lash=1.0, lips=.55, jaw=.93, nose=.9, blush=.55, lines=0, mouth=1.0),
-    'boy': dict(eye=(.335, .262), at=(.338, -.095), iris='#4a2a16', brow=.062, lash=.35, lips=.12, jaw=1.10, nose=1.2, blush=.34, lines=0, mouth=1.18),
+    'boy': dict(eye=(.340, .268), at=(.338, -.105), iris='#4a2a16', brow=.062, lash=.35, lips=.12, jaw=1.0, nose=1.2, blush=.34, lines=0, mouth=1.18),
     'child': dict(eye=(.43, .40), at=(.36, -.22), iris='#5a3a20', brow=.040, lash=.7, lips=.25, jaw=1.04, nose=.7, blush=.65, lines=0, mouth=.85),
     'old woman': dict(eye=(.31, .22), at=(.345, -.12), iris='#4a3424', brow=.034, lash=.5, lips=.35, jaw=1.0, nose=1.15, blush=.45, lines=1, mouth=1.05),
     'old man': dict(eye=(.29, .19), at=(.340, -.11), iris='#4a3828', brow=.070, lash=.15, lips=.10, jaw=1.08, nose=1.35, blush=.35, lines=1, mouth=1.2),
@@ -199,12 +212,25 @@ _SKINS = {'ana': '#f2c49c', 'maya': '#e2a878', 'amara': '#8a5636', 'mei': '#f3cb
 _HAIRS = {'black': '#33201b', 'dark brown': '#4a2b1d', 'brown': '#653c25', 'light brown': '#80532f', 'auburn': '#7a3420', 'red': '#a3492a', 'blonde': '#d3a45a', 'light blonde': '#e6c885', 'grey': '#a39c96', 'white': '#ddd6cc'}
 
 
+def _round(z, table):
+    """A profile read from its table as one smooth curve, by the angle from the crown."""
+    a, b = np.arccos(np.clip(_Z, -1, 1)), np.arccos(np.clip(z, -1, 1))
+    slope = np.gradient(table, a)
+    i = np.clip(np.searchsorted(a, b, 'right') - 1, 0, len(a) - 2)
+    h = a[i + 1] - a[i]
+    t = (b - a[i]) / h
+    return ((1 + 2 * t) * (1 - t) ** 2 * table[i] + t * (1 - t) ** 2 * h * slope[i] + t * t * (3 - 2 * t) * table[i + 1] + t * t * (t - 1) * h * slope[i + 1])
+
+
+HEAD = (96, 144)   # Rows from crown to chin, and columns round it.
+
+
 def _head_mesh(name, H, style):
-    rows, cols = 74, 112
+    rows, cols = HEAD
     u = np.linspace(0, 1, rows)
     z = np.cos(u * math.pi) * 1.0
-    p = lambda v: np.interp(-z, -_Z, v)
-    w, f, b = p(_W), p(_F), p(_B)
+    w, f, b = (_round(z, v) for v in (_W, _F, _B))
+    w = np.maximum(w, 0)
     low = paint.smooth(-z, .15, .75)
     w = w * (1 + (style['jaw'] - 1) * low)
     a = np.linspace(0, math.tau, cols, endpoint=False)
@@ -224,7 +250,6 @@ def _head_mesh(name, H, style):
     cheek = np.exp(-(((np.abs(x) - .40) / .22) ** 2 + ((zz + .42) / .20) ** 2)) * .035
     lip = np.exp(-(x / .16) ** 2) * (np.exp(-((zz + .525) / .035) ** 2) * .022 + np.exp(-((zz + .605) / .035) ** 2) * .026 - np.exp(-((zz + .69) / .05) ** 2) * .015)
     y -= (nose - eye + cheek + lip) * front
-    y[z < -.75] -= 0
     P = np.stack([x, y, zz], -1).reshape(-1, 3) * H
     faces = []
     for i in range(rows - 1):
@@ -290,7 +315,7 @@ def _shell(p):
 
 
 def _locks(st, seed=1):
-    """Every lock as 20 points in half heads from the middle of the head, and how thick it is along them."""
+    """Every lock as points in half heads from the middle of the head, how thick it is along them, and the wave on it."""
     r = np.random.default_rng(seed)
     S, N = st['count'], 34
     unit = lambda v: v / (np.linalg.norm(v, axis=-1, keepdims=True) + 1e-9)
@@ -328,7 +353,7 @@ def _locks(st, seed=1):
         P = np.stack(P, 1)
         w = st['size'] * r.uniform(.6, 1.35, S)[:, None] * np.interp(np.linspace(0, 1, N), (0, .25, .6, 1), (.75, 1, .85, .05))[None]
         w[r.random(S) < .05] *= .25
-        return _eased(P), w
+        return _eased(P), w, 0
     part = st['part'] if st['part'] is not None else 0.0
     side = np.where(r.random(S) < .5 - part * .25, -1.0, 1.0)
     knot = st.get('knot')
@@ -360,7 +385,7 @@ def _locks(st, seed=1):
         ax = ax[..., [0, 1, 2]] * R * r.uniform(.78, 1.02, B)[:, None, None]
         P = np.vstack([P, ax + K + np.array([0, R * .62, 0])])
         w = np.vstack([w, st['size'] * 1.05 * np.interp(np.linspace(0, 1, N), (0, .3, .7, 1), (.3, 1, 1, .2))[None].repeat(B, 0)])
-        return _eased(P), w
+        return _eased(P), w, 0
     braid = st.get('braid')
     if braid:
         goal = np.array([braid * .62, .42, -.78])
@@ -398,12 +423,13 @@ def _locks(st, seed=1):
         # The cheek stays free.
         P.append(p.copy())
     P = np.stack(P, 1)
+    wave = np.zeros_like(P)
     if amp and not braid:
         t = np.clip(np.linspace(0, 1, N)[None] * (L + 1.35)[:, None] - .7, 0, None)
         g = np.clip(t / 1.2, 0, 1)
         k = turns * math.tau / 2.6
-        P[..., 0] += amp * g * np.sin(k * t + ph[:, None]) * 1.0
-        P[..., 1] += amp * g * np.cos(k * t + ph[:, None] * 1.3) * .8
+        wave[..., 0] = amp * g * np.sin(k * t + ph[:, None])
+        wave[..., 1] = amp * g * np.cos(k * t + ph[:, None] * 1.3) * .8
     w = st['size'] * r.uniform(.55, 1.3, S)[:, None] * np.interp(np.linspace(0, 1, N), (0, .15, .45, .78, 1), (.6, 1, 1, .55, .03))[None]
     w[wisp] *= .5
     w[r.random(S) < .04] *= .22
@@ -426,7 +452,7 @@ def _locks(st, seed=1):
             q = np.linspace(0, 1, N)[:, None]
             P = np.vstack([P, (end + o + q * np.array([o[0] * 1.5, o[1], -.42]) + np.sin(q * 3) * o * .6)[None]])
             w = np.vstack([w, (.040 * np.interp(q[:, 0], (0, .4, 1), (.8, 1, .05)))[None]])
-    return _eased(P), w
+    return _eased(P), w, np.vstack([wave, np.zeros((len(P) - len(wave), N, 3))])
 
 
 def _eased(P):
@@ -526,14 +552,14 @@ def _eye(c, s, ex, ez, w, h, style, line, skin_line, warm, open_, squint, smile,
     c.oval((at[0] - rx * .38, at[1] - ry * .36), k * .34, k * .34, '#fff3dc', .85)
     # The upper lid is the strongest line of the face.
     t = .052 + .030 * style['lash']
-    c.line(T, t, line, smooth_=False, widths=(.16, .50, .80, 1.0, 1.0, .72))
-    wing = P([(.44, .16 * o), (.58, .02), (.69 if style['lash'] > .4 else .58, .10 * o)])
-    c.line(wing, t * .62, line, ends=(1, .05), count=20)
+    c.line(T, t, line, smooth_=False, widths=(.16, .50, .80, 1.0, .95, .50))
+    wing = P([(.30, .37 * o), (.47, .13 * o), (.60, .02), (.72 if style['lash'] > .4 else .62, .05)])
+    c.line(wing, t * .92, line, widths=(.4, .8, .55, .28, .03), count=26)
     if style['lash'] > .4:
-        for x, y, dx, dy in ((-.30, .36, -.09, .10), (-.12, .47, -.05, .13), (.08, .51, .01, .14), (.26, .43, .08, .13), (.41, .28, .12, .10)):
+        for x, y, dx, dy in ((.10, .50, .03, .10), (.27, .43, .09, .11), (.41, .28, .13, .09)):
             c.line(P([(x, y * o), (x + dx * .5, (y + dy * .7) * o), (x + dx, (y + dy) * o)]), .016 * style['lash'], line, ends=(1, .05), count=12)
         for x, dx in ((.30, .05), (.42, .07)):
-            c.line(P([(x, -.33 + up), (x + dx, -.44 + up)]), .012, line, ends=(1, .05), count=8, alpha=.8)
+            c.line(P([(x, -.33 + up), (x + dx, -.44 + up)]), .012, line, ends=(1, .05), count=8, alpha=.5)
     c.line(L[4:26], .017, line, smooth_=False, ends=(.5, .05), alpha=.75)
     c.line(P([(-.36, .36 * o + .12), (-.08, .56 * o + .13), (.22, .55 * o + .12), (.46, .32 * o + .11)]), .010, skin_line, alpha=.6)
 
@@ -549,7 +575,7 @@ def _brow(c, s, ex, z, w, style, line, mood):
     b = (s * (ex - w * .08), z + .135 + .10 * up + .02 * inner - .035 * angry)
     d = (s * (ex + w * .58), z + .065 + .09 * up - .03 * inner)
     c.line([a, b, d], style['brow'] * 1.45, line, widths=(.45, 1.0, .95, .70, .40, .06))
-    for k in range(4):   # Loose hairs where the brow begins.
+    for k in range(3 if style['lash'] < .4 else 0):   # Loose hairs where a heavy brow begins.
         x = a[0] + s * k * w * .055
         c.line([(x, a[1] - .018), (x + s * .012, a[1] + .040)], .010, line, ends=(.6, .1), count=8, alpha=.8)
 
@@ -592,7 +618,7 @@ def _mouth(c, z, style, line, warm, mood):
 class _Person:
     def __init__(self, rig, head, face, body, style, skin, hair, things, extra):
         self.rig, self.head, self.face, self.body, self.style, self.skin, self.hair, self.things, self.extra = rig, head, face, body, style, skin, hair, things, extra
-        self.seen = None
+        self.seen, self.each = None, []
 
     def mood(self):
         """What people.face(), blink() and talk() want of the face now."""
@@ -629,6 +655,8 @@ class _Person:
             self.face.pixels.foreach_set(a[::-1].reshape(-1))
             self.face.update()
             self.seen = now
+        for f in self.each:
+            f(bpy.context.scene.frame_current)
         centre = M.translation
         for o in self.things:
             for m in o.data.materials:
@@ -711,6 +739,23 @@ def meet(who='maya', loc=(0, 0, 0), turn=0.0, hair=None, colour=None, skin=None,
         bpy.context.view_layer.update()
         o.matrix_world = m
     bpy.context.view_layer.update()
+    # Skin lies a little deeper than life under the clothes, so that it never shows through them.
+    me = body.data
+    v, n = np.empty(len(me.vertices) * 3, np.float32), np.empty(len(me.vertices) * 3, np.float32)
+    me.vertices.foreach_get('co', v)
+    me.vertices.foreach_get('normal', n)
+    v, n = v.reshape(-1, 3), n.reshape(-1, 3)
+    world_ = v @ np.array(body.matrix_world)[:3, :3].T + np.array(body.matrix_world)[:3, 3]
+    far_ = np.abs(world_[:, 0]) < abs(at('wrist.L').x) - .06
+    k = paint.smooth(at('neck01').z + .005 - world_[:, 2], 0, .06) * far_ * (world_[:, 2] > at('foot.L').z + .05)
+    move = -n * (k * .011)[:, None]
+    if me.shape_keys:
+        for b in me.shape_keys.key_blocks:
+            q = np.empty(len(v) * 3, np.float32)
+            b.data.foreach_get('co', q)
+            b.data.foreach_set('co', q + move.reshape(-1))
+    me.vertices.foreach_set('co', (v + move).reshape(-1))
+    me.update()
     # Clothes keep their folds and lose their photograph.
     body.data.materials.clear()
     body.data.materials.append(ink_shade(f'skin {who}', skin, 'skin', ident=.31))
@@ -724,7 +769,7 @@ def meet(who='maya', loc=(0, 0, 0), turn=0.0, hair=None, colour=None, skin=None,
             want = dress.get('top') if zs.mean() > waist or whole else dress.get('bottom')
             if whole and 'bottom' in dress:   # Shirt and trousers in one piece.
                 low = dress['bottom']
-                o.data.attributes.new('below', 'FLOAT', 'POINT').data.foreach_set('value', (zs < waist).astype(np.float32))
+                o.data.attributes.new('below', 'FLOAT', 'POINT').data.foreach_set('value', np.clip(.5 + (waist - zs) / .08, 0, 1).astype(np.float32))
         for k, old in enumerate(list(o.data.materials)):
             image = _colour_image(old)
             o.data.materials[k] = ink_shade(f'{o.name} drawn', want or (None if image else '#6a4a38'), 'cloth', image if image and (not o.get('solid') or not want) else None, dye=low)
@@ -801,33 +846,45 @@ def _neck(rig, chin, H, thick):
 def _grow(st, H, centre, name, seed):
     """The locks as Blender's hair, and what hair.sway() needs to know to let them swing."""
     import hair as hairs
-    P, w = _locks(st, seed)
+    P, w, wave = _locks(st, seed)
     S, N = P.shape[:2]
-    P = P * H + np.array(centre)
+    P = P * H + np.array(centre)   # This swings; the waves ride on it, so gravity does not pull them straight.
     cu = bpy.data.hair_curves.new(name)
     cu.add_curves([N] * S)
-    cu.points.foreach_set('position', P.reshape(-1).astype(np.float32))
+    cu.points.foreach_set('position', (P + wave * H).reshape(-1).astype(np.float32))
     cu.points.foreach_set('radius', (w * H).reshape(-1).astype(np.float32))
     o = cine.link(bpy.data.objects.new(name, cu))
     c = np.array(centre)
     one = np.zeros((S, 3))
     one[:, 0] = 1
     hairs._GROWN[o.name] = dict(P=P, near=np.repeat(np.arange(S)[:, None], 3, 1), w=one, along=np.repeat(np.linspace(0, N - 1, N)[None], S, 0).astype(np.float32), seg=np.linalg.norm(np.diff(P, axis=1), axis=2).mean(1),
-                                long=st.get('long', 0) * H, tie=False, wide=.84 * H, deep=.9 * H, lo=c - np.array([.84, .78, 1.0]) * H, hi=c + np.array([.84, .98, 1.0]) * H, mid=c, fringe=True, face=(1.0, 1.0, 1.0))
+                                long=st.get('long', 0) * H, tie=False, wide=.84 * H, deep=.9 * H, lo=c - np.array([.84, .78, 1.0]) * H, hi=c + np.array([.84, .98, 1.0]) * H, mid=c, fringe=True, face=(1.0, 1.0, 1.0), ease=5, gap=.010 + st.get('wave', (0,))[0] * H * .55)
     return o
 
 
 def _cap(ball, st, name, colour, H):
-    """Under the locks lies hair and not skin."""
+    """Under the locks lies hair and not skin, down to one clean hairline."""
+    rows, cols = HEAD
     me = ball.data
-    co = np.array([v.co for v in me.vertices]) / H
-    line = np.interp(co[:, 1], (-.78, -.66, -.50, -.30, 0, .2, .7), (.60, .54, .42, .20, -.08, -.24, -.66)) if 'short' not in st else np.interp(co[:, 1], (-.78, -.55, -.25, .02, .3, .9), (.70, .60, .30, -.02, -.38, -.62))
-    on = co[:, 2] > line
-    faces = [tuple(p.vertices) for p in me.polygons if all(on[i] for i in p.vertices)]
-    use = sorted({i for f in faces for i in f})
-    at = {i: k for k, i in enumerate(use)}
+    P = np.array([v.co for v in me.vertices]).reshape(rows, cols, 3)
+    N = np.array([v.normal for v in me.vertices]).reshape(rows, cols, 3)
+    y = P[..., 1] / H
+    line = np.interp(y, (-.78, -.66, -.50, -.30, 0, .2, .7), (.60, .54, .42, .20, -.08, -.24, -.66)) if 'short' not in st else np.interp(y, (-.78, -.55, -.25, .02, .3, .9), (.70, .60, .30, -.02, -.38, -.62))
+    under = P[..., 2] / H - line
+    n = 40
+    V = []
+    for j in range(cols):
+        i = int(np.argmax(under[:, j] < 0)) if (under[:, j] < 0).any() else rows - 1
+        end = i - 1 + under[i - 1, j] / max(1e-6, under[i - 1, j] - under[i, j]) if i else 0
+        t = np.linspace(0, end, n)
+        k = np.minimum(t.astype(int), rows - 2)
+        f = (t - k)[:, None]
+        thick = np.interp(np.linspace(0, 1, n), (0, .85, 1), (.022, .022, .004))[:, None]
+        V.append(P[k, j] * (1 - f) + P[k + 1, j] * f + (N[k, j] * (1 - f) + N[k + 1, j] * f) * H * thick)
+    V = np.array(V).reshape(-1, 3)
+    faces = [(j * n + i, j * n + i + 1, (j + 1) % cols * n + i + 1, (j + 1) % cols * n + i) for j in range(cols) for i in range(n - 1)]
     new = bpy.data.meshes.new(name)
-    new.from_pydata([tuple(me.vertices[i].co + me.vertices[i].normal * H * .022) for i in use], [], [tuple(at[i] for i in f) for f in faces])
+    new.from_pydata(V.tolist(), [], faces)
     new.polygons.foreach_set('use_smooth', [True] * len(new.polygons))
     o = cine.link(bpy.data.objects.new(name, new))
     o.matrix_world = ball.matrix_world
@@ -872,6 +929,298 @@ def thing(obj, colour=None, kind='thing', **more):
     return obj
 
 
+# ---------------------------------------------------------------- things they wear and hold
+
+def wind(way=(3.0, 1.0, .4)):
+    """Hair, scarves and clothes blow this way: metres a second, each second. 3 is a breeze, 8 a storm. Say it before drawn.scarf()."""
+    import hair
+    hair.WIND[:] = [float(v) for v in way]
+    if not bpy.data.objects.get('wind'):
+        bpy.ops.object.effector_add(type='WIND')
+        o = bpy.context.object
+        o.name = 'wind'
+        o.field.noise = 2.0
+    o = bpy.data.objects['wind']
+    v = Vector(way)
+    o.rotation_mode, o.rotation_quaternion = 'QUATERNION', v.to_track_quat('Z', 'Y')
+    o.field.strength = v.length * 9
+
+
+def _part(name, verts, faces, colour, kind='thing', **k):
+    me = bpy.data.meshes.new(name)
+    me.from_pydata([tuple(v) for v in verts], [], faces)
+    me.polygons.foreach_set('use_smooth', [True] * len(me.polygons))
+    o = cine.link(bpy.data.objects.new(name, me))
+    o.data.materials.append(ink_shade(name, colour, kind, **k))
+    return o
+
+
+def _own(o):
+    o['drawn'] = True
+    _FRONT.append(o)
+    return o
+
+
+def _sheet(rows, cols):
+    return [(i * cols + j, i * cols + j + 1, (i + 1) * cols + j + 1, (i + 1) * cols + j) for i in range(rows - 1) for j in range(cols - 1)]
+
+
+def _rod(name, path, radius, colour, sides=8):
+    P = np.asarray(path, float)
+    d = np.gradient(P, axis=0)
+    d /= np.linalg.norm(d, axis=1, keepdims=True)
+    u = np.cross(d, (.31, .86, .40))
+    u /= np.linalg.norm(u, axis=1, keepdims=True)
+    v = np.cross(d, u)
+    rad = np.broadcast_to(radius, len(P))
+    pts = [P[i] + (u[i] * math.cos(a) + v[i] * math.sin(a)) * rad[i] for i in range(len(P)) for a in np.linspace(0, math.tau, sides, endpoint=False)]
+    f = [(i * sides + j, i * sides + (j + 1) % sides, (i + 1) * sides + (j + 1) % sides, (i + 1) * sides + j) for i in range(len(P) - 1) for j in range(sides)]
+    return _part(name, pts, f, colour)
+
+
+def scarf(rig, colour='#a8342f', length=1.5, width=.26, side=1, border='#d9a441'):
+    """A long scarf round the neck whose end blows in the drawn.wind(). side: 1 for their left shoulder, -1 for the right."""
+    p = next(q for q in _PEOPLE if q.rig is rig)
+    bones = rig.data.bones
+    M = rig.matrix_world
+    base, neck = M @ bones['neck01'].head_local, M @ bones['neck03' if 'neck03' in bones else 'head'].head_local
+    rows, cols, v = 26, 9, []
+    size = M.to_scale().x
+    for i in range(rows):   # Laid round the neck once, lower in front.
+        a = i / (rows - 1) * math.tau
+        x, y = math.sin(a), -math.cos(a)
+        for j in range(cols):
+            b = j / (cols - 1) * math.pi * 1.25 - .4
+            r = (.088 + .034 * math.sin(b) + .012 * (y < 0)) * size
+            z = (.012 - .052 * math.cos(b) - .035 * (-y > 0) * -y) * size
+            q = Vector((x * r, y * r * 1.08, z + .004 * math.sin(a * 5) * size))
+            v.append(base.lerp(neck, .02) + (rig.matrix_world.to_3x3().normalized() @ q))
+    loop = _part('scarf', v, _sheet(rows, cols), colour, 'cloth')
+    m = loop.matrix_world.copy()
+    loop.parent, loop.parent_type, loop.parent_bone = rig, 'BONE', 'neck01'
+    bpy.context.view_layer.update()
+    loop.matrix_world = m
+    n, w = 44, 13
+    end = _part('scarf end', [(0, 0, 0)] * (n * w), _sheet(n, w), colour, 'cloth', dye=border)
+    edge = np.zeros((n, w), np.float32)
+    edge[:, :1] = edge[:, -1:] = 1
+    edge[-4:] = 1
+    end.data.attributes.new('below', 'FLOAT', 'POINT').data.foreach_set('value', edge.reshape(-1))
+    for o in (loop, end):
+        _own(o)
+
+    root_ = M.inverted() @ (base + (M.to_3x3().normalized() @ Vector((side * .095, .020, .005))) * size)
+
+    def blow(frame):
+        """Waves run along the cloth, slow where it hangs and quick at its end."""
+        import hair
+        t = frame / bpy.context.scene.render.fps
+        R = (rig.matrix_world @ rig.pose.bones['spine01'].matrix @ bones['spine01'].matrix_local.inverted())
+        at = R @ root_
+        g = np.array(hair.WIND) * (.55 + .22 * math.sin(t * 1.7) + .15 * math.sin(t * 3.9 + 1.3))
+        push = float(np.linalg.norm(g))
+        back = np.array((R.to_3x3() @ Vector((side * .12, .55, 0))).normalized())
+        down = np.array([0, 0, -9.0])
+        way = g * 3.2 + back * 1.2
+        s_ = np.linspace(0, 1, n)
+        P, d = [np.array(at)], np.array((R.to_3x3() @ Vector((side * .5, .75, .25))).normalized())
+        ds = length * size / (n - 1)
+        for i in range(1, n):
+            lift = 1 + .55 * math.sin(s_[i] * 7.0 - t * 6.2) * min(1, push / 3)
+            want = down * (1 - min(.86, push * .17) * min(1, s_[i] * 4)) + way * min(1, .35 + s_[i] * 2) * lift + np.array([0, 0, 4.5 * min(1, push / 4) * math.sin(s_[i] * 6.3 - t * 5.0)])
+            d = d * .80 + want / (np.linalg.norm(want) + 1e-6) * .20
+            d /= np.linalg.norm(d)
+            P.append(P[-1] + d * ds)
+        P = np.array(P)
+        d = np.gradient(P, axis=0)
+        d /= np.linalg.norm(d, axis=1, keepdims=True)
+        up = np.cross(d, np.cross(np.array([0, 0, 1.0]) + back * .4, d))
+        up /= np.linalg.norm(up, axis=1, keepdims=True) + 1e-9
+        out = np.cross(d, up)
+        k = np.linspace(-1, 1, w)
+        wide = width * size * np.interp(s_, (0, .10, .4, 1), (.22, .45, .92, 1.0))
+        V = P[:, None] + up[:, None] * (k[None, :, None] * wide[:, None, None] / 2)
+        V = V + out[:, None] * (np.sin(k[None] * 5.0 + s_[:, None] * 9 - t * 5) * .020 * size * np.minimum(1, s_[:, None] * 3))[..., None]
+        end.data.vertices.foreach_set('co', V.reshape(-1).astype(np.float32))
+        end.data.update()
+    p.each.append(blow)
+    return end
+
+
+def umbrella(colour='#2f3440', radius=.60, handle='#5a3a24', spots=None):
+    """An open umbrella, upright, its grip at the origin: give it to someone with drawn.hold()."""
+    root = cine.empty('umbrella')
+    n, rows, v = 8, 9, []
+    fine = n * 6
+    top = .80
+    for i in range(rows):
+        t = i / (rows - 1)
+        for j in range(fine + 1):
+            a = j / fine * math.tau
+            sag = .10 * t * t * abs(math.sin(a * n / 2)) ** .8
+            r = radius * math.sin(t * 1.35) / math.sin(1.35) * (1 - sag * .9)
+            v.append((r * math.cos(a), r * math.sin(a), top - .30 * radius / .6 * (1 - math.cos(t * 1.35)) / (1 - math.cos(1.35)) + sag * .20))
+    top_ = _part('canopy', v, _sheet(rows, fine + 1), colour, 'cloth', dye=spots or _lift(colour, 1.18, .01))
+    pan = [(int((j % fine) / 6) % 2) * 1.0 for i in range(rows) for j in range(fine + 1)]
+    top_.data.attributes.new('below', 'FLOAT', 'POINT').data.foreach_set('value', np.array(pan, np.float32))
+    stick = _rod('stick', [(0, 0, .06), (0, 0, .5), (0, 0, top + .06)], .008, '#3a2c28')
+    grip = _rod('grip', [(0, 0, .10), (0, 0, -.06)] + [(.035 - .035 * math.cos(a), 0, -.06 - .035 * math.sin(a)) for a in np.linspace(.3, 3.0, 8)], .013, handle)
+    ribs = [_rod('rib', [(0, 0, .52), (radius * .55 * math.cos(a), radius * .55 * math.sin(a), top - .10)], .0035, '#2a2422', 5) for a in np.linspace(0, math.tau, n, endpoint=False)]
+    for o in [top_, stick, grip] + ribs:
+        o.parent = root
+        _own(o)
+    return root
+
+
+def lantern(colour='#ff9d3c', size=.16, frame='#4a2a1a'):
+    """A paper lantern that hangs from its handle at the origin and glows by itself."""
+    root = cine.empty('lantern')
+    rows, cols = 14, 24
+    v = [(size * math.sin(t * math.pi * .86 + .22) * math.cos(a) * (1 + .03 * (i % 2)), size * math.sin(t * math.pi * .86 + .22) * math.sin(a) * (1 + .03 * (i % 2)), -.20 - t * size * 2.3) for i, t in enumerate(np.linspace(0, 1, rows)) for a in np.linspace(0, math.tau, cols)]
+    body = _part('lantern paper', v, _sheet(rows, cols), colour, 'thing', shade='#e8a070', lines=.6)
+    body['lamp'] = True
+    lo = -.20 - size * 2.3
+    bits = [body, _rod('ring', [(0, 0, -.20), (0, 0, -.17)], size * .30, frame, 14), _rod('foot', [(0, 0, lo), (0, 0, lo - .03)], size * .30, frame, 14), _rod('cord', [(0, 0, 0), (0, 0, -.18)], .004, frame, 6),
+            _rod('tassel', [(0, 0, lo - .02), (.004, 0, lo - .09), (0, 0, lo - .20)], np.array([.004, .012, .016]), '#b03028', 8)]
+    for o in bits:
+        o.parent = root
+        _own(o)
+    return root
+
+
+def hold(rig, thing_, hand='R', at=(-.20, -.30, .02), upright=True, elbow=(-.5, .6, -.6), place=None):
+    """Someone holds a thing: its origin lies in their fist. at: where the hand is, in metres from the breast bone (to their left,
+    behind them, up), so (-.2, -.3, 0) is before the right side of the chest. upright: it stays upright however the arm moves.
+    place: instead of at, a fixed spot in the scene within reach, such as a lantern between two people. Call it after motion.act()."""
+    import motion
+    bones = rig.data.bones
+    chest = bones['spine01']
+    size = rig.matrix_world.to_scale().x
+    goal, pole = cine.empty('hand goes to'), cine.empty('elbow goes to')
+    for e, p in ((goal, at), (pole, elbow)):
+        e.parent, e.parent_type, e.parent_bone = rig, 'BONE', 'spine01'
+        bpy.context.view_layer.update()
+        rest = rig.matrix_world @ chest.matrix_local @ Matrix.Translation((0, chest.length, 0))
+        e.matrix_parent_inverse = Matrix()
+        e.matrix_basis = rest.inverted() @ Matrix.Translation(rig.matrix_world @ chest.head_local + rig.matrix_world.to_3x3().normalized() @ Vector(p) * size)
+    if place:
+        goal.parent, goal.location = None, place
+        goal.matrix_basis = Matrix.Translation(place)
+    arm = rig.pose.bones[f'lowerarm02.{hand}']
+    c = arm.constraints.new('IK')
+    c.target, c.chain_count = goal, 4
+    c.use_tail = True
+    motion.hands(rig, {hand: 1.0, 'L' if hand == 'R' else 'R': .3})
+    grip = cine.empty('grip')
+    g = grip.constraints.new('COPY_LOCATION')
+    g.target, g.subtarget, g.head_tail = rig, f'finger3-1.{hand}', .35
+    if not upright:
+        q = grip.constraints.new('COPY_ROTATION')
+        q.target, q.subtarget = rig, f'wrist.{hand}'
+    thing_.parent = grip
+    thing_.location = (0, 0, 0)
+    bpy.context.view_layer.update()
+    return grip
+
+
+# ---------------------------------------------------------------- pictures in the picture
+
+def photo(path, loc, width=.9, turn=0.0, frame='#4a2c18', grey=.0):
+    """A framed picture on a wall, from a picture file such as an earlier still. grey: how far its colours have faded."""
+    a = paint.load(path)[..., :3]
+    h, w = a.shape[:2]
+    if grey:
+        g = paint.grey(a)[..., None] * np.array([1.0, .93, .82])
+        a = a * (1 - grey) + g * grey
+    img = bpy.data.images.new('photo', w, h)
+    img.pixels.foreach_set(np.dstack([a[::-1], np.ones((h, w))]).astype(np.float32).reshape(-1))
+    img.update()
+    img.pack()
+    high = width * h / w
+    root = cine.empty('photo', loc)
+    root.rotation_euler = (0, 0, math.radians(turn))
+    m, t, p, out = cine.material('photo')
+    pic = t.add('ShaderNodeTexImage', {'Vector': t.add('ShaderNodeUVMap').outputs[0]}, image=img).outputs[0]
+    t.l.new(pic, p.inputs['Base Color'])
+    p.inputs['Roughness'].default_value = .5
+    t.l.new(pic, p.inputs['Emission Color'])
+    p.inputs['Emission Strength'].default_value = .06
+    o = cine.mesh_object('picture', [(-width / 2, 0, -high / 2), (width / 2, 0, -high / 2), (width / 2, 0, high / 2), (-width / 2, 0, high / 2)], [(0, 1, 2, 3)], m, parent=root)
+    uv = o.data.uv_layers.new(name='UVMap')
+    for l, c in zip(uv.data, ((0, 0), (1, 0), (1, 1), (0, 1))):
+        l.uv = c
+    wood = cine.material('frame')
+    wood[2].inputs['Base Color'].default_value, wood[2].inputs['Roughness'].default_value = rgb(frame), .45
+    b = width * .07
+    for s in (-1, 1):
+        cine.box('frame', (width + 2 * b, .05, b), (0, -.01, s * (high / 2 + b / 2)), wood[0], bevel=.012, parent=root)
+        cine.box('frame', (b, .05, high), (s * (width / 2 + b / 2), -.01, 0), wood[0], bevel=.012, parent=root)
+        cine.box('frame', (width + b * .4, .058, b * .25), (0, -.012, s * (high / 2 + b * .15)), wood[0], bevel=.004, parent=root)
+        cine.box('frame', (b * .25, .058, high), (s * (width / 2 + b * .15), -.012, 0), wood[0], bevel=.004, parent=root)
+    return root
+
+
+def thought(path, at=(.70, .27), size=.30, start=10, frames=9, tail=(.50, .45), colour='#fbeed2', end=None, centre=(.5, .5), zoom=1.0):
+    """A thought in a cloud: a picture file, such as an earlier still, that opens beside someone's head. at: its middle and
+    tail: where the thinker's head is, both as shares of the picture; size: its width; start: the frame it opens.
+    centre, zoom: which part of the file is shown, such as a face."""
+    _FX.append(dict(kind='thought', path=path, at=at, size=size, start=start, frames=frames, tail=tail, colour=colour, end=end, seed=len(_FX) + 3, count=0, front=1.0, centre=centre, zoom=zoom))
+
+
+def _cloud(k, f, w, h):
+    t = np.clip((f - k['start']) / k['frames'], 0, 1)
+    if k['end']:
+        t = min(t, np.clip((k['end'] - f) / 6, 0, 1))
+    out = np.zeros((h, w, 4), np.float32)
+    if t <= 0:
+        return out
+    c = paint.Canvas(w, h, w, (0, h))
+    t_ = 1 + 2.0 * (t - 1) ** 3 + 1.0 * (t - 1) ** 2   # A little too large first, as things that pop open are.
+    R = k['size'] / 2 * t_
+    cx, cy = k['at'][0], (1 - k['at'][1]) * h / w
+    n, r = 11, np.random.default_rng(k['seed'])
+    bob = .0016 * math.sin(f * .16)
+    ring = []
+    size = r.uniform(.85, 1.15, n)
+    for i in range(n):
+        a0 = i / n * math.tau
+        for u in np.linspace(0, 1, 10, endpoint=False):
+            a = a0 + u * math.tau / n
+            puff = .13 * size[i] * math.sin(u * math.pi) ** .7
+            ring.append((cx + math.cos(a) * R * (.90 + puff), cy + bob + math.sin(a) * R * .74 * (.90 + puff)))
+    ring = np.array(ring)
+    c.fill(ring + (.004, -.006), '#1a0c06', .30)
+    tx, ty = k['tail'][0], (1 - k['tail'][1]) * h / w
+    d = np.array([tx - cx, ty - cy])
+    edge = R * .95 / np.linalg.norm(d / np.array([1, .74]))
+    for i, u in enumerate((.18, .48, .76)):
+        if t > .25 * (3 - i) / 3:
+            q = np.array([cx, cy + bob]) + d * (edge + (1 - edge) * u)
+            c.oval(q, k['size'] * (.052 - .014 * i) * t, k['size'] * (.044 - .012 * i) * t, k['colour'])
+            P = np.stack([q[0] + np.cos(np.linspace(0, 6.4, 30)) * k['size'] * (.052 - .014 * i) * t, q[1] + np.sin(np.linspace(0, 6.4, 30)) * k['size'] * (.044 - .012 * i) * t], 1)
+            c.line(P, .0016, LINE, smooth_=False, alpha=.6)
+    c.fill(ring, k['colour'])
+    if 'image' not in k:
+        k['image'] = paint.load(k['path'])[..., :3]
+    inner = np.array([cx, cy + bob]) + (ring - (cx, cy + bob)) * .90
+    mask = paint.blur(c.mask(inner), w * .004)
+    pic = k['image']
+    ph, pw = pic.shape[:2]
+    x0, x1, y0, y1 = [int(v) for v in ((cx - R) * w, (cx + R) * w, h - (cy + R * .82) * w, h - (cy - R * .82) * w)]
+    ww, hh = max(2, x1 - x0), max(2, y1 - y0)
+    s = max(ww / pw, hh / ph) * k['zoom']
+    p = paint.resize(pic, max(ww, round(pw * s)), max(hh, round(ph * s)))
+    oy, ox = (int(np.clip(c_ * n_ - m_ / 2, 0, n_ - m_)) for c_, n_, m_ in ((k['centre'][1], p.shape[0], hh), (k['centre'][0], p.shape[1], ww)))
+    p = p[oy:oy + hh, ox:ox + ww]
+    a0, b0, a1, b1 = max(0, -y0), max(0, -x0), min(hh, h - y0), min(ww, w - x0)
+    m = mask[y0 + a0:y0 + a1, x0 + b0:x0 + b1, None]
+    q = c.a[y0 + a0:y0 + a1, x0 + b0:x0 + b1, :3]
+    c.a[y0 + a0:y0 + a1, x0 + b0:x0 + b1, :3] = q * (1 - m) + p[a0:a1, b0:b1] * m
+    c.line(np.vstack([ring, ring[:1]]), .0022, LINE, smooth_=False, alpha=.75, ends=(1, 1))
+    c.a[..., 3] *= min(1, t * 2)
+    return c.a
+
+
 # ---------------------------------------------------------------- light and small things in the air
 
 def light(at=(1.5, -1.5, 2.2), colour='#ffc27a', rim=.55, sun=False):
@@ -884,7 +1233,7 @@ def _add(kind, **k):
     _FX.append(dict(kind=kind, seed=len(_FX) + 3, **k))
 
 
-def petals(count=34, colours=('#c2213a', '#e0566a', '#a3152c'), size=.013, wind=(.05, .09), front=.45, shape='petal'):
+def petals(count=30, colours=('#c2213a', '#d9465c', '#a3152c'), size=.0085, wind=(.05, .09), front=.45, shape='petal'):
     """Petals or leaves (shape='leaf') that drift through the picture. size: share of its width; wind: how much of the picture they
     cross in a second, to the side and down; front: how many are nearer than the people, larger and softer."""
     _add('fall', count=count, colours=colours, size=size, wind=wind, front=front, shape=shape)
@@ -961,7 +1310,7 @@ def _air(k, t, w, h, front, drawing):
         far = 1.55 if near[i] else 1.0
         x = (x0[i] + wx * t * sp[i] * far + .022 * math.sin(t * 1.4 * sp[i] + ph[i])) % 1.12 - .06
         y = (y0[i] + wy * t * sp[i] * far + .012 * math.sin(t * 1.9 * sp[i] + ph[i] * 2)) % 1.12 - .06
-        s = k['size'] * sz[i] * w * (1.9 if near[i] and k['kind'] == 'fall' else 1.0)
+        s = k['size'] * sz[i] * w * (1.7 if near[i] and k['kind'] == 'fall' else 1.0)
         if k['kind'] == 'ember':
             pulse = 1.0 if k.get('calm') else .55 + .45 * math.sin(t * 3.1 * sp[i] + ph[i])
             _spot(add, x * w, y * h, max(1.2, s), paint.hexed(k['colours'][0]) * pulse, .6)
@@ -1080,7 +1429,7 @@ def _inked(P, line, drawing, sun, look, size):
 LOOKS = {
     # shadows and lights are pulled towards two colours, by `pull`; then paper, grain, glow and dark corners
     'lamplight': dict(dark='#2a130c', lit='#ffc87c', pull=.32, sat=1.08, paper=.9, glow=.50, corner=.50, gain=.98, people='#efb47c', warm=.62),
-    'golden hour': dict(dark='#4a2412', lit='#ffd592', pull=.30, sat=1.05, paper=.9, glow=.50, corner=.36, gain=1.05, people='#ffe0b0', warm=.24),
+    'golden hour': dict(dark='#5a2612', lit='#ffbb62', pull=.54, sat=1.14, paper=.9, glow=.60, corner=.38, gain=1.12, people='#ffd49a', warm=.50),
     'garden': dict(dark='#2c2c14', lit='#fff0b8', pull=.20, sat=1.05, paper=.8, glow=.35, corner=.28, gain=1.04, people='#fff0cc', warm=.12),
     'moonlit': dict(dark='#0c1430', lit='#c9d4f0', pull=.28, sat=.98, paper=.7, glow=.55, corner=.48, gain=1.0, people='#b9c4e6', warm=.30),
     'rain': dict(dark='#1c1e26', lit='#c8c4b8', pull=.34, sat=.72, paper=.9, glow=.25, corner=.44, gain=.96, people='#c6c6cc', warm=.26),
@@ -1112,8 +1461,8 @@ def painted(a, how, brush=1.0, seed=1, P=None, line=1.0):
     if how == 'strokes':
         out = paint.strokes(a, tuple(max(5, s * u * brush) for s in (64, 32, 15)), seed, relief=.13)
     elif how == 'gouache':
-        out = paint.gouache(a, max(2.5, 8.5 * u * brush))
-        broad = paint.strokes(out, (max(8, 40 * u * brush), max(5, 18 * u * brush)), seed, dry=.9, relief=.03, colour=.03, detail=.05)
+        out = paint.gouache(a, max(2.2, 6.0 * u * brush))
+        broad = paint.strokes(out, (max(8, 34 * u * brush), max(5, 15 * u * brush), max(4, 8 * u * brush)), seed, dry=.9, relief=.03, colour=.03, detail=.05)
         out = out * .66 + broad * .34
     else:
         return a
@@ -1128,7 +1477,7 @@ def painted(a, how, brush=1.0, seed=1, P=None, line=1.0):
             E = np.maximum(E, paint.smooth(1 - (n * np.roll(n, (dy, dx), (0, 1))).sum(2), .35, .9) * .55)
         E *= np.interp(z, (1, 9, 40), (1, .8, .15))
         press = paint.noise(W, a.shape[0], 40 * u, seed + 9, 2)
-        L = paint.smooth(paint.blur(E.astype(np.float32), u * .9 * line) * (1.2 + press), .25, .9)[..., None] * .50
+        L = paint.smooth(paint.blur(E.astype(np.float32), u * .9 * line) * (1.2 + press), .25, .9)[..., None] * .62
         out = out * (1 - L) + (out * .38 + paint.hexed(LINE) * .10) * L
     return np.clip(out, 0, 1)
 
@@ -1195,6 +1544,7 @@ class Table:
         self.every = opts['plate'] or (opts['hold'] if moving else 0)
         self.sheet = paint.paper(self.w, self.h, 5, opts['look']['paper'])
         self.back, self.back_at, self.over, self.over_at, self.z = None, None, None, None, None
+        self.feet = []
         if hasattr(s.render, 'use_motion_blur'):
             s.render.use_motion_blur = False
 
@@ -1276,6 +1626,17 @@ class Table:
         pre = np.dstack([ink[..., :3] * ink[..., 3:], ink[..., 3:]])
         pre = paint.resize(pre, self.w, self.h)
         self.over = pre
+        # Where they stand, the ground is darker.
+        self.feet = []
+        for p in _PEOPLE:
+            for q in 'LR':
+                b = p.rig.pose.bones.get(f'toe3-1.{q}')
+                if b:
+                    m = p.rig.matrix_world @ b.head
+                    ground = Vector((m.x, m.y, p.rig.parent.location.z if p.rig.parent else 0))
+                    c, e = seen(s, cam, ground), seen(s, cam, ground + cam.matrix_world.to_3x3() @ Vector((.24 * p.rig.matrix_world.to_scale().x, 0, 0)))
+                    if c.z > 0 and -.2 < c.y < 1.2:
+                        self.feet.append((c.x * self.w, (1 - c.y) * self.h, abs(e.x - c.x) * self.w, max(0.0, 1 - max(0.0, m.z - ground.z - .06) * 5)))
 
     def frame(self, f, path):
         o = self.o
@@ -1292,9 +1653,18 @@ class Table:
         z1, (px, py) = o['push'], o['pan']
         at = lambda k: dict(zoom=(1 + (z1 - 1) * k * x if z1 >= 1 else 1 + (1 / z1 - 1) * k * (1 - x)) * (1 + 2.2 * max(abs(px), abs(py)) * k), x=px * k * (x - .5), y=py * k * (x - .5))
         still = z1 == 1 and not px and not py
-        a = self.back if still else paint.framed(self.back, **at(.72))
+        a = self.back
+        if self.feet:
+            dark = np.zeros((self.h, self.w), np.float32)
+            for x_, y_, r, k in self.feet:
+                x0, x1, y0, y1 = int(max(0, x_ - 2 * r)), int(min(self.w, x_ + 2 * r)), int(max(0, y_ - r)), int(min(self.h, y_ + r))
+                if x1 > x0 and y1 > y0 and r > 2:
+                    Y, X = np.mgrid[y0:y1, x0:x1].astype(np.float32)
+                    dark[y0:y1, x0:x1] = np.maximum(dark[y0:y1, x0:x1], k * paint.smooth(1 - np.sqrt(((X - x_) / (1.7 * r)) ** 2 + ((Y - y_) / (.42 * r)) ** 2), 0, .8))
+            a = a * (1 - dark[..., None] * .55)
+        a = a if still else paint.framed(a, **at(.72))
         t = (f - 1) / self.fps
-        air = [_air(k, t if k['kind'] in ('ember', 'bokeh') else (d - 1) / self.fps, self.w, self.h, False, d) for k in _FX]
+        air = [_air(k, t if k['kind'] in ('ember', 'bokeh') else (d - 1) / self.fps, self.w, self.h, False, d) for k in _FX if k['kind'] != 'thought']
         for sheet, add in air:
             if sheet.any():
                 a = paint.over(a, sheet)
@@ -1303,6 +1673,9 @@ class Table:
             q = self.over if still else paint.framed(self.over, **at(1.0))
             a = a * (1 - q[..., 3:]) + q[..., :3]
         for k in _FX:
+            if k['kind'] == 'thought':
+                a = paint.over(a, _cloud(k, f, self.w, self.h))
+                continue
             sheet, add = _air(k, t if k['kind'] == 'ember' else (d - 1) / self.fps, self.w, self.h, True, d)
             if sheet.any():
                 a = paint.over(a, sheet)

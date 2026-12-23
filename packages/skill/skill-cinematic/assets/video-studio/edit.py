@@ -176,6 +176,16 @@ SOFT = {'dissolve': ('fade', .5), 'wipe': ('wipeleft', .4), 'slide': ('slideleft
 
 
 HARD = ('cut', 'flash', 'whip', 'dip')
+PAINTED = {'ink': 1.0, 'brush': .6, 'torn': .45}   # Seconds they take.
+
+
+def _raw(frames, fps, out, kind, more='null'):
+    """Frames in memory as a film without loss."""
+    n, h, w = frames.shape[:3]
+    p = subprocess.run(['ffmpeg', '-v', 'error', '-y', '-f', 'rawvideo', '-pix_fmt', kind, '-s', f'{w}x{h}', '-r', str(fps), '-i', '-', '-vf', more, '-c:v', 'png' if kind == 'rgba' else 'ffv1', out], input=frames.tobytes(), capture_output=True)
+    if p.returncode:
+        raise RuntimeError(p.stderr.decode('utf8', 'replace')[-400:])
+    return out
 
 
 class Film:
@@ -183,12 +193,12 @@ class Film:
 
     def __init__(self, width=1080, height=1920, fps=24):
         self.w, self.h, self.fps, self.shots, self.titles, self.at = width, height, fps, [], [], 0.0
-        self.cuts, self.soft = [], []
+        self.cuts, self.soft, self.written = [], [], []
 
     def shot(self, source, length, start=0.0, speed=1.0, into='cut', punch=0.0, shake=0.0, flip=False, keep=0.0):
         """source: a film, a still, or a frame pattern such as 'sea_%04d.png'. speed: a rate, or (first, last) for a ramp.
         into: how it begins: 'cut', 'flash', 'whip', 'dip' (from black), 'dissolve', 'wipe', 'slide', 'push', 'up', 'circle',
-        'zoom', 'blur', 'pixel', 'radial'. punch: a quick zoom that settles, such as 0.08, for a cut on a beat. shake: strength
+        'zoom', 'blur', 'pixel', 'radial', or as if painted over: 'ink', 'brush', 'torn'. punch: a quick zoom that settles, such as 0.08, for a cut on a beat. shake: strength
         of an impact at its start. keep: how loud the source's own sound stays; see own_sound(). Returns when it begins."""
         length = round(length * self.fps) / self.fps
         begin = self.at
@@ -224,6 +234,13 @@ class Film:
             self.titles.append(dict(text=small, at=at + .12, length=length - .12, y=y + size * .95, x=x, size=size * .42, colour='white', script='deva' if re.search(r'[\u0900-\u097f]', small) else 'plain', bold=False, box=False))
         return self
 
+    def write(self, text, at, length, x=.5, y=.72, size=.050, colour='#f6dc9c', writing=None, hand=True, shade='soft'):
+        """Words that a pen writes from left to right, as in song films, and that fade at the end. A line break starts a second row,
+        set in a little. at, length: seconds; writing: how long the pen takes (by itself about as fast as one sings); x, y: their
+        middle, as shares of the picture; hand: lettering by hand, also for Devanagari."""
+        self.written.append(dict(text=text, at=at, length=length, x=x, y=y, size=size, colour=colour, writing=writing or min(length * .7, .5 + .085 * len(text)), hand=hand, shade=shade))
+        return self
+
     def captions(self, lines, at=0.0, y=None, size=None, box=True):
         """Subtitles from [{'start', 'end', 'text'}, ...], as create_speech and read_audio give them, starting at `at`.
         Long lines are split into parts that stay up as long as their share of the words."""
@@ -238,6 +255,40 @@ class Film:
                 self.titles.append(dict(text=p, at=at + start, length=d, y=y or (.78 if tall else .88), x=None, size=size, colour='white', script='deva' if re.search(r'[\u0900-\u097f]', p) else 'latin', bold=False, box=box))
                 start += d
         return self
+
+    def _mask(self, kind, seed, tmp):
+        """The growing mask of a painted transition as a small film."""
+        import collage, paint
+        n, w, h = round(PAINTED[kind] * self.fps) + 1, self.w // 2, self.h // 2
+        out = os.path.join(tmp, f'mask{seed}.mkv')
+        soft = paint.noise(w, h, w / 6, seed + 3, 4) * .75 + paint.noise(w, h, w / 40, seed + 5, 3, 3.0) * .25
+        frames = []
+        for i in range(n):
+            t = i / max(1, n - 1)
+            if kind == 'torn':
+                m = collage.torn(w, h, seed + 2, 'torn', t * t * 4.2)
+            elif kind == 'brush':
+                m = collage.torn(w, h, seed + 2, 'brush', t * 1.15) if t < 1 else np.ones((h, w))
+            else:   # Ink that spreads through wet paper.
+                m = paint.smooth(t * 1.5 - .25 - (soft - .5) * 1.9 - .30, -.10, .10) if t < 1 else np.ones((h, w))
+            frames.append((np.clip(m, 0, 1) * 255).astype(np.uint8))
+        _raw(np.stack(frames)[..., None], self.fps, out, 'gray', f'scale={self.w}:{self.h}:flags=bicubic')
+        return out
+
+    def _pen(self, q, j, tmp):
+        """The words of write() as a see-through film: (file, x, y)."""
+        import letters
+        a = letters.picture(q['text'], round(min(self.w, self.h * 1.78) * q['size'] * .5625), q['colour'], hand=q['hand'], shade=q['shade'])
+        a = a[:a.shape[0] // 2 * 2, :a.shape[1] // 2 * 2]
+        n, rows, frames = round(q['length'] * self.fps), q['text'].count('\n') + 1, []
+        for i in range(n):
+            t = i / self.fps
+            b = letters.written(a, t / q['writing'], rows)
+            b[..., 3] *= min(1, (q['length'] - t) / .45)
+            frames.append((np.clip(b, 0, 1) * 255 + .5).astype(np.uint8))
+        out = os.path.join(tmp, f'pen{j}.mkv')
+        _raw(np.stack(frames), self.fps, out, 'rgba')
+        return out, round(q['x'] * self.w - a.shape[1] / 2), round(q['y'] * self.h - a.shape[0] / 2)
 
     def save(self, path, sound=None, grain=5, vignette=True, look='film', letterbox=0.0, quality=17):
         """Render the film. look: a name from LOOKS, FFmpeg filters, or None. letterbox: black bars, as a share of the height each."""
@@ -282,15 +333,27 @@ class Film:
                     v.append(f'fade=t=in:s=0:n={max(6, round(self.fps * .5))}')
                 v += ['setsar=1', 'format=yuv420p']
                 after = self.shots[i + 1]['into'] if i + 1 < len(self.shots) else 'cut'
-                extra = 0 if after in HARD else round(SOFT.get(after, (0, .5))[1] * self.fps)
+                extra = 0 if after in HARD else round((PAINTED.get(after) or SOFT.get(after, (0, .5))[1]) * self.fps)
                 out = os.path.join(tmp, f'{i:03d}.mkv')
                 ff(*src, '-an', '-vf', ','.join(v) + f',tpad=stop_mode=clone:stop_duration=2', '-frames:v', n + extra, '-c:v', 'libx264', '-preset', 'veryfast', '-crf', 10, out)
                 parts.append((out, n / self.fps, None if s['into'] in HARD else SOFT.get(s['into'], (s['into'], .5))))
+                if s['into'] in PAINTED:
+                    parts[-1] = parts[-1][:2] + ((self._mask(s['into'], i, tmp), PAINTED[s['into']], 'mask'),)
             args, graph, last, t = [], [f'[{i}:v]settb=1/{self.fps * 1000},setpts=PTS-STARTPTS[s{i}]' for i in range(len(parts))], '[s0]', 0.0
             for p, _, _ in parts:
                 args += ['-i', p]
+            masks = 0
             for i, (_, length, soft) in enumerate(parts):
-                if i:
+                if i and soft and len(soft) == 3:   # Painted over: a mask that grows decides where the new shot shows.
+                    args += ['-i', soft[0]]
+                    k, d, one = len(parts) + masks, soft[1], f'settb=1/{self.fps * 1000}'
+                    masks += 1
+                    graph += [f'{last}split[p{i}][q{i}]', f'[p{i}]trim=0:{t:.5f},setpts=PTS-STARTPTS[pa{i}]', f'[q{i}]trim={t:.5f}:{t + d:.5f},setpts=PTS-STARTPTS,format=gbrp[qa{i}]',
+                              f'[s{i}]split[n{i}][m{i}]', f'[n{i}]trim=0:{d:.5f},setpts=PTS-STARTPTS,format=gbrp[na{i}]', f'[m{i}]trim={d:.5f},setpts=PTS-STARTPTS[ma{i}]',
+                              f'[{k}:v]fps={self.fps},{one},setpts=PTS-STARTPTS,format=gbrp[k{i}]', f'[qa{i}][na{i}][k{i}]maskedmerge,format=yuv420p,{one}[x{i}]',
+                              f'[pa{i}]{one}[pb{i}]', f'[ma{i}]{one}[mb{i}]', f'[pb{i}][x{i}][mb{i}]concat=n=3:v=1,fps={self.fps},{one}[v{i}]']
+                    last = f'[v{i}]'
+                elif i:
                     graph.append(f'{last}[s{i}]' + (f'xfade=transition={soft[0]}:duration={soft[1]}:offset={t:.5f}' if soft else 'concat=n=2:v=1') + f',fps={self.fps},settb=1/{self.fps * 1000}[v{i}]')
                     last = f'[v{i}]'
                 t += length
@@ -317,11 +380,17 @@ class Film:
                 font = f"fontfile='{_esc(f)}':" if f else ''
                 fin.append(f"drawtext={font}textfile='{_esc(txt)}':fontsize={px}:fontcolor={x['colour']}:line_spacing={px // 5}:text_align=C:x={left}:"
                            f"y=h*{x['y']}-th/2{rise}:{look_}:enable='between(t,{a},{b})':alpha='min(1,min((t-{a})/{d},({b}-t)/{d}))'")
-            graph.append(f"{last}{','.join(fin) or 'null'},format=yuv420p[out]")
+            graph.append(f"{last}{','.join(fin) or 'null'},format=yuv420p[w0]")
+            for j, q in enumerate(self.written):
+                film_, x, y = self._pen(q, j, tmp)
+                args += ['-i', film_]
+                graph.append(f"[{len(parts) + masks + j}:v]setpts=PTS-STARTPTS+{q['at']:.4f}/TB,format=rgba[t{j}]")
+                graph.append(f"[w{j}][t{j}]overlay={x}:{y}:eof_action=pass:enable='between(t,{q['at']:.4f},{q['at'] + q['length']:.4f})'[w{j + 1}]")
+            graph.append(f'[w{len(self.written)}]format=yuv420p[out]')
             music = ['-i', sound] if sound else []
             # One steady gain to -14 LUFS, then catch peaks: the balance of quiet and loud stays as it was mixed.
             gain = max(-20, min(20, -14 - loudness(sound)['loudness'])) if sound else 0
-            tail = ['-map', f'{len(parts)}:a', '-af', f'volume={gain:.2f}dB,alimiter=limit=0.82:level=disabled', '-ar', RATE, '-c:a', 'aac', '-b:a', '256k'] if sound else []
+            tail = ['-map', f'{len(parts) + masks + len(self.written)}:a', '-af', f'volume={gain:.2f}dB,alimiter=limit=0.82:level=disabled', '-ar', RATE, '-c:a', 'aac', '-b:a', '256k'] if sound else []
             rate_ = round(self.w * self.h * self.fps * .00026)  # Film grain must not make a file nobody can send.
             made = [*args, *music, '-filter_complex', ';'.join(graph), '-map', '[out]', *tail, '-t', f'{self.at:.4f}']
             end = ['-maxrate', f'{rate_}k', '-bufsize', f'{rate_ * 2}k', '-movflags', '+faststart', path]

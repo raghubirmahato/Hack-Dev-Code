@@ -42,6 +42,10 @@ A desktop app packaged with the library brings ten finished people and 82 scans,
 
 Films are rendered in Full HD on the graphics card (NVIDIA, AMD, Intel or Apple) and encoded on it when it can; a computer without one works, 10 to 30 times slower. Draft frames are only for judging stills, and the editor and the final test reject films made from them.
 
+### Drawn and painted films
+
+Ask for a hand-drawn, anime or storybook film, or for a collage of painted cut-outs. The kit draws these itself, with nothing to download beyond the people and scans it already uses; no image or video service takes part. `python kit.py help drawn` and `python kit.py help collage` explain each style, and `evening`, `glance`, `umbrella` and `cutouts` are examples to start from. The characters, places and stories are its own: the skill tells an agent to follow the craft of a named studio or film, never its figures, pictures or lyrics.
+
 The kit also works by hand: `python kit.py doctor`, `python kit.py help`, `python kit.py still scene.py SHOT`.
 
 <a id="understand-the-implementation"></a>
@@ -58,9 +62,12 @@ A packaged app keeps its resources inside one archive that Python and Blender ca
 | [places.py](assets/video-studio/places.py) | Whole places from scans: streets, shops, rooms, a kitchen, a coast, with wear and clutter |
 | [people.py](assets/video-studio/people.py), [hair.py](assets/video-studio/hair.py) | The cast: skin, eyes, clothes as simulated cloth, faces that act and speak, hair that is grown and swings |
 | [motion.py](assets/video-studio/motion.py), `moves.npz` | Recorded human motion fitted to the cast, with feet that stand still on the ground, and gestures that follow a voice |
+| [drawn.py](assets/video-studio/drawn.py) | Hand-drawn films: the cast with inked lines, flat shades, drawn faces and hair in locks, before places that become paintings |
+| [collage.py](assets/video-studio/collage.py) | Films of painted cut-outs: a table with layers, shadows, a camera that looks through them, props and flashes |
+| [paint.py](assets/video-studio/paint.py), [letters.py](assets/video-studio/letters.py), `kalam.ttf` | Brushes, paper, glow and pen lines on arrays; lettering in any script, by hand with the Kalam font |
 | [examples.py](assets/video-studio/examples.py) | Tested scenes to start from |
 | [library.py](assets/video-studio/library.py) | Scanned plants, furniture, materials and skies: those that came with the app, and those fetched from Poly Haven on request |
-| [sound.py](assets/video-studio/sound.py) | Instruments, music in 18 styles, places, effects, voices and the mix |
+| [sound.py](assets/video-studio/sound.py) | Instruments, music in 19 styles, places, effects, voices and the mix |
 | [edit.py](assets/video-studio/edit.py) | Shot-by-shot analysis, beats, cuts, transitions, titles, captions, grades and a final test |
 
 ## Rebuild the people and moves
@@ -73,7 +80,7 @@ python tools/moves.py <folder of BVH files> assets/video-studio/moves.npz  # rec
 python tools/bundle.py .hackdev/assets [release folder]                    # what the installer takes along
 ```
 
-`tools/bundle.py` holds the list of scans, needs all of them in `.hackdev/assets/polyhaven`, and refuses a result over 1.5 GB. [Desktop packaging](../../../apps/desktop/packaging/README.md) copies `.hackdev/assets/bundle` when it exists. With a release folder it also writes `video-studio-cast.zip` and prints the size and checksum that `CAST` in `library.py` needs. The motion data was obtained from [mocap.cs.cmu.edu](http://mocap.cs.cmu.edu), created with funding from NSF EIA-0196217. People and clothes come from [MakeHuman](https://static.makehumancommunity.org)'s CC0 packs.
+`tools/bundle.py` holds the list of scans, needs all of them in `.hackdev/assets/polyhaven`, and refuses a result over 1.5 GB. [Desktop packaging](../../../apps/desktop/packaging/README.md) copies `.hackdev/assets/bundle` when it exists. With a release folder it also writes `video-studio-cast.zip` and prints the size and checksum that `CAST` in `library.py` needs. The motion data was obtained from [mocap.cs.cmu.edu](http://mocap.cs.cmu.edu), created with funding from NSF EIA-0196217. People and clothes come from [MakeHuman](https://static.makehumancommunity.org)'s CC0 packs. The handwriting is [Kalam](https://github.com/google/fonts/tree/main/ofl/kalam) by the Indian Type Foundry, under the SIL Open Font License beside it.
 
 <a id="model-experience"></a>
 ## Model Experience
@@ -92,7 +99,7 @@ One line in the skill catalog, and the instructions with the kit's folder once t
 
 #### Token effect
 
-About 65 tokens in the catalog; about 2,700 when loaded. `kit.py help <word>` prints only matching blocks, so the whole list (about 8,000 tokens) is rarely read.
+About 65 tokens in the catalog; about 3,000 when loaded. `kit.py help <word>` prints only matching blocks, so the whole list (about 8,000 tokens) is rarely read.
 
 #### KV Cache effect
 
@@ -102,8 +109,9 @@ The catalog line is fixed, and the instructions arrive as a tool result behind t
 
 <a id="known-limitations-and-deferred-work"></a>
 
-- People do not pick things up or touch each other, and a person's outfit is fixed. Fur, animals and fights need animated models or a video-generation service.
+- People do not touch each other, and a person's outfit is fixed; only in drawn films do they hold things. Fur, animals and fights need animated models or a video-generation service.
 - `get cast` has no download yet and says so: until `CAST` in `library.py` names a published file, the ten people come only with a desktop app packaged with the library.
 - An AppImage mounts its library at a new place on every start, so the kit finds it again only after the skill is loaded once more.
+- Drawn people share one way of drawing a face, with five kinds of features; clothes keep the cut of the photographed outfit. Drawn animals and crowds are not there.
 - Splashing water and thick smoke need a Blender simulation the kit does not set up.
 - Nobody listens to the sound: the kit measures loudness, peaks and timing.

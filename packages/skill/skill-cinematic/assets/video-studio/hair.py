@@ -392,6 +392,9 @@ def _solid(o, frame_, keep, cells=44, grow_=0.0):
     return g
 
 
+WIND = [0.0, 0.0, 0.0]   # Metres a second, each second: about 3 is a breeze, 9 a storm. It comes in gusts.
+
+
 def sway(o, rig, shape, first, last, still=None):
     """Works out how long hair swings, lies on the shoulders and lags behind a turning head, from frame first to last, while
     the person moves as animated. still: with a single frame wanted, the frame before which steps may be coarse."""
@@ -447,12 +450,16 @@ def sway(o, rig, shape, first, last, still=None):
     for fi, f in enumerate(range(first, last + 1)):
         s.frame_set(f)
         M1, C1 = np.array(place(o)), np.array(spine())
+        t_ = f / fps
+        gust = .55 + .30 * math.sin(t_ * 1.7) + .22 * math.sin(t_ * 3.9 + 1.3)
+        ripple = 1 + .5 * np.sin(x[None, 2:] * 5 - t_ * 7.5 + np.arange(G)[:, None] * .7) * np.any(WIND)
+        push_ = fall + np.array(WIND) * (1 / (fps * sub)) ** 2 * gust * ripple[..., None] * x[None, 2:, None]
         for q in range(sub * (14 if fi == 0 else 1)):
             t = min(1.0, (q + 1) / sub) if fi else 1.0
             H, C = before + (M1 - before) * t, chest0 + (C1 - chest0) * t
             home = on(H, P0)
             old = P.copy()
-            P[:, 2:] += V[:, 2:] * .965 + fall
+            P[:, 2:] += V[:, 2:] * .965 + push_
             P += (home - P) * hold
             for _ in range(4):
                 P[:, :2] = home[:, :2]
@@ -461,7 +468,7 @@ def sway(o, rig, shape, first, last, still=None):
                 fix = e * (1 - seg_ / (l + 1e-9))
                 P[:, 2:] -= fix[:, 1:] * .55
                 P[:, 2:-1] += fix[:, 2:] * .42
-            for grid, frame_, gap in ((skull, H, .004), (torso, C, .003)):
+            for grid, frame_, gap in ((skull, H, .004), (torso, C, k.get('gap', .003))):
                 back = np.linalg.inv(frame_)
                 loc = on(back, P[:, 2:].reshape(-1, 3)).reshape(G, N - 2, 3)
                 got = grid.push(loc, gap)
@@ -475,7 +482,10 @@ def sway(o, rig, shape, first, last, still=None):
             far = np.linalg.norm(V, axis=2, keepdims=True)
             V *= np.minimum(1, .06 / (far + 1e-9))
         before, chest0 = M1, C1
-        out[fi] = on(np.linalg.inv(M1), P.reshape(-1, 3))
+        L_ = on(np.linalg.inv(M1), P.reshape(-1, 3)).reshape(G, N, 3)
+        for _ in range(k.get('ease', 0)):   # Thick drawn locks bend; they do not break over a shoulder.
+            L_[:, 2:-1] = L_[:, 2:-1] * .5 + (L_[:, 1:-2] + L_[:, 3:]) * .25
+        out[fi] = L_.reshape(-1, 3)
     s.frame_set(now)
     # The guides as an unseen mesh, one shape for each frame; the strands follow them.
     me = bpy.data.meshes.new('hair guides')

@@ -324,7 +324,7 @@ def paper(w, h, seed=1, strength=1.0):
     fine = noise(w, h, max(1.6, 2.6 * u), seed, 2) - .5
     fibre = noise(w, h, max(2.0, 3.4 * u), seed + 1, 2, 5.0) - .5
     stain = noise(w, h, w / 5, seed + 2, 4) - .5
-    return (1 + strength * (fine * .075 + fibre * .05 + stain * .10))[..., None].astype(np.float32)
+    return (1 + strength * (fine * .07 + fibre * .03 + stain * .10))[..., None].astype(np.float32)
 
 
 def glow(a, threshold=.72, radius=.03, amount=.5, colour=None):

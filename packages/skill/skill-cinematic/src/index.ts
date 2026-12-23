@@ -14,6 +14,9 @@ import { parse as parseYaml } from 'yaml'
 
 const SKILL = 'video-studio'
 
+/** What belongs to the kit: scripts, recorded moves, the lettering and its licence. */
+const KIT_FILE = /\.(?:py|npz|ttf|txt)$/u
+
 /** Where the kit is unpacked. */
 export interface Config {
   /** Absolute folder that receives the kit's scripts; defaults to `<home>/skill-kits/video-studio`. */
@@ -94,7 +97,7 @@ export async function unpackKit(from: string, to: string): Promise<void> {
   } catch (cause) {
     throw new SkillError(`the video studio could not make its folder ${to}`, 'SKILL_READ_FAILED', { cause })
   }
-  for (const file of (await readdir(from)).filter(entry => /\.(?:py|npz)$/u.test(entry))) {
+  for (const file of (await readdir(from)).filter(entry => KIT_FILE.test(entry))) {
     await publish(join(to, file), await readFile(join(from, file)))
   }
 }

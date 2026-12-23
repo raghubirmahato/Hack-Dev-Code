@@ -132,14 +132,16 @@ def doctor():
 def helps(words_):
     """Signatures and first lines, read from the files, so nothing has to be imported."""
     shown = 0
-    for name in ('cine', 'world', 'places', 'people', 'hair', 'motion', 'drawn', 'collage', 'paint', 'library', 'sound', 'edit'):
+    for name in ('cine', 'world', 'places', 'people', 'hair', 'motion', 'drawn', 'collage', 'letters', 'paint', 'library', 'sound', 'edit'):
         if not os.path.exists(os.path.join(HERE, name + '.py')):
             continue
         tree = ast.parse(open(os.path.join(HERE, name + '.py'), encoding='utf8').read())
+        if words_ == [name]:   # The whole guide to one part, before its blocks.
+            print((ast.get_docstring(tree) or '') + '\n')
         items = [(n, '') for n in tree.body if isinstance(n, (ast.FunctionDef, ast.ClassDef))]
         items += [(m, n.name + '.') for n, _ in items if isinstance(n, ast.ClassDef) and n.name != 'Nodes' for m in n.body if isinstance(m, ast.FunctionDef)]
         for n, owner in items:
-            if n.name.startswith('_'):
+            if (owner or n.name).startswith('_'):
                 continue
             doc = ast.get_docstring(n) or ''
             if words_ and not any(w.lower() in (name + ' ' + owner + n.name + ' ' + doc).lower() for w in words_):
@@ -258,11 +260,11 @@ def main(argv):
         named = {p.split('(')[0][4:]: p for p in parts[1:]}
         if rest and rest[0] in named:
             body = named[rest[0]].strip()
-            shared = named['forest'].strip() + '\n\n' if 'forest(' in body and rest[0] != 'forest' else ''
+            shared = ''.join(named[k].strip() + '\n\n\n' for k in named if k != rest[0] and (k == 'forest' and 'forest(' in body or k.startswith('cut_') and k + '-still' in body))
             print(parts[0].split('\n', 1)[1] + '\n\n' + shared + body)
             return 0
         for k, p in named.items():
-            if k != 'forest':
+            if k != 'forest' and not k.startswith('cut_'):
                 print(f"{k}: {re.search(chr(34) * 3 + '(.*?)' + chr(34) * 3, p).group(1)}")
         return 0
     if what in ('find', 'get', 'have'):
