@@ -339,9 +339,9 @@ def fetch_painter():
 
 
 IMAGE3D = {'size': 8124215284}   # TripoSG by VAST-AI and BiRefNet_lite by Peng Zheng, both under the MIT licence.
-PAINTER = {'size': 15054437515}   # FLUX.2-klein-4B by Black Forest Labs and Wan2.2-TI2V-5B by Wan-AI, both under the Apache 2.0 licence.
+PAINTER = {'size': 18399398654}   # FLUX.2-klein-4B by Black Forest Labs and Wan2.2-TI2V-5B by Wan-AI, both under the Apache 2.0 licence.
 SOUNDS = {'size': 12200522838}   # MOSS-SoundEffect v2.0 by OpenMOSS (Apache 2.0) and ACE-Step 1.5 XL turbo by ACE Studio (MIT).
-EXTRA = {'sounds': (SOUNDS, fetch_sounds, 'huggingface.co (MOSS-SoundEffect v2.0, Apache 2.0 licence, and ACE-Step 1.5 XL turbo, MIT licence)'), 'painter': (PAINTER, fetch_painter, 'huggingface.co (FLUX.2-klein-4B and Wan2.2-TI2V-5B, Apache 2.0 licence)'), 'image3d': (IMAGE3D, fetch_image3d, 'huggingface.co (TripoSG and BiRefNet_lite, MIT licence)'), 'people': (PEOPLE, fetch_people, 'blender.org'), 'cast': (CAST, fetch_cast, 'github.com/raghubirmahato/Hack-Dev-Code')}
+EXTRA = {'sounds': (SOUNDS, fetch_sounds, 'huggingface.co (MOSS-SoundEffect v2.0, Apache 2.0 licence, and ACE-Step 1.5 XL turbo, MIT licence)'), 'painter': (PAINTER, fetch_painter, 'huggingface.co (FLUX.2-klein-4B, Wan2.2-TI2V-5B and Qwen3-VL-4B, Apache 2.0 licence)'), 'image3d': (IMAGE3D, fetch_image3d, 'huggingface.co (TripoSG and BiRefNet_lite, MIT licence)'), 'people': (PEOPLE, fetch_people, 'blender.org'), 'cast': (CAST, fetch_cast, 'github.com/raghubirmahato/Hack-Dev-Code')}
 
 
 def _have():

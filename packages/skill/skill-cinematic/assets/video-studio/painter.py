@@ -28,6 +28,8 @@ REPOS = {
     6: ('hum-ma/Wan2.2-TI2V-5B-Turbo-GGUF', '9873ba175b4b204a81f4a43c9644e6c385ee4459'),
     7: ('Comfy-Org/Real-ESRGAN', '5fd49b7b278836f48af63ecd314d0f98ab336105'),
     8: ('YiYiXu/taew2_2-diffusers', '2b4de064728e915926a856b26a668147525d0ffb'),
+    9: ('Qwen/Qwen3-VL-4B-Instruct-GGUF', '1cd86afb9a95c410a6038ab3b40d8b578c892266'),
+    10: ('Qwen/Qwen3-VL-4B-Instruct', 'ebb281ec70b05090aa6165b016eac8ec08e71b17'),
 }
 FILES = {   # where it goes: (which repository, bytes, SHA-256)
     'flux/LICENSE.md': (2, 9584, 'ca02bc51900ab07789d1b70283329e7137f5af98f5161c23a1c81fc38a4af1fe'),
@@ -60,6 +62,15 @@ FILES = {   # where it goes: (which repository, bytes, SHA-256)
     'fast/RealESRGAN_x4plus.safetensors': (7, 66857836, '37f9a931c215f040aa6d50f711f2cb115f713c46df1d0d6469a8bd7bfe9a60bb'),
     'fast/taew2_2.safetensors': (8, 45686592, 'a2104c680fc345cf4c7f486144b55e36663d93158654278fc86c318f7e84f356'),
     'fast/taew2_2.json': (8, 409, 'c17540d314555951dcbbcd7f0c14d66e08635b5c77509c7809988e26a3ea3827'),
+    'eye/Qwen3VL-4B-Instruct-Q4_K_M.gguf': (9, 2497281664, '66358cb18bb6b3b1b6675aa412c7a88ef01d228f481184d13668e5201c730a0a'),
+    'eye/chat_template.json': (10, 5502, '6f8a6a55027e3da5160105556cda5dd69f6423f1c32645f6730d32de7773d0c4'),
+    'eye/config.json': (10, 1505, 'edac7703329133edfc53e46ac0081835144c99d7eebf28b71c732694d435224d'),
+    'eye/generation_config.json': (10, 269, '8469742d1fce0de951c8909b26a2c0c0d8490837ce476efb114da9e0cefc4d44'),
+    'eye/merges.txt': (10, 1671839, '599bab54075088774b1733fde865d5bd747cbcc7a547c5bc12610e874e26f5e3'),
+    'eye/mmproj-Qwen3VL-4B-Instruct-F16.gguf': (9, 836180256, '256f3a43bd4205ffef48d6b92715e1e70b5b0e9aef06522584967513a9985331'),
+    'eye/tokenizer.json': (10, 7032403, 'a5d85b6dcc535e6b93115a9ef287e6132fdbf30270da6218194ba742261173c7'),
+    'eye/tokenizer_config.json': (10, 10868, 'c2da771801886ad9ae98181793ffd3dfb7f1af30f6f7c6a4e15d7dbba52e2399'),
+    'eye/vocab.json': (10, 2776833, 'ca10d7e9fb3ed18575dd1e277a2579c16d108e32f27439684afa0e10b1440910'),
 }
 INSIDE = {'fast/taew2_2.safetensors': 'diffusion_pytorch_model.safetensors', 'fast/taew2_2.json': 'config.json'}   # Where a file has another name at its source.
 SIZE = sum(v[1] for v in FILES.values())
@@ -212,7 +223,14 @@ class Studio:
             for a in range(0, H, step):
                 for b in range(0, W, step):
                     a0, b0 = max(0, a - rim), max(0, b - rim)
-                    part = big(y[:, :, a0:a + step + rim, b0:b + step + rim])
+                    try:
+                        part = big(y[:, :, a0:a + step + rim, b0:b + step + rim])
+                    except RuntimeError:   # Another program took the room for a moment: tidy up and do this piece again.
+                        part = None
+                    if part is None:
+                        self.drop()
+                        time.sleep(2)
+                        part = big(y[:, :, a0:a + step + rim, b0:b + step + rim])
                     a1, b1 = min(H, a + step), min(W, b + step)
                     out[:, :, a * 4:a1 * 4, b * 4:b1 * 4] = part[:, :, (a - a0) * 4:(a1 - a0) * 4, (b - b0) * 4:(b1 - b0) * 4]
             size = (round(h * k), round(w_ * k))
@@ -245,14 +263,16 @@ class Studio:
                 else:
                     size = subprocess.run(['ffprobe', '-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=width,height', '-of', 'csv=p=0', j['image']], capture_output=True, text=True).stdout.strip().split(',')
                     w, h, n = int(size[0]), int(size[1]), 0
-                    film = self.film(j['out'], wide, high)
+                    film = self.film(j['out'] + '.part.mp4', wide, high)
                     read = subprocess.Popen(['ffmpeg', '-v', 'error', '-i', j['image'], '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-r', '24', '-'], stdout=subprocess.PIPE)
                     while len(raw := read.stdout.read(w * h * 3)) == w * h * 3:
                         frame = torch.frombuffer(bytearray(raw), dtype=torch.uint8).to('cuda').view(h, w, 3).permute(2, 0, 1).float() / 255
                         film.stdin.write(big(frame, wide, high, new=SOFTER, seed=n).tobytes())
                         n += 1
                     film.stdin.close()
-                    film.wait()
+                    if film.wait():
+                        raise SystemExit('painter: FFmpeg could not write ' + j['out'])
+                    os.replace(j['out'] + '.part.mp4', j['out'])
                 self.say(f"{j['out']}: {n} at {wide}x{high} in {time.time() - a:.0f} s")
         self.drop()
 
@@ -300,6 +320,10 @@ class Studio:
                            guidance_scale=1.0, generator=torch.Generator('cuda').manual_seed(j.get('seed') or 1)).images[0])
                 got = got if got.size == (wide, high) else got.resize((wide, high), Image.LANCZOS)
                 got.save(j['out'])
+                if j.get('trim'):
+                    im = Image.open(j['out'])
+                    a_, b_ = ((v - t) // 2 for v, t in zip(im.size, j['trim']))
+                    im.crop((a_, b_, a_ + j['trim'][0], b_ + j['trim'][1])).save(j['out'])
                 self.say(f"{j['out']} painted in {time.time() - a:.0f} s")
                 if less < 1:
                     large.append(dict(image=j['out'], out=j['out'], w=full[0], h=full[1]))
@@ -475,8 +499,11 @@ class Studio:
                     c = pipe.vae.config
                     z = pipe.vae.decode(z.float() * torch.tensor(c.latents_std, device='cuda').view(1, -1, 1, 1, 1) + torch.tensor(c.latents_mean, device='cuda').view(1, -1, 1, 1, 1), return_dict=False)[0][0].transpose(0, 1)
                     z = (f.float() / 2 + .5 for f in z)
+                if wide * high > w * h * 1.3:
+                    self.stream.aside(net, 'cpu')   # Room for the enlarger.
+                    self.drop()
                 more = self.enlarger() if wide * high > w * h * 1.3 else None
-                p = self.film(j['out'], wide, high) if more or wide * high < w * h * .8 else self.film(j['out'], w, h)
+                p = self.film(j['out'] + '.part.mp4', wide, high) if more or wide * high < w * h * .8 else self.film(j['out'] + '.part.mp4', w, h)
                 if wide * high < w * h * .8:
                     z = (torch.nn.functional.interpolate(f[None].float(), size=(high, wide), mode='bicubic', antialias=True)[0] for f in z)
                 for i, f in enumerate(z):   # A frame at a time: a whole clip in full precision would double the memory.
@@ -486,6 +513,8 @@ class Studio:
                     more = None
                 if p.wait():
                     raise SystemExit('painter: FFmpeg could not write ' + j['out'])
+                os.replace(j['out'] + '.part.mp4', j['out'])   # Whoever finds the name finds a whole film.
+                self.stream.aside(net, 'cuda')
                 del z
                 self.drop()
                 self.say(f"{j['out']} made in {(time.time() - a) / 60:.1f} minutes")
@@ -522,7 +551,8 @@ def main(args):
     else:
         print(__doc__)
         return 2
-    lost = [p for j in jobs for p in [*(j.get('refs') or []), *([j['image']] if 'image' in j else [])] if not os.path.exists(p)]
+    coming = {j.get('out') for j in jobs}   # A picture may follow one that is painted just before it.
+    lost = [p for j in jobs for p in [*(j.get('refs') or []), *([j['image']] if 'image' in j else [])] if p not in coming and not os.path.exists(p)]
     if lost:
         print('painter: there is no picture', ', '.join(lost))
         return 2

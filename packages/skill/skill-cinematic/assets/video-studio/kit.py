@@ -9,9 +9,11 @@
     python kit.py shot scene.py SHOT [first last] [--quality good|final] [--out DIR]   all frames; finished ones are kept
     python kit.py model thing.py NAME [--like photo.jpg] [--tall 0.3] [--glb] [--out DIR]   build and inspect one model from all sides
     python kit.py sculpt photo.png --name owl [--tall 0.3] [--fine] [--seed 1] [--glb]   one picture into a solid, coloured model
+    python kit.py story film.json [--quick]           a whole painted or photographic film from one description: pictures, movement, sound, music, words, cut
     python kit.py paint "words" [--from still.png] [--out x.png] [--size 1280x720]   a picture painted by a model on this computer; --from repaints a 3D frame
     python kit.py animate picture.png "what moves" [--out x.mp4] [--quick] [--seconds 2] [--size 3840x2160]   brings a picture to life; 2 GB on the card are enough, up to 4 are used
     python kit.py enlarge film.mp4|picture.png [--out x] [--size 3840x2160]           to 4K, with new fine detail
+    python kit.py look picture.png "How many oars are visible?" ...     a small vision model answers questions about a picture; counts are reliable, open questions are not
     python kit.py hear "what is heard" [--out x.wav] [--seconds 10] [--wide]            a real-sounding effect or place, up to 30 seconds; --wide for places
     python kit.py score "the music in words" [--out x.wav] [--seconds 30] [--bpm 72] [--words song.txt --language hi]   film music, or a song
     python kit.py find [hdri|texture|model] word ...  scanned real plants, rocks, furniture, materials and skies, with sizes
@@ -331,7 +333,7 @@ def driver_cache():
 
 
 def main(argv):
-    if not argv or argv[0] not in ('doctor', 'selftest', 'help', 'guide', 'still', 'shot', 'model', 'sculpt', 'paint', 'animate', 'enlarge', 'hear', 'score', 'reel', 'talk', 'run', 'brief', 'check', 'find', 'get', 'have', 'example'):
+    if not argv or argv[0] not in ('doctor', 'selftest', 'help', 'guide', 'still', 'shot', 'model', 'sculpt', 'paint', 'animate', 'enlarge', 'hear', 'score', 'look', 'story', 'reel', 'talk', 'run', 'brief', 'check', 'find', 'get', 'have', 'example'):
         print(__doc__)
         return 2
     what, rest = argv[0], argv[1:]
@@ -376,12 +378,12 @@ def main(argv):
         except (ValueError, OSError) as error:
             print(error)
             return 1
-    if what in ('paint', 'animate', 'enlarge', 'hear', 'score'):
+    if what in ('paint', 'animate', 'enlarge', 'hear', 'score', 'look'):
         py = torch_python()
         if not py:
             print('This needs a Python with PyTorch (about 3 GB), transformers and accelerate; ask the person before installing it, then set STUDIO_TORCH to that Python.')
             return 2
-        return subprocess.run([py, os.path.join(HERE, 'recordist.py' if what in ('hear', 'score') else 'painter.py'), what, *rest], env={**os.environ, 'PYTHONDONTWRITEBYTECODE': '1'}).returncode
+        return subprocess.run([py, os.path.join(HERE, 'recordist.py' if what in ('hear', 'score') else 'judge.py' if what == 'look' else 'painter.py'), *([] if what == 'look' else [what]), *rest], env={**os.environ, 'PYTHONDONTWRITEBYTECODE': '1'}).returncode
     if what == 'sculpt':
         driver_cache()
         return sculpt(rest)
@@ -394,7 +396,7 @@ def main(argv):
     exe = python()
     if not exe or not shutil.which('ffmpeg'):
         return doctor()
-    command = rest if what == 'run' else [os.path.join(HERE, 'edits.py'), what, *rest] if what in ('reel', 'talk') else [os.path.join(HERE, 'edit.py'), what, *rest]
+    command = rest if what == 'run' else [os.path.join(HERE, 'story.py'), *rest] if what == 'story' else [os.path.join(HERE, 'edits.py'), what, *rest] if what in ('reel', 'talk') else [os.path.join(HERE, 'edit.py'), what, *rest]
     return subprocess.run([exe, *command], env={**os.environ, 'PYTHONPATH': HERE + os.pathsep + os.environ.get('PYTHONPATH', ''), 'PYTHONDONTWRITEBYTECODE': '1'}).returncode
 
 

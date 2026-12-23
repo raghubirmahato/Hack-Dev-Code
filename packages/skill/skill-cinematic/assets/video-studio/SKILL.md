@@ -32,7 +32,7 @@ Run `doctor` first. `help` and `example` tell everything needed; reading the kit
 6. **Score and cut** in `film.py`, then `check` it, take a few frames with `edit.frame()`, look at them, and fix what is wrong.
 7. **Deliver** the file with its length and size, and say honestly what is not as good as asked.
 
-**The best look:** one 3D still per shot, repainted with `kit.py paint` and brought to life with `kit.py animate`: living photographs, painted films. See `kit.py guide paint`; it needs 2 GB on the card.
+**The best look, first choice for painted and photographic films:** `kit.py story film.json` makes all of it from one description (`kit.py story` prints the form). Single steps: `kit.py guide paint`.
 
 ## Pick the style
 

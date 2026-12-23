@@ -158,7 +158,9 @@ Cut on movement, on a look, on a word, on a beat, never at random; every cut sho
 PAINT = """\
 # Pictures and clips at the level of a photograph or a painted film
 
-`python KIT/kit.py guide paint` prints this. `paint` and `animate` run two free models on this computer (`kit.py get painter` once, 15.1 GB: ask first; an NVIDIA card with 2 GB free is enough, up to 4 are used).
+`python KIT/kit.py guide paint` prints this. `paint` and `animate` run two free models on this computer (`kit.py get painter` once, 18.4 GB: ask first; an NVIDIA card with 2 GB free is enough, up to 4 are used).
+
+**A whole film: `kit.py story film.json`.** Write who, what is seen, what moves, what is heard, and it does every step below, in the right order; `kit.py story` alone prints the form. Run it in the background, look once at the sheet it makes, change what is wrong and run it again. The steps below are for single pictures and special shots.
 
 ## Why both, 3D and the painter
 
@@ -173,7 +175,7 @@ The 3D scene decides camera, pose, place, light and who is who, and keeps them t
 
 ## Words that work
 
-Subject and action, then place, then light, then medium: "85 mm photograph, natural skin with visible pores, fine hair in backlight", or "hand-painted animated film, soft gouache, thin brown contour lines, warm lamplight, paper grain". Describe the medium, never the name of a studio, a living artist or a real person. Name what matters twice in different words; what is not named is made up. Hands, writing and the number of things go wrong most: look at them first.
+Subject and action, then place, then light, then medium: "85 mm photograph, natural skin with visible pores, fine hair in backlight", or "hand-painted animated film, soft gouache, thin brown contour lines, warm lamplight, paper grain". Describe the medium, never the name of a studio, a living artist or a real person. Name what matters twice in different words; what is not named is made up. Hands, writing and the number of things go wrong most: look at them first, or let `kit.py look picture.png "How many oars are visible?"` count; "what is wrong here?" gets only praise.
 
 Several pictures at once load the models once: `kit.py paint --jobs jobs.json` with `[{"prompt": "...", "refs": ["still.png"], "out": "a.png", "seed": 7}, ...]`; the same for `animate` with `image`, `prompt`, `out`, `seconds`.
 
