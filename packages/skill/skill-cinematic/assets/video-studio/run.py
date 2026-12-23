@@ -207,6 +207,47 @@ def selftest():
     return len(failed)
 
 
+def build_model(scene):
+    """Builds one model, inspects it, shows it from all sides and saves it. Returns 1 while there is something to repair."""
+    import bpy, model, review
+    make = getattr(scene, job['model'], None)
+    if not callable(make):
+        names = [k for k, v in vars(scene).items() if inspect.isfunction(v) and v.__module__ == 'scene' and not k.startswith('_')]
+        raise SystemExit(f"studio: {job['scene']} has no model \"{job['model']}\"; it has: {', '.join(names)}")
+    cine.reset(960, 720, 24, 1)
+    random.seed(1)
+    start = time.time()
+    make()
+    return inspected(start)
+
+
+def inspected(start, told=()):
+    """What `kit.py model` and `kit.py sculpt` do with a finished model."""
+    import bpy, model, review
+    bpy.context.view_layer.update()
+    things = [o for o in bpy.context.scene.objects if o.type in ('MESH', 'CURVE', 'FONT', 'SURFACE', 'META') and not o.hide_render]
+    print(f"studio: {job['model']} built in {time.time() - start:.1f} s", flush=True)
+    facts, bad = review.faults(things, job.get('tall'))
+    for line in [*told, *facts]:
+        print('studio:', line, flush=True)
+    stem = os.path.join(job['out'], job['model'])
+    if things and not job.get('blind'):
+        cine.use_gpu()
+        bpy.ops.wm.save_as_mainfile(filepath=stem + '.blend', compress=True, copy=True)
+        if job.get('glb'):
+            model.export(stem + '.glb', things)
+        start = time.time()
+        said = review.pictures(things, stem + '-review.png', job.get('like'), job.get('mask'))
+        for line in said:
+            (bad if line.startswith('PROPORTIONS') else facts).append(line)
+            print('studio:', line, flush=True)
+        print(f'studio: look at {stem}-review.png with read_image ({time.time() - start:.0f} s)', flush=True)
+    for line in bad:
+        print('studio: REPAIR', line, flush=True)
+    print('studio: ' + (f'{len(bad)} things to repair; then look at the sheet again' if bad else 'no measurable faults. Now judge the sheet by eye: form, proportions, what is missing'), flush=True)
+    return 1 if bad else 0
+
+
 threading.Thread(target=watch, daemon=True).start()
 if 'doctor' in job:
     cine.reset()
@@ -214,10 +255,21 @@ if 'doctor' in job:
     sys.exit(0)
 if 'selftest' in job:
     sys.exit(1 if selftest() else 0)
-sys.path.insert(1, os.path.dirname(job['scene']))
+sys.path.insert(1, os.path.dirname(job.get('scene', '')) or '.')
+if 'sculpt' in job:
+    import likeness
+    cine.reset(960, 720, 24, 1)
+    began = time.time()
+    job['model'] = job['sculpt']
+    thing, told = likeness.make(os.path.join(job['out'], job['sculpt']), job['sculpt'], job.get('tall'), job.get('up', 'y'))
+    if job.get('glb'):
+        likeness.bake(thing, os.path.join(job['out'], job['sculpt'] + '-colour.png'))
+    sys.exit(inspected(began, told))
 spec = importlib.util.spec_from_file_location('scene', job['scene'])
 scene = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(scene)
+if job.get('model'):
+    sys.exit(build_model(scene))
 make = getattr(scene, job['shot'], None)
 if not callable(make):
     names = [k for k, v in vars(scene).items() if inspect.isfunction(v) and v.__module__ == 'scene' and not k.startswith('_')]

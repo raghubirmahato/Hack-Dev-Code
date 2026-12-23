@@ -1,5 +1,5 @@
 ---
-description: Make or edit any video, animation, 3D scene or render - films, ads, product shots, explainers, nature, cities, people, charts - with Blender and FFmpeg, plus original music, sound effects, voice-over and captions. Also studies a reference video.
+description: Make or edit any video, animation, 3D scene, 3D model or render with Blender and FFmpeg, plus music, sound, voice-over and captions. Models anything from scratch, turns a photo into a 3D model, and studies a reference video.
 ---
 
 # Video studio
@@ -11,11 +11,13 @@ python KIT/kit.py doctor                       # Blender, FFmpeg, numpy: what is
 python KIT/kit.py help tree rain               # building blocks that match, with their arguments
 python KIT/kit.py still scene.py harbour       # one draft picture in seconds
 python KIT/kit.py shot scene.py harbour        # all frames, into frames/harbour_%04d.png
+python KIT/kit.py model thing.py kettle        # build one 3D model, inspect it, see it from all sides
+python KIT/kit.py sculpt photo.png --name owl  # a picture into a solid 3D model
 python KIT/kit.py run film.py                  # sound and edit
 python KIT/kit.py check film.mp4               # test the result
 ```
 
-Run `doctor` first. `help` and `example` tell everything needed; reading the kit's own code only costs time. Start from the nearest `example` (`walk`, `close`, `ferns`, `dawn` in one forest; `street`, `stroll`, `night`, `living`, `kitchen`, `talk`, `coast`, `product`, `chart`): they are tested, and list the assets they need. If something is missing, say what and how large it is, and ask before installing it. No `python`? Blender brings one: `<Blender folder>/<version>/python/bin/python`. Without Blender you can still edit footage, make motion graphics with titles, and make sound.
+Run `doctor` first. `help` and `example` tell everything needed; reading the kit's own code only costs time. Start from the nearest `example` (`walk`, `close`, `ferns`, `dawn` in one forest; `street`, `stroll`, `night`, `living`, `kitchen`, `talk`, `coast`, `product`, `chart`): they are tested, and list the assets they need. If something is missing, say what and how large it is, and ask before installing it. No `python`? Blender brings one: `<Blender folder>/<version>/python/bin/python`.
 
 ## How to work
 
@@ -23,7 +25,7 @@ Run `doctor` first. `help` and `example` tell everything needed; reading the kit
 2. **Write the shot list** in a file: for each shot its seconds, what is seen, the one thing the eye should land on, light, lens, camera move, and its sound. A 15 s film needs 5-9 shots. Vary size: wide, medium, close, detail. Change only what the person has not decided.
 3. **Build** one function per shot in `scene.py`. Start from the building blocks, then add what makes it *this* place.
 4. **Look.** Render a still of every shot and open it with `read_image`. Compare it with the shot list and judge it hard (list below). Fix and repeat; two to four rounds is normal. Never render frames of a shot whose still you have not seen.
-5. **Shoot** at `--quality good` (Full HD) in the background, `final` for the version you deliver. Draft is half size and only for stills: a film from drafts looks blurry and will be rejected. Always deliver at least 1080p at 24 fps, also for a "quick" video; make it shorter instead. It renders on the graphics card; if `shot` reports the processor, say so. Frames already made are kept, so a stopped render continues. Settle light and camera on stills first: changing them later means shooting again. `shot` prints seconds per frame: tell the person if it will take long.
+5. **Shoot** at `--quality good` (Full HD) in the background, `final` for the version you deliver. Draft is half size and only for stills: a film from drafts looks blurry and will be rejected. Always deliver at least 1080p at 24 fps; a "quick" video is a shorter one. If `shot` reports the processor instead of the graphics card, say so. Frames already made are kept, so a stopped render continues. Settle light and camera on stills first: changing them later means shooting again. `shot` prints seconds per frame: tell the person if it will take long.
 6. **Score and cut** in `film.py`, then `check` it, take a few frames with `edit.frame()`, look at them, and fix what is wrong.
 7. **Deliver** the file with its length and size, and say honestly what is not as good as asked.
 
@@ -39,7 +41,7 @@ cine.scatter('ferns', library.pieces('fern_02'), [((x, y, z), (0, 0, random.unif
 library.model('sofa_02', (0, 2, 0), turn=10)
 ```
 
-Use `library.pieces(NAME, far=True)` beyond about 25 m: a dense forest otherwise overflows a 6 GB graphics card and gets slow. A scanned rock or wall fills a frame well only at its real size; stay two metres or more away.
+Use `library.pieces(NAME, far=True)` beyond about 25 m, or a dense forest overflows a 6 GB graphics card.
 
 ## People
 
@@ -56,7 +58,7 @@ cine.follow(cam, p)                                                       # keep
 
 Clothes and long hair are simulated before the first frame (20-60 s a person): at most five simulated people in a shot. Light a face from the side with a soft `cine.area`, 65-90 mm, `fstop` 2.8.
 
-Mix kinds and sizes: a forest floor is ground + leaves + ferns + grass + rocks + fallen wood, densest away from the path. Without downloads, stay with looks that suit math: graphics, night, fog, silhouettes, stone, metal, glass.
+Mix kinds and sizes: a forest floor is ground + leaves + ferns + grass + rocks + fallen wood, densest away from the path.
 
 ## Scene file
 
@@ -83,23 +85,28 @@ Metres, z up, things face -y towards the camera; a person is 1.75. `help` lists 
 | Places from scans | `places.avenue()` (day; night with lit=.5, wet=.95), `places.living_room`, `kitchen_room`, `interior`, `shopfront`, `coast`, `passer_by`; `places.put(NAME, loc)` for one thing |
 | Inside | `room` + `furnish(kind)`; `studio` for products and portraits |
 | People | `people.meet` + `motion.act`, `look`, `people.face`, `blink`, `talk`; `world.person` + `world.act` is a simple figure without downloads, for crowds far away |
-| Materials | `surface`, `glass`, `brushed`, `planks`, `tiles`, `cloth`, `asphalt`, `cine.stone`, `gold`, `skin`, `glow` |
+| Materials | `model.stuff(kind, colour, wear, dirt)`, `surface`, `glass`, `brushed`, `planks`, `tiles`, `cloth`, `asphalt`, `cine.stone`, `gold`, `skin`, `glow` |
 | Effects | `cine.particles` + `burst`, `energy`, `sigil`, `scatter`, `cover`, `flock`, `shake` |
 | Graphics | `words(letters=True)` + `pop`, `bars`, `planet` |
 | Camera | `cine.camera`, `move`, `world.orbit`, `cine.key` for any property |
 
-**Nothing fits?** Build it: `cine.lathe` for round things, `slab` for cut-out shapes, `box`, `mesh_object` for points and faces, `Nodes` for materials, or any `bpy` call. Work out the real object's parts and sizes first, model the outline, then the edges and joints, then wear. Every edge needs a small bevel; nothing real is perfectly sharp, clean or evenly coloured. For an animal, a vehicle or a particular character, ask for a model file or permission to download a free (CC0) one: modelling those from numbers looks like a toy, and you should say so.
+**Nothing fits?** Model it: never settle for boxes, and never say it cannot be done.
+
+1. Read `kit.py guide`, and the nearer of `kit.py example camera` (machines, products, vehicles) and `example fox` (animals, characters).
+2. Write down its real sizes and parts, then one function in `thing.py` with the tools of `model.py` (`kit.py help model`).
+3. `kit.py model thing.py NAME [--like photo.jpg]` builds and inspects it in seconds. Repair every `REPAIR` line, open the sheet with `read_image`, improve what you see, run it again: three rounds at least.
+4. From a clear picture of a thing, person or character, `kit.py sculpt` makes a solid coloured model (needs `get image3d` once, 8.1 GB: ask first). A real person only with their consent.
+5. Use it: `model.load('models/NAME.blend', loc, turn, height)`.
 
 ## What makes a picture look real
 
 - **Light first.** One clear key light from the side or behind, a weaker fill of another colour, darkness somewhere. Front light looks flat.
 - **Depth.** Something near and out of focus, the subject, something far in haze.
 - **Lens.** 24-35 mm for places, 50-85 for people and products, 90+ for details. `fstop` 1.8-2.8 blurs, 8 keeps all sharp. Put the camera at a height where a person would hold it.
-- **Scale cues**: people, birds, steps, windows, grass.
 - **Three sizes of detail** everywhere: big form, middle parts, fine surface.
 - **Motion** in every shot: the camera *or* the subject leads; add small life such as dust, leaves, water, cloth.
 
-Judge each still: Where does the eye go first? Is anything floating, cut off, repeated, too clean, too dark? Would you guess it is made by a computer, and what gives it away? Fix that first. Look at one frame at full size before shooting: bare ground, plain surfaces, empty edges and soft focus on the subject (`cine.follow`) are the usual faults. Fill ground with six or more kinds of things, from pebbles to trees.
+Judge each still: Where does the eye go first? Is anything floating, cut off, repeated, too clean, too dark? What gives it away as made by a computer? Fix that first. Look at one frame at full size before shooting: bare ground, plain surfaces, empty edges and soft focus on the subject (`cine.follow`) are the usual faults.
 
 ## Sound and edit
 
@@ -123,10 +130,10 @@ print(check('film.mp4', film.cuts, film))
 - **Sync is two things:** put cuts on `beats`, and put a sound on every visible action (a step, a landing, a flash) at its own frame: time = shot start + (frame - 1) / fps.
 - **Layers:** music, the sound of the place, effects, voice. Always give a place its sound. Let it go quiet just before the biggest moment.
 - **Voice:** use the `create_speech` tool (English, Hindi, Nepali), one caption per line; it returns the times for `captions`. The music moves out of the way of the `'voice'` bus by itself. `sound.say` is a plainer stand-in.
-- **Pace:** calm 3-5 s a shot, trailer 1-2 s, action under 1 s. Mostly plain cuts; a flash, whip or wipe only where it means something.
+- **Pace:** calm 3-5 s a shot, trailer 1-2 s, action under 1 s. Mostly plain cuts.
 - **The person's own footage or music:** `film.shot('clip.mp4', 3, start=12, keep=.8)` with `film.own_sound(mix)`; `listen('song.mp3')` gives beats and hits. Never overwrite their files.
 - You cannot hear the result. `check` measures loudness, peaks and how far sounds are from cuts; say that you measured rather than listened.
 
 ## Limits to be honest about
 
-People hold up in close-ups, walk, gesture, smile and speak, but they do not pick things up, touch each other or cry, and their outfits are fixed apart from hair. Fights, fur, and animals that move like film characters need animated models or a video-generation service. Smoke and water that splash need a slow Blender simulation. Say so early, and offer the closest thing you can do well.
+People hold up in close-ups, walk, gesture, smile and speak, but they do not pick things up, touch each other or cry, and their outfits are fixed apart from hair. Animals can be modelled with real fur, but not yet walk by themselves; fights and animals that act need animated models or a video-generation service. Say so early, and offer the closest thing you can do well.

@@ -3,9 +3,12 @@
     python kit.py doctor                              what is installed or missing, and whether the graphics card will render
     python kit.py selftest                            try the main blocks with this Blender, in about a minute: "OK", or what fails
     python kit.py help [word ...]                     every building block, or only those that match, with its arguments
-    python kit.py example [NAME]                      a tested scene to start from; without a name, the list
+    python kit.py example [NAME]                      a tested scene or model to start from; without a name, the list
+    python kit.py guide                               how to model things that no asset exists for
     python kit.py still scene.py SHOT [frame] [--quality draft|good|final]      one picture, to look at
     python kit.py shot scene.py SHOT [first last] [--quality good|final] [--out DIR]   all frames; finished ones are kept
+    python kit.py model thing.py NAME [--like photo.jpg] [--tall 0.3] [--glb] [--out DIR]   build and inspect one model from all sides
+    python kit.py sculpt photo.png --name owl [--tall 0.3] [--fine] [--seed 1] [--glb]   one picture into a solid, coloured model
     python kit.py find [hdri|texture|model] word ...  scanned real plants, rocks, furniture, materials and skies, with sizes
     python kit.py get NAME ... [2k] [--yes]           fetch them; ask the person first. "cast" fetches the ten people
     python kit.py have                                what is already here
@@ -132,7 +135,7 @@ def doctor():
 def helps(words_):
     """Signatures and first lines, read from the files, so nothing has to be imported."""
     shown = 0
-    for name in ('cine', 'world', 'places', 'people', 'hair', 'motion', 'library', 'sound', 'edit'):
+    for name in ('model', 'cine', 'world', 'places', 'people', 'hair', 'motion', 'library', 'sound', 'edit'):
         if not os.path.exists(os.path.join(HERE, name + '.py')):
             continue
         tree = ast.parse(open(os.path.join(HERE, name + '.py'), encoding='utf8').read())
@@ -191,6 +194,82 @@ def render(args, one):
     return code
 
 
+def torch_python():
+    """A Python with PyTorch: the one STUDIO_TORCH names, this one, or the one that `get image3d` made."""
+    for exe in (os.environ.get('STUDIO_TORCH'), sys.executable, *glob.glob(os.path.join(os.path.expanduser('~'), '.studio-library', 'torch', '*', 'python*'))):
+        if exe and os.path.isfile(exe):
+            try:
+                if subprocess.run([exe, '-c', 'import torch, PIL, numpy'], capture_output=True).returncode == 0:
+                    return exe
+            except OSError:
+                continue
+    return None
+
+
+def sculpt(args):
+    """One picture into a solid model: the form in PyTorch, the skin and the colours in Blender."""
+    def given(flag, other=None):
+        return args[args.index(flag) + 1] if flag in args and args.index(flag) + 1 < len(args) else other
+    plain = [a for i, a in enumerate(args) if not a.startswith('--') and (i == 0 or args[i - 1] not in ('--name', '--tall', '--out', '--seed', '--steps', '--up'))]
+    if not plain or not os.path.exists(plain[0]):
+        print(__doc__ if not plain else f'there is no picture {plain[0]}')
+        return 2
+    exe, py = blender(), torch_python()
+    if not exe:
+        return doctor()
+    if too_old(exe):
+        return 1
+    if not py:
+        print('This needs a Python with PyTorch (about 3 GB), Pillow and numpy; ask the person before installing it, then set STUDIO_TORCH to that Python.')
+        return 2
+    out, name = os.path.abspath(given('--out', 'models')), given('--name', re.sub(r'\W+', '-', os.path.splitext(os.path.basename(plain[0]))[0]))
+    os.makedirs(out, exist_ok=True)
+    start = time.time()
+    if '--again' not in args or not os.path.exists(os.path.join(out, name + '-form.npz')):
+        extra = [q for f in ('--seed', '--steps') if given(f) for q in (f, given(f))] + (['--fine'] if '--fine' in args else [])
+        code = subprocess.run([py, os.path.join(HERE, 'figure.py'), os.path.abspath(plain[0]), out, name, *extra], env={**os.environ, 'PYTHONDONTWRITEBYTECODE': '1'}).returncode
+        if code:
+            return code
+    job = {'sculpt': name, 'kit': os.getpid(), 'out': out, 'glb': '--glb' in args, 'like': os.path.join(out, name + '-cut.png'), 'mask': None, 'tall': float(given('--tall', 0)) or None, 'up': given('--up', 'y')}
+    code, log = inside(exe, job)
+    text = ''.join(log)
+    if code and 'studio: REPAIR' not in text:
+        i = text.rfind('Traceback')
+        print((text[i:] if i >= 0 else text)[-1800:])
+    print(f'done in {time.time() - start:.0f} s: {os.path.join(out, name)}.blend; put it into a scene with model.load()')
+    return 0 if 'review.png' in text else 1
+
+
+def model(args):
+    """Build one model in Blender, inspect it and make a sheet of views."""
+    def given(flag, other=None):
+        return args[args.index(flag) + 1] if flag in args and args.index(flag) + 1 < len(args) else other
+    plain = [a for i, a in enumerate(args) if not a.startswith('--') and (i == 0 or args[i - 1] not in ('--like', '--tall', '--out', '--mask'))]
+    if len(plain) < 2:
+        print(__doc__)
+        return 2
+    exe = blender()
+    if not exe:
+        return doctor()
+    if too_old(exe):
+        return 1
+    out = os.path.abspath(given('--out', 'models'))
+    os.makedirs(out, exist_ok=True)
+    like = given('--like')
+    if like and not os.path.exists(like):
+        print(f'there is no picture {like}')
+        return 2
+    job = {'scene': os.path.abspath(plain[0]), 'model': plain[1], 'kit': os.getpid(), 'out': out, 'glb': '--glb' in args, 'like': os.path.abspath(like) if like else None, 'mask': given('--mask'), 'tall': float(given('--tall', 0)) or None}
+    start = time.time()
+    code, log = inside(exe, job)
+    text = ''.join(log)
+    if code and 'studio: REPAIR' not in text:
+        i = text.rfind('Traceback')
+        print((text[i:] if i >= 0 else text)[-1800:])
+    print(f'{"not finished" if code else "done"} in {time.time() - start:.0f} s')
+    return code
+
+
 def selftest():
     """Build a tiny scene from the main blocks, render it, and say which block fails. For any new version of Blender."""
     exe = blender()
@@ -239,7 +318,7 @@ def driver_cache():
 
 
 def main(argv):
-    if not argv or argv[0] not in ('doctor', 'selftest', 'help', 'still', 'shot', 'run', 'brief', 'check', 'find', 'get', 'have', 'example'):
+    if not argv or argv[0] not in ('doctor', 'selftest', 'help', 'guide', 'still', 'shot', 'model', 'sculpt', 'run', 'brief', 'check', 'find', 'get', 'have', 'example'):
         print(__doc__)
         return 2
     what, rest = argv[0], argv[1:]
@@ -252,13 +331,22 @@ def main(argv):
         return selftest()
     if what == 'help':
         return helps(rest)
+    if what == 'guide':
+        print(ast.literal_eval(ast.parse(open(os.path.join(HERE, 'guide.py'), encoding='utf8').read()).body[1].value))
+        return 0
     if what == 'example':
-        text = open(os.path.join(HERE, 'examples.py'), encoding='utf8').read()
-        parts = re.split(r'\n\n\n(?=def )|\n\n(?=def )', text)
-        named = {p.split('(')[0][4:]: p for p in parts[1:]}
+        def read(file):
+            parts = re.split(r'\n\n\n(?=def )|\n\n(?=def )', open(os.path.join(HERE, file), encoding='utf8').read())
+            return parts, {p.split('(')[0][4:]: p for p in parts[1:]}
+        parts, named = read('examples.py')
+        if rest and rest[0] not in named:
+            parts, named = read('models.py')
+        elif not rest:
+            named.update({k: p for k, p in read('models.py')[1].items() if not k.startswith('_')})
         if rest and rest[0] in named:
             body = named[rest[0]].strip()
             shared = named['forest'].strip() + '\n\n' if 'forest(' in body and rest[0] != 'forest' else ''
+            shared += ''.join(p.strip() + '\n\n' for k, p in named.items() if k.startswith('_') and k + '(' in body)
             print(parts[0].split('\n', 1)[1] + '\n\n' + shared + body)
             return 0
         for k, p in named.items():
@@ -273,6 +361,12 @@ def main(argv):
         except (ValueError, OSError) as error:
             print(error)
             return 1
+    if what == 'sculpt':
+        driver_cache()
+        return sculpt(rest)
+    if what == 'model':
+        driver_cache()
+        return model(rest)
     if what in ('still', 'shot'):
         driver_cache()
         return render(rest, what == 'still')

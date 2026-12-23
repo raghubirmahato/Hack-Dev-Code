@@ -258,7 +258,30 @@ def fetch_cast():
     return folder, CAST['size']
 
 
-EXTRA = {'people': (PEOPLE, fetch_people, 'blender.org'), 'cast': (CAST, fetch_cast, 'github.com/raghubirmahato/Hack-Dev-Code')}
+def _image3d():
+    import figure
+    return figure
+
+
+def fetch_image3d():
+    """The two AI models that `kit.py sculpt` works with, at the versions it was tested with."""
+    figure, new = _image3d(), 0
+    folder = figure.folder() or os.path.join(ROOT, 'image3d')
+    for name, (repo, version, files_) in figure.FILES.items():
+        for path, (size, sha) in files_.items():
+            target = os.path.join(folder, name, path)
+            if os.path.exists(target) and os.path.getsize(target) == size:
+                continue
+            os.makedirs(os.path.dirname(target), exist_ok=True)
+            _load_file(f'https://huggingface.co/{repo}/resolve/{version}/{path}', target + '.part', size)
+            _checked(target + '.part', hashlib.sha256(), sha, path)
+            os.replace(target + '.part', target)
+            new += size
+    return folder, new
+
+
+IMAGE3D = {'size': 8124215284}   # TripoSG by VAST-AI and BiRefNet_lite by Peng Zheng, both under the MIT licence.
+EXTRA = {'image3d': (IMAGE3D, fetch_image3d, 'huggingface.co (TripoSG and BiRefNet_lite, MIT licence)'), 'people': (PEOPLE, fetch_people, 'blender.org'), 'cast': (CAST, fetch_cast, 'github.com/raghubirmahato/Hack-Dev-Code')}
 
 
 def _have():
@@ -314,7 +337,7 @@ def command(what, words):
         return 2
     if 'cast' in words and not CAST['size'] and not any('ana' in _cast(r) for r in (ROOT, BUNDLE)):
         fetch_cast()  # Says why, before anybody is asked.
-    ready = [w for w in words if here(w, res) or (w == 'cast' and any('ana' in _cast(r) for r in (ROOT, BUNDLE)))]
+    ready = [w for w in words if (w == 'image3d' and all(_image3d().ready(k) for k in _image3d().FILES)) or here(w, res) or (w == 'cast' and any('ana' in _cast(r) for r in (ROOT, BUNDLE)))]
     for w in ready:
         print(f'{w}: already there')
     words = [w for w in words if w not in ready]

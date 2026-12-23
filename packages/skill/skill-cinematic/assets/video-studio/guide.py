@@ -1,0 +1,71 @@
+"""How to model anything from nothing. `kit.py guide` prints it."""
+
+TEXT = """\
+# Modelling anything from nothing
+
+Use this when there is no scan or finished file for a thing. `python KIT/kit.py guide` prints it; `kit.py help model` lists every tool with its arguments; `kit.py example camera` (hard, precise) and `example fox` (soft, alive) are tested models to learn from. Read the nearer one before you start.
+
+## Which way
+
+| What you have | Way |
+|---|---|
+| A clear picture of one thing, creature or person | `kit.py sculpt photo.png --name x --tall 1.8`: a solid, coloured model in about two minutes. Best for people, animals, characters, food, clothing, rough props. Hands, faces and thin parts come out soft |
+| Something made by people with crisp parts, or a drawing with sizes | Build it: `model.py`. Sharper than sculpting, every part separate and movable |
+| Both | Sculpt it to see its form from all sides, then build it over that, with the picture as `--like` |
+| Something common | `kit.py find model NAME` first: a scan is better than either |
+
+A picture of a real person: only of the one who asks or someone who agreed; never a public figure, never undressed, never to deceive.
+
+## How a master works
+
+1. **Research, in numbers.** Write down the true width, depth, height, and the sizes of ten parts, before any code. Name the parts in the order they are assembled. With a picture, measure in shares of the whole: "the lens is 0.43 of the width, its middle at 0.59 from the left".
+2. **Big forms first.** Three to eight bodies that already read as the thing in black silhouette. Run `kit.py model` now, with `--like photo.jpg` if there is one, and correct proportions until the outlines are 93 % alike. Never add detail to wrong proportions.
+3. **Middle parts.** Panels, frames, joints, handles, housings. Things sit *on* or run *into* each other: use `seat()`, or let parts overlap by a millimetre. Where metal meets metal there is a gap: `groove()`, or two plates 0.3 mm apart.
+4. **Small parts.** Screws, rivets, hinges, vents, labels, feet, seams, cables, knobs. This is what makes it believable: aim for 40 or more on a machine. `ring()`, `row()`, `along()` and `mirror()` repeat them.
+5. **Surface.** `stuff(kind, colour, wear=, dirt=, scale=)`. Set `scale` to about 1 / size in metres (a 14 cm camera: 8). At least three materials; one of them rough, one shiny. Nothing is one flat colour.
+6. **Inspect and repair.** `kit.py model thing.py NAME` prints every measurable fault as `REPAIR ...` and makes a sheet from all sides. Open the sheet with `read_image`. Repair *all* of them, then judge by eye: what would a person who owns this thing miss? Three to six rounds are normal; one round is never enough.
+
+Keep one function per model and give every part a name. Put sizes into variables at the top, so that a correction is one number.
+
+## The right tool
+
+| Form | Tool |
+|---|---|
+| Round about an axis: lens, cup, wheel, bottle, knob | `turned(name, [(radius, height), ...])` |
+| Changes its section along its length: car body, hull, shoe, spoon, handle, fuselage, leg | `loft(name, [(x, y, z, width, height, square), ...])`; `square` 2 round, 4 soft box, 10 box; `dome` closes ends |
+| Same section along a path: pipe, frame, cable, rail, tyre bead, horn | `sweep(name, [(x, y, z, radius), ...])`, or with your own `profile` |
+| Flat with an outline: bracket, blade, gear, panel, letter, leaf | `plate(name, outline("M0 0 L..."), thick)`; draw it as an SVG path; inner outlines are holes |
+| A curved skin: bonnet, sail, seat, petal, visor | `sheet(name, rows of points, thick)` |
+| A box | `block(name, size)`; edges are rounded already |
+| Soft, melted together, alive | `Clay`: `ball`, `limb`, `block`, `disc`, `ring`, `cut=True`, `mirror=True`, then `mesh()`; `fur()` for a coat |
+| Holes, slots, doors, engraving | `cut(body, tool, edge=)`, `groove()`, `hollow()` |
+| Machine parts | `bolt`, `spring`, `gear`, `tyre`, `wheel`, `chain`, `knob`, `gauge`, `grille`, `cushion`, `stitches`, `lettering` |
+
+`cut` and `fuse` need closed bodies that really overlap. Cut before you round (`edge=`). Parts for `seat()` are made standing on z = 0.
+
+## By kind
+
+**Vehicles.** Wheels decide the scale: a car tyre is 0.62-0.70 m high, the wheelbase about 4 of them, the roof about 2.2. Body as `loft` from bumper to bumper with 7-9 sections, or panels with `sheet`; cut wheel arches with `turned` cylinders; windows as separate dark glass 2 mm inside; then shut lines with `groove`, lamps (housing, reflector, lens), mirrors, handles, wipers, plates, an underside.
+
+**Machines and devices.** Housing, base, controls, connections. Show how it is held together and how it is powered. Every knob has a collar, every cable a grommet, every lid a hinge.
+
+**Furniture.** Real heights: seat 0.45, table 0.74, worktop 0.90, door 2.05. Wood is 18-40 mm thick, legs taper, upholstery bulges (`cushion`) and has piping. Show joints.
+
+**Animals.** Work out the skeleton: shoulder height, spine length, where elbow, wrist, knee and hock lie; the hind leg bends in a Z. Rib cage, waist, hips as three balls; limbs taper and widen again at joints; paws have toes. Eyes: a socket cut in, iris, pupil, a clear shell, a dark rim. Then `fur` with length and direction by region. Whiskers, claws, a wet nose.
+
+**Characters.** A head is 1/7.5 of a person, 1/6 of a child, 1/3 of a cartoon. Eyes at half the height of the head, one eye-width apart. Hands from palm block and five `limb`s with two bends each. For realistic people use the finished cast (`people.meet`) or `sculpt`.
+
+**Plants and food.** Nothing is alike twice: build three variants, vary turn, size and colour with `random`. Leaves are curved `sheet`s with a vein; fruit has a stem, a dent, a wax sheen.
+
+**Architecture.** Bricks 215 x 65 mm, steps 170 high and 280 deep, storeys 2.8-3.4 m. Openings have reveals, sills and frames; walls have a plinth and a top edge. See `world.building` for whole streets.
+
+**Jewellery and small things.** `scale=20` or more, strong small lights, bevels of 0.1 mm, `detail` of Clay near 0.2 mm.
+
+## What gives a model away
+
+Everything the same colour and gloss; perfectly sharp edges; parts that float or cut into each other; no undersides, no thickness, no joints; details of one size only; perfect symmetry in living things; letters that lie loose; the wrong size. The inspector finds most of these. The rest you see when you ask: what gives it away?
+
+## Using it
+
+`model.load('models/NAME.blend', loc, turn, height)` puts it into a scene. `--glb` writes a file for games, the web and other programs; `model.export()` writes FBX, OBJ, STL (for printing: one closed body, use `fuse`) and USD. Moving parts: `group()` them round their hinge, then turn the handle with `cine.key`.
+"""
