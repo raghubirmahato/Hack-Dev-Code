@@ -115,6 +115,15 @@ describe('window snapshot defaults', () => {
 })
 
 describe('essential tool set', () => {
+  it('leaves windows to the whole-desktop tools where they exist', async () => {
+    const { isCoreDriverTool } = await import('../src/index.ts')
+    expect(isCoreDriverTool('clipboard_read', 'win32')).toBe(true)
+    expect(isCoreDriverTool('click', 'win32')).toBe(false)
+    expect(isCoreDriverTool('get_window_state', 'linux')).toBe(false)
+    expect(isCoreDriverTool('click', 'darwin')).toBe(true)
+    expect(isCoreDriverTool('hotkey', 'darwin')).toBe(false)
+  })
+
   it('leaves out recording, cursor-overlay, configuration and session bookkeeping tools by default', async () => {
     const provider = await import('../src/index.ts')
     expect(provider.Config({})).toEqual({ toolset: 'essential', onDemand: true, elevation: 'ask', linuxPermissionSetup: true })

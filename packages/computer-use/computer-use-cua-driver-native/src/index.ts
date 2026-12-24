@@ -53,7 +53,7 @@ export interface Config {
   toolset?: 'essential' | 'all'
   /**
    * Keep the desktop tools out of every request until the agent loads them: the `desktop` group holds the
-   * whole-desktop tools and the core window tools, `desktop-more` the rest of the driver catalog. Defaults to true.
+   * whole-desktop tools and the clipboard, `desktop-more` the rest of the driver catalog. Defaults to true.
    */
   onDemand?: boolean
   /**
@@ -87,17 +87,29 @@ export const DESKTOP_GROUP = {
 /** The second on-demand group: driver tools most desktop work does without, kept out of requests until needed. */
 export const DESKTOP_MORE_GROUP = {
   name: 'desktop-more',
-  description: 'rarely needed desktop tools; load only when the desktop group cannot do the job: background key presses, hotkeys, scrolling, drags and double or right clicks delivered to one window without moving the real pointer, application menus, exact window frames, bringing a window forward, killing a process, verifying window state, zooming into a window, full-screen capture at native size, browser page automation through DevTools, and permission checks.',
+  description: 'rarely needed desktop tools; load only when the desktop group cannot do the job: background clicks, typing, key presses, hotkeys, scrolling, drags and double or right clicks delivered to one window without moving the real pointer, application menus, exact window frames, bringing a window forward, killing a process, verifying window state, zooming into a window, full-screen capture at native size, browser page automation through DevTools, and permission checks.',
 }
 
-/**
- * Driver tools in the `desktop` group beside the whole-desktop tools; the rest load with `desktop-more`. Each
- * driver tool definition costs hundreds to thousands of tokens on every request, and these cover finding, reading
- * and operating app windows.
- */
-export const CORE_DRIVER_TOOLS: ReadonlySet<string> = new Set([
-  'list_apps', 'list_windows', 'get_window_state', 'launch_app', 'click', 'set_value', 'type_text', 'clipboard_read', 'clipboard_write',
+/** Driver tools in the `desktop` group on every platform; most others wait in `desktop-more`. */
+const CLIPBOARD_TOOLS: ReadonlySet<string> = new Set(['clipboard_read', 'clipboard_write'])
+
+/** Driver tools that find, read and operate windows, needed at hand where there are no whole-desktop tools (macOS). */
+const WINDOW_TOOLS: ReadonlySet<string> = new Set([
+  'list_apps', 'list_windows', 'get_window_state', 'launch_app', 'click', 'set_value', 'type_text',
 ])
+
+/**
+ * Whether a driver tool belongs in the `desktop` group beside the whole-desktop tools. Each driver tool definition costs
+ * hundreds to thousands of tokens on every request, and the whole-desktop tools find, read and operate windows
+ * themselves: in 769 conversations agents called the driver's own 11 times and the whole-desktop tools 2,600 times.
+ * @param name - the driver's tool name.
+ * @param platform - the Host's platform.
+ * @returns true for the `desktop` group, false for `desktop-more`.
+ */
+export function isCoreDriverTool(name: string, platform: NodeJS.Platform): boolean {
+  if (CLIPBOARD_TOOLS.has(name)) return true
+  return platform !== 'win32' && platform !== 'linux' && WINDOW_TOOLS.has(name)
+}
 
 /** Driver tools left out of the essential set. */
 export const NON_ESSENTIAL_TOOLS: ReadonlySet<string> = new Set([
@@ -119,7 +131,7 @@ const ToolCatalog = z.object({
 /** DeepSeek's function-name alphabet and maximum length are protocol constants. */
 const TOOL_NAME = /^[A-Za-z0-9_-]{1,64}$/u
 
-const GUIDANCE = `Cua Driver native computer-use tools operate the host desktop. Discover the exact app and window, then get a fresh window snapshot before acting. Use element_token from that snapshot, or coordinates from its screenshot. A new snapshot of that window invalidates its earlier element tokens: never take a snapshot and act with older tokens in the same step, and after "element_token is stale" use only tokens from the newest snapshot. Pass element_index only together with that snapshot's snapshot_id. Select either target or the legacy pid/window_id fields; do not combine them.
+const GUIDANCE = `The cua_driver_native__* tools operate one window in the background; load the desktop-more group for those not in desktop. Discover the exact app and window, then get a fresh window snapshot before acting. Use element_token from that snapshot, or coordinates from its screenshot. A new snapshot of that window invalidates its earlier element tokens: never take a snapshot and act with older tokens in the same step, and after "element_token is stale" use only tokens from the newest snapshot. Pass element_index only together with that snapshot's snapshot_id. Select either target or the legacy pid/window_id fields; do not combine them.
 
 Work with several applications by keeping each window's pid and window_id; actions on one window do not need it in front. Keep snapshots small: pass query to find specific controls, and include_screenshot=false when you only need fresh element tokens. Modern Notepad and other WinUI apps ignore posted shortcuts and typing; use desktop_keys and desktop_type (real keyboard input to the foreground window) for them. launch_app can return a window that was already open (Notepad, Calculator and browsers reuse one window): before typing, check the window title and contents, and never type into the person's own document; open a new tab or window for new work.
 
@@ -267,7 +279,7 @@ export async function apply(ctx: Context, config: Config = {}): Promise<void> {
       })
       let registerOptions: { group?: typeof DESKTOP_GROUP } = {}
       if (onDemand) {
-        registerOptions = { group: CORE_DRIVER_TOOLS.has(tool.name) && !wayland ? DESKTOP_GROUP : DESKTOP_MORE_GROUP }
+        registerOptions = { group: isCoreDriverTool(tool.name, process.platform) && !wayland ? DESKTOP_GROUP : DESKTOP_MORE_GROUP }
       }
       inner.tools.register(definition, registerOptions)
     }
