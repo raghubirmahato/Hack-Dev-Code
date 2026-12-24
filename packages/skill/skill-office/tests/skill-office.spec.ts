@@ -19,7 +19,48 @@ const userPython = 'Follow an explicit user or applicable AGENTS.md requirement 
 const workspacePython = 'Follow an explicit user or applicable AGENTS.md requirement for a Python environment. Otherwise call `load_workspace_dependencies` and run scripts with its Python executable and bundled libraries. Do not install packages or search for a system Python for the default workflow. If the tool is unavailable, use an already configured environment and report a missing dependency only when it prevents the requested operation.'
 const names = ['office']
 
+/** The skill's text without the manual of the kit, which stands between the instructions and the Python section. */
+const withoutKit = (content: string | undefined): string | undefined => content?.replace(/\n\n## The kit\n\n```python\n[\s\S]*?\n```/u, '')
+
 describe('bundled Office skills', () => {
+  it('puts the kit where Python can import it and names that folder in its manual', async () => {
+    const kitRoot = await mkdtemp(join(tmpdir(), 'dsh-office-kit-'))
+    const ctx = new Context()
+    try {
+      await ctx.plugin(SkillRegistry)
+      await ctx.plugin(SkillOffice, { kitRoot })
+      const content = (await ctx.skills.get('office'))!.content
+      expect(content).toContain(`sys.path.insert(0, r'${kitRoot}')`)
+      expect(content).toContain("d = Deck('slides.pptx'")
+      expect(content).not.toContain('THEMES')
+      const packaged = await readFile(join(assets, 'office', 'office_kit.py'), 'utf8')
+      expect(await readFile(join(kitRoot, 'office_kit.py'), 'utf8')).toBe(packaged)
+      await writeFile(join(kitRoot, 'office_kit.py'), 'an older version')
+      await ctx.skills.get('office')
+      expect(await readdir(kitRoot)).toEqual(['office_kit.py'])
+      expect(await readFile(join(kitRoot, 'office_kit.py'), 'utf8')).toBe(packaged)
+    } finally {
+      await ctx.fiber.dispose()
+      await rm(kitRoot, { recursive: true, force: true })
+    }
+  })
+
+  it('still loads when the kit cannot be written', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'dsh-office-kit-'))
+    const ctx = new Context()
+    try {
+      await writeFile(join(root, 'file'), '')
+      await ctx.plugin(SkillRegistry)
+      await ctx.plugin(SkillOffice, { kitRoot: join(root, 'file', 'kit') })
+      const content = (await ctx.skills.get('office'))!.content
+      expect(content).toContain('# Office tasks')
+      expect(content).not.toContain('## The kit')
+    } finally {
+      await ctx.fiber.dispose()
+      await rm(root, { recursive: true, force: true })
+    }
+  })
+
   it('keeps the description and the complete body within the context budgets', async () => {
     const ctx = new Context()
     try {
@@ -36,14 +77,14 @@ describe('bundled Office skills', () => {
         await scoped.plugin(SkillRegistry)
         await scoped.plugin(SkillOffice, { pythonEnvironment })
         const content = (await scoped.skills.get('office'))!.content
-        expect(Math.ceil(content.length / 4), pythonEnvironment).toBeLessThanOrEqual(350)
+        expect(Math.ceil(content.length / 4), pythonEnvironment).toBeLessThanOrEqual(1900)
       } finally { await scoped.fiber.dispose() }
     }
   })
 
-  it('packages only the office skill file', async () => {
+  it('packages only the office skill file and its kit', async () => {
     expect(await readdir(assets)).toEqual(names)
-    expect(await readdir(join(assets, 'office'))).toEqual(['SKILL.md'])
+    expect(await readdir(join(assets, 'office'))).toEqual(expect.arrayContaining(['SKILL.md', 'office_kit.py']))
   })
 
   it('loads each packaged body and removes all candidates on disposal', async () => {
@@ -60,7 +101,7 @@ describe('bundled Office skills', () => {
         expect(loaded?.resourceBase).toEqual({ kind: 'directory', path: join(assets, skill.name).split(sep).join('/') })
         const raw = await readFile(join(assets, skill.name, 'SKILL.md'), 'utf8')
         const body = raw.replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n/u, '').trim()
-        expect(loaded?.content).toBe(`${body}\n\n## Python environment\n\n${workspacePython}`)
+        expect(withoutKit(loaded?.content)).toBe(`${body}\n\n## Python environment\n\n${workspacePython}`)
       }
       await fiber.dispose()
       expect(await ctx.skills.list()).toEqual([])
@@ -109,7 +150,7 @@ describe('bundled Office skills', () => {
       expect(loaded?.resourceBase).toEqual({ kind: 'directory', path: join(external, 'office').split(sep).join('/') })
       const raw = await readFile(join(external, 'office', 'SKILL.md'), 'utf8')
       const body = raw.replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n/u, '').trim()
-      expect(loaded?.content).toBe(`${body}\n\n## Python environment\n\n${workspacePython}`)
+      expect(withoutKit(loaded?.content)).toBe(`${body}\n\n## Python environment\n\n${workspacePython}`)
     } finally {
       await ctx.fiber.dispose()
       await rm(root, { recursive: true, force: true })
@@ -150,7 +191,7 @@ describe('bundled Office skills', () => {
       await ctx.plugin(SkillOffice, { assetRoot: root })
       const skill = await ctx.skills.get('office')
       expect(skill?.description).toBe(description)
-      expect(skill?.content).toBe(`${body.replaceAll('\n', newline)}\n\n## Python environment\n\n${workspacePython}`)
+      expect(withoutKit(skill?.content)).toBe(`${body.replaceAll('\n', newline)}\n\n## Python environment\n\n${workspacePython}`)
     } finally {
       await ctx.fiber.dispose()
       await rm(root, { recursive: true, force: true })

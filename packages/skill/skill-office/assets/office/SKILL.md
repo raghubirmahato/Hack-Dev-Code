@@ -7,6 +7,12 @@ description: Create, read, edit, and validate Word, PowerPoint, and Excel files;
 
 `document_render` is always available; `document_convert` and `document_recalculate` arrive on the next step. If one is missing later, load `office` again. Bundled Python includes `pypdf` for existing PDFs.
 
+## A new presentation, workbook, letter or report
+
+Use the kit below. Write one short script that holds only the content, usually 20 to 60 lines, run it, mend what `save()` prints, look at the result once with `document_render`, and deliver. Do not write helpers of your own for text boxes, shapes, tables, charts, totals or fonts, do not plan coordinates in your thinking, and do not look for other libraries: place things roughly, look, and move what sits badly. The objects of python-pptx, openpyxl and python-docx are there for anything the kit lacks.
+
+## Existing files
+
 - python-docx, python-pptx, and openpyxl cannot open legacy `.doc`, `.ppt`, or `.xls` files; convert them with `document_convert` first.
 - Word: change text inside runs; assigning `paragraph.text` drops the paragraph's run formatting. Chinese, Japanese, and Korean text needs a `w:eastAsia` font in addition to `run.font.name`.
 - PowerPoint: python-pptx cannot measure whether text fits its box; render changed slides to check overflow and overlap.

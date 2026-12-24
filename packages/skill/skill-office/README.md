@@ -34,6 +34,7 @@ Mount the skill provider beside the skill registry and `dsh-tool-skill`. The pro
 | Field | Default | Meaning |
 |---|---|---|
 | `assetRoot` | Packaged `assets/` | Absolute directory containing the `office` skill folder with `SKILL.md`. |
+| `kitRoot` | `<home>/skill-kits/office` | Absolute folder that receives `office_kit.py`, the building blocks for new slides, workbooks and letters; the skill's text carries its manual. |
 | `pythonEnvironment` | `'workspace-dependencies'` | Python that the `office` skill directs the model to; see below. |
 
 `pythonEnvironment` selects one fixed section appended to the `office` skill. Both values first defer to an explicit user or applicable AGENTS.md environment requirement. `'workspace-dependencies'` directs the model to call `load_workspace_dependencies` and use the bundled Python and libraries it returns; mount it only with `dsh-tool-workspace-dependencies`. A custom composition that mounts this package without `dsh-tool-workspace-dependencies` must configure `pythonEnvironment: user`. `'user'` directs the model to the project's or user's existing Python on PATH, to check that the required libraries import, and to name missing packages instead of installing them globally without the user's agreement.

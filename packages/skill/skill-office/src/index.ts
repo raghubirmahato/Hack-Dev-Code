@@ -1,10 +1,12 @@
 /** Bundled Office workflows and filesystem resources for document authoring and operations. */
 
-import { readFile } from 'node:fs/promises'
+import { randomUUID } from 'node:crypto'
+import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { isAbsolute, join, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import type { Context } from '@hackdevcode/cordis'
 import z from '@hackdevcode/schemastery'
+import { resolveDshHome } from '@hackdevcode/dsh-home-paths'
 import { BUNDLED_SKILL_RANK, type SkillCandidate } from '@hackdevcode/dsh-skill'
 import { parse as parseYaml } from 'yaml'
 
@@ -25,6 +27,8 @@ const PYTHON_ENVIRONMENT_SECTIONS: Readonly<Record<PythonEnvironment, string>> =
 export interface Config {
   /** Absolute assets directory containing the `office` skill folder; defaults to packaged assets. */
   assetRoot?: string
+  /** Absolute folder for the Office kit, which Python cannot read inside the packaged app; default `<home>/skill-kits/office`. */
+  kitRoot?: string
   /** Python environment named at the end of the `office` skill. @default 'workspace-dependencies' */
   pythonEnvironment?: PythonEnvironment
 }
@@ -38,6 +42,7 @@ export interface ResolvedConfig extends Config {
 /** Validated resource configuration. */
 export const Config: z<Config, ResolvedConfig> = z.object({
   assetRoot: z.string().min(1),
+  kitRoot: z.string().min(1).description('Absolute folder that receives the Office kit.'),
   pythonEnvironment: z.union([z.const('workspace-dependencies'), z.const('user')]).default('workspace-dependencies'),
 })
 
@@ -54,6 +59,33 @@ function parseSkill(raw: string, path: string): { description: string; content: 
     ? metadata.description : undefined
   if (typeof description !== 'string' || description.length === 0) throw new Error(`skill-office: ${path} has no description`)
   return { description, content: raw.slice(frontmatter[0].length).trim() }
+}
+
+/** The script that makes slides, workbooks and letters; the text at its top is its manual. */
+const KIT = 'office_kit.py'
+
+/**
+ * Put the kit where Python can import it, and describe it.
+ * @param from - the packaged kit.
+ * @param folder - the folder that receives it; an equal file is left alone, since a script may be importing it.
+ * @returns the manual with the folder filled in.
+ */
+async function unpackKit(from: string, folder: string): Promise<string> {
+  const wanted = await readFile(from, 'utf8')
+  const target = join(folder, KIT)
+  const present = await readFile(target, 'utf8').catch((_notYetThere: unknown) => undefined)
+  if (present !== wanted) {
+    const part = `${target}.${randomUUID()}.part`
+    await mkdir(folder, { recursive: true })
+    try {
+      await writeFile(part, wanted)
+      await rename(part, target)
+    } finally {
+      await rm(part, { force: true })
+    }
+  }
+  const manual = /^"""([\s\S]*?)"""/u.exec(wanted)?.[1] ?? ''
+  return `## The kit\n\n\`\`\`python\n${manual.trim().replace("r'KIT'", `r'${folder}'`)}\n\`\`\``
 }
 
 /** Outcome of reading one skill file: parsed metadata, or a failure that may clear on a later read. */
@@ -79,6 +111,8 @@ function persistentReadFailure(error: unknown): boolean {
 export function apply(ctx: Context, config: ResolvedConfig): void {
   const assetRoot = config.assetRoot ?? fileURLToPath(new URL('../assets/', import.meta.url))
   if (!isAbsolute(assetRoot)) throw new Error('skill-office: assetRoot must be an absolute directory')
+  const kitRoot = config.kitRoot ?? join(resolveDshHome(), 'skill-kits', 'office')
+  if (!isAbsolute(kitRoot)) throw new Error('skill-office: kitRoot must be an absolute directory')
   const reportedFailures = new Map<string, string>()
   async function readSkill(skillName: string, signal: AbortSignal | undefined): Promise<SkillRead> {
     const path = join(assetRoot, skillName, 'SKILL.md')
@@ -132,7 +166,14 @@ export function apply(ctx: Context, config: ResolvedConfig): void {
         control.invalidate()
         return undefined
       }
-      const content = `${read.content}\n\n## Python environment\n\n${PYTHON_ENVIRONMENT_SECTIONS[config.pythonEnvironment]}`
+      let kit = ''
+      try {
+        kit = `\n\n${await unpackKit(join(assetRoot, candidate.name, KIT), kitRoot)}`
+      } catch (error) {
+        // Without the kit the skill still helps; the model then uses the libraries themselves.
+        ctx.logger.warn(`skill-office: the Office kit could not be put into ${kitRoot}`, error)
+      }
+      const content = `${read.content}${kit}\n\n## Python environment\n\n${PYTHON_ENVIRONMENT_SECTIONS[config.pythonEnvironment]}`
       return { ...summary, content }
     },
   }))

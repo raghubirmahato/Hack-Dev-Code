@@ -1,0 +1,655 @@
+"""Finished Office files from short scripts: slides, workbooks and letters that look designed, and are checked when saved.
+
+    import sys; sys.path.insert(0, r'KIT')
+    from office_kit import Deck, Book, Doc
+
+SLIDES, 13.33 x 7.5 inches; x, y, w, h in inches from the top left.
+    d = Deck('slides.pptx', theme='sky')                  # themes: sky, paper, night, leaf, clay, plain
+    s = d.title('How rainbows form', 'Light and water', notes='Say hello ...')
+    s = d.slide('Sunlight is many colours', notes='...')  # a title and an empty page, body from y 1.5 to 7
+    s = d.bullets('What you need', ['Sun behind you', 'Rain in front'], notes='...')
+    s.text(1, 2, 5, 1, 'White light', size=24, color='accent', bold=True, align='center')
+    s.shape('ellipse', 1, 2, 3, 3, fill='FFD54A', line=None, text='Sun')   # rect, round, ellipse, triangle, drop, cloud, star, heart, arrow, chevron, hexagon
+    s.line(1, 2, 5, 3, color='E53935', width=4, arrow=True)
+    s.poly([(1, 1), (3, 1), (2, 3)], fill='sky')          # any outline; points in inches
+    s.arc(6.6, 6.5, 3.0, 3.4, 180, 360, fill='E53935')    # a band around a centre: inner and outer radius, angles clockwise from the right
+    s.rainbow(6.6, 6.8, 4.5)                              # seven bands around a centre, outer radius
+    s.image('photo.jpg', 7, 2, 5, 4)                      # fitted inside, never stretched
+    s.table([['City', 'Units'], ['Pokhara', 12]], 1, 2, 6)
+    s.chart('bar', ['Jan', 'Feb'], {'Tea': [3, 5]}, 1, 2, 7, 4)            # bar, column, line, pie
+    d.save()                                              # prints what is wrong: text that does not fit, things off the page, missing notes
+
+WORKBOOKS
+    b = Book('report.xlsx')
+    data = b.data('Data', ['date', 'city', 'revenue'], rows)               # a clean table for formulas to read
+    p = b.pivot('Report', 'Revenue by month', data, 'date:month', 'city', 'revenue', money='"Rs" #,##0')   # SUMIFS formulas with totals
+    p = b.table('Costs', 'Costs', ['Item', 'Rs'], rows, total=True)        # a formatted table, with a SUM row when total is set
+    b.chart(p, 'column', 'Revenue per month')             # below its table: column, bar, line, pie
+    b.note(p, 'Line 79 was left out: units are missing.')
+    b.save()                                              # then document_recalculate, so that viewers show the results
+
+LETTERS AND REPORTS (Latin, Devanagari and other scripts get a font that has them)
+    t = Doc('letter.docx', lang='ne')                     # A4
+    t.letter(sender=['Name', 'Street'], to=['Name', 'Street'], place_date='...', subject='...', greeting='...',
+             body=['paragraph', 'paragraph'], closing='...', name='...')
+    t.heading('Findings'); t.text('A paragraph with **bold** words.'); t.bullets(['a', 'b']); t.table([['A', 'B'], [1, 2]]); t.image('p.png', 14)
+    t.save()                                              # then document_convert for a PDF
+
+Every object is plain python-pptx, openpyxl or python-docx underneath: s.page, b.wb, t.doc. Then look at the result once with document_render.
+"""
+import datetime
+import os
+import re
+
+THEMES = {   # page, ink, soft ink, accent, second, panel
+    'sky': ('EAF6FF', '12324A', '4F6B80', '1E88E5', 'FFB300', 'FFFFFF'),
+    'paper': ('FBF7EF', '2B2622', '6F665E', 'B5532A', '2F6F6B', 'FFFFFF'),
+    'night': ('111A2E', 'F4F7FF', 'A9B6D3', '7CC4FF', 'FFC857', '1C2947'),
+    'leaf': ('F2F8EE', '1F3A22', '5B7360', '3E8E41', 'E0912F', 'FFFFFF'),
+    'clay': ('F7EEE8', '3A2720', '7D665B', 'A8452C', '3B6E8F', 'FFFFFF'),
+    'plain': ('FFFFFF', '1B1F24', '5F6872', '2459C4', 'D9822B', 'F3F5F8'),
+}
+RAINBOW = ('E53935', 'FB8C00', 'FDD835', '43A047', '1E88E5', '3949AB', '8E24AA')
+SCRIPTS = ((0x0900, 0x097F, 'Nirmala UI'), (0x0980, 0x0DFF, 'Nirmala UI'), (0x0600, 0x06FF, 'Segoe UI'), (0x0E00, 0x0E7F, 'Leelawadee UI'),
+           (0x3040, 0x30FF, 'Yu Gothic'), (0xAC00, 0xD7AF, 'Malgun Gothic'), (0x4E00, 0x9FFF, 'Microsoft YaHei'))
+FILES = {'Segoe UI': ('segoeui.ttf', 'segoeuib.ttf'), 'Nirmala UI': ('Nirmala.ttc', 'Nirmala.ttc'), 'Calibri': ('calibri.ttf', 'calibrib.ttf')}
+
+
+def font_for(text, base='Segoe UI'):
+    """A font that has the letters of a text; the base font for Latin."""
+    for c in str(text):
+        for a, b, name in SCRIPTS:
+            if a <= ord(c) <= b:
+                return name
+    return base
+
+
+def _measure(text, size, bold, width):
+    """How many inches high a text gets when wrapped to a width."""
+    from PIL import ImageFont
+    name = FILES.get(font_for(text), FILES['Segoe UI'])[1 if bold else 0]
+    font = None
+    for path in (os.path.join(os.environ.get('WINDIR', 'C:/Windows'), 'Fonts', name), '/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf', '/System/Library/Fonts/Helvetica.ttc'):
+        try:
+            font = ImageFont.truetype(path, 100)
+            break
+        except OSError:
+            continue
+    wide = (lambda t: font.getlength(t) / 100 * size / 72) if font else (lambda t: len(t) * size * .52 / 72)
+    lines, longest = 0, 0
+    for part in str(text).split('\n'):
+        now = 0
+        lines += 1
+        for word in part.split(' '):
+            w = wide(word + ' ')
+            longest = max(longest, wide(word))
+            if now and now + w - wide(' ') > width:
+                lines, now = lines + 1, 0
+            now += w
+    return lines * size * 1.22 / 72, longest
+
+
+class Page:
+    """One slide. Lengths are inches."""
+
+    def __init__(self, deck, page, title=None):
+        self.deck, self.page, self.name, self.parts = deck, page, title or 'slide', []
+
+    def _rgb(self, color):
+        from pptx.dml.color import RGBColor
+        names = dict(zip(('page', 'ink', 'soft', 'accent', 'second', 'panel'), self.deck.theme), white='FFFFFF', black='000000', sky='BFE3FF')
+        return RGBColor.from_string(names.get(color, color).lstrip('#').upper())
+
+    def _paint(self, shape, fill, line, width):
+        from pptx.util import Pt
+        if fill is None:
+            shape.fill.background()
+        else:
+            shape.fill.solid()
+            shape.fill.fore_color.rgb = self._rgb(fill)
+        if line is None:
+            shape.line.fill.background()
+        else:
+            shape.line.color.rgb = self._rgb(line)
+            shape.line.width = Pt(width)
+        shape.shadow.inherit = False
+
+    def _say(self, frame, text, size, color, bold, align, w, h, valign='middle'):
+        from pptx.enum.text import MSO_ANCHOR, PP_ALIGN
+        from pptx.util import Inches, Pt
+        frame.word_wrap = True
+        frame.margin_left = frame.margin_right = Inches(.08)
+        frame.margin_top = frame.margin_bottom = Inches(.04)
+        frame.vertical_anchor = dict(top=MSO_ANCHOR.TOP, middle=MSO_ANCHOR.MIDDLE, bottom=MSO_ANCHOR.BOTTOM)[valign]
+        asked = size
+        while size > 11:   # Smaller letters before letters that run out of their box.
+            high, longest = _measure(text, size, bold, w - .16)
+            if high <= h - .06 and longest <= w - .14:
+                break
+            size -= 1
+        high, longest = _measure(text, size, bold, w - .16)
+        if high > h + .02 or longest > w - .1:
+            self.deck.faults.append(f'{self.name}: "{str(text)[:40]}" does not fit {w:.1f} x {h:.1f} inches; make the box larger or say less')
+        elif size < min(asked, 14):
+            self.deck.faults.append(f'{self.name}: "{str(text)[:40]}" had to shrink from {asked} to {size} points; give it more room')
+        for i, line in enumerate(str(text).split('\n')):
+            p = frame.paragraphs[0] if i == 0 else frame.add_paragraph()
+            p.alignment = dict(left=PP_ALIGN.LEFT, center=PP_ALIGN.CENTER, right=PP_ALIGN.RIGHT)[align]
+            run = p.add_run()
+            run.text = line
+            run.font.size, run.font.bold, run.font.name = Pt(size), bold, font_for(line)
+            run.font.color.rgb = self._rgb(color)
+
+    def _keep(self, x, y, w, h, what):
+        if x < -.02 or y < -.02 or x + w > 13.35 or y + h > 7.52:
+            self.deck.faults.append(f'{self.name}: {what} runs off the page ({x:.1f}, {y:.1f}, {w:.1f} x {h:.1f})')
+
+    def text(self, x, y, w, h, text, size=20, color='ink', bold=False, align='left', valign='top'):
+        """Words in a box; they shrink a little when they do not fit."""
+        from pptx.util import Inches
+        self._keep(x, y, w, h, f'the text "{str(text)[:30]}"')
+        for a, b, c, d, other in self.parts:
+            if x < a + c - .05 and a < x + w - .05 and y < b + d - .05 and b < y + h - .05:
+                self.deck.faults.append(f'{self.name}: the texts "{other[:30]}" and "{str(text)[:30]}" lie over each other')
+        self.parts.append((x, y, w, h, str(text)))
+        box = self.page.shapes.add_textbox(Inches(x), Inches(y), Inches(w), Inches(h))
+        self._say(box.text_frame, text, size, color, bold, align, w, h, valign)
+        return box
+
+    def shape(self, kind, x, y, w, h, fill='accent', line=None, text=None, size=18, color='white', bold=False, turn=0, width=1.5):
+        """A drawn shape, with words in it if asked."""
+        from pptx.enum.shapes import MSO_SHAPE as M
+        from pptx.util import Inches
+        kinds = dict(rect=M.RECTANGLE, round=M.ROUNDED_RECTANGLE, ellipse=M.OVAL, circle=M.OVAL, triangle=M.ISOSCELES_TRIANGLE, drop=M.TEAR, cloud=M.CLOUD, star=M.STAR_5_POINT,
+                     heart=M.HEART, arrow=M.RIGHT_ARROW, chevron=M.CHEVRON, hexagon=M.HEXAGON, sun=M.SUN, moon=M.MOON, diamond=M.DIAMOND)
+        if kind not in kinds:
+            raise ValueError(f'no shape "{kind}"; there are {", ".join(kinds)}, and poly() for any outline')
+        if not turn:
+            self._keep(x, y, w, h, f'the {kind}')
+        s = self.page.shapes.add_shape(kinds[kind], Inches(x), Inches(y), Inches(w), Inches(h))
+        self._paint(s, fill, line, width)
+        s.rotation = turn - 45 if kind == 'drop' else turn   # PowerPoint's drop points to the upper right; ours falls straight.
+        if text:
+            self._say(s.text_frame, text, size, color, bold, 'center', w, h)
+        return s
+
+    def line(self, x1, y1, x2, y2, color='ink', width=3, arrow=False, dash=False):
+        """A straight line, with an arrow head at its end if asked."""
+        from pptx.enum.dml import MSO_LINE
+        from pptx.enum.shapes import MSO_CONNECTOR
+        from pptx.util import Inches, Pt
+        c = self.page.shapes.add_connector(MSO_CONNECTOR.STRAIGHT, Inches(x1), Inches(y1), Inches(x2), Inches(y2))
+        c.line.color.rgb, c.line.width = self._rgb(color), Pt(width)
+        c.shadow.inherit = False
+        if dash:
+            c.line.dash_style = MSO_LINE.DASH
+        if arrow:
+            ln = c.line._get_or_add_ln()
+            ln.append(ln.makeelement('{http://schemas.openxmlformats.org/drawingml/2006/main}tailEnd', {'type': 'triangle', 'w': 'med', 'len': 'med'}))
+        return c
+
+    def poly(self, points, fill='accent', line=None, width=1.5, bleed=False):
+        """Any closed outline; bleed lets it run over the edge of the page on purpose."""
+        from pptx.util import Inches
+        points = [(float(x), float(y)) for x, y in points]
+        xs, ys = [p[0] for p in points], [p[1] for p in points]
+        if not bleed:
+            self._keep(min(xs), min(ys), max(xs) - min(xs), max(ys) - min(ys), 'the outline')
+        b = self.page.shapes.build_freeform(Inches(points[0][0]), Inches(points[0][1]), scale=1.0)
+        b.add_line_segments([(Inches(x), Inches(y)) for x, y in points[1:]], close=True)
+        s = b.convert_to_shape()
+        self._paint(s, fill, line, width)
+        return s
+
+    def arc(self, cx, cy, inner, outer, start, end, fill='accent', line=None, bleed=False):
+        """A band around a centre; angles in degrees, clockwise from the right, so 180 to 360 is the upper half."""
+        from math import cos, radians, sin
+        n = max(8, int(abs(end - start) / 3))
+        ring = [radians(start + (end - start) * i / n) for i in range(n + 1)]
+        return self.poly([(cx + outer * cos(a), cy + outer * sin(a)) for a in ring] + [(cx + inner * cos(a), cy + inner * sin(a)) for a in reversed(ring)], fill, line, bleed=bleed)
+
+    def rainbow(self, cx, cy, radius, band=None, start=180, end=360):
+        """Seven bands, red outside, around a centre; it may run over the edge of the page."""
+        band = band or radius * .075
+        for i, color in enumerate(RAINBOW):
+            self.arc(cx, cy, radius - band * (i + 1), radius - band * i, start, end, color, bleed=True)
+
+    def image(self, path, x, y, w, h):
+        """A picture inside a frame, whole and never stretched."""
+        from PIL import Image
+        from pptx.util import Inches
+        with Image.open(path) as im:
+            a = im.width / im.height
+        ww, hh = (w, w / a) if w / a <= h else (h * a, h)
+        self._keep(x, y, w, h, 'the picture')
+        return self.page.shapes.add_picture(path, Inches(x + (w - ww) / 2), Inches(y + (h - hh) / 2), Inches(ww), Inches(hh))
+
+    def table(self, rows, x, y, w, size=16, row=.45):
+        """A table with a coloured first row."""
+        from pptx.enum.text import MSO_ANCHOR, PP_ALIGN
+        from pptx.util import Inches, Pt
+        n, m = len(rows), max(map(len, rows))
+        self._keep(x, y, w, row * n, 'the table')
+        t = self.page.shapes.add_table(n, m, Inches(x), Inches(y), Inches(w), Inches(row * n)).table
+        for i, line in enumerate(rows):
+            for j in range(m):
+                value, cell = line[j] if j < len(line) else '', t.cell(i, j)
+                cell.fill.solid()
+                cell.fill.fore_color.rgb = self._rgb('accent' if i == 0 else 'panel')
+                cell.vertical_anchor = MSO_ANCHOR.MIDDLE
+                p = cell.text_frame.paragraphs[0]
+                p.alignment = PP_ALIGN.RIGHT if isinstance(value, (int, float)) and i else PP_ALIGN.LEFT
+                r = p.add_run()
+                r.text = f'{value:,}' if isinstance(value, (int, float)) else str(value)
+                r.font.size, r.font.bold, r.font.name = Pt(size), i == 0, font_for(value)
+                r.font.color.rgb = self._rgb('white' if i == 0 else 'ink')
+        return t
+
+    def chart(self, kind, names, series, x, y, w, h, legend=None):
+        """A chart that can be edited in PowerPoint."""
+        from pptx.chart.data import CategoryChartData
+        from pptx.enum.chart import XL_CHART_TYPE as T, XL_LEGEND_POSITION
+        from pptx.util import Inches, Pt
+        self._keep(x, y, w, h, 'the chart')
+        data = CategoryChartData()
+        data.categories = names
+        for k, v in series.items():
+            data.add_series(k, v)
+        kinds = dict(bar=T.BAR_CLUSTERED, column=T.COLUMN_CLUSTERED, line=T.LINE_MARKERS, pie=T.PIE)
+        c = self.page.shapes.add_chart(kinds[kind], Inches(x), Inches(y), Inches(w), Inches(h), data).chart
+        c.font.size, c.font.name = Pt(14), 'Segoe UI'
+        c.font.color.rgb = self._rgb('ink')
+        c.has_title = False
+        c.has_legend = (len(series) > 1 or kind == 'pie') if legend is None else legend
+        if c.has_legend:
+            c.legend.position, c.legend.include_in_layout = XL_LEGEND_POSITION.BOTTOM, False
+        colors = ('accent', 'second', '3E8E41', 'A8452C', '6D5BD0', '00838F')
+        if kind == 'pie':
+            for i in range(len(names)):
+                f = c.plots[0].series[0].points[i].format.fill
+                f.solid()
+                f.fore_color.rgb = self._rgb(colors[i % 6])
+        else:
+            for i, s in enumerate(c.plots[0].series):
+                if kind == 'line':
+                    s.format.line.color.rgb, s.smooth = self._rgb(colors[i % 6]), False
+                else:
+                    s.format.fill.solid()
+                    s.format.fill.fore_color.rgb = self._rgb(colors[i % 6])
+            c.value_axis.major_gridlines.format.line.color.rgb = self._rgb('soft')
+            c.value_axis.major_gridlines.format.line.width = Pt(.5)
+        return c
+
+    def notes(self, text):
+        self.page.notes_slide.notes_text_frame.text = text
+
+
+class Deck:
+    """A slide deck in one look."""
+
+    def __init__(self, path, theme='plain'):
+        from pptx import Presentation
+        from pptx.util import Inches
+        self.path, self.theme, self.faults, self.pages = path, THEMES[theme], [], []
+        self.prs = Presentation()
+        self.prs.slide_width, self.prs.slide_height = Inches(13.333), Inches(7.5)
+
+    def _page(self, title, notes):
+        page = Page(self, self.prs.slides.add_slide(self.prs.slide_layouts[5 if title else 6]), title and f'"{title[:30]}"')
+        page.page.background.fill.solid()
+        page.page.background.fill.fore_color.rgb = page._rgb('page')
+        if notes:
+            page.notes(notes)
+        self.pages.append((page, bool(notes)))
+        return page
+
+    def _head(self, page, x, y, w, h, title, size, align='left', valign='middle'):
+        """The slide's real title, so that outline view and screen readers know it."""
+        from pptx.util import Inches
+        t = page.page.shapes.title
+        t.left, t.top, t.width, t.height = Inches(x), Inches(y), Inches(w), Inches(h)
+        page._say(t.text_frame, title, size, 'ink', True, align, w, h, valign)
+        page.parts.append((x, y, w, h, title))
+
+    def title(self, title, subtitle='', notes=None):
+        """The opening slide."""
+        page = self._page(title, notes)
+        page.shape('rect', 0, 0, .35, 7.5, 'accent')
+        self._head(page, 1, 2.1, 11.3, 1.7, title, 54, valign='bottom')
+        if subtitle:
+            page.text(1, 3.95, 11.3, .9, subtitle, 26, 'soft')
+        return page
+
+    def slide(self, title, notes=None):
+        """A slide with a title and an empty page below it."""
+        page = self._page(title, notes)
+        self._head(page, .7, .4, 11.9, .85, title, 34)
+        page.shape('rect', .78, 1.27, 1.1, .07, 'second')
+        return page
+
+    def bullets(self, title, points, notes=None, x=.7, w=11.9, size=26):
+        """A slide with a few short points."""
+        page = self.slide(title, notes)
+        step = min(1.0, 5.2 / max(1, len(points)))
+        for i, p in enumerate(points):
+            page.shape('ellipse', x + .1, 1.8 + step * i + step / 2 - .09, .18, .18, 'accent')
+            page.text(x + .5, 1.8 + step * i, w - .5, step, p, size, valign='middle')
+        return page
+
+    def save(self):
+        """Write the file and say what still needs a look."""
+        for i, (page, noted) in enumerate(self.pages, 1):
+            if not noted:
+                self.faults.append(f'slide {i} has no speaker notes')
+        self.prs.save(self.path)
+        print(f'{self.path}: {len(self.pages)} slides. ' + ('Nothing runs over its box or off the page.' if not self.faults else 'To mend:\n  ' + '\n  '.join(self.faults)))
+        return self.faults
+
+
+class Book:
+    """A workbook whose numbers are formulas."""
+
+    def __init__(self, path):
+        from openpyxl import Workbook
+        self.path, self.wb, self.spots, self.faults = path, Workbook(), {}, []
+        self.wb.remove(self.wb.active)
+
+    def sheet(self, name):
+        if name not in self.wb.sheetnames:
+            self.wb.create_sheet(name[:31])
+            self.wb[name[:31]].sheet_view.showGridLines = False
+        return self.wb[name[:31]]
+
+    @staticmethod
+    def _value(v):
+        if isinstance(v, str):
+            t = v.strip()
+            if re.fullmatch(r'-?\d+', t) and not re.match(r'-?0\d', t):
+                return int(t)
+            if re.fullmatch(r'-?\d*\.\d+', t):
+                return float(t)
+            if re.fullmatch(r'\d{4}-\d\d-\d\d', t):
+                return datetime.datetime.strptime(t, '%Y-%m-%d')
+            return t if t else None
+        return v
+
+    def data(self, name, headers, rows):
+        """Plain rows as an Excel table. Text that is a number or a date becomes one."""
+        from openpyxl.utils import get_column_letter as L
+        from openpyxl.worksheet.table import Table, TableStyleInfo
+        ws = self.sheet(name)
+        ws.append(list(headers))
+        for r in rows:
+            ws.append([self._value(v) for v in r])
+        for j, h in enumerate(headers, 1):
+            for c in ws[L(j)][1:]:
+                if isinstance(c.value, (datetime.date, datetime.datetime)):
+                    c.number_format = 'yyyy-mm-dd'
+            ws.column_dimensions[L(j)].width = min(40, 3 + max(len(str(h)), *(len(str(c.value)[:10] if isinstance(c.value, datetime.datetime) else str(c.value)) for c in ws[L(j)][:400])))
+        t = Table(displayName=re.sub(r'\W', '_', name), ref=f'A1:{L(len(headers))}{ws.max_row}')
+        t.tableStyleInfo = TableStyleInfo(name='TableStyleLight9', showRowStripes=True)
+        ws.add_table(t)
+        ws.freeze_panes = 'A2'
+        return dict(sheet=name, headers=list(headers), rows=ws.max_row)
+
+    def _title(self, ws, title):
+        from openpyxl.styles import Font
+        at = 1 if ws.max_row == 1 and ws['A1'].value is None else max(ws.max_row, self.spots.get(ws.title, 0)) + 3
+        ws.cell(at, 1, title).font = Font(name='Segoe UI', size=16, bold=True, color='1B1F24')
+        return at + 2
+
+    def _grid(self, ws, top, headers, n, money, total_row, total_col):
+        """The look of a table that is already filled in."""
+        from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
+        from openpyxl.utils import get_column_letter as L
+        m, thin = len(headers), Side(style='thin', color='D5DAE1')
+        for i in range(top, top + n + 1 + total_row):
+            for j in range(1, m + 1):
+                c = ws.cell(i, j)
+                head, last = i == top, (total_row and i == top + n + 1) or (total_col and j == m)
+                c.font = Font(name='Segoe UI', size=11, bold=bool(head or last), color='FFFFFF' if head else '1B1F24')
+                c.border = Border(bottom=thin, top=Side(style='medium', color='2459C4') if total_row and i == top + n + 1 else None)
+                c.alignment = Alignment(horizontal='left' if j == 1 else 'right', vertical='center')
+                if head:
+                    c.fill = PatternFill('solid', start_color='2459C4')
+                elif last:
+                    c.fill = PatternFill('solid', start_color='EEF3FC')
+                if not head and j > 1 and not isinstance(c.value, datetime.datetime):
+                    c.number_format = money
+        for j, h in enumerate(headers, 1):
+            wide = max([len(str(h))] + [len(str(ws.cell(i, j).value)) for i in range(top + 1, top + n + 1) if not str(ws.cell(i, j).value).startswith('=')])
+            ws.column_dimensions[L(j)].width = max(ws.column_dimensions[L(j)].width or 0, min(44, max(13, wide + 4)))
+
+    def pivot(self, sheet, title, data, rows, cols, value, money='#,##0'):
+        """Sums of a data table by two of its columns. rows may be 'date:month'. Every number is a SUMIFS formula, totals included."""
+        from openpyxl.utils import get_column_letter as L
+        src, ws, head = self.wb[data['sheet']], self.sheet(sheet), data['headers']
+        monthly = rows.endswith(':month')
+        r, c, v = (head.index(k) + 1 for k in (rows.split(':')[0], cols, value))
+        span = lambda j: f"'{data['sheet']}'!${L(j)}$2:${L(j)}${data['rows']}"
+        got = [(src.cell(i, r).value, src.cell(i, c).value) for i in range(2, data['rows'] + 1)]
+        bad = [i for i, (a, _) in enumerate(got, 2) if monthly and not isinstance(a, datetime.datetime)]
+        if bad:
+            self.faults.append(f'rows {bad[:6]} of {data["sheet"]} have no date and are in no month')
+        keys = sorted({a.replace(day=1) for a, _ in got if isinstance(a, datetime.datetime)} if monthly else {a for a, _ in got if a is not None}, key=lambda k: (str(type(k)), k))
+        names = sorted({str(b) for _, b in got if b is not None})
+        top = self._title(ws, title)
+        headers = [rows.split(':')[0].capitalize() if not monthly else 'Month', *names, 'Total']
+        for j, h in enumerate(headers, 1):
+            ws.cell(top, j, h)
+        for i, k in enumerate(keys, top + 1):
+            ws.cell(i, 1, k)
+            for j in range(2, len(names) + 2):
+                when = f'{span(r)},">="&$A{i},{span(r)},"<"&EDATE($A{i},1)' if monthly else f'{span(r)},$A{i}'
+                ws.cell(i, j, f'=SUMIFS({span(v)},{when},{span(c)},{L(j)}${top})')
+            ws.cell(i, len(headers), f'=SUM(B{i}:{L(len(names) + 1)}{i})')
+        end = top + len(keys)
+        ws.cell(end + 1, 1, 'Total')
+        for j in range(2, len(headers) + 1):
+            ws.cell(end + 1, j, f'=SUM({L(j)}{top + 1}:{L(j)}{end})')
+        self._grid(ws, top, headers, len(keys), money, 1, 1)
+        if monthly:
+            for i in range(top + 1, end + 1):
+                ws.cell(i, 1).number_format = 'mmm yyyy'
+        self.spots[ws.title] = end + 1
+        return dict(sheet=ws.title, top=top, end=end, cols=len(names) + 1, width=len(headers), below=end + 1)
+
+    def table(self, sheet, title, headers, rows, total=False, money='#,##0.##'):
+        """A formatted table; with total, a last row of SUM formulas under every column of numbers. Cells may be formulas."""
+        from openpyxl.utils import get_column_letter as L
+        ws = self.sheet(sheet)
+        top = self._title(ws, title)
+        for j, h in enumerate(headers, 1):
+            ws.cell(top, j, h)
+        for i, line in enumerate(rows, top + 1):
+            for j, v in enumerate(line, 1):
+                ws.cell(i, j, self._value(v))
+        end = top + len(rows)
+        if total:
+            ws.cell(end + 1, 1, 'Total')
+            for j in range(2, len(headers) + 1):
+                if any(isinstance(ws.cell(i, j).value, (int, float)) or str(ws.cell(i, j).value).startswith('=') for i in range(top + 1, end + 1)):
+                    ws.cell(end + 1, j, f'=SUM({L(j)}{top + 1}:{L(j)}{end})')
+        self._grid(ws, top, headers, len(rows), money, int(total), 0)
+        self.spots[ws.title] = end + int(total)
+        return dict(sheet=ws.title, top=top, end=end, cols=len(headers), width=len(headers), below=end + int(total))
+
+    def chart(self, spot, kind='column', title='', high=9, wide=20):
+        """A chart of a table, right below it."""
+        from openpyxl.chart import BarChart, LineChart, PieChart, Reference
+        from openpyxl.chart.shapes import GraphicalProperties
+        from openpyxl.drawing.line import LineProperties
+        ws = self.wb[spot['sheet']]
+        c = LineChart() if kind == 'line' else PieChart() if kind == 'pie' else BarChart()
+        if kind in ('column', 'bar'):
+            c.type = 'col' if kind == 'column' else 'bar'
+            c.gapWidth = 60
+        c.add_data(Reference(ws, min_col=2, max_col=2 if kind == 'pie' else spot['cols'], min_row=spot['top'], max_row=spot['end']), titles_from_data=True)
+        c.set_categories(Reference(ws, min_col=1, min_row=spot['top'] + 1, max_row=spot['end']))
+        c.title, c.height, c.width, c.legend.position, c.legend.overlay = title or None, high, wide, 'b', False
+        if title:
+            c.title.overlay = False
+        if kind != 'pie':
+            c.x_axis.delete = c.y_axis.delete = False   # Newer Excel hides axes that do not say otherwise.
+            c.x_axis.number_format, c.y_axis.number_format = ws.cell(spot['top'] + 1, 1).number_format, '#,##0'
+            c.y_axis.majorGridlines.spPr = GraphicalProperties(ln=LineProperties(solidFill='D5DAE1', w=6350))
+            colors = ('2459C4', 'D9822B', '3E8E41', 'A8452C', '6D5BD0', '00838F')
+            for i, s in enumerate(c.series):
+                if kind == 'line':
+                    s.graphicalProperties.line.solidFill, s.smooth = colors[i % 6], False
+                else:
+                    s.graphicalProperties.solidFill = colors[i % 6]
+        at = max(spot['below'], self.spots.get(ws.title, 0)) + 2
+        ws.add_chart(c, f'A{at}')
+        self.spots[ws.title] = at + int(high * 28.35 / 15) + 1
+        return c
+
+    def note(self, spot, text):
+        """A remark across the table's width, below what is there."""
+        from math import ceil
+        from openpyxl.styles import Alignment, Font
+        from openpyxl.utils import get_column_letter as L
+        ws = self.wb[spot['sheet']]
+        at = max(spot['below'], self.spots.get(ws.title, 0)) + 2
+        ws.merge_cells(start_row=at, start_column=1, end_row=at, end_column=max(4, spot['width']))
+        c = ws.cell(at, 1, text)
+        c.font, c.alignment = Font(name='Segoe UI', size=10, italic=True, color='5F6872'), Alignment(wrap_text=True, vertical='top')
+        room = sum(ws.column_dimensions[L(j)].width or 9 for j in range(1, max(4, spot['width']) + 1))
+        ws.row_dimensions[at].height = 15 * sum(ceil((len(p) + 1) / room) for p in text.split('\n'))
+        self.spots[ws.title] = at
+
+    def save(self, first=None):
+        """Write the file; the report comes first, its data last."""
+        order = [ws for ws in self.wb.worksheets if not ws.tables] + [ws for ws in self.wb.worksheets if ws.tables]
+        self.wb._sheets = order
+        self.wb.active = self.wb.sheetnames.index(first) if first else 0
+        for ws in self.wb.worksheets:
+            ws.page_setup.orientation, ws.page_setup.fitToWidth, ws.page_setup.fitToHeight = ('landscape' if ws.tables else 'portrait'), 1, 0 if ws.tables or self.spots.get(ws.title, 0) > 75 else 1
+            ws.sheet_properties.pageSetUpPr.fitToPage = True
+        self.wb.save(self.path)
+        n = sum(str(c.value).startswith('=') for ws in self.wb.worksheets for row in ws.iter_rows() for c in row if c.value is not None)
+        print(f'{self.path}: sheets {", ".join(self.wb.sheetnames)}; {n} formulas.' + (' To know:\n  ' + '\n  '.join(self.faults) if self.faults else ''))
+
+
+class Doc:
+    """A letter or a report on A4."""
+
+    def __init__(self, path, lang='en', size=11, font='Calibri'):
+        from docx import Document
+        from docx.shared import Cm, Pt
+        self.path, self.lang, self.doc = path, lang, Document()
+        s = self.doc.sections[0]
+        s.page_width, s.page_height = Cm(21), Cm(29.7)
+        s.left_margin = s.right_margin = Cm(2.5)
+        s.top_margin = s.bottom_margin = Cm(2.2)
+        self.font = {'ne': 'Nirmala UI', 'hi': 'Nirmala UI', 'mr': 'Nirmala UI', 'bn': 'Nirmala UI', 'ar': 'Segoe UI'}.get(lang, font)
+        self.size = size
+        for name in ('Normal', 'Heading 1', 'Heading 2', 'Heading 3', 'List Bullet', 'List Number'):
+            st = self.doc.styles[name]
+            self._font(st.element.get_or_add_rPr(), self.font)
+            st.font.name = self.font
+        n = self.doc.styles['Normal']
+        n.font.size, n.paragraph_format.space_after, n.paragraph_format.line_spacing = Pt(size), Pt(6), 1.15
+
+    def _font(self, props, name):
+        """One font for every kind of script, and the language for spelling."""
+        from docx.oxml.ns import qn
+        f = props.find(qn('w:rFonts'))
+        if f is None:
+            f = props.makeelement(qn('w:rFonts'), {})
+            props.insert(0, f)
+        for k in list(f.attrib):
+            if 'Theme' in k:
+                del f.attrib[k]
+        for k in ('ascii', 'hAnsi', 'cs', 'eastAsia'):
+            f.set(qn(f'w:{k}'), name)
+        lang = {'en': 'en-GB', 'ne': 'ne-NP', 'hi': 'hi-IN'}.get(self.lang, self.lang)
+        el = props.find(qn('w:lang'))
+        if el is None:
+            el = props.makeelement(qn('w:lang'), {})
+            props.append(el)
+        el.set(qn('w:val'), lang)
+        el.set(qn('w:bidi'), lang)
+
+    def text(self, text, align='left', bold=False, size=None, after=6, before=0, style=None, keep=False):
+        """A paragraph; **words** between stars are bold."""
+        from docx.enum.text import WD_ALIGN_PARAGRAPH as A
+        from docx.oxml.ns import qn
+        from docx.shared import Pt
+        p = self.doc.add_paragraph(style=style)
+        p.alignment = dict(left=A.LEFT, right=A.RIGHT, center=A.CENTER, justify=A.JUSTIFY)[align]
+        p.paragraph_format.space_after, p.paragraph_format.space_before, p.paragraph_format.keep_with_next = Pt(after), Pt(before), keep
+        for i, part in enumerate(re.split(r'\*\*', str(text))):
+            if not part:
+                continue
+            r = p.add_run(part)
+            r.bold = bold or i % 2 == 1
+            self._font(r._element.get_or_add_rPr(), font_for(part, self.font))
+            if size:
+                r.font.size = Pt(size)
+            if any(ord(c) > 0x5FF for c in part):   # Word sizes and bolds complex scripts on their own.
+                props = r._element.get_or_add_rPr()
+                for tag, value in (('w:cs', None), ('w:szCs', str(int((size or self.size) * 2)))) + ((('w:bCs', None),) if r.bold else ()):
+                    el = props.makeelement(qn(tag), {qn('w:val'): value} if value else {})
+                    props.append(el)
+        return p
+
+    def heading(self, text, level=1):
+        return self.doc.add_heading(text, level)
+
+    def bullets(self, items, numbered=False):
+        for i in items:
+            self.text(i, style='List Number' if numbered else 'List Bullet', after=3)
+
+    def letter(self, sender, to, place_date, subject, greeting, body, closing, name, enclosures=None):
+        """A formal letter on one page where it fits."""
+        for i, line in enumerate(sender):
+            self.text(line, 'right', bold=i == 0, after=0)
+        self.text(place_date, 'right', before=10, after=16)
+        for i, line in enumerate(to):
+            self.text(line, bold=i == 0, after=0)
+        self.text(subject, bold=True, before=18, after=12, size=self.size + 1)
+        self.text(greeting, after=8)
+        for p in body:
+            self.text(p, 'justify' if len(p) > 160 else 'left', after=8)
+        self.text(closing, before=8, after=34, keep=True)
+        self.text(name, bold=True, after=0)
+        if enclosures:
+            self.text(enclosures, before=14, size=self.size - 1)
+
+    def table(self, rows, widths=None, size=None):
+        """A table with a shaded first row that repeats on every page."""
+        from docx.enum.text import WD_ALIGN_PARAGRAPH as A
+        from docx.oxml.ns import qn
+        from docx.shared import Cm, Pt
+        t = self.doc.add_table(len(rows), max(map(len, rows)), style='Table Grid')
+        for i, line in enumerate(rows):
+            for j, v in enumerate(line):
+                cell = t.cell(i, j)
+                p = cell.paragraphs[0]
+                p.paragraph_format.space_after = Pt(2)
+                p.alignment = A.RIGHT if i and isinstance(v, (int, float)) else A.LEFT
+                r = p.add_run(f'{v:,}' if isinstance(v, (int, float)) else str(v))
+                r.bold = i == 0
+                self._font(r._element.get_or_add_rPr(), font_for(v, self.font))
+                if size:
+                    r.font.size = Pt(size)
+                if i == 0:
+                    props = cell._element.get_or_add_tcPr()
+                    props.append(props.makeelement(qn('w:shd'), {qn('w:val'): 'clear', qn('w:color'): 'auto', qn('w:fill'): 'E8EEF9'}))
+                if widths:
+                    cell.width = Cm(widths[j])
+        head = t.rows[0]._tr.get_or_add_trPr()
+        head.append(head.makeelement(qn('w:tblHeader'), {}))
+        self.doc.add_paragraph().paragraph_format.space_after = Pt(4)
+        return t
+
+    def image(self, path, width_cm=14):
+        from docx.enum.text import WD_ALIGN_PARAGRAPH
+        from docx.shared import Cm
+        self.doc.add_picture(path, width=Cm(width_cm))
+        self.doc.paragraphs[-1].alignment = WD_ALIGN_PARAGRAPH.CENTER
+
+    def save(self):
+        self.doc.save(self.path)
+        print(f'{self.path}: {len(self.doc.paragraphs)} paragraphs, {len(self.doc.tables)} tables.')

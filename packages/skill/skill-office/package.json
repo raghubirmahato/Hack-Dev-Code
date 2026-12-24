@@ -48,6 +48,7 @@
     "@hackdevcode/dsh-session-data-persisted": "workspace:*"
   },
   "dependencies": {
+    "@hackdevcode/dsh-home-paths": "workspace:*",
     "@hackdevcode/schemastery": "workspace:~",
     "yaml": "^2.4.2"
   }
