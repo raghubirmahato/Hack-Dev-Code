@@ -21,7 +21,9 @@ photograph, natural skin with visible pores". More for a shot: "from": a 3D stil
 another picture, "take": 2 for another movement of the same picture; "into": how it begins (cut, dissolve, brush, ink ...); "at": [x, y] of its words. For the film: "size": "3840x2160", "wide": false to keep places mono.
 
 What is made is kept in film-parts and used again: change one shot and only that one is made anew. --quick shows movement fast and a little
-soft; the same file without it then gives the same movement in full quality. Three shots of three seconds take about 8 minutes quick, 16 in full.
+soft; the same file without it then gives the same movement in full quality. Both are Full HD films to deliver; when
+somebody asks for a quick one, --quick is it. On a laptop card two shots of three seconds take about 8 minutes quick and 12 in full, three
+about 11 and 16; a picture that has to be painted again adds one or two.
 """
 import hashlib
 import json
@@ -167,6 +169,18 @@ def paint(told, folder, quick):
     return seeds, wrong
 
 
+def even(x, level):
+    """Bring a sound to a level in dB, measured where it sounds: models make a breath as quiet as it is, and a score as loud as it can be."""
+    import numpy as np
+    x = np.asarray(x, float)
+    size = 2400
+    blocks = np.sqrt((x[:len(x) // size * size].reshape(-1, size * x.shape[1]) ** 2).mean(1))
+    now = 20 * np.log10(max(1e-6, float(np.sqrt((blocks[blocks >= np.quantile(blocks, .6)] ** 2).mean()))))
+    gain = 10 ** (min(26.0, level - now) / 20)
+    peak = float(np.abs(x).max()) * gain
+    return np.tanh(x * gain) if peak > .9 else x * gain
+
+
 def main(argv):
     names = [a for a in argv if not a.startswith('--')]
     if not names or not os.path.exists(names[0]):
@@ -204,10 +218,13 @@ def main(argv):
     takes, later = {i: t for i, (t, _) in later.items()}, {i: f for i, (_, f) in later.items()}
     clips = plan(told, folder, quick, seeds, takes)[1]
 
-    w, h = (1280, 720) if quick else map(int, told.get('size', '1920x1080').lower().split('x'))
+    w, h = map(int, told.get('size', '1920x1080').lower().split('x'))   # Also a quick film is delivered in full size, only a little softer.
+    for c in clips:   # The size is on purpose here, so the film need not warn about it.
+        if quick and not os.path.exists(c['out'] + '.large.mp4'):
+            subprocess.run(['ffmpeg', '-v', 'error', '-y', '-i', c['out'], '-vf', f'scale={w}:{h}:force_original_aspect_ratio=increase:flags=lanczos,crop={w}:{h},unsharp=5:5:.5', '-c:v', 'libx264', '-crf', '15', '-pix_fmt', 'yuv420p', c['out'] + '.large.mp4'], check=True)
     film, at = edit.Film(w, h, 24), []
     for s, c in zip(told['shots'], clips):
-        at.append(film.shot(c['out'], c['seconds'] - .5, into=s.get('into', 'dissolve') if at else 'cut'))
+        at.append(film.shot(c['out'] + ('.large.mp4' if quick else ''), c['seconds'] - .5, into=s.get('into', 'dissolve') if at else 'cut'))
         if s.get('words'):
             x, y = s.get('at') or (.5, .84)
             sec = c['seconds'] - .5
@@ -219,9 +236,9 @@ def main(argv):
             a, b = int(.2 * sound.RATE), int(.5 * sound.RATE)
             x[:a] *= np.linspace(0, 1, a)[:, None]
             x[-b:] *= np.linspace(1, 0, b)[:, None]
-            mix.add(x, max(0.0, t - .1), .8, bus='place')
+            mix.add(even(x, -21), max(0.0, t - .1), 1.0, bus='place')
     if music:
-        mix.add(sound.load(music['out'], mono=False), 0, .75, bus='music')
+        mix.add(even(sound.load(music['out'], mono=False), -27), 0, 1.0, bus='music')   # Under what is seen, never over it.
     out, wav = name + ('-quick.mp4' if quick else '.mp4'), os.path.join(folder, 'mix.wav')
     mix.save(wav, fade=1.0)
     film.save(out, wav, grain=3, look=None, vignette=False, fade=.6)

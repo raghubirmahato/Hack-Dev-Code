@@ -156,13 +156,14 @@ def painted():
         print('Painted and photographic films: not yet; missing:', '; '.join(lack))
     else:
         print(f'Painted and photographic films: READY, everything is in {painter.folder()}\n  Write film.json (kit.py story prints the form) and run: kit.py story film.json [--quick]. It paints, animates, checks,\n'
-              '  adds sound and music and cuts, all by itself: start it in the background and wait for it. Use its parts only for what it cannot do.')
+              '  repairs, adds sound and music and cuts, in Full HD also with --quick. Two quick shots take about 8 minutes; the same film put together\n'
+              '  by hand from paint, animate, hear and score took 35 to 40. Start it in the background; no need to look for models or read the code.')
 
 
 def helps(words_):
     """Signatures and first lines, read from the files, so nothing has to be imported."""
     shown = 0
-    for name in ('model', 'cine', 'world', 'places', 'people', 'hair', 'motion', 'drawn', 'collage', 'letters', 'paint', 'library', 'sound', 'edit', 'review', 'post', 'desk', 'edits'):
+    for name in ('story', 'painter', 'recordist', 'judge', 'model', 'cine', 'world', 'places', 'people', 'hair', 'motion', 'drawn', 'collage', 'letters', 'paint', 'library', 'sound', 'edit', 'review', 'post', 'desk', 'edits'):
         if not os.path.exists(os.path.join(HERE, name + '.py')):
             continue
         tree = ast.parse(open(os.path.join(HERE, name + '.py'), encoding='utf8').read())

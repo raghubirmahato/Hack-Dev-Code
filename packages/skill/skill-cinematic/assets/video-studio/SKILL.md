@@ -32,7 +32,7 @@ Run `doctor` first. `help` and `example` tell everything needed; reading the kit
 6. **Score and cut** in `film.py`, then `check` it, take a few frames with `edit.frame()`, look at them, and fix what is wrong.
 7. **Deliver** the file with its length and size, and say honestly what is not as good as asked.
 
-**The best look, first choice for painted and photographic films:** `kit.py story film.json` makes all of it from one description (`kit.py story` prints the form). Single steps: `kit.py guide paint`.
+**Painted or photographic films, first choice when `doctor` says READY:** `kit.py story film.json [--quick]` makes all of it in Full HD (`kit.py story` prints the form). By hand takes far longer.
 
 ## Pick the style
 
