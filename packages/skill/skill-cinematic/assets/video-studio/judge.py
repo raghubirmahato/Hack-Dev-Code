@@ -5,6 +5,7 @@
 
 Qwen3-VL-4B by Alibaba (Apache 2.0). It runs in pieces like the painter.
 """
+import copy
 import json
 import os
 import sys
@@ -89,6 +90,31 @@ class Eye:
         return [v / max(1e-9, sum(p)) for v in p]
 
 
+    def facts(self, picture, questions):
+        """How sure it is of the first answer to each (question, answers). It looks at the picture once and keeps what it saw, so more questions cost little."""
+        torch, end = self.torch, self.read.convert_tokens_to_ids('<|vision_end|>')
+        x, out = self.ready(picture, ''), []
+        n = int((x['input_ids'][0] == end).nonzero()[-1]) + 1
+        with torch.no_grad():
+            seen = self.net(**{k: v[:, :n] if k in ('input_ids', 'attention_mask', 'mm_token_type_ids') else v for k, v in x.items()}, use_cache=True, logits_to_keep=1).past_key_values
+            at = n + int(self.net.model.rope_deltas.reshape(-1)[0])
+            for a in range(0, len(questions), 6):   # Several questions in one go: fetching the network again for each would take longer than thinking.
+                some = questions[a:a + 6]
+                ids = [self.read(f'{q}<|im_end|>\n<|im_start|>assistant\n').input_ids for q, _ in some]
+                m = max(map(len, ids))
+                rows = torch.tensor([r + [self.read.pad_token_id or 0] * (m - len(r)) for r in ids], device='cuda')
+                mask = torch.tensor([[1] * (n + len(r)) + [0] * (m - len(r)) for r in ids], device='cuda')
+                copy_ = copy.deepcopy(seen)
+                copy_.batch_repeat_interleave(len(some))
+                y = self.net(input_ids=rows, past_key_values=copy_, attention_mask=mask, position_ids=(at + torch.arange(m, device='cuda')).expand(3, len(some), m), use_cache=True).logits
+                for k, (_, answers) in enumerate(some):
+                    z = y[k, len(ids[k]) - 1].float().softmax(-1)
+                    p = [float(sum(z[self.read.encode(w)[0]] for w in {v, v.lower()})) for v in answers]
+                    out.append(p[0] / max(1e-9, sum(p)))
+                del copy_, y
+        return out
+
+
 def question(what, right):
     """'oars', 2 -> a question it answers reliably, and the answers to weigh. Counting works; "find the mistake" does not: it praises everything."""
     if what.rstrip().endswith('?'):
@@ -114,7 +140,7 @@ def main(argv):
         return 0
     told = []
     for j in jobs:   # {"image": path, "check": {"oars": 2, "Is somebody standing in the water?": "no"}}
-        told.append({what: round(e.sure(j['image'], *question(what, right))[0], 3) for what, right in j['check'].items()})
+        told.append({what: round(v, 3) for what, v in zip(j['check'], e.facts(j['image'], [question(*c) for c in j['check'].items()]))})
         print('judge:', os.path.basename(j['image']), ', '.join(f'{k} {j["check"][k]}: {v:.0%}' for k, v in told[-1].items()), flush=True)
     json.dump(told, open(argv[argv.index('--out') + 1], 'w', encoding='utf-8'))
     return 0

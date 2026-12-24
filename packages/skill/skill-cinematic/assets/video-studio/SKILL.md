@@ -4,7 +4,15 @@ description: Make or edit any video, animation, 3D scene or 3D model with Blende
 
 # Video studio
 
-You direct, build, shoot, score and cut. Everything runs through one command in this skill's folder (`KIT` below):
+**A photographic, painted or animated film from words?** Four steps, nothing else first:
+1. `python KIT/kit.py doctor`. If it says READY, do not search for models.
+2. `kit.py story` prints the form. Write `film.json`.
+3. `kit.py story film.json [--quick]` in the background does everything, in Full HD.
+4. Look once at the sheet. A clearly wrong shot: change its words, run once more. Then hand it over and say what is not perfect.
+
+The rest is for 3D, drawn films and editing.
+
+Everything runs through one command in this skill's folder (`KIT` below):
 
 ```sh
 python KIT/kit.py doctor                       # Blender, FFmpeg, numpy: what is there
@@ -18,21 +26,19 @@ python KIT/kit.py run film.py                  # sound and edit
 python KIT/kit.py check film.mp4               # test the result
 ```
 
-Run `doctor` first. `help` and `example` tell everything needed; reading the kit's own code only costs time. Start from the nearest `example` (forest: `walk`, `close`, `ferns`, `dawn`; `street`, `stroll`, `night`, `living`, `kitchen`, `talk`, `coast`, `product`, `chart`; drawn: `evening`, `glance`, `umbrella`; `cutouts`): they are tested, and list the assets they need. If something is missing, say what and how large it is, and ask before installing it. No `python`? Blender brings one: `<Blender folder>/<version>/python/bin/python`.
+`help` and `example` tell everything needed; never read the kit's own code. Start from the nearest `example` (forest: `walk`, `close`, `ferns`, `dawn`; `street`, `stroll`, `night`, `living`, `kitchen`, `talk`, `coast`, `product`, `chart`; drawn: `evening`, `glance`, `umbrella`; `cutouts`): tested, and they list their assets. If something is missing, say what and how large it is, and ask before installing. No `python`? Use Blender's: `<Blender>/<version>/python/bin/python`.
 
 **Clips or a recording to edit?** `kit.py reel` (or `talk`) is your first step after `read_audio`, before any study: it repairs, cuts, grades, captions and delivers in a minute. Hand that over, then improve it with `kit.py guide edit`.
 
 ## How to work
 
 1. **Understand.** With a reference video, run `kit.py brief video.mp4 study` and look at every contact sheet with `read_image`: note light direction, palette, lens, camera moves, shot lengths, what each cut or sound marks. Copy the *craft*, not protected characters, logos, music or a real person's face.
-2. **Write the shot list** in a file: for each shot its seconds, what is seen, the one thing the eye should land on, light, lens, camera move, and its sound. A 15 s film needs 5-9 shots. Vary size: wide, medium, close, detail.
+2. **Write the shot list** in a file: for each shot its seconds, what is seen, the one thing the eye should land on, light, lens, camera move, and its sound. A 15 s film needs 5-9 shots. Vary size.
 3. **Build** one function per shot in `scene.py`. Start from the building blocks, then add what makes it *this* place.
-4. **Look.** Render a still of every shot and open it with `read_image`. Compare it with the shot list and judge it hard (list below). Fix and repeat; two to four rounds is normal.
-5. **Shoot** at `--quality good` (Full HD) in the background, `final` for the version you deliver. Draft is half size and only for stills: a film from drafts looks blurry and will be rejected. Always deliver at least 1080p at 24 fps. If `shot` reports the processor, say so. Frames already made are kept, so a stopped render continues.
-6. **Score and cut** in `film.py`, then `check` it, take a few frames with `edit.frame()`, look at them, and fix what is wrong.
-7. **Deliver** the file with its length and size, and say honestly what is not as good as asked.
-
-**Painted or photographic films, first choice when `doctor` says READY:** `kit.py story film.json [--quick]` makes all of it in Full HD (`kit.py story` prints the form). By hand takes far longer.
+4. **Look.** Render a still of every shot and open it with `read_image`. Judge it hard against the shot list (list below), fix and repeat, two to four rounds.
+5. **Shoot** at `--quality good` (Full HD) in the background, `final` for the version you deliver. Draft is half size and only for stills. Always deliver at least 1080p at 24 fps. If `shot` reports the processor, say so. A stopped render continues where it was.
+6. **Score and cut** in `film.py`, then `check` it, take a few frames with `edit.frame()`, look, and fix.
+7. **Deliver** the file; say honestly what is not as good as asked.
 
 ## Pick the style
 

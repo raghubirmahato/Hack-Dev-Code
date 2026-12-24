@@ -156,7 +156,7 @@ def painted():
         print('Painted and photographic films: not yet; missing:', '; '.join(lack))
     else:
         print(f'Painted and photographic films: READY, everything is in {painter.folder()}\n  Write film.json (kit.py story prints the form) and run: kit.py story film.json [--quick]. It paints, animates, checks,\n'
-              '  repairs, adds sound and music and cuts, in Full HD also with --quick. Two quick shots take about 8 minutes; the same film put together\n'
+              '  repairs, adds sound and music and cuts, in Full HD also with --quick. Two quick shots take about 10 minutes; the same film put together\n'
               '  by hand from paint, animate, hear and score took 35 to 40. Start it in the background. These two steps are\n  all: do not look for models, read the code, paint stills first or mix the sound again; at the end it says what it has checked and what is left to do.')
 
 

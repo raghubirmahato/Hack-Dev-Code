@@ -14,17 +14,17 @@ film.json:
                 "words": "I walked home slowly", "seconds": 3}, ...]}
 
 check is how mistakes are found: count everything that must not be doubled or missing, above all the things people hold and sit in (oars 2, boats 1,
-umbrellas 1), and ask yes-or-no questions. In a picture that fails only the
-mistake is painted anew; if that does not help, the whole picture, up to four tries, and the best is kept.
+umbrellas 1), and ask yes-or-no questions about what matters, colours too ("Is the tea brown?": "yes"). Extra arms, legs, spouts and wheels are looked for anyway. In a picture that fails only the
+mistake is painted anew; if that does not help, the whole picture, up to four tries (quick: two), and the best is kept.
 place is what all shots share. people: persons parted by semicolons, each beginning with the name that see uses; they are painted first, on their own.
 style, people and at least one shot with see and move are needed; the rest may be left out. For a photograph say so in style: "85 mm
-photograph, natural skin with visible pores". More for a shot: "from": a 3D still or picture that gives its camera and pose; "seed": 2 for
+photograph, natural skin with visible pores". More for a shot: "picture": your own finished picture, used as it is; "from": a 3D still or picture that gives its camera and pose; "seed": 2 for
 another picture, "take": 2 for another movement of the same picture; "into": how it begins (cut, dissolve, brush, ink ...); "at": [x, y] of its words. For the film: "out": "baker.mp4", "size": "3840x2160", "wide": false to keep places mono.
 
 What is made is kept in film-parts and used again: change one shot and only that one is made anew. --quick shows movement fast and a little
 soft; the same file without it then gives the same movement in full quality. Both are Full HD films to deliver; when
-somebody asks for a quick one, --quick is it. On a laptop card two shots of three seconds take about 8 minutes quick and 12 in full, three
-about 11 and 16; a picture that has to be painted again adds one or two.
+somebody asks for a quick one, --quick is it. On a laptop card two shots of three seconds take about 10 minutes quick and 13 in full, three
+about 14 and 19; a picture that has to be painted again adds one or two.
 """
 import hashlib
 import json
@@ -64,6 +64,20 @@ def sheet(told, folder):
     say = f"Character sheet: {len(each)} {'person' if len(each) == 1 else 'people'} standing side by side, full figure from head to feet, facing us, arms at their sides, holding nothing, on a plain light grey ground, nothing else. {'; '.join(each)}. {told['style'].rstrip('.')}. No text."
     seed = int(told.get('seed') or 7)
     return dict(prompt=say, refs=[], out=os.path.join(folder, f'people-{key(say, seed)}.png'), seed=seed, w=1280, h=704)
+
+
+# What painters build wrongly, asked for by name: "is anything wrong?" finds nothing, "does the kettle have two spouts?" does.
+PARTS = [(r'kettle|tea ?pot|watering can', 'Does the {} have two spouts?'), (r'bicycle|bike|motorbike|scooter', 'Does the {} have more than two wheels?'),
+         (r'horse|pony|donkey|cow|buffalo|goat|sheep|dog|cat|deer|elephant|yak', 'Does the {} have more than four legs?'), (r'guitar|violin|sitar|sarangi|ukulele', 'Does the {} have more than one neck?'),
+         (r'umbrella|parasol', 'Does the {} have two handles?')]
+
+
+def parts(told, shot):
+    """The questions about the build of what is in a shot."""
+    asks = {ask.format(m.group(0).lower()): 'no' for words, ask in PARTS for m in [re.search(rf'\b({words})\b', shot['see'], re.I)] if m}
+    if who(told.get('people', ''), shot['see']):
+        asks['Does anybody have more than two arms or hands?'] = 'no'
+    return asks
 
 
 def counted(check):
@@ -109,7 +123,7 @@ def plan(told, folder, quick, seeds, takes=None, chosen=None):
         say += f"{s['see'].rstrip('.')}. {('Place: ' + told['place'].rstrip('.') + '. ') if told.get('place') else ''}{('Who is who: ' + here.rstrip('.') + '. Nobody else is in the picture. ') if here else ''}{counted(s.get('check'))}{style.rstrip('.')}. One single picture that fills the whole frame to every edge, without a border, without text."
         seed, sec = int(s.get('seed') or 7) + 100 * seeds[i - 1], min(4.5, float(s.get('seconds') or 3))
         picture = os.path.join(folder, f'shot{i}-{key(say, refs, seed)}.png')
-        used = (chosen or {}).get(i - 1, picture)
+        used = os.path.join(base, s['picture']) if s.get('picture') else (chosen or {}).get(i - 1, picture)
         take = int(s.get('take') or 1) + (takes or {}).get(i - 1, 0)
         clip = os.path.join(folder, f"shot{i}-{key(used, s['move'], sec, take)}{'-quick' if quick else ''}.mp4")
         pictures.append(dict(prompt=say, refs=refs, out=picture, seed=seed, w=1376, h=768, trim=[1280, 704]))   # The mover's size after a rim is cut off: painted films tend to grow a paper border.
@@ -164,11 +178,12 @@ def moved(told, clips, which, folder):
 
 def paint(told, folder, quick):
     """Paint the people, then every shot; look, and paint again what is wrong."""
-    shots, tries = told['shots'], 4
+    shots, tries = told['shots'], 2 if quick else 4   # Quick: one picture and one correction. The same file in full looks further.
     make('paint', [sheet(told, folder)], folder)
     memory = os.path.join(folder, 'seen.json')
     seen = json.load(open(memory, encoding='utf-8')) if os.path.exists(memory) else {}
-    chosen, wrong, found, open_ = {}, {}, {i: [] for i in range(len(shots))}, list(range(len(shots)))
+    chosen = {i: os.path.join(os.path.dirname(folder), s['picture']) for i, s in enumerate(shots) if s.get('picture')}
+    wrong, found, open_ = {}, {i: [] for i in range(len(shots))}, [i for i, s in enumerate(shots) if not s.get('picture')]
     for n in range(tries):
         fresh, now = plan(told, folder, quick, [n // 2] * len(shots))[0], {}
         for i in open_:   # Every second try mends the one before; if that is a copy of another shot, only a new picture helps.
@@ -220,10 +235,13 @@ def main(argv):
     import sound
     path, quick, t0 = os.path.abspath(names[0]), '--quick' in argv, time.time()
     told = json.load(open(path, encoding='utf-8'))
-    lost = [k for k in ('style', 'shots') if not told.get(k)] + [f'shot {i}: {k}' for i, s in enumerate(told.get('shots') or [], 1) for k in ('see', 'move') if not s.get(k)]
+    lost = [f'shot {i}: there is no picture {s["picture"]}' for i, s in enumerate(told.get('shots') or [], 1) if s.get('picture') and not os.path.exists(os.path.join(os.path.dirname(path), s['picture']))]
+    lost += [k for k in ('style', 'shots') if not told.get(k)] + [f'shot {i}: {k}' for i, s in enumerate(told.get('shots') or [], 1) for k in ('see', 'move') if not s.get(k)]
     if lost:
         print('story: these are missing:', ', '.join(lost))
         return 2
+    for s in told['shots']:
+        s['check'] = {**(s.get('check') or {}), **parts(told, s)}
     name = os.path.splitext(path)[0]
     folder = name + '-parts'
     os.makedirs(folder, exist_ok=True)
@@ -283,7 +301,7 @@ def main(argv):
     if any(sounds) or music:
         x = np.asarray(sound.load(wav, mono=False), float)
         print(f"story: the sound is balanced and ready: places at -21 dB, music under them at -27 dB, loudest point {20 * np.log10(max(1e-6, float(np.abs(x).max()))):.0f} dB.")
-    print(f'story: only this is left: look once at {sheet}: faces, hands, one of each thing. If a shot is wrong, change its words or "seed" in {path} and run the same command: only that shot is made again. If it is right, the film is finished; hand over {out}.')
+    print(f'story: only this is left: look once at {sheet}: faces, hands, one of each thing. If a shot is wrong, change its words or "seed" in {path} and run the same command: only that shot is made again. If it is right, the film is finished; hand over {out}. More than one more round is only for who asks for it.')
     return 0
 
 

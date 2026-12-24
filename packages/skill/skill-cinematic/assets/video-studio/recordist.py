@@ -67,6 +67,18 @@ def write(path, x):
         f.writeframes(x.reshape(-1).view(np.uint8).reshape(-1, 4)[:, :3].tobytes())
 
 
+def around(x, seed=0, long=.03, amount=.5):
+    """What reaches the ears from the sides: the sound itself through thirty milliseconds of fading noise. Added on the left and taken away
+    on the right it makes a place wide, disappears on one loudspeaker, and costs nothing; to imagine a second side took as long as the first."""
+    n = int(RATE * long)
+    f = np.random.default_rng(seed).normal(size=n) * np.exp(-np.arange(n) / (n / 5))
+    size = len(x) + n
+    F = np.fft.rfft(f, size)
+    F /= np.maximum(np.abs(F), 1e-9)   # Every pitch as loud as before, only at another moment.
+    F[np.fft.rfftfreq(size, 1 / RATE) < 150] = 0   # Low sound has no side.
+    return np.fft.irfft(np.fft.rfft(x, size) * F, size)[:len(x)] * amount
+
+
 class Recordist:
     def __init__(self, memory=None, ram=None):
         import painter
@@ -180,22 +192,20 @@ class Recordist:
                 a, steps = time.time(), j.get('steps') or 25   # A judge that listens (CLAP) scored 25 like 100.
                 sigma = torch.linspace(1, 0, steps + 1)[:-1]
                 sigma = 5 * sigma / (1 + 4 * sigma)
-                sides = []
-                for side in range(2 if j.get('wide') else 1):
-                    # Always 30 seconds, as it was trained: shorter ones scored 44 instead of 100 percent.
-                    z = torch.randn(1, 128, 1500, generator=torch.Generator('cpu').manual_seed((j.get('seed') or 0) + side * 7919), dtype=torch.float32).to('cuda')
-                    ctx = lin('txt_emb.2', F.gelu(lin('txt_emb.1', torch.stack([words[i], words[-1]])), approximate='tanh'))
-                    for q in range(steps):
-                        yes, no = net(z.expand(2, -1, -1), sigma[q].to('cuda') * 1000, ctx).float()
-                        z = z + (no + 4.0 * (yes - no))[None] * float((sigma[q + 1] if q + 1 < steps else 0) - sigma[q])
-                    sides.append(z.cpu())
-                raw.append(sides)
+                # Always 30 seconds, as it was trained: shorter ones scored 44 instead of 100 percent.
+                z = torch.randn(1, 128, 1500, generator=torch.Generator('cpu').manual_seed(j.get('seed') or 0), dtype=torch.float32).to('cuda')
+                ctx = lin('txt_emb.2', F.gelu(lin('txt_emb.1', torch.stack([words[i], words[-1]])), approximate='tanh'))
+                for q in range(steps):
+                    yes, no = net(z.expand(2, -1, -1), sigma[q].to('cuda') * 1000, ctx).float()
+                    z = z + (no + 4.0 * (yes - no))[None] * float((sigma[q + 1] if q + 1 < steps else 0) - sigma[q])
+                raw.append(z.cpu())
                 self.say(f"imagined in {time.time() - a:.0f} s: {j['prompt'][:60]}")
             keep.clear(); big.clear(); st.give_way()   # The network has done its work.
-            for j, sides in zip(jobs, raw):
+            for j, z in zip(jobs, raw):
                 n = int(RATE * min(30.0, float(j.get('seconds') or 10)))
-                sides = [listen(z[:, :, :min(z.shape[2], math.ceil(n / 960) + 40)].to('cuda'))[:n] for z in sides]
-                x = np.stack([sides[0] * .85 + sides[1] * .4, sides[0] * .85 - sides[1] * .4], 1) if len(sides) > 1 else np.stack([sides[0]] * 2, 1)
+                x = listen(z[:, :, :min(z.shape[2], math.ceil(n / 960) + 40)].to('cuda'))[:n]
+                side = around(x, j.get('seed') or 0) if j.get('wide') else x * 0
+                x = np.stack([x * .85 + side, x * .85 - side], 1) if j.get('wide') else np.stack([x] * 2, 1)
                 self.say(f"{j.get('out') or 'sound'}: {n / RATE:.1f} s")
                 if j.get('out'):
                     write(j['out'], x * min(1.0, .95 / max(1e-6, np.abs(x).max())))

@@ -392,7 +392,7 @@ class Film:
             music = ['-i', sound] if sound else []
             # One steady gain to -14 LUFS, then catch peaks: the balance of quiet and loud stays as it was mixed.
             gain = max(-20, min(20, -14 - loudness(sound)['loudness'])) if sound else 0
-            tail = ['-map', f'{len(parts) + masks + len(self.written)}:a', '-af', f'volume={gain:.2f}dB,alimiter=limit=0.82:level=disabled', '-ar', RATE, '-c:a', 'aac', '-b:a', '256k'] if sound else []
+            tail = ['-map', f'{len(parts) + masks + len(self.written)}:a', '-af', f'volume={gain:.2f}dB,aresample=192000,alimiter=limit=0.75:attack=2:release=60:level=disabled', '-ar', RATE, '-c:a', 'aac', '-b:a', '256k'] if sound else []
             rate_ = round(self.w * self.h * self.fps * .00026)  # Film grain must not make a file nobody can send.
             made = [*args, *music, '-filter_complex', ';'.join(graph), '-map', '[out]', *tail, '-t', f'{self.at:.4f}']
             end = ['-maxrate', f'{rate_}k', '-bufsize', f'{rate_ * 2}k', '-movflags', '+faststart', path]
