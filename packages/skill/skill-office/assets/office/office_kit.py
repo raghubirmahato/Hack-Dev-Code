@@ -26,7 +26,7 @@ WORKBOOKS
     p = b.table('Costs', 'Costs', ['Item', 'Rs'], rows, total=True)        # a formatted table, with a SUM row when total is set
     b.chart(p, 'column', 'Revenue per month')             # below its table and just as wide: column, bar, line, pie
     b.note(p, 'Line 79 was left out: units are missing.')
-    b.save()                                              # then document_recalculate, so that viewers show the results
+    b.save()                                              # prints what every total must be; then document_recalculate, so that viewers show the results
 
 LETTERS AND REPORTS (Latin, Devanagari and other scripts get a font that has them)
     t = Doc('letter.docx', lang='ne')                     # A4
@@ -397,7 +397,7 @@ class Book:
 
     def __init__(self, path):
         from openpyxl import Workbook
-        self.path, self.wb, self.spots, self.faults = path, Workbook(), {}, []
+        self.path, self.wb, self.spots, self.faults, self.checked = path, Workbook(), {}, [], []
         self.wb.remove(self.wb.active)
 
     def sheet(self, name):
@@ -418,6 +418,20 @@ class Book:
                 return datetime.datetime.strptime(t, '%Y-%m-%d')
             return t if t else None
         return v
+
+    @staticmethod
+    def _number(ws, i, j):
+        """The number in a cell, also of a plain sum or product of cells in its row, such as =D2*E2; None for anything else."""
+        v = ws.cell(i, j).value
+        if isinstance(v, str) and v.startswith('='):
+            known = re.sub(r'\$?([A-Z]{1,2})\$?(\d+)', lambda m: repr(ws[m[1] + m[2]].value), v[1:])
+            if not re.fullmatch(r'[\d.e+\-*/() ]+', known):
+                return None
+            try:
+                v = eval(known, {'__builtins__': {}})   # Digits and arithmetic signs only.
+            except (SyntaxError, ZeroDivisionError, TypeError):
+                return None
+        return v if isinstance(v, (int, float)) and not isinstance(v, bool) else None
 
     def data(self, name, headers, rows):
         """Plain rows as an Excel table. Text that is a number or a date becomes one."""
@@ -479,6 +493,12 @@ class Book:
             self.faults.append(f'rows {bad[:6]} of {data["sheet"]} have no date and are in no month')
         keys = sorted({a.replace(day=1) for a, _ in got if isinstance(a, datetime.datetime)} if monthly else {a for a, _ in got if a is not None}, key=lambda k: (str(type(k)), k))
         names = sorted({str(b) for _, b in got if b is not None})
+        numbers = [self._number(src, i, v) for i in range(2, data['rows'] + 1)]
+        lost = [i for i, (n, (a, b)) in enumerate(zip(numbers, got), 2) if n is None or a is None or b is None or i in bad]
+        if lost:
+            self.faults.append(f'rows {lost[:6]} of {data["sheet"]} count in no total: a date, a name or a number is missing, or the number is a formula that only Excel can work out')
+        summed = sum(n for i, n in enumerate(numbers, 2) if i not in lost)
+        self.checked.append(f'{ws.title}: {len(keys)} rows by {len(names)} columns; the total must show {summed:,.10g}, the sum of {len(numbers) - len(lost)} of {len(numbers)} rows of {data["sheet"]}')
         top = self._title(ws, title)
         headers = [rows.split(':')[0].capitalize() if not monthly else 'Month', *names, 'Total']
         for j, h in enumerate(headers, 1):
@@ -580,7 +600,7 @@ class Book:
             ws.sheet_properties.pageSetUpPr.fitToPage = True
         self.wb.save(self.path)
         n = sum(str(c.value).startswith('=') for ws in self.wb.worksheets for row in ws.iter_rows() for c in row if c.value is not None)
-        print(f'{self.path}: sheets {", ".join(self.wb.sheetnames)}; {n} formulas.' + (' To know:\n  ' + '\n  '.join(self.faults) if self.faults else ''))
+        print(f'{self.path}: sheets {", ".join(self.wb.sheetnames)}; {n} formulas.' + ''.join(f'\n  {line}' for line in self.checked) + ('\n  To know:\n  ' + '\n  '.join(self.faults) if self.faults else ''))
 
 
 class Doc:
