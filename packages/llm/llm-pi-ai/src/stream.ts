@@ -160,6 +160,36 @@ function responseFacts(
   }
 }
 
+/** A status, alone or as `<provider> API error (<status>)`, followed by nothing but a JSON body. */
+const STATUS_AND_JSON = /^(?:[^{]{0,80}\(([45]\d\d)\)|([45]\d\d))?:?\s*(\{[\s\S]*\})\s*$/u
+
+/** Wordings for a model that no retry brings back. */
+const MODEL_GONE = /\bmodel\b[\s\S]*\b(?:deprecated|retired|isn't included|is not included|no longer (?:available|supported))\b/iu
+
+/**
+ * Say plainly that a model is retired or not in the person's plan, and what to do; no retry helps with that. Other
+ * errors keep their whole body, which names the upstream and helps to find the cause.
+ * @param raw - pi-ai's rendered error text.
+ * @returns the sentence inside the JSON body with its status and the next step, or the text unchanged for other errors.
+ */
+export function modelGoneError(raw: string): string {
+  const match = STATUS_AND_JSON.exec(raw)
+  if (match === null) return raw
+  let body: unknown
+  try {
+    body = JSON.parse(match[3] ?? '')
+  } catch (_notJsonAfterAll) {
+    return raw
+  }
+  const field = (value: unknown, key: string): unknown => typeof value === 'object' && value !== null ? Reflect.get(value, key) : undefined
+  const error = field(body, 'error')
+  const said = [field(error, 'message'), field(body, 'message'), error].find(value => typeof value === 'string' && value.trim() !== '')
+  if (typeof said !== 'string') return raw
+  if (!MODEL_GONE.test(said)) return raw
+  const status = match[1] ?? match[2]
+  return `${said.trim()}${status === undefined ? '' : ` (HTTP ${status})`} Choose another model in the model menu.`
+}
+
 /**
  * Map a terminal pi-ai event to the harness finish reason.
  * @param message - the assistant message carried by the `done` or `error` event.
@@ -228,7 +258,7 @@ export function mapStopReason(
       // Ollama's wording names the registry path, not what to do about it.
       const text = NO_TOOL_SUPPORT.test(raw)
         ? `${raw}. Hack Dev Code needs a model that can call tools: choose one whose Ollama page lists "tools" (for example qwen3, llama3.1, mistral-nemo or gpt-oss) in Settings, Models.`
-        : raw
+        : modelGoneError(raw)
       return {
         kind: 'error',
         failure: {
