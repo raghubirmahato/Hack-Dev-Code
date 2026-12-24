@@ -295,7 +295,9 @@ export function apply(ctx: Context, config: Config = {}): void {
     name: 'tool:pwsh',
     order: ctx.systemPrompt.getSectionOrder('TOOL_PWSH'),
     text: 'Non-zero exits are reported as `[exit code: N]` markers; investigate failures before moving on. '
-      + 'On Windows a killed process settles as `[exit code: 1]` without a signal marker; treat a bare exit 1 after an interruption as a termination, not a command failure.',
+      + 'On Windows a killed process settles as `[exit code: 1]` without a signal marker; treat a bare exit 1 after an interruption as a termination, not a command failure. '
+      + 'A search (`rg`, `findstr`, `git grep`) that finds nothing also exits with 1 and prints nothing: that is its answer, not a failure. '
+      + 'Quotes inside `python -c` or `node -e` often break; for more than one line write a script file, or pipe a single-quoted here-string to `python -`.',
     retirement: 'The pwsh tool is no longer available. Its guidance no longer applies.',
   })
 

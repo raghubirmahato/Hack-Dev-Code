@@ -120,6 +120,56 @@ describe('sending speech to these models', () => {
     expect(routeIndic(says('w', 'ne'), says('i', 'ne'), says('', 'en'))(wav, 'auto')).toMatchObject({ text: 'i', inferenceSeconds: 3 })
     expect(routeIndic(says('w', 'hi'), says('i', 'hi'))(wav, 'auto')).toMatchObject({ text: 'i', inferenceSeconds: 2 })
   })
+
+  describe('while Nepali or Hindi goes on', () => {
+    const hears = (texts: { hi: string; ne: string }) => vi.fn<Transcribe>((_audio, language) => {
+      const own = language === 'hi' || language === 'ne' ? language : pickIndicLanguage(texts.hi, texts.ne)
+      return { text: texts[own], language: own, audioSeconds: 3, inferenceSeconds: 1 }
+    })
+
+    it('asks that language first and nobody else when its text is clear', () => {
+      const indic = hears(NEPALI), quick = says('q', 'ne'), whisper = says('w')
+      const route = routeIndic(whisper, indic, quick)
+      route(wav, 'auto')
+      expect(route(wav, 'auto')).toMatchObject({ text: NEPALI.ne, language: 'ne', inferenceSeconds: 1 })
+      expect(quick).toHaveBeenCalledOnce()
+      expect(indic).toHaveBeenLastCalledWith(wav, 'ne')
+    })
+
+    it('notices a change to the other language, and then asks that one first', () => {
+      let texts = NEPALI
+      const indic = vi.fn<Transcribe>((audio, language) => hears(texts)(audio, language))
+      const route = routeIndic(says('w'), indic, says('q', 'hi'))
+      route(wav, 'auto')
+      texts = HINDI
+      expect(route(wav, 'auto')).toMatchObject({ text: HINDI.hi, language: 'hi', inferenceSeconds: 3 })
+      expect(indic).toHaveBeenLastCalledWith(wav, 'hi')
+      route(wav, 'auto')
+      expect(indic.mock.calls.map(call => call[1]).slice(0, 4)).toEqual(['auto', 'ne', 'hi', 'hi'])
+    })
+
+    it('stays with the language when a short answer could be either', () => {
+      const short = '\u0928\u0947\u092A\u093E\u0932'
+      let texts = NEPALI
+      const route = routeIndic(says('w'), (audio, language) => hears(texts)(audio, language), says('q', 'hi'))
+      route(wav, 'auto')
+      texts = { hi: short, ne: short }
+      expect(route(wav, 'auto')).toMatchObject({ language: 'ne' })
+    })
+
+    it('returns to English, and forgets the other language', () => {
+      const indic = hears(NEPALI)
+      let first = 'ne'
+      const quick = vi.fn<Transcribe>(() => ({ text: 'open the door please', language: first, audioSeconds: 3, inferenceSeconds: 1 }))
+      const route = routeIndic(says('w'), indic, quick)
+      route(wav, 'auto')
+      first = 'en'
+      indic.mockReturnValue({ text: '\u0913\u092A\u0928 \u0926', language: 'ne', audioSeconds: 3, inferenceSeconds: 1 })
+      expect(route(wav, 'auto')).toMatchObject({ text: 'open the door please', language: 'en', inferenceSeconds: 2 })
+      route(wav, 'auto')
+      expect(indic).toHaveBeenCalledTimes(2)
+    })
+  })
 })
 
 describe('model files with added metadata', () => {

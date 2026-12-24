@@ -231,8 +231,11 @@ def even(x, level):
 
 def main(argv):
     names = [a for a in argv if not a.startswith('--')]
-    if not names or not os.path.exists(names[0]):
-        print(__doc__)
+    if not names:
+        print(__doc__)  # Asking for the form is no mistake.
+        return 0
+    if not os.path.exists(names[0]):
+        print(f'{names[0]} is not here. Write it first; kit.py story without a file prints the form.')
         return 2
     import numpy as np
     import edit

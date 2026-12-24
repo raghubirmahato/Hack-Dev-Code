@@ -1,8 +1,10 @@
 /** CPU Whisper inference and Silero VAD v5 segmentation, confined to the recognition process. */
 import { createRequire } from 'node:module'
+import { availableParallelism } from 'node:os'
 import type { Transcript } from '@hackdevcode/dsh-experimental-speech-to-text/types'
 import type { Config } from './config.ts'
-import { createIndicRecognizer } from './indic.ts'
+import { createIndicRecognizer, isClearlyIndic, pickIndicLanguage } from './indic.ts'
+import type { IndicLanguage } from './indic.ts'
 import { validateInput, WHISPER_LANGUAGES } from './input.ts'
 import { isDegenerateTranscript, textBeforeLoop } from './transcript-quality.ts'
 
@@ -83,7 +85,7 @@ export function routeTranscriber(fast: Transcribe, main: Transcribe): Transcribe
 }
 
 /** Whether a language has a model of its own. */
-function isIndic(language: string | undefined): boolean {
+function isIndic(language: string | undefined): language is IndicLanguage {
   return language === 'hi' || language === 'ne'
 }
 
@@ -91,25 +93,40 @@ function isIndic(language: string | undefined): boolean {
  * Send Hindi and Nepali to the models made for them. An explicit request goes there at once. With automatic detection
  * the quick model names the language when there is one, otherwise Whisper does; it may confuse the two languages with
  * each other, which the Indic models then settle, but hardly with English.
+ *
+ * After a Hindi or Nepali recording its model listens first, and clear text of its own language ends the search. That
+ * is safe: neither model wrote clear text for any of 80 English recordings.
  * @param whisper - transcriber for every language, itself possibly routed.
  * @param indic - transcriber that knows only Hindi and Nepali.
  * @param quick - Whisper tiny, asked first in automatic detection to spare the slow model.
  * @returns transcriber with the same contract as `whisper`.
  */
 export function routeIndic(whisper: Transcribe, indic: Transcribe, quick?: Transcribe): Transcribe {
+  let recent: IndicLanguage | undefined
   return (audio, language, initialPrompt) => {
     if (isIndic(language)) return indic(audio, language)
     if (language !== 'auto') return whisper(audio, language, initialPrompt)
+    const likely = recent
+    const again = likely === undefined ? undefined : indic(audio, likely)
+    if (likely !== undefined && again !== undefined && isClearlyIndic(likely, again.text)) return again
+    recent = undefined
     const first = quick?.(audio, language, initialPrompt)
-    if (first?.language === 'en' && plausibleFastTranscript(first)) return first
-    let spent = first?.inferenceSeconds ?? 0
+    let spent = (again?.inferenceSeconds ?? 0) + (first?.inferenceSeconds ?? 0)
+    if (first?.language === 'en' && plausibleFastTranscript(first)) return { ...first, inferenceSeconds: spent }
     if (!isIndic(first?.language)) {
       const heard = whisper(audio, language, initialPrompt)
       if (!isIndic(heard.language)) return { ...heard, inferenceSeconds: spent + heard.inferenceSeconds }
       spent += heard.inferenceSeconds
     }
-    const own = indic(audio, language)
-    return { ...own, inferenceSeconds: spent + own.inferenceSeconds }
+    if (likely === undefined || again === undefined) {
+      const own = indic(audio, language)
+      if (isIndic(own.language)) recent = own.language
+      return { ...own, inferenceSeconds: spent + own.inferenceSeconds }
+    }
+    // One model has listened already; only the other is still to be heard.
+    const other = indic(audio, likely === 'hi' ? 'ne' : 'hi')
+    recent = likely === 'hi' ? pickIndicLanguage(again.text, other.text, likely) : pickIndicLanguage(other.text, again.text, likely)
+    return { ...recent === likely ? again : other, inferenceSeconds: spent + other.inferenceSeconds }
   }
 }
 
@@ -407,9 +424,11 @@ function loadIndic(
 ): Transcribe | undefined {
   const { indicHiModel: hi, indicHiTokens: hiTokens, indicNeModel: ne, indicNeTokens: neTokens } = config
   if (hi === undefined || hiTokens === undefined || ne === undefined || neTokens === undefined) return undefined
+  // These models gain from twice the threads, unlike Whisper; half the processor stays free for everything else.
+  const threads = Math.max(config.threads, Math.min(config.threads * 2, Math.floor(availableParallelism() / 2)))
   const load = (model: string, tokens: string): WhisperRecognizerEngine => new sherpa.OfflineRecognizer({
     featConfig: nativeConfig.featConfig,
-    modelConfig: { nemoCtc: { model }, tokens, numThreads: config.threads, provider: 'cpu', debug: 0 },
+    modelConfig: { nemoCtc: { model }, tokens, numThreads: threads, provider: 'cpu', debug: 0 },
   })
   // Loaded at once: the files are only on computers of people who speak these languages, and a sentence should not wait.
   return buildTranscriber(
