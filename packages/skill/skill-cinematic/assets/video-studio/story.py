@@ -88,10 +88,14 @@ def parts(told, shot):
     return asks
 
 
+PERSONS = r'(people|persons?|wom[ae]n|m[ae]n|girls?|boys?|child(ren)?|figures?)\b'
+
+
 def counted(check):
-    """The counts of a check, as the painter should hear them from the start."""
-    many = [f'{k}: exactly {v}' for k, v in (check or {}).items() if isinstance(v, int) and not isinstance(v, bool)]
-    return f"In the whole picture, also far away in the background, {', '.join(many)}. " if many else ''
+    """The counts of a check, as the painter should hear them from the start. Not of people, and without a word about the
+    background: "also far away in the background, people: exactly 1" made it paint strangers there, in 5 of 6 pictures."""
+    many = [f'{k}: exactly {v}' for k, v in (check or {}).items() if isinstance(v, int) and not isinstance(v, bool) and not re.match(PERSONS, k, re.I)]
+    return f"There are {', '.join(many)}. " if many else ''
 
 
 def mend(picture, check, faults, out, seed):
@@ -127,7 +131,8 @@ def plan(told, folder, quick, seeds, takes=None, chosen=None):
         here = who(people, s['see'])
         if cast and here:
             refs.append(cast['out'])
-            say += f'The people of image {len(refs)}, with exactly the same faces, hair and clothes and in the same way of painting, now in a real scene and in new poses. '
+            one = len([p for p in here.split(';') if p.strip()]) == 1
+            say += (f'The one person of image {len(refs)}, alone, with exactly the same face, hair and clothes' if one else f'The people of image {len(refs)}, alone together, with exactly the same faces, hair and clothes') + ' and in the same way of painting, now in a real scene and in new poses. '
         say += f"{s['see'].rstrip('.')}. {('Place: ' + told['place'].rstrip('.') + '. ') if told.get('place') else ''}{('Who is who: ' + here.rstrip('.') + '. Nobody else is in the picture. ') if here else ''}{counted(s.get('check'))}{style.rstrip('.')}. One single picture that fills the whole frame to every edge, without a border, without text."
         seed, sec = int(s.get('seed') or 7) + 100 * seeds[i - 1], min(4.5, float(s.get('seconds') or 3))
         picture = os.path.join(folder, f'shot{i}-{key(say, refs, seed)}.png')
