@@ -9,12 +9,12 @@
 3. Run a set:
 
 ```sh
-pnpm run eval -- --set coding-basic --mode single,hackdev,swarm --label baseline-2026-12
+pnpm run eval --set coding-basic --mode single,hackdev,swarm --label baseline-2026-12
 ```
 
 | Option | Meaning |
 |---|---|
-| `--set <name>` | Task set: `coding-basic`, `coding-hard`, `tool-use` or `local-model`. |
+| `--set <name>` | Task set: `coding-basic`, `coding-hard`, `deep`, `tool-use` or `local-model`. |
 | `--mode <list>` | `single`, `hackdev`, `swarm`, separated by commas or spaces. Default `single`. |
 | `--patch <file>` | A profile overlay passed to the CLI as `--patch`, usually to choose the model (repeatable). Without one, the headless profile's default model is used. |
 | `--tasks <ids>` | Run only these task ids. |
@@ -31,7 +31,7 @@ A model overlay is an ordinary profile patch. [scripts/eval/models/](../scripts/
 
 ```powershell
 $env:TOKEN_HARBOR_API_KEYS = '<key>,<key>'
-pnpm run eval -- --set coding-basic --mode 'single,hackdev,swarm' --patch scripts/eval/models/token-harbor.example.yml
+pnpm run eval --set coding-basic --mode 'single,hackdev,swarm' --patch scripts/eval/models/token-harbor.example.yml
 ```
 
 In PowerShell, quote the mode list: unquoted, `a,b` becomes an array. The harness accepts commas or spaces between modes either way.
@@ -50,6 +50,8 @@ Token counts are summed from the `step_end` events of the CLI's `--json` stream.
 - **`coding-basic`**: five small Node.js tasks (fix a bug, fix two off-by-one errors, implement a function to a specification, rename a function across files, add a command-line flag). [scripts/eval/tasks/coding-basic.ts](../scripts/eval/tasks/coding-basic.ts). The harness tests prove each fixture fails before the fix and passes with a reference solution.
 
 - **`tool-use`**: nine jobs that are easy to understand and easy to do clumsily: a large log, look-alike passages, 36 files, quoted CSV, a long module, Windows line endings, odd paths, a background server, and a program that explains its own mistakes. The report counts steps, tool calls, failed calls and repeated calls.
+
+- **`deep`**: five jobs whose obvious first solution fails: a formula engine, a three-way merge, booking queries over 200,000 entries, reminders across time zones, and path patterns. Every rule the hidden checks use is in the prompt. On 2026-12-24 DeepSeek V4.1 Flash solved all five in 2 to 20 minutes each, so this set shows speed better than success.
 
 Add a set by writing an array of `EvalTask` and listing it in `TASK_SETS` in [scripts/eval.ts](../scripts/eval.ts).
 

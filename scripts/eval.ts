@@ -20,6 +20,7 @@ import { renderSummary, summarize } from './eval/scorecard.ts'
 import { prepareSubmission } from './eval/swesweep.ts'
 import { codingBasic } from './eval/tasks/coding-basic.ts'
 import { codingHard } from './eval/tasks/coding-hard.ts'
+import { deep } from './eval/tasks/deep.ts'
 import { localModel } from './eval/tasks/local-model.ts'
 import { toolUse } from './eval/tasks/tool-use.ts'
 import { runAgent, runTask, type RunOptions } from './eval/runner.ts'
@@ -31,6 +32,7 @@ const root = resolve(import.meta.dirname, '..')
 export const TASK_SETS: Readonly<Record<string, readonly EvalTask[]>> = {
   'coding-basic': codingBasic,
   'coding-hard': codingHard,
+  'deep': deep,
   'local-model': localModel,
   'tool-use': toolUse,
 }
