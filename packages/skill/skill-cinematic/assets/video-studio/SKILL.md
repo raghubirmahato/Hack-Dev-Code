@@ -16,7 +16,7 @@ Everything runs through one command in this skill's folder (`KIT` below):
 
 ```sh
 python KIT/kit.py doctor                       # Blender, FFmpeg, numpy: what is there
-python KIT/kit.py help tree rain               # building blocks that match, with their arguments
+python KIT/kit.py help tree rain               # name blocks for their arguments and an example; other words search
 python KIT/kit.py still scene.py harbour       # one draft picture in seconds
 python KIT/kit.py shot scene.py harbour        # all frames, into frames/harbour_%04d.png
 python KIT/kit.py model thing.py kettle        # build one 3D model, inspect it, see it from all sides

@@ -161,8 +161,9 @@ def painted():
 
 
 def helps(words_):
-    """Signatures and first lines, read from the files, so nothing has to be imported."""
-    shown = 0
+    """Signatures and descriptions, read from the files, so nothing has to be imported. A word that is the name of a block shows that block
+    alone, with example lines from a tested model or scene; any other word searches names and descriptions."""
+    blocks, wanted = [], [w.lower().split('.')[-1] for w in words_]
     for name in ('story', 'painter', 'recordist', 'judge', 'model', 'cine', 'world', 'places', 'people', 'hair', 'motion', 'drawn', 'collage', 'letters', 'paint', 'library', 'sound', 'edit', 'review', 'post', 'desk', 'edits'):
         if not os.path.exists(os.path.join(HERE, name + '.py')):
             continue
@@ -171,18 +172,35 @@ def helps(words_):
             print((ast.get_docstring(tree) or '') + '\n')
         items = [(n, '') for n in tree.body if isinstance(n, (ast.FunctionDef, ast.ClassDef))]
         items += [(m, n.name + '.') for n, _ in items if isinstance(n, ast.ClassDef) and n.name != 'Nodes' for m in n.body if isinstance(m, ast.FunctionDef)]
-        for n, owner in items:
-            if (owner or n.name).startswith('_'):
-                continue
-            doc = ast.get_docstring(n) or ''
-            if words_ and not any(w.lower() in (name + ' ' + owner + n.name + ' ' + doc).lower() for w in words_):
-                continue
-            args = '(' + re.sub(r'^self(, )?', '', ast.unparse(n.args)) + ')' if isinstance(n, ast.FunctionDef) else ''
-            print(f"{name}.{owner}{n.name}{args}" + ((': ' + ' '.join((doc if words_ else doc.split('\n')[0]).split())) if doc else ''))
-            shown += 1
+        blocks += [(name, owner, n, ast.get_docstring(n) or '') for n, owner in items if not (owner or n.name).startswith('_')]
+    names = {n.name.lower() for _, _, n, _ in blocks}
+    exact, loose = {w for w in wanted if w in names}, [w for w in wanted if w not in names]
+    shown = 0
+    for name, owner, n, doc in blocks:
+        named = n.name.lower() in exact or owner[:-1].lower() in exact
+        if words_ and not named and not any(w in (name + ' ' + owner + n.name + ' ' + doc).lower() for w in loose):
+            continue
+        args = '(' + re.sub(r'^self(, )?', '', ast.unparse(n.args)) + ')' if isinstance(n, ast.FunctionDef) else ''
+        print(f"{name}.{owner}{n.name}{args}" + ((': ' + ' '.join((doc if words_ else doc.split('\n')[0]).split())) if doc else ''))
+        for line in _uses(name, n.name) if n.name.lower() in exact and not owner else ():
+            print('    e.g. ' + line)
+        if n.name == 'stuff' and n.name in exact:
+            kinds = next(q.value.keys for q in ast.parse(open(os.path.join(HERE, 'model.py'), encoding='utf8').read()).body if isinstance(q, ast.Assign) and q.targets[0].id == 'STUFF')
+            print('    all kinds: ' + ', '.join(k.value for k in kinds))
+        shown += 1
     if not shown:
         print('nothing matches; run help without a word to see everything')
     return 0
+
+
+def _uses(part, name):
+    """Up to two short lines of tested code that call a block."""
+    found = []
+    for file in ('models.py', 'examples.py'):
+        path = os.path.join(HERE, file)
+        if os.path.exists(path):
+            found += [line.strip() for line in open(path, encoding='utf8') if re.search(rf'\b(?:{part}\.)?{name}\(', line) and 'def ' not in line and not line.lstrip().startswith('#')]
+    return sorted((q for q in dict.fromkeys(found) if len(q) < 220), key=lambda q: abs(len(q) - 110))[:2]
 
 
 def inside(exe, job):
