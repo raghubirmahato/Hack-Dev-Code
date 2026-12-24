@@ -24,6 +24,7 @@ style, people and at least one shot with see and move are needed; the rest may b
 photograph, natural skin with visible pores". More for a shot: "picture": your own finished picture, used as it is; "from": a 3D still or picture that gives its camera and pose; "seed": 2 for
 another picture, "take": 2 for another movement of the same picture; "into": how it begins (cut, dissolve, brush, ink ...); "at": [x, y] of its words. For the film: "out": "baker.mp4", "size": "3840x2160", "wide": false to keep places mono.
 
+When no picture of a shot comes right, it stops once before filming and says so: change that shot's words and run it again.
 What is made is kept in film-parts and used again: change one shot and only that one is made anew. --quick shows movement fast and a little
 soft. Both are Full HD films to deliver, so make one of them, not both: --quick when somebody asks for a quick one,
 otherwise the full one at once. A quick film first, as a trial, takes nearly as long as the film itself. On a laptop card two shots of three seconds take about 10 minutes quick and 13 in full, three
@@ -290,6 +291,13 @@ def main(argv):
     folder = name + '-parts'
     os.makedirs(folder, exist_ok=True)
     chosen, wrong, still = paint(told, folder, quick)
+    asked = os.path.join(folder, 'asked.json')
+    if wrong and not os.path.exists(asked):   # Other words cost a minute now, and five after filming. Once is enough: some pictures never come right.
+        json.dump(sorted(wrong), open(asked, 'w', encoding='utf-8'))
+        for i, k in sorted(wrong.items()):
+            print(f"story: shot {i + 1} is not right in any picture, so nothing is filmed yet: {', '.join(k)}. The best one is {chosen[i]}")
+        print(f'story: look at it. If the check is at fault, take the check out; if the picture is, say "see" in other words or make it simpler, in {path}. Then run the same command again: it films in any case, and what is right is not painted again.')
+        return 3
     seeds = [0] * len(told['shots'])
     pictures, clips, sounds, music = plan(told, folder, quick, seeds, None, chosen)
     make('hear', sounds, folder)
