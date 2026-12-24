@@ -2,4 +2,5 @@
 
 export { parsePatch, PatchParseError } from './parse.ts'
 export { applyHunks } from './apply.ts'
+export { nearestLines } from './nearest.ts'
 export type { ApplyHunksResult, HunkApplyFailure, PatchHunk, PatchOperation } from './types.ts'

@@ -247,6 +247,18 @@ it('applies unread, externally changed, and overwritten targets on context match
   await expect(t.editIntent('b')).resolves.toBeUndefined()
 })
 
+it('shows what the file really says where a refused hunk almost fits', async () => {
+  const t = await setup()
+  await t.file('a', 'one\nconst total = count + 1\nthree\n')
+  const a = t.record('update', 'a')
+  const text = '*** Update File: a\n@@\n one\n-const total = count\n+const total = 2\n three'
+  expect(await t.run(patch(text))).toEqual({ phase: 'preflight', refusals: [
+    { operation: a, failure: { code: 'FS_PATCH_MISMATCH', hunkLine: 3,
+      message: `cannot patch "${a.path}": hunk at patch line 3 (oldLines) does not match \u2014 one\n`
+        + 'The file has at line 1:\n1: one\n2: const total = count + 1\n3: three' } },
+  ] })
+})
+
 it('still rejects a mismatched hunk without a policy', async () => {
   const t = await setup({ policy: false })
   await t.file('a', 'other\n', false)
