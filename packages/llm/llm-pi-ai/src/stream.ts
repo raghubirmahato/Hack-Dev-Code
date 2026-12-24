@@ -47,6 +47,9 @@ const LEADING_HTTP_STATUS = /^[45]\d\d\b/
  * @returns the transport-level code the wording names, when it names one.
  */
 function transportCode(message: string): Extract<BuiltinLlmFailureCode, 'TIMEOUT' | 'TRANSPORT'> | undefined {
+  // The provider was never reached, for example because a big upload fills the line: that is an outage to wait out,
+  // not a slow answer, although the wording says timeout.
+  if (/connect timeout|connection timed? ?out|\b(?:UND_ERR_CONNECT_TIMEOUT|ETIMEDOUT|ENETUNREACH|EHOSTUNREACH|ENOTFOUND|EAI_AGAIN)\b/i.test(message)) return 'TRANSPORT'
   if (/\btime(?:d)?\s*out\b|timeout/i.test(message)) return 'TIMEOUT'
   // A stream truncated before the provider's terminal event: each pi-ai provider
   // throws its own wording when the wire closes mid-response without a terminal

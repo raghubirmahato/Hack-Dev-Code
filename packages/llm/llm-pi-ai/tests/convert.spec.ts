@@ -1105,6 +1105,10 @@ describe('mapStopReason / mapUsage', () => {
     it.each([
       ['a refused connection', 'Connection error.: connect ECONNREFUSED 127.0.0.1:9', 'TRANSPORT'],
       ['an expired deadline', 'Request timed out.', 'TIMEOUT'],
+      ['a provider never reached over a busy line',
+        'Request timed out.: Connect Timeout Error (attempted addresses: 192.0.2.1:443, timeout: 10000ms) (UND_ERR_CONNECT_TIMEOUT)', 'TRANSPORT'],
+      ['a route that does not answer', 'Connection error.: connect ETIMEDOUT 192.0.2.1:443', 'TRANSPORT'],
+      ['a name that does not resolve', 'Connection error.: getaddrinfo ENOTFOUND api.example.com', 'TRANSPORT'],
     ] as const)('reads %s after an earlier error response as the later failure', (_label, errorMessage, code) => {
       // The Anthropic thread fallback resends after a 400; the resend then fails without a response.
       expect(failure(errorMessage, { status: 400, headers: { 'request-id': 'req_first', 'retry-after': '7' } }))
