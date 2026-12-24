@@ -4,7 +4,7 @@
  */
 
 import { createRequire } from 'node:module'
-import { ensureAudioModels, type VerifiedAudioModelPaths } from './assets.ts'
+import { ensureAudioModels, ensureVadModel, type VerifiedAudioModelPaths } from './assets.ts'
 import { decodeToPcm16kMono, TARGET_SAMPLE_RATE, type AudioDecodeOptions } from './decode.ts'
 import { AudioError } from './error.ts'
 
@@ -199,37 +199,20 @@ function loadSherpaModule(): SherpaModule {
 }
 
 /**
- * Build a local Silero VAD + Whisper ONNX engine backed by `sherpa-onnx-node`.
- * @param paths - verified local model paths from {@link ensureAudioModels}.
- * @param options - thread count, language hint, and max VAD segment length.
- * @returns a VAD + recognizer pair ready to transcribe 16 kHz mono PCM.
+ * Build the Silero voice-activity detector alone.
+ * @param model - verified local path of the Silero VAD model.
+ * @param options - thread count and max segment length.
+ * @returns a detector for 16 kHz mono PCM.
  */
-export function createSherpaWhisperEngine(
-  paths: VerifiedAudioModelPaths,
-  options: { readonly threads?: number; readonly language?: string; readonly maxSegmentSeconds?: number } = {},
-): { readonly vad: VoiceActivityDetector; readonly recognizer: AudioRecognizer } {
+export function createSherpaVad(
+  model: string, options: { readonly threads?: number; readonly maxSegmentSeconds?: number } = {},
+): VoiceActivityDetector {
   const sherpa = loadSherpaModule()
   const threads = options.threads ?? 2
   const maxSegmentSeconds = Math.min(29, Math.max(5, options.maxSegmentSeconds ?? 25))
-  const whisperRecognizer = new sherpa.OfflineRecognizer({
-    featConfig: { sampleRate: TARGET_SAMPLE_RATE, featureDim: 80 },
-    modelConfig: {
-      whisper: {
-        encoder: paths.encoder,
-        decoder: paths.decoder,
-        language: options.language ?? '',
-        task: 'transcribe',
-        tailPaddings: -1,
-      },
-      tokens: paths.tokens,
-      numThreads: threads,
-      provider: 'cpu',
-      debug: 0,
-    },
-  })
   const silero = new sherpa.Vad({
     sileroVad: {
-      model: paths.vad,
+      model,
       threshold: 0.5,
       minSilenceDuration: 0.35,
       minSpeechDuration: 0.2,
@@ -242,7 +225,7 @@ export function createSherpaWhisperEngine(
     debug: 0,
   }, maxSegmentSeconds + 2)
 
-  const vad: VoiceActivityDetector = {
+  return {
     detect(samples, sampleRate) {
       silero.reset()
       const intervals: SpeechInterval[] = []
@@ -265,7 +248,36 @@ export function createSherpaWhisperEngine(
       return intervals
     },
   }
+}
 
+/**
+ * Build a local Silero VAD + Whisper ONNX engine backed by `sherpa-onnx-node`.
+ * @param paths - verified local model paths from {@link ensureAudioModels}.
+ * @param options - thread count, language hint, and max VAD segment length.
+ * @returns a VAD + recognizer pair ready to transcribe 16 kHz mono PCM.
+ */
+export function createSherpaWhisperEngine(
+  paths: VerifiedAudioModelPaths,
+  options: { readonly threads?: number; readonly language?: string; readonly maxSegmentSeconds?: number } = {},
+): { readonly vad: VoiceActivityDetector; readonly recognizer: AudioRecognizer } {
+  const sherpa = loadSherpaModule()
+  const threads = options.threads ?? 2
+  const whisperRecognizer = new sherpa.OfflineRecognizer({
+    featConfig: { sampleRate: TARGET_SAMPLE_RATE, featureDim: 80 },
+    modelConfig: {
+      whisper: {
+        encoder: paths.encoder,
+        decoder: paths.decoder,
+        language: options.language ?? '',
+        task: 'transcribe',
+        tailPaddings: -1,
+      },
+      tokens: paths.tokens,
+      numThreads: threads,
+      provider: 'cpu',
+      debug: 0,
+    },
+  })
   const recognizer: AudioRecognizer = {
     recognize(samples, sampleRate) {
       const stream = whisperRecognizer.createStream()
@@ -275,7 +287,7 @@ export function createSherpaWhisperEngine(
     },
   }
 
-  return { vad, recognizer }
+  return { vad: createSherpaVad(paths.vad, options), recognizer }
 }
 
 /**
@@ -347,17 +359,24 @@ export async function transcribeAudioFile(
     if (options.modelDir === undefined) {
       throw new AudioError('cannot transcribe audio: modelDir is required when no recognizer is injected', 'AUDIO_RECOGNIZER_UNAVAILABLE')
     }
-    const paths = await ensureAudioModels(options.modelDir, {
+    const ensure = {
       ...options.fetchFn === undefined ? {} : { fetchFn: options.fetchFn },
       ...options.signal === undefined ? {} : { signal: options.signal },
-    })
-    const engine = createSherpaWhisperEngine(paths, {
+    }
+    const shared = {
       ...options.threads === undefined ? {} : { threads: options.threads },
-      ...options.language === undefined ? {} : { language: options.language },
       ...options.chunkSeconds === undefined ? {} : { maxSegmentSeconds: options.chunkSeconds },
-    })
-    vad ??= engine.vad
-    recognizer ??= engine.recognizer
+    }
+    if (recognizer === undefined) {
+      const paths = await ensureAudioModels(options.modelDir, ensure)
+      const engine = createSherpaWhisperEngine(paths, {
+        ...shared,
+        ...options.language === undefined ? {} : { language: options.language },
+      })
+      vad ??= engine.vad
+      recognizer = engine.recognizer
+    }
+    vad ??= createSherpaVad(await ensureVadModel(options.modelDir, ensure), shared)
   }
   return transcribePcm(decoded.samples, decoded.sampleRate, {
     vad,

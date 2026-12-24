@@ -23,6 +23,7 @@ import {
   type VoiceActivityDetector,
 } from './transcribe.ts'
 import type { RunAudioProgram } from './decode.ts'
+import { serviceRecognizer, type LocalSpeechService } from './service-recognizer.ts'
 import { registerSpeechTool, type SpeechService } from './speech.ts'
 
 export { AUDIO_ERROR_CODES, AudioError, type AudioErrorCode } from './error.ts'
@@ -59,6 +60,7 @@ export {
   type VoiceActivityDetector,
 } from './transcribe.ts'
 
+export { serviceRecognizer, type LocalSpeechService, type NamedRecognizer } from './service-recognizer.ts'
 export { chooseVoice, registerSpeechTool, type SpeechService, type SpeechValue } from './speech.ts'
 
 /** Cordis plugin name used by Loader diagnostics. */
@@ -106,6 +108,8 @@ export interface AudioReadValue {
   readonly end?: number
   readonly segments: readonly AudioSegment[]
   readonly text: string
+  /** The model of the speech service that recognized it; absent for the small built-in one. */
+  readonly model?: string
 }
 
 /** Optional media-cache service shape consumed when mounted (C4). */
@@ -127,9 +131,13 @@ function renderAudioRead(value: AudioReadValue): string {
     : `${formatAudioTimestamp(value.start)}–${formatAudioTimestamp(value.end)}`
   const header = `Audio transcript for ${value.path} (${range}, ${value.segments.length} segment${value.segments.length === 1 ? '' : 's'}):`
   if (value.segments.length === 0) return `${header}\n(no speech detected)`
+  const by = value.model === undefined
+    ? '\nRecognized with the smallest model, which is right for clear English only. For another language, or when it reads oddly, say so: '
+      + 'the larger model is set up under Settings, Voice input.'
+    : `\nRecognized with ${value.model} on this computer.`
   const lines = value.segments.map(seg =>
     `[${formatAudioTimestamp(seg.start)} - ${formatAudioTimestamp(seg.end)}] ${seg.text}`)
-  return `${header}\n${lines.join('\n')}`
+  return `${header}\n${lines.join('\n')}${by}`
 }
 
 function validateWindow(args: { start?: number; end?: number }): { start: number; end?: number } {
@@ -160,7 +168,7 @@ export function apply(ctx: Context, config: Config, internals: ToolAudioInternal
   ctx.tools.register(defineTool({
     name: 'read_audio',
     description: 'Transcribe a local audio file (WAV, MP3, M4A, OGG, FLAC, WebM, Opus and other FFmpeg formats) '
-      + 'locally using FFmpeg, voice-activity detection, and Whisper ONNX, returning timestamped speech segments. '
+      + 'on this computer, in the language that is spoken, returning timestamped speech segments; install no other speech recognizer. '
       + 'Use start and end to read one slice of a long recording.',
     parameters: {
       file_path: { type: 'string', required: true, description: 'Path to the audio file, resolved by the filesystem backend.' },
@@ -191,6 +199,7 @@ export function apply(ctx: Context, config: Config, internals: ToolAudioInternal
             },
           },
           text: { type: 'string', required: true, description: 'Full transcript joined across all segments.' },
+          model: { type: 'string', description: 'Speech model that recognized it; absent for the small built-in one.' },
         },
       },
       render: (_args, value) => [{ type: 'text', text: renderAudioRead(value) }],
@@ -219,6 +228,9 @@ export function apply(ctx: Context, config: Config, internals: ToolAudioInternal
       ctx.emit('fs/observed', target, { kind: 'present', version: info.version }, exec)
 
       const language = (args.language ?? config.language).trim()
+      const recognizer = internals.recognizer === undefined
+        ? serviceRecognizer((ctx.get as (name: string) => unknown)('speechToText') as LocalSpeechService | undefined, language, exec.signal)
+        : undefined
       const transcribeOptions: TranscribeAudioOptions = {
         ffmpegPath: config.ffmpegPath,
         timeoutMs: config.timeoutSeconds * 1000,
@@ -231,6 +243,7 @@ export function apply(ctx: Context, config: Config, internals: ToolAudioInternal
         ...internals.run === undefined ? {} : { run: internals.run },
         ...internals.vad === undefined ? {} : { vad: internals.vad },
         ...internals.recognizer === undefined ? {} : { recognizer: internals.recognizer },
+        ...recognizer === undefined ? {} : { recognizer },
         ...internals.fetchFn === undefined ? {} : { fetchFn: internals.fetchFn },
       }
 
@@ -238,7 +251,7 @@ export function apply(ctx: Context, config: Config, internals: ToolAudioInternal
         transcribeAudioFile(path, target.displayPath, transcribeOptions)
 
       const cache = (ctx.get as (name: string) => unknown)('mediaCache') as OptionalMediaCache | undefined
-      const cacheKeyVersion = `${AUDIO_PIPELINE_VERSION}:s=${window.start}:e=${window.end ?? 'end'}:l=${language || 'auto'}:c=${config.chunkSeconds}`
+      const cacheKeyVersion = `${recognizer?.name ?? AUDIO_PIPELINE_VERSION}:s=${window.start}:e=${window.end ?? 'end'}:l=${language || 'auto'}:c=${config.chunkSeconds}`
       const result = cache === undefined
         ? await compute()
         : await cache.getOrComputeFile(path, 'audio_transcript', cacheKeyVersion, compute)
@@ -250,6 +263,7 @@ export function apply(ctx: Context, config: Config, internals: ToolAudioInternal
         ...window.end === undefined ? {} : { end: window.end },
         segments: [...result.segments],
         text: result.text,
+        ...recognizer === undefined ? {} : { model: recognizer.name },
       } satisfies AudioReadValue
     },
   }))

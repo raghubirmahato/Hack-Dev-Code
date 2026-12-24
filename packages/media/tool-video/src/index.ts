@@ -16,8 +16,10 @@ import { FsError } from '@hackdevcode/dsh-fs'
 import { resolveDshHome } from '@hackdevcode/dsh-home-paths'
 import type {} from '@hackdevcode/dsh-llm'
 import {
+  serviceRecognizer,
   transcribeAudioFile,
   type AudioRecognizer,
+  type LocalSpeechService,
   type VoiceActivityDetector,
 } from '@hackdevcode/dsh-tool-audio'
 import { defineTool, ToolArgsError, ToolContextUnavailableError, type GenericCallView, type ToolExecution } from '@hackdevcode/dsh-tools'
@@ -228,6 +230,10 @@ export function apply(ctx: Context, config: Config, internals: ToolVideoInternal
           }
           if (probe.hasAudio && args.include_audio !== false) {
             try {
+              const shared = internals.audioRecognizer === undefined
+                ? serviceRecognizer((scope.get as (name: string) => unknown)('speechToText') as LocalSpeechService | undefined, '', exec.signal)
+                : undefined
+              const recognizer = internals.audioRecognizer ?? shared
               const computeAudio = () => transcribeAudioFile(path, target.displayPath, {
                 ffmpegPath: config.ffmpegPath,
                 timeoutMs: config.timeoutSeconds * 1000,
@@ -236,10 +242,10 @@ export function apply(ctx: Context, config: Config, internals: ToolVideoInternal
                 modelDir: audioModelDir,
                 signal: exec.signal,
                 ...internals.audioVad === undefined ? {} : { vad: internals.audioVad },
-                ...internals.audioRecognizer === undefined ? {} : { recognizer: internals.audioRecognizer },
+                ...recognizer === undefined ? {} : { recognizer },
               })
               const cache = (scope.get as (name: string) => unknown)('mediaCache') as OptionalMediaCache | undefined
-              const audioCacheVersion = `${VIDEO_AUDIO_PIPELINE_VERSION}:s=${window.start}:e=${window.end ?? 'end'}:l=auto:c=25`
+              const audioCacheVersion = `${shared?.name ?? VIDEO_AUDIO_PIPELINE_VERSION}:s=${window.start}:e=${window.end ?? 'end'}:l=auto:c=25`
               const audio = cache === undefined
                 ? await computeAudio()
                 : await cache.getOrComputeFile(path, 'audio_transcript', audioCacheVersion, computeAudio)

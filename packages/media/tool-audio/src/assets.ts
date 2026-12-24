@@ -219,6 +219,17 @@ async function ensureSingleAsset(
 }
 
 /**
+ * Ensure the speech detector alone, for a recognizer that brings its own model.
+ * @param cacheDir - directory storing downloaded model assets.
+ * @param options - optional asset overrides, fetch seam, and abort signal.
+ * @returns verified local path of the Silero VAD model.
+ */
+export async function ensureVadModel(cacheDir: string, options: EnsureAudioModelsOptions = {}): Promise<string> {
+  await mkdir(cacheDir, { recursive: true })
+  return await ensureSingleAsset(cacheDir, (options.assets ?? WHISPER_TINY_ASSETS).vad, options.fetchFn ?? globalThis.fetch, options.signal)
+}
+
+/**
  * Ensure all pinned Whisper tiny + Silero VAD model files exist under `cacheDir`
  * and match their expected SHA-256 digests, downloading any missing files on first use.
  * @param cacheDir - directory storing downloaded model assets.
