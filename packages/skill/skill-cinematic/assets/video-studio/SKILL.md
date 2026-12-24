@@ -7,7 +7,7 @@ description: Make or edit any video, animation, 3D scene or 3D model with Blende
 **A photographic, painted or animated film from words?** Four steps, nothing else first:
 1. `python KIT/kit.py doctor`. If it says READY, do not search for models.
 2. `kit.py story` prints the form. Write `film.json`.
-3. `kit.py story film.json [--quick]` in the background does everything, in Full HD.
+3. `kit.py story film.json` in the background does it all in Full HD. `--quick` only when asked for.
 4. Look once at the sheet. A clearly wrong shot: change its words, run once more. Then hand it over and say what is not perfect.
 
 The rest is for 3D, drawn films and editing.

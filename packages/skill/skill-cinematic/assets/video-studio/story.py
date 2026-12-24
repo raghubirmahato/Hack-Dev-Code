@@ -24,8 +24,8 @@ photograph, natural skin with visible pores". More for a shot: "picture": your o
 another picture, "take": 2 for another movement of the same picture; "into": how it begins (cut, dissolve, brush, ink ...); "at": [x, y] of its words. For the film: "out": "baker.mp4", "size": "3840x2160", "wide": false to keep places mono.
 
 What is made is kept in film-parts and used again: change one shot and only that one is made anew. --quick shows movement fast and a little
-soft; the same file without it then gives the same movement in full quality. Both are Full HD films to deliver; when
-somebody asks for a quick one, --quick is it. On a laptop card two shots of three seconds take about 10 minutes quick and 13 in full, three
+soft. Both are Full HD films to deliver, so make one of them, not both: --quick when somebody asks for a quick one,
+otherwise the full one at once. A quick film first, as a trial, takes nearly as long as the film itself. On a laptop card two shots of three seconds take about 10 minutes quick and 13 in full, three
 about 14 and 19; a picture that has to be painted again adds one or two.
 """
 import hashlib
