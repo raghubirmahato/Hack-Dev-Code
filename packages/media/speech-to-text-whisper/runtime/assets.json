@@ -113,7 +113,7 @@
         "name": "indicconformer-hi.int8.onnx",
         "url": "https://huggingface.co/OpenVoiceOS-Model-Exports/ai4bharat-indicconformer-hi-onnx/resolve/8960b8611af5b8c375d442d52907360176410c8b/model.int8.onnx",
         "bytes": 137677313,
-        "sha256": "7c2044177b6d44494fe40be755466845a4c7bd1b5a5d1f6a15b33b2b4ba6011cd",
+        "sha256": "c2044177b6d44494fe40be755466845a4c7bd1b5a5d1f6a15b33b2b4ba6011cd",
         "suffix": "chEKCnZvY2FiX3NpemUSAzI1N3IXChJzdWJzYW1wbGluZ19mYWN0b3ISATRyHQoObm9ybWFsaXplX3R5cGUSC3Blcl9mZWF0dXJl"
       },
       "tokens": {

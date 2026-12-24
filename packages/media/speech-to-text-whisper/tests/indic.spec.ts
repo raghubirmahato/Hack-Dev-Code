@@ -231,6 +231,13 @@ describe('model files with added metadata', () => {
     expect(await readdir(root)).toEqual(['model.onnx'])
   })
 
+  it('pins every file with a well-formed checksum, since one wrong digit rejects a finished download', async () => {
+    const lock = await readFile(new URL('../runtime/assets.json', import.meta.url), 'utf8')
+    const sums = [...lock.matchAll(/"sha256":\s*"([^"]*)"/gu)].map(match => match[1])
+    expect(sums.length).toBeGreaterThan(8)
+    for (const sum of sums) expect(sum).toMatch(/^[0-9a-f]{64}$/u)
+  })
+
   it('pins both languages with the entries the recognizer needs', () => {
     const { indic } = loadRuntimeLock()
     for (const language of ['hi', 'ne'] as const) {
