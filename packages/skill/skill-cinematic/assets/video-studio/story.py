@@ -303,7 +303,8 @@ def main(argv):
         for i in ends:
             if i not in later or len(faults[i]) < len(later[i][1]):
                 later[i] = (takes.get(i, 0), faults[i])
-        ends = [i for i in ends if faults[i]]
+        # A question gets one more take: if that does not settle it, its wording is at fault. Things missing, doubled or melting get two.
+        ends = [i for i in ends if any(n == 0 or k == SAME or '?' not in k for k in faults[i])]
         if not ends:
             break
         takes.update({i: n + 1 for i in ends})
@@ -339,7 +340,7 @@ def main(argv):
         print(f"story: shot {i + 1} never passed: {', '.join(k)}. Say it in other words, or make the picture simpler.")
     for i, k in sorted(later.items()):
         if k:
-            print(f"story: shot {i + 1} is right at first, but not after it moved, in three takes: {', '.join('something changed its shape, vanished or appeared' if x == SAME else x for x in k)}. Ask for less movement.")
+            print(f"story: shot {i + 1} is right at first, but not after it moved, also when filmed again: {', '.join('something changed its shape, vanished or appeared' if x == SAME else x for x in k)}. Ask for less movement.")
     if UNSEEN:
         print(f'story: not checked, the graphics card had no room: {", ".join(UNSEEN)}. Look at these yourself. Close no programs of the person for it.')
     elif any(s.get('check') for s in told['shots']):
