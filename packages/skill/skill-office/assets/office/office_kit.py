@@ -17,14 +17,14 @@ SLIDES, 13.33 x 7.5 inches; x, y, w, h in inches from the top left.
     s.image('photo.jpg', 7, 2, 5, 4)                      # fitted inside, never stretched
     s.table([['City', 'Units'], ['Pokhara', 12]], 1, 2, 6)
     s.chart('bar', ['Jan', 'Feb'], {'Tea': [3, 5]}, 1, 2, 7, 4)            # bar, column, line, pie
-    d.save()                                              # prints what is wrong: text that does not fit, things off the page, missing notes
+    d.save()                                              # prints what is wrong: text that does not fit or is covered, things off the page, missing notes
 
 WORKBOOKS
     b = Book('report.xlsx')
     data = b.data('Data', ['date', 'city', 'revenue'], rows)               # a clean table for formulas to read
     p = b.pivot('Report', 'Revenue by month', data, 'date:month', 'city', 'revenue', money='"Rs" #,##0')   # SUMIFS formulas with totals
     p = b.table('Costs', 'Costs', ['Item', 'Rs'], rows, total=True)        # a formatted table, with a SUM row when total is set
-    b.chart(p, 'column', 'Revenue per month')             # below its table: column, bar, line, pie
+    b.chart(p, 'column', 'Revenue per month')             # below its table and just as wide: column, bar, line, pie
     b.note(p, 'Line 79 was left out: units are missing.')
     b.save()                                              # then document_recalculate, so that viewers show the results
 
@@ -64,8 +64,8 @@ def font_for(text, base='Segoe UI'):
     return base
 
 
-def _measure(text, size, bold, width):
-    """How many inches high a text gets when wrapped to a width."""
+def _ruler(text, size, bold):
+    """A function that tells how many inches wide a piece of this text is."""
     from PIL import ImageFont
     name = FILES.get(font_for(text), FILES['Segoe UI'])[1 if bold else 0]
     font = None
@@ -75,7 +75,12 @@ def _measure(text, size, bold, width):
             break
         except OSError:
             continue
-    wide = (lambda t: font.getlength(t) / 100 * size / 72) if font else (lambda t: len(t) * size * .52 / 72)
+    return (lambda t: font.getlength(t) / 100 * size / 72) if font else (lambda t: len(t) * size * .52 / 72)
+
+
+def _measure(text, size, bold, width):
+    """How many inches high a text gets when wrapped to a width."""
+    wide = _ruler(text, size, bold)
     lines, longest = 0, 0
     for part in str(text).split('\n'):
         now = 0
@@ -93,7 +98,7 @@ class Page:
     """One slide. Lengths are inches."""
 
     def __init__(self, deck, page, title=None):
-        self.deck, self.page, self.name, self.parts = deck, page, title or 'slide', []
+        self.deck, self.page, self.name, self.parts, self.words = deck, page, title or 'slide', [], []
 
     def _rgb(self, color):
         from pptx.dml.color import RGBColor
@@ -144,6 +149,25 @@ class Page:
         if x < -.02 or y < -.02 or x + w > 13.35 or y + h > 7.52:
             self.deck.faults.append(f'{self.name}: {what} runs off the page ({x:.1f}, {y:.1f}, {w:.1f} x {h:.1f})')
 
+    def _wrote(self, x, y, w, h, text, size, bold, align, valign):
+        """Remember where words stand, so that nothing drawn later hides them."""
+        high, wide = min(h, _measure(text, size, bold, w - .16)[0]), min(w, .16 + max(map(_ruler(text, size, bold), str(text).split('\n'))))
+        x += dict(left=0, center=(w - wide) / 2, right=w - wide)[align]
+        self.words.append((x, y + dict(top=0, middle=(h - high) / 2, bottom=h - high)[valign], wide, high, str(text)))
+
+    def _cover(self, outline, what):
+        """Report words that a new filled outline hides."""
+        def inside(px, py):
+            hit = False
+            for (ax, ay), (bx, by) in zip(outline, outline[1:] + outline[:1]):
+                if (ay > py) != (by > py) and px < (bx - ax) * (py - ay) / (by - ay) + ax:
+                    hit = not hit
+            return hit
+        for x, y, w, h, text in self.words:
+            seen = [inside(x + w * (i + .5) / 24, y + h * (j + .5) / 3) for i in range(24) for j in range(3)]
+            if sum(seen) > len(seen) * .1:
+                self.deck.faults.append(f'{self.name}: {what} covers the text "{text[:30]}"; move one of them, or draw the words last')
+
     def text(self, x, y, w, h, text, size=20, color='ink', bold=False, align='left', valign='top'):
         """Words in a box; they shrink a little when they do not fit."""
         from pptx.util import Inches
@@ -152,6 +176,7 @@ class Page:
             if x < a + c - .05 and a < x + w - .05 and y < b + d - .05 and b < y + h - .05:
                 self.deck.faults.append(f'{self.name}: the texts "{other[:30]}" and "{str(text)[:30]}" lie over each other')
         self.parts.append((x, y, w, h, str(text)))
+        self._wrote(x, y, w, h, text, size, bold, align, valign)
         box = self.page.shapes.add_textbox(Inches(x), Inches(y), Inches(w), Inches(h))
         self._say(box.text_frame, text, size, color, bold, align, w, h, valign)
         return box
@@ -160,17 +185,27 @@ class Page:
         """A drawn shape, with words in it if asked."""
         from pptx.enum.shapes import MSO_SHAPE as M
         from pptx.util import Inches
-        kinds = dict(rect=M.RECTANGLE, round=M.ROUNDED_RECTANGLE, ellipse=M.OVAL, circle=M.OVAL, triangle=M.ISOSCELES_TRIANGLE, drop=M.TEAR, cloud=M.CLOUD, star=M.STAR_5_POINT,
+        kinds = dict(rect=M.RECTANGLE, round=M.ROUNDED_RECTANGLE, ellipse=M.OVAL, circle=M.OVAL, triangle=M.ISOSCELES_TRIANGLE, drop=None, cloud=M.CLOUD, star=M.STAR_5_POINT,
                      heart=M.HEART, arrow=M.RIGHT_ARROW, chevron=M.CHEVRON, hexagon=M.HEXAGON, sun=M.SUN, moon=M.MOON, diamond=M.DIAMOND)
         if kind not in kinds:
             raise ValueError(f'no shape "{kind}"; there are {", ".join(kinds)}, and poly() for any outline')
         if not turn:
             self._keep(x, y, w, h, f'the {kind}')
-        s = self.page.shapes.add_shape(kinds[kind], Inches(x), Inches(y), Inches(w), Inches(h))
-        self._paint(s, fill, line, width)
-        s.rotation = turn - 45 if kind == 'drop' else turn   # PowerPoint's drop points to the upper right; ours falls straight.
+        if kind == 'drop':   # PowerPoint's own drop points sideways and swells when it is not square.
+            from math import cos, pi, sin
+            bow = [(sin(t) * sin(t / 2) ** 1.3, (1 - cos(t)) / 2) for t in (2 * pi * i / 72 for i in range(72))]
+            most = max(a for a, _ in bow)
+            s = self.poly([(x + w / 2 + a / most * w / 2, y + b * h) for a, b in bow], fill, line, width, bleed=True, check=not turn)
+        else:
+            if fill is not None and not turn:
+                cut = .15 if kind in ('ellipse', 'circle', 'cloud', 'star', 'heart', 'sun', 'moon', 'diamond', 'triangle') else 0
+                self._cover([(x + w * cut, y + h * cut), (x + w * (1 - cut), y + h * cut), (x + w * (1 - cut), y + h * (1 - cut)), (x + w * cut, y + h * (1 - cut))], f'the {kind}')
+            s = self.page.shapes.add_shape(kinds[kind], Inches(x), Inches(y), Inches(w), Inches(h))
+            self._paint(s, fill, line, width)
+        s.rotation = turn
         if text:
             self._say(s.text_frame, text, size, color, bold, 'center', w, h)
+            self._wrote(x, y, w, h, text, size, bold, 'center', 'middle')
         return s
 
     def line(self, x1, y1, x2, y2, color='ink', width=3, arrow=False, dash=False):
@@ -188,31 +223,38 @@ class Page:
             ln.append(ln.makeelement('{http://schemas.openxmlformats.org/drawingml/2006/main}tailEnd', {'type': 'triangle', 'w': 'med', 'len': 'med'}))
         return c
 
-    def poly(self, points, fill='accent', line=None, width=1.5, bleed=False):
+    def poly(self, points, fill='accent', line=None, width=1.5, bleed=False, check=True):
         """Any closed outline; bleed lets it run over the edge of the page on purpose."""
         from pptx.util import Inches
         points = [(float(x), float(y)) for x, y in points]
         xs, ys = [p[0] for p in points], [p[1] for p in points]
         if not bleed:
             self._keep(min(xs), min(ys), max(xs) - min(xs), max(ys) - min(ys), 'the outline')
+        if fill is not None and check:
+            self._cover(points, 'an outline')
         b = self.page.shapes.build_freeform(Inches(points[0][0]), Inches(points[0][1]), scale=1.0)
         b.add_line_segments([(Inches(x), Inches(y)) for x, y in points[1:]], close=True)
         s = b.convert_to_shape()
         self._paint(s, fill, line, width)
         return s
 
-    def arc(self, cx, cy, inner, outer, start, end, fill='accent', line=None, bleed=False):
-        """A band around a centre; angles in degrees, clockwise from the right, so 180 to 360 is the upper half."""
+    @staticmethod
+    def _ring(cx, cy, inner, outer, start, end):
         from math import cos, radians, sin
         n = max(8, int(abs(end - start) / 3))
         ring = [radians(start + (end - start) * i / n) for i in range(n + 1)]
-        return self.poly([(cx + outer * cos(a), cy + outer * sin(a)) for a in ring] + [(cx + inner * cos(a), cy + inner * sin(a)) for a in reversed(ring)], fill, line, bleed=bleed)
+        return [(cx + outer * cos(a), cy + outer * sin(a)) for a in ring] + [(cx + inner * cos(a), cy + inner * sin(a)) for a in reversed(ring)]
+
+    def arc(self, cx, cy, inner, outer, start, end, fill='accent', line=None, bleed=False, check=True):
+        """A band around a centre; angles in degrees, clockwise from the right, so 180 to 360 is the upper half."""
+        return self.poly(self._ring(cx, cy, inner, outer, start, end), fill, line, bleed=bleed, check=check)
 
     def rainbow(self, cx, cy, radius, band=None, start=180, end=360):
         """Seven bands, red outside, around a centre; it may run over the edge of the page."""
         band = band or radius * .075
+        self._cover(self._ring(cx, cy, radius - band * len(RAINBOW), radius, start, end), 'the rainbow')
         for i, color in enumerate(RAINBOW):
-            self.arc(cx, cy, radius - band * (i + 1), radius - band * i, start, end, color, bleed=True)
+            self.arc(cx, cy, radius - band * (i + 1), radius - band * i, start, end, color, bleed=True, check=False)
 
     def image(self, path, x, y, w, h):
         """A picture inside a frame, whole and never stretched."""
@@ -222,6 +264,7 @@ class Page:
             a = im.width / im.height
         ww, hh = (w, w / a) if w / a <= h else (h * a, h)
         self._keep(x, y, w, h, 'the picture')
+        self._cover([(x, y), (x + w, y), (x + w, y + h), (x, y + h)], 'the picture')
         return self.page.shapes.add_picture(path, Inches(x + (w - ww) / 2), Inches(y + (h - hh) / 2), Inches(ww), Inches(hh))
 
     def table(self, rows, x, y, w, size=16, row=.45):
@@ -230,6 +273,7 @@ class Page:
         from pptx.util import Inches, Pt
         n, m = len(rows), max(map(len, rows))
         self._keep(x, y, w, row * n, 'the table')
+        self._cover([(x, y), (x + w, y), (x + w, y + row * n), (x, y + row * n)], 'the table')
         t = self.page.shapes.add_table(n, m, Inches(x), Inches(y), Inches(w), Inches(row * n)).table
         for i, line in enumerate(rows):
             for j in range(m):
@@ -251,6 +295,7 @@ class Page:
         from pptx.enum.chart import XL_CHART_TYPE as T, XL_LEGEND_POSITION
         from pptx.util import Inches, Pt
         self._keep(x, y, w, h, 'the chart')
+        self._cover([(x, y), (x + w, y), (x + w, y + h), (x, y + h)], 'the chart')
         data = CategoryChartData()
         data.categories = names
         for k, v in series.items():
@@ -310,6 +355,7 @@ class Deck:
         t.left, t.top, t.width, t.height = Inches(x), Inches(y), Inches(w), Inches(h)
         page._say(t.text_frame, title, size, 'ink', True, align, w, h, valign)
         page.parts.append((x, y, w, h, title))
+        page._wrote(x, y, w, h, title, size, True, align, valign)
 
     def title(self, title, subtitle='', notes=None):
         """The opening slide."""
@@ -474,8 +520,8 @@ class Book:
         self.spots[ws.title] = end + int(total)
         return dict(sheet=ws.title, top=top, end=end, cols=len(headers), width=len(headers), below=end + int(total))
 
-    def chart(self, spot, kind='column', title='', high=9, wide=20):
-        """A chart of a table, right below it."""
+    def chart(self, spot, kind='column', title='', high=9, wide=None):
+        """A chart of a table, right below it and as wide as the table; high and wide are centimetres."""
         from openpyxl.chart import BarChart, LineChart, PieChart, Reference
         from openpyxl.chart.shapes import GraphicalProperties
         from openpyxl.drawing.line import LineProperties
@@ -486,7 +532,7 @@ class Book:
             c.gapWidth = 60
         c.add_data(Reference(ws, min_col=2, max_col=2 if kind == 'pie' else spot['cols'], min_row=spot['top'], max_row=spot['end']), titles_from_data=True)
         c.set_categories(Reference(ws, min_col=1, min_row=spot['top'] + 1, max_row=spot['end']))
-        c.title, c.height, c.width, c.legend.position, c.legend.overlay = title or None, high, wide, 'b', False
+        c.title, c.height, c.width, c.legend.position, c.legend.overlay = title or None, high, wide or 20, 'b', False
         if title:
             c.title.overlay = False
         if kind != 'pie':
@@ -500,8 +546,14 @@ class Book:
                 else:
                     s.graphicalProperties.solidFill = colors[i % 6]
         at = max(spot['below'], self.spots.get(ws.title, 0)) + 2
-        ws.add_chart(c, f'A{at}')
-        self.spots[ws.title] = at + int(high * 28.35 / 15) + 1
+        rows = int(high * 28.35 / 15) + 1
+        if wide is None:   # Held by the table's own columns, so both have the same width in every program.
+            from openpyxl.drawing.spreadsheet_drawing import AnchorMarker, TwoCellAnchor
+            c.anchor = TwoCellAnchor('twoCell', _from=AnchorMarker(col=0, row=at - 1), to=AnchorMarker(col=max(4, spot['width']), row=at - 1 + rows))
+            ws.add_chart(c)
+        else:
+            ws.add_chart(c, f'A{at}')
+        self.spots[ws.title] = at + rows
         return c
 
     def note(self, spot, text):

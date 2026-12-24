@@ -11,6 +11,8 @@ description: Create, read, edit, and validate Word, PowerPoint, and Excel files;
 
 Use the kit below. Write one short script that holds only the content, usually 20 to 60 lines, run it, mend what `save()` prints, look at the result once with `document_render`, and deliver. Do not write helpers of your own for text boxes, shapes, tables, charts, totals or fonts, do not plan coordinates in your thinking, and do not look for other libraries: place things roughly, look, and move what sits badly. The objects of python-pptx, openpyxl and python-docx are there for anything the kit lacks.
 
+The manual below is complete: do not read the kit's source, and do not check first which Office programs are installed. Keep the script and the result in the user's folder. A workbook asked for as one sheet is one report sheet; the data sheet that its formulas read stays behind it.
+
 ## Existing files
 
 - python-docx, python-pptx, and openpyxl cannot open legacy `.doc`, `.ppt`, or `.xls` files; convert them with `document_convert` first.
