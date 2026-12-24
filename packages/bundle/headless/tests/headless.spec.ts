@@ -355,7 +355,7 @@ describe('headless runner', () => {
     const test = await bench({ afterPrompt(session, message) {
       expect(selected).toBe('auto')
       expect(test.ctx.approval.overrideOf(session)).toBe('never')
-      expect(message.source).toEqual({ kind: 'user' })
+      expect(message.source).toEqual({ kind: 'user', clientTimeZone: expect.stringMatching(/^(?:UTC|[A-Za-z_]+\/.+)$/u) as string })
       appendTurn(session, 1, message, 'done', true)
     } }, {
       approvalPolicy: resume ? 'never' : 'ask',

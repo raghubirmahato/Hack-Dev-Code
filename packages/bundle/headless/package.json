@@ -51,6 +51,8 @@
     "@hackdevcode/dsh-lsp": "workspace:*",
     "@hackdevcode/dsh-lsp-stdio": "workspace:*",
     "@hackdevcode/dsh-tool-lsp": "workspace:*",
+    "@hackdevcode/dsh-time-context": "workspace:*",
+    "@hackdevcode/dsh-util-time": "workspace:*",
     "@hackdevcode/dsh-util-values": "workspace:*",
     "@hackdevcode/schemastery": "workspace:~",
     "commander": "^15.0.0"

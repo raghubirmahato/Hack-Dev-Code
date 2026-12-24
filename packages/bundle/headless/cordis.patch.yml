@@ -28,6 +28,10 @@
         sessionId: !!js ctx.headlessStartup.sessionId
         json: !!js ctx.headlessStartup.json
 
+    # Today's date and the time; without them the model guesses, and stores the guess in its memory.
+    - id: time-context
+      name: '@hackdevcode/dsh-time-context'
+
     # Language servers for the `lsp` tool and for diagnostics appended to edit results. Detection looks in the
     # task directory's node_modules/.bin (and its ancestors), then on PATH; finding none registers no provider.
     - id: lsp

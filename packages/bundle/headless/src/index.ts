@@ -20,6 +20,7 @@ import { installModelSelection } from '@hackdevcode/dsh-agent'
 import type {} from '@hackdevcode/dsh-fs'
 import { extractTextContent } from '@hackdevcode/dsh-llm/message'
 import { createUserMessage } from '@hackdevcode/dsh-llm'
+import { canonicalClientTimeZone } from '@hackdevcode/dsh-util-time'
 import { APPROVAL_POLICIES, setApprovalPolicy, type ApprovalPolicy } from '@hackdevcode/dsh-user-approval'
 import { assertNever } from '@hackdevcode/dsh-util-values'
 import type { SessionEvent, SessionId, SessionLogOffset, SessionOrigin } from '@hackdevcode/dsh-session'
@@ -38,6 +39,13 @@ import type {} from '@hackdevcode/dsh-sandbox-policy'
 import type {} from './startup.ts'
 import { internals } from './runner-internals.ts'
 import { projectJsonRun, boundJsonLine } from './json-stream.ts'
+
+declare module '@hackdevcode/dsh-llm' {
+  interface MessageSourceMap {
+    /** A task given on the command line, with the time zone of the computer it was given on. */
+    'user-command-line': { kind: 'user'; clientTimeZone?: string }
+  }
+}
 
 /** Stable Cordis plugin name. */
 export const name = 'headless-runner'
@@ -417,9 +425,11 @@ async function run(ctx: Context, config: Config, io: HeadlessIo): Promise<void> 
   })
   try {
     try {
+      // The person sits at this computer, so its time zone is theirs.
+      const clientTimeZone = canonicalClientTimeZone(new Intl.DateTimeFormat().resolvedOptions().timeZone)
       agent.followup(createUserMessage({
         content: [{ type: 'text', text: task }],
-        source: { kind: 'user' },
+        source: { kind: 'user', ...clientTimeZone === undefined ? {} : { clientTimeZone } },
       }))
       const subagents = ctx.get('subagents')
       while (true) {
