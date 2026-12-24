@@ -55,7 +55,7 @@
   },
   "dependencies": {
     "@hackdevcode/schemastery": "workspace:~",
-    "@modelcontextprotocol/client": "2.2.0",
+    "@modelcontextprotocol/client": "2.3.0",
     "@hackdevcode/dsh-util-values": "workspace:*",
     "@hackdevcode/dsh-brand": "workspace:*",
     "@modelcontextprotocol/core": "2.2.0",
@@ -77,7 +77,7 @@
     "@modelcontextprotocol/server-filesystem": "^2026.8.31",
     "@hackdevcode/cordis": "workspace:~",
     "@hackdevcode/dsh-http-proxy": "workspace:*",
-    "@modelcontextprotocol/server": "2.2.0",
+    "@modelcontextprotocol/server": "2.3.0",
     "@modelcontextprotocol/node": "2.0.0",
     "@hackdevcode/dsh-mcp-resources": "workspace:*",
     "@hackdevcode/dsh-system-prompt": "workspace:*",

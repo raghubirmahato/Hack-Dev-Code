@@ -53,8 +53,8 @@
   },
   "dependencies": {
     "electron-updater": "^6.8.9",
-    "semver": "^7.8.5",
-    "ws": "^8.21.3",
+    "semver": "^7.8.6",
+    "ws": "^8.23.0",
     "@hackdevcode/dsh-api-gateway": "workspace:*",
     "@hackdevcode/dsh-error": "workspace:*",
     "@hackdevcode/cordis": "workspace:~"

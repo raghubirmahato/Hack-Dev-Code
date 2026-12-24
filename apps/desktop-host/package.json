@@ -35,7 +35,7 @@
     "@hackdevcode/dsh-remote-config": "workspace:*"
   },
   "devDependencies": {
-    "ws": "^8.21.3",
+    "ws": "^8.23.0",
     "@types/ws": "^8.18.1",
     "@hackdevcode/dsh-api-gateway": "workspace:*",
     "@hackdevcode/dsh-api-remote-access": "workspace:*",

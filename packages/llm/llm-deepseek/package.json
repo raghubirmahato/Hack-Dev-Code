@@ -48,7 +48,7 @@
     "@hackdevcode/dsh-util-values": "workspace:*",
     "@hackdevcode/schemastery": "workspace:~",
     "eventsource-parser": "^3.1.0",
-    "semver": "^7.8.5"
+    "semver": "^7.8.6"
   },
   "devDependencies": {
     "@hackdevcode/dsh-llm-deepseek-api-key": "workspace:*",

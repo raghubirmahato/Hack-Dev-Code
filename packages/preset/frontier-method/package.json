@@ -37,6 +37,7 @@
     "@hackdevcode/schemastery": "workspace:~"
   },
   "devDependencies": {
+    "@hackdevcode/dsh-agent-loop-testkit": "workspace:*",
     "@hackdevcode/dsh-scope": "workspace:*",
     "@hackdevcode/dsh-system-prompt": "workspace:*",
     "@hackdevcode/cordis": "workspace:~",

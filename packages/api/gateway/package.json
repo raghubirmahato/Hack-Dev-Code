@@ -66,7 +66,7 @@
     "@hackdevcode/dsh-deque": "workspace:*",
     "@hackdevcode/dsh-timeout": "workspace:*",
     "@hackdevcode/schemastery": "workspace:~",
-    "ws": "^8.21.3",
+    "ws": "^8.23.0",
     "@hackdevcode/dsh-typert-protocol": "workspace:*",
     "@hackdevcode/dsh-util-values": "workspace:*"
   },

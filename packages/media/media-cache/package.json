@@ -41,6 +41,7 @@
   },
   "devDependencies": {
     "@hackdevcode/cordis": "workspace:~",
+    "@hackdevcode/dsh-agent-loop-testkit": "workspace:*",
     "@hackdevcode/dsh-attachment": "workspace:*",
     "@hackdevcode/dsh-attachment-local": "workspace:*",
     "@hackdevcode/dsh-brand": "workspace:*",

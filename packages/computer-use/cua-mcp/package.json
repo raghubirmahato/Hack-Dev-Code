@@ -76,7 +76,7 @@
     "@hackdevcode/dsh-user-questions": "workspace:*",
     "@hackdevcode/dsh-working-directory": "workspace:*",
     "@hackdevcode/schemastery": "workspace:~",
-    "@modelcontextprotocol/server": "2.2.0",
+    "@modelcontextprotocol/server": "2.3.0",
     "commander": "^15.0.0"
   },
   "optionalDependencies": {
@@ -91,6 +91,6 @@
     "@hackdevcode/dsh-attachment": "workspace:*",
     "@hackdevcode/dsh-fs-local": "workspace:*",
     "@hackdevcode/dsh-ptc-runtime-node": "workspace:*",
-    "@modelcontextprotocol/client": "2.2.0"
+    "@modelcontextprotocol/client": "2.3.0"
   }
 }
