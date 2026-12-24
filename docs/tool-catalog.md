@@ -253,7 +253,7 @@ Ask a vision model a specific question about images and get exact colours measur
     },
     "question": {
       "type": "string",
-      "description": "What to find out; the focus instructions apply when omitted."
+      "description": "What to find out; the focus instructions apply when omitted. Ask everything you want to know in one call, as a numbered list: each call sends the images again."
     },
     "focus": {
       "type": "string",

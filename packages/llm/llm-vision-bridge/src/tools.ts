@@ -247,7 +247,11 @@ export function applyVisionTools(
         type: 'array', required: true, items: { type: 'string' },
         description: `1 to ${MAX_INSPECTED_IMAGES} image file paths or sha256: handles, in the order the question refers to them.`,
       },
-      question: { type: 'string', description: 'What to find out; the focus instructions apply when omitted.' },
+      question: {
+        type: 'string',
+        description: 'What to find out; the focus instructions apply when omitted. Ask everything you want to know in one '
+          + 'call, as a numbered list: each call sends the images again.',
+      },
       focus: { type: 'string', enum: FOCUS_VALUES, description: 'What the answer concentrates on; default general.' },
       region: {
         type: 'array', items: { type: 'integer' },
