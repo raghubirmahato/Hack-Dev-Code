@@ -17,6 +17,7 @@ const desktopLaunch = {
 const posix = (path: string | undefined): string | undefined => path?.replaceAll('\\', '/')
 const UNIT_PATH = '/home/me/.config/systemd/user/hackdevcode.service'
 
+const STANDBY = 'while ([Net.NetworkInformation.IPGlobalProperties]::GetIPGlobalProperties().GetActiveTcpListeners().Port -contains 3080) { Start-Sleep -Seconds 15 }; '
 const RESTART_TAIL = 'if ($LASTEXITCODE -eq 0) { break }; if (((Get-Date) - $started).TotalSeconds -gt 600) { $delay = 10; $failures = 0 }; $failures++; if ($failures -ge 10) { break }; Start-Sleep -Seconds $delay; $delay = [Math]::Min($delay * 2, 300) }\r\n'
 
 describe('daemonPlan', () => {
@@ -40,7 +41,7 @@ describe('daemonPlan', () => {
     const plan = daemonPlan('install', 'win32', launch, 'C:\\Users\\me')
     expect(plan?.write).toEqual({
       path: 'C:\\Users\\me\\.hackdevcode\\daemon-host.ps1',
-      content: "$delay = 10; $failures = 0; while ($true) { $started = Get-Date; & 'C:\\Program Files\\nodejs\\node.exe' 'C:\\hackdev\\bin.js' 'web' '--no-open' '--url-file' "
+      content: '$delay = 10; $failures = 0; while ($true) { ' + STANDBY + "$started = Get-Date; & 'C:\\Program Files\\nodejs\\node.exe' 'C:\\hackdev\\bin.js' 'web' '--no-open' '--url-file' "
         + "'C:\\Users\\me\\.hackdevcode\\daemon-url.txt' '--unattended-preset' 'unattended-safe'; "
         + RESTART_TAIL,
     })
@@ -61,7 +62,7 @@ describe('daemonPlan', () => {
   it('starts the Desktop-installed command in Node mode with its own flags', () => {
     const plan = daemonPlan('install', 'win32', desktopLaunch, 'C:\\Users\\me')
     expect(plan?.write?.content).toBe(
-      "$env:ELECTRON_RUN_AS_NODE='1'; $delay = 10; $failures = 0; while ($true) { $started = Get-Date; & 'C:\\Users\\me\\AppData\\Local\\Programs\\Hack Dev Code\\Hack Dev Code.exe' "
+      "$env:ELECTRON_RUN_AS_NODE='1'; $delay = 10; $failures = 0; while ($true) { " + STANDBY + "$started = Get-Date; & 'C:\\Users\\me\\AppData\\Local\\Programs\\Hack Dev Code\\Hack Dev Code.exe' "
       + "'--expose-internals' 'C:\\Users\\me\\AppData\\Local\\Programs\\Hack Dev Code\\resources\\app.asar\\dsh\\cli.js' "
       + "'web' '--no-open' '--url-file' 'C:\\Users\\me\\.hackdevcode\\daemon-url.txt' '--unattended-preset' 'unattended-safe'; "
       + RESTART_TAIL,

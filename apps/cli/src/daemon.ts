@@ -74,6 +74,13 @@ function hostArgs(launch: HostLaunch): string[] {
   ]
 }
 
+/** Port the Web Host listens on when, as here, none is named. */
+const WEB_PORT = 3080
+
+/** Waits while any program listens on the Host's port; .NET answers this in milliseconds, Get-NetTCPConnection in a second. */
+const WINDOWS_STANDBY = 'while ([Net.NetworkInformation.IPGlobalProperties]::GetIPGlobalProperties().GetActiveTcpListeners().Port '
+  + `-contains ${String(WEB_PORT)}) { Start-Sleep -Seconds 15 }; `
+
 /** Quote one PowerShell single-quoted string. */
 function psQuote(value: string): string {
   return `'${value.replaceAll("'", "''")}'`
@@ -82,14 +89,16 @@ function psQuote(value: string): string {
 /**
  * The PowerShell script the logon entry runs, hidden: it sets the runtime's environment and runs the Host in the
  * foreground, restarting it after a crash with a delay that doubles up to five minutes, and giving up after ten crashes
- * in a row. A run longer than ten minutes resets both. A clean exit (code 0, such as a shutdown the Host chose) ends the
+ * in a row. A run longer than ten minutes resets both. While another Host holds the port, started by the app or by
+ * hand, it stands by and takes over once that one ends: starting anyway failed ten times and left nobody to restart
+ * anything. A clean exit (code 0, such as a shutdown the Host chose) ends the
  * loop.
  */
 function windowsHostScript(launch: HostLaunch): string {
   const [program = '', ...args] = hostArgs(launch)
   const env = Object.entries(launch.env ?? {}).map(([name, value]) => `$env:${name}=${psQuote(value)}; `).join('')
   return `${env}$delay = ${String(RESTART_DELAY_SECONDS)}; $failures = 0; `
-    + `while ($true) { $started = Get-Date; & ${[program, ...args].map(psQuote).join(' ')}; `
+    + `while ($true) { ${WINDOWS_STANDBY}$started = Get-Date; & ${[program, ...args].map(psQuote).join(' ')}; `
     + 'if ($LASTEXITCODE -eq 0) { break }; '
     + `if (((Get-Date) - $started).TotalSeconds -gt ${String(HEALTHY_RUN_SECONDS)}) { $delay = ${String(RESTART_DELAY_SECONDS)}; $failures = 0 }; `
     + `$failures++; if ($failures -ge ${String(MAX_RESTARTS)}) { break }; `
