@@ -87,7 +87,11 @@ export async function summarizeReport(
       signal,
       (_controls, model) => {
         const requested = settings.reportReasoningEffort
-        const effort = model.reasoning?.efforts.find(item => item.id === requested)?.id
+        const offered = model.reasoning?.efforts ?? []
+        // Unless one is asked for, the least thinking: at full effort it used up the tokens before the few lines came.
+        const effort = (requested === undefined
+          ? offered.find(item => String(item.id) === 'off') ?? offered.find(item => String(item.id) === 'low')
+          : offered.find(item => item.id === requested))?.id
         if (requested !== undefined && effort === undefined)
           throw new Error(`Timeline report model ${route.model} does not support reasoning effort "${requested}".`)
         return {

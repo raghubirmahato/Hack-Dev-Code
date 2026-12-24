@@ -629,6 +629,17 @@ describe('background summaries through a real agent loop', () => {
     expect(adapter.checks[0]?.reasoningEffort).toBe('brief')
     expect(adapter.checks[0]?.maxTokens).toBe(512)
   })
+  it.each([[['off', 'low', 'high'], 'off'], [['low', 'high'], 'low'], [['high'], undefined]] as const)(
+    'thinks as little as the model allows when no effort is configured: %j', async (offered, expected) => {
+      const adapter = new Adapter()
+      adapter.reasoning = {
+        efforts: offered.map(id => ({ id: ReasoningEffortId(id), name: id })), defaultEffort: ReasoningEffortId('high'),
+      }
+      const f = await running({}, adapter)
+      await vi.advanceTimersByTimeAsync(60000)
+      await f.waitRecords('plugin:timeline/report')
+      expect(adapter.checks[0]?.reasoningEffort).toBe(expected ?? adapter.reasoning.defaultEffort)
+    })
   it('rejects an explicit unsupported report effort before recording or dispatching a request', async () => {
     const f = await running({ reportReasoningEffort: 'unavailable' })
     await vi.advanceTimersByTimeAsync(60000)

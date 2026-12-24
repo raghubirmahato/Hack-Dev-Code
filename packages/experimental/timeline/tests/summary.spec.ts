@@ -197,7 +197,7 @@ describe('independent summary queries', () => {
     input.request.temperature = 0.7
     input.request.stop = ['Result']
     await expect(summarizeReport(ctx.llm, input, new AbortController().signal)).resolves.toEqual(summary)
-    expect(input.record.mock.calls[0]?.[0]).toMatchObject({ maxTokens: 4096 })
+    expect(input.record.mock.calls[0]?.[0]).toMatchObject({ maxTokens: 8192 })
     expect(input.record.mock.calls[0]?.[0].temperature).toBeUndefined()
     expect(input.record.mock.calls[0]?.[0].stop).toBeUndefined()
     expect(input.request).toMatchObject({ temperature: 0.7, stop: ['Result'] })

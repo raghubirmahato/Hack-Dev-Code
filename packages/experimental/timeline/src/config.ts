@@ -45,7 +45,7 @@ export interface Config {
   levelPrompts: string[]
   /** Maximum model tokens in one report response. */
   reportMaxTokens: number
-  /** Optional reasoning effort supported by the selected report model. */
+  /** Reasoning effort of the selected report model; without one, off or else low where the model offers it. */
   reportReasoningEffort?: string
 }
 
@@ -135,10 +135,10 @@ export const Config: Schema<Partial<Config>, PluginConfig> = Schema.object({
   maxConcurrent: Schema.number().min(1).max(8).step(1).default(2),
   timeoutMs: Schema.number().min(1).max(600000).step(1).default(120000),
   maxResponseBytes: Schema.number().min(1).max(1048576).step(1).default(65536),
-  reportMaxTokens: Schema.number().min(1).max(32768).step(1).default(4096)
+  reportMaxTokens: Schema.number().min(1).max(32768).step(1).default(8192)
     .description('Maximum model tokens in a report response.'),
   reportReasoningEffort: Schema.string().max(64).required(false)
-    .description('Optional reasoning effort id supported by the report model.'),
+    .description('Reasoning effort id supported by the report model. Without one, reports think as little as the model allows.'),
   taskPrompt: Schema.string()
     .max(PROMPT_LIMIT)
     .role('textarea')

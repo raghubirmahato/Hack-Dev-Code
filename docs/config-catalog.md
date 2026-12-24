@@ -6649,7 +6649,7 @@ export interface Config {
   levelPrompts: string[]
   /** Maximum model tokens in one report response. */
   reportMaxTokens: number
-  /** Optional reasoning effort supported by the selected report model. */
+  /** Reasoning effort of the selected report model; without one, off or else low where the model offers it. */
   reportReasoningEffort?: string
 }
 
