@@ -42,7 +42,7 @@ function account(status: AccountView['status'] | undefined, profile?: AccountDet
 }
 
 /** A signed-in account whose profile, with a name and a contact, has loaded. */
-const SIGNED_IN = account('credential-stored', { status: 'ready', value: { id: null, name: '小鲸', contact: '138******00' } })
+const SIGNED_IN = account('credential-stored', { status: 'ready', value: { id: null, name: 'Whale', contact: '138******00' } })
 
 /**
  * Mount the layer around the default headline the way the headline slot does, with the device clock at `time`.
@@ -76,10 +76,10 @@ function headlineOf(snapshot: AccountSnapshot, time: Date, copy: typeof en = zh)
 }
 
 it.each([
-  [0, 0, '夜深了，在想什么？'], [4, 59, '夜深了，在想什么？'],
-  [5, 0, '早上好，带着好奇心出发吧'], [10, 59, '早上好，带着好奇心出发吧'],
-  [11, 0, '今天想创造什么？'], [17, 59, '欢迎回来，有新想法了吗？'],
-  [18, 0, '一起探索智能的边界'], [23, 59, '一起探索智能的边界'],
+  [0, 0, "What's on your mind tonight?"], [4, 59, "What's on your mind tonight?"],
+  [5, 0, 'Good morning, let curiosity lead the way'], [10, 59, 'Good morning, let curiosity lead the way'],
+  [11, 0, 'What do you want to create today?'], [17, 59, 'Welcome back, got a new idea?'],
+  [18, 0, "Let's explore the edges of intelligence"], [23, 59, "Let's explore the edges of intelligence"],
 ])('greets a signed-in account in place of the default headline at %i:%i', (hour, minute, greeting) => {
   expect(headlineOf(SIGNED_IN, at(hour, minute))).toBe(greeting)
 })
@@ -94,10 +94,10 @@ it.each([
 })
 
 it.each([
-  [0, '今天想创造什么？'],
-  [1, '开始深度求索吧'],
-  [2, '欢迎回来，有新想法了吗？'],
-  [3, '今天想创造什么？'],
+  [0, 'What do you want to create today?'],
+  [1, 'Time for a deep dive'],
+  [2, 'Welcome back, got a new idea?'],
+  [3, 'What do you want to create today?'],
 ])('rotates the three daytime lines by the minute the home appears in, here minute %i', (minute, greeting) => {
   expect(headlineOf(SIGNED_IN, at(14, minute))).toBe(greeting)
 })
@@ -121,7 +121,7 @@ it.each([
   ['when the profile could not be read', account('credential-stored', { status: 'failed' })],
   ['without the profile name once the profile has loaded', SIGNED_IN],
 ])('greets a signed-in account %s', (_case, snapshot) => {
-  expect(headlineOf(snapshot, at(8))).toBe('早上好，带着好奇心出发吧')
+  expect(headlineOf(snapshot, at(8))).toBe('Good morning, let curiosity lead the way')
 })
 
 it.each([
@@ -136,7 +136,7 @@ it('greets once the account is signed in and returns to the default headline on 
   const { view, rerender } = mount(account(undefined), at(8))
   expect(view.container.textContent).toBe(DEFAULT_HEADLINE)
   rerender(account('credential-stored'))
-  expect(view.container.textContent).toBe('早上好，带着好奇心出发吧')
+  expect(view.container.textContent).toBe('Good morning, let curiosity lead the way')
   rerender(account('signed-out'))
   expect(view.container.textContent).toBe(DEFAULT_HEADLINE)
 })
@@ -145,12 +145,12 @@ it('decides once, when the home appears, whether it greets and with which line',
   const greeted = mount(SIGNED_IN, at(8))
   vi.setSystemTime(at(14))
   greeted.rerender(SIGNED_IN)
-  expect(greeted.view.container.textContent).toBe('早上好，带着好奇心出发吧')
+  expect(greeted.view.container.textContent).toBe('Good morning, let curiosity lead the way')
   cleanup()
   const daytime = mount(SIGNED_IN, at(14, 0))
   vi.setSystemTime(at(14, 1))
   daytime.rerender(SIGNED_IN)
-  expect(daytime.view.container.textContent).toBe('今天想创造什么？')
+  expect(daytime.view.container.textContent).toBe('What do you want to create today?')
   cleanup()
   const plain = mount(SIGNED_IN, at(8, 30, 5))
   vi.setSystemTime(at(8))

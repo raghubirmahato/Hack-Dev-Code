@@ -262,11 +262,11 @@ it('ignores a list result that settles after the menu closed', async () => {
 it('switches copy with the active locale', async () => {
   const { body, locale, stalls } = await setup()
   publish(stalls, [profile('1', Date.UTC(2026, 0, 2, 3, 4, 5), 10)])
-  act(() => { locale.setLocale('zh') })
-  act(() => { launcher(body, 'NodeJS 诊断与 Host CPU 采样，1 条未查看').click() })
-  expect(await screen.findByText('卡顿采样')).toBeDefined()
-  expect(screen.getByRole('menuitem', { name: '刷新' })).toBeDefined()
-  expect(screen.getByRole('menuitem', { name: '打开 NodeJS 诊断' })).toBeDefined()
+  act(() => { locale.setLocale('en') })
+  act(() => { launcher(body, 'NodeJS inspector and Host CPU captures, 1 not viewed').click() })
+  expect(await screen.findByText('Captured stalls')).toBeDefined()
+  expect(screen.getByRole('menuitem', { name: 'Refresh' })).toBeDefined()
+  expect(screen.getByRole('menuitem', { name: 'Open NodeJS inspector' })).toBeDefined()
 })
 
 it('disposes the entry and its subscription on unload and starts empty on reload', async () => {

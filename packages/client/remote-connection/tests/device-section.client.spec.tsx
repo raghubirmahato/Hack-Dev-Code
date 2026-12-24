@@ -75,8 +75,8 @@ it('pins the calling device and lists other devices by most recent sign-in', () 
   expect(rows[0]!.querySelector('time')?.dateTime).toBe(new Date(phone.lastLoginAt!).toISOString())
   expect(within(rows[2]!).getByText('Connection unknown')).toBeTruthy()
   expect(within(rows[2]!).queryByText('Last sign-in')).toBeNull()
-  act(() => { locale.setLocale('zh') })
-  expect(screen.getByRole('listitem', { name: 'macOS 上的 Safari' })).toBeTruthy()
+  act(() => { locale.setLocale('en') })
+  expect(screen.getByRole('listitem', { name: 'Safari on macOS' })).toBeTruthy()
 })
 
 it('shows a loading indicator, retries failed reads and omits an empty directory', () => {
@@ -167,30 +167,30 @@ it.each([
 
 it('shows a pairing applicant without a sign-out action until its login is admitted', () => {
   const { locale, setFrame, logoutDevice } = setup()
-  act(() => { locale.setLocale('zh') })
+  act(() => { locale.setLocale('en') })
   const row = within(screen.getByRole('listitem', { name: 'Pixel 8' }))
   const setPresence = (states: DeviceInfo['states']) => {
     setFrame('live', { ...list, devices: list.devices.map(device => device.id === phoneId ? { ...device, states } : device) })
   }
   fireEvent.click(row.getByRole('button'))
   setPresence([{ source: 'dsh/admission', status: 'pending' }])
-  expect(row.getByText('配对中')).toBeTruthy()
+  expect(row.getByText('Pairing')).toBeTruthy()
   expect(row.queryByRole('button')).toBeNull()
   expect(screen.queryByRole('dialog')).toBeNull()
   expect(logoutDevice).not.toHaveBeenCalled()
 
   setPresence([{ source: 'dsh/admission', status: 'preparing' }])
-  expect(row.getByText('等待连接')).toBeTruthy()
-  expect(row.getByRole('button', { name: '退出登录：Pixel 8' })).toBeTruthy()
+  expect(row.getByText('Waiting for connection')).toBeTruthy()
+  expect(row.getByRole('button', { name: 'Sign out on Pixel 8' })).toBeTruthy()
   const provider = { source: 'observer', status: 'pending', streamId: brandString<DevicePresenceId>('probe') }
   setPresence([provider, { source: 'dsh/gateway', status: 'live' }])
-  expect(row.getByText('在线')).toBeTruthy()
+  expect(row.getByText('Online')).toBeTruthy()
   setPresence([{ source: 'dsh/gateway', status: 'disconnected' }])
-  expect(row.getByText('离线')).toBeTruthy()
+  expect(row.getByText('Offline')).toBeTruthy()
   setPresence([{ source: 'dsh/admission', status: 'unknown' }])
-  expect(row.getByText('连接状态未知')).toBeTruthy()
+  expect(row.getByText('Connection unknown')).toBeTruthy()
   setPresence([provider])
-  expect(row.getByText('连接状态未知')).toBeTruthy()
+  expect(row.getByText('Connection unknown')).toBeTruthy()
 })
 
 it('dismisses an open confirmation when access is withdrawn or the target becomes the calling device', () => {

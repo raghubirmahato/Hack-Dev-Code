@@ -78,8 +78,8 @@ describe('routing', () => {
     const direct = inbound('/help', { chat: { id: 'dm', type: 'direct' }, mentions: { self: false, all: false, users: [] } })
     await harness.receive(direct)
     expect(harness.outcome(direct.id)).toMatchObject({ kind: 'handled', by: BY })
-    expect(lines(harness)[0]).toBe('可用命令：')
-    expect(normalize(harness.replies.at(-1)!.content).children.map(String).join('')).toContain('可用命令：\n/')
+    expect(lines(harness)[0]).toBe('Commands:')
+    expect(normalize(harness.replies.at(-1)!.content).children.map(String).join('')).toContain('Commands:\n/')
   })
 
   it('passes unknown and unconfigured commands to the next listener', async () => {
@@ -126,7 +126,7 @@ describe('/stop', () => {
     expect(taskAgent.status).toBe('idle')
     expect(sharedAgent.status).toBe('running')
     expect(foreignAgent.status).toBe('running')
-    expect(text(harness)).toBe('已停止 1 个会话。')
+    expect(text(harness)).toBe('Stopped 1 session(s).')
     expect(harness.outcome(message.id)).toEqual({ kind: 'handled', by: BY, sessions: [task.sessionId] })
 
     keep()
@@ -146,7 +146,7 @@ describe('/stop', () => {
     await harness.receive(message)
 
     await Promise.all(agents.map(agent => agent.whenIdle()))
-    expect(text(harness)).toBe('已停止 2 个会话。')
+    expect(text(harness)).toBe('Stopped 2 session(s).')
     expect(harness.outcome(message.id)).toEqual({
       kind: 'handled', by: BY, sessions: [shared.sessionId, task.sessionId],
     })
@@ -159,7 +159,7 @@ describe('/stop', () => {
     await ensureShared(harness)
     const message = inbound('/stop')
     await harness.receive(message)
-    expect(text(harness)).toBe('没有正在运行的会话。')
+    expect(text(harness)).toBe('No session is running.')
     expect(harness.outcome(message.id)).toEqual({ kind: 'handled', by: BY })
   })
 
@@ -173,7 +173,7 @@ describe('/stop', () => {
     await harness.receive(message)
 
     expect(agent.status).toBe('running')
-    expect(text(harness)).toBe('没有正在运行的会话。')
+    expect(text(harness)).toBe('No session is running.')
     expect(harness.outcome(message.id)).toEqual({ kind: 'handled', by: BY })
     keep()
     await agent.whenIdle()
@@ -200,10 +200,10 @@ describe('/stop', () => {
     await agent.whenIdle()
     expect(harness.outcome(stopMsg.id)).toBeUndefined()
     expect(harness.replies).toHaveLength(1)
-    expect(text(harness)).toBe('已停止 1 个会话。')
+    expect(text(harness)).toBe('Stopped 1 session(s).')
 
     // The session is now idle; pumping the pending `/stop` replays the persisted reply instead of recomputing
-    // `'没有正在运行的会话。'` (which would fail `ImSender` with an `operationId` conflict and wedge the chat).
+    // `'No session is running.'` (which would fail `ImSender` with an `operationId` conflict and wedge the chat).
     harness.intake.pump()
     await harness.intake.idle()
     expect(harness.replies).toHaveLength(1)
@@ -238,7 +238,7 @@ describe('/stop', () => {
     await Promise.all([dispatcherAgent.whenIdle(), otherAgent.whenIdle()])
     expect(dispatcherAgent.status).toBe('idle')
     expect(otherAgent.status).toBe('idle')
-    expect(text(harness)).toBe('已停止 2 个会话。')
+    expect(text(harness)).toBe('Stopped 2 session(s).')
     expect(harness.outcome(fromOther.id)).toEqual({
       kind: 'handled', by: BY, sessions: [localOther.sessionId, dispatcher.sessionId],
     })
@@ -251,7 +251,7 @@ describe('/stop', () => {
     await againAgent.whenIdle()
     expect(stopSpy).toHaveBeenCalledTimes(1)
     expect(stopSpy).toHaveBeenCalledWith('im:dispatcher:team')
-    expect(text(harness)).toBe('已停止 1 个会话。')
+    expect(text(harness)).toBe('Stopped 1 session(s).')
     expect(harness.outcome(fromDefault.id)).toEqual({
       kind: 'handled', by: BY, sessions: [dispatcher.sessionId],
     })
@@ -260,7 +260,7 @@ describe('/stop', () => {
     // `/clear` and `/status` stay scoped to sessions whose default chat matches the command chat.
     const clearOther = inbound('/clear', { chat: { id: 'other', type: 'group' } })
     await harness.receive(clearOther)
-    expect(text(harness)).toBe('没有可重置的会话。')
+    expect(text(harness)).toBe('No session to reset.')
     expect(harness.base.host.get('im:dispatcher:team')?.generation).toBe(0)
 
     keep()
@@ -279,7 +279,7 @@ describe('/stop', () => {
     const fromOther = inbound('/stop', { chat: { id: 'other', type: 'group' } })
     await harness.receive(fromOther)
     expect(agent.status).toBe('running')
-    expect(text(harness)).toBe('没有正在运行的会话。')
+    expect(text(harness)).toBe('No session is running.')
     expect(harness.outcome(fromOther.id)).toEqual({ kind: 'handled', by: BY })
 
     keep()
@@ -300,7 +300,7 @@ describe('/clear and /new', () => {
     const message = inbound('/clear')
     await harness.receive(message)
 
-    expect(text(harness)).toBe('已重置 1 个会话，下一轮对话将使用新的上下文。')
+    expect(text(harness)).toBe('Reset 1 session(s); the next turn starts from a fresh context.')
     expect(harness.base.resets).toEqual([{ record: shared, reason: 'session-commands:/clear' }])
     expect(harness.base.host.get(shared.key)?.generation).toBe(1)
     expect(harness.base.host.get(oneshot.key)).toBe(oneshot)
@@ -313,7 +313,7 @@ describe('/clear and /new', () => {
     await ensureShared(harness)
     const nothing = inbound('/new')
     await harness.receive(nothing)
-    expect(text(harness)).toBe('没有可重置的会话。')
+    expect(text(harness)).toBe('No session to reset.')
     expect(harness.base.resets).toEqual([])
 
     const other = await bootCommands()
@@ -385,7 +385,7 @@ describe('/clear and /new', () => {
 
     expect(harness.base.host.get(shared.key)?.generation).toBe(1)
     expect(harness.base.resets).toHaveLength(1)
-    expect(text(harness)).toBe('没有可重置的会话。')
+    expect(text(harness)).toBe('No session to reset.')
     expect(harness.outcome(clear.id)).toEqual({ kind: 'handled', by: BY })
     slow.mockRestore()
   })
@@ -402,17 +402,17 @@ describe('/status', () => {
       const seconds = inbound('/status')
       await harness.receive(seconds)
       expect(lines(harness)).toEqual([
-        `会话：${record.sessionId}`, '模型：mock', '状态：空闲', '排队消息：0', '最近活动：5 秒前',
+        `Session: ${record.sessionId}`, 'Model: mock', 'State: idle', 'Queued: 0', 'Last active: 5s ago',
       ])
       expect(harness.base.model.requests).toEqual([])
 
       vi.setSystemTime(base + 90_000)
       await harness.receive(inbound('/status'))
-      expect(lines(harness).at(-1)).toBe('最近活动：1 分钟前')
+      expect(lines(harness).at(-1)).toBe('Last active: 1m ago')
 
       vi.setSystemTime(base + 3_700_000)
       await harness.receive(inbound('/status'))
-      expect(lines(harness).at(-1)).toBe('最近活动：1 小时前')
+      expect(lines(harness).at(-1)).toBe('Last active: 1h ago')
     } finally {
       vi.useRealTimers()
     }
@@ -427,7 +427,7 @@ describe('/status', () => {
 
     const message = inbound('/status')
     await harness.receive(message)
-    expect(lines(harness).slice(2, 4)).toEqual(['状态：运行中', '排队消息：1'])
+    expect(lines(harness).slice(2, 4)).toEqual(['State: running', 'Queued: 1'])
     expect(harness.outcome(message.id)).toEqual({ kind: 'handled', by: BY, sessions: [record.sessionId] })
     keep()
     await agent.whenIdle()
@@ -436,7 +436,7 @@ describe('/status', () => {
   it('reports a chat without a session', async () => {
     const harness = await bootCommands()
     await harness.receive(inbound('/status'))
-    expect(text(harness)).toBe('当前聊天还没有会话。')
+    expect(text(harness)).toBe('This chat has no session yet.')
   })
 })
 
@@ -450,9 +450,9 @@ describe('/help', () => {
     const message = inbound('/help')
     await harness.receive(message)
     const listed = lines(harness)
-    expect(listed[0]).toBe('可用命令：')
-    expect(listed).toContain('/stop — 停止正在运行的会话')
-    expect(listed).toContain('/help — 显示这个帮助')
+    expect(listed[0]).toBe('Commands:')
+    expect(listed).toContain('/stop — Stop the running session')
+    expect(listed).toContain('/help — Show this help')
     expect(listed).toContain('/compact — Compact history')
     expect(listed).not.toContain('/other — Not exposed')
     expect(harness.outcome(message.id)).toMatchObject({ kind: 'handled', by: BY })
@@ -535,7 +535,7 @@ describe('passthrough', () => {
     await ensureShared(harness)
     harness.ctx.commands.register({ name: 'compact', description: 'Compact history', handler: () => ({ kind: 'success' }) })
     await harness.receive(inbound('/compact'))
-    expect(text(harness)).toBe('已完成。')
+    expect(text(harness)).toBe('Done.')
   })
 
   it('passes a configured but unregistered name on to the next listener', async () => {
@@ -550,7 +550,7 @@ describe('passthrough', () => {
   it('reports when the chat has no session to run the command on', async () => {
     const harness = await bootCommands()
     await harness.receive(inbound('/compact'))
-    expect(text(harness)).toBe('当前聊天还没有会话。')
+    expect(text(harness)).toBe('This chat has no session yet.')
   })
 })
 
@@ -563,17 +563,17 @@ describe('permissions', () => {
 
     const denied = inbound('/stop')
     await harness.receive(denied)
-    expect(text(harness)).toBe('你没有权限执行这个命令。')
+    expect(text(harness)).toBe('You are not allowed to run this command.')
     expect(harness.outcome(denied.id)).toEqual({ kind: 'handled', by: BY })
 
     await harness.receive(inbound('/status'))
-    expect(lines(harness)[2]).toBe('状态：空闲')
+    expect(lines(harness)[2]).toBe('State: idle')
 
     await harness.receive(inbound('/stop', { sender: { id: 'admin-user', name: 'Admin' } }))
-    expect(text(harness)).toBe('没有正在运行的会话。')
+    expect(text(harness)).toBe('No session is running.')
 
     await harness.receive(inbound('/clear', { sender: { id: 'other-user', name: 'Other' } }))
-    expect(text(harness)).toBe('已重置 1 个会话，下一轮对话将使用新的上下文。')
+    expect(text(harness)).toBe('Reset 1 session(s); the next turn starts from a fresh context.')
   })
 
   it('lets every sender act by default', async () => {
@@ -665,7 +665,7 @@ describe('lifecycle', () => {
     expect(reopenedTable?.has(expiredKey)).toBe(false)
     expect(reopenedTable?.has(stopKey)).toBe(true)
     expect(second.outcome(pendingStop.id)).toEqual({ kind: 'handled', by: BY, sessions: [shared.sessionId] })
-    expect(text(second)).toBe('已停止 1 个会话。')
+    expect(text(second)).toBe('Stopped 1 session(s).')
   })
 
   it('settles a pending command receipt as unknown on replay without re-running /stop on a newer turn', async () => {
@@ -698,7 +698,7 @@ describe('lifecycle', () => {
 
     expect(stopSpy).not.toHaveBeenCalled()
     expect(second.outcome(stopFrame.id)).toEqual({ kind: 'handled', by: BY, sessions: [shared.sessionId] })
-    expect(text(second)).toContain('结果未知')
+    expect(text(second)).toContain('outcome unknown')
     expect(second.base.pool.media.get('im_session_commands')?.tables.get('commands')?.get(stopKey)).toMatchObject({
       status: 'done',
     })
@@ -729,7 +729,7 @@ describe('lifecycle', () => {
     // Reopening pruned the expired `pending` row; re-running `/stop` executes cleanly instead of replying interrupted.
     second.intake.pump()
     await second.intake.idle()
-    expect(text(second)).toBe('没有正在运行的会话。')
+    expect(text(second)).toBe('No session is running.')
   })
 
   it('rolls back the pending receipt when passthrough execute() returns undefined so retries pass through', async () => {

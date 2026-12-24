@@ -30,7 +30,7 @@ describe('review addresses', () => {
 
   it('names the tab by the change request number and falls back to the page name', () => {
     expect(reviewTitle(URL, makeTranslate(en))).toBe('Review #7')
-    expect(reviewTitle(URL, makeTranslate(zh))).toBe('评审 #7')
+    expect(reviewTitle(URL, makeTranslate(zh))).toBe('Review #7')
     expect(reviewTitle('https://example.test/review', makeTranslate(en))).toBe('Code review')
   })
 })

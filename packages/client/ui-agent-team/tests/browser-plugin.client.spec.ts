@@ -85,9 +85,12 @@ describe('task-board browser plugin', () => {
     expect(initial).toHaveLength(1)
     expect(initial[0]).toMatchObject({ id: 'task-1', status: 'running', text: 'Build', action: { kind: 'expand' } })
     expect(snapshot.getSnapshot()).toBe(initial)
-    b.ctx.locale.setLocale('zh')
+    // A language pack adds the second selectable locale the switch exercises.
+    b.ctx.locale.addLanguage({ id: 'xx', label: 'Test language', fallback: 'en' })
+    onChange.mockClear()
+    b.ctx.locale.setLocale('xx')
     expect(onChange).toHaveBeenCalledTimes(1)
-    expect(activity.title()).toBe('共享任务')
+    expect(activity.title()).toBe('Shared tasks')
     off()
 
     await b.fiber.dispose()

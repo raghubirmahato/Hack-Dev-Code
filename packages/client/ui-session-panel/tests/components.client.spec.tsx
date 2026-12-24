@@ -109,59 +109,59 @@ describe('SessionPanelToggle', () => {
   }
 
   it('shows each source with ongoing work as its icon and count, in order, while the panel is hidden', () => {
-    const { props } = toggleProps(true, { pinned: false, overlay: null }, vi.fn(), [work('subagents', '子智能体', 3), work('jobs', '后台任务', 2)])
+    const { props } = toggleProps(true, { pinned: false, overlay: null }, vi.fn(), [work('subagents', 'Subagent', 3), work('jobs', 'Background jobs', 2)])
     render(<SessionPanelToggle {...props} />)
-    const button = screen.getByRole('button', { name: '会话面板 子智能体 3，后台任务 2' })
+    const button = screen.getByRole('button', { name: 'Session panel Subagent 3, Background jobs 2' })
     expect(glyphs(button)).toEqual(['subagents', 'jobs'])
     expect(panelGlyph(button)).toBe(false)
     expect(shown(screen.getByText('3'))).toBe(true)
     expect(shown(screen.getByText('2'))).toBe(true)
     // Two parts leave no room for titles; the accessible name alone carries them.
-    expect(shown(screen.getByText('子智能体'))).toBe(false)
-    expect(shown(screen.getByText('后台任务'))).toBe(false)
+    expect(shown(screen.getByText('Subagent'))).toBe(false)
+    expect(shown(screen.getByText('Background jobs'))).toBe(false)
     expect(glowing(button)).toBe(true)
   })
 
   it('shows the title of a source whose work runs alone and collapses a source with nothing ongoing', () => {
-    const { props } = toggleProps(true, { pinned: false, overlay: null }, vi.fn(), [work('subagents', '子智能体', 3), work('jobs', '后台任务', 0)])
+    const { props } = toggleProps(true, { pinned: false, overlay: null }, vi.fn(), [work('subagents', 'Subagent', 3), work('jobs', 'Background jobs', 0)])
     render(<SessionPanelToggle {...props} />)
-    const button = screen.getByRole('button', { name: '会话面板 子智能体 3' })
+    const button = screen.getByRole('button', { name: 'Session panel Subagent 3' })
     expect(glyphs(button)).toEqual(['subagents'])
-    expect(shown(screen.getByText('子智能体'))).toBe(true)
-    expect(shown(screen.getByText('后台任务'))).toBe(false)
+    expect(shown(screen.getByText('Subagent'))).toBe(true)
+    expect(shown(screen.getByText('Background jobs'))).toBe(false)
   })
 
   it('keeps the title of a collapsed part open unless another source has ongoing work, so the part opens and leaves in one piece', () => {
     /** Whether the title's own stretch is open inside its part. */
     const titleOpen = (title: string): boolean => !screen.getByText(title).parentElement!.hasAttribute('data-collapsed')
-    const idle = toggleProps(true, { pinned: false, overlay: null }, vi.fn(), [work('subagents', '子智能体', 0), work('jobs', '后台任务', 0)])
+    const idle = toggleProps(true, { pinned: false, overlay: null }, vi.fn(), [work('subagents', 'Subagent', 0), work('jobs', 'Background jobs', 0)])
     const view = render(<SessionPanelToggle {...idle.props} />)
-    expect([titleOpen('子智能体'), titleOpen('后台任务')]).toEqual([true, true])
-    const solo = toggleProps(true, { pinned: false, overlay: null }, vi.fn(), [work('subagents', '子智能体', 3), work('jobs', '后台任务', 0)])
+    expect([titleOpen('Subagent'), titleOpen('Background jobs')]).toEqual([true, true])
+    const solo = toggleProps(true, { pinned: false, overlay: null }, vi.fn(), [work('subagents', 'Subagent', 3), work('jobs', 'Background jobs', 0)])
     view.rerender(<SessionPanelToggle {...solo.props} />)
     // The part that would join another one opens without its title.
-    expect([titleOpen('子智能体'), titleOpen('后台任务')]).toEqual([true, false])
+    expect([titleOpen('Subagent'), titleOpen('Background jobs')]).toEqual([true, false])
   })
 
   it('shows a source that reports no number as its icon and title, or its icon beside another part', () => {
-    const solo = toggleProps(true, { pinned: false, overlay: null }, vi.fn(), [work('shell', '终端'), work('jobs', '后台任务', 0)])
+    const solo = toggleProps(true, { pinned: false, overlay: null }, vi.fn(), [work('shell', 'Terminal'), work('jobs', 'Background jobs', 0)])
     const view = render(<SessionPanelToggle {...solo.props} />)
-    const button = screen.getByRole('button', { name: '会话面板 终端' })
+    const button = screen.getByRole('button', { name: 'Session panel Terminal' })
     expect(glyphs(button)).toEqual(['shell'])
     // The accessible name carries the same text in an element of its own.
-    const title = screen.getAllByText('终端').find(element => element.id === '')!
+    const title = screen.getAllByText('Terminal').find(element => element.id === '')!
     expect(shown(title)).toBe(true)
     // The empty count box stays, so a number that arrives later widens the part.
     const box = button.querySelector('[style*="--digits"]') as HTMLElement
     expect([box.textContent, box.style.getPropertyValue('--digits')]).toEqual(['', '0'])
     expect(glowing(button)).toBe(true)
-    const pair = toggleProps(true, { pinned: false, overlay: null }, vi.fn(), [work('shell', '终端'), work('jobs', '后台任务', 2)])
+    const pair = toggleProps(true, { pinned: false, overlay: null }, vi.fn(), [work('shell', 'Terminal'), work('jobs', 'Background jobs', 2)])
     view.rerender(<SessionPanelToggle {...pair.props} />)
-    expect(screen.getByRole('button', { name: '会话面板 终端，后台任务 2' })).toBe(button)
+    expect(screen.getByRole('button', { name: 'Session panel Terminal, Background jobs 2' })).toBe(button)
     expect(glyphs(button)).toEqual(['shell', 'jobs'])
     expect(shown(title)).toBe(false)
     // When either source stops, its count box stays empty instead of flashing a 0 while the part collapses.
-    const ended = toggleProps(true, { pinned: false, overlay: null }, vi.fn(), [work('shell', '终端', 0), work('jobs', '后台任务', 0)])
+    const ended = toggleProps(true, { pinned: false, overlay: null }, vi.fn(), [work('shell', 'Terminal', 0), work('jobs', 'Background jobs', 0)])
     view.rerender(<SessionPanelToggle {...ended.props} />)
     expect(glyphs(button)).toEqual([])
     const boxes = [...button.querySelectorAll<HTMLElement>('[style*="--digits"]')]
@@ -169,13 +169,13 @@ describe('SessionPanelToggle', () => {
   })
 
   it('replaces a changed count, so its emphasis replays, and sizes the count by its digits', () => {
-    const first = toggleProps(true, { pinned: false, overlay: null }, vi.fn(), [work('subagents', '子智能体', 9)])
+    const first = toggleProps(true, { pinned: false, overlay: null }, vi.fn(), [work('subagents', 'Subagent', 9)])
     const view = render(<SessionPanelToggle {...first.props} />)
     const nine = screen.getByText('9')
     expect(nine.parentElement?.style.getPropertyValue('--digits')).toBe('1')
     view.rerender(<SessionPanelToggle {...first.props} />)
     expect(screen.getByText('9')).toBe(nine)
-    const second = toggleProps(true, { pinned: false, overlay: null }, vi.fn(), [work('subagents', '子智能体', 10)])
+    const second = toggleProps(true, { pinned: false, overlay: null }, vi.fn(), [work('subagents', 'Subagent', 10)])
     view.rerender(<SessionPanelToggle {...second.props} />)
     const ten = screen.getByText('10')
     expect(nine.isConnected).toBe(false)
@@ -184,9 +184,9 @@ describe('SessionPanelToggle', () => {
   })
 
   it('keeps its glyph under the glow while the panel shows the work itself', () => {
-    const { props } = toggleProps(true, DOCKED, vi.fn(), [work('subagents', '子智能体', 3)])
+    const { props } = toggleProps(true, DOCKED, vi.fn(), [work('subagents', 'Subagent', 3)])
     render(<SessionPanelToggle {...props} />)
-    const button = screen.getByRole('button', { name: '会话面板' })
+    const button = screen.getByRole('button', { name: 'Session panel' })
     expect(glyphs(button)).toEqual([])
     expect(panelGlyph(button)).toBe(true)
     expect(glowing(button)).toBe(true)
@@ -204,7 +204,7 @@ describe('SessionPanelToggle', () => {
   it('names the panel and reports the docked panel as expanded', () => {
     const { props } = toggleProps(true, DOCKED)
     render(<SessionPanelToggle {...props} />)
-    const button = screen.getByRole('button', { name: '会话面板' })
+    const button = screen.getByRole('button', { name: 'Session panel' })
     // Nothing runs, so no glow circles the border.
     expect(panelGlyph(button)).toBe(true)
     expect(glowing(button)).toBe(false)
@@ -252,9 +252,9 @@ describe('SessionPanelToggle', () => {
   })
 
   it('keeps only its glyph under the glow while unavailable and work runs', () => {
-    const { props } = toggleProps(undefined, { pinned: false, overlay: null }, vi.fn(), [work('subagents', '子智能体', 3)])
+    const { props } = toggleProps(undefined, { pinned: false, overlay: null }, vi.fn(), [work('subagents', 'Subagent', 3)])
     render(<SessionPanelToggle {...props} />)
-    const button = screen.getByRole('button', { name: '会话面板' })
+    const button = screen.getByRole('button', { name: 'Session panel' })
     expect(button.getAttribute('aria-disabled')).toBe('true')
     expect(button.getAttribute('aria-expanded')).toBe('false')
     expect(panelGlyph(button)).toBe(true)
@@ -265,8 +265,8 @@ describe('SessionPanelToggle', () => {
 
 describe('SessionPanel', () => {
   const SECTIONS: readonly SessionPanelSection[] = [
-    { id: 'environment', label: '环境', kind: 'slot' },
-    { id: 'change-requests', label: '变更请求', kind: 'slot' },
+    { id: 'environment', label: 'Environment', kind: 'slot' },
+    { id: 'change-requests', label: 'Change requests', kind: 'slot' },
   ]
 
   /** Ids of the probes the rendered panels created, so a later props object answers for the mounted panel. */
@@ -290,7 +290,7 @@ describe('SessionPanel', () => {
     const activityItems: SessionPanelActivityItemsBySession = new Map([[SID, itemsByActivity]])
     const renderSlot = ((key: string, owner: object, opts?: { only?: string; entryKey?: string; fallback?: ReactNode }): ReactNode => {
       if (key === 'conversation.session.panel.section.actions') {
-        if (opts?.entryKey === 'change-requests') return <button type="button">刷新</button>
+        if (opts?.entryKey === 'change-requests') return <button type="button">Refresh</button>
         return opts?.fallback ?? null
       }
       if (key === 'conversation.session.panel.activity.item.status') {
@@ -406,9 +406,9 @@ describe('SessionPanel', () => {
     expect(regions.map(region => region.getAttribute('aria-labelledby'))).toEqual([
       `dsh-session-panel-${SID}-environment`, `dsh-session-panel-${SID}-change-requests`,
     ])
-    expect(screen.getByRole('heading', { name: '\u53d8\u66f4\u8bf7\u6c42' })).toBeTruthy()
+    expect(screen.getByRole('heading', { name: 'Change requests' })).toBeTruthy()
     expect(screen.getByText('environment body')).toBeTruthy()
-    expect(screen.getByRole('button', { name: '\u5237\u65b0' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Refresh' })).toBeTruthy()
     expect(owners.every(owner => owner.presentation === 'docked')).toBe(true)
   })
 
@@ -423,7 +423,7 @@ describe('SessionPanel', () => {
       expect(panel.getAttribute('data-session-panel')).toBe('overlay')
       fireEvent.keyDown(document, { key: 'Enter' })
       expect(closeOverlay).not.toHaveBeenCalled()
-      screen.getByRole('button', { name: '\u5237\u65b0' }).focus()
+      screen.getByRole('button', { name: 'Refresh' }).focus()
       fireEvent.keyDown(document.activeElement as Element, { key: 'Escape' })
       expect(closeOverlay).toHaveBeenCalledWith(SID)
       expect(document.activeElement).toBe(toggle)
@@ -520,7 +520,7 @@ describe('SessionPanel', () => {
     try {
       const docked = panelProps(true, DOCKED)
       const view = render(<SessionPanel {...docked.props} />)
-      const control = screen.getByRole('button', { name: '\u5237\u65b0' })
+      const control = screen.getByRole('button', { name: 'Refresh' })
       control.focus()
       // Moves within the panel, and blurs that name no next target, keep the keyboard inside.
       fireEvent.focusOut(control, { relatedTarget: screen.getByRole('complementary') })
@@ -529,7 +529,7 @@ describe('SessionPanel', () => {
       expect(document.activeElement).toBe(toggle)
       // Focus that already left the panel stays where it went.
       view.rerender(<SessionPanel {...docked.props} />)
-      screen.getByRole('button', { name: '\u5237\u65b0' }).focus()
+      screen.getByRole('button', { name: 'Refresh' }).focus()
       outside.focus()
       view.rerender(<SessionPanel {...panelProps(false, DOCKED).props} />)
       expect(document.activeElement).toBe(outside)
@@ -596,7 +596,7 @@ describe('SessionPanel', () => {
         const view = render(<SessionPanel {...docked.props} />)
         const panel = panelOf()!
         expect(panel.hasAttribute('data-session-panel-motion')).toBe(false)
-        screen.getByRole('button', { name: '\u5237\u65b0' }).focus()
+        screen.getByRole('button', { name: 'Refresh' }).focus()
         const hidden = panelProps(true, HIDDEN)
         view.rerender(<SessionPanel {...hidden.props} />)
         expect(panelOf()).toBe(panel)
@@ -656,7 +656,7 @@ describe('SessionPanel', () => {
   })
 
   describe('section order', () => {
-    const THREE: readonly SessionPanelSection[] = [...SECTIONS, { id: 'jobs', label: '后台任务', kind: 'slot' }]
+    const THREE: readonly SessionPanelSection[] = [...SECTIONS, { id: 'jobs', label: 'Background jobs', kind: 'slot' }]
     const sectionOf = (id: string): HTMLElement => document.querySelector<HTMLElement>(`[data-session-panel-section="${id}"]`)!
     const headOf = (id: string): HTMLElement => sectionOf(id).firstElementChild as HTMLElement
     const gripOf = (id: string): HTMLElement | null => headOf(id).querySelector<HTMLElement>('[data-session-panel-grip]')
@@ -701,7 +701,7 @@ describe('SessionPanel', () => {
       }
       // Each section title carries a collapse toggle, plus the section's own action button.
       expect(screen.getAllByRole('button').map(button => button.getAttribute('aria-label') ?? button.textContent))
-        .toEqual(['环境', '变更请求', '刷新', '后台任务'])
+        .toEqual(['Environment', 'Change requests', 'Refresh', 'Background jobs'])
       // Environment keeps its place: neither its title row nor a handle is draggable.
       expect(headOf('environment').draggable).toBe(false)
       expect(gripOf('environment')).toBeNull()
@@ -822,7 +822,7 @@ describe('SessionPanel', () => {
       expect(dataTransfer.effectAllowed).toBe('move')
       // The drag image is a copy of the title row.
       expect(dataTransfer.setDragImage).toHaveBeenCalledTimes(1)
-      expect(dataTransfer.setDragImage.mock.calls[0]?.[0].textContent).toContain('\u540e\u53f0\u4efb\u52a1')
+      expect(dataTransfer.setDragImage.mock.calls[0]?.[0].textContent).toContain('Background jobs')
       expect(marks()).toEqual([[null, null], [null, null], ['', null]])
 
       const over = drag(sectionOf('change-requests'), 'dragOver', { y: 150 })
@@ -898,11 +898,11 @@ describe('SessionPanel', () => {
 
   it('omits empty activity sections in SessionPanel and renders populated ones with [attention][total] badges and weighted auto-collapse', () => {
     const sections: readonly SessionPanelSection[] = [
-      { id: 'environment', label: '环境', kind: 'slot' },
-      { id: 'empty-act', label: '空活动', kind: 'activity' },
-      { id: 'absent-act', label: '未报告', kind: 'activity' },
-      { id: 'jobs', label: '后台任务', kind: 'activity' },
-      { id: 'team', label: '协作团队', kind: 'activity' },
+      { id: 'environment', label: 'Environment', kind: 'slot' },
+      { id: 'empty-act', label: 'Empty activity', kind: 'activity' },
+      { id: 'absent-act', label: 'Not reported', kind: 'activity' },
+      { id: 'jobs', label: 'Background jobs', kind: 'activity' },
+      { id: 'team', label: 'Team', kind: 'activity' },
     ]
     const items = new Map<string, readonly SessionPanelActivityItem[]>([
       ['empty-act', []],
@@ -928,7 +928,7 @@ describe('SessionPanel', () => {
     const totalBadge = jobsSection.querySelector('[data-activity-badge="total"]')!
     expect(totalBadge.hasAttribute('aria-label')).toBe(false)
     expect(totalBadge.querySelector('[aria-hidden="true"]')?.textContent).toBe('4')
-    expect(totalBadge.textContent).toContain('共 4 项')
+    expect(totalBadge.textContent).toContain('4 total')
     // The fold icon sits directly after the count badge inside the title row.
     expect(totalBadge.parentElement?.nextElementSibling?.hasAttribute('data-section-fold-icon')).toBe(true)
     expect(jobsSection.querySelector('[data-activity-badge="running"]')).toBeNull()
@@ -960,7 +960,7 @@ describe('SessionPanel', () => {
     expect(jobsNow.querySelectorAll('[data-activity-row]')).toHaveLength(4)
     expect(teamNow.querySelectorAll('[data-activity-row]')).toHaveLength(4)
     expect(teamNow.querySelector('[data-activity-fold]')).toBeNull()
-    fireEvent.click(screen.getByRole('button', { name: '展开（后台任务）' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Expand (Background jobs)' }))
     expect(jobsNow.querySelectorAll('[data-activity-row]')).toHaveLength(7)
     const hidden = panelProps(true, { pinned: false, overlay: null }, vi.fn(), manyItems)
     view.rerender(<SessionPanel {...hidden.props} useSections={selectorOf(sections)} />)
@@ -981,7 +981,7 @@ describe('SessionPanel', () => {
     expect(view.container.querySelector('[data-session-panel-section="team"]')?.querySelectorAll('[data-activity-row]')).toHaveLength(0)
     expect(view.container.querySelector('[data-session-panel-section="team"] [data-activity-fold]')).not.toBeNull()
     // Closing the manually opened fold collapses jobs back to 4 active rows while team stays folded.
-    fireEvent.click(screen.getByRole('button', { name: '收起（后台任务）' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Collapse (Background jobs)' }))
     expect(view.container.querySelector('[data-session-panel-section="jobs"]')?.querySelectorAll('[data-activity-row]')).toHaveLength(4)
     expect(view.container.querySelector('[data-session-panel-section="team"]')?.querySelectorAll('[data-activity-row]')).toHaveLength(0)
     // Collapsing jobs via its section title excludes its 7 items from the budget, so team expands (7 <= 10).
@@ -1242,17 +1242,17 @@ describe('ActivitySection', () => {
     ])
     expect(grouped.ongoing.map(a => a.id)).toEqual(['a1', 'r2', 'r1', 'w2', 'w1'])
     expect(grouped.settled.map(a => a.id)).toEqual(['f1', 'c1', 'd1', 'i1', 'i2'])
-    expect(formatActivityDuration(5_000, t)).toBe('5秒')
-    expect(formatActivityDuration(125_000, t)).toBe('2分5秒')
-    expect(formatActivityDuration(3_720_000, t)).toBe('1小时2分')
-    expect(formatActivityDuration(90_000_000, t)).toBe('1天1小时')
+    expect(formatActivityDuration(5_000, t)).toBe('5s')
+    expect(formatActivityDuration(125_000, t)).toBe('2m 5s')
+    expect(formatActivityDuration(3_720_000, t)).toBe('1h 2m')
+    expect(formatActivityDuration(90_000_000, t)).toBe('1d 1h')
     const base = 1_000_000_000_000
-    expect(formatActivityRelativeTime(base - 10_000, base, t)).toBe('刚刚')
-    expect(formatActivityRelativeTime(base - 5 * 60_000, base, t)).toBe('5分钟前')
-    expect(formatActivityRelativeTime(base - 3 * 3_600_000, base, t)).toBe('3小时前')
-    expect(formatActivityRelativeTime(base - 4 * 86_400_000, base, t)).toBe('4天前')
-    expect(formatActivityRelativeTime(base - 60 * 86_400_000, base, t)).toBe('2个月前')
-    expect(formatActivityRelativeTime(base - 400 * 86_400_000, base, t)).toBe('1年前')
+    expect(formatActivityRelativeTime(base - 10_000, base, t)).toBe('now')
+    expect(formatActivityRelativeTime(base - 5 * 60_000, base, t)).toBe('5m ago')
+    expect(formatActivityRelativeTime(base - 3 * 3_600_000, base, t)).toBe('3h ago')
+    expect(formatActivityRelativeTime(base - 4 * 86_400_000, base, t)).toBe('4d ago')
+    expect(formatActivityRelativeTime(base - 60 * 86_400_000, base, t)).toBe('2mo ago')
+    expect(formatActivityRelativeTime(base - 400 * 86_400_000, base, t)).toBe('1y ago')
     const enT = makeTranslate(en) as SessionPanelToggleProps['t']
     expect(formatActivityRelativeTime(base - 10_000, base, enT)).toBe('now')
     expect(formatActivityRelativeTime(base - 5 * 60_000, base, enT)).toBe('5m ago')
@@ -1337,14 +1337,14 @@ describe('ActivitySection', () => {
     // Running ticks every second; waiting/attention/null omit time; status slot exposes accessible status.
     expect(view.container.querySelector('[data-activity-row="goto-row"] [data-state="ongoing"]')).not.toBeNull()
     expect(view.container.querySelector('[data-activity-row="goto-row"] [data-activity-status-slot]')?.getAttribute('role')).toBe('img')
-    expect(view.container.querySelector('[data-activity-row="goto-row"] [data-activity-status-slot]')?.getAttribute('aria-label')).toBe('运行中')
+    expect(view.container.querySelector('[data-activity-row="goto-row"] [data-activity-status-slot]')?.getAttribute('aria-label')).toBe('Running')
     expect(view.container.querySelector('[data-activity-row="expand-row"] [data-activity-status-slot]')?.getAttribute('aria-label')).toBe('Blocked')
     expect(view.container.querySelector('[data-activity-row="goto-row"] [data-activity-action="goto"]')).not.toBeNull()
-    expect(view.container.querySelector('[data-activity-row="goto-row"] [data-activity-time]')?.textContent).toBe('5秒')
+    expect(view.container.querySelector('[data-activity-row="goto-row"] [data-activity-time]')?.textContent).toBe('5s')
     expect(view.container.querySelector('[data-activity-row="expand-row"] [data-activity-time]')).toBeNull()
     expect(view.container.querySelector('[data-activity-row="static-row"] [data-activity-time]')).toBeNull()
     act(() => { vi.advanceTimersByTime(2_000) })
-    expect(view.container.querySelector('[data-activity-row="goto-row"] [data-activity-time]')?.textContent).toBe('7秒')
+    expect(view.container.querySelector('[data-activity-row="goto-row"] [data-activity-time]')?.textContent).toBe('7s')
 
     // Hover card for running row omits stopped-only durationMs but shows full name, state+time, description, and tokens.
     const gotoText = view.container.querySelector('[data-activity-row="goto-row"] [data-activity-text]')!
@@ -1355,7 +1355,7 @@ describe('ActivitySection', () => {
     act(() => { vi.advanceTimersByTime(500) })
     expect(document.querySelector('[data-session-panel-details]')?.textContent).toContain('Running subagent')
     expect(document.querySelector('[data-session-panel-details] [data-hover-body="goto-row"]')?.textContent).toBe('Hover:goto-row')
-    expect(document.querySelector('[data-session-panel-details] [data-panel-details-status]')?.textContent).toBe('运行中·7秒')
+    expect(document.querySelector('[data-session-panel-details] [data-panel-details-status]')?.textContent).toBe('Running·7s')
     expect(document.querySelector('[data-session-panel-details] [data-fact="tokens"]')?.textContent).toBe('2K tok')
     expect(document.querySelector('[data-session-panel-details] [data-fact="duration"]')).toBeNull()
     fireEvent.pointerLeave(gotoAnchor, { pointerType: 'mouse' })
@@ -1365,7 +1365,7 @@ describe('ActivitySection', () => {
     fireEvent.pointerEnter(staticAnchor, { pointerType: 'mouse' })
     act(() => { vi.advanceTimersByTime(500) })
     expect(document.querySelector('[data-session-panel-details]')?.textContent).toContain('Needs approval')
-    expect(document.querySelector('[data-session-panel-details] [data-panel-details-status]')?.textContent).toBe('需要处理')
+    expect(document.querySelector('[data-session-panel-details] [data-panel-details-status]')?.textContent).toBe('Action required')
     fireEvent.pointerLeave(staticAnchor, { pointerType: 'mouse' })
 
     // Goto action invokes callback and dismisses overlay; right-click opens its contextMenu target without nesting tabIndex.
@@ -1395,17 +1395,17 @@ describe('ActivitySection', () => {
     expect(onContextMenu).toHaveBeenCalledTimes(2)
 
     // Settled rows sit behind Expand when 2+ are hidden; expanding shows relative time with ago and stopped duration.
-    fireEvent.click(screen.getByRole('button', { name: '展开（Demo）' }))
-    expect(view.container.querySelector('[data-activity-row="done-row"] [data-activity-time]')?.textContent).toBe('2分钟前')
+    fireEvent.click(screen.getByRole('button', { name: 'Expand (Demo)' }))
+    expect(view.container.querySelector('[data-activity-row="done-row"] [data-activity-time]')?.textContent).toBe('2m ago')
     const doneAnchor = view.container.querySelector('[data-activity-row="done-row"]')!
     fireEvent.pointerEnter(doneAnchor, { pointerType: 'mouse' })
     act(() => { vi.advanceTimersByTime(500) })
     // `details.title: null` suppresses the hover-card title instead of falling back to row text.
     expect(document.querySelector('[data-session-panel-details]')?.textContent).not.toContain('Finished build')
-    expect(document.querySelector('[data-session-panel-details] [data-fact="duration"]')?.textContent).toBe('12秒')
+    expect(document.querySelector('[data-session-panel-details] [data-fact="duration"]')?.textContent).toBe('12s')
     fireEvent.pointerLeave(doneAnchor, { pointerType: 'mouse' })
 
-    // Relative-only timer ticks every 30s when no running row is visible: 40s ago ("刚刚") advances to 70s ago ("1分钟前").
+    // Relative-only timer ticks every 30s when no running row is visible: 40s ago ("now") advances to 70s ago ("1m ago").
     // Literal string time displays directly in the time slot and hover card without triggering a 1s timer.
     vi.setSystemTime(200_000)
     view.rerender(
@@ -1426,14 +1426,14 @@ describe('ActivitySection', () => {
     expect(view.container.querySelector('[data-custom-status="c1"]')).not.toBeNull()
     expect(view.container.querySelector('[data-activity-row="void-run"] [data-activity-time]')).toBeNull()
     expect(view.container.querySelector('[data-activity-row="label-wait"] [data-activity-time]')?.textContent).toBe('in 5m')
-    expect(view.container.querySelector('[data-activity-row="c1"] [data-activity-time]')?.textContent).toBe('刚刚')
+    expect(view.container.querySelector('[data-activity-row="c1"] [data-activity-time]')?.textContent).toBe('now')
     const labelAnchor = view.container.querySelector('[data-activity-row="label-wait"]')!
     fireEvent.pointerEnter(labelAnchor, { pointerType: 'mouse' })
     act(() => { vi.advanceTimersByTime(500) })
-    expect(document.querySelector('[data-session-panel-details] [data-panel-details-status]')?.textContent).toBe('★等待中·in 5m')
+    expect(document.querySelector('[data-session-panel-details] [data-panel-details-status]')?.textContent).toBe('★Waiting·in 5m')
     fireEvent.pointerLeave(labelAnchor, { pointerType: 'mouse' })
     act(() => { vi.advanceTimersByTime(30_000) })
-    expect(view.container.querySelector('[data-activity-row="c1"] [data-activity-time]')?.textContent).toBe('1分钟前')
+    expect(view.container.querySelector('[data-activity-row="c1"] [data-activity-time]')?.textContent).toBe('1m ago')
   })
 
   it('puts an activity\'s row-end controls in place of the goto arrow after the stop button and before the expand chevron', () => {
@@ -1543,7 +1543,7 @@ describe('ActivitySection', () => {
     // First click arms into text-only Stop pill (no SVG icon) and stays armed on desktop until pointer leaves or blurs.
     fireEvent.click(stopBtn()!)
     expect(stopBtn()!.getAttribute('data-stop-state')).toBe('armed')
-    expect(stopBtn()!.textContent).toBe('停止')
+    expect(stopBtn()!.textContent).toBe('Stop')
     expect(stopBtn()!.querySelector('svg')).toBeNull()
     act(() => { vi.advanceTimersByTime(5_000) })
     expect(stopBtn()!.getAttribute('data-stop-state')).toBe('armed')
@@ -1579,7 +1579,7 @@ describe('ActivitySection', () => {
     act(() => { vi.advanceTimersByTime(4_000) })
     expect(stopBtn()!.getAttribute('data-stop-state')).toBe('idle')
 
-    // Pending Promise renders "正在停止" in the duration slot (even when untimed/invisible), hides the stop button,
+    // Pending Promise renders "Stopping" in the duration slot (even when untimed/invisible), hides the stop button,
     // stays stopping past 5s until resolved, and updates status label + hover card.
     expect(timeEl('j2')).toBeNull()
     const stop1 = Promise.withResolvers<undefined>()
@@ -1591,20 +1591,20 @@ describe('ActivitySection', () => {
     expect(rowEl('j1').getAttribute('data-activity-stopping')).toBe('true')
     expect(rowEl('j1').hasAttribute('data-stop-capable')).toBe(false)
     expect(stopBtn('j1')).toBeNull()
-    expect(timeEl('j1')?.textContent).toBe('正在停止')
-    expect(rowEl('j1').querySelector('[data-activity-status-slot]')?.getAttribute('aria-label')).toBe('正在停止')
+    expect(timeEl('j1')?.textContent).toBe('Stopping')
+    expect(rowEl('j1').querySelector('[data-activity-status-slot]')?.getAttribute('aria-label')).toBe('Stopping')
 
-    // Second row (untimed waiting item with time: null) also shows "正在停止" concurrently without clearing j1.
+    // Second row (untimed waiting item with time: null) also shows "Stopping" concurrently without clearing j1.
     fireEvent.click(stopBtn('j2')!)
     fireEvent.click(stopBtn('j2')!)
     expect(rowEl('j1').getAttribute('data-activity-stopping')).toBe('true')
     expect(rowEl('j2').getAttribute('data-activity-stopping')).toBe('true')
-    expect(timeEl('j2')?.textContent).toBe('正在停止')
+    expect(timeEl('j2')?.textContent).toBe('Stopping')
     expect(stopBtn('j2')).toBeNull()
     // Stopping persists across arbitrary wait duration until the Promise actually settles.
     act(() => { vi.advanceTimersByTime(10_000) })
-    expect(timeEl('j1')?.textContent).toBe('正在停止')
-    expect(timeEl('j2')?.textContent).toBe('正在停止')
+    expect(timeEl('j1')?.textContent).toBe('Stopping')
+    expect(timeEl('j2')?.textContent).toBe('Stopping')
 
     // Resolving stop1 (void/true) ends stopping on j1 while j2 keeps stopping; resolving stop2 with false transitions j2 to failed.
     await act(async () => {
@@ -1613,7 +1613,7 @@ describe('ActivitySection', () => {
     })
     expect(rowEl('j1').hasAttribute('data-activity-stopping')).toBe(false)
     expect(stopBtn('j1')?.getAttribute('data-stop-state')).toBe('idle')
-    expect(timeEl('j1')?.textContent).not.toBe('正在停止')
+    expect(timeEl('j1')?.textContent).not.toBe('Stopping')
     expect(rowEl('j2').getAttribute('data-activity-stopping')).toBe('true')
 
     await act(async () => {
@@ -1623,7 +1623,7 @@ describe('ActivitySection', () => {
     expect(rowEl('j2').hasAttribute('data-activity-stopping')).toBe(false)
     expect(timeEl('j2')).toBeNull()
     expect(stopBtn('j2')?.getAttribute('data-stop-state')).toBe('failed')
-    expect(stopBtn('j2')?.textContent).toBe('无法停止')
+    expect(stopBtn('j2')?.textContent).toBe('Could not stop')
     expect(stopBtn('j2')?.querySelector('svg')).toBeNull()
     act(() => { vi.advanceTimersByTime(4_000) })
     expect(stopBtn('j2')?.getAttribute('data-stop-state')).toBe('idle')
@@ -1776,7 +1776,7 @@ describe('ActivitySection', () => {
     const fiveView = render(
       <ActivitySection
         activityId="jobs"
-        sectionTitle="后台任务"
+        sectionTitle="Background jobs"
         items={fiveOngoing}
         dismissOverlay={vi.fn()}
         renderSlot={renderSlot}
@@ -1793,7 +1793,7 @@ describe('ActivitySection', () => {
     const sixView = render(
       <ActivitySection
         activityId="jobs"
-        sectionTitle="后台任务"
+        sectionTitle="Background jobs"
         items={sixOngoing}
         dismissOverlay={vi.fn()}
         renderSlot={renderSlot}
@@ -1815,7 +1815,7 @@ describe('ActivitySection', () => {
     const singleSettled = render(
       <ActivitySection
         activityId="jobs"
-        sectionTitle="后台任务"
+        sectionTitle="Background jobs"
         items={[{ id: 'd0', status: 'done', text: 'Done 0', time: 1 }]}
         dismissOverlay={vi.fn()}
         renderSlot={renderSlot}
@@ -1832,7 +1832,7 @@ describe('ActivitySection', () => {
     const settledOnly = render(
       <ActivitySection
         activityId="jobs"
-        sectionTitle="后台任务"
+        sectionTitle="Background jobs"
         items={settled}
         dismissOverlay={vi.fn()}
         renderSlot={renderSlot}
@@ -1842,9 +1842,9 @@ describe('ActivitySection', () => {
     )
     expect(settledOnly.container.querySelectorAll('[data-activity-row]')).toHaveLength(0)
     expect(settledOnly.container.querySelector('ul')).toBeNull()
-    fireEvent.click(screen.getByRole('button', { name: '展开（后台任务）' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Expand (Background jobs)' }))
     expect(settledOnly.container.querySelectorAll('[data-activity-row]')).toHaveLength(7)
-    expect(screen.getByRole('button', { name: '收起（后台任务）' }).getAttribute('aria-expanded')).toBe('true')
+    expect(screen.getByRole('button', { name: 'Collapse (Background jobs)' }).getAttribute('aria-expanded')).toBe('true')
     settledOnly.unmount()
 
     // Mixed section (7 active + 7 settled): shows first 4 active + "Expand"; expanding shows remaining active then settled.
@@ -1852,7 +1852,7 @@ describe('ActivitySection', () => {
     const view = render(
       <ActivitySection
         activityId="jobs"
-        sectionTitle="后台任务"
+        sectionTitle="Background jobs"
         items={[...ongoing, ...settled]}
         dismissOverlay={vi.fn()}
         renderSlot={renderSlot}
@@ -1861,7 +1861,7 @@ describe('ActivitySection', () => {
       />,
     )
     expect(view.container.querySelectorAll('[data-activity-row]')).toHaveLength(4)
-    fireEvent.click(screen.getByRole('button', { name: '展开（后台任务）' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Expand (Background jobs)' }))
     const rows = [...view.container.querySelectorAll('[data-activity-row]')]
     expect(rows).toHaveLength(14)
     expect(rows.slice(0, 7).every(r => r.getAttribute('data-activity-status') === 'running')).toBe(true)
@@ -1871,7 +1871,7 @@ describe('ActivitySection', () => {
     view.rerender(
       <ActivitySection
         activityId="jobs"
-        sectionTitle="后台任务"
+        sectionTitle="Background jobs"
         items={[...ongoing, ...settled]}
         fold={false}
         dismissOverlay={vi.fn()}
@@ -1891,7 +1891,7 @@ describe('ActivitySection', () => {
     const renderControlled = () => (
       <ActivitySection
         activityId="jobs"
-        sectionTitle="后台任务"
+        sectionTitle="Background jobs"
         items={[...ongoing, ...settled]}
         dismissOverlay={vi.fn()}
         expanded={lifted}
@@ -1903,13 +1903,13 @@ describe('ActivitySection', () => {
     )
     const first = render(renderControlled())
     expect(first.container.querySelectorAll('[data-activity-row]')).toHaveLength(4)
-    fireEvent.click(screen.getByRole('button', { name: '展开（后台任务）' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Expand (Background jobs)' }))
     expect(lifted).toBe(true)
     first.unmount()
 
     const reopened = render(renderControlled())
     expect(reopened.container.querySelectorAll('[data-activity-row]')).toHaveLength(14)
-    expect(screen.getByRole('button', { name: '收起（后台任务）' }).getAttribute('aria-expanded')).toBe('true')
+    expect(screen.getByRole('button', { name: 'Collapse (Background jobs)' }).getAttribute('aria-expanded')).toBe('true')
   })
 
   it('renders a custom item icon when provided, falls back to ActivityStatusIcon when omitted, and omits duplicate hover status time', () => {
@@ -1918,22 +1918,22 @@ describe('ActivitySection', () => {
     const view = render(
       <ActivitySection
         activityId="apps"
-        sectionTitle="自动电脑操作"
+        sectionTitle="Computer use"
         items={[
           {
             id: 'a1',
             status: 'running',
             text: 'Notes',
             icon: 'data:image/png;base64,AAAA',
-            time: '操作中',
-            details: { statusText: '操作中' },
+            time: 'Operating',
+            details: { statusText: 'Operating' },
           },
           {
             id: 'a2',
             status: 'done',
             text: 'Safari',
             time: 140_000,
-            details: { statusText: '空闲' },
+            details: { statusText: 'Idle' },
           },
         ]}
         dismissOverlay={vi.fn()}
@@ -1953,14 +1953,14 @@ describe('ActivitySection', () => {
     // Hovering a row whose statusText equals its trailing time label suppresses the duplicate `· time` suffix.
     fireEvent.pointerEnter(iconRow, { pointerType: 'mouse' })
     act(() => { vi.advanceTimersByTime(500) })
-    expect(document.querySelector('[data-session-panel-details] [data-panel-details-status]')?.textContent).toBe('操作中')
+    expect(document.querySelector('[data-session-panel-details] [data-panel-details-status]')?.textContent).toBe('Operating')
     fireEvent.pointerLeave(iconRow, { pointerType: 'mouse' })
     act(() => { vi.advanceTimersByTime(500) })
 
-    // Hovering a row with distinct statusText and relative time shows both (`空闲·1分钟前`).
+    // Hovering a row with distinct statusText and relative time shows both (`m ago`).
     fireEvent.pointerEnter(fallbackRow, { pointerType: 'mouse' })
     act(() => { vi.advanceTimersByTime(500) })
-    expect(document.querySelector('[data-session-panel-details] [data-panel-details-status]')?.textContent).toBe('空闲·1分钟前')
+    expect(document.querySelector('[data-session-panel-details] [data-panel-details-status]')?.textContent).toBe('Idle·1m ago')
     fireEvent.pointerLeave(fallbackRow, { pointerType: 'mouse' })
   })
 })

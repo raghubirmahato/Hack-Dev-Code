@@ -279,11 +279,11 @@ describe('QuestionComposer', () => {
   it('keeps the suffix when another option already uses the bare label', () => {
     const { carrier, answer } = wait([{
       id: 'channel', question: 'Which channel?', multiSelect: true,
-      options: [{ label: 'Beta (Recommended)' }, { label: 'Beta' }, { label: 'Stable（推荐）' }],
+      options: [{ label: 'Beta (Recommended)' }, { label: 'Beta' }, { label: 'Stable (Recommended)' }],
     }])
     render(<QuestionComposer matched={carrier} {...kit} />)
     fireEvent.click(screen.getAllByRole('checkbox', { name: 'Beta' })[1] as HTMLElement)
-    fireEvent.click(screen.getByRole('button', { name: '提交' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Submit' }))
     expect(answer).toHaveBeenCalledWith(answerBatch([
       { id: 'channel', selected: ['Beta (Recommended)', 'Stable', 'Beta'] },
     ]))
@@ -343,9 +343,9 @@ describe('QuestionComposer', () => {
 
     // The domain face encoded the whole batch into one carrier envelope.
     expect(answer).toHaveBeenCalledWith(answerBatch([
-      { id: 'profile', selected: ['工程落地型'] },
-      { id: 'detail', selected: [], custom: '要能独立排查线上问题' },
-      { id: 'signals', selected: ['系统设计', '代码质量', '产品判断'], custom: '沟通能力' },
+      { id: 'profile', selected: ['Engineering delivery'] },
+      { id: 'detail', selected: [], custom: 'Must debug production issues independently' },
+      { id: 'signals', selected: ['System design', 'Code quality', 'Product judgment'], custom: 'Communication' },
     ]))
     expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Submitting…' }).disabled).toBe(true)
   })
@@ -596,7 +596,7 @@ describe('QuestionComposer', () => {
     fireEvent.click(screen.getByRole('checkbox', { name: 'System design' }))
     fireEvent.click(screen.getByRole('button', { name: 'Submit' }))
     expect(second.answer).toHaveBeenNthCalledWith(1, answerBatch([
-      { id: 'profile', selected: ['工程落地型'] },
+      { id: 'profile', selected: ['Engineering delivery'] },
       { id: 'detail', selected: [], custom: 'x' },
       { id: 'signals', selected: ['System design'] },
     ]))
@@ -627,9 +627,9 @@ describe('QuestionComposer', () => {
     render(<QuestionComposer matched={pending.carrier} {...kit} />)
 
     expect(screen.getByText('2 / 3')).toBeTruthy()
-    expect(screen.getByPlaceholderText<HTMLTextAreaElement>('输入你的答案').value).toBe('保留这段草稿')
-    fireEvent.click(screen.getByLabelText('上一题'))
-    expect(screen.getByRole('radio', { name: /研究潜力型/ }).getAttribute('aria-checked')).toBe('true')
+    expect(screen.getByPlaceholderText<HTMLTextAreaElement>('Type your answer').value).toBe('Keep this draft')
+    fireEvent.click(screen.getByLabelText('Previous question'))
+    expect(screen.getByRole('radio', { name: /Research potential/ }).getAttribute('aria-checked')).toBe('true')
     expect(appendToDraft).not.toHaveBeenCalled()
   })
 })
@@ -661,18 +661,18 @@ describe('withdrawn request', () => {
   it('moves each answered question with its answer to the Session composer when the card it lost closes', () => {
     const { carrier, controller } = withdrawable()
     const view = render(<QuestionComposer matched={carrier} {...kit} />)
-    fireEvent.click(screen.getByRole('radio', { name: /研究潜力型/ }))
-    fireEvent.change(screen.getByPlaceholderText('输入你的答案'), { target: { value: '  要能独立排查线上问题\n并写复盘  ' } })
-    fireEvent.click(screen.getByLabelText('下一题'))
-    fireEvent.click(screen.getByRole('checkbox', { name: '系统设计' }))
-    fireEvent.change(screen.getByPlaceholderText('输入你的答案'), { target: { value: '沟通能力' } })
+    fireEvent.click(screen.getByRole('radio', { name: /Research potential/ }))
+    fireEvent.change(screen.getByPlaceholderText('Type your answer'), { target: { value: '  Must debug production issues independently\nand write the review  ' } })
+    fireEvent.click(screen.getByLabelText('Next question'))
+    fireEvent.click(screen.getByRole('checkbox', { name: 'System design' }))
+    fireEvent.change(screen.getByPlaceholderText('Type your answer'), { target: { value: 'Communication' } })
 
     withdrawAndLeave(carrier, controller, view)
 
     expect(appendToDraft).toHaveBeenCalledExactlyOnceWith([
-      '偏好 — 选择候选人类型\n回答：研究潜力型',
-      '补充你的要求\n回答：要能独立排查线上问题\n并写复盘',
-      '选择重要信号（可多选）\n回答：系统设计, 沟通能力',
+      'Preference — Choose a candidate type\nAnswer: Research potential',
+      'Add your requirements\nAnswer: Must debug production issues independently\nand write the review',
+      'Choose important signals (multiple allowed)\nAnswer: System design, Communication',
     ].join('\n\n'))
     expect(draftInstance.getSnapshot().progressByRequest[carrier.key]).toBeUndefined()
   })
@@ -680,37 +680,37 @@ describe('withdrawn request', () => {
   it('keeps a recommended default the user moved past, without its marker', () => {
     const { carrier, controller } = withdrawable()
     const view = render(<QuestionComposer matched={carrier} {...kit} />)
-    fireEvent.click(screen.getByLabelText('下一题'))
-    fireEvent.change(screen.getByPlaceholderText('输入你的答案'), { target: { value: '只填了这一题' } })
+    fireEvent.click(screen.getByLabelText('Next question'))
+    fireEvent.change(screen.getByPlaceholderText('Type your answer'), { target: { value: 'Only this one is filled in' } })
 
     withdrawAndLeave(carrier, controller, view)
 
     expect(appendToDraft).toHaveBeenCalledExactlyOnceWith(
-      '偏好 — 选择候选人类型\n回答：工程落地型\n\n补充你的要求\n回答：只填了这一题')
+      'Preference — Choose a candidate type\nAnswer: Engineering delivery\n\nAdd your requirements\nAnswer: Only this one is filled in')
   })
 
   it.each([
-    ['returned to before changing', () => { fireEvent.click(screen.getByLabelText('上一题')) }],
+    ['returned to before changing', () => { fireEvent.click(screen.getByLabelText('Previous question')) }],
     ['skipped', () => {
-      fireEvent.click(screen.getByLabelText('上一题'))
-      fireEvent.click(screen.getByRole('button', { name: '跳过' }))
+      fireEvent.click(screen.getByLabelText('Previous question'))
+      fireEvent.click(screen.getByRole('button', { name: 'Skip' }))
     }],
   ])('leaves out a question the user %s', (_name, navigate) => {
     const { carrier, controller } = withdrawable()
     const view = render(<QuestionComposer matched={carrier} {...kit} />)
-    fireEvent.click(screen.getByLabelText('下一题'))
-    fireEvent.change(screen.getByPlaceholderText('输入你的答案'), { target: { value: '只填了这一题' } })
+    fireEvent.click(screen.getByLabelText('Next question'))
+    fireEvent.change(screen.getByPlaceholderText('Type your answer'), { target: { value: 'Only this one is filled in' } })
     navigate()
 
     withdrawAndLeave(carrier, controller, view)
 
-    expect(appendToDraft).toHaveBeenCalledExactlyOnceWith('补充你的要求\n回答：只填了这一题')
+    expect(appendToDraft).toHaveBeenCalledExactlyOnceWith('Add your requirements\nAnswer: Only this one is filled in')
   })
 
   it('clears a withdrawn draft that holds no answer', () => {
     const { carrier, controller } = withdrawable()
     const view = render(<QuestionComposer matched={carrier} {...kit} />)
-    const custom = screen.getByPlaceholderText('输入你的答案')
+    const custom = screen.getByPlaceholderText('Type your answer')
     fireEvent.change(custom, { target: { value: 'x' } })
     fireEvent.change(custom, { target: { value: '' } })
 
@@ -721,25 +721,25 @@ describe('withdrawn request', () => {
   })
 
   it('moves the answers once when the card is shown in two places', () => {
-    const { carrier, controller } = withdrawable([{ id: 'detail', question: '补充你的要求' }])
+    const { carrier, controller } = withdrawable([{ id: 'detail', question: 'Add your requirements' }])
     const view = render(<><QuestionComposer matched={carrier} {...kit} /><QuestionComposer matched={carrier} {...kit} /></>)
-    fireEvent.change(screen.getAllByPlaceholderText('输入你的答案')[0]!, { target: { value: '两处都显示' } })
-    expect(screen.getAllByPlaceholderText<HTMLTextAreaElement>('输入你的答案').map(field => field.value))
-      .toEqual(['两处都显示', '两处都显示'])
+    fireEvent.change(screen.getAllByPlaceholderText('Type your answer')[0]!, { target: { value: 'Shown in both places' } })
+    expect(screen.getAllByPlaceholderText<HTMLTextAreaElement>('Type your answer').map(field => field.value))
+      .toEqual(['Shown in both places', 'Shown in both places'])
 
     withdrawAndLeave(carrier, controller, view)
 
-    expect(appendToDraft).toHaveBeenCalledExactlyOnceWith('补充你的要求\n回答：两处都显示')
+    expect(appendToDraft).toHaveBeenCalledExactlyOnceWith('Add your requirements\nAnswer: Shown in both places')
     expect(draftInstance.getSnapshot().progressByRequest[carrier.key]).toBeUndefined()
   })
 
   it.each([
-    ['answered', (carrier: PendingQuestion) => { void carrier.answer({ answers: [{ id: 'detail', selected: [], custom: '已回答' }] }) }],
+    ['answered', (carrier: PendingQuestion) => { void carrier.answer({ answers: [{ id: 'detail', selected: [], custom: 'Answered' }] }) }],
     ['cancelled', (carrier: PendingQuestion) => { void carrier.dismiss() }],
   ])('drops the draft of a request this Client %s', (_name, settle) => {
-    const { carrier } = withdrawable([{ id: 'detail', question: '补充你的要求' }])
+    const { carrier } = withdrawable([{ id: 'detail', question: 'Add your requirements' }])
     const view = render(<QuestionComposer matched={carrier} {...kit} />)
-    fireEvent.change(screen.getByPlaceholderText('输入你的答案'), { target: { value: '已回答' } })
+    fireEvent.change(screen.getByPlaceholderText('Type your answer'), { target: { value: 'Answered' } })
 
     act(() => {
       settle(carrier)
@@ -754,21 +754,21 @@ describe('withdrawn request', () => {
 
   it('drops the draft of a withdrawn call that stayed answerable once its answer closes the card', async () => {
     const controller = new AbortController()
-    const carrier = new PendingQuestion(SID, [{ id: 'detail', question: '补充你的要求' }], brandString<ToolCallId>('ask-continued'))
+    const carrier = new PendingQuestion(SID, [{ id: 'detail', question: 'Add your requirements' }], brandString<ToolCallId>('ask-continued'))
     const request = createWaterfallRequest(undefined, controller.signal,
       (channel, withdrawn) => { carrier.detachWaterfall(channel, withdrawn) })
     carrier.attachWaterfall(request.channel)
     void request.result.catch(() => {})
     const answer = vi.fn(async () => true)
     const view = render(<QuestionComposer matched={carrier} {...kit} />)
-    fireEvent.change(screen.getByPlaceholderText('输入你的答案'), { target: { value: '已经发出的回答' } })
+    fireEvent.change(screen.getByPlaceholderText('Type your answer'), { target: { value: 'An answer already sent' } })
     act(() => {
       controller.abort()
       carrier.attachRpc({ answer })
       carrier.setState('continued')
     })
 
-    fireEvent.click(screen.getByRole('button', { name: '提交' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Submit' }))
     await act(async () => { await Promise.resolve() })
     expect(answer).toHaveBeenCalledOnce()
     act(() => { carrier.close() })
@@ -780,14 +780,14 @@ describe('withdrawn request', () => {
   })
 
   it('keeps the draft of a card that only left the screen', () => {
-    const { carrier, controller } = withdrawable([{ id: 'detail', question: '补充你的要求' }])
+    const { carrier, controller } = withdrawable([{ id: 'detail', question: 'Add your requirements' }])
     const view = render(<QuestionComposer matched={carrier} {...kit} />)
-    fireEvent.change(screen.getByPlaceholderText('输入你的答案'), { target: { value: '稍后再答' } })
+    fireEvent.change(screen.getByPlaceholderText('Type your answer'), { target: { value: 'Answer later' } })
     act(() => { controller.abort() })
     view.unmount()
 
     expect(appendToDraft).not.toHaveBeenCalled()
-    expect(draftInstance.getSnapshot().progressByRequest[carrier.key]?.drafts[0]?.custom).toBe('稍后再答')
+    expect(draftInstance.getSnapshot().progressByRequest[carrier.key]?.drafts[0]?.custom).toBe('Answer later')
   })
 })
 
@@ -856,9 +856,9 @@ describe('PendingQuestion domain face', () => {
     fireEvent.click(screen.getByRole('checkbox', { name: 'System design' }))
     fireEvent.click(screen.getByRole('button', { name: 'Submit' }))
     expect(answer).toHaveBeenCalledWith(answerBatch([
-      { id: 'profile', selected: ['工程落地型'] },
-      { id: 'detail', custom: '要能独立排查线上问题', selected: [] },
-      { id: 'signals', selected: ['系统设计'] },
+      { id: 'profile', selected: ['Engineering delivery'] },
+      { id: 'detail', custom: 'Must debug production issues independently', selected: [] },
+      { id: 'signals', selected: ['System design'] },
     ]))
   })
 })
@@ -1201,10 +1201,10 @@ describe('review card', () => {
   })
 
   it('checks the recommended option a record names without its suffix', () => {
-    const { carrier } = reviewCard([{ id: 'profile', selected: ['工程落地型'] }])
+    const { carrier } = reviewCard([{ id: 'profile', selected: ['Engineering delivery'] }])
     render(<QuestionComposer matched={carrier} {...kit} />)
-    expect(screen.getByRole('radio', { name: '工程落地型' }).getAttribute('aria-checked')).toBe('true')
-    expect(screen.getByRole('radio', { name: '研究潜力型' }).getAttribute('aria-checked')).toBe('false')
+    expect(screen.getByRole('radio', { name: 'Engineering delivery' }).getAttribute('aria-checked')).toBe('true')
+    expect(screen.getByRole('radio', { name: 'Research potential' }).getAttribute('aria-checked')).toBe('false')
   })
 
   it('shows recorded multi-select answers without restoring recommended defaults', () => {
@@ -1310,13 +1310,13 @@ it('requests a hold on user interaction and keeps displaying the deadline until 
   carrier.setAutoReject({ remainingMs: 29_500, hold })
   const { container } = render(<QuestionComposer matched={carrier} {...kit} />)
 
-  expect(screen.getByText('30 秒后超时拒绝')).toBeTruthy()
+  expect(screen.getByText('Rejecting in 30s')).toBeTruthy()
   expect(hold).not.toHaveBeenCalled()
   fireEvent.mouseMove(container.querySelector('section')!)
   fireEvent.focus(screen.getByRole('textbox'))
   fireEvent.keyDown(screen.getByRole('textbox'), { key: 'a' })
   expect(hold).toHaveBeenCalledTimes(3)
-  expect(screen.getByText('30 秒后超时拒绝')).toBeTruthy()
+  expect(screen.getByText('Rejecting in 30s')).toBeTruthy()
   act(() => { carrier.setAutoReject(undefined) })
-  expect(screen.queryByText('30 秒后超时拒绝')).toBeNull()
+  expect(screen.queryByText('Rejecting in 30s')).toBeNull()
 })

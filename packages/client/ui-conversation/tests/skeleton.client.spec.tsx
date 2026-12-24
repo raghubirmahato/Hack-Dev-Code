@@ -467,11 +467,12 @@ describe('Hero chrome', () => {
     expect(view.queryByText('Preview')).toBeNull()
   })
 
-  it('keeps the preview badge beside what a headline layer renders in place of the default headline', () => {
+  it('shows only what a headline layer renders in place of the default headline', () => {
     const renderSlot = (key: string) => key === 'conversation.hero.headline' ? <span>Good morning</span> : null
     const view = render(<HeroShell t={makeTranslate(en, commonEn)} renderSlot={renderSlot as never} standalone />)
     expect(view.queryByText('Into the Unknown')).toBeNull()
-    expect(view.getByText('Preview').parentElement).toBe(view.getByText('Good morning').parentElement)
+    expect(view.getByText('Good morning')).toBeTruthy()
+    expect(view.queryByText('Preview')).toBeNull()
   })
 
   it('keeps an owner headline out of the headline slot', () => {
@@ -748,16 +749,16 @@ describe('ConversationRoot resident composer', () => {
     expect(scroll?.parentElement).toBe(b.view.getByTestId('hero-frame'))
   })
 
-  it('passes the main home headline text to headline layers and keeps the preview badge beside them', () => {
+  it('passes the main home headline text to headline layers', () => {
     const b = mount(sessionSnapshotOf({ blank: true }))
     const headline = b.view.getByTestId('hero-headline')
-    expect(headline.textContent).toBe('探索未至之境')
-    expect(b.view.getByText('预览版').parentElement).toBe(headline.parentElement)
+    expect(headline.textContent).toBe('Plan. Build. Verify.')
+    expect(b.view.queryByText('Preview')).toBeNull()
   })
 
   it('keeps an embedded home headline out of the headline slot', () => {
     const b = mount(sessionSnapshotOf({ blank: true }), undefined, undefined, { embedded: true })
-    expect(b.view.getByText('探索未至之境')).toBeTruthy()
+    expect(b.view.getByText('Plan. Build. Verify.')).toBeTruthy()
     expect(b.view.queryByTestId('hero-headline')).toBeNull()
     expect(b.slotCalls).not.toContain('conversation.hero.headline')
   })
@@ -986,7 +987,7 @@ describe('ConversationRoot resident composer', () => {
 
   it('keeps the workspace control the element it is today while no mark is registered', () => {
     const b = mount(sessionSnapshotOf({ blank: true }))
-    const chip = b.view.getByRole('button', { name: '选择工作区' })
+    const chip = b.view.getByRole('button', { name: 'Choose workspace' })
     expect(b.slotCalls).not.toContain('conversation.hero.workspace.mark')
     // The button's own attributes and its three children: nothing names or holds a mark.
     expect(chip.getAttributeNames().sort()).toEqual(['aria-expanded', 'aria-haspopup', 'aria-label', 'class', 'type'])
@@ -997,13 +998,13 @@ describe('ConversationRoot resident composer', () => {
 
   it('seats registered marks inside the workspace control before its folder, and starts its name with their text', () => {
     const b = mount(sessionSnapshotOf({ blank: true }), undefined, undefined, { workspaceMark: <span>Build machine</span> })
-    const chip = b.view.getByRole('button', { name: 'Build machine 选择工作区' })
+    const chip = b.view.getByRole('button', { name: 'Build machine Choose workspace' })
     const marks = within(chip).getByTestId('view-conversation.hero.workspace.mark')
     // One control: the marks are content of the button, in a seat without a box, before the folder icon.
     expect([...chip.children].map(child => child.tagName.toLowerCase())).toEqual(['span', 'svg', 'span', 'svg'])
     expect(chip.firstElementChild).toBe(marks.parentElement)
     expect(chip.getAttribute('aria-labelledby')).toBe(`${marks.parentElement!.id} ${chip.id}`)
-    expect(chip.getAttribute('aria-label')).toBe('选择工作区')
+    expect(chip.getAttribute('aria-label')).toBe('Choose workspace')
     expect(chip.querySelectorAll('button, [tabindex]')).toHaveLength(0)
     // A click anywhere in it, also on a mark, is the control's one action.
     fireEvent.click(within(chip).getByText('Build machine'))
@@ -1012,7 +1013,7 @@ describe('ConversationRoot resident composer', () => {
 
   it('keeps the workspace control\'s own name when the registered marks render nothing for this Session', () => {
     const b = mount(sessionSnapshotOf({ blank: true }), undefined, undefined, { workspaceMark: null })
-    const chip = b.view.getByRole('button', { name: '选择工作区' })
+    const chip = b.view.getByRole('button', { name: 'Choose workspace' })
     expect(b.slotCalls).toContain('conversation.hero.workspace.mark')
     expect(chip.textContent).toBe('one')
   })
@@ -1037,11 +1038,11 @@ describe('ConversationRoot resident composer', () => {
       vi.fn<WorkspaceSelectedHandler>(async () => { await pending }),
       { workspaceMark: mark },
     )
-    expect(b.view.getByRole('button', { name: 'Build machine 选择工作区' })).toBeTruthy()
-    fireEvent.click(b.view.getByRole('button', { name: 'Build machine 选择工作区' }))
+    expect(b.view.getByRole('button', { name: 'Build machine Choose workspace' })).toBeTruthy()
+    fireEvent.click(b.view.getByRole('button', { name: 'Build machine Choose workspace' }))
     const owner = b.pickerOwner() as { onPick(id: WorkspaceId): void }
     await act(async () => { owner.onPick(wid('second')); await Promise.resolve() })
-    const chip = b.view.getByRole('button', { name: '选择工作区' })
+    const chip = b.view.getByRole('button', { name: 'Choose workspace' })
     expect(chip.textContent).toBe('second')
     expect(within(chip).queryByText('Build machine')).toBeNull()
   })

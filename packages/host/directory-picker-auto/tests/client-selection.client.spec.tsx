@@ -80,14 +80,14 @@ describe('adaptive directory picker client half', () => {
 
     runtime.renderSlot(HOLES[0], owner())
     await runtime.flush()
-    expect(screen.getAllByRole('heading', { name: '选择工作区目录' })).toHaveLength(1)
+    expect(screen.getAllByRole('heading', { name: 'Select Workspace Directory' })).toHaveLength(1)
     expect(listDirectory).toHaveBeenCalled()
     expect(pickDirectory).not.toHaveBeenCalled()
 
     for (const [index, hole] of HOLES.slice(1).entries()) {
       runtime.renderSlot(hole, owner())
       await runtime.flush()
-      expect(screen.getAllByRole('heading', { name: '选择工作区目录' })).toHaveLength(index + 2)
+      expect(screen.getAllByRole('heading', { name: 'Select Workspace Directory' })).toHaveLength(index + 2)
     }
   })
 
@@ -102,7 +102,7 @@ describe('adaptive directory picker client half', () => {
     await runtime.flush()
     expect(pickDirectory).toHaveBeenCalledOnce()
     expect(props.onPicked).toHaveBeenCalledWith('/tmp/picked')
-    expect(screen.queryByRole('heading', { name: '选择工作区目录' })).toBeNull()
+    expect(screen.queryByRole('heading', { name: 'Select Workspace Directory' })).toBeNull()
     expect(listDirectory).not.toHaveBeenCalled()
   })
 

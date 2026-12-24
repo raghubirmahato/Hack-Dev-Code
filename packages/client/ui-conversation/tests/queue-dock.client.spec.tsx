@@ -672,9 +672,9 @@ describe('QueueDock', () => {
       <QueueDock {...kitFor(snap, { appendToDraft, notify })} useSession={source.useSession} useProjection={source.useProjection} />,
     )
 
-    fireEvent.click(view.getByRole('button', { name: '2 条排队消息' }))
-    fireEvent.click(view.getAllByLabelText('编辑排队消息')[0]!)
-    fireEvent.change(view.getByRole('textbox', { name: '编辑排队消息' }), { target: { value: 'after\nsecond line' } })
+    fireEvent.click(view.getByRole('button', { name: '2 queued messages' }))
+    fireEvent.click(view.getAllByLabelText('Edit queued message')[0]!)
+    fireEvent.change(view.getByRole('textbox', { name: 'Edit queued message' }), { target: { value: 'after\nsecond line' } })
     act(() => { source.push(snapshotWith([row('i-next', 'next')])) })
 
     expect(appendToDraft).toHaveBeenCalledExactlyOnceWith('after\nsecond line')
@@ -694,8 +694,8 @@ describe('QueueDock', () => {
       <QueueDock {...kitFor(snap, { appendToDraft })} useSession={source.useSession} useProjection={source.useProjection} />,
     )
 
-    fireEvent.click(view.getByLabelText('编辑排队消息'))
-    fireEvent.change(view.getByRole('textbox', { name: '编辑排队消息' }), { target: { value } })
+    fireEvent.click(view.getByLabelText('Edit queued message'))
+    fireEvent.change(view.getByRole('textbox', { name: 'Edit queued message' }), { target: { value } })
     act(() => { source.push(snapshotWith([])) })
 
     expect(appendToDraft).not.toHaveBeenCalled()
@@ -711,12 +711,12 @@ describe('QueueDock', () => {
       <QueueDock {...kitFor(snap, { appendToDraft, notify })} useSession={source.useSession} useProjection={source.useProjection} />,
     )
 
-    fireEvent.click(view.getByLabelText('编辑排队消息'))
-    fireEvent.change(view.getByRole('textbox', { name: '编辑排队消息' }), { target: { value: 'after' } })
+    fireEvent.click(view.getByLabelText('Edit queued message'))
+    fireEvent.change(view.getByRole('textbox', { name: 'Edit queued message' }), { target: { value: 'after' } })
     act(() => { source.push(snapshotWith([])) })
 
     expect(appendToDraft).toHaveBeenCalledExactlyOnceWith('after')
-    expect(notify).toHaveBeenCalledExactlyOnceWith('error', '编辑失败：这条消息可能已经开始发送。')
+    expect(notify).toHaveBeenCalledExactlyOnceWith('error', 'Edit failed: this message may have already started sending.')
   })
 
   it.each([
@@ -737,9 +737,9 @@ describe('QueueDock', () => {
       />,
     )
 
-    fireEvent.click(view.getByLabelText('编辑排队消息'))
-    fireEvent.change(view.getByRole('textbox', { name: '编辑排队消息' }), { target: { value: 'after' } })
-    fireEvent.click(view.getByLabelText('保存排队消息'))
+    fireEvent.click(view.getByLabelText('Edit queued message'))
+    fireEvent.change(view.getByRole('textbox', { name: 'Edit queued message' }), { target: { value: 'after' } })
+    fireEvent.click(view.getByLabelText('Save queued message'))
     act(() => { source.push(snapshotWith([])) })
     expect(appendToDraft).not.toHaveBeenCalled()
 
@@ -754,7 +754,7 @@ describe('QueueDock', () => {
       expect(appendToDraft).not.toHaveBeenCalled()
       expect(notify).not.toHaveBeenCalled()
     } else {
-      expect(notify).toHaveBeenCalledExactlyOnceWith('error', '编辑失败：这条消息可能已经开始发送。')
+      expect(notify).toHaveBeenCalledExactlyOnceWith('error', 'Edit failed: this message may have already started sending.')
       expect(appendToDraft).toHaveBeenCalledExactlyOnceWith('after')
     }
   })
