@@ -62,7 +62,7 @@ export function describeView(view: PageView, before?: PageView): string {
   return [
     `${view.screen.name} (${String(view.screen.width)}x${String(view.screen.height)}): the page is ${String(view.pageHeight)} px high`
     + (cut ? `; the picture ends at ${String(view.shown)} px.` : '.'),
-    ...view.result === undefined ? [] : [view.result === before?.result ? 'Script result: the same.' : `Script result: ${view.result.slice(0, 2_000)}`],
+    ...view.result === undefined ? [] : [view.result === before?.result ? 'Script result: the same.' : `Script result: ${view.result.slice(0, 3_000)}`],
     ...view.tooWide.map(one => `Wider than the screen: ${one}`),
     ...view.problems.map(one => `Problem: ${one}`),
     ...view.tooWide.length + view.problems.length === 0 ? ['Nothing sticks out, and there were no errors.'] : [],

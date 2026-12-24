@@ -266,7 +266,9 @@ async function viewScreen(
   clearTimeout(timer)
   let result: string | undefined
   if (script !== undefined) {
-    const answer = await evaluate(script, true)
+    let answer = await evaluate(script, true)
+    // Written like the body of a function, which is as clear.
+    if (answer.error?.includes('Illegal return') === true) answer = await evaluate(`(async () => {${script}\n})()`)
     result = answer.error === undefined ? textOf(answer.value) : `error: ${answer.error}`
   }
   const measuring = await evaluate(MEASURE)

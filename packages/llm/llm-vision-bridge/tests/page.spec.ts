@@ -119,6 +119,8 @@ describe.skipIf(!browserPaths().some(path => existsSync(path)))('a real browser'
     expect(await size(seen?.pictures[0])).toEqual([390 * 2 + 12, 1_600])
     const [visible] = await viewPage(pathToFileURL(file).href, phone, { pictures: 'screen' })
     expect(await size(visible?.pictures[0])).toEqual([390, 844])
+    const [returned] = await viewPage(pathToFileURL(file).href, phone, { pictures: 'none', script: 'const a = await 2 // two\nreturn a + 1' })
+    expect(returned).toMatchObject({ result: '3', pictures: [] })
     expect((await readdir(tmpdir())).filter(name => name.startsWith('hackdev-page-'))).toEqual(before)
   }, 60_000)
 
