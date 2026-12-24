@@ -14,11 +14,12 @@ film.json:
                 "words": "I walked home slowly", "seconds": 3}, ...]}
 
 check is how mistakes are found: count everything that must not be doubled or missing, above all the things people hold and sit in (oars 2, boats 1,
-umbrellas 1), and ask yes-or-no questions. A picture that fails is painted again, up to four times, and the best is kept.
+umbrellas 1), and ask yes-or-no questions. In a picture that fails only the
+mistake is painted anew; if that does not help, the whole picture, up to four tries, and the best is kept.
 place is what all shots share. people: persons parted by semicolons, each beginning with the name that see uses; they are painted first, on their own.
 style, people and at least one shot with see and move are needed; the rest may be left out. For a photograph say so in style: "85 mm
 photograph, natural skin with visible pores". More for a shot: "from": a 3D still or picture that gives its camera and pose; "seed": 2 for
-another picture, "take": 2 for another movement of the same picture; "into": how it begins (cut, dissolve, brush, ink ...); "at": [x, y] of its words. For the film: "size": "3840x2160", "wide": false to keep places mono.
+another picture, "take": 2 for another movement of the same picture; "into": how it begins (cut, dissolve, brush, ink ...); "at": [x, y] of its words. For the film: "out": "baker.mp4", "size": "3840x2160", "wide": false to keep places mono.
 
 What is made is kept in film-parts and used again: change one shot and only that one is made anew. --quick shows movement fast and a little
 soft; the same file without it then gives the same movement in full quality. Both are Full HD films to deliver; when
@@ -36,6 +37,7 @@ import time
 HERE = os.path.dirname(os.path.abspath(__file__))
 
 # What may fly about on purpose; anywhere else, small things in the air are a fault of the movement.
+OWN = 'a picture of its own'
 FLYING = r'lea(f|ves)|petal|snow|firefl|butterfl|bubble|spark|bird|gull|dust|confetti|rain|feather|insect|ember|smoke|seed'
 
 
@@ -64,6 +66,25 @@ def sheet(told, folder):
     return dict(prompt=say, refs=[], out=os.path.join(folder, f'people-{key(say, seed)}.png'), seed=seed, w=1280, h=704)
 
 
+def counted(check):
+    """The counts of a check, as the painter should hear them from the start."""
+    many = [f'{k}: exactly {v}' for k, v in (check or {}).items() if isinstance(v, int) and not isinstance(v, bool)]
+    return f"In the whole picture, also far away in the background, {', '.join(many)}. " if many else ''
+
+
+def mend(picture, check, faults, out, seed):
+    """Paint only the mistakes of a picture anew: what was right stays, so this succeeds where another try only makes other mistakes."""
+    say = []
+    for k in faults:
+        v = check[k]
+        if isinstance(v, int) and not isinstance(v, bool):
+            say.append(f'there are no {k} at all' if v == 0 else f'the number of {k} in the whole picture is exactly {v}: take away any more of them, also small ones far away in the background, and show the empty place there; add one only if it is missing')
+        else:
+            say.append(f'the answer to "{k}" is {v}')
+    return dict(prompt=f"Change only this in image 1: {'; '.join(say)}. Everything else stays exactly the same: the same people, faces, clothes, pose, place, light, camera and way of painting. No text.",
+                refs=[picture['out']], out=out, seed=seed, w=1280, h=704)
+
+
 def alike(a, b):
     """How much two pictures are the same picture, from 0 to 1."""
     import numpy as np
@@ -72,8 +93,8 @@ def alike(a, b):
     return float((x * y).sum() / max(1e-9, ((x * x).sum() * (y * y).sum()) ** .5))
 
 
-def plan(told, folder, quick, seeds, takes=None):
-    """Every file that will be made. seeds: which try of each shot's picture is used; takes: which try of its movement."""
+def plan(told, folder, quick, seeds, takes=None, chosen=None):
+    """Every file that will be made. seeds: which try of each shot's picture is used; takes: which try of its movement; chosen: pictures that were mended."""
     style, people, shots = told['style'], told.get('people', ''), told['shots']
     base = os.path.dirname(folder)
     pictures, clips, sounds = [], [], []
@@ -85,15 +106,16 @@ def plan(told, folder, quick, seeds, takes=None):
         if cast and here:
             refs.append(cast['out'])
             say += f'The people of image {len(refs)}, with exactly the same faces, hair and clothes and in the same way of painting, now in a real scene and in new poses. '
-        say += f"{s['see'].rstrip('.')}. {('Place: ' + told['place'].rstrip('.') + '. ') if told.get('place') else ''}{('Who is who: ' + here.rstrip('.') + '. Nobody else is in the picture. ') if here else ''}{style.rstrip('.')}. One single picture that fills the whole frame to every edge, without a border, without text."
+        say += f"{s['see'].rstrip('.')}. {('Place: ' + told['place'].rstrip('.') + '. ') if told.get('place') else ''}{('Who is who: ' + here.rstrip('.') + '. Nobody else is in the picture. ') if here else ''}{counted(s.get('check'))}{style.rstrip('.')}. One single picture that fills the whole frame to every edge, without a border, without text."
         seed, sec = int(s.get('seed') or 7) + 100 * seeds[i - 1], min(4.5, float(s.get('seconds') or 3))
         picture = os.path.join(folder, f'shot{i}-{key(say, refs, seed)}.png')
+        used = (chosen or {}).get(i - 1, picture)
         take = int(s.get('take') or 1) + (takes or {}).get(i - 1, 0)
-        clip = os.path.join(folder, f"shot{i}-{key(picture, s['move'], sec, take)}{'-quick' if quick else ''}.mp4")
+        clip = os.path.join(folder, f"shot{i}-{key(used, s['move'], sec, take)}{'-quick' if quick else ''}.mp4")
         pictures.append(dict(prompt=say, refs=refs, out=picture, seed=seed, w=1376, h=768, trim=[1280, 704]))   # The mover's size after a rim is cut off: painted films tend to grow a paper border.
-        w, h = (1280, 704) if quick else map(int, told.get('size', '1920x1080').lower().split('x'))
-        clips.append(dict(image=picture, prompt=f"{style.split(',')[0]}. {s['move'].rstrip('.')}. Clear air, nothing passes in front of the faces.", out=clip, seconds=sec + .5, seed=take, quick=quick, w=w, h=h))
-        sounds.append(dict(prompt=s['hear'], out=os.path.join(folder, f"hear{i}-{key(s['hear'], sec, seed)}.wav"), seconds=sec + 1, seed=seed, wide=told.get('wide', True)) if s.get('hear') else None)
+        w, h = map(int, told.get('size', '1920x1080').lower().split('x'))
+        clips.append(dict(image=used, prompt=f"{style.split(',')[0]}. {s['move'].rstrip('.')}. Clear air, nothing passes in front of the faces.", out=clip, seconds=sec + .5, seed=take, quick=quick, w=w, h=h))
+        sounds.append(dict(prompt=s['hear'], out=os.path.join(folder, f"hear{i}-{key(s['hear'], sec, s.get('seed'))}.wav"), seconds=sec + 1, seed=int(s.get('seed') or 7), wide=told.get('wide', True)) if s.get('hear') else None)
     length = sum(c['seconds'] - .5 for c in clips)
     music = dict(prompt=told['music'], out=os.path.join(folder, f"music-{key(told['music'], length, told.get('bpm'))}.wav"), seconds=max(12, length + 3), bpm=told.get('bpm'), seed=3) if told.get('music') else None
     return pictures, clips, sounds, music
@@ -146,27 +168,34 @@ def paint(told, folder, quick):
     make('paint', [sheet(told, folder)], folder)
     memory = os.path.join(folder, 'seen.json')
     seen = json.load(open(memory, encoding='utf-8')) if os.path.exists(memory) else {}
-    seeds, wrong, found, open_ = [0] * len(shots), {}, {i: [] for i in range(len(shots))}, list(range(len(shots)))
+    chosen, wrong, found, open_ = {}, {}, {i: [] for i in range(len(shots))}, list(range(len(shots)))
     for n in range(tries):
-        for i in open_:
-            seeds[i] = n
-        pictures = plan(told, folder, quick, seeds)[0]
-        make('paint', [pictures[i] for i in open_], folder)
-        new = [i for i in open_ if shots[i].get('check') and key(pictures[i]['out'], shots[i]['check']) not in seen]
-        for i, f in zip(new, look([dict(image=pictures[i]['out'], check=shots[i]['check']) for i in new], folder)):
-            seen[key(pictures[i]['out'], shots[i]['check'])] = f
+        fresh, now = plan(told, folder, quick, [n // 2] * len(shots))[0], {}
+        for i in open_:   # Every second try mends the one before; if that is a copy of another shot, only a new picture helps.
+            old = found[i][-1] if found[i] else None
+            faults = [k for k, v in old[1].items() if v < .5] if old else []
+            now[i] = fresh[i]
+            if n % 2 and OWN not in faults:
+                now[i] = mend(old[0], shots[i]['check'], faults, os.path.join(folder, f"shot{i + 1}-{key(old[0]['out'], faults)}.png"), old[0]['seed'])
+            elif n % 2:
+                now[i] = plan(told, folder, quick, [10 + n] * len(shots))[0][i]
+        make('paint', list(now.values()), folder)
+        new = [i for i in open_ if shots[i].get('check') and key(now[i]['out'], shots[i]['check']) not in seen]
+        for i, f in zip(new, look([dict(image=now[i]['out'], check=shots[i]['check']) for i in new], folder)):
+            seen[key(now[i]['out'], shots[i]['check'])] = f
         json.dump(seen, open(memory, 'w', encoding='utf-8'))
         for i in open_:
-            same = max([alike(pictures[i]['out'], pictures[k]['out']) for k in range(i)], default=0)
-            found[i].append({**(seen[key(pictures[i]['out'], shots[i]['check'])] if shots[i].get('check') else {}), 'a picture of its own': 1.0 if same < .9 else 0.0})
-        open_ = [i for i in open_ if min(found[i][-1].values()) < .5]
+            same = max([alike(now[i]['out'], (now.get(k) or {'out': chosen.get(k)})['out']) for k in range(i)], default=0)
+            found[i].append((now[i], {**(seen[key(now[i]['out'], shots[i]['check'])] if shots[i].get('check') else {}), OWN: 1.0 if same < .9 else 0.0}))
+            chosen[i] = now[i]['out']
+        open_ = [i for i in open_ if min(found[i][-1][1].values()) < .5]
         if not open_:
             break
     for i in open_:   # Nothing passed: keep the try with the fewest mistakes, and say so.
-        best = max(range(len(found[i])), key=lambda n: sum(v >= .5 for v in found[i][n].values()) + sum(found[i][n].values()) / 100)
-        seeds[i] = best
-        wrong[i] = [k for k, v in found[i][best].items() if v < .5]
-    return seeds, wrong
+        picture, facts = max(found[i], key=lambda f: sum(v >= .5 for v in f[1].values()) + sum(f[1].values()) / 100)
+        chosen[i] = picture['out']
+        wrong[i] = [k for k, v in facts.items() if v < .5]
+    return chosen, wrong
 
 
 def even(x, level):
@@ -198,14 +227,15 @@ def main(argv):
     name = os.path.splitext(path)[0]
     folder = name + '-parts'
     os.makedirs(folder, exist_ok=True)
-    seeds, wrong = paint(told, folder, quick)
-    pictures, clips, sounds, music = plan(told, folder, quick, seeds)
+    chosen, wrong = paint(told, folder, quick)
+    seeds = [0] * len(told['shots'])
+    pictures, clips, sounds, music = plan(told, folder, quick, seeds, None, chosen)
     make('hear', sounds, folder)
     make('score', [music], folder)
     takes, later = {}, {}
     ends = [i for i, s in enumerate(told['shots']) if s.get('check') and i not in wrong]
     for n in range(3):   # Movement may add or lose things: look at the middle and the end, and do a wrong one again.
-        clips = plan(told, folder, quick, seeds, takes)[1]
+        clips = plan(told, folder, quick, seeds, takes, chosen)[1]
         make('animate', clips, folder)
         faults = moved(told, clips, ends, folder)
         for i in ends:
@@ -216,15 +246,12 @@ def main(argv):
             break
         takes.update({i: n + 1 for i in ends})
     takes, later = {i: t for i, (t, _) in later.items()}, {i: f for i, (_, f) in later.items()}
-    clips = plan(told, folder, quick, seeds, takes)[1]
+    clips = plan(told, folder, quick, seeds, takes, chosen)[1]
 
-    w, h = map(int, told.get('size', '1920x1080').lower().split('x'))   # Also a quick film is delivered in full size, only a little softer.
-    for c in clips:   # The size is on purpose here, so the film need not warn about it.
-        if quick and not os.path.exists(c['out'] + '.large.mp4'):
-            subprocess.run(['ffmpeg', '-v', 'error', '-y', '-i', c['out'], '-vf', f'scale={w}:{h}:force_original_aspect_ratio=increase:flags=lanczos,crop={w}:{h},unsharp=5:5:.5', '-c:v', 'libx264', '-crf', '15', '-pix_fmt', 'yuv420p', c['out'] + '.large.mp4'], check=True)
+    w, h = map(int, told.get('size', '1920x1080').lower().split('x'))
     film, at = edit.Film(w, h, 24), []
     for s, c in zip(told['shots'], clips):
-        at.append(film.shot(c['out'] + ('.large.mp4' if quick else ''), c['seconds'] - .5, into=s.get('into', 'dissolve') if at else 'cut'))
+        at.append(film.shot(c['out'], c['seconds'] - .5, into=s.get('into', 'dissolve') if at else 'cut'))
         if s.get('words'):
             x, y = s.get('at') or (.5, .84)
             sec = c['seconds'] - .5
@@ -239,7 +266,7 @@ def main(argv):
             mix.add(even(x, -21), max(0.0, t - .1), 1.0, bus='place')
     if music:
         mix.add(even(sound.load(music['out'], mono=False), -27), 0, 1.0, bus='music')   # Under what is seen, never over it.
-    out, wav = name + ('-quick.mp4' if quick else '.mp4'), os.path.join(folder, 'mix.wav')
+    out, wav = os.path.join(os.path.dirname(path), told['out']) if told.get('out') else name + ('-quick.mp4' if quick else '.mp4'), os.path.join(folder, 'mix.wav')
     mix.save(wav, fade=1.0)
     film.save(out, wav, grain=3, look=None, vignette=False, fade=.6)
     sheet = os.path.splitext(out)[0] + '-sheet.png'
@@ -251,7 +278,12 @@ def main(argv):
     for i, k in sorted(later.items()):
         if k:
             print(f"story: shot {i + 1} is right at first, but not after it moved, in three takes: {', '.join(k)}. Ask for less movement.")
-    print(f'story: look once at {sheet}: faces, hands, one of each thing. If a shot is wrong, change its words or "seed" in {path} and run the same command: only that shot is made again.')
+    if any(s.get('check') for s in told['shots']):
+        print('story: already checked, so not needed again: every count and question, in the picture, in the middle and at the end of each clip.')
+    if any(sounds) or music:
+        x = np.asarray(sound.load(wav, mono=False), float)
+        print(f"story: the sound is balanced and ready: places at -21 dB, music under them at -27 dB, loudest point {20 * np.log10(max(1e-6, float(np.abs(x).max()))):.0f} dB.")
+    print(f'story: only this is left: look once at {sheet}: faces, hands, one of each thing. If a shot is wrong, change its words or "seed" in {path} and run the same command: only that shot is made again. If it is right, the film is finished; hand over {out}.')
     return 0
 
 

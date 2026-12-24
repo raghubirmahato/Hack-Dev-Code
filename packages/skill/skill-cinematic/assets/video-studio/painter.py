@@ -74,7 +74,6 @@ FILES = {   # where it goes: (which repository, bytes, SHA-256)
 }
 INSIDE = {'fast/taew2_2.safetensors': 'diffusion_pytorch_model.safetensors', 'fast/taew2_2.json': 'config.json'}   # Where a file has another name at its source.
 SIZE = sum(v[1] for v in FILES.values())
-SOFTER = .4   # Found detail in films: motion blur looks carved when it is sharpened like a still.
 NEEDS = ('diffusers==0.43.0', 'gguf==0.19.0')
 BAD = 'blurry, distorted face, extra fingers, deformed hands, warping, flicker, jitter, text, watermark, low quality, still picture'
 
@@ -246,6 +245,47 @@ class Studio:
         enlarge.numbers = lambda im: torch.from_numpy(np.array(im.convert('RGB'))).to('cuda').permute(2, 0, 1).float() / 255
         return enlarge
 
+    def crisp(self):
+        """The enlarger for films: it sees the whole frame, keeps every line where it is and is many times faster
+        (realesr-general-x4v3 by Xintao Wang, BSD 3-Clause licence; its two forms averaged, so that it cleans less)."""
+        torch, F = self.torch, self.torch.nn.functional
+        import numpy as np
+        with np.load(os.path.join(HERE, 'crisp.npz')) as f:
+            w = {k: torch.from_numpy(f[k]).to('cuda') for k in f.files}
+        w = {k: v.contiguous(memory_format=torch.channels_last) if v.ndim == 4 else v for k, v in w.items()}
+        last = max(int(k.split('.')[1]) for k in w)
+
+        def big(x):
+            f = x = x.contiguous(memory_format=torch.channels_last)
+            for i in range(0, last, 2):
+                f = F.prelu(F.conv2d(f, w[f'body.{i}.weight'], w[f'body.{i}.bias'], padding=1), w[f'body.{i + 1}.weight'])
+            return F.pixel_shuffle(F.conv2d(f, w[f'body.{last}.weight'], w[f'body.{last}.bias'], padding=1), 4) + F.interpolate(x, scale_factor=4)
+
+        def enlarge(frame, wide, high, new=.8, grain=.006, seed=0):
+            """As the other enlarger. In strips: a whole frame four times larger would need a gigabyte."""
+            h, w_ = frame.shape[1:]
+            k = max(wide / w_, high / h)
+            x = frame[None].to('cuda', torch.float32)
+            size, rim, step = (round(h * k), round(w_ * k)), 40, max(64, h // 2 + 1)   # 40: as far as it looks around.
+            got = F.interpolate(x, size=size, mode='bicubic', align_corners=False) * (1 - new)
+            for a in range(0, h, step):
+                a0, b0 = max(0, a - rim), min(h, a + step + rim)
+                part = big(x[:, :, a0:b0].to(torch.float16))
+                # Enlarged with its rim, so that the strips meet without a seam: the place of each new row is worked out in the whole frame.
+                t, b = round(a * k), min(size[0], round((a + step) * k))
+                y = ((torch.arange(t, b, device='cuda') + .5) / size[0] * h - a0) / (b0 - a0) * 2 - 1
+                z = ((torch.arange(size[1], device='cuda') + .5) / size[1]) * 2 - 1
+                if k < 4:
+                    part = F.avg_pool2d(part, 2) if k <= 2 else part
+                grid = torch.stack(torch.meshgrid(y, z, indexing='ij')[::-1], -1)[None]
+                got[:, :, t:b] += F.grid_sample(part.float(), grid.float(), mode='bicubic', padding_mode='border', align_corners=False) * new
+            t, l = (size[0] - high) // 2, (size[1] - wide) // 2
+            got = got[0, :, t:t + high, l:l + wide]
+            g = torch.Generator('cuda').manual_seed(seed)
+            got = got + torch.randn(1, *got.shape[1:], device='cuda', generator=g) * grain
+            return (got.clamp(0, 1) * 255).round().byte().permute(1, 2, 0).cpu().numpy()
+        return enlarge
+
     def film(self, path, wide, high):
         """A film file that takes frames one by one."""
         end = ['-c:v', 'libx264', '-preset', 'medium', '-crf', '14'] if wide * high < 4_000_000 else ['-c:v', 'hevc_nvenc', '-preset', 'p6', '-rc', 'vbr', '-cq', '18', '-b:v', '0', '-tag:v', 'hvc1']
@@ -256,19 +296,20 @@ class Studio:
         from PIL import Image
         torch = self.torch
         with torch.no_grad():
-            big = self.enlarger()
+            still, moving = None, None
             for j in jobs:
                 a, wide, high, n = time.time(), j.get('w') or 3840, j.get('h') or 2160, 1
                 if j['image'].lower().endswith(('.png', '.jpg', '.jpeg', '.webp')):
-                    Image.fromarray(big(big.numbers(Image.open(j['image'])), wide, high)).save(j['out'])
+                    still = still or self.enlarger()
+                    Image.fromarray(still(still.numbers(Image.open(j['image'])), wide, high)).save(j['out'])
                 else:
                     size = subprocess.run(['ffprobe', '-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=width,height', '-of', 'csv=p=0', j['image']], capture_output=True, text=True).stdout.strip().split(',')
-                    w, h, n = int(size[0]), int(size[1]), 0
+                    w, h, n, moving = int(size[0]), int(size[1]), 0, moving or self.crisp()
                     film = self.film(j['out'] + '.part.mp4', wide, high)
                     read = subprocess.Popen(['ffmpeg', '-v', 'error', '-i', j['image'], '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-r', '24', '-'], stdout=subprocess.PIPE)
                     while len(raw := read.stdout.read(w * h * 3)) == w * h * 3:
                         frame = torch.frombuffer(bytearray(raw), dtype=torch.uint8).to('cuda').view(h, w, 3).permute(2, 0, 1).float() / 255
-                        film.stdin.write(big(frame, wide, high, new=SOFTER, seed=n).tobytes())
+                        film.stdin.write(moving(frame, wide, high, seed=n).tobytes())
                         n += 1
                     film.stdin.close()
                     if film.wait():
@@ -408,6 +449,53 @@ class Studio:
                 yield from go(F.relu(conv('conv_in', torch.tanh(z[None, :, t].to(torch.float16) / 3) * 3)), 0)
         return frames
 
+    def finest(self, frames, side):
+        """Where the good developer is needed: the difference to the tiny one follows the fine detail (0.95 of 1 on real clips).
+        Returns the corners of the squares to do well, in the mover's numbers (16 pixels each); fog and sky are left out."""
+        torch, F = self.torch, self.torch.nn.functional
+        n, _, H, W = frames.shape
+        most = 0
+        for part in torch.arange(0, n, 4).chunk(4):   # What is fine at any time stays in for the whole clip: nothing may change over on screen.
+            g = torch.cat([frames[int(i)][None].to('cuda', torch.float32).mean(1, keepdim=True) for i in part])
+            edge = (4 * g[:, :, 1:-1, 1:-1] - g[:, :, :-2, 1:-1] - g[:, :, 2:, 1:-1] - g[:, :, 1:-1, :-2] - g[:, :, 1:-1, 2:]).abs() * 255
+            most = torch.maximum(F.avg_pool2d(F.pad(edge, (1, 1, 1, 1)), 64, 32).mean(0)[0], torch.as_tensor(most, device='cuda'))
+        need = most.cpu()   # One number for every 32 pixels, seen 64 wide.
+        rows, cols, s = *need.shape, side // 32 - 1
+        value, corners = (need - 5.0).clamp(min=0), []
+        total = float(value.sum())
+        while total and float(value.sum()) > .15 * total:
+            got = F.avg_pool2d(value[None, None], (min(s, rows), min(s, cols)), 1)[0, 0]
+            a, b = divmod(int(got.argmax()), got.shape[1])
+            corners.append((min(a * 2, H // 16 - side // 16), min(b * 2, W // 16 - side // 16)))
+            value[a:a + s, b:b + s] = 0
+        return corners
+
+    def develop(self, z):
+        """z: (1, 48, t, h, w) as the mover leaves them. Everything by the tiny developer, then every place with fine detail by the good one."""
+        torch = self.torch
+        z = z.float()
+        frames = torch.stack([f.to('cpu', torch.float16) for f in self.sketcher()(z[0])])
+        self.drop()
+        v = self.developer('decoder')
+        side = v.tile_sample_min_height
+        v.disable_tiling()
+        c = v.config
+        z = z * torch.tensor(c.latents_std, device='cuda').view(1, -1, 1, 1, 1) + torch.tensor(c.latents_mean, device='cuda').view(1, -1, 1, 1, 1)
+        corners, wide, rim = self.finest(frames, side), side // 16, 24
+        up = ((torch.arange(side) + .5) / rim).clamp(max=1)
+        for a, b in corners:
+            got = v.decode(z[:, :, :, a:a + wide, b:b + wide].to(torch.bfloat16), return_dict=False)[0][0].transpose(0, 1).float() / 2 + .5
+            down, over = (torch.minimum(up if at > 0 else torch.ones(side), up.flip(0) if at + wide < end else torch.ones(side)) for at, end in ((a, z.shape[3]), (b, z.shape[4])))
+            soft = (down[:, None] * over[None]).to('cuda')
+            place = frames[:, :, a * 16:a * 16 + side, b * 16:b * 16 + side]
+            for i in range(0, len(got), 16):
+                place[i:i + 16] = torch.lerp(place[i:i + 16].to('cuda', torch.float32), got[i:i + 16].clamp(0, 1), soft).to('cpu', torch.float16)
+            del got
+        self.say(f'{len(corners)} places with fine detail developed')
+        del v
+        self.drop()
+        return frames
+
     def animate(self, jobs):
         """jobs: [{'image', 'prompt', 'out', 'seconds', 'w', 'h', 'steps', 'seed'}, ...]; 24 frames a second."""
         torch, d, studio = self.torch, self.d, self
@@ -497,18 +585,18 @@ class Studio:
                 if j.get('quick'):
                     z = self.sketcher()(z[0].float())
                 else:
-                    c = pipe.vae.config
-                    z = pipe.vae.decode(z.float() * torch.tensor(c.latents_std, device='cuda').view(1, -1, 1, 1, 1) + torch.tensor(c.latents_mean, device='cuda').view(1, -1, 1, 1, 1), return_dict=False)[0][0].transpose(0, 1)
-                    z = (f.float() / 2 + .5 for f in z)
+                    self.stream.aside(net, 'cpu')
+                    self.drop()
+                    z = self.develop(z)
                 if wide * high > w * h * 1.3:
                     self.stream.aside(net, 'cpu')   # Room for the enlarger.
                     self.drop()
-                more = self.enlarger() if wide * high > w * h * 1.3 else None
+                more = self.crisp() if wide * high > w * h * 1.3 else None
                 p = self.film(j['out'] + '.part.mp4', wide, high) if more or wide * high < w * h * .8 else self.film(j['out'] + '.part.mp4', w, h)
                 if wide * high < w * h * .8:
                     z = (torch.nn.functional.interpolate(f[None].float(), size=(high, wide), mode='bicubic', antialias=True)[0] for f in z)
                 for i, f in enumerate(z):   # A frame at a time: a whole clip in full precision would double the memory.
-                    p.stdin.write(more(f.float().clamp(0, 1), wide, high, new=SOFTER, seed=i).tobytes() if more else (f.float().clamp(0, 1) * 255).round().byte().permute(1, 2, 0).cpu().numpy().astype(np.uint8).tobytes())
+                    p.stdin.write(more(f.float().clamp(0, 1), wide, high, seed=i).tobytes() if more else (f.float().clamp(0, 1) * 255).round().byte().permute(1, 2, 0).cpu().numpy().astype(np.uint8).tobytes())
                 p.stdin.close()
                 if more:
                     more = None
