@@ -39,6 +39,11 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 # What may fly about on purpose; anywhere else, small things in the air are a fault of the movement.
 OWN = 'a picture of its own'
 UNSEEN = []   # Pictures the judge could not look at.
+# On 16 clips every good one got at least .98 for this and every bad one (a loaf gone, a violin plate that became a violin) at most .68.
+SAME = 'The left and the right half are two moments of one film shot. Has any object changed its shape, disappeared or newly appeared?'
+STILL = 'Almost a still moment: breathing, a blink, a small turn of the head, cloth and hair stir a little, the light lives. The camera glides slowly closer. Hands and everything in them stay as they are; nothing new comes into the picture.'
+# Movement that is meant to change, bring or take away something.
+CHANGING = r"\b(open|clos|break|broke|tear|cut|slic|carv|peel|pour|fill|empt|melt|burn|light up|lights? (?:a|the)|ignit|explod|burst|bloom|grow|shrink|fold|unfold|unwrap|wrap|build|assembl|mould|mold|shap|transform|turns? into|becom|appear|disappear|vanish|enter|leav|arriv|walks? (?:in|out|away)|flies? (?:in|out|away)|drops?|falls?|throw|catch|picks? up|puts? (?:down|on|away)|takes? (?:off|out|from)|hands? over|eat|bit(?:e|es)|drink)"
 FLYING = r'lea(f|ves)|petal|snow|firefl|butterfl|bubble|spark|bird|gull|dust|confetti|rain|feather|insect|ember|smoke|seed'
 
 
@@ -126,10 +131,14 @@ def plan(told, folder, quick, seeds, takes=None, chosen=None):
         picture = os.path.join(folder, f'shot{i}-{key(say, refs, seed)}.png')
         used = os.path.join(base, s['picture']) if s.get('picture') else (chosen or {}).get(i - 1, picture)
         take = int(s.get('take') or 1) + (takes or {}).get(i - 1, 0)
-        clip = os.path.join(folder, f"shot{i}-{key(used, s['move'], sec, take)}{'-quick' if quick else ''}.mp4")
+        again = (takes or {}).get(i - 1, 0)
+        # After a take in which things melted, no word names an object any more: the mover adds what belongs to a word (a bow
+        # to a violin) in every take, however calm. Without words both test takes kept the violin whole.
+        move = STILL if again else s['move'].rstrip('.') + '.'
+        clip = os.path.join(folder, f"shot{i}-{key(used, move if again else s['move'], sec, take)}{'-quick' if quick else ''}.mp4")
         pictures.append(dict(prompt=say, refs=refs, out=picture, seed=seed, w=1376, h=768, trim=[1280, 704]))   # The mover's size after a rim is cut off: painted films tend to grow a paper border.
         w, h = map(int, told.get('size', '1920x1080').lower().split('x'))
-        clips.append(dict(image=used, prompt=f"{style.split(',')[0]}. {s['move'].rstrip('.')}. Clear air, nothing passes in front of the faces.", out=clip, seconds=sec + .5, seed=take, quick=quick, w=w, h=h))
+        clips.append(dict(image=used, prompt=f"{style.split(',')[0]}. {move} Clear air, nothing passes in front of the faces.", out=clip, seconds=sec + .5, seed=take, quick=quick, w=w, h=h))
         sounds.append(dict(prompt=s['hear'], out=os.path.join(folder, f"hear{i}-{key(s['hear'], sec, s.get('seed'))}.wav"), seconds=sec + 1, seed=int(s.get('seed') or 7), wide=told.get('wide', True)) if s.get('hear') else None)
     length = sum(c['seconds'] - .5 for c in clips)
     music = dict(prompt=told['music'], out=os.path.join(folder, f"music-{key(told['music'], length, told.get('bpm'))}.wav"), seconds=max(12, length + 3), bpm=told.get('bpm'), seed=3) if told.get('music') else None
@@ -167,17 +176,25 @@ def look(jobs, folder):
 
 
 def moved(told, clips, which, folder):
-    """What is no longer right in the middle and at the end of each clip."""
-    jobs = []
+    """What is no longer right in the middle and at the end of each clip, and whether things stayed the same from its first moment to its last."""
+    jobs, whose = [], []
     for i in which:
-        for part, at in (('middle', clips[i]['seconds'] / 2), ('end', clips[i]['seconds'] - .6)):
-            out = f"{clips[i]['out']}.{part}.png"
-            subprocess.run(['ffmpeg', '-v', 'error', '-y', '-ss', f'{at:.2f}', '-i', clips[i]['out'], '-frames:v', '1', '-vf', 'scale=1280:-2', out], check=True)
-            s = told['shots'][i]
-            air = {} if re.search(FLYING, f"{s['see']} {s['move']} {told['style']}", re.I) else {'Are small scribbles, bubbles or doodles floating in the air?': 'no'}
-            jobs.append(dict(image=out, check={**air, **s['check']}))
-    facts = look(jobs, folder)
-    return {i: sorted({k for f in facts[2 * n:2 * n + 2] for k, v in f.items() if v < .5}) for n, i in enumerate(which)}
+        s, clip = told['shots'][i], clips[i]['out']
+        for part, at in (('start', .05), ('middle', clips[i]['seconds'] / 2), ('end', clips[i]['seconds'] - .6)):
+            subprocess.run(['ffmpeg', '-v', 'error', '-y', '-ss', f'{at:.2f}', '-i', clip, '-frames:v', '1', '-vf', 'scale=1280:-2', f'{clip}.{part}.png'], check=True)
+            if part != 'start':
+                air = {} if re.search(FLYING, f"{s['see']} {s['move']} {told['style']}", re.I) else {'Are small scribbles, bubbles or doodles floating in the air?': 'no'}
+                jobs.append(dict(image=f'{clip}.{part}.png', check={**air, **s['check']}))
+                whose.append(i)
+        if not re.search(CHANGING, s['move'], re.I):
+            both = f'{clip}.both.png'
+            subprocess.run(['ffmpeg', '-v', 'error', '-y', '-i', f'{clip}.start.png', '-i', f'{clip}.end.png', '-filter_complex', '[0]scale=768:-2[a];[1]scale=768:-2[b];[a][b]hstack', both], check=True)
+            jobs.append(dict(image=both, check={SAME: 'no'}))
+            whose.append(i)
+    faults = {i: set() for i in which}
+    for i, f in zip(whose, look(jobs, folder)):
+        faults[i] |= {k for k, v in f.items() if v < (.9 if k == SAME else .5)}
+    return {i: sorted(f) for i, f in faults.items()}
 
 
 def paint(told, folder, quick):
@@ -258,11 +275,11 @@ def main(argv):
     make('hear', sounds, folder)
     make('score', [music], folder)
     takes, later = {}, {}
-    ends = [i for i, s in enumerate(told['shots']) if s.get('check') and i not in wrong]
+    ends = list(range(len(told['shots'])))
     for n in range(3):   # Movement may add or lose things: look at the middle and the end, and do a wrong one again.
         clips = plan(told, folder, quick, seeds, takes, chosen)[1]
         make('animate', clips, folder)
-        faults = moved(told, clips, ends, folder)
+        faults = {i: [k for k in f if k not in wrong.get(i, ())] for i, f in moved(told, clips, ends, folder).items()}   # What the picture had wrong already, no other movement mends.
         for i in ends:
             if i not in later or len(faults[i]) < len(later[i][1]):
                 later[i] = (takes.get(i, 0), faults[i])
@@ -302,11 +319,11 @@ def main(argv):
         print(f"story: shot {i + 1} never passed: {', '.join(k)}. Say it in other words, or make the picture simpler.")
     for i, k in sorted(later.items()):
         if k:
-            print(f"story: shot {i + 1} is right at first, but not after it moved, in three takes: {', '.join(k)}. Ask for less movement.")
+            print(f"story: shot {i + 1} is right at first, but not after it moved, in three takes: {', '.join('something changed its shape, vanished or appeared' if x == SAME else x for x in k)}. Ask for less movement.")
     if UNSEEN:
         print(f'story: not checked, the graphics card had no room: {", ".join(UNSEEN)}. Look at these yourself. Close no programs of the person for it.')
     elif any(s.get('check') for s in told['shots']):
-        print('story: already checked, so not needed again: every count and question, in the picture, in the middle and at the end of each clip.')
+        print('story: already checked, so not needed again: every count and question, in the picture, in the middle and at the end of each clip, and that things keep their shape while they move.')
     if any(sounds) or music:
         x = np.asarray(sound.load(wav, mono=False), float)
         print(f"story: the sound is balanced and ready: places at -21 dB, music under them at -27 dB, loudest point {20 * np.log10(max(1e-6, float(np.abs(x).max()))):.0f} dB.")
