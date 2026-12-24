@@ -86,10 +86,14 @@ export const BROWSER_LOG_FILE = 'browser.log'
  */
 const CLEAN_EXIT_GRACE_MS = 2_000
 
+/** Page cache of one site's own browser profile: 50 MB; Chrome's own limit grows with the free disk space. */
+const SITE_CACHE_BYTES = 50 * 1024 * 1024
+
 /**
  * Arguments that start a session's browser on its own profile with DevTools on a free local port. The cookie-store
  * flags keep one key store for the profile whoever starts it, so cookies written while the person signs in stay
- * readable when an agent drives it (on macOS and Linux a different key store would make them unreadable).
+ * readable when an agent drives it (on macOS and Linux a different key store would make them unreadable). Every site
+ * has a profile of its own, so each keeps a small page cache and downloads no on-device models.
  * @param profile - the session's profile folder.
  * @param url - the page to open; a blank page when unset.
  * @param headless - run without a window, for machines with no screen.
@@ -99,6 +103,7 @@ export function siteBrowserArgs(profile: string, url: string | undefined, headle
   return [
     `--user-data-dir=${profile}`, '--remote-debugging-port=0', '--remote-debugging-address=127.0.0.1',
     '--no-first-run', '--no-default-browser-check', '--password-store=basic', '--use-mock-keychain',
+    `--disk-cache-size=${SITE_CACHE_BYTES}`, '--disable-features=OptimizationGuideModelDownloading',
     ...headless ? ['--headless=new'] : [],
     url ?? 'about:blank',
   ]

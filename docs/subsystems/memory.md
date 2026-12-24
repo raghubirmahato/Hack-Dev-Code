@@ -272,6 +272,12 @@ async finishLessons(timeoutMs: number = 20_000): Promise<void>
 setEmbedder(embedder: MemoryEmbedder | undefined): void
 
 /**
+ * Let memories be found by what they mean, not only by the words they share with a request.
+ * @param reader - judges nearness in meaning, or `undefined` to go by words alone.
+ */
+setMeaning(reader: MeaningReader | undefined): void
+
+/**
  * Store or update an episodic memory indexed in SQLite FTS5.
  * When `vectors` is enabled and no explicit `embedding` is provided, calls the
  * configured embedder if present.

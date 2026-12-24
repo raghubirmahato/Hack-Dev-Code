@@ -889,8 +889,8 @@ describe('face-aware source classification', () => {
     const found = await readPackageDependencyFacts(root, subject, 'client-only', workspace, policy())
 
     expect([...found.bundlePlugins].sort()).toEqual([
-      '@hackdevcode/cordis-plugin-include', '@hackdevcode/dsh-agent-preset', '@f/grouped', '@f/included', '@f/included-row',
-      '@f/optional', '@f/preset-child', '@f/registry', '@f/targeted',
+      '@f/grouped', '@f/included', '@f/included-row', '@f/optional', '@f/preset-child', '@f/registry', '@f/targeted',
+      '@hackdevcode/cordis-plugin-include', '@hackdevcode/dsh-agent-preset',
     ])
     const expected = expectedPackageDependencies(found)
     expect(expected.get('@f/registry')).toEqual({ section: 'dependencies', origins: ['dsh.bundle.patch', 'packages/g/bundle/src/index.ts'] })

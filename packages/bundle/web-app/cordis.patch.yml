@@ -61,7 +61,8 @@
 
     - id: product-analytics
       name: '@hackdevcode/dsh-client-product-analytics'
-      disabled: !!js "ctx.get('profileContext')?.name !== 'desktop' && (ctx.get('profileContext')?.name !== 'web' || !ctx.get('profileContext')?.runtimeVersion)"
+      # It waits for the row above, so it is mounted under the same condition; otherwise every start warned about it.
+      disabled: !!js "!process.env.DSH_PRODUCT_ANALYTICS_OTLP_URL || (ctx.get('profileContext')?.name !== 'desktop' && (ctx.get('profileContext')?.name !== 'web' || !ctx.get('profileContext')?.runtimeVersion))"
       config:
         # Off unless the distributor names its own collector: product analytics are opt-in, and no default
         # endpoint belongs to this product.

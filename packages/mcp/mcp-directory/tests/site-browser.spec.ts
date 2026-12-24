@@ -58,6 +58,7 @@ describe('website session browsers', () => {
     expect(siteBrowserArgs('/p/reddit', 'https://www.reddit.com/login')).toEqual([
       '--user-data-dir=/p/reddit', '--remote-debugging-port=0', '--remote-debugging-address=127.0.0.1',
       '--no-first-run', '--no-default-browser-check', '--password-store=basic', '--use-mock-keychain',
+      '--disk-cache-size=52428800', '--disable-features=OptimizationGuideModelDownloading',
       'https://www.reddit.com/login',
     ])
     expect(siteBrowserArgs('/p/reddit', undefined, true).slice(-2)).toEqual(['--headless=new', 'about:blank'])

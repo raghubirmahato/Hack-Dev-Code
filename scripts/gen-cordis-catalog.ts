@@ -1340,6 +1340,7 @@ export const FOUNDATION_TYPE_NAMES: ReadonlySet<string> = new Set([
 
 /** Project types deliberately documented outside the subsystems catalog. */
 export const TYPE_LINK_EXEMPTIONS: Readonly<Record<string, string>> = {
+  MeaningReader: 'The memory search\'s reader of meanings is owned by packages/memory/memory-store/README.md',
   LiveTalkOutcomeRequest: 'Live talk outcome events are owned by packages/media/live-talk/README.md',
   LiveTalkSessionState: 'Live talk session state is owned by packages/media/live-talk/README.md',
   LiveTalkToggleRequest: 'Live talk toggle requests are owned by packages/media/live-talk/README.md',

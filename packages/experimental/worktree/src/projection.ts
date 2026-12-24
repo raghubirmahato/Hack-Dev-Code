@@ -10,22 +10,16 @@ import type { ProjectionDefinition } from '@hackdevcode/dsh-session-projection'
 import { z } from 'zod'
 import type { CreatedWorktree, EnteredWorktree, WorktreeCreation } from './types.ts'
 
-/** Session event of a checkout this service created for the Session, recorded after the Session entered it. */
+/** Session event some earlier releases wrote for a created checkout, read so their Sessions keep their checkouts. */
 export const CREATED_EVENT = 'worktree/created'
 
-/** Session event of an existing checkout the Session entered, recorded after the Session entered it. */
+/** Session event some earlier releases wrote for an entered checkout, read so their Sessions keep their entries. */
 export const ENTERED_EVENT = 'worktree/entered'
 
-/**
- * Plugin record type earlier releases wrote for a created checkout, read so their Sessions keep their checkouts.
- * Nothing writes it any more; the service records {@link CREATED_EVENT}.
- */
+/** Plugin record type of a checkout this service created for the Session, written after the Session entered it. */
 export const CREATED_RECORD = 'plugin:worktree/created'
 
-/**
- * Plugin record type earlier releases wrote for an entered checkout, read so their Sessions keep their entries.
- * Nothing writes it any more; the service records {@link ENTERED_EVENT}.
- */
+/** Plugin record type of an existing checkout the Session entered, written after the Session entered it. */
 export const ENTERED_RECORD = 'plugin:worktree/entered'
 
 declare module '@hackdevcode/dsh-session/types' {

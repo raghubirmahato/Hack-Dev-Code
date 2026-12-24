@@ -255,7 +255,7 @@ const packageFileExtras: Readonly<Record<string, readonly string[]>> = {
   // A provider row is a separate Loader entry of the adapter package.
   '@hackdevcode/dsh-llm-pi-ai': ['lib/provider-row.js'],
   // A server row is a separate Loader entry of the manager package.
-  '@hackdevcode/dsh-mcp-manager': ['lib/server-row.js'],
+  '@hackdevcode/dsh-mcp-manager': ['lib/server-row.js', 'lib/workspace.js'],
   // The JSONL backend resolves its private verification Worker relative to
   // import.meta.url; it is shipped without a public package subpath.
   '@hackdevcode/dsh-session-persistence-jsonl': ['lib/worker.cjs'],

@@ -1291,7 +1291,7 @@ export interface Config {
   toolset?: 'essential' | 'all'
   /**
    * Keep the desktop tools out of every request until the agent loads them: the `desktop` group holds the
-   * whole-desktop tools and the core window tools, `desktop-more` the rest of the driver catalog. Defaults to true.
+   * whole-desktop tools and the clipboard, `desktop-more` the rest of the driver catalog. Defaults to true.
    */
   onDemand?: boolean
   /**

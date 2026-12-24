@@ -22,6 +22,7 @@ The `memory/` group keeps durable knowledge across conversations in local SQLite
 | Package | Role | ctx key |
 |---|---|---|
 | [`memory-store/`](memory-store/README.md) | SQLite FTS5 episodic memory and procedural playbooks with fixed per-Session digest | `ctx.memoryStore` |
+| [`brain/`](brain/README.md) | Studies books, pages and videos for good, links their concepts, and recalls what a request brings to mind | registers on `ctx.tools` |
 | [`feedback-miner/`](feedback-miner/README.md) | Mines negative feedback, undos, and repeated tool errors into known pitfalls | `ctx.feedbackMiner` |
 | [`self-improve/`](self-improve/README.md) | Opt-in sandboxed self-improvement runner with eval gates and rollback | `ctx.selfImprove` |
 | [`website-playbooks/`](website-playbooks/README.md) | Opt-in one-click website playbook proposal workflow and Web card | `ctx.websitePlaybooks` |

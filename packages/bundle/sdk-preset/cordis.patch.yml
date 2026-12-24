@@ -53,6 +53,21 @@
 - id: tool-fs-search
   disabled: true
 
+- id: tool-audio
+  disabled: true
+
+- id: tool-video
+  disabled: true
+
+- id: workflow-ptc
+  disabled: true
+
+- id: tool-workflow
+  disabled: true
+
+- id: tool-hackdev
+  disabled: true
+
 - id: skill-filesystem
   disabled: true
 

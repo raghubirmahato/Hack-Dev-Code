@@ -132,7 +132,6 @@
         "@hackdevcode/dsh-client-locale",
         "@hackdevcode/dsh-client-ui-renderer",
         "@hackdevcode/dsh-client-ui-settings",
-        "@hackdevcode/dsh-client-ui-settings-account",
         "@hackdevcode/dsh-client-ui-workspace"
       ],
       "platform": "web"

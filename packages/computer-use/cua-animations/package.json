@@ -75,9 +75,7 @@
   },
   "dsh": {
     "client": {
-      "inject": [
-        "@hackdevcode/dsh-app-cast"
-      ],
+      "inject": [],
       "platform": "web"
     }
   }

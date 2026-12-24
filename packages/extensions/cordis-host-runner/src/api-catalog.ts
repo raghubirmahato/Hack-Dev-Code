@@ -4141,6 +4141,11 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         parameters: [{ name: 'embedder', description: 'embedding callback, or `undefined` to unset.' }],
       },
       {
+        signature: 'setMeaning(reader: MeaningReader | undefined): void',
+        description: 'Let memories be found by what they mean, not only by the words they share with a request.',
+        parameters: [{ name: 'reader', description: 'judges nearness in meaning, or `undefined` to go by words alone.' }],
+      },
+      {
         signature: 'async storeEpisode(input: StoreEpisodeInput): Promise<EpisodicMemory>',
         description: 'Store or update an episodic memory indexed in SQLite FTS5. When `vectors` is enabled and no explicit `embedding` is provided, calls the configured embedder if present.',
         parameters: [{ name: 'input', description: 'fact content, optional tags, scope, sessionId, importance, and embedding.' }],
@@ -12530,6 +12535,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'McpToolGroup',
     declaration: 'export interface McpToolGroup {\n    name: string;\n    description: string;\n}',
+  },
+  {
+    name: 'MeaningReader',
+    declaration: 'export interface MeaningReader {\n    nearness: (question: string, texts: readonly string[]) => readonly number[];\n}',
   },
   {
     name: 'MediaCacheKind',

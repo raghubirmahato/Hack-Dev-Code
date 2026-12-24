@@ -28,7 +28,7 @@ describe('gen-tool-catalog collectToolCatalog', () => {
     const names = catalog.flatMap(entry => entry.schemas.map(s => s.name)).sort()
     expect(names).toEqual([
       'apply_patch', 'ask_user_question', 'bash', 'bash', 'board_wait', 'change_host', 'code_search', 'compare_images', 'cordis_inspect',
-      'create_goal', 'document_convert', 'document_recalculate', 'document_render', 'edit', 'enter_worktree', 'exit_plan_mode', 'exit_worktree', 'feedback_proposals', 'fork_agent', 'get_goal', 'glob', 'grep',
+      'create_goal', 'create_speech', 'document_convert', 'document_recalculate', 'document_render', 'edit', 'enter_worktree', 'exit_plan_mode', 'exit_worktree', 'feedback_proposals', 'fork_agent', 'get_goal', 'glob', 'grep',
       'hackdev', 'hackdev_review', 'hackdev_roundtable', 'hackdev_swarm',
       'inspect_image',
       'interrupt_agent', 'job_kill', 'job_list', 'job_output',
@@ -38,7 +38,7 @@ describe('gen-tool-catalog collectToolCatalog', () => {
       'schedule_list', 'schedule_view', 'select_agent_model', 'send_message', 'session_event_read', 'session_event_search',
       'session_event_trace', 'session_search', 'session_send_message', 'session_trace', 'skill',
       'stagehand_act', 'stagehand_extract', 'stagehand_navigate', 'stagehand_observe', 'stagehand_screenshot', 'stagehand_tabs',
-      'str_replace_editor', 'subagent', 'subagent_oar', 'team_board', 'team_task_create',
+      'str_replace_editor', 'study', 'subagent', 'subagent_oar', 'team_board', 'team_task_create',
       'team_task_get', 'team_task_list', 'team_task_update', 'terminal_close', 'terminal_list',
       'terminal_open', 'terminal_read', 'terminal_screen', 'terminal_send', 'terminal_signal', 'todo_write',
       'update_goal', 'user_terminal_list', 'user_terminal_read', 'wait_agent', 'web_fetch', 'web_search', 'workflow',

@@ -238,7 +238,7 @@ Source: [`packages/llm/llm-vision-bridge/src/tools.ts`](../packages/llm/llm-visi
 
 ### `inspect_image`
 
-Ask a vision model a specific question about images and get exact colours measured from the pixels. Pass image files, or the sha256: handle of an image you were already shown (a screenshot, a pasted picture, a read_video frame). Use focus 3d for a brief to rebuild a photo or render in 3D, design to rebuild a web page, ui for clickable elements with pixel positions, text to transcribe, chart for values, and motion with several video frames in order. Use region to zoom into small details. Works for text-only models.
+Ask a vision model a specific question about images and get exact colours measured from the pixels. Pass image files, or the sha256: handle of an image you were already shown (a screenshot, a pasted picture, a read_video frame). Use focus 3d for a brief to rebuild a photo or render in 3D, design to rebuild a web page, ui for clickable elements with pixel positions, text to transcribe, chart for values, and motion with several video frames in order. Focus detail searches every pixel for small things (from 2 px), lists where they are and looks at them enlarged. Use region to zoom into one place. Works for text-only models.
 
 ```json
 {
@@ -265,7 +265,8 @@ Ask a vision model a specific question about images and get exact colours measur
         "3d",
         "design",
         "chart",
-        "motion"
+        "motion",
+        "detail"
       ]
     },
     "region": {

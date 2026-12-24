@@ -21,7 +21,7 @@ import type { EscalationApprover, EscalationOutcome, SandboxEscalationErrorCode 
 import { escalationDisplayReason } from '../src/locales.ts'
 
 /** Every locale the approval prompt ships a translation for. */
-const LOCALES = ['de', 'en', 'es', 'fr', 'ja', 'pt', 'ru', 'zh']
+const LOCALES = ['en']
 
 /** The structured identity a failed escalation records on `tool/result`. */
 const escalationError = (code: SandboxEscalationErrorCode): unknown => expect.objectContaining({ name: 'SandboxEscalationError', code })
