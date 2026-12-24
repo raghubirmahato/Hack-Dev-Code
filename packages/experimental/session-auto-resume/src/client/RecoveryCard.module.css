@@ -10,7 +10,9 @@
   flex-direction: column;
   gap: 16px;
   width: min(320px, calc(100% - 32px));
-  max-height: calc(100% - var(--dsh-frame-chrome-top, 0px) - 100px);
+  /* A new chat has its composer in the middle and a running one at the bottom: the card ends above the middle, so it
+     never covers the buttons of either, and its lists scroll. */
+  max-height: max(200px, calc(50% - var(--dsh-frame-chrome-top, 0px) - 100px));
   overflow: hidden;
   padding: 16px;
   border-radius: var(--dsw-radius-lg);
