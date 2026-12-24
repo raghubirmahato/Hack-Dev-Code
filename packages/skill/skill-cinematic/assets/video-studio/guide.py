@@ -67,7 +67,7 @@ Everything the same colour and gloss; perfectly sharp edges; parts that float or
 
 ## Using it
 
-`model.load('models/NAME.blend', loc, turn, height)` puts it into a scene. `--glb` writes a file for games, the web and other programs, with the grain, wear and relief of its materials baked into pictures, so it looks the same there: paint no textures of your own for it. Wood runs along the longest side of each part by itself; `o['grain'] = 1` (along x), 2 (y) or 0 (up) changes that. `model.export()` writes FBX, OBJ, STL (for printing: one closed body, use `fuse`) and USD. Moving parts: `group()` them round their hinge, then turn the handle with `cine.key`.
+`model.load('models/NAME.blend', loc, turn, height)` puts it into a scene. `--photo NAME.png` also takes one fine picture of the model on a light ground: when a model and a picture of it are asked for, that is all it takes, without a scene of your own. `--glb` writes a file for games, the web and other programs, with the grain, wear and relief of its materials baked into pictures, so it looks the same there: paint no textures of your own for it. Wood runs along the longest side of each part by itself; `o['grain'] = 1` (along x), 2 (y) or 0 (up) changes that. `model.export()` writes FBX, OBJ, STL (for printing: one closed body, use `fuse`) and USD. Moving parts: `group()` them round their hinge, then turn the handle with `cine.key`.
 """
 
 EDIT = """\

@@ -306,10 +306,12 @@ def inspected(start, told=()):
         if job.get('glb'):
             model.export(stem + '.glb', things)
         start = time.time()
-        said = review.pictures(things, stem + '-review.png', job.get('like'), job.get('mask'))
+        said = review.pictures(things, stem + '-review.png', job.get('like'), job.get('mask'), photo=job.get('photo'))
         for line in said:
             (bad if line.startswith('PROPORTIONS') else facts).append(line)
             print('studio:', line, flush=True)
+        if job.get('photo'):
+            print(f"studio: the picture is {job['photo']}", flush=True)
         print(f'studio: look at {stem}-review.png with read_image ({time.time() - start:.0f} s)', flush=True)
     for line in bad:
         print('studio: REPAIR', line, flush=True)

@@ -7,7 +7,7 @@
     python kit.py guide [edit|paint]                  how to model what no asset exists for; to finish a film like a studio; to paint and animate pictures
     python kit.py still scene.py SHOT [frame] [--quality draft|good|final]      one picture, to look at
     python kit.py shot scene.py SHOT [first last] [--quality good|final] [--out DIR]   all frames; finished ones are kept
-    python kit.py model thing.py NAME [--like photo.jpg] [--tall 0.3] [--glb] [--out DIR]   build and inspect one model from all sides
+    python kit.py model thing.py NAME [--like photo.jpg] [--tall 0.3] [--glb] [--photo NAME.png] [--out DIR]   build and inspect one model from all sides
     python kit.py sculpt photo.png --name owl [--tall 0.3] [--fine] [--seed 1] [--glb]   one picture into a solid, coloured model
     python kit.py story film.json [--quick]           a whole painted or photographic film from one description: pictures, movement, sound, music, words, cut
     python kit.py paint "words" [--from still.png] [--out x.png] [--size 1280x720]   a picture painted by a model on this computer; --from repaints a 3D frame
@@ -274,7 +274,7 @@ def model(args):
     """Build one model in Blender, inspect it and make a sheet of views."""
     def given(flag, other=None):
         return args[args.index(flag) + 1] if flag in args and args.index(flag) + 1 < len(args) else other
-    plain = [a for i, a in enumerate(args) if not a.startswith('--') and (i == 0 or args[i - 1] not in ('--like', '--tall', '--out', '--mask'))]
+    plain = [a for i, a in enumerate(args) if not a.startswith('--') and (i == 0 or args[i - 1] not in ('--like', '--tall', '--out', '--mask', '--photo'))]
     if len(plain) < 2:
         print(__doc__)
         return 2
@@ -289,7 +289,8 @@ def model(args):
     if like and not os.path.exists(like):
         print(f'there is no picture {like}')
         return 2
-    job = {'scene': os.path.abspath(plain[0]), 'model': plain[1], 'kit': os.getpid(), 'out': out, 'glb': '--glb' in args, 'like': os.path.abspath(like) if like else None, 'mask': given('--mask'), 'tall': float(given('--tall', 0)) or None}
+    photo = given('--photo')
+    job = {'photo': os.path.abspath(photo) if photo else None, 'scene': os.path.abspath(plain[0]), 'model': plain[1], 'kit': os.getpid(), 'out': out, 'glb': '--glb' in args, 'like': os.path.abspath(like) if like else None, 'mask': given('--mask'), 'tall': float(given('--tall', 0)) or None}
     start = time.time()
     code, log = inside(exe, job)
     text = ''.join(log)

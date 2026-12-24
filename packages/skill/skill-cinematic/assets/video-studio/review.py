@@ -295,9 +295,10 @@ def _lights(mid, size):
     t.l.new(t.add('ShaderNodeBackground', {0: t.mix(seen, up, (.34, .35, .37, 1)), 1: 1.0}).outputs[0], t.add('ShaderNodeOutputWorld').inputs[0])
 
 
-def pictures(objects, path, like=None, mask=None, quality=1):
+def pictures(objects, path, like=None, mask=None, quality=1, photo=None):
     """One sheet with the model from all sides, as clay with its mesh, and its details from near. With `like` it is also laid beside a
-    picture, seen from the side that fits best. Returns sentences about that comparison."""
+    picture, seen from the side that fits best. photo: also takes one fine picture of it on a light ground, 1600 x 1200, into that file.
+    Returns sentences about the comparison."""
     lo, hi, P = _bounds(objects)
     mid, size, said = (lo + hi) / 2, float((hi - lo).max()), []
     s = bpy.context.scene
@@ -409,6 +410,11 @@ def pictures(objects, path, like=None, mask=None, quality=1):
             w = min(side.shape[1], W - tile[0] - gap)
             sheet[y:y + side.shape[0], W - w:W] = side[:, :w]
     save_picture(sheet, path)
+    if photo:
+        p.inputs['Base Color'].default_value, p.inputs['Roughness'].default_value = (.60, .57, .53, 1), .75
+        s.view_settings.exposure = -.25
+        quality = 6
+        save_picture(look('photo', (-.62, -1, .48), '', (1600, 1200), False), photo)
     bpy.data.objects.remove(floor)
     return said
 
