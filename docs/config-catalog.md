@@ -3382,6 +3382,12 @@ export interface PiAiProviderProfile {
   reasoning?: ModelThinkingLevel
   /** Token budgets used by reasoning providers that support them. */
   thinkingBudgets?: ThinkingBudgets
+  /**
+   * Characters of thinking per step after which a DeepSeek-style model with tools that is drafting a page or slide in
+   * its thinking is asked to act on its notes (default 16000). Other thinking is never interrupted, nor are the levels
+   * `xhigh` and `max`; 0 turns this off.
+   */
+  thinkingLimit?: number
   /** Prompt-cache retention preference. */
   cacheRetention?: CacheRetention
   /** Streaming transport preference. */
@@ -5750,6 +5756,8 @@ export interface ResolvedConfig extends Config {
 export interface Config {
   /** Absolute assets directory containing the `office` skill folder; defaults to packaged assets. */
   assetRoot?: string
+  /** Absolute folder for the Office kit, which Python cannot read inside the packaged app; default `<home>/skill-kits/office`. */
+  kitRoot?: string
   /** Python environment named at the end of the `office` skill. @default 'workspace-dependencies' */
   pythonEnvironment?: PythonEnvironment
 }

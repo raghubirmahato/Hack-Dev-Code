@@ -165,6 +165,12 @@ export interface PiAiProviderProfile {
   reasoning?: ModelThinkingLevel
   /** Token budgets used by reasoning providers that support them. */
   thinkingBudgets?: ThinkingBudgets
+  /**
+   * Characters of thinking per step after which a DeepSeek-style model with tools that is drafting a page or slide in
+   * its thinking is asked to act on its notes (default 16000). Other thinking is never interrupted, nor are the levels
+   * `xhigh` and `max`; 0 turns this off.
+   */
+  thinkingLimit?: number
   /** Prompt-cache retention preference. */
   cacheRetention?: CacheRetention
   /** Streaming transport preference. */
@@ -215,6 +221,9 @@ export interface PiAiProviderProfile {
   fallbackModels?: string[]
 }
 
+/** Characters of thinking per step before a draft in it is stopped; about 4,000 tokens. */
+export const DEFAULT_THINKING_LIMIT = 16_000
+
 /** Validated profile with its route stamped and every adapter-owned default resolved. */
 export interface ResolvedPiAiProviderProfile
   extends Omit<PiAiProviderProfile, 'apiKeyEnv' | 'retryPolicy' | 'models' | 'displayName' | 'requestImageMaxBytes'> {
@@ -226,6 +235,8 @@ export interface ResolvedPiAiProviderProfile
   apiKeyEnv?: CredentialRef
   /** Positive finite provider-idle interval after defaulting. */
   streamIdleTimeoutMs: number
+  /** Characters of thinking per step before a draft in it is stopped, after defaulting; 0 for never. */
+  thinkingLimit: number
   /** Positive request-level base64 image payload bound after defaulting. */
   maxRequestImageBytes: number
   /** Positive request-level retained image count bound after defaulting. */
@@ -392,6 +403,7 @@ const profile = z.object({
   headers: z.dict(z.string()),
   reasoning: z.union(THINKING_LEVELS),
   thinkingBudgets,
+  thinkingLimit: z.natural().default(DEFAULT_THINKING_LIMIT),
   cacheRetention: z.union(['none', 'short', 'long']),
   transport: z.union(['sse', 'websocket', 'websocket-cached', 'auto']),
   timeoutMs: z.natural(),
@@ -606,6 +618,7 @@ export function resolveProfiles(
       displayName,
       ...apiKeyEnv === undefined ? {} : { apiKeyEnv: credentialRef(apiKeyEnv) },
       streamIdleTimeoutMs,
+      thinkingLimit: source.thinkingLimit ?? DEFAULT_THINKING_LIMIT,
       maxRequestImageBytes,
       maxRequestImages,
       imageOffloadCountQuantum,

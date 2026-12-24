@@ -61,6 +61,7 @@ import { resolveImageRequestBudget } from './image-policy.ts'
 import { conversationUpdates, createModels, getSupportedThinkingLevels } from './models.ts'
 import { OllamaContext, isLocalModelServer, isOllamaRoute } from './ollama-context.ts'
 import { toStreamChunks } from './stream.ts'
+import { limitThinking, thinkingLimitOf, withNotes, withoutThinking } from './thinking-limit.ts'
 import { bindThinkingToPrefix } from './prefix-binding.ts'
 import type { PrefixDigests } from './prefix-binding.ts'
 import type { PiAiRequestHeaderContext } from './types.ts'
@@ -615,13 +616,16 @@ export class PiAiAdapter extends LlmAdapter {
         // resends ends on the response to the request it sent last.
         let lastResponse: ProviderResponse | undefined
         const routeSessionId = routingSessionId(options.provider, options.sessionId)
-        const events = snapshot.models.streamSimple(wire, adoptForeignGeminiHistory(context, model), {
-          ...profileOptions(profile, reasoning, apiKey),
+        const sent = adoptForeignGeminiHistory(context, model)
+        const key = apiKey
+        const send = (body: typeof sent, act: boolean, signal: AbortSignal) => snapshot.models.streamSimple(wire, body, {
+          ...profileOptions(profile, act ? 'off' : reasoning, key),
+          ...act ? { onPayload: withoutThinking } : {},
           onResponse: (response) => { lastResponse = response },
           ...options.temperature === undefined ? {} : { temperature: options.temperature },
           ...options.maxTokens === undefined ? {} : { maxTokens: options.maxTokens },
           ...routeSessionId === undefined ? {} : { sessionId: routeSessionId },
-          signal: watchdog.signal,
+          signal,
           // Profile headers are deployment-owned; attribution names are
           // Harness-owned and therefore win collisions.
           headers: requestHeaders(profile.headers, options, model.baseUrl, this.config.prepareHeaders),
@@ -631,9 +635,23 @@ export class PiAiAdapter extends LlmAdapter {
         const inlineTools = model.api === 'openai-completions' && isLocalModelServer(model.baseUrl, options.provider) && tools.length > 0
           ? new Set(tools.map(tool => tool.name))
           : undefined
-        const iterator = toStreamChunks(
-          events, model.contextWindow, options.signal, model.id, digest, () => lastResponse, inlineTools, requestSecrets(),
-        )[Symbol.asyncIterator]()
+        const requestedModel = model
+        const read = (events: ReturnType<typeof send>): AsyncGenerator<StreamChunk> => toStreamChunks(
+          events, requestedModel.contextWindow, options.signal, requestedModel.id, digest, () => lastResponse,
+          inlineTools, requestSecrets(),
+        )
+        const thinkingLimit = thinkingLimitOf(model, reasoning, profile.thinkingLimit, tools.length > 0)
+        const planning = new AbortController()
+        // The planning request follows the watchdog through its own switch, so a timeout is still reported as one.
+        if (thinkingLimit !== undefined) {
+          watchdog.signal.addEventListener('abort', () => { planning.abort(watchdog.signal.reason) }, { once: true, signal: planning.signal })
+        }
+        const iterator = thinkingLimit === undefined
+          ? read(send(sent, false, watchdog.signal))
+          : limitThinking(read(send(sent, false, planning.signal)), thinkingLimit, (notes) => {
+            planning.abort('pi-ai thinking limit reached')
+            return read(send(withNotes(sent, notes), true, watchdog.signal))
+          })
         let exhausted = false
         const retryKeys: string[] = []
         try {

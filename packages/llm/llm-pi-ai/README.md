@@ -43,6 +43,7 @@ Each profile may set a `retryPolicy`; omission uses normal mode with five retrie
         apiKeyEnv: OPENAI_API_KEY
         baseURL: https://proxy.example.com:8443
         reasoning: high
+        thinkingLimit: 16000            # characters after which a DeepSeek-style model must stop drafting pages in its thinking; 0 = never
         requestImagePixelBudget: 4194304 # total pixels; 2048 by 2048 default
         requestImageMaxDimension: 3000  # override catalog width and height limits
         requestImageMaxBytes: 1048576   # hard per-image cap before allocation
