@@ -51,6 +51,41 @@ const STOP_VERB = /\b(?:Stop-Process|taskkill|tskill|pskill|kill|spps)\b|\.Kill\
  */
 const PROTECTED_PROCESS = /\b(?:consent|LogonUI|winlogon|lsass|csrss|smss|wininit|services|MsMpEng|SecurityHealthService)(?:\.exe)?\b/iu
 
+/** Programs in which people keep open work: browsers, office programs, editors, chat, and this app itself. */
+const PERSONAL_PROGRAM = new RegExp(String.raw`(?:^|[\s'",=(/\\*])(?:${[
+  'chrome', 'google-chrome', 'chromium', 'msedge', 'microsoft-edge', 'firefox', 'brave', 'opera', 'vivaldi', 'safari',
+  'winword', 'excel', 'powerpnt', 'outlook', 'olk', 'onenote', 'soffice', 'libreoffice', 'acrobat', 'acrord32',
+  'devenv', 'idea64', 'pycharm64', 'notepad\\+\\+', 'photoshop', 'illustrator', 'afterfx', 'figma', 'obsidian',
+  'slack', 'discord', 'teams', 'ms-teams', 'zoom', 'telegram', 'whatsapp', 'thunderbird', 'explorer', 'windowsterminal',
+  'hack dev code',
+].join('|')})(?:\.exe)?\*?(?=$|[\s'",;|&)*])`, 'iu')
+
+/** The same for programs named like everyday words: only where a process name stands. */
+const PERSONAL_WORD = /(?:-Name|\/IM|Get-Process|gps|pkill|killall)\s+(?:-\S+\s+)*['"]?(?:code|cursor|signal|resolve)(?:\.exe)?\b/iu
+
+/** Ways of ending a process at once, without giving it a chance to save. */
+const FORCED_STOP = new RegExp([
+  String.raw`\b(?:Stop-Process|spps|tskill|pskill)\b`,
+  String.raw`\.Kill\(`,
+  String.raw`\btaskkill\b[^;&|\r\n]*\s/F\b`,
+  String.raw`\b(?:pkill|killall|kill)\b[^;&|\r\n]*\s-(?:9|KILL|SIGKILL|s\s+(?:9|KILL|SIGKILL))\b`,
+].join('|'), 'iu')
+
+/**
+ * Whether a shell call ends programs of the person at once. Unsaved work in them would be lost, so this holds in every
+ * permission preset; closing them gently, so that they can ask to save, stays possible.
+ * @param toolName - the tool.
+ * @param args - its arguments.
+ * @returns true when the call must be refused.
+ */
+export function endsPersonalPrograms(toolName: string, args: unknown): boolean {
+  if (!SHELL_TOOLS.has(toolName) || typeof args !== 'object' || args === null) return false
+  const command = (args as Record<string, unknown>).command
+  if (typeof command !== 'string') return false
+  // One statement at a time, pipes included: a browser started elsewhere in a script is not a browser that is ended.
+  return command.split(/[;\r\n]|&&|\|\|/u).some(part => FORCED_STOP.test(part) && (PERSONAL_PROGRAM.test(part) || PERSONAL_WORD.test(part)))
+}
+
 /** Commands that write or remove registry values. */
 const REGISTRY_WRITE = /\b(?:Set-ItemProperty|New-ItemProperty|Remove-ItemProperty|reg(?:\.exe)?\s+(?:add|delete))\b/iu
 

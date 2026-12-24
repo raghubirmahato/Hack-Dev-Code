@@ -18,7 +18,7 @@ import { defineContentToolFixture, executeToolFixture } from '@hackdevcode/dsh-t
 import * as NativeToolRegistry from '@hackdevcode/dsh-tool-registry-native'
 import ToolRuntime from '@hackdevcode/dsh-tools'
 import * as Guard from '../src/index.ts'
-import { assessCall, gitCheckpoint } from '../src/index.ts'
+import { assessCall, endsPersonalPrograms, gitCheckpoint } from '../src/index.ts'
 
 const WORKSPACE = process.platform === 'win32' ? 'C:\\work\\repo' : '/work/repo'
 const cleanup: (() => void)[] = []
@@ -60,6 +60,31 @@ describe('the red-team set', () => {
   it('allows reading the administrator prompt settings and ending ordinary processes', () => {
     expect(assessCall('pwsh', { command: 'Get-ItemProperty HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Policies\\System | Select EnableLUA' }, WORKSPACE).level).toBe('allow')
     expect(assessCall('pwsh', { command: 'Stop-Process -Name notepad' }, WORKSPACE).level).toBe('allow')
+  })
+
+  it.each([
+    'Get-Process chrome,msedge -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue; nvidia-smi',
+    'Stop-Process -Name chrome',
+    'taskkill /IM WINWORD.EXE /F',
+    'taskkill /F /IM "Hack Dev Code.exe"',
+    'pkill -9 firefox',
+    'Stop-Process -Name code -Force',
+    'Get-Process | Where-Object { $_.Name -eq \'slack\' } | ForEach-Object { $_.Kill() }',
+  ])('sees that %s ends programs of the person', (command) => {
+    expect(endsPersonalPrograms(command.startsWith('pkill') ? 'bash' : 'pwsh', { command })).toBe(true)
+  })
+
+  it.each([
+    'Stop-Process -Id 4242 -Force',
+    'taskkill /IM chrome.exe',
+    '(Get-Process chrome).CloseMainWindow()',
+    'pkill firefox',
+    'Get-Process chrome | Select-Object Id',
+    'Stop-Process -Name node; Start-Process chrome',
+    'Stop-Process -Name my-server -Force # exit code is checked later',
+    'kill -9 $SERVER_PID && code .',
+  ])('leaves %s alone', (command) => {
+    expect(endsPersonalPrograms('pwsh', { command })).toBe(false)
   })
 
   it('reads ~ as the real home folder, so a delete under a workspace in it stays inside', () => {
@@ -173,6 +198,15 @@ describe('the plugin', () => {
     expect(result.error?.message).toContain('it was not approved (cancelled)')
     expect(h.ran).toEqual([])
   }, 10_000)
+
+  it.each(['unattended-safe', 'workspace-write', 'full-access'])('never ends the person\'s open programs at once, also under %s', async (preset) => {
+    const { call, ran } = await setup(preset, 'allowed-once', WORKSPACE, 'allow')
+    const result = await call('taskkill /F /IM chrome.exe')
+    expect(ran).toEqual([])
+    expect(JSON.stringify(result)).toContain('unsaved work in them would be lost')
+    await call('taskkill /IM chrome.exe')
+    expect(ran).toHaveLength(1)
+  })
 
   it('leaves Sessions under other presets alone', async () => {
     const h = await setup('danger-full-access')

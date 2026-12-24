@@ -5,7 +5,6 @@
 
 Qwen3-VL-4B by Alibaba (Apache 2.0). It runs in pieces like the painter.
 """
-import copy
 import json
 import os
 import sys
@@ -98,20 +97,19 @@ class Eye:
         with torch.no_grad():
             seen = self.net(**{k: v[:, :n] if k in ('input_ids', 'attention_mask', 'mm_token_type_ids') else v for k, v in x.items()}, use_cache=True, logits_to_keep=1).past_key_values
             at = n + int(self.net.model.rope_deltas.reshape(-1)[0])
-            for a in range(0, len(questions), 6):   # Several questions in one go: fetching the network again for each would take longer than thinking.
-                some = questions[a:a + 6]
-                ids = [self.read(f'{q}<|im_end|>\n<|im_start|>assistant\n').input_ids for q, _ in some]
-                m = max(map(len, ids))
-                rows = torch.tensor([r + [self.read.pad_token_id or 0] * (m - len(r)) for r in ids], device='cuda')
-                mask = torch.tensor([[1] * (n + len(r)) + [0] * (m - len(r)) for r in ids], device='cuda')
-                copy_ = copy.deepcopy(seen)
-                copy_.batch_repeat_interleave(len(some))
-                y = self.net(input_ids=rows, past_key_values=copy_, attention_mask=mask, position_ids=(at + torch.arange(m, device='cuda')).expand(3, len(some), m), use_cache=True).logits
-                for k, (_, answers) in enumerate(some):
-                    z = y[k, len(ids[k]) - 1].float().softmax(-1)
-                    p = [float(sum(z[self.read.encode(w)[0]] for w in {v, v.lower()})) for v in answers]
-                    out.append(p[0] / max(1e-9, sum(p)))
-                del copy_, y
+            ids = [self.read(f'{q}<|im_end|>\n<|im_start|>assistant\n').input_ids for q, _ in questions]
+            ends, m = [sum(map(len, ids[:k + 1])) for k in range(len(ids))], sum(map(len, ids))
+            # All questions in one go, each sees the picture and itself but no other question: one memory of the picture serves them all.
+            may = torch.zeros(m, n + m, dtype=torch.bool, device='cuda')
+            may[:, :n] = True
+            for r, b in zip(ids, ends):
+                may[b - len(r):b, n + b - len(r):n + b] = torch.ones(len(r), len(r), dtype=torch.bool, device='cuda').tril()
+            hide = torch.zeros(1, 1, m, n + m, dtype=torch.bfloat16, device='cuda').masked_fill(~may, torch.finfo(torch.bfloat16).min)
+            y = self.net(input_ids=torch.tensor([sum(ids, [])], device='cuda'), past_key_values=seen, attention_mask=hide, use_cache=True,
+                         position_ids=torch.cat([at + torch.arange(len(r), device='cuda') for r in ids]).expand(3, 1, m), logits_to_keep=torch.tensor(ends, device='cuda') - 1).logits[0]
+            for z, (_, answers) in zip(y.float().softmax(-1), questions):
+                p = [float(sum(z[self.read.encode(w)[0]] for w in {v, v.lower()})) for v in answers]
+                out.append(p[0] / max(1e-9, sum(p)))
         return out
 
 

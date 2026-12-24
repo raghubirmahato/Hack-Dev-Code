@@ -36,6 +36,8 @@ Pick **Unattended Safe** in the composer's permission menu, or set `defaultPrese
 | Approval with a time limit | `rm -rf` inside the workspace, `git push`, `git reset --hard`, `git clean -f`, `git branch -D`, `sudo`, publishing packages or images, piping a download into a shell, writing outside the workspace |
 | Allowed | Everything else |
 
+One rule holds in every preset: a command that ends a program with a person's open work at once (`Stop-Process -Name chrome`, `taskkill /F /IM winword.exe`, `pkill -9 firefox`) is refused, because unsaved work would be lost. Closing it gently stays possible.
+
 A checkpoint is a git commit holding the workspace's current state: tracked staged and unstaged changes, deletions, and untracked files not excluded by `.gitignore`. It is stored as `refs/hackdev/checkpoints/<time>` and built through a temporary git index (`GIT_INDEX_FILE`, `read-tree`, `add -A`, `write-tree`, `commit-tree`), so neither the working tree nor the repository's real index is modified; restore it with `git checkout <ref> -- .`. A failed checkpoint refuses the destructive call instead of running it unprotected.
 
 Recursive deletes are detected across newline-separated commands (LF or CRLF) as well as `;`, `&`, `|`, and `)` boundaries, and all recursive deletes in one command are combined for scoring, so an outside-workspace delete cannot hide behind an earlier inside-workspace one.

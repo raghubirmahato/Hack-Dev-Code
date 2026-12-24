@@ -3,6 +3,7 @@
  * default), every tool call is scored: `deny` calls are refused, and `review` calls go to the automated reviewer when one
  * is mounted, otherwise follow `withoutReviewer` (run now by default, so a run never stalls; or refuse; or wait for the
  * person's approval up to a time limit). A destructive call is preceded by a git checkpoint of the workspace.
+ * In every preset, calls that end the person's open programs at once are refused.
  * @module @hackdevcode/dsh-risk-guard
  */
 
@@ -18,9 +19,9 @@ import type { PreToolDecision, ToolExecution } from '@hackdevcode/dsh-tools'
 import type {} from '@hackdevcode/dsh-user-approval'
 import type {} from '@hackdevcode/dsh-permission-presets'
 import type {} from '@hackdevcode/dsh-working-directory'
-import { assessCall, type RiskAssessment } from './risk.ts'
+import { assessCall, endsPersonalPrograms, type RiskAssessment } from './risk.ts'
 
-export { assessCall, assessCommand } from './risk.ts'
+export { assessCall, assessCommand, endsPersonalPrograms } from './risk.ts'
 export type { RiskAssessment, RiskLevel } from './risk.ts'
 
 /** Outcome returned by an automated reviewer consulted for a risky or asking call. */
@@ -179,6 +180,15 @@ export function apply(ctx: Context, config: Config): void {
 
   ctx.on('tools/pre-execute', async (exec, next): Promise<PreToolDecision> => {
     const decision = await next()
+    if ((decision.kind === 'allow' || decision.kind === 'ask') && endsPersonalPrograms(exec.name, decision.updatedArguments ?? exec.arguments)) {
+      return {
+        kind: 'deny',
+        reason: `${exec.name} was refused: it would end programs the person has open, and unsaved work in them would be lost. `
+          + 'Go on without that memory or file, wait, or tell the person which program is in the way. Only if they asked for it, close it so that it can '
+          + 'ask to save: (Get-Process name).CloseMainWindow(), taskkill without /F, or pkill without -9.',
+        info: { name: 'RiskGuardError', code: 'RISK_DENIED' },
+      }
+    }
     if ((decision.kind !== 'allow' && decision.kind !== 'ask') || !guarded(exec.agent)) return decision
     const agent = exec.agent
     const cwd = ctx.get('workingDirectory')?.get(agent.session) ?? process.cwd()

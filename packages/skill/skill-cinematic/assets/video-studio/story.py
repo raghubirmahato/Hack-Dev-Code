@@ -38,6 +38,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 
 # What may fly about on purpose; anywhere else, small things in the air are a fault of the movement.
 OWN = 'a picture of its own'
+UNSEEN = []   # Pictures the judge could not look at.
 FLYING = r'lea(f|ves)|petal|snow|firefl|butterfl|bubble|spark|bird|gull|dust|confetti|rain|feather|insect|ember|smoke|seed'
 
 
@@ -157,9 +158,12 @@ def look(jobs, folder):
         return []
     path, out = os.path.join(folder, 'look.json'), os.path.join(folder, 'facts.json')
     json.dump(jobs, open(path, 'w', encoding='utf-8'), indent=1)
-    if subprocess.run([sys.executable, os.path.join(HERE, 'kit.py'), 'look', '--jobs', path, '--out', out]).returncode:
-        raise SystemExit('story: the judge could not look')
-    return json.load(open(out, encoding='utf-8'))
+    for wait in (0, 30, 90):   # The card may be full for a moment.
+        time.sleep(wait)
+        if not subprocess.run([sys.executable, os.path.join(HERE, 'kit.py'), 'look', '--jobs', path, '--out', out]).returncode:
+            return json.load(open(out, encoding='utf-8'))
+    UNSEEN.extend(os.path.basename(j['image']) for j in jobs)   # A film nobody checked is better than none, as long as that is said.
+    return [{} for _ in jobs]
 
 
 def moved(told, clips, which, folder):
@@ -198,7 +202,7 @@ def paint(told, folder, quick):
         new = [i for i in open_ if shots[i].get('check') and key(now[i]['out'], shots[i]['check']) not in seen]
         for i, f in zip(new, look([dict(image=now[i]['out'], check=shots[i]['check']) for i in new], folder)):
             seen[key(now[i]['out'], shots[i]['check'])] = f
-        json.dump(seen, open(memory, 'w', encoding='utf-8'))
+        json.dump({k: v for k, v in seen.items() if v}, open(memory, 'w', encoding='utf-8'))
         for i in open_:
             same = max([alike(now[i]['out'], (now.get(k) or {'out': chosen.get(k)})['out']) for k in range(i)], default=0)
             found[i].append((now[i], {**(seen[key(now[i]['out'], shots[i]['check'])] if shots[i].get('check') else {}), OWN: 1.0 if same < .9 else 0.0}))
@@ -296,7 +300,9 @@ def main(argv):
     for i, k in sorted(later.items()):
         if k:
             print(f"story: shot {i + 1} is right at first, but not after it moved, in three takes: {', '.join(k)}. Ask for less movement.")
-    if any(s.get('check') for s in told['shots']):
+    if UNSEEN:
+        print(f'story: not checked, the graphics card had no room: {", ".join(UNSEEN)}. Look at these yourself. Close no programs of the person for it.')
+    elif any(s.get('check') for s in told['shots']):
         print('story: already checked, so not needed again: every count and question, in the picture, in the middle and at the end of each clip.')
     if any(sounds) or music:
         x = np.asarray(sound.load(wav, mono=False), float)
