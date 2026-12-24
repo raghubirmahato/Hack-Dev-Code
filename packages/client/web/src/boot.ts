@@ -20,6 +20,12 @@ import './base.css'
 /** Module transport hook replaced by jsdom tests. */
 export type BootSeams = Pick<ClientModuleCreateOptions, 'loadBundle' | 'resolveAsset'>
 
+/** Whether the person reloaded a page that was already open. */
+function reloaded(): boolean {
+  const [navigation] = performance.getEntriesByType('navigation') as PerformanceNavigationTiming[]
+  return navigation?.type === 'reload'
+}
+
 /** Browser boot entry consumed by `apps/web`. */
 export class AppWebEntry {
   private readonly container: HTMLElement
@@ -32,9 +38,12 @@ export class AppWebEntry {
     if (this.failed) return
     this.intro.dispose()
     this.intro = new BootIntro(this.container.ownerDocument.body)
+    if (this.mounted) this.intro.ready()
   }
   /** A boot failure keeps its report in view, so the intro is not replayed over it. */
   private failed = false
+  /** The application has taken over the mount point. */
+  private mounted = false
   private ctx: Context | undefined
   private stopDragRecall: (() => void) | undefined
   private modules: ClientModuleSystem | undefined
@@ -113,6 +122,8 @@ export class AppWebEntry {
       // renderer draws is the one the first frame measures.
       this.stopDragRecall = installWindowDragRecall({ document: this.container.ownerDocument })
       await mountClient(ctx, this.container)
+      this.mounted = true
+      this.intro.ready(reloaded())
     } catch (reason) {
       console.error(reason)
       // A failure report must not sit behind the intro.

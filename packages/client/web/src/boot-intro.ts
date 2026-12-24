@@ -7,8 +7,11 @@
  */
 import css from './boot-intro.module.css'
 
-/** Full intro length in milliseconds, including the exit. */
+/** Longest intro in milliseconds, including the exit; it ends earlier once the application is ready. */
 export const INTRO_DURATION_MS = 4500
+
+/** Time until the mark, the wordmark and the tagline are drawn; a ready application waits this long, and no longer. */
+export const TITLE_DRAWN_MS = 2200
 
 /** Intro length when the person prefers reduced motion. */
 export const REDUCED_INTRO_DURATION_MS = 1200
@@ -83,6 +86,7 @@ export class BootIntro {
   private readonly timers: ReturnType<typeof setTimeout>[] = []
   private readonly skip = (): void => { this.finish() }
   private closing = false
+  private readonly started = Date.now()
 
   /**
    * Draw the intro and schedule its exit.
@@ -163,6 +167,15 @@ export class BootIntro {
   /** Whether the intro is still on screen (playing or leaving). */
   get visible(): boolean {
     return this.root.isConnected
+  }
+
+  /**
+   * The application underneath is ready: leave as soon as the title is drawn.
+   * @param atOnce - leave without waiting for the title, as after a reload of a page the person was already using.
+   */
+  ready(atOnce = false): void {
+    const wait = atOnce ? 0 : Math.max(0, TITLE_DRAWN_MS - (Date.now() - this.started))
+    this.timers.push(setTimeout(() => { this.finish() }, wait))
   }
 
   /** Start the exit now, then remove the layer; a second call is a no-op. */

@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { BootIntro, INTRO_DURATION_MS, REDUCED_INTRO_DURATION_MS } from '../src/boot-intro.ts'
+import { BootIntro, INTRO_DURATION_MS, REDUCED_INTRO_DURATION_MS, TITLE_DRAWN_MS } from '../src/boot-intro.ts'
 
 /** The exit length the intro uses for its curtain. */
 const EXIT_MS = 700
@@ -36,6 +36,29 @@ describe('BootIntro', () => {
     vi.advanceTimersByTime(EXIT_MS)
     expect(layer()).toBeNull()
     expect(intro.visible).toBe(false)
+  })
+
+  it('never keeps a ready application waiting once the title is drawn', () => {
+    const closing = () => layer()?.hasAttribute('data-dsh-boot-intro-closing')
+    const early = new BootIntro(document.body, false)
+    vi.advanceTimersByTime(500)
+    early.ready()
+    vi.advanceTimersByTime(TITLE_DRAWN_MS - 501)
+    expect(closing()).toBe(false)
+    vi.advanceTimersByTime(1)
+    expect(closing()).toBe(true)
+    early.dispose()
+
+    const late = new BootIntro(document.body, false)
+    vi.advanceTimersByTime(TITLE_DRAWN_MS + 300)
+    late.ready()
+    vi.advanceTimersByTime(0)
+    expect(closing()).toBe(true)
+    late.dispose()
+
+    new BootIntro(document.body, false).ready(true)
+    vi.advanceTimersByTime(0)
+    expect(closing()).toBe(true)
   })
 
   it('is short and still when the person prefers reduced motion', () => {
