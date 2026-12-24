@@ -914,14 +914,123 @@ def group(name, *objects, loc=(0, 0, 0), turn=0.0, scale=1.0):
 
 
 def export(path, objects=None):
-    """Writes the model for other programs: .glb (games, web, phones), .fbx, .obj, .stl (3D printing), .usd, .ply. Patterns that are worked
-    out while rendering become plain colours there."""
+    """Writes the model for other programs: .glb (games, web, phones), .fbx, .obj, .stl (3D printing), .usd, .ply. For .glb, .fbx and .usd
+    the grain, wear and relief of its materials are baked into pictures first, so it looks the same there."""
     bpy.context.view_layer.update()
-    objects = [o for o in (objects or bpy.context.scene.objects) if o.type in ('MESH', 'EMPTY', 'ARMATURE')]
+    objects = list(objects or bpy.context.scene.objects)
+    if os.path.splitext(path)[1].lower() in ('.glb', '.fbx', '.usd'):
+        copies = baked(objects)
+        if copies:
+            try:
+                return _write(path, copies)
+            finally:
+                for o in copies:
+                    mesh = o.data
+                    bpy.data.objects.remove(o)
+                    bpy.data.meshes.remove(mesh)
+    return _write(path, [o for o in objects if o.type in ('MESH', 'EMPTY', 'ARMATURE')])
+
+
+def _patterned(m):
+    """Whether a material has patterns that only Blender can work out."""
+    if m is None or m.node_tree is None:
+        return False
+    p = next((n for n in m.node_tree.nodes if n.type == 'BSDF_PRINCIPLED'), None)
+    if p is None:
+        return False
+    links = [p.inputs[k].links[0].from_node for k in ('Base Color', 'Roughness', 'Metallic', 'Normal') if p.inputs[k].is_linked]
+    return any(n.type not in ('TEX_IMAGE', 'NORMAL_MAP') for n in links)
+
+
+def baked(objects, size=2048):
+    """Copies of the objects whose materials are pictures instead of patterns; all parts share one set of pictures. Returns [] when there is
+    nothing to bake or when bones move the parts."""
+    solid = [o for o in objects if o.type in ('MESH', 'CURVE', 'FONT', 'SURFACE', 'META')]
+    if any(o.type == 'ARMATURE' for o in objects) or not any(_patterned(s.material) for o in solid for s in o.material_slots):
+        return []
+    scene, graph, copies, mats, made = bpy.context.scene, bpy.context.evaluated_depsgraph_get(), [], {}, []
+    cine.lay_grain(solid)
+    for o in solid:
+        mesh = bpy.data.meshes.new_from_object(o.evaluated_get(graph), depsgraph=graph)
+        if not mesh.polygons:
+            bpy.data.meshes.remove(mesh)
+            continue
+        c = bpy.data.objects.new(o.name + ' ', mesh)
+        c.matrix_world = o.matrix_world
+        if 'grain' in o:
+            c['grain'] = o['grain']
+        scene.collection.objects.link(c)
+        copies.append(c)
+        for i, m in enumerate(mesh.materials):
+            if m is not None:
+                mesh.materials[i] = mats.setdefault(m, m.copy() if _patterned(m) else m)
+        for layer in list(mesh.uv_layers) if all(_patterned(s.material) for s in o.material_slots) else ():
+            mesh.uv_layers.remove(layer)
+    bake = [c for c in copies if any(m is not None and _patterned(m) for m in c.data.materials)]
+    hidden = {o: o.hide_render for o in scene.objects}
+    for o in scene.objects:   # The originals stand in the same place and would throw shadows into the corners.
+        o.hide_render = o not in copies
+        o.select_set(o in bake)
+    for c in bake:
+        c.data.uv_layers.active = c.data.uv_layers.get('baked') or c.data.uv_layers.new(name='baked')
+        c.data.uv_layers.active.active_render = True
+    bpy.context.view_layer.objects.active = bake[0]
+    bpy.ops.object.mode_set(mode='EDIT')
+    bpy.ops.mesh.select_all(action='SELECT')
+    bpy.ops.uv.smart_project(angle_limit=math.radians(66), island_margin=.003)
+    bpy.ops.object.mode_set(mode='OBJECT')
+    used = [m for m in mats.values() if _patterned(m)]
+    pictures = {k: bpy.data.images.new(k, size, size, is_data=k != 'colour') for k in ('colour', 'surface', 'relief')}
+    trees = []
+    for m in used:
+        t = cine.Nodes(m.node_tree)
+        p = next(n for n in t.n if n.type == 'BSDF_PRINCIPLED')
+        out = next(n for n in t.n if n.type == 'OUTPUT_MATERIAL')
+        trees.append((m, t, p, out, t.add('ShaderNodeTexImage'), t.add('ShaderNodeEmission')))
+    was = scene.cycles.samples, scene.cycles.use_adaptive_sampling
+    cine.use_gpu()
+    scene.cycles.samples, scene.cycles.use_adaptive_sampling = 24, False
+    for what in ('colour', 'surface', 'relief'):
+        for m, t, p, out, tex, glow in trees:
+            tex.image, t.n.active = pictures[what], tex
+            if what == 'relief':
+                t.l.new(p.outputs[0], out.inputs['Surface'])
+                continue
+            value = lambda k: p.inputs[k].links[0].from_socket if p.inputs[k].is_linked else p.inputs[k].default_value
+            source = value('Base Color') if what == 'colour' else t.add('ShaderNodeCombineColor', {0: 1.0, 1: value('Roughness'), 2: value('Metallic')}).outputs[0]
+            if isinstance(source, bpy.types.NodeSocket):
+                t.l.new(source, glow.inputs[0])
+            else:
+                glow.inputs[0].default_value = source
+            t.l.new(glow.outputs[0], out.inputs['Surface'])
+        bpy.ops.object.bake(type='NORMAL' if what == 'relief' else 'EMIT', margin=8, use_clear=True)
+        pictures[what].pack()
+    scene.cycles.samples, scene.cycles.use_adaptive_sampling = was
+    for o, was_hidden in hidden.items():
+        o.hide_render = was_hidden
+    for m, t, p, out, tex, glow in trees:
+        colour, surface, relief = (t.add('ShaderNodeTexImage', image=pictures[k]) for k in ('colour', 'surface', 'relief'))
+        parts = t.add('ShaderNodeSeparateColor', {0: surface.outputs[0]})
+        t.l.new(colour.outputs[0], p.inputs['Base Color'])
+        t.l.new(parts.outputs[1], p.inputs['Roughness'])
+        t.l.new(parts.outputs[2], p.inputs['Metallic'])
+        t.l.new(t.add('ShaderNodeNormalMap', {'Color': relief.outputs[0]}).outputs[0], p.inputs['Normal'])
+        t.l.new(p.outputs[0], out.inputs['Surface'])
+        keep, todo = set(), [out]
+        while todo:   # Only what the pictures feed stays; exporters stumble over the rest.
+            n = todo.pop()
+            keep.add(n)
+            todo += [k.from_node for i in n.inputs for k in i.links if k.from_node not in keep]
+        for n in [n for n in t.n if n not in keep]:
+            t.n.remove(n)
+    return copies
+
+
+def _write(path, objects):
     for o in bpy.context.scene.objects:
         o.select_set(o in objects)
     ext = os.path.splitext(path)[1].lower()
-    how = {'.glb': lambda: bpy.ops.export_scene.gltf(filepath=path, export_format='GLB', use_selection=True, export_apply=True), '.fbx': lambda: bpy.ops.export_scene.fbx(filepath=path, use_selection=True, use_mesh_modifiers=True),
+    how = {'.glb': lambda: bpy.ops.export_scene.gltf(filepath=path, export_format='GLB', use_selection=True, export_apply=True, export_image_format='JPEG', export_jpeg_quality=92), '.fbx': lambda: bpy.ops.export_scene.fbx(filepath=path, use_selection=True, use_mesh_modifiers=True),
            '.obj': lambda: bpy.ops.wm.obj_export(filepath=path, export_selected_objects=True), '.stl': lambda: bpy.ops.wm.stl_export(filepath=path, export_selected_objects=True),
            '.ply': lambda: bpy.ops.wm.ply_export(filepath=path, export_selected_objects=True), '.usd': lambda: bpy.ops.wm.usd_export(filepath=path, selected_objects_only=True)}
     if ext not in how:
@@ -1315,6 +1424,8 @@ def stuff(kind, colour=None, wear=.25, dirt=.25, rough=None, scale=1.0, name=Non
             height = t.math('MAXIMUM', a.outputs['Fac'], b.outputs['Fac'])
             p.inputs['Sheen Weight'].default_value, p.inputs['Sheen Roughness'].default_value = (.9, .35) if kind == 'velvet' else (.35, .5)
         elif how == 'wood':
+            m['wood'] = True
+            v = t.along_grain(v)
             warp = t.add('ShaderNodeVectorMath', {0: v, 1: t.add('ShaderNodeVectorMath', {0: t.noise(v, 2.2 * scale, 3, .5, 0, 'Color'), 'Scale': .12 / scale}, operation='SCALE').outputs[0]}, operation='ADD').outputs[0]
             rings = t.noise(t.add('ShaderNodeMapping', {'Vector': warp, 'Scale': (size * 2.2, size * 2.2, size * .16)}).outputs[0], 1, 8, .62, .4)
             fibre = t.noise(t.add('ShaderNodeMapping', {'Vector': v, 'Scale': (size * 26, size * 26, size * .8)}).outputs[0], 1, 4, .6)

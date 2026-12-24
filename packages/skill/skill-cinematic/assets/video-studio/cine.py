@@ -67,6 +67,7 @@ def use_gpu():
 def render_settings(samples=192, percent=100, exposure=0.0, look='AgX - Medium High Contrast', motion_blur=False, bounces=None):
     """Cycles on the best device here, adaptive sampling, denoising, filmic colour. bounces: how often light may turn; by itself
     more where there is solid glass, which goes dark without."""
+    lay_grain()
     s = bpy.context.scene
     device, said = use_gpu()
     s.cycles.samples, s.cycles.use_adaptive_sampling, s.cycles.adaptive_threshold = samples, True, 0.04 if samples < 100 else 0.012
@@ -437,9 +438,31 @@ class Nodes:
             self.l.new(normal, n.inputs['Normal'])
         return n.outputs[0]
 
+    def along_grain(self, vec):
+        """Turns a pattern that runs upwards so that it runs the way lay_grain() has found for the object."""
+        way = self.add('ShaderNodeAttribute', attribute_name='grain', attribute_type='OBJECT').outputs['Fac']
+        x, y, z = self.add('ShaderNodeSeparateXYZ', {0: vec}).outputs
+        for least, turned in ((.5, (z, y, x)), (1.5, (x, z, y))):
+            other = self.add('ShaderNodeCombineXYZ', dict(enumerate(turned))).outputs[0]
+            n = self.add('ShaderNodeMix', data_type='VECTOR')
+            for i, v in ((0, self.math('GREATER_THAN', way, least)), (4, vec), (5, other)):
+                self.l.new(v, n.inputs[i])
+            vec = n.outputs[1]
+        return vec
+
     def coords(self, kind='Object', scale=(1, 1, 1)):
         c = self.add('ShaderNodeTexCoord').outputs[kind]
         return self.add('ShaderNodeMapping', {'Vector': c, 'Scale': scale}).outputs[0]
+
+
+def lay_grain(objects=None):
+    """Lets the grain of wood run along the longest side of each part, as a joiner would cut it. A part that has o['grain'] already
+    (0 up, 1 along x, 2 along y) keeps it."""
+    for o in objects or bpy.context.scene.objects:
+        if 'grain' in o or not any(s.material is not None and s.material.get('wood') for s in getattr(o, 'material_slots', ())):
+            continue
+        x, y, z = (max(c[i] for c in o.bound_box) - min(c[i] for c in o.bound_box) for i in range(3))
+        o['grain'] = 0.0 if z >= max(x, y) else 1.0 if x >= y * .999 else 2.0
 
 
 def material(name):

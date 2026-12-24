@@ -163,6 +163,19 @@ def selftest():
         if thing:
             library.pieces(thing)
 
+    def export():
+        import json, model, struct
+        oak = model.stuff('wood', '#9a6238', name='oak')
+        parts = [cine.box('board', (.6, .1, .03), (0, 0, .4), oak), cine.box('post', (.05, .05, .4), (0, 0, .2), oak)]
+        path = model.export(os.path.join(where, 'bench.glb'), parts)
+        with open(path, 'rb') as f:
+            f.seek(12)
+            told = json.loads(f.read(struct.unpack('<I4s', f.read(8))[0]))
+        need([o['grain'] for o in parts] == [1.0, 0.0], 'the wood does not grow along the boards')
+        need(len(told['meshes']) == 2 and len(told['images']) == 3, 'the wood is not in the exported file')
+        need(all('TEXCOORD_0' in m['primitives'][0]['attributes'] for m in told['meshes']), 'the exported parts cannot show pictures')
+        need(all(o.name in s.objects and not o.hide_render for o in parts), 'the export changed the scene')
+
     def moves():
         cam = cine.camera((0, -7, 1.6), (0, 0, .8), 35, 4)
         cine.move(cam, {1: (0, -7, 1.6), end: (.2, -6.8, 1.6)}, 'LINEAR')
@@ -238,7 +251,7 @@ def selftest():
         facts, bad = review.faults([body, lens, soft, holed, lost])
         need(any('FLOATING' in b and 'lost' in b for b in bad), 'the inspector does not see a floating part')
 
-    for block in (shapes, copies, flying, nature, figure, cloth, scans, cast, speaking, moves, picture, cutouts, drawing, modelling):   # Modelling hides everything else, so it comes last.
+    for block in (shapes, copies, flying, nature, figure, cloth, scans, cast, speaking, moves, picture, cutouts, drawing, modelling, export):   # Modelling hides everything else, so it comes last.
         began = time.time()
         try:
             with warnings.catch_warnings(record=True) as told:
