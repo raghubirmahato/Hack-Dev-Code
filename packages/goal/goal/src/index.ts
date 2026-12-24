@@ -417,7 +417,8 @@ export class GoalService extends TypertRemoteService {
     }
     if (currentState.roundsStarted >= current.maxGoalRounds) {
       throw new GoalError(
-        `goal "${current.id}" exhausted ${current.maxGoalRounds} goal rounds; increase maxGoalRounds before resuming`,
+        `goal "${current.id}" used all of its ${current.maxGoalRounds} rounds, so resuming it again is refused each time: `
+        + `raise the limit first (action edit with max_goal_rounds above ${current.maxGoalRounds}), then resume`,
         'GOAL_INVALID_TRANSITION',
       )
     }

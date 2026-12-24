@@ -49,7 +49,7 @@ export const en = {
   seatHint: 'Choose the agent preset for your new task',
   composerSeatHint: 'Choose the agent preset this task continues with',
   composerSeatLabel: 'Agent preset: {name}',
-  composerNoticeTitle: 'You can switch modes before starting the conversation',
+  composerNoticeTitle: 'You can switch modes before you continue',
   composerNoticeBody:
     'The mode sets the agent’s tools and how it works. Use Standard mode to carry out tasks, or Chat mode for conversation and everyday search.',
   headerHint: 'The agent preset chosen when this task started',

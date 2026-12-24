@@ -154,7 +154,7 @@ it('continues a Session imported from a DeepSeek chat export with one model turn
     await input.waitFor({ timeout: 15_000 })
     // The composer names the preset the Agent was composed under, which the imported log does not record.
     await page.getByRole('button', { name: 'Agent preset: Standard mode', exact: true }).waitFor({ timeout: 15_000 })
-    const notice = page.getByRole('note', { name: 'You can switch modes before starting the conversation', exact: true })
+    const notice = page.getByRole('note', { name: 'You can switch modes before you continue', exact: true })
     await notice.waitFor({ timeout: 15_000 })
     expect(await notice.textContent()).toContain('Use Standard mode to carry out tasks, or Chat mode for conversation and everyday search.')
     const settled = scaffold.whenTurnSettled()
