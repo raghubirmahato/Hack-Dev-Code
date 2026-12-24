@@ -1,6 +1,6 @@
 import { executeToolFixture } from '@hackdevcode/dsh-tool-testkit'
 import * as NativeToolRegistry from '@hackdevcode/dsh-tool-registry-native'
-import { provideWorkingDirectoryFixture } from '@hackdevcode/dsh-agent-loop-testkit'
+import { MemorySessionDataService, provideWorkingDirectoryFixture } from '@hackdevcode/dsh-agent-loop-testkit'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -95,6 +95,7 @@ describe('code_search over the real subprocess service and the packaged rg', () 
     await writeFile(join(dir, 'node_modules', 'dep', 'index.js'), 'export function refreshAccessToken() {}\n')
     ctx = new Context()
     provideWorkingDirectoryFixture(ctx)
+    await ctx.plugin(MemorySessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
     await ctx.plugin(ToolRuntime)

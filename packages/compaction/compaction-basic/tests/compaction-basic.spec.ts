@@ -1717,6 +1717,7 @@ describe('default one-shot summarizer', () => {
     await ctx.plugin(LlmRuntime)
     await ctx.plugin(MemorySessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
+    await ctx.plugin(SessionStore)
     void new TokenMeter(ctx)
     const thinking = new EffortAdapter('high', 'low')
     ctx.llm.registerAdapter([MODEL], thinking)
@@ -1730,6 +1731,7 @@ describe('default one-shot summarizer', () => {
     await lowest.plugin(LlmRuntime)
     await lowest.plugin(MemorySessionDataService)
     await lowest.plugin(SessionProjectionRegistry)
+    await lowest.plugin(SessionStore)
     void new TokenMeter(lowest)
     // Already at its least effort, a model that still runs out has nothing lower to try.
     const already = new EffortAdapter('low', undefined)

@@ -1,3 +1,4 @@
+import { MemorySessionDataService } from '@hackdevcode/dsh-agent-loop-testkit'
 import SessionProjectionRegistry from '@hackdevcode/dsh-session-projection'
 import { Context } from '@hackdevcode/cordis'
 import SystemPrompt, { renderPrompt } from '@hackdevcode/dsh-system-prompt'
@@ -14,6 +15,7 @@ afterEach(async () => {
 async function harness(): Promise<Context> {
   const ctx = new Context()
   contexts.push(ctx)
+  await ctx.plugin(MemorySessionDataService)
   await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt, { personaPrefix: 'Persona.' })
   ctx.systemPrompt.section({ name: 'guidance', order: 1000, text: 'Use tools.' })

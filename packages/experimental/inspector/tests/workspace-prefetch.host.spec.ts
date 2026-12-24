@@ -14,9 +14,9 @@ function manifest(path: string): Manifest {
 
 it('installs workspace Git hooks, when the repository ships them, without prefetching DevTools', () => {
   const root = manifest('../../../../package.json')
-  // This repository ships no Git-hook installer; a checkout that does must wire it through postinstall.
+  // This repository ships no Git-hook installer, only the setup of the Linux desktop; a checkout that has one must wire it.
   const hooks = existsSync(new URL('../../../../scripts/install-lefthook.mjs', import.meta.url))
-  expect(root.scripts?.postinstall).toBe(hooks ? 'node scripts/install-lefthook.mjs' : undefined)
+  expect(root.scripts?.postinstall).toBe(hooks ? 'node scripts/install-lefthook.mjs' : 'tsx scripts/linux-desktop-setup.ts')
   expect(root.scripts?.['prefetch:devtools']).toBeUndefined()
 })
 
@@ -24,7 +24,7 @@ it('pins the npm source and uses workspace Vite without a webpack dependency', (
   const dependencies = manifest('../package.json').devDependencies
   expect(dependencies?.['chrome-devtools-frontend']).toBe('1.0.1638082')
   expect(dependencies?.vite).toBeUndefined()
-  expect(manifest('../../../../package.json').devDependencies?.vite).toBe('8.2.2')
+  expect(manifest('../../../../package.json').devDependencies?.vite).toBe('8.2.6')
   expect(Object.keys(dependencies ?? {}).some(name => name.includes('webpack'))).toBe(false)
 })
 

@@ -23,6 +23,7 @@ import LlmRuntime, {
   type ToolCallId,
 } from '@hackdevcode/dsh-llm'
 import * as VisionBridge from '@hackdevcode/dsh-llm-vision-bridge'
+import { MemorySessionDataService } from '@hackdevcode/dsh-agent-loop-testkit'
 import SessionProjectionRegistry from '@hackdevcode/dsh-session-projection'
 import SystemPrompt from '@hackdevcode/dsh-system-prompt'
 import { detectEnergySpeechIntervals, encodePcm16Wav, TARGET_SAMPLE_RATE } from '@hackdevcode/dsh-tool-audio'
@@ -433,6 +434,7 @@ describe('MediaCache integration with llm-vision-bridge and read_audio', () => {
     const ctx = new Context()
     contexts.push(ctx)
     await ctx.plugin(MediaCache, { dbPath })
+    await ctx.plugin(MemorySessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
     await ctx.plugin(LocalFileSystem)
@@ -526,6 +528,7 @@ describe('MediaCache integration with llm-vision-bridge and read_audio', () => {
       const ctx = new Context()
       contexts.push(ctx)
       await ctx.plugin(MediaCache, { dbPath })
+      await ctx.plugin(MemorySessionDataService)
       await ctx.plugin(SessionProjectionRegistry)
       await ctx.plugin(SystemPrompt)
       await ctx.plugin(LocalFileSystem)

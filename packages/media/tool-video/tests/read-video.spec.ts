@@ -13,7 +13,7 @@ import { brandString } from '@hackdevcode/dsh-brand'
 import LocalFileSystem from '@hackdevcode/dsh-fs-local'
 import { LlmAdapter, LlmRuntime, type ToolCallId } from '@hackdevcode/dsh-llm'
 import type { GenerateOptions, LlmModelInfo, LlmResolvedModelInfo, StreamChunk } from '@hackdevcode/dsh-llm'
-import { provideWorkingDirectoryFixture } from '@hackdevcode/dsh-agent-loop-testkit'
+import { MemorySessionDataService, provideWorkingDirectoryFixture } from '@hackdevcode/dsh-agent-loop-testkit'
 import SystemPrompt from '@hackdevcode/dsh-system-prompt'
 import SessionProjectionRegistry from '@hackdevcode/dsh-session-projection'
 import * as NativeToolRegistry from '@hackdevcode/dsh-tool-registry-native'
@@ -74,6 +74,7 @@ async function setup(config: Partial<ToolVideo.Config> = {}, store: { maxImagesP
   const ctx = new Context()
   onTestFinished(async () => { await ctx.fiber.dispose() })
   provideWorkingDirectoryFixture(ctx, dir)
+  await ctx.plugin(MemorySessionDataService)
   await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt)
   await ctx.plugin(ToolRuntime)
@@ -190,6 +191,7 @@ video, 0:10.0 long, 320x240 px; 7 frames from 0:00.0 to 0:09.4, taken at scene c
     const ctx = new Context()
     onTestFinished(() => ctx.fiber.dispose())
     provideWorkingDirectoryFixture(ctx, dir)
+    await ctx.plugin(MemorySessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
     await ctx.plugin(ToolRuntime)
@@ -236,6 +238,7 @@ video, 0:10.0 long, 320x240 px; 7 frames from 0:00.0 to 0:09.4, taken at scene c
     const ctx = new Context()
     onTestFinished(() => ctx.fiber.dispose())
     provideWorkingDirectoryFixture(ctx, dir)
+    await ctx.plugin(MemorySessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
     await ctx.plugin(ToolRuntime)

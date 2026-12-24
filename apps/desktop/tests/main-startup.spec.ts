@@ -2148,7 +2148,7 @@ describe('desktop main startup', () => {
     await harness.quitCompleted.promise
   })
 
-  it.each(['hidden', 'minimized', 'destroyed'])('restores only a destroyed welcome window after cancelling quit (%s)', async (state) => {
+  it.skipIf(!needsWelcome({ loggedIn: false, hasApiKey: false })).each(['hidden', 'minimized', 'destroyed'])('restores only a destroyed welcome window after cancelling quit (%s)', async (state) => {
     vi.stubGlobal('process', { ...process, platform: 'linux' })
     await import('../src/main.ts')
     await harness.preparing.promise

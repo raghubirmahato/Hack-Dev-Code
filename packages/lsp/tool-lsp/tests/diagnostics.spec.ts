@@ -2,7 +2,7 @@ import SessionProjectionRegistry from '@hackdevcode/dsh-session-projection'
 import { executeToolFixture } from '@hackdevcode/dsh-tool-testkit'
 import * as NativeToolRegistry from '@hackdevcode/dsh-tool-registry-native'
 import { describe, expect, it } from 'vitest'
-import { provideWorkingDirectoryFixture } from '@hackdevcode/dsh-agent-loop-testkit'
+import { MemorySessionDataService, provideWorkingDirectoryFixture } from '@hackdevcode/dsh-agent-loop-testkit'
 import { join, resolve } from 'node:path'
 import { Context } from '@hackdevcode/cordis'
 import SystemPrompt from '@hackdevcode/dsh-system-prompt'
@@ -38,6 +38,7 @@ function diagnosticsProvider(
 async function mount(provider: LspProvider, config: ToolLsp.Config = {}): Promise<Context> {
   const ctx = new Context()
   provideWorkingDirectoryFixture(ctx)
+  await ctx.plugin(MemorySessionDataService)
   await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt)
   await ctx.plugin(ToolRuntime)
